@@ -49,7 +49,9 @@ public, so it re-parses its body against a zod schema no matter which form suppo
 - Changing the theme goes through `useCommitPreference` (`setThemeServerFn` then `router.invalidate()`
   to re-run loaders). There is no client-side theme state to keep in sync. Any new cookie-backed
   preference should follow the same pattern: a validated server fn pair in `src/lib/`, read in the
-  root loader, exposed by a provider.
+  root loader, exposed by a provider. A preference only one module uses keeps its server fns in
+  that module's `infra/` (e.g. `modules/game/infra/tuning.functions.ts`) and is read by the loader
+  of the route that needs it.
 
 **Contexts** are created with `createStableContext` (`src/lib/createStableContext.ts`), not bare
 `createContext`, so a provider survives Vite HMR without consumers reading `null`.
@@ -116,7 +118,9 @@ src/modules/game/
   assets/
     sounds/        # the recordings (.wav), with a README saying where each came from
   infra/
-    tuning.schema.ts # zod schema for a Tuning, built from the slider table
+    tuning.schema.ts # zod schema for a Tuning, built from the slider table; parseSavedTuning
+    tuning.functions.ts # server fns that read and write the saved tuning cookie
+  hooks/        # useDebouncedCallback (saving the tuning once the sliders stop)
   components/   # React: GameView mounts the engine; HealthBar, Scoreboard, DamageFlash,
                 #   ControlsHint are HUD; EditorToolbar + TuningPanel are the editor;
                 #   PauseMenu is the Esc menu
@@ -267,6 +271,14 @@ src/modules/game/
   `tuningSchema`, but it never submits: every valid change goes to `Game.setTuning` as the
   slider moves, so you watch the change happen. The game keeps running while you edit.
   `GameView` keeps the latest tuning, so Restart and Play again start with it.
+- **Saved tuning**: the editor's settings survive a reload in the `_game-tuning` cookie
+  (httpOnly, one year). The `/` route loader reads it (`getTuningServerFn`) and passes it to
+  `GameView` as `savedTuning`. Changes are saved `SAVE_DELAY` after the sliders stop
+  (`useDebouncedCallback`, which also saves a waiting change on unmount) through
+  `useCommitPreference(setTuningServerFn, …)`, validated by `tuningSchema`. The cookie is read
+  with `parseSavedTuning`, **setting by setting**: a missing, out-of-range or unknown value falls
+  back to its default alone, so an old cookie still works after a setting is added or its range
+  changes, and garbage gives the defaults.
 - **Pause menu** (`components/PauseMenu.tsx`): Esc on the game (or the toolbar's Menu button)
   opens it and `Game.setPaused(true)` freezes everything: no time passes, so cooldowns, timers
   and bolts in flight all wait. Esc or Resume carries on with focus back on the game; Restart

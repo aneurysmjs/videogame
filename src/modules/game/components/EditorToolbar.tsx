@@ -55,7 +55,9 @@ const GroupPopover: FC<{
       <PopoverContent className="max-h-[70vh] w-80 overflow-y-auto">
         <PopoverHeader>
           <PopoverTitle>{title}</PopoverTitle>
-          <PopoverDescription>{description} Changes apply at once.</PopoverDescription>
+          <PopoverDescription>
+            {description} Changes apply at once and are kept for next time.
+          </PopoverDescription>
         </PopoverHeader>
         <TuningPanel group={group} control={control} onReset={onReset} />
       </PopoverContent>

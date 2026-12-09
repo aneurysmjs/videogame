@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { tuningSchema } from '@/modules/game/infra/tuning.schema';
+import { parseSavedTuning, tuningSchema } from '@/modules/game/infra/tuning.schema';
 import { DEFAULT_TUNING, formatSetting, TUNING_FIELDS } from '@/modules/game/lib/tuning';
 
 describe('tuningSchema', () => {
@@ -62,5 +62,53 @@ describe('formatSetting', () => {
     expect(formatSetting(field(0.1, 's'), 2.4)).toBe('2.4 s');
     expect(formatSetting(field(0.05, 's'), 0.6)).toBe('0.60 s');
     expect(formatSetting(field(1, ''), 4)).toBe('4');
+  });
+});
+
+describe('parseSavedTuning', () => {
+  const saved = (value: unknown) => JSON.stringify(value);
+
+  it('gives back a saved tuning as it was', () => {
+    const tuning = {
+      drones: { ...DEFAULT_TUNING.drones, count: 9, orbitSpeed: 2.5 },
+      enemies: { ...DEFAULT_TUNING.enemies, boltDamage: 25 },
+    };
+
+    expect(parseSavedTuning(saved(tuning))).toEqual(tuning);
+  });
+
+  it('gives the defaults with nothing saved, or something that is not a tuning', () => {
+    for (const raw of [
+      undefined,
+      '',
+      'not json',
+      'null',
+      '42',
+      saved(['a']),
+      saved({ drones: 1 }),
+    ]) {
+      expect(parseSavedTuning(raw)).toEqual(DEFAULT_TUNING);
+    }
+  });
+
+  it('keeps every valid setting and puts only a bad one back to its default', () => {
+    const raw = saved({
+      drones: { ...DEFAULT_TUNING.drones, count: 99, range: 20, orbitSize: 'big' },
+      enemies: { ...DEFAULT_TUNING.enemies, maxHealth: 2.5, chaseSpeed: 5 },
+    });
+    const tuning = parseSavedTuning(raw);
+
+    expect(tuning.drones).toEqual({ ...DEFAULT_TUNING.drones, range: 20 });
+    expect(tuning.enemies).toEqual({ ...DEFAULT_TUNING.enemies, chaseSpeed: 5 });
+  });
+
+  it('fills in a setting saved before it existed, and drops one that no longer does', () => {
+    const { volleyGap: _gap, ...older } = DEFAULT_TUNING.drones;
+    const tuning = parseSavedTuning(
+      saved({ drones: { ...older, count: 6, retired: 3 }, enemies: DEFAULT_TUNING.enemies }),
+    );
+
+    expect(tuning.drones).toEqual({ ...DEFAULT_TUNING.drones, count: 6 });
+    expect(tuningSchema.safeParse(tuning).success).toBe(true);
   });
 });
