@@ -12,7 +12,12 @@ import {
 const DT = 1 / 60;
 const idle: MoveInput = { x: 0, z: 0, jump: false };
 
-const emptyLevel: Level = { halfExtent: 30, spawn: { x: 0, y: 0, z: 0 }, blocks: [] };
+const emptyLevel: Level = {
+  halfExtent: 30,
+  spawn: { x: 0, y: 0, z: 0 },
+  blocks: [],
+  enemies: [],
+};
 
 function run(state: PlayerState, input: MoveInput, level: Level, steps: number): PlayerState {
   let next = state;

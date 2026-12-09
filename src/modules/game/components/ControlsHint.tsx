@@ -61,7 +61,7 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
         strafe
       </Row>
       <Row keys={<Key>Space</Key>}>jump</Row>
-      <Row keys={<Key>Click</Key>}>shoot (hold to keep firing)</Row>
+      <Row keys={<Key>Click</Key>}>shoot the red robots (hold to keep firing)</Row>
       <Row keys={<Key>Mouse</Key>}>look around (rest near an edge to keep turning)</Row>
       <Row keys={<Key>Scroll</Key>}>zoom</Row>
 

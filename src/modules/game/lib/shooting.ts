@@ -1,4 +1,5 @@
-import type { Level, Vec3 } from '@/modules/game/lib/level';
+import type { Target } from '@/modules/game/lib/enemies';
+import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 import { rayEntersBox } from '@/modules/game/lib/ray';
 
 /**
@@ -77,17 +78,23 @@ function normalize(v: Vec3): Vec3 | null {
 }
 
 /**
- * Where on a ray (unit `direction`) the first thing it hits is: a block or the floor, no closer
- * than `minDistance` and no further than `SHOOTING.maxRange`.
+ * Where on a ray (unit `direction`) the first thing it hits is: a block, a target or the floor, no
+ * closer than `minDistance` and no further than `SHOOTING.maxRange`.
  *
  * Used for the camera ray through the cursor, with `minDistance` = the camera's distance to the
  * character, so the aim lands on what is *beyond* the character. Otherwise pointing low could
  * pick the ground between the camera and the character, and you'd shoot backwards.
  */
-export function aimPoint(origin: Vec3, direction: Vec3, level: Level, minDistance: number): Vec3 {
+export function aimPoint(
+  origin: Vec3,
+  direction: Vec3,
+  level: Colliders,
+  minDistance: number,
+  targets: readonly Box[] = [],
+): Vec3 {
   let nearest: number = SHOOTING.maxRange;
 
-  for (const block of level.blocks) {
+  for (const block of [...level.blocks, ...targets]) {
     const hit = rayEntersBox(origin, direction, block);
 
     if (hit !== null && hit >= minDistance && hit < nearest) {
@@ -122,10 +129,16 @@ export function muzzleFor(feet: Vec3, target: Vec3): Vec3 {
 }
 
 /**
- * Move one projectile along its path for `dt`. Returns where it hit something (a block or the
- * floor) if it did; a swept test, so even a fast projectile can't pass through a thin block.
+ * Move one projectile along its path for `dt`. Returns where it hit something (a block, a target
+ * or the floor) if it did, and which target if it was one; a swept test, so even a fast
+ * projectile can't pass through a thin block or a target.
  */
-function sweep(projectile: Projectile, level: Level, dt: number): Vec3 | null {
+function sweep(
+  projectile: Projectile,
+  level: Colliders,
+  targets: readonly Target[],
+  dt: number,
+): { position: Vec3; target: number | null } | null {
   const direction = normalize(projectile.velocity);
 
   if (!direction) {
@@ -135,6 +148,7 @@ function sweep(projectile: Projectile, level: Level, dt: number): Vec3 | null {
   const travel =
     Math.hypot(projectile.velocity.x, projectile.velocity.y, projectile.velocity.z) * dt;
   let nearest = Infinity;
+  let hitTarget: number | null = null;
 
   for (const block of level.blocks) {
     const hit = rayEntersBox(projectile.position, direction, block);
@@ -144,40 +158,58 @@ function sweep(projectile: Projectile, level: Level, dt: number): Vec3 | null {
     }
   }
 
+  for (const target of targets) {
+    const hit = rayEntersBox(projectile.position, direction, target);
+
+    if (hit !== null && hit <= travel && hit < nearest) {
+      nearest = hit;
+      hitTarget = target.id;
+    }
+  }
+
   if (direction.y < 0) {
     const floor = -projectile.position.y / direction.y;
 
     if (floor <= travel && floor < nearest) {
       nearest = Math.max(0, floor);
+      hitTarget = null;
     }
   }
 
-  return nearest === Infinity ? null : add(projectile.position, direction, nearest);
+  return nearest === Infinity
+    ? null
+    : { position: add(projectile.position, direction, nearest), target: hitTarget };
 }
 
 /**
  * One fixed step of shooting: age and move what is in flight, turn hits into impacts, then fire if
  * the trigger asks and the weapon is ready. Holding the button fires every `fireInterval`; a click
  * is never lost, even one shorter than a step or one made while cooling down. Returns the shot's
- * direction when it fired, so the engine can turn the character to face it.
+ * direction when it fired, so the engine can turn the character to face it, and the ids of the
+ * targets hit this step (one per projectile, so a target hit twice is listed twice).
  */
 export function stepShooting(
   state: ShootingState,
   { trigger, shot }: { trigger: Trigger; shot: Shot | null },
-  level: Level,
+  level: Colliders,
   dt: number,
-): { state: ShootingState; fired: Vec3 | null } {
+  targets: readonly Target[] = [],
+): { state: ShootingState; fired: Vec3 | null; hits: number[] } {
   let nextId = state.nextId;
   const impacts: Impact[] = state.impacts
     .map((impact) => ({ ...impact, age: impact.age + dt }))
     .filter((impact) => impact.age < SHOOTING.impactLifetime);
   const projectiles: Projectile[] = [];
+  const hits: number[] = [];
 
   for (const projectile of state.projectiles) {
-    const hit = sweep(projectile, level, dt);
+    const hit = sweep(projectile, level, targets, dt);
 
     if (hit) {
-      impacts.push({ id: nextId++, position: hit, age: 0 });
+      impacts.push({ id: nextId++, position: hit.position, age: 0 });
+      if (hit.target !== null) {
+        hits.push(hit.target);
+      }
       continue;
     }
 
@@ -220,5 +252,5 @@ export function stepShooting(
     }
   }
 
-  return { state: { projectiles, impacts, cooldown, pending, nextId }, fired };
+  return { state: { projectiles, impacts, cooldown, pending, nextId }, fired, hits };
 }

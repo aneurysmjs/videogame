@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createCharacter, setCharacterOpacity } from '@/modules/game/engine/character';
+import { createEnemyView } from '@/modules/game/engine/enemies';
 import { createKeyboardInput } from '@/modules/game/engine/input';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
 import { createShotView } from '@/modules/game/engine/shots';
@@ -10,9 +11,22 @@ import {
   clearDistance,
 } from '@/modules/game/lib/cameraCollision';
 import { applyControls } from '@/modules/game/lib/controls';
+import {
+  createEnemies,
+  type Enemy,
+  enemyTargets,
+  hitEnemies,
+  stepEnemies,
+  type Target,
+} from '@/modules/game/lib/enemies';
 import type { Level } from '@/modules/game/lib/level';
 import { orbitOffset } from '@/modules/game/lib/orbit';
-import { createPlayerState, type PlayerState, stepPlayer } from '@/modules/game/lib/physics';
+import {
+  createPlayerState,
+  playerBox,
+  type PlayerState,
+  stepPlayer,
+} from '@/modules/game/lib/physics';
 import {
   aimPoint,
   INITIAL_SHOOTING,
@@ -40,12 +54,18 @@ export interface Game {
   dispose(): void;
 }
 
+/** How the game reports to the page (the HUD). Called from the game loop: keep them cheap. */
+export interface GameEvents {
+  /** An enemy went down; `total` is how many have gone down since the game started. */
+  onEnemiesDown?(total: number): void;
+}
+
 /**
  * Start the game inside `container`: the canvas is appended to it, and keyboard and mouse input
  * are read from it. Browser-only (WebGL). Throws if WebGL is unavailable. Everything it creates is
  * released by `dispose()`, which the React side must call on unmount.
  */
-export function createGame(container: HTMLElement, level: Level): Game {
+export function createGame(container: HTMLElement, level: Level, events: GameEvents = {}): Game {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -67,6 +87,10 @@ export function createGame(container: HTMLElement, level: Level): Game {
   const mouse = createMouseLook(container);
   const shots = createShotView(scene);
   let shooting: ShootingState = INITIAL_SHOOTING;
+  const enemyView = createEnemyView(scene);
+  let enemies: Enemy[] = createEnemies(level.enemies);
+  let previousEnemies = enemies;
+  let enemiesDown = 0;
 
   let player: PlayerState = createPlayerState(level.spawn);
   /** Where the character points. It turns to face the camera's direction whenever it moves. */
@@ -85,11 +109,11 @@ export function createGame(container: HTMLElement, level: Level): Game {
    * at beyond the character, and the shot flies from the character's muzzle to that point. With
    * no cursor over the game, aim at the middle of the view.
    */
-  function aimShot(): Shot {
+  function aimShot(targets: readonly Target[]): Shot {
     const cursor = mouse.cursor() ?? { x: 0, y: 0 };
     // Normalised device coordinates have +y up; the cursor has +y down.
     aimRay.set(cursor.x, -cursor.y, 0.5).unproject(camera).sub(camera.position).normalize();
-    const target = aimPoint(camera.position, aimRay, level, cameraDistance);
+    const target = aimPoint(camera.position, aimRay, level, cameraDistance, targets);
 
     return { origin: muzzleFor(player.position, target), target };
   }
@@ -170,17 +194,36 @@ export function createGame(container: HTMLElement, level: Level): Game {
       const controlled = applyControls(input.read(), { cameraYaw: orbit.yaw, heading }, STEP);
       mouse.setOrbit({ ...orbit, yaw: controlled.cameraYaw });
       heading = controlled.heading;
-      player = stepPlayer(player, controlled.move, level, STEP);
+
+      // Enemies move first and never into the player, so the player can treat them as solid.
+      previousEnemies = enemies;
+      enemies = stepEnemies(enemies, level.enemies, playerBox(player.position), STEP);
+      const targets = enemyTargets(enemies);
+      player = stepPlayer(
+        player,
+        controlled.move,
+        { halfExtent: level.halfExtent, blocks: [...level.blocks, ...targets] },
+        STEP,
+      );
 
       const trigger = mouse.readTrigger();
       const wantsToFire = trigger.held || trigger.pressed || shooting.pending;
       const shot = stepShooting(
         shooting,
-        { trigger, shot: wantsToFire ? aimShot() : null },
+        { trigger, shot: wantsToFire ? aimShot(targets) : null },
         level,
         STEP,
+        targets,
       );
       shooting = shot.state;
+
+      const hit = hitEnemies(enemies, shot.hits);
+      enemies = hit.enemies;
+      if (hit.downed > 0) {
+        enemiesDown += hit.downed;
+        events.onEnemiesDown?.(enemiesDown);
+      }
+
       // Face where you shoot (unless the shot is near-vertical, which has no clear heading).
       if (shot.fired && Math.hypot(shot.fired.x, shot.fired.z) > 0.1) {
         heading = Math.atan2(shot.fired.x, shot.fired.z);
@@ -192,6 +235,7 @@ export function createGame(container: HTMLElement, level: Level): Game {
     mouse.tick(frameTime);
     placeCharacter(accumulator / STEP, frameTime);
     placeCamera(frameTime);
+    enemyView.sync(previousEnemies, enemies, accumulator / STEP, frameTime, camera);
     shots.sync(shooting, accumulator);
     renderer.render(scene, camera);
   });
@@ -203,6 +247,7 @@ export function createGame(container: HTMLElement, level: Level): Game {
       input.dispose();
       mouse.dispose();
       shots.dispose();
+      enemyView.dispose();
       timer.dispose();
 
       scene.traverse((object) => {

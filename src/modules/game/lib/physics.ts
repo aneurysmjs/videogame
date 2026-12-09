@@ -1,4 +1,4 @@
-import type { Box, Level, Vec3 } from '@/modules/game/lib/level';
+import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 
 /**
  * Player movement as a pure function of (state, input, level, dt). No three.js, no DOM: the engine
@@ -64,7 +64,8 @@ export function createPlayerState(spawn: Vec3): PlayerState {
   };
 }
 
-function playerBox(p: Vec3): Box {
+/** The box the player fills, standing with its feet at `p`. */
+export function playerBox(p: Vec3): Box {
   const half = PLAYER_SIZE.width / 2;
 
   return {
@@ -74,7 +75,7 @@ function playerBox(p: Vec3): Box {
 }
 
 /** Strict on purpose: touching faces don't overlap, so standing *on* a block isn't inside it. */
-function overlaps(a: Box, b: Box): boolean {
+export function overlaps(a: Box, b: Box): boolean {
   return (
     a.min.x < b.max.x &&
     a.max.x > b.min.x &&
@@ -97,7 +98,7 @@ function clamp(value: number, min: number, max: number): number {
 export function stepPlayer(
   state: PlayerState,
   input: MoveInput,
-  level: Level,
+  level: Colliders,
   dt: number,
 ): PlayerState {
   const position = { ...state.position };

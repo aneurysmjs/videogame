@@ -86,7 +86,7 @@ the engine owns everything inside the canvas.** They are separate on purpose:
 ```
 src/modules/game/
   lib/          # pure game logic: no three.js, no DOM, no React — unit-tested
-    level.ts    # the level as data (floor size, spawn, blocks)
+    level.ts    # the level as data (floor size, spawn, blocks, enemy patrols)
     physics.ts  # stepPlayer(state, input, level, dt) → next state
     controls.ts # intent + camera → camera yaw, heading and MoveInput
     orbit.ts    # third-person camera math: look, zoom, offset
@@ -95,6 +95,7 @@ src/modules/game/
     cameraCollision.ts # keeps the camera in front of blocks; fades the character up close
     ray.ts      # ray vs box (slab test), shared by camera collision and shooting
     shooting.ts # aim point, muzzle, projectiles, impacts: stepShooting(state, input, level, dt)
+    enemies.ts  # patrols, hits, going down and respawning: stepEnemies, hitEnemies
   engine/       # three.js + DOM, no React
     createGame.ts  # renderer, scene, fixed-timestep loop, follow camera; returns { dispose }
     world.ts       # draws a Level
@@ -102,7 +103,8 @@ src/modules/game/
     input.ts       # createKeyboardInput: DOM key events → lib/keyboard
     mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger)
     shots.ts       # createShotView: draws projectiles (tracers) and impacts
-  components/   # React: GameView mounts the engine, ControlsHint is HUD
+    enemies.ts     # createEnemyView: draws enemies, hit flash, collapse, health bars
+  components/   # React: GameView mounts the engine; ControlsHint and Scoreboard are HUD
 ```
 
 - **One boundary.** `GameView` creates the game in a `useEffect` and calls `dispose()` on unmount.
@@ -121,7 +123,9 @@ src/modules/game/
 - **Physics runs at a fixed 60 Hz** (accumulator loop in `createGame.ts`); rendering interpolates
   between the last two steps. Don't put `dt`-dependent game rules in the render path.
 - **The level is shared data**: `world.ts` draws `level.blocks` and `physics.ts` collides against
-  the same boxes. Add a block once, in `level.ts`.
+  the same boxes. Add a block once, in `level.ts`. Enemy patrols live there too, and
+  `level.test.ts` checks that no route crosses a block: move a block and that test says which
+  patrol it now blocks.
 - **Movement has a little weight**: horizontal velocity accelerates toward what the keys ask for
   (`groundAcceleration`, full speed in ~0.1 s) and much more slowly in the air
   (`airAcceleration`), so a jump keeps its momentum. Hitting a wall zeroes the velocity into it.
@@ -164,8 +168,17 @@ src/modules/game/
   fast for the player's no-sweep collision) and leave a short-lived impact. Firing turns the
   character to face the shot. The click that focuses the game does not fire, and the trigger is
   released on pointer cancel, lost capture and blur, so it can never stay held.
-- **Engine → React**: the `Game` handle (`dispose()`) is the whole interface today. When the HUD
-  needs game state, add callbacks to `createGame`'s options; React never touches three.js objects.
+- **Enemies** (`lib/enemies.ts`) walk a loop of patrol points from `level.ts`, pausing at each.
+  Each step they move first, then the player (who collides with them like blocks), then the
+  shots (which sweep against them as `Target`s and report the ids they hit), then
+  `hitEnemies` applies the damage: 3 hits to go down, then a respawn at the patrol start 5 s
+  later. Enemies **never move into the player**: they wait until the way is clear (and don't
+  respawn on top of the player), so the player can treat them as solid without ever being
+  shoved. They don't attack yet. The aim (`aimPoint`) counts them too, so the cursor on an enemy
+  aims at it, not at the floor behind it.
+- **Engine → React**: the `Game` handle (`dispose()`) plus the `GameEvents` callbacks passed to
+  `createGame` (`onEnemiesDown(total)` feeds the HUD's Scoreboard). When the HUD needs more game
+  state, add a callback there; React never touches three.js objects.
 
 ## Styling & UI
 

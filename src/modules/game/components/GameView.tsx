@@ -1,5 +1,6 @@
 import { type FC, useEffect, useRef, useState } from 'react';
 import { ControlsHint } from '@/modules/game/components/ControlsHint';
+import { Scoreboard } from '@/modules/game/components/Scoreboard';
 import type { Game } from '@/modules/game/engine/createGame';
 import { level } from '@/modules/game/lib/level';
 
@@ -13,6 +14,7 @@ export const GameView: FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status>('loading');
   const [focused, setFocused] = useState(false);
+  const [enemiesDown, setEnemiesDown] = useState(0);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -32,7 +34,7 @@ export const GameView: FC = () => {
           return;
         }
 
-        game = createGame(container, level);
+        game = createGame(container, level, { onEnemiesDown: setEnemiesDown });
         setStatus('running');
         container.focus();
       })
@@ -58,7 +60,7 @@ export const GameView: FC = () => {
       <div
         ref={containerRef}
         role="application"
-        aria-label="Game. W and S walk, A and D turn, Q and E strafe, Space jumps, click to shoot. Move the mouse to look around; rest it near the left or right edge to keep turning."
+        aria-label="Game. W and S walk, A and D turn, Q and E strafe, Space jumps, click to shoot the red robots. Move the mouse to look around; rest it near the left or right edge to keep turning."
         tabIndex={0}
         className="absolute inset-0 cursor-crosshair touch-none outline-none select-none"
         onFocus={() => setFocused(true)}
@@ -77,11 +79,14 @@ export const GameView: FC = () => {
       )}
 
       {status === 'running' && (
-        <ControlsHint
-          playing={focused}
-          onPlay={() => containerRef.current?.focus()}
-          className="absolute bottom-4 left-4"
-        />
+        <>
+          <Scoreboard enemiesDown={enemiesDown} className="absolute top-4 left-4" />
+          <ControlsHint
+            playing={focused}
+            onPlay={() => containerRef.current?.focus()}
+            className="absolute bottom-4 left-4"
+          />
+        </>
       )}
     </div>
   );

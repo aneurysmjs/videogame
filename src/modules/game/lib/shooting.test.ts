@@ -16,7 +16,7 @@ const RELEASED: Trigger = { held: false, pressed: false };
 const CLICK: Trigger = { held: false, pressed: true };
 const HELD: Trigger = { held: true, pressed: false };
 
-const open: Level = { halfExtent: 30, spawn: { x: 0, y: 0, z: 0 }, blocks: [] };
+const open: Level = { halfExtent: 30, spawn: { x: 0, y: 0, z: 0 }, blocks: [], enemies: [] };
 const walled: Level = {
   ...open,
   blocks: [{ min: { x: -5, y: 0, z: -10 }, max: { x: 5, y: 5, z: -9 }, color: '#000' }],
@@ -186,5 +186,56 @@ describe('muzzleFor', () => {
     const muzzle = muzzleFor({ x: 1, y: 2, z: 3 }, { x: 11, y: 0, z: 3 });
 
     expect(muzzle).toEqual({ x: 1 + SHOOTING.muzzleForward, y: 2 + SHOOTING.muzzleHeight, z: 3 });
+  });
+});
+
+describe('targets', () => {
+  /** A target 1 wide, standing across the line of fire 5 units ahead. */
+  const target = { id: 4, min: { x: -0.5, y: 0, z: -5.5 }, max: { x: 0.5, y: 1.5, z: -4.5 } };
+
+  it('a projectile that reaches a target hits it: reported once, with an impact on it', () => {
+    let state = stepShooting(INITIAL_SHOOTING, { trigger: CLICK, shot: forward }, open, DT).state;
+    const hits: number[] = [];
+
+    for (let i = 0; i < 10; i++) {
+      const result = stepShooting(state, { trigger: RELEASED, shot: null }, open, DT, [target]);
+      state = result.state;
+      hits.push(...result.hits);
+    }
+
+    expect(hits).toEqual([4]);
+    expect(state.projectiles).toEqual([]);
+    expect(state.impacts[0].position.z).toBeCloseTo(-4.5);
+  });
+
+  it('a block in front of the target shields it', () => {
+    const shielded: Level = {
+      ...open,
+      blocks: [{ min: { x: -5, y: 0, z: -3 }, max: { x: 5, y: 5, z: -2.5 }, color: '#000' }],
+    };
+    let state = stepShooting(
+      INITIAL_SHOOTING,
+      { trigger: CLICK, shot: forward },
+      shielded,
+      DT,
+    ).state;
+    const hits: number[] = [];
+
+    for (let i = 0; i < 10; i++) {
+      const result = stepShooting(state, { trigger: RELEASED, shot: null }, shielded, DT, [target]);
+      state = result.state;
+      hits.push(...result.hits);
+    }
+
+    expect(hits).toEqual([]);
+  });
+
+  it('aimPoint lands on a target in front of the floor', () => {
+    const down = { x: 0, y: -0.2, z: -1 };
+    const length = Math.hypot(down.y, down.z);
+    const direction = { x: 0, y: down.y / length, z: down.z / length };
+    const point = aimPoint({ x: 0, y: 1.25, z: 0 }, direction, open, 0, [target]);
+
+    expect(point.z).toBeCloseTo(-4.5);
   });
 });
