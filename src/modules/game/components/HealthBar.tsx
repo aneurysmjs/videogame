@@ -1,0 +1,40 @@
+import type { FC } from 'react';
+import { cn } from '@/lib/utils';
+import { VITALS } from '@/modules/game/lib/vitals';
+
+interface HealthBarProps {
+  health: number;
+  className?: string;
+}
+
+/** The player's health as a bar and a number. It turns to the warning color below a third. */
+export const HealthBar: FC<HealthBarProps> = ({ health, className }) => {
+  const fraction = Math.max(0, Math.min(1, health / VITALS.maxHealth));
+  const low = fraction <= 1 / 3;
+
+  return (
+    <div
+      className={cn(
+        'flex w-56 flex-col gap-1.5 rounded-lg bg-background/85 px-3 py-2 text-sm text-foreground shadow-md backdrop-blur',
+        className,
+      )}
+    >
+      <div className="flex items-baseline justify-between">
+        <span className="text-muted-foreground">Health</span>
+        <span className="font-semibold tabular-nums">
+          {health}
+          <span className="sr-only"> of {VITALS.maxHealth}</span>
+        </span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
+        <div
+          className={cn(
+            'h-full rounded-full transition-[width] duration-200 motion-reduce:transition-none',
+            low ? 'bg-health-low' : 'bg-health',
+          )}
+          style={{ width: `${fraction * 100}%` }}
+        />
+      </div>
+    </div>
+  );
+};

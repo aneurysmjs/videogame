@@ -1,7 +1,10 @@
-import { type FC, useEffect, useRef, useState } from 'react';
+import { type FC, useEffect, useReducer, useRef, useState } from 'react';
 import { ControlsHint } from '@/modules/game/components/ControlsHint';
+import { DamageFlash } from '@/modules/game/components/DamageFlash';
+import { HealthBar } from '@/modules/game/components/HealthBar';
 import { Scoreboard } from '@/modules/game/components/Scoreboard';
 import type { Game } from '@/modules/game/engine/createGame';
+import { INITIAL_HUD, reportHealth } from '@/modules/game/lib/hud';
 import { level } from '@/modules/game/lib/level';
 
 type Status = 'loading' | 'running' | 'error';
@@ -15,6 +18,7 @@ export const GameView: FC = () => {
   const [status, setStatus] = useState<Status>('loading');
   const [focused, setFocused] = useState(false);
   const [enemiesDown, setEnemiesDown] = useState(0);
+  const [hud, onPlayerHealth] = useReducer(reportHealth, INITIAL_HUD);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -34,7 +38,7 @@ export const GameView: FC = () => {
           return;
         }
 
-        game = createGame(container, level, { onEnemiesDown: setEnemiesDown });
+        game = createGame(container, level, { onEnemiesDown: setEnemiesDown, onPlayerHealth });
         setStatus('running');
         container.focus();
       })
@@ -60,7 +64,7 @@ export const GameView: FC = () => {
       <div
         ref={containerRef}
         role="application"
-        aria-label="Game. W and S walk, A and D turn, Q and E strafe, Space jumps, click to shoot the red robots. Move the mouse to look around; rest it near the left or right edge to keep turning."
+        aria-label="Game. W and S walk, A and D turn, Q and E strafe, Space jumps, click to shoot the red robots, and dodge their bolts. Move the mouse to look around; rest it near the left or right edge to keep turning."
         tabIndex={0}
         className="absolute inset-0 cursor-crosshair touch-none outline-none select-none"
         onFocus={() => setFocused(true)}
@@ -80,7 +84,18 @@ export const GameView: FC = () => {
 
       {status === 'running' && (
         <>
-          <Scoreboard enemiesDown={enemiesDown} className="absolute top-4 left-4" />
+          <DamageFlash hits={hud.hits} />
+          <div className="absolute top-4 left-4 flex flex-col items-start gap-2">
+            <HealthBar health={hud.health} />
+            <Scoreboard enemiesDown={enemiesDown} />
+          </div>
+          {hud.health === 0 && (
+            <p className="pointer-events-none absolute inset-0 grid place-items-center">
+              <span className="rounded-lg bg-background/85 px-4 py-2 text-base font-semibold text-foreground shadow-md backdrop-blur">
+                You’re down. Back in a moment…
+              </span>
+            </p>
+          )}
           <ControlsHint
             playing={focused}
             onPlay={() => containerRef.current?.focus()}

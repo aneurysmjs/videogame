@@ -23,14 +23,18 @@ export interface Impact {
   age: number;
 }
 
-export interface ShootingState {
+/** Projectiles in flight and the impacts they left: the player's shots, or the enemies' bolts. */
+export interface Flight {
   projectiles: readonly Projectile[];
   impacts: readonly Impact[];
+  nextId: number;
+}
+
+export interface ShootingState extends Flight {
   /** Seconds until the weapon can fire again. */
   cooldown: number;
   /** A click that came while cooling down: it fires as soon as the weapon is ready. */
   pending: boolean;
-  nextId: number;
 }
 
 /** The trigger for one step: is the button held, and was it pressed since the last step? */
@@ -58,6 +62,8 @@ export const SHOOTING = {
   muzzleHeight: 1.25,
   muzzleForward: 0.5,
 } as const;
+
+export const EMPTY_FLIGHT: Flight = { projectiles: [], impacts: [], nextId: 1 };
 
 export const INITIAL_SHOOTING: ShootingState = {
   projectiles: [],
@@ -182,19 +188,17 @@ function sweep(
 }
 
 /**
- * One fixed step of shooting: age and move what is in flight, turn hits into impacts, then fire if
- * the trigger asks and the weapon is ready. Holding the button fires every `fireInterval`; a click
- * is never lost, even one shorter than a step or one made while cooling down. Returns the shot's
- * direction when it fired, so the engine can turn the character to face it, and the ids of the
- * targets hit this step (one per projectile, so a target hit twice is listed twice).
+ * One fixed step of flight: impacts age, projectiles move, and those that hit a block, a target or
+ * the floor become impacts. Returns the ids of the targets hit (one per projectile, so a target hit
+ * twice is listed twice). Projectiles older than `lifetime` are dropped.
  */
-export function stepShooting(
-  state: ShootingState,
-  { trigger, shot }: { trigger: Trigger; shot: Shot | null },
+export function stepFlight<S extends Flight>(
+  state: S,
   level: Colliders,
   dt: number,
   targets: readonly Target[] = [],
-): { state: ShootingState; fired: Vec3 | null; hits: number[] } {
+  lifetime: number = SHOOTING.projectileLifetime,
+): { state: S; hits: number[] } {
   let nextId = state.nextId;
   const impacts: Impact[] = state.impacts
     .map((impact) => ({ ...impact, age: impact.age + dt }))
@@ -215,7 +219,7 @@ export function stepShooting(
 
     const age = projectile.age + dt;
 
-    if (age < SHOOTING.projectileLifetime) {
+    if (age < lifetime) {
       projectiles.push({
         ...projectile,
         position: add(projectile.position, projectile.velocity, dt),
@@ -224,33 +228,67 @@ export function stepShooting(
     }
   }
 
+  return { state: { ...state, projectiles, impacts, nextId }, hits };
+}
+
+/** Send a projectile from `shot.origin` toward `shot.target` at `speed`. */
+export function launch<S extends Flight>(
+  state: S,
+  shot: Shot,
+  speed: number,
+): { state: S; direction: Vec3 | null } {
+  const direction = normalize({
+    x: shot.target.x - shot.origin.x,
+    y: shot.target.y - shot.origin.y,
+    z: shot.target.z - shot.origin.z,
+  });
+
+  if (!direction) {
+    return { state, direction: null };
+  }
+
+  const projectile: Projectile = {
+    id: state.nextId,
+    position: shot.origin,
+    velocity: { x: direction.x * speed, y: direction.y * speed, z: direction.z * speed },
+    age: 0,
+  };
+
+  return {
+    state: { ...state, projectiles: [...state.projectiles, projectile], nextId: state.nextId + 1 },
+    direction,
+  };
+}
+
+/**
+ * One fixed step of shooting: what is in flight moves (`stepFlight`), then the weapon fires if the
+ * trigger asks and it is ready. Holding the button fires every `fireInterval`; a click is never
+ * lost, even one shorter than a step or one made while cooling down. Returns the shot's direction
+ * when it fired, so the engine can turn the character to face it, and the ids of the targets hit.
+ */
+export function stepShooting(
+  state: ShootingState,
+  { trigger, shot }: { trigger: Trigger; shot: Shot | null },
+  level: Colliders,
+  dt: number,
+  targets: readonly Target[] = [],
+): { state: ShootingState; fired: Vec3 | null; hits: number[] } {
+  const flown = stepFlight(state, level, dt, targets);
+  let next = flown.state;
   let cooldown = Math.max(0, state.cooldown - dt);
   let pending = state.pending || trigger.pressed;
   let fired: Vec3 | null = null;
 
   if ((trigger.held || pending) && cooldown === 0 && shot) {
-    const direction = normalize({
-      x: shot.target.x - shot.origin.x,
-      y: shot.target.y - shot.origin.y,
-      z: shot.target.z - shot.origin.z,
-    });
+    const launched = launch(next, shot, SHOOTING.projectileSpeed);
 
-    if (direction) {
-      projectiles.push({
-        id: nextId++,
-        position: shot.origin,
-        velocity: {
-          x: direction.x * SHOOTING.projectileSpeed,
-          y: direction.y * SHOOTING.projectileSpeed,
-          z: direction.z * SHOOTING.projectileSpeed,
-        },
-        age: 0,
-      });
+    if (launched.direction) {
+      next = launched.state;
       cooldown = SHOOTING.fireInterval;
       pending = false;
-      fired = direction;
+      fired = launched.direction;
     }
   }
 
-  return { state: { projectiles, impacts, cooldown, pending, nextId }, fired, hits };
+  return { state: { ...next, cooldown, pending }, fired, hits: flown.hits };
 }

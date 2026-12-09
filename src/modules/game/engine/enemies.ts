@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ENEMY, type Enemy } from '@/modules/game/lib/enemies';
+import { ENEMY, type Enemy, type EnemyMood } from '@/modules/game/lib/enemies';
 
 export interface EnemyView {
   /**
@@ -21,11 +21,20 @@ const TURN_FOLLOW = 0.9999;
 /** Seconds a (re)appearing enemy takes to pop up to full size. */
 const POP_IN = 0.35;
 const BAR = { width: 0.8, height: 0.09, above: 0.35 } as const;
+/** The eye tells you its mood: calm yellow, searching orange, fighting red. */
+const EYE_COLORS: Record<EnemyMood, THREE.Color> = {
+  patrol: new THREE.Color('#ffd23f'),
+  search: new THREE.Color('#ff9f1c'),
+  chase: new THREE.Color('#ff3b30'),
+};
+/** What the eye flares toward while winding up a shot: the warning to move. */
+const WINDUP_COLOR = new THREE.Color('#fff4e0');
 
 interface EnemyMesh {
   root: THREE.Group;
   /** Its own materials, because each enemy flashes and fades on its own. */
   materials: THREE.MeshStandardMaterial[];
+  eye: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>;
   bar: THREE.Group;
   fill: THREE.Mesh;
 }
@@ -57,7 +66,6 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
   );
   const barMaterial = new THREE.MeshBasicMaterial({ color: '#1d1f24', depthWrite: false });
   const fillMaterial = new THREE.MeshBasicMaterial({ color: '#ff4f4f', depthWrite: false });
-  const eyeMaterial = new THREE.MeshBasicMaterial({ color: '#ffd23f' });
 
   const meshes = new Map<number, EnemyMesh>();
 
@@ -79,7 +87,10 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
     const head = new THREE.Mesh(headGeometry, headMaterial);
     head.position.y = ENEMY.height - headRadius;
     // On the front (+z), so you can see which way it walks.
-    const eye = new THREE.Mesh(eyeGeometry, eyeMaterial);
+    const eye = new THREE.Mesh(
+      eyeGeometry,
+      new THREE.MeshBasicMaterial({ color: EYE_COLORS.patrol }),
+    );
     eye.position.set(0, head.position.y + 0.04, headRadius * 0.85);
 
     for (const mesh of [body, head]) {
@@ -98,7 +109,7 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
 
     scene.add(root, bar);
 
-    return { root, materials: [bodyMaterial, headMaterial], bar, fill };
+    return { root, materials: [bodyMaterial, headMaterial], eye, bar, fill };
   }
 
   function draw(
@@ -109,7 +120,7 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
     frameTime: number,
     camera: THREE.Camera,
   ) {
-    const { root, materials, bar, fill } = mesh;
+    const { root, materials, eye, bar, fill } = mesh;
     // A respawn jumps: don't slide across the map from where it went down.
     const start = from.downFor === null && enemy.downFor === null ? from.position : enemy.position;
     root.position.set(
@@ -146,6 +157,11 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
       child.castShadow = collapse === 0;
     }
 
+    // Winding up: the eye swells and flares white-hot.
+    const windup = enemy.windup === null ? 0 : Math.min(1, enemy.windup / ENEMY.windup);
+    eye.material.color.copy(EYE_COLORS[enemy.mood]).lerp(WINDUP_COLOR, windup);
+    eye.scale.set(1 + windup * 0.6, 1 + windup * 1.5, 1);
+
     // The health bar shows once it has been hurt, while it is up.
     bar.visible = enemy.downFor === null && enemy.health < ENEMY.maxHealth;
     if (bar.visible) {
@@ -175,9 +191,9 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
     },
 
     dispose() {
-      for (const { root, bar, materials } of meshes.values()) {
+      for (const { root, bar, materials, eye } of meshes.values()) {
         scene.remove(root, bar);
-        for (const material of materials) {
+        for (const material of [...materials, eye.material]) {
           material.dispose();
         }
       }
@@ -186,7 +202,7 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
       for (const geometry of [bodyGeometry, headGeometry, eyeGeometry, barGeometry, fillGeometry]) {
         geometry.dispose();
       }
-      for (const material of [barMaterial, fillMaterial, eyeMaterial]) {
+      for (const material of [barMaterial, fillMaterial]) {
         material.dispose();
       }
     },

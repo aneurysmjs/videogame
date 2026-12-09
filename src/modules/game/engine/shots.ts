@@ -1,26 +1,44 @@
 import * as THREE from 'three';
-import { SHOOTING, type ShootingState } from '@/modules/game/lib/shooting';
+import { type Flight, SHOOTING } from '@/modules/game/lib/shooting';
 
 export interface ShotView {
   /**
    * Draw the current shooting state. `ahead` is the time since the last physics step: projectiles
    * are drawn that far along their path, so they move smoothly between steps.
    */
-  sync(state: ShootingState, ahead: number): void;
+  sync(state: Flight, ahead: number): void;
   dispose(): void;
 }
 
+/** How a kind of projectile looks: the player's thin yellow tracers, the enemies' fat red bolts. */
+export interface ShotStyle {
+  color: string;
+  impactColor: string;
+  /** Thickness and length of the projectile. */
+  width: number;
+  length: number;
+  impactSize: number;
+}
+
+export const TRACER: ShotStyle = {
+  color: '#ffe066',
+  impactColor: '#fff2b0',
+  width: 0.07,
+  length: 0.9,
+  impactSize: 0.25,
+};
+
 /**
- * Draws projectiles as bright tracers and impacts as a quick expanding flash. Holds one mesh per
- * live projectile or impact, keyed by id, adding and removing meshes as the state changes; the
- * state itself (`lib/shooting.ts`) is the only truth.
+ * Draws projectiles as bright bars along their flight and impacts as a quick expanding flash.
+ * Holds one mesh per live projectile or impact, keyed by id, adding and removing meshes as the
+ * state changes; the state itself (`lib/shooting.ts`) is the only truth.
  */
-export function createShotView(scene: THREE.Scene): ShotView {
-  // A thin bar along +z: `lookAt` points +z along the flight path.
-  const tracerGeometry = new THREE.BoxGeometry(0.07, 0.07, 0.9);
-  // Unlit, so tracers read as glowing whatever the lighting.
-  const tracerMaterial = new THREE.MeshBasicMaterial({ color: '#ffe066' });
-  const impactGeometry = new THREE.SphereGeometry(0.25, 12, 8);
+export function createShotView(scene: THREE.Scene, style: ShotStyle = TRACER): ShotView {
+  // A bar along +z: `lookAt` points +z along the flight path.
+  const tracerGeometry = new THREE.BoxGeometry(style.width, style.width, style.length);
+  // Unlit, so they read as glowing whatever the lighting.
+  const tracerMaterial = new THREE.MeshBasicMaterial({ color: style.color });
+  const impactGeometry = new THREE.SphereGeometry(style.impactSize, 12, 8);
 
   const tracers = new Map<number, THREE.Mesh>();
   // Each impact fades on its own, so each has its own material.
@@ -80,7 +98,11 @@ export function createShotView(scene: THREE.Scene): ShotView {
         if (!mesh) {
           mesh = new THREE.Mesh(
             impactGeometry,
-            new THREE.MeshBasicMaterial({ color: '#fff2b0', transparent: true, depthWrite: false }),
+            new THREE.MeshBasicMaterial({
+              color: style.impactColor,
+              transparent: true,
+              depthWrite: false,
+            }),
           );
           mesh.position.set(impact.position.x, impact.position.y, impact.position.z);
           impacts.set(impact.id, mesh);

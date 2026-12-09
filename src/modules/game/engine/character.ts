@@ -53,3 +53,21 @@ export function setCharacterOpacity(character: THREE.Object3D, opacity: number) 
     }
   });
 }
+
+/**
+ * Show how the player is doing: `hurt` (0 to 1) flashes the body red, `collapse` (0 to 1) squashes
+ * it into the floor once down. Fading is separate (`setCharacterOpacity`).
+ */
+export function setCharacterCondition(character: THREE.Object3D, hurt: number, collapse: number) {
+  character.scale.set(1 + collapse * 0.4, Math.max(0.05, 1 - collapse), 1 + collapse * 0.4);
+
+  character.traverse((object) => {
+    if (object instanceof THREE.Mesh) {
+      for (const material of [object.material].flat()) {
+        if (material instanceof THREE.MeshStandardMaterial) {
+          material.emissive.setRGB(hurt * 0.9, 0, 0);
+        }
+      }
+    }
+  });
+}

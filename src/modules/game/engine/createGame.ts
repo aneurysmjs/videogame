@@ -1,9 +1,13 @@
 import * as THREE from 'three';
-import { createCharacter, setCharacterOpacity } from '@/modules/game/engine/character';
+import {
+  createCharacter,
+  setCharacterCondition,
+  setCharacterOpacity,
+} from '@/modules/game/engine/character';
 import { createEnemyView } from '@/modules/game/engine/enemies';
 import { createKeyboardInput } from '@/modules/game/engine/input';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
-import { createShotView } from '@/modules/game/engine/shots';
+import { createShotView, type ShotStyle } from '@/modules/game/engine/shots';
 import { createWorld } from '@/modules/game/engine/world';
 import {
   approachDistance,
@@ -13,6 +17,8 @@ import {
 import { applyControls } from '@/modules/game/lib/controls';
 import {
   createEnemies,
+  createEnemyWorld,
+  ENEMY,
   type Enemy,
   enemyTargets,
   hitEnemies,
@@ -29,12 +35,24 @@ import {
 } from '@/modules/game/lib/physics';
 import {
   aimPoint,
+  EMPTY_FLIGHT,
+  type Flight,
   INITIAL_SHOOTING,
+  launch,
   muzzleFor,
   type Shot,
   type ShootingState,
+  stepFlight,
   stepShooting,
 } from '@/modules/game/lib/shooting';
+import {
+  damage,
+  FRESH_VITALS,
+  isAlive,
+  stepVitals,
+  type Vitals,
+  VITALS,
+} from '@/modules/game/lib/vitals';
 
 /** Physics runs at a fixed 60 Hz whatever the display's refresh rate, so a jump is the same jump. */
 const STEP = 1 / 60;
@@ -50,6 +68,19 @@ const CAMERA_LOOK_HEIGHT = 1.4;
 const CAMERA_FOLLOW = 0.995;
 const TURN_FOLLOW = 0.9999;
 
+/** Enemy bolts: fat, red and glowing, so they are easy to see coming. */
+const BOLT: ShotStyle = {
+  color: '#ff5a3c',
+  impactColor: '#ffb199',
+  width: 0.2,
+  length: 0.55,
+  impactSize: 0.35,
+};
+/** Seconds the character takes to collapse when going down. */
+const PLAYER_COLLAPSE = 0.6;
+/** The player's id as a target for enemy bolts. */
+const PLAYER_TARGET = 0;
+
 export interface Game {
   dispose(): void;
 }
@@ -58,6 +89,8 @@ export interface Game {
 export interface GameEvents {
   /** An enemy went down; `total` is how many have gone down since the game started. */
   onEnemiesDown?(total: number): void;
+  /** The player's health changed (whole points, 0 = down; `VITALS.maxHealth` is full). */
+  onPlayerHealth?(health: number): void;
 }
 
 /**
@@ -88,9 +121,14 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
   const shots = createShotView(scene);
   let shooting: ShootingState = INITIAL_SHOOTING;
   const enemyView = createEnemyView(scene);
+  const enemyWorld = createEnemyWorld(level);
   let enemies: Enemy[] = createEnemies(level.enemies);
   let previousEnemies = enemies;
   let enemiesDown = 0;
+  const boltView = createShotView(scene, BOLT);
+  let bolts: Flight = EMPTY_FLIGHT;
+  let vitals: Vitals = FRESH_VITALS;
+  let reportedHealth: number = VITALS.maxHealth;
 
   let player: PlayerState = createPlayerState(level.spawn);
   /** Where the character points. It turns to face the camera's direction whenever it moves. */
@@ -181,6 +219,8 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
   // Page Visibility: a hidden tab resumes with a zero delta instead of one huge frame.
   timer.connect(document);
   let accumulator = 0;
+  /** Set on the step the player comes back, so the camera cuts to the spawn instead of gliding. */
+  let respawned = false;
 
   renderer.setAnimationLoop((timestamp) => {
     timer.update(timestamp);
@@ -189,15 +229,26 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
 
     while (accumulator >= STEP) {
       previous = player.position;
+      const alive = isAlive(vitals);
       const orbit = mouse.orbit();
-      // A/D turn the camera like the mouse does; moving turns the character to face it.
-      const controlled = applyControls(input.read(), { cameraYaw: orbit.yaw, heading }, STEP);
+      // A/D turn the camera like the mouse does; moving turns the character to face it. While
+      // down, you can still look around, but not move.
+      const intent = input.read();
+      const controlled = applyControls(
+        alive ? intent : { forward: 0, strafe: 0, turn: intent.turn, jump: false },
+        { cameraYaw: orbit.yaw, heading },
+        STEP,
+      );
       mouse.setOrbit({ ...orbit, yaw: controlled.cameraYaw });
       heading = controlled.heading;
 
       // Enemies move first and never into the player, so the player can treat them as solid.
       previousEnemies = enemies;
-      enemies = stepEnemies(enemies, level.enemies, playerBox(player.position), STEP);
+      const thought = stepEnemies(enemies, enemyWorld, { position: player.position, alive }, STEP);
+      enemies = thought.enemies;
+      for (const bolt of thought.shots) {
+        bolts = launch(bolts, bolt, ENEMY.boltSpeed).state;
+      }
       const targets = enemyTargets(enemies);
       player = stepPlayer(
         player,
@@ -206,7 +257,8 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
         STEP,
       );
 
-      const trigger = mouse.readTrigger();
+      const pulled = mouse.readTrigger();
+      const trigger = alive ? pulled : { held: false, pressed: false };
       const wantsToFire = trigger.held || trigger.pressed || shooting.pending;
       const shot = stepShooting(
         shooting,
@@ -217,7 +269,7 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
       );
       shooting = shot.state;
 
-      const hit = hitEnemies(enemies, shot.hits);
+      const hit = hitEnemies(enemies, shot.hits, player.position);
       enemies = hit.enemies;
       if (hit.downed > 0) {
         enemiesDown += hit.downed;
@@ -229,14 +281,46 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
         heading = Math.atan2(shot.fired.x, shot.fired.z);
       }
 
+      // Enemy bolts fly, and hurt the player when they land.
+      const flown = stepFlight(
+        bolts,
+        level,
+        STEP,
+        alive ? [{ id: PLAYER_TARGET, ...playerBox(player.position) }] : [],
+        ENEMY.boltLifetime,
+      );
+      bolts = flown.state;
+      const ticked = stepVitals(damage(vitals, flown.hits.length), STEP);
+      vitals = ticked.vitals;
+
+      if (ticked.respawned) {
+        player = createPlayerState(level.spawn);
+        previous = player.position;
+        heading = player.facing;
+        respawned = true;
+      }
+
+      const health = Math.ceil(vitals.health);
+      if (health !== reportedHealth) {
+        reportedHealth = health;
+        events.onPlayerHealth?.(health);
+      }
+
       accumulator -= STEP;
     }
 
     mouse.tick(frameTime);
     placeCharacter(accumulator / STEP, frameTime);
-    placeCamera(frameTime);
+    placeCamera(frameTime, respawned);
+    respawned = false;
+    const collapse = vitals.downFor === null ? 0 : Math.min(1, vitals.downFor / PLAYER_COLLAPSE);
+    setCharacterCondition(character, vitals.hurt / VITALS.hurtFlash, collapse);
+    if (collapse > 0) {
+      setCharacterOpacity(character, Math.min(characterOpacity(cameraDistance), 1 - collapse));
+    }
     enemyView.sync(previousEnemies, enemies, accumulator / STEP, frameTime, camera);
     shots.sync(shooting, accumulator);
+    boltView.sync(bolts, accumulator);
     renderer.render(scene, camera);
   });
 
@@ -247,6 +331,7 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
       input.dispose();
       mouse.dispose();
       shots.dispose();
+      boltView.dispose();
       enemyView.dispose();
       timer.dispose();
 

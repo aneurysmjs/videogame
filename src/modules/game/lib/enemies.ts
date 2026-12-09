@@ -1,10 +1,28 @@
-import type { Box, EnemySpawn, Vec3 } from '@/modules/game/lib/level';
-import { overlaps } from '@/modules/game/lib/physics';
+import type { Box, EnemySpawn, Level, Vec3 } from '@/modules/game/lib/level';
+import { createNavGrid, findPath, lineWalkable, type NavGrid } from '@/modules/game/lib/navigation';
+import { overlaps, PLAYER_SIZE, playerBox } from '@/modules/game/lib/physics';
+import { rayEntersBox } from '@/modules/game/lib/ray';
+import type { Shot } from '@/modules/game/lib/shooting';
 
 /**
- * Enemies as plain data plus pure functions: they walk their patrols, take hits, go down and come
- * back. No three.js: the engine steps them at the fixed physics rate and draws what they hold.
+ * Enemies as plain data plus pure functions. No three.js: the engine steps them at the fixed
+ * physics rate and draws what they hold.
+ *
+ * Each enemy is in one of three moods:
+ * - **patrol**: walks its loop of points, pausing at each. It notices the player only in front
+ *   of it (a cone of view), within sight range, with nothing in between, or very close by.
+ * - **chase**: it can see the player. It closes in to fighting range (finding a way round
+ *   blocks), backs off if the player gets too close, and strafes side to side in between, so it
+ *   is not a sitting duck. It fires bolts after a visible wind-up.
+ * - **search**: it lost sight of the player (or was shot from somewhere it couldn't see). It goes
+ *   to where the player was last seen and looks around; after a while it gives up and patrols.
+ *
+ * Spotting the player alerts other enemies nearby, and they come searching. They take turns to
+ * shoot: only one winds up at a time, with a short gap after each bolt, so a crowd is a threat
+ * without being a firing squad.
  */
+
+export type EnemyMood = 'patrol' | 'chase' | 'search';
 
 export interface Enemy {
   /** Its index in the level's `enemies`: stable for the whole game, across respawns. */
@@ -14,10 +32,27 @@ export interface Enemy {
   /** Which way it looks, as a yaw (0 = +z), like the player's `facing`. */
   facing: number;
   health: number;
+  mood: EnemyMood;
   /** The patrol point it is walking to. */
   waypoint: number;
-  /** Seconds left to stand at the point it just reached. */
+  /** Seconds left to stand at the patrol point it just reached. */
   wait: number;
+  /** Where the player was last seen (or shot from), while it is chasing or searching. */
+  lastSeen: Vec3 | null;
+  /** Seconds left before a search gives up. */
+  memory: number;
+  /** The way to where it is going: the next point first. */
+  path: readonly Vec3[];
+  /** Where `path` leads, and seconds until it is worked out again. */
+  pathGoal: Vec3 | null;
+  repath: number;
+  /** Which way it strafes (1 = to its right), and seconds until it switches. */
+  strafe: 1 | -1;
+  strafeTimer: number;
+  /** Seconds until it may start winding up its next shot. */
+  cooldown: number;
+  /** Seconds into winding up a shot, or `null` when not winding up. */
+  windup: number | null;
   /** Seconds left of the flash that shows it was hit. */
   hurt: number;
   /** Seconds since it went down, or `null` while it is up. */
@@ -31,21 +66,75 @@ export interface Target extends Box {
   id: number;
 }
 
+/** What enemies know of the player each step. */
+export interface PlayerView {
+  /** Feet. */
+  position: Vec3;
+  /** Whether the player is up. Enemies forget a player who is down. */
+  alive: boolean;
+}
+
+/** Where enemies live: the level (blocks, patrols) and the walkable grid for finding their way. */
+export interface EnemyWorld {
+  level: Level;
+  grid: NavGrid;
+}
+
 export const ENEMY = {
   width: 0.9,
   height: 1.5,
   /** Hits to take it down. */
   maxHealth: 3,
-  /** Walking speed: a third of the player's, so it is a moving target but an easy one. */
-  speed: 2.2,
-  /** Seconds it stands at each patrol point before walking to the next. */
+  patrolSpeed: 2.2,
+  /** Running to fight: still well under the player's 6, so you can always get away. */
+  chaseSpeed: 3.6,
+  strafeSpeed: 2.6,
+  /** Seconds it stands at each patrol point. */
   pause: 0.8,
   hurtFlash: 0.15,
-  /** Seconds it takes to collapse once down. */
   downDuration: 0.6,
-  /** Seconds after going down before it comes back at the start of its patrol. */
   respawnDelay: 5,
+
+  /** How far it can see, and how wide (half the cone, in radians: about 57° either side). */
+  sightRange: 22,
+  fieldOfView: 1,
+  /** Closer than this, it notices the player whichever way it faces. */
+  hearingRange: 4,
+  /** Seconds a search lasts after losing sight of the player. */
+  memory: 7,
+  /** Spotting the player alerts enemies this close to it. */
+  alertRange: 12,
+
+  /** It fights from between these distances: closer, it backs off; further, it closes in. */
+  nearRange: 6,
+  farRange: 12,
+  /** It only shoots this close. */
+  attackRange: 20,
+  /** Seconds between spotting the player and its first wind-up: time to react. */
+  reaction: 0.8,
+  /** Seconds of wind-up (its eye flares) before the bolt leaves: the warning. */
+  windup: 0.5,
+  /** Seconds between one enemy's shots, plus a little per enemy so they don't fire in step. */
+  fireInterval: 1.8,
+  /** After any enemy fires, seconds before another may start winding up: they take turns. */
+  volleyGap: 0.5,
+  /** Bolts are slow enough to sidestep: a third of the player's shots. */
+  boltSpeed: 18,
+  boltLifetime: 3,
+  /** Its eye and muzzle, above its feet. */
+  eyeHeight: 1.2,
+  /** Seconds between switching strafe direction (plus a little per enemy). */
+  strafeSwitch: 1.6,
+  /** Seconds between working out its path again while chasing or searching. */
+  repathInterval: 0.5,
+  /** It keeps at least this far from other enemies. */
+  spacing: 1.8,
 } as const;
+
+/** The walkable grid for enemies in `level`, with a little room to spare round their bodies. */
+export function createEnemyWorld(level: Level): EnemyWorld {
+  return { level, grid: createNavGrid(level, ENEMY.width / 2 + 0.1, ENEMY.height) };
+}
 
 /** The box an enemy fills, standing with its feet at `position`. */
 export function enemyBox(position: Vec3): Box {
@@ -61,6 +150,21 @@ function isUp(enemy: Enemy): boolean {
   return enemy.downFor === null;
 }
 
+function flatDistance(a: Vec3, b: Vec3): number {
+  return Math.hypot(b.x - a.x, b.z - a.z);
+}
+
+function yawToward(from: Vec3, to: Vec3, fallback: number): number {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+
+  return Math.hypot(dx, dz) > 1e-6 ? Math.atan2(dx, dz) : fallback;
+}
+
+function wrapAngle(angle: number): number {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
+
 /** An enemy at the start of its patrol, at full health, facing the next point. */
 function spawnEnemy(spawn: EnemySpawn, id: number): Enemy {
   const start = spawn.patrol[0];
@@ -69,10 +173,20 @@ function spawnEnemy(spawn: EnemySpawn, id: number): Enemy {
   return {
     id,
     position: { ...start },
-    facing: next === start ? 0 : Math.atan2(next.x - start.x, next.z - start.z),
+    facing: yawToward(start, next, 0),
     health: ENEMY.maxHealth,
+    mood: 'patrol',
     waypoint: 1 % spawn.patrol.length,
     wait: 0,
+    lastSeen: null,
+    memory: 0,
+    path: [],
+    pathGoal: null,
+    repath: 0,
+    strafe: id % 2 === 0 ? 1 : -1,
+    strafeTimer: ENEMY.strafeSwitch,
+    cooldown: 0,
+    windup: null,
     hurt: 0,
     downFor: null,
     age: 0,
@@ -88,83 +202,422 @@ export function enemyTargets(enemies: readonly Enemy[]): Target[] {
   return enemies.filter(isUp).map((enemy) => ({ id: enemy.id, ...enemyBox(enemy.position) }));
 }
 
-/** Walk one enemy along its patrol for `dt`; it waits rather than walk into the player. */
-function patrol(enemy: Enemy, spawn: EnemySpawn, player: Box, dt: number): Enemy {
-  if (enemy.wait > 0) {
-    return { ...enemy, wait: Math.max(0, enemy.wait - dt) };
-  }
-
-  const target = spawn.patrol[enemy.waypoint];
-  const dx = target.x - enemy.position.x;
-  const dz = target.z - enemy.position.z;
-  const distance = Math.hypot(dx, dz);
-  const reach = ENEMY.speed * dt;
-  const arrived = distance <= reach;
-  const position = arrived
-    ? { ...target }
-    : {
-        x: enemy.position.x + (dx / distance) * reach,
-        y: enemy.position.y,
-        z: enemy.position.z + (dz / distance) * reach,
-      };
-
-  // Enemies never move into the player, so the player can treat them as solid without ever
-  // being shoved: they stop, and walk on once the way is clear.
-  if (overlaps(enemyBox(position), player)) {
-    return enemy;
-  }
-
-  return {
-    ...enemy,
-    position,
-    facing: distance > 1e-6 ? Math.atan2(dx, dz) : enemy.facing,
-    waypoint: arrived ? (enemy.waypoint + 1) % spawn.patrol.length : enemy.waypoint,
-    wait: arrived ? ENEMY.pause : 0,
-  };
+function eyeOf(position: Vec3): Vec3 {
+  return { x: position.x, y: position.y + ENEMY.eyeHeight, z: position.z };
 }
 
-/**
- * One fixed step for every enemy: those up walk their patrols, those down collapse and, after
- * `respawnDelay`, come back at the start of their patrol (once the player isn't standing there).
- * `player` is the player's box, which enemies walk around by waiting for it to move.
- */
-export function stepEnemies(
-  enemies: readonly Enemy[],
-  spawns: readonly EnemySpawn[],
-  player: Box,
-  dt: number,
-): Enemy[] {
-  return enemies.map((enemy) => {
-    const spawn = spawns[enemy.id];
+/** Where enemies aim on the player: the middle of the chest. */
+export function chestOf(position: Vec3): Vec3 {
+  return { x: position.x, y: position.y + PLAYER_SIZE.height * 0.6, z: position.z };
+}
 
-    if (enemy.downFor !== null) {
-      const downFor = enemy.downFor + dt;
-      const comesBack =
-        downFor >= ENEMY.respawnDelay && !overlaps(enemyBox(spawn.patrol[0]), player);
+/** Whether nothing solid stands between two points. */
+function clearLine(from: Vec3, to: Vec3, level: Level): boolean {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const dz = to.z - from.z;
+  const length = Math.hypot(dx, dy, dz);
 
-      return comesBack
-        ? spawnEnemy(spawn, enemy.id)
-        : { ...enemy, downFor, hurt: Math.max(0, enemy.hurt - dt) };
-    }
+  if (length < 1e-6) {
+    return true;
+  }
 
-    const walked = patrol(enemy, spawn, player, dt);
+  const direction = { x: dx / length, y: dy / length, z: dz / length };
 
-    return {
-      ...walked,
-      hurt: Math.max(0, enemy.hurt - dt),
-      age: enemy.age + dt,
-    };
+  return level.blocks.every((block) => {
+    const hit = rayEntersBox(from, direction, block);
+    return hit === null || hit >= length;
   });
 }
 
 /**
+ * Whether the enemy notices the player now. Within sight range and in plain view, it sees the
+ * player if it is already alert, or if the player is in front of it; it hears a player who is
+ * very close, whichever way it faces.
+ */
+export function seesPlayer(enemy: Enemy, player: PlayerView, level: Level): boolean {
+  if (!player.alive) {
+    return false;
+  }
+
+  const eye = eyeOf(enemy.position);
+  const chest = chestOf(player.position);
+  const distance = Math.hypot(chest.x - eye.x, chest.y - eye.y, chest.z - eye.z);
+
+  if (distance > ENEMY.sightRange) {
+    return false;
+  }
+
+  const inFront =
+    Math.abs(wrapAngle(yawToward(eye, chest, enemy.facing) - enemy.facing)) <= ENEMY.fieldOfView;
+  const noticed = enemy.mood !== 'patrol' || inFront || distance <= ENEMY.hearingRange;
+
+  return noticed && clearLine(eye, chest, level);
+}
+
+/**
+ * The direction to walk to reach `goal`: straight there when the way is clear, otherwise along a
+ * path round the blocks, worked out again every `repathInterval` or when the goal moves.
+ */
+function steer(
+  enemy: Enemy,
+  goal: Vec3,
+  grid: NavGrid,
+  dt: number,
+): Pick<Enemy, 'path' | 'pathGoal' | 'repath'> & { toward: Vec3 | null } {
+  if (lineWalkable(grid, enemy.position, goal)) {
+    return { path: [], pathGoal: null, repath: 0, toward: goal };
+  }
+
+  let path = enemy.path;
+  let pathGoal = enemy.pathGoal;
+  let repath = Math.max(0, enemy.repath - dt);
+  const goalMoved = !pathGoal || flatDistance(pathGoal, goal) > 1;
+
+  if (path.length === 0 || repath === 0 || goalMoved) {
+    path = findPath(grid, enemy.position, goal) ?? [];
+    pathGoal = goal;
+    repath = ENEMY.repathInterval;
+  }
+
+  // Drop the points already reached.
+  while (path.length > 1 && flatDistance(enemy.position, path[0]) < 0.3) {
+    path = path.slice(1);
+  }
+
+  return { path, pathGoal, repath, toward: path[0] ?? null };
+}
+
+function unit(dx: number, dz: number): { x: number; z: number } {
+  const length = Math.hypot(dx, dz);
+
+  return length < 1e-6 ? { x: 0, z: 0 } : { x: dx / length, z: dz / length };
+}
+
+/**
+ * Move by `velocity · dt`, one axis at a time, stopping on an axis that would run into a block,
+ * leave the map, or come closer into the player or another enemy. Moving *away* from someone it
+ * already overlaps is always allowed, so nobody can get stuck inside anyone else.
+ */
+function moveBody(
+  position: Vec3,
+  velocity: { x: number; z: number },
+  dt: number,
+  level: Level,
+  others: readonly Box[],
+): { position: Vec3; blocked: boolean } {
+  const half = ENEMY.width / 2;
+  const limit = level.halfExtent - half;
+  let current = position;
+  let blocked = false;
+
+  for (const axis of ['x', 'z'] as const) {
+    const step = velocity[axis] * dt;
+
+    if (step === 0) {
+      continue;
+    }
+
+    const next = { ...current, [axis]: current[axis] + step };
+    const box = enemyBox(next);
+    const before = enemyBox(current);
+    const hitsBlock = level.blocks.some((block) => overlaps(box, block));
+    const outside = Math.abs(next[axis]) > limit;
+    const crowds = others.some((other) => {
+      if (!overlaps(box, other)) {
+        return false;
+      }
+      const otherCenter = (other.min[axis] + other.max[axis]) / 2;
+      const wasCenter = (before.min[axis] + before.max[axis]) / 2;
+      return Math.abs(next[axis] - otherCenter) < Math.abs(wasCenter - otherCenter);
+    });
+
+    if (hitsBlock || outside || crowds) {
+      blocked = true;
+    } else {
+      current = next;
+    }
+  }
+
+  return { position: current, blocked };
+}
+
+function fireIntervalOf(id: number): number {
+  return ENEMY.fireInterval + (id % 3) * 0.3;
+}
+
+/** Whether some other enemy is winding up, or fired a moment ago: then it is not this one's turn. */
+function someoneElseShooting(enemies: readonly Enemy[], index: number): boolean {
+  return enemies.some(
+    (other, i) =>
+      i !== index &&
+      isUp(other) &&
+      (other.windup !== null || other.cooldown > fireIntervalOf(other.id) - ENEMY.volleyGap),
+  );
+}
+
+/** Back to patrolling: forget the player. */
+function calmDown(enemy: Enemy): Enemy {
+  return {
+    ...enemy,
+    mood: 'patrol',
+    lastSeen: null,
+    memory: 0,
+    windup: null,
+    path: [],
+    pathGoal: null,
+  };
+}
+
+/** One step of an enemy that is up: notice, decide where to go, move, and maybe fire. */
+function think(
+  enemy: Enemy,
+  index: number,
+  enemies: readonly Enemy[],
+  world: EnemyWorld,
+  player: PlayerView,
+  dt: number,
+): { enemy: Enemy; shot: Shot | null; spotted: boolean } {
+  const { level, grid } = world;
+  const spawn = level.enemies[enemy.id];
+  let next: Enemy = { ...enemy, hurt: Math.max(0, enemy.hurt - dt), age: enemy.age + dt };
+
+  // Notice.
+  const sees = seesPlayer(next, player, level);
+  const spotted = sees && next.mood !== 'chase';
+
+  if (!player.alive) {
+    next = next.mood === 'patrol' ? next : calmDown(next);
+  } else if (sees) {
+    next = {
+      ...next,
+      mood: 'chase',
+      lastSeen: { ...player.position },
+      memory: ENEMY.memory,
+      cooldown: spotted ? Math.max(next.cooldown, ENEMY.reaction) : next.cooldown,
+    };
+  } else if (next.mood === 'chase') {
+    next = { ...next, mood: 'search', windup: null };
+  }
+
+  if (next.mood === 'search') {
+    const memory = next.memory - dt;
+    next = memory <= 0 ? calmDown(next) : { ...next, memory };
+  }
+
+  // Decide which way to go, and how fast.
+  let desired = { x: 0, z: 0 };
+  let facing = next.facing;
+  let strafing = false;
+
+  if (next.mood === 'chase') {
+    const toPlayer = unit(player.position.x - next.position.x, player.position.z - next.position.z);
+    const distance = flatDistance(next.position, player.position);
+    facing = yawToward(next.position, player.position, facing);
+
+    if (next.windup !== null) {
+      // Planted while winding up: steady aim, and a fair chance to hit it back.
+    } else if (distance > ENEMY.farRange) {
+      const route = steer(next, player.position, grid, dt);
+      next = { ...next, path: route.path, pathGoal: route.pathGoal, repath: route.repath };
+      if (route.toward) {
+        const way = unit(route.toward.x - next.position.x, route.toward.z - next.position.z);
+        desired = { x: way.x * ENEMY.chaseSpeed, z: way.z * ENEMY.chaseSpeed };
+      }
+    } else if (distance < ENEMY.nearRange) {
+      desired = { x: -toPlayer.x * ENEMY.strafeSpeed, z: -toPlayer.z * ENEMY.strafeSpeed };
+    } else {
+      // Sideways to the player: its right is (cos, -sin) of its yaw, i.e. (z, -x) of the heading.
+      strafing = true;
+      desired = {
+        x: toPlayer.z * next.strafe * ENEMY.strafeSpeed,
+        z: -toPlayer.x * next.strafe * ENEMY.strafeSpeed,
+      };
+    }
+  } else if (next.mood === 'search' && next.lastSeen) {
+    if (flatDistance(next.position, next.lastSeen) > 0.5) {
+      const route = steer(next, next.lastSeen, grid, dt);
+      next = { ...next, path: route.path, pathGoal: route.pathGoal, repath: route.repath };
+      if (route.toward) {
+        const way = unit(route.toward.x - next.position.x, route.toward.z - next.position.z);
+        desired = { x: way.x * ENEMY.chaseSpeed, z: way.z * ENEMY.chaseSpeed };
+        facing = Math.atan2(way.x, way.z);
+      }
+    } else {
+      // Got there and nobody's home: look around.
+      facing = next.facing + 2 * dt;
+    }
+  } else if (next.wait > 0) {
+    next = { ...next, wait: Math.max(0, next.wait - dt) };
+  } else {
+    const goal = spawn.patrol[next.waypoint];
+    const reach = ENEMY.patrolSpeed * dt;
+
+    if (flatDistance(next.position, goal) <= reach) {
+      next = {
+        ...next,
+        position: { ...next.position, x: goal.x, z: goal.z },
+        waypoint: (next.waypoint + 1) % spawn.patrol.length,
+        wait: ENEMY.pause,
+      };
+    } else {
+      const route = steer(next, goal, grid, dt);
+      next = { ...next, path: route.path, pathGoal: route.pathGoal, repath: route.repath };
+      if (route.toward) {
+        const way = unit(route.toward.x - next.position.x, route.toward.z - next.position.z);
+        desired = { x: way.x * ENEMY.patrolSpeed, z: way.z * ENEMY.patrolSpeed };
+        facing = Math.atan2(way.x, way.z);
+      }
+    }
+  }
+
+  // Keep some room from the others, so they spread out instead of queueing in a line.
+  const others: Box[] = [playerBox(player.position)];
+  for (const [i, other] of enemies.entries()) {
+    if (i === index || !isUp(other)) {
+      continue;
+    }
+    others.push(enemyBox(other.position));
+    const gap = flatDistance(next.position, other.position);
+    if (
+      gap < ENEMY.spacing &&
+      gap > 1e-6 &&
+      (desired.x !== 0 || desired.z !== 0 || next.mood === 'chase')
+    ) {
+      const push = ((ENEMY.spacing - gap) / ENEMY.spacing) * ENEMY.strafeSpeed;
+      desired = {
+        x: desired.x + ((next.position.x - other.position.x) / gap) * push,
+        z: desired.z + ((next.position.z - other.position.z) / gap) * push,
+      };
+    }
+  }
+
+  const moved = moveBody(next.position, desired, dt, level, others);
+  let strafe = next.strafe;
+  let strafeTimer = next.strafeTimer - (strafing ? dt : 0);
+
+  // Switch sides now and then, and at once when a wall is in the way.
+  if (strafing && (moved.blocked || strafeTimer <= 0)) {
+    strafe = strafe === 1 ? -1 : 1;
+    strafeTimer = ENEMY.strafeSwitch + (enemy.id % 3) * 0.35;
+  }
+
+  next = { ...next, position: moved.position, facing: wrapAngle(facing), strafe, strafeTimer };
+
+  // Fire: wind up while it can see the player in range, then let the bolt go.
+  let shot: Shot | null = null;
+  let cooldown = Math.max(0, next.cooldown - dt);
+  let windup = next.windup;
+  const inRange = flatDistance(next.position, player.position) <= ENEMY.attackRange;
+
+  if (windup !== null) {
+    windup += dt;
+
+    if (!sees) {
+      windup = null;
+    } else if (windup >= ENEMY.windup) {
+      const eye = eyeOf(next.position);
+      shot = {
+        origin: {
+          x: eye.x + Math.sin(next.facing) * 0.45,
+          y: eye.y,
+          z: eye.z + Math.cos(next.facing) * 0.45,
+        },
+        target: chestOf(player.position),
+      };
+      windup = null;
+      cooldown = fireIntervalOf(enemy.id);
+    }
+  } else if (
+    next.mood === 'chase' &&
+    sees &&
+    inRange &&
+    cooldown === 0 &&
+    !someoneElseShooting(enemies, index)
+  ) {
+    windup = 0;
+  }
+
+  return { enemy: { ...next, cooldown, windup }, shot, spotted };
+}
+
+/**
+ * One fixed step for every enemy. Those up notice the player, move and maybe fire; those down
+ * collapse and, after `respawnDelay`, come back at the start of their patrol (once the player
+ * isn't standing there). Enemies never walk into the player, so the player can treat them as
+ * solid without being shoved. Returns the bolts fired this step.
+ */
+export function stepEnemies(
+  enemies: readonly Enemy[],
+  world: EnemyWorld,
+  player: PlayerView,
+  dt: number,
+): { enemies: Enemy[]; shots: Shot[] } {
+  const next: Enemy[] = [...enemies];
+  const shots: Shot[] = [];
+  const spotters: Enemy[] = [];
+
+  for (const [index, enemy] of enemies.entries()) {
+    if (enemy.downFor !== null) {
+      const spawn = world.level.enemies[enemy.id];
+      const downFor = enemy.downFor + dt;
+      const comesBack =
+        downFor >= ENEMY.respawnDelay &&
+        !overlaps(enemyBox(spawn.patrol[0]), playerBox(player.position));
+
+      next[index] = comesBack
+        ? spawnEnemy(spawn, enemy.id)
+        : { ...enemy, downFor, hurt: Math.max(0, enemy.hurt - dt) };
+      continue;
+    }
+
+    // Each enemy sees the others where they have already moved to this step.
+    const result = think(enemy, index, next, world, player, dt);
+    next[index] = result.enemy;
+
+    if (result.shot) {
+      shots.push(result.shot);
+    }
+    if (result.spotted) {
+      spotters.push(result.enemy);
+    }
+  }
+
+  // Whoever spotted the player alerts those nearby who haven't: they come and look.
+  for (const spotter of spotters) {
+    for (const [index, enemy] of next.entries()) {
+      if (
+        isUp(enemy) &&
+        enemy.mood === 'patrol' &&
+        flatDistance(enemy.position, spotter.position) <= ENEMY.alertRange
+      ) {
+        next[index] = alert(enemy, player.position);
+      }
+    }
+  }
+
+  return { enemies: next, shots };
+}
+
+/** Make an enemy come looking for the player at `at`, unless it is already fighting. */
+function alert(enemy: Enemy, at: Vec3): Enemy {
+  if (enemy.mood === 'chase') {
+    return enemy;
+  }
+
+  return { ...enemy, mood: 'search', lastSeen: { ...at }, memory: ENEMY.memory, wait: 0 };
+}
+
+/**
  * Apply this step's hits (target ids, one per projectile that hit) to the enemies. Each hit costs
- * one health and flashes the enemy; the hit that takes the last health brings it down. Hits on an
- * enemy already down are ignored. Returns how many went down, for the score.
+ * one health and flashes the enemy; the hit that takes the last health brings it down. A hit
+ * enemy that wasn't fighting comes looking for the player (`shooter`, where the shot came from).
+ * Hits on an enemy already down are ignored. Returns how many went down, for the score.
  */
 export function hitEnemies(
   enemies: Enemy[],
   hits: readonly number[],
+  shooter: Vec3,
 ): { enemies: Enemy[]; downed: number } {
   if (hits.length === 0) {
     return { enemies, downed: 0 };
@@ -186,14 +639,10 @@ export function hitEnemies(
 
     if (health === 0) {
       downed += 1;
+      return { ...enemy, health, hurt: ENEMY.hurtFlash, downFor: 0, windup: null };
     }
 
-    return {
-      ...enemy,
-      health,
-      hurt: ENEMY.hurtFlash,
-      downFor: health === 0 ? 0 : null,
-    };
+    return { ...alert(enemy, shooter), health, hurt: ENEMY.hurtFlash };
   });
 
   return { enemies: next, downed };

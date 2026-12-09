@@ -86,8 +86,8 @@ export const level: Level = {
     { patrol: [at(-2, -7), at(3, -7)] },
     // Circling the pillar.
     { patrol: [at(11, -1), at(17, -1), at(17, 5), at(11, 5)] },
-    // Off to the left, beside the staircase.
-    { patrol: [at(-9, 1), at(-9, 10)] },
+    // Off to the left, past the staircase: side-on to the spawn, so it doesn't see you arrive.
+    { patrol: [at(-12, 0), at(-12, 12)] },
     // Far back, behind the staircase.
     { patrol: [at(2, -17), at(-9, -18), at(-4, -22)] },
     // Behind the spawn, past the long crate.

@@ -64,6 +64,9 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
       <Row keys={<Key>Click</Key>}>shoot the red robots (hold to keep firing)</Row>
       <Row keys={<Key>Mouse</Key>}>look around (rest near an edge to keep turning)</Row>
       <Row keys={<Key>Scroll</Key>}>zoom</Row>
+      <p className="max-w-72 text-xs text-muted-foreground">
+        Robots shoot back. When a robot’s eye flares white, a bolt is coming: move.
+      </p>
 
       {!playing && (
         <Button size="sm" onClick={onPlay}>

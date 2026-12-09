@@ -94,8 +94,11 @@ src/modules/game/
     mouse.ts    # mouse aiming: cursor height → tilt, movement → turn, edges → keep turning
     cameraCollision.ts # keeps the camera in front of blocks; fades the character up close
     ray.ts      # ray vs box (slab test), shared by camera collision and shooting
-    shooting.ts # aim point, muzzle, projectiles, impacts: stepShooting(state, input, level, dt)
-    enemies.ts  # patrols, hits, going down and respawning: stepEnemies, hitEnemies
+    shooting.ts # aim, projectiles in flight (stepFlight, launch) and the player's weapon
+    enemies.ts  # enemy moods, perception, fighting, hits, respawning: stepEnemies, hitEnemies
+    navigation.ts # walkable grid + A* + path smoothing, for enemies finding their way
+    vitals.ts   # the player's health: damage, regen, going down, respawning
+    hud.ts      # folds health reports into what the HUD shows (and counts hits for the flash)
   engine/       # three.js + DOM, no React
     createGame.ts  # renderer, scene, fixed-timestep loop, follow camera; returns { dispose }
     world.ts       # draws a Level
@@ -103,8 +106,9 @@ src/modules/game/
     input.ts       # createKeyboardInput: DOM key events → lib/keyboard
     mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger)
     shots.ts       # createShotView: draws projectiles (tracers) and impacts
-    enemies.ts     # createEnemyView: draws enemies, hit flash, collapse, health bars
-  components/   # React: GameView mounts the engine; ControlsHint and Scoreboard are HUD
+    enemies.ts     # createEnemyView: enemies, mood-colored eye, wind-up flare, health bars
+  components/   # React: GameView mounts the engine; HealthBar, Scoreboard, DamageFlash,
+                #   ControlsHint are HUD
 ```
 
 - **One boundary.** `GameView` creates the game in a `useEffect` and calls `dispose()` on unmount.
@@ -168,16 +172,35 @@ src/modules/game/
   fast for the player's no-sweep collision) and leave a short-lived impact. Firing turns the
   character to face the shot. The click that focuses the game does not fire, and the trigger is
   released on pointer cancel, lost capture and blur, so it can never stay held.
-- **Enemies** (`lib/enemies.ts`) walk a loop of patrol points from `level.ts`, pausing at each.
-  Each step they move first, then the player (who collides with them like blocks), then the
-  shots (which sweep against them as `Target`s and report the ids they hit), then
-  `hitEnemies` applies the damage: 3 hits to go down, then a respawn at the patrol start 5 s
-  later. Enemies **never move into the player**: they wait until the way is clear (and don't
-  respawn on top of the player), so the player can treat them as solid without ever being
-  shoved. They don't attack yet. The aim (`aimPoint`) counts them too, so the cursor on an enemy
-  aims at it, not at the floor behind it.
+- **Enemies** (`lib/enemies.ts`) have three moods, shown by their eye's color:
+  - **patrol** (yellow): walk a loop of points from `level.ts`. They notice the player only in
+    a cone in front (`fieldOfView`), within `sightRange`, with nothing in between, or very
+    close by (`hearingRange`).
+  - **chase** (red): close in to fighting range, back off when too close, strafe in between,
+    and fire bolts after a visible wind-up (the eye flares white).
+  - **search** (orange): go to where the player was last seen, look around, give up after
+    `memory` seconds. Spotting the player alerts allies within `alertRange`; being shot sends
+    an enemy looking for the shooter.
+  - **They take turns to shoot**: only one winds up at a time, with `volleyGap` after each
+    bolt, so a crowd stays fair. Keep that rule if you add enemies or weapons.
+  - **They find their way** with `lib/navigation.ts`: a walkable grid built once from the
+    level (`createEnemyWorld`), A* on it, and the route pulled straight wherever a straight
+    line is clear. They go straight when the line is clear and re-plan every
+    `repathInterval`.
+  - Each step they move first, then the player (who collides with them like blocks), then the
+    shots (`Target`s, reporting the ids hit), then `hitEnemies`: 3 hits to go down, then a
+    respawn at the patrol start 5 s later. Enemies **never move into the player** or closer
+    into each other, so nobody is shoved and nobody gets stuck. The aim (`aimPoint`) counts
+    them too.
+- **Player health** (`lib/vitals.ts`): bolts (`stepFlight` with the player as the only target)
+  take `boltDamage`; health comes back after `regenDelay` without a hit. At 0 the player is
+  down: input is ignored except looking around, enemies forget them, and after
+  `respawnDelay` they come back at the spawn with a short `spawnShield`. Enemy bolts and the
+  player's shots are the same `Flight` data (`lib/shooting.ts`), drawn by two `createShotView`s
+  with different styles.
 - **Engine → React**: the `Game` handle (`dispose()`) plus the `GameEvents` callbacks passed to
-  `createGame` (`onEnemiesDown(total)` feeds the HUD's Scoreboard). When the HUD needs more game
+  `createGame` (`onEnemiesDown(total)` feeds the Scoreboard, `onPlayerHealth(health)` the HealthBar and
+  DamageFlash via `lib/hud.ts`). When the HUD needs more game
   state, add a callback there; React never touches three.js objects.
 
 ## Styling & UI
