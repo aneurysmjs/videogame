@@ -29,6 +29,7 @@
     "react-hook-form": "^7.85.0",
     "shadcn": "^4.18.0",
     "sonner": "^2.0.8",
+    "three": "^0.187.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {
@@ -40,6 +41,7 @@
     "@types/node": "^26.2.0",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.0",
     "jsdom": "^30.0.1",
     "oxfmt": "^0.64.0",

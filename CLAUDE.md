@@ -78,6 +78,60 @@ logic in `lib/` so it can be tested without rendering.
 Files must not be named `*.client.ts`: TanStack Start reserves that pattern for client-only modules
 and its import protection refuses them in the server environment, breaking SSR.
 
+## The game (`src/modules/game/`)
+
+A 3D game rendered with **three.js**, driven by plain TypeScript. **React owns the page and the HUD;
+the engine owns everything inside the canvas.** They are separate on purpose:
+
+```
+src/modules/game/
+  lib/          # pure game logic: no three.js, no DOM, no React — unit-tested
+    level.ts    # the level as data (floor size, spawn, blocks)
+    physics.ts  # stepPlayer(state, input, level, dt) → next state
+    orbit.ts    # third-person camera math: mouse look, zoom, camera-relative movement
+  engine/       # three.js + DOM, no React
+    createGame.ts  # renderer, scene, fixed-timestep loop, follow camera; returns { dispose }
+    world.ts       # draws a Level
+    character.ts   # the player's mesh
+    input.ts       # KeyboardInput: keys → MoveInput
+    mouseLook.ts   # MouseLook: drag → orbit yaw/pitch, wheel → zoom
+  components/   # React: GameView mounts the engine, ControlsHint is HUD
+```
+
+- **One boundary.** `GameView` creates the game in a `useEffect` and calls `dispose()` on unmount.
+  The engine must never import React, and components never reach into the scene. When the HUD
+  needs game state (health, score…), add a small subscribe API on the `Game` handle; don't share
+  three.js objects with React.
+- **The engine is client-only.** `GameView` loads `createGame` with a dynamic `import()` inside the
+  effect, so three.js stays out of SSR and out of the initial bundle. Never import `engine/*` at the
+  top of a route or component.
+- **`dispose()` must release everything** (animation loop, listeners, observers, geometries,
+  materials, the GL context). React StrictMode mounts twice in dev, and browsers cap live WebGL
+  contexts.
+- **Logic is pure, rendering is not.** Rules of the game (movement, collisions, jumping) go in
+  `lib/` as functions of `(state, input, dt)`, with tests. The engine only calls them and draws the
+  result.
+- **Physics runs at a fixed 60 Hz** (accumulator loop in `createGame.ts`); rendering interpolates
+  between the last two steps. Don't put `dt`-dependent game rules in the render path.
+- **The level is shared data**: `world.ts` draws `level.blocks` and `physics.ts` collides against
+  the same boxes. Add a block once, in `level.ts`.
+- **Collision** is axis-aligned boxes resolved one axis at a time (x, z, then y). There is no swept
+  test: it relies on one step's travel (≤ 0.67 units at max fall speed) being smaller than the
+  player. Raise `maxFallSpeed` or speeds a lot and that stops holding.
+- **Input** is read from the game's own focusable element, not `window`, so keys only move the
+  character while the game has focus. Bindings use `KeyboardEvent.code` (physical keys:
+  WASD stays put on AZERTY). Jump presses are queued until a physics step consumes them, and
+  `physics.ts` adds a jump buffer and coyote time.
+- **Camera** is a third-person orbit around the player. **Hold the left mouse button and drag** to
+  turn it (`MouseLook`); the wheel zooms. The pointer is never locked (no Pointer Lock API): the
+  mouse must always be free to leave the game. During a drag the pointer is _captured_
+  (`setPointerCapture`), so a drag past the edge keeps working and ends on release. The keyboard
+  reports intent relative to the camera, and `cameraRelative(input, yaw)` turns it into world axes
+  before `stepPlayer`, so the physics stays in world space and knows nothing about cameras. Mouse
+  turning is applied immediately; only the camera _following_ the player is smoothed.
+- **Engine → React**: the `Game` handle (`dispose()`) is the whole interface today. When the HUD
+  needs game state, add callbacks to `createGame`'s options; React never touches three.js objects.
+
 ## Styling & UI
 
 - **Tailwind CSS v4** via the `@tailwindcss/vite` plugin (configured in `vite.config.mts`). There is
