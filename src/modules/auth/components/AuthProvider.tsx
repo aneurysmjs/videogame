@@ -1,0 +1,96 @@
+import {
+  type PropsWithChildren,
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { toast } from 'sonner';
+import { createStableContext } from '@/lib/createStableContext';
+import { type AuthState, signInErrorMessage } from '../lib/user';
+
+type AuthApi = typeof import('../infra/auth');
+
+interface AuthContextVal {
+  state: AuthState;
+  signIn: () => Promise<void>;
+  signOut: () => Promise<void>;
+}
+
+const AuthContext = createStableContext<AuthContextVal | null>('auth', null);
+
+/**
+ * Who is signed in. Firebase only runs in the browser and is loaded here with `import()`, so it
+ * stays out of the prerendered shell and the first bundle. Until it has loaded and reported the
+ * session (which Firebase keeps across reloads) the state is `loading`.
+ */
+export function AuthProvider({ children }: PropsWithChildren) {
+  const [state, setState] = useState<AuthState>({ status: 'loading' });
+  const api = useRef<AuthApi | null>(null);
+
+  useEffect(() => {
+    let unsubscribe: (() => void) | undefined;
+    let cancelled = false;
+
+    import('../infra/auth')
+      .then((loaded) => {
+        if (cancelled) {
+          return;
+        }
+        api.current = loaded;
+        unsubscribe = loaded.watchUser((user) =>
+          setState(user ? { status: 'signed-in', user } : { status: 'signed-out' }),
+        );
+      })
+      .catch((error: unknown) => {
+        // Not configured (no .env.local) or failed to load: the game works without accounts.
+        console.error(error);
+        if (!cancelled) {
+          setState({ status: 'unavailable' });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, []);
+
+  // Called straight from a click: Firebase is already loaded by then (the button waits for it),
+  // so the popup opens within the click and the browser lets it through.
+  const signIn = useCallback(async () => {
+    try {
+      await api.current?.signInWithGoogle();
+    } catch (error) {
+      const message = signInErrorMessage((error as { code?: string }).code);
+
+      if (message) {
+        toast.error(message);
+      }
+    }
+  }, []);
+
+  const signOut = useCallback(async () => {
+    try {
+      await api.current?.signOut();
+    } catch {
+      toast.error('Couldn’t sign out. Try again.');
+    }
+  }, []);
+
+  const value = useMemo(() => ({ state, signIn, signOut }), [state, signIn, signOut]);
+
+  return <AuthContext value={value}>{children}</AuthContext>;
+}
+
+export function useAuth() {
+  const val = use(AuthContext);
+
+  if (!val) {
+    throw new Error('useAuth called outside of AuthProvider!');
+  }
+
+  return val;
+}

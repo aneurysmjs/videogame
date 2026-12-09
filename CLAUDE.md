@@ -7,8 +7,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 This project uses **pnpm** (pinned via `packageManager` in package.json).
 
 - `pnpm dev` — start the dev server on port 3000
-- `pnpm build` — production build (runs a **client** pass and a separate **SSR** pass; config/CSS
-  issues often surface only in the SSR pass)
+- `pnpm build` — production build into `dist/client` (a **client** pass, a **server** pass used only
+  at build time, then a prerender of the SPA shell; config/CSS issues often surface only in the
+  server pass)
+- `pnpm preview:hosting` — build, then serve `dist/client` with the Firebase Hosting emulator on
+  http://localhost:5000 (use `localhost`, not `127.0.0.1`: only `localhost` is an authorized
+  sign-in domain)
+- `pnpm deploy:hosting` — build and deploy to Firebase Hosting (project `lady-drones`, from
+  `.firebaserc`). Needs `pnpm exec firebase login` once. (Not `pnpm deploy`: that is a pnpm
+  built-in.) The site is then at https://lady-drones.web.app
 - `pnpm lint` / `pnpm lint:fix` — lint with **oxlint** (Rust-based; config in `.oxlintrc.json`, not ESLint)
 - `pnpm fmt` / `pnpm fmt:check` — format with **oxfmt** (Rust-based; config in `.oxfmtrc.json`, not Prettier)
 - `pnpm test:unit` — run Vitest (watch mode by default)
@@ -20,7 +27,23 @@ This project uses **pnpm** (pinned via `packageManager` in package.json).
 
 ## Architecture
 
-Full-stack React SSR app built on **TanStack Start** (Vite-based), deployed to **Netlify**.
+A React **single-page app** built on **TanStack Start** (Vite-based) in **SPA mode**, deployed to
+**Firebase Hosting** as static files (free Spark plan).
+
+**There is no server at runtime.** The build prerenders one shell (`dist/client/_shell.html`: the
+root layout with an empty outlet) and `firebase.json` serves it for every path; the browser does
+the rest. So:
+
+- **No `createServerFn`, no server routes (`src/routes/api.*.ts`), no cookies.** They would build,
+  then fail on Firebase Hosting (nothing answers them). Keep data in the browser (localStorage) or
+  in Firebase.
+- A route that reads browser state (localStorage, Firebase) sets **`ssr: false`**, so its loader
+  and component never run in the build's prerender. `/` and the catch-all `$.tsx` both do.
+- Unknown paths go to **`src/routes/$.tsx`** (the 404 page), not only the root's
+  `notFoundComponent`: a root-level not-found replaces the whole document, which no longer matches
+  the shell, and React fails to hydrate (error #418).
+- Code that touches `window`/`localStorage` at render must have a default for the prerender
+  (see `readTheme`), or run in an effect.
 
 **Routing** is file-based via TanStack Router. Routes live in `src/routes/` (`__root.tsx` is the
 root layout/document). `src/routeTree.gen.ts` is **auto-generated**: never edit it by hand; it
@@ -28,30 +51,54 @@ regenerates on dev/build.
 
 **Data layer**: TanStack React Query is wired into the router via `routerWithQueryClient` in
 `src/router.tsx`, so the `QueryClient` is available through router context
-(`RouterContext.queryClient`) and SSR query hydration works automatically. `defaultPreload: 'intent'`
-preloads routes on hover/focus.
+(`RouterContext.queryClient`). `defaultPreload: 'intent'` preloads routes on hover/focus.
 
-**Server functions**: use `createServerFn` from `@tanstack/react-start` for server-only logic (see
-`src/lib/theme.ts`). These run on the server (can read/write cookies via
-`@tanstack/react-start/server`) but are callable from client components like async functions.
-Validate every input with zod via `.validator(schema)`.
+**Theming** is kept in localStorage, with no flash of the wrong theme:
 
-**Server routes**: a file like `src/routes/api.<name>.ts` is a same-origin HTTP endpoint. It is
-public, so it re-parses its body against a zod schema no matter which form supposedly produced it.
+- Theme (`'light' | 'dark'`, default `'dark'`) is stored under `preferred-theme`
+  (`src/lib/theme.ts`). It is **parsed, not cast** (`parseTheme`): it lands as the class on
+  `<html>`, and `hidden` would blank the page.
+- The shell is built with the default. `THEME_BOOT_SCRIPT`, inline in `<head>` (the root's
+  `head().scripts`), puts the saved theme on `<html>` before the first paint. React then reads it
+  with `useStoredTheme` (`useSyncExternalStore`: the default while hydrating, then the saved one),
+  and `<html>` has `suppressHydrationWarning` because the script may have changed its class.
+- Exposed via `ThemeProvider` / `useTheme` (`src/components/providers/ThemeProvider.tsx`);
+  `setTheme` saves it, and other tabs follow through the `storage` event.
+- Any new stored preference follows the same pattern: read and **parse** on load (default when
+  missing or invalid, or with no storage), save on change. One that only a module uses lives in
+  its `infra/` (e.g. `modules/game/infra/tuning.storage.ts`).
 
-**Theming** is SSR-safe and cookie-backed:
+**Firebase** (`src/lib/firebase.ts`) is configured from `VITE_FIREBASE_*` variables in
+`.env.local` (not committed; `.env.example` lists them). The values are inlined into the bundle:
+Firebase's web config is public by design, and Auth, its authorized domains and security rules
+are what protect the project. `readFirebaseConfig` validates them with zod (pure, tested);
+`getFirebaseApp()` / `getFirebaseAuth()` create the app on first use, never at import. Add other
+Firebase products (Firestore…) there the same way. The project is `lady-drones`.
 
-- Theme (`'light' | 'dark'`, default `'dark'`) is stored in the `_preferred-theme` cookie and read
-  server-side in the `__root` route loader (`getThemeServerFn`). The cookie is **parsed, not cast**:
-  it lands as the class on `<html>`.
-- It's applied as a class on `<html>` during SSR (no flash-of-wrong-theme) and exposed via
-  `ThemeProvider` / `useTheme` (`src/components/providers/ThemeProvider.tsx`).
-- Changing the theme goes through `useCommitPreference` (`setThemeServerFn` then `router.invalidate()`
-  to re-run loaders). There is no client-side theme state to keep in sync. Any new cookie-backed
-  preference should follow the same pattern: a validated server fn pair in `src/lib/`, read in the
-  root loader, exposed by a provider. A preference only one module uses keeps its server fns in
-  that module's `infra/` (e.g. `modules/game/infra/tuning.functions.ts`) and is read by the loader
-  of the route that needs it.
+**Auth** (`src/modules/auth/`) is **Google sign-in only**: signing in with Google the first time
+creates the account, so there is no separate sign-up. What enforces "Google only" is the Firebase
+console (Authentication → Sign-in method: only Google enabled), not the code.
+
+- `infra/auth.ts` wraps Firebase (`watchUser`, `signInWithGoogle` with a popup and
+  `prompt: select_account`, `signOut`) and hands out plain `AuthUser` data (`lib/user.ts`), never
+  Firebase's `User`.
+- `AuthProvider` (in the root) loads Firebase with `import()` in an effect, so it stays out of the
+  shell and the first bundle, and exposes `useAuth()` → `{ state, signIn, signOut }`. `state` is
+  `loading` until Firebase reports the session (kept across reloads by Firebase itself), and
+  `unavailable` when Firebase isn't configured: the game still works, without accounts.
+- `AccountMenu` (in the header) is "Sign in with Google", disabled until Firebase has loaded so
+  the popup opens straight from the click (browsers block popups opened later), then the
+  player's menu. Sign-in errors become a toast (`signInErrorMessage`); closing the popup is not
+  an error and says nothing.
+- New sign-in domains (a custom domain) must be added under Authentication → Settings →
+  Authorized domains. `localhost`, `lady-drones.web.app` and `lady-drones.firebaseapp.com` are
+  there by default.
+
+**Hosting** (`firebase.json`, `.firebaserc`): serves `dist/client`, rewrites every path to
+`/_shell.html`, and sends `Cache-Control: no-cache` for everything except `/assets/**` (hashed
+file names, cached for a year, `immutable`). The later rule wins where both match, so a deploy is
+picked up at once while assets are never fetched twice. `firebase-tools` is a dev dependency:
+run it as `pnpm exec firebase …`.
 
 **Contexts** are created with `createStableContext` (`src/lib/createStableContext.ts`), not bare
 `createContext`, so a provider survives Vite HMR without consumers reading `null`.
@@ -60,25 +107,27 @@ public, so it re-parses its body against a zod schema no matter which form suppo
 
 ```
 src/
-  routes/                 # file-based routes (+ api.*.ts server routes)
+  routes/                 # file-based routes ($.tsx is the 404 for every unknown path)
   components/
     ui/                   # shadcn/ui generated components (don't hand-edit unless necessary)
-    core/                 # app chrome: Shell, Header, ToggleTheme
+    core/                 # app chrome: Shell, Header, ToggleTheme, NotFound
     providers/            # context providers (ThemeProvider, …)
-  hooks/                  # cross-cutting hooks (useCommitPreference, useMediaQuery)
-  lib/                    # utilities, server fns (theme.ts, utils.ts)
+  hooks/                  # cross-cutting hooks (useMediaQuery)
+  lib/                    # utilities (firebase.ts, theme.ts, utils.ts)
   modules/<module>/       # feature modules
     components/           # the module's components
     hooks/                # the module's hooks (React Query keys live in <module>Keys.ts)
     lib/                  # pure logic, unit-tested
-    infra/                # schemas, types, transport for the module
+    infra/                # schemas, types, transport (Firebase, storage) for the module
 ```
+
+Modules so far: `game` (below) and `auth` (Google sign-in, above).
 
 Feature code goes into a module, not into `components/` or `hooks/` at the top level. Keep pure
 logic in `lib/` so it can be tested without rendering.
 
-Files must not be named `*.client.ts`: TanStack Start reserves that pattern for client-only modules
-and its import protection refuses them in the server environment, breaking SSR.
+Files must not be named `*.client.ts` or `*.server.ts`: TanStack Start reserves those patterns and
+its import protection refuses them in the other environment, breaking the build's prerender.
 
 ## The game (`src/modules/game/`)
 
@@ -119,8 +168,7 @@ src/modules/game/
     sounds/        # the recordings (.wav), with a README saying where each came from
   infra/
     tuning.schema.ts # zod schema for a Tuning, built from the slider table; parseSavedTuning
-    tuning.functions.ts # server fns that read and write the saved tuning cookie
-  hooks/        # useDebouncedCallback (saving the tuning once the sliders stop)
+    tuning.storage.ts # loadTuning / saveTuning: the editor's settings in localStorage
   components/   # React: GameView mounts the engine; HealthBar, Scoreboard, DamageFlash,
                 #   ControlsHint are HUD; EditorToolbar + TuningPanel are the editor;
                 #   PauseMenu is the Esc menu
@@ -131,7 +179,7 @@ src/modules/game/
   needs game state (health, score…), add a small subscribe API on the `Game` handle; don't share
   three.js objects with React.
 - **The engine is client-only.** `GameView` loads `createGame` with a dynamic `import()` inside the
-  effect, so three.js stays out of SSR and out of the initial bundle. Never import `engine/*` at the
+  effect, so three.js stays out of the prerender and out of the initial bundle. Never import `engine/*` at the
   top of a route or component.
 - **`dispose()` must release everything** (animation loop, listeners, observers, geometries,
   materials, the GL context). React StrictMode mounts twice in dev, and browsers cap live WebGL
@@ -271,14 +319,12 @@ src/modules/game/
   `tuningSchema`, but it never submits: every valid change goes to `Game.setTuning` as the
   slider moves, so you watch the change happen. The game keeps running while you edit.
   `GameView` keeps the latest tuning, so Restart and Play again start with it.
-- **Saved tuning**: the editor's settings survive a reload in the `_game-tuning` cookie
-  (httpOnly, one year). The `/` route loader reads it (`getTuningServerFn`) and passes it to
-  `GameView` as `savedTuning`. Changes are saved `SAVE_DELAY` after the sliders stop
-  (`useDebouncedCallback`, which also saves a waiting change on unmount) through
-  `useCommitPreference(setTuningServerFn, …)`, validated by `tuningSchema`. The cookie is read
-  with `parseSavedTuning`, **setting by setting**: a missing, out-of-range or unknown value falls
-  back to its default alone, so an old cookie still works after a setting is added or its range
-  changes, and garbage gives the defaults.
+- **Saved tuning**: the editor's settings survive a reload in localStorage (`game-tuning`,
+  `infra/tuning.storage.ts`). The `/` route (`ssr: false`) loads them (`loadTuning`) and passes
+  them to `GameView` as `savedTuning`; every change is saved as it is applied (`saveTuning`, a
+  cheap synchronous write). They are read with `parseSavedTuning`, **setting by setting**: a
+  missing, out-of-range or unknown value falls back to its default alone, so old saved settings
+  still work after a setting is added or its range changes, and garbage gives the defaults.
 - **Pause menu** (`components/PauseMenu.tsx`): Esc on the game (or the toolbar's Menu button)
   opens it and `Game.setPaused(true)` freezes everything: no time passes, so cooldowns, timers
   and bolts in flight all wait. Esc or Resume carries on with focus back on the game; Restart
@@ -292,7 +338,7 @@ src/modules/game/
 
 - **Tailwind CSS v4** via the `@tailwindcss/vite` plugin (configured in `vite.config.mts`). There is
   no `tailwind.config.js` and **no PostCSS config**: do not reintroduce
-  `@tailwindcss/postcss`/`postcss.config.*` (it breaks the SSR build). All Tailwind setup lives in
+  `@tailwindcss/postcss`/`postcss.config.*` (it breaks the build's server pass). All Tailwind setup lives in
   `src/styles.css` (`@import 'tailwindcss'`, `@theme`, CSS-variable design tokens for light/dark).
 - New design tokens go in `src/styles.css`: define the variable in both `:root` and `.dark`, then map
   it under `@theme inline` (`--color-<name>: var(--<name>)`) so it becomes a Tailwind utility. Use
@@ -319,16 +365,17 @@ Every form uses **React Hook Form** with a **Zod** resolver (`@hookform/resolver
 `useState` per field, no hand-written `isValid` booleans: validation is a schema, and the schema is
 the only definition of what a valid input is.
 
-The schema lives in the module's `infra/<module>.schema.ts`, **not** in the component, because when
-a server route accepts the data it has two consumers that must not disagree:
+The schema lives in the module's `infra/<module>.schema.ts`, **not** in the component, because the
+data usually has another consumer that must not disagree: whatever reads it back (stored settings
+via `parseSavedTuning`) or, later, Firebase security rules or a backend.
 
 ```
 src/modules/<module>/infra/<module>.schema.ts   # zod schemas: one definition
-src/routes/api.<...>.ts                          # the server route parses the SAME schema
+src/modules/<module>/infra/<module>.storage.ts  # what saves or sends it parses the SAME schema
 src/modules/<module>/components/<X>Form.tsx      # the form validates with it
 ```
 
-- Keep a **wire schema** (what the server accepts) separate from a **form schema** (the strings a
+- Keep a **wire schema** (what is stored or sent) separate from a **form schema** (the strings a
   human types), and add a test that the form's output parses against the wire schema.
 - If the form schema is a factory (e.g. for translated messages), memoise it (`useMemo`), or RHF
   gets a new resolver every render.
@@ -375,7 +422,7 @@ has the full pattern; `lib/keyboard.ts` + `engine/input.ts` is the reference exa
 ## Conventions
 
 - Path alias `@/*` → `src/*` (resolved via Vite's `resolve.tsconfigPaths`).
-- Vite plugin order in `vite.config.mts` matters: `tailwindcss()` → `tanstackStart()` → `netlify()`
+- Vite plugin order in `vite.config.mts` matters: `tailwindcss()` → `tanstackStart({ spa: { enabled: true } })`
   → `viteReact()` (React's plugin must come **after** the Start plugin).
 - TypeScript runs with `strictNullChecks` (not full `strict`); module resolution is `Bundler`.
 - Generated files (`src/routeTree.gen.ts`) are excluded from oxlint and oxfmt via `ignorePatterns`

@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
+    "preview:hosting": "pnpm build && firebase emulators:start --only hosting",
+    "deploy:hosting": "pnpm build && firebase deploy --only hosting",
     "typecheck": "tsc --noEmit",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
@@ -23,6 +25,7 @@
     "@tanstack/react-start": "^1.168.48",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "firebase": "^13.5.0",
     "lucide-react": "^1.33.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
@@ -33,7 +36,6 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
-    "@netlify/vite-plugin-tanstack-start": "^1.3.17",
     "@tailwindcss/vite": "4.3.3",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.2",
@@ -43,6 +45,7 @@
     "@types/react-dom": "^19.2.4",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.0",
+    "firebase-tools": "^15.38.1",
     "jsdom": "^30.0.1",
     "oxfmt": "^0.64.0",
     "oxlint": "^1.79.0",

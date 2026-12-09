@@ -1,7 +1,6 @@
-import { type PropsWithChildren, use, useCallback, useMemo } from 'react';
-import { useCommitPreference } from '@/hooks/useCommitPreference';
+import { type PropsWithChildren, use, useMemo, useSyncExternalStore } from 'react';
 import { createStableContext } from '@/lib/createStableContext';
-import { setThemeServerFn, type Theme } from '@/lib/theme';
+import { DEFAULT_THEME, readTheme, saveTheme, subscribeTheme, type Theme } from '@/lib/theme';
 
 type ThemeContextVal = { theme: Theme; setTheme: (val: Theme) => void };
 
@@ -9,10 +8,17 @@ type ThemeProviderProps = PropsWithChildren<{ theme: Theme }>;
 
 const ThemeContext = createStableContext<ThemeContextVal | null>('theme', null);
 
+/**
+ * The saved theme (localStorage), kept in step across tabs. The prerendered shell and the first
+ * render after it use the default; React then switches to the saved one. By then the inline
+ * `THEME_BOOT_SCRIPT` has already put it on `<html>`, so nothing flashes.
+ */
+export function useStoredTheme(): Theme {
+  return useSyncExternalStore(subscribeTheme, readTheme, () => DEFAULT_THEME);
+}
+
 export function ThemeProvider({ children, theme }: ThemeProviderProps) {
-  const commit = useCommitPreference();
-  const setTheme = useCallback((value: Theme) => commit(setThemeServerFn, value), [commit]);
-  const value = useMemo(() => ({ theme, setTheme }), [theme, setTheme]);
+  const value = useMemo(() => ({ theme, setTheme: saveTheme }), [theme]);
 
   return <ThemeContext value={value}>{children}</ThemeContext>;
 }

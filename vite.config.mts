@@ -1,5 +1,4 @@
 /// <reference types="vitest/config" />
-import netlify from '@netlify/vite-plugin-tanstack-start';
 import tailwindcss from '@tailwindcss/vite';
 import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import viteReact from '@vitejs/plugin-react';
@@ -19,11 +18,10 @@ export default defineConfig({
   plugins: [
     // tsConfigPaths(),
     tailwindcss(),
-    tanstackStart(),
-    // No edge functions here (SSR is a regular Netlify Function), so don't boot Netlify's Deno
-    // runtime in dev: Deno 2.9 rejects the `--allow-scripts` flag it is launched with, and the
-    // dev server dies with "Could not establish a connection to the Netlify Edge Functions…".
-    netlify({ dev: { edgeFunctions: { enabled: false } } }),
+    // A static single-page app for Firebase Hosting: the build prerenders one shell
+    // (dist/client/_shell.html) that firebase.json serves for every route. There is no server at
+    // runtime, so no server functions or server routes.
+    tanstackStart({ spa: { enabled: true } }),
     // react's vite plugin must come after start's vite plugin
     viteReact(),
   ],

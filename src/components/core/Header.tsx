@@ -8,6 +8,7 @@ import {
   NavigationMenuList,
 } from '@/components/ui/navigation-menu';
 import { cn } from '@/lib/utils';
+import { AccountMenu } from '@/modules/auth/components/AccountMenu';
 
 const navLinks = [{ to: '/', label: 'Home' }] as const;
 
@@ -32,6 +33,7 @@ export const Header: FC<HeaderProps> = ({ className }) => {
 
       <div className="flex items-center gap-3">
         <ToggleTheme />
+        <AccountMenu />
       </div>
     </header>
   );

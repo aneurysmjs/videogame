@@ -9,7 +9,6 @@ import {
   useState,
 } from 'react';
 import { Button } from '@/components/ui/button';
-import { useCommitPreference } from '@/hooks/useCommitPreference';
 import { ControlsHint } from '@/modules/game/components/ControlsHint';
 import { DamageFlash } from '@/modules/game/components/DamageFlash';
 import { EditorToolbar } from '@/modules/game/components/EditorToolbar';
@@ -17,8 +16,7 @@ import { HealthBar } from '@/modules/game/components/HealthBar';
 import { PauseMenu } from '@/modules/game/components/PauseMenu';
 import { Scoreboard } from '@/modules/game/components/Scoreboard';
 import type { Game } from '@/modules/game/engine/createGame';
-import { useDebouncedCallback } from '@/modules/game/hooks/useDebouncedCallback';
-import { setTuningServerFn } from '@/modules/game/infra/tuning.functions';
+import { saveTuning } from '@/modules/game/infra/tuning.storage';
 import { INITIAL_HUD, reportHealth } from '@/modules/game/lib/hud';
 import { level } from '@/modules/game/lib/level';
 import { DEFAULT_TUNING, type Tuning } from '@/modules/game/lib/tuning';
@@ -31,9 +29,6 @@ interface GameViewProps {
   savedTuning?: Tuning;
 }
 
-/** Saving waits for a slider to stop moving, so a drag is one save, not dozens. */
-const SAVE_DELAY = 400;
-
 /**
  * The React boundary of the game. React owns the element, the HUD, the editor and the menu; the
  * engine owns everything inside the canvas. They meet in one effect (create on mount, dispose on
@@ -45,11 +40,6 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING }) =>
   const gameRef = useRef<Game | null>(null);
   /** The editor's latest tuning: a new game (restart, play again) starts with it. */
   const [tuning, setTuning] = useState<Tuning>(savedTuning);
-  const commit = useCommitPreference();
-  const saveTuning = useDebouncedCallback(
-    (next: Tuning) => commit(setTuningServerFn, next),
-    SAVE_DELAY,
-  );
   const [status, setStatus] = useState<Status>('loading');
   const [focused, setFocused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -110,14 +100,11 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING }) =>
     gameRef.current?.setPaused(menuOpen);
   }, [menuOpen]);
 
-  const applyTuning = useCallback(
-    (next: Tuning) => {
-      setTuning(next);
-      gameRef.current?.setTuning(next);
-      saveTuning(next);
-    },
-    [saveTuning],
-  );
+  const applyTuning = useCallback((next: Tuning) => {
+    setTuning(next);
+    gameRef.current?.setTuning(next);
+    saveTuning(next);
+  }, []);
 
   const playing = status === 'running' && !exited;
 

@@ -2,11 +2,13 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { Outlet, createRootRouteWithContext, HeadContent, Scripts } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
+import { NotFound } from '@/components/core/NotFound';
 import { Shell } from '@/components/core/Shell';
-import { ThemeProvider } from '@/components/providers/ThemeProvider';
+import { ThemeProvider, useStoredTheme } from '@/components/providers/ThemeProvider';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { getThemeServerFn } from '@/lib/theme';
+import { THEME_BOOT_SCRIPT } from '@/lib/theme';
+import { AuthProvider } from '@/modules/auth/components/AuthProvider';
 import appCss from '../styles.css?url';
 
 export interface RouterContext {
@@ -21,27 +23,12 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       { title: 'videogame' },
     ],
     links: [{ rel: 'stylesheet', href: appCss }],
+    // Before the first paint: the static shell is built with the default theme.
+    scripts: [{ children: THEME_BOOT_SCRIPT }],
   }),
-  // Cookie-backed preferences are read on the server so SSR renders the right markup up front.
-  loader: async () => {
-    const theme = await getThemeServerFn();
-
-    return { theme };
-  },
   component: RootComponent,
   notFoundComponent: NotFound,
 });
-
-function NotFound() {
-  return (
-    <div className="flex h-full items-center justify-center">
-      <div className="text-center">
-        <h1 className="mb-4 text-6xl font-bold">404</h1>
-        <p className="mb-6 text-muted-foreground">Page not found</p>
-      </div>
-    </div>
-  );
-}
 
 function RootComponent() {
   return (
@@ -54,16 +41,19 @@ function RootComponent() {
 }
 
 function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
-  const { theme } = Route.useLoaderData();
+  const theme = useStoredTheme();
 
   return (
-    <html lang="en" className={theme}>
+    // The boot script may already have changed the class the shell was built with.
+    <html lang="en" className={theme} suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
       <body>
         <ThemeProvider theme={theme}>
-          <TooltipProvider>{children}</TooltipProvider>
+          <AuthProvider>
+            <TooltipProvider>{children}</TooltipProvider>
+          </AuthProvider>
           {/* Mounted once, at the root: a toast outlives the component that raised it. */}
           <Toaster />
         </ThemeProvider>
