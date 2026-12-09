@@ -58,9 +58,9 @@ export const GameView: FC = () => {
       <div
         ref={containerRef}
         role="application"
-        aria-label="Game. Move with W A S D or the arrow keys, jump with Space, drag with the mouse to look around."
+        aria-label="Game. W and S walk, A and D turn, Q and E strafe, Space jumps. Move the mouse to look around; rest it near the left or right edge to keep turning."
         tabIndex={0}
-        className="absolute inset-0 cursor-grab touch-none outline-none select-none active:cursor-grabbing"
+        className="absolute inset-0 cursor-crosshair touch-none outline-none select-none"
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
       />

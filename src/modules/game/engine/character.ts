@@ -12,7 +12,7 @@ export function createCharacter(): THREE.Group {
 
   const body = new THREE.Mesh(
     new THREE.CapsuleGeometry(radius, bodyLength, 8, 16),
-    new THREE.MeshStandardMaterial({ color: '#f2f2f2', roughness: 0.5 }),
+    new THREE.MeshStandardMaterial({ color: '#f2f2f2', roughness: 0.5, transparent: true }),
   );
   body.position.y = PLAYER_SIZE.height / 2;
   body.castShadow = true;
@@ -21,11 +21,35 @@ export function createCharacter(): THREE.Group {
   // A visor on the front, so you can see which way the character is facing.
   const visor = new THREE.Mesh(
     new THREE.BoxGeometry(radius * 1.4, 0.22, 0.2),
-    new THREE.MeshStandardMaterial({ color: '#22303c', roughness: 0.2, metalness: 0.4 }),
+    new THREE.MeshStandardMaterial({
+      color: '#22303c',
+      roughness: 0.2,
+      metalness: 0.4,
+      transparent: true,
+    }),
   );
   visor.position.set(0, PLAYER_SIZE.height - radius - 0.05, radius * 0.9);
   visor.castShadow = true;
   character.add(visor);
 
   return character;
+}
+
+/**
+ * Fade the character (0 invisible, 1 solid). Used when a wall pushes the camera right up behind
+ * it, where a solid body would fill the screen. Materials are created `transparent`, so changing
+ * opacity needs no shader recompile.
+ */
+export function setCharacterOpacity(character: THREE.Object3D, opacity: number) {
+  character.visible = opacity > 0.01;
+
+  character.traverse((object) => {
+    if (object instanceof THREE.Mesh) {
+      for (const material of [object.material].flat()) {
+        material.opacity = opacity;
+        // A faded body shouldn't hide what is behind it from the depth buffer.
+        material.depthWrite = opacity >= 1;
+      }
+    }
+  });
 }

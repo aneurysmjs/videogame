@@ -34,17 +34,35 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
         keys={
           <>
             <Key>W</Key>
-            <Key>A</Key>
             <Key>S</Key>
+          </>
+        }
+      >
+        walk forward / back
+      </Row>
+      <Row
+        keys={
+          <>
+            <Key>A</Key>
             <Key>D</Key>
           </>
         }
       >
-        or arrow keys to move
+        turn (arrow keys work too)
       </Row>
-      <Row keys={<Key>Space</Key>}>to jump</Row>
-      <Row keys={<Key>Drag</Key>}>with the mouse to look around</Row>
-      <Row keys={<Key>Scroll</Key>}>to zoom</Row>
+      <Row
+        keys={
+          <>
+            <Key>Q</Key>
+            <Key>E</Key>
+          </>
+        }
+      >
+        strafe
+      </Row>
+      <Row keys={<Key>Space</Key>}>jump</Row>
+      <Row keys={<Key>Mouse</Key>}>look around (rest near an edge to keep turning)</Row>
+      <Row keys={<Key>Scroll</Key>}>zoom</Row>
 
       {!playing && (
         <Button size="sm" onClick={onPlay}>

@@ -1,10 +1,16 @@
 import * as THREE from 'three';
-import { createCharacter } from '@/modules/game/engine/character';
-import { KeyboardInput } from '@/modules/game/engine/input';
-import { MouseLook } from '@/modules/game/engine/mouseLook';
+import { createCharacter, setCharacterOpacity } from '@/modules/game/engine/character';
+import { createKeyboardInput } from '@/modules/game/engine/input';
+import { createMouseLook } from '@/modules/game/engine/mouseLook';
 import { createWorld } from '@/modules/game/engine/world';
+import {
+  approachDistance,
+  characterOpacity,
+  clearDistance,
+} from '@/modules/game/lib/cameraCollision';
+import { applyControls } from '@/modules/game/lib/controls';
 import type { Level } from '@/modules/game/lib/level';
-import { cameraRelative, orbitOffset } from '@/modules/game/lib/orbit';
+import { orbitOffset } from '@/modules/game/lib/orbit';
 import { createPlayerState, type PlayerState, stepPlayer } from '@/modules/game/lib/physics';
 
 /** Physics runs at a fixed 60 Hz whatever the display's refresh rate, so a jump is the same jump. */
@@ -48,15 +54,19 @@ export function createGame(container: HTMLElement, level: Level): Game {
 
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
 
-  const input = new KeyboardInput(container);
-  const mouse = new MouseLook(container);
+  const input = createKeyboardInput(container);
+  const mouse = createMouseLook(container);
 
   let player: PlayerState = createPlayerState(level.spawn);
+  /** Where the character points. It turns to face the camera's direction whenever it moves. */
+  let heading = player.facing;
   // The previous step's position, so rendering can interpolate between the last two steps.
   let previous = { ...player.position };
 
   /** The smoothed point the camera orbits and looks at. */
   const focus = new THREE.Vector3();
+  /** The camera's actual distance: the orbit's, or closer when a block is in the way. */
+  let cameraDistance = mouse.orbit().distance;
 
   function placeCharacter(alpha: number, frameTime: number) {
     character.position.set(
@@ -80,9 +90,19 @@ export function createGame(container: HTMLElement, level: Level): Game {
       snap ? 1 : 1 - Math.pow(1 - CAMERA_FOLLOW, frameTime),
     );
 
-    const offset = orbitOffset(mouse.orbit);
-    camera.position.set(focus.x + offset.x, focus.y + offset.y, focus.z + offset.z);
+    const orbit = mouse.orbit();
+    // A unit vector from the character toward the camera.
+    const direction = orbitOffset({ ...orbit, distance: 1 });
+    const clear = clearDistance(focus, direction, orbit.distance, level.blocks);
+    cameraDistance = snap ? clear : approachDistance(cameraDistance, clear, frameTime);
+
+    camera.position.set(
+      focus.x + direction.x * cameraDistance,
+      focus.y + direction.y * cameraDistance,
+      focus.z + direction.z * cameraDistance,
+    );
     camera.lookAt(focus);
+    setCharacterOpacity(character, characterOpacity(cameraDistance));
   }
 
   function resize() {
@@ -119,11 +139,16 @@ export function createGame(container: HTMLElement, level: Level): Game {
 
     while (accumulator >= STEP) {
       previous = player.position;
-      // The keyboard says "forward"; the camera's yaw says which way that is in the world.
-      player = stepPlayer(player, cameraRelative(input.read(), mouse.orbit.yaw), level, STEP);
+      const orbit = mouse.orbit();
+      // A/D turn the camera like the mouse does; moving turns the character to face it.
+      const controlled = applyControls(input.read(), { cameraYaw: orbit.yaw, heading }, STEP);
+      mouse.setOrbit({ ...orbit, yaw: controlled.cameraYaw });
+      heading = controlled.heading;
+      player = stepPlayer(player, controlled.move, level, STEP);
       accumulator -= STEP;
     }
 
+    mouse.tick(frameTime);
     placeCharacter(accumulator / STEP, frameTime);
     placeCamera(frameTime);
     renderer.render(scene, camera);

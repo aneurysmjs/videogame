@@ -1,67 +1,84 @@
-import { DEFAULT_ORBIT, look, type Orbit, zoom } from '@/modules/game/lib/orbit';
+import {
+  type Cursor,
+  INITIAL_MOUSE,
+  type MouseState,
+  pointerLeave,
+  pointerMove,
+  tickMouse,
+  wheel,
+} from '@/modules/game/lib/mouse';
+import type { Orbit } from '@/modules/game/lib/orbit';
+
+export interface MouseLook {
+  orbit(): Orbit;
+  /** For the engine's own camera moves, such as turning with the keyboard. */
+  setOrbit(orbit: Orbit): void;
+  /** Advance time-based aiming (tilt easing, edge turning). Call once per frame. */
+  tick(dt: number): void;
+  dispose(): void;
+}
 
 /**
- * Mouse control of the orbit camera: hold the left button and drag to turn it, scroll to zoom.
+ * Wire the mouse to the orbit camera. All decisions are the pure transitions in `lib/mouse.ts`;
+ * this only measures the cursor against the game area and holds the latest state.
  *
- * The cursor is never locked. Releasing the button ends the drag, and the mouse is free to leave
- * the game at any time. While a drag is in progress the pointer is *captured* to the game element,
- * so a drag that strays past its edge keeps turning the camera and still ends on release.
+ * The cursor is never locked, so the mouse is always free to leave the game. Mouse buttons don't
+ * move the camera: a click only gives the game focus, and is otherwise left for shooting.
  */
-export class MouseLook {
-  orbit: Orbit = { ...DEFAULT_ORBIT };
-  private dragPointer: number | null = null;
+export function createMouseLook(target: HTMLElement): MouseLook {
+  let state: MouseState = INITIAL_MOUSE;
 
-  constructor(private readonly target: HTMLElement) {
-    target.addEventListener('pointerdown', this.onPointerDown);
-    target.addEventListener('pointermove', this.onPointerMove);
-    target.addEventListener('pointerup', this.endDrag);
-    target.addEventListener('pointercancel', this.endDrag);
-    target.addEventListener('lostpointercapture', this.endDrag);
-    // Not passive: the wheel zooms the camera, so it must not also scroll the page.
-    target.addEventListener('wheel', this.onWheel, { passive: false });
-  }
+  /** The cursor relative to the game area's center, -1 to 1 on each axis. */
+  const cursorFrom = (event: PointerEvent): Cursor => {
+    const rect = target.getBoundingClientRect();
 
-  dispose() {
-    this.target.removeEventListener('pointerdown', this.onPointerDown);
-    this.target.removeEventListener('pointermove', this.onPointerMove);
-    this.target.removeEventListener('pointerup', this.endDrag);
-    this.target.removeEventListener('pointercancel', this.endDrag);
-    this.target.removeEventListener('lostpointercapture', this.endDrag);
-    this.target.removeEventListener('wheel', this.onWheel);
-    this.dragPointer = null;
-  }
-
-  private readonly onPointerDown = (event: PointerEvent) => {
-    if (event.button !== 0) {
-      return;
-    }
-
-    // Clicking the game also gives it the keyboard.
-    this.target.focus();
-    this.dragPointer = event.pointerId;
-    this.target.setPointerCapture(event.pointerId);
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      y: ((event.clientY - rect.top) / rect.height) * 2 - 1,
+    };
   };
 
-  private readonly onPointerMove = (event: PointerEvent) => {
-    if (event.pointerId === this.dragPointer) {
-      this.orbit = look(this.orbit, event.movementX, event.movementY);
-    }
+  const onPointerMove = (event: PointerEvent) => {
+    state = pointerMove(
+      state,
+      { movementX: event.movementX, cursor: cursorFrom(event) },
+      document.activeElement === target,
+    );
   };
 
-  private readonly endDrag = (event: PointerEvent) => {
-    if (event.pointerId !== this.dragPointer) {
-      return;
-    }
-
-    this.dragPointer = null;
-
-    if (this.target.hasPointerCapture(event.pointerId)) {
-      this.target.releasePointerCapture(event.pointerId);
-    }
+  const onLeave = () => {
+    state = pointerLeave(state);
   };
 
-  private readonly onWheel = (event: WheelEvent) => {
+  const onWheel = (event: WheelEvent) => {
+    // The wheel zooms the camera, so it must not also scroll the page.
     event.preventDefault();
-    this.orbit = zoom(this.orbit, event.deltaY);
+    state = wheel(state, event.deltaY);
+  };
+
+  target.addEventListener('pointermove', onPointerMove);
+  target.addEventListener('pointerleave', onLeave);
+  target.addEventListener('blur', onLeave);
+  // Not passive, or `preventDefault()` in the handler would be ignored.
+  target.addEventListener('wheel', onWheel, { passive: false });
+
+  return {
+    orbit: () => state.orbit,
+
+    setOrbit(orbit) {
+      state = { ...state, orbit };
+    },
+
+    tick(dt) {
+      state = tickMouse(state, dt);
+    },
+
+    dispose() {
+      target.removeEventListener('pointermove', onPointerMove);
+      target.removeEventListener('pointerleave', onLeave);
+      target.removeEventListener('blur', onLeave);
+      target.removeEventListener('wheel', onWheel);
+      state = INITIAL_MOUSE;
+    },
   };
 }

@@ -88,13 +88,17 @@ src/modules/game/
   lib/          # pure game logic: no three.js, no DOM, no React — unit-tested
     level.ts    # the level as data (floor size, spawn, blocks)
     physics.ts  # stepPlayer(state, input, level, dt) → next state
-    orbit.ts    # third-person camera math: mouse look, zoom, camera-relative movement
+    controls.ts # intent + camera → camera yaw, heading and MoveInput
+    orbit.ts    # third-person camera math: look, zoom, offset
+    keyboard.ts # keyboard state + pure transitions (keyDown, keyUp, readIntent)
+    mouse.ts    # mouse aiming: cursor height → tilt, movement → turn, edges → keep turning
+    cameraCollision.ts # keeps the camera in front of blocks; fades the character up close
   engine/       # three.js + DOM, no React
     createGame.ts  # renderer, scene, fixed-timestep loop, follow camera; returns { dispose }
     world.ts       # draws a Level
     character.ts   # the player's mesh
-    input.ts       # KeyboardInput: keys → MoveInput
-    mouseLook.ts   # MouseLook: drag → orbit yaw/pitch, wheel → zoom
+    input.ts       # createKeyboardInput: DOM key events → lib/keyboard
+    mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse
   components/   # React: GameView mounts the engine, ControlsHint is HUD
 ```
 
@@ -115,6 +119,9 @@ src/modules/game/
   between the last two steps. Don't put `dt`-dependent game rules in the render path.
 - **The level is shared data**: `world.ts` draws `level.blocks` and `physics.ts` collides against
   the same boxes. Add a block once, in `level.ts`.
+- **Movement has a little weight**: horizontal velocity accelerates toward what the keys ask for
+  (`groundAcceleration`, full speed in ~0.1 s) and much more slowly in the air
+  (`airAcceleration`), so a jump keeps its momentum. Hitting a wall zeroes the velocity into it.
 - **Collision** is axis-aligned boxes resolved one axis at a time (x, z, then y). There is no swept
   test: it relies on one step's travel (≤ 0.67 units at max fall speed) being smaller than the
   player. Raise `maxFallSpeed` or speeds a lot and that stops holding.
@@ -122,13 +129,30 @@ src/modules/game/
   character while the game has focus. Bindings use `KeyboardEvent.code` (physical keys:
   WASD stays put on AZERTY). Jump presses are queued until a physics step consumes them, and
   `physics.ts` adds a jump buffer and coyote time.
-- **Camera** is a third-person orbit around the player. **Hold the left mouse button and drag** to
-  turn it (`MouseLook`); the wheel zooms. The pointer is never locked (no Pointer Lock API): the
-  mouse must always be free to leave the game. During a drag the pointer is _captured_
-  (`setPointerCapture`), so a drag past the edge keeps working and ends on release. The keyboard
-  reports intent relative to the camera, and `cameraRelative(input, yaw)` turns it into world axes
-  before `stepPlayer`, so the physics stays in world space and knows nothing about cameras. Mouse
-  turning is applied immediately; only the camera _following_ the player is smoothed.
+- **Controls are third-person style: the camera's direction is the aim.** The mouse turns the
+  camera, and A/D (←/→) turn it too, so the keyboard alone is enough. While any movement key is
+  held, the character faces where the camera looks and walks relative to it: W forward, S back
+  (slower), Q/E strafe. Standing still, the camera orbits freely and the character keeps its
+  heading. `applyControls` (`lib/controls.ts`) turns intent + camera into the new camera yaw,
+  heading and a world-space `MoveInput`; the physics stays in world space and knows nothing about
+  cameras.
+- **Camera** is a third-person orbit around the player (`createMouseLook`, rules in `lib/mouse.ts`),
+  aimed with a free (never locked) cursor:
+  - **Tilt follows where the cursor is, not how far it has moved.** Middle of the game area = the
+    normal view, top = toward the horizon, bottom = looking down; eased (`tickMouse`, per frame).
+    Never accumulate vertical mouse movement into pitch: a free cursor is boxed in, so the
+    total drifts and "cursor in the middle" stops meaning "normal view" (it ended up overhead).
+  - **Turning follows mouse movement** (move right, turn right), and **near the left/right edges
+    the camera keeps turning** (`edgeTurnRate`), faster closer to the edge, so a full turn never
+    runs out of room. Each event's movement is capped (`maxMovement`) against browser glitches.
+  - Nothing moves while the game has no focus or the cursor is outside it (`pointerLeave` on
+    leave and blur), so the camera is never left spinning and the mouse can always leave.
+  - **Mouse buttons never move the camera.** A click only focuses the game; the left button is
+    reserved for shooting. The wheel zooms.
+  - **The camera never passes through blocks** (`lib/cameraCollision.ts`): a ray from the
+    character toward the camera stops it in front of the first block, pulling in at once and
+    easing back out. Backed against a wall it comes right up behind the head, and the character
+    fades out (`characterOpacity`) rather than filling the screen.
 - **Engine → React**: the `Game` handle (`dispose()`) is the whole interface today. When the HUD
   needs game state, add callbacks to `createGame`'s options; React never touches three.js objects.
 
@@ -194,7 +218,20 @@ are pinned in `skills-lock.json`:
 - `web-design-guidelines`: UI / accessibility review
 - `writing-guidelines`: UI copy and prose
 
+Project-owned skills live directly in `.claude/skills/` (not vendored, not in `skills-lock.json`):
+
+- `functional-style`: the no-classes rule: pure transitions + `createX` factories
+
 `.agents/` is excluded from oxlint and oxfmt.
+
+## Code style: no classes
+
+**Classes are forbidden.** No `class` declarations or expressions, no `extends`. Use pure
+functions for logic (`(state, event) → state`, never mutating the input) and `createX()` factory
+functions that close over the latest state for side effects (listeners, DOM, three.js), returning
+an object of functions plus `dispose()`. Using a library's classes (`new THREE.Mesh()`,
+`new Map()`) is fine. Enforced by oxlint (`max-classes-per-file: 0`). The `functional-style` skill
+has the full pattern; `lib/keyboard.ts` + `engine/input.ts` is the reference example.
 
 ## Conventions
 

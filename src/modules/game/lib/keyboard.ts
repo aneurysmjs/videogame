@@ -1,0 +1,92 @@
+import type { ControlIntent } from '@/modules/game/lib/controls';
+
+/**
+ * Keyboard state as plain data plus pure transitions. No DOM: `engine/input.ts` feeds real events
+ * in and keeps the latest state; everything it decides is decided here.
+ */
+
+/**
+ * Bindings by `KeyboardEvent.code`, the *physical* key: WASD stays in the same place on AZERTY or
+ * Dvorak layouts, where `event.key` would put "forward" somewhere else.
+ */
+export const KEY_BINDINGS = {
+  forward: ['KeyW', 'ArrowUp'],
+  backward: ['KeyS', 'ArrowDown'],
+  turnLeft: ['KeyA', 'ArrowLeft'],
+  turnRight: ['KeyD', 'ArrowRight'],
+  strafeLeft: ['KeyQ'],
+  strafeRight: ['KeyE'],
+  jump: ['Space'],
+} as const;
+
+const BOUND_CODES: ReadonlySet<string> = new Set(Object.values(KEY_BINDINGS).flat());
+const JUMP_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.jump);
+
+export interface KeyboardState {
+  pressed: ReadonlySet<string>;
+  /** A jump press waits here until a physics step reads it, so a frame with no step can't drop it. */
+  jumpQueued: boolean;
+}
+
+/** The parts of a `KeyboardEvent` the game looks at. */
+export interface KeyPress {
+  code: string;
+  repeat: boolean;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+}
+
+export const INITIAL_KEYBOARD: KeyboardState = { pressed: new Set(), jumpQueued: false };
+
+/**
+ * Whether the game claims this key press: a bound key with no modifier. Claimed presses get
+ * `preventDefault()` (arrows and Space would scroll the page); the rest, such as Cmd+W or Tab, are
+ * left to the browser.
+ */
+export function isGameKey(press: KeyPress): boolean {
+  return BOUND_CODES.has(press.code) && !press.metaKey && !press.ctrlKey && !press.altKey;
+}
+
+export function keyDown(state: KeyboardState, press: KeyPress): KeyboardState {
+  if (!isGameKey(press)) {
+    return state;
+  }
+
+  return {
+    pressed: new Set(state.pressed).add(press.code),
+    // Auto-repeat of a held Space is not a new jump.
+    jumpQueued: state.jumpQueued || (JUMP_CODES.has(press.code) && !press.repeat),
+  };
+}
+
+export function keyUp(state: KeyboardState, code: string): KeyboardState {
+  if (!state.pressed.has(code)) {
+    return state;
+  }
+
+  const pressed = new Set(state.pressed);
+  pressed.delete(code);
+
+  return { ...state, pressed };
+}
+
+/** The intent for one physics step, and the state after it (the queued jump is consumed). */
+export function readIntent(state: KeyboardState): {
+  intent: ControlIntent;
+  state: KeyboardState;
+} {
+  const held = (codes: readonly string[]) => codes.some((code) => state.pressed.has(code));
+  const axis = (negative: readonly string[], positive: readonly string[]) =>
+    Number(held(positive)) - Number(held(negative));
+
+  return {
+    intent: {
+      forward: axis(KEY_BINDINGS.backward, KEY_BINDINGS.forward),
+      turn: axis(KEY_BINDINGS.turnLeft, KEY_BINDINGS.turnRight),
+      strafe: axis(KEY_BINDINGS.strafeLeft, KEY_BINDINGS.strafeRight),
+      jump: state.jumpQueued,
+    },
+    state: state.jumpQueued ? { ...state, jumpQueued: false } : state,
+  };
+}

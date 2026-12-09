@@ -11,6 +11,13 @@ export const PLAYER_SIZE = { width: 0.8, height: 1.8 } as const;
 export const MOVEMENT = {
   /** Horizontal speed, units per second. */
   speed: 6,
+  /**
+   * How fast horizontal velocity reaches what the keys ask for, units/s². On the ground it takes
+   * about a tenth of a second: snappy, but not robotic. In the air it is a third of that, so a jump
+   * keeps its momentum and can only be steered, not stopped dead.
+   */
+  groundAcceleration: 60,
+  airAcceleration: 20,
   /** Initial upward velocity of a jump: peak height is jumpSpeed² / (2 · gravity) ≈ 1.45 units. */
   jumpSpeed: 8.5,
   gravity: 25,
@@ -22,13 +29,16 @@ export const MOVEMENT = {
 } as const;
 
 /**
- * One step of player intent. `x`/`z` are in world axes (+x right, +z toward the camera), each in
- * [-1, 1]; `jump` is true only on the step the jump key was *pressed*, not while it is held.
+ * One step of player intent, in world axes: `x`/`z` is the direction of travel (length ≤ 1 is a
+ * fraction of full speed; longer is normalised). `jump` is true only on the step the jump key was
+ * *pressed*, not while it is held.
  */
 export interface MoveInput {
   x: number;
   z: number;
   jump: boolean;
+  /** Which way to face. Omitted: face the direction of travel (and keep facing it when stopped). */
+  facing?: number;
 }
 
 export interface PlayerState {
@@ -99,10 +109,16 @@ export function stepPlayer(
   const dirX = length > 1 ? input.x / length : input.x;
   const dirZ = length > 1 ? input.z / length : input.z;
 
-  velocity.x = dirX * MOVEMENT.speed;
-  velocity.z = dirZ * MOVEMENT.speed;
+  // Accelerate toward the target velocity, by at most `acceleration · dt` this step.
+  const acceleration = state.grounded ? MOVEMENT.groundAcceleration : MOVEMENT.airAcceleration;
+  const gapX = dirX * MOVEMENT.speed - velocity.x;
+  const gapZ = dirZ * MOVEMENT.speed - velocity.z;
+  const gap = Math.hypot(gapX, gapZ);
+  const change = Math.min(1, (acceleration * dt) / (gap || 1));
+  velocity.x += gapX * change;
+  velocity.z += gapZ * change;
 
-  const facing = length > 0 ? Math.atan2(dirX, dirZ) : state.facing;
+  const facing = input.facing ?? (length > 0 ? Math.atan2(dirX, dirZ) : state.facing);
 
   let jumpBuffer = input.jump ? MOVEMENT.jumpBuffer : Math.max(0, state.jumpBuffer - dt);
   let airTime = state.airTime;
@@ -123,6 +139,8 @@ export function stepPlayer(
   for (const block of level.blocks) {
     if (overlaps(playerBox(position), block)) {
       position.x = velocity.x > 0 ? block.min.x - half : block.max.x + half;
+      // A wall stops you; it shouldn't leave you pressing into it at full speed.
+      velocity.x = 0;
     }
   }
 
@@ -131,13 +149,20 @@ export function stepPlayer(
   for (const block of level.blocks) {
     if (overlaps(playerBox(position), block)) {
       position.z = velocity.z > 0 ? block.min.z - half : block.max.z + half;
+      velocity.z = 0;
     }
   }
 
   // Keep the player on the map.
   const limit = level.halfExtent - half;
-  position.x = clamp(position.x, -limit, limit);
-  position.z = clamp(position.z, -limit, limit);
+  if (Math.abs(position.x) > limit) {
+    position.x = clamp(position.x, -limit, limit);
+    velocity.x = 0;
+  }
+  if (Math.abs(position.z) > limit) {
+    position.z = clamp(position.z, -limit, limit);
+    velocity.z = 0;
+  }
 
   // y
   let grounded = false;

@@ -23,20 +23,57 @@ function run(state: PlayerState, input: MoveInput, level: Level, steps: number):
 }
 
 describe('stepPlayer', () => {
-  it('walks at constant speed in the pressed direction', () => {
+  it('speeds up to full speed in about a tenth of a second, then holds it', () => {
     const start = createPlayerState({ x: 0, y: 0, z: 0 });
-    const after = run(start, { x: 1, z: 0, jump: false }, emptyLevel, 60);
+    const right = { x: 1, z: 0, jump: false };
 
-    expect(after.position.x).toBeCloseTo(MOVEMENT.speed, 5);
-    expect(after.position.z).toBe(0);
-    expect(after.grounded).toBe(true);
+    const early = run(start, right, emptyLevel, 3);
+    expect(early.velocity.x).toBeGreaterThan(0);
+    expect(early.velocity.x).toBeLessThan(MOVEMENT.speed);
+
+    const later = run(start, right, emptyLevel, 10);
+    expect(later.velocity.x).toBeCloseTo(MOVEMENT.speed);
+
+    const second = run(start, right, emptyLevel, 60);
+    expect(second.position.x).toBeGreaterThan(MOVEMENT.speed * 0.9);
+    expect(second.position.z).toBe(0);
+    expect(second.grounded).toBe(true);
+  });
+
+  it('stops quickly when the keys are released', () => {
+    const running = run(
+      createPlayerState({ x: 0, y: 0, z: 0 }),
+      { x: 1, z: 0, jump: false },
+      emptyLevel,
+      30,
+    );
+    const stopped = run(running, idle, emptyLevel, 10);
+
+    expect(stopped.velocity.x).toBe(0);
+    expect(stopped.position.x - running.position.x).toBeLessThan(0.5);
   });
 
   it('is not faster on a diagonal', () => {
     const start = createPlayerState({ x: 0, y: 0, z: 0 });
     const after = run(start, { x: 1, z: -1, jump: false }, emptyLevel, 60);
 
-    expect(Math.hypot(after.position.x, after.position.z)).toBeCloseTo(MOVEMENT.speed, 5);
+    expect(Math.hypot(after.velocity.x, after.velocity.z)).toBeCloseTo(MOVEMENT.speed, 5);
+  });
+
+  it('keeps its momentum in the air: steering is weaker than on the ground', () => {
+    const running = run(
+      createPlayerState({ x: 0, y: 0, z: 0 }),
+      { x: 1, z: 0, jump: false },
+      emptyLevel,
+      30,
+    );
+    const jumped = stepPlayer(running, { x: 1, z: 0, jump: true }, emptyLevel, DT);
+    const airborneStop = run(jumped, idle, emptyLevel, 6);
+    const groundStop = run(running, idle, emptyLevel, 6);
+
+    expect(airborneStop.grounded).toBe(false);
+    expect(airborneStop.velocity.x).toBeGreaterThan(groundStop.velocity.x);
+    expect(airborneStop.velocity.x).toBeGreaterThan(MOVEMENT.speed / 2);
   });
 
   it('faces the direction it moves and keeps facing it when stopped', () => {
@@ -130,6 +167,8 @@ describe('stepPlayer', () => {
     );
 
     expect(after.position.x).toBeCloseTo(2 - PLAYER_SIZE.width / 2);
+    // Stopped, not still pushing into the wall at full speed.
+    expect(after.velocity.x).toBe(0);
   });
 
   it('slides along a wall when moving diagonally into it', () => {

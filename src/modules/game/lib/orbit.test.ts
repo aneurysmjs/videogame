@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
-  cameraRelative,
+  cameraYawBehind,
   DEFAULT_ORBIT,
+  headingFromCameraYaw,
   look,
   ORBIT_LIMITS,
   orbitOffset,
+  wrapAngle,
   zoom,
 } from '@/modules/game/lib/orbit';
-
-const forward = { x: 0, z: -1, jump: false };
-const right = { x: 1, z: 0, jump: false };
 
 describe('orbitOffset', () => {
   it('puts the default camera behind (+z) and above the player', () => {
@@ -66,35 +65,17 @@ describe('zoom', () => {
   });
 });
 
-describe('cameraRelative', () => {
-  it('is unchanged when the camera faces the default way', () => {
-    const moved = cameraRelative(forward, 0);
-
-    expect(moved.x).toBeCloseTo(0);
-    expect(moved.z).toBeCloseTo(-1);
-  });
-
-  it('moves "forward" in the direction the camera looks, at any yaw', () => {
-    for (const yaw of [0.3, Math.PI / 2, 2, -2.5]) {
+describe('camera and heading', () => {
+  it('agree on which way is "behind"', () => {
+    for (const heading of [0, 1, Math.PI, -2]) {
+      const yaw = cameraYawBehind(heading);
       const offset = orbitOffset({ ...DEFAULT_ORBIT, yaw });
-      const look = { x: -offset.x, z: -offset.z };
-      const lookLength = Math.hypot(look.x, look.z);
-      const moved = cameraRelative(forward, yaw);
+      // The camera sits opposite the way the character faces: (sin h, cos h).
+      const length = Math.hypot(offset.x, offset.z);
 
-      expect(moved.x).toBeCloseTo(look.x / lookLength);
-      expect(moved.z).toBeCloseTo(look.z / lookLength);
+      expect(offset.x / length).toBeCloseTo(-Math.sin(heading));
+      expect(offset.z / length).toBeCloseTo(-Math.cos(heading));
+      expect(headingFromCameraYaw(yaw)).toBeCloseTo(wrapAngle(heading));
     }
-  });
-
-  it('moves "right" to the right of the view', () => {
-    const yaw = Math.PI / 2; // camera on +x, looking toward -x: its right is -z
-    const moved = cameraRelative(right, yaw);
-
-    expect(moved.x).toBeCloseTo(0);
-    expect(moved.z).toBeCloseTo(-1);
-  });
-
-  it('keeps the jump flag', () => {
-    expect(cameraRelative({ ...forward, jump: true }, 1).jump).toBe(true);
   });
 });
