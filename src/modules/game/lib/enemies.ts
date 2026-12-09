@@ -1,7 +1,7 @@
 import type { Box, EnemySpawn, Level, Vec3 } from '@/modules/game/lib/level';
 import { createNavGrid, findPath, lineWalkable, type NavGrid } from '@/modules/game/lib/navigation';
 import { overlaps, PLAYER_SIZE, playerBox } from '@/modules/game/lib/physics';
-import { rayEntersBox } from '@/modules/game/lib/ray';
+import { clearLine } from '@/modules/game/lib/ray';
 import type { Shot } from '@/modules/game/lib/shooting';
 
 /**
@@ -211,25 +211,6 @@ export function chestOf(position: Vec3): Vec3 {
   return { x: position.x, y: position.y + PLAYER_SIZE.height * 0.6, z: position.z };
 }
 
-/** Whether nothing solid stands between two points. */
-function clearLine(from: Vec3, to: Vec3, level: Level): boolean {
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  const dz = to.z - from.z;
-  const length = Math.hypot(dx, dy, dz);
-
-  if (length < 1e-6) {
-    return true;
-  }
-
-  const direction = { x: dx / length, y: dy / length, z: dz / length };
-
-  return level.blocks.every((block) => {
-    const hit = rayEntersBox(from, direction, block);
-    return hit === null || hit >= length;
-  });
-}
-
 /**
  * Whether the enemy notices the player now. Within sight range and in plain view, it sees the
  * player if it is already alert, or if the player is in front of it; it hears a player who is
@@ -252,7 +233,7 @@ export function seesPlayer(enemy: Enemy, player: PlayerView, level: Level): bool
     Math.abs(wrapAngle(yawToward(eye, chest, enemy.facing) - enemy.facing)) <= ENEMY.fieldOfView;
   const noticed = enemy.mood !== 'patrol' || inFront || distance <= ENEMY.hearingRange;
 
-  return noticed && clearLine(eye, chest, level);
+  return noticed && clearLine(eye, chest, level.blocks);
 }
 
 /**

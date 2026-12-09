@@ -4,6 +4,7 @@ import {
   setCharacterCondition,
   setCharacterOpacity,
 } from '@/modules/game/engine/character';
+import { createDroneView } from '@/modules/game/engine/drones';
 import { createEnemyView } from '@/modules/game/engine/enemies';
 import { createKeyboardInput } from '@/modules/game/engine/input';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
@@ -15,6 +16,7 @@ import {
   clearDistance,
 } from '@/modules/game/lib/cameraCollision';
 import { applyControls } from '@/modules/game/lib/controls';
+import { createDrones, DRONE, type Drone, stepDrones } from '@/modules/game/lib/drones';
 import {
   createEnemies,
   createEnemyWorld,
@@ -76,6 +78,14 @@ const BOLT: ShotStyle = {
   length: 0.55,
   impactSize: 0.35,
 };
+/** Drone shots: thin and cyan, so you can tell them from your own. */
+const DRONE_SHOT: ShotStyle = {
+  color: '#7df9ff',
+  impactColor: '#d6fdff',
+  width: 0.05,
+  length: 0.7,
+  impactSize: 0.18,
+};
 /** Seconds the character takes to collapse when going down. */
 const PLAYER_COLLAPSE = 0.6;
 /** The player's id as a target for enemy bolts. */
@@ -135,6 +145,12 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
   let heading = player.facing;
   // The previous step's position, so rendering can interpolate between the last two steps.
   let previous = { ...player.position };
+
+  const droneView = createDroneView(scene);
+  let drones: Drone[] = createDrones(player.position, player.facing);
+  let previousDrones = drones;
+  const droneShotView = createShotView(scene, DRONE_SHOT);
+  let droneShots: Flight = EMPTY_FLIGHT;
 
   /** The smoothed point the camera orbits and looks at. */
   const focus = new THREE.Vector3();
@@ -269,7 +285,24 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
       );
       shooting = shot.state;
 
-      const hit = hitEnemies(enemies, shot.hits, player.position);
+      // The drones keep up with the player and shoot whatever comes close. Their shots already
+      // in flight move first, like the player's.
+      previousDrones = drones;
+      const droneFlight = stepFlight(droneShots, level, STEP, targets, DRONE.shotLifetime);
+      droneShots = droneFlight.state;
+      const squad = stepDrones(
+        drones,
+        { position: player.position, facing: player.facing, alive },
+        targets,
+        level,
+        STEP,
+      );
+      drones = squad.drones;
+      for (const droneShot of squad.shots) {
+        droneShots = launch(droneShots, droneShot, DRONE.shotSpeed).state;
+      }
+
+      const hit = hitEnemies(enemies, [...shot.hits, ...droneFlight.hits], player.position);
       enemies = hit.enemies;
       if (hit.downed > 0) {
         enemiesDown += hit.downed;
@@ -297,6 +330,9 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
         player = createPlayerState(level.spawn);
         previous = player.position;
         heading = player.facing;
+        // The drones come back with the player, rather than streak across the map to catch up.
+        drones = createDrones(player.position, player.facing);
+        previousDrones = drones;
         respawned = true;
       }
 
@@ -319,8 +355,10 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
       setCharacterOpacity(character, Math.min(characterOpacity(cameraDistance), 1 - collapse));
     }
     enemyView.sync(previousEnemies, enemies, accumulator / STEP, frameTime, camera);
+    droneView.sync(previousDrones, drones, accumulator / STEP, frameTime, camera, isAlive(vitals));
     shots.sync(shooting, accumulator);
     boltView.sync(bolts, accumulator);
+    droneShotView.sync(droneShots, accumulator);
     renderer.render(scene, camera);
   });
 
@@ -332,7 +370,9 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
       mouse.dispose();
       shots.dispose();
       boltView.dispose();
+      droneShotView.dispose();
       enemyView.dispose();
+      droneView.dispose();
       timer.dispose();
 
       scene.traverse((object) => {

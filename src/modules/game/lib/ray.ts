@@ -1,6 +1,9 @@
 import type { Box, Vec3 } from '@/modules/game/lib/level';
 
-/** Ray geometry shared by the camera (staying in front of blocks) and shooting (aim, hits). */
+/**
+ * Ray geometry shared by the camera (staying in front of blocks), shooting (aim, hits) and
+ * anything that needs a line of sight (enemies, drones).
+ */
 
 const EPSILON = 1e-9;
 
@@ -38,4 +41,23 @@ export function rayEntersBox(origin: Vec3, direction: Vec3, box: Box): number | 
   }
 
   return Math.max(near, 0);
+}
+
+/** Whether nothing in `boxes` stands between two points. */
+export function clearLine(from: Vec3, to: Vec3, boxes: readonly Box[]): boolean {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const dz = to.z - from.z;
+  const length = Math.hypot(dx, dy, dz);
+
+  if (length < 1e-6) {
+    return true;
+  }
+
+  const direction = { x: dx / length, y: dy / length, z: dz / length };
+
+  return boxes.every((box) => {
+    const hit = rayEntersBox(from, direction, box);
+    return hit === null || hit >= length;
+  });
 }

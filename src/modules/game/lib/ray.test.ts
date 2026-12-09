@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Box } from '@/modules/game/lib/level';
-import { rayEntersBox } from '@/modules/game/lib/ray';
+import { clearLine, rayEntersBox } from '@/modules/game/lib/ray';
 
 const origin = { x: 0, y: 1, z: 0 };
 const towardPlusZ = { x: 0, y: 0, z: 1 };
@@ -25,5 +25,21 @@ describe('rayEntersBox', () => {
     const box: Box = { min: { x: 3, y: 0, z: 3 }, max: { x: 4, y: 2, z: 4 } };
 
     expect(rayEntersBox(origin, diagonal, box)).toBeCloseTo(3 * Math.SQRT2);
+  });
+});
+
+describe('clearLine', () => {
+  it('is clear with nothing in between, and blocked by a box on the way', () => {
+    expect(clearLine(origin, { x: 0, y: 1, z: 3 }, [wall])).toBe(true);
+    expect(clearLine(origin, { x: 0, y: 1, z: 8 }, [wall])).toBe(false);
+  });
+
+  it('ignores a box beyond the far point, or off to the side', () => {
+    expect(clearLine(origin, { x: 0, y: 1, z: -8 }, [wall])).toBe(true);
+    expect(clearLine(origin, { x: 6, y: 1, z: 8 }, [wall])).toBe(true);
+  });
+
+  it('is clear between a point and itself', () => {
+    expect(clearLine(origin, origin, [wall])).toBe(true);
   });
 });

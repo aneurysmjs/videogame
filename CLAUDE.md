@@ -93,10 +93,12 @@ src/modules/game/
     keyboard.ts # keyboard state + pure transitions (keyDown, keyUp, readIntent)
     mouse.ts    # mouse aiming: cursor height → tilt, movement → turn, edges → keep turning
     cameraCollision.ts # keeps the camera in front of blocks; fades the character up close
-    ray.ts      # ray vs box (slab test), shared by camera collision and shooting
+    ray.ts      # ray vs box (slab test) and clear lines of sight, shared by camera collision,
+                #   shooting, enemies and drones
     shooting.ts # aim, projectiles in flight (stepFlight, launch) and the player's weapon
     enemies.ts  # enemy moods, perception, fighting, hits, respawning: stepEnemies, hitEnemies
     navigation.ts # walkable grid + A* + path smoothing, for enemies finding their way
+    drones.ts   # the player's drones: routes round the player, targeting, taking turns to fire
     vitals.ts   # the player's health: damage, regen, going down, respawning
     hud.ts      # folds health reports into what the HUD shows (and counts hits for the flash)
   engine/       # three.js + DOM, no React
@@ -107,6 +109,7 @@ src/modules/game/
     mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger)
     shots.ts       # createShotView: draws projectiles (tracers) and impacts
     enemies.ts     # createEnemyView: enemies, mood-colored eye, wind-up flare, health bars
+    drones.ts      # createDroneView: drones, with an eye and a band lit by what they are doing
   components/   # React: GameView mounts the engine; HealthBar, Scoreboard, DamageFlash,
                 #   ControlsHint are HUD
 ```
@@ -198,6 +201,24 @@ src/modules/game/
   `respawnDelay` they come back at the spawn with a short `spawnShield`. Enemy bolts and the
   player's shots are the same `Flight` data (`lib/shooting.ts`), drawn by two `createShotView`s
   with different styles.
+- **Drones** (`lib/drones.ts`): four fly round the player the whole time, each on its own route
+  from `DRONE_ROUTES` (how far out, how high, how fast and which way round, how much it rises and
+  falls). A drone eases toward its place on its route (`follow`), so they trail a little when the
+  player runs and never move in step. Add or change a drone by editing a route.
+  - **Route radii stay at least half a unit apart**, more than a drone is wide, so two drones can
+    cross paths without touching. A test checks that they never do.
+  - **They shoot the nearest enemy within `range`** that they have a clear line to (`clearLine`,
+    `lib/ray.ts`), patrolling or not, and **take turns** like the enemies do: one shot at a time,
+    `volleyGap` apart. `range` is a little under `ENEMY.farRange` on purpose: an enemy holding
+    back is only reached by the drones passing on its side, and all four join in once the player
+    closes in. At `farRange` or more the drones do most of the fighting by themselves.
+  - Next to a block a drone tucks in over the player's head rather than fly through it. While
+    the player is down the drones hold fire and sink to the floor; they come back with the
+    player at the spawn.
+  - Each step, after the player's weapon: drone shots in flight move, `stepDrones` runs and its
+    shots are launched, and their hits go to `hitEnemies` together with the player's. Drone shots
+    are a third `Flight`, drawn by a third `createShotView`.
+  - Drones can't be hit and block nothing: enemies, bolts and the player's aim ignore them.
 - **Engine → React**: the `Game` handle (`dispose()`) plus the `GameEvents` callbacks passed to
   `createGame` (`onEnemiesDown(total)` feeds the Scoreboard, `onPlayerHealth(health)` the HealthBar and
   DamageFlash via `lib/hud.ts`). When the HUD needs more game

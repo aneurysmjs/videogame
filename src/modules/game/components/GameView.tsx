@@ -64,7 +64,7 @@ export const GameView: FC = () => {
       <div
         ref={containerRef}
         role="application"
-        aria-label="Game. W and S walk, A and D turn, Q and E strafe, Space jumps, click to shoot the red robots, and dodge their bolts. Move the mouse to look around; rest it near the left or right edge to keep turning."
+        aria-label="Game. W and S walk, A and D turn, Q and E strafe, Space jumps, click to shoot the red robots, and dodge their bolts. Your drones shoot robots that come close. Move the mouse to look around; rest it near the left or right edge to keep turning."
         tabIndex={0}
         className="absolute inset-0 cursor-crosshair touch-none outline-none select-none"
         onFocus={() => setFocused(true)}
