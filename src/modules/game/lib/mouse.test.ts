@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  blurMouse,
+  buttonDown,
+  buttonUp,
   type Cursor,
   edgeTurnRate,
   INITIAL_MOUSE,
@@ -8,6 +11,8 @@ import {
   pitchForCursor,
   pointerLeave,
   pointerMove,
+  readTrigger,
+  releaseTrigger,
   tickMouse,
   wheel,
 } from '@/modules/game/lib/mouse';
@@ -139,5 +144,46 @@ describe('when the game is not being aimed at', () => {
 describe('wheel', () => {
   it('zooms', () => {
     expect(wheel(INITIAL_MOUSE, 100).orbit.distance).toBeGreaterThan(DEFAULT_ORBIT.distance);
+  });
+});
+
+describe('the trigger (left button)', () => {
+  const LEFT = 0;
+  const RIGHT = 2;
+
+  it('fires a click once, even when it is released before a step reads it', () => {
+    const clicked = buttonUp(buttonDown(INITIAL_MOUSE, LEFT, FOCUSED), LEFT);
+    const first = readTrigger(clicked);
+
+    expect(first.trigger).toEqual({ held: false, pressed: true });
+    expect(readTrigger(first.state).trigger).toEqual({ held: false, pressed: false });
+  });
+
+  it('stays held until the button is released', () => {
+    const down = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, FOCUSED)).state;
+
+    expect(readTrigger(down).trigger.held).toBe(true);
+    expect(readTrigger(buttonUp(down, LEFT)).trigger.held).toBe(false);
+  });
+
+  it('does not fire for the click that focuses the game', () => {
+    expect(buttonDown(INITIAL_MOUSE, LEFT, UNFOCUSED)).toBe(INITIAL_MOUSE);
+  });
+
+  it('ignores other buttons', () => {
+    expect(buttonDown(INITIAL_MOUSE, RIGHT, FOCUSED)).toBe(INITIAL_MOUSE);
+  });
+
+  it('lets go on a cancelled pointer, and when the game loses focus', () => {
+    const held = buttonDown(INITIAL_MOUSE, LEFT, FOCUSED);
+
+    expect(releaseTrigger(held).trigger.held).toBe(false);
+    expect(blurMouse(held).trigger).toEqual({ held: false, pressed: false });
+  });
+
+  it('never moves the camera', () => {
+    const held = buttonDown(INITIAL_MOUSE, LEFT, FOCUSED);
+
+    expect(held.orbit).toBe(INITIAL_MOUSE.orbit);
   });
 });

@@ -1,29 +1,40 @@
 import {
+  blurMouse,
+  buttonDown,
+  buttonUp,
   type Cursor,
   INITIAL_MOUSE,
   type MouseState,
   pointerLeave,
   pointerMove,
+  readTrigger,
+  releaseTrigger,
   tickMouse,
   wheel,
 } from '@/modules/game/lib/mouse';
 import type { Orbit } from '@/modules/game/lib/orbit';
+import type { Trigger } from '@/modules/game/lib/shooting';
 
 export interface MouseLook {
   orbit(): Orbit;
   /** For the engine's own camera moves, such as turning with the keyboard. */
   setOrbit(orbit: Orbit): void;
+  /** Where the cursor is over the game (-1 to 1 from the center, +y down), if it is. */
+  cursor(): Cursor | null;
+  /** The trigger for one physics step. Consumes a click, so it is reported once. */
+  readTrigger(): Trigger;
   /** Advance time-based aiming (tilt easing, edge turning). Call once per frame. */
   tick(dt: number): void;
   dispose(): void;
 }
 
 /**
- * Wire the mouse to the orbit camera. All decisions are the pure transitions in `lib/mouse.ts`;
- * this only measures the cursor against the game area and holds the latest state.
+ * Wire the mouse to the game: aiming the orbit camera and the trigger. All decisions are the pure
+ * transitions in `lib/mouse.ts`; this only measures the cursor against the game area and holds
+ * the latest state.
  *
- * The cursor is never locked, so the mouse is always free to leave the game. Mouse buttons don't
- * move the camera: a click only gives the game focus, and is otherwise left for shooting.
+ * The cursor is never locked, so the mouse is always free to leave the game. While the trigger is
+ * held the pointer is *captured* to the game, so letting go outside it still stops firing.
  */
 export function createMouseLook(target: HTMLElement): MouseLook {
   let state: MouseState = INITIAL_MOUSE;
@@ -38,16 +49,46 @@ export function createMouseLook(target: HTMLElement): MouseLook {
     };
   };
 
+  const isFocused = () => document.activeElement === target;
+
   const onPointerMove = (event: PointerEvent) => {
     state = pointerMove(
       state,
       { movementX: event.movementX, cursor: cursorFrom(event) },
-      document.activeElement === target,
+      isFocused(),
     );
+  };
+
+  const onPointerDown = (event: PointerEvent) => {
+    // Read focus *before* the browser moves it here: the click that focuses the game doesn't fire.
+    const next = buttonDown(state, event.button, isFocused());
+
+    if (next !== state) {
+      target.setPointerCapture(event.pointerId);
+    }
+
+    state = next;
+  };
+
+  const onPointerUp = (event: PointerEvent) => {
+    state = buttonUp(state, event.button);
+
+    if (target.hasPointerCapture(event.pointerId)) {
+      target.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  // A cancelled pointer or lost capture reports no button: just let go.
+  const onCancel = () => {
+    state = releaseTrigger(state);
   };
 
   const onLeave = () => {
     state = pointerLeave(state);
+  };
+
+  const onBlur = () => {
+    state = blurMouse(state);
   };
 
   const onWheel = (event: WheelEvent) => {
@@ -57,8 +98,12 @@ export function createMouseLook(target: HTMLElement): MouseLook {
   };
 
   target.addEventListener('pointermove', onPointerMove);
+  target.addEventListener('pointerdown', onPointerDown);
+  target.addEventListener('pointerup', onPointerUp);
+  target.addEventListener('pointercancel', onCancel);
+  target.addEventListener('lostpointercapture', onCancel);
   target.addEventListener('pointerleave', onLeave);
-  target.addEventListener('blur', onLeave);
+  target.addEventListener('blur', onBlur);
   // Not passive, or `preventDefault()` in the handler would be ignored.
   target.addEventListener('wheel', onWheel, { passive: false });
 
@@ -69,14 +114,27 @@ export function createMouseLook(target: HTMLElement): MouseLook {
       state = { ...state, orbit };
     },
 
+    cursor: () => state.cursor,
+
+    readTrigger() {
+      const result = readTrigger(state);
+      state = result.state;
+
+      return result.trigger;
+    },
+
     tick(dt) {
       state = tickMouse(state, dt);
     },
 
     dispose() {
       target.removeEventListener('pointermove', onPointerMove);
+      target.removeEventListener('pointerdown', onPointerDown);
+      target.removeEventListener('pointerup', onPointerUp);
+      target.removeEventListener('pointercancel', onCancel);
+      target.removeEventListener('lostpointercapture', onCancel);
       target.removeEventListener('pointerleave', onLeave);
-      target.removeEventListener('blur', onLeave);
+      target.removeEventListener('blur', onBlur);
       target.removeEventListener('wheel', onWheel);
       state = INITIAL_MOUSE;
     },

@@ -1,0 +1,190 @@
+import { describe, expect, it } from 'vitest';
+import type { Level } from '@/modules/game/lib/level';
+import {
+  aimPoint,
+  INITIAL_SHOOTING,
+  muzzleFor,
+  type Shot,
+  SHOOTING,
+  type ShootingState,
+  stepShooting,
+  type Trigger,
+} from '@/modules/game/lib/shooting';
+
+const DT = 1 / 60;
+const RELEASED: Trigger = { held: false, pressed: false };
+const CLICK: Trigger = { held: false, pressed: true };
+const HELD: Trigger = { held: true, pressed: false };
+
+const open: Level = { halfExtent: 30, spawn: { x: 0, y: 0, z: 0 }, blocks: [] };
+const walled: Level = {
+  ...open,
+  blocks: [{ min: { x: -5, y: 0, z: -10 }, max: { x: 5, y: 5, z: -9 }, color: '#000' }],
+};
+
+/** Level, at chest height, straight down -z. */
+const forward: Shot = { origin: { x: 0, y: 1.25, z: 0 }, target: { x: 0, y: 1.25, z: -50 } };
+
+function run(
+  state: ShootingState,
+  trigger: Trigger,
+  level: Level,
+  steps: number,
+  shot: Shot | null = forward,
+) {
+  let next = state;
+  let fired = 0;
+  for (let i = 0; i < steps; i++) {
+    const result = stepShooting(next, { trigger, shot }, level, DT);
+    next = result.state;
+    fired += result.fired ? 1 : 0;
+  }
+  return { state: next, fired };
+}
+
+describe('firing', () => {
+  it('fires once for a click, toward the target, at projectile speed', () => {
+    const { state, fired } = stepShooting(
+      INITIAL_SHOOTING,
+      { trigger: CLICK, shot: forward },
+      open,
+      DT,
+    );
+
+    expect(fired).toEqual({ x: 0, y: 0, z: -1 });
+    expect(state.projectiles).toHaveLength(1);
+    expect(state.projectiles[0].velocity.z).toBeCloseTo(-SHOOTING.projectileSpeed);
+    expect(run(state, RELEASED, open, 30).fired).toBe(0);
+  });
+
+  it('fires repeatedly while held, once per fire interval', () => {
+    // One second of holding: a shot at t=0, then one every fireInterval.
+    const { fired } = run(INITIAL_SHOOTING, HELD, open, 60);
+    const expected = Math.floor(1 / SHOOTING.fireInterval) + 1;
+
+    expect(Math.abs(fired - expected)).toBeLessThanOrEqual(1);
+  });
+
+  it('does not lose a click made while cooling down: it fires when ready', () => {
+    const first = stepShooting(INITIAL_SHOOTING, { trigger: CLICK, shot: forward }, open, DT).state;
+    const second = stepShooting(first, { trigger: CLICK, shot: forward }, open, DT);
+
+    expect(second.fired).toBeNull();
+    expect(second.state.pending).toBe(true);
+
+    const { fired } = run(second.state, RELEASED, open, Math.ceil(SHOOTING.fireInterval / DT));
+    expect(fired).toBe(1);
+  });
+
+  it('does not fire without a shot to take', () => {
+    expect(
+      stepShooting(INITIAL_SHOOTING, { trigger: CLICK, shot: null }, open, DT).fired,
+    ).toBeNull();
+  });
+});
+
+describe('projectiles', () => {
+  it('fly in a straight line', () => {
+    const { state } = run(INITIAL_SHOOTING, CLICK, open, 11);
+    const [projectile] = state.projectiles;
+
+    // Fired on the first step, then moved for ten.
+    expect(projectile.position.z).toBeCloseTo(-SHOOTING.projectileSpeed * 10 * DT);
+    expect(projectile.position.y).toBeCloseTo(1.25);
+  });
+
+  it('stop at a block, leaving an impact where they hit it', () => {
+    const fired = stepShooting(INITIAL_SHOOTING, { trigger: CLICK, shot: forward }, walled, DT);
+    const { state } = run(fired.state, RELEASED, walled, 15);
+
+    expect(state.projectiles).toHaveLength(0);
+    expect(state.impacts).toHaveLength(1);
+    expect(state.impacts[0].position.z).toBeCloseTo(-9);
+    expect(state.impacts[0].position.y).toBeCloseTo(1.25);
+  });
+
+  it('stop at the floor', () => {
+    const down: Shot = { origin: { x: 0, y: 1, z: 0 }, target: { x: 0, y: 0, z: -2 } };
+    const fired = stepShooting(INITIAL_SHOOTING, { trigger: CLICK, shot: down }, open, DT);
+    const { state } = run(fired.state, RELEASED, open, 5);
+
+    expect(state.impacts).toHaveLength(1);
+    expect(state.impacts[0].position.y).toBeCloseTo(0);
+    expect(state.impacts[0].position.z).toBeCloseTo(-2);
+  });
+
+  it('cannot pass through a thin block, however fast', () => {
+    const thin: Level = {
+      ...open,
+      blocks: [{ min: { x: -5, y: 0, z: -3.02 }, max: { x: 5, y: 5, z: -3 }, color: '#000' }],
+    };
+    const fired = stepShooting(INITIAL_SHOOTING, { trigger: CLICK, shot: forward }, thin, DT);
+    const { state } = run(fired.state, RELEASED, thin, 10);
+
+    expect(state.impacts).toHaveLength(1);
+    expect(state.impacts[0].position.z).toBeCloseTo(-3);
+  });
+
+  it('disappear after their lifetime when they hit nothing', () => {
+    const up: Shot = { origin: { x: 0, y: 1, z: 0 }, target: { x: 0, y: 50, z: -50 } };
+    const fired = stepShooting(INITIAL_SHOOTING, { trigger: CLICK, shot: up }, open, DT);
+    const { state } = run(
+      fired.state,
+      RELEASED,
+      open,
+      Math.ceil(SHOOTING.projectileLifetime / DT) + 1,
+    );
+
+    expect(state.projectiles).toHaveLength(0);
+    expect(state.impacts).toHaveLength(0);
+  });
+
+  it('impacts fade out after their lifetime', () => {
+    const fired = stepShooting(INITIAL_SHOOTING, { trigger: CLICK, shot: forward }, walled, DT);
+    const hit = run(fired.state, RELEASED, walled, 15).state;
+    const later = run(hit, RELEASED, walled, Math.ceil(SHOOTING.impactLifetime / DT) + 1).state;
+
+    expect(hit.impacts).toHaveLength(1);
+    expect(later.impacts).toHaveLength(0);
+  });
+});
+
+describe('aimPoint', () => {
+  const camera = { x: 0, y: 5, z: 10 };
+
+  it('finds the first block along the ray', () => {
+    const target = aimPoint(camera, { x: 0, y: 0, z: -1 }, walled, 5);
+
+    expect(target.z).toBeCloseTo(-9);
+  });
+
+  it('finds the floor when looking down', () => {
+    const down = { x: 0, y: -Math.SQRT1_2, z: -Math.SQRT1_2 };
+    const target = aimPoint(camera, down, open, 1);
+
+    expect(target.y).toBeCloseTo(0);
+    expect(target.z).toBeCloseTo(5);
+  });
+
+  it('ignores anything closer than the character, so you never shoot backwards', () => {
+    const down = { x: 0, y: -Math.SQRT1_2, z: -Math.SQRT1_2 };
+    // The floor is hit ~7 units out; the character is 9 away, so that hit is behind it.
+    const target = aimPoint(camera, down, open, 9);
+
+    expect(target.z).toBeLessThan(5);
+  });
+
+  it('aims at the maximum range into open sky', () => {
+    const target = aimPoint(camera, { x: 0, y: 0, z: -1 }, open, 5);
+
+    expect(target.z).toBeCloseTo(camera.z - SHOOTING.maxRange);
+  });
+});
+
+describe('muzzleFor', () => {
+  it('is at chest height, a little in front of the character toward the target', () => {
+    const muzzle = muzzleFor({ x: 1, y: 2, z: 3 }, { x: 11, y: 0, z: 3 });
+
+    expect(muzzle).toEqual({ x: 1 + SHOOTING.muzzleForward, y: 2 + SHOOTING.muzzleHeight, z: 3 });
+  });
+});

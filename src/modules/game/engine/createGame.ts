@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createCharacter, setCharacterOpacity } from '@/modules/game/engine/character';
 import { createKeyboardInput } from '@/modules/game/engine/input';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
+import { createShotView } from '@/modules/game/engine/shots';
 import { createWorld } from '@/modules/game/engine/world';
 import {
   approachDistance,
@@ -12,6 +13,14 @@ import { applyControls } from '@/modules/game/lib/controls';
 import type { Level } from '@/modules/game/lib/level';
 import { orbitOffset } from '@/modules/game/lib/orbit';
 import { createPlayerState, type PlayerState, stepPlayer } from '@/modules/game/lib/physics';
+import {
+  aimPoint,
+  INITIAL_SHOOTING,
+  muzzleFor,
+  type Shot,
+  type ShootingState,
+  stepShooting,
+} from '@/modules/game/lib/shooting';
 
 /** Physics runs at a fixed 60 Hz whatever the display's refresh rate, so a jump is the same jump. */
 const STEP = 1 / 60;
@@ -56,6 +65,8 @@ export function createGame(container: HTMLElement, level: Level): Game {
 
   const input = createKeyboardInput(container);
   const mouse = createMouseLook(container);
+  const shots = createShotView(scene);
+  let shooting: ShootingState = INITIAL_SHOOTING;
 
   let player: PlayerState = createPlayerState(level.spawn);
   /** Where the character points. It turns to face the camera's direction whenever it moves. */
@@ -67,6 +78,21 @@ export function createGame(container: HTMLElement, level: Level): Game {
   const focus = new THREE.Vector3();
   /** The camera's actual distance: the orbit's, or closer when a block is in the way. */
   let cameraDistance = mouse.orbit().distance;
+  const aimRay = new THREE.Vector3();
+
+  /**
+   * The shot the cursor asks for: a ray from the camera through the cursor finds what it points
+   * at beyond the character, and the shot flies from the character's muzzle to that point. With
+   * no cursor over the game, aim at the middle of the view.
+   */
+  function aimShot(): Shot {
+    const cursor = mouse.cursor() ?? { x: 0, y: 0 };
+    // Normalised device coordinates have +y up; the cursor has +y down.
+    aimRay.set(cursor.x, -cursor.y, 0.5).unproject(camera).sub(camera.position).normalize();
+    const target = aimPoint(camera.position, aimRay, level, cameraDistance);
+
+    return { origin: muzzleFor(player.position, target), target };
+  }
 
   function placeCharacter(alpha: number, frameTime: number) {
     character.position.set(
@@ -145,12 +171,28 @@ export function createGame(container: HTMLElement, level: Level): Game {
       mouse.setOrbit({ ...orbit, yaw: controlled.cameraYaw });
       heading = controlled.heading;
       player = stepPlayer(player, controlled.move, level, STEP);
+
+      const trigger = mouse.readTrigger();
+      const wantsToFire = trigger.held || trigger.pressed || shooting.pending;
+      const shot = stepShooting(
+        shooting,
+        { trigger, shot: wantsToFire ? aimShot() : null },
+        level,
+        STEP,
+      );
+      shooting = shot.state;
+      // Face where you shoot (unless the shot is near-vertical, which has no clear heading).
+      if (shot.fired && Math.hypot(shot.fired.x, shot.fired.z) > 0.1) {
+        heading = Math.atan2(shot.fired.x, shot.fired.z);
+      }
+
       accumulator -= STEP;
     }
 
     mouse.tick(frameTime);
     placeCharacter(accumulator / STEP, frameTime);
     placeCamera(frameTime);
+    shots.sync(shooting, accumulator);
     renderer.render(scene, camera);
   });
 
@@ -160,6 +202,7 @@ export function createGame(container: HTMLElement, level: Level): Game {
       resizeObserver.disconnect();
       input.dispose();
       mouse.dispose();
+      shots.dispose();
       timer.dispose();
 
       scene.traverse((object) => {

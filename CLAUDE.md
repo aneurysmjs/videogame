@@ -93,12 +93,15 @@ src/modules/game/
     keyboard.ts # keyboard state + pure transitions (keyDown, keyUp, readIntent)
     mouse.ts    # mouse aiming: cursor height → tilt, movement → turn, edges → keep turning
     cameraCollision.ts # keeps the camera in front of blocks; fades the character up close
+    ray.ts      # ray vs box (slab test), shared by camera collision and shooting
+    shooting.ts # aim point, muzzle, projectiles, impacts: stepShooting(state, input, level, dt)
   engine/       # three.js + DOM, no React
     createGame.ts  # renderer, scene, fixed-timestep loop, follow camera; returns { dispose }
     world.ts       # draws a Level
     character.ts   # the player's mesh
     input.ts       # createKeyboardInput: DOM key events → lib/keyboard
-    mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse
+    mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger)
+    shots.ts       # createShotView: draws projectiles (tracers) and impacts
   components/   # React: GameView mounts the engine, ControlsHint is HUD
 ```
 
@@ -147,12 +150,20 @@ src/modules/game/
     runs out of room. Each event's movement is capped (`maxMovement`) against browser glitches.
   - Nothing moves while the game has no focus or the cursor is outside it (`pointerLeave` on
     leave and blur), so the camera is never left spinning and the mouse can always leave.
-  - **Mouse buttons never move the camera.** A click only focuses the game; the left button is
-    reserved for shooting. The wheel zooms.
+  - **Mouse buttons never move the camera.** The left button shoots; the wheel zooms.
   - **The camera never passes through blocks** (`lib/cameraCollision.ts`): a ray from the
     character toward the camera stops it in front of the first block, pulling in at once and
     easing back out. Backed against a wall it comes right up behind the head, and the character
     fades out (`characterOpacity`) rather than filling the screen.
+- **Shooting** (`lib/shooting.ts`): the left button is a trigger (`held` + a `pressed` edge,
+  `lib/mouse.ts`), read once per physics step. Shots aim where the cursor points: a camera ray
+  through the cursor finds the first block or the floor beyond the character (`aimPoint`), and the
+  projectile leaves the chest (`muzzleFor`) toward that point. Holding fires every
+  `fireInterval`; a click during the cooldown is kept (`pending`) so a quick tap is never lost.
+  Projectiles are swept along their whole step against blocks and the floor (they are far too
+  fast for the player's no-sweep collision) and leave a short-lived impact. Firing turns the
+  character to face the shot. The click that focuses the game does not fire, and the trigger is
+  released on pointer cancel, lost capture and blur, so it can never stay held.
 - **Engine → React**: the `Game` handle (`dispose()`) is the whole interface today. When the HUD
   needs game state, add callbacks to `createGame`'s options; React never touches three.js objects.
 

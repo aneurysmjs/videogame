@@ -6,6 +6,7 @@ import {
   wrapAngle,
   zoom,
 } from '@/modules/game/lib/orbit';
+import type { Trigger } from '@/modules/game/lib/shooting';
 
 /**
  * Mouse aiming without a locked pointer, as plain data plus pure transitions.
@@ -21,7 +22,10 @@ import {
  * - **Near the left or right edge the camera keeps turning**, faster the closer the cursor is to
  *   the edge, so a full turn never runs out of room.
  * - Nothing happens while the game doesn't have focus or the cursor is outside it, so the camera
- *   is never left spinning. Mouse buttons are not used: the left click is reserved for shooting.
+ *   is never left spinning.
+ * - **The left button is the trigger**, and never moves the camera. A press is remembered until a
+ *   physics step reads it, so even a click shorter than a frame fires. The click that focuses the
+ *   game doesn't fire.
  *
  * No DOM: `engine/mouseLook.ts` feeds real events in and calls `tickMouse` every frame.
  */
@@ -36,6 +40,7 @@ export interface MouseState {
   orbit: Orbit;
   /** Where the cursor is over the focused game, or `null` when it isn't over it (or no focus). */
   cursor: Cursor | null;
+  trigger: Trigger;
 }
 
 export interface PointerInput {
@@ -61,7 +66,11 @@ export const MOUSE = {
   edgeTurnSpeed: 2.4,
 } as const;
 
-export const INITIAL_MOUSE: MouseState = { orbit: DEFAULT_ORBIT, cursor: null };
+const RELEASED: Trigger = { held: false, pressed: false };
+
+export const INITIAL_MOUSE: MouseState = { orbit: DEFAULT_ORBIT, cursor: null, trigger: RELEASED };
+
+const LEFT_BUTTON = 0;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -104,6 +113,7 @@ export function pointerMove(
   const movementX = clamp(pointer.movementX, -MOUSE.maxMovement, MOUSE.maxMovement);
 
   return {
+    ...state,
     orbit: movementX === 0 ? state.orbit : look(state.orbit, movementX, 0),
     cursor: pointer.cursor,
   };
@@ -130,4 +140,47 @@ export function tickMouse(state: MouseState, dt: number): MouseState {
 
 export function wheel(state: MouseState, deltaY: number): MouseState {
   return { ...state, orbit: zoom(state.orbit, deltaY) };
+}
+
+/**
+ * A mouse button went down. The left button pulls the trigger, but only in a game that already
+ * had focus: the click that focuses it is just that.
+ */
+export function buttonDown(state: MouseState, button: number, focused: boolean): MouseState {
+  if (button !== LEFT_BUTTON || !focused) {
+    return state;
+  }
+
+  return { ...state, trigger: { held: true, pressed: true } };
+}
+
+export function buttonUp(state: MouseState, button: number): MouseState {
+  return button === LEFT_BUTTON ? releaseTrigger(state) : state;
+}
+
+/**
+ * Stop holding the trigger, whatever the button: also for a cancelled pointer or lost capture,
+ * which report no button. A click not yet read still fires.
+ */
+export function releaseTrigger(state: MouseState): MouseState {
+  return state.trigger.held ? { ...state, trigger: { ...state.trigger, held: false } } : state;
+}
+
+/** The trigger for one physics step; consumes the press, so it is reported once. */
+export function readTrigger(state: MouseState): { trigger: Trigger; state: MouseState } {
+  return {
+    trigger: state.trigger,
+    state: state.trigger.pressed
+      ? { ...state, trigger: { ...state.trigger, pressed: false } }
+      : state,
+  };
+}
+
+/** The game lost focus: forget the cursor and let go of the trigger. */
+export function blurMouse(state: MouseState): MouseState {
+  if (state.cursor === null && state.trigger === RELEASED) {
+    return state;
+  }
+
+  return { ...state, cursor: null, trigger: RELEASED };
 }

@@ -1,0 +1,115 @@
+import * as THREE from 'three';
+import { SHOOTING, type ShootingState } from '@/modules/game/lib/shooting';
+
+export interface ShotView {
+  /**
+   * Draw the current shooting state. `ahead` is the time since the last physics step: projectiles
+   * are drawn that far along their path, so they move smoothly between steps.
+   */
+  sync(state: ShootingState, ahead: number): void;
+  dispose(): void;
+}
+
+/**
+ * Draws projectiles as bright tracers and impacts as a quick expanding flash. Holds one mesh per
+ * live projectile or impact, keyed by id, adding and removing meshes as the state changes; the
+ * state itself (`lib/shooting.ts`) is the only truth.
+ */
+export function createShotView(scene: THREE.Scene): ShotView {
+  // A thin bar along +z: `lookAt` points +z along the flight path.
+  const tracerGeometry = new THREE.BoxGeometry(0.07, 0.07, 0.9);
+  // Unlit, so tracers read as glowing whatever the lighting.
+  const tracerMaterial = new THREE.MeshBasicMaterial({ color: '#ffe066' });
+  const impactGeometry = new THREE.SphereGeometry(0.25, 12, 8);
+
+  const tracers = new Map<number, THREE.Mesh>();
+  // Each impact fades on its own, so each has its own material.
+  const impacts = new Map<number, THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>>();
+  const lookTarget = new THREE.Vector3();
+
+  function removeTracer(id: number) {
+    const mesh = tracers.get(id);
+
+    if (mesh) {
+      scene.remove(mesh);
+      tracers.delete(id);
+    }
+  }
+
+  function removeImpact(id: number) {
+    const mesh = impacts.get(id);
+
+    if (mesh) {
+      scene.remove(mesh);
+      mesh.material.dispose();
+      impacts.delete(id);
+    }
+  }
+
+  return {
+    sync(state, ahead) {
+      const liveTracers = new Set<number>();
+
+      for (const projectile of state.projectiles) {
+        liveTracers.add(projectile.id);
+        let mesh = tracers.get(projectile.id);
+
+        if (!mesh) {
+          mesh = new THREE.Mesh(tracerGeometry, tracerMaterial);
+          tracers.set(projectile.id, mesh);
+          scene.add(mesh);
+        }
+
+        const { position: p, velocity: v } = projectile;
+        mesh.position.set(p.x + v.x * ahead, p.y + v.y * ahead, p.z + v.z * ahead);
+        mesh.lookAt(lookTarget.copy(mesh.position).add(v));
+      }
+
+      for (const id of tracers.keys()) {
+        if (!liveTracers.has(id)) {
+          removeTracer(id);
+        }
+      }
+
+      const liveImpacts = new Set<number>();
+
+      for (const impact of state.impacts) {
+        liveImpacts.add(impact.id);
+        let mesh = impacts.get(impact.id);
+
+        if (!mesh) {
+          mesh = new THREE.Mesh(
+            impactGeometry,
+            new THREE.MeshBasicMaterial({ color: '#fff2b0', transparent: true, depthWrite: false }),
+          );
+          mesh.position.set(impact.position.x, impact.position.y, impact.position.z);
+          impacts.set(impact.id, mesh);
+          scene.add(mesh);
+        }
+
+        // Grow and fade over the impact's short life.
+        const life = Math.min(1, (impact.age + ahead) / SHOOTING.impactLifetime);
+        mesh.scale.setScalar(0.4 + life * 1.2);
+        mesh.material.opacity = 1 - life;
+      }
+
+      for (const id of impacts.keys()) {
+        if (!liveImpacts.has(id)) {
+          removeImpact(id);
+        }
+      }
+    },
+
+    dispose() {
+      for (const id of tracers.keys()) {
+        removeTracer(id);
+      }
+      for (const id of impacts.keys()) {
+        removeImpact(id);
+      }
+      tracerGeometry.dispose();
+      tracerMaterial.dispose();
+      impactGeometry.dispose();
+    },
+  };
+}
