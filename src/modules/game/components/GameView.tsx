@@ -27,6 +27,8 @@ type Status = 'loading' | 'running' | 'error';
 interface GameViewProps {
   /** The editor's settings as last saved: the game and the editor start from them. */
   savedTuning?: Tuning;
+  /** The player may change the settings (the admin). Everyone else plays with `savedTuning`. */
+  canEdit?: boolean;
 }
 
 /**
@@ -34,7 +36,7 @@ interface GameViewProps {
  * engine owns everything inside the canvas. They meet in one effect (create on mount, dispose on
  * unmount) and through the `Game` handle: the editor's tuning and the pause go in through it.
  */
-export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING }) => {
+export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canEdit = false }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const playAgainRef = useRef<HTMLButtonElement>(null);
   const gameRef = useRef<Game | null>(null);
@@ -158,6 +160,7 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING }) =>
           initialTuning={tuning}
           onTuningChange={applyTuning}
           onOpenMenu={() => setMenuOpen(true)}
+          canEdit={canEdit}
           className="absolute top-4 left-1/2 -translate-x-1/2"
         />
       )}

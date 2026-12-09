@@ -83,16 +83,28 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
   `prompt: select_account`, `signOut`) and hands out plain `AuthUser` data (`lib/user.ts`), never
   Firebase's `User`.
 - `AuthProvider` (in the root) loads Firebase with `import()` in an effect, so it stays out of the
-  shell and the first bundle, and exposes `useAuth()` → `{ state, signIn, signOut }`. `state` is
-  `loading` until Firebase reports the session (kept across reloads by Firebase itself), and
-  `unavailable` when Firebase isn't configured: the game still works, without accounts.
-- `AccountMenu` (in the header) is "Sign in with Google", disabled until Firebase has loaded so
-  the popup opens straight from the click (browsers block popups opened later), then the
-  player's menu. Sign-in errors become a toast (`signInErrorMessage`); closing the popup is not
+  shell and the first bundle, and exposes `useAuth()` → `{ state, isAdmin, signIn, signOut }`.
+  `state` is `loading` until Firebase reports the session (kept across reloads by Firebase
+  itself), and `unavailable` when Firebase isn't configured: then nobody can sign in, so nobody
+  can play.
+- `SignInButton` is "Sign in with Google", disabled until Firebase has loaded so the popup opens
+  straight from the click (browsers block popups opened later). The header's `AccountMenu` shows
+  it, then the player's menu once signed in; the landing page shows a large one. Sign-in errors become a toast (`signInErrorMessage`); closing the popup is not
   an error and says nothing.
 - New sign-in domains (a custom domain) must be added under Authentication → Settings →
   Authorized domains. `localhost`, `lady-drones.web.app` and `lady-drones.firebaseapp.com` are
   there by default.
+- **Only signed-in players play.** `/` renders `Home` (`src/modules/home/`): a spinner while
+  `loading` (so a signed-in player never sees the landing page flash past), the game once
+  signed in (keyed by `uid`: another player gets a new game), and `Landing` otherwise. Signing
+  out unmounts the game.
+- **Admin, for now one email**: `VITE_ADMIN_EMAIL`. `isAdmin` (`lib/user.ts`) is true only for a
+  signed-in player whose **verified** email matches it, ignoring case; unset or not an email
+  means nobody. The admin gets the editor (`GameView canEdit`) and their saved settings; everyone
+  else gets only the Menu button and plays with `DEFAULT_TUNING`. It is a UI decision made in
+  the browser, and the email ends up in the bundle: anything that must really be protected needs
+  roles (custom claims) checked by Firebase security rules or a server. Replace it with roles
+  when they exist.
 
 **Hosting** (`firebase.json`, `.firebaserc`): serves `dist/client`, rewrites every path to
 `/_shell.html`, and sends `Cache-Control: no-cache` for everything except `/assets/**` (hashed
@@ -121,7 +133,8 @@ src/
     infra/                # schemas, types, transport (Firebase, storage) for the module
 ```
 
-Modules so far: `game` (below) and `auth` (Google sign-in, above).
+Modules so far: `game` (below), `auth` (Google sign-in, above) and `home` (`/`: the landing page,
+or the game once signed in).
 
 Feature code goes into a module, not into `components/` or `hooks/` at the top level. Keep pure
 logic in `lib/` so it can be tested without rendering.
@@ -315,13 +328,14 @@ src/modules/game/
     route are spread evenly round it (`resizeDrones`, which also adds new ones over the player's
     head). A test checks that up to 12 never touch.
 - **Editor** (`components/EditorToolbar.tsx`): a toolbar at the top centre with a popover of
-  sliders for drones and one for enemies. It is a react-hook-form form checked by
+  sliders for drones and one for enemies, **for the admin only** (`canEdit`, see Auth); other
+  players see just its Menu button. It is a react-hook-form form checked by
   `tuningSchema`, but it never submits: every valid change goes to `Game.setTuning` as the
   slider moves, so you watch the change happen. The game keeps running while you edit.
   `GameView` keeps the latest tuning, so Restart and Play again start with it.
 - **Saved tuning**: the editor's settings survive a reload in localStorage (`game-tuning`,
-  `infra/tuning.storage.ts`). The `/` route (`ssr: false`) loads them (`loadTuning`) and passes
-  them to `GameView` as `savedTuning`; every change is saved as it is applied (`saveTuning`, a
+  `infra/tuning.storage.ts`). The `/` route (`ssr: false`) loads them (`loadTuning`) and `Home`
+  passes them to the admin's `GameView` as `savedTuning`; every change is saved as it is applied (`saveTuning`, a
   cheap synchronous write). They are read with `parseSavedTuning`, **setting by setting**: a
   missing, out-of-range or unknown value falls back to its default alone, so old saved settings
   still work after a setting is added or its range changes, and garbage gives the defaults.

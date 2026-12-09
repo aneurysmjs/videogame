@@ -1,8 +1,12 @@
+import * as z from 'zod';
+
 /** The signed-in player, as the UI needs it: plain data, never Firebase's `User` object. */
 export interface AuthUser {
   uid: string;
   name: string;
   email: string | null;
+  /** Google has confirmed the player owns `email`: only then can it make them an admin. */
+  emailVerified: boolean;
   photoUrl: string | null;
 }
 
@@ -10,13 +14,14 @@ export type AuthState =
   | { status: 'loading' }
   | { status: 'signed-out' }
   | { status: 'signed-in'; user: AuthUser }
-  /** Firebase isn't configured (no `.env.local`): the game still works, without accounts. */
+  /** Firebase isn't configured (no `.env.local`): nobody can sign in, so nobody can play. */
   | { status: 'unavailable' };
 
 interface FirebaseUserLike {
   uid: string;
   displayName: string | null;
   email: string | null;
+  emailVerified: boolean;
   photoURL: string | null;
 }
 
@@ -26,8 +31,31 @@ export function toAuthUser(user: FirebaseUserLike): AuthUser {
     // A Google account always has an email; the fallbacks are for the odd profile without a name.
     name: user.displayName?.trim() || user.email?.split('@')[0] || 'Player',
     email: user.email,
+    emailVerified: user.emailVerified,
     photoUrl: user.photoURL,
   };
+}
+
+/**
+ * The admin's email from the env (`VITE_ADMIN_EMAIL`), normalized; `null` when it is unset or not
+ * an email, so a typo makes nobody an admin rather than everybody.
+ */
+export function parseAdminEmail(raw: unknown): string | null {
+  const email = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+
+  return z.email().safeParse(email).success ? email : null;
+}
+
+/**
+ * Whether the player may use the editor. Until there are roles, the admin is one email, and only
+ * once Google has verified it. This decides what the page shows, nothing more: it runs in the
+ * browser, so anything that must really be protected (data, other players) needs Firebase
+ * security rules or a server.
+ */
+export function isAdmin(user: AuthUser | null, adminEmail: string | null): boolean {
+  return (
+    !!user && !!adminEmail && user.emailVerified && user.email?.trim().toLowerCase() === adminEmail
+  );
 }
 
 /** One or two letters for the avatar while (or instead of) the photo loads. */

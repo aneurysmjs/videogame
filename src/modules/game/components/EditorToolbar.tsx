@@ -23,6 +23,8 @@ interface EditorToolbarProps {
   onTuningChange: (tuning: Tuning) => void;
   /** Open the pause menu. */
   onOpenMenu: () => void;
+  /** Show the drones and enemies settings. Without it, only the menu button is left. */
+  canEdit?: boolean;
   className?: string;
 }
 
@@ -67,7 +69,8 @@ const GroupPopover: FC<{
 
 /**
  * The editor: a bar at the top of the game with the settings for drones and enemies, each in
- * its own popover of sliders, and the pause menu. A form like any other (react-hook-form, checked
+ * its own popover of sliders, and the pause menu. Only an admin (`canEdit`) sees the settings;
+ * everyone gets the menu. A form like any other (react-hook-form, checked
  * by `tuningSchema`), except that it never submits: every valid change is reported as it happens,
  * so the game changes while you watch.
  */
@@ -75,6 +78,7 @@ export const EditorToolbar: FC<EditorToolbarProps> = ({
   initialTuning = DEFAULT_TUNING,
   onTuningChange,
   onOpenMenu,
+  canEdit = true,
   className,
 }) => {
   const { control, subscribe, setValue } = useForm<Tuning>({
@@ -103,15 +107,19 @@ export const EditorToolbar: FC<EditorToolbarProps> = ({
   return (
     <div
       role="toolbar"
-      aria-label="Editor"
+      aria-label={canEdit ? 'Editor' : 'Game'}
       className={cn(
         'flex items-center gap-1 rounded-lg bg-background/85 p-1 text-foreground shadow-md backdrop-blur',
         className,
       )}
     >
-      <GroupPopover group="drones" control={control} onReset={() => resetGroup('drones')} />
-      <GroupPopover group="enemies" control={control} onReset={() => resetGroup('enemies')} />
-      <div aria-hidden className="mx-1 h-5 w-px bg-border" />
+      {canEdit && (
+        <>
+          <GroupPopover group="drones" control={control} onReset={() => resetGroup('drones')} />
+          <GroupPopover group="enemies" control={control} onReset={() => resetGroup('enemies')} />
+          <div aria-hidden className="mx-1 h-5 w-px bg-border" />
+        </>
+      )}
       <Button variant="ghost" size="sm" onClick={onOpenMenu}>
         <PauseIcon />
         Menu

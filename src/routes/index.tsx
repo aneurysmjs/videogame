@@ -1,14 +1,14 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { GameView } from '@/modules/game/components/GameView';
 import { loadTuning } from '@/modules/game/infra/tuning.storage';
+import { Home } from '@/modules/home/components/Home';
 
 export const Route = createFileRoute('/')({
-  // The editor's saved settings live in the browser, so this route only ever loads there.
+  // Who is signed in and the saved settings live in the browser, so this route only runs there.
   ssr: false,
   loader: () => loadTuning(),
-  component: Game,
+  component: HomePage,
 });
 
-function Game() {
-  return <GameView savedTuning={Route.useLoaderData()} />;
+function HomePage() {
+  return <Home savedTuning={Route.useLoaderData()} />;
 }

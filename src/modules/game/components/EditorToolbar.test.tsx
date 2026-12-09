@@ -50,6 +50,21 @@ describe('EditorToolbar', () => {
     expect(within(toolbar).getByRole('button', { name: /Menu/ })).toBeInTheDocument();
   });
 
+  it('leaves only the menu for a player who may not edit', () => {
+    render(
+      <EditorToolbar
+        onTuningChange={vi.fn<(tuning: Tuning) => void>()}
+        onOpenMenu={vi.fn<() => void>()}
+        canEdit={false}
+      />,
+    );
+    const toolbar = screen.getByRole('toolbar', { name: 'Game' });
+
+    expect(within(toolbar).getAllByRole('button')).toHaveLength(1);
+    expect(within(toolbar).getByRole('button', { name: /Menu/ })).toBeInTheDocument();
+    expect(screen.queryByRole('toolbar', { name: 'Editor' })).not.toBeInTheDocument();
+  });
+
   it('opens a slider for every drone setting, each named by its label', async () => {
     const user = userEvent.setup();
     renderToolbar();

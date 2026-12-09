@@ -9,12 +9,14 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 import { createStableContext } from '@/lib/createStableContext';
-import { type AuthState, signInErrorMessage } from '../lib/user';
+import { type AuthState, isAdmin, parseAdminEmail, signInErrorMessage } from '../lib/user';
 
 type AuthApi = typeof import('../infra/auth');
 
 interface AuthContextVal {
   state: AuthState;
+  /** The signed-in player may use the editor (see `isAdmin`). */
+  isAdmin: boolean;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -45,7 +47,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         );
       })
       .catch((error: unknown) => {
-        // Not configured (no .env.local) or failed to load: the game works without accounts.
+        // Not configured (no .env.local) or failed to load: nobody can sign in.
         console.error(error);
         if (!cancelled) {
           setState({ status: 'unavailable' });
@@ -80,7 +82,18 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
   }, []);
 
-  const value = useMemo(() => ({ state, signIn, signOut }), [state, signIn, signOut]);
+  const value = useMemo(
+    () => ({
+      state,
+      isAdmin: isAdmin(
+        state.status === 'signed-in' ? state.user : null,
+        parseAdminEmail(import.meta.env.VITE_ADMIN_EMAIL),
+      ),
+      signIn,
+      signOut,
+    }),
+    [state, signIn, signOut],
+  );
 
   return <AuthContext value={value}>{children}</AuthContext>;
 }

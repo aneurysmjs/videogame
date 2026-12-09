@@ -1,4 +1,4 @@
-import { LogIn, LogOut } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -10,14 +10,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Spinner } from '@/components/ui/spinner';
 import { type AuthUser, initialsOf } from '../lib/user';
 import { useAuth } from './AuthProvider';
+import { SignInButton } from './SignInButton';
 
 /** The header's account control: "Sign in with Google", or the player's menu once signed in. */
 export function AccountMenu() {
-  const { state, signIn, signOut } = useAuth();
-  const [signingIn, setSigningIn] = useState(false);
+  const { state, signOut } = useAuth();
 
   if (state.status === 'unavailable') {
     return null;
@@ -27,23 +26,7 @@ export function AccountMenu() {
     return <UserMenu user={state.user} onSignOut={signOut} />;
   }
 
-  const busy = state.status === 'loading' || signingIn;
-
-  async function handleSignIn() {
-    setSigningIn(true);
-    try {
-      await signIn();
-    } finally {
-      setSigningIn(false);
-    }
-  }
-
-  return (
-    <Button variant="outline" size="sm" onClick={handleSignIn} disabled={busy} aria-busy={busy}>
-      {busy ? <Spinner data-icon="inline-start" /> : <LogIn data-icon="inline-start" />}
-      Sign in with Google
-    </Button>
-  );
+  return <SignInButton variant="outline" size="sm" />;
 }
 
 function UserMenu({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
