@@ -1,0 +1,263 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createSoundPlayer, type SoundPlayer } from '@/modules/game/engine/sound';
+import { type SoundCue, SOUNDS } from '@/modules/game/lib/sound';
+
+// Which sound, how loud and where is decided in lib/sound.ts and tested there. This covers the
+// wiring to Web Audio, with a stand-in for the browser's audio: nothing plays until the user does
+// something, a cue becomes a source with its volume and place, and dispose lets go of it all.
+
+const SHOT: SoundCue = { name: 'playerShot', volume: 0.5, pan: -0.25 };
+
+interface FakeSource {
+  buffer: unknown;
+  playbackRate: { value: number };
+  volume?: { value: number };
+  pan?: { value: number };
+}
+
+function fakeAudio() {
+  const started: FakeSource[] = [];
+  const node = () => ({
+    connect: vi.fn<(to: unknown) => void>(),
+    disconnect: vi.fn<() => void>(),
+  });
+
+  const context = {
+    state: 'suspended',
+    destination: node(),
+    createGain: () => ({ ...node(), gain: { value: 1 } }),
+    createDynamicsCompressor: node,
+    createStereoPanner: () => ({ ...node(), pan: { value: 0 } }),
+    createBufferSource() {
+      const source = {
+        buffer: null as unknown,
+        playbackRate: { value: 1 },
+        // Follow the chain the player builds: source → gain → panner.
+        connect(gain: ReturnType<typeof context.createGain>) {
+          Object.assign(source, { volume: gain.gain });
+          gain.connect.mockImplementation((panner) => {
+            Object.assign(source, { pan: (panner as { pan: { value: number } }).pan });
+          });
+        },
+        disconnect: vi.fn<() => void>(),
+        addEventListener: vi.fn<(type: string, listener: () => void) => void>(),
+        start: () => started.push(source),
+      };
+
+      return source;
+    },
+    decodeAudioData: vi.fn<(data: ArrayBuffer) => Promise<{ decodedFrom: ArrayBuffer }>>(
+      async (data) => ({ decodedFrom: data }),
+    ),
+    // Like the real thing, it is not running yet when `resume()` returns.
+    resume: vi.fn<() => Promise<void>>(async () => {
+      await Promise.resolve();
+      context.state = 'running';
+    }),
+    close: vi.fn<() => Promise<void>>(async () => {
+      context.state = 'closed';
+    }),
+  };
+
+  return { context, started };
+}
+
+describe('createSoundPlayer', () => {
+  let target: HTMLDivElement;
+  let player: SoundPlayer | undefined;
+
+  const loaded = (context: ReturnType<typeof fakeAudio>['context']) =>
+    vi.waitFor(async () => {
+      expect(context.decodeAudioData).toHaveBeenCalledTimes(Object.keys(SOUNDS).length);
+      await Promise.all(context.decodeAudioData.mock.results.map((result) => result.value));
+    });
+
+  /** A browser with audio, where every recording loads unless its address matches `missing`. */
+  function browser(missing?: string) {
+    const audio = fakeAudio();
+
+    vi.stubGlobal('AudioContext', function AudioContext() {
+      return audio.context;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => ({
+        ok: !missing || !url.includes(missing),
+        status: 404,
+        statusText: 'Not Found',
+        arrayBuffer: async () => new ArrayBuffer(8),
+      })),
+    );
+
+    return audio;
+  }
+
+  beforeEach(() => {
+    target = document.createElement('div');
+    target.tabIndex = 0;
+    document.body.append(target);
+  });
+
+  afterEach(() => {
+    player?.dispose();
+    player = undefined;
+    target.remove();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('is silent, and harmless, where there is no Web Audio', () => {
+    player = createSoundPlayer(target);
+
+    expect(() => player?.play(SHOT)).not.toThrow();
+    expect(() => player?.dispose()).not.toThrow();
+  });
+
+  it('stays quiet until the user does something, then plays', async () => {
+    const { context, started } = browser();
+    player = createSoundPlayer(target);
+    await loaded(context);
+
+    player.play(SHOT);
+    expect(started).toHaveLength(0);
+
+    target.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
+    expect(context.resume).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(context.state).toBe('running'));
+
+    // What was asked for before the key press is gone for good, not saved up.
+    expect(started).toHaveLength(0);
+
+    player.play(SHOT);
+    expect(started).toHaveLength(1);
+  });
+
+  it('plays the sound of the very key press that switched the audio on', async () => {
+    const { context, started } = browser();
+    player = createSoundPlayer(target);
+    await loaded(context);
+
+    // The jump key: it switches the audio on, and the jump it causes wants its sound at once.
+    target.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
+    player.play({ name: 'jump', volume: 0.3, pan: 0 });
+    expect(started).toHaveLength(0);
+
+    await vi.waitFor(() => expect(started).toHaveLength(1));
+    expect(started[0].volume?.value).toBe(0.3);
+  });
+
+  it('drops a sound that waited too long for the audio to switch on', async () => {
+    const { context, started } = browser();
+    let finish = () => {};
+    context.resume.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = () => {
+            context.state = 'running';
+            resolve();
+          };
+        }),
+    );
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    player = createSoundPlayer(target);
+    await loaded(context);
+
+    target.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
+    player.play(SHOT);
+
+    // The browser takes a whole second to switch the audio on.
+    now.mockReturnValue(2000);
+    finish();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(context.state).toBe('running');
+    expect(started).toHaveLength(0);
+  });
+
+  it('starts on a click too', async () => {
+    const { context } = browser();
+    player = createSoundPlayer(target);
+
+    target.dispatchEvent(new Event('pointerdown'));
+
+    expect(context.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays a cue at its volume and on its side', async () => {
+    const { context, started } = browser();
+    context.state = 'running';
+    player = createSoundPlayer(target, () => 0.5);
+    await loaded(context);
+
+    player.play(SHOT);
+
+    expect(started[0].buffer).toBeTruthy();
+    expect(started[0].volume?.value).toBe(0.5);
+    expect(started[0].pan?.value).toBe(-0.25);
+    // The middle of the random range: no change of pitch.
+    expect(started[0].playbackRate.value).toBe(1);
+  });
+
+  it('varies the pitch from one play to the next', async () => {
+    const { context, started } = browser();
+    context.state = 'running';
+    const rolls = [0, 1];
+    player = createSoundPlayer(target, () => rolls.shift() ?? 0.5);
+    await loaded(context);
+
+    player.play(SHOT);
+    player.play(SHOT);
+
+    expect(started[0].playbackRate.value).toBeCloseTo(1 - SOUNDS.playerShot.variation);
+    expect(started[1].playbackRate.value).toBeCloseTo(1 + SOUNDS.playerShot.variation);
+  });
+
+  it('plays nothing for a sound too far away to hear', async () => {
+    const { context, started } = browser();
+    context.state = 'running';
+    player = createSoundPlayer(target);
+    await loaded(context);
+
+    player.play(null);
+
+    expect(started).toHaveLength(0);
+  });
+
+  it('carries on without a recording that fails to load', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { context, started } = browser('jump');
+    context.state = 'running';
+    player = createSoundPlayer(target);
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() =>
+      expect(context.decodeAudioData).toHaveBeenCalledTimes(Object.keys(SOUNDS).length - 1),
+    );
+    await Promise.all(context.decodeAudioData.mock.results.map((result) => result.value));
+
+    player.play({ name: 'jump', volume: 1, pan: 0 });
+    expect(started).toHaveLength(0);
+
+    player.play(SHOT);
+    expect(started).toHaveLength(1);
+  });
+
+  it('lets go of everything on dispose', async () => {
+    const { context, started } = browser();
+    context.state = 'running';
+    player = createSoundPlayer(target);
+    await loaded(context);
+
+    player.dispose();
+    expect(context.close).toHaveBeenCalledTimes(1);
+
+    context.state = 'suspended';
+    target.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
+    expect(context.resume).not.toHaveBeenCalled();
+
+    context.state = 'running';
+    player.play(SHOT);
+    expect(started).toHaveLength(0);
+    player = undefined;
+  });
+});

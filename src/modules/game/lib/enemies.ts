@@ -628,3 +628,8 @@ export function hitEnemies(
 
   return { enemies: next, downed };
 }
+
+/** The enemies that went down between `before` and `after`: the same enemies, a step apart. */
+export function newlyDown(before: readonly Enemy[], after: readonly Enemy[]): Enemy[] {
+  return after.filter((enemy, index) => enemy.downFor !== null && before[index]?.downFor === null);
+}

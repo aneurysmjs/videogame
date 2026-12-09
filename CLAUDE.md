@@ -101,6 +101,7 @@ src/modules/game/
     drones.ts   # the player's drones: routes round the player, targeting, taking turns to fire
     vitals.ts   # the player's health: damage, regen, going down, respawning
     hud.ts      # folds health reports into what the HUD shows (and counts hits for the flash)
+    sound.ts    # hear(): how loud and on which side a sound is for the player; per-sound volumes
   engine/       # three.js + DOM, no React
     createGame.ts  # renderer, scene, fixed-timestep loop, follow camera; returns { dispose }
     world.ts       # draws a Level
@@ -110,6 +111,9 @@ src/modules/game/
     shots.ts       # createShotView: draws projectiles (tracers) and impacts
     enemies.ts     # createEnemyView: enemies, mood-colored eye, wind-up flare, health bars
     drones.ts      # createDroneView: drones, with an eye and a band lit by what they are doing
+    sound.ts       # createSoundPlayer: loads the recordings and plays cues with Web Audio
+  assets/
+    sounds/        # the recordings (.wav), with a README saying where each came from
   components/   # React: GameView mounts the engine; HealthBar, Scoreboard, DamageFlash,
                 #   ControlsHint are HUD
 ```
@@ -219,6 +223,25 @@ src/modules/game/
     shots are launched, and their hits go to `hitEnemies` together with the player's. Drone shots
     are a third `Flight`, drawn by a third `createShotView`.
   - Drones can't be hit and block nothing: enemies, bolts and the player's aim ignore them.
+- **Sound** (`lib/sound.ts`, `engine/sound.ts`): six sounds, one recording each: the player's
+  shot, a drone's shot, an enemy's bolt, an enemy going down, the player going down, a jump.
+  - **Sounds come from what happened in a physics step**, never from the render path: the loop
+    calls `sound.play(hear(name, where, ears))` where the thing happens (a bolt is launched,
+    `jumped()` in `lib/physics.ts`, `newlyDown()` in `lib/enemies.ts`, the player's health
+    reaching 0). To add a sound: a name in `SoundName`, a recording, and one such call.
+  - **`hear` decides, the player only plays.** `hear` (pure, tested) makes a sound quieter with
+    distance (silent beyond `earshot`) and puts it on the side it comes from as the camera sees
+    it; the player's own sounds pass `null` for the place. Loudness and pitch variation per
+    sound are in `SOUNDS`: tune there.
+  - **Audio starts on the first key or click** on the game's element (browsers don't allow it
+    earlier). Before that, and for a recording that failed to load, `play` does nothing: sound
+    must never break or delay the game. Sounds asked for while suspended are dropped, not queued,
+    except the one made by that first key or click.
+  - Recordings are imported with `?url` in `engine/sound.ts`, so the build fails on a missing
+    file. They are all CC0 (real firearm recordings, an explosion, foley); `assets/sounds/README.md`
+    lists the source of each. Keep that list current, trim leading silence from any new recording
+    and bring its peak to about -1 dB, so the volumes in `SOUNDS` keep their meaning.
+  - There is no mute or volume control yet (`SOUND.master` is the overall level).
 - **Engine → React**: the `Game` handle (`dispose()`) plus the `GameEvents` callbacks passed to
   `createGame` (`onEnemiesDown(total)` feeds the Scoreboard, `onPlayerHealth(health)` the HealthBar and
   DamageFlash via `lib/hud.ts`). When the HUD needs more game

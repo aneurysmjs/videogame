@@ -9,6 +9,7 @@ import {
   type EnemyWorld,
   enemyTargets,
   hitEnemies,
+  newlyDown,
   type PlayerView,
   stepEnemies,
 } from '@/modules/game/lib/enemies';
@@ -335,5 +336,34 @@ describe('enemyTargets', () => {
     expect(target.id).toBe(0);
     expect(target.min).toEqual({ x: -ENEMY.width / 2, y: 0, z: -ENEMY.width / 2 });
     expect(target.max).toEqual({ x: ENEMY.width / 2, y: ENEMY.height, z: ENEMY.width / 2 });
+  });
+});
+
+describe('newlyDown', () => {
+  const two = () =>
+    createEnemies(
+      world(
+        [],
+        [
+          [at(0, 0), at(10, 0)],
+          [at(0, 8), at(10, 8)],
+        ],
+      ).level.enemies,
+    );
+
+  it('names the enemy that went down this step, once', () => {
+    const before = two();
+    const after = hitEnemies(before, [1, 1, 1], at(0, 0)).enemies;
+
+    expect(newlyDown(before, after).map((enemy) => enemy.id)).toEqual([1]);
+    // A step later it is still down, but no longer news.
+    expect(newlyDown(after, run(after, 1).enemies)).toEqual([]);
+  });
+
+  it('names nobody when an enemy is only hurt, or nothing happened', () => {
+    const before = two();
+
+    expect(newlyDown(before, hitEnemies(before, [0], at(0, 0)).enemies)).toEqual([]);
+    expect(newlyDown(before, before)).toEqual([]);
   });
 });

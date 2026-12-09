@@ -196,3 +196,11 @@ export function stepPlayer(
     airTime: grounded ? 0 : airTime + dt,
   };
 }
+
+/**
+ * Whether the step from `before` to `after` is the one a jump began on. Nothing else ever sends
+ * the player upward, so it is the step their vertical velocity turns positive.
+ */
+export function jumped(before: PlayerState, after: PlayerState): boolean {
+  return before.velocity.y <= 0 && after.velocity.y > 0;
+}

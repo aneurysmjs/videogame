@@ -9,6 +9,7 @@ import { createEnemyView } from '@/modules/game/engine/enemies';
 import { createKeyboardInput } from '@/modules/game/engine/input';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
 import { createShotView, type ShotStyle } from '@/modules/game/engine/shots';
+import { createSoundPlayer } from '@/modules/game/engine/sound';
 import { createWorld } from '@/modules/game/engine/world';
 import {
   approachDistance,
@@ -24,6 +25,7 @@ import {
   type Enemy,
   enemyTargets,
   hitEnemies,
+  newlyDown,
   stepEnemies,
   type Target,
 } from '@/modules/game/lib/enemies';
@@ -31,6 +33,7 @@ import type { Level } from '@/modules/game/lib/level';
 import { orbitOffset } from '@/modules/game/lib/orbit';
 import {
   createPlayerState,
+  jumped,
   playerBox,
   type PlayerState,
   stepPlayer,
@@ -47,6 +50,7 @@ import {
   stepFlight,
   stepShooting,
 } from '@/modules/game/lib/shooting';
+import { hear, type Listener } from '@/modules/game/lib/sound';
 import {
   damage,
   FRESH_VITALS,
@@ -128,6 +132,7 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
 
   const input = createKeyboardInput(container);
   const mouse = createMouseLook(container);
+  const sound = createSoundPlayer(container);
   const shots = createShotView(scene);
   let shooting: ShootingState = INITIAL_SHOOTING;
   const enemyView = createEnemyView(scene);
@@ -257,6 +262,8 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
       );
       mouse.setOrbit({ ...orbit, yaw: controlled.cameraYaw });
       heading = controlled.heading;
+      // Sounds are heard from where the player stands, left and right as the camera sees them.
+      const ears: Listener = { position: player.position, yaw: controlled.cameraYaw };
 
       // Enemies move first and never into the player, so the player can treat them as solid.
       previousEnemies = enemies;
@@ -264,14 +271,19 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
       enemies = thought.enemies;
       for (const bolt of thought.shots) {
         bolts = launch(bolts, bolt, ENEMY.boltSpeed).state;
+        sound.play(hear('enemyShot', bolt.origin, ears));
       }
       const targets = enemyTargets(enemies);
+      const standing = player;
       player = stepPlayer(
         player,
         controlled.move,
         { halfExtent: level.halfExtent, blocks: [...level.blocks, ...targets] },
         STEP,
       );
+      if (jumped(standing, player)) {
+        sound.play(hear('jump', null, ears));
+      }
 
       const pulled = mouse.readTrigger();
       const trigger = alive ? pulled : { held: false, pressed: false };
@@ -284,6 +296,9 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
         targets,
       );
       shooting = shot.state;
+      if (shot.fired) {
+        sound.play(hear('playerShot', null, ears));
+      }
 
       // The drones keep up with the player and shoot whatever comes close. Their shots already
       // in flight move first, like the player's.
@@ -300,9 +315,13 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
       drones = squad.drones;
       for (const droneShot of squad.shots) {
         droneShots = launch(droneShots, droneShot, DRONE.shotSpeed).state;
+        sound.play(hear('droneShot', droneShot.origin, ears));
       }
 
       const hit = hitEnemies(enemies, [...shot.hits, ...droneFlight.hits], player.position);
+      for (const enemy of newlyDown(enemies, hit.enemies)) {
+        sound.play(hear('enemyDown', enemy.position, ears));
+      }
       enemies = hit.enemies;
       if (hit.downed > 0) {
         enemiesDown += hit.downed;
@@ -325,6 +344,9 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
       bolts = flown.state;
       const ticked = stepVitals(damage(vitals, flown.hits.length), STEP);
       vitals = ticked.vitals;
+      if (alive && !isAlive(vitals)) {
+        sound.play(hear('playerDown', null, ears));
+      }
 
       if (ticked.respawned) {
         player = createPlayerState(level.spawn);
@@ -368,6 +390,7 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
       resizeObserver.disconnect();
       input.dispose();
       mouse.dispose();
+      sound.dispose();
       shots.dispose();
       boltView.dispose();
       droneShotView.dispose();

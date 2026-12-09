@@ -7,6 +7,7 @@ import {
   type PlayerState,
   PLAYER_SIZE,
   stepPlayer,
+  jumped,
 } from '@/modules/game/lib/physics';
 
 const DT = 1 / 60;
@@ -250,5 +251,54 @@ describe('stepPlayer', () => {
     );
 
     expect(after.position.x).toBeCloseTo(-emptyLevel.halfExtent + PLAYER_SIZE.width / 2);
+  });
+});
+
+describe('jumped', () => {
+  const start = createPlayerState(emptyLevel.spawn);
+
+  it('is true on the step a jump begins, and only that one', () => {
+    let state = start;
+    const steps: boolean[] = [];
+
+    for (let i = 0; i < 90; i++) {
+      const next = stepPlayer(state, { ...idle, jump: i === 0 }, emptyLevel, DT);
+      steps.push(jumped(state, next));
+      state = next;
+    }
+
+    expect(steps[0]).toBe(true);
+    expect(steps.filter(Boolean)).toHaveLength(1);
+    expect(state.grounded).toBe(true);
+  });
+
+  it('is false for walking, standing and falling', () => {
+    const walked = stepPlayer(start, { x: 1, z: 0, jump: false }, emptyLevel, DT);
+    const dropped = { ...start, position: { x: 0, y: 5, z: 0 }, grounded: false };
+    const falling = stepPlayer(dropped, idle, emptyLevel, DT);
+
+    expect(jumped(start, walked)).toBe(false);
+    expect(jumped(start, stepPlayer(start, idle, emptyLevel, DT))).toBe(false);
+    expect(jumped(dropped, falling)).toBe(false);
+  });
+
+  it('is true when a jump pressed in mid-air fires on landing', () => {
+    // Just above the floor, falling, with the jump pressed: it fires as the player lands.
+    let state: PlayerState = {
+      ...start,
+      position: { x: 0, y: 0.3, z: 0 },
+      velocity: { x: 0, y: -6, z: 0 },
+      grounded: false,
+      airTime: 1,
+    };
+    let jumps = 0;
+
+    for (let i = 0; i < 12; i++) {
+      const next = stepPlayer(state, { ...idle, jump: i === 0 }, emptyLevel, DT);
+      jumps += jumped(state, next) ? 1 : 0;
+      state = next;
+    }
+
+    expect(jumps).toBe(1);
   });
 });
