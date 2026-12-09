@@ -8,15 +8,18 @@ import type { Shot } from '@/modules/game/lib/shooting';
  * The player's drones as plain data plus pure functions. No three.js: the engine steps them at
  * the fixed physics rate and draws what they hold.
  *
- * Each drone flies its own lap round its owner (`DRONE_ROUTES`) and eases toward its place on it,
- * so the four never move in step and trail a little when the owner runs, but are always close by.
- * A drone shoots the nearest enemy within `range` that it has a clear line to. They take turns:
- * one shot at a time, `volleyGap` apart, so an enemy walking into range meets a steady patter
- * rather than a volley.
+ * Each drone flies a lap round its owner (`DRONE_ROUTES`) and eases toward its place on it, so
+ * they never move in step and trail a little when the owner runs, but are always close by. There
+ * are four routes; past four drones they share them, spaced evenly round each. A drone shoots the
+ * nearest enemy within `range` that it has a clear line to. They take turns: one shot at a time,
+ * `volleyGap` apart, so an enemy walking into range meets a steady patter rather than a volley.
+ *
+ * How many there are, how fast and wide they fly and how they shoot is `DroneTuning`, which the
+ * editor changes while the game runs.
  */
 
 export interface Drone {
-  /** Its index in `DRONE_ROUTES`: which lap it flies. */
+  /** Its place in the squad, from 0. Its route is `DRONE_ROUTES[id % DRONE_ROUTES.length]`. */
   id: number;
   /** Its center. */
   position: Vec3;
@@ -26,8 +29,8 @@ export interface Drone {
   facing: number;
   /** The id of the enemy it is shooting at, or `null` with none in reach. */
   target: number | null;
-  /** Seconds until it can fire again. */
-  cooldown: number;
+  /** Seconds since it last fired (`Infinity` if it never has). */
+  sinceShot: number;
 }
 
 /** How one drone flies round its owner. */
@@ -54,6 +57,39 @@ export interface DroneOwner {
   alive: boolean;
 }
 
+/** What the editor can change about the drones while the game runs. Defaults: `DRONE_TUNING`. */
+export interface DroneTuning {
+  /** How many fly with the player. */
+  count: number;
+  /** Times the speed each route goes round (0 holds them still). */
+  orbitSpeed: number;
+  /** Times each route's radius. At least 1, or drones on neighbouring routes could touch. */
+  orbitSize: number;
+  /**
+   * It shoots enemies this close to it. By default a little under the distance enemies like to
+   * fight from (12, measured from the player), on purpose: against an enemy holding back only the
+   * drones passing on its side reach it, and all of them join in once the player closes in. So
+   * the drones always help, and the player's own weapon still matters.
+   */
+  range: number;
+  /** Seconds between one drone's shots. */
+  fireInterval: number;
+  /**
+   * After any drone fires, seconds before another may: they take turns. It caps the whole
+   * squad at one shot per gap, however many drones there are.
+   */
+  volleyGap: number;
+}
+
+export const DRONE_TUNING: DroneTuning = {
+  count: 4,
+  orbitSpeed: 1,
+  orbitSize: 1,
+  range: 11,
+  fireInterval: 2.4,
+  volleyGap: 0.6,
+};
+
 export const DRONE = {
   /** Its body: for drawing, and for keeping it out of blocks. */
   radius: 0.2,
@@ -62,26 +98,16 @@ export const DRONE = {
    * `speed / follow` = 0.75 units behind: enough to feel like it is flying, never left behind.
    */
   follow: 8,
-  /**
-   * It shoots enemies this close to it. A little under the distance enemies like to fight from
-   * (`ENEMY.farRange`, measured from the player), on purpose: against an enemy holding back only
-   * the drones passing on its side reach it, and all four join in once the player closes in. So
-   * the drones always help, and the player's own weapon still matters.
-   */
-  range: 11,
-  /** Seconds between one drone's shots. */
-  fireInterval: 2.4,
-  /** After any drone fires, seconds before another may: they take turns. */
-  volleyGap: 0.6,
   /** As fast as the player's shots: a strafing enemy has moved less than its own width. */
   shotSpeed: 60,
-  /** A shot that misses is gone after this long (18 units), not off across the map. */
-  shotLifetime: 0.3,
+  /** How far past its range a shot that misses flies before it is gone. */
+  shotOverreach: 7,
   /** Room kept between its body and a block. */
   clearance: 0.08,
   /**
    * A point over the owner's head, above their feet. A drone whose place is behind a block tucks
-   * in toward this point, so it never ends up inside the owner or the block.
+   * in toward this point, so it never ends up inside the owner or the block, and a new drone
+   * appears here and flies out to its place.
    */
   overhead: 2.2,
   /** How high above the owner's feet the drones wait while the owner is down. */
@@ -89,8 +115,9 @@ export const DRONE = {
 } as const;
 
 /**
- * One route per drone. The radii are at least half a unit apart, more than a drone is wide, so
- * two drones can cross paths without ever touching, whatever their heights.
+ * The four routes. The radii are at least half a unit apart, more than a drone is wide, so two
+ * drones on different routes can cross paths without ever touching, whatever their heights. Two
+ * on the same route go round at the same pace, evenly apart, so they never meet either.
  */
 export const DRONE_ROUTES: readonly DroneRoute[] = [
   // Wide and slow, round the chest.
@@ -102,6 +129,16 @@ export const DRONE_ROUTES: readonly DroneRoute[] = [
   // Weaving up and down as it goes, the other way round.
   { radius: 1.5, height: 2, speed: -1.1, rise: 0.4, waves: 3 },
 ];
+
+/** The route drone `id` flies. */
+export function routeOf(id: number): DroneRoute {
+  return DRONE_ROUTES[id % DRONE_ROUTES.length];
+}
+
+/** Seconds a drone's shot flies: through its range and a little beyond, then it is gone. */
+export function droneShotLifetime(tuning: DroneTuning): number {
+  return (tuning.range + DRONE.shotOverreach) / DRONE.shotSpeed;
+}
 
 function centerOf(box: Box): Vec3 {
   return {
@@ -153,15 +190,16 @@ function reachable(from: Vec3, place: Vec3, blocks: readonly Box[]): Vec3 {
 }
 
 /**
- * Where a drone belongs at `angle` on its route: out at its radius, rising and falling as it goes
- * round. Next to a block it tucks in over the owner's head rather than fly through. Round an
- * owner who is down it waits low, at `restHeight`.
+ * Where a drone belongs at `angle` on its route: out at its radius (times `size`), rising and
+ * falling as it goes round. Next to a block it tucks in over the owner's head rather than fly
+ * through. Round an owner who is down it waits low, at `restHeight`.
  */
 function placeOn(
   route: DroneRoute,
   angle: number,
   owner: DroneOwner,
   blocks: readonly Box[],
+  size: number,
 ): Vec3 {
   const { x, y, z } = owner.position;
   const height = owner.alive
@@ -169,21 +207,44 @@ function placeOn(
     : DRONE.restHeight;
 
   return reachable(
-    { x, y: y + DRONE.overhead, z },
+    overheadOf(owner.position),
     {
-      x: x + Math.sin(angle) * route.radius,
+      x: x + Math.sin(angle) * route.radius * size,
       y: y + height,
-      z: z + Math.cos(angle) * route.radius,
+      z: z + Math.cos(angle) * route.radius * size,
     },
     blocks,
   );
 }
 
-/** The nearest target within range of `from` with nothing solid in the way. */
+function overheadOf(feet: Vec3): Vec3 {
+  return { x: feet.x, y: feet.y + DRONE.overhead, z: feet.z };
+}
+
+/**
+ * The angle drone `id` keeps on its route in a squad of `count`: the drones that share a route
+ * are spread evenly round it, starting from `first`, where the route's first drone is.
+ */
+function slotAngle(id: number, count: number, first: number): number {
+  const routes = DRONE_ROUTES.length;
+  const route = id % routes;
+  const sharing = Math.floor((count - 1 - route) / routes) + 1;
+  const slot = Math.floor(id / routes);
+
+  return wrapAngle(first + (slot * Math.PI * 2) / sharing);
+}
+
+/** Where a route's first drone starts: the four routes start evenly round the owner. */
+function startAngle(id: number): number {
+  return wrapAngle(((id % DRONE_ROUTES.length) / DRONE_ROUTES.length) * Math.PI * 2);
+}
+
+/** The nearest target within `range` of `from` with nothing solid in the way. */
 function nearestTarget(
   from: Vec3,
   targets: readonly Target[],
   blocks: readonly Box[],
+  range: number,
 ): { id: number; aim: Vec3 } | null {
   let nearest: { id: number; aim: Vec3 } | null = null;
   let nearestDistance = Infinity;
@@ -192,7 +253,7 @@ function nearestTarget(
     const aim = centerOf(target);
     const distance = Math.hypot(aim.x - from.x, aim.y - from.y, aim.z - from.z);
 
-    if (distance <= DRONE.range && distance < nearestDistance && clearLine(from, aim, blocks)) {
+    if (distance <= range && distance < nearestDistance && clearLine(from, aim, blocks)) {
       nearest = { id: target.id, aim };
       nearestDistance = distance;
     }
@@ -202,32 +263,61 @@ function nearestTarget(
 }
 
 /** Whether another drone fired a moment ago: then it is not this one's turn. */
-function someoneElseFired(drones: readonly Drone[], index: number): boolean {
-  return drones.some(
-    (other, i) => i !== index && other.cooldown > DRONE.fireInterval - DRONE.volleyGap,
-  );
+function someoneElseFired(drones: readonly Drone[], index: number, volleyGap: number): boolean {
+  return drones.some((other, i) => i !== index && other.sinceShot < volleyGap);
 }
 
-/** One drone per route, spread evenly round `owner` (their feet), ready to fire. */
-export function createDrones(owner: Vec3, facing = 0): Drone[] {
-  return DRONE_ROUTES.map((route, id) => {
-    const angle = wrapAngle((id / DRONE_ROUTES.length) * Math.PI * 2);
+/** `tuning.count` drones, each at its place round `owner` (their feet), ready to fire. */
+export function createDrones(owner: Vec3, facing = 0, tuning: DroneTuning = DRONE_TUNING): Drone[] {
+  const alive: DroneOwner = { position: owner, facing, alive: true };
+
+  return Array.from({ length: tuning.count }, (_, id) => {
+    const angle = slotAngle(id, tuning.count, startAngle(id));
 
     return {
       id,
-      position: placeOn(route, angle, { position: owner, facing, alive: true }, []),
+      position: placeOn(routeOf(id), angle, alive, [], tuning.orbitSize),
       angle,
       facing,
       target: null,
-      cooldown: 0,
+      sinceShot: Infinity,
     };
   });
 }
 
 /**
+ * Make the squad `count` strong. The drones that stay keep where they are and how they are
+ * doing; those that share a route spread out evenly again, flying to their new places. A new
+ * drone appears over the owner's head and flies out. Returns the same array when the count is
+ * already right.
+ */
+export function resizeDrones(drones: Drone[], count: number, owner: DroneOwner): Drone[] {
+  if (drones.length === count) {
+    return drones;
+  }
+
+  return Array.from({ length: count }, (_, id) => {
+    const first = drones[id % DRONE_ROUTES.length]?.angle ?? startAngle(id);
+    const angle = slotAngle(id, count, first);
+    const kept = drones[id];
+
+    return kept
+      ? { ...kept, angle }
+      : {
+          id,
+          position: overheadOf(owner.position),
+          angle,
+          facing: owner.facing,
+          target: null,
+          sinceShot: Infinity,
+        };
+  });
+}
+
+/**
  * One fixed step for every drone: it flies on round its owner, closes on its place, and shoots
- * the nearest enemy in reach when it is its turn. Returns the shots fired this step (at most one:
- * they take turns), for the engine to launch.
+ * the nearest enemy in reach when it is its turn. Returns the shots fired this step (at most one
+ * with any volley gap: they take turns), for the engine to launch.
  */
 export function stepDrones(
   drones: readonly Drone[],
@@ -235,28 +325,35 @@ export function stepDrones(
   targets: readonly Target[],
   level: Colliders,
   dt: number,
+  tuning: DroneTuning = DRONE_TUNING,
 ): { drones: Drone[]; shots: Shot[] } {
   const next: Drone[] = [...drones];
   const shots: Shot[] = [];
   const closing = 1 - Math.exp(-DRONE.follow * dt);
 
   for (const [index, drone] of drones.entries()) {
-    const route = DRONE_ROUTES[drone.id];
-    const angle = owner.alive ? wrapAngle(drone.angle + route.speed * dt) : drone.angle;
-    const place = placeOn(route, angle, owner, level.blocks);
+    const route = routeOf(drone.id);
+    const angle = owner.alive
+      ? wrapAngle(drone.angle + route.speed * tuning.orbitSpeed * dt)
+      : drone.angle;
+    const place = placeOn(route, angle, owner, level.blocks, tuning.orbitSize);
     const position = {
       x: drone.position.x + (place.x - drone.position.x) * closing,
       y: drone.position.y + (place.y - drone.position.y) * closing,
       z: drone.position.z + (place.z - drone.position.z) * closing,
     };
 
-    const mark = owner.alive ? nearestTarget(position, targets, level.blocks) : null;
-    let cooldown = Math.max(0, drone.cooldown - dt);
+    const mark = owner.alive ? nearestTarget(position, targets, level.blocks, tuning.range) : null;
+    let sinceShot = drone.sinceShot + dt;
 
     // Each drone sees the others as they already are this step, so two never fire at once.
-    if (mark && cooldown === 0 && !someoneElseFired(next, index)) {
+    if (
+      mark &&
+      sinceShot >= tuning.fireInterval &&
+      !someoneElseFired(next, index, tuning.volleyGap)
+    ) {
       shots.push({ origin: position, target: mark.aim });
-      cooldown = DRONE.fireInterval;
+      sinceShot = 0;
     }
 
     next[index] = {
@@ -267,7 +364,7 @@ export function stepDrones(
         ? Math.atan2(mark.aim.x - position.x, mark.aim.z - position.z)
         : wrapAngle(owner.facing),
       target: mark ? mark.id : null,
-      cooldown,
+      sinceShot,
     };
   }
 

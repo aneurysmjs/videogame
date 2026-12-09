@@ -105,8 +105,8 @@ export function createDroneView(scene: THREE.Scene): DroneView {
     );
     root.rotation.y += turn * (1 - Math.pow(1 - TURN_FOLLOW, frameTime));
 
-    // A shot flares its lights: the cooldown has only just started counting down.
-    const flash = Math.max(0, 1 - (DRONE.fireInterval - drone.cooldown) / FLASH);
+    // A shot flares its lights for a moment.
+    const flash = Math.max(0, 1 - drone.sinceShot / FLASH);
     const resting = !powered
       ? LIGHT_COLORS.off
       : drone.target === null
@@ -127,6 +127,16 @@ export function createDroneView(scene: THREE.Scene): DroneView {
 
   return {
     sync(previous, current, alpha, frameTime, camera, powered) {
+      // The squad can shrink (the editor): let go of drones that are gone.
+      for (const [id, { root, body, light }] of meshes) {
+        if (!current.some((drone) => drone.id === id)) {
+          scene.remove(root);
+          body.dispose();
+          light.dispose();
+          meshes.delete(id);
+        }
+      }
+
       for (const drone of current) {
         let mesh = meshes.get(drone.id);
 

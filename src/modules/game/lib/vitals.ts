@@ -17,7 +17,7 @@ export interface Vitals {
 
 export const VITALS = {
   maxHealth: 100,
-  /** One enemy bolt: ten to go down from full health. */
+  /** One enemy bolt, unless the editor changes it: ten to go down from full health. */
   boltDamage: 10,
   hurtFlash: 0.3,
   /** Health comes back after this long without a hit... */
@@ -42,13 +42,16 @@ export function isAlive(vitals: Vitals): boolean {
   return vitals.downFor === null;
 }
 
-/** Take `hits` bolts at once. Ignored while down or shielded. Losing the last health is going down. */
-export function damage(vitals: Vitals, hits: number): Vitals {
-  if (hits <= 0 || !isAlive(vitals) || vitals.shield > 0) {
+/**
+ * Take `hits` bolts at once, `perHit` health each. Ignored while down or shielded. Losing the last
+ * health is going down.
+ */
+export function damage(vitals: Vitals, hits: number, perHit: number = VITALS.boltDamage): Vitals {
+  if (hits <= 0 || perHit <= 0 || !isAlive(vitals) || vitals.shield > 0) {
     return vitals;
   }
 
-  const health = Math.max(0, vitals.health - hits * VITALS.boltDamage);
+  const health = Math.max(0, vitals.health - hits * perHit);
 
   return {
     ...vitals,

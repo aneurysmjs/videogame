@@ -17,15 +17,24 @@ import {
   clearDistance,
 } from '@/modules/game/lib/cameraCollision';
 import { applyControls } from '@/modules/game/lib/controls';
-import { createDrones, DRONE, type Drone, stepDrones } from '@/modules/game/lib/drones';
 import {
+  createDrones,
+  DRONE,
+  type Drone,
+  type DroneOwner,
+  droneShotLifetime,
+  resizeDrones,
+  stepDrones,
+} from '@/modules/game/lib/drones';
+import {
+  boltLifetime,
   createEnemies,
   createEnemyWorld,
-  ENEMY,
   type Enemy,
   enemyTargets,
   hitEnemies,
   newlyDown,
+  retuneEnemies,
   stepEnemies,
   type Target,
 } from '@/modules/game/lib/enemies';
@@ -51,6 +60,7 @@ import {
   stepShooting,
 } from '@/modules/game/lib/shooting';
 import { hear, type Listener } from '@/modules/game/lib/sound';
+import { DEFAULT_TUNING, type Tuning } from '@/modules/game/lib/tuning';
 import {
   damage,
   FRESH_VITALS,
@@ -96,6 +106,13 @@ const PLAYER_COLLAPSE = 0.6;
 const PLAYER_TARGET = 0;
 
 export interface Game {
+  /** Change how drones and enemies behave. Takes effect from the next physics step. */
+  setTuning(tuning: Tuning): void;
+  /**
+   * Freeze the game (a menu is open) or carry on. While paused nothing moves and no time passes:
+   * timers, cooldowns and bolts in flight all wait.
+   */
+  setPaused(paused: boolean): void;
   dispose(): void;
 }
 
@@ -112,7 +129,14 @@ export interface GameEvents {
  * are read from it. Browser-only (WebGL). Throws if WebGL is unavailable. Everything it creates is
  * released by `dispose()`, which the React side must call on unmount.
  */
-export function createGame(container: HTMLElement, level: Level, events: GameEvents = {}): Game {
+export function createGame(
+  container: HTMLElement,
+  level: Level,
+  events: GameEvents = {},
+  initialTuning: Tuning = DEFAULT_TUNING,
+): Game {
+  let tuning = initialTuning;
+  let paused = false;
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -136,8 +160,8 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
   const shots = createShotView(scene);
   let shooting: ShootingState = INITIAL_SHOOTING;
   const enemyView = createEnemyView(scene);
-  const enemyWorld = createEnemyWorld(level);
-  let enemies: Enemy[] = createEnemies(level.enemies);
+  let enemyWorld = createEnemyWorld(level, tuning.enemies);
+  let enemies: Enemy[] = createEnemies(level.enemies, tuning.enemies);
   let previousEnemies = enemies;
   let enemiesDown = 0;
   const boltView = createShotView(scene, BOLT);
@@ -152,10 +176,14 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
   let previous = { ...player.position };
 
   const droneView = createDroneView(scene);
-  let drones: Drone[] = createDrones(player.position, player.facing);
+  let drones: Drone[] = createDrones(player.position, player.facing, tuning.drones);
   let previousDrones = drones;
   const droneShotView = createShotView(scene, DRONE_SHOT);
   let droneShots: Flight = EMPTY_FLIGHT;
+
+  function droneOwner(): DroneOwner {
+    return { position: player.position, facing: player.facing, alive: isAlive(vitals) };
+  }
 
   /** The smoothed point the camera orbits and looks at. */
   const focus = new THREE.Vector3();
@@ -245,7 +273,8 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
 
   renderer.setAnimationLoop((timestamp) => {
     timer.update(timestamp);
-    const frameTime = Math.min(timer.getDelta(), MAX_FRAME_TIME);
+    // Paused, no time passes: nothing steps, and nothing is saved up to step on resuming.
+    const frameTime = paused ? 0 : Math.min(timer.getDelta(), MAX_FRAME_TIME);
     accumulator += frameTime;
 
     while (accumulator >= STEP) {
@@ -270,7 +299,7 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
       const thought = stepEnemies(enemies, enemyWorld, { position: player.position, alive }, STEP);
       enemies = thought.enemies;
       for (const bolt of thought.shots) {
-        bolts = launch(bolts, bolt, ENEMY.boltSpeed).state;
+        bolts = launch(bolts, bolt, tuning.enemies.boltSpeed).state;
         sound.play(hear('enemyShot', bolt.origin, ears));
       }
       const targets = enemyTargets(enemies);
@@ -303,15 +332,15 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
       // The drones keep up with the player and shoot whatever comes close. Their shots already
       // in flight move first, like the player's.
       previousDrones = drones;
-      const droneFlight = stepFlight(droneShots, level, STEP, targets, DRONE.shotLifetime);
-      droneShots = droneFlight.state;
-      const squad = stepDrones(
-        drones,
-        { position: player.position, facing: player.facing, alive },
-        targets,
+      const droneFlight = stepFlight(
+        droneShots,
         level,
         STEP,
+        targets,
+        droneShotLifetime(tuning.drones),
       );
+      droneShots = droneFlight.state;
+      const squad = stepDrones(drones, droneOwner(), targets, level, STEP, tuning.drones);
       drones = squad.drones;
       for (const droneShot of squad.shots) {
         droneShots = launch(droneShots, droneShot, DRONE.shotSpeed).state;
@@ -339,10 +368,10 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
         level,
         STEP,
         alive ? [{ id: PLAYER_TARGET, ...playerBox(player.position) }] : [],
-        ENEMY.boltLifetime,
+        boltLifetime(tuning.enemies),
       );
       bolts = flown.state;
-      const ticked = stepVitals(damage(vitals, flown.hits.length), STEP);
+      const ticked = stepVitals(damage(vitals, flown.hits.length, tuning.enemies.boltDamage), STEP);
       vitals = ticked.vitals;
       if (alive && !isAlive(vitals)) {
         sound.play(hear('playerDown', null, ears));
@@ -353,7 +382,7 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
         previous = player.position;
         heading = player.facing;
         // The drones come back with the player, rather than streak across the map to catch up.
-        drones = createDrones(player.position, player.facing);
+        drones = createDrones(player.position, player.facing, tuning.drones);
         previousDrones = drones;
         respawned = true;
       }
@@ -376,7 +405,7 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
     if (collapse > 0) {
       setCharacterOpacity(character, Math.min(characterOpacity(cameraDistance), 1 - collapse));
     }
-    enemyView.sync(previousEnemies, enemies, accumulator / STEP, frameTime, camera);
+    enemyView.sync(previousEnemies, enemies, accumulator / STEP, frameTime, camera, tuning.enemies);
     droneView.sync(previousDrones, drones, accumulator / STEP, frameTime, camera, isAlive(vitals));
     shots.sync(shooting, accumulator);
     boltView.sync(bolts, accumulator);
@@ -385,6 +414,18 @@ export function createGame(container: HTMLElement, level: Level, events: GameEve
   });
 
   return {
+    setTuning(next) {
+      enemies = retuneEnemies(enemies, tuning.enemies, next.enemies);
+      previousEnemies = retuneEnemies(previousEnemies, tuning.enemies, next.enemies);
+      enemyWorld = { ...enemyWorld, tuning: next.enemies };
+      drones = resizeDrones(drones, next.drones.count, droneOwner());
+      tuning = next;
+    },
+
+    setPaused(next) {
+      paused = next;
+    },
+
     dispose() {
       renderer.setAnimationLoop(null);
       resizeObserver.disconnect();

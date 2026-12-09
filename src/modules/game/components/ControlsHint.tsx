@@ -64,6 +64,7 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
       <Row keys={<Key>Click</Key>}>shoot the red robots (hold to keep firing)</Row>
       <Row keys={<Key>Mouse</Key>}>look around (rest near an edge to keep turning)</Row>
       <Row keys={<Key>Scroll</Key>}>zoom</Row>
+      <Row keys={<Key>Esc</Key>}>pause menu</Row>
       <p className="max-w-72 text-xs text-muted-foreground">
         Your drones shoot any robot that comes close. Robots shoot back: when a robot’s eye flares
         white, a bolt is coming, so move.

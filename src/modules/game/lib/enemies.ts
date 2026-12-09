@@ -3,6 +3,7 @@ import { createNavGrid, findPath, lineWalkable, type NavGrid } from '@/modules/g
 import { overlaps, PLAYER_SIZE, playerBox } from '@/modules/game/lib/physics';
 import { clearLine } from '@/modules/game/lib/ray';
 import type { Shot } from '@/modules/game/lib/shooting';
+import { VITALS } from '@/modules/game/lib/vitals';
 
 /**
  * Enemies as plain data plus pure functions. No three.js: the engine steps them at the fixed
@@ -74,29 +75,63 @@ export interface PlayerView {
   alive: boolean;
 }
 
-/** Where enemies live: the level (blocks, patrols) and the walkable grid for finding their way. */
+/**
+ * Where enemies live: the level (blocks, patrols), the walkable grid for finding their way, and
+ * how they are tuned. Swap `tuning` for a new one and the next step goes by it.
+ */
 export interface EnemyWorld {
   level: Level;
   grid: NavGrid;
+  tuning: EnemyTuning;
 }
+
+/** What the editor can change about enemies while the game runs. Defaults: `ENEMY_TUNING`. */
+export interface EnemyTuning {
+  /** Hits to take one down. */
+  maxHealth: number;
+  /** Seconds down before it comes back at the start of its patrol. */
+  respawnDelay: number;
+  patrolSpeed: number;
+  /** Running to fight. Under the player's 6, so you can always get away. */
+  chaseSpeed: number;
+  strafeSpeed: number;
+  /** How far it can see. */
+  sightRange: number;
+  /** Seconds between one enemy's shots, plus a little per enemy so they don't fire in step. */
+  fireInterval: number;
+  /** Seconds of wind-up (its eye flares) before the bolt leaves: the warning. */
+  windup: number;
+  /** After any enemy fires, seconds before another may start winding up: they take turns. */
+  volleyGap: number;
+  /** Slow enough to sidestep at the default: a third of the player's shots. */
+  boltSpeed: number;
+  /** Health one bolt takes off the player. */
+  boltDamage: number;
+}
+
+export const ENEMY_TUNING: EnemyTuning = {
+  maxHealth: 3,
+  respawnDelay: 5,
+  patrolSpeed: 2.2,
+  chaseSpeed: 3.6,
+  strafeSpeed: 2.6,
+  sightRange: 22,
+  fireInterval: 1.8,
+  windup: 0.5,
+  volleyGap: 0.5,
+  boltSpeed: 18,
+  boltDamage: VITALS.boltDamage,
+};
 
 export const ENEMY = {
   width: 0.9,
   height: 1.5,
-  /** Hits to take it down. */
-  maxHealth: 3,
-  patrolSpeed: 2.2,
-  /** Running to fight: still well under the player's 6, so you can always get away. */
-  chaseSpeed: 3.6,
-  strafeSpeed: 2.6,
   /** Seconds it stands at each patrol point. */
   pause: 0.8,
   hurtFlash: 0.15,
   downDuration: 0.6,
-  respawnDelay: 5,
 
-  /** How far it can see, and how wide (half the cone, in radians: about 57° either side). */
-  sightRange: 22,
+  /** How wide it can see: half the cone, in radians (about 57° either side). */
   fieldOfView: 1,
   /** Closer than this, it notices the player whichever way it faces. */
   hearingRange: 4,
@@ -112,15 +147,8 @@ export const ENEMY = {
   attackRange: 20,
   /** Seconds between spotting the player and its first wind-up: time to react. */
   reaction: 0.8,
-  /** Seconds of wind-up (its eye flares) before the bolt leaves: the warning. */
-  windup: 0.5,
-  /** Seconds between one enemy's shots, plus a little per enemy so they don't fire in step. */
-  fireInterval: 1.8,
-  /** After any enemy fires, seconds before another may start winding up: they take turns. */
-  volleyGap: 0.5,
-  /** Bolts are slow enough to sidestep: a third of the player's shots. */
-  boltSpeed: 18,
-  boltLifetime: 3,
+  /** How far a bolt that misses flies before it is gone: across most of the map. */
+  boltReach: 54,
   /** Its eye and muzzle, above its feet. */
   eyeHeight: 1.2,
   /** Seconds between switching strafe direction (plus a little per enemy). */
@@ -131,9 +159,17 @@ export const ENEMY = {
   spacing: 1.8,
 } as const;
 
-/** The walkable grid for enemies in `level`, with a little room to spare round their bodies. */
-export function createEnemyWorld(level: Level): EnemyWorld {
-  return { level, grid: createNavGrid(level, ENEMY.width / 2 + 0.1, ENEMY.height) };
+/** Seconds a bolt flies before it is gone: as far as `boltReach`, however fast it goes. */
+export function boltLifetime(tuning: EnemyTuning): number {
+  return ENEMY.boltReach / tuning.boltSpeed;
+}
+
+/**
+ * Where enemies in `level` live: the walkable grid, with a little room to spare round their
+ * bodies, and how they are tuned.
+ */
+export function createEnemyWorld(level: Level, tuning: EnemyTuning = ENEMY_TUNING): EnemyWorld {
+  return { level, grid: createNavGrid(level, ENEMY.width / 2 + 0.1, ENEMY.height), tuning };
 }
 
 /** The box an enemy fills, standing with its feet at `position`. */
@@ -166,7 +202,7 @@ function wrapAngle(angle: number): number {
 }
 
 /** An enemy at the start of its patrol, at full health, facing the next point. */
-function spawnEnemy(spawn: EnemySpawn, id: number): Enemy {
+function spawnEnemy(spawn: EnemySpawn, id: number, tuning: EnemyTuning): Enemy {
   const start = spawn.patrol[0];
   const next = spawn.patrol[1 % spawn.patrol.length];
 
@@ -174,7 +210,7 @@ function spawnEnemy(spawn: EnemySpawn, id: number): Enemy {
     id,
     position: { ...start },
     facing: yawToward(start, next, 0),
-    health: ENEMY.maxHealth,
+    health: tuning.maxHealth,
     mood: 'patrol',
     waypoint: 1 % spawn.patrol.length,
     wait: 0,
@@ -193,8 +229,31 @@ function spawnEnemy(spawn: EnemySpawn, id: number): Enemy {
   };
 }
 
-export function createEnemies(spawns: readonly EnemySpawn[]): Enemy[] {
-  return spawns.map((spawn, id) => spawnEnemy(spawn, id));
+export function createEnemies(
+  spawns: readonly EnemySpawn[],
+  tuning: EnemyTuning = ENEMY_TUNING,
+): Enemy[] {
+  return spawns.map((spawn, id) => spawnEnemy(spawn, id, tuning));
+}
+
+/**
+ * Bring enemies in line with new tuning (`before` → `after`). Changing the hits it takes to go
+ * down changes the health of those already up by the same amount, so a fresh enemy stays fresh
+ * and a hurt one stays hurt, but never leaves one at 0 or over the new maximum. Everything else
+ * in the tuning is read afresh each step and needs nothing here.
+ */
+export function retuneEnemies(enemies: Enemy[], before: EnemyTuning, after: EnemyTuning): Enemy[] {
+  const change = after.maxHealth - before.maxHealth;
+
+  if (change === 0) {
+    return enemies;
+  }
+
+  return enemies.map((enemy) =>
+    isUp(enemy)
+      ? { ...enemy, health: Math.max(1, Math.min(after.maxHealth, enemy.health + change)) }
+      : enemy,
+  );
 }
 
 /** The enemies that are up, as boxes to shoot at and to bump into. */
@@ -216,7 +275,12 @@ export function chestOf(position: Vec3): Vec3 {
  * player if it is already alert, or if the player is in front of it; it hears a player who is
  * very close, whichever way it faces.
  */
-export function seesPlayer(enemy: Enemy, player: PlayerView, level: Level): boolean {
+export function seesPlayer(
+  enemy: Enemy,
+  player: PlayerView,
+  level: Level,
+  sightRange: number = ENEMY_TUNING.sightRange,
+): boolean {
   if (!player.alive) {
     return false;
   }
@@ -225,7 +289,7 @@ export function seesPlayer(enemy: Enemy, player: PlayerView, level: Level): bool
   const chest = chestOf(player.position);
   const distance = Math.hypot(chest.x - eye.x, chest.y - eye.y, chest.z - eye.z);
 
-  if (distance > ENEMY.sightRange) {
+  if (distance > sightRange) {
     return false;
   }
 
@@ -323,17 +387,22 @@ function moveBody(
   return { position: current, blocked };
 }
 
-function fireIntervalOf(id: number): number {
-  return ENEMY.fireInterval + (id % 3) * 0.3;
+function fireIntervalOf(id: number, tuning: EnemyTuning): number {
+  return tuning.fireInterval + (id % 3) * 0.3;
 }
 
 /** Whether some other enemy is winding up, or fired a moment ago: then it is not this one's turn. */
-function someoneElseShooting(enemies: readonly Enemy[], index: number): boolean {
+function someoneElseShooting(
+  enemies: readonly Enemy[],
+  index: number,
+  tuning: EnemyTuning,
+): boolean {
   return enemies.some(
     (other, i) =>
       i !== index &&
       isUp(other) &&
-      (other.windup !== null || other.cooldown > fireIntervalOf(other.id) - ENEMY.volleyGap),
+      (other.windup !== null ||
+        other.cooldown > fireIntervalOf(other.id, tuning) - tuning.volleyGap),
   );
 }
 
@@ -359,12 +428,12 @@ function think(
   player: PlayerView,
   dt: number,
 ): { enemy: Enemy; shot: Shot | null; spotted: boolean } {
-  const { level, grid } = world;
+  const { level, grid, tuning } = world;
   const spawn = level.enemies[enemy.id];
   let next: Enemy = { ...enemy, hurt: Math.max(0, enemy.hurt - dt), age: enemy.age + dt };
 
   // Notice.
-  const sees = seesPlayer(next, player, level);
+  const sees = seesPlayer(next, player, level, tuning.sightRange);
   const spotted = sees && next.mood !== 'chase';
 
   if (!player.alive) {
@@ -403,16 +472,16 @@ function think(
       next = { ...next, path: route.path, pathGoal: route.pathGoal, repath: route.repath };
       if (route.toward) {
         const way = unit(route.toward.x - next.position.x, route.toward.z - next.position.z);
-        desired = { x: way.x * ENEMY.chaseSpeed, z: way.z * ENEMY.chaseSpeed };
+        desired = { x: way.x * tuning.chaseSpeed, z: way.z * tuning.chaseSpeed };
       }
     } else if (distance < ENEMY.nearRange) {
-      desired = { x: -toPlayer.x * ENEMY.strafeSpeed, z: -toPlayer.z * ENEMY.strafeSpeed };
+      desired = { x: -toPlayer.x * tuning.strafeSpeed, z: -toPlayer.z * tuning.strafeSpeed };
     } else {
       // Sideways to the player: its right is (cos, -sin) of its yaw, i.e. (z, -x) of the heading.
       strafing = true;
       desired = {
-        x: toPlayer.z * next.strafe * ENEMY.strafeSpeed,
-        z: -toPlayer.x * next.strafe * ENEMY.strafeSpeed,
+        x: toPlayer.z * next.strafe * tuning.strafeSpeed,
+        z: -toPlayer.x * next.strafe * tuning.strafeSpeed,
       };
     }
   } else if (next.mood === 'search' && next.lastSeen) {
@@ -421,7 +490,7 @@ function think(
       next = { ...next, path: route.path, pathGoal: route.pathGoal, repath: route.repath };
       if (route.toward) {
         const way = unit(route.toward.x - next.position.x, route.toward.z - next.position.z);
-        desired = { x: way.x * ENEMY.chaseSpeed, z: way.z * ENEMY.chaseSpeed };
+        desired = { x: way.x * tuning.chaseSpeed, z: way.z * tuning.chaseSpeed };
         facing = Math.atan2(way.x, way.z);
       }
     } else {
@@ -432,7 +501,7 @@ function think(
     next = { ...next, wait: Math.max(0, next.wait - dt) };
   } else {
     const goal = spawn.patrol[next.waypoint];
-    const reach = ENEMY.patrolSpeed * dt;
+    const reach = tuning.patrolSpeed * dt;
 
     if (flatDistance(next.position, goal) <= reach) {
       next = {
@@ -446,7 +515,7 @@ function think(
       next = { ...next, path: route.path, pathGoal: route.pathGoal, repath: route.repath };
       if (route.toward) {
         const way = unit(route.toward.x - next.position.x, route.toward.z - next.position.z);
-        desired = { x: way.x * ENEMY.patrolSpeed, z: way.z * ENEMY.patrolSpeed };
+        desired = { x: way.x * tuning.patrolSpeed, z: way.z * tuning.patrolSpeed };
         facing = Math.atan2(way.x, way.z);
       }
     }
@@ -465,7 +534,7 @@ function think(
       gap > 1e-6 &&
       (desired.x !== 0 || desired.z !== 0 || next.mood === 'chase')
     ) {
-      const push = ((ENEMY.spacing - gap) / ENEMY.spacing) * ENEMY.strafeSpeed;
+      const push = ((ENEMY.spacing - gap) / ENEMY.spacing) * tuning.strafeSpeed;
       desired = {
         x: desired.x + ((next.position.x - other.position.x) / gap) * push,
         z: desired.z + ((next.position.z - other.position.z) / gap) * push,
@@ -496,7 +565,7 @@ function think(
 
     if (!sees) {
       windup = null;
-    } else if (windup >= ENEMY.windup) {
+    } else if (windup >= tuning.windup) {
       const eye = eyeOf(next.position);
       shot = {
         origin: {
@@ -507,14 +576,14 @@ function think(
         target: chestOf(player.position),
       };
       windup = null;
-      cooldown = fireIntervalOf(enemy.id);
+      cooldown = fireIntervalOf(enemy.id, tuning);
     }
   } else if (
     next.mood === 'chase' &&
     sees &&
     inRange &&
     cooldown === 0 &&
-    !someoneElseShooting(enemies, index)
+    !someoneElseShooting(enemies, index, tuning)
   ) {
     windup = 0;
   }
@@ -543,11 +612,11 @@ export function stepEnemies(
       const spawn = world.level.enemies[enemy.id];
       const downFor = enemy.downFor + dt;
       const comesBack =
-        downFor >= ENEMY.respawnDelay &&
+        downFor >= world.tuning.respawnDelay &&
         !overlaps(enemyBox(spawn.patrol[0]), playerBox(player.position));
 
       next[index] = comesBack
-        ? spawnEnemy(spawn, enemy.id)
+        ? spawnEnemy(spawn, enemy.id, world.tuning)
         : { ...enemy, downFor, hurt: Math.max(0, enemy.hurt - dt) };
       continue;
     }

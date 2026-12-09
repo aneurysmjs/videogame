@@ -66,3 +66,15 @@ describe('stepVitals', () => {
     expect(back.vitals.shield).toBeGreaterThan(0);
   });
 });
+
+describe('damage per hit', () => {
+  const exposed = { ...FRESH_VITALS, shield: 0 };
+
+  it('takes the given health per bolt', () => {
+    expect(damage(exposed, 2, 25).health).toBe(VITALS.maxHealth - 50);
+  });
+
+  it('does nothing at 0 damage: no flash, and the healing clock keeps running', () => {
+    expect(damage(exposed, 3, 0)).toBe(exposed);
+  });
+});

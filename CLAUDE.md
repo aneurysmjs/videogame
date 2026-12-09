@@ -102,6 +102,7 @@ src/modules/game/
     vitals.ts   # the player's health: damage, regen, going down, respawning
     hud.ts      # folds health reports into what the HUD shows (and counts hits for the flash)
     sound.ts    # hear(): how loud and on which side a sound is for the player; per-sound volumes
+    tuning.ts   # what the editor can change (Tuning, DEFAULT_TUNING) and its slider table
   engine/       # three.js + DOM, no React
     createGame.ts  # renderer, scene, fixed-timestep loop, follow camera; returns { dispose }
     world.ts       # draws a Level
@@ -114,8 +115,11 @@ src/modules/game/
     sound.ts       # createSoundPlayer: loads the recordings and plays cues with Web Audio
   assets/
     sounds/        # the recordings (.wav), with a README saying where each came from
+  infra/
+    tuning.schema.ts # zod schema for a Tuning, built from the slider table
   components/   # React: GameView mounts the engine; HealthBar, Scoreboard, DamageFlash,
-                #   ControlsHint are HUD
+                #   ControlsHint are HUD; EditorToolbar + TuningPanel are the editor;
+                #   PauseMenu is the Esc menu
 ```
 
 - **One boundary.** `GameView` creates the game in a `useEffect` and calls `dispose()` on unmount.
@@ -242,10 +246,35 @@ src/modules/game/
     lists the source of each. Keep that list current, trim leading silence from any new recording
     and bring its peak to about -1 dB, so the volumes in `SOUNDS` keep their meaning.
   - There is no mute or volume control yet (`SOUND.master` is the overall level).
-- **Engine → React**: the `Game` handle (`dispose()`) plus the `GameEvents` callbacks passed to
-  `createGame` (`onEnemiesDown(total)` feeds the Scoreboard, `onPlayerHealth(health)` the HealthBar and
-  DamageFlash via `lib/hud.ts`). When the HUD needs more game
-  state, add a callback there; React never touches three.js objects.
+- **Tuning** (`lib/tuning.ts`): what the editor can change while the game runs, `DroneTuning`
+  (`lib/drones.ts`, defaults `DRONE_TUNING`) and `EnemyTuning` (`lib/enemies.ts`, defaults
+  `ENEMY_TUNING`). Those values live **only** there, not in `DRONE`/`ENEMY`, which keep what
+  stays fixed. The step functions read them from what they are given (`stepDrones(…, tuning)`,
+  `EnemyWorld.tuning`), so a change applies on the next step.
+  - **To make a value tunable**: move it into the tuning interface and its defaults, read it from
+    the tuning where it is used, and add a row to `TUNING_FIELDS` (label, hint, min, max, step,
+    unit). The sliders and the zod schema (`infra/tuning.schema.ts`) are both built from that
+    table, and a test checks every setting has a row with its default in range.
+  - Prefer state that stays right when the tuning changes under it: a drone keeps `sinceShot`
+    (not a cooldown), so a new fire rate applies at once; `retuneEnemies` shifts the health of
+    enemies already up when "hits to take down" changes; bolt and drone shot lifetimes are
+    derived from their speed and range (`boltLifetime`, `droneShotLifetime`).
+  - **Drone count**: there are four routes; drone `id` flies `routeOf(id)`, and drones sharing a
+    route are spread evenly round it (`resizeDrones`, which also adds new ones over the player's
+    head). A test checks that up to 12 never touch.
+- **Editor** (`components/EditorToolbar.tsx`): a toolbar at the top centre with a popover of
+  sliders for drones and one for enemies. It is a react-hook-form form checked by
+  `tuningSchema`, but it never submits: every valid change goes to `Game.setTuning` as the
+  slider moves, so you watch the change happen. The game keeps running while you edit.
+  `GameView` keeps the latest tuning, so Restart and Play again start with it.
+- **Pause menu** (`components/PauseMenu.tsx`): Esc on the game (or the toolbar's Menu button)
+  opens it and `Game.setPaused(true)` freezes everything: no time passes, so cooldowns, timers
+  and bolts in flight all wait. Esc or Resume carries on with focus back on the game; Restart
+  starts a new game; Exit disposes it and shows a "Play again" screen.
+- **Engine → React**: the `Game` handle (`setTuning()`, `setPaused()`, `dispose()`) plus the
+  `GameEvents` callbacks passed to `createGame` (`onEnemiesDown(total)` feeds the Scoreboard,
+  `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`). When the HUD needs more
+  game state, add a callback there; React never touches three.js objects.
 
 ## Styling & UI
 
@@ -261,6 +290,13 @@ src/modules/game/
   the `cn` helper from `@/lib/utils` for class merging.
 - `base-vega` is built on **Base UI**, not Radix: compose with the `render` prop
   (`<DropdownMenuTrigger render={<Button />} />`), not `asChild`.
+- **Check what `shadcn add` writes.** It has generated `import { cn } from "cn"` and installed an
+  unrelated npm package called `cn`: point the import at `@/lib/utils` and `pnpm remove cn`. It
+  also stops to ask before overwriting an existing file (answer no), which can skip the rest of
+  the components in the same command.
+- The `Slider` wrapper takes a **list** of values: `value={[n]}` for one thumb. A bare number
+  draws a two-thumb range. In jsdom its thumbs stay `visibility: hidden` (Base UI waits to
+  measure the track), so tests find a slider through its label's id, not by role and name.
 - Font: Inter Variable (`@fontsource-variable/inter`), set as `--font-sans`.
 - oxfmt auto-sorts imports and Tailwind classes (incl. in `clsx`/`cn`), so let the formatter own
   ordering.

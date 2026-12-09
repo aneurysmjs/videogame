@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
+  boltLifetime,
   chestOf,
   createEnemies,
   createEnemyWorld,
   ENEMY,
+  ENEMY_TUNING,
   type Enemy,
+  type EnemyTuning,
   enemyBox,
   type EnemyWorld,
   enemyTargets,
   hitEnemies,
   newlyDown,
   type PlayerView,
+  retuneEnemies,
   stepEnemies,
 } from '@/modules/game/lib/enemies';
 import type { Block, Level, Vec3 } from '@/modules/game/lib/level';
@@ -63,7 +67,7 @@ function run(
 }
 
 function down(enemies: Enemy[]): Enemy[] {
-  const hits = Array.from({ length: ENEMY.maxHealth }, () => 0);
+  const hits = Array.from({ length: ENEMY_TUNING.maxHealth }, () => 0);
   return hitEnemies(enemies, hits, at(0, 0)).enemies;
 }
 
@@ -73,7 +77,12 @@ describe('createEnemies', () => {
   it('puts each enemy at the start of its patrol, at full health, facing the next point', () => {
     const [enemy] = start();
 
-    expect(enemy).toMatchObject({ id: 0, health: ENEMY.maxHealth, mood: 'patrol', downFor: null });
+    expect(enemy).toMatchObject({
+      id: 0,
+      health: ENEMY_TUNING.maxHealth,
+      mood: 'patrol',
+      downFor: null,
+    });
     expect(enemy.position).toEqual(at(0, 0));
     expect(enemy.facing).toBeCloseTo(Math.PI / 2);
   });
@@ -83,12 +92,12 @@ describe('patrolling', () => {
   it('walks toward the next point at patrol speed', () => {
     const [enemy] = run(start(), 60).enemies;
 
-    expect(enemy.position.x).toBeCloseTo(ENEMY.patrolSpeed);
+    expect(enemy.position.x).toBeCloseTo(ENEMY_TUNING.patrolSpeed);
     expect(enemy.position.z).toBeCloseTo(0);
   });
 
   it('pauses at each point, then walks back', () => {
-    const toFarEnd = Math.ceil(10 / ENEMY.patrolSpeed / DT);
+    const toFarEnd = Math.ceil(10 / ENEMY_TUNING.patrolSpeed / DT);
     const [arrived] = run(start(), toFarEnd).enemies;
 
     expect(arrived.position.x).toBe(10);
@@ -196,7 +205,7 @@ describe('fighting', () => {
 
   it('winds up after a moment to react, then fires a bolt at the player', () => {
     const player = standing(9, 0);
-    const beforeFirst = Math.floor((ENEMY.reaction + ENEMY.windup) / DT) - 2;
+    const beforeFirst = Math.floor((ENEMY.reaction + ENEMY_TUNING.windup) / DT) - 2;
     const early = run(start(), beforeFirst, player);
 
     expect(early.shots).toEqual([]);
@@ -239,7 +248,9 @@ describe('fighting', () => {
 
     expect(fired.length).toBeGreaterThanOrEqual(6);
     for (let i = 1; i < fired.length; i++) {
-      expect(fired[i] - fired[i - 1]).toBeGreaterThanOrEqual(ENEMY.volleyGap + ENEMY.windup - DT);
+      expect(fired[i] - fired[i - 1]).toBeGreaterThanOrEqual(
+        ENEMY_TUNING.volleyGap + ENEMY_TUNING.windup - DT,
+      );
     }
   });
 
@@ -269,7 +280,7 @@ describe('hitEnemies', () => {
   it('costs one health per hit, flashes the enemy, and sends it looking for the shooter', () => {
     const { enemies, downed } = hitEnemies(start(), [0], at(-15, 5));
 
-    expect(enemies[0].health).toBe(ENEMY.maxHealth - 1);
+    expect(enemies[0].health).toBe(ENEMY_TUNING.maxHealth - 1);
     expect(enemies[0].hurt).toBe(ENEMY.hurtFlash);
     expect(enemies[0].mood).toBe('search');
     expect(enemies[0].lastSeen).toEqual(at(-15, 5));
@@ -279,7 +290,7 @@ describe('hitEnemies', () => {
   it('brings the enemy down on its last health, counting it once', () => {
     const { enemies, downed } = hitEnemies(
       start(),
-      Array.from({ length: ENEMY.maxHealth + 2 }, () => 0),
+      Array.from({ length: ENEMY_TUNING.maxHealth + 2 }, () => 0),
       at(0, 0),
     );
 
@@ -308,12 +319,17 @@ describe('going down and coming back', () => {
 
   it('comes back at the start of its patrol, calm and at full health, after the delay', () => {
     const downed = down(run(start(), 60).enemies);
-    const before = run(downed, Math.floor(ENEMY.respawnDelay / DT) - 2).enemies;
+    const before = run(downed, Math.floor(ENEMY_TUNING.respawnDelay / DT) - 2).enemies;
 
     expect(before[0].downFor).not.toBeNull();
 
     const [back] = run(before, 3).enemies;
-    expect(back).toMatchObject({ downFor: null, health: ENEMY.maxHealth, mood: 'patrol', age: 0 });
+    expect(back).toMatchObject({
+      downFor: null,
+      health: ENEMY_TUNING.maxHealth,
+      mood: 'patrol',
+      age: 0,
+    });
     expect(back.position).toEqual(at(0, 0));
   });
 
@@ -321,7 +337,7 @@ describe('going down and coming back', () => {
     const downed = down(start());
     const [still] = run(
       downed,
-      Math.ceil(ENEMY.respawnDelay / DT) + 30,
+      Math.ceil(ENEMY_TUNING.respawnDelay / DT) + 30,
       standing(0, 0, false),
     ).enemies;
 
@@ -365,5 +381,84 @@ describe('newlyDown', () => {
 
     expect(newlyDown(before, hitEnemies(before, [0], at(0, 0)).enemies)).toEqual([]);
     expect(newlyDown(before, before)).toEqual([]);
+  });
+});
+
+describe('tuning', () => {
+  const tuned = (changes: Partial<EnemyTuning>): EnemyTuning => ({ ...ENEMY_TUNING, ...changes });
+  const retuned = (changes: Partial<EnemyTuning>): EnemyWorld => ({
+    ...open,
+    tuning: tuned(changes),
+  });
+
+  it('starts enemies with the health the tuning gives them', () => {
+    const [enemy] = createEnemies(open.level.enemies, tuned({ maxHealth: 7 }));
+
+    expect(enemy.health).toBe(7);
+  });
+
+  it('patrols at the tuned speed', () => {
+    const { enemies } = run(start(), 60, farAway, retuned({ patrolSpeed: 4 }));
+
+    expect(enemies[0].position.x).toBeCloseTo(4);
+  });
+
+  it('spots the player from as far as its sight range, and no further', () => {
+    // Straight ahead of it (it faces +x), 30 away: past the default range.
+    const player = standing(30, 0);
+
+    expect(run(start(), 2, player).enemies[0].mood).toBe('patrol');
+    expect(run(start(), 2, player, retuned({ sightRange: 35 })).enemies[0].mood).toBe('chase');
+  });
+
+  it('comes back after the tuned respawn time', () => {
+    const quick = retuned({ respawnDelay: 1.5 });
+    const downed = down(start());
+
+    expect(run(downed, Math.floor(1.5 / DT) - 2, farAway, quick).enemies[0].downFor).not.toBeNull();
+    expect(run(downed, Math.ceil(1.5 / DT) + 2, farAway, quick).enemies[0].downFor).toBeNull();
+  });
+
+  it('respawns with the tuned health', () => {
+    const tough = retuned({ maxHealth: 6 });
+    const back = run(down(start()), Math.ceil(ENEMY_TUNING.respawnDelay / DT) + 2, farAway, tough);
+
+    expect(back.enemies[0].health).toBe(6);
+  });
+
+  it('lets a bolt fly as far whatever its speed', () => {
+    const slow = boltLifetime(tuned({ boltSpeed: 5 })) * 5;
+    const fast = boltLifetime(tuned({ boltSpeed: 50 })) * 50;
+
+    expect(slow).toBeCloseTo(fast);
+    expect(slow).toBeGreaterThan(40);
+  });
+});
+
+describe('retuneEnemies', () => {
+  const three = ENEMY_TUNING;
+  const five: EnemyTuning = { ...ENEMY_TUNING, maxHealth: 5 };
+  const one: EnemyTuning = { ...ENEMY_TUNING, maxHealth: 1 };
+
+  it('gives enemies that are up the health they gain or lose', () => {
+    const enemies = hitEnemies(start(), [0], at(0, 0)).enemies;
+
+    expect(retuneEnemies(enemies, three, five)[0].health).toBe(4);
+    expect(retuneEnemies(start(), three, five)[0].health).toBe(5);
+  });
+
+  it('never leaves an enemy at 0 or over the new maximum', () => {
+    const hurt = hitEnemies(start(), [0, 0], at(0, 0)).enemies;
+
+    expect(retuneEnemies(hurt, three, one)[0].health).toBe(1);
+    expect(retuneEnemies(start(), five, three)[0].health).toBeLessThanOrEqual(3);
+  });
+
+  it('leaves enemies that are down alone, and changes nothing when health is not retuned', () => {
+    const downed = down(start());
+    const enemies = start();
+
+    expect(retuneEnemies(downed, three, five)[0]).toBe(downed[0]);
+    expect(retuneEnemies(enemies, three, { ...three, chaseSpeed: 5 })).toBe(enemies);
   });
 });

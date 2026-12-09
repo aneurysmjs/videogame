@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { ENEMY, type Enemy, type EnemyMood } from '@/modules/game/lib/enemies';
+import { ENEMY, type Enemy, type EnemyMood, type EnemyTuning } from '@/modules/game/lib/enemies';
 
 export interface EnemyView {
   /**
    * Draw the enemies between the last two physics steps (`alpha` 0 = `previous`, 1 = `current`),
-   * with health bars turned to face `camera`. `frameTime` eases their turning.
+   * with health bars turned to face `camera`. `frameTime` eases their turning; `tuning` says how
+   * long a wind-up lasts and what full health is.
    */
   sync(
     previous: readonly Enemy[],
@@ -12,6 +13,7 @@ export interface EnemyView {
     alpha: number,
     frameTime: number,
     camera: THREE.Camera,
+    tuning: EnemyTuning,
   ): void;
   dispose(): void;
 }
@@ -119,6 +121,7 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
     alpha: number,
     frameTime: number,
     camera: THREE.Camera,
+    tuning: EnemyTuning,
   ) {
     const { root, materials, eye, bar, fill } = mesh;
     // A respawn jumps: don't slide across the map from where it went down.
@@ -158,12 +161,12 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
     }
 
     // Winding up: the eye swells and flares white-hot.
-    const windup = enemy.windup === null ? 0 : Math.min(1, enemy.windup / ENEMY.windup);
+    const windup = enemy.windup === null ? 0 : Math.min(1, enemy.windup / tuning.windup);
     eye.material.color.copy(EYE_COLORS[enemy.mood]).lerp(WINDUP_COLOR, windup);
     eye.scale.set(1 + windup * 0.6, 1 + windup * 1.5, 1);
 
     // The health bar shows once it has been hurt, while it is up.
-    bar.visible = enemy.downFor === null && enemy.health < ENEMY.maxHealth;
+    bar.visible = enemy.downFor === null && enemy.health < tuning.maxHealth;
     if (bar.visible) {
       bar.position.set(
         root.position.x,
@@ -171,12 +174,12 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
         root.position.z,
       );
       bar.quaternion.copy(camera.quaternion);
-      fill.scale.x = enemy.health / ENEMY.maxHealth;
+      fill.scale.x = enemy.health / tuning.maxHealth;
     }
   }
 
   return {
-    sync(previous, current, alpha, frameTime, camera) {
+    sync(previous, current, alpha, frameTime, camera, tuning) {
       for (const enemy of current) {
         let mesh = meshes.get(enemy.id);
 
@@ -186,7 +189,7 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
         }
 
         const from = previous.find((p) => p.id === enemy.id) ?? enemy;
-        draw(mesh, from, enemy, alpha, frameTime, camera);
+        draw(mesh, from, enemy, alpha, frameTime, camera, tuning);
       }
     },
 
