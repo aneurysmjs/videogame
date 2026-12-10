@@ -12,6 +12,7 @@ import {
   jumpTime,
   type Movement,
   pickClip,
+  stayInPlace,
 } from '@/modules/game/lib/character';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { MOVEMENT, PLAYER_SIZE, type PlayerState } from '@/modules/game/lib/physics';
@@ -270,7 +271,8 @@ export async function loadModel({
  * casting shadows and able to fade (materials made `transparent` now, so fading later needs no
  * shader recompile), and its clips picked out by name (`CLIP_NAMES`). With no walk, the run walks
  * too, or failing that the first clip that has no other part; with no walk backward, the walk
- * plays backward.
+ * plays backward. The clips that loop (walk, run, walk backward, idle) are kept on the spot
+ * (`inPlace`): the game moves her, not the clip.
  */
 export function fitModel({
   scene,
@@ -317,18 +319,55 @@ export function fitModel({
     );
     return index === null ? null : animations[index];
   };
-  const run = named('run');
+  const runClip = named('run');
   const backClip = named('back');
-  const idle = named('idle');
+  const idleClip = named('idle');
   const jumpClip = named('jump');
   const death = named('death');
-  const others = [run, backClip, idle, jumpClip, death];
-  const walk = named('walk') ?? run ?? animations.find((clip) => !others.includes(clip)) ?? null;
-  const back = backClip ?? (walk && reverseClip(walk));
-  const jump = jumpClip && groundJump(jumpClip, (hips as THREE.Bone | null)?.name ?? null);
+  const others = [runClip, backClip, idleClip, jumpClip, death];
+  const walkClip =
+    named('walk') ?? runClip ?? animations.find((clip) => !others.includes(clip)) ?? null;
+
+  const root = (hips as THREE.Bone | null)?.name ?? null;
+  const looping = (clip: THREE.AnimationClip | null) => clip && inPlace(clip, root);
+  const run = looping(runClip);
+  const walk = walkClip === runClip ? run : looping(walkClip);
+  const back = looping(backClip) ?? (walk && reverseClip(walk));
+  const idle = looping(idleClip);
+  const jump = jumpClip && groundJump(jumpClip, root);
   const reach = Math.max(size.x, size.z) / 2 / height;
 
   return { body, height, reach, walk, run, back, idle, jump, death, scene };
+}
+
+/**
+ * A clip that loops, made to loop on the spot: its hips end where they began, whichever way it
+ * carried them (`stayInPlace`, on each axis). Played as recorded, a clip that walks across the
+ * floor would carry her off from where the game has her, then jump her back at every loop. A
+ * copy (clips are shared between games); `clip` itself when it has no hips to keep still.
+ */
+function inPlace(clip: THREE.AnimationClip, hips: string | null): THREE.AnimationClip {
+  const track = clip.tracks.find((candidate) => candidate.name === `${hips}.position`);
+
+  // Three numbers a key. A spline's keys carry their tangents as well: left as they are.
+  if (!track || track.values.length !== track.times.length * 3) {
+    return clip;
+  }
+
+  const times = Array.from(track.times);
+  const values = Float32Array.from(track.values);
+  for (const axis of [0, 1, 2]) {
+    const along = times.map((_, key) => track.values[key * 3 + axis]);
+    stayInPlace({ times, values: along }).forEach((value, key) => {
+      values[key * 3 + axis] = value;
+    });
+  }
+
+  const still = track.clone();
+  still.values = values;
+  const tracks = clip.tracks.map((candidate) => (candidate === track ? still : candidate));
+
+  return new THREE.AnimationClip(clip.name, clip.duration, tracks);
 }
 
 /**

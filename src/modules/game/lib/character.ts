@@ -216,6 +216,31 @@ export function jumpShows({
 }
 
 /**
+ * A looping clip kept on the spot. `values` is one coordinate of where its hips are at `times`:
+ * what they travel from the first key to the last is taken out evenly along the clip, so it ends
+ * where it began. A "Walk_Backward" recorded walking across the floor travels a stride every
+ * loop, then jumps back to its start; the game moves her already. The sway within the stride
+ * stays, and a clip recorded on the spot comes back as it was.
+ */
+export function stayInPlace({
+  times,
+  values,
+}: {
+  times: readonly number[];
+  values: readonly number[];
+}): number[] {
+  const last = times.length - 1;
+  const span = last > 0 ? times[last] - times[0] : 0;
+
+  if (span <= 0) {
+    return [...values];
+  }
+
+  const travel = values[last] - values[0];
+  return values.map((value, key) => value - (travel * (times[key] - times[0])) / span);
+}
+
+/**
  * Which of `names` to use for a part (the walk, the idle…): the first name that matches the first
  * pattern, else the first that matches the second, and so on, so a plain "Walking" wins over
  * "Groovy_Walk" whatever order they come in. Its index, or `null` if nothing matches.

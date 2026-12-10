@@ -170,6 +170,64 @@ describe('fitModel', () => {
     expect(fitted.death?.name).toBe('Fall_Dead_from_Abdominal_Injury');
   });
 
+  it('keeps a walk backward that travels on the spot, so it never jumps back at its loop', () => {
+    // As Meshy's "Walk_Backward" comes: the hips go a metre back over the clip, swaying.
+    const times = [0, 0.25, 0.5, 0.75, 1];
+    const travelling = new THREE.VectorKeyframeTrack(
+      'Hips.position',
+      times,
+      [0, 90, 4, 2, 88, -21, 0, 90, -46, -2, 88, -71, 0, 90, -96],
+    );
+    const turning = new THREE.QuaternionKeyframeTrack(
+      'Hips.quaternion',
+      [0, 1],
+      [0, 0, 0, 1, 0, 0, 0, 1],
+    );
+    const backward = new THREE.AnimationClip('Walk_Backward', 1, [travelling, turning]);
+
+    const fitted = fitModel({
+      scene: skinnedModel({ height: 2, lift: 0 }),
+      animations: [clip('Walking'), backward],
+    });
+    const [hips, turn] = fitted.back?.tracks ?? [];
+    const place = (key: number) => Array.from(hips.values.slice(key * 3, key * 3 + 3));
+
+    expect(fitted.back?.name).toBe('Walk_Backward');
+    // It ends where it began, and in between only sways: side to side, down and up.
+    expect(place(4)).toEqual(place(0));
+    expect(times.map((_, key) => place(key))).toEqual([
+      [0, 90, 4],
+      [2, 88, 4],
+      [0, 90, 4],
+      [-2, 88, 4],
+      [0, 90, 4],
+    ]);
+    // Everything else in it is as it was, and so is the clip it was given: it is shared.
+    expect(turn).toBe(turning);
+    expect(travelling.values[14]).toBe(-96);
+  });
+
+  it('keeps every clip that loops on the spot, and a walk played backward with it', () => {
+    const across = (name: string) =>
+      new THREE.AnimationClip(name, 1, [
+        new THREE.VectorKeyframeTrack('Hips.position', [0, 0.5, 1], [0, 0, 0, 3, 0, 50, 0, 0, 100]),
+      ]);
+
+    const fitted = fitModel({
+      scene: skinnedModel({ height: 2, lift: 0 }),
+      animations: [across('Walking'), across('Running'), across('Idle'), across('Dead')],
+    });
+    const ends = (found: THREE.AnimationClip | null) => found?.tracks[0].values.at(-1);
+
+    expect(ends(fitted.walk)).toBe(0);
+    expect(ends(fitted.run)).toBe(0);
+    expect(ends(fitted.idle)).toBe(0);
+    expect(fitted.back?.name).toBe('Walking (backward)');
+    expect(Array.from(fitted.back?.tracks[0].values ?? [])).toEqual([0, 0, 0, 3, 0, 0, 0, 0, 0]);
+    // Falling dead is played once, and ends where she fell.
+    expect(ends(fitted.death)).toBe(100);
+  });
+
   it('measures how far it reaches out, as a share of its height', () => {
     // A box a quarter as wide as it is tall: it reaches an eighth of its height either side.
     const fitted = fitModel({ scene: skinnedModel({ height: 2, lift: 0 }), animations: [] });
@@ -217,10 +275,10 @@ describe('reverseClip', () => {
   });
 });
 
-/** A clip that lifts the hips from 0 to 1 over a second, and the model it plays on. */
+/** A clip that lifts the hips from 0 to 1 and back over a second, and the model it plays on. */
 function liftingModel() {
   const lift = new THREE.AnimationClip('Walking', 1, [
-    new THREE.VectorKeyframeTrack('Hips.position', [0, 1], [0, 0, 0, 0, 1, 0]),
+    new THREE.VectorKeyframeTrack('Hips.position', [0, 0.5, 1], [0, 0, 0, 0, 1, 0, 0, 0, 0]),
   ]);
   return fitModel({ scene: skinnedModel({ height: 2, lift: 0 }), animations: [lift] });
 }
@@ -262,6 +320,45 @@ describe('createAnimator', () => {
     expect(hipsOf(second).position.y).toBe(0);
     expect(hipsOf(model.body).position.y).toBe(0);
     expect(animator.hasDeath()).toBe(false);
+    animator.dispose();
+  });
+
+  it('backs up without the body ever jumping from the end of the clip to its start', () => {
+    // A walk backward that carries the hips a metre back over each loop, as Meshy's does.
+    const backward = new THREE.AnimationClip('Walk_Backward', 1, [
+      new THREE.VectorKeyframeTrack(
+        'Hips.position',
+        [0, 0.5, 1],
+        [0, 0, 0, 0.02, 0, -0.5, 0, 0, -1],
+      ),
+    ]);
+    const model = fitModel({
+      scene: skinnedModel({ height: 2, lift: 0 }),
+      animations: [clip('Walking'), backward],
+    });
+    const animator = createAnimator(model, model.scene);
+    const backingUp = { velocity: { x: 0, y: 0, z: -3.6 }, facing: 0, grounded: true };
+    const hips = hipsOf(model.body);
+    const places: number[] = [];
+    const sway: number[] = [];
+
+    // Four seconds of it: a dozen loops at her pace.
+    for (let frame = 0; frame < 240; frame++) {
+      animator.sync({
+        motion: backingUp,
+        alive: true,
+        frameTime: 1 / 60,
+        tuning: CHARACTER_TUNING,
+      });
+      places.push(hips.position.z);
+      sway.push(hips.position.x);
+    }
+    const steps = places.slice(1).map((place, index) => Math.abs(place - places[index]));
+
+    // The clip is playing (the hips sway to the side), and she stays where the game has her.
+    expect(Math.max(...sway)).toBeGreaterThan(0.015);
+    expect(Math.max(...places.map((place) => Math.abs(place)))).toBeLessThan(0.01);
+    expect(Math.max(...steps)).toBeLessThan(0.01);
     animator.dispose();
   });
 });

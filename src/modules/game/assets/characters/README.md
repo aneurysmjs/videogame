@@ -41,6 +41,11 @@ The game works out the rest:
 - **Moving**: she walks below the editor's _Runs from_ speed and runs from it; moving away from
   where she faces (S) she walks backward. Each clip is sped up or slowed down to her speed, and
   blends into the next, and into the idle when she stops.
+- **Clips that travel**: some of Meshy's motions walk across the floor instead of on the spot
+  (`Walk_Backward` goes a metre back every loop; `Walking` and `Running` stay put). The game
+  takes that travel out of the walk, run, walk backward and idle, since it moves her itself:
+  left in, she would slide away and jump back at every loop. So either kind of clip works. The
+  editor's preview still plays each clip as it is in the file.
 - **Going down** plays the death clip once and holds its last pose until she respawns.
 - **Jumping** follows the game's jump, not the clip's clock. The clip's crouch before takeoff is
   skipped (the jump leaves at once), its time in the air is stretched over hers (top of the clip

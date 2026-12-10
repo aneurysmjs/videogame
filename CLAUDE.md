@@ -481,6 +481,13 @@ src/modules/game/
     one is covered: the walk plays a missing run, the run a missing walk, and a missing back is
     the walk played backward (`reverseClip`). Every clip comes from the model's own file (Meshy's
     "All Added" download): one file per animation would repeat the whole mesh in each.
+  - **Clips that loop stay on the spot** (`inPlace` in `fitModel`, `stayInPlace` in
+    `lib/character.ts`): the walk, run, walk backward and idle have whatever their hips travel
+    from the first key to the last taken out evenly (a copy: clips are shared), so each ends
+    where it began. Meshy's `Walk_Backward` walks a metre across the floor every loop, unlike its
+    `Walking` and `Running`: played as it comes, she slid behind where the game has her and
+    jumped back at each loop. The game moves a character, never a clip; the death clip is played
+    once and keeps its fall.
   - **Walk, run, back up, stand or jump** is `gaitOf` (`lib/character.ts`, pure): on the ground
     `moving` is `back` when moving away from `facing` (S), else `run` from `runFrom`, else
     `walk`, each at `speed / its stride × its clip length` so the feet keep pace; stand while

@@ -8,6 +8,7 @@ import {
   jumpShows,
   jumpTime,
   pickClip,
+  stayInPlace,
 } from '@/modules/game/lib/character';
 
 /** A velocity of `speed` m/s, `toward` radians round from where she faces (0 ahead, π behind). */
@@ -152,6 +153,42 @@ describe('jumpTime and jumpShows', () => {
 
   it('never shows before the first jump', () => {
     expect(jumpShows({ phases, air: null, sinceLanding: Infinity, moving: false })).toBe(0);
+  });
+});
+
+describe('stayInPlace', () => {
+  const close = (values: number[]) => values.map((value) => expect.closeTo(value));
+
+  it('takes out what a clip travels, so it ends where it began', () => {
+    // A walk backward recorded across the floor: a metre back in a second, at a steady pace.
+    const still = stayInPlace({ times: [0, 0.25, 0.5, 0.75, 1], values: [0, -25, -50, -75, -100] });
+
+    expect(still).toEqual(close([0, 0, 0, 0, 0]));
+  });
+
+  it('keeps the sway within the stride', () => {
+    // Half a metre of travel, with the hips ahead of it at one key and behind it at the next.
+    const still = stayInPlace({ times: [0, 0.25, 0.5, 0.75, 1], values: [4, 18.5, 29, 39.5, 54] });
+
+    expect(still).toEqual(close([4, 6, 4, 2, 4]));
+  });
+
+  it('leaves a clip recorded on the spot as it was', () => {
+    const values = [3, 5, 3, 1, 3];
+
+    expect(stayInPlace({ times: [0, 0.25, 0.5, 0.75, 1], values })).toEqual(values);
+  });
+
+  it('spreads the travel by time, not by key, and from wherever the keys start', () => {
+    const still = stayInPlace({ times: [0.5, 0.6, 1.5], values: [10, 11, 20] });
+
+    expect(still).toEqual(close([10, 10, 10]));
+  });
+
+  it('copes with one key, none, and keys all at one moment', () => {
+    expect(stayInPlace({ times: [0], values: [7] })).toEqual([7]);
+    expect(stayInPlace({ times: [], values: [] })).toEqual([]);
+    expect(stayInPlace({ times: [1, 1], values: [2, 9] })).toEqual([2, 9]);
   });
 });
 
