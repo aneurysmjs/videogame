@@ -7,11 +7,13 @@ import {
   distanceToLine,
   isHidden,
   leadAim,
+  pickBound,
   pickShelter,
   pickSpot,
   searchPoints,
   spotHolds,
   TACTICS,
+  wayInShadow,
 } from '@/modules/game/lib/tactics';
 
 const EYE = 1.2;
@@ -212,6 +214,142 @@ describe('pickShelter', () => {
 
     expect(isHidden(second, walled)).toBe(true);
     expect(flat(first, second)).toBeGreaterThan(1.5);
+  });
+});
+
+describe('pickBound', () => {
+  // The target at the middle; a wall between it and a fighter coming from the east, whose
+  // place to shoot from is past the wall's end.
+  const wall = box({ minX: 14, minZ: -2.5, maxX: 15, maxZ: 2.5 });
+  const walled = field(at(0, 0), [wall]);
+  const from = at(24, 1);
+  const goal = at(9, 4);
+
+  it('makes for the far side of a wall on its way: out of sight, and nearer its goal', () => {
+    const bound = pickBound({ from, goal, field: walled }) as Vec3;
+
+    expect(isHidden(bound, walled)).toBe(true);
+    expect(isWalkable(walled.grid, bound)).toBe(true);
+    // Against the wall, on the side away from the target, toward the end it will come round.
+    expect(bound.x).toBeGreaterThan(15);
+    expect(bound.x).toBeLessThan(16.5);
+    expect(bound.z).toBeGreaterThan(0);
+    expect(flat(from, goal) - flat(bound, goal)).toBeGreaterThan(TACTICS.boundGain);
+  });
+
+  it('has nowhere to make for in the open, or behind something low', () => {
+    const low = field(at(0, 0), [box({ minX: 14, minZ: -2.5, maxX: 15, maxZ: 2.5, height: 1 })]);
+
+    expect(pickBound({ from, goal, field: field(at(0, 0)) })).toBeNull();
+    expect(pickBound({ from, goal, field: low })).toBeNull();
+  });
+
+  it('has nowhere to make for when the ground behind the wall cannot be stood on', () => {
+    // Coming past the end of the wall. Something low fills the wall's shadow: out of sight
+    // there, but nowhere to stand, and the ground beside it is in plain view.
+    const start = at(24, 5);
+    const rubble = box({ minX: 15, minZ: -3.5, maxX: 23, maxZ: 3.5, height: 1 });
+
+    expect(pickBound({ from: start, goal, field: walled })).not.toBeNull();
+    expect(pickBound({ from: start, goal, field: field(at(0, 0), [wall, rubble]) })).toBeNull();
+  });
+
+  it('leaves out a place that gets it hardly any nearer: it is behind that wall already', () => {
+    expect(pickBound({ from: at(15.9, 0), goal, field: walled })).toBeNull();
+  });
+
+  it('leaves out a wall further off than it runs in one go', () => {
+    const bound = pickBound({ from: at(25.5, 1), goal, field: walled }) as Vec3;
+
+    expect(flat(at(25.5, 1), bound)).toBeLessThanOrEqual(TACTICS.bound);
+    expect(pickBound({ from: at(27, 1), goal, field: walled })).toBeNull();
+  });
+
+  it('makes for the wall on its way, not the nearest one', () => {
+    // Another wall, nearer the fighter but off to the side of where it is going.
+    const aside = box({ minX: 14, minZ: 6, maxX: 15, maxZ: 11 });
+    const two = field(at(0, 0), [wall, aside]);
+    const start = at(22, 6);
+    const bound = pickBound({ from: start, goal: at(9, -3), field: two }) as Vec3;
+    const other = pickBound({ from: start, goal: at(9, 9), field: two }) as Vec3;
+
+    // Going to the south side it passes behind the first wall, further off as that is...
+    expect(bound.z).toBeLessThan(3);
+    // ...and going to the north side, behind the other.
+    expect(other.z).toBeGreaterThan(6);
+    expect(flat(start, other)).toBeLessThan(flat(start, bound));
+  });
+
+  it('counts the walk round what is in the way: the wall straight ahead is not the short way', () => {
+    // A barricade across the way to the wall ahead: nothing to hide behind, and a walk round.
+    // The way to another wall, a little further, is clear.
+    const barricade = box({ minX: 12, minZ: -4, maxX: 13, maxZ: 4, height: 1 });
+    const ahead = box({ minX: 8, minZ: -2.5, maxX: 9, maxZ: 2.5 });
+    const clear = box({ minX: 8, minZ: 6, maxX: 9, maxZ: 11 });
+    const start = at(17, 3);
+    const blocked = field(at(0, 0), [barricade, ahead, clear]);
+    const open = field(at(0, 0), [ahead, clear]);
+    const bound = pickBound({ from: start, goal: at(4, 6), field: blocked }) as Vec3;
+
+    expect(bound.z).toBeGreaterThan(6);
+    expect(lineWalkable(blocked.grid, start, bound)).toBe(true);
+    // Without the barricade, the wall ahead is the short way.
+    expect((pickBound({ from: start, goal: at(4, 6), field: open }) as Vec3).z).toBeLessThan(3);
+  });
+
+  it('makes for another place when an ally is already at that one', () => {
+    const first = pickBound({ from, goal, field: walled }) as Vec3;
+    const second = pickBound({
+      from,
+      goal,
+      field: walled,
+      allies: [{ position: first, spot: null }],
+    }) as Vec3;
+
+    expect(isHidden(second, walled)).toBe(true);
+    expect(flat(first, second)).toBeGreaterThan(1.5);
+  });
+});
+
+describe('wayInShadow', () => {
+  // A place hidden behind a wall: everything behind it on the line from the target is hidden
+  // by the same wall.
+  const wall = box({ minX: 14, minZ: -2.5, maxX: 15, maxZ: 2.5 });
+  const walled = field(at(0, 0), [wall]);
+  const place = at(15.9, 1);
+
+  it('heads across to the shadow behind the place, ahead of where it is, not at the place', () => {
+    const from = at(24, 5);
+    const toward = wayInShadow(from, place, walled);
+
+    // A point out of sight, further from the target than the place and nearer it than the
+    // fighter is.
+    expect(isHidden(toward, walled)).toBe(true);
+    expect(toward.x).toBeGreaterThan(place.x + 1);
+    expect(toward.x).toBeLessThan(from.x - 1);
+    // On the line from the target through the place.
+    expect(distanceToLine(toward, at(0, 0), at(place.x * 2, place.z * 2))).toBeLessThan(0.01);
+  });
+
+  it('comes up along the shadow once it is in it, and goes straight to the place at the end', () => {
+    const inShadow = at(22.26, 1.4);
+    const toward = wayInShadow(inShadow, place, walled);
+
+    expect(distanceToLine(toward, at(0, 0), inShadow)).toBeLessThan(0.05);
+    expect(flat(toward, place)).toBeLessThan(flat(inShadow, place));
+    expect(wayInShadow(at(17, 1.5), place, walled)).toEqual(place);
+  });
+
+  it('goes straight to a place it is beside or in front of: there is no shadow to come through', () => {
+    expect(wayInShadow(at(15.9, 6), place, walled)).toEqual(place);
+    expect(wayInShadow(at(12, 4), place, walled)).toEqual(place);
+  });
+
+  it('goes straight to the place when the shadow behind it cannot be walked in', () => {
+    const behind = box({ minX: 18, minZ: -3, maxX: 23, maxZ: 5 });
+    const blocked = field(at(0, 0), [wall, behind]);
+
+    expect(wayInShadow(at(24, 6), place, blocked)).toEqual(place);
   });
 });
 

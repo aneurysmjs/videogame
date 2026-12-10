@@ -9,10 +9,12 @@ import {
   distanceToLine,
   isHidden,
   leadAim,
+  pickBound,
   pickShelter,
   pickSpot,
   searchPoints,
   spotHolds,
+  wayInShadow,
 } from '@/modules/game/lib/tactics';
 import { VITALS } from '@/modules/game/lib/vitals';
 
@@ -26,11 +28,12 @@ import { VITALS } from '@/modules/game/lib/vitals';
  *   close by. It hears shots fired nearby and a friend going down, and comes to look.
  * - **chase**: it knows where the player is. It picks a place to shoot from (`pickSpot`: a clear
  *   line of fire, at fighting distance, apart from the others and out of their way), goes there,
- *   and moves on after each bolt, when it is hit, and when the place stops being any good. It
- *   fires after a visible wind-up, at where the player will be when the bolt gets there. Between
- *   bolts it gets out of the player's sight if there is a wall to step behind (`pickShelter`),
- *   and comes back out to shoot. For a moment after losing sight it still knows where the player
- *   went, so it comes round a corner the right way.
+ *   and moves on after each bolt, when it is hit, and when the place stops being any good. To a
+ *   place far off it goes by the hidden places on its way (`pickBound`), out of sight where it
+ *   can be. It fires after a visible wind-up, at where the player will be when the bolt gets
+ *   there. Between bolts it gets out of the player's sight if there is a wall to step behind
+ *   (`pickShelter`), and comes back out to shoot. For a moment after losing sight it still knows
+ *   where the player went, so it comes round a corner the right way.
  * - **search**: it lost the player (or was shot, or heard something). It checks where the player
  *   was last known to be, then where they were heading and the hiding places round about, looking
  *   left and right at each; after a while it gives up and patrols.
@@ -81,7 +84,11 @@ export interface Enemy {
   rethink: number;
   held: number;
   shift: boolean;
-  /** Fighting: where it waits out of the player's sight until it can shoot again, or `null`. */
+  /**
+   * Fighting: the place out of the player's sight it is making for or standing at, or `null`.
+   * It waits there until it can shoot again; while the place it will shoot from is still far
+   * off, it is the hidden place on its way there, chosen again each time it thinks.
+   */
   shelter: Vec3 | null;
   /**
    * Searching: the places still to check, the one it is going to first (`null` until it has
@@ -266,6 +273,12 @@ export const ENEMY = {
   peek: 0.8,
   hideFor: 1.2,
   dashBeyond: 1.5,
+  /**
+   * It is closing in while the place it will shoot from is further off than this (more than
+   * the sidestep it takes after a bolt): it goes there by the hidden places on its way
+   * (`pickBound`), out of the player's sight where it can be.
+   */
+  advanceBeyond: 6,
   /** A hit puts off its next shot by at least this long: time it spends getting out of the way. */
   flinch: 1.2,
   /**
@@ -720,6 +733,12 @@ function holdOf(id: number): number {
  * It does not stand in the open if it need not. While it cannot shoot yet, and while others are
  * ahead of it in line to (`aheadInLine`), it steps behind a wall near by (`shelter`); it comes
  * out again when it is next and nearly can. So a group shows one or two of its number at a time.
+ *
+ * Nor does it cross the open if it need not. While its place is still far off (`advanceBeyond`),
+ * each time it thinks it makes for the hidden place on its way there (`pickBound`), and comes at
+ * it through the ground the same wall hides (`wayInShadow`). It winds up and shoots on the way
+ * as it would anywhere. Close to its place, the rules above take over: it waits behind that
+ * wall if it must, or steps out to shoot.
  */
 function fight(
   before: Enemy,
@@ -772,12 +791,18 @@ function fight(
     spot !== null && flatDistance(enemy.position, spot) <= ENEMY.arrive;
   // Each enemy weighs its own set of places: the golden angle spreads them evenly.
   const phase = enemy.id * 2.4;
-  // Nothing to do in the open while it cannot shoot yet or it is not its turn, as long as it
-  // keeps track of the player. A player who has come close is not hidden from: it backs off.
-  const hides =
-    (enemy.cooldown > ENEMY.peek || aheadInLine(enemies, index) > 0) &&
-    enemy.lost < ENEMY.hideFor &&
-    flatDistance(enemy.position, believed) >= ENEMY.nearRange;
+  // It keeps out of sight only as long as it keeps track of the player, and not from one who
+  // has come close: from them it backs off.
+  const covert =
+    enemy.lost < ENEMY.hideFor && flatDistance(enemy.position, believed) >= ENEMY.nearRange;
+  // Still a long way from `place`, where it will shoot from: it closes in by the hidden places
+  // on its way.
+  const closing = (place: Vec3 | null): place is Vec3 =>
+    covert && place !== null && flatDistance(enemy.position, place) > ENEMY.advanceBeyond;
+  // Nothing to do in the open on the way there, nor while it cannot shoot yet or it is not its
+  // turn.
+  const waits = enemy.cooldown > ENEMY.peek || aheadInLine(enemies, index) > 0;
+  const hides = closing(enemy.spot) || (covert && waits);
   let { spot, shift, shelter } = enemy;
   let held = there(spot) ? enemy.held + dt : 0;
   let rethink = Math.max(0, enemy.rethink - dt);
@@ -789,7 +814,10 @@ function fight(
   }
 
   if (rethink === 0) {
-    if (hides && !(shelter && isHidden(shelter, field))) {
+    // Closing in, a hiding place is a step on the way; in place, it is where it waits.
+    const inPlace = !closing(spot);
+
+    if (inPlace && hides && !(shelter && isHidden(shelter, field))) {
       shelter = pickShelter({
         from: enemy.position,
         field,
@@ -801,7 +829,7 @@ function fight(
     const moveOn = shift || held >= holdOf(enemy.id);
     const stays = spot !== null && there(spot) && !moveOn && spotHolds(spot, field);
 
-    if (shelter) {
+    if (shelter && inPlace) {
       // Out of sight is moved on enough: it comes back out the short way, where it was.
       shift = false;
     } else if (!stays) {
@@ -823,6 +851,17 @@ function fight(
       shift = false;
     }
 
+    if (closing(spot)) {
+      // The hidden place on its way from where it is now, and as the player stands now: the
+      // next one as it comes up on the last. With none on the way, the rest in one go.
+      shelter = pickBound({
+        from: enemy.position,
+        goal: spot,
+        field,
+        allies: alliesOf(enemies, index),
+      });
+    }
+
     rethink = ENEMY.rethink + (enemy.id % 3) * 0.07;
   }
 
@@ -837,7 +876,8 @@ function fight(
 
     const dash = gap > ENEMY.dashBeyond;
     const walk = walkTo(next, {
-      goal: shelter,
+      // A step on the way is come at through its shadow: out of sight as soon as can be.
+      goal: closing(spot) ? wayInShadow(next.position, shelter, field) : shelter,
       speed: dash ? tuning.chaseSpeed : tuning.strafeSpeed,
       grid,
       dt,

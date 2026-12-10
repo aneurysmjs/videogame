@@ -168,7 +168,8 @@ src/modules/game/
                 #   stepEnemies, hitEnemies
     tactics.ts  # the thinking behind a fight, as geometry: leadAim (aim ahead of a mover),
                 #   pickSpot (where to shoot from), isHidden and pickShelter (where to get out
-                #   of sight), searchPoints (where to look for someone)
+                #   of sight), pickBound and wayInShadow (the hidden place on the way somewhere,
+                #   and how to come at it unseen), searchPoints (where to look for someone)
     navigation.ts # walkable grid + A* + path smoothing, for enemies finding their way
     drones.ts   # the player's drones: routes round the player, targeting, taking turns to fire
     vitals.ts   # the player's health: damage, regen, going down, respawning
@@ -353,6 +354,29 @@ src/modules/game/
       somewhere else from behind a wall it was unseen for so long that it went searching for a
       player standing in the open;
     - with nothing to get behind, all of this does nothing: it fights in the open as before.
+  - **They close in from cover to cover** (`ENEMY.advanceBeyond`; `pickBound`, `wayInShadow` in
+    `lib/tactics.ts`). While the place an enemy will shoot from is further off than
+    `advanceBeyond`, each `rethink` it makes for the hidden place on its way there
+    (`Enemy.shelter` again): against a wall or a pillar with nothing of it showing, no further
+    than `TACTICS.bound`, at least `boundGain` nearer its place, the least out of its way, and
+    not where an ally stands. It comes at it **through its shadow**: what hides a place hides
+    the line behind it too (from the player through the place and on), so it crosses to that
+    line and comes up along it, instead of running at the place in plain view. Within
+    `advanceBeyond` the rules above take over: it waits behind that wall if it cannot shoot
+    yet, or steps out to its place. The limits, each with a test:
+    - it winds up and shoots on the way as it would anywhere;
+    - only while it would hide at all: with news of the player within `hideFor`, and not from
+      one closer than `nearRange`;
+    - the hidden place is chosen again each `rethink`, for where the player is now (one they
+      have moved to see is given up), and so is the place to shoot from;
+    - with nothing to come up behind on its way it goes straight in, and it does not turn
+      aside for a wall that is not on its way.
+
+    **On this map it is a short leg**: they notice from `sightRange` at most and shoot from
+    about `idealRange`, so the first place is some 6 units off, and they are shot in the fight
+    far more often than on the way in. It shows where there is ground to cover (a long line of
+    sight, an enemy an ally called over), and changes little in a fight at close quarters.
+
   - **A hit makes them duck**: it puts off the next shot by `flinch`, which is what sends an
     enemy with cover behind it. One hit while winding up shoots first.
   - **They get out of the laser's way**: `PlayerView.beam` is the beam as it was last step

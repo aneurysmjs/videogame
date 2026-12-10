@@ -870,6 +870,188 @@ describe('taking cover', () => {
   });
 });
 
+describe('closing in', () => {
+  // The enemy sees the player from 20 units off. A wall stands beside its way in, near where
+  // it will shoot from.
+  const beside = block({ minX: 9, minZ: 1, maxX: 10, maxZ: 6 });
+  const lane = world([beside], [[at(20, 0), at(19, 0)]]);
+  const player = standing(0, 0);
+  const seenBy = (target: Vec3, enemy: Enemy, where: EnemyWorld) =>
+    hasLine(enemy.position, target, where);
+  /** On its way to a hidden place, with where it will shoot from still far off. */
+  const onALeg = (enemy: Enemy) =>
+    enemy.shelter !== null &&
+    enemy.spot !== null &&
+    flat(enemy.position, enemy.spot) > ENEMY.advanceBeyond;
+
+  /** The first `seconds` of a fight: every step's enemies, and who fired each bolt. */
+  function approach({
+    where,
+    seconds,
+    target = () => player,
+  }: {
+    where: EnemyWorld;
+    seconds: number;
+    target?: (time: number) => PlayerView;
+  }): { steps: Enemy[][]; fired: number[] } {
+    let enemies = createEnemies(where.level.enemies);
+    const steps: Enemy[][] = [];
+    const fired: number[] = [];
+
+    for (let step = 0; step < Math.round(seconds / DT); step++) {
+      const result = stepEnemies(enemies, { world: where, player: target(step * DT), dt: DT });
+      enemies = result.enemies;
+      steps.push(enemies);
+
+      for (const shot of result.shots) {
+        const gaps = enemies.map((enemy) => flat(enemy.position, shot.origin));
+        fired.push(gaps.indexOf(Math.min(...gaps)));
+      }
+    }
+
+    return { steps, fired };
+  }
+
+  it('comes up behind a wall on its way in, through its shadow, not across the open', () => {
+    const { steps, fired } = approach({ where: lane, seconds: 6 });
+    const inView = steps.filter(([enemy]) => seenBy(player.position, enemy, lane)).length * DT;
+    const legs = steps.filter(([enemy]) => onALeg(enemy)).map(([enemy]) => enemy.shelter as Vec3);
+
+    // It makes for a place against the far side of the wall...
+    expect(legs.length).toBeGreaterThan(0);
+    for (const place of legs) {
+      expect(place.x).toBeGreaterThan(10.5);
+      expect(place.x).toBeLessThan(11.5);
+      expect(hasLine(place, player.position, lane)).toBe(false);
+    }
+    // ...and is out of sight for much of the way: straight across it would be seen throughout.
+    expect(inView).toBeLessThan(4);
+    // On the way it thinks as often as it does about anything else, not at every step.
+    const windsUp = steps.findIndex(([enemy]) => enemy.windup !== null);
+    const thoughts = steps.slice(0, windsUp).map(([enemy]) => enemy.rethink);
+
+    expect(windsUp).toBeGreaterThan(0);
+    expect(Math.min(...thoughts)).toBeLessThan(ENEMY.rethink / 2);
+    // It still fights: a bolt on the way in, and more from by the wall.
+    expect(fired.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('goes straight in when there is nothing to come up behind', () => {
+    const bare = world([], [[at(20, 0), at(19, 0)]]);
+    const { steps, fired } = approach({ where: bare, seconds: 6 });
+    const arrived = steps.findIndex(
+      ([enemy]) => enemy.spot !== null && flat(enemy.position, enemy.spot) <= ENEMY.arrive,
+    );
+
+    expect(steps.some(([enemy]) => enemy.shelter !== null)).toBe(false);
+    expect(arrived * DT).toBeGreaterThan(0);
+    expect(arrived * DT).toBeLessThan(4);
+    expect(fired.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('does not turn aside for a wall that is not on its way', () => {
+    // A wall beside where it starts, with somewhere to hide a few steps off, and nothing
+    // between it and where it will shoot from.
+    const aside = world(
+      [block({ minX: 17, minZ: 1.5, maxX: 18, maxZ: 6.5 })],
+      [[at(20, 0), at(19, 0)]],
+    );
+    const { steps } = approach({ where: aside, seconds: 5 });
+    const arrived = steps.findIndex(
+      ([enemy]) => enemy.spot !== null && flat(enemy.position, enemy.spot) <= ENEMY.arrive,
+    );
+
+    expect(arrived).toBeGreaterThan(0);
+    expect(steps.slice(0, arrived).some(([enemy]) => enemy.shelter !== null)).toBe(false);
+  });
+
+  it('comes out from the hidden place on its way to shoot: it is a step, not a place to wait', () => {
+    // One that sees the player, and another behind two walls that it tells: kept informed, the
+    // second would have no need to come out if it took the wall for a place to wait at.
+    const walls = [
+      block({ minX: 18, minZ: 2, maxX: 19, maxZ: 7 }),
+      block({ minX: 13, minZ: 1, maxX: 14, maxZ: 6 }),
+    ];
+    const told = world(walls, [
+      [at(13, -2), at(12, -2)],
+      [at(23, 4), at(23, 5)],
+    ]);
+    const { steps, fired } = approach({ where: told, seconds: 8 });
+    const second = steps.map((enemies) => enemies[1]);
+    const stepped = second.findIndex(onALeg);
+    const out = second.findIndex((enemy, index) => index > stepped && enemy.shelter === null);
+
+    // It made for a hidden place on its way, unseen until it left it for where it shoots from...
+    expect(stepped).toBeGreaterThan(0);
+    expect(out).toBeGreaterThan(stepped);
+    expect(second.slice(stepped, out).some((enemy) => seenBy(player.position, enemy, told))).toBe(
+      false,
+    );
+    // ...and went on to shoot.
+    expect(second[second.length - 1].mood).toBe('chase');
+    expect(fired.filter((by) => by === 1).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('gives up a hidden place the player has moved to see', () => {
+    // The player is suddenly far round to one side, where the wall no longer covers the place
+    // the enemy was making for.
+    const moved = standing(4, -12);
+    const target = (time: number) => (time < 0.25 ? player : moved);
+    const { steps } = approach({ where: lane, seconds: 0.7, target });
+    const before = steps[Math.round(0.2 / DT)][0];
+    const after = steps[steps.length - 1][0];
+
+    expect(onALeg(before)).toBe(true);
+    expect(hasLine(before.shelter as Vec3, moved.position, lane)).toBe(true);
+    // Still a long way from where it will shoot from, and no longer making for that place.
+    expect(after.mood).toBe('chase');
+    expect(flat(after.position, after.spot as Vec3)).toBeGreaterThan(ENEMY.advanceBeyond);
+    expect(after.shelter === null || !hasLine(after.shelter, moved.position, lane)).toBe(true);
+  });
+
+  it('goes on choosing where it will shoot from, on its way to a hidden place', () => {
+    // The player backs off a little: the wall hides the place it makes for as before, but
+    // where it meant to shoot from is out of range now.
+    const moved = standing(-1.5, 0);
+    const target = (time: number) => (time < 0.25 ? player : moved);
+    const { steps } = approach({ where: lane, seconds: 0.7, target });
+    const before = steps[Math.round(0.2 / DT)][0];
+    const after = steps[steps.length - 1][0];
+
+    expect(onALeg(before)).toBe(true);
+    expect(flat(before.spot as Vec3, moved.position)).toBeGreaterThan(ENEMY.farRange);
+    expect(onALeg(after)).toBe(true);
+    expect(hasLine(after.shelter as Vec3, moved.position, lane)).toBe(false);
+    expect(flat(after.spot as Vec3, moved.position)).toBeLessThanOrEqual(ENEMY.farRange);
+  });
+
+  it('closes in unseen no longer than it would hide: then it comes out to look', () => {
+    // A wall across the way in: from where it starts, a long run in its shadow.
+    const across = world(
+      [block({ minX: 9, minZ: -2.5, maxX: 10, maxZ: 2.5 })],
+      [[at(21, 7), at(20, 7)]],
+    );
+    const { steps, fired } = approach({ where: across, seconds: 8 });
+    const unseen = steps.filter(([enemy]) => !seenBy(player.position, enemy, across)).length * DT;
+    // In the shadow, with where it will shoot from still far off.
+    const [hidden] = steps.find(
+      ([enemy]) => onALeg(enemy) && !seenBy(player.position, enemy, across),
+    ) as Enemy[];
+    const think = (enemy: Enemy) =>
+      stepEnemies([{ ...enemy, rethink: 0 }], { world: across, player, dt: DT }).enemies[0];
+
+    // It goes on up the shadow while it has seen the player lately...
+    expect(think(hidden).shelter).not.toBeNull();
+    // ...and not once it has been as long without news as it ever hides.
+    expect(think({ ...hidden, lost: ENEMY.hideFor }).shelter).toBeNull();
+    expect(think({ ...hidden, lost: ENEMY.hideFor }).mood).toBe('chase');
+    // So on the whole way in it never loses track.
+    expect(steps.some(([enemy]) => enemy.mood === 'search')).toBe(false);
+    expect(unseen).toBeGreaterThan(1);
+    expect(fired.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
 describe('the laser', () => {
   const lone = world([], [[at(0, 0), at(1, 0)]]);
   const player = standing(10, 0);

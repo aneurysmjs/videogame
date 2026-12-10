@@ -51,6 +51,17 @@ export const TACTICS = {
   /** Getting out of sight: places are tried in this many directions, at these distances. */
   shelterDirections: 12,
   shelterSteps: [1.2, 2, 3, 4],
+  /**
+   * Going somewhere far off from cover to cover: the next hidden place is at most `bound` away
+   * and gets it at least `boundGain` nearer. Places against a block are tried about
+   * `boundApart` apart, all round it. What hides a place hides the ground behind it too (its
+   * shadow): the way there is across to that, then up along it, aiming `shadowAhead` ahead of
+   * where it is.
+   */
+  bound: 10,
+  boundGain: 3,
+  boundApart: 1,
+  shadowAhead: 2.5,
 
   /** A shot is never aimed further ahead than the target goes in this many seconds. */
   maxLead: 2,
@@ -334,6 +345,104 @@ export function pickShelter({
     if (score > bestScore) {
       best = spot;
       bestScore = score;
+    }
+  }
+
+  return best;
+}
+
+/** Places to stand close against `block`, `clearance` from its sides, all the way round it. */
+function placesRound(block: Box, clearance: number): Vec3[] {
+  const along = (from: number, to: number) => {
+    const steps = Math.max(1, Math.round((to - from) / TACTICS.boundApart));
+
+    return Array.from({ length: steps + 1 }, (_, i) => from + ((to - from) * i) / steps);
+  };
+  const xs = along(block.min.x - clearance, block.max.x + clearance);
+  const zs = along(block.min.z - clearance, block.max.z + clearance);
+  const [west, east] = [xs[0], xs[xs.length - 1]];
+  const [north, south] = [zs[0], zs[zs.length - 1]];
+
+  return [
+    ...xs.flatMap((x) => [
+      { x, y: 0, z: north },
+      { x, y: 0, z: south },
+    ]),
+    ...zs.slice(1, -1).flatMap((z) => [
+      { x: west, y: 0, z },
+      { x: east, y: 0, z },
+    ]),
+  ];
+}
+
+/**
+ * Where a fighter at `from` heads to reach the hidden `place` while showing itself as little as
+ * it can. What hides the place hides the ground behind it too, on the line from the target
+ * through the place and on (its shadow): so it heads for a point on that line, `shadowAhead`
+ * ahead of where it is abreast of. It crosses over to the shadow first and then comes up along
+ * it, instead of running at the place in plain view. The place itself, when it is nearly
+ * there, beside it or in front of it, or when that point cannot be stood on.
+ */
+export function wayInShadow(from: Vec3, place: Vec3, field: Battlefield): Vec3 {
+  const dx = place.x - field.aim.x;
+  const dz = place.z - field.aim.z;
+  const length = Math.hypot(dx, dz) || 1;
+  const away = { x: dx / length, z: dz / length };
+  const abreast = (from.x - place.x) * away.x + (from.z - place.z) * away.z;
+  const along = abreast - TACTICS.shadowAhead;
+  const point = { x: place.x + away.x * along, y: 0, z: place.z + away.z * along };
+
+  return along > 0 && isWalkable(field.grid, point) ? point : place;
+}
+
+/**
+ * The next place to make for, for a fighter at `from` on its way to `goal` that would rather not
+ * cross the open in its target's sight: a place against a wall or a pillar where nothing of it
+ * shows, no further than `TACTICS.bound` and at least `boundGain` nearer the goal. Of those, the
+ * one that takes it least out of its way, and where no ally stands. `null` when there is none:
+ * nothing to get behind on the way, so the rest is done in one go.
+ */
+export function pickBound({
+  from,
+  goal,
+  field,
+  allies = [],
+}: {
+  from: Vec3;
+  goal: Vec3;
+  field: Battlefield;
+  allies?: readonly Ally[];
+}): Vec3 | null {
+  const { grid } = field;
+  const origin = { x: from.x, y: 0, z: from.z };
+  const left = flatDistance(origin, goal);
+  // Half a body from the block, and room for the cell of the grid it stands in.
+  const clearance = field.width / 2 + grid.cellSize / 2 + 0.2;
+  let best: Vec3 | null = null;
+  let bestScore = -Infinity;
+
+  for (const block of field.blocks) {
+    for (const place of placesRound(block, clearance)) {
+      const walk = flatDistance(origin, place);
+      const beyond = flatDistance(place, goal);
+
+      if (
+        walk > TACTICS.bound ||
+        left - beyond < TACTICS.boundGain ||
+        !isWalkable(grid, place) ||
+        // No room for two: an ally standing there, or right beside it, has it.
+        allies.some((ally) => flatDistance(place, ally.position) < field.width * 2) ||
+        !isHidden(place, field)
+      ) {
+        continue;
+      }
+
+      const score = -(walk * (lineWalkable(grid, origin, place) ? 1 : TACTICS.detour) + beyond);
+
+      if (score > bestScore) {
+        best = place;
+        bestScore = score;
+      }
     }
   }
 
