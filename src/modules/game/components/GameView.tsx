@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffectEvent,
   useEffect,
+  useId,
   useReducer,
   useRef,
   useState,
@@ -11,6 +12,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { ControlsHint } from '@/modules/game/components/ControlsHint';
 import { DamageFlash } from '@/modules/game/components/DamageFlash';
+import { EditorSidebar } from '@/modules/game/components/EditorSidebar';
 import { EditorToolbar } from '@/modules/game/components/EditorToolbar';
 import { HealthBar } from '@/modules/game/components/HealthBar';
 import { PauseMenu } from '@/modules/game/components/PauseMenu';
@@ -35,6 +37,8 @@ interface GameViewProps {
  * The React boundary of the game. React owns the element, the HUD, the editor and the menu; the
  * engine owns everything inside the canvas. They meet in one effect (create on mount, dispose on
  * unmount) and through the `Game` handle: the editor's tuning and the pause go in through it.
+ * The editor's sidebar sits beside the game, not over it, so the game area (and with it what
+ * "the middle of the screen" means to the camera) is only what is left visible.
  */
 export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canEdit = false }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -45,6 +49,8 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
   const [status, setStatus] = useState<Status>('loading');
   const [focused, setFocused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const editorId = useId();
   const [exited, setExited] = useState(false);
   /** Bumped to throw the game away and start a new one. */
   const [session, setSession] = useState(0);
@@ -132,90 +138,108 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
     }
   };
 
+  const editing = canEdit && editorOpen && status !== 'error' && !exited;
+
   return (
-    <div className="relative size-full min-h-0 overflow-hidden bg-[#9ccbea]">
-      {/* `application` is the ARIA role for a surface that takes its own keyboard input, so it
+    <div className="flex size-full min-h-0">
+      <div className="relative min-w-0 flex-1 overflow-hidden bg-[#9ccbea]">
+        {/* `application` is the ARIA role for a surface that takes its own keyboard input, so it
           is focusable and interactive; jsx-a11y just doesn't count it as either. */}
-      {/* oxlint-disable jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions */}
-      <div
-        ref={containerRef}
-        role="application"
-        aria-label="Game. W and S walk, A and D turn, Q and E strafe, Space jumps, click to shoot the red robots, and dodge their bolts. F switches the laser on and off, and the right mouse button fires it while held: sweep it across a robot to cut it in two. Your drones shoot robots that come close. Move the mouse to look around; rest it near the left or right edge to keep turning. Escape pauses."
-        tabIndex={exited ? -1 : 0}
-        className="absolute inset-0 cursor-crosshair touch-none outline-none select-none"
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onKeyDown={onGameKeyDown}
-      />
-      {/* oxlint-enable jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions */}
+        {/* oxlint-disable jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions */}
+        <div
+          ref={containerRef}
+          role="application"
+          aria-label="Game. W and S walk, A and D turn, Q and E strafe, Space jumps, click to shoot the red robots, and dodge their bolts. F switches the laser on and off, and the right mouse button fires it while held: sweep it across a robot to cut it in two. Your drones shoot robots that come close. Move the mouse to look around; rest it near the left or right edge to keep turning. Escape pauses."
+          tabIndex={exited ? -1 : 0}
+          className="absolute inset-0 cursor-crosshair touch-none outline-none select-none"
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onKeyDown={onGameKeyDown}
+        />
+        {/* oxlint-enable jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions */}
 
-      {status === 'loading' && !exited && (
-        <p className="absolute inset-0 grid place-items-center text-sm text-slate-700">Loading…</p>
-      )}
+        {status === 'loading' && !exited && (
+          <p className="absolute inset-0 grid place-items-center text-sm text-slate-700">
+            Loading…
+          </p>
+        )}
 
-      {status === 'error' && (
-        <p className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-slate-700">
-          The game couldn’t start. Your browser may not support WebGL.
-        </p>
-      )}
+        {status === 'error' && (
+          <p className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-slate-700">
+            The game couldn’t start. Your browser may not support WebGL.
+          </p>
+        )}
 
-      {/* The editor keeps its settings across restarts, so it stays mounted while loading. */}
-      {status !== 'error' && !exited && (
-        <EditorToolbar
+        {/* Stays mounted while a new game loads, so the editor's button doesn't blink. */}
+        {status !== 'error' && !exited && (
+          <EditorToolbar
+            onOpenMenu={() => setMenuOpen(true)}
+            canEdit={canEdit}
+            editorOpen={editing}
+            editorId={editorId}
+            onToggleEditor={() => setEditorOpen((open) => !open)}
+            className="absolute top-4 left-1/2 -translate-x-1/2"
+          />
+        )}
+
+        {playing && (
+          <>
+            <DamageFlash hits={hud.hits} />
+            <div className="absolute top-4 left-4 flex flex-col items-start gap-2">
+              <HealthBar health={hud.health} />
+              <Scoreboard enemiesDown={enemiesDown} />
+            </div>
+            {hud.health === 0 && (
+              <p className="pointer-events-none absolute inset-0 grid place-items-center">
+                <span className="rounded-lg bg-background/85 px-4 py-2 text-base font-semibold text-foreground shadow-md backdrop-blur">
+                  You’re down. Back in a moment…
+                </span>
+              </p>
+            )}
+            <ControlsHint
+              playing={focused}
+              onPlay={() => containerRef.current?.focus()}
+              className="absolute bottom-4 left-4"
+            />
+          </>
+        )}
+
+        {exited && (
+          <div className="absolute inset-0 grid place-items-center p-6">
+            <div className="flex flex-col items-center gap-3 rounded-xl bg-background/90 p-6 text-center text-foreground shadow-md backdrop-blur">
+              <h2 className="text-lg font-semibold">You left the game</h2>
+              <p className="text-sm text-muted-foreground">
+                Enemies down: <span className="font-semibold text-foreground">{enemiesDown}</span>
+              </p>
+              <Button ref={playAgainRef} onClick={startOver}>
+                Play again
+              </Button>
+            </div>
+          </div>
+        )}
+
+        <PauseMenu
+          open={menuOpen}
+          onResume={() => setMenuOpen(false)}
+          onRestart={startOver}
+          onExit={() => {
+            setMenuOpen(false);
+            setExited(true);
+          }}
+          returnFocus={exited ? playAgainRef : containerRef}
+        />
+      </div>
+
+      {/* Kept mounted across restarts, like the toolbar: its settings carry over. */}
+      {editing && (
+        <EditorSidebar
+          id={editorId}
           initialTuning={tuning}
           onTuningChange={applyTuning}
-          onOpenMenu={() => setMenuOpen(true)}
-          canEdit={canEdit}
-          className="absolute top-4 left-1/2 -translate-x-1/2"
+          onClose={() => setEditorOpen(false)}
+          className="w-80 shrink-0"
         />
       )}
-
-      {playing && (
-        <>
-          <DamageFlash hits={hud.hits} />
-          <div className="absolute top-4 left-4 flex flex-col items-start gap-2">
-            <HealthBar health={hud.health} />
-            <Scoreboard enemiesDown={enemiesDown} />
-          </div>
-          {hud.health === 0 && (
-            <p className="pointer-events-none absolute inset-0 grid place-items-center">
-              <span className="rounded-lg bg-background/85 px-4 py-2 text-base font-semibold text-foreground shadow-md backdrop-blur">
-                You’re down. Back in a moment…
-              </span>
-            </p>
-          )}
-          <ControlsHint
-            playing={focused}
-            onPlay={() => containerRef.current?.focus()}
-            className="absolute bottom-4 left-4"
-          />
-        </>
-      )}
-
-      {exited && (
-        <div className="absolute inset-0 grid place-items-center p-6">
-          <div className="flex flex-col items-center gap-3 rounded-xl bg-background/90 p-6 text-center text-foreground shadow-md backdrop-blur">
-            <h2 className="text-lg font-semibold">You left the game</h2>
-            <p className="text-sm text-muted-foreground">
-              Enemies down: <span className="font-semibold text-foreground">{enemiesDown}</span>
-            </p>
-            <Button ref={playAgainRef} onClick={startOver}>
-              Play again
-            </Button>
-          </div>
-        </div>
-      )}
-
-      <PauseMenu
-        open={menuOpen}
-        onResume={() => setMenuOpen(false)}
-        onRestart={startOver}
-        onExit={() => {
-          setMenuOpen(false);
-          setExited(true);
-        }}
-        returnFocus={exited ? playAgainRef : containerRef}
-      />
     </div>
   );
 };

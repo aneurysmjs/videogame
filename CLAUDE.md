@@ -193,8 +193,8 @@ src/modules/game/
     tuning.schema.ts # zod schema for a Tuning, built from the slider table; parseSavedTuning
     tuning.storage.ts # loadTuning / saveTuning: the editor's settings in localStorage
   components/   # React: GameView mounts the engine; HealthBar, Scoreboard, DamageFlash,
-                #   ControlsHint are HUD; EditorToolbar + TuningPanel are the editor;
-                #   PauseMenu is the Esc menu
+                #   ControlsHint are HUD; EditorSidebar + TuningPanel are the editor,
+                #   EditorToolbar opens it and the menu; PauseMenu is the Esc menu
 ```
 
 - **One boundary.** `GameView` creates the game in a `useEffect` and calls `dispose()` on unmount.
@@ -418,12 +418,19 @@ src/modules/game/
   - **Drone count**: there are four routes; drone `id` flies `routeOf(id)`, and drones sharing a
     route are spread evenly round it (`resizeDrones`, which also adds new ones over the player's
     head). A test checks that up to 12 never touch.
-- **Editor** (`components/EditorToolbar.tsx`): a toolbar at the top centre with a popover of
-  sliders for drones and one for enemies, **for the admin only** (`canEdit`, see Auth); other
-  players see just its Menu button. It is a react-hook-form form checked by
-  `tuningSchema`, but it never submits: every valid change goes to `Game.setTuning` as the
-  slider moves, so you watch the change happen. The game keeps running while you edit.
-  `GameView` keeps the latest tuning, so Restart and Play again start with it.
+- **Editor** (`components/EditorSidebar.tsx`): a sidebar on the right with the game's settings,
+  one tab per `TuningGroup` (drones, enemies), **for the admin only** (`canEdit`, see Auth). The
+  toolbar at the top centre (`EditorToolbar`) opens and closes it (it starts closed); other
+  players see just its Menu button.
+  - **Beside the game, not over it**: `GameView` is a row, the game area (`flex-1`) and the
+    sidebar, so the canvas narrows (its `ResizeObserver` follows) and the camera's "middle of
+    the game area" stays the middle of what is visible.
+  - It is a react-hook-form form checked by `tuningSchema`, but it never submits: every valid
+    change goes to `Game.setTuning` as the slider moves, so you watch the change happen. The
+    game keeps running while you edit. `GameView` keeps the latest tuning, so Restart, Play
+    again and reopening the sidebar all start with it.
+  - **A new group of settings is a new tab**: a group in `Tuning` with its `TUNING_FIELDS` rows
+    (see Tuning), and an entry in the sidebar's `GROUPS` (title, line, icon).
 - **Saved tuning**: the editor's settings survive a reload in localStorage (`game-tuning`,
   `infra/tuning.storage.ts`). The `/` route (`ssr: false`) loads them (`loadTuning`) and `Home`
   passes them to the admin's `GameView` as `savedTuning`; every change is saved as it is applied (`saveTuning`, a
