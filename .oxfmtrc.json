@@ -8,7 +8,7 @@
   "experimentalSortImports": {
     "newlinesBetween": false
   },
-  "ignorePatterns": ["dist/**", ".agents/**", "src/routeTree.gen.ts"],
+  "ignorePatterns": ["dist/**", ".agents/**", "src/routeTree.gen.ts", "graphify-out/**"],
   "experimentalTailwindcss": {
     "stylesheet": "./src/styles.css",
     "attributes": ["class", "className"],

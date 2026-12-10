@@ -161,3 +161,6 @@ vite.config.ts.timestamp-*
 
 # TanStack Start
 .tanstack
+
+# Graphify (graph.json and GRAPH_REPORT.md are committed)
+graphify-out/cache/
