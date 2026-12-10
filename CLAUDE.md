@@ -160,12 +160,17 @@ src/modules/game/
     ray.ts      # ray vs box (slab test) and clear lines of sight, shared by camera collision,
                 #   shooting, enemies and drones
     shooting.ts # aim, projectiles in flight (stepFlight, launch) and the player's weapon
+    laser.ts    # the laser: on/off, the beam (castBeam, sweepBeams), and the cut a stroke of
+                #   the beam across a solid makes (traceStroke)
+    fragments.ts # rigid bodies for the pieces of what was cut: stepFragments, bodiesAfterCut
+    vec3.ts     # vector and quaternion helpers on plain { x, y, z } data
     enemies.ts  # enemy moods, perception, fighting, hits, respawning: stepEnemies, hitEnemies
     navigation.ts # walkable grid + A* + path smoothing, for enemies finding their way
     drones.ts   # the player's drones: routes round the player, targeting, taking turns to fire
     vitals.ts   # the player's health: damage, regen, going down, respawning
     hud.ts      # folds health reports into what the HUD shows (and counts hits for the flash)
-    sound.ts    # hear(): how loud and on which side a sound is for the player; per-sound volumes
+    sound.ts    # hear(): how loud and on which side a sound is for the player; per-sound volumes;
+                #   hum(): the laser's loop, louder and higher as the beam swings
     tuning.ts   # what the editor can change (Tuning, DEFAULT_TUNING) and its slider table
   engine/       # three.js + DOM, no React
     createGame.ts  # renderer, scene, fixed-timestep loop, follow camera; returns { dispose }
@@ -174,11 +179,16 @@ src/modules/game/
     input.ts       # createKeyboardInput: DOM key events → lib/keyboard
     mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger)
     shots.ts       # createShotView: draws projectiles (tracers) and impacts
+    laserBeam.ts   # createLaserBeam: ray vs the actual meshes (THREE.Raycaster), and the beam drawn
+    geometrySlicer.ts # sliceGeometry: one BufferGeometry and a plane → two closed geometries
+    fragments.ts   # sliceSolid: cut what is on screen into pieces; createFragmentView draws them
     enemies.ts     # createEnemyView: enemies, mood-colored eye, wind-up flare, health bars
     drones.ts      # createDroneView: drones, with an eye and a band lit by what they are doing
-    sound.ts       # createSoundPlayer: loads the recordings and plays cues with Web Audio
+    sound.ts       # createSoundPlayer: loads the recordings, plays cues and keeps loops going
+                   #   with Web Audio
   assets/
-    sounds/        # the recordings (.wav), with a README saying where each came from
+    sounds/        # the recordings (.wav), with a README saying where each came from, and
+                   #   the laser's sounds, made by scripts/make-laser-sounds.mjs
   infra/
     tuning.schema.ts # zod schema for a Tuning, built from the slider table; parseSavedTuning
     tuning.storage.ts # loadTuning / saveTuning: the editor's settings in localStorage
@@ -234,7 +244,8 @@ src/modules/game/
     runs out of room. Each event's movement is capped (`maxMovement`) against browser glitches.
   - Nothing moves while the game has no focus or the cursor is outside it (`pointerLeave` on
     leave and blur), so the camera is never left spinning and the mouse can always leave.
-  - **Mouse buttons never move the camera.** The left button shoots; the wheel zooms.
+  - **Mouse buttons never move the camera.** The left button shoots, the right one fires the
+    laser (so the game's element shows no context menu); the wheel zooms.
   - **The camera never passes through blocks** (`lib/cameraCollision.ts`): a ray from the
     character toward the camera stops it in front of the first block, pulling in at once and
     easing back out. Backed against a wall it comes right up behind the head, and the character
@@ -268,6 +279,72 @@ src/modules/game/
     respawn at the patrol start 5 s later. Enemies **never move into the player** or closer
     into each other, so nobody is shoved and nobody gets stuck. The aim (`aimPoint`) counts
     them too.
+- **Laser** (the player's only, for now): F switches it on and off (`readLaserKey`, a toggle that
+  ignores key repeat), the right button fires it while held (`MouseState.laser`). It does not
+  damage: **it cuts the actual mesh along the line the beam drew**, and the pieces become rigid
+  bodies. Four parts, each knowing nothing of the others' insides:
+  - **The weapon** (`lib/laser.ts`, pure): `switchLaser` (on or off; off when its holder is
+    down), `castBeam` (a ray from the muzzle to the first block, the floor or `LASER.range`),
+    `sweepBeams` (a beam that swung is checked at the places in between, so a fast flick cannot
+    jump over a robot) and `traceStroke`.
+  - **A cut is a plane, and the stroke decides it.** While the beam is on a solid, `traceStroke`
+    follows the point it touches **in the solid's own frame** (so a robot walking under the
+    beam is traced properly). When the beam leaves the solid, the cut is the plane holding the
+    beam and its travel across the solid: the place and the angle the player drew. A beam that
+    stays on one solid for `burnTime` cuts through anyway: along the stroke so far, or, held
+    still, on a slant (`restingSlant`, steeper than the pieces' grip, so the top slides off). A
+    beam that only brushed past (less than `minSweep`) cuts nothing.
+  - **The beam** (`engine/laserBeam.ts`): `meet` is a `THREE.Raycaster` against the meshes
+    themselves, not their boxes, and it is used twice: for the aim (the camera ray through the
+    cursor lands on the very surface under it, `aimLaser`) and for where the beam touches
+    (`meetBeam`, whose ray starts behind the muzzle so a robot right against it is met from
+    outside). The Raycaster only finds points; it cuts nothing. `sync` draws the beam: a white
+    core in a glow, a flare at each end, sparks and a light where it lands. The light stays in
+    the scene at intensity 0 while the beam is off: adding or removing a light recompiles every
+    material.
+  - **The slicer** (`engine/geometrySlicer.ts`): `sliceGeometry(geometry, plane)` splits every
+    triangle the plane crosses, keeps every attribute (normals and UVs interpolated along the
+    cut), the winding and the material slots, and closes both pieces with a triangulated face
+    (outlines with holes, through three's earcut) in a slot of its own. It never changes the
+    geometry it is given, and it knows nothing about the game: it works on any closed mesh.
+    New vertices on an edge are always computed from the vertex in front to the one behind, so
+    the two triangles sharing the edge agree exactly and the outline closes.
+  - **What can be cut is a `Sliceable`** (`engine/fragments.ts`): closed meshes hanging from one
+    root, whose place and turn are the frame the cut is made in. `EnemyView.solid(enemy)` and
+    `FragmentView.solid(body)` both give one, each first putting the root exactly where the
+    physics has it (between steps it is drawn a little behind). `sliceSolid` cuts every part,
+    and gives the two pieces about their own centres of mass, with their volume and a few
+    surface points (`MAX_POINTS`) for the physics. Pieces have **two material slots**: 0 is the
+    surface the part had, 1 is every cut face (one material per piece, glowing and cooling).
+    A part drawn with a single material is taken as all surface, whatever slots its geometry
+    came with. **To make something else cuttable, give it a `solid()` like these.**
+  - **The pieces** (`lib/fragments.ts`, pure, no physics engine: it is the game's own, against
+    the same `Colliders` as the player): position, turn, velocity and spin; gravity; contacts
+    at the pieces' surface points against the floor, the map's edge, the blocks and each other,
+    settled together a few rounds per step (sequential impulses) with bounce and friction; they
+    go to sleep when still and wake when knocked. `bodiesAfterCut` gives each piece the solid's
+    own motion plus a small push from the cut (apart, along the sweep, down the beam). A piece
+    is, to the others, its box cut down by the planes that made it (`cuts`), so the two halves
+    of a cut meet exactly on the cut. They last `lifetime` seconds, at most `limit` at once.
+    Pieces block nothing: the player, enemies and shots pass through them, and enemies do not
+    push them.
+  - **In the step** (`createGame.ts`), after the shots: the pieces move (`stepFragments`); the
+    laser is switched; the beam is cast and followed (`sweepBeams` → `meetBeam` → `traceStroke`);
+    each cut is made at once (`makeCut`: `sliceSolid` → `bodiesAfterCut` → `addFragments` →
+    `fragmentView.add`), so the rest of the step's beam meets the pieces; enemies cut are
+    marked by `sliceEnemies` (down at once, `sliced`, so the view hides the body in favour of
+    its pieces, and back whole at the respawn). They count for the score like any other.
+  - **A piece cut again is replaced by two** (`removeFragment`, then as above). One too small
+    to cut in two (`scrapVolume`) burns away under the beam (`burnFragment`): otherwise it
+    would shield whatever is behind it.
+  - **Giving the laser to someone else** (a drone, later): another `LaserWeapon` in the state,
+    its own `castBeam` from its own muzzle, and another `createLaserBeam` with another
+    `BeamStyle`. `traceStroke`, `makeCut`, the slicer and the pieces are shared as they are.
+  - **It is heard** (see Sound): `laserOn` and `laserOff` when the beam appears and goes, the
+    `laserHum` loop in between (`hum(beamSwing(…))`: louder and higher the faster the beam
+    swings), and `laserCut` at the place of every cut. A robot cut down still makes the usual
+    `enemyDown` as well.
+  - Nothing of it is in the editor: `LASER` and `FRAGMENTS` are constants.
 - **Player health** (`lib/vitals.ts`): bolts (`stepFlight` with the player as the only target)
   take `boltDamage`; health comes back after `regenDelay` without a hit. At 0 the player is
   down: input is ignored except looking around, enemies forget them, and after
@@ -292,8 +369,9 @@ src/modules/game/
     shots are launched, and their hits go to `hitEnemies` together with the player's. Drone shots
     are a third `Flight`, drawn by a third `createShotView`.
   - Drones can't be hit and block nothing: enemies, bolts and the player's aim ignore them.
-- **Sound** (`lib/sound.ts`, `engine/sound.ts`): six sounds, one recording each: the player's
-  shot, a drone's shot, an enemy's bolt, an enemy going down, the player going down, a jump.
+- **Sound** (`lib/sound.ts`, `engine/sound.ts`): nine sounds played once, one file each (the
+  player's shot, a drone's shot, an enemy's bolt, an enemy going down, the player going down, a
+  jump, the laser coming on, going off and cutting), and one loop, the laser's hum.
   - **Sounds come from what happened in a physics step**, never from the render path: the loop
     calls `sound.play(hear(name, where, ears))` where the thing happens (a bolt is launched,
     `jumped()` in `lib/physics.ts`, `newlyDown()` in `lib/enemies.ts`, the player's health
@@ -306,10 +384,23 @@ src/modules/game/
     earlier). Before that, and for a recording that failed to load, `play` does nothing: sound
     must never break or delay the game. Sounds asked for while suspended are dropped, not queued,
     except the one made by that first key or click.
+  - **A loop is a state, said every step.** `sound.loop(name, tone | null)` (a `LoopName`, and a
+    `LoopTone`: volume, side, playing rate) starts the loop if it isn't going, eases it toward
+    the tone if it is, and fades it out on `null`. The step says it every time, so nothing has
+    to remember to stop it, and it starts by itself once the audio is on. Pausing calls
+    `sound.hush()`, because no step runs to say stop; the first step after resuming starts it
+    again. To add a loop: a name in `LoopName`, a file whose end runs into its start, a pure
+    function for its tone, and one `sound.loop` call in the step.
   - Recordings are imported with `?url` in `engine/sound.ts`, so the build fails on a missing
-    file. They are all CC0 (real firearm recordings, an explosion, foley); `assets/sounds/README.md`
-    lists the source of each. Keep that list current, trim leading silence from any new recording
-    and bring its peak to about -1 dB, so the volumes in `SOUNDS` keep their meaning.
+    file. Those taken from elsewhere are all CC0 (real firearm recordings, an explosion, foley);
+    `assets/sounds/README.md` lists the source of each. Keep that list current, trim leading
+    silence from any new recording and bring its peak to about -1 dB, so the volumes in `SOUNDS`
+    keep their meaning.
+  - **The laser's four sounds are made, not recorded**: `node scripts/make-laser-sounds.mjs`
+    writes them from sine waves and seeded noise (the same bytes every run), so nobody else's
+    sound is in them and there is nothing to license. Change the sound by changing the numbers
+    there. They are meant to recall the hum of a film's energy sword without being it: never
+    replace them with a clip taken from a film or a game, whatever license the upload claims.
   - There is no mute or volume control yet (`SOUND.master` is the overall level).
 - **Tuning** (`lib/tuning.ts`): what the editor can change while the game runs, `DroneTuning`
   (`lib/drones.ts`, defaults `DRONE_TUNING`) and `EnemyTuning` (`lib/enemies.ts`, defaults

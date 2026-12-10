@@ -12,7 +12,13 @@ export type SoundName =
   | 'enemyShot'
   | 'enemyDown'
   | 'playerDown'
-  | 'jump';
+  | 'jump'
+  | 'laserOn'
+  | 'laserOff'
+  | 'laserCut';
+
+/** A sound that goes on for as long as what makes it does, rather than play once. */
+export type LoopName = 'laserHum';
 
 /** One sound to play now. */
 export interface SoundCue {
@@ -21,6 +27,16 @@ export interface SoundCue {
   volume: number;
   /** Where between the ears: -1 left, 0 the middle, 1 right. */
   pan: number;
+}
+
+/** How a loop sounds from now on, until it is told otherwise. */
+export interface LoopTone {
+  /** How loud: 0 silent, 1 the recording as it is. */
+  volume: number;
+  /** Where between the ears: -1 left, 0 the middle, 1 right. */
+  pan: number;
+  /** How fast it is played, and so how high it sounds: 1 is the recording as it is. */
+  rate: number;
 }
 
 /** Who is listening: the player, hearing left and right as the camera sees them. */
@@ -57,7 +73,38 @@ export const SOUNDS: Record<SoundName, { volume: number; variation: number }> = 
   // Mostly bass, and it plays once: let it land.
   playerDown: { volume: 0.8, variation: 0 },
   jump: { volume: 0.25, variation: 0.06 },
+  // The laser coming on and going off: each hands over to, or takes over from, the hum.
+  laserOn: { volume: 0.5, variation: 0.03 },
+  laserOff: { volume: 0.45, variation: 0.03 },
+  // A snap and a sizzle. Holding the beam on a pile makes several a second: vary them well.
+  laserCut: { volume: 0.5, variation: 0.12 },
 };
+
+/** The laser's hum, and what swinging the beam does to it. */
+export const HUM = {
+  /** With the beam held still: low, because it goes on for as long as the laser is on. */
+  volume: 0.25,
+  /** A beam swinging this fast (radians a second), or faster, hums as loud and as high as it gets. */
+  fullSwing: 3,
+  /** At full swing: this much louder, and this much higher (a fraction of its pitch). */
+  swingVolume: 0.3,
+  swingPitch: 0.35,
+} as const;
+
+/**
+ * The hum of the player's laser while its beam swings at `swing` radians a second: the faster
+ * the swing, the louder and the higher, which is the sweep you hear when it is waved about. It
+ * is the player's own sound: in the middle.
+ */
+export function hum(swing: number): LoopTone {
+  const effort = Math.min(1, Math.max(0, swing) / HUM.fullSwing);
+
+  return {
+    volume: HUM.volume + HUM.swingVolume * effort,
+    pan: 0,
+    rate: 1 + HUM.swingPitch * effort,
+  };
+}
 
 /**
  * What `listener` hears of the sound `name` made at `at`: quieter the further away it is, and

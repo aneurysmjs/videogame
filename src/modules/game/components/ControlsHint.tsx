@@ -62,12 +62,23 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
       </Row>
       <Row keys={<Key>Space</Key>}>jump</Row>
       <Row keys={<Key>Click</Key>}>shoot the red robots (hold to keep firing)</Row>
+      <Row
+        keys={
+          <>
+            <Key>F</Key>
+            <Key>Right click</Key>
+          </>
+        }
+      >
+        laser: F switches it on and off, right click fires while held
+      </Row>
       <Row keys={<Key>Mouse</Key>}>look around (rest near an edge to keep turning)</Row>
       <Row keys={<Key>Scroll</Key>}>zoom</Row>
       <Row keys={<Key>Esc</Key>}>pause menu</Row>
       <p className="max-w-72 text-xs text-muted-foreground">
-        Your drones shoot any robot that comes close. Robots shoot back: when a robot’s eye flares
-        white, a bolt is coming, so move.
+        Sweep the laser across a robot to cut it along that line, or hold it still to burn through.
+        The pieces can be cut again. Your drones shoot any robot that comes close. Robots shoot
+        back: when a robot’s eye flares white, a bolt is coming, so move.
       </p>
 
       {!playing && (

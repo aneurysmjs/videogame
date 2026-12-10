@@ -1,0 +1,344 @@
+// Makes the laser's sounds (src/modules/game/assets/sounds/laser-*.wav) out of nothing but
+// arithmetic: sine waves and seeded noise. No recording and no sample of anyone else's work goes
+// into them, so there is nothing to license. Run it again after changing a number:
+//
+//   node scripts/make-laser-sounds.mjs
+//
+// The same numbers always give the same files, byte for byte.
+//
+// The idea is the classic recipe for the hum of an energy blade: a motor's drone (a low, steady
+// tone rich in harmonics), a second one a shade sharp so the two drift in and out of step, and a
+// thin electric buzz on top. The rise in pitch when the beam is swung is not in the files: the
+// game plays the hum faster as the beam swings (`hum` in src/modules/game/lib/sound.ts).
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const RATE = 44100;
+const OUT = fileURLToPath(new URL('../src/modules/game/assets/sounds/', import.meta.url));
+/** Every file peaks here, like the other recordings, so the volumes in `SOUNDS` mean the same. */
+const PEAK_DB = -1;
+const TAU = Math.PI * 2;
+
+/** The pitch of the hum, in Hz, and of the buzz an octave under it. */
+const HUM_PITCH = 92;
+const BUZZ_PITCH = HUM_PITCH / 2;
+/**
+ * Above this (Hz) the drone's harmonics fall away. High enough that most of the sound is where
+ * small speakers can still play it: a laptop gives almost nothing under 200 Hz.
+ */
+const DULL = 1100;
+/** How loud each harmonic of the buzz is, against the drone's second harmonic at about 0.6. */
+const BUZZ = 0.09;
+
+/**
+ * How loud the drone's `k`th harmonic is, at `frequency` Hz. A sawtooth, more or less, with its
+ * lowest tone held back: left alone that one tone is most of the sound, and all of it bass. The
+ * ear still hears the pitch from the harmonics above it.
+ */
+function droneLevel(k, frequency) {
+  return (k === 1 ? 0.6 : 1 / k ** 0.8) * below(frequency, DULL);
+}
+
+/** A random number generator that gives the same numbers every run (mulberry32). */
+function seeded(seed) {
+  let state = seed >>> 0;
+
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** How much of a tone at `frequency` a gentle low-pass at `cutoff` lets through. */
+function below(frequency, cutoff) {
+  return 1 / Math.sqrt(1 + (frequency / cutoff) ** 4);
+}
+
+/** The same for a high-pass. */
+function above(frequency, cutoff) {
+  return 1 - below(frequency, cutoff);
+}
+
+/**
+ * A two-pole filter (the "cookbook" biquad). `kind` is 'bandpass', 'highpass' or 'lowpass'. Its
+ * frequency can change from sample to sample, which is how the bursts of noise sweep.
+ */
+function createFilter(kind, q) {
+  let x1 = 0;
+  let x2 = 0;
+  let y1 = 0;
+  let y2 = 0;
+
+  return (input, frequency) => {
+    const w = (TAU * Math.min(frequency, RATE * 0.45)) / RATE;
+    const alpha = Math.sin(w) / (2 * q);
+    const cos = Math.cos(w);
+    const a0 = 1 + alpha;
+    const [b0, b1, b2] = {
+      bandpass: [alpha, 0, -alpha],
+      highpass: [(1 + cos) / 2, -(1 + cos), (1 + cos) / 2],
+      lowpass: [(1 - cos) / 2, 1 - cos, (1 - cos) / 2],
+    }[kind];
+    const output = (b0 * input + b1 * x1 + b2 * x2 - -2 * cos * y1 - (1 - alpha) * y2) / a0;
+    x2 = x1;
+    x1 = input;
+    y2 = y1;
+    y1 = output;
+
+    return output;
+  };
+}
+
+/** The partials of the steady hum: each a frequency (Hz), a level and a starting phase. */
+function humPartials() {
+  const partials = [];
+
+  // The drone: a sawtooth, dulled. And a second one a shade sharp, without its lowest tone: its
+  // harmonics beat against the first's, faster the higher they are, which is the churning on top
+  // of a bottom that stays put.
+  for (const [pitch, level, lowest] of [
+    [HUM_PITCH, 1, 1],
+    [HUM_PITCH + 1.5, 0.5, 2],
+  ]) {
+    for (let k = lowest; pitch * k < 5000; k++) {
+      partials.push({ frequency: pitch * k, level: level * droneLevel(k, pitch * k), phase: 0 });
+    }
+  }
+
+  // Weight underneath.
+  partials.push({ frequency: BUZZ_PITCH, level: 0.45, phase: 0 });
+
+  // The electric edge: a train of thin pulses an octave down (every harmonic in step, which is
+  // what makes it rasp), with its low end taken out so it sits on top of the drone.
+  for (let k = 1; BUZZ_PITCH * k < 6000; k++) {
+    const frequency = BUZZ_PITCH * k;
+    partials.push({
+      frequency,
+      level: BUZZ * above(frequency, 500) * below(frequency, 2600),
+      phase: Math.PI / 2,
+    });
+  }
+
+  return partials;
+}
+
+/**
+ * The hum, as a loop. Every frequency in it fits a whole number of times into its length, so
+ * the end runs into the start with no seam.
+ */
+function hum() {
+  const seconds = 2;
+  const samples = new Float64Array(seconds * RATE);
+  const partials = humPartials();
+
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / RATE;
+    let value = 0;
+
+    for (const { frequency, level, phase } of partials) {
+      value += level * Math.sin(TAU * frequency * t + phase);
+    }
+
+    // It throbs a little, fast and slow.
+    samples[i] = value * (1 + 0.1 * Math.sin(TAU * 7 * t) + 0.05 * Math.sin(TAU * t + 1));
+  }
+
+  // A breath of hiss. The noise goes through its filter twice round, and the second lap is
+  // kept: by then the filter has forgotten where it started, so the loop still closes.
+  const random = seeded(92);
+  const noise = Float64Array.from(samples, () => random() * 2 - 1);
+  const hiss = createFilter('bandpass', 0.8);
+  for (let lap = 0; lap < 2; lap++) {
+    for (let i = 0; i < samples.length; i++) {
+      const air = hiss(noise[i], 3200) * 0.05;
+
+      if (lap === 1) {
+        samples[i] += air;
+      }
+    }
+  }
+
+  return samples;
+}
+
+/**
+ * The hum while its pitch moves: the drone and the buzz, with `pitch(t)` as a multiple of their
+ * usual pitch. Used for switching on (it climbs) and off (it falls).
+ */
+function glide(samples, pitch, level) {
+  let phase = 0;
+
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / RATE;
+    const bend = pitch(t);
+    phase += (TAU * HUM_PITCH * bend) / RATE;
+    let value = 0;
+
+    for (let k = 1; k <= 36; k++) {
+      value += Math.sin(k * phase) * droneLevel(k, HUM_PITCH * k * bend);
+    }
+    for (let k = 8; k <= 60; k++) {
+      const frequency = BUZZ_PITCH * k * bend;
+      value += BUZZ * Math.cos((k * phase) / 2) * above(frequency, 500) * below(frequency, 2600);
+    }
+
+    samples[i] += value * level(t);
+  }
+}
+
+/** A burst of noise through a band that slides from `from` Hz to `to` Hz. */
+function whoosh(samples, random, { from, to, slide, level }) {
+  const band = createFilter('bandpass', 1.3);
+
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / RATE;
+    const frequency = to + (from - to) * Math.exp(-t / slide);
+    samples[i] += band(random() * 2 - 1, frequency) * level(t);
+  }
+}
+
+/** 1 until `from` seconds, then smoothly down to 0 at `to`: no click at the end of a sound. */
+function fadeOut(t, from, to) {
+  if (t <= from) {
+    return 1;
+  }
+
+  return t >= to ? 0 : 0.5 + 0.5 * Math.cos((Math.PI * (t - from)) / (to - from));
+}
+
+/** Switching on: a hiss that drops as the tone climbs, overshoots and settles into the hum. */
+function ignition() {
+  const seconds = 0.7;
+  const samples = new Float64Array(Math.round(seconds * RATE));
+
+  glide(
+    samples,
+    (t) => 1 + 0.25 * Math.exp(-t / 0.12) - 0.95 * Math.exp(-t / 0.04),
+    // Up at once, loud, then down to the level of the hum, which takes over as this fades.
+    (t) =>
+      (1 - Math.exp(-t / 0.008)) * (0.55 + 0.45 * Math.exp(-t / 0.18)) * fadeOut(t, 0.4, seconds),
+  );
+  whoosh(samples, seeded(1), {
+    from: 5200,
+    to: 900,
+    slide: 0.11,
+    level: (t) => 4.5 * (1 - Math.exp(-t / 0.003)) * Math.exp(-t / 0.13),
+  });
+
+  return samples;
+}
+
+/** Switching off: the tone falls away, with a last breath of noise. */
+function powerDown() {
+  const seconds = 0.5;
+  const samples = new Float64Array(Math.round(seconds * RATE));
+
+  glide(
+    samples,
+    (t) => 0.45 + 0.55 * Math.exp(-t / 0.2),
+    (t) => (1 - Math.exp(-t / 0.004)) * Math.exp(-t / 0.2) * fadeOut(t, 0.3, seconds),
+  );
+  whoosh(samples, seeded(2), {
+    from: 2600,
+    to: 300,
+    slide: 0.12,
+    level: (t) => 1.6 * (1 - Math.exp(-t / 0.004)) * Math.exp(-t / 0.12),
+  });
+
+  return samples;
+}
+
+/** Cutting through: a snap of the arc, then sparks. */
+function cut() {
+  const seconds = 0.42;
+  const samples = new Float64Array(Math.round(seconds * RATE));
+  const random = seeded(3);
+  const sharp = createFilter('highpass', 0.7);
+  const soft = createFilter('lowpass', 0.7);
+  let spark = 0;
+  let thump = 0;
+  let arc = 0;
+
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / RATE;
+
+    // Sparks: sudden crackles, many at first and fewer as it dies away, each gone in an instant.
+    if (random() < (40 + 260 * Math.exp(-t / 0.09)) / RATE) {
+      spark = Math.max(spark, 0.4 + 0.6 * random());
+    }
+    spark *= Math.exp(-1 / (0.003 * RATE));
+    const crackle =
+      soft(sharp(random() * 2 - 1, 1800), 6500) * (spark + 0.12) * Math.exp(-t / 0.13);
+
+    // The arc: the hum well above its usual pitch, chopped harshly, for the first instant only.
+    arc += (TAU * HUM_PITCH * 3) / RATE;
+    let buzz = 0;
+    for (let k = 1; k <= 24; k += 2) {
+      buzz += Math.sin(k * arc) / k;
+    }
+    const chopped = buzz * (Math.sin(TAU * 61 * t) > 0 ? 1 : 0.25) * Math.exp(-t / 0.055);
+
+    // And something giving way underneath.
+    thump += (TAU * (60 + 100 * Math.exp(-t / 0.03))) / RATE;
+    const knock = Math.sin(thump) * Math.exp(-t / 0.045);
+
+    samples[i] =
+      (crackle * 1.6 + chopped * 0.8 + knock * 0.45) *
+      (1 - Math.exp(-t / 0.001)) *
+      fadeOut(t, 0.3, seconds);
+  }
+
+  return samples;
+}
+
+/** Bring the loudest moment to `PEAK_DB`. */
+function levelled(samples) {
+  let peak = 0;
+
+  for (const value of samples) {
+    peak = Math.max(peak, Math.abs(value));
+  }
+
+  const gain = 10 ** (PEAK_DB / 20) / peak;
+
+  return samples.map((value) => value * gain);
+}
+
+/** Mono, 16-bit, like the other recordings: every browser decodes it, with no encoder delay. */
+function wav(samples) {
+  const data = Buffer.alloc(44 + samples.length * 2);
+  data.write('RIFF', 0);
+  data.writeUInt32LE(36 + samples.length * 2, 4);
+  data.write('WAVEfmt ', 8);
+  data.writeUInt32LE(16, 16);
+  data.writeUInt16LE(1, 20);
+  data.writeUInt16LE(1, 22);
+  data.writeUInt32LE(RATE, 24);
+  data.writeUInt32LE(RATE * 2, 28);
+  data.writeUInt16LE(2, 32);
+  data.writeUInt16LE(16, 34);
+  data.write('data', 36);
+  data.writeUInt32LE(samples.length * 2, 40);
+  samples.forEach((value, index) => {
+    data.writeInt16LE(Math.round(Math.max(-1, Math.min(1, value)) * 32767), 44 + index * 2);
+  });
+
+  return data;
+}
+
+mkdirSync(OUT, { recursive: true });
+
+for (const [name, make] of [
+  ['laser-hum', hum],
+  ['laser-on', ignition],
+  ['laser-off', powerDown],
+  ['laser-cut', cut],
+]) {
+  const samples = levelled(make());
+  writeFileSync(`${OUT}${name}.wav`, wav(samples));
+  console.log(`${name}.wav  ${(samples.length / RATE).toFixed(2)} s`);
+}

@@ -17,15 +17,20 @@ export const KEY_BINDINGS = {
   strafeLeft: ['KeyQ'],
   strafeRight: ['KeyE'],
   jump: ['Space'],
+  /** Switches the laser on, and off again. */
+  laser: ['KeyF'],
 } as const;
 
 const BOUND_CODES: ReadonlySet<string> = new Set(Object.values(KEY_BINDINGS).flat());
 const JUMP_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.jump);
+const LASER_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.laser);
 
 export interface KeyboardState {
   pressed: ReadonlySet<string>;
   /** A jump press waits here until a physics step reads it, so a frame with no step can't drop it. */
   jumpQueued: boolean;
+  /** Whether the laser key has been pressed an odd number of times since a step last read it. */
+  laserQueued: boolean;
 }
 
 /** The parts of a `KeyboardEvent` the game looks at. */
@@ -37,7 +42,11 @@ export interface KeyPress {
   altKey: boolean;
 }
 
-export const INITIAL_KEYBOARD: KeyboardState = { pressed: new Set(), jumpQueued: false };
+export const INITIAL_KEYBOARD: KeyboardState = {
+  pressed: new Set(),
+  jumpQueued: false,
+  laserQueued: false,
+};
 
 /**
  * Whether the game claims this key press: a bound key with no modifier. Claimed presses get
@@ -57,6 +66,9 @@ export function keyDown(state: KeyboardState, press: KeyPress): KeyboardState {
     pressed: new Set(state.pressed).add(press.code),
     // Auto-repeat of a held Space is not a new jump.
     jumpQueued: state.jumpQueued || (JUMP_CODES.has(press.code) && !press.repeat),
+    // Nor is a held laser key a second press. Two presses before a step reads them cancel out:
+    // on and straight off again.
+    laserQueued: state.laserQueued !== (LASER_CODES.has(press.code) && !press.repeat),
   };
 }
 
@@ -88,5 +100,16 @@ export function readIntent(state: KeyboardState): {
       jump: state.jumpQueued,
     },
     state: state.jumpQueued ? { ...state, jumpQueued: false } : state,
+  };
+}
+
+/**
+ * Whether the laser key was pressed since the last step, and the state after it (the press is
+ * consumed). The weapon decides what a press means (`switchLaser`, `lib/laser.ts`).
+ */
+export function readLaserKey(state: KeyboardState): { toggled: boolean; state: KeyboardState } {
+  return {
+    toggled: state.laserQueued,
+    state: state.laserQueued ? { ...state, laserQueued: false } : state,
   };
 }

@@ -1,0 +1,428 @@
+import { describe, expect, it } from 'vitest';
+import {
+  addFragments,
+  bodiesAfterCut,
+  burnFragment,
+  type CutPiece,
+  type CutSolid,
+  fadeOf,
+  type Fragment,
+  type Fragments,
+  FRAGMENTS,
+  type FragmentSpec,
+  type HalfSpace,
+  NO_FRAGMENTS,
+  removeFragment,
+  type SolidShape,
+  stepFragments,
+} from '@/modules/game/lib/fragments';
+import type { Colliders, Vec3 } from '@/modules/game/lib/level';
+import { add, dot, type Quat, rotate, sub, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
+
+const DT = 1 / 60;
+const open: Colliders = { halfExtent: 30, blocks: [] };
+
+const vec = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
+
+/** A box-shaped solid about its own middle: its corners, and the middle of each face. */
+function boxShape(width: number, height: number, depth: number): SolidShape {
+  const [x, y, z] = [width / 2, height / 2, depth / 2];
+  const points: number[] = [];
+
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        points.push(sx * x, sy * y, sz * z);
+      }
+    }
+  }
+
+  return { points, min: vec(-x, -y, -z), max: vec(x, y, z), volume: width * height * depth };
+}
+
+function piece(at: Vec3, shape: SolidShape, more: Partial<FragmentSpec> = {}): FragmentSpec {
+  return {
+    position: at,
+    orientation: UNTURNED,
+    velocity: ZERO,
+    spin: ZERO,
+    shape: { ...shape, cuts: [] },
+    ...more,
+  };
+}
+
+function withPieces(...specs: FragmentSpec[]): Fragments {
+  return addFragments(NO_FRAGMENTS, specs).state;
+}
+
+function run(state: Fragments, seconds: number, level: Colliders = open): Fragments {
+  let next = state;
+
+  for (let i = 0; i < Math.round(seconds / DT); i++) {
+    next = stepFragments(next, level, DT);
+  }
+
+  return next;
+}
+
+/** Where the piece's surface points are in the world. */
+function worldPoints(fragment: Fragment): Vec3[] {
+  const { points } = fragment.shape;
+  const found: Vec3[] = [];
+
+  for (let i = 0; i < points.length; i += 3) {
+    found.push(
+      add(
+        fragment.position,
+        rotate(fragment.orientation, vec(points[i], points[i + 1], points[i + 2])),
+      ),
+    );
+  }
+
+  return found;
+}
+
+const lowest = (fragment: Fragment) => Math.min(...worldPoints(fragment).map((p) => p.y));
+
+/** Turned by `angle` about an axis. */
+function turned(axis: Vec3, angle: number): Quat {
+  const s = Math.sin(angle / 2);
+
+  return { x: axis.x * s, y: axis.y * s, z: axis.z * s, w: Math.cos(angle / 2) };
+}
+
+/**
+ * A unit cube standing on the floor, cut through its middle by a plane tilted `slant` radians
+ * from level: the two pieces, as the cut leaves them, at rest.
+ */
+function cutCube(slant: number): FragmentSpec[] {
+  const normal = vec(Math.sin(slant), Math.cos(slant), 0);
+  const middle = vec(0, 0.5, 0);
+  const corners: Vec3[] = [];
+
+  for (const x of [-0.5, 0.5]) {
+    for (const y of [0, 1]) {
+      for (const z of [-0.5, 0.5]) {
+        corners.push(vec(x, y, z));
+      }
+    }
+  }
+
+  const height = (p: Vec3) => dot(normal, sub(p, middle));
+  // Where the plane crosses the cube's edges: corners that differ along one axis only.
+  const crossings: Vec3[] = [];
+  for (const a of corners) {
+    for (const b of corners) {
+      const apart = Number(a.x !== b.x) + Number(a.y !== b.y) + Number(a.z !== b.z);
+      if (apart === 1 && height(a) < 0 && height(b) > 0) {
+        const t = height(a) / (height(a) - height(b));
+        crossings.push(add(a, sub(b, a), t));
+      }
+    }
+  }
+
+  return ([1, -1] as const).map((side) => {
+    const own = [...corners.filter((corner) => height(corner) * side > 0), ...crossings];
+    const center = own.reduce((sum, p) => add(sum, p, 1 / own.length), ZERO);
+    const local = own.map((p) => sub(p, center));
+    const face: HalfSpace = {
+      normal: vec(-side * normal.x, -side * normal.y, 0),
+      offset: -side * dot(normal, sub(middle, center)),
+    };
+
+    return {
+      position: center,
+      orientation: UNTURNED,
+      velocity: ZERO,
+      spin: ZERO,
+      shape: {
+        points: local.flatMap((p) => [p.x, p.y, p.z]),
+        min: vec(
+          Math.min(...local.map((p) => p.x)),
+          Math.min(...local.map((p) => p.y)),
+          Math.min(...local.map((p) => p.z)),
+        ),
+        max: vec(
+          Math.max(...local.map((p) => p.x)),
+          Math.max(...local.map((p) => p.y)),
+          Math.max(...local.map((p) => p.z)),
+        ),
+        volume: 0.5,
+        cuts: [face],
+      },
+    };
+  });
+}
+
+describe('stepFragments', () => {
+  it('lets a piece fall', () => {
+    const [body] = run(withPieces(piece(vec(0, 5, 0), boxShape(1, 1, 1))), 0.2).bodies;
+
+    expect(body.velocity.y).toBeCloseTo(-FRAGMENTS.gravity * 0.2, 1);
+    expect(body.position.y).toBeLessThan(5);
+    expect(body.position.x).toBe(0);
+  });
+
+  it('lands a piece on the floor, where it comes to rest and falls asleep', () => {
+    const [body] = run(withPieces(piece(vec(0, 2, 0), boxShape(1, 0.6, 0.8))), 3).bodies;
+
+    expect(body.asleep).toBe(true);
+    expect(lowest(body)).toBeCloseTo(0, 1);
+    expect(body.position.y).toBeCloseTo(0.3, 1);
+    expect(body.velocity).toEqual(ZERO);
+  });
+
+  it('never bounces a piece higher than it fell from', () => {
+    let state = withPieces(piece(vec(0, 2, 0), boxShape(0.6, 0.6, 0.6)));
+    let landed = false;
+    let highestSince = 0;
+
+    for (let i = 0; i < 240; i++) {
+      state = stepFragments(state, open, DT);
+      const [body] = state.bodies;
+      landed ||= lowest(body) < 0.02;
+      if (landed) {
+        highestSince = Math.max(highestSince, body.position.y);
+      }
+    }
+
+    expect(landed).toBe(true);
+    expect(highestSince).toBeLessThan(1);
+  });
+
+  it('tips a piece that lands on a corner over onto a face', () => {
+    const tilted = piece(vec(0, 2, 0), boxShape(0.8, 0.5, 0.6), {
+      orientation: turned(vec(Math.SQRT1_2, 0, Math.SQRT1_2), 0.7),
+      spin: vec(1, 0, 2),
+    });
+    const [body] = run(withPieces(tilted), 6).bodies;
+    const onTheFloor = worldPoints(body).filter((p) => Math.abs(p.y) < 0.03);
+
+    expect(body.asleep).toBe(true);
+    // A whole face down, not balanced on an edge.
+    expect(onTheFloor.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('lands a piece on top of a block', () => {
+    const level: Colliders = {
+      halfExtent: 30,
+      blocks: [{ min: vec(-2, 0, -2), max: vec(2, 1, 2) }],
+    };
+    const [body] = run(withPieces(piece(vec(0, 3, 0), boxShape(0.6, 0.4, 0.6))), 3, level).bodies;
+
+    expect(body.asleep).toBe(true);
+    expect(lowest(body)).toBeCloseTo(1, 1);
+  });
+
+  it('stops a piece at the side of a block', () => {
+    const level: Colliders = {
+      halfExtent: 30,
+      blocks: [{ min: vec(3, 0, -3), max: vec(5, 4, 3) }],
+    };
+    const thrown = piece(vec(0, 0.4, 0), boxShape(0.6, 0.6, 0.6), { velocity: vec(10, 2, 0) });
+    let state = withPieces(thrown);
+
+    for (let i = 0; i < 180; i++) {
+      state = stepFragments(state, level, DT);
+      const furthest = Math.max(...worldPoints(state.bodies[0]).map((p) => p.x));
+      expect(furthest).toBeLessThan(3.15);
+    }
+  });
+
+  it('keeps pieces on the map', () => {
+    const level: Colliders = { halfExtent: 4, blocks: [] };
+    const thrown = piece(vec(0, 0.5, 0), boxShape(0.5, 0.5, 0.5), { velocity: vec(15, 3, -12) });
+    const [body] = run(withPieces(thrown), 4, level).bodies;
+
+    expect(Math.abs(body.position.x)).toBeLessThan(4);
+    expect(Math.abs(body.position.z)).toBeLessThan(4);
+  });
+
+  it('leaves the top of a level cut sitting on the half under it', () => {
+    const rested = run(withPieces(...cutCube(0)), 3);
+    const [top, bottom] = rested.bodies;
+
+    expect(top.asleep && bottom.asleep).toBe(true);
+    expect(top.position.y).toBeCloseTo(0.75, 1);
+    expect(bottom.position.y).toBeCloseTo(0.25, 1);
+  });
+
+  it('slides the top of a slanted cut off the half under it', () => {
+    const [top] = run(withPieces(...cutCube(0.5)), 3).bodies;
+
+    // It went down the slope (the normal leans toward +x, so the slope runs down toward -x…
+    // whichever way, it is no longer on top) and ended up on the floor.
+    expect(Math.abs(top.position.x)).toBeGreaterThan(0.3);
+    expect(top.position.y).toBeLessThan(0.6);
+  });
+
+  it('wakes a sleeping piece when what it lay on is taken away', () => {
+    const rested = run(withPieces(...cutCube(0)), 3);
+    const [top, bottom] = rested.bodies;
+    const fallen = run(removeFragment(rested, bottom.id), 2);
+
+    expect(top.asleep).toBe(true);
+    expect(fallen.bodies).toHaveLength(1);
+    expect(fallen.bodies[0].position.y).toBeCloseTo(0.25, 1);
+  });
+
+  it('wakes a sleeping piece that is hit hard', () => {
+    const rested = run(withPieces(piece(vec(0, 0.3, 0), boxShape(0.6, 0.6, 0.6))), 2);
+    expect(rested.bodies[0].asleep).toBe(true);
+
+    const thrown = piece(vec(-2, 0.35, 0), boxShape(0.6, 0.6, 0.6), { velocity: vec(8, 0, 0) });
+    const struck = run(addFragments(rested, [thrown]).state, 0.6);
+
+    expect(struck.bodies[0].position.x).toBeGreaterThan(0.05);
+  });
+
+  it('takes a piece away at the end of its life, shrinking it first', () => {
+    const [fresh] = withPieces(piece(vec(0, 0.3, 0), boxShape(0.5, 0.5, 0.5))).bodies;
+    const old = run({ bodies: [fresh], nextId: 2 }, FRAGMENTS.lifetime - FRAGMENTS.fadeTime / 2);
+
+    expect(fadeOf(fresh)).toBe(1);
+    expect(fadeOf(old.bodies[0])).toBeCloseTo(0.5, 1);
+    expect(run(old, FRAGMENTS.fadeTime).bodies).toHaveLength(0);
+  });
+
+  it('returns the same state when there are no pieces, and never changes what it is given', () => {
+    expect(stepFragments(NO_FRAGMENTS, open, DT)).toBe(NO_FRAGMENTS);
+
+    const state = withPieces(piece(vec(0, 2, 0), boxShape(1, 1, 1)));
+    const before = structuredClone(state);
+    stepFragments(state, open, DT);
+
+    expect(state).toEqual(before);
+  });
+});
+
+describe('addFragments', () => {
+  it('gives each piece an id, in order', () => {
+    const first = addFragments(NO_FRAGMENTS, [piece(ZERO, boxShape(1, 1, 1))]);
+    const second = addFragments(first.state, [
+      piece(ZERO, boxShape(1, 1, 1)),
+      piece(ZERO, boxShape(1, 1, 1)),
+    ]);
+
+    expect(first.ids).toEqual([1]);
+    expect(second.ids).toEqual([2, 3]);
+    expect(second.state.bodies.map((body) => body.id)).toEqual([1, 2, 3]);
+  });
+
+  it('starts fading the oldest pieces once there are too many', () => {
+    const many = Array.from({ length: FRAGMENTS.limit }, (_, index) =>
+      piece(vec(index * 2 - 30, 0.25, 0), boxShape(0.5, 0.5, 0.5)),
+    );
+    const full = run(withPieces(...many), 1);
+    const over = addFragments(full, [
+      piece(vec(0, 0.25, 5), boxShape(0.5, 0.5, 0.5)),
+      piece(vec(0, 0.25, 8), boxShape(0.5, 0.5, 0.5)),
+    ]).state;
+
+    expect(over.bodies.filter((body) => fadeOf(body) < 1 || body.age >= 9)).toHaveLength(2);
+    expect(run(over, FRAGMENTS.fadeTime + DT).bodies).toHaveLength(FRAGMENTS.limit);
+  });
+});
+
+describe('burnFragment', () => {
+  it('shrinks the piece away at once, and leaves the others be', () => {
+    const state = run(
+      withPieces(
+        piece(vec(0, 0.25, 0), boxShape(0.5, 0.5, 0.5)),
+        piece(vec(5, 0.25, 0), boxShape(0.5, 0.5, 0.5)),
+      ),
+      1,
+    );
+    const [scrap, other] = state.bodies;
+    const burning = burnFragment(state, scrap.id);
+
+    expect(fadeOf(burning.bodies[0])).toBeLessThanOrEqual(1);
+    expect(burning.bodies[1]).toBe(other);
+    expect(run(burning, FRAGMENTS.fadeTime + DT).bodies.map((body) => body.id)).toEqual([other.id]);
+  });
+
+  it('changes nothing for a piece already going, or one that is not there', () => {
+    const state = withPieces(piece(vec(0, 0.25, 0), boxShape(0.5, 0.5, 0.5)));
+    const burning = burnFragment(state, state.bodies[0].id);
+
+    expect(burnFragment(burning, state.bodies[0].id)).toBe(burning);
+    expect(burnFragment(state, 99)).toBe(state);
+  });
+});
+
+describe('bodiesAfterCut', () => {
+  const solid: CutSolid = {
+    position: vec(10, 0, 5),
+    orientation: UNTURNED,
+    velocity: vec(3, 0, 0),
+    spin: ZERO,
+    cuts: [],
+  };
+  const level = {
+    point: vec(0, 0.5, 0),
+    normal: vec(0, 1, 0),
+    direction: vec(0, 0, -1),
+    sweep: vec(1, 0, 0),
+  };
+  const halves: CutPiece[] = [
+    { side: 1, center: vec(0, 0.75, 0), shape: boxShape(1, 0.5, 1) },
+    { side: -1, center: vec(0, 0.25, 0), shape: boxShape(1, 0.5, 1) },
+  ];
+
+  it('puts each piece where it was in the solid', () => {
+    const [top, bottom] = bodiesAfterCut(solid, level, halves);
+
+    expect(top.position).toEqual(vec(10, 0.75, 5));
+    expect(bottom.position).toEqual(vec(10, 0.25, 5));
+  });
+
+  it('keeps the solid’s motion, and parts the pieces along the cut’s normal', () => {
+    const [top, bottom] = bodiesAfterCut(solid, level, halves);
+
+    expect(top.velocity.y).toBeCloseTo(FRAGMENTS.partSpeed);
+    expect(bottom.velocity.y).toBeCloseTo(-FRAGMENTS.partSpeed);
+    // Carried along with the solid and the beam's sweep, and shoved down the beam.
+    expect(top.velocity.x).toBeCloseTo(3 + FRAGMENTS.sweepSpeed);
+    expect(top.velocity.z).toBeCloseTo(-FRAGMENTS.shoveSpeed);
+  });
+
+  it('gives a part of a spinning solid the speed it had there', () => {
+    const spinning: CutSolid = { ...solid, velocity: ZERO, spin: vec(0, 0, 2) };
+    const still = { ...level, sweep: ZERO, direction: ZERO };
+    const [top] = bodiesAfterCut(spinning, still, halves);
+
+    // Spinning about z, a point 0.75 up moves toward -x at 1.5.
+    expect(top.velocity.x).toBeCloseTo(-1.5);
+  });
+
+  it('gives each piece the cut as a flat face, about its own middle', () => {
+    const [top, bottom] = bodiesAfterCut(solid, level, halves);
+
+    // The top's lowest point is its cut face: 0.25 below its middle.
+    expect(top.shape.cuts).toEqual([{ normal: vec(-0, -1, -0), offset: 0.25 }]);
+    expect(bottom.shape.cuts).toEqual([{ normal: vec(0, 1, 0), offset: 0.25 }]);
+  });
+
+  it('carries the solid’s earlier cuts over to its pieces', () => {
+    const earlier: HalfSpace = { normal: vec(1, 0, 0), offset: 0.2 };
+    const [top] = bodiesAfterCut({ ...solid, cuts: [earlier] }, level, [
+      { ...halves[0], center: vec(0.1, 0.75, 0) },
+    ]);
+
+    expect(top.shape.cuts[0].normal).toEqual(vec(1, 0, 0));
+    expect(top.shape.cuts[0].offset).toBeCloseTo(0.1);
+    expect(top.shape.cuts).toHaveLength(2);
+  });
+
+  it('turns everything with the solid', () => {
+    // A quarter turn about y: the solid's x is the world's -z.
+    const quarter = turned(vec(0, 1, 0), Math.PI / 2);
+    const [top] = bodiesAfterCut({ ...solid, orientation: quarter, velocity: ZERO }, level, [
+      { ...halves[0], center: vec(1, 0.75, 0) },
+    ]);
+
+    expect(top.position.x).toBeCloseTo(10);
+    expect(top.position.z).toBeCloseTo(4);
+    expect(top.velocity.z).toBeCloseTo(-FRAGMENTS.sweepSpeed);
+  });
+});

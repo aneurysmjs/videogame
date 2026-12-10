@@ -135,7 +135,7 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
       <div
         ref={containerRef}
         role="application"
-        aria-label="Game. W and S walk, A and D turn, Q and E strafe, Space jumps, click to shoot the red robots, and dodge their bolts. Your drones shoot robots that come close. Move the mouse to look around; rest it near the left or right edge to keep turning. Escape pauses."
+        aria-label="Game. W and S walk, A and D turn, Q and E strafe, Space jumps, click to shoot the red robots, and dodge their bolts. F switches the laser on and off, and the right mouse button fires it while held: sweep it across a robot to cut it in two. Your drones shoot robots that come close. Move the mouse to look around; rest it near the left or right edge to keep turning. Escape pauses."
         tabIndex={exited ? -1 : 0}
         className="absolute inset-0 cursor-crosshair touch-none outline-none select-none"
         onFocus={() => setFocused(true)}

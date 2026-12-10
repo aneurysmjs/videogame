@@ -1,18 +1,36 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSoundPlayer, type SoundPlayer } from '@/modules/game/engine/sound';
-import { type SoundCue, SOUNDS } from '@/modules/game/lib/sound';
+import { type LoopTone, type SoundCue, SOUNDS } from '@/modules/game/lib/sound';
 
 // Which sound, how loud and where is decided in lib/sound.ts and tested there. This covers the
 // wiring to Web Audio, with a stand-in for the browser's audio: nothing plays until the user does
 // something, a cue becomes a source with its volume and place, and dispose lets go of it all.
 
 const SHOT: SoundCue = { name: 'playerShot', volume: 0.5, pan: -0.25 };
+const HUMMING: LoopTone = { volume: 0.25, pan: 0, rate: 1 };
+/** Every one-shot, and the laser's hum. */
+const RECORDINGS = Object.keys(SOUNDS).length + 1;
+
+/** A volume, a side or a pitch. Eased changes land at once here: there is no time to pass. */
+function param(initial: number) {
+  const value = {
+    value: initial,
+    setTargetAtTime: vi.fn<(target: number, at: number, ease: number) => void>((target) => {
+      value.value = target;
+    }),
+    cancelScheduledValues: vi.fn<(at: number) => void>(),
+  };
+
+  return value;
+}
 
 interface FakeSource {
   buffer: unknown;
-  playbackRate: { value: number };
-  volume?: { value: number };
-  pan?: { value: number };
+  loop: boolean;
+  playbackRate: ReturnType<typeof param>;
+  stop: ReturnType<typeof vi.fn<(at?: number) => void>>;
+  volume?: ReturnType<typeof param>;
+  pan?: ReturnType<typeof param>;
 }
 
 function fakeAudio() {
@@ -24,19 +42,22 @@ function fakeAudio() {
 
   const context = {
     state: 'suspended',
+    currentTime: 0,
     destination: node(),
-    createGain: () => ({ ...node(), gain: { value: 1 } }),
+    createGain: () => ({ ...node(), gain: param(1) }),
     createDynamicsCompressor: node,
-    createStereoPanner: () => ({ ...node(), pan: { value: 0 } }),
+    createStereoPanner: () => ({ ...node(), pan: param(0) }),
     createBufferSource() {
       const source = {
         buffer: null as unknown,
-        playbackRate: { value: 1 },
+        loop: false,
+        playbackRate: param(1),
+        stop: vi.fn<(at?: number) => void>(),
         // Follow the chain the player builds: source → gain → panner.
         connect(gain: ReturnType<typeof context.createGain>) {
           Object.assign(source, { volume: gain.gain });
           gain.connect.mockImplementation((panner) => {
-            Object.assign(source, { pan: (panner as { pan: { value: number } }).pan });
+            Object.assign(source, { pan: (panner as { pan: ReturnType<typeof param> }).pan });
           });
         },
         disconnect: vi.fn<() => void>(),
@@ -68,7 +89,7 @@ describe('createSoundPlayer', () => {
 
   const loaded = (context: ReturnType<typeof fakeAudio>['context']) =>
     vi.waitFor(async () => {
-      expect(context.decodeAudioData).toHaveBeenCalledTimes(Object.keys(SOUNDS).length);
+      expect(context.decodeAudioData).toHaveBeenCalledTimes(RECORDINGS);
       await Promise.all(context.decodeAudioData.mock.results.map((result) => result.value));
     });
 
@@ -230,15 +251,93 @@ describe('createSoundPlayer', () => {
     context.state = 'running';
     player = createSoundPlayer(target);
     await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
-    await vi.waitFor(() =>
-      expect(context.decodeAudioData).toHaveBeenCalledTimes(Object.keys(SOUNDS).length - 1),
-    );
+    await vi.waitFor(() => expect(context.decodeAudioData).toHaveBeenCalledTimes(RECORDINGS - 1));
     await Promise.all(context.decodeAudioData.mock.results.map((result) => result.value));
 
     player.play({ name: 'jump', volume: 1, pan: 0 });
     expect(started).toHaveLength(0);
 
     player.play(SHOT);
+    expect(started).toHaveLength(1);
+  });
+
+  it('starts a loop from silence and brings it to its tone', async () => {
+    const { context, started } = browser();
+    context.state = 'running';
+    player = createSoundPlayer(target);
+    await loaded(context);
+
+    player.loop('laserHum', { volume: 0.4, pan: 0.2, rate: 1.1 });
+
+    expect(started).toHaveLength(1);
+    expect(started[0].loop).toBe(true);
+    // Eased in, not switched on: the first thing it is given is silence.
+    expect(started[0].volume?.setTargetAtTime).toHaveBeenCalledTimes(1);
+    expect(started[0].volume?.value).toBe(0.4);
+    expect(started[0].pan?.value).toBe(0.2);
+    expect(started[0].playbackRate.value).toBe(1.1);
+  });
+
+  it('keeps the one loop going however often it is told, and follows the tone', async () => {
+    const { context, started } = browser();
+    context.state = 'running';
+    player = createSoundPlayer(target);
+    await loaded(context);
+
+    player.loop('laserHum', HUMMING);
+    player.loop('laserHum', HUMMING);
+    player.loop('laserHum', { volume: 0.5, pan: 0, rate: 1.3 });
+
+    expect(started).toHaveLength(1);
+    expect(started[0].volume?.value).toBe(0.5);
+    expect(started[0].playbackRate.value).toBe(1.3);
+    expect(started[0].stop).not.toHaveBeenCalled();
+  });
+
+  it('fades a loop out when told to stop, and starts a new one next time', async () => {
+    const { context, started } = browser();
+    context.state = 'running';
+    player = createSoundPlayer(target);
+    await loaded(context);
+
+    player.loop('laserHum', HUMMING);
+    player.loop('laserHum', null);
+
+    expect(started[0].volume?.value).toBe(0);
+    expect(started[0].stop).toHaveBeenCalledTimes(1);
+    // Stopping what isn't playing is nothing.
+    expect(() => player?.loop('laserHum', null)).not.toThrow();
+    expect(started[0].stop).toHaveBeenCalledTimes(1);
+
+    player.loop('laserHum', HUMMING);
+    expect(started).toHaveLength(2);
+  });
+
+  it('hushes every loop, until the next one is asked for', async () => {
+    const { context, started } = browser();
+    context.state = 'running';
+    player = createSoundPlayer(target);
+    await loaded(context);
+
+    player.loop('laserHum', HUMMING);
+    player.hush();
+    expect(started[0].stop).toHaveBeenCalledTimes(1);
+
+    player.loop('laserHum', HUMMING);
+    expect(started).toHaveLength(2);
+  });
+
+  it('does not start a loop before the audio is on', async () => {
+    const { context, started } = browser();
+    player = createSoundPlayer(target);
+    await loaded(context);
+
+    player.loop('laserHum', HUMMING);
+    expect(started).toHaveLength(0);
+
+    // Asked again once it is running, as the game does every step, it starts.
+    context.state = 'running';
+    player.loop('laserHum', HUMMING);
     expect(started).toHaveLength(1);
   });
 

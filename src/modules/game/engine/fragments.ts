@@ -1,0 +1,386 @@
+import * as THREE from 'three';
+import { measureGeometry, sliceGeometry } from '@/modules/game/engine/geometrySlicer';
+import {
+  type CutPiece,
+  fadeOf,
+  type Fragment,
+  type Fragments,
+  FRAGMENTS,
+  type SolidShape,
+} from '@/modules/game/lib/fragments';
+import type { Vec3 } from '@/modules/game/lib/level';
+import type { Quat } from '@/modules/game/lib/vec3';
+
+/**
+ * The three.js side of cutting things up: `sliceSolid` cuts what is on screen into pieces, and
+ * `createFragmentView` draws each piece where its rigid body (`lib/fragments.ts`) says it is.
+ * Enemies and the pieces of earlier cuts are cut the same way: both are a `Sliceable`.
+ */
+
+/** One closed solid of something that can be cut, and what the outside of its pieces is drawn with. */
+export interface SolidPart {
+  mesh: THREE.Mesh;
+  surface: THREE.Material;
+}
+
+/**
+ * Something a laser can cut: closed solids hanging from one object. The object's place and turn
+ * in the world are the frame cuts are made in.
+ */
+export interface Sliceable {
+  root: THREE.Object3D;
+  parts: readonly SolidPart[];
+}
+
+/** One solid of a piece: its geometry, about the piece's centre of mass. */
+export interface PiecePart {
+  geometry: THREE.BufferGeometry;
+  surface: THREE.Material;
+}
+
+/** One side of a cut solid: what the physics needs of it (`CutPiece`), and what to draw. */
+export interface SolidPiece extends CutPiece {
+  parts: PiecePart[];
+}
+
+export interface SlicedSolid {
+  /** The frame the pieces are given in: where the solid's root was, and how it was turned. */
+  position: Vec3;
+  orientation: Quat;
+  /** The piece in front of the plane, then the piece behind it. */
+  pieces: SolidPiece[];
+}
+
+/** Material slots of a piece's geometry: the surface it had, and the faces cuts gave it. */
+const SURFACE_SLOT = 0;
+const CUT_SLOT = 1;
+
+/** The most points a piece touches the world with. */
+const MAX_POINTS = 72;
+/** That many directions, spread evenly: the points furthest out along each are the ones kept. */
+const SPREAD: readonly THREE.Vector3[] = Array.from({ length: MAX_POINTS }, (_, index) => {
+  const y = 1 - (2 * (index + 0.5)) / MAX_POINTS;
+  const ring = Math.sqrt(1 - y * y);
+  const turn = index * Math.PI * (3 - Math.sqrt(5));
+
+  return new THREE.Vector3(ring * Math.cos(turn), y, ring * Math.sin(turn));
+});
+
+const UNSCALED = new THREE.Vector3(1, 1, 1);
+
+function isIdentity(matrix: THREE.Matrix4): boolean {
+  return matrix.elements.every(
+    (value, index) => Math.abs(value - (index % 5 === 0 ? 1 : 0)) < 1e-9,
+  );
+}
+
+/**
+ * A piece's shape for the physics: points on its surface and the box round them. Every corner
+ * of the meshes counts once; with more than `MAX_POINTS` of them, the ones that stick out
+ * furthest, all the way round.
+ */
+function shapeOf(parts: readonly PiecePart[], volume: number): SolidShape {
+  const corners: THREE.Vector3[] = [];
+  const seen = new Set<string>();
+
+  for (const { geometry } of parts) {
+    const position = geometry.getAttribute('position');
+
+    for (let i = 0; i < position.count; i++) {
+      const corner = new THREE.Vector3().fromBufferAttribute(position, i);
+      const key = `${Math.round(corner.x * 1e4)}:${Math.round(corner.y * 1e4)}:${Math.round(corner.z * 1e4)}`;
+
+      if (!seen.has(key)) {
+        seen.add(key);
+        corners.push(corner);
+      }
+    }
+  }
+
+  const kept =
+    corners.length <= MAX_POINTS
+      ? corners
+      : [
+          ...new Set(
+            SPREAD.map((direction) =>
+              corners.reduce((furthest, corner) =>
+                corner.dot(direction) > furthest.dot(direction) ? corner : furthest,
+              ),
+            ),
+          ),
+        ];
+  const box = new THREE.Box3().setFromPoints(corners);
+
+  return {
+    points: kept.flatMap((corner) => [corner.x, corner.y, corner.z]),
+    min: { x: box.min.x, y: box.min.y, z: box.min.z },
+    max: { x: box.max.x, y: box.max.y, z: box.max.z },
+    volume,
+  };
+}
+
+/**
+ * Cut what is on screen: every solid of `solid` along the plane through `cut.point` with normal
+ * `cut.normal`, both in the solid's own frame. Returns the two pieces, each with its meshes and
+ * its shape about its own centre of mass, or `null` when the plane leaves less than `minVolume`
+ * on one side: that is a graze, not a cut.
+ *
+ * The solid itself is left as it was: its geometries are copied, never changed. The pieces'
+ * geometries are new, and whoever takes them (`FragmentView.add`) disposes of them.
+ */
+export function sliceSolid(
+  solid: Sliceable,
+  cut: { point: Vec3; normal: Vec3 },
+  minVolume: number = FRAGMENTS.minVolume,
+): SlicedSolid | null {
+  solid.root.updateWorldMatrix(true, true);
+  const position = new THREE.Vector3();
+  const orientation = new THREE.Quaternion();
+  solid.root.matrixWorld.decompose(position, orientation, new THREE.Vector3());
+  // The frame is where the root is and how it is turned; its scale stays in the geometry.
+  const toFrame = new THREE.Matrix4().compose(position, orientation, UNSCALED).invert();
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(
+    new THREE.Vector3(cut.normal.x, cut.normal.y, cut.normal.z).normalize(),
+    new THREE.Vector3(cut.point.x, cut.point.y, cut.point.z),
+  );
+  const sides: { side: 1 | -1; parts: PiecePart[] }[] = [
+    { side: 1, parts: [] },
+    { side: -1, parts: [] },
+  ];
+  const discard = () => {
+    for (const { geometry } of sides.flatMap((side) => side.parts)) {
+      geometry.dispose();
+    }
+  };
+
+  for (const { mesh, surface } of solid.parts) {
+    const local = new THREE.Matrix4().multiplyMatrices(toFrame, mesh.matrixWorld);
+    const moved = !isIdentity(local);
+    // Drawn with one material, it is all surface, whatever slots its geometry came with (a
+    // cylinder's ends, a box's sides). Drawn with a list, it is a piece of an earlier cut, and
+    // its slots are already the two used here.
+    const whole = !Array.isArray(mesh.material);
+    // A piece of an earlier cut, still in the frame, is cut as it is. Anything else as a copy.
+    const copied = moved || whole;
+    const source = copied ? mesh.geometry.clone() : mesh.geometry;
+
+    if (moved) {
+      source.applyMatrix4(local);
+    }
+    if (whole) {
+      source.clearGroups();
+    }
+
+    const { front, back } = sliceGeometry(source, plane, { capMaterialIndex: CUT_SLOT });
+
+    for (const [side, piece] of [
+      [sides[0], front],
+      [sides[1], back],
+    ] as const) {
+      if (!piece) {
+        continue;
+      }
+
+      // The plane missed this solid: the piece is all of it, as a geometry of its own.
+      const geometry = piece === source && !copied ? piece.clone() : piece;
+
+      // Two materials are drawn through the slots, so a geometry without any gets one.
+      if (geometry.groups.length === 0) {
+        const count = geometry.getIndex()?.count ?? geometry.getAttribute('position').count;
+        geometry.addGroup(0, count, SURFACE_SLOT);
+      }
+
+      side.parts.push({ geometry, surface });
+    }
+
+    if (copied && front !== source && back !== source) {
+      source.dispose();
+    }
+  }
+
+  const pieces: SolidPiece[] = [];
+
+  for (const { side, parts } of sides) {
+    const center = new THREE.Vector3();
+    let volume = 0;
+
+    for (const { geometry } of parts) {
+      const measured = measureGeometry(geometry);
+      volume += measured.volume;
+      center.addScaledVector(measured.center, measured.volume);
+    }
+
+    if (volume < minVolume) {
+      discard();
+      return null;
+    }
+
+    center.divideScalar(volume);
+    for (const { geometry } of parts) {
+      geometry.translate(-center.x, -center.y, -center.z);
+    }
+
+    pieces.push({
+      side,
+      center: { x: center.x, y: center.y, z: center.z },
+      shape: shapeOf(parts, volume),
+      parts,
+    });
+  }
+
+  return {
+    position: { x: position.x, y: position.y, z: position.z },
+    orientation: { x: orientation.x, y: orientation.y, z: orientation.z, w: orientation.w },
+    pieces,
+  };
+}
+
+export interface FragmentView {
+  /**
+   * A piece as something to cut again, put exactly where its body is now (between steps it is
+   * drawn a little behind), or `null` if there is no such piece.
+   */
+  solid(body: Fragment): Sliceable | null;
+  /**
+   * Start drawing piece `id` with these meshes, at `at` until the next `sync`. The view owns the
+   * geometries from here on, and disposes of them when the piece is gone.
+   */
+  add(id: number, parts: readonly PiecePart[], at: { position: Vec3; orientation: Quat }): void;
+  /**
+   * Draw the pieces between the last two physics steps (`alpha` 0 = `previous`, 1 = `current`).
+   * Pieces no longer in `current` are taken away.
+   */
+  sync(previous: Fragments, current: Fragments, alpha: number): void;
+  dispose(): void;
+}
+
+/** A face left by the laser: dark, burnt metal that glows when fresh and cools. */
+const CUT_FACE = {
+  color: '#3a2420',
+  glow: '#ff5a1f',
+  /** How bright a fresh cut glows, and the seconds it takes to go dark. */
+  hot: 2.4,
+  coolTime: 2.5,
+} as const;
+
+interface Entry {
+  root: THREE.Group;
+  parts: SolidPart[];
+  /** Its own, because each piece cools on its own. */
+  cutFace: THREE.MeshStandardMaterial;
+}
+
+/**
+ * Draws the pieces of cut-up solids. One group per piece, keyed by id, holding a mesh for each of
+ * its solids; the bodies (`lib/fragments.ts`) are the only truth for where they are.
+ */
+export function createFragmentView(scene: THREE.Scene): FragmentView {
+  const entries = new Map<number, Entry>();
+  const turn = new THREE.Quaternion();
+
+  /** Put a piece's meshes where its body is: `alpha` of the way from `from` to `body`. */
+  function place(root: THREE.Object3D, from: Fragment, body: Fragment, alpha: number) {
+    root.position.set(
+      from.position.x + (body.position.x - from.position.x) * alpha,
+      from.position.y + (body.position.y - from.position.y) * alpha,
+      from.position.z + (body.position.z - from.position.z) * alpha,
+    );
+    root.quaternion
+      .set(from.orientation.x, from.orientation.y, from.orientation.z, from.orientation.w)
+      .slerp(
+        turn.set(body.orientation.x, body.orientation.y, body.orientation.z, body.orientation.w),
+        alpha,
+      );
+    // At the end of its life it shrinks away.
+    root.scale.setScalar(Math.max(0.001, fadeOf(body)));
+  }
+
+  function remove(id: number) {
+    const entry = entries.get(id);
+
+    if (entry) {
+      scene.remove(entry.root);
+      for (const { mesh } of entry.parts) {
+        mesh.geometry.dispose();
+      }
+      entry.cutFace.dispose();
+      entries.delete(id);
+    }
+  }
+
+  return {
+    solid(body) {
+      const entry = entries.get(body.id);
+
+      if (!entry) {
+        return null;
+      }
+
+      place(entry.root, body, body, 1);
+      entry.root.updateMatrixWorld(true);
+
+      return { root: entry.root, parts: entry.parts };
+    },
+
+    add(id, parts, at) {
+      remove(id);
+
+      const cutFace = new THREE.MeshStandardMaterial({
+        color: CUT_FACE.color,
+        roughness: 0.6,
+        metalness: 0.2,
+        emissive: CUT_FACE.glow,
+        emissiveIntensity: CUT_FACE.hot,
+      });
+      const root = new THREE.Group();
+      root.position.set(at.position.x, at.position.y, at.position.z);
+      root.quaternion.set(at.orientation.x, at.orientation.y, at.orientation.z, at.orientation.w);
+
+      const meshes = parts.map(({ geometry, surface }) => {
+        // In slot order: the surface it had, then the faces cuts gave it.
+        const mesh = new THREE.Mesh(geometry, [surface, cutFace]);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        root.add(mesh);
+
+        return { mesh, surface };
+      });
+
+      scene.add(root);
+      // The beam may look for it before it is next drawn.
+      root.updateMatrixWorld(true);
+      entries.set(id, { root, parts: meshes, cutFace });
+    },
+
+    sync(previous, current, alpha) {
+      const before = new Map(previous.bodies.map((body) => [body.id, body]));
+      const live = new Set<number>();
+
+      for (const body of current.bodies) {
+        const entry = entries.get(body.id);
+
+        if (!entry) {
+          continue;
+        }
+
+        live.add(body.id);
+        place(entry.root, before.get(body.id) ?? body, body, alpha);
+
+        const heat = Math.max(0, 1 - body.age / CUT_FACE.coolTime);
+        entry.cutFace.emissiveIntensity = CUT_FACE.hot * heat * heat;
+      }
+
+      for (const id of entries.keys()) {
+        if (!live.has(id)) {
+          remove(id);
+        }
+      }
+    },
+
+    dispose() {
+      for (const id of entries.keys()) {
+        remove(id);
+      }
+    },
+  };
+}

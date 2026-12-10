@@ -2,33 +2,76 @@ import droneShotUrl from '@/modules/game/assets/sounds/drone-shot.wav?url';
 import enemyDownUrl from '@/modules/game/assets/sounds/enemy-down.wav?url';
 import enemyShotUrl from '@/modules/game/assets/sounds/enemy-shot.wav?url';
 import jumpUrl from '@/modules/game/assets/sounds/jump.wav?url';
+import laserCutUrl from '@/modules/game/assets/sounds/laser-cut.wav?url';
+import laserHumUrl from '@/modules/game/assets/sounds/laser-hum.wav?url';
+import laserOffUrl from '@/modules/game/assets/sounds/laser-off.wav?url';
+import laserOnUrl from '@/modules/game/assets/sounds/laser-on.wav?url';
 import playerDownUrl from '@/modules/game/assets/sounds/player-down.wav?url';
 import playerShotUrl from '@/modules/game/assets/sounds/player-shot.wav?url';
-import { SOUND, type SoundCue, type SoundName, SOUNDS } from '@/modules/game/lib/sound';
+import {
+  type LoopName,
+  type LoopTone,
+  SOUND,
+  type SoundCue,
+  type SoundName,
+  SOUNDS,
+} from '@/modules/game/lib/sound';
 
 export interface SoundPlayer {
   /** Play a sound now. `null` (a sound too far away to hear) plays nothing. */
   play(cue: SoundCue | null): void;
+  /**
+   * Keep a loop sounding like `tone` from now on, or stop it with `null`. Meant to be said every
+   * physics step for as long as the thing lasts: it starts the loop if it isn't going, and
+   * otherwise only eases it toward the new volume, side and pitch.
+   */
+  loop(name: LoopName, tone: LoopTone | null): void;
+  /** Stop every loop (the game is paused). The next `loop` starts it again. */
+  hush(): void;
   dispose(): void;
 }
 
 /** The recording behind each sound. To change a sound, replace its file. */
-const FILES: Record<SoundName, string> = {
+const FILES: Record<SoundName | LoopName, string> = {
   playerShot: playerShotUrl,
   droneShot: droneShotUrl,
   enemyShot: enemyShotUrl,
   enemyDown: enemyDownUrl,
   playerDown: playerDownUrl,
   jump: jumpUrl,
+  laserOn: laserOnUrl,
+  laserOff: laserOffUrl,
+  laserCut: laserCutUrl,
+  laserHum: laserHumUrl,
 };
 
-const SILENT: SoundPlayer = { play() {}, dispose() {} };
+const SILENT: SoundPlayer = { play() {}, loop() {}, hush() {}, dispose() {} };
 
 /**
  * Seconds a sound asked for while the audio is still switching on may wait for it. Longer than
  * that and it would no longer sound like it belongs to what the player did.
  */
 const LATE = 0.25;
+
+/**
+ * How quickly a loop follows what it is told, as time constants in seconds (it gets 63% of the
+ * way in that time). It is told sixty times a second, in steps: eased, the steps can't be heard.
+ */
+const LOOP = {
+  /** Coming in, slowly enough for the sound of switching on to hand over to it. */
+  start: 0.12,
+  /** Changes of volume, side and pitch after that. */
+  follow: 0.06,
+  /** Going out. Short, but not a click. */
+  stop: 0.03,
+} as const;
+
+/** A loop that is playing: its source and the nodes it goes through. */
+interface Voice {
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+  panner: StereoPannerNode;
+}
 
 /**
  * Plays the game's sounds with the Web Audio API. Which sound, how loud and on which side is
@@ -57,10 +100,11 @@ export function createSoundPlayer(
   output.connect(limiter);
   limiter.connect(context.destination);
 
-  const buffers = new Map<SoundName, AudioBuffer>();
+  const buffers = new Map<SoundName | LoopName, AudioBuffer>();
+  const voices = new Map<LoopName, Voice>();
   let disposed = false;
 
-  for (const [name, url] of Object.entries(FILES) as [SoundName, string][]) {
+  for (const [name, url] of Object.entries(FILES) as [SoundName | LoopName, string][]) {
     fetch(url)
       .then((response) => {
         if (!response.ok) {
@@ -120,6 +164,50 @@ export function createSoundPlayer(
     source.start();
   }
 
+  function startLoop(name: LoopName, buffer: AudioBuffer): Voice {
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const gain = context.createGain();
+    // From silence: it is eased up to its volume by whoever started it.
+    gain.gain.value = 0;
+    const panner = context.createStereoPanner();
+
+    source.connect(gain);
+    gain.connect(panner);
+    panner.connect(output);
+    source.addEventListener(
+      'ended',
+      () => {
+        source.disconnect();
+        gain.disconnect();
+        panner.disconnect();
+      },
+      { once: true },
+    );
+    source.start();
+
+    const voice = { source, gain, panner };
+    voices.set(name, voice);
+
+    return voice;
+  }
+
+  function stopLoop(name: LoopName) {
+    const voice = voices.get(name);
+
+    if (!voice) {
+      return;
+    }
+
+    voices.delete(name);
+    const now = context.currentTime;
+    voice.gain.gain.cancelScheduledValues(now);
+    voice.gain.gain.setTargetAtTime(0, now, LOOP.stop);
+    // Once it can no longer be heard.
+    voice.source.stop(now + LOOP.stop * 8);
+  }
+
   target.addEventListener('pointerdown', unlock);
   target.addEventListener('keydown', unlock);
 
@@ -152,11 +240,36 @@ export function createSoundPlayer(
       });
     },
 
+    loop(name, tone) {
+      const buffer = buffers.get(name);
+
+      // Not while the audio is off, either: started now, it would be heard from the middle on.
+      if (!tone || !buffer || disposed || context.state !== 'running') {
+        stopLoop(name);
+        return;
+      }
+
+      const playing = voices.get(name);
+      const voice = playing ?? startLoop(name, buffer);
+      const ease = playing ? LOOP.follow : LOOP.start;
+      const now = context.currentTime;
+      voice.gain.gain.setTargetAtTime(tone.volume, now, ease);
+      voice.panner.pan.setTargetAtTime(tone.pan, now, LOOP.follow);
+      voice.source.playbackRate.setTargetAtTime(tone.rate, now, LOOP.follow);
+    },
+
+    hush() {
+      for (const name of voices.keys()) {
+        stopLoop(name);
+      }
+    },
+
     dispose() {
       disposed = true;
       target.removeEventListener('pointerdown', unlock);
       target.removeEventListener('keydown', unlock);
       buffers.clear();
+      voices.clear();
       // Closing stops whatever is still playing and frees the audio device.
       void context.close().catch(() => {});
     },

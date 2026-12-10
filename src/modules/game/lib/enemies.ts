@@ -58,6 +58,11 @@ export interface Enemy {
   hurt: number;
   /** Seconds since it went down, or `null` while it is up. */
   downFor: number | null;
+  /**
+   * A laser cut it down: its pieces lie where it stood (`lib/fragments.ts`), so there is no body
+   * left to draw until it comes back.
+   */
+  sliced: boolean;
   /** Seconds since it (re)appeared, so the engine can pop it in. */
   age: number;
 }
@@ -225,6 +230,7 @@ function spawnEnemy(spawn: EnemySpawn, id: number, tuning: EnemyTuning): Enemy {
     windup: null,
     hurt: 0,
     downFor: null,
+    sliced: false,
     age: 0,
   };
 }
@@ -696,6 +702,28 @@ export function hitEnemies(
   });
 
   return { enemies: next, downed };
+}
+
+/**
+ * Cut these enemies down (by id): a laser went through them. Whatever health they had, they are
+ * down at once, and marked `sliced`, so the engine draws their pieces rather than a body. Those
+ * already down are left alone. Returns how many went down, for the score.
+ */
+export function sliceEnemies(
+  enemies: Enemy[],
+  ids: readonly number[],
+): { enemies: Enemy[]; downed: number } {
+  let downed = 0;
+  const next = enemies.map((enemy) => {
+    if (!isUp(enemy) || !ids.includes(enemy.id)) {
+      return enemy;
+    }
+
+    downed += 1;
+    return { ...enemy, health: 0, downFor: 0, windup: null, sliced: true };
+  });
+
+  return downed === 0 ? { enemies, downed } : { enemies: next, downed };
 }
 
 /** The enemies that went down between `before` and `after`: the same enemies, a step apart. */

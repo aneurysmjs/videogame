@@ -1,6 +1,11 @@
 # Sounds
 
-Every recording here is released under
+Two kinds of files live here: recordings taken from elsewhere, and the laser's sounds, which were
+made for this game.
+
+## Recordings
+
+Every recording in this table is released under
 [Creative Commons Zero (CC0)](https://creativecommons.org/publicdomain/zero/1.0/): free for any
 use, no credit required. Where each came from:
 
@@ -16,6 +21,28 @@ use, no credit required. Where each came from:
 Each was converted to mono 16-bit WAV (every browser decodes it, with no encoder delay), cut to
 one sound, trimmed of the silence in front so it starts the instant it is played, faded out at the
 end, and brought to the same peak level (-1 dB).
+
+## The laser's sounds
+
+| File            | Plays when                                                        |
+| --------------- | ----------------------------------------------------------------- |
+| `laser-on.wav`  | the laser is switched on                                          |
+| `laser-hum.wav` | all the while it is on, as a loop, faster and louder as it swings |
+| `laser-off.wav` | the laser is switched off                                         |
+| `laser-cut.wav` | the beam cuts something in two                                    |
+
+These are not recordings. `scripts/make-laser-sounds.mjs` builds them from sine waves and seeded
+noise: a low drone rich in harmonics, a second one a shade sharp, and a thin electric buzz, which
+is the usual recipe for the hum of an energy blade. No sample of anyone else's sound is in them,
+from a film or anywhere else, so there is no license to keep to: they are this project's own.
+
+To change one, change the numbers in the script and run it again from the root of the project
+(`node scripts/make-laser-sounds.mjs`). It writes the same four files, in the same format and at
+the same peak level as the recordings, and the same numbers always give the same bytes. The hum
+is a loop: every frequency in it fits a whole number of times into its two seconds, so keep its
+pitches at multiples of 0.5 Hz or the loop will click where it closes.
+
+## Changing a sound
 
 To change a sound, replace its file and keep the name. Trim any silence at the start first, or the
 sound will lag behind what causes it, and bring its peak to about -1 dB so the volumes in

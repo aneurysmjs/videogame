@@ -1,5 +1,6 @@
 import {
   blurMouse,
+  buttonChanged,
   buttonDown,
   buttonUp,
   type Cursor,
@@ -23,6 +24,8 @@ export interface MouseLook {
   cursor(): Cursor | null;
   /** The trigger for one physics step. Consumes a click, so it is reported once. */
   readTrigger(): Trigger;
+  /** Whether the laser's button (the right one) is down. */
+  laserHeld(): boolean;
   /** Advance time-based aiming (tilt easing, edge turning). Call once per frame. */
   tick(dt: number): void;
   dispose(): void;
@@ -33,8 +36,9 @@ export interface MouseLook {
  * transitions in `lib/mouse.ts`; this only measures the cursor against the game area and holds
  * the latest state.
  *
- * The cursor is never locked, so the mouse is always free to leave the game. While the trigger is
- * held the pointer is *captured* to the game, so letting go outside it still stops firing.
+ * The cursor is never locked, so the mouse is always free to leave the game. While a button is
+ * held the pointer is *captured* to the game, so letting go outside it still stops firing. The
+ * right button fires the laser, so the game's element shows no context menu.
  */
 export function createMouseLook(target: HTMLElement): MouseLook {
   let state: MouseState = INITIAL_MOUSE;
@@ -52,6 +56,11 @@ export function createMouseLook(target: HTMLElement): MouseLook {
   const isFocused = () => document.activeElement === target;
 
   const onPointerMove = (event: PointerEvent) => {
+    // A second button pressed or let go while one is down arrives here, not as a down or an up.
+    if (event.button !== -1) {
+      state = buttonChanged(state, event.button, event.buttons, isFocused());
+    }
+
     state = pointerMove(
       state,
       { movementX: event.movementX, cursor: cursorFrom(event) },
@@ -91,6 +100,11 @@ export function createMouseLook(target: HTMLElement): MouseLook {
     state = blurMouse(state);
   };
 
+  // The right button is the laser's: no menu over the game.
+  const onContextMenu = (event: Event) => {
+    event.preventDefault();
+  };
+
   const onWheel = (event: WheelEvent) => {
     // The wheel zooms the camera, so it must not also scroll the page.
     event.preventDefault();
@@ -104,6 +118,7 @@ export function createMouseLook(target: HTMLElement): MouseLook {
   target.addEventListener('lostpointercapture', onCancel);
   target.addEventListener('pointerleave', onLeave);
   target.addEventListener('blur', onBlur);
+  target.addEventListener('contextmenu', onContextMenu);
   // Not passive, or `preventDefault()` in the handler would be ignored.
   target.addEventListener('wheel', onWheel, { passive: false });
 
@@ -123,6 +138,8 @@ export function createMouseLook(target: HTMLElement): MouseLook {
       return result.trigger;
     },
 
+    laserHeld: () => state.laser,
+
     tick(dt) {
       state = tickMouse(state, dt);
     },
@@ -135,6 +152,7 @@ export function createMouseLook(target: HTMLElement): MouseLook {
       target.removeEventListener('lostpointercapture', onCancel);
       target.removeEventListener('pointerleave', onLeave);
       target.removeEventListener('blur', onBlur);
+      target.removeEventListener('contextmenu', onContextMenu);
       target.removeEventListener('wheel', onWheel);
       state = INITIAL_MOUSE;
     },

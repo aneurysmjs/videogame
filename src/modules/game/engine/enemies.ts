@@ -1,7 +1,13 @@
 import * as THREE from 'three';
+import type { Sliceable, SolidPart } from '@/modules/game/engine/fragments';
 import { ENEMY, type Enemy, type EnemyMood, type EnemyTuning } from '@/modules/game/lib/enemies';
 
 export interface EnemyView {
+  /**
+   * An enemy as something a laser can cut: its meshes, put exactly where it stands now (between
+   * steps it is drawn a little behind). `null` for one that has not been drawn yet.
+   */
+  solid(enemy: Enemy): Sliceable | null;
   /**
    * Draw the enemies between the last two physics steps (`alpha` 0 = `previous`, 1 = `current`),
    * with health bars turned to face `camera`. `frameTime` eases their turning; `tuning` says how
@@ -37,6 +43,8 @@ interface EnemyMesh {
   /** Its own materials, because each enemy flashes and fades on its own. */
   materials: THREE.MeshStandardMaterial[];
   eye: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>;
+  /** Its solids, and what their pieces are drawn with once it is cut up. */
+  parts: SolidPart[];
   bar: THREE.Group;
   fill: THREE.Mesh;
 }
@@ -68,6 +76,11 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
   );
   const barMaterial = new THREE.MeshBasicMaterial({ color: '#1d1f24', depthWrite: false });
   const fillMaterial = new THREE.MeshBasicMaterial({ color: '#ff4f4f', depthWrite: false });
+  // What the pieces of a cut-up enemy are drawn with. Not the enemy's own materials: those fade
+  // and flash with it, and it is back on its feet while its pieces still lie about.
+  const wreckBody = new THREE.MeshStandardMaterial({ color: '#d94c4c', roughness: 0.55 });
+  const wreckHead = new THREE.MeshStandardMaterial({ color: '#a8323a', roughness: 0.4 });
+  const wreckEye = new THREE.MeshStandardMaterial({ color: '#2b2d33', roughness: 0.3 });
 
   const meshes = new Map<number, EnemyMesh>();
 
@@ -111,7 +124,18 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
 
     scene.add(root, bar);
 
-    return { root, materials: [bodyMaterial, headMaterial], eye, bar, fill };
+    return {
+      root,
+      materials: [bodyMaterial, headMaterial],
+      eye,
+      parts: [
+        { mesh: body, surface: wreckBody },
+        { mesh: head, surface: wreckHead },
+        { mesh: eye, surface: wreckEye },
+      ],
+      bar,
+      fill,
+    };
   }
 
   function draw(
@@ -147,7 +171,8 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
       size * Math.max(0.05, 1 - collapse),
       size * (1 + collapse * 0.4),
     );
-    root.visible = collapse < 1;
+    // Cut up, its pieces are drawn in its place (`engine/fragments.ts`).
+    root.visible = !enemy.sliced && collapse < 1;
 
     // A hit flashes it white for a moment.
     const flash = enemy.hurt / ENEMY.hurtFlash;
@@ -179,6 +204,19 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
   }
 
   return {
+    solid(enemy) {
+      const mesh = meshes.get(enemy.id);
+
+      if (!mesh) {
+        return null;
+      }
+
+      mesh.root.position.set(enemy.position.x, enemy.position.y, enemy.position.z);
+      mesh.root.updateMatrixWorld(true);
+
+      return { root: mesh.root, parts: mesh.parts };
+    },
+
     sync(previous, current, alpha, frameTime, camera, tuning) {
       for (const enemy of current) {
         let mesh = meshes.get(enemy.id);
@@ -205,7 +243,7 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
       for (const geometry of [bodyGeometry, headGeometry, eyeGeometry, barGeometry, fillGeometry]) {
         geometry.dispose();
       }
-      for (const material of [barMaterial, fillMaterial]) {
+      for (const material of [barMaterial, fillMaterial, wreckBody, wreckHead, wreckEye]) {
         material.dispose();
       }
     },

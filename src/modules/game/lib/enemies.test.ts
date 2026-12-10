@@ -15,6 +15,7 @@ import {
   newlyDown,
   type PlayerView,
   retuneEnemies,
+  sliceEnemies,
   stepEnemies,
 } from '@/modules/game/lib/enemies';
 import type { Block, Level, Vec3 } from '@/modules/game/lib/level';
@@ -273,6 +274,39 @@ describe('fighting', () => {
 
     expect(after.enemies[0].mood).toBe('patrol');
     expect(after.shots).toEqual([]);
+  });
+});
+
+describe('sliceEnemies', () => {
+  it('brings an enemy down at once, whatever its health, and marks it as cut', () => {
+    const { enemies, downed } = sliceEnemies(start(), [0]);
+
+    expect(enemies[0]).toMatchObject({ health: 0, downFor: 0, sliced: true, windup: null });
+    expect(downed).toBe(1);
+  });
+
+  it('leaves alone an enemy that is already down, and returns the same list then', () => {
+    const shot = down(start());
+    const again = sliceEnemies(shot, [0]);
+
+    expect(again.downed).toBe(0);
+    expect(again.enemies).toBe(shot);
+    expect(shot[0].sliced).toBe(false);
+  });
+
+  it('counts as going down, like being shot does', () => {
+    const before = start();
+
+    expect(newlyDown(before, sliceEnemies(before, [0]).enemies)).toHaveLength(1);
+  });
+
+  it('brings the enemy back whole after the respawn delay', () => {
+    const cut = sliceEnemies(start(), [0]).enemies;
+    const back = run(cut, Math.ceil(ENEMY_TUNING.respawnDelay / DT) + 2, farAway).enemies[0];
+
+    expect(back.downFor).toBeNull();
+    expect(back.sliced).toBe(false);
+    expect(back.health).toBe(ENEMY_TUNING.maxHealth);
   });
 });
 

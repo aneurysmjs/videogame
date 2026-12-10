@@ -7,6 +7,7 @@ import {
   type KeyPress,
   keyUp,
   readIntent,
+  readLaserKey,
 } from '@/modules/game/lib/keyboard';
 
 const press = (code: string, extra: Partial<KeyPress> = {}): KeyPress => ({
@@ -74,6 +75,35 @@ describe('keyDown', () => {
   it('does not mutate the state it is given', () => {
     keyDown(INITIAL_KEYBOARD, press('KeyW'));
     expect(INITIAL_KEYBOARD.pressed.size).toBe(0);
+  });
+});
+
+describe('readLaserKey', () => {
+  it('reports a press of F once, then consumes it', () => {
+    const first = readLaserKey(down('KeyF'));
+
+    expect(first.toggled).toBe(true);
+    expect(readLaserKey(first.state).toggled).toBe(false);
+  });
+
+  it('does not count a held key as more presses', () => {
+    const held = readLaserKey(down('KeyF')).state;
+
+    expect(readLaserKey(keyDown(held, press('KeyF', { repeat: true }))).toggled).toBe(false);
+  });
+
+  it('cancels two presses made before a step could read them: on and off again', () => {
+    const twice = keyDown(keyUp(down('KeyF'), 'KeyF'), press('KeyF'));
+
+    expect(readLaserKey(twice).toggled).toBe(false);
+  });
+
+  it('leaves the rest of the keyboard as it was', () => {
+    const state = down('KeyW', 'KeyF');
+    const read = readLaserKey(state);
+
+    expect(readIntent(read.state).intent.forward).toBe(1);
+    expect(readLaserKey(down('KeyW')).state).toEqual(down('KeyW'));
   });
 });
 

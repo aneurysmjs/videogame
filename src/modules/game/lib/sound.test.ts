@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { orbitOffset } from '@/modules/game/lib/orbit';
-import { hear, type Listener, SOUND, SOUNDS } from '@/modules/game/lib/sound';
+import { hear, hum, HUM, type Listener, SOUND, SOUNDS } from '@/modules/game/lib/sound';
 
 function at(x: number, z: number, y = 0): Vec3 {
   return { x, y, z };
@@ -97,5 +97,31 @@ describe('SOUNDS', () => {
       expect(variation).toBeGreaterThanOrEqual(0);
       expect(variation).toBeLessThan(0.3);
     }
+  });
+});
+
+describe('hum', () => {
+  it('is low and at its own pitch while the beam is held still', () => {
+    expect(hum(0)).toEqual({ volume: HUM.volume, pan: 0, rate: 1 });
+  });
+
+  it('gets louder and higher the faster the beam swings', () => {
+    const tones = [0, 0.5, 1.5, HUM.fullSwing].map(hum);
+
+    expect(tones.map((tone) => tone.volume)).toEqual(
+      tones.map((tone) => tone.volume).sort((a, b) => a - b),
+    );
+    expect(new Set(tones.map((tone) => tone.rate)).size).toBe(4);
+    expect(tones[3].rate).toBeCloseTo(1 + HUM.swingPitch);
+    expect(tones[3].volume).toBeCloseTo(HUM.volume + HUM.swingVolume);
+  });
+
+  it('goes no higher than a full swing, however wild', () => {
+    expect(hum(HUM.fullSwing * 10)).toEqual(hum(HUM.fullSwing));
+    expect(hum(-2)).toEqual(hum(0));
+  });
+
+  it('never drowns the rest: quieter at its loudest than an enemy firing', () => {
+    expect(hum(HUM.fullSwing).volume).toBeLessThanOrEqual(SOUNDS.enemyShot.volume);
   });
 });

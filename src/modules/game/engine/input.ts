@@ -6,11 +6,14 @@ import {
   type KeyboardState,
   keyUp,
   readIntent,
+  readLaserKey,
 } from '@/modules/game/lib/keyboard';
 
 export interface KeyboardInput {
   /** The intent for one physics step. Consumes a queued jump. */
   read(): ControlIntent;
+  /** Whether the laser key was pressed since the last step. Consumes the press. */
+  readLaserKey(): boolean;
   dispose(): void;
 }
 
@@ -50,6 +53,13 @@ export function createKeyboardInput(target: HTMLElement): KeyboardInput {
       state = result.state;
 
       return result.intent;
+    },
+
+    readLaserKey() {
+      const result = readLaserKey(state);
+      state = result.state;
+
+      return result.toggled;
     },
 
     dispose() {

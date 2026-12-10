@@ -1,0 +1,315 @@
+import * as THREE from 'three';
+import type { Sliceable } from '@/modules/game/engine/fragments';
+import type { BeamContact, CutTarget } from '@/modules/game/lib/laser';
+import type { Vec3 } from '@/modules/game/lib/level';
+
+/**
+ * The three.js side of a laser beam: finding where a ray meets the actual meshes (not their
+ * boxes), and drawing the beam. What the beam is, how far it goes and what it cuts are decided in
+ * `lib/laser.ts`; this knows nothing about who fires it, so a drone's beam would be another
+ * `createLaserBeam` with another style.
+ */
+
+/** Something the beam can meet: a solid on screen, and what it is to the game. */
+export interface BeamSolid {
+  target: CutTarget;
+  solid: Sliceable;
+}
+
+/** Where a ray first meets a solid's surface, in the world. */
+export interface BeamHit {
+  target: CutTarget;
+  solid: Sliceable;
+  distance: number;
+  point: Vec3;
+}
+
+/** The beam to draw: from `origin` to `end`. */
+export interface ShownBeam {
+  origin: Vec3;
+  end: Vec3;
+  /** It ends on something (a solid, a block, the floor), rather than in thin air. */
+  striking: boolean;
+}
+
+export interface BeamStyle {
+  /** The colour of the glow round the white-hot core, and of the light it throws. */
+  color: string;
+  sparkColor: string;
+  /** Thickness of the core. The glow is a few times wider. */
+  width: number;
+}
+
+/** The player's cutting beam: violet, so it is told apart from every shot in the game. */
+export const CUTTER: BeamStyle = { color: '#c45cff', sparkColor: '#ffd9a8', width: 0.035 };
+
+export interface LaserBeamView {
+  /**
+   * Where a ray (unit `direction`) first meets the surface of one of `solids`, between `near` and
+   * `far` along it. The solids must be in place (their world matrices current). `null` when it
+   * meets none.
+   */
+  meet(
+    origin: Vec3,
+    direction: Vec3,
+    near: number,
+    far: number,
+    solids: readonly BeamSolid[],
+  ): BeamHit | null;
+  /** Draw the beam, or nothing for `null`. `frameTime` moves the sparks and the flicker. */
+  sync(beam: ShownBeam | null, frameTime: number): void;
+  dispose(): void;
+}
+
+/**
+ * A hit as the weapon wants it: in the solid's own frame (where its root is and how it is turned,
+ * the same frame `sliceSolid` cuts in), so a solid that moves under the beam is traced properly.
+ */
+export function contactOf(hit: BeamHit, direction: Vec3): BeamContact {
+  const position = new THREE.Vector3();
+  const orientation = new THREE.Quaternion();
+  hit.solid.root.matrixWorld.decompose(position, orientation, new THREE.Vector3());
+  const toFrame = orientation.invert();
+  const point = new THREE.Vector3(hit.point.x, hit.point.y, hit.point.z)
+    .sub(position)
+    .applyQuaternion(toFrame);
+  const along = new THREE.Vector3(direction.x, direction.y, direction.z).applyQuaternion(toFrame);
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(toFrame);
+
+  return {
+    target: hit.target,
+    point: { x: point.x, y: point.y, z: point.z },
+    direction: { x: along.x, y: along.y, z: along.z },
+    up: { x: up.x, y: up.y, z: up.z },
+  };
+}
+
+const SPARKS = {
+  /** The most on screen at once, and how many fly off each second the beam is on something. */
+  limit: 64,
+  rate: 110,
+  /** Seconds one lasts, at most. */
+  life: 0.35,
+  speed: 3.2,
+  gravity: 9,
+  size: 0.035,
+} as const;
+/** How fast the glow flickers, in radians per second. */
+const FLICKER = 47;
+const UP = new THREE.Vector3(0, 1, 0);
+
+interface Spark {
+  position: THREE.Vector3;
+  velocity: THREE.Vector3;
+  /** Seconds it has left; 0 or less is a free slot. */
+  left: number;
+}
+
+/**
+ * Finds what a beam meets and draws it: a white-hot core in a glow, a flare at each end, sparks
+ * and a light where it lands. Everything is made once and kept; with the beam off it is hidden.
+ */
+export function createLaserBeam(scene: THREE.Scene, style: BeamStyle = CUTTER): LaserBeamView {
+  const raycaster = new THREE.Raycaster();
+
+  // A bar along +y, one unit long: scaled to the beam's length and turned along it.
+  const barGeometry = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
+  const flareGeometry = new THREE.SphereGeometry(1, 12, 8);
+  const sparkGeometry = new THREE.BoxGeometry(SPARKS.size, SPARKS.size, SPARKS.size * 3);
+  // Unlit, so they read as light whatever the lighting.
+  const coreMaterial = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+  const glowMaterial = new THREE.MeshBasicMaterial({
+    color: style.color,
+    transparent: true,
+    opacity: 0.4,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const flareMaterial = new THREE.MeshBasicMaterial({
+    color: style.color,
+    transparent: true,
+    opacity: 0.75,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const sparkMaterial = new THREE.MeshBasicMaterial({ color: style.sparkColor });
+
+  const core = new THREE.Mesh(barGeometry, coreMaterial);
+  const glow = new THREE.Mesh(barGeometry, glowMaterial);
+  const muzzle = new THREE.Mesh(flareGeometry, flareMaterial);
+  const impact = new THREE.Mesh(flareGeometry, flareMaterial);
+  const hotSpot = new THREE.Mesh(flareGeometry, coreMaterial);
+  const sparkMesh = new THREE.InstancedMesh(sparkGeometry, sparkMaterial, SPARKS.limit);
+  sparkMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  // They fly anywhere; the bounds of an instanced mesh are those of its first frame.
+  sparkMesh.frustumCulled = false;
+  sparkMesh.count = 0;
+  // Always in the scene, dark when the beam is off: adding or removing a light makes every
+  // material compile again, which is a hitch at the moment the beam comes on.
+  const light = new THREE.PointLight(style.color, 0, 6, 2);
+
+  const drawn = new THREE.Group();
+  drawn.add(core, glow, muzzle, impact, hotSpot);
+  drawn.visible = false;
+  scene.add(drawn, sparkMesh, light);
+
+  const sparks: Spark[] = Array.from({ length: SPARKS.limit }, () => ({
+    position: new THREE.Vector3(),
+    velocity: new THREE.Vector3(),
+    left: 0,
+  }));
+  /** Sparks owed: the rate adds a fraction each frame. */
+  let owed = 0;
+  let time = 0;
+  const from = new THREE.Vector3();
+  const to = new THREE.Vector3();
+  const along = new THREE.Vector3();
+  const back = new THREE.Vector3();
+  const turn = new THREE.Quaternion();
+  const placed = new THREE.Object3D();
+
+  function throwSpark(at: THREE.Vector3, back: THREE.Vector3) {
+    const spark = sparks.find((candidate) => candidate.left <= 0);
+
+    if (!spark) {
+      return;
+    }
+
+    spark.position.copy(at);
+    // Back toward where the beam comes from, and out to every side.
+    spark.velocity
+      .set(Math.random() - 0.5, Math.random() - 0.2, Math.random() - 0.5)
+      .multiplyScalar(2)
+      .addScaledVector(back, 0.8)
+      .normalize()
+      .multiplyScalar(SPARKS.speed * (0.4 + Math.random() * 0.6));
+    spark.left = SPARKS.life * (0.5 + Math.random() * 0.5);
+  }
+
+  function moveSparks(frameTime: number) {
+    let count = 0;
+
+    for (const spark of sparks) {
+      if (spark.left <= 0) {
+        continue;
+      }
+
+      spark.left -= frameTime;
+      spark.velocity.y -= SPARKS.gravity * frameTime;
+      spark.position.addScaledVector(spark.velocity, frameTime);
+
+      if (spark.left <= 0 || spark.position.y < 0) {
+        spark.left = 0;
+        continue;
+      }
+
+      // A streak along its flight that shrinks as it dies.
+      placed.position.copy(spark.position);
+      placed.lookAt(to.copy(spark.position).add(spark.velocity));
+      placed.scale.setScalar(Math.min(1, spark.left / (SPARKS.life * 0.5)));
+      placed.updateMatrix();
+      sparkMesh.setMatrixAt(count, placed.matrix);
+      count += 1;
+    }
+
+    sparkMesh.count = count;
+    sparkMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  return {
+    meet(origin, direction, near, far, solids) {
+      if (solids.length === 0 || far <= near) {
+        return null;
+      }
+
+      raycaster.ray.origin.set(origin.x, origin.y, origin.z);
+      raycaster.ray.direction.set(direction.x, direction.y, direction.z);
+      raycaster.near = near;
+      raycaster.far = far;
+
+      let nearest: BeamHit | null = null;
+
+      for (const { target, solid } of solids) {
+        for (const { mesh } of solid.parts) {
+          // Nearest first.
+          const [hit] = raycaster.intersectObject(mesh, false);
+
+          if (hit && (!nearest || hit.distance < nearest.distance)) {
+            nearest = {
+              target,
+              solid,
+              distance: hit.distance,
+              point: { x: hit.point.x, y: hit.point.y, z: hit.point.z },
+            };
+          }
+        }
+      }
+
+      return nearest;
+    },
+
+    sync(beam, frameTime) {
+      time += frameTime;
+      drawn.visible = beam !== null;
+      light.intensity = 0;
+
+      if (beam) {
+        from.set(beam.origin.x, beam.origin.y, beam.origin.z);
+        to.set(beam.end.x, beam.end.y, beam.end.z);
+        along.subVectors(to, from);
+        const reach = along.length();
+
+        if (reach < 1e-4) {
+          drawn.visible = false;
+        } else {
+          along.divideScalar(reach);
+          turn.setFromUnitVectors(UP, along);
+          const flicker = 1 + 0.18 * Math.sin(time * FLICKER) * Math.sin(time * FLICKER * 0.37);
+
+          for (const [bar, width] of [
+            [core, style.width],
+            [glow, style.width * 3.2 * flicker],
+          ] as const) {
+            bar.position.copy(from).addScaledVector(along, reach / 2);
+            bar.quaternion.copy(turn);
+            bar.scale.set(width, reach, width);
+          }
+
+          muzzle.position.copy(from);
+          muzzle.scale.setScalar(style.width * 3.5 * flicker);
+
+          impact.visible = beam.striking;
+          hotSpot.visible = beam.striking;
+          if (beam.striking) {
+            impact.position.copy(to);
+            impact.scale.setScalar(style.width * 6.5 * flicker);
+            hotSpot.position.copy(to);
+            hotSpot.scale.setScalar(style.width * 2.2);
+            // A little short of the surface, so the light falls on it rather than inside it.
+            light.position.copy(to).addScaledVector(along, -0.25);
+            light.intensity = 9 * flicker;
+
+            owed += SPARKS.rate * frameTime;
+            back.copy(along).negate();
+            for (; owed >= 1; owed -= 1) {
+              throwSpark(to, back);
+            }
+          }
+        }
+      }
+
+      moveSparks(frameTime);
+    },
+
+    dispose() {
+      scene.remove(drawn, sparkMesh, light);
+      sparkMesh.dispose();
+      for (const geometry of [barGeometry, flareGeometry, sparkGeometry]) {
+        geometry.dispose();
+      }
+      for (const material of [coreMaterial, glowMaterial, flareMaterial, sparkMaterial]) {
+        material.dispose();
+      }
+    },
+  };
+}

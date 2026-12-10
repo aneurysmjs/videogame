@@ -26,6 +26,8 @@ import type { Trigger } from '@/modules/game/lib/shooting';
  * - **The left button is the trigger**, and never moves the camera. A press is remembered until a
  *   physics step reads it, so even a click shorter than a frame fires. The click that focuses the
  *   game doesn't fire.
+ * - **The right button fires the laser** for as long as it is held, and doesn't move the camera
+ *   either.
  *
  * No DOM: `engine/mouseLook.ts` feeds real events in and calls `tickMouse` every frame.
  */
@@ -41,6 +43,8 @@ export interface MouseState {
   /** Where the cursor is over the focused game, or `null` when it isn't over it (or no focus). */
   cursor: Cursor | null;
   trigger: Trigger;
+  /** The right button is down: the laser fires while it is. */
+  laser: boolean;
 }
 
 export interface PointerInput {
@@ -68,9 +72,17 @@ export const MOUSE = {
 
 const RELEASED: Trigger = { held: false, pressed: false };
 
-export const INITIAL_MOUSE: MouseState = { orbit: DEFAULT_ORBIT, cursor: null, trigger: RELEASED };
+export const INITIAL_MOUSE: MouseState = {
+  orbit: DEFAULT_ORBIT,
+  cursor: null,
+  trigger: RELEASED,
+  laser: false,
+};
 
 const LEFT_BUTTON = 0;
+const RIGHT_BUTTON = 2;
+/** Each button's bit in `MouseEvent.buttons`, which says what is held down right now. */
+const BUTTON_BITS: Record<number, number> = { [LEFT_BUTTON]: 1, [RIGHT_BUTTON]: 2 };
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -143,27 +155,63 @@ export function wheel(state: MouseState, deltaY: number): MouseState {
 }
 
 /**
- * A mouse button went down. The left button pulls the trigger, but only in a game that already
- * had focus: the click that focuses it is just that.
+ * A mouse button went down. The left button pulls the trigger and the right one fires the laser,
+ * but only in a game that already had focus: the click that focuses it is just that.
  */
 export function buttonDown(state: MouseState, button: number, focused: boolean): MouseState {
-  if (button !== LEFT_BUTTON || !focused) {
+  if (!focused) {
     return state;
   }
 
-  return { ...state, trigger: { held: true, pressed: true } };
+  if (button === LEFT_BUTTON) {
+    return { ...state, trigger: { held: true, pressed: true } };
+  }
+
+  return button === RIGHT_BUTTON && !state.laser ? { ...state, laser: true } : state;
 }
 
+/** A mouse button came up. A click not yet read still fires. */
 export function buttonUp(state: MouseState, button: number): MouseState {
-  return button === LEFT_BUTTON ? releaseTrigger(state) : state;
+  if (button === LEFT_BUTTON) {
+    return state.trigger.held ? { ...state, trigger: { ...state.trigger, held: false } } : state;
+  }
+
+  return button === RIGHT_BUTTON && state.laser ? { ...state, laser: false } : state;
 }
 
 /**
- * Stop holding the trigger, whatever the button: also for a cancelled pointer or lost capture,
- * which report no button. A click not yet read still fires.
+ * A button changed while another was already down. Browsers report that as a move rather than
+ * as a press or a release, saying which button it was (`button`) and which are down now
+ * (`buttons`, a bit each). A button that is already as reported changes nothing.
+ */
+export function buttonChanged(
+  state: MouseState,
+  button: number,
+  buttons: number,
+  focused: boolean,
+): MouseState {
+  const bit = BUTTON_BITS[button];
+
+  if (bit === undefined) {
+    return state;
+  }
+
+  const down = (buttons & bit) !== 0;
+  const was = button === LEFT_BUTTON ? state.trigger.held : state.laser;
+
+  if (down === was) {
+    return state;
+  }
+
+  return down ? buttonDown(state, button, focused) : buttonUp(state, button);
+}
+
+/**
+ * Let go of every button: for a cancelled pointer or lost capture, which report no button. A
+ * click not yet read still fires.
  */
 export function releaseTrigger(state: MouseState): MouseState {
-  return state.trigger.held ? { ...state, trigger: { ...state.trigger, held: false } } : state;
+  return buttonUp(buttonUp(state, LEFT_BUTTON), RIGHT_BUTTON);
 }
 
 /** The trigger for one physics step; consumes the press, so it is reported once. */
@@ -176,11 +224,11 @@ export function readTrigger(state: MouseState): { trigger: Trigger; state: Mouse
   };
 }
 
-/** The game lost focus: forget the cursor and let go of the trigger. */
+/** The game lost focus: forget the cursor and let go of the trigger and the laser. */
 export function blurMouse(state: MouseState): MouseState {
-  if (state.cursor === null && state.trigger === RELEASED) {
+  if (state.cursor === null && state.trigger === RELEASED && !state.laser) {
     return state;
   }
 
-  return { ...state, cursor: null, trigger: RELEASED };
+  return { ...state, cursor: null, trigger: RELEASED, laser: false };
 }

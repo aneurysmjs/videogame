@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   blurMouse,
+  buttonChanged,
   buttonDown,
   buttonUp,
   type Cursor,
@@ -171,7 +172,13 @@ describe('the trigger (left button)', () => {
   });
 
   it('ignores other buttons', () => {
-    expect(buttonDown(INITIAL_MOUSE, RIGHT, FOCUSED)).toBe(INITIAL_MOUSE);
+    const MIDDLE = 1;
+
+    expect(buttonDown(INITIAL_MOUSE, MIDDLE, FOCUSED)).toBe(INITIAL_MOUSE);
+    expect(readTrigger(buttonDown(INITIAL_MOUSE, RIGHT, FOCUSED)).trigger).toEqual({
+      held: false,
+      pressed: false,
+    });
   });
 
   it('lets go on a cancelled pointer, and when the game loses focus', () => {
@@ -185,5 +192,65 @@ describe('the trigger (left button)', () => {
     const held = buttonDown(INITIAL_MOUSE, LEFT, FOCUSED);
 
     expect(held.orbit).toBe(INITIAL_MOUSE.orbit);
+  });
+});
+
+describe('the laser (right button)', () => {
+  const LEFT = 0;
+  const RIGHT = 2;
+  /** `MouseEvent.buttons`: a bit for each button that is down. */
+  const LEFT_DOWN = 1;
+  const RIGHT_DOWN = 2;
+
+  it('fires for as long as the button is held', () => {
+    const held = buttonDown(INITIAL_MOUSE, RIGHT, FOCUSED);
+
+    expect(held.laser).toBe(true);
+    expect(buttonUp(held, RIGHT).laser).toBe(false);
+  });
+
+  it('does not fire for the click that focuses the game', () => {
+    expect(buttonDown(INITIAL_MOUSE, RIGHT, UNFOCUSED)).toBe(INITIAL_MOUSE);
+  });
+
+  it('leaves the trigger alone, and the trigger leaves it alone', () => {
+    const both = buttonDown(buttonDown(INITIAL_MOUSE, RIGHT, FOCUSED), LEFT, FOCUSED);
+
+    expect(buttonUp(both, LEFT).laser).toBe(true);
+    expect(buttonUp(both, RIGHT).trigger.held).toBe(true);
+  });
+
+  it('lets go on a cancelled pointer, and when the game loses focus', () => {
+    const held = buttonDown(INITIAL_MOUSE, RIGHT, FOCUSED);
+
+    expect(releaseTrigger(held).laser).toBe(false);
+    expect(blurMouse(held).laser).toBe(false);
+  });
+
+  it('never moves the camera', () => {
+    expect(buttonDown(INITIAL_MOUSE, RIGHT, FOCUSED).orbit).toBe(INITIAL_MOUSE.orbit);
+  });
+
+  it('follows a second button pressed or let go while the first is down', () => {
+    const shooting = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, FOCUSED)).state;
+    const both = buttonChanged(shooting, RIGHT, LEFT_DOWN | RIGHT_DOWN, FOCUSED);
+    const laserOnly = buttonChanged(both, LEFT, RIGHT_DOWN, FOCUSED);
+
+    expect(both.laser).toBe(true);
+    expect(both.trigger.held).toBe(true);
+    expect(laserOnly.laser).toBe(true);
+    expect(laserOnly.trigger.held).toBe(false);
+    expect(buttonChanged(laserOnly, LEFT, LEFT_DOWN | RIGHT_DOWN, FOCUSED).trigger).toEqual({
+      held: true,
+      pressed: true,
+    });
+  });
+
+  it('changes nothing for a button that is already as reported, or one it does not use', () => {
+    const shooting = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, FOCUSED)).state;
+
+    // Still held: must not count as a second click.
+    expect(buttonChanged(shooting, LEFT, LEFT_DOWN, FOCUSED)).toBe(shooting);
+    expect(buttonChanged(shooting, 1, LEFT_DOWN | 4, FOCUSED)).toBe(shooting);
   });
 });

@@ -6,7 +6,15 @@ import {
 } from '@/modules/game/engine/character';
 import { createDroneView } from '@/modules/game/engine/drones';
 import { createEnemyView } from '@/modules/game/engine/enemies';
+import { createFragmentView, sliceSolid } from '@/modules/game/engine/fragments';
 import { createKeyboardInput } from '@/modules/game/engine/input';
+import {
+  type BeamHit,
+  type BeamSolid,
+  contactOf,
+  createLaserBeam,
+  type ShownBeam,
+} from '@/modules/game/engine/laserBeam';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
 import { createShotView, type ShotStyle } from '@/modules/game/engine/shots';
 import { createSoundPlayer } from '@/modules/game/engine/sound';
@@ -35,10 +43,36 @@ import {
   hitEnemies,
   newlyDown,
   retuneEnemies,
+  sliceEnemies,
   stepEnemies,
   type Target,
 } from '@/modules/game/lib/enemies';
-import type { Level } from '@/modules/game/lib/level';
+import {
+  addFragments,
+  bodiesAfterCut,
+  burnFragment,
+  type CutSolid,
+  fadeOf,
+  type Fragments,
+  FRAGMENTS,
+  NO_FRAGMENTS,
+  removeFragment,
+  stepFragments,
+} from '@/modules/game/lib/fragments';
+import {
+  type Beam,
+  beamEnd,
+  beamSwing,
+  castBeam,
+  type Cut,
+  type CutTarget,
+  LASER_OFF,
+  type LaserWeapon,
+  sweepBeams,
+  switchLaser,
+  traceStroke,
+} from '@/modules/game/lib/laser';
+import type { Level, Vec3 } from '@/modules/game/lib/level';
 import { orbitOffset } from '@/modules/game/lib/orbit';
 import {
   createPlayerState,
@@ -55,12 +89,14 @@ import {
   launch,
   muzzleFor,
   type Shot,
+  SHOOTING,
   type ShootingState,
   stepFlight,
   stepShooting,
 } from '@/modules/game/lib/shooting';
-import { hear, type Listener } from '@/modules/game/lib/sound';
+import { hear, hum, type Listener } from '@/modules/game/lib/sound';
 import { DEFAULT_TUNING, type Tuning } from '@/modules/game/lib/tuning';
+import { add, rotate, ZERO } from '@/modules/game/lib/vec3';
 import {
   damage,
   FRESH_VITALS,
@@ -181,6 +217,15 @@ export function createGame(
   const droneShotView = createShotView(scene, DRONE_SHOT);
   let droneShots: Flight = EMPTY_FLIGHT;
 
+  // The player's laser, and the pieces of what it has cut up.
+  const laserView = createLaserBeam(scene);
+  const fragmentView = createFragmentView(scene);
+  let laser: LaserWeapon = LASER_OFF;
+  let fragments: Fragments = NO_FRAGMENTS;
+  let previousFragments = fragments;
+  /** The beam as the last step left it, for drawing: `null` while the laser is off. */
+  let shownBeam: ShownBeam | null = null;
+
   function droneOwner(): DroneOwner {
     return { position: player.position, facing: player.facing, alive: isAlive(vitals) };
   }
@@ -197,12 +242,159 @@ export function createGame(
    * no cursor over the game, aim at the middle of the view.
    */
   function aimShot(targets: readonly Target[]): Shot {
-    const cursor = mouse.cursor() ?? { x: 0, y: 0 };
-    // Normalised device coordinates have +y up; the cursor has +y down.
-    aimRay.set(cursor.x, -cursor.y, 0.5).unproject(camera).sub(camera.position).normalize();
-    const target = aimPoint(camera.position, aimRay, level, cameraDistance, targets);
+    const target = aimPoint(camera.position, cursorRay(), level, cameraDistance, targets);
 
     return { origin: muzzleFor(player.position, target), target };
+  }
+
+  /** The ray from the camera through the cursor, as a direction. */
+  function cursorRay(): THREE.Vector3 {
+    const cursor = mouse.cursor() ?? { x: 0, y: 0 };
+    // Normalised device coordinates have +y up; the cursor has +y down.
+    return aimRay.set(cursor.x, -cursor.y, 0.5).unproject(camera).sub(camera.position).normalize();
+  }
+
+  /** Everything the laser can cut, each put where it is as of this step. */
+  function cuttable(): BeamSolid[] {
+    const solids: BeamSolid[] = [];
+
+    for (const enemy of enemies) {
+      const solid = enemy.downFor === null ? enemyView.solid(enemy) : null;
+
+      if (solid) {
+        solids.push({ target: { kind: 'enemy', id: enemy.id }, solid });
+      }
+    }
+
+    for (const body of fragments.bodies) {
+      // A piece on its way out is no longer in the way.
+      const solid = fadeOf(body) === 1 ? fragmentView.solid(body) : null;
+
+      if (solid) {
+        solids.push({ target: { kind: 'fragment', id: body.id }, solid });
+      }
+    }
+
+    return solids;
+  }
+
+  /**
+   * The laser's aim: like a shot's, but at the very surface the cursor is on (the meshes, not
+   * their boxes), so the beam lands where the player points and the cut starts there.
+   */
+  function aimLaser(solids: readonly BeamSolid[]): Shot {
+    const direction = cursorRay();
+    const beyond = aimPoint(camera.position, direction, level, cameraDistance);
+    const surface = laserView.meet(
+      camera.position,
+      direction,
+      cameraDistance,
+      camera.position.distanceTo(beyond),
+      solids,
+    );
+    const target = surface?.point ?? beyond;
+
+    return { origin: muzzleFor(player.position, target), target };
+  }
+
+  /**
+   * Where a beam first meets something to cut. The ray starts behind the muzzle, inside the
+   * character, so an enemy standing right against the muzzle is met from outside, not from
+   * within. The distance given back is from the beam's own origin.
+   */
+  function meetBeam(beam: Beam, solids: readonly BeamSolid[]): BeamHit | null {
+    const back = SHOOTING.muzzleForward;
+    const hit = laserView.meet(beamEnd(beam, -back), beam.direction, 0, beam.length + back, solids);
+
+    return hit && { ...hit, distance: Math.max(0, hit.distance - back) };
+  }
+
+  /** How fast the solid being cut is going, and the cuts it already carries. */
+  function motionOf(target: CutTarget): Pick<CutSolid, 'velocity' | 'spin' | 'cuts'> | null {
+    if (target.kind === 'fragment') {
+      const body = fragments.bodies.find((candidate) => candidate.id === target.id);
+
+      return body ? { velocity: body.velocity, spin: body.spin, cuts: body.shape.cuts } : null;
+    }
+
+    const enemy = enemies.find((candidate) => candidate.id === target.id);
+    const before = previousEnemies.find((candidate) => candidate.id === target.id);
+
+    if (!enemy) {
+      return null;
+    }
+
+    // What it walked this step. One that has just come back did not walk there.
+    const from = before && before.downFor === null ? before.position : enemy.position;
+    const velocity: Vec3 = {
+      x: (enemy.position.x - from.x) / STEP,
+      y: (enemy.position.y - from.y) / STEP,
+      z: (enemy.position.z - from.z) / STEP,
+    };
+
+    return { velocity, spin: ZERO, cuts: [] };
+  }
+
+  /**
+   * Make a cut: slice the solid's meshes along the plane, and put a body under each piece.
+   * `solids` is brought up to date, so the rest of the step's beams meet the pieces, not what
+   * they were cut from. Returns where the cut was made and the id of the enemy cut down, if it
+   * was one; `null` when nothing was cut.
+   */
+  function makeCut(cut: Cut, solids: BeamSolid[]): { at: Vec3; enemy: number | null } | null {
+    const index = solids.findIndex(
+      ({ target }) => target.kind === cut.target.kind && target.id === cut.target.id,
+    );
+    const motion = motionOf(cut.target);
+
+    if (index === -1 || !motion) {
+      return null;
+    }
+
+    const sliced = sliceSolid(solids[index].solid, cut);
+
+    if (!sliced) {
+      // Nothing to cut off. Scrap this small burns away, or it would shield what is behind it.
+      const scrap =
+        cut.target.kind === 'fragment' &&
+        fragments.bodies.find((body) => body.id === cut.target.id);
+
+      if (scrap && scrap.shape.volume < FRAGMENTS.scrapVolume) {
+        fragments = burnFragment(fragments, scrap.id);
+        solids.splice(index, 1);
+      }
+
+      return null;
+    }
+
+    const specs = bodiesAfterCut(
+      { position: sliced.position, orientation: sliced.orientation, ...motion },
+      cut,
+      sliced.pieces,
+    );
+
+    if (cut.target.kind === 'fragment') {
+      fragments = removeFragment(fragments, cut.target.id);
+    }
+
+    const added = addFragments(fragments, specs);
+    fragments = added.state;
+    solids.splice(index, 1);
+
+    added.ids.forEach((id, piece) => {
+      fragmentView.add(id, sliced.pieces[piece].parts, specs[piece]);
+      const body = fragments.bodies.find((candidate) => candidate.id === id);
+      const solid = body && fragmentView.solid(body);
+
+      if (solid) {
+        solids.push({ target: { kind: 'fragment', id }, solid });
+      }
+    });
+
+    return {
+      at: add(sliced.position, rotate(sliced.orientation, cut.point)),
+      enemy: cut.target.kind === 'enemy' ? cut.target.id : null,
+    };
   }
 
   function placeCharacter(alpha: number, frameTime: number) {
@@ -362,6 +554,72 @@ export function createGame(
         heading = Math.atan2(shot.fired.x, shot.fired.z);
       }
 
+      // The pieces of what has been cut up fall, tumble and settle.
+      previousFragments = fragments;
+      fragments = stepFragments(fragments, level, STEP);
+
+      // The laser: on or off, where its beam goes, and what the beam cuts through this step.
+      const switched = switchLaser(
+        laser,
+        { toggled: input.readLaserKey(), held: mouse.laserHeld() },
+        alive,
+      );
+      const solids = switched.firing || laser.stroke ? cuttable() : [];
+      const beam = switched.firing ? castBeam(aimLaser(solids), level) : null;
+      // A beam that swung is followed through the places in between; one that is off (or points
+      // nowhere) lets go of whatever it was cutting into.
+      const passes: (Beam | null)[] = beam ? sweepBeams(laser.beam, beam, level) : [null];
+      const cutDown: number[] = [];
+      let stroke = laser.stroke;
+      let landed: BeamHit | null = null;
+
+      for (const pass of passes) {
+        landed = pass && meetBeam(pass, solids);
+        const traced = traceStroke(
+          stroke,
+          pass && landed && contactOf(landed, pass.direction),
+          STEP / passes.length,
+        );
+        stroke = traced.stroke;
+        const made = traced.cut && makeCut(traced.cut, solids);
+
+        if (made) {
+          sound.play(hear('laserCut', made.at, ears));
+          if (made.enemy !== null) {
+            cutDown.push(made.enemy);
+          }
+        }
+      }
+
+      // The laser is heard coming on and going off, and hums in between: higher and louder the
+      // faster its beam swings.
+      if (beam && !laser.beam) {
+        sound.play(hear('laserOn', null, ears));
+      } else if (!beam && laser.beam) {
+        sound.play(hear('laserOff', null, ears));
+      }
+      sound.loop('laserHum', beam && hum(beamSwing(laser.beam, beam, STEP)));
+
+      laser = { ...switched.weapon, beam, stroke };
+      shownBeam = beam && {
+        origin: beam.origin,
+        end: beamEnd(beam, landed?.distance),
+        striking: landed !== null || beam.blocked,
+      };
+      if (beam && Math.hypot(beam.direction.x, beam.direction.z) > 0.1) {
+        heading = Math.atan2(beam.direction.x, beam.direction.z);
+      }
+
+      const cutUp = sliceEnemies(enemies, cutDown);
+      for (const enemy of newlyDown(enemies, cutUp.enemies)) {
+        sound.play(hear('enemyDown', enemy.position, ears));
+      }
+      enemies = cutUp.enemies;
+      if (cutUp.downed > 0) {
+        enemiesDown += cutUp.downed;
+        events.onEnemiesDown?.(enemiesDown);
+      }
+
       // Enemy bolts fly, and hurt the player when they land.
       const flown = stepFlight(
         bolts,
@@ -410,6 +668,19 @@ export function createGame(
     shots.sync(shooting, accumulator);
     boltView.sync(bolts, accumulator);
     droneShotView.sync(droneShots, accumulator);
+    fragmentView.sync(previousFragments, fragments, accumulator / STEP);
+    // The beam leaves the muzzle where the character is drawn, a little behind where it is.
+    laserView.sync(
+      shownBeam && {
+        ...shownBeam,
+        origin: {
+          x: shownBeam.origin.x + character.position.x - player.position.x,
+          y: shownBeam.origin.y + character.position.y - player.position.y,
+          z: shownBeam.origin.z + character.position.z - player.position.z,
+        },
+      },
+      frameTime,
+    );
     renderer.render(scene, camera);
   });
 
@@ -424,6 +695,10 @@ export function createGame(
 
     setPaused(next) {
       paused = next;
+      // Nothing steps while paused, so nothing would stop the hum: the next step starts it again.
+      if (paused) {
+        sound.hush();
+      }
     },
 
     dispose() {
@@ -437,6 +712,8 @@ export function createGame(
       droneShotView.dispose();
       enemyView.dispose();
       droneView.dispose();
+      laserView.dispose();
+      fragmentView.dispose();
       timer.dispose();
 
       scene.traverse((object) => {

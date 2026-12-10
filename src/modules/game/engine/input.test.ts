@@ -33,6 +33,13 @@ describe('createKeyboardInput', () => {
     expect(input.read().jump).toBe(false);
   });
 
+  it('reads a press of the laser key once', () => {
+    expect(press('KeyF').defaultPrevented).toBe(true);
+
+    expect(input.readLaserKey()).toBe(true);
+    expect(input.readLaserKey()).toBe(false);
+  });
+
   it('releases keys on keyup', () => {
     press('KeyW');
     target.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', bubbles: true }));
