@@ -169,12 +169,17 @@ export function castBeam(shot: Shot, level: Colliders, range: number = LASER.ran
  * way from `from`, close enough together that nothing `sweepStep` wide is skipped. Each is cast
  * against the level afresh.
  */
-export function sweepBeams(
-  from: Beam | null,
-  to: Beam,
-  level: Colliders,
-  range: number = LASER.range,
-): Beam[] {
+export function sweepBeams({
+  from,
+  to,
+  level,
+  range = LASER.range,
+}: {
+  from: Beam | null;
+  to: Beam;
+  level: Colliders;
+  range?: number;
+}): Beam[] {
   if (!from) {
     return [to];
   }

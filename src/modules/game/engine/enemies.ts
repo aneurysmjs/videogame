@@ -13,14 +13,14 @@ export interface EnemyView {
    * with health bars turned to face `camera`. `frameTime` eases their turning; `tuning` says how
    * long a wind-up lasts and what full health is.
    */
-  sync(
-    previous: readonly Enemy[],
-    current: readonly Enemy[],
-    alpha: number,
-    frameTime: number,
-    camera: THREE.Camera,
-    tuning: EnemyTuning,
-  ): void;
+  sync(frame: {
+    previous: readonly Enemy[];
+    current: readonly Enemy[];
+    alpha: number;
+    frameTime: number;
+    camera: THREE.Camera;
+    tuning: EnemyTuning;
+  }): void;
   dispose(): void;
 }
 
@@ -140,12 +140,21 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
 
   function draw(
     mesh: EnemyMesh,
-    from: Enemy,
-    enemy: Enemy,
-    alpha: number,
-    frameTime: number,
-    camera: THREE.Camera,
-    tuning: EnemyTuning,
+    {
+      from,
+      enemy,
+      alpha,
+      frameTime,
+      camera,
+      tuning,
+    }: {
+      from: Enemy;
+      enemy: Enemy;
+      alpha: number;
+      frameTime: number;
+      camera: THREE.Camera;
+      tuning: EnemyTuning;
+    },
   ) {
     const { root, materials, eye, bar, fill } = mesh;
     // A respawn jumps: don't slide across the map from where it went down.
@@ -217,7 +226,7 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
       return { root: mesh.root, parts: mesh.parts };
     },
 
-    sync(previous, current, alpha, frameTime, camera, tuning) {
+    sync({ previous, current, alpha, frameTime, camera, tuning }) {
       for (const enemy of current) {
         let mesh = meshes.get(enemy.id);
 
@@ -227,7 +236,7 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
         }
 
         const from = previous.find((p) => p.id === enemy.id) ?? enemy;
-        draw(mesh, from, enemy, alpha, frameTime, camera, tuning);
+        draw(mesh, { from, enemy, alpha, frameTime, camera, tuning });
       }
     },
 

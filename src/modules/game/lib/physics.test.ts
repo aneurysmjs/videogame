@@ -20,10 +20,13 @@ const emptyLevel: Level = {
   enemies: [],
 };
 
-function run(state: PlayerState, input: MoveInput, level: Level, steps: number): PlayerState {
+function run(
+  state: PlayerState,
+  { input, level, steps }: { input: MoveInput; level: Level; steps: number },
+): PlayerState {
   let next = state;
   for (let i = 0; i < steps; i++) {
-    next = stepPlayer(next, input, level, DT);
+    next = stepPlayer(next, { input, level, dt: DT });
   }
   return next;
 }
@@ -33,27 +36,26 @@ describe('stepPlayer', () => {
     const start = createPlayerState({ x: 0, y: 0, z: 0 });
     const right = { x: 1, z: 0, jump: false };
 
-    const early = run(start, right, emptyLevel, 3);
+    const early = run(start, { input: right, level: emptyLevel, steps: 3 });
     expect(early.velocity.x).toBeGreaterThan(0);
     expect(early.velocity.x).toBeLessThan(MOVEMENT.speed);
 
-    const later = run(start, right, emptyLevel, 10);
+    const later = run(start, { input: right, level: emptyLevel, steps: 10 });
     expect(later.velocity.x).toBeCloseTo(MOVEMENT.speed);
 
-    const second = run(start, right, emptyLevel, 60);
+    const second = run(start, { input: right, level: emptyLevel, steps: 60 });
     expect(second.position.x).toBeGreaterThan(MOVEMENT.speed * 0.9);
     expect(second.position.z).toBe(0);
     expect(second.grounded).toBe(true);
   });
 
   it('stops quickly when the keys are released', () => {
-    const running = run(
-      createPlayerState({ x: 0, y: 0, z: 0 }),
-      { x: 1, z: 0, jump: false },
-      emptyLevel,
-      30,
-    );
-    const stopped = run(running, idle, emptyLevel, 10);
+    const running = run(createPlayerState({ x: 0, y: 0, z: 0 }), {
+      input: { x: 1, z: 0, jump: false },
+      level: emptyLevel,
+      steps: 30,
+    });
+    const stopped = run(running, { input: idle, level: emptyLevel, steps: 10 });
 
     expect(stopped.velocity.x).toBe(0);
     expect(stopped.position.x - running.position.x).toBeLessThan(0.5);
@@ -61,21 +63,24 @@ describe('stepPlayer', () => {
 
   it('is not faster on a diagonal', () => {
     const start = createPlayerState({ x: 0, y: 0, z: 0 });
-    const after = run(start, { x: 1, z: -1, jump: false }, emptyLevel, 60);
+    const after = run(start, { input: { x: 1, z: -1, jump: false }, level: emptyLevel, steps: 60 });
 
     expect(Math.hypot(after.velocity.x, after.velocity.z)).toBeCloseTo(MOVEMENT.speed, 5);
   });
 
   it('keeps its momentum in the air: steering is weaker than on the ground', () => {
-    const running = run(
-      createPlayerState({ x: 0, y: 0, z: 0 }),
-      { x: 1, z: 0, jump: false },
-      emptyLevel,
-      30,
-    );
-    const jumped = stepPlayer(running, { x: 1, z: 0, jump: true }, emptyLevel, DT);
-    const airborneStop = run(jumped, idle, emptyLevel, 6);
-    const groundStop = run(running, idle, emptyLevel, 6);
+    const running = run(createPlayerState({ x: 0, y: 0, z: 0 }), {
+      input: { x: 1, z: 0, jump: false },
+      level: emptyLevel,
+      steps: 30,
+    });
+    const jumped = stepPlayer(running, {
+      input: { x: 1, z: 0, jump: true },
+      level: emptyLevel,
+      dt: DT,
+    });
+    const airborneStop = run(jumped, { input: idle, level: emptyLevel, steps: 6 });
+    const groundStop = run(running, { input: idle, level: emptyLevel, steps: 6 });
 
     expect(airborneStop.grounded).toBe(false);
     expect(airborneStop.velocity.x).toBeGreaterThan(groundStop.velocity.x);
@@ -84,25 +89,28 @@ describe('stepPlayer', () => {
 
   it('faces the direction it moves and keeps facing it when stopped', () => {
     const start = createPlayerState({ x: 0, y: 0, z: 0 });
-    const moving = stepPlayer(start, { x: 1, z: 0, jump: false }, emptyLevel, DT);
-    const stopped = stepPlayer(moving, idle, emptyLevel, DT);
+    const moving = stepPlayer(start, {
+      input: { x: 1, z: 0, jump: false },
+      level: emptyLevel,
+      dt: DT,
+    });
+    const stopped = stepPlayer(moving, { input: idle, level: emptyLevel, dt: DT });
 
     expect(moving.facing).toBeCloseTo(Math.PI / 2);
     expect(stopped.facing).toBeCloseTo(Math.PI / 2);
   });
 
   it('jumps on a press, peaks near the expected height, and lands', () => {
-    let state = stepPlayer(
-      createPlayerState({ x: 0, y: 0, z: 0 }),
-      { ...idle, jump: true },
-      emptyLevel,
-      DT,
-    );
+    let state = stepPlayer(createPlayerState({ x: 0, y: 0, z: 0 }), {
+      input: { ...idle, jump: true },
+      level: emptyLevel,
+      dt: DT,
+    });
     expect(state.grounded).toBe(false);
 
     let peak = 0;
     for (let i = 0; i < 120; i++) {
-      state = stepPlayer(state, idle, emptyLevel, DT);
+      state = stepPlayer(state, { input: idle, level: emptyLevel, dt: DT });
       peak = Math.max(peak, state.position.y);
     }
 
@@ -114,16 +122,15 @@ describe('stepPlayer', () => {
   });
 
   it('does not jump again in mid-air', () => {
-    let state = stepPlayer(
-      createPlayerState({ x: 0, y: 0, z: 0 }),
-      { ...idle, jump: true },
-      emptyLevel,
-      DT,
-    );
-    state = run(state, idle, emptyLevel, 20);
+    let state = stepPlayer(createPlayerState({ x: 0, y: 0, z: 0 }), {
+      input: { ...idle, jump: true },
+      level: emptyLevel,
+      dt: DT,
+    });
+    state = run(state, { input: idle, level: emptyLevel, steps: 20 });
     const velocityBefore = state.velocity.y;
 
-    state = stepPlayer(state, { ...idle, jump: true }, emptyLevel, DT);
+    state = stepPlayer(state, { input: { ...idle, jump: true }, level: emptyLevel, dt: DT });
 
     expect(state.velocity.y).toBeLessThan(velocityBefore);
   });
@@ -136,10 +143,10 @@ describe('stepPlayer', () => {
       airTime: 1,
     };
 
-    let state = stepPlayer(falling, { ...idle, jump: true }, emptyLevel, DT);
+    let state = stepPlayer(falling, { input: { ...idle, jump: true }, level: emptyLevel, dt: DT });
     expect(state.grounded).toBe(true);
 
-    state = stepPlayer(state, idle, emptyLevel, DT);
+    state = stepPlayer(state, { input: idle, level: emptyLevel, dt: DT });
     expect(state.velocity.y).toBeGreaterThan(0);
   });
 
@@ -153,10 +160,10 @@ describe('stepPlayer', () => {
     };
     // Standing at the edge, walking off it.
     let state = createPlayerState({ x: PLAYER_SIZE.width / 2 - 0.05, y: 2, z: 0 });
-    state = run(state, { x: 1, z: 0, jump: false }, ledge, 4);
+    state = run(state, { input: { x: 1, z: 0, jump: false }, level: ledge, steps: 4 });
     expect(state.grounded).toBe(false);
 
-    state = stepPlayer(state, { x: 1, z: 0, jump: true }, ledge, DT);
+    state = stepPlayer(state, { input: { x: 1, z: 0, jump: true }, level: ledge, dt: DT });
     expect(state.velocity.y).toBeGreaterThan(0);
   });
 
@@ -165,12 +172,11 @@ describe('stepPlayer', () => {
       ...emptyLevel,
       blocks: [{ min: { x: 2, y: 0, z: -5 }, max: { x: 3, y: 3, z: 5 }, color: '#000' }],
     };
-    const after = run(
-      createPlayerState({ x: 0, y: 0, z: 0 }),
-      { x: 1, z: 0, jump: false },
-      wall,
-      60,
-    );
+    const after = run(createPlayerState({ x: 0, y: 0, z: 0 }), {
+      input: { x: 1, z: 0, jump: false },
+      level: wall,
+      steps: 60,
+    });
 
     expect(after.position.x).toBeCloseTo(2 - PLAYER_SIZE.width / 2);
     // Stopped, not still pushing into the wall at full speed.
@@ -182,12 +188,11 @@ describe('stepPlayer', () => {
       ...emptyLevel,
       blocks: [{ min: { x: 2, y: 0, z: -50 }, max: { x: 3, y: 3, z: 50 }, color: '#000' }],
     };
-    const after = run(
-      createPlayerState({ x: 0, y: 0, z: 0 }),
-      { x: 1, z: -1, jump: false },
-      wall,
-      60,
-    );
+    const after = run(createPlayerState({ x: 0, y: 0, z: 0 }), {
+      input: { x: 1, z: -1, jump: false },
+      level: wall,
+      steps: 60,
+    });
 
     expect(after.position.x).toBeCloseTo(2 - PLAYER_SIZE.width / 2);
     expect(after.position.z).toBeLessThan(-3);
@@ -199,7 +204,7 @@ describe('stepPlayer', () => {
       blocks: [{ min: { x: -2, y: 0, z: -2 }, max: { x: 2, y: 0.6, z: 2 }, color: '#000' }],
     };
     const above: PlayerState = { ...createPlayerState({ x: 0, y: 2, z: 0 }), grounded: false };
-    const after = run(above, idle, step, 120);
+    const after = run(above, { input: idle, level: step, steps: 120 });
 
     expect(after.position.y).toBe(0.6);
     expect(after.grounded).toBe(true);
@@ -210,13 +215,12 @@ describe('stepPlayer', () => {
       ...emptyLevel,
       blocks: [{ min: { x: 1, y: 0, z: -2 }, max: { x: 20, y: 1, z: 2 }, color: '#000' }],
     };
-    let state = stepPlayer(
-      createPlayerState({ x: 0, y: 0, z: 0 }),
-      { x: 1, z: 0, jump: true },
-      step,
-      DT,
-    );
-    state = run(state, { x: 1, z: 0, jump: false }, step, 60);
+    let state = stepPlayer(createPlayerState({ x: 0, y: 0, z: 0 }), {
+      input: { x: 1, z: 0, jump: true },
+      level: step,
+      dt: DT,
+    });
+    state = run(state, { input: { x: 1, z: 0, jump: false }, level: step, steps: 60 });
 
     expect(state.position.y).toBe(1);
     expect(state.position.x).toBeGreaterThan(1);
@@ -227,15 +231,14 @@ describe('stepPlayer', () => {
       ...emptyLevel,
       blocks: [{ min: { x: -2, y: 2.2, z: -2 }, max: { x: 2, y: 2.7, z: 2 }, color: '#000' }],
     };
-    let state = stepPlayer(
-      createPlayerState({ x: 0, y: 0, z: 0 }),
-      { ...idle, jump: true },
-      ceiling,
-      DT,
-    );
+    let state = stepPlayer(createPlayerState({ x: 0, y: 0, z: 0 }), {
+      input: { ...idle, jump: true },
+      level: ceiling,
+      dt: DT,
+    });
     let highest = 0;
     for (let i = 0; i < 60; i++) {
-      state = stepPlayer(state, idle, ceiling, DT);
+      state = stepPlayer(state, { input: idle, level: ceiling, dt: DT });
       highest = Math.max(highest, state.position.y + PLAYER_SIZE.height);
     }
 
@@ -243,12 +246,11 @@ describe('stepPlayer', () => {
   });
 
   it('cannot leave the map', () => {
-    const after = run(
-      createPlayerState({ x: 0, y: 0, z: 0 }),
-      { x: -1, z: 0, jump: false },
-      emptyLevel,
-      600,
-    );
+    const after = run(createPlayerState({ x: 0, y: 0, z: 0 }), {
+      input: { x: -1, z: 0, jump: false },
+      level: emptyLevel,
+      steps: 600,
+    });
 
     expect(after.position.x).toBeCloseTo(-emptyLevel.halfExtent + PLAYER_SIZE.width / 2);
   });
@@ -262,7 +264,11 @@ describe('jumped', () => {
     const steps: boolean[] = [];
 
     for (let i = 0; i < 90; i++) {
-      const next = stepPlayer(state, { ...idle, jump: i === 0 }, emptyLevel, DT);
+      const next = stepPlayer(state, {
+        input: { ...idle, jump: i === 0 },
+        level: emptyLevel,
+        dt: DT,
+      });
       steps.push(jumped(state, next));
       state = next;
     }
@@ -273,12 +279,18 @@ describe('jumped', () => {
   });
 
   it('is false for walking, standing and falling', () => {
-    const walked = stepPlayer(start, { x: 1, z: 0, jump: false }, emptyLevel, DT);
+    const walked = stepPlayer(start, {
+      input: { x: 1, z: 0, jump: false },
+      level: emptyLevel,
+      dt: DT,
+    });
     const dropped = { ...start, position: { x: 0, y: 5, z: 0 }, grounded: false };
-    const falling = stepPlayer(dropped, idle, emptyLevel, DT);
+    const falling = stepPlayer(dropped, { input: idle, level: emptyLevel, dt: DT });
 
     expect(jumped(start, walked)).toBe(false);
-    expect(jumped(start, stepPlayer(start, idle, emptyLevel, DT))).toBe(false);
+    expect(jumped(start, stepPlayer(start, { input: idle, level: emptyLevel, dt: DT }))).toBe(
+      false,
+    );
     expect(jumped(dropped, falling)).toBe(false);
   });
 
@@ -294,7 +306,11 @@ describe('jumped', () => {
     let jumps = 0;
 
     for (let i = 0; i < 12; i++) {
-      const next = stepPlayer(state, { ...idle, jump: i === 0 }, emptyLevel, DT);
+      const next = stepPlayer(state, {
+        input: { ...idle, jump: i === 0 },
+        level: emptyLevel,
+        dt: DT,
+      });
       jumps += jumped(state, next) ? 1 : 0;
       state = next;
     }

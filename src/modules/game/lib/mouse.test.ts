@@ -233,14 +233,21 @@ describe('the laser (right button)', () => {
 
   it('follows a second button pressed or let go while the first is down', () => {
     const shooting = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, FOCUSED)).state;
-    const both = buttonChanged(shooting, RIGHT, LEFT_DOWN | RIGHT_DOWN, FOCUSED);
-    const laserOnly = buttonChanged(both, LEFT, RIGHT_DOWN, FOCUSED);
+    const both = buttonChanged(shooting, {
+      button: RIGHT,
+      buttons: LEFT_DOWN | RIGHT_DOWN,
+      focused: FOCUSED,
+    });
+    const laserOnly = buttonChanged(both, { button: LEFT, buttons: RIGHT_DOWN, focused: FOCUSED });
 
     expect(both.laser).toBe(true);
     expect(both.trigger.held).toBe(true);
     expect(laserOnly.laser).toBe(true);
     expect(laserOnly.trigger.held).toBe(false);
-    expect(buttonChanged(laserOnly, LEFT, LEFT_DOWN | RIGHT_DOWN, FOCUSED).trigger).toEqual({
+    expect(
+      buttonChanged(laserOnly, { button: LEFT, buttons: LEFT_DOWN | RIGHT_DOWN, focused: FOCUSED })
+        .trigger,
+    ).toEqual({
       held: true,
       pressed: true,
     });
@@ -250,7 +257,11 @@ describe('the laser (right button)', () => {
     const shooting = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, FOCUSED)).state;
 
     // Still held: must not count as a second click.
-    expect(buttonChanged(shooting, LEFT, LEFT_DOWN, FOCUSED)).toBe(shooting);
-    expect(buttonChanged(shooting, 1, LEFT_DOWN | 4, FOCUSED)).toBe(shooting);
+    expect(buttonChanged(shooting, { button: LEFT, buttons: LEFT_DOWN, focused: FOCUSED })).toBe(
+      shooting,
+    );
+    expect(buttonChanged(shooting, { button: 1, buttons: LEFT_DOWN | 4, focused: FOCUSED })).toBe(
+      shooting,
+    );
   });
 });

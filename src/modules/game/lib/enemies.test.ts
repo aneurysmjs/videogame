@@ -28,7 +28,17 @@ function at(x: number, z: number): Vec3 {
   return { x, y: 0, z };
 }
 
-function block(minX: number, minZ: number, maxX: number, maxZ: number): Block {
+function block({
+  minX,
+  minZ,
+  maxX,
+  maxZ,
+}: {
+  minX: number;
+  minZ: number;
+  maxX: number;
+  maxZ: number;
+}): Block {
   return { min: { x: minX, y: 0, z: minZ }, max: { x: maxX, y: 3, z: maxZ }, color: '#000' };
 }
 
@@ -53,14 +63,16 @@ function standing(x: number, z: number, alive = true): PlayerView {
 
 function run(
   enemies: Enemy[],
-  steps: number,
-  player: PlayerView = farAway,
-  where: EnemyWorld = open,
+  {
+    steps,
+    player = farAway,
+    where = open,
+  }: { steps: number; player?: PlayerView; where?: EnemyWorld },
 ): { enemies: Enemy[]; shots: Shot[] } {
   let next = enemies;
   const shots: Shot[] = [];
   for (let i = 0; i < steps; i++) {
-    const result = stepEnemies(next, where, player, DT);
+    const result = stepEnemies(next, { world: where, player, dt: DT });
     next = result.enemies;
     shots.push(...result.shots);
   }
@@ -91,7 +103,7 @@ describe('createEnemies', () => {
 
 describe('patrolling', () => {
   it('walks toward the next point at patrol speed', () => {
-    const [enemy] = run(start(), 60).enemies;
+    const [enemy] = run(start(), { steps: 60 }).enemies;
 
     expect(enemy.position.x).toBeCloseTo(ENEMY_TUNING.patrolSpeed);
     expect(enemy.position.z).toBeCloseTo(0);
@@ -99,27 +111,27 @@ describe('patrolling', () => {
 
   it('pauses at each point, then walks back', () => {
     const toFarEnd = Math.ceil(10 / ENEMY_TUNING.patrolSpeed / DT);
-    const [arrived] = run(start(), toFarEnd).enemies;
+    const [arrived] = run(start(), { steps: toFarEnd }).enemies;
 
     expect(arrived.position.x).toBe(10);
     expect(arrived.waypoint).toBe(0);
 
-    const [waiting] = run([arrived], Math.floor(ENEMY.pause / DT) - 1).enemies;
+    const [waiting] = run([arrived], { steps: Math.floor(ENEMY.pause / DT) - 1 }).enemies;
     expect(waiting.position.x).toBe(10);
 
-    const [walking] = run([waiting], 30).enemies;
+    const [walking] = run([waiting], { steps: 30 }).enemies;
     expect(walking.position.x).toBeLessThan(10);
     expect(walking.facing).toBeCloseTo(-Math.PI / 2);
   });
 
   it('finds its way round a block on its route, never walking into it', () => {
-    const wall = block(4, -3, 5, 3);
+    const wall = block({ minX: 4, minZ: -3, maxX: 5, maxZ: 3 });
     const walled = world([wall]);
     let enemies = createEnemies(walled.level.enemies);
     let furthest = 0;
 
     for (let i = 0; i < 60 * 12; i++) {
-      enemies = stepEnemies(enemies, walled, farAway, DT).enemies;
+      enemies = stepEnemies(enemies, { world: walled, player: farAway, dt: DT }).enemies;
       furthest = Math.max(furthest, enemies[0].position.x);
       expect(overlaps(enemyBox(enemies[0].position), wall)).toBe(false);
     }
@@ -132,34 +144,36 @@ describe('patrolling', () => {
   it('waits rather than walk into the player, and walks on once the way is clear', () => {
     // A player who is down can't be fought, but their body is still in the way.
     const inTheWay = standing(1.2, 0, false);
-    const blocked = run(start(), 60, inTheWay).enemies;
+    const blocked = run(start(), { steps: 60, player: inTheWay }).enemies;
 
     expect(overlaps(enemyBox(blocked[0].position), playerBox(inTheWay.position))).toBe(false);
     expect(blocked[0].position.x).toBeLessThan(1.2);
 
-    const [cleared] = run(blocked, 60).enemies;
+    const [cleared] = run(blocked, { steps: 60 }).enemies;
     expect(cleared.position.x).toBeGreaterThan(1.2);
   });
 });
 
 describe('noticing the player', () => {
   it('sees a player in front of it, within sight range', () => {
-    const [enemy] = run(start(), 1, standing(15, 0)).enemies;
+    const [enemy] = run(start(), { steps: 1, player: standing(15, 0) }).enemies;
 
     expect(enemy.mood).toBe('chase');
     expect(enemy.lastSeen).toEqual(at(15, 0));
   });
 
   it('does not see a player behind it, but hears one close by', () => {
-    expect(run(start(), 1, standing(-10, 0)).enemies[0].mood).toBe('patrol');
-    expect(run(start(), 1, standing(-3, 0)).enemies[0].mood).toBe('chase');
+    expect(run(start(), { steps: 1, player: standing(-10, 0) }).enemies[0].mood).toBe('patrol');
+    expect(run(start(), { steps: 1, player: standing(-3, 0) }).enemies[0].mood).toBe('chase');
   });
 
   it('cannot see through a block', () => {
-    const walled = world([block(6, -3, 7, 3)]);
+    const walled = world([block({ minX: 6, minZ: -3, maxX: 7, maxZ: 3 })]);
     const enemies = createEnemies(walled.level.enemies);
 
-    expect(run(enemies, 1, standing(15, 0), walled).enemies[0].mood).toBe('patrol');
+    expect(run(enemies, { steps: 1, player: standing(15, 0), where: walled }).enemies[0].mood).toBe(
+      'patrol',
+    );
   });
 
   it('alerts other enemies nearby, who come looking', () => {
@@ -172,7 +186,11 @@ describe('noticing the player', () => {
     );
     const enemies = createEnemies(pair.level.enemies);
     // In front of the first, behind the second.
-    const [first, second] = run(enemies, 1, standing(15, 0), pair).enemies;
+    const [first, second] = run(enemies, {
+      steps: 1,
+      player: standing(15, 0),
+      where: pair,
+    }).enemies;
 
     expect(first.mood).toBe('chase');
     expect(second.mood).toBe('search');
@@ -183,21 +201,21 @@ describe('noticing the player', () => {
 describe('fighting', () => {
   it('closes in on a player beyond fighting range', () => {
     const player = standing(20, 0);
-    const [enemy] = run(start(), 60, player).enemies;
+    const [enemy] = run(start(), { steps: 60, player }).enemies;
 
     expect(enemy.position.x).toBeGreaterThan(2);
   });
 
   it('backs off from a player too close', () => {
     const player = standing(3, 0);
-    const [enemy] = run(start(), 30, player).enemies;
+    const [enemy] = run(start(), { steps: 30, player }).enemies;
 
     expect(enemy.position.x).toBeLessThan(0);
   });
 
   it('strafes sideways at fighting range, facing the player', () => {
     const player = standing(9, 0);
-    const [enemy] = run(start(), 20, player).enemies;
+    const [enemy] = run(start(), { steps: 20, player }).enemies;
 
     expect(Math.abs(enemy.position.z)).toBeGreaterThan(0.3);
     expect(Math.abs(enemy.position.x)).toBeLessThan(0.3);
@@ -207,19 +225,19 @@ describe('fighting', () => {
   it('winds up after a moment to react, then fires a bolt at the player', () => {
     const player = standing(9, 0);
     const beforeFirst = Math.floor((ENEMY.reaction + ENEMY_TUNING.windup) / DT) - 2;
-    const early = run(start(), beforeFirst, player);
+    const early = run(start(), { steps: beforeFirst, player });
 
     expect(early.shots).toEqual([]);
     expect(early.enemies[0].windup).not.toBeNull();
 
-    const { shots } = run(early.enemies, 4, player);
+    const { shots } = run(early.enemies, { steps: 4, player });
     expect(shots).toHaveLength(1);
     expect(shots[0].target).toEqual(chestOf(player.position));
     expect(shots[0].origin.y).toBeCloseTo(ENEMY.eyeHeight);
   });
 
   it('keeps firing, a shot every fire interval or so', () => {
-    const { shots } = run(start(), 60 * 10, standing(9, 0));
+    const { shots } = run(start(), { steps: 60 * 10, player: standing(9, 0) });
 
     expect(shots.length).toBeGreaterThanOrEqual(4);
     expect(shots.length).toBeLessThanOrEqual(6);
@@ -239,7 +257,7 @@ describe('fighting', () => {
     const fired: number[] = [];
 
     for (let step = 0; step < 60 * 10; step++) {
-      const result = stepEnemies(enemies, crowd, player, DT);
+      const result = stepEnemies(enemies, { world: crowd, player, dt: DT });
       enemies = result.enemies;
       expect(enemies.filter((enemy) => enemy.windup !== null).length).toBeLessThanOrEqual(1);
       for (const _ of result.shots) {
@@ -256,21 +274,24 @@ describe('fighting', () => {
   });
 
   it('goes to search where it last saw the player, then gives up and patrols', () => {
-    const spotted = run(start(), 5, standing(15, 0)).enemies;
+    const spotted = run(start(), { steps: 5, player: standing(15, 0) }).enemies;
     expect(spotted[0].mood).toBe('chase');
 
-    const searching = run(spotted, 5, farAway).enemies;
+    const searching = run(spotted, { steps: 5, player: farAway }).enemies;
     expect(searching[0].mood).toBe('search');
     expect(searching[0].lastSeen).toEqual(at(15, 0));
 
-    const later = run(searching, Math.ceil(ENEMY.memory / DT) + 5, farAway).enemies;
+    const later = run(searching, {
+      steps: Math.ceil(ENEMY.memory / DT) + 5,
+      player: farAway,
+    }).enemies;
     expect(later[0].mood).toBe('patrol');
     expect(later[0].position.x).toBeGreaterThan(5);
   });
 
   it('forgets a player who is down, and holds its fire', () => {
-    const spotted = run(start(), 5, standing(9, 0)).enemies;
-    const after = run(spotted, 120, standing(9, 0, false));
+    const spotted = run(start(), { steps: 5, player: standing(9, 0) }).enemies;
+    const after = run(spotted, { steps: 120, player: standing(9, 0, false) });
 
     expect(after.enemies[0].mood).toBe('patrol');
     expect(after.shots).toEqual([]);
@@ -302,7 +323,8 @@ describe('sliceEnemies', () => {
 
   it('brings the enemy back whole after the respawn delay', () => {
     const cut = sliceEnemies(start(), [0]).enemies;
-    const back = run(cut, Math.ceil(ENEMY_TUNING.respawnDelay / DT) + 2, farAway).enemies[0];
+    const back = run(cut, { steps: Math.ceil(ENEMY_TUNING.respawnDelay / DT) + 2, player: farAway })
+      .enemies[0];
 
     expect(back.downFor).toBeNull();
     expect(back.sliced).toBe(false);
@@ -345,19 +367,19 @@ describe('hitEnemies', () => {
 describe('going down and coming back', () => {
   it('stops moving and stops being a target once down', () => {
     const downed = down(start());
-    const later = run(downed, 30).enemies;
+    const later = run(downed, { steps: 30 }).enemies;
 
     expect(later[0].position).toEqual(downed[0].position);
     expect(enemyTargets(later)).toEqual([]);
   });
 
   it('comes back at the start of its patrol, calm and at full health, after the delay', () => {
-    const downed = down(run(start(), 60).enemies);
-    const before = run(downed, Math.floor(ENEMY_TUNING.respawnDelay / DT) - 2).enemies;
+    const downed = down(run(start(), { steps: 60 }).enemies);
+    const before = run(downed, { steps: Math.floor(ENEMY_TUNING.respawnDelay / DT) - 2 }).enemies;
 
     expect(before[0].downFor).not.toBeNull();
 
-    const [back] = run(before, 3).enemies;
+    const [back] = run(before, { steps: 3 }).enemies;
     expect(back).toMatchObject({
       downFor: null,
       health: ENEMY_TUNING.maxHealth,
@@ -369,11 +391,10 @@ describe('going down and coming back', () => {
 
   it('does not come back on top of the player', () => {
     const downed = down(start());
-    const [still] = run(
-      downed,
-      Math.ceil(ENEMY_TUNING.respawnDelay / DT) + 30,
-      standing(0, 0, false),
-    ).enemies;
+    const [still] = run(downed, {
+      steps: Math.ceil(ENEMY_TUNING.respawnDelay / DT) + 30,
+      player: standing(0, 0, false),
+    }).enemies;
 
     expect(still.downFor).not.toBeNull();
   });
@@ -407,7 +428,7 @@ describe('newlyDown', () => {
 
     expect(newlyDown(before, after).map((enemy) => enemy.id)).toEqual([1]);
     // A step later it is still down, but no longer news.
-    expect(newlyDown(after, run(after, 1).enemies)).toEqual([]);
+    expect(newlyDown(after, run(after, { steps: 1 }).enemies)).toEqual([]);
   });
 
   it('names nobody when an enemy is only hurt, or nothing happened', () => {
@@ -432,7 +453,11 @@ describe('tuning', () => {
   });
 
   it('patrols at the tuned speed', () => {
-    const { enemies } = run(start(), 60, farAway, retuned({ patrolSpeed: 4 }));
+    const { enemies } = run(start(), {
+      steps: 60,
+      player: farAway,
+      where: retuned({ patrolSpeed: 4 }),
+    });
 
     expect(enemies[0].position.x).toBeCloseTo(4);
   });
@@ -441,21 +466,33 @@ describe('tuning', () => {
     // Straight ahead of it (it faces +x), 30 away: past the default range.
     const player = standing(30, 0);
 
-    expect(run(start(), 2, player).enemies[0].mood).toBe('patrol');
-    expect(run(start(), 2, player, retuned({ sightRange: 35 })).enemies[0].mood).toBe('chase');
+    expect(run(start(), { steps: 2, player }).enemies[0].mood).toBe('patrol');
+    expect(
+      run(start(), { steps: 2, player, where: retuned({ sightRange: 35 }) }).enemies[0].mood,
+    ).toBe('chase');
   });
 
   it('comes back after the tuned respawn time', () => {
     const quick = retuned({ respawnDelay: 1.5 });
     const downed = down(start());
 
-    expect(run(downed, Math.floor(1.5 / DT) - 2, farAway, quick).enemies[0].downFor).not.toBeNull();
-    expect(run(downed, Math.ceil(1.5 / DT) + 2, farAway, quick).enemies[0].downFor).toBeNull();
+    expect(
+      run(downed, { steps: Math.floor(1.5 / DT) - 2, player: farAway, where: quick }).enemies[0]
+        .downFor,
+    ).not.toBeNull();
+    expect(
+      run(downed, { steps: Math.ceil(1.5 / DT) + 2, player: farAway, where: quick }).enemies[0]
+        .downFor,
+    ).toBeNull();
   });
 
   it('respawns with the tuned health', () => {
     const tough = retuned({ maxHealth: 6 });
-    const back = run(down(start()), Math.ceil(ENEMY_TUNING.respawnDelay / DT) + 2, farAway, tough);
+    const back = run(down(start()), {
+      steps: Math.ceil(ENEMY_TUNING.respawnDelay / DT) + 2,
+      player: farAway,
+      where: tough,
+    });
 
     expect(back.enemies[0].health).toBe(6);
   });

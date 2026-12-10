@@ -1,4 +1,4 @@
-import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
+import type { Colliders, Vec3 } from '@/modules/game/lib/level';
 import { MOVEMENT } from '@/modules/game/lib/physics';
 import { add, capped, cross, dot, type Quat, rotate, scale, sub } from '@/modules/game/lib/vec3';
 
@@ -466,8 +466,8 @@ function move(body: Body, dt: number) {
   body.qw = w / size;
 }
 
-/** What a turning force `(tx, ty, tz)` does to the body's spin, given how easily it turns. */
-function turnFrom(body: Body, tx: number, ty: number, tz: number): [number, number, number] {
+/** What a turning force does to the body's spin, given how easily it turns. */
+function turnFrom(body: Body, { x: tx, y: ty, z: tz }: Vec3): [number, number, number] {
   const { m } = body;
   const inv = body.source.invInertia;
   // Into its own frame, where its inertia is one number per axis, and back out.
@@ -482,41 +482,37 @@ function turnFrom(body: Body, tx: number, ty: number, tz: number): [number, numb
   ];
 }
 
-/** A sudden push `(jx, jy, jz)` at `(rx, ry, rz)` from the body's centre. */
-function applyImpulse(
-  body: Body,
-  jx: number,
-  jy: number,
-  jz: number,
-  rx: number,
-  ry: number,
-  rz: number,
-) {
+/** A sudden push `impulse` at `arm` from the body's centre. */
+function applyImpulse(body: Body, impulse: Vec3, arm: Vec3) {
+  const { x: jx, y: jy, z: jz } = impulse;
+  const { x: rx, y: ry, z: rz } = arm;
   const invMass = 1 / body.source.mass;
   body.vx += jx * invMass;
   body.vy += jy * invMass;
   body.vz += jz * invMass;
 
-  const [ax, ay, az] = turnFrom(body, ry * jz - rz * jy, rz * jx - rx * jz, rx * jy - ry * jx);
+  const [ax, ay, az] = turnFrom(body, {
+    x: ry * jz - rz * jy,
+    y: rz * jx - rx * jz,
+    z: rx * jy - ry * jx,
+  });
   body.wx += ax;
   body.wy += ay;
   body.wz += az;
 }
 
 /**
- * How readily a push along the unit `(nx, ny, nz)` at `(rx, ry, rz)` from the body's centre
- * moves that point: the body's mass and its turning, both counted.
+ * How readily a push along the unit `along` at `arm` from the body's centre moves that point:
+ * the body's mass and its turning, both counted.
  */
-function give(
-  body: Body,
-  rx: number,
-  ry: number,
-  rz: number,
-  nx: number,
-  ny: number,
-  nz: number,
-): number {
-  const [ax, ay, az] = turnFrom(body, ry * nz - rz * ny, rz * nx - rx * nz, rx * ny - ry * nx);
+function give(body: Body, arm: Vec3, along: Vec3): number {
+  const { x: rx, y: ry, z: rz } = arm;
+  const { x: nx, y: ny, z: nz } = along;
+  const [ax, ay, az] = turnFrom(body, {
+    x: ry * nz - rz * ny,
+    y: rz * nx - rx * nz,
+    z: rx * ny - ry * nx,
+  });
 
   return (
     1 / body.source.mass +
@@ -574,9 +570,10 @@ function prepare(contact: Contact) {
   }
 
   const [first, second] = movers(contact);
+  const normal = { x: nx, y: ny, z: nz };
   contact.yielding =
-    (first ? give(first, contact.rax, contact.ray, contact.raz, nx, ny, nz) : 0) +
-    (second ? give(second, contact.rbx, contact.rby, contact.rbz, nx, ny, nz) : 0);
+    (first ? give(first, { x: contact.rax, y: contact.ray, z: contact.raz }, normal) : 0) +
+    (second ? give(second, { x: contact.rbx, y: contact.rby, z: contact.rbz }, normal) : 0);
   contact.bounce = into < -FRAGMENTS.bounceSpeed ? -into * FRAGMENTS.bounce : 0;
 
   if (first || second) {
@@ -602,6 +599,8 @@ function settleContact(contact: Contact) {
   }
 
   const { nx, ny, nz, rax, ray, raz, rbx, rby, rbz } = contact;
+  const armA = { x: rax, y: ray, z: raz };
+  const armB = { x: rbx, y: rby, z: rbz };
   let [ux, uy, uz] = closing(contact);
   const into = ux * nx + uy * ny + uz * nz;
   const pushed = Math.max(0, contact.pushed + (contact.bounce - into) / contact.yielding);
@@ -610,10 +609,10 @@ function settleContact(contact: Contact) {
 
   if (more !== 0) {
     if (first) {
-      applyImpulse(first, nx * more, ny * more, nz * more, rax, ray, raz);
+      applyImpulse(first, { x: nx * more, y: ny * more, z: nz * more }, armA);
     }
     if (second) {
-      applyImpulse(second, -nx * more, -ny * more, -nz * more, rbx, rby, rbz);
+      applyImpulse(second, { x: -nx * more, y: -ny * more, z: -nz * more }, armB);
     }
   }
 
@@ -632,17 +631,16 @@ function settleContact(contact: Contact) {
   tx /= sliding;
   ty /= sliding;
   tz /= sliding;
-  const slip =
-    (first ? give(first, rax, ray, raz, tx, ty, tz) : 0) +
-    (second ? give(second, rbx, rby, rbz, tx, ty, tz) : 0);
+  const slide = { x: tx, y: ty, z: tz };
+  const slip = (first ? give(first, armA, slide) : 0) + (second ? give(second, armB, slide) : 0);
   const rub = Math.min(sliding / slip, grip);
   contact.rubbed += rub;
 
   if (first) {
-    applyImpulse(first, -tx * rub, -ty * rub, -tz * rub, rax, ray, raz);
+    applyImpulse(first, { x: -tx * rub, y: -ty * rub, z: -tz * rub }, armA);
   }
   if (second) {
-    applyImpulse(second, tx * rub, ty * rub, tz * rub, rbx, rby, rbz);
+    applyImpulse(second, { x: tx * rub, y: ty * rub, z: tz * rub }, armB);
   }
 }
 
@@ -735,7 +733,7 @@ function pressedFace(
  * Body `a` against the level: its floor, its edge and the `blocks` near it. Every point of its
  * surface that is under the floor, past the edge or inside a block becomes a contact.
  */
-function touchLevel(a: Body, halfExtent: number, blocks: readonly Box[], contacts: Contact[]) {
+function touchLevel(a: Body, { halfExtent, blocks }: Colliders, contacts: Contact[]) {
   const { points } = a.source.shape;
   const { m } = a;
 
@@ -1025,7 +1023,7 @@ export function stepFragments(state: Fragments, level: Colliders, dt: number): F
         body.pz + reach > block.min.z &&
         body.pz - reach < block.max.z,
     );
-    touchLevel(body, level.halfExtent, blocks, contacts);
+    touchLevel(body, { halfExtent: level.halfExtent, blocks }, contacts);
   }
 
   for (const contact of contacts) {

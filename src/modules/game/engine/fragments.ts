@@ -266,7 +266,10 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
   const turn = new THREE.Quaternion();
 
   /** Put a piece's meshes where its body is: `alpha` of the way from `from` to `body`. */
-  function place(root: THREE.Object3D, from: Fragment, body: Fragment, alpha: number) {
+  function place(
+    root: THREE.Object3D,
+    { from, body, alpha }: { from: Fragment; body: Fragment; alpha: number },
+  ) {
     root.position.set(
       from.position.x + (body.position.x - from.position.x) * alpha,
       from.position.y + (body.position.y - from.position.y) * alpha,
@@ -303,7 +306,7 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
         return null;
       }
 
-      place(entry.root, body, body, 1);
+      place(entry.root, { from: body, body, alpha: 1 });
       entry.root.updateMatrixWorld(true);
 
       return { root: entry.root, parts: entry.parts };
@@ -351,7 +354,7 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
         }
 
         live.add(body.id);
-        place(entry.root, before.get(body.id) ?? body, body, alpha);
+        place(entry.root, { from: before.get(body.id) ?? body, body, alpha });
 
         const heat = Math.max(0, 1 - body.age / CUT_FACE.coolTime);
         entry.cutFace.emissiveIntensity = CUT_FACE.hot * heat * heat;

@@ -30,12 +30,17 @@ export const CAMERA_COLLISION = {
  * How far the camera can sit from `focus` along `direction` (unit vector, from the character
  * toward the camera) without a block in between, capped at `wanted`.
  */
-export function clearDistance(
-  focus: Vec3,
-  direction: Vec3,
-  wanted: number,
-  boxes: readonly Box[],
-): number {
+export function clearDistance({
+  focus,
+  direction,
+  wanted,
+  boxes,
+}: {
+  focus: Vec3;
+  direction: Vec3;
+  wanted: number;
+  boxes: readonly Box[];
+}): number {
   let clear = wanted;
 
   for (const box of boxes) {

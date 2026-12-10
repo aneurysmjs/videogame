@@ -49,13 +49,13 @@ export interface LaserBeamView {
    * `far` along it. The solids must be in place (their world matrices current). `null` when it
    * meets none.
    */
-  meet(
-    origin: Vec3,
-    direction: Vec3,
-    near: number,
-    far: number,
-    solids: readonly BeamSolid[],
-  ): BeamHit | null;
+  meet(ray: {
+    origin: Vec3;
+    direction: Vec3;
+    near: number;
+    far: number;
+    solids: readonly BeamSolid[];
+  }): BeamHit | null;
   /** Draw the beam, or nothing for `null`. `frameTime` moves the sparks and the flicker. */
   sync(beam: ShownBeam | null, frameTime: number): void;
   dispose(): void;
@@ -217,7 +217,7 @@ export function createLaserBeam(scene: THREE.Scene, style: BeamStyle = CUTTER): 
   }
 
   return {
-    meet(origin, direction, near, far, solids) {
+    meet({ origin, direction, near, far, solids }) {
       if (solids.length === 0 || far <= near) {
         return null;
       }

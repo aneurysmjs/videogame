@@ -4,6 +4,7 @@
   "categories": {},
   "rules": {
     "max-classes-per-file": ["error", { "max": 0, "ignoreExpressions": false }],
+    "max-params": ["error", { "max": 3 }],
     "constructor-super": "warn",
     "for-direction": "warn",
     "no-async-promise-executor": "warn",

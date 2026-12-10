@@ -64,9 +64,9 @@ interface Builder {
   keep(vertex: number): number;
   /** The vertex where the edge from `front` (in front of the plane) to `behind` crosses it. */
   cross(front: number, behind: number): number;
-  /** A copy of one of this piece's vertices for the face closing the cut. */
-  cap(vertex: number, normal: THREE.Vector3, u: number, v: number): number;
-  triangle(slot: number, a: number, b: number, c: number): void;
+  /** A copy of one of this piece's vertices for the face closing the cut, at `(u, v)` on it. */
+  cap(vertex: number, face: { normal: THREE.Vector3; u: number; v: number }): number;
+  triangle(slot: number, corners: readonly [number, number, number]): void;
   build(): THREE.BufferGeometry;
 }
 
@@ -138,7 +138,7 @@ function createBuilder(source: THREE.BufferGeometry, distance: Float64Array): Bu
       return found;
     },
 
-    cap(vertex, normal, u, v) {
+    cap(vertex, { normal, u, v }) {
       const copy = count++;
 
       for (const [k, attribute] of attributes.entries()) {
@@ -156,7 +156,7 @@ function createBuilder(source: THREE.BufferGeometry, distance: Float64Array): Bu
       return copy;
     },
 
-    triangle(slot, a, b, c) {
+    triangle(slot, corners) {
       let list = triangles.get(slot);
 
       if (!list) {
@@ -164,7 +164,7 @@ function createBuilder(source: THREE.BufferGeometry, distance: Float64Array): Bu
         triangles.set(slot, list);
       }
 
-      list.push(a, b, c);
+      list.push(...corners);
     },
 
     build() {
@@ -228,9 +228,7 @@ function inside(point: OutlinePoint, polygon: readonly OutlinePoint[]): boolean 
  */
 function outlinesOf(
   segments: readonly Segment[],
-  u: THREE.Vector3,
-  v: THREE.Vector3,
-  tolerance: number,
+  { u, v, tolerance }: { u: THREE.Vector3; v: THREE.Vector3; tolerance: number },
 ): Outline[] {
   // Ends that are the same place, give or take rounding, become the same point.
   const points: OutlinePoint[] = [];
@@ -307,14 +305,21 @@ function outlinesOf(
 }
 
 /** Close the cut in both pieces: fill every outline, leaving the holes through the solid open. */
-function closeCut(
-  segments: readonly Segment[],
-  plane: THREE.Plane,
-  tolerance: number,
-  front: Builder,
-  back: Builder,
-  slot: number,
-) {
+function closeCut({
+  segments,
+  plane,
+  tolerance,
+  front,
+  back,
+  slot,
+}: {
+  segments: readonly Segment[];
+  plane: THREE.Plane;
+  tolerance: number;
+  front: Builder;
+  back: Builder;
+  slot: number;
+}) {
   // Two axes across the plane, with u × v = the plane's normal.
   const { normal } = plane;
   const u = new THREE.Vector3(Math.abs(normal.x) < 0.9 ? 1 : 0, Math.abs(normal.x) < 0.9 ? 0 : 1, 0)
@@ -323,7 +328,7 @@ function closeCut(
   const v = new THREE.Vector3().crossVectors(normal, u);
   const facingFront = normal.clone().negate();
 
-  const outlines = outlinesOf(segments, u, v, tolerance);
+  const outlines = outlinesOf(segments, { u, v, tolerance });
   const outers = outlines.filter((outline) => outline.area > 0);
   const holes = outlines.filter((outline) => outline.area < 0);
 
@@ -342,25 +347,28 @@ function closeCut(
       outer.points.map((point) => new THREE.Vector2(point.x, point.y)),
       own.map((hole) => hole.points.map((point) => new THREE.Vector2(point.x, point.y))),
     );
-    const frontCap = new Map<number, number>();
-    const backCap = new Map<number, number>();
+    /** The corners of one piece's new face: each point of the outline copied once, facing out. */
+    const cornersOf = (builder: Builder, facing: THREE.Vector3) => {
+      const copies = new Map<number, number>();
 
-    const capOf = (
-      caps: Map<number, number>,
-      builder: Builder,
-      point: number,
-      facing: THREE.Vector3,
-    ) => {
-      let vertex = caps.get(point);
+      return (point: number) => {
+        let vertex = copies.get(point);
 
-      if (vertex === undefined) {
-        const { x, y, front: inFront, back: inBack } = ring[point];
-        vertex = builder.cap(builder === front ? inFront : inBack, facing, x, y);
-        caps.set(point, vertex);
-      }
+        if (vertex === undefined) {
+          const { x, y, front: inFront, back: inBack } = ring[point];
+          vertex = builder.cap(builder === front ? inFront : inBack, {
+            normal: facing,
+            u: x,
+            v: y,
+          });
+          copies.set(point, vertex);
+        }
 
-      return vertex;
+        return vertex;
+      };
     };
+    const backCorner = cornersOf(back, normal);
+    const frontCorner = cornersOf(front, facingFront);
 
     for (const face of faces) {
       const [a, b, c] = face;
@@ -375,18 +383,8 @@ function closeCut(
       // Counter-clockwise across the plane faces along its normal: that is the back piece's
       // new face. The front piece's faces the other way.
       const [p, q, r] = turn > 0 ? [a, b, c] : [a, c, b];
-      back.triangle(
-        slot,
-        capOf(backCap, back, p, normal),
-        capOf(backCap, back, q, normal),
-        capOf(backCap, back, r, normal),
-      );
-      front.triangle(
-        slot,
-        capOf(frontCap, front, p, facingFront),
-        capOf(frontCap, front, r, facingFront),
-        capOf(frontCap, front, q, facingFront),
-      );
+      back.triangle(slot, [backCorner(p), backCorner(q), backCorner(r)]);
+      front.triangle(slot, [frontCorner(p), frontCorner(r), frontCorner(q)]);
     }
   }
 }
@@ -452,16 +450,19 @@ export function sliceGeometry(
   const facing = new THREE.Vector3();
   const along = new THREE.Vector3();
 
-  /** A place on the plane, as an end of a segment: the same place in both pieces. */
-  const endAt = (inFront: number, inBack: number, from: number, to: number): SegmentEnd => {
+  /**
+   * A place on the plane, as an end of a segment: the same place in both pieces. `vertex` is
+   * that place in each piece; it lies on the edge `from` → `to` of the source.
+   */
+  const endAt = (vertex: { front: number; back: number }, from: number, to: number): SegmentEnd => {
     const t = from === to ? 0 : distance[from] / (distance[from] - distance[to]);
 
     return {
       position: new THREE.Vector3()
         .fromBufferAttribute(position, from)
         .lerp(a.fromBufferAttribute(position, to), t),
-      front: inFront,
-      back: inBack,
+      front: vertex.front,
+      back: vertex.back,
     };
   };
 
@@ -493,15 +494,19 @@ export function sliceGeometry(
         // All on one side. Lying in the plane, it is the surface of whichever piece it faces
         // away from.
         const side = inFront > 0 || (behind === 0 && facing.dot(normal) < 0) ? front : back;
-        side.triangle(slot, side.keep(triangle[0]), side.keep(triangle[1]), side.keep(triangle[2]));
+        side.triangle(slot, [
+          side.keep(triangle[0]),
+          side.keep(triangle[1]),
+          side.keep(triangle[2]),
+        ]);
 
         // An edge lying on the plane is part of the outline. Taken from the front piece's
         // triangles only, or the piece behind would give it a second time.
         if (inFront === 1) {
           const on = triangle.filter((vertex) => distance[vertex] === 0);
           outline(
-            endAt(front.keep(on[0]), back.keep(on[0]), on[0], on[0]),
-            endAt(front.keep(on[1]), back.keep(on[1]), on[1], on[1]),
+            endAt({ front: front.keep(on[0]), back: back.keep(on[0]) }, on[0], on[0]),
+            endAt({ front: front.keep(on[1]), back: back.keep(on[1]) }, on[1], on[1]),
           );
         }
       } else {
@@ -524,7 +529,7 @@ export function sliceGeometry(
             backPart.push(back.keep(from));
           }
           if (dFrom === 0) {
-            ends.push(endAt(front.keep(from), back.keep(from), from, from));
+            ends.push(endAt({ front: front.keep(from), back: back.keep(from) }, from, from));
           }
           if (dFrom * dTo < 0) {
             const [ahead, rear] = dFrom > 0 ? [from, to] : [to, from];
@@ -532,7 +537,7 @@ export function sliceGeometry(
             const inBackPiece = back.cross(ahead, rear);
             frontPart.push(inFrontPiece);
             backPart.push(inBackPiece);
-            ends.push(endAt(inFrontPiece, inBackPiece, ahead, rear));
+            ends.push(endAt({ front: inFrontPiece, back: inBackPiece }, ahead, rear));
           }
         }
 
@@ -541,7 +546,7 @@ export function sliceGeometry(
           [back, backPart],
         ] as const) {
           for (let k = 1; k + 1 < part.length; k++) {
-            side.triangle(slot, part[0], part[k], part[k + 1]);
+            side.triangle(slot, [part[0], part[k], part[k + 1]]);
           }
         }
 
@@ -552,7 +557,7 @@ export function sliceGeometry(
     }
   }
 
-  closeCut(segments, plane, size * 1e-5, front, back, capSlot);
+  closeCut({ segments, plane, tolerance: size * 1e-5, front, back, slot: capSlot });
 
   return { front: front.build(), back: back.build() };
 }

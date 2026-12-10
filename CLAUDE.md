@@ -151,7 +151,7 @@ the engine owns everything inside the canvas.** They are separate on purpose:
 src/modules/game/
   lib/          # pure game logic: no three.js, no DOM, no React — unit-tested
     level.ts    # the level as data (floor size, spawn, blocks, enemy patrols)
-    physics.ts  # stepPlayer(state, input, level, dt) → next state
+    physics.ts  # stepPlayer(state, { input, level, dt }) → next state
     controls.ts # intent + camera → camera yaw, heading and MoveInput
     orbit.ts    # third-person camera math: look, zoom, offset
     keyboard.ts # keyboard state + pure transitions (keyDown, keyUp, readIntent)
@@ -405,7 +405,7 @@ src/modules/game/
 - **Tuning** (`lib/tuning.ts`): what the editor can change while the game runs, `DroneTuning`
   (`lib/drones.ts`, defaults `DRONE_TUNING`) and `EnemyTuning` (`lib/enemies.ts`, defaults
   `ENEMY_TUNING`). Those values live **only** there, not in `DRONE`/`ENEMY`, which keep what
-  stays fixed. The step functions read them from what they are given (`stepDrones(…, tuning)`,
+  stays fixed. The step functions read them from what they are given (`stepDrones(drones, { …, tuning })`,
   `EnemyWorld.tuning`), so a change applies on the next step.
   - **To make a value tunable**: move it into the tuning interface and its defaults, read it from
     the tuning where it is used, and add a row to `TUNING_FIELDS` (label, hint, min, max, step,
@@ -511,7 +511,8 @@ are pinned in `skills-lock.json`:
 
 Project-owned skills live directly in `.claude/skills/` (not vendored, not in `skills-lock.json`):
 
-- `functional-style`: the no-classes rule: pure transitions + `createX` factories
+- `functional-style`: the no-classes rule (pure transitions + `createX` factories) and the
+  at-most-3-parameters rule
 
 `.agents/` is excluded from oxlint and oxfmt.
 
@@ -523,6 +524,13 @@ functions that close over the latest state for side effects (listeners, DOM, thr
 an object of functions plus `dispose()`. Using a library's classes (`new THREE.Mesh()`,
 `new Map()`) is fine. Enforced by oxlint (`max-classes-per-file: 0`). The `functional-style` skill
 has the full pattern; `lib/keyboard.ts` + `engine/input.ts` is the reference example.
+
+**At most 3 parameters.** A function that needs more takes one object of named parameters,
+destructured in its signature, with defaults there (`targets = []`). A transition keeps the state
+it changes first and takes the rest as the object: `stepPlayer(state, { input, level, dt })`.
+Anything else takes just the object: `aimPoint({ origin, direction, level, minDistance })`. A
+point stays a `Vec3`, not `x, y, z`. Enforced by oxlint (`max-params: 3`) for every function,
+test helpers included.
 
 ## Conventions
 

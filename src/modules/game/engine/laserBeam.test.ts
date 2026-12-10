@@ -28,7 +28,13 @@ describe('meet', () => {
   const forward = vec(0, 0, -1);
 
   it('finds the surface of the first solid on the ray', () => {
-    const hit = beam.meet(vec(0, 1, 0), forward, 0, 20, [far, aside, near]);
+    const hit = beam.meet({
+      origin: vec(0, 1, 0),
+      direction: forward,
+      near: 0,
+      far: 20,
+      solids: [far, aside, near],
+    });
 
     expect(hit?.target).toEqual({ kind: 'enemy', id: 1 });
     expect(hit?.distance).toBeCloseTo(3.5, 2);
@@ -37,14 +43,32 @@ describe('meet', () => {
 
   it('meets the actual surface, not the box round it', () => {
     // Past the ball's side, though still inside its box.
-    expect(beam.meet(vec(0.45, 1.45, 0), forward, 0, 20, [near])).toBeNull();
-    expect(beam.meet(vec(0.3, 1.3, 0), forward, 0, 20, [near])?.target.id).toBe(1);
+    expect(
+      beam.meet({
+        origin: vec(0.45, 1.45, 0),
+        direction: forward,
+        near: 0,
+        far: 20,
+        solids: [near],
+      }),
+    ).toBeNull();
+    expect(
+      beam.meet({ origin: vec(0.3, 1.3, 0), direction: forward, near: 0, far: 20, solids: [near] })
+        ?.target.id,
+    ).toBe(1);
   });
 
   it('looks no nearer and no further than it is told to', () => {
-    expect(beam.meet(vec(0, 1, 0), forward, 0, 3, [near, far])).toBeNull();
-    expect(beam.meet(vec(0, 1, 0), forward, 5, 20, [near, far])?.target.id).toBe(2);
-    expect(beam.meet(vec(0, 1, 0), forward, 0, 20, [])).toBeNull();
+    expect(
+      beam.meet({ origin: vec(0, 1, 0), direction: forward, near: 0, far: 3, solids: [near, far] }),
+    ).toBeNull();
+    expect(
+      beam.meet({ origin: vec(0, 1, 0), direction: forward, near: 5, far: 20, solids: [near, far] })
+        ?.target.id,
+    ).toBe(2);
+    expect(
+      beam.meet({ origin: vec(0, 1, 0), direction: forward, near: 0, far: 20, solids: [] }),
+    ).toBeNull();
   });
 });
 
@@ -53,7 +77,13 @@ describe('contactOf', () => {
     const beam = createLaserBeam(new THREE.Scene());
     // A quarter turn: its own +x points along the world's -z.
     const turned = ball(7, vec(2, 1, -4), Math.PI / 2);
-    const hit = beam.meet(vec(2, 1, 0), vec(0, 0, -1), 0, 20, [turned])!;
+    const hit = beam.meet({
+      origin: vec(2, 1, 0),
+      direction: vec(0, 0, -1),
+      near: 0,
+      far: 20,
+      solids: [turned],
+    })!;
     const contact = contactOf(hit, vec(0, 0, -1));
 
     expect(contact.target).toEqual({ kind: 'enemy', id: 7 });

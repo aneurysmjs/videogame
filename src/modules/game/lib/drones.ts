@@ -196,10 +196,12 @@ function reachable(from: Vec3, place: Vec3, blocks: readonly Box[]): Vec3 {
  */
 function placeOn(
   route: DroneRoute,
-  angle: number,
-  owner: DroneOwner,
-  blocks: readonly Box[],
-  size: number,
+  {
+    angle,
+    owner,
+    blocks,
+    size,
+  }: { angle: number; owner: DroneOwner; blocks: readonly Box[]; size: number },
 ): Vec3 {
   const { x, y, z } = owner.position;
   const height = owner.alive
@@ -240,12 +242,17 @@ function startAngle(id: number): number {
 }
 
 /** The nearest target within `range` of `from` with nothing solid in the way. */
-function nearestTarget(
-  from: Vec3,
-  targets: readonly Target[],
-  blocks: readonly Box[],
-  range: number,
-): { id: number; aim: Vec3 } | null {
+function nearestTarget({
+  from,
+  targets,
+  blocks,
+  range,
+}: {
+  from: Vec3;
+  targets: readonly Target[];
+  blocks: readonly Box[];
+  range: number;
+}): { id: number; aim: Vec3 } | null {
   let nearest: { id: number; aim: Vec3 } | null = null;
   let nearestDistance = Infinity;
 
@@ -276,7 +283,7 @@ export function createDrones(owner: Vec3, facing = 0, tuning: DroneTuning = DRON
 
     return {
       id,
-      position: placeOn(routeOf(id), angle, alive, [], tuning.orbitSize),
+      position: placeOn(routeOf(id), { angle, owner: alive, blocks: [], size: tuning.orbitSize }),
       angle,
       facing,
       target: null,
@@ -321,11 +328,19 @@ export function resizeDrones(drones: Drone[], count: number, owner: DroneOwner):
  */
 export function stepDrones(
   drones: readonly Drone[],
-  owner: DroneOwner,
-  targets: readonly Target[],
-  level: Colliders,
-  dt: number,
-  tuning: DroneTuning = DRONE_TUNING,
+  {
+    owner,
+    targets,
+    level,
+    dt,
+    tuning = DRONE_TUNING,
+  }: {
+    owner: DroneOwner;
+    targets: readonly Target[];
+    level: Colliders;
+    dt: number;
+    tuning?: DroneTuning;
+  },
 ): { drones: Drone[]; shots: Shot[] } {
   const next: Drone[] = [...drones];
   const shots: Shot[] = [];
@@ -336,14 +351,16 @@ export function stepDrones(
     const angle = owner.alive
       ? wrapAngle(drone.angle + route.speed * tuning.orbitSpeed * dt)
       : drone.angle;
-    const place = placeOn(route, angle, owner, level.blocks, tuning.orbitSize);
+    const place = placeOn(route, { angle, owner, blocks: level.blocks, size: tuning.orbitSize });
     const position = {
       x: drone.position.x + (place.x - drone.position.x) * closing,
       y: drone.position.y + (place.y - drone.position.y) * closing,
       z: drone.position.z + (place.z - drone.position.z) * closing,
     };
 
-    const mark = owner.alive ? nearestTarget(position, targets, level.blocks, tuning.range) : null;
+    const mark = owner.alive
+      ? nearestTarget({ from: position, targets, blocks: level.blocks, range: tuning.range })
+      : null;
     let sinceShot = drone.sinceShot + dt;
 
     // Each drone sees the others as they already are this step, so two never fire at once.

@@ -8,14 +8,14 @@ export interface DroneView {
    * `frameTime` eases their turning, `camera` fades one that flies right up to the lens, and
    * `powered` is whether their owner is up: without power their eyes go dark.
    */
-  sync(
-    previous: readonly Drone[],
-    current: readonly Drone[],
-    alpha: number,
-    frameTime: number,
-    camera: THREE.Camera,
-    powered: boolean,
-  ): void;
+  sync(frame: {
+    previous: readonly Drone[];
+    current: readonly Drone[];
+    alpha: number;
+    frameTime: number;
+    camera: THREE.Camera;
+    powered: boolean;
+  }): void;
   dispose(): void;
 }
 
@@ -85,12 +85,21 @@ export function createDroneView(scene: THREE.Scene): DroneView {
 
   function draw(
     mesh: DroneMesh,
-    from: Drone,
-    drone: Drone,
-    alpha: number,
-    frameTime: number,
-    camera: THREE.Camera,
-    powered: boolean,
+    {
+      from,
+      drone,
+      alpha,
+      frameTime,
+      camera,
+      powered,
+    }: {
+      from: Drone;
+      drone: Drone;
+      alpha: number;
+      frameTime: number;
+      camera: THREE.Camera;
+      powered: boolean;
+    },
   ) {
     const { root, body, light, eye, band } = mesh;
     root.position.set(
@@ -126,7 +135,7 @@ export function createDroneView(scene: THREE.Scene): DroneView {
   }
 
   return {
-    sync(previous, current, alpha, frameTime, camera, powered) {
+    sync({ previous, current, alpha, frameTime, camera, powered }) {
       // The squad can shrink (the editor): let go of drones that are gone.
       for (const [id, { root, body, light }] of meshes) {
         if (!current.some((drone) => drone.id === id)) {
@@ -146,7 +155,7 @@ export function createDroneView(scene: THREE.Scene): DroneView {
         }
 
         const from = previous.find((p) => p.id === drone.id) ?? drone;
-        draw(mesh, from, drone, alpha, frameTime, camera, powered);
+        draw(mesh, { from, drone, alpha, frameTime, camera, powered });
       }
     },
 

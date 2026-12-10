@@ -56,7 +56,12 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
     (
       createGame: typeof import('@/modules/game/engine/createGame').createGame,
       container: HTMLElement,
-    ) => createGame(container, level, { onEnemiesDown: setEnemiesDown, onPlayerHealth }, tuning),
+    ) =>
+      createGame(container, {
+        level,
+        events: { onEnemiesDown: setEnemiesDown, onPlayerHealth },
+        tuning,
+      }),
   );
 
   useEffect(() => {

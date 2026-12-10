@@ -119,12 +119,12 @@ describe('sweepBeams', () => {
   it('is just the beam itself when it has only now been switched on, or has not moved', () => {
     const beam = aimedAt(0);
 
-    expect(sweepBeams(null, beam, open)).toEqual([beam]);
-    expect(sweepBeams(beam, beam, open)).toEqual([beam]);
+    expect(sweepBeams({ from: null, to: beam, level: open })).toEqual([beam]);
+    expect(sweepBeams({ from: beam, to: beam, level: open })).toEqual([beam]);
   });
 
   it('fills in a fast swing, so nothing narrow between the two beams is skipped', () => {
-    const beams = sweepBeams(aimedAt(-0.5), aimedAt(0.5), open);
+    const beams = sweepBeams({ from: aimedAt(-0.5), to: aimedAt(0.5), level: open });
     const ends = beams.map((beam) => beamEnd(beam));
 
     expect(beams.at(-1)).toEqual(aimedAt(0.5));
@@ -135,14 +135,16 @@ describe('sweepBeams', () => {
   });
 
   it('never checks more than a set number of places', () => {
-    expect(sweepBeams(aimedAt(-10), aimedAt(10), open)).toHaveLength(LASER.maxSweepSteps);
+    expect(sweepBeams({ from: aimedAt(-10), to: aimedAt(10), level: open })).toHaveLength(
+      LASER.maxSweepSteps,
+    );
   });
 
   it('casts each place in between against the level', () => {
     // Swinging across the wall: the beams in between stop at it.
     const from = castBeam({ origin: chest, target: vec(-3, 1.25, -10) }, walled) as Beam;
     const to = castBeam({ origin: chest, target: vec(3, 1.25, -10) }, walled) as Beam;
-    const beams = sweepBeams(from, to, walled);
+    const beams = sweepBeams({ from, to, level: walled });
 
     expect(from.blocked || to.blocked).toBe(false);
     expect(beams.some((beam) => beam.blocked)).toBe(true);

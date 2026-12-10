@@ -186,9 +186,7 @@ export function buttonUp(state: MouseState, button: number): MouseState {
  */
 export function buttonChanged(
   state: MouseState,
-  button: number,
-  buttons: number,
-  focused: boolean,
+  { button, buttons, focused }: { button: number; buttons: number; focused: boolean },
 ): MouseState {
   const bit = BUTTON_BITS[button];
 

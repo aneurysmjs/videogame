@@ -162,14 +162,18 @@ export interface GameEvents {
 
 /**
  * Start the game inside `container`: the canvas is appended to it, and keyboard and mouse input
- * are read from it. Browser-only (WebGL). Throws if WebGL is unavailable. Everything it creates is
- * released by `dispose()`, which the React side must call on unmount.
+ * are read from it. `level` is what is played, `events` how the game reports to the page, and
+ * `tuning` how drones and enemies behave at the start. Browser-only (WebGL). Throws if WebGL is
+ * unavailable. Everything it creates is released by `dispose()`, which the React side must call
+ * on unmount.
  */
 export function createGame(
   container: HTMLElement,
-  level: Level,
-  events: GameEvents = {},
-  initialTuning: Tuning = DEFAULT_TUNING,
+  {
+    level,
+    events = {},
+    tuning: initialTuning = DEFAULT_TUNING,
+  }: { level: Level; events?: GameEvents; tuning?: Tuning },
 ): Game {
   let tuning = initialTuning;
   let paused = false;
@@ -242,7 +246,13 @@ export function createGame(
    * no cursor over the game, aim at the middle of the view.
    */
   function aimShot(targets: readonly Target[]): Shot {
-    const target = aimPoint(camera.position, cursorRay(), level, cameraDistance, targets);
+    const target = aimPoint({
+      origin: camera.position,
+      direction: cursorRay(),
+      level,
+      minDistance: cameraDistance,
+      targets,
+    });
 
     return { origin: muzzleFor(player.position, target), target };
   }
@@ -284,14 +294,19 @@ export function createGame(
    */
   function aimLaser(solids: readonly BeamSolid[]): Shot {
     const direction = cursorRay();
-    const beyond = aimPoint(camera.position, direction, level, cameraDistance);
-    const surface = laserView.meet(
-      camera.position,
+    const beyond = aimPoint({
+      origin: camera.position,
       direction,
-      cameraDistance,
-      camera.position.distanceTo(beyond),
+      level,
+      minDistance: cameraDistance,
+    });
+    const surface = laserView.meet({
+      origin: camera.position,
+      direction,
+      near: cameraDistance,
+      far: camera.position.distanceTo(beyond),
       solids,
-    );
+    });
     const target = surface?.point ?? beyond;
 
     return { origin: muzzleFor(player.position, target), target };
@@ -304,7 +319,13 @@ export function createGame(
    */
   function meetBeam(beam: Beam, solids: readonly BeamSolid[]): BeamHit | null {
     const back = SHOOTING.muzzleForward;
-    const hit = laserView.meet(beamEnd(beam, -back), beam.direction, 0, beam.length + back, solids);
+    const hit = laserView.meet({
+      origin: beamEnd(beam, -back),
+      direction: beam.direction,
+      near: 0,
+      far: beam.length + back,
+      solids,
+    });
 
     return hit && { ...hit, distance: Math.max(0, hit.distance - back) };
   }
@@ -422,7 +443,7 @@ export function createGame(
     const orbit = mouse.orbit();
     // A unit vector from the character toward the camera.
     const direction = orbitOffset({ ...orbit, distance: 1 });
-    const clear = clearDistance(focus, direction, orbit.distance, level.blocks);
+    const clear = clearDistance({ focus, direction, wanted: orbit.distance, boxes: level.blocks });
     cameraDistance = snap ? clear : approachDistance(cameraDistance, clear, frameTime);
 
     camera.position.set(
@@ -488,7 +509,11 @@ export function createGame(
 
       // Enemies move first and never into the player, so the player can treat them as solid.
       previousEnemies = enemies;
-      const thought = stepEnemies(enemies, enemyWorld, { position: player.position, alive }, STEP);
+      const thought = stepEnemies(enemies, {
+        world: enemyWorld,
+        player: { position: player.position, alive },
+        dt: STEP,
+      });
       enemies = thought.enemies;
       for (const bolt of thought.shots) {
         bolts = launch(bolts, bolt, tuning.enemies.boltSpeed).state;
@@ -496,12 +521,11 @@ export function createGame(
       }
       const targets = enemyTargets(enemies);
       const standing = player;
-      player = stepPlayer(
-        player,
-        controlled.move,
-        { halfExtent: level.halfExtent, blocks: [...level.blocks, ...targets] },
-        STEP,
-      );
+      player = stepPlayer(player, {
+        input: controlled.move,
+        level: { halfExtent: level.halfExtent, blocks: [...level.blocks, ...targets] },
+        dt: STEP,
+      });
       if (jumped(standing, player)) {
         sound.play(hear('jump', null, ears));
       }
@@ -509,13 +533,13 @@ export function createGame(
       const pulled = mouse.readTrigger();
       const trigger = alive ? pulled : { held: false, pressed: false };
       const wantsToFire = trigger.held || trigger.pressed || shooting.pending;
-      const shot = stepShooting(
-        shooting,
-        { trigger, shot: wantsToFire ? aimShot(targets) : null },
+      const shot = stepShooting(shooting, {
+        trigger,
+        shot: wantsToFire ? aimShot(targets) : null,
         level,
-        STEP,
+        dt: STEP,
         targets,
-      );
+      });
       shooting = shot.state;
       if (shot.fired) {
         sound.play(hear('playerShot', null, ears));
@@ -524,15 +548,20 @@ export function createGame(
       // The drones keep up with the player and shoot whatever comes close. Their shots already
       // in flight move first, like the player's.
       previousDrones = drones;
-      const droneFlight = stepFlight(
-        droneShots,
+      const droneFlight = stepFlight(droneShots, {
         level,
-        STEP,
+        dt: STEP,
         targets,
-        droneShotLifetime(tuning.drones),
-      );
+        lifetime: droneShotLifetime(tuning.drones),
+      });
       droneShots = droneFlight.state;
-      const squad = stepDrones(drones, droneOwner(), targets, level, STEP, tuning.drones);
+      const squad = stepDrones(drones, {
+        owner: droneOwner(),
+        targets,
+        level,
+        dt: STEP,
+        tuning: tuning.drones,
+      });
       drones = squad.drones;
       for (const droneShot of squad.shots) {
         droneShots = launch(droneShots, droneShot, DRONE.shotSpeed).state;
@@ -568,7 +597,9 @@ export function createGame(
       const beam = switched.firing ? castBeam(aimLaser(solids), level) : null;
       // A beam that swung is followed through the places in between; one that is off (or points
       // nowhere) lets go of whatever it was cutting into.
-      const passes: (Beam | null)[] = beam ? sweepBeams(laser.beam, beam, level) : [null];
+      const passes: (Beam | null)[] = beam
+        ? sweepBeams({ from: laser.beam, to: beam, level })
+        : [null];
       const cutDown: number[] = [];
       let stroke = laser.stroke;
       let landed: BeamHit | null = null;
@@ -621,13 +652,12 @@ export function createGame(
       }
 
       // Enemy bolts fly, and hurt the player when they land.
-      const flown = stepFlight(
-        bolts,
+      const flown = stepFlight(bolts, {
         level,
-        STEP,
-        alive ? [{ id: PLAYER_TARGET, ...playerBox(player.position) }] : [],
-        boltLifetime(tuning.enemies),
-      );
+        dt: STEP,
+        targets: alive ? [{ id: PLAYER_TARGET, ...playerBox(player.position) }] : [],
+        lifetime: boltLifetime(tuning.enemies),
+      });
       bolts = flown.state;
       const ticked = stepVitals(damage(vitals, flown.hits.length, tuning.enemies.boltDamage), STEP);
       vitals = ticked.vitals;
@@ -663,8 +693,22 @@ export function createGame(
     if (collapse > 0) {
       setCharacterOpacity(character, Math.min(characterOpacity(cameraDistance), 1 - collapse));
     }
-    enemyView.sync(previousEnemies, enemies, accumulator / STEP, frameTime, camera, tuning.enemies);
-    droneView.sync(previousDrones, drones, accumulator / STEP, frameTime, camera, isAlive(vitals));
+    enemyView.sync({
+      previous: previousEnemies,
+      current: enemies,
+      alpha: accumulator / STEP,
+      frameTime,
+      camera,
+      tuning: tuning.enemies,
+    });
+    droneView.sync({
+      previous: previousDrones,
+      current: drones,
+      alpha: accumulator / STEP,
+      frameTime,
+      camera,
+      powered: isAlive(vitals),
+    });
     shots.sync(shooting, accumulator);
     boltView.sync(bolts, accumulator);
     droneShotView.sync(droneShots, accumulator);

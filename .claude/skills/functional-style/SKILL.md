@@ -1,6 +1,6 @@
 ---
 name: functional-style
-description: The no-classes rule for this repo — write or review any TypeScript here with pure functions and factory functions, never `class`. Use when adding or changing stateful code (input handling, engine systems, game state, services, caches, error types), when about to write `class`, `extends`, `this` or a getter/setter, or when porting class-based code or examples into the project. Enforced by oxlint (`max-classes-per-file: 0`).
+description: How functions are written in this repo — pure functions and factory functions, never `class`, and never more than 3 parameters (past that, one object of named parameters). Use when writing or reviewing any TypeScript here — adding or changing stateful code (input handling, engine systems, game state, services, caches, error types), adding a function or a parameter to one, when about to write `class`, `extends`, `this` or a getter/setter, or when porting code or examples into the project. Enforced by oxlint (`max-classes-per-file: 0`, `max-params: 3`).
 ---
 
 # No classes: pure functions and factories
@@ -103,6 +103,51 @@ Rules for factories:
 - **Keep the factory thin.** If it has an `if` that isn't about the DOM, that decision belongs in a
   pure function.
 
+## At most 3 parameters: past that, one object
+
+A function takes **at most three parameters**. When it needs more, it takes one object of named
+parameters, destructured in the signature. oxlint enforces it (`max-params: 3`), for every function:
+exported ones, interface methods, arrow functions in a closure, and test helpers.
+
+```ts
+// A transition keeps the state it changes first; everything else is one object.
+export function stepPlayer(
+  state: PlayerState,
+  { input, level, dt }: { input: MoveInput; level: Colliders; dt: number },
+): PlayerState;
+
+// Anything else: one object.
+export function aimPoint({
+  origin,
+  direction,
+  level,
+  minDistance,
+  targets = [],
+}: {
+  origin: Vec3;
+  direction: Vec3;
+  level: Colliders;
+  minDistance: number;
+  targets?: readonly Box[];
+}): Vec3;
+
+// At the call site, every value says what it is.
+player = stepPlayer(player, { input: controlled.move, level, dt: STEP });
+```
+
+- **Why:** `stepFlight(state, level, STEP, targets, lifetime)` doesn't say which number is which,
+  and two numbers swapped still type-check. Named fields do, in any order, and a new optional
+  parameter doesn't shift the others.
+- **Defaults go in the destructuring** (`targets = []`), with the field optional in the type
+  (`targets?:`). To get a default, leave the field out; never pass `undefined` to skip a place.
+- **Something that is one thing stays one thing.** A point or a direction is a `Vec3`, not
+  `x, y, z` (`applyImpulse(body, impulse, arm)`); a triangle's corners are one list
+  (`triangle(slot, [a, b, c])`).
+- **A closure's helper can shed parameters instead**: when the extra ones are the same for every
+  call, make a factory that closes over them (`cornersOf(builder, facing)` returns
+  `(point) => …`).
+- Up to three plain parameters is still fine: `move(body, dt)`, `hear(name, at, listener)`.
+
 ## Common replacements
 
 | Instead of                                | Write                                                                                                                                                                           |
@@ -113,6 +158,7 @@ Rules for factories:
 | `class Foo extends React.Component`       | A function component and hooks                                                                                                                                                  |
 | Getters (`get orbit()`)                   | A function (`orbit()`)                                                                                                                                                          |
 | Inheritance / `extends Base`              | Composition: pass the shared function in, or call it                                                                                                                            |
+| `f(a, b, c, d, e)`                        | `f({ a, b, c, d, e })`, or `f(state, { b, c, d, e })` for a transition                                                                                                          |
 
 ## Tests
 
@@ -126,4 +172,5 @@ Rules for factories:
 - `grep` your diff for `class `, `extends`, `this.`, `get `, `set `. None in new code.
 - Every transition returns a new object or the same reference, never a mutated input.
 - Every factory has a `dispose()` if it subscribes to anything.
-- `pnpm lint` passes (`max-classes-per-file: 0`).
+- No function has more than three parameters; the ones that need more take an object.
+- `pnpm lint` passes (`max-classes-per-file: 0`, `max-params: 3`).

@@ -5,7 +5,21 @@ import { createNavGrid, findPath, isWalkable, lineWalkable } from '@/modules/gam
 const RADIUS = 0.5;
 const HEIGHT = 1.5;
 
-function box(minX: number, minZ: number, maxX: number, maxZ: number, minY = 0, maxY = 2): Box {
+function box({
+  minX,
+  minZ,
+  maxX,
+  maxZ,
+  minY = 0,
+  maxY = 2,
+}: {
+  minX: number;
+  minZ: number;
+  maxX: number;
+  maxZ: number;
+  minY?: number;
+  maxY?: number;
+}): Box {
   return { min: { x: minX, y: minY, z: minZ }, max: { x: maxX, y: maxY, z: maxZ } };
 }
 
@@ -14,8 +28,11 @@ function at(x: number, z: number): Vec3 {
 }
 
 /** A wall across the x axis at x = 0, from z = -5 to 5. */
-const wall: Colliders = { halfExtent: 15, blocks: [box(-0.5, -5, 0.5, 5)] };
-const grid = createNavGrid(wall, RADIUS, HEIGHT);
+const wall: Colliders = {
+  halfExtent: 15,
+  blocks: [box({ minX: -0.5, minZ: -5, maxX: 0.5, maxZ: 5 })],
+};
+const grid = createNavGrid(wall, { radius: RADIUS, height: HEIGHT });
 
 describe('createNavGrid', () => {
   it('keeps walkers a radius clear of blocks', () => {
@@ -27,9 +44,11 @@ describe('createNavGrid', () => {
 
   it('lets walkers under blocks that start above their heads', () => {
     const ledge = createNavGrid(
-      { halfExtent: 15, blocks: [box(-2, -2, 2, 2, 1.6, 2)] },
-      RADIUS,
-      HEIGHT,
+      {
+        halfExtent: 15,
+        blocks: [box({ minX: -2, minZ: -2, maxX: 2, maxZ: 2, minY: 1.6, maxY: 2 })],
+      },
+      { radius: RADIUS, height: HEIGHT },
     );
 
     expect(isWalkable(ledge, at(0, 0))).toBe(true);
@@ -83,9 +102,14 @@ describe('findPath', () => {
     // A closed pen around (8, 8).
     const pen: Colliders = {
       halfExtent: 15,
-      blocks: [box(5, 5, 11, 5.5), box(5, 10.5, 11, 11), box(5, 5, 5.5, 11), box(10.5, 5, 11, 11)],
+      blocks: [
+        box({ minX: 5, minZ: 5, maxX: 11, maxZ: 5.5 }),
+        box({ minX: 5, minZ: 10.5, maxX: 11, maxZ: 11 }),
+        box({ minX: 5, minZ: 5, maxX: 5.5, maxZ: 11 }),
+        box({ minX: 10.5, minZ: 5, maxX: 11, maxZ: 11 }),
+      ],
     };
-    const penGrid = createNavGrid(pen, RADIUS, HEIGHT);
+    const penGrid = createNavGrid(pen, { radius: RADIUS, height: HEIGHT });
 
     expect(findPath(penGrid, at(-5, -5), at(8, 8))).toBeNull();
   });

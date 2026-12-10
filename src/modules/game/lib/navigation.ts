@@ -29,9 +29,7 @@ interface Cell {
  */
 export function createNavGrid(
   colliders: Colliders,
-  radius: number,
-  height: number,
-  cellSize = 0.5,
+  { radius, height, cellSize = 0.5 }: { radius: number; height: number; cellSize?: number },
 ): NavGrid {
   const size = Math.ceil((colliders.halfExtent * 2) / cellSize);
   const origin = -colliders.halfExtent;

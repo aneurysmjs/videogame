@@ -174,7 +174,11 @@ export function boltLifetime(tuning: EnemyTuning): number {
  * bodies, and how they are tuned.
  */
 export function createEnemyWorld(level: Level, tuning: EnemyTuning = ENEMY_TUNING): EnemyWorld {
-  return { level, grid: createNavGrid(level, ENEMY.width / 2 + 0.1, ENEMY.height), tuning };
+  return {
+    level,
+    grid: createNavGrid(level, { radius: ENEMY.width / 2 + 0.1, height: ENEMY.height }),
+    tuning,
+  };
 }
 
 /** The box an enemy fills, standing with its feet at `position`. */
@@ -283,9 +287,11 @@ export function chestOf(position: Vec3): Vec3 {
  */
 export function seesPlayer(
   enemy: Enemy,
-  player: PlayerView,
-  level: Level,
-  sightRange: number = ENEMY_TUNING.sightRange,
+  {
+    player,
+    level,
+    sightRange = ENEMY_TUNING.sightRange,
+  }: { player: PlayerView; level: Level; sightRange?: number },
 ): boolean {
   if (!player.alive) {
     return false;
@@ -312,9 +318,7 @@ export function seesPlayer(
  */
 function steer(
   enemy: Enemy,
-  goal: Vec3,
-  grid: NavGrid,
-  dt: number,
+  { goal, grid, dt }: { goal: Vec3; grid: NavGrid; dt: number },
 ): Pick<Enemy, 'path' | 'pathGoal' | 'repath'> & { toward: Vec3 | null } {
   if (lineWalkable(grid, enemy.position, goal)) {
     return { path: [], pathGoal: null, repath: 0, toward: goal };
@@ -350,13 +354,19 @@ function unit(dx: number, dz: number): { x: number; z: number } {
  * leave the map, or come closer into the player or another enemy. Moving *away* from someone it
  * already overlaps is always allowed, so nobody can get stuck inside anyone else.
  */
-function moveBody(
-  position: Vec3,
-  velocity: { x: number; z: number },
-  dt: number,
-  level: Level,
-  others: readonly Box[],
-): { position: Vec3; blocked: boolean } {
+function moveBody({
+  position,
+  velocity,
+  dt,
+  level,
+  others,
+}: {
+  position: Vec3;
+  velocity: { x: number; z: number };
+  dt: number;
+  level: Level;
+  others: readonly Box[];
+}): { position: Vec3; blocked: boolean } {
   const half = ENEMY.width / 2;
   const limit = level.halfExtent - half;
   let current = position;
@@ -428,18 +438,26 @@ function calmDown(enemy: Enemy): Enemy {
 /** One step of an enemy that is up: notice, decide where to go, move, and maybe fire. */
 function think(
   enemy: Enemy,
-  index: number,
-  enemies: readonly Enemy[],
-  world: EnemyWorld,
-  player: PlayerView,
-  dt: number,
+  {
+    index,
+    enemies,
+    world,
+    player,
+    dt,
+  }: {
+    index: number;
+    enemies: readonly Enemy[];
+    world: EnemyWorld;
+    player: PlayerView;
+    dt: number;
+  },
 ): { enemy: Enemy; shot: Shot | null; spotted: boolean } {
   const { level, grid, tuning } = world;
   const spawn = level.enemies[enemy.id];
   let next: Enemy = { ...enemy, hurt: Math.max(0, enemy.hurt - dt), age: enemy.age + dt };
 
   // Notice.
-  const sees = seesPlayer(next, player, level, tuning.sightRange);
+  const sees = seesPlayer(next, { player, level, sightRange: tuning.sightRange });
   const spotted = sees && next.mood !== 'chase';
 
   if (!player.alive) {
@@ -474,7 +492,7 @@ function think(
     if (next.windup !== null) {
       // Planted while winding up: steady aim, and a fair chance to hit it back.
     } else if (distance > ENEMY.farRange) {
-      const route = steer(next, player.position, grid, dt);
+      const route = steer(next, { goal: player.position, grid, dt });
       next = { ...next, path: route.path, pathGoal: route.pathGoal, repath: route.repath };
       if (route.toward) {
         const way = unit(route.toward.x - next.position.x, route.toward.z - next.position.z);
@@ -492,7 +510,7 @@ function think(
     }
   } else if (next.mood === 'search' && next.lastSeen) {
     if (flatDistance(next.position, next.lastSeen) > 0.5) {
-      const route = steer(next, next.lastSeen, grid, dt);
+      const route = steer(next, { goal: next.lastSeen, grid, dt });
       next = { ...next, path: route.path, pathGoal: route.pathGoal, repath: route.repath };
       if (route.toward) {
         const way = unit(route.toward.x - next.position.x, route.toward.z - next.position.z);
@@ -517,7 +535,7 @@ function think(
         wait: ENEMY.pause,
       };
     } else {
-      const route = steer(next, goal, grid, dt);
+      const route = steer(next, { goal, grid, dt });
       next = { ...next, path: route.path, pathGoal: route.pathGoal, repath: route.repath };
       if (route.toward) {
         const way = unit(route.toward.x - next.position.x, route.toward.z - next.position.z);
@@ -548,7 +566,7 @@ function think(
     }
   }
 
-  const moved = moveBody(next.position, desired, dt, level, others);
+  const moved = moveBody({ position: next.position, velocity: desired, dt, level, others });
   let strafe = next.strafe;
   let strafeTimer = next.strafeTimer - (strafing ? dt : 0);
 
@@ -605,9 +623,7 @@ function think(
  */
 export function stepEnemies(
   enemies: readonly Enemy[],
-  world: EnemyWorld,
-  player: PlayerView,
-  dt: number,
+  { world, player, dt }: { world: EnemyWorld; player: PlayerView; dt: number },
 ): { enemies: Enemy[]; shots: Shot[] } {
   const next: Enemy[] = [...enemies];
   const shots: Shot[] = [];
@@ -628,7 +644,7 @@ export function stepEnemies(
     }
 
     // Each enemy sees the others where they have already moved to this step.
-    const result = think(enemy, index, next, world, player, dt);
+    const result = think(enemy, { index, enemies: next, world, player, dt });
     next[index] = result.enemy;
 
     if (result.shot) {

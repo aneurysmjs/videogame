@@ -97,9 +97,7 @@ function clamp(value: number, min: number, max: number): number {
  */
 export function stepPlayer(
   state: PlayerState,
-  input: MoveInput,
-  level: Colliders,
-  dt: number,
+  { input, level, dt }: { input: MoveInput; level: Colliders; dt: number },
 ): PlayerState {
   const position = { ...state.position };
   const velocity = { ...state.velocity };

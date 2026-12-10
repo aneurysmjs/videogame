@@ -58,7 +58,11 @@ export function createMouseLook(target: HTMLElement): MouseLook {
   const onPointerMove = (event: PointerEvent) => {
     // A second button pressed or let go while one is down arrives here, not as a down or an up.
     if (event.button !== -1) {
-      state = buttonChanged(state, event.button, event.buttons, isFocused());
+      state = buttonChanged(state, {
+        button: event.button,
+        buttons: event.buttons,
+        focused: isFocused(),
+      });
     }
 
     state = pointerMove(

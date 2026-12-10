@@ -82,13 +82,19 @@ export const INITIAL_SHOOTING: ShootingState = {
  * character, so the aim lands on what is *beyond* the character. Otherwise pointing low could
  * pick the ground between the camera and the character, and you'd shoot backwards.
  */
-export function aimPoint(
-  origin: Vec3,
-  direction: Vec3,
-  level: Colliders,
-  minDistance: number,
-  targets: readonly Box[] = [],
-): Vec3 {
+export function aimPoint({
+  origin,
+  direction,
+  level,
+  minDistance,
+  targets = [],
+}: {
+  origin: Vec3;
+  direction: Vec3;
+  level: Colliders;
+  minDistance: number;
+  targets?: readonly Box[];
+}): Vec3 {
   let nearest: number = SHOOTING.maxRange;
 
   for (const block of [...level.blocks, ...targets]) {
@@ -132,9 +138,7 @@ export function muzzleFor(feet: Vec3, target: Vec3): Vec3 {
  */
 function sweep(
   projectile: Projectile,
-  level: Colliders,
-  targets: readonly Target[],
-  dt: number,
+  { level, targets, dt }: { level: Colliders; targets: readonly Target[]; dt: number },
 ): { position: Vec3; target: number | null } | null {
   const direction = unit(projectile.velocity);
 
@@ -185,10 +189,12 @@ function sweep(
  */
 export function stepFlight<S extends Flight>(
   state: S,
-  level: Colliders,
-  dt: number,
-  targets: readonly Target[] = [],
-  lifetime: number = SHOOTING.projectileLifetime,
+  {
+    level,
+    dt,
+    targets = [],
+    lifetime = SHOOTING.projectileLifetime,
+  }: { level: Colliders; dt: number; targets?: readonly Target[]; lifetime?: number },
 ): { state: S; hits: number[] } {
   let nextId = state.nextId;
   const impacts: Impact[] = state.impacts
@@ -198,7 +204,7 @@ export function stepFlight<S extends Flight>(
   const hits: number[] = [];
 
   for (const projectile of state.projectiles) {
-    const hit = sweep(projectile, level, targets, dt);
+    const hit = sweep(projectile, { level, targets, dt });
 
     if (hit) {
       impacts.push({ id: nextId++, position: hit.position, age: 0 });
@@ -259,12 +265,21 @@ export function launch<S extends Flight>(
  */
 export function stepShooting(
   state: ShootingState,
-  { trigger, shot }: { trigger: Trigger; shot: Shot | null },
-  level: Colliders,
-  dt: number,
-  targets: readonly Target[] = [],
+  {
+    trigger,
+    shot,
+    level,
+    dt,
+    targets = [],
+  }: {
+    trigger: Trigger;
+    shot: Shot | null;
+    level: Colliders;
+    dt: number;
+    targets?: readonly Target[];
+  },
 ): { state: ShootingState; fired: Vec3 | null; hits: number[] } {
-  const flown = stepFlight(state, level, dt, targets);
+  const flown = stepFlight(state, { level, dt, targets });
   let next = flown.state;
   let cooldown = Math.max(0, state.cooldown - dt);
   let pending = state.pending || trigger.pressed;
