@@ -109,8 +109,8 @@ describe('EditorSidebar', () => {
 
   it('shows each model in its own section', () => {
     renderSidebar({
-      playerModel: { url: '/player.glb', animations: [] },
-      enemyModel: { url: '/enemy-type-1.glb', animations: [] },
+      playerModel: { url: '/player.glb' },
+      enemyModel: { url: '/enemy-type-1.glb' },
     });
 
     for (const [name, file] of [

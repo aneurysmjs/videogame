@@ -438,11 +438,8 @@ src/modules/game/
     Added" file (Running, Walking, Groovy_Walk, Hip_Hop_Dance_3…) the walk is `Walking`; then
     looser ones; the parts are walk, run, back (walk backward), idle, jump and death. A missing
     one is covered: the walk plays a missing run, the run a missing walk, and a missing back is
-    the walk played backward (`reverseClip`). `player-<name>.glb` (or
-    `player.<name>.glb`) adds its first clip under `<name>`, for an exporter that gives one file
-    per animation (Meshy can, each with a full copy of the mesh: ~14 MB a file; its "All
-    Added" download is one file with every clip, which is what `player.glb` is now). Those clips
-    are cached between games; the files' meshes are thrown away.
+    the walk played backward (`reverseClip`). Every clip comes from the model's own file (Meshy's
+    "All Added" download): one file per animation would repeat the whole mesh in each.
   - **Walk, run, back up, stand or jump** is `gaitOf` (`lib/character.ts`, pure): on the ground
     `moving` is `back` when moving away from `facing` (S), else `run` from `runFrom`, else
     `walk`, each at `speed / its stride × its clip length` so the feet keep pace; stand while
@@ -559,9 +556,6 @@ src/modules/game/
   the `cn` helper from `@/lib/utils` for class merging.
 - `base-vega` is built on **Base UI**, not Radix: compose with the `render` prop
   (`<DropdownMenuTrigger render={<Button />} />`), not `asChild`.
-- The generated `Tabs` only displayed `orientation` and didn't pass it to Base UI (vertical
-  tabs then had left/right arrow keys and no `aria-orientation`); `ui/tabs.tsx` now passes it.
-  Keep that if the component is regenerated.
 - **Check what `shadcn add` writes.** It has generated `import { cn } from "cn"` and installed an
   unrelated npm package called `cn`: point the import at `@/lib/utils` and `pnpm remove cn`. It
   also stops to ask before overwriting an existing file (answer no), which can skip the rest of

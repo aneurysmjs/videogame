@@ -49,7 +49,7 @@ vi.mock('@/modules/game/engine/character', async (importOriginal) => ({
   loadModel: () => Promise.resolve(boxModel()),
 }));
 
-const MODEL = { url: '/enemy-type-1.glb', animations: [] };
+const MODEL = { url: '/enemy-type-1.glb' };
 const camera = new THREE.PerspectiveCamera();
 
 function draw(view: ReturnType<typeof createEnemyView>, enemies: Enemy[], tuning = ENEMY_TUNING) {

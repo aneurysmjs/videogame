@@ -6,25 +6,17 @@ them, you play as the white capsule, and enemies are red robots.
 
 Everything below holds for both; the enemies' own notes are at the end.
 
-```
-src/modules/game/assets/characters/
-  player.glb        the rigged model, with its walk (required)
-  player-idle.glb   an idle animation of the same rig (optional, but she stands better with it)
-  player-jump.glb   a jump of the same rig (optional: without it she holds her stride in the air)
-```
-
-Any other `player-<name>.glb` (or `player.<name>.glb`) adds an animation named `<name>`.
+Each is **one file with the rigged model and all its animations** (see below).
 
 ## From Meshy.ai
 
-1. Rig the character in Meshy (Animate), and add a **walking** animation. Add an **idle** as well
-   if you can: without one, she stops by holding her walk still, mid-stride.
-2. Download as **GLB** (not FBX or USDZ), with the skin. Keep textures at 2K or less: the file is
-   downloaded every time the game starts.
-3. Rename the file with the walk to `player.glb` and put it here.
-4. If Meshy gives you each animation in a file of its own, add them as `player-idle.glb` and
-   `player-jump.glb`. From such a file only the animation is used: its copy of the mesh is
-   ignored, but still downloaded (see below).
+1. Rig the character in Meshy (Animate), and add every motion you want: at least a **walking**
+   one, and an **idle** if you can (without one, she stops by holding her walk still,
+   mid-stride).
+2. **Download → Format: GLB → Animation: All Added**: one file with the mesh and every clip.
+   Downloading one animation at a time gives a full copy of the mesh in each file, and the game
+   reads only the first file's clips. Keep textures at 2K or less (see "Keep the files small").
+3. Name it `player.glb` and put it here.
 
 The game works out the rest:
 
@@ -44,8 +36,7 @@ The game works out the rest:
   So in a file with `Walking`, `Groovy_Walk` and `Walk_Backward`, the walk is `Walking`. Any
   part can be missing: no run, she walks faster; no walk backward, she plays her walk backward;
   no death, she squashes into the floor and fades. Other clips (dances, `Hit_Reaction`…) are kept in the file
-  but not played yet. A file
-  `player-<name>.glb` gives its animation the name `<name>`.
+  but not played yet; the editor's preview can play any of them.
 
 - **Moving**: she walks below the editor's _Runs from_ speed and runs from it; moving away from
   where she faces (S) she walks backward. Each clip is sped up or slowed down to her speed, and
@@ -56,14 +47,6 @@ The game works out the rest:
   at the top of the jump), and its hips are kept from rising, since the game lifts her already.
   On landing she crouches and stands if still, or walks straight on if moving. Takeoff and
   landing are found from the clip's hips, so another jump clip works as it is.
-
-## One file with every animation (best)
-
-Meshy puts the whole character (mesh and textures, about 14 MB) in every file it downloads, so
-one file per animation means the mesh is downloaded once per animation. Download them together
-instead: in Animate, add every motion you want, then **Download → Format: GLB → Animation: All
-Added**, and save that as `player.glb` (with no `player-*.glb` beside it). Fourteen animations
-come to about 15 MB.
 
 ## Tuning it (editor → Character section)
 

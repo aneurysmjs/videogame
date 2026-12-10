@@ -196,7 +196,7 @@ export function createAnimator(model: FittedModel, target: THREE.Object3D): Anim
 }
 
 /**
- * Show `playerModel` (a .glb, such as one from Meshy.ai, and its animations) as the player:
+ * Show `playerModel` (a .glb with its animations, such as one from Meshy.ai) as the player:
  * walking, running or backing up while they move, standing while they don't, jumping in the air
  * and falling dead when down. Until it has loaded, and for good if there is none or it fails to
  * load, the player is drawn as a capsule.
@@ -257,59 +257,12 @@ export function createCharacterView(playerModel: CharacterModel | null): Charact
   };
 }
 
-/**
- * Animations from files of their own, by file and name. Only the clips are kept (plain data, no
- * GPU resources), so a restart doesn't download and parse those files again.
- */
-const loadedClips = new Map<string, Promise<THREE.AnimationClip | null>>();
-
-/**
- * An animation kept in a file of its own: the file's first clip, renamed after the file
- * (`player-idle.glb` gives `idle`). The rest of the file (often a copy of the mesh) is thrown
- * away. `null`, and reported, if it fails to load; it is tried again next game.
- */
-function loadClip({ name, url }: { name: string; url: string }) {
-  const key = `${name} ${url}`;
-  const cached = loadedClips.get(key);
-  if (cached) {
-    return cached;
-  }
-
-  const loading = new GLTFLoader().loadAsync(url).then(
-    (gltf) => {
-      disposeObject(gltf.scene);
-      const clip = gltf.animations[0]?.clone();
-      if (clip) {
-        clip.name = name;
-      }
-      return clip ?? null;
-    },
-    (error: unknown) => {
-      console.error(`The character's "${name}" animation (${url}) did not load.`);
-      console.error(error);
-      loadedClips.delete(key);
-      return null;
-    },
-  );
-  loadedClips.set(key, loading);
-
-  return loading;
-}
-
-/** Load the model, and the animations in files of their own ahead of the model's own clips. */
+/** Load the model and its clips. */
 export async function loadModel({
   url,
-  animations,
 }: CharacterModel): Promise<{ scene: THREE.Object3D; animations: THREE.AnimationClip[] }> {
-  const [main, ...extras] = await Promise.all([
-    new GLTFLoader().loadAsync(url),
-    ...animations.map(loadClip),
-  ]);
-
-  return {
-    scene: main.scene,
-    animations: [...extras.filter((clip) => clip !== null), ...main.animations],
-  };
+  const { scene, animations } = await new GLTFLoader().loadAsync(url);
+  return { scene, animations };
 }
 
 /**
