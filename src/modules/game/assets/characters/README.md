@@ -1,7 +1,10 @@
-# The main character's model
+# The characters' models
 
-Put the character's model here, as **`player.glb`**. The game finds it at the next reload (or the
-next `pnpm build`). Without it, you play as the white capsule.
+Put the main character's model here as **`player.glb`**, and the enemies' as
+**`enemy-type-1.glb`**. The game finds them at the next reload (or the next `pnpm build`). Without
+them, you play as the white capsule, and enemies are red robots.
+
+Everything below holds for both; the enemies' own notes are at the end.
 
 ```
 src/modules/game/assets/characters/
@@ -39,8 +42,8 @@ The game works out the rest:
   | death         | `Dead`          | dead, death, dying  |
 
   So in a file with `Walking`, `Groovy_Walk` and `Walk_Backward`, the walk is `Walking`. Any
-  part can be missing: no run, she walks faster; no walk backward, she walks; no death, she
-  squashes into the floor and fades. Other clips (dances, `Hit_Reaction`…) are kept in the file
+  part can be missing: no run, she walks faster; no walk backward, she plays her walk backward;
+  no death, she squashes into the floor and fades. Other clips (dances, `Hit_Reaction`…) are kept in the file
   but not played yet. A file
   `player-<name>.glb` gives its animation the name `<name>`.
 
@@ -62,7 +65,7 @@ instead: in Animate, add every motion you want, then **Download → Format: GLB 
 Added**, and save that as `player.glb` (with no `player-*.glb` beside it). Fourteen animations
 come to about 15 MB.
 
-## Tuning it (editor → Character tab)
+## Tuning it (editor → Character section)
 
 - **Run speed**: 6 m/s to start, which is a run. A walk looks right nearer 2 to 3.5 m/s, or use a
   running animation from Meshy for the walk.
@@ -73,5 +76,34 @@ come to about 15 MB.
 - **Turn the model**: if she walks sideways or backward, turn her by 90° steps.
 - **Height**: only how tall she looks. What can hit her stays the same (1.8 m).
 
-If the model doesn't show, look at the browser console: a file that fails to load (one compressed
-with Draco, for example) is reported there, and the game carries on with the capsule.
+## The enemies (`enemy-type-1.glb`)
+
+Made the same way (a Meshy "All Added" GLB, the same clip names), and every enemy is drawn with
+its own copy. What each clip is for:
+
+- **Walking** on patrol and side-stepping, **Running** when they chase you (from the editor's
+  _Runs from_, under Enemies). Backing off, they play the walk backward unless the file has a
+  `Walk_Backward`.
+- **Idle** while they stand at a patrol point.
+- **Dead** (or `Fall_Dead_from_Abdominal_Injury`) when shot down: they fall and lie there, and
+  fade away just before they come back.
+- No jump: they don't jump. `Hit_Reaction` is not played yet.
+
+The light over their heads is their mood, as the robots' eye was: yellow on patrol, orange
+searching, red fighting, flaring white as they wind up a shot. The laser cuts the model in the
+pose it is in, and the pieces keep its textures.
+
+**Keep the files small.** Every player downloads them, and Firebase's free plan allows 360 MB a
+day. Meshy's `enemy-type-1.glb` was 45 MB, nearly all of it two 4K PNG textures; with its
+textures at 2K and in WebP it is 3.4 MB and looks the same in the game. To shrink a model the
+same way:
+
+```sh
+pnpm dlx @gltf-transform/cli@4 resize model.glb resized.glb --width 2048 --height 2048
+pnpm dlx @gltf-transform/cli@4 webp resized.glb model-small.glb --quality 88
+```
+
+(WebP textures need `EXT_texture_webp`, which three.js's loader reads.)
+
+If a model doesn't show, look at the browser console: a file that fails to load (one compressed
+with Draco, for example) is reported there, and the game carries on with the capsule or robots.

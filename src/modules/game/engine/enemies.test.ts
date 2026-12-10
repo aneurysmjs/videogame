@@ -1,0 +1,195 @@
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { createEnemyView } from '@/modules/game/engine/enemies';
+import { sliceSolid } from '@/modules/game/engine/fragments';
+import { createEnemies, ENEMY_TUNING, type Enemy } from '@/modules/game/lib/enemies';
+
+/** A box 1.6 tall, skinned to one bone, with a walk and a death: a stand-in for the .glb. */
+function boxModel() {
+  const geometry = new THREE.BoxGeometry(0.5, 1.6, 0.3).translate(0, 0.8, 0);
+  const count = geometry.attributes.position.count;
+  geometry.setAttribute(
+    'skinIndex',
+    new THREE.Uint16BufferAttribute(
+      Array.from({ length: count * 4 }, () => 0),
+      4,
+    ),
+  );
+  geometry.setAttribute(
+    'skinWeight',
+    new THREE.Float32BufferAttribute(Array.from({ length: count }, () => [1, 0, 0, 0]).flat(), 4),
+  );
+  const hips = new THREE.Bone();
+  hips.name = 'Hips';
+  const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshStandardMaterial());
+  mesh.add(hips);
+  mesh.bind(new THREE.Skeleton([hips]));
+  const scene = new THREE.Group();
+  scene.add(mesh);
+
+  return {
+    scene,
+    animations: [
+      new THREE.AnimationClip('Walking', 1, [
+        new THREE.VectorKeyframeTrack('Hips.position', [0, 1], [0, 0, 0, 0, 0.1, 0]),
+      ]),
+      new THREE.AnimationClip('Dead', 2, [
+        new THREE.QuaternionKeyframeTrack(
+          'Hips.quaternion',
+          [0, 2],
+          [0, 0, 0, 1, 0.7071, 0, 0, 0.7071],
+        ),
+      ]),
+    ],
+  };
+}
+
+vi.mock('@/modules/game/engine/character', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/modules/game/engine/character')>()),
+  loadModel: () => Promise.resolve(boxModel()),
+}));
+
+const MODEL = { url: '/enemy-type-1.glb', animations: [] };
+const camera = new THREE.PerspectiveCamera();
+
+function draw(view: ReturnType<typeof createEnemyView>, enemies: Enemy[], tuning = ENEMY_TUNING) {
+  view.sync({
+    previous: enemies,
+    current: enemies,
+    alpha: 1,
+    step: 1 / 60,
+    frameTime: 1 / 60,
+    camera,
+    tuning,
+  });
+}
+
+function oneEnemy(): Enemy {
+  const [enemy] = createEnemies(
+    [
+      {
+        patrol: [
+          { x: 2, y: 0, z: 3 },
+          { x: 6, y: 0, z: 3 },
+        ],
+      },
+    ],
+    ENEMY_TUNING,
+  );
+  return { ...enemy, age: 10 };
+}
+
+/** Meshes drawn with a texture-less copy of the box's material: the model, not a robot. */
+function modelMeshes(scene: THREE.Scene): THREE.SkinnedMesh[] {
+  const found: THREE.SkinnedMesh[] = [];
+  scene.traverse((object) => {
+    if (object instanceof THREE.SkinnedMesh) {
+      found.push(object);
+    }
+  });
+  return found;
+}
+
+describe('createEnemyView', () => {
+  it('draws robots without a model, cut as they are', () => {
+    const scene = new THREE.Scene();
+    const view = createEnemyView(scene, null);
+    const enemy = oneEnemy();
+    draw(view, [enemy]);
+
+    const solid = view.solid(enemy);
+    expect(solid?.parts).toHaveLength(3);
+    expect(solid?.bounds).toBeUndefined();
+    expect(modelMeshes(scene)).toHaveLength(0);
+    view.dispose();
+  });
+
+  it('draws each enemy with its own copy of the model once it has loaded', async () => {
+    const scene = new THREE.Scene();
+    const view = createEnemyView(scene, MODEL);
+    const enemies = [oneEnemy(), { ...oneEnemy(), id: 1 }];
+    draw(view, enemies);
+    await vi.waitFor(() => {
+      draw(view, enemies);
+      expect(modelMeshes(scene)).toHaveLength(2);
+    });
+
+    const [first, second] = modelMeshes(scene);
+    expect(first.skeleton).not.toBe(second.skeleton);
+    expect(first.material).not.toBe(second.material);
+    view.dispose();
+  });
+
+  it('gives the laser a box to check first, and poses the model only when asked', async () => {
+    const scene = new THREE.Scene();
+    const view = createEnemyView(scene, MODEL);
+    const enemy = oneEnemy();
+    await vi.waitFor(() => {
+      draw(view, [enemy]);
+      expect(modelMeshes(scene)).toHaveLength(1);
+    });
+
+    const solid = view.solid(enemy);
+    expect(solid?.bounds?.containsPoint(new THREE.Vector3(2, 1, 3))).toBe(true);
+    expect(solid?.bounds?.containsPoint(new THREE.Vector3(2, 1, 5))).toBe(false);
+
+    const [part] = solid?.parts ?? [];
+    expect(part.mesh).not.toBeInstanceOf(THREE.SkinnedMesh);
+    solid?.prepare?.();
+    part.mesh.geometry.computeBoundingBox();
+    const box = part.mesh.geometry.boundingBox?.clone().applyMatrix4(part.mesh.matrixWorld);
+    // Where the enemy stands, as tall as the tuning draws it.
+    expect(box?.min.y).toBeCloseTo(0, 1);
+    expect(box?.max.y).toBeCloseTo(ENEMY_TUNING.height, 1);
+    expect(((box?.min.x ?? 0) + (box?.max.x ?? 0)) / 2).toBeCloseTo(2, 1);
+    view.dispose();
+  });
+
+  it('is cut in two through the pose it stands in', async () => {
+    const scene = new THREE.Scene();
+    const view = createEnemyView(scene, MODEL);
+    const enemy = oneEnemy();
+    await vi.waitFor(() => {
+      draw(view, [enemy]);
+      expect(modelMeshes(scene)).toHaveLength(1);
+    });
+
+    const solid = view.solid(enemy);
+    const sliced =
+      solid && sliceSolid(solid, { point: { x: 0, y: 0.8, z: 0 }, normal: { x: 0, y: 1, z: 0 } });
+
+    expect(sliced?.pieces).toHaveLength(2);
+    for (const piece of sliced?.pieces ?? []) {
+      expect(piece.shape.volume).toBeGreaterThan(0.01);
+    }
+    view.dispose();
+  });
+
+  it('falls dead rather than squashing, and fades just before it comes back', async () => {
+    const scene = new THREE.Scene();
+    const view = createEnemyView(scene, MODEL);
+    const enemy = oneEnemy();
+    await vi.waitFor(() => {
+      draw(view, [enemy]);
+      expect(modelMeshes(scene)).toHaveLength(1);
+    });
+    const [mesh] = modelMeshes(scene);
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    const root = () => {
+      let at: THREE.Object3D = mesh;
+      while (at.parent && at.parent !== scene) {
+        at = at.parent;
+      }
+      return at;
+    };
+
+    draw(view, [{ ...enemy, downFor: 1, health: 0 }]);
+    expect(root().scale.y).toBe(1);
+    expect(material.opacity).toBe(1);
+
+    draw(view, [{ ...enemy, downFor: ENEMY_TUNING.respawnDelay - 0.3, health: 0 }]);
+    expect(material.opacity).toBeGreaterThan(0);
+    expect(material.opacity).toBeLessThan(1);
+    view.dispose();
+  });
+});

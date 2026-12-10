@@ -19,7 +19,11 @@ import { createMouseLook } from '@/modules/game/engine/mouseLook';
 import { createShotView, type ShotStyle } from '@/modules/game/engine/shots';
 import { createSoundPlayer } from '@/modules/game/engine/sound';
 import { createWorld } from '@/modules/game/engine/world';
-import { PLAYER_MODEL, type PlayerModel } from '@/modules/game/infra/playerModel';
+import {
+  type CharacterModel,
+  ENEMY_MODEL,
+  PLAYER_MODEL,
+} from '@/modules/game/infra/characterModels';
 import {
   approachDistance,
   characterOpacity,
@@ -176,7 +180,15 @@ export function createGame(
     events = {},
     tuning: initialTuning = DEFAULT_TUNING,
     playerModel = PLAYER_MODEL,
-  }: { level: Level; events?: GameEvents; tuning?: Tuning; playerModel?: PlayerModel | null },
+    enemyModel = ENEMY_MODEL,
+  }: {
+    level: Level;
+    events?: GameEvents;
+    tuning?: Tuning;
+    /** The player's and the enemies' models: `null` draws the capsule and the robots. */
+    playerModel?: CharacterModel | null;
+    enemyModel?: CharacterModel | null;
+  },
 ): Game {
   let tuning = initialTuning;
   let paused = false;
@@ -203,7 +215,7 @@ export function createGame(
   const sound = createSoundPlayer(container);
   const shots = createShotView(scene);
   let shooting: ShootingState = INITIAL_SHOOTING;
-  const enemyView = createEnemyView(scene);
+  const enemyView = createEnemyView(scene, enemyModel);
   let enemyWorld = createEnemyWorld(level, tuning.enemies);
   let enemies: Enemy[] = createEnemies(level.enemies, tuning.enemies);
   let previousEnemies = enemies;
@@ -707,6 +719,7 @@ export function createGame(
       previous: previousEnemies,
       current: enemies,
       alpha: accumulator / STEP,
+      step: STEP,
       frameTime,
       camera,
       tuning: tuning.enemies,

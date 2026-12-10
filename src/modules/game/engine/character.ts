@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import type { PlayerModel } from '@/modules/game/infra/playerModel';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import type { CharacterModel } from '@/modules/game/infra/characterModels';
 import {
   type CharacterTuning,
   easeToward,
@@ -12,6 +13,7 @@ import {
   type Movement,
   pickClip,
 } from '@/modules/game/lib/character';
+import type { Vec3 } from '@/modules/game/lib/level';
 import { MOVEMENT, PLAYER_SIZE, type PlayerState } from '@/modules/game/lib/physics';
 
 /** Seconds to blend from one clip to another, and to change a moving clip's pace. */
@@ -61,8 +63,11 @@ export interface FittedModel {
   body: THREE.Group;
   /** The model's own height, before scaling. */
   height: number;
+  /** How far it reaches out from its middle, as a share of its height (arms out at rest). */
+  reach: number;
   walk: THREE.AnimationClip | null;
   run: THREE.AnimationClip | null;
+  /** The walk backward, or with none, the walk played backward. */
   back: THREE.AnimationClip | null;
   idle: THREE.AnimationClip | null;
   /** The jump, its hips kept from rising (the physics lifts her), and when it leaves and lands. */
@@ -72,92 +77,73 @@ export interface FittedModel {
   scene: THREE.Object3D;
 }
 
-/**
- * Show `playerModel` (a .glb, such as one from Meshy.ai, and its animations) as the player:
- * walking, running or backing up while they move, standing while they don't, jumping in the air
- * and falling dead when down. Until it has loaded, and for good if there is none or it fails to
- * load, the player is drawn as a capsule.
- */
-export function createCharacterView(playerModel: PlayerModel | null): CharacterView {
-  const root = new THREE.Group();
-  const standIn = createStandIn();
-  root.add(standIn);
+/** How a character moves, as far as its animation is concerned (a `PlayerState` is one). */
+export interface Motion {
+  velocity: Vec3;
+  /** Where it faces (radians, 0 is +z). */
+  facing: number;
+  grounded: boolean;
+}
 
-  let model: FittedModel | null = null;
-  let mixer: THREE.AnimationMixer | null = null;
+/** What a character's animation reads of its tuning. */
+export type GaitTuning = Pick<CharacterTuning, 'runFrom' | 'stride' | 'runStride' | 'backStride'>;
+
+/** A model's clips played as its character moves. */
+export interface Animator {
+  /**
+   * Once a frame: walk, run, back up, stand, jump or fall dead as the character moves and fares.
+   */
+  sync(args: { motion: Motion; alive: boolean; frameTime: number; tuning: GaitTuning }): void;
+  /** Whether going down plays a death clip, so the game needn't squash and fade the body. */
+  hasDeath(): boolean;
+  dispose(): void;
+}
+
+/**
+ * Play `model`'s clips on `target`: its body, or a copy of it (`cloneBody`) for one more character
+ * drawn with the same model. The clips are shared, the playing is the target's own.
+ */
+export function createAnimator(model: FittedModel, target: THREE.Object3D): Animator {
+  const mixer = new THREE.AnimationMixer(target);
   /** The ground's clips that the model has. */
   const ground: Partial<Record<GroundPart, THREE.AnimationAction>> = {};
   /** How much each of them shows, among the ground's clips (they add up to 1). */
   const weights: Record<GroundPart, number> = { idle: 1, walk: 0, run: 0, back: 0 };
-  let jump: THREE.AnimationAction | null = null;
-  let death: THREE.AnimationAction | null = null;
   /** The jump against everything else on the ground (0 to 1). */
   let jumpWeight = 0;
   /** The death against everything else (0 to 1). */
   let deathWeight = 0;
-  /** Seconds since she last came down: 0 in the air, never jumped is forever. */
+  /** Seconds since it last came down: 0 in the air, never jumped is forever. */
   let sinceLanding = Number.POSITIVE_INFINITY;
   let wasAlive = true;
-  let disposed = false;
 
-  if (playerModel !== null) {
-    loadModel(playerModel)
-      .then((gltf) => {
-        if (disposed) {
-          disposeObject(gltf.scene);
-          return;
-        }
-
-        model = fitModel(gltf);
-        root.remove(standIn);
-        disposeObject(standIn);
-        root.add(model.body);
-
-        mixer = new THREE.AnimationMixer(model.scene);
-        for (const part of GROUND_PARTS) {
-          const clip = model[part];
-          if (clip) {
-            ground[part] = mixer.clipAction(clip).setEffectiveWeight(0).play();
-          }
-        }
-        // With no idle clip, standing is the walk held still.
-        if (!ground.idle) {
-          weights.idle = 0;
-          weights.walk = 1;
-        }
-        // The jump never plays by itself: each frame says where in it she is.
-        jump = model.jump && mixer.clipAction(model.jump.clip).setEffectiveTimeScale(0);
-        jump?.setEffectiveWeight(0).play();
-        // The death plays once, from the start each time she goes down, and stays down.
-        death = model.death && mixer.clipAction(model.death).setLoop(THREE.LoopOnce, 1);
-        if (death) {
-          death.clampWhenFinished = true;
-        }
-      })
-      .catch((error: unknown) => {
-        console.error(
-          `The character model (${playerModel.url}) did not load; playing as the capsule.`,
-        );
-        console.error(error);
-      });
+  for (const part of GROUND_PARTS) {
+    const clip = model[part];
+    if (clip) {
+      ground[part] = mixer.clipAction(clip).setEffectiveWeight(0).play();
+    }
+  }
+  // With no idle clip, standing is the walk held still.
+  if (!ground.idle) {
+    weights.idle = 0;
+    weights.walk = 1;
+  }
+  // The jump never plays by itself: each frame says where in it the character is.
+  const jump = model.jump && mixer.clipAction(model.jump.clip).setEffectiveTimeScale(0);
+  jump?.setEffectiveWeight(0).play();
+  // The death plays once, from the start each time it goes down, and stays down.
+  const death = model.death && mixer.clipAction(model.death).setLoop(THREE.LoopOnce, 1);
+  if (death) {
+    death.clampWhenFinished = true;
   }
 
   return {
-    root,
-
-    sync({ player, alive, frameTime, tuning }) {
-      if (!model) {
-        return;
-      }
-
-      model.body.scale.setScalar(tuning.height / model.height);
-      model.body.rotation.y = THREE.MathUtils.degToRad(tuning.turn);
-
+    sync({ motion, alive, frameTime, tuning }) {
       const cycle = (part: Movement) => ground[part]?.getClip().duration ?? null;
       const gait = gaitOf({
-        velocity: player.velocity,
-        facing: player.facing,
-        grounded: player.grounded,
+        velocity: motion.velocity,
+        facing: motion.facing,
+        grounded: motion.grounded,
         alive,
         cycles: { walk: cycle('walk'), run: cycle('run'), back: cycle('back') },
         tuning,
@@ -195,7 +181,7 @@ export function createCharacterView(playerModel: PlayerModel | null): CharacterV
         ground[part]?.setEffectiveWeight(weights[part] * (1 - jumpWeight) * (1 - deathWeight));
       }
 
-      mixer?.update(frameTime);
+      mixer.update(frameTime);
     },
 
     hasDeath() {
@@ -203,11 +189,69 @@ export function createCharacterView(playerModel: PlayerModel | null): CharacterV
     },
 
     dispose() {
-      disposed = true;
-      mixer?.stopAllAction();
-      if (model) {
-        mixer?.uncacheRoot(model.scene);
+      mixer.stopAllAction();
+      mixer.uncacheRoot(target);
+    },
+  };
+}
+
+/**
+ * Show `playerModel` (a .glb, such as one from Meshy.ai, and its animations) as the player:
+ * walking, running or backing up while they move, standing while they don't, jumping in the air
+ * and falling dead when down. Until it has loaded, and for good if there is none or it fails to
+ * load, the player is drawn as a capsule.
+ */
+export function createCharacterView(playerModel: CharacterModel | null): CharacterView {
+  const root = new THREE.Group();
+  const standIn = createStandIn();
+  root.add(standIn);
+
+  let model: FittedModel | null = null;
+  let animator: Animator | null = null;
+  let disposed = false;
+
+  if (playerModel !== null) {
+    loadModel(playerModel)
+      .then((gltf) => {
+        if (disposed) {
+          disposeObject(gltf.scene);
+          return;
+        }
+
+        model = fitModel(gltf);
+        root.remove(standIn);
+        disposeObject(standIn);
+        root.add(model.body);
+        animator = createAnimator(model, model.body);
+      })
+      .catch((error: unknown) => {
+        console.error(
+          `The character model (${playerModel.url}) did not load; playing as the capsule.`,
+        );
+        console.error(error);
+      });
+  }
+
+  return {
+    root,
+
+    sync({ player, alive, frameTime, tuning }) {
+      if (!model || !animator) {
+        return;
       }
+
+      model.body.scale.setScalar(tuning.height / model.height);
+      model.body.rotation.y = THREE.MathUtils.degToRad(tuning.turn);
+      animator.sync({ motion: player, alive, frameTime, tuning });
+    },
+
+    hasDeath() {
+      return animator?.hasDeath() ?? false;
+    },
+
+    dispose() {
+      disposed = true;
+      animator?.dispose();
       disposeObject(root);
     },
   };
@@ -256,7 +300,7 @@ function loadClip({ name, url }: { name: string; url: string }) {
 export async function loadModel({
   url,
   animations,
-}: PlayerModel): Promise<{ scene: THREE.Object3D; animations: THREE.AnimationClip[] }> {
+}: CharacterModel): Promise<{ scene: THREE.Object3D; animations: THREE.AnimationClip[] }> {
   const [main, ...extras] = await Promise.all([
     new GLTFLoader().loadAsync(url),
     ...animations.map(loadClip),
@@ -272,7 +316,8 @@ export async function loadModel({
  * Make a loaded model ready to be the player: feet at the origin, centred over it, every part
  * casting shadows and able to fade (materials made `transparent` now, so fading later needs no
  * shader recompile), and its clips picked out by name (`CLIP_NAMES`). With no walk, the run walks
- * too, or failing that the first clip that has no other part.
+ * too, or failing that the first clip that has no other part; with no walk backward, the walk
+ * plays backward.
  */
 export function fitModel({
   scene,
@@ -320,15 +365,17 @@ export function fitModel({
     return index === null ? null : animations[index];
   };
   const run = named('run');
-  const back = named('back');
+  const backClip = named('back');
   const idle = named('idle');
   const jumpClip = named('jump');
   const death = named('death');
-  const others = [run, back, idle, jumpClip, death];
+  const others = [run, backClip, idle, jumpClip, death];
   const walk = named('walk') ?? run ?? animations.find((clip) => !others.includes(clip)) ?? null;
+  const back = backClip ?? (walk && reverseClip(walk));
   const jump = jumpClip && groundJump(jumpClip, (hips as THREE.Bone | null)?.name ?? null);
+  const reach = Math.max(size.x, size.z) / 2 / height;
 
-  return { body, height, walk, run, back, idle, jump, death, scene };
+  return { body, height, reach, walk, run, back, idle, jump, death, scene };
 }
 
 /**
@@ -363,6 +410,51 @@ function groundJump(
   const tracks = clip.tracks.map((candidate) => (candidate === track ? grounded : candidate));
 
   return { clip: new THREE.AnimationClip(clip.name, clip.duration, tracks), phases };
+}
+
+/**
+ * `clip` played backward, as a clip of its own (so it can play beside the original): every
+ * track's keys in reverse order, at the time as far from the end as they were from the start.
+ */
+export function reverseClip(clip: THREE.AnimationClip): THREE.AnimationClip {
+  const tracks = clip.tracks.map((track) => {
+    const size = track.getValueSize();
+    const count = track.times.length;
+    const times = new Float32Array(count);
+    const values = new Float32Array(track.values.length);
+
+    for (let key = 0; key < count; key++) {
+      const from = count - 1 - key;
+      times[key] = clip.duration - track.times[from];
+      values.set(track.values.subarray(from * size, (from + 1) * size), key * size);
+    }
+
+    const reversed = track.clone();
+    reversed.times = times;
+    reversed.values = values;
+    return reversed;
+  });
+
+  return new THREE.AnimationClip(`${clip.name} (backward)`, clip.duration, tracks);
+}
+
+/**
+ * Another copy of a fitted model's body, for one more character drawn with it: its own bones and
+ * materials (so it can be posed, flashed and faded on its own), sharing the geometries and
+ * textures. Give it to `createAnimator` to play the model's clips on it.
+ */
+export function cloneBody(model: FittedModel): THREE.Object3D {
+  const body = cloneSkinned(model.body);
+
+  body.traverse((object) => {
+    if (object instanceof THREE.Mesh) {
+      object.material = Array.isArray(object.material)
+        ? object.material.map((material) => material.clone())
+        : object.material.clone();
+    }
+  });
+
+  return body;
 }
 
 /** The capsule with a visor that stands in for the model. */

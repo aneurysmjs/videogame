@@ -112,6 +112,17 @@ export interface EnemyTuning {
   boltSpeed: number;
   /** Health one bolt takes off the player. */
   boltDamage: number;
+  /**
+   * How their model is drawn and walks (`engine/enemies.ts`), as the character's is (see
+   * `CharacterTuning`): its height (only the look: what can be hit stays `ENEMY`'s box), the
+   * speed from which it runs, the ground one loop of the walk and of the run covers, and degrees
+   * it is turned about its feet.
+   */
+  height: number;
+  runFrom: number;
+  stride: number;
+  runStride: number;
+  turn: number;
 }
 
 export const ENEMY_TUNING: EnemyTuning = {
@@ -126,6 +137,12 @@ export const ENEMY_TUNING: EnemyTuning = {
   volleyGap: 0.5,
   boltSpeed: 18,
   boltDamage: VITALS.boltDamage,
+  height: 1.6,
+  // Patrolling and strafing they walk; chasing, they run.
+  runFrom: 3,
+  stride: 1.4,
+  runStride: 2.8,
+  turn: 0,
 };
 
 export const ENEMY = {

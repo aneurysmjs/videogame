@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { createCharacterView, fitModel } from '@/modules/game/engine/character';
+import {
+  cloneBody,
+  createAnimator,
+  createCharacterView,
+  fitModel,
+  reverseClip,
+} from '@/modules/game/engine/character';
 import { CHARACTER_TUNING } from '@/modules/game/lib/character';
 import { createPlayerState } from '@/modules/game/lib/physics';
 
@@ -152,6 +158,25 @@ describe('fitModel', () => {
     expect(hips.values[3 * 3 + 1]).toBe(140);
   });
 
+  it('plays the walk backward when there is no walk backward, as the enemy model has none', () => {
+    const names = ['Running', 'Walking', 'Fall_Dead_from_Abdominal_Injury', 'Hit_Reaction', 'Idle'];
+    const fitted = fitModel({
+      scene: skinnedModel({ height: 2, lift: 0 }),
+      animations: names.map(clip),
+    });
+
+    expect(fitted.walk?.name).toBe('Walking');
+    expect(fitted.back?.name).toBe('Walking (backward)');
+    expect(fitted.death?.name).toBe('Fall_Dead_from_Abdominal_Injury');
+  });
+
+  it('measures how far it reaches out, as a share of its height', () => {
+    // A box a quarter as wide as it is tall: it reaches an eighth of its height either side.
+    const fitted = fitModel({ scene: skinnedModel({ height: 2, lift: 0 }), animations: [] });
+
+    expect(fitted.reach).toBeCloseTo(1 / 8);
+  });
+
   it('copes with a model that has no clips at all', () => {
     const fitted = fitModel({ scene: skinnedModel({ height: 2, lift: 0 }), animations: [] });
 
@@ -172,5 +197,71 @@ describe('createCharacterView', () => {
       tuning: CHARACTER_TUNING,
     });
     view.dispose();
+  });
+});
+
+describe('reverseClip', () => {
+  it('plays every track from its end back to its start', () => {
+    const forward = new THREE.AnimationClip('Walking', 1, [
+      new THREE.VectorKeyframeTrack('Hips.position', [0, 0.25, 1], [0, 0, 0, 1, 2, 3, 4, 5, 6]),
+    ]);
+    const backward = reverseClip(forward);
+    const [track] = backward.tracks;
+
+    expect(backward.name).toBe('Walking (backward)');
+    expect(backward.duration).toBe(1);
+    expect(Array.from(track.times)).toEqual([0, 0.75, 1]);
+    expect(Array.from(track.values)).toEqual([4, 5, 6, 1, 2, 3, 0, 0, 0]);
+    // The clip it was given is left as it was.
+    expect(Array.from(forward.tracks[0].times)).toEqual([0, 0.25, 1]);
+  });
+});
+
+/** A clip that lifts the hips from 0 to 1 over a second, and the model it plays on. */
+function liftingModel() {
+  const lift = new THREE.AnimationClip('Walking', 1, [
+    new THREE.VectorKeyframeTrack('Hips.position', [0, 1], [0, 0, 0, 0, 1, 0]),
+  ]);
+  return fitModel({ scene: skinnedModel({ height: 2, lift: 0 }), animations: [lift] });
+}
+
+function hipsOf(body: THREE.Object3D): THREE.Bone {
+  const hips = body.getObjectByName('Hips');
+  if (!(hips instanceof THREE.Bone)) {
+    throw new Error('no hips');
+  }
+  return hips;
+}
+
+describe('cloneBody', () => {
+  it('gives a copy its own bones and materials, and shares the geometry', () => {
+    const model = liftingModel();
+    const copy = cloneBody(model);
+    const original = model.scene.children[0] as THREE.SkinnedMesh;
+    const mesh = copy.getObjectByProperty('type', 'SkinnedMesh') as THREE.SkinnedMesh;
+
+    expect(mesh.geometry).toBe(original.geometry);
+    expect(mesh.material).not.toBe(original.material);
+    expect(mesh.skeleton.bones[0]).toBe(hipsOf(copy));
+    expect(hipsOf(copy)).not.toBe(hipsOf(model.body));
+  });
+});
+
+describe('createAnimator', () => {
+  const walking = { velocity: { x: 0, y: 0, z: 1.4 }, facing: 0, grounded: true };
+
+  it('plays the clips on the body it is given, each copy on its own', () => {
+    const model = liftingModel();
+    const first = cloneBody(model);
+    const second = cloneBody(model);
+    const animator = createAnimator(model, first);
+
+    animator.sync({ motion: walking, alive: true, frameTime: 0.5, tuning: CHARACTER_TUNING });
+
+    expect(hipsOf(first).position.y).toBeGreaterThan(0.1);
+    expect(hipsOf(second).position.y).toBe(0);
+    expect(hipsOf(model.body).position.y).toBe(0);
+    expect(animator.hasDeath()).toBe(false);
+    animator.dispose();
   });
 });

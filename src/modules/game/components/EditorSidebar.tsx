@@ -9,10 +9,13 @@ import { ModelPreview } from '@/modules/game/components/ModelPreview';
 import { ResizeHandle } from '@/modules/game/components/ResizeHandle';
 import { TuningPanel } from '@/modules/game/components/TuningPanel';
 import {
+  type CharacterModel,
+  characterModelPath,
+  ENEMY_MODEL,
+  ENEMY_MODEL_NAME,
   PLAYER_MODEL,
-  PLAYER_MODEL_PATH,
-  type PlayerModel,
-} from '@/modules/game/infra/playerModel';
+  PLAYER_MODEL_NAME,
+} from '@/modules/game/infra/characterModels';
 import { tuningSchema } from '@/modules/game/infra/tuning.schema';
 import { EDITOR_WIDTH } from '@/modules/game/lib/editorWidth';
 import { DEFAULT_TUNING, type Tuning, type TuningGroup } from '@/modules/game/lib/tuning';
@@ -20,7 +23,9 @@ import { DEFAULT_TUNING, type Tuning, type TuningGroup } from '@/modules/game/li
 interface EditorSidebarProps {
   id?: string;
   /** The main character's model, shown in its section; `null` while there is none (the capsule). */
-  playerModel?: PlayerModel | null;
+  playerModel?: CharacterModel | null;
+  /** The enemies' model, shown in theirs; `null` while there is none (the robots). */
+  enemyModel?: CharacterModel | null;
   /** Where the sliders start. */
   initialTuning?: Tuning;
   /** Called with every valid change, as the sliders move. */
@@ -42,7 +47,7 @@ const GROUPS: Record<TuningGroup, { title: string; description: string; icon: Re
   drones: { title: 'Drones', description: 'How your drones fly and shoot.', icon: <DroneIcon /> },
   enemies: {
     title: 'Enemies',
-    description: 'How the robots move, see and fight.',
+    description: 'How enemies move, see and fight, and how their model is drawn and walks.',
     icon: <BotIcon />,
   },
 };
@@ -58,6 +63,7 @@ const ORDER = Object.keys(GROUPS) as TuningGroup[];
 export const EditorSidebar: FC<EditorSidebarProps> = ({
   id,
   playerModel = PLAYER_MODEL,
+  enemyModel = ENEMY_MODEL,
   initialTuning = DEFAULT_TUNING,
   onTuningChange,
   width = EDITOR_WIDTH.initial,
@@ -119,7 +125,25 @@ export const EditorSidebar: FC<EditorSidebarProps> = ({
             group={group}
             control={control}
             onReset={() => resetGroup(group)}
-            note={group === 'character' && <CharacterModel model={playerModel} control={control} />}
+            note={
+              group === 'character' ? (
+                <ModelNote
+                  model={playerModel}
+                  name={PLAYER_MODEL_NAME}
+                  turn="character.turn"
+                  without="No model yet, so you play as the capsule."
+                  control={control}
+                />
+              ) : group === 'enemies' ? (
+                <ModelNote
+                  model={enemyModel}
+                  name={ENEMY_MODEL_NAME}
+                  turn="enemies.turn"
+                  without="No model yet, so enemies are robots."
+                  control={control}
+                />
+              ) : null
+            }
           />
         ))}
       </div>
@@ -181,24 +205,25 @@ const Section: FC<{
 };
 
 /**
- * The character's model, in 3D, turned as the "Turn the model" setting turns it, and where its
- * file is. Without one: where a model goes, as you play as the capsule.
+ * A character's model, in 3D, turned as its "Turn the model" setting (`turn`) turns it, and where
+ * its file is. Without one: where a model goes (`name`), and what is drawn instead (`without`).
  */
-const CharacterModel: FC<{ model: PlayerModel | null; control: Control<Tuning> }> = ({
-  model,
-  control,
-}) => {
-  const turn = useWatch({ control, name: 'character.turn' });
+const ModelNote: FC<{
+  model: CharacterModel | null;
+  name: string;
+  turn: 'character.turn' | 'enemies.turn';
+  without: string;
+  control: Control<Tuning>;
+}> = ({ model, name, turn, without, control }) => {
+  const degrees = useWatch({ control, name: turn });
 
   return (
     <>
       {/* Keyed by its file: another model is a new preview, not this one reloading. */}
-      {model && <ModelPreview key={model.url} model={model} turn={turn} />}
+      {model && <ModelPreview key={model.url} model={model} turn={degrees} />}
       <p className="rounded-md border p-3 text-xs text-muted-foreground">
-        {model
-          ? 'Drawn with your model: '
-          : 'No model yet, so you play as the capsule. Add a .glb at '}
-        <code className="break-all text-foreground">{PLAYER_MODEL_PATH}</code>
+        {model ? 'Drawn with your model: ' : `${without} Add a .glb at `}
+        <code className="break-all text-foreground">{characterModelPath(name)}</code>
         {model ? '.' : ' and reload.'}
       </p>
     </>

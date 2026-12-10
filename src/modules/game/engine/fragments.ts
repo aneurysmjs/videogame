@@ -30,6 +30,16 @@ export interface SolidPart {
 export interface Sliceable {
   root: THREE.Object3D;
   parts: readonly SolidPart[];
+  /**
+   * A box round it in the world, for one costly to check: a ray that misses the box meets none
+   * of its parts, and need not `prepare` them.
+   */
+  bounds?: THREE.Box3;
+  /**
+   * Bring `parts` to how it stands now, before they are met or cut: an animated model is posed
+   * (`engine/pose.ts`). Cheap to call again once done.
+   */
+  prepare?(): void;
 }
 
 /** One solid of a piece: its geometry, about the piece's centre of mass. */
@@ -127,6 +137,7 @@ export function sliceSolid(
   cut: { point: Vec3; normal: Vec3 },
   minVolume: number = FRAGMENTS.minVolume,
 ): SlicedSolid | null {
+  solid.prepare?.();
   solid.root.updateWorldMatrix(true, true);
   const position = new THREE.Vector3();
   const orientation = new THREE.Quaternion();

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { disposeObject, fitModel, loadModel } from '@/modules/game/engine/character';
-import type { PlayerModel } from '@/modules/game/infra/playerModel';
+import type { CharacterModel } from '@/modules/game/infra/characterModels';
 import { PLAYER_SIZE } from '@/modules/game/lib/physics';
 
 /** Seconds one animation takes to blend into the next. */
@@ -33,7 +33,7 @@ export function createModelPreview(
     onLoad,
     onError,
   }: {
-    model: PlayerModel;
+    model: CharacterModel;
     turn?: number;
     onLoad?: (loaded: { clips: string[]; playing: string | null }) => void;
     onError?: (error: unknown) => void;

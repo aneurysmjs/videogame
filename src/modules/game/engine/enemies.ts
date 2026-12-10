@@ -1,5 +1,16 @@
 import * as THREE from 'three';
+import {
+  type Animator,
+  cloneBody,
+  createAnimator,
+  disposeObject,
+  type FittedModel,
+  fitModel,
+  loadModel,
+} from '@/modules/game/engine/character';
 import type { Sliceable, SolidPart } from '@/modules/game/engine/fragments';
+import { createPosedMesh, type PosedMesh } from '@/modules/game/engine/pose';
+import type { CharacterModel } from '@/modules/game/infra/characterModels';
 import { ENEMY, type Enemy, type EnemyMood, type EnemyTuning } from '@/modules/game/lib/enemies';
 
 export interface EnemyView {
@@ -9,14 +20,16 @@ export interface EnemyView {
    */
   solid(enemy: Enemy): Sliceable | null;
   /**
-   * Draw the enemies between the last two physics steps (`alpha` 0 = `previous`, 1 = `current`),
-   * with health bars turned to face `camera`. `frameTime` eases their turning; `tuning` says how
-   * long a wind-up lasts and what full health is.
+   * Draw the enemies between the last two physics steps (`alpha` 0 = `previous`, 1 = `current`,
+   * which are `step` seconds apart), with health bars turned to face `camera`. `frameTime` eases
+   * their turning and plays their animations; `tuning` says how long a wind-up lasts, what full
+   * health is and how their model is drawn and walks.
    */
   sync(frame: {
     previous: readonly Enemy[];
     current: readonly Enemy[];
     alpha: number;
+    step: number;
     frameTime: number;
     camera: THREE.Camera;
     tuning: EnemyTuning;
@@ -28,7 +41,11 @@ export interface EnemyView {
 const TURN_FOLLOW = 0.9999;
 /** Seconds a (re)appearing enemy takes to pop up to full size. */
 const POP_IN = 0.35;
+/** Seconds a fallen model takes to fade away, at the end of its time down. */
+const FADE_OUT = 0.6;
 const BAR = { width: 0.8, height: 0.09, above: 0.35 } as const;
+/** Over a model's head: the light that shows its mood, as a robot's eye does. */
+const MARKER = { size: 0.08, above: 0.17, spin: 2.5 } as const;
 /** The eye tells you its mood: calm yellow, searching orange, fighting red. */
 const EYE_COLORS: Record<EnemyMood, THREE.Color> = {
   patrol: new THREE.Color('#ffd23f'),
@@ -38,13 +55,44 @@ const EYE_COLORS: Record<EnemyMood, THREE.Color> = {
 /** What the eye flares toward while winding up a shot: the warning to move. */
 const WINDUP_COLOR = new THREE.Color('#fff4e0');
 
+/** What the model brings, loaded once and shared by every enemy drawn with it. */
+interface LoadedModel {
+  fitted: FittedModel;
+  /**
+   * What the outside of a cut-up enemy's pieces is drawn with, for each material of the model:
+   * a solid copy. Not the enemy's own: those fade and flash with it, and it is back on its feet
+   * while its pieces still lie about.
+   */
+  wrecks: Map<THREE.Material, THREE.Material>;
+}
+
+/** A model drawn as one enemy. */
+interface Figure {
+  /** Its copy of the model, scaled and turned by the tuning. */
+  body: THREE.Object3D;
+  animator: Animator;
+  /** Its meshes as they are posed, for the laser, and whether they are as of now. */
+  posed: PosedMesh[];
+  fresh: boolean;
+  /** How far it reaches out from its middle, as a share of its height (`FittedModel.reach`). */
+  reach: number;
+  /** The model's own height, and how tall it was last drawn. */
+  size: number;
+  height: number;
+}
+
 interface EnemyMesh {
   root: THREE.Group;
   /** Its own materials, because each enemy flashes and fades on its own. */
   materials: THREE.MeshStandardMaterial[];
-  eye: THREE.Mesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>;
+  /** What casts its shadow while it stands. */
+  casters: THREE.Mesh[];
+  /** What shows its mood and flares on a wind-up: a robot's eye, a light over a model's head. */
+  signal: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   /** Its solids, and what their pieces are drawn with once it is cut up. */
   parts: SolidPart[];
+  /** Drawn with the model; `null` for a robot. */
+  figure: Figure | null;
   bar: THREE.Group;
   fill: THREE.Mesh;
 }
@@ -56,17 +104,23 @@ function easeOutBack(t: number): number {
 }
 
 /**
- * Draws enemies as squat red robots with a glowing eye, built from primitives (no assets yet).
- * One mesh per enemy, kept for the whole game: going down and coming back only changes how it is
- * drawn. The state (`lib/enemies.ts`) is the only truth; this just reads it.
+ * Draws enemies with `model` (a .glb such as one from Meshy.ai: walking on patrol, running to
+ * fight, falling dead when down), and as squat red robots with a glowing eye until it has loaded,
+ * and for good without one. One body per enemy, kept for the whole game: going down and coming
+ * back only changes how it is drawn. The state (`lib/enemies.ts`) is the only truth; this just
+ * reads it.
  */
-export function createEnemyView(scene: THREE.Scene): EnemyView {
+export function createEnemyView(
+  scene: THREE.Scene,
+  model: CharacterModel | null = null,
+): EnemyView {
   const radius = ENEMY.width / 2;
   const headRadius = radius * 0.7;
   const bodyHeight = ENEMY.height - headRadius * 2 + 0.1;
   const bodyGeometry = new THREE.CylinderGeometry(radius * 0.75, radius, bodyHeight, 16);
   const headGeometry = new THREE.SphereGeometry(headRadius, 16, 12);
   const eyeGeometry = new THREE.BoxGeometry(headRadius * 1.2, 0.12, 0.1);
+  const markerGeometry = new THREE.OctahedronGeometry(MARKER.size);
   const barGeometry = new THREE.PlaneGeometry(BAR.width, BAR.height);
   // Anchored at its left edge, so scaling x shrinks it toward the left like a health bar should.
   const fillGeometry = new THREE.PlaneGeometry(BAR.width, BAR.height).translate(
@@ -76,15 +130,59 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
   );
   const barMaterial = new THREE.MeshBasicMaterial({ color: '#1d1f24', depthWrite: false });
   const fillMaterial = new THREE.MeshBasicMaterial({ color: '#ff4f4f', depthWrite: false });
-  // What the pieces of a cut-up enemy are drawn with. Not the enemy's own materials: those fade
-  // and flash with it, and it is back on its feet while its pieces still lie about.
   const wreckBody = new THREE.MeshStandardMaterial({ color: '#d94c4c', roughness: 0.55 });
   const wreckHead = new THREE.MeshStandardMaterial({ color: '#a8323a', roughness: 0.4 });
   const wreckEye = new THREE.MeshStandardMaterial({ color: '#2b2d33', roughness: 0.3 });
 
   const meshes = new Map<number, EnemyMesh>();
+  let loaded: LoadedModel | null = null;
+  let disposed = false;
 
-  function create(enemy: Enemy): EnemyMesh {
+  if (model !== null) {
+    loadModel(model)
+      .then((gltf) => {
+        if (disposed) {
+          disposeObject(gltf.scene);
+          return;
+        }
+
+        const fitted = fitModel(gltf);
+        const wrecks = new Map<THREE.Material, THREE.Material>();
+        fitted.scene.traverse((object) => {
+          if (object instanceof THREE.Mesh) {
+            for (const material of [object.material].flat()) {
+              const wreck = material.clone();
+              wreck.transparent = false;
+              wreck.opacity = 1;
+              wrecks.set(material, wreck);
+            }
+          }
+        });
+        loaded = { fitted, wrecks };
+
+        // Every robot drawn so far makes way for the model.
+        for (const id of meshes.keys()) {
+          remove(id);
+        }
+      })
+      .catch((error: unknown) => {
+        console.error(`The enemy model (${model.url}) did not load; drawing robots.`);
+        console.error(error);
+      });
+  }
+
+  function createBar(): Pick<EnemyMesh, 'bar' | 'fill'> {
+    // Not a child of the enemy's root: it faces the camera, not the way the enemy walks.
+    const bar = new THREE.Group();
+    const background = new THREE.Mesh(barGeometry, barMaterial);
+    const fill = new THREE.Mesh(fillGeometry, fillMaterial);
+    fill.position.set(-BAR.width / 2, 0, 0.001);
+    bar.add(background, fill);
+
+    return { bar, fill };
+  }
+
+  function createRobot(): EnemyMesh {
     const bodyMaterial = new THREE.MeshStandardMaterial({
       color: '#d94c4c',
       roughness: 0.55,
@@ -113,29 +211,113 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
       mesh.receiveShadow = true;
     }
     root.add(body, head, eye);
-    root.rotation.y = enemy.facing;
-
-    // Not a child of `root`: it faces the camera, not the way the enemy walks.
-    const bar = new THREE.Group();
-    const background = new THREE.Mesh(barGeometry, barMaterial);
-    const fill = new THREE.Mesh(fillGeometry, fillMaterial);
-    fill.position.set(-BAR.width / 2, 0, 0.001);
-    bar.add(background, fill);
-
-    scene.add(root, bar);
 
     return {
       root,
       materials: [bodyMaterial, headMaterial],
-      eye,
+      casters: [body, head],
+      signal: eye,
       parts: [
         { mesh: body, surface: wreckBody },
         { mesh: head, surface: wreckHead },
         { mesh: eye, surface: wreckEye },
       ],
-      bar,
-      fill,
+      figure: null,
+      ...createBar(),
     };
+  }
+
+  function createFigure({ fitted, wrecks }: LoadedModel): EnemyMesh {
+    const root = new THREE.Group();
+    const body = cloneBody(fitted);
+    const materials: THREE.MeshStandardMaterial[] = [];
+    const casters: THREE.Mesh[] = [];
+    const parts: SolidPart[] = [];
+    const posed: PosedMesh[] = [];
+    // The originals, matched to the copies by walking both the same way.
+    const originals: THREE.Mesh[] = [];
+    fitted.body.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        originals.push(object);
+      }
+    });
+    let index = 0;
+
+    body.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) {
+        return;
+      }
+
+      const original = [originals[index++].material].flat()[0];
+      const surface = wrecks.get(original) ?? original;
+      casters.push(object);
+      for (const material of [object.material].flat()) {
+        if (material instanceof THREE.MeshStandardMaterial) {
+          materials.push(material);
+        }
+      }
+
+      if (object instanceof THREE.SkinnedMesh) {
+        const pose = createPosedMesh(object, surface);
+        posed.push(pose);
+        parts.push({ mesh: pose.mesh, surface });
+      } else {
+        parts.push({ mesh: object, surface });
+      }
+    });
+
+    const signal = new THREE.Mesh(
+      markerGeometry,
+      new THREE.MeshBasicMaterial({ color: EYE_COLORS.patrol }),
+    );
+    root.add(body, signal);
+
+    return {
+      root,
+      materials,
+      casters,
+      signal,
+      parts,
+      figure: {
+        body,
+        animator: createAnimator(fitted, body),
+        posed,
+        fresh: false,
+        reach: fitted.reach,
+        size: fitted.height,
+        height: fitted.height,
+      },
+      ...createBar(),
+    };
+  }
+
+  function create(enemy: Enemy): EnemyMesh {
+    const mesh = loaded ? createFigure(loaded) : createRobot();
+    mesh.root.rotation.y = enemy.facing;
+    scene.add(mesh.root, mesh.bar);
+
+    return mesh;
+  }
+
+  function remove(id: number) {
+    const mesh = meshes.get(id);
+
+    if (!mesh) {
+      return;
+    }
+
+    scene.remove(mesh.root, mesh.bar);
+    // Its own copies only: geometries and textures are shared.
+    for (const material of [...mesh.materials, mesh.signal.material]) {
+      material.dispose();
+    }
+    if (mesh.figure) {
+      mesh.figure.animator.dispose();
+      for (const pose of mesh.figure.posed) {
+        pose.dispose();
+      }
+    }
+    meshes.delete(id);
   }
 
   function draw(
@@ -144,6 +326,7 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
       from,
       enemy,
       alpha,
+      step,
       frameTime,
       camera,
       tuning,
@@ -151,14 +334,17 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
       from: Enemy;
       enemy: Enemy;
       alpha: number;
+      step: number;
       frameTime: number;
       camera: THREE.Camera;
       tuning: EnemyTuning;
     },
   ) {
-    const { root, materials, eye, bar, fill } = mesh;
+    const { root, materials, casters, signal, figure, bar, fill } = mesh;
+    const up = enemy.downFor === null;
     // A respawn jumps: don't slide across the map from where it went down.
-    const start = from.downFor === null && enemy.downFor === null ? from.position : enemy.position;
+    const walked = from.downFor === null && up;
+    const start = walked ? from.position : enemy.position;
     root.position.set(
       start.x + (enemy.position.x - start.x) * alpha,
       start.y + (enemy.position.y - start.y) * alpha,
@@ -171,42 +357,73 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
     );
     root.rotation.y += turn * (1 - Math.pow(1 - TURN_FOLLOW, frameTime));
 
-    // Down: squash into the floor and fade. Up: pop in after (re)appearing.
-    const collapse = enemy.downFor === null ? 0 : Math.min(1, enemy.downFor / ENEMY.downDuration);
+    if (figure) {
+      figure.body.scale.setScalar(tuning.height / figure.size);
+      figure.body.rotation.y = THREE.MathUtils.degToRad(tuning.turn);
+      figure.height = tuning.height;
+      figure.animator.sync({
+        motion: {
+          velocity: {
+            x: (enemy.position.x - start.x) / step,
+            y: 0,
+            z: (enemy.position.z - start.z) / step,
+          },
+          facing: enemy.facing,
+          grounded: true,
+        },
+        alive: up,
+        frameTime,
+        // With no walk backward, backing off is the walk played backward: the walk's stride.
+        tuning: { ...tuning, backStride: tuning.stride },
+      });
+    }
+
+    // Down: a model with a death clip falls, and fades away just before it comes back; anything
+    // else squashes into the floor and fades. Up: it pops in after (re)appearing.
+    const falls = figure?.animator.hasDeath() ?? false;
+    const collapse = up || falls ? 0 : Math.min(1, (enemy.downFor ?? 0) / ENEMY.downDuration);
+    const opacity = falls
+      ? Math.min(1, Math.max(0, (tuning.respawnDelay - (enemy.downFor ?? 0)) / FADE_OUT))
+      : 1 - collapse;
     const pop = Math.min(1, enemy.age / POP_IN);
-    const size = enemy.downFor === null ? Math.max(0.001, easeOutBack(pop)) : 1;
+    const size = up ? Math.max(0.001, easeOutBack(pop)) : 1;
     root.scale.set(
       size * (1 + collapse * 0.4),
       size * Math.max(0.05, 1 - collapse),
       size * (1 + collapse * 0.4),
     );
     // Cut up, its pieces are drawn in its place (`engine/fragments.ts`).
-    root.visible = !enemy.sliced && collapse < 1;
+    root.visible = !enemy.sliced && opacity > 0;
 
     // A hit flashes it white for a moment.
     const flash = enemy.hurt / ENEMY.hurtFlash;
     for (const material of materials) {
       material.emissive.setScalar(flash * 0.8);
-      material.opacity = 1 - collapse;
-      material.depthWrite = collapse === 0;
+      material.opacity = opacity;
+      material.depthWrite = opacity === 1;
     }
-    for (const child of root.children) {
-      child.castShadow = collapse === 0;
+    for (const caster of casters) {
+      caster.castShadow = opacity === 1;
     }
 
-    // Winding up: the eye swells and flares white-hot.
+    // Winding up: the eye (or the light over its head) swells and flares white-hot.
     const windup = enemy.windup === null ? 0 : Math.min(1, enemy.windup / tuning.windup);
-    eye.material.color.copy(EYE_COLORS[enemy.mood]).lerp(WINDUP_COLOR, windup);
-    eye.scale.set(1 + windup * 0.6, 1 + windup * 1.5, 1);
+    signal.material.color.copy(EYE_COLORS[enemy.mood]).lerp(WINDUP_COLOR, windup);
+    if (figure) {
+      // A fallen body shows no mood.
+      signal.visible = up;
+      signal.position.y = tuning.height + MARKER.above;
+      signal.rotation.y += MARKER.spin * frameTime;
+      signal.scale.setScalar(1 + windup * 1.2);
+    } else {
+      signal.scale.set(1 + windup * 0.6, 1 + windup * 1.5, 1);
+    }
 
     // The health bar shows once it has been hurt, while it is up.
-    bar.visible = enemy.downFor === null && enemy.health < tuning.maxHealth;
+    bar.visible = up && enemy.health < tuning.maxHealth;
     if (bar.visible) {
-      bar.position.set(
-        root.position.x,
-        root.position.y + ENEMY.height + BAR.above,
-        root.position.z,
-      );
+      const height = figure ? tuning.height + MARKER.above + MARKER.size : ENEMY.height;
+      bar.position.set(root.position.x, root.position.y + height + BAR.above, root.position.z);
       bar.quaternion.copy(camera.quaternion);
       fill.scale.x = enemy.health / tuning.maxHealth;
     }
@@ -223,10 +440,36 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
       mesh.root.position.set(enemy.position.x, enemy.position.y, enemy.position.z);
       mesh.root.updateMatrixWorld(true);
 
-      return { root: mesh.root, parts: mesh.parts };
+      const { figure } = mesh;
+      if (!figure) {
+        return { root: mesh.root, parts: mesh.parts };
+      }
+
+      // Posing a model for the laser costs: only once a ray comes into its box, once a step.
+      figure.fresh = false;
+      const reach = figure.reach * figure.height * mesh.root.scale.x + 0.1;
+      const { x, y, z } = mesh.root.position;
+      const bounds = new THREE.Box3(
+        new THREE.Vector3(x - reach, y, z - reach),
+        new THREE.Vector3(x + reach, y + figure.height * mesh.root.scale.y * 1.05, z + reach),
+      );
+
+      return {
+        root: mesh.root,
+        parts: mesh.parts,
+        bounds,
+        prepare() {
+          if (!figure.fresh) {
+            for (const pose of figure.posed) {
+              pose.update();
+            }
+            figure.fresh = true;
+          }
+        },
+      };
     },
 
-    sync({ previous, current, alpha, frameTime, camera, tuning }) {
+    sync({ previous, current, alpha, step, frameTime, camera, tuning }) {
       for (const enemy of current) {
         let mesh = meshes.get(enemy.id);
 
@@ -236,20 +479,31 @@ export function createEnemyView(scene: THREE.Scene): EnemyView {
         }
 
         const from = previous.find((p) => p.id === enemy.id) ?? enemy;
-        draw(mesh, { from, enemy, alpha, frameTime, camera, tuning });
+        draw(mesh, { from, enemy, alpha, step, frameTime, camera, tuning });
       }
     },
 
     dispose() {
-      for (const { root, bar, materials, eye } of meshes.values()) {
-        scene.remove(root, bar);
-        for (const material of [...materials, eye.material]) {
-          material.dispose();
+      disposed = true;
+      for (const id of meshes.keys()) {
+        remove(id);
+      }
+
+      if (loaded) {
+        disposeObject(loaded.fitted.scene);
+        for (const wreck of loaded.wrecks.values()) {
+          wreck.dispose();
         }
       }
-      meshes.clear();
 
-      for (const geometry of [bodyGeometry, headGeometry, eyeGeometry, barGeometry, fillGeometry]) {
+      for (const geometry of [
+        bodyGeometry,
+        headGeometry,
+        eyeGeometry,
+        markerGeometry,
+        barGeometry,
+        fillGeometry,
+      ]) {
         geometry.dispose();
       }
       for (const material of [barMaterial, fillMaterial, wreckBody, wreckHead, wreckEye]) {

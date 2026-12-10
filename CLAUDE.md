@@ -179,7 +179,9 @@ src/modules/game/
     createGame.ts  # renderer, scene, fixed-timestep loop, follow camera; returns { dispose }
     world.ts       # draws a Level
     character.ts   # createCharacterView: the player's model (a .glb) and its walk/idle, or the
-                   #   capsule stand-in; fitModel sizes and places a loaded model
+                   #   capsule stand-in; fitModel sizes and places a loaded model; createAnimator
+                   #   plays its clips (on the player, or on each enemy's cloneBody)
+    pose.ts        # createPosedMesh: a skinned mesh as a plain one, in the pose it is drawn in
     modelPreview.ts # createModelPreview: the model on its own, turning, for the editor
     input.ts       # createKeyboardInput: DOM key events → lib/keyboard
     mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger)
@@ -187,17 +189,19 @@ src/modules/game/
     laserBeam.ts   # createLaserBeam: ray vs the actual meshes (THREE.Raycaster), and the beam drawn
     geometrySlicer.ts # sliceGeometry: one BufferGeometry and a plane → two closed geometries
     fragments.ts   # sliceSolid: cut what is on screen into pieces; createFragmentView draws them
-    enemies.ts     # createEnemyView: enemies, mood-colored eye, wind-up flare, health bars
+    enemies.ts     # createEnemyView: enemies (their model, or robots), mood light, wind-up
+                   #   flare, health bars
     drones.ts      # createDroneView: drones, with an eye and a band lit by what they are doing
     sound.ts       # createSoundPlayer: loads the recordings, plays cues and keeps loops going
                    #   with Web Audio
   assets/
     sounds/        # the recordings (.wav), with a README saying where each came from, and
                    #   the laser's sounds, made by scripts/make-laser-sounds.mjs
-    characters/    # player.glb (the main character, from Meshy.ai) and its animations in files
-                   #   of their own (player-idle.glb, player-jump.glb); README: how to export
+    characters/    # player.glb (the main character) and enemy-type-1.glb (the enemies), from
+                   #   Meshy.ai, each with all its clips; README: how to export
   infra/
-    playerModel.ts # PLAYER_MODEL: finds the character's .glb files (a glob, so none is fine)
+    characterModels.ts # PLAYER_MODEL, ENEMY_MODEL: find the characters' .glb files (a glob, so
+                   #   none is fine)
     tuning.schema.ts # zod schema for a Tuning, built from the slider table; parseSavedTuning
     tuning.storage.ts # loadTuning / saveTuning: the editor's settings in localStorage
     editorWidth.storage.ts # loadEditorWidth / saveEditorWidth: how wide the admin left it
@@ -269,7 +273,8 @@ src/modules/game/
   fast for the player's no-sweep collision) and leave a short-lived impact. Firing turns the
   character to face the shot. The click that focuses the game does not fire, and the trigger is
   released on pointer cancel, lost capture and blur, so it can never stay held.
-- **Enemies** (`lib/enemies.ts`) have three moods, shown by their eye's color:
+- **Enemies** (`lib/enemies.ts`) have three moods, shown by the color of the light over their
+  heads (a robot's eye, without the model):
   - **patrol** (yellow): walk a loop of points from `level.ts`. They notice the player only in
     a cone in front (`fieldOfView`), within `sightRange`, with nothing in between, or very
     close by (`hearingRange`).
@@ -328,6 +333,12 @@ src/modules/game/
     surface the part had, 1 is every cut face (one material per piece, glowing and cooling).
     A part drawn with a single material is taken as all surface, whatever slots its geometry
     came with. **To make something else cuttable, give it a `solid()` like these.**
+  - **An animated model is cut in the pose it is drawn in.** Skinning happens on the GPU, so a
+    `SkinnedMesh`'s geometry is its rest pose; `createPosedMesh` (`engine/pose.ts`) does on the
+    CPU what its shader does, into a plain mesh, and that is what the beam meets and the slicer
+    cuts. Posing costs (about 1 ms for 10k vertices), so an enemy's `Sliceable` also has
+    `bounds` (a box round it: a ray that misses it skips it) and `prepare()` (pose it, once a
+    step); `meet` and `sliceSolid` call `prepare` only on what a ray reaches.
   - **The pieces** (`lib/fragments.ts`, pure, no physics engine: it is the game's own, against
     the same `Colliders` as the player): position, turn, velocity and spin; gravity; contacts
     at the pieces' surface points against the floor, the map's edge, the blocks and each other,
@@ -415,9 +426,10 @@ src/modules/game/
 - **The character's model** (`engine/character.ts`, files in `assets/characters/`): the player
   is drawn with `player.glb` when there is one (a rigged model, as Meshy.ai exports it), and as
   the capsule while it loads, without one, or if it fails to load (reported in the console).
-  - **Found, not imported**: `infra/playerModel.ts` globs `player*.glb`, so the game builds and
-    runs with no model, and anyone without the file plays as the capsule. `createGame` takes
-    `playerModel` (defaults to `PLAYER_MODEL`), so a test page can pass its own.
+  - **Found, not imported**: `infra/characterModels.ts` globs `*.glb` and finds each character
+    by name (`findCharacterModel(files, 'player')`), so the game builds and runs with no model,
+    and anyone without the file plays as the capsule. `createGame` takes `playerModel` and
+    `enemyModel` (defaults `PLAYER_MODEL`, `ENEMY_MODEL`), so a test page can pass its own.
   - **Fitted on load** (`fitModel`): scaled to `CharacterTuning.height`, feet on the floor,
     centred over the collider, whatever units it came in; materials made `transparent` at once
     so fading never recompiles; skinned meshes never frustum-culled. The model only looks the
@@ -425,7 +437,8 @@ src/modules/game/
   - **Clips by name** (`CLIP_NAMES`, `pickClip`): plainest name first, so in a Meshy "All
     Added" file (Running, Walking, Groovy_Walk, Hip_Hop_Dance_3…) the walk is `Walking`; then
     looser ones; the parts are walk, run, back (walk backward), idle, jump and death. A missing
-    one is covered: the walk plays a missing run or back, the run a missing walk. `player-<name>.glb` (or
+    one is covered: the walk plays a missing run, the run a missing walk, and a missing back is
+    the walk played backward (`reverseClip`). `player-<name>.glb` (or
     `player.<name>.glb`) adds its first clip under `<name>`, for an exporter that gives one file
     per animation (Meshy can, each with a full copy of the mesh: ~14 MB a file; its "All
     Added" download is one file with every clip, which is what `player.glb` is now). Those clips
@@ -451,10 +464,25 @@ src/modules/game/
     render path on the frame time, so it stops while paused.
   - `CharacterView.dispose()` releases the model, its textures and skeletons; a model that
     finishes loading after the game was disposed is released at once.
+  - **Playing the clips is `createAnimator(model, body)`**, apart from the view, so the enemies
+    play theirs the same way (below).
+- **The enemies' model** (`engine/enemies.ts`, `enemy-type-1.glb`): the same rig and clip names
+  as the player's, loaded once by `createEnemyView` and fitted by `fitModel`; each enemy gets
+  `cloneBody` (its own bones and materials, shared geometry and textures) and its own
+  `createAnimator`. Robots (built from primitives) stand in while it loads and without it.
+  - Their gait comes from how far they moved in the last step (`step`): walk on patrol and
+    strafing, run when chasing (from `EnemyTuning.runFrom`), the walk backward backing off.
+  - The mood shows in a small spinning light over the head (`MARKER`), which swells and goes
+    white on a wind-up like the robots' eye; it is hidden while down.
+  - Down, the death clip plays and the body fades out over the last `FADE_OUT` seconds before
+    the respawn (robots and a model without one squash and fade at once). Cut up, the body is
+    hidden and its pieces keep the model's textures (`wrecks`: opaque copies of its
+    materials, as the enemy's own fade and flash).
+  - What can be hit is still `ENEMY`'s box: `height` and `turn` only change the look.
 - **Tuning** (`lib/tuning.ts`): what the editor can change while the game runs, `CharacterTuning`
   (`lib/character.ts`, defaults `CHARACTER_TUNING`; `stepPlayer` takes its `speed`),
   `DroneTuning` (`lib/drones.ts`, defaults `DRONE_TUNING`) and `EnemyTuning` (`lib/enemies.ts`,
-  defaults `ENEMY_TUNING`). Those values live **only** there, not in `DRONE`/`ENEMY`, which keep what
+  defaults `ENEMY_TUNING`, with their model's look: `height`, `runFrom`, strides, `turn`). Those values live **only** there, not in `DRONE`/`ENEMY`, which keep what
   stays fixed. The step functions read them from what they are given (`stepDrones(drones, { …, tuning })`,
   `EnemyWorld.tuning`), so a change applies on the next step.
   - **To make a value tunable**: move it into the tuning interface and its defaults, read it from
@@ -494,10 +522,11 @@ src/modules/game/
     again and reopening the sidebar all start with it.
   - **A new group of settings is a new section**: a group in `Tuning` with its `TUNING_FIELDS`
     rows (see Tuning), and an entry in the sidebar's `GROUPS` (title, line, icon).
-  - **The Character section shows the model** (`ModelPreview`, when there is a `player.glb`):
+  - **The Character and Enemies sections show their model** (`ModelNote` → `ModelPreview`,
+    when there is a `player.glb` / `enemy-type-1.glb`):
     `engine/modelPreview.ts` (loaded with `import()`, like the game) draws it in a WebGL
     context of its own, through the same `loadModel` / `fitModel` as the game, turned by the
-    "Turn the model" setting. It turns by itself until dragged (`OrbitControls`, no zoom or pan,
+    section's "Turn the model" setting. It turns by itself until dragged (`OrbitControls`, no zoom or pan,
     so the wheel still scrolls the sidebar), and the Animation list plays any clip in the file
     (`clipLabel` names them). It draws only while on screen (`IntersectionObserver`), and
     `dispose()` releases it all, the GL context included, when the sidebar closes.

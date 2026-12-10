@@ -10,12 +10,12 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 import type { ModelPreview as Preview } from '@/modules/game/engine/modelPreview';
-import type { PlayerModel } from '@/modules/game/infra/playerModel';
+import type { CharacterModel } from '@/modules/game/infra/characterModels';
 import { clipLabel } from '@/modules/game/lib/character';
 
 interface ModelPreviewProps {
-  model: PlayerModel;
-  /** The editor's "Turn the model", in degrees: she is shown turned as the game turns her. */
+  model: CharacterModel;
+  /** The editor's "Turn the model", in degrees: shown turned as the game turns it. */
   turn: number;
   className?: string;
 }
@@ -109,7 +109,7 @@ export const ModelPreview: FC<ModelPreviewProps> = ({ model, turn, className }) 
           )}
         </div>
         {status === 'ready' && (
-          <figcaption className="text-xs text-muted-foreground">Drag to turn her.</figcaption>
+          <figcaption className="text-xs text-muted-foreground">Drag to turn the model.</figcaption>
         )}
       </figure>
       {clips.length > 0 && (

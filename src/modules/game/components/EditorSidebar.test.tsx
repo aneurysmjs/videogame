@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { EditorSidebar } from '@/modules/game/components/EditorSidebar';
-import type { PlayerModel } from '@/modules/game/infra/playerModel';
+import type { CharacterModel } from '@/modules/game/infra/characterModels';
 import { EDITOR_WIDTH } from '@/modules/game/lib/editorWidth';
 import { DEFAULT_TUNING, type Tuning, TUNING_FIELDS } from '@/modules/game/lib/tuning';
 
@@ -14,14 +14,21 @@ vi.mock('@/modules/game/engine/modelPreview', () => ({
 function renderSidebar({
   initialTuning = DEFAULT_TUNING,
   playerModel = null,
+  enemyModel = null,
   width = EDITOR_WIDTH.initial,
-}: { initialTuning?: Tuning; playerModel?: PlayerModel | null; width?: number } = {}) {
+}: {
+  initialTuning?: Tuning;
+  playerModel?: CharacterModel | null;
+  enemyModel?: CharacterModel | null;
+  width?: number;
+} = {}) {
   const onTuningChange = vi.fn<(tuning: Tuning) => void>();
   const onWidthChange = vi.fn<(width: number) => void>();
   const onClose = vi.fn<() => void>();
   render(
     <EditorSidebar
       playerModel={playerModel}
+      enemyModel={enemyModel}
       initialTuning={initialTuning}
       onTuningChange={onTuningChange}
       width={width}
@@ -87,19 +94,35 @@ describe('EditorSidebar', () => {
     expect(await findSlider('Bolt damage')).toBeInTheDocument();
   });
 
-  it('says where the model goes while there is none', () => {
+  it('says where each model goes while there is none', () => {
     renderSidebar();
-    expect(screen.getByText(/No model yet/)).toHaveTextContent(
-      'src/modules/game/assets/characters/player.glb',
+    const character = screen.getByRole('region', { name: 'Character' });
+    const enemies = screen.getByRole('region', { name: 'Enemies' });
+
+    expect(within(character).getByText(/No model yet/)).toHaveTextContent(
+      'you play as the capsule. Add a .glb at src/modules/game/assets/characters/player.glb',
+    );
+    expect(within(enemies).getByText(/No model yet/)).toHaveTextContent(
+      'enemies are robots. Add a .glb at src/modules/game/assets/characters/enemy-type-1.glb',
     );
   });
 
-  it('says when the character is drawn with the model', () => {
-    renderSidebar({ playerModel: { url: '/player.glb', animations: [] } });
+  it('shows each model in its own section', () => {
+    renderSidebar({
+      playerModel: { url: '/player.glb', animations: [] },
+      enemyModel: { url: '/enemy-type-1.glb', animations: [] },
+    });
 
-    expect(screen.getByText(/Drawn with your model/)).toBeInTheDocument();
-    // And shown, by the 3D preview (its own tests: ModelPreview.test.tsx).
-    expect(screen.getByText('Loading the model…')).toBeInTheDocument();
+    for (const [name, file] of [
+      ['Character', 'player.glb'],
+      ['Enemies', 'enemy-type-1.glb'],
+    ]) {
+      const section = screen.getByRole('region', { name });
+      expect(within(section).getByText(/Drawn with your model/)).toHaveTextContent(file);
+      // And shown, by the 3D preview (its own tests: ModelPreview.test.tsx).
+      expect(within(section).getByText('Loading the model…')).toBeInTheDocument();
+    }
+    expect(screen.queryByRole('region', { name: 'Drones' })).not.toHaveTextContent('model');
   });
 
   it('reports a change as the slider moves', async () => {

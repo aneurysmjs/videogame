@@ -50,7 +50,7 @@ describe('ModelPreview', () => {
     await renderPreview();
 
     expect(screen.getByText('Loading the model…')).toBeInTheDocument();
-    expect(screen.queryByText('Drag to turn her.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Drag to turn the model.')).not.toBeInTheDocument();
   });
 
   it('offers every animation once loaded, showing the one playing in plain words', async () => {
@@ -58,7 +58,7 @@ describe('ModelPreview', () => {
     load(['Walking', 'Idle', 'Fall_Dead_from_Abdominal_Injury'], 'Idle');
 
     expect(screen.queryByText('Loading the model…')).not.toBeInTheDocument();
-    expect(screen.getByText('Drag to turn her.')).toBeInTheDocument();
+    expect(screen.getByText('Drag to turn the model.')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Animation' })).toHaveTextContent('Idle');
   });
 

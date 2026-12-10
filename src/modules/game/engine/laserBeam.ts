@@ -230,6 +230,11 @@ export function createLaserBeam(scene: THREE.Scene, style: BeamStyle = CUTTER): 
       let nearest: BeamHit | null = null;
 
       for (const { target, solid } of solids) {
+        if (solid.bounds && !raycaster.ray.intersectsBox(solid.bounds)) {
+          continue;
+        }
+
+        solid.prepare?.();
         for (const { mesh } of solid.parts) {
           // Nearest first.
           const [hit] = raycaster.intersectObject(mesh, false);
