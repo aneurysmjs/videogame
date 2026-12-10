@@ -66,8 +66,8 @@ export interface DroneTuning {
   /** Times each route's radius. At least 1, or drones on neighbouring routes could touch. */
   orbitSize: number;
   /**
-   * It shoots enemies this close to it. By default a little under the distance enemies like to
-   * fight from (12, measured from the player), on purpose: against an enemy holding back only the
+   * It shoots enemies this close to it. By default a little under the furthest enemies fight
+   * from (12, measured from the player), on purpose: against an enemy holding back only the
    * drones passing on its side reach it, and all of them join in once the player closes in. So
    * the drones always help, and the player's own weapon still matters.
    */

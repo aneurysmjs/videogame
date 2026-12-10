@@ -1,0 +1,396 @@
+import type { Box, Vec3 } from '@/modules/game/lib/level';
+import { isWalkable, lineWalkable, type NavGrid } from '@/modules/game/lib/navigation';
+import { wrapAngle } from '@/modules/game/lib/orbit';
+import { clearLine, rayEntersBox } from '@/modules/game/lib/ray';
+
+/**
+ * The thinking behind a fight, as pure geometry: where to aim at someone who is moving, where to
+ * stand to shoot at them, and where to look once they are out of sight. Nothing here knows what
+ * an enemy is: it is given places, a walkable grid and the blocks, and gives back places.
+ * `lib/enemies.ts` decides when to ask.
+ */
+
+export const TACTICS = {
+  /** Places to stand are tried in this many directions round the target... */
+  directions: 16,
+  /** ...at these distances, as shares of the way from the nearest allowed to the furthest... */
+  rings: [0.25, 0.6, 0.95],
+  /** ...and close by, round where the fighter already is: a sidestep, or a longer one. */
+  steps: [2.8, 4.5],
+  stepDirections: 8,
+
+  /** What a place costs, per unit it is from the distance the fighter likes. */
+  range: 0.6,
+  /** Per unit of the walk there, and how much longer a walk round something is taken to be. */
+  travel: 1,
+  detour: 1.6,
+  /** For standing within `room` of an ally's place, more the closer. */
+  room: 3.5,
+  crowd: 4,
+  /** For standing within `arc` (radians, seen from the target) of an ally: they come from apart. */
+  arc: 0.7,
+  flank: 5,
+  /** For standing within `laneWidth` of the line an ally shoots along, or it of this one's. */
+  laneWidth: 0.9,
+  lane: 6,
+  /** What staying near the place already chosen is worth, so a fighter does not dither. */
+  sticky: 2.5,
+  stickyWithin: 1.5,
+  /** For a place within `shiftDistance` of where it must move from: as good as ruled out. */
+  shiftDistance: 2.5,
+  shift: 50,
+  /** What a low block just in front (within `coverWithin`, at knee height) is worth. */
+  cover: 2,
+  coverWithin: 2.2,
+  coverHeight: 0.4,
+
+  /** A shot is never aimed further ahead than the target goes in this many seconds. */
+  maxLead: 2,
+
+  /** Looking for someone: how far ahead of where they were going to check... */
+  ahead: 7,
+  /** ...and the distances round where they were at which hiding places are looked for. */
+  searchRings: [5, 9],
+  searchDirections: 8,
+  /** Places to check are at least this far from each other. */
+  searchApart: 4,
+} as const;
+
+/** Someone on the fighter's side: where they are, and where they mean to stand. */
+export interface Ally {
+  position: Vec3;
+  spot: Vec3 | null;
+}
+
+function flatDistance(a: Vec3, b: Vec3): number {
+  return Math.hypot(b.x - a.x, b.z - a.z);
+}
+
+/** How far `point` is from the line from `from` to `to`, on the floor. */
+export function distanceToLine(point: Vec3, from: Vec3, to: Vec3): number {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const lengthSquared = dx * dx + dz * dz;
+  const along =
+    lengthSquared < 1e-9
+      ? 0
+      : Math.min(
+          1,
+          Math.max(0, ((point.x - from.x) * dx + (point.z - from.z) * dz) / lengthSquared),
+        );
+
+  return Math.hypot(point.x - (from.x + dx * along), point.z - (from.z + dz * along));
+}
+
+/**
+ * Where to aim a shot of `speed` from `origin` so that it meets a target now at `target` and
+ * moving at `velocity`: the target's place when the shot gets there. Only its movement over the
+ * floor counts, so a jump is never followed. `lead` is how much of the way ahead to aim: 1 meets
+ * a target that keeps going, 0 aims at where it is now.
+ */
+export function leadAim({
+  origin,
+  target,
+  velocity,
+  speed,
+  lead = 1,
+}: {
+  origin: Vec3;
+  target: Vec3;
+  velocity: Vec3;
+  speed: number;
+  lead?: number;
+}): Vec3 {
+  const vx = velocity.x;
+  const vz = velocity.z;
+
+  if (lead <= 0 || speed <= 0 || Math.hypot(vx, vz) < 1e-6) {
+    return target;
+  }
+
+  const dx = target.x - origin.x;
+  const dy = target.y - origin.y;
+  const dz = target.z - origin.z;
+  // The shot and the target meet after `t` seconds where |d + v·t| = speed·t.
+  const a = vx * vx + vz * vz - speed * speed;
+  const b = 2 * (dx * vx + dz * vz);
+  const c = dx * dx + dy * dy + dz * dz;
+  let time = Math.sqrt(c) / speed;
+
+  if (Math.abs(a) < 1e-9) {
+    time = b < 0 ? -c / b : time;
+  } else {
+    const root = b * b - 4 * a * c;
+
+    if (root >= 0) {
+      const first = (-b - Math.sqrt(root)) / (2 * a);
+      const second = (-b + Math.sqrt(root)) / (2 * a);
+      const soonest = Math.min(first > 0 ? first : Infinity, second > 0 ? second : Infinity);
+      time = Number.isFinite(soonest) ? soonest : time;
+    }
+  }
+
+  const ahead = Math.min(time, TACTICS.maxLead) * lead;
+
+  return { x: target.x + vx * ahead, y: target.y, z: target.z + vz * ahead };
+}
+
+/** Whether a fighter whose eye is `eyeHeight` above `spot` has a clear line to `aim`. */
+function canFireFrom(
+  spot: Vec3,
+  { aim, eyeHeight, blocks }: { aim: Vec3; eyeHeight: number; blocks: readonly Box[] },
+): boolean {
+  return clearLine({ x: spot.x, y: spot.y + eyeHeight, z: spot.z }, aim, blocks);
+}
+
+/** Whether a low block stands just in front of `spot` on the way to `target`: something to fight from behind. */
+function hasCover(spot: Vec3, target: Vec3, blocks: readonly Box[]): boolean {
+  const distance = flatDistance(spot, target);
+
+  if (distance < 1e-6) {
+    return false;
+  }
+
+  const knee = { x: spot.x, y: spot.y + TACTICS.coverHeight, z: spot.z };
+  const direction = { x: (target.x - spot.x) / distance, y: 0, z: (target.z - spot.z) / distance };
+
+  return blocks.some((block) => {
+    const hit = rayEntersBox(knee, direction, block);
+    return hit !== null && hit > 0 && hit <= TACTICS.coverWithin;
+  });
+}
+
+/** What a fight is fought over: who is aimed at, from how far, and what is in the way. */
+export interface Battlefield {
+  /** The target's feet, and the point shots are aimed at. */
+  target: Vec3;
+  aim: Vec3;
+  grid: NavGrid;
+  blocks: readonly Box[];
+  /** The fighter's eye, above its feet. */
+  eyeHeight: number;
+  /** It fights from between these distances of the target. */
+  near: number;
+  far: number;
+}
+
+/**
+ * Whether `spot` is still a place to fight from: within the distances it fights at (with `slack`
+ * to spare at the far end, so a target strolling off does not send it running at once), and with
+ * a clear line of fire.
+ */
+export function spotHolds(spot: Vec3, field: Battlefield, slack = 1): boolean {
+  const distance = flatDistance(spot, field.target);
+
+  return distance >= field.near && distance <= field.far + slack && canFireFrom(spot, field);
+}
+
+/**
+ * The best place for a fighter at `from` to shoot at the target from, or `null` when nowhere near
+ * has a line of fire. Places round the target and close to the fighter are each given a score:
+ * near the distance it likes (`ideal`), a short walk, apart from its allies and from the lines
+ * they shoot along (so a group spreads round its target instead of queueing), behind a low block
+ * if there is one. `current` is the place it already chose (staying near it is worth a little, so
+ * it does not dither); `avoid` is a place it must get away from (it just fired from there, or was
+ * hit). `phase` turns the directions tried, so two fighters do not weigh the very same places.
+ */
+export function pickSpot({
+  from,
+  field,
+  allies = [],
+  ideal,
+  current = null,
+  avoid = null,
+  phase = 0,
+}: {
+  from: Vec3;
+  field: Battlefield;
+  allies?: readonly Ally[];
+  ideal: number;
+  current?: Vec3 | null;
+  avoid?: Vec3 | null;
+  phase?: number;
+}): Vec3 | null {
+  const { target, grid, blocks, near, far } = field;
+  const candidates: Vec3[] = [{ x: from.x, y: 0, z: from.z }];
+
+  if (current) {
+    candidates.push({ x: current.x, y: 0, z: current.z });
+  }
+
+  for (const share of TACTICS.rings) {
+    const radius = near + (far - near) * share;
+
+    for (let i = 0; i < TACTICS.directions; i++) {
+      const angle = phase + (i / TACTICS.directions) * Math.PI * 2;
+      candidates.push({
+        x: target.x + Math.sin(angle) * radius,
+        y: 0,
+        z: target.z + Math.cos(angle) * radius,
+      });
+    }
+  }
+
+  for (const radius of TACTICS.steps) {
+    for (let i = 0; i < TACTICS.stepDirections; i++) {
+      const angle = phase + (i / TACTICS.stepDirections) * Math.PI * 2;
+      candidates.push({
+        x: from.x + Math.sin(angle) * radius,
+        y: 0,
+        z: from.z + Math.cos(angle) * radius,
+      });
+    }
+  }
+
+  let best: Vec3 | null = null;
+  let bestScore = -Infinity;
+
+  for (const spot of candidates) {
+    if (!isWalkable(grid, spot) || !spotHolds(spot, field, 0)) {
+      continue;
+    }
+
+    const walk = flatDistance(from, spot);
+    const straight = walk < 1e-6 || lineWalkable(grid, from, spot);
+    let score =
+      -TACTICS.range * Math.abs(flatDistance(spot, target) - ideal) -
+      TACTICS.travel * walk * (straight ? 1 : TACTICS.detour);
+
+    const bearing = Math.atan2(spot.x - target.x, spot.z - target.z);
+
+    for (const ally of allies) {
+      const place = ally.spot ?? ally.position;
+      const gap = flatDistance(spot, place);
+
+      if (gap < TACTICS.room) {
+        score -= TACTICS.crowd * (1 - gap / TACTICS.room);
+      }
+
+      const apart = Math.abs(
+        wrapAngle(bearing - Math.atan2(place.x - target.x, place.z - target.z)),
+      );
+
+      if (apart < TACTICS.arc) {
+        score -= TACTICS.flank * (1 - apart / TACTICS.arc);
+      }
+
+      // In the way of its shots, or it in the way of these.
+      if (
+        distanceToLine(spot, place, target) < TACTICS.laneWidth ||
+        distanceToLine(place, spot, target) < TACTICS.laneWidth
+      ) {
+        score -= TACTICS.lane;
+      }
+    }
+
+    if (current) {
+      const moved = flatDistance(spot, current);
+
+      if (moved < TACTICS.stickyWithin) {
+        score += TACTICS.sticky * (1 - moved / TACTICS.stickyWithin);
+      }
+    }
+
+    if (avoid && flatDistance(spot, avoid) < TACTICS.shiftDistance) {
+      score -= TACTICS.shift;
+    }
+
+    if (hasCover(spot, target, blocks)) {
+      score += TACTICS.cover;
+    }
+
+    if (score > bestScore) {
+      best = spot;
+      bestScore = score;
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Where to look for someone last known to be at `from`, going `heading` (their velocity, or
+ * `null` if nobody saw): up to `count` places, the likeliest first. Where they were heading comes
+ * first; then places round about, better if they can't be seen from `from` (somewhere to hide)
+ * and if they lie the way the target was going. The places are kept apart, so checking them
+ * sweeps the area rather than one corner of it.
+ */
+export function searchPoints({
+  from,
+  heading,
+  grid,
+  blocks,
+  eyeHeight,
+  count = 3,
+}: {
+  from: Vec3;
+  heading: Vec3 | null;
+  grid: NavGrid;
+  blocks: readonly Box[];
+  eyeHeight: number;
+  count?: number;
+}): Vec3[] {
+  const origin = { x: from.x, y: 0, z: from.z };
+  const speed = heading ? Math.hypot(heading.x, heading.z) : 0;
+  const way = heading && speed > 1 ? { x: heading.x / speed, z: heading.z / speed } : null;
+  const places: Vec3[] = [];
+  const farEnough = (spot: Vec3) =>
+    flatDistance(spot, origin) >= TACTICS.searchApart * 0.6 &&
+    places.every((place) => flatDistance(place, spot) >= TACTICS.searchApart);
+
+  // As far the way they were going as can be walked in a straight line.
+  if (way) {
+    let reached: Vec3 | null = null;
+
+    for (let distance = 1; distance <= TACTICS.ahead; distance += 0.5) {
+      const spot = { x: origin.x + way.x * distance, y: 0, z: origin.z + way.z * distance };
+
+      if (!lineWalkable(grid, origin, spot)) {
+        break;
+      }
+      reached = spot;
+    }
+
+    if (reached && farEnough(reached)) {
+      places.push(reached);
+    }
+  }
+
+  const eye = { x: origin.x, y: eyeHeight, z: origin.z };
+  const start = way ? Math.atan2(way.x, way.z) : 0;
+  const ranked: { spot: Vec3; score: number }[] = [];
+
+  for (const [ring, radius] of TACTICS.searchRings.entries()) {
+    for (let i = 0; i < TACTICS.searchDirections; i++) {
+      const angle = start + (i / TACTICS.searchDirections) * Math.PI * 2;
+      const spot = {
+        x: origin.x + Math.sin(angle) * radius,
+        y: 0,
+        z: origin.z + Math.cos(angle) * radius,
+      };
+
+      if (!isWalkable(grid, spot)) {
+        continue;
+      }
+
+      const hidden = !clearLine(eye, { x: spot.x, y: eyeHeight, z: spot.z }, blocks);
+      const onTheWay = way ? Math.cos(angle - start) : 0;
+
+      ranked.push({ spot, score: (hidden ? 3 : 0) + onTheWay * 2 - ring * 0.5 });
+    }
+  }
+
+  // Best first; a stable sort, so equals keep the order they were tried in.
+  ranked.sort((a, b) => b.score - a.score);
+
+  for (const { spot } of ranked) {
+    if (places.length >= count) {
+      break;
+    }
+    if (farEnough(spot)) {
+      places.push(spot);
+    }
+  }
+
+  return places.slice(0, count);
+}

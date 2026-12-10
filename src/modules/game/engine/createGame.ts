@@ -47,6 +47,7 @@ import {
   enemyTargets,
   hitEnemies,
   newlyDown,
+  type Noise,
   retuneEnemies,
   sliceEnemies,
   stepEnemies,
@@ -220,6 +221,8 @@ export function createGame(
   let enemies: Enemy[] = createEnemies(level.enemies, tuning.enemies);
   let previousEnemies = enemies;
   let enemiesDown = 0;
+  /** What the last step made that enemies can hear: the next one tells them. */
+  let noises: Noise[] = [];
   const boltView = createShotView(scene, BOLT);
   let bolts: Flight = EMPTY_FLIGHT;
   let vitals: Vitals = FRESH_VITALS;
@@ -527,9 +530,11 @@ export function createGame(
       previousEnemies = enemies;
       const thought = stepEnemies(enemies, {
         world: enemyWorld,
-        player: { position: player.position, alive },
+        player: { position: player.position, alive, velocity: player.velocity },
         dt: STEP,
+        noises,
       });
+      noises = [];
       enemies = thought.enemies;
       for (const bolt of thought.shots) {
         bolts = launch(bolts, bolt, tuning.enemies.boltSpeed).state;
@@ -560,6 +565,7 @@ export function createGame(
       shooting = shot.state;
       if (shot.fired) {
         sound.play(hear('playerShot', null, ears));
+        noises.push({ kind: 'gunfire', at: player.position });
       }
 
       // The drones keep up with the player and shoot whatever comes close. Their shots already
@@ -588,6 +594,7 @@ export function createGame(
       const hit = hitEnemies(enemies, [...shot.hits, ...droneFlight.hits], player.position);
       for (const enemy of newlyDown(enemies, hit.enemies)) {
         sound.play(hear('enemyDown', enemy.position, ears));
+        noises.push({ kind: 'cry', at: enemy.position });
       }
       enemies = hit.enemies;
       if (hit.downed > 0) {
@@ -661,6 +668,7 @@ export function createGame(
       const cutUp = sliceEnemies(enemies, cutDown);
       for (const enemy of newlyDown(enemies, cutUp.enemies)) {
         sound.play(hear('enemyDown', enemy.position, ears));
+        noises.push({ kind: 'cry', at: enemy.position });
       }
       enemies = cutUp.enemies;
       if (cutUp.downed > 0) {

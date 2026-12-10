@@ -13,14 +13,18 @@ import {
   enemyTargets,
   hitEnemies,
   newlyDown,
+  type Noise,
   type PlayerView,
   retuneEnemies,
   sliceEnemies,
   stepEnemies,
 } from '@/modules/game/lib/enemies';
 import type { Block, Level, Vec3 } from '@/modules/game/lib/level';
+import { wrapAngle } from '@/modules/game/lib/orbit';
 import { overlaps, playerBox } from '@/modules/game/lib/physics';
-import type { Shot } from '@/modules/game/lib/shooting';
+import { clearLine } from '@/modules/game/lib/ray';
+import { EMPTY_FLIGHT, launch, type Shot, stepFlight } from '@/modules/game/lib/shooting';
+import { leadAim } from '@/modules/game/lib/tactics';
 
 const DT = 1 / 60;
 
@@ -67,16 +71,102 @@ function run(
     steps,
     player = farAway,
     where = open,
-  }: { steps: number; player?: PlayerView; where?: EnemyWorld },
+    noises = [],
+  }: { steps: number; player?: PlayerView; where?: EnemyWorld; noises?: Noise[] },
 ): { enemies: Enemy[]; shots: Shot[] } {
   let next = enemies;
   const shots: Shot[] = [];
   for (let i = 0; i < steps; i++) {
-    const result = stepEnemies(next, { world: where, player, dt: DT });
+    // What was heard is heard once, on the first step.
+    const result = stepEnemies(next, {
+      world: where,
+      player,
+      dt: DT,
+      noises: i === 0 ? noises : [],
+    });
     next = result.enemies;
     shots.push(...result.shots);
   }
   return { enemies: next, shots };
+}
+
+function flat(a: Vec3, b: Vec3): number {
+  return Math.hypot(b.x - a.x, b.z - a.z);
+}
+
+/** Whether an enemy standing at `position` has a clear line to a player standing at `player`. */
+function hasLine(position: Vec3, player: Vec3, where: EnemyWorld): boolean {
+  return clearLine({ ...position, y: ENEMY.eyeHeight }, chestOf(player), where.level.blocks);
+}
+
+/**
+ * A fight against a player who moves: from `from` at `velocity`, which `turn` may change when a
+ * bolt leaves. The bolts fly, and those that reach the player are counted. `each` sees every step.
+ */
+function skirmish({
+  from,
+  velocity,
+  seconds,
+  where = open,
+  enemies = createEnemies(where.level.enemies, where.tuning),
+  turn = (v: Vec3) => v,
+  each = () => {},
+}: {
+  from: Vec3;
+  velocity: Vec3;
+  seconds: number;
+  where?: EnemyWorld;
+  enemies?: Enemy[];
+  turn?: (velocity: Vec3) => Vec3;
+  each?: (enemies: Enemy[], player: Vec3) => void;
+}): { enemies: Enemy[]; fired: { shot: Shot; player: Vec3; velocity: Vec3 }[]; hits: number[] } {
+  let next = enemies;
+  let position = from;
+  let moving = velocity;
+  let bolts = EMPTY_FLIGHT;
+  const fired: { shot: Shot; player: Vec3; velocity: Vec3 }[] = [];
+  /** For each bolt that hit, which one it was (0 = the first fired). */
+  const hits: number[] = [];
+  const launched = new Map<number, number>();
+
+  for (let step = 0; step < Math.round(seconds / DT); step++) {
+    const result = stepEnemies(next, {
+      world: where,
+      player: { position, alive: true, velocity: moving },
+      dt: DT,
+    });
+    next = result.enemies;
+
+    for (const shot of result.shots) {
+      launched.set(bolts.nextId, fired.length);
+      fired.push({ shot, player: position, velocity: moving });
+      bolts = launch(bolts, shot, where.tuning.boltSpeed).state;
+      moving = turn(moving);
+    }
+
+    position = { x: position.x + moving.x * DT, y: 0, z: position.z + moving.z * DT };
+
+    const before = bolts.projectiles;
+    const flown = stepFlight(bolts, {
+      level: where.level,
+      dt: DT,
+      targets: [{ id: 0, ...playerBox(position) }],
+      lifetime: boltLifetime(where.tuning),
+    });
+    bolts = flown.state;
+    if (flown.hits.length > 0) {
+      // Whichever bolts are gone without having grown old are the ones that landed.
+      for (const bolt of before) {
+        const gone = !bolts.projectiles.some((other) => other.id === bolt.id);
+        if (gone && bolt.age + DT < boltLifetime(where.tuning) && bolt.position.y > 0.2) {
+          hits.push(launched.get(bolt.id) ?? -1);
+        }
+      }
+    }
+    each(next, position);
+  }
+
+  return { enemies: next, fired, hits };
 }
 
 function down(enemies: Enemy[]): Enemy[] {
@@ -122,6 +212,23 @@ describe('patrolling', () => {
     const [walking] = run([waiting], { steps: 30 }).enemies;
     expect(walking.position.x).toBeLessThan(10);
     expect(walking.facing).toBeCloseTo(-Math.PI / 2);
+  });
+
+  it('looks round at each patrol point: the way it will go next, then to either side', () => {
+    const toFarEnd = Math.ceil(10 / ENEMY_TUNING.patrolSpeed / DT);
+    let enemies = run(start(), { steps: toFarEnd }).enemies;
+    const looks: number[] = [];
+
+    for (let i = 0; i < Math.floor(ENEMY.pause / DT) - 1; i++) {
+      enemies = run(enemies, { steps: 1 }).enemies;
+      expect(enemies[0].position.x).toBe(10);
+      // Its next point is back along -x.
+      looks.push(wrapAngle(enemies[0].facing - -Math.PI / 2));
+    }
+
+    expect(looks[0]).toBeCloseTo(0, 0);
+    expect(Math.max(...looks)).toBeGreaterThan(0.6);
+    expect(Math.min(...looks)).toBeLessThan(-0.6);
   });
 
   it('finds its way round a block on its route, never walking into it', () => {
@@ -206,20 +313,227 @@ describe('fighting', () => {
     expect(enemy.position.x).toBeGreaterThan(2);
   });
 
-  it('backs off from a player too close', () => {
-    const player = standing(3, 0);
-    const [enemy] = run(start(), { steps: 30, player }).enemies;
+  it('backs off from a player too close, still facing them', () => {
+    // Right on top of it: the nearest place to fight from is further than it would walk to.
+    const player = standing(1.2, 0);
+    const [before] = run(start(), { steps: 29, player }).enemies;
+    const [enemy] = run([before], { steps: 1, player }).enemies;
 
-    expect(enemy.position.x).toBeLessThan(0);
+    expect(enemy.position.x).toBeLessThan(-0.5);
+    expect(enemy.facing).toBeCloseTo(
+      Math.atan2(player.position.x - enemy.position.x, player.position.z - enemy.position.z),
+    );
+    // A step back, not a run with its back turned.
+    expect(flat(enemy.position, before.position) / DT).toBeCloseTo(ENEMY_TUNING.strafeSpeed);
   });
 
-  it('strafes sideways at fighting range, facing the player', () => {
-    const player = standing(9, 0);
-    const [enemy] = run(start(), { steps: 20, player }).enemies;
+  it('takes a place at fighting distance with a clear line of fire, and faces the player', () => {
+    const player = standing(20, 0);
+    let enemies = start();
 
-    expect(Math.abs(enemy.position.z)).toBeGreaterThan(0.3);
-    expect(Math.abs(enemy.position.x)).toBeLessThan(0.3);
-    expect(enemy.facing).toBeCloseTo(Math.atan2(9 - enemy.position.x, -enemy.position.z), 1);
+    for (let i = 0; i < 60 * 6 && enemies[0].held < 0.2; i++) {
+      enemies = run(enemies, { steps: 1, player }).enemies;
+    }
+
+    const [enemy] = enemies;
+    const distance = flat(enemy.position, player.position);
+
+    expect(enemy.held).toBeGreaterThanOrEqual(0.2);
+    expect(distance).toBeGreaterThanOrEqual(ENEMY.nearRange);
+    expect(distance).toBeLessThanOrEqual(ENEMY.farRange);
+    expect(hasLine(enemy.position, player.position, open)).toBe(true);
+    expect(enemy.facing).toBeCloseTo(
+      Math.atan2(player.position.x - enemy.position.x, player.position.z - enemy.position.z),
+    );
+  });
+
+  it('moves to another place after each bolt, and can shoot from there too', () => {
+    const player = standing(9, 0);
+    let enemies = start();
+    let shots: Shot[] = [];
+
+    while (shots.length === 0) {
+      ({ enemies, shots } = run(enemies, { steps: 1, player }));
+    }
+
+    const firedFrom = enemies[0].position;
+    const [later] = run(enemies, { steps: 90, player }).enemies;
+
+    expect(flat(later.position, firedFrom)).toBeGreaterThan(2);
+    expect(flat(later.position, player.position)).toBeGreaterThanOrEqual(ENEMY.nearRange - 0.5);
+    expect(hasLine(later.position, player.position, open)).toBe(true);
+  });
+
+  it('moves when it is hit, rather than stand there to be hit again', () => {
+    // Slow to fire, so nothing else sends it off.
+    const patient: EnemyWorld = { ...open, tuning: { ...ENEMY_TUNING, fireInterval: 6 } };
+    const player = standing(10, 0);
+    let enemies = createEnemies(patient.level.enemies, patient.tuning);
+    const until = (done: () => boolean) => {
+      for (let i = 0; i < 60 * 8 && !done(); i++) {
+        enemies = run(enemies, { steps: 1, player, where: patient }).enemies;
+      }
+      expect(done()).toBe(true);
+    };
+
+    // Until it has fired once, set off for another place and settled there.
+    until(() => enemies[0].cooldown > 3);
+    until(() => enemies[0].held === 0);
+    until(() => enemies[0].held >= 0.2);
+
+    const stood = enemies[0].position;
+    const [unhurt] = run(enemies, { steps: 45, player, where: patient }).enemies;
+    const [hit] = run(hitEnemies(enemies, [0], at(10, 0)).enemies, {
+      steps: 45,
+      player,
+      where: patient,
+    }).enemies;
+
+    expect(flat(unhurt.position, stood)).toBeLessThan(0.1);
+    expect(hit.mood).toBe('chase');
+    expect(flat(hit.position, stood)).toBeGreaterThan(1.5);
+  });
+
+  it('does not stand in one place for long, even when it is not about to fire', () => {
+    const patient: EnemyWorld = { ...open, tuning: { ...ENEMY_TUNING, fireInterval: 30 } };
+    const player = standing(10, 0);
+    let enemies = createEnemies(patient.level.enemies, patient.tuning);
+    const until = (done: () => boolean) => {
+      for (let i = 0; i < 60 * 8 && !done(); i++) {
+        enemies = run(enemies, { steps: 1, player, where: patient }).enemies;
+      }
+      expect(done()).toBe(true);
+    };
+
+    // After its one bolt it settles somewhere, with a long wait ahead of it.
+    until(() => enemies[0].cooldown > 20);
+    until(() => enemies[0].held === 0);
+    until(() => enemies[0].held >= 0.2);
+
+    const stood = enemies[0].position;
+    const [later] = run(enemies, { steps: 60 * 4, player, where: patient }).enemies;
+
+    expect(flat(later.position, stood)).toBeGreaterThan(2);
+    expect(hasLine(later.position, player.position, patient)).toBe(true);
+  });
+
+  it('moves to get its line of fire back when the player steps behind a block', () => {
+    // From where it stands the wall hides anyone north of the line between them.
+    const walled = world([block({ minX: 5, minZ: 1, maxX: 6, maxZ: 14 })]);
+    let enemies = createEnemies(walled.level.enemies);
+    let position = at(10, 0);
+    let unseenFor = 0;
+    let longest = 0;
+
+    for (let i = 0; i < 60 * 5; i++) {
+      // A moment in view, then three steps to the side, behind the wall.
+      const velocity = { x: 0, y: 0, z: i > 12 && position.z < 3 ? 6 : 0 };
+      position = { ...position, z: position.z + velocity.z * DT };
+      enemies = stepEnemies(enemies, {
+        world: walled,
+        player: { position, alive: true, velocity },
+        dt: DT,
+      }).enemies;
+
+      expect(enemies[0].mood, `at ${(i * DT).toFixed(2)} s`).toBe('chase');
+      unseenFor = hasLine(enemies[0].position, position, walled) ? 0 : unseenFor + DT;
+      longest = Math.max(longest, unseenFor);
+    }
+
+    // It did lose sight of them, and got it back before its hunch ran out.
+    expect(longest).toBeGreaterThan(0.3);
+    expect(longest).toBeLessThan(ENEMY.intuition);
+    expect(hasLine(enemies[0].position, position, walled)).toBe(true);
+  });
+
+  it('keeps a line of fire among blocks, never stepping out of sight of the player', () => {
+    // A pillar on either side of where it stands: a blind sidestep would hide the player.
+    const pillars = world([
+      block({ minX: 4, minZ: 1.5, maxX: 5, maxZ: 5 }),
+      block({ minX: 4, minZ: -5, maxX: 5, maxZ: -1.5 }),
+    ]);
+    const player = standing(11, 0);
+    let enemies = createEnemies(pillars.level.enemies);
+    let bolts = 0;
+    /** Where it stood still, each step it did. */
+    const stood: Vec3[] = [];
+
+    for (let i = 0; i < 60 * 15; i++) {
+      const result = stepEnemies(enemies, { world: pillars, player, dt: DT });
+      enemies = result.enemies;
+      bolts += result.shots.length;
+
+      expect(enemies[0].mood, `at ${(i * DT).toFixed(2)} s`).toBe('chase');
+      stood.push(...(enemies[0].held > 0 ? [enemies[0].position] : []));
+    }
+
+    expect(bolts).toBeGreaterThanOrEqual(4);
+    expect(stood.length).toBeGreaterThan(60);
+    expect(stood.filter((place) => !hasLine(place, player.position, pillars))).toEqual([]);
+  });
+
+  it('spreads round the player instead of queueing up', () => {
+    const squad = world(
+      [],
+      [
+        [at(20, 0), at(21, 0)],
+        [at(22, 2), at(23, 2)],
+        [at(22, -2), at(23, -2)],
+        [at(24, 0), at(25, 0)],
+      ],
+    );
+    const player = standing(0, 0);
+    // They hear a shot and turn to it.
+    const { enemies } = run(createEnemies(squad.level.enemies), {
+      steps: 60 * 8,
+      player,
+      where: squad,
+      noises: [{ kind: 'gunfire', at: player.position }],
+    });
+    const bearings = enemies
+      .map((enemy) => Math.atan2(enemy.position.x, enemy.position.z))
+      .sort((a, b) => a - b);
+
+    for (const enemy of enemies) {
+      expect(enemy.mood).toBe('chase');
+      expect(flat(enemy.position, player.position)).toBeLessThanOrEqual(ENEMY.farRange + 0.5);
+    }
+    for (let i = 1; i < bearings.length; i++) {
+      expect(bearings[i] - bearings[i - 1]).toBeGreaterThan(0.25);
+    }
+    expect(bearings[bearings.length - 1] - bearings[0]).toBeGreaterThan(0.9);
+  });
+
+  it('holds its fire while a friend is in the way', () => {
+    // Rooted to the spot, one behind the other, the player straight ahead of both.
+    const rooted = { ...ENEMY_TUNING, patrolSpeed: 0, chaseSpeed: 0, strafeSpeed: 0 };
+    const queue: EnemyWorld = {
+      ...world(
+        [],
+        [
+          [at(0, 0), at(1, 0)],
+          [at(4, 0), at(5, 0)],
+        ],
+      ),
+      tuning: rooted,
+    };
+    const alone: EnemyWorld = { ...open, tuning: rooted };
+    const player = standing(12, 0);
+    const together = run(createEnemies(queue.level.enemies), {
+      steps: 60 * 10,
+      player,
+      where: queue,
+    });
+
+    expect(together.shots.length).toBeGreaterThanOrEqual(3);
+    for (const shot of together.shots) {
+      expect(shot.origin.x, 'only the one in front fires').toBeGreaterThan(4);
+    }
+    // With nobody in front of it, the one behind does fire.
+    expect(
+      run(createEnemies(alone.level.enemies), { steps: 60 * 10, player, where: alone }).shots
+        .length,
+    ).toBeGreaterThanOrEqual(3);
   });
 
   it('winds up after a moment to react, then fires a bolt at the player', () => {
@@ -277,7 +591,15 @@ describe('fighting', () => {
     const spotted = run(start(), { steps: 5, player: standing(15, 0) }).enemies;
     expect(spotted[0].mood).toBe('chase');
 
-    const searching = run(spotted, { steps: 5, player: farAway }).enemies;
+    // Gone, to somewhere it could not have walked to: for a moment it still thinks it knows.
+    const puzzled = run(spotted, { steps: 5, player: farAway }).enemies;
+    expect(puzzled[0].mood).toBe('chase');
+    expect(puzzled[0].lastSeen).toEqual(at(15, 0));
+
+    const searching = run(puzzled, {
+      steps: Math.ceil(ENEMY.intuition / DT),
+      player: farAway,
+    }).enemies;
     expect(searching[0].mood).toBe('search');
     expect(searching[0].lastSeen).toEqual(at(15, 0));
 
@@ -295,6 +617,403 @@ describe('fighting', () => {
 
     expect(after.enemies[0].mood).toBe('patrol');
     expect(after.shots).toEqual([]);
+  });
+});
+
+describe('keeping track of the player', () => {
+  // Rooted to the spot, so only the player decides what it can see.
+  const rooted = { ...ENEMY_TUNING, patrolSpeed: 0, chaseSpeed: 0, strafeSpeed: 0 };
+  /** A wall north of the line from the enemy to a player at (9, 0): walk north and it hides you. */
+  const walled: EnemyWorld = {
+    ...world([block({ minX: 6, minZ: 2, maxX: 7, maxZ: 22 })]),
+    tuning: rooted,
+  };
+
+  /** The player seen at (9, 0), then walking north behind the wall for `seconds`. */
+  function hides(seconds: number): { enemy: Enemy; player: Vec3; unseenFor: number } {
+    let enemies = run(createEnemies(walled.level.enemies), {
+      steps: 5,
+      player: standing(9, 0),
+      where: walled,
+    }).enemies;
+    let position = at(9, 0);
+    let unseenFor = 0;
+    const velocity = { x: 0, y: 0, z: 6 };
+
+    for (let i = 0; i < Math.round(seconds / DT); i++) {
+      position = { ...position, z: Math.min(20, position.z + velocity.z * DT) };
+      enemies = stepEnemies(enemies, {
+        world: walled,
+        player: { position, alive: true, velocity },
+        dt: DT,
+      }).enemies;
+      unseenFor = hasLine(enemies[0].position, position, walled) ? 0 : unseenFor + DT;
+    }
+
+    return { enemy: enemies[0], player: position, unseenFor };
+  }
+
+  it('still knows where the player is for a moment after losing sight of them', () => {
+    const { enemy, player, unseenFor } = hides(ENEMY.intuition);
+
+    expect(unseenFor).toBeGreaterThan(0.5);
+    expect(unseenFor).toBeLessThan(ENEMY.intuition);
+    expect(enemy.mood).toBe('chase');
+    expect(enemy.lastSeen).toEqual(player);
+    expect(enemy.lastMove).toEqual({ x: 0, y: 0, z: 6 });
+  });
+
+  it('then loses them, and goes looking where it last knew them to be', () => {
+    const { enemy, player } = hides(ENEMY.intuition + 2);
+
+    expect(enemy.mood).toBe('search');
+    // Where they were when its hunch ran out, not where they are now.
+    expect(flat(enemy.lastSeen as Vec3, player)).toBeGreaterThan(0.5);
+    expect((enemy.lastSeen as Vec3).z).toBeGreaterThan(5);
+  });
+
+  it('winds up no shot at a player it cannot see', () => {
+    const { enemy } = hides(1);
+
+    expect(enemy.windup).toBeNull();
+  });
+
+  it('is told where the player is by a friend who sees them, whenever it comes near', () => {
+    // A long wall hides the player from the second enemy, which walks up from far away.
+    const pair = world(
+      [block({ minX: -30, minZ: -6, maxX: 6, maxZ: -5 })],
+      [
+        [at(0, 0), at(1, 0)],
+        [at(-25, -10), at(-2, -10)],
+      ],
+    );
+    const player = standing(9, 0);
+    let enemies = createEnemies(pair.level.enemies);
+    let toldAt: number | null = null;
+
+    for (let i = 0; i < 60 * 12 && toldAt === null; i++) {
+      enemies = stepEnemies(enemies, { world: pair, player, dt: DT }).enemies;
+      expect(hasLine(enemies[1].position, player.position, pair)).toBe(false);
+      if (enemies[1].mood !== 'patrol') {
+        toldAt = flat(enemies[0].position, enemies[1].position);
+      }
+    }
+
+    expect(enemies[0].mood).toBe('chase');
+    expect(enemies[1].mood).toBe('search');
+    expect(enemies[1].lastSeen).toEqual(player.position);
+    // Not at the start, when it was out of earshot: when it had walked within reach.
+    expect(toldAt as number).toBeLessThanOrEqual(ENEMY.alertRange);
+    expect(toldAt as number).toBeGreaterThan(ENEMY.alertRange - 1);
+  });
+});
+
+describe('searching', () => {
+  /** Seen at (15, 0) running east, then gone. Every step of the search that follows. */
+  function search(): Enemy[] {
+    const seen: PlayerView = { ...standing(15, 0), velocity: { x: 6, y: 0, z: 0 } };
+    let enemies = run(start(), { steps: 5, player: seen }).enemies;
+    const steps: Enemy[] = [];
+
+    for (let i = 0; i < Math.ceil((ENEMY.intuition + ENEMY.memory + 2) / DT); i++) {
+      enemies = run(enemies, { steps: 1, player: farAway }).enemies;
+      if (enemies[0].mood === 'search') {
+        steps.push(enemies[0]);
+      }
+    }
+
+    expect(enemies[0].mood).toBe('patrol');
+    return steps;
+  }
+
+  it('checks where the player was last seen, then the way they were going', () => {
+    const steps = search();
+    const reached = steps.findIndex(
+      (enemy) => flat(enemy.position, at(15, 0)) <= ENEMY.searchArrive,
+    );
+
+    expect(reached).toBeGreaterThan(0);
+    // Further east than where it lost them: where they were running to.
+    expect(Math.max(...steps.slice(reached).map((enemy) => enemy.position.x))).toBeGreaterThan(19);
+    expect(steps[steps.length - 1].checked).toBeGreaterThanOrEqual(2);
+  });
+
+  it('stops at each place and looks one way, then the other', () => {
+    const steps = search();
+    const looks = steps
+      .filter((enemy) => enemy.looking > 0)
+      .map((enemy) => wrapAngle(enemy.facing - enemy.gaze));
+
+    expect(Math.max(...looks)).toBeGreaterThan(0.8);
+    expect(Math.min(...looks)).toBeLessThan(-0.8);
+  });
+
+  it('runs to the first place and goes on to the others at an easier pace', () => {
+    const steps = search();
+    const speedAt = (index: number) => flat(steps[index].position, steps[index - 1].position) / DT;
+    const first = steps.findIndex((enemy, i) => i > 0 && enemy.checked === 0 && speedAt(i) > 0);
+    const second = steps.findIndex((enemy, i) => i > 0 && enemy.checked === 1 && speedAt(i) > 0);
+
+    expect(speedAt(first)).toBeCloseTo(ENEMY_TUNING.chaseSpeed);
+    expect(speedAt(second)).toBeCloseTo(ENEMY_TUNING.chaseSpeed * ENEMY.searchPace);
+    expect(speedAt(second)).toBeLessThan(speedAt(first) - 0.5);
+  });
+
+  it('splits up: a group looks in different places, not all in the same one', () => {
+    const trio = world(
+      // A wall to hide behind, so there is more to check than open floor.
+      [block({ minX: 8, minZ: 3, maxX: 14, maxZ: 4 })],
+      [
+        [at(0, 0), at(1, 0)],
+        [at(0, 3), at(1, 3)],
+        [at(0, -3), at(1, -3)],
+      ],
+    );
+    const shot: Noise = { kind: 'gunfire', at: at(11, 0) };
+    let enemies = run(createEnemies(trio.level.enemies), {
+      steps: 1,
+      where: trio,
+      noises: [shot],
+    }).enemies;
+    const visited: Vec3[][] = [[], [], []];
+
+    for (let i = 0; i < Math.ceil(ENEMY.memory / DT); i++) {
+      enemies = run(enemies, { steps: 1, where: trio }).enemies;
+
+      const goals = enemies.flatMap((enemy) =>
+        enemy.mood === 'search' && enemy.places?.[0] ? [enemy.places[0]] : [],
+      );
+      // Never two of them on their way to the same place.
+      for (const [k, goal] of goals.entries()) {
+        for (const other of goals.slice(k + 1)) {
+          expect(flat(goal, other)).toBeGreaterThan(ENEMY.samePlace);
+        }
+      }
+      for (const [k, enemy] of enemies.entries()) {
+        if (enemy.looking > 0) {
+          visited[k].push(enemy.position);
+        }
+      }
+    }
+
+    // Each of them looked somewhere, and nowhere another had looked.
+    for (const [k, mine] of visited.entries()) {
+      expect(mine.length).toBeGreaterThan(0);
+      for (const theirs of visited.slice(k + 1)) {
+        for (const place of mine) {
+          expect(Math.min(...theirs.map((other) => flat(place, other)))).toBeGreaterThan(
+            ENEMY.samePlace,
+          );
+        }
+      }
+    }
+    expect(enemies.every((enemy) => enemy.mood === 'patrol')).toBe(true);
+  });
+});
+
+describe('hearing', () => {
+  // A wall between the enemy and where the noise is, so that it only hears, and does not see.
+  const deaf = world([block({ minX: -6, minZ: -8, maxX: -5, maxZ: 8 })]);
+  const behind = at(-10, 0);
+  const hidden: PlayerView = { position: behind, alive: true };
+
+  it('comes looking when the player fires nearby', () => {
+    const { enemies } = run(createEnemies(deaf.level.enemies), {
+      steps: 1,
+      player: hidden,
+      where: deaf,
+      noises: [{ kind: 'gunfire', at: behind }],
+    });
+
+    expect(enemies[0].mood).toBe('search');
+    expect(enemies[0].lastSeen).toEqual(behind);
+  });
+
+  it('does not hear shots too far off, nor any without a noise', () => {
+    const far = at(-(ENEMY.earshot + 2), 0);
+
+    expect(
+      run(createEnemies(deaf.level.enemies), {
+        steps: 1,
+        player: { position: far, alive: true },
+        where: deaf,
+        noises: [{ kind: 'gunfire', at: far }],
+      }).enemies[0].mood,
+    ).toBe('patrol');
+    expect(
+      run(createEnemies(deaf.level.enemies), { steps: 1, player: hidden, where: deaf }).enemies[0]
+        .mood,
+    ).toBe('patrol');
+  });
+
+  it('turns and sees a player who fires in plain view behind it', () => {
+    // Behind its back and too far to hear footsteps: unnoticed until the shot.
+    const player = standing(-10, 0);
+
+    expect(run(start(), { steps: 30, player }).enemies[0].mood).toBe('patrol');
+    expect(
+      run(start(), { steps: 2, player, noises: [{ kind: 'gunfire', at: player.position }] })
+        .enemies[0].mood,
+    ).toBe('chase');
+  });
+
+  it('comes to look where a friend went down', () => {
+    const cry: Noise = { kind: 'cry', at: at(-9, 3) };
+    const { enemies } = run(createEnemies(deaf.level.enemies), {
+      steps: 1,
+      player: hidden,
+      where: deaf,
+      noises: [cry],
+    });
+
+    expect(enemies[0].mood).toBe('search');
+    expect(enemies[0].lastSeen).toEqual(cry.at);
+    expect(
+      run(createEnemies(deaf.level.enemies), {
+        steps: 1,
+        player: hidden,
+        where: deaf,
+        noises: [{ kind: 'cry', at: at(-(ENEMY.alertRange + 2), 0) }],
+      }).enemies[0].mood,
+    ).toBe('patrol');
+  });
+
+  it('already searching, follows fresh shots but not a cry: shots say where the player is', () => {
+    const searching = run(createEnemies(deaf.level.enemies), {
+      steps: 1,
+      player: hidden,
+      where: deaf,
+      noises: [{ kind: 'gunfire', at: behind }],
+    }).enemies;
+    // Within reach of both kinds of noise, and not where it is already looking.
+    const elsewhere = at(-8, 6);
+    const after = (noise: Noise) =>
+      run(searching, { steps: 1, player: hidden, where: deaf, noises: [noise] }).enemies[0];
+
+    expect(after({ kind: 'cry', at: elsewhere }).lastSeen).toEqual(behind);
+    expect(after({ kind: 'gunfire', at: elsewhere }).lastSeen).toEqual(elsewhere);
+    // The same news again changes nothing: it carries on with its search.
+    expect(after({ kind: 'gunfire', at: at(-10, 1) }).lastSeen).toEqual(behind);
+  });
+
+  it('hears nothing once the player is down', () => {
+    const { enemies } = run(createEnemies(deaf.level.enemies), {
+      steps: 1,
+      player: { position: behind, alive: false },
+      where: deaf,
+      noises: [{ kind: 'gunfire', at: behind }],
+    });
+
+    expect(enemies[0].mood).toBe('patrol');
+  });
+});
+
+describe('aiming', () => {
+  // Quick on the trigger, so a few bolts leave while the player is still crossing its view.
+  const quick: EnemyWorld = {
+    ...open,
+    tuning: { ...ENEMY_TUNING, fireInterval: 0.5, windup: 0.2 },
+  };
+  /** Across in front of it (it faces +x), in view from the first step. */
+  const across = { x: 0, y: 0, z: 6 };
+  const crossing = { from: at(10, -12), velocity: across, seconds: 4.5 };
+
+  it('aims ahead of a moving player: short with its first bolts, then where they will be', () => {
+    const { fired } = skirmish({ ...crossing, where: quick });
+
+    expect(fired.length).toBeGreaterThanOrEqual(4);
+    for (const [k, { shot, player, velocity }] of fired.slice(0, 4).entries()) {
+      const chest = chestOf(player);
+      const meeting = leadAim({
+        origin: shot.origin,
+        target: chest,
+        velocity,
+        speed: quick.tuning.boltSpeed,
+      });
+      const share = quick.tuning.aimLead * (ENEMY.zeroIn[k] ?? 1);
+
+      expect(meeting.z - chest.z).toBeGreaterThan(1);
+      expect(shot.target.z - chest.z, `bolt ${k}`).toBeCloseTo((meeting.z - chest.z) * share);
+      expect(shot.target.x).toBeCloseTo(chest.x);
+      expect(shot.target.y).toBeCloseTo(chest.y);
+    }
+  });
+
+  it('misses with its first bolts, then hits a player who keeps running the same way', () => {
+    const { fired, hits } = skirmish({ ...crossing, where: quick });
+
+    expect(fired.length).toBeGreaterThanOrEqual(4);
+    expect(hits).not.toContain(0);
+    expect(hits.filter((bolt) => bolt >= ENEMY.zeroIn.length).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('misses a player who turns round when the bolt leaves', () => {
+    const { fired, hits } = skirmish({
+      from: at(10, -4),
+      velocity: across,
+      seconds: 8,
+      where: quick,
+      turn: (velocity) => ({ ...velocity, z: -velocity.z }),
+    });
+
+    expect(fired.length).toBeGreaterThanOrEqual(6);
+    expect(hits).toEqual([]);
+  });
+
+  it('shoots where the player is with no aim ahead, and so misses anyone who moves', () => {
+    const blunt: EnemyWorld = { ...quick, tuning: { ...quick.tuning, aimLead: 0 } };
+    const { fired, hits } = skirmish({ ...crossing, where: blunt });
+
+    expect(fired.length).toBeGreaterThanOrEqual(4);
+    for (const { shot, player } of fired) {
+      expect(shot.target).toEqual(chestOf(player));
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it('shoots straight at the player when the place ahead of them is behind a block', () => {
+    // The player runs up to a wall: where the bolt would meet them is inside it.
+    const walled: EnemyWorld = {
+      ...world([block({ minX: 6, minZ: 1, maxX: 14, maxZ: 2 })]),
+      tuning: { ...quick.tuning, patrolSpeed: 0, chaseSpeed: 0, strafeSpeed: 0 },
+    };
+    const { fired } = skirmish({ from: at(10, -6), velocity: across, seconds: 1.1, where: walled });
+
+    expect(fired).toHaveLength(1);
+    const [{ shot, player, velocity }] = fired;
+    const meeting = leadAim({
+      origin: shot.origin,
+      target: chestOf(player),
+      velocity,
+      speed: walled.tuning.boltSpeed,
+      lead: walled.tuning.aimLead * ENEMY.zeroIn[0],
+    });
+
+    expect(clearLine(shot.origin, meeting, walled.level.blocks)).toBe(false);
+    expect(shot.target).toEqual(chestOf(player));
+  });
+
+  it('starts zeroing in again on a player it lost and found', () => {
+    const player = standing(9, 0);
+    const fought = run(start(), { steps: 60 * 6, player }).enemies;
+    expect(fought[0].aimed).toBeGreaterThanOrEqual(2);
+
+    const lost = run(fought, {
+      steps: Math.ceil((ENEMY.intuition + ENEMY.memory) / DT) + 5,
+      player: farAway,
+    }).enemies;
+    expect(lost[0].mood).toBe('patrol');
+
+    // Wherever its search left it, the player walks up in front of it.
+    const [again] = run(lost, {
+      steps: 2,
+      player: standing(
+        lost[0].position.x + Math.sin(lost[0].facing) * 6,
+        lost[0].position.z + Math.cos(lost[0].facing) * 6,
+      ),
+    }).enemies;
+    expect(again.mood).toBe('chase');
+    expect(again.aimed).toBe(0);
   });
 });
 

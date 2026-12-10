@@ -164,7 +164,10 @@ src/modules/game/
                 #   the beam across a solid makes (traceStroke)
     fragments.ts # rigid bodies for the pieces of what was cut: stepFragments, bodiesAfterCut
     vec3.ts     # vector and quaternion helpers on plain { x, y, z } data
-    enemies.ts  # enemy moods, perception, fighting, hits, respawning: stepEnemies, hitEnemies
+    enemies.ts  # enemy moods, perception, fighting, searching, hearing, hits, respawning:
+                #   stepEnemies, hitEnemies
+    tactics.ts  # the thinking behind a fight, as geometry: leadAim (aim ahead of a mover),
+                #   pickSpot (where to shoot from), searchPoints (where to look for someone)
     navigation.ts # walkable grid + A* + path smoothing, for enemies finding their way
     drones.ts   # the player's drones: routes round the player, targeting, taking turns to fire
     vitals.ts   # the player's health: damage, regen, going down, respawning
@@ -275,16 +278,50 @@ src/modules/game/
   released on pointer cancel, lost capture and blur, so it can never stay held.
 - **Enemies** (`lib/enemies.ts`) have three moods, shown by the color of the light over their
   heads (a robot's eye, without the model):
-  - **patrol** (yellow): walk a loop of points from `level.ts`. They notice the player only in
-    a cone in front (`fieldOfView`), within `sightRange`, with nothing in between, or very
-    close by (`hearingRange`).
-  - **chase** (red): close in to fighting range, back off when too close, strafe in between,
-    and fire bolts after a visible wind-up (the eye flares white).
-  - **search** (orange): go to where the player was last seen, look around, give up after
-    `memory` seconds. Spotting the player alerts allies within `alertRange`; being shot sends
-    an enemy looking for the shooter.
+  - **patrol** (yellow): walk a loop of points from `level.ts`, stopping at each to look round
+    (`pause`, `glance`: the way they will go next, then to either side). They notice the player
+    only in a cone in front (`fieldOfView`), within `sightRange`, with nothing in between, or
+    very close by (`hearingRange`).
+  - **chase** (red): they know where the player is, and fight from a place they chose
+    (below), firing bolts after a visible wind-up (the eye flares white).
+  - **search** (orange): they lost the player, were shot, or heard something. They check a
+    list of places (below), looking left and right at each, and give up when it is done or
+    after `memory` seconds.
+  - **They fight from a place, not at a distance** (`fight`, and `pickSpot` in
+    `lib/tactics.ts`): every `rethink` an enemy scores the places round the player and round
+    itself, and goes to the best. A place must have a **clear line of fire** and be between
+    `nearRange` and `farRange`; it scores better near `idealRange`, for a short walk, apart
+    from allies' places and bearings (so a group **spreads round the player** instead of
+    queueing), out of the lines allies shoot along, and behind a low block. It stays while the
+    place holds (`spotHolds`), and **moves on after each bolt, when it is hit**
+    (`Enemy.shift`), and after `hold` seconds anyway. It runs to a far place (facing the way
+    it goes) and sidesteps to a near one facing the player, as it does backing off from a
+    player who came too close. Winding up, it stands still. Change how they position
+    themselves by changing the weights in `TACTICS`, not by adding branches to `fight`.
+  - **They aim where the player will be** (`leadAim`): the bolt is sent to where a player who
+    keeps going will be when it arrives (movement over the floor only, so a jump still dodges),
+    or straight at them when that point is behind a block. `EnemyTuning.aimLead` ("Aim ahead"
+    in the editor) is how much of the way: 0 is the old "shoots where you are". They **zero
+    in**: the first bolts at a player just spotted get only part of it (`ENEMY.zeroIn`), so
+    there are a few seconds to react, and breaking out of sight buys them again. The dodge is
+    to change direction once the bolt has left.
+  - **They keep track round a corner**: for `intuition` seconds after losing sight, an enemy
+    still knows where the player is (`notice`), so it comes round a block the right way and
+    its place to shoot from follows. It cannot wind up without seeing them. Then it searches.
+  - **A search is a list of places** (`hunt`, `searchPoints`): where the player was last
+    known to be, then where they were heading, then places round about, hiding places first.
+    It runs to the first and goes on at `searchPace`. **A group splits them up** (`splitUp`):
+    a place one searcher is going to comes off the others' lists, and of two going to the same
+    place the nearer keeps it.
+  - **They hear, and tell each other**: `stepEnemies` takes the step's `noises` (`Noise`).
+    `gunfire` (the player's shots, within `earshot`) brings patrolling and searching enemies
+    to where it came from; a `cry` (one of them going down, within `alertRange`) brings those
+    patrolling. `createGame` collects them during a step and gives them to the next. An enemy
+    that sees the player keeps every ally within `alertRange` informed, each step, so one
+    walking up to a fight joins it. Being shot sends an enemy looking for the shooter.
   - **They take turns to shoot**: only one winds up at a time, with `volleyGap` after each
-    bolt, so a crowd stays fair. Keep that rule if you add enemies or weapons.
+    bolt, so a crowd stays fair, and **never with an ally in the way**. Keep those rules if you
+    add enemies or weapons.
   - **They find their way** with `lib/navigation.ts`: a walkable grid built once from the
     level (`createEnemyWorld`), A* on it, and the route pulled straight wherever a straight
     line is clear. They go straight when the line is clear and re-plan every
@@ -294,6 +331,10 @@ src/modules/game/
     respawn at the patrol start 5 s later. Enemies **never move into the player** or closer
     into each other, so nobody is shoved and nobody gets stuck. The aim (`aimPoint`) counts
     them too.
+  - **Everything they decide is pure and has no randomness**: what differs between enemies
+    comes from their `id` (the directions each weighs, how long each holds a place). So a
+    fight can be replayed in a test: `enemies.test.ts` runs whole fights (`skirmish`) and
+    checks what happened. Test a new behaviour that way, and check the test fails without it.
 - **Laser** (the player's only, for now): F switches it on and off (`readLaserKey`, a toggle that
   ignores key repeat), the right button fires it while held (`MouseState.laser`). It does not
   damage: **it cuts the actual mesh along the line the beam drew**, and the pieces become rigid
@@ -479,7 +520,8 @@ src/modules/game/
 - **Tuning** (`lib/tuning.ts`): what the editor can change while the game runs, `CharacterTuning`
   (`lib/character.ts`, defaults `CHARACTER_TUNING`; `stepPlayer` takes its `speed`),
   `DroneTuning` (`lib/drones.ts`, defaults `DRONE_TUNING`) and `EnemyTuning` (`lib/enemies.ts`,
-  defaults `ENEMY_TUNING`, with their model's look: `height`, `runFrom`, strides, `turn`). Those values live **only** there, not in `DRONE`/`ENEMY`, which keep what
+  defaults `ENEMY_TUNING`, with their aim ahead of a moving player, `aimLead`, and their
+  model's look: `height`, `runFrom`, strides, `turn`). Those values live **only** there, not in `DRONE`/`ENEMY`, which keep what
   stays fixed. The step functions read them from what they are given (`stepDrones(drones, { …, tuning })`,
   `EnemyWorld.tuning`), so a change applies on the next step.
   - **To make a value tunable**: move it into the tuning interface and its defaults, read it from

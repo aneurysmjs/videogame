@@ -265,6 +265,15 @@ export const TUNING_FIELDS: {
       unit: '',
     },
     {
+      key: 'aimLead',
+      label: 'Aim ahead',
+      hint: 'How far ahead of you they aim while you move. 1 meets you if you keep going; 0 shoots where you are.',
+      min: 0,
+      max: 1,
+      step: 0.05,
+      unit: '×',
+    },
+    {
       key: 'height',
       label: 'Model height',
       hint: 'How tall their model is drawn. What your shots hit stays the same.',
