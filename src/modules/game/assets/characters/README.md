@@ -105,5 +105,17 @@ pnpm dlx @gltf-transform/cli@4 webp resized.glb model-small.glb --quality 88
 
 (WebP textures need `EXT_texture_webp`, which three.js's loader reads.)
 
+`player.glb` (15 MB from Meshy) already had 2K textures; most of it was the mesh itself (84k
+vertices, at 32 bits a number). It was also **quantized**, its numbers stored in 16 bits or
+fewer (`KHR_mesh_quantization`, read by three.js as it is), which brought it to 5.5 MB:
+
+```sh
+pnpm dlx @gltf-transform/cli@4 quantize model-small.glb model-smaller.glb
+```
+
+Don't quantize the enemies' model: the laser cuts it, and the slicer writes the cut back into
+the geometry's own arrays, which quantized ones (16-bit integers) can't hold. A model the laser
+never cuts, like the player's, is fine.
+
 If a model doesn't show, look at the browser console: a file that fails to load (one compressed
 with Draco, for example) is reported there, and the game carries on with the capsule or robots.
