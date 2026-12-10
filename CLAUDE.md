@@ -756,10 +756,25 @@ test helpers included.
 
 ## Graphify
 
-This repo is indexed by Graphify (hosted MCP server `graphify`). For questions about structure,
-callers and impact ("what calls `pickSpot`?", "what breaks if `Level` changes?"), use its tools
-before grep: `query_graph`, `graphify_find`, `graphify_callers`, `graphify_impact`, and
-`review_status`. Use grep for exact strings. If a Graphify tool fails, fall back to grep.
+The code is in a graph (symbols, calls, imports, tests). For questions about structure, callers
+and impact ("what calls `pickSpot`?", "what breaks if `Level` changes?"), ask the graph before
+grep. Use grep for exact strings. If a Graphify tool fails, fall back to grep. Two graphs:
 
-The graph is built from the default branch and can lag behind it: **the working tree wins** over
-the graph, and over the docs.
+- **Local** (MCP server `graphify-local`, from `graphify-out/graph.json`): the code on this
+  machine, uncommitted work included. **Prefer it while working.** Tools: `query_graph`,
+  `get_node`, `get_neighbors`, `affected` (what a change reaches), `shortest_path`, `god_nodes`,
+  `import_cycles`. The same from a shell: `graphify query "…"`, `graphify explain "X"`,
+  `graphify affected "X"`, `graphify path "A" "B"`.
+- **Hosted** (MCP server `graphify`, workspace `my-shit`): `main` as of the last push. For
+  reviews (`review_status`), shared memory (`recall`, `remember`), and tests linked to a symbol
+  (`graphify_tests_for`).
+
+**Keeping the local graph current** (code only, no model, about 3 s): git hooks rebuild it after
+every commit, checkout, merge and rebase (`graphify hook install`; `graphify hook status` to
+check), and a `SessionStart` hook in `.claude/settings.json` rebuilds it in the background as a
+session starts. The server reloads `graph.json` when it changes. By hand: `graphify update .`.
+A rebuild that finds no code changes leaves the files alone, so "built at" can name an older
+commit than HEAD without the graph being stale.
+
+`graphify-out/` is ignored by git: each machine builds its own. **The working tree wins** over
+either graph, and over the docs.
