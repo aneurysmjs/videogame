@@ -753,3 +753,13 @@ test helpers included.
 - TypeScript runs with `strictNullChecks` (not full `strict`); module resolution is `Bundler`.
 - Generated files (`src/routeTree.gen.ts`) are excluded from oxlint and oxfmt via `ignorePatterns`
   in `.oxlintrc.json` / `.oxfmtrc.json`.
+
+## Graphify
+
+This repo is indexed by Graphify (hosted MCP server `graphify`). For questions about structure,
+callers and impact ("what calls `pickSpot`?", "what breaks if `Level` changes?"), use its tools
+before grep: `query_graph`, `graphify_find`, `graphify_callers`, `graphify_impact`, and
+`review_status`. Use grep for exact strings. If a Graphify tool fails, fall back to grep.
+
+The graph is built from the default branch and can lag behind it: **the working tree wins** over
+the graph, and over the docs.
