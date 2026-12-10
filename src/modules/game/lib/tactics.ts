@@ -5,9 +5,9 @@ import { clearLine, rayEntersBox } from '@/modules/game/lib/ray';
 
 /**
  * The thinking behind a fight, as pure geometry: where to aim at someone who is moving, where to
- * stand to shoot at them, and where to look once they are out of sight. Nothing here knows what
- * an enemy is: it is given places, a walkable grid and the blocks, and gives back places.
- * `lib/enemies.ts` decides when to ask.
+ * stand to shoot at them, where to get out of their sight, and where to look once they are out of
+ * one's own. Nothing here knows what an enemy is: it is given places, a walkable grid and the
+ * blocks, and gives back places. `lib/enemies.ts` decides when to ask.
  */
 
 export const TACTICS = {
@@ -43,6 +43,14 @@ export const TACTICS = {
   cover: 2,
   coverWithin: 2.2,
   coverHeight: 0.4,
+  /** What somewhere to get out of sight within `cornerWithin` is worth: the end of a wall. */
+  corner: 3,
+  cornerWithin: 2.2,
+  cornerDirections: 8,
+
+  /** Getting out of sight: places are tried in this many directions, at these distances. */
+  shelterDirections: 12,
+  shelterSteps: [1.2, 2, 3, 4],
 
   /** A shot is never aimed further ahead than the target goes in this many seconds. */
   maxLead: 2,
@@ -135,12 +143,36 @@ export function leadAim({
   return { x: target.x + vx * ahead, y: target.y, z: target.z + vz * ahead };
 }
 
-/** Whether a fighter whose eye is `eyeHeight` above `spot` has a clear line to `aim`. */
-function canFireFrom(
-  spot: Vec3,
-  { aim, eyeHeight, blocks }: { aim: Vec3; eyeHeight: number; blocks: readonly Box[] },
-): boolean {
-  return clearLine({ x: spot.x, y: spot.y + eyeHeight, z: spot.z }, aim, blocks);
+/**
+ * A fighter standing at `spot` as its target sees it: its eye, then its two shoulders (half its
+ * width to either side, across the line between them), all at eye height.
+ */
+function bodyPoints(spot: Vec3, { aim, eyeHeight, width }: Battlefield): Vec3[] {
+  const dx = spot.x - aim.x;
+  const dz = spot.z - aim.z;
+  const distance = Math.hypot(dx, dz);
+  const y = spot.y + eyeHeight;
+
+  if (distance < 1e-6) {
+    return [{ x: spot.x, y, z: spot.z }];
+  }
+
+  const side = { x: (-dz / distance) * (width / 2), z: (dx / distance) * (width / 2) };
+
+  return [0, -1, 1].map((shoulder) => ({
+    x: spot.x + side.x * shoulder,
+    y,
+    z: spot.z + side.z * shoulder,
+  }));
+}
+
+/**
+ * Whether a fighter standing at `spot` has a clear line to `aim`, from its eye and from both
+ * shoulders: all of it is out from behind whatever is near, so stopping a step short of the place
+ * still leaves it a line.
+ */
+function canFireFrom(spot: Vec3, field: Battlefield): boolean {
+  return bodyPoints(spot, field).every((point) => clearLine(point, field.aim, field.blocks));
 }
 
 /** Whether a low block stands just in front of `spot` on the way to `target`: something to fight from behind. */
@@ -167,8 +199,9 @@ export interface Battlefield {
   aim: Vec3;
   grid: NavGrid;
   blocks: readonly Box[];
-  /** The fighter's eye, above its feet. */
+  /** The fighter's eye, above its feet, and how wide it is. */
   eyeHeight: number;
+  width: number;
   /** It fights from between these distances of the target. */
   near: number;
   far: number;
@@ -185,14 +218,137 @@ export function spotHolds(spot: Vec3, field: Battlefield, slack = 1): boolean {
   return distance >= field.near && distance <= field.far + slack && canFireFrom(spot, field);
 }
 
+/** `count` places in a ring of `radius` round `center`, the first of them `phase` radians round. */
+function ringRound(
+  center: Vec3,
+  { radius, count, phase }: { radius: number; count: number; phase: number },
+): Vec3[] {
+  return Array.from({ length: count }, (_, i) => {
+    const angle = phase + (i / count) * Math.PI * 2;
+
+    return {
+      x: center.x + Math.sin(angle) * radius,
+      y: 0,
+      z: center.z + Math.cos(angle) * radius,
+    };
+  });
+}
+
+/** How far `point` is from a block's footprint on the floor (0 inside it). */
+function distanceToBox(point: Vec3, box: Box): number {
+  return Math.hypot(
+    Math.max(box.min.x - point.x, 0, point.x - box.max.x),
+    Math.max(box.min.z - point.z, 0, point.z - box.max.z),
+  );
+}
+
+/** Whether something tall enough to hide a fighter stands within `within` of `point`. */
+function nearTallBlock(point: Vec3, field: Battlefield, within: number): boolean {
+  return field.blocks.some(
+    (block) =>
+      block.min.y <= 0 && block.max.y > field.eyeHeight && distanceToBox(point, block) <= within,
+  );
+}
+
+/**
+ * Whether a fighter standing at `spot` is out of its target's sight: something stands between the
+ * point the target is aimed at (which is also where its own shots come from) and the fighter's
+ * eye, and both its shoulders. So nothing of it shows, and it cannot shoot from there either.
+ */
+export function isHidden(spot: Vec3, field: Battlefield): boolean {
+  // The eye first: in the open, that is all it takes to know.
+  return bodyPoints(spot, field).every((point) => !clearLine(field.aim, point, field.blocks));
+}
+
+/** Whether there is somewhere to get out of sight a step from `spot`: it is by the end of a wall. */
+function hasShelter(spot: Vec3, field: Battlefield): boolean {
+  if (!nearTallBlock(spot, field, TACTICS.cornerWithin)) {
+    return false;
+  }
+
+  return [TACTICS.cornerWithin / 2, TACTICS.cornerWithin].some((radius) =>
+    ringRound(spot, { radius, count: TACTICS.cornerDirections, phase: 0 }).some(
+      (place) =>
+        isWalkable(field.grid, place) &&
+        lineWalkable(field.grid, spot, place) &&
+        isHidden(place, field),
+    ),
+  );
+}
+
+/**
+ * The nearest place for a fighter at `from` to get out of its target's sight, or `null` when
+ * there is none a short dash away: behind a wall, the far side of a pillar. It must be able to go
+ * straight there. Of two as near, the one apart from its allies. `phase` turns the directions
+ * tried, as in `pickSpot`.
+ */
+export function pickShelter({
+  from,
+  field,
+  allies = [],
+  phase = 0,
+}: {
+  from: Vec3;
+  field: Battlefield;
+  allies?: readonly Ally[];
+  phase?: number;
+}): Vec3 | null {
+  const { grid } = field;
+  const origin = { x: from.x, y: 0, z: from.z };
+  const reach = Math.max(...TACTICS.shelterSteps);
+
+  if (!nearTallBlock(origin, field, reach)) {
+    return null;
+  }
+
+  const candidates = [
+    origin,
+    ...TACTICS.shelterSteps.flatMap((radius) =>
+      ringRound(origin, { radius, count: TACTICS.shelterDirections, phase }),
+    ),
+  ];
+  let best: Vec3 | null = null;
+  let bestScore = -Infinity;
+
+  for (const spot of candidates) {
+    const walk = flatDistance(origin, spot);
+
+    if (
+      !isWalkable(grid, spot) ||
+      (walk > 1e-6 && !lineWalkable(grid, origin, spot)) ||
+      !isHidden(spot, field)
+    ) {
+      continue;
+    }
+
+    let score = -TACTICS.travel * walk;
+
+    for (const ally of allies) {
+      const gap = flatDistance(spot, ally.spot ?? ally.position);
+
+      if (gap < TACTICS.room) {
+        score -= TACTICS.crowd * (1 - gap / TACTICS.room);
+      }
+    }
+
+    if (score > bestScore) {
+      best = spot;
+      bestScore = score;
+    }
+  }
+
+  return best;
+}
+
 /**
  * The best place for a fighter at `from` to shoot at the target from, or `null` when nowhere near
  * has a line of fire. Places round the target and close to the fighter are each given a score:
  * near the distance it likes (`ideal`), a short walk, apart from its allies and from the lines
  * they shoot along (so a group spreads round its target instead of queueing), behind a low block
- * if there is one. `current` is the place it already chose (staying near it is worth a little, so
- * it does not dither); `avoid` is a place it must get away from (it just fired from there, or was
- * hit). `phase` turns the directions tried, so two fighters do not weigh the very same places.
+ * if there is one, by the end of a wall it can step behind. `current` is the place it already
+ * chose (staying near it is worth a little, so it does not dither); `avoid` is a place it must
+ * get away from (it just fired from there, or was hit). `phase` turns the directions tried, so
+ * two fighters do not weigh the very same places.
  */
 export function pickSpot({
   from,
@@ -220,26 +376,11 @@ export function pickSpot({
 
   for (const share of TACTICS.rings) {
     const radius = near + (far - near) * share;
-
-    for (let i = 0; i < TACTICS.directions; i++) {
-      const angle = phase + (i / TACTICS.directions) * Math.PI * 2;
-      candidates.push({
-        x: target.x + Math.sin(angle) * radius,
-        y: 0,
-        z: target.z + Math.cos(angle) * radius,
-      });
-    }
+    candidates.push(...ringRound(target, { radius, count: TACTICS.directions, phase }));
   }
 
   for (const radius of TACTICS.steps) {
-    for (let i = 0; i < TACTICS.stepDirections; i++) {
-      const angle = phase + (i / TACTICS.stepDirections) * Math.PI * 2;
-      candidates.push({
-        x: from.x + Math.sin(angle) * radius,
-        y: 0,
-        z: from.z + Math.cos(angle) * radius,
-      });
-    }
+    candidates.push(...ringRound(from, { radius, count: TACTICS.stepDirections, phase }));
   }
 
   let best: Vec3 | null = null;
@@ -297,6 +438,10 @@ export function pickSpot({
 
     if (hasCover(spot, target, blocks)) {
       score += TACTICS.cover;
+    }
+
+    if (hasShelter(spot, field)) {
+      score += TACTICS.corner;
     }
 
     if (score > bestScore) {

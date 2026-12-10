@@ -6,7 +6,10 @@ import type { Shot } from '@/modules/game/lib/shooting';
 import {
   type Ally,
   type Battlefield,
+  distanceToLine,
+  isHidden,
   leadAim,
+  pickShelter,
   pickSpot,
   searchPoints,
   spotHolds,
@@ -24,9 +27,10 @@ import { VITALS } from '@/modules/game/lib/vitals';
  * - **chase**: it knows where the player is. It picks a place to shoot from (`pickSpot`: a clear
  *   line of fire, at fighting distance, apart from the others and out of their way), goes there,
  *   and moves on after each bolt, when it is hit, and when the place stops being any good. It
- *   fires after a visible wind-up, at where the player will be when the bolt gets there. For a
- *   moment after losing sight it still knows where the player went, so it comes round a corner
- *   the right way.
+ *   fires after a visible wind-up, at where the player will be when the bolt gets there. Between
+ *   bolts it gets out of the player's sight if there is a wall to step behind (`pickShelter`),
+ *   and comes back out to shoot. For a moment after losing sight it still knows where the player
+ *   went, so it comes round a corner the right way.
  * - **search**: it lost the player (or was shot, or heard something). It checks where the player
  *   was last known to be, then where they were heading and the hiding places round about, looking
  *   left and right at each; after a while it gives up and patrols.
@@ -56,7 +60,10 @@ export interface Enemy {
   lastSeen: Vec3 | null;
   /** How the player was moving then (their velocity), or `null` if nobody saw: where to look next. */
   lastMove: Vec3 | null;
-  /** Seconds since it last saw the player, while it is chasing. */
+  /**
+   * Seconds since it last knew where the player is, while it is chasing: it saw them, or an ally
+   * near by that does told it.
+   */
   lost: number;
   /** Seconds left before a search gives up. */
   memory: number;
@@ -74,6 +81,8 @@ export interface Enemy {
   rethink: number;
   held: number;
   shift: boolean;
+  /** Fighting: where it waits out of the player's sight until it can shoot again, or `null`. */
+  shelter: Vec3 | null;
   /**
    * Searching: the places still to check, the one it is going to first (`null` until it has
    * worked them out), how many it has checked, seconds it has been looking round at this one,
@@ -87,6 +96,8 @@ export interface Enemy {
   cooldown: number;
   /** Seconds into winding up a shot, or `null` when not winding up. */
   windup: number | null;
+  /** Seconds it has been able to shoot again and has not: whoever has waited longest is next. */
+  waited: number;
   /** Bolts it has fired since it last spotted the player: its first ones fall short (`zeroIn`). */
   aimed: number;
   /** Seconds left of the flash that shows it was hit. */
@@ -115,6 +126,11 @@ export interface PlayerView {
   alive: boolean;
   /** How the player is moving, for aiming ahead of them. Standing still when left out. */
   velocity?: Vec3;
+  /**
+   * The player's laser while its beam is on, from the muzzle to where it ends. It cuts whatever
+   * it sweeps across, so those fighting get out of its way.
+   */
+  beam?: { from: Vec3; to: Vec3 } | null;
 }
 
 /**
@@ -240,6 +256,24 @@ export const ENEMY = {
   /** It runs to a place further off than this; to a nearer one it sidesteps, facing the player. */
   runBeyond: 4,
   /**
+   * While it cannot shoot, or it is not its turn, it gets out of the player's sight when there
+   * is somewhere to (`pickShelter`). It comes back out with `peek` seconds left before it can
+   * shoot again, once it is next in line (no less than `reaction`, or it would duck away from a
+   * player it has only just spotted). It never stays out of sight for longer than `hideFor`
+   * without news of the player (an ally that sees them tells it): it would lose track. To a
+   * hiding place further off than `dashBeyond` it turns and runs; to a nearer one it sidesteps.
+   */
+  peek: 0.8,
+  hideFor: 1.2,
+  dashBeyond: 1.5,
+  /** A hit puts off its next shot by at least this long: time it spends getting out of the way. */
+  flinch: 1.2,
+  /**
+   * The player's laser beam passing this close makes it do the same, and give up a shot it was
+   * winding up: it goes behind something if it can, and straight away from the beam if not.
+   */
+  beamRoom: 2.5,
+  /**
    * Searching: places it checks after the last known one, how close counts as having got to
    * one, seconds it looks round there and how far it turns either way (radians), and how fast
    * it goes from one to the next, as a share of its chase speed.
@@ -341,12 +375,14 @@ function spawnEnemy(spawn: EnemySpawn, id: number, tuning: EnemyTuning): Enemy {
     rethink: 0,
     held: 0,
     shift: false,
+    shelter: null,
     places: null,
     checked: 0,
     looking: 0,
     gaze: 0,
     cooldown: 0,
     windup: null,
+    waited: 0,
     aimed: 0,
     hurt: 0,
     downFor: null,
@@ -553,6 +589,7 @@ function calmDown(enemy: Enemy): Enemy {
     spot: null,
     held: 0,
     shift: false,
+    shelter: null,
     places: null,
     checked: 0,
     looking: 0,
@@ -648,6 +685,26 @@ function alliesOf(enemies: readonly Enemy[], index: number): Ally[] {
     .map((other) => ({ position: other.position, spot: other.spot }));
 }
 
+/**
+ * How many of the others are ahead of this one in line to shoot. They take turns, so most of a
+ * group is waiting at any moment: the one that can shoot soonest is next, and of those that
+ * already can, the one that has waited longest (so nobody is left behind its wall for good).
+ */
+function aheadInLine(enemies: readonly Enemy[], index: number): number {
+  const enemy = enemies[index];
+
+  return enemies.filter((other, i) => {
+    if (i === index || !isUp(other) || other.mood !== 'chase') {
+      return false;
+    }
+    if (other.cooldown !== enemy.cooldown) {
+      return other.cooldown < enemy.cooldown;
+    }
+
+    return other.waited !== enemy.waited ? other.waited > enemy.waited : other.id < enemy.id;
+  }).length;
+}
+
 /** Seconds an enemy stands in one place before it moves on: a little different for each. */
 function holdOf(id: number): number {
   return ENEMY.hold + (id % 3) * 0.4;
@@ -659,9 +716,13 @@ function holdOf(id: number): number {
  * another when it does not, when it has to move (`shift`: it just fired, or was hit) and when it
  * has stood there long enough. It runs to a far place and sidesteps to a near one, facing the
  * player (as it does backing off from a player who came too close); winding up, it stands still.
+ *
+ * It does not stand in the open if it need not. While it cannot shoot yet, and while others are
+ * ahead of it in line to (`aheadInLine`), it steps behind a wall near by (`shelter`); it comes
+ * out again when it is next and nearly can. So a group shows one or two of its number at a time.
  */
 function fight(
-  enemy: Enemy,
+  before: Enemy,
   {
     index,
     enemies,
@@ -677,8 +738,20 @@ function fight(
   },
 ): Move {
   const { level, grid, tuning } = world;
-  const believed = enemy.lastSeen ?? player.position;
-  const atPlayer = yawToward(enemy.position, believed, enemy.facing);
+  const believed = before.lastSeen ?? player.position;
+  const atPlayer = yawToward(before.position, believed, before.facing);
+  const beam = player.beam ?? null;
+  const scared =
+    beam !== null && distanceToLine(before.position, beam.from, beam.to) < ENEMY.beamRoom;
+  // A beam that cuts through anything is nothing to stand next to: the shot can wait.
+  const enemy: Enemy = scared
+    ? {
+        ...before,
+        windup: null,
+        rethink: before.cooldown > ENEMY.peek ? before.rethink : 0,
+        cooldown: Math.max(before.cooldown, ENEMY.flinch),
+      }
+    : before;
 
   if (enemy.windup !== null) {
     // Planted while winding up: steady aim, and a fair chance to hit it back.
@@ -691,20 +764,47 @@ function fight(
     grid,
     blocks: level.blocks,
     eyeHeight: ENEMY.eyeHeight,
+    width: ENEMY.width,
     near: ENEMY.nearRange,
     far: ENEMY.farRange,
   };
   const there = (spot: Vec3 | null) =>
     spot !== null && flatDistance(enemy.position, spot) <= ENEMY.arrive;
-  let { spot, shift } = enemy;
+  // Each enemy weighs its own set of places: the golden angle spreads them evenly.
+  const phase = enemy.id * 2.4;
+  // Nothing to do in the open while it cannot shoot yet or it is not its turn, as long as it
+  // keeps track of the player. A player who has come close is not hidden from: it backs off.
+  const hides =
+    (enemy.cooldown > ENEMY.peek || aheadInLine(enemies, index) > 0) &&
+    enemy.lost < ENEMY.hideFor &&
+    flatDistance(enemy.position, believed) >= ENEMY.nearRange;
+  let { spot, shift, shelter } = enemy;
   let held = there(spot) ? enemy.held + dt : 0;
   let rethink = Math.max(0, enemy.rethink - dt);
 
+  if (shelter && !hides) {
+    // Time to come out: think at once about where to shoot from.
+    shelter = null;
+    rethink = 0;
+  }
+
   if (rethink === 0) {
+    if (hides && !(shelter && isHidden(shelter, field))) {
+      shelter = pickShelter({
+        from: enemy.position,
+        field,
+        allies: alliesOf(enemies, index),
+        phase,
+      });
+    }
+
     const moveOn = shift || held >= holdOf(enemy.id);
     const stays = spot !== null && there(spot) && !moveOn && spotHolds(spot, field);
 
-    if (!stays) {
+    if (shelter) {
+      // Out of sight is moved on enough: it comes back out the short way, where it was.
+      shift = false;
+    } else if (!stays) {
       const hurt = enemy.health <= 1 && tuning.maxHealth > 1;
       const picked = pickSpot({
         from: enemy.position,
@@ -713,8 +813,7 @@ function fight(
         ideal: hurt ? ENEMY.farRange - 0.5 : ENEMY.idealRange,
         current: moveOn ? null : spot,
         avoid: moveOn ? enemy.position : null,
-        // Each enemy weighs its own set of places: the golden angle spreads them evenly.
-        phase: enemy.id * 2.4,
+        phase,
       });
 
       if (!picked || !spot || flatDistance(picked, spot) > 1e-6) {
@@ -727,7 +826,52 @@ function fight(
     rethink = ENEMY.rethink + (enemy.id % 3) * 0.07;
   }
 
-  let next: Enemy = { ...enemy, spot, shift, held, rethink };
+  let next: Enemy = { ...enemy, spot, shift, held, rethink, shelter };
+
+  if (shelter) {
+    const gap = flatDistance(next.position, shelter);
+
+    if (gap <= ENEMY.arrive) {
+      return { enemy: next, desired: STILL, facing: atPlayer };
+    }
+
+    const dash = gap > ENEMY.dashBeyond;
+    const walk = walkTo(next, {
+      goal: shelter,
+      speed: dash ? tuning.chaseSpeed : tuning.strafeSpeed,
+      grid,
+      dt,
+    });
+
+    if (!walk.desired) {
+      // No way there after all: think again at once.
+      return {
+        enemy: { ...walk.enemy, shelter: null, rethink: 0 },
+        desired: STILL,
+        facing: atPlayer,
+      };
+    }
+
+    return { enemy: walk.enemy, desired: walk.desired, facing: dash ? walk.heading : atPlayer };
+  }
+
+  if (scared && beam) {
+    // Nothing to get behind: straight away from the beam, whichever side of it it is on.
+    const along = unit(beam.to.x - beam.from.x, beam.to.z - beam.from.z);
+    const across = { x: -along.z, z: along.x };
+    const side =
+      (enemy.position.x - beam.from.x) * across.x + (enemy.position.z - beam.from.z) * across.z;
+    const away = side < 0 || (side === 0 && enemy.id % 2 === 1) ? -1 : 1;
+
+    return {
+      enemy: next,
+      desired: {
+        x: across.x * away * tuning.chaseSpeed,
+        z: across.z * away * tuning.chaseSpeed,
+      },
+      facing: atPlayer,
+    };
+  }
 
   if (spot === null) {
     // Nowhere near has a line of fire: close in on where the player is thought to be.
@@ -903,6 +1047,7 @@ function notice(
             rethink: 0,
             held: 0,
             shift: false,
+            shelter: null,
           }
         : {}),
     };
@@ -915,7 +1060,15 @@ function notice(
   const lost = enemy.lost + dt;
 
   if (lost > ENEMY.intuition) {
-    return { ...enemy, mood: 'search', lost, windup: null, spot: null, places: null };
+    return {
+      ...enemy,
+      mood: 'search',
+      lost,
+      windup: null,
+      spot: null,
+      shelter: null,
+      places: null,
+    };
   }
 
   const follows =
@@ -949,6 +1102,9 @@ function think(
   // Notice.
   const sees = seesPlayer(next, { player, level, sightRange: tuning.sightRange });
   next = notice(next, { player, sees, dt });
+  // Able to shoot and not shooting: it waits its turn, and the longest wait goes first.
+  const waiting = next.mood === 'chase' && next.cooldown === 0 && next.windup === null;
+  next = { ...next, waited: waiting ? next.waited + dt : 0 };
 
   if (next.mood === 'search') {
     const memory = next.memory - dt;
@@ -1127,17 +1283,20 @@ export function stepEnemies(
     }
   }
 
-  // Whoever sees the player keeps those nearby informed: they come, and know where to.
+  // Whoever sees the player keeps those nearby informed: they come, and know where to. One
+  // that is fighting from out of sight goes on knowing where the player is.
   const move = player.velocity ? { ...player.velocity, y: 0 } : null;
 
   for (const seer of seers) {
     for (const [index, enemy] of next.entries()) {
-      if (
-        isUp(enemy) &&
-        enemy.mood !== 'chase' &&
-        flatDistance(enemy.position, seer.position) <= ENEMY.alertRange
-      ) {
+      if (!isUp(enemy) || flatDistance(enemy.position, seer.position) > ENEMY.alertRange) {
+        continue;
+      }
+
+      if (enemy.mood !== 'chase') {
         next[index] = alert(enemy, player.position, move);
+      } else if (enemy.lost > 0) {
+        next[index] = { ...enemy, lost: 0, lastSeen: { ...player.position }, lastMove: move };
       }
     }
   }
@@ -1180,9 +1339,17 @@ export function hitEnemies(
       return { ...enemy, health, hurt: ENEMY.hurtFlash, downFor: 0, windup: null };
     }
 
-    // Hit while fighting, it does not stand there to be hit again.
+    // Hit while fighting, it does not stand there to be hit again: it gets out of the way (behind
+    // something, if it can), and its next shot waits for that. One winding up shoots first.
     return enemy.mood === 'chase'
-      ? { ...enemy, health, hurt: ENEMY.hurtFlash, shift: true, rethink: 0 }
+      ? {
+          ...enemy,
+          health,
+          hurt: ENEMY.hurtFlash,
+          shift: true,
+          rethink: 0,
+          cooldown: enemy.windup === null ? Math.max(enemy.cooldown, ENEMY.flinch) : enemy.cooldown,
+        }
       : { ...alert(enemy, shooter), health, hurt: ENEMY.hurtFlash };
   });
 

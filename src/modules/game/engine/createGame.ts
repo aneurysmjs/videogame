@@ -530,7 +530,13 @@ export function createGame(
       previousEnemies = enemies;
       const thought = stepEnemies(enemies, {
         world: enemyWorld,
-        player: { position: player.position, alive, velocity: player.velocity },
+        player: {
+          position: player.position,
+          alive,
+          velocity: player.velocity,
+          // The beam as the last step left it: the laser is cast further down this one.
+          beam: laser.beam && { from: laser.beam.origin, to: beamEnd(laser.beam) },
+        },
         dt: STEP,
         noises,
       });

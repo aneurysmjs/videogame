@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Box, Vec3 } from '@/modules/game/lib/level';
-import { createNavGrid, isWalkable } from '@/modules/game/lib/navigation';
+import { createNavGrid, isWalkable, lineWalkable } from '@/modules/game/lib/navigation';
 import { clearLine } from '@/modules/game/lib/ray';
 import {
   type Battlefield,
   distanceToLine,
+  isHidden,
   leadAim,
+  pickShelter,
   pickSpot,
   searchPoints,
   spotHolds,
@@ -49,6 +51,7 @@ function field(target: Vec3, blocks: Box[] = []): Battlefield {
     grid: createNavGrid({ halfExtent: 30, blocks }, { radius: 0.55, height: 1.5 }),
     blocks,
     eyeHeight: EYE,
+    width: 0.9,
     near: NEAR,
     far: FAR,
   };
@@ -125,6 +128,90 @@ describe('spotHolds', () => {
 
     expect(spotHolds(at(12.5, 0), open)).toBe(true);
     expect(spotHolds(at(12.5, 0), open, 0)).toBe(false);
+  });
+
+  it('needs the whole fighter out from behind a wall, not only its eye', () => {
+    // A wall across the way to the target, ending at z = 2.5.
+    const walled = field(at(0, 0), [box({ minX: 8, minZ: -2.5, maxX: 9, maxZ: 2.5 })]);
+    const eyeOut = at(10.5, 3.5);
+
+    // Its eye has a line past the end of the wall...
+    expect(clearLine({ ...eyeOut, y: EYE }, walled.aim, walled.blocks)).toBe(true);
+    // ...but one shoulder is still behind it: a step short of there would see nothing.
+    expect(spotHolds(eyeOut, walled)).toBe(false);
+    expect(spotHolds(at(10.5, 4.5), walled)).toBe(true);
+  });
+});
+
+describe('isHidden', () => {
+  // A wall across the way to the target, five units long.
+  const wall = box({ minX: 8, minZ: -2.5, maxX: 9, maxZ: 2.5 });
+  const walled = field(at(0, 0), [wall]);
+
+  it('is out of sight behind a wall, and in sight beside it or with no wall', () => {
+    expect(isHidden(at(10.5, 0), walled)).toBe(true);
+    expect(isHidden(at(10.5, 6), walled)).toBe(false);
+    expect(isHidden(at(10.5, 0), field(at(0, 0)))).toBe(false);
+  });
+
+  it('is in sight with a shoulder showing past the end of the wall', () => {
+    const edge = at(10.5, 3);
+
+    // Its eye is behind the wall, so it cannot shoot from there, and yet it can be shot.
+    expect(clearLine({ ...edge, y: EYE }, walled.aim, walled.blocks)).toBe(false);
+    expect(isHidden(edge, walled)).toBe(false);
+  });
+
+  it('is in sight behind something low enough to shoot over', () => {
+    const low = field(at(0, 0), [box({ minX: 8, minZ: -2.5, maxX: 9, maxZ: 2.5, height: 1 })]);
+
+    expect(isHidden(at(10.5, 0), low)).toBe(false);
+  });
+});
+
+describe('pickShelter', () => {
+  const wall = box({ minX: 8, minZ: -2.5, maxX: 9, maxZ: 2.5 });
+  const walled = field(at(0, 0), [wall]);
+  // Shooting from past the end of the wall.
+  const from = at(10.5, 4.5);
+
+  it('finds a place out of sight a short dash away: behind the wall it stands by', () => {
+    const shelter = pickShelter({ from, field: walled }) as Vec3;
+
+    expect(isHidden(shelter, walled)).toBe(true);
+    expect(isWalkable(walled.grid, shelter)).toBe(true);
+    expect(lineWalkable(walled.grid, from, shelter)).toBe(true);
+    // The nearest there is: two units back along the wall, not somewhere deeper behind it.
+    expect(flat(from, shelter)).toBeCloseTo(2);
+  });
+
+  it('stays where it is when that is already out of sight', () => {
+    expect(pickShelter({ from: at(10.5, 0), field: walled })).toEqual(at(10.5, 0));
+  });
+
+  it('has nowhere to hide in the open, or with the wall too far to dash to', () => {
+    expect(pickShelter({ from, field: field(at(0, 0)) })).toBeNull();
+    expect(pickShelter({ from: at(10.5, 9), field: walled })).toBeNull();
+  });
+
+  it('does not count a place it cannot go straight to: the far side of the wall it faces', () => {
+    // In front of the wall, on the target's side: out of sight is right there, through it.
+    expect(pickShelter({ from: at(7, 0), field: walled })).toBeNull();
+  });
+
+  it('does not take something low for a hiding place', () => {
+    const low = field(at(0, 0), [box({ minX: 8, minZ: -2.5, maxX: 9, maxZ: 2.5, height: 1 })]);
+
+    expect(pickShelter({ from, field: low })).toBeNull();
+  });
+
+  it('hides apart from an ally already hiding there', () => {
+    const first = pickShelter({ from, field: walled }) as Vec3;
+    const ally = { position: first, spot: first };
+    const second = pickShelter({ from, field: walled, allies: [ally] }) as Vec3;
+
+    expect(isHidden(second, walled)).toBe(true);
+    expect(flat(first, second)).toBeGreaterThan(1.5);
   });
 });
 
@@ -250,6 +337,26 @@ describe('pickSpot', () => {
 
       expect(Math.sign(spot.z), `crate on side ${side}`).toBe(side);
       expect(spotHolds(spot, covered, 0)).toBe(true);
+    }
+  });
+});
+
+describe('pickSpot, with somewhere to get out of sight', () => {
+  const ideal = 10;
+
+  it('sidesteps toward the pillar it can step behind, whichever side that is', () => {
+    for (const side of [1, -1] as const) {
+      // A pillar off to one side of a fighter that has to move.
+      const pillar = box({ minX: 7, minZ: side * 4.5 - 1, maxX: 9, maxZ: side * 4.5 + 1 });
+      const beside = field(at(0, 0), [pillar]);
+      const from = at(10, 0);
+      const spot = pickSpot({ from, field: beside, ideal, avoid: from }) as Vec3;
+      const shelter = pickShelter({ from: spot, field: beside }) as Vec3;
+
+      expect(Math.sign(spot.z), `pillar on side ${side}`).toBe(side);
+      expect(spotHolds(spot, beside, 0)).toBe(true);
+      // From there, out of sight is a step away.
+      expect(flat(spot, shelter)).toBeLessThanOrEqual(TACTICS.cornerWithin);
     }
   });
 });

@@ -150,7 +150,7 @@ the engine owns everything inside the canvas.** They are separate on purpose:
 ```
 src/modules/game/
   lib/          # pure game logic: no three.js, no DOM, no React — unit-tested
-    level.ts    # the level as data (floor size, spawn, blocks, enemy patrols)
+    level.ts    # the level as data (floor size, spawn, blocks, cover, enemy patrols)
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state
     controls.ts # intent + camera → camera yaw, heading and MoveInput
     orbit.ts    # third-person camera math: look, zoom, offset
@@ -167,7 +167,8 @@ src/modules/game/
     enemies.ts  # enemy moods, perception, fighting, searching, hearing, hits, respawning:
                 #   stepEnemies, hitEnemies
     tactics.ts  # the thinking behind a fight, as geometry: leadAim (aim ahead of a mover),
-                #   pickSpot (where to shoot from), searchPoints (where to look for someone)
+                #   pickSpot (where to shoot from), isHidden and pickShelter (where to get out
+                #   of sight), searchPoints (where to look for someone)
     navigation.ts # walkable grid + A* + path smoothing, for enemies finding their way
     drones.ts   # the player's drones: routes round the player, targeting, taking turns to fire
     vitals.ts   # the player's health: damage, regen, going down, respawning
@@ -233,6 +234,15 @@ src/modules/game/
   the same boxes. Add a block once, in `level.ts`. Enemy patrols live there too, and
   `level.test.ts` checks that no route crosses a block: move a block and that test says which
   patrol it now blocks.
+- **The map is laid out for fights** (`COVER` and the rows of cover in `level.ts`): **walls**
+  (too tall to see or shoot over, two ends to come round), **pillars** (hide one) and
+  **barricades** (low enough to shoot over), about nine units apart in rows shifted against
+  each other, so no long line of sight runs through and something to get behind is near
+  wherever a fight happens. Enemies only take cover where there is some: thin the cover out and
+  they stand in the open again. `level.test.ts` checks that nowhere on the floor is further
+  from something to hide behind than `ENEMY.farRange`, that a walker gets everywhere from the
+  spawn, and that any two blocks either touch or leave a gap the enemies' grid has a cell in
+  (a gap the player squeezes through and they cannot is a way out of every fight).
 - **Movement has a little weight**: horizontal velocity accelerates toward what the keys ask for
   (`groundAcceleration`, full speed in ~0.1 s) and much more slowly in the air
   (`airAcceleration`), so a jump keeps its momentum. Hitting a wall zeroes the velocity into it.
@@ -289,10 +299,12 @@ src/modules/game/
     after `memory` seconds.
   - **They fight from a place, not at a distance** (`fight`, and `pickSpot` in
     `lib/tactics.ts`): every `rethink` an enemy scores the places round the player and round
-    itself, and goes to the best. A place must have a **clear line of fire** and be between
-    `nearRange` and `farRange`; it scores better near `idealRange`, for a short walk, apart
-    from allies' places and bearings (so a group **spreads round the player** instead of
-    queueing), out of the lines allies shoot along, and behind a low block. It stays while the
+    itself, and goes to the best. A place must have a **clear line of fire for the whole
+    body** (the eye and both shoulders, `bodyPoints`: an eye past the end of a wall is not a
+    place to shoot from) and be between `nearRange` and `farRange`; it scores better near
+    `idealRange`, for a short walk, apart from allies' places and bearings (so a group
+    **spreads round the player** instead of queueing), out of the lines allies shoot along,
+    behind a low block, and by the end of a wall it can step behind (`corner`). It stays while the
     place holds (`spotHolds`), and **moves on after each bolt, when it is hit**
     (`Enemy.shift`), and after `hold` seconds anyway. It runs to a far place (facing the way
     it goes) and sidesteps to a near one facing the player, as it does backing off from a
@@ -322,6 +334,31 @@ src/modules/game/
   - **They take turns to shoot**: only one winds up at a time, with `volleyGap` after each
     bolt, so a crowd stays fair, and **never with an ally in the way**. Keep those rules if you
     add enemies or weapons.
+  - **They take cover between shots, and wait their turn out of sight** (`Enemy.shelter`;
+    `pickShelter`, `isHidden` in `lib/tactics.ts`). An enemy has nothing to do in the open
+    while it cannot shoot yet (more than `peek` left of its cooldown) or others are ahead of
+    it in the line (`aheadInLine`: the shortest cooldown first, then whoever has waited
+    longest, `Enemy.waited`). If something tall is a short straight dash away
+    (`TACTICS.shelterSteps`), it goes where nothing of it shows, and comes out when it is
+    next. A group that used to stand round the player waiting now shows a few at a time and
+    fires as many bolts. The limits, each with a test:
+    - not from a player it has only just spotted (`peek` is no less than `reaction`): first it
+      shoots;
+    - not from a player closer than `nearRange`, who would only follow it round: it backs off,
+      facing them;
+    - never longer than `hideFor` without news, so it does not lose track. **An ally that sees
+      the player keeps hidden ones informed** (`stepEnemies`), so only one alone has to come
+      out to look;
+    - it comes back out the short way, where it was (`shift` is dropped on hiding): sent
+      somewhere else from behind a wall it was unseen for so long that it went searching for a
+      player standing in the open;
+    - with nothing to get behind, all of this does nothing: it fights in the open as before.
+  - **A hit makes them duck**: it puts off the next shot by `flinch`, which is what sends an
+    enemy with cover behind it. One hit while winding up shoots first.
+  - **They get out of the laser's way**: `PlayerView.beam` is the beam as it was last step
+    (`createGame` passes it). Within `beamRoom` of it an enemy gives up a shot it was winding
+    up, holds its fire, and goes behind something, or straight away from the beam when there
+    is nothing. One that stays put is still cut.
   - **They find their way** with `lib/navigation.ts`: a walkable grid built once from the
     level (`createEnemyWorld`), A* on it, and the route pulled straight wherever a straight
     line is clear. They go straight when the line is clear and re-plan every

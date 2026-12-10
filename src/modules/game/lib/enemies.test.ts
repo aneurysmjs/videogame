@@ -446,7 +446,7 @@ describe('fighting', () => {
     expect(hasLine(enemies[0].position, position, walled)).toBe(true);
   });
 
-  it('keeps a line of fire among blocks, never stepping out of sight of the player', () => {
+  it('keeps a line of fire among blocks: wherever it stands to shoot, it can', () => {
     // A pillar on either side of where it stands: a blind sidestep would hide the player.
     const pillars = world([
       block({ minX: 4, minZ: 1.5, maxX: 5, maxZ: 5 }),
@@ -617,6 +617,325 @@ describe('fighting', () => {
 
     expect(after.enemies[0].mood).toBe('patrol');
     expect(after.shots).toEqual([]);
+  });
+});
+
+describe('taking cover', () => {
+  // A wall beside where the enemy stands, between the ground behind it and the player.
+  const wall = block({ minX: 1.5, minZ: 1.5, maxX: 2.5, maxZ: 6 });
+  const walled = world([wall], [[at(0, 0), at(1, 0)]]);
+  const player = standing(10, 0);
+  const inView = (enemy: Enemy, where: EnemyWorld, from: Vec3 = player.position) =>
+    hasLine(enemy.position, from, where);
+
+  /**
+   * A fight for `seconds`: the bolts fired, and for each step where each enemy was and whether
+   * it was in view.
+   */
+  function watch({
+    where,
+    seconds,
+    enemies = createEnemies(where.level.enemies, where.tuning),
+    target = player,
+  }: {
+    where: EnemyWorld;
+    seconds: number;
+    enemies?: Enemy[];
+    target?: PlayerView;
+  }): {
+    enemies: Enemy[];
+    views: boolean[][];
+    places: Vec3[][];
+    fired: { at: number; by: number }[];
+  } {
+    let next = enemies;
+    const views: boolean[][] = [];
+    const places: Vec3[][] = [];
+    const fired: { at: number; by: number }[] = [];
+
+    for (let step = 0; step < Math.round(seconds / DT); step++) {
+      const result = stepEnemies(next, { world: where, player: target, dt: DT });
+      next = result.enemies;
+      views.push(next.map((enemy) => inView(enemy, where, target.position)));
+      places.push(next.map((enemy) => enemy.position));
+
+      for (const shot of result.shots) {
+        // Whoever is nearest the muzzle fired it.
+        const gaps = next.map((enemy) => flat(enemy.position, shot.origin));
+        fired.push({ at: step * DT, by: gaps.indexOf(Math.min(...gaps)) });
+      }
+    }
+
+    return { enemies: next, views, places, fired };
+  }
+
+  it('steps out of sight behind a wall between bolts, and comes back out to shoot', () => {
+    const { views, places, fired } = watch({ where: walled, seconds: 24 });
+    const hidden = views.filter(([seen]) => !seen).length / views.length;
+    /** For each bolt after the first: how far it had come from where it last hid, or -1. */
+    const cameOut: number[] = [];
+
+    for (const [index, bolt] of fired.slice(0, -1).entries()) {
+      const from = Math.round(bolt.at / DT);
+      const until = Math.round(fired[index + 1].at / DT);
+      const lastHidden = views
+        .slice(from, until)
+        .map(([seen]) => seen)
+        .lastIndexOf(false);
+
+      cameOut.push(lastHidden < 0 ? -1 : flat(places[from + lastHidden][0], places[until][0]));
+    }
+
+    // It spends a good part of the fight where it cannot be shot...
+    expect(hidden).toBeGreaterThan(0.25);
+    // ...and still fires about as often as one standing in the open would.
+    expect(fired.length).toBeGreaterThanOrEqual(8);
+    // Out, shoot, back: after every bolt it went out of sight, and came out for the next a step
+    // or two from where it hid, not somewhere across the floor.
+    expect(Math.min(...cameOut)).toBeGreaterThan(0);
+    expect(Math.max(...cameOut)).toBeLessThan(2.5);
+  });
+
+  it('comes back out the short way: its next bolt is from where the last one was', () => {
+    // A pillar to step behind, a step or two from where it shoots.
+    const pillar = block({ minX: 1.2, minZ: 1, maxX: 2, maxZ: 3.5 });
+    const { places, fired } = watch({
+      where: world([pillar], [[at(0, 0), at(1, 0)]]),
+      seconds: 30,
+    });
+    const from = fired.map((bolt) => places[Math.round(bolt.at / DT)][0]);
+    // Once it has found its corner: how far each bolt was fired from the one before.
+    const moved = from.slice(3).map((place, index) => flat(place, from[index + 2]));
+
+    expect(fired.length).toBeGreaterThanOrEqual(10);
+    // Having been out of sight, it has no need to move on as one in the open does after a
+    // bolt: sent to another place from behind the pillar, it would be a long time unseen.
+    expect(Math.max(...moved)).toBeLessThan(1);
+  });
+
+  it('does not duck away from a player it has only just spotted: first it shoots', () => {
+    let enemies = createEnemies(walled.level.enemies);
+    let shots: Shot[] = [];
+    const sheltered: boolean[] = [];
+
+    while (shots.length === 0) {
+      ({ enemies, shots } = run(enemies, { steps: 1, player, where: walled }));
+      sheltered.push(enemies[0].shelter !== null);
+    }
+
+    expect(sheltered.slice(0, -1)).not.toContain(true);
+  });
+
+  it('stands and fights in the open when there is nothing to get behind', () => {
+    const { views, fired } = watch({ where: world([], [[at(0, 0), at(1, 0)]]), seconds: 12 });
+
+    expect(views.every(([seen]) => seen)).toBe(true);
+    expect(fired.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('waits its turn out of sight: a group shows a few at a time, and all of them shoot', () => {
+    // Five round the player, each with a wall beside it to step behind.
+    const walls = [
+      block({ minX: 7.5, minZ: 1.5, maxX: 8.5, maxZ: 5 }),
+      block({ minX: -8.5, minZ: -5, maxX: -7.5, maxZ: -1.5 }),
+      block({ minX: -5, minZ: 7.5, maxX: -1.5, maxZ: 8.5 }),
+      block({ minX: 1.5, minZ: -8.5, maxX: 5, maxZ: -7.5 }),
+      block({ minX: -6.5, minZ: -10, maxX: -5.5, maxZ: -6.5 }),
+    ];
+    const ring = world(walls, [
+      [at(10, 0), at(9, 0)],
+      [at(-10, 0), at(-9, 0)],
+      [at(0, 10), at(0, 9)],
+      [at(0, -10), at(0, -9)],
+      [at(-7, -7), at(-6.3, -6.3)],
+    ]);
+    const { views, fired } = watch({ where: ring, seconds: 40, target: standing(0, 0) });
+    // Once the fight is under way.
+    const later = views.slice(60 * 4);
+    const showing =
+      later.reduce((sum, seen) => sum + seen.filter(Boolean).length, 0) / later.length;
+    const each = [0, 1, 2, 3, 4].map((id) => fired.filter((bolt) => bolt.by === id).length);
+
+    expect(showing).toBeLessThan(2.5);
+    // They still take turns at the same pace, a bolt a second or so between them...
+    expect(fired.length).toBeGreaterThanOrEqual(30);
+    // ...and nobody is left behind its wall: whoever has waited longest is next.
+    expect(Math.min(...each)).toBeGreaterThanOrEqual(5);
+  });
+
+  it('is told where the player is by an ally that sees them, while it waits out of sight', () => {
+    // Two that will not shoot again for a long time: one by the wall, one in the open.
+    const patient: EnemyWorld = {
+      ...world(
+        [wall],
+        [
+          [at(0, 0), at(1, 0)],
+          [at(0, -6), at(1, -6)],
+        ],
+      ),
+      tuning: { ...ENEMY_TUNING, fireInterval: 60 },
+    };
+    // Past their one bolt each, and the dash behind the wall.
+    const settled = watch({ where: patient, seconds: 4 });
+    const { enemies, views } = watch({ where: patient, seconds: 5, enemies: settled.enemies });
+
+    expect(settled.fired.length).toBe(2);
+    // The one by the wall stays behind it all that time, far longer than it could keep track of
+    // the player by itself, and the one with nowhere to go stays in view and keeps it informed.
+    expect(views.every(([byWall]) => !byWall)).toBe(true);
+    expect(views.every(([, inOpen]) => inOpen)).toBe(true);
+    expect(enemies[0].mood).toBe('chase');
+    expect(enemies[0].lost).toBeLessThan(0.1);
+    expect(enemies[0].lastSeen).toEqual(player.position);
+  });
+
+  it('comes out to look when nobody tells it: it never loses track of the player by hiding', () => {
+    const patient: EnemyWorld = { ...walled, tuning: { ...ENEMY_TUNING, fireInterval: 60 } };
+    let enemies = createEnemies(patient.level.enemies, patient.tuning);
+    const views: boolean[] = [];
+    const moods = new Set<string>();
+
+    for (let i = 0; i < 60 * 20; i++) {
+      enemies = run(enemies, { steps: 1, player, where: patient }).enemies;
+      views.push(inView(enemies[0], patient));
+      moods.add(enemies[0].mood);
+    }
+
+    // On its own it keeps stepping out for a look, so it never has to go searching.
+    expect([...moods]).toEqual(['chase']);
+    expect(views.slice(60 * 6).some(Boolean)).toBe(true);
+    expect(views.slice(60 * 6).some((seen) => !seen)).toBe(true);
+  });
+
+  it('gets behind the wall when it is hit, and its next shot waits for that', () => {
+    let enemies = createEnemies(walled.level.enemies);
+    // Until it is out in view with a shot nearly ready: about to wind up.
+    for (let i = 0; i < 60 * 10; i++) {
+      const [enemy] = enemies;
+      if (
+        enemy.aimed > 0 &&
+        enemy.cooldown < 0.2 &&
+        enemy.windup === null &&
+        inView(enemy, walled)
+      ) {
+        break;
+      }
+      enemies = run(enemies, { steps: 1, player, where: walled }).enemies;
+    }
+
+    expect(enemies[0].cooldown).toBeLessThan(0.2);
+    expect(inView(enemies[0], walled)).toBe(true);
+
+    const unhurt = watch({ where: walled, seconds: 1.4, enemies });
+    const struck = hitEnemies(enemies, [0], player.position).enemies;
+    const hit = watch({ where: walled, seconds: 1.4, enemies: struck });
+
+    expect(unhurt.fired.length).toBe(1);
+    expect(struck[0].cooldown).toBe(ENEMY.flinch);
+    expect(hit.fired.length).toBe(0);
+    expect(hit.views.some(([seen]) => !seen)).toBe(true);
+  });
+
+  it('shoots first when it is hit while winding up', () => {
+    let enemies = createEnemies(walled.level.enemies);
+
+    while (enemies[0].windup === null) {
+      enemies = run(enemies, { steps: 1, player, where: walled }).enemies;
+    }
+
+    const struck = hitEnemies(enemies, [0], player.position).enemies;
+
+    expect(struck[0].cooldown).toBe(enemies[0].cooldown);
+    expect(watch({ where: walled, seconds: 0.6, enemies: struck }).fired.length).toBe(1);
+  });
+
+  it('does not hide from a player who has come close: it backs off, facing them', () => {
+    // Fighting, with a while to go before it can shoot again.
+    const [fighting] = run(createEnemies(walled.level.enemies), {
+      steps: 30,
+      player,
+      where: walled,
+    }).enemies;
+    const waiting = [{ ...fighting, cooldown: 1.5, rethink: 0 }];
+    const close = standing(5, 0.5);
+    const [far] = run(waiting, { steps: 1, player, where: walled }).enemies;
+    const [near] = run(waiting, { steps: 1, player: close, where: walled }).enemies;
+
+    expect(fighting.mood).toBe('chase');
+    // From a player at fighting distance it makes for the wall...
+    expect(far.shelter).not.toBeNull();
+    // ...but not from one a few steps away, who would only follow it round.
+    expect(flat(near.position, close.position)).toBeLessThan(ENEMY.nearRange);
+    expect(near.shelter).toBeNull();
+  });
+});
+
+describe('the laser', () => {
+  const lone = world([], [[at(0, 0), at(1, 0)]]);
+  const player = standing(10, 0);
+  /** The player with the beam on, from their chest along `to`. */
+  const beaming = (to: Vec3): PlayerView => ({
+    ...player,
+    beam: { from: { ...player.position, y: 1.2 }, to },
+  });
+  const fromBeam = (enemy: Enemy) => Math.abs(enemy.position.z);
+
+  it('gets out of the way of a beam passing close, and holds its fire meanwhile', () => {
+    // Straight through where it stands.
+    const through = beaming({ x: -10, y: 1.2, z: 0 });
+    const calm = run(createEnemies(lone.level.enemies), { steps: 120, player, where: lone });
+    const scared = run(createEnemies(lone.level.enemies), {
+      steps: 120,
+      player: through,
+      where: lone,
+    });
+
+    expect(calm.shots.length).toBe(1);
+    expect(fromBeam(calm.enemies[0])).toBeLessThan(ENEMY.beamRoom);
+    expect(scared.shots.length).toBe(0);
+    expect(fromBeam(scared.enemies[0])).toBeGreaterThanOrEqual(ENEMY.beamRoom - 0.1);
+    expect(scared.enemies[0].mood).toBe('chase');
+  });
+
+  it('gives up a shot it was winding up', () => {
+    let enemies = createEnemies(lone.level.enemies);
+
+    while (enemies[0].windup === null) {
+      enemies = run(enemies, { steps: 1, player, where: lone }).enemies;
+    }
+
+    const through = beaming({ ...enemies[0].position, y: 1.2 });
+    const [next] = run(enemies, { steps: 1, player: through, where: lone }).enemies;
+
+    expect(next.windup).toBeNull();
+    expect(next.cooldown).toBeGreaterThan(ENEMY.flinch - 0.1);
+  });
+
+  it('pays no attention to a beam that passes further off', () => {
+    const wide = beaming({ x: -10, y: 1.2, z: 14 });
+    const calm = run(createEnemies(lone.level.enemies), { steps: 240, player, where: lone });
+    const beside = run(createEnemies(lone.level.enemies), {
+      steps: 240,
+      player: wide,
+      where: lone,
+    });
+
+    expect(beside.enemies).toEqual(calm.enemies);
+    expect(beside.shots).toEqual(calm.shots);
+  });
+
+  it('gets behind a wall from the beam when there is one near', () => {
+    const wall = block({ minX: 1.5, minZ: 1.5, maxX: 2.5, maxZ: 6 });
+    const walled = world([wall], [[at(0, 0), at(1, 0)]]);
+    const through = beaming({ x: -10, y: 1.2, z: 0 });
+    const { enemies } = run(createEnemies(walled.level.enemies), {
+      steps: 100,
+      player: through,
+      where: walled,
+    });
+
+    expect(hasLine(enemies[0].position, player.position, walled)).toBe(false);
+    expect(enemies[0].position.z).toBeGreaterThan(1.5);
   });
 });
 
