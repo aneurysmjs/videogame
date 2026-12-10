@@ -102,7 +102,7 @@ describe('SOUNDS', () => {
 
 describe('hum', () => {
   it('is low and at its own pitch while the beam is held still', () => {
-    expect(hum(0)).toEqual({ volume: HUM.volume, pan: 0, rate: 1 });
+    expect(hum(0)).toEqual({ volume: HUM.volume, rate: 1 });
   });
 
   it('gets louder and higher the faster the beam swings', () => {

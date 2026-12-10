@@ -33,8 +33,6 @@ export interface SoundCue {
 export interface LoopTone {
   /** How loud: 0 silent, 1 the recording as it is. */
   volume: number;
-  /** Where between the ears: -1 left, 0 the middle, 1 right. */
-  pan: number;
   /** How fast it is played, and so how high it sounds: 1 is the recording as it is. */
   rate: number;
 }
@@ -93,15 +91,13 @@ export const HUM = {
 
 /**
  * The hum of the player's laser while its beam swings at `swing` radians a second: the faster
- * the swing, the louder and the higher, which is the sweep you hear when it is waved about. It
- * is the player's own sound: in the middle.
+ * the swing, the louder and the higher, which is the sweep you hear when it is waved about.
  */
 export function hum(swing: number): LoopTone {
   const effort = Math.min(1, Math.max(0, swing) / HUM.fullSwing);
 
   return {
     volume: HUM.volume + HUM.swingVolume * effort,
-    pan: 0,
     rate: 1 + HUM.swingPitch * effort,
   };
 }

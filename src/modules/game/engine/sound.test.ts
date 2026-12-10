@@ -7,7 +7,7 @@ import { type LoopTone, type SoundCue, SOUNDS } from '@/modules/game/lib/sound';
 // something, a cue becomes a source with its volume and place, and dispose lets go of it all.
 
 const SHOT: SoundCue = { name: 'playerShot', volume: 0.5, pan: -0.25 };
-const HUMMING: LoopTone = { volume: 0.25, pan: 0, rate: 1 };
+const HUMMING: LoopTone = { volume: 0.25, rate: 1 };
 /** Every one-shot, and the laser's hum. */
 const RECORDINGS = Object.keys(SOUNDS).length + 1;
 
@@ -267,14 +267,13 @@ describe('createSoundPlayer', () => {
     player = createSoundPlayer(target);
     await loaded(context);
 
-    player.loop('laserHum', { volume: 0.4, pan: 0.2, rate: 1.1 });
+    player.loop('laserHum', { volume: 0.4, rate: 1.1 });
 
     expect(started).toHaveLength(1);
     expect(started[0].loop).toBe(true);
     // Eased in, not switched on: the first thing it is given is silence.
     expect(started[0].volume?.setTargetAtTime).toHaveBeenCalledTimes(1);
     expect(started[0].volume?.value).toBe(0.4);
-    expect(started[0].pan?.value).toBe(0.2);
     expect(started[0].playbackRate.value).toBe(1.1);
   });
 
@@ -286,7 +285,7 @@ describe('createSoundPlayer', () => {
 
     player.loop('laserHum', HUMMING);
     player.loop('laserHum', HUMMING);
-    player.loop('laserHum', { volume: 0.5, pan: 0, rate: 1.3 });
+    player.loop('laserHum', { volume: 0.5, rate: 1.3 });
 
     expect(started).toHaveLength(1);
     expect(started[0].volume?.value).toBe(0.5);

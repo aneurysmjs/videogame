@@ -385,7 +385,7 @@ src/modules/game/
     must never break or delay the game. Sounds asked for while suspended are dropped, not queued,
     except the one made by that first key or click.
   - **A loop is a state, said every step.** `sound.loop(name, tone | null)` (a `LoopName`, and a
-    `LoopTone`: volume, side, playing rate) starts the loop if it isn't going, eases it toward
+    `LoopTone`: volume, playing rate) starts the loop if it isn't going, eases it toward
     the tone if it is, and fades it out on `null`. The step says it every time, so nothing has
     to remember to stop it, and it starts by itself once the audio is on. Pausing calls
     `sound.hush()`, because no step runs to say stop; the first step after resuming starts it

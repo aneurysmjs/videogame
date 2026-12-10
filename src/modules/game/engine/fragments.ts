@@ -68,12 +68,6 @@ const SPREAD: readonly THREE.Vector3[] = Array.from({ length: MAX_POINTS }, (_, 
 
 const UNSCALED = new THREE.Vector3(1, 1, 1);
 
-function isIdentity(matrix: THREE.Matrix4): boolean {
-  return matrix.elements.every(
-    (value, index) => Math.abs(value - (index % 5 === 0 ? 1 : 0)) < 1e-9,
-  );
-}
-
 /**
  * A piece's shape for the physics: points on its surface and the box round them. Every corner
  * of the meshes counts once; with more than `MAX_POINTS` of them, the ones that stick out
@@ -154,20 +148,15 @@ export function sliceSolid(
   };
 
   for (const { mesh, surface } of solid.parts) {
-    const local = new THREE.Matrix4().multiplyMatrices(toFrame, mesh.matrixWorld);
-    const moved = !isIdentity(local);
+    // A copy, in the frame.
+    const source = mesh.geometry
+      .clone()
+      .applyMatrix4(new THREE.Matrix4().multiplyMatrices(toFrame, mesh.matrixWorld));
+
     // Drawn with one material, it is all surface, whatever slots its geometry came with (a
     // cylinder's ends, a box's sides). Drawn with a list, it is a piece of an earlier cut, and
     // its slots are already the two used here.
-    const whole = !Array.isArray(mesh.material);
-    // A piece of an earlier cut, still in the frame, is cut as it is. Anything else as a copy.
-    const copied = moved || whole;
-    const source = copied ? mesh.geometry.clone() : mesh.geometry;
-
-    if (moved) {
-      source.applyMatrix4(local);
-    }
-    if (whole) {
+    if (!Array.isArray(mesh.material)) {
       source.clearGroups();
     }
 
@@ -181,19 +170,17 @@ export function sliceSolid(
         continue;
       }
 
-      // The plane missed this solid: the piece is all of it, as a geometry of its own.
-      const geometry = piece === source && !copied ? piece.clone() : piece;
-
       // Two materials are drawn through the slots, so a geometry without any gets one.
-      if (geometry.groups.length === 0) {
-        const count = geometry.getIndex()?.count ?? geometry.getAttribute('position').count;
-        geometry.addGroup(0, count, SURFACE_SLOT);
+      if (piece.groups.length === 0) {
+        const count = piece.getIndex()?.count ?? piece.getAttribute('position').count;
+        piece.addGroup(0, count, SURFACE_SLOT);
       }
 
-      side.parts.push({ geometry, surface });
+      side.parts.push({ geometry: piece, surface });
     }
 
-    if (copied && front !== source && back !== source) {
+    // Where the plane missed this solid, the copy is itself the piece.
+    if (front !== source && back !== source) {
       source.dispose();
     }
   }

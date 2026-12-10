@@ -1,6 +1,7 @@
 import type { Target } from '@/modules/game/lib/enemies';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 import { rayEntersBox } from '@/modules/game/lib/ray';
+import { add, unit } from '@/modules/game/lib/vec3';
 
 /**
  * Shooting as plain data plus pure functions: aiming, firing, projectiles flying and hitting.
@@ -73,16 +74,6 @@ export const INITIAL_SHOOTING: ShootingState = {
   nextId: 1,
 };
 
-function add(a: Vec3, b: Vec3, scale = 1): Vec3 {
-  return { x: a.x + b.x * scale, y: a.y + b.y * scale, z: a.z + b.z * scale };
-}
-
-function normalize(v: Vec3): Vec3 | null {
-  const length = Math.hypot(v.x, v.y, v.z);
-
-  return length < 1e-6 ? null : { x: v.x / length, y: v.y / length, z: v.z / length };
-}
-
 /**
  * Where on a ray (unit `direction`) the first thing it hits is: a block, a target or the floor, no
  * closer than `minDistance` and no further than `SHOOTING.maxRange`.
@@ -121,7 +112,7 @@ export function aimPoint(
 
 /** The muzzle for a character standing at `feet` and shooting at `target`. */
 export function muzzleFor(feet: Vec3, target: Vec3): Vec3 {
-  const flat = normalize({ x: target.x - feet.x, y: 0, z: target.z - feet.z }) ?? {
+  const flat = unit({ x: target.x - feet.x, y: 0, z: target.z - feet.z }) ?? {
     x: 0,
     y: 0,
     z: 0,
@@ -145,7 +136,7 @@ function sweep(
   targets: readonly Target[],
   dt: number,
 ): { position: Vec3; target: number | null } | null {
-  const direction = normalize(projectile.velocity);
+  const direction = unit(projectile.velocity);
 
   if (!direction) {
     return null;
@@ -237,7 +228,7 @@ export function launch<S extends Flight>(
   shot: Shot,
   speed: number,
 ): { state: S; direction: Vec3 | null } {
-  const direction = normalize({
+  const direction = unit({
     x: shot.target.x - shot.origin.x,
     y: shot.target.y - shot.origin.y,
     z: shot.target.z - shot.origin.z,

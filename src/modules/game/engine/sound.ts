@@ -23,7 +23,7 @@ export interface SoundPlayer {
   /**
    * Keep a loop sounding like `tone` from now on, or stop it with `null`. Meant to be said every
    * physics step for as long as the thing lasts: it starts the loop if it isn't going, and
-   * otherwise only eases it toward the new volume, side and pitch.
+   * otherwise only eases it toward the new volume and pitch.
    */
   loop(name: LoopName, tone: LoopTone | null): void;
   /** Stop every loop (the game is paused). The next `loop` starts it again. */
@@ -60,17 +60,16 @@ const LATE = 0.25;
 const LOOP = {
   /** Coming in, slowly enough for the sound of switching on to hand over to it. */
   start: 0.12,
-  /** Changes of volume, side and pitch after that. */
+  /** Changes of volume and pitch after that. */
   follow: 0.06,
   /** Going out. Short, but not a click. */
   stop: 0.03,
 } as const;
 
-/** A loop that is playing: its source and the nodes it goes through. */
+/** A loop that is playing: its source and its volume. Loops play in the middle. */
 interface Voice {
   source: AudioBufferSourceNode;
   gain: GainNode;
-  panner: StereoPannerNode;
 }
 
 /**
@@ -171,23 +170,20 @@ export function createSoundPlayer(
     const gain = context.createGain();
     // From silence: it is eased up to its volume by whoever started it.
     gain.gain.value = 0;
-    const panner = context.createStereoPanner();
 
     source.connect(gain);
-    gain.connect(panner);
-    panner.connect(output);
+    gain.connect(output);
     source.addEventListener(
       'ended',
       () => {
         source.disconnect();
         gain.disconnect();
-        panner.disconnect();
       },
       { once: true },
     );
     source.start();
 
-    const voice = { source, gain, panner };
+    const voice = { source, gain };
     voices.set(name, voice);
 
     return voice;
@@ -254,7 +250,6 @@ export function createSoundPlayer(
       const ease = playing ? LOOP.follow : LOOP.start;
       const now = context.currentTime;
       voice.gain.gain.setTargetAtTime(tone.volume, now, ease);
-      voice.panner.pan.setTargetAtTime(tone.pan, now, LOOP.follow);
       voice.source.playbackRate.setTargetAtTime(tone.rate, now, LOOP.follow);
     },
 
