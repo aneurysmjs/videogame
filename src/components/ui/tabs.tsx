@@ -6,6 +6,8 @@ function Tabs({ className, orientation = 'horizontal', ...props }: TabsPrimitive
   return (
     <TabsPrimitive.Root
       data-slot="tabs"
+      // Passed on, not only shown: Base UI sets the list's aria-orientation and arrow keys by it.
+      orientation={orientation}
       data-orientation={orientation}
       className={cn('group/tabs flex gap-2 data-horizontal:flex-col', className)}
       {...props}

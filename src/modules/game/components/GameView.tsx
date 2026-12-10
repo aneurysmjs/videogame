@@ -18,6 +18,7 @@ import { HealthBar } from '@/modules/game/components/HealthBar';
 import { PauseMenu } from '@/modules/game/components/PauseMenu';
 import { Scoreboard } from '@/modules/game/components/Scoreboard';
 import type { Game } from '@/modules/game/engine/createGame';
+import { loadEditorWidth, saveEditorWidth } from '@/modules/game/infra/editorWidth.storage';
 import { saveTuning } from '@/modules/game/infra/tuning.storage';
 import { INITIAL_HUD, reportHealth } from '@/modules/game/lib/hud';
 import { level } from '@/modules/game/lib/level';
@@ -50,6 +51,8 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
   const [focused, setFocused] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
+  /** As wide as the admin last left it (the route never prerenders, so the window is there). */
+  const [editorWidth, setEditorWidth] = useState(() => loadEditorWidth(window.innerWidth));
   const editorId = useId();
   const [exited, setExited] = useState(false);
   /** Bumped to throw the game away and start a new one. */
@@ -236,8 +239,13 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
           id={editorId}
           initialTuning={tuning}
           onTuningChange={applyTuning}
+          width={editorWidth}
+          onWidthChange={(width) => {
+            setEditorWidth(width);
+            saveEditorWidth(width);
+          }}
           onClose={() => setEditorOpen(false)}
-          className="w-80 shrink-0"
+          className="shrink-0"
         />
       )}
     </div>

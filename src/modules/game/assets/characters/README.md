@@ -1,0 +1,77 @@
+# The main character's model
+
+Put the character's model here, as **`player.glb`**. The game finds it at the next reload (or the
+next `pnpm build`). Without it, you play as the white capsule.
+
+```
+src/modules/game/assets/characters/
+  player.glb        the rigged model, with its walk (required)
+  player-idle.glb   an idle animation of the same rig (optional, but she stands better with it)
+  player-jump.glb   a jump of the same rig (optional: without it she holds her stride in the air)
+```
+
+Any other `player-<name>.glb` (or `player.<name>.glb`) adds an animation named `<name>`.
+
+## From Meshy.ai
+
+1. Rig the character in Meshy (Animate), and add a **walking** animation. Add an **idle** as well
+   if you can: without one, she stops by holding her walk still, mid-stride.
+2. Download as **GLB** (not FBX or USDZ), with the skin. Keep textures at 2K or less: the file is
+   downloaded every time the game starts.
+3. Rename the file with the walk to `player.glb` and put it here.
+4. If Meshy gives you each animation in a file of its own, add them as `player-idle.glb` and
+   `player-jump.glb`. From such a file only the animation is used: its copy of the mesh is
+   ignored, but still downloaded (see below).
+
+The game works out the rest:
+
+- **Size and place**: the model is scaled to the editor's _Height_ (1.8 m to start), with its feet on
+  the floor and centred over the player, whatever units it was exported in.
+- **Which animation is which**, by name, plainest first:
+
+  | Part          | Plainest name   | Else, any name with |
+  | ------------- | --------------- | ------------------- |
+  | walk          | `Walking`       | walk (not backward) |
+  | run           | `Running`       | run, jog, sprint    |
+  | walk backward | `Walk_Backward` | walk and back       |
+  | idle          | `Idle`          | idle, breath        |
+  | jump          | `Jump`          | jump, leap          |
+  | death         | `Dead`          | dead, death, dying  |
+
+  So in a file with `Walking`, `Groovy_Walk` and `Walk_Backward`, the walk is `Walking`. Any
+  part can be missing: no run, she walks faster; no walk backward, she walks; no death, she
+  squashes into the floor and fades. Other clips (dances, `Hit_Reaction`…) are kept in the file
+  but not played yet. A file
+  `player-<name>.glb` gives its animation the name `<name>`.
+
+- **Moving**: she walks below the editor's _Runs from_ speed and runs from it; moving away from
+  where she faces (S) she walks backward. Each clip is sped up or slowed down to her speed, and
+  blends into the next, and into the idle when she stops.
+- **Going down** plays the death clip once and holds its last pose until she respawns.
+- **Jumping** follows the game's jump, not the clip's clock. The clip's crouch before takeoff is
+  skipped (the jump leaves at once), its time in the air is stretched over hers (top of the clip
+  at the top of the jump), and its hips are kept from rising, since the game lifts her already.
+  On landing she crouches and stands if still, or walks straight on if moving. Takeoff and
+  landing are found from the clip's hips, so another jump clip works as it is.
+
+## One file with every animation (best)
+
+Meshy puts the whole character (mesh and textures, about 14 MB) in every file it downloads, so
+one file per animation means the mesh is downloaded once per animation. Download them together
+instead: in Animate, add every motion you want, then **Download → Format: GLB → Animation: All
+Added**, and save that as `player.glb` (with no `player-*.glb` beside it). Fourteen animations
+come to about 15 MB.
+
+## Tuning it (editor → Character tab)
+
+- **Run speed**: 6 m/s to start, which is a run. A walk looks right nearer 2 to 3.5 m/s, or use a
+  running animation from Meshy for the walk.
+- **Runs from**: the speed at which she switches from walking to running. Above Run speed, she
+  never runs.
+- **Walk stride**, **Run stride**, **Back stride**: one per clip. If her feet skate forward over
+  the ground, lower it. If they shuffle in place, raise it.
+- **Turn the model**: if she walks sideways or backward, turn her by 90° steps.
+- **Height**: only how tall she looks. What can hit her stays the same (1.8 m).
+
+If the model doesn't show, look at the browser console: a file that fails to load (one compressed
+with Draco, for example) is reported there, and the game carries on with the capsule.

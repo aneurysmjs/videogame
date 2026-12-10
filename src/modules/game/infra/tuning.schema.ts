@@ -29,6 +29,7 @@ function groupSchema<F extends TuningField>(fields: readonly F[]) {
 }
 
 export const tuningSchema = z.object({
+  character: groupSchema(TUNING_FIELDS.character),
   drones: groupSchema(TUNING_FIELDS.drones),
   enemies: groupSchema(TUNING_FIELDS.enemies),
 }) satisfies z.ZodType<Tuning>;
@@ -62,5 +63,5 @@ export function parseSavedTuning(raw: string | undefined): Tuning {
     ) as unknown as Tuning[G];
   };
 
-  return { drones: group('drones'), enemies: group('enemies') };
+  return { character: group('character'), drones: group('drones'), enemies: group('enemies') };
 }

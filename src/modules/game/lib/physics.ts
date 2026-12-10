@@ -1,3 +1,4 @@
+import { CHARACTER_TUNING } from '@/modules/game/lib/character';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 
 /**
@@ -8,9 +9,8 @@ import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 /** The player's collider. `position` is the center of its feet, so `y` is the height it stands at. */
 export const PLAYER_SIZE = { width: 0.8, height: 1.8 } as const;
 
+/** How the player moves. Run speed is not here: it is the editor's (`CharacterTuning.speed`). */
 export const MOVEMENT = {
-  /** Horizontal speed, units per second. */
-  speed: 6,
   /**
    * How fast horizontal velocity reaches what the keys ask for, units/s². On the ground it takes
    * about a tenth of a second: snappy, but not robotic. In the air it is a third of that, so a jump
@@ -97,7 +97,12 @@ function clamp(value: number, min: number, max: number): number {
  */
 export function stepPlayer(
   state: PlayerState,
-  { input, level, dt }: { input: MoveInput; level: Colliders; dt: number },
+  {
+    input,
+    level,
+    dt,
+    speed = CHARACTER_TUNING.speed,
+  }: { input: MoveInput; level: Colliders; dt: number; speed?: number },
 ): PlayerState {
   const position = { ...state.position };
   const velocity = { ...state.velocity };
@@ -110,8 +115,8 @@ export function stepPlayer(
 
   // Accelerate toward the target velocity, by at most `acceleration · dt` this step.
   const acceleration = state.grounded ? MOVEMENT.groundAcceleration : MOVEMENT.airAcceleration;
-  const gapX = dirX * MOVEMENT.speed - velocity.x;
-  const gapZ = dirZ * MOVEMENT.speed - velocity.z;
+  const gapX = dirX * speed - velocity.x;
+  const gapZ = dirZ * speed - velocity.z;
   const gap = Math.hypot(gapX, gapZ);
   const change = Math.min(1, (acceleration * dt) / (gap || 1));
   velocity.x += gapX * change;

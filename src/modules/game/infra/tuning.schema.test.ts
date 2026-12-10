@@ -8,7 +8,7 @@ describe('tuningSchema', () => {
   });
 
   it('has a slider for every setting, each default inside its range and on its step', () => {
-    for (const group of ['drones', 'enemies'] as const) {
+    for (const group of ['character', 'drones', 'enemies'] as const) {
       const defaults = DEFAULT_TUNING[group] as unknown as Record<string, number>;
       const keys = TUNING_FIELDS[group].map((field) => field.key);
       const offRange = TUNING_FIELDS[group]
@@ -70,6 +70,7 @@ describe('parseSavedTuning', () => {
 
   it('gives back a saved tuning as it was', () => {
     const tuning = {
+      character: { ...DEFAULT_TUNING.character, speed: 3.5, turn: 180 },
       drones: { ...DEFAULT_TUNING.drones, count: 9, orbitSpeed: 2.5 },
       enemies: { ...DEFAULT_TUNING.enemies, boltDamage: 25 },
     };
@@ -109,6 +110,8 @@ describe('parseSavedTuning', () => {
     );
 
     expect(tuning.drones).toEqual({ ...DEFAULT_TUNING.drones, count: 6 });
+    // Saved before the character had settings at all.
+    expect(tuning.character).toEqual(DEFAULT_TUNING.character);
     expect(tuningSchema.safeParse(tuning).success).toBe(true);
   });
 });

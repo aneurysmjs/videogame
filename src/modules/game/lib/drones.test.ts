@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CHARACTER_TUNING } from '@/modules/game/lib/character';
 import {
   createDrones,
   DRONE,
@@ -14,7 +15,7 @@ import {
 } from '@/modules/game/lib/drones';
 import { enemyBox, type Target } from '@/modules/game/lib/enemies';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
-import { MOVEMENT, playerBox } from '@/modules/game/lib/physics';
+import { playerBox } from '@/modules/game/lib/physics';
 import { EMPTY_FLIGHT, launch, type Shot, stepFlight } from '@/modules/game/lib/shooting';
 
 const DT = 1 / 60;
@@ -151,7 +152,7 @@ describe('flying round the owner', () => {
   });
 
   it('keeps up with an owner running at full speed', () => {
-    const running = (step: number) => owner(-20 + step * MOVEMENT.speed * DT, 0);
+    const running = (step: number) => owner(-20 + step * CHARACTER_TUNING.speed * DT, 0);
     const { history } = run(createDrones(at(-20, 0)), { steps: 6 * SECOND, who: running });
 
     for (const [step, drones] of history.entries()) {

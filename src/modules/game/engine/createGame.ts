@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  createCharacter,
+  createCharacterView,
   setCharacterCondition,
   setCharacterOpacity,
 } from '@/modules/game/engine/character';
@@ -19,6 +19,7 @@ import { createMouseLook } from '@/modules/game/engine/mouseLook';
 import { createShotView, type ShotStyle } from '@/modules/game/engine/shots';
 import { createSoundPlayer } from '@/modules/game/engine/sound';
 import { createWorld } from '@/modules/game/engine/world';
+import { PLAYER_MODEL, type PlayerModel } from '@/modules/game/infra/playerModel';
 import {
   approachDistance,
   characterOpacity,
@@ -142,7 +143,7 @@ const PLAYER_COLLAPSE = 0.6;
 const PLAYER_TARGET = 0;
 
 export interface Game {
-  /** Change how drones and enemies behave. Takes effect from the next physics step. */
+  /** Change how the character, drones and enemies behave. Takes effect from the next step. */
   setTuning(tuning: Tuning): void;
   /**
    * Freeze the game (a menu is open) or carry on. While paused nothing moves and no time passes:
@@ -163,7 +164,8 @@ export interface GameEvents {
 /**
  * Start the game inside `container`: the canvas is appended to it, and keyboard and mouse input
  * are read from it. `level` is what is played, `events` how the game reports to the page, and
- * `tuning` how drones and enemies behave at the start. Browser-only (WebGL). Throws if WebGL is
+ * `tuning` how the character, drones and enemies behave at the start, and `playerModel` what the
+ * player is drawn as (the capsule with `null`). Browser-only (WebGL). Throws if WebGL is
  * unavailable. Everything it creates is released by `dispose()`, which the React side must call
  * on unmount.
  */
@@ -173,7 +175,8 @@ export function createGame(
     level,
     events = {},
     tuning: initialTuning = DEFAULT_TUNING,
-  }: { level: Level; events?: GameEvents; tuning?: Tuning },
+    playerModel = PLAYER_MODEL,
+  }: { level: Level; events?: GameEvents; tuning?: Tuning; playerModel?: PlayerModel | null },
 ): Game {
   let tuning = initialTuning;
   let paused = false;
@@ -189,7 +192,8 @@ export function createGame(
   scene.fog = new THREE.Fog('#9ccbea', 30, 70);
   scene.add(createWorld(level));
 
-  const character = createCharacter();
+  const characterView = createCharacterView(playerModel);
+  const character = characterView.root;
   scene.add(character);
 
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
@@ -525,6 +529,7 @@ export function createGame(
         input: controlled.move,
         level: { halfExtent: level.halfExtent, blocks: [...level.blocks, ...targets] },
         dt: STEP,
+        speed: tuning.character.speed,
       });
       if (jumped(standing, player)) {
         sound.play(hear('jump', null, ears));
@@ -686,9 +691,14 @@ export function createGame(
 
     mouse.tick(frameTime);
     placeCharacter(accumulator / STEP, frameTime);
+    characterView.sync({ player, alive: isAlive(vitals), frameTime, tuning: tuning.character });
     placeCamera(frameTime, respawned);
     respawned = false;
-    const collapse = vitals.downFor === null ? 0 : Math.min(1, vitals.downFor / PLAYER_COLLAPSE);
+    // Down, the model's death clip shows it; without one, the body squashes and fades.
+    const collapse =
+      vitals.downFor === null || characterView.hasDeath()
+        ? 0
+        : Math.min(1, vitals.downFor / PLAYER_COLLAPSE);
     setCharacterCondition(character, vitals.hurt / VITALS.hurtFlash, collapse);
     if (collapse > 0) {
       setCharacterOpacity(character, Math.min(characterOpacity(cameraDistance), 1 - collapse));
@@ -748,6 +758,7 @@ export function createGame(
     dispose() {
       renderer.setAnimationLoop(null);
       resizeObserver.disconnect();
+      characterView.dispose();
       input.dispose();
       mouse.dispose();
       sound.dispose();

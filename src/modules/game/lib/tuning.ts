@@ -1,3 +1,4 @@
+import { CHARACTER_TUNING, type CharacterTuning } from '@/modules/game/lib/character';
 import { DRONE_TUNING, type DroneTuning } from '@/modules/game/lib/drones';
 import { ENEMY_TUNING, type EnemyTuning } from '@/modules/game/lib/enemies';
 
@@ -9,11 +10,16 @@ import { ENEMY_TUNING, type EnemyTuning } from '@/modules/game/lib/enemies';
  */
 
 export interface Tuning {
+  character: CharacterTuning;
   drones: DroneTuning;
   enemies: EnemyTuning;
 }
 
-export const DEFAULT_TUNING: Tuning = { drones: DRONE_TUNING, enemies: ENEMY_TUNING };
+export const DEFAULT_TUNING: Tuning = {
+  character: CHARACTER_TUNING,
+  drones: DRONE_TUNING,
+  enemies: ENEMY_TUNING,
+};
 
 export type TuningGroup = keyof Tuning;
 
@@ -32,7 +38,76 @@ export interface TuningField<K extends string = string> {
 
 type Fields<T> = { [K in keyof T & string]: TuningField<K> }[keyof T & string][];
 
-export const TUNING_FIELDS: { drones: Fields<DroneTuning>; enemies: Fields<EnemyTuning> } = {
+export const TUNING_FIELDS: {
+  character: Fields<CharacterTuning>;
+  drones: Fields<DroneTuning>;
+  enemies: Fields<EnemyTuning>;
+} = {
+  character: [
+    {
+      key: 'speed',
+      label: 'Run speed',
+      hint: 'How fast you move. Lower it to suit a walking animation.',
+      min: 2,
+      max: 12,
+      step: 0.5,
+      unit: 'm/s',
+    },
+    {
+      key: 'runFrom',
+      label: 'Runs from',
+      hint: 'Moving at least this fast she runs; slower, she walks. Above your run speed, she only walks.',
+      min: 1,
+      max: 12,
+      step: 0.5,
+      unit: 'm/s',
+    },
+    {
+      key: 'height',
+      label: 'Height',
+      hint: 'How tall the model is drawn. What can hit you stays the same.',
+      min: 1.2,
+      max: 2.6,
+      step: 0.05,
+      unit: 'm',
+    },
+    {
+      key: 'stride',
+      label: 'Walk stride',
+      hint: 'Ground one loop of the walk covers. Lower it if the feet skate forward, raise it if they shuffle.',
+      min: 0.5,
+      max: 6,
+      step: 0.1,
+      unit: 'm',
+    },
+    {
+      key: 'runStride',
+      label: 'Run stride',
+      hint: 'The same for the run.',
+      min: 0.5,
+      max: 6,
+      step: 0.1,
+      unit: 'm',
+    },
+    {
+      key: 'backStride',
+      label: 'Back stride',
+      hint: 'The same for walking backward (S).',
+      min: 0.5,
+      max: 6,
+      step: 0.1,
+      unit: 'm',
+    },
+    {
+      key: 'turn',
+      label: 'Turn the model',
+      hint: 'For a model that faces sideways or backward when you walk.',
+      min: 0,
+      max: 270,
+      step: 90,
+      unit: '°',
+    },
+  ],
   drones: [
     {
       key: 'count',
@@ -120,7 +195,7 @@ export const TUNING_FIELDS: { drones: Fields<DroneTuning>; enemies: Fields<Enemy
     {
       key: 'chaseSpeed',
       label: 'Chase speed',
-      hint: 'Running to fight or search. You run at 6: above that, you can’t get away.',
+      hint: 'Running to fight or search. Faster than your run speed, and you can’t get away.',
       min: 0.5,
       max: 8,
       step: 0.1,

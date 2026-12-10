@@ -172,10 +172,15 @@ src/modules/game/
     sound.ts    # hear(): how loud and on which side a sound is for the player; per-sound volumes;
                 #   hum(): the laser's loop, louder and higher as the beam swings
     tuning.ts   # what the editor can change (Tuning, DEFAULT_TUNING) and its slider table
+    editorWidth.ts # the editor sidebar's width limits (EDITOR_WIDTH, clampEditorWidth)
+    character.ts # the main character's tuning (speed, height, strides, turn); gaitOf(): walk,
+                #   run, back up, stand or jump, and how fast to play it; the jump's timing
   engine/       # three.js + DOM, no React
     createGame.ts  # renderer, scene, fixed-timestep loop, follow camera; returns { dispose }
     world.ts       # draws a Level
-    character.ts   # the player's mesh
+    character.ts   # createCharacterView: the player's model (a .glb) and its walk/idle, or the
+                   #   capsule stand-in; fitModel sizes and places a loaded model
+    modelPreview.ts # createModelPreview: the model on its own, turning, for the editor
     input.ts       # createKeyboardInput: DOM key events → lib/keyboard
     mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger)
     shots.ts       # createShotView: draws projectiles (tracers) and impacts
@@ -189,11 +194,16 @@ src/modules/game/
   assets/
     sounds/        # the recordings (.wav), with a README saying where each came from, and
                    #   the laser's sounds, made by scripts/make-laser-sounds.mjs
+    characters/    # player.glb (the main character, from Meshy.ai) and its animations in files
+                   #   of their own (player-idle.glb, player-jump.glb); README: how to export
   infra/
+    playerModel.ts # PLAYER_MODEL: finds the character's .glb files (a glob, so none is fine)
     tuning.schema.ts # zod schema for a Tuning, built from the slider table; parseSavedTuning
     tuning.storage.ts # loadTuning / saveTuning: the editor's settings in localStorage
+    editorWidth.storage.ts # loadEditorWidth / saveEditorWidth: how wide the admin left it
   components/   # React: GameView mounts the engine; HealthBar, Scoreboard, DamageFlash,
-                #   ControlsHint are HUD; EditorSidebar + TuningPanel are the editor,
+                #   ControlsHint are HUD; EditorSidebar + TuningPanel (+ ResizeHandle, its
+                #   draggable edge) are the editor, ModelPreview shows the model in it,
                 #   EditorToolbar opens it and the menu; PauseMenu is the Esc menu
 ```
 
@@ -402,9 +412,49 @@ src/modules/game/
     there. They are meant to recall the hum of a film's energy sword without being it: never
     replace them with a clip taken from a film or a game, whatever license the upload claims.
   - There is no mute or volume control yet (`SOUND.master` is the overall level).
-- **Tuning** (`lib/tuning.ts`): what the editor can change while the game runs, `DroneTuning`
-  (`lib/drones.ts`, defaults `DRONE_TUNING`) and `EnemyTuning` (`lib/enemies.ts`, defaults
-  `ENEMY_TUNING`). Those values live **only** there, not in `DRONE`/`ENEMY`, which keep what
+- **The character's model** (`engine/character.ts`, files in `assets/characters/`): the player
+  is drawn with `player.glb` when there is one (a rigged model, as Meshy.ai exports it), and as
+  the capsule while it loads, without one, or if it fails to load (reported in the console).
+  - **Found, not imported**: `infra/playerModel.ts` globs `player*.glb`, so the game builds and
+    runs with no model, and anyone without the file plays as the capsule. `createGame` takes
+    `playerModel` (defaults to `PLAYER_MODEL`), so a test page can pass its own.
+  - **Fitted on load** (`fitModel`): scaled to `CharacterTuning.height`, feet on the floor,
+    centred over the collider, whatever units it came in; materials made `transparent` at once
+    so fading never recompiles; skinned meshes never frustum-culled. The model only looks the
+    part: the collider is still `PLAYER_SIZE`.
+  - **Clips by name** (`CLIP_NAMES`, `pickClip`): plainest name first, so in a Meshy "All
+    Added" file (Running, Walking, Groovy_Walk, Hip_Hop_Dance_3…) the walk is `Walking`; then
+    looser ones; the parts are walk, run, back (walk backward), idle, jump and death. A missing
+    one is covered: the walk plays a missing run or back, the run a missing walk. `player-<name>.glb` (or
+    `player.<name>.glb`) adds its first clip under `<name>`, for an exporter that gives one file
+    per animation (Meshy can, each with a full copy of the mesh: ~14 MB a file; its "All
+    Added" download is one file with every clip, which is what `player.glb` is now). Those clips
+    are cached between games; the files' meshes are thrown away.
+  - **Walk, run, back up, stand or jump** is `gaitOf` (`lib/character.ts`, pure): on the ground
+    `moving` is `back` when moving away from `facing` (S), else `run` from `runFrom`, else
+    `walk`, each at `speed / its stride × its clip length` so the feet keep pace; stand while
+    still or down; in the air, `air` (0 leaving the ground, 0.5 at the top, 1 back down) read from the
+    vertical speed against `MOVEMENT.jumpSpeed`. The view eases the rate and blends the clips
+    (`easeToward`): one ground clip at a time (idle, walk, run, back), under the jump, under the
+    death. With no idle clip, standing is the walk held still; with no jump clip, the air holds
+    the stride.
+  - **Going down plays the death clip** once (`LoopOnce`, held at its end) until the respawn.
+    `CharacterView.hasDeath()` tells `createGame` not to squash and fade the body as it does
+    for a model without one (and the capsule).
+  - **The jump clip follows the physics, not its own clock**: `jumpPhases` finds its takeoff
+    and landing from the hips' height (after the crouch, back down to standing), `jumpTime`
+    holds it between them as far through as `air` says (its crouch before takeoff is never
+    shown: the physics jumps at once), then plays the landing; `jumpShows` keeps it up through
+    the landing standing still, and lets the walk take over at once landing on the move.
+    `fitModel` caps the clip's hips at standing height (a copy: clips are shared between
+    games), since the physics does the lifting; its crouches stay. Animation runs in the
+    render path on the frame time, so it stops while paused.
+  - `CharacterView.dispose()` releases the model, its textures and skeletons; a model that
+    finishes loading after the game was disposed is released at once.
+- **Tuning** (`lib/tuning.ts`): what the editor can change while the game runs, `CharacterTuning`
+  (`lib/character.ts`, defaults `CHARACTER_TUNING`; `stepPlayer` takes its `speed`),
+  `DroneTuning` (`lib/drones.ts`, defaults `DRONE_TUNING`) and `EnemyTuning` (`lib/enemies.ts`,
+  defaults `ENEMY_TUNING`). Those values live **only** there, not in `DRONE`/`ENEMY`, which keep what
   stays fixed. The step functions read them from what they are given (`stepDrones(drones, { …, tuning })`,
   `EnemyWorld.tuning`), so a change applies on the next step.
   - **To make a value tunable**: move it into the tuning interface and its defaults, read it from
@@ -419,9 +469,22 @@ src/modules/game/
     route are spread evenly round it (`resizeDrones`, which also adds new ones over the player's
     head). A test checks that up to 12 never touch.
 - **Editor** (`components/EditorSidebar.tsx`): a sidebar on the right with the game's settings,
-  one tab per `TuningGroup` (drones, enemies), **for the admin only** (`canEdit`, see Auth). The
+  one tab per `TuningGroup` (character, drones, enemies), **for the admin only** (`canEdit`, see Auth). The
   toolbar at the top centre (`EditorToolbar`) opens and closes it (it starts closed); other
   players see just its Menu button.
+  - **Sections one after another** in one scroll (no tabs: they took the narrow sidebar's
+    width), each a `region` named by its heading, whose header stays in view (`sticky`) while
+    its settings scroll under it. Headers are `bg-muted`, lighter than the sidebar so sections
+    stand apart, and opaque, so nothing scrolling under them shows through.
+  - **Reset buttons**: every setting has one at the right of its row (`TuningPanel`), and every
+    section one in its header (all its settings). Each says what it resets in its tooltip and is
+    disabled, and greyed, while there is nothing to reset.
+  - **Resizable like an editor's panel**: `ResizeHandle` is its left edge (a focusable window
+    splitter, `role="separator"`): drag it, or ← / → in `EDITOR_WIDTH.step`s, double-click for
+    the initial width. Widths are clamped by `clampEditorWidth` (`lib/editorWidth.ts`: limits,
+    and `gameRoom` left for the game); CSS also caps it at `100vw - 320px` for a window shrunk
+    later. `GameView` holds the width and keeps it in localStorage (`editor-width`,
+    `infra/editorWidth.storage.ts`), like the tuning.
   - **Beside the game, not over it**: `GameView` is a row, the game area (`flex-1`) and the
     sidebar, so the canvas narrows (its `ResizeObserver` follows) and the camera's "middle of
     the game area" stays the middle of what is visible.
@@ -429,8 +492,15 @@ src/modules/game/
     change goes to `Game.setTuning` as the slider moves, so you watch the change happen. The
     game keeps running while you edit. `GameView` keeps the latest tuning, so Restart, Play
     again and reopening the sidebar all start with it.
-  - **A new group of settings is a new tab**: a group in `Tuning` with its `TUNING_FIELDS` rows
-    (see Tuning), and an entry in the sidebar's `GROUPS` (title, line, icon).
+  - **A new group of settings is a new section**: a group in `Tuning` with its `TUNING_FIELDS`
+    rows (see Tuning), and an entry in the sidebar's `GROUPS` (title, line, icon).
+  - **The Character section shows the model** (`ModelPreview`, when there is a `player.glb`):
+    `engine/modelPreview.ts` (loaded with `import()`, like the game) draws it in a WebGL
+    context of its own, through the same `loadModel` / `fitModel` as the game, turned by the
+    "Turn the model" setting. It turns by itself until dragged (`OrbitControls`, no zoom or pan,
+    so the wheel still scrolls the sidebar), and the Animation list plays any clip in the file
+    (`clipLabel` names them). It draws only while on screen (`IntersectionObserver`), and
+    `dispose()` releases it all, the GL context included, when the sidebar closes.
 - **Saved tuning**: the editor's settings survive a reload in localStorage (`game-tuning`,
   `infra/tuning.storage.ts`). The `/` route (`ssr: false`) loads them (`loadTuning`) and `Home`
   passes them to the admin's `GameView` as `savedTuning`; every change is saved as it is applied (`saveTuning`, a
@@ -460,6 +530,9 @@ src/modules/game/
   the `cn` helper from `@/lib/utils` for class merging.
 - `base-vega` is built on **Base UI**, not Radix: compose with the `render` prop
   (`<DropdownMenuTrigger render={<Button />} />`), not `asChild`.
+- The generated `Tabs` only displayed `orientation` and didn't pass it to Base UI (vertical
+  tabs then had left/right arrow keys and no `aria-orientation`); `ui/tabs.tsx` now passes it.
+  Keep that if the component is regenerated.
 - **Check what `shadcn add` writes.** It has generated `import { cn } from "cn"` and installed an
   unrelated npm package called `cn`: point the import at `@/lib/utils` and `pnpm remove cn`. It
   also stops to ask before overwriting an existing file (answer no), which can skip the rest of

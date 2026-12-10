@@ -1,9 +1,12 @@
+import { RotateCcwIcon } from 'lucide-react';
 import { type FC, useId } from 'react';
 import { type Control, Controller, type Path } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldTitle } from '@/components/ui/field';
 import { Slider } from '@/components/ui/slider';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
+  DEFAULT_TUNING,
   formatSetting,
   type Tuning,
   type TuningField,
@@ -14,14 +17,15 @@ import {
 interface TuningPanelProps {
   group: TuningGroup;
   control: Control<Tuning>;
-  onReset: () => void;
 }
 
-const Setting: FC<{ name: Path<Tuning>; field: TuningField; control: Control<Tuning> }> = ({
-  name,
-  field,
-  control,
-}) => {
+const Setting: FC<{
+  name: Path<Tuning>;
+  field: TuningField;
+  /** What the reset button puts back. */
+  defaultValue: number;
+  control: Control<Tuning>;
+}> = ({ name, field, defaultValue, control }) => {
   const labelId = useId();
 
   return (
@@ -33,11 +37,32 @@ const Setting: FC<{ name: Path<Tuning>; field: TuningField; control: Control<Tun
 
         return (
           <Field data-invalid={fieldState.invalid || undefined} className="gap-2">
-            <div className="flex items-baseline justify-between gap-3">
+            <div className="flex items-center justify-between gap-2">
               <FieldTitle id={labelId}>{field.label}</FieldTitle>
-              <span aria-hidden className="text-sm font-medium tabular-nums">
-                {formatSetting(field, value)}
-              </span>
+              <div className="flex items-center gap-1">
+                <span aria-hidden className="text-sm font-medium tabular-nums">
+                  {formatSetting(field, value)}
+                </span>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        // Plainly out of play when there is nothing to reset, not just a little fainter.
+                        className="disabled:text-muted-foreground"
+                        aria-label={`Reset ${field.label} to ${formatSetting(field, defaultValue)}`}
+                        // Already there: nothing to reset.
+                        disabled={value === defaultValue}
+                        onClick={() => input.onChange(defaultValue)}
+                      />
+                    }
+                  >
+                    <RotateCcwIcon />
+                  </TooltipTrigger>
+                  <TooltipContent>Reset to {formatSetting(field, defaultValue)}</TooltipContent>
+                </Tooltip>
+              </div>
             </div>
             <Slider
               aria-labelledby={labelId}
@@ -57,21 +82,17 @@ const Setting: FC<{ name: Path<Tuning>; field: TuningField; control: Control<Tun
   );
 };
 
-/** The sliders for one group of settings (the drones, or the enemies), and a way back to the defaults. */
-export const TuningPanel: FC<TuningPanelProps> = ({ group, control, onReset }) => (
-  <div className="flex flex-col gap-4">
-    <FieldGroup className="gap-5">
-      {TUNING_FIELDS[group].map((field) => (
-        <Setting
-          key={field.key}
-          name={`${group}.${field.key}` as Path<Tuning>}
-          field={field}
-          control={control}
-        />
-      ))}
-    </FieldGroup>
-    <Button variant="outline" size="sm" onClick={onReset} className="self-start">
-      Reset to defaults
-    </Button>
-  </div>
+/** The sliders for one group of settings (the character, the drones…), each with its own reset. */
+export const TuningPanel: FC<TuningPanelProps> = ({ group, control }) => (
+  <FieldGroup className="gap-5">
+    {TUNING_FIELDS[group].map((field: TuningField) => (
+      <Setting
+        key={field.key}
+        name={`${group}.${field.key}` as Path<Tuning>}
+        field={field}
+        defaultValue={(DEFAULT_TUNING[group] as unknown as Record<string, number>)[field.key]}
+        control={control}
+      />
+    ))}
+  </FieldGroup>
 );

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CHARACTER_TUNING } from '@/modules/game/lib/character';
 import type { Level } from '@/modules/game/lib/level';
 import {
   createPlayerState,
@@ -38,13 +39,13 @@ describe('stepPlayer', () => {
 
     const early = run(start, { input: right, level: emptyLevel, steps: 3 });
     expect(early.velocity.x).toBeGreaterThan(0);
-    expect(early.velocity.x).toBeLessThan(MOVEMENT.speed);
+    expect(early.velocity.x).toBeLessThan(CHARACTER_TUNING.speed);
 
     const later = run(start, { input: right, level: emptyLevel, steps: 10 });
-    expect(later.velocity.x).toBeCloseTo(MOVEMENT.speed);
+    expect(later.velocity.x).toBeCloseTo(CHARACTER_TUNING.speed);
 
     const second = run(start, { input: right, level: emptyLevel, steps: 60 });
-    expect(second.position.x).toBeGreaterThan(MOVEMENT.speed * 0.9);
+    expect(second.position.x).toBeGreaterThan(CHARACTER_TUNING.speed * 0.9);
     expect(second.position.z).toBe(0);
     expect(second.grounded).toBe(true);
   });
@@ -65,7 +66,7 @@ describe('stepPlayer', () => {
     const start = createPlayerState({ x: 0, y: 0, z: 0 });
     const after = run(start, { input: { x: 1, z: -1, jump: false }, level: emptyLevel, steps: 60 });
 
-    expect(Math.hypot(after.velocity.x, after.velocity.z)).toBeCloseTo(MOVEMENT.speed, 5);
+    expect(Math.hypot(after.velocity.x, after.velocity.z)).toBeCloseTo(CHARACTER_TUNING.speed, 5);
   });
 
   it('keeps its momentum in the air: steering is weaker than on the ground', () => {
@@ -84,7 +85,7 @@ describe('stepPlayer', () => {
 
     expect(airborneStop.grounded).toBe(false);
     expect(airborneStop.velocity.x).toBeGreaterThan(groundStop.velocity.x);
-    expect(airborneStop.velocity.x).toBeGreaterThan(MOVEMENT.speed / 2);
+    expect(airborneStop.velocity.x).toBeGreaterThan(CHARACTER_TUNING.speed / 2);
   });
 
   it('faces the direction it moves and keeps facing it when stopped', () => {

@@ -1,0 +1,209 @@
+import { describe, expect, it } from 'vitest';
+import {
+  clipLabel,
+  easeToward,
+  GAIT,
+  gaitOf,
+  jumpPhases,
+  jumpShows,
+  jumpTime,
+  pickClip,
+} from '@/modules/game/lib/character';
+
+/** A velocity of `speed` m/s, `toward` radians round from where she faces (0 ahead, π behind). */
+const moving = (speed: number, toward = 0) => ({
+  x: speed * Math.sin(toward),
+  y: 0,
+  z: speed * Math.cos(toward),
+});
+
+describe('gaitOf', () => {
+  const tuning = { runFrom: 3.5, stride: 1.4, runStride: 2.8, backStride: 1.2 };
+  const base = {
+    facing: 0,
+    grounded: true,
+    alive: true,
+    cycles: { walk: 1, run: 0.7, back: 0.9 },
+    tuning,
+    jumpSpeed: 8,
+  };
+
+  it('stands still when not moving, or barely', () => {
+    expect(gaitOf({ ...base, velocity: moving(0) })).toEqual({ moving: null, rate: 0, air: null });
+    expect(gaitOf({ ...base, velocity: moving(GAIT.walkingSpeed / 2) }).moving).toBeNull();
+  });
+
+  it('walks below the running speed, the clip paced so the feet keep up', () => {
+    // 2.1 m/s over a 1.4 m stride is 1.5 loops a second; a 1 s clip plays 1 a second at rate 1.
+    expect(gaitOf({ ...base, velocity: moving(2.1) })).toEqual({
+      moving: 'walk',
+      rate: expect.closeTo(1.5),
+      air: null,
+    });
+  });
+
+  it('runs from the running speed, paced by the run’s own stride', () => {
+    // 5.6 m/s over 2.8 m is 2 loops a second; a 0.7 s clip plays 1.43 a second at rate 1.
+    expect(gaitOf({ ...base, velocity: moving(5.6) })).toEqual({
+      moving: 'run',
+      rate: expect.closeTo(1.4),
+      air: null,
+    });
+    expect(gaitOf({ ...base, velocity: moving(3.5) }).moving).toBe('run');
+  });
+
+  it('walks backward when moving away from where she faces, at any speed', () => {
+    expect(gaitOf({ ...base, velocity: moving(3.6, Math.PI) }).moving).toBe('back');
+    // Back and to one side, as S with Q or E.
+    expect(gaitOf({ ...base, velocity: moving(3, Math.PI * 0.75) }).moving).toBe('back');
+    // Straight sideways is not backward.
+    expect(gaitOf({ ...base, velocity: moving(3, Math.PI / 2) }).moving).toBe('walk');
+  });
+
+  it('reads backward against where she faces, not against the world', () => {
+    const facingAway = { ...base, facing: Math.PI };
+
+    expect(gaitOf({ ...facingAway, velocity: moving(3) }).moving).toBe('back');
+    expect(gaitOf({ ...facingAway, velocity: moving(3, Math.PI) }).moving).toBe('walk');
+  });
+
+  it('walks for a clip the model lacks', () => {
+    const walkOnly = { ...base, cycles: { walk: 1, run: null, back: null } };
+
+    expect(gaitOf({ ...walkOnly, velocity: moving(6) }).moving).toBe('walk');
+    expect(gaitOf({ ...walkOnly, velocity: moving(3, Math.PI) }).moving).toBe('walk');
+  });
+
+  it('keeps every clip within its playing limits', () => {
+    const short = { ...base, cycles: { ...base.cycles, walk: 0.1 } };
+
+    expect(gaitOf({ ...short, velocity: moving(0.6) }).rate).toBe(GAIT.minRate);
+    expect(gaitOf({ ...base, velocity: moving(40) }).rate).toBe(GAIT.maxRate);
+  });
+
+  it('is in the air while not on the ground: 0 leaving it, 0.5 at the top, 1 coming down', () => {
+    const air = (y: number) => gaitOf({ ...base, grounded: false, velocity: { x: 0, y, z: 0 } });
+
+    expect(air(8).air).toBe(0);
+    expect(air(0).air).toBe(0.5);
+    expect(air(-8).air).toBe(1);
+    // Falling further than she rose: still coming down.
+    expect(air(-30).air).toBe(1);
+    expect(air(2).air).toBeCloseTo(0.375);
+  });
+
+  it('holds the stride in the air, and remembers how she was moving', () => {
+    expect(gaitOf({ ...base, grounded: false, velocity: moving(5) })).toEqual({
+      moving: 'run',
+      rate: 0,
+      air: 0.5,
+    });
+  });
+
+  it('stands while down, even in the air', () => {
+    expect(gaitOf({ ...base, alive: false, velocity: moving(5) }).moving).toBeNull();
+    expect(gaitOf({ ...base, alive: false, grounded: false, velocity: moving(5) }).air).toBeNull();
+  });
+});
+
+describe('jumpPhases', () => {
+  // Hips height over a jump: stand, crouch, spring up, come down, crouch to land, stand.
+  const times = [0, 0.25, 0.5, 0.6, 0.8, 1, 1.1, 1.3, 1.6, 1.9];
+  const heights = [90, 64, 90, 120, 140, 117, 87, 64, 86, 90];
+
+  it('takes off when the hips are back at standing height, lands when they drop to it again', () => {
+    expect(jumpPhases({ times, heights })).toEqual({ takeoff: 0.5, landing: 1.1, duration: 1.9 });
+  });
+
+  it('is no jump if the hips never rise clearly above standing', () => {
+    expect(jumpPhases({ times: [0, 0.5, 1], heights: [90, 91, 90] })).toBeNull();
+    expect(jumpPhases({ times: [0, 1], heights: [90, 140] })).toBeNull();
+  });
+
+  it('takes off from the start with no crouch, and lands at the end if it never comes down', () => {
+    expect(jumpPhases({ times: [0, 0.5, 1], heights: [90, 140, 100] })).toEqual({
+      takeoff: 0,
+      landing: 1,
+      duration: 1,
+    });
+  });
+});
+
+describe('jumpTime and jumpShows', () => {
+  const phases = { takeoff: 0.5, landing: 1.1, duration: 1.9 };
+
+  it('in the air, holds the clip between takeoff and landing, as far through as the jump', () => {
+    expect(jumpTime({ phases, air: 0, sinceLanding: 0 })).toBe(0.5);
+    expect(jumpTime({ phases, air: 0.5, sinceLanding: 0 })).toBeCloseTo(0.8);
+    expect(jumpTime({ phases, air: 1, sinceLanding: 0 })).toBeCloseTo(1.1);
+    expect(jumpShows({ phases, air: 0.3, sinceLanding: 0, moving: true })).toBe(1);
+  });
+
+  it('after landing, plays the landing through to the end of the clip, standing still', () => {
+    expect(jumpTime({ phases, air: null, sinceLanding: 0.3 })).toBeCloseTo(1.4);
+    expect(jumpShows({ phases, air: null, sinceLanding: 0.3, moving: false })).toBe(1);
+    expect(jumpShows({ phases, air: null, sinceLanding: 0.9, moving: false })).toBe(0);
+    expect(jumpTime({ phases, air: null, sinceLanding: 5 })).toBe(1.9);
+  });
+
+  it('gives way to the walk at once when she lands moving', () => {
+    expect(jumpShows({ phases, air: null, sinceLanding: 0, moving: true })).toBe(0);
+  });
+
+  it('never shows before the first jump', () => {
+    expect(jumpShows({ phases, air: null, sinceLanding: Infinity, moving: false })).toBe(0);
+  });
+});
+
+describe('pickClip', () => {
+  // The clips of a Meshy "All Added" download, in its order.
+  const meshy = [
+    'Running',
+    'Walking',
+    'Dead',
+    'Groovy_Walk',
+    'Hip_Hop_Dance_3',
+    'Idle',
+    'Regular_Jump',
+    'Walk_Backward',
+  ];
+
+  it('takes the plainest name first, whatever the order', () => {
+    expect(pickClip(meshy, [/^walk(ing)?$/i, /^run(ning)?$/i, /walk|run|jog/i])).toBe(1);
+    expect(pickClip(['Groovy_Walk', 'Walking'], [/^walk(ing)?$/i, /walk/i])).toBe(1);
+  });
+
+  it('falls back to looser names, then to nothing', () => {
+    expect(pickClip(meshy, [/^jump(ing)?$/i, /jump|leap/i])).toBe(6);
+    expect(pickClip(['Hip_Hop_Dance_3', 'Dead'], [/^jump(ing)?$/i, /jump|leap/i])).toBeNull();
+    expect(pickClip([], [/idle/i])).toBeNull();
+  });
+});
+
+describe('easeToward', () => {
+  it('moves toward the target without passing it, and stays put with no time', () => {
+    const eased = easeToward({ current: 0, target: 1, frameTime: 0.016, seconds: 0.1 });
+
+    expect(eased).toBeGreaterThan(0);
+    expect(eased).toBeLessThan(1);
+    expect(easeToward({ current: 0.3, target: 1, frameTime: 0, seconds: 0.1 })).toBeCloseTo(0.3);
+  });
+
+  it('gets the same place in one long frame as in many short ones', () => {
+    let stepped = 0;
+    for (let frame = 0; frame < 10; frame += 1) {
+      stepped = easeToward({ current: stepped, target: 1, frameTime: 0.01, seconds: 0.2 });
+    }
+
+    expect(stepped).toBeCloseTo(
+      easeToward({ current: 0, target: 1, frameTime: 0.1, seconds: 0.2 }),
+    );
+  });
+});
+
+describe('clipLabel', () => {
+  it('reads a clip name as words', () => {
+    expect(clipLabel('Fall_Dead_from_Abdominal_Injury')).toBe('Fall Dead from Abdominal Injury');
+    expect(clipLabel('Idle')).toBe('Idle');
+  });
+});
