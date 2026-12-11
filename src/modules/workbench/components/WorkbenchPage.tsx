@@ -1,0 +1,47 @@
+import type { FC } from 'react';
+import { Spinner } from '@/components/ui/spinner';
+import { useAuth } from '@/modules/auth/components/AuthProvider';
+import { SignInButton } from '@/modules/auth/components/SignInButton';
+import { saveChanges } from '@/modules/game/infra/contentSave';
+import { Workbench } from '@/modules/workbench/components/Workbench';
+
+/**
+ * Save to project: writes the changed definitions into their files through the dev server. Only
+ * under `pnpm dev`: in a build this is `undefined` and none of it (the route included) is in the
+ * bundle. The editor's draft is left alone: the workbench does not work on it.
+ */
+const saveToProject = import.meta.env.DEV ? saveChanges : undefined;
+
+/**
+ * `/workbench`, for the admin only, as the editor is: a spinner while it is not yet known who
+ * this is, the workbench for the admin, and a line for anyone else.
+ */
+export const WorkbenchPage: FC = () => {
+  const { state, isAdmin } = useAuth();
+
+  if (state.status === 'loading') {
+    return (
+      <div className="grid place-items-center">
+        <Spinner />
+      </div>
+    );
+  }
+
+  if (state.status === 'signed-in' && isAdmin) {
+    return <Workbench onSave={saveToProject} />;
+  }
+
+  return (
+    <div className="grid place-items-center p-6">
+      <div className="flex max-w-sm flex-col items-center gap-4 text-center">
+        <h1 className="text-lg font-semibold">The workbench is for the admin</h1>
+        <p className="text-sm text-muted-foreground">
+          {state.status === 'signed-in'
+            ? 'It brings models into the game and fits them. Your account can play, not edit.'
+            : 'Sign in with the admin’s account to bring models in and fit them.'}
+        </p>
+        {state.status !== 'signed-in' && <SignInButton />}
+      </div>
+    </div>
+  );
+};

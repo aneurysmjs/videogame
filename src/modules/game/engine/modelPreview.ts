@@ -1,14 +1,154 @@
 import * as THREE from 'three';
+import { DragControls } from 'three/addons/controls/DragControls.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { disposeObject, fitModel, loadModel } from '@/modules/game/engine/character';
+import {
+  type Animator,
+  createAnimator,
+  disposeObject,
+  type FittedModel,
+  fitModel,
+  type GaitTuning,
+  type LoadedFiles,
+  loadModel,
+} from '@/modules/game/engine/character';
+import { type Armament, closeHands, createArmament } from '@/modules/game/engine/hold';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { CharacterModel } from '@/modules/game/infra/characterModels';
-import { PLAYER_SIZE } from '@/modules/game/lib/physics';
+import type { ClipMap } from '@/modules/game/lib/character';
+import { type Clock, START_CLOCK, STEP, tick } from '@/modules/game/lib/clock';
+import type { Colliders, Vec3 } from '@/modules/game/lib/level';
+import {
+  createPlayerState,
+  type MoveInput,
+  PLAYER_SIZE,
+  type PlayerState,
+  stepPlayer,
+} from '@/modules/game/lib/physics';
+import type { Hold, Stance, WeaponDesign } from '@/modules/game/lib/weapon';
 
 /** Seconds one animation takes to blend into the next. */
 const BLEND = 0.25;
 /** How fast she turns by herself until someone turns her (OrbitControls' units: ~30 s a turn at 2). */
 const AUTO_TURN = 1.5;
+
+/** The room a model is shown in: its canvas, a camera turned by dragging, and a frame loop. */
+interface Stage {
+  renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  controls: OrbitControls;
+  timer: THREE.Timer;
+  /** Draw `frame` every frame while the canvas is on screen. */
+  run(frame: () => void): void;
+  dispose(): void;
+}
+
+interface StageParams {
+  /** Where the camera starts, and the point it turns about. */
+  eye: Vec3;
+  target: Vec3;
+}
+
+/**
+ * A canvas of its own in `container`, lit, with a camera to turn by dragging (no zoom or pan: the
+ * wheel would take over the page's scrolling). It draws only while it is on screen, and
+ * `dispose()` releases all of it, the GL context included.
+ */
+function createStage(container: HTMLElement, { eye, target }: StageParams): Stage {
+  // Transparent, so the page's own background shows behind the model.
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.domElement.style.display = 'block';
+  container.append(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight('#ffffff', '#5d6b73', 2.2));
+  const sun = new THREE.DirectionalLight('#ffffff', 2.4);
+  sun.position.set(2, 4, 3);
+  scene.add(sun);
+
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
+  camera.position.set(eye.x, eye.y, eye.z);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.set(target.x, target.y, target.z);
+  controls.enablePan = false;
+  controls.enableZoom = false;
+  controls.enableDamping = true;
+  // From a little below the eyes to nearly overhead: never under the floor.
+  controls.minPolarAngle = 0.2;
+  controls.maxPolarAngle = Math.PI / 2 + 0.05;
+  controls.update();
+
+  function resize() {
+    const { clientWidth: width, clientHeight: height } = container;
+
+    if (width === 0 || height === 0) {
+      return;
+    }
+
+    renderer.setSize(width, height, false);
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+  }
+
+  const resizeObserver = new ResizeObserver(resize);
+  resizeObserver.observe(container);
+  resize();
+
+  const timer = new THREE.Timer();
+  timer.connect(document);
+  let frame = () => {};
+  const draw = (timestamp: number) => {
+    timer.update(timestamp);
+    frame();
+    controls.update();
+    renderer.render(scene, camera);
+  };
+
+  // Scrolled out of view, or its panel closed: nothing to draw.
+  const visibility = new IntersectionObserver(([entry]) => {
+    renderer.setAnimationLoop(entry?.isIntersecting ? draw : null);
+  });
+  visibility.observe(container);
+
+  return {
+    renderer,
+    scene,
+    camera,
+    controls,
+    timer,
+
+    run(next) {
+      frame = next;
+    },
+
+    dispose() {
+      renderer.setAnimationLoop(null);
+      visibility.disconnect();
+      resizeObserver.disconnect();
+      controls.dispose();
+      timer.dispose();
+      disposeObject(scene);
+      renderer.dispose();
+      // Release the GL context now: a browser allows only a few, and the game holds one too.
+      renderer.forceContextLoss();
+      renderer.domElement.remove();
+    },
+  };
+}
+
+/** A soft dark patch under the feet, so the model stands on something. */
+function createGroundPatch(): THREE.Mesh {
+  const ground = new THREE.Mesh(
+    new THREE.CircleGeometry(0.7, 48),
+    new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.25 }),
+  );
+  ground.rotation.x = -Math.PI / 2;
+
+  return ground;
+}
 
 /** A look at the player's model, on its own canvas, outside the game. */
 export interface ModelPreview {
@@ -46,38 +186,14 @@ export function createModelPreview(
   container: HTMLElement,
   { model, store, turn = 0, onLoad, onError }: CreateModelPreviewParams,
 ): ModelPreview {
-  // Transparent, so the page's own background shows behind her.
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.domElement.style.display = 'block';
-  container.append(renderer.domElement);
-
-  const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight('#ffffff', '#5d6b73', 2.2));
-  const sun = new THREE.DirectionalLight('#ffffff', 2.4);
-  sun.position.set(2, 4, 3);
-  scene.add(sun);
-  // A soft dark patch under her feet, so she stands on something.
-  const ground = new THREE.Mesh(
-    new THREE.CircleGeometry(0.7, 48),
-    new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.25 }),
-  );
-  ground.rotation.x = -Math.PI / 2;
-  scene.add(ground);
-
   const middle = PLAYER_SIZE.height / 2;
-  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
   // In front of her (+z is where she faces), a little above her middle.
-  camera.position.set(0, middle + 0.4, 4.6);
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(0, middle, 0);
-  controls.enablePan = false;
-  // The wheel would take over the sidebar's scrolling while the pointer is on her.
-  controls.enableZoom = false;
-  controls.enableDamping = true;
-  // From a little below her eyes to nearly overhead: never under the floor.
-  controls.minPolarAngle = 0.2;
-  controls.maxPolarAngle = Math.PI / 2 + 0.05;
+  const stage = createStage(container, {
+    eye: { x: 0, y: middle + 0.4, z: 4.6 },
+    target: { x: 0, y: middle, z: 0 },
+  });
+  const { scene, controls, timer } = stage;
+  scene.add(createGroundPatch());
   controls.autoRotate = true;
   controls.autoRotateSpeed = AUTO_TURN;
   // Once someone takes hold of her, she stays where they leave her.
@@ -85,7 +201,6 @@ export function createModelPreview(
     controls.autoRotate = false;
   };
   controls.addEventListener('start', stopTurning);
-  controls.update();
 
   let body: THREE.Group | null = null;
   /** What the clips animate: the mixer's root. */
@@ -147,38 +262,9 @@ export function createModelPreview(
     },
   );
 
-  function resize() {
-    const { clientWidth: width, clientHeight: height } = container;
-
-    if (width === 0 || height === 0) {
-      return;
-    }
-
-    renderer.setSize(width, height, false);
-    renderer.domElement.style.width = '100%';
-    renderer.domElement.style.height = '100%';
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-  }
-
-  const resizeObserver = new ResizeObserver(resize);
-  resizeObserver.observe(container);
-  resize();
-
-  const timer = new THREE.Timer();
-  timer.connect(document);
-  const draw = (timestamp: number) => {
-    timer.update(timestamp);
+  stage.run(() => {
     mixer?.update(Math.min(timer.getDelta(), 0.1));
-    controls.update();
-    renderer.render(scene, camera);
-  };
-
-  // Scrolled out of the sidebar, or the sidebar closed: nothing to draw.
-  const visibility = new IntersectionObserver(([entry]) => {
-    renderer.setAnimationLoop(entry?.isIntersecting ? draw : null);
   });
-  visibility.observe(container);
 
   return {
     play,
@@ -193,21 +279,326 @@ export function createModelPreview(
     dispose() {
       disposed = true;
       release();
-      renderer.setAnimationLoop(null);
-      visibility.disconnect();
-      resizeObserver.disconnect();
       controls.removeEventListener('start', stopTurning);
-      controls.dispose();
-      timer.dispose();
       mixer?.stopAllAction();
       if (animated) {
         mixer?.uncacheRoot(animated);
       }
-      disposeObject(scene);
-      renderer.dispose();
-      // Release the GL context now: a browser allows only a few, and the game holds one too.
-      renderer.forceContextLoss();
-      renderer.domElement.remove();
+      stage.dispose();
+    },
+  };
+}
+
+/**
+ * How a character looks and moves, as the workbench fits it: its height and turn, and its
+ * strides (the walk backward's too: an enemy's is its walk's, as the enemies' view has it).
+ */
+export interface FitLook extends GaitTuning {
+  height: number;
+  turn: number;
+}
+
+/** What is being fitted: a character's definition as the workbench has it now. */
+export interface PreviewFit {
+  hold: Hold;
+  design: WeaponDesign;
+  /** Which of the model's clips plays what (the definition's `clips`); none: guessed. */
+  clips?: ClipMap;
+  look: FitLook;
+}
+
+/** What the fitted character is shown doing. */
+export type FitMotion = 'stand' | 'walk' | 'run' | 'back' | 'jump' | 'down';
+
+export const FIT_MOTIONS: readonly FitMotion[] = ['stand', 'walk', 'run', 'back', 'jump', 'down'];
+
+/** The character as the game draws it, to fit: see `createFitPreview`. */
+export interface FitPreview {
+  /** Show the definition as it is now: a new hold or look at once, new clips once reloaded. */
+  setFit(fit: PreviewFit): void;
+  setMotion(motion: FitMotion): void;
+  /** Carry the weapon so, or aim it at the target (`aimed`). */
+  setStance(stance: Stance): void;
+  /** Put the target back in front of the character. */
+  resetTarget(): void;
+  dispose(): void;
+}
+
+export interface CreateFitPreviewParams {
+  model: CharacterModel;
+  store: AssetStore;
+  fit: PreviewFit;
+  motion?: FitMotion;
+  stance?: Stance;
+  /** Told once the model is in, and again after each reload (new clips). */
+  onLoad?: () => void;
+  onError?: (error: unknown) => void;
+}
+
+/**
+ * How fast it goes for each way of moving, as a share of the speed it starts running at: the
+ * walk and the walk backward under it, the run over it. How fast does not matter to the fit:
+ * the clips keep pace with the floor at any speed, when the strides are right.
+ */
+const FIT_PACE: Record<'walk' | 'run' | 'back', number> = { walk: 0.6, run: 1.5, back: 0.6 };
+/** Seconds it stands between two jumps, so the landing shows. */
+const JUMP_REST = 0.6;
+/** The floor it moves over: open, as far as it goes (it is drawn on the spot, the floor moving). */
+const OPEN_FLOOR: Colliders = { halfExtent: 1e6, blocks: [] };
+/** The floor's lines: half a metre apart, so a foot that skates is seen to. */
+const FLOOR_CELL = 0.5;
+/** Where the target starts: in front, at chest height, a little to the character's right. */
+const TARGET_START = new THREE.Vector3(-0.15, 1.35, 1.8);
+
+/**
+ * A character as the game draws it, weapon in hand, to fit its definition by eye: its model
+ * fitted (`fitModel`, with the definition's clips), its hands closed (`closeHands`), its clips
+ * played as it moves (`createAnimator`) and its weapon held as its hold says (`createArmament`),
+ * every frame after the clips, as in the game. It moves with the game's own physics
+ * (`stepPlayer`, at the game's fixed step) and is drawn on the spot, the floor going by under it
+ * instead, so a stride that is wrong shows as a foot skating over the lines. A target to drag
+ * shows the arms reaching for whatever the weapon is aimed at.
+ *
+ * Nothing here is a rule of the game: it only puts together what the game draws with.
+ * Browser only, throws without WebGL; `dispose()` releases all of it.
+ */
+export function createFitPreview(
+  container: HTMLElement,
+  {
+    model,
+    store,
+    fit: initialFit,
+    motion: initialMotion = 'stand',
+    stance: initialStance = 'aimed',
+    onLoad,
+    onError,
+  }: CreateFitPreviewParams,
+): FitPreview {
+  // From her right, where her weapon is, a little in front: her and the target both in view.
+  const stage = createStage(container, {
+    eye: { x: -5.2, y: 1.8, z: 2.4 },
+    target: { x: 0, y: 1, z: 0.9 },
+  });
+  const { scene, camera, controls, renderer, timer } = stage;
+  scene.add(createGroundPatch());
+  const floor = new THREE.GridHelper(8, 8 / FLOOR_CELL, '#7d8791', '#a9b2ba');
+  scene.add(floor);
+
+  /** The character's feet, facing +z: where the game's root would be. */
+  const root = new THREE.Group();
+  scene.add(root);
+
+  const target = new THREE.Mesh(
+    new THREE.SphereGeometry(0.07, 24, 16),
+    new THREE.MeshBasicMaterial({ color: '#ff3b6b' }),
+  );
+  target.position.copy(TARGET_START);
+  scene.add(target);
+  // From the muzzle to the target: where a shot would go.
+  const aimLine = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+    new THREE.LineBasicMaterial({ color: '#ff3b6b', transparent: true, opacity: 0.6 }),
+  );
+  scene.add(aimLine);
+
+  // The target is dragged; the camera turns on a drag anywhere else.
+  const drag = new DragControls([target], camera, renderer.domElement);
+  let overTarget = false;
+  let dragging = false;
+  const holdCamera = () => {
+    controls.enabled = !overTarget && !dragging;
+  };
+  const onHover = (over: boolean) => () => {
+    overTarget = over;
+    holdCamera();
+  };
+  const onDrag = (held: boolean) => () => {
+    dragging = held;
+    holdCamera();
+  };
+  drag.addEventListener('hoveron', onHover(true));
+  drag.addEventListener('hoveroff', onHover(false));
+  drag.addEventListener('dragstart', onDrag(true));
+  drag.addEventListener('dragend', onDrag(false));
+
+  let fit = initialFit;
+  let motion = initialMotion;
+  let stance = initialStance;
+  let player: PlayerState = { ...createPlayerState({ x: 0, y: 0, z: 0 }), facing: 0 };
+  let clock: Clock = START_CLOCK;
+  /** Seconds since it last landed, for the pause between jumps. */
+  let grounded = 0;
+
+  let fitted: FittedModel | null = null;
+  let loaded: LoadedFiles | null = null;
+  let animator: Animator | null = null;
+  // Until the model is in, the weapon is drawn where it is held, with no hands on it.
+  let armament: Armament = createArmament({ root, hold: fit.hold, design: fit.design });
+  let disposed = false;
+  /** Which load is the latest: one overtaken by a newer (new clips) is thrown away. */
+  let loads = 0;
+
+  function arm() {
+    armament.dispose();
+    armament = createArmament({
+      root,
+      hold: fit.hold,
+      design: fit.design,
+      body: fitted?.body,
+      arms: fitted?.arms,
+    });
+  }
+
+  function unload() {
+    if (fitted) {
+      root.remove(fitted.body);
+      disposeObject(fitted.body);
+    }
+    animator?.dispose();
+    loaded?.release();
+    fitted = null;
+    animator = null;
+    loaded = null;
+  }
+
+  /** Load the model (again, for new clips): the game's own way, the hands closed. */
+  function load() {
+    const ticket = ++loads;
+
+    loadModel(model, { store }).then(
+      (gltf) => {
+        if (disposed || ticket !== loads) {
+          disposeObject(gltf.scene);
+          gltf.release();
+          return;
+        }
+
+        // Its bytes are held by the new load before the old one lets them go: nothing refetched.
+        unload();
+        loaded = gltf;
+        fitted = fitModel({ ...gltf, clips: fit.clips });
+        closeHands(fitted.body, fitted.arms);
+        root.add(fitted.body);
+        animator = createAnimator(fitted, fitted.body);
+        arm();
+        onLoad?.();
+      },
+      (error: unknown) => {
+        if (!disposed && ticket === loads) {
+          onError?.(error);
+        }
+      },
+    );
+  }
+
+  load();
+
+  /** What the motion asks of the physics this step. */
+  function inputOf(): MoveInput {
+    const ahead = motion === 'walk' || motion === 'run' ? 1 : motion === 'back' ? -1 : 0;
+    const jump = motion === 'jump' && player.grounded && grounded >= JUMP_REST;
+
+    return { x: 0, z: ahead, jump, facing: 0 };
+  }
+
+  const muzzle = new THREE.Vector3();
+  const aimAt = new THREE.Vector3();
+
+  stage.run(() => {
+    const ticked = tick(clock, { frameTime: timer.getDelta(), scale: 1, paused: false });
+    clock = ticked.clock;
+    const pace = motion === 'walk' || motion === 'run' || motion === 'back' ? FIT_PACE[motion] : 0;
+
+    for (let step = 0; step < ticked.steps; step++) {
+      player = stepPlayer(player, {
+        input: inputOf(),
+        level: OPEN_FLOOR,
+        dt: STEP,
+        speed: pace * fit.look.runFrom,
+      });
+      grounded = player.grounded ? grounded + STEP : 0;
+    }
+    // On the spot: it only rises and falls; the floor goes by under it.
+    const { x, y, z } = player.position;
+    root.position.y = y;
+    floor.position.set(-(x % FLOOR_CELL), 0, -(z % FLOOR_CELL));
+    // Far enough, start again from where it is (the floor looks the same every half metre).
+    if (Math.abs(x) > 1000 || Math.abs(z) > 1000) {
+      player = { ...player, position: { x: x % FLOOR_CELL, y, z: z % FLOOR_CELL } };
+    }
+
+    const alive = motion !== 'down';
+    if (fitted && animator) {
+      fitted.body.scale.setScalar(fit.look.height / fitted.height);
+      fitted.body.rotation.y = THREE.MathUtils.degToRad(fit.look.turn);
+      animator.sync({
+        motion: player,
+        alive,
+        frameTime: ticked.elapsed,
+        tuning: fit.look,
+        aiming: stance === 'aimed',
+      });
+    }
+
+    const aiming = stance === 'aimed' && alive;
+    armament.sync({
+      stance,
+      target: aiming ? { x: target.position.x, y: target.position.y, z: target.position.z } : null,
+      alive,
+      frameTime: ticked.elapsed,
+    });
+
+    target.visible = aiming;
+    aimLine.visible = aiming;
+    if (aiming) {
+      const from = armament.muzzle();
+      aimLine.geometry.setFromPoints([
+        muzzle.set(from.x, from.y, from.z),
+        aimAt.copy(target.position),
+      ]);
+    }
+  });
+
+  return {
+    setFit(next) {
+      const reclip = JSON.stringify(next.clips ?? null) !== JSON.stringify(fit.clips ?? null);
+      const rearm =
+        JSON.stringify([next.hold, next.design]) !== JSON.stringify([fit.hold, fit.design]);
+      fit = next;
+
+      if (reclip) {
+        load();
+      } else if (rearm) {
+        arm();
+      }
+    },
+
+    setMotion(next) {
+      motion = next;
+      grounded = JUMP_REST;
+    },
+
+    setStance(next) {
+      stance = next;
+    },
+
+    resetTarget() {
+      target.position.copy(TARGET_START);
+    },
+
+    dispose() {
+      disposed = true;
+      drag.dispose();
+      armament.dispose();
+      unload();
+      // Lines, which the stage's sweep of meshes leaves.
+      for (const line of [floor, aimLine]) {
+        line.geometry.dispose();
+        for (const material of [line.material].flat()) {
+          material.dispose();
+        }
+      }
+      stage.dispose();
     },
   };
 }

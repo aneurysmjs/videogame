@@ -1,5 +1,6 @@
 import type { Enemy } from '@/modules/game/lib/enemies';
 import type { Vec3 } from '@/modules/game/lib/level';
+import type { Fields } from '@/modules/game/lib/tuning';
 import { add, lerp, sub, unit, ZERO } from '@/modules/game/lib/vec3';
 
 /**
@@ -38,6 +39,85 @@ export interface WeaponDesign {
   grip: number;
   support: number;
 }
+
+/** What of a weapon's look the workbench fits to its holder's hands: its size and where they go. */
+export type WeaponFit = Pick<WeaponDesign, 'bulk' | 'grip' | 'support'>;
+
+/**
+ * What a hold may be, one row a number: the workbench's sliders are drawn from it and the content
+ * schema (`infra/content.schema.ts`) is built from it, so the two can't disagree. An enemy's
+ * `height` is not its to change: it is at its eye, where the rules look for its line of fire
+ * (`contentProblems`).
+ */
+export const HOLD_FIELDS: Fields<Hold> = [
+  {
+    key: 'side',
+    label: 'To the side',
+    hint: 'How far to the right of the middle the weapon is held (against the shoulder).',
+    min: -0.4,
+    max: 0.4,
+    step: 0.01,
+    unit: 'm',
+  },
+  {
+    key: 'height',
+    label: 'Height',
+    hint: 'How high it is held, above the feet. Shots leave from up here, so keep it over a barricade.',
+    min: 0.5,
+    max: 2.2,
+    step: 0.01,
+    unit: 'm',
+  },
+  {
+    key: 'forward',
+    label: 'Forward',
+    hint: 'How far in front of the middle it is held.',
+    min: -0.3,
+    max: 0.5,
+    step: 0.01,
+    unit: 'm',
+  },
+  {
+    key: 'length',
+    label: 'Length',
+    hint: 'From where it is held to the muzzle, where every shot leaves.',
+    min: 0.2,
+    max: 1.2,
+    step: 0.01,
+    unit: 'm',
+  },
+];
+
+/** What a weapon's look may be, as `HOLD_FIELDS` is for the hold. Its colours are not fitted. */
+export const WEAPON_FIELDS: Fields<WeaponFit> = [
+  {
+    key: 'bulk',
+    label: 'Bulk',
+    hint: 'How thick it is drawn: 1 is slim.',
+    min: 0.5,
+    max: 2,
+    step: 0.05,
+    unit: '×',
+  },
+  {
+    key: 'grip',
+    label: 'Grip',
+    hint: 'Where the right hand holds it, from the held end.',
+    min: 0,
+    max: 0.6,
+    step: 0.01,
+    unit: 'm',
+  },
+  {
+    key: 'support',
+    label: 'Support',
+    hint: 'Where the left hand steadies it: past the grip, short of the muzzle.',
+    min: 0.05,
+    max: 1,
+    step: 0.01,
+    unit: 'm',
+  },
+];
 
 /** A weapon as it is held: where its held end is, and which way it points (length 1). */
 export interface WeaponPose {

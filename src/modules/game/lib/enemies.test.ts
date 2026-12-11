@@ -13,6 +13,7 @@ import {
   type EnemyTunings,
   enemyBox,
   type EnemyWorld,
+  type EnemyMode,
   enemyTargets,
   hitEnemies,
   newlyDown,
@@ -96,11 +97,12 @@ interface RunParams {
   player?: PlayerView;
   where?: EnemyWorld;
   noises?: Noise[];
+  mode?: EnemyMode;
 }
 
 function run(
   enemies: Enemy[],
-  { steps, player = farAway, where = open, noises = [] }: RunParams,
+  { steps, player = farAway, where = open, noises = [], mode }: RunParams,
 ): StepEnemiesResult {
   let next = enemies;
   const shots: EnemyShot[] = [];
@@ -111,6 +113,7 @@ function run(
       player,
       dt: DT,
       noises: i === 0 ? noises : [],
+      mode,
     });
     next = result.enemies;
     shots.push(...result.shots);
@@ -2133,5 +2136,58 @@ describe('spawningTypes', () => {
   it('gives the first type when none has a share, as the roll does', () => {
     expect(spawningTypes([shared(0, first), shared(0)])).toEqual([first.id]);
     expect(rollType({ seed: 3, id: 1, lives: 0 }, [shared(0, first), shared(0)])).toBe(first.id);
+  });
+});
+
+describe('modes', () => {
+  // In front of it and within sight: fighting, it would be shooting within a second or two.
+  const inView = standing(9, 2);
+  const seconds = (count: number) => Math.round(count / DT);
+
+  it('fights by default', () => {
+    expect(run(start(), { steps: seconds(3), player: inView }).shots.length).toBeGreaterThan(0);
+  });
+
+  it('on patrol, walks its rounds past a player in plain view, and never fires', () => {
+    const { enemies, shots } = run(start(), {
+      steps: seconds(4),
+      player: inView,
+      mode: 'patrolling',
+    });
+
+    expect(shots).toEqual([]);
+    expect(enemies[0].mood).toBe('patrol');
+    expect(enemies[0].position.x).toBeGreaterThan(3);
+  });
+
+  it('on patrol, pays no attention to shots, and forgets at once being hit', () => {
+    const heard = run(start(), {
+      steps: 1,
+      noises: [{ kind: 'gunfire', at: at(2, 0) }],
+      mode: 'patrolling',
+    }).enemies;
+    expect(heard[0].mood).toBe('patrol');
+
+    const hit = hitEnemies(start(), [0], at(9, 2)).enemies;
+    expect(hit[0].mood).toBe('search');
+    expect(run(hit, { steps: 1, player: inView, mode: 'patrolling' }).enemies[0].mood).toBe(
+      'patrol',
+    );
+  });
+
+  it('frozen, stands where it is and fires nothing, but still goes down and comes back', () => {
+    const still = run(start(), { steps: seconds(3), player: inView, mode: 'frozen' });
+
+    expect(still.shots).toEqual([]);
+    expect(still.enemies[0].position).toEqual(start()[0].position);
+
+    const down = sliceEnemies(still.enemies, [0]).enemies;
+    const back = run(down, {
+      steps: seconds(SOLDIER.respawnDelay) + 2,
+      player: inView,
+      mode: 'frozen',
+    }).enemies;
+    expect(back[0].downFor).toBeNull();
+    expect(back[0].lives).toBe(1);
   });
 });

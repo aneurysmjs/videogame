@@ -38,6 +38,14 @@ import {
   characterOpacity,
   clearDistance,
 } from '@/modules/game/lib/cameraCollision';
+import {
+  clampScale,
+  type Clock,
+  START_CLOCK,
+  STEP,
+  stepOnce as askForStep,
+  tick,
+} from '@/modules/game/lib/clock';
 import { type Content, defaultTuning, rosterOf } from '@/modules/game/lib/content';
 import { applyControls } from '@/modules/game/lib/controls';
 import {
@@ -54,6 +62,7 @@ import {
   createEnemies,
   createEnemyWorld,
   type Enemy,
+  type EnemyMode,
   enemyTargets,
   type EnemyType,
   hitEnemies,
@@ -131,11 +140,6 @@ import {
   VITALS,
 } from '@/modules/game/lib/vitals';
 
-/** Physics runs at a fixed 60 Hz whatever the display's refresh rate, so a jump is the same jump. */
-const STEP = 1 / 60;
-/** After a stall (a background tab, a breakpoint) skip ahead rather than replay seconds of physics. */
-const MAX_FRAME_TIME = 0.25;
-
 /** The camera orbits a point this high above the player's feet: roughly the shoulders. */
 const CAMERA_LOOK_HEIGHT = 1.4;
 /**
@@ -158,6 +162,20 @@ export interface Game {
    * timers, cooldowns and bolts in flight all wait.
    */
   setPaused(paused: boolean): void;
+  /**
+   * How fast the game runs: 1 is full speed, 0.25 a quarter (`TIME_SCALE`, `lib/clock.ts`). The
+   * steps come less often and the animations slow with them; the camera answers as quickly as
+   * ever.
+   */
+  setTimeScale(scale: number): void;
+  /** While paused, run exactly one step at the next frame (running, it does nothing). */
+  stepOnce(): void;
+  /** How much the enemies do (`EnemyMode`): fight, only patrol, or stand frozen. */
+  setEnemyMode(mode: EnemyMode): void;
+  /** The player untouchable: enemies' bolts still land on them, and take nothing off. */
+  setUntouchable(untouchable: boolean): void;
+  /** Bring every enemy back now, at the start of its patrol, as the game started them. */
+  respawnEnemies(): void;
   dispose(): void;
 }
 
@@ -208,6 +226,10 @@ export interface CreateGameParams {
    * nothing is fetched twice. Without one, the game makes its own (and disposes it).
    */
   assets?: AssetStore;
+  /** How much the enemies do at the start (`Game.setEnemyMode`): they fight unless told. */
+  enemyMode?: EnemyMode;
+  /** Whether the player starts untouchable (`Game.setUntouchable`). */
+  untouchable?: boolean;
 }
 
 /** A cut made: where, and the id of the enemy it cut down, if it was one. */
@@ -244,6 +266,8 @@ export function createGame(
     enemyModels = enemyModelsOf(content.enemies),
     seed = Math.floor(Math.random() * 2 ** 32),
     assets,
+    enemyMode: initialMode = 'fighting',
+    untouchable: initiallyUntouchable = false,
   }: CreateGameParams,
 ): Game {
   // The page's store, shared with the editor's preview; without one, a store of its own.
@@ -251,6 +275,10 @@ export function createGame(
   const stopLoading = store.subscribe(() => events.onLoading?.(store.progress()));
   let tuning = initialTuning;
   let paused = false;
+  /** How fast the game runs (`lib/clock.ts`), what the enemies do, and whether bolts hurt. */
+  let timeScale = 1;
+  let enemyMode = initialMode;
+  let untouchable = initiallyUntouchable;
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -574,7 +602,8 @@ export function createGame(
   const timer = new THREE.Timer();
   // Page Visibility: a hidden tab resumes with a zero delta instead of one huge frame.
   timer.connect(document);
-  let accumulator = 0;
+  /** How much game time is owed to the rules, and the single steps asked for while paused. */
+  let clock: Clock = START_CLOCK;
   /** Set on the step the player comes back, so the camera cuts to the spawn instead of gliding. */
   let respawned = false;
   /** The last second of frames, when the page wants stats (`events.onStats`). */
@@ -614,11 +643,13 @@ export function createGame(
     const started = performance.now();
     let steps = 0;
     timer.update(timestamp);
-    // Paused, no time passes: nothing steps, and nothing is saved up to step on resuming.
-    const frameTime = paused ? 0 : Math.min(timer.getDelta(), MAX_FRAME_TIME);
-    accumulator += frameTime;
+    // Paused, no time passes: nothing steps but what was asked for one at a time, and nothing is
+    // saved up to step on resuming. Slowed, the steps come less often, and so does the animation.
+    const ticked = tick(clock, { frameTime: timer.getDelta(), scale: timeScale, paused });
+    clock = ticked.clock;
+    const { elapsed, real, alpha } = ticked;
 
-    while (accumulator >= STEP) {
+    for (let step = 0; step < ticked.steps; step++) {
       previous = player.position;
       const alive = isAlive(vitals);
       const orbit = mouse.orbit();
@@ -649,6 +680,7 @@ export function createGame(
         },
         dt: STEP,
         noises,
+        mode: enemyMode,
       });
       noises = [];
       enemies = thought.enemies;
@@ -808,7 +840,12 @@ export function createGame(
           lifetime: boltLifetime(tuning.enemies[type]),
         });
         bolts = { ...bolts, [type]: flown.state };
-        struck = damage(struck, flown.hits.length, tuning.enemies[type].boltDamage);
+        // Untouchable, a bolt still lands on the player, and hurts nothing.
+        struck = damage(
+          struck,
+          untouchable ? 0 : flown.hits.length,
+          tuning.enemies[type].boltDamage,
+        );
       }
       const ticked = stepVitals(struck, STEP);
       vitals = ticked.vitals;
@@ -846,20 +883,21 @@ export function createGame(
         events.onPlayerHealth?.(health);
       }
 
-      accumulator -= STEP;
       steps += 1;
     }
 
-    mouse.tick(frameTime);
-    placeCharacter(accumulator / STEP, frameTime);
+    // What answers the player (the cursor, the camera) goes by real time; what the game does
+    // (the bodies, the beam, the pieces) by game time, so it slows and stops with the game.
+    mouse.tick(real);
+    placeCharacter(alpha, elapsed);
     characterView.sync({
       player,
       alive: isAlive(vitals),
-      frameTime,
+      frameTime: elapsed,
       tuning: tuning.character,
       aim: weaponAim,
     });
-    placeCamera(frameTime, respawned);
+    placeCamera(real, respawned);
     respawned = false;
     // Down, the model's death clip shows it; without one, the body squashes and fades.
     const collapse =
@@ -873,9 +911,9 @@ export function createGame(
     enemyView.sync({
       previous: previousEnemies,
       current: enemies,
-      alpha: accumulator / STEP,
+      alpha,
       step: STEP,
-      frameTime,
+      frameTime: elapsed,
       camera,
       tuning: tuning.enemies,
       player: isAlive(vitals) ? character.position : null,
@@ -883,20 +921,20 @@ export function createGame(
     droneView.sync({
       previous: previousDrones,
       current: drones,
-      alpha: accumulator / STEP,
-      frameTime,
+      alpha,
+      frameTime: elapsed,
       camera,
       powered: isAlive(vitals),
     });
-    shots.sync(shooting, accumulator);
+    shots.sync(shooting, clock.owed);
     for (const type of types) {
-      boltViews[type].sync(bolts[type], accumulator);
+      boltViews[type].sync(bolts[type], clock.owed);
     }
-    droneShotView.sync(droneShots, accumulator);
-    fragmentView.sync(previousFragments, fragments, accumulator / STEP);
+    droneShotView.sync(droneShots, clock.owed);
+    fragmentView.sync(previousFragments, fragments, alpha);
     // The beam leaves the muzzle where the weapon is drawn: a little behind where the step has
     // it, and still coming up in the first moments.
-    laserView.sync(shownBeam && { ...shownBeam, origin: characterView.muzzle() }, frameTime);
+    laserView.sync(shownBeam && { ...shownBeam, origin: characterView.muzzle() }, elapsed);
     renderer.render(scene, camera);
     measure({ timestamp, started, steps });
   });
@@ -918,6 +956,31 @@ export function createGame(
       if (paused) {
         sound.hush();
       }
+    },
+
+    setTimeScale(scale) {
+      timeScale = clampScale(scale);
+    },
+
+    stepOnce() {
+      if (paused) {
+        clock = askForStep(clock);
+      }
+    },
+
+    setEnemyMode(mode) {
+      enemyMode = mode;
+    },
+
+    setUntouchable(next) {
+      untouchable = next;
+    },
+
+    respawnEnemies() {
+      enemies = createEnemies(enemyWorld);
+      previousEnemies = enemies;
+      // A respawn is not a step: nobody started walking, so nothing is heard of it.
+      enemySoundTracks = [];
     },
 
     dispose() {

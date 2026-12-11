@@ -1,0 +1,129 @@
+import { CrosshairIcon } from 'lucide-react';
+import { type FC, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import { cn } from '@/lib/utils';
+import type {
+  FitMotion,
+  FitPreview as Preview,
+  PreviewFit,
+} from '@/modules/game/engine/modelPreview';
+import type { AssetStore } from '@/modules/game/infra/assetStore';
+import type { CharacterModel } from '@/modules/game/infra/characterModels';
+import type { Stance } from '@/modules/game/lib/weapon';
+
+interface FitPreviewProps {
+  model: CharacterModel;
+  store: AssetStore;
+  /** The definition as it is being fitted: shown as it changes. */
+  fit: PreviewFit;
+  motion: FitMotion;
+  stance: Stance;
+  className?: string;
+}
+
+type Status = 'loading' | 'ready' | 'error';
+
+/**
+ * A character as the game draws it, weapon in hand, on a canvas of its own: the engine's fit
+ * preview (`createFitPreview`), loaded with `import()` like the game, so three.js stays out of
+ * the page until it is needed. What it shows follows the props; everything it holds is released
+ * on unmount. Keyed by its model where it is used: another model is another preview.
+ */
+export const FitPreview: FC<FitPreviewProps> = ({
+  model,
+  store,
+  fit,
+  motion,
+  stance,
+  className,
+}) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<Preview | null>(null);
+  const [status, setStatus] = useState<Status>('loading');
+
+  // What it starts showing, without starting again on every change: the effects below follow.
+  const initial = useEffectEvent(() => ({ fit, motion, stance }));
+
+  useEffect(() => {
+    const container = containerRef.current;
+    let disposed = false;
+    let preview: Preview | undefined;
+
+    import('@/modules/game/engine/modelPreview').then(
+      ({ createFitPreview }) => {
+        if (disposed || !container) {
+          return;
+        }
+
+        try {
+          preview = createFitPreview(container, {
+            model,
+            store,
+            ...initial(),
+            onLoad: () => setStatus('ready'),
+            onError: () => setStatus('error'),
+          });
+          previewRef.current = preview;
+        } catch {
+          // No WebGL.
+          setStatus('error');
+        }
+      },
+      () => setStatus('error'),
+    );
+
+    return () => {
+      disposed = true;
+      preview?.dispose();
+      previewRef.current = null;
+    };
+  }, [model, store]);
+
+  useEffect(() => {
+    previewRef.current?.setFit(fit);
+  }, [fit]);
+
+  useEffect(() => {
+    previewRef.current?.setMotion(motion);
+  }, [motion]);
+
+  useEffect(() => {
+    previewRef.current?.setStance(stance);
+  }, [stance]);
+
+  return (
+    <figure className={cn('flex min-h-0 flex-col gap-2', className)}>
+      <div
+        ref={containerRef}
+        className="relative min-h-0 flex-1 cursor-grab overflow-hidden rounded-md border bg-muted/50 active:cursor-grabbing"
+      >
+        {status !== 'ready' && (
+          <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+            {status === 'loading' ? (
+              <>
+                <Spinner />
+                Loading the model…
+              </>
+            ) : (
+              'The model can’t be shown here.'
+            )}
+          </div>
+        )}
+      </div>
+      <figcaption className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span>
+          Drag to turn the camera.
+          {stance === 'aimed' &&
+            ' Drag the red ball to move what the weapon aims at; the line is where a shot would go.'}
+        </span>
+        {stance === 'aimed' && (
+          <Button variant="outline" size="xs" onClick={() => previewRef.current?.resetTarget()}>
+            <CrosshairIcon />
+            Target in front
+          </Button>
+        )}
+      </figcaption>
+    </figure>
+  );
+};

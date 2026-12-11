@@ -37,11 +37,12 @@ export interface Level extends Colliders {
   enemies: EnemySpawn[];
 }
 
-function at(x: number, z: number): Vec3 {
+/** A point on the floor. */
+export function at(x: number, z: number): Vec3 {
   return { x, y: 0, z };
 }
 
-interface BlockParams {
+export interface BlockParams {
   x: number;
   z: number;
   width: number;
@@ -52,7 +53,7 @@ interface BlockParams {
 }
 
 /** A block standing on the floor, from its footprint center, size and height. */
-function block({ x, z, width, depth, height, color, baseY = 0 }: BlockParams): Block {
+export function block({ x, z, width, depth, height, color, baseY = 0 }: BlockParams): Block {
   return {
     min: { x: x - width / 2, y: baseY, z: z - depth / 2 },
     max: { x: x + width / 2, y: baseY + height, z: z + depth / 2 },
@@ -72,7 +73,7 @@ export const COVER = {
   barricade: { height: 1, thickness: 0.6, color: '#c8b68f' },
 } as const;
 
-interface CoverParams {
+export interface CoverParams {
   x: number;
   z: number;
   length: number;
@@ -80,7 +81,7 @@ interface CoverParams {
 }
 
 /** A wall or a barricade, `length` long, running along x or along z. */
-function cover(kind: 'wall' | 'barricade', { x, z, length, along }: CoverParams): Block {
+export function cover(kind: 'wall' | 'barricade', { x, z, length, along }: CoverParams): Block {
   const { height, thickness, color } = COVER[kind];
 
   return block({
@@ -93,7 +94,8 @@ function cover(kind: 'wall' | 'barricade', { x, z, length, along }: CoverParams)
   });
 }
 
-function pillar(x: number, z: number): Block {
+/** A pillar standing at `x`, `z`. */
+export function pillar(x: number, z: number): Block {
   const { height, thickness, color } = COVER.pillar;
 
   return block({ x, z, width: thickness, depth: thickness, height, color });

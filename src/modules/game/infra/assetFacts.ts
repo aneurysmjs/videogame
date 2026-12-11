@@ -19,7 +19,7 @@ import type { Manifest, ManifestEntry } from '@/modules/game/infra/assetManifest
 import type { ClipFacts, ModelInspection } from '@/modules/game/lib/assetChecks';
 import type { AssetFacts, AssetKind } from '@/modules/game/lib/budgets';
 import { isQuantization, QUANTIZATION } from '../lib/quantization.ts';
-import { stableJson } from '../lib/stableJson.ts';
+import { sameData, stableJson } from '../lib/stableJson.ts';
 
 /** Where the game's files are, from the repository's root. */
 export const ASSETS_DIR = 'src/modules/game/assets';
@@ -307,6 +307,8 @@ export async function manifestEntryOf({
     clips: model.clips.map(({ name }) => name),
     source: provenance.source,
     licence: provenance.licence,
+    // What the checks read, for the browser to check it with (a clip is never checked).
+    inspection: kind === 'clip' ? null : model,
   };
 }
 
@@ -318,7 +320,7 @@ export interface ManifestProblemsParams {
 
 /**
  * Where `manifest` no longer says what the files are: a file with no entry, an entry with no
- * file, or one whose bytes, triangles, texture or clips differ from its file's. Empty when it
+ * file, or one whose bytes, triangles, texture, clips or inspection differ from its file's. Empty when it
  * holds. The loading bar counts on its sizes; `pnpm characters` and `pnpm asset:add` write it.
  */
 export function manifestProblems({ manifest, files }: ManifestProblemsParams): string[] {
@@ -337,6 +339,9 @@ export function manifestProblems({ manifest, files }: ManifestProblemsParams): s
           `${path}: the manifest says ${fact} ${JSON.stringify(entry[fact])}, the file ${JSON.stringify(file[fact])}`,
         );
       }
+    }
+    if (!sameData(entry.inspection, file.inspection)) {
+      problems.push(`${path}: the manifest's inspection is not what is in the file`);
     }
   }
   for (const path of Object.keys(manifest)) {

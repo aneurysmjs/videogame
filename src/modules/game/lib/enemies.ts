@@ -1457,11 +1457,23 @@ function splitUp(enemies: Enemy[]): Enemy[] {
   });
 }
 
+/**
+ * How much enemies do. `fighting` is the game. The others are for watching them (the workbench's
+ * arena): `patrolling`, they walk their rounds and notice nothing, neither the player nor a shot,
+ * and one sent looking by a hit forgets it at once; `frozen`, those up stand where they are and do
+ * nothing. Either way they still go down when shot or cut, and come back as they always do.
+ */
+export type EnemyMode = 'fighting' | 'patrolling' | 'frozen';
+
+export const ENEMY_MODES: readonly EnemyMode[] = ['fighting', 'patrolling', 'frozen'];
+
 export interface StepEnemiesParams {
   world: EnemyWorld;
   player: PlayerView;
   dt: number;
   noises?: readonly Noise[];
+  /** How much they do: `fighting` (the game) unless said otherwise. */
+  mode?: EnemyMode;
 }
 
 /** The enemies after a step, and the bolts they fired in it. */
@@ -1470,16 +1482,26 @@ export interface StepEnemiesResult {
   shots: EnemyShot[];
 }
 
+/** An enemy up, standing still for a step (`frozen`): only its flash fades, and nothing winds up. */
+function standStill(enemy: Enemy, dt: number): Enemy {
+  return { ...enemy, hurt: Math.max(0, enemy.hurt - dt), age: enemy.age + dt, windup: null };
+}
+
 /**
  * One fixed step for every enemy. Those up hear this step's `noises`, notice the player, move and
  * maybe fire; those down collapse and, after their type's `respawnDelay`, come back at the start of their
  * patrol (once the player isn't standing there). Enemies never walk into the player, so the
  * player can treat them as solid without being shoved. Returns the bolts fired this step.
+ * `mode` makes them do less (`EnemyMode`): on patrol they hear nothing and see nobody, frozen
+ * they stand.
  */
 export function stepEnemies(
   enemies: readonly Enemy[],
-  { world, player, dt, noises = [] }: StepEnemiesParams,
+  { world, player: actual, dt, noises: heard = [], mode = 'fighting' }: StepEnemiesParams,
 ): StepEnemiesResult {
+  // Patrolling or frozen, the player is nobody to them: as if down, which they forget at once.
+  const player: PlayerView = mode === 'fighting' ? actual : { ...actual, alive: false };
+  const noises = mode === 'fighting' ? heard : [];
   const next: Enemy[] =
     noises.length > 0 ? enemies.map((enemy) => listen(enemy, noises)) : [...enemies];
   const shots: EnemyShot[] = [];
@@ -1496,6 +1518,11 @@ export function stepEnemies(
       next[index] = comesBack
         ? spawnEnemy(world, { id: enemy.id, lives: enemy.lives + 1 })
         : { ...enemy, downFor, hurt: Math.max(0, enemy.hurt - dt) };
+      continue;
+    }
+
+    if (mode === 'frozen') {
+      next[index] = standStill(enemy, dt);
       continue;
     }
 

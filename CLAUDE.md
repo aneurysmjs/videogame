@@ -154,8 +154,9 @@ src/
     infra/                # schemas, types, transport (Firebase, storage) for the module
 ```
 
-Modules so far: `game` (below), `auth` (Google sign-in, above) and `home` (`/`: the landing page,
-or the game once signed in).
+Modules so far: `game` (below), `auth` (Google sign-in, above), `home` (`/`: the landing page,
+or the game once signed in) and `workbench` (`/workbench`: the admin's page for bringing
+content in, see "The workbench").
 
 Feature code goes into a module, not into `components/` or `hooks/` at the top level. Keep pure
 logic in `lib/` so it can be tested without rendering.
@@ -179,6 +180,10 @@ src/modules/game/
     content.ts  # the definitions' types (EnemyDefinition, Content…), rosterOf, defaultTuning,
                 #   contentProblems (what the schema can't see: sounds exist, numbers fit the rules)
     level.ts    # the level as data (floor size, spawn, blocks, cover, enemy patrols)
+    arena.ts    # arenaLevel(count): the workbench's small level, 1 to 6 patrols (code until
+                #   levels are files; not test data, so not in fixtures.ts)
+    clock.ts    # tick(): the fixed step as a pure function of frame time, time scale and
+                #   single steps (stepOnce); STEP, MAX_FRAME_TIME, TIME_SCALE
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state
     controls.ts # intent + camera → camera yaw, heading and MoveInput
     orbit.ts    # third-person camera math: look, zoom, offset
@@ -189,7 +194,9 @@ src/modules/game/
                 #   shooting, enemies and drones
     shooting.ts # aim, projectiles in flight (stepFlight, launch) and the player's weapon
     weapon.ts   # the weapon each character holds: where (Hold), how it is aimed and carried
-                #   (aimWeapon, holdWeapon), and its muzzle (muzzleOf), where every shot leaves
+                #   (aimWeapon, holdWeapon), and its muzzle (muzzleOf), where every shot leaves;
+                #   HOLD_FIELDS and WEAPON_FIELDS, the rows the workbench's sliders and the
+                #   definitions' schemas are built from
     arm.ts      # an arm as two bones: where the elbow goes for a hand to be somewhere (bendArm)
     laser.ts    # the laser: on/off, the beam (castBeam, sweepBeams), and the cut a stroke of
                 #   the beam across a solid makes (traceStroke)
@@ -235,7 +242,9 @@ src/modules/game/
                    #   bent each frame after the clips); closeHands: the fingers, closed at load
     pose.ts        # createPosedMesh: a skinned mesh as a plain one, in the pose it is drawn in
     dequantize.ts  # dequantize: a loaded model's mesh back in 32-bit metres, as before shrinking
-    modelPreview.ts # createModelPreview: the model on its own, turning, for the editor
+    modelPreview.ts # createModelPreview: the model on its own, turning, for the editor;
+                   #   createFitPreview: the character as the game draws it, weapon in hand,
+                   #   moving and aiming at a target to drag, for the workbench's Fit tab
     input.ts       # createKeyboardInput: DOM key events → lib/keyboard
     mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger)
     shots.ts       # createShotView: draws projectiles (tracers) and impacts
@@ -284,7 +293,16 @@ src/modules/game/
                 #   draggable edge) are the editor, ModelPreview shows the model in it,
                 #   EditorToolbar opens it and the menu; ContentActions are its Export
                 #   and Save to project; PauseMenu is the Esc menu; LoadingBar shows the
-                #   models coming
+                #   models coming; SettingSlider is one number from its row (the editor's
+                #   and the workbench's)
+
+src/modules/workbench/
+  lib/          # pure: assets.ts (assetRows: each manifest file and its checks; firstDownload),
+                #   fit.ts (fitFields, fitValuesOf, fitDefinition: a definition to and from the
+                #   Fit tab's form), arena.ts (arenaContent: a roster of one; arenaTuning)
+  infra/        # fit.schema.ts (fitSchemaFor), arena.schema.ts (arenaSchema, the seed)
+  components/   # WorkbenchPage (who may open it), Workbench (tabs, its own definitions,
+                #   one store), AssetsTab, FitTab + FitPreview, ArenaTab
 ```
 
 The editor's Save to project has one piece outside `src/`: `config/vite/contentSave.ts`, a Vite
@@ -303,8 +321,15 @@ plugin for the dev server only (see Editor).
 - **Logic is pure, rendering is not.** Rules of the game (movement, collisions, jumping) go in
   `lib/` as functions of `(state, input, dt)`, with tests. The engine only calls them and draws the
   result.
-- **Physics runs at a fixed 60 Hz** (accumulator loop in `createGame.ts`); rendering interpolates
-  between the last two steps. Don't put `dt`-dependent game rules in the render path.
+- **Physics runs at a fixed 60 Hz** (`tick` in `lib/clock.ts`: a pure accumulator, called once
+  a frame by `createGame.ts`); rendering interpolates between the last two steps. Don't put
+  `dt`-dependent game rules in the render path.
+  - **Slow motion and single steps are the clock's, not the rules'**: `tick` takes the frame
+    time, a time scale (`Game.setTimeScale`, 0 to 1) and the steps asked for while paused
+    (`stepOnce`, `Game.stepOnce()`). At a quarter speed the steps come a quarter as often; each
+    is still `STEP` long, so nothing in `lib/` knows. The animations, the shots and the pieces
+    are drawn on the game's time (`elapsed`), the camera and the mouse on the real one (`real`),
+    so looking round stays quick in slow motion. A step asked for while running is dropped.
 - **The level is shared data**: `world.ts` draws `level.blocks` and `physics.ts` collides against
   the same boxes. Add a block once, in `level.ts`. Enemy patrols live there too, and
   `level.test.ts` checks that no route crosses a block: move a block and that test says which
@@ -471,6 +496,11 @@ plugin for the dev server only (see Editor).
     go down (3 for type 1), then a respawn at the patrol start its `respawnDelay` later. Enemies **never move into the player** or closer
     into each other, so nobody is shoved and nobody gets stuck. The aim (`aimPoint`) counts
     them too.
+  - **How much they do is a mode** (`EnemyMode`, `stepEnemies({ mode })`, `Game.setEnemyMode`):
+    `fighting` (the game), `patrolling` (they walk their patrols and never see, hear or notice
+    the player: the rules are given a player who is down and no noises) or `frozen` (each one
+    up stands where it is: no step, no shot; it can still be shot, cut and go down, and comes
+    back at its respawn). For the workbench's Arena; the game always fights.
   - **Everything they decide is pure and has no randomness**: what differs between enemies
     comes from their `id` (the directions each weighs, how long each holds a place). So a
     fight can be replayed in a test: `enemies.test.ts` runs whole fights (`skirmish`) and
@@ -730,9 +760,12 @@ enemy|player`, `scripts/add-asset.mts`). It reads the download and says what is 
   - **The manifest** (`assets/manifest.json`, `infra/assetManifest.ts`): one entry a character
     file, its kind, bytes, triangles, texture side and clips (read from the file), and where it
     came from (`source`, `licence`: kept when the file is read again). The loading bar counts
-    on its sizes. `pnpm characters` and `pnpm asset:add` write it (`refreshManifest`), never a
+    on its sizes. A model's entry also keeps its `inspection` (what `inspectModel` read: bones,
+    clips and how far they travel, open edges, textures…), so the checks (`checkModel`, pure)
+    run in the browser too: the workbench's Assets tab runs them with the definitions' clips as
+    they are now. `inspectModel` needs Node and the file; the manifest carries what it found. `pnpm characters` and `pnpm asset:add` write it (`refreshManifest`), never a
     hand; `infra/assetManifest.test.ts` fails when it no longer says what the files are
-    (`manifestProblems`), when a shipped model fails `checkModel`, and when a definition names
+    (`manifestProblems`: its inspection included), when a shipped model fails `checkModel`, and when a definition names
     a clip its model does not have (`clipProblems`). Every `licence` is `null` so far: fill
     them in.
   - **A clip from another export of the same character is fitted, never copied**
@@ -868,7 +901,10 @@ enemy|player`, `scripts/add-asset.mts`). It reads the download and says what is 
     tests check the same through `CharacterView.muzzle()` and `EnemyView.muzzle(id)`. Keep
     that true: a weapon that looks right and shoots from somewhere else is the bug this
     design is there to prevent.
-  - Nothing of it is in the editor: holds and designs are content, `WEAPON` a constant.
+  - Nothing of it is in the editor: holds and designs are content, `WEAPON` a constant. They
+    are fitted in the workbench's Fit tab, with sliders from `HOLD_FIELDS` and `WEAPON_FIELDS`
+    (`lib/weapon.ts`): the definitions' schemas (`holdSchema`, `weaponSchema`) are built from
+    the same rows, so a slider and a file cannot disagree.
 - **Content** (`content/`, `lib/content.ts`, `infra/content.ts`, `infra/content.schema.ts`): what
   the game is made of, as JSON files: a type of enemy a file in `content/enemies/`, and
   `player.json`, `drones.json`, `sounds.json`. A definition holds everything that makes the
@@ -1003,7 +1039,9 @@ enemy|player`, `scripts/add-asset.mts`). It reads the download and says what is 
   opens it and `Game.setPaused(true)` freezes everything: no time passes, so cooldowns, timers
   and bolts in flight all wait. Esc or Resume carries on with focus back on the game; Restart
   starts a new game; Exit disposes it and shows a "Play again" screen.
-- **Engine → React**: the `Game` handle (`setTuning()`, `setPaused()`, `dispose()`) plus the
+- **Engine → React**: the `Game` handle (`setTuning()`, `setPaused()`, `dispose()`; for the
+  workbench's Arena, `setTimeScale()`, `stepOnce()`, `setEnemyMode()`, `setUntouchable()`,
+  `respawnEnemies()`, and `CreateGameParams.enemyMode` and `untouchable`) plus the
   `GameEvents` callbacks passed to `createGame` (`onEnemiesDown(total)` feeds the Scoreboard,
   `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`, `onLoading(progress)`
   the LoadingBar). When the HUD needs more
@@ -1026,6 +1064,56 @@ enemy|player`, `scripts/add-asset.mts`). It reads the download and says what is 
   it only to the admin, and without it the loop measures nothing. It goes through a
   `createLatest` store (`src/lib/createLatest.ts`, read with `useSyncExternalStore`), not
   `GameView`'s state, so the page, editor included, is not drawn again twice a second.
+
+## The workbench (`src/modules/workbench/`, `/workbench`)
+
+The admin's page for bringing content in, beside the game: a model from Meshy is checked,
+fitted and watched in a fight without a line of code. **For the admin only**, as the editor is
+(`WorkbenchPage`: `isAdmin`; anyone else gets a line saying so, and a sign-in button when signed
+out); the header links to it for the admin. The route is `src/routes/workbench.tsx` (`ssr:
+false`). **Save to project only under `pnpm dev`**, as in the editor.
+
+- **Its own copy of the definitions** (`Workbench`'s `content`), starting as the project's files
+  (`CONTENT`), not the editor's draft, which it leaves alone. What it changes shows in the header
+  (`ContentActions`: which files differ, Export, Save to project), and is lost on reload.
+- **One tab at a time is mounted** (Base UI's tabs unmount the others), so one WebGL context is
+  alive; the tabs share one `createAssetStore`, so a file is fetched once across them.
+- **Assets** (`AssetsTab`, `lib/assets.ts`): every manifest entry, with its kind, size,
+  triangles and its errors and warnings, from `checkModel` over the entry's `inspection` (see
+  The manifest) with the clips its definition names now (or `mapClips` for a model nobody uses
+  yet, as the intake does). Picking one shows its model (`ModelPreview`), its facts and clips,
+  and every check. A bar on top: the first download, the characters from the manifest and the
+  sounds measured through the store, against `BUDGETS.content` (the total `pnpm assets` gives).
+- **Fit** (`FitTab`, `FitPreview`, `lib/fit.ts`, `infra/fit.schema.ts`): the character as the
+  game draws it (`createFitPreview`: `loadModel`, `fitModel` with the definition's clips,
+  `closeHands`, `createAnimator`, `createArmament`, moved by `stepPlayer` on an open floor drawn
+  under it), standing, walking, running, backing up, jumping or going down; the weapon lowered,
+  ready or aimed at a target to drag (`DragControls`). Its form is react-hook-form over
+  `fitSchemaFor(kind, clips)`, sliders (`SettingSlider`) from the game's own rows
+  (`fitFields`: the look from `TUNING_FIELDS`, `HOLD_FIELDS`, `WEAPON_FIELDS`), and a picker per
+  slot of `CLIP_FILES` from the model's clips (a slot with a file in `animations/` says the file
+  wins). An enemy has no hold height (it is its eye, `contentProblems` says so) and walks back
+  at its walk's stride. Every valid change becomes the definition (`fitDefinition`: what the
+  form does not hold is kept) and is shown at once; `contentProblems` and `clipProblems` over
+  the workbench's definitions are listed above the form. A test holds what the form gives to
+  the definitions' own schemas, at both ends of every row. Each slider resets itself; **Reset
+  all**, beside the character picker (which stays in view while the sliders scroll), puts the
+  whole character back as the project's files have it (`sameData`: disabled while nothing
+  differs), by giving the workbench the project's definition and starting the form again.
+- **Arena** (`ArenaTab`, `lib/arena.ts`, `infra/arena.schema.ts`): the real `createGame` in
+  `arenaLevel(count)` (`modules/game/lib/arena.ts`), with `arenaContent(content, type)`
+  (a roster of one: every enemy is that type) and `arenaTuning` (drones off unless switched on).
+  The type, how many and the seed start a new game (the seed only when asked: Restart, Enter,
+  New); what the enemies do, the player untouchable, the drones and the speed (1, ½, ¼, ⅒) go
+  to the game running through the handle. Pause, then One step (or Escape on the game). **The
+  seed is short** (`MIN_SEED` to `MAX_SEED`, 1 to 999; every arena opens on 1, New picks
+  another): it is what the game's chance is rolled from (`chance`, a hash, so 1 and 2 roll as
+  differently as any two numbers), which decides only which type each enemy comes back as and
+  when it makes its now-and-then sounds. With one type in the arena, only the sounds. Its HUD
+  goes through `createLatest` stores, as the game's.
+- **Done when it held**: in a browser, the player's hold was moved with a slider and the header
+  said `player.json` differed; the runner was watched at a quarter speed walking up, winding up
+  and firing, cut in two by the laser, and shot down, its fall stepped through a step at a time.
 
 ## Styling & UI
 

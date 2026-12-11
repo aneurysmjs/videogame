@@ -44,7 +44,8 @@ export interface TuningField<K extends string = string> {
   unit: string;
 }
 
-type Fields<T> = { [K in keyof T & string]: TuningField<K> }[keyof T & string][];
+/** A row for every number of `T`, each keyed by its name: a group's table. */
+export type Fields<T> = { [K in keyof T & string]: TuningField<K> }[keyof T & string][];
 
 /** The settings of one type of enemy: every type has the same, each with its own values. */
 const ENEMY_FIELDS: Fields<EnemyTuning> = [

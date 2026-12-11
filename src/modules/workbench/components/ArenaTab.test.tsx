@@ -1,0 +1,188 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import type { CreateGameParams, Game } from '@/modules/game/engine/createGame';
+import { createAssetStore } from '@/modules/game/infra/assetStore';
+import { arenaLevel } from '@/modules/game/lib/arena';
+import { defaultTuning } from '@/modules/game/lib/content';
+import { TEST_CONTENT } from '@/modules/game/lib/fixtures';
+import { ArenaTab } from '@/modules/workbench/components/ArenaTab';
+import { MAX_SEED, MIN_SEED } from '@/modules/workbench/infra/arena.schema';
+import { arenaContent } from '@/modules/workbench/lib/arena';
+
+/** The game stands in: jsdom has no WebGL. Each game started is kept, with its handle. */
+/** The game's handle, every method a mock. */
+type GameMock = { [Method in keyof Game]: Mock<Game[Method]> };
+
+/** A game the tab started: what it was given, and its handle. */
+interface StartedGame {
+  params: CreateGameParams;
+  handle: GameMock;
+}
+
+const games = vi.hoisted(() => ({ started: [] as StartedGame[] }));
+
+vi.mock('@/modules/game/engine/createGame', () => ({
+  createGame: (_container: HTMLElement, params: CreateGameParams) => {
+    const handle: GameMock = {
+      setTuning: vi.fn<Game['setTuning']>(),
+      setPaused: vi.fn<Game['setPaused']>(),
+      setTimeScale: vi.fn<Game['setTimeScale']>(),
+      stepOnce: vi.fn<Game['stepOnce']>(),
+      setEnemyMode: vi.fn<Game['setEnemyMode']>(),
+      setUntouchable: vi.fn<Game['setUntouchable']>(),
+      respawnEnemies: vi.fn<Game['respawnEnemies']>(),
+      dispose: vi.fn<Game['dispose']>(),
+    };
+    games.started.push({ params, handle });
+    return handle;
+  },
+}));
+
+const STORE = createAssetStore();
+const [SOLDIER, RUNNER] = TEST_CONTENT.enemies;
+
+/** The game running now. */
+function current() {
+  const game = games.started.at(-1);
+  if (!game) {
+    throw new Error('No game was started');
+  }
+  return game;
+}
+
+async function renderArena() {
+  render(<ArenaTab content={TEST_CONTENT} store={STORE} />);
+  await vi.waitFor(() => expect(games.started).toHaveLength(1));
+  await screen.findByRole('button', { name: 'Pause' });
+}
+
+describe('the Arena tab', () => {
+  beforeEach(() => {
+    games.started = [];
+  });
+
+  it('plays the real game in the small level, one type of enemy, the player untouchable', async () => {
+    await renderArena();
+    const { params, handle } = current();
+
+    expect(params.level).toEqual(arenaLevel(3));
+    expect(params.content?.enemies.map(({ id }) => id)).toEqual([SOLDIER.id]);
+    expect(params.enemyMode).toBe('fighting');
+    expect(params.untouchable).toBe(true);
+    expect(params.tuning?.drones.count).toBe(0);
+    expect(params.assets).toBe(STORE);
+    // Every arena opens on the same short seed.
+    expect(params.seed).toBe(MIN_SEED);
+    expect(screen.getByLabelText('Seed')).toHaveValue(String(MIN_SEED));
+    expect(handle.setTimeScale).toHaveBeenCalledWith(1);
+  });
+
+  it('changes what the enemies do, the speed, the drones and the player in the game running', async () => {
+    const user = userEvent.setup();
+    await renderArena();
+    const { handle } = current();
+
+    await user.click(screen.getByRole('button', { name: 'Frozen' }));
+    await user.click(screen.getByRole('button', { name: '¼×' }));
+    await user.click(screen.getByRole('switch', { name: 'Drones' }));
+    await user.click(screen.getByRole('switch', { name: 'Untouchable' }));
+
+    expect(handle.setEnemyMode).toHaveBeenLastCalledWith('frozen');
+    expect(handle.setTimeScale).toHaveBeenLastCalledWith(0.25);
+    const played = arenaContent(TEST_CONTENT, SOLDIER.id);
+    expect(handle.setTuning).toHaveBeenLastCalledWith(played && defaultTuning(played));
+    expect(handle.setUntouchable).toHaveBeenLastCalledWith(false);
+    // The same game throughout.
+    expect(games.started).toHaveLength(1);
+  });
+
+  it('pauses, and goes a step at a time while paused', async () => {
+    const user = userEvent.setup();
+    await renderArena();
+    const { handle } = current();
+    const step = screen.getByRole('button', { name: 'One step' });
+
+    expect(step).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(handle.setPaused).toHaveBeenLastCalledWith(true);
+
+    await user.click(step);
+    await user.click(step);
+    expect(handle.stepOnce).toHaveBeenCalledTimes(2);
+
+    screen.getByRole('application').focus();
+    await user.keyboard('{Escape}');
+    expect(handle.setPaused).toHaveBeenLastCalledWith(false);
+    expect(step).toBeDisabled();
+  });
+
+  it('brings every enemy back', async () => {
+    const user = userEvent.setup();
+    await renderArena();
+
+    await user.click(screen.getByRole('button', { name: 'Bring them all back' }));
+
+    expect(current().handle.respawnEnemies).toHaveBeenCalledOnce();
+  });
+
+  it('starts a new game for another count or another type, with the same seed', async () => {
+    const user = userEvent.setup();
+    await renderArena();
+    const first = current();
+
+    await user.click(screen.getByRole('button', { name: '5' }));
+
+    await vi.waitFor(() => expect(games.started).toHaveLength(2));
+    expect(first.handle.dispose).toHaveBeenCalled();
+    expect(current().params.level).toEqual(arenaLevel(5));
+    expect(current().params.seed).toBe(first.params.seed);
+
+    await user.click(screen.getByRole('combobox', { name: 'Type of enemy' }));
+    await user.click(await screen.findByRole('option', { name: RUNNER.label }));
+
+    await vi.waitFor(() => expect(games.started).toHaveLength(3));
+    expect(current().params.content?.enemies.map(({ id }) => id)).toEqual([RUNNER.id]);
+  });
+
+  it('replays a seed when asked, and refuses one that is not a whole number', async () => {
+    const user = userEvent.setup();
+    await renderArena();
+    const seed = screen.getByLabelText('Seed');
+
+    await user.clear(seed);
+    await user.type(seed, '123');
+    // Typing starts nothing: the seed is played once asked.
+    expect(games.started).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Restart' }));
+
+    await vi.waitFor(() => expect(games.started).toHaveLength(2));
+    expect(current().params.seed).toBe(123);
+    await screen.findByText(/Playing seed 123\./);
+
+    await user.clear(seed);
+    await user.type(seed, 'abc{Enter}');
+
+    expect(
+      await screen.findByText(`A seed is a whole number from ${MIN_SEED} to ${MAX_SEED}.`),
+    ).toBeInTheDocument();
+    expect(games.started).toHaveLength(2);
+  });
+
+  it('gives a new short seed, another than the one playing', async () => {
+    const user = userEvent.setup();
+    await renderArena();
+
+    for (let game = 2; game <= 6; game++) {
+      const before = current().params.seed;
+      await user.click(screen.getByRole('button', { name: 'New' }));
+
+      await vi.waitFor(() => expect(games.started).toHaveLength(game));
+      const seed = current().params.seed ?? 0;
+      expect(seed).not.toBe(before);
+      expect(seed).toBeGreaterThanOrEqual(MIN_SEED);
+      expect(seed).toBeLessThanOrEqual(MAX_SEED);
+      expect(screen.getByLabelText('Seed')).toHaveValue(String(seed));
+    }
+  });
+});

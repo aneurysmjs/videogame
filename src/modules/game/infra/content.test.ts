@@ -9,6 +9,7 @@ import { type ContentFiles, readContent } from '@/modules/game/infra/content.sch
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import { tuningSchema } from '@/modules/game/infra/tuning.schema';
 import { contentProblems, defaultTuning } from '@/modules/game/lib/content';
+import { HOLD_FIELDS, WEAPON_FIELDS } from '@/modules/game/lib/weapon';
 
 /** The shipped files, as the registry finds them, with `changes` made. */
 function files(changes: Partial<ContentFiles> = {}): ContentFiles {
@@ -97,5 +98,25 @@ describe('readContent', () => {
     expect(() => readContent(files({ sounds: { ...sounds, named } }))).toThrow(
       /sounds\.json[\s\S]*jump/,
     );
+  });
+});
+
+describe('holds and weapons', () => {
+  // The rows the workbench draws its sliders from: the files are held to the same ranges.
+  it.each(HOLD_FIELDS)('hold the hold’s $key to its row', ({ key, min, max, step }) => {
+    const at = (value: number) =>
+      files({ player: { ...player, hold: { ...player.hold, [key]: value } } });
+
+    expect(() => readContent(at(min))).not.toThrow();
+    expect(() => readContent(at(max))).not.toThrow();
+    expect(() => readContent(at(max + step))).toThrow(/hold/);
+  });
+
+  it.each(WEAPON_FIELDS)('hold the weapon’s $key to its row', ({ key, max, min, step }) => {
+    const at = (value: number) =>
+      files({ player: { ...player, weapon: { ...player.weapon, [key]: value } } });
+
+    expect(() => readContent(at(max))).not.toThrow();
+    expect(() => readContent(at(min - step))).toThrow(/weapon/);
   });
 });

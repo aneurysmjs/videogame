@@ -57,14 +57,18 @@ checks it against what the game needs, and works out which clip plays what. Then
 
 - keeps the download as it came in `assets-raw/brute.glb` (not in git: keep it, or Meshy does);
 - writes **`characters/brute/model.glb`**, shrunk (see "Keep the files small");
-- writes its entry in **`assets/manifest.json`**: what the file is, and where it came from
-  (`--source`, `Meshy.ai` if not given, and `--licence`);
+- writes its entry in **`assets/manifest.json`**: what the file is, where it came from
+  (`--source`, `Meshy.ai` if not given, and `--licence`), and what was read of it
+  (`inspection`: bones, clips, holes, textures), so the workbench can check it again in the
+  browser;
 - writes the definition: **for an enemy**, every type whose `model` is `brute` gets the clips; if
   none, a new type, `content/enemies/brute.json`, with the first type's numbers, weapon and
   sounds to start from (tune it in the editor, then Save to project). **For the player**,
   `content/player.json` takes the model and its clips.
 
 The game has it at the next reload. A model already there is replaced only with `--replace`.
+
+**Then fit it in the workbench** (`/workbench`, the admin's, see "Fitting it: the workbench").
 
 **What it checks.** An error stops it: compressed with Draco or meshopt, or Basis textures (the
 game can't decode them); no skin, or a skeleton that is more than one tree; an enemy's mesh with
@@ -182,8 +186,33 @@ barrel, no file) and makes the model hold it, and every shot leaves its muzzle:
 - **Where a weapon is held, and how long it is**, is the character's `hold` in its definition
   (`content/player.json`, `content/enemies/<name>.json`).
   If a new model is much broader or shorter, the weapon may sit inside its chest or off its
-  shoulder: move it there.
-- The editor's preview shows the model as it is in the file: no weapon, hands open.
+  shoulder: move it, in the workbench's Fit tab (below), by eye.
+- The editor's preview shows the model as it is in the file: no weapon, hands open. The
+  workbench's Fit tab shows it as the game draws it.
+
+## Fitting it: the workbench (`/workbench`)
+
+The admin's page for bringing a character in, beside the game (the header links to it). Three
+tabs, over one copy of the definitions that starts as the project's files; what differs is
+taken to them with **Export** (anywhere) or **Save to project** (under `pnpm dev`), as in the
+editor:
+
+- **Assets**: every file in `assets/manifest.json`, with its size, triangles and what the
+  checks say (the same checks as `pnpm asset:add`, run again on what was read of the file, with
+  the clips the definitions give now). Picking one shows its model, its facts and its clips.
+  Over it, how much of the first download all of `assets/` comes to, against its budget.
+- **Fit**: the character as the game draws it, weapon in hand, standing, walking, running,
+  backing up, jumping or going down, on a floor of half-metre squares (a foot that skates shows).
+  Sliders for its height, turn and strides, its hold (side, height, forward, length) and its
+  weapon (bulk, where the grip and the support are), and a picker for which clip plays each
+  part. With the weapon aimed, drag the red ball to see the arms reach for it. An enemy holds
+  its weapon at its eye, so its hold has no height. Each slider has its own reset, and **Reset
+  all** (at the top) puts the whole character back as the project's files have it.
+- **Arena**: the real game in a small level with one type of enemy: how many (1 to 6), fighting,
+  only patrolling or frozen, the player untouchable, drones or none, at full speed down to a
+  tenth, paused and stepped a sixtieth of a second at a time. The seed (1 to 999) is what the
+  game's chance is rolled from: with one type of enemy, it only changes when they make their
+  now-and-then sounds.
 
 ## Tuning it (editor → Character section)
 

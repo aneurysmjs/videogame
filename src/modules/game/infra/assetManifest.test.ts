@@ -17,6 +17,7 @@ import { testModel } from '@/modules/game/infra/testModel';
 import { checkModel, hasErrors } from '@/modules/game/lib/assetChecks';
 import { BUDGETS } from '@/modules/game/lib/budgets';
 import { clipProblems } from '@/modules/game/lib/content';
+import { tidyData } from '@/modules/game/lib/stableJson';
 
 const ENTRY: ManifestEntry = {
   kind: 'enemy',
@@ -26,6 +27,7 @@ const ENTRY: ManifestEntry = {
   clips: ['Idle', 'Walking'],
   source: 'Meshy.ai',
   licence: null,
+  inspection: null,
 };
 
 /** Each model folder's clips, as the manifest has them. */
@@ -54,6 +56,17 @@ describe('manifestProblems', () => {
     expect(manifestProblems({ manifest: { [path]: ENTRY }, files: {} })).toEqual([
       `${path}: in the manifest, but there is no such file`,
     ]);
+  });
+
+  it('fails an entry whose inspection is not what is in its file: the browser checks with it', async () => {
+    const inspection = await inspectModel(await testModel());
+
+    expect(
+      manifestProblems({
+        manifest: { [path]: { ...ENTRY, inspection } },
+        files: { [path]: { ...ENTRY, inspection: { ...inspection, openEdges: 3 } } },
+      }),
+    ).toEqual([`${path}: the manifest's inspection is not what is in the file`]);
   });
 
   it('does not mind where a file came from changing: only what it is', () => {
@@ -93,6 +106,8 @@ describe('refreshManifest', () => {
         textureSide: 0,
         clips: ['Walking'],
         licence: 'CC0',
+        // As the file has it: numbers to twelve figures.
+        inspection: tidyData(await inspectModel(model)),
       },
     });
   });
@@ -102,6 +117,15 @@ describe('the shipped manifest', () => {
   it('says what every character file is, as it is now', async () => {
     // Failing? Run `pnpm characters`: it writes the manifest again from the files.
     expect(manifestProblems({ manifest: MANIFEST, files: await manifestOfFiles() })).toEqual([]);
+  });
+
+  it('keeps what the checks read of each model, and nothing for a clip', () => {
+    for (const [path, entry] of Object.entries(MANIFEST)) {
+      expect({ path, inspected: entry.inspection !== null }).toEqual({
+        path,
+        inspected: entry.kind !== 'clip',
+      });
+    }
   });
 
   it('has every model the game can use, by the checks `pnpm asset:add` runs', async () => {

@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import {
+  type ArenaForm,
+  arenaSchema,
+  MAX_SEED,
+  MIN_SEED,
+  seedSchema,
+} from '@/modules/workbench/infra/arena.schema';
+
+const FORM: ArenaForm = {
+  type: 'enemyType1',
+  count: 3,
+  mode: 'fighting',
+  untouchable: true,
+  drones: false,
+  speed: 0.25,
+  seed: '42',
+};
+
+const MESSAGE = `A seed is a whole number from ${MIN_SEED} to ${MAX_SEED}.`;
+
+describe('seedSchema', () => {
+  it('reads a whole number as typed', () => {
+    expect(seedSchema.parse('42')).toBe(42);
+    expect(seedSchema.parse(' 7 ')).toBe(7);
+    expect(seedSchema.parse(String(MIN_SEED))).toBe(MIN_SEED);
+    expect(seedSchema.parse(String(MAX_SEED))).toBe(MAX_SEED);
+  });
+
+  it('refuses anything else, an empty field included', () => {
+    for (const typed of ['', '0', '-1', '1.5', 'abc', '1e3', String(MAX_SEED + 1), '2730478945']) {
+      const parsed = seedSchema.safeParse(typed);
+
+      expect({ typed, ok: parsed.success }).toEqual({ typed, ok: false });
+      expect(parsed.error?.issues.map(({ message }) => message)).toEqual([MESSAGE]);
+    }
+  });
+});
+
+describe('arenaSchema', () => {
+  it('gives what the arena runs with, the seed a number', () => {
+    expect(arenaSchema.parse(FORM)).toEqual({ ...FORM, seed: 42 });
+  });
+
+  it('refuses a count, a speed or a mode the arena does not have', () => {
+    for (const changed of [
+      { count: 0 },
+      { count: 7 },
+      { count: 2.5 },
+      { speed: 0.3 },
+      { mode: 'sleeping' },
+      { type: '' },
+    ]) {
+      expect({ changed, ok: arenaSchema.safeParse({ ...FORM, ...changed }).success }).toEqual({
+        changed,
+        ok: false,
+      });
+    }
+  });
+});

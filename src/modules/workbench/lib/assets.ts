@@ -1,0 +1,138 @@
+import type { Manifest, ManifestEntry } from '@/modules/game/infra/assetManifest.schema';
+import { type AssetProblem, checkModel } from '@/modules/game/lib/assetChecks';
+import type { Budgets } from '@/modules/game/lib/budgets';
+import { mapClips } from '@/modules/game/lib/character';
+import type { Content } from '@/modules/game/lib/content';
+
+/**
+ * What the workbench's Assets tab shows: every character file in the manifest, with what it costs
+ * and what the checks say of it, and how much of the first download it all comes to. Pure: the
+ * manifest (`MANIFEST`) holds what was read from each file (`inspection`), so the checks
+ * (`checkModel`) run here as they run in `pnpm asset:add`, with the clips the definitions give
+ * now.
+ */
+
+/** One character file, as the Assets tab lists it. */
+export interface AssetRow {
+  /** Under `assets/`: `characters/player/model.glb`. */
+  path: string;
+  /** Its character's folder in `assets/characters/`: `player`. */
+  folder: string;
+  /** How it is named in the list: the folder, and the clip's file for a clip of its own. */
+  name: string;
+  entry: ManifestEntry;
+  /** Who is drawn with it: "The player", each type of enemy's label. */
+  usedBy: string[];
+  /** What the checks say of a model (most serious first); none for a clip. */
+  problems: AssetProblem[];
+}
+
+export interface AssetRowsParams {
+  content: Content;
+  budgets: Budgets;
+}
+
+/** The folder of a character file: `characters/<folder>/…`. */
+function folderOf(path: string): string {
+  return path.split('/')[1] ?? path;
+}
+
+/** How a file is named in the list: `player`, or `player: death` for one of its clip files. */
+function nameOf(path: string): string {
+  const clip = /\/animations\/([^/]+)\.glb$/.exec(path)?.[1];
+
+  return clip ? `${folderOf(path)}: ${clip}` : folderOf(path);
+}
+
+/**
+ * Every file in `manifest`, in order of path, with who uses it and what the checks say of it. A
+ * model is checked with the clips its first user's definition gives, or, used by nobody yet or
+ * by a definition that names none, the clips its names suggest (`mapClips`), as the intake does.
+ */
+export function assetRows(manifest: Manifest, { content, budgets }: AssetRowsParams): AssetRow[] {
+  const users = [
+    { label: 'The player', model: content.player.model, clips: content.player.clips },
+    ...content.enemies.map(({ label, model, clips }) => ({ label, model, clips })),
+  ];
+
+  return Object.keys(manifest)
+    .sort()
+    .map((path) => {
+      const entry = manifest[path];
+      const folder = folderOf(path);
+      const using = users.filter(({ model }) => model === folder);
+      const problems =
+        entry.kind === 'clip' || entry.inspection === null
+          ? []
+          : checkModel(entry.inspection, {
+              kind: entry.kind,
+              clips: using[0]?.clips ?? mapClips(entry.clips),
+              budgets,
+            });
+
+      return {
+        path,
+        folder,
+        name: nameOf(path),
+        entry,
+        usedBy: using.map(({ label }) => label),
+        problems,
+      };
+    });
+}
+
+/** How many of a row's problems are errors, warnings and notes. */
+export interface ProblemCounts {
+  errors: number;
+  warnings: number;
+  notes: number;
+}
+
+export function countProblems(problems: readonly AssetProblem[]): ProblemCounts {
+  const count = (level: AssetProblem['level']) =>
+    problems.filter((problem) => problem.level === level).length;
+
+  return { errors: count('error'), warnings: count('warning'), notes: count('note') };
+}
+
+/** Each model folder's clips, by name, as the manifest has them (for `clipProblems`). */
+export function modelClips(manifest: Manifest): Record<string, string[]> {
+  return Object.fromEntries(
+    Object.entries(manifest).flatMap(([path, entry]) => {
+      const folder = /^characters\/([^/]+)\/model\.glb$/.exec(path)?.[1];
+      return folder ? [[folder, entry.clips]] : [];
+    }),
+  );
+}
+
+/** What a new player downloads of `assets/`, against what they should. */
+export interface FirstDownload {
+  /** The characters' files, from the manifest. */
+  characters: number;
+  /** The recordings, once measured (`null` until then). */
+  sounds: number | null;
+  /** Both, in bytes. */
+  total: number;
+  /** What it may come to (`Budgets.content`). */
+  budget: number;
+}
+
+export interface FirstDownloadParams {
+  /** Bytes of every recording in `assets/sounds/`, or `null` while they are being measured. */
+  sounds: number | null;
+  budgets: Budgets;
+}
+
+/**
+ * Every file in `assets/` together, the characters' from the manifest and the sounds' as
+ * measured: what a new player downloads besides the code (`Budgets.content`, which
+ * `pnpm assets` and the budgets' test hold it to).
+ */
+export function firstDownload(
+  manifest: Manifest,
+  { sounds, budgets }: FirstDownloadParams,
+): FirstDownload {
+  const characters = Object.values(manifest).reduce((sum, { bytes }) => sum + bytes, 0);
+
+  return { characters, sounds, total: characters + (sounds ?? 0), budget: budgets.content };
+}

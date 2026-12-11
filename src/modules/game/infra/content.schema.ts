@@ -15,6 +15,7 @@ import {
 } from '@/modules/game/lib/enemySounds';
 import { LOOP_NAMES, type LoopName, SOUND_NAMES, type SoundName } from '@/modules/game/lib/sound';
 import { type TuningField, TUNING_FIELDS } from '@/modules/game/lib/tuning';
+import { type Hold, HOLD_FIELDS, WEAPON_FIELDS } from '@/modules/game/lib/weapon';
 
 /**
  * What valid content is (`lib/content.ts`): a schema per kind of definition, built where it can be
@@ -31,14 +32,22 @@ export function settingSchema(field: TuningField) {
   return Number.isInteger(field.step) ? number.int() : number;
 }
 
+/** Each row's setting, by its key: the shape of a group's schema. */
+function groupShape<F extends TuningField>(fields: readonly F[]) {
+  return Object.fromEntries(fields.map((field) => [field.key, settingSchema(field)])) as Record<
+    F['key'],
+    z.ZodNumber
+  >;
+}
+
 /** A group of settings, each by its row. */
 export function groupSchema<F extends TuningField>(fields: readonly F[]) {
-  return z.object(
-    Object.fromEntries(fields.map((field) => [field.key, settingSchema(field)])) as Record<
-      F['key'],
-      z.ZodNumber
-    >,
-  );
+  return z.object(groupShape(fields));
+}
+
+/** A group of settings, each by its row, and nothing else: a part of a definition. */
+export function strictGroupSchema<F extends TuningField>(fields: readonly F[]) {
+  return z.strictObject(groupShape(fields));
 }
 
 export const enemyTuningSchema = groupSchema(TUNING_FIELDS.enemies);
@@ -77,19 +86,14 @@ const colourSchema = z.string().regex(/^#[0-9a-f]{6}$/i, 'A colour is #rrggbb.')
 /** Metres: a hold, a weapon or a shot is never bigger than a few. */
 const sizeSchema = z.number().min(0).max(5);
 
-const holdSchema = z.strictObject({
-  side: z.number().min(-1).max(1),
-  height: z.number().min(0).max(3),
-  forward: z.number().min(-1).max(1),
-  length: z.number().positive().max(2),
-});
+/** Where a weapon is held: the workbench's rows (`HOLD_FIELDS`), so its sliders and this agree. */
+export const holdSchema = strictGroupSchema(HOLD_FIELDS) satisfies z.ZodType<Hold>;
 
+/** A weapon's look: its colours, and the rows the workbench fits (`WEAPON_FIELDS`). */
 const weaponSchema = z.strictObject({
   body: colourSchema,
   accent: colourSchema,
-  bulk: z.number().positive().max(3),
-  grip: sizeSchema,
-  support: sizeSchema,
+  ...strictGroupSchema(WEAPON_FIELDS).shape,
 });
 
 const shotSchema = z.strictObject({
