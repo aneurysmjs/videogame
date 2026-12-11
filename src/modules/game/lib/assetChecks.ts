@@ -1,0 +1,189 @@
+import { ARM_BONE_NAMES, ARM_BONES, isArmBone } from '@/modules/game/lib/arm';
+import { type Budgets, MB, type ModelKind } from '@/modules/game/lib/budgets';
+import { type ClipMap, GROUND_PARTS } from '@/modules/game/lib/character';
+
+/**
+ * What makes a model one the game can use, as plain functions over what was read from its file
+ * (`inspectModel`, `infra/assetIntake.ts`). `pnpm asset:add` runs them on a download before it
+ * lands and on the file it would write; the suite runs them on every model shipped
+ * (`infra/assetManifest.test.ts`). An error stops the intake; a warning is printed and it goes
+ * on; a note only says what the game will do about it.
+ */
+
+/** A clip of the model's own file. */
+export interface ClipFacts {
+  name: string;
+  /** In seconds. */
+  duration: number;
+  /**
+   * How far its root bone ends from where it began, over the floor, as a share of how high the
+   * root is at rest: about 1 for a clip that carries the body its own height across the floor.
+   */
+  travel: number;
+}
+
+/** What is in a model's file, as the checks need it. */
+export interface ModelInspection {
+  bytes: number;
+  triangles: number;
+  vertices: number;
+  /** Edges not shared by exactly two triangles, its seams welded: 0 for a closed mesh. */
+  openEdges: number;
+  /**
+   * Whether a skinned mesh's points are stored as integers (quantized) with no record of how to
+   * put them back (`lib/quantization.ts`): shrinking quantizes with one, someone else's tool
+   * without.
+   */
+  quantized: boolean;
+  /** Each texture's longest side, in pixels. */
+  textureSides: number[];
+  /** The glTF extensions it uses. */
+  extensions: string[];
+  /** Each skin's root bones: those whose parent is no bone of the skin. */
+  skinRoots: string[][];
+  /** Every bone's name. */
+  bones: string[];
+  clips: ClipFacts[];
+  /** Data in the file that nothing in it uses: dropped by shrinking. */
+  unusedBytes: number;
+}
+
+export type ProblemLevel = 'error' | 'warning' | 'note';
+
+export interface AssetProblem {
+  level: ProblemLevel;
+  message: string;
+}
+
+export interface CheckModelParams {
+  kind: ModelKind;
+  /** Which of its clips plays what (`mapClips`, or the definition's `clips`). */
+  clips: ClipMap;
+  budgets: Budgets;
+}
+
+/** Extensions three.js cannot read without a decoder the game does not ship. */
+const NEEDS_DECODER: Record<string, string> = {
+  KHR_draco_mesh_compression: 'Draco compression',
+  EXT_meshopt_compression: 'meshopt compression',
+  KHR_texture_basisu: 'Basis textures (KTX2)',
+};
+
+/** Vertices a triangle, past which a mesh was clearly never welded (a welded one has about 0.5). */
+const UNWELDED = 1.5;
+
+/** A clip that loops carrying the body more than this (`ClipFacts.travel`) gets a note. */
+const TRAVELS = 0.25;
+
+function megabytes(bytes: number): string {
+  return `${(bytes / MB).toFixed(2)} MB`;
+}
+
+/**
+ * Everything wrong with a model of `kind`, most serious first. Errors: a compression the game
+ * cannot decode, a skin that is not one tree, an enemy's mesh that is open (the laser cuts it),
+ * vertices quantized with no way back, over its budget. Warnings: no arms to hold a weapon with, no walk or no idle,
+ * never welded, a texture over the budget (shrinking resizes it), data nothing uses (shrinking
+ * drops it). Notes: a looping clip that travels (the game keeps it on the spot).
+ */
+export function checkModel(
+  model: ModelInspection,
+  { kind, clips, budgets }: CheckModelParams,
+): AssetProblem[] {
+  const problems: AssetProblem[] = [];
+  const error = (message: string) => problems.push({ level: 'error', message });
+  const warning = (message: string) => problems.push({ level: 'warning', message });
+  const note = (message: string) => problems.push({ level: 'note', message });
+
+  for (const extension of model.extensions) {
+    if (extension in NEEDS_DECODER) {
+      error(
+        `It uses ${NEEDS_DECODER[extension]} (${extension}), which the game cannot decode: export it without.`,
+      );
+    }
+  }
+
+  const [roots = []] = model.skinRoots;
+  if (model.skinRoots.length === 0) {
+    error('It has no skin: the game needs a rigged model.');
+  } else if (roots.length !== 1) {
+    error(
+      `Its skeleton has ${roots.length} roots (${roots.join(', ')}): the game needs one, the hips, to keep loops on the spot.`,
+    );
+  }
+
+  if (kind === 'enemy') {
+    if (model.openEdges > 0) {
+      error(
+        `Its mesh is open (${model.openEdges} edges with no triangle on one side): the laser could not close a cut through it.`,
+      );
+    }
+  }
+  if (model.quantized) {
+    error(
+      'Its vertices were quantized by another tool, with no record of how to put them back: the game closes its hands and cuts it in metres. Bring in the download as it came.',
+    );
+  }
+
+  if (model.bytes > budgets.bytes[kind]) {
+    error(`It is ${megabytes(model.bytes)}, over the ${megabytes(budgets.bytes[kind])} budget.`);
+  }
+  if (model.triangles > budgets.triangles[kind]) {
+    error(`It has ${model.triangles} triangles, over the ${budgets.triangles[kind]} budget.`);
+  }
+
+  const sides = ['Right', 'Left'] as const;
+  const missing = sides.flatMap((side) =>
+    ARM_BONES.filter((bone) => !model.bones.some((name) => isArmBone(name, bone, side))).map(
+      (bone) => `${side}${ARM_BONE_NAMES[bone]}`,
+    ),
+  );
+  if (missing.length > 0) {
+    warning(`Arm bones missing (${missing.join(', ')}): its weapon is drawn with no hands on it.`);
+  }
+
+  if (!clips.walk && !clips.run && !clips['aim-walk'] && !clips['aim-run']) {
+    warning('It has no walk and no run: it would glide.');
+  }
+  if (!clips.idle && !clips['aim-idle']) {
+    warning('It has no idle: standing, it holds its walk still, mid-stride.');
+  }
+
+  if (model.triangles > 0 && model.vertices / model.triangles > UNWELDED) {
+    warning(
+      `${(model.vertices / model.triangles).toFixed(2)} vertices a triangle: it was never welded (shrinking welds it).`,
+    );
+  }
+
+  const largest = Math.max(0, ...model.textureSides);
+  if (largest > budgets.textureSide[kind]) {
+    warning(
+      `A texture is ${largest} px: over ${budgets.textureSide[kind]} px (shrinking resizes it, but the source could be fixed).`,
+    );
+  }
+
+  if (model.unusedBytes > 0) {
+    warning(
+      `${megabytes(model.unusedBytes)} of data that nothing in it uses (shrinking drops it).`,
+    );
+  }
+
+  const looping = new Set(
+    GROUND_PARTS.flatMap((part) => [clips[part], clips[`aim-${part}`]]).filter(Boolean),
+  );
+  for (const clip of model.clips) {
+    if (looping.has(clip.name) && clip.travel > TRAVELS) {
+      note(
+        `${clip.name} travels across the floor (${clip.travel.toFixed(2)} of its hips' height): the game keeps it on the spot.`,
+      );
+    }
+  }
+
+  const order: Record<ProblemLevel, number> = { error: 0, warning: 1, note: 2 };
+  return problems.sort((a, b) => order[a.level] - order[b.level]);
+}
+
+/** Whether any of `problems` stops the intake. */
+export function hasErrors(problems: readonly AssetProblem[]): boolean {
+  return problems.some(({ level }) => level === 'error');
+}

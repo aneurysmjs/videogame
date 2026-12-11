@@ -1,4 +1,4 @@
-import type { CharacterTuning } from '@/modules/game/lib/character';
+import type { CharacterTuning, ClipMap } from '@/modules/game/lib/character';
 import type { DroneTuning } from '@/modules/game/lib/drones';
 import {
   ENEMY,
@@ -45,6 +45,12 @@ export interface EnemyDefinition {
   notes: string;
   /** Its folder in `assets/characters/`, with its `model.glb` (none: the stand-in is drawn). */
   model: string;
+  /**
+   * Which of its model's own clips plays what, by name (`walk: "Walking"`). Written by
+   * `pnpm asset:add`; without it, the game guesses from the names (`sortClips`). A clip in a file
+   * of its own (`animations/run.glb`) still wins.
+   */
+  clips?: ClipMap;
   /** Its numbers, as the editor changes them (the defaults of `Tuning.enemies[id]`). */
   tuning: EnemyTuning;
   /** Where it holds its weapon, and so where its bolts leave from. */
@@ -64,6 +70,8 @@ export interface PlayerDefinition {
   notes: string;
   /** Her folder in `assets/characters/`. */
   model: string;
+  /** Which of her model's own clips plays what (see `EnemyDefinition.clips`). */
+  clips?: ClipMap;
   /** The defaults of `Tuning.character`. */
   tuning: CharacterTuning;
   hold: Hold;
@@ -212,4 +220,33 @@ export function contentProblems(content: Content, library: readonly string[]): s
   }
 
   return problems;
+}
+
+/**
+ * Every clip a definition names (`clips`) that is not in its model's file. `models` gives each
+ * model folder's clips by name (from `assets/manifest.json`); a folder with no model is left
+ * alone, since its stand-in plays no clip.
+ */
+export function clipProblems(
+  content: Content,
+  models: Readonly<Record<string, readonly string[]>>,
+): string[] {
+  const named = [
+    { what: 'The player', model: content.player.model, clips: content.player.clips },
+    ...content.enemies.map(({ label, model, clips }) => ({ what: label, model, clips })),
+  ];
+
+  return named.flatMap(({ what, model, clips = {} }) => {
+    const there = models[model];
+    if (!there) {
+      return [];
+    }
+
+    return Object.entries(clips)
+      .filter(([, name]) => name !== undefined && !there.includes(name))
+      .map(
+        ([slot, name]) =>
+          `${what}'s ${slot} is the clip "${name}", which is not in ${model}/model.glb (it has ${there.join(', ')}).`,
+      );
+  });
 }

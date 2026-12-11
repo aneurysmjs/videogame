@@ -13,10 +13,13 @@ import { createLatest } from '@/lib/createLatest';
 import { ControlsHint } from '@/modules/game/components/ControlsHint';
 import { EditorSidebar } from '@/modules/game/components/EditorSidebar';
 import { EditorToolbar } from '@/modules/game/components/EditorToolbar';
+import { LoadingBar } from '@/modules/game/components/LoadingBar';
 import { PauseMenu } from '@/modules/game/components/PauseMenu';
 import { FinalScore, PlayerHud } from '@/modules/game/components/PlayerHud';
 import { StatsReadout } from '@/modules/game/components/StatsReadout';
 import type { Game } from '@/modules/game/engine/createGame';
+import { type AssetProgress, createAssetStore } from '@/modules/game/infra/assetStore';
+import { characterFileSize } from '@/modules/game/infra/characterModels';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { saveChanges } from '@/modules/game/infra/contentSave';
 import { loadEditorWidth, saveEditorWidth } from '@/modules/game/infra/editorWidth.storage';
@@ -81,6 +84,12 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
   const [hud] = useState(() => createLatest<HudState>(INITIAL_HUD));
   const [enemiesDown] = useState(() => createLatest(0));
   const [stats] = useState(() => createLatest<GameStats | null>(null));
+  const [loading] = useState(() => createLatest<AssetProgress>({ loaded: 0, total: 0 }));
+  /**
+   * The page's files, shared by the game and the editor's previews: each fetched once. Never
+   * disposed: each user lets go of what it holds, so an idle store holds nothing.
+   */
+  const [assets] = useState(() => createAssetStore({ sizeOf: characterFileSize }));
   const onPlayerHealth = useCallback(
     (health: number) => hud.set(reportHealth(hud.get(), health)),
     [hud],
@@ -99,7 +108,9 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
           onPlayerHealth,
           // Only the admin sees what frames cost; for everyone else nothing is measured.
           onStats: canEdit ? stats.set : undefined,
+          onLoading: loading.set,
         },
+        assets,
         tuning,
       }),
   );
@@ -226,6 +237,10 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
         {playing && (
           <>
             <PlayerHud hud={hud} enemiesDown={enemiesDown} />
+            <LoadingBar
+              progress={loading}
+              className="absolute bottom-4 left-1/2 -translate-x-1/2"
+            />
             {canEdit && <StatsReadout stats={stats} className="absolute top-4 right-4" />}
             <ControlsHint
               playing={focused}
@@ -268,6 +283,7 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
           initialTuning={tuning}
           onTuningChange={applyTuning}
           onSave={saveToProject}
+          assets={assets}
           width={editorWidth}
           onWidthChange={resizeEditor}
           onClose={closeEditor}

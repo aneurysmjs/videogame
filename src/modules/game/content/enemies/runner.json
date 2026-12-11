@@ -4,6 +4,14 @@
   "order": 2,
   "notes": "Lean and unarmoured, so it goes down in two hits and its bolts hurt half as much, but it is quicker on its feet (still slower than the player) and to fire, with a shorter warning, and its bolts are faster: thinner and pink. It is drawn a little taller; what can be hit is the same box as the soldier's. Its hold is the soldier's until its model is settled (this one has a cannon for a right forearm). It says something now and then: rarely, so a voice is an event, not chatter.",
   "model": "enemy-type-2",
+  "clips": {
+    "idle": "Idle_7",
+    "walk": "Walking",
+    "run": "Running",
+    "back": "Walk_Backward",
+    "jump": "Regular_Jump",
+    "death": "Dead"
+  },
   "tuning": {
     "share": 1,
     "maxHealth": 2,

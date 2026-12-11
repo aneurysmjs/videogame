@@ -11,6 +11,7 @@ import {
 import type { Sliceable, SolidPart } from '@/modules/game/engine/fragments';
 import { type Armament, closeHands, createArmament } from '@/modules/game/engine/hold';
 import { createPosedMesh, type PosedMesh } from '@/modules/game/engine/pose';
+import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { EnemyModels } from '@/modules/game/infra/characterModels';
 import type { EnemyDefinition } from '@/modules/game/lib/content';
 import {
@@ -53,6 +54,11 @@ export interface EnemyView {
   fire(id: number): void;
   /** Where enemy `id`'s muzzle is drawn, in the scene; `null` for one not drawn yet. */
   muzzle(id: number): Vec3 | null;
+  /**
+   * Load these types' models now, if they are not loading yet: the types that can spawn. A type
+   * is loaded anyway when one of it is first drawn; nothing else is ever fetched.
+   */
+  want(types: readonly EnemyType[]): void;
   dispose(): void;
 }
 
@@ -156,6 +162,8 @@ export interface CreateEnemyViewParams {
   definitions: readonly EnemyDefinition[];
   /** Each type's model, by its id: none, and it is drawn as its stand-in. */
   models?: Partial<EnemyModels>;
+  /** Where the models' files come from (held until `dispose()`). */
+  store: AssetStore;
 }
 
 /**
@@ -164,11 +172,12 @@ export interface CreateEnemyViewParams {
  * its type's colours (`EnemyDefinition.standIn`), until that has loaded, and for good without one. One body per enemy, kept
  * while it stays the same type: going down and coming back only changes how it is drawn, unless
  * it comes back as another type. The state (`lib/enemies.ts`) is the only truth; this just reads
- * it.
+ * it. A type's model is loaded only once it is wanted (`want`) or one of it is drawn, so a type
+ * that never spawns costs nothing.
  */
 export function createEnemyView(
   scene: THREE.Scene,
-  { definitions, models = {} }: CreateEnemyViewParams,
+  { definitions, models = {}, store }: CreateEnemyViewParams,
 ): EnemyView {
   const byId = new Map(definitions.map((definition) => [definition.id, definition]));
   /** The definition of `type`. An enemy of a type nobody defined is a bug, and says so. */
@@ -226,22 +235,33 @@ export function createEnemyView(
   const meshes = new Map<number, EnemyMesh>();
   const loaded = new Map<EnemyType, LoadedModel>();
   let disposed = false;
+  /** The types whose model has been asked for. */
+  const asked = new Set<EnemyType>();
+  /** How to let go of each loaded model's files in the store. */
+  const releases: (() => void)[] = [];
 
-  for (const { id: type } of definitions) {
-    const model = models[type] ?? null;
-
-    if (model === null) {
-      continue;
+  /** Load `type`'s model, the first time it is wanted. */
+  function load(type: EnemyType) {
+    if (asked.has(type) || disposed) {
+      return;
     }
+    asked.add(type);
+    const model = models[type] ?? null;
+    if (model === null) {
+      return;
+    }
+    const { clips } = defOf(type);
 
-    loadModel(model)
+    loadModel(model, { store })
       .then((gltf) => {
         if (disposed) {
           disposeObject(gltf.scene);
+          gltf.release();
           return;
         }
 
-        const fitted = fitModel(gltf);
+        releases.push(gltf.release);
+        const fitted = fitModel({ ...gltf, clips });
         closeHands(fitted.body, fitted.arms);
         const wrecks = new Map<THREE.Material, THREE.Material>();
         fitted.scene.traverse((object) => {
@@ -612,8 +632,15 @@ export function createEnemyView(
       };
     },
 
+    want(types) {
+      for (const type of types) {
+        load(type);
+      }
+    },
+
     sync({ previous, current, alpha, step, frameTime, camera, tuning, player = null }) {
       for (const enemy of current) {
+        load(enemy.type);
         let mesh = meshes.get(enemy.id);
 
         // Back as another type: another body.
@@ -641,6 +668,9 @@ export function createEnemyView(
 
     dispose() {
       disposed = true;
+      for (const release of releases.splice(0)) {
+        release();
+      }
       for (const id of meshes.keys()) {
         remove(id);
       }

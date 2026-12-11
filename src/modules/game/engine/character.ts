@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { dequantize } from '@/modules/game/engine/dequantize';
 import {
   type Armament,
   type Arms,
@@ -8,11 +9,13 @@ import {
   createArmament,
   findArms,
 } from '@/modules/game/engine/hold';
+import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { CharacterModel } from '@/modules/game/infra/characterModels';
 import {
   castClips,
   type CharacterTuning,
   clipFileUse,
+  type ClipMap,
   type ClipPart,
   easeToward,
   gaitOf,
@@ -23,6 +26,7 @@ import {
   jumpShows,
   jumpTime,
   type Movement,
+  namedClips,
   slotClips,
   sortClips,
   stayInPlace,
@@ -243,11 +247,13 @@ export function createAnimator(model: FittedModel, target: THREE.Object3D): Anim
  * Show `playerModel` (a .glb with its animations, such as one from Meshy.ai) as the player:
  * walking, running or backing up while they move, standing while they don't, jumping in the air
  * and falling dead when down. Until it has loaded, and for good if there is none or it fails to
- * load, the player is drawn as a capsule. Either holds her weapon, as her definition says.
+ * load, the player is drawn as a capsule. Either holds her weapon, as her definition says. Her
+ * files come from `store`, held until `dispose()`.
  */
 export function createCharacterView(
   playerModel: CharacterModel | null,
-  { hold, weapon }: Pick<PlayerDefinition, 'hold' | 'weapon'>,
+  { hold, weapon, clips }: Pick<PlayerDefinition, 'hold' | 'weapon' | 'clips'>,
+  store: AssetStore,
 ): CharacterView {
   const root = new THREE.Group();
   const standIn = createStandIn();
@@ -266,16 +272,20 @@ export function createCharacterView(
   let aimedAt: Vec3 | null = null;
   let sinceAim = 0;
   let disposed = false;
+  /** Lets go of her files in the store. */
+  let release = () => {};
 
   if (playerModel !== null) {
-    loadModel(playerModel)
+    loadModel(playerModel, { store })
       .then((gltf) => {
         if (disposed) {
           disposeObject(gltf.scene);
+          gltf.release();
           return;
         }
 
-        model = fitModel(gltf);
+        release = gltf.release;
+        model = fitModel({ ...gltf, clips });
         closeHands(model.body, model.arms);
         root.remove(standIn);
         disposeObject(standIn);
@@ -335,6 +345,7 @@ export function createCharacterView(
 
     dispose() {
       disposed = true;
+      release();
       animator?.dispose();
       armament.dispose();
       disposeObject(root);
@@ -349,9 +360,25 @@ export interface ModelFiles {
   animations: THREE.AnimationClip[];
   /** The clips that came in files of their own, each under its file's name (`run`, `aim-run`…). */
   files?: Record<string, THREE.AnimationClip>;
+  /**
+   * Which of `animations` plays what, by name (the definition's `clips`). Without it, they are
+   * picked out by their names (`sortClips`).
+   */
+  clips?: ClipMap;
+}
+
+/** A character's files as loaded: its model's scene and clips, and its clips in files of their own. */
+export interface LoadedFiles {
+  scene: THREE.Object3D;
+  animations: THREE.AnimationClip[];
+  files: Record<string, THREE.AnimationClip>;
+  /** Let go of the files' bytes in the store (`AssetStore.release`): call it when done with it. */
+  release(): void;
 }
 
 export interface LoadModelParams {
+  /** Where the files' bytes come from: fetched once, however many load them. */
+  store: AssetStore;
   everything?: boolean;
 }
 
@@ -360,26 +387,53 @@ export interface LoadModelParams {
  * plays (`clipFileUse`), unless `everything` is asked for (the editor's preview plays any). A
  * file that does not load, or has no animation in it, is reported and done without: the model
  * still shows.
+ *
+ * The bytes come from `store`, held until `release()`; each call parses its own copy, since the
+ * game changes its model (fitted, its hands closed) and the preview shows it as it is.
  */
 export async function loadModel(
   { url, animations }: CharacterModel,
-  { everything = false }: LoadModelParams = {},
-): Promise<Required<ModelFiles>> {
+  { store, everything = false }: LoadModelParams,
+): Promise<LoadedFiles> {
   const loader = new GLTFLoader();
+  const held: string[] = [];
+  const release = () => {
+    for (const file of held.splice(0)) {
+      store.release(file);
+    }
+  };
+  const parse: Parse = async (file) => {
+    held.push(file);
+    return loader.parseAsync(await store.hold(file), '');
+  };
   const wanted = Object.entries(animations).filter(
     ([name]) => everything || clipFileUse(name) !== null,
   );
-  const [model, clips] = await Promise.all([
-    loader.loadAsync(url),
-    Promise.all(wanted.map(([name, file]) => loadClip(loader, { name, url: file }))),
-  ]);
 
-  return {
-    scene: model.scene,
-    animations: model.animations,
-    files: Object.fromEntries(clips.flatMap((clip) => (clip ? [[clip.name, clip]] : []))),
-  };
+  try {
+    const [model, clips] = await Promise.all([
+      parse(url),
+      Promise.all(wanted.map(([name, file]) => loadClip(parse, { name, url: file }))),
+    ]);
+
+    // Back in 32-bit metres, if shrinking quantized it: the hands are closed in its geometry,
+    // its pose is worked out on the CPU and the laser cuts it.
+    dequantize(model.scene);
+
+    return {
+      scene: model.scene,
+      animations: model.animations,
+      files: Object.fromEntries(clips.flatMap((clip) => (clip ? [[clip.name, clip]] : []))),
+      release,
+    };
+  } catch (error) {
+    release();
+    throw error;
+  }
 }
+
+/** A file's bytes from the store, parsed: what `loadModel` does with each of its files. */
+type Parse = (url: string) => Promise<GLTF>;
 
 interface LoadClipParams {
   name: string;
@@ -388,11 +442,11 @@ interface LoadClipParams {
 
 /** The clip in a file of its own, called by the file's name; `null` (and reported) without one. */
 async function loadClip(
-  loader: GLTFLoader,
+  parse: Parse,
   { name, url }: LoadClipParams,
 ): Promise<THREE.AnimationClip | null> {
   try {
-    const { scene, animations } = await loader.loadAsync(url);
+    const { scene, animations } = await parse(url);
     // Only its clip is wanted: a mesh that came with it (Meshy puts one in every download)
     // is thrown away.
     disposeObject(scene);
@@ -422,7 +476,7 @@ async function loadClip(
  * loop (walk, run, walk backward, idle, and the same made with the weapon up) are kept on the
  * spot (`inPlace`): the game moves her, not the clip.
  */
-export function fitModel({ scene, animations, files = {} }: ModelFiles): FittedModel {
+export function fitModel({ scene, animations, files = {}, clips }: ModelFiles): FittedModel {
   scene.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(scene);
   const size = box.getSize(new THREE.Vector3());
@@ -455,7 +509,7 @@ export function fitModel({ scene, animations, files = {} }: ModelFiles): FittedM
   body.add(scene);
 
   // A file of its own wins over a clip of the model's for the same part and the same weapon.
-  const own = sortClips(animations);
+  const own = clips ? slotClips(namedClips(animations, clips)) : sortClips(animations);
   const given = slotClips(files);
   const cast = castClips({
     down: { ...own.down, ...given.down },

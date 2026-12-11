@@ -10,6 +10,8 @@ import {
   clipFileUse,
   jumpShows,
   jumpTime,
+  mapClips,
+  namedClips,
   pickClip,
   slotClips,
   sortClips,
@@ -400,5 +402,51 @@ describe('clipLabel', () => {
   it('reads a clip name as words', () => {
     expect(clipLabel('Fall_Dead_from_Abdominal_Injury')).toBe('Fall Dead from Abdominal Injury');
     expect(clipLabel('Idle')).toBe('Idle');
+  });
+});
+
+describe('mapClips', () => {
+  it("names what each of a model's clips plays, the weapon-up ones as aim-", () => {
+    const names = [
+      'Running',
+      'Walking',
+      'Walking_Woman',
+      'Idle_11',
+      'Regular_Jump',
+      'Run_and_Shoot',
+      'Walk_Backward_While_Shooting_inplace',
+    ];
+
+    expect(mapClips(names)).toEqual({
+      idle: 'Idle_11',
+      walk: 'Walking',
+      run: 'Running',
+      jump: 'Regular_Jump',
+      'aim-run': 'Run_and_Shoot',
+      'aim-back': 'Walk_Backward_While_Shooting_inplace',
+    });
+  });
+
+  it('leaves out what a model has no clip for', () => {
+    expect(mapClips(['Dance', 'Walking'])).toEqual({ walk: 'Walking' });
+    expect(mapClips([])).toEqual({});
+  });
+});
+
+describe('namedClips', () => {
+  it("gives a model's clips under the names a map gives them, as files of their own are", () => {
+    const clips = [{ name: 'Walking' }, { name: 'Sprint' }];
+
+    expect(namedClips(clips, { walk: 'Walking', run: 'Sprint', idle: 'Gone' })).toEqual({
+      walk: clips[0],
+      run: clips[1],
+    });
+  });
+
+  it('lets a map undo a guess the names got wrong', () => {
+    const clips = [{ name: 'Walking' }, { name: 'Walking_Woman' }];
+    const { parts } = castClips(slotClips(namedClips(clips, { walk: 'Walking_Woman' })));
+
+    expect(parts.walk).toBe(clips[1]);
   });
 });

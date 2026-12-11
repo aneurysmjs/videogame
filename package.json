@@ -16,6 +16,7 @@
     "test:unit": "vitest",
     "characters": "node scripts/pack-characters.mts",
     "assets": "node scripts/report-assets.mts",
+    "asset:add": "node scripts/add-asset.mts",
     "check": "pnpm typecheck && pnpm lint && pnpm fmt:check && pnpm test:unit run",
     "hooks": "node scripts/install-hooks.mts",
     "prepare": "node scripts/install-hooks.mts"

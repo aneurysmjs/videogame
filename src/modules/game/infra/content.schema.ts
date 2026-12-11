@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CLIP_FILES } from '@/modules/game/lib/character';
 import type {
   Content,
   DronesDefinition,
@@ -102,12 +103,19 @@ const shotSchema = z.strictObject({
 /** An id, a folder: what saved settings and file names can carry. */
 const nameSchema = z.string().regex(/^[a-zA-Z0-9][\w-]*$/, 'Letters, digits, - and _ only.');
 
+/** Which of a model's clips plays what: keyed as the clips in files of their own are. */
+const clipMapSchema = z.partialRecord(
+  z.enum(CLIP_FILES as [string, ...string[]]),
+  z.string().min(1),
+);
+
 export const enemyDefinitionSchema = z.strictObject({
   id: nameSchema,
   label: z.string().min(1).max(40),
   order: z.number().int(),
   notes: z.string(),
   model: nameSchema,
+  clips: clipMapSchema.optional(),
   tuning: enemyTuningSchema,
   hold: holdSchema,
   weapon: weaponSchema,
@@ -119,6 +127,7 @@ export const enemyDefinitionSchema = z.strictObject({
 export const playerDefinitionSchema = z.strictObject({
   notes: z.string(),
   model: nameSchema,
+  clips: clipMapSchema.optional(),
   tuning: groupSchema(TUNING_FIELDS.character),
   hold: holdSchema,
   weapon: weaponSchema,

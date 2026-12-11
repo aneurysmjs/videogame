@@ -20,6 +20,7 @@ import {
   type PlayerView,
   retuneEnemies,
   rollType,
+  spawningTypes,
   sliceEnemies,
   spawnPercents,
   stepEnemies,
@@ -2117,5 +2118,20 @@ describe('spawnPercents', () => {
 
   it('gives every enemy to the first type when every share is 0, as the roll does', () => {
     expect(spawnPercents(shares(0, 0))).toEqual({ enemyType1: 100, enemyType2: 0 });
+  });
+});
+
+describe('spawningTypes', () => {
+  const [first, second] = TEST_ROSTER;
+  const shared = (share: number, kind = second) => ({ ...kind, tuning: { ...kind.tuning, share } });
+
+  it('gives the types a roll can come up with: those with a share', () => {
+    expect(spawningTypes([shared(1, first), shared(2)])).toEqual([first.id, second.id]);
+    expect(spawningTypes([shared(0, first), shared(2)])).toEqual([second.id]);
+  });
+
+  it('gives the first type when none has a share, as the roll does', () => {
+    expect(spawningTypes([shared(0, first), shared(0)])).toEqual([first.id]);
+    expect(rollType({ seed: 3, id: 1, lives: 0 }, [shared(0, first), shared(0)])).toBe(first.id);
   });
 });

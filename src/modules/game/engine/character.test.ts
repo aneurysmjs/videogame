@@ -8,6 +8,7 @@ import {
   loadModel,
   reverseClip,
 } from '@/modules/game/engine/character';
+import { type AssetStore, createAssetStore } from '@/modules/game/infra/assetStore';
 import { TEST_CONTENT, TEST_TUNING } from '@/modules/game/lib/fixtures';
 import { createPlayerState } from '@/modules/game/lib/physics';
 import { muzzleFor } from '@/modules/game/lib/shooting';
@@ -50,7 +51,10 @@ function skinnedModel({ height, lift }: SkinnedModelParams): THREE.Group {
 
 const clip = (name: string) => new THREE.AnimationClip(name, 1.1, []);
 
-/** The loader stands in: each test says what is at which address; anything else is not found. */
+/**
+ * The files stand in: each test says what is at which address, anything else is not found. A
+ * file's bytes are its address, and the loader parses them back into what was served there.
+ */
 const served = vi.hoisted(() => ({
   files: new Map<string, { scene: object; animations: object[] }>(),
   asked: [] as string[],
@@ -59,15 +63,25 @@ const served = vi.hoisted(() => ({
 vi.mock('three/addons/loaders/GLTFLoader.js', () => ({
   GLTFLoader: vi.fn<() => object>(function () {
     return {
-      loadAsync(url: string) {
-        served.asked.push(url);
-        const file = served.files.get(url);
-
-        return file ? Promise.resolve(file) : Promise.reject(new Error(`Not found: ${url}`));
+      parseAsync(bytes: ArrayBuffer) {
+        const file = served.files.get(new TextDecoder().decode(bytes));
+        return file ? Promise.resolve(file) : Promise.reject(new Error('Not a model'));
       },
     };
   }),
 }));
+
+/** A store whose fetch is the files above. */
+function fakeStore(): AssetStore {
+  return createAssetStore({
+    fetchBytes: (url) => {
+      served.asked.push(url);
+      return served.files.has(url)
+        ? Promise.resolve(new TextEncoder().encode(url).buffer)
+        : Promise.reject(new Error(`Not found: ${url}`));
+    },
+  });
+}
 
 describe('loadModel', () => {
   const serve = (url: string, animations: THREE.AnimationClip[]) => {
@@ -90,7 +104,7 @@ describe('loadModel', () => {
     serve('/dance.glb', [clip('Hip_Hop_Dance')]);
     const animations = { run: '/run.glb', 'aim-run': '/aim-run.glb', dance: '/dance.glb' };
 
-    const loaded = await loadModel({ url: '/model.glb', animations });
+    const loaded = await loadModel({ url: '/model.glb', animations }, { store: fakeStore() });
 
     expect(loaded.scene).toBe(scene);
     expect(loaded.animations.map(({ name }) => name)).toEqual(['Walking']);
@@ -113,7 +127,7 @@ describe('loadModel', () => {
 
     const loaded = await loadModel(
       { url: '/model.glb', animations: { dance: '/dance.glb' } },
-      { everything: true },
+      { store: fakeStore(), everything: true },
     );
 
     expect(Object.keys(loaded.files)).toEqual(['dance']);
@@ -126,7 +140,7 @@ describe('loadModel', () => {
     serve('/death.glb', [clip('Dead')]);
     const animations = { run: '/gone.glb', idle: '/empty.glb', death: '/death.glb' };
 
-    const loaded = await loadModel({ url: '/model.glb', animations });
+    const loaded = await loadModel({ url: '/model.glb', animations }, { store: fakeStore() });
 
     expect(Object.keys(loaded.files)).toEqual(['death']);
     expect(said.mock.calls.map(([message]) => String(message)).join(' ')).toMatch(
@@ -140,13 +154,15 @@ describe('loadModel', () => {
     const mesh = extra.children[0] as THREE.SkinnedMesh;
     const thrown = vi.spyOn(mesh.geometry, 'dispose');
 
-    await loadModel({ url: '/model.glb', animations: { run: '/run.glb' } });
+    await loadModel({ url: '/model.glb', animations: { run: '/run.glb' } }, { store: fakeStore() });
 
     expect(thrown).toHaveBeenCalled();
   });
 
   it('fails when the model itself does not load', async () => {
-    await expect(loadModel({ url: '/gone.glb', animations: {} })).rejects.toThrow('Not found');
+    await expect(
+      loadModel({ url: '/gone.glb', animations: {} }, { store: fakeStore() }),
+    ).rejects.toThrow('Not found');
   });
 });
 
@@ -290,6 +306,22 @@ describe('fitModel', () => {
     expect(fitted.aimed.back).toBeNull();
   });
 
+  it('plays the clips a definition names, over what the names would make of them', () => {
+    const fitted = fitModel({
+      scene: skinnedModel({ height: 2, lift: 0 }),
+      animations: ['Running', 'Walking', 'Walking_Woman', 'Idle'].map(clip),
+      clips: { walk: 'Walking_Woman', idle: 'Idle' },
+      files: { idle: clip('idle') },
+    });
+
+    // `Running` is not named, so it has no run (the animator walks for it). A file still wins.
+    expect({
+      walk: fitted.walk?.name,
+      run: fitted.run?.name,
+      idle: fitted.idle?.name,
+    }).toEqual({ walk: 'Walking_Woman', run: undefined, idle: 'idle' });
+  });
+
   it('walks with the run when there is no walk', () => {
     const running = clip('Running');
     const fitted = fitModel({ scene: skinnedModel({ height: 2, lift: 0 }), animations: [running] });
@@ -430,7 +462,7 @@ describe('fitModel', () => {
 
 describe('createCharacterView', () => {
   it('draws the capsule and its weapon without a model, and syncs and disposes without one', () => {
-    const view = createCharacterView(null, TEST_CONTENT.player);
+    const view = createCharacterView(null, TEST_CONTENT.player, fakeStore());
 
     expect(view.root.children).toHaveLength(2);
     view.sync({
@@ -443,7 +475,7 @@ describe('createCharacterView', () => {
   });
 
   it('aims its weapon at what is shot at: the muzzle drawn is the one the shot leaves', () => {
-    const view = createCharacterView(null, TEST_CONTENT.player);
+    const view = createCharacterView(null, TEST_CONTENT.player, fakeStore());
     const player = createPlayerState({ x: 4, y: 0, z: -2 });
     const target = { x: 9, y: 0.4, z: 6 };
     // Where the game has her: not yet turned all the way to the shot.
@@ -472,7 +504,7 @@ describe('createCharacterView', () => {
   });
 
   it('lowers the weapon at once when she goes down', () => {
-    const view = createCharacterView(null, TEST_CONTENT.player);
+    const view = createCharacterView(null, TEST_CONTENT.player, fakeStore());
     const frame = {
       player: createPlayerState({ x: 0, y: 0, z: 0 }),
       frameTime: 0.1,

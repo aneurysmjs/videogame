@@ -27,7 +27,10 @@ export interface AssetFacts {
   textureSide: number;
 }
 
-type Models = 'player' | 'enemy';
+/** The kinds of model, each with budgets of its own. */
+export type ModelKind = 'player' | 'enemy';
+
+type Models = ModelKind;
 
 export interface Budgets {
   /** Every file in `assets/` together, in bytes: what a new player downloads besides the code. */
@@ -40,11 +43,10 @@ export interface Budgets {
 }
 
 export const BUDGETS: Budgets = {
-  // About 11.5 MB today. The code (about 1.6 MB) comes on top.
+  // About 8 MB today. The code (about 1.6 MB) comes on top.
   content: 12 * MB,
-  // The largest model today is 4.35 MB. This stops any growing past it; once the models are
-  // shrunk (phase 3 of the content engine plan), the aim is 3.5 MB.
-  bytes: { player: 4.5 * MB, enemy: 4.5 * MB },
+  // Shrunk and quantized (`pnpm characters`, `pnpm asset:add`), the largest is 2.88 MB.
+  bytes: { player: 3.5 * MB, enemy: 3.5 * MB },
   triangles: { player: 30_000, enemy: 15_000 },
   textureSide: { player: 2048, enemy: 2048 },
 };

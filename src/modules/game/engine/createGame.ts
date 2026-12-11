@@ -20,7 +20,13 @@ import { createShotView, type ShotView } from '@/modules/game/engine/shots';
 import { createSoundPlayer } from '@/modules/game/engine/sound';
 import { createWorld } from '@/modules/game/engine/world';
 import {
+  type AssetProgress,
+  type AssetStore,
+  createAssetStore,
+} from '@/modules/game/infra/assetStore';
+import {
   type CharacterModel,
+  characterFileSize,
   characterModel,
   enemyModelsOf,
   type EnemyModels,
@@ -55,6 +61,7 @@ import {
   type Noise,
   retuneEnemies,
   sliceEnemies,
+  spawningTypes,
   stepEnemies,
   type Target,
 } from '@/modules/game/lib/enemies';
@@ -165,6 +172,11 @@ export interface GameEvents {
    * measured.
    */
   onStats?(stats: GameStats): void;
+  /**
+   * How far along the models' files are: bytes fetched against their sizes, as that changes.
+   * Done when `loaded` reaches `total`.
+   */
+  onLoading?(progress: AssetProgress): void;
 }
 
 /** Bytes of models (.glb) the page has fetched, from the browser's own record of what it loaded. */
@@ -191,6 +203,11 @@ export interface CreateGameParams {
   playerModel?: CharacterModel | null;
   enemyModels?: Partial<EnemyModels>;
   seed?: number;
+  /**
+   * Where the models' files come from: the page's store, shared with the editor's preview, so
+   * nothing is fetched twice. Without one, the game makes its own (and disposes it).
+   */
+  assets?: AssetStore;
 }
 
 /** A cut made: where, and the id of the enemy it cut down, if it was one. */
@@ -226,8 +243,12 @@ export function createGame(
     playerModel = characterModel(content.player.model),
     enemyModels = enemyModelsOf(content.enemies),
     seed = Math.floor(Math.random() * 2 ** 32),
+    assets,
   }: CreateGameParams,
 ): Game {
+  // The page's store, shared with the editor's preview; without one, a store of its own.
+  const store = assets ?? createAssetStore({ sizeOf: characterFileSize });
+  const stopLoading = store.subscribe(() => events.onLoading?.(store.progress()));
   let tuning = initialTuning;
   let paused = false;
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -242,7 +263,7 @@ export function createGame(
   scene.fog = new THREE.Fog('#9ccbea', 30, 70);
   scene.add(createWorld(level));
 
-  const characterView = createCharacterView(playerModel, content.player);
+  const characterView = createCharacterView(playerModel, content.player, store);
   const character = characterView.root;
   scene.add(character);
 
@@ -254,8 +275,14 @@ export function createGame(
   const sound = createSoundPlayer(container, { sounds: content.sounds, library: SOUND_FILES });
   const shots = createShotView(scene, content.player.shot);
   let shooting: ShootingState = INITIAL_SHOOTING;
-  const enemyView = createEnemyView(scene, { definitions: content.enemies, models: enemyModels });
+  const enemyView = createEnemyView(scene, {
+    definitions: content.enemies,
+    models: enemyModels,
+    store,
+  });
   let enemyWorld = createEnemyWorld(level, rosterOf(content.enemies, tuning.enemies), seed);
+  // Only the types that can spawn are fetched.
+  enemyView.want(spawningTypes(enemyWorld.roster));
   let enemies: Enemy[] = createEnemies(enemyWorld);
   let previousEnemies = enemies;
   /** Where each enemy is in its sounds (`lib/enemySounds.ts`). */
@@ -879,6 +906,8 @@ export function createGame(
       enemies = retuneEnemies(enemies, tuning.enemies, next.enemies);
       previousEnemies = retuneEnemies(previousEnemies, tuning.enemies, next.enemies);
       enemyWorld = { ...enemyWorld, roster: rosterOf(content.enemies, next.enemies) };
+      // A type given a share loads now, before the first of it spawns.
+      enemyView.want(spawningTypes(enemyWorld.roster));
       drones = resizeDrones(drones, next.drones.count, droneOwner());
       tuning = next;
     },
@@ -894,6 +923,7 @@ export function createGame(
     dispose() {
       renderer.setAnimationLoop(null);
       resizeObserver.disconnect();
+      stopLoading();
       characterView.dispose();
       input.dispose();
       mouse.dispose();
@@ -922,6 +952,9 @@ export function createGame(
       // Release the GL context now: StrictMode mounts twice in dev, and browsers cap live contexts.
       renderer.forceContextLoss();
       renderer.domElement.remove();
+      if (!assets) {
+        store.dispose();
+      }
     },
   };
 }

@@ -23,9 +23,15 @@ This project uses **pnpm** (pinned via `packageManager` in package.json).
   - single run (CI-style): `pnpm test:unit run`
   - single file: `pnpm test:unit run src/path/to/file.test.tsx`
   - by test name: `pnpm test:unit run -t "test name"`
+- `pnpm asset:add <download.glb> --as <id> --kind enemy|player` — bring a model from Meshy into
+  the game in one command (`scripts/add-asset.mts`): checks it, shrinks it, writes
+  `assets/characters/<id>/model.glb`, its manifest entry and its definition's `clips` (a new
+  type of enemy gets a definition). `--dry` writes nothing; see "The character's model".
 - `pnpm characters` — make the characters' files small enough to ship
-  (`scripts/pack-characters.mts`): run it after adding a model or an animation from Meshy (see
-  "The character's model"). A test fails while an animation's file still has a mesh in it.
+  (`scripts/pack-characters.mts`), and write `assets/manifest.json` again from them: run it
+  after adding an animation from Meshy, or changing a file in `assets/characters/` by hand (see
+  "The character's model"). A test fails while an animation's file still has a mesh in it, and
+  while the manifest no longer says what the files are.
 - `pnpm assets` — what each file in `src/modules/game/assets/` costs (size, triangles, texture
   size) against its budget (`scripts/report-assets.mts`, see Testing). Exits with 1 over budget.
 - `pnpm typecheck` — `tsc --noEmit`, then `tsc -p scripts` for the scripts (their own config:
@@ -209,6 +215,9 @@ src/modules/game/
     stableJson.ts # a definition as its file's text: keys in the file's order, numbers tidied
     fixtures.ts # TEST_TUNING: the numbers rule tests play with, frozen (see Testing)
     budgets.ts  # BUDGETS: what the game's files may cost; overBudget() names what goes over
+    assetChecks.ts # checkModel: what makes a model one the game can use (errors, warnings,
+                #   notes), over what was read from its file (ModelInspection)
+    quantization.ts # how a quantized skinned mesh is put back (Quantization, in its extras)
     stats.ts    # frame times for the admin's readout: recordFrame, frameTimes, GameStats
     tuning.ts   # what the editor can change (Tuning, DEFAULT_TUNING) and its slider table
     editorWidth.ts # the editor sidebar's width limits (EDITOR_WIDTH, clampEditorWidth)
@@ -225,6 +234,7 @@ src/modules/game/
     hold.ts        # createArmament: a character's weapon and its arms on it (findArms, the bones
                    #   bent each frame after the clips); closeHands: the fingers, closed at load
     pose.ts        # createPosedMesh: a skinned mesh as a plain one, in the pose it is drawn in
+    dequantize.ts  # dequantize: a loaded model's mesh back in 32-bit metres, as before shrinking
     modelPreview.ts # createModelPreview: the model on its own, turning, for the editor
     input.ts       # createKeyboardInput: DOM key events → lib/keyboard
     mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger)
@@ -244,6 +254,8 @@ src/modules/game/
                    #   Meshy.ai: model.glb (the rigged mesh, with or without clips) and
                    #   animations/<part>.glb (a clip a file, named for what it plays); README:
                    #   how to export
+    manifest.json  # every character file: kind, bytes, triangles, texture, clips, source,
+                   #   licence (written by `pnpm characters` and `pnpm asset:add`, never by hand)
   infra/
     content.ts     # CONTENT: every file in content/, parsed (enemies by a glob); DEFAULT_TUNING
     content.schema.ts # zod schemas for each definition, built from the slider table; readContent
@@ -258,12 +270,21 @@ src/modules/game/
                    #   ENEMY_FILES (in content.ts) says which file each type of enemy is in
     editorWidth.storage.ts # loadEditorWidth / saveEditorWidth: how wide the admin left it
     assetFacts.ts  # readAssetFacts: what each file in assets/ costs, read from disk (Node only:
-                   #   the budgets' test and `pnpm assets`, never the bundle)
+                   #   the budgets' test and `pnpm assets`, never the bundle); inspectModel (what
+                   #   is in a .glb, for the checks); the manifest (refreshManifest,
+                   #   manifestProblems)
+    assetShrink.ts # shrinkModel: prune, weld, quantize, WebP textures (Node only)
+    assetIntake.ts # intakeDefinitions: what `pnpm asset:add` writes into content/ (pure)
+    assetManifest.ts # MANIFEST: assets/manifest.json, parsed (assetManifest.schema.ts: its zod
+                   #   schema, on its own so a script can import the types)
+    assetStore.ts  # createAssetStore: each file fetched once, held while used, with progress
+    testModel.ts   # testModel: small rigged .glb files made by hand, for the asset tests
   components/   # React: GameView mounts the engine; PlayerHud (HealthBar, Scoreboard,
                 #   DamageFlash) and ControlsHint are HUD, StatsReadout the admin's; EditorSidebar + TuningPanel (+ ResizeHandle, its
                 #   draggable edge) are the editor, ModelPreview shows the model in it,
                 #   EditorToolbar opens it and the menu; ContentActions are its Export
-                #   and Save to project; PauseMenu is the Esc menu
+                #   and Save to project; PauseMenu is the Esc menu; LoadingBar shows the
+                #   models coming
 ```
 
 The editor's Save to project has one piece outside `src/`: `config/vite/contentSave.ts`, a Vite
@@ -653,17 +674,67 @@ plugin for the dev server only (see Editor).
     `model` (`characterModel(name)`, `enemyModelsOf(definitions)`). `createGame` takes
     `playerModel` and `enemyModels` (defaults: those its `content` names), so a test page can
     pass its own.
-  - **Loaded together** (`loadModel`): the model and the animation files the game plays, at
-    once; from an animation's file only the first clip is kept, called by the file's name,
-    and any mesh in it is thrown away. A file that fails to load, or has no animation, is
-    reported and done without: the model still shows. `loadModel(model, { everything: true })`
-    (the preview) loads every file, whatever its name.
+  - **Loaded together** (`loadModel(model, { store })`): the model and the animation files the
+    game plays, at once; from an animation's file only the first clip is kept, called by the
+    file's name, and any mesh in it is thrown away. A file that fails to load, or has no
+    animation, is reported and done without: the model still shows.
+    `loadModel(model, { store, everything: true })` (the preview) loads every file, whatever
+    its name. The result's `release()` lets go of its files in the store.
+  - **One store for the page's files** (`infra/assetStore.ts`, `createAssetStore`): `GameView`
+    makes one and gives it to the game (`CreateGameParams.assets`) and the editor's previews,
+    so **each file is fetched once**, however many ask: opening a preview fetches nothing the
+    game has. Its bytes are kept while anyone holds them (`hold`, `release`); a fetch that ends
+    after `dispose()` is let go of at once; a failed one is tried again at the next ask. Each
+    user parses its own copy (the game closes the hands in its geometry, the preview keeps them
+    open). It says how far along it is (`progress`, against the manifest's sizes), which
+    `GameEvents.onLoading` takes to the `LoadingBar` (through a `createLatest` store, like the
+    HUD). The game is playable meanwhile: stand-ins are drawn until each model is in.
+  - **Only the models the roster needs are fetched**: the player's, and one for each type that
+    can spawn (`spawningTypes`: a share above 0), asked for at the start and on every
+    `setTuning` (`EnemyView.want`). Any other type's is fetched the first time one is drawn.
+  - **Shrunk without looking different** (`shrinkModel`, `infra/assetShrink.ts`, with
+    gltf-transform and sharp, dev dependencies): the data nothing uses dropped (Meshy's files
+    carry up to 1 MB of it), a mesh that never was welded, the mesh quantized (below),
+    textures WebP at 2K at most. Every clip stays (the preview plays them; the unplayed ones
+    cost a few kB). A file already done is given back as it is.
+  - **Quantized, then put back on load** (`lib/quantization.ts`, `engine/dequantize.ts`): the
+    mesh is stored in 16-bit integers (about 300 kB less a model). gltf-transform folds the way
+    back into the skin's inverse bind matrices, so it would still draw right, but its numbers
+    would no longer be metres, and the game works on them (the hands are closed in its
+    geometry, the pose is worked out on the CPU to be cut, the slicer cuts it). So shrinking
+    writes the way back in the mesh's extras (`Quantization`: offset and scale), and
+    `loadModel` puts the points and the bone inverses back as they were (`dequantize`):
+    everything after sees the file as it was, to 0.013 mm. `dequantize.test.ts` quantizes a
+    skinned box, loads it with three's GLTFLoader, and checks the points, the skeleton and the
+    pieces of a cut against the box never quantized. A model quantized by another tool has no
+    record, and `checkModel` stops it.
   - **Meshy puts the whole character in every animation it downloads** (about 15 MB), so
-    `pnpm characters` (`scripts/pack-characters.mts`, with gltf-transform and sharp, dev
-    dependencies) rewrites each file in `animations/` down to its clip (tens of kB) and each
-    `model.glb`'s textures to WebP at 2K at most; a file already done is left alone. It never
-    quantizes: the laser cuts the enemies' meshes. `infra/characterModels.test.ts` reads the
-    files on disk and fails on an animation that still has a mesh or an image in it.
+    `pnpm characters` (`scripts/pack-characters.mts`) rewrites each file in `animations/` down
+    to its clip (tens of kB) and shrinks each `model.glb` (above); a file already done is left
+    alone. `infra/characterModels.test.ts` reads the files on disk and fails on an animation
+    that still has a mesh or an image in it.
+  - **A new model is one command** (`pnpm asset:add <download.glb> --as <id> --kind
+enemy|player`, `scripts/add-asset.mts`). It reads the download and says what is in it
+    (`inspectModel`), checks it (`checkModel`, `lib/assetChecks.ts`: an error stops, a warning
+    is printed, a note says what the game will do about it), works out which clip plays what
+    (`mapClips`; `--clip walk=Walking` overrides a guess), shrinks it, checks the result again
+    and the total against the budget, then writes: the download as it came to `assets-raw/<id>.glb`
+    (ignored by git), `assets/characters/<id>/model.glb`, its manifest entry (`--source`,
+    `--licence`), and the definition (`intakeDefinitions`, `infra/assetIntake.ts`): the player's
+    `model` and `clips`, every type of enemy using that model's `clips`, or a new type in
+    `content/enemies/<id>.json`, the first type's numbers to start from, to tune in the editor.
+    `--dry` does it all and writes nothing; a model already there is replaced only with
+    `--replace`. Done when it held: a Meshy download brought in as `brute` played in the game
+    after this one command, its fetch was the only one besides the player's, and opening its
+    preview fetched nothing.
+  - **The manifest** (`assets/manifest.json`, `infra/assetManifest.ts`): one entry a character
+    file, its kind, bytes, triangles, texture side and clips (read from the file), and where it
+    came from (`source`, `licence`: kept when the file is read again). The loading bar counts
+    on its sizes. `pnpm characters` and `pnpm asset:add` write it (`refreshManifest`), never a
+    hand; `infra/assetManifest.test.ts` fails when it no longer says what the files are
+    (`manifestProblems`), when a shipped model fails `checkModel`, and when a definition names
+    a clip its model does not have (`clipProblems`). Every `licence` is `null` so far: fill
+    them in.
   - **A clip from another export of the same character is fitted, never copied**
     (`node scripts/take-animation.mts <from.glb> <animation> <character> <file>`; with only the
     file, it lists its animations). Meshy rigs every export a little differently (the player's
@@ -683,8 +754,11 @@ plugin for the dev server only (see Editor).
     weapon down or up): the model's own clips by their names (`sortClips`: plainest name
     first, so in a Meshy "All Added" file of Running, Walking, Groovy_Walk, Hip_Hop_Dance_3…
     the walk is `Walking`; then looser ones), those in files of their own by the file's name
-    (`slotClips`). **A file wins over the model's clip for the same slot**, and `castClips`
-    then gives each part its clip. A missing one is covered: the walk plays a missing run, the
+    (`slotClips`). **A definition's `clips` say it outright** (`ClipMap`: slot → the model's
+    clip, `"walk": "Walking"`, `"aim-run": "Run_and_Shoot"`), written by `pnpm asset:add` from
+    the names (`mapClips`) and changed by hand where it guessed wrong: with them, the names are
+    not guessed at (`namedClips`), and a clip they leave out plays nothing. **A file wins over
+    the model's clip for the same slot**, and `castClips` then gives each part its clip. A missing one is covered: the walk plays a missing run, the
     run a missing walk, and a missing back is the walk played backward (`reverseClip`).
   - **Clips that loop stay on the spot** (`inPlace` in `fitModel`, `stayInPlace` in
     `lib/character.ts`): the walk, run, walk backward and idle have whatever their hips travel
@@ -911,7 +985,8 @@ plugin for the dev server only (see Editor).
     when there is a `player/model.glb` / `enemy-type-<n>/model.glb`; the note under it says
     where the model is and where its animations go):
     `engine/modelPreview.ts` (loaded with `import()`, like the game) draws it in a WebGL
-    context of its own, through the same `loadModel` / `fitModel` as the game, turned by the
+    context of its own, through the same `loadModel` / `fitModel` as the game and from its
+    store (`EditorSidebar`'s `assets`: what the game has is not fetched again), turned by the
     section's "Turn the model" setting. It turns by itself until dragged (`OrbitControls`, no zoom or pan,
     so the wheel still scrolls the sidebar), and the Animation list plays any clip of the
     model's file and of every file in its `animations/`, each called by its file's name
@@ -930,7 +1005,8 @@ plugin for the dev server only (see Editor).
   starts a new game; Exit disposes it and shows a "Play again" screen.
 - **Engine → React**: the `Game` handle (`setTuning()`, `setPaused()`, `dispose()`) plus the
   `GameEvents` callbacks passed to `createGame` (`onEnemiesDown(total)` feeds the Scoreboard,
-  `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`). When the HUD needs more
+  `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`, `onLoading(progress)`
+  the LoadingBar). When the HUD needs more
   game state, add a callback there; React never touches three.js objects.
   - **What the game reports never goes into `GameView`'s state.** Each report goes into a
     `createLatest` store (`src/lib/createLatest.ts`) that `GameView` holds, and only the
@@ -1027,8 +1103,8 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   `assets/` together (what a new player downloads besides the code). `infra/assetFacts.test.ts`
   reads the files on disk and fails on any budget gone over; `pnpm assets` prints the same
   report with every file's cost. A file over budget is shrunk (`pnpm characters`), or the budget
-  is changed on purpose, in that file. The model budget is a ceiling at today's largest
-  (4.5 MB), to come down to 3.5 MB once the models are shrunk.
+  is changed on purpose, in that file. A model may be 3.5 MB (the largest, shrunk and
+  quantized, is 2.88 MB); `assets/` is about 8 MB of 12.
 
 ## Skills
 

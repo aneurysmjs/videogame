@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createMuzzleFlash, createWeapon, type WeaponView } from '@/modules/game/engine/weapon';
-import { bendArm } from '@/modules/game/lib/arm';
+import { type ArmBone, bendArm, isArmBone } from '@/modules/game/lib/arm';
 import type { Vec3 } from '@/modules/game/lib/level';
 import {
   easePose,
@@ -57,13 +57,6 @@ export interface Arms {
   right: Arm;
   left: Arm;
 }
-
-/** How the bones are recognised: as Mixamo and Meshy.ai name them (`mixamorig:RightForeArm`). */
-const BONE_NAMES = {
-  upper: (side: string) => new RegExp(`${side}Arm$`, 'i'),
-  fore: (side: string) => new RegExp(`${side}ForeArm$`, 'i'),
-  hand: (side: string) => new RegExp(`${side}Hand$`, 'i'),
-} as const;
 
 /** How a hand lies on a weapon. */
 const HAND = {
@@ -130,8 +123,7 @@ export function findArms(model: THREE.Object3D): Arms | null {
   });
 
   const arm = (side: 'Left' | 'Right'): Arm | null => {
-    const find = (part: keyof typeof BONE_NAMES) =>
-      bones.find((bone) => BONE_NAMES[part](side).test(bone.name));
+    const find = (part: ArmBone) => bones.find((bone) => isArmBone(bone.name, part, side));
     const upper = find('upper');
     const fore = find('fore');
     const hand = find('hand');

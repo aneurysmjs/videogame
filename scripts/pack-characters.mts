@@ -6,8 +6,13 @@
 // - <name>/animations/*.glb: Meshy puts the whole character (its mesh and its textures, about
 //   15 MB) in every animation it downloads. The game takes only the clip from such a file, so
 //   everything else is cut out of it. What is left is some tens of kB.
-// - <name>/model.glb: its textures are made WebP, 2K at most. Its mesh and its own clips stay as
-//   they are (the laser cuts the enemies' meshes, so they are never quantized here).
+// - <name>/model.glb: shrunk without changing how it looks (shrinkModel, infra/assetShrink.ts):
+//   the data nothing uses dropped, welded if it never was, quantized with a record of how to put
+//   it back (the game does on load: lib/quantization.ts), textures WebP 2K at most. Its clips all
+//   stay.
+//
+// Then assets/manifest.json is brought up to date with every character file (refreshManifest):
+// a file's size, triangles and clips, keeping where it came from.
 //
 // Each file is rewritten where it is, and one already done is left alone: run it as often as you
 // like. A test (src/modules/game/infra/characterModels.test.ts) fails while an animation still
@@ -15,21 +20,26 @@
 //
 // Another folder of characters can be given, to try it out: node scripts/pack-characters.mts <dir>
 
-import { existsSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Document, Logger, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { prune, textureCompress } from '@gltf-transform/functions';
-import sharp from 'sharp';
+import { prune } from '@gltf-transform/functions';
+import { refreshManifest } from '../src/modules/game/infra/assetFacts.ts';
+import { shrinkModel } from '../src/modules/game/infra/assetShrink.ts';
 
 const ROOT = resolve(
   process.argv[2] ??
     fileURLToPath(new URL('../src/modules/game/assets/characters/', import.meta.url)),
 );
-/** A texture's longest side, at most, and how good its WebP is (of 100). */
-const TEXTURE_SIZE = 2048;
-const TEXTURE_QUALITY = 88;
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const quiet = new Logger(Logger.Verbosity.WARN);
@@ -82,31 +92,17 @@ async function stripAnimation(path: string): Promise<boolean> {
   return true;
 }
 
-/** Make a model's textures WebP, 2K at most. `false` for one whose textures already are. */
-async function shrinkModel(path: string): Promise<boolean> {
-  const document = await read(path);
-  const heavy = document
-    .getRoot()
-    .listTextures()
-    .filter((texture) => {
-      const [width, height] = texture.getSize() ?? [0, 0];
-
-      return texture.getMimeType() !== 'image/webp' || Math.max(width, height) > TEXTURE_SIZE;
-    });
-
-  if (heavy.length === 0) {
+/** Shrink a model where it is (`shrinkModel`). `false` for one already as small. */
+async function shrinkInPlace(path: string): Promise<boolean> {
+  const { bytes, steps } = await shrinkModel(readFileSync(path));
+  if (steps.length === 0) {
     return false;
   }
 
-  await document.transform(
-    textureCompress({
-      encoder: sharp,
-      targetFormat: 'webp',
-      quality: TEXTURE_QUALITY,
-      resize: [TEXTURE_SIZE, TEXTURE_SIZE],
-    }),
-  );
-  await write(path, document);
+  const draft = `${path}.packing`;
+  writeFileSync(draft, bytes);
+  renameSync(draft, path);
+  console.log(`  ${steps.join(', ')}`);
 
   return true;
 }
@@ -165,7 +161,7 @@ for (const character of characters) {
   const folder = join(ROOT, character, 'animations');
 
   if (existsSync(model)) {
-    failed = !(await pack(model, shrinkModel)) || failed;
+    failed = !(await pack(model, shrinkInPlace)) || failed;
   } else {
     console.warn(`${character}/ has no model.glb: its animations have nothing to play on.`);
   }
@@ -193,4 +189,8 @@ for (const character of characters) {
 if (characters.length === 0) {
   console.log(`No characters in ${ROOT}`);
 }
+
+// The manifest sits in assets/, the folder above characters/.
+const manifest = await refreshManifest(resolve(ROOT, '..'));
+console.log(`manifest.json: ${Object.keys(manifest).length} files.`);
 process.exit(failed ? 1 : 0);

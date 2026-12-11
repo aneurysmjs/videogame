@@ -1,3 +1,4 @@
+import { MANIFEST } from '@/modules/game/infra/assetManifest';
 import type { EnemyDefinition } from '@/modules/game/lib/content';
 import type { EnemyType } from '@/modules/game/lib/enemies';
 
@@ -80,4 +81,20 @@ export function characterModel(name: string): CharacterModel | null {
 /** Each of `definitions`' models (its `model` folder), by the type's id. */
 export function enemyModelsOf(definitions: readonly EnemyDefinition[]): EnemyModels {
   return Object.fromEntries(definitions.map(({ id, model }) => [id, characterModel(model)]));
+}
+
+/** Where `files` keys are, relative to `assets/`. */
+const ASSETS_PREFIX = '../assets/';
+
+/** Each character file's size by its url, from the manifest: what the loading bar counts. */
+const SIZES = new Map(
+  Object.entries(files).flatMap(([path, url]) => {
+    const entry = MANIFEST[path.slice(ASSETS_PREFIX.length)];
+    return entry ? [[url, entry.bytes] as const] : [];
+  }),
+);
+
+/** The size of the character file at `url`, from the manifest; `undefined` for one it lacks. */
+export function characterFileSize(url: string): number | undefined {
+  return SIZES.get(url);
 }

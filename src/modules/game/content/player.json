@@ -1,6 +1,14 @@
 {
   "notes": "Her hold is what her arms reach (they are short); her weapon is a compact gun, and her shots thin yellow tracers.",
   "model": "player",
+  "clips": {
+    "idle": "Idle_11",
+    "walk": "Walking",
+    "run": "Running",
+    "jump": "Regular_Jump",
+    "aim-run": "Run_and_Shoot",
+    "aim-back": "Walk_Backward_While_Shooting_inplace"
+  },
   "tuning": {
     "speed": 6,
     "height": 1.8,

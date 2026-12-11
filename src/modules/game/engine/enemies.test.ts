@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createEnemyView } from '@/modules/game/engine/enemies';
 import { sliceSolid } from '@/modules/game/engine/fragments';
 import { createWeapon } from '@/modules/game/engine/weapon';
+import { createAssetStore } from '@/modules/game/infra/assetStore';
 import {
   chestOf,
   createEnemies,
@@ -61,9 +62,14 @@ function boxModel() {
   };
 }
 
+const loads = vi.hoisted(() => ({ urls: [] as string[] }));
+
 vi.mock('@/modules/game/engine/character', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/modules/game/engine/character')>()),
-  loadModel: () => Promise.resolve(boxModel()),
+  loadModel: (model: { url: string }) => {
+    loads.urls.push(model.url);
+    return Promise.resolve({ ...boxModel(), release() {} });
+  },
 }));
 
 const MODEL = { url: '/enemy-type-1.glb', animations: {} };
@@ -125,7 +131,7 @@ function modelMeshes(scene: THREE.Scene): THREE.SkinnedMesh[] {
 describe('createEnemyView', () => {
   it('draws robots without a model, cut as they are', () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, { definitions: DEFINITIONS });
+    const view = createEnemyView(scene, { definitions: DEFINITIONS, store: createAssetStore() });
     const enemy = oneEnemy();
     draw(view, [enemy]);
 
@@ -139,7 +145,7 @@ describe('createEnemyView', () => {
 
   it('has the muzzle of the weapon it draws where the rules have its bolt leave from', () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, { definitions: DEFINITIONS });
+    const view = createEnemyView(scene, { definitions: DEFINITIONS, store: createAssetStore() });
     const player = { x: 11, y: 0, z: 4 };
 
     for (const { id: type, hold } of DEFINITIONS) {
@@ -167,7 +173,7 @@ describe('createEnemyView', () => {
 
   it('carries its weapon lowered on patrol, readier searching, and up in a fight', () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, { definitions: DEFINITIONS });
+    const view = createEnemyView(scene, { definitions: DEFINITIONS, store: createAssetStore() });
     const seen = { x: 11, y: 0, z: 3 };
     const muzzleAs = (enemy: Enemy) => {
       draw(view, [enemy], { frames: 240 });
@@ -188,7 +194,7 @@ describe('createEnemyView', () => {
 
   it('flashes at the muzzle of the one that fired, and of no other', () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, { definitions: DEFINITIONS });
+    const view = createEnemyView(scene, { definitions: DEFINITIONS, store: createAssetStore() });
     const enemies = [oneEnemy(), { ...oneEnemy(), id: 1, position: { x: 2, y: 0, z: 8 } }];
     draw(view, enemies);
     const flashes = () => {
@@ -225,6 +231,7 @@ describe('createEnemyView', () => {
     const view = createEnemyView(scene, {
       definitions: DEFINITIONS,
       models: { enemyType1: MODEL },
+      store: createAssetStore(),
     });
     const enemies = [oneEnemy(), { ...oneEnemy(), id: 1 }];
     draw(view, enemies);
@@ -244,6 +251,7 @@ describe('createEnemyView', () => {
     const view = createEnemyView(scene, {
       definitions: DEFINITIONS,
       models: { enemyType1: MODEL },
+      store: createAssetStore(),
     });
     const enemy = oneEnemy();
     await vi.waitFor(() => {
@@ -272,6 +280,7 @@ describe('createEnemyView', () => {
     const view = createEnemyView(scene, {
       definitions: DEFINITIONS,
       models: { enemyType1: MODEL },
+      store: createAssetStore(),
     });
     const enemy = oneEnemy();
     await vi.waitFor(() => {
@@ -295,6 +304,7 @@ describe('createEnemyView', () => {
     const view = createEnemyView(scene, {
       definitions: DEFINITIONS,
       models: { enemyType1: MODEL },
+      store: createAssetStore(),
     });
     const enemy = oneEnemy();
     await vi.waitFor(() => {
@@ -326,6 +336,7 @@ describe('createEnemyView', () => {
     const view = createEnemyView(scene, {
       definitions: DEFINITIONS,
       models: { enemyType1: MODEL },
+      store: createAssetStore(),
     });
     const soldier = oneEnemy();
     const runner: Enemy = { ...oneEnemy(), id: 1, type: 'enemyType2' };
@@ -348,6 +359,7 @@ describe('createEnemyView', () => {
     const view = createEnemyView(scene, {
       definitions: DEFINITIONS,
       models: { enemyType1: MODEL },
+      store: createAssetStore(),
     });
     const enemy = oneEnemy();
     await vi.waitFor(() => {
@@ -361,6 +373,32 @@ describe('createEnemyView', () => {
 
     draw(view, [{ ...enemy, lives: 2 }]);
     expect(modelMeshes(scene)).toHaveLength(1);
+    view.dispose();
+  });
+});
+
+describe("the enemies' models", () => {
+  it('load only for the types wanted or drawn, each once', () => {
+    loads.urls = [];
+    const [first, second] = DEFINITIONS;
+    const models = {
+      [first.id]: { url: '/first.glb', animations: {} },
+      [second.id]: { url: '/second.glb', animations: {} },
+    };
+    const view = createEnemyView(new THREE.Scene(), {
+      definitions: DEFINITIONS,
+      models,
+      store: createAssetStore(),
+    });
+    expect(loads.urls).toEqual([]);
+
+    view.want([second.id]);
+    view.want([second.id]);
+    expect(loads.urls).toEqual(['/second.glb']);
+
+    draw(view, [{ ...oneEnemy(), type: first.id }]);
+    draw(view, [{ ...oneEnemy(), type: first.id }]);
+    expect(loads.urls).toEqual(['/second.glb', '/first.glb']);
     view.dispose();
   });
 });

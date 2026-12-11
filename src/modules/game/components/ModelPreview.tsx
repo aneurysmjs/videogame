@@ -10,11 +10,14 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 import type { ModelPreview as Preview } from '@/modules/game/engine/modelPreview';
+import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { CharacterModel } from '@/modules/game/infra/characterModels';
 import { clipLabel } from '@/modules/game/lib/character';
 
 interface ModelPreviewProps {
   model: CharacterModel;
+  /** Where its files come from: the game's store, so nothing the game has is fetched again. */
+  store: AssetStore;
   /** The editor's "Turn the model", in degrees: shown turned as the game turns it. */
   turn: number;
   className?: string;
@@ -28,7 +31,7 @@ type Status = 'loading' | 'ready' | 'error';
  * with `import()` here, like the game's, so three.js stays out of the page until it is needed,
  * and everything it holds is released on unmount.
  */
-export const ModelPreview: FC<ModelPreviewProps> = ({ model, turn, className }) => {
+export const ModelPreview: FC<ModelPreviewProps> = ({ model, store, turn, className }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<Preview | null>(null);
   const [status, setStatus] = useState<Status>('loading');
@@ -53,6 +56,7 @@ export const ModelPreview: FC<ModelPreviewProps> = ({ model, turn, className }) 
         try {
           preview = createModelPreview(container, {
             model,
+            store,
             turn: initialTurn(),
             onLoad: (loaded) => {
               setClips(loaded.clips);
@@ -75,7 +79,7 @@ export const ModelPreview: FC<ModelPreviewProps> = ({ model, turn, className }) 
       preview?.dispose();
       previewRef.current = null;
     };
-  }, [model]);
+  }, [model, store]);
 
   useEffect(() => {
     previewRef.current?.setTurn(turn);

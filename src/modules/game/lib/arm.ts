@@ -7,6 +7,23 @@ import { add, cross, dot, length, sub, unit } from '@/modules/game/lib/vec3';
  * on plain points, and the engine turns the bones to match (`engine/hold.ts`).
  */
 
+/** The three bones of an arm, shoulder outward. */
+export type ArmBone = 'upper' | 'fore' | 'hand';
+
+export const ARM_BONES: readonly ArmBone[] = ['upper', 'fore', 'hand'];
+
+/** How each is recognised: as Mixamo and Meshy.ai name them (`mixamorig:RightForeArm`). */
+export const ARM_BONE_NAMES: Record<ArmBone, string> = {
+  upper: 'Arm',
+  fore: 'ForeArm',
+  hand: 'Hand',
+};
+
+/** Whether `name` is that bone of that side's arm. */
+export function isArmBone(name: string, bone: ArmBone, side: 'Left' | 'Right'): boolean {
+  return new RegExp(`${side}${ARM_BONE_NAMES[bone]}$`, 'i').test(name);
+}
+
 /** An arm to bend: its shoulder, where its wrist should be, and how long its two parts are. */
 export interface Reach {
   shoulder: Vec3;

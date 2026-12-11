@@ -27,9 +27,11 @@ import { EnemySoundsPanel } from '@/modules/game/components/EnemySoundsPanel';
 import { ModelPreview } from '@/modules/game/components/ModelPreview';
 import { ResizeHandle } from '@/modules/game/components/ResizeHandle';
 import { TuningPanel } from '@/modules/game/components/TuningPanel';
+import { type AssetStore, createAssetStore } from '@/modules/game/infra/assetStore';
 import {
   type CharacterModel,
   characterAnimationsPath,
+  characterFileSize,
   characterModel,
   characterModelPath,
   type EnemyModels,
@@ -50,6 +52,11 @@ interface EditorSidebarProps {
   playerModel?: CharacterModel | null;
   /** Each type of enemy's model, shown when that type is picked; none: it is a robot. */
   enemyModels?: Partial<EnemyModels>;
+  /**
+   * Where the model previews' files come from: the game's store, so opening a preview fetches
+   * nothing the game already has. Keep it the same object from render to render.
+   */
+  assets?: AssetStore;
   /** The recordings an enemy can be given (file name → url): those in `assets/sounds/`. */
   soundFiles?: Record<string, string>;
   /** Where the sliders start. */
@@ -78,6 +85,8 @@ const ENEMY_DEFINITIONS = new Map(CONTENT.enemies.map((definition) => [definitio
  */
 const PLAYER_MODEL = characterModel(CONTENT.player.model);
 const ENEMY_MODELS = enemyModelsOf(CONTENT.enemies);
+/** A store of its own, for an editor shown with no game (the game view gives its). */
+const OWN_ASSETS = createAssetStore({ sizeOf: characterFileSize });
 
 /** How a type of enemy is named in the editor: its definition's `label`. */
 function enemyTypeLabel(type: EnemyType): string {
@@ -112,6 +121,7 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
   id,
   playerModel = PLAYER_MODEL,
   enemyModels = ENEMY_MODELS,
+  assets = OWN_ASSETS,
   soundFiles = SOUND_FILES,
   initialTuning = DEFAULT_TUNING,
   onTuningChange,
@@ -199,6 +209,7 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
         >
           <ModelNote
             model={playerModel}
+            assets={assets}
             name={CONTENT.player.model}
             turn="character.turn"
             without="No model yet, so you play as the capsule."
@@ -216,6 +227,7 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
         <EnemiesSection
           control={control}
           models={enemyModels}
+          assets={assets}
           soundFiles={soundFiles}
           onReset={reset}
         />
@@ -323,9 +335,10 @@ const GroupSection: FC<{
 const EnemiesSection: FC<{
   control: Control<Tuning>;
   models: Partial<EnemyModels>;
+  assets: AssetStore;
   soundFiles: Record<string, string>;
   onReset: Reset;
-}> = ({ control, models, soundFiles, onReset }) => {
+}> = ({ control, models, assets, soundFiles, onReset }) => {
   const [type, setType] = useState<EnemyType>(CONTENT.enemies[0].id);
   const pickerId = useId();
   const enemies = useWatch({ control, name: 'enemies' });
@@ -377,6 +390,7 @@ const EnemiesSection: FC<{
       </Field>
       <ModelNote
         model={models[type] ?? null}
+        assets={assets}
         name={ENEMY_DEFINITIONS.get(type)?.model ?? type}
         turn={`enemies.${type}.turn`}
         without={`No model yet, so ${label} is drawn as a robot.`}
@@ -395,17 +409,18 @@ const EnemiesSection: FC<{
  */
 const ModelNote: FC<{
   model: CharacterModel | null;
+  assets: AssetStore;
   name: string;
   turn: 'character.turn' | `enemies.${EnemyType}.turn`;
   without: string;
   control: Control<Tuning>;
-}> = ({ model, name, turn, without, control }) => {
+}> = ({ model, assets, name, turn, without, control }) => {
   const degrees = useWatch({ control, name: turn });
 
   return (
     <>
       {/* Keyed by its file: another model is a new preview, not this one reloading. */}
-      {model && <ModelPreview key={model.url} model={model} turn={degrees} />}
+      {model && <ModelPreview key={model.url} model={model} store={assets} turn={degrees} />}
       <p className="rounded-md border p-3 text-xs text-muted-foreground">
         {model ? 'Drawn with your model: ' : `${without} Add a .glb at `}
         <code className="break-all text-foreground">{characterModelPath(name)}</code>

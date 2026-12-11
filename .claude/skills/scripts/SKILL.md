@@ -32,7 +32,14 @@ where any work that needs Node goes (CLAUDE.md: "No server and no `createServerF
 5. **Project code a script imports must run in Node too**: it imports only packages, `node:`
    built-ins and, for types alone, `import type … from '@/…'` (erased, so never resolved). Say so
    in a comment at the top of that file, as `infra/assetFacts.ts` and `lib/budgets.ts` do, so
-   nobody adds an `@/` value import there.
+   nobody adds an `@/` value import there. A Node-safe file may import another one by relative
+   path with `.ts` (`assetFacts.ts` imports `../lib/stableJson.ts`).
+   **When the code a script needs is not Node-safe** (it imports values through `@/`: the
+   content schemas, `lib/character.ts`), don't rewrite it: load it through Vite, which resolves
+   the alias. `scripts/add-asset.mts` is the model: `createServer({ root, configFile: false,
+appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false }, resolve: { alias:
+{ '@': join(ROOT, 'src') } } })`, then `vite.ssrLoadModule('/src/…/file.ts')` typed with
+   `import type * as File from '../src/…/file.ts'`, and `await vite.close()` before it exits.
 6. **Typed strictly.** `pnpm typecheck` runs `tsc -p scripts` after the app's check:
    `scripts/tsconfig.json` is `strict`, with Node's module resolution (`NodeNext`). The app's
    `tsconfig.json` excludes `scripts/`. oxlint and oxfmt cover the scripts like everything else,

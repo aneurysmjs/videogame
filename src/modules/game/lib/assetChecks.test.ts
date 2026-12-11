@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest';
+import {
+  type AssetProblem,
+  checkModel,
+  type CheckModelParams,
+  hasErrors,
+  type ModelInspection,
+} from '@/modules/game/lib/assetChecks';
+import { type Budgets, MB } from '@/modules/game/lib/budgets';
+
+const BUDGETS: Budgets = {
+  content: 12 * MB,
+  bytes: { player: 3 * MB, enemy: 3 * MB },
+  triangles: { player: 20_000, enemy: 10_000 },
+  textureSide: { player: 2048, enemy: 1024 },
+};
+
+const ARMS = ['Arm', 'ForeArm', 'Hand'].flatMap((bone) => [
+  `mixamorig:Right${bone}`,
+  `mixamorig:Left${bone}`,
+]);
+
+/** A model with nothing wrong with it: each test spoils one thing. */
+const SOUND: ModelInspection = {
+  bytes: 2 * MB,
+  triangles: 8000,
+  vertices: 4100,
+  openEdges: 0,
+  quantized: false,
+  textureSides: [1024],
+  extensions: ['EXT_texture_webp'],
+  skinRoots: [['mixamorig:Hips']],
+  bones: ['mixamorig:Hips', 'mixamorig:Spine', ...ARMS],
+  clips: [
+    { name: 'Idle', duration: 4, travel: 0 },
+    { name: 'Walking', duration: 1.1, travel: 0.02 },
+  ],
+  unusedBytes: 0,
+};
+
+const AS_ENEMY: CheckModelParams = {
+  kind: 'enemy',
+  clips: { idle: 'Idle', walk: 'Walking' },
+  budgets: BUDGETS,
+};
+
+function check(changes: Partial<ModelInspection>, params = AS_ENEMY): AssetProblem[] {
+  return checkModel({ ...SOUND, ...changes }, params);
+}
+
+function messages(problems: readonly AssetProblem[], level: AssetProblem['level']): string[] {
+  return problems.filter((problem) => problem.level === level).map(({ message }) => message);
+}
+
+describe('checkModel', () => {
+  it('finds nothing wrong with a model that has nothing wrong with it', () => {
+    expect(check({})).toEqual([]);
+    expect(check({}, { ...AS_ENEMY, kind: 'player' })).toEqual([]);
+  });
+
+  it('stops a model compressed with something the game cannot decode', () => {
+    for (const extension of [
+      'KHR_draco_mesh_compression',
+      'EXT_meshopt_compression',
+      'KHR_texture_basisu',
+    ]) {
+      const problems = check({ extensions: [extension] });
+
+      expect(hasErrors(problems)).toBe(true);
+      expect(messages(problems, 'error')[0]).toContain(extension);
+    }
+  });
+
+  it('stops a model with no skin, or a skeleton that is not one tree', () => {
+    expect(messages(check({ skinRoots: [] }), 'error')).toEqual([
+      expect.stringContaining('no skin'),
+    ]);
+    expect(messages(check({ skinRoots: [['Hips', 'Prop']] }), 'error')).toEqual([
+      expect.stringContaining('2 roots (Hips, Prop)'),
+    ]);
+  });
+
+  it("stops an enemy whose mesh is open (the laser cuts it), but not the player's", () => {
+    expect(messages(check({ openEdges: 12 }), 'error')).toEqual([
+      expect.stringContaining('12 edges'),
+    ]);
+    expect(check({ openEdges: 12 }, { ...AS_ENEMY, kind: 'player' })).toEqual([]);
+  });
+
+  it('stops any model quantized with no way back: the game works on it in metres', () => {
+    for (const kind of ['enemy', 'player'] as const) {
+      expect(messages(check({ quantized: true }, { ...AS_ENEMY, kind }), 'error')).toEqual([
+        expect.stringContaining('no record of how to put them back'),
+      ]);
+    }
+  });
+
+  it("stops a model over its kind's budgets", () => {
+    const problems = check({ bytes: 3.2 * MB, triangles: 12_000 });
+
+    expect(messages(problems, 'error')).toEqual([
+      'It is 3.20 MB, over the 3.00 MB budget.',
+      'It has 12000 triangles, over the 10000 budget.',
+    ]);
+    expect(check({ triangles: 12_000 }, { ...AS_ENEMY, kind: 'player' })).toEqual([]);
+  });
+
+  it('warns of a model with no arm bones: its weapon is drawn with no hands on it', () => {
+    const problems = check({ bones: ['mixamorig:Hips', 'mixamorig:Spine'] });
+
+    expect(hasErrors(problems)).toBe(false);
+    expect(messages(problems, 'warning')).toEqual([
+      expect.stringContaining('RightArm, RightForeArm, RightHand, LeftArm, LeftForeArm, LeftHand'),
+    ]);
+  });
+
+  it('warns of a model with no walk or run, and of one with no idle', () => {
+    expect(messages(check({}, { ...AS_ENEMY, clips: { idle: 'Idle' } }), 'warning')).toEqual([
+      expect.stringContaining('no walk and no run'),
+    ]);
+    expect(messages(check({}, { ...AS_ENEMY, clips: { walk: 'Walking' } }), 'warning')).toEqual([
+      expect.stringContaining('no idle'),
+    ]);
+    expect(check({}, { ...AS_ENEMY, clips: { 'aim-idle': 'Aim', 'aim-run': 'Run' } })).toEqual([]);
+  });
+
+  it('warns of what shrinking fixes: never welded, a texture too large, data nothing uses', () => {
+    const problems = check({ vertices: 24_000, textureSides: [1024, 4096], unusedBytes: MB / 2 });
+
+    expect(hasErrors(problems)).toBe(false);
+    expect(messages(problems, 'warning')).toEqual([
+      expect.stringContaining('3.00 vertices a triangle'),
+      expect.stringContaining('4096 px: over 1024 px'),
+      expect.stringContaining('0.50 MB of data'),
+    ]);
+  });
+
+  it('notes a looping clip that travels, and not one that plays once', () => {
+    const clips = [
+      { name: 'Walk_Backward', duration: 1, travel: 0.9 },
+      { name: 'Dead', duration: 3, travel: 1.2 },
+    ];
+    const problems = check(
+      { clips },
+      {
+        ...AS_ENEMY,
+        clips: { idle: 'Idle', walk: 'Walking', back: 'Walk_Backward', death: 'Dead' },
+      },
+    );
+
+    expect(problems).toEqual([
+      { level: 'note', message: expect.stringContaining('Walk_Backward travels') },
+    ]);
+  });
+
+  it('puts the errors first, then the warnings, then the notes', () => {
+    const problems = check({
+      clips: [{ name: 'Walking', duration: 1, travel: 1 }],
+      unusedBytes: MB,
+      quantized: true,
+    });
+
+    expect(problems.map(({ level }) => level)).toEqual(['error', 'warning', 'note']);
+  });
+});

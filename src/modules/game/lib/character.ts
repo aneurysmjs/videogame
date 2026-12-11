@@ -359,6 +359,41 @@ export function slotClips<Clip>(files: Readonly<Record<string, Clip>>): ClipSlot
   return slots;
 }
 
+/**
+ * Which of a model's own clips plays what, by its name: keyed as the clips in files of their own
+ * are (`walk`, `aim-run`: `CLIP_FILES`). A definition's `clips`: written by `pnpm asset:add` from
+ * the names it finds (`mapClips`), and changed by hand where it guessed wrong.
+ */
+export type ClipMap = Partial<Record<string, string>>;
+
+/** What the name patterns make of a model's clips (`sortClips`), as a `ClipMap`. */
+export function mapClips(names: readonly string[]): ClipMap {
+  const { down, up } = sortClips(names.map((name) => ({ name })));
+
+  return Object.fromEntries([
+    ...CLIP_PARTS.flatMap((part) => (down[part] ? [[part, down[part].name]] : [])),
+    ...GROUND_PARTS.flatMap((part) => (up[part] ? [[`${AIM_PREFIX}${part}`, up[part].name]] : [])),
+  ]);
+}
+
+/**
+ * A model's own clips as `map` names them, under the names of the clips in files of their own
+ * (`walk` → the clip called `Walking`), for `slotClips`. A name that is no clip of the model is
+ * left out.
+ */
+export function namedClips<Clip extends { name: string }>(
+  clips: readonly Clip[],
+  map: ClipMap,
+): Record<string, Clip> {
+  return Object.fromEntries(
+    Object.entries(map).flatMap(([slot, name]) => {
+      const clip = clips.find((candidate) => candidate.name === name);
+
+      return clip ? [[slot, clip]] : [];
+    }),
+  );
+}
+
 /** Which clip plays what. */
 export interface Casting<Clip> {
   /** The clip for each part, `null` for one the character has none for. */

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ModelPreview } from '@/modules/game/components/ModelPreview';
 import type { ModelPreviewLoaded } from '@/modules/game/engine/modelPreview';
+import { createAssetStore } from '@/modules/game/infra/assetStore';
 
 /** The engine stands in: jsdom has no WebGL. Each test sees what the component asked of it. */
 const engine = vi.hoisted(() => ({
@@ -28,10 +29,11 @@ vi.mock('@/modules/game/engine/modelPreview', () => ({
 }));
 
 const model = { url: '/player.glb', animations: {} };
+const STORE = createAssetStore();
 
 /** Render the preview and wait for the engine to have been started. */
 async function renderPreview(turn = 0) {
-  const view = render(<ModelPreview model={model} turn={turn} />);
+  const view = render(<ModelPreview model={model} store={STORE} turn={turn} />);
   await vi.waitFor(() => expect(engine.options).not.toBeNull());
   return view;
 }
@@ -84,7 +86,7 @@ describe('ModelPreview', () => {
 
     expect(engine.options?.turn).toBe(90);
 
-    rerender(<ModelPreview model={model} turn={180} />);
+    rerender(<ModelPreview model={model} store={STORE} turn={180} />);
     expect(engine.setTurn).toHaveBeenLastCalledWith(180);
   });
 
@@ -97,7 +99,7 @@ describe('ModelPreview', () => {
 
   it('says so without WebGL', async () => {
     engine.fails = true;
-    render(<ModelPreview model={model} turn={0} />);
+    render(<ModelPreview model={model} store={STORE} turn={0} />);
 
     expect(await screen.findByText('The model can’t be shown here.')).toBeInTheDocument();
   });

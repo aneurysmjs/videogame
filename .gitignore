@@ -164,3 +164,6 @@ vite.config.ts.timestamp-*
 
 # Graphify's local graph: rebuilt on each machine (git hooks, session start)
 graphify-out/
+
+# Meshy downloads as they came, kept by `pnpm asset:add`: what is shipped is the shrunk file
+assets-raw/

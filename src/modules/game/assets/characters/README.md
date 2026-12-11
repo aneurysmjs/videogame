@@ -25,26 +25,65 @@ characters/
 The game finds them at the next reload (or the next `pnpm build`). Without its `model.glb`, you
 play as the white capsule, and enemies are robots (red for type 1, grey for type 2).
 
-**After putting a download from Meshy here, run `pnpm characters`**: it makes the files small
-enough to ship (see "Keep the files small").
+**A model from Meshy comes in with one command**, `pnpm asset:add` (see "Bringing in a model"):
+it checks it, makes it small enough to ship, and tells the game which clip is which. **After
+putting an animation's file here, run `pnpm characters`** (see "Keep the files small").
 
 Everything below holds for every character; the enemies' own notes are at the end.
 
 ## From Meshy.ai
 
-1. Rig the character in Meshy (Animate) and download it as **GLB**. Name the file `model.glb`
-   and put it in the character's folder.
-2. Add its animations, either way, or both:
-   - **A file each**: download a motion by itself (GLB), name the file for what it plays (the
-     table below), and put it in the character's `animations/`.
-   - **All in the model's file**: **Download → Animation: All Added** gives one file with the
-     mesh and every clip. As `model.glb`, the game picks its clips out by their names (further
-     down).
+1. Rig the character in Meshy (Animate), add its animations, and download it as **GLB** with
+   **Animation: All Added**: one file with the mesh and every clip. Don't pick any compression
+   (Draco): the game can't read it.
+2. Bring it in (next section): `pnpm asset:add ~/Downloads/the-download.glb --as <folder>
+--kind enemy` (or `--kind player`).
+3. Animations in files of their own, if you want any: download a motion by itself (GLB), name
+   the file for what it plays (the table below), put it in the character's `animations/`, and
+   run `pnpm characters`.
 
-   She needs at least a **walk**, and an **idle** if you can (without one, she stops by holding
-   her walk still, mid-stride).
+She needs at least a **walk**, and an **idle** if you can (without one, she stops by holding
+her walk still, mid-stride).
 
-3. Run `pnpm characters`.
+## Bringing in a model: `pnpm asset:add`
+
+```sh
+pnpm asset:add ~/Downloads/brute.glb --as brute --kind enemy --dry   # look first: writes nothing
+pnpm asset:add ~/Downloads/brute.glb --as brute --kind enemy --licence "Meshy.ai, paid plan"
+```
+
+It says what is in the download (size, triangles, bones, textures, every clip and how long),
+checks it against what the game needs, and works out which clip plays what. Then it:
+
+- keeps the download as it came in `assets-raw/brute.glb` (not in git: keep it, or Meshy does);
+- writes **`characters/brute/model.glb`**, shrunk (see "Keep the files small");
+- writes its entry in **`assets/manifest.json`**: what the file is, and where it came from
+  (`--source`, `Meshy.ai` if not given, and `--licence`);
+- writes the definition: **for an enemy**, every type whose `model` is `brute` gets the clips; if
+  none, a new type, `content/enemies/brute.json`, with the first type's numbers, weapon and
+  sounds to start from (tune it in the editor, then Save to project). **For the player**,
+  `content/player.json` takes the model and its clips.
+
+The game has it at the next reload. A model already there is replaced only with `--replace`.
+
+**What it checks.** An error stops it: compressed with Draco or meshopt, or Basis textures (the
+game can't decode them); no skin, or a skeleton that is more than one tree; an enemy's mesh with
+holes (the laser could not close a cut through it); quantized by another tool (below); over the
+size or triangle budget. A warning is printed and it goes on: no arm bones (its weapon is drawn
+with no hands on it), no walk or no idle, never welded, a texture over 2K, data nothing uses
+(shrinking fixes those three). A note only says what the game does about something: a walk or
+a run that travels across the floor is kept on the spot.
+
+**Which clip plays what** is guessed from the names (the table under "The animations in
+`model.glb`") and written in the definition, as `clips`:
+
+```json
+"clips": { "idle": "Idle", "walk": "Walking", "run": "Running", "aim-run": "Run_and_Shoot" }
+```
+
+If it guessed wrong, say so with `--clip walk=Walking_Woman` (any number of times), or change
+the definition by hand: a clip it names must be in the model (a test checks). With `clips` in
+the definition, the names are not guessed at in the game: a clip it leaves out plays nothing.
 
 ### An animation in a file of its own
 
@@ -74,7 +113,8 @@ Everything below holds for every character; the enemies' own notes are at the en
 
 ### The animations in `model.glb`
 
-The game works out which is which, by name, plainest first:
+The definition's `clips` say which is which (`pnpm asset:add` writes them). Where a definition
+has none, the game works out which is which, by name, plainest first:
 
 | Part          | Plainest name   | Else, any name with |
 | ------------- | --------------- | ------------------- |
@@ -225,13 +265,28 @@ each file where it is:
 - **Every file in `animations/`** is cut down to its clip. Meshy puts the whole character in
   every animation it downloads (its mesh and its textures: about 15 MB for the player), and the
   game takes only the clip. What is left is some tens of kB.
-- **Every `model.glb`** gets its textures at 2K at most and in WebP (`EXT_texture_webp`, which
-  three.js's loader reads). Nearly all of a model's size is its textures: type 1's model went
-  from 45 MB (two 4K PNGs) to 3.4 MB, type 2's from 19.5 MB to 4.3 MB, the player's from 15 MB
-  to 2.9 MB, and they look the same in the game.
+- **Every `model.glb`** is shrunk without looking different (`pnpm asset:add` does the same to
+  a new one):
+  - **data nothing in it uses is dropped**: Meshy's files carry up to 1 MB of it;
+  - **a mesh that was never welded is welded** (one vertex a corner);
+  - **its mesh is quantized**: its points stored in 16-bit integers, its normals, UVs and
+    weights smaller still (`KHR_mesh_quantization`, which three.js reads), about 300 kB less a
+    model. The game works on the mesh in metres (it closes the hands, cuts it with the laser),
+    so the script also writes down how to put it back, and the game does as it loads it: to
+    0.013 mm of where each point was;
+  - **its textures are WebP, at 2K at most** (`EXT_texture_webp`). Nearly all of a model's size
+    is its textures: type 1's model went from 45 MB (two 4K PNGs) to 2.4 MB in all, and it
+    looks the same in the game.
 
-A file already done is left alone, so run it as often as you like. The download as it came is
-replaced: keep a copy somewhere else if you want one (Meshy keeps them too).
+  Every clip stays, played or not: the editor's preview plays them, and they cost a few kB.
+
+A file already done is left alone, so run it as often as you like. The file is replaced where it
+is: `pnpm asset:add` keeps the download as it came in `assets-raw/`.
+
+It ends by writing `assets/manifest.json` again from the files: each one's size, triangles,
+texture and clips, keeping where it came from. The game's loading bar counts on those sizes, and
+a test fails when the manifest no longer says what the files are: run `pnpm characters` after
+changing anything here by hand.
 
 `pnpm test:unit run` fails while a file in `animations/` still has a mesh in it, and names the
 file: one put here and forgotten is not deployed by mistake.
@@ -240,17 +295,9 @@ It also fails when a model goes over its budget (size, triangles, texture side) 
 `assets/` goes over what a new player should download (`src/modules/game/lib/budgets.ts`).
 `pnpm assets` shows what each file costs against those budgets.
 
-A heavy mesh can also be **quantized**, its numbers stored in 16 bits or fewer
-(`KHR_mesh_quantization`, read by three.js as it is). The script does not do it; an earlier
-player model of 84k vertices went from 15 MB to 5.5 MB that way:
-
-```sh
-pnpm dlx @gltf-transform/cli@4 quantize model.glb model-smaller.glb
-```
-
-Don't quantize the enemies' model: the laser cuts it, and the slicer writes the cut back into
-the geometry's own arrays, which quantized ones (16-bit integers) can't hold. A model the laser
-never cuts, like the player's, is fine.
+**Don't quantize a model with another tool** (`gltf-transform quantize`, an export option):
+it writes no way back, its points are no longer in metres, and the hands, the pose and the
+cuts would all be wrong. `pnpm asset:add` refuses one; give it the download as it came.
 
 If a model doesn't show, look at the browser console: a file that fails to load (one compressed
 with Draco, for example) is reported there, and the game carries on with the capsule or robots.

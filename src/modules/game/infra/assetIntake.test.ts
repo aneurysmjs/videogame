@@ -1,0 +1,101 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { ENEMIES_FOLDER, intakeDefinitions, PLAYER_FILE } from '@/modules/game/infra/assetIntake';
+import { CONTENT } from '@/modules/game/infra/content';
+import { enemyDefinitionSchema, playerDefinitionSchema } from '@/modules/game/infra/content.schema';
+
+const CONTENT_DIR = 'src/modules/game/content';
+
+/** The definitions as they are on disk: path under `content/` → its text. */
+const FILES: Record<string, string> = Object.fromEntries(
+  [
+    PLAYER_FILE,
+    ...readdirSync(join(CONTENT_DIR, ENEMIES_FOLDER)).map((name) => `${ENEMIES_FOLDER}/${name}`),
+  ].map((path) => [path, readFileSync(join(CONTENT_DIR, path), 'utf8')]),
+);
+
+const CLIPS = { idle: 'Idle', walk: 'Walking', run: 'Sprint' };
+
+describe('intakeDefinitions', () => {
+  it('gives the player the model and its clips, changing nothing else in player.json', () => {
+    const [write, ...more] = intakeDefinitions({
+      id: 'heroine',
+      kind: 'player',
+      clips: CLIPS,
+      files: FILES,
+    });
+    const player = playerDefinitionSchema.parse(JSON.parse(write.text));
+
+    expect(more).toEqual([]);
+    expect(write.path).toBe(PLAYER_FILE);
+    expect(player).toEqual({ ...CONTENT.player, model: 'heroine', clips: CLIPS });
+  });
+
+  it('gives every type that uses a model its new clips', () => {
+    const [type] = CONTENT.enemies;
+    const users = CONTENT.enemies.filter(({ model }) => model === type.model);
+    const writes = intakeDefinitions({ id: type.model, kind: 'enemy', clips: CLIPS, files: FILES });
+
+    expect(writes).toHaveLength(users.length);
+    for (const write of writes) {
+      const definition = enemyDefinitionSchema.parse(JSON.parse(write.text));
+      expect(definition.model).toBe(type.model);
+      expect(definition.clips).toEqual(CLIPS);
+    }
+  });
+
+  it('writes nothing when nothing changes, and keeps the bytes of a file it rewrites', () => {
+    const player = JSON.parse(FILES[PLAYER_FILE]) as typeof CONTENT.player;
+
+    expect(
+      intakeDefinitions({
+        id: player.model,
+        kind: 'player',
+        clips: player.clips ?? {},
+        files: FILES,
+      }),
+    ).toEqual([]);
+  });
+
+  it('makes a new type from the first, with its own id, name, place and model', () => {
+    const [write, ...more] = intakeDefinitions({
+      id: 'big-brute',
+      kind: 'enemy',
+      clips: CLIPS,
+      files: FILES,
+    });
+    const definition = enemyDefinitionSchema.parse(JSON.parse(write.text));
+    const [first] = CONTENT.enemies;
+
+    expect(more).toEqual([]);
+    expect(write.path).toBe(`${ENEMIES_FOLDER}/big-brute.json`);
+    expect(definition).toMatchObject({
+      id: 'big-brute',
+      label: 'Big brute',
+      order: Math.max(...CONTENT.enemies.map(({ order }) => order)) + 1,
+      model: 'big-brute',
+      clips: CLIPS,
+      tuning: first.tuning,
+      hold: first.hold,
+    });
+    // The keys in the first type's file order, so a diff against it reads.
+    const firstText = Object.values(FILES).find((text) => JSON.parse(text).id === first.id);
+    expect(Object.keys(JSON.parse(write.text))).toEqual(Object.keys(JSON.parse(firstText ?? '{}')));
+  });
+
+  it('refuses an id that is no folder name, and a type that already has another model', () => {
+    expect(() =>
+      intakeDefinitions({ id: '../player', kind: 'enemy', clips: CLIPS, files: FILES }),
+    ).toThrow('no folder name');
+
+    const [first] = CONTENT.enemies;
+    const taken = {
+      ...FILES,
+      [`${ENEMIES_FOLDER}/brute.json`]: JSON.stringify({ ...first, id: 'brute', model: 'other' }),
+    };
+    expect(() =>
+      intakeDefinitions({ id: 'brute', kind: 'enemy', clips: CLIPS, files: taken }),
+    ).toThrow('already called "brute"');
+  });
+});

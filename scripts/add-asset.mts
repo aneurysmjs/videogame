@@ -1,0 +1,204 @@
+// Brings a model from Meshy.ai into the game, in one command:
+//
+//   pnpm asset:add <download.glb> --as <id> --kind enemy|player [--dry] [--replace]
+//                  [--clip <slot>=<clip name>]… [--source <text>] [--licence <text>]
+//
+// It reads the download and says what is in it, checks it against what the game needs
+// (lib/assetChecks.ts: an error stops, a warning is printed), works out which clip plays what,
+// and shrinks it without changing how it looks (infra/assetShrink.ts). Then it writes:
+// - assets-raw/<id>.glb: the download as it was (git ignores assets-raw/);
+// - src/modules/game/assets/characters/<id>/model.glb: the shrunk model;
+// - its entry in src/modules/game/assets/manifest.json, with --source and --licence;
+// - its definition's `clips` in content/ (an enemy with no definition yet gets one, copied from
+//   the first type's, to tune in the editor; a player becomes the player's model).
+//
+// --dry does all the reading, checking and shrinking, and writes nothing. --clip walk=Walking
+// overrides a guess (slots: idle, walk, run, back, jump, death, and aim-idle … aim-back for the
+// same with the weapon up). A model already in assets/ is replaced only with --replace.
+// Animations in files of their own still go in <id>/animations/, then `pnpm characters`.
+
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { createServer } from 'vite';
+import type * as Facts from '../src/modules/game/infra/assetFacts.ts';
+import type * as Intake from '../src/modules/game/infra/assetIntake.ts';
+import type * as Shrink from '../src/modules/game/infra/assetShrink.ts';
+import type * as Checks from '../src/modules/game/lib/assetChecks.ts';
+import type * as BudgetsModule from '../src/modules/game/lib/budgets.ts';
+import type * as Character from '../src/modules/game/lib/character.ts';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const ASSETS = join(ROOT, 'src/modules/game/assets');
+const CONTENT = join(ROOT, 'src/modules/game/content');
+const RAW = join(ROOT, 'assets-raw');
+const USAGE =
+  'Usage: pnpm asset:add <download.glb> --as <id> --kind enemy|player [--dry] [--replace] [--clip <slot>=<name>]… [--source <text>] [--licence <text>]';
+
+function fail(message: string): never {
+  console.error(message);
+  process.exit(1);
+}
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    as: { type: 'string' },
+    kind: { type: 'string' },
+    dry: { type: 'boolean', default: false },
+    replace: { type: 'boolean', default: false },
+    clip: { type: 'string', multiple: true, default: [] },
+    source: { type: 'string', default: 'Meshy.ai' },
+    licence: { type: 'string' },
+  },
+});
+const [download] = positionals;
+const id = values.as;
+const kind = values.kind;
+if (!download || !id || (kind !== 'enemy' && kind !== 'player') || positionals.length > 1) {
+  fail(USAGE);
+}
+if (!existsSync(download)) {
+  fail(`No file ${download}`);
+}
+
+// The project's code, loaded as the game loads it (its `@/` imports resolve): the checks and the
+// definitions' schemas are the very ones the game and the tests use.
+const vite = await createServer({
+  root: ROOT,
+  configFile: false,
+  logLevel: 'error',
+  appType: 'custom',
+  server: { middlewareMode: true, hmr: false, ws: false },
+  resolve: { alias: { '@': join(ROOT, 'src') } },
+});
+const load = <Module,>(path: string) => vite.ssrLoadModule(path) as Promise<Module>;
+const facts = await load<typeof Facts>('/src/modules/game/infra/assetFacts.ts');
+const { shrinkModel } = await load<typeof Shrink>('/src/modules/game/infra/assetShrink.ts');
+const { intakeDefinitions, ASSET_ID } = await load<typeof Intake>(
+  '/src/modules/game/infra/assetIntake.ts',
+);
+const { checkModel, hasErrors } = await load<typeof Checks>('/src/modules/game/lib/assetChecks.ts');
+const { BUDGETS, MB } = await load<typeof BudgetsModule>('/src/modules/game/lib/budgets.ts');
+const { mapClips, CLIP_FILES } = await load<typeof Character>('/src/modules/game/lib/character.ts');
+
+const megabytes = (bytes: number) => `${(bytes / MB).toFixed(2)} MB`;
+
+/** Print problems under a heading; whether any of them is an error. */
+function report(heading: string, problems: Checks.AssetProblem[]): boolean {
+  console.log(`\n${heading}:${problems.length === 0 ? ' nothing to say.' : ''}`);
+  for (const { level, message } of problems) {
+    (level === 'error' ? console.error : console.log)(`  ${level}: ${message}`);
+  }
+  return hasErrors(problems);
+}
+
+try {
+  if (!ASSET_ID.test(id)) {
+    fail(`--as ${id}: a folder name is lowercase letters, digits and dashes.`);
+  }
+  const target = `characters/${id}/model.glb`;
+  if (!values.dry && !values.replace && existsSync(join(ASSETS, target))) {
+    fail(`${target} is already there: add --replace to put this one in its place.`);
+  }
+
+  const raw = readFileSync(download);
+  const before = await facts.inspectModel(raw);
+  console.log(
+    `${download}: ${megabytes(raw.length)}, ${before.triangles} triangles, ${before.vertices} vertices, ${before.bones.length} bones, textures ${before.textureSides.join(', ') || 'none'} px`,
+  );
+  console.log(
+    `Clips: ${before.clips.map(({ name, duration }) => `${name} (${duration.toFixed(2)} s)`).join(', ') || 'none'}`,
+  );
+
+  // Which clip plays what: the names' guess, then what --clip says.
+  const clips: Character.ClipMap = { ...mapClips(before.clips.map(({ name }) => name)) };
+  for (const given of values.clip) {
+    const [slot, name] = given.split('=');
+    if (!CLIP_FILES.includes(slot) || !name) {
+      fail(`--clip ${given}: give <slot>=<clip name>, the slot one of ${CLIP_FILES.join(', ')}.`);
+    }
+    if (!before.clips.some((clip) => clip.name === name)) {
+      fail(`--clip ${given}: the model has no clip called "${name}".`);
+    }
+    clips[slot] = name;
+  }
+  console.log(
+    `\nPlays: ${
+      Object.entries(clips)
+        .map(([slot, name]) => `${slot}: ${name}`)
+        .join(', ') || 'nothing'
+    }`,
+  );
+
+  // The download is checked for what it is; its size only matters once shrunk.
+  const unlimited = { ...BUDGETS, bytes: { player: Infinity, enemy: Infinity } };
+  const downloadFails = report(
+    'The download',
+    checkModel(before, { kind, clips, budgets: unlimited }),
+  );
+
+  const shrunk = await shrinkModel(raw);
+  const after = await facts.inspectModel(shrunk.bytes);
+  console.log(
+    `\nShrunk: ${megabytes(raw.length)} → ${megabytes(shrunk.bytes.length)}${shrunk.steps.length ? ` (${shrunk.steps.join(', ')})` : ''}`,
+  );
+  const shrunkFails = report(
+    'As shipped',
+    checkModel(after, { kind, clips, budgets: BUDGETS }).filter(({ level }) => level === 'error'),
+  );
+
+  const shipped = (await facts.readAssetFacts(ASSETS)).filter(({ path }) => path !== target);
+  const total = shipped.reduce((sum, asset) => sum + asset.bytes, 0) + shrunk.bytes.length;
+  console.log(
+    `\nassets/ with it: ${megabytes(total)} of ${megabytes(BUDGETS.content)} (${megabytes(BUDGETS.content - total)} left)`,
+  );
+
+  if (downloadFails || shrunkFails || total > BUDGETS.content) {
+    fail('\nNot added: fix what is above and run it again.');
+  }
+
+  // The definitions, as they are and as they will be.
+  const files = Object.fromEntries(
+    [
+      'player.json',
+      ...readdirSync(join(CONTENT, 'enemies'))
+        .filter((file) => file.endsWith('.json'))
+        .map((file) => `enemies/${file}`),
+    ].map((path) => [path, readFileSync(join(CONTENT, path), 'utf8')]),
+  );
+  const writes = intakeDefinitions({ id, kind, clips, files });
+
+  if (values.dry) {
+    console.log(
+      `\n--dry: nothing written. It would write ${target}${writes.map(({ path }) => `, content/${path}`).join('')} and its manifest entry.`,
+    );
+  } else {
+    mkdirSync(RAW, { recursive: true });
+    copyFileSync(download, join(RAW, `${id}.glb`));
+    mkdirSync(join(ASSETS, 'characters', id, 'animations'), { recursive: true });
+    const keep = join(ASSETS, 'characters', id, 'animations', '.gitkeep');
+    if (!existsSync(keep)) {
+      writeFileSync(keep, '');
+    }
+    writeFileSync(join(ASSETS, target), shrunk.bytes);
+    for (const { path, text } of writes) {
+      writeFileSync(join(CONTENT, path), text);
+      console.log(`content/${path}: written`);
+    }
+    await facts.refreshManifest(ASSETS, {
+      [target]: { kind, source: values.source, licence: values.licence ?? null },
+    });
+    console.log(`${target}: written, with its manifest entry. The game has it at the next reload.`);
+  }
+} finally {
+  await vite.close();
+}

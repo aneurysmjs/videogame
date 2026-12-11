@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { disposeObject, fitModel, loadModel } from '@/modules/game/engine/character';
+import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { CharacterModel } from '@/modules/game/infra/characterModels';
 import { PLAYER_SIZE } from '@/modules/game/lib/physics';
 
@@ -26,6 +27,8 @@ export interface ModelPreviewLoaded {
 
 export interface CreateModelPreviewParams {
   model: CharacterModel;
+  /** Where its files come from: the page's store, so what the game has is not fetched again. */
+  store: AssetStore;
   turn?: number;
   onLoad?: (loaded: ModelPreviewLoaded) => void;
   onError?: (error: unknown) => void;
@@ -34,13 +37,14 @@ export interface CreateModelPreviewParams {
 /**
  * Show `model` in `container`, turning slowly, to be turned by dragging, and playing its idle (or
  * its first clip). `onLoad` gets the names of all its clips (its own, and those in files of
- * their own: any file, by its name) and the one playing, once it has loaded; `onError` is told if it doesn't. A WebGL context of its own, separate from the game's:
- * browser only, throws without WebGL, and `dispose()` releases all of it. It draws only while it
- * is on screen.
+ * their own: any file, by its name) and the one playing, once it has loaded; `onError` is told
+ * if it doesn't. Its files come from `store`, so what the game already has is not fetched again.
+ * A WebGL context of its own, separate from the game's: browser only, throws without WebGL, and
+ * `dispose()` releases all of it. It draws only while it is on screen.
  */
 export function createModelPreview(
   container: HTMLElement,
-  { model, turn = 0, onLoad, onError }: CreateModelPreviewParams,
+  { model, store, turn = 0, onLoad, onError }: CreateModelPreviewParams,
 ): ModelPreview {
   // Transparent, so the page's own background shows behind her.
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -104,13 +108,17 @@ export function createModelPreview(
   };
 
   // With every animation file it has, played by the game or not.
-  loadModel(model, { everything: true }).then(
+  /** Lets go of its files in the store. */
+  let release = () => {};
+  loadModel(model, { store, everything: true }).then(
     (gltf) => {
       if (disposed) {
         disposeObject(gltf.scene);
+        gltf.release();
         return;
       }
 
+      release = gltf.release;
       const fitted = fitModel(gltf);
       body = fitted.body;
       body.scale.setScalar(PLAYER_SIZE.height / fitted.height);
@@ -184,6 +192,7 @@ export function createModelPreview(
 
     dispose() {
       disposed = true;
+      release();
       renderer.setAnimationLoop(null);
       visibility.disconnect();
       resizeObserver.disconnect();

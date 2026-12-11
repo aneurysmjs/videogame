@@ -4,6 +4,14 @@
   "order": 1,
   "notes": "Armoured, and the enemy the game started with. Its aim ahead is a little short on purpose: from far off, a player at full speed is just missed. Patrolling and strafing it walks; chasing, it runs. Its hold is what its broad chest lets its arms reach; its weapon is the heavier rifle.",
   "model": "enemy-type-1",
+  "clips": {
+    "idle": "Idle",
+    "walk": "Walking",
+    "run": "Running",
+    "jump": "Regular_Jump",
+    "death": "Fall_Dead_from_Abdominal_Injury",
+    "aim-run": "Run_and_Shoot"
+  },
   "tuning": {
     "share": 1,
     "maxHealth": 3,

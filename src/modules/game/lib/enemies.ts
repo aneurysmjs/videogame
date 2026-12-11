@@ -520,6 +520,17 @@ export function spawnPercents(roster: Roster): Record<EnemyType, number> {
   );
 }
 
+/**
+ * The types that can come up in a roll (`rollType`): those with a share, or the first when none
+ * has one. What the game loads models for before any of them is drawn.
+ */
+export function spawningTypes(roster: Roster): EnemyType[] {
+  const shares = sharesOf(roster);
+  const some = roster.filter((_, index) => shares[index] > 0);
+
+  return (some.length > 0 ? some : roster.slice(0, 1)).map(({ id }) => id);
+}
+
 /** The world's enemies as the game starts: one at the start of each patrol, its type rolled. */
 export function createEnemies(world: EnemyWorld): Enemy[] {
   return world.level.enemies.map((_, id) => spawnEnemy(world, { id, lives: 0 }));

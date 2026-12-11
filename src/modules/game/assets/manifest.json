@@ -1,0 +1,63 @@
+{
+  "characters/enemy-type-1/model.glb": {
+    "kind": "enemy",
+    "bytes": 2385820,
+    "triangles": 10000,
+    "textureSide": 2048,
+    "clips": [
+      "Running",
+      "Walking",
+      "Fall_Dead_from_Abdominal_Injury",
+      "Hit_Reaction",
+      "Idle",
+      "Regular_Jump",
+      "Run_and_Shoot"
+    ],
+    "source": "Meshy.ai: rigged and animated in Meshy, downloaded with its animations (\"All Added\")",
+    "licence": null
+  },
+  "characters/enemy-type-2/model.glb": {
+    "kind": "enemy",
+    "bytes": 2882752,
+    "triangles": 10000,
+    "textureSide": 2048,
+    "clips": [
+      "Running",
+      "Walking",
+      "Dead",
+      "Fall_Dead_from_Abdominal_Injury",
+      "Hit_Reaction",
+      "Idle_7",
+      "Regular_Jump",
+      "Walk_Backward"
+    ],
+    "source": "Meshy.ai: rigged and animated in Meshy, downloaded with its animations (\"All Added\")",
+    "licence": null
+  },
+  "characters/player/animations/death.glb": {
+    "kind": "clip",
+    "bytes": 45824,
+    "triangles": 0,
+    "textureSide": 0,
+    "clips": ["death"],
+    "source": "Meshy.ai: the Dead clip of the earlier player model (07f95f2), fitted to this one by scripts/take-animation.mts",
+    "licence": null
+  },
+  "characters/player/model.glb": {
+    "kind": "player",
+    "bytes": 2052080,
+    "triangles": 10000,
+    "textureSide": 2048,
+    "clips": [
+      "Running",
+      "Walking",
+      "Idle_11",
+      "Regular_Jump",
+      "Run_and_Shoot",
+      "Walk_Backward_While_Shooting_inplace",
+      "Walking_Woman"
+    ],
+    "source": "Meshy.ai: rigged and animated in Meshy, downloaded with its animations (\"All Added\")",
+    "licence": null
+  }
+}
