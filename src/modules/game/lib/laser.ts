@@ -106,6 +106,12 @@ export interface LaserWeapon {
 
 export const LASER_OFF: LaserWeapon = { latched: false, beam: null, stroke: null };
 
+/** The weapon as switched for this step, and whether its beam is out. */
+export interface LaserSwitch {
+  weapon: LaserWeapon;
+  firing: boolean;
+}
+
 /**
  * Switch the weapon for this step: the key turns it on or off and leaves it so, the button fires
  * it for as long as it is held. A holder that isn't `ready` (down, say) has it switched off.
@@ -114,7 +120,7 @@ export function switchLaser(
   weapon: LaserWeapon,
   control: LaserControl,
   ready: boolean,
-): { weapon: LaserWeapon; firing: boolean } {
+): LaserSwitch {
   if (!ready) {
     return { weapon: weapon.latched ? { ...weapon, latched: false } : weapon, firing: false };
   }
@@ -164,22 +170,19 @@ export function castBeam(shot: Shot, level: Colliders, range: number = LASER.ran
   return { origin: shot.origin, direction, length: reach, blocked: reach < range };
 }
 
+export interface SweepBeamsParams {
+  from: Beam | null;
+  to: Beam;
+  level: Colliders;
+  range?: number;
+}
+
 /**
  * The beams to check for one step: `to`, and before it the places the beam passed through on its
  * way from `from`, close enough together that nothing `sweepStep` wide is skipped. Each is cast
  * against the level afresh.
  */
-export function sweepBeams({
-  from,
-  to,
-  level,
-  range = LASER.range,
-}: {
-  from: Beam | null;
-  to: Beam;
-  level: Colliders;
-  range?: number;
-}): Beam[] {
+export function sweepBeams({ from, to, level, range = LASER.range }: SweepBeamsParams): Beam[] {
   if (!from) {
     return [to];
   }
@@ -270,6 +273,12 @@ function startStroke(contact: BeamContact): Stroke {
   };
 }
 
+/** The stroke as it stands after a step, and the cut to make now, if one is due. */
+export interface StrokeTrace {
+  stroke: Stroke | null;
+  cut: Cut | null;
+}
+
 /**
  * Follow the beam across what it touches for `dt` seconds. `contact` is where it meets a solid
  * now (`null`: it touches none, or it is off). Returns the stroke as it stands and, when one is
@@ -286,7 +295,7 @@ export function traceStroke(
   stroke: Stroke | null,
   contact: BeamContact | null,
   dt: number,
-): { stroke: Stroke | null; cut: Cut | null } {
+): StrokeTrace {
   if (!stroke) {
     return { stroke: contact ? startStroke(contact) : null, cut: null };
   }

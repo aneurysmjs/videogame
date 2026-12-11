@@ -14,12 +14,17 @@ export const EDITOR_WIDTH = {
   gameRoom: 320,
 } as const;
 
+export interface ClampEditorWidthParams {
+  width: number;
+  room: number;
+}
+
 /**
  * A width the sidebar can have, in a window `room` pixels wide: within `EDITOR_WIDTH`'s limits,
  * and leaving the game at least `gameRoom`. Never below `min`, even in a window too narrow for
  * both. Whole pixels; anything that isn't a finite number gives the initial width.
  */
-export function clampEditorWidth({ width, room }: { width: number; room: number }): number {
+export function clampEditorWidth({ width, room }: ClampEditorWidthParams): number {
   if (!Number.isFinite(width)) {
     return EDITOR_WIDTH.initial;
   }

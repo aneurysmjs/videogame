@@ -40,12 +40,13 @@ export function isMoving(intent: ControlIntent): boolean {
   return intent.forward !== 0 || intent.turn !== 0 || intent.strafe !== 0;
 }
 
+/** The new aim, and the input to hand the physics. */
+export interface ControlStep extends Aim {
+  move: MoveInput;
+}
+
 /** One step of control: the new aim, and the input to hand the physics. */
-export function applyControls(
-  intent: ControlIntent,
-  aim: Aim,
-  dt: number,
-): Aim & { move: MoveInput } {
+export function applyControls(intent: ControlIntent, aim: Aim, dt: number): ControlStep {
   // Turning right is clockwise seen from above: the same direction as moving the mouse right.
   const cameraYaw = wrapAngle(aim.cameraYaw - intent.turn * CONTROLS.turnSpeed * dt);
   // Moving means facing where you look; standing still keeps the heading you had.

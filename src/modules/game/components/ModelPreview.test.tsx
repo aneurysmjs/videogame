@@ -2,12 +2,13 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ModelPreview } from '@/modules/game/components/ModelPreview';
+import type { ModelPreviewLoaded } from '@/modules/game/engine/modelPreview';
 
 /** The engine stands in: jsdom has no WebGL. Each test sees what the component asked of it. */
 const engine = vi.hoisted(() => ({
   options: null as null | {
     turn?: number;
-    onLoad?: (loaded: { clips: string[]; playing: string | null }) => void;
+    onLoad?: (loaded: ModelPreviewLoaded) => void;
     onError?: (error: unknown) => void;
   },
   play: vi.fn<(clip: string) => void>(),

@@ -90,11 +90,14 @@ if (existsSync(outPath)) {
   fail(`${outPath} is already there. Remove it first if this is to take its place.`);
 }
 
+interface KeysAround {
+  before: number;
+  after: number;
+  share: number;
+}
+
 /** The keys either side of `time`, and how far from the one before to the one after it is. */
-function keysAround(
-  { times, step }: Track,
-  time: number,
-): { before: number; after: number; share: number } {
+function keysAround({ times, step }: Track, time: number): KeysAround {
   let after = 0;
   while (after < times.length - 1 && times[after] < time) {
     after++;
@@ -264,11 +267,16 @@ function placedAt(node: Node, time: number, known: Map<Node, Matrix4>): Matrix4 
   return lookup(known, node);
 }
 
+interface HangParams {
+  turn?: Quaternion;
+  place?: Vector3;
+}
+
 /** A node of the model under what is `above` it, turned to `turn` (in the model's space). */
 function hang(
   above: Matrix4,
   node: Node,
-  { turn, place = vector(node.getTranslation()) }: { turn?: Quaternion; place?: Vector3 },
+  { turn, place = vector(node.getTranslation()) }: HangParams,
 ): Matrix4 {
   const own = turn ? turnOf(above).invert().multiply(turn) : quaternion(node.getRotation());
 
@@ -386,10 +394,13 @@ const numbers = (type: 'SCALAR' | 'VEC3' | 'VEC4', values: number[]) =>
   target.createAccessor().setType(type).setArray(new Float32Array(values)).setBuffer(buffer);
 const keyTimes = numbers('SCALAR', times);
 const fitted = target.createAnimation(file);
-const add = (
-  bone: Node,
-  { path, values }: { path: 'rotation' | 'translation'; values: number[] },
-) => {
+
+interface AddParams {
+  path: 'rotation' | 'translation';
+  values: number[];
+}
+
+const add = (bone: Node, { path, values }: AddParams) => {
   const sampler = target
     .createAnimationSampler()
     .setInput(keyTimes)

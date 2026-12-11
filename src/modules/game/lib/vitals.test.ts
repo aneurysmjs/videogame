@@ -6,14 +6,15 @@ import {
   stepVitals,
   type Vitals,
   VITALS,
+  type VitalsStep,
 } from '@/modules/game/lib/vitals';
 
 const DT = 1 / 60;
 /** Fresh, with the spawn shield already worn off. */
 const exposed: Vitals = { ...FRESH_VITALS, shield: 0 };
 
-function run(vitals: Vitals, seconds: number): { vitals: Vitals; respawned: boolean } {
-  let state = { vitals, respawned: false };
+function run(vitals: Vitals, seconds: number): VitalsStep {
+  let state: VitalsStep = { vitals, respawned: false };
   for (let i = 0; i < Math.round(seconds / DT); i++) {
     const next = stepVitals(state.vitals, DT);
     state = { vitals: next.vitals, respawned: state.respawned || next.respawned };

@@ -36,10 +36,13 @@ export function assetKind(path: string): AssetKind | null {
   return null;
 }
 
+export interface ModelFacts {
+  triangles: number;
+  textureSide: number;
+}
+
 /** A model's triangles, and the longest side of its largest texture (0 with none). */
-export async function readModel(
-  bytes: Uint8Array,
-): Promise<{ triangles: number; textureSide: number }> {
+export async function readModel(bytes: Uint8Array): Promise<ModelFacts> {
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
   const root = (await io.readBinary(bytes)).getRoot();
   let triangles = 0;

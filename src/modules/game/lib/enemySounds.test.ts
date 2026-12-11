@@ -42,14 +42,13 @@ const [START] = createEnemies(createEnemyWorld(level, TUNINGS, 0)).map((enemy): 
   facing: 0,
 }));
 
-/** Type 1 with a sound for `part` (`<part>.wav`), and the behaviour sounds given. */
-function soundsWith({
-  parts = [],
-  behaviours = [],
-}: {
+interface SoundsWithParams {
   parts?: AnimationPart[];
   behaviours?: BehaviourSound[];
-}): EnemySounds {
+}
+
+/** Type 1 with a sound for `part` (`<part>.wav`), and the behaviour sounds given. */
+function soundsWith({ parts = [], behaviours = [] }: SoundsWithParams): EnemySounds {
   const animations = { ...SOUNDS.enemyType1.animations };
   for (const part of parts) {
     animations[part] = { file: `${part}.wav`, volume: 0.5 };
@@ -58,24 +57,26 @@ function soundsWith({
   return { ...SOUNDS, enemyType1: { animations, behaviours } };
 }
 
-/**
- * Step the sounds of one enemy for `seconds`, as `at(time)` has it each step, and gather the
- * cues, each with when it came.
- */
-function listen({
-  seconds,
-  sounds,
-  at,
-  seed = 1,
-}: {
+interface ListenParams {
   seconds: number;
   sounds: EnemySounds;
   at: (time: number) => Enemy;
   seed?: number;
-}): (EnemySoundCue & { time: number })[] {
+}
+
+/** A cue, and when it came (seconds from the start). */
+interface HeardCue extends EnemySoundCue {
+  time: number;
+}
+
+/**
+ * Step the sounds of one enemy for `seconds`, as `at(time)` has it each step, and gather the
+ * cues, each with when it came.
+ */
+function listen({ seconds, sounds, at, seed = 1 }: ListenParams): HeardCue[] {
   let tracks: EnemySoundTrack[] = [];
   let before = [at(0)];
-  const heard: (EnemySoundCue & { time: number })[] = [];
+  const heard: HeardCue[] = [];
 
   for (let step = 1; step <= Math.round(seconds / DT); step++) {
     const time = step * DT;

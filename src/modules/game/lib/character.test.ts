@@ -222,15 +222,17 @@ describe('pickClip', () => {
   });
 });
 
+/** A clip as far as these tests care: its name. */
+interface NamedClip {
+  name: string;
+}
+
 /** What plays what among clips called `names`, as their names: a model's own file. */
 function castNames(names: string[]) {
   const cast = castClips(sortClips(names.map((name) => ({ name }))));
-  const named = <Part extends string>(clips: Record<Part, { name: string } | null>) =>
+  const named = <Part extends string>(clips: Record<Part, NamedClip | null>) =>
     Object.fromEntries(
-      Object.entries<{ name: string } | null>(clips).map(([part, clip]) => [
-        part,
-        clip?.name ?? null,
-      ]),
+      Object.entries<NamedClip | null>(clips).map(([part, clip]) => [part, clip?.name ?? null]),
     );
 
   return { parts: named(cast.parts), aimed: named(cast.aimed) };

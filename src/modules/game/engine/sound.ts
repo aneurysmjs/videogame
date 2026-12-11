@@ -81,6 +81,11 @@ interface Voice {
   gain: GainNode;
 }
 
+/** A sound as it is heard, and how much its pitch may change from one play to the next. */
+interface VariedCue extends Heard {
+  variation: number;
+}
+
 /**
  * Plays the game's sounds with the Web Audio API. Which sound, how loud and on which side is
  * decided by `lib/sound.ts`; this only loads the recordings and plays what it is told.
@@ -173,7 +178,7 @@ export function createSoundPlayer(
     }
   };
 
-  function start(cue: Heard & { variation: number }, buffer: AudioBuffer) {
+  function start(cue: VariedCue, buffer: AudioBuffer) {
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.playbackRate.value = 1 + (random() * 2 - 1) * cue.variation;
@@ -242,7 +247,7 @@ export function createSoundPlayer(
   target.addEventListener('keydown', unlock);
 
   /** Play `buffer` as `cue` says, now if the audio is on (or about to be), else not at all. */
-  function playNow(cue: Heard & { variation: number }, buffer: AudioBuffer) {
+  function playNow(cue: VariedCue, buffer: AudioBuffer) {
     if (context.state === 'running') {
       start(cue, buffer);
       return;

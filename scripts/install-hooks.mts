@@ -49,8 +49,13 @@ function hooksDir(): string | null {
   }
 }
 
+interface InstallParams {
+  name: string;
+  content: string;
+}
+
 /** Write the hook `name` unless someone else's is there. Whether it was written. */
-function install(dir: string, { name, content }: { name: string; content: string }): boolean {
+function install(dir: string, { name, content }: InstallParams): boolean {
   const path = join(dir, name);
 
   if (existsSync(path) && !readFileSync(path, 'utf8').includes(MARK)) {

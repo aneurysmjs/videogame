@@ -37,6 +37,14 @@ const BLEND = 0.15;
  * The player's body. Its origin (`root`) is at the feet, matching the physics' `position`, and it
  * faces +z so `rotation.y = facing` points it where it walks.
  */
+export interface CharacterSyncParams {
+  player: PlayerState;
+  alive: boolean;
+  frameTime: number;
+  tuning: CharacterTuning;
+  aim?: Vec3 | null;
+}
+
 export interface CharacterView {
   /** Placed, turned, faded and squashed by the game. */
   root: THREE.Group;
@@ -47,13 +55,7 @@ export interface CharacterView {
    * up for a moment (`WEAPON.aimHold`), then is lowered. While it is up she moves as the clips
    * made for that have her move (`FittedModel.aimed`).
    */
-  sync(args: {
-    player: PlayerState;
-    alive: boolean;
-    frameTime: number;
-    tuning: CharacterTuning;
-    aim?: Vec3 | null;
-  }): void;
+  sync(args: CharacterSyncParams): void;
   /** A shot has just left the weapon: its muzzle flashes. */
   fire(): void;
   /** Where the weapon's muzzle is drawn, in the scene. */
@@ -61,6 +63,12 @@ export interface CharacterView {
   /** Whether going down plays a death clip, so the game needn't squash and fade the body. */
   hasDeath(): boolean;
   dispose(): void;
+}
+
+/** A jump clip, and when it leaves the ground and lands. */
+export interface JumpClip {
+  clip: THREE.AnimationClip;
+  phases: JumpPhases;
 }
 
 /** A loaded model made ready to draw: standing on its origin, centred, its clips picked out. */
@@ -82,7 +90,7 @@ export interface FittedModel {
    */
   aimed: Record<GroundPart, THREE.AnimationClip | null>;
   /** The jump, its hips kept from rising (the physics lifts her), and when it leaves and lands. */
-  jump: { clip: THREE.AnimationClip; phases: JumpPhases } | null;
+  jump: JumpClip | null;
   death: THREE.AnimationClip | null;
   /** What the clips animate (the mixer's root). */
   scene: THREE.Object3D;
@@ -101,6 +109,14 @@ export interface Motion {
 /** What a character's animation reads of its tuning. */
 export type GaitTuning = Pick<CharacterTuning, 'runFrom' | 'stride' | 'runStride' | 'backStride'>;
 
+export interface AnimatorSyncParams {
+  motion: Motion;
+  alive: boolean;
+  frameTime: number;
+  tuning: GaitTuning;
+  aiming?: boolean;
+}
+
 /** A model's clips played as its character moves. */
 export interface Animator {
   /**
@@ -108,13 +124,7 @@ export interface Animator {
    * `aiming`: its weapon is up, so on the ground it plays the clips made for that, where the
    * model has them.
    */
-  sync(args: {
-    motion: Motion;
-    alive: boolean;
-    frameTime: number;
-    tuning: GaitTuning;
-    aiming?: boolean;
-  }): void;
+  sync(args: AnimatorSyncParams): void;
   /** Whether going down plays a death clip, so the game needn't squash and fade the body. */
   hasDeath(): boolean;
   dispose(): void;
@@ -331,6 +341,10 @@ export interface ModelFiles {
   files?: Record<string, THREE.AnimationClip>;
 }
 
+export interface LoadModelParams {
+  everything?: boolean;
+}
+
 /**
  * Load a character: its model, and its animations in files of their own. Only those the game
  * plays (`clipFileUse`), unless `everything` is asked for (the editor's preview plays any). A
@@ -339,7 +353,7 @@ export interface ModelFiles {
  */
 export async function loadModel(
   { url, animations }: CharacterModel,
-  { everything = false }: { everything?: boolean } = {},
+  { everything = false }: LoadModelParams = {},
 ): Promise<Required<ModelFiles>> {
   const loader = new GLTFLoader();
   const wanted = Object.entries(animations).filter(
@@ -357,10 +371,15 @@ export async function loadModel(
   };
 }
 
+interface LoadClipParams {
+  name: string;
+  url: string;
+}
+
 /** The clip in a file of its own, called by the file's name; `null` (and reported) without one. */
 async function loadClip(
   loader: GLTFLoader,
-  { name, url }: { name: string; url: string },
+  { name, url }: LoadClipParams,
 ): Promise<THREE.AnimationClip | null> {
   try {
     const { scene, animations } = await loader.loadAsync(url);
@@ -501,10 +520,7 @@ function inPlace(clip: THREE.AnimationClip, hips: string | null): THREE.Animatio
  * from its hips (or guessed, with no hips to read), and a copy whose hips never rise above where
  * they stand, since the physics lifts her already. Its crouches stay.
  */
-function groundJump(
-  clip: THREE.AnimationClip,
-  hips: string | null,
-): { clip: THREE.AnimationClip; phases: JumpPhases } {
+function groundJump(clip: THREE.AnimationClip, hips: string | null): JumpClip {
   const guess = { takeoff: clip.duration * 0.25, landing: clip.duration * 0.6 };
   const track = clip.tracks.find((candidate) => candidate.name === `${hips}.position`);
 

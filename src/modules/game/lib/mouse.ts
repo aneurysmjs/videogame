@@ -179,6 +179,12 @@ export function buttonUp(state: MouseState, button: number): MouseState {
   return button === RIGHT_BUTTON && state.laser ? { ...state, laser: false } : state;
 }
 
+export interface ButtonChangedParams {
+  button: number;
+  buttons: number;
+  focused: boolean;
+}
+
 /**
  * A button changed while another was already down. Browsers report that as a move rather than
  * as a press or a release, saying which button it was (`button`) and which are down now
@@ -186,7 +192,7 @@ export function buttonUp(state: MouseState, button: number): MouseState {
  */
 export function buttonChanged(
   state: MouseState,
-  { button, buttons, focused }: { button: number; buttons: number; focused: boolean },
+  { button, buttons, focused }: ButtonChangedParams,
 ): MouseState {
   const bit = BUTTON_BITS[button];
 
@@ -212,8 +218,13 @@ export function releaseTrigger(state: MouseState): MouseState {
   return buttonUp(buttonUp(state, LEFT_BUTTON), RIGHT_BUTTON);
 }
 
+export interface TriggerRead {
+  trigger: Trigger;
+  state: MouseState;
+}
+
 /** The trigger for one physics step; consumes the press, so it is reported once. */
-export function readTrigger(state: MouseState): { trigger: Trigger; state: MouseState } {
+export function readTrigger(state: MouseState): TriggerRead {
   return {
     trigger: state.trigger,
     state: state.trigger.pressed

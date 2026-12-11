@@ -15,8 +15,13 @@ import { WEAPON } from '@/modules/game/lib/weapon';
 
 const CHARACTER = TEST_TUNING.character;
 
+interface SkinnedModelParams {
+  height: number;
+  lift: number;
+}
+
 /** A one-bone skinned box, `height` tall, standing `lift` above its origin and off to one side. */
-function skinnedModel({ height, lift }: { height: number; lift: number }): THREE.Group {
+function skinnedModel({ height, lift }: SkinnedModelParams): THREE.Group {
   const geometry = new THREE.BoxGeometry(height / 4, height, height / 8);
   geometry.translate(3, lift + height / 2, -2);
   const count = geometry.attributes.position.count;

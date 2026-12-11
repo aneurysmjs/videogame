@@ -22,6 +22,12 @@ interface Cell {
   z: number;
 }
 
+export interface CreateNavGridParams {
+  radius: number;
+  height: number;
+  cellSize?: number;
+}
+
 /**
  * The grid for walkers `radius` wide (from center to side) and `height` tall. A cell is walkable
  * when a walker centered on it stays clear of every block it could bump (blocks starting above
@@ -29,7 +35,7 @@ interface Cell {
  */
 export function createNavGrid(
   colliders: Colliders,
-  { radius, height, cellSize = 0.5 }: { radius: number; height: number; cellSize?: number },
+  { radius, height, cellSize = 0.5 }: CreateNavGridParams,
 ): NavGrid {
   const size = Math.ceil((colliders.halfExtent * 2) / cellSize);
   const origin = -colliders.halfExtent;

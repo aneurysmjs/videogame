@@ -65,10 +65,15 @@ vi.mock('@/modules/game/engine/character', async (importOriginal) => ({
 const MODEL = { url: '/enemy-type-1.glb', animations: {} };
 const camera = new THREE.PerspectiveCamera();
 
+interface DrawParams {
+  player?: Vec3 | null;
+  frames?: number;
+}
+
 function draw(
   view: ReturnType<typeof createEnemyView>,
   enemies: Enemy[],
-  { player = null, frames = 1 }: { player?: Vec3 | null; frames?: number } = {},
+  { player = null, frames = 1 }: DrawParams = {},
 ) {
   for (let frame = 0; frame < frames; frame++) {
     view.sync({

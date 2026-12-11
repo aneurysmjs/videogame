@@ -111,25 +111,38 @@ export interface EnemySoundCue {
   at: Vec3;
 }
 
+interface GapOfParams {
+  seed: number;
+  enemy: Enemy;
+  index: number;
+  count: number;
+}
+
 /** Seconds until behaviour sound `index` plays for the `count + 1`th time: within its interval. */
-function gapOf(
-  sound: BehaviourSound,
-  { seed, enemy, index, count }: { seed: number; enemy: Enemy; index: number; count: number },
-): number {
+function gapOf(sound: BehaviourSound, { seed, enemy, index, count }: GapOfParams): number {
   // The last number keeps these rolls apart from the type's (`rollType`), which uses three.
   const roll = chance([seed, enemy.id, enemy.lives, index, count, 0x736e64]);
 
   return sound.min + (sound.max - sound.min) * roll;
 }
 
+interface PartOfParams {
+  after: Enemy;
+  tuning: EnemyTuning;
+  dt: number;
+}
+
+/** The animation an enemy plays, and how fast it goes over the floor (m/s). */
+interface EnemyPart {
+  part: AnimationPart;
+  speed: number;
+}
+
 /**
  * The animation an enemy plays this step, and how fast it goes over the floor: the same choice
  * the view makes (`gaitOf`, from how far it moved in the step), so a sound goes with its clip.
  */
-function partOf(
-  before: Enemy | undefined,
-  { after, tuning, dt }: { after: Enemy; tuning: EnemyTuning; dt: number },
-): { part: AnimationPart; speed: number } {
+function partOf(before: Enemy | undefined, { after, tuning, dt }: PartOfParams): EnemyPart {
   if (after.downFor !== null) {
     return { part: 'death', speed: 0 };
   }
@@ -157,16 +170,33 @@ function partOf(
   return { part: gait.moving ?? 'idle', speed: Math.hypot(velocity.x, velocity.z) };
 }
 
+interface LoopsPerSecondParams {
+  speed: number;
+  tuning: EnemyTuning;
+}
+
 /** Loops a second of a looping animation at `speed`: one loop covers its stride. */
-function loopsPerSecond(
-  part: AnimationPart,
-  { speed, tuning }: { speed: number; tuning: EnemyTuning },
-) {
+function loopsPerSecond(part: AnimationPart, { speed, tuning }: LoopsPerSecondParams) {
   if (part === 'walk' || part === 'back') {
     return speed / tuning.stride;
   }
 
   return part === 'run' ? speed / tuning.runStride : 0;
+}
+
+export interface StepEnemySoundsParams {
+  before: readonly Enemy[];
+  after: readonly Enemy[];
+  tuning: EnemyTunings;
+  sounds: EnemySounds;
+  seed: number;
+  dt: number;
+}
+
+/** Where each enemy now is in its sounds, and the sounds to play now. */
+export interface EnemySoundsStep {
+  tracks: EnemySoundTrack[];
+  cues: EnemySoundCue[];
 }
 
 /**
@@ -179,22 +209,8 @@ function loopsPerSecond(
  */
 export function stepEnemySounds(
   tracks: readonly EnemySoundTrack[],
-  {
-    before,
-    after,
-    tuning,
-    sounds,
-    seed,
-    dt,
-  }: {
-    before: readonly Enemy[];
-    after: readonly Enemy[];
-    tuning: EnemyTunings;
-    sounds: EnemySounds;
-    seed: number;
-    dt: number;
-  },
-): { tracks: EnemySoundTrack[]; cues: EnemySoundCue[] } {
+  { before, after, tuning, sounds, seed, dt }: StepEnemySoundsParams,
+): EnemySoundsStep {
   const cues: EnemySoundCue[] = [];
   const cue = (sound: AnimationSound, at: Vec3) => {
     if (sound.file !== '' && sound.volume > 0) {

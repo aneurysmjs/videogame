@@ -415,15 +415,18 @@ export function createEnemyWorld(level: Level, tuning: EnemyTunings, seed = 0): 
   };
 }
 
+export interface RollTypeParams {
+  seed: number;
+  id: number;
+  lives: number;
+}
+
 /**
  * The type an enemy spawns as: drawn at random, weighted by each type's `share`, but from a
  * hash of the game's `seed`, its `id` and its `lives` rather than `Math.random`. So it differs
  * between enemies, between respawns and between games, and a test can still replay a game.
  */
-export function rollType(
-  { seed, id, lives }: { seed: number; id: number; lives: number },
-  tuning: EnemyTunings,
-): EnemyType {
+export function rollType({ seed, id, lives }: RollTypeParams, tuning: EnemyTunings): EnemyType {
   const shares = ENEMY_TYPES.map((type) => Math.max(0, tuning[type].share));
   const total = shares.reduce((sum, share) => sum + share, 0);
 
@@ -474,11 +477,16 @@ function wrapAngle(angle: number): number {
   return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
 
+interface SpawnEnemyParams {
+  id: number;
+  lives: number;
+}
+
 /**
  * Enemy `id` (back for the `lives`th time) at the start of its patrol, as the type it rolls, at
  * that type's full health, facing the next point.
  */
-function spawnEnemy(world: EnemyWorld, { id, lives }: { id: number; lives: number }): Enemy {
+function spawnEnemy(world: EnemyWorld, { id, lives }: SpawnEnemyParams): Enemy {
   const spawn: EnemySpawn = world.level.enemies[id];
   const start = spawn.patrol[0];
   const next = spawn.patrol[1 % spawn.patrol.length];
@@ -585,15 +593,18 @@ export function chestOf(position: Vec3): Vec3 {
   return { x: position.x, y: position.y + PLAYER_SIZE.height * 0.6, z: position.z };
 }
 
+export interface SeesPlayerParams {
+  player: PlayerView;
+  level: Level;
+  sightRange: number;
+}
+
 /**
  * Whether the enemy notices the player now. Within sight range and in plain view, it sees the
  * player if it is already alert, or if the player is in front of it; it hears a player who is
  * very close, whichever way it faces.
  */
-export function seesPlayer(
-  enemy: Enemy,
-  { player, level, sightRange }: { player: PlayerView; level: Level; sightRange: number },
-): boolean {
+export function seesPlayer(enemy: Enemy, { player, level, sightRange }: SeesPlayerParams): boolean {
   if (!player.alive) {
     return false;
   }
@@ -613,14 +624,22 @@ export function seesPlayer(
   return noticed && clearLine(eye, chest, level.blocks);
 }
 
+interface SteerParams {
+  goal: Vec3;
+  grid: NavGrid;
+  dt: number;
+}
+
+/** The path an enemy follows after `steer`, and the point to make for now (`null`: no way there). */
+interface Route extends Pick<Enemy, 'path' | 'pathGoal' | 'repath'> {
+  toward: Vec3 | null;
+}
+
 /**
  * The direction to walk to reach `goal`: straight there when the way is clear, otherwise along a
  * path round the blocks, worked out again every `repathInterval` or when the goal moves.
  */
-function steer(
-  enemy: Enemy,
-  { goal, grid, dt }: { goal: Vec3; grid: NavGrid; dt: number },
-): Pick<Enemy, 'path' | 'pathGoal' | 'repath'> & { toward: Vec3 | null } {
+function steer(enemy: Enemy, { goal, grid, dt }: SteerParams): Route {
   if (lineWalkable(grid, enemy.position, goal)) {
     return { path: [], pathGoal: null, repath: 0, toward: goal };
   }
@@ -644,10 +663,30 @@ function steer(
   return { path, pathGoal, repath, toward: path[0] ?? null };
 }
 
-function unit(dx: number, dz: number): { x: number; z: number } {
+/** A direction or a velocity over the floor. */
+interface FloorVector {
+  x: number;
+  z: number;
+}
+
+function unit(dx: number, dz: number): FloorVector {
   const length = Math.hypot(dx, dz);
 
   return length < 1e-6 ? { x: 0, z: 0 } : { x: dx / length, z: dz / length };
+}
+
+interface MoveBodyParams {
+  position: Vec3;
+  velocity: FloorVector;
+  dt: number;
+  level: Level;
+  others: readonly Box[];
+}
+
+/** Where a body ended up, and whether something stopped it on the way. */
+interface MovedBody {
+  position: Vec3;
+  blocked: boolean;
 }
 
 /**
@@ -655,19 +694,7 @@ function unit(dx: number, dz: number): { x: number; z: number } {
  * leave the map, or come closer into the player or another enemy. Moving *away* from someone it
  * already overlaps is always allowed, so nobody can get stuck inside anyone else.
  */
-function moveBody({
-  position,
-  velocity,
-  dt,
-  level,
-  others,
-}: {
-  position: Vec3;
-  velocity: { x: number; z: number };
-  dt: number;
-  level: Level;
-  others: readonly Box[];
-}): { position: Vec3; blocked: boolean } {
+function moveBody({ position, velocity, dt, level, others }: MoveBodyParams): MovedBody {
   const half = ENEMY.width / 2;
   const limit = level.halfExtent - half;
   let current = position;
@@ -806,17 +833,28 @@ function listen(enemy: Enemy, noises: readonly Noise[]): Enemy {
 /** Which way to go and which way to look, with what deciding that changed about the enemy. */
 interface Move {
   enemy: Enemy;
-  desired: { x: number; z: number };
+  desired: FloorVector;
   facing: number;
 }
 
 const STILL = { x: 0, z: 0 } as const;
 
+interface WalkToParams {
+  goal: Vec3;
+  speed: number;
+  grid: NavGrid;
+  dt: number;
+}
+
+/** A walk's next step: the enemy with its path, the velocity it wants, and the way it goes. */
+interface Walk {
+  enemy: Enemy;
+  desired: FloorVector | null;
+  heading: number;
+}
+
 /** Walk toward `goal` at `speed`, round whatever is in the way. `desired` is `null` with no way there. */
-function walkTo(
-  enemy: Enemy,
-  { goal, speed, grid, dt }: { goal: Vec3; speed: number; grid: NavGrid; dt: number },
-): { enemy: Enemy; desired: { x: number; z: number } | null; heading: number } {
+function walkTo(enemy: Enemy, { goal, speed, grid, dt }: WalkToParams): Walk {
   const route = steer(enemy, { goal, grid, dt });
   const next = { ...enemy, path: route.path, pathGoal: route.pathGoal, repath: route.repath };
 
@@ -865,6 +903,14 @@ function holdOf(id: number): number {
   return ENEMY.hold + (id % 3) * 0.4;
 }
 
+interface FightParams {
+  index: number;
+  enemies: readonly Enemy[];
+  world: OwnWorld;
+  player: PlayerView;
+  dt: number;
+}
+
 /**
  * Fighting: stand where it can shoot from, and keep that place good. Every `rethink` it looks
  * again: it stays while the place still has a line of fire at fighting distance, and picks
@@ -882,22 +928,7 @@ function holdOf(id: number): number {
  * as it would anywhere. Close to its place, the rules above take over: it waits behind that
  * wall if it must, or steps out to shoot.
  */
-function fight(
-  before: Enemy,
-  {
-    index,
-    enemies,
-    world,
-    player,
-    dt,
-  }: {
-    index: number;
-    enemies: readonly Enemy[];
-    world: OwnWorld;
-    player: PlayerView;
-    dt: number;
-  },
-): Move {
+function fight(before: Enemy, { index, enemies, world, player, dt }: FightParams): Move {
   const { level, grid, tuning } = world;
   const believed = before.lastSeen ?? player.position;
   const atPlayer = yawToward(before.position, believed, before.facing);
@@ -1089,13 +1120,19 @@ function fight(
   return { enemy: next, desired: walk.desired, facing: running ? walk.heading : atPlayer };
 }
 
+/** What hunting and patrolling go by: the enemy's own world, and the step's length. */
+interface OwnStepParams {
+  world: OwnWorld;
+  dt: number;
+}
+
 /**
  * Searching: go through the places to check, running to the first and looking left and right at
  * each: where the player was last known to be, then round the places they may have gone
  * (`searchPoints`). A group does not all go to the same ones: see `splitUp`. With nowhere left to
  * check it goes back to its patrol.
  */
-function hunt(enemy: Enemy, { world, dt }: { world: OwnWorld; dt: number }): Move {
+function hunt(enemy: Enemy, { world, dt }: OwnStepParams): Move {
   const { level, grid, tuning } = world;
   let next = enemy;
 
@@ -1159,7 +1196,7 @@ function hunt(enemy: Enemy, { world, dt }: { world: OwnWorld; dt: number }): Mov
  * Patrolling: walk the loop of points. At each it stops and looks round: first the way it will
  * go next, then to one side and the other, so its cone of view sweeps what is around it.
  */
-function patrol(enemy: Enemy, { world, dt }: { world: OwnWorld; dt: number }): Move {
+function patrol(enemy: Enemy, { world, dt }: OwnStepParams): Move {
   const { level, grid, tuning } = world;
   const route = level.enemies[enemy.id].patrol;
   const goal = route[enemy.waypoint];
@@ -1194,15 +1231,18 @@ function patrol(enemy: Enemy, { world, dt }: { world: OwnWorld; dt: number }): M
   return { enemy: walk.enemy, desired: walk.desired ?? STILL, facing: walk.heading };
 }
 
+interface NoticeParams {
+  player: PlayerView;
+  sees: boolean;
+  dt: number;
+}
+
 /**
  * What the enemy knows of the player after this step. Seeing them, it is fighting and knows
  * exactly where they are and how they move. Having just lost sight of them while fighting, it
  * still knows for a moment (`intuition`); after that it goes looking.
  */
-function notice(
-  enemy: Enemy,
-  { player, sees, dt }: { player: PlayerView; sees: boolean; dt: number },
-): Enemy {
+function notice(enemy: Enemy, { player, sees, dt }: NoticeParams): Enemy {
   if (!player.alive) {
     return enemy.mood === 'patrol' ? enemy : calmDown(enemy);
   }
@@ -1261,23 +1301,23 @@ function notice(
     : { ...enemy, lost };
 }
 
+interface ThinkParams {
+  index: number;
+  enemies: readonly Enemy[];
+  world: EnemyWorld;
+  player: PlayerView;
+  dt: number;
+}
+
+/** An enemy after its step, the bolt it fired (if any), and whether it saw the player. */
+interface Thought {
+  enemy: Enemy;
+  shot: EnemyShot | null;
+  sees: boolean;
+}
+
 /** One step of an enemy that is up: notice, decide where to go, move, and maybe fire. */
-function think(
-  enemy: Enemy,
-  {
-    index,
-    enemies,
-    world,
-    player,
-    dt,
-  }: {
-    index: number;
-    enemies: readonly Enemy[];
-    world: EnemyWorld;
-    player: PlayerView;
-    dt: number;
-  },
-): { enemy: Enemy; shot: EnemyShot | null; sees: boolean } {
+function think(enemy: Enemy, { index, enemies, world, player, dt }: ThinkParams): Thought {
   const { level } = world;
   // It goes by its own type's tuning.
   const tuning = world.tuning[enemy.type];
@@ -1304,7 +1344,7 @@ function think(
         ? hunt(next, { world: own, dt })
         : patrol(next, { world: own, dt });
   next = move.enemy;
-  let desired: { x: number; z: number } = move.desired;
+  let desired: FloorVector = move.desired;
 
   // Keep some room from the others, so they spread out instead of queueing in a line.
   const friends: Box[] = [];
@@ -1393,6 +1433,11 @@ function think(
   return { enemy: { ...next, cooldown, windup }, shot, sees };
 }
 
+/** An enemy that is searching, with its places to check. */
+interface Searcher extends Enemy {
+  places: readonly Vec3[];
+}
+
 /**
  * Searchers split up the places to check. A place one of them is going to is taken off the
  * others' lists; where two are going to the same place, the nearer keeps it (the first of them,
@@ -1413,9 +1458,7 @@ function splitUp(enemies: Enemy[]): Enemy[] {
     }
 
     const [goal, ...later] = enemy.places;
-    const rivals = searching.filter(
-      (other): other is Enemy & { places: readonly Vec3[] } => other !== enemy,
-    );
+    const rivals = searching.filter((other): other is Searcher => other !== enemy);
     const theirs = (place: Vec3) =>
       rivals.filter((other) => flatDistance(other.places[0], place) <= ENEMY.samePlace);
     const mine = flatDistance(enemy.position, goal);
@@ -1431,6 +1474,19 @@ function splitUp(enemies: Enemy[]): Enemy[] {
   });
 }
 
+export interface StepEnemiesParams {
+  world: EnemyWorld;
+  player: PlayerView;
+  dt: number;
+  noises?: readonly Noise[];
+}
+
+/** The enemies after a step, and the bolts they fired in it. */
+export interface StepEnemiesResult {
+  enemies: Enemy[];
+  shots: EnemyShot[];
+}
+
 /**
  * One fixed step for every enemy. Those up hear this step's `noises`, notice the player, move and
  * maybe fire; those down collapse and, after their type's `respawnDelay`, come back at the start of their
@@ -1439,13 +1495,8 @@ function splitUp(enemies: Enemy[]): Enemy[] {
  */
 export function stepEnemies(
   enemies: readonly Enemy[],
-  {
-    world,
-    player,
-    dt,
-    noises = [],
-  }: { world: EnemyWorld; player: PlayerView; dt: number; noises?: readonly Noise[] },
-): { enemies: Enemy[]; shots: EnemyShot[] } {
+  { world, player, dt, noises = [] }: StepEnemiesParams,
+): StepEnemiesResult {
   const next: Enemy[] =
     noises.length > 0 ? enemies.map((enemy) => listen(enemy, noises)) : [...enemies];
   const shots: EnemyShot[] = [];
@@ -1498,6 +1549,12 @@ export function stepEnemies(
   return { enemies: splitUp(next), shots };
 }
 
+/** The enemies after some were hit or cut, and how many of them went down. */
+export interface EnemiesDowned {
+  enemies: Enemy[];
+  downed: number;
+}
+
 /**
  * Apply this step's hits (target ids, one per projectile that hit) to the enemies. Each hit costs
  * one health and flashes the enemy; the hit that takes the last health brings it down. A hit
@@ -1509,7 +1566,7 @@ export function hitEnemies(
   enemies: Enemy[],
   hits: readonly number[],
   shooter: Vec3,
-): { enemies: Enemy[]; downed: number } {
+): EnemiesDowned {
   if (hits.length === 0) {
     return { enemies, downed: 0 };
   }
@@ -1555,10 +1612,7 @@ export function hitEnemies(
  * down at once, and marked `sliced`, so the engine draws their pieces rather than a body. Those
  * already down are left alone. Returns how many went down, for the score.
  */
-export function sliceEnemies(
-  enemies: Enemy[],
-  ids: readonly number[],
-): { enemies: Enemy[]; downed: number } {
+export function sliceEnemies(enemies: Enemy[], ids: readonly number[]): EnemiesDowned {
   let downed = 0;
   const next = enemies.map((enemy) => {
     if (!isUp(enemy) || !ids.includes(enemy.id)) {

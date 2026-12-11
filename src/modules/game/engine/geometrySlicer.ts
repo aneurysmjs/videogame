@@ -45,6 +45,12 @@ interface SegmentEnd {
   back: number;
 }
 
+/** One place's vertex in each piece's geometry. */
+interface PieceVertices {
+  front: number;
+  back: number;
+}
+
 /** A point on a cut's outline, in the plane's own two axes. */
 interface OutlinePoint {
   x: number;
@@ -59,13 +65,19 @@ interface Outline {
   area: number;
 }
 
+interface BuilderCapParams {
+  normal: THREE.Vector3;
+  u: number;
+  v: number;
+}
+
 interface Builder {
   /** The vertex of the source geometry, in this piece. */
   keep(vertex: number): number;
   /** The vertex where the edge from `front` (in front of the plane) to `behind` crosses it. */
   cross(front: number, behind: number): number;
   /** A copy of one of this piece's vertices for the face closing the cut, at `(u, v)` on it. */
-  cap(vertex: number, face: { normal: THREE.Vector3; u: number; v: number }): number;
+  cap(vertex: number, face: BuilderCapParams): number;
   triangle(slot: number, corners: readonly [number, number, number]): void;
   build(): THREE.BufferGeometry;
 }
@@ -221,6 +233,12 @@ function inside(point: OutlinePoint, polygon: readonly OutlinePoint[]): boolean 
   return within;
 }
 
+interface OutlinesOfParams {
+  u: THREE.Vector3;
+  v: THREE.Vector3;
+  tolerance: number;
+}
+
 /**
  * Join the segments of a cut into its outlines. Every segment runs the same way round the solid
  * it came from, so following each to the one that starts where it ends walks an outline:
@@ -228,7 +246,7 @@ function inside(point: OutlinePoint, polygon: readonly OutlinePoint[]): boolean 
  */
 function outlinesOf(
   segments: readonly Segment[],
-  { u, v, tolerance }: { u: THREE.Vector3; v: THREE.Vector3; tolerance: number },
+  { u, v, tolerance }: OutlinesOfParams,
 ): Outline[] {
   // Ends that are the same place, give or take rounding, become the same point.
   const points: OutlinePoint[] = [];
@@ -304,22 +322,17 @@ function outlinesOf(
   return outlines;
 }
 
-/** Close the cut in both pieces: fill every outline, leaving the holes through the solid open. */
-function closeCut({
-  segments,
-  plane,
-  tolerance,
-  front,
-  back,
-  slot,
-}: {
+interface CloseCutParams {
   segments: readonly Segment[];
   plane: THREE.Plane;
   tolerance: number;
   front: Builder;
   back: Builder;
   slot: number;
-}) {
+}
+
+/** Close the cut in both pieces: fill every outline, leaving the holes through the solid open. */
+function closeCut({ segments, plane, tolerance, front, back, slot }: CloseCutParams) {
   // Two axes across the plane, with u × v = the plane's normal.
   const { normal } = plane;
   const u = new THREE.Vector3(Math.abs(normal.x) < 0.9 ? 1 : 0, Math.abs(normal.x) < 0.9 ? 0 : 1, 0)
@@ -454,7 +467,7 @@ export function sliceGeometry(
    * A place on the plane, as an end of a segment: the same place in both pieces. `vertex` is
    * that place in each piece; it lies on the edge `from` → `to` of the source.
    */
-  const endAt = (vertex: { front: number; back: number }, from: number, to: number): SegmentEnd => {
+  const endAt = (vertex: PieceVertices, from: number, to: number): SegmentEnd => {
     const t = from === to ? 0 : distance[from] / (distance[from] - distance[to]);
 
     return {
@@ -562,14 +575,17 @@ export function sliceGeometry(
   return { front: front.build(), back: back.build() };
 }
 
+/** How much of a solid there is, and where its centre of mass is. */
+export interface GeometryMeasure {
+  volume: number;
+  center: THREE.Vector3;
+}
+
 /**
  * The volume and centre of mass of a closed geometry (taking it for solid, the same all through).
  * Summed over the tetrahedra its triangles make with the origin.
  */
-export function measureGeometry(geometry: THREE.BufferGeometry): {
-  volume: number;
-  center: THREE.Vector3;
-} {
+export function measureGeometry(geometry: THREE.BufferGeometry): GeometryMeasure {
   const position = geometry.getAttribute('position');
   const index = geometry.getIndex();
   const corners = index ? index.count : position.count;

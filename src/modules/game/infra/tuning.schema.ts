@@ -88,11 +88,13 @@ export const tuningSchema = z.object({
 
 type Values = Record<string, unknown> | undefined;
 
+interface ReadGroupParams<T> {
+  values: Values;
+  defaults: T;
+}
+
 /** `values` as a group of `fields`, setting by setting: a bad or missing one is its default. */
-function readGroup<T>(
-  fields: readonly TuningField[],
-  { values, defaults }: { values: Values; defaults: T },
-): T {
+function readGroup<T>(fields: readonly TuningField[], { values, defaults }: ReadGroupParams<T>): T {
   const fallback = defaults as unknown as Record<string, number>;
 
   return Object.fromEntries(

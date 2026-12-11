@@ -1,6 +1,6 @@
 ---
 name: functional-style
-description: How functions are written in this repo — pure functions and factory functions, never `class`, and never more than 3 parameters (past that, one object of named parameters). Use when writing or reviewing any TypeScript here — adding or changing stateful code (input handling, engine systems, game state, services, caches, error types), adding a function or a parameter to one, when about to write `class`, `extends`, `this` or a getter/setter, or when porting code or examples into the project. Enforced by oxlint (`max-classes-per-file: 0`, `max-params: 3`).
+description: How functions are written in this repo — pure functions and factory functions, never `class`, never more than 3 parameters (past that, one object of named parameters), and no inline object types in a signature (each parameter or return shape is a named interface). Use when writing or reviewing any TypeScript here — adding or changing stateful code (input handling, engine systems, game state, services, caches, error types), adding a function or a parameter to one, when about to write `class`, `extends`, `this`, a getter/setter or a `{ … }` type in a parameter or return type, or when porting code or examples into the project. Enforced by oxlint (`max-classes-per-file: 0`, `max-params: 3`).
 ---
 
 # No classes: pure functions and factories
@@ -45,8 +45,13 @@ export function keyDown(state: KeyboardState, press: KeyPress): KeyboardState {
   return { pressed: new Set(state.pressed).add(press.code), jumpQueued: /* … */ };
 }
 
-/** A read that also changes state returns both. */
-export function readIntent(state: KeyboardState): { intent: ControlIntent; state: KeyboardState };
+/** A read that also changes state returns both, as a named shape. */
+export interface IntentRead {
+  intent: ControlIntent;
+  state: KeyboardState;
+}
+
+export function readIntent(state: KeyboardState): IntentRead;
 ```
 
 Rules for transitions:
@@ -111,25 +116,30 @@ exported ones, interface methods, arrow functions in a closure, and test helpers
 
 ```ts
 // A transition keeps the state it changes first; everything else is one object.
-export function stepPlayer(
-  state: PlayerState,
-  { input, level, dt }: { input: MoveInput; level: Colliders; dt: number },
-): PlayerState;
+export interface StepPlayerParams {
+  input: MoveInput;
+  level: Colliders;
+  dt: number;
+}
+
+export function stepPlayer(state: PlayerState, { input, level, dt }: StepPlayerParams): PlayerState;
 
 // Anything else: one object.
+export interface AimPointParams {
+  origin: Vec3;
+  direction: Vec3;
+  level: Colliders;
+  minDistance: number;
+  targets?: readonly Box[];
+}
+
 export function aimPoint({
   origin,
   direction,
   level,
   minDistance,
   targets = [],
-}: {
-  origin: Vec3;
-  direction: Vec3;
-  level: Colliders;
-  minDistance: number;
-  targets?: readonly Box[];
-}): Vec3;
+}: AimPointParams): Vec3;
 
 // At the call site, every value says what it is.
 player = stepPlayer(player, { input: controlled.move, level, dt: STEP });
@@ -148,6 +158,74 @@ player = stepPlayer(player, { input: controlled.move, level, dt: STEP });
   `(point) => …`).
 - Up to three plain parameters is still fine: `move(body, dt)`, `hear(name, at, listener)`.
 
+## No inline object types in a signature: name the shape
+
+A function's parameters and its return type never spell out an object type inline
+(`{ a: X; b: Y }`). Every such shape is a named `interface`, declared just above the function (or
+above the interface or factory whose method uses it), and the signature uses the name.
+
+```ts
+// Not this: the shapes have no name, and the return one is written out twice.
+function nearestTarget({
+  from,
+  targets,
+  blocks,
+  range,
+}: {
+  from: Vec3;
+  targets: readonly Target[];
+  blocks: readonly Box[];
+  range: number;
+}): { id: number; aim: Vec3 } | null {
+  let nearest: { id: number; aim: Vec3 } | null = null;
+  // …
+}
+
+// This.
+interface NearestTargetParams {
+  from: Vec3;
+  targets: readonly Target[];
+  blocks: readonly Box[];
+  range: number;
+}
+
+interface NearestTarget {
+  id: number;
+  aim: Vec3;
+}
+
+function nearestTarget({
+  from,
+  targets,
+  blocks,
+  range,
+}: NearestTargetParams): NearestTarget | null {
+  let nearest: NearestTarget | null = null;
+  // …
+}
+```
+
+- **Why:** the signature stays one readable line, the shape has a name callers and tests can use
+  (`const params: AimPointParams = …`), and it is defined once: the body's
+  `let nearest: NearestTarget | null` can't drift from what the function returns.
+- **Everything function-like**: declarations, arrow functions, callbacks, a factory's inner
+  helpers, test helpers, object methods, interface methods (`sync(x: { … })`) and function-typed
+  fields (`onX: (x: { … }) => void`). Nested shapes count too: `readonly { … }[]`, `{ … } | null`,
+  `Promise<{ … }>`, `Pick<A, 'x'> & { … }`.
+- **Names**: an object of named parameters is `<FunctionName>Params` (`aimPoint` →
+  `AimPointParams`); a component's props are `<Component>Props`; a return value is a noun for what
+  it is (`NearestTarget`, `IntentRead`), or `<FunctionName>Result` when nothing reads better. A
+  method's are prefixed with their owner (`CharacterView.sync` → `CharacterSyncParams`).
+- **`interface`, not `type`**: an intersection becomes `extends`
+  (`interface FooParams extends Pick<Bar, 'x'> { y: number }`); generics stay
+  (`interface FooParams<T>`).
+- **Reuse before inventing**: if a shape already has a name, use it; two functions taking the same
+  shape share one interface.
+- **Export it when the function is exported**, so callers can name it too.
+- Not covered: a variable's own annotation, a generic argument (`useState<{ … }>`), `satisfies`.
+  Shapes there are fine inline unless they repeat a signature's shape, which then uses its name.
+- The generated shadcn files in `src/components/ui/` are left as generated.
+
 ## Common replacements
 
 | Instead of                                | Write                                                                                                                                                                           |
@@ -159,6 +237,7 @@ player = stepPlayer(player, { input: controlled.move, level, dt: STEP });
 | Getters (`get orbit()`)                   | A function (`orbit()`)                                                                                                                                                          |
 | Inheritance / `extends Base`              | Composition: pass the shared function in, or call it                                                                                                                            |
 | `f(a, b, c, d, e)`                        | `f({ a, b, c, d, e })`, or `f(state, { b, c, d, e })` for a transition                                                                                                          |
+| `f({ a }: { a: X }): { b: Y }`            | `interface FParams { a: X }`, `interface FResult { b: Y }`, then `f({ a }: FParams): FResult`                                                                                   |
 
 ## Tests
 
@@ -173,4 +252,5 @@ player = stepPlayer(player, { input: controlled.move, level, dt: STEP });
 - Every transition returns a new object or the same reference, never a mutated input.
 - Every factory has a `dispose()` if it subscribes to anything.
 - No function has more than three parameters; the ones that need more take an object.
+- No parameter or return type is an inline `{ … }`: each shape is a named interface.
 - `pnpm lint` passes (`max-classes-per-file: 0`, `max-params: 3`).

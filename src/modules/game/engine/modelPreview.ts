@@ -18,6 +18,19 @@ export interface ModelPreview {
   dispose(): void;
 }
 
+/** A model loaded for the preview: the names of all its clips, and the one playing. */
+export interface ModelPreviewLoaded {
+  clips: string[];
+  playing: string | null;
+}
+
+export interface CreateModelPreviewParams {
+  model: CharacterModel;
+  turn?: number;
+  onLoad?: (loaded: ModelPreviewLoaded) => void;
+  onError?: (error: unknown) => void;
+}
+
 /**
  * Show `model` in `container`, turning slowly, to be turned by dragging, and playing its idle (or
  * its first clip). `onLoad` gets the names of all its clips (its own, and those in files of
@@ -27,17 +40,7 @@ export interface ModelPreview {
  */
 export function createModelPreview(
   container: HTMLElement,
-  {
-    model,
-    turn = 0,
-    onLoad,
-    onError,
-  }: {
-    model: CharacterModel;
-    turn?: number;
-    onLoad?: (loaded: { clips: string[]; playing: string | null }) => void;
-    onError?: (error: unknown) => void;
-  },
+  { model, turn = 0, onLoad, onError }: CreateModelPreviewParams,
 ): ModelPreview {
   // Transparent, so the page's own background shows behind her.
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });

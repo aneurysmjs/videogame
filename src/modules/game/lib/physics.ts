@@ -89,6 +89,13 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+export interface StepPlayerParams {
+  input: MoveInput;
+  level: Colliders;
+  dt: number;
+  speed: number;
+}
+
 /**
  * Advance the player by `dt` seconds. Movement is resolved one axis at a time (x, then z, then y)
  * so that sliding along a wall and landing on a block each fall out of a single rule: undo the
@@ -96,7 +103,7 @@ function clamp(value: number, min: number, max: number): number {
  */
 export function stepPlayer(
   state: PlayerState,
-  { input, level, dt, speed }: { input: MoveInput; level: Colliders; dt: number; speed: number },
+  { input, level, dt, speed }: StepPlayerParams,
 ): PlayerState {
   const position = { ...state.position };
   const velocity = { ...state.velocity };

@@ -26,15 +26,14 @@ const walled: Level = {
 /** Level, at chest height, straight down -z. */
 const forward: Shot = { origin: { x: 0, y: 1.25, z: 0 }, target: { x: 0, y: 1.25, z: -50 } };
 
-function run(
-  state: ShootingState,
-  {
-    trigger,
-    level,
-    steps,
-    shot = forward,
-  }: { trigger: Trigger; level: Level; steps: number; shot?: Shot | null },
-) {
+interface RunParams {
+  trigger: Trigger;
+  level: Level;
+  steps: number;
+  shot?: Shot | null;
+}
+
+function run(state: ShootingState, { trigger, level, steps, shot = forward }: RunParams) {
   let next = state;
   let fired = 0;
   for (let i = 0; i < steps; i++) {

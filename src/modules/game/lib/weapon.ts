@@ -55,12 +55,22 @@ function rightOf(facing: number): Vec3 {
   return { x: -Math.cos(facing), y: 0, z: Math.sin(facing) };
 }
 
+interface PivotOfParams {
+  feet: Vec3;
+  facing: number;
+  hold: Hold;
+}
+
 /** Where a holder standing at `feet` and facing `facing` has the held end of its weapon. */
-function pivotOf({ feet, facing, hold }: { feet: Vec3; facing: number; hold: Hold }): Vec3 {
+function pivotOf({ feet, facing, hold }: PivotOfParams): Vec3 {
   const beside = add(feet, rightOf(facing), hold.side);
   const ahead = add(beside, forwardOf(facing), hold.forward);
 
   return { x: ahead.x, y: ahead.y + hold.height, z: ahead.z };
+}
+
+export interface AimWeaponParams extends PivotOfParams {
+  target: Vec3;
 }
 
 /**
@@ -68,17 +78,7 @@ function pivotOf({ feet, facing, hold }: { feet: Vec3; facing: number; hold: Hol
  * hold says, pointing from there straight at the target (level ahead, should the target be right
  * on the pivot).
  */
-export function aimWeapon({
-  feet,
-  facing,
-  target,
-  hold,
-}: {
-  feet: Vec3;
-  facing: number;
-  target: Vec3;
-  hold: Hold;
-}): WeaponPose {
+export function aimWeapon({ feet, facing, target, hold }: AimWeaponParams): WeaponPose {
   const pivot = pivotOf({ feet, facing, hold });
 
   return { pivot, direction: unit(sub(target, pivot)) ?? forwardOf(facing) };
@@ -137,6 +137,13 @@ export function carryWeapon(hold: Hold, { drop, across }: Carry): WeaponPose {
   };
 }
 
+export interface HoldWeaponParams {
+  hold: Hold;
+  stance: Stance;
+  target: Vec3 | null;
+  swings?: boolean;
+}
+
 /**
  * How a holder has its weapon, in its own frame (as `carryWeapon`): carried as its `stance` says,
  * or aimed at `target` (a point in that frame) when the stance is `aimed` and there is one. A
@@ -146,17 +153,7 @@ export function carryWeapon(hold: Hold, { drop, across }: Carry): WeaponPose {
  * wherever it faces (the player, who turns to face the shot afterwards): the held end comes round
  * with the aim.
  */
-export function holdWeapon({
-  hold,
-  stance,
-  target,
-  swings = false,
-}: {
-  hold: Hold;
-  stance: Stance;
-  target: Vec3 | null;
-  swings?: boolean;
-}): WeaponPose {
+export function holdWeapon({ hold, stance, target, swings = false }: HoldWeaponParams): WeaponPose {
   if (stance !== 'aimed') {
     return carryWeapon(hold, WEAPON[stance]);
   }

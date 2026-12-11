@@ -942,8 +942,8 @@ are pinned in `skills-lock.json`:
 
 Project-owned skills live directly in `.claude/skills/` (not vendored, not in `skills-lock.json`):
 
-- `functional-style`: the no-classes rule (pure transitions + `createX` factories) and the
-  at-most-3-parameters rule
+- `functional-style`: the no-classes rule (pure transitions + `createX` factories), the
+  at-most-3-parameters rule and the no-inline-object-types rule (named interfaces in signatures)
 - `scripts`: how the Node scripts in `scripts/` are written: TypeScript as `.mts`, run with plain
   `node` (which strips the types), only erasable syntax, project code imported by relative path
   with its `.ts` extension (never `@/`), thin shells over tested code in `src/`
@@ -965,6 +965,14 @@ it changes first and takes the rest as the object: `stepPlayer(state, { input, l
 Anything else takes just the object: `aimPoint({ origin, direction, level, minDistance })`. A
 point stays a `Vec3`, not `x, y, z`. Enforced by oxlint (`max-params: 3`) for every function,
 test helpers included.
+
+**No inline object types in a signature.** A parameter or return type is never a `{ … }` spelled
+out in place: the shape is a named `interface` declared above the function, and the signature
+uses it (`aimPoint({ … }: AimPointParams): Vec3`, `readIntent(state): IntentRead`). An object of
+named parameters is `<FunctionName>Params`, a component's props `<Component>Props`, a return value
+a noun for what it is (or `<FunctionName>Result`). This covers callbacks, test helpers and
+interface methods too; not `src/components/ui/` (generated). Not enforced by a linter: the
+`functional-style` skill has the details.
 
 ## Conventions
 

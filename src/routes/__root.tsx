@@ -40,7 +40,11 @@ function RootComponent() {
   );
 }
 
-function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
+interface RootDocumentProps {
+  readonly children: ReactNode;
+}
+
+function RootDocument({ children }: RootDocumentProps) {
   const theme = useStoredTheme();
 
   return (

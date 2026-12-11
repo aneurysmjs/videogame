@@ -202,16 +202,19 @@ function toHandFrame(mesh: THREE.SkinnedMesh, bone: number, arm: Pick<Arm, 'fram
     .multiply(mesh.bindMatrix);
 }
 
+/** A vertex of a hand, and where it is in the hand's frame. */
+interface HandVertex {
+  vertex: number;
+  at: THREE.Vector3;
+}
+
 /** The vertices of `mesh` that go with `arm`'s hand, and where each is in the hand's frame. */
-function handOf(
-  mesh: THREE.SkinnedMesh,
-  arm: Pick<Arm, 'names' | 'frames'>,
-): { vertex: number; at: THREE.Vector3 }[] {
+function handOf(mesh: THREE.SkinnedMesh, arm: Pick<Arm, 'names' | 'frames'>): HandVertex[] {
   const bone = mesh.skeleton.bones.findIndex((candidate) => candidate.name === arm.names.hand);
   const position = mesh.geometry.getAttribute('position');
   const skinIndex = mesh.geometry.getAttribute('skinIndex');
   const skinWeight = mesh.geometry.getAttribute('skinWeight');
-  const hand: { vertex: number; at: THREE.Vector3 }[] = [];
+  const hand: HandVertex[] = [];
 
   if (bone === -1 || !position || !skinIndex || !skinWeight) {
     return hand;
@@ -261,8 +264,13 @@ export function closeHands(model: THREE.Object3D, arms: Arms | null) {
   });
 }
 
+interface CloseHandParams {
+  arm: Arm;
+  toward: 1 | -1;
+}
+
 /** Close one hand of `mesh`. In the frame a hand is posed by, the palm faces `toward` x. */
-function closeHand(mesh: THREE.SkinnedMesh, { arm, toward }: { arm: Arm; toward: 1 | -1 }) {
+function closeHand(mesh: THREE.SkinnedMesh, { arm, toward }: CloseHandParams) {
   const hand = handOf(mesh, arm);
   const length = arm.span;
 
@@ -352,6 +360,19 @@ function turnOf(direction: Vec3): THREE.Quaternion {
   return frameOf(vector(direction), UP);
 }
 
+interface TurnBoneParams {
+  parent: THREE.Quaternion;
+  wanted: THREE.Quaternion;
+  weight: number;
+}
+
+interface PoserBendParams {
+  wrist: THREE.Vector3;
+  hand: THREE.Quaternion;
+  pole: THREE.Vector3;
+  weight: number;
+}
+
 /**
  * Bends arms in one holder's frame. `begin` reads where the holder stands this frame; then each
  * `bend` turns an arm's three bones, `weight` of the way from where the clips left them (1: all
@@ -374,11 +395,7 @@ function createPoser(root: THREE.Object3D) {
   /** Turn `bone` to `wanted` (in the holder's frame), under a parent turned `parent`. */
   function turnBone(
     bone: THREE.Bone,
-    {
-      parent,
-      wanted,
-      weight,
-    }: { parent: THREE.Quaternion; wanted: THREE.Quaternion; weight: number },
+    { parent, wanted, weight }: TurnBoneParams,
   ): THREE.Quaternion {
     bone.quaternion.slerp(parent.clone().invert().multiply(wanted), weight);
 
@@ -397,15 +414,7 @@ function createPoser(root: THREE.Object3D) {
      * Bend `arm` so its hand is at `wrist`, turned to `hand` (the frame a hand is posed by: z
      * along the fingers, y the thumb's side), its elbow toward `pole`.
      */
-    bend(
-      arm: ArmBones,
-      {
-        wrist,
-        hand,
-        pole,
-        weight,
-      }: { wrist: THREE.Vector3; hand: THREE.Quaternion; pole: THREE.Vector3; weight: number },
-    ) {
+    bend(arm: ArmBones, { wrist, hand, pole, weight }: PoserBendParams) {
       const shoulder = within(arm.upper).position;
       const elbowNow = within(arm.fore).position;
       const bent = bendArm({
@@ -438,6 +447,13 @@ function createPoser(root: THREE.Object3D) {
   };
 }
 
+export interface ArmamentSyncParams {
+  stance: Stance;
+  target: Vec3 | null;
+  alive: boolean;
+  frameTime: number;
+}
+
 /** A character's weapon, and its arms on it. */
 export interface Armament {
   /** What the weapon is drawn with, to fade with its holder, and what of it casts a shadow. */
@@ -448,12 +464,20 @@ export interface Armament {
    * as `stance` says, or aim it at `target` (a point in the scene; `null` aims level ahead).
    * `alive: false` lets the arms go, back to what the clips do with them.
    */
-  sync(frame: { stance: Stance; target: Vec3 | null; alive: boolean; frameTime: number }): void;
+  sync(frame: ArmamentSyncParams): void;
   /** A shot has just left the muzzle: flash. */
   fire(): void;
   /** Where the muzzle is drawn, in the scene. */
   muzzle(): Vec3;
   dispose(): void;
+}
+
+export interface CreateArmamentParams {
+  root: THREE.Object3D;
+  wielder: Wielder;
+  body?: THREE.Object3D | null;
+  arms?: Arms | null;
+  swings?: boolean;
 }
 
 /**
@@ -469,13 +493,7 @@ export function createArmament({
   body = null,
   arms = null,
   swings = false,
-}: {
-  root: THREE.Object3D;
-  wielder: Wielder;
-  body?: THREE.Object3D | null;
-  arms?: Arms | null;
-  swings?: boolean;
-}): Armament {
+}: CreateArmamentParams): Armament {
   const hold = HOLDS[wielder];
   const design = WEAPON_DESIGNS[wielder];
   const right = body && arms ? bonesOf(body, arms.right) : null;

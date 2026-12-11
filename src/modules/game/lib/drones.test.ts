@@ -55,22 +55,18 @@ function gapTo(point: Vec3, box: Box): number {
   );
 }
 
+interface RunParams {
+  steps: number;
+  who?: DroneOwner | ((step: number) => DroneOwner);
+  targets?: readonly Target[];
+  level?: Colliders;
+  tuning?: DroneTuning;
+}
+
 /** Step the drones `steps` times, keeping every state along the way and when each shot left. */
 function run(
   drones: Drone[],
-  {
-    steps,
-    who = owner(),
-    targets = [],
-    level = open,
-    tuning = DRONES,
-  }: {
-    steps: number;
-    who?: DroneOwner | ((step: number) => DroneOwner);
-    targets?: readonly Target[];
-    level?: Colliders;
-    tuning?: DroneTuning;
-  },
+  { steps, who = owner(), targets = [], level = open, tuning = DRONES }: RunParams,
 ) {
   let next = drones;
   const history: Drone[][] = [];

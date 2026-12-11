@@ -23,6 +23,7 @@ import {
   sliceEnemies,
   spawnPercents,
   stepEnemies,
+  type StepEnemiesResult,
 } from '@/modules/game/lib/enemies';
 import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import type { Block, Level, Vec3 } from '@/modules/game/lib/level';
@@ -43,17 +44,14 @@ function at(x: number, z: number): Vec3 {
   return { x, y: 0, z };
 }
 
-function block({
-  minX,
-  minZ,
-  maxX,
-  maxZ,
-}: {
+interface BlockParams {
   minX: number;
   minZ: number;
   maxX: number;
   maxZ: number;
-}): Block {
+}
+
+function block({ minX, minZ, maxX, maxZ }: BlockParams): Block {
   return { min: { x: minX, y: 0, z: minZ }, max: { x: maxX, y: 3, z: maxZ }, color: '#000' };
 }
 
@@ -77,15 +75,17 @@ function standing(x: number, z: number, alive = true): PlayerView {
   return { position: at(x, z), alive };
 }
 
+interface RunParams {
+  steps: number;
+  player?: PlayerView;
+  where?: EnemyWorld;
+  noises?: Noise[];
+}
+
 function run(
   enemies: Enemy[],
-  {
-    steps,
-    player = farAway,
-    where = open,
-    noises = [],
-  }: { steps: number; player?: PlayerView; where?: EnemyWorld; noises?: Noise[] },
-): { enemies: Enemy[]; shots: EnemyShot[] } {
+  { steps, player = farAway, where = open, noises = [] }: RunParams,
+): StepEnemiesResult {
   let next = enemies;
   const shots: EnemyShot[] = [];
   for (let i = 0; i < steps; i++) {
@@ -111,6 +111,30 @@ function hasLine(position: Vec3, player: Vec3, where: EnemyWorld): boolean {
   return clearLine({ ...position, y: ENEMY.eyeHeight }, chestOf(player), where.level.blocks);
 }
 
+interface SkirmishParams {
+  from: Vec3;
+  velocity: Vec3;
+  seconds: number;
+  where?: EnemyWorld;
+  enemies?: Enemy[];
+  turn?: (velocity: Vec3) => Vec3;
+  each?: (enemies: Enemy[], player: Vec3) => void;
+}
+
+/** A bolt fired in a skirmish, with where the player was and how they moved as it left. */
+interface FiredBolt {
+  shot: Shot;
+  player: Vec3;
+  velocity: Vec3;
+}
+
+/** How a skirmish ended: the enemies, the bolts fired, and which of them hit. */
+interface Skirmish {
+  enemies: Enemy[];
+  fired: FiredBolt[];
+  hits: number[];
+}
+
 /**
  * A fight against a player who moves: from `from` at `velocity`, which `turn` may change when a
  * bolt leaves. The bolts fly, and those that reach the player are counted. `each` sees every step.
@@ -123,20 +147,12 @@ function skirmish({
   enemies = createEnemies(where),
   turn = (v: Vec3) => v,
   each = () => {},
-}: {
-  from: Vec3;
-  velocity: Vec3;
-  seconds: number;
-  where?: EnemyWorld;
-  enemies?: Enemy[];
-  turn?: (velocity: Vec3) => Vec3;
-  each?: (enemies: Enemy[], player: Vec3) => void;
-}): { enemies: Enemy[]; fired: { shot: Shot; player: Vec3; velocity: Vec3 }[]; hits: number[] } {
+}: SkirmishParams): Skirmish {
   let next = enemies;
   let position = from;
   let moving = velocity;
   let bolts = EMPTY_FLIGHT;
-  const fired: { shot: Shot; player: Vec3; velocity: Vec3 }[] = [];
+  const fired: FiredBolt[] = [];
   /** For each bolt that hit, which one it was (0 = the first fired). */
   const hits: number[] = [];
   const launched = new Map<number, number>();
@@ -716,6 +732,27 @@ describe('taking cover', () => {
   const inView = (enemy: Enemy, where: EnemyWorld, from: Vec3 = player.position) =>
     hasLine(enemy.position, from, where);
 
+  interface WatchParams {
+    where: EnemyWorld;
+    seconds: number;
+    enemies?: Enemy[];
+    target?: PlayerView;
+  }
+
+  /** A bolt fired while watching: the step it left on, and who fired it. */
+  interface Volley {
+    at: number;
+    by: number;
+  }
+
+  /** What was watched: the enemies at the end, and for each step who was in view and where. */
+  interface Watched {
+    enemies: Enemy[];
+    views: boolean[][];
+    places: Vec3[][];
+    fired: Volley[];
+  }
+
   /**
    * A fight for `seconds`: the bolts fired, and for each step where each enemy was and whether
    * it was in view.
@@ -725,21 +762,11 @@ describe('taking cover', () => {
     seconds,
     enemies = createEnemies(where),
     target = player,
-  }: {
-    where: EnemyWorld;
-    seconds: number;
-    enemies?: Enemy[];
-    target?: PlayerView;
-  }): {
-    enemies: Enemy[];
-    views: boolean[][];
-    places: Vec3[][];
-    fired: { at: number; by: number }[];
-  } {
+  }: WatchParams): Watched {
     let next = enemies;
     const views: boolean[][] = [];
     const places: Vec3[][] = [];
-    const fired: { at: number; by: number }[] = [];
+    const fired: Volley[] = [];
 
     for (let step = 0; step < Math.round(seconds / DT); step++) {
       const result = stepEnemies(next, { world: where, player: target, dt: DT });
@@ -975,16 +1002,20 @@ describe('closing in', () => {
     enemy.spot !== null &&
     flat(enemy.position, enemy.spot) > ENEMY.advanceBeyond;
 
-  /** The first `seconds` of a fight: every step's enemies, and who fired each bolt. */
-  function approach({
-    where,
-    seconds,
-    target = () => player,
-  }: {
+  interface ApproachParams {
     where: EnemyWorld;
     seconds: number;
     target?: (time: number) => PlayerView;
-  }): { steps: Enemy[][]; fired: number[] } {
+  }
+
+  /** Every step's enemies, and who fired each bolt. */
+  interface Approach {
+    steps: Enemy[][];
+    fired: number[];
+  }
+
+  /** The first `seconds` of a fight: every step's enemies, and who fired each bolt. */
+  function approach({ where, seconds, target = () => player }: ApproachParams): Approach {
     let enemies = createEnemies(where);
     const steps: Enemy[][] = [];
     const fired: number[] = [];
@@ -1221,8 +1252,15 @@ describe('keeping track of the player', () => {
     tuning: rooted,
   };
 
+  /** The enemy, where the player got to, and for how long it had not seen them. */
+  interface Hiding {
+    enemy: Enemy;
+    player: Vec3;
+    unseenFor: number;
+  }
+
   /** The player seen at (9, 0), then walking north behind the wall for `seconds`. */
-  function hides(seconds: number): { enemy: Enemy; player: Vec3; unseenFor: number } {
+  function hides(seconds: number): Hiding {
     let enemies = run(createEnemies(walled), {
       steps: 5,
       player: standing(9, 0),

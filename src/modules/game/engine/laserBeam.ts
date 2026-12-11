@@ -43,19 +43,21 @@ export interface BeamStyle {
 /** The player's cutting beam: violet, so it is told apart from every shot in the game. */
 export const CUTTER: BeamStyle = { color: '#c45cff', sparkColor: '#ffd9a8', width: 0.035 };
 
+export interface LaserBeamMeetParams {
+  origin: Vec3;
+  direction: Vec3;
+  near: number;
+  far: number;
+  solids: readonly BeamSolid[];
+}
+
 export interface LaserBeamView {
   /**
    * Where a ray (unit `direction`) first meets the surface of one of `solids`, between `near` and
    * `far` along it. The solids must be in place (their world matrices current). `null` when it
    * meets none.
    */
-  meet(ray: {
-    origin: Vec3;
-    direction: Vec3;
-    near: number;
-    far: number;
-    solids: readonly BeamSolid[];
-  }): BeamHit | null;
+  meet(ray: LaserBeamMeetParams): BeamHit | null;
   /** Draw the beam, or nothing for `null`. `frameTime` moves the sparks and the flicker. */
   sync(beam: ShownBeam | null, frameTime: number): void;
   dispose(): void;

@@ -189,20 +189,19 @@ function reachable(from: Vec3, place: Vec3, blocks: readonly Box[]): Vec3 {
       };
 }
 
+interface PlaceOnParams {
+  angle: number;
+  owner: DroneOwner;
+  blocks: readonly Box[];
+  size: number;
+}
+
 /**
  * Where a drone belongs at `angle` on its route: out at its radius (times `size`), rising and
  * falling as it goes round. Next to a block it tucks in over the owner's head rather than fly
  * through. Round an owner who is down it waits low, at `restHeight`.
  */
-function placeOn(
-  route: DroneRoute,
-  {
-    angle,
-    owner,
-    blocks,
-    size,
-  }: { angle: number; owner: DroneOwner; blocks: readonly Box[]; size: number },
-): Vec3 {
+function placeOn(route: DroneRoute, { angle, owner, blocks, size }: PlaceOnParams): Vec3 {
   const { x, y, z } = owner.position;
   const height = owner.alive
     ? route.height + Math.sin(angle * route.waves) * route.rise
@@ -241,19 +240,27 @@ function startAngle(id: number): number {
   return wrapAngle(((id % DRONE_ROUTES.length) / DRONE_ROUTES.length) * Math.PI * 2);
 }
 
+interface NearestTargetParams {
+  from: Vec3;
+  targets: readonly Target[];
+  blocks: readonly Box[];
+  range: number;
+}
+
+/** A target to shoot at: its id, and the point to aim at. */
+interface NearestTarget {
+  id: number;
+  aim: Vec3;
+}
+
 /** The nearest target within `range` of `from` with nothing solid in the way. */
 function nearestTarget({
   from,
   targets,
   blocks,
   range,
-}: {
-  from: Vec3;
-  targets: readonly Target[];
-  blocks: readonly Box[];
-  range: number;
-}): { id: number; aim: Vec3 } | null {
-  let nearest: { id: number; aim: Vec3 } | null = null;
+}: NearestTargetParams): NearestTarget | null {
+  let nearest: NearestTarget | null = null;
   let nearestDistance = Infinity;
 
   for (const target of targets) {
@@ -321,6 +328,20 @@ export function resizeDrones(drones: Drone[], count: number, owner: DroneOwner):
   });
 }
 
+export interface StepDronesParams {
+  owner: DroneOwner;
+  targets: readonly Target[];
+  level: Colliders;
+  dt: number;
+  tuning: DroneTuning;
+}
+
+/** The drones after a step, and the shots they fired in it. */
+export interface DronesStep {
+  drones: Drone[];
+  shots: Shot[];
+}
+
 /**
  * One fixed step for every drone: it flies on round its owner, closes on its place, and shoots
  * the nearest enemy in reach when it is its turn. Returns the shots fired this step (at most one
@@ -328,20 +349,8 @@ export function resizeDrones(drones: Drone[], count: number, owner: DroneOwner):
  */
 export function stepDrones(
   drones: readonly Drone[],
-  {
-    owner,
-    targets,
-    level,
-    dt,
-    tuning,
-  }: {
-    owner: DroneOwner;
-    targets: readonly Target[];
-    level: Colliders;
-    dt: number;
-    tuning: DroneTuning;
-  },
-): { drones: Drone[]; shots: Shot[] } {
+  { owner, targets, level, dt, tuning }: StepDronesParams,
+): DronesStep {
   const next: Drone[] = [...drones];
   const shots: Shot[] = [];
   const closing = 1 - Math.exp(-DRONE.follow * dt);

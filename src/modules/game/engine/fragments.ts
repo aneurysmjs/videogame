@@ -123,6 +123,12 @@ function shapeOf(parts: readonly PiecePart[], volume: number): SolidShape {
   };
 }
 
+/** The plane of a cut, through `point` with normal `normal`, in the solid's own frame. */
+export interface CutPlane {
+  point: Vec3;
+  normal: Vec3;
+}
+
 /**
  * Cut what is on screen: every solid of `solid` along the plane through `cut.point` with normal
  * `cut.normal`, both in the solid's own frame. Returns the two pieces, each with its meshes and
@@ -134,7 +140,7 @@ function shapeOf(parts: readonly PiecePart[], volume: number): SolidShape {
  */
 export function sliceSolid(
   solid: Sliceable,
-  cut: { point: Vec3; normal: Vec3 },
+  cut: CutPlane,
   minVolume: number = FRAGMENTS.minVolume,
 ): SlicedSolid | null {
   solid.prepare?.();
@@ -233,6 +239,12 @@ export function sliceSolid(
   };
 }
 
+/** Where a piece is and how it is turned. */
+export interface FragmentPlace {
+  position: Vec3;
+  orientation: Quat;
+}
+
 export interface FragmentView {
   /**
    * A piece as something to cut again, put exactly where its body is now (between steps it is
@@ -243,7 +255,7 @@ export interface FragmentView {
    * Start drawing piece `id` with these meshes, at `at` until the next `sync`. The view owns the
    * geometries from here on, and disposes of them when the piece is gone.
    */
-  add(id: number, parts: readonly PiecePart[], at: { position: Vec3; orientation: Quat }): void;
+  add(id: number, parts: readonly PiecePart[], at: FragmentPlace): void;
   /**
    * Draw the pieces between the last two physics steps (`alpha` 0 = `previous`, 1 = `current`).
    * Pieces no longer in `current` are taken away.
@@ -268,6 +280,12 @@ interface Entry {
   cutFace: THREE.MeshStandardMaterial;
 }
 
+interface PlaceParams {
+  from: Fragment;
+  body: Fragment;
+  alpha: number;
+}
+
 /**
  * Draws the pieces of cut-up solids. One group per piece, keyed by id, holding a mesh for each of
  * its solids; the bodies (`lib/fragments.ts`) are the only truth for where they are.
@@ -277,10 +295,7 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
   const turn = new THREE.Quaternion();
 
   /** Put a piece's meshes where its body is: `alpha` of the way from `from` to `body`. */
-  function place(
-    root: THREE.Object3D,
-    { from, body, alpha }: { from: Fragment; body: Fragment; alpha: number },
-  ) {
+  function place(root: THREE.Object3D, { from, body, alpha }: PlaceParams) {
     root.position.set(
       from.position.x + (body.position.x - from.position.x) * alpha,
       from.position.y + (body.position.y - from.position.y) * alpha,

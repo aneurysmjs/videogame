@@ -72,6 +72,16 @@ export interface Gait {
   air: number | null;
 }
 
+export interface GaitOfParams {
+  velocity: Vec3;
+  facing: number;
+  grounded: boolean;
+  alive: boolean;
+  cycles: Record<Movement, number | null>;
+  tuning: Pick<CharacterTuning, 'runFrom' | 'stride' | 'runStride' | 'backStride'>;
+  jumpSpeed: number;
+}
+
 /**
  * Walk, run, back up, stand or jump, from how the player moves. `facing` is where she faces
  * (radians, 0 is +z). `cycles` is how long one loop of each moving clip lasts, in seconds, `null`
@@ -89,15 +99,7 @@ export function gaitOf({
   cycles,
   tuning,
   jumpSpeed,
-}: {
-  velocity: Vec3;
-  facing: number;
-  grounded: boolean;
-  alive: boolean;
-  cycles: Record<Movement, number | null>;
-  tuning: Pick<CharacterTuning, 'runFrom' | 'stride' | 'runStride' | 'backStride'>;
-  jumpSpeed: number;
-}): Gait {
+}: GaitOfParams): Gait {
   if (!alive) {
     return { moving: null, rate: 0, air: null };
   }
@@ -139,19 +141,18 @@ export interface JumpPhases {
   duration: number;
 }
 
+export interface JumpPhasesParams {
+  times: readonly number[];
+  heights: readonly number[];
+}
+
 /**
  * Find a jump clip's takeoff and landing from how high its hips are over time (`heights` at
  * `times`): standing height is where it starts, the takeoff is the last moment at or below that
  * before the highest point, the landing the first one after. `null` if the hips never rise
  * clearly above standing height, which is no jump.
  */
-export function jumpPhases({
-  times,
-  heights,
-}: {
-  times: readonly number[];
-  heights: readonly number[];
-}): JumpPhases | null {
+export function jumpPhases({ times, heights }: JumpPhasesParams): JumpPhases | null {
   if (times.length < 3 || times.length !== heights.length) {
     return null;
   }
@@ -180,19 +181,17 @@ export function jumpPhases({
   return { takeoff: times[takeoff], landing: times[landing], duration: times[times.length - 1] };
 }
 
+export interface JumpTimeParams {
+  phases: JumpPhases;
+  air: number | null;
+  sinceLanding: number;
+}
+
 /**
  * Where to hold the jump clip: in the air, the part between takeoff and landing, as far through
  * as the jump is (`Gait.air`); back on the ground, the landing, `sinceLanding` seconds in.
  */
-export function jumpTime({
-  phases,
-  air,
-  sinceLanding,
-}: {
-  phases: JumpPhases;
-  air: number | null;
-  sinceLanding: number;
-}): number {
+export function jumpTime({ phases, air, sinceLanding }: JumpTimeParams): number {
   if (air !== null) {
     return phases.takeoff + (phases.landing - phases.takeoff) * air;
   }
@@ -200,27 +199,26 @@ export function jumpTime({
   return Math.min(phases.duration, phases.landing + sinceLanding);
 }
 
+export interface JumpShowsParams extends JumpTimeParams {
+  moving: boolean;
+}
+
 /**
  * Whether the jump clip should show (1) or give way to the ground's clips (0): all through the
  * air, and after landing until the clip ends, unless she lands `moving`, when the walk or run
  * takes over at once.
  */
-export function jumpShows({
-  phases,
-  air,
-  sinceLanding,
-  moving,
-}: {
-  phases: JumpPhases;
-  air: number | null;
-  sinceLanding: number;
-  moving: boolean;
-}): 0 | 1 {
+export function jumpShows({ phases, air, sinceLanding, moving }: JumpShowsParams): 0 | 1 {
   if (air !== null) {
     return 1;
   }
 
   return !moving && phases.landing + sinceLanding < phases.duration ? 1 : 0;
+}
+
+export interface StayInPlaceParams {
+  times: readonly number[];
+  values: readonly number[];
 }
 
 /**
@@ -230,13 +228,7 @@ export function jumpShows({
  * loop, then jumps back to its start; the game moves her already. The sway within the stride
  * stays, and a clip recorded on the spot comes back as it was.
  */
-export function stayInPlace({
-  times,
-  values,
-}: {
-  times: readonly number[];
-  values: readonly number[];
-}): number[] {
+export function stayInPlace({ times, values }: StayInPlaceParams): number[] {
   const last = times.length - 1;
   const span = last > 0 ? times[last] - times[0] : 0;
 
@@ -344,8 +336,14 @@ export const CLIP_FILES: readonly string[] = [
   ...GROUND_PARTS.map((part) => `${AIM_PREFIX}${part}`),
 ];
 
+/** What a clip in a file of its own is for: a part, and whether it is made with the weapon up. */
+export interface ClipFileUse {
+  part: ClipPart;
+  up: boolean;
+}
+
 /** What the clip in a file called `name` is for, or `null` for a name the game plays nothing by. */
-export function clipFileUse(name: string): { part: ClipPart; up: boolean } | null {
+export function clipFileUse(name: string): ClipFileUse | null {
   const lower = name.toLowerCase();
   const up = lower.startsWith(AIM_PREFIX);
   const part = (up ? lower.slice(AIM_PREFIX.length) : lower) as ClipPart;
@@ -399,21 +397,18 @@ export function castClips<Clip>({ down, up }: ClipSlots<Clip>): Casting<Clip> {
   return { parts, aimed };
 }
 
-/**
- * Ease `current` toward `target`, covering most of the gap in about `seconds`, whatever the frame
- * rate. Used to blend between standing and walking rather than snap.
- */
-export function easeToward({
-  current,
-  target,
-  frameTime,
-  seconds,
-}: {
+export interface EaseTowardParams {
   current: number;
   target: number;
   frameTime: number;
   seconds: number;
-}): number {
+}
+
+/**
+ * Ease `current` toward `target`, covering most of the gap in about `seconds`, whatever the frame
+ * rate. Used to blend between standing and walking rather than snap.
+ */
+export function easeToward({ current, target, frameTime, seconds }: EaseTowardParams): number {
   return target + (current - target) * Math.exp(-frameTime / seconds);
 }
 

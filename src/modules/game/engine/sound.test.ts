@@ -34,6 +34,11 @@ interface FakeSource {
   pan?: ReturnType<typeof param>;
 }
 
+/** What the stand-in decodes a recording to: the bytes it was given. */
+interface FakeDecoded {
+  decodedFrom: ArrayBuffer;
+}
+
 function fakeAudio() {
   const started: FakeSource[] = [];
   const node = () => ({
@@ -68,9 +73,9 @@ function fakeAudio() {
 
       return source;
     },
-    decodeAudioData: vi.fn<(data: ArrayBuffer) => Promise<{ decodedFrom: ArrayBuffer }>>(
-      async (data) => ({ decodedFrom: data }),
-    ),
+    decodeAudioData: vi.fn<(data: ArrayBuffer) => Promise<FakeDecoded>>(async (data) => ({
+      decodedFrom: data,
+    })),
     // Like the real thing, it is not running yet when `resume()` returns.
     resume: vi.fn<() => Promise<void>>(async () => {
       await Promise.resolve();

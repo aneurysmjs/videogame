@@ -5,21 +5,16 @@ import { createNavGrid, findPath, isWalkable, lineWalkable } from '@/modules/gam
 const RADIUS = 0.5;
 const HEIGHT = 1.5;
 
-function box({
-  minX,
-  minZ,
-  maxX,
-  maxZ,
-  minY = 0,
-  maxY = 2,
-}: {
+interface BoxParams {
   minX: number;
   minZ: number;
   maxX: number;
   maxZ: number;
   minY?: number;
   maxY?: number;
-}): Box {
+}
+
+function box({ minX, minZ, maxX, maxZ, minY = 0, maxY = 2 }: BoxParams): Box {
   return { min: { x: minX, y: minY, z: minZ }, max: { x: maxX, y: maxY, z: maxZ } };
 }
 

@@ -31,16 +31,19 @@ function squareTo(axis: Vec3): Vec3 {
   return unit(cross(axis, across)) ?? { x: 1, y: 0, z: 0 };
 }
 
+/** A bent arm: where its elbow goes, and where its wrist ends up. */
+export interface BentArm {
+  elbow: Vec3;
+  wrist: Vec3;
+}
+
 /**
  * Bend an arm so its wrist is where it should be: where its elbow goes. A wrist too far to reach
  * is reached toward, the arm all but straight, and one too close (nearer than the two parts
  * differ in length) is as close as the arm folds; `wrist` is where it ends up, the same point
  * when it could be reached.
  */
-export function bendArm({ shoulder, wrist, upper, lower, pole }: Reach): {
-  elbow: Vec3;
-  wrist: Vec3;
-} {
+export function bendArm({ shoulder, wrist, upper, lower, pole }: Reach): BentArm {
   const toWrist = sub(wrist, shoulder);
   const along = unit(toWrist) ?? unit(pole) ?? { x: 0, y: 0, z: 1 };
   const nearest = Math.abs(upper - lower) + 1e-4;

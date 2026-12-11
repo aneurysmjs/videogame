@@ -25,6 +25,17 @@ import {
 import type { Vec3 } from '@/modules/game/lib/level';
 import { enemyStance, WEAPON } from '@/modules/game/lib/weapon';
 
+export interface EnemySyncParams {
+  previous: readonly Enemy[];
+  current: readonly Enemy[];
+  alpha: number;
+  step: number;
+  frameTime: number;
+  camera: THREE.Camera;
+  tuning: EnemyTunings;
+  player?: Vec3 | null;
+}
+
 export interface EnemyView {
   /**
    * An enemy as something a laser can cut: its meshes, put exactly where it stands now (between
@@ -38,16 +49,7 @@ export interface EnemyView {
    * lasts, what full health is and how its model is drawn and walks. `player` is where the
    * player stands (`null` when down): what a weapon winding up is pointed at.
    */
-  sync(frame: {
-    previous: readonly Enemy[];
-    current: readonly Enemy[];
-    alpha: number;
-    step: number;
-    frameTime: number;
-    camera: THREE.Camera;
-    tuning: EnemyTunings;
-    player?: Vec3 | null;
-  }): void;
+  sync(frame: EnemySyncParams): void;
   /** Enemy `id` has just fired: its muzzle flashes. */
   fire(id: number): void;
   /** Where enemy `id`'s muzzle is drawn, in the scene; `null` for one not drawn yet. */
@@ -130,6 +132,30 @@ interface EnemyMesh {
 function easeOutBack(t: number): number {
   const c = 1.7;
   return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2);
+}
+
+interface ArmParams {
+  root: THREE.Group;
+  body?: THREE.Object3D | null;
+  model?: FittedModel | null;
+}
+
+/** An enemy's weapon, and what of it is drawn, fades, casts a shadow and is cut. */
+interface Armed extends Pick<EnemyMesh, 'armament' | 'glowing'> {
+  materials: THREE.MeshStandardMaterial[];
+  casters: THREE.Mesh[];
+  parts: SolidPart[];
+}
+
+interface DrawParams {
+  from: Enemy;
+  enemy: Enemy;
+  alpha: number;
+  step: number;
+  frameTime: number;
+  camera: THREE.Camera;
+  tuning: EnemyTunings;
+  player: Vec3 | null;
 }
 
 /**
@@ -233,18 +259,7 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
    * Arm what is drawn under `root` as an enemy of `type`: its weapon fades, flashes, casts its
    * shadow and is cut with the rest of it.
    */
-  function arm(
-    type: EnemyType,
-    {
-      root,
-      body = null,
-      model = null,
-    }: { root: THREE.Group; body?: THREE.Object3D | null; model?: FittedModel | null },
-  ): Pick<EnemyMesh, 'armament' | 'glowing'> & {
-    materials: THREE.MeshStandardMaterial[];
-    casters: THREE.Mesh[];
-    parts: SolidPart[];
-  } {
+  function arm(type: EnemyType, { root, body = null, model = null }: ArmParams): Armed {
     const armament = createArmament({ root, wielder: type, body, arms: model?.arms });
     const solid = (material: THREE.Material | THREE.Material[]) =>
       material instanceof THREE.MeshStandardMaterial;
@@ -426,25 +441,7 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
 
   function draw(
     mesh: EnemyMesh,
-    {
-      from,
-      enemy,
-      alpha,
-      step,
-      frameTime,
-      camera,
-      tuning: tunings,
-      player,
-    }: {
-      from: Enemy;
-      enemy: Enemy;
-      alpha: number;
-      step: number;
-      frameTime: number;
-      camera: THREE.Camera;
-      tuning: EnemyTunings;
-      player: Vec3 | null;
-    },
+    { from, enemy, alpha, step, frameTime, camera, tuning: tunings, player }: DrawParams,
   ) {
     const { root, materials, glowing, casters, signal, figure, bar, fill } = mesh;
     const tuning = tunings[enemy.type];

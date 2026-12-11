@@ -101,25 +101,21 @@ export function distanceToLine(point: Vec3, from: Vec3, to: Vec3): number {
   return Math.hypot(point.x - (from.x + dx * along), point.z - (from.z + dz * along));
 }
 
+export interface LeadAimParams {
+  origin: Vec3;
+  target: Vec3;
+  velocity: Vec3;
+  speed: number;
+  lead?: number;
+}
+
 /**
  * Where to aim a shot of `speed` from `origin` so that it meets a target now at `target` and
  * moving at `velocity`: the target's place when the shot gets there. Only its movement over the
  * floor counts, so a jump is never followed. `lead` is how much of the way ahead to aim: 1 meets
  * a target that keeps going, 0 aims at where it is now.
  */
-export function leadAim({
-  origin,
-  target,
-  velocity,
-  speed,
-  lead = 1,
-}: {
-  origin: Vec3;
-  target: Vec3;
-  velocity: Vec3;
-  speed: number;
-  lead?: number;
-}): Vec3 {
+export function leadAim({ origin, target, velocity, speed, lead = 1 }: LeadAimParams): Vec3 {
   const vx = velocity.x;
   const vz = velocity.z;
 
@@ -229,11 +225,14 @@ export function spotHolds(spot: Vec3, field: Battlefield, slack = 1): boolean {
   return distance >= field.near && distance <= field.far + slack && canFireFrom(spot, field);
 }
 
+interface RingRoundParams {
+  radius: number;
+  count: number;
+  phase: number;
+}
+
 /** `count` places in a ring of `radius` round `center`, the first of them `phase` radians round. */
-function ringRound(
-  center: Vec3,
-  { radius, count, phase }: { radius: number; count: number; phase: number },
-): Vec3[] {
+function ringRound(center: Vec3, { radius, count, phase }: RingRoundParams): Vec3[] {
   return Array.from({ length: count }, (_, i) => {
     const angle = phase + (i / count) * Math.PI * 2;
 
@@ -287,6 +286,13 @@ function hasShelter(spot: Vec3, field: Battlefield): boolean {
   );
 }
 
+export interface PickShelterParams {
+  from: Vec3;
+  field: Battlefield;
+  allies?: readonly Ally[];
+  phase?: number;
+}
+
 /**
  * The nearest place for a fighter at `from` to get out of its target's sight, or `null` when
  * there is none a short dash away: behind a wall, the far side of a pillar. It must be able to go
@@ -298,12 +304,7 @@ export function pickShelter({
   field,
   allies = [],
   phase = 0,
-}: {
-  from: Vec3;
-  field: Battlefield;
-  allies?: readonly Ally[];
-  phase?: number;
-}): Vec3 | null {
+}: PickShelterParams): Vec3 | null {
   const { grid } = field;
   const origin = { x: from.x, y: 0, z: from.z };
   const reach = Math.max(...TACTICS.shelterSteps);
@@ -395,6 +396,13 @@ export function wayInShadow(from: Vec3, place: Vec3, field: Battlefield): Vec3 {
   return along > 0 && isWalkable(field.grid, point) ? point : place;
 }
 
+export interface PickBoundParams {
+  from: Vec3;
+  goal: Vec3;
+  field: Battlefield;
+  allies?: readonly Ally[];
+}
+
 /**
  * The next place to make for, for a fighter at `from` on its way to `goal` that would rather not
  * cross the open in its target's sight: a place against a wall or a pillar where nothing of it
@@ -402,17 +410,7 @@ export function wayInShadow(from: Vec3, place: Vec3, field: Battlefield): Vec3 {
  * one that takes it least out of its way, and where no ally stands. `null` when there is none:
  * nothing to get behind on the way, so the rest is done in one go.
  */
-export function pickBound({
-  from,
-  goal,
-  field,
-  allies = [],
-}: {
-  from: Vec3;
-  goal: Vec3;
-  field: Battlefield;
-  allies?: readonly Ally[];
-}): Vec3 | null {
+export function pickBound({ from, goal, field, allies = [] }: PickBoundParams): Vec3 | null {
   const { grid } = field;
   const origin = { x: from.x, y: 0, z: from.z };
   const left = flatDistance(origin, goal);
@@ -449,6 +447,16 @@ export function pickBound({
   return best;
 }
 
+export interface PickSpotParams {
+  from: Vec3;
+  field: Battlefield;
+  allies?: readonly Ally[];
+  ideal: number;
+  current?: Vec3 | null;
+  avoid?: Vec3 | null;
+  phase?: number;
+}
+
 /**
  * The best place for a fighter at `from` to shoot at the target from, or `null` when nowhere near
  * has a line of fire. Places round the target and close to the fighter are each given a score:
@@ -467,15 +475,7 @@ export function pickSpot({
   current = null,
   avoid = null,
   phase = 0,
-}: {
-  from: Vec3;
-  field: Battlefield;
-  allies?: readonly Ally[];
-  ideal: number;
-  current?: Vec3 | null;
-  avoid?: Vec3 | null;
-  phase?: number;
-}): Vec3 | null {
+}: PickSpotParams): Vec3 | null {
   const { target, grid, blocks, near, far } = field;
   const candidates: Vec3[] = [{ x: from.x, y: 0, z: from.z }];
 
@@ -562,6 +562,15 @@ export function pickSpot({
   return best;
 }
 
+export interface SearchPointsParams {
+  from: Vec3;
+  heading: Vec3 | null;
+  grid: NavGrid;
+  blocks: readonly Box[];
+  eyeHeight: number;
+  count?: number;
+}
+
 /**
  * Where to look for someone last known to be at `from`, going `heading` (their velocity, or
  * `null` if nobody saw): up to `count` places, the likeliest first. Where they were heading comes
@@ -576,14 +585,7 @@ export function searchPoints({
   blocks,
   eyeHeight,
   count = 3,
-}: {
-  from: Vec3;
-  heading: Vec3 | null;
-  grid: NavGrid;
-  blocks: readonly Box[];
-  eyeHeight: number;
-  count?: number;
-}): Vec3[] {
+}: SearchPointsParams): Vec3[] {
   const origin = { x: from.x, y: 0, z: from.z };
   const speed = heading ? Math.hypot(heading.x, heading.z) : 0;
   const way = heading && speed > 1 ? { x: heading.x / speed, z: heading.z / speed } : null;

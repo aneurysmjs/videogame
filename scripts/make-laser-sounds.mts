@@ -205,11 +205,18 @@ function glide(samples: Float64Array, pitch: Curve, level: Curve): void {
   }
 }
 
+interface WhooshParams {
+  from: number;
+  to: number;
+  slide: number;
+  level: Curve;
+}
+
 /** A burst of noise through a band that slides from `from` Hz to `to` Hz. */
 function whoosh(
   samples: Float64Array,
   random: Random,
-  { from, to, slide, level }: { from: number; to: number; slide: number; level: Curve },
+  { from, to, slide, level }: WhooshParams,
 ): void {
   const band = createFilter('bandpass', 1.3);
 

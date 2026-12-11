@@ -72,6 +72,14 @@ export const INITIAL_SHOOTING: ShootingState = {
   nextId: 1,
 };
 
+export interface AimPointParams {
+  origin: Vec3;
+  direction: Vec3;
+  level: Colliders;
+  minDistance: number;
+  targets?: readonly Box[];
+}
+
 /**
  * Where on a ray (unit `direction`) the first thing it hits is: a block, a target or the floor, no
  * closer than `minDistance` and no further than `SHOOTING.maxRange`.
@@ -86,13 +94,7 @@ export function aimPoint({
   level,
   minDistance,
   targets = [],
-}: {
-  origin: Vec3;
-  direction: Vec3;
-  level: Colliders;
-  minDistance: number;
-  targets?: readonly Box[];
-}): Vec3 {
+}: AimPointParams): Vec3 {
   let nearest: number = SHOOTING.maxRange;
 
   for (const block of [...level.blocks, ...targets]) {
@@ -127,15 +129,24 @@ export function muzzleFor(feet: Vec3, target: Vec3): Vec3 {
   return muzzleOf(aimWeapon({ feet, facing, target, hold: HOLDS.player }), HOLDS.player);
 }
 
+interface SweepParams {
+  level: Colliders;
+  targets: readonly Target[];
+  dt: number;
+}
+
+/** Where a projectile hit something, and which target (`null`: a block or the floor). */
+interface SweepHit {
+  position: Vec3;
+  target: number | null;
+}
+
 /**
  * Move one projectile along its path for `dt`. Returns where it hit something (a block, a target
  * or the floor) if it did, and which target if it was one; a swept test, so even a fast
  * projectile can't pass through a thin block or a target.
  */
-function sweep(
-  projectile: Projectile,
-  { level, targets, dt }: { level: Colliders; targets: readonly Target[]; dt: number },
-): { position: Vec3; target: number | null } | null {
+function sweep(projectile: Projectile, { level, targets, dt }: SweepParams): SweepHit | null {
   const direction = unit(projectile.velocity);
 
   if (!direction) {
@@ -178,6 +189,19 @@ function sweep(
     : { position: add(projectile.position, direction, nearest), target: hitTarget };
 }
 
+export interface StepFlightParams {
+  level: Colliders;
+  dt: number;
+  targets?: readonly Target[];
+  lifetime?: number;
+}
+
+/** A flight after a step, and the ids of the targets hit in it. */
+export interface FlightStep<S extends Flight> {
+  state: S;
+  hits: number[];
+}
+
 /**
  * One fixed step of flight: impacts age, projectiles move, and those that hit a block, a target or
  * the floor become impacts. Returns the ids of the targets hit (one per projectile, so a target hit
@@ -185,13 +209,8 @@ function sweep(
  */
 export function stepFlight<S extends Flight>(
   state: S,
-  {
-    level,
-    dt,
-    targets = [],
-    lifetime = SHOOTING.projectileLifetime,
-  }: { level: Colliders; dt: number; targets?: readonly Target[]; lifetime?: number },
-): { state: S; hits: number[] } {
+  { level, dt, targets = [], lifetime = SHOOTING.projectileLifetime }: StepFlightParams,
+): FlightStep<S> {
   let nextId = state.nextId;
   const impacts: Impact[] = state.impacts
     .map((impact) => ({ ...impact, age: impact.age + dt }))
@@ -224,12 +243,14 @@ export function stepFlight<S extends Flight>(
   return { state: { ...state, projectiles, impacts, nextId }, hits };
 }
 
+/** A flight with the projectile launched, and the direction it went (`null`: none was). */
+export interface Launched<S extends Flight> {
+  state: S;
+  direction: Vec3 | null;
+}
+
 /** Send a projectile from `shot.origin` toward `shot.target` at `speed`. */
-export function launch<S extends Flight>(
-  state: S,
-  shot: Shot,
-  speed: number,
-): { state: S; direction: Vec3 | null } {
+export function launch<S extends Flight>(state: S, shot: Shot, speed: number): Launched<S> {
   const direction = unit({
     x: shot.target.x - shot.origin.x,
     y: shot.target.y - shot.origin.y,
@@ -253,6 +274,19 @@ export function launch<S extends Flight>(
   };
 }
 
+export interface StepShootingParams {
+  trigger: Trigger;
+  shot: Shot | null;
+  level: Colliders;
+  dt: number;
+  targets?: readonly Target[];
+}
+
+/** The shooting after a step: the shot's direction if it fired, and the ids of the targets hit. */
+export interface ShootingStep extends FlightStep<ShootingState> {
+  fired: Vec3 | null;
+}
+
 /**
  * One fixed step of shooting: what is in flight moves (`stepFlight`), then the weapon fires if the
  * trigger asks and it is ready. Holding the button fires every `fireInterval`; a click is never
@@ -261,20 +295,8 @@ export function launch<S extends Flight>(
  */
 export function stepShooting(
   state: ShootingState,
-  {
-    trigger,
-    shot,
-    level,
-    dt,
-    targets = [],
-  }: {
-    trigger: Trigger;
-    shot: Shot | null;
-    level: Colliders;
-    dt: number;
-    targets?: readonly Target[];
-  },
-): { state: ShootingState; fired: Vec3 | null; hits: number[] } {
+  { trigger, shot, level, dt, targets = [] }: StepShootingParams,
+): ShootingStep {
   const flown = stepFlight(state, { level, dt, targets });
   let next = flown.state;
   let cooldown = Math.max(0, state.cooldown - dt);

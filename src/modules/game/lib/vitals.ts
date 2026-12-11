@@ -62,12 +62,17 @@ export function damage(vitals: Vitals, hits: number, perHit: number = VITALS.bol
   };
 }
 
+export interface VitalsStep {
+  vitals: Vitals;
+  respawned: boolean;
+}
+
 /**
  * One fixed step: timers run down, health comes back after a quiet spell, and a player who has
  * been down for `respawnDelay` comes back with full health (`respawned` says when, so the engine
  * can put the body back at the spawn).
  */
-export function stepVitals(vitals: Vitals, dt: number): { vitals: Vitals; respawned: boolean } {
+export function stepVitals(vitals: Vitals, dt: number): VitalsStep {
   if (vitals.downFor !== null) {
     const downFor = vitals.downFor + dt;
 

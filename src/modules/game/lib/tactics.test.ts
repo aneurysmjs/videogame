@@ -25,19 +25,15 @@ function at(x: number, z: number): Vec3 {
   return { x, y: 0, z };
 }
 
-function box({
-  minX,
-  minZ,
-  maxX,
-  maxZ,
-  height = 3,
-}: {
+interface BoxParams {
   minX: number;
   minZ: number;
   maxX: number;
   maxZ: number;
   height?: number;
-}): Box {
+}
+
+function box({ minX, minZ, maxX, maxZ, height = 3 }: BoxParams): Box {
   return { min: { x: minX, y: 0, z: minZ }, max: { x: maxX, y: height, z: maxZ } };
 }
 

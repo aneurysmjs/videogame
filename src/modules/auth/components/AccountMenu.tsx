@@ -29,7 +29,12 @@ export function AccountMenu() {
   return <SignInButton variant="outline" size="sm" />;
 }
 
-function UserMenu({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
+interface UserMenuProps {
+  user: AuthUser;
+  onSignOut: () => void;
+}
+
+function UserMenu({ user, onSignOut }: UserMenuProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -55,7 +60,11 @@ function UserMenu({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }
   );
 }
 
-function Avatar({ user }: { user: AuthUser }) {
+interface AvatarProps {
+  user: AuthUser;
+}
+
+function Avatar({ user }: AvatarProps) {
   const [broken, setBroken] = useState(false);
 
   if (user.photoUrl && !broken) {

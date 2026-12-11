@@ -14,19 +14,21 @@ vi.mock('@/modules/game/engine/modelPreview', () => ({
 /** The sounds folder, as the editor is given it: file name → url. */
 const SOUNDS = { 'enemy-type-2_voice-1.mp3': '/voice.mp3', 'step.wav': '/step.wav' };
 
+interface RenderSidebarParams {
+  initialTuning?: Tuning;
+  playerModel?: CharacterModel | null;
+  enemyModels?: Partial<EnemyModels>;
+  width?: number;
+  soundFiles?: Record<string, string>;
+}
+
 function renderSidebar({
   initialTuning = DEFAULT_TUNING,
   playerModel = null,
   enemyModels = {},
   width = EDITOR_WIDTH.initial,
   soundFiles = SOUNDS,
-}: {
-  initialTuning?: Tuning;
-  playerModel?: CharacterModel | null;
-  enemyModels?: Partial<EnemyModels>;
-  width?: number;
-  soundFiles?: Record<string, string>;
-} = {}) {
+}: RenderSidebarParams = {}) {
   const onTuningChange = vi.fn<(tuning: Tuning) => void>();
   const onWidthChange = vi.fn<(width: number) => void>();
   const onClose = vi.fn<() => void>();
@@ -78,10 +80,16 @@ async function pickType(user: ReturnType<typeof userEvent.setup>, name: string) 
   await user.click(await screen.findByRole('option', { name: new RegExp(`^${name} `) }));
 }
 
+interface ChooseParams {
+  name: string;
+  option: string;
+  where?: HTMLElement;
+}
+
 /** Pick an option in the Select named `name`, inside `where` if given. */
 async function choose(
   user: ReturnType<typeof userEvent.setup>,
-  { name, option, where }: { name: string; option: string; where?: HTMLElement },
+  { name, option, where }: ChooseParams,
 ) {
   await user.click((where ? within(where) : screen).getByRole('combobox', { name }));
   await user.click(await screen.findByRole('option', { name: option }));

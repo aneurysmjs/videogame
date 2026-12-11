@@ -22,10 +22,13 @@ const emptyLevel: Level = {
   enemies: [],
 };
 
-function run(
-  state: PlayerState,
-  { input, level, steps }: { input: MoveInput; level: Level; steps: number },
-): PlayerState {
+interface RunParams {
+  input: MoveInput;
+  level: Level;
+  steps: number;
+}
+
+function run(state: PlayerState, { input, level, steps }: RunParams): PlayerState {
   let next = state;
   for (let i = 0; i < steps; i++) {
     next = stepPlayer(next, { input, level, dt: DT, speed: SPEED });

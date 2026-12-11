@@ -193,14 +193,16 @@ function woken(fragment: Fragment): Fragment {
   return fragment.asleep ? { ...fragment, asleep: false, still: 0 } : fragment;
 }
 
+export interface FragmentsAdded {
+  state: Fragments;
+  ids: number[];
+}
+
 /**
  * Add pieces. Returns their ids, in the order given. Past `limit` pieces, the oldest ones start
  * to fade now, so a long fight never piles up more than the game can carry.
  */
-export function addFragments(
-  state: Fragments,
-  specs: readonly FragmentSpec[],
-): { state: Fragments; ids: number[] } {
+export function addFragments(state: Fragments, specs: readonly FragmentSpec[]): FragmentsAdded {
   const born = specs.map((spec, index) => createFragment(state.nextId + index, spec));
   const fading = FRAGMENTS.lifetime - FRAGMENTS.fadeTime;
   const excess = state.bodies.length + born.length - FRAGMENTS.limit;

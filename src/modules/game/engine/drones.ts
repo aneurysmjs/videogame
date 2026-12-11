@@ -2,20 +2,22 @@ import * as THREE from 'three';
 import { characterOpacity } from '@/modules/game/lib/cameraCollision';
 import { DRONE, type Drone } from '@/modules/game/lib/drones';
 
+export interface DroneSyncParams {
+  previous: readonly Drone[];
+  current: readonly Drone[];
+  alpha: number;
+  frameTime: number;
+  camera: THREE.Camera;
+  powered: boolean;
+}
+
 export interface DroneView {
   /**
    * Draw the drones between the last two physics steps (`alpha` 0 = `previous`, 1 = `current`).
    * `frameTime` eases their turning, `camera` fades one that flies right up to the lens, and
    * `powered` is whether their owner is up: without power their eyes go dark.
    */
-  sync(frame: {
-    previous: readonly Drone[];
-    current: readonly Drone[];
-    alpha: number;
-    frameTime: number;
-    camera: THREE.Camera;
-    powered: boolean;
-  }): void;
+  sync(frame: DroneSyncParams): void;
   dispose(): void;
 }
 
@@ -43,6 +45,15 @@ interface DroneMesh {
   light: THREE.MeshBasicMaterial;
   eye: THREE.Mesh;
   band: THREE.Mesh;
+}
+
+interface DrawParams {
+  from: Drone;
+  drone: Drone;
+  alpha: number;
+  frameTime: number;
+  camera: THREE.Camera;
+  powered: boolean;
 }
 
 /**
@@ -83,24 +94,7 @@ export function createDroneView(scene: THREE.Scene): DroneView {
     return { root, body, light, eye, band };
   }
 
-  function draw(
-    mesh: DroneMesh,
-    {
-      from,
-      drone,
-      alpha,
-      frameTime,
-      camera,
-      powered,
-    }: {
-      from: Drone;
-      drone: Drone;
-      alpha: number;
-      frameTime: number;
-      camera: THREE.Camera;
-      powered: boolean;
-    },
-  ) {
+  function draw(mesh: DroneMesh, { from, drone, alpha, frameTime, camera, powered }: DrawParams) {
     const { root, body, light, eye, band } = mesh;
     root.position.set(
       from.position.x + (drone.position.x - from.position.x) * alpha,

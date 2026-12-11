@@ -11,11 +11,13 @@ const UPPER = 0.3;
 const LOWER = 0.28;
 const SHOULDER = { x: 0.2, y: 1.4 };
 
+interface SkinParams {
+  size: [number, number, number];
+  at: [number, number, number];
+}
+
 /** A box of skin that goes with one bone, cut into slices along x so it can fold. */
-function skin(
-  { size, at }: { size: [number, number, number]; at: [number, number, number] },
-  bone: number,
-): THREE.BufferGeometry {
+function skin({ size, at }: SkinParams, bone: number): THREE.BufferGeometry {
   const geometry = new THREE.BoxGeometry(...size, 12, 1, 1).translate(...at);
   const count = geometry.getAttribute('position').count;
   geometry.setAttribute(
@@ -30,12 +32,16 @@ function skin(
   return geometry;
 }
 
+interface TModelParams {
+  arms?: boolean;
+}
+
 /**
  * A model standing in a T, facing +z, as one from Mixamo or Meshy.ai comes: hips, and on each
  * side an upper arm, a forearm and a hand with a flat hand of skin on it (its right is -x).
  * Without `arms`, the hips alone.
  */
-function tModel({ arms = true }: { arms?: boolean } = {}): THREE.Group {
+function tModel({ arms = true }: TModelParams = {}): THREE.Group {
   const hips = new THREE.Bone();
   hips.name = 'mixamorigHips';
   hips.position.set(0, 1, 0);
@@ -123,14 +129,21 @@ function armed(wielder: Wielder, { model = true, swings = false } = {}) {
   return { root, body, armament, rest, swings, wielder };
 }
 
+interface SettleHolder {
+  armament: Armament;
+  rest: Map<THREE.Bone, THREE.Quaternion>;
+}
+
+interface SettleParams {
+  stance?: Stance;
+  target?: Vec3 | null;
+  alive?: boolean;
+}
+
 /** Long enough for a weapon to come all the way up, or down: the clip plays, then the hold. */
 function settle(
-  { armament, rest }: { armament: Armament; rest: Map<THREE.Bone, THREE.Quaternion> },
-  {
-    stance = 'aimed',
-    target = null,
-    alive = true,
-  }: { stance?: Stance; target?: Vec3 | null; alive?: boolean },
+  { armament, rest }: SettleHolder,
+  { stance = 'aimed', target = null, alive = true }: SettleParams,
 ) {
   for (let frame = 0; frame < 80; frame++) {
     for (const [part, turn] of rest) {
@@ -140,10 +153,21 @@ function settle(
   }
 }
 
+interface WantedMuzzleHolder {
+  root: THREE.Object3D;
+  wielder: Wielder;
+  swings: boolean;
+}
+
+interface WantedMuzzleParams {
+  stance?: Stance;
+  target?: Vec3 | null;
+}
+
 /** Where the rules have the muzzle of a weapon held like that, in the scene. */
 function wantedMuzzle(
-  { root, wielder, swings }: { root: THREE.Object3D; wielder: Wielder; swings: boolean },
-  { stance = 'aimed', target = null }: { stance?: Stance; target?: Vec3 | null },
+  { root, wielder, swings }: WantedMuzzleHolder,
+  { stance = 'aimed', target = null }: WantedMuzzleParams,
 ): THREE.Vector3 {
   root.updateMatrixWorld(true);
   const local = target && root.worldToLocal(vector(target));

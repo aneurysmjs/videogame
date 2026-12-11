@@ -26,21 +26,18 @@ export const CAMERA_COLLISION = {
   easeOutRate: 4,
 } as const;
 
-/**
- * How far the camera can sit from `focus` along `direction` (unit vector, from the character
- * toward the camera) without a block in between, capped at `wanted`.
- */
-export function clearDistance({
-  focus,
-  direction,
-  wanted,
-  boxes,
-}: {
+export interface ClearDistanceParams {
   focus: Vec3;
   direction: Vec3;
   wanted: number;
   boxes: readonly Box[];
-}): number {
+}
+
+/**
+ * How far the camera can sit from `focus` along `direction` (unit vector, from the character
+ * toward the camera) without a block in between, capped at `wanted`.
+ */
+export function clearDistance({ focus, direction, wanted, boxes }: ClearDistanceParams): number {
   let clear = wanted;
 
   for (const box of boxes) {

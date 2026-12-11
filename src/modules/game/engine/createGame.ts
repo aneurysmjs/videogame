@@ -203,6 +203,28 @@ function modelBytesLoaded(): number {
     .reduce((sum, entry) => sum + (entry as PerformanceResourceTiming).decodedBodySize, 0);
 }
 
+export interface CreateGameParams {
+  level: Level;
+  events?: GameEvents;
+  tuning?: Tuning;
+  /** The player's and the enemies' models: `null` draws the capsule and the robots. */
+  playerModel?: CharacterModel | null;
+  enemyModels?: Partial<EnemyModels>;
+  seed?: number;
+}
+
+/** A cut made: where, and the id of the enemy it cut down, if it was one. */
+interface CutMade {
+  at: Vec3;
+  enemy: number | null;
+}
+
+interface MeasureParams {
+  timestamp: number;
+  started: number;
+  steps: number;
+}
+
 /**
  * Start the game inside `container`: the canvas is appended to it, and keyboard and mouse input
  * are read from it. `level` is what is played, `events` how the game reports to the page, and
@@ -222,15 +244,7 @@ export function createGame(
     playerModel = PLAYER_MODEL,
     enemyModels = ENEMY_MODELS,
     seed = Math.floor(Math.random() * 2 ** 32),
-  }: {
-    level: Level;
-    events?: GameEvents;
-    tuning?: Tuning;
-    /** The player's and the enemies' models: `null` draws the capsule and the robots. */
-    playerModel?: CharacterModel | null;
-    enemyModels?: Partial<EnemyModels>;
-    seed?: number;
-  },
+  }: CreateGameParams,
 ): Game {
   let tuning = initialTuning;
   let paused = false;
@@ -433,7 +447,7 @@ export function createGame(
    * they were cut from. Returns where the cut was made and the id of the enemy cut down, if it
    * was one; `null` when nothing was cut.
    */
-  function makeCut(cut: Cut, solids: BeamSolid[]): { at: Vec3; enemy: number | null } | null {
+  function makeCut(cut: Cut, solids: BeamSolid[]): CutMade | null {
     const index = solids.findIndex(
       ({ target }) => target.kind === cut.target.kind && target.id === cut.target.id,
     );
@@ -560,15 +574,7 @@ export function createGame(
   let nextReport = 0;
 
   /** Record a frame drawn at `timestamp` (ms) after `steps` steps, and report every so often. */
-  function measure({
-    timestamp,
-    started,
-    steps,
-  }: {
-    timestamp: number;
-    started: number;
-    steps: number;
-  }) {
+  function measure({ timestamp, started, steps }: MeasureParams) {
     if (!events.onStats) {
       return;
     }

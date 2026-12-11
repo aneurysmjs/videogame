@@ -41,16 +41,7 @@ function at(x: number, z: number): Vec3 {
   return { x, y: 0, z };
 }
 
-/** A block standing on the floor, from its footprint center, size and height. */
-function block({
-  x,
-  z,
-  width,
-  depth,
-  height,
-  color,
-  baseY = 0,
-}: {
+interface BlockParams {
   x: number;
   z: number;
   width: number;
@@ -58,7 +49,10 @@ function block({
   height: number;
   color: string;
   baseY?: number;
-}): Block {
+}
+
+/** A block standing on the floor, from its footprint center, size and height. */
+function block({ x, z, width, depth, height, color, baseY = 0 }: BlockParams): Block {
   return {
     min: { x: x - width / 2, y: baseY, z: z - depth / 2 },
     max: { x: x + width / 2, y: baseY + height, z: z + depth / 2 },
@@ -78,11 +72,15 @@ export const COVER = {
   barricade: { height: 1, thickness: 0.6, color: '#c8b68f' },
 } as const;
 
+interface CoverParams {
+  x: number;
+  z: number;
+  length: number;
+  along: 'x' | 'z';
+}
+
 /** A wall or a barricade, `length` long, running along x or along z. */
-function cover(
-  kind: 'wall' | 'barricade',
-  { x, z, length, along }: { x: number; z: number; length: number; along: 'x' | 'z' },
-): Block {
+function cover(kind: 'wall' | 'barricade', { x, z, length, along }: CoverParams): Block {
   const { height, thickness, color } = COVER[kind];
 
   return block({

@@ -83,11 +83,13 @@ export function keyUp(state: KeyboardState, code: string): KeyboardState {
   return { ...state, pressed };
 }
 
-/** The intent for one physics step, and the state after it (the queued jump is consumed). */
-export function readIntent(state: KeyboardState): {
+export interface IntentRead {
   intent: ControlIntent;
   state: KeyboardState;
-} {
+}
+
+/** The intent for one physics step, and the state after it (the queued jump is consumed). */
+export function readIntent(state: KeyboardState): IntentRead {
   const held = (codes: readonly string[]) => codes.some((code) => state.pressed.has(code));
   const axis = (negative: readonly string[], positive: readonly string[]) =>
     Number(held(positive)) - Number(held(negative));
@@ -103,11 +105,16 @@ export function readIntent(state: KeyboardState): {
   };
 }
 
+export interface LaserKeyRead {
+  toggled: boolean;
+  state: KeyboardState;
+}
+
 /**
  * Whether the laser key was pressed since the last step, and the state after it (the press is
  * consumed). The weapon decides what a press means (`switchLaser`, `lib/laser.ts`).
  */
-export function readLaserKey(state: KeyboardState): { toggled: boolean; state: KeyboardState } {
+export function readLaserKey(state: KeyboardState): LaserKeyRead {
   return {
     toggled: state.laserQueued,
     state: state.laserQueued ? { ...state, laserQueued: false } : state,
