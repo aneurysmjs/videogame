@@ -1,15 +1,21 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import type { SaveContent } from '@/modules/game/components/ContentActions';
 import { EditorSidebar } from '@/modules/game/components/EditorSidebar';
 import type { CharacterModel, EnemyModels } from '@/modules/game/infra/characterModels';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { EDITOR_WIDTH } from '@/modules/game/lib/editorWidth';
 import { type Tuning, TUNING_FIELDS } from '@/modules/game/lib/tuning';
 
-// The preview's engine needs WebGL, which jsdom hasn't: it stays loading here.
+// The preview's engine needs WebGL, which jsdom hasn't: it stays loading here, counting the
+// previews started.
+const previews = vi.hoisted(() => ({ created: vi.fn<() => void>() }));
 vi.mock('@/modules/game/engine/modelPreview', () => ({
-  createModelPreview: () => ({ play() {}, setTurn() {}, dispose() {} }),
+  createModelPreview: () => {
+    previews.created();
+    return { play() {}, setTurn() {}, dispose() {} };
+  },
 }));
 
 /** The sounds folder, as the editor is given it: file name → url. */
@@ -23,6 +29,7 @@ interface RenderSidebarParams {
   enemyModels?: Partial<EnemyModels>;
   width?: number;
   soundFiles?: Record<string, string>;
+  onSave?: SaveContent;
 }
 
 function renderSidebar({
@@ -31,6 +38,7 @@ function renderSidebar({
   enemyModels = {},
   width = EDITOR_WIDTH.initial,
   soundFiles = SOUNDS,
+  onSave,
 }: RenderSidebarParams = {}) {
   const onTuningChange = vi.fn<(tuning: Tuning) => void>();
   const onWidthChange = vi.fn<(width: number) => void>();
@@ -45,6 +53,7 @@ function renderSidebar({
       onWidthChange={onWidthChange}
       onClose={onClose}
       soundFiles={soundFiles}
+      onSave={onSave}
     />,
   );
   return { onTuningChange, onWidthChange, onClose };
@@ -184,6 +193,22 @@ describe('EditorSidebar', () => {
     expect(
       within(screen.getByRole('region', { name: 'Enemies' })).getByText(/Drawn with your model/),
     ).toHaveTextContent(`${SECOND.model}/model.glb`);
+  });
+
+  it('keeps its model previews going when the page around it draws again', async () => {
+    previews.created.mockClear();
+    // The shipped models, as the game passes them: by not passing any.
+    const sidebar = () => <EditorSidebar onTuningChange={() => {}} onClose={() => {}} />;
+    const { rerender } = render(sidebar());
+    await vi.waitFor(() => expect(previews.created).toHaveBeenCalled());
+    const started = previews.created.mock.calls.length;
+
+    // As the game view does on every hit the player takes (its HUD changed).
+    rerender(sidebar());
+    rerender(sidebar());
+    await new Promise((done) => setTimeout(done, 50));
+
+    expect(previews.created).toHaveBeenCalledTimes(started);
   });
 
   it('reports a change as the slider moves', async () => {
@@ -351,6 +376,52 @@ describe('EditorSidebar', () => {
     expect(
       screen.getByRole('button', { name: `Reset all ${FIRST.label} settings` }),
     ).toBeDisabled();
+  });
+
+  it('marks a section whose settings differ from the project’s files, and says which', async () => {
+    const user = userEvent.setup();
+    renderSidebar();
+    const drones = screen.getByRole('region', { name: 'Drones' });
+
+    expect(within(drones).queryByText('Changed')).not.toBeInTheDocument();
+    expect(screen.getByText('Same as the project’s files.')).toBeInTheDocument();
+
+    (await findSlider('Drones')).focus();
+    await user.keyboard('{ArrowRight}');
+
+    expect(await within(drones).findByText('Changed')).toBeInTheDocument();
+    expect(screen.getByText('Differs from the project’s drones.json.')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Enemies' })).queryByText('Changed'),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Reset all Drones settings' }));
+
+    expect(within(drones).queryByText('Changed')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled();
+  });
+
+  it('saves to the project only when it is given a way to', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn<SaveContent>(async () => {});
+    renderSidebar();
+
+    expect(screen.queryByRole('button', { name: 'Save to project' })).not.toBeInTheDocument();
+    cleanup();
+
+    renderSidebar({ onSave });
+    (await findSlider('Drones')).focus();
+    await user.keyboard('{ArrowRight}');
+    await user.click(screen.getByRole('button', { name: 'Save to project' }));
+
+    expect(onSave).toHaveBeenCalledWith([
+      expect.objectContaining({
+        kind: 'drones',
+        definition: expect.objectContaining({
+          tuning: { ...DEFAULT_TUNING.drones, count: DEFAULT_TUNING.drones.count + 1 },
+        }),
+      }),
+    ]);
   });
 
   it('is as wide as it is told', () => {

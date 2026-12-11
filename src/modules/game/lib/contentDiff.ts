@@ -1,0 +1,75 @@
+import type {
+  Content,
+  DronesDefinition,
+  EnemyDefinition,
+  PlayerDefinition,
+} from '@/modules/game/lib/content';
+import type { EnemyType } from '@/modules/game/lib/enemies';
+import { sameData } from '@/modules/game/lib/stableJson';
+import type { Tuning } from '@/modules/game/lib/tuning';
+
+/**
+ * What the editor has changed, as content: the definitions with its tuning in them, and which of
+ * them differ from the project's. Export copies those; Save writes them back to their files. So
+ * the values tuned in the editor are the ones that ship.
+ */
+
+/** `content` with `tuning` in it: each definition's own settings (and an enemy's sounds). */
+export function tunedContent(content: Content, tuning: Tuning): Content {
+  return {
+    ...content,
+    player: { ...content.player, tuning: tuning.character },
+    drones: { ...content.drones, tuning: tuning.drones },
+    enemies: content.enemies.map((definition) => ({
+      ...definition,
+      tuning: tuning.enemies[definition.id] ?? definition.tuning,
+      sounds: tuning.enemySounds[definition.id] ?? definition.sounds,
+    })),
+  };
+}
+
+/** A type of enemy whose definition changed. */
+export interface EnemyChange {
+  kind: 'enemies';
+  id: EnemyType;
+  definition: EnemyDefinition;
+}
+
+/** The player's definition, changed. */
+export interface PlayerChange {
+  kind: 'player';
+  definition: PlayerDefinition;
+}
+
+/** The drones' definition, changed. */
+export interface DronesChange {
+  kind: 'drones';
+  definition: DronesDefinition;
+}
+
+/** A definition that differs from the project's, as it is now. */
+export type ContentChange = EnemyChange | PlayerChange | DronesChange;
+
+/**
+ * The definitions in `after` that differ from the same ones in `before` (the project's), in the
+ * order the editor shows them: the player, the drones, then each type of enemy. A type `before`
+ * does not have is left out: the editor only changes what exists.
+ */
+export function contentChanges(before: Content, after: Content): ContentChange[] {
+  const changes: ContentChange[] = [];
+
+  if (!sameData(before.player, after.player)) {
+    changes.push({ kind: 'player', definition: after.player });
+  }
+  if (!sameData(before.drones, after.drones)) {
+    changes.push({ kind: 'drones', definition: after.drones });
+  }
+  for (const definition of after.enemies) {
+    const was = before.enemies.find((each) => each.id === definition.id);
+    if (was && !sameData(was, definition)) {
+      changes.push({ kind: 'enemies', id: definition.id, definition });
+    }
+  }
+
+  return changes;
+}

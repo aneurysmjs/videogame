@@ -7,6 +7,9 @@
     "skipLibCheck": true,
     "strictNullChecks": true,
     "resolveJsonModule": true,
+    // Vite's config loads its own files by their real names (`./config/vite/contentSave.ts`).
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
     "paths": {
       "@/*": ["./src/*"]
     }

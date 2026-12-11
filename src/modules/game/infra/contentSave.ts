@@ -1,0 +1,66 @@
+import { ENEMY_FILES } from '@/modules/game/infra/content';
+import {
+  type ContentAddress,
+  CONTENT_ROUTE,
+  type ContentSave,
+} from '@/modules/game/infra/contentRoute';
+import type { ContentChange } from '@/modules/game/lib/contentDiff';
+
+/**
+ * The editor's two ways out for what it has changed (`contentChanges`): Export, text to paste
+ * anywhere, and Save to project, which sends the changed definitions to the dev server to write
+ * into their files (`config/vite/contentSave.ts`).
+ */
+
+/** Which file a changed definition goes back to. */
+export function changeAddress(change: ContentChange): ContentAddress {
+  return change.kind === 'enemies'
+    ? { kind: 'enemies', name: ENEMY_FILES[change.id] ?? change.id }
+    : { kind: change.kind, name: null };
+}
+
+/** The file a change goes to, from `content/` (`enemies/soldier.json`), for people to read. */
+export function changeFile(change: ContentChange): string {
+  const { kind, name } = changeAddress(change);
+
+  return name === null ? `${kind}.json` : `${kind}/${name}.json`;
+}
+
+/**
+ * The changed definitions as one JSON text, by the file each belongs in (`content/…`): what
+ * Export copies. Works anywhere, the deployed site included.
+ */
+export function exportChanges(changes: readonly ContentChange[]): string {
+  return `${JSON.stringify(
+    Object.fromEntries(changes.map((change) => [changeFile(change), change.definition])),
+    null,
+    2,
+  )}\n`;
+}
+
+/** How a request is sent: `fetch`, or a stand-in in tests. */
+export type Post = (url: string, init: RequestInit) => Promise<Response>;
+
+/**
+ * Save every change to its file through the dev server, all in one request: the server writes
+ * them all or, if it refuses one, none. Throws with what it said when it refuses.
+ */
+export async function saveChanges(
+  changes: readonly ContentChange[],
+  post: Post = (url, init) => fetch(url, init),
+): Promise<void> {
+  const saves: ContentSave[] = changes.map((change) => ({
+    address: changeAddress(change),
+    definition: change.definition,
+  }));
+  const response = await post(CONTENT_ROUTE, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(saves),
+  });
+
+  if (!response.ok) {
+    const { error } = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(`Nothing was saved: ${error ?? response.statusText}`);
+  }
+}

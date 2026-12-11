@@ -5,31 +5,42 @@ import {
   useEffectEvent,
   useEffect,
   useId,
-  useReducer,
   useRef,
   useState,
 } from 'react';
 import { Button } from '@/components/ui/button';
 import { createLatest } from '@/lib/createLatest';
 import { ControlsHint } from '@/modules/game/components/ControlsHint';
-import { DamageFlash } from '@/modules/game/components/DamageFlash';
 import { EditorSidebar } from '@/modules/game/components/EditorSidebar';
 import { EditorToolbar } from '@/modules/game/components/EditorToolbar';
-import { HealthBar } from '@/modules/game/components/HealthBar';
 import { PauseMenu } from '@/modules/game/components/PauseMenu';
-import { Scoreboard } from '@/modules/game/components/Scoreboard';
+import { FinalScore, PlayerHud } from '@/modules/game/components/PlayerHud';
 import { StatsReadout } from '@/modules/game/components/StatsReadout';
 import type { Game } from '@/modules/game/engine/createGame';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
+import { saveChanges } from '@/modules/game/infra/contentSave';
 import { loadEditorWidth, saveEditorWidth } from '@/modules/game/infra/editorWidth.storage';
-import { saveTuning } from '@/modules/game/infra/tuning.storage';
-import { INITIAL_HUD, reportHealth } from '@/modules/game/lib/hud';
+import { clearTuning, saveTuning } from '@/modules/game/infra/tuning.storage';
+import type { ContentChange } from '@/modules/game/lib/contentDiff';
+import { type HudState, INITIAL_HUD, reportHealth } from '@/modules/game/lib/hud';
 import { level } from '@/modules/game/lib/level';
 import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { VITALS } from '@/modules/game/lib/vitals';
 
 type Status = 'loading' | 'running' | 'error';
+
+/**
+ * Save to project: writes the changed definitions into their files through the dev server, then
+ * throws the draft away, since the files now say the same. Only under `pnpm dev`: in a build this
+ * is `undefined` and none of it (the route included) is in the bundle.
+ */
+const saveToProject = import.meta.env.DEV
+  ? async (changes: readonly ContentChange[]) => {
+      await saveChanges(changes);
+      clearTuning();
+    }
+  : undefined;
 
 interface GameViewProps {
   /** The editor's settings as last saved: the game and the editor start from them. */
@@ -61,10 +72,19 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
   const [exited, setExited] = useState(false);
   /** Bumped to throw the game away and start a new one. */
   const [session, setSession] = useState(0);
-  const [enemiesDown, setEnemiesDown] = useState(0);
-  const [hud, onPlayerHealth] = useReducer(reportHealth, INITIAL_HUD);
-  /** What frames cost, for the admin's readout: kept out of state, so nothing here re-renders. */
+  /**
+   * What the game reports as it plays (health, score, what frames cost) is kept out of this
+   * component's state: only what shows it reads it (`PlayerHud`, `StatsReadout`). Health is
+   * reported on every point, a dozen times a second while it comes back, and each report drawing
+   * this view would draw the editor beside it again, and restart what it was doing.
+   */
+  const [hud] = useState(() => createLatest<HudState>(INITIAL_HUD));
+  const [enemiesDown] = useState(() => createLatest(0));
   const [stats] = useState(() => createLatest<GameStats | null>(null));
+  const onPlayerHealth = useCallback(
+    (health: number) => hud.set(reportHealth(hud.get(), health)),
+    [hud],
+  );
 
   // Reads the tuning as it is when the game starts, without restarting it on every change.
   const startGame = useEffectEvent(
@@ -75,7 +95,7 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
       createGame(container, {
         level,
         events: {
-          onEnemiesDown: setEnemiesDown,
+          onEnemiesDown: enemiesDown.set,
           onPlayerHealth,
           // Only the admin sees what frames cost; for everyone else nothing is measured.
           onStats: canEdit ? stats.set : undefined,
@@ -133,6 +153,13 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
     saveTuning(next);
   }, []);
 
+  const resizeEditor = useCallback((width: number) => {
+    setEditorWidth(width);
+    saveEditorWidth(width);
+  }, []);
+
+  const closeEditor = useCallback(() => setEditorOpen(false), []);
+
   const playing = status === 'running' && !exited;
 
   /** A fresh game: health, score and the level start over; the editor's tuning stays. */
@@ -140,7 +167,7 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
     setMenuOpen(false);
     setExited(false);
     setStatus('loading');
-    setEnemiesDown(0);
+    enemiesDown.set(0);
     onPlayerHealth(VITALS.maxHealth);
     setSession((count) => count + 1);
   };
@@ -198,18 +225,7 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
 
         {playing && (
           <>
-            <DamageFlash hits={hud.hits} />
-            <div className="absolute top-4 left-4 flex flex-col items-start gap-2">
-              <HealthBar health={hud.health} />
-              <Scoreboard enemiesDown={enemiesDown} />
-            </div>
-            {hud.health === 0 && (
-              <p className="pointer-events-none absolute inset-0 grid place-items-center">
-                <span className="rounded-lg bg-background/85 px-4 py-2 text-base font-semibold text-foreground shadow-md backdrop-blur">
-                  You’re down. Back in a moment…
-                </span>
-              </p>
-            )}
+            <PlayerHud hud={hud} enemiesDown={enemiesDown} />
             {canEdit && <StatsReadout stats={stats} className="absolute top-4 right-4" />}
             <ControlsHint
               playing={focused}
@@ -224,7 +240,7 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
             <div className="flex flex-col items-center gap-3 rounded-xl bg-background/90 p-6 text-center text-foreground shadow-md backdrop-blur">
               <h2 className="text-lg font-semibold">You left the game</h2>
               <p className="text-sm text-muted-foreground">
-                Enemies down: <span className="font-semibold text-foreground">{enemiesDown}</span>
+                Enemies down: <FinalScore enemiesDown={enemiesDown} />
               </p>
               <Button ref={playAgainRef} onClick={startOver}>
                 Play again
@@ -251,12 +267,10 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
           id={editorId}
           initialTuning={tuning}
           onTuningChange={applyTuning}
+          onSave={saveToProject}
           width={editorWidth}
-          onWidthChange={(width) => {
-            setEditorWidth(width);
-            saveEditorWidth(width);
-          }}
-          onClose={() => setEditorOpen(false)}
+          onWidthChange={resizeEditor}
+          onClose={closeEditor}
           className="shrink-0"
         />
       )}

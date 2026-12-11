@@ -1,6 +1,15 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { BotIcon, DroneIcon, PersonStandingIcon, RotateCcwIcon, XIcon } from 'lucide-react';
-import { type FC, type ReactNode, useEffect, useEffectEvent, useId, useState } from 'react';
+import {
+  type FC,
+  memo,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useState,
+} from 'react';
 import { type Control, useForm, useWatch } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
@@ -13,6 +22,7 @@ import {
 } from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { ContentActions, type SaveContent } from '@/modules/game/components/ContentActions';
 import { EnemySoundsPanel } from '@/modules/game/components/EnemySoundsPanel';
 import { ModelPreview } from '@/modules/game/components/ModelPreview';
 import { ResizeHandle } from '@/modules/game/components/ResizeHandle';
@@ -29,6 +39,7 @@ import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import { tuningSchema } from '@/modules/game/infra/tuning.schema';
 import { rosterOf } from '@/modules/game/lib/content';
+import { contentChanges, tunedContent } from '@/modules/game/lib/contentDiff';
 import { EDITOR_WIDTH } from '@/modules/game/lib/editorWidth';
 import { type EnemyType, spawnPercents } from '@/modules/game/lib/enemies';
 import type { Tuning } from '@/modules/game/lib/tuning';
@@ -45,6 +56,8 @@ interface EditorSidebarProps {
   initialTuning?: Tuning;
   /** Called with every valid change, as the sliders move. */
   onTuningChange: (tuning: Tuning) => void;
+  /** Writes what differs from the project's files into them: given only under `pnpm dev`. */
+  onSave?: SaveContent;
   /** How wide it is, in pixels. */
   width?: number;
   /** Called as its edge is dragged (or moved with the arrow keys) with the new width. */
@@ -57,6 +70,14 @@ type Reset = (path: 'character' | 'drones' | 'enemies' | `enemies.${EnemyType}`)
 
 /** Every type of enemy, in order, by its id: the editor shows what the definitions say. */
 const ENEMY_DEFINITIONS = new Map(CONTENT.enemies.map((definition) => [definition.id, definition]));
+
+/**
+ * The shipped models, found once. Never in a default parameter: that would be a new object on
+ * every render, and a preview given a new model starts again (each hit the player takes draws
+ * the game view, and this, again: the preview flickered and restarted).
+ */
+const PLAYER_MODEL = characterModel(CONTENT.player.model);
+const ENEMY_MODELS = enemyModelsOf(CONTENT.enemies);
 
 /** How a type of enemy is named in the editor: its definition's `label`. */
 function enemyTypeLabel(type: EnemyType): string {
@@ -82,29 +103,39 @@ function atDefaults(values: unknown, defaults: unknown): boolean {
  * another, and an edge to drag to make it wider or narrower. A form like any other
  * (react-hook-form, checked by `tuningSchema`), except that it never submits: every valid change
  * is reported as it happens, so the game changes while you watch.
+ *
+ * Memoized, and given stable props by the game view: what happens in the game (a hit, a robot
+ * down, the HUD) never draws it again, so nothing in it (a model preview, an open list, a drag)
+ * is disturbed by play. Keep its props stable: a callback made in render undoes this.
  */
-export const EditorSidebar: FC<EditorSidebarProps> = ({
+export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
   id,
-  playerModel = characterModel(CONTENT.player.model),
-  enemyModels = enemyModelsOf(CONTENT.enemies),
+  playerModel = PLAYER_MODEL,
+  enemyModels = ENEMY_MODELS,
   soundFiles = SOUND_FILES,
   initialTuning = DEFAULT_TUNING,
   onTuningChange,
+  onSave,
   width = EDITOR_WIDTH.initial,
   onWidthChange = () => {},
   onClose,
   className,
-}) => {
+}) {
   const { control, subscribe, setValue } = useForm<Tuning>({
     resolver: zodResolver(tuningSchema),
     defaultValues: initialTuning,
     mode: 'onChange',
   });
 
+  /** The latest valid settings: what Export and Save take to the project's files. */
+  const [tuning, setTuning] = useState(initialTuning);
+  const changes = useMemo(() => contentChanges(CONTENT, tunedContent(CONTENT, tuning)), [tuning]);
+
   const report = useEffectEvent((values: unknown) => {
     const parsed = tuningSchema.safeParse(values);
 
     if (parsed.success) {
+      setTuning(parsed.data);
       onTuningChange(parsed.data);
     }
   });
@@ -146,13 +177,16 @@ export const EditorSidebar: FC<EditorSidebarProps> = ({
         <div className="flex flex-col gap-1">
           <h2 className="text-base font-semibold">Game settings</h2>
           <p className="text-xs text-muted-foreground">
-            Changes apply at once and are kept for next time.
+            Changes apply at once and are kept in this browser. Only the project’s files ship.
           </p>
         </div>
         <Button variant="ghost" size="icon-sm" aria-label="Close the editor" onClick={onClose}>
           <XIcon />
         </Button>
       </header>
+      <div className="border-b px-4 py-3">
+        <ContentActions changes={changes} onSave={onSave} />
+      </div>
       {/* One section after another, in one scroll: each header stays in view over its settings. */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <GroupSection
@@ -188,7 +222,7 @@ export const EditorSidebar: FC<EditorSidebarProps> = ({
       </div>
     </aside>
   );
-};
+});
 
 /** A reset button with a tooltip that says what it resets; greyed while there is nothing to. */
 const ResetButton: FC<{ label: string; disabled: boolean; onClick: () => void }> = ({
@@ -221,7 +255,7 @@ const Section: FC<{
   title: string;
   description: string;
   icon: ReactNode;
-  /** Already at its defaults: nothing to reset. */
+  /** As the project's files have it: nothing to reset, and not marked Changed. */
   pristine: boolean;
   onReset: () => void;
   children: ReactNode;
@@ -237,6 +271,14 @@ const Section: FC<{
         <h3 id={headingId} className="flex-1 text-sm font-semibold">
           {title}
         </h3>
+        {!pristine && (
+          <span
+            title="Differs from the project’s files"
+            className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary"
+          >
+            Changed
+          </span>
+        )}
         <ResetButton label={`Reset all ${title} settings`} disabled={pristine} onClick={onReset} />
       </header>
       <div className="flex flex-col gap-4 p-4">

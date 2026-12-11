@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev",
-    "build": "vite build",
+    "build": "vite build && node scripts/check-build.mts",
     "preview:hosting": "pnpm build && firebase emulators:start --only hosting",
     "deploy:hosting": "pnpm build && firebase deploy --only hosting",
     "typecheck": "tsc --noEmit && tsc -p scripts",

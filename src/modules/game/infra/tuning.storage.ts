@@ -24,3 +24,12 @@ export function saveTuning(tuning: Tuning): void {
     // Storage full or blocked: the change still applies to this game, it just isn't kept.
   }
 }
+
+/** Throw the draft away: what the project's files say is the tuning again (after Save). */
+export function clearTuning(): void {
+  try {
+    globalThis.localStorage?.removeItem(TUNING_STORAGE_KEY);
+  } catch {
+    // Storage blocked: there was nothing kept to clear.
+  }
+}

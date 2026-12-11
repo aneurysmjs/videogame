@@ -1,0 +1,87 @@
+import { describe, expect, it, vi } from 'vitest';
+import { CONTENT, DEFAULT_TUNING, ENEMY_FILES } from '@/modules/game/infra/content';
+import { readContent } from '@/modules/game/infra/content.schema';
+import {
+  changeFile,
+  exportChanges,
+  type Post,
+  saveChanges,
+} from '@/modules/game/infra/contentSave';
+import { contentChanges, tunedContent } from '@/modules/game/lib/contentDiff';
+import type { Tuning } from '@/modules/game/lib/tuning';
+
+const [FIRST, SECOND] = CONTENT.enemies;
+
+/** The shipped settings with a value changed in the player's, and in the second type's. */
+const TUNING: Tuning = {
+  ...DEFAULT_TUNING,
+  character: { ...DEFAULT_TUNING.character, speed: DEFAULT_TUNING.character.speed + 1 },
+  enemies: {
+    ...DEFAULT_TUNING.enemies,
+    [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], share: 0 },
+  },
+};
+const CHANGES = contentChanges(CONTENT, tunedContent(CONTENT, TUNING));
+
+describe('exporting and saving content', () => {
+  it('knows the file each type of enemy is in', () => {
+    expect(Object.keys(ENEMY_FILES).sort()).toEqual(CONTENT.enemies.map(({ id }) => id).sort());
+    expect(changeFile({ kind: 'enemies', id: FIRST.id, definition: FIRST })).toBe(
+      `enemies/${ENEMY_FILES[FIRST.id]}.json`,
+    );
+  });
+
+  it('exports the definitions that changed, by file, and they read back as the tuned content', () => {
+    const exported = JSON.parse(exportChanges(CHANGES)) as Record<string, unknown>;
+
+    expect(Object.keys(exported)).toEqual([
+      'player.json',
+      `enemies/${ENEMY_FILES[SECOND.id]}.json`,
+    ]);
+    // The files as they would be with the export pasted in: the content the editor plays.
+    const enemies = Object.fromEntries(
+      CONTENT.enemies.map((definition) => {
+        const file = `enemies/${ENEMY_FILES[definition.id]}.json`;
+        return [file, exported[file] ?? definition];
+      }),
+    );
+    expect(
+      readContent({
+        enemies,
+        player: exported['player.json'],
+        drones: CONTENT.drones,
+        sounds: CONTENT.sounds,
+      }),
+    ).toEqual(tunedContent(CONTENT, TUNING));
+  });
+
+  it('exports the defaults as nothing to change', () => {
+    expect(JSON.parse(exportChanges(contentChanges(CONTENT, CONTENT)))).toEqual({});
+  });
+
+  it('saves every change in one request, each with its file', async () => {
+    const post = vi.fn<Post>(async () => new Response('{}'));
+    await saveChanges(CHANGES, post);
+
+    expect(post).toHaveBeenCalledTimes(1);
+    const [url, init] = post.mock.calls[0];
+    expect(url).toBe('/__content');
+    expect(JSON.parse(init.body as string)).toEqual([
+      { address: { kind: 'player', name: null }, definition: CHANGES[0].definition },
+      {
+        address: { kind: 'enemies', name: ENEMY_FILES[SECOND.id] },
+        definition: CHANGES[1].definition,
+      },
+    ]);
+  });
+
+  it('says why the server refused', async () => {
+    const post = vi.fn<Post>(async () =>
+      Response.json({ error: 'Not a valid definition' }, { status: 400 }),
+    );
+
+    await expect(saveChanges(CHANGES, post)).rejects.toThrow(
+      'Nothing was saved: Not a valid definition',
+    );
+  });
+});

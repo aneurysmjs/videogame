@@ -9,7 +9,8 @@ This project uses **pnpm** (pinned via `packageManager` in package.json).
 - `pnpm dev` — start the dev server on port 3000
 - `pnpm build` — production build into `dist/client` (a **client** pass, a **server** pass used only
   at build time, then a prerender of the SPA shell; config/CSS issues often surface only in the
-  server pass)
+  server pass), then `scripts/check-build.mts`, which fails the build if the dev server's
+  `/__content` route (the editor's Save to project) is anywhere in `dist/client`
 - `pnpm preview:hosting` — build, then serve `dist/client` with the Firebase Hosting emulator on
   http://localhost:5000 (use `localhost`, not `127.0.0.1`: only `localhost` is an authorized
   sign-in domain)
@@ -203,6 +204,9 @@ src/modules/game/
     enemySounds.ts # the enemies' sounds the editor gives (on animations, now and then) and
                 #   stepEnemySounds(): which of them play this step, and where
     hash.ts     # chance(): a number in [0, 1) from a few integers, for pure "random" rolls
+    contentDiff.ts # tunedContent (the definitions with the editor's tuning in them) and
+                #   contentChanges: the definitions that differ from the project's
+    stableJson.ts # a definition as its file's text: keys in the file's order, numbers tidied
     fixtures.ts # TEST_TUNING: the numbers rule tests play with, frozen (see Testing)
     budgets.ts  # BUDGETS: what the game's files may cost; overBudget() names what goes over
     stats.ts    # frame times for the admin's readout: recordFrame, frameTimes, GameStats
@@ -247,15 +251,23 @@ src/modules/game/
                    #   model.glb and its animations/ by its folder (a glob, so none is fine)
     soundFiles.ts  # SOUND_FILES: every recording in assets/sounds/ by file name (a glob)
     tuning.schema.ts # zod schema for a Tuning, for the content's types of enemy; parseSavedTuning
-    tuning.storage.ts # loadTuning / saveTuning: the editor's settings in localStorage
+    tuning.storage.ts # loadTuning / saveTuning / clearTuning: the editor's draft in localStorage
+    contentRoute.ts # CONTENT_ROUTE (/__content, dev only), what is sent to it; filesWithRoute
+    contentWrite.ts # contentWrites: what Save writes, and where (pure; the dev server's handler)
+    contentSave.ts # the editor's Export (exportChanges) and Save to project (saveChanges);
+                   #   ENEMY_FILES (in content.ts) says which file each type of enemy is in
     editorWidth.storage.ts # loadEditorWidth / saveEditorWidth: how wide the admin left it
     assetFacts.ts  # readAssetFacts: what each file in assets/ costs, read from disk (Node only:
                    #   the budgets' test and `pnpm assets`, never the bundle)
-  components/   # React: GameView mounts the engine; HealthBar, Scoreboard, DamageFlash,
-                #   ControlsHint are HUD, StatsReadout the admin's; EditorSidebar + TuningPanel (+ ResizeHandle, its
+  components/   # React: GameView mounts the engine; PlayerHud (HealthBar, Scoreboard,
+                #   DamageFlash) and ControlsHint are HUD, StatsReadout the admin's; EditorSidebar + TuningPanel (+ ResizeHandle, its
                 #   draggable edge) are the editor, ModelPreview shows the model in it,
-                #   EditorToolbar opens it and the menu; PauseMenu is the Esc menu
+                #   EditorToolbar opens it and the menu; ContentActions are its Export
+                #   and Save to project; PauseMenu is the Esc menu
 ```
+
+The editor's Save to project has one piece outside `src/`: `config/vite/contentSave.ts`, a Vite
+plugin for the dev server only (see Editor).
 
 - **One boundary.** `GameView` creates the game in a `useEffect` and calls `dispose()` on unmount.
   The engine must never import React, and components never reach into the scene. When the HUD
@@ -802,8 +814,8 @@ src/modules/game/
     speed under the player's, holds over a barricade and at the eye, grip before support, the
     laser's hum under an enemy's shot) are what the tests, and later the import script and the
     editor, call. `infra/content.test.ts` runs them over the shipped files.
-  - **The editor writes what the game reads** (from Phase 2 of the content engine plan): the
-    same shape, the same schema, the same file.
+  - **The editor writes what the game reads**: the same shape, the same schema, the same file
+    (Export and Save to project, see Editor).
 
   `CONTENT` is parsed at load (a bad file stops the game, naming the file and the setting), and
   `createGame(container, { level, content = CONTENT, … })` takes it, so a test page passes its
@@ -860,6 +872,28 @@ src/modules/game/
     change goes to `Game.setTuning` as the slider moves, so you watch the change happen. The
     game keeps running while you edit. `GameView` keeps the latest tuning, so Restart, Play
     again and reopening the sidebar all start with it.
+  - **What ships is the project's files, not the editor's settings.** The settings are a draft,
+    kept in the admin's browser (see Saved tuning); what differs from the files is shown, and
+    taken to them, at the top of the sidebar (`ContentActions`):
+    - a line says which files differ (`contentChanges(CONTENT, tunedContent(CONTENT, tuning))`),
+      and each section that differs is marked **Changed** in its header. Every reset goes back
+      to the project's values (`DEFAULT_TUNING` is the files), so a reset clears its mark;
+    - **Export** copies the changed definitions as one JSON text, by file
+      (`{ "enemies/runner.json": { … } }`, `exportChanges`). It works anywhere, the deployed
+      site included: paste each into its file;
+    - **Save to project**, only under `pnpm dev` (`GameView` passes `onSave` behind
+      `import.meta.env.DEV`), sends them all in one `POST /__content` to the dev server's
+      `contentSave` plugin (`config/vite/contentSave.ts`, `apply: 'serve'`). Everything it
+      decides is `contentWrites` (`infra/contentWrite.ts`, pure, tested): every definition
+      checked by its kind's schema, a path only inside `content/` (an enemy by its file's name,
+      lowercase letters, digits and dashes), all written or none. The text keeps the file's
+      key order and tidies a slider's float noise (`stableJson`), so moving one slider and
+      saving shows one changed number in one file in `git diff`, and a file saved unchanged
+      is written back byte for byte. Then the draft is cleared (`clearTuning`), and Vite
+      reloads the page on the changed file, with the new values as the project's.
+    - The build has no trace of it: the plugin is not in it, and `scripts/check-build.mts`
+      (run by `pnpm build`) fails if `/__content` is in any built file. The button's label is
+      left in the bundle, never rendered without `onSave`.
   - **A new group of settings is a new section**: a group in `Tuning` with its `TUNING_FIELDS`
     rows (see Tuning), and a `GroupSection` in the sidebar (title, line, icon).
   - **One Enemies section for every type** (`EnemiesSection`), however many there are: a
@@ -883,8 +917,9 @@ src/modules/game/
     model's file and of every file in its `animations/`, each called by its file's name
     (`clipLabel` names them). It draws only while on screen (`IntersectionObserver`), and
     `dispose()` releases it all, the GL context included, when the sidebar closes.
-- **Saved tuning**: the editor's settings survive a reload in localStorage (`game-tuning`,
-  `infra/tuning.storage.ts`). The `/` route (`ssr: false`) loads them (`loadTuning`) and `Home`
+- **Saved tuning**: the editor's settings are the admin's **draft**: they survive a reload in
+  localStorage (`game-tuning`, `infra/tuning.storage.ts`) and are never shipped (see Editor:
+  Export and Save to project take them to the files; saving clears the draft). The `/` route (`ssr: false`) loads them (`loadTuning`) and `Home`
   passes them to the admin's `GameView` as `savedTuning`; every change is saved as it is applied (`saveTuning`, a
   cheap synchronous write). They are read with `parseSavedTuning`, **setting by setting**: a
   missing, out-of-range or unknown value falls back to its default alone, so old saved settings
@@ -897,6 +932,17 @@ src/modules/game/
   `GameEvents` callbacks passed to `createGame` (`onEnemiesDown(total)` feeds the Scoreboard,
   `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`). When the HUD needs more
   game state, add a callback there; React never touches three.js objects.
+  - **What the game reports never goes into `GameView`'s state.** Each report goes into a
+    `createLatest` store (`src/lib/createLatest.ts`) that `GameView` holds, and only the
+    component that shows it reads it (`useLatest`, `src/hooks/useLatest.ts`): `PlayerHud`, the
+    final score, `StatsReadout`. Health is reported on every point, a dozen times a second while
+    it comes back. In `GameView`'s state, each report drew the whole view again, the editor
+    with it, and a model preview given a new object restarted on every hit.
+  - **The editor is shielded from play**: `EditorSidebar` is `memo`ized, and every prop
+    `GameView` gives it is stable (`useCallback`, module constants; its default models are
+    found once, `PLAYER_MODEL`, `ENEMY_MODELS`, never in a default parameter, which is a new
+    object each render). A new prop made in render undoes this. `GameView.test.tsx` counts the
+    editor's draws through hits, healing, a robot down and the game's focus, and fails on one.
 - **The admin's performance readout** (`components/StatsReadout.tsx`, top right): frame time over
   the last second (average and worst), the loop's own work in it, steps per frame, draw calls,
   triangles, geometries and textures (`renderer.info`), pieces alive and model bytes fetched.

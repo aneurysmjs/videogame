@@ -1,0 +1,155 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  CONTENT_DIR,
+  contentPath,
+  contentWrite,
+  contentWrites,
+} from '@/modules/game/infra/contentWrite';
+
+/** Every shipped content file, its address and its text as it is on disk. */
+const FILES = [
+  ...readdirSync(`${CONTENT_DIR}/enemies`)
+    .filter((file) => file.endsWith('.json'))
+    .map((file) => ({ kind: 'enemies', name: file.replace(/\.json$/, '') })),
+  { kind: 'player', name: null },
+  { kind: 'drones', name: null },
+  { kind: 'sounds', name: null },
+].map((address) => {
+  const path = contentPath(address);
+  if (path === null) {
+    throw new Error(`No content file for ${JSON.stringify(address)}`);
+  }
+  return { address, path, text: readFileSync(path, 'utf8') };
+});
+
+const [SOLDIER] = FILES;
+const [PLAYER] = FILES.filter(({ address }) => address.kind === 'player');
+
+describe('contentWrite', () => {
+  it('writes each shipped file, saved as it is, back byte for byte', () => {
+    for (const { address, path, text } of FILES) {
+      expect(contentWrite({ address, body: JSON.parse(text), current: text })).toEqual({
+        ok: true,
+        path,
+        text,
+      });
+    }
+  });
+
+  it('changes one line for one value changed', () => {
+    const body = JSON.parse(SOLDIER.text);
+    body.tuning.boltSpeed += 1;
+    const written = contentWrite({ address: SOLDIER.address, body, current: SOLDIER.text });
+
+    if (!written.ok) {
+      throw new Error(written.error);
+    }
+    const before = SOLDIER.text.split('\n');
+    const changed = written.text.split('\n').filter((line, at) => line !== before[at]);
+
+    expect(changed).toEqual([`    "boltSpeed": ${body.tuning.boltSpeed},`]);
+  });
+
+  it('keeps the file’s order whatever order the keys were sent in', () => {
+    const body = Object.fromEntries(Object.entries(JSON.parse(SOLDIER.text)).reverse());
+
+    expect(contentWrite({ address: SOLDIER.address, body, current: SOLDIER.text })).toMatchObject({
+      text: SOLDIER.text,
+    });
+  });
+
+  it('refuses a body the schema refuses, saying what is wrong', () => {
+    const body = { ...JSON.parse(SOLDIER.text), tuning: { boltSpeed: 'fast' } };
+    const written = contentWrite({ address: SOLDIER.address, body, current: SOLDIER.text });
+
+    expect(written).toMatchObject({ ok: false, status: 400 });
+    expect(!written.ok && written.error).toMatch(/tuning/);
+  });
+
+  it('refuses a key no definition has', () => {
+    const body = { ...JSON.parse(SOLDIER.text), extra: 1 };
+
+    expect(contentWrite({ address: SOLDIER.address, body, current: SOLDIER.text })).toMatchObject({
+      ok: false,
+      status: 400,
+    });
+  });
+
+  it('writes nothing outside content/: no unknown kind, no name that leaves its folder', () => {
+    for (const address of [
+      { kind: 'level', name: null },
+      { kind: 'toString', name: null },
+      { kind: 'enemies', name: null },
+      { kind: 'enemies', name: '..' },
+      { kind: 'enemies', name: '../../../../package' },
+      { kind: 'enemies', name: '.hidden' },
+      { kind: 'enemies', name: 'Soldier' },
+      { kind: 'player', name: 'soldier' },
+    ]) {
+      expect(contentPath(address)).toBeNull();
+      expect(contentWrite({ address, body: {}, current: null })).toMatchObject({
+        ok: false,
+        status: 404,
+      });
+    }
+  });
+
+  it('writes a new type of enemy to a file of its own, in the schema’s order', () => {
+    const body = { ...JSON.parse(SOLDIER.text), id: 'brute', order: 3 };
+    const written = contentWrite({
+      address: { kind: 'enemies', name: 'brute' },
+      body,
+      current: null,
+    });
+
+    expect(written).toMatchObject({ ok: true, path: `${CONTENT_DIR}/enemies/brute.json` });
+    expect(written.ok && JSON.parse(written.text)).toEqual(body);
+  });
+});
+
+describe('contentWrites', () => {
+  /** The shipped files, as the server reads them. */
+  const read = (path: string) => FILES.find((file) => file.path === path)?.text ?? null;
+
+  it('writes every file sent, once each is valid', () => {
+    const soldier = JSON.parse(SOLDIER.text);
+    soldier.tuning.boltSpeed += 1;
+    const written = contentWrites({
+      body: [
+        { address: SOLDIER.address, definition: soldier },
+        { address: PLAYER.address, definition: JSON.parse(PLAYER.text) },
+      ],
+      read,
+    });
+
+    expect(written.ok && written.files.map(({ path }) => path)).toEqual([
+      SOLDIER.path,
+      PLAYER.path,
+    ]);
+    expect(written.ok && written.files[1].text).toBe(PLAYER.text);
+  });
+
+  it('writes none when one is refused', () => {
+    expect(
+      contentWrites({
+        body: [
+          { address: PLAYER.address, definition: JSON.parse(PLAYER.text) },
+          { address: SOLDIER.address, definition: { id: 'nope' } },
+        ],
+        read,
+      }),
+    ).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it('refuses what is not a list of saves, and a file saved twice', () => {
+    const save = { address: PLAYER.address, definition: JSON.parse(PLAYER.text) };
+
+    for (const body of [null, {}, [], [{ address: 'player.json', definition: {} }], [save, save]]) {
+      expect(contentWrites({ body, read })).toMatchObject({
+        ok: false,
+        status: 400,
+      });
+    }
+  });
+});
