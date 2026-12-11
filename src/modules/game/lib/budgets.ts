@@ -1,0 +1,96 @@
+/**
+ * What the game's files may cost, and the check that says which go over. Every new player
+ * downloads all of `assets/` (the files are hashed and cached for a year, so a returning one
+ * downloads nothing), and Firebase's free plan serves 360 MB a day: at 12 MB, 30 first visits.
+ *
+ * `infra/assetFacts.ts` reads the files on disk; `infra/assetFacts.test.ts` fails the suite on
+ * any problem `overBudget` finds, and `pnpm assets` prints the same report.
+ *
+ * Imports nothing, so a Node script can import it as it is.
+ */
+
+/** Megabytes as Firebase counts them: 1,000,000 bytes. */
+export const MB = 1_000_000;
+
+/** What a file under `assets/` is, from where it is (`assetKind` in `infra/assetFacts.ts`). */
+export type AssetKind = 'player' | 'enemy' | 'clip' | 'sound';
+
+/** What a file costs: its size, and for a model, its triangles and its largest texture's side. */
+export interface AssetFacts {
+  /** From `assets/`, as `characters/player/model.glb`. */
+  path: string;
+  kind: AssetKind;
+  bytes: number;
+  /** 0 for a file with no mesh. */
+  triangles: number;
+  /** In pixels; 0 for a file with no texture. */
+  textureSide: number;
+}
+
+type Models = 'player' | 'enemy';
+
+export interface Budgets {
+  /** Every file in `assets/` together, in bytes: what a new player downloads besides the code. */
+  content: number;
+  /** One model of each kind, in bytes. A clip or a sound has no limit of its own. */
+  bytes: Record<Models, number>;
+  triangles: Record<Models, number>;
+  /** A texture's longest side, in pixels. */
+  textureSide: Record<Models, number>;
+}
+
+export const BUDGETS: Budgets = {
+  // About 11.5 MB today. The code (about 1.6 MB) comes on top.
+  content: 12 * MB,
+  // The largest model today is 4.35 MB. This stops any growing past it; once the models are
+  // shrunk (phase 3 of the content engine plan), the aim is 3.5 MB.
+  bytes: { player: 4.5 * MB, enemy: 4.5 * MB },
+  triangles: { player: 30_000, enemy: 15_000 },
+  textureSide: { player: 2048, enemy: 2048 },
+};
+
+function megabytes(bytes: number): string {
+  return `${(bytes / MB).toFixed(2)} MB`;
+}
+
+/** How a message names each kind of model. */
+const MODEL_NAMES: Record<Models, string> = { player: 'the player', enemy: 'an enemy' };
+
+function isModel(kind: AssetKind): kind is Models {
+  return kind === 'player' || kind === 'enemy';
+}
+
+/** Every budget the files go over, one line each, saying by how much. Empty when all is well. */
+export function overBudget(assets: readonly AssetFacts[], budgets: Budgets = BUDGETS): string[] {
+  const problems: string[] = [];
+
+  for (const { path, kind, bytes, triangles, textureSide } of assets) {
+    if (!isModel(kind)) {
+      continue;
+    }
+    if (bytes > budgets.bytes[kind]) {
+      problems.push(
+        `${path}: ${megabytes(bytes)}, over the ${megabytes(budgets.bytes[kind])} for ${MODEL_NAMES[kind]}`,
+      );
+    }
+    if (triangles > budgets.triangles[kind]) {
+      problems.push(
+        `${path}: ${triangles} triangles, over the ${budgets.triangles[kind]} for ${MODEL_NAMES[kind]}`,
+      );
+    }
+    if (textureSide > budgets.textureSide[kind]) {
+      problems.push(
+        `${path}: a ${textureSide} px texture, over the ${budgets.textureSide[kind]} px for ${MODEL_NAMES[kind]}`,
+      );
+    }
+  }
+
+  const total = assets.reduce((sum, asset) => sum + asset.bytes, 0);
+  if (total > budgets.content) {
+    problems.push(
+      `assets/: ${megabytes(total)} in all, over the ${megabytes(budgets.content)} a new player should download`,
+    );
+  }
+
+  return problems;
+}

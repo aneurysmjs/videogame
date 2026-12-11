@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react';
 import { Button } from '@/components/ui/button';
+import { createLatest } from '@/lib/createLatest';
 import { ControlsHint } from '@/modules/game/components/ControlsHint';
 import { DamageFlash } from '@/modules/game/components/DamageFlash';
 import { EditorSidebar } from '@/modules/game/components/EditorSidebar';
@@ -17,11 +18,13 @@ import { EditorToolbar } from '@/modules/game/components/EditorToolbar';
 import { HealthBar } from '@/modules/game/components/HealthBar';
 import { PauseMenu } from '@/modules/game/components/PauseMenu';
 import { Scoreboard } from '@/modules/game/components/Scoreboard';
+import { StatsReadout } from '@/modules/game/components/StatsReadout';
 import type { Game } from '@/modules/game/engine/createGame';
 import { loadEditorWidth, saveEditorWidth } from '@/modules/game/infra/editorWidth.storage';
 import { saveTuning } from '@/modules/game/infra/tuning.storage';
 import { INITIAL_HUD, reportHealth } from '@/modules/game/lib/hud';
 import { level } from '@/modules/game/lib/level';
+import type { GameStats } from '@/modules/game/lib/stats';
 import { DEFAULT_TUNING, type Tuning } from '@/modules/game/lib/tuning';
 import { VITALS } from '@/modules/game/lib/vitals';
 
@@ -59,6 +62,8 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
   const [session, setSession] = useState(0);
   const [enemiesDown, setEnemiesDown] = useState(0);
   const [hud, onPlayerHealth] = useReducer(reportHealth, INITIAL_HUD);
+  /** What frames cost, for the admin's readout: kept out of state, so nothing here re-renders. */
+  const [stats] = useState(() => createLatest<GameStats | null>(null));
 
   // Reads the tuning as it is when the game starts, without restarting it on every change.
   const startGame = useEffectEvent(
@@ -68,7 +73,12 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
     ) =>
       createGame(container, {
         level,
-        events: { onEnemiesDown: setEnemiesDown, onPlayerHealth },
+        events: {
+          onEnemiesDown: setEnemiesDown,
+          onPlayerHealth,
+          // Only the admin sees what frames cost; for everyone else nothing is measured.
+          onStats: canEdit ? stats.set : undefined,
+        },
         tuning,
       }),
   );
@@ -199,6 +209,7 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
                 </span>
               </p>
             )}
+            {canEdit && <StatsReadout stats={stats} className="absolute top-4 right-4" />}
             <ControlsHint
               playing={focused}
               onPlay={() => containerRef.current?.focus()}

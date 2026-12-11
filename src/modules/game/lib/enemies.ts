@@ -406,11 +406,7 @@ export function boltLifetime(tuning: EnemyTuning): number {
  * Where enemies in `level` live: the walkable grid, with a little room to spare round their
  * bodies, how each type is tuned, and the seed their types are rolled from.
  */
-export function createEnemyWorld(
-  level: Level,
-  tuning: EnemyTunings = ENEMY_TUNINGS,
-  seed = 0,
-): EnemyWorld {
+export function createEnemyWorld(level: Level, tuning: EnemyTunings, seed = 0): EnemyWorld {
   return {
     level,
     grid: createNavGrid(level, { radius: ENEMY.width / 2 + 0.1, height: ENEMY.height }),
@@ -596,11 +592,7 @@ export function chestOf(position: Vec3): Vec3 {
  */
 export function seesPlayer(
   enemy: Enemy,
-  {
-    player,
-    level,
-    sightRange = ENEMY_TUNING.sightRange,
-  }: { player: PlayerView; level: Level; sightRange?: number },
+  { player, level, sightRange }: { player: PlayerView; level: Level; sightRange: number },
 ): boolean {
   if (!player.alive) {
     return false;

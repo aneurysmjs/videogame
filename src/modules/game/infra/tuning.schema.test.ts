@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseSavedTuning, tuningSchema } from '@/modules/game/infra/tuning.schema';
 import { ENEMY_TYPES } from '@/modules/game/lib/enemies';
+import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import {
   DEFAULT_TUNING,
   formatSetting,
@@ -11,6 +12,10 @@ import {
 describe('tuningSchema', () => {
   it('accepts the defaults', () => {
     expect(tuningSchema.parse(DEFAULT_TUNING)).toEqual(DEFAULT_TUNING);
+  });
+
+  it("accepts the tests' frozen tuning: rule tests play with settings the game could have", () => {
+    expect(tuningSchema.parse(TEST_TUNING)).toEqual(TEST_TUNING);
   });
 
   it('has a slider for every setting, each default inside its range and on its step', () => {

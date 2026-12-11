@@ -179,14 +179,14 @@ The light over their heads is their mood, as the robots' eye was: yellow on patr
 searching, red fighting, flaring white as they wind up a shot. The laser cuts the model in the
 pose it is in, and the pieces keep its textures.
 
-## An animation from another file: `scripts/take-animation.mjs`
+## An animation from another file: `scripts/take-animation.mts`
 
 A clip you already have, in an earlier export of the character or in an "All Added" file, can
 be given to the character as it is now, without going back to Meshy:
 
 ```sh
-node scripts/take-animation.mjs old-player.glb                    # lists the file's animations
-node scripts/take-animation.mjs old-player.glb Dead player death  # → player/animations/death.glb
+node scripts/take-animation.mts old-player.glb                    # lists the file's animations
+node scripts/take-animation.mts old-player.glb Dead player death  # → player/animations/death.glb
 ```
 
 The last two words are whose it is and what it plays (a name from the table above, or any other
@@ -215,7 +215,7 @@ git show 07f95f2:src/modules/game/assets/characters/player.glb > /tmp/old-player
 ## Keep the files small: `pnpm characters`
 
 Every player downloads these files, and Firebase's free plan allows 360 MB a day. Run
-`pnpm characters` (`scripts/pack-characters.mjs`) after adding or replacing a file. It rewrites
+`pnpm characters` (`scripts/pack-characters.mts`) after adding or replacing a file. It rewrites
 each file where it is:
 
 - **Every file in `animations/`** is cut down to its clip. Meshy puts the whole character in
@@ -231,6 +231,10 @@ replaced: keep a copy somewhere else if you want one (Meshy keeps them too).
 
 `pnpm test:unit run` fails while a file in `animations/` still has a mesh in it, and names the
 file: one put here and forgotten is not deployed by mistake.
+
+It also fails when a model goes over its budget (size, triangles, texture side) or all of
+`assets/` goes over what a new player should download (`src/modules/game/lib/budgets.ts`).
+`pnpm assets` shows what each file costs against those budgets.
 
 A heavy mesh can also be **quantized**, its numbers stored in 16 bits or fewer
 (`KHR_mesh_quantization`, read by three.js as it is). The script does not do it; an earlier

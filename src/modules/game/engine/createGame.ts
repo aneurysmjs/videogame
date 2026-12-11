@@ -105,6 +105,13 @@ import {
   stepShooting,
 } from '@/modules/game/lib/shooting';
 import { hear, hearFrom, hum, type Listener } from '@/modules/game/lib/sound';
+import {
+  type FrameSample,
+  frameTimes,
+  type GameStats,
+  recordFrame,
+  STATS,
+} from '@/modules/game/lib/stats';
 import { DEFAULT_TUNING, type Tuning } from '@/modules/game/lib/tuning';
 import { add, rotate, ZERO } from '@/modules/game/lib/vec3';
 import {
@@ -181,6 +188,19 @@ export interface GameEvents {
   onEnemiesDown?(total: number): void;
   /** The player's health changed (whole points, 0 = down; `VITALS.maxHealth` is full). */
   onPlayerHealth?(health: number): void;
+  /**
+   * What frames cost, every `STATS.every` seconds (the admin's readout). Without it, nothing is
+   * measured.
+   */
+  onStats?(stats: GameStats): void;
+}
+
+/** Bytes of models (.glb) the page has fetched, from the browser's own record of what it loaded. */
+function modelBytesLoaded(): number {
+  return performance
+    .getEntriesByType('resource')
+    .filter((entry) => new URL(entry.name, location.href).pathname.endsWith('.glb'))
+    .reduce((sum, entry) => sum + (entry as PerformanceResourceTiming).decodedBodySize, 0);
 }
 
 /**
@@ -534,8 +554,50 @@ export function createGame(
   let accumulator = 0;
   /** Set on the step the player comes back, so the camera cuts to the spawn instead of gliding. */
   let respawned = false;
+  /** The last second of frames, when the page wants stats (`events.onStats`). */
+  let frames: FrameSample[] = [];
+  let lastFrameAt: number | null = null;
+  let nextReport = 0;
+
+  /** Record a frame drawn at `timestamp` (ms) after `steps` steps, and report every so often. */
+  function measure({
+    timestamp,
+    started,
+    steps,
+  }: {
+    timestamp: number;
+    started: number;
+    steps: number;
+  }) {
+    if (!events.onStats) {
+      return;
+    }
+
+    const at = timestamp / 1000;
+    if (lastFrameAt !== null) {
+      const work = (performance.now() - started) / 1000;
+      frames = recordFrame(frames, { at, interval: at - lastFrameAt, work, steps });
+    }
+    lastFrameAt = at;
+
+    if (at >= nextReport) {
+      nextReport = at + STATS.every;
+      const { render, memory } = renderer.info;
+      events.onStats({
+        frames: frameTimes(frames),
+        drawCalls: render.calls,
+        triangles: render.triangles,
+        geometries: memory.geometries,
+        textures: memory.textures,
+        pieces: fragments.bodies.length,
+        modelBytes: modelBytesLoaded(),
+      });
+    }
+  }
 
   renderer.setAnimationLoop((timestamp) => {
+    const started = performance.now();
+    let steps = 0;
     timer.update(timestamp);
     // Paused, no time passes: nothing steps, and nothing is saved up to step on resuming.
     const frameTime = paused ? 0 : Math.min(timer.getDelta(), MAX_FRAME_TIME);
@@ -769,6 +831,7 @@ export function createGame(
       }
 
       accumulator -= STEP;
+      steps += 1;
     }
 
     mouse.tick(frameTime);
@@ -819,6 +882,7 @@ export function createGame(
     // it, and still coming up in the first moments.
     laserView.sync(shownBeam && { ...shownBeam, origin: characterView.muzzle() }, frameTime);
     renderer.render(scene, camera);
+    measure({ timestamp, started, steps });
   });
 
   return {

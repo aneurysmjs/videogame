@@ -275,7 +275,7 @@ function someoneElseFired(drones: readonly Drone[], index: number, volleyGap: nu
 }
 
 /** `tuning.count` drones, each at its place round `owner` (their feet), ready to fire. */
-export function createDrones(owner: Vec3, facing = 0, tuning: DroneTuning = DRONE_TUNING): Drone[] {
+export function createDrones(owner: Vec3, facing: number, tuning: DroneTuning): Drone[] {
   const alive: DroneOwner = { position: owner, facing, alive: true };
 
   return Array.from({ length: tuning.count }, (_, id) => {
@@ -333,13 +333,13 @@ export function stepDrones(
     targets,
     level,
     dt,
-    tuning = DRONE_TUNING,
+    tuning,
   }: {
     owner: DroneOwner;
     targets: readonly Target[];
     level: Colliders;
     dt: number;
-    tuning?: DroneTuning;
+    tuning: DroneTuning;
   },
 ): { drones: Drone[]; shots: Shot[] } {
   const next: Drone[] = [...drones];

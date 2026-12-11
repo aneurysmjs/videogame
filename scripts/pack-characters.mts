@@ -13,12 +13,12 @@
 // like. A test (src/modules/game/infra/characterModels.test.ts) fails while an animation still
 // has a mesh in it, so a file as it was downloaded is never deployed by mistake.
 //
-// Another folder of characters can be given, to try it out: node scripts/pack-characters.mjs <dir>
+// Another folder of characters can be given, to try it out: node scripts/pack-characters.mts <dir>
 
 import { existsSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Logger, NodeIO } from '@gltf-transform/core';
+import { type Document, Logger, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { prune, textureCompress } from '@gltf-transform/functions';
 import sharp from 'sharp';
@@ -35,7 +35,7 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 const quiet = new Logger(Logger.Verbosity.WARN);
 
 /** Read a .glb, saying only what is wrong with it. */
-async function read(path) {
+async function read(path: string): Promise<Document> {
   const document = await io.read(path);
   document.setLogger(quiet);
 
@@ -43,7 +43,7 @@ async function read(path) {
 }
 
 /** Write a .glb in place of `path`, whole or not at all. */
-async function write(path, document) {
+async function write(path: string, document: Document): Promise<void> {
   const draft = `${path}.packing`;
   writeFileSync(draft, await io.writeBinary(document));
   renameSync(draft, path);
@@ -54,7 +54,7 @@ async function write(path, document) {
  * stay (plain nodes now), with their names: a clip moves a model's bones by name. `false` for a
  * file that is already only that.
  */
-async function stripAnimation(path) {
+async function stripAnimation(path: string): Promise<boolean> {
   const document = await read(path);
   const root = document.getRoot();
   const extra = [
@@ -83,7 +83,7 @@ async function stripAnimation(path) {
 }
 
 /** Make a model's textures WebP, 2K at most. `false` for one whose textures already are. */
-async function shrinkModel(path) {
+async function shrinkModel(path: string): Promise<boolean> {
   const document = await read(path);
   const heavy = document
     .getRoot()
@@ -112,7 +112,7 @@ async function shrinkModel(path) {
 }
 
 /** What is wrong with an animation's file that the game would not say, if anything. */
-async function animationNote(path) {
+async function animationNote(path: string): Promise<string | null> {
   const clips = (await read(path)).getRoot().listAnimations();
 
   if (clips.length === 0) {
@@ -122,7 +122,7 @@ async function animationNote(path) {
   return clips.length > 1 ? `has ${clips.length} animations: only the first is played` : null;
 }
 
-const size = (path) => {
+const size = (path: string): string => {
   const bytes = statSync(path).size;
 
   return bytes >= 1e6
@@ -131,7 +131,7 @@ const size = (path) => {
 };
 
 /** Run `change` on the file at `path` and say what it did. `false` if it failed. */
-async function pack(path, change) {
+async function pack(path: string, change: (path: string) => Promise<boolean>): Promise<boolean> {
   const name = relative(ROOT, path);
   const before = size(path);
 

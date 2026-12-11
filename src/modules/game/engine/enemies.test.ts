@@ -7,13 +7,15 @@ import {
   chestOf,
   createEnemies,
   createEnemyWorld,
-  ENEMY_TUNING,
   ENEMY_TYPES,
   type Enemy,
   everyType,
 } from '@/modules/game/lib/enemies';
+import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { aimWeapon, HOLDS, muzzleOf } from '@/modules/game/lib/weapon';
+
+const SOLDIER = TEST_TUNING.enemies.enemyType1;
 
 /** A box 1.6 tall, skinned to one bone, with a walk and a death: a stand-in for the .glb. */
 function boxModel() {
@@ -76,7 +78,7 @@ function draw(
       step: 1 / 60,
       frameTime: 1 / 60,
       camera,
-      tuning: everyType(ENEMY_TUNING),
+      tuning: everyType(SOLDIER),
       player,
     });
   }
@@ -96,7 +98,7 @@ function oneEnemy(): Enemy {
     { x: 6, y: 0, z: 3 },
   ];
   const level = { halfExtent: 10, spawn: { x: 0, y: 0, z: 0 }, blocks: [], enemies: [{ patrol }] };
-  const [enemy] = createEnemies(createEnemyWorld(level, everyType(ENEMY_TUNING)));
+  const [enemy] = createEnemies(createEnemyWorld(level, everyType(SOLDIER)));
   return { ...enemy, type: 'enemyType1', age: 10 };
 }
 
@@ -246,7 +248,7 @@ describe('createEnemyView', () => {
     const box = part.mesh.geometry.boundingBox?.clone().applyMatrix4(part.mesh.matrixWorld);
     // Where the enemy stands, as tall as the tuning draws it.
     expect(box?.min.y).toBeCloseTo(0, 1);
-    expect(box?.max.y).toBeCloseTo(ENEMY_TUNING.height, 1);
+    expect(box?.max.y).toBeCloseTo(SOLDIER.height, 1);
     expect(((box?.min.x ?? 0) + (box?.max.x ?? 0)) / 2).toBeCloseTo(2, 1);
     view.dispose();
   });
@@ -293,7 +295,7 @@ describe('createEnemyView', () => {
     expect(root().scale.y).toBe(1);
     expect(material.opacity).toBe(1);
 
-    draw(view, [{ ...enemy, downFor: ENEMY_TUNING.respawnDelay - 0.3, health: 0 }]);
+    draw(view, [{ ...enemy, downFor: SOLDIER.respawnDelay - 0.3, health: 0 }]);
     expect(material.opacity).toBeGreaterThan(0);
     expect(material.opacity).toBeLessThan(1);
     view.dispose();

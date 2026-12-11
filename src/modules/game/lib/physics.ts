@@ -1,4 +1,3 @@
-import { CHARACTER_TUNING } from '@/modules/game/lib/character';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 
 /**
@@ -97,12 +96,7 @@ function clamp(value: number, min: number, max: number): number {
  */
 export function stepPlayer(
   state: PlayerState,
-  {
-    input,
-    level,
-    dt,
-    speed = CHARACTER_TUNING.speed,
-  }: { input: MoveInput; level: Colliders; dt: number; speed?: number },
+  { input, level, dt, speed }: { input: MoveInput; level: Colliders; dt: number; speed: number },
 ): PlayerState {
   const position = { ...state.position };
   const velocity = { ...state.velocity };

@@ -5,8 +5,6 @@ import {
   createEnemies,
   createEnemyWorld,
   ENEMY,
-  ENEMY_TUNING,
-  ENEMY_TUNINGS,
   ENEMY_TYPES,
   type Enemy,
   type EnemyShot,
@@ -26,6 +24,7 @@ import {
   spawnPercents,
   stepEnemies,
 } from '@/modules/game/lib/enemies';
+import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import type { Block, Level, Vec3 } from '@/modules/game/lib/level';
 import { wrapAngle } from '@/modules/game/lib/orbit';
 import { overlaps, playerBox } from '@/modules/game/lib/physics';
@@ -33,6 +32,10 @@ import { clearLine } from '@/modules/game/lib/ray';
 import { EMPTY_FLIGHT, launch, type Shot, stepFlight } from '@/modules/game/lib/shooting';
 import { leadAim } from '@/modules/game/lib/tactics';
 import { aimWeapon, HOLDS, muzzleOf } from '@/modules/game/lib/weapon';
+
+/** Every type's numbers, frozen (`lib/fixtures.ts`): retuning the game changes no test here. */
+const TUNINGS = TEST_TUNING.enemies;
+const SOLDIER = TUNINGS.enemyType1;
 
 const DT = 1 / 60;
 
@@ -63,7 +66,7 @@ function world(blocks: Block[] = [], patrols: Vec3[][] = [[at(0, 0), at(10, 0)]]
     enemies: patrols.map((patrol) => ({ patrol })),
   };
   // Every type tuned as the first: which type each enemy rolls changes nothing here.
-  return createEnemyWorld(level, everyType(ENEMY_TUNING));
+  return createEnemyWorld(level, everyType(SOLDIER));
 }
 
 const open = world();
@@ -183,7 +186,7 @@ function skirmish({
 }
 
 function down(enemies: Enemy[]): Enemy[] {
-  const hits = Array.from({ length: ENEMY_TUNING.maxHealth }, () => 0);
+  const hits = Array.from({ length: SOLDIER.maxHealth }, () => 0);
   return hitEnemies(enemies, hits, at(0, 0)).enemies;
 }
 
@@ -195,7 +198,7 @@ describe('createEnemies', () => {
 
     expect(enemy).toMatchObject({
       id: 0,
-      health: ENEMY_TUNING.maxHealth,
+      health: SOLDIER.maxHealth,
       mood: 'patrol',
       downFor: null,
     });
@@ -208,12 +211,12 @@ describe('patrolling', () => {
   it('walks toward the next point at patrol speed', () => {
     const [enemy] = run(start(), { steps: 60 }).enemies;
 
-    expect(enemy.position.x).toBeCloseTo(ENEMY_TUNING.patrolSpeed);
+    expect(enemy.position.x).toBeCloseTo(SOLDIER.patrolSpeed);
     expect(enemy.position.z).toBeCloseTo(0);
   });
 
   it('pauses at each point, then walks back', () => {
-    const toFarEnd = Math.ceil(10 / ENEMY_TUNING.patrolSpeed / DT);
+    const toFarEnd = Math.ceil(10 / SOLDIER.patrolSpeed / DT);
     const [arrived] = run(start(), { steps: toFarEnd }).enemies;
 
     expect(arrived.position.x).toBe(10);
@@ -228,7 +231,7 @@ describe('patrolling', () => {
   });
 
   it('looks round at each patrol point: the way it will go next, then to either side', () => {
-    const toFarEnd = Math.ceil(10 / ENEMY_TUNING.patrolSpeed / DT);
+    const toFarEnd = Math.ceil(10 / SOLDIER.patrolSpeed / DT);
     let enemies = run(start(), { steps: toFarEnd }).enemies;
     const looks: number[] = [];
 
@@ -337,7 +340,7 @@ describe('fighting', () => {
       Math.atan2(player.position.x - enemy.position.x, player.position.z - enemy.position.z),
     );
     // A step back, not a run with its back turned.
-    expect(flat(enemy.position, before.position) / DT).toBeCloseTo(ENEMY_TUNING.strafeSpeed);
+    expect(flat(enemy.position, before.position) / DT).toBeCloseTo(SOLDIER.strafeSpeed);
   });
 
   it('takes a place at fighting distance with a clear line of fire, and faces the player', () => {
@@ -381,7 +384,7 @@ describe('fighting', () => {
     // Slow to fire, so nothing else sends it off.
     const patient: EnemyWorld = {
       ...open,
-      tuning: everyType({ ...ENEMY_TUNING, fireInterval: 6 }),
+      tuning: everyType({ ...SOLDIER, fireInterval: 6 }),
     };
     const player = standing(10, 0);
     let enemies = createEnemies(patient);
@@ -413,7 +416,7 @@ describe('fighting', () => {
   it('does not stand in one place for long, even when it is not about to fire', () => {
     const patient: EnemyWorld = {
       ...open,
-      tuning: everyType({ ...ENEMY_TUNING, fireInterval: 30 }),
+      tuning: everyType({ ...SOLDIER, fireInterval: 30 }),
     };
     const player = standing(10, 0);
     let enemies = createEnemies(patient);
@@ -525,7 +528,7 @@ describe('fighting', () => {
 
   it('holds its fire while a friend is in the way', () => {
     // Rooted to the spot, one behind the other, the player straight ahead of both.
-    const rooted = everyType({ ...ENEMY_TUNING, patrolSpeed: 0, chaseSpeed: 0, strafeSpeed: 0 });
+    const rooted = everyType({ ...SOLDIER, patrolSpeed: 0, chaseSpeed: 0, strafeSpeed: 0 });
     const queue: EnemyWorld = {
       ...world(
         [],
@@ -556,7 +559,7 @@ describe('fighting', () => {
 
   it('winds up after a moment to react, then fires a bolt at the player', () => {
     const player = standing(9, 0);
-    const beforeFirst = Math.floor((ENEMY.reaction + ENEMY_TUNING.windup) / DT) - 2;
+    const beforeFirst = Math.floor((ENEMY.reaction + SOLDIER.windup) / DT) - 2;
     const early = run(start(), { steps: beforeFirst, player });
 
     expect(early.shots).toEqual([]);
@@ -570,7 +573,7 @@ describe('fighting', () => {
 
   it('fires from the muzzle of its weapon: held on its right, pointed at the player', () => {
     const player = standing(9, 0);
-    const beforeFirst = Math.floor((ENEMY.reaction + ENEMY_TUNING.windup) / DT) - 2;
+    const beforeFirst = Math.floor((ENEMY.reaction + SOLDIER.windup) / DT) - 2;
     // Planted while it winds up: it fires from where it stands now.
     const [enemy] = run(start(), { steps: beforeFirst, player }).enemies;
     const { shots } = run([enemy], { steps: 4, player });
@@ -667,7 +670,7 @@ describe('fighting', () => {
     expect(fired.length).toBeGreaterThanOrEqual(6);
     for (let i = 1; i < fired.length; i++) {
       expect(fired[i] - fired[i - 1]).toBeGreaterThanOrEqual(
-        ENEMY_TUNING.volleyGap + ENEMY_TUNING.windup - DT,
+        SOLDIER.volleyGap + SOLDIER.windup - DT,
       );
     }
   });
@@ -858,7 +861,7 @@ describe('taking cover', () => {
           [at(0, -6), at(1, -6)],
         ],
       ),
-      tuning: everyType({ ...ENEMY_TUNING, fireInterval: 60 }),
+      tuning: everyType({ ...SOLDIER, fireInterval: 60 }),
     };
     // Past their one bolt each, and the dash behind the wall.
     const settled = watch({ where: patient, seconds: 4 });
@@ -877,7 +880,7 @@ describe('taking cover', () => {
   it('comes out to look when nobody tells it: it never loses track of the player by hiding', () => {
     const patient: EnemyWorld = {
       ...walled,
-      tuning: everyType({ ...ENEMY_TUNING, fireInterval: 60 }),
+      tuning: everyType({ ...SOLDIER, fireInterval: 60 }),
     };
     let enemies = createEnemies(patient);
     const views: boolean[] = [];
@@ -1211,7 +1214,7 @@ describe('the laser', () => {
 
 describe('keeping track of the player', () => {
   // Rooted to the spot, so only the player decides what it can see.
-  const rooted = everyType({ ...ENEMY_TUNING, patrolSpeed: 0, chaseSpeed: 0, strafeSpeed: 0 });
+  const rooted = everyType({ ...SOLDIER, patrolSpeed: 0, chaseSpeed: 0, strafeSpeed: 0 });
   /** A wall north of the line from the enemy to a player at (9, 0): walk north and it hides you. */
   const walled: EnemyWorld = {
     ...world([block({ minX: 6, minZ: 2, maxX: 7, maxZ: 22 })]),
@@ -1343,8 +1346,8 @@ describe('searching', () => {
     const first = steps.findIndex((enemy, i) => i > 0 && enemy.checked === 0 && speedAt(i) > 0);
     const second = steps.findIndex((enemy, i) => i > 0 && enemy.checked === 1 && speedAt(i) > 0);
 
-    expect(speedAt(first)).toBeCloseTo(ENEMY_TUNING.chaseSpeed);
-    expect(speedAt(second)).toBeCloseTo(ENEMY_TUNING.chaseSpeed * ENEMY.searchPace);
+    expect(speedAt(first)).toBeCloseTo(SOLDIER.chaseSpeed);
+    expect(speedAt(second)).toBeCloseTo(SOLDIER.chaseSpeed * ENEMY.searchPace);
     expect(speedAt(second)).toBeLessThan(speedAt(first) - 0.5);
   });
 
@@ -1500,7 +1503,7 @@ describe('aiming', () => {
   // Quick on the trigger, so a few bolts leave while the player is still crossing its view.
   const quick: EnemyWorld = {
     ...open,
-    tuning: everyType({ ...ENEMY_TUNING, fireInterval: 0.5, windup: 0.2 }),
+    tuning: everyType({ ...SOLDIER, fireInterval: 0.5, windup: 0.2 }),
   };
   /** Across in front of it (it faces +x), in view from the first step. */
   const across = { x: 0, y: 0, z: 6 };
@@ -1638,12 +1641,12 @@ describe('sliceEnemies', () => {
 
   it('brings the enemy back whole after the respawn delay', () => {
     const cut = sliceEnemies(start(), [0]).enemies;
-    const back = run(cut, { steps: Math.ceil(ENEMY_TUNING.respawnDelay / DT) + 2, player: farAway })
+    const back = run(cut, { steps: Math.ceil(SOLDIER.respawnDelay / DT) + 2, player: farAway })
       .enemies[0];
 
     expect(back.downFor).toBeNull();
     expect(back.sliced).toBe(false);
-    expect(back.health).toBe(ENEMY_TUNING.maxHealth);
+    expect(back.health).toBe(SOLDIER.maxHealth);
   });
 });
 
@@ -1651,7 +1654,7 @@ describe('hitEnemies', () => {
   it('costs one health per hit, flashes the enemy, and sends it looking for the shooter', () => {
     const { enemies, downed } = hitEnemies(start(), [0], at(-15, 5));
 
-    expect(enemies[0].health).toBe(ENEMY_TUNING.maxHealth - 1);
+    expect(enemies[0].health).toBe(SOLDIER.maxHealth - 1);
     expect(enemies[0].hurt).toBe(ENEMY.hurtFlash);
     expect(enemies[0].mood).toBe('search');
     expect(enemies[0].lastSeen).toEqual(at(-15, 5));
@@ -1661,7 +1664,7 @@ describe('hitEnemies', () => {
   it('brings the enemy down on its last health, counting it once', () => {
     const { enemies, downed } = hitEnemies(
       start(),
-      Array.from({ length: ENEMY_TUNING.maxHealth + 2 }, () => 0),
+      Array.from({ length: SOLDIER.maxHealth + 2 }, () => 0),
       at(0, 0),
     );
 
@@ -1690,14 +1693,14 @@ describe('going down and coming back', () => {
 
   it('comes back at the start of its patrol, calm and at full health, after the delay', () => {
     const downed = down(run(start(), { steps: 60 }).enemies);
-    const before = run(downed, { steps: Math.floor(ENEMY_TUNING.respawnDelay / DT) - 2 }).enemies;
+    const before = run(downed, { steps: Math.floor(SOLDIER.respawnDelay / DT) - 2 }).enemies;
 
     expect(before[0].downFor).not.toBeNull();
 
     const [back] = run(before, { steps: 3 }).enemies;
     expect(back).toMatchObject({
       downFor: null,
-      health: ENEMY_TUNING.maxHealth,
+      health: SOLDIER.maxHealth,
       mood: 'patrol',
       age: 0,
     });
@@ -1707,7 +1710,7 @@ describe('going down and coming back', () => {
   it('does not come back on top of the player', () => {
     const downed = down(start());
     const [still] = run(downed, {
-      steps: Math.ceil(ENEMY_TUNING.respawnDelay / DT) + 30,
+      steps: Math.ceil(SOLDIER.respawnDelay / DT) + 30,
       player: standing(0, 0, false),
     }).enemies;
 
@@ -1755,7 +1758,7 @@ describe('newlyDown', () => {
 });
 
 describe('tuning', () => {
-  const tuned = (changes: Partial<EnemyTuning>): EnemyTuning => ({ ...ENEMY_TUNING, ...changes });
+  const tuned = (changes: Partial<EnemyTuning>): EnemyTuning => ({ ...SOLDIER, ...changes });
   const retuned = (changes: Partial<EnemyTuning>): EnemyWorld => ({
     ...open,
     tuning: everyType(tuned(changes)),
@@ -1804,7 +1807,7 @@ describe('tuning', () => {
   it('respawns with the tuned health', () => {
     const tough = retuned({ maxHealth: 6 });
     const back = run(down(start()), {
-      steps: Math.ceil(ENEMY_TUNING.respawnDelay / DT) + 2,
+      steps: Math.ceil(SOLDIER.respawnDelay / DT) + 2,
       player: farAway,
       where: tough,
     });
@@ -1822,9 +1825,9 @@ describe('tuning', () => {
 });
 
 describe('retuneEnemies', () => {
-  const three = everyType(ENEMY_TUNING);
-  const five = everyType({ ...ENEMY_TUNING, maxHealth: 5 });
-  const one = everyType({ ...ENEMY_TUNING, maxHealth: 1 });
+  const three = everyType(SOLDIER);
+  const five = everyType({ ...SOLDIER, maxHealth: 5 });
+  const one = everyType({ ...SOLDIER, maxHealth: 1 });
 
   it('gives enemies that are up the health they gain or lose', () => {
     const enemies = hitEnemies(start(), [0], at(0, 0)).enemies;
@@ -1845,17 +1848,15 @@ describe('retuneEnemies', () => {
     const enemies = start();
 
     expect(retuneEnemies(downed, three, five)[0]).toBe(downed[0]);
-    expect(retuneEnemies(enemies, three, everyType({ ...ENEMY_TUNING, chaseSpeed: 5 }))).toBe(
-      enemies,
-    );
+    expect(retuneEnemies(enemies, three, everyType({ ...SOLDIER, chaseSpeed: 5 }))).toBe(enemies);
   });
 });
 
 describe('types of enemy', () => {
   /** The default tunings, with each type's share as given. */
   const shared = (one: number, two: number): EnemyTunings => ({
-    enemyType1: { ...ENEMY_TUNINGS.enemyType1, share: one },
-    enemyType2: { ...ENEMY_TUNINGS.enemyType2, share: two },
+    enemyType1: { ...TUNINGS.enemyType1, share: one },
+    enemyType2: { ...TUNINGS.enemyType2, share: two },
   });
   /** How many of `count` rolls (enemy ids 0, 1, 2…) come up as each type. */
   const tally = (tuning: EnemyTunings, { seed = 1, count = 4000 } = {}) => {
@@ -1871,7 +1872,7 @@ describe('types of enemy', () => {
   it('rolls the same type for the same seed, enemy and life', () => {
     const roll = { seed: 42, id: 3, lives: 2 };
 
-    expect(rollType(roll, ENEMY_TUNINGS)).toBe(rollType({ ...roll }, ENEMY_TUNINGS));
+    expect(rollType(roll, TUNINGS)).toBe(rollType({ ...roll }, TUNINGS));
   });
 
   it('spawns each type about as often as its share says', () => {
@@ -1892,7 +1893,7 @@ describe('types of enemy', () => {
 
   it('lines up another mix of types in another game', () => {
     const lineUp = (seed: number) =>
-      Array.from({ length: 12 }, (_, id) => rollType({ seed, id, lives: 0 }, ENEMY_TUNINGS));
+      Array.from({ length: 12 }, (_, id) => rollType({ seed, id, lives: 0 }, TUNINGS));
 
     expect(new Set(lineUp(1)).size).toBe(ENEMY_TYPES.length);
     expect(lineUp(1)).not.toEqual(lineUp(2));
@@ -1904,36 +1905,36 @@ describe('types of enemy', () => {
 
     expect(enemy.type).toBe('enemyType2');
     expect(enemy.lives).toBe(0);
-    expect(enemy.health).toBe(ENEMY_TUNINGS.enemyType2.maxHealth);
-    expect(createEnemies(tunedAs(shared(1, 0)))[0].health).toBe(ENEMY_TUNINGS.enemyType1.maxHealth);
+    expect(enemy.health).toBe(TUNINGS.enemyType2.maxHealth);
+    expect(createEnemies(tunedAs(shared(1, 0)))[0].health).toBe(TUNINGS.enemyType1.maxHealth);
   });
 
   it('moves as its own type is tuned', () => {
     const runners = tunedAs(shared(0, 1));
     const [enemy] = run(createEnemies(runners), { steps: 60, where: runners }).enemies;
 
-    expect(enemy.position.x).toBeCloseTo(ENEMY_TUNINGS.enemyType2.patrolSpeed);
+    expect(enemy.position.x).toBeCloseTo(TUNINGS.enemyType2.patrolSpeed);
   });
 
   it("rolls its type again each time it comes back, after its own type's respawn time", () => {
     // Over a few games, the one enemy comes back as the other type at least once.
     const changes = [1, 2, 3, 4, 5, 6, 7, 8].filter((seed) => {
-      const where = tunedAs(ENEMY_TUNINGS, seed);
+      const where = tunedAs(TUNINGS, seed);
       const [first] = createEnemies(where);
       const felled = hitEnemies(
         [first],
         Array.from({ length: first.health }, () => 0),
         at(0, 0),
       ).enemies;
-      const respawn = ENEMY_TUNINGS[first.type].respawnDelay;
+      const respawn = TUNINGS[first.type].respawnDelay;
       const almost = run(felled, { steps: Math.floor(respawn / DT) - 2, where }).enemies;
       expect(almost[0].downFor).not.toBeNull();
 
       const [back] = run(almost, { steps: 4, where }).enemies;
       expect(back.downFor).toBeNull();
       expect(back.lives).toBe(1);
-      expect(back.type).toBe(rollType({ seed, id: 0, lives: 1 }, ENEMY_TUNINGS));
-      expect(back.health).toBe(ENEMY_TUNINGS[back.type].maxHealth);
+      expect(back.type).toBe(rollType({ seed, id: 0, lives: 1 }, TUNINGS));
+      expect(back.health).toBe(TUNINGS[back.type].maxHealth);
 
       return back.type !== first.type;
     });
@@ -1964,26 +1965,26 @@ describe('types of enemy', () => {
         [],
         Array.from({ length: 8 }, (_, i) => [at(0, i * 3), at(10, i * 3)]),
       ).level,
-      ENEMY_TUNINGS,
+      TUNINGS,
       7,
     );
     const enemies = createEnemies(where);
     expect(new Set(enemies.map((enemy) => enemy.type)).size).toBe(2);
 
     const tougher = {
-      ...ENEMY_TUNINGS,
-      enemyType2: { ...ENEMY_TUNINGS.enemyType2, maxHealth: 8 },
+      ...TUNINGS,
+      enemyType2: { ...TUNINGS.enemyType2, maxHealth: 8 },
     };
-    for (const enemy of retuneEnemies(enemies, ENEMY_TUNINGS, tougher)) {
-      expect(enemy.health).toBe(enemy.type === 'enemyType2' ? 8 : ENEMY_TUNING.maxHealth);
+    for (const enemy of retuneEnemies(enemies, TUNINGS, tougher)) {
+      expect(enemy.health).toBe(enemy.type === 'enemyType2' ? 8 : SOLDIER.maxHealth);
     }
   });
 });
 
 describe('spawnPercents', () => {
   const shares = (one: number, two: number) => ({
-    enemyType1: { ...ENEMY_TUNINGS.enemyType1, share: one },
-    enemyType2: { ...ENEMY_TUNINGS.enemyType2, share: two },
+    enemyType1: { ...TUNINGS.enemyType1, share: one },
+    enemyType2: { ...TUNINGS.enemyType2, share: two },
   });
 
   it("is what each type's share comes to, in percent", () => {

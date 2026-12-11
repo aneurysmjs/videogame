@@ -8,10 +8,12 @@ import {
   loadModel,
   reverseClip,
 } from '@/modules/game/engine/character';
-import { CHARACTER_TUNING } from '@/modules/game/lib/character';
+import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import { createPlayerState } from '@/modules/game/lib/physics';
 import { muzzleFor } from '@/modules/game/lib/shooting';
 import { WEAPON } from '@/modules/game/lib/weapon';
+
+const CHARACTER = TEST_TUNING.character;
 
 /** A one-bone skinned box, `height` tall, standing `lift` above its origin and off to one side. */
 function skinnedModel({ height, lift }: { height: number; lift: number }): THREE.Group {
@@ -430,7 +432,7 @@ describe('createCharacterView', () => {
       player: createPlayerState({ x: 0, y: 0, z: 0 }),
       alive: true,
       frameTime: 1 / 60,
-      tuning: CHARACTER_TUNING,
+      tuning: CHARACTER,
     });
     view.dispose();
   });
@@ -442,7 +444,7 @@ describe('createCharacterView', () => {
     // Where the game has her: not yet turned all the way to the shot.
     view.root.position.set(4, 0, -2);
     view.root.rotation.y = 0.1;
-    const frame = { player, alive: true, frameTime: 0.1, tuning: CHARACTER_TUNING };
+    const frame = { player, alive: true, frameTime: 0.1, tuning: CHARACTER };
 
     for (let i = 0; i < 40; i++) {
       view.sync({ ...frame, aim: target });
@@ -469,7 +471,7 @@ describe('createCharacterView', () => {
     const frame = {
       player: createPlayerState({ x: 0, y: 0, z: 0 }),
       frameTime: 0.1,
-      tuning: CHARACTER_TUNING,
+      tuning: CHARACTER,
     };
     const target = { x: 0, y: 1.3, z: 10 };
     for (let i = 0; i < 40; i++) {
@@ -541,7 +543,7 @@ describe('createAnimator', () => {
     const second = cloneBody(model);
     const animator = createAnimator(model, first);
 
-    animator.sync({ motion: walking, alive: true, frameTime: 0.5, tuning: CHARACTER_TUNING });
+    animator.sync({ motion: walking, alive: true, frameTime: 0.5, tuning: CHARACTER });
 
     expect(hipsOf(first).position.y).toBeGreaterThan(0.1);
     expect(hipsOf(second).position.y).toBe(0);
@@ -574,7 +576,7 @@ describe('createAnimator', () => {
           motion: running,
           alive: true,
           frameTime: 1 / 60,
-          tuning: CHARACTER_TUNING,
+          tuning: CHARACTER,
           aiming,
         });
       }
@@ -613,7 +615,7 @@ describe('createAnimator', () => {
         motion: backingUp,
         alive: true,
         frameTime: 1 / 60,
-        tuning: CHARACTER_TUNING,
+        tuning: CHARACTER,
       });
       places.push(hips.position.z);
       sway.push(hips.position.x);

@@ -23,10 +23,21 @@ This project uses **pnpm** (pinned via `packageManager` in package.json).
   - single file: `pnpm test:unit run src/path/to/file.test.tsx`
   - by test name: `pnpm test:unit run -t "test name"`
 - `pnpm characters` — make the characters' files small enough to ship
-  (`scripts/pack-characters.mjs`): run it after adding a model or an animation from Meshy (see
+  (`scripts/pack-characters.mts`): run it after adding a model or an animation from Meshy (see
   "The character's model"). A test fails while an animation's file still has a mesh in it.
-- `pnpm typecheck` — `tsc --noEmit`. **`vite build` transpiles but does not type-check**, so this is
-  the only thing that catches type errors. Keep it green and gate CI on it.
+- `pnpm assets` — what each file in `src/modules/game/assets/` costs (size, triangles, texture
+  size) against its budget (`scripts/report-assets.mts`, see Testing). Exits with 1 over budget.
+- `pnpm typecheck` — `tsc --noEmit`, then `tsc -p scripts` for the scripts (their own config:
+  Node's module resolution, `strict`). **`vite build` transpiles but does not type-check**, so
+  this is the only thing that catches type errors. Keep it green.
+- `pnpm check` — typecheck, lint, `fmt:check` and the tests, one after the other: the gate.
+- **A pre-push git hook runs `pnpm check`**, and a push goes only if it passes
+  (`git push --no-verify` skips it). `pnpm install` installs the hook (`prepare` →
+  `scripts/install-hooks.mts`; `pnpm hooks` does it again). It writes `.git/hooks/pre-push` and
+  never replaces a pre-push hook it did not write; Graphify's hooks there are other files.
+- **CI** (`.github/workflows/ci.yml`) would run the same checks on every push and pull request,
+  but its job is **disabled** for now (`if: false`): the pre-push hook is the gate. Delete that
+  line to turn it on.
 
 ## Architecture
 
@@ -185,6 +196,9 @@ src/modules/game/
     enemySounds.ts # the enemies' sounds the editor gives (on animations, now and then) and
                 #   stepEnemySounds(): which of them play this step, and where
     hash.ts     # chance(): a number in [0, 1) from a few integers, for pure "random" rolls
+    fixtures.ts # TEST_TUNING: the numbers rule tests play with, frozen (see Testing)
+    budgets.ts  # BUDGETS: what the game's files may cost; overBudget() names what goes over
+    stats.ts    # frame times for the admin's readout: recordFrame, frameTimes, GameStats
     tuning.ts   # what the editor can change (Tuning, DEFAULT_TUNING) and its slider table
     editorWidth.ts # the editor sidebar's width limits (EDITOR_WIDTH, clampEditorWidth)
     character.ts # the main character's tuning (speed, height, strides, turn); gaitOf(): walk,
@@ -214,7 +228,7 @@ src/modules/game/
                    #   of the folder with playFile) and keeps loops going with Web Audio
   assets/
     sounds/        # the recordings (.wav, .mp3), with a README saying where each came from, and
-                   #   the laser's sounds, made by scripts/make-laser-sounds.mjs
+                   #   the laser's sounds, made by scripts/make-laser-sounds.mts
     characters/    # a folder a character (player/, enemy-type-1/, enemy-type-2/), from
                    #   Meshy.ai: model.glb (the rigged mesh, with or without clips) and
                    #   animations/<part>.glb (a clip a file, named for what it plays); README:
@@ -226,8 +240,10 @@ src/modules/game/
     tuning.schema.ts # zod schema for a Tuning, built from the slider table; parseSavedTuning
     tuning.storage.ts # loadTuning / saveTuning: the editor's settings in localStorage
     editorWidth.storage.ts # loadEditorWidth / saveEditorWidth: how wide the admin left it
+    assetFacts.ts  # readAssetFacts: what each file in assets/ costs, read from disk (Node only:
+                   #   the budgets' test and `pnpm assets`, never the bundle)
   components/   # React: GameView mounts the engine; HealthBar, Scoreboard, DamageFlash,
-                #   ControlsHint are HUD; EditorSidebar + TuningPanel (+ ResizeHandle, its
+                #   ControlsHint are HUD, StatsReadout the admin's; EditorSidebar + TuningPanel (+ ResizeHandle, its
                 #   draggable edge) are the editor, ModelPreview shows the model in it,
                 #   EditorToolbar opens it and the menu; PauseMenu is the Esc menu
 ```
@@ -587,7 +603,7 @@ src/modules/game/
     `assets/sounds/README.md` lists the source of each. Keep that list current, trim leading
     silence from any new recording and bring its peak to about -1 dB, so the volumes in `SOUNDS`
     keep their meaning.
-  - **The laser's four sounds are made, not recorded**: `node scripts/make-laser-sounds.mjs`
+  - **The laser's four sounds are made, not recorded**: `node scripts/make-laser-sounds.mts`
     writes them from sine waves and seeded noise (the same bytes every run), so nobody else's
     sound is in them and there is nothing to license. Change the sound by changing the numbers
     there. They are meant to recall the hum of a film's energy sword without being it: never
@@ -614,13 +630,13 @@ src/modules/game/
     reported and done without: the model still shows. `loadModel(model, { everything: true })`
     (the preview) loads every file, whatever its name.
   - **Meshy puts the whole character in every animation it downloads** (about 15 MB), so
-    `pnpm characters` (`scripts/pack-characters.mjs`, with gltf-transform and sharp, dev
+    `pnpm characters` (`scripts/pack-characters.mts`, with gltf-transform and sharp, dev
     dependencies) rewrites each file in `animations/` down to its clip (tens of kB) and each
     `model.glb`'s textures to WebP at 2K at most; a file already done is left alone. It never
     quantizes: the laser cuts the enemies' meshes. `infra/characterModels.test.ts` reads the
     files on disk and fails on an animation that still has a mesh or an image in it.
   - **A clip from another export of the same character is fitted, never copied**
-    (`node scripts/take-animation.mjs <from.glb> <animation> <character> <file>`; with only the
+    (`node scripts/take-animation.mts <from.glb> <animation> <character> <file>`; with only the
     file, it lists its animations). Meshy rigs every export a little differently (the player's
     two: joints 2 to 5 cm apart, bones up to 13° apart), and a clip carries its skeleton's bone
     lengths: copied, it squeezes the body and turns hands and feet. The script writes
@@ -833,6 +849,13 @@ src/modules/game/
   `GameEvents` callbacks passed to `createGame` (`onEnemiesDown(total)` feeds the Scoreboard,
   `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`). When the HUD needs more
   game state, add a callback there; React never touches three.js objects.
+- **The admin's performance readout** (`components/StatsReadout.tsx`, top right): frame time over
+  the last second (average and worst), the loop's own work in it, steps per frame, draw calls,
+  triangles, geometries and textures (`renderer.info`), pieces alive and model bytes fetched.
+  `GameEvents.onStats` reports it every `STATS.every` seconds (`lib/stats.ts`); `GameView` passes
+  it only to the admin, and without it the loop measures nothing. It goes through a
+  `createLatest` store (`src/lib/createLatest.ts`, read with `useSyncExternalStore`), not
+  `GameView`'s state, so the page, editor included, is not drawn again twice a second.
 
 ## Styling & UI
 
@@ -892,6 +915,19 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   and a fix for Node's own `localStorage` shadowing jsdom's).
 - Tests live next to the code: `Foo.tsx` → `Foo.test.tsx`.
 - Test behaviour through the DOM (`@testing-library/user-event`), not implementation details.
+- **Rule tests never read the shipped tuning.** They take their numbers from `TEST_TUNING`
+  (`lib/fixtures.ts`): the game's tuning as it was, frozen. The editor exists to change the
+  shipped defaults, and a test about how enemies take cover must not fail because the game was
+  retuned. Only tests about the defaults themselves (the schema, saved settings, the editor)
+  read `DEFAULT_TUNING`, and they read it rather than repeat its numbers. The lib functions take
+  their tuning as an argument with no default, so a test cannot fall back on the shipped one
+  unseen. Change a fixture only to change what a test exercises, never to follow the game.
+- **Budgets** (`lib/budgets.ts`): every model's size, triangles and texture side, and all of
+  `assets/` together (what a new player downloads besides the code). `infra/assetFacts.test.ts`
+  reads the files on disk and fails on any budget gone over; `pnpm assets` prints the same
+  report with every file's cost. A file over budget is shrunk (`pnpm characters`), or the budget
+  is changed on purpose, in that file. The model budget is a ceiling at today's largest
+  (4.5 MB), to come down to 3.5 MB once the models are shrunk.
 
 ## Skills
 
@@ -908,6 +944,9 @@ Project-owned skills live directly in `.claude/skills/` (not vendored, not in `s
 
 - `functional-style`: the no-classes rule (pure transitions + `createX` factories) and the
   at-most-3-parameters rule
+- `scripts`: how the Node scripts in `scripts/` are written: TypeScript as `.mts`, run with plain
+  `node` (which strips the types), only erasable syntax, project code imported by relative path
+  with its `.ts` extension (never `@/`), thin shells over tested code in `src/`
 
 `.agents/` is excluded from oxlint and oxfmt.
 
@@ -933,6 +972,10 @@ test helpers included.
 - Vite plugin order in `vite.config.mts` matters: `tailwindcss()` → `tanstackStart({ spa: { enabled: true } })`
   → `viteReact()` (React's plugin must come **after** the Start plugin).
 - TypeScript runs with `strictNullChecks` (not full `strict`); module resolution is `Bundler`.
+- **Scripts are TypeScript**: `scripts/<name>.mts`, run with plain `node`, checked by
+  `scripts/tsconfig.json` (full `strict`, `NodeNext`, erasable syntax only). They import project
+  code by relative path with its `.ts` extension, never through `@/`. The `scripts` skill has the
+  rules.
 - Generated files (`src/routeTree.gen.ts`) are excluded from oxlint and oxfmt via `ignorePatterns`
   in `.oxlintrc.json` / `.oxfmtrc.json`.
 

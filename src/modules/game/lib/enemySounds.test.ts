@@ -3,20 +3,22 @@ import {
   createEnemies,
   createEnemyWorld,
   type Enemy,
-  ENEMY_TUNING,
-  ENEMY_TUNINGS,
   type EnemyMood,
 } from '@/modules/game/lib/enemies';
 import {
   type AnimationPart,
   type BehaviourSound,
-  ENEMY_SOUNDS,
   type EnemySoundCue,
   type EnemySounds,
   type EnemySoundTrack,
   stepEnemySounds,
 } from '@/modules/game/lib/enemySounds';
+import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import type { Level } from '@/modules/game/lib/level';
+
+const TUNINGS = TEST_TUNING.enemies;
+const SOLDIER = TUNINGS.enemyType1;
+const SOUNDS = TEST_TUNING.enemySounds;
 
 const DT = 1 / 60;
 
@@ -34,7 +36,7 @@ const level: Level = {
   ],
 };
 /** One enemy of the first type, standing at the origin facing +z. */
-const [START] = createEnemies(createEnemyWorld(level, ENEMY_TUNINGS, 0)).map((enemy): Enemy => ({
+const [START] = createEnemies(createEnemyWorld(level, TUNINGS, 0)).map((enemy): Enemy => ({
   ...enemy,
   type: 'enemyType1',
   facing: 0,
@@ -48,12 +50,12 @@ function soundsWith({
   parts?: AnimationPart[];
   behaviours?: BehaviourSound[];
 }): EnemySounds {
-  const animations = { ...ENEMY_SOUNDS.enemyType1.animations };
+  const animations = { ...SOUNDS.enemyType1.animations };
   for (const part of parts) {
     animations[part] = { file: `${part}.wav`, volume: 0.5 };
   }
 
-  return { ...ENEMY_SOUNDS, enemyType1: { animations, behaviours } };
+  return { ...SOUNDS, enemyType1: { animations, behaviours } };
 }
 
 /**
@@ -81,7 +83,7 @@ function listen({
     const result = stepEnemySounds(tracks, {
       before,
       after,
-      tuning: ENEMY_TUNINGS,
+      tuning: TUNINGS,
       sounds,
       seed,
       dt: DT,
@@ -115,7 +117,7 @@ describe('animation sounds', () => {
     // Starting to walk, then once a stride's loop: 20 m over 1.4 m strides.
     expect(heard[0]).toMatchObject({ file: 'walk.wav', volume: 0.5 });
     expect(heard[0].time).toBeCloseTo(0.5 + DT, 5);
-    expect(heard).toHaveLength(1 + Math.floor((2 * 10) / ENEMY_TUNING.stride));
+    expect(heard).toHaveLength(1 + Math.floor((2 * 10) / SOLDIER.stride));
   });
 
   it('keeps pace with a run by its own stride', () => {
@@ -126,7 +128,7 @@ describe('animation sounds', () => {
     });
 
     expect(heard.every((cue) => cue.file === 'run.wav')).toBe(true);
-    expect(heard).toHaveLength(1 + Math.floor((4 * 10) / ENEMY_TUNING.runStride));
+    expect(heard).toHaveLength(1 + Math.floor((4 * 10) / SOLDIER.runStride));
   });
 
   it('plays a standing animation once, as it starts', () => {
@@ -227,7 +229,7 @@ describe('behaviour sounds', () => {
       const result = stepEnemySounds(tracks, {
         before: [START],
         after: [START],
-        tuning: ENEMY_TUNINGS,
+        tuning: TUNINGS,
         sounds: soundsWith({ behaviours: [sound] }),
         seed: 1,
         dt: DT,
@@ -248,7 +250,7 @@ describe('behaviour sounds', () => {
     const first = stepEnemySounds([], {
       before: [START],
       after: [START],
-      tuning: ENEMY_TUNINGS,
+      tuning: TUNINGS,
       sounds,
       seed: 1,
       dt: DT,
@@ -257,7 +259,7 @@ describe('behaviour sounds', () => {
     const again = stepEnemySounds(first.tracks, {
       before: [START],
       after: [back],
-      tuning: ENEMY_TUNINGS,
+      tuning: TUNINGS,
       sounds,
       seed: 1,
       dt: DT,
@@ -270,10 +272,10 @@ describe('behaviour sounds', () => {
 
   it('gives type 2 its voice by default, now and then', () => {
     const runner: Enemy = { ...START, type: 'enemyType2' };
-    const heard = listen({ seconds: 200, sounds: ENEMY_SOUNDS, at: () => runner });
+    const heard = listen({ seconds: 200, sounds: SOUNDS, at: () => runner });
 
     expect(heard.length).toBeGreaterThan(2);
     expect(new Set(heard.map((cue) => cue.file))).toEqual(new Set(['enemy-type-2_voice-1.mp3']));
-    expect(listen({ seconds: 200, sounds: ENEMY_SOUNDS, at: standing('patrol') })).toEqual([]);
+    expect(listen({ seconds: 200, sounds: SOUNDS, at: standing('patrol') })).toEqual([]);
   });
 });

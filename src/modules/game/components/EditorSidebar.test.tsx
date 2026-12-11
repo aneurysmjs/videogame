@@ -183,7 +183,9 @@ describe('EditorSidebar', () => {
     count.focus();
     await user.keyboard('{ArrowRight}{ArrowRight}');
 
-    await vi.waitFor(() => expect(latest(onTuningChange).drones.count).toBe(6));
+    await vi.waitFor(() =>
+      expect(latest(onTuningChange).drones.count).toBe(DEFAULT_TUNING.drones.count + 2),
+    );
     expect(latest(onTuningChange).enemies).toEqual(DEFAULT_TUNING.enemies);
   });
 
@@ -284,17 +286,21 @@ describe('EditorSidebar', () => {
       },
     });
 
-    await user.click(screen.getByRole('button', { name: 'Reset Run speed to 6.0 m/s' }));
+    const speed = DEFAULT_TUNING.character.speed;
+    await user.click(screen.getByRole('button', { name: /^Reset Run speed to / }));
 
-    await vi.waitFor(() => expect(latest(onTuningChange).character.speed).toBe(6));
+    await vi.waitFor(() => expect(latest(onTuningChange).character.speed).toBe(speed));
     expect(latest(onTuningChange).character.height).toBe(2);
-    expect(await findSlider('Run speed')).toHaveValue('6');
+    expect(await findSlider('Run speed')).toHaveValue(String(speed));
   });
 
   it('has nothing to reset for a setting already at its default', () => {
     renderSidebar();
 
-    expect(screen.getByRole('button', { name: 'Reset Run speed to 6.0 m/s' })).toBeDisabled();
+    // The default, with as many decimals as the slider's step (0.5).
+    const speed = DEFAULT_TUNING.character.speed.toFixed(1);
+
+    expect(screen.getByRole('button', { name: `Reset Run speed to ${speed} m/s` })).toBeDisabled();
   });
 
   it('puts a whole section back to its defaults, and only that section', async () => {
@@ -405,7 +411,8 @@ describe('EditorSidebar', () => {
         'enemy-type-2_voice-1',
       );
       expect(within(voice).getByRole('combobox', { name: 'When' })).toHaveTextContent('Any time');
-      expect(within(voice).getByText('20–45 s')).toBeInTheDocument();
+      const { min, max } = DEFAULT_TUNING.enemySounds.enemyType2.behaviours[0];
+      expect(within(voice).getByText(`${min}–${max} s`)).toBeInTheDocument();
     });
 
     it('gives an animation a sound, for the picked type only', async () => {

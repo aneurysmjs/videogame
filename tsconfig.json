@@ -10,5 +10,7 @@
     "paths": {
       "@/*": ["./src/*"]
     }
-  }
+  },
+  // The scripts are checked as Node runs them, with their own config: scripts/tsconfig.json.
+  "exclude": ["node_modules", "dist", "scripts"]
 }

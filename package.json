@@ -8,13 +8,17 @@
     "build": "vite build",
     "preview:hosting": "pnpm build && firebase emulators:start --only hosting",
     "deploy:hosting": "pnpm build && firebase deploy --only hosting",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p scripts",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "test:unit": "vitest",
-    "characters": "node scripts/pack-characters.mjs"
+    "characters": "node scripts/pack-characters.mts",
+    "assets": "node scripts/report-assets.mts",
+    "check": "pnpm typecheck && pnpm lint && pnpm fmt:check && pnpm test:unit run",
+    "hooks": "node scripts/install-hooks.mts",
+    "prepare": "node scripts/install-hooks.mts"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

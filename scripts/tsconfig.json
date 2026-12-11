@@ -1,0 +1,23 @@
+{
+  // The scripts run as they are in Node (`node scripts/<name>.mts`), which strips the types and
+  // nothing else. So they are checked as Node runs them: its own module resolution, imports
+  // spelled with their extension, and only syntax that can be erased (no enum, no namespace).
+  // See .claude/skills/scripts/SKILL.md.
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": ["ESNext"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    // For the types the project's files import: Node never resolves `@/`, so a script imports
+    // project code by its relative path, and that code imports from `@/` only with `import type`.
+    "paths": { "@/*": ["../src/*", "../src/*.ts"] }
+  },
+  "include": ["*.mts"]
+}
