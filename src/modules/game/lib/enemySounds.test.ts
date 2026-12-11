@@ -13,7 +13,7 @@ import {
   type EnemySoundTrack,
   stepEnemySounds,
 } from '@/modules/game/lib/enemySounds';
-import { TEST_TUNING } from '@/modules/game/lib/fixtures';
+import { TEST_TUNING, TEST_ROSTER } from '@/modules/game/lib/fixtures';
 import type { Level } from '@/modules/game/lib/level';
 
 const TUNINGS = TEST_TUNING.enemies;
@@ -36,7 +36,7 @@ const level: Level = {
   ],
 };
 /** One enemy of the first type, standing at the origin facing +z. */
-const [START] = createEnemies(createEnemyWorld(level, TUNINGS, 0)).map((enemy): Enemy => ({
+const [START] = createEnemies(createEnemyWorld(level, TEST_ROSTER, 0)).map((enemy): Enemy => ({
   ...enemy,
   type: 'enemyType1',
   facing: 0,

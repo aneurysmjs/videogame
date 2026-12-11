@@ -73,7 +73,7 @@ const SoundPicker: FC<{
     name={name}
     control={control}
     render={({ field }) => {
-      const file = field.value as string;
+      const file = typeof field.value === 'string' ? field.value : '';
       // A file given before it was taken out of the folder: still shown, so it can be changed.
       const missing = file !== '' && !(file in files);
 

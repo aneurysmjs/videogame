@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { type Armament, closeHands, createArmament, findArms } from '@/modules/game/engine/hold';
-import { WEAPON_DESIGNS } from '@/modules/game/engine/weapon';
+import { TEST_WIELDERS } from '@/modules/game/lib/fixtures';
 import type { Vec3 } from '@/modules/game/lib/level';
-import { HOLDS, holdWeapon, muzzleOf, type Stance, type Wielder } from '@/modules/game/lib/weapon';
+import { holdWeapon, muzzleOf, type Stance } from '@/modules/game/lib/weapon';
+
+/** Who holds a weapon, by name in the test content (`TEST_WIELDERS`). */
+type Wielder = string;
 
 /** How long the model's hands are, and where its arms' joints are from one to the next. */
 const HAND = 0.18;
@@ -117,7 +120,8 @@ function armed(wielder: Wielder, { model = true, swings = false } = {}) {
   if (body) {
     root.add(body);
   }
-  const armament = createArmament({ root, wielder, body, arms, swings });
+  const { hold, weapon } = TEST_WIELDERS[wielder];
+  const armament = createArmament({ root, hold, design: weapon, body, arms, swings });
   /** How the bones lie before anything holds them: what a clip would put back every frame. */
   const rest = new Map<THREE.Bone, THREE.Quaternion>();
   body?.traverse((object) => {
@@ -171,7 +175,7 @@ function wantedMuzzle(
 ): THREE.Vector3 {
   root.updateMatrixWorld(true);
   const local = target && root.worldToLocal(vector(target));
-  const hold = HOLDS[wielder];
+  const { hold } = TEST_WIELDERS[wielder];
   const pose = holdWeapon({
     hold,
     stance,
@@ -266,6 +270,7 @@ describe('createArmament', () => {
       armed('player', { swings: true }),
       armed('enemyType1'),
       armed('enemyType2'),
+      armed('brute'),
     ]) {
       settle(holder, { target });
 
@@ -282,7 +287,7 @@ describe('createArmament', () => {
     settle(holder, { target });
 
     const weapon = holder.armament.meshes[0].parent!;
-    const design = WEAPON_DESIGNS.player;
+    const design = TEST_WIELDERS.player.weapon;
     const grip = weapon.localToWorld(new THREE.Vector3(0, -0.075 * design.bulk, design.grip));
     const guard = weapon.localToWorld(new THREE.Vector3(0, 0, design.support));
     const right = placeOf(bone(holder.body!, 'mixamorigRightHand'));
@@ -320,7 +325,7 @@ describe('createArmament', () => {
     const lowered = vector(holder.armament.muzzle());
 
     expect(lowered.distanceTo(wantedMuzzle(holder, { stance: 'lowered' }))).toBeLessThan(0.002);
-    expect(lowered.y).toBeLessThan(HOLDS.player.height - 0.2);
+    expect(lowered.y).toBeLessThan(TEST_WIELDERS.player.hold.height - 0.2);
 
     const target = { x: 0, y: 1.3, z: 10 };
     const aimed = wantedMuzzle(holder, { target });

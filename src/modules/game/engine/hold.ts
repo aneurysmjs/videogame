@@ -1,20 +1,15 @@
 import * as THREE from 'three';
-import {
-  createMuzzleFlash,
-  createWeapon,
-  WEAPON_DESIGNS,
-  type WeaponView,
-} from '@/modules/game/engine/weapon';
+import { createMuzzleFlash, createWeapon, type WeaponView } from '@/modules/game/engine/weapon';
 import { bendArm } from '@/modules/game/lib/arm';
 import type { Vec3 } from '@/modules/game/lib/level';
 import {
   easePose,
-  HOLDS,
+  type Hold,
   holdWeapon,
   type Stance,
   WEAPON,
+  type WeaponDesign,
   type WeaponPose,
-  type Wielder,
 } from '@/modules/game/lib/weapon';
 
 /**
@@ -474,14 +469,18 @@ export interface Armament {
 
 export interface CreateArmamentParams {
   root: THREE.Object3D;
-  wielder: Wielder;
+  /** Where the weapon is held (from the holder's definition): where the rules fire from. */
+  hold: Hold;
+  /** What it looks like. */
+  design: WeaponDesign;
   body?: THREE.Object3D | null;
   arms?: Arms | null;
   swings?: boolean;
 }
 
 /**
- * Arm the character drawn under `root` (its feet at `root`'s origin, facing its +z) as `wielder`.
+ * Arm the character drawn under `root` (its feet at `root`'s origin, facing its +z) with a weapon
+ * like `design`, held as `hold` says.
  * With its model (`body`, a copy of it, and the `arms` found in it), the model holds the weapon
  * in both hands. Without (a stand-in, or a model with no arms to find), the weapon is simply
  * drawn where it is held. `swings` is for the player, whose weapon comes round with the aim
@@ -489,13 +488,12 @@ export interface CreateArmamentParams {
  */
 export function createArmament({
   root,
-  wielder,
+  hold,
+  design,
   body = null,
   arms = null,
   swings = false,
 }: CreateArmamentParams): Armament {
-  const hold = HOLDS[wielder];
-  const design = WEAPON_DESIGNS[wielder];
   const right = body && arms ? bonesOf(body, arms.right) : null;
   const left = body && arms ? bonesOf(body, arms.left) : null;
   const weapon = createWeapon(design, hold.length);

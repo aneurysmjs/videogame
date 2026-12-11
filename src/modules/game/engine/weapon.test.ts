@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { createMuzzleFlash, createWeapon, WEAPON_DESIGNS } from '@/modules/game/engine/weapon';
-import { ENEMY_TYPES } from '@/modules/game/lib/enemies';
-import { HOLDS, WEAPON, type Wielder } from '@/modules/game/lib/weapon';
+import { createMuzzleFlash, createWeapon } from '@/modules/game/engine/weapon';
+import { TEST_WIELDERS } from '@/modules/game/lib/fixtures';
+import { WEAPON } from '@/modules/game/lib/weapon';
 
-const WIELDERS: Wielder[] = ['player', ...ENEMY_TYPES];
+const WIELDERS = Object.keys(TEST_WIELDERS);
+const HOLDS = Object.fromEntries(WIELDERS.map((who) => [who, TEST_WIELDERS[who].hold]));
+const WEAPON_DESIGNS = Object.fromEntries(WIELDERS.map((who) => [who, TEST_WIELDERS[who].weapon]));
 
 describe('createWeapon', () => {
   it.each(WIELDERS)('draws %s a weapon that ends at its muzzle, held end at the origin', (who) => {

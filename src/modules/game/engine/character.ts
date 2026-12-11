@@ -27,6 +27,7 @@ import {
   sortClips,
   stayInPlace,
 } from '@/modules/game/lib/character';
+import type { PlayerDefinition } from '@/modules/game/lib/content';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { MOVEMENT, PLAYER_SIZE, type PlayerState } from '@/modules/game/lib/physics';
 import { WEAPON } from '@/modules/game/lib/weapon';
@@ -242,9 +243,12 @@ export function createAnimator(model: FittedModel, target: THREE.Object3D): Anim
  * Show `playerModel` (a .glb with its animations, such as one from Meshy.ai) as the player:
  * walking, running or backing up while they move, standing while they don't, jumping in the air
  * and falling dead when down. Until it has loaded, and for good if there is none or it fails to
- * load, the player is drawn as a capsule.
+ * load, the player is drawn as a capsule. Either holds her weapon, as her definition says.
  */
-export function createCharacterView(playerModel: CharacterModel | null): CharacterView {
+export function createCharacterView(
+  playerModel: CharacterModel | null,
+  { hold, weapon }: Pick<PlayerDefinition, 'hold' | 'weapon'>,
+): CharacterView {
   const root = new THREE.Group();
   const standIn = createStandIn();
   root.add(standIn);
@@ -252,7 +256,12 @@ export function createCharacterView(playerModel: CharacterModel | null): Charact
   let model: FittedModel | null = null;
   let animator: Animator | null = null;
   // The capsule has no hands: its weapon is drawn where it would be held.
-  let armament: Armament = createArmament({ root, wielder: 'player', swings: true });
+  let armament: Armament = createArmament({
+    root,
+    hold,
+    design: weapon,
+    swings: true,
+  });
   /** What the weapon was last fired at, and seconds since: it stays on it for a moment. */
   let aimedAt: Vec3 | null = null;
   let sinceAim = 0;
@@ -275,7 +284,8 @@ export function createCharacterView(playerModel: CharacterModel | null): Charact
         armament.dispose();
         armament = createArmament({
           root,
-          wielder: 'player',
+          hold,
+          design: weapon,
           body: model.body,
           arms: model.arms,
           swings: true,

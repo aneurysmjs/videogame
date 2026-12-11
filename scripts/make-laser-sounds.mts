@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const RATE = 44100;
 const OUT = fileURLToPath(new URL('../src/modules/game/assets/sounds/', import.meta.url));
-/** Every file peaks here, like the other recordings, so the volumes in `SOUNDS` mean the same. */
+/** Every file peaks here, like the other recordings, so the volumes in `content/sounds.json` mean the same. */
 const PEAK_DB = -1;
 const TAU = Math.PI * 2;
 

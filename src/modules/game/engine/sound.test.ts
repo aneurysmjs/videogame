@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import enemyShotUrl from '@/modules/game/assets/sounds/enemy-shot.wav?url';
-import { createSoundPlayer, type SoundPlayer } from '@/modules/game/engine/sound';
-import { type LoopTone, type SoundCue, SOUNDS } from '@/modules/game/lib/sound';
+import {
+  createSoundPlayer,
+  type CreateSoundPlayerParams,
+  type SoundPlayer,
+} from '@/modules/game/engine/sound';
+import { TEST_CONTENT } from '@/modules/game/lib/fixtures';
+import type { LoopTone, SoundCue } from '@/modules/game/lib/sound';
 
 // Which sound, how loud and where is decided in lib/sound.ts and tested there. This covers the
 // wiring to Web Audio, with a stand-in for the browser's audio: nothing plays until the user does
@@ -9,8 +13,24 @@ import { type LoopTone, type SoundCue, SOUNDS } from '@/modules/game/lib/sound';
 
 const SHOT: SoundCue = { name: 'playerShot', volume: 0.5, pan: -0.25 };
 const HUMMING: LoopTone = { volume: 0.25, rate: 1 };
+const SOUNDS = TEST_CONTENT.sounds.named;
 /** Every one-shot, and the laser's hum. */
 const RECORDINGS = Object.keys(SOUNDS).length + 1;
+/** Each recording the sounds name, at a url of its own. */
+const LIBRARY = Object.fromEntries(
+  [...Object.values(SOUNDS), ...Object.values(TEST_CONTENT.sounds.loops)].map(({ file }) => [
+    file,
+    `/${file}`,
+  ]),
+);
+
+/** A player for the test content's sounds, with the whole library. */
+function soundPlayer(
+  target: HTMLElement,
+  params: Partial<CreateSoundPlayerParams> = {},
+): SoundPlayer {
+  return createSoundPlayer(target, { sounds: TEST_CONTENT.sounds, library: LIBRARY, ...params });
+}
 
 /** A volume, a side or a pitch. Eased changes land at once here: there is no time to pass. */
 function param(initial: number) {
@@ -134,7 +154,7 @@ describe('createSoundPlayer', () => {
   });
 
   it('is silent, and harmless, where there is no Web Audio', () => {
-    player = createSoundPlayer(target);
+    player = soundPlayer(target);
 
     expect(() => player?.play(SHOT)).not.toThrow();
     expect(() => player?.dispose()).not.toThrow();
@@ -142,7 +162,7 @@ describe('createSoundPlayer', () => {
 
   it('stays quiet until the user does something, then plays', async () => {
     const { context, started } = browser();
-    player = createSoundPlayer(target);
+    player = soundPlayer(target);
     await loaded(context);
 
     player.play(SHOT);
@@ -161,7 +181,7 @@ describe('createSoundPlayer', () => {
 
   it('plays the sound of the very key press that switched the audio on', async () => {
     const { context, started } = browser();
-    player = createSoundPlayer(target);
+    player = soundPlayer(target);
     await loaded(context);
 
     // The jump key: it switches the audio on, and the jump it causes wants its sound at once.
@@ -186,7 +206,7 @@ describe('createSoundPlayer', () => {
         }),
     );
     const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
-    player = createSoundPlayer(target);
+    player = soundPlayer(target);
     await loaded(context);
 
     target.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
@@ -204,7 +224,7 @@ describe('createSoundPlayer', () => {
 
   it('starts on a click too', async () => {
     const { context } = browser();
-    player = createSoundPlayer(target);
+    player = soundPlayer(target);
 
     target.dispatchEvent(new Event('pointerdown'));
 
@@ -215,9 +235,9 @@ describe('createSoundPlayer', () => {
     const { context, started } = browser();
     context.state = 'running';
     // One new recording, and one that is also a named sound: that one is fetched only once.
-    player = createSoundPlayer(target, () => 0.5, {
-      'voice.mp3': '/voice.mp3',
-      'enemy-shot.wav': enemyShotUrl,
+    player = soundPlayer(target, {
+      random: () => 0.5,
+      library: { ...LIBRARY, 'voice.mp3': '/voice.mp3' },
     });
     await vi.waitFor(async () => {
       expect(context.decodeAudioData).toHaveBeenCalledTimes(RECORDINGS + 1);
@@ -236,10 +256,24 @@ describe('createSoundPlayer', () => {
     expect(started[1].volume?.value).toBe(0.2);
   });
 
+  it('is silent for a named sound whose recording is not in the library, and says so', async () => {
+    const { context, started } = browser();
+    context.state = 'running';
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { 'player-shot.wav': _gone, ...library } = LIBRARY;
+    player = soundPlayer(target, { library });
+    await vi.waitFor(() => expect(context.decodeAudioData).toHaveBeenCalledTimes(RECORDINGS - 1));
+
+    player.play(SHOT);
+
+    expect(started).toHaveLength(0);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('player-shot.wav'));
+  });
+
   it('plays a cue at its volume and on its side', async () => {
     const { context, started } = browser();
     context.state = 'running';
-    player = createSoundPlayer(target, () => 0.5);
+    player = soundPlayer(target, { random: () => 0.5 });
     await loaded(context);
 
     player.play(SHOT);
@@ -255,7 +289,7 @@ describe('createSoundPlayer', () => {
     const { context, started } = browser();
     context.state = 'running';
     const rolls = [0, 1];
-    player = createSoundPlayer(target, () => rolls.shift() ?? 0.5);
+    player = soundPlayer(target, { random: () => rolls.shift() ?? 0.5 });
     await loaded(context);
 
     player.play(SHOT);
@@ -268,7 +302,7 @@ describe('createSoundPlayer', () => {
   it('plays nothing for a sound too far away to hear', async () => {
     const { context, started } = browser();
     context.state = 'running';
-    player = createSoundPlayer(target);
+    player = soundPlayer(target);
     await loaded(context);
 
     player.play(null);
@@ -280,8 +314,10 @@ describe('createSoundPlayer', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { context, started } = browser('jump');
     context.state = 'running';
-    player = createSoundPlayer(target);
-    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
+    player = soundPlayer(target);
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('"jump"'), expect.anything()),
+    );
     await vi.waitFor(() => expect(context.decodeAudioData).toHaveBeenCalledTimes(RECORDINGS - 1));
     await Promise.all(context.decodeAudioData.mock.results.map((result) => result.value));
 
@@ -295,7 +331,7 @@ describe('createSoundPlayer', () => {
   it('starts a loop from silence and brings it to its tone', async () => {
     const { context, started } = browser();
     context.state = 'running';
-    player = createSoundPlayer(target);
+    player = soundPlayer(target);
     await loaded(context);
 
     player.loop('laserHum', { volume: 0.4, rate: 1.1 });
@@ -311,7 +347,7 @@ describe('createSoundPlayer', () => {
   it('keeps the one loop going however often it is told, and follows the tone', async () => {
     const { context, started } = browser();
     context.state = 'running';
-    player = createSoundPlayer(target);
+    player = soundPlayer(target);
     await loaded(context);
 
     player.loop('laserHum', HUMMING);
@@ -327,7 +363,7 @@ describe('createSoundPlayer', () => {
   it('fades a loop out when told to stop, and starts a new one next time', async () => {
     const { context, started } = browser();
     context.state = 'running';
-    player = createSoundPlayer(target);
+    player = soundPlayer(target);
     await loaded(context);
 
     player.loop('laserHum', HUMMING);
@@ -346,7 +382,7 @@ describe('createSoundPlayer', () => {
   it('hushes every loop, until the next one is asked for', async () => {
     const { context, started } = browser();
     context.state = 'running';
-    player = createSoundPlayer(target);
+    player = soundPlayer(target);
     await loaded(context);
 
     player.loop('laserHum', HUMMING);
@@ -359,7 +395,7 @@ describe('createSoundPlayer', () => {
 
   it('does not start a loop before the audio is on', async () => {
     const { context, started } = browser();
-    player = createSoundPlayer(target);
+    player = soundPlayer(target);
     await loaded(context);
 
     player.loop('laserHum', HUMMING);
@@ -374,7 +410,7 @@ describe('createSoundPlayer', () => {
   it('lets go of everything on dispose', async () => {
     const { context, started } = browser();
     context.state = 'running';
-    player = createSoundPlayer(target);
+    player = soundPlayer(target);
     await loaded(context);
 
     player.dispose();

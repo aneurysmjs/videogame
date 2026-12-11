@@ -1,7 +1,7 @@
-import { CHARACTER_TUNING, type CharacterTuning } from '@/modules/game/lib/character';
-import { DRONE_TUNING, type DroneTuning } from '@/modules/game/lib/drones';
-import { ENEMY_TUNINGS, type EnemyTuning, type EnemyTunings } from '@/modules/game/lib/enemies';
-import { ENEMY_SOUNDS, type EnemySounds } from '@/modules/game/lib/enemySounds';
+import type { CharacterTuning } from '@/modules/game/lib/character';
+import type { DroneTuning } from '@/modules/game/lib/drones';
+import type { EnemyTuning, EnemyTunings } from '@/modules/game/lib/enemies';
+import type { EnemySounds } from '@/modules/game/lib/enemySounds';
 
 /**
  * Everything the editor can change while the game runs, and the one table that says how: each
@@ -12,8 +12,10 @@ import { ENEMY_SOUNDS, type EnemySounds } from '@/modules/game/lib/enemySounds';
 
 /**
  * The character, the drones and the enemies. The enemies' group holds every type's settings
- * (`EnemyTunings`, one `EnemyTuning` per type in `ENEMY_TYPES`), all with the same rows
- * (`TUNING_FIELDS.enemies`): a new type of enemy needs no new group.
+ * (`EnemyTunings`, one `EnemyTuning` per type of enemy, by its id), all with the same rows
+ * (`TUNING_FIELDS.enemies`): a new type of enemy needs no new group. Its defaults are the
+ * definitions' (`defaultTuning`, `lib/content.ts`; the shipped ones are `DEFAULT_TUNING`,
+ * `infra/content.ts`).
  */
 export interface Tuning {
   character: CharacterTuning;
@@ -25,13 +27,6 @@ export interface Tuning {
    */
   enemySounds: EnemySounds;
 }
-
-export const DEFAULT_TUNING: Tuning = {
-  character: CHARACTER_TUNING,
-  drones: DRONE_TUNING,
-  enemies: ENEMY_TUNINGS,
-  enemySounds: ENEMY_SOUNDS,
-};
 
 /** The groups of sliders, each with its rows in `TUNING_FIELDS`. */
 export type TuningGroup = 'character' | 'drones' | 'enemies';

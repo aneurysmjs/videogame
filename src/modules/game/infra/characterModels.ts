@@ -1,11 +1,12 @@
-import { ENEMY_TYPES, type EnemyType } from '@/modules/game/lib/enemies';
+import type { EnemyDefinition } from '@/modules/game/lib/content';
+import type { EnemyType } from '@/modules/game/lib/enemies';
 
 /**
  * The characters' models, found in `assets/characters/` (see that folder's README). Each
  * character has a folder: `<name>/model.glb` is its rigged mesh, and `<name>/animations/` holds
  * its animations in files of their own, each named for what it plays (`run.glb`, `aim-run.glb`:
- * `CLIP_FILES` in `lib/character.ts`). `player` is the main character, `enemy-type-1`,
- * `enemy-type-2`… each type of enemy. Looked up with a glob rather than imported, so the game
+ * `CLIP_FILES` in `lib/character.ts`). Which folder is whose is in their definitions
+ * (`content/`: `model`). Looked up with a glob rather than imported, so the game
  * still builds and runs without them: the player as the capsule, enemies as robots. The files
  * are bundled like any asset (hashed names, cached for good), and fetched only when used.
  */
@@ -68,15 +69,15 @@ export function characterAnimationsPath(name: string): string {
   return `src/modules/game/assets/characters/${name}/${ANIMATIONS_FOLDER}/`;
 }
 
-export const PLAYER_MODEL_NAME = 'player';
-/** Each type of enemy's folder: the first type's is `enemy-type-1`, and so on. */
-export const ENEMY_MODEL_NAMES = Object.fromEntries(
-  ENEMY_TYPES.map((type, index) => [type, `enemy-type-${index + 1}`]),
-) as Record<EnemyType, string>;
-
+/** Each type of enemy's model, by its id. */
 export type EnemyModels = Record<EnemyType, CharacterModel | null>;
 
-export const PLAYER_MODEL = findCharacterModel(files, PLAYER_MODEL_NAME);
-export const ENEMY_MODELS = Object.fromEntries(
-  ENEMY_TYPES.map((type) => [type, findCharacterModel(files, ENEMY_MODEL_NAMES[type])]),
-) as EnemyModels;
+/** The character whose folder in `assets/characters/` is `name`, as shipped, or `null`. */
+export function characterModel(name: string): CharacterModel | null {
+  return findCharacterModel(files, name);
+}
+
+/** Each of `definitions`' models (its `model` folder), by the type's id. */
+export function enemyModelsOf(definitions: readonly EnemyDefinition[]): EnemyModels {
+  return Object.fromEntries(definitions.map(({ id, model }) => [id, characterModel(model)]));
+}

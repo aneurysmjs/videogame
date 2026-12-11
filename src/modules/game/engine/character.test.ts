@@ -8,7 +8,7 @@ import {
   loadModel,
   reverseClip,
 } from '@/modules/game/engine/character';
-import { TEST_TUNING } from '@/modules/game/lib/fixtures';
+import { TEST_CONTENT, TEST_TUNING } from '@/modules/game/lib/fixtures';
 import { createPlayerState } from '@/modules/game/lib/physics';
 import { muzzleFor } from '@/modules/game/lib/shooting';
 import { WEAPON } from '@/modules/game/lib/weapon';
@@ -430,7 +430,7 @@ describe('fitModel', () => {
 
 describe('createCharacterView', () => {
   it('draws the capsule and its weapon without a model, and syncs and disposes without one', () => {
-    const view = createCharacterView(null);
+    const view = createCharacterView(null, TEST_CONTENT.player);
 
     expect(view.root.children).toHaveLength(2);
     view.sync({
@@ -443,7 +443,7 @@ describe('createCharacterView', () => {
   });
 
   it('aims its weapon at what is shot at: the muzzle drawn is the one the shot leaves', () => {
-    const view = createCharacterView(null);
+    const view = createCharacterView(null, TEST_CONTENT.player);
     const player = createPlayerState({ x: 4, y: 0, z: -2 });
     const target = { x: 9, y: 0.4, z: 6 };
     // Where the game has her: not yet turned all the way to the shot.
@@ -455,7 +455,7 @@ describe('createCharacterView', () => {
       view.sync({ ...frame, aim: target });
     }
     const drawn = view.muzzle();
-    const rules = muzzleFor(player.position, target);
+    const rules = muzzleFor(player.position, target, TEST_CONTENT.player.hold);
     expect(drawn.x).toBeCloseTo(rules.x, 3);
     expect(drawn.y).toBeCloseTo(rules.y, 3);
     expect(drawn.z).toBeCloseTo(rules.z, 3);
@@ -472,7 +472,7 @@ describe('createCharacterView', () => {
   });
 
   it('lowers the weapon at once when she goes down', () => {
-    const view = createCharacterView(null);
+    const view = createCharacterView(null, TEST_CONTENT.player);
     const frame = {
       player: createPlayerState({ x: 0, y: 0, z: 0 }),
       frameTime: 0.1,

@@ -58,7 +58,7 @@ export interface EnemyTypeSounds {
   behaviours: BehaviourSound[];
 }
 
-/** Each type of enemy's sounds. Defaults: `ENEMY_SOUNDS`. */
+/** Each type of enemy's sounds, by its id. Defaults: each definition's `sounds` (`content/`). */
 export type EnemySounds = Record<EnemyType, EnemyTypeSounds>;
 
 /** What the editor allows, and what it adds. */
@@ -77,19 +77,6 @@ export const NEW_BEHAVIOUR: BehaviourSound = {
   min: 20,
   max: 45,
   volume: 0.6,
-};
-
-const NO_ANIMATION_SOUNDS = Object.fromEntries(
-  ANIMATION_PARTS.map((part) => [part, { file: '', volume: 0.6 }]),
-) as Record<AnimationPart, AnimationSound>;
-
-export const ENEMY_SOUNDS: EnemySounds = {
-  enemyType1: { animations: NO_ANIMATION_SOUNDS, behaviours: [] },
-  // The runner says something now and then: rarely, so a voice is an event, not chatter.
-  enemyType2: {
-    animations: NO_ANIMATION_SOUNDS,
-    behaviours: [{ ...NEW_BEHAVIOUR, file: 'enemy-type-2_voice-1.mp3' }],
-  },
 };
 
 /** Where one enemy is in its sounds: kept from one step to the next. */

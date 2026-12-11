@@ -4,7 +4,6 @@ import { type Box, COVER, level, type Vec3 } from '@/modules/game/lib/level';
 import { createNavGrid, isWalkable } from '@/modules/game/lib/navigation';
 import { PLAYER_SIZE, playerBox } from '@/modules/game/lib/physics';
 import { rayEntersBox } from '@/modules/game/lib/ray';
-import { HOLDS } from '@/modules/game/lib/weapon';
 
 /** A block grown by `margin` on x and z, so a thin ray stands in for a body that wide. */
 function grow(box: Box, margin: number): Box {
@@ -84,11 +83,9 @@ describe('level', () => {
       expect(tall.height).toBeGreaterThan(ENEMY.height);
     }
 
-    // Under an enemy's eye and everybody's weapon, with room for the shot to pass.
+    // Under an enemy's eye, with room for the shot to pass. That every weapon is held over it
+    // is the content's to keep (`contentProblems`).
     expect(COVER.barricade.height).toBeLessThan(ENEMY.eyeHeight - 0.1);
-    for (const hold of Object.values(HOLDS)) {
-      expect(COVER.barricade.height).toBeLessThan(hold.height - 0.1);
-    }
   });
 
   it('has something to hide behind near every place on the floor', () => {

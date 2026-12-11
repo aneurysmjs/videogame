@@ -1,7 +1,9 @@
 # The characters' models
 
 Each character has a folder here: **`player/`** is the main character, **`enemy-type-1/`** and
-**`enemy-type-2/`** each type of enemy.
+**`enemy-type-2/`** each type of enemy. Which folder is whose is said by the character's
+definition in `content/` (its `model`): `content/enemies/soldier.json` names `enemy-type-1`, so a
+new type of enemy can reuse a folder or name a new one.
 
 ```
 characters/
@@ -137,7 +139,8 @@ barrel, no file) and makes the model hold it, and every shot leaves its muzzle:
 - **Every model needs two hands**: the game has no case for a model whose arm is its weapon.
   The type 2 model as it is now has a cannon for a right forearm, and holds its weapon with it
   until it is replaced.
-- **Where a weapon is held, and how long it is**, is `HOLDS` in `lib/weapon.ts`, per character.
+- **Where a weapon is held, and how long it is**, is the character's `hold` in its definition
+  (`content/player.json`, `content/enemies/<name>.json`).
   If a new model is much broader or shorter, the weapon may sit inside its chest or off its
   shoulder: move it there.
 - The editor's preview shows the model as it is in the file: no weapon, hands open.
@@ -155,7 +158,8 @@ barrel, no file) and makes the model hold it, and every shot leaves its muzzle:
 
 ## The enemies (`enemy-type-1/`, `enemy-type-2/`)
 
-There are two types of enemy: type 1, the armoured soldier, and type 2, the runner (quicker to
+There are two types of enemy, each a file in `content/enemies/`: type 1, the armoured soldier
+(`soldier.json`), and type 2, the runner (`runner.json`; quicker to
 move and to fire, but down in two hits, and its bolts hurt half as much). Each enemy rolls its type every time it spawns, as
 often as each type's _How often_ says in the editor (1 and 1 to start: half and half), and is
 drawn with that type's model. In the editor, the Enemies section has a _Type of enemy_ picker:

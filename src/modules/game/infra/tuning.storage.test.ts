@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { loadTuning, saveTuning, TUNING_STORAGE_KEY } from '@/modules/game/infra/tuning.storage';
-import { DEFAULT_TUNING } from '@/modules/game/lib/tuning';
+
+/** The shipped second type of enemy: the test reads its id rather than repeat it. */
+const [, SECOND] = CONTENT.enemies;
 
 afterEach(() => localStorage.clear());
 
@@ -15,7 +18,7 @@ describe('tuning storage', () => {
       drones: { ...DEFAULT_TUNING.drones, count: 7 },
       enemies: {
         ...DEFAULT_TUNING.enemies,
-        enemyType2: { ...DEFAULT_TUNING.enemies.enemyType2, respawnDelay: 9 },
+        [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], respawnDelay: 9 },
       },
     };
     saveTuning(tuning);

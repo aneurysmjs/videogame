@@ -20,12 +20,13 @@ import { PauseMenu } from '@/modules/game/components/PauseMenu';
 import { Scoreboard } from '@/modules/game/components/Scoreboard';
 import { StatsReadout } from '@/modules/game/components/StatsReadout';
 import type { Game } from '@/modules/game/engine/createGame';
+import { DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { loadEditorWidth, saveEditorWidth } from '@/modules/game/infra/editorWidth.storage';
 import { saveTuning } from '@/modules/game/infra/tuning.storage';
 import { INITIAL_HUD, reportHealth } from '@/modules/game/lib/hud';
 import { level } from '@/modules/game/lib/level';
 import type { GameStats } from '@/modules/game/lib/stats';
-import { DEFAULT_TUNING, type Tuning } from '@/modules/game/lib/tuning';
+import type { Tuning } from '@/modules/game/lib/tuning';
 import { VITALS } from '@/modules/game/lib/vitals';
 
 type Status = 'loading' | 'running' | 'error';

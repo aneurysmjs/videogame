@@ -1,90 +1,45 @@
 import { z } from 'zod';
-import { ENEMY_TYPES, type EnemyTunings, type EnemyType } from '@/modules/game/lib/enemies';
+import { DEFAULT_TUNING } from '@/modules/game/infra/content';
+import {
+  animationSoundSchema,
+  behaviourSoundSchema,
+  enemyTuningSchema,
+  enemyTypeSoundsSchema,
+  groupSchema,
+  settingSchema,
+} from '@/modules/game/infra/content.schema';
+import type { EnemyTunings } from '@/modules/game/lib/enemies';
 import {
   ANIMATION_PARTS,
-  type AnimationPart,
-  BEHAVIOURS,
   type EnemySounds,
   type EnemyTypeSounds,
   SOUND_LIMITS,
 } from '@/modules/game/lib/enemySounds';
-import {
-  DEFAULT_TUNING,
-  type Tuning,
-  type TuningField,
-  TUNING_FIELDS,
-} from '@/modules/game/lib/tuning';
+import { type Tuning, type TuningField, TUNING_FIELDS } from '@/modules/game/lib/tuning';
 
 /**
  * What a valid tuning is, built from the editor's table (`TUNING_FIELDS`): each setting a number
- * within its range, and a whole number where its step is. The editor's form validates with it;
- * anything else that accepts a tuning (saving it, a server route) must parse the same schema.
+ * within its range, and a whole number where its step is, for every type of enemy the content
+ * has (`DEFAULT_TUNING`, `infra/content.ts`). The editor's form validates with it; anything else
+ * that accepts a tuning (saving it, a server route) must parse the same schema.
  */
 
-function settingSchema(field: TuningField) {
-  const number = z.number().min(field.min).max(field.max);
+/** The ids of the types of enemy, in order. */
+const TYPES = Object.keys(DEFAULT_TUNING.enemies);
 
-  return Number.isInteger(field.step) ? number.int() : number;
+/** A tuning for the types of enemy `types` (ids): each with every setting and its sounds. */
+export function tuningSchemaFor(types: readonly string[]) {
+  return z.object({
+    character: groupSchema(TUNING_FIELDS.character),
+    drones: groupSchema(TUNING_FIELDS.drones),
+    // Every type of enemy, each with the same settings.
+    enemies: z.object(Object.fromEntries(types.map((type) => [type, enemyTuningSchema]))),
+    enemySounds: z.object(Object.fromEntries(types.map((type) => [type, enemyTypeSoundsSchema]))),
+  }) satisfies z.ZodType<Tuning>;
 }
 
-function groupSchema<F extends TuningField>(fields: readonly F[]) {
-  return z.object(
-    Object.fromEntries(fields.map((field) => [field.key, settingSchema(field)])) as Record<
-      F['key'],
-      z.ZodNumber
-    >,
-  );
-}
-
-const enemyTypeSchema = groupSchema(TUNING_FIELDS.enemies);
-
-const fileSchema = z.string().max(200);
-const volumeSchema = z.number().min(SOUND_LIMITS.volume.min).max(SOUND_LIMITS.volume.max);
-const secondsSchema = z.number().min(SOUND_LIMITS.every.min).max(SOUND_LIMITS.every.max);
-
-const animationSoundSchema = z.object({ file: fileSchema, volume: volumeSchema });
-
-const behaviourSoundSchema = z
-  .object({
-    file: fileSchema,
-    when: z.enum(BEHAVIOURS),
-    min: secondsSchema,
-    max: secondsSchema,
-    volume: volumeSchema,
-  })
-  .refine((sound) => sound.min <= sound.max, {
-    message: 'The shortest wait can’t be longer than the longest.',
-    path: ['max'],
-  });
-
-/** One type of enemy's sounds: one per animation, and its behaviour sounds. */
-const enemyTypeSoundsSchema = z.object({
-  animations: z.object(
-    Object.fromEntries(ANIMATION_PARTS.map((part) => [part, animationSoundSchema])) as Record<
-      AnimationPart,
-      typeof animationSoundSchema
-    >,
-  ),
-  behaviours: z.array(behaviourSoundSchema).max(SOUND_LIMITS.behaviours),
-});
-
-export const tuningSchema = z.object({
-  character: groupSchema(TUNING_FIELDS.character),
-  drones: groupSchema(TUNING_FIELDS.drones),
-  // Every type of enemy, each with the same settings.
-  enemies: z.object(
-    Object.fromEntries(ENEMY_TYPES.map((type) => [type, enemyTypeSchema])) as Record<
-      EnemyType,
-      typeof enemyTypeSchema
-    >,
-  ),
-  enemySounds: z.object(
-    Object.fromEntries(ENEMY_TYPES.map((type) => [type, enemyTypeSoundsSchema])) as Record<
-      EnemyType,
-      typeof enemyTypeSoundsSchema
-    >,
-  ),
-}) satisfies z.ZodType<Tuning>;
+/** A tuning for the types of enemy the game ships with. */
+export const tuningSchema = tuningSchemaFor(TYPES);
 
 type Values = Record<string, unknown> | undefined;
 
@@ -113,7 +68,7 @@ function readEnemies(values: Values): EnemyTunings {
   const before = values !== undefined && TUNING_FIELDS.enemies.some((field) => field.key in values);
 
   return Object.fromEntries(
-    ENEMY_TYPES.map((type, index) => [
+    TYPES.map((type, index) => [
       type,
       readGroup(TUNING_FIELDS.enemies, {
         values: before ? (index === 0 ? values : undefined) : (values?.[type] as Values),
@@ -130,7 +85,7 @@ function readEnemies(values: Values): EnemyTunings {
  */
 function readEnemySounds(values: Values): EnemySounds {
   return Object.fromEntries(
-    ENEMY_TYPES.map((type) => {
+    TYPES.map((type) => {
       const saved = values?.[type] as { animations?: Values; behaviours?: unknown } | undefined;
       const defaults = DEFAULT_TUNING.enemySounds[type];
       const animations = Object.fromEntries(

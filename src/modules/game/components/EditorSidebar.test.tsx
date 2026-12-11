@@ -3,8 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { EditorSidebar } from '@/modules/game/components/EditorSidebar';
 import type { CharacterModel, EnemyModels } from '@/modules/game/infra/characterModels';
+import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { EDITOR_WIDTH } from '@/modules/game/lib/editorWidth';
-import { DEFAULT_TUNING, type Tuning, TUNING_FIELDS } from '@/modules/game/lib/tuning';
+import { type Tuning, TUNING_FIELDS } from '@/modules/game/lib/tuning';
 
 // The preview's engine needs WebGL, which jsdom hasn't: it stays loading here.
 vi.mock('@/modules/game/engine/modelPreview', () => ({
@@ -12,6 +13,8 @@ vi.mock('@/modules/game/engine/modelPreview', () => ({
 }));
 
 /** The sounds folder, as the editor is given it: file name → url. */
+/** The shipped types of enemy, as the editor names and finds them. */
+const [FIRST, SECOND] = CONTENT.enemies;
 const SOUNDS = { 'enemy-type-2_voice-1.mp3': '/voice.mp3', 'step.wav': '/step.wav' };
 
 interface RenderSidebarParams {
@@ -144,12 +147,12 @@ describe('EditorSidebar', () => {
       'you play as the capsule. Add a .glb at src/modules/game/assets/characters/player/model.glb',
     );
     expect(within(enemies).getByText(/No model yet/)).toHaveTextContent(
-      'Type 1 is drawn as a robot. Add a .glb at src/modules/game/assets/characters/enemy-type-1/model.glb',
+      `${FIRST.label} is drawn as a robot. Add a .glb at src/modules/game/assets/characters/${FIRST.model}/model.glb`,
     );
 
-    await pickType(user, 'Type 2');
+    await pickType(user, `${SECOND.label}`);
     expect(within(enemies).getByText(/No model yet/)).toHaveTextContent(
-      'Type 2 is drawn as a robot. Add a .glb at src/modules/game/assets/characters/enemy-type-2/model.glb',
+      `${SECOND.label} is drawn as a robot. Add a .glb at src/modules/game/assets/characters/${SECOND.model}/model.glb`,
     );
   });
 
@@ -158,14 +161,14 @@ describe('EditorSidebar', () => {
     renderSidebar({
       playerModel: { url: '/player.glb', animations: {} },
       enemyModels: {
-        enemyType1: { url: '/enemy-type-1.glb', animations: {} },
-        enemyType2: { url: '/enemy-type-2.glb', animations: {} },
+        [FIRST.id]: { url: '/enemy-type-1.glb', animations: {} },
+        [SECOND.id]: { url: '/enemy-type-2.glb', animations: {} },
       },
     });
 
     for (const [name, folder] of [
       ['Character', 'player'],
-      ['Enemies', 'enemy-type-1'],
+      ['Enemies', FIRST.model],
     ]) {
       const section = screen.getByRole('region', { name });
       const note = within(section).getByText(/Drawn with your model/);
@@ -177,10 +180,10 @@ describe('EditorSidebar', () => {
     }
     expect(screen.queryByRole('region', { name: 'Drones' })).not.toHaveTextContent('model');
 
-    await pickType(user, 'Type 2');
+    await pickType(user, `${SECOND.label}`);
     expect(
       within(screen.getByRole('region', { name: 'Enemies' })).getByText(/Drawn with your model/),
-    ).toHaveTextContent('enemy-type-2/model.glb');
+    ).toHaveTextContent(`${SECOND.model}/model.glb`);
   });
 
   it('reports a change as the slider moves', async () => {
@@ -204,15 +207,15 @@ describe('EditorSidebar', () => {
         ...DEFAULT_TUNING,
         enemies: {
           ...DEFAULT_TUNING.enemies,
-          enemyType2: { ...DEFAULT_TUNING.enemies.enemyType2, maxHealth: 7 },
+          [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], maxHealth: 7 },
         },
       },
     });
 
     expect(await findSlider('Hits to take down')).toHaveValue(
-      String(DEFAULT_TUNING.enemies.enemyType1.maxHealth),
+      String(DEFAULT_TUNING.enemies[FIRST.id].maxHealth),
     );
-    await pickType(user, 'Type 2');
+    await pickType(user, `${SECOND.label}`);
     expect(await findSlider('Hits to take down')).toHaveValue('7');
   });
 
@@ -220,17 +223,17 @@ describe('EditorSidebar', () => {
     const user = userEvent.setup();
     const { onTuningChange } = renderSidebar();
 
-    await pickType(user, 'Type 2');
+    await pickType(user, `${SECOND.label}`);
     const health = await findSlider('Hits to take down');
     health.focus();
     await user.keyboard('{ArrowRight}');
 
     await vi.waitFor(() =>
-      expect(latest(onTuningChange).enemies.enemyType2.maxHealth).toBe(
-        DEFAULT_TUNING.enemies.enemyType2.maxHealth + 1,
+      expect(latest(onTuningChange).enemies[SECOND.id].maxHealth).toBe(
+        DEFAULT_TUNING.enemies[SECOND.id].maxHealth + 1,
       ),
     );
-    expect(latest(onTuningChange).enemies.enemyType1).toEqual(DEFAULT_TUNING.enemies.enemyType1);
+    expect(latest(onTuningChange).enemies[FIRST.id]).toEqual(DEFAULT_TUNING.enemies[FIRST.id]);
   });
 
   it('says what share of the enemies spawn as each type, as the shares change', async () => {
@@ -238,26 +241,31 @@ describe('EditorSidebar', () => {
     renderSidebar({
       initialTuning: {
         ...DEFAULT_TUNING,
-        enemies: {
-          enemyType1: { ...DEFAULT_TUNING.enemies.enemyType1, share: 1 },
-          enemyType2: { ...DEFAULT_TUNING.enemies.enemyType2, share: 1 },
-        },
+        // The first two types half each, any others none.
+        enemies: Object.fromEntries(
+          CONTENT.enemies.map(({ id }, index) => [
+            id,
+            { ...DEFAULT_TUNING.enemies[id], share: index < 2 ? 1 : 0 },
+          ]),
+        ),
       },
     });
     const spawns = () => screen.getByText(/of enemies spawn as/);
 
-    expect(spawns()).toHaveTextContent('50% of enemies spawn as Type 1');
+    expect(spawns()).toHaveTextContent(`50% of enemies spawn as ${FIRST.label}`);
 
-    await pickType(user, 'Type 2');
+    await pickType(user, `${SECOND.label}`);
     const share = await findSlider('How often');
     share.focus();
     await user.keyboard('{ArrowRight}{ArrowRight}');
 
-    await vi.waitFor(() => expect(spawns()).toHaveTextContent('75% of enemies spawn as Type 2'));
+    await vi.waitFor(() =>
+      expect(spawns()).toHaveTextContent(`75% of enemies spawn as ${SECOND.label}`),
+    );
     // Each type's share is in the picker too.
     await user.click(screen.getByRole('combobox', { name: 'Type of enemy' }));
-    expect(await screen.findByRole('option', { name: 'Type 1 25%' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Type 2 75%' })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: `${FIRST.label} 25%` })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: `${SECOND.label} 75%` })).toBeInTheDocument();
   });
 
   it('puts the picked type of enemy back to its defaults, and only that type', async () => {
@@ -266,20 +274,23 @@ describe('EditorSidebar', () => {
       initialTuning: {
         ...DEFAULT_TUNING,
         enemies: {
-          enemyType1: { ...DEFAULT_TUNING.enemies.enemyType1, boltSpeed: 40 },
-          enemyType2: { ...DEFAULT_TUNING.enemies.enemyType2, boltSpeed: 40 },
+          ...DEFAULT_TUNING.enemies,
+          [FIRST.id]: { ...DEFAULT_TUNING.enemies[FIRST.id], boltSpeed: 40 },
+          [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], boltSpeed: 40 },
         },
       },
     });
 
-    await pickType(user, 'Type 2');
-    await user.click(screen.getByRole('button', { name: 'Reset all Type 2 settings' }));
+    await pickType(user, `${SECOND.label}`);
+    await user.click(screen.getByRole('button', { name: `Reset all ${SECOND.label} settings` }));
 
     await vi.waitFor(() =>
-      expect(latest(onTuningChange).enemies.enemyType2).toEqual(DEFAULT_TUNING.enemies.enemyType2),
+      expect(latest(onTuningChange).enemies[SECOND.id]).toEqual(DEFAULT_TUNING.enemies[SECOND.id]),
     );
-    expect(latest(onTuningChange).enemies.enemyType1.boltSpeed).toBe(40);
-    expect(screen.getByRole('button', { name: 'Reset all Type 2 settings' })).toBeDisabled();
+    expect(latest(onTuningChange).enemies[FIRST.id].boltSpeed).toBe(40);
+    expect(
+      screen.getByRole('button', { name: `Reset all ${SECOND.label} settings` }),
+    ).toBeDisabled();
     // Every type at once, from the section's header.
     await user.click(screen.getByRole('button', { name: 'Reset all Enemies settings' }));
     await vi.waitFor(() => expect(latest(onTuningChange).enemies).toEqual(DEFAULT_TUNING.enemies));
@@ -320,7 +331,7 @@ describe('EditorSidebar', () => {
         drones: { ...DEFAULT_TUNING.drones, count: 9, range: 20 },
         enemies: {
           ...DEFAULT_TUNING.enemies,
-          enemyType1: { ...DEFAULT_TUNING.enemies.enemyType1, boltSpeed: 40 },
+          [FIRST.id]: { ...DEFAULT_TUNING.enemies[FIRST.id], boltSpeed: 40 },
         },
       },
     });
@@ -328,7 +339,7 @@ describe('EditorSidebar', () => {
     await user.click(screen.getByRole('button', { name: 'Reset all Drones settings' }));
 
     await vi.waitFor(() => expect(latest(onTuningChange).drones).toEqual(DEFAULT_TUNING.drones));
-    expect(latest(onTuningChange).enemies.enemyType1.boltSpeed).toBe(40);
+    expect(latest(onTuningChange).enemies[FIRST.id].boltSpeed).toBe(40);
     expect(latest(onTuningChange).character.speed).toBe(3);
     expect(screen.getByRole('button', { name: 'Reset all Drones settings' })).toBeDisabled();
   });
@@ -337,7 +348,9 @@ describe('EditorSidebar', () => {
     renderSidebar();
 
     expect(screen.getByRole('button', { name: 'Reset all Enemies settings' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Reset all Type 1 settings' })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: `Reset all ${FIRST.label} settings` }),
+    ).toBeDisabled();
   });
 
   it('is as wide as it is told', () => {
@@ -409,17 +422,17 @@ describe('EditorSidebar', () => {
       for (const part of ['Idle', 'Walk', 'Run', 'Walk backward', 'Death']) {
         expect(within(sounds()).getByRole('combobox', { name: part })).toHaveTextContent('None');
       }
-      // Type 1 says nothing by default; type 2 has its voice.
+      // The first type says nothing by default; the second has its voice.
       expect(within(sounds()).queryByRole('group', { name: 'Behaviour sound 1' })).toBeNull();
 
-      await pickType(user, 'Type 2');
+      await pickType(user, `${SECOND.label}`);
 
       const voice = within(sounds()).getByRole('group', { name: 'Behaviour sound 1' });
       expect(within(voice).getByRole('combobox', { name: 'Sound' })).toHaveTextContent(
         'enemy-type-2_voice-1',
       );
       expect(within(voice).getByRole('combobox', { name: 'When' })).toHaveTextContent('Any time');
-      const { min, max } = DEFAULT_TUNING.enemySounds.enemyType2.behaviours[0];
+      const { min, max } = DEFAULT_TUNING.enemySounds[SECOND.id].behaviours[0];
       expect(within(voice).getByText(`${min}–${max} s`)).toBeInTheDocument();
     });
 
@@ -431,31 +444,31 @@ describe('EditorSidebar', () => {
       await choose(user, { name: 'Walk', option: 'step' });
 
       await vi.waitFor(() =>
-        expect(latest(onTuningChange).enemySounds.enemyType1.animations.walk.file).toBe('step.wav'),
+        expect(latest(onTuningChange).enemySounds[FIRST.id].animations.walk.file).toBe('step.wav'),
       );
-      expect(latest(onTuningChange).enemySounds.enemyType2).toEqual(
-        DEFAULT_TUNING.enemySounds.enemyType2,
+      expect(latest(onTuningChange).enemySounds[SECOND.id]).toEqual(
+        DEFAULT_TUNING.enemySounds[SECOND.id],
       );
       // With a sound comes how loud it is.
       const volume = await findSlider('Walk volume');
       volume.focus();
       await user.keyboard('{ArrowLeft}');
       await vi.waitFor(() =>
-        expect(latest(onTuningChange).enemySounds.enemyType1.animations.walk.volume).toBeCloseTo(
-          DEFAULT_TUNING.enemySounds.enemyType1.animations.walk.volume - 0.05,
+        expect(latest(onTuningChange).enemySounds[FIRST.id].animations.walk.volume).toBeCloseTo(
+          DEFAULT_TUNING.enemySounds[FIRST.id].animations.walk.volume - 0.05,
         ),
       );
 
       await choose(user, { name: 'Walk', option: 'None' });
       await vi.waitFor(() =>
-        expect(latest(onTuningChange).enemySounds.enemyType1.animations.walk.file).toBe(''),
+        expect(latest(onTuningChange).enemySounds[FIRST.id].animations.walk.file).toBe(''),
       );
     });
 
     it('adds behaviour sounds, sets when they play, and removes them', async () => {
       const user = userEvent.setup();
       const { onTuningChange } = renderSidebar();
-      const behaviours = () => latest(onTuningChange).enemySounds.enemyType1.behaviours;
+      const behaviours = () => latest(onTuningChange).enemySounds[FIRST.id].behaviours;
 
       await user.click(screen.getByRole('button', { name: 'Add a sound' }));
       const added = await screen.findByRole('group', { name: 'Behaviour sound 1' });
@@ -518,7 +531,7 @@ describe('EditorSidebar', () => {
       const user = userEvent.setup();
       renderSidebar({ soundFiles: { 'step.wav': '/step.wav' } });
 
-      await pickType(user, 'Type 2');
+      await pickType(user, `${SECOND.label}`);
 
       expect(screen.getByRole('combobox', { name: 'Sound' })).toHaveTextContent(
         'enemy-type-2_voice-1 (missing)',
@@ -534,11 +547,11 @@ describe('EditorSidebar', () => {
       await user.click(screen.getByRole('button', { name: 'Add a sound' }));
       await vi.waitFor(() =>
         expect(
-          screen.getByRole('button', { name: 'Reset all Type 1 settings' }),
+          screen.getByRole('button', { name: `Reset all ${FIRST.label} settings` }),
         ).not.toBeDisabled(),
       );
 
-      await user.click(screen.getByRole('button', { name: 'Reset all Type 1 settings' }));
+      await user.click(screen.getByRole('button', { name: `Reset all ${FIRST.label} settings` }));
 
       await vi.waitFor(() =>
         expect(latest(onTuningChange).enemySounds).toEqual(DEFAULT_TUNING.enemySounds),

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TEST_PLAYER_HOLD } from '@/modules/game/lib/fixtures';
 import type { Level } from '@/modules/game/lib/level';
 import {
   aimPoint,
@@ -10,7 +11,6 @@ import {
   stepShooting,
   type Trigger,
 } from '@/modules/game/lib/shooting';
-import { HOLDS } from '@/modules/game/lib/weapon';
 
 const DT = 1 / 60;
 const RELEASED: Trigger = { held: false, pressed: false };
@@ -226,11 +226,15 @@ describe('aimPoint', () => {
 });
 
 describe('muzzleFor', () => {
-  const hold = HOLDS.player;
+  const hold = TEST_PLAYER_HOLD;
 
   it('is the end of the weapon, held to the right in front of where the shot goes', () => {
     // Shooting along +x, level with where the weapon is held: the right is +z.
-    const muzzle = muzzleFor({ x: 1, y: 2, z: 3 }, { x: 11, y: 2 + hold.height, z: 3 + hold.side });
+    const muzzle = muzzleFor(
+      { x: 1, y: 2, z: 3 },
+      { x: 11, y: 2 + hold.height, z: 3 + hold.side },
+      hold,
+    );
 
     expect(muzzle.x).toBeCloseTo(1 + hold.forward + hold.length);
     expect(muzzle.y).toBeCloseTo(2 + hold.height);
@@ -239,8 +243,8 @@ describe('muzzleFor', () => {
 
   it('comes down as the weapon is pointed down, and stays its length from where it is held', () => {
     const feet = { x: 0, y: 0, z: 0 };
-    const level = muzzleFor(feet, { x: 0, y: hold.height, z: 30 });
-    const down = muzzleFor(feet, { x: 0, y: 0, z: 1 });
+    const level = muzzleFor(feet, { x: 0, y: hold.height, z: 30 }, hold);
+    const down = muzzleFor(feet, { x: 0, y: 0, z: 1 }, hold);
     const held = { x: -hold.side, y: hold.height, z: hold.forward };
 
     expect(down.y).toBeLessThan(level.y - 0.2);
@@ -253,7 +257,7 @@ describe('muzzleFor', () => {
   });
 
   it('is somewhere for a target straight overhead', () => {
-    const muzzle = muzzleFor({ x: 0, y: 0, z: 0 }, { x: 0, y: 40, z: 0 });
+    const muzzle = muzzleFor({ x: 0, y: 0, z: 0 }, { x: 0, y: 40, z: 0 }, hold);
 
     expect(muzzle.y).toBeGreaterThan(hold.height);
   });

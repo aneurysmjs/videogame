@@ -1,13 +1,4 @@
-import droneShotUrl from '@/modules/game/assets/sounds/drone-shot.wav?url';
-import enemyDownUrl from '@/modules/game/assets/sounds/enemy-down.wav?url';
-import enemyShotUrl from '@/modules/game/assets/sounds/enemy-shot.wav?url';
-import jumpUrl from '@/modules/game/assets/sounds/jump.wav?url';
-import laserCutUrl from '@/modules/game/assets/sounds/laser-cut.wav?url';
-import laserHumUrl from '@/modules/game/assets/sounds/laser-hum.wav?url';
-import laserOffUrl from '@/modules/game/assets/sounds/laser-off.wav?url';
-import laserOnUrl from '@/modules/game/assets/sounds/laser-on.wav?url';
-import playerDownUrl from '@/modules/game/assets/sounds/player-down.wav?url';
-import playerShotUrl from '@/modules/game/assets/sounds/player-shot.wav?url';
+import type { SoundsDefinition } from '@/modules/game/lib/content';
 import {
   type Heard,
   type LoopName,
@@ -15,7 +6,6 @@ import {
   SOUND,
   type SoundCue,
   type SoundName,
-  SOUNDS,
 } from '@/modules/game/lib/sound';
 
 export interface SoundPlayer {
@@ -36,20 +26,6 @@ export interface SoundPlayer {
   hush(): void;
   dispose(): void;
 }
-
-/** The recording behind each sound. To change a sound, replace its file. */
-const FILES: Record<SoundName | LoopName, string> = {
-  playerShot: playerShotUrl,
-  droneShot: droneShotUrl,
-  enemyShot: enemyShotUrl,
-  enemyDown: enemyDownUrl,
-  playerDown: playerDownUrl,
-  jump: jumpUrl,
-  laserOn: laserOnUrl,
-  laserOff: laserOffUrl,
-  laserCut: laserCutUrl,
-  laserHum: laserHumUrl,
-};
 
 const SILENT: SoundPlayer = { play() {}, playFile() {}, loop() {}, hush() {}, dispose() {} };
 
@@ -86,6 +62,15 @@ interface VariedCue extends Heard {
   variation: number;
 }
 
+export interface CreateSoundPlayerParams {
+  /** The named sounds and loops: which recording each is (`content/sounds.json`). */
+  sounds: Pick<SoundsDefinition, 'named' | 'loops'>;
+  /** Every recording there is, file name → url (`SOUND_FILES`): what `sounds` names, and `playFile` plays. */
+  library?: Record<string, string>;
+  /** The small change of pitch from one play to the next. */
+  random?: () => number;
+}
+
 /**
  * Plays the game's sounds with the Web Audio API. Which sound, how loud and on which side is
  * decided by `lib/sound.ts`; this only loads the recordings and plays what it is told.
@@ -94,14 +79,12 @@ interface VariedCue extends Heard {
  * or click on `target` (the game's element). Until then, and for a recording that hasn't loaded
  * (or failed to), `play` does nothing: sound must never get in the way of the game. The one
  * exception is the sound of that first key or click itself (a jump, a shot): switching on takes
- * a moment, so it is played as soon as the audio is running. `random` gives the small change of
- * pitch from one play to the next.
+ * a moment, so it is played as soon as the audio is running. A named sound whose recording is not
+ * in `library` is silent, and says so in the console.
  */
 export function createSoundPlayer(
   target: HTMLElement,
-  random: () => number = Math.random,
-  /** Recordings that can be played by file name (`playFile`): file name → url. */
-  library: Record<string, string> = {},
+  { sounds, library = {}, random = Math.random }: CreateSoundPlayerParams,
 ): SoundPlayer {
   if (typeof AudioContext === 'undefined') {
     return SILENT;
@@ -157,8 +140,19 @@ export function createSoundPlayer(
       });
   };
 
-  for (const [name, url] of Object.entries(FILES) as [SoundName | LoopName, string][]) {
-    keep(buffers, name, url);
+  const recordings = [...Object.entries(sounds.named), ...Object.entries(sounds.loops)] as [
+    SoundName | LoopName,
+    { file: string },
+  ][];
+  for (const [name, { file }] of recordings) {
+    const url = library[file];
+    if (url === undefined) {
+      console.warn(
+        `The "${name}" sound is "${file}", which is not in assets/sounds/: it is silent.`,
+      );
+    } else {
+      keep(buffers, name, url);
+    }
   }
   for (const [file, url] of Object.entries(library)) {
     keep(fileBuffers, file, url);
@@ -274,7 +268,7 @@ export function createSoundPlayer(
       const buffer = cue ? buffers.get(cue.name) : undefined;
 
       if (cue && buffer) {
-        playNow({ ...cue, variation: SOUNDS[cue.name].variation }, buffer);
+        playNow({ ...cue, variation: sounds.named[cue.name].variation }, buffer);
       }
     },
 

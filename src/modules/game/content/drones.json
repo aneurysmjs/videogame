@@ -1,0 +1,18 @@
+{
+  "notes": "Their range is a little under the furthest enemies fight from (12, measured from the player), on purpose: against an enemy holding back only the drones passing on its side reach it, and all of them join in once the player closes in. Their shots are thin and cyan, so they are told from the player's own.",
+  "tuning": {
+    "count": 4,
+    "orbitSpeed": 1,
+    "orbitSize": 1,
+    "range": 11,
+    "fireInterval": 2.4,
+    "volleyGap": 0.6
+  },
+  "shot": {
+    "color": "#7df9ff",
+    "impactColor": "#d6fdff",
+    "width": 0.05,
+    "length": 0.7,
+    "impactSize": 0.18
+  }
+}

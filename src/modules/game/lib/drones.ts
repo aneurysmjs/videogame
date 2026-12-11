@@ -57,7 +57,7 @@ export interface DroneOwner {
   alive: boolean;
 }
 
-/** What the editor can change about the drones while the game runs. Defaults: `DRONE_TUNING`. */
+/** What the editor can change about the drones while the game runs. Defaults: `content/drones.json`. */
 export interface DroneTuning {
   /** How many fly with the player. */
   count: number;
@@ -80,15 +80,6 @@ export interface DroneTuning {
    */
   volleyGap: number;
 }
-
-export const DRONE_TUNING: DroneTuning = {
-  count: 4,
-  orbitSpeed: 1,
-  orbitSize: 1,
-  range: 11,
-  fireInterval: 2.4,
-  volleyGap: 0.6,
-};
 
 export const DRONE = {
   /** Its body: for drawing, and for keeping it out of blocks. */

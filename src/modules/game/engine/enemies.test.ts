@@ -2,20 +2,24 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { createEnemyView } from '@/modules/game/engine/enemies';
 import { sliceSolid } from '@/modules/game/engine/fragments';
-import { createWeapon, WEAPON_DESIGNS } from '@/modules/game/engine/weapon';
+import { createWeapon } from '@/modules/game/engine/weapon';
 import {
   chestOf,
   createEnemies,
   createEnemyWorld,
-  ENEMY_TYPES,
   type Enemy,
-  everyType,
+  type EnemyTunings,
 } from '@/modules/game/lib/enemies';
-import { TEST_TUNING } from '@/modules/game/lib/fixtures';
+import { everyKind, TEST_CONTENT, TEST_TUNING } from '@/modules/game/lib/fixtures';
 import type { Vec3 } from '@/modules/game/lib/level';
-import { aimWeapon, HOLDS, muzzleOf } from '@/modules/game/lib/weapon';
+import { aimWeapon, muzzleOf } from '@/modules/game/lib/weapon';
 
 const SOLDIER = TEST_TUNING.enemies.enemyType1;
+/** The types it draws: the two, and the brute, which no table in the code has heard of. */
+const DEFINITIONS = TEST_CONTENT.enemies;
+const [FIRST] = DEFINITIONS;
+/** Every type tuned as the soldier. */
+const TUNINGS: EnemyTunings = Object.fromEntries(DEFINITIONS.map(({ id }) => [id, SOLDIER]));
 
 /** A box 1.6 tall, skinned to one bone, with a walk and a death: a stand-in for the .glb. */
 function boxModel() {
@@ -83,7 +87,7 @@ function draw(
       step: 1 / 60,
       frameTime: 1 / 60,
       camera,
-      tuning: everyType(SOLDIER),
+      tuning: TUNINGS,
       player,
     });
   }
@@ -91,7 +95,7 @@ function draw(
 
 /** How many parts a weapon is drawn with: cut with whoever carries it. */
 const WEAPON_PARTS = (() => {
-  const weapon = createWeapon(WEAPON_DESIGNS.enemyType1, HOLDS.enemyType1.length);
+  const weapon = createWeapon(FIRST.weapon, FIRST.hold.length);
   weapon.dispose();
   return weapon.meshes.length;
 })();
@@ -103,7 +107,7 @@ function oneEnemy(): Enemy {
     { x: 6, y: 0, z: 3 },
   ];
   const level = { halfExtent: 10, spawn: { x: 0, y: 0, z: 0 }, blocks: [], enemies: [{ patrol }] };
-  const [enemy] = createEnemies(createEnemyWorld(level, everyType(SOLDIER)));
+  const [enemy] = createEnemies(createEnemyWorld(level, everyKind(SOLDIER)));
   return { ...enemy, type: 'enemyType1', age: 10 };
 }
 
@@ -121,7 +125,7 @@ function modelMeshes(scene: THREE.Scene): THREE.SkinnedMesh[] {
 describe('createEnemyView', () => {
   it('draws robots without a model, cut as they are', () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, {});
+    const view = createEnemyView(scene, { definitions: DEFINITIONS });
     const enemy = oneEnemy();
     draw(view, [enemy]);
 
@@ -135,14 +139,13 @@ describe('createEnemyView', () => {
 
   it('has the muzzle of the weapon it draws where the rules have its bolt leave from', () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, {});
+    const view = createEnemyView(scene, { definitions: DEFINITIONS });
     const player = { x: 11, y: 0, z: 4 };
 
-    for (const type of ENEMY_TYPES) {
+    for (const { id: type, hold } of DEFINITIONS) {
       // Winding up at a player in front of it (it walks toward +x).
       const enemy: Enemy = { ...oneEnemy(), type, mood: 'chase', windup: 0.1, lastSeen: player };
       draw(view, [enemy], { player, frames: 90 });
-      const hold = HOLDS[type];
       const rules = muzzleOf(
         aimWeapon({
           feet: enemy.position,
@@ -164,7 +167,7 @@ describe('createEnemyView', () => {
 
   it('carries its weapon lowered on patrol, readier searching, and up in a fight', () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, {});
+    const view = createEnemyView(scene, { definitions: DEFINITIONS });
     const seen = { x: 11, y: 0, z: 3 };
     const muzzleAs = (enemy: Enemy) => {
       draw(view, [enemy], { frames: 240 });
@@ -185,7 +188,7 @@ describe('createEnemyView', () => {
 
   it('flashes at the muzzle of the one that fired, and of no other', () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, {});
+    const view = createEnemyView(scene, { definitions: DEFINITIONS });
     const enemies = [oneEnemy(), { ...oneEnemy(), id: 1, position: { x: 2, y: 0, z: 8 } }];
     draw(view, enemies);
     const flashes = () => {
@@ -219,7 +222,10 @@ describe('createEnemyView', () => {
 
   it('draws each enemy with its own copy of the model once it has loaded', async () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, { enemyType1: MODEL });
+    const view = createEnemyView(scene, {
+      definitions: DEFINITIONS,
+      models: { enemyType1: MODEL },
+    });
     const enemies = [oneEnemy(), { ...oneEnemy(), id: 1 }];
     draw(view, enemies);
     await vi.waitFor(() => {
@@ -235,7 +241,10 @@ describe('createEnemyView', () => {
 
   it('gives the laser a box to check first, and poses the model only when asked', async () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, { enemyType1: MODEL });
+    const view = createEnemyView(scene, {
+      definitions: DEFINITIONS,
+      models: { enemyType1: MODEL },
+    });
     const enemy = oneEnemy();
     await vi.waitFor(() => {
       draw(view, [enemy]);
@@ -260,7 +269,10 @@ describe('createEnemyView', () => {
 
   it('is cut in two through the pose it stands in', async () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, { enemyType1: MODEL });
+    const view = createEnemyView(scene, {
+      definitions: DEFINITIONS,
+      models: { enemyType1: MODEL },
+    });
     const enemy = oneEnemy();
     await vi.waitFor(() => {
       draw(view, [enemy]);
@@ -280,7 +292,10 @@ describe('createEnemyView', () => {
 
   it('falls dead rather than squashing, and fades just before it comes back', async () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, { enemyType1: MODEL });
+    const view = createEnemyView(scene, {
+      definitions: DEFINITIONS,
+      models: { enemyType1: MODEL },
+    });
     const enemy = oneEnemy();
     await vi.waitFor(() => {
       draw(view, [enemy]);
@@ -308,7 +323,10 @@ describe('createEnemyView', () => {
 
   it('draws each type with its own model, and a robot for a type without one', async () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, { enemyType1: MODEL });
+    const view = createEnemyView(scene, {
+      definitions: DEFINITIONS,
+      models: { enemyType1: MODEL },
+    });
     const soldier = oneEnemy();
     const runner: Enemy = { ...oneEnemy(), id: 1, type: 'enemyType2' };
     await vi.waitFor(() => {
@@ -327,7 +345,10 @@ describe('createEnemyView', () => {
 
   it('gives an enemy that comes back as another type the other body', async () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, { enemyType1: MODEL });
+    const view = createEnemyView(scene, {
+      definitions: DEFINITIONS,
+      models: { enemyType1: MODEL },
+    });
     const enemy = oneEnemy();
     await vi.waitFor(() => {
       draw(view, [enemy]);

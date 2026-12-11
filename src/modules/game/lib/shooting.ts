@@ -2,7 +2,7 @@ import type { Target } from '@/modules/game/lib/enemies';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 import { rayEntersBox } from '@/modules/game/lib/ray';
 import { add, unit } from '@/modules/game/lib/vec3';
-import { aimWeapon, HOLDS, muzzleOf } from '@/modules/game/lib/weapon';
+import { aimWeapon, type Hold, muzzleOf } from '@/modules/game/lib/weapon';
 
 /**
  * Shooting as plain data plus pure functions: aiming, firing, projectiles flying and hitting.
@@ -117,16 +117,29 @@ export function aimPoint({
 }
 
 /**
- * The muzzle for the player standing at `feet` and shooting at `target`: the end of their weapon
- * (`HOLDS.player`, `lib/weapon.ts`), held in front of wherever they aim (they turn to face the
- * shot) and pointed straight at the target.
+ * How a kind of projectile looks (the player's thin yellow tracers, the enemies' fat bolts): data,
+ * from its definition (`content/`), drawn by `engine/shots.ts`.
  */
-export function muzzleFor(feet: Vec3, target: Vec3): Vec3 {
+export interface ShotStyle {
+  color: string;
+  impactColor: string;
+  /** Thickness and length of the projectile. */
+  width: number;
+  length: number;
+  impactSize: number;
+}
+
+/**
+ * The muzzle for the player standing at `feet` and shooting at `target`: the end of their weapon
+ * (their `hold`, from `content/player.json`), held in front of wherever they aim (they turn to
+ * face the shot) and pointed straight at the target.
+ */
+export function muzzleFor(feet: Vec3, target: Vec3, hold: Hold): Vec3 {
   const dx = target.x - feet.x;
   const dz = target.z - feet.z;
   const facing = Math.hypot(dx, dz) > 1e-6 ? Math.atan2(dx, dz) : 0;
 
-  return muzzleOf(aimWeapon({ feet, facing, target, hold: HOLDS.player }), HOLDS.player);
+  return muzzleOf(aimWeapon({ feet, facing, target, hold }), hold);
 }
 
 interface SweepParams {

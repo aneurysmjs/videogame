@@ -1,0 +1,215 @@
+import type { CharacterTuning } from '@/modules/game/lib/character';
+import type { DroneTuning } from '@/modules/game/lib/drones';
+import {
+  ENEMY,
+  type EnemyTuning,
+  type EnemyTunings,
+  type EnemyType,
+  type Roster,
+} from '@/modules/game/lib/enemies';
+import { ANIMATION_PARTS, type EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
+import { COVER } from '@/modules/game/lib/level';
+import type { ShotStyle } from '@/modules/game/lib/shooting';
+import { HUM, hum, type LoopSounds, type NamedSounds } from '@/modules/game/lib/sound';
+import type { Tuning } from '@/modules/game/lib/tuning';
+import type { Hold, WeaponDesign } from '@/modules/game/lib/weapon';
+
+/**
+ * What the game is made of, as data: the types of enemy, the player, the drones and the named
+ * sounds. Each is a JSON file under `content/`, checked by `infra/content.schema.ts` and gathered
+ * by `infra/content.ts` (`CONTENT`). The rules and the views take what they need of it as
+ * arguments, and no file in `lib/` names any of it: a new type of enemy is a new file, with no
+ * code changed.
+ *
+ * Definitions are data only: numbers, strings, colours as strings. Behaviour stays code, in
+ * `lib/`, with tests; a definition says which of it applies and with what numbers.
+ */
+
+/** A stand-in's colours (a robot, drawn while its model loads, or without one). */
+export interface StandIn {
+  body: string;
+  head: string;
+}
+
+/**
+ * A type of enemy: `content/enemies/<name>.json`. Everything that makes it itself, in one place.
+ */
+export interface EnemyDefinition {
+  /** How saved settings and the rules know it. Never changes once shipped. */
+  id: EnemyType;
+  /** Its name, as the editor shows it. */
+  label: string;
+  /** Its place in the editor and in the roll of types (`rollType`): unique, lowest first. */
+  order: number;
+  /** Why it is the way it is: what comments said in code. */
+  notes: string;
+  /** Its folder in `assets/characters/`, with its `model.glb` (none: the stand-in is drawn). */
+  model: string;
+  /** Its numbers, as the editor changes them (the defaults of `Tuning.enemies[id]`). */
+  tuning: EnemyTuning;
+  /** Where it holds its weapon, and so where its bolts leave from. */
+  hold: Hold;
+  /** What its weapon looks like. */
+  weapon: WeaponDesign;
+  /** What its bolts look like. */
+  bolt: ShotStyle;
+  /** Its stand-in's colours. */
+  standIn: StandIn;
+  /** What it sounds like (the defaults of `Tuning.enemySounds[id]`). */
+  sounds: EnemyTypeSounds;
+}
+
+/** The player: `content/player.json`. */
+export interface PlayerDefinition {
+  notes: string;
+  /** Her folder in `assets/characters/`. */
+  model: string;
+  /** The defaults of `Tuning.character`. */
+  tuning: CharacterTuning;
+  hold: Hold;
+  weapon: WeaponDesign;
+  /** What her shots look like. */
+  shot: ShotStyle;
+}
+
+/** The drones: `content/drones.json`. */
+export interface DronesDefinition {
+  notes: string;
+  /** The defaults of `Tuning.drones`. */
+  tuning: DroneTuning;
+  /** What their shots look like. */
+  shot: ShotStyle;
+}
+
+/** The sounds the game plays by name: `content/sounds.json`. */
+export interface SoundsDefinition {
+  notes: string;
+  named: NamedSounds;
+  loops: LoopSounds;
+}
+
+/** All of it. */
+export interface Content {
+  /** Every type of enemy, in `order`. */
+  enemies: readonly EnemyDefinition[];
+  player: PlayerDefinition;
+  drones: DronesDefinition;
+  sounds: SoundsDefinition;
+}
+
+/**
+ * The types of enemy as the rules take them (`EnemyWorld.roster`): each definition, in order, with
+ * its tuning from `tunings` (what the editor has made of it), or its own where `tunings` has none.
+ */
+export function rosterOf(enemies: readonly EnemyDefinition[], tunings: EnemyTunings): Roster {
+  return enemies.map(({ id, tuning, hold }) => ({ id, tuning: tunings[id] ?? tuning, hold }));
+}
+
+/** The tuning the definitions give: what the editor starts from, and every reset goes back to. */
+export function defaultTuning({ enemies, player, drones }: Content): Tuning {
+  return {
+    character: player.tuning,
+    drones: drones.tuning,
+    enemies: Object.fromEntries(enemies.map(({ id, tuning }) => [id, tuning])),
+    enemySounds: Object.fromEntries(enemies.map(({ id, sounds }) => [id, sounds])),
+  };
+}
+
+/** Room a shot needs over a barricade to pass it: a hold this much higher clears it. */
+const OVER_BARRICADE = 0.1;
+
+/** Every file a definition names, with what names it. */
+function filesNamed({ enemies, sounds }: Content): [string, string][] {
+  const named: [string, string][] = [
+    ...Object.entries(sounds.named).map(([name, { file }]): [string, string] => [
+      `sounds.json: ${name}`,
+      file,
+    ]),
+    ...Object.entries(sounds.loops).map(([name, { file }]): [string, string] => [
+      `sounds.json: ${name}`,
+      file,
+    ]),
+  ];
+
+  for (const { id, sounds: own } of enemies) {
+    for (const part of ANIMATION_PARTS) {
+      named.push([`${id}: its ${part} sound`, own.animations[part].file]);
+    }
+    for (const [index, { file }] of own.behaviours.entries()) {
+      named.push([`${id}: its behaviour sound ${index + 1}`, file]);
+    }
+  }
+
+  // An empty file is no sound, on purpose.
+  return named.filter(([, file]) => file !== '');
+}
+
+/**
+ * What is wrong with `content` that its schema can't see, each as a sentence that says what to
+ * fix; none, and it is fit to ship. Every sound it names is a recording in `library` (file
+ * names), and its numbers keep what the rules assume: an enemy chasing is slower than the
+ * player (or nobody gets away), every weapon is held over a barricade (or "low enough to shoot
+ * over" stops being true), an enemy's at its eye and within its shoulders (where the rules
+ * check its line of fire), every weapon gripped before it is steadied and both short of its
+ * muzzle, and the laser's hum never drowns an enemy firing.
+ */
+export function contentProblems(content: Content, library: readonly string[]): string[] {
+  const problems: string[] = [];
+  const { enemies, player } = content;
+
+  for (const [what, file] of filesNamed(content)) {
+    if (!library.includes(file)) {
+      problems.push(`${what} is "${file}", which is not in assets/sounds/.`);
+    }
+  }
+
+  if (enemies.length === 0) {
+    problems.push('There is no type of enemy: content/enemies/ needs at least one definition.');
+  }
+
+  for (const { id, hold, weapon } of [{ id: 'The player', ...player }, ...enemies]) {
+    if (!(weapon.grip < weapon.support && weapon.support < hold.length)) {
+      problems.push(
+        `${id}'s weapon has its grip at ${weapon.grip} m and its support at ${weapon.support} m: the grip comes first, then the support, both short of the muzzle (${hold.length} m).`,
+      );
+    }
+  }
+
+  for (const { id, tuning, hold } of enemies) {
+    if (hold.height !== ENEMY.eyeHeight) {
+      problems.push(
+        `${id} holds its weapon ${hold.height} m up, not at its eye (${ENEMY.eyeHeight} m), where the rules look for a line of fire.`,
+      );
+    }
+    if (Math.abs(hold.side) > ENEMY.width / 2) {
+      problems.push(
+        `${id} holds its weapon ${hold.side} m to its side, outside its shoulders (${ENEMY.width / 2} m): it would fire from where it has no line of fire.`,
+      );
+    }
+    if (tuning.chaseSpeed >= player.tuning.speed) {
+      problems.push(
+        `${id} chases at ${tuning.chaseSpeed} m/s, not under the player's ${player.tuning.speed}: nobody could get away.`,
+      );
+    }
+    if (hold.height < COVER.barricade.height + OVER_BARRICADE) {
+      problems.push(
+        `${id} holds its weapon ${hold.height} m up, too low to shoot over a ${COVER.barricade.height} m barricade.`,
+      );
+    }
+  }
+
+  const loudestHum = hum(HUM.fullSwing).volume;
+  if (loudestHum > content.sounds.named.enemyShot.volume) {
+    problems.push(
+      `An enemy firing (${content.sounds.named.enemyShot.volume}) is quieter than the laser's hum at its loudest (${loudestHum}): the hum would drown it.`,
+    );
+  }
+
+  if (player.hold.height < COVER.barricade.height + OVER_BARRICADE) {
+    problems.push(
+      `The player holds her weapon ${player.hold.height} m up, too low to shoot over a ${COVER.barricade.height} m barricade.`,
+    );
+  }
+
+  return problems;
+}

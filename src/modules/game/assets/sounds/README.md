@@ -28,7 +28,7 @@ end, and brought to the same peak level (-1 dB).
 | -------------------------- | -------------------------------------------------------------- |
 | `enemy-type-2_voice-1.mp3` | now and then, a type 2 enemy says something (every 20 to 45 s) |
 
-It is type 2's default behaviour sound (`ENEMY_SOUNDS` in `lib/enemySounds.ts`); the editor's
+It is the runner's default behaviour sound (`sounds` in `content/enemies/runner.json`); the editor's
 Enemies → Sounds can change it, and give any recording in this folder to any type, on an
 animation or now and then. A file dropped here shows in the editor at the next reload: list it
 in this README with where it came from.
@@ -58,7 +58,8 @@ pitches at multiples of 0.5 Hz or the loop will click where it closes.
 
 ## Changing a sound
 
-To change a sound, replace its file and keep the name. Trim any silence at the start first, or the
-sound will lag behind what causes it, and bring its peak to about -1 dB so the volumes in
-`lib/sound.ts` (`SOUNDS`) still mean the same thing. If you take a recording from somewhere else,
+To change a sound, replace its file and keep the name, or give its name another file in
+`content/sounds.json` (where each named sound's file, volume and pitch variation are). Trim any
+silence at the start first, or the sound will lag behind what causes it, and bring its peak to
+about -1 dB so the volumes there still mean the same thing. If you take a recording from somewhere else,
 check its license and note it here.

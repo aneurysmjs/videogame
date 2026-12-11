@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import {
   characterAnimationsPath,
   characterModelPath,
-  ENEMY_MODEL_NAMES,
   findCharacterModel,
 } from '@/modules/game/infra/characterModels';
 
@@ -68,12 +67,6 @@ describe('characterModelPath', () => {
     expect(characterAnimationsPath('enemy-type-1')).toBe(
       'src/modules/game/assets/characters/enemy-type-1/animations/',
     );
-  });
-});
-
-describe('ENEMY_MODEL_NAMES', () => {
-  it('names each type of enemy by its number', () => {
-    expect(ENEMY_MODEL_NAMES).toEqual({ enemyType1: 'enemy-type-1', enemyType2: 'enemy-type-2' });
   });
 });
 

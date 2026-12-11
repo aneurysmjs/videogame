@@ -6,19 +6,29 @@ import type { Vec3 } from '@/modules/game/lib/level';
  * answer (`engine/sound.ts`).
  */
 
-export type SoundName =
-  | 'playerShot'
-  | 'droneShot'
-  | 'enemyShot'
-  | 'enemyDown'
-  | 'playerDown'
-  | 'jump'
-  | 'laserOn'
-  | 'laserOff'
-  | 'laserCut';
+/**
+ * The sounds the game plays by name, once each time something happens. Which recording each is,
+ * and how loud, is content (`content/sounds.json`); that they exist is code: each is played where
+ * its event happens.
+ */
+export const SOUND_NAMES = [
+  'playerShot',
+  'droneShot',
+  'enemyShot',
+  'enemyDown',
+  'playerDown',
+  'jump',
+  'laserOn',
+  'laserOff',
+  'laserCut',
+] as const;
 
-/** A sound that goes on for as long as what makes it does, rather than play once. */
-export type LoopName = 'laserHum';
+export type SoundName = (typeof SOUND_NAMES)[number];
+
+/** Sounds that go on for as long as what makes them does, rather than play once. */
+export const LOOP_NAMES = ['laserHum'] as const;
+
+export type LoopName = (typeof LOOP_NAMES)[number];
 
 /** One sound to play now. */
 export interface SoundCue {
@@ -56,27 +66,27 @@ export const SOUND = {
 } as const;
 
 /**
- * Each sound's loudness up close, and how much its pitch varies from one play to the next (a
- * fraction of the pitch), so a weapon fired over and over doesn't sound like a stuck record.
- * The recordings all peak at the same level, so these numbers alone set the balance.
+ * How a named sound is played, from `content/sounds.json`: its recording (a file in
+ * `assets/sounds/`), its loudness up close, and how much its pitch varies from one play to the next
+ * (a fraction of the pitch), so a weapon fired over and over doesn't sound like a stuck record.
+ * The recordings all peak at the same level, so the volumes alone set the balance.
  */
-export const SOUNDS: Record<SoundName, { volume: number; variation: number }> = {
-  // A real rifle shot, eight a second while the button is held: keep it well down.
-  playerShot: { volume: 0.35, variation: 0.04 },
-  // A silenced shot: meant to sit under everything else.
-  droneShot: { volume: 0.3, variation: 0.05 },
-  // A shotgun heard from a distance: the loudest of the three weapons, it is the one to react to.
-  enemyShot: { volume: 0.55, variation: 0.05 },
-  enemyDown: { volume: 0.45, variation: 0.08 },
-  // Mostly bass, and it plays once: let it land.
-  playerDown: { volume: 0.8, variation: 0 },
-  jump: { volume: 0.25, variation: 0.06 },
-  // The laser coming on and going off: each hands over to, or takes over from, the hum.
-  laserOn: { volume: 0.5, variation: 0.03 },
-  laserOff: { volume: 0.45, variation: 0.03 },
-  // A snap and a sizzle. Holding the beam on a pile makes several a second: vary them well.
-  laserCut: { volume: 0.5, variation: 0.12 },
-};
+export interface NamedSound {
+  file: string;
+  volume: number;
+  variation: number;
+}
+
+/** Every named sound, as `content/sounds.json` has it. */
+export type NamedSounds = Record<SoundName, NamedSound>;
+
+/** A loop's recording: a file in `assets/sounds/` whose end runs into its start. */
+export interface LoopSound {
+  file: string;
+}
+
+/** Every loop, as `content/sounds.json` has it. */
+export type LoopSounds = Record<LoopName, LoopSound>;
 
 /** The laser's hum, and what swinging the beam does to it. */
 export const HUM = {
@@ -138,9 +148,19 @@ export function hearFrom(volume: number, at: Vec3 | null, listener: Listener): H
   return { volume: volume * closeness * closeness, pan };
 }
 
+/** Who hears a named sound, and how loud each is up close. */
+export interface HearParams {
+  listener: Listener;
+  sounds: NamedSounds;
+}
+
 /** What `listener` hears of the sound `name` made at `at` (see `hearFrom`), at its own volume. */
-export function hear(name: SoundName, at: Vec3 | null, listener: Listener): SoundCue | null {
-  const heard = hearFrom(SOUNDS[name].volume, at, listener);
+export function hear(
+  name: SoundName,
+  at: Vec3 | null,
+  { listener, sounds }: HearParams,
+): SoundCue | null {
+  const heard = hearFrom(sounds[name].volume, at, listener);
 
   return heard && { name, ...heard };
 }

@@ -1,0 +1,84 @@
+{
+  "id": "enemyType2",
+  "label": "Runner",
+  "order": 2,
+  "notes": "Lean and unarmoured, so it goes down in two hits and its bolts hurt half as much, but it is quicker on its feet (still slower than the player) and to fire, with a shorter warning, and its bolts are faster: thinner and pink. It is drawn a little taller; what can be hit is the same box as the soldier's. Its hold is the soldier's until its model is settled (this one has a cannon for a right forearm). It says something now and then: rarely, so a voice is an event, not chatter.",
+  "model": "enemy-type-2",
+  "tuning": {
+    "share": 1,
+    "maxHealth": 2,
+    "respawnDelay": 4,
+    "patrolSpeed": 2.6,
+    "chaseSpeed": 4.4,
+    "strafeSpeed": 3.4,
+    "sightRange": 24,
+    "fireInterval": 1.5,
+    "windup": 0.45,
+    "volleyGap": 0.4,
+    "boltSpeed": 22,
+    "boltDamage": 5,
+    "aimLead": 0.9,
+    "height": 1.75,
+    "runFrom": 3.4,
+    "stride": 1.4,
+    "runStride": 2.8,
+    "turn": 0
+  },
+  "hold": {
+    "side": 0.14,
+    "height": 1.2,
+    "forward": 0.02,
+    "length": 0.56
+  },
+  "weapon": {
+    "body": "#5a5560",
+    "accent": "#ff4fd8",
+    "bulk": 0.9,
+    "grip": 0.16,
+    "support": 0.36
+  },
+  "bolt": {
+    "color": "#ff4fd8",
+    "impactColor": "#ffb3ef",
+    "width": 0.14,
+    "length": 0.75,
+    "impactSize": 0.26
+  },
+  "standIn": {
+    "body": "#5b616b",
+    "head": "#9aa3ad"
+  },
+  "sounds": {
+    "animations": {
+      "idle": {
+        "file": "",
+        "volume": 0.6
+      },
+      "walk": {
+        "file": "",
+        "volume": 0.6
+      },
+      "run": {
+        "file": "",
+        "volume": 0.6
+      },
+      "back": {
+        "file": "",
+        "volume": 0.6
+      },
+      "death": {
+        "file": "",
+        "volume": 0.6
+      }
+    },
+    "behaviours": [
+      {
+        "file": "enemy-type-2_voice-1.mp3",
+        "when": "always",
+        "min": 20,
+        "max": 45,
+        "volume": 0.6
+      }
+    ]
+  }
+}

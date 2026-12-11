@@ -4,8 +4,9 @@ import {
   chestOf,
   createEnemies,
   createEnemyWorld,
+  kindOf,
+  type Roster,
   ENEMY,
-  ENEMY_TYPES,
   type Enemy,
   type EnemyShot,
   type EnemyTuning,
@@ -13,7 +14,6 @@ import {
   enemyBox,
   type EnemyWorld,
   enemyTargets,
-  everyType,
   hitEnemies,
   newlyDown,
   type Noise,
@@ -25,18 +25,33 @@ import {
   stepEnemies,
   type StepEnemiesResult,
 } from '@/modules/game/lib/enemies';
-import { TEST_TUNING } from '@/modules/game/lib/fixtures';
+import {
+  everyKind,
+  TEST_BRUTE,
+  TEST_HOLD,
+  TEST_ROSTER,
+  TEST_TUNING,
+} from '@/modules/game/lib/fixtures';
 import type { Block, Level, Vec3 } from '@/modules/game/lib/level';
 import { wrapAngle } from '@/modules/game/lib/orbit';
 import { overlaps, playerBox } from '@/modules/game/lib/physics';
 import { clearLine } from '@/modules/game/lib/ray';
 import { EMPTY_FLIGHT, launch, type Shot, stepFlight } from '@/modules/game/lib/shooting';
 import { leadAim } from '@/modules/game/lib/tactics';
-import { aimWeapon, HOLDS, muzzleOf } from '@/modules/game/lib/weapon';
+import { aimWeapon, muzzleOf } from '@/modules/game/lib/weapon';
 
 /** Every type's numbers, frozen (`lib/fixtures.ts`): retuning the game changes no test here. */
 const TUNINGS = TEST_TUNING.enemies;
 const SOLDIER = TUNINGS.enemyType1;
+
+/** The two types, each with its share as given. */
+function shared(one: number, two: number): Roster {
+  const [first, second] = TEST_ROSTER;
+  return [
+    { ...first, tuning: { ...first.tuning, share: one } },
+    { ...second, tuning: { ...second.tuning, share: two } },
+  ];
+}
 
 const DT = 1 / 60;
 
@@ -64,7 +79,7 @@ function world(blocks: Block[] = [], patrols: Vec3[][] = [[at(0, 0), at(10, 0)]]
     enemies: patrols.map((patrol) => ({ patrol })),
   };
   // Every type tuned as the first: which type each enemy rolls changes nothing here.
-  return createEnemyWorld(level, everyType(SOLDIER));
+  return createEnemyWorld(level, everyKind(SOLDIER));
 }
 
 const open = world();
@@ -168,7 +183,7 @@ function skirmish({
     for (const shot of result.shots) {
       launched.set(bolts.nextId, fired.length);
       fired.push({ shot, player: position, velocity: moving });
-      bolts = launch(bolts, shot, where.tuning[shot.type].boltSpeed).state;
+      bolts = launch(bolts, shot, kindOf(where.roster, shot.type).tuning.boltSpeed).state;
       moving = turn(moving);
     }
 
@@ -179,18 +194,14 @@ function skirmish({
       level: where.level,
       dt: DT,
       targets: [{ id: 0, ...playerBox(position) }],
-      lifetime: boltLifetime(where.tuning.enemyType1),
+      lifetime: boltLifetime(where.roster[0].tuning),
     });
     bolts = flown.state;
     if (flown.hits.length > 0) {
       // Whichever bolts are gone without having grown old are the ones that landed.
       for (const bolt of before) {
         const gone = !bolts.projectiles.some((other) => other.id === bolt.id);
-        if (
-          gone &&
-          bolt.age + DT < boltLifetime(where.tuning.enemyType1) &&
-          bolt.position.y > 0.2
-        ) {
+        if (gone && bolt.age + DT < boltLifetime(where.roster[0].tuning) && bolt.position.y > 0.2) {
           hits.push(launched.get(bolt.id) ?? -1);
         }
       }
@@ -400,7 +411,7 @@ describe('fighting', () => {
     // Slow to fire, so nothing else sends it off.
     const patient: EnemyWorld = {
       ...open,
-      tuning: everyType({ ...SOLDIER, fireInterval: 6 }),
+      roster: everyKind({ ...SOLDIER, fireInterval: 6 }),
     };
     const player = standing(10, 0);
     let enemies = createEnemies(patient);
@@ -432,7 +443,7 @@ describe('fighting', () => {
   it('does not stand in one place for long, even when it is not about to fire', () => {
     const patient: EnemyWorld = {
       ...open,
-      tuning: everyType({ ...SOLDIER, fireInterval: 30 }),
+      roster: everyKind({ ...SOLDIER, fireInterval: 30 }),
     };
     const player = standing(10, 0);
     let enemies = createEnemies(patient);
@@ -544,7 +555,7 @@ describe('fighting', () => {
 
   it('holds its fire while a friend is in the way', () => {
     // Rooted to the spot, one behind the other, the player straight ahead of both.
-    const rooted = everyType({ ...SOLDIER, patrolSpeed: 0, chaseSpeed: 0, strafeSpeed: 0 });
+    const rooted = everyKind({ ...SOLDIER, patrolSpeed: 0, chaseSpeed: 0, strafeSpeed: 0 });
     const queue: EnemyWorld = {
       ...world(
         [],
@@ -553,9 +564,9 @@ describe('fighting', () => {
           [at(4, 0), at(5, 0)],
         ],
       ),
-      tuning: rooted,
+      roster: rooted,
     };
-    const alone: EnemyWorld = { ...open, tuning: rooted };
+    const alone: EnemyWorld = { ...open, roster: rooted };
     const player = standing(12, 0);
     const together = run(createEnemies(queue), {
       steps: 60 * 10,
@@ -593,7 +604,7 @@ describe('fighting', () => {
     // Planted while it winds up: it fires from where it stands now.
     const [enemy] = run(start(), { steps: beforeFirst, player }).enemies;
     const { shots } = run([enemy], { steps: 4, player });
-    const hold = HOLDS[enemy.type];
+    const hold = TEST_HOLD;
     const held = aimWeapon({
       feet: enemy.position,
       facing: enemy.facing,
@@ -614,7 +625,7 @@ describe('fighting', () => {
     const player = standing(9, 0);
     const chest = chestOf(player.position);
     const muzzle = (enemy: Enemy) => {
-      const hold = HOLDS[enemy.type];
+      const hold = TEST_HOLD;
       return muzzleOf(
         aimWeapon({ feet: enemy.position, facing: enemy.facing, target: chest, hold }),
         hold,
@@ -888,7 +899,7 @@ describe('taking cover', () => {
           [at(0, -6), at(1, -6)],
         ],
       ),
-      tuning: everyType({ ...SOLDIER, fireInterval: 60 }),
+      roster: everyKind({ ...SOLDIER, fireInterval: 60 }),
     };
     // Past their one bolt each, and the dash behind the wall.
     const settled = watch({ where: patient, seconds: 4 });
@@ -907,7 +918,7 @@ describe('taking cover', () => {
   it('comes out to look when nobody tells it: it never loses track of the player by hiding', () => {
     const patient: EnemyWorld = {
       ...walled,
-      tuning: everyType({ ...SOLDIER, fireInterval: 60 }),
+      roster: everyKind({ ...SOLDIER, fireInterval: 60 }),
     };
     let enemies = createEnemies(patient);
     const views: boolean[] = [];
@@ -1245,11 +1256,11 @@ describe('the laser', () => {
 
 describe('keeping track of the player', () => {
   // Rooted to the spot, so only the player decides what it can see.
-  const rooted = everyType({ ...SOLDIER, patrolSpeed: 0, chaseSpeed: 0, strafeSpeed: 0 });
+  const rooted = everyKind({ ...SOLDIER, patrolSpeed: 0, chaseSpeed: 0, strafeSpeed: 0 });
   /** A wall north of the line from the enemy to a player at (9, 0): walk north and it hides you. */
   const walled: EnemyWorld = {
     ...world([block({ minX: 6, minZ: 2, maxX: 7, maxZ: 22 })]),
-    tuning: rooted,
+    roster: rooted,
   };
 
   /** The enemy, where the player got to, and for how long it had not seen them. */
@@ -1541,7 +1552,7 @@ describe('aiming', () => {
   // Quick on the trigger, so a few bolts leave while the player is still crossing its view.
   const quick: EnemyWorld = {
     ...open,
-    tuning: everyType({ ...SOLDIER, fireInterval: 0.5, windup: 0.2 }),
+    roster: everyKind({ ...SOLDIER, fireInterval: 0.5, windup: 0.2 }),
   };
   /** Across in front of it (it faces +x), in view from the first step. */
   const across = { x: 0, y: 0, z: 6 };
@@ -1557,9 +1568,9 @@ describe('aiming', () => {
         origin: shot.origin,
         target: chest,
         velocity,
-        speed: quick.tuning.enemyType1.boltSpeed,
+        speed: quick.roster[0].tuning.boltSpeed,
       });
-      const share = quick.tuning.enemyType1.aimLead * (ENEMY.zeroIn[k] ?? 1);
+      const share = quick.roster[0].tuning.aimLead * (ENEMY.zeroIn[k] ?? 1);
 
       expect(meeting.z - chest.z).toBeGreaterThan(1);
       expect(shot.target.z - chest.z, `bolt ${k}`).toBeCloseTo((meeting.z - chest.z) * share);
@@ -1592,7 +1603,7 @@ describe('aiming', () => {
   it('shoots where the player is with no aim ahead, and so misses anyone who moves', () => {
     const blunt: EnemyWorld = {
       ...quick,
-      tuning: everyType({ ...quick.tuning.enemyType1, aimLead: 0 }),
+      roster: everyKind({ ...quick.roster[0].tuning, aimLead: 0 }),
     };
     const { fired, hits } = skirmish({ ...crossing, where: blunt });
 
@@ -1607,8 +1618,8 @@ describe('aiming', () => {
     // The player runs up to a wall: where the bolt would meet them is inside it.
     const walled: EnemyWorld = {
       ...world([block({ minX: 6, minZ: 1, maxX: 14, maxZ: 2 })]),
-      tuning: everyType({
-        ...quick.tuning.enemyType1,
+      roster: everyKind({
+        ...quick.roster[0].tuning,
         patrolSpeed: 0,
         chaseSpeed: 0,
         strafeSpeed: 0,
@@ -1622,8 +1633,8 @@ describe('aiming', () => {
       origin: shot.origin,
       target: chestOf(player),
       velocity,
-      speed: walled.tuning.enemyType1.boltSpeed,
-      lead: walled.tuning.enemyType1.aimLead * ENEMY.zeroIn[0],
+      speed: walled.roster[0].tuning.boltSpeed,
+      lead: walled.roster[0].tuning.aimLead * ENEMY.zeroIn[0],
     });
 
     expect(clearLine(shot.origin, meeting, walled.level.blocks)).toBe(false);
@@ -1799,7 +1810,7 @@ describe('tuning', () => {
   const tuned = (changes: Partial<EnemyTuning>): EnemyTuning => ({ ...SOLDIER, ...changes });
   const retuned = (changes: Partial<EnemyTuning>): EnemyWorld => ({
     ...open,
-    tuning: everyType(tuned(changes)),
+    roster: everyKind(tuned(changes)),
   });
 
   it('starts enemies with the health the tuning gives them', () => {
@@ -1863,6 +1874,11 @@ describe('tuning', () => {
 });
 
 describe('retuneEnemies', () => {
+  /** Every type's settings as `tuning`, as the editor keeps them. */
+  const everyType = (tuning: EnemyTuning): EnemyTunings => ({
+    enemyType1: tuning,
+    enemyType2: tuning,
+  });
   const three = everyType(SOLDIER);
   const five = everyType({ ...SOLDIER, maxHealth: 5 });
   const one = everyType({ ...SOLDIER, maxHealth: 1 });
@@ -1891,26 +1907,21 @@ describe('retuneEnemies', () => {
 });
 
 describe('types of enemy', () => {
-  /** The default tunings, with each type's share as given. */
-  const shared = (one: number, two: number): EnemyTunings => ({
-    enemyType1: { ...TUNINGS.enemyType1, share: one },
-    enemyType2: { ...TUNINGS.enemyType2, share: two },
-  });
   /** How many of `count` rolls (enemy ids 0, 1, 2…) come up as each type. */
-  const tally = (tuning: EnemyTunings, { seed = 1, count = 4000 } = {}) => {
-    const counts = { enemyType1: 0, enemyType2: 0 };
+  const tally = (roster: Roster, { seed = 1, count = 4000 } = {}) => {
+    const counts: Record<string, number> = { enemyType1: 0, enemyType2: 0 };
     for (let id = 0; id < count; id++) {
-      counts[rollType({ seed, id, lives: 0 }, tuning)] += 1;
+      counts[rollType({ seed, id, lives: 0 }, roster)] += 1;
     }
     return counts;
   };
-  /** The open world, its one enemy tuned as `tuning`. */
-  const tunedAs = (tuning: EnemyTunings, seed = 0): EnemyWorld => ({ ...open, tuning, seed });
+  /** The open world, its one enemy one of `roster`. */
+  const tunedAs = (roster: Roster, seed = 0): EnemyWorld => ({ ...open, roster, seed });
 
   it('rolls the same type for the same seed, enemy and life', () => {
     const roll = { seed: 42, id: 3, lives: 2 };
 
-    expect(rollType(roll, TUNINGS)).toBe(rollType({ ...roll }, TUNINGS));
+    expect(rollType(roll, TEST_ROSTER)).toBe(rollType({ ...roll }, TEST_ROSTER));
   });
 
   it('spawns each type about as often as its share says', () => {
@@ -1931,9 +1942,9 @@ describe('types of enemy', () => {
 
   it('lines up another mix of types in another game', () => {
     const lineUp = (seed: number) =>
-      Array.from({ length: 12 }, (_, id) => rollType({ seed, id, lives: 0 }, TUNINGS));
+      Array.from({ length: 12 }, (_, id) => rollType({ seed, id, lives: 0 }, TEST_ROSTER));
 
-    expect(new Set(lineUp(1)).size).toBe(ENEMY_TYPES.length);
+    expect(new Set(lineUp(1)).size).toBe(TEST_ROSTER.length);
     expect(lineUp(1)).not.toEqual(lineUp(2));
   });
 
@@ -1957,7 +1968,7 @@ describe('types of enemy', () => {
   it("rolls its type again each time it comes back, after its own type's respawn time", () => {
     // Over a few games, the one enemy comes back as the other type at least once.
     const changes = [1, 2, 3, 4, 5, 6, 7, 8].filter((seed) => {
-      const where = tunedAs(TUNINGS, seed);
+      const where = tunedAs(TEST_ROSTER, seed);
       const [first] = createEnemies(where);
       const felled = hitEnemies(
         [first],
@@ -1971,7 +1982,7 @@ describe('types of enemy', () => {
       const [back] = run(almost, { steps: 4, where }).enemies;
       expect(back.downFor).toBeNull();
       expect(back.lives).toBe(1);
-      expect(back.type).toBe(rollType({ seed, id: 0, lives: 1 }, TUNINGS));
+      expect(back.type).toBe(rollType({ seed, id: 0, lives: 1 }, TEST_ROSTER));
       expect(back.health).toBe(TUNINGS[back.type].maxHealth);
 
       return back.type !== first.type;
@@ -1997,13 +2008,89 @@ describe('types of enemy', () => {
     }
   });
 
+  it('rolls the line-up it rolled when the types were a table in the code', () => {
+    // Each enemy's first three lives, as `1` (enemyType1) or `2`, rolled before the types were
+    // definitions: a roster in the same order with the same shares rolls the very same.
+    const lineUp = (seed: number) =>
+      Array.from({ length: 12 }, (_, id) =>
+        [0, 1, 2].map((lives) => rollType({ seed, id, lives }, TEST_ROSTER).at(-1)).join(''),
+      );
+
+    expect(lineUp(1)).toEqual([
+      '211',
+      '112',
+      '212',
+      '112',
+      '222',
+      '121',
+      '122',
+      '122',
+      '121',
+      '222',
+      '112',
+      '212',
+    ]);
+    expect(lineUp(7)).toEqual([
+      '222',
+      '222',
+      '121',
+      '121',
+      '111',
+      '121',
+      '112',
+      '112',
+      '222',
+      '112',
+      '111',
+      '112',
+    ]);
+    expect(lineUp(12345)).toEqual([
+      '121',
+      '211',
+      '211',
+      '212',
+      '221',
+      '221',
+      '112',
+      '221',
+      '122',
+      '211',
+      '121',
+      '122',
+    ]);
+  });
+
+  it('fights as a type the code has never heard of, given only its definition', () => {
+    // A third type, made of nothing but fixture data, and the only one that spawns.
+    const brute = { id: TEST_BRUTE.id, tuning: TEST_BRUTE.tuning, hold: TEST_BRUTE.hold };
+    const roster = [...shared(0, 0), brute];
+    const where = tunedAs(roster);
+    const [enemy] = createEnemies(where);
+    expect(enemy.type).toBe('brute');
+    expect(enemy.health).toBe(TEST_BRUTE.tuning.maxHealth);
+
+    const { enemies, shots } = run([enemy], { steps: 60 * 4, player: standing(9, 0), where });
+    expect(enemies[0].mood).toBe('chase');
+    expect(shots.length).toBeGreaterThan(0);
+    expect(shots.every((shot) => shot.type === 'brute')).toBe(true);
+    // It goes down when its own tuning says, and not before.
+    const hits = (count: number) => Array.from({ length: count }, () => 0);
+    expect(hitEnemies(enemies, hits(5), at(9, 0)).enemies[0].health).toBe(1);
+    expect(hitEnemies(enemies, hits(6), at(9, 0)).enemies[0].downFor).toBe(0);
+  });
+
+  it('refuses a type that is not in the roster, and a level with enemies and no types', () => {
+    expect(() => kindOf(TEST_ROSTER, 'brute')).toThrow(/brute/);
+    expect(() => createEnemyWorld(open.level, [])).toThrow(/roster is empty/);
+  });
+
   it('retunes the health of only the type whose health changed', () => {
     const where = createEnemyWorld(
       world(
         [],
         Array.from({ length: 8 }, (_, i) => [at(0, i * 3), at(10, i * 3)]),
       ).level,
-      TUNINGS,
+      TEST_ROSTER,
       7,
     );
     const enemies = createEnemies(where);
@@ -2020,10 +2107,7 @@ describe('types of enemy', () => {
 });
 
 describe('spawnPercents', () => {
-  const shares = (one: number, two: number) => ({
-    enemyType1: { ...TUNINGS.enemyType1, share: one },
-    enemyType2: { ...TUNINGS.enemyType2, share: two },
-  });
+  const shares = shared;
 
   it("is what each type's share comes to, in percent", () => {
     expect(spawnPercents(shares(1, 1))).toEqual({ enemyType1: 50, enemyType2: 50 });

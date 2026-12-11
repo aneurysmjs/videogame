@@ -1,5 +1,6 @@
+import { DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { parseSavedTuning } from '@/modules/game/infra/tuning.schema';
-import { DEFAULT_TUNING, type Tuning } from '@/modules/game/lib/tuning';
+import type { Tuning } from '@/modules/game/lib/tuning';
 
 /**
  * The editor's settings, kept in localStorage so they survive a reload. Browser only: where there

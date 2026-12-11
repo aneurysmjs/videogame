@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Vec3 } from '@/modules/game/lib/level';
-import { WEAPON, type Wielder } from '@/modules/game/lib/weapon';
+import { WEAPON, type WeaponDesign } from '@/modules/game/lib/weapon';
 
 /**
  * The weapons as they are drawn: a few boxes and a barrel, no model file. A weapon's own frame
@@ -8,25 +8,6 @@ import { WEAPON, type Wielder } from '@/modules/game/lib/weapon';
  * `Hold.length` (`lib/weapon.ts`), so its muzzle is exactly where the rules have shots leave from.
  * Up is +y, and its left side +x.
  */
-
-/** How one character's weapon looks, and where on it the hands go. */
-export interface WeaponDesign {
-  /** Its body, and the strip that glows on it: the colour of its shots. */
-  body: string;
-  accent: string;
-  /** How thick it is: 1 is slim. */
-  bulk: number;
-  /** Where the right hand grips it and the left hand steadies it: metres from the held end. */
-  grip: number;
-  support: number;
-}
-
-/** Each character's weapon: the player's compact gun, type 1's heavier rifle, type 2's thin one. */
-export const WEAPON_DESIGNS: Record<Wielder, WeaponDesign> = {
-  player: { body: '#596070', accent: '#ffe066', bulk: 1.15, grip: 0.13, support: 0.28 },
-  enemyType1: { body: '#4a4d57', accent: '#ff5a3c', bulk: 1.3, grip: 0.16, support: 0.36 },
-  enemyType2: { body: '#5a5560', accent: '#ff4fd8', bulk: 0.9, grip: 0.16, support: 0.36 },
-};
 
 /** A drawn weapon, with the places on it that its holder needs. */
 export interface WeaponView {

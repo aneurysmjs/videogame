@@ -163,7 +163,14 @@ the engine owns everything inside the canvas.** They are separate on purpose:
 
 ```
 src/modules/game/
+  content/      # what the game is made of, as JSON (see "Content" below): checked, never code
+    enemies/    #   a type of enemy a file (soldier.json, runner.json): drop one in, a new type
+    player.json #   the player: model folder, tuning defaults, hold, weapon, shot look
+    drones.json #   the drones: tuning defaults, shot look
+    sounds.json #   each named sound's recording, volume and pitch variation; the loops' files
   lib/          # pure game logic: no three.js, no DOM, no React — unit-tested
+    content.ts  # the definitions' types (EnemyDefinition, Content…), rosterOf, defaultTuning,
+                #   contentProblems (what the schema can't see: sounds exist, numbers fit the rules)
     level.ts    # the level as data (floor size, spawn, blocks, cover, enemy patrols)
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state
     controls.ts # intent + camera → camera yaw, heading and MoveInput
@@ -174,14 +181,14 @@ src/modules/game/
     ray.ts      # ray vs box (slab test) and clear lines of sight, shared by camera collision,
                 #   shooting, enemies and drones
     shooting.ts # aim, projectiles in flight (stepFlight, launch) and the player's weapon
-    weapon.ts   # the weapon each character holds: where (HOLDS), how it is aimed and carried
+    weapon.ts   # the weapon each character holds: where (Hold), how it is aimed and carried
                 #   (aimWeapon, holdWeapon), and its muzzle (muzzleOf), where every shot leaves
     arm.ts      # an arm as two bones: where the elbow goes for a hand to be somewhere (bendArm)
     laser.ts    # the laser: on/off, the beam (castBeam, sweepBeams), and the cut a stroke of
                 #   the beam across a solid makes (traceStroke)
     fragments.ts # rigid bodies for the pieces of what was cut: stepFragments, bodiesAfterCut
     vec3.ts     # vector and quaternion helpers on plain { x, y, z } data
-    enemies.ts  # enemy types (ENEMY_TYPES, rollType), moods, perception, fighting, searching,
+    enemies.ts  # enemy types (EnemyKind, Roster, rollType), moods, perception, fighting, searching,
                 #   hearing, hits, respawning: stepEnemies, hitEnemies
     tactics.ts  # the thinking behind a fight, as geometry: leadAim (aim ahead of a mover),
                 #   pickSpot (where to shoot from), isHidden and pickShelter (where to get out
@@ -209,7 +216,7 @@ src/modules/game/
     character.ts   # createCharacterView: the player's model (a .glb) and its walk/idle, or the
                    #   capsule stand-in; fitModel sizes and places a loaded model; createAnimator
                    #   plays its clips (on the player, or on each enemy's cloneBody)
-    weapon.ts      # createWeapon: a weapon drawn from boxes and a barrel (WEAPON_DESIGNS);
+    weapon.ts      # createWeapon: a weapon drawn from boxes and a barrel (a WeaponDesign);
                    #   createMuzzleFlash
     hold.ts        # createArmament: a character's weapon and its arms on it (findArms, the bones
                    #   bent each frame after the clips); closeHands: the fingers, closed at load
@@ -234,10 +241,12 @@ src/modules/game/
                    #   animations/<part>.glb (a clip a file, named for what it plays); README:
                    #   how to export
   infra/
-    characterModels.ts # PLAYER_MODEL, ENEMY_MODELS (one per type): find each character's
-                   #   model.glb and its animations/ (a glob, so none is fine)
+    content.ts     # CONTENT: every file in content/, parsed (enemies by a glob); DEFAULT_TUNING
+    content.schema.ts # zod schemas for each definition, built from the slider table; readContent
+    characterModels.ts # characterModel(name), enemyModelsOf(definitions): find each character's
+                   #   model.glb and its animations/ by its folder (a glob, so none is fine)
     soundFiles.ts  # SOUND_FILES: every recording in assets/sounds/ by file name (a glob)
-    tuning.schema.ts # zod schema for a Tuning, built from the slider table; parseSavedTuning
+    tuning.schema.ts # zod schema for a Tuning, for the content's types of enemy; parseSavedTuning
     tuning.storage.ts # loadTuning / saveTuning: the editor's settings in localStorage
     editorWidth.storage.ts # loadEditorWidth / saveEditorWidth: how wide the admin left it
     assetFacts.ts  # readAssetFacts: what each file in assets/ costs, read from disk (Node only:
@@ -433,30 +442,33 @@ src/modules/game/
     comes from their `id` (the directions each weighs, how long each holds a place). So a
     fight can be replayed in a test: `enemies.test.ts` runs whole fights (`skirmish`) and
     checks what happened. Test a new behaviour that way, and check the test fails without it.
-    The fight tests tune every type the same (`everyType`), so the types rolled change nothing.
-  - **Types of enemy** (`ENEMY_TYPES`: `enemyType1`, the armoured soldier, and `enemyType2`,
-    the runner, quicker to move and to fire but down in two hits, and hurting half as much). They fight by the same rules;
-    each has its own model and its own `EnemyTuning` (`EnemyWorld.tuning` is an
-    `EnemyTunings`, one per type), and every rule reads the enemy's own type's (`think` hands
-    `fight`, `hunt` and `patrol` an `OwnWorld`). Turn-taking goes by the shooter's type:
-    after one fires, everyone waits that type's `volleyGap`.
-    - **The type is rolled at every spawn and respawn** (`rollType`), weighted by each type's
-      `share` (0: never; every share 0: all the first type). It is random-looking but pure: a
-      hash of `EnemyWorld.seed`, the enemy's `id` and its `lives` (respawns so far). So a
-      test replays a game, while `createGame` draws its `seed` with `Math.random()` (a test
-      page can pass one) and each game has another line-up. A new `share` shows at the next
-      respawns; nobody already up changes type.
+    The fight tests tune every type the same (`everyKind`), so the types rolled change nothing.
+  - **Types of enemy are content, not code** (see Content): each is a definition in
+    `content/enemies/` (`soldier.json`: `enemyType1`, the armoured soldier; `runner.json`:
+    `enemyType2`, the runner, quicker to move and to fire but down in two hits, and hurting half
+    as much). **No file in `lib/` names one.** The rules get them as `EnemyWorld.roster`, a
+    `Roster` of `EnemyKind`s (`{ id, tuning, hold }`: what the rules need, nothing of the look),
+    in `order`; `rosterOf(definitions, tuning.enemies)` builds it, and `Game.setTuning` builds it
+    again. They fight by the same rules; every rule reads the enemy's own kind (`kindOf`;
+    `think` hands `fight`, `hunt` and `patrol` an `OwnWorld`, and takes the muzzle from the
+    kind's `hold`). Turn-taking goes by the shooter's type: after one fires, everyone waits that
+    type's `volleyGap`.
+    - **The type is rolled at every spawn and respawn** (`rollType`, walking the roster in
+      order), weighted by each type's `share` (0: never; every share 0: all the first type). It
+      is random-looking but pure: a hash of `EnemyWorld.seed`, the enemy's `id` and its `lives`
+      (respawns so far). So a test replays a game, while `createGame` draws its `seed` with
+      `Math.random()` (a test page can pass one) and each game has another line-up. A new
+      `share` shows at the next respawns; nobody already up changes type. A test pins the
+      line-ups a few seeds rolled before the types were definitions.
     - **Bolts belong to their shooter's type**: `stepEnemies` returns `EnemyShot`s (a `Shot`
       with its `type`, and `by`: the id of who fired, for the flash at its muzzle), and
-      `createGame` keeps one `Flight` per type, each with that type's
-      speed, lifetime, damage and look (`BOLTS`: the runner's are thinner and pink).
-    - **To add a type**: a name in `ENEMY_TYPES`, its defaults in `ENEMY_TUNINGS`, a
-      `enemy-type-<n>/model.glb` (found by its number, `ENEMY_MODEL_NAMES`), a robot colour
-      (`ROBOT_COLORS`), a bolt style (`BOLTS`), and its weapon: how it is held (`HOLDS`) and
-      how it looks (`WEAPON_DESIGNS`); TypeScript points at each of these that
-      is missing, and its default sounds in `ENEMY_SOUNDS` (`lib/enemySounds.ts`; none is
-      fine). The schema, the saved settings and the editor need nothing: they go through
-      `ENEMY_TYPES`.
+      `createGame` keeps one `Flight` per type, each with that type's speed, lifetime, damage
+      and look (its definition's `bolt`: the runner's are thinner and pink).
+    - **To add a type**: copy a file in `content/enemies/`, give it a new `id` and `order`, and
+      change what makes it itself. Nothing else: the editor, the schema, saved settings, the
+      rules and the views all go through the definitions. Its `model` is a folder in
+      `assets/characters/` (another type's, or a new one; none: the robot). An `id` is what
+      saved settings keep: never change a shipped one (`label` is the name people see).
 - **Laser** (the player's only, for now): F switches it on and off (`readLaserKey`, a toggle that
   ignores key repeat), the right button fires it while held (`MouseState.laser`). It does not
   damage: **it cuts the actual mesh along the line the beam drew**, and the pieces become rigid
@@ -582,11 +594,12 @@ src/modules/game/
   - **Sounds come from what happened in a physics step**, never from the render path: the loop
     calls `sound.play(hear(name, where, ears))` where the thing happens (a bolt is launched,
     `jumped()` in `lib/physics.ts`, `newlyDown()` in `lib/enemies.ts`, the player's health
-    reaching 0). To add a sound: a name in `SoundName`, a recording, and one such call.
+    reaching 0). To add a sound: a name in `SOUND_NAMES` (`lib/sound.ts`), its recording,
+    volume and variation in `content/sounds.json`, and one such call.
   - **`hear` decides, the player only plays.** `hear` (pure, tested) makes a sound quieter with
     distance (silent beyond `earshot`) and puts it on the side it comes from as the camera sees
-    it; the player's own sounds pass `null` for the place. Loudness and pitch variation per
-    sound are in `SOUNDS`: tune there.
+    it; the player's own sounds pass `null` for the place. Which recording, loudness and pitch
+    variation per sound are content (`content/sounds.json`, `HearParams.sounds`): tune there.
   - **Audio starts on the first key or click** on the game's element (browsers don't allow it
     earlier). Before that, and for a recording that failed to load, `play` does nothing: sound
     must never break or delay the game. Sounds asked for while suspended are dropped, not queued,
@@ -596,13 +609,15 @@ src/modules/game/
     the tone if it is, and fades it out on `null`. The step says it every time, so nothing has
     to remember to stop it, and it starts by itself once the audio is on. Pausing calls
     `sound.hush()`, because no step runs to say stop; the first step after resuming starts it
-    again. To add a loop: a name in `LoopName`, a file whose end runs into its start, a pure
-    function for its tone, and one `sound.loop` call in the step.
-  - Recordings are imported with `?url` in `engine/sound.ts`, so the build fails on a missing
-    file. Those taken from elsewhere are all CC0 (real firearm recordings, an explosion, foley);
+    again. To add a loop: a name in `LOOP_NAMES`, a file whose end runs into its start (named
+    in `content/sounds.json`), a pure function for its tone, and one `sound.loop` call in the
+    step.
+  - The player finds each named sound's recording by its file name in `SOUND_FILES`
+    (`createSoundPlayer(target, { sounds, library })`); one that isn't there is silent and says
+    so, and the content test (`contentProblems`) fails on it first. Those taken from elsewhere are all CC0 (real firearm recordings, an explosion, foley);
     `assets/sounds/README.md` lists the source of each. Keep that list current, trim leading
-    silence from any new recording and bring its peak to about -1 dB, so the volumes in `SOUNDS`
-    keep their meaning.
+    silence from any new recording and bring its peak to about -1 dB, so the volumes in
+    `content/sounds.json` keep their meaning.
   - **The laser's four sounds are made, not recorded**: `node scripts/make-laser-sounds.mts`
     writes them from sine waves and seeded noise (the same bytes every run), so nobody else's
     sound is in them and there is nothing to license. Change the sound by changing the numbers
@@ -622,8 +637,10 @@ src/modules/game/
   - **Found, not imported**: `infra/characterModels.ts` globs those two patterns and finds
     each character by its folder (`findCharacterModel(files, 'player')` → a `CharacterModel`:
     `url`, and `animations`, file name → url), so the game builds and runs with no model, and
-    anyone without the file plays as the capsule. `createGame` takes `playerModel` and
-    `enemyModels` (defaults `PLAYER_MODEL`, `ENEMY_MODELS`), so a test page can pass its own.
+    anyone without the file plays as the capsule. Which folder is whose is each definition's
+    `model` (`characterModel(name)`, `enemyModelsOf(definitions)`). `createGame` takes
+    `playerModel` and `enemyModels` (defaults: those its `content` names), so a test page can
+    pass its own.
   - **Loaded together** (`loadModel`): the model and the animation files the game plays, at
     once; from an animation's file only the first clip is kept, called by the file's name,
     and any mesh in it is thrown away. A file that fails to load, or has no animation, is
@@ -701,7 +718,7 @@ src/modules/game/
   type, with the same rig, clip names and folder as the player's, each loaded once by
   `createEnemyView` and fitted by `fitModel`; each enemy gets its type's `cloneBody` (its own
   bones and materials, shared geometry and textures) and its own `createAnimator`. Robots
-  (built from primitives, in their type's `ROBOT_COLORS`) stand in while a type's model loads
+  (built from primitives, in their definition's `standIn` colours) stand in while a type's model loads
   and without one. An enemy that comes back as another type gets a new body (`EnemyMesh.type`),
   while it is popping in, so the swap never shows.
   - Their gait comes from how far they moved in the last step (`step`): walk on patrol and
@@ -716,15 +733,15 @@ src/modules/game/
 - **Weapons** (`lib/weapon.ts`, `lib/arm.ts`; `engine/weapon.ts`, `engine/hold.ts`): every
   character holds one, and **every shot leaves its muzzle**. The rules and the drawing share one
   definition of where that is, so a tracer starts at the weapon on screen.
-  - **A weapon is held at a place and turns about it** (`Hold`, one per `Wielder` in `HOLDS`:
-    the player and each type of enemy): its held end is `side` to the holder's right, `height`
+  - **A weapon is held at a place and turns about it** (a `Hold`, in each character's
+    definition: `content/player.json`, `content/enemies/<name>.json`): its held end is `side` to the holder's right, `height`
     up and `forward`, and it points from there at the target, `length` long. `aimWeapon` gives
     that pose and `muzzleOf` its far end: the origin of the player's shots (`muzzleFor`, the
     laser's beam too) and of the enemies' bolts. The player's comes round with her aim
     (`swings`: she turns to face a shot over a few frames, the weapon is on it at once), an
-    enemy's stays on its right as it faces. Move a muzzle by changing its `HOLDS` row, nowhere
-    else. `level.test.ts` checks that barricades stay lower than every hold: something "low
-    enough to shoot over" must be.
+    enemy's stays on its right as it faces. Move a muzzle by changing its definition's `hold`,
+    nowhere else. `contentProblems` checks that every hold is over a barricade (something "low
+    enough to shoot over" must be), and an enemy's at its eye and within its shoulders.
   - **Carried, ready or aimed** (`Stance`, `holdWeapon`): lowered across the body with nothing
     going on, up while firing. The player's stays on what it was last fired at for
     `WEAPON.aimHold`. An enemy's goes by its mood (`enemyStance`: patrol lowered, search
@@ -732,7 +749,8 @@ src/modules/game/
     and what is behind it (beyond `WEAPON.aimTurn`) is not aimed at through its own body. It
     comes up in `WEAPON.raise` and down in `WEAPON.lower`: this easing is drawing only, the
     rules never wait for it.
-  - **Drawn from primitives** (`createWeapon`, `WEAPON_DESIGNS`): a stock, receiver, grip,
+  - **Drawn from primitives** (`createWeapon`, from the definition's `weapon`, a
+    `WeaponDesign`; `createArmament({ root, hold, design, … })` takes both as values): a stock, receiver, grip,
     magazine, handguard and barrel, each a closed mesh (so the laser cuts it with its holder:
     it is among the enemy's `Sliceable` parts), and a sight strip in the colour of its shots
     (unlit, so it reads as glowing). Its barrel runs along +z from the held end, `Hold.length`
@@ -755,7 +773,7 @@ src/modules/game/
     loads its own and keeps the open hands.
   - **Every model holds a drawn weapon in two hands**: there is no case for a model whose arm
     is its weapon. `enemy-type-2/model.glb` as it is now has a cannon for a right forearm and holds
-    its weapon with it, until it is replaced by a model with two hands; its `HOLDS` row is
+    its weapon with it, until it is replaced by a model with two hands; its `hold` is
     type 1's until then.
   - **Stand-ins carry one too**: the capsule, the robots and a model with no arm bones have
     the weapon drawn where it is held, with no hands on it.
@@ -764,20 +782,50 @@ src/modules/game/
     tests check the same through `CharacterView.muzzle()` and `EnemyView.muzzle(id)`. Keep
     that true: a weapon that looks right and shoots from somewhere else is the bug this
     design is there to prevent.
-  - Nothing of it is in the editor: `HOLDS`, `WEAPON` and `WEAPON_DESIGNS` are constants.
+  - Nothing of it is in the editor: holds and designs are content, `WEAPON` a constant.
+- **Content** (`content/`, `lib/content.ts`, `infra/content.ts`, `infra/content.schema.ts`): what
+  the game is made of, as JSON files: a type of enemy a file in `content/enemies/`, and
+  `player.json`, `drones.json`, `sounds.json`. A definition holds everything that makes the
+  thing itself: its label, its `model` folder, its tuning defaults, its hold and weapon, the
+  look of its shots, its stand-in's colours, its sounds, and `notes` (the reasoning a comment
+  would carry). Five rules:
+  - **A definition is data.** No functions, no three.js types; a colour is a `#rrggbb` string.
+    Behaviour stays code in `lib/`, with tests; a definition only gives it numbers.
+  - **`lib/` names no content.** The rules get what they need as arguments (`EnemyWorld.roster`,
+    `muzzleFor(feet, target, hold)`, `HearParams.sounds`); the views get the definitions
+    (`createEnemyView(scene, { definitions, models })`, `createShotView(scene, def.bolt)`,
+    `createCharacterView(model, player)`, `createSoundPlayer(target, { sounds, library })`).
+  - **Kinds are code, instances are data.** The code knows what an enemy, a named sound, a
+    weapon is; the files say which there are. A new way of fighting is still code.
+  - **One check, three users.** The schemas (`readContent`: every file parses, ids and orders
+    unique, sorted by `order`) and `contentProblems` (every sound named is a recording, chase
+    speed under the player's, holds over a barricade and at the eye, grip before support, the
+    laser's hum under an enemy's shot) are what the tests, and later the import script and the
+    editor, call. `infra/content.test.ts` runs them over the shipped files.
+  - **The editor writes what the game reads** (from Phase 2 of the content engine plan): the
+    same shape, the same schema, the same file.
+
+  `CONTENT` is parsed at load (a bad file stops the game, naming the file and the setting), and
+  `createGame(container, { level, content = CONTENT, … })` takes it, so a test page passes its
+  own. **Done when it held**: copying `soldier.json` to `brute.json` with a new `id` and
+  `order` put a third type in the editor and the game, with no other file changed.
+
 - **Tuning** (`lib/tuning.ts`): what the editor can change while the game runs, `CharacterTuning`
-  (`lib/character.ts`, defaults `CHARACTER_TUNING`; `stepPlayer` takes its `speed`),
-  `DroneTuning` (`lib/drones.ts`, defaults `DRONE_TUNING`) and the enemies' `EnemyTunings`
-  (`lib/enemies.ts`, defaults `ENEMY_TUNINGS`): one `EnemyTuning` per type, at
+  (`lib/character.ts`; `stepPlayer` takes its `speed`), `DroneTuning` (`lib/drones.ts`) and
+  the enemies' `EnemyTunings` (`lib/enemies.ts`): one `EnemyTuning` per type, at
   `tuning.enemies.<type>`, all with the same rows (`TUNING_FIELDS.enemies`): how often it
   spawns, `share`, its aim ahead of a moving player, `aimLead`, and its model's look:
   `height`, `runFrom`, strides, `turn`. The schema builds each type's from those rows, so a new
-  type needs nothing here. Those values live **only** there, not in `DRONE`/`ENEMY`, which keep what
-  stays fixed. The step functions read them from what they are given (`stepDrones(drones, { …, tuning })`,
-  `EnemyWorld.tuning`), so a change applies on the next step. Saved before there were types
+  type needs nothing here. **Their defaults are content**: each definition's `tuning`
+  (`player.json`, `drones.json`, `enemies/*.json`), gathered into `DEFAULT_TUNING` by
+  `infra/content.ts` (`defaultTuning`). Those values live **only** there, not in
+  `DRONE`/`ENEMY`, which keep what stays fixed. The step functions read them from what they
+  are given (`stepDrones(drones, { …, tuning })`, `EnemyWorld.roster`), so a change applies on
+  the next step. Saved before there were types
   (one type's settings right in `enemies`), they are read as the first type's
   (`parseSavedTuning`).
-  - **To make a value tunable**: move it into the tuning interface and its defaults, read it from
+  - **To make a value tunable**: move it into the tuning interface and every definition's
+    `tuning` (the schema refuses one without it), read it from
     the tuning where it is used, and add a row to `TUNING_FIELDS` (label, hint, min, max, step,
     unit). The sliders and the zod schema (`infra/tuning.schema.ts`) are both built from that
     table, and a test checks every setting has a row with its default in range.
@@ -922,6 +970,13 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   read `DEFAULT_TUNING`, and they read it rather than repeat its numbers. The lib functions take
   their tuning as an argument with no default, so a test cannot fall back on the shipped one
   unseen. Change a fixture only to change what a test exercises, never to follow the game.
+- **Nor the shipped content.** Rule and view tests take `TEST_ROSTER` (the two types as the rules
+  see them), `everyKind(tuning)` (every type tuned alike), `TEST_CONTENT` (definitions, with
+  `TEST_BRUTE`, a third type made only of fixture data, to show a new type needs no table),
+  `TEST_HOLD`, `TEST_PLAYER_HOLD`, `TEST_SOUNDS` and `TEST_WIELDERS`. Tests of the editor, the
+  schema and saved settings read the shipped definitions (`CONTENT`) and `DEFAULT_TUNING`, ids
+  and labels included, rather than repeat them; they still pass with a third file in
+  `content/enemies/`.
 - **Budgets** (`lib/budgets.ts`): every model's size, triangles and texture side, and all of
   `assets/` together (what a new player downloads besides the code). `infra/assetFacts.test.ts`
   reads the files on disk and fails on any budget gone over; `pnpm assets` prints the same

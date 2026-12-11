@@ -26,16 +26,6 @@ export interface CharacterTuning {
   turn: number;
 }
 
-export const CHARACTER_TUNING: CharacterTuning = {
-  speed: 6,
-  height: 1.8,
-  runFrom: 3.5,
-  stride: 1.4,
-  runStride: 2.8,
-  backStride: 1.2,
-  turn: 0,
-};
-
 export const GAIT = {
   /** Slower than this over the ground (m/s) and she is standing, not walking. */
   walkingSpeed: 0.5,

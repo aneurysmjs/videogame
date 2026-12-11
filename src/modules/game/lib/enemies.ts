@@ -17,8 +17,7 @@ import {
   spotHolds,
   wayInShadow,
 } from '@/modules/game/lib/tactics';
-import { VITALS } from '@/modules/game/lib/vitals';
-import { aimWeapon, HOLDS, muzzleOf } from '@/modules/game/lib/weapon';
+import { aimWeapon, type Hold, muzzleOf } from '@/modules/game/lib/weapon';
 
 /**
  * Enemies as plain data plus pure functions. No three.js: the engine steps them at the fixed
@@ -49,14 +48,25 @@ import { aimWeapon, HOLDS, muzzleOf } from '@/modules/game/lib/weapon';
 export type EnemyMood = 'patrol' | 'chase' | 'search';
 
 /**
- * The kinds of enemy, in the order the editor shows them. Each has its own model
- * (`infra/characterModels.ts`) and its own tuning (`EnemyTunings`), and fights by the same rules.
- * Which one an enemy is gets rolled each time it (re)spawns (`rollType`). To add one: a name here,
- * its defaults in `ENEMY_TUNINGS`, its model's name, and its section in the editor.
+ * A type of enemy, by its id. The types are content, not code: each is a definition in
+ * `content/enemies/` (its look, its model, its numbers), and the rules know them only through the
+ * roster they are given (`EnemyWorld.roster`). They all fight by the same rules. Which one an
+ * enemy is gets rolled each time it (re)spawns (`rollType`).
  */
-export const ENEMY_TYPES = ['enemyType1', 'enemyType2'] as const;
+export type EnemyType = string;
 
-export type EnemyType = (typeof ENEMY_TYPES)[number];
+/**
+ * What the rules need of a type of enemy: its id, its tuning and where it holds its weapon (so
+ * where its bolts leave from). Nothing of its look.
+ */
+export interface EnemyKind {
+  id: EnemyType;
+  tuning: EnemyTuning;
+  hold: Hold;
+}
+
+/** The types of enemy in a game, in order: the order types are rolled in, and the editor's. */
+export type Roster = readonly EnemyKind[];
 
 export interface Enemy {
   /** Its index in the level's `enemies`: stable for the whole game, across respawns. */
@@ -176,14 +186,14 @@ export interface EnemyShot extends Shot {
 
 /**
  * Where enemies live: the level (blocks, patrols), the walkable grid for finding their way, and
- * how each type is tuned. Swap `tuning` for a new one and the next step goes by it. `seed` is
- * where the types they spawn as are rolled from: one game always rolls the same, and another
- * seed gives another line-up.
+ * the types of enemy (`roster`), each with its tuning. Swap `roster` for a retuned one and the
+ * next step goes by it. `seed` is where the types they spawn as are rolled from: one game always
+ * rolls the same, and another seed gives another line-up.
  */
 export interface EnemyWorld {
   level: Level;
   grid: NavGrid;
-  tuning: EnemyTunings;
+  roster: Roster;
   seed: number;
 }
 
@@ -194,7 +204,7 @@ interface OwnWorld {
   tuning: EnemyTuning;
 }
 
-/** Each type's tuning. Defaults: `ENEMY_TUNINGS`. */
+/** Each type's tuning, by its id: what the editor changes (`Tuning.enemies`). */
 export type EnemyTunings = Record<EnemyType, EnemyTuning>;
 
 /** What the editor can change about a type of enemy while the game runs. */
@@ -240,64 +250,6 @@ export interface EnemyTuning {
   stride: number;
   runStride: number;
   turn: number;
-}
-
-/** The first type, the soldier: armoured, and the enemy the game started with. */
-export const ENEMY_TUNING: EnemyTuning = {
-  share: 1,
-  maxHealth: 3,
-  respawnDelay: 5,
-  patrolSpeed: 2.2,
-  chaseSpeed: 3.6,
-  strafeSpeed: 2.6,
-  sightRange: 22,
-  fireInterval: 1.8,
-  windup: 0.5,
-  volleyGap: 0.5,
-  boltSpeed: 18,
-  boltDamage: VITALS.boltDamage,
-  // A little short on purpose: from far off, a player at full speed is just missed.
-  aimLead: 0.9,
-  height: 1.6,
-  // Patrolling and strafing they walk; chasing, they run.
-  runFrom: 3,
-  stride: 1.4,
-  runStride: 2.8,
-  turn: 0,
-};
-
-/**
- * The second type, the runner: lean and unarmoured, so it goes down in two hits and its bolts
- * hurt half as much, but it is quicker on its feet (still slower than the player) and to fire,
- * with a shorter warning, and its bolts are faster. It is drawn a little taller; what can be hit
- * is the same box as the soldier's.
- */
-export const RUNNER_TUNING: EnemyTuning = {
-  share: 1,
-  maxHealth: 2,
-  respawnDelay: 4,
-  patrolSpeed: 2.6,
-  chaseSpeed: 4.4,
-  strafeSpeed: 3.4,
-  sightRange: 24,
-  fireInterval: 1.5,
-  windup: 0.45,
-  volleyGap: 0.4,
-  boltSpeed: 22,
-  boltDamage: VITALS.boltDamage / 2,
-  aimLead: 0.9,
-  height: 1.75,
-  runFrom: 3.4,
-  stride: 1.4,
-  runStride: 2.8,
-  turn: 0,
-};
-
-export const ENEMY_TUNINGS: EnemyTunings = { enemyType1: ENEMY_TUNING, enemyType2: RUNNER_TUNING };
-
-/** Every type tuned the same: so which type an enemy is changes nothing but its model. */
-export function everyType(tuning: EnemyTuning): EnemyTunings {
-  return Object.fromEntries(ENEMY_TYPES.map((type) => [type, tuning])) as EnemyTunings;
 }
 
 export const ENEMY = {
@@ -389,7 +341,7 @@ export const ENEMY = {
   zeroIn: [0.5, 0.8],
   /** How far a bolt that misses flies before it is gone: across most of the map. */
   boltReach: 54,
-  /** Its eye, above its feet. Its weapon is held as high (`HOLDS`, `lib/weapon.ts`). */
+  /** Its eye, above its feet. Its weapon is held about as high (`EnemyKind.hold`). */
   eyeHeight: 1.2,
   /** Seconds between working out its path again while chasing or searching. */
   repathInterval: 0.5,
@@ -404,15 +356,37 @@ export function boltLifetime(tuning: EnemyTuning): number {
 
 /**
  * Where enemies in `level` live: the walkable grid, with a little room to spare round their
- * bodies, how each type is tuned, and the seed their types are rolled from.
+ * bodies, the types of enemy (`roster`, at least one if the level has enemies), and the seed their
+ * types are rolled from.
  */
-export function createEnemyWorld(level: Level, tuning: EnemyTunings, seed = 0): EnemyWorld {
+export function createEnemyWorld(level: Level, roster: Roster, seed = 0): EnemyWorld {
+  if (roster.length === 0 && level.enemies.length > 0) {
+    throw new Error('Enemies need at least one type of enemy to spawn as: the roster is empty.');
+  }
+
   return {
     level,
     grid: createNavGrid(level, { radius: ENEMY.width / 2 + 0.1, height: ENEMY.height }),
-    tuning,
+    roster,
     seed,
   };
+}
+
+/** The type of enemy `type` in `roster`. One that isn't there is a bug, and says so. */
+export function kindOf(roster: Roster, type: EnemyType): EnemyKind {
+  const kind = roster.find((each) => each.id === type);
+  if (!kind) {
+    throw new Error(
+      `No type of enemy "${type}" in the roster (${roster.map((each) => each.id).join(', ')}).`,
+    );
+  }
+
+  return kind;
+}
+
+/** Each type's share of the spawns, as a weight (`EnemyTuning.share`, never below 0). */
+function sharesOf(roster: Roster): number[] {
+  return roster.map((kind) => Math.max(0, kind.tuning.share));
 }
 
 export interface RollTypeParams {
@@ -426,26 +400,26 @@ export interface RollTypeParams {
  * hash of the game's `seed`, its `id` and its `lives` rather than `Math.random`. So it differs
  * between enemies, between respawns and between games, and a test can still replay a game.
  */
-export function rollType({ seed, id, lives }: RollTypeParams, tuning: EnemyTunings): EnemyType {
-  const shares = ENEMY_TYPES.map((type) => Math.max(0, tuning[type].share));
+export function rollType({ seed, id, lives }: RollTypeParams, roster: Roster): EnemyType {
+  const shares = sharesOf(roster);
   const total = shares.reduce((sum, share) => sum + share, 0);
 
   if (total <= 0) {
-    return ENEMY_TYPES[0];
+    return roster[0].id;
   }
 
   const roll = chance([seed, id, lives]);
   let left = roll * total;
 
-  for (const [index, type] of ENEMY_TYPES.entries()) {
+  for (const [index, kind] of roster.entries()) {
     left -= shares[index];
     if (left < 0) {
-      return type;
+      return kind.id;
     }
   }
 
   // Rounding left a sliver past the last share: the last type that has one.
-  return ENEMY_TYPES.filter((_, index) => shares[index] > 0).at(-1) ?? ENEMY_TYPES[0];
+  return (roster.filter((_, index) => shares[index] > 0).at(-1) ?? roster[0]).id;
 }
 
 /** The box an enemy fills, standing with its feet at `position`. */
@@ -490,7 +464,7 @@ function spawnEnemy(world: EnemyWorld, { id, lives }: SpawnEnemyParams): Enemy {
   const spawn: EnemySpawn = world.level.enemies[id];
   const start = spawn.patrol[0];
   const next = spawn.patrol[1 % spawn.patrol.length];
-  const type = rollType({ seed: world.seed, id, lives }, world.tuning);
+  const type = rollType({ seed: world.seed, id, lives }, world.roster);
 
   return {
     id,
@@ -498,7 +472,7 @@ function spawnEnemy(world: EnemyWorld, { id, lives }: SpawnEnemyParams): Enemy {
     lives,
     position: { ...start },
     facing: yawToward(start, next, 0),
-    health: world.tuning[type].maxHealth,
+    health: kindOf(world.roster, type).tuning.maxHealth,
     mood: 'patrol',
     waypoint: 1 % spawn.patrol.length,
     wait: 0,
@@ -534,16 +508,16 @@ function spawnEnemy(world: EnemyWorld, { id, lives }: SpawnEnemyParams): Enemy {
  * setting is a weight, this is what the weights come to. With every share at 0, they all spawn
  * as the first type (as `rollType` has it).
  */
-export function spawnPercents(tuning: EnemyTunings): Record<EnemyType, number> {
-  const shares = ENEMY_TYPES.map((type) => Math.max(0, tuning[type].share));
+export function spawnPercents(roster: Roster): Record<EnemyType, number> {
+  const shares = sharesOf(roster);
   const total = shares.reduce((sum, share) => sum + share, 0);
 
   return Object.fromEntries(
-    ENEMY_TYPES.map((type, index) => [
-      type,
+    roster.map((kind, index) => [
+      kind.id,
       total > 0 ? Math.round((shares[index] / total) * 100) : index === 0 ? 100 : 0,
     ]),
-  ) as Record<EnemyType, number>;
+  );
 }
 
 /** The world's enemies as the game starts: one at the start of each patrol, its type rolled. */
@@ -563,15 +537,16 @@ export function retuneEnemies(
   before: EnemyTunings,
   after: EnemyTunings,
 ): Enemy[] {
-  const changeOf = (type: EnemyType) => after[type].maxHealth - before[type].maxHealth;
+  const changeOf = (type: EnemyType) =>
+    before[type] && after[type] ? after[type].maxHealth - before[type].maxHealth : 0;
 
-  if (ENEMY_TYPES.every((type) => changeOf(type) === 0)) {
+  if (Object.keys(after).every((type) => changeOf(type) === 0)) {
     return enemies;
   }
 
   return enemies.map((enemy) => {
     const change = changeOf(enemy.type);
-    const most = after[enemy.type].maxHealth;
+    const most = after[enemy.type]?.maxHealth ?? enemy.health;
 
     return isUp(enemy) && change !== 0
       ? { ...enemy, health: Math.max(1, Math.min(most, enemy.health + change)) }
@@ -739,13 +714,9 @@ function fireIntervalOf(id: number, tuning: EnemyTuning): number {
  * Whether some other enemy is winding up, or fired a moment ago (by its own type's gap): then it
  * is not this one's turn.
  */
-function someoneElseShooting(
-  enemies: readonly Enemy[],
-  index: number,
-  tuning: EnemyTunings,
-): boolean {
+function someoneElseShooting(enemies: readonly Enemy[], index: number, roster: Roster): boolean {
   return enemies.some((other, i) => {
-    const theirs = tuning[other.type];
+    const theirs = kindOf(roster, other.type).tuning;
 
     return (
       i !== index &&
@@ -1319,8 +1290,9 @@ interface Thought {
 /** One step of an enemy that is up: notice, decide where to go, move, and maybe fire. */
 function think(enemy: Enemy, { index, enemies, world, player, dt }: ThinkParams): Thought {
   const { level } = world;
-  // It goes by its own type's tuning.
-  const tuning = world.tuning[enemy.type];
+  // It goes by its own type's tuning, and holds its weapon as its type does.
+  const kind = kindOf(world.roster, enemy.type);
+  const { tuning } = kind;
   const own: OwnWorld = { level, grid: world.grid, tuning };
   let next: Enemy = { ...enemy, hurt: Math.max(0, enemy.hurt - dt), age: enemy.age + dt };
 
@@ -1386,7 +1358,7 @@ function think(enemy: Enemy, { index, enemies, world, player, dt }: ThinkParams)
   // The muzzle of its weapon, held where its type holds it and pointed at the player: where the
   // bolt leaves from. Its eye seeing the player is not enough to shoot: the weapon, held on its
   // right, may still be behind the corner it is looking round.
-  const hold = HOLDS[next.type];
+  const { hold } = kind;
   const origin = muzzleOf(
     aimWeapon({ feet: next.position, facing: next.facing, target: chest, hold }),
     hold,
@@ -1423,7 +1395,7 @@ function think(enemy: Enemy, { index, enemies, world, player, dt }: ThinkParams)
     lineOfFire &&
     inRange &&
     cooldown === 0 &&
-    !someoneElseShooting(enemies, index, world.tuning) &&
+    !someoneElseShooting(enemies, index, world.roster) &&
     // Never with a friend in the way.
     clearLine(eye, chest, friends)
   ) {
@@ -1507,7 +1479,7 @@ export function stepEnemies(
       const spawn = world.level.enemies[enemy.id];
       const downFor = enemy.downFor + dt;
       const comesBack =
-        downFor >= world.tuning[enemy.type].respawnDelay &&
+        downFor >= kindOf(world.roster, enemy.type).tuning.respawnDelay &&
         !overlaps(enemyBox(spawn.patrol[0]), playerBox(player.position));
 
       next[index] = comesBack

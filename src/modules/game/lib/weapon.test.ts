@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ENEMY, ENEMY_TYPES } from '@/modules/game/lib/enemies';
-import { COVER } from '@/modules/game/lib/level';
 import { dot, length, sub } from '@/modules/game/lib/vec3';
 import {
   aimWeapon,
   carryWeapon,
   easePose,
   enemyStance,
-  HOLDS,
   holdWeapon,
   muzzleOf,
   WEAPON,
@@ -52,23 +49,6 @@ describe('aimWeapon', () => {
       y: 0,
       z: 1,
     });
-  });
-});
-
-describe('HOLDS', () => {
-  it('has every muzzle over a barricade, and the enemies’ at their eye', () => {
-    for (const each of Object.values(HOLDS)) {
-      expect(each.height).toBeGreaterThan(COVER.barricade.height + 0.1);
-    }
-    for (const type of ENEMY_TYPES) {
-      expect(HOLDS[type].height).toBe(ENEMY.eyeHeight);
-    }
-  });
-
-  it('keeps an enemy’s weapon within its shoulders, which have a line of fire wherever it shoots from', () => {
-    for (const type of ENEMY_TYPES) {
-      expect(HOLDS[type].side).toBeLessThanOrEqual(ENEMY.width / 2);
-    }
   });
 });
 

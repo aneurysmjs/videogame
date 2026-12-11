@@ -5,9 +5,9 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldTitle } from '@/components/ui/field';
 import { Slider } from '@/components/ui/slider';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { DEFAULT_TUNING } from '@/modules/game/infra/content';
 import type { EnemyType } from '@/modules/game/lib/enemies';
 import {
-  DEFAULT_TUNING,
   formatSetting,
   type Tuning,
   type TuningField,

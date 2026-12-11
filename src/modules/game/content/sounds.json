@@ -1,0 +1,55 @@
+{
+  "notes": "The player's shot is a real rifle shot, eight a second while the button is held: keep it well down. The drones' is a silenced shot, meant to sit under everything else. The enemies' is a shotgun heard from a distance: the loudest of the three weapons, it is the one to react to. The player going down is mostly bass and plays once: let it land. The laser coming on and going off each hand over to, or take over from, the hum. A cut is a snap and a sizzle; holding the beam on a pile makes several a second, so vary them well.",
+  "named": {
+    "playerShot": {
+      "file": "player-shot.wav",
+      "volume": 0.35,
+      "variation": 0.04
+    },
+    "droneShot": {
+      "file": "drone-shot.wav",
+      "volume": 0.3,
+      "variation": 0.05
+    },
+    "enemyShot": {
+      "file": "enemy-shot.wav",
+      "volume": 0.55,
+      "variation": 0.05
+    },
+    "enemyDown": {
+      "file": "enemy-down.wav",
+      "volume": 0.45,
+      "variation": 0.08
+    },
+    "playerDown": {
+      "file": "player-down.wav",
+      "volume": 0.8,
+      "variation": 0
+    },
+    "jump": {
+      "file": "jump.wav",
+      "volume": 0.25,
+      "variation": 0.06
+    },
+    "laserOn": {
+      "file": "laser-on.wav",
+      "volume": 0.5,
+      "variation": 0.03
+    },
+    "laserOff": {
+      "file": "laser-off.wav",
+      "volume": 0.45,
+      "variation": 0.03
+    },
+    "laserCut": {
+      "file": "laser-cut.wav",
+      "volume": 0.5,
+      "variation": 0.12
+    }
+  },
+  "loops": {
+    "laserHum": {
+      "file": "laser-hum.wav"
+    }
+  }
+}

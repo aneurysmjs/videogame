@@ -20,18 +20,18 @@ import { TuningPanel } from '@/modules/game/components/TuningPanel';
 import {
   type CharacterModel,
   characterAnimationsPath,
+  characterModel,
   characterModelPath,
-  ENEMY_MODEL_NAMES,
-  ENEMY_MODELS,
   type EnemyModels,
-  PLAYER_MODEL,
-  PLAYER_MODEL_NAME,
+  enemyModelsOf,
 } from '@/modules/game/infra/characterModels';
+import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import { tuningSchema } from '@/modules/game/infra/tuning.schema';
+import { rosterOf } from '@/modules/game/lib/content';
 import { EDITOR_WIDTH } from '@/modules/game/lib/editorWidth';
-import { ENEMY_TYPES, type EnemyType, spawnPercents } from '@/modules/game/lib/enemies';
-import { DEFAULT_TUNING, type Tuning } from '@/modules/game/lib/tuning';
+import { type EnemyType, spawnPercents } from '@/modules/game/lib/enemies';
+import type { Tuning } from '@/modules/game/lib/tuning';
 
 interface EditorSidebarProps {
   id?: string;
@@ -55,9 +55,12 @@ interface EditorSidebarProps {
 
 type Reset = (path: 'character' | 'drones' | 'enemies' | `enemies.${EnemyType}`) => void;
 
-/** How a type of enemy is named in the editor: by its place in `ENEMY_TYPES`. */
+/** Every type of enemy, in order, by its id: the editor shows what the definitions say. */
+const ENEMY_DEFINITIONS = new Map(CONTENT.enemies.map((definition) => [definition.id, definition]));
+
+/** How a type of enemy is named in the editor: its definition's `label`. */
 function enemyTypeLabel(type: EnemyType): string {
-  return `Type ${ENEMY_TYPES.indexOf(type) + 1}`;
+  return ENEMY_DEFINITIONS.get(type)?.label ?? type;
 }
 
 /** Whether every setting in `values` is its default, however deep the group, lists included. */
@@ -82,8 +85,8 @@ function atDefaults(values: unknown, defaults: unknown): boolean {
  */
 export const EditorSidebar: FC<EditorSidebarProps> = ({
   id,
-  playerModel = PLAYER_MODEL,
-  enemyModels = ENEMY_MODELS,
+  playerModel = characterModel(CONTENT.player.model),
+  enemyModels = enemyModelsOf(CONTENT.enemies),
   soundFiles = SOUND_FILES,
   initialTuning = DEFAULT_TUNING,
   onTuningChange,
@@ -162,7 +165,7 @@ export const EditorSidebar: FC<EditorSidebarProps> = ({
         >
           <ModelNote
             model={playerModel}
-            name={PLAYER_MODEL_NAME}
+            name={CONTENT.player.model}
             turn="character.turn"
             without="No model yet, so you play as the capsule."
             control={control}
@@ -281,11 +284,11 @@ const EnemiesSection: FC<{
   soundFiles: Record<string, string>;
   onReset: Reset;
 }> = ({ control, models, soundFiles, onReset }) => {
-  const [type, setType] = useState<EnemyType>(ENEMY_TYPES[0]);
+  const [type, setType] = useState<EnemyType>(CONTENT.enemies[0].id);
   const pickerId = useId();
   const enemies = useWatch({ control, name: 'enemies' });
   const sounds = useWatch({ control, name: 'enemySounds' });
-  const percents = spawnPercents(enemies);
+  const percents = spawnPercents(rosterOf(CONTENT.enemies, enemies));
   const label = enemyTypeLabel(type);
 
   return (
@@ -309,7 +312,7 @@ const EnemiesSection: FC<{
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              {ENEMY_TYPES.map((each) => (
+              {CONTENT.enemies.map(({ id: each }) => (
                 <SelectItem key={each} value={each}>
                   <span className="flex-1">{enemyTypeLabel(each)}</span>{' '}
                   <span className="text-muted-foreground tabular-nums">{percents[each]}%</span>
@@ -332,7 +335,7 @@ const EnemiesSection: FC<{
       </Field>
       <ModelNote
         model={models[type] ?? null}
-        name={ENEMY_MODEL_NAMES[type]}
+        name={ENEMY_DEFINITIONS.get(type)?.model ?? type}
         turn={`enemies.${type}.turn`}
         without={`No model yet, so ${label} is drawn as a robot.`}
         control={control}

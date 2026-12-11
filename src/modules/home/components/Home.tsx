@@ -1,7 +1,8 @@
 import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/modules/auth/components/AuthProvider';
 import { GameView } from '@/modules/game/components/GameView';
-import { DEFAULT_TUNING, type Tuning } from '@/modules/game/lib/tuning';
+import { DEFAULT_TUNING } from '@/modules/game/infra/content';
+import type { Tuning } from '@/modules/game/lib/tuning';
 import { Landing } from './Landing';
 
 interface HomeProps {

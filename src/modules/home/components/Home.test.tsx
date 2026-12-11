@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '@/modules/auth/components/AuthProvider';
 import type { AuthUser } from '@/modules/auth/lib/user';
 import type { GameView } from '@/modules/game/components/GameView';
-import { DEFAULT_TUNING, type Tuning } from '@/modules/game/lib/tuning';
+import { DEFAULT_TUNING } from '@/modules/game/infra/content';
+import type { Tuning } from '@/modules/game/lib/tuning';
 import { Home } from '@/modules/home/components/Home';
 
 // Firebase stands in: the test plays the session.

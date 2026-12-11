@@ -16,21 +16,23 @@ import {
   type ShownBeam,
 } from '@/modules/game/engine/laserBeam';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
-import { createShotView, type ShotStyle, type ShotView } from '@/modules/game/engine/shots';
+import { createShotView, type ShotView } from '@/modules/game/engine/shots';
 import { createSoundPlayer } from '@/modules/game/engine/sound';
 import { createWorld } from '@/modules/game/engine/world';
 import {
   type CharacterModel,
-  ENEMY_MODELS,
+  characterModel,
+  enemyModelsOf,
   type EnemyModels,
-  PLAYER_MODEL,
 } from '@/modules/game/infra/characterModels';
+import { CONTENT } from '@/modules/game/infra/content';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import {
   approachDistance,
   characterOpacity,
   clearDistance,
 } from '@/modules/game/lib/cameraCollision';
+import { type Content, defaultTuning, rosterOf } from '@/modules/game/lib/content';
 import { applyControls } from '@/modules/game/lib/controls';
 import {
   createDrones,
@@ -45,7 +47,6 @@ import {
   boltLifetime,
   createEnemies,
   createEnemyWorld,
-  ENEMY_TYPES,
   type Enemy,
   enemyTargets,
   type EnemyType,
@@ -104,7 +105,7 @@ import {
   stepFlight,
   stepShooting,
 } from '@/modules/game/lib/shooting';
-import { hear, hearFrom, hum, type Listener } from '@/modules/game/lib/sound';
+import { hear, hearFrom, type HearParams, hum, type Listener } from '@/modules/game/lib/sound';
 import {
   type FrameSample,
   frameTimes,
@@ -112,7 +113,7 @@ import {
   recordFrame,
   STATS,
 } from '@/modules/game/lib/stats';
-import { DEFAULT_TUNING, type Tuning } from '@/modules/game/lib/tuning';
+import type { Tuning } from '@/modules/game/lib/tuning';
 import { add, rotate, ZERO } from '@/modules/game/lib/vec3';
 import {
   damage,
@@ -122,7 +123,6 @@ import {
   type Vitals,
   VITALS,
 } from '@/modules/game/lib/vitals';
-import { HOLDS } from '@/modules/game/lib/weapon';
 
 /** Physics runs at a fixed 60 Hz whatever the display's refresh rate, so a jump is the same jump. */
 const STEP = 1 / 60;
@@ -138,34 +138,6 @@ const CAMERA_LOOK_HEIGHT = 1.4;
 const CAMERA_FOLLOW = 0.995;
 const TURN_FOLLOW = 0.9999;
 
-/**
- * Enemy bolts, by the type that fired them: glowing, so they are easy to see coming. The
- * runner's are thinner and pink: faster, and they hurt less.
- */
-const BOLTS: Record<EnemyType, ShotStyle> = {
-  enemyType1: {
-    color: '#ff5a3c',
-    impactColor: '#ffb199',
-    width: 0.2,
-    length: 0.55,
-    impactSize: 0.35,
-  },
-  enemyType2: {
-    color: '#ff4fd8',
-    impactColor: '#ffb3ef',
-    width: 0.14,
-    length: 0.75,
-    impactSize: 0.26,
-  },
-};
-/** Drone shots: thin and cyan, so you can tell them from your own. */
-const DRONE_SHOT: ShotStyle = {
-  color: '#7df9ff',
-  impactColor: '#d6fdff',
-  width: 0.05,
-  length: 0.7,
-  impactSize: 0.18,
-};
 /** Seconds the character takes to collapse when going down. */
 const PLAYER_COLLAPSE = 0.6;
 /** The player's id as a target for enemy bolts. */
@@ -207,7 +179,15 @@ export interface CreateGameParams {
   level: Level;
   events?: GameEvents;
   tuning?: Tuning;
-  /** The player's and the enemies' models: `null` draws the capsule and the robots. */
+  /**
+   * What the game is made of: the types of enemy, the player, the drones, the named sounds.
+   * Defaults to what ships (`CONTENT`); a test page can pass its own.
+   */
+  content?: Content;
+  /**
+   * The player's and the enemies' models: `null` draws the capsule and the robots. Defaults to
+   * those `content` names (each definition's `model` folder).
+   */
   playerModel?: CharacterModel | null;
   enemyModels?: Partial<EnemyModels>;
   seed?: number;
@@ -227,10 +207,11 @@ interface MeasureParams {
 
 /**
  * Start the game inside `container`: the canvas is appended to it, and keyboard and mouse input
- * are read from it. `level` is what is played, `events` how the game reports to the page, and
- * `tuning` how the character, drones and enemies behave at the start, `playerModel` what the
- * player is drawn as (the capsule with `null`) and `enemyModels` each type of enemy (a robot
- * without one). `seed` is what the enemies' types are rolled from: random unless given, so each
+ * are read from it. `level` is what is played, `content` what it is played with (the types of
+ * enemy, the player, the drones, the sounds), `events` how the game reports to the page, and
+ * `tuning` how the character, drones and enemies behave at the start (the content's own by
+ * default), `playerModel` what the player is drawn as (the capsule with `null`) and
+ * `enemyModels` each type of enemy (a robot without one). `seed` is what the enemies' types are rolled from: random unless given, so each
  * game has another line-up. Browser-only (WebGL). Throws if WebGL is
  * unavailable. Everything it creates is released by `dispose()`, which the React side must call
  * on unmount.
@@ -239,10 +220,11 @@ export function createGame(
   container: HTMLElement,
   {
     level,
+    content = CONTENT,
     events = {},
-    tuning: initialTuning = DEFAULT_TUNING,
-    playerModel = PLAYER_MODEL,
-    enemyModels = ENEMY_MODELS,
+    tuning: initialTuning = defaultTuning(content),
+    playerModel = characterModel(content.player.model),
+    enemyModels = enemyModelsOf(content.enemies),
     seed = Math.floor(Math.random() * 2 ** 32),
   }: CreateGameParams,
 ): Game {
@@ -260,7 +242,7 @@ export function createGame(
   scene.fog = new THREE.Fog('#9ccbea', 30, 70);
   scene.add(createWorld(level));
 
-  const characterView = createCharacterView(playerModel);
+  const characterView = createCharacterView(playerModel, content.player);
   const character = characterView.root;
   scene.add(character);
 
@@ -269,11 +251,11 @@ export function createGame(
   const input = createKeyboardInput(container);
   const mouse = createMouseLook(container);
   // The library: any recording the editor gives an enemy can be played by its file name.
-  const sound = createSoundPlayer(container, Math.random, SOUND_FILES);
-  const shots = createShotView(scene);
+  const sound = createSoundPlayer(container, { sounds: content.sounds, library: SOUND_FILES });
+  const shots = createShotView(scene, content.player.shot);
   let shooting: ShootingState = INITIAL_SHOOTING;
-  const enemyView = createEnemyView(scene, enemyModels);
-  let enemyWorld = createEnemyWorld(level, tuning.enemies, seed);
+  const enemyView = createEnemyView(scene, { definitions: content.enemies, models: enemyModels });
+  let enemyWorld = createEnemyWorld(level, rosterOf(content.enemies, tuning.enemies), seed);
   let enemies: Enemy[] = createEnemies(enemyWorld);
   let previousEnemies = enemies;
   /** Where each enemy is in its sounds (`lib/enemySounds.ts`). */
@@ -282,13 +264,13 @@ export function createGame(
   /** What the last step made that enemies can hear: the next one tells them. */
   let noises: Noise[] = [];
   /** Each type's bolts fly apart, at that type's speed, hurting as much as that type does. */
-  const boltViews = Object.fromEntries(
-    ENEMY_TYPES.map((type) => [type, createShotView(scene, BOLTS[type])]),
-  ) as Record<EnemyType, ShotView>;
-  let bolts = Object.fromEntries(ENEMY_TYPES.map((type) => [type, EMPTY_FLIGHT])) as Record<
-    EnemyType,
-    Flight
-  >;
+  const types = content.enemies.map(({ id }) => id);
+  const boltViews: Record<EnemyType, ShotView> = Object.fromEntries(
+    content.enemies.map(({ id, bolt }) => [id, createShotView(scene, bolt)]),
+  );
+  let bolts: Record<EnemyType, Flight> = Object.fromEntries(
+    types.map((type) => [type, EMPTY_FLIGHT]),
+  );
   let vitals: Vitals = FRESH_VITALS;
   let reportedHealth: number = VITALS.maxHealth;
 
@@ -301,7 +283,7 @@ export function createGame(
   const droneView = createDroneView(scene);
   let drones: Drone[] = createDrones(player.position, player.facing, tuning.drones);
   let previousDrones = drones;
-  const droneShotView = createShotView(scene, DRONE_SHOT);
+  const droneShotView = createShotView(scene, content.drones.shot);
   let droneShots: Flight = EMPTY_FLIGHT;
 
   // The player's laser, and the pieces of what it has cut up.
@@ -339,7 +321,7 @@ export function createGame(
       targets,
     });
 
-    return { origin: muzzleFor(player.position, target), target };
+    return { origin: muzzleFor(player.position, target, content.player.hold), target };
   }
 
   /** The ray from the camera through the cursor, as a direction. */
@@ -394,7 +376,7 @@ export function createGame(
     });
     const target = surface?.point ?? beyond;
 
-    return { origin: muzzleFor(player.position, target), target };
+    return { origin: muzzleFor(player.position, target, content.player.hold), target };
   }
 
   /**
@@ -403,7 +385,7 @@ export function createGame(
    * within. The distance given back is from the beam's own origin.
    */
   function meetBeam(beam: Beam, solids: readonly BeamSolid[]): BeamHit | null {
-    const back = HOLDS.player.length;
+    const back = content.player.hold.length;
     const hit = laserView.meet({
       origin: beamEnd(beam, -back),
       direction: beam.direction,
@@ -624,7 +606,8 @@ export function createGame(
       mouse.setOrbit({ ...orbit, yaw: controlled.cameraYaw });
       heading = controlled.heading;
       // Sounds are heard from where the player stands, left and right as the camera sees them.
-      const ears: Listener = { position: player.position, yaw: controlled.cameraYaw };
+      const listener: Listener = { position: player.position, yaw: controlled.cameraYaw };
+      const ears: HearParams = { listener, sounds: content.sounds.named };
 
       // Enemies move first and never into the player, so the player can treat them as solid.
       previousEnemies = enemies;
@@ -790,7 +773,7 @@ export function createGame(
 
       // Enemy bolts fly, and hurt the player when they land.
       let struck = vitals;
-      for (const type of ENEMY_TYPES) {
+      for (const type of types) {
         const flown = stepFlight(bolts[type], {
           level,
           dt: STEP,
@@ -827,7 +810,7 @@ export function createGame(
       });
       enemySoundTracks = sounded.tracks;
       for (const cue of sounded.cues) {
-        sound.playFile(cue.file, hearFrom(cue.volume, cue.at, ears));
+        sound.playFile(cue.file, hearFrom(cue.volume, cue.at, listener));
       }
 
       const health = Math.ceil(vitals.health);
@@ -879,7 +862,7 @@ export function createGame(
       powered: isAlive(vitals),
     });
     shots.sync(shooting, accumulator);
-    for (const type of ENEMY_TYPES) {
+    for (const type of types) {
       boltViews[type].sync(bolts[type], accumulator);
     }
     droneShotView.sync(droneShots, accumulator);
@@ -895,7 +878,7 @@ export function createGame(
     setTuning(next) {
       enemies = retuneEnemies(enemies, tuning.enemies, next.enemies);
       previousEnemies = retuneEnemies(previousEnemies, tuning.enemies, next.enemies);
-      enemyWorld = { ...enemyWorld, tuning: next.enemies };
+      enemyWorld = { ...enemyWorld, roster: rosterOf(content.enemies, next.enemies) };
       drones = resizeDrones(drones, next.drones.count, droneOwner());
       tuning = next;
     },

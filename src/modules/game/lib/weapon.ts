@@ -1,4 +1,4 @@
-import type { Enemy, EnemyType } from '@/modules/game/lib/enemies';
+import type { Enemy } from '@/modules/game/lib/enemies';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { add, lerp, sub, unit, ZERO } from '@/modules/game/lib/vec3';
 
@@ -11,9 +11,6 @@ import { add, lerp, sub, unit, ZERO } from '@/modules/game/lib/vec3';
  * it aims at; the muzzle is its other end. The pivot has a fixed place on its holder: so far to
  * its right, so high above its feet, so far in front.
  */
-
-/** Who carries a weapon: the player, and each type of enemy. */
-export type Wielder = 'player' | EnemyType;
 
 /** How a character holds its weapon, in metres. */
 export interface Hold {
@@ -28,16 +25,19 @@ export interface Hold {
 }
 
 /**
- * Each character's hold. They are what the models can reach (the player's arms are short, type 1's
- * chest is broad). Type 2's is type 1's until its model is settled.
- *
- * The enemies' are at `ENEMY.eyeHeight`, and all are over a barricade (`level.test.ts`).
+ * How one character's weapon looks, and where on it the hands go: data, from its definition
+ * (`content/`), drawn by `engine/weapon.ts`.
  */
-export const HOLDS: Record<Wielder, Hold> = {
-  player: { side: 0.17, height: 1.3, forward: 0.06, length: 0.5 },
-  enemyType1: { side: 0.14, height: 1.2, forward: 0.02, length: 0.56 },
-  enemyType2: { side: 0.14, height: 1.2, forward: 0.02, length: 0.56 },
-};
+export interface WeaponDesign {
+  /** Its body, and the strip that glows on it: the colour of its shots. */
+  body: string;
+  accent: string;
+  /** How thick it is: 1 is slim. */
+  bulk: number;
+  /** Where the right hand grips it and the left hand steadies it: metres from the held end. */
+  grip: number;
+  support: number;
+}
 
 /** A weapon as it is held: where its held end is, and which way it points (length 1). */
 export interface WeaponPose {

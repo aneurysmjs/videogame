@@ -11,12 +11,11 @@ import {
 import type { Sliceable, SolidPart } from '@/modules/game/engine/fragments';
 import { type Armament, closeHands, createArmament } from '@/modules/game/engine/hold';
 import { createPosedMesh, type PosedMesh } from '@/modules/game/engine/pose';
-import { WEAPON_DESIGNS } from '@/modules/game/engine/weapon';
 import type { EnemyModels } from '@/modules/game/infra/characterModels';
+import type { EnemyDefinition } from '@/modules/game/lib/content';
 import {
   chestOf,
   ENEMY,
-  ENEMY_TYPES,
   type Enemy,
   type EnemyMood,
   type EnemyTunings,
@@ -74,12 +73,6 @@ const EYE_COLORS: Record<EnemyMood, THREE.Color> = {
 };
 /** What the eye flares toward while winding up a shot: the warning to move. */
 const WINDUP_COLOR = new THREE.Color('#fff4e0');
-/** A robot's body and head, by type, so the types can be told apart without their models. */
-const ROBOT_COLORS: Record<EnemyType, { body: string; head: string }> = {
-  enemyType1: { body: '#d94c4c', head: '#a8323a' },
-  enemyType2: { body: '#5b616b', head: '#9aa3ad' },
-};
-
 /** What the model brings, loaded once and shared by every enemy drawn with it. */
 interface LoadedModel {
   fitted: FittedModel;
@@ -158,15 +151,36 @@ interface DrawParams {
   player: Vec3 | null;
 }
 
+export interface CreateEnemyViewParams {
+  /** Every type of enemy that can be drawn: its stand-in's colours, its weapon. */
+  definitions: readonly EnemyDefinition[];
+  /** Each type's model, by its id: none, and it is drawn as its stand-in. */
+  models?: Partial<EnemyModels>;
+}
+
 /**
  * Draws each enemy with its type's model (`models`: a .glb such as one from Meshy.ai, walking on
  * patrol, running to fight, falling dead when down), and as a squat robot with a glowing eye, in
- * its type's colours, until that has loaded, and for good without one. One body per enemy, kept
+ * its type's colours (`EnemyDefinition.standIn`), until that has loaded, and for good without one. One body per enemy, kept
  * while it stays the same type: going down and coming back only changes how it is drawn, unless
  * it comes back as another type. The state (`lib/enemies.ts`) is the only truth; this just reads
  * it.
  */
-export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels> = {}): EnemyView {
+export function createEnemyView(
+  scene: THREE.Scene,
+  { definitions, models = {} }: CreateEnemyViewParams,
+): EnemyView {
+  const byId = new Map(definitions.map((definition) => [definition.id, definition]));
+  /** The definition of `type`. An enemy of a type nobody defined is a bug, and says so. */
+  const defOf = (type: EnemyType): EnemyDefinition => {
+    const definition = byId.get(type);
+    if (!definition) {
+      throw new Error(`No definition to draw an enemy of type "${type}" with.`);
+    }
+
+    return definition;
+  };
+
   const radius = ENEMY.width / 2;
   const headRadius = radius * 0.7;
   const bodyHeight = ENEMY.height - headRadius * 2 + 0.1;
@@ -185,26 +199,26 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
   const fillMaterial = new THREE.MeshBasicMaterial({ color: '#ff4f4f', depthWrite: false });
   const wreckEye = new THREE.MeshStandardMaterial({ color: '#2b2d33', roughness: 0.3 });
   const robotWrecks = Object.fromEntries(
-    ENEMY_TYPES.map((type) => [
-      type,
+    definitions.map(({ id, standIn }) => [
+      id,
       {
-        body: new THREE.MeshStandardMaterial({ color: ROBOT_COLORS[type].body, roughness: 0.55 }),
-        head: new THREE.MeshStandardMaterial({ color: ROBOT_COLORS[type].head, roughness: 0.4 }),
+        body: new THREE.MeshStandardMaterial({ color: standIn.body, roughness: 0.55 }),
+        head: new THREE.MeshStandardMaterial({ color: standIn.head, roughness: 0.4 }),
       },
     ]),
   ) as Record<EnemyType, { body: THREE.MeshStandardMaterial; head: THREE.MeshStandardMaterial }>;
 
   /** What the pieces of a cut-up weapon are drawn with, by type: its body, and what glows on it. */
   const weaponWrecks = Object.fromEntries(
-    ENEMY_TYPES.map((type) => [
-      type,
+    definitions.map(({ id, weapon }) => [
+      id,
       {
         body: new THREE.MeshStandardMaterial({
-          color: WEAPON_DESIGNS[type].body,
+          color: weapon.body,
           roughness: 0.45,
           metalness: 0.55,
         }),
-        glow: new THREE.MeshBasicMaterial({ color: WEAPON_DESIGNS[type].accent }),
+        glow: new THREE.MeshBasicMaterial({ color: weapon.accent }),
       },
     ]),
   ) as Record<EnemyType, { body: THREE.MeshStandardMaterial; glow: THREE.MeshBasicMaterial }>;
@@ -213,7 +227,7 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
   const loaded = new Map<EnemyType, LoadedModel>();
   let disposed = false;
 
-  for (const type of ENEMY_TYPES) {
+  for (const { id: type } of definitions) {
     const model = models[type] ?? null;
 
     if (model === null) {
@@ -260,7 +274,8 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
    * shadow and is cut with the rest of it.
    */
   function arm(type: EnemyType, { root, body = null, model = null }: ArmParams): Armed {
-    const armament = createArmament({ root, wielder: type, body, arms: model?.arms });
+    const { hold, weapon } = defOf(type);
+    const armament = createArmament({ root, hold, design: weapon, body, arms: model?.arms });
     const solid = (material: THREE.Material | THREE.Material[]) =>
       material instanceof THREE.MeshStandardMaterial;
 
@@ -292,12 +307,12 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
 
   function createRobot(type: EnemyType): EnemyMesh {
     const bodyMaterial = new THREE.MeshStandardMaterial({
-      color: ROBOT_COLORS[type].body,
+      color: defOf(type).standIn.body,
       roughness: 0.55,
       transparent: true,
     });
     const headMaterial = new THREE.MeshStandardMaterial({
-      color: ROBOT_COLORS[type].head,
+      color: defOf(type).standIn.head,
       roughness: 0.4,
       transparent: true,
     });
