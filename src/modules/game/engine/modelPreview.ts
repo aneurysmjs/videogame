@@ -20,8 +20,8 @@ export interface ModelPreview {
 
 /**
  * Show `model` in `container`, turning slowly, to be turned by dragging, and playing its idle (or
- * its first clip). `onLoad` gets the names of all its clips and the one playing, once it has
- * loaded; `onError` is told if it doesn't. A WebGL context of its own, separate from the game's:
+ * its first clip). `onLoad` gets the names of all its clips (its own, and those in files of
+ * their own: any file, by its name) and the one playing, once it has loaded; `onError` is told if it doesn't. A WebGL context of its own, separate from the game's:
  * browser only, throws without WebGL, and `dispose()` releases all of it. It draws only while it
  * is on screen.
  */
@@ -100,7 +100,8 @@ export function createModelPreview(
     playing = next;
   };
 
-  loadModel(model).then(
+  // With every animation file it has, played by the game or not.
+  loadModel(model, { everything: true }).then(
     (gltf) => {
       if (disposed) {
         disposeObject(gltf.scene);
@@ -116,10 +117,12 @@ export function createModelPreview(
       // Every clip as it was made (the game's jump is changed to suit its physics; not here).
       animated = fitted.scene;
       mixer = new THREE.AnimationMixer(animated);
-      for (const clip of gltf.animations) {
+      // The model's own clips, then those in files of their own (each called by its file's name).
+      const clips = [...gltf.animations, ...Object.values(gltf.files)];
+      for (const clip of clips) {
         actions.set(clip.name, mixer.clipAction(clip));
       }
-      const first = fitted.idle?.name ?? gltf.animations[0]?.name ?? null;
+      const first = fitted.idle?.name ?? clips[0]?.name ?? null;
       if (first) {
         play(first);
       }

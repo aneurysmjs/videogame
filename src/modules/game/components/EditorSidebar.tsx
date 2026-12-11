@@ -19,6 +19,7 @@ import { ResizeHandle } from '@/modules/game/components/ResizeHandle';
 import { TuningPanel } from '@/modules/game/components/TuningPanel';
 import {
   type CharacterModel,
+  characterAnimationsPath,
   characterModelPath,
   ENEMY_MODEL_NAMES,
   ENEMY_MODELS,
@@ -363,7 +364,12 @@ const ModelNote: FC<{
       <p className="rounded-md border p-3 text-xs text-muted-foreground">
         {model ? 'Drawn with your model: ' : `${without} Add a .glb at `}
         <code className="break-all text-foreground">{characterModelPath(name)}</code>
-        {model ? '.' : ' and reload.'}
+        {model ? '. Animations in files of their own go in ' : ' and reload.'}
+        {model && (
+          <>
+            <code className="break-all text-foreground">{characterAnimationsPath(name)}</code>.
+          </>
+        )}
       </p>
     </>
   );

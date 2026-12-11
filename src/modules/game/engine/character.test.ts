@@ -1,14 +1,17 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cloneBody,
   createAnimator,
   createCharacterView,
   fitModel,
+  loadModel,
   reverseClip,
 } from '@/modules/game/engine/character';
 import { CHARACTER_TUNING } from '@/modules/game/lib/character';
 import { createPlayerState } from '@/modules/game/lib/physics';
+import { muzzleFor } from '@/modules/game/lib/shooting';
+import { WEAPON } from '@/modules/game/lib/weapon';
 
 /** A one-bone skinned box, `height` tall, standing `lift` above its origin and off to one side. */
 function skinnedModel({ height, lift }: { height: number; lift: number }): THREE.Group {
@@ -39,6 +42,106 @@ function skinnedModel({ height, lift }: { height: number; lift: number }): THREE
 }
 
 const clip = (name: string) => new THREE.AnimationClip(name, 1.1, []);
+
+/** The loader stands in: each test says what is at which address; anything else is not found. */
+const served = vi.hoisted(() => ({
+  files: new Map<string, { scene: object; animations: object[] }>(),
+  asked: [] as string[],
+}));
+
+vi.mock('three/addons/loaders/GLTFLoader.js', () => ({
+  GLTFLoader: vi.fn<() => object>(function () {
+    return {
+      loadAsync(url: string) {
+        served.asked.push(url);
+        const file = served.files.get(url);
+
+        return file ? Promise.resolve(file) : Promise.reject(new Error(`Not found: ${url}`));
+      },
+    };
+  }),
+}));
+
+describe('loadModel', () => {
+  const serve = (url: string, animations: THREE.AnimationClip[]) => {
+    const scene = skinnedModel({ height: 2, lift: 0 });
+    served.files.set(url, { scene, animations });
+
+    return scene;
+  };
+
+  afterEach(() => {
+    served.files.clear();
+    served.asked.length = 0;
+    vi.restoreAllMocks();
+  });
+
+  it('loads the model, and the animations in files of their own that the game plays', async () => {
+    const scene = serve('/model.glb', [clip('Walking')]);
+    serve('/run.glb', [clip('Armature|Running|baselayer')]);
+    serve('/aim-run.glb', [clip('Armature|Run_and_Shoot|baselayer')]);
+    serve('/dance.glb', [clip('Hip_Hop_Dance')]);
+    const animations = { run: '/run.glb', 'aim-run': '/aim-run.glb', dance: '/dance.glb' };
+
+    const loaded = await loadModel({ url: '/model.glb', animations });
+
+    expect(loaded.scene).toBe(scene);
+    expect(loaded.animations.map(({ name }) => name)).toEqual(['Walking']);
+    // Each clip is called what its file is: that is what says which part it plays.
+    expect(Object.entries(loaded.files).map(([file, { name }]) => [file, name])).toEqual([
+      ['run', 'run'],
+      ['aim-run', 'aim-run'],
+    ]);
+    // A file the game plays nothing by is not even fetched.
+    expect(served.asked).not.toContain('/dance.glb');
+
+    const fitted = fitModel(loaded);
+    expect(fitted.run).toBe(loaded.files.run);
+    expect(fitted.aimed.run).toBe(loaded.files['aim-run']);
+  });
+
+  it("loads every file when asked for everything, as the editor's preview does", async () => {
+    serve('/model.glb', []);
+    serve('/dance.glb', [clip('Hip_Hop_Dance')]);
+
+    const loaded = await loadModel(
+      { url: '/model.glb', animations: { dance: '/dance.glb' } },
+      { everything: true },
+    );
+
+    expect(Object.keys(loaded.files)).toEqual(['dance']);
+  });
+
+  it('does without a file that is missing or has no animation in it, and says so', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    serve('/model.glb', [clip('Walking')]);
+    serve('/empty.glb', []);
+    serve('/death.glb', [clip('Dead')]);
+    const animations = { run: '/gone.glb', idle: '/empty.glb', death: '/death.glb' };
+
+    const loaded = await loadModel({ url: '/model.glb', animations });
+
+    expect(Object.keys(loaded.files)).toEqual(['death']);
+    expect(said.mock.calls.map(([message]) => String(message)).join(' ')).toMatch(
+      /"run".*did not load.*"idle".*no animation/s,
+    );
+  });
+
+  it('throws away the mesh that came with an animation: only its clip is wanted', async () => {
+    serve('/model.glb', []);
+    const extra = serve('/run.glb', [clip('Running')]);
+    const mesh = extra.children[0] as THREE.SkinnedMesh;
+    const thrown = vi.spyOn(mesh.geometry, 'dispose');
+
+    await loadModel({ url: '/model.glb', animations: { run: '/run.glb' } });
+
+    expect(thrown).toHaveBeenCalled();
+  });
+
+  it('fails when the model itself does not load', async () => {
+    await expect(loadModel({ url: '/gone.glb', animations: {} })).rejects.toThrow('Not found');
+  });
+});
 
 describe('fitModel', () => {
   it('stands the model on its origin, centred over it, and measures it', () => {
@@ -109,6 +212,75 @@ describe('fitModel', () => {
       jump: 'Regular_Jump',
       death: 'Dead',
     });
+  });
+
+  it('keeps the clips made with the weapon up for when it is, on the spot like the others', () => {
+    // As Meshy's "Run_and_Shoot" comes: the hips go forward over the clip, bobbing.
+    const shooting = new THREE.AnimationClip('Run_and_Shoot', 1, [
+      new THREE.VectorKeyframeTrack(
+        'Hips.position',
+        [0, 0.5, 1],
+        [0, 90, 0, 0, 80, 60, 0, 90, 120],
+      ),
+    ]);
+    const names = [
+      'Running',
+      'Walking',
+      'Idle_11',
+      'Regular_Jump',
+      'Walk_Backward_While_Shooting_inplace',
+      'Walking_Woman',
+    ];
+    const fitted = fitModel({
+      scene: skinnedModel({ height: 2, lift: 0 }),
+      animations: [...names.map(clip), shooting],
+    });
+
+    expect({
+      walk: fitted.walk?.name,
+      run: fitted.run?.name,
+      back: fitted.back?.name,
+      idle: fitted.idle?.name,
+      jump: fitted.jump?.clip.name,
+      death: fitted.death?.name,
+    }).toEqual({
+      walk: 'Walking',
+      run: 'Running',
+      back: 'Walk_Backward_While_Shooting_inplace',
+      idle: 'Idle_11',
+      jump: 'Regular_Jump',
+      death: undefined,
+    });
+    expect(fitted.aimed.run?.name).toBe('Run_and_Shoot');
+    expect(fitted.aimed).toMatchObject({ idle: null, walk: null, back: null });
+    // It runs on the spot, keeping its bob.
+    expect(Array.from(fitted.aimed.run?.tracks[0].values ?? [])).toEqual([
+      0, 90, 0, 0, 80, 0, 0, 90, 0,
+    ]);
+  });
+
+  it("gives a part the clip in a file of its own over the model's, by the file's name", () => {
+    const fitted = fitModel({
+      scene: skinnedModel({ height: 2, lift: 0 }),
+      animations: ['Running', 'Walking', 'Run_and_Shoot', 'Dead'].map(clip),
+      files: {
+        run: clip('run'),
+        'aim-back': clip('aim-back'),
+        death: clip('death'),
+        dance: clip('dance'),
+      },
+    });
+
+    expect({
+      walk: fitted.walk?.name,
+      run: fitted.run?.name,
+      back: fitted.back?.name,
+      death: fitted.death?.name,
+    }).toEqual({ walk: 'Walking', run: 'run', back: 'aim-back', death: 'death' });
+    // The model's own run made shooting still plays while the weapon is up; her only walk
+    // backward, made for that, plays either way.
+    expect(fitted.aimed.run?.name).toBe('Run_and_Shoot');
+    expect(fitted.aimed.back).toBeNull();
   });
 
   it('walks with the run when there is no walk', () => {
@@ -235,6 +407,12 @@ describe('fitModel', () => {
     expect(fitted.reach).toBeCloseTo(1 / 8);
   });
 
+  it('finds no arms in a model that has none: it will carry its weapon like the capsule', () => {
+    expect(
+      fitModel({ scene: skinnedModel({ height: 2, lift: 0 }), animations: [] }).arms,
+    ).toBeNull();
+  });
+
   it('copes with a model that has no clips at all', () => {
     const fitted = fitModel({ scene: skinnedModel({ height: 2, lift: 0 }), animations: [] });
 
@@ -244,16 +422,65 @@ describe('fitModel', () => {
 });
 
 describe('createCharacterView', () => {
-  it('draws the capsule without a model, and syncs and disposes without one', () => {
+  it('draws the capsule and its weapon without a model, and syncs and disposes without one', () => {
     const view = createCharacterView(null);
 
-    expect(view.root.children).toHaveLength(1);
+    expect(view.root.children).toHaveLength(2);
     view.sync({
       player: createPlayerState({ x: 0, y: 0, z: 0 }),
       alive: true,
       frameTime: 1 / 60,
       tuning: CHARACTER_TUNING,
     });
+    view.dispose();
+  });
+
+  it('aims its weapon at what is shot at: the muzzle drawn is the one the shot leaves', () => {
+    const view = createCharacterView(null);
+    const player = createPlayerState({ x: 4, y: 0, z: -2 });
+    const target = { x: 9, y: 0.4, z: 6 };
+    // Where the game has her: not yet turned all the way to the shot.
+    view.root.position.set(4, 0, -2);
+    view.root.rotation.y = 0.1;
+    const frame = { player, alive: true, frameTime: 0.1, tuning: CHARACTER_TUNING };
+
+    for (let i = 0; i < 40; i++) {
+      view.sync({ ...frame, aim: target });
+    }
+    const drawn = view.muzzle();
+    const rules = muzzleFor(player.position, target);
+    expect(drawn.x).toBeCloseTo(rules.x, 3);
+    expect(drawn.y).toBeCloseTo(rules.y, 3);
+    expect(drawn.z).toBeCloseTo(rules.z, 3);
+
+    // It stays up for a moment after the last shot, then comes down.
+    view.sync({ ...frame, frameTime: WEAPON.aimHold / 2 });
+    expect(view.muzzle().y).toBeCloseTo(rules.y, 2);
+    for (let i = 0; i < 40; i++) {
+      view.sync(frame);
+    }
+    expect(view.muzzle().y).toBeLessThan(rules.y - 0.2);
+    expect(() => view.fire()).not.toThrow();
+    view.dispose();
+  });
+
+  it('lowers the weapon at once when she goes down', () => {
+    const view = createCharacterView(null);
+    const frame = {
+      player: createPlayerState({ x: 0, y: 0, z: 0 }),
+      frameTime: 0.1,
+      tuning: CHARACTER_TUNING,
+    };
+    const target = { x: 0, y: 1.3, z: 10 };
+    for (let i = 0; i < 40; i++) {
+      view.sync({ ...frame, alive: true, aim: target });
+    }
+    const aimed = view.muzzle().y;
+
+    for (let i = 0; i < 40; i++) {
+      view.sync({ ...frame, alive: false });
+    }
+    expect(view.muzzle().y).toBeLessThan(aimed - 0.2);
     view.dispose();
   });
 });
@@ -320,6 +547,44 @@ describe('createAnimator', () => {
     expect(hipsOf(second).position.y).toBe(0);
     expect(hipsOf(model.body).position.y).toBe(0);
     expect(animator.hasDeath()).toBe(false);
+    animator.dispose();
+  });
+
+  it('runs as the clip made with the weapon up has it while it is up, and plainly otherwise', () => {
+    /** A clip that holds the hips at `x` to one side. */
+    const held = (name: string, x: number) =>
+      new THREE.AnimationClip(name, 1, [
+        new THREE.VectorKeyframeTrack('Hips.position', [0, 1], [x, 0, 0, x, 0, 0]),
+      ]);
+    const model = fitModel({
+      scene: skinnedModel({ height: 2, lift: 0 }),
+      animations: [
+        clip('Idle'),
+        clip('Walking'),
+        held('Running', 0.3),
+        held('Run_and_Shoot', -0.2),
+      ],
+    });
+    const animator = createAnimator(model, model.scene);
+    const running = { velocity: { x: 0, y: 0, z: 6 }, facing: 0, grounded: true };
+    const hips = hipsOf(model.body);
+    const run = (aiming: boolean) => {
+      for (let frame = 0; frame < 60; frame++) {
+        animator.sync({
+          motion: running,
+          alive: true,
+          frameTime: 1 / 60,
+          tuning: CHARACTER_TUNING,
+          aiming,
+        });
+      }
+      return hips.position.x;
+    };
+
+    expect(run(false)).toBeCloseTo(0.3, 2);
+    // The weapon comes up: she blends into the run made for it, and back out of it after.
+    expect(run(true)).toBeCloseTo(-0.2, 2);
+    expect(run(false)).toBeCloseTo(0.3, 2);
     animator.dispose();
   });
 

@@ -32,6 +32,7 @@ import { overlaps, playerBox } from '@/modules/game/lib/physics';
 import { clearLine } from '@/modules/game/lib/ray';
 import { EMPTY_FLIGHT, launch, type Shot, stepFlight } from '@/modules/game/lib/shooting';
 import { leadAim } from '@/modules/game/lib/tactics';
+import { aimWeapon, HOLDS, muzzleOf } from '@/modules/game/lib/weapon';
 
 const DT = 1 / 60;
 
@@ -564,7 +565,74 @@ describe('fighting', () => {
     const { shots } = run(early.enemies, { steps: 4, player });
     expect(shots).toHaveLength(1);
     expect(shots[0].target).toEqual(chestOf(player.position));
-    expect(shots[0].origin.y).toBeCloseTo(ENEMY.eyeHeight);
+    expect(shots[0].by).toBe(early.enemies[0].id);
+  });
+
+  it('fires from the muzzle of its weapon: held on its right, pointed at the player', () => {
+    const player = standing(9, 0);
+    const beforeFirst = Math.floor((ENEMY.reaction + ENEMY_TUNING.windup) / DT) - 2;
+    // Planted while it winds up: it fires from where it stands now.
+    const [enemy] = run(start(), { steps: beforeFirst, player }).enemies;
+    const { shots } = run([enemy], { steps: 4, player });
+    const hold = HOLDS[enemy.type];
+    const held = aimWeapon({
+      feet: enemy.position,
+      facing: enemy.facing,
+      target: chestOf(player.position),
+      hold,
+    });
+
+    expect(shots[0].origin).toEqual(muzzleOf(held, hold));
+    // Facing the player along +x, its right is +z; and its weapon is about level, at its eye.
+    expect(held.pivot.z - enemy.position.z).toBeCloseTo(hold.side);
+    expect(shots[0].origin.x - enemy.position.x).toBeCloseTo(hold.forward + hold.length, 1);
+    expect(shots[0].origin.y).toBeCloseTo(ENEMY.eyeHeight, 1);
+  });
+
+  it('holds its fire while its weapon is still behind the corner it looks round', () => {
+    // A wall just to its right: its eye sees the player past the end of it, its weapon does not.
+    const corner = world([block({ minX: 1.5, minZ: 0.03, maxX: 2.5, maxZ: 3 })]);
+    const player = standing(9, 0);
+    const chest = chestOf(player.position);
+    const muzzle = (enemy: Enemy) => {
+      const hold = HOLDS[enemy.type];
+      return muzzleOf(
+        aimWeapon({ feet: enemy.position, facing: enemy.facing, target: chest, hold }),
+        hold,
+      );
+    };
+    // Already after the player, and ready to shoot the moment it can.
+    let enemies: Enemy[] = createEnemies(corner).map((enemy) => ({
+      ...enemy,
+      facing: Math.PI / 2,
+      mood: 'chase',
+      lastSeen: player.position,
+      cooldown: 0,
+    }));
+    const shots: EnemyShot[] = [];
+    /** Steps it spent winding up with its weapon still behind the wall. */
+    let blind = 0;
+
+    expect(hasLine(enemies[0].position, player.position, corner)).toBe(true);
+    expect(clearLine(muzzle(enemies[0]), chest, corner.level.blocks)).toBe(false);
+
+    for (let step = 0; step < 60 * 10; step++) {
+      const result = stepEnemies(enemies, { world: corner, player, dt: DT });
+      enemies = result.enemies;
+      shots.push(...result.shots);
+      const [enemy] = enemies;
+      const windingUp = enemy.windup !== null;
+      blind += windingUp && !clearLine(muzzle(enemy), chest, corner.level.blocks) ? 1 : 0;
+    }
+
+    // Winding up, its weapon always had the line its bolt would take.
+    expect(blind).toBe(0);
+
+    // It came out from behind the wall and shot: no bolt was sent into it.
+    expect(shots.length).toBeGreaterThanOrEqual(2);
+    for (const shot of shots) {
+      expect(clearLine(shot.origin, shot.target, corner.level.blocks)).toBe(true);
+    }
   });
 
   it('keeps firing, a shot every fire interval or so', () => {

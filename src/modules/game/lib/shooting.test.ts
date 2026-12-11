@@ -10,6 +10,7 @@ import {
   stepShooting,
   type Trigger,
 } from '@/modules/game/lib/shooting';
+import { HOLDS } from '@/modules/game/lib/weapon';
 
 const DT = 1 / 60;
 const RELEASED: Trigger = { held: false, pressed: false };
@@ -226,10 +227,36 @@ describe('aimPoint', () => {
 });
 
 describe('muzzleFor', () => {
-  it('is at chest height, a little in front of the character toward the target', () => {
-    const muzzle = muzzleFor({ x: 1, y: 2, z: 3 }, { x: 11, y: 0, z: 3 });
+  const hold = HOLDS.player;
 
-    expect(muzzle).toEqual({ x: 1 + SHOOTING.muzzleForward, y: 2 + SHOOTING.muzzleHeight, z: 3 });
+  it('is the end of the weapon, held to the right in front of where the shot goes', () => {
+    // Shooting along +x, level with where the weapon is held: the right is +z.
+    const muzzle = muzzleFor({ x: 1, y: 2, z: 3 }, { x: 11, y: 2 + hold.height, z: 3 + hold.side });
+
+    expect(muzzle.x).toBeCloseTo(1 + hold.forward + hold.length);
+    expect(muzzle.y).toBeCloseTo(2 + hold.height);
+    expect(muzzle.z).toBeCloseTo(3 + hold.side);
+  });
+
+  it('comes down as the weapon is pointed down, and stays its length from where it is held', () => {
+    const feet = { x: 0, y: 0, z: 0 };
+    const level = muzzleFor(feet, { x: 0, y: hold.height, z: 30 });
+    const down = muzzleFor(feet, { x: 0, y: 0, z: 1 });
+    const held = { x: -hold.side, y: hold.height, z: hold.forward };
+
+    expect(down.y).toBeLessThan(level.y - 0.2);
+    expect(down.z).toBeLessThan(level.z);
+    for (const muzzle of [level, down]) {
+      expect(Math.hypot(muzzle.x - held.x, muzzle.y - held.y, muzzle.z - held.z)).toBeCloseTo(
+        hold.length,
+      );
+    }
+  });
+
+  it('is somewhere for a target straight overhead', () => {
+    const muzzle = muzzleFor({ x: 0, y: 0, z: 0 }, { x: 0, y: 40, z: 0 });
+
+    expect(muzzle.y).toBeGreaterThan(hold.height);
   });
 });
 

@@ -1,41 +1,38 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import {
+  type Armament,
+  type Arms,
+  closeHands,
+  createArmament,
+  findArms,
+} from '@/modules/game/engine/hold';
 import type { CharacterModel } from '@/modules/game/infra/characterModels';
 import {
+  castClips,
   type CharacterTuning,
+  clipFileUse,
+  type ClipPart,
   easeToward,
   gaitOf,
+  GROUND_PARTS,
+  type GroundPart,
   type JumpPhases,
   jumpPhases,
   jumpShows,
   jumpTime,
   type Movement,
-  pickClip,
+  slotClips,
+  sortClips,
   stayInPlace,
 } from '@/modules/game/lib/character';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { MOVEMENT, PLAYER_SIZE, type PlayerState } from '@/modules/game/lib/physics';
+import { WEAPON } from '@/modules/game/lib/weapon';
 
 /** Seconds to blend from one clip to another, and to change a moving clip's pace. */
 const BLEND = 0.15;
-/**
- * How each clip is recognised by name, best first: a file of many clips (a Meshy "All Added"
- * download has Walking, Running, Groovy_Walk, Walk_Backward…) gives the plainest name the part.
- */
-const CLIP_NAMES = {
-  walk: [/^walk(ing)?$/i, /^(?!.*back).*walk/i],
-  run: [/^run(ning)?$/i, /run|jog|sprint/i],
-  back: [/^walk_?backwards?$/i, /walk.*back|back.*walk/i],
-  idle: [/^idle$/i, /idle/i, /breath/i],
-  jump: [/^jump(ing)?$/i, /jump|leap/i],
-  death: [/^dead$/i, /^death$/i, /dead|death|dying/i],
-} as const;
-
-/** The clips that play on the ground, one at a time, blended as she changes from one to another. */
-type GroundPart = Movement | 'idle';
-const GROUND_PARTS: readonly GroundPart[] = ['idle', 'walk', 'run', 'back'];
-
 /**
  * The player's body. Its origin (`root`) is at the feet, matching the physics' `position`, and it
  * faces +z so `rotation.y = facing` points it where it walks.
@@ -44,15 +41,23 @@ export interface CharacterView {
   /** Placed, turned, faded and squashed by the game. */
   root: THREE.Group;
   /**
-   * Once a frame: walk, run, back up, stand, jump or fall dead as the player moves and fares, at
-   * the tuning's height and turn.
+   * Once a frame, after the game has placed `root`: walk, run, back up, stand, jump or fall dead
+   * as the player moves and fares, at the tuning's height and turn, weapon in hand. `aim` is
+   * what the weapon is being fired at (a point in the scene), or `null` when it is not: it stays
+   * up for a moment (`WEAPON.aimHold`), then is lowered. While it is up she moves as the clips
+   * made for that have her move (`FittedModel.aimed`).
    */
   sync(args: {
     player: PlayerState;
     alive: boolean;
     frameTime: number;
     tuning: CharacterTuning;
+    aim?: Vec3 | null;
   }): void;
+  /** A shot has just left the weapon: its muzzle flashes. */
+  fire(): void;
+  /** Where the weapon's muzzle is drawn, in the scene. */
+  muzzle(): Vec3;
   /** Whether going down plays a death clip, so the game needn't squash and fade the body. */
   hasDeath(): boolean;
   dispose(): void;
@@ -71,11 +76,18 @@ export interface FittedModel {
   /** The walk backward, or with none, the walk played backward. */
   back: THREE.AnimationClip | null;
   idle: THREE.AnimationClip | null;
+  /**
+   * The same on the ground with the weapon up (a run made shooting…), where the model has a clip
+   * for it other than the part's own: `null` plays the part's own, weapon up or not.
+   */
+  aimed: Record<GroundPart, THREE.AnimationClip | null>;
   /** The jump, its hips kept from rising (the physics lifts her), and when it leaves and lands. */
   jump: { clip: THREE.AnimationClip; phases: JumpPhases } | null;
   death: THREE.AnimationClip | null;
   /** What the clips animate (the mixer's root). */
   scene: THREE.Object3D;
+  /** Its arms, for holding a weapon (`engine/hold.ts`); `null` when it has none to find. */
+  arms: Arms | null;
 }
 
 /** How a character moves, as far as its animation is concerned (a `PlayerState` is one). */
@@ -93,8 +105,16 @@ export type GaitTuning = Pick<CharacterTuning, 'runFrom' | 'stride' | 'runStride
 export interface Animator {
   /**
    * Once a frame: walk, run, back up, stand, jump or fall dead as the character moves and fares.
+   * `aiming`: its weapon is up, so on the ground it plays the clips made for that, where the
+   * model has them.
    */
-  sync(args: { motion: Motion; alive: boolean; frameTime: number; tuning: GaitTuning }): void;
+  sync(args: {
+    motion: Motion;
+    alive: boolean;
+    frameTime: number;
+    tuning: GaitTuning;
+    aiming?: boolean;
+  }): void;
   /** Whether going down plays a death clip, so the game needn't squash and fade the body. */
   hasDeath(): boolean;
   dispose(): void;
@@ -106,10 +126,12 @@ export interface Animator {
  */
 export function createAnimator(model: FittedModel, target: THREE.Object3D): Animator {
   const mixer = new THREE.AnimationMixer(target);
-  /** The ground's clips that the model has. */
+  /** The ground's clips that the model has, and those it has for the same with the weapon up. */
   const ground: Partial<Record<GroundPart, THREE.AnimationAction>> = {};
-  /** How much each of them shows, among the ground's clips (they add up to 1). */
+  const aimed: Partial<Record<GroundPart, THREE.AnimationAction>> = {};
+  /** How much each of them shows, among the ground's clips (all of them add up to 1). */
   const weights: Record<GroundPart, number> = { idle: 1, walk: 0, run: 0, back: 0 };
+  const aimedWeights: Record<GroundPart, number> = { idle: 0, walk: 0, run: 0, back: 0 };
   /** The jump against everything else on the ground (0 to 1). */
   let jumpWeight = 0;
   /** The death against everything else (0 to 1). */
@@ -120,8 +142,12 @@ export function createAnimator(model: FittedModel, target: THREE.Object3D): Anim
 
   for (const part of GROUND_PARTS) {
     const clip = model[part];
+    const up = model.aimed[part];
     if (clip) {
       ground[part] = mixer.clipAction(clip).setEffectiveWeight(0).play();
+    }
+    if (clip && up) {
+      aimed[part] = mixer.clipAction(up).setEffectiveWeight(0).play();
     }
   }
   // With no idle clip, standing is the walk held still.
@@ -139,8 +165,10 @@ export function createAnimator(model: FittedModel, target: THREE.Object3D): Anim
   }
 
   return {
-    sync({ motion, alive, frameTime, tuning }) {
-      const cycle = (part: Movement) => ground[part]?.getClip().duration ?? null;
+    sync({ motion, alive, frameTime, tuning, aiming = false }) {
+      /** The clip a part plays now: the one made with the weapon up, while it is. */
+      const playing = (part: GroundPart) => (aiming && aimed[part]) || ground[part];
+      const cycle = (part: Movement) => playing(part)?.getClip().duration ?? null;
       const gait = gaitOf({
         velocity: motion.velocity,
         facing: motion.facing,
@@ -173,13 +201,17 @@ export function createAnimator(model: FittedModel, target: THREE.Object3D): Anim
       // One ground clip at a time; one the model lacks is played by the walk.
       const wanted = gait.moving ?? 'idle';
       const showing = ground[wanted] ? wanted : 'walk';
-      const moving = ground[showing];
+      const moving = playing(showing);
+      const up = moving !== undefined && moving === aimed[showing];
       if (moving && showing !== 'idle') {
         moving.timeScale = ease(moving.timeScale, gait.rate);
       }
+      const onGround = (1 - jumpWeight) * (1 - deathWeight);
       for (const part of GROUND_PARTS) {
-        weights[part] = ease(weights[part], part === showing ? 1 : 0);
-        ground[part]?.setEffectiveWeight(weights[part] * (1 - jumpWeight) * (1 - deathWeight));
+        weights[part] = ease(weights[part], part === showing && !up ? 1 : 0);
+        aimedWeights[part] = ease(aimedWeights[part], part === showing && up ? 1 : 0);
+        ground[part]?.setEffectiveWeight(weights[part] * onGround);
+        aimed[part]?.setEffectiveWeight(aimedWeights[part] * onGround);
       }
 
       mixer.update(frameTime);
@@ -209,6 +241,11 @@ export function createCharacterView(playerModel: CharacterModel | null): Charact
 
   let model: FittedModel | null = null;
   let animator: Animator | null = null;
+  // The capsule has no hands: its weapon is drawn where it would be held.
+  let armament: Armament = createArmament({ root, wielder: 'player', swings: true });
+  /** What the weapon was last fired at, and seconds since: it stays on it for a moment. */
+  let aimedAt: Vec3 | null = null;
+  let sinceAim = 0;
   let disposed = false;
 
   if (playerModel !== null) {
@@ -220,10 +257,19 @@ export function createCharacterView(playerModel: CharacterModel | null): Charact
         }
 
         model = fitModel(gltf);
+        closeHands(model.body, model.arms);
         root.remove(standIn);
         disposeObject(standIn);
         root.add(model.body);
         animator = createAnimator(model, model.body);
+        armament.dispose();
+        armament = createArmament({
+          root,
+          wielder: 'player',
+          body: model.body,
+          arms: model.arms,
+          swings: true,
+        });
       })
       .catch((error: unknown) => {
         console.error(
@@ -236,14 +282,31 @@ export function createCharacterView(playerModel: CharacterModel | null): Charact
   return {
     root,
 
-    sync({ player, alive, frameTime, tuning }) {
-      if (!model || !animator) {
-        return;
+    sync({ player, alive, frameTime, tuning, aim = null }) {
+      sinceAim = aim ? 0 : sinceAim + frameTime;
+      aimedAt = aim ?? (sinceAim < WEAPON.aimHold && alive ? aimedAt : null);
+
+      if (model && animator) {
+        model.body.scale.setScalar(tuning.height / model.height);
+        model.body.rotation.y = THREE.MathUtils.degToRad(tuning.turn);
+        animator.sync({ motion: player, alive, frameTime, tuning, aiming: aimedAt !== null });
       }
 
-      model.body.scale.setScalar(tuning.height / model.height);
-      model.body.rotation.y = THREE.MathUtils.degToRad(tuning.turn);
-      animator.sync({ motion: player, alive, frameTime, tuning });
+      // After the clips: they swing the arms, and the weapon is held whatever they do.
+      armament.sync({
+        stance: aimedAt ? 'aimed' : 'lowered',
+        target: aimedAt,
+        alive,
+        frameTime,
+      });
+    },
+
+    fire() {
+      armament.fire();
+    },
+
+    muzzle() {
+      return armament.muzzle();
     },
 
     hasDeath() {
@@ -253,34 +316,84 @@ export function createCharacterView(playerModel: CharacterModel | null): Charact
     dispose() {
       disposed = true;
       animator?.dispose();
+      armament.dispose();
       disposeObject(root);
     },
   };
 }
 
-/** Load the model and its clips. */
-export async function loadModel({
-  url,
-}: CharacterModel): Promise<{ scene: THREE.Object3D; animations: THREE.AnimationClip[] }> {
-  const { scene, animations } = await new GLTFLoader().loadAsync(url);
-  return { scene, animations };
+/** A character as it was loaded: what `fitModel` makes ready to draw. */
+export interface ModelFiles {
+  scene: THREE.Object3D;
+  /** The clips in the model's own file. */
+  animations: THREE.AnimationClip[];
+  /** The clips that came in files of their own, each under its file's name (`run`, `aim-run`…). */
+  files?: Record<string, THREE.AnimationClip>;
+}
+
+/**
+ * Load a character: its model, and its animations in files of their own. Only those the game
+ * plays (`clipFileUse`), unless `everything` is asked for (the editor's preview plays any). A
+ * file that does not load, or has no animation in it, is reported and done without: the model
+ * still shows.
+ */
+export async function loadModel(
+  { url, animations }: CharacterModel,
+  { everything = false }: { everything?: boolean } = {},
+): Promise<Required<ModelFiles>> {
+  const loader = new GLTFLoader();
+  const wanted = Object.entries(animations).filter(
+    ([name]) => everything || clipFileUse(name) !== null,
+  );
+  const [model, clips] = await Promise.all([
+    loader.loadAsync(url),
+    Promise.all(wanted.map(([name, file]) => loadClip(loader, { name, url: file }))),
+  ]);
+
+  return {
+    scene: model.scene,
+    animations: model.animations,
+    files: Object.fromEntries(clips.flatMap((clip) => (clip ? [[clip.name, clip]] : []))),
+  };
+}
+
+/** The clip in a file of its own, called by the file's name; `null` (and reported) without one. */
+async function loadClip(
+  loader: GLTFLoader,
+  { name, url }: { name: string; url: string },
+): Promise<THREE.AnimationClip | null> {
+  try {
+    const { scene, animations } = await loader.loadAsync(url);
+    // Only its clip is wanted: a mesh that came with it (Meshy puts one in every download)
+    // is thrown away.
+    disposeObject(scene);
+    const [clip] = animations;
+
+    if (!clip) {
+      console.error(`The animation file "${name}" (${url}) has no animation in it.`);
+      return null;
+    }
+
+    clip.name = name;
+    return clip;
+  } catch (error) {
+    console.error(`The animation "${name}" (${url}) did not load; the character does without it.`);
+    console.error(error);
+    return null;
+  }
 }
 
 /**
  * Make a loaded model ready to be the player: feet at the origin, centred over it, every part
  * casting shadows and able to fade (materials made `transparent` now, so fading later needs no
- * shader recompile), and its clips picked out by name (`CLIP_NAMES`). With no walk, the run walks
- * too, or failing that the first clip that has no other part; with no walk backward, the walk
- * plays backward. The clips that loop (walk, run, walk backward, idle) are kept on the spot
- * (`inPlace`): the game moves her, not the clip.
+ * shader recompile), and each part given its clip (`castClips`): the one in a file of its own
+ * (`files`, which says what it is for in its name), else one of the model's own, picked out by
+ * name (`sortClips`). With no walk, the run walks too, or failing that the first of the model's
+ * clips that has no other part; with no walk backward, the walk plays backward. The clips that
+ * loop (walk, run, walk backward, idle, and the same made with the weapon up) are kept on the
+ * spot (`inPlace`): the game moves her, not the clip.
  */
-export function fitModel({
-  scene,
-  animations,
-}: {
-  scene: THREE.Object3D;
-  animations: THREE.AnimationClip[];
-}): FittedModel {
+export function fitModel({ scene, animations, files = {} }: ModelFiles): FittedModel {
   scene.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(scene);
   const size = box.getSize(new THREE.Vector3());
@@ -312,19 +425,27 @@ export function fitModel({
   const body = new THREE.Group();
   body.add(scene);
 
-  const named = (part: keyof typeof CLIP_NAMES) => {
-    const index = pickClip(
-      animations.map((clip) => clip.name),
-      CLIP_NAMES[part],
-    );
-    return index === null ? null : animations[index];
-  };
+  // A file of its own wins over a clip of the model's for the same part and the same weapon.
+  const own = sortClips(animations);
+  const given = slotClips(files);
+  const cast = castClips({
+    down: { ...own.down, ...given.down },
+    up: { ...own.up, ...given.up },
+  });
+  const named = (part: ClipPart) => cast.parts[part];
   const runClip = named('run');
   const backClip = named('back');
   const idleClip = named('idle');
   const jumpClip = named('jump');
   const death = named('death');
-  const others = [runClip, backClip, idleClip, jumpClip, death];
+  const others = [
+    runClip,
+    backClip,
+    idleClip,
+    jumpClip,
+    death,
+    ...GROUND_PARTS.map((part) => cast.aimed[part]),
+  ];
   const walkClip =
     named('walk') ?? runClip ?? animations.find((clip) => !others.includes(clip)) ?? null;
 
@@ -334,10 +455,15 @@ export function fitModel({
   const walk = walkClip === runClip ? run : looping(walkClip);
   const back = looping(backClip) ?? (walk && reverseClip(walk));
   const idle = looping(idleClip);
+  const aimed = Object.fromEntries(
+    GROUND_PARTS.map((part) => [part, looping(cast.aimed[part])]),
+  ) as FittedModel['aimed'];
   const jump = jumpClip && groundJump(jumpClip, root);
   const reach = Math.max(size.x, size.z) / 2 / height;
+  // While it is still as it was loaded: at rest, facing +z.
+  const arms = findArms(body);
 
-  return { body, height, reach, walk, run, back, idle, jump, death, scene };
+  return { body, height, reach, walk, run, back, idle, aimed, jump, death, scene, arms };
 }
 
 /**

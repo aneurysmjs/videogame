@@ -133,34 +133,37 @@ describe('EditorSidebar', () => {
     const enemies = screen.getByRole('region', { name: 'Enemies' });
 
     expect(within(character).getByText(/No model yet/)).toHaveTextContent(
-      'you play as the capsule. Add a .glb at src/modules/game/assets/characters/player.glb',
+      'you play as the capsule. Add a .glb at src/modules/game/assets/characters/player/model.glb',
     );
     expect(within(enemies).getByText(/No model yet/)).toHaveTextContent(
-      'Type 1 is drawn as a robot. Add a .glb at src/modules/game/assets/characters/enemy-type-1.glb',
+      'Type 1 is drawn as a robot. Add a .glb at src/modules/game/assets/characters/enemy-type-1/model.glb',
     );
 
     await pickType(user, 'Type 2');
     expect(within(enemies).getByText(/No model yet/)).toHaveTextContent(
-      'Type 2 is drawn as a robot. Add a .glb at src/modules/game/assets/characters/enemy-type-2.glb',
+      'Type 2 is drawn as a robot. Add a .glb at src/modules/game/assets/characters/enemy-type-2/model.glb',
     );
   });
 
   it('shows each model in its own section, and the picked type of enemy’s', async () => {
     const user = userEvent.setup();
     renderSidebar({
-      playerModel: { url: '/player.glb' },
+      playerModel: { url: '/player.glb', animations: {} },
       enemyModels: {
-        enemyType1: { url: '/enemy-type-1.glb' },
-        enemyType2: { url: '/enemy-type-2.glb' },
+        enemyType1: { url: '/enemy-type-1.glb', animations: {} },
+        enemyType2: { url: '/enemy-type-2.glb', animations: {} },
       },
     });
 
-    for (const [name, file] of [
-      ['Character', 'player.glb'],
-      ['Enemies', 'enemy-type-1.glb'],
+    for (const [name, folder] of [
+      ['Character', 'player'],
+      ['Enemies', 'enemy-type-1'],
     ]) {
       const section = screen.getByRole('region', { name });
-      expect(within(section).getByText(/Drawn with your model/)).toHaveTextContent(file);
+      const note = within(section).getByText(/Drawn with your model/);
+      // Where the model is, and where its animations in files of their own go.
+      expect(note).toHaveTextContent(`characters/${folder}/model.glb`);
+      expect(note).toHaveTextContent(`characters/${folder}/animations/`);
       // And shown, by the 3D preview (its own tests: ModelPreview.test.tsx).
       expect(within(section).getByText('Loading the model…')).toBeInTheDocument();
     }
@@ -169,7 +172,7 @@ describe('EditorSidebar', () => {
     await pickType(user, 'Type 2');
     expect(
       within(screen.getByRole('region', { name: 'Enemies' })).getByText(/Drawn with your model/),
-    ).toHaveTextContent('enemy-type-2.glb');
+    ).toHaveTextContent('enemy-type-2/model.glb');
   });
 
   it('reports a change as the slider moves', async () => {

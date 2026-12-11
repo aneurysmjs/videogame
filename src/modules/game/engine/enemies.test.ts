@@ -2,13 +2,18 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { createEnemyView } from '@/modules/game/engine/enemies';
 import { sliceSolid } from '@/modules/game/engine/fragments';
+import { createWeapon, WEAPON_DESIGNS } from '@/modules/game/engine/weapon';
 import {
+  chestOf,
   createEnemies,
   createEnemyWorld,
   ENEMY_TUNING,
+  ENEMY_TYPES,
   type Enemy,
   everyType,
 } from '@/modules/game/lib/enemies';
+import type { Vec3 } from '@/modules/game/lib/level';
+import { aimWeapon, HOLDS, muzzleOf } from '@/modules/game/lib/weapon';
 
 /** A box 1.6 tall, skinned to one bone, with a walk and a death: a stand-in for the .glb. */
 function boxModel() {
@@ -55,24 +60,34 @@ vi.mock('@/modules/game/engine/character', async (importOriginal) => ({
   loadModel: () => Promise.resolve(boxModel()),
 }));
 
-const MODEL = { url: '/enemy-type-1.glb' };
+const MODEL = { url: '/enemy-type-1.glb', animations: {} };
 const camera = new THREE.PerspectiveCamera();
 
 function draw(
   view: ReturnType<typeof createEnemyView>,
   enemies: Enemy[],
-  tuning = everyType(ENEMY_TUNING),
+  { player = null, frames = 1 }: { player?: Vec3 | null; frames?: number } = {},
 ) {
-  view.sync({
-    previous: enemies,
-    current: enemies,
-    alpha: 1,
-    step: 1 / 60,
-    frameTime: 1 / 60,
-    camera,
-    tuning,
-  });
+  for (let frame = 0; frame < frames; frame++) {
+    view.sync({
+      previous: enemies,
+      current: enemies,
+      alpha: 1,
+      step: 1 / 60,
+      frameTime: 1 / 60,
+      camera,
+      tuning: everyType(ENEMY_TUNING),
+      player,
+    });
+  }
 }
+
+/** How many parts a weapon is drawn with: cut with whoever carries it. */
+const WEAPON_PARTS = (() => {
+  const weapon = createWeapon(WEAPON_DESIGNS.enemyType1, HOLDS.enemyType1.length);
+  weapon.dispose();
+  return weapon.meshes.length;
+})();
 
 /** An enemy of the first type, standing at (2, 0, 3). */
 function oneEnemy(): Enemy {
@@ -103,10 +118,95 @@ describe('createEnemyView', () => {
     const enemy = oneEnemy();
     draw(view, [enemy]);
 
+    // Body, head and eye, and the weapon it carries.
     const solid = view.solid(enemy);
-    expect(solid?.parts).toHaveLength(3);
+    expect(solid?.parts).toHaveLength(3 + WEAPON_PARTS);
     expect(solid?.bounds).toBeUndefined();
     expect(modelMeshes(scene)).toHaveLength(0);
+    view.dispose();
+  });
+
+  it('has the muzzle of the weapon it draws where the rules have its bolt leave from', () => {
+    const scene = new THREE.Scene();
+    const view = createEnemyView(scene, {});
+    const player = { x: 11, y: 0, z: 4 };
+
+    for (const type of ENEMY_TYPES) {
+      // Winding up at a player in front of it (it walks toward +x).
+      const enemy: Enemy = { ...oneEnemy(), type, mood: 'chase', windup: 0.1, lastSeen: player };
+      draw(view, [enemy], { player, frames: 90 });
+      const hold = HOLDS[type];
+      const rules = muzzleOf(
+        aimWeapon({
+          feet: enemy.position,
+          facing: enemy.facing,
+          target: chestOf(player),
+          hold,
+        }),
+        hold,
+      );
+      const drawn = view.muzzle(enemy.id);
+
+      expect(drawn?.x).toBeCloseTo(rules.x, 3);
+      expect(drawn?.y).toBeCloseTo(rules.y, 3);
+      expect(drawn?.z).toBeCloseTo(rules.z, 3);
+    }
+    expect(view.muzzle(7)).toBeNull();
+    view.dispose();
+  });
+
+  it('carries its weapon lowered on patrol, readier searching, and up in a fight', () => {
+    const scene = new THREE.Scene();
+    const view = createEnemyView(scene, {});
+    const seen = { x: 11, y: 0, z: 3 };
+    const muzzleAs = (enemy: Enemy) => {
+      draw(view, [enemy], { frames: 240 });
+      return view.muzzle(enemy.id)?.y ?? 0;
+    };
+
+    const patrolling = muzzleAs(oneEnemy());
+    const searching = muzzleAs({ ...oneEnemy(), mood: 'search', lastSeen: seen });
+    const fighting = muzzleAs({ ...oneEnemy(), mood: 'chase', lastSeen: seen });
+    expect(patrolling).toBeLessThan(searching - 0.1);
+    expect(searching).toBeLessThan(fighting - 0.05);
+
+    // What it is after is behind it: it does not aim through itself, but keeps the weapon ready.
+    const behind = muzzleAs({ ...oneEnemy(), mood: 'chase', lastSeen: { x: -9, y: 0, z: 3 } });
+    expect(behind).toBeCloseTo(searching, 2);
+    view.dispose();
+  });
+
+  it('flashes at the muzzle of the one that fired, and of no other', () => {
+    const scene = new THREE.Scene();
+    const view = createEnemyView(scene, {});
+    const enemies = [oneEnemy(), { ...oneEnemy(), id: 1, position: { x: 2, y: 0, z: 8 } }];
+    draw(view, enemies);
+    const flashes = () => {
+      const shown: THREE.Vector3[] = [];
+      scene.traverse((object) => {
+        if (
+          object instanceof THREE.Mesh &&
+          object.material.blending === THREE.AdditiveBlending &&
+          object.parent?.visible
+        ) {
+          shown.push(object.parent.getWorldPosition(new THREE.Vector3()));
+        }
+      });
+      return shown;
+    };
+    expect(flashes()).toHaveLength(0);
+
+    view.fire(1);
+    view.fire(7);
+    draw(view, enemies);
+
+    const muzzle = view.muzzle(1);
+    expect(flashes().length).toBeGreaterThan(0);
+    for (const flash of flashes()) {
+      expect(flash.distanceTo(new THREE.Vector3(muzzle?.x, muzzle?.y, muzzle?.z))).toBeLessThan(
+        0.05,
+      );
+    }
     view.dispose();
   });
 
@@ -210,8 +310,10 @@ describe('createEnemyView', () => {
     });
 
     expect(view.solid(soldier)?.bounds).toBeDefined();
-    // The robot: body, head and eye, and no box to check first.
-    expect(view.solid(runner)?.parts).toHaveLength(3);
+    // The model and the weapon in its hands; the robot (body, head and eye) and its own, with
+    // no box to check first.
+    expect(view.solid(soldier)?.parts).toHaveLength(1 + WEAPON_PARTS);
+    expect(view.solid(runner)?.parts).toHaveLength(3 + WEAPON_PARTS);
     expect(view.solid(runner)?.bounds).toBeUndefined();
     view.dispose();
   });
@@ -227,7 +329,7 @@ describe('createEnemyView', () => {
 
     draw(view, [{ ...enemy, type: 'enemyType2', lives: 1, age: 0 }]);
     expect(modelMeshes(scene)).toHaveLength(0);
-    expect(view.solid(enemy)?.parts).toHaveLength(3);
+    expect(view.solid(enemy)?.parts).toHaveLength(3 + WEAPON_PARTS);
 
     draw(view, [{ ...enemy, lives: 2 }]);
     expect(modelMeshes(scene)).toHaveLength(1);

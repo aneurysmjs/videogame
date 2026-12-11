@@ -26,7 +26,7 @@ vi.mock('@/modules/game/engine/modelPreview', () => ({
   },
 }));
 
-const model = { url: '/player.glb' };
+const model = { url: '/player.glb', animations: {} };
 
 /** Render the preview and wait for the engine to have been started. */
 async function renderPreview(turn = 0) {

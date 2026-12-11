@@ -18,6 +18,7 @@ import {
   wayInShadow,
 } from '@/modules/game/lib/tactics';
 import { VITALS } from '@/modules/game/lib/vitals';
+import { aimWeapon, HOLDS, muzzleOf } from '@/modules/game/lib/weapon';
 
 /**
  * Enemies as plain data plus pure functions. No three.js: the engine steps them at the fixed
@@ -164,9 +165,13 @@ export interface Noise {
   at: Vec3;
 }
 
-/** A bolt an enemy fires, and the kind of enemy that fired it: its speed and damage are that type's. */
+/**
+ * A bolt an enemy fires, the kind of enemy that fired it (its speed and damage are that type's)
+ * and which one it was (its weapon is the one that flashes).
+ */
 export interface EnemyShot extends Shot {
   type: EnemyType;
+  by: number;
 }
 
 /**
@@ -384,7 +389,7 @@ export const ENEMY = {
   zeroIn: [0.5, 0.8],
   /** How far a bolt that misses flies before it is gone: across most of the map. */
   boltReach: 54,
-  /** Its eye and muzzle, above its feet. */
+  /** Its eye, above its feet. Its weapon is held as high (`HOLDS`, `lib/weapon.ts`). */
   eyeHeight: 1.2,
   /** Seconds between working out its path again while chasing or searching. */
   repathInterval: 0.5,
@@ -1346,18 +1351,22 @@ function think(
   const eye = eyeOf(next.position);
   const chest = chestOf(player.position);
   const inRange = flatDistance(next.position, player.position) <= ENEMY.attackRange;
+  // The muzzle of its weapon, held where its type holds it and pointed at the player: where the
+  // bolt leaves from. Its eye seeing the player is not enough to shoot: the weapon, held on its
+  // right, may still be behind the corner it is looking round.
+  const hold = HOLDS[next.type];
+  const origin = muzzleOf(
+    aimWeapon({ feet: next.position, facing: next.facing, target: chest, hold }),
+    hold,
+  );
+  const lineOfFire = sees && clearLine(origin, chest, level.blocks);
 
   if (windup !== null) {
     windup += dt;
 
-    if (!sees) {
+    if (!lineOfFire) {
       windup = null;
     } else if (windup >= tuning.windup) {
-      const origin = {
-        x: eye.x + Math.sin(next.facing) * 0.45,
-        y: eye.y,
-        z: eye.z + Math.cos(next.facing) * 0.45,
-      };
       // Where the player will be when the bolt gets there, unless a block is on the way to it.
       const ahead = leadAim({
         origin,
@@ -1370,6 +1379,7 @@ function think(
         origin,
         target: clearLine(origin, ahead, level.blocks) ? ahead : chest,
         type: next.type,
+        by: next.id,
       };
       windup = null;
       cooldown = fireIntervalOf(enemy.id, tuning);
@@ -1378,7 +1388,7 @@ function think(
     }
   } else if (
     next.mood === 'chase' &&
-    sees &&
+    lineOfFire &&
     inRange &&
     cooldown === 0 &&
     !someoneElseShooting(enemies, index, world.tuning) &&

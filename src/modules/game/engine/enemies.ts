@@ -9,9 +9,12 @@ import {
   loadModel,
 } from '@/modules/game/engine/character';
 import type { Sliceable, SolidPart } from '@/modules/game/engine/fragments';
+import { type Armament, closeHands, createArmament } from '@/modules/game/engine/hold';
 import { createPosedMesh, type PosedMesh } from '@/modules/game/engine/pose';
+import { WEAPON_DESIGNS } from '@/modules/game/engine/weapon';
 import type { EnemyModels } from '@/modules/game/infra/characterModels';
 import {
+  chestOf,
   ENEMY,
   ENEMY_TYPES,
   type Enemy,
@@ -19,6 +22,8 @@ import {
   type EnemyTunings,
   type EnemyType,
 } from '@/modules/game/lib/enemies';
+import type { Vec3 } from '@/modules/game/lib/level';
+import { enemyStance, WEAPON } from '@/modules/game/lib/weapon';
 
 export interface EnemyView {
   /**
@@ -30,7 +35,8 @@ export interface EnemyView {
    * Draw the enemies between the last two physics steps (`alpha` 0 = `previous`, 1 = `current`,
    * which are `step` seconds apart), with health bars turned to face `camera`. `frameTime` eases
    * their turning and plays their animations; `tuning` says, for each type, how long a wind-up
-   * lasts, what full health is and how its model is drawn and walks.
+   * lasts, what full health is and how its model is drawn and walks. `player` is where the
+   * player stands (`null` when down): what a weapon winding up is pointed at.
    */
   sync(frame: {
     previous: readonly Enemy[];
@@ -40,7 +46,12 @@ export interface EnemyView {
     frameTime: number;
     camera: THREE.Camera;
     tuning: EnemyTunings;
+    player?: Vec3 | null;
   }): void;
+  /** Enemy `id` has just fired: its muzzle flashes. */
+  fire(id: number): void;
+  /** Where enemy `id`'s muzzle is drawn, in the scene; `null` for one not drawn yet. */
+  muzzle(id: number): Vec3 | null;
   dispose(): void;
 }
 
@@ -99,6 +110,10 @@ interface EnemyMesh {
   root: THREE.Group;
   /** Its own materials, because each enemy flashes and fades on its own. */
   materials: THREE.MeshStandardMaterial[];
+  /** What else of it fades with it: the parts of its weapon that glow. */
+  glowing: THREE.Material[];
+  /** Its weapon, and its arms on it. */
+  armament: Armament;
   /** What casts its shadow while it stands. */
   casters: THREE.Mesh[];
   /** What shows its mood and flares on a wind-up: a robot's eye, a light over a model's head. */
@@ -153,6 +168,21 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
     ]),
   ) as Record<EnemyType, { body: THREE.MeshStandardMaterial; head: THREE.MeshStandardMaterial }>;
 
+  /** What the pieces of a cut-up weapon are drawn with, by type: its body, and what glows on it. */
+  const weaponWrecks = Object.fromEntries(
+    ENEMY_TYPES.map((type) => [
+      type,
+      {
+        body: new THREE.MeshStandardMaterial({
+          color: WEAPON_DESIGNS[type].body,
+          roughness: 0.45,
+          metalness: 0.55,
+        }),
+        glow: new THREE.MeshBasicMaterial({ color: WEAPON_DESIGNS[type].accent }),
+      },
+    ]),
+  ) as Record<EnemyType, { body: THREE.MeshStandardMaterial; glow: THREE.MeshBasicMaterial }>;
+
   const meshes = new Map<number, EnemyMesh>();
   const loaded = new Map<EnemyType, LoadedModel>();
   let disposed = false;
@@ -172,6 +202,7 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
         }
 
         const fitted = fitModel(gltf);
+        closeHands(fitted.body, fitted.arms);
         const wrecks = new Map<THREE.Material, THREE.Material>();
         fitted.scene.traverse((object) => {
           if (object instanceof THREE.Mesh) {
@@ -196,6 +227,41 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
         console.error(`The enemy model (${model.url}) did not load; drawing robots for it.`);
         console.error(error);
       });
+  }
+
+  /**
+   * Arm what is drawn under `root` as an enemy of `type`: its weapon fades, flashes, casts its
+   * shadow and is cut with the rest of it.
+   */
+  function arm(
+    type: EnemyType,
+    {
+      root,
+      body = null,
+      model = null,
+    }: { root: THREE.Group; body?: THREE.Object3D | null; model?: FittedModel | null },
+  ): Pick<EnemyMesh, 'armament' | 'glowing'> & {
+    materials: THREE.MeshStandardMaterial[];
+    casters: THREE.Mesh[];
+    parts: SolidPart[];
+  } {
+    const armament = createArmament({ root, wielder: type, body, arms: model?.arms });
+    const solid = (material: THREE.Material | THREE.Material[]) =>
+      material instanceof THREE.MeshStandardMaterial;
+
+    return {
+      armament,
+      materials: armament.materials.filter(
+        (material): material is THREE.MeshStandardMaterial =>
+          material instanceof THREE.MeshStandardMaterial,
+      ),
+      glowing: armament.materials.filter((material) => !solid(material)),
+      casters: armament.meshes,
+      parts: armament.meshes.map((mesh) => ({
+        mesh,
+        surface: solid(mesh.material) ? weaponWrecks[type].body : weaponWrecks[type].glow,
+      })),
+    };
   }
 
   function createBar(): Pick<EnemyMesh, 'bar' | 'fill'> {
@@ -238,17 +304,21 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
       mesh.receiveShadow = true;
     }
     root.add(body, head, eye);
+    const armed = arm(type, { root });
 
     return {
       type,
       root,
-      materials: [bodyMaterial, headMaterial],
-      casters: [body, head],
+      materials: [bodyMaterial, headMaterial, ...armed.materials],
+      glowing: armed.glowing,
+      armament: armed.armament,
+      casters: [body, head, ...armed.casters],
       signal: eye,
       parts: [
         { mesh: body, surface: robotWrecks[type].body },
         { mesh: head, surface: robotWrecks[type].head },
         { mesh: eye, surface: wreckEye },
+        ...armed.parts,
       ],
       figure: null,
       ...createBar(),
@@ -299,14 +369,17 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
       new THREE.MeshBasicMaterial({ color: EYE_COLORS.patrol }),
     );
     root.add(body, signal);
+    const armed = arm(type, { root, body, model: fitted });
 
     return {
       type,
       root,
-      materials,
-      casters,
+      materials: [...materials, ...armed.materials],
+      glowing: armed.glowing,
+      armament: armed.armament,
+      casters: [...casters, ...armed.casters],
       signal,
-      parts,
+      parts: [...parts, ...armed.parts],
       figure: {
         body,
         animator: createAnimator(fitted, body),
@@ -341,6 +414,7 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
     for (const material of [...mesh.materials, mesh.signal.material]) {
       material.dispose();
     }
+    mesh.armament.dispose();
     if (mesh.figure) {
       mesh.figure.animator.dispose();
       for (const pose of mesh.figure.posed) {
@@ -360,6 +434,7 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
       frameTime,
       camera,
       tuning: tunings,
+      player,
     }: {
       from: Enemy;
       enemy: Enemy;
@@ -368,9 +443,10 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
       frameTime: number;
       camera: THREE.Camera;
       tuning: EnemyTunings;
+      player: Vec3 | null;
     },
   ) {
-    const { root, materials, casters, signal, figure, bar, fill } = mesh;
+    const { root, materials, glowing, casters, signal, figure, bar, fill } = mesh;
     const tuning = tunings[enemy.type];
     const up = enemy.downFor === null;
     // A respawn jumps: don't slide across the map from where it went down.
@@ -387,6 +463,8 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
       Math.cos(enemy.facing - root.rotation.y),
     );
     root.rotation.y += turn * (1 - Math.pow(1 - TURN_FOLLOW, frameTime));
+
+    const stance = enemyStance(enemy);
 
     if (figure) {
       figure.body.scale.setScalar(tuning.height / figure.size);
@@ -406,6 +484,8 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
         frameTime,
         // With no walk backward, backing off is the walk played backward: the walk's stride.
         tuning: { ...tuning, backStride: tuning.stride },
+        // In a fight it moves as the clips made with the weapon up have it, if its model has any.
+        aiming: stance === 'aimed',
       });
     }
 
@@ -426,10 +506,30 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
     // Cut up, its pieces are drawn in its place (`engine/fragments.ts`).
     root.visible = !enemy.sliced && opacity > 0;
 
+    // Its weapon, after the clips and once it stands where it is drawn: on the player while it
+    // winds up (it sees them), on where it believes they are while it fights, otherwise carried.
+    const known = enemy.windup !== null ? player : enemy.lastSeen;
+    const target = known && chestOf(known);
+    const round = target
+      ? root.worldToLocal(new THREE.Vector3(target.x, target.y, target.z))
+      : null;
+    // What is behind it or far off to one side is not aimed at: the weapon is kept ready.
+    const inFront = round !== null && Math.abs(Math.atan2(round.x, round.z)) <= WEAPON.aimTurn;
+    mesh.armament.sync({
+      stance: stance === 'aimed' && !inFront ? 'ready' : stance,
+      target,
+      alive: up,
+      frameTime,
+    });
+
     // A hit flashes it white for a moment.
     const flash = enemy.hurt / ENEMY.hurtFlash;
     for (const material of materials) {
       material.emissive.setScalar(flash * 0.8);
+      material.opacity = opacity;
+      material.depthWrite = opacity === 1;
+    }
+    for (const material of glowing) {
       material.opacity = opacity;
       material.depthWrite = opacity === 1;
     }
@@ -500,7 +600,7 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
       };
     },
 
-    sync({ previous, current, alpha, step, frameTime, camera, tuning }) {
+    sync({ previous, current, alpha, step, frameTime, camera, tuning, player = null }) {
       for (const enemy of current) {
         let mesh = meshes.get(enemy.id);
 
@@ -515,8 +615,16 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
         }
 
         const from = previous.find((p) => p.id === enemy.id) ?? enemy;
-        draw(mesh, { from, enemy, alpha, step, frameTime, camera, tuning });
+        draw(mesh, { from, enemy, alpha, step, frameTime, camera, tuning, player });
       }
+    },
+
+    fire(id) {
+      meshes.get(id)?.armament.fire();
+    },
+
+    muzzle(id) {
+      return meshes.get(id)?.armament.muzzle() ?? null;
     },
 
     dispose() {
@@ -543,7 +651,8 @@ export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels>
         geometry.dispose();
       }
       const robots = Object.values(robotWrecks).flatMap(({ body, head }) => [body, head]);
-      for (const material of [barMaterial, fillMaterial, wreckEye, ...robots]) {
+      const weapons = Object.values(weaponWrecks).flatMap(({ body, glow }) => [body, glow]);
+      for (const material of [barMaterial, fillMaterial, wreckEye, ...robots, ...weapons]) {
         material.dispose();
       }
     },

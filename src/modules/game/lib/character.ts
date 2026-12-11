@@ -52,6 +52,14 @@ export const GAIT = {
 /** How she moves over the ground, each with a clip of its own. */
 export type Movement = 'walk' | 'run' | 'back';
 
+/** What plays on the ground, one at a time: a way of moving, or standing. */
+export type GroundPart = Movement | 'idle';
+export const GROUND_PARTS: readonly GroundPart[] = ['idle', 'walk', 'run', 'back'];
+
+/** Every part a model's clips play: on the ground, in the air, going down. */
+export type ClipPart = GroundPart | 'jump' | 'death';
+export const CLIP_PARTS: readonly ClipPart[] = [...GROUND_PARTS, 'jump', 'death'];
+
 /**
  * What the model should be doing. `moving`: how she moves over the ground (`null` standing), and
  * `rate` the playing rate of that clip (1 is as recorded, 0 holds still). In the air, `air` says
@@ -254,6 +262,141 @@ export function pickClip(names: readonly string[], patterns: readonly RegExp[]):
   }
 
   return null;
+}
+
+/**
+ * How each part's clip is recognised by name, best first: a file of many clips (a Meshy "All
+ * Added" download has Walking, Running, Groovy_Walk, Walk_Backward…) gives the plainest name the
+ * part.
+ */
+const CLIP_NAMES: Record<ClipPart, readonly RegExp[]> = {
+  walk: [/^walk(ing)?$/i, /^(?!.*back).*walk/i],
+  run: [/^run(ning)?$/i, /run|jog|sprint/i],
+  back: [/^walk_?backwards?$/i, /walk.*back|back.*walk/i],
+  idle: [/^idle$/i, /idle/i, /breath/i],
+  jump: [/^jump(ing)?$/i, /jump|leap/i],
+  death: [/^dead$/i, /^death$/i, /dead|death|dying/i],
+};
+
+/**
+ * A clip made with the weapon up says so in its name, as a word of its own: `Run_and_Shoot`,
+ * `Walk_Backward_While_Shooting_inplace`.
+ */
+const WEAPON_UP = /(^|[^a-z])(shoot(ing)?|aim(ing)?|fir(e|ing)|gun|rifle)([^a-z]|$)/i;
+
+/**
+ * A character's clips, each under what it was made for: a part, with the weapon down (`down`) or,
+ * on the ground, with it up (`up`).
+ */
+export interface ClipSlots<Clip> {
+  down: Partial<Record<ClipPart, Clip>>;
+  up: Partial<Record<GroundPart, Clip>>;
+}
+
+/**
+ * Sort a model's own clips by their names. A part takes the plainest name among the clips made
+ * with the weapon down (`Running` for the run, not `Run_and_Shoot`), and on the ground again
+ * among those made with it up. A jump or a death made weapon up will do when there is no other.
+ */
+export function sortClips<Clip extends { name: string }>(clips: readonly Clip[]): ClipSlots<Clip> {
+  const up = clips.filter((clip) => WEAPON_UP.test(clip.name));
+  const down = clips.filter((clip) => !WEAPON_UP.test(clip.name));
+  const among = (candidates: readonly Clip[], part: ClipPart): Clip | undefined => {
+    const found = pickClip(
+      candidates.map((clip) => clip.name),
+      CLIP_NAMES[part],
+    );
+
+    return found === null ? undefined : candidates[found];
+  };
+  /** Only the parts there is a clip for. */
+  const found = <Part extends ClipPart>(
+    parts: readonly Part[],
+    clipFor: (part: Part) => Clip | undefined,
+  ) =>
+    Object.fromEntries(
+      parts.flatMap((part) => {
+        const clip = clipFor(part);
+
+        return clip === undefined ? [] : [[part, clip]];
+      }),
+    ) as Partial<Record<Part, Clip>>;
+
+  return {
+    down: {
+      ...found(GROUND_PARTS, (part) => among(down, part)),
+      ...found(['jump', 'death'], (part) => among(down, part) ?? among(up, part)),
+    },
+    up: found(GROUND_PARTS, (part) => among(up, part)),
+  };
+}
+
+/** What marks a clip in a file of its own as made with the weapon up: `aim-run.glb`. */
+const AIM_PREFIX = 'aim-';
+
+/**
+ * The names a clip in a file of its own can have, without the `.glb`: the file's name says what
+ * its clip is for. Each part (`run`), and each part on the ground again with the weapon up
+ * (`aim-run`).
+ */
+export const CLIP_FILES: readonly string[] = [
+  ...CLIP_PARTS,
+  ...GROUND_PARTS.map((part) => `${AIM_PREFIX}${part}`),
+];
+
+/** What the clip in a file called `name` is for, or `null` for a name the game plays nothing by. */
+export function clipFileUse(name: string): { part: ClipPart; up: boolean } | null {
+  const lower = name.toLowerCase();
+  const up = lower.startsWith(AIM_PREFIX);
+  const part = (up ? lower.slice(AIM_PREFIX.length) : lower) as ClipPart;
+  const parts: readonly ClipPart[] = up ? GROUND_PARTS : CLIP_PARTS;
+
+  return parts.includes(part) ? { part, up } : null;
+}
+
+/** Sort clips that came in files of their own (file name → clip) by what each file's name says. */
+export function slotClips<Clip>(files: Readonly<Record<string, Clip>>): ClipSlots<Clip> {
+  const slots: ClipSlots<Clip> = { down: {}, up: {} };
+
+  for (const [name, clip] of Object.entries(files)) {
+    const use = clipFileUse(name);
+
+    if (use?.up) {
+      slots.up[use.part as GroundPart] = clip;
+    } else if (use) {
+      slots.down[use.part] = clip;
+    }
+  }
+
+  return slots;
+}
+
+/** Which clip plays what. */
+export interface Casting<Clip> {
+  /** The clip for each part, `null` for one the character has none for. */
+  parts: Record<ClipPart, Clip | null>;
+  /**
+   * On the ground with the weapon up: the clip made for that, where the character has one beside
+   * the part's own. `null`: the part's own clip plays, weapon up or not.
+   */
+  aimed: Record<GroundPart, Clip | null>;
+}
+
+/**
+ * Give each part its clip. A part takes the clip made with the weapon down when there is one, and
+ * the one made with it up otherwise (a walk backward made shooting is still a walk backward);
+ * where there are both, the second plays while the weapon is up.
+ */
+export function castClips<Clip>({ down, up }: ClipSlots<Clip>): Casting<Clip> {
+  const raised: Partial<Record<ClipPart, Clip>> = up;
+  const parts = Object.fromEntries(
+    CLIP_PARTS.map((part) => [part, down[part] ?? raised[part] ?? null]),
+  ) as Casting<Clip>['parts'];
+  const aimed = Object.fromEntries(
+    GROUND_PARTS.map((part) => [part, down[part] === undefined ? null : (up[part] ?? null)]),
+  ) as Casting<Clip>['aimed'];
+
+  return { parts, aimed };
 }
 
 /**

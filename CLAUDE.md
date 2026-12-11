@@ -22,6 +22,9 @@ This project uses **pnpm** (pinned via `packageManager` in package.json).
   - single run (CI-style): `pnpm test:unit run`
   - single file: `pnpm test:unit run src/path/to/file.test.tsx`
   - by test name: `pnpm test:unit run -t "test name"`
+- `pnpm characters` — make the characters' files small enough to ship
+  (`scripts/pack-characters.mjs`): run it after adding a model or an animation from Meshy (see
+  "The character's model"). A test fails while an animation's file still has a mesh in it.
 - `pnpm typecheck` — `tsc --noEmit`. **`vite build` transpiles but does not type-check**, so this is
   the only thing that catches type errors. Keep it green and gate CI on it.
 
@@ -160,6 +163,9 @@ src/modules/game/
     ray.ts      # ray vs box (slab test) and clear lines of sight, shared by camera collision,
                 #   shooting, enemies and drones
     shooting.ts # aim, projectiles in flight (stepFlight, launch) and the player's weapon
+    weapon.ts   # the weapon each character holds: where (HOLDS), how it is aimed and carried
+                #   (aimWeapon, holdWeapon), and its muzzle (muzzleOf), where every shot leaves
+    arm.ts      # an arm as two bones: where the elbow goes for a hand to be somewhere (bendArm)
     laser.ts    # the laser: on/off, the beam (castBeam, sweepBeams), and the cut a stroke of
                 #   the beam across a solid makes (traceStroke)
     fragments.ts # rigid bodies for the pieces of what was cut: stepFragments, bodiesAfterCut
@@ -189,6 +195,10 @@ src/modules/game/
     character.ts   # createCharacterView: the player's model (a .glb) and its walk/idle, or the
                    #   capsule stand-in; fitModel sizes and places a loaded model; createAnimator
                    #   plays its clips (on the player, or on each enemy's cloneBody)
+    weapon.ts      # createWeapon: a weapon drawn from boxes and a barrel (WEAPON_DESIGNS);
+                   #   createMuzzleFlash
+    hold.ts        # createArmament: a character's weapon and its arms on it (findArms, the bones
+                   #   bent each frame after the clips); closeHands: the fingers, closed at load
     pose.ts        # createPosedMesh: a skinned mesh as a plain one, in the pose it is drawn in
     modelPreview.ts # createModelPreview: the model on its own, turning, for the editor
     input.ts       # createKeyboardInput: DOM key events → lib/keyboard
@@ -205,12 +215,13 @@ src/modules/game/
   assets/
     sounds/        # the recordings (.wav, .mp3), with a README saying where each came from, and
                    #   the laser's sounds, made by scripts/make-laser-sounds.mjs
-    characters/    # player.glb (the main character), enemy-type-1.glb and enemy-type-2.glb (the
-                   #   two types of enemy), from Meshy.ai, each with all its clips; README: how
-                   #   to export
+    characters/    # a folder a character (player/, enemy-type-1/, enemy-type-2/), from
+                   #   Meshy.ai: model.glb (the rigged mesh, with or without clips) and
+                   #   animations/<part>.glb (a clip a file, named for what it plays); README:
+                   #   how to export
   infra/
-    characterModels.ts # PLAYER_MODEL, ENEMY_MODELS (one per type): find the characters' .glb
-                   #   files (a glob, so none is fine)
+    characterModels.ts # PLAYER_MODEL, ENEMY_MODELS (one per type): find each character's
+                   #   model.glb and its animations/ (a glob, so none is fine)
     soundFiles.ts  # SOUND_FILES: every recording in assets/sounds/ by file name (a glob)
     tuning.schema.ts # zod schema for a Tuning, built from the slider table; parseSavedTuning
     tuning.storage.ts # loadTuning / saveTuning: the editor's settings in localStorage
@@ -286,7 +297,7 @@ src/modules/game/
 - **Shooting** (`lib/shooting.ts`): the left button is a trigger (`held` + a `pressed` edge,
   `lib/mouse.ts`), read once per physics step. Shots aim where the cursor points: a camera ray
   through the cursor finds the first block or the floor beyond the character (`aimPoint`), and the
-  projectile leaves the chest (`muzzleFor`) toward that point. Holding fires every
+  projectile leaves the muzzle of her weapon (`muzzleFor`, see Weapons) toward that point. Holding fires every
   `fireInterval`; a click during the cooldown is kept (`pending`) so a quick tap is never lost.
   Projectiles are swept along their whole step against blocks and the floor (they are far too
   fast for the player's no-sweep collision) and leave a short-lived impact. Firing turns the
@@ -323,6 +334,11 @@ src/modules/game/
     in**: the first bolts at a player just spotted get only part of it (`ENEMY.zeroIn`), so
     there are a few seconds to react, and breaking out of sight buys them again. The dodge is
     to change direction once the bolt has left.
+  - **A bolt leaves the muzzle of their weapon, and the weapon needs the line** (`lineOfFire`
+    in `lib/enemies.ts`): the origin is `muzzleOf(aimWeapon(…))` for the enemy's type, held on
+    its right. Seeing the player is not enough to wind up: the eye comes round a corner before
+    the weapon does, and a bolt sent then went into the wall (some 3 in 100 did). So it winds
+    up only with a clear line from the muzzle, and gives up a wind-up that loses it.
   - **They keep track round a corner**: for `intuition` seconds after losing sight, an enemy
     still knows where the player is (`notice`), so it comes round a block the right way and
     its place to shoot from follows. It cannot wind up without seeing them. Then it searches.
@@ -415,11 +431,13 @@ src/modules/game/
       page can pass one) and each game has another line-up. A new `share` shows at the next
       respawns; nobody already up changes type.
     - **Bolts belong to their shooter's type**: `stepEnemies` returns `EnemyShot`s (a `Shot`
-      with its `type`), and `createGame` keeps one `Flight` per type, each with that type's
+      with its `type`, and `by`: the id of who fired, for the flash at its muzzle), and
+      `createGame` keeps one `Flight` per type, each with that type's
       speed, lifetime, damage and look (`BOLTS`: the runner's are thinner and pink).
     - **To add a type**: a name in `ENEMY_TYPES`, its defaults in `ENEMY_TUNINGS`, a
-      `enemy-type-<n>.glb` (found by its number, `ENEMY_MODEL_NAMES`), a robot colour
-      (`ROBOT_COLORS`) and a bolt style (`BOLTS`); TypeScript points at each of these that
+      `enemy-type-<n>/model.glb` (found by its number, `ENEMY_MODEL_NAMES`), a robot colour
+      (`ROBOT_COLORS`), a bolt style (`BOLTS`), and its weapon: how it is held (`HOLDS`) and
+      how it looks (`WEAPON_DESIGNS`); TypeScript points at each of these that
       is missing, and its default sounds in `ENEMY_SOUNDS` (`lib/enemySounds.ts`; none is
       fine). The schema, the saved settings and the editor need nothing: they go through
       `ENEMY_TYPES`.
@@ -443,7 +461,9 @@ src/modules/game/
     cursor lands on the very surface under it, `aimLaser`) and for where the beam touches
     (`meetBeam`, whose ray starts behind the muzzle so a robot right against it is met from
     outside). The Raycaster only finds points; it cuts nothing. `sync` draws the beam: a white
-    core in a glow, a flare at each end, sparks and a light where it lands. The light stays in
+    core in a glow, a flare at each end, sparks and a light where it lands. It is drawn from
+    the muzzle as it is drawn this frame (`CharacterView.muzzle()`), so it never leaves the
+    weapon while the weapon comes up. The light stays in
     the scene at intensity 0 while the beam is off: adding or removing a light recompiles every
     material.
   - **The slicer** (`engine/geometrySlicer.ts`): `sliceGeometry(geometry, plane)` splits every
@@ -574,22 +594,53 @@ src/modules/game/
     replace them with a clip taken from a film or a game, whatever license the upload claims.
   - There is no mute or volume control yet (`SOUND.master` is the overall level).
 - **The character's model** (`engine/character.ts`, files in `assets/characters/`): the player
-  is drawn with `player.glb` when there is one (a rigged model, as Meshy.ai exports it), and as
-  the capsule while it loads, without one, or if it fails to load (reported in the console).
-  - **Found, not imported**: `infra/characterModels.ts` globs `*.glb` and finds each character
-    by name (`findCharacterModel(files, 'player')`), so the game builds and runs with no model,
-    and anyone without the file plays as the capsule. `createGame` takes `playerModel` and
+  is drawn with `player/model.glb` when there is one (a rigged model, as Meshy.ai exports it),
+  and as the capsule while it loads, without one, or if it fails to load (reported in the
+  console).
+  - **A folder a character**: `<name>/model.glb` is the rigged mesh (with clips in it or
+    none), and `<name>/animations/<file>.glb` are its animations in files of their own, one
+    clip each. **The file's name says what its clip plays** (`CLIP_FILES`, `clipFileUse` in
+    `lib/character.ts`): a part (`idle`, `walk`, `run`, `back`, `jump`, `death`), or a part on
+    the ground with the weapon up (`aim-idle`, `aim-walk`, `aim-run`, `aim-back`). Any other
+    name is not played, and never fetched by the game: only the editor's preview loads it.
+  - **Found, not imported**: `infra/characterModels.ts` globs those two patterns and finds
+    each character by its folder (`findCharacterModel(files, 'player')` → a `CharacterModel`:
+    `url`, and `animations`, file name → url), so the game builds and runs with no model, and
+    anyone without the file plays as the capsule. `createGame` takes `playerModel` and
     `enemyModels` (defaults `PLAYER_MODEL`, `ENEMY_MODELS`), so a test page can pass its own.
+  - **Loaded together** (`loadModel`): the model and the animation files the game plays, at
+    once; from an animation's file only the first clip is kept, called by the file's name,
+    and any mesh in it is thrown away. A file that fails to load, or has no animation, is
+    reported and done without: the model still shows. `loadModel(model, { everything: true })`
+    (the preview) loads every file, whatever its name.
+  - **Meshy puts the whole character in every animation it downloads** (about 15 MB), so
+    `pnpm characters` (`scripts/pack-characters.mjs`, with gltf-transform and sharp, dev
+    dependencies) rewrites each file in `animations/` down to its clip (tens of kB) and each
+    `model.glb`'s textures to WebP at 2K at most; a file already done is left alone. It never
+    quantizes: the laser cuts the enemies' meshes. `infra/characterModels.test.ts` reads the
+    files on disk and fails on an animation that still has a mesh or an image in it.
+  - **A clip from another export of the same character is fitted, never copied**
+    (`node scripts/take-animation.mjs <from.glb> <animation> <character> <file>`; with only the
+    file, it lists its animations). Meshy rigs every export a little differently (the player's
+    two: joints 2 to 5 cm apart, bones up to 13° apart), and a clip carries its skeleton's bone
+    lengths: copied, it squeezes the body and turns hands and feet. The script writes
+    `<character>/animations/<file>.glb` as Meshy itself fits one motion to two skeletons: every
+    bone turns as much as it did from rest, the hips travel as far, and each foot (found by
+    name) is put back where it was, the leg bent to reach. `player/animations/death.glb` is the
+    earlier player model's `Dead`, made that way (that model is at
+    `07f95f2:src/modules/game/assets/characters/player.glb`).
   - **Fitted on load** (`fitModel`): scaled to `CharacterTuning.height`, feet on the floor,
     centred over the collider, whatever units it came in; materials made `transparent` at once
     so fading never recompiles; skinned meshes never frustum-culled. The model only looks the
     part: the collider is still `PLAYER_SIZE`.
-  - **Clips by name** (`CLIP_NAMES`, `pickClip`): plainest name first, so in a Meshy "All
-    Added" file (Running, Walking, Groovy_Walk, Hip_Hop_Dance_3…) the walk is `Walking`; then
-    looser ones; the parts are walk, run, back (walk backward), idle, jump and death. A missing
-    one is covered: the walk plays a missing run, the run a missing walk, and a missing back is
-    the walk played backward (`reverseClip`). Every clip comes from the model's own file (Meshy's
-    "All Added" download): one file per animation would repeat the whole mesh in each.
+  - **Which clip plays what** (`lib/character.ts`, pure): the parts are walk, run, back (walk
+    backward), idle, jump and death. Every clip is put in a slot (`ClipSlots`: a part, with the
+    weapon down or up): the model's own clips by their names (`sortClips`: plainest name
+    first, so in a Meshy "All Added" file of Running, Walking, Groovy_Walk, Hip_Hop_Dance_3…
+    the walk is `Walking`; then looser ones), those in files of their own by the file's name
+    (`slotClips`). **A file wins over the model's clip for the same slot**, and `castClips`
+    then gives each part its clip. A missing one is covered: the walk plays a missing run, the
+    run a missing walk, and a missing back is the walk played backward (`reverseClip`).
   - **Clips that loop stay on the spot** (`inPlace` in `fitModel`, `stayInPlace` in
     `lib/character.ts`): the walk, run, walk backward and idle have whatever their hips travel
     from the first key to the last taken out evenly (a copy: clips are shared), so each ends
@@ -618,10 +669,20 @@ src/modules/game/
     render path on the frame time, so it stops while paused.
   - `CharacterView.dispose()` releases the model, its textures and skeletons; a model that
     finishes loading after the game was disposed is released at once.
+  - **Clips made with the weapon up play while it is** (`Casting.aimed`, `FittedModel.aimed`).
+    A file says so with `aim-` (`aim-run.glb`), a clip of the model in its name, as a word of
+    its own (shoot, shooting, aim, fire, gun, rifle: `Run_and_Shoot`). A part takes a plain
+    clip when there is one (`Running` is the run) and the weapon one otherwise (her only walk
+    backward is `Walk_Backward_While_Shooting_inplace`: it plays weapon up or not); where
+    there are both, the weapon one is that part's `aimed` clip, kept on the spot like the rest. The animator plays
+    it instead while `aiming` (`Animator.sync`): for the player while her weapon is up (firing,
+    and `WEAPON.aimHold` after), for an enemy in a fight (`enemyStance` is `aimed`). The arms
+    are still bent to the weapon after it: the clip gives the body its lean, not the muzzle
+    its place.
   - **Playing the clips is `createAnimator(model, body)`**, apart from the view, so the enemies
     play theirs the same way (below).
-- **The enemies' models** (`engine/enemies.ts`, `enemy-type-1.glb`, `enemy-type-2.glb`): one per
-  type, with the same rig and clip names as the player's, each loaded once by
+- **The enemies' models** (`engine/enemies.ts`, `enemy-type-1/`, `enemy-type-2/`): one per
+  type, with the same rig, clip names and folder as the player's, each loaded once by
   `createEnemyView` and fitted by `fitModel`; each enemy gets its type's `cloneBody` (its own
   bones and materials, shared geometry and textures) and its own `createAnimator`. Robots
   (built from primitives, in their type's `ROBOT_COLORS`) stand in while a type's model loads
@@ -636,6 +697,58 @@ src/modules/game/
     hidden and its pieces keep the model's textures (`wrecks`: opaque copies of its
     materials, as the enemy's own fade and flash).
   - What can be hit is still `ENEMY`'s box: `height` and `turn` only change the look.
+- **Weapons** (`lib/weapon.ts`, `lib/arm.ts`; `engine/weapon.ts`, `engine/hold.ts`): every
+  character holds one, and **every shot leaves its muzzle**. The rules and the drawing share one
+  definition of where that is, so a tracer starts at the weapon on screen.
+  - **A weapon is held at a place and turns about it** (`Hold`, one per `Wielder` in `HOLDS`:
+    the player and each type of enemy): its held end is `side` to the holder's right, `height`
+    up and `forward`, and it points from there at the target, `length` long. `aimWeapon` gives
+    that pose and `muzzleOf` its far end: the origin of the player's shots (`muzzleFor`, the
+    laser's beam too) and of the enemies' bolts. The player's comes round with her aim
+    (`swings`: she turns to face a shot over a few frames, the weapon is on it at once), an
+    enemy's stays on its right as it faces. Move a muzzle by changing its `HOLDS` row, nowhere
+    else. `level.test.ts` checks that barricades stay lower than every hold: something "low
+    enough to shoot over" must be.
+  - **Carried, ready or aimed** (`Stance`, `holdWeapon`): lowered across the body with nothing
+    going on, up while firing. The player's stays on what it was last fired at for
+    `WEAPON.aimHold`. An enemy's goes by its mood (`enemyStance`: patrol lowered, search
+    ready, chase aimed, at the player while it winds up, else at where it last knew them),
+    and what is behind it (beyond `WEAPON.aimTurn`) is not aimed at through its own body. It
+    comes up in `WEAPON.raise` and down in `WEAPON.lower`: this easing is drawing only, the
+    rules never wait for it.
+  - **Drawn from primitives** (`createWeapon`, `WEAPON_DESIGNS`): a stock, receiver, grip,
+    magazine, handguard and barrel, each a closed mesh (so the laser cuts it with its holder:
+    it is among the enemy's `Sliceable` parts), and a sight strip in the colour of its shots
+    (unlit, so it reads as glowing). Its barrel runs along +z from the held end, `Hold.length`
+    long. `createMuzzleFlash` is a flash at the muzzle for `WEAPON.flash` seconds on each shot
+    (`CharacterView.fire()`, `EnemyView.fire(id)` from the step): unlit and additive, never a
+    light, which would recompile every material.
+  - **The models hold it with their arms bent to it** (`createArmament`). The clips know
+    nothing of a weapon, so each frame, after the animator, the three bones of each arm are
+    turned again (`findArms` finds them by name at load: `…RightArm`, `…RightForeArm`,
+    `…RightHand`, as Mixamo and Meshy.ai name them): `bendArm` (pure) says where the elbow
+    goes for the wrist to be where the grip is, the right hand on the grip and the left under
+    the handguard. **The weapon is then placed from the right hand**, wherever it got to, so
+    it is in the hand even out of reach, and stays in it when the arms are let go: going down
+    releases them to the death clip (`alive: false`, over `WEAPON.release`).
+  - **The fingers are closed in the mesh, at load** (`closeHands`). The
+    models have a hand bone and no finger bones, and their hands are modelled open: nothing
+    could curl them while the game runs. So the vertices that go with a hand bone, past the
+    knuckles, are turned joint by joint toward the palm (`FINGERS`), into a hook that goes
+    round a grip. Once per loaded model (copies share the geometry); the editor's preview
+    loads its own and keeps the open hands.
+  - **Every model holds a drawn weapon in two hands**: there is no case for a model whose arm
+    is its weapon. `enemy-type-2/model.glb` as it is now has a cannon for a right forearm and holds
+    its weapon with it, until it is replaced by a model with two hands; its `HOLDS` row is
+    type 1's until then.
+  - **Stand-ins carry one too**: the capsule, the robots and a model with no arm bones have
+    the weapon drawn where it is held, with no hands on it.
+  - **Tests**: `hold.test.ts` builds a small rigged model in a T and checks that the muzzle
+    drawn is the one the rules give, to the millimetre, whatever is aimed at; the views'
+    tests check the same through `CharacterView.muzzle()` and `EnemyView.muzzle(id)`. Keep
+    that true: a weapon that looks right and shoots from somewhere else is the bug this
+    design is there to prevent.
+  - Nothing of it is in the editor: `HOLDS`, `WEAPON` and `WEAPON_DESIGNS` are constants.
 - **Tuning** (`lib/tuning.ts`): what the editor can change while the game runs, `CharacterTuning`
   (`lib/character.ts`, defaults `CHARACTER_TUNING`; `stepPlayer` takes its `speed`),
   `DroneTuning` (`lib/drones.ts`, defaults `DRONE_TUNING`) and the enemies' `EnemyTunings`
@@ -697,11 +810,13 @@ src/modules/game/
     behaviour sounds as cards (sound, When, an Every range slider with two thumbs, Volume,
     Remove), added with "Add a sound" up to the limit (`useFieldArray`).
   - **The Character and Enemies sections show their model** (`ModelNote` → `ModelPreview`,
-    when there is a `player.glb` / `enemy-type-<n>.glb`):
+    when there is a `player/model.glb` / `enemy-type-<n>/model.glb`; the note under it says
+    where the model is and where its animations go):
     `engine/modelPreview.ts` (loaded with `import()`, like the game) draws it in a WebGL
     context of its own, through the same `loadModel` / `fitModel` as the game, turned by the
     section's "Turn the model" setting. It turns by itself until dragged (`OrbitControls`, no zoom or pan,
-    so the wheel still scrolls the sidebar), and the Animation list plays any clip in the file
+    so the wheel still scrolls the sidebar), and the Animation list plays any clip of the
+    model's file and of every file in its `animations/`, each called by its file's name
     (`clipLabel` names them). It draws only while on screen (`IntersectionObserver`), and
     `dispose()` releases it all, the GL context included, when the sidebar closes.
 - **Saved tuning**: the editor's settings survive a reload in localStorage (`game-tuning`,

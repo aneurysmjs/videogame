@@ -2,6 +2,7 @@ import type { Target } from '@/modules/game/lib/enemies';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 import { rayEntersBox } from '@/modules/game/lib/ray';
 import { add, unit } from '@/modules/game/lib/vec3';
+import { aimWeapon, HOLDS, muzzleOf } from '@/modules/game/lib/weapon';
 
 /**
  * Shooting as plain data plus pure functions: aiming, firing, projectiles flying and hitting.
@@ -59,9 +60,6 @@ export const SHOOTING = {
   impactLifetime: 0.3,
   /** How far away the aim can find a target when the cursor points at open sky. */
   maxRange: 120,
-  /** The muzzle: chest height, a little in front of the character, toward the target. */
-  muzzleHeight: 1.25,
-  muzzleForward: 0.5,
 } as const;
 
 export const EMPTY_FLIGHT: Flight = { projectiles: [], impacts: [], nextId: 1 };
@@ -116,19 +114,17 @@ export function aimPoint({
   return add(origin, direction, nearest);
 }
 
-/** The muzzle for a character standing at `feet` and shooting at `target`. */
+/**
+ * The muzzle for the player standing at `feet` and shooting at `target`: the end of their weapon
+ * (`HOLDS.player`, `lib/weapon.ts`), held in front of wherever they aim (they turn to face the
+ * shot) and pointed straight at the target.
+ */
 export function muzzleFor(feet: Vec3, target: Vec3): Vec3 {
-  const flat = unit({ x: target.x - feet.x, y: 0, z: target.z - feet.z }) ?? {
-    x: 0,
-    y: 0,
-    z: 0,
-  };
+  const dx = target.x - feet.x;
+  const dz = target.z - feet.z;
+  const facing = Math.hypot(dx, dz) > 1e-6 ? Math.atan2(dx, dz) : 0;
 
-  return {
-    x: feet.x + flat.x * SHOOTING.muzzleForward,
-    y: feet.y + SHOOTING.muzzleHeight,
-    z: feet.z + flat.z * SHOOTING.muzzleForward,
-  };
+  return muzzleOf(aimWeapon({ feet, facing, target, hold: HOLDS.player }), HOLDS.player);
 }
 
 /**

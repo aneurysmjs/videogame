@@ -5,9 +5,14 @@ import {
   GAIT,
   gaitOf,
   jumpPhases,
+  castClips,
+  CLIP_FILES,
+  clipFileUse,
   jumpShows,
   jumpTime,
   pickClip,
+  slotClips,
+  sortClips,
   stayInPlace,
 } from '@/modules/game/lib/character';
 
@@ -214,6 +219,157 @@ describe('pickClip', () => {
     expect(pickClip(meshy, [/^jump(ing)?$/i, /jump|leap/i])).toBe(6);
     expect(pickClip(['Hip_Hop_Dance_3', 'Dead'], [/^jump(ing)?$/i, /jump|leap/i])).toBeNull();
     expect(pickClip([], [/idle/i])).toBeNull();
+  });
+});
+
+/** What plays what among clips called `names`, as their names: a model's own file. */
+function castNames(names: string[]) {
+  const cast = castClips(sortClips(names.map((name) => ({ name }))));
+  const named = <Part extends string>(clips: Record<Part, { name: string } | null>) =>
+    Object.fromEntries(
+      Object.entries<{ name: string } | null>(clips).map(([part, clip]) => [
+        part,
+        clip?.name ?? null,
+      ]),
+    );
+
+  return { parts: named(cast.parts), aimed: named(cast.aimed) };
+}
+
+describe('sortClips and castClips', () => {
+  // The player's file with its weapon clips, as Meshy names them, in its order.
+  const armed = [
+    'Running',
+    'Walking',
+    'Idle_11',
+    'Regular_Jump',
+    'Run_and_Shoot',
+    'Walk_Backward_While_Shooting_inplace',
+    'Walking_Woman',
+  ];
+
+  it('gives each part its clip, and the run another one for when the weapon is up', () => {
+    const cast = castNames(armed);
+
+    expect(cast.parts).toEqual({
+      idle: 'Idle_11',
+      walk: 'Walking',
+      run: 'Running',
+      back: 'Walk_Backward_While_Shooting_inplace',
+      jump: 'Regular_Jump',
+      death: null,
+    });
+    // Her only walk backward was made shooting: it plays weapon up or not, as the part's own.
+    expect(cast.aimed).toEqual({ idle: null, walk: null, run: 'Run_and_Shoot', back: null });
+  });
+
+  it('keeps a clip made with the weapon up for when it is, whatever order they come in', () => {
+    const cast = castNames([
+      'Run_and_Shoot',
+      'Running',
+      'Walk_Backward_While_Shooting',
+      'Walk_Backward',
+      'Idle_Aiming',
+      'Idle',
+      'Rifle_Walk',
+      'Walking',
+    ]);
+
+    expect(cast.parts).toMatchObject({
+      run: 'Running',
+      back: 'Walk_Backward',
+      idle: 'Idle',
+      walk: 'Walking',
+    });
+    expect(cast.aimed).toEqual({
+      idle: 'Idle_Aiming',
+      walk: 'Rifle_Walk',
+      run: 'Run_and_Shoot',
+      back: 'Walk_Backward_While_Shooting',
+    });
+  });
+
+  it('plays a part with a clip made weapon up when the model has no other', () => {
+    const cast = castNames(['Run_and_Shoot', 'Firing_Rifle_Idle', 'Jump_and_Shoot']);
+
+    expect(cast.parts).toMatchObject({
+      run: 'Run_and_Shoot',
+      idle: 'Firing_Rifle_Idle',
+      jump: 'Jump_and_Shoot',
+      walk: null,
+    });
+    expect(cast.aimed).toEqual({ idle: null, walk: null, run: null, back: null });
+  });
+
+  it('reads "fire" and "aim" as words, not as part of another', () => {
+    const cast = castNames(['Campfire_Idle', 'Claiming_Walk', 'Idle', 'Walking']);
+
+    expect(cast.parts).toMatchObject({ idle: 'Idle', walk: 'Walking' });
+    expect(cast.aimed).toEqual({ idle: null, walk: null, run: null, back: null });
+  });
+
+  it('gives a model with no clips nothing', () => {
+    expect(sortClips([])).toEqual({ down: {}, up: {} });
+    expect(castNames([])).toEqual({
+      parts: { idle: null, walk: null, run: null, back: null, jump: null, death: null },
+      aimed: { idle: null, walk: null, run: null, back: null },
+    });
+  });
+});
+
+describe('clipFileUse', () => {
+  it("reads what a clip is for in its file's name", () => {
+    expect(clipFileUse('run')).toEqual({ part: 'run', up: false });
+    expect(clipFileUse('death')).toEqual({ part: 'death', up: false });
+    expect(clipFileUse('aim-run')).toEqual({ part: 'run', up: true });
+    expect(clipFileUse('Aim-Back')).toEqual({ part: 'back', up: true });
+  });
+
+  it('knows every name in CLIP_FILES, and no other', () => {
+    expect(CLIP_FILES).toEqual([
+      'idle',
+      'walk',
+      'run',
+      'back',
+      'jump',
+      'death',
+      'aim-idle',
+      'aim-walk',
+      'aim-run',
+      'aim-back',
+    ]);
+    expect(CLIP_FILES.map((name) => clipFileUse(name) !== null)).not.toContain(false);
+    // Nobody jumps or dies with a clip of its own for the weapon; a dance is not a part.
+    for (const name of ['aim-jump', 'aim-death', 'dance', 'running', 'aim-', '']) {
+      expect(clipFileUse(name)).toBeNull();
+    }
+  });
+});
+
+describe('slotClips', () => {
+  it('sorts the clips of files by their names, and leaves out those it plays nothing by', () => {
+    expect(
+      slotClips({ run: 'a', 'aim-run': 'b', death: 'c', dance: 'd', 'aim-jump': 'e' }),
+    ).toEqual({ down: { run: 'a', death: 'c' }, up: { run: 'b' } });
+  });
+
+  it('lets a file win over a clip of the model for the same part and the same weapon', () => {
+    // The model has a run, and a walk backward only made shooting; files add a plain one, and a
+    // run made shooting.
+    const own = sortClips(
+      ['Running', 'Walk_Backward_While_Shooting', 'Run_and_Shoot'].map((name) => ({ name })),
+    );
+    const given = slotClips({ back: { name: 'back' }, 'aim-run': { name: 'aim-run' } });
+    const cast = castClips({
+      down: { ...own.down, ...given.down },
+      up: { ...own.up, ...given.up },
+    });
+
+    expect(cast.parts.run?.name).toBe('Running');
+    expect(cast.aimed.run?.name).toBe('aim-run');
+    // The plain file takes the part, and the model's shooting one is now for the weapon up.
+    expect(cast.parts.back?.name).toBe('back');
+    expect(cast.aimed.back?.name).toBe('Walk_Backward_While_Shooting');
   });
 });
 

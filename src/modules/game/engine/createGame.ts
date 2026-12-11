@@ -100,7 +100,6 @@ import {
   launch,
   muzzleFor,
   type Shot,
-  SHOOTING,
   type ShootingState,
   stepFlight,
   stepShooting,
@@ -116,6 +115,7 @@ import {
   type Vitals,
   VITALS,
 } from '@/modules/game/lib/vitals';
+import { HOLDS } from '@/modules/game/lib/weapon';
 
 /** Physics runs at a fixed 60 Hz whatever the display's refresh rate, so a jump is the same jump. */
 const STEP = 1 / 60;
@@ -278,6 +278,8 @@ export function createGame(
   let previousFragments = fragments;
   /** The beam as the last step left it, for drawing: `null` while the laser is off. */
   let shownBeam: ShownBeam | null = null;
+  /** What the player's weapon was fired at in the last step (a shot or the beam), or `null`. */
+  let weaponAim: Vec3 | null = null;
 
   function droneOwner(): DroneOwner {
     return { position: player.position, facing: player.facing, alive: isAlive(vitals) };
@@ -367,7 +369,7 @@ export function createGame(
    * within. The distance given back is from the beam's own origin.
    */
   function meetBeam(beam: Beam, solids: readonly BeamSolid[]): BeamHit | null {
-    const back = SHOOTING.muzzleForward;
+    const back = HOLDS.player.length;
     const hit = laserView.meet({
       origin: beamEnd(beam, -back),
       direction: beam.direction,
@@ -578,6 +580,7 @@ export function createGame(
           [bolt.type]: launch(bolts[bolt.type], bolt, tuning.enemies[bolt.type].boltSpeed).state,
         };
         sound.play(hear('enemyShot', bolt.origin, ears));
+        enemyView.fire(bolt.by);
       }
       const targets = enemyTargets(enemies);
       const standing = player;
@@ -594,17 +597,15 @@ export function createGame(
       const pulled = mouse.readTrigger();
       const trigger = alive ? pulled : { held: false, pressed: false };
       const wantsToFire = trigger.held || trigger.pressed || shooting.pending;
-      const shot = stepShooting(shooting, {
-        trigger,
-        shot: wantsToFire ? aimShot(targets) : null,
-        level,
-        dt: STEP,
-        targets,
-      });
+      const aimed = wantsToFire ? aimShot(targets) : null;
+      const shot = stepShooting(shooting, { trigger, shot: aimed, level, dt: STEP, targets });
       shooting = shot.state;
+      // The weapon is on whatever the trigger is held on, between shots too.
+      weaponAim = aimed?.target ?? null;
       if (shot.fired) {
         sound.play(hear('playerShot', null, ears));
         noises.push({ kind: 'gunfire', at: player.position });
+        characterView.fire();
       }
 
       // The drones keep up with the player and shoot whatever comes close. Their shots already
@@ -657,7 +658,11 @@ export function createGame(
         alive,
       );
       const solids = switched.firing || laser.stroke ? cuttable() : [];
-      const beam = switched.firing ? castBeam(aimLaser(solids), level) : null;
+      const lasered = switched.firing ? aimLaser(solids) : null;
+      const beam = lasered && castBeam(lasered, level);
+      if (lasered && beam) {
+        weaponAim = lasered.target;
+      }
       // A beam that swung is followed through the places in between; one that is off (or points
       // nowhere) lets go of whatever it was cutting into.
       const passes: (Beam | null)[] = beam
@@ -768,7 +773,13 @@ export function createGame(
 
     mouse.tick(frameTime);
     placeCharacter(accumulator / STEP, frameTime);
-    characterView.sync({ player, alive: isAlive(vitals), frameTime, tuning: tuning.character });
+    characterView.sync({
+      player,
+      alive: isAlive(vitals),
+      frameTime,
+      tuning: tuning.character,
+      aim: weaponAim,
+    });
     placeCamera(frameTime, respawned);
     respawned = false;
     // Down, the model's death clip shows it; without one, the body squashes and fades.
@@ -788,6 +799,7 @@ export function createGame(
       frameTime,
       camera,
       tuning: tuning.enemies,
+      player: isAlive(vitals) ? character.position : null,
     });
     droneView.sync({
       previous: previousDrones,
@@ -803,18 +815,9 @@ export function createGame(
     }
     droneShotView.sync(droneShots, accumulator);
     fragmentView.sync(previousFragments, fragments, accumulator / STEP);
-    // The beam leaves the muzzle where the character is drawn, a little behind where it is.
-    laserView.sync(
-      shownBeam && {
-        ...shownBeam,
-        origin: {
-          x: shownBeam.origin.x + character.position.x - player.position.x,
-          y: shownBeam.origin.y + character.position.y - player.position.y,
-          z: shownBeam.origin.z + character.position.z - player.position.z,
-        },
-      },
-      frameTime,
-    );
+    // The beam leaves the muzzle where the weapon is drawn: a little behind where the step has
+    // it, and still coming up in the first moments.
+    laserView.sync(shownBeam && { ...shownBeam, origin: characterView.muzzle() }, frameTime);
     renderer.render(scene, camera);
   });
 
