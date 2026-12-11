@@ -1,6 +1,7 @@
 import { PlayIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { type FC, useEffect, useId, useRef } from 'react';
 import { type Control, Controller, type Path, useFieldArray, useWatch } from 'react-hook-form';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { FieldTitle } from '@/components/ui/field';
 import {
@@ -11,6 +12,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
+import type { MessageKey } from '@/lib/i18n';
 import { SOUND_FILES, soundLabel } from '@/modules/game/infra/soundFiles';
 import type { EnemyType } from '@/modules/game/lib/enemies';
 import {
@@ -23,19 +25,21 @@ import {
 } from '@/modules/game/lib/enemySounds';
 import type { Tuning } from '@/modules/game/lib/tuning';
 
-const ANIMATION_LABELS: Record<AnimationPart, string> = {
-  idle: 'Idle',
-  walk: 'Walk',
-  run: 'Run',
-  back: 'Walk backward',
-  death: 'Death',
+/** Each animation's name, as a key of the locale files. */
+const ANIMATION_LABELS: Record<AnimationPart, MessageKey> = {
+  idle: 'editor.sounds.part.idle',
+  walk: 'editor.sounds.part.walk',
+  run: 'editor.sounds.part.run',
+  back: 'editor.sounds.part.back',
+  death: 'editor.sounds.part.death',
 };
 
-const BEHAVIOUR_LABELS: Record<Behaviour, string> = {
-  always: 'Any time',
-  patrol: 'Patrolling',
-  search: 'Searching',
-  chase: 'Fighting',
+/** When a behaviour sound plays, as a key of the locale files. */
+const BEHAVIOUR_LABELS: Record<Behaviour, MessageKey> = {
+  always: 'editor.sounds.mood.always',
+  patrol: 'editor.sounds.mood.patrol',
+  search: 'editor.sounds.mood.search',
+  chase: 'editor.sounds.mood.chase',
 };
 
 /** The Select's value for "no sound": no file is called this (they all have an extension). */
@@ -68,43 +72,48 @@ const SoundPicker: FC<{
   control: Control<Tuning>;
   files: Record<string, string>;
   labelledBy: string;
-}> = ({ name, control, files, labelledBy }) => (
-  <Controller
-    name={name}
-    control={control}
-    render={({ field }) => {
-      const file = typeof field.value === 'string' ? field.value : '';
-      // A file given before it was taken out of the folder: still shown, so it can be changed.
-      const missing = file !== '' && !(file in files);
+}> = ({ name, control, files, labelledBy }) => {
+  const { t } = useTranslation();
+  // The file's name is data, shown as the folder has it; only "missing" is in the player's language.
+  const label = (file: string) =>
+    file in files ? soundLabel(file) : t('editor.sounds.missing', { sound: soundLabel(file) });
 
-      return (
-        <Select
-          value={file === '' ? NONE : file}
-          onValueChange={(next) => field.onChange(next === NONE || next === null ? '' : next)}
-        >
-          <SelectTrigger aria-labelledby={labelledBy} className="min-w-0 flex-1">
-            <SelectValue>
-              {(value: string | null) =>
-                !value || value === NONE
-                  ? 'None'
-                  : `${soundLabel(value)}${value in files ? '' : ' (missing)'}`
-              }
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NONE}>None</SelectItem>
-            {missing && <SelectItem value={file}>{soundLabel(file)} (missing)</SelectItem>}
-            {Object.keys(files).map((each) => (
-              <SelectItem key={each} value={each}>
-                {soundLabel(each)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      );
-    }}
-  />
-);
+  return (
+    <Controller
+      name={name}
+      control={control}
+      render={({ field }) => {
+        const file = typeof field.value === 'string' ? field.value : '';
+        // A file given before it was taken out of the folder: still shown, so it can be changed.
+        const missing = file !== '' && !(file in files);
+
+        return (
+          <Select
+            value={file === '' ? NONE : file}
+            onValueChange={(next) => field.onChange(next === NONE || next === null ? '' : next)}
+          >
+            <SelectTrigger aria-labelledby={labelledBy} className="min-w-0 flex-1">
+              <SelectValue>
+                {(value: string | null) =>
+                  !value || value === NONE ? t('common.none') : label(value)
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NONE}>{t('common.none')}</SelectItem>
+              {missing && <SelectItem value={file}>{label(file)}</SelectItem>}
+              {Object.keys(files).map((each) => (
+                <SelectItem key={each} value={each}>
+                  {soundLabel(each)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        );
+      }}
+    />
+  );
+};
 
 /** A slider with its title and value above it, named by its title. */
 const LabelledSlider: FC<{
@@ -181,10 +190,11 @@ const AnimationRow: FC<{
   files: Record<string, string>;
   preview: (file: string, volume: number) => void;
 }> = ({ type, part, control, files, preview }) => {
+  const { t } = useTranslation();
   const labelId = useId();
   const path = `enemySounds.${type}.animations.${part}` as const;
   const [file, volume] = useWatch({ control, name: [`${path}.file`, `${path}.volume`] });
-  const label = ANIMATION_LABELS[part];
+  const label = t(ANIMATION_LABELS[part]);
 
   return (
     <fieldset aria-labelledby={labelId} className="flex min-w-0 flex-col gap-2">
@@ -196,7 +206,7 @@ const AnimationRow: FC<{
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label={`Play the ${label} sound`}
+          aria-label={t('editor.sounds.play_part', { part: label })}
           disabled={!(file in files)}
           onClick={() => preview(file, volume)}
         >
@@ -206,7 +216,7 @@ const AnimationRow: FC<{
       {file !== '' && (
         <LabelledSlider
           name={`${path}.volume`}
-          label={`${label} volume`}
+          label={t('editor.sounds.part_volume', { part: label })}
           control={control}
           {...SOUND_LIMITS.volume}
           show={percent}
@@ -225,35 +235,41 @@ const BehaviourCard: FC<{
   preview: (file: string, volume: number) => void;
   onRemove: () => void;
 }> = ({ type, index, control, files, preview, onRemove }) => {
+  const { t } = useTranslation();
   const soundId = useId();
   const whenId = useId();
   const path = `enemySounds.${type}.behaviours.${index}` as const;
   const [file, volume] = useWatch({ control, name: [`${path}.file`, `${path}.volume`] });
-  const name = `Behaviour sound ${index + 1}`;
+  const name = t('editor.sounds.behaviour', { number: index + 1 });
 
   return (
     <fieldset aria-label={name} className="flex min-w-0 flex-col gap-3 rounded-md border p-3">
       <div className="flex items-center gap-2">
         <span id={soundId} className="w-24 shrink-0 text-sm">
-          Sound
+          {t('editor.sounds.sound')}
         </span>
         <SoundPicker name={`${path}.file`} control={control} files={files} labelledBy={soundId} />
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label={`Play ${name}`}
+          aria-label={t('editor.sounds.play', { name })}
           disabled={!(file in files)}
           onClick={() => preview(file, volume)}
         >
           <PlayIcon />
         </Button>
-        <Button variant="ghost" size="icon-sm" aria-label={`Remove ${name}`} onClick={onRemove}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t('editor.sounds.remove', { name })}
+          onClick={onRemove}
+        >
           <Trash2Icon />
         </Button>
       </div>
       <div className="flex items-center gap-2">
         <span id={whenId} className="w-24 shrink-0 text-sm">
-          When
+          {t('editor.sounds.when')}
         </span>
         <Controller
           name={`${path}.when`}
@@ -262,13 +278,13 @@ const BehaviourCard: FC<{
             <Select value={field.value} onValueChange={(next) => next && field.onChange(next)}>
               <SelectTrigger aria-labelledby={whenId} className="min-w-0 flex-1">
                 <SelectValue>
-                  {(value: Behaviour | null) => (value ? BEHAVIOUR_LABELS[value] : '')}
+                  {(value: Behaviour | null) => (value ? t(BEHAVIOUR_LABELS[value]) : '')}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {BEHAVIOURS.map((behaviour) => (
                   <SelectItem key={behaviour} value={behaviour}>
-                    {BEHAVIOUR_LABELS[behaviour]}
+                    {t(BEHAVIOUR_LABELS[behaviour])}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -278,14 +294,14 @@ const BehaviourCard: FC<{
       </div>
       <LabelledSlider
         name={[`${path}.min`, `${path}.max`]}
-        label="Every"
+        label={t('editor.sounds.every')}
         control={control}
         {...SOUND_LIMITS.every}
-        show={([min, max]) => (min === max ? `${min} s` : `${min}–${max} s`)}
+        show={([min, max]) => `${min === max ? min : `${min}–${max}`} ${t('units.s')}`}
       />
       <LabelledSlider
         name={`${path}.volume`}
-        label="Volume"
+        label={t('editor.sounds.volume')}
         control={control}
         {...SOUND_LIMITS.volume}
         show={percent}
@@ -304,6 +320,7 @@ export const EnemySoundsPanel: FC<{
   control: Control<Tuning>;
   files?: Record<string, string>;
 }> = ({ type, control, files = SOUND_FILES }) => {
+  const { t } = useTranslation();
   const headingId = useId();
   const preview = usePreview(files);
   const { fields, append, remove } = useFieldArray({
@@ -315,12 +332,10 @@ export const EnemySoundsPanel: FC<{
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4 border-t pt-4">
       <h4 id={headingId} className="text-sm font-semibold">
-        Sounds
+        {t('editor.sounds.title')}
       </h4>
       <div className="flex flex-col gap-3">
-        <p className="text-xs text-muted-foreground">
-          On animations: plays as the animation starts, and again on every stride of a walk or run.
-        </p>
+        <p className="text-xs text-muted-foreground">{t('editor.sounds.animations_hint')}</p>
         {ANIMATION_PARTS.map((part) => (
           <AnimationRow
             key={part}
@@ -333,10 +348,7 @@ export const EnemySoundsPanel: FC<{
         ))}
       </div>
       <div className="flex flex-col gap-3">
-        <p className="text-xs text-muted-foreground">
-          Now and then: plays at random within its interval, counting only the time spent doing what
-          it is for.
-        </p>
+        <p className="text-xs text-muted-foreground">{t('editor.sounds.behaviours_hint')}</p>
         {fields.map((field, index) => (
           <BehaviourCard
             key={field.id}
@@ -355,7 +367,9 @@ export const EnemySoundsPanel: FC<{
           onClick={() => append({ ...NEW_BEHAVIOUR, file: Object.keys(files)[0] ?? '' })}
         >
           <PlusIcon />
-          {full ? `Up to ${SOUND_LIMITS.behaviours} sounds` : 'Add a sound'}
+          {full
+            ? t('editor.sounds.limit', { count: SOUND_LIMITS.behaviours })
+            : t('editor.sounds.add')}
         </Button>
       </div>
     </section>

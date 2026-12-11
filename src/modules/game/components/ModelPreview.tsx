@@ -1,4 +1,5 @@
 import { type FC, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Field, FieldLabel } from '@/components/ui/field';
 import {
   Select,
@@ -38,6 +39,7 @@ export const ModelPreview: FC<ModelPreviewProps> = ({ model, store, turn, classN
   const [clips, setClips] = useState<string[]>([]);
   const [clip, setClip] = useState<string | null>(null);
   const labelId = useId();
+  const { t } = useTranslation();
 
   // Reads the turn as it is when the preview starts, without starting it again on every change.
   const initialTurn = useEffectEvent(() => turn);
@@ -104,21 +106,23 @@ export const ModelPreview: FC<ModelPreviewProps> = ({ model, store, turn, classN
               {status === 'loading' ? (
                 <>
                   <Spinner />
-                  Loading the model…
+                  {t('editor.preview.loading')}
                 </>
               ) : (
-                'The model can’t be shown here.'
+                t('editor.preview.failed')
               )}
             </div>
           )}
         </div>
         {status === 'ready' && (
-          <figcaption className="text-xs text-muted-foreground">Drag to turn the model.</figcaption>
+          <figcaption className="text-xs text-muted-foreground">
+            {t('editor.preview.drag')}
+          </figcaption>
         )}
       </figure>
       {clips.length > 0 && (
         <Field className="gap-1.5">
-          <FieldLabel id={labelId}>Animation</FieldLabel>
+          <FieldLabel id={labelId}>{t('editor.preview.animation')}</FieldLabel>
           <Select value={clip} onValueChange={choose}>
             <SelectTrigger aria-labelledby={labelId} className="w-full">
               <SelectValue>{(value: string | null) => (value ? clipLabel(value) : '')}</SelectValue>

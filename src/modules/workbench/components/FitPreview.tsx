@@ -1,5 +1,6 @@
 import { CrosshairIcon } from 'lucide-react';
 import { type FC, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
@@ -38,6 +39,7 @@ export const FitPreview: FC<FitPreviewProps> = ({
   stance,
   className,
 }) => {
+  const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<Preview | null>(null);
   const [status, setStatus] = useState<Status>('loading');
@@ -103,24 +105,23 @@ export const FitPreview: FC<FitPreviewProps> = ({
             {status === 'loading' ? (
               <>
                 <Spinner />
-                Loading the model…
+                {t('workbench.fit.loading_model')}
               </>
             ) : (
-              'The model can’t be shown here.'
+              t('workbench.fit.cant_show')
             )}
           </div>
         )}
       </div>
       <figcaption className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>
-          Drag to turn the camera.
-          {stance === 'aimed' &&
-            ' Drag the red ball to move what the weapon aims at; the line is where a shot would go.'}
+          {t('workbench.fit.drag_camera')}
+          {stance === 'aimed' && ` ${t('workbench.fit.drag_target')}`}
         </span>
         {stance === 'aimed' && (
           <Button variant="outline" size="xs" onClick={() => previewRef.current?.resetTarget()}>
             <CrosshairIcon />
-            Target in front
+            {t('workbench.fit.target_front')}
           </Button>
         )}
       </figcaption>

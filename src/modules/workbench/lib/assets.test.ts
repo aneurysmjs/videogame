@@ -100,9 +100,11 @@ describe('assetRows', () => {
   });
 
   it('says who is drawn with each', () => {
-    expect(row('characters/player/model.glb')?.usedBy).toEqual(['The player']);
-    expect(row('characters/enemy-type-1/model.glb')?.usedBy).toEqual(['Soldier']);
-    expect(row('characters/brute/model.glb')?.usedBy).toEqual(['Brute']);
+    expect(row('characters/player/model.glb')?.usedBy).toEqual([{ kind: 'player' }]);
+    expect(row('characters/enemy-type-1/model.glb')?.usedBy).toEqual([
+      { kind: 'enemy', label: 'Soldier' },
+    ]);
+    expect(row('characters/brute/model.glb')?.usedBy).toEqual([{ kind: 'enemy', label: 'Brute' }]);
   });
 
   it('checks a model with the clips its definition names, as they are now', () => {

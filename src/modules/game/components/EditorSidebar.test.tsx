@@ -1,6 +1,9 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { I18nextProvider } from 'react-i18next';
 import { describe, expect, it, vi } from 'vitest';
+import { getI18n } from '@/lib/i18n';
+import type { Locale } from '@/lib/locale';
 import type { SaveContent } from '@/modules/game/components/ContentActions';
 import { EditorSidebar } from '@/modules/game/components/EditorSidebar';
 import type { CharacterModel, EnemyModels } from '@/modules/game/infra/characterModels';
@@ -30,6 +33,8 @@ interface RenderSidebarParams {
   width?: number;
   soundFiles?: Record<string, string>;
   onSave?: SaveContent;
+  /** The player's language; English without one, as every other test. */
+  locale?: Locale;
 }
 
 function renderSidebar({
@@ -39,22 +44,25 @@ function renderSidebar({
   width = EDITOR_WIDTH.initial,
   soundFiles = SOUNDS,
   onSave,
+  locale = 'en',
 }: RenderSidebarParams = {}) {
   const onTuningChange = vi.fn<(tuning: Tuning) => void>();
   const onWidthChange = vi.fn<(width: number) => void>();
   const onClose = vi.fn<() => void>();
   render(
-    <EditorSidebar
-      playerModel={playerModel}
-      enemyModels={enemyModels}
-      initialTuning={initialTuning}
-      onTuningChange={onTuningChange}
-      width={width}
-      onWidthChange={onWidthChange}
-      onClose={onClose}
-      soundFiles={soundFiles}
-      onSave={onSave}
-    />,
+    <I18nextProvider i18n={getI18n(locale)}>
+      <EditorSidebar
+        playerModel={playerModel}
+        enemyModels={enemyModels}
+        initialTuning={initialTuning}
+        onTuningChange={onTuningChange}
+        width={width}
+        onWidthChange={onWidthChange}
+        onClose={onClose}
+        soundFiles={soundFiles}
+        onSave={onSave}
+      />
+    </I18nextProvider>,
   );
   return { onTuningChange, onWidthChange, onClose };
 }
@@ -474,6 +482,27 @@ describe('EditorSidebar', () => {
 
     await user.dblClick(handle);
     expect(onWidthChange).toHaveBeenLastCalledWith(EDITOR_WIDTH.initial);
+  });
+
+  it("speaks the player's language, with paths and types named as the files have them", () => {
+    const russian = getI18n('ru');
+    renderSidebar({ locale: 'ru' });
+    const character = screen.getByRole('region', { name: russian.t('editor.character.title') });
+    const enemies = screen.getByRole('region', { name: russian.t('editor.enemies.title') });
+
+    expect(
+      within(character).getByText(russian.t('editor.character.no_model'), { exact: false }),
+    ).toHaveTextContent('src/modules/game/assets/characters/player/model.glb');
+    expect(
+      within(enemies).getByText(russian.t('editor.enemies.no_model', { type: FIRST.label }), {
+        exact: false,
+      }),
+    ).toHaveTextContent(`src/modules/game/assets/characters/${FIRST.model}/model.glb`);
+    expect(
+      screen.getByRole('button', {
+        name: russian.t('editor.enemies.reset_type', { type: FIRST.label }),
+      }),
+    ).toBeDisabled();
   });
 
   it('closes', async () => {

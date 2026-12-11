@@ -11,6 +11,7 @@ import {
   useState,
 } from 'react';
 import { type Control, Controller, useForm, type UseFormSetValue } from 'react-hook-form';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import {
@@ -22,6 +23,7 @@ import {
 } from '@/components/ui/select';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import type { MessageKey } from '@/lib/i18n';
 import { SettingSlider } from '@/modules/game/components/SettingSlider';
 import type { FitMotion, PreviewFit } from '@/modules/game/engine/modelPreview';
 import { MANIFEST } from '@/modules/game/infra/assetManifest';
@@ -63,51 +65,48 @@ import {
   withDefinition,
 } from '@/modules/workbench/lib/fit';
 
-/** What the character is shown doing, as the buttons name it. */
-const MOTIONS: Record<FitMotion, string> = {
-  stand: 'Stand',
-  walk: 'Walk',
-  run: 'Run',
-  back: 'Back up',
-  jump: 'Jump',
-  down: 'Go down',
+/** What the character is shown doing, as the buttons name it (keys of the locale files). */
+const MOTIONS: Record<FitMotion, MessageKey> = {
+  stand: 'workbench.fit.motion.stand',
+  walk: 'workbench.fit.motion.walk',
+  run: 'workbench.fit.motion.run',
+  back: 'workbench.fit.motion.back',
+  jump: 'workbench.fit.motion.jump',
+  down: 'workbench.fit.motion.down',
 };
 
-const STANCES: Record<Stance, string> = { lowered: 'Lowered', ready: 'Ready', aimed: 'Aimed' };
+const STANCES: Record<Stance, MessageKey> = {
+  lowered: 'workbench.fit.stance.lowered',
+  ready: 'workbench.fit.stance.ready',
+  aimed: 'workbench.fit.stance.aimed',
+};
 
 /** What each part is, as a clip picker names it. */
-const PARTS: Record<ClipPart, string> = {
-  idle: 'Stand',
-  walk: 'Walk',
-  run: 'Run',
-  back: 'Walk backward',
-  jump: 'Jump',
-  death: 'Go down',
+const PARTS: Record<ClipPart, MessageKey> = {
+  idle: 'workbench.fit.part.idle',
+  walk: 'workbench.fit.part.walk',
+  run: 'workbench.fit.part.run',
+  back: 'workbench.fit.part.back',
+  jump: 'workbench.fit.part.jump',
+  death: 'workbench.fit.part.death',
 };
 
 /** The clip pickers' value for "none": no clip is called this (Meshy's have no brackets). */
 const NO_CLIP = '(none)';
 
-/** A slot of `CLIP_FILES` as its picker names it: `aim-walk` is "Walk, weapon up". */
-function slotLabel(slot: string): string {
-  const use = clipFileUse(slot);
-  if (!use) {
-    return slot;
-  }
-
-  return use.up ? `${PARTS[use.part]}, weapon up` : PARTS[use.part];
-}
-
-/** A character the workbench fits, and its name. */
+/**
+ * A character the workbench fits, and its name: a type of enemy's label (content, shown as its
+ * file has it), or `null` for the player, named in the player's language where it is shown.
+ */
 interface SubjectOption {
   subject: FitSubject;
-  label: string;
+  label: string | null;
 }
 
 /** The player, then each type of enemy, in order. */
 function subjectsOf(content: Content): SubjectOption[] {
   return [
-    { subject: { kind: 'player' }, label: 'The player' },
+    { subject: { kind: 'player' }, label: null },
     ...content.enemies.map(({ id, label }) => ({ subject: { kind: 'enemy' as const, id }, label })),
   ];
 }
@@ -150,6 +149,7 @@ export const FitTab: FC<FitTabProps> = ({
   manifest = MANIFEST,
   sounds = SOUND_FILES,
 }) => {
+  const { t } = useTranslation();
   const [key, setKey] = useState('player');
   const [motion, setMotion] = useState<FitMotion>('stand');
   const [stance, setStance] = useState<Stance>('aimed');
@@ -191,28 +191,32 @@ export const FitTab: FC<FitTabProps> = ({
     setResets((count) => count + 1);
   };
 
+  /** A character as the picker names it: the player in the player's language, a type by its label. */
+  const nameOf = (option: SubjectOption | undefined): string =>
+    option ? (option.label ?? t('workbench.the_player')) : '';
+
   return (
     <div className="grid h-full min-h-0 grid-cols-1 md:grid-cols-[minmax(320px,2fr)_3fr]">
       <section
-        aria-label="Definition"
+        aria-label={t('workbench.fit.definition')}
         className="flex min-h-0 flex-col gap-6 overflow-y-auto border-r px-4 pb-4"
       >
         {/* Stays in view while the sliders scroll under it, the reset with it. */}
         <div className="sticky top-0 z-10 -mx-4 flex items-end gap-2 border-b bg-background px-4 pt-4 pb-3">
           <Field className="min-w-0 flex-1 gap-1.5">
-            <FieldLabel id={pickerId}>Character</FieldLabel>
+            <FieldLabel id={pickerId}>{t('workbench.fit.character')}</FieldLabel>
             <Select value={key} onValueChange={(next) => next && setKey(next)}>
               <SelectTrigger aria-labelledby={pickerId} className="w-full">
                 <SelectValue>
                   {(value: string | null) =>
-                    subjects.find((each) => subjectKey(each.subject) === value)?.label ?? ''
+                    nameOf(subjects.find((each) => subjectKey(each.subject) === value))
                   }
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {subjects.map((each) => (
                   <SelectItem key={subjectKey(each.subject)} value={subjectKey(each.subject)}>
-                    {each.label}
+                    {nameOf(each)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -223,26 +227,29 @@ export const FitTab: FC<FitTabProps> = ({
               render={<Button variant="outline" disabled={pristine} onClick={resetAll} />}
             >
               <RotateCcwIcon />
-              Reset all
+              {t('workbench.fit.reset_all')}
             </TooltipTrigger>
-            <TooltipContent>
-              Look, hold, weapon and clips, all back as the project’s files have them
-            </TooltipContent>
+            <TooltipContent>{t('workbench.fit.reset_all_tip')}</TooltipContent>
           </Tooltip>
         </div>
         <p className="-mt-3 text-xs text-muted-foreground">
           {model
-            ? `Its model is ${characterModelPath(folder)}.`
-            : `There is no ${characterModelPath(folder)}, so ${label} is drawn as a stand-in: its hold and weapon can still be fitted here, and are seen in the Arena.`}
+            ? t('workbench.fit.model_at', { path: characterModelPath(folder) })
+            : t('workbench.fit.model_missing', {
+                path: characterModelPath(folder),
+                // A copy in a template: the React Compiler takes a value handed to `t` as one it
+                // may change, and would give up memoizing everything `label` comes from.
+                label: `${label ?? t('workbench.the_player')}`,
+              })}
         </p>
         {problems.length > 0 && (
           <section
-            aria-label="What the checks say"
+            aria-label={t('workbench.fit.checks')}
             className="flex flex-col gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm"
           >
             <h2 className="flex items-center gap-2 font-medium text-destructive">
               <TriangleAlertIcon className="size-4" />
-              Not right yet
+              {t('workbench.fit.not_right')}
             </h2>
             <ul className="flex list-disc flex-col gap-1 pl-5 text-xs">
               {problems.map((problem) => (
@@ -262,11 +269,14 @@ export const FitTab: FC<FitTabProps> = ({
           onFit={onFit}
         />
       </section>
-      <section aria-label="Preview" className="flex min-h-[420px] flex-col gap-3 p-4">
+      <section
+        aria-label={t('workbench.fit.preview')}
+        className="flex min-h-[420px] flex-col gap-3 p-4"
+      >
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <div className="flex items-center gap-2">
             <span id={motionId} className="text-sm font-medium">
-              Motion
+              {t('workbench.fit.motion')}
             </span>
             <ToggleGroup
               aria-labelledby={motionId}
@@ -278,14 +288,14 @@ export const FitTab: FC<FitTabProps> = ({
             >
               {Object.entries(MOTIONS).map(([value, name]) => (
                 <ToggleGroupItem key={value} value={value}>
-                  {name}
+                  {t(name)}
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
           </div>
           <div className="flex items-center gap-2">
             <span id={stanceId} className="text-sm font-medium">
-              Weapon
+              {t('workbench.fit.stance')}
             </span>
             <ToggleGroup
               aria-labelledby={stanceId}
@@ -297,7 +307,7 @@ export const FitTab: FC<FitTabProps> = ({
             >
               {Object.entries(STANCES).map(([value, name]) => (
                 <ToggleGroupItem key={value} value={value}>
-                  {name}
+                  {t(name)}
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
@@ -315,7 +325,7 @@ export const FitTab: FC<FitTabProps> = ({
           />
         ) : (
           <p className="grid flex-1 place-items-center rounded-md border bg-muted/50 p-6 text-center text-sm text-muted-foreground">
-            No model to show: bring one in with pnpm asset:add.
+            {t('workbench.fit.no_model')}
           </p>
         )}
       </section>
@@ -340,6 +350,7 @@ const SET = { shouldDirty: true, shouldValidate: true } as const;
 
 /** The form for one character: its look, hold, weapon and clips. */
 const FitForm: FC<FitFormProps> = ({ kind, definition, project, clips, files, onFit }) => {
+  const { t } = useTranslation();
   const fields = fitFields(kind);
   const schema = useMemo(() => fitSchemaFor(kind, clips), [kind, clips]);
   const defaults = useMemo(() => fitValuesOf(project, kind), [project, kind]);
@@ -366,10 +377,7 @@ const FitForm: FC<FitFormProps> = ({ kind, definition, project, clips, files, on
 
   return (
     <form className="flex flex-col gap-6" onSubmit={(event) => event.preventDefault()}>
-      <Group
-        title="Look"
-        line="How big its model is drawn, which way it faces, and its strides: a stride that is right keeps the feet still on the floor."
-      >
+      <Group title={t('workbench.fit.look.title')} line={t('workbench.fit.look.line')}>
         {fields.look.map((field) => (
           <Slider
             key={field.key}
@@ -381,11 +389,11 @@ const FitForm: FC<FitFormProps> = ({ kind, definition, project, clips, files, on
         ))}
       </Group>
       <Group
-        title="Hold"
+        title={t('workbench.fit.hold.title')}
         line={
           kind === 'player'
-            ? 'Where the weapon is held, from the feet: its held end, and how long it is to the muzzle, where every shot leaves.'
-            : `Where the weapon is held, from the feet: its held end, and how long it is to the muzzle, where every bolt leaves. An enemy holds it at its eye (${ENEMY.eyeHeight} m), where the rules look for its line of fire.`
+            ? t('workbench.fit.hold.line_player')
+            : t('workbench.fit.hold.line_enemy', { height: ENEMY.eyeHeight })
         }
       >
         {fields.hold.map((field) => (
@@ -398,10 +406,7 @@ const FitForm: FC<FitFormProps> = ({ kind, definition, project, clips, files, on
           />
         ))}
       </Group>
-      <Group
-        title="Weapon"
-        line="How big it is drawn, and where the hands go on it: the grip first, then the support, both short of the muzzle."
-      >
+      <Group title={t('workbench.fit.weapon.title')} line={t('workbench.fit.weapon.line')}>
         {fields.weapon.map((field) => (
           <Slider
             key={field.key}
@@ -413,17 +418,13 @@ const FitForm: FC<FitFormProps> = ({ kind, definition, project, clips, files, on
         ))}
       </Group>
       <Group
-        title="Clips"
-        line={
-          clips.length > 0
-            ? 'Which of its model’s clips plays each part. None: the walk covers a missing run, the run a missing walk, the walk played backward a missing walk backward.'
-            : 'Its model has no clips of its own: only files in its animations folder play.'
-        }
+        title={t('workbench.fit.clips.title')}
+        line={clips.length > 0 ? t('workbench.fit.clips.line') : t('workbench.fit.clips.line_none')}
         action={
           clips.length > 0 && (
             <Button variant="outline" size="xs" onClick={() => guess(setValue, clips)}>
               <WandSparklesIcon />
-              Guess from the names
+              {t('workbench.fit.guess')}
             </Button>
           )
         }
@@ -504,6 +505,14 @@ interface ClipPickerProps {
 /** Which of the model's clips plays `slot`, or none. */
 const ClipPicker: FC<ClipPickerProps> = ({ slot, clips, file, control }) => {
   const labelId = useId();
+  const { t } = useTranslation();
+  // A slot of `CLIP_FILES` as its picker names it: `aim-walk` is "Walk, weapon up".
+  const use = clipFileUse(slot);
+  const label = !use
+    ? slot
+    : use.up
+      ? t('workbench.fit.part_up', { part: t(PARTS[use.part]) })
+      : t(PARTS[use.part]);
 
   return (
     <Controller
@@ -511,7 +520,7 @@ const ClipPicker: FC<ClipPickerProps> = ({ slot, clips, file, control }) => {
       control={control}
       render={({ field }) => (
         <Field className="gap-1.5">
-          <FieldLabel id={labelId}>{slotLabel(slot)}</FieldLabel>
+          <FieldLabel id={labelId}>{label}</FieldLabel>
           <Select
             value={field.value === '' ? NO_CLIP : field.value}
             onValueChange={(next) => field.onChange(next === NO_CLIP || next === null ? '' : next)}
@@ -519,12 +528,12 @@ const ClipPicker: FC<ClipPickerProps> = ({ slot, clips, file, control }) => {
             <SelectTrigger aria-labelledby={labelId} className="w-full">
               <SelectValue>
                 {(value: string | null) =>
-                  !value || value === NO_CLIP ? 'None' : clipLabel(value)
+                  !value || value === NO_CLIP ? t('common.none') : clipLabel(value)
                 }
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={NO_CLIP}>None</SelectItem>
+              <SelectItem value={NO_CLIP}>{t('common.none')}</SelectItem>
               {clips.map((clip) => (
                 <SelectItem key={clip} value={clip}>
                   {clipLabel(clip)}
@@ -534,7 +543,7 @@ const ClipPicker: FC<ClipPickerProps> = ({ slot, clips, file, control }) => {
           </Select>
           {file && (
             <p className="text-xs text-muted-foreground">
-              animations/{slot}.glb plays this part: a file of its own wins over the model’s clip.
+              {t('workbench.fit.file_wins', { slot })}
             </p>
           )}
         </Field>

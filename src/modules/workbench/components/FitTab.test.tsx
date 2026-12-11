@@ -1,10 +1,12 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getI18n, type MessageKey } from '@/lib/i18n';
 import type { PreviewFit } from '@/modules/game/engine/modelPreview';
 import { MANIFEST } from '@/modules/game/infra/assetManifest';
 import { CONTENT } from '@/modules/game/infra/content';
 import { mapClips } from '@/modules/game/lib/character';
+import { TUNING_FIELDS, type TuningField } from '@/modules/game/lib/tuning';
 import { HOLD_FIELDS } from '@/modules/game/lib/weapon';
 import { Workbench } from '@/modules/workbench/components/Workbench';
 import { modelClips } from '@/modules/workbench/lib/assets';
@@ -33,6 +35,15 @@ vi.mock('@/modules/game/engine/modelPreview', () => ({
 }));
 
 const SIDE = HOLD_FIELDS.find(({ key }) => key === 'side');
+
+/** A row's label as the form shows it, in English (a row keeps the key of its label). */
+function labelOf(row: TuningField | undefined): string {
+  return getI18n('en').t((row?.label ?? '') as MessageKey);
+}
+
+const SIDE_LABEL = labelOf(SIDE);
+const HEIGHT_LABEL = labelOf(HOLD_FIELDS.find(({ key }) => key === 'height'));
+const STRIDE_LABEL = labelOf(TUNING_FIELDS.character.find(({ key }) => key === 'stride'));
 
 /** The fit the preview was last given. */
 function shown(): PreviewFit | undefined {
@@ -82,7 +93,7 @@ describe('the Fit tab', () => {
     const resetAll = screen.getByRole('button', { name: 'Reset all' });
     expect(resetAll).toBeDisabled();
 
-    (await findSlider('To the side', 'Hold')).focus();
+    (await findSlider(SIDE_LABEL, 'Hold')).focus();
     await user.keyboard('{ArrowRight}');
 
     await vi.waitFor(() =>
@@ -100,9 +111,9 @@ describe('the Fit tab', () => {
     const user = userEvent.setup();
     await renderFit();
 
-    (await findSlider('To the side', 'Hold')).focus();
+    (await findSlider(SIDE_LABEL, 'Hold')).focus();
     await user.keyboard('{ArrowRight}');
-    (await findSlider('Walk stride', 'Look')).focus();
+    (await findSlider(STRIDE_LABEL, 'Look')).focus();
     await user.keyboard('{ArrowRight}');
     const clips = within(screen.getByRole('region', { name: 'Clips' }));
     await user.click(clips.getByRole('combobox', { name: 'Walk' }));
@@ -117,7 +128,7 @@ describe('the Fit tab', () => {
     expect(screen.getByText('Same as the project’s files.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reset all' })).toBeDisabled();
     // The sliders show the project's values again.
-    expect(await findSlider('To the side', 'Hold')).toHaveValue(String(CONTENT.player.hold.side));
+    expect(await findSlider(SIDE_LABEL, 'Hold')).toHaveValue(String(CONTENT.player.hold.side));
     // The same preview, shown the project's character: nothing is loaded again.
     expect(engine.started).toHaveLength(1);
   });
@@ -162,7 +173,7 @@ describe('the Fit tab', () => {
     await vi.waitFor(() => expect(engine.started).toHaveLength(2));
     expect(engine.started[1].fit.hold).toEqual(second.hold);
     const hold = within(screen.getByRole('region', { name: 'Hold' }));
-    expect(hold.queryByText('Height', { selector: '[data-slot=field-label]' })).toBeNull();
-    expect(hold.getByText('To the side', { selector: '[data-slot=field-label]' })).toBeVisible();
+    expect(hold.queryByText(HEIGHT_LABEL, { selector: '[data-slot=field-label]' })).toBeNull();
+    expect(hold.getByText(SIDE_LABEL, { selector: '[data-slot=field-label]' })).toBeVisible();
   });
 });

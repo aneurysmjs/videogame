@@ -1,5 +1,6 @@
 import { ClipboardCopyIcon, SaveIcon } from 'lucide-react';
 import { type FC, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { changeFile, exportChanges } from '@/modules/game/infra/contentSave';
@@ -25,15 +26,16 @@ function files(changes: readonly ContentChange[]): string {
  * to project writes them into their files (only under `pnpm dev`, `onSave`).
  */
 export const ContentActions: FC<ContentActionsProps> = ({ changes, onSave }) => {
+  const { t } = useTranslation();
   const [saving, setSaving] = useState(false);
   const none = changes.length === 0;
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(exportChanges(changes));
-      toast.success(`Copied ${files(changes)} as JSON.`);
+      toast.success(t('editor.content.copied', { files: files(changes) }));
     } catch {
-      toast.error('Could not copy to the clipboard.');
+      toast.error(t('editor.content.copy_failed'));
     }
   };
 
@@ -42,9 +44,10 @@ export const ContentActions: FC<ContentActionsProps> = ({ changes, onSave }) => 
     try {
       const saved = files(changes);
       await write(changes);
-      toast.success(`Saved ${saved}.`);
+      toast.success(t('editor.content.saved', { files: saved }));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not save.');
+      // The dev server's reason, as it gave it (English, like the content's checks).
+      toast.error(error instanceof Error ? error.message : t('editor.content.save_failed'));
     } finally {
       setSaving(false);
     }
@@ -53,17 +56,17 @@ export const ContentActions: FC<ContentActionsProps> = ({ changes, onSave }) => 
   return (
     <div className="flex flex-col gap-2">
       <p className="text-xs text-muted-foreground" aria-live="polite">
-        {none ? 'Same as the project’s files.' : `Differs from the project’s ${files(changes)}.`}
+        {none ? t('editor.content.same') : t('editor.content.differs', { files: files(changes) })}
       </p>
       <div className="flex gap-2">
         <Button variant="outline" size="sm" disabled={none} onClick={copy}>
           <ClipboardCopyIcon />
-          Export
+          {t('editor.content.export')}
         </Button>
         {onSave && (
           <Button size="sm" disabled={none || saving} onClick={() => save(onSave)}>
             <SaveIcon />
-            {saving ? 'Saving…' : 'Save to project'}
+            {saving ? t('editor.content.saving') : t('editor.content.save')}
           </Button>
         )}
       </div>

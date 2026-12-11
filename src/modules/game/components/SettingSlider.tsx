@@ -1,16 +1,30 @@
 import { RotateCcwIcon } from 'lucide-react';
 import { useId } from 'react';
 import { type Control, Controller, type FieldValues, type Path } from 'react-hook-form';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldTitle } from '@/components/ui/field';
 import { Slider } from '@/components/ui/slider';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { formatSetting, type TuningField } from '@/modules/game/lib/tuning';
+import type { MessageKey } from '@/lib/i18n';
+import { formatSetting, type TuningField, type Unit } from '@/modules/game/lib/tuning';
+
+/** Each unit's name in the locale files: a row keeps the symbol, the player reads theirs. */
+const UNIT_KEYS: Record<Exclude<Unit, ''>, MessageKey> = {
+  m: 'units.m',
+  'm/s': 'units.m_per_s',
+  s: 'units.s',
+  '°': 'units.degrees',
+  '×': 'units.times',
+};
 
 export interface SettingSliderProps<T extends FieldValues> {
   /** Where the value is in the form. */
   name: Path<T>;
-  /** Its row in a table (`TUNING_FIELDS`, `HOLD_FIELDS`…): label, range, step, unit, hint. */
+  /**
+   * Its row in a table (`TUNING_FIELDS`, `HOLD_FIELDS`…): range, step, unit, and the keys of its
+   * label and hint in the locale files.
+   */
   field: TuningField;
   /** What the reset button puts back: the project's value. */
   defaultValue: number;
@@ -29,6 +43,10 @@ export function SettingSlider<T extends FieldValues>({
   control,
 }: SettingSliderProps<T>) {
   const labelId = useId();
+  const { t } = useTranslation();
+  const label = t(field.label as MessageKey);
+  const unit = field.unit === '' ? '' : t(UNIT_KEYS[field.unit]);
+  const show = (value: number) => formatSetting(field, value, unit);
 
   return (
     <Controller
@@ -40,10 +58,10 @@ export function SettingSlider<T extends FieldValues>({
         return (
           <Field data-invalid={fieldState.invalid || undefined} className="gap-2">
             <div className="flex items-center justify-between gap-2">
-              <FieldTitle id={labelId}>{field.label}</FieldTitle>
+              <FieldTitle id={labelId}>{label}</FieldTitle>
               <div className="flex items-center gap-1">
                 <span aria-hidden className="text-sm font-medium tabular-nums">
-                  {formatSetting(field, value)}
+                  {show(value)}
                 </span>
                 <Tooltip>
                   <TooltipTrigger
@@ -53,7 +71,7 @@ export function SettingSlider<T extends FieldValues>({
                         size="icon-xs"
                         // Plainly out of play when there is nothing to reset, not just a little fainter.
                         className="disabled:text-muted-foreground"
-                        aria-label={`Reset ${field.label} to ${formatSetting(field, defaultValue)}`}
+                        aria-label={t('common.reset_setting', { label, value: show(defaultValue) })}
                         // Already there: nothing to reset.
                         disabled={value === defaultValue}
                         onClick={() => input.onChange(defaultValue)}
@@ -62,7 +80,9 @@ export function SettingSlider<T extends FieldValues>({
                   >
                     <RotateCcwIcon />
                   </TooltipTrigger>
-                  <TooltipContent>Reset to {formatSetting(field, defaultValue)}</TooltipContent>
+                  <TooltipContent>
+                    {t('common.reset_to', { value: show(defaultValue) })}
+                  </TooltipContent>
                 </Tooltip>
               </div>
             </div>
@@ -75,7 +95,7 @@ export function SettingSlider<T extends FieldValues>({
               step={field.step}
               onValueChange={(next) => input.onChange(Array.isArray(next) ? next[0] : next)}
             />
-            <FieldDescription className="text-xs">{field.hint}</FieldDescription>
+            <FieldDescription className="text-xs">{t(field.hint as MessageKey)}</FieldDescription>
             <FieldError errors={[fieldState.error]} />
           </Field>
         );

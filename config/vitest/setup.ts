@@ -1,6 +1,9 @@
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';
 import '@testing-library/jest-dom/vitest';
+// Registers the default language's instance (English), so a component rendered in a test with no
+// provider shows its English text, as tests expect.
+import '@/lib/i18n';
 
 // Node 25+ ships its own Web Storage on `globalThis`, and without `--localstorage-file` it is
 // `undefined` — shadowing jsdom's, so every `localStorage.getItem` in a test throws. Put jsdom's back.

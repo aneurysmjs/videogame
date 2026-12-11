@@ -1,4 +1,5 @@
 import { type FC, type KeyboardEvent, type PointerEvent, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { clampEditorWidth, EDITOR_WIDTH } from '@/modules/game/lib/editorWidth';
 
 interface ResizeHandleProps {
@@ -15,6 +16,7 @@ interface ResizeHandleProps {
  * dragging, so the game under it never sees the drag.
  */
 export const ResizeHandle: FC<ResizeHandleProps> = ({ width, onResize }) => {
+  const { t } = useTranslation();
   /** Where the drag started: the pointer's x and the width then. */
   const drag = useRef<{ x: number; width: number } | null>(null);
 
@@ -58,7 +60,7 @@ export const ResizeHandle: FC<ResizeHandleProps> = ({ width, onResize }) => {
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize the editor"
+      aria-label={t('game.resize_editor')}
       aria-valuenow={width}
       aria-valuemin={EDITOR_WIDTH.min}
       aria-valuemax={EDITOR_WIDTH.max}

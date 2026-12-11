@@ -6,7 +6,13 @@ import {
   tuningSchemaFor,
 } from '@/modules/game/infra/tuning.schema';
 import { TEST_TUNING } from '@/modules/game/lib/fixtures';
-import { formatSetting, TUNING_FIELDS, type TuningGroup } from '@/modules/game/lib/tuning';
+import {
+  formatSetting,
+  TUNING_FIELDS,
+  type TuningField,
+  type TuningGroup,
+  type Unit,
+} from '@/modules/game/lib/tuning';
 
 /** The shipped types of enemy: the tests read their ids rather than repeat them. */
 const [FIRST, SECOND] = CONTENT.enemies;
@@ -88,7 +94,7 @@ describe('tuningSchema', () => {
 });
 
 describe('formatSetting', () => {
-  const field = (step: number, unit: string) => ({
+  const field = (step: number, unit: Unit): TuningField => ({
     key: 'x',
     label: 'X',
     hint: '',
@@ -102,6 +108,10 @@ describe('formatSetting', () => {
     expect(formatSetting(field(0.1, 's'), 2.4)).toBe('2.4 s');
     expect(formatSetting(field(0.05, 's'), 0.6)).toBe('0.60 s');
     expect(formatSetting(field(1, ''), 4)).toBe('4');
+  });
+
+  it('shows the unit it is given, in another language', () => {
+    expect(formatSetting(field(0.5, 'm/s'), 2, 'м/с')).toBe('2.0 м/с');
   });
 });
 

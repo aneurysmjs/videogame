@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import type { FC } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ToggleTheme } from '@/components/core/ToggleTheme';
 import {
   NavigationMenu,
@@ -7,19 +8,26 @@ import {
   NavigationMenuLink,
   NavigationMenuList,
 } from '@/components/ui/navigation-menu';
+import type { MessageKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { AccountMenu } from '@/modules/auth/components/AccountMenu';
 import { useAuth } from '@/modules/auth/components/AuthProvider';
 
-const navLinks = [{ to: '/', label: 'Home' }] as const;
+interface NavLink {
+  to: '/' | '/workbench';
+  label: MessageKey;
+}
+
+const navLinks: readonly NavLink[] = [{ to: '/', label: 'app.nav.home' }];
 /** Only for the admin: anyone else is told there it is not for them. */
-const adminLinks = [{ to: '/workbench', label: 'Workbench' }] as const;
+const adminLinks: readonly NavLink[] = [{ to: '/workbench', label: 'app.nav.workbench' }];
 
 interface HeaderProps {
   className?: string;
 }
 
 export const Header: FC<HeaderProps> = ({ className }) => {
+  const { t } = useTranslation();
   const { isAdmin } = useAuth();
   const links = isAdmin ? [...navLinks, ...adminLinks] : navLinks;
 
@@ -31,7 +39,7 @@ export const Header: FC<HeaderProps> = ({ className }) => {
         <NavigationMenuList>
           {links.map((link) => (
             <NavigationMenuItem key={link.to} className="mr-2">
-              <NavigationMenuLink render={<Link to={link.to}>{link.label}</Link>} />
+              <NavigationMenuLink render={<Link to={link.to}>{t(link.label)}</Link>} />
             </NavigationMenuItem>
           ))}
         </NavigationMenuList>

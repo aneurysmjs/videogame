@@ -45,15 +45,16 @@ export type WeaponFit = Pick<WeaponDesign, 'bulk' | 'grip' | 'support'>;
 
 /**
  * What a hold may be, one row a number: the workbench's sliders are drawn from it and the content
- * schema (`infra/content.schema.ts`) is built from it, so the two can't disagree. An enemy's
+ * schema (`infra/content.schema.ts`) is built from it, so the two can't disagree. Each label and
+ * hint is a key of the locale files (`src/locales/`), shown by `SettingSlider`. An enemy's
  * `height` is not its to change: it is at its eye, where the rules look for its line of fire
  * (`contentProblems`).
  */
 export const HOLD_FIELDS: Fields<Hold> = [
   {
     key: 'side',
-    label: 'To the side',
-    hint: 'How far to the right of the middle the weapon is held (against the shoulder).',
+    label: 'weapon.hold.side.label',
+    hint: 'weapon.hold.side.hint',
     min: -0.4,
     max: 0.4,
     step: 0.01,
@@ -61,8 +62,8 @@ export const HOLD_FIELDS: Fields<Hold> = [
   },
   {
     key: 'height',
-    label: 'Height',
-    hint: 'How high it is held, above the feet. Shots leave from up here, so keep it over a barricade.',
+    label: 'weapon.hold.height.label',
+    hint: 'weapon.hold.height.hint',
     min: 0.5,
     max: 2.2,
     step: 0.01,
@@ -70,8 +71,8 @@ export const HOLD_FIELDS: Fields<Hold> = [
   },
   {
     key: 'forward',
-    label: 'Forward',
-    hint: 'How far in front of the middle it is held.',
+    label: 'weapon.hold.forward.label',
+    hint: 'weapon.hold.forward.hint',
     min: -0.3,
     max: 0.5,
     step: 0.01,
@@ -79,8 +80,8 @@ export const HOLD_FIELDS: Fields<Hold> = [
   },
   {
     key: 'length',
-    label: 'Length',
-    hint: 'From where it is held to the muzzle, where every shot leaves.',
+    label: 'weapon.hold.length.label',
+    hint: 'weapon.hold.length.hint',
     min: 0.2,
     max: 1.2,
     step: 0.01,
@@ -92,8 +93,8 @@ export const HOLD_FIELDS: Fields<Hold> = [
 export const WEAPON_FIELDS: Fields<WeaponFit> = [
   {
     key: 'bulk',
-    label: 'Bulk',
-    hint: 'How thick it is drawn: 1 is slim.',
+    label: 'weapon.design.bulk.label',
+    hint: 'weapon.design.bulk.hint',
     min: 0.5,
     max: 2,
     step: 0.05,
@@ -101,8 +102,8 @@ export const WEAPON_FIELDS: Fields<WeaponFit> = [
   },
   {
     key: 'grip',
-    label: 'Grip',
-    hint: 'Where the right hand holds it, from the held end.',
+    label: 'weapon.design.grip.label',
+    hint: 'weapon.design.grip.hint',
     min: 0,
     max: 0.6,
     step: 0.01,
@@ -110,8 +111,8 @@ export const WEAPON_FIELDS: Fields<WeaponFit> = [
   },
   {
     key: 'support',
-    label: 'Support',
-    hint: 'Where the left hand steadies it: past the grip, short of the muzzle.',
+    label: 'weapon.design.support.label',
+    hint: 'weapon.design.support.hint',
     min: 0.05,
     max: 1,
     step: 0.01,

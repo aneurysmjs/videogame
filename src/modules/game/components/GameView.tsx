@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { createLatest } from '@/lib/createLatest';
 import { ControlsHint } from '@/modules/game/components/ControlsHint';
@@ -60,6 +61,7 @@ interface GameViewProps {
  * "the middle of the screen" means to the camera) is only what is left visible.
  */
 export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canEdit = false }) => {
+  const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const playAgainRef = useRef<HTMLButtonElement>(null);
   const gameRef = useRef<Game | null>(null);
@@ -201,7 +203,7 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
         <div
           ref={containerRef}
           role="application"
-          aria-label="Game. W and S walk, A and D turn, Q and E strafe, Space jumps, click to shoot the red robots, and dodge their bolts. F switches the laser on and off, and the right mouse button fires it while held: sweep it across a robot to cut it in two. Your drones shoot robots that come close. Move the mouse to look around; rest it near the left or right edge to keep turning. Escape pauses."
+          aria-label={t('game.view.label')}
           tabIndex={exited ? -1 : 0}
           className="absolute inset-0 cursor-crosshair touch-none outline-none select-none"
           onFocus={() => setFocused(true)}
@@ -212,13 +214,13 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
 
         {status === 'loading' && !exited && (
           <p className="absolute inset-0 grid place-items-center text-sm text-slate-700">
-            Loading…
+            {t('common.loading')}
           </p>
         )}
 
         {status === 'error' && (
           <p className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-slate-700">
-            The game couldn’t start. Your browser may not support WebGL.
+            {t('game.view.error')}
           </p>
         )}
 
@@ -253,12 +255,15 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
         {exited && (
           <div className="absolute inset-0 grid place-items-center p-6">
             <div className="flex flex-col items-center gap-3 rounded-xl bg-background/90 p-6 text-center text-foreground shadow-md backdrop-blur">
-              <h2 className="text-lg font-semibold">You left the game</h2>
+              <h2 className="text-lg font-semibold">{t('game.exit.title')}</h2>
               <p className="text-sm text-muted-foreground">
-                Enemies down: <FinalScore enemiesDown={enemiesDown} />
+                <Trans
+                  i18nKey="game.exit.score"
+                  components={{ score: <FinalScore enemiesDown={enemiesDown} /> }}
+                />
               </p>
               <Button ref={playAgainRef} onClick={startOver}>
-                Play again
+                {t('game.exit.play_again')}
               </Button>
             </div>
           </div>

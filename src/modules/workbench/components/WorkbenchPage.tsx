@@ -1,4 +1,5 @@
 import type { FC } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/modules/auth/components/AuthProvider';
 import { SignInButton } from '@/modules/auth/components/SignInButton';
@@ -18,6 +19,7 @@ const saveToProject = import.meta.env.DEV ? saveChanges : undefined;
  */
 export const WorkbenchPage: FC = () => {
   const { state, isAdmin } = useAuth();
+  const { t } = useTranslation();
 
   if (state.status === 'loading') {
     return (
@@ -34,11 +36,11 @@ export const WorkbenchPage: FC = () => {
   return (
     <div className="grid place-items-center p-6">
       <div className="flex max-w-sm flex-col items-center gap-4 text-center">
-        <h1 className="text-lg font-semibold">The workbench is for the admin</h1>
+        <h1 className="text-lg font-semibold">{t('workbench.admin_only')}</h1>
         <p className="text-sm text-muted-foreground">
           {state.status === 'signed-in'
-            ? 'It brings models into the game and fits them. Your account can play, not edit.'
-            : 'Sign in with the admin’s account to bring models in and fit them.'}
+            ? t('workbench.admin_only_signed_in')
+            : t('workbench.admin_only_signed_out')}
         </p>
         {state.status !== 'signed-in' && <SignInButton />}
       </div>

@@ -1,5 +1,6 @@
 import { BoxesIcon, PersonStandingIcon, SwordsIcon } from 'lucide-react';
 import { type FC, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ContentActions, type SaveContent } from '@/modules/game/components/ContentActions';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
@@ -32,6 +33,7 @@ interface WorkbenchProps {
  * one WebGL context is alive; the files they load come from one store, each fetched once.
  */
 export const Workbench: FC<WorkbenchProps> = ({ onSave, initialTab = 'assets' }) => {
+  const { t } = useTranslation();
   const [tab, setTab] = useState<Tab>(initialTab);
   /** The definitions as the workbench has made them: the project's until something is fitted. */
   const [content, setContent] = useState<Content>(CONTENT);
@@ -47,19 +49,19 @@ export const Workbench: FC<WorkbenchProps> = ({ onSave, initialTab = 'assets' })
     >
       <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b px-4 py-3">
         <div className="flex items-center gap-4">
-          <h1 className="text-base font-semibold">Workbench</h1>
+          <h1 className="text-base font-semibold">{t('workbench.title')}</h1>
           <TabsList>
             <TabsTrigger value="assets">
               <BoxesIcon />
-              Assets
+              {t('workbench.tab.assets')}
             </TabsTrigger>
             <TabsTrigger value="fit">
               <PersonStandingIcon />
-              Fit
+              {t('workbench.tab.fit')}
             </TabsTrigger>
             <TabsTrigger value="arena">
               <SwordsIcon />
-              Arena
+              {t('workbench.tab.arena')}
             </TabsTrigger>
           </TabsList>
         </div>

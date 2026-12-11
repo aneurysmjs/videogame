@@ -1,4 +1,5 @@
 import type { FC, ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -9,13 +10,22 @@ interface ControlsHintProps {
   className?: string;
 }
 
-const Key: FC<{ children: string }> = ({ children }) => (
+interface KeyProps {
+  children: string;
+}
+
+const Key: FC<KeyProps> = ({ children }) => (
   <kbd className="inline-flex min-w-6 items-center justify-center rounded border border-border bg-muted px-1.5 font-mono text-xs">
     {children}
   </kbd>
 );
 
-const Row: FC<{ keys: ReactNode; children: string }> = ({ keys, children }) => (
+interface RowProps {
+  keys: ReactNode;
+  children: string;
+}
+
+const Row: FC<RowProps> = ({ keys, children }) => (
   <div className="flex items-center gap-2">
     <span className="flex gap-1">{keys}</span>
     <span className="text-muted-foreground">{children}</span>
@@ -23,6 +33,8 @@ const Row: FC<{ keys: ReactNode; children: string }> = ({ keys, children }) => (
 );
 
 export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className }) => {
+  const { t } = useTranslation();
+
   return (
     <div
       className={cn(
@@ -38,7 +50,7 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
           </>
         }
       >
-        walk forward / back
+        {t('game.controls.walk')}
       </Row>
       <Row
         keys={
@@ -48,7 +60,7 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
           </>
         }
       >
-        turn (arrow keys work too)
+        {t('game.controls.turn')}
       </Row>
       <Row
         keys={
@@ -58,32 +70,28 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
           </>
         }
       >
-        strafe
+        {t('game.controls.strafe')}
       </Row>
-      <Row keys={<Key>Space</Key>}>jump</Row>
-      <Row keys={<Key>Click</Key>}>shoot the red robots (hold to keep firing)</Row>
+      <Row keys={<Key>Space</Key>}>{t('game.controls.jump')}</Row>
+      <Row keys={<Key>{t('game.controls.key_click')}</Key>}>{t('game.controls.shoot')}</Row>
       <Row
         keys={
           <>
             <Key>F</Key>
-            <Key>Right click</Key>
+            <Key>{t('game.controls.key_right_click')}</Key>
           </>
         }
       >
-        laser: F switches it on and off, right click fires while held
+        {t('game.controls.laser')}
       </Row>
-      <Row keys={<Key>Mouse</Key>}>look around (rest near an edge to keep turning)</Row>
-      <Row keys={<Key>Scroll</Key>}>zoom</Row>
-      <Row keys={<Key>Esc</Key>}>pause menu</Row>
-      <p className="max-w-72 text-xs text-muted-foreground">
-        Sweep the laser across a robot to cut it along that line, or hold it still to burn through.
-        The pieces can be cut again. Your drones shoot any robot that comes close. Robots shoot
-        back: when a robot’s eye flares white, a bolt is coming, so move.
-      </p>
+      <Row keys={<Key>{t('game.controls.key_mouse')}</Key>}>{t('game.controls.look')}</Row>
+      <Row keys={<Key>{t('game.controls.key_scroll')}</Key>}>{t('game.controls.zoom')}</Row>
+      <Row keys={<Key>Esc</Key>}>{t('game.controls.pause')}</Row>
+      <p className="max-w-72 text-xs text-muted-foreground">{t('game.controls.tips')}</p>
 
       {!playing && (
         <Button size="sm" onClick={onPlay}>
-          Click to play
+          {t('game.controls.play')}
         </Button>
       )}
     </div>

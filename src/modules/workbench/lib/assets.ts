@@ -1,7 +1,7 @@
 import type { Manifest, ManifestEntry } from '@/modules/game/infra/assetManifest.schema';
 import { type AssetProblem, checkModel } from '@/modules/game/lib/assetChecks';
 import type { Budgets } from '@/modules/game/lib/budgets';
-import { mapClips } from '@/modules/game/lib/character';
+import { type ClipMap, mapClips } from '@/modules/game/lib/character';
 import type { Content } from '@/modules/game/lib/content';
 
 /**
@@ -12,6 +12,20 @@ import type { Content } from '@/modules/game/lib/content';
  * now.
  */
 
+/** The player, named in the player's language where it is shown. */
+export interface PlayerUser {
+  kind: 'player';
+}
+
+/** A type of enemy, by its definition's label (content: shown as the file has it). */
+export interface EnemyUser {
+  kind: 'enemy';
+  label: string;
+}
+
+/** Who is drawn with a character file. */
+export type AssetUser = PlayerUser | EnemyUser;
+
 /** One character file, as the Assets tab lists it. */
 export interface AssetRow {
   /** Under `assets/`: `characters/player/model.glb`. */
@@ -21,8 +35,8 @@ export interface AssetRow {
   /** How it is named in the list: the folder, and the clip's file for a clip of its own. */
   name: string;
   entry: ManifestEntry;
-  /** Who is drawn with it: "The player", each type of enemy's label. */
-  usedBy: string[];
+  /** Who is drawn with it: the player, each type of enemy. */
+  usedBy: AssetUser[];
   /** What the checks say of a model (most serious first); none for a clip. */
   problems: AssetProblem[];
 }
@@ -30,6 +44,13 @@ export interface AssetRow {
 export interface AssetRowsParams {
   content: Content;
   budgets: Budgets;
+}
+
+/** A character, the folder of its model and the clips its definition names. */
+interface ModelUser {
+  user: AssetUser;
+  model: string;
+  clips?: ClipMap;
 }
 
 /** The folder of a character file: `characters/<folder>/…`. */
@@ -50,9 +71,13 @@ function nameOf(path: string): string {
  * by a definition that names none, the clips its names suggest (`mapClips`), as the intake does.
  */
 export function assetRows(manifest: Manifest, { content, budgets }: AssetRowsParams): AssetRow[] {
-  const users = [
-    { label: 'The player', model: content.player.model, clips: content.player.clips },
-    ...content.enemies.map(({ label, model, clips }) => ({ label, model, clips })),
+  const users: ModelUser[] = [
+    { user: { kind: 'player' }, model: content.player.model, clips: content.player.clips },
+    ...content.enemies.map(({ label, model, clips }): ModelUser => ({
+      user: { kind: 'enemy', label },
+      model,
+      clips,
+    })),
   ];
 
   return Object.keys(manifest)
@@ -75,7 +100,7 @@ export function assetRows(manifest: Manifest, { content, budgets }: AssetRowsPar
         folder,
         name: nameOf(path),
         entry,
-        usedBy: using.map(({ label }) => label),
+        usedBy: using.map(({ user }) => user),
         problems,
       };
     });

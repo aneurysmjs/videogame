@@ -1,5 +1,6 @@
 import { LogOut } from 'lucide-react';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -7,9 +8,13 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useStoredLocale } from '@/hooks/useStoredLocale';
+import { LOCALE_NAMES, parseLocale, saveLocale, SUPPORTED_LOCALES } from '@/lib/locale';
 import { type AuthUser, initialsOf } from '../lib/user';
 import { useAuth } from './AuthProvider';
 import { SignInButton } from './SignInButton';
@@ -35,10 +40,23 @@ interface UserMenuProps {
 }
 
 function UserMenu({ user, onSignOut }: UserMenuProps) {
+  const { t } = useTranslation();
+  const locale = useStoredLocale();
+
+  const pickLocale = (value: unknown) => {
+    const picked = parseLocale(value);
+
+    if (picked) {
+      saveLocale(picked);
+    }
+  };
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button variant="ghost" size="sm" aria-label={`Account: ${user.name}`} />}
+        render={
+          <Button variant="ghost" size="sm" aria-label={t('menu.account', { name: user.name })} />
+        }
       >
         <Avatar user={user} />
         <span className="max-w-32 truncate max-sm:hidden">{user.name}</span>
@@ -51,9 +69,21 @@ function UserMenu({ user, onSignOut }: UserMenuProps) {
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{t('menu.language')}</DropdownMenuLabel>
+          <DropdownMenuRadioGroup value={locale} onValueChange={pickLocale}>
+            {SUPPORTED_LOCALES.map((each) => (
+              // Each in its own language, and said so, for a screen reader to read it right.
+              <DropdownMenuRadioItem key={each} value={each} lang={each}>
+                {LOCALE_NAMES[each]}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
         <DropdownMenuItem onClick={onSignOut}>
           <LogOut />
-          Sign out
+          {t('menu.sign_out')}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

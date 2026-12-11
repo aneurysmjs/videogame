@@ -1,7 +1,8 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LOCALE_STORAGE_KEY, readLocale } from '@/lib/locale';
 import { AccountMenu } from '@/modules/auth/components/AccountMenu';
 import { AuthProvider } from '@/modules/auth/components/AuthProvider';
 import type { AuthUser } from '@/modules/auth/lib/user';
@@ -29,6 +30,10 @@ const ada: AuthUser = {
   emailVerified: true,
   photoUrl: null,
 };
+
+afterEach(() => {
+  localStorage.clear();
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -104,6 +109,22 @@ describe('AccountMenu', () => {
 
     act(() => firebase.report?.(null));
     expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+  });
+
+  it('picks the language, kept for the next visit', async () => {
+    const user = userEvent.setup();
+    await renderMenu(ada);
+
+    await user.click(screen.getByRole('button', { name: 'Account: Ada Lovelace' }));
+    // Each language is named in itself, whatever the page is in.
+    expect(await screen.findByRole('menuitemradio', { name: 'English' })).toBeChecked();
+
+    await user.click(screen.getByRole('menuitemradio', { name: 'Русский' }));
+
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('ru');
+    expect(readLocale()).toBe('ru');
+    expect(screen.getByRole('menuitemradio', { name: 'Русский' })).toBeChecked();
+    expect(screen.getByRole('menuitemradio', { name: 'Русский' })).toHaveAttribute('lang', 'ru');
   });
 
   it('hides itself when Firebase is not configured', async () => {

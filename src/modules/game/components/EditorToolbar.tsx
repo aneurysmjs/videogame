@@ -1,5 +1,6 @@
 import { PauseIcon, SlidersHorizontalIcon } from 'lucide-react';
 import type { FC } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -26,34 +27,40 @@ export const EditorToolbar: FC<EditorToolbarProps> = ({
   editorId,
   onToggleEditor,
   className,
-}) => (
-  <div
-    role="toolbar"
-    aria-label={canEdit ? 'Editor' : 'Game'}
-    className={cn(
-      'flex items-center gap-1 rounded-lg bg-background/85 p-1 text-foreground shadow-md backdrop-blur',
-      className,
-    )}
-  >
-    {canEdit && (
-      <>
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-expanded={editorOpen}
-          aria-controls={editorOpen ? editorId : undefined}
-          onClick={onToggleEditor}
-        >
-          <SlidersHorizontalIcon />
-          Editor
-        </Button>
-        <div aria-hidden className="mx-1 h-5 w-px bg-border" />
-      </>
-    )}
-    <Button variant="ghost" size="sm" onClick={onOpenMenu}>
-      <PauseIcon />
-      Menu
-      <kbd className="rounded border border-border bg-muted px-1 font-mono text-[0.65rem]">Esc</kbd>
-    </Button>
-  </div>
-);
+}) => {
+  const { t } = useTranslation();
+
+  return (
+    <div
+      role="toolbar"
+      aria-label={canEdit ? t('game.toolbar.editor') : t('game.toolbar.game')}
+      className={cn(
+        'flex items-center gap-1 rounded-lg bg-background/85 p-1 text-foreground shadow-md backdrop-blur',
+        className,
+      )}
+    >
+      {canEdit && (
+        <>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-expanded={editorOpen}
+            aria-controls={editorOpen ? editorId : undefined}
+            onClick={onToggleEditor}
+          >
+            <SlidersHorizontalIcon />
+            {t('game.toolbar.editor')}
+          </Button>
+          <div aria-hidden className="mx-1 h-5 w-px bg-border" />
+        </>
+      )}
+      <Button variant="ghost" size="sm" onClick={onOpenMenu}>
+        <PauseIcon />
+        {t('game.toolbar.menu')}
+        <kbd className="rounded border border-border bg-muted px-1 font-mono text-[0.65rem]">
+          Esc
+        </kbd>
+      </Button>
+    </div>
+  );
+};

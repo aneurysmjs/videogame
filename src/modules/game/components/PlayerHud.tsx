@@ -1,4 +1,5 @@
 import type { FC } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useLatest } from '@/hooks/useLatest';
 import type { Latest } from '@/lib/createLatest';
 import { DamageFlash } from '@/modules/game/components/DamageFlash';
@@ -20,6 +21,7 @@ interface PlayerHudProps {
  * editor beside it.
  */
 export const PlayerHud: FC<PlayerHudProps> = ({ hud, enemiesDown }) => {
+  const { t } = useTranslation();
   const { health, hits } = useLatest(hud);
 
   return (
@@ -32,7 +34,7 @@ export const PlayerHud: FC<PlayerHudProps> = ({ hud, enemiesDown }) => {
       {health === 0 && (
         <p className="pointer-events-none absolute inset-0 grid place-items-center">
           <span className="rounded-lg bg-background/85 px-4 py-2 text-base font-semibold text-foreground shadow-md backdrop-blur">
-            You’re down. Back in a moment…
+            {t('game.hud.down')}
           </span>
         </p>
       )}

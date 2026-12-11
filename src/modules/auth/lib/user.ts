@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import type { MessageKey } from '@/lib/i18n';
 
 /** The signed-in player, as the UI needs it: plain data, never Firebase's `User` object. */
 export interface AuthUser {
@@ -68,26 +69,27 @@ export function initialsOf(name: string): string {
 }
 
 /**
- * What to tell the player when Google sign-in fails, by Firebase error code. `null` when there is
- * nothing to say: they closed the popup or clicked again, which is their choice, not an error.
+ * What to tell the player when Google sign-in fails, by Firebase error code: the message's key,
+ * translated where the toast is raised. `null` when there is nothing to say: they closed the popup
+ * or clicked again, which is their choice, not an error.
  */
-export function signInErrorMessage(code: string | undefined): string | null {
+export function signInErrorMessage(code: string | undefined): MessageKey | null {
   switch (code) {
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
     case 'auth/user-cancelled':
       return null;
     case 'auth/popup-blocked':
-      return 'Your browser blocked the sign-in window. Allow pop-ups for this site and try again.';
+      return 'auth.error.popup_blocked';
     case 'auth/network-request-failed':
-      return 'Couldn’t reach Google. Check your connection and try again.';
+      return 'auth.error.network';
     case 'auth/unauthorized-domain':
-      return 'Sign-in isn’t enabled for this address yet.';
+      return 'auth.error.unauthorized_domain';
     // Authentication not set up in the console yet, or Google not enabled there.
     case 'auth/configuration-not-found':
     case 'auth/operation-not-allowed':
-      return 'Google sign-in isn’t enabled for this game yet.';
+      return 'auth.error.not_enabled';
     default:
-      return 'Couldn’t sign in with Google. Try again.';
+      return 'auth.error.unknown';
   }
 }

@@ -89,6 +89,30 @@ regenerates on dev/build.
   missing or invalid, or with no storage), save on change. One that only a module uses lives in
   its `infra/` (e.g. `modules/game/infra/tuning.storage.ts`).
 
+**Languages**: English, Spanish and Russian, with **react-i18next**. The `i18n-text` skill has the
+rules for adding text; in short:
+
+- Every word a person reads comes from `src/locales/{en,es,ru}.json` (flat keys, sorted) through
+  `t()`. **Keys are typed** (`src/i18next.d.ts`, from `en.json`): a key not in English fails
+  `pnpm typecheck`. `src/lib/i18n.test.ts` holds Spanish and Russian to English's keys, each
+  language's plural forms (`ru`: `_one`, `_few`, `_many`, `_other`) and the same `{{names}}`.
+- **One instance per language** (`getI18n(locale)`, `src/lib/i18n.ts`, the files bundled and
+  ready at once); the root hands the player's to `I18nextProvider` and sets `<html lang>`.
+  Changing language hands down another instance: no global is changed.
+- **The choice is a stored preference**, like the theme (`src/lib/locale.ts`): picked in the
+  account menu (signed in), kept in localStorage (`preferred-locale`), parsed, followed by other
+  tabs. With none, the browser's languages (`navigator.languages`: `es-CO` is `es`), else
+  English. `useStoredLocale` reads it; the prerendered shell and the first render are English.
+- **Text kept as data holds keys**: a slider row's `label` and `hint` (`TUNING_FIELDS`,
+  `HOLD_FIELDS`, `WEAPON_FIELDS`) are keys that `SettingSlider` translates, with the unit
+  (`units.*`); a test holds every row to the locale files. Maps of options are
+  `Record<…, MessageKey>`.
+- **Not translated**: content (a definition's `label`, file, clip and sound names), and the
+  checks' reports (`checkModel`, `contentProblems`, `clipProblems`), which the Node scripts print
+  and the tests read.
+- Tests render English (`config/vitest/setup.ts` registers that instance) and assert English
+  text; another language is tested inside `<I18nextProvider i18n={getI18n('ru')}>`.
+
 **Firebase** (`src/lib/firebase.ts`) is configured from `VITE_FIREBASE_*` variables in
 `.env.local` (not committed; `.env.example` lists them). The values are inlined into the bundle:
 Firebase's web config is public by design, and Auth, its authorized domains and security rules
@@ -110,8 +134,9 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
   can play.
 - `SignInButton` is "Sign in with Google", disabled until Firebase has loaded so the popup opens
   straight from the click (browsers block popups opened later). The header's `AccountMenu` shows
-  it, then the player's menu once signed in; the landing page shows a large one. Sign-in errors become a toast (`signInErrorMessage`); closing the popup is not
-  an error and says nothing.
+  it, then the player's menu once signed in (the language, and Sign out); the landing page shows
+  a large one. Sign-in errors become a toast (`signInErrorMessage` gives the message's key);
+  closing the popup is not an error and says nothing.
 - New sign-in domains (a custom domain) must be added under Authentication → Settings →
   Authorized domains. `localhost`, `lady-drones.web.app` and `lady-drones.firebaseapp.com` are
   there by default.
@@ -145,8 +170,9 @@ src/
     ui/                   # shadcn/ui generated components (don't hand-edit unless necessary)
     core/                 # app chrome: Shell, Header, ToggleTheme, NotFound
     providers/            # context providers (ThemeProvider, …)
-  hooks/                  # cross-cutting hooks (useMediaQuery)
-  lib/                    # utilities (firebase.ts, theme.ts, utils.ts)
+  hooks/                  # cross-cutting hooks (useMediaQuery, useStoredLocale)
+  lib/                    # utilities (firebase.ts, theme.ts, i18n.ts, locale.ts, utils.ts)
+  locales/                # en.json, es.json, ru.json: every word the UI shows, by key
   modules/<module>/       # feature modules
     components/           # the module's components
     hooks/                # the module's hooks (React Query keys live in <module>Keys.ts)
@@ -1212,6 +1238,8 @@ Project-owned skills live directly in `.claude/skills/` (not vendored, not in `s
 - `scripts`: how the Node scripts in `scripts/` are written: TypeScript as `.mts`, run with plain
   `node` (which strips the types), only erasable syntax, project code imported by relative path
   with its `.ts` extension (never `@/`), thin shells over tested code in `src/`
+- `i18n-text`: adding or changing visible text: a key in all three locale files, `t()`, plural
+  forms, keys in tables, what is not translated, the Spanish and Russian voice
 
 `.agents/` is excluded from oxlint and oxfmt.
 

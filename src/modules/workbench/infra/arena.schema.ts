@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { MessageKey } from '@/lib/i18n';
 import { ARENA } from '@/modules/game/lib/arena';
 import { ENEMY_MODES, type EnemyMode } from '@/modules/game/lib/enemies';
 import { ARENA_SPEEDS } from '@/modules/workbench/lib/arena';
@@ -10,7 +11,13 @@ import { ARENA_SPEEDS } from '@/modules/workbench/lib/arena';
 export const MIN_SEED = 1;
 export const MAX_SEED = 999;
 
-const SEED_MESSAGE = `A seed is a whole number from ${MIN_SEED} to ${MAX_SEED}.`;
+/**
+ * What the form says of a seed it refuses: a key of the locale files, shown with `MIN_SEED` and
+ * `MAX_SEED` filled in (`{{min}}`, `{{max}}`).
+ */
+export const SEED_MESSAGE: MessageKey = 'workbench.arena.seed_invalid';
+
+const SPEED_MESSAGE: MessageKey = 'workbench.arena.speed_invalid';
 
 /**
  * The arena's controls, as the form holds them: the seed as typed (a string), everything else as
@@ -41,7 +48,7 @@ export const arenaSchema = z.strictObject({
   mode: z.enum(ENEMY_MODES as [EnemyMode, ...EnemyMode[]]),
   untouchable: z.boolean(),
   drones: z.boolean(),
-  speed: z.number().refine((speed) => ARENA_SPEEDS.includes(speed), 'Pick one of the speeds.'),
+  speed: z.number().refine((speed) => ARENA_SPEEDS.includes(speed), SPEED_MESSAGE),
   seed: seedSchema,
   // It takes what the form holds.
 }) satisfies z.ZodType<unknown, ArenaForm>;

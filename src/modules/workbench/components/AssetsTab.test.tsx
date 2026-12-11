@@ -1,6 +1,8 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { I18nextProvider } from 'react-i18next';
 import { describe, expect, it, vi } from 'vitest';
+import { getI18n } from '@/lib/i18n';
 import type { Manifest, ManifestEntry } from '@/modules/game/infra/assetManifest.schema';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
 import type { ModelInspection } from '@/modules/game/lib/assetChecks';
@@ -87,6 +89,20 @@ function renderAssets() {
   );
 }
 
+function renderAssetsIn(locale: 'es' | 'ru') {
+  render(
+    <I18nextProvider i18n={getI18n(locale)}>
+      <AssetsTab
+        content={TEST_CONTENT}
+        store={createAssetStore()}
+        manifest={MANIFEST}
+        budgets={BUDGETS}
+        sounds={NO_SOUNDS}
+      />
+    </I18nextProvider>,
+  );
+}
+
 describe('the Assets tab', () => {
   it('shows how much of the first download the files come to', async () => {
     renderAssets();
@@ -121,6 +137,27 @@ describe('the Assets tab', () => {
     expect(file.getByText('Open: 12 edges with nothing on one side')).toBeInTheDocument();
     expect(file.getByText('Not recorded yet')).toBeInTheDocument();
     expect(file.getByText('Walking')).toBeInTheDocument();
+  });
+
+  it("counts in the player's language, its sizes and plurals", async () => {
+    const user = userEvent.setup();
+    renderAssetsIn('ru');
+    const files = within(screen.getByRole('region', { name: 'Файлы' }));
+
+    expect(await screen.findByText('Первая загрузка: 4.50 МБ из 10.00 МБ')).toBeInTheDocument();
+    expect(
+      files.getByRole('button', { name: /^brute1 ошибкаВраг · 2.00 МБ · 8\s000 треугольников$/ }),
+    ).toBeInTheDocument();
+
+    await user.click(files.getByRole('button', { name: /^brute/ }));
+    const file = within(screen.getByRole('region', { name: 'Файл' }));
+
+    expect(
+      file.getByText('Незамкнутая: 12 рёбер с гранью лишь с одной стороны'),
+    ).toBeInTheDocument();
+    // A type of enemy is named as its file has it; the checks' reports stay English.
+    expect(file.getByText('Brute')).toBeInTheDocument();
+    expect(file.getByText(/Its mesh is open \(12 edges/)).toBeInTheDocument();
   });
 
   it('says a clip of its own is not checked, only its character’s model', async () => {

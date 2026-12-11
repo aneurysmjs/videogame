@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { createStableContext } from '@/lib/createStableContext';
 import { type AuthState, isAdmin, parseAdminEmail, signInErrorMessage } from '../lib/user';
@@ -29,6 +30,7 @@ const AuthContext = createStableContext<AuthContextVal | null>('auth', null);
  * session (which Firebase keeps across reloads) the state is `loading`.
  */
 export function AuthProvider({ children }: PropsWithChildren) {
+  const { t } = useTranslation();
   const [state, setState] = useState<AuthState>({ status: 'loading' });
   const api = useRef<AuthApi | null>(null);
 
@@ -69,18 +71,18 @@ export function AuthProvider({ children }: PropsWithChildren) {
       const message = signInErrorMessage((error as { code?: string }).code);
 
       if (message) {
-        toast.error(message);
+        toast.error(t(message));
       }
     }
-  }, []);
+  }, [t]);
 
   const signOut = useCallback(async () => {
     try {
       await api.current?.signOut();
     } catch {
-      toast.error('Couldn’t sign out. Try again.');
+      toast.error(t('auth.sign_out_failed'));
     }
-  }, []);
+  }, [t]);
 
   const value = useMemo(
     () => ({

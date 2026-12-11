@@ -1,5 +1,5 @@
 import { type Content, defaultTuning } from '@/modules/game/lib/content';
-import type { EnemyMode, EnemyType } from '@/modules/game/lib/enemies';
+import type { EnemyType } from '@/modules/game/lib/enemies';
 import type { Tuning } from '@/modules/game/lib/tuning';
 
 /**
@@ -38,10 +38,3 @@ export function arenaTuning(content: Content, drones: boolean): Tuning {
 
 /** How fast the arena can run: full speed down to a tenth. */
 export const ARENA_SPEEDS: readonly number[] = [1, 0.5, 0.25, 0.1];
-
-/** How each of `EnemyMode` is named in the arena. */
-export const ENEMY_MODE_LABELS: Record<EnemyMode, string> = {
-  fighting: 'Fighting',
-  patrolling: 'Patrolling',
-  frozen: 'Frozen',
-};

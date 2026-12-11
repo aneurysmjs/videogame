@@ -5,7 +5,8 @@ import type { EnemySounds } from '@/modules/game/lib/enemySounds';
 
 /**
  * Everything the editor can change while the game runs, and the one table that says how: each
- * setting's label, its range and step, and a line on what it does. The sliders are drawn from
+ * setting's label, its range and step, and a line on what it does (the label and the line as keys
+ * of the locale files, `tuning.<group>.<key>.label` and `.hint`). The sliders are drawn from
  * this table and the schema that checks a tuning (`infra/tuning.schema.ts`) is built from it, so
  * the two can't disagree about what a valid value is.
  */
@@ -31,17 +32,24 @@ export interface Tuning {
 /** The groups of sliders, each with its rows in `TUNING_FIELDS`. */
 export type TuningGroup = 'character' | 'drones' | 'enemies';
 
-/** One setting, as the editor shows it. */
+/** What a setting is counted in: `s` for seconds, `×` for a multiple… Empty for a plain count. */
+export type Unit = '' | 'm' | 'm/s' | 's' | '°' | '×';
+
+/**
+ * One setting, as the editor shows it. Its label and hint are keys of the locale files
+ * (`src/locales/`), which `SettingSlider` shows in the player's language: a test holds every
+ * table's keys to every language.
+ */
 export interface TuningField<K extends string = string> {
   key: K;
   label: string;
-  /** What changing it does, in a few words. */
+  /** What changing it does, in a few words (a key, as `label` is). */
   hint: string;
   min: number;
   max: number;
   step: number;
-  /** Shown after the value: `s` for seconds, `×` for a multiple… Empty for a plain count. */
-  unit: string;
+  /** Shown after the value, in the player's language (`SettingSlider`). */
+  unit: Unit;
 }
 
 /** A row for every number of `T`, each keyed by its name: a group's table. */
@@ -51,8 +59,8 @@ export type Fields<T> = { [K in keyof T & string]: TuningField<K> }[keyof T & st
 const ENEMY_FIELDS: Fields<EnemyTuning> = [
   {
     key: 'share',
-    label: 'How often',
-    hint: 'Each enemy rolls its type as it spawns. At 2 here and 1 for the other type, two in three are this one; at 0, none.',
+    label: 'tuning.enemies.share.label',
+    hint: 'tuning.enemies.share.hint',
     min: 0,
     max: 10,
     step: 1,
@@ -60,8 +68,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
   },
   {
     key: 'maxHealth',
-    label: 'Hits to take down',
-    hint: 'Applies to enemies already up, too.',
+    label: 'tuning.enemies.maxHealth.label',
+    hint: 'tuning.enemies.maxHealth.hint',
     min: 1,
     max: 10,
     step: 1,
@@ -69,8 +77,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
   },
   {
     key: 'respawnDelay',
-    label: 'Respawn time',
-    hint: 'How long a downed enemy stays down.',
+    label: 'tuning.enemies.respawnDelay.label',
+    hint: 'tuning.enemies.respawnDelay.hint',
     min: 1,
     max: 30,
     step: 0.5,
@@ -78,8 +86,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
   },
   {
     key: 'patrolSpeed',
-    label: 'Patrol speed',
-    hint: 'Walking their rounds.',
+    label: 'tuning.enemies.patrolSpeed.label',
+    hint: 'tuning.enemies.patrolSpeed.hint',
     min: 0.5,
     max: 6,
     step: 0.1,
@@ -87,8 +95,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
   },
   {
     key: 'chaseSpeed',
-    label: 'Chase speed',
-    hint: 'Running to fight or search. Faster than your run speed, and you can’t get away.',
+    label: 'tuning.enemies.chaseSpeed.label',
+    hint: 'tuning.enemies.chaseSpeed.hint',
     min: 0.5,
     max: 8,
     step: 0.1,
@@ -96,8 +104,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
   },
   {
     key: 'strafeSpeed',
-    label: 'Strafe speed',
-    hint: 'Side-stepping and backing off while they fight.',
+    label: 'tuning.enemies.strafeSpeed.label',
+    hint: 'tuning.enemies.strafeSpeed.hint',
     min: 0,
     max: 6,
     step: 0.1,
@@ -105,8 +113,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
   },
   {
     key: 'sightRange',
-    label: 'Sight range',
-    hint: 'How far away they can spot you.',
+    label: 'tuning.enemies.sightRange.label',
+    hint: 'tuning.enemies.sightRange.hint',
     min: 4,
     max: 40,
     step: 1,
@@ -114,8 +122,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
   },
   {
     key: 'fireInterval',
-    label: 'Time between shots',
-    hint: 'How long each enemy waits before it fires again.',
+    label: 'tuning.enemies.fireInterval.label',
+    hint: 'tuning.enemies.fireInterval.hint',
     min: 0.3,
     max: 6,
     step: 0.1,
@@ -123,8 +131,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
   },
   {
     key: 'windup',
-    label: 'Warning before a shot',
-    hint: 'How long the eye flares white before the bolt leaves.',
+    label: 'tuning.enemies.windup.label',
+    hint: 'tuning.enemies.windup.hint',
     min: 0.1,
     max: 2,
     step: 0.05,
@@ -132,8 +140,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
   },
   {
     key: 'volleyGap',
-    label: 'Gap between turns',
-    hint: 'After one of these fires, every other enemy waits this long before winding up.',
+    label: 'tuning.enemies.volleyGap.label',
+    hint: 'tuning.enemies.volleyGap.hint',
     min: 0,
     max: 3,
     step: 0.05,
@@ -141,8 +149,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
   },
   {
     key: 'boltSpeed',
-    label: 'Bolt speed',
-    hint: 'Slower bolts are easier to dodge.',
+    label: 'tuning.enemies.boltSpeed.label',
+    hint: 'tuning.enemies.boltSpeed.hint',
     min: 5,
     max: 60,
     step: 1,
@@ -150,8 +158,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
   },
   {
     key: 'boltDamage',
-    label: 'Bolt damage',
-    hint: 'Health one bolt takes off you (out of 100). 0 makes you untouchable.',
+    label: 'tuning.enemies.boltDamage.label',
+    hint: 'tuning.enemies.boltDamage.hint',
     min: 0,
     max: 100,
     step: 5,
@@ -159,8 +167,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
   },
   {
     key: 'aimLead',
-    label: 'Aim ahead',
-    hint: 'How far ahead of you they aim while you move. 1 meets you if you keep going; 0 shoots where you are.',
+    label: 'tuning.enemies.aimLead.label',
+    hint: 'tuning.enemies.aimLead.hint',
     min: 0,
     max: 1,
     step: 0.05,
@@ -168,8 +176,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
   },
   {
     key: 'height',
-    label: 'Model height',
-    hint: 'How tall their model is drawn. What your shots hit stays the same.',
+    label: 'tuning.enemies.height.label',
+    hint: 'tuning.enemies.height.hint',
     min: 1.2,
     max: 2.6,
     step: 0.05,
@@ -177,8 +185,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
   },
   {
     key: 'runFrom',
-    label: 'Runs from',
-    hint: 'Moving at least this fast they run; slower, they walk. Above the chase speed, they only walk.',
+    label: 'tuning.enemies.runFrom.label',
+    hint: 'tuning.enemies.runFrom.hint',
     min: 1,
     max: 8,
     step: 0.1,
@@ -186,8 +194,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
   },
   {
     key: 'stride',
-    label: 'Walk stride',
-    hint: 'Ground one loop of their walk covers. Lower it if the feet skate forward, raise it if they shuffle.',
+    label: 'tuning.enemies.stride.label',
+    hint: 'tuning.enemies.stride.hint',
     min: 0.5,
     max: 6,
     step: 0.1,
@@ -195,8 +203,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
   },
   {
     key: 'runStride',
-    label: 'Run stride',
-    hint: 'The same for their run.',
+    label: 'tuning.enemies.runStride.label',
+    hint: 'tuning.enemies.runStride.hint',
     min: 0.5,
     max: 6,
     step: 0.1,
@@ -204,8 +212,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
   },
   {
     key: 'turn',
-    label: 'Turn the model',
-    hint: 'For a model that faces sideways or backward when they walk.',
+    label: 'tuning.enemies.turn.label',
+    hint: 'tuning.enemies.turn.hint',
     min: 0,
     max: 270,
     step: 90,
@@ -225,8 +233,8 @@ export const TUNING_FIELDS: {
   character: [
     {
       key: 'speed',
-      label: 'Run speed',
-      hint: 'How fast you move. Lower it to suit a walking animation.',
+      label: 'tuning.character.speed.label',
+      hint: 'tuning.character.speed.hint',
       min: 2,
       max: 12,
       step: 0.5,
@@ -234,8 +242,8 @@ export const TUNING_FIELDS: {
     },
     {
       key: 'runFrom',
-      label: 'Runs from',
-      hint: 'Moving at least this fast she runs; slower, she walks. Above your run speed, she only walks.',
+      label: 'tuning.character.runFrom.label',
+      hint: 'tuning.character.runFrom.hint',
       min: 1,
       max: 12,
       step: 0.5,
@@ -243,8 +251,8 @@ export const TUNING_FIELDS: {
     },
     {
       key: 'height',
-      label: 'Height',
-      hint: 'How tall the model is drawn. What can hit you stays the same.',
+      label: 'tuning.character.height.label',
+      hint: 'tuning.character.height.hint',
       min: 1.2,
       max: 2.6,
       step: 0.05,
@@ -252,8 +260,8 @@ export const TUNING_FIELDS: {
     },
     {
       key: 'stride',
-      label: 'Walk stride',
-      hint: 'Ground one loop of the walk covers. Lower it if the feet skate forward, raise it if they shuffle.',
+      label: 'tuning.character.stride.label',
+      hint: 'tuning.character.stride.hint',
       min: 0.5,
       max: 6,
       step: 0.1,
@@ -261,8 +269,8 @@ export const TUNING_FIELDS: {
     },
     {
       key: 'runStride',
-      label: 'Run stride',
-      hint: 'The same for the run.',
+      label: 'tuning.character.runStride.label',
+      hint: 'tuning.character.runStride.hint',
       min: 0.5,
       max: 6,
       step: 0.1,
@@ -270,8 +278,8 @@ export const TUNING_FIELDS: {
     },
     {
       key: 'backStride',
-      label: 'Back stride',
-      hint: 'The same for walking backward (S).',
+      label: 'tuning.character.backStride.label',
+      hint: 'tuning.character.backStride.hint',
       min: 0.5,
       max: 6,
       step: 0.1,
@@ -279,8 +287,8 @@ export const TUNING_FIELDS: {
     },
     {
       key: 'turn',
-      label: 'Turn the model',
-      hint: 'For a model that faces sideways or backward when you walk.',
+      label: 'tuning.character.turn.label',
+      hint: 'tuning.character.turn.hint',
       min: 0,
       max: 270,
       step: 90,
@@ -290,8 +298,8 @@ export const TUNING_FIELDS: {
   drones: [
     {
       key: 'count',
-      label: 'Drones',
-      hint: 'How many fly with you. Past four, they share the four routes.',
+      label: 'tuning.drones.count.label',
+      hint: 'tuning.drones.count.hint',
       min: 0,
       max: 12,
       step: 1,
@@ -299,8 +307,8 @@ export const TUNING_FIELDS: {
     },
     {
       key: 'orbitSpeed',
-      label: 'Orbit speed',
-      hint: 'How fast they circle you. 0 holds them still.',
+      label: 'tuning.drones.orbitSpeed.label',
+      hint: 'tuning.drones.orbitSpeed.hint',
       min: 0,
       max: 4,
       step: 0.1,
@@ -308,8 +316,8 @@ export const TUNING_FIELDS: {
     },
     {
       key: 'orbitSize',
-      label: 'Orbit size',
-      hint: 'How far out they fly.',
+      label: 'tuning.drones.orbitSize.label',
+      hint: 'tuning.drones.orbitSize.hint',
       min: 1,
       max: 2,
       step: 0.1,
@@ -317,8 +325,8 @@ export const TUNING_FIELDS: {
     },
     {
       key: 'range',
-      label: 'Range',
-      hint: 'How close an enemy must be before they shoot.',
+      label: 'tuning.drones.range.label',
+      hint: 'tuning.drones.range.hint',
       min: 4,
       max: 25,
       step: 1,
@@ -326,8 +334,8 @@ export const TUNING_FIELDS: {
     },
     {
       key: 'fireInterval',
-      label: 'Time between shots',
-      hint: 'How long each drone waits before it fires again.',
+      label: 'tuning.drones.fireInterval.label',
+      hint: 'tuning.drones.fireInterval.hint',
       min: 0.2,
       max: 6,
       step: 0.1,
@@ -335,8 +343,8 @@ export const TUNING_FIELDS: {
     },
     {
       key: 'volleyGap',
-      label: 'Gap between turns',
-      hint: 'After any drone fires, the others wait this long. Lower it to let more fire at once.',
+      label: 'tuning.drones.volleyGap.label',
+      hint: 'tuning.drones.volleyGap.hint',
       min: 0,
       max: 2,
       step: 0.05,
@@ -346,10 +354,17 @@ export const TUNING_FIELDS: {
   enemies: ENEMY_FIELDS,
 };
 
-/** A value as the editor shows it: no more decimals than its step has, then the unit. */
-export function formatSetting(field: TuningField, value: number): string {
+/**
+ * A value as the editor shows it: no more decimals than its step has, then the unit, as given
+ * (the row's symbol, or the player's language's).
+ */
+export function formatSetting(
+  field: TuningField,
+  value: number,
+  unit: string = field.unit,
+): string {
   const decimals = (String(field.step).split('.')[1] ?? '').length;
   const text = value.toFixed(decimals);
 
-  return field.unit === '' ? text : `${text} ${field.unit}`;
+  return unit === '' ? text : `${text} ${unit}`;
 }

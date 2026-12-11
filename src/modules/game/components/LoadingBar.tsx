@@ -1,4 +1,5 @@
 import type { FC } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useLatest } from '@/hooks/useLatest';
 import type { Latest } from '@/lib/createLatest';
 import { cn } from '@/lib/utils';
@@ -16,6 +17,7 @@ interface LoadingBarProps {
  * everything asked for is in. It reads the progress itself, so nothing else is drawn again.
  */
 export const LoadingBar: FC<LoadingBarProps> = ({ progress, className }) => {
+  const { t } = useTranslation();
   const { loaded, total } = useLatest(progress);
 
   if (total === 0 || loaded >= total) {
@@ -32,11 +34,11 @@ export const LoadingBar: FC<LoadingBarProps> = ({ progress, className }) => {
       )}
     >
       <span className="flex justify-between tabular-nums" aria-hidden>
-        <span>Loading the models…</span>
+        <span>{t('game.loading.models')}</span>
         <span>{percent}%</span>
       </span>
       <progress
-        aria-label="Loading the models"
+        aria-label={t('game.loading.models_label')}
         value={percent}
         max={100}
         className="h-1.5 w-full appearance-none overflow-hidden rounded-full bg-muted [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary"

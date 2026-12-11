@@ -2,11 +2,14 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { Outlet, createRootRouteWithContext, HeadContent, Scripts } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
+import { I18nextProvider } from 'react-i18next';
 import { NotFound } from '@/components/core/NotFound';
 import { Shell } from '@/components/core/Shell';
 import { ThemeProvider, useStoredTheme } from '@/components/providers/ThemeProvider';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { useStoredLocale } from '@/hooks/useStoredLocale';
+import { getI18n } from '@/lib/i18n';
 import { THEME_BOOT_SCRIPT } from '@/lib/theme';
 import { AuthProvider } from '@/modules/auth/components/AuthProvider';
 import appCss from '../styles.css?url';
@@ -46,21 +49,24 @@ interface RootDocumentProps {
 
 function RootDocument({ children }: RootDocumentProps) {
   const theme = useStoredTheme();
+  const locale = useStoredLocale();
 
   return (
     // The boot script may already have changed the class the shell was built with.
-    <html lang="en" className={theme} suppressHydrationWarning>
+    <html lang={locale} className={theme} suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
       <body>
-        <ThemeProvider theme={theme}>
-          <AuthProvider>
-            <TooltipProvider>{children}</TooltipProvider>
-          </AuthProvider>
-          {/* Mounted once, at the root: a toast outlives the component that raised it. */}
-          <Toaster />
-        </ThemeProvider>
+        <I18nextProvider i18n={getI18n(locale)}>
+          <ThemeProvider theme={theme}>
+            <AuthProvider>
+              <TooltipProvider>{children}</TooltipProvider>
+            </AuthProvider>
+            {/* Mounted once, at the root: a toast outlives the component that raised it. */}
+            <Toaster />
+          </ThemeProvider>
+        </I18nextProvider>
         <Scripts />
       </body>
     </html>

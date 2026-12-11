@@ -11,6 +11,7 @@ import {
   useState,
 } from 'react';
 import { type Control, useForm, useWatch } from 'react-hook-form';
+import { Trans, useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import {
@@ -88,7 +89,10 @@ const ENEMY_MODELS = enemyModelsOf(CONTENT.enemies);
 /** A store of its own, for an editor shown with no game (the game view gives its). */
 const OWN_ASSETS = createAssetStore({ sizeOf: characterFileSize });
 
-/** How a type of enemy is named in the editor: its definition's `label`. */
+/** How a path is shown in the notes on the models: the `<model>` and `<animations>` of their text. */
+const PATH = <code className="break-all text-foreground" />;
+
+/** How a type of enemy is named in the editor: its definition's `label` (data: never translated). */
 function enemyTypeLabel(type: EnemyType): string {
   return ENEMY_DEFINITIONS.get(type)?.label ?? type;
 }
@@ -131,6 +135,7 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
   onClose,
   className,
 }) {
+  const { t } = useTranslation();
   const { control, subscribe, setValue } = useForm<Tuning>({
     resolver: zodResolver(tuningSchema),
     defaultValues: initialTuning,
@@ -174,7 +179,7 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
   return (
     <aside
       id={id}
-      aria-label="Editor"
+      aria-label={t('editor.label')}
       style={{ width }}
       // Never wider than leaves the game its room, even when the window shrinks after a drag.
       className={cn(
@@ -185,12 +190,10 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
       <ResizeHandle width={width} onResize={onWidthChange} />
       <header className="flex items-start justify-between gap-2 border-b p-4">
         <div className="flex flex-col gap-1">
-          <h2 className="text-base font-semibold">Game settings</h2>
-          <p className="text-xs text-muted-foreground">
-            Changes apply at once and are kept in this browser. Only the project’s files ship.
-          </p>
+          <h2 className="text-base font-semibold">{t('editor.title')}</h2>
+          <p className="text-xs text-muted-foreground">{t('editor.description')}</p>
         </div>
-        <Button variant="ghost" size="icon-sm" aria-label="Close the editor" onClick={onClose}>
+        <Button variant="ghost" size="icon-sm" aria-label={t('editor.close')} onClick={onClose}>
           <XIcon />
         </Button>
       </header>
@@ -201,8 +204,8 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <GroupSection
           group="character"
-          title="Character"
-          description="You: how fast you run, and how your model is drawn and walks."
+          title={t('editor.character.title')}
+          description={t('editor.character.description')}
           icon={<PersonStandingIcon />}
           control={control}
           onReset={reset}
@@ -212,14 +215,14 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
             assets={assets}
             name={CONTENT.player.model}
             turn="character.turn"
-            without="No model yet, so you play as the capsule."
+            without={t('editor.character.no_model')}
             control={control}
           />
         </GroupSection>
         <GroupSection
           group="drones"
-          title="Drones"
-          description="How your drones fly and shoot."
+          title={t('editor.drones.title')}
+          description={t('editor.drones.description')}
           icon={<DroneIcon />}
           control={control}
           onReset={reset}
@@ -272,6 +275,7 @@ const Section: FC<{
   onReset: () => void;
   children: ReactNode;
 }> = ({ title, description, icon, pristine, onReset, children }) => {
+  const { t } = useTranslation();
   const headingId = useId();
 
   return (
@@ -285,13 +289,17 @@ const Section: FC<{
         </h3>
         {!pristine && (
           <span
-            title="Differs from the project’s files"
+            title={t('editor.changed_hint')}
             className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary"
           >
-            Changed
+            {t('editor.changed')}
           </span>
         )}
-        <ResetButton label={`Reset all ${title} settings`} disabled={pristine} onClick={onReset} />
+        <ResetButton
+          label={t('editor.reset_section', { section: title })}
+          disabled={pristine}
+          onClick={onReset}
+        />
       </header>
       <div className="flex flex-col gap-4 p-4">
         <p className="text-xs text-muted-foreground">{description}</p>
@@ -339,6 +347,7 @@ const EnemiesSection: FC<{
   soundFiles: Record<string, string>;
   onReset: Reset;
 }> = ({ control, models, assets, soundFiles, onReset }) => {
+  const { t } = useTranslation();
   const [type, setType] = useState<EnemyType>(CONTENT.enemies[0].id);
   const pickerId = useId();
   const enemies = useWatch({ control, name: 'enemies' });
@@ -348,8 +357,8 @@ const EnemiesSection: FC<{
 
   return (
     <Section
-      title="Enemies"
-      description="Each enemy rolls its type as it spawns, as often as each type’s How often says. Pick a type to see its model and change its settings."
+      title={t('editor.enemies.title')}
+      description={t('editor.enemies.description')}
       icon={<BotIcon />}
       pristine={
         atDefaults(enemies, DEFAULT_TUNING.enemies) &&
@@ -358,7 +367,7 @@ const EnemiesSection: FC<{
       onReset={() => onReset('enemies')}
     >
       <Field className="gap-1.5">
-        <FieldLabel id={pickerId}>Type of enemy</FieldLabel>
+        <FieldLabel id={pickerId}>{t('editor.enemies.type')}</FieldLabel>
         <div className="flex items-center gap-1">
           <Select value={type} onValueChange={(next) => next && setType(next as EnemyType)}>
             <SelectTrigger aria-labelledby={pickerId} className="w-full">
@@ -376,7 +385,7 @@ const EnemiesSection: FC<{
             </SelectContent>
           </Select>
           <ResetButton
-            label={`Reset all ${label} settings`}
+            label={t('editor.enemies.reset_type', { type: label })}
             disabled={
               atDefaults(enemies[type], DEFAULT_TUNING.enemies[type]) &&
               atDefaults(sounds[type], DEFAULT_TUNING.enemySounds[type])
@@ -385,7 +394,7 @@ const EnemiesSection: FC<{
           />
         </div>
         <p className="text-xs text-muted-foreground tabular-nums">
-          {`${percents[type]}% of enemies spawn as ${label}.`}
+          {t('editor.enemies.spawn_share', { percent: percents[type], type: label })}
         </p>
       </Field>
       <ModelNote
@@ -393,7 +402,7 @@ const EnemiesSection: FC<{
         assets={assets}
         name={ENEMY_DEFINITIONS.get(type)?.model ?? type}
         turn={`enemies.${type}.turn`}
-        without={`No model yet, so ${label} is drawn as a robot.`}
+        without={t('editor.enemies.no_model', { type: label })}
         control={control}
       />
       {/* Keyed by the type: its sliders are another type's settings, not these ones moving. */}
@@ -422,12 +431,20 @@ const ModelNote: FC<{
       {/* Keyed by its file: another model is a new preview, not this one reloading. */}
       {model && <ModelPreview key={model.url} model={model} store={assets} turn={degrees} />}
       <p className="rounded-md border p-3 text-xs text-muted-foreground">
-        {model ? 'Drawn with your model: ' : `${without} Add a .glb at `}
-        <code className="break-all text-foreground">{characterModelPath(name)}</code>
-        {model ? '. Animations in files of their own go in ' : ' and reload.'}
-        {model && (
+        {model ? (
+          <Trans
+            i18nKey="editor.model.drawn"
+            values={{ model: characterModelPath(name), animations: characterAnimationsPath(name) }}
+            components={{ model: PATH, animations: PATH }}
+          />
+        ) : (
           <>
-            <code className="break-all text-foreground">{characterAnimationsPath(name)}</code>.
+            {without}{' '}
+            <Trans
+              i18nKey="editor.model.add"
+              values={{ model: characterModelPath(name) }}
+              components={{ model: PATH }}
+            />
           </>
         )}
       </p>

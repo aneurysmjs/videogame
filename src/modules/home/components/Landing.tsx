@@ -1,28 +1,37 @@
 import { BotIcon, CrosshairIcon, DroneIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { MessageKey } from '@/lib/i18n';
 import { useAuth } from '@/modules/auth/components/AuthProvider';
 import { SignInButton } from '@/modules/auth/components/SignInButton';
 
-const FEATURES: { icon: ReactNode; title: string; text: string }[] = [
+interface Feature {
+  icon: ReactNode;
+  title: MessageKey;
+  text: MessageKey;
+}
+
+const FEATURES: readonly Feature[] = [
   {
     icon: <DroneIcon />,
-    title: 'Drones on your side',
-    text: 'A squad of drones circles you and fires at any robot that gets close.',
+    title: 'home.feature.drones.title',
+    text: 'home.feature.drones.text',
   },
   {
     icon: <BotIcon />,
-    title: 'Robots that hunt',
-    text: 'They patrol, spot you, call each other in and take turns to shoot.',
+    title: 'home.feature.robots.title',
+    text: 'home.feature.robots.text',
   },
   {
     icon: <CrosshairIcon />,
-    title: 'Mouse and keyboard',
-    text: 'The mouse aims and shoots, WASD moves, Space jumps.',
+    title: 'home.feature.controls.title',
+    text: 'home.feature.controls.text',
   },
 ];
 
 /** What a signed-out visitor sees at `/`: what the game is, and the way in. */
 export function Landing() {
+  const { t } = useTranslation();
   const { state } = useAuth();
 
   return (
@@ -36,20 +45,15 @@ export function Landing() {
             id="landing-title"
             className="text-4xl font-bold tracking-tight text-balance sm:text-5xl"
           >
-            Robots are coming. Your drones have your back.
+            {t('home.title')}
           </h1>
-          <p className="max-w-xl text-lg text-pretty text-muted-foreground">
-            Run, jump and shoot your way through an arena of patrolling robots, with your drones
-            circling you the whole time.
-          </p>
+          <p className="max-w-xl text-lg text-pretty text-muted-foreground">{t('home.intro')}</p>
         </div>
 
         <div className="flex flex-col items-center gap-2">
-          <SignInButton size="lg" label="Sign in with Google to play" />
+          <SignInButton size="lg" label={t('home.sign_in')} />
           <p className="text-sm text-muted-foreground">
-            {state.status === 'unavailable'
-              ? 'Sign-in isn’t available right now. Try again later.'
-              : 'New here? Signing in with Google creates your account.'}
+            {state.status === 'unavailable' ? t('home.sign_in_unavailable') : t('home.new_here')}
           </p>
         </div>
 
@@ -60,8 +64,8 @@ export function Landing() {
               className="flex flex-col gap-2 rounded-xl border border-border p-4 [&_svg]:size-5 [&_svg]:text-muted-foreground"
             >
               {icon}
-              <h2 className="font-semibold">{title}</h2>
-              <p className="text-sm text-muted-foreground">{text}</p>
+              <h2 className="font-semibold">{t(title)}</h2>
+              <p className="text-sm text-muted-foreground">{t(text)}</p>
             </li>
           ))}
         </ul>

@@ -1,4 +1,5 @@
 import type { FC } from 'react';
+import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { VITALS } from '@/modules/game/lib/vitals';
 
@@ -9,6 +10,7 @@ interface HealthBarProps {
 
 /** The player's health as a bar and a number. It turns to the warning color below a third. */
 export const HealthBar: FC<HealthBarProps> = ({ health, className }) => {
+  const { t } = useTranslation();
   const fraction = Math.max(0, Math.min(1, health / VITALS.maxHealth));
   const low = fraction <= 1 / 3;
 
@@ -20,10 +22,10 @@ export const HealthBar: FC<HealthBarProps> = ({ health, className }) => {
       )}
     >
       <div className="flex items-baseline justify-between">
-        <span className="text-muted-foreground">Health</span>
+        <span className="text-muted-foreground">{t('game.hud.health')}</span>
         <span className="font-semibold tabular-nums">
           {health}
-          <span className="sr-only"> of {VITALS.maxHealth}</span>
+          <span className="sr-only"> {t('game.hud.health_max', { max: VITALS.maxHealth })}</span>
         </span>
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden>

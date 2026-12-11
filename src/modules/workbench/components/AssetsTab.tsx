@@ -1,6 +1,8 @@
 import { CircleAlertIcon, InfoIcon, type LucideIcon, TriangleAlertIcon } from 'lucide-react';
 import { type FC, useEffect, useId, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
+import type { MessageKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { ModelPreview } from '@/modules/game/components/ModelPreview';
 import { MANIFEST } from '@/modules/game/infra/assetManifest';
@@ -15,6 +17,7 @@ import type { Content } from '@/modules/game/lib/content';
 import {
   type AssetRow,
   assetRows,
+  type AssetUser,
   countProblems,
   type FirstDownload,
   firstDownload,
@@ -30,14 +33,17 @@ interface AssetsTabProps {
   sounds?: Record<string, string>;
 }
 
-function megabytes(bytes: number): string {
-  return `${(bytes / MB).toFixed(2)} MB`;
+/** Bytes as the tab shows them: megabytes, two decimals, in the player's language ("4.50 MB"). */
+function useMegabytes(): (bytes: number) => string {
+  const { t } = useTranslation();
+
+  return (bytes) => t('workbench.assets.megabytes', { size: (bytes / MB).toFixed(2) });
 }
 
-const KINDS: Record<AssetRow['entry']['kind'], string> = {
-  player: 'Player',
-  enemy: 'Enemy',
-  clip: 'Clip',
+const KINDS: Record<AssetRow['entry']['kind'], MessageKey> = {
+  player: 'workbench.assets.kind.player',
+  enemy: 'workbench.assets.kind.enemy',
+  clip: 'workbench.assets.kind.clip',
 };
 
 /**
@@ -84,6 +90,7 @@ export const AssetsTab: FC<AssetsTabProps> = ({
   budgets = BUDGETS,
   sounds = SOUND_FILES,
 }) => {
+  const { t } = useTranslation();
   const rows = useMemo(
     () => assetRows(manifest, { content, budgets }),
     [manifest, content, budgets],
@@ -97,7 +104,10 @@ export const AssetsTab: FC<AssetsTabProps> = ({
     <div className="flex h-full min-h-0 flex-col">
       <DownloadBar download={download} className="border-b px-4 py-3" />
       <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(280px,2fr)_3fr]">
-        <section aria-label="Files" className="min-h-0 overflow-y-auto border-r">
+        <section
+          aria-label={t('workbench.assets.files')}
+          className="min-h-0 overflow-y-auto border-r"
+        >
           <ul className="flex flex-col">
             {rows.map((each) => (
               <li key={each.path}>
@@ -110,13 +120,11 @@ export const AssetsTab: FC<AssetsTabProps> = ({
             ))}
           </ul>
         </section>
-        <section aria-label="File" className="min-h-0 overflow-y-auto">
+        <section aria-label={t('workbench.assets.file')} className="min-h-0 overflow-y-auto">
           {row ? (
             <FileDetail key={row.path} row={row} store={store} />
           ) : (
-            <p className="p-6 text-sm text-muted-foreground">
-              No character files yet: bring one in with pnpm asset:add.
-            </p>
+            <p className="p-6 text-sm text-muted-foreground">{t('workbench.assets.no_files')}</p>
           )}
         </section>
       </div>
@@ -132,7 +140,10 @@ interface DownloadBarProps {
 /** How much of the first download `assets/` comes to, as a bar against its budget. */
 const DownloadBar: FC<DownloadBarProps> = ({ download, className }) => {
   const { characters, sounds, total, budget } = download;
+  const { t } = useTranslation();
+  const megabytes = useMegabytes();
   const labelId = useId();
+  const of = { total: megabytes(total), budget: megabytes(budget) };
   const share = Math.min(1, total / budget);
   const over = total > budget;
 
@@ -140,11 +151,13 @@ const DownloadBar: FC<DownloadBarProps> = ({ download, className }) => {
     <div className={cn('flex flex-col gap-1.5', className)}>
       <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
         <span id={labelId} className="font-medium">
-          First download: {megabytes(total)} of {megabytes(budget)}
+          {t('workbench.assets.first_download', of)}
         </span>
         <span className="text-xs text-muted-foreground tabular-nums">
-          Characters {megabytes(characters)} · sounds{' '}
-          {sounds === null ? 'being measured…' : megabytes(sounds)}
+          {t('workbench.assets.download_split', {
+            characters: megabytes(characters),
+            sounds: sounds === null ? t('workbench.assets.measuring') : megabytes(sounds),
+          })}
         </span>
       </div>
       <meter
@@ -152,7 +165,7 @@ const DownloadBar: FC<DownloadBarProps> = ({ download, className }) => {
         min={0}
         max={budget}
         value={total}
-        aria-valuetext={`${megabytes(total)} of ${megabytes(budget)}`}
+        aria-valuetext={t('workbench.assets.download_of', of)}
         className="sr-only"
       />
       {/* The meter, drawn: a native one cannot be styled the same in every browser. */}
@@ -162,10 +175,7 @@ const DownloadBar: FC<DownloadBarProps> = ({ download, className }) => {
           style={{ width: `${share * 100}%` }}
         />
       </div>
-      <p className="text-xs text-muted-foreground">
-        What a new player downloads of assets/ besides the code (the code comes on top). The same
-        total as pnpm assets.
-      </p>
+      <p className="text-xs text-muted-foreground">{t('workbench.assets.download_line')}</p>
     </div>
   );
 };
@@ -179,6 +189,8 @@ interface FileButtonProps {
 /** A file in the list: its name, kind, size and triangles, and how many problems it has. */
 const FileButton: FC<FileButtonProps> = ({ row, picked, onPick }) => {
   const { errors, warnings } = countProblems(row.problems);
+  const { t } = useTranslation();
+  const megabytes = useMegabytes();
 
   return (
     <button
@@ -193,21 +205,22 @@ const FileButton: FC<FileButtonProps> = ({ row, picked, onPick }) => {
       <span className="flex items-center justify-between gap-2">
         <span className="font-medium">{row.name}</span>
         <span className="flex gap-1">
-          {errors > 0 && <Badge variant="destructive">{plural(errors, 'error')}</Badge>}
-          {warnings > 0 && <Badge variant="secondary">{plural(warnings, 'warning')}</Badge>}
+          {errors > 0 && (
+            <Badge variant="destructive">{t('workbench.assets.errors', { count: errors })}</Badge>
+          )}
+          {warnings > 0 && (
+            <Badge variant="secondary">{t('workbench.assets.warnings', { count: warnings })}</Badge>
+          )}
         </span>
       </span>
       <span className="text-xs text-muted-foreground tabular-nums">
-        {KINDS[row.entry.kind]} · {megabytes(row.entry.bytes)}
-        {row.entry.triangles > 0 && ` · ${row.entry.triangles.toLocaleString('en')} triangles`}
+        {t(KINDS[row.entry.kind])} · {megabytes(row.entry.bytes)}
+        {row.entry.triangles > 0 &&
+          ` · ${t('workbench.assets.triangle_count', { count: row.entry.triangles })}`}
       </span>
     </button>
   );
 };
-
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? '' : 's'}`;
-}
 
 interface FileDetailProps {
   row: AssetRow;
@@ -217,8 +230,14 @@ interface FileDetailProps {
 /** A file picked: its character's model and clips, the file's facts, and every check. */
 const FileDetail: FC<FileDetailProps> = ({ row, store }) => {
   const model = useMemo(() => characterModel(row.folder), [row.folder]);
+  const { t, i18n } = useTranslation();
+  const megabytes = useMegabytes();
   const { entry } = row;
   const inspection = entry.inspection;
+  /** A whole number as the player's language writes it: "8,000". */
+  const whole = (value: number) => value.toLocaleString(i18n.language);
+  const userName = (user: AssetUser) =>
+    user.kind === 'player' ? t('workbench.the_player') : user.label;
 
   return (
     <div className="grid gap-6 p-4 lg:grid-cols-2">
@@ -230,12 +249,11 @@ const FileDetail: FC<FileDetailProps> = ({ row, store }) => {
         {model ? (
           <ModelPreview model={model} store={store} turn={0} />
         ) : (
-          <p className="text-sm text-muted-foreground">Its character has no model.glb.</p>
+          <p className="text-sm text-muted-foreground">{t('workbench.assets.no_model')}</p>
         )}
         {entry.kind === 'clip' && (
           <p className="text-xs text-muted-foreground">
-            Pick “{clipLabel(row.name.split(': ')[1] ?? '')}” in the Animation list to watch it on
-            its character.
+            {t('workbench.assets.watch_clip', { clip: clipLabel(row.name.split(': ')[1] ?? '') })}
           </p>
         )}
       </div>
@@ -243,41 +261,56 @@ const FileDetail: FC<FileDetailProps> = ({ row, store }) => {
         <Checks problems={row.problems} clip={entry.kind === 'clip'} />
         <section aria-labelledby={`${row.path}-facts`} className="flex flex-col gap-2">
           <h3 id={`${row.path}-facts`} className="text-sm font-semibold">
-            The file
+            {t('workbench.assets.the_file')}
           </h3>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-            <Fact term="Used by" value={row.usedBy.join(', ') || 'Nobody yet'} />
-            <Fact term="Size" value={megabytes(entry.bytes)} />
+            <Fact
+              term={t('workbench.assets.used_by')}
+              value={row.usedBy.map(userName).join(', ') || t('workbench.assets.nobody')}
+            />
+            <Fact term={t('workbench.assets.size')} value={megabytes(entry.bytes)} />
             {entry.kind !== 'clip' && (
               <>
-                <Fact term="Triangles" value={entry.triangles.toLocaleString('en')} />
+                <Fact term={t('workbench.assets.triangles')} value={whole(entry.triangles)} />
                 {inspection && (
-                  <Fact term="Vertices" value={inspection.vertices.toLocaleString('en')} />
+                  <Fact term={t('workbench.assets.vertices')} value={whole(inspection.vertices)} />
                 )}
                 <Fact
-                  term="Largest texture"
-                  value={entry.textureSide > 0 ? `${entry.textureSide} px` : 'None'}
+                  term={t('workbench.assets.largest_texture')}
+                  value={
+                    entry.textureSide > 0
+                      ? t('workbench.assets.pixels', { side: entry.textureSide })
+                      : t('workbench.assets.no_texture')
+                  }
                 />
-                {inspection && <Fact term="Bones" value={String(inspection.bones.length)} />}
                 {inspection && (
                   <Fact
-                    term="Mesh"
+                    term={t('workbench.assets.bones')}
+                    value={String(inspection.bones.length)}
+                  />
+                )}
+                {inspection && (
+                  <Fact
+                    term={t('workbench.assets.mesh')}
                     value={
                       inspection.openEdges === 0
-                        ? 'Closed'
-                        : `Open: ${inspection.openEdges} edges with nothing on one side`
+                        ? t('workbench.assets.mesh_closed')
+                        : t('workbench.assets.mesh_open', { count: inspection.openEdges })
                     }
                   />
                 )}
               </>
             )}
-            <Fact term="Source" value={entry.source} />
-            <Fact term="Licence" value={entry.licence ?? 'Not recorded yet'} />
+            <Fact term={t('workbench.assets.source')} value={entry.source} />
+            <Fact
+              term={t('workbench.assets.licence')}
+              value={entry.licence ?? t('workbench.assets.not_recorded')}
+            />
           </dl>
         </section>
         <section aria-labelledby={`${row.path}-clips`} className="flex flex-col gap-2">
           <h3 id={`${row.path}-clips`} className="text-sm font-semibold">
-            Clips in it
+            {t('workbench.assets.clips_in_it')}
           </h3>
           {inspection ? (
             <ul className="flex flex-col gap-0.5 text-sm">
@@ -285,8 +318,9 @@ const FileDetail: FC<FileDetailProps> = ({ row, store }) => {
                 <li key={clip.name} className="flex justify-between gap-2 tabular-nums">
                   <span>{clipLabel(clip.name)}</span>
                   <span className="text-muted-foreground">
-                    {clip.duration.toFixed(2)} s
-                    {clip.travel > 0.25 && ` · travels ${clip.travel.toFixed(2)} of its height`}
+                    {clip.duration.toFixed(2)} {t('units.s')}
+                    {clip.travel > 0.25 &&
+                      ` · ${t('workbench.assets.travels', { travel: clip.travel.toFixed(2) })}`}
                   </span>
                 </li>
               ))}
@@ -318,10 +352,10 @@ const LEVEL_ICONS: Record<ProblemLevel, LucideIcon> = {
   note: InfoIcon,
 };
 
-const LEVEL_NAMES: Record<ProblemLevel, string> = {
-  error: 'Error',
-  warning: 'Warning',
-  note: 'Note',
+const LEVEL_NAMES: Record<ProblemLevel, MessageKey> = {
+  error: 'workbench.assets.level.error',
+  warning: 'workbench.assets.level.warning',
+  note: 'workbench.assets.level.note',
 };
 
 interface ChecksProps {
@@ -329,23 +363,23 @@ interface ChecksProps {
   clip: boolean;
 }
 
-/** What the checks say of a model, most serious first: what `pnpm asset:add` would print. */
+/**
+ * What the checks say of a model, most serious first: what `pnpm asset:add` would print. Their
+ * messages stay English (the scripts print them too); the words round them are translated.
+ */
 const Checks: FC<ChecksProps> = ({ problems, clip }) => {
   const headingId = useId();
+  const { t } = useTranslation();
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
       <h3 id={headingId} className="text-sm font-semibold">
-        Checks
+        {t('workbench.assets.checks')}
       </h3>
       {clip ? (
-        <p className="text-sm text-muted-foreground">
-          A clip in a file of its own: only its character’s model is checked.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('workbench.assets.clip_not_checked')}</p>
       ) : problems.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          Nothing to say: the game can use it as it is.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('workbench.assets.all_clear')}</p>
       ) : (
         <ul className="flex flex-col gap-2">
           {problems.map(({ level, message }) => {
@@ -364,7 +398,7 @@ const Checks: FC<ChecksProps> = ({ problems, clip }) => {
                   )}
                 />
                 <span>
-                  <span className="sr-only">{LEVEL_NAMES[level]}: </span>
+                  <span className="sr-only">{t(LEVEL_NAMES[level])}: </span>
                   {message}
                 </span>
               </li>

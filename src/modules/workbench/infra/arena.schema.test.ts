@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { getI18n } from '@/lib/i18n';
 import {
   type ArenaForm,
   arenaSchema,
   MAX_SEED,
   MIN_SEED,
+  SEED_MESSAGE,
   seedSchema,
 } from '@/modules/workbench/infra/arena.schema';
 
@@ -16,8 +18,6 @@ const FORM: ArenaForm = {
   speed: 0.25,
   seed: '42',
 };
-
-const MESSAGE = `A seed is a whole number from ${MIN_SEED} to ${MAX_SEED}.`;
 
 describe('seedSchema', () => {
   it('reads a whole number as typed', () => {
@@ -32,8 +32,14 @@ describe('seedSchema', () => {
       const parsed = seedSchema.safeParse(typed);
 
       expect({ typed, ok: parsed.success }).toEqual({ typed, ok: false });
-      expect(parsed.error?.issues.map(({ message }) => message)).toEqual([MESSAGE]);
+      expect(parsed.error?.issues.map(({ message }) => message)).toEqual([SEED_MESSAGE]);
     }
+  });
+
+  it('says so in words, the range filled in', () => {
+    expect(getI18n('en').t(SEED_MESSAGE, { min: MIN_SEED, max: MAX_SEED })).toBe(
+      `A seed is a whole number from ${MIN_SEED} to ${MAX_SEED}.`,
+    );
   });
 });
 

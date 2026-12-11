@@ -1,5 +1,7 @@
 import { type FC, useSyncExternalStore } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { Latest } from '@/lib/createLatest';
+import type { MessageKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { GameStats } from '@/modules/game/lib/stats';
 
@@ -9,8 +11,9 @@ interface StatsReadoutProps {
   className?: string;
 }
 
+/** Seconds as milliseconds, the number only: its unit is the language's. */
 function milliseconds(seconds: number): string {
-  return `${(seconds * 1000).toFixed(1)} ms`;
+  return (seconds * 1000).toFixed(1);
 }
 
 function thousands(count: number): string {
@@ -24,6 +27,7 @@ function thousands(count: number): string {
  * drawn again twice a second; and it is no live region, which would read numbers out non-stop.
  */
 export const StatsReadout: FC<StatsReadoutProps> = ({ stats, className }) => {
+  const { t } = useTranslation();
   const latest = useSyncExternalStore(stats.subscribe, stats.get, () => null);
 
   if (!latest) {
@@ -31,22 +35,38 @@ export const StatsReadout: FC<StatsReadoutProps> = ({ stats, className }) => {
   }
 
   const { frames } = latest;
-  const rows: [string, string][] = [
-    ['Frame', `${milliseconds(frames.interval.average)} (${Math.round(frames.rate)} fps)`],
-    ['Worst frame', milliseconds(frames.interval.worst)],
-    ['Work', `${milliseconds(frames.work.average)}, worst ${milliseconds(frames.work.worst)}`],
-    ['Steps a frame', frames.stepsPerFrame.toFixed(2)],
-    ['Draw calls', String(latest.drawCalls)],
-    ['Triangles', thousands(latest.triangles)],
-    ['Geometries', String(latest.geometries)],
-    ['Textures', String(latest.textures)],
-    ['Pieces', String(latest.pieces)],
-    ['Models', `${(latest.modelBytes / 1_000_000).toFixed(1)} MB`],
+  const ms = (seconds: number) => t('game.stats.milliseconds', { value: milliseconds(seconds) });
+  const rows: [MessageKey, string][] = [
+    [
+      'game.stats.frame',
+      t('game.stats.frame_value', {
+        time: ms(frames.interval.average),
+        fps: Math.round(frames.rate),
+      }),
+    ],
+    ['game.stats.worst_frame', ms(frames.interval.worst)],
+    [
+      'game.stats.work',
+      t('game.stats.work_value', {
+        average: ms(frames.work.average),
+        worst: ms(frames.work.worst),
+      }),
+    ],
+    ['game.stats.steps', frames.stepsPerFrame.toFixed(2)],
+    ['game.stats.draw_calls', String(latest.drawCalls)],
+    ['game.stats.triangles', thousands(latest.triangles)],
+    ['game.stats.geometries', String(latest.geometries)],
+    ['game.stats.textures', String(latest.textures)],
+    ['game.stats.pieces', String(latest.pieces)],
+    [
+      'game.stats.models',
+      t('game.stats.megabytes', { value: (latest.modelBytes / 1_000_000).toFixed(1) }),
+    ],
   ];
 
   return (
     <section
-      aria-label="Performance"
+      aria-label={t('game.stats.label')}
       className={cn(
         'pointer-events-none rounded-lg bg-background/85 px-3 py-2 text-xs text-foreground shadow-md backdrop-blur',
         className,
@@ -55,7 +75,7 @@ export const StatsReadout: FC<StatsReadoutProps> = ({ stats, className }) => {
       <dl className="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5">
         {rows.map(([label, value]) => (
           <div key={label} className="contents">
-            <dt className="text-muted-foreground">{label}</dt>
+            <dt className="text-muted-foreground">{t(label)}</dt>
             <dd className="text-right font-medium tabular-nums">{value}</dd>
           </div>
         ))}

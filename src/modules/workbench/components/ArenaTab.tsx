@@ -19,6 +19,7 @@ import {
   useState,
 } from 'react';
 import { type Control, Controller, useForm } from 'react-hook-form';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -32,6 +33,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { createLatest } from '@/lib/createLatest';
+import type { MessageKey } from '@/lib/i18n';
 import { ControlsHint } from '@/modules/game/components/ControlsHint';
 import { LoadingBar } from '@/modules/game/components/LoadingBar';
 import { PlayerHud } from '@/modules/game/components/PlayerHud';
@@ -39,7 +41,7 @@ import type { Game } from '@/modules/game/engine/createGame';
 import type { AssetProgress, AssetStore } from '@/modules/game/infra/assetStore';
 import { ARENA, arenaLevel } from '@/modules/game/lib/arena';
 import type { Content } from '@/modules/game/lib/content';
-import { ENEMY_MODES } from '@/modules/game/lib/enemies';
+import { type EnemyMode, ENEMY_MODES } from '@/modules/game/lib/enemies';
 import { type HudState, INITIAL_HUD, reportHealth } from '@/modules/game/lib/hud';
 import { VITALS } from '@/modules/game/lib/vitals';
 import {
@@ -49,12 +51,7 @@ import {
   MAX_SEED,
   MIN_SEED,
 } from '@/modules/workbench/infra/arena.schema';
-import {
-  ARENA_SPEEDS,
-  arenaContent,
-  arenaTuning,
-  ENEMY_MODE_LABELS,
-} from '@/modules/workbench/lib/arena';
+import { ARENA_SPEEDS, arenaContent, arenaTuning } from '@/modules/workbench/lib/arena';
 
 type Status = 'loading' | 'running' | 'error';
 
@@ -78,10 +75,17 @@ function otherSeed(now: number): number {
   return seed >= now ? seed + 1 : seed;
 }
 
-/** A speed as its button says it: `0.25` is "¼×". */
-function speedLabel(speed: number): string {
+/** How each of `EnemyMode` is named in the arena (keys of the locale files). */
+const ENEMY_MODE_KEYS: Record<EnemyMode, MessageKey> = {
+  fighting: 'workbench.arena.mode.fighting',
+  patrolling: 'workbench.arena.mode.patrolling',
+  frozen: 'workbench.arena.mode.frozen',
+};
+
+/** A speed as its button says it, before its unit (`units.times`, "×"): `0.25` is "¼". */
+function speedFraction(speed: number): string {
   const fractions: Record<number, string> = { 1: '1', 0.5: '½', 0.25: '¼', 0.1: '⅒' };
-  return `${fractions[speed] ?? speed}×`;
+  return fractions[speed] ?? String(speed);
 }
 
 interface ArenaTabProps {
@@ -98,6 +102,7 @@ interface ArenaTabProps {
  * the same seed, the same moves, the same game.
  */
 export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
+  const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Game | null>(null);
   const [status, setStatus] = useState<Status>('loading');
@@ -280,16 +285,16 @@ export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
   return (
     <div className="grid h-full min-h-0 grid-cols-1 md:grid-cols-[300px_1fr]">
       <form
-        aria-label="Arena"
+        aria-label={t('workbench.arena.form')}
         className="flex min-h-0 flex-col gap-6 overflow-y-auto border-r p-4"
         onSubmit={handleSubmit(restart)}
       >
-        <Group title="Enemies">
+        <Group title={t('workbench.arena.enemies')}>
           <Controller
             name="type"
             control={control}
             render={({ field }) => (
-              <Labelled label="Type of enemy">
+              <Labelled label={t('workbench.arena.type')}>
                 {(labelId) => (
                   <Select
                     value={field.value}
@@ -316,16 +321,16 @@ export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
           />
           <Choice
             name="count"
-            label="How many"
+            label={t('workbench.arena.count')}
             control={control}
             options={COUNTS.map((count) => [count, String(count)])}
           />
           <Choice
             name="mode"
-            label="What they do"
+            label={t('workbench.arena.mode')}
             control={control}
-            options={ENEMY_MODES.map((mode) => [mode, ENEMY_MODE_LABELS[mode]])}
-            description="Patrolling, they never see you; frozen, they stand where they are and can still be shot and cut."
+            options={ENEMY_MODES.map((mode) => [mode, t(ENEMY_MODE_KEYS[mode])])}
+            description={t('workbench.arena.mode_line')}
           />
           <Button
             variant="outline"
@@ -334,31 +339,34 @@ export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
             onClick={() => gameRef.current?.respawnEnemies()}
           >
             <RotateCcwIcon />
-            Bring them all back
+            {t('workbench.arena.bring_back')}
           </Button>
         </Group>
 
-        <Group title="Player">
+        <Group title={t('workbench.arena.player')}>
           <Toggle
             name="untouchable"
-            label="Untouchable"
-            description="Bolts still hit, and take nothing off."
+            label={t('workbench.arena.untouchable')}
+            description={t('workbench.arena.untouchable_line')}
             control={control}
           />
           <Toggle
             name="drones"
-            label="Drones"
-            description="Off, every enemy down is one you shot or cut."
+            label={t('workbench.arena.drones')}
+            description={t('workbench.arena.drones_line')}
             control={control}
           />
         </Group>
 
-        <Group title="Time">
+        <Group title={t('workbench.arena.time')}>
           <Choice
             name="speed"
-            label="Speed"
+            label={t('workbench.arena.speed')}
             control={control}
-            options={ARENA_SPEEDS.map((speed) => [speed, speedLabel(speed)])}
+            options={ARENA_SPEEDS.map((speed) => [
+              speed,
+              `${speedFraction(speed)}${t('units.times')}`,
+            ])}
           />
           <div className="flex flex-wrap gap-2">
             <Button
@@ -367,7 +375,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
               onClick={() => setPaused((was) => !was)}
             >
               {paused ? <PlayIcon /> : <PauseIcon />}
-              {paused ? 'Resume' : 'Pause'}
+              {paused ? t('workbench.arena.resume') : t('workbench.arena.pause')}
             </Button>
             <Button
               variant="outline"
@@ -375,17 +383,15 @@ export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
               onClick={() => gameRef.current?.stepOnce()}
             >
               <StepForwardIcon />
-              One step
+              {t('workbench.arena.step')}
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Escape on the game pauses and resumes it. A step is a sixtieth of a second.
-          </p>
+          <p className="text-xs text-muted-foreground">{t('workbench.arena.time_line')}</p>
         </Group>
 
-        <Group title="Chance">
+        <Group title={t('workbench.arena.chance')}>
           <Field data-invalid={errors.seed ? true : undefined} className="gap-1.5">
-            <FieldLabel htmlFor="arena-seed">Seed</FieldLabel>
+            <FieldLabel htmlFor="arena-seed">{t('workbench.arena.seed')}</FieldLabel>
             <div className="flex gap-2">
               <Input
                 id="arena-seed"
@@ -396,19 +402,24 @@ export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
               />
               <Button variant="outline" onClick={newSeed}>
                 <DicesIcon />
-                New
+                {t('workbench.arena.new_seed')}
               </Button>
             </div>
             <FieldDescription className="text-xs">
-              What the game’s chance is rolled from: which type each enemy comes back as, and when
-              it makes its now-and-then sounds. With one type here, only the sounds. The same seed
-              rolls the same. Playing seed {run.seed}.
+              {t('workbench.arena.seed_line', { seed: run.seed })}
             </FieldDescription>
-            <FieldError errors={[errors.seed]} />
+            <FieldError
+              errors={[
+                errors.seed && {
+                  // The schema's message is a key; the range goes into it here.
+                  message: t(errors.seed.message as MessageKey, { min: MIN_SEED, max: MAX_SEED }),
+                },
+              ]}
+            />
           </Field>
           <Button type="submit" className="self-start">
             <RefreshCwIcon />
-            Restart
+            {t('workbench.arena.restart')}
           </Button>
         </Group>
       </form>
@@ -420,7 +431,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
         <div
           ref={containerRef}
           role="application"
-          aria-label={`Arena: ${run.count} × ${typeLabel}. The game's controls: W and S walk, A and D turn, Q and E strafe, Space jumps, click to shoot, F and the right button for the laser. Escape pauses.`}
+          aria-label={t('workbench.arena.game', { number: run.count, type: typeLabel })}
           tabIndex={0}
           className="absolute inset-0 cursor-crosshair touch-none outline-none select-none"
           onFocus={() => setFocused(true)}
@@ -431,12 +442,12 @@ export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
 
         {status === 'loading' && (
           <p className="absolute inset-0 grid place-items-center text-sm text-slate-700">
-            Loading…
+            {t('common.loading')}
           </p>
         )}
         {status === 'error' && (
           <p className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-slate-700">
-            The arena couldn’t start. Your browser may not support WebGL.
+            {t('workbench.arena.error')}
           </p>
         )}
         {status === 'running' && (
@@ -453,7 +464,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
             />
             {paused && (
               <p className="absolute top-4 left-1/2 -translate-x-1/2 rounded-md bg-background/90 px-3 py-1 text-sm font-medium text-foreground shadow-sm">
-                Paused
+                {t('workbench.arena.paused')}
               </p>
             )}
           </>
