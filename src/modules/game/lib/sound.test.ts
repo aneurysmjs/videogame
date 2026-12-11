@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { orbitOffset } from '@/modules/game/lib/orbit';
-import { hear, hum, HUM, type Listener, SOUND, SOUNDS } from '@/modules/game/lib/sound';
+import { hear, hearFrom, hum, HUM, type Listener, SOUND, SOUNDS } from '@/modules/game/lib/sound';
 
 function at(x: number, z: number, y = 0): Vec3 {
   return { x, y, z };
@@ -123,5 +123,19 @@ describe('hum', () => {
 
   it('never drowns the rest: quieter at its loudest than an enemy firing', () => {
     expect(hum(HUM.fullSwing).volume).toBeLessThanOrEqual(SOUNDS.enemyShot.volume);
+  });
+});
+
+describe('hearFrom', () => {
+  it('hears any volume as `hear` hears a named sound', () => {
+    const listener: Listener = { position: { x: 0, y: 0, z: 0 }, yaw: 0 };
+    const at = { x: 6, y: 0, z: -9 };
+
+    expect(hearFrom(SOUNDS.enemyShot.volume, at, listener)).toEqual({
+      volume: hear('enemyShot', at, listener)?.volume,
+      pan: hear('enemyShot', at, listener)?.pan,
+    });
+    expect(hearFrom(0.5, null, listener)).toEqual({ volume: 0.5, pan: 0 });
+    expect(hearFrom(1, { x: SOUND.earshot, y: 0, z: 0 }, listener)).toBeNull();
   });
 });

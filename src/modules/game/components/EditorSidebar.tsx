@@ -1,31 +1,45 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { BotIcon, DroneIcon, PersonStandingIcon, RotateCcwIcon, XIcon } from 'lucide-react';
-import { type FC, type ReactNode, useEffect, useEffectEvent, useId } from 'react';
+import { type FC, type ReactNode, useEffect, useEffectEvent, useId, useState } from 'react';
 import { type Control, useForm, useWatch } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
+import { Field, FieldLabel } from '@/components/ui/field';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { EnemySoundsPanel } from '@/modules/game/components/EnemySoundsPanel';
 import { ModelPreview } from '@/modules/game/components/ModelPreview';
 import { ResizeHandle } from '@/modules/game/components/ResizeHandle';
 import { TuningPanel } from '@/modules/game/components/TuningPanel';
 import {
   type CharacterModel,
   characterModelPath,
-  ENEMY_MODEL,
-  ENEMY_MODEL_NAME,
+  ENEMY_MODEL_NAMES,
+  ENEMY_MODELS,
+  type EnemyModels,
   PLAYER_MODEL,
   PLAYER_MODEL_NAME,
 } from '@/modules/game/infra/characterModels';
+import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import { tuningSchema } from '@/modules/game/infra/tuning.schema';
 import { EDITOR_WIDTH } from '@/modules/game/lib/editorWidth';
-import { DEFAULT_TUNING, type Tuning, type TuningGroup } from '@/modules/game/lib/tuning';
+import { ENEMY_TYPES, type EnemyType, spawnPercents } from '@/modules/game/lib/enemies';
+import { DEFAULT_TUNING, type Tuning } from '@/modules/game/lib/tuning';
 
 interface EditorSidebarProps {
   id?: string;
   /** The main character's model, shown in its section; `null` while there is none (the capsule). */
   playerModel?: CharacterModel | null;
-  /** The enemies' model, shown in theirs; `null` while there is none (the robots). */
-  enemyModel?: CharacterModel | null;
+  /** Each type of enemy's model, shown when that type is picked; none: it is a robot. */
+  enemyModels?: Partial<EnemyModels>;
+  /** The recordings an enemy can be given (file name → url): those in `assets/sounds/`. */
+  soundFiles?: Record<string, string>;
   /** Where the sliders start. */
   initialTuning?: Tuning;
   /** Called with every valid change, as the sliders move. */
@@ -38,21 +52,26 @@ interface EditorSidebarProps {
   className?: string;
 }
 
-const GROUPS: Record<TuningGroup, { title: string; description: string; icon: ReactNode }> = {
-  character: {
-    title: 'Character',
-    description: 'You: how fast you run, and how your model is drawn and walks.',
-    icon: <PersonStandingIcon />,
-  },
-  drones: { title: 'Drones', description: 'How your drones fly and shoot.', icon: <DroneIcon /> },
-  enemies: {
-    title: 'Enemies',
-    description: 'How enemies move, see and fight, and how their model is drawn and walks.',
-    icon: <BotIcon />,
-  },
-};
+type Reset = (path: 'character' | 'drones' | 'enemies' | `enemies.${EnemyType}`) => void;
 
-const ORDER = Object.keys(GROUPS) as TuningGroup[];
+/** How a type of enemy is named in the editor: by its place in `ENEMY_TYPES`. */
+function enemyTypeLabel(type: EnemyType): string {
+  return `Type ${ENEMY_TYPES.indexOf(type) + 1}`;
+}
+
+/** Whether every setting in `values` is its default, however deep the group, lists included. */
+function atDefaults(values: unknown, defaults: unknown): boolean {
+  if (typeof defaults !== 'object' || defaults === null) {
+    return values === defaults;
+  }
+  if (Array.isArray(defaults) && (!Array.isArray(values) || values.length !== defaults.length)) {
+    return false;
+  }
+
+  return Object.entries(defaults).every(([key, value]) =>
+    atDefaults((values as Record<string, unknown> | undefined)?.[key], value),
+  );
+}
 
 /**
  * The editor: a sidebar beside the game with its settings, one section per group, one after
@@ -63,7 +82,8 @@ const ORDER = Object.keys(GROUPS) as TuningGroup[];
 export const EditorSidebar: FC<EditorSidebarProps> = ({
   id,
   playerModel = PLAYER_MODEL,
-  enemyModel = ENEMY_MODEL,
+  enemyModels = ENEMY_MODELS,
+  soundFiles = SOUND_FILES,
   initialTuning = DEFAULT_TUNING,
   onTuningChange,
   width = EDITOR_WIDTH.initial,
@@ -90,8 +110,20 @@ export const EditorSidebar: FC<EditorSidebarProps> = ({
     [subscribe],
   );
 
-  const resetGroup = (group: TuningGroup) => {
-    setValue(group, DEFAULT_TUNING[group], { shouldDirty: true, shouldValidate: true });
+  // The enemies' resets put back their sounds too: every type's, or the picked type's.
+  const reset: Reset = (path) => {
+    const [group, type] = path.split('.') as ['character' | 'drones' | 'enemies', EnemyType?];
+    const options = { shouldDirty: true, shouldValidate: true };
+
+    if (group !== 'enemies') {
+      setValue(group, DEFAULT_TUNING[group] as never, options);
+    } else if (type === undefined) {
+      setValue('enemies', DEFAULT_TUNING.enemies, options);
+      setValue('enemySounds', DEFAULT_TUNING.enemySounds, options);
+    } else {
+      setValue(`enemies.${type}`, DEFAULT_TUNING.enemies[type], options);
+      setValue(`enemySounds.${type}`, DEFAULT_TUNING.enemySounds[type], options);
+    }
   };
 
   return (
@@ -119,52 +151,78 @@ export const EditorSidebar: FC<EditorSidebarProps> = ({
       </header>
       {/* One section after another, in one scroll: each header stays in view over its settings. */}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {ORDER.map((group) => (
-          <Section
-            key={group}
-            group={group}
+        <GroupSection
+          group="character"
+          title="Character"
+          description="You: how fast you run, and how your model is drawn and walks."
+          icon={<PersonStandingIcon />}
+          control={control}
+          onReset={reset}
+        >
+          <ModelNote
+            model={playerModel}
+            name={PLAYER_MODEL_NAME}
+            turn="character.turn"
+            without="No model yet, so you play as the capsule."
             control={control}
-            onReset={() => resetGroup(group)}
-            note={
-              group === 'character' ? (
-                <ModelNote
-                  model={playerModel}
-                  name={PLAYER_MODEL_NAME}
-                  turn="character.turn"
-                  without="No model yet, so you play as the capsule."
-                  control={control}
-                />
-              ) : group === 'enemies' ? (
-                <ModelNote
-                  model={enemyModel}
-                  name={ENEMY_MODEL_NAME}
-                  turn="enemies.turn"
-                  without="No model yet, so enemies are robots."
-                  control={control}
-                />
-              ) : null
-            }
           />
-        ))}
+        </GroupSection>
+        <GroupSection
+          group="drones"
+          title="Drones"
+          description="How your drones fly and shoot."
+          icon={<DroneIcon />}
+          control={control}
+          onReset={reset}
+        />
+        <EnemiesSection
+          control={control}
+          models={enemyModels}
+          soundFiles={soundFiles}
+          onReset={reset}
+        />
       </div>
     </aside>
   );
 };
 
-/** One group of settings: a header that stays in view, with a reset for the group, and its sliders. */
+/** A reset button with a tooltip that says what it resets; greyed while there is nothing to. */
+const ResetButton: FC<{ label: string; disabled: boolean; onClick: () => void }> = ({
+  label,
+  disabled,
+  onClick,
+}) => (
+  <Tooltip>
+    <TooltipTrigger
+      render={
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          // Plainly out of play when there is nothing to reset, not just a little fainter.
+          className="disabled:text-muted-foreground"
+          aria-label={label}
+          disabled={disabled}
+          onClick={onClick}
+        />
+      }
+    >
+      <RotateCcwIcon />
+    </TooltipTrigger>
+    <TooltipContent>{label}</TooltipContent>
+  </Tooltip>
+);
+
+/** A section: a header that stays in view, with a reset for all of it, then what is in it. */
 const Section: FC<{
-  group: TuningGroup;
-  control: Control<Tuning>;
+  title: string;
+  description: string;
+  icon: ReactNode;
+  /** Already at its defaults: nothing to reset. */
+  pristine: boolean;
   onReset: () => void;
-  note?: ReactNode;
-}> = ({ group, control, onReset, note }) => {
+  children: ReactNode;
+}> = ({ title, description, icon, pristine, onReset, children }) => {
   const headingId = useId();
-  const { title, description, icon } = GROUPS[group];
-  const values = useWatch({ control, name: group });
-  const defaults = DEFAULT_TUNING[group] as unknown as Record<string, number>;
-  const atDefaults = Object.entries(defaults).every(
-    ([key, value]) => (values as unknown as Record<string, number>)[key] === value,
-  );
 
   return (
     <section aria-labelledby={headingId} className="border-b last:border-b-0">
@@ -175,32 +233,113 @@ const Section: FC<{
         <h3 id={headingId} className="flex-1 text-sm font-semibold">
           {title}
         </h3>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                // Plainly out of play when there is nothing to reset, not just a little fainter.
-                className="disabled:text-muted-foreground"
-                aria-label={`Reset all ${title} settings`}
-                // Already there: nothing to reset.
-                disabled={atDefaults}
-                onClick={onReset}
-              />
-            }
-          >
-            <RotateCcwIcon />
-          </TooltipTrigger>
-          <TooltipContent>Reset all {title} settings</TooltipContent>
-        </Tooltip>
+        <ResetButton label={`Reset all ${title} settings`} disabled={pristine} onClick={onReset} />
       </header>
       <div className="flex flex-col gap-4 p-4">
         <p className="text-xs text-muted-foreground">{description}</p>
-        {note}
-        <TuningPanel group={group} control={control} />
+        {children}
       </div>
     </section>
+  );
+};
+
+/** The character's or the drones' settings: one group, one slider each. */
+const GroupSection: FC<{
+  group: 'character' | 'drones';
+  title: string;
+  description: string;
+  icon: ReactNode;
+  control: Control<Tuning>;
+  onReset: Reset;
+  children?: ReactNode;
+}> = ({ group, title, description, icon, control, onReset, children }) => {
+  const values = useWatch({ control, name: group });
+
+  return (
+    <Section
+      title={title}
+      description={description}
+      icon={icon}
+      pristine={atDefaults(values, DEFAULT_TUNING[group])}
+      onReset={() => onReset(group)}
+    >
+      {children}
+      <TuningPanel group={group} control={control} />
+    </Section>
+  );
+};
+
+/**
+ * Every type of enemy in one section, however many there are: pick a type (each with the share
+ * of enemies that spawn as it), and its model and settings show below. The header's reset puts
+ * back every type; the one beside the picker, the picked type only.
+ */
+const EnemiesSection: FC<{
+  control: Control<Tuning>;
+  models: Partial<EnemyModels>;
+  soundFiles: Record<string, string>;
+  onReset: Reset;
+}> = ({ control, models, soundFiles, onReset }) => {
+  const [type, setType] = useState<EnemyType>(ENEMY_TYPES[0]);
+  const pickerId = useId();
+  const enemies = useWatch({ control, name: 'enemies' });
+  const sounds = useWatch({ control, name: 'enemySounds' });
+  const percents = spawnPercents(enemies);
+  const label = enemyTypeLabel(type);
+
+  return (
+    <Section
+      title="Enemies"
+      description="Each enemy rolls its type as it spawns, as often as each type’s How often says. Pick a type to see its model and change its settings."
+      icon={<BotIcon />}
+      pristine={
+        atDefaults(enemies, DEFAULT_TUNING.enemies) &&
+        atDefaults(sounds, DEFAULT_TUNING.enemySounds)
+      }
+      onReset={() => onReset('enemies')}
+    >
+      <Field className="gap-1.5">
+        <FieldLabel id={pickerId}>Type of enemy</FieldLabel>
+        <div className="flex items-center gap-1">
+          <Select value={type} onValueChange={(next) => next && setType(next as EnemyType)}>
+            <SelectTrigger aria-labelledby={pickerId} className="w-full">
+              <SelectValue>
+                {(value: EnemyType | null) => (value ? enemyTypeLabel(value) : '')}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {ENEMY_TYPES.map((each) => (
+                <SelectItem key={each} value={each}>
+                  <span className="flex-1">{enemyTypeLabel(each)}</span>{' '}
+                  <span className="text-muted-foreground tabular-nums">{percents[each]}%</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <ResetButton
+            label={`Reset all ${label} settings`}
+            disabled={
+              atDefaults(enemies[type], DEFAULT_TUNING.enemies[type]) &&
+              atDefaults(sounds[type], DEFAULT_TUNING.enemySounds[type])
+            }
+            onClick={() => onReset(`enemies.${type}`)}
+          />
+        </div>
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {`${percents[type]}% of enemies spawn as ${label}.`}
+        </p>
+      </Field>
+      <ModelNote
+        model={models[type] ?? null}
+        name={ENEMY_MODEL_NAMES[type]}
+        turn={`enemies.${type}.turn`}
+        without={`No model yet, so ${label} is drawn as a robot.`}
+        control={control}
+      />
+      {/* Keyed by the type: its sliders are another type's settings, not these ones moving. */}
+      <TuningPanel key={type} group="enemies" type={type} control={control} />
+      <EnemySoundsPanel key={`${type}-sounds`} type={type} control={control} files={soundFiles} />
+    </Section>
   );
 };
 
@@ -211,7 +350,7 @@ const Section: FC<{
 const ModelNote: FC<{
   model: CharacterModel | null;
   name: string;
-  turn: 'character.turn' | 'enemies.turn';
+  turn: 'character.turn' | `enemies.${EnemyType}.turn`;
   without: string;
   control: Control<Tuning>;
 }> = ({ model, name, turn, without, control }) => {

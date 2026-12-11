@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { EditorSidebar } from '@/modules/game/components/EditorSidebar';
-import type { CharacterModel } from '@/modules/game/infra/characterModels';
+import type { CharacterModel, EnemyModels } from '@/modules/game/infra/characterModels';
 import { EDITOR_WIDTH } from '@/modules/game/lib/editorWidth';
 import { DEFAULT_TUNING, type Tuning, TUNING_FIELDS } from '@/modules/game/lib/tuning';
 
@@ -11,16 +11,21 @@ vi.mock('@/modules/game/engine/modelPreview', () => ({
   createModelPreview: () => ({ play() {}, setTurn() {}, dispose() {} }),
 }));
 
+/** The sounds folder, as the editor is given it: file name → url. */
+const SOUNDS = { 'enemy-type-2_voice-1.mp3': '/voice.mp3', 'step.wav': '/step.wav' };
+
 function renderSidebar({
   initialTuning = DEFAULT_TUNING,
   playerModel = null,
-  enemyModel = null,
+  enemyModels = {},
   width = EDITOR_WIDTH.initial,
+  soundFiles = SOUNDS,
 }: {
   initialTuning?: Tuning;
   playerModel?: CharacterModel | null;
-  enemyModel?: CharacterModel | null;
+  enemyModels?: Partial<EnemyModels>;
   width?: number;
+  soundFiles?: Record<string, string>;
 } = {}) {
   const onTuningChange = vi.fn<(tuning: Tuning) => void>();
   const onWidthChange = vi.fn<(width: number) => void>();
@@ -28,24 +33,27 @@ function renderSidebar({
   render(
     <EditorSidebar
       playerModel={playerModel}
-      enemyModel={enemyModel}
+      enemyModels={enemyModels}
       initialTuning={initialTuning}
       onTuningChange={onTuningChange}
       width={width}
       onWidthChange={onWidthChange}
       onClose={onClose}
+      soundFiles={soundFiles}
     />,
   );
   return { onTuningChange, onWidthChange, onClose };
 }
 
 /**
- * A slider, found through the visible label that names it (`aria-labelledby`). Not by role and
- * name: Base UI keeps a thumb hidden until it has measured the track, jsdom has no layout to
- * measure, and Testing Library gives a hidden element no name.
+ * A slider, found through the visible label that names it (`aria-labelledby`), in the section
+ * called `section` if given (each type of enemy has the same settings). Not by role and name:
+ * Base UI keeps a thumb hidden until it has measured the track, jsdom has no layout to measure,
+ * and Testing Library gives a hidden element no name.
  */
-async function findSlider(name: string): Promise<HTMLInputElement> {
-  const label = await screen.findByText(name, { selector: '[data-slot=field-label]' });
+async function findSlider(name: string, section?: string): Promise<HTMLInputElement> {
+  const where = section ? within(screen.getByRole('region', { name: section })) : screen;
+  const label = await where.findByText(name, { selector: '[data-slot=field-label]' });
   const slider = document.querySelector<HTMLInputElement>(
     `input[type=range][aria-labelledby="${label.id}"]`,
   );
@@ -64,6 +72,21 @@ function edge(): HTMLElement {
   return handle;
 }
 
+/** Pick a type of enemy in the Enemies section, by its name in the picker. */
+async function pickType(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(screen.getByRole('combobox', { name: 'Type of enemy' }));
+  await user.click(await screen.findByRole('option', { name: new RegExp(`^${name} `) }));
+}
+
+/** Pick an option in the Select named `name`, inside `where` if given. */
+async function choose(
+  user: ReturnType<typeof userEvent.setup>,
+  { name, option, where }: { name: string; option: string; where?: HTMLElement },
+) {
+  await user.click((where ? within(where) : screen).getByRole('combobox', { name }));
+  await user.click(await screen.findByRole('option', { name: option }));
+}
+
 /** The last tuning the sidebar reported. */
 function latest(onTuningChange: ReturnType<typeof renderSidebar>['onTuningChange']): Tuning {
   return onTuningChange.mock.lastCall?.[0] as Tuning;
@@ -73,19 +96,28 @@ describe('EditorSidebar', () => {
   it('has a section for the character, the drones and the enemies, one after another', () => {
     renderSidebar();
     const editor = screen.getByRole('complementary', { name: 'Editor' });
-    const sections = within(editor).getAllByRole('region');
+    const sections = within(editor)
+      .getAllByRole('region')
+      .filter((region) => region.parentElement?.closest('section') === null);
 
+    // One section for every type of enemy, however many there are.
     expect(sections).toHaveLength(3);
     expect(within(editor).getByRole('region', { name: 'Character' })).toBe(sections[0]);
     expect(within(editor).getByRole('region', { name: 'Drones' })).toBe(sections[1]);
     expect(within(editor).getByRole('region', { name: 'Enemies' })).toBe(sections[2]);
+    // Their sounds are a part of it.
+    expect(within(sections[2]).getByRole('region', { name: 'Sounds' })).toBeInTheDocument();
   });
 
   it('shows every setting of every section at once, each named by its label', async () => {
     renderSidebar();
 
-    for (const group of ['character', 'drones', 'enemies'] as const) {
-      const section = screen.getByRole('region', { name: new RegExp(group, 'i') });
+    for (const [group, name] of [
+      ['character', 'Character'],
+      ['drones', 'Drones'],
+      ['enemies', 'Enemies'],
+    ] as const) {
+      const section = screen.getByRole('region', { name });
       expect(within(section).getAllByRole('slider', { hidden: true })).toHaveLength(
         TUNING_FIELDS[group].length,
       );
@@ -94,7 +126,8 @@ describe('EditorSidebar', () => {
     expect(await findSlider('Bolt damage')).toBeInTheDocument();
   });
 
-  it('says where each model goes while there is none', () => {
+  it('says where each model goes while there is none', async () => {
+    const user = userEvent.setup();
     renderSidebar();
     const character = screen.getByRole('region', { name: 'Character' });
     const enemies = screen.getByRole('region', { name: 'Enemies' });
@@ -103,14 +136,23 @@ describe('EditorSidebar', () => {
       'you play as the capsule. Add a .glb at src/modules/game/assets/characters/player.glb',
     );
     expect(within(enemies).getByText(/No model yet/)).toHaveTextContent(
-      'enemies are robots. Add a .glb at src/modules/game/assets/characters/enemy-type-1.glb',
+      'Type 1 is drawn as a robot. Add a .glb at src/modules/game/assets/characters/enemy-type-1.glb',
+    );
+
+    await pickType(user, 'Type 2');
+    expect(within(enemies).getByText(/No model yet/)).toHaveTextContent(
+      'Type 2 is drawn as a robot. Add a .glb at src/modules/game/assets/characters/enemy-type-2.glb',
     );
   });
 
-  it('shows each model in its own section', () => {
+  it('shows each model in its own section, and the picked type of enemy’s', async () => {
+    const user = userEvent.setup();
     renderSidebar({
       playerModel: { url: '/player.glb' },
-      enemyModel: { url: '/enemy-type-1.glb' },
+      enemyModels: {
+        enemyType1: { url: '/enemy-type-1.glb' },
+        enemyType2: { url: '/enemy-type-2.glb' },
+      },
     });
 
     for (const [name, file] of [
@@ -123,6 +165,11 @@ describe('EditorSidebar', () => {
       expect(within(section).getByText('Loading the model…')).toBeInTheDocument();
     }
     expect(screen.queryByRole('region', { name: 'Drones' })).not.toHaveTextContent('model');
+
+    await pickType(user, 'Type 2');
+    expect(
+      within(screen.getByRole('region', { name: 'Enemies' })).getByText(/Drawn with your model/),
+    ).toHaveTextContent('enemy-type-2.glb');
   });
 
   it('reports a change as the slider moves', async () => {
@@ -137,15 +184,92 @@ describe('EditorSidebar', () => {
     expect(latest(onTuningChange).enemies).toEqual(DEFAULT_TUNING.enemies);
   });
 
-  it('starts from the tuning it is given', async () => {
+  it('starts from the tuning it is given, for each type of enemy', async () => {
+    const user = userEvent.setup();
     renderSidebar({
       initialTuning: {
         ...DEFAULT_TUNING,
-        enemies: { ...DEFAULT_TUNING.enemies, maxHealth: 7 },
+        enemies: {
+          ...DEFAULT_TUNING.enemies,
+          enemyType2: { ...DEFAULT_TUNING.enemies.enemyType2, maxHealth: 7 },
+        },
       },
     });
 
+    expect(await findSlider('Hits to take down')).toHaveValue(
+      String(DEFAULT_TUNING.enemies.enemyType1.maxHealth),
+    );
+    await pickType(user, 'Type 2');
     expect(await findSlider('Hits to take down')).toHaveValue('7');
+  });
+
+  it('tunes the picked type of enemy, and only that one', async () => {
+    const user = userEvent.setup();
+    const { onTuningChange } = renderSidebar();
+
+    await pickType(user, 'Type 2');
+    const health = await findSlider('Hits to take down');
+    health.focus();
+    await user.keyboard('{ArrowRight}');
+
+    await vi.waitFor(() =>
+      expect(latest(onTuningChange).enemies.enemyType2.maxHealth).toBe(
+        DEFAULT_TUNING.enemies.enemyType2.maxHealth + 1,
+      ),
+    );
+    expect(latest(onTuningChange).enemies.enemyType1).toEqual(DEFAULT_TUNING.enemies.enemyType1);
+  });
+
+  it('says what share of the enemies spawn as each type, as the shares change', async () => {
+    const user = userEvent.setup();
+    renderSidebar({
+      initialTuning: {
+        ...DEFAULT_TUNING,
+        enemies: {
+          enemyType1: { ...DEFAULT_TUNING.enemies.enemyType1, share: 1 },
+          enemyType2: { ...DEFAULT_TUNING.enemies.enemyType2, share: 1 },
+        },
+      },
+    });
+    const spawns = () => screen.getByText(/of enemies spawn as/);
+
+    expect(spawns()).toHaveTextContent('50% of enemies spawn as Type 1');
+
+    await pickType(user, 'Type 2');
+    const share = await findSlider('How often');
+    share.focus();
+    await user.keyboard('{ArrowRight}{ArrowRight}');
+
+    await vi.waitFor(() => expect(spawns()).toHaveTextContent('75% of enemies spawn as Type 2'));
+    // Each type's share is in the picker too.
+    await user.click(screen.getByRole('combobox', { name: 'Type of enemy' }));
+    expect(await screen.findByRole('option', { name: 'Type 1 25%' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Type 2 75%' })).toBeInTheDocument();
+  });
+
+  it('puts the picked type of enemy back to its defaults, and only that type', async () => {
+    const user = userEvent.setup();
+    const { onTuningChange } = renderSidebar({
+      initialTuning: {
+        ...DEFAULT_TUNING,
+        enemies: {
+          enemyType1: { ...DEFAULT_TUNING.enemies.enemyType1, boltSpeed: 40 },
+          enemyType2: { ...DEFAULT_TUNING.enemies.enemyType2, boltSpeed: 40 },
+        },
+      },
+    });
+
+    await pickType(user, 'Type 2');
+    await user.click(screen.getByRole('button', { name: 'Reset all Type 2 settings' }));
+
+    await vi.waitFor(() =>
+      expect(latest(onTuningChange).enemies.enemyType2).toEqual(DEFAULT_TUNING.enemies.enemyType2),
+    );
+    expect(latest(onTuningChange).enemies.enemyType1.boltSpeed).toBe(40);
+    expect(screen.getByRole('button', { name: 'Reset all Type 2 settings' })).toBeDisabled();
+    // Every type at once, from the section's header.
+    await user.click(screen.getByRole('button', { name: 'Reset all Enemies settings' }));
+    await vi.waitFor(() => expect(latest(onTuningChange).enemies).toEqual(DEFAULT_TUNING.enemies));
   });
 
   it('puts one setting back to its default, and only that one', async () => {
@@ -174,16 +298,20 @@ describe('EditorSidebar', () => {
     const user = userEvent.setup();
     const { onTuningChange } = renderSidebar({
       initialTuning: {
+        ...DEFAULT_TUNING,
         character: { ...DEFAULT_TUNING.character, speed: 3 },
         drones: { ...DEFAULT_TUNING.drones, count: 9, range: 20 },
-        enemies: { ...DEFAULT_TUNING.enemies, boltSpeed: 40 },
+        enemies: {
+          ...DEFAULT_TUNING.enemies,
+          enemyType1: { ...DEFAULT_TUNING.enemies.enemyType1, boltSpeed: 40 },
+        },
       },
     });
 
     await user.click(screen.getByRole('button', { name: 'Reset all Drones settings' }));
 
     await vi.waitFor(() => expect(latest(onTuningChange).drones).toEqual(DEFAULT_TUNING.drones));
-    expect(latest(onTuningChange).enemies.boltSpeed).toBe(40);
+    expect(latest(onTuningChange).enemies.enemyType1.boltSpeed).toBe(40);
     expect(latest(onTuningChange).character.speed).toBe(3);
     expect(screen.getByRole('button', { name: 'Reset all Drones settings' })).toBeDisabled();
   });
@@ -192,6 +320,7 @@ describe('EditorSidebar', () => {
     renderSidebar();
 
     expect(screen.getByRole('button', { name: 'Reset all Enemies settings' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Reset all Type 1 settings' })).toBeDisabled();
   });
 
   it('is as wide as it is told', () => {
@@ -253,5 +382,151 @@ describe('EditorSidebar', () => {
     await user.click(screen.getByRole('button', { name: 'Close the editor' }));
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  describe('sounds', () => {
+    it('has a sound for each animation of the picked type, and its behaviour sounds', async () => {
+      const user = userEvent.setup();
+      renderSidebar();
+      const sounds = () => screen.getByRole('region', { name: 'Sounds' });
+
+      for (const part of ['Idle', 'Walk', 'Run', 'Walk backward', 'Death']) {
+        expect(within(sounds()).getByRole('combobox', { name: part })).toHaveTextContent('None');
+      }
+      // Type 1 says nothing by default; type 2 has its voice.
+      expect(within(sounds()).queryByRole('group', { name: 'Behaviour sound 1' })).toBeNull();
+
+      await pickType(user, 'Type 2');
+
+      const voice = within(sounds()).getByRole('group', { name: 'Behaviour sound 1' });
+      expect(within(voice).getByRole('combobox', { name: 'Sound' })).toHaveTextContent(
+        'enemy-type-2_voice-1',
+      );
+      expect(within(voice).getByRole('combobox', { name: 'When' })).toHaveTextContent('Any time');
+      expect(within(voice).getByText('20–45 s')).toBeInTheDocument();
+    });
+
+    it('gives an animation a sound, for the picked type only', async () => {
+      const user = userEvent.setup();
+      const { onTuningChange } = renderSidebar();
+
+      expect(screen.queryByText('Walk volume')).toBeNull();
+      await choose(user, { name: 'Walk', option: 'step' });
+
+      await vi.waitFor(() =>
+        expect(latest(onTuningChange).enemySounds.enemyType1.animations.walk.file).toBe('step.wav'),
+      );
+      expect(latest(onTuningChange).enemySounds.enemyType2).toEqual(
+        DEFAULT_TUNING.enemySounds.enemyType2,
+      );
+      // With a sound comes how loud it is.
+      const volume = await findSlider('Walk volume');
+      volume.focus();
+      await user.keyboard('{ArrowLeft}');
+      await vi.waitFor(() =>
+        expect(latest(onTuningChange).enemySounds.enemyType1.animations.walk.volume).toBeCloseTo(
+          DEFAULT_TUNING.enemySounds.enemyType1.animations.walk.volume - 0.05,
+        ),
+      );
+
+      await choose(user, { name: 'Walk', option: 'None' });
+      await vi.waitFor(() =>
+        expect(latest(onTuningChange).enemySounds.enemyType1.animations.walk.file).toBe(''),
+      );
+    });
+
+    it('adds behaviour sounds, sets when they play, and removes them', async () => {
+      const user = userEvent.setup();
+      const { onTuningChange } = renderSidebar();
+      const behaviours = () => latest(onTuningChange).enemySounds.enemyType1.behaviours;
+
+      await user.click(screen.getByRole('button', { name: 'Add a sound' }));
+      const added = await screen.findByRole('group', { name: 'Behaviour sound 1' });
+      await choose(user, { name: 'When', option: 'Fighting', where: added });
+
+      await vi.waitFor(() => expect(behaviours()).toHaveLength(1));
+      await vi.waitFor(() => expect(behaviours()[0].when).toBe('chase'));
+      expect(behaviours()[0].file).toBe('enemy-type-2_voice-1.mp3');
+
+      // Shorter: the longest wait comes down a step.
+      const every = await findSlider('Every');
+      const thumbs = document.querySelectorAll<HTMLInputElement>(
+        `input[type=range][aria-labelledby="${every.getAttribute('aria-labelledby')}"]`,
+      );
+      thumbs[1].focus();
+      await user.keyboard('{ArrowLeft}');
+      await vi.waitFor(() => expect(behaviours()[0].max).toBe(44));
+      expect(within(added).getByText('20–44 s')).toBeInTheDocument();
+
+      await user.click(within(added).getByRole('button', { name: 'Remove Behaviour sound 1' }));
+      await vi.waitFor(() => expect(behaviours()).toEqual([]));
+    });
+
+    it('takes no more than its limit of behaviour sounds', async () => {
+      const user = userEvent.setup();
+      renderSidebar();
+
+      for (let added = 0; added < 8; added += 1) {
+        await user.click(screen.getByRole('button', { name: 'Add a sound' }));
+      }
+
+      expect(screen.getByRole('button', { name: 'Up to 8 sounds' })).toBeDisabled();
+      expect(screen.getAllByRole('group', { name: /^Behaviour sound / })).toHaveLength(8);
+    });
+
+    it('plays a sound to hear it first', async () => {
+      const user = userEvent.setup();
+      const play = vi.fn<() => Promise<void>>(() => Promise.resolve());
+      const played: string[] = [];
+      vi.stubGlobal(
+        'Audio',
+        // A constructor: `new Audio(url)` gives back what it returns.
+        vi.fn<(url: string) => object>(function (url) {
+          played.push(url);
+          return { play, pause() {}, volume: 1 };
+        }),
+      );
+      renderSidebar();
+
+      expect(screen.getByRole('button', { name: 'Play the Walk sound' })).toBeDisabled();
+      await choose(user, { name: 'Walk', option: 'step' });
+      await user.click(screen.getByRole('button', { name: 'Play the Walk sound' }));
+
+      expect(played).toEqual(['/step.wav']);
+      expect(play).toHaveBeenCalled();
+      vi.unstubAllGlobals();
+    });
+
+    it('keeps a sound no longer in the folder, marked missing', async () => {
+      const user = userEvent.setup();
+      renderSidebar({ soundFiles: { 'step.wav': '/step.wav' } });
+
+      await pickType(user, 'Type 2');
+
+      expect(screen.getByRole('combobox', { name: 'Sound' })).toHaveTextContent(
+        'enemy-type-2_voice-1 (missing)',
+      );
+      expect(screen.getByRole('button', { name: 'Play Behaviour sound 1' })).toBeDisabled();
+    });
+
+    it('puts the picked type’s sounds back with its other settings', async () => {
+      const user = userEvent.setup();
+      const { onTuningChange } = renderSidebar();
+
+      await choose(user, { name: 'Walk', option: 'step' });
+      await user.click(screen.getByRole('button', { name: 'Add a sound' }));
+      await vi.waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: 'Reset all Type 1 settings' }),
+        ).not.toBeDisabled(),
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Reset all Type 1 settings' }));
+
+      await vi.waitFor(() =>
+        expect(latest(onTuningChange).enemySounds).toEqual(DEFAULT_TUNING.enemySounds),
+      );
+      expect(screen.queryByRole('group', { name: 'Behaviour sound 1' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Reset all Enemies settings' })).toBeDisabled();
+    });
   });
 });

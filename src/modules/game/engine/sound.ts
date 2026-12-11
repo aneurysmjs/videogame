@@ -9,6 +9,7 @@ import laserOnUrl from '@/modules/game/assets/sounds/laser-on.wav?url';
 import playerDownUrl from '@/modules/game/assets/sounds/player-down.wav?url';
 import playerShotUrl from '@/modules/game/assets/sounds/player-shot.wav?url';
 import {
+  type Heard,
   type LoopName,
   type LoopTone,
   SOUND,
@@ -20,6 +21,11 @@ import {
 export interface SoundPlayer {
   /** Play a sound now. `null` (a sound too far away to hear) plays nothing. */
   play(cue: SoundCue | null): void;
+  /**
+   * Play a recording from the library by its file name (one the editor gave an enemy), as loud
+   * and where `heard` says. An unknown file, or `null`, plays nothing.
+   */
+  playFile(file: string, heard: Heard | null): void;
   /**
    * Keep a loop sounding like `tone` from now on, or stop it with `null`. Meant to be said every
    * physics step for as long as the thing lasts: it starts the loop if it isn't going, and
@@ -45,7 +51,10 @@ const FILES: Record<SoundName | LoopName, string> = {
   laserHum: laserHumUrl,
 };
 
-const SILENT: SoundPlayer = { play() {}, loop() {}, hush() {}, dispose() {} };
+const SILENT: SoundPlayer = { play() {}, playFile() {}, loop() {}, hush() {}, dispose() {} };
+
+/** How much a library recording's pitch varies from one play to the next. */
+const FILE_VARIATION = 0.04;
 
 /**
  * Seconds a sound asked for while the audio is still switching on may wait for it. Longer than
@@ -86,6 +95,8 @@ interface Voice {
 export function createSoundPlayer(
   target: HTMLElement,
   random: () => number = Math.random,
+  /** Recordings that can be played by file name (`playFile`): file name → url. */
+  library: Record<string, string> = {},
 ): SoundPlayer {
   if (typeof AudioContext === 'undefined') {
     return SILENT;
@@ -100,29 +111,52 @@ export function createSoundPlayer(
   limiter.connect(context.destination);
 
   const buffers = new Map<SoundName | LoopName, AudioBuffer>();
+  const fileBuffers = new Map<string, AudioBuffer>();
   const voices = new Map<LoopName, Voice>();
   let disposed = false;
+  /** Each url fetched and decoded once, though a named sound and a library file share it. */
+  const loads = new Map<string, Promise<AudioBuffer>>();
 
-  for (const [name, url] of Object.entries(FILES) as [SoundName | LoopName, string][]) {
-    fetch(url)
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error(`${response.status} ${response.statusText}`);
-        }
+  const load = (url: string) => {
+    let loading = loads.get(url);
+    if (!loading) {
+      loading = fetch(url)
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error(`${response.status} ${response.statusText}`);
+          }
 
-        return response.arrayBuffer();
-      })
-      .then((data) => context.decodeAudioData(data))
+          return response.arrayBuffer();
+        })
+        .then((data) => context.decodeAudioData(data));
+      loads.set(url, loading);
+    }
+
+    return loading;
+  };
+
+  const keep = <K>(into: Map<K, AudioBuffer>, key: K, url: string) => {
+    load(url)
       .then((buffer) => {
         if (!disposed) {
-          buffers.set(name, buffer);
+          into.set(key, buffer);
         }
       })
       .catch((error: unknown) => {
         if (!disposed) {
-          console.warn(`The "${name}" sound could not be loaded, so it will be silent.`, error);
+          console.warn(
+            `The "${String(key)}" sound could not be loaded, so it will be silent.`,
+            error,
+          );
         }
       });
+  };
+
+  for (const [name, url] of Object.entries(FILES) as [SoundName | LoopName, string][]) {
+    keep(buffers, name, url);
+  }
+  for (const [file, url] of Object.entries(library)) {
+    keep(fileBuffers, file, url);
   }
 
   /** Set while the audio is switching on. */
@@ -139,10 +173,10 @@ export function createSoundPlayer(
     }
   };
 
-  function start(cue: SoundCue, buffer: AudioBuffer) {
+  function start(cue: Heard & { variation: number }, buffer: AudioBuffer) {
     const source = context.createBufferSource();
     source.buffer = buffer;
-    source.playbackRate.value = 1 + (random() * 2 - 1) * SOUNDS[cue.name].variation;
+    source.playbackRate.value = 1 + (random() * 2 - 1) * cue.variation;
     const gain = context.createGain();
     gain.gain.value = cue.volume;
     const panner = context.createStereoPanner();
@@ -207,33 +241,44 @@ export function createSoundPlayer(
   target.addEventListener('pointerdown', unlock);
   target.addEventListener('keydown', unlock);
 
+  /** Play `buffer` as `cue` says, now if the audio is on (or about to be), else not at all. */
+  function playNow(cue: Heard & { variation: number }, buffer: AudioBuffer) {
+    if (context.state === 'running') {
+      start(cue, buffer);
+      return;
+    }
+
+    // Anything asked for before the user has done something is dropped: started now, it would
+    // wait and burst out later, all at once.
+    if (!starting) {
+      return;
+    }
+
+    const asked = performance.now();
+    void starting.then(() => {
+      const waited = (performance.now() - asked) / 1000;
+
+      if (!disposed && context.state === 'running' && waited < LATE) {
+        start(cue, buffer);
+      }
+    });
+  }
+
   return {
     play(cue) {
       const buffer = cue ? buffers.get(cue.name) : undefined;
 
-      if (!cue || !buffer) {
-        return;
+      if (cue && buffer) {
+        playNow({ ...cue, variation: SOUNDS[cue.name].variation }, buffer);
       }
+    },
 
-      if (context.state === 'running') {
-        start(cue, buffer);
-        return;
+    playFile(file, heard) {
+      const buffer = fileBuffers.get(file);
+
+      if (heard && buffer) {
+        playNow({ ...heard, variation: FILE_VARIATION }, buffer);
       }
-
-      // Anything asked for before the user has done something is dropped: started now, it would
-      // wait and burst out later, all at once.
-      if (!starting) {
-        return;
-      }
-
-      const asked = performance.now();
-      void starting.then(() => {
-        const waited = (performance.now() - asked) / 1000;
-
-        if (!disposed && context.state === 'running' && waited < LATE) {
-          start(cue, buffer);
-        }
-      });
     },
 
     loop(name, tone) {
@@ -264,6 +309,7 @@ export function createSoundPlayer(
       target.removeEventListener('pointerdown', unlock);
       target.removeEventListener('keydown', unlock);
       buffers.clear();
+      fileBuffers.clear();
       voices.clear();
       // Closing stops whatever is still playing and frees the audio device.
       void context.close().catch(() => {});

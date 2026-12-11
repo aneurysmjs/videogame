@@ -164,8 +164,8 @@ src/modules/game/
                 #   the beam across a solid makes (traceStroke)
     fragments.ts # rigid bodies for the pieces of what was cut: stepFragments, bodiesAfterCut
     vec3.ts     # vector and quaternion helpers on plain { x, y, z } data
-    enemies.ts  # enemy moods, perception, fighting, searching, hearing, hits, respawning:
-                #   stepEnemies, hitEnemies
+    enemies.ts  # enemy types (ENEMY_TYPES, rollType), moods, perception, fighting, searching,
+                #   hearing, hits, respawning: stepEnemies, hitEnemies
     tactics.ts  # the thinking behind a fight, as geometry: leadAim (aim ahead of a mover),
                 #   pickSpot (where to shoot from), isHidden and pickShelter (where to get out
                 #   of sight), pickBound and wayInShadow (the hidden place on the way somewhere,
@@ -176,6 +176,9 @@ src/modules/game/
     hud.ts      # folds health reports into what the HUD shows (and counts hits for the flash)
     sound.ts    # hear(): how loud and on which side a sound is for the player; per-sound volumes;
                 #   hum(): the laser's loop, louder and higher as the beam swings
+    enemySounds.ts # the enemies' sounds the editor gives (on animations, now and then) and
+                #   stepEnemySounds(): which of them play this step, and where
+    hash.ts     # chance(): a number in [0, 1) from a few integers, for pure "random" rolls
     tuning.ts   # what the editor can change (Tuning, DEFAULT_TUNING) and its slider table
     editorWidth.ts # the editor sidebar's width limits (EDITOR_WIDTH, clampEditorWidth)
     character.ts # the main character's tuning (speed, height, strides, turn); gaitOf(): walk,
@@ -194,19 +197,21 @@ src/modules/game/
     laserBeam.ts   # createLaserBeam: ray vs the actual meshes (THREE.Raycaster), and the beam drawn
     geometrySlicer.ts # sliceGeometry: one BufferGeometry and a plane → two closed geometries
     fragments.ts   # sliceSolid: cut what is on screen into pieces; createFragmentView draws them
-    enemies.ts     # createEnemyView: enemies (their model, or robots), mood light, wind-up
-                   #   flare, health bars
+    enemies.ts     # createEnemyView: enemies (their type's model, or robots), mood light,
+                   #   wind-up flare, health bars
     drones.ts      # createDroneView: drones, with an eye and a band lit by what they are doing
-    sound.ts       # createSoundPlayer: loads the recordings, plays cues and keeps loops going
-                   #   with Web Audio
+    sound.ts       # createSoundPlayer: loads the recordings, plays cues (by name, or any file
+                   #   of the folder with playFile) and keeps loops going with Web Audio
   assets/
-    sounds/        # the recordings (.wav), with a README saying where each came from, and
+    sounds/        # the recordings (.wav, .mp3), with a README saying where each came from, and
                    #   the laser's sounds, made by scripts/make-laser-sounds.mjs
-    characters/    # player.glb (the main character) and enemy-type-1.glb (the enemies), from
-                   #   Meshy.ai, each with all its clips; README: how to export
+    characters/    # player.glb (the main character), enemy-type-1.glb and enemy-type-2.glb (the
+                   #   two types of enemy), from Meshy.ai, each with all its clips; README: how
+                   #   to export
   infra/
-    characterModels.ts # PLAYER_MODEL, ENEMY_MODEL: find the characters' .glb files (a glob, so
-                   #   none is fine)
+    characterModels.ts # PLAYER_MODEL, ENEMY_MODELS (one per type): find the characters' .glb
+                   #   files (a glob, so none is fine)
+    soundFiles.ts  # SOUND_FILES: every recording in assets/sounds/ by file name (a glob)
     tuning.schema.ts # zod schema for a Tuning, built from the slider table; parseSavedTuning
     tuning.storage.ts # loadTuning / saveTuning: the editor's settings in localStorage
     editorWidth.storage.ts # loadEditorWidth / saveEditorWidth: how wide the admin left it
@@ -388,14 +393,36 @@ src/modules/game/
     line is clear. They go straight when the line is clear and re-plan every
     `repathInterval`.
   - Each step they move first, then the player (who collides with them like blocks), then the
-    shots (`Target`s, reporting the ids hit), then `hitEnemies`: 3 hits to go down, then a
-    respawn at the patrol start 5 s later. Enemies **never move into the player** or closer
+    shots (`Target`s, reporting the ids hit), then `hitEnemies`: a type's `maxHealth` hits to
+    go down (3 for type 1), then a respawn at the patrol start its `respawnDelay` later. Enemies **never move into the player** or closer
     into each other, so nobody is shoved and nobody gets stuck. The aim (`aimPoint`) counts
     them too.
   - **Everything they decide is pure and has no randomness**: what differs between enemies
     comes from their `id` (the directions each weighs, how long each holds a place). So a
     fight can be replayed in a test: `enemies.test.ts` runs whole fights (`skirmish`) and
     checks what happened. Test a new behaviour that way, and check the test fails without it.
+    The fight tests tune every type the same (`everyType`), so the types rolled change nothing.
+  - **Types of enemy** (`ENEMY_TYPES`: `enemyType1`, the armoured soldier, and `enemyType2`,
+    the runner, quicker to move and to fire but down in two hits, and hurting half as much). They fight by the same rules;
+    each has its own model and its own `EnemyTuning` (`EnemyWorld.tuning` is an
+    `EnemyTunings`, one per type), and every rule reads the enemy's own type's (`think` hands
+    `fight`, `hunt` and `patrol` an `OwnWorld`). Turn-taking goes by the shooter's type:
+    after one fires, everyone waits that type's `volleyGap`.
+    - **The type is rolled at every spawn and respawn** (`rollType`), weighted by each type's
+      `share` (0: never; every share 0: all the first type). It is random-looking but pure: a
+      hash of `EnemyWorld.seed`, the enemy's `id` and its `lives` (respawns so far). So a
+      test replays a game, while `createGame` draws its `seed` with `Math.random()` (a test
+      page can pass one) and each game has another line-up. A new `share` shows at the next
+      respawns; nobody already up changes type.
+    - **Bolts belong to their shooter's type**: `stepEnemies` returns `EnemyShot`s (a `Shot`
+      with its `type`), and `createGame` keeps one `Flight` per type, each with that type's
+      speed, lifetime, damage and look (`BOLTS`: the runner's are thinner and pink).
+    - **To add a type**: a name in `ENEMY_TYPES`, its defaults in `ENEMY_TUNINGS`, a
+      `enemy-type-<n>.glb` (found by its number, `ENEMY_MODEL_NAMES`), a robot colour
+      (`ROBOT_COLORS`) and a bolt style (`BOLTS`); TypeScript points at each of these that
+      is missing, and its default sounds in `ENEMY_SOUNDS` (`lib/enemySounds.ts`; none is
+      fine). The schema, the saved settings and the editor need nothing: they go through
+      `ENEMY_TYPES`.
 - **Laser** (the player's only, for now): F switches it on and off (`readLaserKey`, a toggle that
   ignores key repeat), the right button fires it while held (`MouseState.laser`). It does not
   damage: **it cuts the actual mesh along the line the beam drew**, and the pieces become rigid
@@ -469,7 +496,7 @@ src/modules/game/
     `enemyDown` as well.
   - Nothing of it is in the editor: `LASER` and `FRAGMENTS` are constants.
 - **Player health** (`lib/vitals.ts`): bolts (`stepFlight` with the player as the only target)
-  take `boltDamage`; health comes back after `regenDelay` without a hit. At 0 the player is
+  take the shooter's type's `boltDamage`; health comes back after `regenDelay` without a hit. At 0 the player is
   down: input is ignored except looking around, enemies forget them, and after
   `respawnDelay` they come back at the spawn with a short `spawnShield`. Enemy bolts and the
   player's shots are the same `Flight` data (`lib/shooting.ts`), drawn by two `createShotView`s
@@ -494,7 +521,28 @@ src/modules/game/
   - Drones can't be hit and block nothing: enemies, bolts and the player's aim ignore them.
 - **Sound** (`lib/sound.ts`, `engine/sound.ts`): nine sounds played once, one file each (the
   player's shot, a drone's shot, an enemy's bolt, an enemy going down, the player going down, a
-  jump, the laser coming on, going off and cutting), and one loop, the laser's hum.
+  jump, the laser coming on, going off and cutting), one loop, the laser's hum, and the
+  enemies' sounds, which the editor gives from any file in the folder.
+  - **The enemies' sounds** (`lib/enemySounds.ts`, `Tuning.enemySounds`, one `EnemyTypeSounds`
+    per type) are of two kinds, both pure, both from the step:
+    - **On an animation** (`animations`, one per `ANIMATION_PARTS`: idle, walk, run, walk
+      backward, death; the clips enemies play, not every clip in the file): plays when the
+      enemy's part changes (from `gaitOf`, as the view picks its clip; `death` while down), and
+      again on every loop of a walk, run or walk backward (`speed / stride`), so a footstep
+      keeps pace. Not at the start of a game or a respawn: an enemy that appears is not one
+      that started to walk.
+    - **Now and then** (`behaviours`, at most `SOUND_LIMITS.behaviours`): each plays at a gap
+      rolled between its `min` and `max` seconds, counting only time the enemy is up and in
+      the mood it is `when` for (`always`, `patrol`, `search`, `chase`). Rolled with `chance`
+      (`lib/hash.ts`) from the seed, the enemy's id, its `lives`, the sound and how many times
+      it has played, so a group never speaks in chorus and a test replays it. A wait is cut to
+      a new, shorter `max` at once. Type 2's voice is one of these by default (20 to 45 s).
+    - `stepEnemySounds(tracks, { before, after, tuning, sounds, seed, dt })` keeps one
+      `EnemySoundTrack` per enemy and returns the step's `cues` (file, volume, where);
+      `createGame` plays each with `sound.playFile(file, hearFrom(volume, at, ears))`.
+    - **Any recording in `assets/sounds/` can be given** (`SOUND_FILES`, a glob,
+      `infra/soundFiles.ts`): drop a file there and it is in the editor's lists at the next
+      reload. A saved sound whose file is gone plays nothing and shows as "(missing)".
   - **Sounds come from what happened in a physics step**, never from the render path: the loop
     calls `sound.play(hear(name, where, ears))` where the thing happens (a bolt is launched,
     `jumped()` in `lib/physics.ts`, `newlyDown()` in `lib/enemies.ts`, the player's health
@@ -531,7 +579,7 @@ src/modules/game/
   - **Found, not imported**: `infra/characterModels.ts` globs `*.glb` and finds each character
     by name (`findCharacterModel(files, 'player')`), so the game builds and runs with no model,
     and anyone without the file plays as the capsule. `createGame` takes `playerModel` and
-    `enemyModel` (defaults `PLAYER_MODEL`, `ENEMY_MODEL`), so a test page can pass its own.
+    `enemyModels` (defaults `PLAYER_MODEL`, `ENEMY_MODELS`), so a test page can pass its own.
   - **Fitted on load** (`fitModel`): scaled to `CharacterTuning.height`, feet on the floor,
     centred over the collider, whatever units it came in; materials made `transparent` at once
     so fading never recompiles; skinned meshes never frustum-culled. The model only looks the
@@ -572,10 +620,13 @@ src/modules/game/
     finishes loading after the game was disposed is released at once.
   - **Playing the clips is `createAnimator(model, body)`**, apart from the view, so the enemies
     play theirs the same way (below).
-- **The enemies' model** (`engine/enemies.ts`, `enemy-type-1.glb`): the same rig and clip names
-  as the player's, loaded once by `createEnemyView` and fitted by `fitModel`; each enemy gets
-  `cloneBody` (its own bones and materials, shared geometry and textures) and its own
-  `createAnimator`. Robots (built from primitives) stand in while it loads and without it.
+- **The enemies' models** (`engine/enemies.ts`, `enemy-type-1.glb`, `enemy-type-2.glb`): one per
+  type, with the same rig and clip names as the player's, each loaded once by
+  `createEnemyView` and fitted by `fitModel`; each enemy gets its type's `cloneBody` (its own
+  bones and materials, shared geometry and textures) and its own `createAnimator`. Robots
+  (built from primitives, in their type's `ROBOT_COLORS`) stand in while a type's model loads
+  and without one. An enemy that comes back as another type gets a new body (`EnemyMesh.type`),
+  while it is popping in, so the swap never shows.
   - Their gait comes from how far they moved in the last step (`step`): walk on patrol and
     strafing, run when chasing (from `EnemyTuning.runFrom`), the walk backward backing off.
   - The mood shows in a small spinning light over the head (`MARKER`), which swells and goes
@@ -587,24 +638,29 @@ src/modules/game/
   - What can be hit is still `ENEMY`'s box: `height` and `turn` only change the look.
 - **Tuning** (`lib/tuning.ts`): what the editor can change while the game runs, `CharacterTuning`
   (`lib/character.ts`, defaults `CHARACTER_TUNING`; `stepPlayer` takes its `speed`),
-  `DroneTuning` (`lib/drones.ts`, defaults `DRONE_TUNING`) and `EnemyTuning` (`lib/enemies.ts`,
-  defaults `ENEMY_TUNING`, with their aim ahead of a moving player, `aimLead`, and their
-  model's look: `height`, `runFrom`, strides, `turn`). Those values live **only** there, not in `DRONE`/`ENEMY`, which keep what
+  `DroneTuning` (`lib/drones.ts`, defaults `DRONE_TUNING`) and the enemies' `EnemyTunings`
+  (`lib/enemies.ts`, defaults `ENEMY_TUNINGS`): one `EnemyTuning` per type, at
+  `tuning.enemies.<type>`, all with the same rows (`TUNING_FIELDS.enemies`): how often it
+  spawns, `share`, its aim ahead of a moving player, `aimLead`, and its model's look:
+  `height`, `runFrom`, strides, `turn`. The schema builds each type's from those rows, so a new
+  type needs nothing here. Those values live **only** there, not in `DRONE`/`ENEMY`, which keep what
   stays fixed. The step functions read them from what they are given (`stepDrones(drones, { …, tuning })`,
-  `EnemyWorld.tuning`), so a change applies on the next step.
+  `EnemyWorld.tuning`), so a change applies on the next step. Saved before there were types
+  (one type's settings right in `enemies`), they are read as the first type's
+  (`parseSavedTuning`).
   - **To make a value tunable**: move it into the tuning interface and its defaults, read it from
     the tuning where it is used, and add a row to `TUNING_FIELDS` (label, hint, min, max, step,
     unit). The sliders and the zod schema (`infra/tuning.schema.ts`) are both built from that
     table, and a test checks every setting has a row with its default in range.
   - Prefer state that stays right when the tuning changes under it: a drone keeps `sinceShot`
     (not a cooldown), so a new fire rate applies at once; `retuneEnemies` shifts the health of
-    enemies already up when "hits to take down" changes; bolt and drone shot lifetimes are
+    enemies of that type already up when its "hits to take down" changes; bolt and drone shot lifetimes are
     derived from their speed and range (`boltLifetime`, `droneShotLifetime`).
   - **Drone count**: there are four routes; drone `id` flies `routeOf(id)`, and drones sharing a
     route are spread evenly round it (`resizeDrones`, which also adds new ones over the player's
     head). A test checks that up to 12 never touch.
 - **Editor** (`components/EditorSidebar.tsx`): a sidebar on the right with the game's settings,
-  one tab per `TuningGroup` (character, drones, enemies), **for the admin only** (`canEdit`, see Auth). The
+  one section per `TuningGroup` (character, drones, enemies), **for the admin only** (`canEdit`, see Auth). The
   toolbar at the top centre (`EditorToolbar`) opens and closes it (it starts closed); other
   players see just its Menu button.
   - **Sections one after another** in one scroll (no tabs: they took the narrow sidebar's
@@ -628,9 +684,20 @@ src/modules/game/
     game keeps running while you edit. `GameView` keeps the latest tuning, so Restart, Play
     again and reopening the sidebar all start with it.
   - **A new group of settings is a new section**: a group in `Tuning` with its `TUNING_FIELDS`
-    rows (see Tuning), and an entry in the sidebar's `GROUPS` (title, line, icon).
+    rows (see Tuning), and a `GroupSection` in the sidebar (title, line, icon).
+  - **One Enemies section for every type** (`EnemiesSection`), however many there are: a
+    "Type of enemy" picker (`Select`, each option with the share of enemies that spawn as it,
+    `spawnPercents`), then the picked type's line ("50% of enemies spawn as Type 2"), model
+    and sliders. The header's reset puts back every type; the one beside the picker, the
+    picked type only (sounds included). Never a section per type: that grows with every type
+    added.
+  - **Its Sounds subsection** (`EnemySoundsPanel`, after the sliders) edits the picked type's
+    `enemySounds` (see Sound): a sound picker for each animation (None, or any file in
+    `SOUND_FILES`, with a play button to hear it and a volume once one is given), then the
+    behaviour sounds as cards (sound, When, an Every range slider with two thumbs, Volume,
+    Remove), added with "Add a sound" up to the limit (`useFieldArray`).
   - **The Character and Enemies sections show their model** (`ModelNote` → `ModelPreview`,
-    when there is a `player.glb` / `enemy-type-1.glb`):
+    when there is a `player.glb` / `enemy-type-<n>.glb`):
     `engine/modelPreview.ts` (loaded with `import()`, like the game) draws it in a WebGL
     context of its own, through the same `loadModel` / `fitModel` as the game, turned by the
     section's "Turn the model" setting. It turns by itself until dragged (`OrbitControls`, no zoom or pan,

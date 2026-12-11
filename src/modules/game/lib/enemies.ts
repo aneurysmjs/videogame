@@ -1,3 +1,4 @@
+import { chance } from '@/modules/game/lib/hash';
 import type { Box, EnemySpawn, Level, Vec3 } from '@/modules/game/lib/level';
 import { createNavGrid, findPath, lineWalkable, type NavGrid } from '@/modules/game/lib/navigation';
 import { overlaps, PLAYER_SIZE, playerBox } from '@/modules/game/lib/physics';
@@ -46,9 +47,23 @@ import { VITALS } from '@/modules/game/lib/vitals';
 
 export type EnemyMood = 'patrol' | 'chase' | 'search';
 
+/**
+ * The kinds of enemy, in the order the editor shows them. Each has its own model
+ * (`infra/characterModels.ts`) and its own tuning (`EnemyTunings`), and fights by the same rules.
+ * Which one an enemy is gets rolled each time it (re)spawns (`rollType`). To add one: a name here,
+ * its defaults in `ENEMY_TUNINGS`, its model's name, and its section in the editor.
+ */
+export const ENEMY_TYPES = ['enemyType1', 'enemyType2'] as const;
+
+export type EnemyType = (typeof ENEMY_TYPES)[number];
+
 export interface Enemy {
   /** Its index in the level's `enemies`: stable for the whole game, across respawns. */
   id: number;
+  /** What kind of enemy it is this time round: rolled at every (re)spawn. */
+  type: EnemyType;
+  /** How many times it has come back: with the game's seed and its id, what its type is rolled from. */
+  lives: number;
   /** Feet, like the player's position. */
   position: Vec3;
   /** Which way it looks, as a yaw (0 = +z), like the player's `facing`. */
@@ -149,18 +164,41 @@ export interface Noise {
   at: Vec3;
 }
 
+/** A bolt an enemy fires, and the kind of enemy that fired it: its speed and damage are that type's. */
+export interface EnemyShot extends Shot {
+  type: EnemyType;
+}
+
 /**
  * Where enemies live: the level (blocks, patrols), the walkable grid for finding their way, and
- * how they are tuned. Swap `tuning` for a new one and the next step goes by it.
+ * how each type is tuned. Swap `tuning` for a new one and the next step goes by it. `seed` is
+ * where the types they spawn as are rolled from: one game always rolls the same, and another
+ * seed gives another line-up.
  */
 export interface EnemyWorld {
+  level: Level;
+  grid: NavGrid;
+  tuning: EnemyTunings;
+  seed: number;
+}
+
+/** What one enemy goes by: the world, with its own type's tuning. */
+interface OwnWorld {
   level: Level;
   grid: NavGrid;
   tuning: EnemyTuning;
 }
 
-/** What the editor can change about enemies while the game runs. Defaults: `ENEMY_TUNING`. */
+/** Each type's tuning. Defaults: `ENEMY_TUNINGS`. */
+export type EnemyTunings = Record<EnemyType, EnemyTuning>;
+
+/** What the editor can change about a type of enemy while the game runs. */
 export interface EnemyTuning {
+  /**
+   * How often this type spawns, against the other types' shares: with 1 and 1, half of them; 0,
+   * never. With every type at 0, they all spawn as the first type.
+   */
+  share: number;
   /** Hits to take one down. */
   maxHealth: number;
   /** Seconds down before it comes back at the start of its patrol. */
@@ -175,7 +213,7 @@ export interface EnemyTuning {
   fireInterval: number;
   /** Seconds of wind-up (its eye flares) before the bolt leaves: the warning. */
   windup: number;
-  /** After any enemy fires, seconds before another may start winding up: they take turns. */
+  /** After one of this type fires, seconds before any other may start winding up: they take turns. */
   volleyGap: number;
   /** Slow enough to sidestep at the default: a third of the player's shots. */
   boltSpeed: number;
@@ -199,7 +237,9 @@ export interface EnemyTuning {
   turn: number;
 }
 
+/** The first type, the soldier: armoured, and the enemy the game started with. */
 export const ENEMY_TUNING: EnemyTuning = {
+  share: 1,
   maxHealth: 3,
   respawnDelay: 5,
   patrolSpeed: 2.2,
@@ -220,6 +260,40 @@ export const ENEMY_TUNING: EnemyTuning = {
   runStride: 2.8,
   turn: 0,
 };
+
+/**
+ * The second type, the runner: lean and unarmoured, so it goes down in two hits and its bolts
+ * hurt half as much, but it is quicker on its feet (still slower than the player) and to fire,
+ * with a shorter warning, and its bolts are faster. It is drawn a little taller; what can be hit
+ * is the same box as the soldier's.
+ */
+export const RUNNER_TUNING: EnemyTuning = {
+  share: 1,
+  maxHealth: 2,
+  respawnDelay: 4,
+  patrolSpeed: 2.6,
+  chaseSpeed: 4.4,
+  strafeSpeed: 3.4,
+  sightRange: 24,
+  fireInterval: 1.5,
+  windup: 0.45,
+  volleyGap: 0.4,
+  boltSpeed: 22,
+  boltDamage: VITALS.boltDamage / 2,
+  aimLead: 0.9,
+  height: 1.75,
+  runFrom: 3.4,
+  stride: 1.4,
+  runStride: 2.8,
+  turn: 0,
+};
+
+export const ENEMY_TUNINGS: EnemyTunings = { enemyType1: ENEMY_TUNING, enemyType2: RUNNER_TUNING };
+
+/** Every type tuned the same: so which type an enemy is changes nothing but its model. */
+export function everyType(tuning: EnemyTuning): EnemyTunings {
+  return Object.fromEntries(ENEMY_TYPES.map((type) => [type, tuning])) as EnemyTunings;
+}
 
 export const ENEMY = {
   width: 0.9,
@@ -325,14 +399,49 @@ export function boltLifetime(tuning: EnemyTuning): number {
 
 /**
  * Where enemies in `level` live: the walkable grid, with a little room to spare round their
- * bodies, and how they are tuned.
+ * bodies, how each type is tuned, and the seed their types are rolled from.
  */
-export function createEnemyWorld(level: Level, tuning: EnemyTuning = ENEMY_TUNING): EnemyWorld {
+export function createEnemyWorld(
+  level: Level,
+  tuning: EnemyTunings = ENEMY_TUNINGS,
+  seed = 0,
+): EnemyWorld {
   return {
     level,
     grid: createNavGrid(level, { radius: ENEMY.width / 2 + 0.1, height: ENEMY.height }),
     tuning,
+    seed,
   };
+}
+
+/**
+ * The type an enemy spawns as: drawn at random, weighted by each type's `share`, but from a
+ * hash of the game's `seed`, its `id` and its `lives` rather than `Math.random`. So it differs
+ * between enemies, between respawns and between games, and a test can still replay a game.
+ */
+export function rollType(
+  { seed, id, lives }: { seed: number; id: number; lives: number },
+  tuning: EnemyTunings,
+): EnemyType {
+  const shares = ENEMY_TYPES.map((type) => Math.max(0, tuning[type].share));
+  const total = shares.reduce((sum, share) => sum + share, 0);
+
+  if (total <= 0) {
+    return ENEMY_TYPES[0];
+  }
+
+  const roll = chance([seed, id, lives]);
+  let left = roll * total;
+
+  for (const [index, type] of ENEMY_TYPES.entries()) {
+    left -= shares[index];
+    if (left < 0) {
+      return type;
+    }
+  }
+
+  // Rounding left a sliver past the last share: the last type that has one.
+  return ENEMY_TYPES.filter((_, index) => shares[index] > 0).at(-1) ?? ENEMY_TYPES[0];
 }
 
 /** The box an enemy fills, standing with its feet at `position`. */
@@ -364,16 +473,23 @@ function wrapAngle(angle: number): number {
   return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
 
-/** An enemy at the start of its patrol, at full health, facing the next point. */
-function spawnEnemy(spawn: EnemySpawn, id: number, tuning: EnemyTuning): Enemy {
+/**
+ * Enemy `id` (back for the `lives`th time) at the start of its patrol, as the type it rolls, at
+ * that type's full health, facing the next point.
+ */
+function spawnEnemy(world: EnemyWorld, { id, lives }: { id: number; lives: number }): Enemy {
+  const spawn: EnemySpawn = world.level.enemies[id];
   const start = spawn.patrol[0];
   const next = spawn.patrol[1 % spawn.patrol.length];
+  const type = rollType({ seed: world.seed, id, lives }, world.tuning);
 
   return {
     id,
+    type,
+    lives,
     position: { ...start },
     facing: yawToward(start, next, 0),
-    health: tuning.maxHealth,
+    health: world.tuning[type].maxHealth,
     mood: 'patrol',
     waypoint: 1 % spawn.patrol.length,
     wait: 0,
@@ -404,31 +520,54 @@ function spawnEnemy(spawn: EnemySpawn, id: number, tuning: EnemyTuning): Enemy {
   };
 }
 
-export function createEnemies(
-  spawns: readonly EnemySpawn[],
-  tuning: EnemyTuning = ENEMY_TUNING,
-): Enemy[] {
-  return spawns.map((spawn, id) => spawnEnemy(spawn, id, tuning));
+/**
+ * What share of the enemies spawn as each type, in percent, from every type's "How often": the
+ * setting is a weight, this is what the weights come to. With every share at 0, they all spawn
+ * as the first type (as `rollType` has it).
+ */
+export function spawnPercents(tuning: EnemyTunings): Record<EnemyType, number> {
+  const shares = ENEMY_TYPES.map((type) => Math.max(0, tuning[type].share));
+  const total = shares.reduce((sum, share) => sum + share, 0);
+
+  return Object.fromEntries(
+    ENEMY_TYPES.map((type, index) => [
+      type,
+      total > 0 ? Math.round((shares[index] / total) * 100) : index === 0 ? 100 : 0,
+    ]),
+  ) as Record<EnemyType, number>;
+}
+
+/** The world's enemies as the game starts: one at the start of each patrol, its type rolled. */
+export function createEnemies(world: EnemyWorld): Enemy[] {
+  return world.level.enemies.map((_, id) => spawnEnemy(world, { id, lives: 0 }));
 }
 
 /**
- * Bring enemies in line with new tuning (`before` → `after`). Changing the hits it takes to go
- * down changes the health of those already up by the same amount, so a fresh enemy stays fresh
- * and a hurt one stays hurt, but never leaves one at 0 or over the new maximum. Everything else
- * in the tuning is read afresh each step and needs nothing here.
+ * Bring enemies in line with new tuning (`before` → `after`). Changing the hits a type takes to
+ * go down changes the health of those of that type already up by the same amount, so a fresh
+ * enemy stays fresh and a hurt one stays hurt, but never leaves one at 0 or over the new maximum.
+ * Everything else in the tuning is read afresh each step and needs nothing here; a new `share`
+ * shows at the next respawns.
  */
-export function retuneEnemies(enemies: Enemy[], before: EnemyTuning, after: EnemyTuning): Enemy[] {
-  const change = after.maxHealth - before.maxHealth;
+export function retuneEnemies(
+  enemies: Enemy[],
+  before: EnemyTunings,
+  after: EnemyTunings,
+): Enemy[] {
+  const changeOf = (type: EnemyType) => after[type].maxHealth - before[type].maxHealth;
 
-  if (change === 0) {
+  if (ENEMY_TYPES.every((type) => changeOf(type) === 0)) {
     return enemies;
   }
 
-  return enemies.map((enemy) =>
-    isUp(enemy)
-      ? { ...enemy, health: Math.max(1, Math.min(after.maxHealth, enemy.health + change)) }
-      : enemy,
-  );
+  return enemies.map((enemy) => {
+    const change = changeOf(enemy.type);
+    const most = after[enemy.type].maxHealth;
+
+    return isUp(enemy) && change !== 0
+      ? { ...enemy, health: Math.max(1, Math.min(most, enemy.health + change)) }
+      : enemy;
+  });
 }
 
 /** The enemies that are up, as boxes to shoot at and to bump into. */
@@ -572,19 +711,25 @@ function fireIntervalOf(id: number, tuning: EnemyTuning): number {
   return tuning.fireInterval + (id % 3) * 0.3;
 }
 
-/** Whether some other enemy is winding up, or fired a moment ago: then it is not this one's turn. */
+/**
+ * Whether some other enemy is winding up, or fired a moment ago (by its own type's gap): then it
+ * is not this one's turn.
+ */
 function someoneElseShooting(
   enemies: readonly Enemy[],
   index: number,
-  tuning: EnemyTuning,
+  tuning: EnemyTunings,
 ): boolean {
-  return enemies.some(
-    (other, i) =>
+  return enemies.some((other, i) => {
+    const theirs = tuning[other.type];
+
+    return (
       i !== index &&
       isUp(other) &&
       (other.windup !== null ||
-        other.cooldown > fireIntervalOf(other.id, tuning) - tuning.volleyGap),
-  );
+        other.cooldown > fireIntervalOf(other.id, theirs) - theirs.volleyGap)
+    );
+  });
 }
 
 /** Back to patrolling: forget the player. */
@@ -751,7 +896,7 @@ function fight(
   }: {
     index: number;
     enemies: readonly Enemy[];
-    world: EnemyWorld;
+    world: OwnWorld;
     player: PlayerView;
     dt: number;
   },
@@ -953,7 +1098,7 @@ function fight(
  * (`searchPoints`). A group does not all go to the same ones: see `splitUp`. With nowhere left to
  * check it goes back to its patrol.
  */
-function hunt(enemy: Enemy, { world, dt }: { world: EnemyWorld; dt: number }): Move {
+function hunt(enemy: Enemy, { world, dt }: { world: OwnWorld; dt: number }): Move {
   const { level, grid, tuning } = world;
   let next = enemy;
 
@@ -1017,7 +1162,7 @@ function hunt(enemy: Enemy, { world, dt }: { world: EnemyWorld; dt: number }): M
  * Patrolling: walk the loop of points. At each it stops and looks round: first the way it will
  * go next, then to one side and the other, so its cone of view sweeps what is around it.
  */
-function patrol(enemy: Enemy, { world, dt }: { world: EnemyWorld; dt: number }): Move {
+function patrol(enemy: Enemy, { world, dt }: { world: OwnWorld; dt: number }): Move {
   const { level, grid, tuning } = world;
   const route = level.enemies[enemy.id].patrol;
   const goal = route[enemy.waypoint];
@@ -1135,8 +1280,11 @@ function think(
     player: PlayerView;
     dt: number;
   },
-): { enemy: Enemy; shot: Shot | null; sees: boolean } {
-  const { level, tuning } = world;
+): { enemy: Enemy; shot: EnemyShot | null; sees: boolean } {
+  const { level } = world;
+  // It goes by its own type's tuning.
+  const tuning = world.tuning[enemy.type];
+  const own: OwnWorld = { level, grid: world.grid, tuning };
   let next: Enemy = { ...enemy, hurt: Math.max(0, enemy.hurt - dt), age: enemy.age + dt };
 
   // Notice.
@@ -1154,10 +1302,10 @@ function think(
   // Decide which way to go, and how fast.
   const move =
     next.mood === 'chase'
-      ? fight(next, { index, enemies, world, player, dt })
+      ? fight(next, { index, enemies, world: own, player, dt })
       : next.mood === 'search'
-        ? hunt(next, { world, dt })
-        : patrol(next, { world, dt });
+        ? hunt(next, { world: own, dt })
+        : patrol(next, { world: own, dt });
   next = move.enemy;
   let desired: { x: number; z: number } = move.desired;
 
@@ -1192,7 +1340,7 @@ function think(
   next = { ...next, position: moved.position, facing: wrapAngle(move.facing) };
 
   // Fire: wind up while it can see the player in range, then let the bolt go.
-  let shot: Shot | null = null;
+  let shot: EnemyShot | null = null;
   let cooldown = Math.max(0, next.cooldown - dt);
   let windup = next.windup;
   const eye = eyeOf(next.position);
@@ -1218,7 +1366,11 @@ function think(
         speed: tuning.boltSpeed,
         lead: tuning.aimLead * (ENEMY.zeroIn[next.aimed] ?? 1),
       });
-      shot = { origin, target: clearLine(origin, ahead, level.blocks) ? ahead : chest };
+      shot = {
+        origin,
+        target: clearLine(origin, ahead, level.blocks) ? ahead : chest,
+        type: next.type,
+      };
       windup = null;
       cooldown = fireIntervalOf(enemy.id, tuning);
       // Shoot and move: the next place to stand is somewhere else.
@@ -1229,7 +1381,7 @@ function think(
     sees &&
     inRange &&
     cooldown === 0 &&
-    !someoneElseShooting(enemies, index, tuning) &&
+    !someoneElseShooting(enemies, index, world.tuning) &&
     // Never with a friend in the way.
     clearLine(eye, chest, friends)
   ) {
@@ -1279,7 +1431,7 @@ function splitUp(enemies: Enemy[]): Enemy[] {
 
 /**
  * One fixed step for every enemy. Those up hear this step's `noises`, notice the player, move and
- * maybe fire; those down collapse and, after `respawnDelay`, come back at the start of their
+ * maybe fire; those down collapse and, after their type's `respawnDelay`, come back at the start of their
  * patrol (once the player isn't standing there). Enemies never walk into the player, so the
  * player can treat them as solid without being shoved. Returns the bolts fired this step.
  */
@@ -1291,10 +1443,10 @@ export function stepEnemies(
     dt,
     noises = [],
   }: { world: EnemyWorld; player: PlayerView; dt: number; noises?: readonly Noise[] },
-): { enemies: Enemy[]; shots: Shot[] } {
+): { enemies: Enemy[]; shots: EnemyShot[] } {
   const next: Enemy[] =
     noises.length > 0 ? enemies.map((enemy) => listen(enemy, noises)) : [...enemies];
-  const shots: Shot[] = [];
+  const shots: EnemyShot[] = [];
   const seers: Enemy[] = [];
 
   for (const [index, enemy] of next.entries()) {
@@ -1302,11 +1454,11 @@ export function stepEnemies(
       const spawn = world.level.enemies[enemy.id];
       const downFor = enemy.downFor + dt;
       const comesBack =
-        downFor >= world.tuning.respawnDelay &&
+        downFor >= world.tuning[enemy.type].respawnDelay &&
         !overlaps(enemyBox(spawn.patrol[0]), playerBox(player.position));
 
       next[index] = comesBack
-        ? spawnEnemy(spawn, enemy.id, world.tuning)
+        ? spawnEnemy(world, { id: enemy.id, lives: enemy.lives + 1 })
         : { ...enemy, downFor, hurt: Math.max(0, enemy.hurt - dt) };
       continue;
     }

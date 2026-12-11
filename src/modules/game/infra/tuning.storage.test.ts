@@ -13,7 +13,10 @@ describe('tuning storage', () => {
     const tuning = {
       ...DEFAULT_TUNING,
       drones: { ...DEFAULT_TUNING.drones, count: 7 },
-      enemies: { ...DEFAULT_TUNING.enemies, respawnDelay: 9 },
+      enemies: {
+        ...DEFAULT_TUNING.enemies,
+        enemyType2: { ...DEFAULT_TUNING.enemies.enemyType2, respawnDelay: 9 },
+      },
     };
     saveTuning(tuning);
 

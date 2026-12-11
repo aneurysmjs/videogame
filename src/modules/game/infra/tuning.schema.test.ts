@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { parseSavedTuning, tuningSchema } from '@/modules/game/infra/tuning.schema';
-import { DEFAULT_TUNING, formatSetting, TUNING_FIELDS } from '@/modules/game/lib/tuning';
+import { ENEMY_TYPES } from '@/modules/game/lib/enemies';
+import {
+  DEFAULT_TUNING,
+  formatSetting,
+  TUNING_FIELDS,
+  type TuningGroup,
+} from '@/modules/game/lib/tuning';
 
 describe('tuningSchema', () => {
   it('accepts the defaults', () => {
@@ -8,8 +14,23 @@ describe('tuningSchema', () => {
   });
 
   it('has a slider for every setting, each default inside its range and on its step', () => {
-    for (const group of ['character', 'drones', 'enemies'] as const) {
-      const defaults = DEFAULT_TUNING[group] as unknown as Record<string, number>;
+    // The enemies' sounds are no sliders: the Sounds panel edits them (lib/enemySounds.ts).
+    const { enemySounds: _sounds, ...sliders } = DEFAULT_TUNING;
+    expect(Object.keys(sliders).sort()).toEqual(Object.keys(TUNING_FIELDS).sort());
+    // Every type of enemy has every enemy setting.
+    const tables: [TuningGroup, string, unknown][] = [
+      ['character', 'character', DEFAULT_TUNING.character],
+      ['drones', 'drones', DEFAULT_TUNING.drones],
+      ...ENEMY_TYPES.map((type): [TuningGroup, string, unknown] => [
+        'enemies',
+        `enemies.${type}`,
+        DEFAULT_TUNING.enemies[type],
+      ]),
+    ];
+    expect(Object.keys(DEFAULT_TUNING.enemies).sort()).toEqual([...ENEMY_TYPES].sort());
+
+    for (const [group, path, values] of tables) {
+      const defaults = values as Record<string, number>;
       const keys = TUNING_FIELDS[group].map((field) => field.key);
       const offRange = TUNING_FIELDS[group]
         .filter((field) => {
@@ -19,7 +40,7 @@ describe('tuningSchema', () => {
             value < field.min || value > field.max || Math.abs(steps - Math.round(steps)) > 1e-9
           );
         })
-        .map((field) => `${group}.${field.key}`);
+        .map((field) => `${path}.${field.key}`);
 
       expect([...keys].sort()).toEqual(Object.keys(defaults).sort());
       expect(offRange).toEqual([]);
@@ -35,7 +56,13 @@ describe('tuningSchema', () => {
   });
 
   it('wants whole numbers where only whole numbers make sense', () => {
-    const half = { ...DEFAULT_TUNING, enemies: { ...DEFAULT_TUNING.enemies, maxHealth: 2.5 } };
+    const half = {
+      ...DEFAULT_TUNING,
+      enemies: {
+        ...DEFAULT_TUNING.enemies,
+        enemyType2: { ...DEFAULT_TUNING.enemies.enemyType2, maxHealth: 2.5 },
+      },
+    };
 
     expect(tuningSchema.safeParse(half).success).toBe(false);
   });
@@ -70,9 +97,22 @@ describe('parseSavedTuning', () => {
 
   it('gives back a saved tuning as it was', () => {
     const tuning = {
+      enemySounds: {
+        ...DEFAULT_TUNING.enemySounds,
+        enemyType1: {
+          animations: {
+            ...DEFAULT_TUNING.enemySounds.enemyType1.animations,
+            walk: { file: 'step.wav', volume: 0.4 },
+          },
+          behaviours: [{ file: 'growl.mp3', when: 'chase' as const, min: 5, max: 9, volume: 1 }],
+        },
+      },
       character: { ...DEFAULT_TUNING.character, speed: 3.5, turn: 180 },
       drones: { ...DEFAULT_TUNING.drones, count: 9, orbitSpeed: 2.5 },
-      enemies: { ...DEFAULT_TUNING.enemies, boltDamage: 25 },
+      enemies: {
+        enemyType1: { ...DEFAULT_TUNING.enemies.enemyType1, boltDamage: 25 },
+        enemyType2: { ...DEFAULT_TUNING.enemies.enemyType2, share: 3, maxHealth: 8 },
+      },
     };
 
     expect(parseSavedTuning(saved(tuning))).toEqual(tuning);
@@ -95,12 +135,19 @@ describe('parseSavedTuning', () => {
   it('keeps every valid setting and puts only a bad one back to its default', () => {
     const raw = saved({
       drones: { ...DEFAULT_TUNING.drones, count: 99, range: 20, orbitSize: 'big' },
-      enemies: { ...DEFAULT_TUNING.enemies, maxHealth: 2.5, chaseSpeed: 5 },
+      enemies: {
+        enemyType2: { ...DEFAULT_TUNING.enemies.enemyType2, maxHealth: 2.5, chaseSpeed: 5 },
+      },
     });
     const tuning = parseSavedTuning(raw);
 
     expect(tuning.drones).toEqual({ ...DEFAULT_TUNING.drones, range: 20 });
-    expect(tuning.enemies).toEqual({ ...DEFAULT_TUNING.enemies, chaseSpeed: 5 });
+    expect(tuning.enemies.enemyType2).toEqual({
+      ...DEFAULT_TUNING.enemies.enemyType2,
+      chaseSpeed: 5,
+    });
+    // A type saved before it existed: its defaults.
+    expect(tuning.enemies.enemyType1).toEqual(DEFAULT_TUNING.enemies.enemyType1);
   });
 
   it('fills in a setting saved before it existed, and drops one that no longer does', () => {
@@ -113,5 +160,82 @@ describe('parseSavedTuning', () => {
     // Saved before the character had settings at all.
     expect(tuning.character).toEqual(DEFAULT_TUNING.character);
     expect(tuningSchema.safeParse(tuning).success).toBe(true);
+  });
+
+  it('reads enemies saved before there were types as the first type, the others as defaults', () => {
+    const { share: _share, ...older } = DEFAULT_TUNING.enemies.enemyType1;
+    const tuning = parseSavedTuning(saved({ enemies: { ...older, maxHealth: 6, sightRange: 30 } }));
+
+    expect(tuning.enemies.enemyType1).toEqual({
+      ...DEFAULT_TUNING.enemies.enemyType1,
+      maxHealth: 6,
+      sightRange: 30,
+    });
+    expect(tuning.enemies.enemyType2).toEqual(DEFAULT_TUNING.enemies.enemyType2);
+  });
+
+  it('keeps every valid sound, and only a bad one goes', () => {
+    const good = { file: 'growl.mp3', when: 'patrol', min: 10, max: 30, volume: 0.5 };
+    const tuning = parseSavedTuning(
+      saved({
+        enemySounds: {
+          enemyType1: {
+            animations: { run: { file: 'run.wav', volume: 0.7 }, walk: { file: 3, volume: 2 } },
+            behaviours: [
+              good,
+              { ...good, when: 'dancing' },
+              { ...good, min: 40, max: 10 },
+              'growl.mp3',
+            ],
+          },
+        },
+      }),
+    );
+
+    expect(tuning.enemySounds.enemyType1.animations).toEqual({
+      ...DEFAULT_TUNING.enemySounds.enemyType1.animations,
+      run: { file: 'run.wav', volume: 0.7 },
+    });
+    expect(tuning.enemySounds.enemyType1.behaviours).toEqual([good]);
+    // Saved before it had sounds: the type's defaults.
+    expect(tuning.enemySounds.enemyType2).toEqual(DEFAULT_TUNING.enemySounds.enemyType2);
+    expect(tuningSchema.safeParse(tuning).success).toBe(true);
+  });
+
+  it('keeps an emptied list of behaviour sounds empty', () => {
+    const tuning = parseSavedTuning(
+      saved({
+        enemySounds: {
+          enemyType2: { ...DEFAULT_TUNING.enemySounds.enemyType2, behaviours: [] },
+        },
+      }),
+    );
+
+    expect(tuning.enemySounds.enemyType2.behaviours).toEqual([]);
+  });
+});
+
+describe('the sounds in tuningSchema', () => {
+  const withBehaviour = (behaviour: object) => ({
+    ...DEFAULT_TUNING,
+    enemySounds: {
+      ...DEFAULT_TUNING.enemySounds,
+      enemyType1: { ...DEFAULT_TUNING.enemySounds.enemyType1, behaviours: [behaviour] },
+    },
+  });
+  const sound = { file: 'a.mp3', when: 'always', min: 20, max: 45, volume: 0.6 };
+
+  it('wants the shortest wait no longer than the longest', () => {
+    expect(tuningSchema.safeParse(withBehaviour(sound)).success).toBe(true);
+    expect(tuningSchema.safeParse(withBehaviour({ ...sound, min: 30, max: 30 })).success).toBe(
+      true,
+    );
+    expect(tuningSchema.safeParse(withBehaviour({ ...sound, min: 46 })).success).toBe(false);
+  });
+
+  it('rejects a volume past full, or a wait outside its range', () => {
+    expect(tuningSchema.safeParse(withBehaviour({ ...sound, volume: 1.5 })).success).toBe(false);
+    expect(tuningSchema.safeParse(withBehaviour({ ...sound, min: 0 })).success).toBe(false);
+    expect(tuningSchema.safeParse(withBehaviour({ ...sound, max: 500 })).success).toBe(false);
   });
 });

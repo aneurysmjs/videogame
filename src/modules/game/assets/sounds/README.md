@@ -22,6 +22,20 @@ Each was converted to mono 16-bit WAV (every browser decodes it, with no encoder
 one sound, trimmed of the silence in front so it starts the instant it is played, faded out at the
 end, and brought to the same peak level (-1 dB).
 
+## Voices
+
+| File                       | Plays when                                                     |
+| -------------------------- | -------------------------------------------------------------- |
+| `enemy-type-2_voice-1.mp3` | now and then, a type 2 enemy says something (every 20 to 45 s) |
+
+It is type 2's default behaviour sound (`ENEMY_SOUNDS` in `lib/enemySounds.ts`); the editor's
+Enemies → Sounds can change it, and give any recording in this folder to any type, on an
+animation or now and then. A file dropped here shows in the editor at the next reload: list it
+in this README with where it came from.
+
+Added by the project's owner, as it came (stereo MP3, peak about -1 dB, ~20 ms before the voice
+starts). Where it came from and under what license: to be filled in.
+
 ## The laser's sounds
 
 | File            | Plays when                                                        |

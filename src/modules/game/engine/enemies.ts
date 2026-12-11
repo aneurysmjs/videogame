@@ -10,8 +10,15 @@ import {
 } from '@/modules/game/engine/character';
 import type { Sliceable, SolidPart } from '@/modules/game/engine/fragments';
 import { createPosedMesh, type PosedMesh } from '@/modules/game/engine/pose';
-import type { CharacterModel } from '@/modules/game/infra/characterModels';
-import { ENEMY, type Enemy, type EnemyMood, type EnemyTuning } from '@/modules/game/lib/enemies';
+import type { EnemyModels } from '@/modules/game/infra/characterModels';
+import {
+  ENEMY,
+  ENEMY_TYPES,
+  type Enemy,
+  type EnemyMood,
+  type EnemyTunings,
+  type EnemyType,
+} from '@/modules/game/lib/enemies';
 
 export interface EnemyView {
   /**
@@ -22,8 +29,8 @@ export interface EnemyView {
   /**
    * Draw the enemies between the last two physics steps (`alpha` 0 = `previous`, 1 = `current`,
    * which are `step` seconds apart), with health bars turned to face `camera`. `frameTime` eases
-   * their turning and plays their animations; `tuning` says how long a wind-up lasts, what full
-   * health is and how their model is drawn and walks.
+   * their turning and plays their animations; `tuning` says, for each type, how long a wind-up
+   * lasts, what full health is and how its model is drawn and walks.
    */
   sync(frame: {
     previous: readonly Enemy[];
@@ -32,7 +39,7 @@ export interface EnemyView {
     step: number;
     frameTime: number;
     camera: THREE.Camera;
-    tuning: EnemyTuning;
+    tuning: EnemyTunings;
   }): void;
   dispose(): void;
 }
@@ -54,6 +61,11 @@ const EYE_COLORS: Record<EnemyMood, THREE.Color> = {
 };
 /** What the eye flares toward while winding up a shot: the warning to move. */
 const WINDUP_COLOR = new THREE.Color('#fff4e0');
+/** A robot's body and head, by type, so the types can be told apart without their models. */
+const ROBOT_COLORS: Record<EnemyType, { body: string; head: string }> = {
+  enemyType1: { body: '#d94c4c', head: '#a8323a' },
+  enemyType2: { body: '#5b616b', head: '#9aa3ad' },
+};
 
 /** What the model brings, loaded once and shared by every enemy drawn with it. */
 interface LoadedModel {
@@ -82,6 +94,8 @@ interface Figure {
 }
 
 interface EnemyMesh {
+  /** The type it is drawn as: an enemy back as another type gets a new body. */
+  type: EnemyType;
   root: THREE.Group;
   /** Its own materials, because each enemy flashes and fades on its own. */
   materials: THREE.MeshStandardMaterial[];
@@ -104,16 +118,14 @@ function easeOutBack(t: number): number {
 }
 
 /**
- * Draws enemies with `model` (a .glb such as one from Meshy.ai: walking on patrol, running to
- * fight, falling dead when down), and as squat red robots with a glowing eye until it has loaded,
- * and for good without one. One body per enemy, kept for the whole game: going down and coming
- * back only changes how it is drawn. The state (`lib/enemies.ts`) is the only truth; this just
- * reads it.
+ * Draws each enemy with its type's model (`models`: a .glb such as one from Meshy.ai, walking on
+ * patrol, running to fight, falling dead when down), and as a squat robot with a glowing eye, in
+ * its type's colours, until that has loaded, and for good without one. One body per enemy, kept
+ * while it stays the same type: going down and coming back only changes how it is drawn, unless
+ * it comes back as another type. The state (`lib/enemies.ts`) is the only truth; this just reads
+ * it.
  */
-export function createEnemyView(
-  scene: THREE.Scene,
-  model: CharacterModel | null = null,
-): EnemyView {
+export function createEnemyView(scene: THREE.Scene, models: Partial<EnemyModels> = {}): EnemyView {
   const radius = ENEMY.width / 2;
   const headRadius = radius * 0.7;
   const bodyHeight = ENEMY.height - headRadius * 2 + 0.1;
@@ -130,15 +142,28 @@ export function createEnemyView(
   );
   const barMaterial = new THREE.MeshBasicMaterial({ color: '#1d1f24', depthWrite: false });
   const fillMaterial = new THREE.MeshBasicMaterial({ color: '#ff4f4f', depthWrite: false });
-  const wreckBody = new THREE.MeshStandardMaterial({ color: '#d94c4c', roughness: 0.55 });
-  const wreckHead = new THREE.MeshStandardMaterial({ color: '#a8323a', roughness: 0.4 });
   const wreckEye = new THREE.MeshStandardMaterial({ color: '#2b2d33', roughness: 0.3 });
+  const robotWrecks = Object.fromEntries(
+    ENEMY_TYPES.map((type) => [
+      type,
+      {
+        body: new THREE.MeshStandardMaterial({ color: ROBOT_COLORS[type].body, roughness: 0.55 }),
+        head: new THREE.MeshStandardMaterial({ color: ROBOT_COLORS[type].head, roughness: 0.4 }),
+      },
+    ]),
+  ) as Record<EnemyType, { body: THREE.MeshStandardMaterial; head: THREE.MeshStandardMaterial }>;
 
   const meshes = new Map<number, EnemyMesh>();
-  let loaded: LoadedModel | null = null;
+  const loaded = new Map<EnemyType, LoadedModel>();
   let disposed = false;
 
-  if (model !== null) {
+  for (const type of ENEMY_TYPES) {
+    const model = models[type] ?? null;
+
+    if (model === null) {
+      continue;
+    }
+
     loadModel(model)
       .then((gltf) => {
         if (disposed) {
@@ -158,15 +183,17 @@ export function createEnemyView(
             }
           }
         });
-        loaded = { fitted, wrecks };
+        loaded.set(type, { fitted, wrecks });
 
-        // Every robot drawn so far makes way for the model.
-        for (const id of meshes.keys()) {
-          remove(id);
+        // Every robot of this type drawn so far makes way for the model.
+        for (const [id, mesh] of meshes) {
+          if (mesh.type === type) {
+            remove(id);
+          }
         }
       })
       .catch((error: unknown) => {
-        console.error(`The enemy model (${model.url}) did not load; drawing robots.`);
+        console.error(`The enemy model (${model.url}) did not load; drawing robots for it.`);
         console.error(error);
       });
   }
@@ -182,14 +209,14 @@ export function createEnemyView(
     return { bar, fill };
   }
 
-  function createRobot(): EnemyMesh {
+  function createRobot(type: EnemyType): EnemyMesh {
     const bodyMaterial = new THREE.MeshStandardMaterial({
-      color: '#d94c4c',
+      color: ROBOT_COLORS[type].body,
       roughness: 0.55,
       transparent: true,
     });
     const headMaterial = new THREE.MeshStandardMaterial({
-      color: '#a8323a',
+      color: ROBOT_COLORS[type].head,
       roughness: 0.4,
       transparent: true,
     });
@@ -213,13 +240,14 @@ export function createEnemyView(
     root.add(body, head, eye);
 
     return {
+      type,
       root,
       materials: [bodyMaterial, headMaterial],
       casters: [body, head],
       signal: eye,
       parts: [
-        { mesh: body, surface: wreckBody },
-        { mesh: head, surface: wreckHead },
+        { mesh: body, surface: robotWrecks[type].body },
+        { mesh: head, surface: robotWrecks[type].head },
         { mesh: eye, surface: wreckEye },
       ],
       figure: null,
@@ -227,7 +255,7 @@ export function createEnemyView(
     };
   }
 
-  function createFigure({ fitted, wrecks }: LoadedModel): EnemyMesh {
+  function createFigure(type: EnemyType, { fitted, wrecks }: LoadedModel): EnemyMesh {
     const root = new THREE.Group();
     const body = cloneBody(fitted);
     const materials: THREE.MeshStandardMaterial[] = [];
@@ -273,6 +301,7 @@ export function createEnemyView(
     root.add(body, signal);
 
     return {
+      type,
       root,
       materials,
       casters,
@@ -292,7 +321,8 @@ export function createEnemyView(
   }
 
   function create(enemy: Enemy): EnemyMesh {
-    const mesh = loaded ? createFigure(loaded) : createRobot();
+    const model = loaded.get(enemy.type);
+    const mesh = model ? createFigure(enemy.type, model) : createRobot(enemy.type);
     mesh.root.rotation.y = enemy.facing;
     scene.add(mesh.root, mesh.bar);
 
@@ -329,7 +359,7 @@ export function createEnemyView(
       step,
       frameTime,
       camera,
-      tuning,
+      tuning: tunings,
     }: {
       from: Enemy;
       enemy: Enemy;
@@ -337,10 +367,11 @@ export function createEnemyView(
       step: number;
       frameTime: number;
       camera: THREE.Camera;
-      tuning: EnemyTuning;
+      tuning: EnemyTunings;
     },
   ) {
     const { root, materials, casters, signal, figure, bar, fill } = mesh;
+    const tuning = tunings[enemy.type];
     const up = enemy.downFor === null;
     // A respawn jumps: don't slide across the map from where it went down.
     const walked = from.downFor === null && up;
@@ -473,6 +504,11 @@ export function createEnemyView(
       for (const enemy of current) {
         let mesh = meshes.get(enemy.id);
 
+        // Back as another type: another body.
+        if (mesh && mesh.type !== enemy.type) {
+          remove(enemy.id);
+          mesh = undefined;
+        }
         if (!mesh) {
           mesh = create(enemy);
           meshes.set(enemy.id, mesh);
@@ -489,9 +525,9 @@ export function createEnemyView(
         remove(id);
       }
 
-      if (loaded) {
-        disposeObject(loaded.fitted.scene);
-        for (const wreck of loaded.wrecks.values()) {
+      for (const model of loaded.values()) {
+        disposeObject(model.fitted.scene);
+        for (const wreck of model.wrecks.values()) {
           wreck.dispose();
         }
       }
@@ -506,7 +542,8 @@ export function createEnemyView(
       ]) {
         geometry.dispose();
       }
-      for (const material of [barMaterial, fillMaterial, wreckBody, wreckHead, wreckEye]) {
+      const robots = Object.values(robotWrecks).flatMap(({ body, head }) => [body, head]);
+      for (const material of [barMaterial, fillMaterial, wreckEye, ...robots]) {
         material.dispose();
       }
     },

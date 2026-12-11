@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldTitle } from '@/components/ui/field';
 import { Slider } from '@/components/ui/slider';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import type { EnemyType } from '@/modules/game/lib/enemies';
 import {
   DEFAULT_TUNING,
   formatSetting,
@@ -14,10 +15,13 @@ import {
   type TuningGroup,
 } from '@/modules/game/lib/tuning';
 
-interface TuningPanelProps {
-  group: TuningGroup;
+type TuningPanelProps = {
   control: Control<Tuning>;
-}
+} & (
+  | { group: Exclude<TuningGroup, 'enemies'>; type?: never }
+  /** The enemies' group holds every type's settings: these are `type`'s. */
+  | { group: 'enemies'; type: EnemyType }
+);
 
 const Setting: FC<{
   name: Path<Tuning>;
@@ -82,17 +86,27 @@ const Setting: FC<{
   );
 };
 
-/** The sliders for one group of settings (the character, the drones…), each with its own reset. */
-export const TuningPanel: FC<TuningPanelProps> = ({ group, control }) => (
-  <FieldGroup className="gap-5">
-    {TUNING_FIELDS[group].map((field: TuningField) => (
-      <Setting
-        key={field.key}
-        name={`${group}.${field.key}` as Path<Tuning>}
-        field={field}
-        defaultValue={(DEFAULT_TUNING[group] as unknown as Record<string, number>)[field.key]}
-        control={control}
-      />
-    ))}
-  </FieldGroup>
-);
+/**
+ * The sliders for one group of settings (the character, the drones, one type of enemy), each
+ * with its own reset.
+ */
+export const TuningPanel: FC<TuningPanelProps> = ({ group, type, control }) => {
+  const path = type === undefined ? group : `${group}.${type}`;
+  const defaults = (type === undefined
+    ? DEFAULT_TUNING[group]
+    : DEFAULT_TUNING.enemies[type]) as unknown as Record<string, number>;
+
+  return (
+    <FieldGroup className="gap-5">
+      {(TUNING_FIELDS[group] as readonly TuningField[]).map((field) => (
+        <Setting
+          key={field.key}
+          name={`${path}.${field.key}` as Path<Tuning>}
+          field={field}
+          defaultValue={defaults[field.key]}
+          control={control}
+        />
+      ))}
+    </FieldGroup>
+  );
+};

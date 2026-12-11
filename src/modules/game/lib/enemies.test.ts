@@ -6,17 +6,24 @@ import {
   createEnemyWorld,
   ENEMY,
   ENEMY_TUNING,
+  ENEMY_TUNINGS,
+  ENEMY_TYPES,
   type Enemy,
+  type EnemyShot,
   type EnemyTuning,
+  type EnemyTunings,
   enemyBox,
   type EnemyWorld,
   enemyTargets,
+  everyType,
   hitEnemies,
   newlyDown,
   type Noise,
   type PlayerView,
   retuneEnemies,
+  rollType,
   sliceEnemies,
+  spawnPercents,
   stepEnemies,
 } from '@/modules/game/lib/enemies';
 import type { Block, Level, Vec3 } from '@/modules/game/lib/level';
@@ -54,7 +61,8 @@ function world(blocks: Block[] = [], patrols: Vec3[][] = [[at(0, 0), at(10, 0)]]
     blocks,
     enemies: patrols.map((patrol) => ({ patrol })),
   };
-  return createEnemyWorld(level);
+  // Every type tuned as the first: which type each enemy rolls changes nothing here.
+  return createEnemyWorld(level, everyType(ENEMY_TUNING));
 }
 
 const open = world();
@@ -73,9 +81,9 @@ function run(
     where = open,
     noises = [],
   }: { steps: number; player?: PlayerView; where?: EnemyWorld; noises?: Noise[] },
-): { enemies: Enemy[]; shots: Shot[] } {
+): { enemies: Enemy[]; shots: EnemyShot[] } {
   let next = enemies;
-  const shots: Shot[] = [];
+  const shots: EnemyShot[] = [];
   for (let i = 0; i < steps; i++) {
     // What was heard is heard once, on the first step.
     const result = stepEnemies(next, {
@@ -108,7 +116,7 @@ function skirmish({
   velocity,
   seconds,
   where = open,
-  enemies = createEnemies(where.level.enemies, where.tuning),
+  enemies = createEnemies(where),
   turn = (v: Vec3) => v,
   each = () => {},
 }: {
@@ -140,7 +148,7 @@ function skirmish({
     for (const shot of result.shots) {
       launched.set(bolts.nextId, fired.length);
       fired.push({ shot, player: position, velocity: moving });
-      bolts = launch(bolts, shot, where.tuning.boltSpeed).state;
+      bolts = launch(bolts, shot, where.tuning[shot.type].boltSpeed).state;
       moving = turn(moving);
     }
 
@@ -151,14 +159,18 @@ function skirmish({
       level: where.level,
       dt: DT,
       targets: [{ id: 0, ...playerBox(position) }],
-      lifetime: boltLifetime(where.tuning),
+      lifetime: boltLifetime(where.tuning.enemyType1),
     });
     bolts = flown.state;
     if (flown.hits.length > 0) {
       // Whichever bolts are gone without having grown old are the ones that landed.
       for (const bolt of before) {
         const gone = !bolts.projectiles.some((other) => other.id === bolt.id);
-        if (gone && bolt.age + DT < boltLifetime(where.tuning) && bolt.position.y > 0.2) {
+        if (
+          gone &&
+          bolt.age + DT < boltLifetime(where.tuning.enemyType1) &&
+          bolt.position.y > 0.2
+        ) {
           hits.push(launched.get(bolt.id) ?? -1);
         }
       }
@@ -174,7 +186,7 @@ function down(enemies: Enemy[]): Enemy[] {
   return hitEnemies(enemies, hits, at(0, 0)).enemies;
 }
 
-const start = () => createEnemies(open.level.enemies);
+const start = () => createEnemies(open);
 
 describe('createEnemies', () => {
   it('puts each enemy at the start of its patrol, at full health, facing the next point', () => {
@@ -234,7 +246,7 @@ describe('patrolling', () => {
   it('finds its way round a block on its route, never walking into it', () => {
     const wall = block({ minX: 4, minZ: -3, maxX: 5, maxZ: 3 });
     const walled = world([wall]);
-    let enemies = createEnemies(walled.level.enemies);
+    let enemies = createEnemies(walled);
     let furthest = 0;
 
     for (let i = 0; i < 60 * 12; i++) {
@@ -276,7 +288,7 @@ describe('noticing the player', () => {
 
   it('cannot see through a block', () => {
     const walled = world([block({ minX: 6, minZ: -3, maxX: 7, maxZ: 3 })]);
-    const enemies = createEnemies(walled.level.enemies);
+    const enemies = createEnemies(walled);
 
     expect(run(enemies, { steps: 1, player: standing(15, 0), where: walled }).enemies[0].mood).toBe(
       'patrol',
@@ -291,7 +303,7 @@ describe('noticing the player', () => {
         [at(0, 6), at(-10, 6)],
       ],
     );
-    const enemies = createEnemies(pair.level.enemies);
+    const enemies = createEnemies(pair);
     // In front of the first, behind the second.
     const [first, second] = run(enemies, {
       steps: 1,
@@ -366,9 +378,12 @@ describe('fighting', () => {
 
   it('moves when it is hit, rather than stand there to be hit again', () => {
     // Slow to fire, so nothing else sends it off.
-    const patient: EnemyWorld = { ...open, tuning: { ...ENEMY_TUNING, fireInterval: 6 } };
+    const patient: EnemyWorld = {
+      ...open,
+      tuning: everyType({ ...ENEMY_TUNING, fireInterval: 6 }),
+    };
     const player = standing(10, 0);
-    let enemies = createEnemies(patient.level.enemies, patient.tuning);
+    let enemies = createEnemies(patient);
     const until = (done: () => boolean) => {
       for (let i = 0; i < 60 * 8 && !done(); i++) {
         enemies = run(enemies, { steps: 1, player, where: patient }).enemies;
@@ -395,9 +410,12 @@ describe('fighting', () => {
   });
 
   it('does not stand in one place for long, even when it is not about to fire', () => {
-    const patient: EnemyWorld = { ...open, tuning: { ...ENEMY_TUNING, fireInterval: 30 } };
+    const patient: EnemyWorld = {
+      ...open,
+      tuning: everyType({ ...ENEMY_TUNING, fireInterval: 30 }),
+    };
     const player = standing(10, 0);
-    let enemies = createEnemies(patient.level.enemies, patient.tuning);
+    let enemies = createEnemies(patient);
     const until = (done: () => boolean) => {
       for (let i = 0; i < 60 * 8 && !done(); i++) {
         enemies = run(enemies, { steps: 1, player, where: patient }).enemies;
@@ -420,7 +438,7 @@ describe('fighting', () => {
   it('moves to get its line of fire back when the player steps behind a block', () => {
     // From where it stands the wall hides anyone north of the line between them.
     const walled = world([block({ minX: 5, minZ: 1, maxX: 6, maxZ: 14 })]);
-    let enemies = createEnemies(walled.level.enemies);
+    let enemies = createEnemies(walled);
     let position = at(10, 0);
     let unseenFor = 0;
     let longest = 0;
@@ -453,7 +471,7 @@ describe('fighting', () => {
       block({ minX: 4, minZ: -5, maxX: 5, maxZ: -1.5 }),
     ]);
     const player = standing(11, 0);
-    let enemies = createEnemies(pillars.level.enemies);
+    let enemies = createEnemies(pillars);
     let bolts = 0;
     /** Where it stood still, each step it did. */
     const stood: Vec3[] = [];
@@ -484,7 +502,7 @@ describe('fighting', () => {
     );
     const player = standing(0, 0);
     // They hear a shot and turn to it.
-    const { enemies } = run(createEnemies(squad.level.enemies), {
+    const { enemies } = run(createEnemies(squad), {
       steps: 60 * 8,
       player,
       where: squad,
@@ -506,7 +524,7 @@ describe('fighting', () => {
 
   it('holds its fire while a friend is in the way', () => {
     // Rooted to the spot, one behind the other, the player straight ahead of both.
-    const rooted = { ...ENEMY_TUNING, patrolSpeed: 0, chaseSpeed: 0, strafeSpeed: 0 };
+    const rooted = everyType({ ...ENEMY_TUNING, patrolSpeed: 0, chaseSpeed: 0, strafeSpeed: 0 });
     const queue: EnemyWorld = {
       ...world(
         [],
@@ -519,7 +537,7 @@ describe('fighting', () => {
     };
     const alone: EnemyWorld = { ...open, tuning: rooted };
     const player = standing(12, 0);
-    const together = run(createEnemies(queue.level.enemies), {
+    const together = run(createEnemies(queue), {
       steps: 60 * 10,
       player,
       where: queue,
@@ -531,8 +549,7 @@ describe('fighting', () => {
     }
     // With nobody in front of it, the one behind does fire.
     expect(
-      run(createEnemies(alone.level.enemies), { steps: 60 * 10, player, where: alone }).shots
-        .length,
+      run(createEnemies(alone), { steps: 60 * 10, player, where: alone }).shots.length,
     ).toBeGreaterThanOrEqual(3);
   });
 
@@ -567,7 +584,7 @@ describe('fighting', () => {
       ],
     );
     const player = standing(9, 0);
-    let enemies = createEnemies(crowd.level.enemies);
+    let enemies = createEnemies(crowd);
     const fired: number[] = [];
 
     for (let step = 0; step < 60 * 10; step++) {
@@ -635,7 +652,7 @@ describe('taking cover', () => {
   function watch({
     where,
     seconds,
-    enemies = createEnemies(where.level.enemies, where.tuning),
+    enemies = createEnemies(where),
     target = player,
   }: {
     where: EnemyWorld;
@@ -714,7 +731,7 @@ describe('taking cover', () => {
   });
 
   it('does not duck away from a player it has only just spotted: first it shoots', () => {
-    let enemies = createEnemies(walled.level.enemies);
+    let enemies = createEnemies(walled);
     let shots: Shot[] = [];
     const sheltered: boolean[] = [];
 
@@ -773,7 +790,7 @@ describe('taking cover', () => {
           [at(0, -6), at(1, -6)],
         ],
       ),
-      tuning: { ...ENEMY_TUNING, fireInterval: 60 },
+      tuning: everyType({ ...ENEMY_TUNING, fireInterval: 60 }),
     };
     // Past their one bolt each, and the dash behind the wall.
     const settled = watch({ where: patient, seconds: 4 });
@@ -790,8 +807,11 @@ describe('taking cover', () => {
   });
 
   it('comes out to look when nobody tells it: it never loses track of the player by hiding', () => {
-    const patient: EnemyWorld = { ...walled, tuning: { ...ENEMY_TUNING, fireInterval: 60 } };
-    let enemies = createEnemies(patient.level.enemies, patient.tuning);
+    const patient: EnemyWorld = {
+      ...walled,
+      tuning: everyType({ ...ENEMY_TUNING, fireInterval: 60 }),
+    };
+    let enemies = createEnemies(patient);
     const views: boolean[] = [];
     const moods = new Set<string>();
 
@@ -808,7 +828,7 @@ describe('taking cover', () => {
   });
 
   it('gets behind the wall when it is hit, and its next shot waits for that', () => {
-    let enemies = createEnemies(walled.level.enemies);
+    let enemies = createEnemies(walled);
     // Until it is out in view with a shot nearly ready: about to wind up.
     for (let i = 0; i < 60 * 10; i++) {
       const [enemy] = enemies;
@@ -837,7 +857,7 @@ describe('taking cover', () => {
   });
 
   it('shoots first when it is hit while winding up', () => {
-    let enemies = createEnemies(walled.level.enemies);
+    let enemies = createEnemies(walled);
 
     while (enemies[0].windup === null) {
       enemies = run(enemies, { steps: 1, player, where: walled }).enemies;
@@ -851,7 +871,7 @@ describe('taking cover', () => {
 
   it('does not hide from a player who has come close: it backs off, facing them', () => {
     // Fighting, with a while to go before it can shoot again.
-    const [fighting] = run(createEnemies(walled.level.enemies), {
+    const [fighting] = run(createEnemies(walled), {
       steps: 30,
       player,
       where: walled,
@@ -894,7 +914,7 @@ describe('closing in', () => {
     seconds: number;
     target?: (time: number) => PlayerView;
   }): { steps: Enemy[][]; fired: number[] } {
-    let enemies = createEnemies(where.level.enemies);
+    let enemies = createEnemies(where);
     const steps: Enemy[][] = [];
     const fired: number[] = [];
 
@@ -1065,8 +1085,8 @@ describe('the laser', () => {
   it('gets out of the way of a beam passing close, and holds its fire meanwhile', () => {
     // Straight through where it stands.
     const through = beaming({ x: -10, y: 1.2, z: 0 });
-    const calm = run(createEnemies(lone.level.enemies), { steps: 120, player, where: lone });
-    const scared = run(createEnemies(lone.level.enemies), {
+    const calm = run(createEnemies(lone), { steps: 120, player, where: lone });
+    const scared = run(createEnemies(lone), {
       steps: 120,
       player: through,
       where: lone,
@@ -1080,7 +1100,7 @@ describe('the laser', () => {
   });
 
   it('gives up a shot it was winding up', () => {
-    let enemies = createEnemies(lone.level.enemies);
+    let enemies = createEnemies(lone);
 
     while (enemies[0].windup === null) {
       enemies = run(enemies, { steps: 1, player, where: lone }).enemies;
@@ -1095,8 +1115,8 @@ describe('the laser', () => {
 
   it('pays no attention to a beam that passes further off', () => {
     const wide = beaming({ x: -10, y: 1.2, z: 14 });
-    const calm = run(createEnemies(lone.level.enemies), { steps: 240, player, where: lone });
-    const beside = run(createEnemies(lone.level.enemies), {
+    const calm = run(createEnemies(lone), { steps: 240, player, where: lone });
+    const beside = run(createEnemies(lone), {
       steps: 240,
       player: wide,
       where: lone,
@@ -1110,7 +1130,7 @@ describe('the laser', () => {
     const wall = block({ minX: 1.5, minZ: 1.5, maxX: 2.5, maxZ: 6 });
     const walled = world([wall], [[at(0, 0), at(1, 0)]]);
     const through = beaming({ x: -10, y: 1.2, z: 0 });
-    const { enemies } = run(createEnemies(walled.level.enemies), {
+    const { enemies } = run(createEnemies(walled), {
       steps: 100,
       player: through,
       where: walled,
@@ -1123,7 +1143,7 @@ describe('the laser', () => {
 
 describe('keeping track of the player', () => {
   // Rooted to the spot, so only the player decides what it can see.
-  const rooted = { ...ENEMY_TUNING, patrolSpeed: 0, chaseSpeed: 0, strafeSpeed: 0 };
+  const rooted = everyType({ ...ENEMY_TUNING, patrolSpeed: 0, chaseSpeed: 0, strafeSpeed: 0 });
   /** A wall north of the line from the enemy to a player at (9, 0): walk north and it hides you. */
   const walled: EnemyWorld = {
     ...world([block({ minX: 6, minZ: 2, maxX: 7, maxZ: 22 })]),
@@ -1132,7 +1152,7 @@ describe('keeping track of the player', () => {
 
   /** The player seen at (9, 0), then walking north behind the wall for `seconds`. */
   function hides(seconds: number): { enemy: Enemy; player: Vec3; unseenFor: number } {
-    let enemies = run(createEnemies(walled.level.enemies), {
+    let enemies = run(createEnemies(walled), {
       steps: 5,
       player: standing(9, 0),
       where: walled,
@@ -1189,7 +1209,7 @@ describe('keeping track of the player', () => {
       ],
     );
     const player = standing(9, 0);
-    let enemies = createEnemies(pair.level.enemies);
+    let enemies = createEnemies(pair);
     let toldAt: number | null = null;
 
     for (let i = 0; i < 60 * 12 && toldAt === null; i++) {
@@ -1271,7 +1291,7 @@ describe('searching', () => {
       ],
     );
     const shot: Noise = { kind: 'gunfire', at: at(11, 0) };
-    let enemies = run(createEnemies(trio.level.enemies), {
+    let enemies = run(createEnemies(trio), {
       steps: 1,
       where: trio,
       noises: [shot],
@@ -1319,7 +1339,7 @@ describe('hearing', () => {
   const hidden: PlayerView = { position: behind, alive: true };
 
   it('comes looking when the player fires nearby', () => {
-    const { enemies } = run(createEnemies(deaf.level.enemies), {
+    const { enemies } = run(createEnemies(deaf), {
       steps: 1,
       player: hidden,
       where: deaf,
@@ -1334,7 +1354,7 @@ describe('hearing', () => {
     const far = at(-(ENEMY.earshot + 2), 0);
 
     expect(
-      run(createEnemies(deaf.level.enemies), {
+      run(createEnemies(deaf), {
         steps: 1,
         player: { position: far, alive: true },
         where: deaf,
@@ -1342,8 +1362,7 @@ describe('hearing', () => {
       }).enemies[0].mood,
     ).toBe('patrol');
     expect(
-      run(createEnemies(deaf.level.enemies), { steps: 1, player: hidden, where: deaf }).enemies[0]
-        .mood,
+      run(createEnemies(deaf), { steps: 1, player: hidden, where: deaf }).enemies[0].mood,
     ).toBe('patrol');
   });
 
@@ -1360,7 +1379,7 @@ describe('hearing', () => {
 
   it('comes to look where a friend went down', () => {
     const cry: Noise = { kind: 'cry', at: at(-9, 3) };
-    const { enemies } = run(createEnemies(deaf.level.enemies), {
+    const { enemies } = run(createEnemies(deaf), {
       steps: 1,
       player: hidden,
       where: deaf,
@@ -1370,7 +1389,7 @@ describe('hearing', () => {
     expect(enemies[0].mood).toBe('search');
     expect(enemies[0].lastSeen).toEqual(cry.at);
     expect(
-      run(createEnemies(deaf.level.enemies), {
+      run(createEnemies(deaf), {
         steps: 1,
         player: hidden,
         where: deaf,
@@ -1380,7 +1399,7 @@ describe('hearing', () => {
   });
 
   it('already searching, follows fresh shots but not a cry: shots say where the player is', () => {
-    const searching = run(createEnemies(deaf.level.enemies), {
+    const searching = run(createEnemies(deaf), {
       steps: 1,
       player: hidden,
       where: deaf,
@@ -1398,7 +1417,7 @@ describe('hearing', () => {
   });
 
   it('hears nothing once the player is down', () => {
-    const { enemies } = run(createEnemies(deaf.level.enemies), {
+    const { enemies } = run(createEnemies(deaf), {
       steps: 1,
       player: { position: behind, alive: false },
       where: deaf,
@@ -1413,7 +1432,7 @@ describe('aiming', () => {
   // Quick on the trigger, so a few bolts leave while the player is still crossing its view.
   const quick: EnemyWorld = {
     ...open,
-    tuning: { ...ENEMY_TUNING, fireInterval: 0.5, windup: 0.2 },
+    tuning: everyType({ ...ENEMY_TUNING, fireInterval: 0.5, windup: 0.2 }),
   };
   /** Across in front of it (it faces +x), in view from the first step. */
   const across = { x: 0, y: 0, z: 6 };
@@ -1429,9 +1448,9 @@ describe('aiming', () => {
         origin: shot.origin,
         target: chest,
         velocity,
-        speed: quick.tuning.boltSpeed,
+        speed: quick.tuning.enemyType1.boltSpeed,
       });
-      const share = quick.tuning.aimLead * (ENEMY.zeroIn[k] ?? 1);
+      const share = quick.tuning.enemyType1.aimLead * (ENEMY.zeroIn[k] ?? 1);
 
       expect(meeting.z - chest.z).toBeGreaterThan(1);
       expect(shot.target.z - chest.z, `bolt ${k}`).toBeCloseTo((meeting.z - chest.z) * share);
@@ -1462,7 +1481,10 @@ describe('aiming', () => {
   });
 
   it('shoots where the player is with no aim ahead, and so misses anyone who moves', () => {
-    const blunt: EnemyWorld = { ...quick, tuning: { ...quick.tuning, aimLead: 0 } };
+    const blunt: EnemyWorld = {
+      ...quick,
+      tuning: everyType({ ...quick.tuning.enemyType1, aimLead: 0 }),
+    };
     const { fired, hits } = skirmish({ ...crossing, where: blunt });
 
     expect(fired.length).toBeGreaterThanOrEqual(4);
@@ -1476,7 +1498,12 @@ describe('aiming', () => {
     // The player runs up to a wall: where the bolt would meet them is inside it.
     const walled: EnemyWorld = {
       ...world([block({ minX: 6, minZ: 1, maxX: 14, maxZ: 2 })]),
-      tuning: { ...quick.tuning, patrolSpeed: 0, chaseSpeed: 0, strafeSpeed: 0 },
+      tuning: everyType({
+        ...quick.tuning.enemyType1,
+        patrolSpeed: 0,
+        chaseSpeed: 0,
+        strafeSpeed: 0,
+      }),
     };
     const { fired } = skirmish({ from: at(10, -6), velocity: across, seconds: 1.1, where: walled });
 
@@ -1486,8 +1513,8 @@ describe('aiming', () => {
       origin: shot.origin,
       target: chestOf(player),
       velocity,
-      speed: walled.tuning.boltSpeed,
-      lead: walled.tuning.aimLead * ENEMY.zeroIn[0],
+      speed: walled.tuning.enemyType1.boltSpeed,
+      lead: walled.tuning.enemyType1.aimLead * ENEMY.zeroIn[0],
     });
 
     expect(clearLine(shot.origin, meeting, walled.level.blocks)).toBe(false);
@@ -1639,7 +1666,7 @@ describe('newlyDown', () => {
           [at(0, 0), at(10, 0)],
           [at(0, 8), at(10, 8)],
         ],
-      ).level.enemies,
+      ),
     );
 
   it('names the enemy that went down this step, once', () => {
@@ -1663,11 +1690,11 @@ describe('tuning', () => {
   const tuned = (changes: Partial<EnemyTuning>): EnemyTuning => ({ ...ENEMY_TUNING, ...changes });
   const retuned = (changes: Partial<EnemyTuning>): EnemyWorld => ({
     ...open,
-    tuning: tuned(changes),
+    tuning: everyType(tuned(changes)),
   });
 
   it('starts enemies with the health the tuning gives them', () => {
-    const [enemy] = createEnemies(open.level.enemies, tuned({ maxHealth: 7 }));
+    const [enemy] = createEnemies(retuned({ maxHealth: 7 }));
 
     expect(enemy.health).toBe(7);
   });
@@ -1727,9 +1754,9 @@ describe('tuning', () => {
 });
 
 describe('retuneEnemies', () => {
-  const three = ENEMY_TUNING;
-  const five: EnemyTuning = { ...ENEMY_TUNING, maxHealth: 5 };
-  const one: EnemyTuning = { ...ENEMY_TUNING, maxHealth: 1 };
+  const three = everyType(ENEMY_TUNING);
+  const five = everyType({ ...ENEMY_TUNING, maxHealth: 5 });
+  const one = everyType({ ...ENEMY_TUNING, maxHealth: 1 });
 
   it('gives enemies that are up the health they gain or lose', () => {
     const enemies = hitEnemies(start(), [0], at(0, 0)).enemies;
@@ -1750,6 +1777,154 @@ describe('retuneEnemies', () => {
     const enemies = start();
 
     expect(retuneEnemies(downed, three, five)[0]).toBe(downed[0]);
-    expect(retuneEnemies(enemies, three, { ...three, chaseSpeed: 5 })).toBe(enemies);
+    expect(retuneEnemies(enemies, three, everyType({ ...ENEMY_TUNING, chaseSpeed: 5 }))).toBe(
+      enemies,
+    );
+  });
+});
+
+describe('types of enemy', () => {
+  /** The default tunings, with each type's share as given. */
+  const shared = (one: number, two: number): EnemyTunings => ({
+    enemyType1: { ...ENEMY_TUNINGS.enemyType1, share: one },
+    enemyType2: { ...ENEMY_TUNINGS.enemyType2, share: two },
+  });
+  /** How many of `count` rolls (enemy ids 0, 1, 2…) come up as each type. */
+  const tally = (tuning: EnemyTunings, { seed = 1, count = 4000 } = {}) => {
+    const counts = { enemyType1: 0, enemyType2: 0 };
+    for (let id = 0; id < count; id++) {
+      counts[rollType({ seed, id, lives: 0 }, tuning)] += 1;
+    }
+    return counts;
+  };
+  /** The open world, its one enemy tuned as `tuning`. */
+  const tunedAs = (tuning: EnemyTunings, seed = 0): EnemyWorld => ({ ...open, tuning, seed });
+
+  it('rolls the same type for the same seed, enemy and life', () => {
+    const roll = { seed: 42, id: 3, lives: 2 };
+
+    expect(rollType(roll, ENEMY_TUNINGS)).toBe(rollType({ ...roll }, ENEMY_TUNINGS));
+  });
+
+  it('spawns each type about as often as its share says', () => {
+    const even = tally(shared(1, 1));
+    expect(even.enemyType1 / 4000).toBeGreaterThan(0.45);
+    expect(even.enemyType1 / 4000).toBeLessThan(0.55);
+
+    const mostlyRunners = tally(shared(1, 3));
+    expect(mostlyRunners.enemyType2 / 4000).toBeGreaterThan(0.7);
+    expect(mostlyRunners.enemyType2 / 4000).toBeLessThan(0.8);
+  });
+
+  it('never spawns a type whose share is 0, and spawns the first type when all are', () => {
+    expect(tally(shared(0, 1)).enemyType1).toBe(0);
+    expect(tally(shared(1, 0)).enemyType2).toBe(0);
+    expect(tally(shared(0, 0)).enemyType2).toBe(0);
+  });
+
+  it('lines up another mix of types in another game', () => {
+    const lineUp = (seed: number) =>
+      Array.from({ length: 12 }, (_, id) => rollType({ seed, id, lives: 0 }, ENEMY_TUNINGS));
+
+    expect(new Set(lineUp(1)).size).toBe(ENEMY_TYPES.length);
+    expect(lineUp(1)).not.toEqual(lineUp(2));
+  });
+
+  it("starts each enemy as the type it rolls, with that type's health", () => {
+    const runners = tunedAs(shared(0, 1));
+    const [enemy] = createEnemies(runners);
+
+    expect(enemy.type).toBe('enemyType2');
+    expect(enemy.lives).toBe(0);
+    expect(enemy.health).toBe(ENEMY_TUNINGS.enemyType2.maxHealth);
+    expect(createEnemies(tunedAs(shared(1, 0)))[0].health).toBe(ENEMY_TUNINGS.enemyType1.maxHealth);
+  });
+
+  it('moves as its own type is tuned', () => {
+    const runners = tunedAs(shared(0, 1));
+    const [enemy] = run(createEnemies(runners), { steps: 60, where: runners }).enemies;
+
+    expect(enemy.position.x).toBeCloseTo(ENEMY_TUNINGS.enemyType2.patrolSpeed);
+  });
+
+  it("rolls its type again each time it comes back, after its own type's respawn time", () => {
+    // Over a few games, the one enemy comes back as the other type at least once.
+    const changes = [1, 2, 3, 4, 5, 6, 7, 8].filter((seed) => {
+      const where = tunedAs(ENEMY_TUNINGS, seed);
+      const [first] = createEnemies(where);
+      const felled = hitEnemies(
+        [first],
+        Array.from({ length: first.health }, () => 0),
+        at(0, 0),
+      ).enemies;
+      const respawn = ENEMY_TUNINGS[first.type].respawnDelay;
+      const almost = run(felled, { steps: Math.floor(respawn / DT) - 2, where }).enemies;
+      expect(almost[0].downFor).not.toBeNull();
+
+      const [back] = run(almost, { steps: 4, where }).enemies;
+      expect(back.downFor).toBeNull();
+      expect(back.lives).toBe(1);
+      expect(back.type).toBe(rollType({ seed, id: 0, lives: 1 }, ENEMY_TUNINGS));
+      expect(back.health).toBe(ENEMY_TUNINGS[back.type].maxHealth);
+
+      return back.type !== first.type;
+    });
+
+    expect(changes.length).toBeGreaterThan(0);
+  });
+
+  it('says which type fired each bolt', () => {
+    for (const [type, tuning] of [
+      ['enemyType1', shared(1, 0)],
+      ['enemyType2', shared(0, 1)],
+    ] as const) {
+      const where = tunedAs(tuning);
+      const { shots } = run(createEnemies(where), {
+        steps: 60 * 4,
+        player: standing(9, 0),
+        where,
+      });
+
+      expect(shots.length).toBeGreaterThan(0);
+      expect(shots.every((shot) => shot.type === type)).toBe(true);
+    }
+  });
+
+  it('retunes the health of only the type whose health changed', () => {
+    const where = createEnemyWorld(
+      world(
+        [],
+        Array.from({ length: 8 }, (_, i) => [at(0, i * 3), at(10, i * 3)]),
+      ).level,
+      ENEMY_TUNINGS,
+      7,
+    );
+    const enemies = createEnemies(where);
+    expect(new Set(enemies.map((enemy) => enemy.type)).size).toBe(2);
+
+    const tougher = {
+      ...ENEMY_TUNINGS,
+      enemyType2: { ...ENEMY_TUNINGS.enemyType2, maxHealth: 8 },
+    };
+    for (const enemy of retuneEnemies(enemies, ENEMY_TUNINGS, tougher)) {
+      expect(enemy.health).toBe(enemy.type === 'enemyType2' ? 8 : ENEMY_TUNING.maxHealth);
+    }
+  });
+});
+
+describe('spawnPercents', () => {
+  const shares = (one: number, two: number) => ({
+    enemyType1: { ...ENEMY_TUNINGS.enemyType1, share: one },
+    enemyType2: { ...ENEMY_TUNINGS.enemyType2, share: two },
+  });
+
+  it("is what each type's share comes to, in percent", () => {
+    expect(spawnPercents(shares(1, 1))).toEqual({ enemyType1: 50, enemyType2: 50 });
+    expect(spawnPercents(shares(1, 3))).toEqual({ enemyType1: 25, enemyType2: 75 });
+    expect(spawnPercents(shares(0, 4))).toEqual({ enemyType1: 0, enemyType2: 100 });
+  });
+
+  it('gives every enemy to the first type when every share is 0, as the roll does', () => {
+    expect(spawnPercents(shares(0, 0))).toEqual({ enemyType1: 100, enemyType2: 0 });
   });
 });

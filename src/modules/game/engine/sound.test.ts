@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import enemyShotUrl from '@/modules/game/assets/sounds/enemy-shot.wav?url';
 import { createSoundPlayer, type SoundPlayer } from '@/modules/game/engine/sound';
 import { type LoopTone, type SoundCue, SOUNDS } from '@/modules/game/lib/sound';
 
@@ -203,6 +204,31 @@ describe('createSoundPlayer', () => {
     target.dispatchEvent(new Event('pointerdown'));
 
     expect(context.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays a library recording by its file name, as loud and where it is told', async () => {
+    const { context, started } = browser();
+    context.state = 'running';
+    // One new recording, and one that is also a named sound: that one is fetched only once.
+    player = createSoundPlayer(target, () => 0.5, {
+      'voice.mp3': '/voice.mp3',
+      'enemy-shot.wav': enemyShotUrl,
+    });
+    await vi.waitFor(async () => {
+      expect(context.decodeAudioData).toHaveBeenCalledTimes(RECORDINGS + 1);
+      await Promise.all(context.decodeAudioData.mock.results.map((result) => result.value));
+    });
+    expect(fetch).toHaveBeenCalledTimes(RECORDINGS + 1);
+
+    player.playFile('voice.mp3', { volume: 0.4, pan: 0.5 });
+    player.playFile('enemy-shot.wav', { volume: 0.2, pan: 0 });
+    player.playFile('voice.mp3', null);
+    player.playFile('nowhere.wav', { volume: 1, pan: 0 });
+
+    expect(started).toHaveLength(2);
+    expect(started[0].volume?.value).toBe(0.4);
+    expect(started[0].pan?.value).toBe(0.5);
+    expect(started[1].volume?.value).toBe(0.2);
   });
 
   it('plays a cue at its volume and on its side', async () => {

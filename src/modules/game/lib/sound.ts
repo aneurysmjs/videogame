@@ -102,16 +102,22 @@ export function hum(swing: number): LoopTone {
   };
 }
 
-/**
- * What `listener` hears of the sound `name` made at `at`: quieter the further away it is, and
- * off to the side it comes from. With no place (`null`) it is the player's own sound: full
- * volume, in the middle. Returns `null` for a sound too far away to hear.
- */
-export function hear(name: SoundName, at: Vec3 | null, listener: Listener): SoundCue | null {
-  const { volume } = SOUNDS[name];
+/** How loud and on which side a sound is heard. */
+export interface Heard {
+  /** How loud: 0 silent, 1 the recording as it is. */
+  volume: number;
+  /** Where between the ears: -1 left, 0 the middle, 1 right. */
+  pan: number;
+}
 
+/**
+ * What `listener` hears of a sound `volume` loud up close, made at `at`: quieter the further away
+ * it is, and off to the side it comes from. With no place (`null`) it is the player's own sound:
+ * full volume, in the middle. Returns `null` for a sound too far away to hear.
+ */
+export function hearFrom(volume: number, at: Vec3 | null, listener: Listener): Heard | null {
   if (!at) {
-    return { name, volume, pan: 0 };
+    return { volume, pan: 0 };
   }
 
   const dx = at.x - listener.position.x;
@@ -129,5 +135,12 @@ export function hear(name: SoundName, at: Vec3 | null, listener: Listener): Soun
   const toTheRight = dx * Math.cos(listener.yaw) - dz * Math.sin(listener.yaw);
   const pan = (toTheRight / Math.max(Math.hypot(dx, dz), SOUND.near)) * SOUND.maxPan;
 
-  return { name, volume: volume * closeness * closeness, pan };
+  return { volume: volume * closeness * closeness, pan };
+}
+
+/** What `listener` hears of the sound `name` made at `at` (see `hearFrom`), at its own volume. */
+export function hear(name: SoundName, at: Vec3 | null, listener: Listener): SoundCue | null {
+  const heard = hearFrom(SOUNDS[name].volume, at, listener);
+
+  return heard && { name, ...heard };
 }

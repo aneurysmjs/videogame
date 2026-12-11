@@ -1,8 +1,9 @@
 # The characters' models
 
-Put the main character's model here as **`player.glb`**, and the enemies' as
-**`enemy-type-1.glb`**. The game finds them at the next reload (or the next `pnpm build`). Without
-them, you play as the white capsule, and enemies are red robots.
+Put the main character's model here as **`player.glb`**, and each type of enemy's as
+**`enemy-type-1.glb`**, **`enemy-type-2.glb`**. The game finds them at the next reload (or the
+next `pnpm build`). Without them, you play as the white capsule, and enemies are robots (red for
+type 1, grey for type 2).
 
 Everything below holds for both; the enemies' own notes are at the end.
 
@@ -64,13 +65,19 @@ The game works out the rest:
 - **Turn the model**: if she walks sideways or backward, turn her by 90° steps.
 - **Height**: only how tall she looks. What can hit her stays the same (1.8 m).
 
-## The enemies (`enemy-type-1.glb`)
+## The enemies (`enemy-type-1.glb`, `enemy-type-2.glb`)
 
-Made the same way (a Meshy "All Added" GLB, the same clip names), and every enemy is drawn with
-its own copy. What each clip is for:
+There are two types of enemy: type 1, the armoured soldier, and type 2, the runner (quicker to
+move and to fire, but down in two hits, and its bolts hurt half as much). Each enemy rolls its type every time it spawns, as
+often as each type's _How often_ says in the editor (1 and 1 to start: half and half), and is
+drawn with that type's model. In the editor, the Enemies section has a _Type of enemy_ picker:
+pick a type to see its model and change its settings.
+
+Both are made the same way (a Meshy "All Added" GLB, the same clip names), and every enemy is
+drawn with its own copy. What each clip is for:
 
 - **Walking** on patrol and side-stepping, **Running** when they chase you (from the editor's
-  _Runs from_, under Enemies). Backing off, they play the walk backward unless the file has a
+  _Runs from_, with its type picked under Enemies). Backing off, they play the walk backward unless the file has a
   `Walk_Backward`.
 - **Idle** while they stand at a patrol point.
 - **Dead** (or `Fall_Dead_from_Abdominal_Injury`) when shot down: they fall and lie there, and
@@ -91,7 +98,8 @@ pnpm dlx @gltf-transform/cli@4 resize model.glb resized.glb --width 2048 --heigh
 pnpm dlx @gltf-transform/cli@4 webp resized.glb model-small.glb --quality 88
 ```
 
-(WebP textures need `EXT_texture_webp`, which three.js's loader reads.)
+(WebP textures need `EXT_texture_webp`, which three.js's loader reads.) `enemy-type-2.glb` was
+19.5 MB, three 2K PNGs; in WebP it is 4.3 MB.
 
 `player.glb` (15 MB from Meshy) already had 2K textures; most of it was the mesh itself (84k
 vertices, at 32 bits a number). It was also **quantized**, its numbers stored in 16 bits or
