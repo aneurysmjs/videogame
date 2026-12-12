@@ -159,10 +159,17 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
   when they exist.
 
 **Hosting** (`firebase.json`, `.firebaserc`): serves `dist/client`, rewrites every path to
-`/_shell.html`, and sends `Cache-Control: no-cache` for everything except `/assets/**` (hashed
-file names, cached for a year, `immutable`). The later rule wins where both match, so a deploy is
-picked up at once while assets are never fetched twice. `firebase-tools` is a dev dependency:
-run it as `pnpm exec firebase …`.
+`/_shell.html` **except `/assets/**`** (`"source": "!/assets/**"`), and sends
+`Cache-Control: no-cache` for everything except `/assets/**` (hashed file names, cached for a
+year, `immutable`). The later rule wins where both match, so a deploy is picked up at once while
+assets are never fetched twice. A file missing under `/assets/` (one a page left open from
+before a deploy asks for) is a real 404: rewritten to the shell, it came back as HTML with a
+200 and a year-long `immutable` cache, so the game failed with a MIME error and the browser
+kept the HTML under the asset's name. Every other unknown path still gets the shell, and the
+app's own 404 page (`src/routes/$.tsx`). Rewrites apply only where no file exists, so real
+assets and pages are unchanged. `firebase-tools` is a dev dependency: run it as
+`pnpm exec firebase …`; `pnpm exec firebase serve --only hosting --port <port>` serves
+`dist/client` with these rules, to try a change here before deploying it.
 
 **Contexts** are created with `createStableContext` (`src/lib/createStableContext.ts`), not bare
 `createContext`, so a provider survives Vite HMR without consumers reading `null`.
