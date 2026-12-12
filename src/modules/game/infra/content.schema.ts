@@ -2,9 +2,12 @@ import { z } from 'zod';
 import { CLIP_FILES } from '@/modules/game/lib/character';
 import type {
   Content,
+  Decor,
   DronesDefinition,
   EnemyDefinition,
+  LevelDefinition,
   PlayerDefinition,
+  PropDefinition,
   SoundsDefinition,
 } from '@/modules/game/lib/content';
 import {
@@ -13,6 +16,14 @@ import {
   BEHAVIOURS,
   SOUND_LIMITS,
 } from '@/modules/game/lib/enemySounds';
+import {
+  type Block,
+  BLOCK_KINDS,
+  type BlockKind,
+  type Box,
+  type Vec3,
+} from '@/modules/game/lib/level';
+import { type PropFit, PROP_FITS } from '@/modules/game/lib/propFit';
 import { LOOP_NAMES, type LoopName, SOUND_NAMES, type SoundName } from '@/modules/game/lib/sound';
 import { type TuningField, TUNING_FIELDS } from '@/modules/game/lib/tuning';
 import { type Hold, HOLD_FIELDS, WEAPON_FIELDS } from '@/modules/game/lib/weapon';
@@ -165,6 +176,77 @@ export const soundsDefinitionSchema = z.strictObject({
   ),
 }) satisfies z.ZodType<SoundsDefinition>;
 
+/**
+ * A file's name in a folder of content where it is also the definition's id (`levels/`,
+ * `props/`): lowercase letters, digits and dashes, so it can't leave its folder.
+ */
+export const FILE_ID = /^[a-z0-9][a-z0-9-]*$/;
+
+const fileIdSchema = z.string().regex(FILE_ID, 'Lowercase letters, digits and dashes only.');
+
+export const propDefinitionSchema = z.strictObject({
+  id: fileIdSchema,
+  label: z.string().min(1).max(40),
+  notes: z.string(),
+  model: fileIdSchema,
+  fit: z.enum(PROP_FITS as [PropFit, ...PropFit[]]),
+}) satisfies z.ZodType<PropDefinition>;
+
+/** How big a level may be: the floor runs from -halfExtent to +halfExtent on x and z. */
+export const LEVEL_SIZE = { min: 6, max: 60 } as const;
+
+/** Metres on a level: nothing in one is further out than its edge. */
+const coordinateSchema = z.number().min(-LEVEL_SIZE.max).max(LEVEL_SIZE.max);
+
+const pointSchema = z.strictObject({
+  x: coordinateSchema,
+  y: coordinateSchema,
+  z: coordinateSchema,
+}) satisfies z.ZodType<Vec3>;
+
+/** Whether a box has some size on every axis: its `max` past its `min`. */
+function hasSize({ min, max }: Box): boolean {
+  return max.x > min.x && max.y > min.y && max.z > min.z;
+}
+
+const BOX_MESSAGE = 'A box is bigger than nothing: its max past its min on every axis.';
+
+const blockSchema = z
+  .strictObject({
+    kind: z.enum(BLOCK_KINDS as [BlockKind, ...BlockKind[]]),
+    min: pointSchema,
+    max: pointSchema,
+    color: colourSchema,
+    prop: fileIdSchema.optional(),
+  })
+  .refine(hasSize, BOX_MESSAGE) satisfies z.ZodType<Block>;
+
+const decorSchema = z
+  .strictObject({ prop: fileIdSchema, min: pointSchema, max: pointSchema })
+  .refine(hasSize, BOX_MESSAGE) satisfies z.ZodType<Decor>;
+
+/**
+ * A level: a `Level` (what the rules play on) with its id, name and notes, the types of enemy it
+ * spawns (`'all'`, or their ids) and its decor. A level the rules would not play well on is still
+ * valid content: `validateLevel` (`lib/levelChecks.ts`) says what is wrong with it.
+ */
+export const levelDefinitionSchema = z
+  .strictObject({
+    id: fileIdSchema,
+    name: z.string().min(1).max(40),
+    notes: z.string(),
+    halfExtent: z.number().min(LEVEL_SIZE.min).max(LEVEL_SIZE.max),
+    spawn: pointSchema,
+    enemyTypes: z.union([z.literal('all'), z.array(nameSchema).min(1)]),
+    blocks: z.array(blockSchema),
+    enemies: z.array(z.strictObject({ patrol: z.array(pointSchema).min(1) })),
+    decor: z.array(decorSchema),
+  })
+  .refine(
+    ({ spawn, halfExtent }) => Math.abs(spawn.x) < halfExtent && Math.abs(spawn.z) < halfExtent,
+    { message: 'The spawn is on the floor: inside its edge.', path: ['spawn'] },
+  ) satisfies z.ZodType<LevelDefinition>;
+
 /** The content files as found: each file's path and what it holds, not yet trusted. */
 export interface ContentFiles {
   /** Every file in `content/enemies/`: path → its JSON. */
@@ -172,6 +254,10 @@ export interface ContentFiles {
   player: unknown;
   drones: unknown;
   sounds: unknown;
+  /** Every file in `content/props/`: path → its JSON. */
+  props: Record<string, unknown>;
+  /** Every file in `content/levels/`: path → its JSON. */
+  levels: Record<string, unknown>;
 }
 
 interface ParseFileParams<T> {
@@ -195,11 +281,54 @@ function repeated<T>(values: readonly T[]): T | undefined {
   return values.find((value, index) => values.indexOf(value) !== index);
 }
 
+/** A file's name without its folder and `.json`: `levels/yard.json` → `yard`. */
+function fileName(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1).replace(/\.json$/, '');
+}
+
+/** A definition whose id is its file's name. */
+interface Named {
+  id: string;
+}
+
+interface ReadNamedParams<T extends Named> {
+  schema: z.ZodType<T>;
+  files: Record<string, unknown>;
+  /** What one of them is called in a message: `level`. */
+  what: string;
+}
+
+/**
+ * Every file of a folder where a definition's id is its file's name (`levels/`, `props/`),
+ * parsed and sorted by id. Throws on a file that is not valid, or not named for its id.
+ */
+function readNamed<T extends Named>({ schema, files, what }: ReadNamedParams<T>): T[] {
+  return Object.entries(files)
+    .map(([path, data]) => {
+      const definition = parseFile({ schema, path, data });
+      if (definition.id !== fileName(path)) {
+        throw new Error(
+          `${path} holds the ${what} "${definition.id}": a ${what}'s file is named for its id (${definition.id}.json).`,
+        );
+      }
+      return definition;
+    })
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
 /**
  * The content in `files`, checked: every file parses, and the types of enemy have one id and one
- * place each (`order`), sorted by it. Throws on the first file that is wrong, saying which and why.
+ * place each (`order`), sorted by it; props and levels are each in a file named for its id, and
+ * sorted by it. Throws on the first file that is wrong, saying which and why.
  */
-export function readContent({ enemies, player, drones, sounds }: ContentFiles): Content {
+export function readContent({
+  enemies,
+  player,
+  drones,
+  sounds,
+  props,
+  levels,
+}: ContentFiles): Content {
   const types = Object.entries(enemies)
     .map(([path, data]) => parseFile({ schema: enemyDefinitionSchema, path, data }))
     .sort((a, b) => a.order - b.order);
@@ -219,5 +348,7 @@ export function readContent({ enemies, player, drones, sounds }: ContentFiles): 
     player: parseFile({ schema: playerDefinitionSchema, path: 'player.json', data: player }),
     drones: parseFile({ schema: dronesDefinitionSchema, path: 'drones.json', data: drones }),
     sounds: parseFile({ schema: soundsDefinitionSchema, path: 'sounds.json', data: sounds }),
+    props: readNamed({ schema: propDefinitionSchema, files: props, what: 'prop' }),
+    levels: readNamed({ schema: levelDefinitionSchema, files: levels, what: 'level' }),
   };
 }

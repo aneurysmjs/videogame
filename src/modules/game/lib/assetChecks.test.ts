@@ -10,10 +10,27 @@ import { type Budgets, MB } from '@/modules/game/lib/budgets';
 
 const BUDGETS: Budgets = {
   content: 12 * MB,
-  bytes: { player: 3 * MB, enemy: 3 * MB },
-  triangles: { player: 20_000, enemy: 10_000 },
-  textureSide: { player: 2048, enemy: 1024 },
+  bytes: { player: 3 * MB, enemy: 3 * MB, prop: 0.4 * MB },
+  triangles: { player: 20_000, enemy: 10_000, prop: 2000 },
+  textureSide: { player: 2048, enemy: 1024, prop: 512 },
 };
+
+/** A prop with nothing wrong with it: no skin, no clips, open at the bottom. */
+const CRATE: ModelInspection = {
+  bytes: 0.3 * MB,
+  triangles: 1200,
+  vertices: 700,
+  openEdges: 4,
+  quantized: false,
+  textureSides: [512],
+  extensions: ['EXT_texture_webp', 'KHR_mesh_quantization'],
+  skinRoots: [],
+  bones: [],
+  clips: [],
+  unusedBytes: 0,
+};
+
+const AS_PROP: CheckModelParams = { kind: 'prop', clips: {}, budgets: BUDGETS };
 
 const ARMS = ['Arm', 'ForeArm', 'Hand'].flatMap((bone) => [
   `mixamorig:Right${bone}`,
@@ -161,5 +178,44 @@ describe('checkModel', () => {
     });
 
     expect(problems.map(({ level }) => level)).toEqual(['error', 'warning', 'note']);
+  });
+
+  it('asks a prop for no skin, arms or clips, and lets its mesh be open', () => {
+    expect(checkModel(CRATE, AS_PROP)).toEqual([]);
+  });
+
+  it('holds a prop to its own budgets, smaller than a character’s', () => {
+    const problems = checkModel(
+      { ...CRATE, bytes: 0.5 * MB, triangles: 2500, textureSides: [1024] },
+      AS_PROP,
+    );
+
+    expect(messages(problems, 'error')).toEqual([
+      'It is 0.50 MB, over the 0.40 MB budget.',
+      'It has 2500 triangles, over the 2000 budget: every copy is drawn, so remesh it lower in Meshy.',
+    ]);
+    expect(messages(problems, 'warning')).toEqual([
+      'A texture is 1024 px: over 512 px (shrinking resizes it).',
+    ]);
+  });
+
+  it('takes a hard-edged prop as welded, and one that shares no corner as not', () => {
+    // A box: each face keeps its own four corners, 24 for 12 triangles.
+    expect(checkModel({ ...CRATE, triangles: 12, vertices: 24 }, AS_PROP)).toEqual([]);
+    expect(
+      messages(checkModel({ ...CRATE, triangles: 12, vertices: 36 }, AS_PROP), 'warning'),
+    ).toEqual(['3.00 vertices a triangle: it was never welded (shrinking welds it).']);
+  });
+
+  it('stops a prop the game cannot decode, and notes one that is rigged', () => {
+    const problems = checkModel(
+      { ...CRATE, extensions: ['KHR_draco_mesh_compression'], skinRoots: [['Hips']] },
+      AS_PROP,
+    );
+
+    expect(problems.map(({ level }) => level)).toEqual(['error', 'note']);
+    expect(messages(problems, 'note')).toEqual([
+      'It is rigged or has clips: a prop is drawn still, as it stands at rest.',
+    ]);
   });
 });

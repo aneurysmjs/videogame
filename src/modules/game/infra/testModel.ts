@@ -1,8 +1,10 @@
 /**
  * Small .glb files made by hand for the asset tests: a rigged tetrahedron, closed or not, welded
- * or not, quantized or not, with a clip and data nothing uses as asked. Node only (gltf-transform).
+ * or not, quantized or not, with a clip and data nothing uses as asked; and a prop, a box with a
+ * texture. Node only (gltf-transform, sharp).
  */
-import { Document } from '@gltf-transform/core';
+import { Document, type TypedArray } from '@gltf-transform/core';
+import sharp from 'sharp';
 import { GLB } from '@/modules/game/infra/assetFacts';
 
 export interface TestModelParams {
@@ -113,6 +115,62 @@ export async function testModel({
       .setArray(new Float32Array(unused / 4))
       .setBuffer(buffer);
   }
+
+  return GLB.writeBinary(document);
+}
+
+export interface TestPropParams {
+  /** Its texture's side, in pixels: a PNG, one colour; 0 for none. */
+  textureSide?: number;
+}
+
+/** A prop: a box a metre wide, half as deep and two high, standing on the floor, textured. */
+export async function testProp({ textureSide = 64 }: TestPropParams = {}): Promise<Uint8Array> {
+  const document = new Document();
+  const buffer = document.createBuffer();
+  const [x, y, z] = [0.5, 2, 0.25];
+  const points = [
+    [-x, 0, -z],
+    [x, 0, -z],
+    [x, y, -z],
+    [-x, y, -z],
+    [-x, 0, z],
+    [x, 0, z],
+    [x, y, z],
+    [-x, y, z],
+  ];
+  const faces = [
+    [0, 2, 1, 0, 3, 2],
+    [4, 5, 6, 4, 6, 7],
+    [0, 1, 5, 0, 5, 4],
+    [3, 7, 6, 3, 6, 2],
+    [0, 4, 7, 0, 7, 3],
+    [1, 2, 6, 1, 6, 5],
+  ].flat();
+  const accessor = (type: 'VEC3' | 'VEC2' | 'SCALAR', array: TypedArray) =>
+    document.createAccessor().setType(type).setArray(array).setBuffer(buffer);
+  const material = document.createMaterial('Crate').setBaseColorFactor([0.6, 0.5, 0.4, 1]);
+  if (textureSide > 0) {
+    const image = await sharp({
+      create: { width: textureSide, height: textureSide, channels: 3, background: '#a08060' },
+    })
+      .png()
+      .toBuffer();
+    material.setBaseColorTexture(
+      document.createTexture('Crate').setImage(new Uint8Array(image)).setMimeType('image/png'),
+    );
+  }
+  const primitive = document
+    .createPrimitive()
+    .setAttribute('POSITION', accessor('VEC3', new Float32Array(points.flat())))
+    .setAttribute(
+      'TEXCOORD_0',
+      accessor('VEC2', new Float32Array(points.flatMap(([px, py]) => [px + x, py / y]))),
+    )
+    .setIndices(accessor('SCALAR', new Uint16Array(faces)))
+    .setMaterial(material);
+  const mesh = document.createMesh('Crate').addPrimitive(primitive);
+  document.createScene().addChild(document.createNode('Crate').setMesh(mesh));
 
   return GLB.writeBinary(document);
 }

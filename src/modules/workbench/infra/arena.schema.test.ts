@@ -11,6 +11,7 @@ import {
 
 const FORM: ArenaForm = {
   type: 'enemyType1',
+  level: 'arena',
   count: 3,
   mode: 'fighting',
   untouchable: true,
@@ -51,8 +52,8 @@ describe('arenaSchema', () => {
   it('refuses a count, a speed or a mode the arena does not have', () => {
     for (const changed of [
       { count: 0 },
-      { count: 7 },
       { count: 2.5 },
+      { level: '' },
       { speed: 0.3 },
       { mode: 'sleeping' },
       { type: '' },

@@ -8,7 +8,8 @@ import {
   type Roster,
 } from '@/modules/game/lib/enemies';
 import { ANIMATION_PARTS, type EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
-import { COVER } from '@/modules/game/lib/level';
+import { type Box, COVER, type Level } from '@/modules/game/lib/level';
+import type { PropFit } from '@/modules/game/lib/propFit';
 import type { ShotStyle } from '@/modules/game/lib/shooting';
 import { HUM, hum, type LoopSounds, type NamedSounds } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
@@ -96,6 +97,45 @@ export interface SoundsDefinition {
   loops: LoopSounds;
 }
 
+/**
+ * A prop: `content/props/<id>.json`. A model drawn in a block's box in place of a coloured box (or
+ * as decor), fitted to it (`PropFit`). Only a look: what collides is the box.
+ */
+export interface PropDefinition {
+  /** Its file's name, and how a level's blocks name it. Never changes once shipped. */
+  id: string;
+  /** Its name, as the workbench shows it. */
+  label: string;
+  notes: string;
+  /** Its model: `assets/props/<model>.glb` (none: the block's coloured box is drawn). */
+  model: string;
+  /** How its model fits a box (`lib/propFit.ts`). */
+  fit: PropFit;
+}
+
+/** Something to look at that collides with nothing: a prop drawn in a box of its own. */
+export interface Decor extends Box {
+  prop: string;
+}
+
+/** Which types of enemy a level spawns: `'all'` there are, or these, by id. */
+export type LevelEnemies = 'all' | EnemyType[];
+
+/**
+ * A level: `content/levels/<id>.json`. What the rules play on (`Level`: the floor, the spawn, the
+ * blocks and the patrols), with its name, the types of enemy it spawns and its decor.
+ */
+export interface LevelDefinition extends Level {
+  /** Its file's name, and how the game asks for it. */
+  id: string;
+  /** Its name, as the workbench shows it. */
+  name: string;
+  notes: string;
+  enemyTypes: LevelEnemies;
+  /** Kept lower than a barricade (`contentProblems`), so nothing that looks like cover isn't. */
+  decor: Decor[];
+}
+
 /** All of it. */
 export interface Content {
   /** Every type of enemy, in `order`. */
@@ -103,6 +143,39 @@ export interface Content {
   player: PlayerDefinition;
   drones: DronesDefinition;
   sounds: SoundsDefinition;
+  /** Every prop, by id. */
+  props: readonly PropDefinition[];
+  /** Every level, by id. */
+  levels: readonly LevelDefinition[];
+}
+
+/** The level `id` in `content`. One that isn't there is a mistake, and says so. */
+export function levelOf(content: Content, id: string): LevelDefinition {
+  const level = content.levels.find((each) => each.id === id);
+  if (!level) {
+    throw new Error(
+      `No level "${id}" in content/levels/ (there are ${content.levels.map((each) => each.id).join(', ') || 'none'}).`,
+    );
+  }
+
+  return level;
+}
+
+/**
+ * The types of enemy `level` spawns, of `enemies`, in order: all of them, or those it names. A
+ * level that names none of them spawns as if it named them all: a type that went away never
+ * leaves a level with nobody in it.
+ */
+export function levelEnemies(
+  enemies: readonly EnemyDefinition[],
+  { enemyTypes }: Pick<LevelDefinition, 'enemyTypes'>,
+): readonly EnemyDefinition[] {
+  if (enemyTypes === 'all') {
+    return enemies;
+  }
+  const named = enemies.filter(({ id }) => enemyTypes.includes(id));
+
+  return named.length > 0 ? named : enemies;
 }
 
 /**
@@ -159,7 +232,9 @@ function filesNamed({ enemies, sounds }: Content): [string, string][] {
  * player (or nobody gets away), every weapon is held over a barricade (or "low enough to shoot
  * over" stops being true), an enemy's at its eye and within its shoulders (where the rules
  * check its line of fire), every weapon gripped before it is steadied and both short of its
- * muzzle, and the laser's hum never drowns an enemy firing.
+ * muzzle, and the laser's hum never drowns an enemy firing. Each level names only types of enemy
+ * and props there are, and its decor is lower than a barricade, so nothing that looks like cover
+ * lets shots through.
  */
 export function contentProblems(content: Content, library: readonly string[]): string[] {
   const problems: string[] = [];
@@ -217,6 +292,44 @@ export function contentProblems(content: Content, library: readonly string[]): s
     problems.push(
       `The player holds her weapon ${player.hold.height} m up, too low to shoot over a ${COVER.barricade.height} m barricade.`,
     );
+  }
+
+  return [...problems, ...levelProblems(content)];
+}
+
+/** What a level of `content` names that is not there, and decor that would look like cover. */
+function levelProblems({ levels, enemies, props }: Content): string[] {
+  const problems: string[] = [];
+  const types = enemies.map(({ id }) => id);
+  const known = props.map(({ id }) => id);
+
+  for (const { id, enemyTypes, blocks, decor } of levels) {
+    for (const type of enemyTypes === 'all' ? [] : enemyTypes) {
+      if (!types.includes(type)) {
+        problems.push(
+          `Level ${id} spawns "${type}", which is no type of enemy in content/enemies/.`,
+        );
+      }
+    }
+    for (const [index, { prop }] of blocks.entries()) {
+      if (prop !== undefined && !known.includes(prop)) {
+        problems.push(
+          `Level ${id}: block ${index} is drawn as "${prop}", which is no prop in content/props/.`,
+        );
+      }
+    }
+    for (const [index, { prop, max }] of decor.entries()) {
+      if (!known.includes(prop)) {
+        problems.push(
+          `Level ${id}: decor ${index} is "${prop}", which is no prop in content/props/.`,
+        );
+      }
+      if (max.y >= COVER.barricade.height) {
+        problems.push(
+          `Level ${id}: decor ${index} is ${max.y} m high, not lower than a barricade (${COVER.barricade.height} m): it would look like cover and let shots through.`,
+        );
+      }
+    }
   }
 
   return problems;

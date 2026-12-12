@@ -14,9 +14,14 @@ import type { ContentChange } from '@/modules/game/lib/contentDiff';
 
 /** Which file a changed definition goes back to. */
 export function changeAddress(change: ContentChange): ContentAddress {
-  return change.kind === 'enemies'
-    ? { kind: 'enemies', name: ENEMY_FILES[change.id] ?? change.id }
-    : { kind: change.kind, name: null };
+  switch (change.kind) {
+    case 'enemies':
+      return { kind: 'enemies', name: ENEMY_FILES[change.id] ?? change.id };
+    case 'levels':
+      return { kind: 'levels', name: change.id };
+    default:
+      return { kind: change.kind, name: null };
+  }
 }
 
 /** The file a change goes to, from `content/` (`enemies/soldier.json`), for people to read. */

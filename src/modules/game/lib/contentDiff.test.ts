@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultTuning } from '@/modules/game/lib/content';
 import { contentChanges, tunedContent } from '@/modules/game/lib/contentDiff';
-import { TEST_CONTENT } from '@/modules/game/lib/fixtures';
+import { TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
 import type { Tuning } from '@/modules/game/lib/tuning';
 
 const TUNING = defaultTuning(TEST_CONTENT);
@@ -66,5 +66,20 @@ describe('contentChanges', () => {
     };
 
     expect(contentChanges(TEST_CONTENT, tunedContent(TEST_CONTENT, tuning))).toEqual([]);
+  });
+
+  it('gives a level moved or drawn anew, after the rest: a new level is a new file', () => {
+    const moved = { ...TEST_LEVEL_DEFINITION, spawn: { x: 1, y: 0, z: 6 } };
+    const drawn = { ...TEST_LEVEL_DEFINITION, id: 'drawn', name: 'Drawn' };
+    const after = {
+      ...tunedContent(TEST_CONTENT, { ...TUNING, character: { ...TUNING.character, speed: 9 } }),
+      levels: [moved, drawn],
+    };
+
+    expect(contentChanges(TEST_CONTENT, after)).toEqual([
+      { kind: 'player', definition: after.player },
+      { kind: 'levels', id: TEST_LEVEL_DEFINITION.id, definition: moved },
+      { kind: 'levels', id: 'drawn', definition: drawn },
+    ]);
   });
 });

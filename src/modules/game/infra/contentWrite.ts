@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   dronesDefinitionSchema,
   enemyDefinitionSchema,
+  levelDefinitionSchema,
   playerDefinitionSchema,
   soundsDefinitionSchema,
 } from '@/modules/game/infra/content.schema';
@@ -17,13 +18,29 @@ import { stableJson } from '@/modules/game/lib/stableJson';
 /** Where content lives, from the project's root. */
 export const CONTENT_DIR = 'src/modules/game/content';
 
-/** Each kind of definition, the schema it must pass, and whether there are many (by name). */
-const KINDS: Record<string, { schema: z.ZodType; many: boolean }> = {
+/**
+ * A kind of definition: the schema it must pass, whether there are many (a file each, by name),
+ * and whether each file is named for the definition's `id` (a level's is; an enemy's is not).
+ */
+interface ContentKind {
+  schema: z.ZodType;
+  many: boolean;
+  namedById?: boolean;
+}
+
+/** Each kind of definition the dev server writes. */
+const KINDS: Record<string, ContentKind> = {
   enemies: { schema: enemyDefinitionSchema, many: true },
+  levels: { schema: levelDefinitionSchema, many: true, namedById: true },
   player: { schema: playerDefinitionSchema, many: false },
   drones: { schema: dronesDefinitionSchema, many: false },
   sounds: { schema: soundsDefinitionSchema, many: false },
 };
+
+/** A definition's `id`, if it has one. */
+function idOf(data: unknown): unknown {
+  return typeof data === 'object' && data !== null && 'id' in data ? data.id : undefined;
+}
 
 /** A file's name: lowercase letters, digits and dashes, so it can't leave its folder. */
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
@@ -100,6 +117,13 @@ export function contentWrite({ address, body, current }: ContentWriteParams): Co
       ok: false,
       status: 400,
       error: `Not a valid definition for ${path}: \n${z.prettifyError(parsed.error)}`,
+    };
+  }
+  if (KINDS[address.kind].namedById && idOf(parsed.data) !== address.name) {
+    return {
+      ok: false,
+      status: 400,
+      error: `${path} holds the definition named for its id: "${String(idOf(parsed.data))}" is not "${address.name}".`,
     };
   }
 

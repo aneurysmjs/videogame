@@ -72,6 +72,12 @@ const NEEDS_DECODER: Record<string, string> = {
 /** Vertices a triangle, past which a mesh was clearly never welded (a welded one has about 0.5). */
 const UNWELDED = 1.5;
 
+/**
+ * The same for a prop, past which nothing is shared (3 is none). A hard-edged model keeps its own
+ * corners on every flat face, welded or not: a box has 24 for 12 triangles, 2 a triangle.
+ */
+const UNWELDED_PROP = 2.5;
+
 /** A clip that loops carrying the body more than this (`ClipFacts.travel`) gets a note. */
 const TRAVELS = 0.25;
 
@@ -85,6 +91,10 @@ function megabytes(bytes: number): string {
  * vertices quantized with no way back, over its budget. Warnings: no arms to hold a weapon with, no walk or no idle,
  * never welded, a texture over the budget (shrinking resizes it), data nothing uses (shrinking
  * drops it). Notes: a looping clip that travels (the game keeps it on the spot).
+ *
+ * A prop is drawn still, at rest, as many times as blocks name it (`engine/props.ts`): it needs
+ * no skin, arms or clips, and its mesh may be open (the laser does not cut props). A rig or a
+ * clip in it is only a note: the game draws it as it stands.
  */
 export function checkModel(
   model: ModelInspection,
@@ -101,6 +111,10 @@ export function checkModel(
         `It uses ${NEEDS_DECODER[extension]} (${extension}), which the game cannot decode: export it without.`,
       );
     }
+  }
+
+  if (kind === 'prop') {
+    return [...problems, ...propProblems(model, budgets)].sort(byLevel);
   }
 
   const [roots = []] = model.skinRoots;
@@ -179,8 +193,64 @@ export function checkModel(
     }
   }
 
-  const order: Record<ProblemLevel, number> = { error: 0, warning: 1, note: 2 };
-  return problems.sort((a, b) => order[a.level] - order[b.level]);
+  return problems.sort(byLevel);
+}
+
+const ORDER: Record<ProblemLevel, number> = { error: 0, warning: 1, note: 2 };
+
+/** Errors first, then warnings, then notes. */
+function byLevel(a: AssetProblem, b: AssetProblem): number {
+  return ORDER[a.level] - ORDER[b.level];
+}
+
+/** What is wrong with a prop, past what any model is checked for (its extensions). */
+function propProblems(model: ModelInspection, budgets: Budgets): AssetProblem[] {
+  const problems: AssetProblem[] = [];
+  const budget = {
+    bytes: budgets.bytes.prop,
+    triangles: budgets.triangles.prop,
+    side: budgets.textureSide.prop,
+  };
+
+  if (model.bytes > budget.bytes) {
+    problems.push({
+      level: 'error',
+      message: `It is ${megabytes(model.bytes)}, over the ${megabytes(budget.bytes)} budget.`,
+    });
+  }
+  if (model.triangles > budget.triangles) {
+    problems.push({
+      level: 'error',
+      message: `It has ${model.triangles} triangles, over the ${budget.triangles} budget: every copy is drawn, so remesh it lower in Meshy.`,
+    });
+  }
+  if (model.triangles > 0 && model.vertices / model.triangles > UNWELDED_PROP) {
+    problems.push({
+      level: 'warning',
+      message: `${(model.vertices / model.triangles).toFixed(2)} vertices a triangle: it was never welded (shrinking welds it).`,
+    });
+  }
+  const largest = Math.max(0, ...model.textureSides);
+  if (largest > budget.side) {
+    problems.push({
+      level: 'warning',
+      message: `A texture is ${largest} px: over ${budget.side} px (shrinking resizes it).`,
+    });
+  }
+  if (model.unusedBytes > 0) {
+    problems.push({
+      level: 'warning',
+      message: `${megabytes(model.unusedBytes)} of data that nothing in it uses (shrinking drops it).`,
+    });
+  }
+  if (model.skinRoots.length > 0 || model.clips.length > 0) {
+    problems.push({
+      level: 'note',
+      message: 'It is rigged or has clips: a prop is drawn still, as it stands at rest.',
+    });
+  }
+
+  return problems;
 }
 
 /** Whether any of `problems` stops the intake. */

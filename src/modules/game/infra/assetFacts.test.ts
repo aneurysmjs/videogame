@@ -53,6 +53,7 @@ describe('assetKind', () => {
     expect(assetKind('characters/player/animations/run.glb')).toBe('clip');
     expect(assetKind('sounds/enemy-shot.wav')).toBe('sound');
     expect(assetKind('sounds/voice.mp3')).toBe('sound');
+    expect(assetKind('props/stone-wall.glb')).toBe('prop');
   });
 
   it('skips what is not shipped', () => {

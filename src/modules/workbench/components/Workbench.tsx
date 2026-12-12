@@ -1,18 +1,19 @@
-import { BoxesIcon, PersonStandingIcon, SwordsIcon } from 'lucide-react';
+import { BoxesIcon, MapIcon, PersonStandingIcon, SwordsIcon } from 'lucide-react';
 import { type FC, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ContentActions, type SaveContent } from '@/modules/game/components/ContentActions';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
-import { characterFileSize } from '@/modules/game/infra/characterModels';
 import { CONTENT } from '@/modules/game/infra/content';
+import { modelFileSize } from '@/modules/game/infra/propModels';
 import type { Content } from '@/modules/game/lib/content';
 import { contentChanges } from '@/modules/game/lib/contentDiff';
 import { ArenaTab } from '@/modules/workbench/components/ArenaTab';
 import { AssetsTab } from '@/modules/workbench/components/AssetsTab';
 import { FitTab } from '@/modules/workbench/components/FitTab';
+import { type LevelPlay, LevelTab } from '@/modules/workbench/components/LevelTab';
 
-type Tab = 'assets' | 'fit' | 'arena';
+type Tab = 'assets' | 'fit' | 'level' | 'arena';
 
 interface WorkbenchProps {
   /** Writes what differs from the project's files into them: given only under `pnpm dev`. */
@@ -23,12 +24,13 @@ interface WorkbenchProps {
 
 /**
  * The workbench (`/workbench`): a quiet stage beside the game for bringing content in. Assets
- * lists every character file with its cost and what the checks say; Fit shows a character as the
- * game draws it, weapon in hand, and fits its definition with sliders; Arena runs the real game
- * in a small level with one type of enemy, slowed down or a step at a time.
+ * lists every model file with its cost and what the checks say; Fit shows a character as the
+ * game draws it, weapon in hand, and fits its definition with sliders; Level draws a level from
+ * above, checked as it is drawn; Arena runs the real game on a level with one type of enemy,
+ * slowed down or a step at a time ("Play here" opens it on the level being drawn).
  *
  * It works on its own copy of the definitions, starting from the project's files (not the
- * editor's draft): what Fit changes, Arena plays, and Export or Save to project takes to the
+ * editor's draft): what Fit and Level change, Arena plays, and Export or Save to project takes to the
  * files, as the editor's do. Only one tab is drawn at a time (the others are unmounted), so only
  * one WebGL context is alive; the files they load come from one store, each fetched once.
  */
@@ -39,7 +41,9 @@ export const Workbench: FC<WorkbenchProps> = ({ onSave, initialTab = 'assets' })
   const [content, setContent] = useState<Content>(CONTENT);
   const changes = useMemo(() => contentChanges(CONTENT, content), [content]);
   /** The page's files, shared by every tab: never disposed, each user lets go of what it holds. */
-  const [store] = useState(() => createAssetStore({ sizeOf: characterFileSize }));
+  const [store] = useState(() => createAssetStore({ sizeOf: modelFileSize }));
+  /** What "Play here" asked the arena for, the next time it opens. */
+  const [play, setPlay] = useState<LevelPlay | null>(null);
 
   return (
     <Tabs
@@ -59,6 +63,10 @@ export const Workbench: FC<WorkbenchProps> = ({ onSave, initialTab = 'assets' })
               <PersonStandingIcon />
               {t('workbench.tab.fit')}
             </TabsTrigger>
+            <TabsTrigger value="level">
+              <MapIcon />
+              {t('workbench.tab.level')}
+            </TabsTrigger>
             <TabsTrigger value="arena">
               <SwordsIcon />
               {t('workbench.tab.arena')}
@@ -73,8 +81,24 @@ export const Workbench: FC<WorkbenchProps> = ({ onSave, initialTab = 'assets' })
       <TabsContent value="fit" className="min-h-0">
         <FitTab content={content} onChange={setContent} store={store} />
       </TabsContent>
+      <TabsContent value="level" className="min-h-0">
+        <LevelTab
+          content={content}
+          onChange={setContent}
+          initialLevel={play?.level}
+          onPlay={(next) => {
+            setPlay(next);
+            setTab('arena');
+          }}
+        />
+      </TabsContent>
       <TabsContent value="arena" className="min-h-0">
-        <ArenaTab content={content} store={store} />
+        <ArenaTab
+          content={content}
+          store={store}
+          initialLevel={play?.level}
+          initialCount={play?.count}
+        />
       </TabsContent>
     </Tabs>
   );

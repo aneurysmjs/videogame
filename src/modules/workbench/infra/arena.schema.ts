@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import type { MessageKey } from '@/lib/i18n';
-import { ARENA } from '@/modules/game/lib/arena';
 import { ENEMY_MODES, type EnemyMode } from '@/modules/game/lib/enemies';
 import { ARENA_SPEEDS } from '@/modules/workbench/lib/arena';
 
@@ -25,6 +24,9 @@ const SPEED_MESSAGE: MessageKey = 'workbench.arena.speed_invalid';
  */
 export interface ArenaForm {
   type: string;
+  /** The id of the level played. */
+  level: string;
+  /** Patrols with an enemy on them: as many as the level has, at most (`arenaCount`). */
   count: number;
   mode: EnemyMode;
   untouchable: boolean;
@@ -44,7 +46,8 @@ export const seedSchema = z
 /** What the arena runs with: `ArenaForm`, checked, the seed a number. */
 export const arenaSchema = z.strictObject({
   type: z.string().min(1),
-  count: z.int().min(1).max(ARENA.most),
+  level: z.string().min(1),
+  count: z.int().min(1),
   mode: z.enum(ENEMY_MODES as [EnemyMode, ...EnemyMode[]]),
   untouchable: z.boolean(),
   drones: z.boolean(),

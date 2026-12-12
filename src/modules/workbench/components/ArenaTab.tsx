@@ -18,7 +18,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { type Control, Controller, useForm } from 'react-hook-form';
+import { type Control, Controller, useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
@@ -39,7 +39,7 @@ import { LoadingBar } from '@/modules/game/components/LoadingBar';
 import { PlayerHud } from '@/modules/game/components/PlayerHud';
 import type { Game } from '@/modules/game/engine/createGame';
 import type { AssetProgress, AssetStore } from '@/modules/game/infra/assetStore';
-import { ARENA, arenaLevel } from '@/modules/game/lib/arena';
+import { ARENA_LEVEL } from '@/modules/game/infra/content';
 import type { Content } from '@/modules/game/lib/content';
 import { type EnemyMode, ENEMY_MODES } from '@/modules/game/lib/enemies';
 import { type HudState, INITIAL_HUD, reportHealth } from '@/modules/game/lib/hud';
@@ -61,13 +61,30 @@ type ArenaControl = Control<ArenaForm, unknown, ArenaSettings>;
 /** What a game in the arena was started with: a new one is started when any of it changes. */
 interface Run {
   type: string;
+  level: string;
   count: number;
   seed: number;
   /** Bumped by Restart: the same settings, a new game. */
   session: number;
 }
 
-const COUNTS = Array.from({ length: ARENA.most }, (_, index) => index + 1);
+/** How many enemies it starts with, when nothing says otherwise. */
+const COUNT = 3;
+
+/** How many patrols the level `id` of `content` has: 0 for one it lacks. */
+function patrolsOf(content: Content, id: string): number {
+  return content.levels.find((level) => level.id === id)?.enemies.length ?? 0;
+}
+
+/** The level the arena opens on: `wanted`, else the arena's own, else the first there is. */
+function openingLevel(content: Content, wanted: string | undefined): string {
+  const has = (id: string | undefined) => content.levels.some((level) => level.id === id);
+
+  if (wanted !== undefined && has(wanted)) {
+    return wanted;
+  }
+  return has(ARENA_LEVEL) ? ARENA_LEVEL : (content.levels[0]?.id ?? '');
+}
 
 /** Another seed than `now`, from `MIN_SEED` to `MAX_SEED`. */
 function otherSeed(now: number): number {
@@ -88,10 +105,14 @@ function speedFraction(speed: number): string {
   return fractions[speed] ?? String(speed);
 }
 
-interface ArenaTabProps {
-  /** The definitions as the workbench has them: what the arena plays. */
+export interface ArenaTabProps {
+  /** The definitions as the workbench has them: what the arena plays, its levels included. */
   content: Content;
   store: AssetStore;
+  /** The level it opens on, by id (the level editor's Play here): the arena's own by default. */
+  initialLevel?: string;
+  /** How many of its patrols have an enemy on them at first: 3 by default. */
+  initialCount?: number;
 }
 
 /**
@@ -101,7 +122,12 @@ interface ArenaTabProps {
  * the speed change the game running. Paused, it goes a step at a time. A seed replays a fight:
  * the same seed, the same moves, the same game.
  */
-export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
+export const ArenaTab: FC<ArenaTabProps> = ({
+  content,
+  store,
+  initialLevel,
+  initialCount = COUNT,
+}) => {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Game | null>(null);
@@ -109,20 +135,26 @@ export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
   const [focused, setFocused] = useState(false);
   const [paused, setPaused] = useState(false);
 
-  const [initial] = useState<ArenaSettings>(() => ({
-    type: content.enemies[0]?.id ?? '',
-    count: 3,
-    mode: 'fighting',
-    untouchable: true,
-    drones: false,
-    speed: 1,
-    // Every arena starts on the same seed: what it rolls is the same each time it opens.
-    seed: MIN_SEED,
-  }));
+  const [initial] = useState<ArenaSettings>(() => {
+    const level = openingLevel(content, initialLevel);
+
+    return {
+      type: content.enemies[0]?.id ?? '',
+      level,
+      count: Math.max(1, Math.min(initialCount, patrolsOf(content, level))),
+      mode: 'fighting',
+      untouchable: true,
+      drones: false,
+      speed: 1,
+      // Every arena starts on the same seed: what it rolls is the same each time it opens.
+      seed: MIN_SEED,
+    };
+  });
   /** The latest valid settings: what a new game starts with, and what is applied as it runs. */
   const settings = useRef(initial);
   const [run, setRun] = useState<Run>({
     type: initial.type,
+    level: initial.level,
     count: initial.count,
     seed: initial.seed,
     session: 0,
@@ -157,6 +189,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
     onPlayerHealth(VITALS.maxHealth);
     setRun(({ session }) => ({
       type: next.type,
+      level: next.level,
       count: next.count,
       seed: next.seed,
       session: session + 1,
@@ -185,11 +218,17 @@ export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
     if (next.speed !== before.speed) {
       game?.setTimeScale(next.speed);
     }
-    const played = arenaContent(content, run.type);
+    const played = arenaContent(content, run);
     if (next.drones !== before.drones && played) {
       game?.setTuning(arenaTuning(played, next.drones));
     }
-    if (next.type !== run.type || next.count !== run.count) {
+    // Another level may have fewer patrols than the count: the count follows it down.
+    const most = patrolsOf(content, next.level);
+    if (next.level !== run.level && next.count > most && most > 0) {
+      setValue('count', most);
+      return;
+    }
+    if (next.type !== run.type || next.count !== run.count || next.level !== run.level) {
       restart(next);
     }
   });
@@ -205,14 +244,14 @@ export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
       createGame: typeof import('@/modules/game/engine/createGame').createGame,
       container: HTMLElement,
     ): Game | null => {
-      const played = arenaContent(content, run.type);
+      const played = arenaContent(content, run);
       if (!played) {
         return null;
       }
 
       const { mode, untouchable, drones, speed } = settings.current;
       const game = createGame(container, {
-        level: arenaLevel(run.count),
+        level: run.level,
         content: played,
         tuning: arenaTuning(played, drones),
         seed: run.seed,
@@ -281,6 +320,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
   };
 
   const typeLabel = content.enemies.find(({ id }) => id === run.type)?.label ?? run.type;
+  const levelName = content.levels.find(({ id }) => id === run.level)?.name ?? run.level;
 
   return (
     <div className="grid h-full min-h-0 grid-cols-1 md:grid-cols-[300px_1fr]">
@@ -289,6 +329,38 @@ export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
         className="flex min-h-0 flex-col gap-6 overflow-y-auto border-r p-4"
         onSubmit={handleSubmit(restart)}
       >
+        <Group title={t('workbench.arena.level')}>
+          <Controller
+            name="level"
+            control={control}
+            render={({ field }) => (
+              <Labelled label={t('workbench.arena.level')}>
+                {(labelId) => (
+                  <Select
+                    value={field.value}
+                    onValueChange={(next) => next && field.onChange(next)}
+                  >
+                    <SelectTrigger aria-labelledby={labelId} className="w-full">
+                      <SelectValue>
+                        {(value: string | null) =>
+                          content.levels.find(({ id }) => id === value)?.name ?? ''
+                        }
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {content.levels.map(({ id, name }) => (
+                        <SelectItem key={id} value={id}>
+                          {name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Labelled>
+            )}
+          />
+        </Group>
+
         <Group title={t('workbench.arena.enemies')}>
           <Controller
             name="type"
@@ -319,12 +391,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
               </Labelled>
             )}
           />
-          <Choice
-            name="count"
-            label={t('workbench.arena.count')}
-            control={control}
-            options={COUNTS.map((count) => [count, String(count)])}
-          />
+          <CountChoice content={content} control={control} />
           <Choice
             name="mode"
             label={t('workbench.arena.mode')}
@@ -431,7 +498,11 @@ export const ArenaTab: FC<ArenaTabProps> = ({ content, store }) => {
         <div
           ref={containerRef}
           role="application"
-          aria-label={t('workbench.arena.game', { number: run.count, type: typeLabel })}
+          aria-label={t('workbench.arena.game', {
+            level: levelName,
+            number: Math.min(run.count, patrolsOf(content, run.level)),
+            type: typeLabel,
+          })}
           tabIndex={0}
           className="absolute inset-0 cursor-crosshair touch-none outline-none select-none"
           onFocus={() => setFocused(true)}
@@ -560,6 +631,28 @@ const Choice: FC<ChoiceProps> = ({ name, label, control, options, description })
     )}
   />
 );
+
+interface CountChoiceProps {
+  content: Content;
+  control: ArenaControl;
+}
+
+/** How many enemies: one to as many as the level picked has patrols. */
+const CountChoice: FC<CountChoiceProps> = ({ content, control }) => {
+  const { t } = useTranslation();
+  const level = useWatch({ control, name: 'level' });
+  const counts = Array.from({ length: patrolsOf(content, level) }, (_, index) => index + 1);
+
+  return (
+    <Choice
+      name="count"
+      label={t('workbench.arena.count')}
+      control={control}
+      options={counts.map((count) => [count, String(count)])}
+      description={counts.length === 0 ? t('workbench.arena.no_patrols') : undefined}
+    />
+  );
+};
 
 interface ToggleProps {
   name: 'untouchable' | 'drones';

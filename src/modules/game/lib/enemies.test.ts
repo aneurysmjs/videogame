@@ -69,7 +69,12 @@ interface BlockParams {
 }
 
 function block({ minX, minZ, maxX, maxZ }: BlockParams): Block {
-  return { min: { x: minX, y: 0, z: minZ }, max: { x: maxX, y: 3, z: maxZ }, color: '#000' };
+  return {
+    min: { x: minX, y: 0, z: minZ },
+    max: { x: maxX, y: 3, z: maxZ },
+    kind: 'block',
+    color: '#000',
+  };
 }
 
 /** A world with one enemy pacing 10 units along x (facing +x at the start). */

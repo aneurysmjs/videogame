@@ -17,9 +17,9 @@ vi.mock('@/modules/game/engine/modelPreview', () => ({
 
 const BUDGETS: Budgets = {
   content: 10 * MB,
-  bytes: { player: 3 * MB, enemy: 3 * MB },
-  triangles: { player: 20_000, enemy: 10_000 },
-  textureSide: { player: 2048, enemy: 2048 },
+  bytes: { player: 3 * MB, enemy: 3 * MB, prop: 0.5 * MB },
+  triangles: { player: 20_000, enemy: 10_000, prop: 5000 },
+  textureSide: { player: 2048, enemy: 2048, prop: 1024 },
 };
 
 const ARMS = ['Arm', 'ForeArm', 'Hand'].flatMap((bone) => [

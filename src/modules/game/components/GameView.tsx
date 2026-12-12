@@ -20,14 +20,13 @@ import { FinalScore, PlayerHud } from '@/modules/game/components/PlayerHud';
 import { StatsReadout } from '@/modules/game/components/StatsReadout';
 import type { Game } from '@/modules/game/engine/createGame';
 import { type AssetProgress, createAssetStore } from '@/modules/game/infra/assetStore';
-import { characterFileSize } from '@/modules/game/infra/characterModels';
-import { DEFAULT_TUNING } from '@/modules/game/infra/content';
+import { DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/content';
 import { saveChanges } from '@/modules/game/infra/contentSave';
 import { loadEditorWidth, saveEditorWidth } from '@/modules/game/infra/editorWidth.storage';
+import { modelFileSize } from '@/modules/game/infra/propModels';
 import { clearTuning, saveTuning } from '@/modules/game/infra/tuning.storage';
 import type { ContentChange } from '@/modules/game/lib/contentDiff';
 import { type HudState, INITIAL_HUD, reportHealth } from '@/modules/game/lib/hud';
-import { level } from '@/modules/game/lib/level';
 import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { VITALS } from '@/modules/game/lib/vitals';
@@ -47,6 +46,8 @@ const saveToProject = import.meta.env.DEV
   : undefined;
 
 interface GameViewProps {
+  /** The level to play, by its id (`content/levels/<id>.json`): the game's own by default. */
+  level?: string;
   /** The editor's settings as last saved: the game and the editor start from them. */
   savedTuning?: Tuning;
   /** The player may change the settings (the admin). Everyone else plays with `savedTuning`. */
@@ -60,7 +61,11 @@ interface GameViewProps {
  * The editor's sidebar sits beside the game, not over it, so the game area (and with it what
  * "the middle of the screen" means to the camera) is only what is left visible.
  */
-export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canEdit = false }) => {
+export const GameView: FC<GameViewProps> = ({
+  level = GAME_LEVEL,
+  savedTuning = DEFAULT_TUNING,
+  canEdit = false,
+}) => {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const playAgainRef = useRef<HTMLButtonElement>(null);
@@ -91,7 +96,7 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
    * The page's files, shared by the game and the editor's previews: each fetched once. Never
    * disposed: each user lets go of what it holds, so an idle store holds nothing.
    */
-  const [assets] = useState(() => createAssetStore({ sizeOf: characterFileSize }));
+  const [assets] = useState(() => createAssetStore({ sizeOf: modelFileSize }));
   const onPlayerHealth = useCallback(
     (health: number) => hud.set(reportHealth(hud.get(), health)),
     [hud],
@@ -153,7 +158,7 @@ export const GameView: FC<GameViewProps> = ({ savedTuning = DEFAULT_TUNING, canE
       game?.dispose();
       gameRef.current = null;
     };
-  }, [session, exited]);
+  }, [session, exited, level]);
 
   // The game stands still while the menu is open.
   useEffect(() => {

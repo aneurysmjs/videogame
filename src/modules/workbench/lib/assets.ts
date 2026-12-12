@@ -23,14 +23,20 @@ export interface EnemyUser {
   label: string;
 }
 
-/** Who is drawn with a character file. */
-export type AssetUser = PlayerUser | EnemyUser;
+/** A prop, by its definition's label: drawn with a file in `assets/props/`. */
+export interface PropUser {
+  kind: 'prop';
+  label: string;
+}
+
+/** Who is drawn with a model's file. */
+export type AssetUser = PlayerUser | EnemyUser | PropUser;
 
 /** One character file, as the Assets tab lists it. */
 export interface AssetRow {
   /** Under `assets/`: `characters/player/model.glb`. */
   path: string;
-  /** Its character's folder in `assets/characters/`: `player`. */
+  /** Its character's folder in `assets/characters/` (`player`), or a prop's name (`wall`). */
   folder: string;
   /** How it is named in the list: the folder, and the clip's file for a clip of its own. */
   name: string;
@@ -53,9 +59,11 @@ interface ModelUser {
   clips?: ClipMap;
 }
 
-/** The folder of a character file: `characters/<folder>/…`. */
+/** The folder of a character file (`characters/<folder>/…`), or a prop's name (`props/<name>.glb`). */
 function folderOf(path: string): string {
-  return path.split('/')[1] ?? path;
+  const prop = /^props\/([^/]+)\.glb$/.exec(path)?.[1];
+
+  return prop ?? path.split('/')[1] ?? path;
 }
 
 /** How a file is named in the list: `player`, or `player: death` for one of its clip files. */
@@ -77,6 +85,10 @@ export function assetRows(manifest: Manifest, { content, budgets }: AssetRowsPar
       user: { kind: 'enemy', label },
       model,
       clips,
+    })),
+    ...content.props.map(({ label, model }): ModelUser => ({
+      user: { kind: 'prop', label },
+      model,
     })),
   ];
 

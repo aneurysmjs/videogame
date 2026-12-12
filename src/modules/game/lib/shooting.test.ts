@@ -20,7 +20,9 @@ const HELD: Trigger = { held: true, pressed: false };
 const open: Level = { halfExtent: 30, spawn: { x: 0, y: 0, z: 0 }, blocks: [], enemies: [] };
 const walled: Level = {
   ...open,
-  blocks: [{ min: { x: -5, y: 0, z: -10 }, max: { x: 5, y: 5, z: -9 }, color: '#000' }],
+  blocks: [
+    { min: { x: -5, y: 0, z: -10 }, max: { x: 5, y: 5, z: -9 }, kind: 'block', color: '#000' },
+  ],
 };
 
 /** Level, at chest height, straight down -z. */
@@ -137,7 +139,14 @@ describe('projectiles', () => {
   it('cannot pass through a thin block, however fast', () => {
     const thin: Level = {
       ...open,
-      blocks: [{ min: { x: -5, y: 0, z: -3.02 }, max: { x: 5, y: 5, z: -3 }, color: '#000' }],
+      blocks: [
+        {
+          min: { x: -5, y: 0, z: -3.02 },
+          max: { x: 5, y: 5, z: -3 },
+          kind: 'block',
+          color: '#000',
+        },
+      ],
     };
     const fired = stepShooting(INITIAL_SHOOTING, {
       trigger: CLICK,
@@ -296,7 +305,9 @@ describe('targets', () => {
   it('a block in front of the target shields it', () => {
     const shielded: Level = {
       ...open,
-      blocks: [{ min: { x: -5, y: 0, z: -3 }, max: { x: 5, y: 5, z: -2.5 }, color: '#000' }],
+      blocks: [
+        { min: { x: -5, y: 0, z: -3 }, max: { x: 5, y: 5, z: -2.5 }, kind: 'block', color: '#000' },
+      ],
     };
     let state = stepShooting(INITIAL_SHOOTING, {
       trigger: CLICK,

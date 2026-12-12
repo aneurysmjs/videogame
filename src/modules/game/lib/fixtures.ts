@@ -1,6 +1,13 @@
-import type { Content, EnemyDefinition, PlayerDefinition } from '@/modules/game/lib/content';
+import type {
+  Content,
+  EnemyDefinition,
+  LevelDefinition,
+  PlayerDefinition,
+  PropDefinition,
+} from '@/modules/game/lib/content';
 import type { EnemyKind, EnemyTuning, Roster } from '@/modules/game/lib/enemies';
 import type { AnimationSound, EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
+import { at, block, cover, type Level, pillar } from '@/modules/game/lib/level';
 import type { NamedSounds } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import type { Hold } from '@/modules/game/lib/weapon';
@@ -167,6 +174,47 @@ export const TEST_BRUTE = testEnemy({
   hold: { side: 0.2, height: 1.2, forward: 0.05, length: 0.7 },
 });
 
+/**
+ * A small level that keeps every rule `validateLevel` checks: each kind of block, cover a short
+ * dash from everywhere, room round every block, two patrols clear of everything and of the spawn.
+ * The checks' tests break it one rule at a time.
+ */
+export const TEST_LEVEL: Level = {
+  halfExtent: 10,
+  spawn: at(0, 6),
+  blocks: [
+    pillar(-6, -6),
+    pillar(6, -6),
+    pillar(-6, 6),
+    pillar(6, 6),
+    pillar(6, 0),
+    cover('wall', { x: 0, z: -6, length: 4, along: 'x' }),
+    cover('wall', { x: -6, z: 0, length: 4, along: 'z' }),
+    cover('barricade', { x: 0, z: 2, length: 3, along: 'x' }),
+    block({ x: 2, z: -1.5, width: 1.5, depth: 1.5, height: 0.75, color: '#7bbf5a' }),
+  ],
+  enemies: [{ patrol: [at(-3, -3), at(3, -3)] }, { patrol: [at(-8.5, -3), at(-8.5, 3)] }],
+};
+
+/** The test level as a level file has it: spawning every type, with no decor. */
+export const TEST_LEVEL_DEFINITION: LevelDefinition = {
+  ...TEST_LEVEL,
+  id: 'test-level',
+  name: 'Test level',
+  notes: '',
+  enemyTypes: 'all',
+  decor: [],
+};
+
+/** A prop, stretched to its block's box. */
+export const TEST_PROP: PropDefinition = {
+  id: 'crate',
+  label: 'Crate',
+  notes: '',
+  model: 'crate',
+  fit: 'stretch',
+};
+
 /** Content for tests of the views and the game: the two types as they were, and the brute. */
 export const TEST_CONTENT: Content = {
   enemies: [
@@ -212,6 +260,8 @@ export const TEST_CONTENT: Content = {
     shot: { color: '#7df9ff', impactColor: '#d6fdff', width: 0.05, length: 0.7, impactSize: 0.18 },
   },
   sounds: { notes: '', named: TEST_SOUNDS, loops: { laserHum: { file: 'laser-hum.wav' } } },
+  props: [TEST_PROP],
+  levels: [TEST_LEVEL_DEFINITION],
 };
 
 /** Everyone who holds a weapon in the test content, by name: how they hold it, what it looks like. */

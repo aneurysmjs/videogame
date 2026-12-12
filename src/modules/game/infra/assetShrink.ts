@@ -11,8 +11,16 @@ import sharp from 'sharp';
 import { QUANTIZATION, type Quantization } from '../lib/quantization.ts';
 import { GLB } from './assetFacts.ts';
 
-/** A texture's longest side, at most, and how good its WebP is (of 100). */
+/**
+ * A texture's longest side, at most, and how good its WebP is (of 100): a character's. A prop's
+ * side is its budget's (`BUDGETS.textureSide.prop`), given to `shrinkModel`.
+ */
 export const TEXTURE = { side: 2048, quality: 88 } as const;
+
+export interface ShrinkModelParams {
+  /** A texture's longest side, at most, in pixels. */
+  textureSide?: number;
+}
 
 /** Vertices a triangle past which a mesh is welded: a welded one has about 0.5. */
 const UNWELDED = 1.5;
@@ -93,12 +101,18 @@ function vertexRatio(document: Document): number {
  * - quantize its mesh (16-bit points, smaller normals, UVs and weights), writing down how to put
  *   it back: the game does on load (`lib/quantization.ts`), so the hands it closes, the pose it
  *   works out and the cuts the laser makes are all in 32-bit metres as before;
- * - make its textures WebP, `TEXTURE.side` at most.
+ * - make its textures WebP, `textureSide` at most (`TEXTURE.side` unless told).
+ *
+ * A mesh that is not skinned (a prop) is quantized too: gltf-transform puts the way back in its
+ * node's place and scale, which three.js applies as it draws.
  *
  * Its clips all stay, so the editor's preview still plays them (the ones the game never plays
  * cost a few kB). The same file gives the same bytes; one already done is given back as it is.
  */
-export async function shrinkModel(input: Uint8Array): Promise<Shrunk> {
+export async function shrinkModel(
+  input: Uint8Array,
+  { textureSide = TEXTURE.side }: ShrinkModelParams = {},
+): Promise<Shrunk> {
   const document = await GLB.readBinary(input);
   document.setLogger(new Logger(Logger.Verbosity.WARN));
   const root = document.getRoot();
@@ -142,7 +156,7 @@ export async function shrinkModel(input: Uint8Array): Promise<Shrunk> {
 
   const heavy = root.listTextures().filter((texture) => {
     const side = Math.max(0, ...(texture.getSize() ?? []));
-    return texture.getMimeType() !== 'image/webp' || side > TEXTURE.side;
+    return texture.getMimeType() !== 'image/webp' || side > textureSide;
   });
   if (heavy.length > 0) {
     await document.transform(
@@ -150,10 +164,10 @@ export async function shrinkModel(input: Uint8Array): Promise<Shrunk> {
         encoder: sharp,
         targetFormat: 'webp',
         quality: TEXTURE.quality,
-        resize: [TEXTURE.side, TEXTURE.side],
+        resize: [textureSide, textureSide],
       }),
     );
-    steps.push(`made ${heavy.length} textures WebP, ${TEXTURE.side} px at most`);
+    steps.push(`made ${heavy.length} textures WebP, ${textureSide} px at most`);
   }
 
   if (steps.length === 0) {

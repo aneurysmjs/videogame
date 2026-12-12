@@ -1,0 +1,7 @@
+{
+  "id": "wall",
+  "label": "Wall",
+  "notes": "A worn concrete slab, made by scripts/make-wall.mts from an image Meshy.ai generated (worn-concrete.png): a box wearing the photo's front, straightened, with a normal map from its shading. One slab on each of the yard's walls; a longer wall gets one every 5.2 m, their chipped ends meeting like precast panels.",
+  "model": "wall",
+  "fit": "tile"
+}

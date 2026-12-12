@@ -11,7 +11,7 @@
 //   it back (the game does on load: lib/quantization.ts), textures WebP 2K at most. Its clips all
 //   stay.
 //
-// Then assets/manifest.json is brought up to date with every character file (refreshManifest):
+// Then assets/manifest.json is brought up to date with every model file, props too (refreshManifest):
 // a file's size, triangles and clips, keeping where it came from.
 //
 // Each file is rewritten where it is, and one already done is left alone: run it as often as you

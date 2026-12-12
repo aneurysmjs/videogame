@@ -1,0 +1,475 @@
+{
+  "id": "courtyard",
+  "name": "Courtyard",
+  "notes": "The second level, closer quarters than the yard, and runners only: quick and frail, at home where corners are never far. A square of walls round a plaza, a gate five wide in the middle of each side; in the plaza a pillar ringed by four barricades. Round the square a band twelve wide with its own cover: a pillar at each corner, a wall across each side, barricades to the north, and two walls and a barricade between the spawn and the south gate. Patrols: one circles the plaza; one runs along the north edge, and one down each side; one paces the south-west corner, beside the spawn.",
+  "halfExtent": 20,
+  "spawn": {
+    "x": 0,
+    "y": 0,
+    "z": 16
+  },
+  "enemyTypes": ["enemyType2"],
+  "blocks": [
+    {
+      "kind": "wall",
+      "min": {
+        "x": -8,
+        "y": 0,
+        "z": -8.4
+      },
+      "max": {
+        "x": -2.5,
+        "y": 2.6,
+        "z": -7.6
+      },
+      "color": "#8d939e"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": 2.5,
+        "y": 0,
+        "z": -8.4
+      },
+      "max": {
+        "x": 8,
+        "y": 2.6,
+        "z": -7.6
+      },
+      "color": "#8d939e"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": -8.4,
+        "y": 0,
+        "z": -8
+      },
+      "max": {
+        "x": -7.6,
+        "y": 2.6,
+        "z": -2.5
+      },
+      "color": "#8d939e"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": -8.4,
+        "y": 0,
+        "z": 2.5
+      },
+      "max": {
+        "x": -7.6,
+        "y": 2.6,
+        "z": 8
+      },
+      "color": "#8d939e"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": -8,
+        "y": 0,
+        "z": 7.6
+      },
+      "max": {
+        "x": -2.5,
+        "y": 2.6,
+        "z": 8.4
+      },
+      "color": "#8d939e"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": 2.5,
+        "y": 0,
+        "z": 7.6
+      },
+      "max": {
+        "x": 8,
+        "y": 2.6,
+        "z": 8.4
+      },
+      "color": "#8d939e"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": 7.6,
+        "y": 0,
+        "z": -8
+      },
+      "max": {
+        "x": 8.4,
+        "y": 2.6,
+        "z": -2.5
+      },
+      "color": "#8d939e"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": 7.6,
+        "y": 0,
+        "z": 2.5
+      },
+      "max": {
+        "x": 8.4,
+        "y": 2.6,
+        "z": 8
+      },
+      "color": "#8d939e"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": -1,
+        "y": 0,
+        "z": -1
+      },
+      "max": {
+        "x": 1,
+        "y": 3,
+        "z": 1
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "barricade",
+      "min": {
+        "x": -1.5,
+        "y": 0,
+        "z": -4.3
+      },
+      "max": {
+        "x": 1.5,
+        "y": 1,
+        "z": -3.7
+      },
+      "color": "#c8b68f"
+    },
+    {
+      "kind": "barricade",
+      "min": {
+        "x": -1.5,
+        "y": 0,
+        "z": 3.7
+      },
+      "max": {
+        "x": 1.5,
+        "y": 1,
+        "z": 4.3
+      },
+      "color": "#c8b68f"
+    },
+    {
+      "kind": "barricade",
+      "min": {
+        "x": -4.3,
+        "y": 0,
+        "z": -1.5
+      },
+      "max": {
+        "x": -3.7,
+        "y": 1,
+        "z": 1.5
+      },
+      "color": "#c8b68f"
+    },
+    {
+      "kind": "barricade",
+      "min": {
+        "x": 3.7,
+        "y": 0,
+        "z": -1.5
+      },
+      "max": {
+        "x": 4.3,
+        "y": 1,
+        "z": 1.5
+      },
+      "color": "#c8b68f"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": -15,
+        "y": 0,
+        "z": -15
+      },
+      "max": {
+        "x": -13,
+        "y": 3,
+        "z": -13
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": 13,
+        "y": 0,
+        "z": -15
+      },
+      "max": {
+        "x": 15,
+        "y": 3,
+        "z": -13
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": -15,
+        "y": 0,
+        "z": 13
+      },
+      "max": {
+        "x": -13,
+        "y": 3,
+        "z": 15
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": 13,
+        "y": 0,
+        "z": 13
+      },
+      "max": {
+        "x": 15,
+        "y": 3,
+        "z": 15
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": -2.5,
+        "y": 0,
+        "z": -14.4
+      },
+      "max": {
+        "x": 2.5,
+        "y": 2.6,
+        "z": -13.6
+      },
+      "color": "#8d939e"
+    },
+    {
+      "kind": "barricade",
+      "min": {
+        "x": -8.5,
+        "y": 0,
+        "z": -15.3
+      },
+      "max": {
+        "x": -5.5,
+        "y": 1,
+        "z": -14.7
+      },
+      "color": "#c8b68f"
+    },
+    {
+      "kind": "barricade",
+      "min": {
+        "x": 5.5,
+        "y": 0,
+        "z": -15.3
+      },
+      "max": {
+        "x": 8.5,
+        "y": 1,
+        "z": -14.7
+      },
+      "color": "#c8b68f"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": -14.4,
+        "y": 0,
+        "z": -2.5
+      },
+      "max": {
+        "x": -13.6,
+        "y": 2.6,
+        "z": 2.5
+      },
+      "color": "#8d939e"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": 13.6,
+        "y": 0,
+        "z": -2.5
+      },
+      "max": {
+        "x": 14.4,
+        "y": 2.6,
+        "z": 2.5
+      },
+      "color": "#8d939e"
+    },
+    {
+      "kind": "barricade",
+      "min": {
+        "x": -1.5,
+        "y": 0,
+        "z": 11.7
+      },
+      "max": {
+        "x": 1.5,
+        "y": 1,
+        "z": 12.3
+      },
+      "color": "#c8b68f"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": -9,
+        "y": 0,
+        "z": 12.6
+      },
+      "max": {
+        "x": -5,
+        "y": 2.6,
+        "z": 13.4
+      },
+      "color": "#8d939e"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": 5,
+        "y": 0,
+        "z": 12.6
+      },
+      "max": {
+        "x": 9,
+        "y": 2.6,
+        "z": 13.4
+      },
+      "color": "#8d939e"
+    },
+    {
+      "kind": "block",
+      "min": {
+        "x": -12.5,
+        "y": 0,
+        "z": 9
+      },
+      "max": {
+        "x": -10.5,
+        "y": 0.8,
+        "z": 11
+      },
+      "color": "#7bbf5a"
+    },
+    {
+      "kind": "block",
+      "min": {
+        "x": 10.5,
+        "y": 0,
+        "z": -11
+      },
+      "max": {
+        "x": 12.5,
+        "y": 0.8,
+        "z": -9
+      },
+      "color": "#7bbf5a"
+    }
+  ],
+  "enemies": [
+    {
+      "patrol": [
+        {
+          "x": -5,
+          "y": 0,
+          "z": -5
+        },
+        {
+          "x": 5,
+          "y": 0,
+          "z": -5
+        },
+        {
+          "x": 5,
+          "y": 0,
+          "z": 5
+        },
+        {
+          "x": -5,
+          "y": 0,
+          "z": 5
+        }
+      ]
+    },
+    {
+      "patrol": [
+        {
+          "x": -16,
+          "y": 0,
+          "z": -17.5
+        },
+        {
+          "x": 16,
+          "y": 0,
+          "z": -17.5
+        }
+      ]
+    },
+    {
+      "patrol": [
+        {
+          "x": -17.5,
+          "y": 0,
+          "z": -10
+        },
+        {
+          "x": -17.5,
+          "y": 0,
+          "z": 10
+        }
+      ]
+    },
+    {
+      "patrol": [
+        {
+          "x": 17.5,
+          "y": 0,
+          "z": 10
+        },
+        {
+          "x": 17.5,
+          "y": 0,
+          "z": -10
+        }
+      ]
+    },
+    {
+      "patrol": [
+        {
+          "x": -16,
+          "y": 0,
+          "z": 17.5
+        },
+        {
+          "x": -9,
+          "y": 0,
+          "z": 17.5
+        }
+      ]
+    }
+  ],
+  "decor": []
+}

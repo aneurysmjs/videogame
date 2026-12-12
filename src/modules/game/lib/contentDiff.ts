@@ -2,6 +2,7 @@ import type {
   Content,
   DronesDefinition,
   EnemyDefinition,
+  LevelDefinition,
   PlayerDefinition,
 } from '@/modules/game/lib/content';
 import type { EnemyType } from '@/modules/game/lib/enemies';
@@ -47,13 +48,21 @@ export interface DronesChange {
   definition: DronesDefinition;
 }
 
+/** A level, changed or new: its file is named for its id. */
+export interface LevelChange {
+  kind: 'levels';
+  id: string;
+  definition: LevelDefinition;
+}
+
 /** A definition that differs from the project's, as it is now. */
-export type ContentChange = EnemyChange | PlayerChange | DronesChange;
+export type ContentChange = EnemyChange | PlayerChange | DronesChange | LevelChange;
 
 /**
  * The definitions in `after` that differ from the same ones in `before` (the project's), in the
- * order the editor shows them: the player, the drones, then each type of enemy. A type `before`
- * does not have is left out: the editor only changes what exists.
+ * order the editor shows them: the player, the drones, each type of enemy, then each level. A
+ * type `before` does not have is left out: the editor only changes what exists. A level is not:
+ * the workbench's level editor draws new ones, and a new level is a new file.
  */
 export function contentChanges(before: Content, after: Content): ContentChange[] {
   const changes: ContentChange[] = [];
@@ -68,6 +77,12 @@ export function contentChanges(before: Content, after: Content): ContentChange[]
     const was = before.enemies.find((each) => each.id === definition.id);
     if (was && !sameData(was, definition)) {
       changes.push({ kind: 'enemies', id: definition.id, definition });
+    }
+  }
+  for (const definition of after.levels) {
+    const was = before.levels.find((each) => each.id === definition.id);
+    if (!was || !sameData(was, definition)) {
+      changes.push({ kind: 'levels', id: definition.id, definition });
     }
   }
 

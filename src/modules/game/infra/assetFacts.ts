@@ -26,7 +26,8 @@ export const ASSETS_DIR = 'src/modules/game/assets';
 
 /**
  * Which budgets a file comes under, from its path under `assets/` (with `/`, whatever the
- * system), the way the game finds it (`infra/characterModels.ts`, `infra/soundFiles.ts`);
+ * system), the way the game finds it (`infra/characterModels.ts`, `infra/propModels.ts`,
+ * `infra/soundFiles.ts`);
  * `null` for one that is not shipped, as a README.
  */
 export function assetKind(path: string): AssetKind | null {
@@ -38,6 +39,9 @@ export function assetKind(path: string): AssetKind | null {
   }
   if (/^characters\/[^/]+\/model\.glb$/.test(path)) {
     return 'enemy';
+  }
+  if (/^props\/[^/]+\.glb$/.test(path)) {
+    return 'prop';
   }
   if (/^sounds\/[^/]+\.(wav|mp3|ogg)$/.test(path)) {
     return 'sound';
@@ -253,15 +257,18 @@ export interface Provenance {
   licence: string | null;
 }
 
-/** Every character file under `dir` (`assets/`), by its path under it: what has an entry. */
-export function characterFiles(dir: string = ASSETS_DIR): string[] {
-  const characters = join(dir, 'characters');
-  return existsSync(characters)
-    ? filesUnder(characters)
-        .map((file) => relative(dir, file).split(sep).join('/'))
-        .filter((path) => path.endsWith('.glb'))
-        .sort()
-    : [];
+/** The folders under `assets/` whose models have entries: the characters' and the props'. */
+const MODEL_FOLDERS = ['characters', 'props'];
+
+/** Every model file under `dir` (`assets/`), by its path under it: what has an entry. */
+export function modelFiles(dir: string = ASSETS_DIR): string[] {
+  return MODEL_FOLDERS.flatMap((folder) => {
+    const under = join(dir, folder);
+    return existsSync(under) ? filesUnder(under) : [];
+  })
+    .map((file) => relative(dir, file).split(sep).join('/'))
+    .filter((path) => path.endsWith('.glb'))
+    .sort();
 }
 
 /** The manifest in `dir`, as it is on disk (unchecked: the tests check it), or none. */
@@ -362,7 +369,7 @@ export interface GivenEntry extends Provenance {
 export const UNKNOWN: Provenance = { source: 'unknown', licence: null };
 
 /**
- * The manifest for the character files in `dir` as they are now: each entry read again from its
+ * The manifest for the model files in `dir` as they are now: each entry read again from its
  * file, keeping its kind, source and licence (`given` first, for the files just added); entries
  * for files that are gone are dropped. Nothing is written.
  */
@@ -373,9 +380,9 @@ export async function manifestOfFiles(
   const before = readManifest(dir);
   const manifest: Manifest = {};
 
-  for (const path of characterFiles(dir)) {
+  for (const path of modelFiles(dir)) {
     const kind = given[path]?.kind ?? before[path]?.kind ?? assetKind(path);
-    if (kind !== 'player' && kind !== 'enemy' && kind !== 'clip') {
+    if (kind !== 'player' && kind !== 'enemy' && kind !== 'prop' && kind !== 'clip') {
       continue;
     }
     manifest[path] = await manifestEntryOf({

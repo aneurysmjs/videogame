@@ -192,7 +192,7 @@ barrel, no file) and makes the model hold it, and every shot leaves its muzzle:
 
 ## Fitting it: the workbench (`/workbench`)
 
-The admin's page for bringing a character in, beside the game (the header links to it). Three
+The admin's page for bringing a character in, beside the game (the header links to it). Four
 tabs, over one copy of the definitions that starts as the project's files; what differs is
 taken to them with **Export** (anywhere) or **Save to project** (under `pnpm dev`), as in the
 editor:
@@ -208,10 +208,16 @@ editor:
   part. With the weapon aimed, drag the red ball to see the arms reach for it. An enemy holds
   its weapon at its eye, so its hold has no height. Each slider has its own reset, and **Reset
   all** (at the top) puts the whole character back as the project's files have it.
-- **Arena**: the real game in a small level with one type of enemy: how many (1 to 6), fighting,
-  only patrolling or frozen, the player untouchable, drones or none, at full speed down to a
-  tenth, paused and stepped a sixtieth of a second at a time. The seed (1 to 999) is what the
-  game's chance is rolled from: with one type of enemy, it only changes when they make their
+- **Level**: a level from above, to draw: move and resize its blocks, add walls, pillars,
+  barricades and blocks, draw patrols, give a block a prop (`assets/props/README.md`). What a
+  level is held to (cover within reach everywhere, patrols clear of blocks, room between
+  blocks…) is checked as you draw, each problem marked where it is. **Play here** opens the
+  arena on it as drawn.
+- **Arena**: the real game on a level (`content/levels/arena.json` unless another is picked)
+  with one type of enemy: how many (1 to one on each of the level's patrols), fighting, only
+  patrolling or frozen, the player untouchable, drones or none, at full speed down to a tenth,
+  paused and stepped a sixtieth of a second at a time. The seed (1 to 999) is what the game's
+  chance is rolled from: with one type of enemy, it only changes when they make their
   now-and-then sounds.
 
 ## Tuning it (editor → Character section)
@@ -312,8 +318,9 @@ each file where it is:
 A file already done is left alone, so run it as often as you like. The file is replaced where it
 is: `pnpm asset:add` keeps the download as it came in `assets-raw/`.
 
-It ends by writing `assets/manifest.json` again from the files: each one's size, triangles,
-texture and clips, keeping where it came from. The game's loading bar counts on those sizes, and
+It ends by writing `assets/manifest.json` again from the files, the props' too (`props/`, which
+it does not shrink: `pnpm asset:add` does): each one's size, triangles, texture and clips,
+keeping where it came from. The game's loading bar counts on those sizes, and
 a test fails when the manifest no longer says what the files are: run `pnpm characters` after
 changing anything here by hand.
 

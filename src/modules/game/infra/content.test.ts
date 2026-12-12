@@ -11,6 +11,16 @@ import { tuningSchema } from '@/modules/game/infra/tuning.schema';
 import { contentProblems, defaultTuning } from '@/modules/game/lib/content';
 import { HOLD_FIELDS, WEAPON_FIELDS } from '@/modules/game/lib/weapon';
 
+/** Definitions as the files of a folder where each is named for its id: `levels/yard.json`. */
+function byId(folder: string, definitions: readonly Named[]): Record<string, unknown> {
+  return Object.fromEntries(definitions.map((each) => [`${folder}/${each.id}.json`, each]));
+}
+
+/** A definition with an id. */
+interface Named {
+  id: string;
+}
+
 /** The shipped files, as the registry finds them, with `changes` made. */
 function files(changes: Partial<ContentFiles> = {}): ContentFiles {
   return {
@@ -18,6 +28,8 @@ function files(changes: Partial<ContentFiles> = {}): ContentFiles {
     player,
     drones,
     sounds,
+    props: byId('props', CONTENT.props),
+    levels: byId('levels', CONTENT.levels),
     ...changes,
   };
 }
@@ -97,6 +109,33 @@ describe('readContent', () => {
     expect(() => readContent(files({ enemies: { 'colour.json': colour } }))).toThrow(/#rrggbb/);
     expect(() => readContent(files({ sounds: { ...sounds, named } }))).toThrow(
       /sounds\.json[\s\S]*jump/,
+    );
+  });
+
+  it('takes a level from a file named for its id, and refuses one named otherwise', () => {
+    const [level] = CONTENT.levels;
+    const other = { ...level, id: 'other', name: 'Another' };
+
+    expect(
+      readContent(files({ levels: { ...files().levels, 'levels/other.json': other } })).levels.map(
+        ({ id }) => id,
+      ),
+    ).toContain('other');
+    expect(() => readContent(files({ levels: { 'levels/misnamed.json': other } }))).toThrow(
+      /levels\/misnamed\.json holds the level "other"/,
+    );
+  });
+
+  it('refuses a level with a block of no kind, or of no size, or its spawn off the floor', () => {
+    const [level] = CONTENT.levels;
+    const [first] = level.blocks;
+    const at = (change: Record<string, unknown>) =>
+      files({ levels: { [`levels/${level.id}.json`]: { ...level, ...change } } });
+
+    expect(() => readContent(at({ blocks: [{ ...first, kind: 'tower' }] }))).toThrow(/kind/);
+    expect(() => readContent(at({ blocks: [{ ...first, max: first.min }] }))).toThrow(/max past/);
+    expect(() => readContent(at({ spawn: { x: level.halfExtent + 1, y: 0, z: 0 } }))).toThrow(
+      /spawn/,
     );
   });
 });

@@ -3,10 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import type { CreateGameParams, Game } from '@/modules/game/engine/createGame';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
-import { arenaLevel } from '@/modules/game/lib/arena';
-import { defaultTuning } from '@/modules/game/lib/content';
-import { TEST_CONTENT } from '@/modules/game/lib/fixtures';
-import { ArenaTab } from '@/modules/workbench/components/ArenaTab';
+import { type Content, defaultTuning, levelOf } from '@/modules/game/lib/content';
+import { TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
+import { at } from '@/modules/game/lib/level';
+import { ArenaTab, type ArenaTabProps } from '@/modules/workbench/components/ArenaTab';
 import { MAX_SEED, MIN_SEED } from '@/modules/workbench/infra/arena.schema';
 import { arenaContent } from '@/modules/workbench/lib/arena';
 
@@ -42,6 +42,25 @@ vi.mock('@/modules/game/engine/createGame', () => ({
 const STORE = createAssetStore();
 const [SOLDIER, RUNNER] = TEST_CONTENT.enemies;
 
+/** The test content with an arena of six patrols beside its level of two. */
+const CONTENT: Content = {
+  ...TEST_CONTENT,
+  levels: [
+    {
+      ...TEST_LEVEL_DEFINITION,
+      id: 'arena',
+      name: 'Arena',
+      enemies: Array.from({ length: 6 }, (_, index) => ({ patrol: [at(index - 3, -5)] })),
+    },
+    TEST_LEVEL_DEFINITION,
+  ],
+};
+
+/** How many patrols the level the game was started on has: its enemies. */
+function patrolsPlayed(params: CreateGameParams): number {
+  return params.content ? levelOf(params.content, params.level).enemies.length : 0;
+}
+
 /** The game running now. */
 function current() {
   const game = games.started.at(-1);
@@ -51,8 +70,8 @@ function current() {
   return game;
 }
 
-async function renderArena() {
-  render(<ArenaTab content={TEST_CONTENT} store={STORE} />);
+async function renderArena(props: Partial<ArenaTabProps> = {}) {
+  render(<ArenaTab content={CONTENT} store={STORE} {...props} />);
   await vi.waitFor(() => expect(games.started).toHaveLength(1));
   await screen.findByRole('button', { name: 'Pause' });
 }
@@ -62,11 +81,14 @@ describe('the Arena tab', () => {
     games.started = [];
   });
 
-  it('plays the real game in the small level, one type of enemy, the player untouchable', async () => {
+  it('plays the real game in the arena, one type of enemy, the player untouchable', async () => {
     await renderArena();
     const { params, handle } = current();
 
-    expect(params.level).toEqual(arenaLevel(3));
+    expect(params.level).toBe('arena');
+    // Three of its six patrols, and every enemy the one type, whatever the level spawns.
+    expect(patrolsPlayed(params)).toBe(3);
+    expect(params.content && levelOf(params.content, 'arena').enemyTypes).toBe('all');
     expect(params.content?.enemies.map(({ id }) => id)).toEqual([SOLDIER.id]);
     expect(params.enemyMode).toBe('fighting');
     expect(params.untouchable).toBe(true);
@@ -90,7 +112,7 @@ describe('the Arena tab', () => {
 
     expect(handle.setEnemyMode).toHaveBeenLastCalledWith('frozen');
     expect(handle.setTimeScale).toHaveBeenLastCalledWith(0.25);
-    const played = arenaContent(TEST_CONTENT, SOLDIER.id);
+    const played = arenaContent(CONTENT, { type: SOLDIER.id, level: 'arena', count: 3 });
     expect(handle.setTuning).toHaveBeenLastCalledWith(played && defaultTuning(played));
     expect(handle.setUntouchable).toHaveBeenLastCalledWith(false);
     // The same game throughout.
@@ -135,7 +157,7 @@ describe('the Arena tab', () => {
 
     await vi.waitFor(() => expect(games.started).toHaveLength(2));
     expect(first.handle.dispose).toHaveBeenCalled();
-    expect(current().params.level).toEqual(arenaLevel(5));
+    expect(patrolsPlayed(current().params)).toBe(5);
     expect(current().params.seed).toBe(first.params.seed);
 
     await user.click(screen.getByRole('combobox', { name: 'Type of enemy' }));
@@ -143,6 +165,30 @@ describe('the Arena tab', () => {
 
     await vi.waitFor(() => expect(games.started).toHaveLength(3));
     expect(current().params.content?.enemies.map(({ id }) => id)).toEqual([RUNNER.id]);
+  });
+
+  it('plays another level, as many enemies as it has patrols at most', async () => {
+    const user = userEvent.setup();
+    await renderArena();
+
+    await user.click(screen.getByRole('combobox', { name: 'Level' }));
+    await user.click(await screen.findByRole('option', { name: TEST_LEVEL_DEFINITION.name }));
+
+    await vi.waitFor(() => expect(current().params.level).toBe(TEST_LEVEL_DEFINITION.id));
+    // Its two patrols: the count of 3 follows it down, and only 1 and 2 are offered.
+    expect(patrolsPlayed(current().params)).toBe(2);
+    expect(screen.getByRole('button', { name: '2' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: '3' })).not.toBeInTheDocument();
+  });
+
+  it('opens on the level it is given (Play here), with as many enemies as asked', async () => {
+    await renderArena({ initialLevel: TEST_LEVEL_DEFINITION.id, initialCount: 2 });
+
+    expect(current().params.level).toBe(TEST_LEVEL_DEFINITION.id);
+    expect(patrolsPlayed(current().params)).toBe(2);
+    expect(screen.getByRole('application')).toHaveAccessibleName(
+      expect.stringMatching(/^Arena: Test level, 2 × Soldier\./),
+    );
   });
 
   it('replays a seed when asked, and refuses one that is not a whole number', async () => {

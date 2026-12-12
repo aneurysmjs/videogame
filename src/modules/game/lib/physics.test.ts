@@ -174,6 +174,7 @@ describe('stepPlayer', () => {
       ...emptyLevel,
       blocks: [{ min: { x: -5, y: 0, z: -5 }, max: { x: 0, y: 2, z: 5 } }].map((b) => ({
         ...b,
+        kind: 'block' as const,
         color: '#000',
       })),
     };
@@ -194,7 +195,9 @@ describe('stepPlayer', () => {
   it('is stopped by the side of a block', () => {
     const wall: Level = {
       ...emptyLevel,
-      blocks: [{ min: { x: 2, y: 0, z: -5 }, max: { x: 3, y: 3, z: 5 }, color: '#000' }],
+      blocks: [
+        { min: { x: 2, y: 0, z: -5 }, max: { x: 3, y: 3, z: 5 }, kind: 'block', color: '#000' },
+      ],
     };
     const after = run(createPlayerState({ x: 0, y: 0, z: 0 }), {
       input: { x: 1, z: 0, jump: false },
@@ -210,7 +213,9 @@ describe('stepPlayer', () => {
   it('slides along a wall when moving diagonally into it', () => {
     const wall: Level = {
       ...emptyLevel,
-      blocks: [{ min: { x: 2, y: 0, z: -50 }, max: { x: 3, y: 3, z: 50 }, color: '#000' }],
+      blocks: [
+        { min: { x: 2, y: 0, z: -50 }, max: { x: 3, y: 3, z: 50 }, kind: 'block', color: '#000' },
+      ],
     };
     const after = run(createPlayerState({ x: 0, y: 0, z: 0 }), {
       input: { x: 1, z: -1, jump: false },
@@ -225,7 +230,9 @@ describe('stepPlayer', () => {
   it('lands on top of a block and stays there', () => {
     const step: Level = {
       ...emptyLevel,
-      blocks: [{ min: { x: -2, y: 0, z: -2 }, max: { x: 2, y: 0.6, z: 2 }, color: '#000' }],
+      blocks: [
+        { min: { x: -2, y: 0, z: -2 }, max: { x: 2, y: 0.6, z: 2 }, kind: 'block', color: '#000' },
+      ],
     };
     const above: PlayerState = { ...createPlayerState({ x: 0, y: 2, z: 0 }), grounded: false };
     const after = run(above, { input: idle, level: step, steps: 120 });
@@ -237,7 +244,9 @@ describe('stepPlayer', () => {
   it('can jump up onto a step it walks into', () => {
     const step: Level = {
       ...emptyLevel,
-      blocks: [{ min: { x: 1, y: 0, z: -2 }, max: { x: 20, y: 1, z: 2 }, color: '#000' }],
+      blocks: [
+        { min: { x: 1, y: 0, z: -2 }, max: { x: 20, y: 1, z: 2 }, kind: 'block', color: '#000' },
+      ],
     };
     let state = stepPlayer(createPlayerState({ x: 0, y: 0, z: 0 }), {
       input: { x: 1, z: 0, jump: true },
@@ -254,7 +263,14 @@ describe('stepPlayer', () => {
   it('bumps its head on a ceiling', () => {
     const ceiling: Level = {
       ...emptyLevel,
-      blocks: [{ min: { x: -2, y: 2.2, z: -2 }, max: { x: 2, y: 2.7, z: 2 }, color: '#000' }],
+      blocks: [
+        {
+          min: { x: -2, y: 2.2, z: -2 },
+          max: { x: 2, y: 2.7, z: 2 },
+          kind: 'block',
+          color: '#000',
+        },
+      ],
     };
     let state = stepPlayer(createPlayerState({ x: 0, y: 0, z: 0 }), {
       input: { ...idle, jump: true },

@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { type Content, contentProblems, defaultTuning, rosterOf } from '@/modules/game/lib/content';
-import { TEST_BRUTE, TEST_CONTENT, TEST_TUNING } from '@/modules/game/lib/fixtures';
-import { COVER } from '@/modules/game/lib/level';
+import {
+  type Content,
+  contentProblems,
+  defaultTuning,
+  type LevelDefinition,
+  levelEnemies,
+  levelOf,
+  rosterOf,
+} from '@/modules/game/lib/content';
+import { TEST_BRUTE, TEST_CONTENT, TEST_PROP, TEST_TUNING } from '@/modules/game/lib/fixtures';
+import { at, COVER } from '@/modules/game/lib/level';
 
 /** Every file the test content names. */
 const LIBRARY = [
@@ -14,6 +22,11 @@ const LIBRARY = [
 function withFirst(changes: Partial<Content['enemies'][number]>): Content {
   const [first, ...rest] = TEST_CONTENT.enemies;
   return { ...TEST_CONTENT, enemies: [{ ...first, ...changes }, ...rest] };
+}
+
+/** The test content with its level changed. */
+function withLevel(changes: Partial<LevelDefinition>): Content {
+  return { ...TEST_CONTENT, levels: [{ ...TEST_CONTENT.levels[0], ...changes }] };
 }
 
 describe('defaultTuning', () => {
@@ -103,5 +116,57 @@ describe('contentProblems', () => {
     expect(contentProblems({ ...TEST_CONTENT, enemies: [] }, LIBRARY)).toEqual([
       expect.stringContaining('no type of enemy'),
     ]);
+  });
+
+  it('wants a level to name only types of enemy and props there are', () => {
+    const [level] = TEST_CONTENT.levels;
+    const [first, ...rest] = level.blocks;
+    const naming = withLevel({
+      enemyTypes: ['enemyType1', 'ghost'],
+      blocks: [{ ...first, prop: 'statue' }, ...rest],
+      decor: [{ prop: 'weeds', min: at(0, 0), max: { x: 1, y: 0.2, z: 1 } }],
+    });
+
+    expect(contentProblems(naming, LIBRARY)).toEqual([
+      expect.stringMatching(/spawns "ghost"/),
+      expect.stringMatching(/block 0 is drawn as "statue"/),
+      expect.stringMatching(/decor 0 is "weeds"/),
+    ]);
+  });
+
+  it('wants decor lower than a barricade, so nothing that looks like cover lets shots through', () => {
+    const low = { prop: TEST_PROP.id, min: at(0, 0), max: { x: 1, y: 0.9, z: 1 } };
+    const tall = { ...low, max: { ...low.max, y: COVER.barricade.height } };
+
+    expect(contentProblems(withLevel({ decor: [low] }), LIBRARY)).toEqual([]);
+    expect(contentProblems(withLevel({ decor: [low, tall] }), LIBRARY)).toEqual([
+      expect.stringMatching(/decor 1 is 1 m high, not lower than a barricade/),
+    ]);
+  });
+});
+
+describe('levelEnemies', () => {
+  it('is every type for a level that spawns them all, else those it names, in order', () => {
+    const level = TEST_CONTENT.levels[0];
+
+    expect(levelEnemies(TEST_CONTENT.enemies, level)).toBe(TEST_CONTENT.enemies);
+    expect(
+      levelEnemies(TEST_CONTENT.enemies, { enemyTypes: ['brute', 'enemyType1'] }).map(
+        ({ id }) => id,
+      ),
+    ).toEqual(['enemyType1', 'brute']);
+  });
+
+  it('is every type for a level whose types are all gone: never a level with nobody in it', () => {
+    expect(levelEnemies(TEST_CONTENT.enemies, { enemyTypes: ['ghost'] })).toBe(
+      TEST_CONTENT.enemies,
+    );
+  });
+});
+
+describe('levelOf', () => {
+  it('is the level by its id, and says which there are when it is not there', () => {
+    expect(levelOf(TEST_CONTENT, 'test-level')).toBe(TEST_CONTENT.levels[0]);
+    expect(() => levelOf(TEST_CONTENT, 'moon')).toThrow(/No level "moon".*there are test-level/);
   });
 });

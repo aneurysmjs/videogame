@@ -1,6 +1,9 @@
 /**
- * The level is data, shared by two consumers that must agree: the physics (which collides against
- * these boxes) and the renderer (which draws them). Neither owns a private copy.
+ * A level is data, shared by everything that must agree on it: the physics (which collides
+ * against these boxes), the enemies' grid and tactics, the camera and the renderer (which draws
+ * them). Levels are content (`content/levels/<id>.json`, `LevelDefinition`); this is their shape
+ * as the rules take it, and the helpers that build blocks by kind (tests build their levels with
+ * them, and the workbench's level editor adds blocks with `COVER`'s sizes).
  */
 
 export interface Vec3 {
@@ -15,8 +18,24 @@ export interface Box {
   max: Vec3;
 }
 
+/**
+ * What a block is, for the eye and for the checks (`validateLevel`): a **wall** hides whoever is
+ * behind it and has two ends to come round, a **pillar** hides one, a **barricade** is shot over,
+ * and a plain **block** is anything else (a step, a platform, a crate). The rules collide with
+ * every kind alike.
+ */
+export type BlockKind = 'wall' | 'pillar' | 'barricade' | 'block';
+
+export const BLOCK_KINDS: readonly BlockKind[] = ['wall', 'pillar', 'barricade', 'block'];
+
 export interface Block extends Box {
+  kind: BlockKind;
   color: string;
+  /**
+   * The prop drawn in its place (`content/props/<id>.json`), fitted to its box. Only the look:
+   * the box is what collides, hides and is walked round, with or without one.
+   */
+  prop?: string;
 }
 
 /** Where an enemy appears and the loop it walks: from the first point, round and back again. */
@@ -50,13 +69,24 @@ export interface BlockParams {
   height: number;
   color: string;
   baseY?: number;
+  kind?: BlockKind;
 }
 
 /** A block standing on the floor, from its footprint center, size and height. */
-export function block({ x, z, width, depth, height, color, baseY = 0 }: BlockParams): Block {
+export function block({
+  x,
+  z,
+  width,
+  depth,
+  height,
+  color,
+  baseY = 0,
+  kind = 'block',
+}: BlockParams): Block {
   return {
     min: { x: x - width / 2, y: baseY, z: z - depth / 2 },
     max: { x: x + width / 2, y: baseY + height, z: z + depth / 2 },
+    kind,
     color,
   };
 }
@@ -91,6 +121,7 @@ export function cover(kind: 'wall' | 'barricade', { x, z, length, along }: Cover
     depth: along === 'z' ? length : thickness,
     height,
     color,
+    kind,
   });
 }
 
@@ -98,87 +129,5 @@ export function cover(kind: 'wall' | 'barricade', { x, z, length, along }: Cover
 export function pillar(x: number, z: number): Block {
   const { height, thickness, color } = COVER.pillar;
 
-  return block({ x, z, width: thickness, depth: thickness, height, color });
+  return block({ x, z, width: thickness, depth: thickness, height, color, kind: 'pillar' });
 }
-
-export const level: Level = {
-  halfExtent: 30,
-  spawn: { x: 0, y: 0, z: 6 },
-  blocks: [
-    // A staircase: each step is one comfortable jump above the last.
-    block({ x: -6, z: -4, width: 3, depth: 3, height: 0.6, color: '#e8a33d' }),
-    block({ x: -9, z: -6, width: 3, depth: 3, height: 1.2, color: '#e07a3d' }),
-    block({ x: -12, z: -8, width: 3, depth: 3, height: 1.8, color: '#d9553d' }),
-    block({ x: -15, z: -11, width: 4, depth: 4, height: 2.4, color: '#c43d52' }),
-
-    // A wide platform and a pillar to walk around.
-    block({ x: 8, z: -6, width: 6, depth: 4, height: 1, color: '#4f9fd6' }),
-    block({ x: 14, z: 2, width: 2, depth: 2, height: 4, color: '#3d6fd9' }),
-
-    // Low crates scattered around the spawn.
-    block({ x: 3, z: 2, width: 1.5, depth: 1.5, height: 0.75, color: '#7bbf5a' }),
-    block({ x: -3, z: 5, width: 1.5, depth: 1.5, height: 0.75, color: '#7bbf5a' }),
-    block({ x: 5, z: 9, width: 2, depth: 1, height: 1.1, color: '#5aa46e' }),
-
-    // A floating ledge, reachable from the wide platform.
-    block({ x: 8, z: -12, width: 4, depth: 3, height: 0.5, color: '#9a6fd9', baseY: 1.6 }),
-
-    // Cover, about nine units apart all over the map, so wherever a fight happens there is
-    // something to get behind within the distance enemies fight from (`ENEMY.nearRange` to
-    // `farRange`). Row by row from the far side (-z); every other row is shifted half a step, so
-    // no long straight line of sight runs between them. `level.test.ts` checks that nowhere is
-    // far from something to hide behind, and that a walker still gets everywhere.
-    cover('wall', { x: -20, z: -23, length: 5, along: 'z' }),
-    cover('wall', { x: -10, z: -25, length: 5, along: 'x' }),
-    pillar(0, -25),
-    cover('wall', { x: 9, z: -23, length: 5, along: 'z' }),
-    cover('barricade', { x: 17, z: -24, length: 4, along: 'x' }),
-    pillar(25, -22),
-
-    cover('barricade', { x: -22, z: -16, length: 4, along: 'z' }),
-    pillar(-9.5, -14),
-    cover('wall', { x: -1, z: -12, length: 5, along: 'x' }),
-    cover('wall', { x: 17, z: -14, length: 5, along: 'z' }),
-    pillar(25, -13),
-
-    cover('wall', { x: -23, z: -5, length: 5, along: 'z' }),
-    pillar(-16, -2),
-    cover('wall', { x: -1, z: -3.5, length: 3.5, along: 'x' }),
-    pillar(15, -7),
-    cover('wall', { x: 22, z: -5, length: 5, along: 'x' }),
-
-    pillar(-19, 4),
-    cover('wall', { x: -9, z: 5, length: 5, along: 'z' }),
-    pillar(8, 3),
-    cover('wall', { x: 23, z: 4, length: 5, along: 'z' }),
-
-    cover('wall', { x: -21, z: 12, length: 5, along: 'x' }),
-    pillar(-15, 15),
-    cover('barricade', { x: -5, z: 12, length: 4, along: 'x' }),
-    pillar(2, 12.5),
-    cover('barricade', { x: 10, z: 9, length: 4, along: 'z' }),
-    cover('wall', { x: 19, z: 11, length: 5, along: 'z' }),
-
-    pillar(-25, 25),
-    cover('barricade', { x: -19, z: 21, length: 4, along: 'x' }),
-    cover('wall', { x: -10, z: 20, length: 5, along: 'z' }),
-    cover('wall', { x: -1, z: 20, length: 5, along: 'x' }),
-    cover('barricade', { x: 8, z: 19, length: 4, along: 'x' }),
-    pillar(15, 20),
-    cover('wall', { x: 24, z: 20, length: 5, along: 'x' }),
-  ],
-  // Patrols run over open floor: a test checks that no route crosses a block.
-  enemies: [
-    // Straight ahead of the spawn, pacing in front of the wide platform: it walks out from
-    // behind a wall, into view, in the first seconds.
-    { patrol: [at(-2, -7), at(3, -7)] },
-    // Circling the pillar.
-    { patrol: [at(11, -1), at(17, -1), at(17, 5), at(11, 5)] },
-    // Off to the left, past the staircase: side-on to the spawn, so it doesn't see you arrive.
-    { patrol: [at(-12, 0), at(-12, 12)] },
-    // Far back, behind the staircase.
-    { patrol: [at(2, -17), at(-9, -18), at(-4, -22)] },
-    // Behind the spawn, past the long crate.
-    { patrol: [at(12, 13), at(3, 15)] },
-  ],
-};

@@ -8,7 +8,8 @@ import { ModelPreview } from '@/modules/game/components/ModelPreview';
 import { MANIFEST } from '@/modules/game/infra/assetManifest';
 import type { Manifest } from '@/modules/game/infra/assetManifest.schema';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
-import { characterModel } from '@/modules/game/infra/characterModels';
+import { type CharacterModel, characterModel } from '@/modules/game/infra/characterModels';
+import { propModelUrl } from '@/modules/game/infra/propModels';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import type { AssetProblem, ProblemLevel } from '@/modules/game/lib/assetChecks';
 import { BUDGETS, type Budgets, MB } from '@/modules/game/lib/budgets';
@@ -43,6 +44,7 @@ function useMegabytes(): (bytes: number) => string {
 const KINDS: Record<AssetRow['entry']['kind'], MessageKey> = {
   player: 'workbench.assets.kind.player',
   enemy: 'workbench.assets.kind.enemy',
+  prop: 'workbench.assets.kind.prop',
   clip: 'workbench.assets.kind.clip',
 };
 
@@ -227,9 +229,18 @@ interface FileDetailProps {
   store: AssetStore;
 }
 
+/** What a row's preview shows: its character's model, or the prop alone. */
+function modelOf({ entry, folder }: AssetRow): CharacterModel | null {
+  if (entry.kind !== 'prop') {
+    return characterModel(folder);
+  }
+  const url = propModelUrl(folder);
+  return url === null ? null : { url, animations: {} };
+}
+
 /** A file picked: its character's model and clips, the file's facts, and every check. */
 const FileDetail: FC<FileDetailProps> = ({ row, store }) => {
-  const model = useMemo(() => characterModel(row.folder), [row.folder]);
+  const model = useMemo(() => modelOf(row), [row]);
   const { t, i18n } = useTranslation();
   const megabytes = useMegabytes();
   const { entry } = row;

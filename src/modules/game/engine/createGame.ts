@@ -26,12 +26,12 @@ import {
 } from '@/modules/game/infra/assetStore';
 import {
   type CharacterModel,
-  characterFileSize,
   characterModel,
   enemyModelsOf,
   type EnemyModels,
 } from '@/modules/game/infra/characterModels';
 import { CONTENT } from '@/modules/game/infra/content';
+import { modelFileSize, type PropModels, propModelsOf } from '@/modules/game/infra/propModels';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import {
   approachDistance,
@@ -46,7 +46,13 @@ import {
   stepOnce as askForStep,
   tick,
 } from '@/modules/game/lib/clock';
-import { type Content, defaultTuning, rosterOf } from '@/modules/game/lib/content';
+import {
+  type Content,
+  defaultTuning,
+  levelEnemies,
+  levelOf,
+  rosterOf,
+} from '@/modules/game/lib/content';
 import { applyControls } from '@/modules/game/lib/controls';
 import {
   createDrones,
@@ -100,7 +106,7 @@ import {
   switchLaser,
   traceStroke,
 } from '@/modules/game/lib/laser';
-import type { Level, Vec3 } from '@/modules/game/lib/level';
+import type { Vec3 } from '@/modules/game/lib/level';
 import { orbitOffset } from '@/modules/game/lib/orbit';
 import {
   createPlayerState,
@@ -206,7 +212,11 @@ function modelBytesLoaded(): number {
 }
 
 export interface CreateGameParams {
-  level: Level;
+  /**
+   * The level to play, by its id: one of `content.levels` (`content/levels/<id>.json`). Its
+   * blocks are what everything collides with, and its types of enemy the only ones that spawn.
+   */
+  level: string;
   events?: GameEvents;
   tuning?: Tuning;
   /**
@@ -220,6 +230,8 @@ export interface CreateGameParams {
    */
   playerModel?: CharacterModel | null;
   enemyModels?: Partial<EnemyModels>;
+  /** Each prop's model, by its id: a block whose prop has none is drawn as its box. */
+  propModels?: PropModels;
   seed?: number;
   /**
    * Where the models' files come from: the page's store, shared with the editor's preview, so
@@ -246,11 +258,12 @@ interface MeasureParams {
 
 /**
  * Start the game inside `container`: the canvas is appended to it, and keyboard and mouse input
- * are read from it. `level` is what is played, `content` what it is played with (the types of
- * enemy, the player, the drones, the sounds), `events` how the game reports to the page, and
+ * are read from it. `level` is the id of what is played, one of `content.levels`; `content`
+ * what it is played with (the types of enemy, the player, the drones, the sounds, the props), `events` how the game reports to the page, and
  * `tuning` how the character, drones and enemies behave at the start (the content's own by
  * default), `playerModel` what the player is drawn as (the capsule with `null`) and
- * `enemyModels` each type of enemy (a robot without one). `seed` is what the enemies' types are rolled from: random unless given, so each
+ * `enemyModels` each type of enemy (a robot without one), `propModels` each prop (its blocks'
+ * boxes without one). `seed` is what the enemies' types are rolled from: random unless given, so each
  * game has another line-up. Browser-only (WebGL). Throws if WebGL is
  * unavailable. Everything it creates is released by `dispose()`, which the React side must call
  * on unmount.
@@ -258,20 +271,24 @@ interface MeasureParams {
 export function createGame(
   container: HTMLElement,
   {
-    level,
+    level: levelId,
     content = CONTENT,
     events = {},
     tuning: initialTuning = defaultTuning(content),
     playerModel = characterModel(content.player.model),
     enemyModels = enemyModelsOf(content.enemies),
+    propModels = propModelsOf(content.props),
     seed = Math.floor(Math.random() * 2 ** 32),
     assets,
     enemyMode: initialMode = 'fighting',
     untouchable: initiallyUntouchable = false,
   }: CreateGameParams,
 ): Game {
+  const level = levelOf(content, levelId);
+  /** The types of enemy this level spawns: the roster is built from these alone. */
+  const spawning = levelEnemies(content.enemies, level);
   // The page's store, shared with the editor's preview; without one, a store of its own.
-  const store = assets ?? createAssetStore({ sizeOf: characterFileSize });
+  const store = assets ?? createAssetStore({ sizeOf: modelFileSize });
   const stopLoading = store.subscribe(() => events.onLoading?.(store.progress()));
   let tuning = initialTuning;
   let paused = false;
@@ -289,7 +306,9 @@ export function createGame(
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#9ccbea');
   scene.fog = new THREE.Fog('#9ccbea', 30, 70);
-  scene.add(createWorld(level));
+  // Its props are fetched through the store, and counted by the loading bar.
+  const world = createWorld(level, { props: content.props, models: propModels, store });
+  scene.add(world.root);
 
   const characterView = createCharacterView(playerModel, content.player, store);
   const character = characterView.root;
@@ -308,7 +327,7 @@ export function createGame(
     models: enemyModels,
     store,
   });
-  let enemyWorld = createEnemyWorld(level, rosterOf(content.enemies, tuning.enemies), seed);
+  let enemyWorld = createEnemyWorld(level, rosterOf(spawning, tuning.enemies), seed);
   // Only the types that can spawn are fetched.
   enemyView.want(spawningTypes(enemyWorld.roster));
   let enemies: Enemy[] = createEnemies(enemyWorld);
@@ -943,7 +962,7 @@ export function createGame(
     setTuning(next) {
       enemies = retuneEnemies(enemies, tuning.enemies, next.enemies);
       previousEnemies = retuneEnemies(previousEnemies, tuning.enemies, next.enemies);
-      enemyWorld = { ...enemyWorld, roster: rosterOf(content.enemies, next.enemies) };
+      enemyWorld = { ...enemyWorld, roster: rosterOf(spawning, next.enemies) };
       // A type given a share loads now, before the first of it spawns.
       enemyView.want(spawningTypes(enemyWorld.roster));
       drones = resizeDrones(drones, next.drones.count, droneOwner());
@@ -1001,6 +1020,7 @@ export function createGame(
       laserView.dispose();
       fragmentView.dispose();
       timer.dispose();
+      world.dispose();
 
       scene.traverse((object) => {
         if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {

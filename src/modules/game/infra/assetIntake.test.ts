@@ -1,9 +1,18 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ENEMIES_FOLDER, intakeDefinitions, PLAYER_FILE } from '@/modules/game/infra/assetIntake';
+import {
+  ENEMIES_FOLDER,
+  intakeDefinitions,
+  PLAYER_FILE,
+  PROPS_FOLDER,
+} from '@/modules/game/infra/assetIntake';
 import { CONTENT } from '@/modules/game/infra/content';
-import { enemyDefinitionSchema, playerDefinitionSchema } from '@/modules/game/infra/content.schema';
+import {
+  enemyDefinitionSchema,
+  playerDefinitionSchema,
+  propDefinitionSchema,
+} from '@/modules/game/infra/content.schema';
 
 const CONTENT_DIR = 'src/modules/game/content';
 
@@ -97,5 +106,34 @@ describe('intakeDefinitions', () => {
     expect(() =>
       intakeDefinitions({ id: 'brute', kind: 'enemy', clips: CLIPS, files: taken }),
     ).toThrow('already called "brute"');
+  });
+
+  it('makes a new prop, fitted as told, and gives a prop already there a new fit', () => {
+    const [made] = intakeDefinitions({
+      id: 'stone-wall',
+      kind: 'prop',
+      clips: {},
+      files: FILES,
+      fit: 'tile',
+    });
+
+    expect(made.path).toBe(`${PROPS_FOLDER}/stone-wall.json`);
+    expect(propDefinitionSchema.parse(JSON.parse(made.text))).toMatchObject({
+      id: 'stone-wall',
+      label: 'Stone wall',
+      model: 'stone-wall',
+      fit: 'tile',
+    });
+
+    const files = { ...FILES, [made.path]: made.text };
+    expect(intakeDefinitions({ id: 'stone-wall', kind: 'prop', clips: {}, files })).toEqual([]);
+    const [refitted] = intakeDefinitions({
+      id: 'stone-wall',
+      kind: 'prop',
+      clips: {},
+      files,
+      fit: 'stretch',
+    });
+    expect(refitted.text).toBe(made.text.replace('"tile"', '"stretch"'));
   });
 });

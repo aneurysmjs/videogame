@@ -1,7 +1,12 @@
-import { enemyDefinitionSchema, playerDefinitionSchema } from '@/modules/game/infra/content.schema';
+import {
+  enemyDefinitionSchema,
+  playerDefinitionSchema,
+  propDefinitionSchema,
+} from '@/modules/game/infra/content.schema';
 import type { ModelKind } from '@/modules/game/lib/budgets';
 import type { ClipMap } from '@/modules/game/lib/character';
-import type { EnemyDefinition, PlayerDefinition } from '@/modules/game/lib/content';
+import type { EnemyDefinition, PlayerDefinition, PropDefinition } from '@/modules/game/lib/content';
+import type { PropFit } from '@/modules/game/lib/propFit';
 import { stableJson } from '@/modules/game/lib/stableJson';
 
 /**
@@ -15,15 +20,20 @@ export const PLAYER_FILE = 'player.json';
 /** Where the types of enemy are, under `content/`. */
 export const ENEMIES_FOLDER = 'enemies';
 
+/** Where the props are, under `content/` (and their models, under `assets/`). */
+export const PROPS_FOLDER = 'props';
+
 /** A model's folder in `assets/characters/`, and a new type's file name: what may be a path. */
 export const ASSET_ID = /^[a-z0-9][a-z0-9-]*$/;
 
 export interface IntakeDefinitionsParams {
-  /** The model's folder in `assets/characters/`. */
+  /** The model's folder in `assets/characters/`, or a prop's name in `assets/props/`. */
   id: string;
   kind: ModelKind;
-  /** Which of its clips plays what. */
+  /** Which of its clips plays what (a prop plays none). */
   clips: ClipMap;
+  /** A prop's fit to its box (`lib/propFit.ts`): a new prop's, or the new one for a prop there. */
+  fit?: PropFit;
   /** The definitions as they are: path under `content/` → its text. */
   files: Readonly<Record<string, string>>;
 }
@@ -43,6 +53,8 @@ function labelOf(id: string): string {
 
 /**
  * The definitions to write for model `id`, each checked by its schema:
+ * - a prop's: a new prop in `props/<id>.json`, fitted as `fit` says (`stretch` unless told); a
+ *   prop already there takes the new `fit`, if one is given;
  * - a player's: `player.json` takes the model and its clips;
  * - an enemy's: every type whose `model` is `id` takes its clips; with none, a new type in
  *   `enemies/<id>.json`, the first type's definition with its own id, name, place, model and
@@ -55,6 +67,7 @@ export function intakeDefinitions({
   kind,
   clips,
   files,
+  fit,
 }: IntakeDefinitionsParams): DefinitionWrite[] {
   if (!ASSET_ID.test(id)) {
     throw new Error(`"${id}" is no folder name: lowercase letters, digits and dashes.`);
@@ -64,6 +77,24 @@ export function intakeDefinitions({
     const text = stableJson(value, like);
     return files[path] === text ? [] : [{ path, text }];
   };
+
+  if (kind === 'prop') {
+    const path = `${PROPS_FOLDER}/${id}.json`;
+    const current = files[path] === undefined ? null : (JSON.parse(files[path]) as PropDefinition);
+    const next = propDefinitionSchema.parse(
+      current
+        ? { ...current, fit: fit ?? current.fit }
+        : {
+            id,
+            label: labelOf(id),
+            notes:
+              'Brought in by pnpm asset:add: say here what it is, and which blocks it dresses.',
+            model: id,
+            fit: fit ?? 'stretch',
+          },
+    );
+    return write(path, next, current ?? undefined);
+  }
 
   if (kind === 'player') {
     const current = JSON.parse(files[PLAYER_FILE]) as PlayerDefinition;

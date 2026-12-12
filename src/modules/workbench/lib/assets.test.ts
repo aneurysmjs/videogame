@@ -13,9 +13,9 @@ import {
 
 const BUDGETS: Budgets = {
   content: 12 * MB,
-  bytes: { player: 3 * MB, enemy: 3 * MB },
-  triangles: { player: 20_000, enemy: 10_000 },
-  textureSide: { player: 2048, enemy: 2048 },
+  bytes: { player: 3 * MB, enemy: 3 * MB, prop: 0.5 * MB },
+  triangles: { player: 20_000, enemy: 10_000, prop: 5000 },
+  textureSide: { player: 2048, enemy: 2048, prop: 1024 },
 };
 
 const ARMS = ['Arm', 'ForeArm', 'Hand'].flatMap((bone) => [
@@ -136,6 +136,32 @@ describe('assetRows', () => {
     const [{ problems }] = assetRows(spoiled, { content: CONTENT, budgets: BUDGETS });
 
     expect(countProblems(problems)).toEqual({ errors: 2, warnings: 0, notes: 0 });
+  });
+
+  it('names a prop by its file, says which prop it is, and checks it as a prop', () => {
+    const crate: ManifestEntry = {
+      ...model('enemy', []),
+      kind: 'prop',
+      inspection: {
+        ...INSPECTION,
+        quantized: false,
+        skinRoots: [],
+        bones: [],
+        clips: [],
+        bytes: MB,
+        triangles: 4000,
+      },
+    };
+    const [prop] = assetRows({ 'props/crate.glb': crate }, { content: CONTENT, budgets: BUDGETS });
+
+    expect(prop).toMatchObject({
+      folder: 'crate',
+      name: 'crate',
+      usedBy: [{ kind: 'prop', label: 'Crate' }],
+    });
+    expect(prop.problems).toEqual([
+      { level: 'error', message: 'It is 1.00 MB, over the 0.50 MB budget.' },
+    ]);
   });
 });
 

@@ -31,6 +31,14 @@ describe('exporting and saving content', () => {
     );
   });
 
+  it('puts a level in the file named for its id', () => {
+    const [level] = CONTENT.levels;
+
+    expect(changeFile({ kind: 'levels', id: 'drawn', definition: { ...level, id: 'drawn' } })).toBe(
+      'levels/drawn.json',
+    );
+  });
+
   it('exports the definitions that changed, by file, and they read back as the tuned content', () => {
     const exported = JSON.parse(exportChanges(CHANGES)) as Record<string, unknown>;
 
@@ -51,6 +59,10 @@ describe('exporting and saving content', () => {
         player: exported['player.json'],
         drones: CONTENT.drones,
         sounds: CONTENT.sounds,
+        props: Object.fromEntries(CONTENT.props.map((prop) => [`props/${prop.id}.json`, prop])),
+        levels: Object.fromEntries(
+          CONTENT.levels.map((level) => [`levels/${level.id}.json`, level]),
+        ),
       }),
     ).toEqual(tunedContent(CONTENT, TUNING));
   });

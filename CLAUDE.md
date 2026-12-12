@@ -23,15 +23,18 @@ This project uses **pnpm** (pinned via `packageManager` in package.json).
   - single run (CI-style): `pnpm test:unit run`
   - single file: `pnpm test:unit run src/path/to/file.test.tsx`
   - by test name: `pnpm test:unit run -t "test name"`
-- `pnpm asset:add <download.glb> --as <id> --kind enemy|player` — bring a model from Meshy into
-  the game in one command (`scripts/add-asset.mts`): checks it, shrinks it, writes
+- `pnpm asset:add <download.glb> --as <id> --kind enemy|player|prop` — bring a model from Meshy
+  into the game in one command (`scripts/add-asset.mts`): checks it, shrinks it, writes
   `assets/characters/<id>/model.glb`, its manifest entry and its definition's `clips` (a new
-  type of enemy gets a definition). `--dry` writes nothing; see "The character's model".
+  type of enemy gets a definition). A prop (`--fit stretch|contain|tile`) goes to
+  `assets/props/<id>.glb` with a definition in `content/props/`. `--dry` writes nothing; see
+  "The character's model" and "Props".
 - `pnpm characters` — make the characters' files small enough to ship
-  (`scripts/pack-characters.mts`), and write `assets/manifest.json` again from them: run it
-  after adding an animation from Meshy, or changing a file in `assets/characters/` by hand (see
-  "The character's model"). A test fails while an animation's file still has a mesh in it, and
-  while the manifest no longer says what the files are.
+  (`scripts/pack-characters.mts`), and write `assets/manifest.json` again from them and the
+  props: run it after adding an animation from Meshy, or changing a file in
+  `assets/characters/` or `assets/props/` by hand (see "The character's model"). A test fails
+  while an animation's file still has a mesh in it, and while the manifest no longer says what
+  the files are.
 - `pnpm assets` — what each file in `src/modules/game/assets/` costs (size, triangles, texture
   size) against its budget (`scripts/report-assets.mts`, see Testing). Exits with 1 over budget.
 - `pnpm typecheck` — `tsc --noEmit`, then `tsc -p scripts` for the scripts (their own config:
@@ -202,12 +205,20 @@ src/modules/game/
     player.json #   the player: model folder, tuning defaults, hold, weapon, shot look
     drones.json #   the drones: tuning defaults, shot look
     sounds.json #   each named sound's recording, volume and pitch variation; the loops' files
+    levels/     #   a level a file (yard.json: the game's; courtyard.json; arena.json: the
+                #   workbench's), named for its id: floor, spawn, blocks, patrols, decor
+    props/      #   a prop a file: its model in assets/props/ and how it fits a box (wall.json)
   lib/          # pure game logic: no three.js, no DOM, no React — unit-tested
     content.ts  # the definitions' types (EnemyDefinition, Content…), rosterOf, defaultTuning,
                 #   contentProblems (what the schema can't see: sounds exist, numbers fit the rules)
-    level.ts    # the level as data (floor size, spawn, blocks, cover, enemy patrols)
-    arena.ts    # arenaLevel(count): the workbench's small level, 1 to 6 patrols (code until
-                #   levels are files; not test data, so not in fixtures.ts)
+    level.ts    # what a level is to the rules (Level, Block and its BlockKind, EnemySpawn), and
+                #   COVER: the sizes of a wall, a pillar and a barricade
+    levelChecks.ts # validateLevel(level): the rules every level is held to, as LevelProblems
+                #   (check, message, and the blocks, patrols and places it is about)
+    propFit.ts  # propPlacements: where a prop's model goes in a box (stretch, contain, tile)
+    photoBox.ts # a box that wears a photo: straighten (the face seen at an angle, made
+                #   straight), reliefOf and normalMap (height from its shading), the faces laid
+                #   out on one texture, boxMesh; photoBox does it all (scripts/make-wall.mts)
     clock.ts    # tick(): the fixed step as a pure function of frame time, time scale and
                 #   single steps (stepOnce); STEP, MAX_FRAME_TIME, TIME_SCALE
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state
@@ -245,7 +256,8 @@ src/modules/game/
     hash.ts     # chance(): a number in [0, 1) from a few integers, for pure "random" rolls
     contentDiff.ts # tunedContent (the definitions with the editor's tuning in them) and
                 #   contentChanges: the definitions that differ from the project's
-    stableJson.ts # a definition as its file's text: keys in the file's order, numbers tidied
+    stableJson.ts # a definition as its file's text: keys in the file's order, numbers tidied,
+                #   laid out as oxfmt lays it out (so a saved file passes `pnpm fmt:check`)
     fixtures.ts # TEST_TUNING: the numbers rule tests play with, frozen (see Testing)
     budgets.ts  # BUDGETS: what the game's files may cost; overBudget() names what goes over
     assetChecks.ts # checkModel: what makes a model one the game can use (errors, warnings,
@@ -258,7 +270,10 @@ src/modules/game/
                 #   run, back up, stand or jump, and how fast to play it; the jump's timing
   engine/       # three.js + DOM, no React
     createGame.ts  # renderer, scene, fixed-timestep loop, follow camera; returns { dispose }
-    world.ts       # draws a Level
+    world.ts       # createWorld: draws a level's floor and blocks, a block with a prop as its
+                   #   model once loaded (its box until then), decor; ready, dispose
+    props.ts       # propShape (a prop's model, its meshes merged), createPropMeshes
+                   #   (one InstancedMesh a part for every box sharing it), loadPropShape
     character.ts   # createCharacterView: the player's model (a .glb) and its walk/idle, or the
                    #   capsule stand-in; fitModel sizes and places a loaded model; createAnimator
                    #   plays its clips (on the player, or on each enemy's cloneBody)
@@ -289,13 +304,23 @@ src/modules/game/
                    #   Meshy.ai: model.glb (the rigged mesh, with or without clips) and
                    #   animations/<part>.glb (a clip a file, named for what it plays); README:
                    #   how to export
-    manifest.json  # every character file: kind, bytes, triangles, texture, clips, source,
-                   #   licence (written by `pnpm characters` and `pnpm asset:add`, never by hand)
+    props/         # a prop's model a file (<id>.glb), from `pnpm asset:add --kind prop`: wall.glb,
+                   #   made from a photo (scripts/make-wall.mts); README
+    manifest.json  # every character and prop file: kind, bytes, triangles, texture, clips,
+                   #   source, licence (written by `pnpm characters` and `pnpm asset:add`, never
+                   #   by hand)
   infra/
-    content.ts     # CONTENT: every file in content/, parsed (enemies by a glob); DEFAULT_TUNING
+    content.ts     # CONTENT: every file in content/, parsed (enemies, props and levels by a
+                   #   glob); DEFAULT_TUNING; GAME_LEVEL ('yard'), ARENA_LEVEL ('arena')
     content.schema.ts # zod schemas for each definition, built from the slider table; readContent
     characterModels.ts # characterModel(name), enemyModelsOf(definitions): find each character's
                    #   model.glb and its animations/ by its folder (a glob, so none is fine)
+    propModels.ts  # propModelsOf(props): each prop's assets/props/<model>.glb (a glob, so none
+                   #   is fine); modelFileSize, a character's or a prop's size from the manifest
+    photoBox.ts    # readRaster (a photo, with sharp), photoBoxModel (lib/photoBox.ts's box as a
+                   #   .glb): Node only, for scripts/make-wall.mts
+    levels.test.ts # every level file passes validateLevel; the yard as it was as code, and its
+                   #   fights replayed with and without props
     soundFiles.ts  # SOUND_FILES: every recording in assets/sounds/ by file name (a glob)
     tuning.schema.ts # zod schema for a Tuning, for the content's types of enemy; parseSavedTuning
     tuning.storage.ts # loadTuning / saveTuning / clearTuning: the editor's draft in localStorage
@@ -313,7 +338,7 @@ src/modules/game/
     assetManifest.ts # MANIFEST: assets/manifest.json, parsed (assetManifest.schema.ts: its zod
                    #   schema, on its own so a script can import the types)
     assetStore.ts  # createAssetStore: each file fetched once, held while used, with progress
-    testModel.ts   # testModel: small rigged .glb files made by hand, for the asset tests
+    testModel.ts   # testModel, testProp: small .glb files made by hand, for the asset tests
   components/   # React: GameView mounts the engine; PlayerHud (HealthBar, Scoreboard,
                 #   DamageFlash) and ControlsHint are HUD, StatsReadout the admin's; EditorSidebar + TuningPanel (+ ResizeHandle, its
                 #   draggable edge) are the editor, ModelPreview shows the model in it,
@@ -325,10 +350,14 @@ src/modules/game/
 src/modules/workbench/
   lib/          # pure: assets.ts (assetRows: each manifest file and its checks; firstDownload),
                 #   fit.ts (fitFields, fitValuesOf, fitDefinition: a definition to and from the
-                #   Fit tab's form), arena.ts (arenaContent: a roster of one; arenaTuning)
-  infra/        # fit.schema.ts (fitSchemaFor), arena.schema.ts (arenaSchema, the seed)
+                #   Fit tab's form), arena.ts (arenaContent: a roster of one on a level;
+                #   arenaTuning), levelEditor.ts (the Level tab's edits: moveBlock, resizeBlock,
+                #   addBlock, addPatrol…, snapped to SNAP; floorPointOf)
+  infra/        # fit.schema.ts (fitSchemaFor), arena.schema.ts (arenaSchema, the seed),
+                #   level.schema.ts (the Level tab's forms: LEVEL_FIELDS, blockFormSchema,
+                #   newLevelSchemaFor)
   components/   # WorkbenchPage (who may open it), Workbench (tabs, its own definitions,
-                #   one store), AssetsTab, FitTab + FitPreview, ArenaTab
+                #   one store), AssetsTab, FitTab + FitPreview, LevelTab + LevelMap, ArenaTab
 ```
 
 The editor's Save to project has one piece outside `src/`: `config/vite/contentSave.ts`, a Vite
@@ -357,18 +386,19 @@ plugin for the dev server only (see Editor).
     are drawn on the game's time (`elapsed`), the camera and the mouse on the real one (`real`),
     so looking round stays quick in slow motion. A step asked for while running is dropped.
 - **The level is shared data**: `world.ts` draws `level.blocks` and `physics.ts` collides against
-  the same boxes. Add a block once, in `level.ts`. Enemy patrols live there too, and
-  `level.test.ts` checks that no route crosses a block: move a block and that test says which
-  patrol it now blocks.
-- **The map is laid out for fights** (`COVER` and the rows of cover in `level.ts`): **walls**
-  (too tall to see or shoot over, two ends to come round), **pillars** (hide one) and
-  **barricades** (low enough to shoot over), about nine units apart in rows shifted against
-  each other, so no long line of sight runs through and something to get behind is near
-  wherever a fight happens. Enemies only take cover where there is some: thin the cover out and
-  they stand in the open again. `level.test.ts` checks that nowhere on the floor is further
-  from something to hide behind than `ENEMY.farRange`, that a walker gets everywhere from the
-  spawn, and that any two blocks either touch or leave a gap the enemies' grid has a cell in
-  (a gap the player squeezes through and they cannot is a way out of every fight).
+  the same boxes. A level is a file (see Levels): add a block once, there, or in the
+  workbench's Level tab. Enemy patrols live there too, and `validateLevel` says which patrol a
+  moved block now blocks.
+- **The map is laid out for fights** (`COVER` in `level.ts`, and the rows of cover in
+  `content/levels/yard.json`): **walls** (too tall to see or shoot over, two ends to come
+  round), **pillars** (hide one) and **barricades** (low enough to shoot over), about nine units
+  apart in rows shifted against each other, so no long line of sight runs through and something
+  to get behind is near wherever a fight happens. Enemies only take cover where there is some:
+  thin the cover out and they stand in the open again. `validateLevel` checks that nowhere on
+  the floor is further from something to hide behind than `ENEMY.farRange`, that a walker gets
+  everywhere from the spawn, and that any two blocks either touch or leave a gap the enemies'
+  grid has a cell in (a gap the player squeezes through and they cannot is a way out of every
+  fight).
 - **Movement has a little weight**: horizontal velocity accelerates toward what the keys ask for
   (`groundAcceleration`, full speed in ~0.1 s) and much more slowly in the air
   (`airAcceleration`), so a jump keeps its momentum. Hitting a wall zeroes the velocity into it.
@@ -414,7 +444,7 @@ plugin for the dev server only (see Editor).
   released on pointer cancel, lost capture and blur, so it can never stay held.
 - **Enemies** (`lib/enemies.ts`) have three moods, shown by the color of the light over their
   heads (a robot's eye, without the model):
-  - **patrol** (yellow): walk a loop of points from `level.ts`, stopping at each to look round
+  - **patrol** (yellow): walk a loop of points from the level's file, stopping at each to look round
     (`pause`, `glance`: the way they will go next, then to either side). They notice the player
     only in a cone in front (`fieldOfView`), within `sightRange`, with nothing in between, or
     very close by (`hearingRange`).
@@ -770,7 +800,7 @@ plugin for the dev server only (see Editor).
     alone. `infra/characterModels.test.ts` reads the files on disk and fails on an animation
     that still has a mesh or an image in it.
   - **A new model is one command** (`pnpm asset:add <download.glb> --as <id> --kind
-enemy|player`, `scripts/add-asset.mts`). It reads the download and says what is in it
+enemy|player|prop`, `scripts/add-asset.mts`; a prop: see Props). It reads the download and says what is in it
     (`inspectModel`), checks it (`checkModel`, `lib/assetChecks.ts`: an error stops, a warning
     is printed, a note says what the game will do about it), works out which clip plays what
     (`mapClips`; `--clip walk=Walking` overrides a guess), shrinks it, checks the result again
@@ -784,7 +814,7 @@ enemy|player`, `scripts/add-asset.mts`). It reads the download and says what is 
     after this one command, its fetch was the only one besides the player's, and opening its
     preview fetched nothing.
   - **The manifest** (`assets/manifest.json`, `infra/assetManifest.ts`): one entry a character
-    file, its kind, bytes, triangles, texture side and clips (read from the file), and where it
+    or prop file, its kind, bytes, triangles, texture side and clips (read from the file), and where it
     came from (`source`, `licence`: kept when the file is read again). The loading bar counts
     on its sizes. A model's entry also keeps its `inspection` (what `inspectModel` read: bones,
     clips and how far they travel, open edges, textures…), so the checks (`checkModel`, pure)
@@ -932,8 +962,9 @@ enemy|player`, `scripts/add-asset.mts`). It reads the download and says what is 
     (`lib/weapon.ts`): the definitions' schemas (`holdSchema`, `weaponSchema`) are built from
     the same rows, so a slider and a file cannot disagree.
 - **Content** (`content/`, `lib/content.ts`, `infra/content.ts`, `infra/content.schema.ts`): what
-  the game is made of, as JSON files: a type of enemy a file in `content/enemies/`, and
-  `player.json`, `drones.json`, `sounds.json`. A definition holds everything that makes the
+  the game is made of, as JSON files: a type of enemy a file in `content/enemies/`, a level a
+  file in `content/levels/`, a prop a file in `content/props/`, and `player.json`,
+  `drones.json`, `sounds.json`. A definition holds everything that makes the
   thing itself: its label, its `model` folder, its tuning defaults, its hold and weapon, the
   look of its shots, its stand-in's colours, its sounds, and `notes` (the reasoning a comment
   would carry). Five rules:
@@ -946,10 +977,11 @@ enemy|player`, `scripts/add-asset.mts`). It reads the download and says what is 
   - **Kinds are code, instances are data.** The code knows what an enemy, a named sound, a
     weapon is; the files say which there are. A new way of fighting is still code.
   - **One check, three users.** The schemas (`readContent`: every file parses, ids and orders
-    unique, sorted by `order`) and `contentProblems` (every sound named is a recording, chase
-    speed under the player's, holds over a barricade and at the eye, grip before support, the
-    laser's hum under an enemy's shot) are what the tests, and later the import script and the
-    editor, call. `infra/content.test.ts` runs them over the shipped files.
+    unique, sorted by `order`, a level or a prop named for its id) and `contentProblems` (every
+    sound named is a recording, chase speed under the player's, holds over a barricade and at
+    the eye, grip before support, the laser's hum under an enemy's shot, a level names only
+    types and props there are, decor under a barricade) are what the tests, the import script
+    and the editor call. `infra/content.test.ts` runs them over the shipped files.
   - **The editor writes what the game reads**: the same shape, the same schema, the same file
     (Export and Save to project, see Editor).
 
@@ -957,6 +989,75 @@ enemy|player`, `scripts/add-asset.mts`). It reads the download and says what is 
   `createGame(container, { level, content = CONTENT, … })` takes it, so a test page passes its
   own. **Done when it held**: copying `soldier.json` to `brute.json` with a new `id` and
   `order` put a third type in the editor and the game, with no other file changed.
+
+- **Levels** (`content/levels/<id>.json`, `LevelDefinition` in `lib/content.ts`,
+  `levelDefinitionSchema`): a level is a file named for its `id`, with a `name` and `notes`,
+  and what the rules play on (`Level`): `halfExtent` (the floor, from the middle to each edge),
+  `spawn`, `blocks` (`{ kind, min, max, color, prop? }`), `enemies` (`{ patrol: [points] }`: an
+  enemy on each, appearing at its first point); then `enemyTypes` (`"all"`, or the ids of the
+  types it spawns) and `decor` (`{ prop, min, max }`). Three ship: `yard` (the game's,
+  `GAME_LEVEL`: the level that was code, written out once and held to it by a test),
+  `courtyard` (a ring of walls round a plaza, runners only) and `arena` (the workbench's,
+  `ARENA_LEVEL`: the small level the workbench's arena was in code, six patrols all starting
+  in front of the spawn so a fight is watched from the start, with pillars added for the
+  hiding check).
+  - **Asked for by id**: `createGame(container, { level })` and `GameView`'s `level` (the yard
+    by default). `levelOf` finds it, or throws naming the levels there are. The roster is made
+    of the types it spawns (`levelEnemies`; one that names none there are spawns them all).
+  - **A block's `kind`** (`BlockKind`: wall, pillar, barricade, block) is what the checks take
+    it for: a wall and a pillar hide, a barricade is shot over, a block is anything else. Cover
+    takes `COVER`'s height and colour.
+  - **Every level passes `validateLevel`** (`lib/levelChecks.ts`; `infra/levels.test.ts` runs it
+    on every file). Six checks (`LevelCheck`), each tested on a level built to break it
+    (`levelChecks.test.ts`, from `TEST_LEVEL`): `patrol` (no leg runs into a block, no point off
+    the floor), `start` (enemies start clear of the player), `cover` (walls and pillars stand on
+    the floor and hide a body, barricades are low enough to shoot over), `hiding` (nowhere
+    further from something to hide behind than `ENEMY.farRange`, half the floor within 4, nine
+    places in ten within 7: `HIDING`), `reach` (the whole floor walkable from the spawn), `room`
+    (two blocks touch or leave a gap an enemy passes, and so does a block and the edge). Each
+    `LevelProblem` says which blocks, patrols and places it is about, by their place in the
+    file, so an editor marks it. Its messages are English, like the content checks'. It takes a
+    few milliseconds (6.6 ms on the yard).
+  - **A level that is a file is played as the code was**: `levels.test.ts` holds the yard to the
+    level as code (`YARD_AS_CODE`, frozen in the test) and replays a fight on both, and on the
+    yard with a prop on every block, step for step.
+- **Props** (`content/props/<id>.json`, `assets/props/<model>.glb`, `lib/propFit.ts`,
+  `engine/props.ts`; how to bring one in: `assets/props/README.md`): **a model is a skin on a
+  box**. A block that names a `prop` is drawn as its model fitted to the block's box; the box is
+  still what collides, hides, stops shots, the laser's beam and the camera. So a prop changes
+  no fight (a test replays one with and without), and the laser does not cut props (it cuts
+  enemies and pieces only).
+  - **Fitted three ways** (`PropFit`, `propPlacements`, pure, tested on boxes made by hand):
+    `stretch` (each axis to the box), `contain` (evenly, standing in the middle), `tile` (copies
+    of a segment along the long side, each about its own proportions). Each turns the model a
+    quarter when that lays its longer side along the box's; none leaves the box.
+  - **Drawn instanced** (`createWorld`, `engine/world.ts`): a prop's model is loaded once
+    (`loadPropShape`, from the store), its meshes merged into one part where they can be
+    (`propShape`), and every box sharing it is one copy of one `InstancedMesh` a part
+    (`createPropMeshes`): thirty walls, one draw call (a test counts them). Until the model is in, and without one or when it fails to load
+    (a warning), the block is drawn as its coloured box.
+  - **Decor** is a prop in no block (a level's `decor`): drawn, collided with by nothing, and
+    kept lower than a barricade (`contentProblems`), so nothing that looks like cover lets shots
+    through.
+  - **Brought in** with `pnpm asset:add <file> --as <id> --kind prop [--fit …]` (stretch unless
+    told): checked as a prop (`checkModel`: no rig, clips or closed mesh needed; size and
+    triangles against `BUDGETS`; a hard-edged mesh's split corners are not taken for one never
+    welded), shrunk with textures at 1,024 px, written to `assets/props/<id>.glb` with its
+    manifest entry and `content/props/<id>.json`. Then a block names it, in the file or the
+    workbench's Level tab.
+  - **The wall** (`wall`, fit `tile`, on the yard's 15 walls) is made from a photo, not Meshy:
+    `node scripts/make-wall.mts` takes a photo of a worn concrete slab
+    (`assets-raw/worn-concrete.png`, not in git), straightens the slab's front (its corners are
+    `FRONT`) into a colour, works out a normal map from its shading, and puts both on a box
+    (`lib/photoBox.ts`, pure and tested; `infra/photoBox.ts` reads the photo and writes the
+    .glb). The game draws 12 triangles and one material a copy; the file is 0.35 MB. One
+    segment is one slab, 5.2 m long: one on each of the yard's walls, one more every 5.2 m on
+    a longer one. Change it by the script's numbers, run it, and bring it in again
+    (`assets/props/README.md` has the two commands). It was first made in Blender, by a Python
+    script that gave the same file; nothing in it needed Blender, so it is TypeScript like
+    every script. **Done when it held**: the yard's walls
+    drawn as worn slabs, one a wall, the file fetched once, and the fights on the yard step for
+    step as before (`infra/levels.test.ts`).
 
 - **Tuning** (`lib/tuning.ts`): what the editor can change while the game runs, `CharacterTuning`
   (`lib/character.ts`; `stepPlayer` takes its `speed`), `DroneTuning` (`lib/drones.ts`) and
@@ -1021,11 +1122,12 @@ enemy|player`, `scripts/add-asset.mts`). It reads the download and says what is 
       `import.meta.env.DEV`), sends them all in one `POST /__content` to the dev server's
       `contentSave` plugin (`config/vite/contentSave.ts`, `apply: 'serve'`). Everything it
       decides is `contentWrites` (`infra/contentWrite.ts`, pure, tested): every definition
-      checked by its kind's schema, a path only inside `content/` (an enemy by its file's name,
-      lowercase letters, digits and dashes), all written or none. The text keeps the file's
-      key order and tidies a slider's float noise (`stableJson`), so moving one slider and
-      saving shows one changed number in one file in `git diff`, and a file saved unchanged
-      is written back byte for byte. Then the draft is cleared (`clearTuning`), and Vite
+      checked by its kind's schema, a path only inside `content/` (an enemy or a level by its
+      file's name, lowercase letters, digits and dashes; a level's `id` must be that name), all
+      written or none. The text keeps the file's key order, tidies a slider's float noise and
+      is laid out as oxfmt lays it out (`stableJson`), so moving one slider and saving shows
+      one changed number in one file in `git diff`, a file saved unchanged is written back
+      byte for byte, and a new one passes `pnpm fmt:check`. Then the draft is cleared (`clearTuning`), and Vite
       reloads the page on the changed file, with the new values as the project's.
     - The build has no trace of it: the plugin is not in it, and `scripts/check-build.mts`
       (run by `pnpm build`) fails if `/__content` is in any built file. The button's label is
@@ -1094,7 +1196,7 @@ enemy|player`, `scripts/add-asset.mts`). It reads the download and says what is 
 ## The workbench (`src/modules/workbench/`, `/workbench`)
 
 The admin's page for bringing content in, beside the game: a model from Meshy is checked,
-fitted and watched in a fight without a line of code. **For the admin only**, as the editor is
+fitted and watched in a fight, and a level drawn and played, without a line of code. **For the admin only**, as the editor is
 (`WorkbenchPage`: `isAdmin`; anyone else gets a line saying so, and a sign-in button when signed
 out); the header links to it for the admin. The route is `src/routes/workbench.tsx` (`ssr:
 false`). **Save to project only under `pnpm dev`**, as in the editor.
@@ -1126,10 +1228,31 @@ false`). **Save to project only under `pnpm dev`**, as in the editor.
   all**, beside the character picker (which stays in view while the sliders scroll), puts the
   whole character back as the project's files have it (`sameData`: disabled while nothing
   differs), by giving the workbench the project's definition and starting the form again.
-- **Arena** (`ArenaTab`, `lib/arena.ts`, `infra/arena.schema.ts`): the real `createGame` in
-  `arenaLevel(count)` (`modules/game/lib/arena.ts`), with `arenaContent(content, type)`
-  (a roster of one: every enemy is that type) and `arenaTuning` (drones off unless switched on).
-  The type, how many and the seed start a new game (the seed only when asked: Restart, Enter,
+- **Level** (`LevelTab`, `LevelMap`, `lib/levelEditor.ts`, `infra/level.schema.ts`): a level
+  of the workbench's definitions from above, as an SVG (`LevelMap`, `role="application"`):
+  drag a block to move it, its side handles to resize it, the spawn to move it, all snapped to
+  `SNAP` (half a metre) and kept on the floor; the arrow keys move what is picked (Shift: four
+  snaps), Delete removes it. Add a wall, pillar, barricade or block (at the middle); draw a
+  patrol (click the floor for each point, Enter finishes, Escape gives up); give a block a
+  kind, a prop (from `content.props`) or, a plain block, a height; resize the floor
+  (`resizeFloor` keeps the spawn on it). A drag is a draft, taken to the definitions on
+  release, so the checks run once a change, not once a pointer move. **Problems** are
+  `validateLevel` over the level as drawn (`useDeferredValue`), listed with their check, and
+  marked on the map: their blocks and patrols in red, their places as dots (each once); picking
+  one shows only its marks. **New level** asks for a file name (`newLevelSchemaFor`: not taken)
+  and a name. **Play here** opens the Arena on the level as drawn, an enemy on each patrol (the
+  workbench's definitions, unsaved, are what it plays). Saving and Export are the header's, as
+  for anything else: `contentChanges` lists a level drawn or changed (`levels/<id>.json`).
+  Every edit is a pure function of the level (`moveBlock`, `resizeBlock`, `addBlock`,
+  `restyleBlock`, `addPatrol`…), tested; the forms are react-hook-form over the schemas in
+  `infra/level.schema.ts`, held to `levelDefinitionSchema` at both ends of every row. It does
+  not edit `enemyTypes` or decor (the file does).
+- **Arena** (`ArenaTab`, `lib/arena.ts`, `infra/arena.schema.ts`): the real `createGame` on a
+  level of the workbench's definitions (`ARENA_LEVEL` unless another is picked, or the one
+  Play here gave), with `arenaContent(content, { type, level, count })` (a roster of one: every
+  enemy is that type, on the first `count` of the level's patrols, `arenaCount`) and
+  `arenaTuning` (drones off unless switched on). The level, the type, how many and the seed
+  start a new game (the seed only when asked: Restart, Enter,
   New); what the enemies do, the player untouchable, the drones and the speed (1, ½, ¼, ⅒) go
   to the game running through the handle. Pause, then One step (or Escape on the game). **The
   seed is short** (`MIN_SEED` to `MAX_SEED`, 1 to 999; every arena opens on 1, New picks
@@ -1140,6 +1263,11 @@ false`). **Save to project only under `pnpm dev`**, as in the editor.
 - **Done when it held**: in a browser, the player's hold was moved with a slider and the header
   said `player.json` differed; the runner was watched at a quarter speed walking up, winding up
   and firing, cut in two by the laser, and shot down, its fall stepped through a step at a time.
+  Levels: a pillar of the yard was dragged across the map, the header said `levels/yard.json`
+  differed and the problems it made were listed and marked; Play here opened the arena on it
+  as drawn. A new level was drawn (a wall, a pillar, a patrol), saved to the project through the
+  dev server's route (the file passed `oxfmt --check`, and the level tests refused it for its
+  problems, as they should), picked again and played.
 
 ## Styling & UI
 
@@ -1209,7 +1337,8 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
 - **Nor the shipped content.** Rule and view tests take `TEST_ROSTER` (the two types as the rules
   see them), `everyKind(tuning)` (every type tuned alike), `TEST_CONTENT` (definitions, with
   `TEST_BRUTE`, a third type made only of fixture data, to show a new type needs no table),
-  `TEST_HOLD`, `TEST_PLAYER_HOLD`, `TEST_SOUNDS` and `TEST_WIELDERS`. Tests of the editor, the
+  `TEST_HOLD`, `TEST_PLAYER_HOLD`, `TEST_SOUNDS`, `TEST_WIELDERS`, `TEST_LEVEL` (a small
+  level that passes every check, to break one at a time) and `TEST_PROP`. Tests of the editor, the
   schema and saved settings read the shipped definitions (`CONTENT`) and `DEFAULT_TUNING`, ids
   and labels included, rather than repeat them; they still pass with a third file in
   `content/enemies/`.
@@ -1218,7 +1347,8 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   reads the files on disk and fails on any budget gone over; `pnpm assets` prints the same
   report with every file's cost. A file over budget is shrunk (`pnpm characters`), or the budget
   is changed on purpose, in that file. A model may be 3.5 MB (the largest, shrunk and
-  quantized, is 2.88 MB); `assets/` is about 8 MB of 12.
+  quantized, is 2.88 MB); a prop 0.5 MB, 5,000 triangles and a 1,024 px texture; `assets/` is
+  about 8 MB of 12.
 
 ## Skills
 
@@ -1276,7 +1406,7 @@ interface methods too; not `src/components/ui/` (generated). Not enforced by a l
 - **Scripts are TypeScript**: `scripts/<name>.mts`, run with plain `node`, checked by
   `scripts/tsconfig.json` (full `strict`, `NodeNext`, erasable syntax only). They import project
   code by relative path with its `.ts` extension, never through `@/`. The `scripts` skill has the
-  rules.
+  rules. No exception: what could be done in Blender's Python (the wall) is done in Node.
 - Generated files (`src/routeTree.gen.ts`) are excluded from oxlint and oxfmt via `ignorePatterns`
   in `.oxlintrc.json` / `.oxfmtrc.json`.
 

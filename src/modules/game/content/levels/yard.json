@@ -1,0 +1,719 @@
+{
+  "id": "yard",
+  "name": "The yard",
+  "notes": "The game's first level, written from the code it was (lib/level.ts) by a one-off script. A staircase near the spawn, each step one comfortable jump above the last; a wide platform with a floating ledge over it; low crates round the spawn. Cover about nine units apart all over the map, so wherever a fight happens there is something to get behind within the distance enemies fight from. Row by row from the far side (-z), every other row shifted half a step, so no long straight line of sight runs between them. Patrols: one paces in front of the wide platform, walking out from behind a wall into view in the first seconds; one circles the pillar; one is off to the left past the staircase, side-on to the spawn; one is far back behind the staircase; one is behind the spawn, past the long crate.",
+  "halfExtent": 30,
+  "spawn": {
+    "x": 0,
+    "y": 0,
+    "z": 6
+  },
+  "enemyTypes": "all",
+  "blocks": [
+    {
+      "kind": "block",
+      "min": {
+        "x": -7.5,
+        "y": 0,
+        "z": -5.5
+      },
+      "max": {
+        "x": -4.5,
+        "y": 0.6,
+        "z": -2.5
+      },
+      "color": "#e8a33d"
+    },
+    {
+      "kind": "block",
+      "min": {
+        "x": -10.5,
+        "y": 0,
+        "z": -7.5
+      },
+      "max": {
+        "x": -7.5,
+        "y": 1.2,
+        "z": -4.5
+      },
+      "color": "#e07a3d"
+    },
+    {
+      "kind": "block",
+      "min": {
+        "x": -13.5,
+        "y": 0,
+        "z": -9.5
+      },
+      "max": {
+        "x": -10.5,
+        "y": 1.8,
+        "z": -6.5
+      },
+      "color": "#d9553d"
+    },
+    {
+      "kind": "block",
+      "min": {
+        "x": -17,
+        "y": 0,
+        "z": -13
+      },
+      "max": {
+        "x": -13,
+        "y": 2.4,
+        "z": -9
+      },
+      "color": "#c43d52"
+    },
+    {
+      "kind": "block",
+      "min": {
+        "x": 5,
+        "y": 0,
+        "z": -8
+      },
+      "max": {
+        "x": 11,
+        "y": 1,
+        "z": -4
+      },
+      "color": "#4f9fd6"
+    },
+    {
+      "kind": "block",
+      "min": {
+        "x": 13,
+        "y": 0,
+        "z": 1
+      },
+      "max": {
+        "x": 15,
+        "y": 4,
+        "z": 3
+      },
+      "color": "#3d6fd9"
+    },
+    {
+      "kind": "block",
+      "min": {
+        "x": 2.25,
+        "y": 0,
+        "z": 1.25
+      },
+      "max": {
+        "x": 3.75,
+        "y": 0.75,
+        "z": 2.75
+      },
+      "color": "#7bbf5a"
+    },
+    {
+      "kind": "block",
+      "min": {
+        "x": -3.75,
+        "y": 0,
+        "z": 4.25
+      },
+      "max": {
+        "x": -2.25,
+        "y": 0.75,
+        "z": 5.75
+      },
+      "color": "#7bbf5a"
+    },
+    {
+      "kind": "block",
+      "min": {
+        "x": 4,
+        "y": 0,
+        "z": 8.5
+      },
+      "max": {
+        "x": 6,
+        "y": 1.1,
+        "z": 9.5
+      },
+      "color": "#5aa46e"
+    },
+    {
+      "kind": "block",
+      "min": {
+        "x": 6,
+        "y": 1.6,
+        "z": -13.5
+      },
+      "max": {
+        "x": 10,
+        "y": 2.1,
+        "z": -10.5
+      },
+      "color": "#9a6fd9"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": -20.4,
+        "y": 0,
+        "z": -25.5
+      },
+      "max": {
+        "x": -19.6,
+        "y": 2.6,
+        "z": -20.5
+      },
+      "color": "#8d939e",
+      "prop": "wall"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": -12.5,
+        "y": 0,
+        "z": -25.4
+      },
+      "max": {
+        "x": -7.5,
+        "y": 2.6,
+        "z": -24.6
+      },
+      "color": "#8d939e",
+      "prop": "wall"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": -1,
+        "y": 0,
+        "z": -26
+      },
+      "max": {
+        "x": 1,
+        "y": 3,
+        "z": -24
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": 8.6,
+        "y": 0,
+        "z": -25.5
+      },
+      "max": {
+        "x": 9.4,
+        "y": 2.6,
+        "z": -20.5
+      },
+      "color": "#8d939e",
+      "prop": "wall"
+    },
+    {
+      "kind": "barricade",
+      "min": {
+        "x": 15,
+        "y": 0,
+        "z": -24.3
+      },
+      "max": {
+        "x": 19,
+        "y": 1,
+        "z": -23.7
+      },
+      "color": "#c8b68f"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": 24,
+        "y": 0,
+        "z": -23
+      },
+      "max": {
+        "x": 26,
+        "y": 3,
+        "z": -21
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "barricade",
+      "min": {
+        "x": -22.3,
+        "y": 0,
+        "z": -18
+      },
+      "max": {
+        "x": -21.7,
+        "y": 1,
+        "z": -14
+      },
+      "color": "#c8b68f"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": -10.5,
+        "y": 0,
+        "z": -15
+      },
+      "max": {
+        "x": -8.5,
+        "y": 3,
+        "z": -13
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": -3.5,
+        "y": 0,
+        "z": -12.4
+      },
+      "max": {
+        "x": 1.5,
+        "y": 2.6,
+        "z": -11.6
+      },
+      "color": "#8d939e",
+      "prop": "wall"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": 16.6,
+        "y": 0,
+        "z": -16.5
+      },
+      "max": {
+        "x": 17.4,
+        "y": 2.6,
+        "z": -11.5
+      },
+      "color": "#8d939e",
+      "prop": "wall"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": 24,
+        "y": 0,
+        "z": -14
+      },
+      "max": {
+        "x": 26,
+        "y": 3,
+        "z": -12
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": -23.4,
+        "y": 0,
+        "z": -7.5
+      },
+      "max": {
+        "x": -22.6,
+        "y": 2.6,
+        "z": -2.5
+      },
+      "color": "#8d939e",
+      "prop": "wall"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": -17,
+        "y": 0,
+        "z": -3
+      },
+      "max": {
+        "x": -15,
+        "y": 3,
+        "z": -1
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": -2.75,
+        "y": 0,
+        "z": -3.9
+      },
+      "max": {
+        "x": 0.75,
+        "y": 2.6,
+        "z": -3.1
+      },
+      "color": "#8d939e",
+      "prop": "wall"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": 14,
+        "y": 0,
+        "z": -8
+      },
+      "max": {
+        "x": 16,
+        "y": 3,
+        "z": -6
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": 19.5,
+        "y": 0,
+        "z": -5.4
+      },
+      "max": {
+        "x": 24.5,
+        "y": 2.6,
+        "z": -4.6
+      },
+      "color": "#8d939e",
+      "prop": "wall"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": -20,
+        "y": 0,
+        "z": 3
+      },
+      "max": {
+        "x": -18,
+        "y": 3,
+        "z": 5
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": -9.4,
+        "y": 0,
+        "z": 2.5
+      },
+      "max": {
+        "x": -8.6,
+        "y": 2.6,
+        "z": 7.5
+      },
+      "color": "#8d939e",
+      "prop": "wall"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": 7,
+        "y": 0,
+        "z": 2
+      },
+      "max": {
+        "x": 9,
+        "y": 3,
+        "z": 4
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": 22.6,
+        "y": 0,
+        "z": 1.5
+      },
+      "max": {
+        "x": 23.4,
+        "y": 2.6,
+        "z": 6.5
+      },
+      "color": "#8d939e",
+      "prop": "wall"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": -23.5,
+        "y": 0,
+        "z": 11.6
+      },
+      "max": {
+        "x": -18.5,
+        "y": 2.6,
+        "z": 12.4
+      },
+      "color": "#8d939e",
+      "prop": "wall"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": -16,
+        "y": 0,
+        "z": 14
+      },
+      "max": {
+        "x": -14,
+        "y": 3,
+        "z": 16
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "barricade",
+      "min": {
+        "x": -7,
+        "y": 0,
+        "z": 11.7
+      },
+      "max": {
+        "x": -3,
+        "y": 1,
+        "z": 12.3
+      },
+      "color": "#c8b68f"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": 1,
+        "y": 0,
+        "z": 11.5
+      },
+      "max": {
+        "x": 3,
+        "y": 3,
+        "z": 13.5
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "barricade",
+      "min": {
+        "x": 9.7,
+        "y": 0,
+        "z": 7
+      },
+      "max": {
+        "x": 10.3,
+        "y": 1,
+        "z": 11
+      },
+      "color": "#c8b68f"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": 18.6,
+        "y": 0,
+        "z": 8.5
+      },
+      "max": {
+        "x": 19.4,
+        "y": 2.6,
+        "z": 13.5
+      },
+      "color": "#8d939e",
+      "prop": "wall"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": -26,
+        "y": 0,
+        "z": 24
+      },
+      "max": {
+        "x": -24,
+        "y": 3,
+        "z": 26
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "barricade",
+      "min": {
+        "x": -21,
+        "y": 0,
+        "z": 20.7
+      },
+      "max": {
+        "x": -17,
+        "y": 1,
+        "z": 21.3
+      },
+      "color": "#c8b68f"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": -10.4,
+        "y": 0,
+        "z": 17.5
+      },
+      "max": {
+        "x": -9.6,
+        "y": 2.6,
+        "z": 22.5
+      },
+      "color": "#8d939e",
+      "prop": "wall"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": -3.5,
+        "y": 0,
+        "z": 19.6
+      },
+      "max": {
+        "x": 1.5,
+        "y": 2.6,
+        "z": 20.4
+      },
+      "color": "#8d939e",
+      "prop": "wall"
+    },
+    {
+      "kind": "barricade",
+      "min": {
+        "x": 6,
+        "y": 0,
+        "z": 18.7
+      },
+      "max": {
+        "x": 10,
+        "y": 1,
+        "z": 19.3
+      },
+      "color": "#c8b68f"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": 14,
+        "y": 0,
+        "z": 19
+      },
+      "max": {
+        "x": 16,
+        "y": 3,
+        "z": 21
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": 21.5,
+        "y": 0,
+        "z": 19.6
+      },
+      "max": {
+        "x": 26.5,
+        "y": 2.6,
+        "z": 20.4
+      },
+      "color": "#8d939e",
+      "prop": "wall"
+    }
+  ],
+  "enemies": [
+    {
+      "patrol": [
+        {
+          "x": -2,
+          "y": 0,
+          "z": -7
+        },
+        {
+          "x": 3,
+          "y": 0,
+          "z": -7
+        }
+      ]
+    },
+    {
+      "patrol": [
+        {
+          "x": 11,
+          "y": 0,
+          "z": -1
+        },
+        {
+          "x": 17,
+          "y": 0,
+          "z": -1
+        },
+        {
+          "x": 17,
+          "y": 0,
+          "z": 5
+        },
+        {
+          "x": 11,
+          "y": 0,
+          "z": 5
+        }
+      ]
+    },
+    {
+      "patrol": [
+        {
+          "x": -12,
+          "y": 0,
+          "z": 0
+        },
+        {
+          "x": -12,
+          "y": 0,
+          "z": 12
+        }
+      ]
+    },
+    {
+      "patrol": [
+        {
+          "x": 2,
+          "y": 0,
+          "z": -17
+        },
+        {
+          "x": -9,
+          "y": 0,
+          "z": -18
+        },
+        {
+          "x": -4,
+          "y": 0,
+          "z": -22
+        }
+      ]
+    },
+    {
+      "patrol": [
+        {
+          "x": 12,
+          "y": 0,
+          "z": 13
+        },
+        {
+          "x": 3,
+          "y": 0,
+          "z": 15
+        }
+      ]
+    }
+  ],
+  "decor": []
+}

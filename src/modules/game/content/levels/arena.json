@@ -1,0 +1,241 @@
+{
+  "id": "arena",
+  "name": "Arena",
+  "notes": "The workbench's arena: a small level for trying one thing (a new type of enemy walking, firing, being cut and falling) without the whole map round it. One of each kind of cover in the middle (a wall, a pillar, a barricade to shoot over, a second wall to come round), pillars round the edge so nowhere is far from cover, and six patrols, all in front of the player's spawn and in view of it, filled in order: across the middle between the two walls; down the left side past the first wall; up the right side past the pillar; at the back on either side of the far wall; the nearest, just beyond the barricade.",
+  "halfExtent": 14,
+  "spawn": {
+    "x": 0,
+    "y": 0,
+    "z": 8
+  },
+  "enemyTypes": "all",
+  "blocks": [
+    {
+      "kind": "wall",
+      "min": {
+        "x": -8,
+        "y": 0,
+        "z": -3.4
+      },
+      "max": {
+        "x": -4,
+        "y": 2.6,
+        "z": -2.6
+      },
+      "color": "#8d939e"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": 5,
+        "y": 0,
+        "z": -4
+      },
+      "max": {
+        "x": 7,
+        "y": 3,
+        "z": -2
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "barricade",
+      "min": {
+        "x": -2,
+        "y": 0,
+        "z": 2.7
+      },
+      "max": {
+        "x": 2,
+        "y": 1,
+        "z": 3.3
+      },
+      "color": "#c8b68f"
+    },
+    {
+      "kind": "wall",
+      "min": {
+        "x": -0.4,
+        "y": 0,
+        "z": -11
+      },
+      "max": {
+        "x": 0.4,
+        "y": 2.6,
+        "z": -7
+      },
+      "color": "#8d939e"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": -9,
+        "y": 0,
+        "z": 6
+      },
+      "max": {
+        "x": -7,
+        "y": 3,
+        "z": 8
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": 7,
+        "y": 0,
+        "z": 6
+      },
+      "max": {
+        "x": 9,
+        "y": 3,
+        "z": 8
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": -12,
+        "y": 0,
+        "z": 2
+      },
+      "max": {
+        "x": -10,
+        "y": 3,
+        "z": 4
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": 10,
+        "y": 0,
+        "z": 2
+      },
+      "max": {
+        "x": 12,
+        "y": 3,
+        "z": 4
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": -8,
+        "y": 0,
+        "z": -10
+      },
+      "max": {
+        "x": -6,
+        "y": 3,
+        "z": -8
+      },
+      "color": "#7f8794"
+    },
+    {
+      "kind": "pillar",
+      "min": {
+        "x": 6,
+        "y": 0,
+        "z": -10
+      },
+      "max": {
+        "x": 8,
+        "y": 3,
+        "z": -8
+      },
+      "color": "#7f8794"
+    }
+  ],
+  "enemies": [
+    {
+      "patrol": [
+        {
+          "x": -4,
+          "y": 0,
+          "z": -6
+        },
+        {
+          "x": 4,
+          "y": 0,
+          "z": -6
+        }
+      ]
+    },
+    {
+      "patrol": [
+        {
+          "x": -10,
+          "y": 0,
+          "z": -10
+        },
+        {
+          "x": -10,
+          "y": 0,
+          "z": 0
+        }
+      ]
+    },
+    {
+      "patrol": [
+        {
+          "x": 10,
+          "y": 0,
+          "z": 0
+        },
+        {
+          "x": 10,
+          "y": 0,
+          "z": -10
+        }
+      ]
+    },
+    {
+      "patrol": [
+        {
+          "x": -3,
+          "y": 0,
+          "z": -12
+        },
+        {
+          "x": -10,
+          "y": 0,
+          "z": -12
+        }
+      ]
+    },
+    {
+      "patrol": [
+        {
+          "x": 3,
+          "y": 0,
+          "z": -12
+        },
+        {
+          "x": 10,
+          "y": 0,
+          "z": -12
+        }
+      ]
+    },
+    {
+      "patrol": [
+        {
+          "x": -4,
+          "y": 0,
+          "z": 0
+        },
+        {
+          "x": 4,
+          "y": 0,
+          "z": 0
+        }
+      ]
+    }
+  ],
+  "decor": []
+}

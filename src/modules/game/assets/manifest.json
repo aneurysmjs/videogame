@@ -287,5 +287,27 @@
       ],
       "unusedBytes": 0
     }
+  },
+  "props/wall.glb": {
+    "kind": "prop",
+    "bytes": 354392,
+    "triangles": 12,
+    "textureSide": 1024,
+    "clips": [],
+    "source": "Meshy.ai: an image of a slab (worn-concrete.png), straightened onto a box by scripts/make-wall.mts",
+    "licence": null,
+    "inspection": {
+      "bytes": 354392,
+      "triangles": 12,
+      "vertices": 24,
+      "openEdges": 0,
+      "quantized": false,
+      "textureSides": [1024, 1024],
+      "extensions": ["EXT_texture_webp", "KHR_mesh_quantization"],
+      "skinRoots": [],
+      "bones": [],
+      "clips": [],
+      "unusedBytes": 0
+    }
   }
 }

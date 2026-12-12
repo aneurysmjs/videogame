@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { defaultTuning } from '@/modules/game/lib/content';
-import { TEST_CONTENT } from '@/modules/game/lib/fixtures';
-import { arenaContent, arenaTuning } from '@/modules/workbench/lib/arena';
+import { defaultTuning, levelOf } from '@/modules/game/lib/content';
+import { TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
+import { arenaContent, arenaCount, arenaTuning } from '@/modules/workbench/lib/arena';
 
 /** The test content with the runner never spawning. */
 const NO_RUNNERS = {
@@ -13,9 +13,12 @@ const NO_RUNNERS = {
   ),
 };
 
+/** The test level, with every enemy on its first patrol. */
+const LEVEL = TEST_LEVEL_DEFINITION.id;
+
 describe('arenaContent', () => {
   it('keeps one type of enemy, and every enemy spawns as it', () => {
-    const content = arenaContent(NO_RUNNERS, 'enemyType2');
+    const content = arenaContent(NO_RUNNERS, { type: 'enemyType2', level: LEVEL, count: 2 });
 
     expect(content?.enemies.map(({ id }) => id)).toEqual(['enemyType2']);
     expect(content?.enemies[0].tuning.share).toBe(1);
@@ -25,20 +28,44 @@ describe('arenaContent', () => {
 
   it('keeps a share above one as it is', () => {
     const brute = TEST_CONTENT.enemies.find(({ id }) => id === 'brute');
-    const content = arenaContent(TEST_CONTENT, 'brute');
+    const content = arenaContent(TEST_CONTENT, { type: 'brute', level: LEVEL, count: 1 });
 
     expect(content?.enemies).toEqual([
       { ...brute, tuning: { ...brute?.tuning, share: Math.max(1, brute?.tuning.share ?? 0) } },
     ]);
   });
 
-  it('has nothing for a type the content does not have', () => {
-    expect(arenaContent(TEST_CONTENT, 'ghost')).toBeNull();
+  it('plays the level with as many of its patrols as asked, spawning the type it has', () => {
+    const narrow = {
+      ...TEST_CONTENT,
+      levels: [{ ...TEST_LEVEL_DEFINITION, enemyTypes: ['enemyType1'] }],
+    };
+    const content = arenaContent(narrow, { type: 'brute', level: LEVEL, count: 1 });
+    const level = content && levelOf(content, LEVEL);
+
+    expect(level?.enemies).toEqual(TEST_LEVEL_DEFINITION.enemies.slice(0, 1));
+    expect(level?.enemyTypes).toBe('all');
+    expect(level?.blocks).toBe(TEST_LEVEL_DEFINITION.blocks);
+  });
+
+  it('has nothing for a type or a level the content does not have', () => {
+    expect(arenaContent(TEST_CONTENT, { type: 'ghost', level: LEVEL, count: 1 })).toBeNull();
+    expect(arenaContent(TEST_CONTENT, { type: 'brute', level: 'moon', count: 1 })).toBeNull();
+  });
+});
+
+describe('arenaCount', () => {
+  it('is one to as many patrols as the level has, and none for a level with none', () => {
+    expect(arenaCount(3, TEST_LEVEL_DEFINITION)).toBe(2);
+    expect(arenaCount(0, TEST_LEVEL_DEFINITION)).toBe(1);
+    expect(arenaCount(1.4, TEST_LEVEL_DEFINITION)).toBe(1);
+    expect(arenaCount(Number.NaN, TEST_LEVEL_DEFINITION)).toBe(1);
+    expect(arenaCount(3, { enemies: [] })).toBe(0);
   });
 });
 
 describe('arenaTuning', () => {
-  const content = arenaContent(TEST_CONTENT, 'enemyType1');
+  const content = arenaContent(TEST_CONTENT, { type: 'enemyType1', level: LEVEL, count: 2 });
 
   it('is the content’s own, with the drones flying or none', () => {
     if (!content) {

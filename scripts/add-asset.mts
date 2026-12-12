@@ -1,16 +1,20 @@
 // Brings a model from Meshy.ai into the game, in one command:
 //
-//   pnpm asset:add <download.glb> --as <id> --kind enemy|player [--dry] [--replace]
-//                  [--clip <slot>=<clip name>]… [--source <text>] [--licence <text>]
+//   pnpm asset:add <download.glb> --as <id> --kind enemy|player|prop [--dry] [--replace]
+//                  [--clip <slot>=<clip name>]… [--fit stretch|contain|tile]
+//                  [--source <text>] [--licence <text>]
 //
 // It reads the download and says what is in it, checks it against what the game needs
 // (lib/assetChecks.ts: an error stops, a warning is printed), works out which clip plays what,
 // and shrinks it without changing how it looks (infra/assetShrink.ts). Then it writes:
 // - assets-raw/<id>.glb: the download as it was (git ignores assets-raw/);
-// - src/modules/game/assets/characters/<id>/model.glb: the shrunk model;
+// - src/modules/game/assets/characters/<id>/model.glb (a prop: assets/props/<id>.glb): the
+//   shrunk model;
 // - its entry in src/modules/game/assets/manifest.json, with --source and --licence;
 // - its definition's `clips` in content/ (an enemy with no definition yet gets one, copied from
-//   the first type's, to tune in the editor; a player becomes the player's model).
+//   the first type's, to tune in the editor; a player becomes the player's model); a prop's
+//   definition, content/props/<id>.json, fitted to its blocks as --fit says (stretch unless told).
+//   A level's block then names it (`"prop": "<id>"`), in the file or the workbench's Level tab.
 //
 // --dry does all the reading, checking and shrinking, and writes nothing. --clip walk=Walking
 // overrides a guess (slots: idle, walk, run, back, jump, death, and aim-idle … aim-back for the
@@ -25,7 +29,7 @@ import {
   readFileSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createServer } from 'vite';
@@ -35,13 +39,14 @@ import type * as Shrink from '../src/modules/game/infra/assetShrink.ts';
 import type * as Checks from '../src/modules/game/lib/assetChecks.ts';
 import type * as BudgetsModule from '../src/modules/game/lib/budgets.ts';
 import type * as Character from '../src/modules/game/lib/character.ts';
+import type * as PropFitModule from '../src/modules/game/lib/propFit.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const ASSETS = join(ROOT, 'src/modules/game/assets');
 const CONTENT = join(ROOT, 'src/modules/game/content');
 const RAW = join(ROOT, 'assets-raw');
 const USAGE =
-  'Usage: pnpm asset:add <download.glb> --as <id> --kind enemy|player [--dry] [--replace] [--clip <slot>=<name>]… [--source <text>] [--licence <text>]';
+  'Usage: pnpm asset:add <download.glb> --as <id> --kind enemy|player|prop [--dry] [--replace] [--clip <slot>=<name>]… [--fit stretch|contain|tile] [--source <text>] [--licence <text>]';
 
 function fail(message: string): never {
   console.error(message);
@@ -56,6 +61,7 @@ const { values, positionals } = parseArgs({
     dry: { type: 'boolean', default: false },
     replace: { type: 'boolean', default: false },
     clip: { type: 'string', multiple: true, default: [] },
+    fit: { type: 'string' },
     source: { type: 'string', default: 'Meshy.ai' },
     licence: { type: 'string' },
   },
@@ -63,7 +69,12 @@ const { values, positionals } = parseArgs({
 const [download] = positionals;
 const id = values.as;
 const kind = values.kind;
-if (!download || !id || (kind !== 'enemy' && kind !== 'player') || positionals.length > 1) {
+if (
+  !download ||
+  !id ||
+  (kind !== 'enemy' && kind !== 'player' && kind !== 'prop') ||
+  positionals.length > 1
+) {
   fail(USAGE);
 }
 if (!existsSync(download)) {
@@ -89,6 +100,7 @@ const { intakeDefinitions, ASSET_ID } = await load<typeof Intake>(
 const { checkModel, hasErrors } = await load<typeof Checks>('/src/modules/game/lib/assetChecks.ts');
 const { BUDGETS, MB } = await load<typeof BudgetsModule>('/src/modules/game/lib/budgets.ts');
 const { mapClips, CLIP_FILES } = await load<typeof Character>('/src/modules/game/lib/character.ts');
+const { PROP_FITS } = await load<typeof PropFitModule>('/src/modules/game/lib/propFit.ts');
 
 const megabytes = (bytes: number) => `${(bytes / MB).toFixed(2)} MB`;
 
@@ -105,7 +117,14 @@ try {
   if (!ASSET_ID.test(id)) {
     fail(`--as ${id}: a folder name is lowercase letters, digits and dashes.`);
   }
-  const target = `characters/${id}/model.glb`;
+  const fit = values.fit as PropFitModule.PropFit | undefined;
+  if (fit !== undefined && (kind !== 'prop' || !PROP_FITS.includes(fit))) {
+    fail(`--fit ${fit}: a prop's, one of ${PROP_FITS.join(', ')}.`);
+  }
+  if (kind === 'prop' && values.clip.length > 0) {
+    fail('--clip: a prop plays no clip.');
+  }
+  const target = kind === 'prop' ? `props/${id}.glb` : `characters/${id}/model.glb`;
   if (!values.dry && !values.replace && existsSync(join(ASSETS, target))) {
     fail(`${target} is already there: add --replace to put this one in its place.`);
   }
@@ -119,8 +138,9 @@ try {
     `Clips: ${before.clips.map(({ name, duration }) => `${name} (${duration.toFixed(2)} s)`).join(', ') || 'none'}`,
   );
 
-  // Which clip plays what: the names' guess, then what --clip says.
-  const clips: Character.ClipMap = { ...mapClips(before.clips.map(({ name }) => name)) };
+  // Which clip plays what: the names' guess, then what --clip says. A prop plays none.
+  const clips: Character.ClipMap =
+    kind === 'prop' ? {} : { ...mapClips(before.clips.map(({ name }) => name)) };
   for (const given of values.clip) {
     const [slot, name] = given.split('=');
     if (!CLIP_FILES.includes(slot) || !name) {
@@ -140,13 +160,13 @@ try {
   );
 
   // The download is checked for what it is; its size only matters once shrunk.
-  const unlimited = { ...BUDGETS, bytes: { player: Infinity, enemy: Infinity } };
+  const unlimited = { ...BUDGETS, bytes: { player: Infinity, enemy: Infinity, prop: Infinity } };
   const downloadFails = report(
     'The download',
     checkModel(before, { kind, clips, budgets: unlimited }),
   );
 
-  const shrunk = await shrinkModel(raw);
+  const shrunk = await shrinkModel(raw, { textureSide: BUDGETS.textureSide[kind] });
   const after = await facts.inspectModel(shrunk.bytes);
   console.log(
     `\nShrunk: ${megabytes(raw.length)} → ${megabytes(shrunk.bytes.length)}${shrunk.steps.length ? ` (${shrunk.steps.join(', ')})` : ''}`,
@@ -167,15 +187,19 @@ try {
   }
 
   // The definitions, as they are and as they will be.
+  const jsonIn = (folder: string) =>
+    existsSync(join(CONTENT, folder))
+      ? readdirSync(join(CONTENT, folder))
+          .filter((file) => file.endsWith('.json'))
+          .map((file) => `${folder}/${file}`)
+      : [];
   const files = Object.fromEntries(
-    [
-      'player.json',
-      ...readdirSync(join(CONTENT, 'enemies'))
-        .filter((file) => file.endsWith('.json'))
-        .map((file) => `enemies/${file}`),
-    ].map((path) => [path, readFileSync(join(CONTENT, path), 'utf8')]),
+    ['player.json', ...jsonIn('enemies'), ...jsonIn('props')].map((path) => [
+      path,
+      readFileSync(join(CONTENT, path), 'utf8'),
+    ]),
   );
-  const writes = intakeDefinitions({ id, kind, clips, files });
+  const writes = intakeDefinitions({ id, kind, clips, files, fit });
 
   if (values.dry) {
     console.log(
@@ -184,13 +208,18 @@ try {
   } else {
     mkdirSync(RAW, { recursive: true });
     copyFileSync(download, join(RAW, `${id}.glb`));
-    mkdirSync(join(ASSETS, 'characters', id, 'animations'), { recursive: true });
-    const keep = join(ASSETS, 'characters', id, 'animations', '.gitkeep');
-    if (!existsSync(keep)) {
-      writeFileSync(keep, '');
+    if (kind === 'prop') {
+      mkdirSync(join(ASSETS, 'props'), { recursive: true });
+    } else {
+      mkdirSync(join(ASSETS, 'characters', id, 'animations'), { recursive: true });
+      const keep = join(ASSETS, 'characters', id, 'animations', '.gitkeep');
+      if (!existsSync(keep)) {
+        writeFileSync(keep, '');
+      }
     }
     writeFileSync(join(ASSETS, target), shrunk.bytes);
     for (const { path, text } of writes) {
+      mkdirSync(dirname(join(CONTENT, path)), { recursive: true });
       writeFileSync(join(CONTENT, path), text);
       console.log(`content/${path}: written`);
     }

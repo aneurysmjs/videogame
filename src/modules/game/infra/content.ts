@@ -16,15 +16,39 @@ const enemies = import.meta.glob<unknown>('../content/enemies/*.json', {
   import: 'default',
   eager: true,
 });
+const props = import.meta.glob<unknown>('../content/props/*.json', {
+  import: 'default',
+  eager: true,
+});
+const levels = import.meta.glob<unknown>('../content/levels/*.json', {
+  import: 'default',
+  eager: true,
+});
+
+/** `files` by their path under `content/` (`levels/yard.json`). */
+function underContent(files: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(files).map(([path, data]) => [path.replace('../content/', ''), data]),
+  );
+}
 
 export const CONTENT: Content = readContent({
-  enemies: Object.fromEntries(
-    Object.entries(enemies).map(([path, data]) => [path.replace('../content/', ''), data]),
-  ),
+  enemies: underContent(enemies),
   player,
   drones,
   sounds,
+  props: underContent(props),
+  levels: underContent(levels),
 });
+
+/** The level the game is played on (`content/levels/yard.json`). */
+export const GAME_LEVEL = 'yard';
+
+/**
+ * The workbench's arena (`content/levels/arena.json`): a small level with one of each kind of
+ * cover, its patrols all in front of the player's spawn and in view of it.
+ */
+export const ARENA_LEVEL = 'arena';
 
 /**
  * Which file in `content/enemies/` each type of enemy is in, by its id, without `.json`

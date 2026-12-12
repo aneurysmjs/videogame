@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { inspectModel } from '@/modules/game/infra/assetFacts';
 import { shrinkModel } from '@/modules/game/infra/assetShrink';
-import { testModel } from '@/modules/game/infra/testModel';
+import { testModel, testProp } from '@/modules/game/infra/testModel';
+import { checkModel } from '@/modules/game/lib/assetChecks';
+import { BUDGETS } from '@/modules/game/lib/budgets';
 
 describe('inspectModel', () => {
   it('reads what the checks need from a model', async () => {
@@ -69,5 +71,16 @@ describe('shrinkModel', () => {
     expect(shrunk.steps).toEqual(['quantized']);
     expect((await inspectModel(shrunk.bytes)).quantized).toBe(false);
     expect(await shrinkModel(shrunk.bytes)).toEqual({ bytes: shrunk.bytes, steps: [] });
+  });
+
+  it('shrinks a prop to its own texture side, and the checks pass it', async () => {
+    const shrunk = await shrinkModel(await testProp({ textureSide: 2048 }), {
+      textureSide: 1024,
+    });
+    const model = await inspectModel(shrunk.bytes);
+
+    expect(shrunk.steps).toEqual(['quantized', 'made 1 textures WebP, 1024 px at most']);
+    expect(model).toMatchObject({ textureSides: [1024], triangles: 12, skinRoots: [] });
+    expect(checkModel(model, { kind: 'prop', clips: {}, budgets: BUDGETS })).toEqual([]);
   });
 });

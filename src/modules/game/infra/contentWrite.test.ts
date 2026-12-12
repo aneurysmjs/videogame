@@ -9,9 +9,11 @@ import {
 
 /** Every shipped content file, its address and its text as it is on disk. */
 const FILES = [
-  ...readdirSync(`${CONTENT_DIR}/enemies`)
-    .filter((file) => file.endsWith('.json'))
-    .map((file) => ({ kind: 'enemies', name: file.replace(/\.json$/, '') })),
+  ...['enemies', 'levels'].flatMap((kind) =>
+    readdirSync(`${CONTENT_DIR}/${kind}`)
+      .filter((file) => file.endsWith('.json'))
+      .map((file) => ({ kind, name: file.replace(/\.json$/, '') })),
+  ),
   { kind: 'player', name: null },
   { kind: 'drones', name: null },
   { kind: 'sounds', name: null },
@@ -25,6 +27,7 @@ const FILES = [
 
 const [SOLDIER] = FILES;
 const [PLAYER] = FILES.filter(({ address }) => address.kind === 'player');
+const [LEVEL] = FILES.filter(({ address }) => address.kind === 'levels');
 
 describe('contentWrite', () => {
   it('writes each shipped file, saved as it is, back byte for byte', () => {
@@ -105,6 +108,21 @@ describe('contentWrite', () => {
 
     expect(written).toMatchObject({ ok: true, path: `${CONTENT_DIR}/enemies/brute.json` });
     expect(written.ok && JSON.parse(written.text)).toEqual(body);
+  });
+
+  it('writes a new level to the file named for its id, and no level to another', () => {
+    const body = { ...JSON.parse(LEVEL.text), id: 'drawn' };
+
+    expect(
+      contentWrite({ address: { kind: 'levels', name: 'drawn' }, body, current: null }),
+    ).toMatchObject({ ok: true, path: `${CONTENT_DIR}/levels/drawn.json` });
+    expect(
+      contentWrite({ address: { kind: 'levels', name: 'other' }, body, current: null }),
+    ).toMatchObject({
+      ok: false,
+      status: 400,
+      error: expect.stringMatching(/"drawn" is not "other"/),
+    });
   });
 });
 

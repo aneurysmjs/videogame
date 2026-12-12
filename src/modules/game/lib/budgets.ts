@@ -13,11 +13,11 @@
 export const MB = 1_000_000;
 
 /** What a file under `assets/` is, from where it is (`assetKind` in `infra/assetFacts.ts`). */
-export type AssetKind = 'player' | 'enemy' | 'clip' | 'sound';
+export type AssetKind = 'player' | 'enemy' | 'prop' | 'clip' | 'sound';
 
 /** What a file costs: its size, and for a model, its triangles and its largest texture's side. */
 export interface AssetFacts {
-  /** From `assets/`, as `characters/player/model.glb`. */
+  /** From `assets/`, as `characters/player/model.glb` or `props/wall.glb`. */
   path: string;
   kind: AssetKind;
   bytes: number;
@@ -27,8 +27,11 @@ export interface AssetFacts {
   textureSide: number;
 }
 
-/** The kinds of model, each with budgets of its own. */
-export type ModelKind = 'player' | 'enemy';
+/**
+ * The kinds of model, each with budgets of its own. A prop is drawn many times over (every block
+ * that names it, `engine/props.ts`), so it gets far less than a character.
+ */
+export type ModelKind = 'player' | 'enemy' | 'prop';
 
 type Models = ModelKind;
 
@@ -46,9 +49,10 @@ export const BUDGETS: Budgets = {
   // About 8 MB today. The code (about 1.6 MB) comes on top.
   content: 12 * MB,
   // Shrunk and quantized (`pnpm characters`, `pnpm asset:add`), the largest is 2.88 MB.
-  bytes: { player: 3.5 * MB, enemy: 3.5 * MB },
-  triangles: { player: 30_000, enemy: 15_000 },
-  textureSide: { player: 2048, enemy: 2048 },
+  bytes: { player: 3.5 * MB, enemy: 3.5 * MB, prop: 0.5 * MB },
+  // A prop's copies are all drawn: forty walls of two segments each at 5,000 are 400,000.
+  triangles: { player: 30_000, enemy: 15_000, prop: 5_000 },
+  textureSide: { player: 2048, enemy: 2048, prop: 1024 },
 };
 
 function megabytes(bytes: number): string {
@@ -56,10 +60,14 @@ function megabytes(bytes: number): string {
 }
 
 /** How a message names each kind of model. */
-const MODEL_NAMES: Record<Models, string> = { player: 'the player', enemy: 'an enemy' };
+const MODEL_NAMES: Record<Models, string> = {
+  player: 'the player',
+  enemy: 'an enemy',
+  prop: 'a prop',
+};
 
 function isModel(kind: AssetKind): kind is Models {
-  return kind === 'player' || kind === 'enemy';
+  return kind === 'player' || kind === 'enemy' || kind === 'prop';
 }
 
 /** Every budget the files go over, one line each, saying by how much. Empty when all is well. */

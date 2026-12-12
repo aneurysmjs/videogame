@@ -4,9 +4,9 @@ import { type AssetFacts, type Budgets, MB, overBudget } from '@/modules/game/li
 /** Budgets of the test's own, so changing the shipped ones changes nothing here. */
 const LIMITS: Budgets = {
   content: 10 * MB,
-  bytes: { player: 4 * MB, enemy: 3 * MB },
-  triangles: { player: 20_000, enemy: 10_000 },
-  textureSide: { player: 2048, enemy: 1024 },
+  bytes: { player: 4 * MB, enemy: 3 * MB, prop: 0.5 * MB },
+  triangles: { player: 20_000, enemy: 10_000, prop: 4000 },
+  textureSide: { player: 2048, enemy: 1024, prop: 1024 },
 };
 
 function asset(facts: Partial<AssetFacts> & Pick<AssetFacts, 'path' | 'kind'>): AssetFacts {
@@ -37,6 +37,14 @@ describe('overBudget', () => {
     ]);
     expect(overBudget([{ ...enemy, textureSide: 2048 }], LIMITS)).toEqual([
       'characters/enemy-type-1/model.glb: a 2048 px texture, over the 1024 px for an enemy',
+    ]);
+  });
+
+  it('holds a prop to a prop’s budgets', () => {
+    const wall = asset({ path: 'props/wall.glb', kind: 'prop', bytes: 0.6 * MB, triangles: 4000 });
+
+    expect(overBudget([wall], LIMITS)).toEqual([
+      'props/wall.glb: 0.60 MB, over the 0.50 MB for a prop',
     ]);
   });
 
