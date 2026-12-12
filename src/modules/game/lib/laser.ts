@@ -106,6 +106,14 @@ export interface LaserWeapon {
 
 export const LASER_OFF: LaserWeapon = { latched: false, beam: null, stroke: null };
 
+/** The beam to draw: from `origin` to `end`. */
+export interface ShownBeam {
+  origin: Vec3;
+  end: Vec3;
+  /** It ends on something (a solid, a block, the floor), rather than in thin air. */
+  striking: boolean;
+}
+
 /** The weapon as switched for this step, and whether its beam is out. */
 export interface LaserSwitch {
   weapon: LaserWeapon;

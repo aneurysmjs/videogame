@@ -229,6 +229,9 @@ src/modules/game/
                 #   out on one texture, boxMesh; photoBox does it all (scripts/make-wall.mts)
     clock.ts    # tick(): the fixed step as a pure function of frame time, time scale and
                 #   single steps (stepOnce); STEP, MAX_FRAME_TIME, TIME_SCALE
+    game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
+                #   { state, events, cameraYaw }; GameState (the whole game as plain data),
+                #   GameSetup (what it is played on), GameInput, LaserPort, GameEvent
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state
     controls.ts # intent + camera → camera yaw, heading and MoveInput
     orbit.ts    # third-person camera math: look, zoom, offset
@@ -245,7 +248,7 @@ src/modules/game/
                 #   definitions' schemas are built from; POINT_MARKS, the points' colours
     arm.ts      # an arm as two bones: where the elbow goes for a hand to be somewhere (bendArm)
     laser.ts    # the laser: on/off, the beam (castBeam, sweepBeams), and the cut a stroke of
-                #   the beam across a solid makes (traceStroke)
+                #   the beam across a solid makes (traceStroke); ShownBeam, the beam to draw
     fragments.ts # rigid bodies for the pieces of what was cut: stepFragments, bodiesAfterCut
     vec3.ts     # vector and quaternion helpers on plain { x, y, z } data
     enemies.ts  # enemy types (EnemyKind, Roster, rollType), moods, perception, fighting, searching,
@@ -268,6 +271,8 @@ src/modules/game/
     stableJson.ts # a definition as its file's text: keys in the file's order, numbers tidied,
                 #   laid out as oxfmt lays it out (so a saved file passes `pnpm fmt:check`)
     fixtures.ts # TEST_TUNING: the numbers rule tests play with, frozen (see Testing)
+    testLaserPort.ts # createBoxLaserPort: a LaserPort of boxes, for tests of the step (no
+                #   meshes, no WebGL), which records what it was asked (calls, added)
     budgets.ts  # BUDGETS: what the game's files may cost; overBudget() names what goes over
     assetChecks.ts # checkModel: what makes a model one the game can use (errors, warnings,
                 #   notes), over what was read from its file (ModelInspection)
@@ -278,7 +283,9 @@ src/modules/game/
     character.ts # the main character's tuning (speed, height, strides, turn); gaitOf(): walk,
                 #   run, back up, stand or jump, and how fast to play it; the jump's timing
   engine/       # three.js + DOM, no React
-    createGame.ts  # renderer, scene, fixed-timestep loop, follow camera; returns { dispose }
+    createGame.ts  # renderer, scene, the loop (input → stepGame → events played → views
+                   #   synced), the laser's port over the views, follow camera; the Game handle
+    frame.ts       # GameFrame (what a frame draws from) and FrameView (sync, dispose)
     world.ts       # createWorld: draws a level's floor and blocks, a block with a prop as its
                    #   model once loaded (its box until then), decor; ready, dispose
     props.ts       # propShape (a prop's model, its meshes merged), createPropMeshes
@@ -403,6 +410,47 @@ plugin for the dev server only (see Editor).
     is still `STEP` long, so nothing in `lib/` knows. The animations, the shots and the pieces
     are drawn on the game's time (`elapsed`), the camera and the mouse on the real one (`real`),
     so looking round stays quick in slow motion. A step asked for while running is dropped.
+- **The step** (`lib/game.ts`): one step of the whole game is one pure function,
+  `stepGame(state, { input, dt, setup, ports })` → `{ state, events, cameraYaw }`. Every rule
+  of the step is in it; `createGame` holds none.
+  - **The game is one plain object** (`GameState`): the player, her heading, vitals, weapon and
+    aim, the laser and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by
+    type, their sounds, the drones and their shots, the pieces, the step's `noises`, the score
+    (`enemiesDown`), and `before` (what the step began from, drawn between; set again on a
+    respawn so nothing glides). `createGameState(setup)` starts one.
+  - **What it is played on is not state** (`GameSetup`: the level, the content, her carried
+    weapon, the enemies' world with its roster and seed, the tuning, the mode, untouchable),
+    made by `gameSetup({ content, level, tuning, seed })`. The handle's setters change one or
+    the other: `retuneSetup` and `retuneGame` for new tuning, `respawnEnemies(state, world)`.
+  - **What she asks of it** (`GameInput`): the keys' intent, the camera's yaw, the trigger, the
+    laser's key and button, and the aim ray from the camera through the cursor (`AimRay`), all
+    read once per step before it.
+  - **Its order is fixed** (its doc comment lists the ten parts): controls; enemies, hearing the
+    last step's noises; the player; her weapon; the drones; hits; the pieces; the laser, each
+    cut made at once; bolts, health and respawn; the enemies' own sounds. **Tests pin it by its
+    effects** (`game.test.ts`): enemies see her where the step found her (they move first), a
+    noise is heard in the step after it was made, and a cut's pieces are what the rest of the
+    step's beam meets. Each of them fails with its part moved. Move a part only with a test
+    that says why.
+  - **What it causes outside itself is a list of events** (`GameEvent`, in the order they
+    happened): `sound` (a named sound, already heard from where she stood), `file` (an enemy's
+    own sound), `loop` (the laser's hum, every step, `null` to stop), `playerFired` and
+    `enemyFired` (muzzle flashes), `enemiesDown` (the score), `health` (whole points, when
+    they change), `respawned`. `createGame` plays them and decides nothing.
+  - **The laser's work on meshes is a port** (`LaserPort<S, P>`, in `GamePorts`): what there is
+    to cut (`enemySolid`, `pieceSolid`), where a ray meets it (`meet`), the contact in the
+    solid's frame, the cut (`slice`) and drawing a piece (`addPiece`). The step hands the
+    solids back and never sees a mesh. `createGame` gives one over its views (`Sliceable`,
+    `sliceSolid`); tests give `createBoxLaserPort` (`lib/testLaserPort.ts`), boxes and no
+    WebGL. **A whole game replays without WebGL**: `game.test.ts` plays a scripted player on
+    the fixtures twice and gets the same game, cuts included.
+  - **The engine around it** (`createGame.ts`): each step, read the input, call `stepGame`,
+    give the mouse its yaw, play the events. Each frame, one `GameFrame` (the state, the
+    tuning, `alpha`, `elapsed`, `real`, `owed`, whether she respawned, the camera;
+    `engine/frame.ts`) to every view in `views`, each a `FrameView` (`sync(frame)`,
+    `dispose()`) adapting a `createXView` whose own `sync` keeps its parameters. The player
+    comes first (she places the camera), the laser last (it is drawn from her muzzle as drawn).
+    A new thing to draw is a view in that list.
 - **The level is shared data**: `world.ts` draws `level.blocks` and `physics.ts` collides against
   the same boxes. A level is a file (see Levels): add a block once, there, or in the
   workbench's Level tab. Enemy patrols live there too, and `validateLevel` says which patrol a
@@ -508,7 +556,8 @@ plugin for the dev server only (see Editor).
   - **They hear, and tell each other**: `stepEnemies` takes the step's `noises` (`Noise`).
     `gunfire` (the player's shots, within `earshot`) brings patrolling and searching enemies
     to where it came from; a `cry` (one of them going down, within `alertRange`) brings those
-    patrolling. `createGame` collects them during a step and gives them to the next. An enemy
+    patrolling. `stepGame` collects them during a step (`GameState.noises`) and gives them to
+    the next. An enemy
     that sees the player keeps every ally within `alertRange` informed, each step, so one
     walking up to a fight joins it. Being shot sends an enemy looking for the shooter.
   - **They take turns to shoot**: only one winds up at a time, with `volleyGap` after each
@@ -559,7 +608,7 @@ plugin for the dev server only (see Editor).
   - **A hit makes them duck**: it puts off the next shot by `flinch`, which is what sends an
     enemy with cover behind it. One hit while winding up shoots first.
   - **They get out of the laser's way**: `PlayerView.beam` is the beam as it was last step
-    (`createGame` passes it). Within `beamRoom` of it an enemy gives up a shot it was winding
+    (`stepGame` passes it). Within `beamRoom` of it an enemy gives up a shot it was winding
     up, holds its fire, and goes behind something, or straight away from the beam when there
     is nothing. One that stays put is still cut.
   - **They find their way** with `lib/navigation.ts`: a walkable grid built once from the
@@ -600,9 +649,10 @@ plugin for the dev server only (see Editor).
       line-ups a few seeds rolled before the types were definitions.
     - **Bolts belong to their shooter's type**: `stepEnemies` returns `EnemyShot`s (a `Shot`
       with its `type`, and `by`: the id of who fired, for the flash at its muzzle), and
-      `createGame` keeps one `Flight` per type, each with the speed, lifetime, damage and look
-      of the weapon that type carries (`EnemyKind.weapon`, and its weapon's `shot`: the
-      runner's light rifle's are thinner and pink).
+      the game keeps one `Flight` per type (`GameState.bolts`), each with the speed, lifetime
+      and damage of the weapon that type carries (`EnemyKind.weapon`), and `createGame` one
+      shot view per type in the look of its weapon's `shot` (the runner's light rifle's are
+      thinner and pink).
     - **To add a type**: copy a file in `content/enemies/`, give it a new `id` and `order`, and
       change what makes it itself. Nothing else: the editor, the schema, saved settings, the
       rules and the views all go through the definitions. Its `model` is a folder in
@@ -665,10 +715,11 @@ plugin for the dev server only (see Editor).
     of a cut meet exactly on the cut. They last `lifetime` seconds, at most `limit` at once.
     Pieces block nothing: the player, enemies and shots pass through them, and enemies do not
     push them.
-  - **In the step** (`createGame.ts`), after the shots: the pieces move (`stepFragments`); the
-    laser is switched; the beam is cast and followed (`sweepBeams` → `meetBeam` → `traceStroke`);
-    each cut is made at once (`makeCut`: `sliceSolid` → `bodiesAfterCut` → `addFragments` →
-    `fragmentView.add`), so the rest of the step's beam meets the pieces; enemies cut are
+  - **In the step** (`stepGame`, `lib/game.ts`), after the shots: the pieces move
+    (`stepFragments`); the laser is switched; the beam is cast and followed (`sweepBeams` →
+    `meetBeam` → `traceStroke`); each cut is made at once (`makeCut`: the port's `slice` →
+    `bodiesAfterCut` → `addFragments` → the port's `addPiece`), and the solids the rest of the
+    step's beam can meet are the pieces from then on; enemies cut are
     marked by `sliceEnemies` (down at once, `sliced`, so the view hides the body in favour of
     its pieces, and back whole at the respawn). They count for the score like any other.
   - **A piece cut again is replaced by two** (`removeFragment`, then as above). One too small
@@ -726,15 +777,17 @@ plugin for the dev server only (see Editor).
       a new, shorter `max` at once. Type 2's voice is one of these by default (20 to 45 s).
     - `stepEnemySounds(tracks, { before, after, tuning, sounds, seed, dt })` keeps one
       `EnemySoundTrack` per enemy and returns the step's `cues` (file, volume, where);
-      `createGame` plays each with `sound.playFile(file, hearFrom(volume, at, ears))`.
+      `stepGame` hears each (`hearFrom(volume, at, listener)`) as a `file` event, and
+      `createGame` plays it with `sound.playFile`.
     - **Any recording in `assets/sounds/` can be given** (`SOUND_FILES`, a glob,
       `infra/soundFiles.ts`): drop a file there and it is in the editor's lists at the next
       reload. A saved sound whose file is gone plays nothing and shows as "(missing)".
-  - **Sounds come from what happened in a physics step**, never from the render path: the loop
-    calls `sound.play(hear(name, where, ears))` where the thing happens (a bolt is launched,
-    `jumped()` in `lib/physics.ts`, `newlyDown()` in `lib/enemies.ts`, the player's health
-    reaching 0). To add a sound: a name in `SOUND_NAMES` (`lib/sound.ts`), its recording,
-    volume and variation in `content/sounds.json`, and one such call.
+  - **Sounds come from what happened in a physics step**, never from the render path:
+    `stepGame` hears each (`hear(name, where, ears)`) where the thing happens (a bolt is
+    launched, `jumped()` in `lib/physics.ts`, `newlyDown()` in `lib/enemies.ts`, the player's
+    health reaching 0) and returns it as a `sound` event, which `createGame` plays
+    (`sound.play`). To add a sound: a name in `SOUND_NAMES` (`lib/sound.ts`), its recording,
+    volume and variation in `content/sounds.json`, and one such `heard(hear(…))` in the step.
   - **`hear` decides, the player only plays.** `hear` (pure, tested) makes a sound quieter with
     distance (silent beyond `earshot`) and puts it on the side it comes from as the camera sees
     it; the player's own sounds pass `null` for the place. Which recording, loudness and pitch
@@ -745,12 +798,12 @@ plugin for the dev server only (see Editor).
     except the one made by that first key or click.
   - **A loop is a state, said every step.** `sound.loop(name, tone | null)` (a `LoopName`, and a
     `LoopTone`: volume, playing rate) starts the loop if it isn't going, eases it toward
-    the tone if it is, and fades it out on `null`. The step says it every time, so nothing has
-    to remember to stop it, and it starts by itself once the audio is on. Pausing calls
-    `sound.hush()`, because no step runs to say stop; the first step after resuming starts it
-    again. To add a loop: a name in `LOOP_NAMES`, a file whose end runs into its start (named
-    in `content/sounds.json`), a pure function for its tone, and one `sound.loop` call in the
-    step.
+    the tone if it is, and fades it out on `null`. The step says it every time (a `loop` event
+    from every `stepGame`), so nothing has to remember to stop it, and it starts by itself
+    once the audio is on. Pausing calls `sound.hush()`, because no step runs to say stop; the
+    first step after resuming starts it again. To add a loop: a name in `LOOP_NAMES`, a file
+    whose end runs into its start (named in `content/sounds.json`), a pure function for its
+    tone, and its `loop` event in the step.
   - The player finds each named sound's recording by its file name in `SOUND_FILES`
     (`createSoundPlayer(target, { sounds, library })`); one that isn't there is silent and says
     so, and the content test (`contentProblems`) fails on it first. Those taken from elsewhere are all CC0 (real firearm recordings, an explosion, foley);
@@ -1253,7 +1306,9 @@ plugin for the dev server only (see Editor).
   `GameEvents` callbacks passed to `createGame` (`onEnemiesDown(total)` feeds the Scoreboard,
   `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`, `onLoading(progress)`
   the LoadingBar). When the HUD needs more
-  game state, add a callback there; React never touches three.js objects.
+  game state, add a callback there; React never touches three.js objects. The score and health
+  come from the step's events (`enemiesDown`, `health`), which `createGame` hands to these
+  callbacks: what React sees did not change shape when the step became `stepGame`.
   - **What the game reports never goes into `GameView`'s state.** Each report goes into a
     `createLatest` store (`src/lib/createLatest.ts`) that `GameView` holds, and only the
     component that shows it reads it (`useLatest`, `src/hooks/useLatest.ts`): `PlayerHud`, the
@@ -1430,10 +1485,11 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   carrying `TEST_CANNON`, a weapon made only of fixture data), the weapons `TEST_RIFLE`,
   `TEST_LIGHT_RIFLE` and `TEST_GUN`, `TEST_HOLD`, `TEST_PLAYER_HOLD`, `TEST_SOUNDS`,
   `TEST_WIELDERS` (each character's `carriedBy`: hold and design), `TEST_LEVEL` (a small
-  level that passes every check, to break one at a time) and `TEST_PROP`. Tests of the editor, the
-  schema and saved settings read the shipped definitions (`CONTENT`) and `DEFAULT_TUNING`, ids
-  and labels included, rather than repeat them; they still pass with a third file in
-  `content/enemies/`.
+  level that passes every check, to break one at a time) and `TEST_PROP`. The step's tests
+  play on them with `createBoxLaserPort` (`lib/testLaserPort.ts`) for the laser. Tests of the
+  editor, the schema and saved settings read the shipped definitions (`CONTENT`) and
+  `DEFAULT_TUNING`, ids and labels included, rather than repeat them; they still pass with a
+  third file in `content/enemies/`.
 - **Budgets** (`lib/budgets.ts`): every model's size, triangles and texture side, and all of
   `assets/` together (what a new player downloads besides the code). `infra/assetFacts.test.ts`
   reads the files on disk and fails on any budget gone over; `pnpm assets` prints the same

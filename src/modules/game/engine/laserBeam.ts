@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Sliceable } from '@/modules/game/engine/fragments';
-import type { BeamContact, CutTarget } from '@/modules/game/lib/laser';
+import type { BeamContact, CutTarget, ShownBeam } from '@/modules/game/lib/laser';
 import type { Vec3 } from '@/modules/game/lib/level';
 
 /**
@@ -22,14 +22,6 @@ export interface BeamHit {
   solid: Sliceable;
   distance: number;
   point: Vec3;
-}
-
-/** The beam to draw: from `origin` to `end`. */
-export interface ShownBeam {
-  origin: Vec3;
-  end: Vec3;
-  /** It ends on something (a solid, a block, the floor), rather than in thin air. */
-  striking: boolean;
 }
 
 export interface BeamStyle {

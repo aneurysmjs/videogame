@@ -1,0 +1,309 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { STEP } from '@/modules/game/lib/clock';
+import { defaultTuning, type LevelDefinition } from '@/modules/game/lib/content';
+import { TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
+import {
+  type AimRay,
+  createGameState,
+  type GameEvent,
+  type GameInput,
+  type GameSetup,
+  gameSetup,
+  type GameState,
+  stepGame,
+} from '@/modules/game/lib/game';
+import { at, type Vec3 } from '@/modules/game/lib/level';
+import {
+  type BoxLaserPort,
+  createBoxLaserPort,
+  type PieceAdded,
+  type PortCall,
+} from '@/modules/game/lib/testLaserPort';
+import type { Tuning } from '@/modules/game/lib/tuning';
+import { sub, unit } from '@/modules/game/lib/vec3';
+
+/** The fixtures' content as tuned by its own definitions (the brute included). */
+const TUNING = defaultTuning(TEST_CONTENT);
+
+/** No drones: in the tests of one step's order, nothing but her and the enemy acts. */
+const ALONE: Tuning = { ...TUNING, drones: { ...TUNING.drones, count: 0 } };
+
+/** Where the camera is, in the tests of one step: behind her at the spawn, a little up. */
+const CAMERA: Vec3 = { x: 0, y: 2, z: 9 };
+
+/** A ray from the camera through `point`. */
+function aimAt(point: Vec3, from: Vec3 = CAMERA): AimRay {
+  return { origin: from, direction: unit(sub(point, from)) ?? { x: 0, y: 0, z: -1 }, near: 3 };
+}
+
+/** Nothing asked: she stands, looking the way she faces at the spawn (−z). */
+const IDLE: GameInput = {
+  intent: { forward: 0, strafe: 0, turn: 0, jump: false },
+  cameraYaw: Math.PI,
+  trigger: { held: false, pressed: false },
+  laser: { toggled: false, held: false },
+  aim: aimAt(at(0, -10)),
+};
+
+interface OpenGameParams {
+  /** The one enemy's patrol: it appears at the first point, facing the second. */
+  patrol: Vec3[];
+  mode?: GameSetup['mode'];
+}
+
+/** A game on an open floor, the spawn at (0, 6), with one soldier on `patrol` and no drones. */
+function openGame({ patrol, mode }: OpenGameParams): GameSetup {
+  const level: LevelDefinition = {
+    ...TEST_LEVEL_DEFINITION,
+    id: 'open',
+    blocks: [],
+    enemies: [{ patrol }],
+    enemyTypes: ['enemyType1'],
+  };
+
+  return gameSetup({
+    content: { ...TEST_CONTENT, levels: [level] },
+    level: 'open',
+    tuning: ALONE,
+    seed: 1,
+    mode,
+  });
+}
+
+interface ScriptParams {
+  /** The step's number, from 0. */
+  n: number;
+  state: GameState;
+  /** The camera's yaw as the last step left it. */
+  yaw: number;
+}
+
+/**
+ * The player of a scripted game: she walks, backs up, strafes, jumps and turns, fires in bursts,
+ * and sweeps the laser, aimed from behind her at the nearest enemy up (or, now and then, at a
+ * piece of one). The same state gives the same input, so a game replays.
+ */
+function scripted({ n, state, yaw }: ScriptParams): GameInput {
+  const feet = state.player.position;
+  const away = (point: Vec3) => Math.hypot(point.x - feet.x, point.z - feet.z);
+  const [nearest] = state.enemies
+    .filter((enemy) => enemy.downFor === null)
+    .sort((a, b) => away(a.position) - away(b.position));
+  const [piece] = state.fragments.bodies;
+  const during = (from: number, to: number) => n >= from && n < to;
+  const cycle = n % 1200;
+  const onPiece = cycle >= 1000 && cycle < 1150 && piece;
+  const target = onPiece
+    ? piece.position
+    : nearest
+      ? { ...nearest.position, y: nearest.position.y + 0.9 + 0.3 * Math.sin(n / 7) }
+      : { x: feet.x, y: 0, z: feet.z - 10 };
+  const camera = { x: feet.x + Math.sin(yaw) * 3, y: feet.y + 2.2, z: feet.z + Math.cos(yaw) * 3 };
+  const wobble = n % 40 < 20 ? 1 : -1;
+
+  return {
+    intent: {
+      forward: during(0, 90) || during(700, 760) ? 1 : during(90, 110) ? -1 : 0,
+      strafe: during(110, 140) ? 1 : 0,
+      turn: (cycle >= 330 && cycle < 400) || onPiece ? wobble : during(140, 160) ? -1 : 0,
+      jump: n === 30 || n === 31 || n === 720,
+    },
+    cameraYaw: yaw,
+    trigger: { held: during(20, 110) || during(760, 820), pressed: n === 15 || n === 761 },
+    laser: {
+      toggled: n === 600 || n === 660,
+      held: (cycle >= 180 && cycle < 420) || (cycle >= 1000 && cycle < 1150),
+    },
+    aim: aimAt(target, camera),
+  };
+}
+
+/** A game played: how it ended, what every step caused, and what the laser asked of the port. */
+interface Played {
+  state: GameState;
+  events: GameEvent[][];
+  calls: PortCall[];
+  added: PieceAdded[];
+}
+
+interface PlayParams {
+  seed: number;
+  steps: number;
+}
+
+/** A game on the fixtures' level, `steps` long, played by `scripted`, with no WebGL anywhere. */
+function play({ seed, steps }: PlayParams): Played {
+  const setup = gameSetup({ content: TEST_CONTENT, level: 'test-level', tuning: TUNING, seed });
+  const port = createBoxLaserPort();
+  const events: GameEvent[][] = [];
+  let state = createGameState(setup);
+  let yaw = Math.PI;
+
+  for (let n = 0; n < steps; n++) {
+    const input = scripted({ n, state, yaw });
+    const stepped = stepGame(state, { input, dt: STEP, setup, ports: { laser: port } });
+    state = stepped.state;
+    yaw = stepped.cameraYaw;
+    events.push(stepped.events);
+  }
+
+  return { state, events, calls: port.calls, added: port.added };
+}
+
+/** An event's kind, to pick the events of one kind out of `GameEvent`. */
+interface OfKind<K extends GameEvent['kind']> {
+  kind: K;
+}
+
+/** Every event of `kind` in a game, in order. */
+function eventsOf<K extends GameEvent['kind']>(
+  events: readonly GameEvent[][],
+  kind: K,
+): Extract<GameEvent, OfKind<K>>[] {
+  return events.flat().filter((event): event is Extract<GameEvent, OfKind<K>> => {
+    return event.kind === kind;
+  });
+}
+
+describe('a whole game, replayed', () => {
+  const STEPS = 1500;
+  let first: Played;
+
+  beforeAll(() => {
+    first = play({ seed: 7, steps: STEPS });
+  });
+
+  it('is the same game every time from the same input and seed', () => {
+    const again = play({ seed: 7, steps: STEPS });
+
+    expect(JSON.stringify(again.state)).toBe(JSON.stringify(first.state));
+    expect(again.events).toEqual(first.events);
+    expect(again.calls).toEqual(first.calls);
+    expect(again.added).toEqual(first.added);
+  });
+
+  it('is a game: she fires, enemies fire back, go down and are cut up', () => {
+    expect(eventsOf(first.events, 'playerFired').length).toBeGreaterThan(0);
+    expect(eventsOf(first.events, 'enemyFired').length).toBeGreaterThan(0);
+    expect(first.state.enemiesDown).toBeGreaterThan(0);
+    expect(first.added.length).toBeGreaterThan(0);
+    expect(eventsOf(first.events, 'health').length).toBeGreaterThan(0);
+  });
+
+  it('is another game with another seed', () => {
+    const other = play({ seed: 8, steps: STEPS });
+
+    expect(JSON.stringify(other.state)).not.toBe(JSON.stringify(first.state));
+  });
+
+  it('says the laser loop every step, sounding only while the beam is on', () => {
+    const loops = first.events.map((step) => step.filter((event) => event.kind === 'loop'));
+
+    expect(loops.every((step) => step.length === 1)).toBe(true);
+    expect(loops.some(([loop]) => loop.kind === 'loop' && loop.tone !== null)).toBe(true);
+    expect(loops.some(([loop]) => loop.kind === 'loop' && loop.tone === null)).toBe(true);
+  });
+
+  it('reports her health in whole points, only when they change', () => {
+    const reported = eventsOf(first.events, 'health').map(({ health }) => health);
+
+    expect(reported.every(Number.isInteger)).toBe(true);
+    expect(reported.every((health, index) => health !== (reported[index - 1] ?? 100))).toBe(true);
+  });
+});
+
+describe('the order of a step, by its effects', () => {
+  it('moves the enemies before the player: they see her where the step found her', () => {
+    // A soldier 8 m in front of her, facing her; she is running at it.
+    const setup = openGame({ patrol: [at(0, -2), at(0, 4)] });
+    const start = createGameState(setup);
+    const running: GameState = {
+      ...start,
+      player: { ...start.player, velocity: { x: 0, y: 0, z: -6 } },
+    };
+    const input: GameInput = { ...IDLE, intent: { ...IDLE.intent, forward: 1 } };
+
+    const { state } = stepGame(running, { input, dt: STEP, setup, ports: { laser: port() } });
+    const [enemy] = state.enemies;
+
+    expect(enemy.mood).toBe('chase');
+    expect(state.player.position.z).toBeLessThan(running.player.position.z - 0.05);
+    expect(enemy.lastSeen).toEqual(running.player.position);
+  });
+
+  it('lets the enemies hear a noise made in one step in the next', () => {
+    // A soldier 10 m off with its back to her: too far to hear her move, near enough to hear a shot.
+    const setup = openGame({ patrol: [at(0, -4), at(0, -8)] });
+    const firing: GameInput = {
+      ...IDLE,
+      trigger: { held: false, pressed: true },
+      // To her right, away from the soldier.
+      aim: aimAt({ x: 8, y: 1, z: 6 }),
+    };
+
+    const fired = stepGame(createGameState(setup), {
+      input: firing,
+      dt: STEP,
+      setup,
+      ports: { laser: port() },
+    });
+
+    expect(fired.events).toContainEqual({ kind: 'playerFired' });
+    expect(fired.state.noises).toEqual([{ kind: 'gunfire', at: fired.state.player.position }]);
+    expect(fired.state.enemies[0].mood).toBe('patrol');
+
+    const heard = stepGame(fired.state, { input: IDLE, dt: STEP, setup, ports: { laser: port() } });
+
+    // It heard: it turns to where the shot came from (and sees her there).
+    expect(heard.state.enemies[0].mood).not.toBe('patrol');
+    expect(heard.state.enemies[0].lastSeen).toEqual(fired.state.player.position);
+    expect(heard.state.noises).toEqual([]);
+  });
+
+  it('makes a cut at once, so the rest of the step’s beam meets the pieces', () => {
+    // A soldier standing still 6 m in front of her; the beam on its left, then swept to its right.
+    const setup = openGame({ patrol: [at(0, 0), at(0, -4)], mode: 'frozen' });
+    const lasing: GameInput = {
+      ...IDLE,
+      laser: { toggled: false, held: true },
+      aim: aimAt({ x: -1.5, y: 1, z: 0 }),
+    };
+    const left = stepGame(createGameState(setup), {
+      input: lasing,
+      dt: STEP,
+      setup,
+      ports: { laser: port() },
+    });
+    const sweeping = port();
+
+    const swept = stepGame(left.state, {
+      input: { ...lasing, aim: aimAt({ x: 1.5, y: 1, z: 0 }) },
+      dt: STEP,
+      setup,
+      ports: { laser: sweeping },
+    });
+    const slice = sweeping.calls.findIndex(
+      (call) => call.kind === 'slice' && call.targets.includes('enemy 0'),
+    );
+    const after = sweeping.calls.slice(slice + 1);
+    const pieces = sweeping.added.map(({ id }) => `fragment ${id}`);
+
+    expect(left.state.enemies[0].downFor).toBeNull();
+    expect(slice).toBeGreaterThan(0);
+    expect(pieces).toHaveLength(2);
+    expect(after.length).toBeGreaterThan(0);
+    for (const call of after) {
+      expect(call.kind).toBe('meet');
+      expect(call.targets).not.toContain('enemy 0');
+      expect(call.targets).toEqual(expect.arrayContaining(pieces));
+    }
+    expect(swept.state.enemies[0].sliced).toBe(true);
+    expect(swept.state.fragments.bodies).toHaveLength(2);
+    expect(swept.events).toContainEqual({ kind: 'enemiesDown', total: 1 });
+  });
+});
+
+/** A fresh port of boxes, for one step. */
+function port(): BoxLaserPort {
+  return createBoxLaserPort();
+}
