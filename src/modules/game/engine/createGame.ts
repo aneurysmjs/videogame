@@ -39,6 +39,7 @@ import {
   weaponModelsOf,
 } from '@/modules/game/infra/propModels';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
+import { type CameraSettings, type CameraView, catchUp } from '@/modules/game/lib/camera';
 import {
   approachDistance,
   characterOpacity,
@@ -77,13 +78,6 @@ import {
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { isAlive, VITALS } from '@/modules/game/lib/vitals';
 
-/** The camera orbits a point this high above the player's feet: roughly the shoulders. */
-const CAMERA_LOOK_HEIGHT = 1.4;
-/**
- * Fraction of the gap to the player the camera's focus closes per second (frame-rate independent).
- * Only *following* is smoothed; turning with the mouse is immediate, or aiming feels like mud.
- */
-const CAMERA_FOLLOW = 0.995;
 const TURN_FOLLOW = 0.9999;
 
 /** Seconds the character takes to collapse when going down. */
@@ -111,6 +105,16 @@ export interface Game {
   setUntouchable(untouchable: boolean): void;
   /** Bring every enemy back now, at the start of its patrol, as the game started them. */
   respawnEnemies(): void;
+  /**
+   * How the camera is set up (`CameraSettings`, the content's at the start), from the next
+   * frame. It sits at their distance, facing and tilted as it was.
+   */
+  setCamera(camera: CameraSettings): void;
+  /**
+   * Put the camera at a tilt and a distance, facing as it does: the workbench shows what a
+   * setting does. It stays there until the cursor tilts it.
+   */
+  lookFrom(view: CameraView): void;
   dispose(): void;
 }
 
@@ -258,10 +262,12 @@ export function createGame(
   const character = characterView.root;
   scene.add(character);
 
-  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+  /** How the camera is set up: the content's, until the handle gives another (`setCamera`). */
+  let lens: CameraSettings = content.camera.settings;
+  const camera = new THREE.PerspectiveCamera(lens.fieldOfView, 1, 0.1, 200);
 
   const input = createKeyboardInput(container);
-  const mouse = createMouseLook(container);
+  const mouse = createMouseLook(container, lens);
   // The library: any recording the editor gives an enemy can be played by its file name.
   const sound = createSoundPlayer(container, { sounds: content.sounds, library: SOUND_FILES });
   const shots = createShotView(scene, hers.weapon.shot);
@@ -347,9 +353,13 @@ export function createGame(
 
   function placeCamera(frameTime: number, snap = false) {
     const { x, y, z } = character.position;
-    focus.lerp(
-      { x, y: y + CAMERA_LOOK_HEIGHT, z },
-      snap ? 1 : 1 - Math.pow(1 - CAMERA_FOLLOW, frameTime),
+    // Only *following* is smoothed; turning with the mouse is immediate, or aiming feels like mud.
+    const along = snap ? 1 : catchUp(lens.trail, frameTime);
+    const up = snap ? 1 : catchUp(lens.trailUp, frameTime);
+    focus.set(
+      focus.x + (x - focus.x) * along,
+      focus.y + (y + lens.lookHeight - focus.y) * up,
+      focus.z + (z - focus.z) * along,
     );
 
     const orbit = mouse.orbit();
@@ -441,6 +451,7 @@ export function createGame(
           alpha,
           frameTime: elapsed,
           camera,
+          fade: lens,
           powered: isAlive(now.vitals),
         }),
       dispose: () => droneView.dispose(),
@@ -644,6 +655,17 @@ export function createGame(
 
     respawnEnemies() {
       state = respawnEnemies(state, setup.world);
+    },
+
+    setCamera(next) {
+      lens = next;
+      mouse.setCamera(next);
+      camera.fov = next.fieldOfView;
+      camera.updateProjectionMatrix();
+    },
+
+    lookFrom(view) {
+      mouse.lookFrom(view);
     },
 
     dispose() {

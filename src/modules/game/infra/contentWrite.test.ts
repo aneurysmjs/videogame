@@ -16,6 +16,7 @@ const FILES = [
   ),
   { kind: 'player', name: null },
   { kind: 'drones', name: null },
+  { kind: 'camera', name: null },
   { kind: 'sounds', name: null },
 ].map((address) => {
   const path = contentPath(address);
@@ -28,6 +29,7 @@ const FILES = [
 const [SOLDIER] = FILES;
 const [PLAYER] = FILES.filter(({ address }) => address.kind === 'player');
 const [LEVEL] = FILES.filter(({ address }) => address.kind === 'levels');
+const [CAMERA] = FILES.filter(({ address }) => address.kind === 'camera');
 
 describe('contentWrite', () => {
   it('writes each shipped file, saved as it is, back byte for byte', () => {
@@ -52,6 +54,26 @@ describe('contentWrite', () => {
     const changed = written.text.split('\n').filter((line, at) => line !== before[at]);
 
     expect(changed).toEqual([`    "sightRange": ${body.tuning.sightRange},`]);
+  });
+
+  it('writes the camera to camera.json, one line for a slider moved, and refuses one off its row', () => {
+    const body = JSON.parse(CAMERA.text);
+    body.settings.distance += 0.1;
+    const written = contentWrite({ address: CAMERA.address, body, current: CAMERA.text });
+
+    if (!written.ok) {
+      throw new Error(written.error);
+    }
+    const before = CAMERA.text.split('\n');
+
+    expect(written.path).toBe(`${CONTENT_DIR}/camera.json`);
+    expect(written.text.split('\n').filter((line, at) => line !== before[at])).toHaveLength(1);
+
+    const far = JSON.parse(CAMERA.text);
+    far.settings.distance = 400;
+    expect(
+      contentWrite({ address: CAMERA.address, body: far, current: CAMERA.text }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining('distance') });
   });
 
   it('keeps the file’s order whatever order the keys were sent in', () => {

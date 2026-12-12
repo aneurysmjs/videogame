@@ -1,11 +1,5 @@
-import {
-  DEFAULT_ORBIT,
-  look,
-  ORBIT_LIMITS,
-  type Orbit,
-  wrapAngle,
-  zoom,
-} from '@/modules/game/lib/orbit';
+import { type CameraSettings, type CameraView, orbitOf, radians } from '@/modules/game/lib/camera';
+import { look, ORBIT_LIMITS, type Orbit, wrapAngle } from '@/modules/game/lib/orbit';
 import type { Trigger } from '@/modules/game/lib/shooting';
 
 /**
@@ -28,6 +22,11 @@ import type { Trigger } from '@/modules/game/lib/shooting';
  *   game doesn't fire.
  * - **The right button fires the laser** for as long as it is held, and doesn't move the camera
  *   either.
+ *
+ * The normal view and the tilts at the top and the bottom are the camera's settings
+ * (`CameraSettings`, content): the transitions that need them take them. **The wheel does
+ * nothing**: the camera stays at its settings' distance, and only a block in its way brings it
+ * nearer (`lib/cameraCollision.ts`).
  *
  * No DOM: `engine/mouseLook.ts` feeds real events in and calls `tickMouse` every frame.
  */
@@ -58,10 +57,6 @@ export const MOUSE = {
    * re-entering the window, a stalled frame), which would otherwise whip the camera round.
    */
   maxMovement: 150,
-  /** Pitch with the cursor at the very top: almost level, looking toward the horizon. */
-  pitchAtTop: ORBIT_LIMITS.minPitch,
-  /** Pitch with the cursor at the very bottom: looking down at the ground ahead. */
-  pitchAtBottom: 1.05,
   /** How fast the tilt catches up with the cursor, per second. */
   pitchEaseRate: 10,
   /** Beyond this distance from the center (0–1), the camera keeps turning toward that side. */
@@ -72,12 +67,10 @@ export const MOUSE = {
 
 const RELEASED: Trigger = { held: false, pressed: false };
 
-export const INITIAL_MOUSE: MouseState = {
-  orbit: DEFAULT_ORBIT,
-  cursor: null,
-  trigger: RELEASED,
-  laser: false,
-};
+/** The mouse as a game starts: the camera at its normal view, nothing held. */
+export function initialMouse(camera: CameraView): MouseState {
+  return { orbit: orbitOf(camera), cursor: null, trigger: RELEASED, laser: false };
+}
 
 const LEFT_BUTTON = 0;
 const RIGHT_BUTTON = 2;
@@ -88,14 +81,23 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-/** The tilt for a cursor height: the middle is the default view, the edges are the extremes. */
-export function pitchForCursor(y: number): number {
+/** The camera's tilt at the normal view, and with the cursor at the top and the bottom. */
+export type CursorTilt = Pick<CameraSettings, 'tilt' | 'tiltAtTop' | 'tiltAtBottom'>;
+
+/**
+ * The tilt (radians) for a cursor height: the middle is the normal view, the top looks toward
+ * the horizon (`tiltAtTop`), the bottom down at the floor (`tiltAtBottom`).
+ */
+export function pitchForCursor(y: number, { tilt, tiltAtTop, tiltAtBottom }: CursorTilt): number {
   const t = clamp(y, -1, 1);
-  const target = t < 0 ? MOUSE.pitchAtTop : MOUSE.pitchAtBottom;
+  const normal = radians(tilt);
+  const target = radians(t < 0 ? tiltAtTop : tiltAtBottom);
 
-  const pitch = DEFAULT_ORBIT.pitch + (target - DEFAULT_ORBIT.pitch) * Math.abs(t);
-
-  return clamp(pitch, ORBIT_LIMITS.minPitch, ORBIT_LIMITS.maxPitch);
+  return clamp(
+    normal + (target - normal) * Math.abs(t),
+    ORBIT_LIMITS.minPitch,
+    ORBIT_LIMITS.maxPitch,
+  );
 }
 
 /**
@@ -137,21 +139,47 @@ export function pointerLeave(state: MouseState): MouseState {
 }
 
 /** Per frame: ease the tilt toward the cursor's height, and keep turning at the edges. */
-export function tickMouse(state: MouseState, dt: number): MouseState {
+export function tickMouse(state: MouseState, dt: number, camera: CursorTilt): MouseState {
   if (state.cursor === null) {
     return state;
   }
 
   const { orbit, cursor } = state;
   const ease = 1 - Math.exp(-MOUSE.pitchEaseRate * dt);
-  const pitch = orbit.pitch + (pitchForCursor(cursor.y) - orbit.pitch) * ease;
+  const pitch = orbit.pitch + (pitchForCursor(cursor.y, camera) - orbit.pitch) * ease;
   const yaw = wrapAngle(orbit.yaw + edgeTurnRate(cursor.x) * dt);
 
   return { ...state, orbit: { ...orbit, pitch, yaw } };
 }
 
-export function wheel(state: MouseState, deltaY: number): MouseState {
-  return { ...state, orbit: zoom(state.orbit, deltaY) };
+/** The camera's distance, of its settings. */
+export type CameraDistance = Pick<CameraSettings, 'distance'>;
+
+/**
+ * The camera's settings changed under a game: it sits at their distance from now on, facing and
+ * tilted as it was (the tilt follows the cursor again when it is over the game).
+ */
+export function retuneMouse(state: MouseState, { distance }: CameraDistance): MouseState {
+  return distance === state.orbit.distance
+    ? state
+    : { ...state, orbit: { ...state.orbit, distance } };
+}
+
+/**
+ * Put the camera at `view` (a tilt and a distance), facing as it does: the workbench shows what
+ * a setting does. It stays there until the cursor tilts it.
+ */
+export function lookFrom(state: MouseState, view: CameraView): MouseState {
+  const { pitch, distance } = orbitOf(view);
+
+  return {
+    ...state,
+    orbit: {
+      yaw: state.orbit.yaw,
+      pitch: clamp(pitch, ORBIT_LIMITS.minPitch, ORBIT_LIMITS.maxPitch),
+      distance,
+    },
+  };
 }
 
 /**

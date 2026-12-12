@@ -1,3 +1,4 @@
+import type { CameraSettings } from '@/modules/game/lib/camera';
 import {
   type CarriedWeapon,
   carriedBy,
@@ -289,6 +290,24 @@ export const TEST_PROP: PropDefinition = {
   fit: 'stretch',
 };
 
+/**
+ * The camera's settings tests play with: close behind her and above, as it was when its numbers
+ * became content. Frozen, like the tuning: a camera fitted again in the workbench fails no test
+ * of the rules.
+ */
+export const TEST_CAMERA: CameraSettings = Object.freeze({
+  distance: 3.2,
+  tilt: 25,
+  lookHeight: 1.75,
+  fieldOfView: 60,
+  tiltAtTop: 3,
+  tiltAtBottom: 60,
+  trail: 0.06,
+  trailUp: 0.2,
+  droneFadeStart: 3,
+  droneFadeEnd: 1.6,
+});
+
 /** Content for tests of the views and the game: the two types as they were, and the brute. */
 export const TEST_CONTENT: Content = {
   enemies: [
@@ -327,6 +346,7 @@ export const TEST_CONTENT: Content = {
     tuning: TEST_TUNING.drones,
     shot: { color: '#7df9ff', impactColor: '#d6fdff', width: 0.05, length: 0.7, impactSize: 0.18 },
   },
+  camera: { notes: '', settings: TEST_CAMERA },
   sounds: { notes: '', named: TEST_SOUNDS, loops: { laserHum: { file: 'laser-hum.wav' } } },
   props: [TEST_PROP],
   levels: [TEST_LEVEL_DEFINITION],

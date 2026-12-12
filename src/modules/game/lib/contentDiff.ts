@@ -1,4 +1,5 @@
 import type {
+  CameraDefinition,
   Content,
   DronesDefinition,
   EnemyDefinition,
@@ -53,6 +54,12 @@ export interface DronesChange {
   definition: DronesDefinition;
 }
 
+/** The camera's definition, changed. */
+export interface CameraChange {
+  kind: 'camera';
+  definition: CameraDefinition;
+}
+
 /** A weapon whose definition changed: its file is named for its id. */
 export interface WeaponChange {
   kind: 'weapons';
@@ -68,12 +75,18 @@ export interface LevelChange {
 }
 
 /** A definition that differs from the project's, as it is now. */
-export type ContentChange = EnemyChange | PlayerChange | DronesChange | WeaponChange | LevelChange;
+export type ContentChange =
+  | EnemyChange
+  | PlayerChange
+  | DronesChange
+  | CameraChange
+  | WeaponChange
+  | LevelChange;
 
 /**
  * The definitions in `after` that differ from the same ones in `before` (the project's), in the
- * order the editor shows them: the player, the drones, each type of enemy, each weapon, then each
- * level. A type or a weapon `before` does not have is left out: the editor only changes what
+ * order the editor shows them: the player, the drones, the camera, each type of enemy, each
+ * weapon, then each level. A type or a weapon `before` does not have is left out: the editor only changes what
  * exists. A level is not: the workbench's level editor draws new ones, and a new level is a new
  * file.
  */
@@ -85,6 +98,9 @@ export function contentChanges(before: Content, after: Content): ContentChange[]
   }
   if (!sameData(before.drones, after.drones)) {
     changes.push({ kind: 'drones', definition: after.drones });
+  }
+  if (!sameData(before.camera, after.camera)) {
+    changes.push({ kind: 'camera', definition: after.camera });
   }
   for (const definition of after.enemies) {
     const was = before.enemies.find((each) => each.id === definition.id);

@@ -76,6 +76,29 @@ describe('contentChanges', () => {
     ).toEqual(['player', 'drones', 'enemies', 'weapons']);
   });
 
+  it('gives the camera when it is set up another way, after the drones', () => {
+    const camera = {
+      ...TEST_CONTENT.camera,
+      settings: { ...TEST_CONTENT.camera.settings, distance: 5 },
+    };
+    const after = {
+      ...tunedContent(TEST_CONTENT, { ...TUNING, drones: { ...TUNING.drones, count: 1 } }),
+      camera,
+    };
+
+    expect(contentChanges(TEST_CONTENT, after)).toEqual([
+      { kind: 'drones', definition: after.drones },
+      { kind: 'camera', definition: camera },
+    ]);
+    // The same settings in another object are no change.
+    expect(
+      contentChanges(TEST_CONTENT, {
+        ...TEST_CONTENT,
+        camera: { ...TEST_CONTENT.camera, settings: { ...TEST_CONTENT.camera.settings } },
+      }),
+    ).toEqual([]);
+  });
+
   it('takes a slider’s arithmetic noise for no change', () => {
     const tuning: Tuning = {
       ...TUNING,

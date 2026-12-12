@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import camera from '@/modules/game/content/camera.json';
 import drones from '@/modules/game/content/drones.json';
 import runner from '@/modules/game/content/enemies/runner.json';
 import soldier from '@/modules/game/content/enemies/soldier.json';
@@ -8,6 +9,7 @@ import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { type ContentFiles, readContent } from '@/modules/game/infra/content.schema';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import { tuningSchema } from '@/modules/game/infra/tuning.schema';
+import { CAMERA_FIELDS } from '@/modules/game/lib/camera';
 import { contentProblems, defaultTuning } from '@/modules/game/lib/content';
 import { TUNING_FIELDS } from '@/modules/game/lib/tuning';
 import { HOLD_FIELDS, WEAPON_FIELDS } from '@/modules/game/lib/weapon';
@@ -28,6 +30,7 @@ function files(changes: Partial<ContentFiles> = {}): ContentFiles {
     enemies: { 'enemies/soldier.json': soldier, 'enemies/runner.json': runner },
     player,
     drones,
+    camera,
     sounds,
     weapons: byId('weapons', CONTENT.weapons),
     props: byId('props', CONTENT.props),
@@ -87,6 +90,32 @@ describe('readContent', () => {
     expect(() => readContent(files({ enemies: { 'a.json': soldier, 'b.json': sharing } }))).toThrow(
       /order 1/,
     );
+  });
+
+  it.each(CAMERA_FIELDS.map((row) => [row.key, row] as const))(
+    'takes the camera’s %s at both ends of its row, and refuses it beyond, naming its file',
+    (key, { min, max, step }) => {
+      const set = (value: number) =>
+        files({ camera: { ...camera, settings: { ...camera.settings, [key]: value } } });
+
+      expect(readContent(set(min)).camera.settings[key]).toBe(min);
+      expect(readContent(set(max)).camera.settings[key]).toBe(max);
+      expect(() => readContent(set(max + step))).toThrow(
+        new RegExp(`camera\\.json[\\s\\S]*${key}`),
+      );
+      expect(() => readContent(set(min - step))).toThrow(/camera\.json/);
+    },
+  );
+
+  it('refuses a camera with a setting missing, or one it does not have', () => {
+    const { trail: _trail, ...short } = camera.settings;
+
+    expect(() => readContent(files({ camera: { ...camera, settings: short } }))).toThrow(
+      /camera\.json[\s\S]*trail/,
+    );
+    expect(() =>
+      readContent(files({ camera: { ...camera, settings: { ...camera.settings, roll: 3 } } })),
+    ).toThrow(/camera\.json[\s\S]*roll/);
   });
 
   it('names the file and the setting that is wrong', () => {

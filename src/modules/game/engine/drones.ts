@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { characterOpacity } from '@/modules/game/lib/cameraCollision';
+import { type DroneFade, droneOpacity } from '@/modules/game/lib/camera';
 import { DRONE, type Drone } from '@/modules/game/lib/drones';
 
 export interface DroneSyncParams {
@@ -8,13 +8,16 @@ export interface DroneSyncParams {
   alpha: number;
   frameTime: number;
   camera: THREE.Camera;
+  /** When one near the camera fades (the camera's settings). */
+  fade: DroneFade;
   powered: boolean;
 }
 
 export interface DroneView {
   /**
    * Draw the drones between the last two physics steps (`alpha` 0 = `previous`, 1 = `current`).
-   * `frameTime` eases their turning, `camera` fades one that flies right up to the lens, and
+   * `frameTime` eases their turning, `camera` fades one that flies between it and the player (by
+   * `fade`), and
    * `powered` is whether their owner is up: without power their eyes go dark.
    */
   sync(frame: DroneSyncParams): void;
@@ -53,6 +56,7 @@ interface DrawParams {
   alpha: number;
   frameTime: number;
   camera: THREE.Camera;
+  fade: DroneFade;
   powered: boolean;
 }
 
@@ -94,7 +98,10 @@ export function createDroneView(scene: THREE.Scene): DroneView {
     return { root, body, light, eye, band };
   }
 
-  function draw(mesh: DroneMesh, { from, drone, alpha, frameTime, camera, powered }: DrawParams) {
+  function draw(
+    mesh: DroneMesh,
+    { from, drone, alpha, frameTime, camera, fade, powered }: DrawParams,
+  ) {
     const { root, body, light, eye, band } = mesh;
     root.position.set(
       from.position.x + (drone.position.x - from.position.x) * alpha,
@@ -119,8 +126,8 @@ export function createDroneView(scene: THREE.Scene): DroneView {
     eye.scale.set(1 + flash * 0.5, 1 + flash * 1.2, 1);
     band.scale.setScalar(1 + flash * 0.3);
 
-    // One that flies right up to the camera fades out instead of filling the screen.
-    const opacity = characterOpacity(camera.position.distanceTo(root.position));
+    // One that flies between the camera and the player fades out instead of filling the screen.
+    const opacity = droneOpacity(camera.position.distanceTo(root.position), fade);
     root.visible = opacity > 0.01;
     for (const material of [body, light]) {
       material.opacity = opacity;
@@ -129,7 +136,7 @@ export function createDroneView(scene: THREE.Scene): DroneView {
   }
 
   return {
-    sync({ previous, current, alpha, frameTime, camera, powered }) {
+    sync({ previous, current, alpha, frameTime, camera, fade, powered }) {
       // The squad can shrink (the editor): let go of drones that are gone.
       for (const [id, { root, body, light }] of meshes) {
         if (!current.some((drone) => drone.id === id)) {
@@ -149,7 +156,7 @@ export function createDroneView(scene: THREE.Scene): DroneView {
         }
 
         const from = previous.find((p) => p.id === drone.id) ?? drone;
-        draw(mesh, { from, drone, alpha, frameTime, camera, powered });
+        draw(mesh, { from, drone, alpha, frameTime, camera, fade, powered });
       }
     },
 

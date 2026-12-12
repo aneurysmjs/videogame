@@ -1,4 +1,4 @@
-import { BoxesIcon, MapIcon, PersonStandingIcon, SwordsIcon } from 'lucide-react';
+import { BoxesIcon, MapIcon, PersonStandingIcon, SwordsIcon, VideoIcon } from 'lucide-react';
 import { type FC, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -10,10 +10,11 @@ import type { Content } from '@/modules/game/lib/content';
 import { contentChanges } from '@/modules/game/lib/contentDiff';
 import { ArenaTab } from '@/modules/workbench/components/ArenaTab';
 import { AssetsTab } from '@/modules/workbench/components/AssetsTab';
+import { CameraTab } from '@/modules/workbench/components/CameraTab';
 import { FitTab } from '@/modules/workbench/components/FitTab';
 import { type LevelPlay, LevelTab } from '@/modules/workbench/components/LevelTab';
 
-type Tab = 'assets' | 'fit' | 'level' | 'arena';
+type Tab = 'assets' | 'fit' | 'camera' | 'level' | 'arena';
 
 interface WorkbenchProps {
   /** Writes what differs from the project's files into them: given only under `pnpm dev`. */
@@ -25,13 +26,14 @@ interface WorkbenchProps {
 /**
  * The workbench (`/workbench`): a quiet stage beside the game for bringing content in. Assets
  * lists every model file with its cost and what the checks say; Fit shows a character as the
- * game draws it, weapon in hand, and fits its definition with sliders; Level draws a level from
- * above, checked as it is drawn; Arena runs the real game on a level with one type of enemy,
- * slowed down or a step at a time ("Play here" opens it on the level being drawn).
+ * game draws it, weapon in hand, and fits its definition with sliders; Camera sets the camera up
+ * behind the player, beside a game to try it in; Level draws a level from above, checked as it is
+ * drawn; Arena runs the real game on a level with one type of enemy, slowed down or a step at a
+ * time ("Play here" opens it on the level being drawn).
  *
  * It works on its own copy of the definitions, starting from the project's files (not the
- * editor's draft): what Fit and Level change, Arena plays, and Export or Save to project takes to the
- * files, as the editor's do. Only one tab is drawn at a time (the others are unmounted), so only
+ * editor's draft): what Fit, Camera and Level change, Arena plays, and Export or Save to project
+ * takes to the files, as the editor's do. Only one tab is drawn at a time (the others are unmounted), so only
  * one WebGL context is alive; the files they load come from one store, each fetched once.
  */
 export const Workbench: FC<WorkbenchProps> = ({ onSave, initialTab = 'assets' }) => {
@@ -63,6 +65,10 @@ export const Workbench: FC<WorkbenchProps> = ({ onSave, initialTab = 'assets' })
               <PersonStandingIcon />
               {t('workbench.tab.fit')}
             </TabsTrigger>
+            <TabsTrigger value="camera">
+              <VideoIcon />
+              {t('workbench.tab.camera')}
+            </TabsTrigger>
             <TabsTrigger value="level">
               <MapIcon />
               {t('workbench.tab.level')}
@@ -80,6 +86,9 @@ export const Workbench: FC<WorkbenchProps> = ({ onSave, initialTab = 'assets' })
       </TabsContent>
       <TabsContent value="fit" className="min-h-0">
         <FitTab content={content} onChange={setContent} store={store} />
+      </TabsContent>
+      <TabsContent value="camera" className="min-h-0">
+        <CameraTab content={content} onChange={setContent} store={store} />
       </TabsContent>
       <TabsContent value="level" className="min-h-0">
         <LevelTab

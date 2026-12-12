@@ -109,7 +109,8 @@ rules for adding text; in short:
   tabs. With none, the browser's languages (`navigator.languages`: `es-CO` is `es`), else
   English. `useStoredLocale` reads it; the prerendered shell and the first render are English.
 - **Text kept as data holds keys**: a slider row's `label` and `hint` (`TUNING_FIELDS`,
-  `HOLD_FIELDS`, `WEAPON_FIELDS`) are keys that `SettingSlider` translates, with the unit
+  `HOLD_FIELDS`, `WEAPON_FIELDS`, `CAMERA_FIELDS`) are keys that `SettingSlider` translates, with
+  the unit
   (`units.*`); a test holds every row to the locale files. Maps of options are
   `Record<…, MessageKey>`.
 - **Not translated**: content (a definition's `label`, file, clip and sound names), and the
@@ -209,6 +210,8 @@ src/modules/game/
                 #   iron-reaper.json), named for its id: its look (and model, if it has one),
                 #   its three points, its shots' look and what they do
     drones.json #   the drones: tuning defaults, shot look
+    camera.json #   the camera behind the player: where it sits and looks, how far the cursor
+                #   tilts it, how it follows, when a drone in its way fades
     sounds.json #   each named sound's recording, volume and pitch variation; the loops' files
     levels/     #   a level a file (yard.json: the game's; courtyard.json; arena.json: the
                 #   workbench's), named for its id: floor, spawn, blocks, patrols, decor
@@ -234,9 +237,13 @@ src/modules/game/
                 #   GameSetup (what it is played on), GameInput, LaserPort, GameEvent
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state
     controls.ts # intent + camera → camera yaw, heading and MoveInput
-    orbit.ts    # third-person camera math: look, zoom, offset
+    orbit.ts    # third-person camera math: look, offset (no zoom: the distance is a setting)
+    camera.ts   # the camera's settings (CameraSettings) and their rows (CAMERA_FIELDS), which
+                #   the workbench's sliders and the content's schema are built from; orbitOf (the
+                #   normal view), catchUp (how it follows), droneOpacity, cameraProblems
     keyboard.ts # keyboard state + pure transitions (keyDown, keyUp, readIntent)
-    mouse.ts    # mouse aiming: cursor height → tilt, movement → turn, edges → keep turning
+    mouse.ts    # mouse aiming: cursor height → tilt, movement → turn, edges → keep turning;
+                #   retuneMouse (new settings under a game), lookFrom (put it at a view)
     cameraCollision.ts # keeps the camera in front of blocks; fades the character up close
     ray.ts      # ray vs box (slab test) and clear lines of sight, shared by camera collision,
                 #   shooting, enemies and drones
@@ -377,12 +384,14 @@ src/modules/workbench/
                 #   fit.ts (fitFields, fitValuesOf, fitDefinition: a definition to and from the
                 #   Fit tab's form), arena.ts (arenaContent: a roster of one on a level;
                 #   arenaTuning), levelEditor.ts (the Level tab's edits: moveBlock, resizeBlock,
-                #   addBlock, addPatrol…, snapped to SNAP; floorPointOf)
+                #   addBlock, addPatrol…, snapped to SNAP; floorPointOf), camera.ts (the Camera
+                #   tab: CAMERA_GROUPS, withCamera, shownView: where a change is seen from)
   infra/        # fit.schema.ts (fitSchemaFor), arena.schema.ts (arenaSchema, the seed),
                 #   level.schema.ts (the Level tab's forms: LEVEL_FIELDS, blockFormSchema,
                 #   newLevelSchemaFor)
   components/   # WorkbenchPage (who may open it), Workbench (tabs, its own definitions,
-                #   one store), AssetsTab, FitTab + FitPreview, LevelTab + LevelMap, ArenaTab
+                #   one store), AssetsTab, FitTab + FitPreview, CameraTab, LevelTab + LevelMap,
+                #   ArenaTab
 ```
 
 The editor's Save to project has one piece outside `src/`: `config/vite/contentSave.ts`, a Vite
@@ -484,8 +493,40 @@ plugin for the dev server only (see Editor).
   cameras.
 - **Camera** is a third-person orbit around the player (`createMouseLook`, rules in `lib/mouse.ts`),
   aimed with a free (never locked) cursor:
+  - **How it is set up is content, not constants** (`content/camera.json`, a `CameraDefinition`:
+    `notes` and `settings`, a `CameraSettings`, `lib/camera.ts`): ten numbers, angles in
+    degrees and trails in seconds, as a person sets them. `CAMERA_FIELDS` has a row for each;
+    the content's schema (`cameraSettingsSchema`) and the workbench's Camera tab's sliders are
+    both built from it. The rules take what they need of it as an argument
+    (`initialMouse(camera)`, `tickMouse(state, dt, camera)`, `droneOpacity(distance, fade)`),
+    and `createGame` reads `content.camera.settings`. `cameraProblems` (part of
+    `contentProblems`) says what a row cannot: the normal view's tilt is between the cursor's
+    two, and a drone fades from further off than where it is hidden. **Change the camera in the Camera tab** (see The
+    workbench), or in the file: never by a constant in the engine.
+  - **Close behind her and above** (`distance` 3.2, `tilt` 25°, `fieldOfView` 60°). It orbits,
+    and looks at, **the top of her head** (`lookHeight` 1.75), not her middle: she stands in
+    the lower half of the view, some two fifths of it tall, and what she aims at is seen over
+    her head at every tilt. A camera this near aimed at her chest hides whoever stands in front
+    of her behind her own back. `lookHeight` is never above her collider (its row's `max`), so
+    the point it looks at is never inside a block.
+  - **There is no zoom: the wheel does nothing.** The camera stays at `distance`, and only a
+    block in its way brings it nearer (below). Its row starts where a camera would fade her
+    (`CAMERA_COLLISION.fadeStart`), so no setting hides her. The game's element still takes
+    the wheel (`preventDefault` in `createMouseLook`), so it does not scroll the page under the
+    game instead, nor zoom it with Ctrl or a pinch; `mouseLook.test.ts` holds the orbit still
+    through wheel events, and fails with a zoom put back. Never add a wheel zoom back without
+    being asked: it was taken out on purpose.
+  - **It follows her closely along the floor and slowly up and down** (`trail` 0.06 s,
+    `trailUp` 0.2 s; `catchUp`): she is `speed × trail` ahead of the point it looks at, about a
+    third of a metre at a run (with a long trail she ran off toward the edge of the view), and
+    a jump is seen as her leaving the floor, not as the world dropping.
+  - **A game running takes new settings** (`Game.setCamera`: it sits at their distance, facing
+    and tilted as it was, `retuneMouse`), and is put at a view to show one (`Game.lookFrom`, a
+    `CameraView`: a tilt and a distance, kept until the cursor tilts it). Both are for the
+    workbench's Camera tab; the game itself never calls them.
   - **Tilt follows where the cursor is, not how far it has moved.** Middle of the game area = the
-    normal view, top = toward the horizon, bottom = looking down; eased (`tickMouse`, per frame).
+    normal view, top = toward the horizon (`tiltAtTop`), bottom = looking down (`tiltAtBottom`);
+    eased (`tickMouse`, per frame).
     Never accumulate vertical mouse movement into pitch: a free cursor is boxed in, so the
     total drifts and "cursor in the middle" stops meaning "normal view" (it ended up overhead).
   - **Turning follows mouse movement** (move right, turn right), and **near the left/right edges
@@ -493,12 +534,16 @@ plugin for the dev server only (see Editor).
     runs out of room. Each event's movement is capped (`maxMovement`) against browser glitches.
   - Nothing moves while the game has no focus or the cursor is outside it (`pointerLeave` on
     leave and blur), so the camera is never left spinning and the mouse can always leave.
-  - **Mouse buttons never move the camera.** The left button shoots, the right one fires the
-    laser (so the game's element shows no context menu); the wheel zooms.
+  - **Mouse buttons never move the camera**, and neither does the wheel. The left button
+    shoots, the right one fires the laser (so the game's element shows no context menu).
   - **The camera never passes through blocks** (`lib/cameraCollision.ts`): a ray from the
     character toward the camera stops it in front of the first block, pulling in at once and
     easing back out. Backed against a wall it comes right up behind the head, and the character
     fades out (`characterOpacity`) rather than filling the screen.
+  - **A drone between the camera and her fades out** (`droneOpacity`, `lib/camera.ts`: solid
+    from `droneFadeStart`, 3 units off, gone at `droneFadeEnd`, 1.6). The camera sits among the
+    drones' routes, so one is always passing the lens, as large on screen as she is; those
+    beside and ahead of her are far enough to stay solid.
 - **Shooting** (`lib/shooting.ts`): the left button is a trigger (`held` + a `pressed` edge,
   `lib/mouse.ts`), read once per physics step. Shots aim where the cursor points: a camera ray
   through the cursor finds the first block or the floor beyond the character (`aimPoint`), and the
@@ -1086,7 +1131,8 @@ plugin for the dev server only (see Editor).
 - **Content** (`content/`, `lib/content.ts`, `infra/content.ts`, `infra/content.schema.ts`): what
   the game is made of, as JSON files: a type of enemy a file in `content/enemies/`, a weapon a
   file in `content/weapons/`, a level a file in `content/levels/`, a prop a file in
-  `content/props/`, and `player.json`, `drones.json`, `sounds.json`. A definition holds
+  `content/props/`, and `player.json`, `drones.json`, `camera.json`, `sounds.json`. A definition
+  holds
   everything that makes the thing itself: its label, its `model` folder, its tuning defaults,
   its hold and the weapon it carries (by id), the look of its shots, its stand-in's colours,
   its sounds, and `notes` (the reasoning a comment would carry). Five rules:
@@ -1104,7 +1150,8 @@ plugin for the dev server only (see Editor).
     carrying a weapon there is) and `contentProblems` (every
     sound named is a recording, chase speed under the player's, holds over a barricade and at
     the eye, grip before support, the laser's hum under an enemy's shot, a level names only
-    types and props there are, decor under a barricade) are what the tests, the import script
+    types and props there are, decor under a barricade, a camera whose normal view its
+    cursor comes back to: `cameraProblems`) are what the tests, the import script
     and the editor call. `infra/content.test.ts` runs them over the shipped files.
   - **The editor writes what the game reads**: the same shape, the same schema, the same file
     (Export and Save to project, see Editor).
@@ -1302,7 +1349,8 @@ plugin for the dev server only (see Editor).
   starts a new game; Exit disposes it and shows a "Play again" screen.
 - **Engine → React**: the `Game` handle (`setTuning()`, `setPaused()`, `dispose()`; for the
   workbench's Arena, `setTimeScale()`, `stepOnce()`, `setEnemyMode()`, `setUntouchable()`,
-  `respawnEnemies()`, and `CreateGameParams.enemyMode` and `untouchable`) plus the
+  `respawnEnemies()`, and `CreateGameParams.enemyMode` and `untouchable`; for its Camera tab,
+  `setCamera()` and `lookFrom()`) plus the
   `GameEvents` callbacks passed to `createGame` (`onEnemiesDown(total)` feeds the Scoreboard,
   `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`, `onLoading(progress)`
   the LoadingBar). When the HUD needs more
@@ -1331,7 +1379,8 @@ plugin for the dev server only (see Editor).
 ## The workbench (`src/modules/workbench/`, `/workbench`)
 
 The admin's page for bringing content in, beside the game: a model from Meshy is checked,
-fitted and watched in a fight, and a level drawn and played, without a line of code. **For the admin only**, as the editor is
+fitted and watched in a fight, the camera set up, and a level drawn and played, without a line
+of code. **For the admin only**, as the editor is
 (`WorkbenchPage`: `isAdmin`; anyone else gets a line saying so, and a sign-in button when signed
 out); the header links to it for the admin. The route is `src/routes/workbench.tsx` (`ssr:
 false`). **Save to project only under `pnpm dev`**, as in the editor.
@@ -1372,6 +1421,32 @@ false`). **Save to project only under `pnpm dev`**, as in the editor.
   whole character back as the project's files have it, and the weapons it carries and carried
   (`sameData`: disabled while nothing differs), by giving the workbench the project's
   definitions and starting the form again.
+- **Camera** (`CameraTab`, `lib/camera.ts`): every setting of the camera (`CameraSettings`, see
+  Camera) as a slider from its row (`CAMERA_FIELDS`), in four parts (`CAMERA_GROUPS`: the view,
+  the cursor, how it follows, the drones), beside **the real `createGame`** on the
+  game's level (`GAME_LEVEL`, with the workbench's definitions and their tuning, drones
+  flying), where the enemies only patrol and nothing hurts the player: a quiet place to walk,
+  run, jump and look round. Its form is react-hook-form over the file's own schema
+  (`cameraSettingsSchema`: numbers in, the same numbers out, so there is no second schema to
+  disagree). Every valid change goes to the game running (`Game.setCamera`, never a new game)
+  and into the workbench's definitions (`withCamera`: `camera.json` differs, in the header).
+  - **A change is shown** (`shownView`, pure): moving a limit puts the camera at it (the tilt
+    with the cursor at the top or the bottom), the normal
+    view's own distance and tilt show the normal view, and what is seen from anywhere (the
+    height it looks at, the field of view, how it follows, the drones' fade) leaves it where
+    it is. It stays there while the sliders are used: the game has no focus then, and the
+    cursor only tilts a game that has (it is not focused when the tab opens, for that reason).
+    **Normal view** puts it back where a game starts.
+  - **Nothing covers the character**: over the game there is only a small Click to play
+    button while it has no focus, not the game's list of controls (`ControlsHint`), which
+    would lie over the lower half of the view, where she stands.
+  - **What the rows cannot see is listed** (`cameraProblems`, as Fit lists its checks), and
+    the game goes on with it: a drone with nothing to fade through is there or is not.
+  - Each slider resets to the project's value; **Reset all** puts the whole camera back
+    (`sameData`: disabled while nothing differs) and starts the form again. Escape on the game
+    pauses it.
+  - **The Arena plays with the workbench's camera too** (`arenaContent` keeps it), so a camera
+    being fitted is the one a fight is then watched with.
 - **Level** (`LevelTab`, `LevelMap`, `lib/levelEditor.ts`, `infra/level.schema.ts`): a level
   of the workbench's definitions from above, as an SVG (`LevelMap`, `role="application"`):
   drag a block to move it, its side handles to resize it, the spawn to move it, all snapped to
@@ -1411,7 +1486,12 @@ false`). **Save to project only under `pnpm dev`**, as in the editor.
   differed and the problems it made were listed and marked; Play here opened the arena on it
   as drawn. A new level was drawn (a wall, a pillar, a patrol), saved to the project through the
   dev server's route (the file passed `oxfmt --check`, and the level tests refused it for its
-  problems, as they should), picked again and played.
+  problems, as they should), picked again and played. The camera: its distance moved with a
+  slider drew the game from further off at once, the header said `camera.json` differed, the
+  cursor's tilts each took the camera to the limit being moved, a drone hidden from further
+  off than it fades from was listed as not right, Reset all put it all back, and the Arena
+  opened next played with the camera as fitted. A real wheel turned a long way each way over
+  the focused game left the view exactly as it was, and the page where it was.
 
 ## Styling & UI
 

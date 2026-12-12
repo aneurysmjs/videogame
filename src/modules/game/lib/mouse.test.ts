@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { type CameraSettings, orbitOf, radians } from '@/modules/game/lib/camera';
+import { TEST_CAMERA } from '@/modules/game/lib/fixtures';
 import {
   blurMouse,
   buttonChanged,
@@ -6,7 +8,8 @@ import {
   buttonUp,
   type Cursor,
   edgeTurnRate,
-  INITIAL_MOUSE,
+  initialMouse,
+  lookFrom,
   MOUSE,
   type MouseState,
   pitchForCursor,
@@ -14,10 +17,16 @@ import {
   pointerMove,
   readTrigger,
   releaseTrigger,
+  retuneMouse,
   tickMouse,
-  wheel,
 } from '@/modules/game/lib/mouse';
-import { DEFAULT_ORBIT, ORBIT_LIMITS } from '@/modules/game/lib/orbit';
+import { ORBIT_LIMITS } from '@/modules/game/lib/orbit';
+
+/** The camera at its normal view, and the mouse as a game starts with it. */
+const DEFAULT_ORBIT = orbitOf(TEST_CAMERA);
+const INITIAL_MOUSE = initialMouse(TEST_CAMERA);
+const AT_TOP = radians(TEST_CAMERA.tiltAtTop);
+const AT_BOTTOM = radians(TEST_CAMERA.tiltAtBottom);
 
 const DT = 1 / 60;
 const CENTER: Cursor = { x: 0, y: 0 };
@@ -27,26 +36,35 @@ const UNFOCUSED = false;
 const settle = (state: MouseState, seconds = 2) => {
   let next = state;
   for (let i = 0; i < seconds * 60; i++) {
-    next = tickMouse(next, DT);
+    next = tickMouse(next, DT, TEST_CAMERA);
   }
   return next;
 };
 
 describe('pitchForCursor', () => {
   it('is the normal view with the cursor in the middle', () => {
-    expect(pitchForCursor(0)).toBe(DEFAULT_ORBIT.pitch);
+    expect(pitchForCursor(0, TEST_CAMERA)).toBe(DEFAULT_ORBIT.pitch);
   });
 
   it('looks toward the horizon at the top and down at the bottom', () => {
-    expect(pitchForCursor(-1)).toBeCloseTo(MOUSE.pitchAtTop);
-    expect(pitchForCursor(1)).toBeCloseTo(MOUSE.pitchAtBottom);
-    expect(pitchForCursor(-0.5)).toBeLessThan(DEFAULT_ORBIT.pitch);
-    expect(pitchForCursor(0.5)).toBeGreaterThan(DEFAULT_ORBIT.pitch);
+    expect(pitchForCursor(-1, TEST_CAMERA)).toBeCloseTo(AT_TOP);
+    expect(pitchForCursor(1, TEST_CAMERA)).toBeCloseTo(AT_BOTTOM);
+    expect(pitchForCursor(-0.5, TEST_CAMERA)).toBeLessThan(DEFAULT_ORBIT.pitch);
+    expect(pitchForCursor(0.5, TEST_CAMERA)).toBeGreaterThan(DEFAULT_ORBIT.pitch);
+  });
+
+  it('takes the three tilts from the camera it is given', () => {
+    const steep: CameraSettings = { ...TEST_CAMERA, tilt: 40, tiltAtTop: 10, tiltAtBottom: 70 };
+
+    expect(pitchForCursor(0, steep)).toBeCloseTo(radians(40));
+    expect(pitchForCursor(-1, steep)).toBeCloseTo(radians(10));
+    expect(pitchForCursor(1, steep)).toBeCloseTo(radians(70));
+    expect(pitchForCursor(0.5, steep)).toBeCloseTo(radians(55));
   });
 
   it('never looks from overhead, even beyond the edges', () => {
-    expect(pitchForCursor(5)).toBeLessThan(ORBIT_LIMITS.maxPitch);
-    expect(pitchForCursor(-5)).toBeGreaterThanOrEqual(ORBIT_LIMITS.minPitch);
+    expect(pitchForCursor(5, TEST_CAMERA)).toBeLessThan(ORBIT_LIMITS.maxPitch);
+    expect(pitchForCursor(-5, TEST_CAMERA)).toBeGreaterThanOrEqual(ORBIT_LIMITS.minPitch);
   });
 });
 
@@ -73,7 +91,7 @@ describe('aiming with the mouse', () => {
     let state = INITIAL_MOUSE;
     for (let y = -1; y <= 0; y += 0.05) {
       state = pointerMove(state, { movementX: 0, cursor: { x: 0, y } }, FOCUSED);
-      state = tickMouse(state, DT);
+      state = tickMouse(state, DT, TEST_CAMERA);
     }
     state = pointerMove(state, { movementX: 0, cursor: CENTER }, FOCUSED);
 
@@ -106,11 +124,11 @@ describe('aiming with the mouse', () => {
 
   it('eases the tilt rather than jumping', () => {
     const atBottom = pointerMove(INITIAL_MOUSE, { movementX: 0, cursor: { x: 0, y: 1 } }, FOCUSED);
-    const oneFrame = tickMouse(atBottom, DT);
+    const oneFrame = tickMouse(atBottom, DT, TEST_CAMERA);
 
     expect(oneFrame.orbit.pitch).toBeGreaterThan(DEFAULT_ORBIT.pitch);
-    expect(oneFrame.orbit.pitch).toBeLessThan(MOUSE.pitchAtBottom);
-    expect(settle(atBottom).orbit.pitch).toBeCloseTo(MOUSE.pitchAtBottom);
+    expect(oneFrame.orbit.pitch).toBeLessThan(AT_BOTTOM);
+    expect(settle(atBottom).orbit.pitch).toBeCloseTo(AT_BOTTOM);
   });
 });
 
@@ -138,13 +156,67 @@ describe('when the game is not being aimed at', () => {
   });
 
   it('does nothing per frame before the mouse has moved', () => {
-    expect(tickMouse(INITIAL_MOUSE, DT)).toBe(INITIAL_MOUSE);
+    expect(tickMouse(INITIAL_MOUSE, DT, TEST_CAMERA)).toBe(INITIAL_MOUSE);
   });
 });
 
-describe('wheel', () => {
-  it('zooms', () => {
-    expect(wheel(INITIAL_MOUSE, 100).orbit.distance).toBeGreaterThan(DEFAULT_ORBIT.distance);
+describe('the camera set up again under a game', () => {
+  it('starts a game at its normal view', () => {
+    const steep = { ...TEST_CAMERA, tilt: 50, distance: 6 };
+
+    expect(initialMouse(steep).orbit).toEqual({ yaw: 0, pitch: radians(50), distance: 6 });
+  });
+
+  it('keeps the view it has when the new settings sit at the same distance', () => {
+    const turned = pointerMove(INITIAL_MOUSE, { movementX: 100, cursor: CENTER }, FOCUSED);
+    const wider: CameraSettings = { ...TEST_CAMERA, fieldOfView: 80, tilt: 40 };
+
+    expect(retuneMouse(turned, wider)).toBe(turned);
+  });
+
+  it('sits at the new distance, facing and tilted as it was', () => {
+    const turned = settle(pointerMove(INITIAL_MOUSE, { movementX: 100, cursor: CENTER }, FOCUSED));
+    const further: CameraSettings = { ...TEST_CAMERA, distance: 9 };
+
+    expect(retuneMouse(turned, further).orbit).toEqual({ ...turned.orbit, distance: 9 });
+    expect(retuneMouse(turned, further).cursor).toBe(turned.cursor);
+  });
+
+  it('is kept at its distance by everything the mouse does: there is no zoom', () => {
+    const moved = settle(
+      pointerMove(INITIAL_MOUSE, { movementX: 140, cursor: { x: 0.95, y: -0.8 } }, FOCUSED),
+    );
+    const fired = buttonUp(buttonDown(moved, 0, FOCUSED), 0);
+
+    expect(moved.orbit.yaw).not.toBe(DEFAULT_ORBIT.yaw);
+    expect(moved.orbit.pitch).not.toBeCloseTo(DEFAULT_ORBIT.pitch);
+    expect(moved.orbit.distance).toBe(TEST_CAMERA.distance);
+    expect(fired.orbit.distance).toBe(TEST_CAMERA.distance);
+  });
+
+  it('is put at a tilt and a distance, facing as it did', () => {
+    const turned = pointerMove(INITIAL_MOUSE, { movementX: 100, cursor: CENTER }, FOCUSED);
+    const shown = lookFrom(turned, { tilt: 60, distance: 12 });
+
+    expect(shown.orbit).toEqual({ yaw: turned.orbit.yaw, pitch: radians(60), distance: 12 });
+    expect(shown.cursor).toBe(turned.cursor);
+  });
+
+  it('is never put level or overhead', () => {
+    expect(lookFrom(INITIAL_MOUSE, { tilt: 0, distance: 3 }).orbit.pitch).toBe(
+      ORBIT_LIMITS.minPitch,
+    );
+    expect(lookFrom(INITIAL_MOUSE, { tilt: 90, distance: 3 }).orbit.pitch).toBe(
+      ORBIT_LIMITS.maxPitch,
+    );
+  });
+
+  it("goes back to the cursor's tilt once the cursor is over the game again", () => {
+    const shown = lookFrom(INITIAL_MOUSE, { tilt: 60, distance: 3.2 });
+    const back = pointerMove(shown, { movementX: 0, cursor: CENTER }, FOCUSED);
+
+    expect(settle(shown).orbit.pitch).toBeCloseTo(radians(60));
+    expect(settle(back).orbit.pitch).toBeCloseTo(DEFAULT_ORBIT.pitch);
   });
 });
 

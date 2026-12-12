@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { orbitOf } from '@/modules/game/lib/camera';
+import { TEST_CAMERA } from '@/modules/game/lib/fixtures';
 import {
   cameraYawBehind,
-  DEFAULT_ORBIT,
   headingFromCameraYaw,
   look,
   ORBIT_LIMITS,
   orbitOffset,
   wrapAngle,
-  zoom,
 } from '@/modules/game/lib/orbit';
+
+/** The camera at its normal view: where every game starts. */
+const DEFAULT_ORBIT = orbitOf(TEST_CAMERA);
 
 describe('orbitOffset', () => {
   it('puts the default camera behind (+z) and above the player', () => {
@@ -57,11 +60,9 @@ describe('look', () => {
   });
 });
 
-describe('zoom', () => {
-  it('pulls back on scroll down and clamps both ways', () => {
-    expect(zoom(DEFAULT_ORBIT, 100).distance).toBeGreaterThan(DEFAULT_ORBIT.distance);
-    expect(zoom(DEFAULT_ORBIT, 100_000).distance).toBe(ORBIT_LIMITS.maxDistance);
-    expect(zoom(DEFAULT_ORBIT, -100_000).distance).toBe(ORBIT_LIMITS.minDistance);
+describe('the distance', () => {
+  it('is left alone by looking round: nothing a player does zooms', () => {
+    expect(look(DEFAULT_ORBIT, 400, -300).distance).toBe(DEFAULT_ORBIT.distance);
   });
 });
 

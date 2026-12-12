@@ -6,6 +6,11 @@ import type { Vec3 } from '@/modules/game/lib/level';
  *
  * - `yaw` turns around the player (radians). At 0 the camera is on the +z side, looking down -z.
  * - `pitch` is the camera's height angle above the player (radians). 0 is level, π/2 overhead.
+ * - `distance` is how far it sits from the point it orbits (`CameraSettings.lookHeight` above
+ *   her feet: the top of her head). Nothing a player does changes it: there is no zoom.
+ *
+ * Where it sits is the camera's settings (`lib/camera.ts`, content): `orbitOf` gives the orbit
+ * at a tilt and a distance.
  */
 export interface Orbit {
   yaw: number;
@@ -14,18 +19,12 @@ export interface Orbit {
 }
 
 export const ORBIT_LIMITS = {
-  /** Never quite level (the camera would graze the floor), never straight down (yaw would flip). */
+  /** Never lower than level with her head, never straight down (yaw would flip). */
   minPitch: 0.05,
   maxPitch: 1.35,
-  minDistance: 4,
-  maxDistance: 16,
   /** Radians per pixel of mouse movement. */
   sensitivity: 0.005,
-  /** Distance per pixel of wheel scroll. */
-  zoomSpeed: 0.01,
 } as const;
-
-export const DEFAULT_ORBIT: Orbit = { yaw: 0, pitch: 0.4, distance: 9 };
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -55,18 +54,6 @@ export function look(orbit: Orbit, movementX: number, movementY: number): Orbit 
       orbit.pitch + movementY * ORBIT_LIMITS.sensitivity,
       ORBIT_LIMITS.minPitch,
       ORBIT_LIMITS.maxPitch,
-    ),
-  };
-}
-
-/** Apply a wheel scroll: scrolling down (positive `deltaY`) pulls the camera back. */
-export function zoom(orbit: Orbit, deltaY: number): Orbit {
-  return {
-    ...orbit,
-    distance: clamp(
-      orbit.distance + deltaY * ORBIT_LIMITS.zoomSpeed,
-      ORBIT_LIMITS.minDistance,
-      ORBIT_LIMITS.maxDistance,
     ),
   };
 }

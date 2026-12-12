@@ -85,7 +85,6 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
         {t('game.controls.laser')}
       </Row>
       <Row keys={<Key>{t('game.controls.key_mouse')}</Key>}>{t('game.controls.look')}</Row>
-      <Row keys={<Key>{t('game.controls.key_scroll')}</Key>}>{t('game.controls.zoom')}</Row>
       <Row keys={<Key>Esc</Key>}>{t('game.controls.pause')}</Row>
       <p className="max-w-72 text-xs text-muted-foreground">{t('game.controls.tips')}</p>
 

@@ -247,6 +247,7 @@ function files(changes: Partial<ContentFiles> = {}): ContentFiles {
     ),
     player: CONTENT.player,
     drones,
+    camera: CONTENT.camera,
     sounds,
     weapons: named('weapons', CONTENT.weapons),
     props: named('props', CONTENT.props),

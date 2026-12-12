@@ -1,3 +1,4 @@
+import { cameraProblems, type CameraSettings } from '@/modules/game/lib/camera';
 import type { CharacterTuning, ClipMap } from '@/modules/game/lib/character';
 import type { DroneTuning } from '@/modules/game/lib/drones';
 import { ENEMY, type EnemyTuning, type EnemyType, type Roster } from '@/modules/game/lib/enemies';
@@ -133,6 +134,13 @@ export interface DronesDefinition {
   shot: ShotStyle;
 }
 
+/** The camera: `content/camera.json`. */
+export interface CameraDefinition {
+  notes: string;
+  /** How it is set up behind the player (`lib/camera.ts`): the workbench's Camera tab fits it. */
+  settings: CameraSettings;
+}
+
 /** The sounds the game plays by name: `content/sounds.json`. */
 export interface SoundsDefinition {
   notes: string;
@@ -187,6 +195,7 @@ export interface Content {
   /** Every weapon, by id. */
   weapons: readonly WeaponDefinition[];
   drones: DronesDefinition;
+  camera: CameraDefinition;
   sounds: SoundsDefinition;
   /** Every prop, by id. */
   props: readonly PropDefinition[];
@@ -329,6 +338,7 @@ function filesNamed({ enemies, sounds }: Content): [string, string][] {
  * over a barricade (or "low enough to shoot over" stops being true), an enemy's at its eye and
  * within its shoulders (where the rules check its line of fire), every weapon gripped before it
  * is steadied and both short of its muzzle, and the laser's hum never drowns an enemy firing.
+ * The camera's normal view is one the wheel and the cursor come back to (`cameraProblems`).
  * Each level names only types of enemy and props there are, and its decor is lower than a
  * barricade, so nothing that looks like cover lets shots through.
  */
@@ -397,7 +407,7 @@ export function contentProblems(content: Content, library: readonly string[]): s
     );
   }
 
-  return [...problems, ...levelProblems(content)];
+  return [...problems, ...cameraProblems(content.camera.settings), ...levelProblems(content)];
 }
 
 /** What a level of `content` names that is not there, and decor that would look like cover. */

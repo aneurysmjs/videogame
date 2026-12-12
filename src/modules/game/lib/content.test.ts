@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { cameraProblems } from '@/modules/game/lib/camera';
 import {
   carriedBy,
   carriersOf,
@@ -137,6 +138,14 @@ describe('contentProblems', () => {
         LIBRARY.filter((file) => !file.includes('voice')),
       ),
     ).toEqual([expect.stringMatching(/enemyType2: its behaviour sound 1 .*voice/)]);
+  });
+
+  it('wants a camera that holds together: its checks are the content’s', () => {
+    const settings = { ...TEST_CONTENT.camera.settings, tilt: 70 };
+    const steep: Content = { ...TEST_CONTENT, camera: { ...TEST_CONTENT.camera, settings } };
+
+    expect(contentProblems(steep, LIBRARY)).toEqual(cameraProblems(settings));
+    expect(cameraProblems(settings)).toHaveLength(1);
   });
 
   it('wants every enemy slower than the player, or nobody gets away', () => {

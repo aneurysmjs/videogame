@@ -32,6 +32,8 @@ vi.mock('@/modules/game/engine/createGame', () => ({
       setEnemyMode: vi.fn<Game['setEnemyMode']>(),
       setUntouchable: vi.fn<Game['setUntouchable']>(),
       respawnEnemies: vi.fn<Game['respawnEnemies']>(),
+      setCamera: vi.fn<Game['setCamera']>(),
+      lookFrom: vi.fn<Game['lookFrom']>(),
       dispose: vi.fn<Game['dispose']>(),
     };
     games.started.push({ params, handle });

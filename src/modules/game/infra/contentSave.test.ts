@@ -77,6 +77,7 @@ describe('exporting and saving content', () => {
         enemies,
         player: exported['player.json'],
         drones: CONTENT.drones,
+        camera: CONTENT.camera,
         sounds: CONTENT.sounds,
         weapons: Object.fromEntries(
           CONTENT.weapons.map((weapon) => {

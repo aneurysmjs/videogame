@@ -4,6 +4,7 @@ import { I18nextProvider } from 'react-i18next';
 import { describe, expect, it } from 'vitest';
 import { getI18n, type MessageKey, RESOURCES } from '@/lib/i18n';
 import { SettingSlider } from '@/modules/game/components/SettingSlider';
+import { CAMERA_FIELDS } from '@/modules/game/lib/camera';
 import { TUNING_FIELDS, type TuningField } from '@/modules/game/lib/tuning';
 import { HOLD_FIELDS, WEAPON_FIELDS } from '@/modules/game/lib/weapon';
 
@@ -13,6 +14,7 @@ const TABLES: [string, readonly TuningField[]][] = [
   ['TUNING_FIELDS.enemies', TUNING_FIELDS.enemies],
   ['HOLD_FIELDS', HOLD_FIELDS],
   ['WEAPON_FIELDS', WEAPON_FIELDS],
+  ['CAMERA_FIELDS', CAMERA_FIELDS],
 ];
 
 const english: Record<string, string> = RESOURCES.en.translation;

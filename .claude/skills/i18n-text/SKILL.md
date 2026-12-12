@@ -3,7 +3,7 @@ name: i18n-text
 description: >-
   Use when adding or editing any component, page, dialog, or feature that shows
   user-facing text in this app — labels, buttons, headings, tooltips, toasts,
-  dropdown options, slider rows (TUNING_FIELDS, HOLD_FIELDS, WEAPON_FIELDS),
+  dropdown options, slider rows (TUNING_FIELDS, HOLD_FIELDS, WEAPON_FIELDS, CAMERA_FIELDS),
   empty-state / status / error messages, aria-labels. The app is
   internationalized (react-i18next, locales `en`, `es`, `ru`); never hardcode
   display strings. This skill adds the text to ALL THREE locale files and
@@ -41,8 +41,10 @@ files through `t()`: never hardcode display text in a component.
      `home.*` (landing), `game.*` (HUD, pause menu, controls, loading, stats, toolbar)
    - `editor.*` (the editor's sidebar, sounds, Export / Save to project)
    - `tuning.<group>.<key>.label` / `.hint` (`TUNING_FIELDS`), `weapon.hold.<key>.label` /
-     `.hint` (`HOLD_FIELDS`), `weapon.design.<key>.label` / `.hint` (`WEAPON_FIELDS`)
-   - `workbench.*` (`workbench.assets.*`, `workbench.fit.*`, `workbench.arena.*`)
+     `.hint` (`HOLD_FIELDS`), `weapon.design.<key>.label` / `.hint` (`WEAPON_FIELDS`),
+     `camera.<key>.label` / `.hint` (`CAMERA_FIELDS`)
+   - `workbench.*` (`workbench.assets.*`, `workbench.fit.*`, `workbench.camera.*`,
+     `workbench.arena.*`)
 
    Search the locale files for an existing key before inventing one.
 

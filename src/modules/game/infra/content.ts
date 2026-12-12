@@ -1,3 +1,4 @@
+import camera from '@/modules/game/content/camera.json';
 import drones from '@/modules/game/content/drones.json';
 import player from '@/modules/game/content/player.json';
 import sounds from '@/modules/game/content/sounds.json';
@@ -40,6 +41,7 @@ export const CONTENT: Content = readContent({
   enemies: underContent(enemies),
   player,
   drones,
+  camera,
   sounds,
   weapons: underContent(weapons),
   props: underContent(props),

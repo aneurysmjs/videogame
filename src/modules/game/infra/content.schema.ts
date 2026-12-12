@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import { CAMERA_FIELDS, type CameraSettings } from '@/modules/game/lib/camera';
 import { CLIP_FILES } from '@/modules/game/lib/character';
 import type {
+  CameraDefinition,
   Content,
   Decor,
   DronesDefinition,
@@ -167,6 +169,16 @@ export const dronesDefinitionSchema = z.strictObject({
   shot: shotSchema,
 }) satisfies z.ZodType<DronesDefinition>;
 
+/** The camera's settings: the workbench's rows (`CAMERA_FIELDS`), so its sliders and this agree. */
+export const cameraSettingsSchema = strictGroupSchema(
+  CAMERA_FIELDS,
+) satisfies z.ZodType<CameraSettings>;
+
+export const cameraDefinitionSchema = z.strictObject({
+  notes: z.string(),
+  settings: cameraSettingsSchema,
+}) satisfies z.ZodType<CameraDefinition>;
+
 const namedSoundSchema = z.strictObject({
   file: fileSchema.min(1),
   volume: volumeSchema,
@@ -277,6 +289,7 @@ export interface ContentFiles {
   enemies: Record<string, unknown>;
   player: unknown;
   drones: unknown;
+  camera: unknown;
   sounds: unknown;
   /** Every file in `content/weapons/`: path → its JSON. */
   weapons: Record<string, unknown>;
@@ -369,6 +382,7 @@ export function readContent({
   enemies,
   player,
   drones,
+  camera,
   sounds,
   weapons,
   props,
@@ -402,6 +416,7 @@ export function readContent({
     player: her,
     weapons: armoury,
     drones: parseFile({ schema: dronesDefinitionSchema, path: 'drones.json', data: drones }),
+    camera: parseFile({ schema: cameraDefinitionSchema, path: 'camera.json', data: camera }),
     sounds: parseFile({ schema: soundsDefinitionSchema, path: 'sounds.json', data: sounds }),
     props: readNamed({ schema: propDefinitionSchema, files: props, what: 'prop' }),
     levels: readNamed({ schema: levelDefinitionSchema, files: levels, what: 'level' }),

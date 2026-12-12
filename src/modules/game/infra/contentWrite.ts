@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  cameraDefinitionSchema,
   dronesDefinitionSchema,
   enemyDefinitionSchema,
   levelDefinitionSchema,
@@ -37,6 +38,7 @@ const KINDS: Record<string, ContentKind> = {
   weapons: { schema: weaponDefinitionSchema, many: true, namedById: true },
   player: { schema: playerDefinitionSchema, many: false },
   drones: { schema: dronesDefinitionSchema, many: false },
+  camera: { schema: cameraDefinitionSchema, many: false },
   sounds: { schema: soundsDefinitionSchema, many: false },
 };
 
