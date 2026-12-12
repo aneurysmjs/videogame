@@ -150,13 +150,16 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
   `loading` (so a signed-in player never sees the landing page flash past), the game once
   signed in (keyed by `uid`: another player gets a new game), and `Landing` otherwise. Signing
   out unmounts the game.
-- **Admin, for now one email**: `VITE_ADMIN_EMAIL`. `isAdmin` (`lib/user.ts`) is true only for a
-  signed-in player whose **verified** email matches it, ignoring case; unset or not an email
-  means nobody. The admin gets the editor (`GameView canEdit`) and their saved settings; everyone
-  else gets only the Menu button and plays with `DEFAULT_TUNING`. It is a UI decision made in
-  the browser, and the email ends up in the bundle: anything that must really be protected needs
-  roles (custom claims) checked by Firebase security rules or a server. Replace it with roles
-  when they exist.
+- **Admins, for now a list of emails**: `VITE_ADMIN_EMAIL`, one email or several separated by
+  commas (`a@example.com, b@example.com`). `parseAdminEmails` (`lib/user.ts`) reads it, trimmed
+  and lowercased, dropping any entry that is not an email (a typo makes nobody an admin, never
+  everybody); unset or empty means nobody. `isAdmin` is true only for a signed-in player whose
+  **verified** email is one of them, ignoring case. An admin gets the editor
+  (`GameView canEdit`), their saved settings and the workbench; everyone else gets only the Menu
+  button and plays with `DEFAULT_TUNING`. The variable keeps its singular name, so a file with
+  one email still works. It is a UI decision made in the browser, and the emails end up in the
+  bundle: anything that must really be protected needs roles (custom claims) checked by Firebase
+  security rules or a server. Replace it with roles when they exist.
 
 **Hosting** (`firebase.json`, `.firebaserc`): serves `dist/client`, rewrites every path to
 `/_shell.html` **except `/assets/**`** (`"source": "!/assets/**"`), and sends

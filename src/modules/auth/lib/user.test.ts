@@ -4,7 +4,7 @@ import {
   type AuthUser,
   initialsOf,
   isAdmin,
-  parseAdminEmail,
+  parseAdminEmails,
   signInErrorMessage,
   toAuthUser,
 } from '@/modules/auth/lib/user';
@@ -71,22 +71,39 @@ describe('admin', () => {
     photoUrl: null,
   };
 
-  it('reads the admin email from the env, or none', () => {
-    expect(parseAdminEmail('  Ada@Gmail.com ')).toBe('ada@gmail.com');
-    for (const raw of [undefined, '', '   ', 'ada', 'ada@', 42]) {
-      expect(parseAdminEmail(raw)).toBeNull();
-    }
+  it('reads one admin email from the env', () => {
+    expect(parseAdminEmails('  Ada@Gmail.com ')).toEqual(['ada@gmail.com']);
   });
 
-  it('is the player with that email, whatever its case', () => {
-    expect(isAdmin(ada, parseAdminEmail('ada@gmail.com'))).toBe(true);
-    expect(isAdmin({ ...ada, email: 'bob@gmail.com' }, 'ada@gmail.com')).toBe(false);
+  it('reads several, separated by commas, with or without spaces', () => {
+    expect(parseAdminEmails('Ada@Gmail.com, bob@example.org,carol@example.org ,')).toEqual([
+      'ada@gmail.com',
+      'bob@example.org',
+      'carol@example.org',
+    ]);
+  });
+
+  it('drops an entry that is not an email, keeping the others', () => {
+    expect(parseAdminEmails('ada, bob@example.org, carol@')).toEqual(['bob@example.org']);
+  });
+
+  it.each([undefined, '', '   ', ' , ,', 'ada', 'ada@', 42])('reads %j as no admins', (raw) => {
+    expect(parseAdminEmails(raw)).toEqual([]);
+  });
+
+  it('is a player with any of the emails, whatever its case', () => {
+    const admins = parseAdminEmails('bob@example.org, ada@gmail.com');
+
+    expect(isAdmin(ada, admins)).toBe(true);
+    expect(isAdmin({ ...ada, email: 'BOB@example.org' }, admins)).toBe(true);
+    expect(isAdmin({ ...ada, email: 'eve@gmail.com' }, admins)).toBe(false);
   });
 
   it('is nobody without a verified email, a signed-in player or an admin email', () => {
-    expect(isAdmin({ ...ada, emailVerified: false }, 'ada@gmail.com')).toBe(false);
-    expect(isAdmin({ ...ada, email: null }, 'ada@gmail.com')).toBe(false);
-    expect(isAdmin(null, 'ada@gmail.com')).toBe(false);
-    expect(isAdmin(ada, null)).toBe(false);
+    expect(isAdmin({ ...ada, emailVerified: false }, ['ada@gmail.com'])).toBe(false);
+    expect(isAdmin({ ...ada, email: null }, ['ada@gmail.com'])).toBe(false);
+    expect(isAdmin({ ...ada, email: '' }, ['ada@gmail.com'])).toBe(false);
+    expect(isAdmin(null, ['ada@gmail.com'])).toBe(false);
+    expect(isAdmin(ada, [])).toBe(false);
   });
 });

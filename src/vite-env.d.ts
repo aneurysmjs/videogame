@@ -10,6 +10,6 @@ interface ImportMetaEnv {
   readonly VITE_FIREBASE_MESSAGING_SENDER_ID?: string;
   readonly VITE_FIREBASE_APP_ID?: string;
   readonly VITE_FIREBASE_MEASUREMENT_ID?: string;
-  // The one account that sees the editor, until there are roles (src/modules/auth/lib/user.ts).
+  // Who sees the editor: emails, comma-separated, until there are roles (modules/auth/lib/user.ts).
   readonly VITE_ADMIN_EMAIL?: string;
 }

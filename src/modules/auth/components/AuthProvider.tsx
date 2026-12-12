@@ -10,7 +10,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { createStableContext } from '@/lib/createStableContext';
-import { type AuthState, isAdmin, parseAdminEmail, signInErrorMessage } from '../lib/user';
+import { type AuthState, isAdmin, parseAdminEmails, signInErrorMessage } from '../lib/user';
 
 type AuthApi = typeof import('../infra/auth');
 
@@ -89,7 +89,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       state,
       isAdmin: isAdmin(
         state.status === 'signed-in' ? state.user : null,
-        parseAdminEmail(import.meta.env.VITE_ADMIN_EMAIL),
+        parseAdminEmails(import.meta.env.VITE_ADMIN_EMAIL),
       ),
       signIn,
       signOut,

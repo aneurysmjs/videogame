@@ -93,6 +93,13 @@ describe('Home', () => {
     expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent('editor, 9 drones');
   });
 
+  it('gives the editor to each admin of a list', async () => {
+    vi.stubEnv('VITE_ADMIN_EMAIL', 'boss@gmail.com, Second@example.org');
+    await renderHome(player('second@example.org'));
+
+    expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent('editor, 9 drones');
+  });
+
   it('goes back to the landing page on signing out', async () => {
     await renderHome(player('ada@gmail.com'));
     act(() => firebase.report?.(null));

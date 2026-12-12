@@ -38,25 +38,31 @@ export function toAuthUser(user: FirebaseUserLike): AuthUser {
 }
 
 /**
- * The admin's email from the env (`VITE_ADMIN_EMAIL`), normalized; `null` when it is unset or not
- * an email, so a typo makes nobody an admin rather than everybody.
+ * The admins' emails from the env (`VITE_ADMIN_EMAIL`: one, or several separated by commas),
+ * normalized. An entry that is not an email is dropped, so a typo makes nobody an admin rather
+ * than everybody; unset or empty, there are none.
  */
-export function parseAdminEmail(raw: unknown): string | null {
-  const email = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+export function parseAdminEmails(raw: unknown): string[] {
+  if (typeof raw !== 'string') {
+    return [];
+  }
 
-  return z.email().safeParse(email).success ? email : null;
+  return raw
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((email) => z.email().safeParse(email).success);
 }
 
 /**
- * Whether the player may use the editor. Until there are roles, the admin is one email, and only
- * once Google has verified it. This decides what the page shows, nothing more: it runs in the
- * browser, so anything that must really be protected (data, other players) needs Firebase
+ * Whether the player may use the editor. Until there are roles, the admins are a list of emails,
+ * each only once Google has verified it. This decides what the page shows, nothing more: it runs
+ * in the browser, so anything that must really be protected (data, other players) needs Firebase
  * security rules or a server.
  */
-export function isAdmin(user: AuthUser | null, adminEmail: string | null): boolean {
-  return (
-    !!user && !!adminEmail && user.emailVerified && user.email?.trim().toLowerCase() === adminEmail
-  );
+export function isAdmin(user: AuthUser | null, adminEmails: readonly string[]): boolean {
+  const email = user?.emailVerified ? user.email?.trim().toLowerCase() : undefined;
+
+  return !!email && adminEmails.includes(email);
 }
 
 /** One or two letters for the avatar while (or instead of) the photo loads. */
