@@ -13,7 +13,7 @@
 export const MB = 1_000_000;
 
 /** What a file under `assets/` is, from where it is (`assetKind` in `infra/assetFacts.ts`). */
-export type AssetKind = 'player' | 'enemy' | 'prop' | 'clip' | 'sound';
+export type AssetKind = 'player' | 'enemy' | 'prop' | 'weapon' | 'clip' | 'sound';
 
 /** What a file costs: its size, and for a model, its triangles and its largest texture's side. */
 export interface AssetFacts {
@@ -29,9 +29,10 @@ export interface AssetFacts {
 
 /**
  * The kinds of model, each with budgets of its own. A prop is drawn many times over (every block
- * that names it, `engine/props.ts`), so it gets far less than a character.
+ * that names it, `engine/props.ts`), so it gets far less than a character; so is a weapon (every
+ * character carrying it).
  */
-export type ModelKind = 'player' | 'enemy' | 'prop';
+export type ModelKind = 'player' | 'enemy' | 'prop' | 'weapon';
 
 type Models = ModelKind;
 
@@ -49,10 +50,11 @@ export const BUDGETS: Budgets = {
   // About 8 MB today. The code (about 1.6 MB) comes on top.
   content: 12 * MB,
   // Shrunk and quantized (`pnpm characters`, `pnpm asset:add`), the largest is 2.88 MB.
-  bytes: { player: 3.5 * MB, enemy: 3.5 * MB, prop: 0.5 * MB },
-  // A prop's copies are all drawn: forty walls of two segments each at 5,000 are 400,000.
-  triangles: { player: 30_000, enemy: 15_000, prop: 5_000 },
-  textureSide: { player: 2048, enemy: 2048, prop: 1024 },
+  bytes: { player: 3.5 * MB, enemy: 3.5 * MB, prop: 0.5 * MB, weapon: 0.5 * MB },
+  // A prop's copies are all drawn: forty walls of two segments each at 5,000 are 400,000. A
+  // weapon's too, one in every enemy's hands.
+  triangles: { player: 30_000, enemy: 15_000, prop: 5_000, weapon: 5_000 },
+  textureSide: { player: 2048, enemy: 2048, prop: 1024, weapon: 1024 },
 };
 
 function megabytes(bytes: number): string {
@@ -64,10 +66,11 @@ const MODEL_NAMES: Record<Models, string> = {
   player: 'the player',
   enemy: 'an enemy',
   prop: 'a prop',
+  weapon: 'a weapon',
 };
 
 function isModel(kind: AssetKind): kind is Models {
-  return kind === 'player' || kind === 'enemy' || kind === 'prop';
+  return kind === 'player' || kind === 'enemy' || kind === 'prop' || kind === 'weapon';
 }
 
 /** Every budget the files go over, one line each, saying by how much. Empty when all is well. */

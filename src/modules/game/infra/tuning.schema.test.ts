@@ -20,13 +20,19 @@ const [FIRST, SECOND] = CONTENT.enemies;
 /** Every type of enemy the content has, in order. */
 const TYPES = CONTENT.enemies.map(({ id }) => id);
 
+/** Every weapon the content has. */
+const WEAPONS = CONTENT.weapons.map(({ id }) => id);
+
 describe('tuningSchema', () => {
   it('accepts the defaults', () => {
     expect(tuningSchema.parse(DEFAULT_TUNING)).toEqual(DEFAULT_TUNING);
   });
 
   it("accepts the tests' frozen tuning: rule tests play with settings the game could have", () => {
-    const schema = tuningSchemaFor(Object.keys(TEST_TUNING.enemies));
+    const schema = tuningSchemaFor({
+      types: Object.keys(TEST_TUNING.enemies),
+      weapons: Object.keys(TEST_TUNING.weapons),
+    });
 
     expect(schema.parse(TEST_TUNING)).toEqual(TEST_TUNING);
   });
@@ -44,8 +50,15 @@ describe('tuningSchema', () => {
         `enemies.${type}`,
         DEFAULT_TUNING.enemies[type],
       ]),
+      // Every weapon has every weapon setting.
+      ...WEAPONS.map((weapon): [TuningGroup, string, unknown] => [
+        'weapons',
+        `weapons.${weapon}`,
+        DEFAULT_TUNING.weapons[weapon],
+      ]),
     ];
     expect(Object.keys(DEFAULT_TUNING.enemies)).toEqual(TYPES);
+    expect(Object.keys(DEFAULT_TUNING.weapons).sort()).toEqual([...WEAPONS].sort());
     expect(Object.keys(DEFAULT_TUNING.enemySounds)).toEqual(TYPES);
 
     for (const [group, path, values] of tables) {
@@ -134,8 +147,11 @@ describe('parseSavedTuning', () => {
       drones: { ...DEFAULT_TUNING.drones, count: 9, orbitSpeed: 2.5 },
       enemies: {
         ...DEFAULT_TUNING.enemies,
-        [FIRST.id]: { ...DEFAULT_TUNING.enemies[FIRST.id], boltDamage: 25 },
         [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], share: 3, maxHealth: 8 },
+      },
+      weapons: {
+        ...DEFAULT_TUNING.weapons,
+        [FIRST.weapon]: { ...DEFAULT_TUNING.weapons[FIRST.weapon], damage: 25 },
       },
     };
 
@@ -196,6 +212,36 @@ describe('parseSavedTuning', () => {
       sightRange: 30,
     });
     expect(tuning.enemies[SECOND.id]).toEqual(DEFAULT_TUNING.enemies[SECOND.id]);
+  });
+
+  it("reads an enemy's bolt saved before weapons were content as its weapon's, one by one", () => {
+    // Saved as they were: what a bolt does was a setting of the type that fired it.
+    const tuning = parseSavedTuning(
+      saved({
+        enemies: {
+          [FIRST.id]: { ...DEFAULT_TUNING.enemies[FIRST.id], boltSpeed: 30, boltDamage: 35 },
+          [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], boltSpeed: 'quick', boltDamage: 15 },
+        },
+      }),
+    );
+
+    expect(tuning.weapons[FIRST.weapon]).toEqual({ speed: 30, damage: 35 });
+    // A bad one is its default alone.
+    expect(tuning.weapons[SECOND.weapon]).toEqual({
+      ...DEFAULT_TUNING.weapons[SECOND.weapon],
+      damage: 15,
+    });
+    // The enemies keep only what is still theirs.
+    expect(tuning.enemies[FIRST.id]).toEqual(DEFAULT_TUNING.enemies[FIRST.id]);
+    expect(tuningSchema.safeParse(tuning).success).toBe(true);
+    // Saved since, the weapon's own setting wins.
+    const since = parseSavedTuning(
+      saved({
+        enemies: { [FIRST.id]: { ...DEFAULT_TUNING.enemies[FIRST.id], boltSpeed: 30 } },
+        weapons: { [FIRST.weapon]: { speed: 40 } },
+      }),
+    );
+    expect(since.weapons[FIRST.weapon].speed).toBe(40);
   });
 
   it('keeps every valid sound, and only a bad one goes', () => {

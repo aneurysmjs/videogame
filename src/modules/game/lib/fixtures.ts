@@ -1,16 +1,18 @@
-import type {
-  Content,
-  EnemyDefinition,
-  LevelDefinition,
-  PlayerDefinition,
-  PropDefinition,
+import {
+  type CarriedWeapon,
+  carriedBy,
+  type Content,
+  type EnemyDefinition,
+  type LevelDefinition,
+  type PropDefinition,
+  type WeaponDefinition,
 } from '@/modules/game/lib/content';
 import type { EnemyKind, EnemyTuning, Roster } from '@/modules/game/lib/enemies';
 import type { AnimationSound, EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
 import { at, block, cover, type Level, pillar } from '@/modules/game/lib/level';
 import type { NamedSounds } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
-import type { Hold } from '@/modules/game/lib/weapon';
+import type { Hold, HoldPlace, WeaponTuning } from '@/modules/game/lib/weapon';
 
 /**
  * The numbers rule tests play with: the game's tuning as it was when they were written, frozen.
@@ -36,8 +38,6 @@ const SOLDIER: EnemyTuning = {
   fireInterval: 1.8,
   windup: 0.5,
   volleyGap: 0.5,
-  boltSpeed: 18,
-  boltDamage: 10,
   aimLead: 0.9,
   height: 1.6,
   runFrom: 3,
@@ -58,8 +58,6 @@ const RUNNER: EnemyTuning = {
   fireInterval: 1.5,
   windup: 0.45,
   volleyGap: 0.4,
-  boltSpeed: 22,
-  boltDamage: 5,
   aimLead: 0.9,
   height: 1.75,
   runFrom: 3.4,
@@ -67,6 +65,15 @@ const RUNNER: EnemyTuning = {
   runStride: 2.8,
   turn: 0,
 };
+
+/** The soldier's rifle's bolts: slow enough to sidestep, a tenth of the player's health each. */
+const RIFLE_SHOTS: WeaponTuning = { speed: 18, damage: 10 };
+
+/** The runner's light rifle's: faster, hurting half as much. */
+const LIGHT_RIFLE_SHOTS: WeaponTuning = { speed: 22, damage: 5 };
+
+/** The player's compact gun's: her tracers. */
+const GUN_SHOTS: WeaponTuning = { speed: 60, damage: 5 };
 
 const SILENT: AnimationSound = { file: '', volume: 0.6 };
 
@@ -97,6 +104,7 @@ export const TEST_TUNING: Tuning = {
     volleyGap: 0.6,
   },
   enemies: { enemyType1: SOLDIER, enemyType2: RUNNER },
+  weapons: { rifle: RIFLE_SHOTS, 'light-rifle': LIGHT_RIFLE_SHOTS, 'compact-gun': GUN_SHOTS },
   enemySounds: {
     enemyType1: { animations: NO_ANIMATION_SOUNDS, behaviours: [] },
     enemyType2: {
@@ -109,20 +117,86 @@ export const TEST_TUNING: Tuning = {
 };
 
 /** Where the enemies hold their weapons: both types the same, at their eye. */
-export const TEST_HOLD: Hold = { side: 0.14, height: 1.2, forward: 0.02, length: 0.56 };
+const ENEMY_PLACE: HoldPlace = { side: 0.14, height: 1.2, forward: 0.02 };
 
 /** Where the player holds hers. */
-export const TEST_PLAYER_HOLD: Hold = { side: 0.17, height: 1.3, forward: 0.06, length: 0.5 };
+const PLAYER_PLACE: HoldPlace = { side: 0.17, height: 1.3, forward: 0.06 };
+
+/** How the enemies hold their rifles: at their eye, the muzzle 0.56 m out. */
+export const TEST_HOLD: Hold = { ...ENEMY_PLACE, length: 0.56 };
+
+/** How the player holds her gun. */
+export const TEST_PLAYER_HOLD: Hold = { ...PLAYER_PLACE, length: 0.5 };
+
+/** The soldier's rifle: heavy, its bolts fat and red. The weapon most tests carry. */
+export const TEST_RIFLE: WeaponDefinition = {
+  id: 'rifle',
+  label: 'Rifle',
+  notes: '',
+  look: { body: '#4a4d57', accent: '#ff5a3c', bulk: 1.3 },
+  points: { grip: 0.16, support: 0.36, muzzle: 0.56 },
+  shot: { color: '#ff5a3c', impactColor: '#ffb199', width: 0.2, length: 0.55, impactSize: 0.35 },
+  tuning: RIFLE_SHOTS,
+};
+
+/** The runner's light rifle: slimmer, its bolts thin and pink. */
+export const TEST_LIGHT_RIFLE: WeaponDefinition = {
+  id: 'light-rifle',
+  label: 'Light rifle',
+  notes: '',
+  look: { body: '#5a5560', accent: '#ff4fd8', bulk: 0.9 },
+  points: { grip: 0.16, support: 0.36, muzzle: 0.56 },
+  shot: { color: '#ff4fd8', impactColor: '#ffb3ef', width: 0.14, length: 0.75, impactSize: 0.26 },
+  tuning: LIGHT_RIFLE_SHOTS,
+};
+
+/** The player's compact gun: short, its shots thin yellow tracers. */
+export const TEST_GUN: WeaponDefinition = {
+  id: 'compact-gun',
+  label: 'Compact gun',
+  notes: '',
+  look: { body: '#596070', accent: '#ffe066', bulk: 1.15 },
+  points: { grip: 0.13, support: 0.28, muzzle: 0.5 },
+  shot: { color: '#ffe066', impactColor: '#fff2b0', width: 0.07, length: 0.9, impactSize: 0.25 },
+  tuning: GUN_SHOTS,
+};
+
+/**
+ * A weapon made of nothing but this file: long, thick, its bolts as slow as the rifle's and
+ * hurting twice as much. The brute carries it; tests use it to show a new weapon needs no code.
+ */
+export const TEST_CANNON: WeaponDefinition = {
+  id: 'cannon',
+  label: 'Cannon',
+  notes: '',
+  look: { body: '#3b3f47', accent: '#ffa53c', bulk: 1.6 },
+  points: { grip: 0.2, support: 0.45, muzzle: 0.7 },
+  shot: { color: '#ffa53c', impactColor: '#ffd29a', width: 0.26, length: 0.6, impactSize: 0.4 },
+  tuning: { speed: 18, damage: 20 },
+};
 
 /** The two types of enemy as the rules take them (`EnemyWorld.roster`), in order. */
 export const TEST_ROSTER: Roster = [
-  { id: 'enemyType1', tuning: SOLDIER, hold: TEST_HOLD },
-  { id: 'enemyType2', tuning: RUNNER, hold: TEST_HOLD },
+  { id: 'enemyType1', tuning: SOLDIER, hold: TEST_HOLD, weapon: RIFLE_SHOTS },
+  { id: 'enemyType2', tuning: RUNNER, hold: TEST_HOLD, weapon: LIGHT_RIFLE_SHOTS },
 ];
 
-/** Every type tuned the same: so which type an enemy is changes nothing but its look. */
-export function everyKind(tuning: EnemyTuning, roster: Roster = TEST_ROSTER): EnemyKind[] {
-  return roster.map((kind) => ({ ...kind, tuning }));
+/** Which kinds `everyKind` tunes alike, and the weapon they all fire. */
+export interface EveryKindParams {
+  roster?: Roster;
+  /** What every kind's bolts do: the first kind's, unless given. */
+  weapon?: WeaponTuning;
+}
+
+/**
+ * Every type tuned the same, firing the same bolts: so which type an enemy is changes nothing but
+ * its look.
+ */
+export function everyKind(
+  tuning: EnemyTuning,
+  { roster = TEST_ROSTER, weapon = roster[0].weapon }: EveryKindParams = {},
+): EnemyKind[] {
+  return roster.map((kind) => ({ ...kind, tuning, weapon }));
 }
 
 /** The named sounds' recordings and volumes. */
@@ -147,13 +221,12 @@ interface TestEnemyParams extends Partial<EnemyDefinition> {
   tuning: EnemyTuning;
 }
 
-/** A type of enemy as a test defines it: the soldier's look, under another id. */
+/** A type of enemy as a test defines it: the soldier's look and rifle, under another id. */
 function testEnemy(definition: TestEnemyParams): EnemyDefinition {
   return {
     notes: '',
-    hold: TEST_HOLD,
-    weapon: { body: '#4a4d57', accent: '#ff5a3c', bulk: 1.3, grip: 0.16, support: 0.36 },
-    bolt: { color: '#ff5a3c', impactColor: '#ffb199', width: 0.2, length: 0.55, impactSize: 0.35 },
+    hold: ENEMY_PLACE,
+    weapon: TEST_RIFLE.id,
     standIn: { body: '#d94c4c', head: '#a8323a' },
     sounds: { animations: NO_ANIMATION_SOUNDS, behaviours: [] },
     ...definition,
@@ -161,17 +234,18 @@ function testEnemy(definition: TestEnemyParams): EnemyDefinition {
 }
 
 /**
- * A third type of enemy, made of nothing but this file: slow, hard to take down, hurting a lot.
- * Tests use it to show that a new type needs no table in the code.
+ * A third type of enemy, made of nothing but this file: slow, hard to take down, hurting a lot
+ * (its cannon does). Tests use it to show that a new type needs no table in the code.
  */
 export const TEST_BRUTE = testEnemy({
   id: 'brute',
   label: 'Brute',
   order: 3,
   model: 'brute',
-  tuning: { ...SOLDIER, maxHealth: 6, chaseSpeed: 2.8, boltDamage: 20, height: 2 },
-  // Broader than the others: its weapon is held further out and is longer.
-  hold: { side: 0.2, height: 1.2, forward: 0.05, length: 0.7 },
+  tuning: { ...SOLDIER, maxHealth: 6, chaseSpeed: 2.8, height: 2 },
+  // Broader than the others: its weapon is held further out (and the cannon is longer).
+  hold: { side: 0.2, height: 1.2, forward: 0.05 },
+  weapon: TEST_CANNON.id,
 });
 
 /**
@@ -233,14 +307,7 @@ export const TEST_CONTENT: Content = {
         model: 'enemy-type-2',
         tuning: RUNNER,
       }),
-      weapon: { body: '#5a5560', accent: '#ff4fd8', bulk: 0.9, grip: 0.16, support: 0.36 },
-      bolt: {
-        color: '#ff4fd8',
-        impactColor: '#ffb3ef',
-        width: 0.14,
-        length: 0.75,
-        impactSize: 0.26,
-      },
+      weapon: TEST_LIGHT_RIFLE.id,
       standIn: { body: '#5b616b', head: '#9aa3ad' },
       sounds: TEST_TUNING.enemySounds.enemyType2,
     },
@@ -250,10 +317,11 @@ export const TEST_CONTENT: Content = {
     notes: '',
     model: 'player',
     tuning: TEST_TUNING.character,
-    hold: TEST_PLAYER_HOLD,
-    weapon: { body: '#596070', accent: '#ffe066', bulk: 1.15, grip: 0.13, support: 0.28 },
-    shot: { color: '#ffe066', impactColor: '#fff2b0', width: 0.07, length: 0.9, impactSize: 0.25 },
+    hold: PLAYER_PLACE,
+    weapon: TEST_GUN.id,
   },
+  // By id, as `readContent` sorts them.
+  weapons: [TEST_CANNON, TEST_GUN, TEST_LIGHT_RIFLE, TEST_RIFLE],
   drones: {
     notes: '',
     tuning: TEST_TUNING.drones,
@@ -264,8 +332,16 @@ export const TEST_CONTENT: Content = {
   levels: [TEST_LEVEL_DEFINITION],
 };
 
-/** Everyone who holds a weapon in the test content, by name: how they hold it, what it looks like. */
-export const TEST_WIELDERS: Record<string, Pick<PlayerDefinition, 'hold' | 'weapon'>> = {
-  player: TEST_CONTENT.player,
-  ...Object.fromEntries(TEST_CONTENT.enemies.map((definition) => [definition.id, definition])),
+/**
+ * Everyone who holds a weapon in the test content, by name, with the weapon they carry: how they
+ * hold it, what it looks like.
+ */
+export const TEST_WIELDERS: Record<string, CarriedWeapon> = {
+  player: carriedBy(TEST_CONTENT.player, TEST_CONTENT.weapons),
+  ...Object.fromEntries(
+    TEST_CONTENT.enemies.map((definition) => [
+      definition.id,
+      carriedBy(definition, TEST_CONTENT.weapons),
+    ]),
+  ),
 };

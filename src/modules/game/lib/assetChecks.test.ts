@@ -10,9 +10,9 @@ import { type Budgets, MB } from '@/modules/game/lib/budgets';
 
 const BUDGETS: Budgets = {
   content: 12 * MB,
-  bytes: { player: 3 * MB, enemy: 3 * MB, prop: 0.4 * MB },
-  triangles: { player: 20_000, enemy: 10_000, prop: 2000 },
-  textureSide: { player: 2048, enemy: 1024, prop: 512 },
+  bytes: { player: 3 * MB, enemy: 3 * MB, prop: 0.4 * MB, weapon: 0.3 * MB },
+  triangles: { player: 20_000, enemy: 10_000, prop: 2000, weapon: 1500 },
+  textureSide: { player: 2048, enemy: 1024, prop: 512, weapon: 256 },
 };
 
 /** A prop with nothing wrong with it: no skin, no clips, open at the bottom. */
@@ -31,6 +31,8 @@ const CRATE: ModelInspection = {
 };
 
 const AS_PROP: CheckModelParams = { kind: 'prop', clips: {}, budgets: BUDGETS };
+
+const AS_WEAPON: CheckModelParams = { ...AS_PROP, kind: 'weapon' };
 
 const ARMS = ['Arm', 'ForeArm', 'Hand'].flatMap((bone) => [
   `mixamorig:Right${bone}`,
@@ -216,6 +218,30 @@ describe('checkModel', () => {
     expect(problems.map(({ level }) => level)).toEqual(['error', 'note']);
     expect(messages(problems, 'note')).toEqual([
       'It is rigged or has clips: a prop is drawn still, as it stands at rest.',
+    ]);
+  });
+
+  it('checks a weapon as a prop, to its own budgets, and warns that an open one is cut open', () => {
+    const closed = {
+      ...CRATE,
+      openEdges: 0,
+      bytes: 0.2 * MB,
+      triangles: 1000,
+      textureSides: [256],
+    };
+
+    expect(checkModel(closed, AS_WEAPON)).toEqual([]);
+    const problems = checkModel(
+      { ...CRATE, bytes: 0.35 * MB, triangles: 1600, textureSides: [512] },
+      AS_WEAPON,
+    );
+    expect(messages(problems, 'error')).toEqual([
+      'It is 0.35 MB, over the 0.30 MB budget.',
+      'It has 1600 triangles, over the 1500 budget: every copy is drawn, so remesh it lower in Meshy.',
+    ]);
+    expect(messages(problems, 'warning')).toEqual([
+      'A texture is 512 px: over 256 px (shrinking resizes it).',
+      'Its mesh is open (4 edges with no triangle on one side): the laser cuts it, and leaves a cut through there open.',
     ]);
   });
 });

@@ -1,6 +1,6 @@
 // Brings a model from Meshy.ai into the game, in one command:
 //
-//   pnpm asset:add <download.glb> --as <id> --kind enemy|player|prop [--dry] [--replace]
+//   pnpm asset:add <download.glb> --as <id> --kind enemy|player|prop|weapon [--dry] [--replace]
 //                  [--clip <slot>=<clip name>]… [--fit stretch|contain|tile]
 //                  [--source <text>] [--licence <text>]
 //
@@ -8,13 +8,16 @@
 // (lib/assetChecks.ts: an error stops, a warning is printed), works out which clip plays what,
 // and shrinks it without changing how it looks (infra/assetShrink.ts). Then it writes:
 // - assets-raw/<id>.glb: the download as it was (git ignores assets-raw/);
-// - src/modules/game/assets/characters/<id>/model.glb (a prop: assets/props/<id>.glb): the
-//   shrunk model;
+// - src/modules/game/assets/characters/<id>/model.glb (a prop: assets/props/<id>.glb; a weapon:
+//   assets/weapons/<id>.glb, laid first with its butt at its held end and its barrel along +z,
+//   infra/weaponModel.ts): the shrunk model;
 // - its entry in src/modules/game/assets/manifest.json, with --source and --licence;
 // - its definition's `clips` in content/ (an enemy with no definition yet gets one, copied from
 //   the first type's, to tune in the editor; a player becomes the player's model); a prop's
 //   definition, content/props/<id>.json, fitted to its blocks as --fit says (stretch unless told).
 //   A level's block then names it (`"prop": "<id>"`), in the file or the workbench's Level tab.
+//   A weapon's definition, content/weapons/<id>.json (a new one copied from the first weapon's,
+//   to fit in the workbench): a character then carries it (`"weapon": "<id>"`).
 //
 // --dry does all the reading, checking and shrinking, and writes nothing. --clip walk=Walking
 // overrides a guess (slots: idle, walk, run, back, jump, death, and aim-idle … aim-back for the
@@ -36,6 +39,7 @@ import { createServer } from 'vite';
 import type * as Facts from '../src/modules/game/infra/assetFacts.ts';
 import type * as Intake from '../src/modules/game/infra/assetIntake.ts';
 import type * as Shrink from '../src/modules/game/infra/assetShrink.ts';
+import type * as WeaponModel from '../src/modules/game/infra/weaponModel.ts';
 import type * as Checks from '../src/modules/game/lib/assetChecks.ts';
 import type * as BudgetsModule from '../src/modules/game/lib/budgets.ts';
 import type * as Character from '../src/modules/game/lib/character.ts';
@@ -46,7 +50,7 @@ const ASSETS = join(ROOT, 'src/modules/game/assets');
 const CONTENT = join(ROOT, 'src/modules/game/content');
 const RAW = join(ROOT, 'assets-raw');
 const USAGE =
-  'Usage: pnpm asset:add <download.glb> --as <id> --kind enemy|player|prop [--dry] [--replace] [--clip <slot>=<name>]… [--fit stretch|contain|tile] [--source <text>] [--licence <text>]';
+  'Usage: pnpm asset:add <download.glb> --as <id> --kind enemy|player|prop|weapon [--dry] [--replace] [--clip <slot>=<name>]… [--fit stretch|contain|tile] [--source <text>] [--licence <text>]';
 
 function fail(message: string): never {
   console.error(message);
@@ -72,7 +76,7 @@ const kind = values.kind;
 if (
   !download ||
   !id ||
-  (kind !== 'enemy' && kind !== 'player' && kind !== 'prop') ||
+  (kind !== 'enemy' && kind !== 'player' && kind !== 'prop' && kind !== 'weapon') ||
   positionals.length > 1
 ) {
   fail(USAGE);
@@ -94,6 +98,7 @@ const vite = await createServer({
 const load = <Module,>(path: string) => vite.ssrLoadModule(path) as Promise<Module>;
 const facts = await load<typeof Facts>('/src/modules/game/infra/assetFacts.ts');
 const { shrinkModel } = await load<typeof Shrink>('/src/modules/game/infra/assetShrink.ts');
+const { layWeapon } = await load<typeof WeaponModel>('/src/modules/game/infra/weaponModel.ts');
 const { intakeDefinitions, ASSET_ID } = await load<typeof Intake>(
   '/src/modules/game/infra/assetIntake.ts',
 );
@@ -121,10 +126,12 @@ try {
   if (fit !== undefined && (kind !== 'prop' || !PROP_FITS.includes(fit))) {
     fail(`--fit ${fit}: a prop's, one of ${PROP_FITS.join(', ')}.`);
   }
-  if (kind === 'prop' && values.clip.length > 0) {
-    fail('--clip: a prop plays no clip.');
+  // A prop and a weapon are drawn still: no clip.
+  const still = kind === 'prop' || kind === 'weapon';
+  if (still && values.clip.length > 0) {
+    fail(`--clip: a ${kind} plays no clip.`);
   }
-  const target = kind === 'prop' ? `props/${id}.glb` : `characters/${id}/model.glb`;
+  const target = still ? `${kind}s/${id}.glb` : `characters/${id}/model.glb`;
   if (!values.dry && !values.replace && existsSync(join(ASSETS, target))) {
     fail(`${target} is already there: add --replace to put this one in its place.`);
   }
@@ -138,9 +145,10 @@ try {
     `Clips: ${before.clips.map(({ name, duration }) => `${name} (${duration.toFixed(2)} s)`).join(', ') || 'none'}`,
   );
 
-  // Which clip plays what: the names' guess, then what --clip says. A prop plays none.
-  const clips: Character.ClipMap =
-    kind === 'prop' ? {} : { ...mapClips(before.clips.map(({ name }) => name)) };
+  // Which clip plays what: the names' guess, then what --clip says. A prop or a weapon plays none.
+  const clips: Character.ClipMap = still
+    ? {}
+    : { ...mapClips(before.clips.map(({ name }) => name)) };
   for (const given of values.clip) {
     const [slot, name] = given.split('=');
     if (!CLIP_FILES.includes(slot) || !name) {
@@ -160,13 +168,30 @@ try {
   );
 
   // The download is checked for what it is; its size only matters once shrunk.
-  const unlimited = { ...BUDGETS, bytes: { player: Infinity, enemy: Infinity, prop: Infinity } };
+  const unlimited = {
+    ...BUDGETS,
+    bytes: { player: Infinity, enemy: Infinity, prop: Infinity, weapon: Infinity },
+  };
   const downloadFails = report(
     'The download',
     checkModel(before, { kind, clips, budgets: unlimited }),
   );
 
-  const shrunk = await shrinkModel(raw, { textureSide: BUDGETS.textureSide[kind] });
+  // A weapon is laid in its own frame first: its butt at the origin, its barrel along +z.
+  let laid: Uint8Array = raw;
+  if (kind === 'weapon') {
+    try {
+      const weapon = await layWeapon(raw);
+      laid = weapon.bytes;
+      console.log(
+        `\nLaid along its barrel: ${weapon.length.toFixed(2)} long, its thinner end forward as the muzzle (scaled to its muzzle in the game).`,
+      );
+    } catch (error) {
+      fail(`\nNot added: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  const shrunk = await shrinkModel(laid, { textureSide: BUDGETS.textureSide[kind] });
   const after = await facts.inspectModel(shrunk.bytes);
   console.log(
     `\nShrunk: ${megabytes(raw.length)} → ${megabytes(shrunk.bytes.length)}${shrunk.steps.length ? ` (${shrunk.steps.join(', ')})` : ''}`,
@@ -194,7 +219,7 @@ try {
           .map((file) => `${folder}/${file}`)
       : [];
   const files = Object.fromEntries(
-    ['player.json', ...jsonIn('enemies'), ...jsonIn('props')].map((path) => [
+    ['player.json', ...jsonIn('enemies'), ...jsonIn('props'), ...jsonIn('weapons')].map((path) => [
       path,
       readFileSync(join(CONTENT, path), 'utf8'),
     ]),
@@ -208,8 +233,8 @@ try {
   } else {
     mkdirSync(RAW, { recursive: true });
     copyFileSync(download, join(RAW, `${id}.glb`));
-    if (kind === 'prop') {
-      mkdirSync(join(ASSETS, 'props'), { recursive: true });
+    if (still) {
+      mkdirSync(join(ASSETS, `${kind}s`), { recursive: true });
     } else {
       mkdirSync(join(ASSETS, 'characters', id, 'animations'), { recursive: true });
       const keep = join(ASSETS, 'characters', id, 'animations', '.gitkeep');
@@ -227,6 +252,11 @@ try {
       [target]: { kind, source: values.source, licence: values.licence ?? null },
     });
     console.log(`${target}: written, with its manifest entry. The game has it at the next reload.`);
+    if (kind === 'weapon') {
+      console.log(
+        `A character carries it with "weapon": "${id}" in its definition, or pick it in the workbench's Fit tab (Carries), and fit its points there.`,
+      );
+    }
   }
 } finally {
   await vite.close();

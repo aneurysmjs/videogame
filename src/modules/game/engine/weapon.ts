@@ -1,10 +1,14 @@
 import * as THREE from 'three';
+import { disposeShape, loadPropShape, type PropShape } from '@/modules/game/engine/props';
+import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { WEAPON, type WeaponDesign } from '@/modules/game/lib/weapon';
+import { handPlaces } from '@/modules/game/lib/weaponModel';
 
 /**
- * The weapons as they are drawn: a few boxes and a barrel, no model file. A weapon's own frame
- * has the end it is held by at the origin and its barrel along +z, as long as its holder's
+ * The weapons as they are drawn: a few boxes and a barrel, or a weapon's model (`assets/weapons/`,
+ * laid in this frame when it was brought in, `infra/weaponModel.ts`). A weapon's own frame has
+ * the end it is held by at the origin and its barrel along +z, as long as its holder's
  * `Hold.length` (`lib/weapon.ts`), so its muzzle is exactly where the rules have shots leave from.
  * Up is +y, and its left side +x.
  */
@@ -17,6 +21,12 @@ export interface WeaponView {
   meshes: THREE.Mesh[];
   /** What it is drawn with, made to fade (`transparent`) like the body that carries it. */
   materials: THREE.Material[];
+  /**
+   * What the pieces of each of `meshes` cut off keep as their surface, where the weapon has one
+   * that outlives it: a model's own material. None for a drawn weapon (its holder's view has
+   * them).
+   */
+  surfaces: Map<THREE.Mesh, THREE.Material>;
   /** The middle of its grip (the right hand's) and of its handguard (the left's), in its frame. */
   grip: Vec3;
   support: Vec3;
@@ -41,11 +51,18 @@ function box(size: [number, number, number], at: [number, number, number], tilt 
 }
 
 /**
- * Draw a weapon `length` long, from the end it is held by to its muzzle: a stock, a receiver with
- * a sight that glows in the colour of its shots, a grip and a magazine under it, a handguard and
- * a barrel. Every part is a closed mesh of its own.
+ * Draw a weapon `length` long, from the end it is held by to its muzzle: its model (`shape`), or
+ * without one a stock, a receiver with a sight that glows in the colour of its shots, a grip and
+ * a magazine under it, a handguard and a barrel. Every part is a closed mesh of its own.
  */
-export function createWeapon(design: WeaponDesign, length: number): WeaponView {
+export function createWeapon(
+  design: WeaponDesign,
+  length: number,
+  shape: PropShape | null = null,
+): WeaponView {
+  if (shape) {
+    return modelWeapon(design, length, shape);
+  }
   const { bulk } = design;
   const wide = 0.046 * bulk;
   const tall = 0.075 * bulk;
@@ -97,6 +114,7 @@ export function createWeapon(design: WeaponDesign, length: number): WeaponView {
     group,
     meshes: [...meshes, ...lights],
     materials: [body, accent],
+    surfaces: new Map(),
     grip: { x: 0, y: -0.075 * bulk, z: design.grip },
     support: { x: 0, y: 0.002, z: design.support },
     gripWidth: (wide * 0.75) / 2,
@@ -110,6 +128,125 @@ export function createWeapon(design: WeaponDesign, length: number): WeaponView {
       }
       body.dispose();
       accent.dispose();
+    },
+  };
+}
+
+/**
+ * A weapon's model, scaled for its muzzle to be `length` from its held end (the model's own
+ * length is its box's far end: it was laid with its butt at 0). Its meshes share the shape's
+ * geometries; its materials are its own copies, made to fade. The hands go where the model is at
+ * the design's grip and support (`handPlaces`).
+ */
+function modelWeapon(design: WeaponDesign, length: number, shape: PropShape): WeaponView {
+  const scale = length / shape.bounds.max.z;
+  const model = new THREE.Group();
+  model.scale.setScalar(scale);
+  const group = new THREE.Group();
+  group.add(model);
+  const materials: THREE.Material[] = [];
+  const surfaces = new Map<THREE.Mesh, THREE.Material>();
+
+  const meshes = shape.parts.map(({ geometry, material }) => {
+    const own = [material].flat().map((each) => {
+      const copy = each.clone();
+      copy.transparent = true;
+      materials.push(copy);
+      return copy;
+    });
+    const mesh = new THREE.Mesh(geometry, Array.isArray(material) ? own : own[0]);
+    mesh.castShadow = true;
+    model.add(mesh);
+    // shortcut: a part of several materials is cut as if all of it were its first; split such a
+    // model into a mesh a material when one comes (Meshy's weapons have one).
+    surfaces.set(mesh, [material].flat()[0]);
+    return mesh;
+  });
+  const positions = Float32Array.from(
+    shape.parts.flatMap(({ geometry }) => Array.from(geometry.getAttribute('position').array)),
+  );
+
+  return {
+    group,
+    meshes,
+    materials,
+    surfaces,
+    ...handPlaces(positions, { grip: design.grip, support: design.support, scale }),
+
+    dispose() {
+      // Its geometries and textures are the shape's.
+      for (const material of materials) {
+        material.dispose();
+      }
+    },
+  };
+}
+
+export interface CreateWeaponShapesParams {
+  store: AssetStore;
+  /** A model is in (its url): what carries that weapon can be armed again with it. */
+  onLoad(url: string): void;
+}
+
+/** The weapons' models a view draws, each loaded once. */
+export interface WeaponShapes {
+  /** Load the model at `url`, the first time it is asked for. `null`: a weapon with none. */
+  want(url: string | null): void;
+  /**
+   * The shape of the model at `url`, once it is in; `null` until then, for none, and when it
+   * failed to load (its drawn look stands in).
+   */
+  shapeOf(url: string | null): PropShape | null;
+  dispose(): void;
+}
+
+/**
+ * Weapons' models from `store`, as shapes (`loadPropShape`, as a prop's): held in the store, and
+ * their geometries, materials and textures kept, until `dispose()`. Dispose what is drawn with
+ * them first.
+ */
+export function createWeaponShapes({ store, onLoad }: CreateWeaponShapesParams): WeaponShapes {
+  const shapes = new Map<string, PropShape>();
+  const asked = new Set<string>();
+  let disposed = false;
+
+  return {
+    want(url) {
+      if (url === null || asked.has(url) || disposed) {
+        return;
+      }
+      asked.add(url);
+      loadPropShape({ url, store }).then(
+        (shape) => {
+          if (disposed) {
+            disposeShape(shape);
+            return;
+          }
+          shapes.set(url, shape);
+          onLoad(url);
+        },
+        (error: unknown) => {
+          console.warn(
+            `The weapon model (${url}) did not load; drawing the weapon from its look.`,
+            error,
+          );
+        },
+      );
+    },
+
+    shapeOf(url) {
+      return url === null ? null : (shapes.get(url) ?? null);
+    },
+
+    dispose() {
+      disposed = true;
+      for (const shape of shapes.values()) {
+        disposeShape(shape);
+      }
+      shapes.clear();
+      for (const url of asked) {
+        store.release(url);
+      }
     },
   };
 }

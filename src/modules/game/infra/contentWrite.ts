@@ -5,6 +5,7 @@ import {
   levelDefinitionSchema,
   playerDefinitionSchema,
   soundsDefinitionSchema,
+  weaponDefinitionSchema,
 } from '@/modules/game/infra/content.schema';
 import type { ContentAddress } from '@/modules/game/infra/contentRoute';
 import { stableJson } from '@/modules/game/lib/stableJson';
@@ -20,7 +21,8 @@ export const CONTENT_DIR = 'src/modules/game/content';
 
 /**
  * A kind of definition: the schema it must pass, whether there are many (a file each, by name),
- * and whether each file is named for the definition's `id` (a level's is; an enemy's is not).
+ * and whether each file is named for the definition's `id` (a level's or a weapon's is; an
+ * enemy's is not).
  */
 interface ContentKind {
   schema: z.ZodType;
@@ -32,6 +34,7 @@ interface ContentKind {
 const KINDS: Record<string, ContentKind> = {
   enemies: { schema: enemyDefinitionSchema, many: true },
   levels: { schema: levelDefinitionSchema, many: true, namedById: true },
+  weapons: { schema: weaponDefinitionSchema, many: true, namedById: true },
   player: { schema: playerDefinitionSchema, many: false },
   drones: { schema: dronesDefinitionSchema, many: false },
   sounds: { schema: soundsDefinitionSchema, many: false },

@@ -9,6 +9,7 @@ import {
   createArmament,
   findArms,
 } from '@/modules/game/engine/hold';
+import { createWeaponShapes } from '@/modules/game/engine/weapon';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { CharacterModel } from '@/modules/game/infra/characterModels';
 import {
@@ -31,10 +32,9 @@ import {
   sortClips,
   stayInPlace,
 } from '@/modules/game/lib/character';
-import type { PlayerDefinition } from '@/modules/game/lib/content';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { MOVEMENT, PLAYER_SIZE, type PlayerState } from '@/modules/game/lib/physics';
-import { WEAPON } from '@/modules/game/lib/weapon';
+import { type Hold, WEAPON, type WeaponDesign } from '@/modules/game/lib/weapon';
 
 /** Seconds to blend from one clip to another, and to change a moving clip's pace. */
 const BLEND = 0.15;
@@ -243,16 +243,27 @@ export function createAnimator(model: FittedModel, target: THREE.Object3D): Anim
   };
 }
 
+/** How the player is drawn: how she holds her weapon, what it looks like, and her clips. */
+export interface PlayerLook {
+  /** Where she holds it, its muzzle included (`carriedBy`, `lib/content.ts`). */
+  hold: Hold;
+  design: WeaponDesign;
+  /** Her weapon's model's url (`weaponModelsOf`); none: drawn from `design`. */
+  weaponModel?: string | null;
+  /** Her definition's `clips`. */
+  clips?: ClipMap;
+}
+
 /**
  * Show `playerModel` (a .glb with its animations, such as one from Meshy.ai) as the player:
  * walking, running or backing up while they move, standing while they don't, jumping in the air
  * and falling dead when down. Until it has loaded, and for good if there is none or it fails to
- * load, the player is drawn as a capsule. Either holds her weapon, as her definition says. Her
- * files come from `store`, held until `dispose()`.
+ * load, the player is drawn as a capsule. Either holds her weapon, as her definition and its own
+ * say (`look`). Her files come from `store`, held until `dispose()`.
  */
 export function createCharacterView(
   playerModel: CharacterModel | null,
-  { hold, weapon, clips }: Pick<PlayerDefinition, 'hold' | 'weapon' | 'clips'>,
+  { hold, design, weaponModel = null, clips }: PlayerLook,
   store: AssetStore,
 ): CharacterView {
   const root = new THREE.Group();
@@ -265,9 +276,24 @@ export function createCharacterView(
   let armament: Armament = createArmament({
     root,
     hold,
-    design: weapon,
+    design,
     swings: true,
   });
+  /** Arm her again: once her model is in, and once her weapon's is. */
+  const arm = () => {
+    armament.dispose();
+    armament = createArmament({
+      root,
+      hold,
+      design,
+      shape: shapes.shapeOf(weaponModel),
+      body: model?.body,
+      arms: model?.arms,
+      swings: true,
+    });
+  };
+  const shapes = createWeaponShapes({ store, onLoad: arm });
+  shapes.want(weaponModel);
   /** What the weapon was last fired at, and seconds since: it stays on it for a moment. */
   let aimedAt: Vec3 | null = null;
   let sinceAim = 0;
@@ -291,15 +317,7 @@ export function createCharacterView(
         disposeObject(standIn);
         root.add(model.body);
         animator = createAnimator(model, model.body);
-        armament.dispose();
-        armament = createArmament({
-          root,
-          hold,
-          design: weapon,
-          body: model.body,
-          arms: model.arms,
-          swings: true,
-        });
+        arm();
       })
       .catch((error: unknown) => {
         console.error(
@@ -348,6 +366,7 @@ export function createCharacterView(
       release();
       animator?.dispose();
       armament.dispose();
+      shapes.dispose();
       disposeObject(root);
     },
   };

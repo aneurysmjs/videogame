@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  carriedBy,
+  carriersOf,
   type Content,
   contentProblems,
   defaultTuning,
@@ -7,8 +9,16 @@ import {
   levelEnemies,
   levelOf,
   rosterOf,
+  weaponOf,
 } from '@/modules/game/lib/content';
-import { TEST_BRUTE, TEST_CONTENT, TEST_PROP, TEST_TUNING } from '@/modules/game/lib/fixtures';
+import {
+  TEST_BRUTE,
+  TEST_CANNON,
+  TEST_CONTENT,
+  TEST_PROP,
+  TEST_RIFLE,
+  TEST_TUNING,
+} from '@/modules/game/lib/fixtures';
 import { at, COVER } from '@/modules/game/lib/level';
 
 /** Every file the test content names. */
@@ -22,6 +32,14 @@ const LIBRARY = [
 function withFirst(changes: Partial<Content['enemies'][number]>): Content {
   const [first, ...rest] = TEST_CONTENT.enemies;
   return { ...TEST_CONTENT, enemies: [{ ...first, ...changes }, ...rest] };
+}
+
+/** The test content with `changes` made to one of its weapons, the one with `id`. */
+function withWeapon(id: string, changes: Partial<Content['weapons'][number]>): Content {
+  return {
+    ...TEST_CONTENT,
+    weapons: TEST_CONTENT.weapons.map((each) => (each.id === id ? { ...each, ...changes } : each)),
+  };
 }
 
 /** The test content with its level changed. */
@@ -38,18 +56,69 @@ describe('defaultTuning', () => {
     expect(tuning.enemySounds.enemyType2).toEqual(TEST_TUNING.enemySounds.enemyType2);
     expect(tuning.character).toBe(TEST_CONTENT.player.tuning);
     expect(tuning.drones).toBe(TEST_CONTENT.drones.tuning);
+    // What each weapon's shots do, by its id.
+    expect(tuning.weapons.cannon).toBe(TEST_CANNON.tuning);
+    expect(Object.keys(tuning.weapons).sort()).toEqual(
+      TEST_CONTENT.weapons.map(({ id }) => id).sort(),
+    );
   });
 });
 
 describe('rosterOf', () => {
-  it('is every type in order, with the tuning the editor gave it and its own hold', () => {
+  it('is every type in order, with the tuning the editor gave it, and its weapon held', () => {
     const tougher = { ...TEST_BRUTE.tuning, maxHealth: 9 };
-    const roster = rosterOf(TEST_CONTENT.enemies, { brute: tougher });
+    const quicker = { ...TEST_CANNON.tuning, speed: 30 };
+    const roster = rosterOf(TEST_CONTENT, {
+      enemies: { brute: tougher },
+      weapons: { cannon: quicker },
+    });
 
     expect(roster.map((kind) => kind.id)).toEqual(['enemyType1', 'enemyType2', 'brute']);
-    expect(roster[2]).toEqual({ id: 'brute', tuning: tougher, hold: TEST_BRUTE.hold });
-    // A type the tuning has nothing for keeps its own numbers.
+    expect(roster[2]).toEqual({
+      id: 'brute',
+      tuning: tougher,
+      hold: { ...TEST_BRUTE.hold, length: TEST_CANNON.points.muzzle },
+      weapon: quicker,
+    });
+    // A type or a weapon the tuning has nothing for keeps its own numbers.
     expect(roster[0].tuning).toBe(TEST_CONTENT.enemies[0].tuning);
+    expect(roster[0].weapon).toBe(TEST_RIFLE.tuning);
+  });
+});
+
+describe("a character's weapon", () => {
+  it('is the weapon its definition names, held where it holds one, to its own muzzle', () => {
+    const carried = carriedBy(TEST_BRUTE, TEST_CONTENT.weapons);
+
+    expect(carried.weapon).toBe(TEST_CANNON);
+    expect(carried.hold).toEqual({ ...TEST_BRUTE.hold, length: TEST_CANNON.points.muzzle });
+    expect(carried.design).toEqual({
+      ...TEST_CANNON.look,
+      grip: TEST_CANNON.points.grip,
+      support: TEST_CANNON.points.support,
+    });
+  });
+
+  it('is another with one line changed: the same hold, the other weapon', () => {
+    const rifled = carriedBy({ ...TEST_BRUTE, weapon: TEST_RIFLE.id }, TEST_CONTENT.weapons);
+
+    expect(rifled.weapon).toBe(TEST_RIFLE);
+    expect(rifled.hold).toEqual({ ...TEST_BRUTE.hold, length: TEST_RIFLE.points.muzzle });
+    expect(rifled.design.body).toBe(TEST_RIFLE.look.body);
+  });
+
+  it('must be there: one that is not says which there are', () => {
+    expect(() => weaponOf(TEST_CONTENT.weapons, 'bow')).toThrow(/No weapon "bow".*cannon/);
+  });
+
+  it('is carried by whoever names it: the player first, then the types in order', () => {
+    const shared: Content = {
+      ...TEST_CONTENT,
+      player: { ...TEST_CONTENT.player, weapon: TEST_CANNON.id },
+    };
+
+    expect(carriersOf(shared, TEST_CANNON.id)).toEqual(['player', 'brute']);
+    expect(carriersOf(shared, 'bow')).toEqual([]);
   });
 });
 
@@ -96,10 +165,27 @@ describe('contentProblems', () => {
   });
 
   it('wants a weapon gripped before it is steadied, both short of the muzzle', () => {
-    const weapon = TEST_CONTENT.enemies[0].weapon;
-    const backwards = withFirst({ weapon: { ...weapon, grip: 0.4, support: 0.2 } });
+    const backwards = withWeapon(TEST_RIFLE.id, {
+      points: { ...TEST_RIFLE.points, grip: 0.4, support: 0.2 },
+    });
+    const short = withWeapon(TEST_RIFLE.id, {
+      points: { ...TEST_RIFLE.points, muzzle: TEST_RIFLE.points.support },
+    });
 
-    expect(contentProblems(backwards, LIBRARY)).toEqual([expect.stringContaining('grip at 0.4 m')]);
+    expect(contentProblems(backwards, LIBRARY)).toEqual([
+      expect.stringContaining(`The weapon ${TEST_RIFLE.id} has its grip at 0.4 m`),
+    ]);
+    expect(contentProblems(short, LIBRARY)).toEqual([
+      expect.stringContaining(`The weapon ${TEST_RIFLE.id}`),
+    ]);
+  });
+
+  it('wants every character to carry a weapon there is', () => {
+    const unarmed = withFirst({ weapon: 'bow' });
+
+    expect(contentProblems(unarmed, LIBRARY)).toEqual([
+      expect.stringContaining('carries "bow", which is no weapon'),
+    ]);
   });
 
   it('wants an enemy firing to be heard over the laser at its loudest', () => {

@@ -2,7 +2,7 @@
   "id": "enemyType2",
   "label": "Runner",
   "order": 2,
-  "notes": "Lean and unarmoured, so it goes down in two hits and its bolts hurt half as much, but it is quicker on its feet (still slower than the player) and to fire, with a shorter warning, and its bolts are faster: thinner and pink. It is drawn a little taller; what can be hit is the same box as the soldier's. Its hold is the soldier's until its model is settled (this one has a cannon for a right forearm). It says something now and then: rarely, so a voice is an event, not chatter.",
+  "notes": "Lean and unarmoured, so it goes down in two hits, but it is quicker on its feet (still slower than the player) and to fire, with a shorter warning. It carries the light rifle, whose bolts are faster than the soldier's and hurt half as much. It is drawn a little taller; what can be hit is the same box as the soldier's. Its hold is the soldier's until its model is settled (this one has a cannon for a right forearm). It says something now and then: rarely, so a voice is an event, not chatter.",
   "model": "enemy-type-2",
   "clips": {
     "idle": "Idle_7",
@@ -23,8 +23,6 @@
     "fireInterval": 1.5,
     "windup": 0.45,
     "volleyGap": 0.4,
-    "boltSpeed": 22,
-    "boltDamage": 5,
     "aimLead": 0.9,
     "height": 1.75,
     "runFrom": 3.4,
@@ -35,23 +33,9 @@
   "hold": {
     "side": 0.14,
     "height": 1.2,
-    "forward": 0.02,
-    "length": 0.56
+    "forward": 0.02
   },
-  "weapon": {
-    "body": "#5a5560",
-    "accent": "#ff4fd8",
-    "bulk": 0.9,
-    "grip": 0.16,
-    "support": 0.36
-  },
-  "bolt": {
-    "color": "#ff4fd8",
-    "impactColor": "#ffb3ef",
-    "width": 0.14,
-    "length": 0.75,
-    "impactSize": 0.26
-  },
+  "weapon": "light-rifle",
   "standIn": {
     "body": "#5b616b",
     "head": "#9aa3ad"

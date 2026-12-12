@@ -9,6 +9,7 @@ import { type ContentFiles, readContent } from '@/modules/game/infra/content.sch
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import { tuningSchema } from '@/modules/game/infra/tuning.schema';
 import { contentProblems, defaultTuning } from '@/modules/game/lib/content';
+import { TUNING_FIELDS } from '@/modules/game/lib/tuning';
 import { HOLD_FIELDS, WEAPON_FIELDS } from '@/modules/game/lib/weapon';
 
 /** Definitions as the files of a folder where each is named for its id: `levels/yard.json`. */
@@ -28,6 +29,7 @@ function files(changes: Partial<ContentFiles> = {}): ContentFiles {
     player,
     drones,
     sounds,
+    weapons: byId('weapons', CONTENT.weapons),
     props: byId('props', CONTENT.props),
     levels: byId('levels', CONTENT.levels),
     ...changes,
@@ -89,14 +91,14 @@ describe('readContent', () => {
 
   it('names the file and the setting that is wrong', () => {
     const fast = { ...soldier, tuning: { ...soldier.tuning, chaseSpeed: 99 } };
-    const { boltSpeed: _speed, ...tuning } = soldier.tuning;
+    const { sightRange: _range, ...tuning } = soldier.tuning;
     const missing = { ...soldier, tuning };
 
     expect(() => readContent(files({ enemies: { 'enemies/fast.json': fast } }))).toThrow(
       /enemies\/fast\.json[\s\S]*chaseSpeed/,
     );
     expect(() => readContent(files({ enemies: { 'enemies/missing.json': missing } }))).toThrow(
-      /boltSpeed/,
+      /sightRange/,
     );
   });
 
@@ -152,10 +154,63 @@ describe('holds and weapons', () => {
   });
 
   it.each(WEAPON_FIELDS)('hold the weapon’s $key to its row', ({ key, max, min, step }) => {
+    const [weapon] = CONTENT.weapons;
+    // Its bulk is a part of its look; its grip, support and muzzle are its points.
+    const part = key === 'bulk' ? 'look' : 'points';
     const at = (value: number) =>
-      files({ player: { ...player, weapon: { ...player.weapon, [key]: value } } });
+      files({
+        weapons: {
+          ...files().weapons,
+          [`weapons/${weapon.id}.json`]: { ...weapon, [part]: { ...weapon[part], [key]: value } },
+        },
+      });
 
     expect(() => readContent(at(max))).not.toThrow();
-    expect(() => readContent(at(min - step))).toThrow(/weapon/);
+    expect(() => readContent(at(min - step))).toThrow(
+      new RegExp(`weapons/${weapon.id}\\.json[\\s\\S]*${key}`),
+    );
+  });
+
+  it.each(TUNING_FIELDS.weapons)(
+    'hold what the weapon’s shots do, its $key, to its row',
+    ({ key, max, min, step }) => {
+      const [weapon] = CONTENT.weapons;
+      const at = (value: number) =>
+        files({
+          weapons: {
+            ...files().weapons,
+            [`weapons/${weapon.id}.json`]: {
+              ...weapon,
+              tuning: { ...weapon.tuning, [key]: value },
+            },
+          },
+        });
+
+      expect(() => readContent(at(min))).not.toThrow();
+      expect(() => readContent(at(max))).not.toThrow();
+      expect(() => readContent(at(max + step))).toThrow(new RegExp(key));
+    },
+  );
+
+  it('refuses a character carrying a weapon there is not, naming its file', () => {
+    const unarmed = { ...player, weapon: 'no-such-weapon' };
+
+    expect(() => readContent(files({ player: unarmed }))).toThrow(
+      'player.json carries the weapon "no-such-weapon"',
+    );
+  });
+
+  it('takes a weapon from a file named for its id, and refuses one named otherwise', () => {
+    const [weapon] = CONTENT.weapons;
+    const other = { ...weapon, id: 'other-gun' };
+
+    expect(
+      readContent(
+        files({ weapons: { ...files().weapons, 'weapons/other-gun.json': other } }),
+      ).weapons.map(({ id }) => id),
+    ).toContain('other-gun');
+    expect(() =>
+      readContent(files({ weapons: { ...files().weapons, 'weapons/misnamed.json': other } })),
+    ).toThrow(/misnamed/);
   });
 });

@@ -6,12 +6,14 @@ import {
   intakeDefinitions,
   PLAYER_FILE,
   PROPS_FOLDER,
+  WEAPONS_FOLDER,
 } from '@/modules/game/infra/assetIntake';
 import { CONTENT } from '@/modules/game/infra/content';
 import {
   enemyDefinitionSchema,
   playerDefinitionSchema,
   propDefinitionSchema,
+  weaponDefinitionSchema,
 } from '@/modules/game/infra/content.schema';
 
 const CONTENT_DIR = 'src/modules/game/content';
@@ -20,7 +22,9 @@ const CONTENT_DIR = 'src/modules/game/content';
 const FILES: Record<string, string> = Object.fromEntries(
   [
     PLAYER_FILE,
-    ...readdirSync(join(CONTENT_DIR, ENEMIES_FOLDER)).map((name) => `${ENEMIES_FOLDER}/${name}`),
+    ...[ENEMIES_FOLDER, WEAPONS_FOLDER].flatMap((folder) =>
+      readdirSync(join(CONTENT_DIR, folder)).map((name) => `${folder}/${name}`),
+    ),
   ].map((path) => [path, readFileSync(join(CONTENT_DIR, path), 'utf8')]),
 );
 
@@ -135,5 +139,57 @@ describe('intakeDefinitions', () => {
       fit: 'stretch',
     });
     expect(refitted.text).toBe(made.text.replace('"tile"', '"stretch"'));
+  });
+
+  it('makes a new weapon from the first, with its own id, name and model', () => {
+    const [first] = CONTENT.weapons;
+    const [made, ...more] = intakeDefinitions({
+      id: 'long-rifle',
+      kind: 'weapon',
+      clips: {},
+      files: FILES,
+    });
+    const weapon = weaponDefinitionSchema.parse(JSON.parse(made.text));
+
+    expect(more).toEqual([]);
+    expect(made.path).toBe(`${WEAPONS_FOLDER}/long-rifle.json`);
+    expect(weapon).toEqual({
+      ...first,
+      id: 'long-rifle',
+      label: 'Long rifle',
+      notes: expect.stringContaining(first.label),
+      model: 'long-rifle',
+    });
+    // In the order the weapons' files have: its model after its look.
+    expect(Object.keys(JSON.parse(made.text))).toEqual([
+      'id',
+      'label',
+      'notes',
+      'look',
+      'model',
+      'points',
+      'shot',
+      'tuning',
+    ]);
+    // Brought in again, it is already there: nothing to write.
+    expect(
+      intakeDefinitions({
+        id: 'long-rifle',
+        kind: 'weapon',
+        clips: {},
+        files: { ...FILES, [made.path]: made.text },
+      }),
+    ).toEqual([]);
+  });
+
+  it('gives a weapon already there the model, changing nothing else', () => {
+    const [weapon] = CONTENT.weapons;
+    const [write] = intakeDefinitions({ id: weapon.id, kind: 'weapon', clips: {}, files: FILES });
+
+    expect(write.path).toBe(`${WEAPONS_FOLDER}/${weapon.id}.json`);
+    expect(weaponDefinitionSchema.parse(JSON.parse(write.text))).toEqual({
+      ...weapon,
+      model: weapon.id,
+    });
   });
 });

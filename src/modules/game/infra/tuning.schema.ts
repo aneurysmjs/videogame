@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DEFAULT_TUNING } from '@/modules/game/infra/content';
+import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import {
   animationSoundSchema,
   behaviourSoundSchema,
@@ -7,6 +7,7 @@ import {
   enemyTypeSoundsSchema,
   groupSchema,
   settingSchema,
+  weaponTuningSchema,
 } from '@/modules/game/infra/content.schema';
 import type { EnemyTunings } from '@/modules/game/lib/enemies';
 import {
@@ -16,30 +17,41 @@ import {
   SOUND_LIMITS,
 } from '@/modules/game/lib/enemySounds';
 import { type Tuning, type TuningField, TUNING_FIELDS } from '@/modules/game/lib/tuning';
+import type { WeaponTuning, WeaponTunings } from '@/modules/game/lib/weapon';
 
 /**
  * What a valid tuning is, built from the editor's table (`TUNING_FIELDS`): each setting a number
- * within its range, and a whole number where its step is, for every type of enemy the content
- * has (`DEFAULT_TUNING`, `infra/content.ts`). The editor's form validates with it; anything else
- * that accepts a tuning (saving it, a server route) must parse the same schema.
+ * within its range, and a whole number where its step is, for every type of enemy and every
+ * weapon the content has (`DEFAULT_TUNING`, `infra/content.ts`). The editor's form validates with
+ * it; anything else that accepts a tuning (saving it, a server route) must parse the same schema.
  */
 
 /** The ids of the types of enemy, in order. */
 const TYPES = Object.keys(DEFAULT_TUNING.enemies);
+/** The ids of the weapons. */
+const WEAPONS = Object.keys(DEFAULT_TUNING.weapons);
 
-/** A tuning for the types of enemy `types` (ids): each with every setting and its sounds. */
-export function tuningSchemaFor(types: readonly string[]) {
+/** The ids a tuning has settings for: the types of enemy, and the weapons. */
+export interface TuningIds {
+  types: readonly string[];
+  weapons: readonly string[];
+}
+
+/** A tuning for these types of enemy and weapons (ids): each with every setting, a type its sounds. */
+export function tuningSchemaFor({ types, weapons }: TuningIds) {
   return z.object({
     character: groupSchema(TUNING_FIELDS.character),
     drones: groupSchema(TUNING_FIELDS.drones),
     // Every type of enemy, each with the same settings.
     enemies: z.object(Object.fromEntries(types.map((type) => [type, enemyTuningSchema]))),
     enemySounds: z.object(Object.fromEntries(types.map((type) => [type, enemyTypeSoundsSchema]))),
+    // Every weapon, likewise.
+    weapons: z.object(Object.fromEntries(weapons.map((weapon) => [weapon, weaponTuningSchema]))),
   }) satisfies z.ZodType<Tuning>;
 }
 
-/** A tuning for the types of enemy the game ships with. */
-export const tuningSchema = tuningSchemaFor(TYPES);
+/** A tuning for the types of enemy and the weapons the game ships with. */
+export const tuningSchema = tuningSchemaFor({ types: TYPES, weapons: WEAPONS });
 
 type Values = Record<string, unknown> | undefined;
 
@@ -61,21 +73,73 @@ function readGroup<T>(fields: readonly TuningField[], { values, defaults }: Read
 }
 
 /**
- * The enemies' settings as saved: each type's own. Saved before there were types, they were one
- * type's settings (`maxHealth`… right in the group), and those are the first type's.
+ * Each type's settings as saved, by its id. Saved before there were types, they were one type's
+ * settings (`maxHealth`… right in the group), and those are the first type's.
  */
-function readEnemies(values: Values): EnemyTunings {
+function savedTypes(values: Values): Record<string, Values> {
   const before = values !== undefined && TUNING_FIELDS.enemies.some((field) => field.key in values);
 
   return Object.fromEntries(
     TYPES.map((type, index) => [
       type,
+      before ? (index === 0 ? values : undefined) : (values?.[type] as Values),
+    ]),
+  );
+}
+
+/** The enemies' settings as saved: each type's own. */
+function readEnemies(values: Values): EnemyTunings {
+  const saved = savedTypes(values);
+
+  return Object.fromEntries(
+    TYPES.map((type) => [
+      type,
       readGroup(TUNING_FIELDS.enemies, {
-        values: before ? (index === 0 ? values : undefined) : (values?.[type] as Values),
+        values: saved[type],
         defaults: DEFAULT_TUNING.enemies[type],
       }),
     ]),
   ) as EnemyTunings;
+}
+
+/**
+ * Where a weapon's settings were saved before weapons were content: in the first type of enemy
+ * (in order) that carries it, as its `boltSpeed` and `boltDamage`. Nothing for a weapon no type
+ * carries (the player's: her shots had no settings).
+ */
+function savedBolt(enemies: Values, weapon: string): Values {
+  const saved = savedTypes(enemies);
+  const carrier = CONTENT.enemies.find((type) => type.weapon === weapon);
+  const old = carrier ? saved[carrier.id] : undefined;
+
+  return old === undefined ? undefined : { speed: old.boltSpeed, damage: old.boltDamage };
+}
+
+interface ReadWeaponsParams {
+  /** The weapons' group as saved. */
+  values: Values;
+  /** The enemies' group as saved: where a weapon's settings were before it had a group. */
+  enemies: Values;
+}
+
+/**
+ * The weapons' settings as saved, setting by setting: each where it is saved now
+ * (`weapons.<id>.<key>`), else where it was saved before weapons were content (an enemy's bolt),
+ * else its default.
+ */
+function readWeapons({ values, enemies }: ReadWeaponsParams): WeaponTunings {
+  return Object.fromEntries(
+    WEAPONS.map((weapon) => {
+      const now = values?.[weapon] as Values;
+      const before = savedBolt(enemies, weapon);
+      const read = readGroup<WeaponTuning>(TUNING_FIELDS.weapons, {
+        values: { ...before, ...now },
+        defaults: DEFAULT_TUNING.weapons[weapon],
+      });
+
+      return [weapon, read];
+    }),
+  );
 }
 
 /**
@@ -112,8 +176,9 @@ function readEnemySounds(values: Values): EnemySounds {
  * A saved tuning (the stored raw text) as a tuning the game can use. Never trusted, never cast:
  * each setting is checked on its own, and one that is missing or out of range falls back to its
  * default. So text that isn't a tuning at all gives the defaults, a tuning saved before a setting
- * (or a type of enemy) existed, or after one changed its range, keeps everything that is still
- * valid, and the enemies' settings saved before there were types are the first type's.
+ * (or a type of enemy, or a weapon) existed, or after one changed its range, keeps everything
+ * that is still valid, the enemies' settings saved before there were types are the first type's,
+ * and a bolt's speed and damage saved before weapons were content are its weapon's.
  */
 export function parseSavedTuning(raw: string | undefined): Tuning {
   let saved: unknown;
@@ -142,5 +207,6 @@ export function parseSavedTuning(raw: string | undefined): Tuning {
     }),
     enemies: readEnemies(groupOf('enemies')),
     enemySounds: readEnemySounds(groupOf('enemySounds')),
+    weapons: readWeapons({ values: groupOf('weapons'), enemies: groupOf('enemies') }),
   };
 }

@@ -17,7 +17,7 @@ import {
   spotHolds,
   wayInShadow,
 } from '@/modules/game/lib/tactics';
-import { aimWeapon, type Hold, muzzleOf } from '@/modules/game/lib/weapon';
+import { aimWeapon, type Hold, muzzleOf, type WeaponTuning } from '@/modules/game/lib/weapon';
 
 /**
  * Enemies as plain data plus pure functions. No three.js: the engine steps them at the fixed
@@ -56,13 +56,15 @@ export type EnemyMood = 'patrol' | 'chase' | 'search';
 export type EnemyType = string;
 
 /**
- * What the rules need of a type of enemy: its id, its tuning and where it holds its weapon (so
- * where its bolts leave from). Nothing of its look.
+ * What the rules need of a type of enemy: its id, its tuning, where it holds its weapon (so where
+ * its bolts leave from) and what that weapon's bolts do (how fast they fly, to aim ahead by).
+ * Nothing of its look.
  */
 export interface EnemyKind {
   id: EnemyType;
   tuning: EnemyTuning;
   hold: Hold;
+  weapon: WeaponTuning;
 }
 
 /** The types of enemy in a game, in order: the order types are rolled in, and the editor's. */
@@ -176,7 +178,7 @@ export interface Noise {
 }
 
 /**
- * A bolt an enemy fires, the kind of enemy that fired it (its speed and damage are that type's)
+ * A bolt an enemy fires, the kind of enemy that fired it (its speed and damage are its weapon's)
  * and which one it was (its weapon is the one that flashes).
  */
 export interface EnemyShot extends Shot {
@@ -230,10 +232,6 @@ export interface EnemyTuning {
   windup: number;
   /** After one of this type fires, seconds before any other may start winding up: they take turns. */
   volleyGap: number;
-  /** Slow enough to sidestep at the default: a third of the player's shots. */
-  boltSpeed: number;
-  /** Health one bolt takes off the player. */
-  boltDamage: number;
   /**
    * How far ahead of a moving player it aims: 1 puts the bolt where a player who keeps going
    * will be, 0 where they are now (anyone moving is then missed).
@@ -349,9 +347,9 @@ export const ENEMY = {
   spacing: 1.8,
 } as const;
 
-/** Seconds a bolt flies before it is gone: as far as `boltReach`, however fast it goes. */
-export function boltLifetime(tuning: EnemyTuning): number {
-  return ENEMY.boltReach / tuning.boltSpeed;
+/** Seconds a bolt flies before it is gone: as far as `boltReach`, however fast its weapon fires. */
+export function boltLifetime(weapon: WeaponTuning): number {
+  return ENEMY.boltReach / weapon.speed;
 }
 
 /**
@@ -1387,7 +1385,7 @@ function think(enemy: Enemy, { index, enemies, world, player, dt }: ThinkParams)
         origin,
         target: chest,
         velocity: player.velocity ?? { x: 0, y: 0, z: 0 },
-        speed: tuning.boltSpeed,
+        speed: kind.weapon.speed,
         lead: tuning.aimLead * (ENEMY.zeroIn[next.aimed] ?? 1),
       });
       shot = {

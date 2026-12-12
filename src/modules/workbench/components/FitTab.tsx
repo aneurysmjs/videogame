@@ -10,7 +10,7 @@ import {
   useMemo,
   useState,
 } from 'react';
-import { type Control, Controller, useForm, type UseFormSetValue } from 'react-hook-form';
+import { type Control, Controller, useForm, type UseFormSetValue, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
@@ -31,6 +31,7 @@ import type { Manifest } from '@/modules/game/infra/assetManifest.schema';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import { characterModel, characterModelPath } from '@/modules/game/infra/characterModels';
 import { CONTENT } from '@/modules/game/infra/content';
+import { weaponModelUrl } from '@/modules/game/infra/propModels';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import {
   CLIP_FILES,
@@ -40,15 +41,18 @@ import {
   mapClips,
 } from '@/modules/game/lib/character';
 import {
+  carriedBy,
+  carriersOf,
   clipProblems,
   type Content,
   contentProblems,
   type PlayerDefinition,
+  type WeaponDefinition,
 } from '@/modules/game/lib/content';
 import { ENEMY } from '@/modules/game/lib/enemies';
 import { sameData } from '@/modules/game/lib/stableJson';
 import type { TuningField } from '@/modules/game/lib/tuning';
-import type { Stance } from '@/modules/game/lib/weapon';
+import { POINT_MARKS, POINT_FIELDS, type Stance } from '@/modules/game/lib/weapon';
 import { FitPreview } from '@/modules/workbench/components/FitPreview';
 import { fitSchemaFor } from '@/modules/workbench/infra/fit.schema';
 import { modelClips } from '@/modules/workbench/lib/assets';
@@ -61,8 +65,11 @@ import {
   type FitSubject,
   type FitValues,
   fitValuesOf,
+  fitWeapon,
   subjectKey,
+  weaponChoiceOf,
   withDefinition,
+  withWeapon,
 } from '@/modules/workbench/lib/fit';
 
 /** What the character is shown doing, as the buttons name it (keys of the locale files). */
@@ -111,18 +118,38 @@ function subjectsOf(content: Content): SubjectOption[] {
   ];
 }
 
-/** A definition as the preview draws it. An enemy walks back at its walk's stride, as in the game. */
-function previewFitOf(definition: CharacterDefinition, kind: FitKind): PreviewFit {
+/**
+ * A definition as the preview draws it, with the weapon it carries, one of `weapons`. An enemy
+ * walks back at its walk's stride, as in the game.
+ */
+function previewFitOf(
+  definition: CharacterDefinition,
+  kind: FitKind,
+  weapons: readonly WeaponDefinition[],
+): PreviewFit {
   const { height, turn, runFrom, stride, runStride } = definition.tuning;
   const backStride =
     kind === 'player' ? (definition as PlayerDefinition).tuning.backStride : stride;
+  const { weapon, hold, design } = carriedBy(definition, weapons);
 
   return {
-    hold: definition.hold,
-    design: definition.weapon,
+    hold,
+    design,
+    weaponModel: weapon.model === undefined ? null : weaponModelUrl(weapon.model),
     clips: definition.clips,
     look: { height, turn, runFrom, stride, runStride, backStride },
   };
+}
+
+/** What the Fit tab's form makes: the character's definition, and the weapon's it carries. */
+interface Fitted {
+  definition: CharacterDefinition;
+  weapon: WeaponDefinition;
+}
+
+/** The weapon with `id` of `weapons`, or `null` when there is none (a weapon added since). */
+function weaponWith(weapons: readonly WeaponDefinition[], id: string): WeaponDefinition | null {
+  return weapons.find((weapon) => weapon.id === id) ?? null;
 }
 
 interface FitTabProps {
@@ -149,7 +176,7 @@ export const FitTab: FC<FitTabProps> = ({
   manifest = MANIFEST,
   sounds = SOUND_FILES,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [key, setKey] = useState('player');
   const [motion, setMotion] = useState<FitMotion>('stand');
   const [stance, setStance] = useState<Stance>('aimed');
@@ -170,7 +197,10 @@ export const FitTab: FC<FitTabProps> = ({
   const model = useMemo(() => characterModel(folder), [folder]);
   const clips = useMemo(() => modelClips(manifest)[folder] ?? [], [manifest, folder]);
   const files = useMemo(() => Object.keys(model?.animations ?? {}), [model]);
-  const fit = useMemo(() => previewFitOf(definition, subject.kind), [definition, subject.kind]);
+  const fit = useMemo(
+    () => previewFitOf(definition, subject.kind, content.weapons),
+    [definition, subject.kind, content.weapons],
+  );
   const problems = useMemo(
     () => [
       ...contentProblems(content, Object.keys(sounds)),
@@ -180,16 +210,37 @@ export const FitTab: FC<FitTabProps> = ({
   );
 
   const onFit = useCallback(
-    (next: CharacterDefinition) => onChange(withDefinition(content, { subject, definition: next })),
+    (next: Fitted) =>
+      onChange(
+        withWeapon(withDefinition(content, { subject, definition: next.definition }), next.weapon),
+      ),
     [content, subject, onChange],
   );
 
-  /** Nothing of this character differs from the project's files: nothing to reset. */
-  const pristine = sameData(definition, project);
+  /** The weapons this character carries now and in the project's files, as the project has them. */
+  const projectWeapons = [definition.weapon, project.weapon].flatMap(
+    (id) => weaponWith(CONTENT.weapons, id) ?? [],
+  );
+  /** Nothing of this character or its weapon differs from the project's files: nothing to reset. */
+  const pristine =
+    sameData(definition, project) &&
+    projectWeapons.every((weapon) => sameData(weaponWith(content.weapons, weapon.id), weapon));
   const resetAll = () => {
-    onChange(withDefinition(content, { subject, definition: project }));
+    onChange(
+      projectWeapons.reduce(withWeapon, withDefinition(content, { subject, definition: project })),
+    );
     setResets((count) => count + 1);
   };
+
+  /** Who carries its weapon, in the workbench's definitions, as one list in the player's language. */
+  const carriers = new Intl.ListFormat(i18n.language, { type: 'conjunction' }).format(
+    carriersOf(content, definition.weapon).map((id) =>
+      id === 'player'
+        ? t('workbench.fit.weapon.player')
+        : (content.enemies.find((each) => each.id === id)?.label ?? id),
+    ),
+  );
+  const shared = carriersOf(content, definition.weapon).length > 1;
 
   /** A character as the picker names it: the player in the player's language, a type by its label. */
   const nameOf = (option: SubjectOption | undefined): string =>
@@ -264,6 +315,8 @@ export const FitTab: FC<FitTabProps> = ({
           kind={subject.kind}
           definition={definition}
           project={project}
+          weapons={content.weapons}
+          carriers={shared ? carriers : null}
           clips={clips}
           files={files}
           onFit={onFit}
@@ -312,6 +365,7 @@ export const FitTab: FC<FitTabProps> = ({
               ))}
             </ToggleGroup>
           </div>
+          <PointsLegend />
         </div>
         {model ? (
           <FitPreview
@@ -339,36 +393,74 @@ interface FitFormProps {
   definition: CharacterDefinition;
   /** The definition in the project's files: what each reset puts back. */
   project: CharacterDefinition;
+  /** The weapons as the workbench has them: what it may carry. */
+  weapons: readonly WeaponDefinition[];
+  /** Who carries its weapon, when others do too; `null` when it is the only one. */
+  carriers: string | null;
   /** Its model's own clips. */
   clips: readonly string[];
   /** Its animations in files of their own, by name. */
   files: readonly string[];
-  onFit: (definition: CharacterDefinition) => void;
+  onFit: (fitted: Fitted) => void;
 }
 
 const SET = { shouldDirty: true, shouldValidate: true } as const;
 
-/** The form for one character: its look, hold, weapon and clips. */
-const FitForm: FC<FitFormProps> = ({ kind, definition, project, clips, files, onFit }) => {
+/**
+ * The form for one character: its look, hold, weapon and clips. Its weapon group is the weapon it
+ * carries (another is picked in it), and that weapon's size and points, which go into the weapon's
+ * own definition.
+ */
+const FitForm: FC<FitFormProps> = ({
+  kind,
+  definition,
+  project,
+  weapons,
+  carriers,
+  clips,
+  files,
+  onFit,
+}) => {
   const { t } = useTranslation();
   const fields = fitFields(kind);
-  const schema = useMemo(() => fitSchemaFor(kind, clips), [kind, clips]);
-  const defaults = useMemo(() => fitValuesOf(project, kind), [project, kind]);
+  const ids = useMemo(() => weapons.map(({ id }) => id), [weapons]);
+  const schema = useMemo(() => fitSchemaFor(kind, { clips, weapons: ids }), [kind, clips, ids]);
   // Where it started: what the form does not hold (colours, sounds…) is kept from it.
   const [start] = useState(definition);
   const { control, subscribe, setValue } = useForm<FitValues>({
     resolver: zodResolver(schema),
-    defaultValues: fitValuesOf(definition, kind),
+    defaultValues: fitValuesOf(definition, kind, weapons),
     mode: 'onChange',
   });
+  const weapon = useWatch({ control, name: 'weapon.id' });
+  // What each slider's reset puts back: the project's, the weapon's as the project has it.
+  const defaults = useMemo(() => {
+    const values = fitValuesOf(project, kind, CONTENT.weapons);
+    const carried = weaponWith(CONTENT.weapons, weapon) ?? weaponWith(weapons, weapon);
+
+    return carried ? { ...values, weapon: weaponChoiceOf(carried) } : values;
+  }, [project, kind, weapon, weapons]);
 
   const report = useEffectEvent((values: unknown) => {
     const parsed = schema.safeParse(values);
+    const carried = parsed.success && weaponWith(weapons, parsed.data.weapon.id);
 
-    if (parsed.success) {
-      onFit(fitDefinition(start, parsed.data));
+    if (parsed.success && carried) {
+      onFit({
+        definition: fitDefinition(start, parsed.data),
+        weapon: fitWeapon(carried, parsed.data.weapon),
+      });
     }
   });
+
+  /** Carry another weapon: its id, and its size and points as the workbench has them, at once. */
+  const carry = (id: string) => {
+    const next = weaponWith(weapons, id);
+
+    if (next) {
+      setValue('weapon', weaponChoiceOf(next), SET);
+    }
+  };
 
   useEffect(
     () => subscribe({ formState: { values: true }, callback: ({ values }) => report(values) }),
@@ -407,6 +499,7 @@ const FitForm: FC<FitFormProps> = ({ kind, definition, project, clips, files, on
         ))}
       </Group>
       <Group title={t('workbench.fit.weapon.title')} line={t('workbench.fit.weapon.line')}>
+        <WeaponPicker weapons={weapons} value={weapon} onPick={carry} carriers={carriers} />
         {fields.weapon.map((field) => (
           <Slider
             key={field.key}
@@ -493,6 +586,69 @@ const Slider: FC<SliderProps> = ({ group, field, defaults, control }) => (
     control={control}
   />
 );
+
+interface WeaponPickerProps {
+  weapons: readonly WeaponDefinition[];
+  /** The id of the weapon carried. */
+  value: string;
+  onPick: (id: string) => void;
+  /** Who carries it, when others do too. */
+  carriers: string | null;
+}
+
+/** Which weapon the character carries: one line of its definition. */
+const WeaponPicker: FC<WeaponPickerProps> = ({ weapons, value, onPick, carriers }) => {
+  const labelId = useId();
+  const { t } = useTranslation();
+  /** A weapon as its file names it (content: not translated). */
+  const labelOf = (id: string | null) => weaponWith(weapons, id ?? '')?.label ?? id ?? '';
+
+  return (
+    <Field className="gap-1.5">
+      <FieldLabel id={labelId}>{t('workbench.fit.weapon.carried')}</FieldLabel>
+      <Select value={value} onValueChange={(next) => next && onPick(next)}>
+        <SelectTrigger aria-labelledby={labelId} className="w-full">
+          <SelectValue>{(id: string | null) => labelOf(id)}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {weapons.map(({ id, label }) => (
+            <SelectItem key={id} value={id}>
+              {label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {carriers && (
+        <p className="text-xs text-muted-foreground">
+          {t('workbench.fit.weapon.shared', { carriers })}
+        </p>
+      )}
+    </Field>
+  );
+};
+
+/** What the marks on the preview's weapon are: each point in its colour. */
+const PointsLegend: FC = () => {
+  const { t } = useTranslation();
+
+  return (
+    <div className="flex items-center gap-3 text-sm">
+      <span className="font-medium">{t('workbench.fit.points')}</span>
+      <ul className="flex items-center gap-3 text-xs text-muted-foreground">
+        {POINT_FIELDS.map(({ key, label }) => (
+          <li key={key} className="flex items-center gap-1.5">
+            <span
+              aria-hidden
+              className="size-2.5 rounded-full"
+              style={{ backgroundColor: POINT_MARKS[key] }}
+            />
+            {t(label as MessageKey)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+};
 
 interface ClipPickerProps {
   slot: string;

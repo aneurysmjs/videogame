@@ -1,0 +1,27 @@
+{
+  "id": "iron-reaper",
+  "label": "Iron reaper",
+  "notes": "Brought in by pnpm asset:add, with Compact gun's numbers to start from: fit its points in the workbench, tune its shots in the editor, and say here what it is.",
+  "look": {
+    "body": "#596070",
+    "accent": "#ffe066",
+    "bulk": 1.15
+  },
+  "model": "iron-reaper",
+  "points": {
+    "grip": 0.13,
+    "support": 0.28,
+    "muzzle": 0.5
+  },
+  "shot": {
+    "color": "#ffe066",
+    "impactColor": "#fff2b0",
+    "width": 0.07,
+    "length": 0.9,
+    "impactSize": 0.25
+  },
+  "tuning": {
+    "speed": 60,
+    "damage": 5
+  }
+}

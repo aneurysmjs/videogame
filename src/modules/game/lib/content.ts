@@ -1,23 +1,26 @@
 import type { CharacterTuning, ClipMap } from '@/modules/game/lib/character';
 import type { DroneTuning } from '@/modules/game/lib/drones';
-import {
-  ENEMY,
-  type EnemyTuning,
-  type EnemyTunings,
-  type EnemyType,
-  type Roster,
-} from '@/modules/game/lib/enemies';
+import { ENEMY, type EnemyTuning, type EnemyType, type Roster } from '@/modules/game/lib/enemies';
 import { ANIMATION_PARTS, type EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
 import { type Box, COVER, type Level } from '@/modules/game/lib/level';
 import type { PropFit } from '@/modules/game/lib/propFit';
 import type { ShotStyle } from '@/modules/game/lib/shooting';
 import { HUM, hum, type LoopSounds, type NamedSounds } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
-import type { Hold, WeaponDesign } from '@/modules/game/lib/weapon';
+import {
+  designOf,
+  type Hold,
+  type HoldPlace,
+  type WeaponDesign,
+  weaponHold,
+  type WeaponLook,
+  type WeaponPoints,
+  type WeaponTuning,
+} from '@/modules/game/lib/weapon';
 
 /**
- * What the game is made of, as data: the types of enemy, the player, the drones and the named
- * sounds. Each is a JSON file under `content/`, checked by `infra/content.schema.ts` and gathered
+ * What the game is made of, as data: the types of enemy, the player, the weapons they carry, the
+ * drones and the named sounds. Each is a JSON file under `content/`, checked by `infra/content.schema.ts` and gathered
  * by `infra/content.ts` (`CONTENT`). The rules and the views take what they need of it as
  * arguments, and no file in `lib/` names any of it: a new type of enemy is a new file, with no
  * code changed.
@@ -54,12 +57,10 @@ export interface EnemyDefinition {
   clips?: ClipMap;
   /** Its numbers, as the editor changes them (the defaults of `Tuning.enemies[id]`). */
   tuning: EnemyTuning;
-  /** Where it holds its weapon, and so where its bolts leave from. */
-  hold: Hold;
-  /** What its weapon looks like. */
-  weapon: WeaponDesign;
-  /** What its bolts look like. */
-  bolt: ShotStyle;
+  /** Where it holds its weapon, and so (with the weapon's muzzle) where its bolts leave from. */
+  hold: HoldPlace;
+  /** The weapon it carries, by its id (`content/weapons/<id>.json`): its look and its bolts. */
+  weapon: string;
   /** Its stand-in's colours. */
   standIn: StandIn;
   /** What it sounds like (the defaults of `Tuning.enemySounds[id]`). */
@@ -75,10 +76,52 @@ export interface PlayerDefinition {
   clips?: ClipMap;
   /** The defaults of `Tuning.character`. */
   tuning: CharacterTuning;
-  hold: Hold;
-  weapon: WeaponDesign;
-  /** What her shots look like. */
+  /** Where she holds her weapon (see `EnemyDefinition.hold`). */
+  hold: HoldPlace;
+  /** The weapon she carries, by its id. */
+  weapon: string;
+}
+
+/**
+ * A weapon: `content/weapons/<id>.json`. What it looks like, the three places on it its holder
+ * needs, what its shots look like and what they do. Whoever carries it (a character names it
+ * by its id) is drawn with it and fires its shots, from where that character holds it.
+ */
+export interface WeaponDefinition {
+  /** Its file's name, and how a character names it. Never changes once shipped. */
+  id: string;
+  /** Its name, as the editor and the workbench show it. */
+  label: string;
+  notes: string;
+  /**
+   * How it is drawn from primitives (`engine/weapon.ts`): until its `model` is in, and for good
+   * without one. Its accent is its muzzle flash's colour either way.
+   */
+  look: WeaponLook;
+  /**
+   * Its model, `assets/weapons/<model>.glb` (from `pnpm asset:add --kind weapon`), laid with its
+   * butt at its held end and scaled to its muzzle; none, and it is drawn from `look`.
+   */
+  model?: string;
+  /** Where the hands go on it, and its muzzle: metres from its held end. */
+  points: WeaponPoints;
+  /** What its shots look like. */
   shot: ShotStyle;
+  /** What its shots do (the defaults of `Tuning.weapons[id]`). */
+  tuning: WeaponTuning;
+}
+
+/** Someone who carries a weapon: where they hold it, and which. */
+export type Wielder = Pick<PlayerDefinition, 'hold' | 'weapon'>;
+
+/** A character's weapon as the views draw it and the rules fire it. */
+export interface CarriedWeapon {
+  /** Its definition. */
+  weapon: WeaponDefinition;
+  /** How it is held: where the character holds it, and how far its muzzle is from there. */
+  hold: Hold;
+  /** What it looks like, and where the hands go on it. */
+  design: WeaponDesign;
 }
 
 /** The drones: `content/drones.json`. */
@@ -141,6 +184,8 @@ export interface Content {
   /** Every type of enemy, in `order`. */
   enemies: readonly EnemyDefinition[];
   player: PlayerDefinition;
+  /** Every weapon, by id. */
+  weapons: readonly WeaponDefinition[];
   drones: DronesDefinition;
   sounds: SoundsDefinition;
   /** Every prop, by id. */
@@ -178,22 +223,73 @@ export function levelEnemies(
   return named.length > 0 ? named : enemies;
 }
 
+/** The weapon `id` of `weapons`. One that isn't there is a mistake, and says so. */
+export function weaponOf(weapons: readonly WeaponDefinition[], id: string): WeaponDefinition {
+  const weapon = weapons.find((each) => each.id === id);
+  if (!weapon) {
+    throw new Error(
+      `No weapon "${id}" in content/weapons/ (there are ${weapons.map((each) => each.id).join(', ') || 'none'}).`,
+    );
+  }
+
+  return weapon;
+}
+
+/**
+ * The weapon `wielder` carries, of `weapons`, as it carries it: held where it holds it, with the
+ * weapon's own muzzle, look and points. So a character's weapon is one line of its definition.
+ */
+export function carriedBy(wielder: Wielder, weapons: readonly WeaponDefinition[]): CarriedWeapon {
+  const weapon = weaponOf(weapons, wielder.weapon);
+
+  return {
+    weapon,
+    hold: weaponHold(wielder.hold, weapon.points),
+    design: designOf(weapon.look, weapon.points),
+  };
+}
+
+/** What a roster is built from: the types of enemy, and the weapons they carry. */
+export type Armoury = Pick<Content, 'enemies' | 'weapons'>;
+
 /**
  * The types of enemy as the rules take them (`EnemyWorld.roster`): each definition, in order, with
- * its tuning from `tunings` (what the editor has made of it), or its own where `tunings` has none.
+ * its tuning and its weapon's from `tuning` (what the editor has made of them), or their own where
+ * `tuning` has none, held as the type holds its weapon.
  */
-export function rosterOf(enemies: readonly EnemyDefinition[], tunings: EnemyTunings): Roster {
-  return enemies.map(({ id, tuning, hold }) => ({ id, tuning: tunings[id] ?? tuning, hold }));
+export function rosterOf(
+  { enemies, weapons }: Armoury,
+  tuning: Pick<Tuning, 'enemies' | 'weapons'>,
+): Roster {
+  return enemies.map((definition) => {
+    const { weapon, hold } = carriedBy(definition, weapons);
+
+    return {
+      id: definition.id,
+      tuning: tuning.enemies[definition.id] ?? definition.tuning,
+      hold,
+      weapon: tuning.weapons[weapon.id] ?? weapon.tuning,
+    };
+  });
 }
 
 /** The tuning the definitions give: what the editor starts from, and every reset goes back to. */
-export function defaultTuning({ enemies, player, drones }: Content): Tuning {
+export function defaultTuning({ enemies, player, drones, weapons }: Content): Tuning {
   return {
     character: player.tuning,
     drones: drones.tuning,
     enemies: Object.fromEntries(enemies.map(({ id, tuning }) => [id, tuning])),
     enemySounds: Object.fromEntries(enemies.map(({ id, sounds }) => [id, sounds])),
+    weapons: Object.fromEntries(weapons.map(({ id, tuning }) => [id, tuning])),
   };
+}
+
+/** Who carries the weapon `id` in `content`: the player and the types of enemy, in order. */
+export function carriersOf(content: Pick<Content, 'player' | 'enemies'>, id: string): string[] {
+  return [
+    ...(content.player.weapon === id ? ['player'] : []),
+    ...content.enemies.filter(({ weapon }) => weapon === id).map((each) => each.id),
+  ];
 }
 
 /** Room a shot needs over a barricade to pass it: a hold this much higher clears it. */
@@ -228,17 +324,17 @@ function filesNamed({ enemies, sounds }: Content): [string, string][] {
 /**
  * What is wrong with `content` that its schema can't see, each as a sentence that says what to
  * fix; none, and it is fit to ship. Every sound it names is a recording in `library` (file
- * names), and its numbers keep what the rules assume: an enemy chasing is slower than the
- * player (or nobody gets away), every weapon is held over a barricade (or "low enough to shoot
- * over" stops being true), an enemy's at its eye and within its shoulders (where the rules
- * check its line of fire), every weapon gripped before it is steadied and both short of its
- * muzzle, and the laser's hum never drowns an enemy firing. Each level names only types of enemy
- * and props there are, and its decor is lower than a barricade, so nothing that looks like cover
- * lets shots through.
+ * names), every weapon a character names is one there is, and its numbers keep what the rules
+ * assume: an enemy chasing is slower than the player (or nobody gets away), every weapon is held
+ * over a barricade (or "low enough to shoot over" stops being true), an enemy's at its eye and
+ * within its shoulders (where the rules check its line of fire), every weapon gripped before it
+ * is steadied and both short of its muzzle, and the laser's hum never drowns an enemy firing.
+ * Each level names only types of enemy and props there are, and its decor is lower than a
+ * barricade, so nothing that looks like cover lets shots through.
  */
 export function contentProblems(content: Content, library: readonly string[]): string[] {
   const problems: string[] = [];
-  const { enemies, player } = content;
+  const { enemies, player, weapons } = content;
 
   for (const [what, file] of filesNamed(content)) {
     if (!library.includes(file)) {
@@ -250,10 +346,17 @@ export function contentProblems(content: Content, library: readonly string[]): s
     problems.push('There is no type of enemy: content/enemies/ needs at least one definition.');
   }
 
-  for (const { id, hold, weapon } of [{ id: 'The player', ...player }, ...enemies]) {
-    if (!(weapon.grip < weapon.support && weapon.support < hold.length)) {
+  const known = weapons.map(({ id }) => id);
+  for (const { id, weapon } of [{ id: 'The player', ...player }, ...enemies]) {
+    if (!known.includes(weapon)) {
+      problems.push(`${id} carries "${weapon}", which is no weapon in content/weapons/.`);
+    }
+  }
+
+  for (const { id, points } of weapons) {
+    if (!(points.grip < points.support && points.support < points.muzzle)) {
       problems.push(
-        `${id}'s weapon has its grip at ${weapon.grip} m and its support at ${weapon.support} m: the grip comes first, then the support, both short of the muzzle (${hold.length} m).`,
+        `The weapon ${id} has its grip at ${points.grip} m and its support at ${points.support} m: the grip comes first, then the support, both short of the muzzle (${points.muzzle} m).`,
       );
     }
   }

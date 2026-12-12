@@ -1,13 +1,24 @@
 import { CLIP_FILES, type ClipMap } from '@/modules/game/lib/character';
-import type { Content, EnemyDefinition, PlayerDefinition } from '@/modules/game/lib/content';
+import type {
+  Content,
+  EnemyDefinition,
+  PlayerDefinition,
+  WeaponDefinition,
+} from '@/modules/game/lib/content';
 import type { EnemyType } from '@/modules/game/lib/enemies';
 import { type TuningField, TUNING_FIELDS } from '@/modules/game/lib/tuning';
-import { type Hold, HOLD_FIELDS, WEAPON_FIELDS, type WeaponFit } from '@/modules/game/lib/weapon';
+import {
+  type HoldPlace,
+  HOLD_FIELDS,
+  WEAPON_FIELDS,
+  type WeaponFit,
+} from '@/modules/game/lib/weapon';
 
 /**
  * What the workbench's Fit tab changes in a character's definition, and how: its look (height,
- * turn, strides), its hold, its weapon's size and where the hands go on it, and which clip plays
- * what. Every number has its row in a table the game already has (`TUNING_FIELDS`, `HOLD_FIELDS`,
+ * turn, strides), its hold, which weapon it carries, and which clip plays what; and in the weapon
+ * it carries (a definition of its own, which others may carry too), its size and its three
+ * points: the grip, the support and the muzzle. Every number has its row in a table the game already has (`TUNING_FIELDS`, `HOLD_FIELDS`,
  * `WEAPON_FIELDS`): the sliders are drawn from those rows, and the schemas are built from them.
  */
 
@@ -59,12 +70,17 @@ export function fitFields(kind: FitKind): FitFields {
 /** Each of `CLIP_FILES`, and the clip of the model it plays: `''` for none. */
 export type ClipChoices = Record<string, string>;
 
+/** The weapon a character carries, by its id, and that weapon's size and points. */
+export interface WeaponChoice extends WeaponFit {
+  id: string;
+}
+
 /** What the Fit tab's form holds: a character's definition, as far as it is fitted. */
 export interface FitValues {
   /** Its look: the rows of `fitFields(kind).look`. */
   look: Record<string, number>;
-  hold: Hold;
-  weapon: WeaponFit;
+  hold: HoldPlace;
+  weapon: WeaponChoice;
   clips: ClipChoices;
 }
 
@@ -103,19 +119,36 @@ export function withDefinition(
   };
 }
 
-/** A definition as the Fit tab's form starts with it. */
-export function fitValuesOf(definition: CharacterDefinition, kind: FitKind): FitValues {
+/** `content` with `weapon` in place of the weapon with its id. */
+export function withWeapon(content: Content, weapon: WeaponDefinition): Content {
+  return {
+    ...content,
+    weapons: content.weapons.map((each) => (each.id === weapon.id ? weapon : each)),
+  };
+}
+
+/** A weapon as the form's weapon group holds it: its id, its size and its three points. */
+export function weaponChoiceOf({ id, look, points }: WeaponDefinition): WeaponChoice {
+  return { id, bulk: look.bulk, grip: points.grip, support: points.support, muzzle: points.muzzle };
+}
+
+/**
+ * A definition as the Fit tab's form starts with it, with the weapon it carries, one of
+ * `weapons` (one it names that is not there starts as the first).
+ */
+export function fitValuesOf(
+  definition: CharacterDefinition,
+  kind: FitKind,
+  weapons: readonly WeaponDefinition[],
+): FitValues {
   const tuning = definition.tuning as unknown as Record<string, number>;
   const clips: ClipMap = definition.clips ?? {};
+  const weapon = weapons.find(({ id }) => id === definition.weapon) ?? weapons[0];
 
   return {
     look: Object.fromEntries(fitFields(kind).look.map(({ key }) => [key, tuning[key]])),
     hold: { ...definition.hold },
-    weapon: {
-      bulk: definition.weapon.bulk,
-      grip: definition.weapon.grip,
-      support: definition.weapon.support,
-    },
+    weapon: weaponChoiceOf(weapon),
     clips: Object.fromEntries(CLIP_FILES.map((slot) => [slot, clips[slot] ?? ''])),
   };
 }
@@ -133,7 +166,7 @@ export function fitDefinition<D extends CharacterDefinition>(definition: D, valu
     ...definition,
     tuning: { ...definition.tuning, ...values.look },
     hold: { ...values.hold },
-    weapon: { ...definition.weapon, ...values.weapon },
+    weapon: values.weapon.id,
     clips: picked,
   };
   if (Object.keys(picked).length === 0) {
@@ -141,4 +174,16 @@ export function fitDefinition<D extends CharacterDefinition>(definition: D, valu
   }
 
   return fitted;
+}
+
+/**
+ * `weapon` with the form's size and points in it (`values`, of the weapon with its id). What the
+ * form does not hold (its colours, its shots, what they do) is the weapon's as it was.
+ */
+export function fitWeapon(weapon: WeaponDefinition, values: WeaponFit): WeaponDefinition {
+  return {
+    ...weapon,
+    look: { ...weapon.look, bulk: values.bulk },
+    points: { grip: values.grip, support: values.support, muzzle: values.muzzle },
+  };
 }

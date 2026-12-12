@@ -9,7 +9,7 @@ import { MANIFEST } from '@/modules/game/infra/assetManifest';
 import type { Manifest } from '@/modules/game/infra/assetManifest.schema';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import { type CharacterModel, characterModel } from '@/modules/game/infra/characterModels';
-import { propModelUrl } from '@/modules/game/infra/propModels';
+import { propModelUrl, weaponModelUrl } from '@/modules/game/infra/propModels';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import type { AssetProblem, ProblemLevel } from '@/modules/game/lib/assetChecks';
 import { BUDGETS, type Budgets, MB } from '@/modules/game/lib/budgets';
@@ -45,6 +45,7 @@ const KINDS: Record<AssetRow['entry']['kind'], MessageKey> = {
   player: 'workbench.assets.kind.player',
   enemy: 'workbench.assets.kind.enemy',
   prop: 'workbench.assets.kind.prop',
+  weapon: 'workbench.assets.kind.weapon',
   clip: 'workbench.assets.kind.clip',
 };
 
@@ -229,12 +230,12 @@ interface FileDetailProps {
   store: AssetStore;
 }
 
-/** What a row's preview shows: its character's model, or the prop alone. */
+/** What a row's preview shows: its character's model, or the prop or weapon alone. */
 function modelOf({ entry, folder }: AssetRow): CharacterModel | null {
-  if (entry.kind !== 'prop') {
+  if (entry.kind !== 'prop' && entry.kind !== 'weapon') {
     return characterModel(folder);
   }
-  const url = propModelUrl(folder);
+  const url = entry.kind === 'prop' ? propModelUrl(folder) : weaponModelUrl(folder);
   return url === null ? null : { url, animations: {} };
 }
 

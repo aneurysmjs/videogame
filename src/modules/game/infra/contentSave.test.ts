@@ -12,13 +12,23 @@ import type { Tuning } from '@/modules/game/lib/tuning';
 
 const [FIRST, SECOND] = CONTENT.enemies;
 
-/** The shipped settings with a value changed in the player's, and in the second type's. */
+/**
+ * The shipped settings with a value changed in the player's, in the second type's, and in the
+ * weapon it carries.
+ */
 const TUNING: Tuning = {
   ...DEFAULT_TUNING,
   character: { ...DEFAULT_TUNING.character, speed: DEFAULT_TUNING.character.speed + 1 },
   enemies: {
     ...DEFAULT_TUNING.enemies,
     [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], share: 0 },
+  },
+  weapons: {
+    ...DEFAULT_TUNING.weapons,
+    [SECOND.weapon]: {
+      ...DEFAULT_TUNING.weapons[SECOND.weapon],
+      speed: DEFAULT_TUNING.weapons[SECOND.weapon].speed + 1,
+    },
   },
 };
 const CHANGES = contentChanges(CONTENT, tunedContent(CONTENT, TUNING));
@@ -28,6 +38,14 @@ describe('exporting and saving content', () => {
     expect(Object.keys(ENEMY_FILES).sort()).toEqual(CONTENT.enemies.map(({ id }) => id).sort());
     expect(changeFile({ kind: 'enemies', id: FIRST.id, definition: FIRST })).toBe(
       `enemies/${ENEMY_FILES[FIRST.id]}.json`,
+    );
+  });
+
+  it('puts a weapon in the file named for its id', () => {
+    const [weapon] = CONTENT.weapons;
+
+    expect(changeFile({ kind: 'weapons', id: weapon.id, definition: weapon })).toBe(
+      `weapons/${weapon.id}.json`,
     );
   });
 
@@ -45,6 +63,7 @@ describe('exporting and saving content', () => {
     expect(Object.keys(exported)).toEqual([
       'player.json',
       `enemies/${ENEMY_FILES[SECOND.id]}.json`,
+      `weapons/${SECOND.weapon}.json`,
     ]);
     // The files as they would be with the export pasted in: the content the editor plays.
     const enemies = Object.fromEntries(
@@ -59,6 +78,12 @@ describe('exporting and saving content', () => {
         player: exported['player.json'],
         drones: CONTENT.drones,
         sounds: CONTENT.sounds,
+        weapons: Object.fromEntries(
+          CONTENT.weapons.map((weapon) => {
+            const file = `weapons/${weapon.id}.json`;
+            return [file, exported[file] ?? weapon];
+          }),
+        ),
         props: Object.fromEntries(CONTENT.props.map((prop) => [`props/${prop.id}.json`, prop])),
         levels: Object.fromEntries(
           CONTENT.levels.map((level) => [`levels/${level.id}.json`, level]),
@@ -84,6 +109,7 @@ describe('exporting and saving content', () => {
         address: { kind: 'enemies', name: ENEMY_FILES[SECOND.id] },
         definition: CHANGES[1].definition,
       },
+      { address: { kind: 'weapons', name: SECOND.weapon }, definition: CHANGES[2].definition },
     ]);
   });
 

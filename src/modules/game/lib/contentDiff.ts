@@ -4,6 +4,7 @@ import type {
   EnemyDefinition,
   LevelDefinition,
   PlayerDefinition,
+  WeaponDefinition,
 } from '@/modules/game/lib/content';
 import type { EnemyType } from '@/modules/game/lib/enemies';
 import { sameData } from '@/modules/game/lib/stableJson';
@@ -25,6 +26,10 @@ export function tunedContent(content: Content, tuning: Tuning): Content {
       ...definition,
       tuning: tuning.enemies[definition.id] ?? definition.tuning,
       sounds: tuning.enemySounds[definition.id] ?? definition.sounds,
+    })),
+    weapons: content.weapons.map((definition) => ({
+      ...definition,
+      tuning: tuning.weapons[definition.id] ?? definition.tuning,
     })),
   };
 }
@@ -48,6 +53,13 @@ export interface DronesChange {
   definition: DronesDefinition;
 }
 
+/** A weapon whose definition changed: its file is named for its id. */
+export interface WeaponChange {
+  kind: 'weapons';
+  id: string;
+  definition: WeaponDefinition;
+}
+
 /** A level, changed or new: its file is named for its id. */
 export interface LevelChange {
   kind: 'levels';
@@ -56,13 +68,14 @@ export interface LevelChange {
 }
 
 /** A definition that differs from the project's, as it is now. */
-export type ContentChange = EnemyChange | PlayerChange | DronesChange | LevelChange;
+export type ContentChange = EnemyChange | PlayerChange | DronesChange | WeaponChange | LevelChange;
 
 /**
  * The definitions in `after` that differ from the same ones in `before` (the project's), in the
- * order the editor shows them: the player, the drones, each type of enemy, then each level. A
- * type `before` does not have is left out: the editor only changes what exists. A level is not:
- * the workbench's level editor draws new ones, and a new level is a new file.
+ * order the editor shows them: the player, the drones, each type of enemy, each weapon, then each
+ * level. A type or a weapon `before` does not have is left out: the editor only changes what
+ * exists. A level is not: the workbench's level editor draws new ones, and a new level is a new
+ * file.
  */
 export function contentChanges(before: Content, after: Content): ContentChange[] {
   const changes: ContentChange[] = [];
@@ -77,6 +90,12 @@ export function contentChanges(before: Content, after: Content): ContentChange[]
     const was = before.enemies.find((each) => each.id === definition.id);
     if (was && !sameData(was, definition)) {
       changes.push({ kind: 'enemies', id: definition.id, definition });
+    }
+  }
+  for (const definition of after.weapons) {
+    const was = before.weapons.find((each) => each.id === definition.id);
+    if (was && !sameData(was, definition)) {
+      changes.push({ kind: 'weapons', id: definition.id, definition });
     }
   }
   for (const definition of after.levels) {

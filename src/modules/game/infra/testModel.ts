@@ -1,11 +1,14 @@
 /**
  * Small .glb files made by hand for the asset tests: a rigged tetrahedron, closed or not, welded
- * or not, quantized or not, with a clip and data nothing uses as asked; and a prop, a box with a
- * texture. Node only (gltf-transform, sharp).
+ * or not, quantized or not, with a clip and data nothing uses as asked; a prop, a box with a
+ * texture; and a weapon, a rifle of boxes lying as Meshy exports one. Node only (gltf-transform,
+ * sharp).
  */
 import { Document, type TypedArray } from '@gltf-transform/core';
 import sharp from 'sharp';
 import { GLB } from '@/modules/game/infra/assetFacts';
+import { shrinkModel } from '@/modules/game/infra/assetShrink';
+import { layWeapon } from '@/modules/game/infra/weaponModel';
 
 export interface TestModelParams {
   /** One vertex a corner (as never welded), rather than one a point. */
@@ -173,4 +176,94 @@ export async function testProp({ textureSide = 64 }: TestPropParams = {}): Promi
   document.createScene().addChild(document.createNode('Crate').setMesh(mesh));
 
   return GLB.writeBinary(document);
+}
+
+/** A box from `min` to `max` (x, y, z): its eight corners, and twelve triangles facing out. */
+interface TestBox {
+  min: [number, number, number];
+  max: [number, number, number];
+}
+
+/**
+ * The rifle's boxes, a metre long along x, its muzzle toward −x: a thin barrel whose middle is
+ * 3 cm up, a receiver, a stock 16 cm tall at the back, and a grip hanging under the receiver.
+ */
+export const TEST_RIFLE_BOXES: readonly TestBox[] = [
+  { min: [-0.5, 0.02, -0.01], max: [-0.1, 0.04, 0.01] },
+  { min: [-0.1, -0.04, -0.03], max: [0.25, 0.07, 0.03] },
+  { min: [0.25, -0.09, -0.025], max: [0.5, 0.07, 0.025] },
+  { min: [0.15, -0.16, -0.02], max: [0.2, -0.04, 0.02] },
+];
+
+/**
+ * A weapon as Meshy exports one: a rifle of closed boxes (`TEST_RIFLE_BOXES`), lying along x with
+ * its muzzle toward −x, its mesh under a root scaled to a hundredth and itself scaled a hundred
+ * times over (as an FBX converted to glTF is), textured (`textureSide`: 0 for none).
+ */
+export async function testWeapon({ textureSide = 64 }: TestPropParams = {}): Promise<Uint8Array> {
+  const document = new Document();
+  const buffer = document.createBuffer();
+  const points: number[] = [];
+  const corners: number[] = [];
+  for (const { min, max } of TEST_RIFLE_BOXES) {
+    const first = points.length / 3;
+    for (const x of [min[0], max[0]]) {
+      for (const y of [min[1], max[1]]) {
+        for (const z of [min[2], max[2]]) {
+          points.push(x, y, z);
+        }
+      }
+    }
+    // Corners numbered x·4 + y·2 + z (0 the least, 1 the greatest): each side, out of the box.
+    const sides = [
+      [0, 1, 3, 0, 3, 2],
+      [4, 6, 7, 4, 7, 5],
+      [0, 4, 5, 0, 5, 1],
+      [2, 3, 7, 2, 7, 6],
+      [0, 2, 6, 0, 6, 4],
+      [1, 5, 7, 1, 7, 3],
+    ];
+    corners.push(...sides.flat().map((corner) => first + corner));
+  }
+  const accessor = (type: 'VEC3' | 'VEC2' | 'SCALAR', array: TypedArray) =>
+    document.createAccessor().setType(type).setArray(array).setBuffer(buffer);
+  const material = document.createMaterial('Rifle');
+  if (textureSide > 0) {
+    const image = await sharp({
+      create: { width: textureSide, height: textureSide, channels: 3, background: '#40444c' },
+    })
+      .png()
+      .toBuffer();
+    material.setBaseColorTexture(
+      document.createTexture('Rifle').setImage(new Uint8Array(image)).setMimeType('image/png'),
+    );
+  }
+  const primitive = document
+    .createPrimitive()
+    .setAttribute('POSITION', accessor('VEC3', new Float32Array(points)))
+    .setAttribute(
+      'TEXCOORD_0',
+      accessor(
+        'VEC2',
+        new Float32Array(points.flatMap((_, index) => (index % 3 === 2 ? [] : [0.5]))),
+      ),
+    )
+    .setIndices(accessor('SCALAR', new Uint16Array(corners)))
+    .setMaterial(material);
+  const mesh = document.createMesh('Rifle').addPrimitive(primitive);
+  const model = document.createNode('model').setMesh(mesh).setScale([100, 100, 100]);
+  const fbx = document.createNode('FBX_Root').setScale([0.01, 0.01, 0.01]).addChild(model);
+  document.createScene().addChild(fbx);
+
+  return GLB.writeBinary(document);
+}
+
+/**
+ * The test weapon as `pnpm asset:add --kind weapon` ships it: laid along its barrel
+ * (`layWeapon`), then shrunk. No texture: jsdom draws none.
+ */
+export async function shippedTestWeapon(): Promise<Uint8Array> {
+  const laid = await layWeapon(await testWeapon({ textureSide: 0 }));
+
+  return (await shrinkModel(laid.bytes)).bytes;
 }

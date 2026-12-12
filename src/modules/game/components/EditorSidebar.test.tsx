@@ -8,6 +8,7 @@ import type { SaveContent } from '@/modules/game/components/ContentActions';
 import { EditorSidebar } from '@/modules/game/components/EditorSidebar';
 import type { CharacterModel, EnemyModels } from '@/modules/game/infra/characterModels';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
+import { carriersOf, weaponOf } from '@/modules/game/lib/content';
 import { EDITOR_WIDTH } from '@/modules/game/lib/editorWidth';
 import { type Tuning, TUNING_FIELDS } from '@/modules/game/lib/tuning';
 
@@ -121,18 +122,19 @@ function latest(onTuningChange: ReturnType<typeof renderSidebar>['onTuningChange
 }
 
 describe('EditorSidebar', () => {
-  it('has a section for the character, the drones and the enemies, one after another', () => {
+  it('has a section for the character, the drones, the enemies and the weapons, in that order', () => {
     renderSidebar();
     const editor = screen.getByRole('complementary', { name: 'Editor' });
     const sections = within(editor)
       .getAllByRole('region')
       .filter((region) => region.parentElement?.closest('section') === null);
 
-    // One section for every type of enemy, however many there are.
-    expect(sections).toHaveLength(3);
+    // One section for every type of enemy, however many there are, and one for every weapon.
+    expect(sections).toHaveLength(4);
     expect(within(editor).getByRole('region', { name: 'Character' })).toBe(sections[0]);
     expect(within(editor).getByRole('region', { name: 'Drones' })).toBe(sections[1]);
     expect(within(editor).getByRole('region', { name: 'Enemies' })).toBe(sections[2]);
+    expect(within(editor).getByRole('region', { name: 'Weapons' })).toBe(sections[3]);
     // Their sounds are a part of it.
     expect(within(sections[2]).getByRole('region', { name: 'Sounds' })).toBeInTheDocument();
   });
@@ -144,6 +146,7 @@ describe('EditorSidebar', () => {
       ['character', 'Character'],
       ['drones', 'Drones'],
       ['enemies', 'Enemies'],
+      ['weapons', 'Weapons'],
     ] as const) {
       const section = screen.getByRole('region', { name });
       expect(within(section).getAllByRole('slider', { hidden: true })).toHaveLength(
@@ -151,7 +154,7 @@ describe('EditorSidebar', () => {
       );
     }
     expect(await findSlider('Run speed')).toBeInTheDocument();
-    expect(await findSlider('Bolt damage')).toBeInTheDocument();
+    expect(await findSlider('Damage')).toBeInTheDocument();
   });
 
   it('says where each model goes while there is none', async () => {
@@ -301,6 +304,43 @@ describe('EditorSidebar', () => {
     expect(screen.getByRole('option', { name: `${SECOND.label} 75%` })).toBeInTheDocument();
   });
 
+  it('tunes the picked weapon, and only that one, saying who carries it', async () => {
+    const user = userEvent.setup();
+    const { onTuningChange } = renderSidebar();
+    const section = screen.getByRole('region', { name: 'Weapons' });
+    // The weapon the second type carries: the runner's light rifle, as shipped.
+    const weapon = weaponOf(CONTENT.weapons, SECOND.weapon);
+    const carriers = carriersOf(CONTENT, SECOND.weapon).map((id) =>
+      id === 'player' ? 'you' : (CONTENT.enemies.find((each) => each.id === id)?.label ?? id),
+    );
+
+    await choose(user, { name: 'Weapon', option: weapon.label, where: section });
+    expect(
+      within(section).getByText(
+        `Carried by ${new Intl.ListFormat('en', { type: 'conjunction' }).format(carriers)}.`,
+      ),
+    ).toBeInTheDocument();
+    (await findSlider('Shot speed', 'Weapons')).focus();
+    await user.keyboard('{ArrowRight}');
+
+    await vi.waitFor(() =>
+      expect(latest(onTuningChange).weapons[weapon.id].speed).toBe(
+        DEFAULT_TUNING.weapons[weapon.id].speed + 1,
+      ),
+    );
+    expect(latest(onTuningChange).enemies).toEqual(DEFAULT_TUNING.enemies);
+    for (const other of CONTENT.weapons.filter(({ id }) => id !== weapon.id)) {
+      expect(latest(onTuningChange).weapons[other.id]).toEqual(DEFAULT_TUNING.weapons[other.id]);
+    }
+    expect(
+      screen.getByText(`Differs from the project’s weapons/${weapon.id}.json.`),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: `Reset all ${weapon.label} settings` }));
+    await vi.waitFor(() => expect(latest(onTuningChange).weapons).toEqual(DEFAULT_TUNING.weapons));
+    expect(screen.getByRole('button', { name: 'Reset all Weapons settings' })).toBeDisabled();
+  });
+
   it('puts the picked type of enemy back to its defaults, and only that type', async () => {
     const user = userEvent.setup();
     const { onTuningChange } = renderSidebar({
@@ -308,8 +348,8 @@ describe('EditorSidebar', () => {
         ...DEFAULT_TUNING,
         enemies: {
           ...DEFAULT_TUNING.enemies,
-          [FIRST.id]: { ...DEFAULT_TUNING.enemies[FIRST.id], boltSpeed: 40 },
-          [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], boltSpeed: 40 },
+          [FIRST.id]: { ...DEFAULT_TUNING.enemies[FIRST.id], sightRange: 40 },
+          [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], sightRange: 40 },
         },
       },
     });
@@ -320,7 +360,7 @@ describe('EditorSidebar', () => {
     await vi.waitFor(() =>
       expect(latest(onTuningChange).enemies[SECOND.id]).toEqual(DEFAULT_TUNING.enemies[SECOND.id]),
     );
-    expect(latest(onTuningChange).enemies[FIRST.id].boltSpeed).toBe(40);
+    expect(latest(onTuningChange).enemies[FIRST.id].sightRange).toBe(40);
     expect(
       screen.getByRole('button', { name: `Reset all ${SECOND.label} settings` }),
     ).toBeDisabled();
@@ -364,7 +404,7 @@ describe('EditorSidebar', () => {
         drones: { ...DEFAULT_TUNING.drones, count: 9, range: 20 },
         enemies: {
           ...DEFAULT_TUNING.enemies,
-          [FIRST.id]: { ...DEFAULT_TUNING.enemies[FIRST.id], boltSpeed: 40 },
+          [FIRST.id]: { ...DEFAULT_TUNING.enemies[FIRST.id], sightRange: 40 },
         },
       },
     });
@@ -372,7 +412,7 @@ describe('EditorSidebar', () => {
     await user.click(screen.getByRole('button', { name: 'Reset all Drones settings' }));
 
     await vi.waitFor(() => expect(latest(onTuningChange).drones).toEqual(DEFAULT_TUNING.drones));
-    expect(latest(onTuningChange).enemies[FIRST.id].boltSpeed).toBe(40);
+    expect(latest(onTuningChange).enemies[FIRST.id].sightRange).toBe(40);
     expect(latest(onTuningChange).character.speed).toBe(3);
     expect(screen.getByRole('button', { name: 'Reset all Drones settings' })).toBeDisabled();
   });

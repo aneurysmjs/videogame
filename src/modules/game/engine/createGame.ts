@@ -31,7 +31,13 @@ import {
   type EnemyModels,
 } from '@/modules/game/infra/characterModels';
 import { CONTENT } from '@/modules/game/infra/content';
-import { modelFileSize, type PropModels, propModelsOf } from '@/modules/game/infra/propModels';
+import {
+  modelFileSize,
+  type PropModels,
+  propModelsOf,
+  type WeaponModels,
+  weaponModelsOf,
+} from '@/modules/game/infra/propModels';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import {
   approachDistance,
@@ -47,11 +53,13 @@ import {
   tick,
 } from '@/modules/game/lib/clock';
 import {
+  carriedBy,
   type Content,
   defaultTuning,
   levelEnemies,
   levelOf,
   rosterOf,
+  weaponOf,
 } from '@/modules/game/lib/content';
 import { applyControls } from '@/modules/game/lib/controls';
 import {
@@ -145,6 +153,7 @@ import {
   type Vitals,
   VITALS,
 } from '@/modules/game/lib/vitals';
+import type { WeaponTuning } from '@/modules/game/lib/weapon';
 
 /** The camera orbits a point this high above the player's feet: roughly the shoulders. */
 const CAMERA_LOOK_HEIGHT = 1.4;
@@ -232,6 +241,8 @@ export interface CreateGameParams {
   enemyModels?: Partial<EnemyModels>;
   /** Each prop's model, by its id: a block whose prop has none is drawn as its box. */
   propModels?: PropModels;
+  /** Each weapon's model, by its id: a weapon with none is drawn from its look. */
+  weaponModels?: WeaponModels;
   seed?: number;
   /**
    * Where the models' files come from: the page's store, shared with the editor's preview, so
@@ -263,7 +274,7 @@ interface MeasureParams {
  * `tuning` how the character, drones and enemies behave at the start (the content's own by
  * default), `playerModel` what the player is drawn as (the capsule with `null`) and
  * `enemyModels` each type of enemy (a robot without one), `propModels` each prop (its blocks'
- * boxes without one). `seed` is what the enemies' types are rolled from: random unless given, so each
+ * boxes without one), `weaponModels` each weapon (drawn from its look without one). `seed` is what the enemies' types are rolled from: random unless given, so each
  * game has another line-up. Browser-only (WebGL). Throws if WebGL is
  * unavailable. Everything it creates is released by `dispose()`, which the React side must call
  * on unmount.
@@ -278,6 +289,7 @@ export function createGame(
     playerModel = characterModel(content.player.model),
     enemyModels = enemyModelsOf(content.enemies),
     propModels = propModelsOf(content.props),
+    weaponModels = weaponModelsOf(content.weapons),
     seed = Math.floor(Math.random() * 2 ** 32),
     assets,
     enemyMode: initialMode = 'fighting',
@@ -310,7 +322,18 @@ export function createGame(
   const world = createWorld(level, { props: content.props, models: propModels, store });
   scene.add(world.root);
 
-  const characterView = createCharacterView(playerModel, content.player, store);
+  /** Her weapon, as she carries it: its look and its shots, held where she holds it. */
+  const hers = carriedBy(content.player, content.weapons);
+  const characterView = createCharacterView(
+    playerModel,
+    {
+      hold: hers.hold,
+      design: hers.design,
+      weaponModel: weaponModels[hers.weapon.id] ?? null,
+      clips: content.player.clips,
+    },
+    store,
+  );
   const character = characterView.root;
   scene.add(character);
 
@@ -320,14 +343,18 @@ export function createGame(
   const mouse = createMouseLook(container);
   // The library: any recording the editor gives an enemy can be played by its file name.
   const sound = createSoundPlayer(container, { sounds: content.sounds, library: SOUND_FILES });
-  const shots = createShotView(scene, content.player.shot);
+  const shots = createShotView(scene, hers.weapon.shot);
   let shooting: ShootingState = INITIAL_SHOOTING;
   const enemyView = createEnemyView(scene, {
     definitions: content.enemies,
+    weapons: content.weapons,
     models: enemyModels,
+    weaponModels,
     store,
   });
-  let enemyWorld = createEnemyWorld(level, rosterOf(spawning, tuning.enemies), seed);
+  /** The types this level spawns, and the weapons they carry: what its roster is built from. */
+  const armoury = { enemies: spawning, weapons: content.weapons };
+  let enemyWorld = createEnemyWorld(level, rosterOf(armoury, tuning), seed);
   // Only the types that can spawn are fetched.
   enemyView.want(spawningTypes(enemyWorld.roster));
   let enemies: Enemy[] = createEnemies(enemyWorld);
@@ -337,11 +364,23 @@ export function createGame(
   let enemiesDown = 0;
   /** What the last step made that enemies can hear: the next one tells them. */
   let noises: Noise[] = [];
-  /** Each type's bolts fly apart, at that type's speed, hurting as much as that type does. */
+  /**
+   * Each type's bolts fly apart, drawn as its weapon's shots, at its weapon's speed, hurting as
+   * much as its weapon does.
+   */
   const types = content.enemies.map(({ id }) => id);
   const boltViews: Record<EnemyType, ShotView> = Object.fromEntries(
-    content.enemies.map(({ id, bolt }) => [id, createShotView(scene, bolt)]),
+    content.enemies.map((definition) => [
+      definition.id,
+      createShotView(scene, carriedBy(definition, content.weapons).weapon.shot),
+    ]),
   );
+  /** What a weapon's shots do now: the editor's tuning, or its own without. */
+  const weaponTuning = (id: string): WeaponTuning =>
+    tuning.weapons[id] ?? weaponOf(content.weapons, id).tuning;
+  /** What the weapon a type of enemy carries does now. */
+  const boltOf = (type: EnemyType): WeaponTuning =>
+    weaponTuning(content.enemies.find(({ id }) => id === type)?.weapon ?? '');
   let bolts: Record<EnemyType, Flight> = Object.fromEntries(
     types.map((type) => [type, EMPTY_FLIGHT]),
   );
@@ -395,7 +434,7 @@ export function createGame(
       targets,
     });
 
-    return { origin: muzzleFor(player.position, target, content.player.hold), target };
+    return { origin: muzzleFor(player.position, target, hers.hold), target };
   }
 
   /** The ray from the camera through the cursor, as a direction. */
@@ -450,7 +489,7 @@ export function createGame(
     });
     const target = surface?.point ?? beyond;
 
-    return { origin: muzzleFor(player.position, target, content.player.hold), target };
+    return { origin: muzzleFor(player.position, target, hers.hold), target };
   }
 
   /**
@@ -459,7 +498,7 @@ export function createGame(
    * within. The distance given back is from the beam's own origin.
    */
   function meetBeam(beam: Beam, solids: readonly BeamSolid[]): BeamHit | null {
-    const back = content.player.hold.length;
+    const back = hers.hold.length;
     const hit = laserView.meet({
       origin: beamEnd(beam, -back),
       direction: beam.direction,
@@ -706,7 +745,7 @@ export function createGame(
       for (const bolt of thought.shots) {
         bolts = {
           ...bolts,
-          [bolt.type]: launch(bolts[bolt.type], bolt, tuning.enemies[bolt.type].boltSpeed).state,
+          [bolt.type]: launch(bolts[bolt.type], bolt, boltOf(bolt.type).speed).state,
         };
         sound.play(hear('enemyShot', bolt.origin, ears));
         enemyView.fire(bolt.by);
@@ -727,7 +766,14 @@ export function createGame(
       const trigger = alive ? pulled : { held: false, pressed: false };
       const wantsToFire = trigger.held || trigger.pressed || shooting.pending;
       const aimed = wantsToFire ? aimShot(targets) : null;
-      const shot = stepShooting(shooting, { trigger, shot: aimed, level, dt: STEP, targets });
+      const shot = stepShooting(shooting, {
+        trigger,
+        shot: aimed,
+        level,
+        dt: STEP,
+        weapon: weaponTuning(hers.weapon.id),
+        targets,
+      });
       shooting = shot.state;
       // The weapon is on whatever the trigger is held on, between shots too.
       weaponAim = aimed?.target ?? null;
@@ -856,15 +902,11 @@ export function createGame(
           level,
           dt: STEP,
           targets: alive ? [{ id: PLAYER_TARGET, ...playerBox(player.position) }] : [],
-          lifetime: boltLifetime(tuning.enemies[type]),
+          lifetime: boltLifetime(boltOf(type)),
         });
         bolts = { ...bolts, [type]: flown.state };
         // Untouchable, a bolt still lands on the player, and hurts nothing.
-        struck = damage(
-          struck,
-          untouchable ? 0 : flown.hits.length,
-          tuning.enemies[type].boltDamage,
-        );
+        struck = damage(struck, untouchable ? 0 : flown.hits.length, boltOf(type).damage);
       }
       const ticked = stepVitals(struck, STEP);
       vitals = ticked.vitals;
@@ -962,7 +1004,7 @@ export function createGame(
     setTuning(next) {
       enemies = retuneEnemies(enemies, tuning.enemies, next.enemies);
       previousEnemies = retuneEnemies(previousEnemies, tuning.enemies, next.enemies);
-      enemyWorld = { ...enemyWorld, roster: rosterOf(spawning, next.enemies) };
+      enemyWorld = { ...enemyWorld, roster: rosterOf(armoury, next) };
       // A type given a share loads now, before the first of it spawns.
       enemyView.want(spawningTypes(enemyWorld.roster));
       drones = resizeDrones(drones, next.drones.count, droneOwner());

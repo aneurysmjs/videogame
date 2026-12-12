@@ -1,5 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { BotIcon, DroneIcon, PersonStandingIcon, RotateCcwIcon, XIcon } from 'lucide-react';
+import {
+  BotIcon,
+  CrosshairIcon,
+  DroneIcon,
+  PersonStandingIcon,
+  RotateCcwIcon,
+  XIcon,
+} from 'lucide-react';
 import {
   type FC,
   memo,
@@ -41,7 +48,7 @@ import {
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import { tuningSchema } from '@/modules/game/infra/tuning.schema';
-import { rosterOf } from '@/modules/game/lib/content';
+import { carriersOf, rosterOf } from '@/modules/game/lib/content';
 import { contentChanges, tunedContent } from '@/modules/game/lib/contentDiff';
 import { EDITOR_WIDTH } from '@/modules/game/lib/editorWidth';
 import { type EnemyType, spawnPercents } from '@/modules/game/lib/enemies';
@@ -74,7 +81,15 @@ interface EditorSidebarProps {
   className?: string;
 }
 
-type Reset = (path: 'character' | 'drones' | 'enemies' | `enemies.${EnemyType}`) => void;
+type Reset = (
+  path:
+    | 'character'
+    | 'drones'
+    | 'enemies'
+    | `enemies.${EnemyType}`
+    | 'weapons'
+    | `weapons.${string}`,
+) => void;
 
 /** Every type of enemy, in order, by its id: the editor shows what the definitions say. */
 const ENEMY_DEFINITIONS = new Map(CONTENT.enemies.map((definition) => [definition.id, definition]));
@@ -95,6 +110,16 @@ const PATH = <code className="break-all text-foreground" />;
 /** How a type of enemy is named in the editor: its definition's `label` (data: never translated). */
 function enemyTypeLabel(type: EnemyType): string {
   return ENEMY_DEFINITIONS.get(type)?.label ?? type;
+}
+
+/** Every weapon, by its id. */
+const WEAPON_DEFINITIONS = new Map(
+  CONTENT.weapons.map((definition) => [definition.id, definition]),
+);
+
+/** How a weapon is named in the editor: its definition's `label` (data: never translated). */
+function weaponLabel(id: string): string {
+  return WEAPON_DEFINITIONS.get(id)?.label ?? id;
 }
 
 /** Whether every setting in `values` is its default, however deep the group, lists included. */
@@ -162,10 +187,19 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
 
   // The enemies' resets put back their sounds too: every type's, or the picked type's.
   const reset: Reset = (path) => {
-    const [group, type] = path.split('.') as ['character' | 'drones' | 'enemies', EnemyType?];
+    const [group, type] = path.split('.') as [
+      'character' | 'drones' | 'enemies' | 'weapons',
+      string?,
+    ];
     const options = { shouldDirty: true, shouldValidate: true };
 
-    if (group !== 'enemies') {
+    if (group === 'weapons') {
+      if (type === undefined) {
+        setValue('weapons', DEFAULT_TUNING.weapons, options);
+      } else {
+        setValue(`weapons.${type}`, DEFAULT_TUNING.weapons[type], options);
+      }
+    } else if (group !== 'enemies') {
       setValue(group, DEFAULT_TUNING[group] as never, options);
     } else if (type === undefined) {
       setValue('enemies', DEFAULT_TUNING.enemies, options);
@@ -234,6 +268,7 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
           soundFiles={soundFiles}
           onReset={reset}
         />
+        <WeaponsSection control={control} onReset={reset} />
       </div>
     </aside>
   );
@@ -352,7 +387,7 @@ const EnemiesSection: FC<{
   const pickerId = useId();
   const enemies = useWatch({ control, name: 'enemies' });
   const sounds = useWatch({ control, name: 'enemySounds' });
-  const percents = spawnPercents(rosterOf(CONTENT.enemies, enemies));
+  const percents = spawnPercents(rosterOf(CONTENT, { enemies, weapons: DEFAULT_TUNING.weapons }));
   const label = enemyTypeLabel(type);
 
   return (
@@ -408,6 +443,77 @@ const EnemiesSection: FC<{
       {/* Keyed by the type: its sliders are another type's settings, not these ones moving. */}
       <TuningPanel key={type} group="enemies" type={type} control={control} />
       <EnemySoundsPanel key={`${type}-sounds`} type={type} control={control} files={soundFiles} />
+    </Section>
+  );
+};
+
+interface WeaponsSectionProps {
+  control: Control<Tuning>;
+  onReset: Reset;
+}
+
+/**
+ * Every weapon in one section, as the enemies are: pick a weapon, see who carries it, and change
+ * what its shots do. The header's reset puts back every weapon; the one beside the picker, the
+ * picked weapon only. Which weapon a character carries is a line of its file, not a setting.
+ */
+const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
+  const { t, i18n } = useTranslation();
+  const [weapon, setWeapon] = useState(CONTENT.weapons[0]?.id ?? '');
+  const pickerId = useId();
+  const weapons = useWatch({ control, name: 'weapons' });
+  const label = weaponLabel(weapon);
+  const carriers = carriersOf(CONTENT, weapon).map((id) =>
+    id === 'player' ? t('editor.weapons.you') : enemyTypeLabel(id),
+  );
+
+  if (CONTENT.weapons.length === 0) {
+    return null;
+  }
+
+  return (
+    <Section
+      title={t('editor.weapons.title')}
+      description={t('editor.weapons.description')}
+      icon={<CrosshairIcon />}
+      pristine={atDefaults(weapons, DEFAULT_TUNING.weapons)}
+      onReset={() => onReset('weapons')}
+    >
+      <Field className="gap-1.5">
+        <FieldLabel id={pickerId}>{t('editor.weapons.weapon')}</FieldLabel>
+        <div className="flex items-center gap-1">
+          <Select value={weapon} onValueChange={(next) => next && setWeapon(next)}>
+            <SelectTrigger aria-labelledby={pickerId} className="w-full">
+              <SelectValue>
+                {(value: string | null) => (value ? weaponLabel(value) : '')}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {CONTENT.weapons.map(({ id: each }) => (
+                <SelectItem key={each} value={each}>
+                  {weaponLabel(each)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <ResetButton
+            label={t('editor.weapons.reset_weapon', { weapon: label })}
+            disabled={atDefaults(weapons[weapon], DEFAULT_TUNING.weapons[weapon])}
+            onClick={() => onReset(`weapons.${weapon}`)}
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {carriers.length > 0
+            ? t('editor.weapons.carried_by', {
+                carriers: new Intl.ListFormat(i18n.language, { type: 'conjunction' }).format(
+                  carriers,
+                ),
+              })
+            : t('editor.weapons.carried_by_none')}
+        </p>
+      </Field>
+      {/* Keyed by the weapon: its sliders are another weapon's settings, not these ones moving. */}
+      <TuningPanel key={weapon} group="weapons" type={weapon} control={control} />
     </Section>
   );
 };

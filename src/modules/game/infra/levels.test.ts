@@ -9,7 +9,7 @@ import {
   type EnemyShot,
   stepEnemies,
 } from '@/modules/game/lib/enemies';
-import { everyKind, TEST_ROSTER, TEST_TUNING } from '@/modules/game/lib/fixtures';
+import { everyKind, TEST_TUNING } from '@/modules/game/lib/fixtures';
 import { at, block, cover, type Level, pillar, type Vec3 } from '@/modules/game/lib/level';
 import { validateLevel } from '@/modules/game/lib/levelChecks';
 
@@ -117,7 +117,7 @@ interface Fight {
  * the same fight.
  */
 function fight(level: Level): Fight {
-  const world = createEnemyWorld(level, everyKind(TEST_TUNING.enemies.enemyType1, TEST_ROSTER), 7);
+  const world = createEnemyWorld(level, everyKind(TEST_TUNING.enemies.enemyType1), 7);
   let enemies = createEnemies(world);
   const steps: Enemy[][] = [];
   const shots: EnemyShot[] = [];

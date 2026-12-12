@@ -1,0 +1,26 @@
+{
+  "id": "compact-gun",
+  "label": "Compact gun",
+  "notes": "The player's compact gun: short, its shots thin yellow tracers, far faster than any enemy's bolt. Her own shots each take one hit off an enemy, whatever the weapon; its damage is what it would take off her in an enemy's hands (set to the light rifle's, for a light gun).",
+  "look": {
+    "body": "#596070",
+    "accent": "#ffe066",
+    "bulk": 1.15
+  },
+  "points": {
+    "grip": 0.13,
+    "support": 0.28,
+    "muzzle": 0.5
+  },
+  "shot": {
+    "color": "#ffe066",
+    "impactColor": "#fff2b0",
+    "width": 0.07,
+    "length": 0.9,
+    "impactSize": 0.25
+  },
+  "tuning": {
+    "speed": 60,
+    "damage": 5
+  }
+}

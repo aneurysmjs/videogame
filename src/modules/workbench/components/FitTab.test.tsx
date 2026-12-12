@@ -6,8 +6,9 @@ import type { PreviewFit } from '@/modules/game/engine/modelPreview';
 import { MANIFEST } from '@/modules/game/infra/assetManifest';
 import { CONTENT } from '@/modules/game/infra/content';
 import { mapClips } from '@/modules/game/lib/character';
+import { carriedBy, weaponOf } from '@/modules/game/lib/content';
 import { TUNING_FIELDS, type TuningField } from '@/modules/game/lib/tuning';
-import { HOLD_FIELDS } from '@/modules/game/lib/weapon';
+import { HOLD_FIELDS, POINT_FIELDS } from '@/modules/game/lib/weapon';
 import { Workbench } from '@/modules/workbench/components/Workbench';
 import { modelClips } from '@/modules/workbench/lib/assets';
 
@@ -42,6 +43,10 @@ function labelOf(row: TuningField | undefined): string {
 }
 
 const SIDE_LABEL = labelOf(SIDE);
+const MUZZLE = POINT_FIELDS.find(({ key }) => key === 'muzzle');
+const MUZZLE_LABEL = labelOf(MUZZLE);
+/** The player's weapon as the project's files have her carry it. */
+const HERS = carriedBy(CONTENT.player, CONTENT.weapons);
 const HEIGHT_LABEL = labelOf(HOLD_FIELDS.find(({ key }) => key === 'height'));
 const STRIDE_LABEL = labelOf(TUNING_FIELDS.character.find(({ key }) => key === 'stride'));
 
@@ -79,8 +84,8 @@ describe('the Fit tab', () => {
     await renderFit();
     const [{ fit, stance, motion }] = engine.started;
 
-    expect(fit.hold).toEqual(CONTENT.player.hold);
-    expect(fit.design).toEqual(CONTENT.player.weapon);
+    expect(fit.hold).toEqual(HERS.hold);
+    expect(fit.design).toEqual(HERS.design);
     expect(fit.clips).toEqual(CONTENT.player.clips);
     expect(fit.look.height).toBe(CONTENT.player.tuning.height);
     expect([motion, stance]).toEqual(['stand', 'aimed']);
@@ -99,7 +104,7 @@ describe('the Fit tab', () => {
     await vi.waitFor(() =>
       expect(shown()?.hold.side).toBeCloseTo(CONTENT.player.hold.side + (SIDE?.step ?? 0)),
     );
-    expect(shown()?.hold.length).toBe(CONTENT.player.hold.length);
+    expect(shown()?.hold.length).toBe(HERS.hold.length);
     expect(screen.getByText('Differs from the project’s player.json.')).toBeInTheDocument();
     // The same preview, shown the change: it never starts again for a slider.
     expect(engine.started).toHaveLength(1);
@@ -122,7 +127,7 @@ describe('the Fit tab', () => {
 
     await user.click(screen.getByRole('button', { name: 'Reset all' }));
 
-    await vi.waitFor(() => expect(shown()?.hold).toEqual(CONTENT.player.hold));
+    await vi.waitFor(() => expect(shown()?.hold).toEqual(HERS.hold));
     expect(shown()?.look.stride).toBe(CONTENT.player.tuning.stride);
     expect(shown()?.clips).toEqual(CONTENT.player.clips);
     expect(screen.getByText('Same as the project’s files.')).toBeInTheDocument();
@@ -131,6 +136,53 @@ describe('the Fit tab', () => {
     expect(await findSlider(SIDE_LABEL, 'Hold')).toHaveValue(String(CONTENT.player.hold.side));
     // The same preview, shown the project's character: nothing is loaded again.
     expect(engine.started).toHaveLength(1);
+  });
+
+  it("moves the weapon's muzzle in the weapon's own file, and Reset all puts it back", async () => {
+    const user = userEvent.setup();
+    await renderFit();
+
+    (await findSlider(MUZZLE_LABEL, 'Weapon')).focus();
+    await user.keyboard('{ArrowRight}');
+
+    await vi.waitFor(() =>
+      expect(shown()?.hold.length).toBeCloseTo(HERS.hold.length + (MUZZLE?.step ?? 0)),
+    );
+    // Where her shots leave from moved; where she holds it did not.
+    expect(shown()?.hold.side).toBe(HERS.hold.side);
+    expect(
+      screen.getByText(`Differs from the project’s weapons/${HERS.weapon.id}.json.`),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Reset all' }));
+    await vi.waitFor(() => expect(shown()?.hold).toEqual(HERS.hold));
+    expect(screen.getByText('Same as the project’s files.')).toBeInTheDocument();
+  });
+
+  it('carries another weapon with one line of the definition, and says who else carries it', async () => {
+    const user = userEvent.setup();
+    await renderFit();
+    // The first type's weapon: the soldier's rifle, as shipped.
+    const [first] = CONTENT.enemies;
+    const theirs = carriedBy(first, CONTENT.weapons);
+    const weapon = within(screen.getByRole('region', { name: 'Weapon' }));
+
+    await user.click(weapon.getByRole('combobox', { name: 'Carries' }));
+    await user.click(
+      await screen.findByRole('option', { name: weaponOf(CONTENT.weapons, first.weapon).label }),
+    );
+
+    await vi.waitFor(() => expect(shown()?.design).toEqual(theirs.design));
+    // Held where she holds a weapon, to that weapon's muzzle.
+    expect(shown()?.hold).toEqual({ ...HERS.hold, length: theirs.hold.length });
+    expect(screen.getByText('Differs from the project’s player.json.')).toBeInTheDocument();
+    expect(
+      weapon.getByText(
+        `Carried by the player and ${first.label}: a change here changes it for each.`,
+      ),
+    ).toBeInTheDocument();
+    // Its sliders are that weapon's now.
+    expect(await findSlider(MUZZLE_LABEL, 'Weapon')).toHaveValue(String(theirs.hold.length));
   });
 
   it('picks which clip plays each part, or guesses them from the names', async () => {
@@ -171,7 +223,7 @@ describe('the Fit tab', () => {
     await user.click(await screen.findByRole('option', { name: second.label }));
 
     await vi.waitFor(() => expect(engine.started).toHaveLength(2));
-    expect(engine.started[1].fit.hold).toEqual(second.hold);
+    expect(engine.started[1].fit.hold).toEqual(carriedBy(second, CONTENT.weapons).hold);
     const hold = within(screen.getByRole('region', { name: 'Hold' }));
     expect(hold.queryByText(HEIGHT_LABEL, { selector: '[data-slot=field-label]' })).toBeNull();
     expect(hold.getByText(SIDE_LABEL, { selector: '[data-slot=field-label]' })).toBeVisible();

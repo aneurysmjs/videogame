@@ -1,12 +1,15 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { describe, expect, it, vi } from 'vitest';
+import { type PropShape, propShape } from '@/modules/game/engine/props';
 import { createMuzzleFlash, createWeapon } from '@/modules/game/engine/weapon';
+import { shippedTestWeapon } from '@/modules/game/infra/testModel';
 import { TEST_WIELDERS } from '@/modules/game/lib/fixtures';
 import { WEAPON } from '@/modules/game/lib/weapon';
 
 const WIELDERS = Object.keys(TEST_WIELDERS);
 const HOLDS = Object.fromEntries(WIELDERS.map((who) => [who, TEST_WIELDERS[who].hold]));
-const WEAPON_DESIGNS = Object.fromEntries(WIELDERS.map((who) => [who, TEST_WIELDERS[who].weapon]));
+const WEAPON_DESIGNS = Object.fromEntries(WIELDERS.map((who) => [who, TEST_WIELDERS[who].design]));
 
 describe('createWeapon', () => {
   it.each(WIELDERS)('draws %s a weapon that ends at its muzzle, held end at the origin', (who) => {
@@ -75,6 +78,83 @@ describe('createWeapon', () => {
   it.each(WIELDERS)('has %s steady it short of the muzzle', (who) => {
     expect(WEAPON_DESIGNS[who].grip).toBeLessThan(WEAPON_DESIGNS[who].support);
     expect(WEAPON_DESIGNS[who].support).toBeLessThan(HOLDS[who].length);
+  });
+});
+
+/** The test rifle as the game loads it: laid, shrunk, parsed and made a shape, a metre long. */
+async function rifleShape(): Promise<PropShape> {
+  const bytes = await shippedTestWeapon();
+  const gltf = await new GLTFLoader().parseAsync(bytes.slice().buffer, '');
+
+  return propShape(gltf.scene) as PropShape;
+}
+
+describe('createWeapon, from a model', () => {
+  it('scales it for its far end to be the muzzle, in the middle of it, its held end at the origin', async () => {
+    const length = 0.56;
+    const weapon = createWeapon(WEAPON_DESIGNS.player, length, await rifleShape());
+    weapon.group.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(weapon.group);
+    // Round the points within 5 mm of its far end: the barrel's end.
+    const end = new THREE.Box3();
+    const point = new THREE.Vector3();
+    for (const mesh of weapon.meshes) {
+      const position = mesh.geometry.getAttribute('position');
+      for (let index = 0; index < position.count; index++) {
+        point.fromBufferAttribute(position, index).applyMatrix4(mesh.matrixWorld);
+        if (point.z > length - 0.005) {
+          end.expandByPoint(point);
+        }
+      }
+    }
+
+    expect(box.max.z).toBeCloseTo(length, 4);
+    expect(box.min.z).toBeCloseTo(0, 4);
+    expect((end.min.x + end.max.x) / 2).toBeCloseTo(0, 4);
+    expect((end.min.y + end.max.y) / 2).toBeCloseTo(0, 4);
+    weapon.dispose();
+  });
+
+  it('puts the hands where the model is at its grip and support, at the size it is drawn', async () => {
+    // Drawn half its size: the grip that hangs 7 to 19 cm under the barrel hangs half as far.
+    const design = { ...WEAPON_DESIGNS.player, grip: 0.15, support: 0.3 };
+    const weapon = createWeapon(design, 0.5, await rifleShape());
+
+    expect(weapon.grip.z).toBe(0.15);
+    expect(weapon.grip.y).toBeCloseTo(-0.065, 3);
+    expect(weapon.grip.x).toBeCloseTo(0, 3);
+    expect(weapon.gripWidth).toBeCloseTo(0.01, 3);
+    // Round the receiver where the barrel leaves it.
+    expect(weapon.support.z).toBe(0.3);
+    expect(weapon.support.y).toBeCloseTo(-0.0075, 3);
+    expect(weapon.supportWidth).toBeCloseTo(0.015, 3);
+    expect(weapon.supportHeight).toBeCloseTo(0.0275, 3);
+    weapon.dispose();
+  });
+
+  it("draws the shape's geometry with copies of its materials that fade, and cuts keep its own", async () => {
+    const shape = await rifleShape();
+    const weapon = createWeapon(WEAPON_DESIGNS.enemyType1, 0.56, shape);
+    const [part] = shape.parts;
+    const original = part.material as THREE.Material;
+    const geometryGone = vi.spyOn(part.geometry, 'dispose');
+    const materialGone = vi.spyOn(original, 'dispose');
+
+    expect(weapon.meshes).toHaveLength(shape.parts.length);
+    const [mesh] = weapon.meshes;
+    expect(mesh.geometry).toBe(part.geometry);
+    expect(mesh.material).not.toBe(original);
+    expect((mesh.material as THREE.Material).name).toBe(original.name);
+    expect(mesh.castShadow).toBe(true);
+    for (const material of weapon.materials) {
+      expect(material.transparent).toBe(true);
+    }
+    // A cut piece outlives the weapon: it keeps the shape's material, opaque.
+    expect(weapon.surfaces.get(mesh)).toBe(original);
+
+    weapon.dispose();
+    expect(geometryGone).not.toHaveBeenCalled();
+    expect(materialGone).not.toHaveBeenCalled();
   });
 });
 

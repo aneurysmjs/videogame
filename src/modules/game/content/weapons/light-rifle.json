@@ -1,0 +1,26 @@
+{
+  "id": "light-rifle",
+  "label": "Light rifle",
+  "notes": "The runner's lighter rifle: slimmer than the soldier's, its bolts thinner, pink and faster, and hurting half as much.",
+  "look": {
+    "body": "#5a5560",
+    "accent": "#ff4fd8",
+    "bulk": 0.9
+  },
+  "points": {
+    "grip": 0.16,
+    "support": 0.36,
+    "muzzle": 0.56
+  },
+  "shot": {
+    "color": "#ff4fd8",
+    "impactColor": "#ffb3ef",
+    "width": 0.14,
+    "length": 0.75,
+    "impactSize": 0.26
+  },
+  "tuning": {
+    "speed": 22,
+    "damage": 5
+  }
+}

@@ -2,6 +2,7 @@ import type { CharacterTuning } from '@/modules/game/lib/character';
 import type { DroneTuning } from '@/modules/game/lib/drones';
 import type { EnemyTuning, EnemyTunings } from '@/modules/game/lib/enemies';
 import type { EnemySounds } from '@/modules/game/lib/enemySounds';
+import type { WeaponTuning, WeaponTunings } from '@/modules/game/lib/weapon';
 
 /**
  * Everything the editor can change while the game runs, and the one table that says how: each
@@ -12,16 +13,18 @@ import type { EnemySounds } from '@/modules/game/lib/enemySounds';
  */
 
 /**
- * The character, the drones and the enemies. The enemies' group holds every type's settings
- * (`EnemyTunings`, one `EnemyTuning` per type of enemy, by its id), all with the same rows
- * (`TUNING_FIELDS.enemies`): a new type of enemy needs no new group. Its defaults are the
- * definitions' (`defaultTuning`, `lib/content.ts`; the shipped ones are `DEFAULT_TUNING`,
- * `infra/content.ts`).
+ * The character, the drones, the enemies and the weapons. The enemies' group holds every type's
+ * settings (`EnemyTunings`, one `EnemyTuning` per type of enemy, by its id), all with the same
+ * rows (`TUNING_FIELDS.enemies`): a new type of enemy needs no new group. The weapons' group is
+ * the same, by weapon (`WeaponTunings`). Their defaults are the definitions' (`defaultTuning`,
+ * `lib/content.ts`; the shipped ones are `DEFAULT_TUNING`, `infra/content.ts`).
  */
 export interface Tuning {
   character: CharacterTuning;
   drones: DroneTuning;
   enemies: EnemyTunings;
+  /** What each weapon's shots do, by its id: whoever carries it fires them so. */
+  weapons: WeaponTunings;
   /**
    * What each type of enemy sounds like (`lib/enemySounds.ts`): picked in the editor, not
    * sliders, so it has no rows in `TUNING_FIELDS`.
@@ -30,7 +33,7 @@ export interface Tuning {
 }
 
 /** The groups of sliders, each with its rows in `TUNING_FIELDS`. */
-export type TuningGroup = 'character' | 'drones' | 'enemies';
+export type TuningGroup = 'character' | 'drones' | 'enemies' | 'weapons';
 
 /** What a setting is counted in: `s` for seconds, `×` for a multiple… Empty for a plain count. */
 export type Unit = '' | 'm' | 'm/s' | 's' | '°' | '×';
@@ -148,24 +151,6 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
     unit: 's',
   },
   {
-    key: 'boltSpeed',
-    label: 'tuning.enemies.boltSpeed.label',
-    hint: 'tuning.enemies.boltSpeed.hint',
-    min: 5,
-    max: 60,
-    step: 1,
-    unit: 'm/s',
-  },
-  {
-    key: 'boltDamage',
-    label: 'tuning.enemies.boltDamage.label',
-    hint: 'tuning.enemies.boltDamage.hint',
-    min: 0,
-    max: 100,
-    step: 5,
-    unit: '',
-  },
-  {
     key: 'aimLead',
     label: 'tuning.enemies.aimLead.label',
     hint: 'tuning.enemies.aimLead.hint',
@@ -222,14 +207,43 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
 ];
 
 /**
- * The rows of each group. The enemies' are those of one type: each type has them all, so their
- * values are at `enemies.<type>.<key>`.
+ * The settings of one weapon's shots: every weapon has the same. The speed reaches the player's
+ * tracers (60), which the enemies' bolts (the old "Bolt speed", 5 to 60) stay well under.
  */
-export const TUNING_FIELDS: {
+const WEAPON_TUNING_FIELDS: Fields<WeaponTuning> = [
+  {
+    key: 'speed',
+    label: 'tuning.weapons.speed.label',
+    hint: 'tuning.weapons.speed.hint',
+    min: 5,
+    max: 80,
+    step: 1,
+    unit: 'm/s',
+  },
+  {
+    key: 'damage',
+    label: 'tuning.weapons.damage.label',
+    hint: 'tuning.weapons.damage.hint',
+    min: 0,
+    max: 100,
+    step: 5,
+    unit: '',
+  },
+];
+
+/** The rows of every group. */
+export interface TuningFields {
   character: Fields<CharacterTuning>;
   drones: Fields<DroneTuning>;
   enemies: Fields<EnemyTuning>;
-} = {
+  weapons: Fields<WeaponTuning>;
+}
+
+/**
+ * The rows of each group. The enemies' are those of one type: each type has them all, so their
+ * values are at `enemies.<type>.<key>`; the weapons' likewise, at `weapons.<weapon>.<key>`.
+ */
+export const TUNING_FIELDS: TuningFields = {
   character: [
     {
       key: 'speed',
@@ -352,6 +366,7 @@ export const TUNING_FIELDS: {
     },
   ],
   enemies: ENEMY_FIELDS,
+  weapons: WEAPON_TUNING_FIELDS,
 };
 
 /**

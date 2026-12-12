@@ -23,12 +23,14 @@ This project uses **pnpm** (pinned via `packageManager` in package.json).
   - single run (CI-style): `pnpm test:unit run`
   - single file: `pnpm test:unit run src/path/to/file.test.tsx`
   - by test name: `pnpm test:unit run -t "test name"`
-- `pnpm asset:add <download.glb> --as <id> --kind enemy|player|prop` — bring a model from Meshy
-  into the game in one command (`scripts/add-asset.mts`): checks it, shrinks it, writes
+- `pnpm asset:add <download.glb> --as <id> --kind enemy|player|prop|weapon` — bring a model from
+  Meshy into the game in one command (`scripts/add-asset.mts`): checks it, shrinks it, writes
   `assets/characters/<id>/model.glb`, its manifest entry and its definition's `clips` (a new
   type of enemy gets a definition). A prop (`--fit stretch|contain|tile`) goes to
-  `assets/props/<id>.glb` with a definition in `content/props/`. `--dry` writes nothing; see
-  "The character's model" and "Props".
+  `assets/props/<id>.glb` with a definition in `content/props/`; a weapon, laid along its
+  barrel first, to `assets/weapons/<id>.glb`, its definition in `content/weapons/` given the
+  model (a new one copied from the first weapon's). `--dry` writes nothing; see "The
+  character's model", "Props" and "Weapons".
 - `pnpm characters` — make the characters' files small enough to ship
   (`scripts/pack-characters.mts`), and write `assets/manifest.json` again from them and the
   props: run it after adding an animation from Meshy, or changing a file in
@@ -202,20 +204,26 @@ the engine owns everything inside the canvas.** They are separate on purpose:
 src/modules/game/
   content/      # what the game is made of, as JSON (see "Content" below): checked, never code
     enemies/    #   a type of enemy a file (soldier.json, runner.json): drop one in, a new type
-    player.json #   the player: model folder, tuning defaults, hold, weapon, shot look
+    player.json #   the player: model folder, tuning defaults, hold, the weapon she carries
+    weapons/    #   a weapon a file (rifle.json, light-rifle.json, compact-gun.json,
+                #   iron-reaper.json), named for its id: its look (and model, if it has one),
+                #   its three points, its shots' look and what they do
     drones.json #   the drones: tuning defaults, shot look
     sounds.json #   each named sound's recording, volume and pitch variation; the loops' files
     levels/     #   a level a file (yard.json: the game's; courtyard.json; arena.json: the
                 #   workbench's), named for its id: floor, spawn, blocks, patrols, decor
     props/      #   a prop a file: its model in assets/props/ and how it fits a box (wall.json)
   lib/          # pure game logic: no three.js, no DOM, no React — unit-tested
-    content.ts  # the definitions' types (EnemyDefinition, Content…), rosterOf, defaultTuning,
+    content.ts  # the definitions' types (EnemyDefinition, WeaponDefinition, Content…), carriedBy
+                #   (a character's weapon as it carries it), rosterOf, defaultTuning,
                 #   contentProblems (what the schema can't see: sounds exist, numbers fit the rules)
     level.ts    # what a level is to the rules (Level, Block and its BlockKind, EnemySpawn), and
                 #   COVER: the sizes of a wall, a pillar and a barricade
     levelChecks.ts # validateLevel(level): the rules every level is held to, as LevelProblems
                 #   (check, message, and the blocks, patrols and places it is about)
     propFit.ts  # propPlacements: where a prop's model goes in a box (stretch, contain, tile)
+    weaponModel.ts # weaponFrame: how to lay a weapon's model (butt at 0, barrel along +z, its
+                #   thinner end the muzzle, on the axis); handPlaces: where the hands go on it
     photoBox.ts # a box that wears a photo: straighten (the face seen at an angle, made
                 #   straight), reliefOf and normalMap (height from its shading), the faces laid
                 #   out on one texture, boxMesh; photoBox does it all (scripts/make-wall.mts)
@@ -230,10 +238,11 @@ src/modules/game/
     ray.ts      # ray vs box (slab test) and clear lines of sight, shared by camera collision,
                 #   shooting, enemies and drones
     shooting.ts # aim, projectiles in flight (stepFlight, launch) and the player's weapon
-    weapon.ts   # the weapon each character holds: where (Hold), how it is aimed and carried
-                #   (aimWeapon, holdWeapon), and its muzzle (muzzleOf), where every shot leaves;
-                #   HOLD_FIELDS and WEAPON_FIELDS, the rows the workbench's sliders and the
-                #   definitions' schemas are built from
+    weapon.ts   # the weapon each character holds: where (HoldPlace; Hold, with the weapon's
+                #   muzzle: weaponHold), how it is aimed and carried (aimWeapon, holdWeapon), and
+                #   its muzzle (muzzleOf), where every shot leaves; HOLD_FIELDS, BULK_FIELDS and
+                #   POINT_FIELDS (WEAPON_FIELDS), the rows the workbench's sliders and the
+                #   definitions' schemas are built from; POINT_MARKS, the points' colours
     arm.ts      # an arm as two bones: where the elbow goes for a hand to be somewhere (bendArm)
     laser.ts    # the laser: on/off, the beam (castBeam, sweepBeams), and the cut a stroke of
                 #   the beam across a solid makes (traceStroke)
@@ -277,10 +286,12 @@ src/modules/game/
     character.ts   # createCharacterView: the player's model (a .glb) and its walk/idle, or the
                    #   capsule stand-in; fitModel sizes and places a loaded model; createAnimator
                    #   plays its clips (on the player, or on each enemy's cloneBody)
-    weapon.ts      # createWeapon: a weapon drawn from boxes and a barrel (a WeaponDesign);
-                   #   createMuzzleFlash
+    weapon.ts      # createWeapon: a weapon drawn from boxes and a barrel (a WeaponDesign), or
+                   #   from its model (a PropShape); createWeaponShapes: the weapons' models a
+                   #   view draws, each loaded once; createMuzzleFlash
     hold.ts        # createArmament: a character's weapon and its arms on it (findArms, the bones
-                   #   bent each frame after the clips); closeHands: the fingers, closed at load
+                   #   bent each frame after the clips), its muzzle and its three points drawn;
+                   #   closeHands: the fingers, closed at load
     pose.ts        # createPosedMesh: a skinned mesh as a plain one, in the pose it is drawn in
     dequantize.ts  # dequantize: a loaded model's mesh back in 32-bit metres, as before shrinking
     modelPreview.ts # createModelPreview: the model on its own, turning, for the editor;
@@ -306,7 +317,9 @@ src/modules/game/
                    #   how to export
     props/         # a prop's model a file (<id>.glb), from `pnpm asset:add --kind prop`: wall.glb,
                    #   made from a photo (scripts/make-wall.mts); README
-    manifest.json  # every character and prop file: kind, bytes, triangles, texture, clips,
+    weapons/       # a weapon's model a file (<id>.glb), from `pnpm asset:add --kind weapon`,
+                   #   laid along its barrel: iron-reaper.glb, from Meshy.ai; README
+    manifest.json  # every character, prop and weapon file: kind, bytes, triangles, texture, clips,
                    #   source, licence (written by `pnpm characters` and `pnpm asset:add`, never
                    #   by hand)
   infra/
@@ -316,7 +329,10 @@ src/modules/game/
     characterModels.ts # characterModel(name), enemyModelsOf(definitions): find each character's
                    #   model.glb and its animations/ by its folder (a glob, so none is fine)
     propModels.ts  # propModelsOf(props): each prop's assets/props/<model>.glb (a glob, so none
-                   #   is fine); modelFileSize, a character's or a prop's size from the manifest
+                   #   is fine); weaponModelsOf(weapons), each weapon's assets/weapons/<model>.glb;
+                   #   modelFileSize, a character's, a prop's or a weapon's size from the manifest
+    weaponModel.ts # layWeapon: a weapon's .glb laid in a weapon's frame (lib/weaponModel.ts),
+                   #   before it is shrunk: Node only, for `pnpm asset:add --kind weapon`
     photoBox.ts    # readRaster (a photo, with sharp), photoBoxModel (lib/photoBox.ts's box as a
                    #   .glb): Node only, for scripts/make-wall.mts
     levels.test.ts # every level file passes validateLevel; the yard as it was as code, and its
@@ -338,7 +354,9 @@ src/modules/game/
     assetManifest.ts # MANIFEST: assets/manifest.json, parsed (assetManifest.schema.ts: its zod
                    #   schema, on its own so a script can import the types)
     assetStore.ts  # createAssetStore: each file fetched once, held while used, with progress
-    testModel.ts   # testModel, testProp: small .glb files made by hand, for the asset tests
+    testModel.ts   # testModel, testProp, testWeapon (a rifle of boxes lying as Meshy's do;
+                   #   shippedTestWeapon, laid and shrunk): small .glb files made by hand, for the
+                   #   asset tests
   components/   # React: GameView mounts the engine; PlayerHud (HealthBar, Scoreboard,
                 #   DamageFlash) and ControlsHint are HUD, StatsReadout the admin's; EditorSidebar + TuningPanel (+ ResizeHandle, its
                 #   draggable edge) are the editor, ModelPreview shows the model in it,
@@ -436,7 +454,8 @@ plugin for the dev server only (see Editor).
 - **Shooting** (`lib/shooting.ts`): the left button is a trigger (`held` + a `pressed` edge,
   `lib/mouse.ts`), read once per physics step. Shots aim where the cursor points: a camera ray
   through the cursor finds the first block or the floor beyond the character (`aimPoint`), and the
-  projectile leaves the muzzle of her weapon (`muzzleFor`, see Weapons) toward that point. Holding fires every
+  projectile leaves the muzzle of her weapon (`muzzleFor`, see Weapons) toward that point, at
+  her weapon's `speed`, and flies `SHOOTING.reach` whatever that is (`shotLifetime`). Holding fires every
   `fireInterval`; a click during the cooldown is kept (`pending`) so a quick tap is never lost.
   Projectiles are swept along their whole step against blocks and the floor (they are far too
   fast for the player's no-sweep collision) and leave a short-lived impact. Firing turns the
@@ -581,8 +600,9 @@ plugin for the dev server only (see Editor).
       line-ups a few seeds rolled before the types were definitions.
     - **Bolts belong to their shooter's type**: `stepEnemies` returns `EnemyShot`s (a `Shot`
       with its `type`, and `by`: the id of who fired, for the flash at its muzzle), and
-      `createGame` keeps one `Flight` per type, each with that type's speed, lifetime, damage
-      and look (its definition's `bolt`: the runner's are thinner and pink).
+      `createGame` keeps one `Flight` per type, each with the speed, lifetime, damage and look
+      of the weapon that type carries (`EnemyKind.weapon`, and its weapon's `shot`: the
+      runner's light rifle's are thinner and pink).
     - **To add a type**: copy a file in `content/enemies/`, give it a new `id` and `order`, and
       change what makes it itself. Nothing else: the editor, the schema, saved settings, the
       rules and the views all go through the definitions. Its `model` is a folder in
@@ -663,7 +683,7 @@ plugin for the dev server only (see Editor).
     `enemyDown` as well.
   - Nothing of it is in the editor: `LASER` and `FRAGMENTS` are constants.
 - **Player health** (`lib/vitals.ts`): bolts (`stepFlight` with the player as the only target)
-  take the shooter's type's `boltDamage`; health comes back after `regenDelay` without a hit. At 0 the player is
+  take the `damage` of the weapon that fired them; health comes back after `regenDelay` without a hit. At 0 the player is
   down: input is ignored except looking around, enemies forget them, and after
   `respawnDelay` they come back at the spawn with a short `spawnShield`. Enemy bolts and the
   player's shots are the same `Flight` data (`lib/shooting.ts`), drawn by two `createShotView`s
@@ -799,8 +819,9 @@ plugin for the dev server only (see Editor).
     to its clip (tens of kB) and shrinks each `model.glb` (above); a file already done is left
     alone. `infra/characterModels.test.ts` reads the files on disk and fails on an animation
     that still has a mesh or an image in it.
-  - **A new model is one command** (`pnpm asset:add <download.glb> --as <id> --kind
-enemy|player|prop`, `scripts/add-asset.mts`; a prop: see Props). It reads the download and says what is in it
+  - **A new model is one command** (`pnpm asset:add <download.glb> --as <id> --kind <kind>`,
+    `scripts/add-asset.mts`, the kind `enemy`, `player`, `prop` or `weapon`; a prop: see
+    Props, a weapon: Weapons). It reads the download and says what is in it
     (`inspectModel`), checks it (`checkModel`, `lib/assetChecks.ts`: an error stops, a warning
     is printed, a note says what the game will do about it), works out which clip plays what
     (`mapClips`; `--clip walk=Walking` overrides a guess), shrinks it, checks the result again
@@ -813,8 +834,8 @@ enemy|player|prop`, `scripts/add-asset.mts`; a prop: see Props). It reads the do
     `--replace`. Done when it held: a Meshy download brought in as `brute` played in the game
     after this one command, its fetch was the only one besides the player's, and opening its
     preview fetched nothing.
-  - **The manifest** (`assets/manifest.json`, `infra/assetManifest.ts`): one entry a character
-    or prop file, its kind, bytes, triangles, texture side and clips (read from the file), and where it
+  - **The manifest** (`assets/manifest.json`, `infra/assetManifest.ts`): one entry a character,
+    prop or weapon file, its kind, bytes, triangles, texture side and clips (read from the file), and where it
     came from (`source`, `licence`: kept when the file is read again). The loading bar counts
     on its sizes. A model's entry also keeps its `inspection` (what `inspectModel` read: bones,
     clips and how far they travel, open edges, textures…), so the checks (`checkModel`, pure)
@@ -908,15 +929,35 @@ enemy|player|prop`, `scripts/add-asset.mts`; a prop: see Props). It reads the do
 - **Weapons** (`lib/weapon.ts`, `lib/arm.ts`; `engine/weapon.ts`, `engine/hold.ts`): every
   character holds one, and **every shot leaves its muzzle**. The rules and the drawing share one
   definition of where that is, so a tracer starts at the weapon on screen.
-  - **A weapon is held at a place and turns about it** (a `Hold`, in each character's
-    definition: `content/player.json`, `content/enemies/<name>.json`): its held end is `side` to the holder's right, `height`
-    up and `forward`, and it points from there at the target, `length` long. `aimWeapon` gives
-    that pose and `muzzleOf` its far end: the origin of the player's shots (`muzzleFor`, the
-    laser's beam too) and of the enemies' bolts. The player's comes round with her aim
-    (`swings`: she turns to face a shot over a few frames, the weapon is on it at once), an
-    enemy's stays on its right as it faces. Move a muzzle by changing its definition's `hold`,
-    nowhere else. `contentProblems` checks that every hold is over a barricade (something "low
-    enough to shoot over" must be), and an enemy's at its eye and within its shoulders.
+  - **A weapon is a definition of its own, and a character names the one it carries**
+    (`content/weapons/<id>.json`, `WeaponDefinition`): its `look` (`body`, `accent`,
+    `bulk`), its three `points` along it from the held end (`grip`, `support`, `muzzle`),
+    its `shot` (the look of what it fires) and its `tuning` (`speed`, `damage`: what its
+    shots do, the editor's Weapons section). A character's definition says
+    `"weapon": "rifle"`, so **changing a character's weapon is one line** (`weapons.test.ts`
+    shows it with the runner carrying the soldier's rifle). `carriedBy(character, weapons)` gives what
+    the rules and the views take: the weapon, its `Hold` and its `WeaponDesign`. Two
+    characters may carry one weapon: a change to it changes it for both.
+  - **A weapon is held at a place and turns about it**: the place is the character's (its
+    `hold`, a `HoldPlace`: its held end is `side` to the holder's right, `height` up and
+    `forward`), how far the muzzle is is the weapon's (`points.muzzle`); together they are a
+    `Hold` (`weaponHold`: the place, and `length`), and it points from there at the target,
+    `length` long. `aimWeapon` gives that pose and `muzzleOf` its far end: the origin of the
+    player's shots (`muzzleFor`, the laser's beam too) and of the enemies' bolts. The player's
+    comes round with her aim (`swings`: she turns to face a shot over a few frames, the
+    weapon is on it at once), an enemy's stays on its right as it faces. Move a muzzle by
+    changing the character's `hold` or the weapon's `points`, nowhere else.
+    `contentProblems` checks that every hold is over a barricade (something "low enough to
+    shoot over" must be), an enemy's at its eye and within its shoulders, every character
+    carries a weapon there is, and every weapon's grip comes before its support, both short
+    of its muzzle.
+  - **What a weapon does and what its holder does stay apart**: how fast its shots fly and
+    what they take off the player are the weapon's (`Tuning.weapons`, `EnemyKind.weapon`);
+    how often its holder fires, winds up and waits its turn are the character's
+    (`fireInterval`, `windup`, `volleyGap`), and so is how far a bolt reaches
+    (`ENEMY.boltReach`, `SHOOTING.reach`: a slower weapon's shots live longer, not shorter).
+    The player's shots fly at her weapon's `speed`; they take one hit off an enemy, whatever
+    its `damage` says, which counts only in an enemy's hands.
   - **Carried, ready or aimed** (`Stance`, `holdWeapon`): lowered across the body with nothing
     going on, up while firing. The player's stays on what it was last fired at for
     `WEAPON.aimHold`. An enemy's goes by its mood (`enemyStance`: patrol lowered, search
@@ -924,14 +965,34 @@ enemy|player|prop`, `scripts/add-asset.mts`; a prop: see Props). It reads the do
     and what is behind it (beyond `WEAPON.aimTurn`) is not aimed at through its own body. It
     comes up in `WEAPON.raise` and down in `WEAPON.lower`: this easing is drawing only, the
     rules never wait for it.
-  - **Drawn from primitives** (`createWeapon`, from the definition's `weapon`, a
-    `WeaponDesign`; `createArmament({ root, hold, design, … })` takes both as values): a stock, receiver, grip,
+  - **Drawn from primitives** (`createWeapon`, from a `WeaponDesign`: the weapon's look and
+    its grip and support, `designOf`; `createArmament({ root, hold, design, … })` takes both
+    as values): a stock, receiver, grip,
     magazine, handguard and barrel, each a closed mesh (so the laser cuts it with its holder:
     it is among the enemy's `Sliceable` parts), and a sight strip in the colour of its shots
     (unlit, so it reads as glowing). Its barrel runs along +z from the held end, `Hold.length`
     long. `createMuzzleFlash` is a flash at the muzzle for `WEAPON.flash` seconds on each shot
     (`CharacterView.fire()`, `EnemyView.fire(id)` from the step): unlit and additive, never a
     light, which would recompile every material.
+  - **Or from its model** (`assets/weapons/<model>.glb`, the definition's `model`; how to bring
+    one in: `assets/weapons/README.md`). **A model is a look, as a prop is**: the muzzle, the
+    hands' points and every rule stay the definition's. `pnpm asset:add --kind weapon` lays
+    the file in the weapon's frame before it ships (`layWeapon`, `infra/weaponModel.ts`;
+    `weaponFrame`, `lib/weaponModel.ts`: its longer flat side the barrel's line, its end of
+    smaller cross-section the muzzle, the middle of that end on the axis, its butt at 0), and
+    the game scales it for its far end to be at `points.muzzle`
+    (`createWeapon(design, length, shape)`). The hands go where the model is at `grip` and
+    `support` (`handPlaces`: a slice of it at each; shortcut: a magazine or a scope in a slice
+    pulls a hand toward it). Each view loads the models its holders carry once (`createWeaponShapes`, from the page's
+    store: `CreateGameParams.weaponModels`, `weaponModelsOf`) and arms them again when one is
+    in; until then, without one and when it fails to load, the drawn weapon stands in. Its
+    meshes share the shape's geometry with their own copies of its materials (to fade and
+    flash); a cut piece keeps the shape's own, opaque (`Armament.surfaces`). The look's `bulk`
+    then only sizes the flash. Done when it held: Meshy's Iron reaper, an 11 MB GLB, came in as
+    `iron-reaper` with one command (0.35 MB, laid the right way round), was picked in the Fit
+    tab's Carries and fitted by its points, drawn in the player's and the runners' hands in a
+    game, its muzzle where the rules fire from (`hold.test.ts`, to the millimetre), and cut
+    with a runner by the laser, its pieces textured (`enemies.test.ts`, and in a browser).
   - **The models hold it with their arms bent to it** (`createArmament`). The clips know
     nothing of a weapon, so each frame, after the animator, the three bones of each arm are
     turned again (`findArms` finds them by name at load: `…RightArm`, `…RightForeArm`,
@@ -957,27 +1018,37 @@ enemy|player|prop`, `scripts/add-asset.mts`; a prop: see Props). It reads the do
     tests check the same through `CharacterView.muzzle()` and `EnemyView.muzzle(id)`. Keep
     that true: a weapon that looks right and shoots from somewhere else is the bug this
     design is there to prevent.
-  - Nothing of it is in the editor: holds and designs are content, `WEAPON` a constant. They
-    are fitted in the workbench's Fit tab, with sliders from `HOLD_FIELDS` and `WEAPON_FIELDS`
-    (`lib/weapon.ts`): the definitions' schemas (`holdSchema`, `weaponSchema`) are built from
-    the same rows, so a slider and a file cannot disagree.
+  - **Fitted in the workbench, tuned in the editor**: holds, looks and points are content,
+    `WEAPON` a constant. They are fitted in the workbench's Fit tab, with sliders from
+    `HOLD_FIELDS` and `WEAPON_FIELDS` (`lib/weapon.ts`): the definitions' schemas
+    (`holdSchema`, `weaponLookSchema`, `weaponPointsSchema`) are built from the same rows, so
+    a slider and a file cannot disagree. What its shots do (`speed`, `damage`) is the
+    editor's Weapons section (`TUNING_FIELDS.weapons`).
+  - **Done when it held**: the runner's `"weapon": "light-rifle"` changed to `"rifle"` in
+    its file, and nothing else, gave it the soldier's rifle in its hands, its points and muzzle,
+    and its fat red bolts at the rifle's speed and damage (a test, and a page in a browser).
+    Moving the weapons out of the characters' files changed no fight: `weapons.test.ts` holds
+    every character's weapon to what its definition had (`AS_THEY_WERE`), and replays a fight
+    on the yard with the arms as they were and as they are, step for step.
 - **Content** (`content/`, `lib/content.ts`, `infra/content.ts`, `infra/content.schema.ts`): what
-  the game is made of, as JSON files: a type of enemy a file in `content/enemies/`, a level a
-  file in `content/levels/`, a prop a file in `content/props/`, and `player.json`,
-  `drones.json`, `sounds.json`. A definition holds everything that makes the
-  thing itself: its label, its `model` folder, its tuning defaults, its hold and weapon, the
-  look of its shots, its stand-in's colours, its sounds, and `notes` (the reasoning a comment
-  would carry). Five rules:
+  the game is made of, as JSON files: a type of enemy a file in `content/enemies/`, a weapon a
+  file in `content/weapons/`, a level a file in `content/levels/`, a prop a file in
+  `content/props/`, and `player.json`, `drones.json`, `sounds.json`. A definition holds
+  everything that makes the thing itself: its label, its `model` folder, its tuning defaults,
+  its hold and the weapon it carries (by id), the look of its shots, its stand-in's colours,
+  its sounds, and `notes` (the reasoning a comment would carry). Five rules:
   - **A definition is data.** No functions, no three.js types; a colour is a `#rrggbb` string.
     Behaviour stays code in `lib/`, with tests; a definition only gives it numbers.
   - **`lib/` names no content.** The rules get what they need as arguments (`EnemyWorld.roster`,
     `muzzleFor(feet, target, hold)`, `HearParams.sounds`); the views get the definitions
-    (`createEnemyView(scene, { definitions, models })`, `createShotView(scene, def.bolt)`,
-    `createCharacterView(model, player)`, `createSoundPlayer(target, { sounds, library })`).
+    (`createEnemyView(scene, { definitions, weapons, models })`,
+    `createShotView(scene, weapon.shot)`, `createCharacterView(model, { hold, design, clips })`,
+    `createSoundPlayer(target, { sounds, library })`).
   - **Kinds are code, instances are data.** The code knows what an enemy, a named sound, a
     weapon is; the files say which there are. A new way of fighting is still code.
   - **One check, three users.** The schemas (`readContent`: every file parses, ids and orders
-    unique, sorted by `order`, a level or a prop named for its id) and `contentProblems` (every
+    unique, sorted by `order`, a level, a prop or a weapon named for its id, every character
+    carrying a weapon there is) and `contentProblems` (every
     sound named is a recording, chase speed under the player's, holds over a barricade and at
     the eye, grip before support, the laser's hum under an enemy's shot, a level names only
     types and props there are, decor under a barricade) are what the tests, the import script
@@ -1065,14 +1136,18 @@ enemy|player|prop`, `scripts/add-asset.mts`; a prop: see Props). It reads the do
   `tuning.enemies.<type>`, all with the same rows (`TUNING_FIELDS.enemies`): how often it
   spawns, `share`, its aim ahead of a moving player, `aimLead`, and its model's look:
   `height`, `runFrom`, strides, `turn`. The schema builds each type's from those rows, so a new
-  type needs nothing here. **Their defaults are content**: each definition's `tuning`
-  (`player.json`, `drones.json`, `enemies/*.json`), gathered into `DEFAULT_TUNING` by
+  type needs nothing here. The weapons' `WeaponTunings` likewise: one `WeaponTuning` per
+  weapon, at `tuning.weapons.<id>` (`TUNING_FIELDS.weapons`: its shots' `speed` and
+  `damage`). **Their defaults are content**: each definition's `tuning`
+  (`player.json`, `drones.json`, `enemies/*.json`, `weapons/*.json`), gathered into `DEFAULT_TUNING` by
   `infra/content.ts` (`defaultTuning`). Those values live **only** there, not in
   `DRONE`/`ENEMY`, which keep what stays fixed. The step functions read them from what they
   are given (`stepDrones(drones, { …, tuning })`, `EnemyWorld.roster`), so a change applies on
   the next step. Saved before there were types
   (one type's settings right in `enemies`), they are read as the first type's
-  (`parseSavedTuning`).
+  (`parseSavedTuning`); saved before weapons were content (a type's `boltSpeed` and
+  `boltDamage`), they are read as the weapon that type carries, setting by setting, and a
+  weapon's own saved setting wins.
   - **To make a value tunable**: move it into the tuning interface and every definition's
     `tuning` (the schema refuses one without it), read it from
     the tuning where it is used, and add a row to `TUNING_FIELDS` (label, hint, min, max, step,
@@ -1145,6 +1220,11 @@ enemy|player|prop`, `scripts/add-asset.mts`; a prop: see Props). It reads the do
     `SOUND_FILES`, with a play button to hear it and a volume once one is given), then the
     behaviour sounds as cards (sound, When, an Every range slider with two thumbs, Volume,
     Remove), added with "Add a sound" up to the limit (`useFieldArray`).
+  - **One Weapons section for every weapon** (`WeaponsSection`), after the enemies, as theirs:
+    a "Weapon" picker, a line saying who carries it ("Carried by you and Runner."), and its
+    sliders (`TUNING_FIELDS.weapons`: how fast its shots fly, what they take off the player).
+    Its reset puts back the picked weapon; the header's, every weapon. A weapon tuned is a
+    `weapons/<id>.json` changed, in Export and Save to project.
   - **The Character and Enemies sections show their model** (`ModelNote` → `ModelPreview`,
     when there is a `player/model.glb` / `enemy-type-<n>/model.glb`; the note under it says
     where the model is and where its animations go):
@@ -1216,18 +1296,27 @@ false`). **Save to project only under `pnpm dev`**, as in the editor.
   game draws it (`createFitPreview`: `loadModel`, `fitModel` with the definition's clips,
   `closeHands`, `createAnimator`, `createArmament`, moved by `stepPlayer` on an open floor drawn
   under it), standing, walking, running, backing up, jumping or going down; the weapon lowered,
-  ready or aimed at a target to drag (`DragControls`). Its form is react-hook-form over
-  `fitSchemaFor(kind, clips)`, sliders (`SettingSlider`) from the game's own rows
+  ready or aimed at a target to drag (`DragControls`), **the weapon's three points marked** on
+  it (`Armament.points()`, in `POINT_MARKS`' colours, seen through the hands, with a legend:
+  grip, support, muzzle). Its form is react-hook-form over
+  `fitSchemaFor(kind, { clips, weapons })`, sliders (`SettingSlider`) from the game's own rows
   (`fitFields`: the look from `TUNING_FIELDS`, `HOLD_FIELDS`, `WEAPON_FIELDS`), and a picker per
   slot of `CLIP_FILES` from the model's clips (a slot with a file in `animations/` says the file
-  wins). An enemy has no hold height (it is its eye, `contentProblems` says so) and walks back
+  wins). **Its Weapon group is the weapon the character carries**: a "Carries" picker (the
+  definition's one line, `weapon`), and that weapon's bulk and three points, which go into the
+  weapon's own definition (`fitWeapon`, `withWeapon`); picking another brings its numbers in
+  at once (`weaponChoiceOf`, one `setValue`), and a weapon others carry says so ("Carried by
+  Soldier and Runner: a change here changes it for each."). An enemy has no hold height (it is
+  its eye, `contentProblems` says so) and walks back
   at its walk's stride. Every valid change becomes the definition (`fitDefinition`: what the
   form does not hold is kept) and is shown at once; `contentProblems` and `clipProblems` over
   the workbench's definitions are listed above the form. A test holds what the form gives to
-  the definitions' own schemas, at both ends of every row. Each slider resets itself; **Reset
+  the definitions' own schemas (the weapon's too), at both ends of every row. Each slider resets
+  itself (a weapon's to the project's of that weapon); **Reset
   all**, beside the character picker (which stays in view while the sliders scroll), puts the
-  whole character back as the project's files have it (`sameData`: disabled while nothing
-  differs), by giving the workbench the project's definition and starting the form again.
+  whole character back as the project's files have it, and the weapons it carries and carried
+  (`sameData`: disabled while nothing differs), by giving the workbench the project's
+  definitions and starting the form again.
 - **Level** (`LevelTab`, `LevelMap`, `lib/levelEditor.ts`, `infra/level.schema.ts`): a level
   of the workbench's definitions from above, as an SVG (`LevelMap`, `role="application"`):
   drag a block to move it, its side handles to resize it, the spawn to move it, all snapped to
@@ -1335,9 +1424,12 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   their tuning as an argument with no default, so a test cannot fall back on the shipped one
   unseen. Change a fixture only to change what a test exercises, never to follow the game.
 - **Nor the shipped content.** Rule and view tests take `TEST_ROSTER` (the two types as the rules
-  see them), `everyKind(tuning)` (every type tuned alike), `TEST_CONTENT` (definitions, with
-  `TEST_BRUTE`, a third type made only of fixture data, to show a new type needs no table),
-  `TEST_HOLD`, `TEST_PLAYER_HOLD`, `TEST_SOUNDS`, `TEST_WIELDERS`, `TEST_LEVEL` (a small
+  see them), `everyKind(tuning)` (every type tuned alike, and armed alike: the first kind's
+  weapon unless given one), `TEST_CONTENT` (definitions, with
+  `TEST_BRUTE`, a third type made only of fixture data, to show a new type needs no table, and
+  carrying `TEST_CANNON`, a weapon made only of fixture data), the weapons `TEST_RIFLE`,
+  `TEST_LIGHT_RIFLE` and `TEST_GUN`, `TEST_HOLD`, `TEST_PLAYER_HOLD`, `TEST_SOUNDS`,
+  `TEST_WIELDERS` (each character's `carriedBy`: hold and design), `TEST_LEVEL` (a small
   level that passes every check, to break one at a time) and `TEST_PROP`. Tests of the editor, the
   schema and saved settings read the shipped definitions (`CONTENT`) and `DEFAULT_TUNING`, ids
   and labels included, rather than repeat them; they still pass with a third file in
@@ -1347,8 +1439,8 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   reads the files on disk and fails on any budget gone over; `pnpm assets` prints the same
   report with every file's cost. A file over budget is shrunk (`pnpm characters`), or the budget
   is changed on purpose, in that file. A model may be 3.5 MB (the largest, shrunk and
-  quantized, is 2.88 MB); a prop 0.5 MB, 5,000 triangles and a 1,024 px texture; `assets/` is
-  about 8 MB of 12.
+  quantized, is 2.88 MB); a prop or a weapon 0.5 MB, 5,000 triangles and a 1,024 px texture;
+  `assets/` is about 8.7 MB of 12.
 
 ## Skills
 

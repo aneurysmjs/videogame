@@ -9,6 +9,7 @@ import type {
   PlayerDefinition,
   PropDefinition,
   SoundsDefinition,
+  WeaponDefinition,
 } from '@/modules/game/lib/content';
 import {
   ANIMATION_PARTS,
@@ -26,7 +27,14 @@ import {
 import { type PropFit, PROP_FITS } from '@/modules/game/lib/propFit';
 import { LOOP_NAMES, type LoopName, SOUND_NAMES, type SoundName } from '@/modules/game/lib/sound';
 import { type TuningField, TUNING_FIELDS } from '@/modules/game/lib/tuning';
-import { type Hold, HOLD_FIELDS, WEAPON_FIELDS } from '@/modules/game/lib/weapon';
+import {
+  BULK_FIELDS,
+  HOLD_FIELDS,
+  type HoldPlace,
+  POINT_FIELDS,
+  type WeaponLook,
+  type WeaponPoints,
+} from '@/modules/game/lib/weapon';
 
 /**
  * What valid content is (`lib/content.ts`): a schema per kind of definition, built where it can be
@@ -98,14 +106,20 @@ const colourSchema = z.string().regex(/^#[0-9a-f]{6}$/i, 'A colour is #rrggbb.')
 const sizeSchema = z.number().min(0).max(5);
 
 /** Where a weapon is held: the workbench's rows (`HOLD_FIELDS`), so its sliders and this agree. */
-export const holdSchema = strictGroupSchema(HOLD_FIELDS) satisfies z.ZodType<Hold>;
+export const holdSchema = strictGroupSchema(HOLD_FIELDS) satisfies z.ZodType<HoldPlace>;
 
-/** A weapon's look: its colours, and the rows the workbench fits (`WEAPON_FIELDS`). */
-const weaponSchema = z.strictObject({
+/** A weapon's look: its colours, and how thick it is (the row the workbench fits). */
+export const weaponLookSchema = z.strictObject({
   body: colourSchema,
   accent: colourSchema,
-  ...strictGroupSchema(WEAPON_FIELDS).shape,
-});
+  ...strictGroupSchema(BULK_FIELDS).shape,
+}) satisfies z.ZodType<WeaponLook>;
+
+/** A weapon's three points: the workbench's rows (`POINT_FIELDS`). */
+export const weaponPointsSchema = strictGroupSchema(POINT_FIELDS) satisfies z.ZodType<WeaponPoints>;
+
+/** What a weapon's shots do: the editor's rows (`TUNING_FIELDS.weapons`). */
+export const weaponTuningSchema = groupSchema(TUNING_FIELDS.weapons);
 
 const shotSchema = z.strictObject({
   color: colourSchema,
@@ -133,8 +147,7 @@ export const enemyDefinitionSchema = z.strictObject({
   clips: clipMapSchema.optional(),
   tuning: enemyTuningSchema,
   hold: holdSchema,
-  weapon: weaponSchema,
-  bolt: shotSchema,
+  weapon: nameSchema,
   standIn: z.strictObject({ body: colourSchema, head: colourSchema }),
   sounds: enemyTypeSoundsSchema,
 }) satisfies z.ZodType<EnemyDefinition>;
@@ -145,8 +158,7 @@ export const playerDefinitionSchema = z.strictObject({
   clips: clipMapSchema.optional(),
   tuning: groupSchema(TUNING_FIELDS.character),
   hold: holdSchema,
-  weapon: weaponSchema,
-  shot: shotSchema,
+  weapon: nameSchema,
 }) satisfies z.ZodType<PlayerDefinition>;
 
 export const dronesDefinitionSchema = z.strictObject({
@@ -183,6 +195,18 @@ export const soundsDefinitionSchema = z.strictObject({
 export const FILE_ID = /^[a-z0-9][a-z0-9-]*$/;
 
 const fileIdSchema = z.string().regex(FILE_ID, 'Lowercase letters, digits and dashes only.');
+
+/** A weapon: its file is named for its id, as a prop's or a level's is. */
+export const weaponDefinitionSchema = z.strictObject({
+  id: fileIdSchema,
+  label: z.string().min(1).max(40),
+  notes: z.string(),
+  look: weaponLookSchema,
+  model: fileIdSchema.optional(),
+  points: weaponPointsSchema,
+  shot: shotSchema,
+  tuning: weaponTuningSchema,
+}) satisfies z.ZodType<WeaponDefinition>;
 
 export const propDefinitionSchema = z.strictObject({
   id: fileIdSchema,
@@ -254,6 +278,8 @@ export interface ContentFiles {
   player: unknown;
   drones: unknown;
   sounds: unknown;
+  /** Every file in `content/weapons/`: path → its JSON. */
+  weapons: Record<string, unknown>;
   /** Every file in `content/props/`: path → its JSON. */
   props: Record<string, unknown>;
   /** Every file in `content/levels/`: path → its JSON. */
@@ -316,22 +342,47 @@ function readNamed<T extends Named>({ schema, files, what }: ReadNamedParams<T>)
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
+interface CarriesKnownParams {
+  /** The file the definition is in, for the message. */
+  path: string;
+  /** The weapon it names. */
+  weapon: string;
+  weapons: readonly WeaponDefinition[];
+}
+
+/** Throws, naming the file, when the weapon a character names is not one of `weapons`. */
+function carriesKnown({ path, weapon, weapons }: CarriesKnownParams): void {
+  if (!weapons.some(({ id }) => id === weapon)) {
+    throw new Error(
+      `${path} carries the weapon "${weapon}", which is not in content/weapons/ (there are ${weapons.map(({ id }) => id).join(', ') || 'none'}).`,
+    );
+  }
+}
+
 /**
  * The content in `files`, checked: every file parses, and the types of enemy have one id and one
- * place each (`order`), sorted by it; props and levels are each in a file named for its id, and
- * sorted by it. Throws on the first file that is wrong, saying which and why.
+ * place each (`order`), sorted by it; weapons, props and levels are each in a file named for its
+ * id, and sorted by it; every weapon a character carries is one of them. Throws on the first
+ * file that is wrong, saying which and why.
  */
 export function readContent({
   enemies,
   player,
   drones,
   sounds,
+  weapons,
   props,
   levels,
 }: ContentFiles): Content {
-  const types = Object.entries(enemies)
-    .map(([path, data]) => parseFile({ schema: enemyDefinitionSchema, path, data }))
-    .sort((a, b) => a.order - b.order);
+  const armoury = readNamed({ schema: weaponDefinitionSchema, files: weapons, what: 'weapon' });
+  const read = Object.entries(enemies).map(([path, data]) => ({
+    path,
+    definition: parseFile({ schema: enemyDefinitionSchema, path, data }),
+  }));
+  for (const { path, definition } of read) {
+    carriesKnown({ path, weapon: definition.weapon, weapons: armoury });
+  }
+  const types = read.map(({ definition }) => definition).sort((a, b) => a.order - b.order);
 
   const id = repeated(types.map((type) => type.id));
   if (id !== undefined) {
@@ -343,9 +394,13 @@ export function readContent({
     throw new Error(`Two types of enemy have the order ${order}: each needs its own place.`);
   }
 
+  const her = parseFile({ schema: playerDefinitionSchema, path: 'player.json', data: player });
+  carriesKnown({ path: 'player.json', weapon: her.weapon, weapons: armoury });
+
   return {
     enemies: types,
-    player: parseFile({ schema: playerDefinitionSchema, path: 'player.json', data: player }),
+    player: her,
+    weapons: armoury,
     drones: parseFile({ schema: dronesDefinitionSchema, path: 'drones.json', data: drones }),
     sounds: parseFile({ schema: soundsDefinitionSchema, path: 'sounds.json', data: sounds }),
     props: readNamed({ schema: propDefinitionSchema, files: props, what: 'prop' }),

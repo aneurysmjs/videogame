@@ -94,7 +94,9 @@ function megabytes(bytes: number): string {
  *
  * A prop is drawn still, at rest, as many times as blocks name it (`engine/props.ts`): it needs
  * no skin, arms or clips, and its mesh may be open (the laser does not cut props). A rig or a
- * clip in it is only a note: the game draws it as it stands.
+ * clip in it is only a note: the game draws it as it stands. A weapon is checked as a prop, with
+ * its own budgets, and an open mesh is a warning: the laser cuts it, and leaves a cut through an
+ * open part open.
  */
 export function checkModel(
   model: ModelInspection,
@@ -113,8 +115,8 @@ export function checkModel(
     }
   }
 
-  if (kind === 'prop') {
-    return [...problems, ...propProblems(model, budgets)].sort(byLevel);
+  if (kind === 'prop' || kind === 'weapon') {
+    return [...problems, ...stillProblems(model, { kind, budgets })].sort(byLevel);
   }
 
   const [roots = []] = model.skinRoots;
@@ -204,12 +206,20 @@ function byLevel(a: AssetProblem, b: AssetProblem): number {
 }
 
 /** What is wrong with a prop, past what any model is checked for (its extensions). */
-function propProblems(model: ModelInspection, budgets: Budgets): AssetProblem[] {
+interface StillProblemsParams {
+  kind: 'prop' | 'weapon';
+  budgets: Budgets;
+}
+
+function stillProblems(
+  model: ModelInspection,
+  { kind, budgets }: StillProblemsParams,
+): AssetProblem[] {
   const problems: AssetProblem[] = [];
   const budget = {
-    bytes: budgets.bytes.prop,
-    triangles: budgets.triangles.prop,
-    side: budgets.textureSide.prop,
+    bytes: budgets.bytes[kind],
+    triangles: budgets.triangles[kind],
+    side: budgets.textureSide[kind],
   };
 
   if (model.bytes > budget.bytes) {
@@ -243,10 +253,16 @@ function propProblems(model: ModelInspection, budgets: Budgets): AssetProblem[] 
       message: `${megabytes(model.unusedBytes)} of data that nothing in it uses (shrinking drops it).`,
     });
   }
+  if (kind === 'weapon' && model.openEdges > 0) {
+    problems.push({
+      level: 'warning',
+      message: `Its mesh is open (${model.openEdges} edges with no triangle on one side): the laser cuts it, and leaves a cut through there open.`,
+    });
+  }
   if (model.skinRoots.length > 0 || model.clips.length > 0) {
     problems.push({
       level: 'note',
-      message: 'It is rigged or has clips: a prop is drawn still, as it stands at rest.',
+      message: `It is rigged or has clips: a ${kind} is drawn still, as it stands at rest.`,
     });
   }
 

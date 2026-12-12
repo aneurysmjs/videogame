@@ -43,6 +43,9 @@ export function assetKind(path: string): AssetKind | null {
   if (/^props\/[^/]+\.glb$/.test(path)) {
     return 'prop';
   }
+  if (/^weapons\/[^/]+\.glb$/.test(path)) {
+    return 'weapon';
+  }
   if (/^sounds\/[^/]+\.(wav|mp3|ogg)$/.test(path)) {
     return 'sound';
   }
@@ -257,8 +260,8 @@ export interface Provenance {
   licence: string | null;
 }
 
-/** The folders under `assets/` whose models have entries: the characters' and the props'. */
-const MODEL_FOLDERS = ['characters', 'props'];
+/** The folders under `assets/` whose models have entries: the characters', props' and weapons'. */
+const MODEL_FOLDERS = ['characters', 'props', 'weapons'];
 
 /** Every model file under `dir` (`assets/`), by its path under it: what has an entry. */
 export function modelFiles(dir: string = ASSETS_DIR): string[] {
@@ -382,7 +385,13 @@ export async function manifestOfFiles(
 
   for (const path of modelFiles(dir)) {
     const kind = given[path]?.kind ?? before[path]?.kind ?? assetKind(path);
-    if (kind !== 'player' && kind !== 'enemy' && kind !== 'prop' && kind !== 'clip') {
+    if (
+      kind !== 'player' &&
+      kind !== 'enemy' &&
+      kind !== 'prop' &&
+      kind !== 'weapon' &&
+      kind !== 'clip'
+    ) {
       continue;
     }
     manifest[path] = await manifestEntryOf({

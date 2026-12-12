@@ -3,7 +3,7 @@ import type { ModelInspection } from '@/modules/game/lib/assetChecks';
 
 /**
  * `assets/manifest.json`'s shape: one entry per model file (each character's `model.glb`, each
- * clip in a file of its own, each prop in `props/`), by its path under `assets/`. `pnpm asset:add` and `pnpm characters`
+ * clip in a file of its own, each prop in `props/`, each weapon in `weapons/`), by its path under `assets/`. `pnpm asset:add` and `pnpm characters`
  * write it (`refreshManifest`, `infra/assetFacts.ts`); the game reads it (`assetManifest.ts`).
  * Imports only zod, so a Node script can check against it.
  */
@@ -29,7 +29,7 @@ export const modelInspectionSchema = z.strictObject({
 
 export const manifestEntrySchema = z.strictObject({
   /** What it is, and so which budgets it comes under. */
-  kind: z.enum(['player', 'enemy', 'prop', 'clip']),
+  kind: z.enum(['player', 'enemy', 'prop', 'weapon', 'clip']),
   /** Its size, in bytes: what the loading bar counts. */
   bytes: z.int().nonnegative(),
   triangles: z.int().nonnegative(),

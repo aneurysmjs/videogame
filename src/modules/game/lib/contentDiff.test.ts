@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultTuning } from '@/modules/game/lib/content';
 import { contentChanges, tunedContent } from '@/modules/game/lib/contentDiff';
-import { TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
+import { TEST_CANNON, TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
 import type { Tuning } from '@/modules/game/lib/tuning';
 
 const TUNING = defaultTuning(TEST_CONTENT);
@@ -37,7 +37,7 @@ describe('contentChanges', () => {
   it('gives the one definition a setting changed, as it now is', () => {
     const tuning: Tuning = {
       ...TUNING,
-      enemies: { ...TUNING.enemies, [THIRD.id]: { ...TUNING.enemies[THIRD.id], boltSpeed: 12 } },
+      enemies: { ...TUNING.enemies, [THIRD.id]: { ...TUNING.enemies[THIRD.id], sightRange: 12 } },
     };
     const changes = contentChanges(TEST_CONTENT, tunedContent(TEST_CONTENT, tuning));
 
@@ -46,17 +46,34 @@ describe('contentChanges', () => {
     ]);
   });
 
-  it('gives the player, the drones and the enemies, in the editor’s order', () => {
+  it('gives a weapon whose shots were tuned, in its own file, its carriers untouched', () => {
+    const tuning: Tuning = {
+      ...TUNING,
+      weapons: { ...TUNING.weapons, [TEST_CANNON.id]: { ...TEST_CANNON.tuning, speed: 30 } },
+    };
+    const changes = contentChanges(TEST_CONTENT, tunedContent(TEST_CONTENT, tuning));
+
+    expect(changes).toEqual([
+      {
+        kind: 'weapons',
+        id: TEST_CANNON.id,
+        definition: { ...TEST_CANNON, tuning: { ...TEST_CANNON.tuning, speed: 30 } },
+      },
+    ]);
+  });
+
+  it('gives the player, the drones, the enemies and the weapons, in the editor’s order', () => {
     const tuning: Tuning = {
       ...TUNING,
       character: { ...TUNING.character, speed: 9 },
       drones: { ...TUNING.drones, count: 1 },
       enemies: { ...TUNING.enemies, [FIRST.id]: { ...TUNING.enemies[FIRST.id], share: 0 } },
+      weapons: { ...TUNING.weapons, [TEST_CANNON.id]: { ...TEST_CANNON.tuning, damage: 0 } },
     };
 
     expect(
       contentChanges(TEST_CONTENT, tunedContent(TEST_CONTENT, tuning)).map(({ kind }) => kind),
-    ).toEqual(['player', 'drones', 'enemies']);
+    ).toEqual(['player', 'drones', 'enemies', 'weapons']);
   });
 
   it('takes a slider’s arithmetic noise for no change', () => {

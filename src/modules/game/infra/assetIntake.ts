@@ -2,10 +2,16 @@ import {
   enemyDefinitionSchema,
   playerDefinitionSchema,
   propDefinitionSchema,
+  weaponDefinitionSchema,
 } from '@/modules/game/infra/content.schema';
 import type { ModelKind } from '@/modules/game/lib/budgets';
 import type { ClipMap } from '@/modules/game/lib/character';
-import type { EnemyDefinition, PlayerDefinition, PropDefinition } from '@/modules/game/lib/content';
+import type {
+  EnemyDefinition,
+  PlayerDefinition,
+  PropDefinition,
+  WeaponDefinition,
+} from '@/modules/game/lib/content';
 import type { PropFit } from '@/modules/game/lib/propFit';
 import { stableJson } from '@/modules/game/lib/stableJson';
 
@@ -23,11 +29,14 @@ export const ENEMIES_FOLDER = 'enemies';
 /** Where the props are, under `content/` (and their models, under `assets/`). */
 export const PROPS_FOLDER = 'props';
 
+/** Where the weapons are, under `content/` (and their models, under `assets/`). */
+export const WEAPONS_FOLDER = 'weapons';
+
 /** A model's folder in `assets/characters/`, and a new type's file name: what may be a path. */
 export const ASSET_ID = /^[a-z0-9][a-z0-9-]*$/;
 
 export interface IntakeDefinitionsParams {
-  /** The model's folder in `assets/characters/`, or a prop's name in `assets/props/`. */
+  /** The model's folder in `assets/characters/`, or its name in `assets/props/` or `weapons/`. */
   id: string;
   kind: ModelKind;
   /** Which of its clips plays what (a prop plays none). */
@@ -55,6 +64,9 @@ function labelOf(id: string): string {
  * The definitions to write for model `id`, each checked by its schema:
  * - a prop's: a new prop in `props/<id>.json`, fitted as `fit` says (`stretch` unless told); a
  *   prop already there takes the new `fit`, if one is given;
+ * - a weapon's: the weapon `weapons/<id>.json` takes it as its `model`; with none, a new weapon
+ *   there, the first weapon's definition (by id) with its own id, name and model, to fit in the
+ *   workbench and tune in the editor;
  * - a player's: `player.json` takes the model and its clips;
  * - an enemy's: every type whose `model` is `id` takes its clips; with none, a new type in
  *   `enemies/<id>.json`, the first type's definition with its own id, name, place, model and
@@ -94,6 +106,30 @@ export function intakeDefinitions({
           },
     );
     return write(path, next, current ?? undefined);
+  }
+
+  if (kind === 'weapon') {
+    const path = `${WEAPONS_FOLDER}/${id}.json`;
+    if (files[path] !== undefined) {
+      const current = JSON.parse(files[path]) as WeaponDefinition;
+      // In the schema's order, as the files are: its model after its look.
+      return write(path, weaponDefinitionSchema.parse({ ...current, model: id }), undefined);
+    }
+    const [first] = Object.entries(files)
+      .filter(([each]) => each.startsWith(`${WEAPONS_FOLDER}/`))
+      .map(([, each]) => JSON.parse(each) as WeaponDefinition)
+      .sort((a, b) => a.id.localeCompare(b.id));
+    if (!first) {
+      throw new Error(`There is no weapon in content/${WEAPONS_FOLDER}/ to start a new one from.`);
+    }
+    const definition = weaponDefinitionSchema.parse({
+      ...first,
+      id,
+      label: labelOf(id),
+      notes: `Brought in by pnpm asset:add, with ${first.label}'s numbers to start from: fit its points in the workbench, tune its shots in the editor, and say here what it is.`,
+      model: id,
+    });
+    return write(path, definition, undefined);
   }
 
   if (kind === 'player') {

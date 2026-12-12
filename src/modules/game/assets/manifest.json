@@ -309,5 +309,27 @@
       "clips": [],
       "unusedBytes": 0
     }
+  },
+  "weapons/iron-reaper.glb": {
+    "kind": "weapon",
+    "bytes": 352544,
+    "triangles": 2214,
+    "textureSide": 1024,
+    "clips": [],
+    "source": "Meshy.ai",
+    "licence": null,
+    "inspection": {
+      "bytes": 352544,
+      "triangles": 2214,
+      "vertices": 4306,
+      "openEdges": 15,
+      "quantized": false,
+      "textureSides": [1024, 1024, 1024],
+      "extensions": ["EXT_texture_webp", "KHR_mesh_quantization"],
+      "skinRoots": [],
+      "bones": [],
+      "clips": [],
+      "unusedBytes": 0
+    }
   }
 }

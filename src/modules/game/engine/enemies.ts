@@ -11,9 +11,16 @@ import {
 import type { Sliceable, SolidPart } from '@/modules/game/engine/fragments';
 import { type Armament, closeHands, createArmament } from '@/modules/game/engine/hold';
 import { createPosedMesh, type PosedMesh } from '@/modules/game/engine/pose';
+import { createWeaponShapes } from '@/modules/game/engine/weapon';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { EnemyModels } from '@/modules/game/infra/characterModels';
-import type { EnemyDefinition } from '@/modules/game/lib/content';
+import type { WeaponModels } from '@/modules/game/infra/propModels';
+import {
+  type CarriedWeapon,
+  carriedBy,
+  type EnemyDefinition,
+  type WeaponDefinition,
+} from '@/modules/game/lib/content';
 import {
   chestOf,
   ENEMY,
@@ -158,10 +165,14 @@ interface DrawParams {
 }
 
 export interface CreateEnemyViewParams {
-  /** Every type of enemy that can be drawn: its stand-in's colours, its weapon. */
+  /** Every type of enemy that can be drawn: its stand-in's colours, the weapon it carries. */
   definitions: readonly EnemyDefinition[];
+  /** The weapons they carry (`content/weapons/`): how each is drawn. */
+  weapons: readonly WeaponDefinition[];
   /** Each type's model, by its id: none, and it is drawn as its stand-in. */
   models?: Partial<EnemyModels>;
+  /** Each weapon's model, by the weapon's id (`weaponModelsOf`): none, and it is drawn from its look. */
+  weaponModels?: WeaponModels;
   /** Where the models' files come from (held until `dispose()`). */
   store: AssetStore;
 }
@@ -177,9 +188,13 @@ export interface CreateEnemyViewParams {
  */
 export function createEnemyView(
   scene: THREE.Scene,
-  { definitions, models = {}, store }: CreateEnemyViewParams,
+  { definitions, weapons, models = {}, weaponModels = {}, store }: CreateEnemyViewParams,
 ): EnemyView {
   const byId = new Map(definitions.map((definition) => [definition.id, definition]));
+  /** Each type's weapon, as it carries it. */
+  const carried = new Map(
+    definitions.map((definition) => [definition.id, carriedBy(definition, weapons)]),
+  );
   /** The definition of `type`. An enemy of a type nobody defined is a bug, and says so. */
   const defOf = (type: EnemyType): EnemyDefinition => {
     const definition = byId.get(type);
@@ -219,15 +234,15 @@ export function createEnemyView(
 
   /** What the pieces of a cut-up weapon are drawn with, by type: its body, and what glows on it. */
   const weaponWrecks = Object.fromEntries(
-    definitions.map(({ id, weapon }) => [
+    [...carried].map(([id, { design }]) => [
       id,
       {
         body: new THREE.MeshStandardMaterial({
-          color: weapon.body,
+          color: design.body,
           roughness: 0.45,
           metalness: 0.55,
         }),
-        glow: new THREE.MeshBasicMaterial({ color: weapon.accent }),
+        glow: new THREE.MeshBasicMaterial({ color: design.accent }),
       },
     ]),
   ) as Record<EnemyType, { body: THREE.MeshStandardMaterial; glow: THREE.MeshBasicMaterial }>;
@@ -240,12 +255,29 @@ export function createEnemyView(
   /** How to let go of each loaded model's files in the store. */
   const releases: (() => void)[] = [];
 
-  /** Load `type`'s model, the first time it is wanted. */
+  /** The url of the model of the weapon `type` carries; `null`: drawn from its look. */
+  function weaponUrlOf(type: EnemyType): string | null {
+    return weaponModels[carried.get(type)?.weapon.id ?? ''] ?? null;
+  }
+  // Every enemy carrying a weapon whose model is in is drawn again, with it in its hands.
+  const shapes = createWeaponShapes({
+    store,
+    onLoad(url) {
+      for (const [id, mesh] of meshes) {
+        if (weaponUrlOf(mesh.type) === url) {
+          remove(id);
+        }
+      }
+    },
+  });
+
+  /** Load `type`'s model and its weapon's, the first time it is wanted. */
   function load(type: EnemyType) {
     if (asked.has(type) || disposed) {
       return;
     }
     asked.add(type);
+    shapes.want(weaponUrlOf(type));
     const model = models[type] ?? null;
     if (model === null) {
       return;
@@ -294,8 +326,17 @@ export function createEnemyView(
    * shadow and is cut with the rest of it.
    */
   function arm(type: EnemyType, { root, body = null, model = null }: ArmParams): Armed {
-    const { hold, weapon } = defOf(type);
-    const armament = createArmament({ root, hold, design: weapon, body, arms: model?.arms });
+    defOf(type);
+    // Every type defined is carried: `defOf` threw for one that isn't.
+    const { hold, design } = carried.get(type) as CarriedWeapon;
+    const armament = createArmament({
+      root,
+      hold,
+      design,
+      shape: shapes.shapeOf(weaponUrlOf(type)),
+      body,
+      arms: model?.arms,
+    });
     const solid = (material: THREE.Material | THREE.Material[]) =>
       material instanceof THREE.MeshStandardMaterial;
 
@@ -309,7 +350,9 @@ export function createEnemyView(
       casters: armament.meshes,
       parts: armament.meshes.map((mesh) => ({
         mesh,
-        surface: solid(mesh.material) ? weaponWrecks[type].body : weaponWrecks[type].glow,
+        surface:
+          armament.surfaces.get(mesh) ??
+          (solid(mesh.material) ? weaponWrecks[type].body : weaponWrecks[type].glow),
       })),
     };
   }
@@ -674,6 +717,7 @@ export function createEnemyView(
       for (const id of meshes.keys()) {
         remove(id);
       }
+      shapes.dispose();
 
       for (const model of loaded.values()) {
         disposeObject(model.fitted.scene);

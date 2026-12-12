@@ -9,7 +9,7 @@ import {
 
 /** Every shipped content file, its address and its text as it is on disk. */
 const FILES = [
-  ...['enemies', 'levels'].flatMap((kind) =>
+  ...['enemies', 'levels', 'weapons'].flatMap((kind) =>
     readdirSync(`${CONTENT_DIR}/${kind}`)
       .filter((file) => file.endsWith('.json'))
       .map((file) => ({ kind, name: file.replace(/\.json$/, '') })),
@@ -42,7 +42,7 @@ describe('contentWrite', () => {
 
   it('changes one line for one value changed', () => {
     const body = JSON.parse(SOLDIER.text);
-    body.tuning.boltSpeed += 1;
+    body.tuning.sightRange += 1;
     const written = contentWrite({ address: SOLDIER.address, body, current: SOLDIER.text });
 
     if (!written.ok) {
@@ -51,7 +51,7 @@ describe('contentWrite', () => {
     const before = SOLDIER.text.split('\n');
     const changed = written.text.split('\n').filter((line, at) => line !== before[at]);
 
-    expect(changed).toEqual([`    "boltSpeed": ${body.tuning.boltSpeed},`]);
+    expect(changed).toEqual([`    "sightRange": ${body.tuning.sightRange},`]);
   });
 
   it('keeps the file’s order whatever order the keys were sent in', () => {
@@ -63,7 +63,7 @@ describe('contentWrite', () => {
   });
 
   it('refuses a body the schema refuses, saying what is wrong', () => {
-    const body = { ...JSON.parse(SOLDIER.text), tuning: { boltSpeed: 'fast' } };
+    const body = { ...JSON.parse(SOLDIER.text), tuning: { sightRange: 'far' } };
     const written = contentWrite({ address: SOLDIER.address, body, current: SOLDIER.text });
 
     expect(written).toMatchObject({ ok: false, status: 400 });
@@ -132,7 +132,7 @@ describe('contentWrites', () => {
 
   it('writes every file sent, once each is valid', () => {
     const soldier = JSON.parse(SOLDIER.text);
-    soldier.tuning.boltSpeed += 1;
+    soldier.tuning.sightRange += 1;
     const written = contentWrites({
       body: [
         { address: SOLDIER.address, definition: soldier },

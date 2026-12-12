@@ -2,7 +2,7 @@ import type { Target } from '@/modules/game/lib/enemies';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 import { rayEntersBox } from '@/modules/game/lib/ray';
 import { add, unit } from '@/modules/game/lib/vec3';
-import { aimWeapon, type Hold, muzzleOf } from '@/modules/game/lib/weapon';
+import { aimWeapon, type Hold, muzzleOf, type WeaponTuning } from '@/modules/game/lib/weapon';
 
 /**
  * Shooting as plain data plus pure functions: aiming, firing, projectiles flying and hitting.
@@ -51,12 +51,15 @@ export interface Shot {
   target: Vec3;
 }
 
+/**
+ * The player's shooting: how often she fires and how far her shots go are hers; how fast they fly
+ * is her weapon's (`WeaponTuning.speed`), whichever she carries.
+ */
 export const SHOOTING = {
-  projectileSpeed: 60,
   /** Seconds between shots while the button is held: about 8 per second. */
   fireInterval: 0.12,
-  /** A projectile that hits nothing is gone after this long (90 units: past the map's edge). */
-  projectileLifetime: 1.5,
+  /** How far one of her shots that hits nothing flies before it is gone: past the map's edge. */
+  reach: 90,
   impactLifetime: 0.3,
   /** How far away the aim can find a target when the cursor points at open sky. */
   maxRange: 120,
@@ -206,7 +209,8 @@ export interface StepFlightParams {
   level: Colliders;
   dt: number;
   targets?: readonly Target[];
-  lifetime?: number;
+  /** Seconds a projectile that hits nothing flies before it is gone. */
+  lifetime: number;
 }
 
 /** A flight after a step, and the ids of the targets hit in it. */
@@ -222,7 +226,7 @@ export interface FlightStep<S extends Flight> {
  */
 export function stepFlight<S extends Flight>(
   state: S,
-  { level, dt, targets = [], lifetime = SHOOTING.projectileLifetime }: StepFlightParams,
+  { level, dt, targets = [], lifetime }: StepFlightParams,
 ): FlightStep<S> {
   let nextId = state.nextId;
   const impacts: Impact[] = state.impacts
@@ -292,7 +296,14 @@ export interface StepShootingParams {
   shot: Shot | null;
   level: Colliders;
   dt: number;
+  /** What her weapon's shots do: how fast they fly. */
+  weapon: WeaponTuning;
   targets?: readonly Target[];
+}
+
+/** Seconds one of the player's shots flies before it is gone: `SHOOTING.reach` at its speed. */
+export function shotLifetime(weapon: WeaponTuning): number {
+  return SHOOTING.reach / weapon.speed;
 }
 
 /** The shooting after a step: the shot's direction if it fired, and the ids of the targets hit. */
@@ -302,22 +313,23 @@ export interface ShootingStep extends FlightStep<ShootingState> {
 
 /**
  * One fixed step of shooting: what is in flight moves (`stepFlight`), then the weapon fires if the
- * trigger asks and it is ready. Holding the button fires every `fireInterval`; a click is never
- * lost, even one shorter than a step or one made while cooling down. Returns the shot's direction
- * when it fired, so the engine can turn the character to face it, and the ids of the targets hit.
+ * trigger asks and it is ready, its shot at the `weapon`'s speed. Holding the button fires every
+ * `fireInterval`; a click is never lost, even one shorter than a step or one made while cooling
+ * down. Returns the shot's direction when it fired, so the engine can turn the character to face
+ * it, and the ids of the targets hit.
  */
 export function stepShooting(
   state: ShootingState,
-  { trigger, shot, level, dt, targets = [] }: StepShootingParams,
+  { trigger, shot, level, dt, weapon, targets = [] }: StepShootingParams,
 ): ShootingStep {
-  const flown = stepFlight(state, { level, dt, targets });
+  const flown = stepFlight(state, { level, dt, targets, lifetime: shotLifetime(weapon) });
   let next = flown.state;
   let cooldown = Math.max(0, state.cooldown - dt);
   let pending = state.pending || trigger.pressed;
   let fired: Vec3 | null = null;
 
   if ((trigger.held || pending) && cooldown === 0 && shot) {
-    const launched = launch(next, shot, SHOOTING.projectileSpeed);
+    const launched = launch(next, shot, weapon.speed);
 
     if (launched.direction) {
       next = launched.state;

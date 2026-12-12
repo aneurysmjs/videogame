@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { PropShape } from '@/modules/game/engine/props';
 import { createMuzzleFlash, createWeapon, type WeaponView } from '@/modules/game/engine/weapon';
 import { type ArmBone, bendArm, isArmBone } from '@/modules/game/lib/arm';
 import type { Vec3 } from '@/modules/game/lib/level';
@@ -9,6 +10,7 @@ import {
   type Stance,
   WEAPON,
   type WeaponDesign,
+  type WeaponPoints,
   type WeaponPose,
 } from '@/modules/game/lib/weapon';
 
@@ -446,6 +448,8 @@ export interface Armament {
   /** What the weapon is drawn with, to fade with its holder, and what of it casts a shadow. */
   materials: THREE.Material[];
   meshes: THREE.Mesh[];
+  /** What a cut piece of each mesh keeps as its surface, where the weapon has one (a model's). */
+  surfaces: Map<THREE.Mesh, THREE.Material>;
   /**
    * Once a frame, after the holder has been placed and its clips have played: carry the weapon
    * as `stance` says, or aim it at `target` (a point in the scene; `null` aims level ahead).
@@ -456,6 +460,11 @@ export interface Armament {
   fire(): void;
   /** Where the muzzle is drawn, in the scene. */
   muzzle(): Vec3;
+  /**
+   * Where the weapon's three points are drawn, in the scene: the middle of its grip (the right
+   * hand's), of its handguard (the left's), and its muzzle.
+   */
+  points(): Record<keyof WeaponPoints, Vec3>;
   dispose(): void;
 }
 
@@ -465,6 +474,8 @@ export interface CreateArmamentParams {
   hold: Hold;
   /** What it looks like. */
   design: WeaponDesign;
+  /** Its model, once loaded (`createWeaponShapes`); none: drawn from `design`. */
+  shape?: PropShape | null;
   body?: THREE.Object3D | null;
   arms?: Arms | null;
   swings?: boolean;
@@ -482,13 +493,14 @@ export function createArmament({
   root,
   hold,
   design,
+  shape = null,
   body = null,
   arms = null,
   swings = false,
 }: CreateArmamentParams): Armament {
   const right = body && arms ? bonesOf(body, arms.right) : null;
   const left = body && arms ? bonesOf(body, arms.left) : null;
-  const weapon = createWeapon(design, hold.length);
+  const weapon = createWeapon(design, hold.length, shape);
   const flash = createMuzzleFlash(design.accent, 0.16 * design.bulk);
   const poser = createPoser(root);
 
@@ -539,6 +551,7 @@ export function createArmament({
   return {
     materials: weapon.materials,
     meshes: weapon.meshes,
+    surfaces: weapon.surfaces,
 
     sync({ stance, target, alive, frameTime }) {
       poser.begin();
@@ -597,6 +610,17 @@ export function createArmament({
       root.updateMatrixWorld(true);
 
       return plain(weapon.group.localToWorld(muzzle.set(0, 0, hold.length)));
+    },
+
+    points() {
+      root.updateMatrixWorld(true);
+      const at = (point: Vec3) => plain(weapon.group.localToWorld(vector(point)));
+
+      return {
+        grip: at(weapon.grip),
+        support: at(weapon.support),
+        muzzle: at({ x: 0, y: 0, z: hold.length }),
+      };
     },
 
     dispose() {

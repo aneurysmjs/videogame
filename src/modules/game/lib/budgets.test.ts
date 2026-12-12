@@ -4,9 +4,9 @@ import { type AssetFacts, type Budgets, MB, overBudget } from '@/modules/game/li
 /** Budgets of the test's own, so changing the shipped ones changes nothing here. */
 const LIMITS: Budgets = {
   content: 10 * MB,
-  bytes: { player: 4 * MB, enemy: 3 * MB, prop: 0.5 * MB },
-  triangles: { player: 20_000, enemy: 10_000, prop: 4000 },
-  textureSide: { player: 2048, enemy: 1024, prop: 1024 },
+  bytes: { player: 4 * MB, enemy: 3 * MB, prop: 0.5 * MB, weapon: 0.5 * MB },
+  triangles: { player: 20_000, enemy: 10_000, prop: 4000, weapon: 4000 },
+  textureSide: { player: 2048, enemy: 1024, prop: 1024, weapon: 1024 },
 };
 
 function asset(facts: Partial<AssetFacts> & Pick<AssetFacts, 'path' | 'kind'>): AssetFacts {

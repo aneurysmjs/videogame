@@ -14,20 +14,22 @@ import {
 type TuningPanelProps = {
   control: Control<Tuning>;
 } & (
-  | { group: Exclude<TuningGroup, 'enemies'>; type?: never }
+  | { group: Exclude<TuningGroup, 'enemies' | 'weapons'>; type?: never }
   /** The enemies' group holds every type's settings: these are `type`'s. */
   | { group: 'enemies'; type: EnemyType }
+  /** The weapons' group holds every weapon's settings: these are `type`'s (a weapon's id). */
+  | { group: 'weapons'; type: string }
 );
 
 /**
- * The sliders for one group of settings (the character, the drones, one type of enemy), each
- * with its own reset.
+ * The sliders for one group of settings (the character, the drones, one type of enemy, one
+ * weapon), each with its own reset.
  */
 export const TuningPanel: FC<TuningPanelProps> = ({ group, type, control }) => {
   const path = type === undefined ? group : `${group}.${type}`;
   const defaults = (type === undefined
     ? DEFAULT_TUNING[group]
-    : DEFAULT_TUNING.enemies[type]) as unknown as Record<string, number>;
+    : DEFAULT_TUNING[group][type]) as unknown as Record<string, number>;
 
   return (
     <FieldGroup className="gap-5">

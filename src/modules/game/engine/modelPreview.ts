@@ -12,6 +12,7 @@ import {
   loadModel,
 } from '@/modules/game/engine/character';
 import { type Armament, closeHands, createArmament } from '@/modules/game/engine/hold';
+import { createWeaponShapes } from '@/modules/game/engine/weapon';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { CharacterModel } from '@/modules/game/infra/characterModels';
 import type { ClipMap } from '@/modules/game/lib/character';
@@ -24,7 +25,13 @@ import {
   type PlayerState,
   stepPlayer,
 } from '@/modules/game/lib/physics';
-import type { Hold, Stance, WeaponDesign } from '@/modules/game/lib/weapon';
+import {
+  type Hold,
+  POINT_MARKS,
+  type Stance,
+  type WeaponDesign,
+  type WeaponPoints,
+} from '@/modules/game/lib/weapon';
 
 /** Seconds one animation takes to blend into the next. */
 const BLEND = 0.25;
@@ -302,6 +309,8 @@ export interface FitLook extends GaitTuning {
 export interface PreviewFit {
   hold: Hold;
   design: WeaponDesign;
+  /** Its weapon's model's url; none: drawn from `design`. */
+  weaponModel?: string | null;
   /** Which of the model's clips plays what (the definition's `clips`); none: guessed. */
   clips?: ClipMap;
   look: FitLook;
@@ -401,6 +410,27 @@ export function createFitPreview(
   );
   scene.add(aimLine);
 
+  // The weapon's three points, marked in their colours: seen through the hands and the body.
+  const markGeometry = new THREE.SphereGeometry(0.018, 16, 12);
+  const markOf = (point: keyof WeaponPoints) => {
+    const mark = new THREE.Mesh(
+      markGeometry,
+      new THREE.MeshBasicMaterial({
+        color: POINT_MARKS[point],
+        depthTest: false,
+        transparent: true,
+      }),
+    );
+    mark.renderOrder = 10;
+    scene.add(mark);
+    return mark;
+  };
+  const marks: Record<keyof WeaponPoints, THREE.Mesh> = {
+    grip: markOf('grip'),
+    support: markOf('support'),
+    muzzle: markOf('muzzle'),
+  };
+
   // The target is dragged; the camera turns on a drag anywhere else.
   const drag = new DragControls([target], camera, renderer.domElement);
   let overTarget = false;
@@ -444,10 +474,21 @@ export function createFitPreview(
       root,
       hold: fit.hold,
       design: fit.design,
+      shape: shapes.shapeOf(fit.weaponModel ?? null),
       body: fitted?.body,
       arms: fitted?.arms,
     });
   }
+  // Its weapon's model, once in, is put in its hands (if it is still the one it carries).
+  const shapes = createWeaponShapes({
+    store,
+    onLoad(url) {
+      if (url === fit.weaponModel) {
+        arm();
+      }
+    },
+  });
+  shapes.want(fit.weaponModel ?? null);
 
   function unload() {
     if (fitted) {
@@ -548,6 +589,10 @@ export function createFitPreview(
       frameTime: ticked.elapsed,
     });
 
+    for (const [point, at] of Object.entries(armament.points())) {
+      marks[point as keyof WeaponPoints].position.set(at.x, at.y, at.z);
+    }
+
     target.visible = aiming;
     aimLine.visible = aiming;
     if (aiming) {
@@ -563,8 +608,10 @@ export function createFitPreview(
     setFit(next) {
       const reclip = JSON.stringify(next.clips ?? null) !== JSON.stringify(fit.clips ?? null);
       const rearm =
-        JSON.stringify([next.hold, next.design]) !== JSON.stringify([fit.hold, fit.design]);
+        JSON.stringify([next.hold, next.design, next.weaponModel]) !==
+        JSON.stringify([fit.hold, fit.design, fit.weaponModel]);
       fit = next;
+      shapes.want(fit.weaponModel ?? null);
 
       if (reclip) {
         load();
@@ -590,6 +637,7 @@ export function createFitPreview(
       disposed = true;
       drag.dispose();
       armament.dispose();
+      shapes.dispose();
       unload();
       // Lines, which the stage's sweep of meshes leaves.
       for (const line of [floor, aimLine]) {

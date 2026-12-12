@@ -4,19 +4,31 @@ import { CLIP_FILES } from '@/modules/game/lib/character';
 import { WEAPON_FIELDS } from '@/modules/game/lib/weapon';
 import { type FitKind, fitFields, type FitValues } from '@/modules/workbench/lib/fit';
 
+/** What the Fit tab's form is checked against, besides the kind of character. */
+export interface FitChoices {
+  /** Its model's clips. */
+  clips: readonly string[];
+  /** The ids of the weapons it may carry. */
+  weapons: readonly string[];
+}
+
 /**
- * What the Fit tab's form may hold for a kind of character whose model has `clips`: each look,
- * hold and weapon number within its row (the same rows the definitions' schemas are built from),
- * and for each slot, one of the model's clips or none (`''`). What it makes of a definition
- * (`fitDefinition`) is then checked by that definition's own schema, which a test holds to.
+ * What the Fit tab's form may hold for a kind of character: each look, hold and weapon number
+ * within its row (the same rows the definitions' schemas are built from), one of the `weapons`
+ * there are, and for each slot, one of its model's `clips` or none (`''`). What it makes of a
+ * character's definition (`fitDefinition`) and of its weapon's (`fitWeapon`) is then checked by
+ * those definitions' own schemas, which a test holds to.
  */
-export function fitSchemaFor(kind: FitKind, clips: readonly string[]) {
+export function fitSchemaFor(kind: FitKind, { clips, weapons }: FitChoices) {
   const clip = z.enum(['', ...clips]);
 
   return z.strictObject({
     look: strictGroupSchema(fitFields(kind).look),
     hold: holdSchema,
-    weapon: strictGroupSchema(WEAPON_FIELDS),
+    weapon: z.strictObject({
+      id: z.enum(weapons as [string, ...string[]]),
+      ...strictGroupSchema(WEAPON_FIELDS).shape,
+    }),
     clips: z.strictObject(Object.fromEntries(CLIP_FILES.map((slot) => [slot, clip]))),
   }) satisfies z.ZodType<FitValues>;
 }

@@ -13,44 +13,104 @@ import { add, lerp, sub, unit, ZERO } from '@/modules/game/lib/vec3';
  * its right, so high above its feet, so far in front.
  */
 
-/** How a character holds its weapon, in metres. */
-export interface Hold {
+/**
+ * Where on its holder a character holds the end of its weapon, in metres: its definition's
+ * `hold`. Which weapon, and so how long it is to the muzzle, is the weapon's (`WeaponPoints`).
+ */
+export interface HoldPlace {
   /** The end it is held by, and turns about: to the holder's right of its middle. */
   side: number;
   /** Above its feet. */
   height: number;
   /** In front of its middle. */
   forward: number;
+}
+
+/**
+ * How a character holds the weapon it carries, in metres, as the rules and the views take it:
+ * where its held end is (`HoldPlace`, the character's) and how far from there its muzzle is (the
+ * weapon's `points.muzzle`). Made by `weaponHold`.
+ */
+export interface Hold extends HoldPlace {
   /** From there to the muzzle. */
   length: number;
 }
 
 /**
- * How one character's weapon looks, and where on it the hands go: data, from its definition
- * (`content/`), drawn by `engine/weapon.ts`.
+ * How a weapon looks when it is drawn from primitives (`engine/weapon.ts`): data, from its
+ * definition (`content/weapons/`).
  */
-export interface WeaponDesign {
+export interface WeaponLook {
   /** Its body, and the strip that glows on it: the colour of its shots. */
   body: string;
   accent: string;
   /** How thick it is: 1 is slim. */
   bulk: number;
+}
+
+/**
+ * The three places on a weapon its holder needs, in metres from its held end along it: where
+ * the right hand grips it, where the left hand steadies it, and the muzzle, where every shot
+ * leaves.
+ */
+export interface WeaponPoints {
+  grip: number;
+  support: number;
+  muzzle: number;
+}
+
+/** How one weapon is drawn: its look, and where on it the hands go (`designOf`). */
+export interface WeaponDesign extends WeaponLook {
   /** Where the right hand grips it and the left hand steadies it: metres from the held end. */
   grip: number;
   support: number;
 }
 
-/** What of a weapon's look the workbench fits to its holder's hands: its size and where they go. */
-export type WeaponFit = Pick<WeaponDesign, 'bulk' | 'grip' | 'support'>;
+/** What of a weapon the workbench fits to its holder's hands: its size and its three points. */
+export interface WeaponFit extends WeaponPoints {
+  bulk: number;
+}
 
 /**
- * What a hold may be, one row a number: the workbench's sliders are drawn from it and the content
- * schema (`infra/content.schema.ts`) is built from it, so the two can't disagree. Each label and
- * hint is a key of the locale files (`src/locales/`), shown by `SettingSlider`. An enemy's
- * `height` is not its to change: it is at its eye, where the rules look for its line of fire
- * (`contentProblems`).
+ * What a weapon's shots do, whoever fires them: how fast they fly, and the health one takes off
+ * the player. The player's own shots each take one hit off an enemy, whatever the weapon (an
+ * enemy's health is counted in hits), so a weapon's damage counts in an enemy's hands. The
+ * editor changes these (`Tuning.weapons`); their defaults are each definition's `tuning`.
  */
-export const HOLD_FIELDS: Fields<Hold> = [
+export interface WeaponTuning {
+  /** Metres a second. An enemy's slow enough to sidestep; the player's tracers far faster. */
+  speed: number;
+  /** Health one shot takes off the player (out of 100). */
+  damage: number;
+}
+
+/** Each weapon's tuning, by its id: what the editor changes (`Tuning.weapons`). */
+export type WeaponTunings = Record<string, WeaponTuning>;
+
+/** How a holder holds a weapon with these `points` at `place`: the place, and its muzzle. */
+export function weaponHold(place: HoldPlace, points: WeaponPoints): Hold {
+  return { side: place.side, height: place.height, forward: place.forward, length: points.muzzle };
+}
+
+/** A weapon's look, with where the hands go on it: what `engine/weapon.ts` draws. */
+export function designOf(look: WeaponLook, points: WeaponPoints): WeaponDesign {
+  return {
+    body: look.body,
+    accent: look.accent,
+    bulk: look.bulk,
+    grip: points.grip,
+    support: points.support,
+  };
+}
+
+/**
+ * Where a weapon may be held, one row a number: the workbench's sliders are drawn from it and the
+ * content schema (`infra/content.schema.ts`) is built from it, so the two can't disagree. Each
+ * label and hint is a key of the locale files (`src/locales/`), shown by `SettingSlider`. An
+ * enemy's `height` is not its to change: it is at its eye, where the rules look for its line of
+ * fire (`contentProblems`).
+ */
+export const HOLD_FIELDS: Fields<HoldPlace> = [
   {
     key: 'side',
     label: 'weapon.hold.side.label',
@@ -78,19 +138,10 @@ export const HOLD_FIELDS: Fields<Hold> = [
     step: 0.01,
     unit: 'm',
   },
-  {
-    key: 'length',
-    label: 'weapon.hold.length.label',
-    hint: 'weapon.hold.length.hint',
-    min: 0.2,
-    max: 1.2,
-    step: 0.01,
-    unit: 'm',
-  },
 ];
 
-/** What a weapon's look may be, as `HOLD_FIELDS` is for the hold. Its colours are not fitted. */
-export const WEAPON_FIELDS: Fields<WeaponFit> = [
+/** How thick a weapon is drawn: the one number of its look that is fitted (not its colours). */
+export const BULK_FIELDS: Fields<Pick<WeaponLook, 'bulk'>> = [
   {
     key: 'bulk',
     label: 'weapon.design.bulk.label',
@@ -100,6 +151,10 @@ export const WEAPON_FIELDS: Fields<WeaponFit> = [
     step: 0.05,
     unit: '×',
   },
+];
+
+/** A weapon's three points, as `HOLD_FIELDS` is for the hold. */
+export const POINT_FIELDS: Fields<WeaponPoints> = [
   {
     key: 'grip',
     label: 'weapon.design.grip.label',
@@ -118,7 +173,26 @@ export const WEAPON_FIELDS: Fields<WeaponFit> = [
     step: 0.01,
     unit: 'm',
   },
+  {
+    key: 'muzzle',
+    label: 'weapon.design.muzzle.label',
+    hint: 'weapon.design.muzzle.hint',
+    min: 0.2,
+    max: 1.2,
+    step: 0.01,
+    unit: 'm',
+  },
 ];
+
+/** Everything of a weapon the workbench fits: its bulk, then its three points. */
+export const WEAPON_FIELDS: Fields<WeaponFit> = [...BULK_FIELDS, ...POINT_FIELDS];
+
+/** The colour each of a weapon's points is marked in where they are shown (the Fit tab). */
+export const POINT_MARKS: Record<keyof WeaponPoints, string> = {
+  grip: '#2f9bff',
+  support: '#2fd67a',
+  muzzle: '#ffb020',
+};
 
 /** A weapon as it is held: where its held end is, and which way it points (length 1). */
 export interface WeaponPose {

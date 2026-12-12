@@ -29,14 +29,20 @@ export interface PropUser {
   label: string;
 }
 
+/** A weapon, by its definition's label: drawn with a file in `assets/weapons/`. */
+export interface WeaponUser {
+  kind: 'weapon';
+  label: string;
+}
+
 /** Who is drawn with a model's file. */
-export type AssetUser = PlayerUser | EnemyUser | PropUser;
+export type AssetUser = PlayerUser | EnemyUser | PropUser | WeaponUser;
 
 /** One character file, as the Assets tab lists it. */
 export interface AssetRow {
   /** Under `assets/`: `characters/player/model.glb`. */
   path: string;
-  /** Its character's folder in `assets/characters/` (`player`), or a prop's name (`wall`). */
+  /** Its character's folder in `assets/characters/` (`player`), or a prop's or weapon's name (`wall`). */
   folder: string;
   /** How it is named in the list: the folder, and the clip's file for a clip of its own. */
   name: string;
@@ -59,11 +65,14 @@ interface ModelUser {
   clips?: ClipMap;
 }
 
-/** The folder of a character file (`characters/<folder>/…`), or a prop's name (`props/<name>.glb`). */
+/**
+ * The folder of a character file (`characters/<folder>/…`), or a prop's or weapon's name
+ * (`props/<name>.glb`, `weapons/<name>.glb`).
+ */
 function folderOf(path: string): string {
-  const prop = /^props\/([^/]+)\.glb$/.exec(path)?.[1];
+  const still = /^(?:props|weapons)\/([^/]+)\.glb$/.exec(path)?.[1];
 
-  return prop ?? path.split('/')[1] ?? path;
+  return still ?? path.split('/')[1] ?? path;
 }
 
 /** How a file is named in the list: `player`, or `player: death` for one of its clip files. */
@@ -90,6 +99,9 @@ export function assetRows(manifest: Manifest, { content, budgets }: AssetRowsPar
       user: { kind: 'prop', label },
       model,
     })),
+    ...content.weapons.flatMap(({ label, model }): ModelUser[] =>
+      model === undefined ? [] : [{ user: { kind: 'weapon', label }, model }],
+    ),
   ];
 
   return Object.keys(manifest)

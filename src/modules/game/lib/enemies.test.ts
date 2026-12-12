@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { carriedBy } from '@/modules/game/lib/content';
 import {
   boltLifetime,
   chestOf,
@@ -30,7 +31,10 @@ import {
 import {
   everyKind,
   TEST_BRUTE,
+  TEST_CANNON,
+  TEST_CONTENT,
   TEST_HOLD,
+  TEST_RIFLE,
   TEST_ROSTER,
   TEST_TUNING,
 } from '@/modules/game/lib/fixtures';
@@ -192,7 +196,7 @@ function skirmish({
     for (const shot of result.shots) {
       launched.set(bolts.nextId, fired.length);
       fired.push({ shot, player: position, velocity: moving });
-      bolts = launch(bolts, shot, kindOf(where.roster, shot.type).tuning.boltSpeed).state;
+      bolts = launch(bolts, shot, kindOf(where.roster, shot.type).weapon.speed).state;
       moving = turn(moving);
     }
 
@@ -203,14 +207,14 @@ function skirmish({
       level: where.level,
       dt: DT,
       targets: [{ id: 0, ...playerBox(position) }],
-      lifetime: boltLifetime(where.roster[0].tuning),
+      lifetime: boltLifetime(where.roster[0].weapon),
     });
     bolts = flown.state;
     if (flown.hits.length > 0) {
       // Whichever bolts are gone without having grown old are the ones that landed.
       for (const bolt of before) {
         const gone = !bolts.projectiles.some((other) => other.id === bolt.id);
-        if (gone && bolt.age + DT < boltLifetime(where.roster[0].tuning) && bolt.position.y > 0.2) {
+        if (gone && bolt.age + DT < boltLifetime(where.roster[0].weapon) && bolt.position.y > 0.2) {
           hits.push(launched.get(bolt.id) ?? -1);
         }
       }
@@ -1577,7 +1581,7 @@ describe('aiming', () => {
         origin: shot.origin,
         target: chest,
         velocity,
-        speed: quick.roster[0].tuning.boltSpeed,
+        speed: quick.roster[0].weapon.speed,
       });
       const share = quick.roster[0].tuning.aimLead * (ENEMY.zeroIn[k] ?? 1);
 
@@ -1642,7 +1646,7 @@ describe('aiming', () => {
       origin: shot.origin,
       target: chestOf(player),
       velocity,
-      speed: walled.roster[0].tuning.boltSpeed,
+      speed: walled.roster[0].weapon.speed,
       lead: walled.roster[0].tuning.aimLead * ENEMY.zeroIn[0],
     });
 
@@ -1874,8 +1878,8 @@ describe('tuning', () => {
   });
 
   it('lets a bolt fly as far whatever its speed', () => {
-    const slow = boltLifetime(tuned({ boltSpeed: 5 })) * 5;
-    const fast = boltLifetime(tuned({ boltSpeed: 50 })) * 50;
+    const slow = boltLifetime({ ...TEST_RIFLE.tuning, speed: 5 }) * 5;
+    const fast = boltLifetime({ ...TEST_RIFLE.tuning, speed: 50 }) * 50;
 
     expect(slow).toBeCloseTo(fast);
     expect(slow).toBeGreaterThan(40);
@@ -2071,7 +2075,12 @@ describe('types of enemy', () => {
 
   it('fights as a type the code has never heard of, given only its definition', () => {
     // A third type, made of nothing but fixture data, and the only one that spawns.
-    const brute = { id: TEST_BRUTE.id, tuning: TEST_BRUTE.tuning, hold: TEST_BRUTE.hold };
+    const brute = {
+      id: TEST_BRUTE.id,
+      tuning: TEST_BRUTE.tuning,
+      hold: carriedBy(TEST_BRUTE, TEST_CONTENT.weapons).hold,
+      weapon: TEST_CANNON.tuning,
+    };
     const roster = [...shared(0, 0), brute];
     const where = tunedAs(roster);
     const [enemy] = createEnemies(where);

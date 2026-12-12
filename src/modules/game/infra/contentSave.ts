@@ -18,7 +18,8 @@ export function changeAddress(change: ContentChange): ContentAddress {
     case 'enemies':
       return { kind: 'enemies', name: ENEMY_FILES[change.id] ?? change.id };
     case 'levels':
-      return { kind: 'levels', name: change.id };
+    case 'weapons':
+      return { kind: change.kind, name: change.id };
     default:
       return { kind: change.kind, name: null };
   }

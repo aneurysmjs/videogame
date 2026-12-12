@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
 import { type Armament, closeHands, createArmament, findArms } from '@/modules/game/engine/hold';
+import { type PropShape, propShape } from '@/modules/game/engine/props';
+import { shippedTestWeapon } from '@/modules/game/infra/testModel';
 import { TEST_WIELDERS } from '@/modules/game/lib/fixtures';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { holdWeapon, muzzleOf, type Stance } from '@/modules/game/lib/weapon';
@@ -112,16 +115,23 @@ function handSkin(body: THREE.Object3D, name: string): THREE.BufferGeometry {
   return found as unknown as THREE.BufferGeometry;
 }
 
+interface ArmedParams {
+  model?: boolean;
+  swings?: boolean;
+  /** The weapon's model; none: drawn from its look. */
+  shape?: PropShape | null;
+}
+
 /** A holder under a root of its own, armed, with the arms found in it. */
-function armed(wielder: Wielder, { model = true, swings = false } = {}) {
+function armed(wielder: Wielder, { model = true, swings = false, shape = null }: ArmedParams = {}) {
   const root = new THREE.Group();
   const body = model ? tModel() : null;
   const arms = body && findArms(body);
   if (body) {
     root.add(body);
   }
-  const { hold, weapon } = TEST_WIELDERS[wielder];
-  const armament = createArmament({ root, hold, design: weapon, body, arms, swings });
+  const { hold, design } = TEST_WIELDERS[wielder];
+  const armament = createArmament({ root, hold, design, shape, body, arms, swings });
   /** How the bones lie before anything holds them: what a clip would put back every frame. */
   const rest = new Map<THREE.Bone, THREE.Quaternion>();
   body?.traverse((object) => {
@@ -281,13 +291,35 @@ describe('createArmament', () => {
     }
   });
 
+  it("has a weapon model's far end where the rules have the muzzle, to the millimetre", async () => {
+    const gltf = await new GLTFLoader().parseAsync((await shippedTestWeapon()).slice().buffer, '');
+    const shape = propShape(gltf.scene) as PropShape;
+
+    for (const [, target] of TARGETS) {
+      for (const holder of [
+        armed('player', { swings: true, shape }),
+        armed('enemyType1', { shape }),
+        armed('brute', { model: false, shape }),
+      ]) {
+        settle(holder, { target });
+        // The middle of the barrel's end, as the model was laid: on its axis, at its far end.
+        const [mesh] = holder.armament.meshes;
+        const end = mesh.localToWorld(new THREE.Vector3(0, 0, shape.bounds.max.z));
+
+        expect(end.distanceTo(wantedMuzzle(holder, { target }))).toBeLessThan(0.001);
+        expect(end.distanceTo(vector(holder.armament.muzzle()))).toBeLessThan(0.001);
+        holder.armament.dispose();
+      }
+    }
+  });
+
   it('has both hands on the weapon', () => {
     const holder = armed('player', { swings: true });
     const target = { x: 0, y: 1.3, z: 10 };
     settle(holder, { target });
 
     const weapon = holder.armament.meshes[0].parent!;
-    const design = TEST_WIELDERS.player.weapon;
+    const { design } = TEST_WIELDERS.player;
     const grip = weapon.localToWorld(new THREE.Vector3(0, -0.075 * design.bulk, design.grip));
     const guard = weapon.localToWorld(new THREE.Vector3(0, 0, design.support));
     const right = placeOf(bone(holder.body!, 'mixamorigRightHand'));
@@ -302,6 +334,28 @@ describe('createArmament', () => {
     // And the elbows are below the hands, not winged out above them.
     expect(placeOf(bone(holder.body!, 'mixamorigRightForeArm')).y).toBeLessThan(right.y);
     expect(placeOf(bone(holder.body!, 'mixamorigLeftForeArm')).y).toBeLessThan(left.y);
+  });
+
+  it('says where its three points are drawn: the hands on the grip and support, shots at the muzzle', () => {
+    const holder = armed('player', { swings: true });
+    const target = { x: 0, y: 1.3, z: 10 };
+    settle(holder, { target });
+    const { design, hold } = TEST_WIELDERS.player;
+    const weapon = holder.armament.meshes[0].parent!;
+    const points = holder.armament.points();
+    /** How far along the weapon a point is, from its held end. */
+    const along = (point: Vec3) => weapon.worldToLocal(vector(point)).z;
+
+    expect(vector(points.muzzle).distanceTo(vector(holder.armament.muzzle()))).toBeLessThan(1e-9);
+    expect(vector(points.muzzle).distanceTo(wantedMuzzle(holder, { target }))).toBeLessThan(0.002);
+    expect(along(points.grip)).toBeCloseTo(design.grip, 6);
+    expect(along(points.support)).toBeCloseTo(design.support, 6);
+    expect(along(points.muzzle)).toBeCloseTo(hold.length, 6);
+    // Each hand closed round its point.
+    const right = placeOf(bone(holder.body!, 'mixamorigRightHand'));
+    const left = placeOf(bone(holder.body!, 'mixamorigLeftHand'));
+    expect(right.distanceTo(vector(points.grip))).toBeLessThan(HAND * 0.6);
+    expect(left.distanceTo(vector(points.support))).toBeLessThan(HAND * 0.6);
   });
 
   it('goes where its holder goes, whichever way it faces and however tall it is drawn', () => {

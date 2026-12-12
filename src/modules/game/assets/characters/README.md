@@ -62,8 +62,8 @@ checks it against what the game needs, and works out which clip plays what. Then
   (`inspection`: bones, clips, holes, textures), so the workbench can check it again in the
   browser;
 - writes the definition: **for an enemy**, every type whose `model` is `brute` gets the clips; if
-  none, a new type, `content/enemies/brute.json`, with the first type's numbers, weapon and
-  sounds to start from (tune it in the editor, then Save to project). **For the player**,
+  none, a new type, `content/enemies/brute.json`, with the first type's numbers, hold, weapon
+  (it names the same one, from `content/weapons/`) and sounds to start from (tune it in the editor, then Save to project). **For the player**,
   `content/player.json` takes the model and its clips.
 
 The game has it at the next reload. A model already there is replaced only with `--replace`.
@@ -168,8 +168,9 @@ taken out of it and fitted to this one (see "An animation from another file").
 
 ## Holding a weapon
 
-The models come with empty hands. The game draws each character a weapon (from boxes and a
-barrel, no file) and makes the model hold it, and every shot leaves its muzzle:
+The models come with empty hands. The game draws each character the weapon its definition names
+(`"weapon": "rifle"`, a file in `content/weapons/`; drawn from boxes and a barrel, no model
+file yet) and makes the model hold it, and every shot leaves its muzzle:
 
 - **Arms**: each frame, after the animation, the game bends both arms again so the right hand is
   on the grip and the left under the handguard, whatever the clip was doing with them. It finds
@@ -183,8 +184,10 @@ barrel, no file) and makes the model hold it, and every shot leaves its muzzle:
 - **Every model needs two hands**: the game has no case for a model whose arm is its weapon.
   The type 2 model as it is now has a cannon for a right forearm, and holds its weapon with it
   until it is replaced.
-- **Where a weapon is held, and how long it is**, is the character's `hold` in its definition
-  (`content/player.json`, `content/enemies/<name>.json`).
+- **Where a weapon is held** is the character's `hold` in its definition
+  (`content/player.json`, `content/enemies/<name>.json`); **how long it is, and where the
+  hands go on it**, are the weapon's `points` (grip, support, muzzle) in its own file
+  (`content/weapons/<id>.json`), shared by everyone who carries it.
   If a new model is much broader or shorter, the weapon may sit inside its chest or off its
   shoulder: move it, in the workbench's Fit tab (below), by eye.
 - The editor's preview shows the model as it is in the file: no weapon, hands open. The
@@ -203,11 +206,13 @@ editor:
   Over it, how much of the first download all of `assets/` comes to, against its budget.
 - **Fit**: the character as the game draws it, weapon in hand, standing, walking, running,
   backing up, jumping or going down, on a floor of half-metre squares (a foot that skates shows).
-  Sliders for its height, turn and strides, its hold (side, height, forward, length) and its
-  weapon (bulk, where the grip and the support are), and a picker for which clip plays each
-  part. With the weapon aimed, drag the red ball to see the arms reach for it. An enemy holds
+  Sliders for its height, turn and strides, its hold (side, height, forward), which weapon it
+  carries and that weapon's bulk and three points (grip, support, muzzle: marked on the weapon
+  in blue, green and orange; a change to them is a change to the weapon's file, for whoever
+  carries it), and a picker for which clip plays each part. With the weapon aimed, drag the red ball to see the arms reach for it. An enemy holds
   its weapon at its eye, so its hold has no height. Each slider has its own reset, and **Reset
-  all** (at the top) puts the whole character back as the project's files have it.
+  all** (at the top) puts the whole character, and its weapon, back as the project's files
+  have them.
 - **Level**: a level from above, to draw: move and resize its blocks, add walls, pillars,
   barricades and blocks, draw patrols, give a block a prop (`assets/props/README.md`). What a
   level is held to (cover within reach everywhere, patrols clear of blocks, room between

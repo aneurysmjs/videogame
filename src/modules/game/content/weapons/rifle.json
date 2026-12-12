@@ -1,0 +1,26 @@
+{
+  "id": "rifle",
+  "label": "Rifle",
+  "notes": "The soldier's heavier rifle: bulky, its bolts fat and red, slow enough to sidestep (a third of the player's tracers) and taking 10 of her 100 health.",
+  "look": {
+    "body": "#4a4d57",
+    "accent": "#ff5a3c",
+    "bulk": 1.3
+  },
+  "points": {
+    "grip": 0.16,
+    "support": 0.36,
+    "muzzle": 0.56
+  },
+  "shot": {
+    "color": "#ff5a3c",
+    "impactColor": "#ffb199",
+    "width": 0.2,
+    "length": 0.55,
+    "impactSize": 0.35
+  },
+  "tuning": {
+    "speed": 18,
+    "damage": 10
+  }
+}

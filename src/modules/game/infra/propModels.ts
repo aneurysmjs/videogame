@@ -1,6 +1,6 @@
 import { MANIFEST } from '@/modules/game/infra/assetManifest';
 import { characterFileSize } from '@/modules/game/infra/characterModels';
-import type { PropDefinition } from '@/modules/game/lib/content';
+import type { PropDefinition, WeaponDefinition } from '@/modules/game/lib/content';
 
 /**
  * The props' models, found in `assets/props/` (`<model>.glb`, see that folder's README). Which
@@ -9,6 +9,17 @@ import type { PropDefinition } from '@/modules/game/lib/content';
  * block whose prop has no model is drawn as its box. Fetched only when a level names the prop.
  */
 const files = import.meta.glob<string>('../assets/props/*.glb', {
+  query: '?url',
+  import: 'default',
+  eager: true,
+});
+
+/**
+ * The weapons' models, found in `assets/weapons/` the same way (`<model>.glb`, see that folder's
+ * README): which file is whose is each weapon's definition (`model`). A weapon whose model is not
+ * there is drawn from its `look`. Fetched only when someone carrying it is drawn.
+ */
+const weaponFiles = import.meta.glob<string>('../assets/weapons/*.glb', {
   query: '?url',
   import: 'default',
   eager: true,
@@ -43,19 +54,37 @@ export function propModelsOf(props: readonly PropDefinition[]): PropModels {
   return Object.fromEntries(props.map(({ id, model }) => [id, findPropModel(files, model)]));
 }
 
+/** Each weapon's model's url, by the weapon's id: `null` for one drawn from its look. */
+export type WeaponModels = Record<string, string | null>;
+
+/** Each of `weapons`' models (its `model`), as shipped, by the weapon's id. */
+export function weaponModelsOf(weapons: readonly WeaponDefinition[]): WeaponModels {
+  return Object.fromEntries(
+    weapons.map(({ id, model }) => [
+      id,
+      model === undefined ? null : findPropModel(weaponFiles, model),
+    ]),
+  );
+}
+
+/** The url of the model called `name` in `assets/weapons/`, as shipped, or `null`. */
+export function weaponModelUrl(name: string): string | null {
+  return findPropModel(weaponFiles, name);
+}
+
 /** Where `files` keys are, relative to `assets/`. */
 const ASSETS_PREFIX = '../assets/';
 
-/** Each prop file's size by its url, from the manifest: what the loading bar counts. */
+/** Each prop's and weapon's file's size by its url, from the manifest: what the loading bar counts. */
 const SIZES = new Map(
-  Object.entries(files).flatMap(([path, url]) => {
+  Object.entries({ ...files, ...weaponFiles }).flatMap(([path, url]) => {
     const entry = MANIFEST[path.slice(ASSETS_PREFIX.length)];
     return entry ? [[url, entry.bytes] as const] : [];
   }),
 );
 
 /**
- * The size of the model file at `url`, a character's or a prop's, from the manifest; `undefined`
+ * The size of the model file at `url`, a character's, a prop's or a weapon's, from the manifest; `undefined`
  * for one it lacks. What the page's store (`createAssetStore`) counts its progress against.
  */
 export function modelFileSize(url: string): number | undefined {

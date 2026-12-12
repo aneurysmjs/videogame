@@ -13,9 +13,9 @@ import {
 
 const BUDGETS: Budgets = {
   content: 12 * MB,
-  bytes: { player: 3 * MB, enemy: 3 * MB, prop: 0.5 * MB },
-  triangles: { player: 20_000, enemy: 10_000, prop: 5000 },
-  textureSide: { player: 2048, enemy: 2048, prop: 1024 },
+  bytes: { player: 3 * MB, enemy: 3 * MB, prop: 0.5 * MB, weapon: 0.5 * MB },
+  triangles: { player: 20_000, enemy: 10_000, prop: 5000, weapon: 5000 },
+  textureSide: { player: 2048, enemy: 2048, prop: 1024, weapon: 1024 },
 };
 
 const ARMS = ['Arm', 'ForeArm', 'Hand'].flatMap((bone) => [
@@ -162,6 +162,39 @@ describe('assetRows', () => {
     expect(prop.problems).toEqual([
       { level: 'error', message: 'It is 1.00 MB, over the 0.50 MB budget.' },
     ]);
+  });
+
+  it('names a weapon by its file, says which weapons are drawn with it, and checks it as one', () => {
+    const reaper: ManifestEntry = {
+      ...model('enemy', []),
+      kind: 'weapon',
+      inspection: {
+        ...INSPECTION,
+        quantized: false,
+        skinRoots: [],
+        bones: [],
+        clips: [],
+        triangles: 6000,
+      },
+    };
+    const content: Content = {
+      ...CONTENT,
+      weapons: CONTENT.weapons.map((weapon, index) =>
+        index === 0 ? { ...weapon, model: 'reaper' } : weapon,
+      ),
+    };
+    const [row] = assetRows({ 'weapons/reaper.glb': reaper }, { content, budgets: BUDGETS });
+
+    expect(row).toMatchObject({
+      folder: 'reaper',
+      name: 'reaper',
+      usedBy: [{ kind: 'weapon', label: content.weapons[0].label }],
+    });
+    expect(row.problems).toContainEqual({
+      level: 'error',
+      message:
+        'It has 6000 triangles, over the 5000 budget: every copy is drawn, so remesh it lower in Meshy.',
+    });
   });
 });
 

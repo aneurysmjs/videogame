@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { createEnemyView } from '@/modules/game/engine/enemies';
-import { sliceSolid } from '@/modules/game/engine/fragments';
+import { type SolidPiece, sliceSolid } from '@/modules/game/engine/fragments';
 import { createWeapon } from '@/modules/game/engine/weapon';
-import { createAssetStore } from '@/modules/game/infra/assetStore';
+import { type AssetStore, createAssetStore } from '@/modules/game/infra/assetStore';
+import { shippedTestWeapon } from '@/modules/game/infra/testModel';
+import { carriedBy, type EnemyDefinition } from '@/modules/game/lib/content';
 import {
   chestOf,
   createEnemies,
@@ -11,14 +13,17 @@ import {
   type Enemy,
   type EnemyTunings,
 } from '@/modules/game/lib/enemies';
-import { everyKind, TEST_CONTENT, TEST_TUNING } from '@/modules/game/lib/fixtures';
+import { everyKind, TEST_CONTENT, TEST_TUNING, TEST_WIELDERS } from '@/modules/game/lib/fixtures';
 import type { Vec3 } from '@/modules/game/lib/level';
+import { add } from '@/modules/game/lib/vec3';
 import { aimWeapon, muzzleOf } from '@/modules/game/lib/weapon';
 
 const SOLDIER = TEST_TUNING.enemies.enemyType1;
 /** The types it draws: the two, and the brute, which no table in the code has heard of. */
 const DEFINITIONS = TEST_CONTENT.enemies;
 const [FIRST] = DEFINITIONS;
+/** The weapons they carry. */
+const WEAPONS = TEST_CONTENT.weapons;
 /** Every type tuned as the soldier. */
 const TUNINGS: EnemyTunings = Object.fromEntries(DEFINITIONS.map(({ id }) => [id, SOLDIER]));
 
@@ -101,7 +106,8 @@ function draw(
 
 /** How many parts a weapon is drawn with: cut with whoever carries it. */
 const WEAPON_PARTS = (() => {
-  const weapon = createWeapon(FIRST.weapon, FIRST.hold.length);
+  const { design, hold } = TEST_WIELDERS[FIRST.id];
+  const weapon = createWeapon(design, hold.length);
   weapon.dispose();
   return weapon.meshes.length;
 })();
@@ -115,6 +121,15 @@ function oneEnemy(): Enemy {
   const level = { halfExtent: 10, spawn: { x: 0, y: 0, z: 0 }, blocks: [], enemies: [{ patrol }] };
   const [enemy] = createEnemies(createEnemyWorld(level, everyKind(SOLDIER)));
   return { ...enemy, type: 'enemyType1', age: 10 };
+}
+
+const vector = ({ x, y, z }: Vec3) => new THREE.Vector3(x, y, z);
+
+/** The colours a piece of a cut is drawn in, one a part (`#rrggbb`). */
+function coloursOf(piece: SolidPiece): string[] {
+  return piece.parts.map(
+    ({ surface }) => `#${(surface as THREE.MeshStandardMaterial).color.getHexString()}`,
+  );
 }
 
 /** Meshes drawn with a texture-less copy of the box's material: the model, not a robot. */
@@ -131,7 +146,11 @@ function modelMeshes(scene: THREE.Scene): THREE.SkinnedMesh[] {
 describe('createEnemyView', () => {
   it('draws robots without a model, cut as they are', () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, { definitions: DEFINITIONS, store: createAssetStore() });
+    const view = createEnemyView(scene, {
+      definitions: DEFINITIONS,
+      weapons: WEAPONS,
+      store: createAssetStore(),
+    });
     const enemy = oneEnemy();
     draw(view, [enemy]);
 
@@ -145,10 +164,15 @@ describe('createEnemyView', () => {
 
   it('has the muzzle of the weapon it draws where the rules have its bolt leave from', () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, { definitions: DEFINITIONS, store: createAssetStore() });
+    const view = createEnemyView(scene, {
+      definitions: DEFINITIONS,
+      weapons: WEAPONS,
+      store: createAssetStore(),
+    });
     const player = { x: 11, y: 0, z: 4 };
 
-    for (const { id: type, hold } of DEFINITIONS) {
+    for (const { id: type } of DEFINITIONS) {
+      const { hold } = TEST_WIELDERS[type];
       // Winding up at a player in front of it (it walks toward +x).
       const enemy: Enemy = { ...oneEnemy(), type, mood: 'chase', windup: 0.1, lastSeen: player };
       draw(view, [enemy], { player, frames: 90 });
@@ -171,9 +195,154 @@ describe('createEnemyView', () => {
     view.dispose();
   });
 
+  it('cuts the weapon with its holder: a cut across it leaves some of it in each piece', () => {
+    const scene = new THREE.Scene();
+    const view = createEnemyView(scene, {
+      definitions: DEFINITIONS,
+      weapons: WEAPONS,
+      store: createAssetStore(),
+    });
+    const player = { x: 11, y: 0, z: 3 };
+    const enemy: Enemy = { ...oneEnemy(), mood: 'chase', windup: 0.1, lastSeen: player };
+    draw(view, [enemy], { player, frames: 90 });
+    const { hold, design } = TEST_WIELDERS[enemy.type];
+    const pose = aimWeapon({
+      feet: enemy.position,
+      facing: enemy.facing,
+      target: chestOf(player),
+      hold,
+    });
+    const solid = view.solid(enemy);
+
+    // Across the weapon at its support, wherever the cut falls on the robot holding it, however
+    // small the pieces; in the frame cuts are made in, the enemy's.
+    const toFrame = solid!.root.matrixWorld.clone().invert();
+    const point = vector(add(pose.pivot, pose.direction, design.support)).applyMatrix4(toFrame);
+    const normal = vector(pose.direction).transformDirection(toFrame);
+    const sliced = sliceSolid(solid!, { point, normal }, 0);
+
+    expect(sliced?.pieces).toHaveLength(2);
+    for (const piece of sliced?.pieces ?? []) {
+      expect(coloursOf(piece)).toContain(design.body);
+    }
+    view.dispose();
+  });
+
+  it("draws its weapon's model once it is in: in its hands, at its muzzle, cut keeping its material", async () => {
+    const bytes = await shippedTestWeapon();
+    const held: string[] = [];
+    // The page's store, with only the weapon's file in it.
+    const store = {
+      ...createAssetStore(),
+      hold: async (url: string) => {
+        held.push(url);
+        return bytes.slice().buffer;
+      },
+      release: (url: string) => {
+        held.splice(held.indexOf(url), 1);
+      },
+    } as AssetStore;
+    const scene = new THREE.Scene();
+    const { weapon } = carriedBy(FIRST, WEAPONS);
+    const view = createEnemyView(scene, {
+      definitions: DEFINITIONS,
+      weapons: WEAPONS,
+      weaponModels: { [weapon.id]: '/rifle.glb' },
+      store,
+    });
+    const player = { x: 11, y: 0, z: 3 };
+    const enemy: Enemy = { ...oneEnemy(), mood: 'chase', windup: 0.1, lastSeen: player };
+    // The model's material (a copy of it on the weapon drawn) is called as the file has it.
+    const ofModel = () =>
+      view.solid(enemy)?.parts.filter(({ surface }) => surface.name === 'Rifle') ?? [];
+    draw(view, [enemy], { player });
+    expect(ofModel()).toHaveLength(0);
+    await vi.waitFor(() => {
+      draw(view, [enemy], { player });
+      expect(ofModel().length).toBeGreaterThan(0);
+    });
+    draw(view, [enemy], { player, frames: 90 });
+    expect(held).toEqual(['/rifle.glb']);
+
+    const { hold, design } = TEST_WIELDERS[enemy.type];
+    const pose = aimWeapon({
+      feet: enemy.position,
+      facing: enemy.facing,
+      target: chestOf(player),
+      hold,
+    });
+    expect(vector(view.muzzle(enemy.id)!).distanceTo(vector(muzzleOf(pose, hold)))).toBeLessThan(
+      0.001,
+    );
+
+    // Across it at its support: the model's material on both sides of the cut.
+    const solid = view.solid(enemy)!;
+    const toFrame = solid.root.matrixWorld.clone().invert();
+    const point = vector(add(pose.pivot, pose.direction, design.support)).applyMatrix4(toFrame);
+    const normal = vector(pose.direction).transformDirection(toFrame);
+    const sliced = sliceSolid(solid, { point, normal }, 0);
+    expect(sliced?.pieces).toHaveLength(2);
+    for (const piece of sliced?.pieces ?? []) {
+      const surfaces = piece.parts.map(({ surface }) => surface);
+      expect(surfaces.some(({ name, transparent }) => name === 'Rifle' && !transparent)).toBe(true);
+    }
+
+    view.dispose();
+    expect(held).toEqual([]);
+  });
+
+  it("draws a type carrying another type's weapon with that weapon: one line of its definition", () => {
+    const [first, second] = DEFINITIONS;
+    const armed: EnemyDefinition[] = DEFINITIONS.map((each) =>
+      each.id === second.id ? { ...each, weapon: first.weapon } : each,
+    );
+    const scene = new THREE.Scene();
+    const view = createEnemyView(scene, {
+      definitions: armed,
+      weapons: WEAPONS,
+      store: createAssetStore(),
+    });
+    const player = { x: 11, y: 0, z: 3 };
+    const enemy: Enemy = {
+      ...oneEnemy(),
+      type: second.id,
+      mood: 'chase',
+      windup: 0.1,
+      lastSeen: player,
+    };
+    draw(view, [enemy], { player, frames: 90 });
+    const theirs = TEST_WIELDERS[first.id].design;
+    const { hold } = carriedBy(armed[1], WEAPONS);
+    const rules = muzzleOf(
+      aimWeapon({ feet: enemy.position, facing: enemy.facing, target: chestOf(player), hold }),
+      hold,
+    );
+    const drawn = view.muzzle(enemy.id);
+
+    // Not its own.
+    expect(theirs.body).not.toBe(TEST_WIELDERS[second.id].design.body);
+    expect(
+      view
+        .solid(enemy)
+        ?.parts.map(
+          ({ surface }) => `#${(surface as THREE.MeshStandardMaterial).color.getHexString()}`,
+        ),
+    ).toContain(theirs.body);
+    // Its muzzle where the rules have the bolts of that weapon leave from.
+    expect(hold.length).toBe(TEST_WIELDERS[first.id].hold.length);
+    expect(drawn?.x).toBeCloseTo(rules.x, 3);
+    expect(drawn?.y).toBeCloseTo(rules.y, 3);
+    expect(drawn?.z).toBeCloseTo(rules.z, 3);
+    view.dispose();
+  });
+
   it('carries its weapon lowered on patrol, readier searching, and up in a fight', () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, { definitions: DEFINITIONS, store: createAssetStore() });
+    const view = createEnemyView(scene, {
+      definitions: DEFINITIONS,
+      weapons: WEAPONS,
+      store: createAssetStore(),
+    });
     const seen = { x: 11, y: 0, z: 3 };
     const muzzleAs = (enemy: Enemy) => {
       draw(view, [enemy], { frames: 240 });
@@ -194,7 +363,11 @@ describe('createEnemyView', () => {
 
   it('flashes at the muzzle of the one that fired, and of no other', () => {
     const scene = new THREE.Scene();
-    const view = createEnemyView(scene, { definitions: DEFINITIONS, store: createAssetStore() });
+    const view = createEnemyView(scene, {
+      definitions: DEFINITIONS,
+      weapons: WEAPONS,
+      store: createAssetStore(),
+    });
     const enemies = [oneEnemy(), { ...oneEnemy(), id: 1, position: { x: 2, y: 0, z: 8 } }];
     draw(view, enemies);
     const flashes = () => {
@@ -230,6 +403,7 @@ describe('createEnemyView', () => {
     const scene = new THREE.Scene();
     const view = createEnemyView(scene, {
       definitions: DEFINITIONS,
+      weapons: WEAPONS,
       models: { enemyType1: MODEL },
       store: createAssetStore(),
     });
@@ -250,6 +424,7 @@ describe('createEnemyView', () => {
     const scene = new THREE.Scene();
     const view = createEnemyView(scene, {
       definitions: DEFINITIONS,
+      weapons: WEAPONS,
       models: { enemyType1: MODEL },
       store: createAssetStore(),
     });
@@ -279,6 +454,7 @@ describe('createEnemyView', () => {
     const scene = new THREE.Scene();
     const view = createEnemyView(scene, {
       definitions: DEFINITIONS,
+      weapons: WEAPONS,
       models: { enemyType1: MODEL },
       store: createAssetStore(),
     });
@@ -303,6 +479,7 @@ describe('createEnemyView', () => {
     const scene = new THREE.Scene();
     const view = createEnemyView(scene, {
       definitions: DEFINITIONS,
+      weapons: WEAPONS,
       models: { enemyType1: MODEL },
       store: createAssetStore(),
     });
@@ -335,6 +512,7 @@ describe('createEnemyView', () => {
     const scene = new THREE.Scene();
     const view = createEnemyView(scene, {
       definitions: DEFINITIONS,
+      weapons: WEAPONS,
       models: { enemyType1: MODEL },
       store: createAssetStore(),
     });
@@ -358,6 +536,7 @@ describe('createEnemyView', () => {
     const scene = new THREE.Scene();
     const view = createEnemyView(scene, {
       definitions: DEFINITIONS,
+      weapons: WEAPONS,
       models: { enemyType1: MODEL },
       store: createAssetStore(),
     });
@@ -387,6 +566,7 @@ describe("the enemies' models", () => {
     };
     const view = createEnemyView(new THREE.Scene(), {
       definitions: DEFINITIONS,
+      weapons: WEAPONS,
       models,
       store: createAssetStore(),
     });

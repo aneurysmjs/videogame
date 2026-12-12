@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TEST_PLAYER_HOLD } from '@/modules/game/lib/fixtures';
+import { TEST_GUN, TEST_PLAYER_HOLD } from '@/modules/game/lib/fixtures';
 import type { Level } from '@/modules/game/lib/level';
 import {
   aimPoint,
@@ -8,11 +8,14 @@ import {
   type Shot,
   SHOOTING,
   type ShootingState,
+  shotLifetime,
   stepShooting,
   type Trigger,
 } from '@/modules/game/lib/shooting';
 
 const DT = 1 / 60;
+/** The weapon she fires: how fast its shots fly. */
+const GUN = TEST_GUN.tuning;
 const RELEASED: Trigger = { held: false, pressed: false };
 const CLICK: Trigger = { held: false, pressed: true };
 const HELD: Trigger = { held: true, pressed: false };
@@ -39,7 +42,7 @@ function run(state: ShootingState, { trigger, level, steps, shot = forward }: Ru
   let next = state;
   let fired = 0;
   for (let i = 0; i < steps; i++) {
-    const result = stepShooting(next, { trigger, shot, level, dt: DT });
+    const result = stepShooting(next, { trigger, shot, level, dt: DT, weapon: GUN });
     next = result.state;
     fired += result.fired ? 1 : 0;
   }
@@ -53,11 +56,12 @@ describe('firing', () => {
       shot: forward,
       level: open,
       dt: DT,
+      weapon: GUN,
     });
 
     expect(fired).toEqual({ x: 0, y: 0, z: -1 });
     expect(state.projectiles).toHaveLength(1);
-    expect(state.projectiles[0].velocity.z).toBeCloseTo(-SHOOTING.projectileSpeed);
+    expect(state.projectiles[0].velocity.z).toBeCloseTo(-GUN.speed);
     expect(run(state, { trigger: RELEASED, level: open, steps: 30 }).fired).toBe(0);
   });
 
@@ -75,8 +79,15 @@ describe('firing', () => {
       shot: forward,
       level: open,
       dt: DT,
+      weapon: GUN,
     }).state;
-    const second = stepShooting(first, { trigger: CLICK, shot: forward, level: open, dt: DT });
+    const second = stepShooting(first, {
+      trigger: CLICK,
+      shot: forward,
+      level: open,
+      dt: DT,
+      weapon: GUN,
+    });
 
     expect(second.fired).toBeNull();
     expect(second.state.pending).toBe(true);
@@ -91,7 +102,13 @@ describe('firing', () => {
 
   it('does not fire without a shot to take', () => {
     expect(
-      stepShooting(INITIAL_SHOOTING, { trigger: CLICK, shot: null, level: open, dt: DT }).fired,
+      stepShooting(INITIAL_SHOOTING, {
+        trigger: CLICK,
+        shot: null,
+        level: open,
+        dt: DT,
+        weapon: GUN,
+      }).fired,
     ).toBeNull();
   });
 });
@@ -102,7 +119,7 @@ describe('projectiles', () => {
     const [projectile] = state.projectiles;
 
     // Fired on the first step, then moved for ten.
-    expect(projectile.position.z).toBeCloseTo(-SHOOTING.projectileSpeed * 10 * DT);
+    expect(projectile.position.z).toBeCloseTo(-GUN.speed * 10 * DT);
     expect(projectile.position.y).toBeCloseTo(1.25);
   });
 
@@ -112,6 +129,7 @@ describe('projectiles', () => {
       shot: forward,
       level: walled,
       dt: DT,
+      weapon: GUN,
     });
     const { state } = run(fired.state, { trigger: RELEASED, level: walled, steps: 15 });
 
@@ -128,6 +146,7 @@ describe('projectiles', () => {
       shot: down,
       level: open,
       dt: DT,
+      weapon: GUN,
     });
     const { state } = run(fired.state, { trigger: RELEASED, level: open, steps: 5 });
 
@@ -153,6 +172,7 @@ describe('projectiles', () => {
       shot: forward,
       level: thin,
       dt: DT,
+      weapon: GUN,
     });
     const { state } = run(fired.state, { trigger: RELEASED, level: thin, steps: 10 });
 
@@ -160,13 +180,35 @@ describe('projectiles', () => {
     expect(state.impacts[0].position.z).toBeCloseTo(-3);
   });
 
+  it('fly as fast as her weapon sends them, and as far whatever its speed', () => {
+    const slow = { ...GUN, speed: GUN.speed / 2 };
+    const fired = stepShooting(INITIAL_SHOOTING, {
+      trigger: CLICK,
+      shot: forward,
+      level: open,
+      dt: DT,
+      weapon: slow,
+    });
+
+    expect(fired.state.projectiles[0].velocity.z).toBeCloseTo(-slow.speed);
+    // Half as fast, twice as long: the same reach.
+    expect(shotLifetime(slow)).toBeCloseTo(2 * shotLifetime(GUN));
+    expect(shotLifetime(slow) * slow.speed).toBeCloseTo(SHOOTING.reach);
+  });
+
   it('disappear after their lifetime when they hit nothing', () => {
     const up: Shot = { origin: { x: 0, y: 1, z: 0 }, target: { x: 0, y: 50, z: -50 } };
-    const fired = stepShooting(INITIAL_SHOOTING, { trigger: CLICK, shot: up, level: open, dt: DT });
+    const fired = stepShooting(INITIAL_SHOOTING, {
+      trigger: CLICK,
+      shot: up,
+      level: open,
+      dt: DT,
+      weapon: GUN,
+    });
     const { state } = run(fired.state, {
       trigger: RELEASED,
       level: open,
-      steps: Math.ceil(SHOOTING.projectileLifetime / DT) + 1,
+      steps: Math.ceil(shotLifetime(GUN) / DT) + 1,
     });
 
     expect(state.projectiles).toHaveLength(0);
@@ -179,6 +221,7 @@ describe('projectiles', () => {
       shot: forward,
       level: walled,
       dt: DT,
+      weapon: GUN,
     });
     const hit = run(fired.state, { trigger: RELEASED, level: walled, steps: 15 }).state;
     const later = run(hit, {
@@ -282,6 +325,7 @@ describe('targets', () => {
       shot: forward,
       level: open,
       dt: DT,
+      weapon: GUN,
     }).state;
     const hits: number[] = [];
 
@@ -291,6 +335,7 @@ describe('targets', () => {
         shot: null,
         level: open,
         dt: DT,
+        weapon: GUN,
         targets: [target],
       });
       state = result.state;
@@ -314,6 +359,7 @@ describe('targets', () => {
       shot: forward,
       level: shielded,
       dt: DT,
+      weapon: GUN,
     }).state;
     const hits: number[] = [];
 
@@ -323,6 +369,7 @@ describe('targets', () => {
         shot: null,
         level: shielded,
         dt: DT,
+        weapon: GUN,
         targets: [target],
       });
       state = result.state;
