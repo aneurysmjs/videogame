@@ -303,6 +303,53 @@ describe('the order of a step, by its effects', () => {
   });
 });
 
+describe('her heading', () => {
+  // A soldier far off in front of her, frozen: nothing but the pointer turns her.
+  const setup = openGame({ patrol: [at(0, -12), at(0, -16)], mode: 'frozen' });
+
+  /** One step of `input` from `state`: she stands, and the pointer is wherever `input` has it. */
+  function step(state: GameState, input: GameInput): GameState {
+    return stepGame(state, { input, dt: STEP, setup, ports: { laser: port() } }).state;
+  }
+
+  it('turns her to what the pointer is over, standing still', () => {
+    const start = createGameState(setup);
+    // The floor to her left (+x), then to her right (−x): she stands at (0, 6).
+    const left = step(start, { ...IDLE, aim: aimAt(at(8, 6)) });
+    const right = step(left, { ...IDLE, aim: aimAt(at(-8, 6)) });
+
+    expect(start.player.facing).toBeCloseTo(Math.PI);
+    expect(left.player.facing).toBeCloseTo(Math.PI / 2);
+    expect(right.player.facing).toBeCloseTo(-Math.PI / 2);
+    expect(right.player.position).toEqual(start.player.position);
+  });
+
+  it('turns her to an enemy the pointer is over, not to the floor behind it', () => {
+    // A soldier ahead and to her left, the pointer on its middle: past it, the ray would reach
+    // the floor at (12, −21), seen from her almost two degrees further round.
+    const aside = openGame({ patrol: [at(6, -6), at(6, -10)], mode: 'frozen' });
+    const start = createGameState(aside);
+    const onIt = stepGame(start, {
+      input: { ...IDLE, aim: aimAt({ x: 6, y: 1, z: -6 }) },
+      dt: STEP,
+      setup: aside,
+      ports: { laser: port() },
+    }).state;
+    const toSoldier = Math.atan2(6, -6 - 6);
+    const toFloorBehind = Math.atan2(12, -21 - 6);
+
+    expect(Math.abs(onIt.player.facing - toSoldier)).toBeLessThan(0.01);
+    expect(Math.abs(onIt.player.facing - toFloorBehind)).toBeGreaterThan(0.03);
+  });
+
+  it('does not turn her while she is down', () => {
+    const start = createGameState(setup);
+    const down: GameState = { ...start, vitals: { ...start.vitals, health: 0, downFor: 0 } };
+
+    expect(step(down, { ...IDLE, aim: aimAt(at(8, 6)) }).player.facing).toBe(Math.PI);
+  });
+});
+
 /** A fresh port of boxes, for one step. */
 function port(): BoxLaserPort {
   return createBoxLaserPort();

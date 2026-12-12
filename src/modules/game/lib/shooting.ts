@@ -315,8 +315,7 @@ export interface ShootingStep extends FlightStep<ShootingState> {
  * One fixed step of shooting: what is in flight moves (`stepFlight`), then the weapon fires if the
  * trigger asks and it is ready, its shot at the `weapon`'s speed. Holding the button fires every
  * `fireInterval`; a click is never lost, even one shorter than a step or one made while cooling
- * down. Returns the shot's direction when it fired, so the engine can turn the character to face
- * it, and the ids of the targets hit.
+ * down. Returns the shot's direction when it fired, and the ids of the targets hit.
  */
 export function stepShooting(
   state: ShootingState,

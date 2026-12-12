@@ -243,7 +243,7 @@ src/modules/game/
                 #   { state, events, cameraYaw }; GameState (the whole game as plain data),
                 #   GameSetup (what it is played on), GameInput, LaserPort, GameEvent
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state
-    controls.ts # intent + camera → camera yaw, heading and MoveInput
+    controls.ts # intent + camera + pointer → camera yaw, heading (to the pointer) and MoveInput
     orbit.ts    # third-person camera math: look, offset (no zoom: the distance is a setting)
     camera.ts   # the camera's settings (CameraSettings) and their rows (CAMERA_FIELDS), which
                 #   the workbench's sliders and the content's schema are built from; orbitOf (the
@@ -492,12 +492,20 @@ plugin for the dev server only (see Editor).
   WASD stays put on AZERTY). Jump presses are queued until a physics step consumes them, and
   `physics.ts` adds a jump buffer and coyote time.
 - **Controls are third-person style: the camera's direction is the aim.** The mouse turns the
-  camera, and A/D (←/→) turn it too, so the keyboard alone is enough. While any movement key is
-  held, the character faces where the camera looks and walks relative to it: W forward, S back
-  (slower), Q/E strafe. Standing still, the camera orbits freely and the character keeps its
-  heading. `applyControls` (`lib/controls.ts`) turns intent + camera into the new camera yaw,
-  heading and a world-space `MoveInput`; the physics stays in world space and knows nothing about
-  cameras.
+  camera, and A/D (←/→) turn it too, so the keyboard alone is enough. She walks relative to the
+  camera: W forward, S back (slower), Q/E strafe.
+  - **She faces what the pointer is over, walking or standing**: move the pointer and she turns
+    to it. Each step, the step takes the point under the cursor (`aimPoint` along the aim ray:
+    an enemy where it stood, else a block or the floor) and turns her to it over the floor
+    (`headingToward`), so she faces where her shots and the beam go, before and while she fires.
+    With the cursor off the game it is what is in the middle of the view, the camera's way. A
+    point almost under her (`CONTROLS.nearestPoint`) turns her nowhere; nor does anything while
+    she is down. The rules set her facing at once; the view turns the model to it in about a
+    tenth of a second.
+  - `applyControls` (`lib/controls.ts`) turns intent, the camera and that heading (`pointing`)
+    into the new camera yaw, heading and a world-space `MoveInput`; the physics stays in world
+    space and knows nothing about cameras. `game.test.ts` (her heading) fails with her turning
+    only as she walks, as she used to, or toward the floor behind an enemy the pointer is on.
 - **Camera** is a third-person orbit around the player (`createMouseLook`, rules in `lib/mouse.ts`),
   aimed with a free (never locked) cursor:
   - **How it is set up is content, not constants** (`content/camera.json`, a `CameraDefinition`:
@@ -558,9 +566,10 @@ plugin for the dev server only (see Editor).
   her weapon's `speed`, and flies `SHOOTING.reach` whatever that is (`shotLifetime`). Holding fires every
   `fireInterval`; a click during the cooldown is kept (`pending`) so a quick tap is never lost.
   Projectiles are swept along their whole step against blocks and the floor (they are far too
-  fast for the player's no-sweep collision) and leave a short-lived impact. Firing turns the
-  character to face the shot. The click that focuses the game does not fire, and the trigger is
-  released on pointer cancel, lost capture and blur, so it can never stay held.
+  fast for the player's no-sweep collision) and leave a short-lived impact. She already faces
+  the shot: she faces what the pointer is over (see Controls). The click that focuses the game
+  does not fire, and the trigger is released on pointer cancel, lost capture and blur, so it can
+  never stay held.
 - **Enemies** (`lib/enemies.ts`) have three moods, shown by the color of the light over their
   heads (a robot's eye, without the model):
   - **patrol** (yellow): walk a loop of points from the level's file, stopping at each to look round

@@ -9,7 +9,7 @@ import {
   rosterOf,
   weaponOf,
 } from '@/modules/game/lib/content';
-import { applyControls, type ControlIntent } from '@/modules/game/lib/controls';
+import { applyControls, type ControlIntent, headingToward } from '@/modules/game/lib/controls';
 import {
   createDrones,
   DRONE,
@@ -184,7 +184,7 @@ export interface GameBefore {
 /** A whole game, as plain data: what the step changes. */
 export interface GameState {
   player: PlayerState;
-  /** Where the character points: the camera's way while she moves, and where she last fired. */
+  /** Where the character points: at what the pointer is over (`applyControls`). */
   heading: number;
   vitals: Vitals;
   /** Her weapon: its shots in flight and its cooldown. */
@@ -650,7 +650,7 @@ export interface StepGameParams<S, P extends CutPiece> {
 /**
  * One fixed step of the whole game, in this order (each part reads what the ones before it did):
  *
- * 1. the controls: the camera's yaw, her heading and her move;
+ * 1. the controls: the camera's yaw, her heading (to what the pointer is over) and her move;
  * 2. the enemies (`stepEnemies`), hearing the last step's noises; their bolts are launched;
  * 3. the player (`stepPlayer`), against the blocks and the enemies where they now stand;
  * 4. her weapon (`stepShooting`);
@@ -684,14 +684,27 @@ export function stepGame<S, P extends CutPiece>(
     }
   };
 
-  // 1. A/D turn the camera like the mouse does; moving turns the character to face it. While
-  // down, you can still look around, but not move.
+  // 1. A/D turn the camera like the mouse does, and she turns to what the pointer is over (an
+  // enemy where it stood, else a block or the floor), walking or standing. While down, you can
+  // still look around, but not move or turn.
   const alive = isAlive(vitals);
-  const { intent } = input;
+  const { intent, aim: pointer } = input;
+  const pointedAt = alive
+    ? aimPoint({
+        origin: pointer.origin,
+        direction: pointer.direction,
+        level,
+        minDistance: pointer.near,
+        targets: enemyTargets(enemies),
+      })
+    : null;
   const controlled = applyControls(
     alive ? intent : { forward: 0, strafe: 0, turn: intent.turn, jump: false },
-    { cameraYaw: input.cameraYaw, heading },
-    dt,
+    {
+      aim: { cameraYaw: input.cameraYaw, heading },
+      pointing: pointedAt && headingToward(player.position, pointedAt),
+      dt,
+    },
   );
   heading = controlled.heading;
   // Sounds are heard from where the player stands, left and right as the camera sees them.
@@ -793,11 +806,6 @@ export function stepGame<S, P extends CutPiece>(
     happened.push({ kind: 'enemiesDown', total: enemiesDown });
   }
 
-  // Face where you shoot (unless the shot is near-vertical, which has no clear heading).
-  if (shot.fired && Math.hypot(shot.fired.x, shot.fired.z) > 0.1) {
-    heading = Math.atan2(shot.fired.x, shot.fired.z);
-  }
-
   // 7. The pieces of what has been cut up fall, tumble and settle.
   fragments = stepFragments(fragments, level, dt);
 
@@ -868,9 +876,6 @@ export function stepGame<S, P extends CutPiece>(
     end: beamEnd(beam, landed?.distance),
     striking: landed !== null || beam.blocked,
   };
-  if (beam && Math.hypot(beam.direction.x, beam.direction.z) > 0.1) {
-    heading = Math.atan2(beam.direction.x, beam.direction.z);
-  }
 
   const cutUp = sliceEnemies(enemies, cutDown);
   for (const enemy of newlyDown(enemies, cutUp.enemies)) {
