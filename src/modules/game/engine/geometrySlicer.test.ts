@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { cutAgainAndAgain, cutGap, cutStem } from '@/modules/game/engine/cutBench';
 import { measureGeometry, sliceGeometry } from '@/modules/game/engine/geometrySlicer';
+import { legs, stemWithCap, TEST_SOLIDS } from '@/modules/game/engine/testShapes';
 
 const plane = (normal: [number, number, number], through: [number, number, number]) =>
   new THREE.Plane().setFromNormalAndCoplanarPoint(
@@ -283,5 +285,139 @@ describe('measureGeometry', () => {
     expect(center.x).toBeCloseTo(4);
     expect(center.y).toBeCloseTo(5);
     expect(center.z).toBeCloseTo(6);
+  });
+});
+
+describe('sliceGeometry, cut again and again', () => {
+  /** Each cut is of one of the pieces so far, picked and placed at random: the same every run. */
+  const cutUp = (make: () => THREE.BufferGeometry) =>
+    cutAgainAndAgain({ geometry: make(), cuts: 100, seed: 1 });
+
+  it.each(TEST_SOLIDS.filter(({ name }) => name !== 'box').map((solid) => [solid.name, solid]))(
+    'leaves every piece of a %s closed, and all its volume, over 100 seeded cuts',
+    (_name, { make }) => {
+      const run = cutUp(make);
+
+      expect(run.cuts).toBe(100);
+      expect(run.pieces).toBe(101);
+      expect(run.open).toBe(0);
+      expect(run.volumeKept).toBeCloseTo(1, 5);
+    },
+  );
+
+  it('keeps all the volume of a box over 100 seeded cuts', () => {
+    expect(cutUp(TEST_SOLIDS[0].make).volumeKept).toBeCloseTo(1, 5);
+  });
+
+  /**
+   * The 81st cut of the box's run meets a piece cut so often that its outline has points 9 to
+   * 32 µm apart, further than the weld joins (6 µm there): the walk round it breaks, as at a gap
+   * (F3), and both pieces lose 0.106 of the new face. Put right with F3, in phase 2.
+   */
+  it.fails('leaves every piece of a box closed over 100 seeded cuts (F3, after many cuts)', () => {
+    expect(cutUp(TEST_SOLIDS[0].make).open).toBe(0);
+  });
+});
+
+/**
+ * What the slicer gets wrong today, as the slicer's review found it (F2, F3): written as
+ * expected failures, so each passes while the slicer still does it, and fails the day it is
+ * put right (phase 2), to be turned into an ordinary test then.
+ */
+describe('sliceGeometry, where it goes wrong today', () => {
+  it('closes a stem whose cap is cut off along its underside, the plane facing down', () => {
+    const stem = cutStem('down');
+
+    expect(stem.cutFace).toBeCloseTo(0.25);
+    expect(stem.opening).toBeLessThan(1e-6);
+    expect(stem.openEdges).toBe(0);
+  });
+
+  it.fails('closes it the same with the plane facing up (F2: the face in the plane)', () => {
+    const stem = cutStem('up');
+
+    expect(stem.cutFace).toBeCloseTo(0.25);
+    expect(stem.opening).toBeLessThan(1e-6);
+  });
+
+  it('closes a cut clear of a gap in the mesh: only the gap is left open', () => {
+    const { gap, sides } = cutGap('clear of the gap');
+    const [above, below] = sides;
+
+    expect(above.opening).toBeCloseTo(gap, 6);
+    expect(below.opening).toBeLessThan(1e-6);
+    for (const side of sides) {
+      expect(side.cutFace).toBeGreaterThan(1);
+    }
+  });
+
+  it.fails('closes a cut through a gap in the mesh (F3: one gap loses the whole face)', () => {
+    const { gap, sides } = cutGap('through the gap');
+
+    for (const side of sides) {
+      expect(side.cutFace).toBeGreaterThan(1);
+      expect(side.opening).toBeLessThan(gap + 1e-6);
+    }
+  });
+});
+
+/** A geometry as text: its slots, its corners and every attribute, to the millionth. */
+function recordOf(geometry: THREE.BufferGeometry | null) {
+  if (!geometry) {
+    return null;
+  }
+
+  const numbers = (values: ArrayLike<number>) =>
+    Array.from(values, (value) => String(Number(value.toFixed(6)))).join(' ');
+
+  return {
+    groups: geometry.groups
+      .map(({ start, count, materialIndex }) => `${start}+${count}:${materialIndex}`)
+      .join(' '),
+    index: numbers(geometry.getIndex()?.array ?? []),
+    ...Object.fromEntries(
+      Object.entries(geometry.attributes).map(([name, attribute]) => [
+        name,
+        numbers(attribute.array),
+      ]),
+    ),
+  };
+}
+
+/** Small shapes, each cut twice, and a piece cut again: what the slicer gives today. */
+const RECORDED: readonly [string, () => THREE.BufferGeometry][] = [
+  ['box', () => new THREE.BoxGeometry(1, 1, 1)],
+  ['sphere', () => new THREE.SphereGeometry(0.7, 8, 6)],
+  ['cylinder', () => new THREE.CylinderGeometry(0.3, 0.45, 1, 8)],
+  ['torus', () => new THREE.TorusGeometry(1, 0.3, 6, 12)],
+  ['legs', legs],
+  ['stem with a cap', stemWithCap],
+];
+
+describe('sliceGeometry, as it cuts today', () => {
+  /**
+   * The record phase 1 of the slicer's plan is held to: a faster slicer must give these pieces
+   * vertex for vertex. Change the record (`vitest -u`) only for a change meant to change them.
+   */
+  it.each(RECORDED)('cuts a %s as recorded, vertex for vertex', (_name, make) => {
+    const solid = make();
+    const level = sliceGeometry(solid, plane([0.2, 1, 0.1], [0.05, 0.3, 0]), {
+      capMaterialIndex: 9,
+    });
+    const steep = sliceGeometry(solid, plane([1, -0.4, 0.7], [-0.1, 0.6, 0.05]));
+    const again = sliceGeometry(
+      level.back as THREE.BufferGeometry,
+      plane([0, 0.3, 1], [0, 0, 0.1]),
+      {
+        capMaterialIndex: 9,
+      },
+    );
+
+    expect(
+      [level, steep, again].map(({ front, back }) => ({
+        front: recordOf(front),
+        back: recordOf(back),
+      })),
+    ).toMatchSnapshot();
   });
 });

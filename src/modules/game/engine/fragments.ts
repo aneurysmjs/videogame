@@ -1,5 +1,9 @@
 import * as THREE from 'three';
-import { measureGeometry, sliceGeometry } from '@/modules/game/engine/geometrySlicer';
+import {
+  type GeometryMeasure,
+  measureGeometry,
+  sliceGeometry,
+} from '@/modules/game/engine/geometrySlicer';
 import {
   type CutPiece,
   fadeOf,
@@ -123,10 +127,43 @@ function shapeOf(parts: readonly PiecePart[], volume: number): SolidShape {
   };
 }
 
+/** The volume of a side's solids together, and their centre of mass. */
+function measureParts(parts: readonly PiecePart[]): GeometryMeasure {
+  const center = new THREE.Vector3();
+  let volume = 0;
+
+  for (const { geometry } of parts) {
+    const measured = measureGeometry(geometry);
+    volume += measured.volume;
+    center.addScaledVector(measured.center, measured.volume);
+  }
+
+  return { volume, center: center.divideScalar(volume) };
+}
+
 /** The plane of a cut, through `point` with normal `normal`, in the solid's own frame. */
 export interface CutPlane {
   point: Vec3;
   normal: Vec3;
+}
+
+/**
+ * The stages of a cut, in the order `sliceSolid` runs them: each solid copied into the cut's
+ * frame (`copy`) and split (`split`), then each side measured (`measure`), moved about its
+ * centre of mass (`recentre`) and given its points for the physics (`points`).
+ */
+export type CutStage = 'copy' | 'split' | 'measure' | 'recentre' | 'points';
+
+/** Runs one stage of a cut and gives back what it gave: with a clock round it, to time it. */
+export type StageTimer = <T>(stage: CutStage, work: () => T) => T;
+
+const UNTIMED: StageTimer = (_stage, work) => work();
+
+export interface SliceSolidOptions {
+  /** Less than this on either side is a graze, not a cut. */
+  minVolume?: number;
+  /** Runs each stage: the cut bench's clock (`engine/cutBench.ts`); the game's runs them as they are. */
+  time?: StageTimer;
 }
 
 /**
@@ -141,7 +178,7 @@ export interface CutPlane {
 export function sliceSolid(
   solid: Sliceable,
   cut: CutPlane,
-  minVolume: number = FRAGMENTS.minVolume,
+  { minVolume = FRAGMENTS.minVolume, time = UNTIMED }: SliceSolidOptions = {},
 ): SlicedSolid | null {
   solid.prepare?.();
   solid.root.updateWorldMatrix(true, true);
@@ -166,18 +203,24 @@ export function sliceSolid(
 
   for (const { mesh, surface } of solid.parts) {
     // A copy, in the frame.
-    const source = mesh.geometry
-      .clone()
-      .applyMatrix4(new THREE.Matrix4().multiplyMatrices(toFrame, mesh.matrixWorld));
+    const source = time('copy', () => {
+      const copy = mesh.geometry
+        .clone()
+        .applyMatrix4(new THREE.Matrix4().multiplyMatrices(toFrame, mesh.matrixWorld));
 
-    // Drawn with one material, it is all surface, whatever slots its geometry came with (a
-    // cylinder's ends, a box's sides). Drawn with a list, it is a piece of an earlier cut, and
-    // its slots are already the two used here.
-    if (!Array.isArray(mesh.material)) {
-      source.clearGroups();
-    }
+      // Drawn with one material, it is all surface, whatever slots its geometry came with (a
+      // cylinder's ends, a box's sides). Drawn with a list, it is a piece of an earlier cut, and
+      // its slots are already the two used here.
+      if (!Array.isArray(mesh.material)) {
+        copy.clearGroups();
+      }
 
-    const { front, back } = sliceGeometry(source, plane, { capMaterialIndex: CUT_SLOT });
+      return copy;
+    });
+
+    const { front, back } = time('split', () =>
+      sliceGeometry(source, plane, { capMaterialIndex: CUT_SLOT }),
+    );
 
     for (const [side, piece] of [
       [sides[0], front],
@@ -205,29 +248,23 @@ export function sliceSolid(
   const pieces: SolidPiece[] = [];
 
   for (const { side, parts } of sides) {
-    const center = new THREE.Vector3();
-    let volume = 0;
-
-    for (const { geometry } of parts) {
-      const measured = measureGeometry(geometry);
-      volume += measured.volume;
-      center.addScaledVector(measured.center, measured.volume);
-    }
+    const { volume, center } = time('measure', () => measureParts(parts));
 
     if (volume < minVolume) {
       discard();
       return null;
     }
 
-    center.divideScalar(volume);
-    for (const { geometry } of parts) {
-      geometry.translate(-center.x, -center.y, -center.z);
-    }
+    time('recentre', () => {
+      for (const { geometry } of parts) {
+        geometry.translate(-center.x, -center.y, -center.z);
+      }
+    });
 
     pieces.push({
       side,
       center: { x: center.x, y: center.y, z: center.z },
-      shape: shapeOf(parts, volume),
+      shape: time('points', () => shapeOf(parts, volume)),
       parts,
     });
   }
@@ -261,6 +298,8 @@ export interface FragmentView {
    * Pieces no longer in `current` are taken away.
    */
   sync(previous: Fragments, current: Fragments, alpha: number): void;
+  /** Triangles held in the pieces drawn: what every cut adds to the scene, for the stats. */
+  triangles(): number;
   dispose(): void;
 }
 
@@ -391,6 +430,19 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
           remove(id);
         }
       }
+    },
+
+    triangles() {
+      let corners = 0;
+
+      for (const { parts } of entries.values()) {
+        for (const { mesh } of parts) {
+          corners +=
+            mesh.geometry.getIndex()?.count ?? mesh.geometry.getAttribute('position').count;
+        }
+      }
+
+      return corners / 3;
     },
 
     dispose() {

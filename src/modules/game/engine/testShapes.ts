@@ -1,0 +1,133 @@
+import * as THREE from 'three';
+
+/**
+ * Shapes to cut, for the slicer's tests and the cut bench (`engine/cutBench.ts`): closed solids
+ * of the kinds the game cuts, and three made to show what the slicer gets wrong today (the
+ * findings of the slicer's review, F1 to F3). Each call makes a new geometry.
+ */
+
+/** A closed solid to cut, by name. */
+export interface TestSolid {
+  name: string;
+  make(): THREE.BufferGeometry;
+}
+
+/** Five closed solids: flat sides, a ring of vertices, a hole through it, and no index. */
+export const TEST_SOLIDS: readonly TestSolid[] = [
+  { name: 'box', make: () => new THREE.BoxGeometry(1, 2, 3).toNonIndexed() },
+  { name: 'sphere', make: () => new THREE.SphereGeometry(0.7, 16, 12) },
+  { name: 'cylinder', make: () => new THREE.CylinderGeometry(0.3, 0.45, 1, 16) },
+  { name: 'capsule', make: () => new THREE.CapsuleGeometry(0.4, 1, 8, 16) },
+  { name: 'torus', make: () => new THREE.TorusGeometry(1, 0.3, 12, 24) },
+];
+
+/** How tall `legs()` stands, and how high its legs reach: the hips are above. */
+export const LEGS = { height: 2, legs: 1 } as const;
+
+/**
+ * Two legs under a pair of hips, as one closed mesh (an arch, 2 wide, 2 tall and 0.5 deep, its
+ * legs 0.6 wide and 1 tall), standing on the floor. Cut level through the legs, the piece below
+ * is two shins with air between them (F1).
+ */
+export function legs(): THREE.BufferGeometry {
+  const shape = new THREE.Shape([
+    new THREE.Vector2(-1, 0),
+    new THREE.Vector2(-0.4, 0),
+    new THREE.Vector2(-0.4, LEGS.legs),
+    new THREE.Vector2(0.4, LEGS.legs),
+    new THREE.Vector2(0.4, 0),
+    new THREE.Vector2(1, 0),
+    new THREE.Vector2(1, LEGS.height),
+    new THREE.Vector2(-1, LEGS.height),
+  ]);
+
+  return new THREE.ExtrudeGeometry(shape, { depth: 0.5, bevelEnabled: false }).translate(
+    0,
+    0,
+    -0.25,
+  );
+}
+
+/** How `stemWithCap()` is made: the stem's half width, the cap's, and where the cap starts. */
+export const STEM = { half: 0.25, capHalf: 1, underside: 1, top: 1.5 } as const;
+
+/**
+ * A cap on a stem, as one closed mesh whose vertices are shared: a stem 0.5 square and 1 tall,
+ * under a cap 2 square and 0.5 thick. The cap's underside is a flat ring round the top of the
+ * stem, at `STEM.underside`. Cut along it, the ring lies in the cut plane (F2).
+ */
+export function stemWithCap(): THREE.BufferGeometry {
+  const { half, capHalf, underside, top } = STEM;
+  const square = (size: number, y: number) => [
+    [-size, y, -size],
+    [size, y, -size],
+    [size, y, size],
+    [-size, y, size],
+  ];
+  // The stem's foot, the top of the stem, the cap's outer edge underneath, and the cap's top.
+  const foot = 0;
+  const neck = 4;
+  const rim = 8;
+  const crown = 12;
+  const points = [
+    ...square(half, 0),
+    ...square(half, underside),
+    ...square(capHalf, underside),
+    ...square(capHalf, top),
+  ].flat();
+  const ring = [0, 1, 2, 3];
+  const next = (k: number) => (k + 1) % 4;
+  /** Each a quad's corners, counter-clockwise from outside: two triangles. */
+  const quads = [
+    // Sides of the stem, then of the cap.
+    ...ring.map((k) => [foot + k, neck + k, neck + next(k), foot + next(k)]),
+    ...ring.map((k) => [rim + k, crown + k, crown + next(k), rim + next(k)]),
+    // The underside of the cap: a ring round the stem, facing down.
+    ...ring.map((k) => [rim + k, rim + next(k), neck + next(k), neck + k]),
+    // The foot, facing down, and the top, facing up.
+    [foot, foot + 1, foot + 2, foot + 3],
+    [crown, crown + 3, crown + 2, crown + 1],
+  ];
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geometry.setIndex(quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]));
+  geometry.computeVertexNormals();
+
+  return geometry;
+}
+
+/** A sphere with a gap: the shape, and the area the missing triangle leaves open. */
+export interface SphereWithGap {
+  geometry: THREE.BufferGeometry;
+  gap: number;
+}
+
+/**
+ * A sphere 0.7 across with one triangle taken out, the first one a level cut at `throughY`
+ * passes through: a mesh with a gap, as a model that was never closed has (F3).
+ */
+export function sphereWithGap(throughY: number): SphereWithGap {
+  const geometry = new THREE.SphereGeometry(0.7, 16, 12);
+  const position = geometry.getAttribute('position');
+  const corners = Array.from(geometry.getIndex()?.array ?? []);
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+
+  for (let corner = 0; corner < corners.length; corner += 3) {
+    const ys = [0, 1, 2].map((k) => position.getY(corners[corner + k]));
+
+    if (Math.min(...ys) < throughY && Math.max(...ys) > throughY) {
+      a.fromBufferAttribute(position, corners[corner]);
+      b.fromBufferAttribute(position, corners[corner + 1]).sub(a);
+      c.fromBufferAttribute(position, corners[corner + 2]).sub(a);
+      corners.splice(corner, 3);
+      geometry.setIndex(corners);
+      geometry.clearGroups();
+
+      return { geometry, gap: b.cross(c).length() / 2 };
+    }
+  }
+
+  throw new Error(`No triangle of the sphere crosses y = ${throughY}`);
+}

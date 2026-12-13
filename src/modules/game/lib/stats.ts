@@ -1,9 +1,13 @@
 /**
  * What a frame of the game costs, for the admin's readout (`components/StatsReadout.tsx`):
  * frames are recorded as the loop draws them (`recordFrame`), and `frameTimes` sums up the last
- * `STATS.span` seconds of them. The engine adds what the renderer counts (`GameStats`) and
- * reports it every `STATS.every` seconds through `GameEvents.onStats`.
+ * `STATS.span` seconds of them. The engine adds what the renderer counts and what the laser's
+ * work took (`meterLaser`) (`GameStats`), and reports it every `STATS.every` seconds through
+ * `GameEvents.onStats`.
  */
+
+import type { CutPiece } from '@/modules/game/lib/fragments';
+import type { LaserPort } from '@/modules/game/lib/game';
 
 export const STATS = {
   /** Seconds of frames summed up. */
@@ -47,6 +51,12 @@ export interface GameStats {
   textures: number;
   /** Pieces of what the laser cut, still in the world. */
   pieces: number;
+  /** Triangles those pieces hold. */
+  pieceTriangles: number;
+  /** Seconds the laser's last cut took (a graze too), `null` before the first. */
+  lastCut: number | null;
+  /** The laser's rays in the costliest step since the last report. */
+  rays: RayCost;
   /** Bytes of models (.glb) the page has fetched. */
   modelBytes: number;
 }
@@ -75,5 +85,65 @@ export function frameTimes(frames: readonly FrameSample[]): FrameTimes {
     interval: { average, worst: Math.max(0, ...intervals) },
     work: { average: averageOf(works), worst: Math.max(0, ...works) },
     stepsPerFrame: averageOf(frames.map((frame) => frame.steps)),
+  };
+}
+
+/** The rays the laser cast in a step, and the seconds they took. */
+export interface RayCost {
+  count: number;
+  time: number;
+}
+
+/** A step that cast none. */
+export const NO_RAYS: RayCost = { count: 0, time: 0 };
+
+/** `rays` and one more, which took `time` seconds. */
+export function addRay(rays: RayCost, time: number): RayCost {
+  return { count: rays.count + 1, time: rays.time + time };
+}
+
+/** The costlier of two steps' rays: the one that took longer, the one with more on a tie. */
+export function costlier(a: RayCost, b: RayCost): RayCost {
+  if (a.time !== b.time) {
+    return a.time > b.time ? a : b;
+  }
+
+  return a.count >= b.count ? a : b;
+}
+
+/** Where a metered laser port says what its work took. */
+export interface LaserMeter {
+  /** The time now, in seconds. */
+  now(): number;
+  /** A ray was cast (`meet`), and took `seconds`. */
+  ray(seconds: number): void;
+  /** A cut was made (`slice`), or found to be a graze, and took `seconds`. */
+  cut(seconds: number): void;
+}
+
+/**
+ * `port` with its rays and cuts timed into `meter`, for the admin's readout: what it does and
+ * gives back are the same. The engine meters only when the page wants stats.
+ */
+export function meterLaser<S, P extends CutPiece>(
+  port: LaserPort<S, P>,
+  meter: LaserMeter,
+): LaserPort<S, P> {
+  return {
+    ...port,
+    meet(ray) {
+      const started = meter.now();
+      const hit = port.meet(ray);
+      meter.ray(meter.now() - started);
+
+      return hit;
+    },
+    slice(solid, cut) {
+      const started = meter.now();
+      const sliced = port.slice(solid, cut);
+      meter.cut(meter.now() - started);
+
+      return sliced;
+    },
   };
 }

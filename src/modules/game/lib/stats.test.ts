@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { type FrameSample, frameTimes, recordFrame } from '@/modules/game/lib/stats';
+import type { CutPiece } from '@/modules/game/lib/fragments';
+import type { LaserPort, SolidHit, SolidOf, SolidRay } from '@/modules/game/lib/game';
+import type { Cut } from '@/modules/game/lib/laser';
+import {
+  addRay,
+  costlier,
+  type FrameSample,
+  frameTimes,
+  type LaserMeter,
+  meterLaser,
+  NO_RAYS,
+  recordFrame,
+} from '@/modules/game/lib/stats';
+import { UP } from '@/modules/game/lib/vec3';
 
 function frame(at: number, changes: Partial<FrameSample> = {}): FrameSample {
   return { at, interval: 1 / 60, work: 0.004, steps: 1, ...changes };
@@ -47,5 +60,101 @@ describe('frameTimes', () => {
       work: { average: 0, worst: 0 },
       stepsPerFrame: 0,
     });
+  });
+});
+
+describe('addRay and costlier', () => {
+  it('adds up the rays of a step', () => {
+    expect(addRay(addRay(NO_RAYS, 0.002), 0.003)).toEqual({ count: 2, time: 0.005 });
+  });
+
+  it('keeps the step that took longer, or cast more on a tie', () => {
+    const slow = { count: 2, time: 0.008 };
+    const many = { count: 9, time: 0.004 };
+
+    expect(costlier(many, slow)).toBe(slow);
+    expect(costlier(slow, many)).toBe(slow);
+    expect(costlier({ count: 3, time: 0 }, NO_RAYS)).toEqual({ count: 3, time: 0 });
+  });
+});
+
+/** A port metered on a clock only its rays and cuts move, and what it reported. */
+interface MeteredPort {
+  port: LaserPort<string, CutPiece>;
+  rays: number[];
+  cuts: number[];
+}
+
+const ROBOT: SolidOf<string> = { target: { kind: 'enemy', id: 1 }, solid: 'robot' };
+const HIT: SolidHit<string> = { ...ROBOT, distance: 2, point: { x: 0, y: 1, z: 0 } };
+const CUT: Cut = {
+  target: ROBOT.target,
+  point: HIT.point,
+  normal: UP,
+  direction: { x: 0, y: 0, z: 1 },
+  sweep: UP,
+};
+
+/** A ray at `solids`, along +z. */
+function rayAt(solids: SolidOf<string>[]): SolidRay<string> {
+  return {
+    origin: { x: 0, y: 1, z: -2 },
+    direction: { x: 0, y: 0, z: 1 },
+    near: 0,
+    far: 10,
+    solids,
+  };
+}
+
+describe('meterLaser', () => {
+  /** A port whose rays take 2 ms and cuts 9 ms. */
+  function meteredPort(): MeteredPort {
+    let clock = 0;
+    const rays: number[] = [];
+    const cuts: number[] = [];
+    const port: LaserPort<string, CutPiece> = {
+      enemySolid: () => 'robot',
+      pieceSolid: () => null,
+      meet: (ray) => {
+        clock += 0.002;
+        return ray.solids.length > 0 ? HIT : null;
+      },
+      contact: (hit, direction) => ({ target: hit.target, point: hit.point, direction, up: UP }),
+      slice: () => {
+        clock += 0.009;
+        return null;
+      },
+      addPiece: () => {},
+    };
+    const meter: LaserMeter = {
+      now: () => clock,
+      ray: (seconds) => rays.push(seconds),
+      cut: (seconds) => cuts.push(seconds),
+    };
+
+    return { port: meterLaser(port, meter), rays, cuts };
+  }
+
+  it('times each ray and cut, and gives back what the port gave', () => {
+    const { port, rays, cuts } = meteredPort();
+
+    expect(port.meet(rayAt([ROBOT]))).toBe(HIT);
+    expect(port.meet(rayAt([]))).toBeNull();
+    expect(port.slice('robot', CUT)).toBeNull();
+
+    expect(rays.map((seconds) => seconds.toFixed(3))).toEqual(['0.002', '0.002']);
+    expect(cuts.map((seconds) => seconds.toFixed(3))).toEqual(['0.009']);
+  });
+
+  it('passes the rest through as it is', () => {
+    const { port, rays, cuts } = meteredPort();
+
+    expect(port.contact(HIT, UP)).toEqual({
+      target: ROBOT.target,
+      point: HIT.point,
+      direction: UP,
+      up: UP,
+    });
+    expect([rays, cuts]).toEqual([[], []]);
   });
 });

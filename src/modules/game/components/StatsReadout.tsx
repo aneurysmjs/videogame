@@ -22,8 +22,9 @@ function thousands(count: number): string {
 
 /**
  * What the game costs as it runs, for the admin: frame time over the last second (average and
- * worst), the loop's own work in it, steps per frame, and what the renderer holds. A new model's
- * cost shows the moment it is on screen. It reads the stats itself, so the page around it is not
+ * worst), the loop's own work in it, steps per frame, what the renderer holds, and the laser's
+ * work (the triangles its pieces hold, its last cut, the rays of its costliest step). A new
+ * model's cost shows the moment it is on screen. It reads the stats itself, so the page around it is not
  * drawn again twice a second; and it is no live region, which would read numbers out non-stop.
  */
 export const StatsReadout: FC<StatsReadoutProps> = ({ stats, className }) => {
@@ -58,6 +59,12 @@ export const StatsReadout: FC<StatsReadoutProps> = ({ stats, className }) => {
     ['game.stats.geometries', String(latest.geometries)],
     ['game.stats.textures', String(latest.textures)],
     ['game.stats.pieces', String(latest.pieces)],
+    ['game.stats.piece_triangles', thousands(latest.pieceTriangles)],
+    ['game.stats.last_cut', latest.lastCut === null ? t('common.none') : ms(latest.lastCut)],
+    [
+      'game.stats.rays',
+      t('game.stats.rays_value', { count: latest.rays.count, time: ms(latest.rays.time) }),
+    ],
     [
       'game.stats.models',
       t('game.stats.megabytes', { value: (latest.modelBytes / 1_000_000).toFixed(1) }),

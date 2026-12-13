@@ -62,6 +62,7 @@ import {
   type GameEvent,
   type GamePorts,
   gameSetup,
+  type LaserPort,
   type GameState,
   respawnEnemies,
   retuneGame,
@@ -70,9 +71,14 @@ import {
 } from '@/modules/game/lib/game';
 import { orbitOffset } from '@/modules/game/lib/orbit';
 import {
+  addRay,
+  costlier,
   type FrameSample,
   frameTimes,
   type GameStats,
+  meterLaser,
+  NO_RAYS,
+  type RayCost,
   recordFrame,
   STATS,
 } from '@/modules/game/lib/stats';
@@ -310,16 +316,35 @@ export function createGame(
   const laserView = createLaserBeam(scene);
   const fragmentView = createFragmentView(scene);
 
-  /** What the step asks of the engine: the laser's work on the meshes on screen. */
+  /** The laser's rays in the step running, and in the costliest step since the last report. */
+  let stepRays: RayCost = NO_RAYS;
+  let worstRays: RayCost = NO_RAYS;
+  /** Seconds the last cut took, `null` before the first. */
+  let lastCut: number | null = null;
+
+  /** The laser's work on the meshes on screen. */
+  const laser: LaserPort<Sliceable, SolidPiece> = {
+    enemySolid: (enemy) => enemyView.solid(enemy),
+    pieceSolid: (body) => fragmentView.solid(body),
+    meet: (ray) => laserView.meet(ray),
+    contact: (hit, direction) => contactOf(hit, direction),
+    slice: (solid, cut) => sliceSolid(solid, cut),
+    addPiece: (id, piece, at) => fragmentView.add(id, piece.parts, at),
+  };
+
+  /** What the step asks of the engine: the laser's port, timed only when the page wants stats. */
   const ports: GamePorts<Sliceable, SolidPiece> = {
-    laser: {
-      enemySolid: (enemy) => enemyView.solid(enemy),
-      pieceSolid: (body) => fragmentView.solid(body),
-      meet: (ray) => laserView.meet(ray),
-      contact: (hit, direction) => contactOf(hit, direction),
-      slice: (solid, cut) => sliceSolid(solid, cut),
-      addPiece: (id, piece, at) => fragmentView.add(id, piece.parts, at),
-    },
+    laser: events.onStats
+      ? meterLaser(laser, {
+          now: () => performance.now() / 1000,
+          ray: (seconds) => {
+            stepRays = addRay(stepRays, seconds);
+          },
+          cut: (seconds) => {
+            lastCut = seconds;
+          },
+        })
+      : laser,
   };
 
   /** The smoothed point the camera follows: the top of her head. */
@@ -593,8 +618,12 @@ export function createGame(
         geometries: memory.geometries,
         textures: memory.textures,
         pieces: state.fragments.bodies.length,
+        pieceTriangles: fragmentView.triangles(),
+        lastCut,
+        rays: worstRays,
         modelBytes: modelBytesLoaded(),
       });
+      worstRays = NO_RAYS;
     }
   }
 
@@ -610,6 +639,7 @@ export function createGame(
 
     for (let step = 0; step < ticked.steps; step++) {
       const orbit = mouse.orbit();
+      stepRays = NO_RAYS;
       const stepped = stepGame(state, {
         input: {
           intent: input.read(),
@@ -625,6 +655,7 @@ export function createGame(
       // The arrow keys turn the camera as the mouse does.
       mouse.setOrbit({ ...orbit, yaw: stepped.cameraYaw });
       state = stepped.state;
+      worstRays = costlier(worstRays, stepRays);
       play(stepped.events);
       steps += 1;
     }

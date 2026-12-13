@@ -7,6 +7,8 @@ import {
   type SlicedSolid,
 } from '@/modules/game/engine/fragments';
 import { measureGeometry } from '@/modules/game/engine/geometrySlicer';
+import { lumpsOf } from '@/modules/game/engine/meshChecks';
+import { legs } from '@/modules/game/engine/testShapes';
 import {
   addFragments,
   bodiesAfterCut,
@@ -169,6 +171,73 @@ describe('sliceSolid', () => {
   });
 });
 
+/** Two legs under a pair of hips (`legs()`), one closed mesh, standing at the origin. */
+function arch(): Sliceable {
+  const root = new THREE.Group();
+  const surface = new THREE.MeshStandardMaterial();
+  const mesh = new THREE.Mesh(legs(), surface);
+  root.add(mesh);
+  root.updateMatrixWorld(true);
+
+  return { root, parts: [{ mesh, surface }] };
+}
+
+/** Level through the legs, half way up them. */
+const AT_THE_KNEES = { point: vec(0, 0.5, 0), normal: vec(0, 1, 0) };
+
+/**
+ * What a cut of a solid gets wrong today, as the slicer's review found it (F1): written as an
+ * expected failure, which passes while it is so and fails the day it is put right (phase 3).
+ */
+describe('sliceSolid, where it goes wrong today', () => {
+  it('cuts in two pieces only: below the knees, two shins with air between them', () => {
+    // What makes the next test fail today. Take this one out with it, when it passes.
+    const sliced = sliceSolid(arch(), AT_THE_KNEES)!;
+    const [above, below] = sliced.pieces;
+
+    expect(sliced.pieces).toHaveLength(2);
+    expect(lumpsOf(above.parts[0].geometry)).toBe(1);
+    expect(lumpsOf(below.parts[0].geometry)).toBe(2);
+  });
+
+  it.fails('gives each separate lump a piece of its own (F1: a shin a piece)', () => {
+    const sliced = sliceSolid(arch(), AT_THE_KNEES)!;
+
+    expect(sliced.pieces).toHaveLength(3);
+    for (const piece of sliced.pieces) {
+      for (const { geometry } of piece.parts) {
+        expect(lumpsOf(geometry)).toBe(1);
+      }
+    }
+  });
+});
+
+describe('sliceSolid, as it cuts today', () => {
+  /**
+   * The record phase 1 of the slicer's plan is held to: what the physics is given of each piece
+   * (its centre, volume, box and points), to the millionth. Change it (`vitest -u`) only for a
+   * change meant to change them.
+   */
+  it.each([
+    ['the robot, on a slant', robot, { point: vec(0.05, 0.3, 0), normal: vec(0.3, 1, 0.2) }],
+    ['the legs, at the knees', arch, AT_THE_KNEES],
+  ] as const)('gives the physics the pieces of %s as recorded', (_name, make, cut) => {
+    const round = (value: number) => Number(value.toFixed(6));
+    const sliced = sliceSolid(make(), cut)!;
+
+    expect(
+      sliced.pieces.map(({ side, center, shape }) => ({
+        side,
+        center: [center.x, center.y, center.z].map(round),
+        volume: round(shape.volume),
+        min: [shape.min.x, shape.min.y, shape.min.z].map(round),
+        max: [shape.max.x, shape.max.y, shape.max.z].map(round),
+        points: shape.points.map(round).join(' '),
+      })),
+    ).toMatchSnapshot();
+  });
+});
+
 describe('createFragmentView', () => {
   /** Cut a robot and hand its pieces to a view, as the game does. */
   function cutUp() {
@@ -237,6 +306,18 @@ describe('createFragmentView', () => {
 
     const [first] = scene.children;
     expect(first.position.y).toBeCloseTo(fragments.bodies[0].position.y + 1);
+  });
+
+  it('counts the triangles its pieces hold', () => {
+    const { view, fragments } = cutUp();
+    const sliced = sliceSolid(robot(), { point: vec(0, 0.4, 0), normal: vec(0, 1, 0) })!;
+    const held = sliced.pieces
+      .flatMap((piece) => piece.parts)
+      .reduce((sum, { geometry }) => sum + (geometry.getIndex()?.count ?? 0) / 3, 0);
+
+    expect(view.triangles()).toBe(held);
+    view.sync(fragments, NO_FRAGMENTS, 1);
+    expect(view.triangles()).toBe(0);
   });
 
   it('takes away the pieces that are gone, and everything on dispose', () => {

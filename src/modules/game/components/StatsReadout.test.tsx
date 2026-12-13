@@ -16,6 +16,9 @@ const STATS: GameStats = {
   geometries: 40,
   textures: 12,
   pieces: 3,
+  pieceTriangles: 24_932,
+  lastCut: 0.0107,
+  rays: { count: 12, time: 0.0096 },
   modelBytes: 10_700_000,
 };
 
@@ -42,7 +45,16 @@ describe('StatsReadout', () => {
     expect(shown('Draw calls')).toBe('84');
     expect(shown('Triangles')).toBe('123k');
     expect(shown('Pieces')).toBe('3');
+    expect(shown('Piece triangles')).toBe('25k');
+    expect(shown('Last cut')).toBe('10.7 ms');
+    expect(shown('Rays, worst step')).toBe('12 in 9.6 ms');
     expect(shown('Models')).toBe('10.7 MB');
+  });
+
+  it('says there is no last cut before the first', () => {
+    render(<StatsReadout stats={createLatest<GameStats | null>({ ...STATS, lastCut: null })} />);
+
+    expect(shown('Last cut')).toBe('None');
   });
 
   it('follows each new report', () => {

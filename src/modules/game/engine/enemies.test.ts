@@ -219,7 +219,7 @@ describe('createEnemyView', () => {
     const toFrame = solid!.root.matrixWorld.clone().invert();
     const point = vector(add(pose.pivot, pose.direction, design.support)).applyMatrix4(toFrame);
     const normal = vector(pose.direction).transformDirection(toFrame);
-    const sliced = sliceSolid(solid!, { point, normal }, 0);
+    const sliced = sliceSolid(solid!, { point, normal }, { minVolume: 0 });
 
     expect(sliced?.pieces).toHaveLength(2);
     for (const piece of sliced?.pieces ?? []) {
@@ -280,7 +280,7 @@ describe('createEnemyView', () => {
     const toFrame = solid.root.matrixWorld.clone().invert();
     const point = vector(add(pose.pivot, pose.direction, design.support)).applyMatrix4(toFrame);
     const normal = vector(pose.direction).transformDirection(toFrame);
-    const sliced = sliceSolid(solid, { point, normal }, 0);
+    const sliced = sliceSolid(solid, { point, normal }, { minVolume: 0 });
     expect(sliced?.pieces).toHaveLength(2);
     for (const piece of sliced?.pieces ?? []) {
       const surfaces = piece.parts.map(({ surface }) => surface);

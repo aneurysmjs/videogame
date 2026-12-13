@@ -39,6 +39,11 @@ This project uses **pnpm** (pinned via `packageManager` in package.json).
   the files are.
 - `pnpm assets` — what each file in `src/modules/game/assets/` costs (size, triangles, texture
   size) against its budget (`scripts/report-assets.mts`, see Testing). Exits with 1 over budget.
+- `pnpm bench:cuts` — what the laser's cuts cost and what they leave (`scripts/bench-cuts.mts`,
+  over `engine/cutBench.ts`): a cut of the soldier and each of its stages, rays, posing, the
+  split on more and more triangles, then every character's, test shape's and weapon's flaws.
+  Seeded (`--seed <n>`, 1 by default): the same cuts every run, so only the times change. The
+  workbench's Cuts tab runs the same bench in a browser (see Laser).
 - `pnpm typecheck` — `tsc --noEmit`, then `tsc -p scripts` for the scripts (their own config:
   Node's module resolution, `strict`). **`vite build` transpiles but does not type-check**, so
   this is the only thing that catches type errors. Keep it green.
@@ -299,7 +304,8 @@ src/modules/game/
     assetChecks.ts # checkModel: what makes a model one the game can use (errors, warnings,
                 #   notes), over what was read from its file (ModelInspection)
     quantization.ts # how a quantized skinned mesh is put back (Quantization, in its extras)
-    stats.ts    # frame times for the admin's readout: recordFrame, frameTimes, GameStats
+    stats.ts    # frame times for the admin's readout: recordFrame, frameTimes, GameStats;
+                #   meterLaser (the laser's port, its rays and cuts timed), RayCost
     tuning.ts   # what the editor can change (Tuning, DEFAULT_TUNING) and its slider table
     editorWidth.ts # the editor sidebar's width limits (EDITOR_WIDTH, clampEditorWidth)
     character.ts # the main character's tuning (speed, height, strides, turn); gaitOf(): walk,
@@ -334,6 +340,13 @@ src/modules/game/
     laserBeam.ts   # createLaserBeam: ray vs the actual meshes (THREE.Raycaster), and the beam drawn
     geometrySlicer.ts # sliceGeometry: one BufferGeometry and a plane → two closed geometries
     fragments.ts   # sliceSolid: cut what is on screen into pieces; createFragmentView draws them
+    meshChecks.ts  # what a mesh is, measured: openingOf, areaOf, lumpsOf, openEdgesOf,
+                   #   zeroAreaTriangles, triangleCount (for the bench and the slicer's tests)
+    testShapes.ts  # the slicer's test shapes: TEST_SOLIDS, legs (an arch), stemWithCap (F2),
+                   #   sphereWithGap (F3)
+    cutBench.ts    # the cut bench (`pnpm bench:cuts`): runCutBench, runShapeChecks, crossCuts,
+                   #   cutAgainAndAgain, loadBenchBody, and their lines; seeded (randomPlane)
+    cutBenchPage.ts # benchInPage: the bench on the soldier from the page's store (the Cuts tab)
     enemies.ts     # createEnemyView: enemies (their type's model, or robots), mood light,
                    #   wind-up flare, health bars
     drones.ts      # createDroneView: drones, with an eye and a band lit by what they are doing,
@@ -409,7 +422,7 @@ src/modules/workbench/
                 #   newLevelSchemaFor)
   components/   # WorkbenchPage (who may open it), Workbench (tabs, its own definitions,
                 #   one store), AssetsTab, FitTab + FitPreview, CameraTab, LevelTab + LevelMap,
-                #   ArenaTab
+                #   ArenaTab, CutsTab
 ```
 
 The editor's Save to project has one piece outside `src/`: `config/vite/contentSave.ts`, a Vite
@@ -806,6 +819,9 @@ plugin for the dev server only (see Editor).
     surface the part had, 1 is every cut face (one material per piece, glowing and cooling).
     A part drawn with a single material is taken as all surface, whatever slots its geometry
     came with. **To make something else cuttable, give it a `solid()` like these.**
+    `sliceSolid(solid, cut, { minVolume, time })`: `time` is a `StageTimer`, which the bench
+    wraps round each stage of the cut (copy, split, measure, recentre, points); the game gives
+    none. `FragmentView.triangles()` is what the pieces hold, for the admin's readout.
   - **An animated model is cut in the pose it is drawn in.** Skinning happens on the GPU, so a
     `SkinnedMesh`'s geometry is its rest pose; `createPosedMesh` (`engine/pose.ts`) does on the
     CPU what its shader does, into a plain mesh, and that is what the beam meets and the slicer
@@ -840,6 +856,13 @@ plugin for the dev server only (see Editor).
     swings), and `laserCut` at the place of every cut. A robot cut down still makes the usual
     `enemyDown` as well.
   - Nothing of it is in the editor: `LASER` and `FRAGMENTS` are constants.
+  - **What it costs is measured, and its faults are pinned** (phase 0 of the slicer's plan).
+    `pnpm bench:cuts` and the workbench's Cuts tab run one bench (`engine/cutBench.ts`) on the
+    same seeded cuts, so a phone is timed on the computer's very work. The slicer's tests cut each test shape 100 times (closed, volume kept), record what it
+    gives on a few shapes (`__snapshots__/`: a change to the slicer shows there, on purpose or
+    not), and hold today's known faults as expected failures (`it.fails`): a face lying in the
+    plane (F2), a gap in the mesh (F3), separate lumps kept as one piece (F1), and the box's
+    81st cut, which leaves its pieces open. **Fixing one turns its test red**: make it an `it`.
 - **Player health** (`lib/vitals.ts`): bolts (`stepFlight` with the player as the only target)
   take the `damage` of the weapon that fired them; health comes back after `regenDelay` without a hit. At 0 the player is
   down: input is ignored except looking around, enemies forget them, and after
@@ -1473,17 +1496,19 @@ plugin for the dev server only (see Editor).
     fails on one.
 - **The admin's performance readout** (`components/StatsReadout.tsx`, top right): frame time over
   the last second (average and worst), the loop's own work in it, steps per frame, draw calls,
-  triangles, geometries and textures (`renderer.info`), pieces alive and model bytes fetched.
-  `GameEvents.onStats` reports it every `STATS.every` seconds (`lib/stats.ts`); `GameView` passes
-  it only to the admin, and without it the loop measures nothing. It goes through a
+  triangles, geometries and textures (`renderer.info`), pieces alive and the triangles they hold,
+  the laser's last cut, the rays of its costliest step since the last report, and model bytes
+  fetched. `GameEvents.onStats` reports it every `STATS.every` seconds (`lib/stats.ts`);
+  `GameView` passes it only to the admin, and without it the loop measures nothing: the laser's
+  port is timed (`meterLaser`) only then. It goes through a
   `createLatest` store (`src/lib/createLatest.ts`, read with `useSyncExternalStore`), not
   `GameView`'s state, so the page, editor included, is not drawn again twice a second.
 
 ## The workbench (`src/modules/workbench/`, `/workbench`)
 
 The admin's page for bringing content in, beside the game: a model from Meshy is checked,
-fitted and watched in a fight, the camera set up, and a level drawn and played, without a line
-of code. **For the admin only**, as the editor is
+fitted and watched in a fight, the camera set up, a level drawn and played, and the laser's
+cuts timed on the device, without a line of code. **For the admin only**, as the editor is
 (`WorkbenchPage`: `isAdmin`; anyone else gets a line saying so, and a sign-in button when signed
 out); the header links to it for the admin. The route is `src/routes/workbench.tsx` (`ssr:
 false`). **Save to project only under `pnpm dev`**, as in the editor.
@@ -1582,6 +1607,11 @@ false`). **Save to project only under `pnpm dev`**, as in the editor.
   differently as any two numbers), which decides only which type each enemy comes back as and
   when it makes its now-and-then sounds. With one type in the arena, only the sounds. Its HUD
   goes through `createLatest` stores, as the game's.
+- **Cuts** (`CutsTab`, `benchInPage` in `engine/cutBenchPage.ts`): Run the bench cuts the
+  soldier (`BENCH_BODY`) from the workbench's store as `pnpm bench:cuts` does, with a turn for
+  the page between cuts, and shows the report: the script's lines, in English like the checks'.
+  Open on a phone, it times the phone. The heap is not measured in a browser. Its engine is
+  loaded on the first run. On a narrow screen the tabs scroll sideways.
 - **Done when it held**: in a browser, the player's hold was moved with a slider and the header
   said `player.json` differed; the runner was watched at a quarter speed walking up, winding up
   and firing, cut in two by the laser, and shot down, its fall stepped through a step at a time.
