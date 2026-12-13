@@ -14,7 +14,12 @@ import {
 import { enemyBox, type Target } from '@/modules/game/lib/enemies';
 import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
-import { playerBox } from '@/modules/game/lib/physics';
+import {
+  createPlayerState,
+  playerBox,
+  risingOnAirJump,
+  stepPlayer,
+} from '@/modules/game/lib/physics';
 import { EMPTY_FLIGHT, launch, type Shot, stepFlight } from '@/modules/game/lib/shooting';
 
 const DT = 1 / 60;
@@ -26,8 +31,10 @@ function at(x: number, z: number): Vec3 {
   return { x, y: 0, z };
 }
 
+const STILL: Vec3 = { x: 0, y: 0, z: 0 };
+
 function owner(x = 0, z = 0, alive = true): DroneOwner {
-  return { position: at(x, z), facing: 0, alive };
+  return { position: at(x, z), facing: 0, alive, velocity: STILL, lifted: false };
 }
 
 function enemyAt(id: number, x: number, z: number): Target {
@@ -168,7 +175,7 @@ describe('flying round the owner', () => {
   });
 
   it('follows the owner up when they jump or climb', () => {
-    const up: DroneOwner = { position: { x: 0, y: 4, z: 0 }, facing: 0, alive: true };
+    const up: DroneOwner = { ...owner(), position: { x: 0, y: 4, z: 0 } };
     const { drones } = run(createDrones(at(0, 0), 0, DRONES), { steps: 2 * SECOND, who: up });
 
     for (const drone of drones) {
@@ -375,7 +382,7 @@ describe('shooting', () => {
   });
 
   it('turns to face its target, and looks where the owner looks without one', () => {
-    const looking: DroneOwner = { position: at(0, 0), facing: 1.2, alive: true };
+    const looking: DroneOwner = { ...owner(), facing: 1.2 };
     const idle = run(createDrones(at(0, 0), 0, DRONES), { steps: 1, who: looking });
 
     expect(idle.drones.every((drone) => drone.facing === 1.2)).toBe(true);
@@ -391,6 +398,317 @@ describe('shooting', () => {
     for (const drone of engaged.drones) {
       expect(drone.target).toBe(0);
       expect(Math.abs(Math.abs(drone.facing) - Math.PI)).toBeLessThan(0.5);
+    }
+  });
+});
+
+describe('lifting the owner on a jump made in the air', () => {
+  /** How long the drones fly round an owner standing still before the jump, by default. */
+  const WARM_UP = 2 * SECOND;
+  /** The step of the first jump she presses the second on, by default: a fifth of a second in. */
+  const AGAIN = 12;
+
+  interface JumpingParams {
+    /** Her feet as she jumps. */
+    from?: Vec3;
+    facing?: number;
+    level?: Colliders;
+    /** The step of the jump she jumps again on. */
+    again?: number;
+    /** How many steps of it, from the press off the ground. */
+    steps?: number;
+  }
+
+  /** The owner through a jump and another in the air, a step at a time, as the physics has it. */
+  function jumping({
+    from = at(0, 0),
+    facing = 0,
+    level = open,
+    again = AGAIN,
+    steps = 2 * SECOND,
+  }: JumpingParams = {}): DroneOwner[] {
+    const owners: DroneOwner[] = [];
+    let player = createPlayerState(from);
+
+    for (let step = 0; step < steps; step++) {
+      player = stepPlayer(player, {
+        input: { x: 0, z: 0, jump: step === 0 || step === again, facing },
+        level,
+        dt: DT,
+        speed: TEST_TUNING.character.speed,
+      });
+      owners.push({
+        position: player.position,
+        facing,
+        alive: true,
+        velocity: player.velocity,
+        lifted: risingOnAirJump(player),
+      });
+    }
+
+    return owners;
+  }
+
+  interface LiftParams extends JumpingParams {
+    tuning?: DroneTuning;
+    targets?: readonly Target[];
+    /** Steps the drones fly round her standing before she jumps: where on their laps it finds them. */
+    warmUp?: number;
+  }
+
+  /** A jump and another in the air, with her drones: her and them at every step of it. */
+  function lift({ tuning = DRONES, targets = [], warmUp = WARM_UP, ...jump }: LiftParams = {}) {
+    const { from = at(0, 0), facing = 0, level = open } = jump;
+    const standing: DroneOwner = { ...owner(), position: from, facing };
+    const flying = run(createDrones(from, facing, tuning), {
+      steps: warmUp,
+      who: standing,
+      level,
+      tuning,
+    });
+    const owners = jumping(jump);
+    const { history, shots } = run(flying.drones, {
+      steps: owners.length,
+      who: (step) => owners[step],
+      targets,
+      level,
+      tuning,
+    });
+
+    return { owners, history, shots, before: flying.drones };
+  }
+
+  /** The point the two are either side of, in the open: under the middle of her feet. */
+  function underFeet({ position }: DroneOwner): Vec3 {
+    return { ...position, y: position.y - DRONE.underFoot };
+  }
+
+  /** Where a drone's place on its lap is from her, over the floor. */
+  function lapOffset({ id, angle }: Drone): Vec3 {
+    const { radius } = DRONE_ROUTES[id % DRONE_ROUTES.length];
+
+    return { x: Math.sin(angle) * radius, y: 0, z: Math.cos(angle) * radius };
+  }
+
+  /** Every pair of drones at a step is further apart than a drone is wide. */
+  function expectApart(drones: readonly Drone[]) {
+    for (const [i, a] of drones.entries()) {
+      for (const b of drones.slice(i + 1)) {
+        expect(distance(a.position, b.position)).toBeGreaterThan(DRONE.radius * 2);
+      }
+    }
+  }
+
+  it('puts two drones under her feet within a tenth of a second, and holds them there', () => {
+    const { owners, history } = lift();
+    const lifted = owners.flatMap((who, step) => (who.lifted ? [step] : []));
+
+    // She rises for airJumpSpeed / gravity seconds, from the step of the press.
+    expect(lifted[0]).toBe(AGAIN);
+    expect(lifted.length).toBeGreaterThan(0.25 * SECOND);
+
+    for (const step of lifted) {
+      const lifting = history[step].filter((drone) => drone.lifting);
+      const middle = underFeet(owners[step]);
+      const since = step - AGAIN;
+
+      expect(lifting).toHaveLength(2);
+      for (const drone of lifting) {
+        const off = Math.abs(distance(drone.position, middle) - DRONE.footSpread);
+        const under = owners[step].position.y - (drone.position.y + DRONE.radius);
+
+        if (since >= 6) {
+          expect(off).toBeLessThan(0.3);
+        }
+        if (since >= 12) {
+          // There: its top just under her soles, however fast she rises.
+          expect(off).toBeLessThan(0.02);
+          expect(under).toBeGreaterThan(0);
+          expect(under).toBeLessThan(0.08);
+        }
+      }
+
+      if (since >= 12) {
+        // One each side of the middle of her feet.
+        const [a, b] = lifting;
+        expect(distance(a.position, b.position)).toBeCloseTo(DRONE.footSpread * 2, 1);
+      }
+    }
+  });
+
+  it('takes the two lowest drones, and keeps the same two for the whole lift', () => {
+    const { owners, history, before } = lift();
+    const lowest = [...before]
+      .sort((a, b) => a.position.y - b.position.y)
+      .slice(0, 2)
+      .map((drone) => drone.id)
+      .sort();
+
+    for (const [step, drones] of history.entries()) {
+      const lifting = drones.filter((drone) => drone.lifting).map((drone) => drone.id);
+
+      expect(lifting.sort()).toEqual(owners[step].lifted ? lowest : []);
+    }
+  });
+
+  it('keeps each on the side its lap is on, so neither flies back under her', () => {
+    for (const warmUp of [0, 1 * SECOND, 3 * SECOND, 7 * SECOND, 11 * SECOND]) {
+      const { owners, history } = lift({ warmUp });
+      const last = owners.map((who) => who.lifted).lastIndexOf(true);
+      const [a, b] = history[last].filter((drone) => drone.lifting);
+      const laps = { x: lapOffset(a).x - lapOffset(b).x, z: lapOffset(a).z - lapOffset(b).z };
+      const feet = { x: a.position.x - b.position.x, z: a.position.z - b.position.z };
+
+      // The line between them under her feet is the line between their laps, the same way round.
+      expect(feet.x * laps.x + feet.z * laps.z).toBeCloseTo(
+        DRONE.footSpread * 2 * Math.hypot(laps.x, laps.z),
+        1,
+      );
+    }
+  });
+
+  it('leaves the others on their laps, as if nothing happened', () => {
+    const { owners, history, before } = lift();
+    const unlifted = run(before, {
+      steps: owners.length,
+      who: (step) => ({ ...owners[step], lifted: false }),
+    });
+    const lifting = new Set(
+      history[AGAIN].filter((drone) => drone.lifting).map((drone) => drone.id),
+    );
+
+    expect(lifting.size).toBe(2);
+    for (const [step, drones] of history.entries()) {
+      for (const drone of drones.filter(({ id }) => !lifting.has(id))) {
+        expect(drone).toEqual(unlifted.history[step].find(({ id }) => id === drone.id));
+      }
+    }
+  });
+
+  it('flies them back to their laps once she stops rising', () => {
+    const { owners, history } = lift({ steps: 4 * SECOND });
+    const last = owners.length - 1;
+
+    for (const drone of history[last]) {
+      const route = DRONE_ROUTES[drone.id];
+      const out = Math.hypot(drone.position.x, drone.position.z);
+
+      expect(drone.lifting).toBe(false);
+      expect(out).toBeGreaterThan(route.radius * 0.9);
+      expect(drone.position.y).toBeGreaterThan(route.height - route.rise - 0.01);
+    }
+  });
+
+  it('goes on round its lap while it lifts, so it flies back to where it would have been', () => {
+    const { owners, history, before } = lift();
+    const unlifted = run(before, {
+      steps: owners.length,
+      who: (step) => ({ ...owners[step], lifted: false }),
+    });
+
+    for (const [step, drones] of history.entries()) {
+      expect(drones.map((drone) => drone.angle)).toEqual(
+        unlifted.history[step].map((drone) => drone.angle),
+      );
+    }
+  });
+
+  it('sends a drone that is alone under the middle of her feet', () => {
+    const { owners, history } = lift({ tuning: { ...DRONES, count: 1 } });
+    const step = AGAIN + 12;
+    const [drone] = history[step];
+
+    expect(drone.lifting).toBe(true);
+    expect(distance(drone.position, underFeet(owners[step]))).toBeLessThan(0.02);
+  });
+
+  it('holds the fire of the two under her feet, while the others go on shooting', () => {
+    // Every drone fires every step, at an enemy in reach of them all.
+    const eager = { ...DRONES, fireInterval: 0, volleyGap: 0 };
+    const { owners, shots } = lift({ tuning: eager, targets: [enemyAt(0, 0, -5)] });
+
+    for (const [step, who] of owners.entries()) {
+      const fired = shots.filter((shot) => shot.step === step).length;
+
+      expect(fired).toBe(who.lifted ? eager.count - 2 : eager.count);
+    }
+  });
+
+  it('does not lift an owner who is down', () => {
+    const { owners, before } = lift();
+    const down = { ...owners[AGAIN], alive: false };
+    const { drones } = run(before, { steps: 1, who: down });
+
+    expect(owners[AGAIN].lifted).toBe(true);
+    expect(drones.every((drone) => !drone.lifting)).toBe(true);
+  });
+
+  it('keeps them out of the floor when she jumps again right off it', () => {
+    const { owners, history } = lift({ again: 2 });
+
+    // No room under her feet yet: her soles are lower than a drone is tall.
+    expect(owners[2].position.y).toBeLessThan(DRONE.radius * 2);
+    for (const drones of history) {
+      for (const drone of drones) {
+        expect(drone.position.y).toBeGreaterThan(DRONE.radius + DRONE.clearance - 1e-9);
+      }
+    }
+  });
+
+  it('keeps them out of a block she jumps from, and out of a wall beside her', () => {
+    const crate: Box = { min: { x: -1, y: 0, z: -1 }, max: { x: 1, y: 1, z: 1 } };
+    const wall: Box = { min: { x: 0.4, y: 0, z: -10 }, max: { x: 1.4, y: 6, z: 10 } };
+    const cases: { from: Vec3; block: Box }[] = [
+      // On the crate, near its edge.
+      { from: { x: 0.8, y: 1, z: 0 }, block: crate },
+      // On the floor, her side against the wall.
+      { from: at(0, 0), block: wall },
+    ];
+
+    for (const { from, block } of cases) {
+      for (const again of [2, AGAIN]) {
+        for (const warmUp of [0, 2 * SECOND, 5 * SECOND, 9 * SECOND]) {
+          const level: Colliders = { halfExtent: 30, blocks: [block] };
+          const { owners, history } = lift({ from, level, again, warmUp });
+          let lifts = 0;
+
+          for (const [step, drones] of history.entries()) {
+            for (const drone of drones.filter(({ lifting }) => lifting)) {
+              lifts += 1;
+              expect(owners[step].lifted).toBe(true);
+              expect(gapTo(drone.position, block)).toBeGreaterThan(DRONE.radius);
+            }
+          }
+
+          expect(lifts).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
+  it('never lets two of the four touch, wherever on their laps the jump finds them', () => {
+    for (let warmUp = 0; warmUp < 20 * SECOND; warmUp += 37) {
+      for (const again of [4, AGAIN, 26, 38]) {
+        const { history } = lift({ warmUp, again, steps: 90, facing: warmUp % 3 });
+
+        history.forEach(expectApart);
+      }
+    }
+  });
+
+  it('never lets the two under her feet touch each other, however many share the laps', () => {
+    for (const count of [2, 3, 8, 12]) {
+      for (let warmUp = 0; warmUp < 20 * SECOND; warmUp += 97) {
+        const { history } = lift({ tuning: { ...DRONES, count }, warmUp, steps: 60 });
+        const lifting = new Set(
+          history[AGAIN].filter((drone) => drone.lifting).map((drone) => drone.id),
+        );
+
+        expect(lifting.size).toBe(2);
+        for (const drones of history) {
+          expectApart(drones.filter(({ id }) => lifting.has(id)));
+        }
+      }
     }
   });
 });

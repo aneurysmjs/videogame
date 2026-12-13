@@ -25,6 +25,15 @@ export const MOVEMENT = {
   jumpBuffer: 0.12,
   /** A jump pressed this long after walking off a ledge still fires. */
   coyoteTime: 0.1,
+  /** How many more jumps she can make in the air before she stands again: the double jump. */
+  airJumps: 1,
+  /**
+   * Upward velocity of a jump made in the air. Less than the first one's on purpose: from the top
+   * of a jump off the floor it adds airJumpSpeed² / (2 · gravity) ≈ 0.98 units, 2.43 in all, so the
+   * top of a wall (`COVER.wall.height`, 2.6) stays out of reach from the floor and walls stay
+   * cover. A test holds the two numbers to each other.
+   */
+  airJumpSpeed: 7,
 } as const;
 
 /**
@@ -50,6 +59,8 @@ export interface PlayerState {
   jumpBuffer: number;
   /** Seconds since the player last stood on something. */
   airTime: number;
+  /** Jumps made in the air since the player last stood on something (`MOVEMENT.airJumps` at most). */
+  airJumps: number;
 }
 
 export function createPlayerState(spawn: Vec3): PlayerState {
@@ -60,6 +71,7 @@ export function createPlayerState(spawn: Vec3): PlayerState {
     facing: Math.PI,
     jumpBuffer: 0,
     airTime: 0,
+    airJumps: 0,
   };
 }
 
@@ -127,6 +139,7 @@ export function stepPlayer(
 
   let jumpBuffer = input.jump ? MOVEMENT.jumpBuffer : Math.max(0, state.jumpBuffer - dt);
   let airTime = state.airTime;
+  let airJumps = state.airJumps;
 
   const canJump = state.grounded || airTime <= MOVEMENT.coyoteTime;
 
@@ -135,6 +148,12 @@ export function stepPlayer(
     jumpBuffer = 0;
     // Spend the coyote window, so one press can't jump twice.
     airTime = MOVEMENT.coyoteTime + dt;
+  } else if (input.jump && !canJump && airJumps < MOVEMENT.airJumps) {
+    // A press in the air: the second jump, on this step, rising or falling. With none left the
+    // press stays buffered, for the landing.
+    velocity.y = MOVEMENT.airJumpSpeed;
+    jumpBuffer = 0;
+    airJumps += 1;
   }
 
   velocity.y = Math.max(velocity.y - MOVEMENT.gravity * dt, -MOVEMENT.maxFallSpeed);
@@ -198,13 +217,23 @@ export function stepPlayer(
     facing,
     jumpBuffer,
     airTime: grounded ? 0 : airTime + dt,
+    airJumps: grounded ? 0 : airJumps,
   };
 }
 
 /**
- * Whether the step from `before` to `after` is the one a jump began on. Nothing else ever sends
- * the player upward, so it is the step their vertical velocity turns positive.
+ * Whether the step from `before` to `after` is the one a jump began on, from the ground or in
+ * the air. Nothing else ever sends the player upward, so a jump from the ground is the step
+ * their vertical velocity turns positive; one made in the air may find them rising already.
  */
 export function jumped(before: PlayerState, after: PlayerState): boolean {
-  return before.velocity.y <= 0 && after.velocity.y > 0;
+  return (before.velocity.y <= 0 && after.velocity.y > 0) || after.airJumps > before.airJumps;
+}
+
+/**
+ * Whether the player is rising on a jump made in the air: all the while their drones, if they
+ * have any, are under their feet (`DroneOwner.lifted`).
+ */
+export function risingOnAirJump(player: PlayerState): boolean {
+  return !player.grounded && player.airJumps > 0 && player.velocity.y > 0;
 }

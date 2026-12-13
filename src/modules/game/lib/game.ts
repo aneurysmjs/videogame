@@ -74,6 +74,7 @@ import {
   jumped,
   playerBox,
   type PlayerState,
+  risingOnAirJump,
   stepPlayer,
 } from '@/modules/game/lib/physics';
 import {
@@ -377,9 +378,18 @@ function boltOf(setup: GameSetup, type: EnemyType): WeaponTuning {
   return weaponTuningOf(setup, setup.content.enemies.find(({ id }) => id === type)?.weapon ?? '');
 }
 
-/** The drones' owner: the player, as she stands and fares. */
+/**
+ * The drones' owner: the player, as she stands and fares. Rising on a jump made in the air, she
+ * is lifted: two of them are under her feet.
+ */
 function ownerOf(player: PlayerState, vitals: Vitals): DroneOwner {
-  return { position: player.position, facing: player.facing, alive: isAlive(vitals) };
+  return {
+    position: player.position,
+    facing: player.facing,
+    alive: isAlive(vitals),
+    velocity: player.velocity,
+    lifted: risingOnAirJump(player),
+  };
 }
 
 /** How far apart two points are, as three.js measures it (the aim was measured so). */
@@ -654,7 +664,8 @@ export interface StepGameParams<S, P extends CutPiece> {
  * 2. the enemies (`stepEnemies`), hearing the last step's noises; their bolts are launched;
  * 3. the player (`stepPlayer`), against the blocks and the enemies where they now stand;
  * 4. her weapon (`stepShooting`);
- * 5. the drones: their shots in flight, then `stepDrones`;
+ * 5. the drones: their shots in flight, then `stepDrones`, round her as part 3 left her (on a
+ *    jump made in the air, two go under her feet in the step she makes it);
  * 6. hits (`hitEnemies`), the player's and the drones';
  * 7. the pieces of what was cut (`stepFragments`);
  * 8. the laser: switched, cast, swept, traced, and each cut made at once, so the rest of the

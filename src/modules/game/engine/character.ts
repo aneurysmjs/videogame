@@ -26,6 +26,7 @@ import {
   jumpPhases,
   jumpShows,
   jumpTime,
+  liftedAir,
   type Movement,
   namedClips,
   slotClips,
@@ -38,6 +39,8 @@ import { type Hold, WEAPON, type WeaponDesign } from '@/modules/game/lib/weapon'
 
 /** Seconds to blend from one clip to another, and to change a moving clip's pace. */
 const BLEND = 0.15;
+/** Seconds to catch up with the jump once the drones that lifted it let go. */
+const LET_GO = 0.12;
 /**
  * The player's body. Its origin (`root`) is at the feet, matching the physics' `position`, and it
  * faces +z so `rotation.y = facing` points it where it walks.
@@ -48,6 +51,8 @@ export interface CharacterSyncParams {
   frameTime: number;
   tuning: CharacterTuning;
   aim?: Vec3 | null;
+  /** Whether her drones are under her feet, lifting her: she stands on them as she rises. */
+  lifted?: boolean;
 }
 
 export interface CharacterView {
@@ -120,6 +125,8 @@ export interface AnimatorSyncParams {
   frameTime: number;
   tuning: GaitTuning;
   aiming?: boolean;
+  /** Its drones are lifting it: in the air it stands on them (`liftedAir`), not in the jump's pose. */
+  lifted?: boolean;
 }
 
 /** A model's clips played as its character moves. */
@@ -153,6 +160,8 @@ export function createAnimator(model: FittedModel, target: THREE.Object3D): Anim
   let deathWeight = 0;
   /** Seconds since it last came down: 0 in the air, never jumped is forever. */
   let sinceLanding = Number.POSITIVE_INFINITY;
+  /** How far behind the jump its pose is (in `Gait.air`): while its drones lift it, and just after. */
+  let behind = 0;
   let wasAlive = true;
 
   for (const part of GROUND_PARTS) {
@@ -180,7 +189,7 @@ export function createAnimator(model: FittedModel, target: THREE.Object3D): Anim
   }
 
   return {
-    sync({ motion, alive, frameTime, tuning, aiming = false }) {
+    sync({ motion, alive, frameTime, tuning, aiming = false, lifted = false }) {
       /** The clip a part plays now: the one made with the weapon up, while it is. */
       const playing = (part: GroundPart) => (aiming && aimed[part]) || ground[part];
       const cycle = (part: Movement) => playing(part)?.getClip().duration ?? null;
@@ -206,8 +215,20 @@ export function createAnimator(model: FittedModel, target: THREE.Object3D): Anim
       }
       wasAlive = alive;
 
+      // Lifted by its drones it stands on them: that far behind the jump it would be in. Let go,
+      // it catches up over a moment, so its legs never snap up.
+      if (gait.air === null) {
+        behind = 0;
+      } else if (lifted) {
+        behind =
+          gait.air - liftedAir({ rising: motion.velocity.y, liftSpeed: MOVEMENT.airJumpSpeed });
+      } else {
+        behind = easeToward({ current: behind, target: 0, frameTime, seconds: LET_GO });
+      }
+
       if (jump && model.jump) {
-        const shown = { phases: model.jump.phases, air: gait.air, sinceLanding };
+        const air = gait.air === null ? null : gait.air - Math.max(0, behind);
+        const shown = { phases: model.jump.phases, air, sinceLanding };
         jumpWeight = ease(jumpWeight, jumpShows({ ...shown, moving: gait.moving !== null }));
         jump.time = jumpTime(shown);
         jump.setEffectiveWeight(jumpWeight * (1 - deathWeight));
@@ -330,14 +351,21 @@ export function createCharacterView(
   return {
     root,
 
-    sync({ player, alive, frameTime, tuning, aim = null }) {
+    sync({ player, alive, frameTime, tuning, aim = null, lifted = false }) {
       sinceAim = aim ? 0 : sinceAim + frameTime;
       aimedAt = aim ?? (sinceAim < WEAPON.aimHold && alive ? aimedAt : null);
 
       if (model && animator) {
         model.body.scale.setScalar(tuning.height / model.height);
         model.body.rotation.y = THREE.MathUtils.degToRad(tuning.turn);
-        animator.sync({ motion: player, alive, frameTime, tuning, aiming: aimedAt !== null });
+        animator.sync({
+          motion: player,
+          alive,
+          frameTime,
+          tuning,
+          aiming: aimedAt !== null,
+          lifted,
+        });
       }
 
       // After the clips: they swing the arms, and the weapon is held whatever they do.

@@ -246,7 +246,8 @@ src/modules/game/
     game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
                 #   { state, events, cameraYaw }; GameState (the whole game as plain data),
                 #   GameSetup (what it is played on), GameInput, LaserPort, GameEvent
-    physics.ts  # stepPlayer(state, { input, level, dt }) → next state
+    physics.ts  # stepPlayer(state, { input, level, dt }) → next state; a jump, and one more in
+                #   the air (risingOnAirJump)
     controls.ts # intent + camera + pointer → camera yaw, heading (to the pointer) and MoveInput
     orbit.ts    # third-person camera math: look, offset (no zoom: the distance is a setting)
     camera.ts   # the camera's settings (CameraSettings) and their rows (CAMERA_FIELDS), which
@@ -278,7 +279,8 @@ src/modules/game/
                 #   of sight), pickBound and wayInShadow (the hidden place on the way somewhere,
                 #   and how to come at it unseen), searchPoints (where to look for someone)
     navigation.ts # walkable grid + A* + path smoothing, for enemies finding their way
-    drones.ts   # the player's drones: routes round the player, targeting, taking turns to fire
+    drones.ts   # the player's drones: routes round the player, targeting, taking turns to fire,
+                #   and two under her feet while she rises on a jump made in the air
     vitals.ts   # the player's health: damage, regen, going down, respawning
     hud.ts      # folds health reports into what the HUD shows (and counts hits for the flash)
     sound.ts    # hear(): how loud and on which side a sound is for the player; per-sound volumes;
@@ -301,7 +303,8 @@ src/modules/game/
     tuning.ts   # what the editor can change (Tuning, DEFAULT_TUNING) and its slider table
     editorWidth.ts # the editor sidebar's width limits (EDITOR_WIDTH, clampEditorWidth)
     character.ts # the main character's tuning (speed, height, strides, turn); gaitOf(): walk,
-                #   run, back up, stand or jump, and how fast to play it; the jump's timing
+                #   run, back up, stand or jump, and how fast to play it; the jump's timing;
+                #   liftedAir(): how far through the jump she is shown while drones lift her
   engine/       # three.js + DOM, no React
     createGame.ts  # renderer, scene, the loop (input → stepGame → events played → views
                    #   synced), the laser's port over the views, follow camera; the Game handle
@@ -333,7 +336,8 @@ src/modules/game/
     fragments.ts   # sliceSolid: cut what is on screen into pieces; createFragmentView draws them
     enemies.ts     # createEnemyView: enemies (their type's model, or robots), mood light,
                    #   wind-up flare, health bars
-    drones.ts      # createDroneView: drones, with an eye and a band lit by what they are doing
+    drones.ts      # createDroneView: drones, with an eye and a band lit by what they are doing,
+                   #   and a jet under one that lifts her
     sound.ts       # createSoundPlayer: loads the recordings, plays cues (by name, or any file
                    #   of the folder with playFile) and keeps loops going with Web Audio
   assets/
@@ -491,6 +495,19 @@ plugin for the dev server only (see Editor).
 - **Movement has a little weight**: horizontal velocity accelerates toward what the keys ask for
   (`groundAcceleration`, full speed in ~0.1 s) and much more slowly in the air
   (`airAcceleration`), so a jump keeps its momentum. Hitting a wall zeroes the velocity into it.
+- **She jumps, and once more in the air** (`MOVEMENT.airJumps`, 1; `stepPlayer`,
+  `PlayerState.airJumps`): Space again before she lands is a second jump, on that step, whether
+  she is rising or falling. It needs no drones: they are how it looks (see Drones), never what
+  allows it.
+  - **It is weaker than the first** (`airJumpSpeed` 7 against `jumpSpeed` 8.5): the two from the
+    floor reach 2.43 units, under a wall's 2.6 (`COVER.wall.height`), so walls stay cover. A
+    test holds the two numbers to each other: raise one and it says so. From a barricade she
+    does get onto a wall.
+  - **One a flight**: the count goes back to 0 when she stands on something. Walking off a ledge
+    leaves it whole: a press within the coyote time is the ground jump, and the one in the air
+    is still to come. With none left, a press is buffered for the landing, as before.
+  - `jumped` is true for either jump (both sound the same), and `risingOnAirJump(player)` is
+    true while she goes up on the second: the drones' cue.
 - **Collision** is axis-aligned boxes resolved one axis at a time (x, z, then y). There is no swept
   test: it relies on one step's travel (≤ 0.67 units at max fall speed) being smaller than the
   player. Raise `maxFallSpeed` or speeds a lot and that stops holding.
@@ -847,6 +864,31 @@ plugin for the dev server only (see Editor).
     shots are launched, and their hits go to `hitEnemies` together with the player's. Drone shots
     are a third `Flight`, drawn by a third `createShotView`.
   - Drones can't be hit and block nothing: enemies, bolts and the player's aim ignore them.
+  - **Two of them lift her on a jump made in the air** (`DroneOwner.lifted`, from
+    `risingOnAirJump`; `Drone.lifting`). It is a look: the jump is the physics', made on the
+    press, and never waits for them (see Movement). On that step the two lowest drones
+    (`liftersOf`: the same two until it is over) leave their laps for under her feet, and are
+    there within a tenth of a second: each is first carried along with her (`owner.velocity`),
+    then closes at `DRONE.rush` (25 a second, against `follow`'s 8). When she stops rising they
+    fly back to their laps, which went on turning meanwhile.
+    - **Under her soles, either side of the middle, in line with their laps** (`underFoot` 0.25
+      below, `footSpread` 0.28 out; `underFoot()`): not her left and her right foot. Each then
+      darts straight in and leaves by its own side. Sent to a foot each, the two flew back
+      through one another.
+    - Never into the floor or a block she is over (`groundUnder`): they stay a drone's room
+      above it, so a jump made just over the ground has them at her ankles.
+    - **They hold fire while they lift** and face the way she does; the others go on as they
+      were. One drone alone goes under the middle; with none she jumps the same.
+    - Down, nobody is lifted (`liftersOf`).
+    - **The limit**: with four (the game's) no two ever touch, lifting or flying back, and a
+      test says so over many timings; nor do the pair with 2, 3, 8 or 12. With more than four
+      (laps shared), one flying back can brush one on its lap for a frame. Only a look: drones
+      block nothing.
+  - **Seen, not heard**: a lifting drone burns a jet under it (`engine/drones.ts`: a cone,
+    unlit and additive, fading to its point by vertex colours; never a light, which would
+    recompile every material) and its eye and band flare. She **stands on them** while they
+    lift (`liftedAir`, see The character's model). The second jump sounds as the first does:
+    the lift has no sound of its own.
 - **Sound** (`lib/sound.ts`, `engine/sound.ts`): nine sounds played once, one file each (the
   player's shot, a drone's shot, an enemy's bolt, an enemy going down, the player going down, a
   jump, the laser coming on, going off and cutting), one loop, the laser's hum, and the
@@ -1039,6 +1081,13 @@ plugin for the dev server only (see Editor).
     `fitModel` caps the clip's hips at standing height (a copy: clips are shared between
     games), since the physics does the lifting; its crouches stay. Animation runs in the
     render path on the frame time, so it stops while paused.
+  - **Lifted by her drones, she stands on them** (`liftedAir`, `GAIT.liftAir`;
+    `CharacterView.sync`'s `lifted`, true while any drone is `lifting`). A second jump finds
+    the clip half way through, legs tucked up, away from the drones meant to be pushing them.
+    So while they lift, the animator shows the jump near its start instead (from 0 as they
+    take her to `liftAir` as she stops rising: legs down, soles on them), and remembers how
+    far behind the real jump that is (`behind`). When they let go it catches up over `LET_GO`
+    (0.12 s), so she folds into the jump as they peel away and nothing snaps.
   - `CharacterView.dispose()` releases the model, its textures and skeletons; a model that
     finishes loading after the game was disposed is released at once.
   - **Clips made with the weapon up play while it is** (`Casting.aimed`, `FittedModel.aimed`).

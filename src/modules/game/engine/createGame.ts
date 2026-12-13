@@ -440,6 +440,8 @@ export function createGame(
         frameTime: elapsed,
         tuning: tuning.character,
         aim: now.aim,
+        // Two drones under her feet: she stands on them while they push her up.
+        lifted: now.drones.some((drone) => drone.lifting),
       });
       placeCamera(real, cut);
       // Down, the model's death clip shows it; without one, the body squashes and fades.
