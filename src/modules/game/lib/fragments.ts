@@ -53,6 +53,19 @@ export interface FragmentShape extends SolidShape {
   cuts: readonly HalfSpace[];
 }
 
+/**
+ * A push a piece gives itself for a while: what was left of a rocket's motor. It pushes along a
+ * line of the piece's own, so it turns as the piece tumbles.
+ */
+export interface Thrust {
+  /** A unit vector, in the piece's own frame. */
+  along: Vec3;
+  /** Metres a second, each second. */
+  acceleration: number;
+  /** Seconds it burns, from the cut. */
+  for: number;
+}
+
 /** A piece to add: where it is, how it moves and what it is like. */
 export interface FragmentSpec {
   /** Its centre of mass. */
@@ -64,6 +77,8 @@ export interface FragmentSpec {
   shape: FragmentShape;
   /** A crumb of a cut, too small to keep: it burns away as it comes, shrinking from the start. */
   burning?: boolean;
+  /** Pushing itself on, for a while. */
+  thrust?: Thrust;
 }
 
 export interface Fragment extends Omit<FragmentSpec, 'burning'> {
@@ -197,7 +212,11 @@ function createFragment(id: number, { burning = false, ...spec }: FragmentSpec):
     mass,
     invInertia: invInertiaOf(spec.shape, mass),
     radius: reach,
-    topSpeed: Math.max(FRAGMENTS.maxSpeed, length(spec.velocity)),
+    // A thrust takes it past its speed at birth: as far as it can push it.
+    topSpeed: Math.max(
+      FRAGMENTS.maxSpeed,
+      length(spec.velocity) + (spec.thrust ? spec.thrust.acceleration * spec.thrust.for : 0),
+    ),
     age: burning ? FRAGMENTS.lifetime - FRAGMENTS.fadeTime : 0,
     still: 0,
     asleep: false,
@@ -285,6 +304,45 @@ export function burnFragment(state: Fragments, id: number): Fragments {
     ...state,
     bodies: state.bodies.map((body) => (body.id === id ? { ...body, age: fading } : body)),
   };
+}
+
+/** A blast: where, how far it reaches, and how fast it throws what is at its centre. */
+export interface BlastPush {
+  at: Vec3;
+  radius: number;
+  /** Metres a second at the centre, down to none at the edge. */
+  speed: number;
+}
+
+/**
+ * The pieces a blast throws: each whose middle is within its radius is sent away from the
+ * centre, faster the nearer it is, and woken. Nothing shields a piece.
+ */
+export function blastFragments(state: Fragments, { at, radius, speed }: BlastPush): Fragments {
+  if (radius <= 0 || speed <= 0) {
+    return state;
+  }
+
+  let thrown = false;
+  const bodies = state.bodies.map((body) => {
+    const away = sub(body.position, at);
+    const distance = length(away);
+
+    if (distance >= radius) {
+      return body;
+    }
+
+    thrown = true;
+    // Straight up from a blast right under it.
+    const direction = distance > 1e-6 ? scale(away, 1 / distance) : { x: 0, y: 1, z: 0 };
+
+    return {
+      ...woken(body),
+      velocity: add(body.velocity, direction, speed * (1 - distance / radius)),
+    };
+  });
+
+  return thrown ? { ...state, bodies } : state;
 }
 
 /** Not going yet: younger than when a piece starts to fade (a crumb is born going). */
@@ -1035,6 +1093,22 @@ function subStepsOf(bodies: readonly Body[], dt: number): number {
   return Math.min(MAX_SUB_STEPS, parts);
 }
 
+/** A piece's own thrust, while it burns: along its own line, as it is turned. */
+function push(body: Body, dt: number) {
+  const { thrust, age } = body.source;
+
+  if (!thrust || age >= thrust.for) {
+    return;
+  }
+
+  const { m } = body;
+  const { x, y, z } = thrust.along;
+  const gain = thrust.acceleration * dt;
+  body.vx += (m[0] * x + m[1] * y + m[2] * z) * gain;
+  body.vy += (m[3] * x + m[4] * y + m[5] * z) * gain;
+  body.vz += (m[6] * x + m[7] * y + m[8] * z) * gain;
+}
+
 /** Every piece through `dt`: pulled down, its contacts settled, moved, and left to settle. */
 function simulate(bodies: Body[], level: Colliders, dt: number) {
   const contacts: Contact[] = [];
@@ -1054,6 +1128,7 @@ function simulate(bodies: Body[], level: Colliders, dt: number) {
   for (const body of bodies) {
     if (!body.asleep) {
       body.vy -= FRAGMENTS.gravity * dt;
+      push(body, dt);
     }
   }
 

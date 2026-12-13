@@ -145,14 +145,14 @@ export function muzzleFor(feet: Vec3, target: Vec3, hold: Hold): Vec3 {
   return muzzleOf(aimWeapon({ feet, facing, target, hold }), hold);
 }
 
-interface SweepParams {
+export interface SweepParams {
   level: Colliders;
   targets: readonly Target[];
   dt: number;
 }
 
 /** Where a projectile hit something, and which target (`null`: a block or the floor). */
-interface SweepHit {
+export interface SweepHit {
   position: Vec3;
   target: number | null;
 }
@@ -162,7 +162,10 @@ interface SweepHit {
  * or the floor) if it did, and which target if it was one; a swept test, so even a fast
  * projectile can't pass through a thin block or a target.
  */
-function sweep(projectile: Projectile, { level, targets, dt }: SweepParams): SweepHit | null {
+export function sweepProjectile(
+  projectile: Pick<Projectile, 'position' | 'velocity'>,
+  { level, targets, dt }: SweepParams,
+): SweepHit | null {
   const direction = unit(projectile.velocity);
 
   if (!direction) {
@@ -236,7 +239,7 @@ export function stepFlight<S extends Flight>(
   const hits: number[] = [];
 
   for (const projectile of state.projectiles) {
-    const hit = sweep(projectile, { level, targets, dt });
+    const hit = sweepProjectile(projectile, { level, targets, dt });
 
     if (hit) {
       impacts.push({ id: nextId++, position: hit.position, age: 0 });

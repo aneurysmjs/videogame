@@ -3,6 +3,7 @@ import type { Box, EnemySpawn, Level, Vec3 } from '@/modules/game/lib/level';
 import { createNavGrid, findPath, lineWalkable, type NavGrid } from '@/modules/game/lib/navigation';
 import { overlaps, PLAYER_SIZE, playerBox } from '@/modules/game/lib/physics';
 import { clearLine } from '@/modules/game/lib/ray';
+import { blastSafe, type LauncherTuning } from '@/modules/game/lib/rockets';
 import type { Shot } from '@/modules/game/lib/shooting';
 import {
   type Ally,
@@ -17,6 +18,7 @@ import {
   spotHolds,
   wayInShadow,
 } from '@/modules/game/lib/tactics';
+import { length, sub, ZERO } from '@/modules/game/lib/vec3';
 import { aimWeapon, type Hold, muzzleOf, type WeaponTuning } from '@/modules/game/lib/weapon';
 
 /**
@@ -65,6 +67,12 @@ export interface EnemyKind {
   tuning: EnemyTuning;
   hold: Hold;
   weapon: WeaponTuning;
+  /**
+   * Its weapon's rockets, when it is a launcher: then it fires no sooner than their `cooldown`,
+   * from no further than their `range`, and never where an ally would be in the blast. `null`: a
+   * gun.
+   */
+  launcher: LauncherTuning | null;
 }
 
 /** The types of enemy in a game, in order: the order types are rolled in, and the editor's. */
@@ -79,8 +87,15 @@ export interface Enemy {
   lives: number;
   /** Feet, like the player's position. */
   position: Vec3;
+  /**
+   * How a blast threw it, in metres a second over the floor (its `y` is 0): it slides that way,
+   * braking at `ENEMY.throwBrake`, and does nothing of its own until it stops (`offItsFeet`).
+   * Up or down: a blast that fells it throws the body.
+   */
+  thrown: Vec3;
   /** Which way it looks, as a yaw (0 = +z), like the player's `facing`. */
   facing: number;
+  /** Hits left before it goes down: a part of one, after a blast. */
   health: number;
   mood: EnemyMood;
   /** The patrol point it is walking to. */
@@ -316,6 +331,12 @@ export const ENEMY = {
    */
   beamRoom: 2.5,
   /**
+   * Thrown by a blast, it slows down this much each second (m/s²) over the floor: off its feet,
+   * as the player is, and brought down. From the middle of a blast (9 m/s, the launcher's
+   * `knockback`) it slides about 1.6 m, for about a third of a second.
+   */
+  throwBrake: 25,
+  /**
    * Searching: places it checks after the last known one, how close counts as having got to
    * one, seconds it looks round there and how far it turns either way (radians), and how fast
    * it goes from one to the next, as a share of its chase speed.
@@ -434,6 +455,14 @@ function isUp(enemy: Enemy): boolean {
   return enemy.downFor === null;
 }
 
+/**
+ * Whether a blast has it off its feet: it slides where it was thrown, and does nothing of its own
+ * (it neither walks nor turns, nor winds up a shot) until it has stopped.
+ */
+export function offItsFeet(enemy: Enemy): boolean {
+  return enemy.thrown.x !== 0 || enemy.thrown.z !== 0;
+}
+
 function flatDistance(a: Vec3, b: Vec3): number {
   return Math.hypot(b.x - a.x, b.z - a.z);
 }
@@ -469,6 +498,7 @@ function spawnEnemy(world: EnemyWorld, { id, lives }: SpawnEnemyParams): Enemy {
     type,
     lives,
     position: { ...start },
+    thrown: ZERO,
     facing: yawToward(start, next, 0),
     health: kindOf(world.roster, type).tuning.maxHealth,
     mood: 'patrol',
@@ -715,8 +745,49 @@ function moveBody({ position, velocity, dt, level, others }: MoveBodyParams): Mo
   return { position: current, blocked };
 }
 
-function fireIntervalOf(id: number, tuning: EnemyTuning): number {
-  return tuning.fireInterval + (id % 3) * 0.3;
+interface SlideParams {
+  dt: number;
+  level: Level;
+  /** What it may not slide into: the player and the others up, for one that is up; none, down. */
+  others: readonly Box[];
+}
+
+/**
+ * An enemy a blast threw, a step on: moved as it was thrown (by `moveBody`, so a block, the edge
+ * and whoever it may not crowd stop it, each on its own axis), and slower by `ENEMY.throwBrake`,
+ * down to standing.
+ */
+function slide(enemy: Enemy, { dt, level, others }: SlideParams): Enemy {
+  if (!offItsFeet(enemy)) {
+    return enemy;
+  }
+
+  const { thrown, position } = enemy;
+  const moved = moveBody({ position, velocity: thrown, dt, level, others }).position;
+  const speed = Math.hypot(thrown.x, thrown.z);
+  const left = Math.max(0, speed - ENEMY.throwBrake * dt) / speed;
+
+  return {
+    ...enemy,
+    position: moved,
+    // Stopped on an axis, it is no longer thrown along it.
+    thrown:
+      left === 0
+        ? ZERO
+        : {
+            x: moved.x === position.x ? 0 : thrown.x * left,
+            y: 0,
+            z: moved.z === position.z ? 0 : thrown.z * left,
+          },
+  };
+}
+
+/**
+ * Seconds from one of its shots to the next: its type's, a little more for some (by its id), and
+ * never under its launcher's cooldown.
+ */
+function fireIntervalOf(id: number, { tuning, launcher }: EnemyKind): number {
+  return Math.max(tuning.fireInterval + (id % 3) * 0.3, launcher?.cooldown ?? 0);
 }
 
 /**
@@ -725,15 +796,28 @@ function fireIntervalOf(id: number, tuning: EnemyTuning): number {
  */
 function someoneElseShooting(enemies: readonly Enemy[], index: number, roster: Roster): boolean {
   return enemies.some((other, i) => {
-    const theirs = kindOf(roster, other.type).tuning;
+    const theirs = kindOf(roster, other.type);
 
     return (
       i !== index &&
       isUp(other) &&
       (other.windup !== null ||
-        other.cooldown > fireIntervalOf(other.id, theirs) - theirs.volleyGap)
+        other.cooldown > fireIntervalOf(other.id, theirs) - theirs.tuning.volleyGap)
     );
   });
+}
+
+export interface ClearOfBlastParams {
+  /** Where its rocket would burst. */
+  at: Vec3;
+  launcher: LauncherTuning | null;
+  /** Itself, and every ally up. */
+  own: readonly Box[];
+}
+
+/** Whether its shot leaves its own side out of harm: always, from a gun. */
+function clearOfBlast({ at, launcher, own }: ClearOfBlastParams): boolean {
+  return launcher === null || blastSafe({ at, launcher, friends: own });
 }
 
 /** Back to patrolling: forget the player. */
@@ -1303,6 +1387,8 @@ function think(enemy: Enemy, { index, enemies, world, player, dt }: ThinkParams)
   const kind = kindOf(world.roster, enemy.type);
   const { tuning } = kind;
   const own: OwnWorld = { level, grid: world.grid, tuning };
+  // Thrown by a blast, it still notices and makes up its mind, but slides and does nothing else.
+  const thrown = offItsFeet(enemy);
   let next: Enemy = { ...enemy, hurt: Math.max(0, enemy.hurt - dt), age: enemy.age + dt };
 
   // Notice.
@@ -1348,22 +1434,27 @@ function think(enemy: Enemy, { index, enemies, world, player, dt }: ThinkParams)
     }
   }
 
-  const moved = moveBody({
-    position: next.position,
-    velocity: desired,
-    dt,
-    level,
-    others: [playerBox(player.position), ...friends],
-  });
-  next = { ...next, position: moved.position, facing: wrapAngle(move.facing) };
+  const others = [playerBox(player.position), ...friends];
+  if (thrown) {
+    next = slide(next, { dt, level, others });
+  } else {
+    const moved = moveBody({ position: next.position, velocity: desired, dt, level, others });
+    next = { ...next, position: moved.position, facing: wrapAngle(move.facing) };
+  }
 
-  // Fire: wind up while it can see the player in range, then let the bolt go.
+  // Fire: wind up while it can see the player in range, then let the bolt go. Off its feet, a
+  // wind-up is lost.
   let shot: EnemyShot | null = null;
   let cooldown = Math.max(0, next.cooldown - dt);
-  let windup = next.windup;
+  let windup = thrown ? null : next.windup;
   const eye = eyeOf(next.position);
   const chest = chestOf(player.position);
-  const inRange = flatDistance(next.position, player.position) <= ENEMY.attackRange;
+  // A launcher's rockets go no further than its range.
+  const inRange =
+    flatDistance(next.position, player.position) <= ENEMY.attackRange &&
+    (kind.launcher === null || length(sub(chest, eye)) <= kind.launcher.range);
+  // Its own side, itself included: what a rocket's blast must leave out.
+  const side = [enemyBox(next.position), ...friends];
   // The muzzle of its weapon, held where its type holds it and pointed at the player: where the
   // bolt leaves from. Its eye seeing the player is not enough to shoot: the weapon, held on its
   // right, may still be behind the corner it is looking round.
@@ -1388,25 +1479,28 @@ function think(enemy: Enemy, { index, enemies, world, player, dt }: ThinkParams)
         speed: kind.weapon.speed,
         lead: tuning.aimLead * (ENEMY.zeroIn[next.aimed] ?? 1),
       });
-      shot = {
-        origin,
-        target: clearLine(origin, ahead, level.blocks) ? ahead : chest,
-        type: next.type,
-        by: next.id,
-      };
+      const target = clearLine(origin, ahead, level.blocks) ? ahead : chest;
+      // A rocket that would burst among its own is not sent: it waits for a better moment.
+      const safe = clearOfBlast({ at: target, launcher: kind.launcher, own: side });
+      shot = safe ? { origin, target, type: next.type, by: next.id } : null;
       windup = null;
-      cooldown = fireIntervalOf(enemy.id, tuning);
+      cooldown = safe ? fireIntervalOf(enemy.id, kind) : cooldown;
+    }
+
+    if (shot) {
       // Shoot and move: the next place to stand is somewhere else.
       next = { ...next, aimed: next.aimed + 1, shift: true, rethink: 0 };
     }
   } else if (
+    !thrown &&
     next.mood === 'chase' &&
     lineOfFire &&
     inRange &&
     cooldown === 0 &&
     !someoneElseShooting(enemies, index, world.roster) &&
-    // Never with a friend in the way.
-    clearLine(eye, chest, friends)
+    // Never with a friend in the way, nor near where its rocket would burst.
+    clearLine(eye, chest, friends) &&
+    clearOfBlast({ at: chest, launcher: kind.launcher, own: side })
   ) {
     windup = 0;
   }
@@ -1513,14 +1607,26 @@ export function stepEnemies(
         downFor >= kindOf(world.roster, enemy.type).tuning.respawnDelay &&
         !overlaps(enemyBox(spawn.patrol[0]), playerBox(player.position));
 
+      // A body thrown by the blast that felled it slides on, through anyone: it blocks nobody.
       next[index] = comesBack
         ? spawnEnemy(world, { id: enemy.id, lives: enemy.lives + 1 })
-        : { ...enemy, downFor, hurt: Math.max(0, enemy.hurt - dt) };
+        : {
+            ...slide(enemy, { dt, level: world.level, others: [] }),
+            downFor,
+            hurt: Math.max(0, enemy.hurt - dt),
+          };
       continue;
     }
 
     if (mode === 'frozen') {
-      next[index] = standStill(enemy, dt);
+      // Frozen, it does nothing of its own; a blast still throws it.
+      const others = next
+        .filter((other, i) => i !== index && isUp(other))
+        .map((other) => enemyBox(other.position));
+      next[index] = standStill(
+        slide(enemy, { dt, level: world.level, others: [playerBox(player.position), ...others] }),
+        dt,
+      );
       continue;
     }
 
@@ -1575,7 +1681,30 @@ export function hitEnemies(
   hits: readonly number[],
   shooter: Vec3,
 ): EnemiesDowned {
-  if (hits.length === 0) {
+  return woundEnemies(
+    enemies,
+    hits.map((id) => ({ id, hits: 1 })),
+    shooter,
+  );
+}
+
+/** What something took off an enemy: its id, and how many hits' worth (a blast's: a part of one). */
+export interface EnemyWound {
+  id: number;
+  hits: number;
+}
+
+/**
+ * Apply wounds to the enemies, as `hitEnemies` applies hits: each takes off as many hits as it
+ * is worth, a part of one too (a blast's), and an enemy whose health runs out goes down. A
+ * wounded enemy reacts as a hit one does: one not fighting comes looking where `from` is.
+ */
+export function woundEnemies(
+  enemies: Enemy[],
+  wounds: readonly EnemyWound[],
+  from: Vec3,
+): EnemiesDowned {
+  if (wounds.length === 0) {
     return { enemies, downed: 0 };
   }
 
@@ -1583,9 +1712,10 @@ export function hitEnemies(
   const next = enemies.map((enemy) => {
     let health = enemy.health;
 
-    for (const id of hits) {
-      if (id === enemy.id && health > 0) {
-        health -= 1;
+    for (const { id, hits } of wounds) {
+      if (id === enemy.id && health > 0 && hits > 0) {
+        // What is left of a health under a millionth is none: parts of hits add up unevenly.
+        health = health - hits < 1e-6 ? 0 : health - hits;
       }
     }
 
@@ -1609,10 +1739,43 @@ export function hitEnemies(
           rethink: 0,
           cooldown: enemy.windup === null ? Math.max(enemy.cooldown, ENEMY.flinch) : enemy.cooldown,
         }
-      : { ...alert(enemy, shooter), health, hurt: ENEMY.hurtFlash };
+      : { ...alert(enemy, from), health, hurt: ENEMY.hurtFlash };
   });
 
   return { enemies: next, downed };
+}
+
+/** A blast's push on an enemy: its id, and metres a second (only those over the floor count). */
+export interface EnemyThrow {
+  id: number;
+  knock: Vec3;
+}
+
+/**
+ * Throw enemies (by id) as a blast does: each push is added to how it was already thrown, over the
+ * floor (they do not leave it), and it slides from the next step on (`stepEnemies`). Up or down:
+ * one the blast felled is thrown with it.
+ */
+export function throwEnemies(enemies: Enemy[], throws: readonly EnemyThrow[]): Enemy[] {
+  const pushed = throws.filter(({ knock }) => knock.x !== 0 || knock.z !== 0);
+
+  if (pushed.length === 0) {
+    return enemies;
+  }
+
+  return enemies.map((enemy) => {
+    const mine = pushed.filter(({ id }) => id === enemy.id);
+
+    return mine.length === 0
+      ? enemy
+      : {
+          ...enemy,
+          thrown: mine.reduce(
+            (sum, { knock }) => ({ x: sum.x + knock.x, y: 0, z: sum.z + knock.z }),
+            enemy.thrown,
+          ),
+        };
+  });
 }
 
 /**

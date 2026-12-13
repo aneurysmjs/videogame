@@ -1,10 +1,11 @@
 import { gaitOf } from '@/modules/game/lib/character';
-import type {
-  Enemy,
-  EnemyMood,
-  EnemyTuning,
-  EnemyTunings,
-  EnemyType,
+import {
+  type Enemy,
+  type EnemyMood,
+  type EnemyTuning,
+  type EnemyTunings,
+  type EnemyType,
+  offItsFeet,
 } from '@/modules/game/lib/enemies';
 import { chance } from '@/modules/game/lib/hash';
 import type { Vec3 } from '@/modules/game/lib/level';
@@ -210,7 +211,11 @@ export function stepEnemySounds(
     const ownTuning = tuning[enemy.type];
     const kept = tracks[index];
     const fresh = kept === undefined || kept.lives !== enemy.lives;
-    const { part, speed } = partOf(before[index], { after: enemy, tuning: ownTuning, dt });
+    // Off its feet (a blast threw it), it plays no step: it keeps the animation it had.
+    const { part, speed } =
+      !fresh && kept.part !== null && enemy.downFor === null && offItsFeet(enemy)
+        ? { part: kept.part, speed: 0 }
+        : partOf(before[index], { after: enemy, tuning: ownTuning, dt });
 
     // The animation's sound: as it starts, and each time a looping one comes round.
     let loop = fresh || part !== kept.part ? 0 : kept.loop;

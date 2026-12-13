@@ -3,6 +3,7 @@ import {
   createCharacterView,
   setCharacterCondition,
   setCharacterOpacity,
+  type WeaponLook,
 } from '@/modules/game/engine/character';
 import { createDroneView } from '@/modules/game/engine/drones';
 import { createEnemyView } from '@/modules/game/engine/enemies';
@@ -17,6 +18,7 @@ import type { FrameView, GameFrame } from '@/modules/game/engine/frame';
 import { createKeyboardInput } from '@/modules/game/engine/input';
 import { contactOf, createLaserBeam } from '@/modules/game/engine/laserBeam';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
+import { createRocketView } from '@/modules/game/engine/rockets';
 import { createShotView, type ShotView } from '@/modules/game/engine/shots';
 import { createSoundPlayer } from '@/modules/game/engine/sound';
 import { createWorld } from '@/modules/game/engine/world';
@@ -55,7 +57,12 @@ import {
   stepOnce as askForStep,
   tick,
 } from '@/modules/game/lib/clock';
-import { carriedBy, type Content, defaultTuning } from '@/modules/game/lib/content';
+import {
+  type CarriedWeapon,
+  carriedBy,
+  type Content,
+  defaultTuning,
+} from '@/modules/game/lib/content';
 import { type LaserPort, PIECE_KIND } from '@/modules/game/lib/cuttables';
 import { type EnemyMode, type EnemyType, spawningTypes } from '@/modules/game/lib/enemies';
 import {
@@ -66,11 +73,14 @@ import {
   type GamePorts,
   gameSetup,
   type GameState,
+  inHand,
   respawnEnemies,
   retuneGame,
   retuneSetup,
+  ROCKET_CUTTABLE,
   stepGame,
 } from '@/modules/game/lib/game';
+import { INITIAL_WEAPON_HUD, type WeaponHud, weaponHud } from '@/modules/game/lib/hud';
 import { facesCut } from '@/modules/game/lib/laser';
 import { orbitOffset } from '@/modules/game/lib/orbit';
 import {
@@ -154,6 +164,11 @@ export interface GameEvents {
    * (Escape, another window). Not called by `dispose()`.
    */
   onPointerLock?(locked: boolean): void;
+  /**
+   * Which of her weapons is in her hand (1 or 2) and how far her launcher has reloaded, when
+   * either changes. A new game starts as `INITIAL_WEAPON_HUD`, and says nothing of it.
+   */
+  onWeapon?(weapon: WeaponHud): void;
 }
 
 /** Bytes of models (.glb) the page has fetched, from the browser's own record of what it loaded. */
@@ -318,6 +333,8 @@ export function createGame(
   // The player's laser, and the pieces of what it has cut up.
   const laserView = createLaserBeam(scene);
   const fragmentView = createFragmentView(scene);
+  // Rockets in flight, drawn as the launcher that fired each says, and their blasts.
+  const rocketView = createRocketView(scene, { weapons: content.weapons });
 
   /** The laser's rays in the step running, and in the costliest step since the last report. */
   let stepRays: RayCost = NO_RAYS;
@@ -328,6 +345,7 @@ export function createGame(
   /** What draws each kind of thing the laser cuts: its solid, put where the step has it. */
   const cuttableViews: Record<string, SolidSource> = {
     [ENEMY_CUTTABLE.kind]: enemyView,
+    [ROCKET_CUTTABLE.kind]: rocketView,
     [PIECE_KIND]: fragmentView,
   };
 
@@ -535,6 +553,11 @@ export function createGame(
       dispose: () => droneShotView.dispose(),
     },
     {
+      sync: ({ state: now, owed, elapsed }) =>
+        rocketView.sync({ rockets: now.rockets, ahead: owed, elapsed }),
+      dispose: () => rocketView.dispose(),
+    },
+    {
       sync: ({ state: now, alpha }) =>
         fragmentView.sync(now.before.fragments, now.fragments, alpha),
       dispose: () => fragmentView.dispose(),
@@ -568,10 +591,30 @@ export function createGame(
   let clock: Clock = START_CLOCK;
   /** Set on the step the player comes back, so the camera cuts to the spawn instead of gliding. */
   let respawned = false;
+  /** Seconds her launcher waited from its last rocket, and her weapons as last reported. */
+  let cooldown = 0;
+  let weaponShown: WeaponHud = INITIAL_WEAPON_HUD;
   /** The last second of frames, when the page wants stats (`events.onStats`). */
   let frames: FrameSample[] = [];
   let lastFrameAt: number | null = null;
   let nextReport = 0;
+
+  /** How she holds `carried`, and with which model: what her view draws it with. */
+  const lookOf = ({ hold, design, weapon }: CarriedWeapon): WeaponLook => ({
+    hold,
+    design,
+    weaponModel: weaponModels[weapon.id] ?? null,
+  });
+
+  /** Report her weapons when what the HUD shows of them changes. */
+  function reportWeapon() {
+    const now = weaponHud({ armed: state.armed, reload: state.reload, cooldown });
+
+    if (now.armed !== weaponShown.armed || now.ready !== weaponShown.ready) {
+      weaponShown = now;
+      events.onWeapon?.(now);
+    }
+  }
 
   /** Play what a step caused outside itself: sounds, muzzle flashes, the score, health. */
   function play(happened: readonly GameEvent[]) {
@@ -600,6 +643,12 @@ export function createGame(
           break;
         case 'respawned':
           respawned = true;
+          break;
+        case 'armed':
+          characterView.wield(lookOf(inHand(setup, event.key)));
+          break;
+        case 'reloading':
+          cooldown = event.seconds;
           break;
       }
     }
@@ -657,6 +706,7 @@ export function createGame(
           trigger: mouse.readTrigger(),
           laser: { toggled: input.readLaserKey(), held: mouse.laserHeld() },
           aim: aimRay(),
+          pick: input.readWeaponKey(),
         },
         dt: STEP,
         setup,
@@ -669,6 +719,7 @@ export function createGame(
       play(stepped.events);
       steps += 1;
     }
+    reportWeapon();
 
     // What answers the player (the camera) goes by real time; what the game does (the bodies,
     // the beam, the pieces) by game time, so it slows and stops with the game.

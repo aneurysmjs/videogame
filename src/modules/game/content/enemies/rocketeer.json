@@ -1,0 +1,68 @@
+{
+  "id": "rocketeer",
+  "label": "Rocketeer",
+  "order": 3,
+  "notes": "A soldier with a rocket launcher, and the soldier's model. It fires less often than the soldier (one rocket every 4 s at most, and never sooner than the launcher reloads), winds up for longer so a rocket can be seen coming, and aims ahead of a moving player only half as far: a rocket is slow. It never fires where its blast would reach one of its own, itself included, so it holds back from a player standing among them.",
+  "model": "enemy-type-1",
+  "clips": {
+    "idle": "Idle",
+    "walk": "Walking",
+    "run": "Running",
+    "jump": "Regular_Jump",
+    "death": "Fall_Dead_from_Abdominal_Injury",
+    "aim-run": "Run_and_Shoot"
+  },
+  "tuning": {
+    "share": 1,
+    "maxHealth": 3,
+    "respawnDelay": 5,
+    "patrolSpeed": 2.2,
+    "chaseSpeed": 3.2,
+    "strafeSpeed": 2.6,
+    "sightRange": 22,
+    "fireInterval": 4,
+    "windup": 0.8,
+    "volleyGap": 0.8,
+    "aimLead": 0.5,
+    "height": 1.6,
+    "runFrom": 3,
+    "stride": 1.4,
+    "runStride": 2.8,
+    "turn": 0
+  },
+  "hold": {
+    "side": 0.14,
+    "height": 1.2,
+    "forward": 0.02
+  },
+  "weapon": "rocket-launcher",
+  "standIn": {
+    "body": "#6b7a4a",
+    "head": "#4b5a3a"
+  },
+  "sounds": {
+    "animations": {
+      "idle": {
+        "file": "",
+        "volume": 0.6
+      },
+      "walk": {
+        "file": "",
+        "volume": 0.6
+      },
+      "run": {
+        "file": "",
+        "volume": 0.6
+      },
+      "back": {
+        "file": "",
+        "volume": 0.6
+      },
+      "death": {
+        "file": "",
+        "volume": 0.6
+      }
+    },
+    "behaviours": []
+  }
+}

@@ -17,7 +17,10 @@ import type { Tuning } from '@/modules/game/lib/tuning';
  * the values tuned in the editor are the ones that ship.
  */
 
-/** `content` with `tuning` in it: each definition's own settings (and an enemy's sounds). */
+/**
+ * `content` with `tuning` in it: each definition's own settings (an enemy's sounds, a launcher's
+ * rockets).
+ */
 export function tunedContent(content: Content, tuning: Tuning): Content {
   return {
     ...content,
@@ -31,6 +34,9 @@ export function tunedContent(content: Content, tuning: Tuning): Content {
     weapons: content.weapons.map((definition) => ({
       ...definition,
       tuning: tuning.weapons[definition.id] ?? definition.tuning,
+      ...(definition.launcher
+        ? { launcher: tuning.launchers[definition.id] ?? definition.launcher }
+        : {}),
     })),
   };
 }

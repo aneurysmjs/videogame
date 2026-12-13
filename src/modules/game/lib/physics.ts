@@ -34,6 +34,13 @@ export const MOVEMENT = {
    * cover. A test holds the two numbers to each other.
    */
   airJumpSpeed: 7,
+  /**
+   * The most a blast lifts her, units/s upward (`knock`): enough to take her off the floor, so its
+   * throw is not braked by her feet at once, and no more. At the top of both jumps it adds
+   * knockLift² / (2 · gravity) ≈ 0.08 units, so a blast never puts her on a wall either. A test
+   * holds it to them.
+   */
+  knockLift: 2,
 } as const;
 
 /**
@@ -222,8 +229,29 @@ export function stepPlayer(
 }
 
 /**
+ * `state` thrown by a blast: `push` added to her velocity over the floor, and lifted off it to at
+ * least its upward part, which is never more than `MOVEMENT.knockLift` and never added to a jump
+ * (a blast only lifts her as far as it would from standing).
+ */
+export function knock(state: PlayerState, push: Vec3): PlayerState {
+  const lift = Math.min(Math.max(push.y, 0), MOVEMENT.knockLift);
+  const lifted = lift > 0 && lift > state.velocity.y;
+
+  return {
+    ...state,
+    velocity: {
+      x: state.velocity.x + push.x,
+      y: lifted ? lift : state.velocity.y,
+      z: state.velocity.z + push.z,
+    },
+    grounded: state.grounded && !lifted,
+  };
+}
+
+/**
  * Whether the step from `before` to `after` is the one a jump began on, from the ground or in
- * the air. Nothing else ever sends the player upward, so a jump from the ground is the step
+ * the air. Nothing else sends the player upward within a step (a blast's `knock` comes between
+ * steps, and the next begins with her rising already), so a jump from the ground is the step
  * their vertical velocity turns positive; one made in the air may find them rising already.
  */
 export function jumped(before: PlayerState, after: PlayerState): boolean {

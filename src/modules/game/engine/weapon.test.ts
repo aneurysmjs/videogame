@@ -10,9 +10,11 @@ import { WEAPON } from '@/modules/game/lib/weapon';
 const WIELDERS = Object.keys(TEST_WIELDERS);
 const HOLDS = Object.fromEntries(WIELDERS.map((who) => [who, TEST_WIELDERS[who].hold]));
 const WEAPON_DESIGNS = Object.fromEntries(WIELDERS.map((who) => [who, TEST_WIELDERS[who].design]));
+/** Those who carry a rifle, drawn as one: the launcher is a tube. */
+const RIFLES = WIELDERS.filter((who) => WEAPON_DESIGNS[who].form !== 'tube');
 
 describe('createWeapon', () => {
-  it.each(WIELDERS)('draws %s a weapon that ends at its muzzle, held end at the origin', (who) => {
+  it.each(RIFLES)('draws %s a weapon that ends at its muzzle, held end at the origin', (who) => {
     const { length } = HOLDS[who];
     const weapon = createWeapon(WEAPON_DESIGNS[who], length);
     const box = new THREE.Box3().setFromObject(weapon.group);
@@ -73,6 +75,34 @@ describe('createWeapon', () => {
       WEAPON_DESIGNS.player.accent,
     );
     weapon.dispose();
+  });
+
+  it('draws a launcher as a tube on the shoulder, low-poly, ending at its muzzle', () => {
+    const { hold, design } = TEST_WIELDERS.launcher;
+    const tube = createWeapon(design, hold.length);
+    const rifle = createWeapon({ ...design, form: 'rifle' }, hold.length);
+    const box = new THREE.Box3().setFromObject(tube.group);
+    const triangles = tube.meshes.reduce(
+      (sum, { geometry }) => sum + (geometry.getIndex()?.count ?? 0) / 3,
+      0,
+    );
+
+    expect(box.max.z).toBeCloseTo(hold.length);
+    // It sticks out behind the shoulder, and is as wide as a rocket.
+    expect(box.min.z).toBeLessThan(-0.15);
+    expect(box.max.x - box.min.x).toBeGreaterThan(0.2);
+    expect(new THREE.Box3().setFromObject(rifle.group).max.x).toBeLessThan(0.1);
+    expect(triangles).toBeLessThan(300);
+    for (const mesh of tube.meshes) {
+      expect(openEdges(mesh.geometry)).toBe(0);
+    }
+    // A grip under it, and the left hand under the tube further along.
+    expect(tube.grip.y).toBeLessThan(-design.bulk * 0.065);
+    expect(tube.grip.z).toBeCloseTo(design.grip);
+    expect(tube.support.z).toBeCloseTo(design.support);
+    expect(tube.supportHeight).toBeCloseTo(design.bulk * 0.065);
+    tube.dispose();
+    rifle.dispose();
   });
 
   it.each(WIELDERS)('has %s steady it short of the muzzle', (who) => {

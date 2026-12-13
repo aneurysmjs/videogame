@@ -221,11 +221,14 @@ the engine owns everything inside the canvas.** They are separate on purpose:
 ```
 src/modules/game/
   content/      # what the game is made of, as JSON (see "Content" below): checked, never code
-    enemies/    #   a type of enemy a file (soldier.json, runner.json): drop one in, a new type
-    player.json #   the player: model folder, tuning defaults, hold, the weapon she carries
+    enemies/    #   a type of enemy a file (soldier.json, runner.json, rocketeer.json): drop one
+                #   in, a new type
+    player.json #   the player: model folder, tuning defaults, hold, the weapon she carries and
+                #   her launcher (on key 2), held on her shoulder (launcherHold)
     weapons/    #   a weapon a file (rifle.json, light-rifle.json, compact-gun.json,
-                #   iron-reaper.json), named for its id: its look (and model, if it has one),
-                #   its three points, its shots' look and what they do
+                #   iron-reaper.json, rocket-launcher.json), named for its id: its look (and
+                #   model, if it has one), its three points, its shots' look and what they do;
+                #   a launcher's rockets (`launcher`)
     drones.json #   the drones: tuning defaults, shot look
     camera.json #   the camera behind the player: where it sits and looks, over her shoulder,
                 #   how fast the mouse turns it and how far it tilts, how it follows, when a
@@ -236,7 +239,8 @@ src/modules/game/
     props/      #   a prop a file: its model in assets/props/ and how it fits a box (wall.json)
   lib/          # pure game logic: no three.js, no DOM, no React — unit-tested
     content.ts  # the definitions' types (EnemyDefinition, WeaponDefinition, Content…), carriedBy
-                #   (a character's weapon as it carries it), rosterOf, defaultTuning,
+                #   (a character's weapon as it carries it; carriedLauncher, her launcher),
+                #   rosterOf, defaultTuning,
                 #   contentProblems (what the schema can't see: sounds exist, numbers fit the rules)
     level.ts    # what a level is to the rules (Level, Block and its BlockKind, EnemySpawn), and
                 #   COVER: the sizes of a wall, a pillar and a barricade
@@ -252,15 +256,17 @@ src/modules/game/
                 #   single steps (stepOnce); STEP, MAX_FRAME_TIME, TIME_SCALE
     game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
                 #   { state, events, cameraYaw }; GameState (the whole game as plain data),
-                #   GameSetup (what it is played on), GameInput, GameEvent; ENEMY_CUTTABLE
+                #   GameSetup (what it is played on), GameInput, GameEvent; ENEMY_CUTTABLE,
+                #   ROCKET_CUTTABLE; inHand (the weapon on the key she picked)
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state; a jump, and one more in
-                #   the air (risingOnAirJump)
+                #   the air (risingOnAirJump); knock (a blast throws her)
     controls.ts # intent + camera + pointer → camera yaw, heading (to the pointer) and MoveInput
     orbit.ts    # third-person camera math: look, offset (no zoom: the distance is a setting)
     camera.ts   # the camera's settings (CameraSettings) and their rows (CAMERA_FIELDS), which
                 #   the workbench's sliders and the content's schema are built from; orbitOf (the
                 #   normal view), catchUp (how it follows), droneOpacity, cameraProblems
-    keyboard.ts # keyboard state + pure transitions (keyDown, keyUp, readIntent)
+    keyboard.ts # keyboard state + pure transitions (keyDown, keyUp, readIntent; readLaserKey,
+                #   readWeaponKey: 1 her gun, 2 her launcher)
     mouse.ts    # mouse aiming with a locked pointer: movement → turn and tilt (pointerMove, at
                 #   the camera's mouseSpeed, between its tilts), the buttons; retuneMouse (new
                 #   settings under a game), lookFrom (put it at a view)
@@ -268,7 +274,12 @@ src/modules/game/
                 #   shoulder short of a block (clearShoulder); fades the character up close
     ray.ts      # ray vs box (slab test) and clear lines of sight, shared by camera collision,
                 #   shooting, enemies and drones
-    shooting.ts # aim, projectiles in flight (stepFlight, launch) and the player's weapon
+    shooting.ts # aim, projectiles in flight (stepFlight, launch, sweepProjectile) and the
+                #   player's weapon
+    rockets.ts  # a launcher's rockets (LauncherTuning): fireRocket, stepRockets (nose first,
+                #   bursting where they hit or at their range), blastWounds (everyone in the
+                #   radius a block does not shield), blastSafe, motorBurns (a cut rocket's
+                #   halves: duds, the motor's burning on a moment)
     weapon.ts   # the weapon each character holds: where (HoldPlace; Hold, with the weapon's
                 #   muzzle: weaponHold), how it is aimed and carried (aimWeapon, holdWeapon), and
                 #   its muzzle (muzzleOf), where every shot leaves; HOLD_FIELDS, BULK_FIELDS and
@@ -283,10 +294,12 @@ src/modules/game/
                 #   cutting whatever is cut: solidsOf, sweepLaser (in each thing's frame), makeCut
     fragments.ts # rigid bodies for the pieces of what was cut: stepFragments (in parts while a
                 #   piece is fast), bodiesAfterCut, addFragments (crumbs burn, lasting ones
-                #   count against the limit)
+                #   count against the limit); a piece's thrust; blastFragments (a blast throws
+                #   them)
     vec3.ts     # vector and quaternion helpers on plain { x, y, z } data
     enemies.ts  # enemy types (EnemyKind, Roster, rollType), moods, perception, fighting, searching,
-                #   hearing, hits, respawning: stepEnemies, hitEnemies
+                #   hearing, hits (woundEnemies: parts of one, from a blast), throws
+                #   (throwEnemies, offItsFeet: a blast's), respawning: stepEnemies, hitEnemies
     tactics.ts  # the thinking behind a fight, as geometry: leadAim (aim ahead of a mover),
                 #   pickSpot (where to shoot from), isHidden and pickShelter (where to get out
                 #   of sight), pickBound and wayInShadow (the hidden place on the way somewhere,
@@ -295,7 +308,9 @@ src/modules/game/
     drones.ts   # the player's drones: routes round the player, targeting, taking turns to fire,
                 #   and two under her feet while she rises on a jump made in the air
     vitals.ts   # the player's health: damage, regen, going down, respawning
-    hud.ts      # folds health reports into what the HUD shows (and counts hits for the flash)
+    hud.ts      # folds health reports into what the HUD shows (and counts hits for the flash);
+                #   weaponHud (which weapon is in her hand, how far her launcher has reloaded)
+                #   and weaponSlots (her weapons on their keys)
     sound.ts    # hear(): how loud and on which side a sound is for the player; per-sound volumes;
                 #   hum(): the laser's loop, louder and higher as the beam swings
     enemySounds.ts # the enemies' sounds the editor gives (on animations, now and then) and
@@ -330,8 +345,9 @@ src/modules/game/
     props.ts       # propShape (a prop's model, its meshes merged), createPropMeshes
                    #   (one InstancedMesh a part for every box sharing it), loadPropShape
     character.ts   # createCharacterView: the player's model (a .glb) and its walk/idle, or the
-                   #   capsule stand-in; fitModel sizes and places a loaded model; createAnimator
-                   #   plays its clips (on the player, or on each enemy's cloneBody)
+                   #   capsule stand-in, weapon in hand (wield: another one); fitModel sizes and
+                   #   places a loaded model; createAnimator plays its clips (on the player, or
+                   #   on each enemy's cloneBody)
     weapon.ts      # createWeapon: a weapon drawn from boxes and a barrel (a WeaponDesign), or
                    #   from its model (a PropShape); createWeaponShapes: the weapons' models a
                    #   view draws, each loaded once; createMuzzleFlash
@@ -347,6 +363,8 @@ src/modules/game/
     mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger); a click
                    #   locks the pointer to the game (Pointer Lock), Escape lets go
     shots.ts       # createShotView: draws projectiles (tracers) and impacts
+    rockets.ts     # createRocketView: rockets (closed solids, the laser cuts them: solid) with
+                   #   a flame, and blasts swelling to their radius
     laserBeam.ts   # createLaserBeam: where a ray meets the actual meshes (firstHit), and the beam
                    #   drawn
     meshRay.ts     # firstHit: where a ray first meets a mesh, as THREE.Raycaster says, in a plain
@@ -420,7 +438,9 @@ src/modules/game/
                    #   shippedTestWeapon, laid and shrunk): small .glb files made by hand, for the
                    #   asset tests
   components/   # React: GameView mounts the engine; PlayerHud (HealthBar, Scoreboard,
-                #   DamageFlash), Crosshair, MouseHint and ControlsHint are HUD, StatsReadout the admin's; EditorSidebar + TuningPanel (+ ResizeHandle, its
+                #   DamageFlash), WeaponBar (her weapons, the reload), Crosshair, MouseHint and
+                #   ControlsHint are HUD, StatsReadout the admin's; EditorSidebar + TuningPanel
+                #   (+ ResizeHandle, its
                 #   draggable edge) are the editor, ModelPreview shows the model in it,
                 #   EditorToolbar opens it and the menu; ContentActions are its Export
                 #   and Save to project; PauseMenu is the menu over a paused game; LoadingBar shows the
@@ -430,8 +450,9 @@ src/modules/game/
 src/modules/workbench/
   lib/          # pure: assets.ts (assetRows: each manifest file and its checks; firstDownload),
                 #   fit.ts (fitFields, fitValuesOf, fitDefinition: a definition to and from the
-                #   Fit tab's form), arena.ts (arenaContent: a roster of one on a level;
-                #   arenaTuning), levelEditor.ts (the Level tab's edits: moveBlock, resizeBlock,
+                #   Fit tab's form; shownBy: which weapon a change is seen on), arena.ts
+                #   (arenaContent: a roster of one on a level; arenaTuning), levelEditor.ts (the
+                #   Level tab's edits: moveBlock, resizeBlock,
                 #   addBlock, addPatrol…, snapped to SNAP; floorPointOf), camera.ts (the Camera
                 #   tab: CAMERA_GROUPS, withCamera, shownView: where a change is seen from)
   infra/        # fit.schema.ts (fitSchemaFor), arena.schema.ts (arenaSchema, the seed),
@@ -471,20 +492,25 @@ plugin for the dev server only (see Editor).
   `stepGame(state, { input, dt, setup, ports })` → `{ state, events, cameraYaw }`. Every rule
   of the step is in it; `createGame` holds none.
   - **The game is one plain object** (`GameState`): the player, her heading, vitals, weapon and
-    aim, the laser and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by
-    type, their sounds, the drones and their shots, the pieces, the step's `noises`, the score
-    (`enemiesDown`), and `before` (what the step began from, drawn between; set again on a
-    respawn so nothing glides). `createGameState(setup)` starts one.
+    aim, which of her weapons is in her hand (`armed`, 1 or 2) and her launcher's `reload`, the
+    laser and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their
+    sounds, the rockets in flight and the blasts (`rockets`), the drones and their shots, the
+    pieces, the step's `noises`, the score (`enemiesDown`), and `before` (what the step began
+    from, drawn between; set again on a respawn so nothing glides). `createGameState(setup)`
+    starts one.
   - **What it is played on is not state** (`GameSetup`: the level, the content, her carried
-    weapon, the enemies' world with its roster and seed, the tuning, the mode, untouchable),
+    weapon and launcher, the enemies' world with its roster and seed, the tuning, the mode,
+    untouchable),
     made by `gameSetup({ content, level, tuning, seed })`. The handle's setters change one or
     the other: `retuneSetup` and `retuneGame` for new tuning, `respawnEnemies(state, world)`.
   - **What she asks of it** (`GameInput`): the keys' intent, the camera's yaw, the trigger, the
-    laser's key and button, and the aim ray from the camera through the crosshair, the middle
-    of the view (`AimRay`), all read once per step before it.
-  - **Its order is fixed** (its doc comment lists the ten parts): controls; enemies, hearing the
-    last step's noises; the player; her weapon; the drones; hits; the pieces; the laser, each
-    cut made at once; bolts, health and respawn; the enemies' own sounds. **Tests pin it by its
+    laser's key and button, the weapon picked (`pick`: 1 or 2, or none), and the aim ray from
+    the camera through the crosshair, the middle of the view (`AimRay`), all read once per step
+    before it.
+  - **Its order is fixed** (its doc comment lists the eleven parts): controls, the weapon picked
+    first; enemies, hearing the last step's noises; the player; her weapon or launcher; the
+    drones; hits; the rockets and their blasts; the pieces; the laser, each cut made at once;
+    bolts, health and respawn; the enemies' own sounds. **Tests pin it by its
     effects** (`game.test.ts`): enemies see her where the step found her (they move first), a
     noise is heard in the step after it was made, and a cut's pieces are what the rest of the
     step's beam meets. Each of them fails with its part moved. Move a part only with a test
@@ -493,7 +519,8 @@ plugin for the dev server only (see Editor).
     happened): `sound` (a named sound, already heard from where she stood), `file` (an enemy's
     own sound), `loop` (the laser's hum, every step, `null` to stop), `playerFired` and
     `enemyFired` (muzzle flashes), `enemiesDown` (the score), `health` (whole points, when
-    they change), `respawned`. `createGame` plays them and decides nothing.
+    they change), `respawned`, `armed` (she took up the weapon on a key) and `reloading` (her
+    launcher fired: it is ready in `seconds`). `createGame` plays them and decides nothing.
   - **The laser's work on meshes is a port** (`LaserPort<S, P>`, `lib/cuttables.ts`, in
     `GamePorts`): a thing to cut as a solid, put at its pose (`solid(target, at)`), where a ray
     meets it (`meet`), the contact in the solid's frame, the cut (`slice`) and drawing a piece
@@ -549,7 +576,8 @@ plugin for the dev server only (see Editor).
 - **Controls are third-person shooter style: the crosshair in the middle of the view is the
   aim.** A click on the game locks the pointer to it (see Camera); the mouse then turns the
   camera and tilts it, and ←/→ turn it too. She walks relative to the camera: W forward, S back
-  (slower), A/D sideways (↑/↓ as W/S). Q and E are not the game's.
+  (slower), A/D sideways (↑/↓ as W/S). 1 and 2 put her gun or her launcher in her hand
+  (`readWeaponKey`; see Rocket launcher). Q and E are not the game's.
   - **She faces what the crosshair is on, walking or standing**: turn the camera and she turns
     with it. Each step, the step takes the point under the crosshair (`aimPoint` along the aim
     ray through the middle of the view: an enemy where it stood, else a block or the floor) and
@@ -699,8 +727,9 @@ plugin for the dev server only (see Editor).
     that sees the player keeps every ally within `alertRange` informed, each step, so one
     walking up to a fight joins it. Being shot sends an enemy looking for the shooter.
   - **They take turns to shoot**: only one winds up at a time, with `volleyGap` after each
-    bolt, so a crowd stays fair, and **never with an ally in the way**. Keep those rules if you
-    add enemies or weapons.
+    bolt, so a crowd stays fair, and **never with an ally in the way**, nor, with a launcher,
+    with itself or an ally where its rocket would burst (`clearOfBlast`: the blast's radius
+    round where the player will be). Keep those rules if you add enemies or weapons.
   - **They take cover between shots, and wait their turn out of sight** (`Enemy.shelter`;
     `pickShelter`, `isHidden` in `lib/tactics.ts`). An enemy has nothing to do in the open
     while it cannot shoot yet (more than `peek` left of its cooldown) or others are ahead of
@@ -771,7 +800,8 @@ plugin for the dev server only (see Editor).
   - **Types of enemy are content, not code** (see Content): each is a definition in
     `content/enemies/` (`soldier.json`: `enemyType1`, the armoured soldier; `runner.json`:
     `enemyType2`, the runner, quicker to move and to fire but down in two hits, and hurting half
-    as much). **No file in `lib/` names one.** The rules get them as `EnemyWorld.roster`, a
+    as much; `rocketeer.json`: `rocketeer`, the soldier with a rocket launcher, see Rocket
+    launcher). **No file in `lib/` names one.** The rules get them as `EnemyWorld.roster`, a
     `Roster` of `EnemyKind`s (`{ id, tuning, hold }`: what the rules need, nothing of the look),
     in `order`; `rosterOf(definitions, tuning.enemies)` builds it, and `Game.setTuning` builds it
     again. They fight by the same rules; every rule reads the enemy's own kind (`kindOf`;
@@ -807,8 +837,9 @@ plugin for the dev server only (see Editor).
   - **What it cuts is a table of kinds, not a branch for each** (`lib/cuttables.ts`, phase 4
     of the slicer's plan). A `Cuttable` says which of its things there are this step
     (`things`: each one's id, its pose now and as the step began, its motion, its reach), what
-    being cut does to one (`cut`), and what a graze does (`burns`). The game's table is
-    `ENEMY_CUTTABLE` (`lib/game.ts`), and the pieces are always a kind (`PIECE_KIND`). The
+    being cut does to one (`cut`), what a graze does (`burns`), and what its pieces are given
+    (`pieces`: a rocket's motor burns on). The game's table is `ENEMY_CUTTABLE` and
+    `ROCKET_CUTTABLE` (`lib/game.ts`), and the pieces are always a kind (`PIECE_KIND`). The
     step gathers the solids (`solidsOf`) and sweeps the beam across them (`sweepLaser`), and
     names no kind. **To make something else cuttable**: a `Cuttable` for it (pure, tested), a
     view with `solid(id, at)` (a `SolidSource`) in `createGame`'s `cuttableViews`, and the
@@ -1037,10 +1068,11 @@ plugin for the dev server only (see Editor).
     recompile every material) and its eye and band flare. She **stands on them** while they
     lift (`liftedAir`, see The character's model). The second jump sounds as the first does:
     the lift has no sound of its own.
-- **Sound** (`lib/sound.ts`, `engine/sound.ts`): nine sounds played once, one file each (the
+- **Sound** (`lib/sound.ts`, `engine/sound.ts`): eleven sounds played once, one file each (the
   player's shot, a drone's shot, an enemy's bolt, an enemy going down, the player going down, a
-  jump, the laser coming on, going off and cutting), one loop, the laser's hum, and the
-  enemies' sounds, which the editor gives from any file in the folder.
+  jump, the laser coming on, going off and cutting, a rocket launched and a rocket bursting),
+  one loop, the laser's hum, and the enemies' sounds, which the editor gives from any file in
+  the folder.
   - **The enemies' sounds** (`lib/enemySounds.ts`, `Tuning.enemySounds`, one `EnemyTypeSounds`
     per type) are of two kinds, both pure, both from the step:
     - **On an animation** (`animations`, one per `ANIMATION_PARTS`: idle, walk, run, walk
@@ -1048,7 +1080,8 @@ plugin for the dev server only (see Editor).
       enemy's part changes (from `gaitOf`, as the view picks its clip; `death` while down), and
       again on every loop of a walk, run or walk backward (`speed / stride`), so a footstep
       keeps pace. Not at the start of a game or a respawn: an enemy that appears is not one
-      that started to walk.
+      that started to walk. Nor while a blast has it off its feet (`offItsFeet`): it keeps the
+      part it had, and plays no step as it slides.
     - **Now and then** (`behaviours`, at most `SOUND_LIMITS.behaviours`): each plays at a gap
       rolled between its `min` and `max` seconds, counting only time the enemy is up and in
       the mood it is `when` for (`always`, `patrol`, `search`, `chase`). Rolled with `chance`
@@ -1259,6 +1292,8 @@ plugin for the dev server only (see Editor).
   while it is popping in, so the swap never shows.
   - Their gait comes from how far they moved in the last step (`step`): walk on patrol and
     strafing, run when chasing (from `EnemyTuning.runFrom`), the walk backward backing off.
+    Off its feet (`offItsFeet`: a blast threw it) it is drawn in the jump's pose as it slides,
+    not walking; a body a blast threw is drawn sliding between steps, as one up is.
   - The mood shows in a small spinning light over the head (`MARKER`), which swells and goes
     white on a wind-up like the robots' eye; it is hidden while down.
   - Down, the death clip plays and the body fades out over the last `FADE_OUT` seconds before
@@ -1285,8 +1320,9 @@ plugin for the dev server only (see Editor).
     `length` long. `aimWeapon` gives that pose and `muzzleOf` its far end: the origin of the
     player's shots (`muzzleFor`, the laser's beam too) and of the enemies' bolts. The player's
     comes round with her aim (`swings`: she turns to face a shot over a few frames, the
-    weapon is on it at once), an enemy's stays on its right as it faces. Move a muzzle by
-    changing the character's `hold` or the weapon's `points`, nowhere else.
+    weapon is on it at once), an enemy's stays on its right as it faces. Her launcher has a
+    place of its own, on her shoulder (`launcherHold`; without one, her `hold`). Move a muzzle
+    by changing the character's `hold` or the weapon's `points`, nowhere else.
     `contentProblems` checks that every hold is over a barricade (something "low enough to
     shoot over" must be), an enemy's at its eye and within its shoulders, every character
     carries a weapon there is, and every weapon's grip comes before its support, both short
@@ -1311,7 +1347,11 @@ plugin for the dev server only (see Editor).
     magazine, handguard and barrel, each a closed mesh (so the laser cuts it with its holder:
     it is among the enemy's `Sliceable` parts), and a sight strip in the colour of its shots
     (unlit, so it reads as glowing). Its barrel runs along +z from the held end, `Hold.length`
-    long. `createMuzzleFlash` is a flash at the muzzle for `WEAPON.flash` seconds on each shot
+    long. A look with `"form": "tube"` (`WEAPON_FORMS`; a rifle without one) is drawn as a
+    launcher instead (`tubeWeapon`): a low-poly tube from behind the shoulder to the muzzle,
+    flared behind, a grip under it, a sight on its left side with a glowing lens, the left hand
+    under the tube. `createMuzzleFlash` is a flash at the muzzle for `WEAPON.flash` seconds on
+    each shot
     (`CharacterView.fire()`, `EnemyView.fire(id)` from the step): unlit and additive, never a
     light, which would recompile every material.
   - **Or from its model** (`assets/weapons/<model>.glb`, the definition's `model`; how to bring
@@ -1370,6 +1410,75 @@ plugin for the dev server only (see Editor).
     Moving the weapons out of the characters' files changed no fight: `weapons.test.ts` holds
     every character's weapon to what its definition had (`AS_THEY_WERE`), and replays a fight
     on the yard with the arms as they were and as they are, step for step.
+- **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
+  `content/weapons/rocket-launcher.json`): a weapon with a `launcher` (a `LauncherTuning`) fires
+  rockets, not shots.
+  - **Who carries one**: the player, on key 2 (`PlayerDefinition.launcher`; 1 is her gun,
+    `weapon`), and the rocketeer (`content/enemies/rocketeer.json`: the soldier's model, `share`
+    1 like the others, so about a third of the yard's enemies). The left button fires the weapon
+    in her hand (`inHand`); a pick changes it while she is up and has one on that key (the
+    `armed` event: her view takes it up, `CharacterView.wield`). Her gun's shots in flight fly
+    on, and her launcher reloads whichever she holds.
+  - **She holds it on her right shoulder**, not in front of her chest as her gun
+    (`PlayerDefinition.launcherHold`, `carriedLauncher`: 0.2 m to her right, 1.52 m up, the
+    tube over the shoulder beside her head, its flare behind it). Her arms are short: the
+    grip, 0.3 m along, is what her right hand reaches from there, so the tube is drawn where
+    the rules have it (measured in a browser: its held end within a millimetre of the hold,
+    lowered and aimed). `contentProblems` holds it over a barricade, as her gun's.
+  - **A rocket** flies straight at its weapon's `speed`, its nose swept (`stepRockets`: it
+    never goes half its length into a wall), never hitting who fired it, and bursts at the first
+    block, floor or body it meets (put back `ROCKET.standOff`), or at its `range`. The weapon's
+    `shot` is its look: `width` and `length` its size, `color` its flame, `impactColor` its
+    blast. It is 20 cm by 1 m so that a cut anywhere along its body leaves two pieces over
+    `FRAGMENTS.minVolume`: thinner, a cut off its middle was a graze and it flew on.
+  - **The blast hurts everyone in its radius**, whoever fired it and their side included,
+    unless a block shields them (`blastWounds`: a clear line from the burst to the middle of
+    their box, the distance to its nearest point): `blastDamage` at the centre, down to
+    `edgeDamage` of it at the edge. The player takes health; an enemy takes it in hits, one for
+    every `ROCKET.hitWorth` (25), so its health can be part of a hit (`woundEnemies`). A square
+    hit adds the weapon's `damage` (one hit more to an enemy). The blast throws the pieces
+    (`blastFragments`, `blastPush`). Untouchable, she takes none of it.
+  - **It throws her too** (`Wound.knock`, `knock` in `lib/physics.ts`): away from it over the
+    floor at the launcher's `knockback` (9 m/s) times the same share as its damage, and off her
+    feet, so her feet do not brake the throw at once. The lift is `MOVEMENT.knockLift` (2 m/s)
+    at most, and never added to a jump: even at the top of both jumps a blast does not put her
+    on a wall (a test holds it). The step adds it to her velocity after the blasts, and the next
+    step moves her: at the centre, about a metre and a half. A block that shields her from the
+    damage shields her from this. Untouchable, she is not thrown; the spawn shield (2 s after a
+    start or a respawn) spares her health, not the throw.
+  - **It throws the enemies too** (`throwEnemies`, `Enemy.thrown`, `slide` in
+    `lib/enemies.ts`): the same push, over the floor only (they never leave it), added to how
+    each was thrown after the blasts; from the next step on it slides that way, slowing at
+    `ENEMY.throwBrake` (25 m/s²: from the centre about 1.6 m, in a third of a second). A
+    block, the map's edge, the player and the others up stop it on that axis, as they stop it
+    walking (`moveBody`), and it slides on along them. Till it stops it is off its feet
+    (`offItsFeet`): it neither walks nor turns, a wind-up is lost and none is started; it still
+    notices and makes up its mind. One the blast fells is thrown with the rest: its body
+    slides, through anyone, as it falls. Frozen (the workbench's arena), it is thrown all the
+    same.
+  - **Enemies with one** wait its `cooldown` at least between rockets (`fireIntervalOf`), wind
+    up only within its `range`, and never where the blast would take in themselves or an ally
+    (`clearOfBlast`, at the wind-up and again as it fires).
+  - **The laser cuts a rocket in flight** (`ROCKET_CUTTABLE`): its pieces are duds, so nothing
+    bursts; the motor's half (the hindmost) burns on for `ROCKET.burn`, pushing at
+    `ROCKET.thrust` (`motorBurns`, `Thrust`), and no piece hurts anyone.
+  - **Seen and heard**: the launcher is drawn as a tube (its look's `form`, see Weapons).
+    `createRocketView` draws a rocket as closed solids (body, nose, nozzle,
+    fins) in its launcher's look, with an unlit flame, and a blast as a fireball that swells to
+    its radius and fades over `ROCKET.blastLifetime` (no light: it would recompile every
+    material). `rocketLaunch` and `explosion` are recordings the owner gave
+    (`rocket-launcher.mp3`, `rocket-launcher-explosion.mp3`), used as they came: see the sounds'
+    README. The HUD's `WeaponBar` shows her weapons on their keys, the one in her hand, and the
+    reload (`weaponHud`, `weaponSlots`), and `ControlsHint` says what 1 and 2 do.
+  - **Tuned in the editor** (Weapons, the launcher, Rockets: `Tuning.launchers`), its defaults
+    in its weapon's file.
+  - **Done when it held**, in a browser: 2 put the launcher in her hands, a click sent a rocket
+    off with its flame and it burst in a fireball, both sounds played; the HUD's reload went
+    from empty to ready in twentieths over the 3 s cooldown, and 1 put her gun back. Three
+    rocketeers fought her in the arena (10 rockets, 10 blasts in 20 s). In slow motion the
+    laser cut a rocket and its halves flew on as duds (the cut's sound, no blast); scripted
+    sweeps in real time kept meeting the floor or the barricade first, so cutting one by hand
+    at full speed is not checked.
 - **Content** (`content/`, `lib/content.ts`, `infra/content.ts`, `infra/content.schema.ts`): what
   the game is made of, as JSON files: a type of enemy a file in `content/enemies/`, a weapon a
   file in `content/weapons/`, a level a file in `content/levels/`, a prop a file in
@@ -1480,7 +1589,10 @@ plugin for the dev server only (see Editor).
   `height`, `runFrom`, strides, `turn`. The schema builds each type's from those rows, so a new
   type needs nothing here. The weapons' `WeaponTunings` likewise: one `WeaponTuning` per
   weapon, at `tuning.weapons.<id>` (`TUNING_FIELDS.weapons`: its shots' `speed` and
-  `damage`). **Their defaults are content**: each definition's `tuning`
+  `damage`), and the launchers' `LauncherTunings`: one per weapon with a `launcher`, at
+  `tuning.launchers.<id>` (`TUNING_FIELDS.launchers`: cooldown, range, blast radius, blast
+  damage, damage at the edge, blast push, knockback). **Their defaults are content**: each
+  definition's `tuning`
   (`player.json`, `drones.json`, `enemies/*.json`, `weapons/*.json`), gathered into `DEFAULT_TUNING` by
   `infra/content.ts` (`defaultTuning`). Those values live **only** there, not in
   `DRONE`/`ENEMY`, which keep what stays fixed. The step functions read them from what they
@@ -1565,8 +1677,9 @@ plugin for the dev server only (see Editor).
   - **One Weapons section for every weapon** (`WeaponsSection`), after the enemies, as theirs:
     a "Weapon" picker, a line saying who carries it ("Carried by you and Runner."), and its
     sliders (`TUNING_FIELDS.weapons`: how fast its shots fly, what they take off the player).
-    Its reset puts back the picked weapon; the header's, every weapon. A weapon tuned is a
-    `weapons/<id>.json` changed, in Export and Save to project.
+    Its reset puts back the picked weapon; the header's, every weapon. A launcher has a Rockets
+    part under its sliders (`TuningPanel group="launchers"`), put back by the same resets. A
+    weapon tuned is a `weapons/<id>.json` changed, in Export and Save to project.
   - **The Character and Enemies sections show their model** (`ModelNote` → `ModelPreview`,
     when there is a `player/model.glb` / `enemy-type-<n>/model.glb`; the note under it says
     where the model is and where its animations go):
@@ -1602,7 +1715,9 @@ plugin for the dev server only (see Editor).
   `setCamera()` and `lookFrom()`) plus the
   `GameEvents` callbacks passed to `createGame` (`onEnemiesDown(total)` feeds the Scoreboard,
   `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`, `onLoading(progress)`
-  the LoadingBar, `onPointerLock(locked)` Click to play and the pause on letting go). When the
+  the LoadingBar, `onPointerLock(locked)` Click to play and the pause on letting go,
+  `onWeapon(weapon)` the WeaponBar: a `WeaponHud`, when the weapon in her hand or the reload,
+  in twentieths, changes). When the
   HUD needs more
   game state, add a callback there; React never touches three.js objects. The score and health
   come from the step's events (`enemiesDown`, `health`), which `createGame` hands to these
@@ -1663,17 +1778,21 @@ false`). **Save to project only under `pnpm dev`**, as in the editor.
   definition's one line, `weapon`), and that weapon's bulk and three points, which go into the
   weapon's own definition (`fitWeapon`, `withWeapon`); picking another brings its numbers in
   at once (`weaponChoiceOf`, one `setValue`), and a weapon others carry says so ("Carried by
-  Soldier and Runner: a change here changes it for each."). An enemy has no hold height (it is
-  its eye, `contentProblems` says so) and walks back
-  at its walk's stride. Every valid change becomes the definition (`fitDefinition`: what the
-  form does not hold is kept) and is shown at once; `contentProblems` and `clipProblems` over
-  the workbench's definitions are listed above the form. A test holds what the form gives to
-  the definitions' own schemas (the weapon's too), at both ends of every row. Each slider resets
-  itself (a weapon's to the project's of that weapon); **Reset
-  all**, beside the character picker (which stays in view while the sliders scroll), puts the
-  whole character back as the project's files have it, and the weapons it carries and carried
-  (`sameData`: disabled while nothing differs), by giving the workbench the project's
-  definitions and starting the form again.
+  Soldier and Runner: a change here changes it for each."). **The player's launcher has a hold
+  of its own** (its Launcher hold group: `launcherHold`, `HOLD_FIELDS`' rows, reset to the
+  project's), and the preview's "In her hands" picks her weapon or her launcher. A change is
+  seen on the weapon it is about (`shownBy`, pure): moving the launcher's hold puts it in her
+  hands, and her hold, her weapon or its points put her weapon back. A launcher never moved off
+  her hold stays without a place of its own, as it was. An enemy has no hold height (it is its
+  eye, `contentProblems` says so), no launcher, and walks back at its walk's stride. Every valid
+  change becomes the definition (`fitDefinition`: what the form does not hold is kept) and is shown
+  at once; `contentProblems` and `clipProblems` over the workbench's definitions are listed above
+  the form. A test holds what the form gives to the definitions' own schemas (the weapon's too), at
+  both ends of every row. Each slider resets itself (a weapon's to the project's of that weapon);
+  **Reset all**, beside the character picker (which stays in view while the sliders scroll), puts
+  the whole character back as the project's files have it, and the weapons it carries and carried
+  (`sameData`: disabled while nothing differs), by giving the workbench the project's definitions
+  and starting the form again.
 - **Camera** (`CameraTab`, `lib/camera.ts`): every setting of the camera (`CameraSettings`, see
   Camera) as a slider from its row (`CAMERA_FIELDS`), in four parts (`CAMERA_GROUPS`: the view,
   the mouse, how it follows, the drones), beside **the real `createGame`** on the
@@ -1825,9 +1944,11 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   `TEST_BRUTE`, a third type made only of fixture data, to show a new type needs no table, and
   carrying `TEST_CANNON`, a weapon made only of fixture data), the weapons `TEST_RIFLE`,
   `TEST_LIGHT_RIFLE` and `TEST_GUN`, `TEST_HOLD`, `TEST_PLAYER_HOLD`, `TEST_SOUNDS`,
-  `TEST_WIELDERS` (each character's `carriedBy`: hold and design), `TEST_LEVEL` (a small
-  level that passes every check, to break one at a time), `TEST_PROP` and `TEST_MISSILE` (a
-  rod for the laser's tests, until a launcher fires real ones). The step's tests play on them
+  `TEST_WIELDERS` (each character's `carriedBy`: hold and design; `launcher`, hers on key 2, on
+  her shoulder),
+  `TEST_LEVEL` (a small level that passes every check, to break one at a time), `TEST_PROP`,
+  `TEST_MISSILE` (a rod for the cuttables' tests), and `TEST_LAUNCHER` (a launcher, hers in
+  `TEST_CONTENT`) with `TEST_ROCKETS` (its rockets as tuned). The step's tests play on them
   with `createBoxLaserPort` (`lib/testLaserPort.ts`) for the laser. Tests of the
   editor, the schema and saved settings read the shipped definitions (`CONTENT`) and
   `DEFAULT_TUNING`, ids and labels included, rather than repeat them; they still pass with a

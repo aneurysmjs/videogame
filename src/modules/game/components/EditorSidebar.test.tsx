@@ -341,6 +341,39 @@ describe('EditorSidebar', () => {
     expect(screen.getByRole('button', { name: 'Reset all Weapons settings' })).toBeDisabled();
   });
 
+  it('tunes a launcher’s rockets under its weapon, and resets them with it', async () => {
+    const user = userEvent.setup();
+    const { onTuningChange } = renderSidebar();
+    const section = screen.getByRole('region', { name: 'Weapons' });
+    // The launchers as shipped: a weapon with rockets, and one without.
+    const launcher = CONTENT.weapons.find((weapon) => weapon.launcher)!;
+    const gun = CONTENT.weapons.find((weapon) => !weapon.launcher)!;
+    const radius = TUNING_FIELDS.launchers.find(({ key }) => key === 'blastRadius')!;
+
+    await choose(user, { name: 'Weapon', option: gun.label, where: section });
+    expect(within(section).queryByRole('region', { name: 'Rockets' })).toBeNull();
+    await choose(user, { name: 'Weapon', option: launcher.label, where: section });
+    expect(within(section).getByRole('region', { name: 'Rockets' })).toBeInTheDocument();
+    (await findSlider('Blast radius', 'Weapons')).focus();
+    await user.keyboard('{ArrowRight}');
+
+    await vi.waitFor(() =>
+      expect(latest(onTuningChange).launchers[launcher.id].blastRadius).toBe(
+        DEFAULT_TUNING.launchers[launcher.id].blastRadius + radius.step,
+      ),
+    );
+    expect(latest(onTuningChange).weapons).toEqual(DEFAULT_TUNING.weapons);
+    expect(
+      screen.getByText(`Differs from the project’s weapons/${launcher.id}.json.`),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: `Reset all ${launcher.label} settings` }));
+    await vi.waitFor(() =>
+      expect(latest(onTuningChange).launchers).toEqual(DEFAULT_TUNING.launchers),
+    );
+    expect(screen.getByRole('button', { name: 'Reset all Weapons settings' })).toBeDisabled();
+  });
+
   it('puts the picked type of enemy back to its defaults, and only that type', async () => {
     const user = userEvent.setup();
     const { onTuningChange } = renderSidebar({

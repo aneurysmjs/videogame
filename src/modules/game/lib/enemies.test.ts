@@ -19,6 +19,7 @@ import {
   hitEnemies,
   newlyDown,
   type Noise,
+  offItsFeet,
   type PlayerView,
   retuneEnemies,
   rollType,
@@ -27,6 +28,8 @@ import {
   spawnPercents,
   stepEnemies,
   type StepEnemiesResult,
+  throwEnemies,
+  woundEnemies,
 } from '@/modules/game/lib/enemies';
 import {
   everyKind,
@@ -34,7 +37,9 @@ import {
   TEST_CANNON,
   TEST_CONTENT,
   TEST_HOLD,
+  TEST_LAUNCHER,
   TEST_RIFLE,
+  TEST_ROCKETS,
   TEST_ROSTER,
   TEST_TUNING,
 } from '@/modules/game/lib/fixtures';
@@ -42,8 +47,10 @@ import type { Block, Level, Vec3 } from '@/modules/game/lib/level';
 import { wrapAngle } from '@/modules/game/lib/orbit';
 import { overlaps, playerBox } from '@/modules/game/lib/physics';
 import { clearLine } from '@/modules/game/lib/ray';
+import type { LauncherTuning } from '@/modules/game/lib/rockets';
 import { EMPTY_FLIGHT, launch, type Shot, stepFlight } from '@/modules/game/lib/shooting';
 import { leadAim } from '@/modules/game/lib/tactics';
+import { length, sub } from '@/modules/game/lib/vec3';
 import { aimWeapon, muzzleOf } from '@/modules/game/lib/weapon';
 
 /** Every type's numbers, frozen (`lib/fixtures.ts`): retuning the game changes no test here. */
@@ -1780,6 +1787,134 @@ describe('going down and coming back', () => {
   });
 });
 
+describe('thrown by a blast', () => {
+  /** A blast's push: `x`, `z` m/s over the floor, and its lift, which an enemy has no use for. */
+  const push = (x: number, z: number): Vec3 => ({ x, y: 2, z });
+
+  interface SlideOutParams {
+    where?: EnemyWorld;
+    player?: PlayerView;
+  }
+
+  /** A slide to its end: the enemies once the first is on its feet, and each step on the way. */
+  interface Slid {
+    enemies: Enemy[];
+    steps: Enemy[][];
+  }
+
+  function slideOut(
+    enemies: Enemy[],
+    { where = open, player = farAway }: SlideOutParams = {},
+  ): Slid {
+    let next = enemies;
+    const steps: Enemy[][] = [];
+    while (offItsFeet(next[0]) && steps.length < 600) {
+      next = stepEnemies(next, { world: where, player, dt: DT }).enemies;
+      steps.push(next);
+    }
+    return { enemies: next, steps };
+  }
+
+  it('adds each push over the floor to the enemy it is for, up or down', () => {
+    const pair = down(
+      createEnemies(
+        world(
+          [],
+          [
+            [at(0, 0), at(10, 0)],
+            [at(0, 6), at(10, 6)],
+          ],
+        ),
+      ),
+    );
+    const thrown = throwEnemies(pair, [
+      { id: 0, knock: push(3, 0) },
+      { id: 0, knock: push(1, -1) },
+      { id: 1, knock: push(0, 4) },
+    ]);
+
+    expect(pair[0].downFor).not.toBeNull();
+    expect(offItsFeet(pair[1])).toBe(false);
+    expect(thrown[0].thrown).toEqual({ x: 4, y: 0, z: -1 });
+    expect(thrown[1].thrown).toEqual({ x: 0, y: 0, z: 4 });
+    expect(offItsFeet(thrown[1])).toBe(true);
+    expect(throwEnemies(pair, [{ id: 0, knock: push(0, 0) }]), 'only up').toBe(pair);
+    expect(throwEnemies(pair, [{ id: 7, knock: push(3, 0) }])[0]).toBe(pair[0]);
+  });
+
+  it('slides the way it was thrown, slowing to a stop, doing nothing of its own till then', () => {
+    const [still] = start();
+    const speed = 9;
+    const { enemies, steps } = slideOut(throwEnemies([still], [{ id: 0, knock: push(0, speed) }]));
+    const [stopped] = enemies;
+    const braking = speed ** 2 / (2 * ENEMY.throwBrake);
+
+    expect(steps).toHaveLength(Math.ceil(speed / ENEMY.throwBrake / DT));
+    // As far as braking takes it, give or take a step's travel.
+    expect(stopped.position.z).toBeGreaterThan(braking);
+    expect(stopped.position.z).toBeLessThan(braking + speed * DT);
+    // It neither walked its patrol (along x) nor turned.
+    expect(steps.every(([enemy]) => enemy.position.x === 0 && enemy.facing === still.facing)).toBe(
+      true,
+    );
+    expect(
+      run(enemies, { steps: 30 }).enemies[0].position.x,
+      'and then it walks on',
+    ).toBeGreaterThan(0);
+  });
+
+  it('gives up a wind-up while it slides, and starts none', () => {
+    const player = standing(0, 8);
+    const [enemy] = start();
+    const aiming: Enemy = { ...enemy, facing: 0, mood: 'chase', windup: 0.1, lastSeen: at(0, 8) };
+    const { steps } = slideOut(throwEnemies([aiming], [{ id: 0, knock: push(-6, 0) }]), { player });
+
+    expect(run([aiming], { steps: 1, player }).enemies[0].windup).toBeCloseTo(0.1 + DT);
+    expect(steps.length).toBeGreaterThan(5);
+    expect(steps.every(([slid]) => slid.windup === null)).toBe(true);
+  });
+
+  it.each([
+    { into: 'z', along: 'x', wall: block({ minX: -3, minZ: 1, maxX: 3, maxZ: 2 }) },
+    { into: 'x', along: 'z', wall: block({ minX: 1, minZ: -3, maxX: 2, maxZ: 3 }) },
+  ] as const)(
+    'is stopped by a block across its way along $into, and slides on along it',
+    ({ into, along, wall }) => {
+      const walled = world([wall]);
+      const knock: Vec3 = { ...push(0, 0), [into]: 9, [along]: 6 };
+      const thrown = throwEnemies(createEnemies(walled), [{ id: 0, knock }]);
+      const { enemies, steps } = slideOut(thrown, { where: walled });
+      const [stopped] = enemies;
+      const touching = wall.min[into] - ENEMY.width / 2;
+
+      expect(steps.some(([enemy]) => overlaps(enemyBox(enemy.position), wall))).toBe(false);
+      expect(stopped.position[into]).toBeLessThanOrEqual(touching);
+      expect(stopped.position[into]).toBeGreaterThan(touching - 9 * DT);
+      expect(stopped.position[along]).toBeGreaterThan(0.5);
+      // Against the block it is no longer thrown into it, only along it.
+      expect(steps.some(([enemy]) => enemy.thrown[into] === 0 && enemy.thrown[along] > 0)).toBe(
+        true,
+      );
+    },
+  );
+
+  it('throws a body through anyone, one up only up to the player, and one frozen all the same', () => {
+    const thrown = (enemies: Enemy[]) => throwEnemies(enemies, [{ id: 0, knock: push(6, 0) }]);
+    // She stands in the way, from 0.8 m on.
+    const player = standing(1.2, 0);
+    const [body] = run(thrown(down(start())), { steps: 60, player }).enemies;
+    const [upright] = slideOut(thrown(start()), { player }).enemies;
+    const [frozen] = run(thrown(start()), { steps: 60, mode: 'frozen' }).enemies;
+    const braking = 6 ** 2 / (2 * ENEMY.throwBrake);
+
+    expect(body.downFor).not.toBeNull();
+    expect(body.position.x).toBeGreaterThan(braking);
+    expect(upright.position.x).toBeLessThanOrEqual(0.8 - ENEMY.width / 2);
+    expect(frozen.position.x).toBeGreaterThan(braking);
+    expect(offItsFeet(frozen)).toBe(false);
+  });
+});
+
 describe('enemyTargets', () => {
   it('is the box of each enemy that is up, with its id', () => {
     const [target] = enemyTargets(start());
@@ -2080,6 +2215,7 @@ describe('types of enemy', () => {
       tuning: TEST_BRUTE.tuning,
       hold: carriedBy(TEST_BRUTE, TEST_CONTENT.weapons).hold,
       weapon: TEST_CANNON.tuning,
+      launcher: null,
     };
     const roster = [...shared(0, 0), brute];
     const where = tunedAs(roster);
@@ -2203,5 +2339,146 @@ describe('modes', () => {
     }).enemies;
     expect(back[0].downFor).toBeNull();
     expect(back[0].lives).toBe(1);
+  });
+});
+
+describe('a type with a launcher', () => {
+  /** Every type a rocketeer: the soldier's numbers, firing `launcher`'s rockets. */
+  function rocketeers(launcher: LauncherTuning = TEST_ROCKETS): Roster {
+    return everyKind(SOLDIER, { weapon: TEST_LAUNCHER.tuning }).map((kind) => ({
+      ...kind,
+      launcher,
+    }));
+  }
+
+  /** `where`, every enemy in it a rocketeer. */
+  const armed = (where: EnemyWorld, launcher?: LauncherTuning): EnemyWorld => ({
+    ...where,
+    roster: rocketeers(launcher),
+  });
+
+  /** When each shot of `steps` went, in seconds, against a player standing at (9, 0). */
+  function firing(where: EnemyWorld, steps: number): number[] {
+    let enemies = createEnemies(where);
+    const times: number[] = [];
+
+    for (let step = 0; step < steps; step++) {
+      const result = stepEnemies(enemies, { world: where, player: standing(9, 0), dt: DT });
+      enemies = result.enemies;
+      times.push(...result.shots.map(() => step * DT));
+    }
+
+    return times;
+  }
+
+  it('fires no sooner than its launcher has reloaded, though its own pace is quicker', () => {
+    const times = firing(armed(open), 60 * 12);
+
+    expect(SOLDIER.fireInterval).toBeLessThan(TEST_ROCKETS.cooldown);
+    expect(times.length).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < times.length; i++) {
+      expect(times[i] - times[i - 1]).toBeGreaterThanOrEqual(TEST_ROCKETS.cooldown);
+    }
+    // With its rifle, it fires at its own pace.
+    expect(firing(open, 60 * 12).length).toBeGreaterThan(times.length);
+  });
+
+  it('fires at no one further than its rockets go', () => {
+    const short = { ...TEST_ROCKETS, range: 5 };
+    const { shots } = run(start(), {
+      steps: 60 * 8,
+      player: standing(9, 0),
+      where: armed(open, short),
+    });
+
+    expect(
+      run(start(), { steps: 60 * 8, player: standing(9, 0), where: armed(open) }).shots.length,
+    ).toBeGreaterThan(0);
+    for (const shot of shots) {
+      expect(length(sub(shot.target, shot.origin))).toBeLessThanOrEqual(short.range + 1);
+    }
+  });
+
+  it('never sends a rocket to burst where it or one of its own would be in the blast', () => {
+    const crowd = world(
+      [],
+      [
+        [at(0, 0), at(10, 0)],
+        [at(0, 3), at(10, 3)],
+        [at(0, -3), at(10, -3)],
+        [at(8, 1.5), at(8, -1.5)],
+      ],
+    );
+    const wide = { ...TEST_ROCKETS, blastRadius: 5 };
+    /** How many shots of `where`'s crowd were sent with one of its own in the blast. */
+    const among = (where: EnemyWorld) => {
+      let enemies = createEnemies(where);
+      let shots = 0;
+      let unsafe = 0;
+
+      for (let step = 0; step < 60 * 15; step++) {
+        const result = stepEnemies(enemies, { world: where, player: standing(9, 0), dt: DT });
+        for (const shot of result.shots) {
+          shots += 1;
+          const near = result.enemies
+            .filter((enemy) => enemy.downFor === null)
+            .map((enemy) => enemyBox(enemy.position))
+            .some(({ min, max }) => {
+              const nearest = {
+                x: Math.min(max.x, Math.max(min.x, shot.target.x)),
+                y: Math.min(max.y, Math.max(min.y, shot.target.y)),
+                z: Math.min(max.z, Math.max(min.z, shot.target.z)),
+              };
+              return length(sub(nearest, shot.target)) <= wide.blastRadius;
+            });
+          unsafe += near ? 1 : 0;
+        }
+        enemies = result.enemies;
+      }
+
+      return { shots, unsafe };
+    };
+
+    const rockets = among(armed(crowd, wide));
+    const rifles = among({ ...crowd, roster: everyKind(SOLDIER) });
+
+    // Rifles would have: that is what the rule is there for.
+    expect(rifles.unsafe).toBeGreaterThan(0);
+    expect(rockets.shots).toBeGreaterThan(0);
+    expect(rockets.unsafe).toBe(0);
+  });
+});
+
+describe('woundEnemies', () => {
+  it('takes parts of a hit off, and downs an enemy once they add up to its health', () => {
+    const [enemy] = start();
+    const half = (times: number) =>
+      woundEnemies(
+        [enemy],
+        Array.from({ length: times }, () => ({ id: enemy.id, hits: 0.5 })),
+        at(0, 5),
+      );
+
+    expect(half(1).enemies[0].health).toBeCloseTo(SOLDIER.maxHealth - 0.5, 9);
+    expect(half(1).downed).toBe(0);
+    expect(half(SOLDIER.maxHealth * 2).downed).toBe(1);
+    expect(half(SOLDIER.maxHealth * 2).enemies[0].health).toBe(0);
+  });
+
+  it('sends a wounded enemy that was not fighting to look where it came from', () => {
+    const [enemy] = start();
+    const [wounded] = woundEnemies([enemy], [{ id: enemy.id, hits: 0.3 }], at(0, 5)).enemies;
+
+    expect(wounded.mood).not.toBe('patrol');
+    expect(wounded.hurt).toBeGreaterThan(0);
+  });
+
+  it('is what a hit is: one hit each', () => {
+    const enemies = start();
+    const id = enemies[0].id;
+
+    expect(woundEnemies(enemies, [{ id, hits: 1 }], at(0, 5))).toEqual(
+      hitEnemies(enemies, [id], at(0, 5)),
+    );
   });
 });

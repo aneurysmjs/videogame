@@ -11,6 +11,7 @@ import {
 import type { EnemyKind, EnemyTuning, Roster } from '@/modules/game/lib/enemies';
 import type { AnimationSound, EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
 import { at, block, cover, type Level, pillar } from '@/modules/game/lib/level';
+import type { LauncherTuning } from '@/modules/game/lib/rockets';
 import type { NamedSounds } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import type { Hold, HoldPlace, WeaponTuning } from '@/modules/game/lib/weapon';
@@ -76,6 +77,24 @@ const LIGHT_RIFLE_SHOTS: WeaponTuning = { speed: 22, damage: 5 };
 /** The player's compact gun's: her tracers. */
 const GUN_SHOTS: WeaponTuning = { speed: 60, damage: 5 };
 
+/** The rocket launcher's rockets in flight: slow enough to see coming, 10 more on a square hit. */
+const ROCKET_SHOTS: WeaponTuning = { speed: 18, damage: 10 };
+
+/**
+ * What the rocket launcher's rockets do: one every 3 s at most, bursting 60 m out at the latest,
+ * a blast 3.5 m across its radius taking 40 at its centre and a quarter of that at its edge, and
+ * throwing her 9 m/s at its centre.
+ */
+export const TEST_ROCKETS: LauncherTuning = Object.freeze({
+  cooldown: 3,
+  range: 60,
+  blastRadius: 3.5,
+  blastDamage: 40,
+  edgeDamage: 0.25,
+  blastPush: 8,
+  knockback: 9,
+});
+
 const SILENT: AnimationSound = { file: '', volume: 0.6 };
 
 const NO_ANIMATION_SOUNDS: EnemyTypeSounds['animations'] = {
@@ -105,7 +124,13 @@ export const TEST_TUNING: Tuning = {
     volleyGap: 0.6,
   },
   enemies: { enemyType1: SOLDIER, enemyType2: RUNNER },
-  weapons: { rifle: RIFLE_SHOTS, 'light-rifle': LIGHT_RIFLE_SHOTS, 'compact-gun': GUN_SHOTS },
+  weapons: {
+    rifle: RIFLE_SHOTS,
+    'light-rifle': LIGHT_RIFLE_SHOTS,
+    'compact-gun': GUN_SHOTS,
+    'rocket-launcher': ROCKET_SHOTS,
+  },
+  launchers: { 'rocket-launcher': TEST_ROCKETS },
   enemySounds: {
     enemyType1: { animations: NO_ANIMATION_SOUNDS, behaviours: [] },
     enemyType2: {
@@ -122,6 +147,9 @@ const ENEMY_PLACE: HoldPlace = { side: 0.14, height: 1.2, forward: 0.02 };
 
 /** Where the player holds hers. */
 const PLAYER_PLACE: HoldPlace = { side: 0.17, height: 1.3, forward: 0.06 };
+
+/** Where the player holds her launcher: on her right shoulder, higher than her gun. */
+const PLAYER_SHOULDER: HoldPlace = { side: 0.2, height: 1.52, forward: 0 };
 
 /** How the enemies hold their rifles: at their eye, the muzzle 0.56 m out. */
 export const TEST_HOLD: Hold = { ...ENEMY_PLACE, length: 0.56 };
@@ -176,6 +204,21 @@ export const TEST_CANNON: WeaponDefinition = {
   tuning: { speed: 18, damage: 20 },
 };
 
+/**
+ * A rocket launcher: a long tube, its rockets 0.8 m long. The player switches to it with 2, and
+ * tests of the rockets fire it.
+ */
+export const TEST_LAUNCHER: WeaponDefinition = {
+  id: 'rocket-launcher',
+  label: 'Rocket launcher',
+  notes: '',
+  look: { body: '#4b5a3a', accent: '#ff8a3d', bulk: 1.6, form: 'tube' },
+  points: { grip: 0.3, support: 0.55, muzzle: 1.05 },
+  shot: { color: '#ffb347', impactColor: '#ff6a1f', width: 0.14, length: 0.8, impactSize: 0.5 },
+  tuning: ROCKET_SHOTS,
+  launcher: TEST_ROCKETS,
+};
+
 /** A missile, as a test flies one: how long and wide, and how fast it goes. */
 export interface TestMissile {
   length: number;
@@ -192,8 +235,8 @@ export const TEST_MISSILE: TestMissile = Object.freeze({ length: 1.2, width: 0.2
 
 /** The two types of enemy as the rules take them (`EnemyWorld.roster`), in order. */
 export const TEST_ROSTER: Roster = [
-  { id: 'enemyType1', tuning: SOLDIER, hold: TEST_HOLD, weapon: RIFLE_SHOTS },
-  { id: 'enemyType2', tuning: RUNNER, hold: TEST_HOLD, weapon: LIGHT_RIFLE_SHOTS },
+  { id: 'enemyType1', tuning: SOLDIER, hold: TEST_HOLD, weapon: RIFLE_SHOTS, launcher: null },
+  { id: 'enemyType2', tuning: RUNNER, hold: TEST_HOLD, weapon: LIGHT_RIFLE_SHOTS, launcher: null },
 ];
 
 /** Which kinds `everyKind` tunes alike, and the weapon they all fire. */
@@ -225,6 +268,8 @@ export const TEST_SOUNDS: NamedSounds = {
   laserOn: { file: 'laser-on.wav', volume: 0.5, variation: 0.03 },
   laserOff: { file: 'laser-off.wav', volume: 0.45, variation: 0.03 },
   laserCut: { file: 'laser-cut.wav', volume: 0.5, variation: 0.12 },
+  rocketLaunch: { file: 'rocket-launch.wav', volume: 0.5, variation: 0.06 },
+  explosion: { file: 'explosion.wav', volume: 0.8, variation: 0.08 },
 };
 
 /** What a test says of a type of enemy: who it is, and anything that differs from the soldier. */
@@ -354,9 +399,11 @@ export const TEST_CONTENT: Content = {
     tuning: TEST_TUNING.character,
     hold: PLAYER_PLACE,
     weapon: TEST_GUN.id,
+    launcher: TEST_LAUNCHER.id,
+    launcherHold: PLAYER_SHOULDER,
   },
   // By id, as `readContent` sorts them.
-  weapons: [TEST_CANNON, TEST_GUN, TEST_LIGHT_RIFLE, TEST_RIFLE],
+  weapons: [TEST_CANNON, TEST_GUN, TEST_LIGHT_RIFLE, TEST_RIFLE, TEST_LAUNCHER],
   drones: {
     notes: '',
     tuning: TEST_TUNING.drones,
@@ -374,6 +421,8 @@ export const TEST_CONTENT: Content = {
  */
 export const TEST_WIELDERS: Record<string, CarriedWeapon> = {
   player: carriedBy(TEST_CONTENT.player, TEST_CONTENT.weapons),
+  /** Her launcher, on key 2, on her shoulder. */
+  launcher: carriedBy({ hold: PLAYER_SHOULDER, weapon: TEST_LAUNCHER.id }, TEST_CONTENT.weapons),
   ...Object.fromEntries(
     TEST_CONTENT.enemies.map((definition) => [
       definition.id,

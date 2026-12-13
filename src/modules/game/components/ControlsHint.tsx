@@ -68,6 +68,16 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
       <Row
         keys={
           <>
+            <Key>1</Key>
+            <Key>2</Key>
+          </>
+        }
+      >
+        {t('game.controls.switch')}
+      </Row>
+      <Row
+        keys={
+          <>
             <Key>F</Key>
             <Key>{t('game.controls.key_right_click')}</Key>
           </>

@@ -15,6 +15,7 @@ import {
 } from '@/modules/game/lib/enemySounds';
 import { TEST_TUNING, TEST_ROSTER } from '@/modules/game/lib/fixtures';
 import type { Level } from '@/modules/game/lib/level';
+import { ZERO } from '@/modules/game/lib/vec3';
 
 const TUNINGS = TEST_TUNING.enemies;
 const SOLDIER = TUNINGS.enemyType1;
@@ -108,6 +109,26 @@ const walking =
 const standing = (mood: EnemyMood) => (): Enemy => ({ ...START, mood });
 
 describe('animation sounds', () => {
+  it('plays no step while a blast has it off its feet: it keeps the animation it had', () => {
+    /** Standing, then sliding back 2.4 m from 0.5 s on, thrown by a blast or (not) walking. */
+    const slid =
+      (thrown: boolean) =>
+      (time: number): Enemy => {
+        const t = time - 0.5;
+        return {
+          ...START,
+          position: { x: 0, y: 0, z: -6 * Math.min(Math.max(t, 0), 0.4) },
+          thrown: thrown && t > 0 && t < 0.45 ? { x: 0, y: 0, z: -6 } : ZERO,
+        };
+      };
+    const sounds = soundsWith({ parts: ['idle', 'walk', 'run', 'back'] });
+
+    expect(listen({ seconds: 1.5, sounds, at: slid(false) }).map(({ file }) => file)).toContain(
+      'back.wav',
+    );
+    expect(listen({ seconds: 1.5, sounds, at: slid(true) })).toEqual([]);
+  });
+
   it('plays as an animation starts, and each time a walk comes round', () => {
     const heard = listen({
       seconds: 10.5,

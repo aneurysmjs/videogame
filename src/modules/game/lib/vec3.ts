@@ -118,3 +118,20 @@ export function spun(q: Quat, spin: Vec3, dt: number): Quat {
 
   return { x: x / size, y: y / size, z: z / size, w: w / size };
 }
+
+/**
+ * The turn that points +z along `direction` (a unit vector), the shortest way round: how
+ * something that flies nose first along +z in its own frame is turned in the world.
+ */
+export function facingAlong(direction: Vec3): Quat {
+  // Half way between +z and `direction`; straight back, a half turn about y.
+  const w = 1 + direction.z;
+
+  if (w < 1e-9) {
+    return { x: 0, y: 1, z: 0, w: 0 };
+  }
+
+  const size = Math.hypot(direction.y, direction.x, w);
+
+  return { x: -direction.y / size, y: direction.x / size, z: 0, w: w / size };
+}

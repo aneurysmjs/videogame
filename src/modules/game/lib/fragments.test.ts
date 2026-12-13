@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addFragments,
+  blastFragments,
   bodiesAfterCut,
   burnFragment,
   type CutPiece,
@@ -258,6 +259,23 @@ describe('stepFragments', () => {
     expect(through).toEqual([]);
   });
 
+  it('pushes a piece with a thrust on along its own line while it burns, then lets it fly', () => {
+    // Turned a quarter about y: its own +z is the world's +x.
+    const quarter = turned(vec(0, 1, 0), Math.PI / 2);
+    const thrust = { along: vec(0, 0, 1), acceleration: 16, for: 0.5 };
+    const motor = withPieces(
+      piece(vec(0, 20, 0), boxShape(0.2, 0.2, 0.4), { orientation: quarter, thrust }),
+    );
+    // Falling, and under the top speed all the while.
+    const [burnt] = run(motor, 0.55).bodies;
+    const [later] = run(motor, 0.65).bodies;
+
+    // Pushed from still to 16 × 0.5 along +x (to a step's push), then no more.
+    expect(burnt.velocity.x).toBeCloseTo(8, 0);
+    expect(burnt.velocity.z).toBeCloseTo(0, 6);
+    expect(later.velocity.x).toBeCloseTo(burnt.velocity.x, 9);
+  });
+
   it('keeps pieces on the map', () => {
     const level: Colliders = { halfExtent: 4, blocks: [] };
     const thrown = piece(vec(0, 0.5, 0), boxShape(0.5, 0.5, 0.5), { velocity: vec(15, 3, -12) });
@@ -322,6 +340,36 @@ describe('stepFragments', () => {
     stepFragments(state, open, DT);
 
     expect(state).toEqual(before);
+  });
+});
+
+describe('blastFragments', () => {
+  const blast = { at: vec(0, 1, 0), radius: 4, speed: 10 };
+
+  it('throws the pieces in it away from its centre, harder the nearer, and wakes them', () => {
+    const asleep = { asleep: true };
+    const state = withPieces(
+      piece(vec(1, 1, 0), boxShape(0.2, 0.2, 0.2)),
+      piece(vec(0, 1, -3), boxShape(0.2, 0.2, 0.2)),
+    );
+    const sleeping = { ...state, bodies: state.bodies.map((body) => ({ ...body, ...asleep })) };
+    const [near, far] = blastFragments(sleeping, blast).bodies;
+
+    expect(near.velocity).toEqual(vec(10 * (1 - 1 / 4), 0, 0));
+    expect(far.velocity.z).toBeCloseTo(-10 * (1 - 3 / 4), 9);
+    expect([near.asleep, far.asleep]).toEqual([false, false]);
+  });
+
+  it('leaves the pieces outside it, and returns the same state when it throws none', () => {
+    const state = withPieces(piece(vec(0, 1, 5), boxShape(0.2, 0.2, 0.2)));
+
+    expect(blastFragments(state, blast)).toBe(state);
+  });
+
+  it('throws a piece right at its centre straight up', () => {
+    const state = withPieces(piece(vec(0, 1, 0), boxShape(0.2, 0.2, 0.2)));
+
+    expect(blastFragments(state, blast).bodies[0].velocity).toEqual(vec(0, 10, 0));
   });
 });
 

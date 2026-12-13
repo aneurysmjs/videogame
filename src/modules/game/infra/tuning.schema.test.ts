@@ -32,6 +32,7 @@ describe('tuningSchema', () => {
     const schema = tuningSchemaFor({
       types: Object.keys(TEST_TUNING.enemies),
       weapons: Object.keys(TEST_TUNING.weapons),
+      launchers: Object.keys(TEST_TUNING.launchers),
     });
 
     expect(schema.parse(TEST_TUNING)).toEqual(TEST_TUNING);
@@ -153,9 +154,24 @@ describe('parseSavedTuning', () => {
         ...DEFAULT_TUNING.weapons,
         [FIRST.weapon]: { ...DEFAULT_TUNING.weapons[FIRST.weapon], damage: 25 },
       },
+      launchers: Object.fromEntries(
+        Object.entries(DEFAULT_TUNING.launchers).map(([id, launcher]) => [
+          id,
+          { ...launcher, blastRadius: 6, cooldown: 1.5 },
+        ]),
+      ),
     };
 
     expect(parseSavedTuning(saved(tuning))).toEqual(tuning);
+  });
+
+  it("reads a launcher's settings one by one: one out of range is its default alone", () => {
+    const [id, launcher] = Object.entries(DEFAULT_TUNING.launchers)[0];
+    const read = parseSavedTuning(
+      saved({ launchers: { [id]: { ...launcher, blastRadius: 99, range: 40 } } }),
+    );
+
+    expect(read.launchers[id]).toEqual({ ...launcher, range: 40 });
   });
 
   it('gives the defaults with nothing saved, or something that is not a tuning', () => {

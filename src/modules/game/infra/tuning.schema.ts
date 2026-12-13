@@ -6,6 +6,7 @@ import {
   enemyTuningSchema,
   enemyTypeSoundsSchema,
   groupSchema,
+  launcherTuningSchema,
   settingSchema,
   weaponTuningSchema,
 } from '@/modules/game/infra/content.schema';
@@ -16,6 +17,7 @@ import {
   type EnemyTypeSounds,
   SOUND_LIMITS,
 } from '@/modules/game/lib/enemySounds';
+import type { LauncherTuning, LauncherTunings } from '@/modules/game/lib/rockets';
 import { type Tuning, type TuningField, TUNING_FIELDS } from '@/modules/game/lib/tuning';
 import type { WeaponTuning, WeaponTunings } from '@/modules/game/lib/weapon';
 
@@ -30,15 +32,22 @@ import type { WeaponTuning, WeaponTunings } from '@/modules/game/lib/weapon';
 const TYPES = Object.keys(DEFAULT_TUNING.enemies);
 /** The ids of the weapons. */
 const WEAPONS = Object.keys(DEFAULT_TUNING.weapons);
+/** The ids of the weapons that are launchers. */
+const LAUNCHERS = Object.keys(DEFAULT_TUNING.launchers);
 
-/** The ids a tuning has settings for: the types of enemy, and the weapons. */
+/** The ids a tuning has settings for: the types of enemy, the weapons, and the launchers. */
 export interface TuningIds {
   types: readonly string[];
   weapons: readonly string[];
+  /** The weapons that are launchers. */
+  launchers: readonly string[];
 }
 
-/** A tuning for these types of enemy and weapons (ids): each with every setting, a type its sounds. */
-export function tuningSchemaFor({ types, weapons }: TuningIds) {
+/**
+ * A tuning for these types of enemy, weapons and launchers (ids): each with every setting, a type
+ * its sounds.
+ */
+export function tuningSchemaFor({ types, weapons, launchers }: TuningIds) {
   return z.object({
     character: groupSchema(TUNING_FIELDS.character),
     drones: groupSchema(TUNING_FIELDS.drones),
@@ -47,11 +56,19 @@ export function tuningSchemaFor({ types, weapons }: TuningIds) {
     enemySounds: z.object(Object.fromEntries(types.map((type) => [type, enemyTypeSoundsSchema]))),
     // Every weapon, likewise.
     weapons: z.object(Object.fromEntries(weapons.map((weapon) => [weapon, weaponTuningSchema]))),
+    // Every launcher, likewise.
+    launchers: z.object(
+      Object.fromEntries(launchers.map((launcher) => [launcher, launcherTuningSchema])),
+    ),
   }) satisfies z.ZodType<Tuning>;
 }
 
-/** A tuning for the types of enemy and the weapons the game ships with. */
-export const tuningSchema = tuningSchemaFor({ types: TYPES, weapons: WEAPONS });
+/** A tuning for the types of enemy, the weapons and the launchers the game ships with. */
+export const tuningSchema = tuningSchemaFor({
+  types: TYPES,
+  weapons: WEAPONS,
+  launchers: LAUNCHERS,
+});
 
 type Values = Record<string, unknown> | undefined;
 
@@ -142,6 +159,19 @@ function readWeapons({ values, enemies }: ReadWeaponsParams): WeaponTunings {
   );
 }
 
+/** The launchers' settings as saved, setting by setting: a bad or missing one is its default. */
+function readLaunchers(values: Values): LauncherTunings {
+  return Object.fromEntries(
+    LAUNCHERS.map((launcher) => [
+      launcher,
+      readGroup<LauncherTuning>(TUNING_FIELDS.launchers, {
+        values: values?.[launcher] as Values,
+        defaults: DEFAULT_TUNING.launchers[launcher],
+      }),
+    ]),
+  );
+}
+
 /**
  * The enemies' sounds as saved, entry by entry: an animation's sound that isn't one is its
  * default, a behaviour sound that isn't one is dropped (the others stay), and a type with no list
@@ -208,5 +238,6 @@ export function parseSavedTuning(raw: string | undefined): Tuning {
     enemies: readEnemies(groupOf('enemies')),
     enemySounds: readEnemySounds(groupOf('enemySounds')),
     weapons: readWeapons({ values: groupOf('weapons'), enemies: groupOf('enemies') }),
+    launchers: readLaunchers(groupOf('launchers')),
   };
 }

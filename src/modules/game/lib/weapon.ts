@@ -37,6 +37,13 @@ export interface Hold extends HoldPlace {
 }
 
 /**
+ * The shapes a weapon is drawn in from primitives: a rifle (a stock, a receiver, a barrel), or a
+ * tube on the shoulder with a sight on its side (a launcher).
+ */
+export const WEAPON_FORMS = ['rifle', 'tube'] as const;
+export type WeaponForm = (typeof WEAPON_FORMS)[number];
+
+/**
  * How a weapon looks when it is drawn from primitives (`engine/weapon.ts`): data, from its
  * definition (`content/weapons/`).
  */
@@ -46,6 +53,8 @@ export interface WeaponLook {
   accent: string;
   /** How thick it is: 1 is slim. */
   bulk: number;
+  /** Its shape: a rifle without one. */
+  form?: WeaponForm;
 }
 
 /**
@@ -98,6 +107,7 @@ export function designOf(look: WeaponLook, points: WeaponPoints): WeaponDesign {
     body: look.body,
     accent: look.accent,
     bulk: look.bulk,
+    ...(look.form ? { form: look.form } : {}),
     grip: points.grip,
     support: points.support,
   };

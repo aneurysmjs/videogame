@@ -8,6 +8,7 @@ import {
   keyUp,
   readIntent,
   readLaserKey,
+  readWeaponKey,
 } from '@/modules/game/lib/keyboard';
 
 const press = (code: string, extra: Partial<KeyPress> = {}): KeyPress => ({
@@ -123,6 +124,36 @@ describe('readLaserKey', () => {
   });
 });
 
+describe('readWeaponKey', () => {
+  it('picks the gun with 1 and the launcher with 2, once a press', () => {
+    const first = readWeaponKey(down('Digit2'));
+
+    expect(first.pick).toBe(2);
+    expect(readWeaponKey(first.state).pick).toBeNull();
+    expect(readWeaponKey(down('Digit1')).pick).toBe(1);
+  });
+
+  it('keeps the later of two picks made before a step could read them', () => {
+    expect(readWeaponKey(down('Digit2', 'Digit1')).pick).toBe(1);
+    expect(readWeaponKey(down('Digit1', 'Digit2')).pick).toBe(2);
+  });
+
+  it('picks nothing with other keys, nor with a modifier held', () => {
+    expect(readWeaponKey(down('KeyW', 'Digit3')).pick).toBeNull();
+    expect(
+      readWeaponKey(keyDown(INITIAL_KEYBOARD, press('Digit2', { ctrlKey: true }))).pick,
+    ).toBeNull();
+  });
+
+  it('leaves the rest of the keyboard as it was', () => {
+    const read = readWeaponKey(down('KeyW', 'KeyF', 'Digit2'));
+
+    expect(readIntent(read.state).intent.forward).toBe(1);
+    expect(readLaserKey(read.state).toggled).toBe(true);
+    expect(readWeaponKey(down('KeyW')).state).toEqual(down('KeyW'));
+  });
+});
+
 describe('keyUp', () => {
   it('releases a held key', () => {
     expect(readIntent(keyUp(down('KeyW'), 'KeyW')).intent.forward).toBe(0);
@@ -138,6 +169,9 @@ describe('isGameKey', () => {
   it('claims bound keys only, without modifiers', () => {
     expect(isGameKey(press('Space'))).toBe(true);
     expect(isGameKey(press('ArrowUp'))).toBe(true);
+    expect(isGameKey(press('Digit1'))).toBe(true);
+    expect(isGameKey(press('Digit2'))).toBe(true);
+    expect(isGameKey(press('Digit3'))).toBe(false);
     expect(isGameKey(press('Tab'))).toBe(false);
     expect(isGameKey(press('KeyW', { ctrlKey: true }))).toBe(false);
   });

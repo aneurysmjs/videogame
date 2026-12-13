@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { angleBetween, type Quat, turnBetween, UNTURNED } from '@/modules/game/lib/vec3';
+import {
+  angleBetween,
+  facingAlong,
+  type Quat,
+  rotate,
+  turnBetween,
+  unit,
+  UNTURNED,
+} from '@/modules/game/lib/vec3';
 
 /** A turn of `angle` radians about the vertical. */
 function aboutUp(angle: number): Quat {
@@ -42,5 +50,29 @@ describe('turnBetween', () => {
 
     expect(angleBetween(half, aboutUp(0.2))).toBeCloseTo(0, 6);
     expect(Math.hypot(half.x, half.y, half.z, half.w)).toBeCloseTo(1);
+  });
+});
+
+describe('facingAlong', () => {
+  const FORWARD = { x: 0, y: 0, z: 1 };
+
+  it('turns +z onto the direction, whichever way it goes', () => {
+    for (const direction of [
+      { x: 1, y: 0, z: 0 },
+      { x: 0, y: -1, z: 0 },
+      unit({ x: 0.3, y: 0.5, z: -0.8 })!,
+      unit({ x: -2, y: 0.1, z: 1 })!,
+      { x: 0, y: 0, z: -1 },
+    ]) {
+      const turned = rotate(facingAlong(direction), FORWARD);
+
+      expect(turned.x).toBeCloseTo(direction.x, 9);
+      expect(turned.y).toBeCloseTo(direction.y, 9);
+      expect(turned.z).toBeCloseTo(direction.z, 9);
+    }
+  });
+
+  it('does not turn what already points along +z', () => {
+    expect(angleBetween(facingAlong(FORWARD), UNTURNED)).toBeCloseTo(0, 9);
   });
 });

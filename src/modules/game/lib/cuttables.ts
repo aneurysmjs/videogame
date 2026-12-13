@@ -95,6 +95,11 @@ export interface Cuttable<W extends CutWorld> {
   /** The world once `id` is cut: its pieces are added to `world.fragments` apart from this. */
   cut(world: W, id: number): W;
   /**
+   * How the pieces of `id` go, as bodies, before they are added: the same, unless being this
+   * kind changes it (a rocket's motor burns on). One spec for each, in the same order.
+   */
+  pieces?(world: W, id: number, specs: readonly FragmentSpec[]): FragmentSpec[];
+  /**
    * A cut of `id` that cut nothing off (a graze): the world with it burnt away, or `null` when a
    * graze does nothing to it.
    */
@@ -376,11 +381,12 @@ function makeCut<W extends CutWorld, S, P extends CutPiece>(
     return burnt ? { world: burnt, solids: others, made: null } : { world, solids, made: null };
   }
 
-  const specs = bodiesAfterCut(
+  const bodies = bodiesAfterCut(
     { position: sliced.position, orientation: sliced.orientation, ...thing.motion },
     cut,
     sliced.pieces,
   );
+  const specs = cuttable.pieces?.(world, thing.id, bodies) ?? bodies;
   const after = cuttable.cut(world, thing.id);
   const added = addFragments(after.fragments, specs);
   const fragments = added.state;

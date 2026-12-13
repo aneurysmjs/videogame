@@ -2,11 +2,13 @@ import {
   type Armoury,
   type CarriedWeapon,
   carriedBy,
+  carriedLauncher,
   type Content,
   type LevelDefinition,
   levelEnemies,
   levelOf,
   rosterOf,
+  type WeaponDefinition,
   weaponOf,
 } from '@/modules/game/lib/content';
 import { applyControls, type ControlIntent, headingToward } from '@/modules/game/lib/controls';
@@ -45,9 +47,12 @@ import {
   sliceEnemies,
   stepEnemies,
   type Target,
+  throwEnemies,
+  woundEnemies,
 } from '@/modules/game/lib/enemies';
 import { type EnemySoundTrack, stepEnemySounds } from '@/modules/game/lib/enemySounds';
 import {
+  blastFragments,
   type CutPiece,
   type Fragments,
   NO_FRAGMENTS,
@@ -67,11 +72,23 @@ import type { Level, Vec3 } from '@/modules/game/lib/level';
 import {
   createPlayerState,
   jumped,
+  knock,
   playerBox,
   type PlayerState,
   risingOnAirJump,
   stepPlayer,
 } from '@/modules/game/lib/physics';
+import {
+  blastWounds,
+  fireRocket,
+  type LauncherTuning,
+  type LauncherTunings,
+  motorBurns,
+  NO_ROCKETS,
+  ROCKET,
+  type Rockets,
+  stepRockets,
+} from '@/modules/game/lib/rockets';
 import {
   aimPoint,
   EMPTY_FLIGHT,
@@ -97,7 +114,7 @@ import {
   type SoundCue,
 } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
-import { UNTURNED, ZERO } from '@/modules/game/lib/vec3';
+import { add, facingAlong, UNTURNED, unit, ZERO } from '@/modules/game/lib/vec3';
 import { damage, FRESH_VITALS, isAlive, stepVitals, type Vitals } from '@/modules/game/lib/vitals';
 import type { Hold, WeaponTuning } from '@/modules/game/lib/weapon';
 
@@ -110,8 +127,10 @@ import type { Hold, WeaponTuning } from '@/modules/game/lib/weapon';
 export interface GameSetup {
   level: LevelDefinition;
   content: Content;
-  /** Her weapon, as she carries it: where she holds it, its muzzle, its shots. */
+  /** Her weapon on key 1, as she carries it: where she holds it, its muzzle, its shots. */
   hers: CarriedWeapon;
+  /** Her launcher on key 2, as she carries it (`PlayerDefinition.launcher`), or `null`. */
+  launcher: CarriedWeapon | null;
   /** The enemies' world: the level, its walkable grid, the roster the tuning makes, the seed. */
   world: EnemyWorld;
   tuning: Tuning;
@@ -152,6 +171,7 @@ export function gameSetup({
     level,
     content,
     hers: carriedBy(content.player, content.weapons),
+    launcher: carriedLauncher(content.player, content.weapons),
     world: createEnemyWorld(level, rosterOf(armouryOf(content, level), tuning), seed),
     tuning,
     mode,
@@ -175,7 +195,11 @@ export interface GameBefore {
   enemies: Enemy[];
   drones: Drone[];
   fragments: Fragments;
+  rockets: Rockets;
 }
+
+/** Which of her weapons is in her hand: the key it is on. */
+export type WeaponKey = 1 | 2;
 
 /** A whole game, as plain data: what the step changes. */
 export interface GameState {
@@ -183,8 +207,12 @@ export interface GameState {
   /** Where the character points: at what the crosshair is on (`applyControls`). */
   heading: number;
   vitals: Vitals;
-  /** Her weapon: its shots in flight and its cooldown. */
+  /** Which of her weapons she holds: 1, her weapon; 2, her launcher. */
+  armed: WeaponKey;
+  /** Her weapon on key 1: its shots in flight and its cooldown. */
   shooting: ShootingState;
+  /** Seconds until her launcher can fire again: it reloads in her hand or not. */
+  reload: number;
   /** What her weapon was fired at in the last step (a shot or the beam), or `null`. */
   aim: Vec3 | null;
   laser: LaserWeapon;
@@ -193,6 +221,8 @@ export interface GameState {
   enemies: Enemy[];
   /** Each type's bolts in flight, by type: every type in the content, spawning or not. */
   bolts: Record<EnemyType, Flight>;
+  /** Everyone's rockets in flight, and their blasts. */
+  rockets: Rockets;
   /** Where each enemy is in its sounds (`lib/enemySounds.ts`). */
   enemySounds: EnemySoundTrack[];
   drones: Drone[];
@@ -217,19 +247,28 @@ export function createGameState({ level, content, world, tuning }: GameSetup): G
     player,
     heading: player.facing,
     vitals: FRESH_VITALS,
+    armed: 1,
     shooting: INITIAL_SHOOTING,
+    reload: 0,
     aim: null,
     laser: LASER_OFF,
     beam: null,
     enemies,
     bolts: Object.fromEntries(content.enemies.map(({ id }) => [id, EMPTY_FLIGHT])),
+    rockets: NO_ROCKETS,
     enemySounds: [],
     drones,
     droneShots: EMPTY_FLIGHT,
     fragments: NO_FRAGMENTS,
     noises: [],
     enemiesDown: 0,
-    before: { player: { ...player.position }, enemies, drones, fragments: NO_FRAGMENTS },
+    before: {
+      player: { ...player.position },
+      enemies,
+      drones,
+      fragments: NO_FRAGMENTS,
+      rockets: NO_ROCKETS,
+    },
   };
 }
 
@@ -291,16 +330,23 @@ export interface GameInput {
   /** The laser's key and its button. */
   laser: LaserControl;
   aim: AimRay;
+  /** The weapon key pressed since the last step (1 or 2), if any: what she switches to. */
+  pick?: WeaponKey | null;
 }
 
-/** The enemies and pieces as the step began: where each was. */
+/** The enemies, the rockets and the pieces as the step began: where each was. */
 export interface GameCutBefore extends CutWorldBefore {
   enemies: readonly Enemy[];
+  rockets: Rockets;
 }
 
-/** What the laser cuts in the game: the enemies and the pieces, now and as the step began. */
+/**
+ * What the laser cuts in the game: the enemies, the rockets in flight and the pieces, now and as
+ * the step began.
+ */
 export interface GameCutWorld extends CutWorld {
   enemies: Enemy[];
+  rockets: Rockets;
   before: GameCutBefore;
 }
 
@@ -335,8 +381,42 @@ export const ENEMY_CUTTABLE: Cuttable<GameCutWorld> = {
   cut: (world, id) => ({ ...world, enemies: sliceEnemies(world.enemies, [id]).enemies }),
 };
 
+/**
+ * The rockets in flight as a kind of thing the laser cuts: each where it is, nose first along its
+ * flight, and where it was as the step began (one fired in this step: where it is). Cut, it is
+ * gone and nothing bursts: its pieces fall as duds, the one with its motor pushed on a moment
+ * (`motorBurns`).
+ */
+export const ROCKET_CUTTABLE: Cuttable<GameCutWorld> = {
+  kind: 'rocket',
+  things({ rockets, before }) {
+    return rockets.flying.map((rocket) => {
+      const was = before.rockets.flying.find(({ id }) => id === rocket.id);
+      const orientation = facingAlong(unit(rocket.velocity) ?? { x: 0, y: 0, z: 1 });
+
+      return {
+        id: rocket.id,
+        now: { position: rocket.position, orientation },
+        was: { position: was?.position ?? rocket.position, orientation },
+        motion: { velocity: rocket.velocity, spin: ZERO, cuts: [] },
+        reach: rocket.reach,
+      };
+    });
+  },
+  cut: (world, id) => ({
+    ...world,
+    rockets: { ...world.rockets, flying: world.rockets.flying.filter((each) => each.id !== id) },
+  }),
+  pieces({ rockets }, id, specs) {
+    const rocket = rockets.flying.find((each) => each.id === id);
+    const direction = rocket && unit(rocket.velocity);
+
+    return direction ? motorBurns(specs, direction) : [...specs];
+  },
+};
+
 /** Everything the laser cuts in the game, besides the pieces (always cut). */
-const GAME_CUTTABLES: readonly Cuttable<GameCutWorld>[] = [ENEMY_CUTTABLE];
+const GAME_CUTTABLES: readonly Cuttable<GameCutWorld>[] = [ENEMY_CUTTABLE, ROCKET_CUTTABLE];
 
 /** What the step asks of the engine while it runs. */
 export interface GamePorts<S, P extends CutPiece> {
@@ -358,9 +438,45 @@ function weaponTuningOf({ tuning, content }: GameSetup, id: string): WeaponTunin
   return tuning.weapons[id] ?? weaponOf(content.weapons, id).tuning;
 }
 
+/** The weapon a type of enemy carries. */
+function weaponOfType({ content }: GameSetup, type: EnemyType): WeaponDefinition {
+  return weaponOf(content.weapons, content.enemies.find(({ id }) => id === type)?.weapon ?? '');
+}
+
 /** What the weapon a type of enemy carries does now. */
 function boltOf(setup: GameSetup, type: EnemyType): WeaponTuning {
-  return weaponTuningOf(setup, setup.content.enemies.find(({ id }) => id === type)?.weapon ?? '');
+  return weaponTuningOf(setup, weaponOfType(setup, type).id);
+}
+
+/** What a launcher's rockets do now: the tuning's, or its own without; `null` for a gun. */
+function launcherOf({ tuning, content }: GameSetup, id: string): LauncherTuning | null {
+  const own = weaponOf(content.weapons, id).launcher;
+
+  return own ? (tuning.launchers[id] ?? own) : null;
+}
+
+/** Every launcher's rockets as they are now, by its weapon's id. */
+function launchersOf(setup: GameSetup): LauncherTunings {
+  return Object.fromEntries(
+    setup.content.weapons.flatMap(({ id }) => {
+      const launcher = launcherOf(setup, id);
+
+      return launcher ? [[id, launcher]] : [];
+    }),
+  );
+}
+
+/** The weapon in her hand: the one on the key she last picked (1 without a launcher). */
+export function inHand(setup: GameSetup, armed: WeaponKey): CarriedWeapon {
+  return armed === 2 && setup.launcher ? setup.launcher : setup.hers;
+}
+
+/** Everyone a rocket can hit, and a blast hurt: the player (while up) and the enemies up. */
+function rocketTargets(player: PlayerState, alive: boolean, enemies: readonly Enemy[]): Target[] {
+  return [
+    ...(alive ? [{ id: ROCKET.player, ...playerBox(player.position) }] : []),
+    ...enemyTargets(enemies),
+  ];
 }
 
 /**
@@ -457,18 +573,22 @@ export interface StepGameParams<S, P extends CutPiece> {
 /**
  * One fixed step of the whole game, in this order (each part reads what the ones before it did):
  *
- * 1. the controls: the camera's yaw, her heading (to what the crosshair is on) and her move;
- * 2. the enemies (`stepEnemies`), hearing the last step's noises; their bolts are launched;
+ * 1. the controls: the weapon in her hand (1 or 2), the camera's yaw, her heading (to what the
+ *    crosshair is on) and her move;
+ * 2. the enemies (`stepEnemies`), hearing the last step's noises; their bolts and rockets are
+ *    launched;
  * 3. the player (`stepPlayer`), against the blocks and the enemies where they now stand;
- * 4. her weapon (`stepShooting`);
+ * 4. her weapon (`stepShooting`), or her launcher;
  * 5. the drones: their shots in flight, then `stepDrones`, round her as part 3 left her (on a
  *    jump made in the air, two go under her feet in the step she makes it);
  * 6. hits (`hitEnemies`), the player's and the drones';
- * 7. the pieces of what was cut (`stepFragments`);
- * 8. the laser: switched, cast, swept, traced, and each cut made at once, so the rest of the
- *    step's beam meets the pieces;
- * 9. the enemies' bolts, her health (`stepVitals`), and her respawn;
- * 10. the enemies' own sounds (`stepEnemySounds`), now that who moved, fought and fell is settled.
+ * 7. the rockets (`stepRockets`): each that hits something or runs out of range bursts, and its
+ *    blast hurts whoever is in it and throws the pieces;
+ * 8. the pieces of what was cut (`stepFragments`);
+ * 9. the laser: switched, cast, swept, traced, and each cut made at once (of an enemy, a rocket
+ *    in flight or a piece), so the rest of the step's beam meets the pieces;
+ * 10. the enemies' bolts, her health (`stepVitals`: the blasts' too), and her respawn;
+ * 11. the enemies' own sounds (`stepEnemySounds`), now that who moved, fought and fell is settled.
  *
  * Returns the game after it, what it caused outside itself (sounds, muzzle flashes, the score,
  * health, a respawn) in the order it happened, and the camera's yaw. The laser's work on meshes
@@ -482,8 +602,8 @@ export function stepGame<S, P extends CutPiece>(
   const { laser: port } = ports;
   let { player, heading, vitals, shooting, laser, enemies, bolts, drones, droneShots, fragments } =
     state;
-  let { enemiesDown } = state;
-  let before: GameBefore = { player: player.position, enemies, drones, fragments };
+  let { enemiesDown, armed, rockets } = state;
+  let before: GameBefore = { player: player.position, enemies, drones, fragments, rockets };
   /** What this step causes outside itself, in order. */
   const happened: GameEvent[] = [];
   const heard = (cue: SoundCue | null) => {
@@ -492,10 +612,19 @@ export function stepGame<S, P extends CutPiece>(
     }
   };
 
-  // 1. ←/→ turn the camera like the mouse does, and she turns to what the crosshair is on (an
-  // enemy where it stood, else a block or the floor), walking or standing. While down, you can
-  // still look around, but not move or turn.
+  // 1. 1 and 2 put a weapon in her hand, while she is up and has one on that key. ←/→ turn the
+  // camera like the mouse does, and she turns to what the crosshair is on (an enemy where it
+  // stood, else a block or the floor), walking or standing. While down, you can still look
+  // around, but not move or turn.
   const alive = isAlive(vitals);
+  const { pick = null } = input;
+  if (alive && pick !== null && pick !== armed && (pick === 1 || setup.launcher)) {
+    armed = pick;
+    // A click kept for the gun is not fired when it comes back.
+    shooting = { ...shooting, pending: false };
+    happened.push({ kind: 'armed', key: armed });
+  }
+  const held = inHand(setup, armed);
   const { intent, aim: pointer } = input;
   const pointedAt = alive
     ? aimPoint({
@@ -536,11 +665,25 @@ export function stepGame<S, P extends CutPiece>(
   const noises: Noise[] = [];
   enemies = thought.enemies;
   for (const bolt of thought.shots) {
-    bolts = {
-      ...bolts,
-      [bolt.type]: launch(bolts[bolt.type], bolt, boltOf(setup, bolt.type).speed).state,
-    };
-    heard(hear('enemyShot', bolt.origin, ears));
+    const weapon = weaponOfType(setup, bolt.type);
+
+    if (weapon.launcher) {
+      // A launcher's shot is a rocket.
+      rockets = fireRocket(rockets, {
+        shot: bolt,
+        speed: weaponTuningOf(setup, weapon.id).speed,
+        weapon: weapon.id,
+        by: bolt.by,
+        reach: weapon.shot.length / 2,
+      });
+      heard(hear('rocketLaunch', bolt.origin, ears));
+    } else {
+      bolts = {
+        ...bolts,
+        [bolt.type]: launch(bolts[bolt.type], bolt, boltOf(setup, bolt.type).speed).state,
+      };
+      heard(hear('enemyShot', bolt.origin, ears));
+    }
     happened.push({ kind: 'enemyFired', id: bolt.by });
   }
 
@@ -557,27 +700,47 @@ export function stepGame<S, P extends CutPiece>(
     heard(hear('jump', null, ears));
   }
 
-  // 4. Her weapon.
-  const trigger = alive ? input.trigger : { held: false, pressed: false };
-  const wantsToFire = trigger.held || trigger.pressed || shooting.pending;
+  // 4. Her weapon: the one in her hand fires. Her gun's shots in flight fly on whichever she
+  // holds, and her launcher reloads whichever she holds.
+  const released = { held: false, pressed: false };
+  const trigger = alive ? input.trigger : released;
+  const rocketry = launcherOf(setup, held.weapon.id);
+  const wantsToFire = trigger.held || trigger.pressed || (!rocketry && shooting.pending);
   const aimed = wantsToFire
-    ? aimShot({ aim: input.aim, level, feet: player.position, hold: hers.hold, targets })
+    ? aimShot({ aim: input.aim, level, feet: player.position, hold: held.hold, targets })
     : null;
   const shot = stepShooting(shooting, {
-    trigger,
-    shot: aimed,
+    trigger: rocketry ? released : trigger,
+    shot: rocketry ? null : aimed,
     level,
     dt,
     weapon: weaponTuningOf(setup, hers.weapon.id),
     targets,
   });
   shooting = shot.state;
+  // Counted down a step at a time, it would stop a hair over 0: what is left under a millionth
+  // of a second is none, or a click the moment it is ready is lost.
+  let reload = state.reload - dt < 1e-6 ? 0 : state.reload - dt;
+  const launched = rocketry !== null && aimed !== null && reload === 0;
+  if (launched) {
+    rockets = fireRocket(rockets, {
+      shot: aimed,
+      speed: weaponTuningOf(setup, held.weapon.id).speed,
+      weapon: held.weapon.id,
+      by: ROCKET.player,
+      reach: held.weapon.shot.length / 2,
+    });
+    reload = rocketry.cooldown;
+  }
   // The weapon is on whatever the trigger is held on, between shots too.
   let aim = aimed?.target ?? null;
-  if (shot.fired) {
-    heard(hear('playerShot', null, ears));
+  if (shot.fired || launched) {
+    heard(hear(launched ? 'rocketLaunch' : 'playerShot', null, ears));
     noises.push({ kind: 'gunfire', at: player.position });
     happened.push({ kind: 'playerFired' });
+  }
+  if (launched) {
+    happened.push({ kind: 'reloading', seconds: reload });
   }
 
   // 5. The drones keep up with the player and shoot whatever comes close. Their shots already
@@ -614,16 +777,82 @@ export function stepGame<S, P extends CutPiece>(
     happened.push({ kind: 'enemiesDown', total: enemiesDown });
   }
 
-  // 7. The pieces of what has been cut up fall, tumble and settle.
+  // 7. The rockets fly, and burst on what they meet or at their range: a blast hurts everyone in
+  // it that no block shields, the one who fired it too, throws them, and throws the pieces.
+  const flown = stepRockets(rockets, {
+    level,
+    dt,
+    targets: rocketTargets(player, alive, enemies),
+    launchers: launchersOf(setup),
+  });
+  rockets = flown.state;
+  /** What the blasts took off her this step, and the rockets that hit her square. */
+  let blasted = 0;
+  /** How the blasts threw her this step, all together. */
+  let thrown = ZERO;
+  for (const burst of flown.bursts) {
+    const launcher = launcherOf(setup, burst.weapon);
+    heard(hear('explosion', burst.at, ears));
+    if (!launcher) {
+      continue;
+    }
+
+    const wounds = blastWounds({
+      at: burst.at,
+      launcher,
+      targets: rocketTargets(player, alive, enemies),
+      blocks: level.blocks,
+    });
+    const strike = weaponTuningOf(setup, burst.weapon).damage;
+    const onHer = wounds.filter(({ id }) => id === ROCKET.player);
+    blasted += onHer.reduce(
+      (sum, wound) => sum + wound.damage,
+      burst.struck === ROCKET.player ? strike : 0,
+    );
+    thrown = onHer.reduce((sum, wound) => add(sum, wound.knock), thrown);
+    // An enemy takes a blast in hits, and a square hit as one more, as one of her shots.
+    const onThem = wounds.filter(({ id }) => id !== ROCKET.player);
+    const hits = onThem.map(({ id, damage: taken }) => ({ id, hits: taken / ROCKET.hitWorth }));
+    if (burst.struck !== null && burst.struck !== ROCKET.player) {
+      hits.push({ id: burst.struck, hits: 1 });
+    }
+    const wounded = woundEnemies(
+      enemies,
+      hits,
+      burst.by === ROCKET.player ? player.position : burst.at,
+    );
+    for (const enemy of newlyDown(enemies, wounded.enemies)) {
+      heard(hear('enemyDown', enemy.position, ears));
+      noises.push({ kind: 'cry', at: enemy.position });
+    }
+    // Those it felled are thrown with the rest: they slide from the next step on.
+    enemies = throwEnemies(wounded.enemies, onThem);
+    if (wounded.downed > 0) {
+      enemiesDown += wounded.downed;
+      happened.push({ kind: 'enemiesDown', total: enemiesDown });
+    }
+    fragments = blastFragments(fragments, {
+      at: burst.at,
+      radius: launcher.blastRadius,
+      speed: launcher.blastPush,
+    });
+  }
+
+  // Untouchable, she is not thrown either. Her velocity is all it changes: the next step moves her.
+  if (!untouchable && thrown !== ZERO) {
+    player = knock(player, thrown);
+  }
+
+  // 8. The pieces of what has been cut up fall, tumble and settle.
   fragments = stepFragments(fragments, level, dt);
 
-  // 8. The laser: on or off, where its beam goes, and what the beam cuts through this step.
+  // 9. The laser: on or off, where its beam goes, and what the beam cuts through this step.
   const switched = switchLaser(laser, input.laser, alive);
-  const scene: GameCutWorld = { enemies, fragments, before };
+  const scene: GameCutWorld = { enemies, fragments, rockets, before };
   const solids =
     switched.firing || laser.stroke ? solidsOf(scene, { kinds: GAME_CUTTABLES, port, dt }) : [];
   const lasered = switched.firing
-    ? aimLaser({ aim: input.aim, level, feet: player.position, hold: hers.hold, port, solids })
+    ? aimLaser({ aim: input.aim, level, feet: player.position, hold: held.hold, port, solids })
     : null;
   const beam = lasered && castBeam(lasered, level);
   if (lasered && beam) {
@@ -640,10 +869,11 @@ export function stepGame<S, P extends CutPiece>(
     from: laser.beam,
     stroke: laser.stroke,
     level,
-    back: hers.hold.length,
+    back: held.hold.length,
     dt,
   });
   fragments = swept.world.fragments;
+  rockets = swept.world.rockets;
   for (const made of swept.cuts) {
     heard(hear('laserCut', made.at, ears));
   }
@@ -680,8 +910,8 @@ export function stepGame<S, P extends CutPiece>(
     happened.push({ kind: 'enemiesDown', total: enemiesDown });
   }
 
-  // 9. Enemy bolts fly, and hurt the player when they land.
-  let struck = vitals;
+  // 10. Enemy bolts fly, and hurt the player when they land; so do the blasts she was in.
+  let struck = damage(vitals, untouchable ? 0 : 1, blasted);
   for (const { id: type } of content.enemies) {
     const flown = stepFlight(bolts[type], {
       level,
@@ -709,7 +939,7 @@ export function stepGame<S, P extends CutPiece>(
     happened.push({ kind: 'respawned' });
   }
 
-  // 10. The enemies' own sounds, now that this step has settled who moved, fought and fell.
+  // 11. The enemies' own sounds, now that this step has settled who moved, fought and fell.
   const sounded = stepEnemySounds(state.enemySounds, {
     before: before.enemies,
     after: enemies,
@@ -736,12 +966,15 @@ export function stepGame<S, P extends CutPiece>(
       player,
       heading,
       vitals,
+      armed,
       shooting,
+      reload,
       aim,
       laser,
       beam: shownBeam,
       enemies,
       bolts,
+      rockets,
       enemySounds: sounded.tracks,
       drones,
       droneShots,
@@ -803,6 +1036,18 @@ export interface RespawnedEvent {
   kind: 'respawned';
 }
 
+/** She put another weapon in her hand: the one on `key`. */
+export interface ArmedEvent {
+  kind: 'armed';
+  key: WeaponKey;
+}
+
+/** Her launcher fired: it can fire again in `seconds`. */
+export interface ReloadingEvent {
+  kind: 'reloading';
+  seconds: number;
+}
+
 /** What a step caused outside itself, in the order it happened. */
 export type GameEvent =
   | SoundEvent
@@ -812,4 +1057,6 @@ export type GameEvent =
   | EnemyFiredEvent
   | EnemiesDownEvent
   | HealthEvent
-  | RespawnedEvent;
+  | RespawnedEvent
+  | ArmedEvent
+  | ReloadingEvent;

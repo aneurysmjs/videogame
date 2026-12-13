@@ -6,7 +6,7 @@ import type { PreviewFit } from '@/modules/game/engine/modelPreview';
 import { MANIFEST } from '@/modules/game/infra/assetManifest';
 import { CONTENT } from '@/modules/game/infra/content';
 import { mapClips } from '@/modules/game/lib/character';
-import { carriedBy, weaponOf } from '@/modules/game/lib/content';
+import { carriedBy, carriedLauncher, weaponOf } from '@/modules/game/lib/content';
 import { TUNING_FIELDS, type TuningField } from '@/modules/game/lib/tuning';
 import { HOLD_FIELDS, POINT_FIELDS } from '@/modules/game/lib/weapon';
 import { Workbench } from '@/modules/workbench/components/Workbench';
@@ -47,6 +47,8 @@ const MUZZLE = POINT_FIELDS.find(({ key }) => key === 'muzzle');
 const MUZZLE_LABEL = labelOf(MUZZLE);
 /** The player's weapon as the project's files have her carry it. */
 const HERS = carriedBy(CONTENT.player, CONTENT.weapons);
+/** Her launcher, on her shoulder, as the project's files have it. */
+const LAUNCHER = carriedLauncher(CONTENT.player, CONTENT.weapons);
 const HEIGHT_LABEL = labelOf(HOLD_FIELDS.find(({ key }) => key === 'height'));
 const STRIDE_LABEL = labelOf(TUNING_FIELDS.character.find(({ key }) => key === 'stride'));
 
@@ -185,6 +187,41 @@ describe('the Fit tab', () => {
     expect(await findSlider(MUZZLE_LABEL, 'Weapon')).toHaveValue(String(theirs.hold.length));
   });
 
+  it('fits where she holds her launcher, showing it in her hands as it moves', async () => {
+    const user = userEvent.setup();
+    await renderFit();
+    const shoulder = LAUNCHER?.hold;
+
+    (await findSlider(SIDE_LABEL, 'Launcher hold')).focus();
+    await user.keyboard('{ArrowRight}');
+
+    await vi.waitFor(() => expect(shown()?.design).toEqual(LAUNCHER?.design));
+    expect(shown()?.hold).toEqual({
+      ...shoulder,
+      side: expect.closeTo((shoulder?.side ?? 0) + (SIDE?.step ?? 0)),
+    });
+    expect(screen.getByText('Differs from the project’s player.json.')).toBeInTheDocument();
+
+    // Her own hold is her weapon's: moving it puts that back in her hands, held where it was.
+    (await findSlider(SIDE_LABEL, 'Hold')).focus();
+    await user.keyboard('{ArrowRight}');
+    await vi.waitFor(() => expect(shown()?.design).toEqual(HERS.design));
+    expect(shown()?.hold.side).toBeCloseTo(HERS.hold.side + (SIDE?.step ?? 0));
+    expect(shown()?.hold.height).toBe(HERS.hold.height);
+  });
+
+  it('puts either of her weapons in her hands, as picked', async () => {
+    const user = userEvent.setup();
+    await renderFit();
+
+    await user.click(screen.getByRole('button', { name: LAUNCHER?.weapon.label }));
+    await vi.waitFor(() => expect(shown()?.hold).toEqual(LAUNCHER?.hold));
+    expect(shown()?.design).toEqual(LAUNCHER?.design);
+
+    await user.click(screen.getByRole('button', { name: HERS.weapon.label }));
+    await vi.waitFor(() => expect(shown()?.hold).toEqual(HERS.hold));
+  });
+
   it('picks which clip plays each part, or guesses them from the names', async () => {
     const user = userEvent.setup();
     await renderFit();
@@ -227,5 +264,8 @@ describe('the Fit tab', () => {
     const hold = within(screen.getByRole('region', { name: 'Hold' }));
     expect(hold.queryByText(HEIGHT_LABEL, { selector: '[data-slot=field-label]' })).toBeNull();
     expect(hold.getByText(SIDE_LABEL, { selector: '[data-slot=field-label]' })).toBeVisible();
+    // No launcher to switch to, nor a place to hold one.
+    expect(screen.queryByRole('region', { name: 'Launcher hold' })).toBeNull();
+    expect(screen.queryByText('In her hands')).toBeNull();
   });
 });

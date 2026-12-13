@@ -2,6 +2,7 @@ import type { CharacterTuning } from '@/modules/game/lib/character';
 import type { DroneTuning } from '@/modules/game/lib/drones';
 import type { EnemyTuning, EnemyTunings } from '@/modules/game/lib/enemies';
 import type { EnemySounds } from '@/modules/game/lib/enemySounds';
+import type { LauncherTuning, LauncherTunings } from '@/modules/game/lib/rockets';
 import type { WeaponTuning, WeaponTunings } from '@/modules/game/lib/weapon';
 
 /**
@@ -26,6 +27,11 @@ export interface Tuning {
   /** What each weapon's shots do, by its id: whoever carries it fires them so. */
   weapons: WeaponTunings;
   /**
+   * What each launcher's rockets do, by its weapon's id: only the weapons that are launchers
+   * (`WeaponDefinition.launcher`) have settings here.
+   */
+  launchers: LauncherTunings;
+  /**
    * What each type of enemy sounds like (`lib/enemySounds.ts`): picked in the editor, not
    * sliders, so it has no rows in `TUNING_FIELDS`.
    */
@@ -33,7 +39,7 @@ export interface Tuning {
 }
 
 /** The groups of sliders, each with its rows in `TUNING_FIELDS`. */
-export type TuningGroup = 'character' | 'drones' | 'enemies' | 'weapons';
+export type TuningGroup = 'character' | 'drones' | 'enemies' | 'weapons' | 'launchers';
 
 /** What a setting is counted in: `s` for seconds, `×` for a multiple… Empty for a plain count. */
 export type Unit = '' | 'm' | 'm/s' | 's' | '°' | '×';
@@ -231,17 +237,89 @@ const WEAPON_TUNING_FIELDS: Fields<WeaponTuning> = [
   },
 ];
 
+/**
+ * The settings of one launcher's rockets: every launcher has the same. A rocket flies at its
+ * weapon's speed, and its weapon's damage is what a square hit adds to the blast.
+ */
+const LAUNCHER_FIELDS: Fields<LauncherTuning> = [
+  {
+    key: 'cooldown',
+    label: 'tuning.launchers.cooldown.label',
+    hint: 'tuning.launchers.cooldown.hint',
+    min: 0.5,
+    max: 10,
+    step: 0.1,
+    unit: 's',
+  },
+  {
+    key: 'range',
+    label: 'tuning.launchers.range.label',
+    hint: 'tuning.launchers.range.hint',
+    min: 5,
+    max: 100,
+    step: 1,
+    unit: 'm',
+  },
+  {
+    key: 'blastRadius',
+    label: 'tuning.launchers.blastRadius.label',
+    hint: 'tuning.launchers.blastRadius.hint',
+    min: 0.5,
+    max: 10,
+    step: 0.25,
+    unit: 'm',
+  },
+  {
+    key: 'blastDamage',
+    label: 'tuning.launchers.blastDamage.label',
+    hint: 'tuning.launchers.blastDamage.hint',
+    min: 0,
+    max: 100,
+    step: 5,
+    unit: '',
+  },
+  {
+    key: 'edgeDamage',
+    label: 'tuning.launchers.edgeDamage.label',
+    hint: 'tuning.launchers.edgeDamage.hint',
+    min: 0,
+    max: 1,
+    step: 0.05,
+    unit: '×',
+  },
+  {
+    key: 'blastPush',
+    label: 'tuning.launchers.blastPush.label',
+    hint: 'tuning.launchers.blastPush.hint',
+    min: 0,
+    max: 20,
+    step: 0.5,
+    unit: 'm/s',
+  },
+  {
+    key: 'knockback',
+    label: 'tuning.launchers.knockback.label',
+    hint: 'tuning.launchers.knockback.hint',
+    min: 0,
+    max: 20,
+    step: 0.5,
+    unit: 'm/s',
+  },
+];
+
 /** The rows of every group. */
 export interface TuningFields {
   character: Fields<CharacterTuning>;
   drones: Fields<DroneTuning>;
   enemies: Fields<EnemyTuning>;
   weapons: Fields<WeaponTuning>;
+  launchers: Fields<LauncherTuning>;
 }
 
 /**
  * The rows of each group. The enemies' are those of one type: each type has them all, so their
- * values are at `enemies.<type>.<key>`; the weapons' likewise, at `weapons.<weapon>.<key>`.
+ * values are at `enemies.<type>.<key>`; the weapons' likewise, at `weapons.<weapon>.<key>`, and
+ * the launchers' at `launchers.<weapon>.<key>`.
  */
 export const TUNING_FIELDS: TuningFields = {
   character: [
@@ -367,6 +445,7 @@ export const TUNING_FIELDS: TuningFields = {
   ],
   enemies: ENEMY_FIELDS,
   weapons: WEAPON_TUNING_FIELDS,
+  launchers: LAUNCHER_FIELDS,
 };
 
 /**

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cameraProblems } from '@/modules/game/lib/camera';
 import {
   carriedBy,
+  carriedLauncher,
   carriersOf,
   type Content,
   contentProblems,
@@ -16,8 +17,10 @@ import {
   TEST_BRUTE,
   TEST_CANNON,
   TEST_CONTENT,
+  TEST_LAUNCHER,
   TEST_PROP,
   TEST_RIFLE,
+  TEST_ROCKETS,
   TEST_TUNING,
 } from '@/modules/game/lib/fixtures';
 import { at, COVER } from '@/modules/game/lib/level';
@@ -72,6 +75,7 @@ describe('rosterOf', () => {
     const roster = rosterOf(TEST_CONTENT, {
       enemies: { brute: tougher },
       weapons: { cannon: quicker },
+      launchers: {},
     });
 
     expect(roster.map((kind) => kind.id)).toEqual(['enemyType1', 'enemyType2', 'brute']);
@@ -80,10 +84,27 @@ describe('rosterOf', () => {
       tuning: tougher,
       hold: { ...TEST_BRUTE.hold, length: TEST_CANNON.points.muzzle },
       weapon: quicker,
+      launcher: null,
     });
     // A type or a weapon the tuning has nothing for keeps its own numbers.
     expect(roster[0].tuning).toBe(TEST_CONTENT.enemies[0].tuning);
     expect(roster[0].weapon).toBe(TEST_RIFLE.tuning);
+  });
+
+  it('gives a type that carries a launcher its rockets: as the editor tuned them, or its own', () => {
+    const content = {
+      ...TEST_CONTENT,
+      enemies: [{ ...TEST_BRUTE, weapon: TEST_LAUNCHER.id }],
+    };
+    const wider = { ...TEST_ROCKETS, blastRadius: 5 };
+
+    expect(rosterOf(content, { enemies: {}, weapons: {}, launchers: {} })[0].launcher).toBe(
+      TEST_ROCKETS,
+    );
+    expect(
+      rosterOf(content, { enemies: {}, weapons: {}, launchers: { [TEST_LAUNCHER.id]: wider } })[0]
+        .launcher,
+    ).toBe(wider);
   });
 });
 
@@ -106,6 +127,23 @@ describe("a character's weapon", () => {
     expect(rifled.weapon).toBe(TEST_RIFLE);
     expect(rifled.hold).toEqual({ ...TEST_BRUTE.hold, length: TEST_RIFLE.points.muzzle });
     expect(rifled.design.body).toBe(TEST_RIFLE.look.body);
+  });
+
+  it("gives her launcher its own hold, on her shoulder, or her gun's without one", () => {
+    const { launcherHold, ...unplaced } = TEST_CONTENT.player;
+    const { launcher: _, ...gunOnly } = TEST_CONTENT.player;
+    const length = TEST_LAUNCHER.points.muzzle;
+
+    expect(launcherHold).toBeDefined();
+    expect(carriedLauncher(TEST_CONTENT.player, TEST_CONTENT.weapons)?.hold).toEqual({
+      ...launcherHold,
+      length,
+    });
+    expect(carriedLauncher(unplaced, TEST_CONTENT.weapons)?.hold).toEqual({
+      ...TEST_CONTENT.player.hold,
+      length,
+    });
+    expect(carriedLauncher(gunOnly, TEST_CONTENT.weapons)).toBeNull();
   });
 
   it('must be there: one that is not says which there are', () => {
@@ -170,6 +208,13 @@ describe('contentProblems', () => {
     };
     expect(contentProblems(crouching, LIBRARY)).toEqual([
       expect.stringContaining('The player holds her weapon'),
+    ]);
+    const slung = {
+      ...TEST_CONTENT,
+      player: { ...TEST_CONTENT.player, launcherHold: { ...TEST_CONTENT.player.hold, height: 1 } },
+    };
+    expect(contentProblems(slung, LIBRARY)).toEqual([
+      expect.stringContaining('The player holds her launcher 1 m up, too low'),
     ]);
   });
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { PlayerDefinition } from '@/modules/game/lib/content';
 import { TEST_CANNON, TEST_CONTENT, TEST_GUN, TEST_RIFLE } from '@/modules/game/lib/fixtures';
 import { type TuningField, TUNING_FIELDS } from '@/modules/game/lib/tuning';
 import { HOLD_FIELDS, WEAPON_FIELDS } from '@/modules/game/lib/weapon';
@@ -11,6 +12,7 @@ import {
   type FitSubject,
   fitValuesOf,
   fitWeapon,
+  shownBy,
   subjectKey,
   weaponChoiceOf,
   withDefinition,
@@ -43,6 +45,7 @@ describe('fitFields', () => {
     ).toBe(true);
     expect(hold).toEqual(HOLD_FIELDS);
     expect(weapon).toEqual(WEAPON_FIELDS);
+    expect(fitFields('player').launcherHold).toEqual(HOLD_FIELDS);
   });
 
   it('gives an enemy no walk backward of its own, and no say in how high it holds its weapon', () => {
@@ -53,6 +56,7 @@ describe('fitFields', () => {
       look.every((field) => (TUNING_FIELDS.enemies as readonly TuningField[]).includes(field)),
     ).toBe(true);
     expect(keys(hold)).toEqual(['side', 'forward']);
+    expect(fitFields('enemy').launcherHold).toEqual([]);
   });
 });
 
@@ -101,6 +105,33 @@ describe('fitValuesOf and fitDefinition', () => {
     expect(fitWeapon(TEST_RIFLE, weaponChoiceOf(TEST_RIFLE))).toEqual(TEST_RIFLE);
   });
 
+  it('fits where she holds her launcher, apart from her weapon', () => {
+    const { player } = TEST_CONTENT;
+    const values = fitValuesOf(player, 'player', WEAPONS);
+    const shoulder = { side: 0.22, height: 1.6, forward: -0.02 };
+    const fitted = fitDefinition(player, { ...values, launcherHold: shoulder });
+
+    expect(values.launcherHold).toEqual(player.launcherHold);
+    expect(fitted.launcherHold).toEqual(shoulder);
+    expect(fitted.hold).toEqual(player.hold);
+    // Nobody else has one.
+    expect(fitValuesOf(TEST_CONTENT.enemies[0], 'enemy', WEAPONS).launcherHold).toBeUndefined();
+    const { launcher: _, ...gunOnly } = player;
+    expect(fitValuesOf(gunOnly, 'player', WEAPONS).launcherHold).toBeUndefined();
+  });
+
+  it('starts a launcher with no place of its own at her hold, and gives it one once moved', () => {
+    const { launcherHold: _, ...rest } = TEST_CONTENT.player;
+    const unplaced: PlayerDefinition = rest;
+    const values = fitValuesOf(unplaced, 'player', WEAPONS);
+
+    expect(values.launcherHold).toEqual(unplaced.hold);
+    // Not moved: the definition stays without, as it was.
+    expect(fitDefinition(unplaced, values)).toEqual(unplaced);
+    const moved = { ...unplaced.hold, side: 0.25 };
+    expect(fitDefinition(unplaced, { ...values, launcherHold: moved }).launcherHold).toEqual(moved);
+  });
+
   it('starts a definition naming a weapon there is not with the first there is', () => {
     const values = fitValuesOf({ ...TEST_CONTENT.player, weapon: 'bow' }, 'player', WEAPONS);
 
@@ -116,6 +147,37 @@ describe('fitValuesOf and fitDefinition', () => {
 
     const fitted = fitDefinition(definition, { ...values, clips: { ...values.clips, walk: '' } });
     expect('clips' in fitted).toBe(false);
+  });
+});
+
+describe('shownBy', () => {
+  const before = fitValuesOf(TEST_CONTENT.player, 'player', WEAPONS);
+  const after = (changes: Partial<typeof before>) => ({ ...before, ...changes });
+
+  it('shows her launcher when where she holds it moves', () => {
+    const launcherHold = { ...TEST_CONTENT.player.hold, height: 1.6 };
+
+    expect(shownBy({ before, after: after({ launcherHold }) })).toBe('launcher');
+  });
+
+  it('shows the weapon she carries when its hold, its pick or its points move', () => {
+    expect(shownBy({ before, after: after({ hold: { ...before.hold, side: 0.3 } }) })).toBe(
+      'weapon',
+    );
+    expect(shownBy({ before, after: after({ weapon: weaponChoiceOf(TEST_RIFLE) }) })).toBe(
+      'weapon',
+    );
+    expect(shownBy({ before, after: after({ weapon: { ...before.weapon, grip: 0.1 } }) })).toBe(
+      'weapon',
+    );
+  });
+
+  it('leaves whichever is shown for her look and her clips', () => {
+    expect(shownBy({ before, after: before })).toBeNull();
+    expect(shownBy({ before, after: after({ look: { ...before.look, height: 1.9 } }) })).toBeNull();
+    expect(
+      shownBy({ before, after: after({ clips: { ...before.clips, walk: 'Walking' } }) }),
+    ).toBeNull();
   });
 });
 

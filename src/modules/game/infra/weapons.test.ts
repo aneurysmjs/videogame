@@ -118,6 +118,7 @@ function armsAsTheyWere(enemies: readonly EnemyDefinition[]): Arms {
       tuning: DEFAULT_TUNING.enemies[id],
       hold: AS_THEY_WERE[id].hold,
       weapon: was(AS_THEY_WERE[id]),
+      launcher: null,
     })),
     bolts: Object.fromEntries(enemies.map(({ id }) => [id, was(AS_THEY_WERE[id])])),
     hold: AS_THEY_WERE.player.hold,
@@ -270,17 +271,17 @@ describe('the weapon files', () => {
     },
   );
 
-  it.each(CONTENT.enemies.map(({ id }) => id))(
-    "%s's bolts take off the player what they did",
-    (type) => {
-      const { weapon } = carriedBy(wielderOf(type), CONTENT.weapons);
+  /** The types of enemy there were then: a type added since had no weapon of its own. */
+  const THEN = CONTENT.enemies.filter(({ id }) => id in AS_THEY_WERE);
 
-      expect(DEFAULT_TUNING.weapons[weapon.id].damage).toBe(AS_THEY_WERE[type].damage);
-    },
-  );
+  it.each(THEN.map(({ id }) => id))("%s's bolts take off the player what they did", (type) => {
+    const { weapon } = carriedBy(wielderOf(type), CONTENT.weapons);
+
+    expect(DEFAULT_TUNING.weapons[weapon.id].damage).toBe(AS_THEY_WERE[type].damage);
+  });
 
   it('are fought with as they were: on the yard, every step is the same', () => {
-    const enemies = levelEnemies(CONTENT.enemies, levelOf(CONTENT, GAME_LEVEL));
+    const enemies = levelEnemies(THEN, levelOf(CONTENT, GAME_LEVEL));
     const before = fight(armsAsTheyWere(enemies));
     const after = fight(armsNow(enemies));
 

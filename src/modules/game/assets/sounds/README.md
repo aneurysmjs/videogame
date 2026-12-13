@@ -56,6 +56,25 @@ the same peak level as the recordings, and the same numbers always give the same
 is a loop: every frequency in it fits a whole number of times into its two seconds, so keep its
 pitches at multiples of 0.5 Hz or the loop will click where it closes.
 
+## The rocket launcher's sounds
+
+| File                            | Plays when                                      |
+| ------------------------------- | ----------------------------------------------- |
+| `rocket-launcher.mp3`           | a rocket is fired, by the player or a rocketeer |
+| `rocket-launcher-explosion.mp3` | a rocket bursts                                 |
+
+Both are recordings added by the project's owner, as they came. Where they came from and under
+what license: to be filled in.
+
+- The launch: mono MP3 at 8 kHz (nothing over 4 kHz in it), 1.44 s, peak about -0.3 dB. Chrome
+  plays 140 ms of silence before it starts (the MP3's encoder and decoder delay: the file has no
+  header saying how much of it to skip), so it lags that much behind the shot.
+- The blast: mono MP3 at 48 kHz, 1.54 s, peak 0 dB, and within 4 dB of it for most of its first
+  second, so its volume in `content/sounds.json` is low (0.3). Chrome plays 23 ms of silence
+  before it starts.
+
+A rocket the laser cuts makes no explosion: its halves are duds.
+
 ## Changing a sound
 
 To change a sound, replace its file and keep the name, or give its name another file in

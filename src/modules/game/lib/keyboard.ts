@@ -1,4 +1,5 @@
 import type { ControlIntent } from '@/modules/game/lib/controls';
+import type { WeaponKey } from '@/modules/game/lib/game';
 
 /**
  * Keyboard state as plain data plus pure transitions. No DOM: `engine/input.ts` feeds real events
@@ -22,11 +23,20 @@ export const KEY_BINDINGS = {
   jump: ['Space'],
   /** Switches the laser on, and off again. */
   laser: ['KeyF'],
+  /** What the left button fires: her gun (1) or her launcher (2). */
+  gun: ['Digit1'],
+  launcher: ['Digit2'],
 } as const;
 
 const BOUND_CODES: ReadonlySet<string> = new Set(Object.values(KEY_BINDINGS).flat());
 const JUMP_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.jump);
 const LASER_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.laser);
+
+/** The weapon each key picks. */
+const PICKS: ReadonlyMap<string, WeaponKey> = new Map([
+  ...KEY_BINDINGS.gun.map((code) => [code, 1] as const),
+  ...KEY_BINDINGS.launcher.map((code) => [code, 2] as const),
+]);
 
 export interface KeyboardState {
   pressed: ReadonlySet<string>;
@@ -34,6 +44,8 @@ export interface KeyboardState {
   jumpQueued: boolean;
   /** Whether the laser key has been pressed an odd number of times since a step last read it. */
   laserQueued: boolean;
+  /** The weapon last picked since a step last read it: the later of two presses wins. */
+  pickQueued: WeaponKey | null;
 }
 
 /** The parts of a `KeyboardEvent` the game looks at. */
@@ -49,6 +61,7 @@ export const INITIAL_KEYBOARD: KeyboardState = {
   pressed: new Set(),
   jumpQueued: false,
   laserQueued: false,
+  pickQueued: null,
 };
 
 /**
@@ -72,6 +85,7 @@ export function keyDown(state: KeyboardState, press: KeyPress): KeyboardState {
     // Nor is a held laser key a second press. Two presses before a step reads them cancel out:
     // on and straight off again.
     laserQueued: state.laserQueued !== (LASER_CODES.has(press.code) && !press.repeat),
+    pickQueued: PICKS.get(press.code) ?? state.pickQueued,
   };
 }
 
@@ -121,5 +135,21 @@ export function readLaserKey(state: KeyboardState): LaserKeyRead {
   return {
     toggled: state.laserQueued,
     state: state.laserQueued ? { ...state, laserQueued: false } : state,
+  };
+}
+
+export interface WeaponKeyRead {
+  pick: WeaponKey | null;
+  state: KeyboardState;
+}
+
+/**
+ * The weapon picked since the last step (1 or 2), or null, and the state after it (the pick is
+ * consumed). The step decides whether she can take it up (`stepGame`).
+ */
+export function readWeaponKey(state: KeyboardState): WeaponKeyRead {
+  return {
+    pick: state.pickQueued,
+    state: state.pickQueued === null ? state : { ...state, pickQueued: null },
   };
 }

@@ -20,20 +20,31 @@ import { MouseHint } from '@/modules/game/components/MouseHint';
 import { PauseMenu } from '@/modules/game/components/PauseMenu';
 import { FinalScore, PlayerHud } from '@/modules/game/components/PlayerHud';
 import { StatsReadout } from '@/modules/game/components/StatsReadout';
+import { WeaponBar } from '@/modules/game/components/WeaponBar';
 import type { Game } from '@/modules/game/engine/createGame';
 import { type AssetProgress, createAssetStore } from '@/modules/game/infra/assetStore';
-import { DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/content';
+import { CONTENT, DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/content';
 import { saveChanges } from '@/modules/game/infra/contentSave';
 import { loadEditorWidth, saveEditorWidth } from '@/modules/game/infra/editorWidth.storage';
 import { modelFileSize } from '@/modules/game/infra/propModels';
 import { clearTuning, saveTuning } from '@/modules/game/infra/tuning.storage';
 import type { ContentChange } from '@/modules/game/lib/contentDiff';
-import { type HudState, INITIAL_HUD, reportHealth } from '@/modules/game/lib/hud';
+import {
+  type HudState,
+  INITIAL_HUD,
+  INITIAL_WEAPON_HUD,
+  reportHealth,
+  type WeaponHud,
+  weaponSlots,
+} from '@/modules/game/lib/hud';
 import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { VITALS } from '@/modules/game/lib/vitals';
 
 type Status = 'loading' | 'running' | 'error';
+
+/** Her weapons on their keys, as the HUD names them. */
+const HER_WEAPONS = weaponSlots(CONTENT);
 
 /**
  * Save to project: writes the changed definitions into their files through the dev server, then
@@ -98,6 +109,7 @@ export const GameView: FC<GameViewProps> = ({
    */
   const [hud] = useState(() => createLatest<HudState>(INITIAL_HUD));
   const [enemiesDown] = useState(() => createLatest(0));
+  const [weapon] = useState(() => createLatest<WeaponHud>(INITIAL_WEAPON_HUD));
   const [stats] = useState(() => createLatest<GameStats | null>(null));
   const [loading] = useState(() => createLatest<AssetProgress>({ loaded: 0, total: 0 }));
   /**
@@ -137,6 +149,7 @@ export const GameView: FC<GameViewProps> = ({
         events: {
           onEnemiesDown: enemiesDown.set,
           onPlayerHealth,
+          onWeapon: weapon.set,
           // Only the admin sees what frames cost; for everyone else nothing is measured.
           onStats: canEdit ? stats.set : undefined,
           onLoading: loading.set,
@@ -223,6 +236,7 @@ export const GameView: FC<GameViewProps> = ({
     setStatus('loading');
     enemiesDown.set(0);
     onPlayerHealth(VITALS.maxHealth);
+    weapon.set(INITIAL_WEAPON_HUD);
     setSession((count) => count + 1);
   };
 
@@ -293,6 +307,7 @@ export const GameView: FC<GameViewProps> = ({
           <>
             <Crosshair />
             <PlayerHud hud={hud} enemiesDown={enemiesDown} />
+            <WeaponBar slots={HER_WEAPONS} weapon={weapon} className="absolute right-4 bottom-4" />
             <LoadingBar
               progress={loading}
               className="absolute bottom-4 left-1/2 -translate-x-1/2"

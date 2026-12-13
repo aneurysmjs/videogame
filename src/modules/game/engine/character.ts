@@ -70,6 +70,8 @@ export interface CharacterView {
   fire(): void;
   /** Where the weapon's muzzle is drawn, in the scene. */
   muzzle(): Vec3;
+  /** Take up another weapon (her launcher, her gun again): it comes up from lowered. */
+  wield(look: WeaponLook): void;
   /** Whether going down plays a death clip, so the game needn't squash and fade the body. */
   hasDeath(): boolean;
   dispose(): void;
@@ -264,13 +266,17 @@ export function createAnimator(model: FittedModel, target: THREE.Object3D): Anim
   };
 }
 
-/** How the player is drawn: how she holds her weapon, what it looks like, and her clips. */
-export interface PlayerLook {
+/** A weapon as she holds it: where, what it looks like, and its model. */
+export interface WeaponLook {
   /** Where she holds it, its muzzle included (`carriedBy`, `lib/content.ts`). */
   hold: Hold;
   design: WeaponDesign;
   /** Her weapon's model's url (`weaponModelsOf`); none: drawn from `design`. */
   weaponModel?: string | null;
+}
+
+/** How the player is drawn: the weapon she holds first, and her clips. */
+export interface PlayerLook extends WeaponLook {
   /** Her definition's `clips`. */
   clips?: ClipMap;
 }
@@ -284,9 +290,11 @@ export interface PlayerLook {
  */
 export function createCharacterView(
   playerModel: CharacterModel | null,
-  { hold, design, weaponModel = null, clips }: PlayerLook,
+  { clips, ...first }: PlayerLook,
   store: AssetStore,
 ): CharacterView {
+  /** The weapon in her hands: the first, until she takes up another (`wield`). */
+  let { hold, design, weaponModel = null } = first;
   const root = new THREE.Group();
   const standIn = createStandIn();
   root.add(standIn);
@@ -383,6 +391,13 @@ export function createCharacterView(
 
     muzzle() {
       return armament.muzzle();
+    },
+
+    wield(look) {
+      ({ hold, design } = look);
+      weaponModel = look.weaponModel ?? null;
+      shapes.want(weaponModel);
+      arm();
     },
 
     hasDeath() {

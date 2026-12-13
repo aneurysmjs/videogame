@@ -5,6 +5,7 @@ import { ENEMY, type EnemyTuning, type EnemyType, type Roster } from '@/modules/
 import { ANIMATION_PARTS, type EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
 import { type Box, COVER, type Level } from '@/modules/game/lib/level';
 import type { PropFit } from '@/modules/game/lib/propFit';
+import type { LauncherTuning } from '@/modules/game/lib/rockets';
 import type { ShotStyle } from '@/modules/game/lib/shooting';
 import { HUM, hum, type LoopSounds, type NamedSounds } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
@@ -79,8 +80,18 @@ export interface PlayerDefinition {
   tuning: CharacterTuning;
   /** Where she holds her weapon (see `EnemyDefinition.hold`). */
   hold: HoldPlace;
-  /** The weapon she carries, by its id. */
+  /** The weapon she carries, by its id: on key 1, and in her hand as a game starts. */
   weapon: string;
+  /**
+   * The launcher she switches to with key 2, by its id: a weapon with a `launcher`. None, and 2
+   * does nothing.
+   */
+  launcher?: string;
+  /**
+   * Where she holds her launcher: on her shoulder, the tube over it, not in front of her chest as
+   * her gun. None, and it is held at `hold`.
+   */
+  launcherHold?: HoldPlace;
 }
 
 /**
@@ -108,8 +119,17 @@ export interface WeaponDefinition {
   points: WeaponPoints;
   /** What its shots look like. */
   shot: ShotStyle;
-  /** What its shots do (the defaults of `Tuning.weapons[id]`). */
+  /**
+   * What its shots do (the defaults of `Tuning.weapons[id]`). A launcher's rocket flies at its
+   * `speed`, and its `damage` is what a square hit adds to the blast.
+   */
   tuning: WeaponTuning;
+  /**
+   * What makes it a launcher: it fires rockets, not shots, every `cooldown` at most, and they
+   * burst (the defaults of `Tuning.launchers[id]`). Its `shot` is then its rocket: `width` and
+   * `length` its size, `color` its exhaust, `impactColor` its blast. None: a gun.
+   */
+  launcher?: LauncherTuning;
 }
 
 /** Someone who carries a weapon: where they hold it, and which. */
@@ -258,6 +278,19 @@ export function carriedBy(wielder: Wielder, weapons: readonly WeaponDefinition[]
   };
 }
 
+/**
+ * The launcher `player` switches to, of `weapons`, as she carries it: on her shoulder
+ * (`launcherHold`), or where she holds her gun without one. `null`: she has none.
+ */
+export function carriedLauncher(
+  player: PlayerDefinition,
+  weapons: readonly WeaponDefinition[],
+): CarriedWeapon | null {
+  return player.launcher === undefined
+    ? null
+    : carriedBy({ hold: player.launcherHold ?? player.hold, weapon: player.launcher }, weapons);
+}
+
 /** What a roster is built from: the types of enemy, and the weapons they carry. */
 export type Armoury = Pick<Content, 'enemies' | 'weapons'>;
 
@@ -268,7 +301,7 @@ export type Armoury = Pick<Content, 'enemies' | 'weapons'>;
  */
 export function rosterOf(
   { enemies, weapons }: Armoury,
-  tuning: Pick<Tuning, 'enemies' | 'weapons'>,
+  tuning: Pick<Tuning, 'enemies' | 'weapons' | 'launchers'>,
 ): Roster {
   return enemies.map((definition) => {
     const { weapon, hold } = carriedBy(definition, weapons);
@@ -278,6 +311,7 @@ export function rosterOf(
       tuning: tuning.enemies[definition.id] ?? definition.tuning,
       hold,
       weapon: tuning.weapons[weapon.id] ?? weapon.tuning,
+      launcher: weapon.launcher ? (tuning.launchers[weapon.id] ?? weapon.launcher) : null,
     };
   });
 }
@@ -290,13 +324,16 @@ export function defaultTuning({ enemies, player, drones, weapons }: Content): Tu
     enemies: Object.fromEntries(enemies.map(({ id, tuning }) => [id, tuning])),
     enemySounds: Object.fromEntries(enemies.map(({ id, sounds }) => [id, sounds])),
     weapons: Object.fromEntries(weapons.map(({ id, tuning }) => [id, tuning])),
+    launchers: Object.fromEntries(
+      weapons.flatMap(({ id, launcher }) => (launcher ? [[id, launcher]] : [])),
+    ),
   };
 }
 
 /** Who carries the weapon `id` in `content`: the player and the types of enemy, in order. */
 export function carriersOf(content: Pick<Content, 'player' | 'enemies'>, id: string): string[] {
   return [
-    ...(content.player.weapon === id ? ['player'] : []),
+    ...(content.player.weapon === id || content.player.launcher === id ? ['player'] : []),
     ...content.enemies.filter(({ weapon }) => weapon === id).map((each) => each.id),
   ];
 }
@@ -363,6 +400,19 @@ export function contentProblems(content: Content, library: readonly string[]): s
     }
   }
 
+  if (player.launcher !== undefined && !weapons.some(({ id }) => id === player.launcher)) {
+    problems.push(
+      `The player's launcher is "${player.launcher}", which is no weapon in content/weapons/.`,
+    );
+  } else if (
+    player.launcher !== undefined &&
+    !weapons.some(({ id, launcher }) => id === player.launcher && launcher)
+  ) {
+    problems.push(
+      `The player's launcher is "${player.launcher}", a weapon that fires no rockets: it has no launcher.`,
+    );
+  }
+
   for (const { id, points } of weapons) {
     if (!(points.grip < points.support && points.support < points.muzzle)) {
       problems.push(
@@ -404,6 +454,11 @@ export function contentProblems(content: Content, library: readonly string[]): s
   if (player.hold.height < COVER.barricade.height + OVER_BARRICADE) {
     problems.push(
       `The player holds her weapon ${player.hold.height} m up, too low to shoot over a ${COVER.barricade.height} m barricade.`,
+    );
+  }
+  if (player.launcherHold && player.launcherHold.height < COVER.barricade.height + OVER_BARRICADE) {
+    problems.push(
+      `The player holds her launcher ${player.launcherHold.height} m up, too low to shoot over a ${COVER.barricade.height} m barricade.`,
     );
   }
 

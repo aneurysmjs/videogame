@@ -34,6 +34,7 @@ import {
   HOLD_FIELDS,
   type HoldPlace,
   POINT_FIELDS,
+  WEAPON_FORMS,
   type WeaponLook,
   type WeaponPoints,
 } from '@/modules/game/lib/weapon';
@@ -115,6 +116,7 @@ export const weaponLookSchema = z.strictObject({
   body: colourSchema,
   accent: colourSchema,
   ...strictGroupSchema(BULK_FIELDS).shape,
+  form: z.enum(WEAPON_FORMS).optional(),
 }) satisfies z.ZodType<WeaponLook>;
 
 /** A weapon's three points: the workbench's rows (`POINT_FIELDS`). */
@@ -122,6 +124,9 @@ export const weaponPointsSchema = strictGroupSchema(POINT_FIELDS) satisfies z.Zo
 
 /** What a weapon's shots do: the editor's rows (`TUNING_FIELDS.weapons`). */
 export const weaponTuningSchema = groupSchema(TUNING_FIELDS.weapons);
+
+/** What a launcher's rockets do: the editor's rows (`TUNING_FIELDS.launchers`). */
+export const launcherTuningSchema = groupSchema(TUNING_FIELDS.launchers);
 
 const shotSchema = z.strictObject({
   color: colourSchema,
@@ -161,6 +166,8 @@ export const playerDefinitionSchema = z.strictObject({
   tuning: groupSchema(TUNING_FIELDS.character),
   hold: holdSchema,
   weapon: nameSchema,
+  launcher: nameSchema.optional(),
+  launcherHold: holdSchema.optional(),
 }) satisfies z.ZodType<PlayerDefinition>;
 
 export const dronesDefinitionSchema = z.strictObject({
@@ -218,6 +225,7 @@ export const weaponDefinitionSchema = z.strictObject({
   points: weaponPointsSchema,
   shot: shotSchema,
   tuning: weaponTuningSchema,
+  launcher: strictGroupSchema(TUNING_FIELDS.launchers).optional(),
 }) satisfies z.ZodType<WeaponDefinition>;
 
 export const propDefinitionSchema = z.strictObject({
@@ -410,6 +418,9 @@ export function readContent({
 
   const her = parseFile({ schema: playerDefinitionSchema, path: 'player.json', data: player });
   carriesKnown({ path: 'player.json', weapon: her.weapon, weapons: armoury });
+  if (her.launcher !== undefined) {
+    carriesKnown({ path: 'player.json', weapon: her.launcher, weapons: armoury });
+  }
 
   return {
     enemies: types,

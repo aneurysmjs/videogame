@@ -1,4 +1,5 @@
 import type { ControlIntent } from '@/modules/game/lib/controls';
+import type { WeaponKey } from '@/modules/game/lib/game';
 import {
   INITIAL_KEYBOARD,
   isGameKey,
@@ -7,6 +8,7 @@ import {
   keyUp,
   readIntent,
   readLaserKey,
+  readWeaponKey,
 } from '@/modules/game/lib/keyboard';
 
 export interface KeyboardInput {
@@ -14,6 +16,8 @@ export interface KeyboardInput {
   read(): ControlIntent;
   /** Whether the laser key was pressed since the last step. Consumes the press. */
   readLaserKey(): boolean;
+  /** The weapon picked (1 or 2) since the last step, or null. Consumes the pick. */
+  readWeaponKey(): WeaponKey | null;
   dispose(): void;
 }
 
@@ -60,6 +64,13 @@ export function createKeyboardInput(target: HTMLElement): KeyboardInput {
       state = result.state;
 
       return result.toggled;
+    },
+
+    readWeaponKey() {
+      const result = readWeaponKey(state);
+      state = result.state;
+
+      return result.pick;
     },
 
     dispose() {

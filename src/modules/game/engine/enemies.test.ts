@@ -519,6 +519,41 @@ describe('createEnemyView', () => {
     view.dispose();
   });
 
+  it('draws a thrown body sliding between steps, and one that comes back where it is', () => {
+    const scene = new THREE.Scene();
+    const view = createEnemyView(scene, {
+      definitions: DEFINITIONS,
+      weapons: WEAPONS,
+      store: createAssetStore(),
+    });
+    const enemy = oneEnemy();
+    const body: Enemy = {
+      ...enemy,
+      position: { x: 5, y: 0, z: 3 },
+      downFor: 0.5,
+      health: 0,
+      thrown: { x: 6, y: 0, z: 0 },
+    };
+    /** Where it is drawn half way from `previous` to `current`, along x. */
+    const halfWay = (previous: Enemy, current: Enemy) => {
+      view.sync({
+        previous: [previous],
+        current: [current],
+        alpha: 0.5,
+        step: 1 / 60,
+        frameTime: 1 / 60,
+        camera,
+        tuning: TUNINGS,
+      });
+      return scene.children[0].position.x;
+    };
+
+    expect(halfWay(body, { ...body, position: { x: 5.1, y: 0, z: 3 } })).toBeCloseTo(5.05, 6);
+    // Back at the start of its patrol: there at once, not slid to across the map.
+    expect(halfWay(body, { ...enemy, lives: 1 })).toBe(enemy.position.x);
+    view.dispose();
+  });
+
   it('draws each type with its own model, and a robot for a type without one', async () => {
     const scene = new THREE.Scene();
     const view = createEnemyView(scene, {

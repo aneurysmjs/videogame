@@ -507,6 +507,32 @@ describe('createCharacterView', () => {
     view.dispose();
   });
 
+  it('takes up another weapon: the muzzle drawn is the new one the shot leaves', () => {
+    const view = createCharacterView(null, HERS, fakeStore());
+    const player = createPlayerState({ x: 0, y: 0, z: 0 });
+    const target = { x: 2, y: 1, z: 12 };
+    const frame = { player, alive: true, frameTime: 0.1, tuning: CHARACTER };
+    const aimAt = () => {
+      for (let i = 0; i < 40; i++) {
+        view.sync({ ...frame, aim: target });
+      }
+    };
+    const near = (rules: { x: number; y: number; z: number }) =>
+      Math.hypot(view.muzzle().x - rules.x, view.muzzle().y - rules.y, view.muzzle().z - rules.z);
+    const launcher = TEST_WIELDERS.launcher;
+
+    aimAt();
+    expect(near(muzzleFor(player.position, target, HERS.hold))).toBeLessThan(0.001);
+    view.wield(launcher);
+    aimAt();
+    expect(near(muzzleFor(player.position, target, launcher.hold))).toBeLessThan(0.001);
+    expect(near(muzzleFor(player.position, target, HERS.hold))).toBeGreaterThan(0.1);
+    view.wield(HERS);
+    aimAt();
+    expect(near(muzzleFor(player.position, target, HERS.hold))).toBeLessThan(0.001);
+    view.dispose();
+  });
+
   it('lowers the weapon at once when she goes down', () => {
     const view = createCharacterView(null, HERS, fakeStore());
     const frame = {

@@ -3,6 +3,7 @@ import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import { COVER, type Level } from '@/modules/game/lib/level';
 import {
   createPlayerState,
+  knock,
   MOVEMENT,
   type MoveInput,
   type PlayerState,
@@ -419,6 +420,62 @@ describe('a jump made in the air', () => {
       state = step(state);
       expect(risingOnAirJump(state)).toBe(false);
     }
+  });
+
+  it('never puts her on a wall with a blast either, whenever it lifts her', () => {
+    const lifted = (state: PlayerState) => knock(state, { x: 0, y: 100, z: 0 });
+    // Both jumps, the second at every moment of the first, then a blast at every moment after.
+    let best = 0;
+    for (let first = 0; first < 40; first += 2) {
+      const twice = step(airborne(first), jump);
+      for (let after = 0; after < 40; after += 2) {
+        const coasting = run(twice, { input: idle, level: emptyLevel, steps: after });
+        best = Math.max(best, peakFrom(lifted(coasting)));
+      }
+    }
+
+    expect(best).toBeGreaterThan(peakFrom(step(airborne(20), jump)));
+    expect(best).toBeLessThan(COVER.wall.height - 0.05);
+  });
+});
+
+describe('knock', () => {
+  const standing = createPlayerState(emptyLevel.spawn);
+
+  it('adds a blast’s push over the floor, and lifts her off it', () => {
+    const thrown = knock(standing, { x: 3, y: 1, z: -2 });
+
+    expect(thrown.velocity).toEqual({ x: 3, y: 1, z: -2 });
+    expect(thrown.grounded).toBe(false);
+    // A step later she is in the air, not jumping: no jump's sound, no drones under her.
+    const next = stepPlayer(thrown, { input: idle, level: emptyLevel, dt: DT, speed: SPEED });
+    expect(next.position.y).toBeGreaterThan(0);
+    expect(jumped(thrown, next)).toBe(false);
+    expect(risingOnAirJump(next)).toBe(false);
+  });
+
+  it('lifts her no more than knockLift, and never adds to a jump', () => {
+    expect(knock(standing, { x: 0, y: 50, z: 0 }).velocity.y).toBe(MOVEMENT.knockLift);
+    const rising = { ...standing, grounded: false, velocity: { x: 0, y: 6, z: 0 } };
+    expect(knock(rising, { x: 0, y: 2, z: 0 }).velocity.y).toBe(6);
+  });
+
+  it('leaves a fall, and her feet, alone without a lift', () => {
+    const falling = { ...standing, grounded: false, velocity: { x: 0, y: -5, z: 0 } };
+
+    expect(knock(falling, { x: 1, y: 0, z: 0 }).velocity).toEqual({ x: 1, y: -5, z: 0 });
+    expect(knock(standing, { x: 1, y: 0, z: 0 }).grounded).toBe(true);
+  });
+
+  it('throws her well over a metre at 9 m/s, and she stops where she lands', () => {
+    let state = knock(standing, { x: 9, y: MOVEMENT.knockLift, z: 0 });
+    for (let i = 0; i < 60; i++) {
+      state = stepPlayer(state, { input: idle, level: emptyLevel, dt: DT, speed: SPEED });
+    }
+
+    expect(state.position.x - standing.position.x).toBeGreaterThan(1.2);
+    expect(state.grounded).toBe(true);
+    expect(state.velocity.x).toBe(0);
   });
 });
 

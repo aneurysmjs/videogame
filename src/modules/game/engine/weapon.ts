@@ -52,8 +52,8 @@ function box(size: [number, number, number], at: [number, number, number], tilt 
 
 /**
  * Draw a weapon `length` long, from the end it is held by to its muzzle: its model (`shape`), or
- * without one a stock, a receiver with a sight that glows in the colour of its shots, a grip and
- * a magazine under it, a handguard and a barrel. Every part is a closed mesh of its own.
+ * without one its look's `form`, a rifle unless it says a tube (`tubeWeapon`). Every part is a
+ * closed mesh of its own.
  */
 export function createWeapon(
   design: WeaponDesign,
@@ -63,19 +63,141 @@ export function createWeapon(
   if (shape) {
     return modelWeapon(design, length, shape);
   }
+
+  return design.form === 'tube' ? tubeWeapon(design, length) : rifleWeapon(design, length);
+}
+
+/** The drawn weapon's two materials: its body, lit, and its accent, which glows. */
+interface DrawnMaterials {
+  body: THREE.MeshStandardMaterial;
+  accent: THREE.MeshBasicMaterial;
+}
+
+function drawnMaterials(design: WeaponDesign): DrawnMaterials {
+  return {
+    body: new THREE.MeshStandardMaterial({
+      color: design.body,
+      roughness: 0.45,
+      metalness: 0.55,
+      transparent: true,
+    }),
+    // Unlit, so it reads as glowing; and it does not flash red or white with the body.
+    accent: new THREE.MeshBasicMaterial({ color: design.accent, transparent: true }),
+  };
+}
+
+/** Where the hands go on a drawn weapon, and how far from their middles they close. */
+type HandHolds = Pick<
+  WeaponView,
+  'grip' | 'support' | 'gripWidth' | 'gripDepth' | 'supportWidth' | 'supportHeight'
+>;
+
+interface DrawnParts {
+  /** Drawn in its body's colour, and in its accent's. */
+  solid: THREE.BufferGeometry[];
+  glowing: THREE.BufferGeometry[];
+  materials: DrawnMaterials;
+  hands: HandHolds;
+}
+
+/** A drawn weapon of `parts`: a mesh a part, all in one group. */
+function drawnWeapon({ solid, glowing, materials, hands }: DrawnParts): WeaponView {
+  const { body, accent } = materials;
+  const group = new THREE.Group();
+  const meshes = solid.map((geometry) => new THREE.Mesh(geometry, body));
+  const lights = glowing.map((geometry) => new THREE.Mesh(geometry, accent));
+  for (const mesh of [...meshes, ...lights]) {
+    mesh.castShadow = true;
+    group.add(mesh);
+  }
+
+  return {
+    group,
+    meshes: [...meshes, ...lights],
+    materials: [body, accent],
+    surfaces: new Map(),
+    ...hands,
+
+    dispose() {
+      for (const geometry of [...solid, ...glowing]) {
+        geometry.dispose();
+      }
+      body.dispose();
+      accent.dispose();
+    },
+  };
+}
+
+/** A cylinder along +z, from `from` to `to`, its radius `back` at `from` and `front` at `to`. */
+interface RoundParams {
+  from: number;
+  to: number;
+  back: number;
+  front?: number;
+  /** How many sides: few, so it is low-poly. */
+  sides?: number;
+}
+
+function round({ from, to, back, front = back, sides = 8 }: RoundParams) {
+  // Made along +y, its top the front: turned so +y is +z.
+  const geometry = new THREE.CylinderGeometry(front, back, to - from, sides);
+  geometry.rotateX(Math.PI / 2);
+  geometry.translate(0, 0, (from + to) / 2);
+
+  return geometry;
+}
+
+/**
+ * A launcher's tube on the shoulder, low-poly: the tube, wider at its muzzle and flared behind
+ * the held end, where it sticks out past the shoulder; a grip under it; a sight on its left side
+ * with a lens that glows, and a band near the muzzle in the colour of its shots; a post to aim
+ * over. Its left hand steadies it under the tube.
+ */
+function tubeWeapon(design: WeaponDesign, length: number): WeaponView {
+  const radius = 0.065 * design.bulk;
+  const sight = { x: radius * 0.55, y: radius * 0.8 + 0.028, z: design.grip + 0.1 };
+  const grip = { x: 0, y: -(radius + 0.045), z: design.grip };
+
+  return drawnWeapon({
+    materials: drawnMaterials(design),
+    solid: [
+      // The tube, from behind the shoulder to the muzzle.
+      round({ from: -0.1, to: length, back: radius }),
+      // The flare behind, and the wider ring of the muzzle.
+      round({ from: -0.22, to: -0.08, back: radius * 1.3, front: radius }),
+      round({ from: length - 0.07, to: length, back: radius * 1.15 }),
+      // The grip, raked back.
+      box([0.04, 0.11, 0.045], [grip.x, grip.y, grip.z], 0.3),
+      // The sight's housing on the left, over the grip, and the post at the front.
+      box([0.045, 0.055, 0.12], [sight.x, sight.y, sight.z]),
+      box([0.012, 0.035, 0.012], [0, radius + 0.012, length - 0.12]),
+    ],
+    glowing: [
+      // The sight's lens, where the eye is, and the band near the muzzle.
+      box([0.032, 0.032, 0.006], [sight.x, sight.y, sight.z - 0.063]),
+      round({ from: length - 0.2, to: length - 0.16, back: radius * 1.06 }),
+    ],
+    hands: {
+      grip,
+      support: { x: 0, y: 0, z: design.support },
+      gripWidth: 0.02,
+      gripDepth: 0.0225,
+      supportWidth: radius,
+      supportHeight: radius,
+    },
+  });
+}
+
+/**
+ * A rifle: a stock, a receiver with a sight that glows in the colour of its shots, a grip and a
+ * magazine under it, a handguard and a barrel.
+ */
+function rifleWeapon(design: WeaponDesign, length: number): WeaponView {
   const { bulk } = design;
   const wide = 0.046 * bulk;
   const tall = 0.075 * bulk;
   const receiverEnd = Math.min(length - 0.16, design.support - 0.04);
   const guardEnd = length - 0.07;
-  const body = new THREE.MeshStandardMaterial({
-    color: design.body,
-    roughness: 0.45,
-    metalness: 0.55,
-    transparent: true,
-  });
-  // Unlit, so it reads as glowing; and it does not flash red or white with the body.
-  const accent = new THREE.MeshBasicMaterial({ color: design.accent, transparent: true });
 
   const barrel = new THREE.CylinderGeometry(0.013 * bulk, 0.013 * bulk, length - receiverEnd, 10);
   barrel.rotateX(Math.PI / 2);
@@ -102,34 +224,19 @@ export function createWeapon(
     box([wide * 0.35, 0.012, receiverEnd - 0.14], [0, tall / 2 + 0.006, (receiverEnd + 0.14) / 2]),
   ];
 
-  const group = new THREE.Group();
-  const meshes = solid.map((geometry) => new THREE.Mesh(geometry, body));
-  const lights = glowing.map((geometry) => new THREE.Mesh(geometry, accent));
-  for (const mesh of [...meshes, ...lights]) {
-    mesh.castShadow = true;
-    group.add(mesh);
-  }
-
-  return {
-    group,
-    meshes: [...meshes, ...lights],
-    materials: [body, accent],
-    surfaces: new Map(),
-    grip: { x: 0, y: -0.075 * bulk, z: design.grip },
-    support: { x: 0, y: 0.002, z: design.support },
-    gripWidth: (wide * 0.75) / 2,
-    gripDepth: 0.02,
-    supportWidth: (wide * 0.9) / 2,
-    supportHeight: (tall * 0.7) / 2,
-
-    dispose() {
-      for (const geometry of [...solid, ...glowing]) {
-        geometry.dispose();
-      }
-      body.dispose();
-      accent.dispose();
+  return drawnWeapon({
+    solid,
+    glowing,
+    materials: drawnMaterials(design),
+    hands: {
+      grip: { x: 0, y: -0.075 * bulk, z: design.grip },
+      support: { x: 0, y: 0.002, z: design.support },
+      gripWidth: (wide * 0.75) / 2,
+      gripDepth: 0.02,
+      supportWidth: (wide * 0.9) / 2,
+      supportHeight: (tall * 0.7) / 2,
     },
-  };
+  });
 }
 
 /**

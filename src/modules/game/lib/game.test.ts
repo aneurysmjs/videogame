@@ -1,7 +1,14 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { STEP } from '@/modules/game/lib/clock';
 import { defaultTuning, type LevelDefinition } from '@/modules/game/lib/content';
-import { TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
+import { type Enemy, offItsFeet } from '@/modules/game/lib/enemies';
+import {
+  TEST_CONTENT,
+  TEST_LAUNCHER,
+  TEST_LEVEL_DEFINITION,
+  TEST_ROCKETS,
+  TEST_WIELDERS,
+} from '@/modules/game/lib/fixtures';
 import { FRAGMENTS, lasting } from '@/modules/game/lib/fragments';
 import {
   type AimRay,
@@ -15,6 +22,7 @@ import {
   stepGame,
 } from '@/modules/game/lib/game';
 import { at, type Vec3 } from '@/modules/game/lib/level';
+import { fireRocket, NO_ROCKETS, ROCKET } from '@/modules/game/lib/rockets';
 import {
   type BoxLaserPort,
   createBoxLaserPort,
@@ -22,7 +30,8 @@ import {
   type PortCall,
 } from '@/modules/game/lib/testLaserPort';
 import type { Tuning } from '@/modules/game/lib/tuning';
-import { sub, unit } from '@/modules/game/lib/vec3';
+import { add, sub, unit } from '@/modules/game/lib/vec3';
+import { FRESH_VITALS } from '@/modules/game/lib/vitals';
 
 /** The fixtures' content as tuned by its own definitions (the brute included). */
 const TUNING = defaultTuning(TEST_CONTENT);
@@ -480,6 +489,305 @@ describe('a jump made in the air', () => {
 
     expect(rising?.drones.filter((drone) => drone.lifting)).toHaveLength(2);
     expect(down?.state.drones.every((drone) => !drone.lifting)).toBe(true);
+  });
+});
+
+describe('her launcher, and its rockets', () => {
+  /** A soldier standing still 6 m in front of her, at (0, 0). */
+  const facing = () => openGame({ patrol: [at(0, 0), at(0, -4)], mode: 'frozen' });
+  /** One standing far off, out of the way. */
+  const alone = () => openGame({ patrol: [at(8, -12), at(8, -16)], mode: 'frozen' });
+  /** Her launcher in her hand. */
+  const launcherIn = (input: GameInput): GameInput => ({ ...input, pick: 2 });
+
+  interface StepsParams {
+    setup: GameSetup;
+    from?: GameState;
+    input: (n: number) => GameInput;
+    steps: number;
+  }
+
+  /** `steps` steps of `input`: the game after them, and everything they caused. */
+  function playOut({ setup, from = createGameState(setup), input, steps }: StepsParams) {
+    let state = from;
+    const events: GameEvent[] = [];
+
+    for (let n = 0; n < steps; n++) {
+      const stepped = stepGame(state, {
+        input: input(n),
+        dt: STEP,
+        setup,
+        ports: { laser: port() },
+      });
+      state = stepped.state;
+      events.push(...stepped.events);
+    }
+
+    return { state, events };
+  }
+
+  /** The names of the sounds among `events`. */
+  const sounds = (events: readonly GameEvent[]) =>
+    events.flatMap((event) => (event.kind === 'sound' ? [event.cue.name] : []));
+
+  it('puts her launcher in her hand with 2, and her gun back with 1', () => {
+    const setup = alone();
+    const two = stepGame(createGameState(setup), {
+      input: launcherIn(IDLE),
+      dt: STEP,
+      setup,
+      ports: { laser: port() },
+    });
+    const still = stepGame(two.state, {
+      input: launcherIn(IDLE),
+      dt: STEP,
+      setup,
+      ports: { laser: port() },
+    });
+    const one = stepGame(still.state, {
+      input: { ...IDLE, pick: 1 },
+      dt: STEP,
+      setup,
+      ports: { laser: port() },
+    });
+
+    expect(createGameState(setup).armed).toBe(1);
+    expect([two.state.armed, still.state.armed, one.state.armed]).toEqual([2, 2, 1]);
+    expect(two.events).toContainEqual({ kind: 'armed', key: 2 });
+    expect(still.events.filter(({ kind }) => kind === 'armed')).toEqual([]);
+    expect(one.events).toContainEqual({ kind: 'armed', key: 1 });
+  });
+
+  it('does nothing on 2 when she has no launcher', () => {
+    const { launcher: _, ...gunOnly } = TEST_CONTENT.player;
+    const setup = gameSetup({
+      content: { ...TEST_CONTENT, player: gunOnly },
+      level: 'test-level',
+      tuning: ALONE,
+      seed: 1,
+      mode: 'frozen',
+    });
+    const { state, events } = playOut({ setup, input: () => launcherIn(IDLE), steps: 2 });
+
+    expect(setup.launcher).toBeNull();
+    expect(state.armed).toBe(1);
+    expect(events.filter(({ kind }) => kind === 'armed')).toEqual([]);
+  });
+
+  it('fires a rocket where the crosshair is, held or not, and then only once it has reloaded', () => {
+    const held: GameInput = launcherIn({
+      ...IDLE,
+      trigger: { held: true, pressed: false },
+      aim: aimAt(at(-8, -9)),
+    });
+    const seconds = 4;
+    const { state, events } = playOut({ setup: alone(), input: () => held, steps: seconds / STEP });
+    const launched = sounds(events).filter((name) => name === 'rocketLaunch');
+
+    // At once, then each time it has reloaded: never her gun's shot.
+    expect(launched).toHaveLength(Math.floor(seconds / TEST_ROCKETS.cooldown) + 1);
+    expect(sounds(events)).not.toContain('playerShot');
+    expect(events.filter(({ kind }) => kind === 'playerFired')).toHaveLength(launched.length);
+    expect(events.filter(({ kind }) => kind === 'reloading')).toEqual(
+      launched.map(() => ({ kind: 'reloading', seconds: TEST_ROCKETS.cooldown })),
+    );
+    expect(state.shooting.projectiles).toEqual([]);
+    expect(state.reload).toBeGreaterThan(0);
+  });
+
+  it('sends a rocket off her shoulder: from where she holds her launcher, not her gun', () => {
+    const setup = alone();
+    const firing = launcherIn({
+      ...IDLE,
+      trigger: { held: true, pressed: true },
+      aim: aimAt(at(-8, -9)),
+    });
+    const { state } = playOut({ setup, input: () => firing, steps: 1 });
+    const [rocket] = state.rockets.flying;
+    const shoulder = TEST_WIELDERS.launcher.hold;
+    // Where it left, a step back along its way, and where the launcher turns, its length behind.
+    const { x, y, z } = rocket.velocity;
+    const left = add(rocket.position, rocket.velocity, -STEP);
+    const pivot = add(left, rocket.velocity, -shoulder.length / Math.hypot(x, y, z));
+    const feet = state.player.position;
+
+    expect(setup.launcher).toEqual(TEST_WIELDERS.launcher);
+    expect(shoulder.height).toBeGreaterThan(setup.hers.hold.height);
+    expect(pivot.y - feet.y).toBeCloseTo(shoulder.height, 6);
+    expect(Math.hypot(pivot.x - feet.x, pivot.z - feet.z)).toBeCloseTo(
+      Math.hypot(shoulder.side, shoulder.forward),
+      6,
+    );
+  });
+
+  it('bursts a rocket against an enemy: a hit square, and its blast, take parts of its health', () => {
+    const setup = facing();
+    const firing = (n: number): GameInput =>
+      launcherIn({
+        ...IDLE,
+        trigger: {
+          held: false,
+          pressed: n === 0 || n === Math.round(TEST_ROCKETS.cooldown / STEP),
+        },
+        aim: aimAt({ x: 0, y: 1, z: 0 }),
+      });
+    const once = playOut({ setup, input: firing, steps: Math.round(1 / STEP) });
+    const [hurt] = once.state.enemies;
+    const twice = playOut({
+      setup,
+      from: once.state,
+      input: (n) => firing(n + Math.round(1 / STEP)),
+      steps: Math.round(TEST_ROCKETS.cooldown / STEP),
+    });
+
+    expect(sounds(once.events)).toContain('explosion');
+    // A square hit (one), and a blast at its very edge: more than two parts of three, under three.
+    expect(hurt.health).toBeGreaterThan(0);
+    expect(hurt.health).toBeLessThan(3 - 1 - TEST_ROCKETS.blastDamage / ROCKET.hitWorth / 2);
+    // She is out of it.
+    expect(once.state.vitals.health).toBe(100);
+    // The second goes through what is left of it.
+    expect(twice.state.enemies[0].downFor).not.toBeNull();
+    expect(twice.events).toContainEqual({ kind: 'enemiesDown', total: 1 });
+  });
+
+  it('hurts her with her own blast, as anyone in it; untouchable, it hurts her not', () => {
+    // At the floor a step in front of her.
+    const atHerFeet: GameInput = launcherIn({
+      ...IDLE,
+      trigger: { held: false, pressed: true },
+      aim: aimAt({ x: 0, y: 0, z: 4.6 }),
+    });
+    // Past the shield she comes into a game with.
+    const from = { ...createGameState(alone()), vitals: { ...FRESH_VITALS, shield: 0 } };
+    const blown = playOut({ setup: alone(), from, input: () => atHerFeet, steps: 20 });
+    const spared = playOut({
+      setup: { ...alone(), untouchable: true },
+      from,
+      input: () => atHerFeet,
+      steps: 20,
+    });
+
+    expect(sounds(blown.events)).toContain('explosion');
+    expect(blown.state.vitals.health).toBeLessThan(100);
+    expect(blown.state.vitals.health).toBeGreaterThanOrEqual(100 - TEST_ROCKETS.blastDamage);
+    expect(spared.state.vitals.health).toBe(100);
+  });
+
+  it('throws her off her feet, away from a blast she is in; untouchable, not at all', () => {
+    const atHerFeet: GameInput = launcherIn({
+      ...IDLE,
+      trigger: { held: false, pressed: true },
+      aim: aimAt({ x: 0, y: 0, z: 4.6 }),
+    });
+    const from = { ...createGameState(alone()), vitals: { ...FRESH_VITALS, shield: 0 } };
+
+    /** 30 steps from `from` on `setup`: where she ends up, and whether she ever left the floor. */
+    function thrownOn(setup: GameSetup) {
+      let state = from;
+      let flew = false;
+      for (let n = 0; n < 30; n++) {
+        state = playOut({ setup, from: state, input: () => atHerFeet, steps: 1 }).state;
+        flew ||= !state.player.grounded;
+      }
+      return { state, flew };
+    }
+
+    const blown = thrownOn(alone());
+    const spared = thrownOn({ ...alone(), untouchable: true });
+    const [blast] = blown.state.rockets.blasts;
+    const away = ({ player }: GameState) =>
+      Math.hypot(player.position.x - blast.at.x, player.position.z - blast.at.z);
+
+    expect(blast).toBeDefined();
+    expect(blown.flew).toBe(true);
+    expect(away(blown.state)).toBeGreaterThan(away(spared.state) + 0.3);
+    expect(spared.flew).toBe(false);
+    expect(spared.state.player.position).toEqual(from.player.position);
+  });
+
+  it('throws an enemy away from a blast it is in, and the body of one it fells', () => {
+    const setup = facing();
+    // At the floor beside the soldier, on her side of it: the blast is a metre and a half off.
+    const beside: GameInput = launcherIn({
+      ...IDLE,
+      trigger: { held: false, pressed: true },
+      aim: aimAt({ x: -1, y: 0, z: 1.2 }),
+    });
+    const from = createGameState(setup);
+    const [soldier] = from.enemies;
+    const blown = playOut({ setup, from, input: () => beside, steps: 60 });
+    const weak = { ...from, enemies: [{ ...soldier, health: 0.1 }] };
+    const felled = playOut({ setup, from: weak, input: () => beside, steps: 60 });
+    // Where it burst: its blast has faded by the end.
+    const [blast] = playOut({ setup, from, input: () => beside, steps: 20 }).state.rockets.blasts;
+    const away = (enemy: Enemy) =>
+      Math.hypot(enemy.position.x - blast.at.x, enemy.position.z - blast.at.z);
+
+    expect(blast).toBeDefined();
+    expect(away(blown.state.enemies[0])).toBeGreaterThan(away(soldier) + 0.6);
+    expect(blown.state.enemies[0].downFor).toBeNull();
+    // Over the floor, and done sliding.
+    expect(blown.state.enemies[0].position.y).toBe(0);
+    expect(offItsFeet(blown.state.enemies[0])).toBe(false);
+    expect(felled.state.enemies[0].downFor).not.toBeNull();
+    expect(away(felled.state.enemies[0])).toBeGreaterThan(away(soldier) + 0.6);
+  });
+
+  it('lets the laser cut a rocket in flight: nothing bursts, and its motor half burns on', () => {
+    const setup = alone();
+    const lasing: GameInput = {
+      ...IDLE,
+      laser: { toggled: false, held: true },
+      aim: aimAt({ x: 4, y: 1.3, z: 2 }),
+    };
+    // Where her beam, held still off to her side, is 3 m out.
+    const { beam } = stepGame(createGameState(setup), {
+      input: lasing,
+      dt: STEP,
+      setup,
+      ports: { laser: port() },
+    }).state;
+    const along = beam && unit(sub(beam.end, beam.origin));
+    const crossing = beam && along && add(beam.origin, along, 3);
+    // A rocket coming along +z, across her beam there.
+    const coming = {
+      ...createGameState(setup),
+      rockets: fireRocket(NO_ROCKETS, {
+        shot: {
+          origin: { ...crossing!, z: crossing!.z - 6 },
+          target: { ...crossing!, z: crossing!.z + 6 },
+        },
+        speed: TEST_LAUNCHER.tuning.speed,
+        weapon: TEST_LAUNCHER.id,
+        by: 0,
+        reach: TEST_LAUNCHER.shot.length / 2,
+      }),
+    };
+    const rocketBox = {
+      min: { x: -0.07, y: -0.07, z: -0.4 },
+      max: { x: 0.07, y: 0.07, z: 0.4 },
+    };
+    const boxes = createBoxLaserPort({ boxes: { rocket: rocketBox } });
+    let state = coming;
+    const events: GameEvent[] = [];
+    for (let n = 0; n < 60; n++) {
+      const stepped = stepGame(state, { input: lasing, dt: STEP, setup, ports: { laser: boxes } });
+      state = stepped.state;
+      events.push(...stepped.events);
+    }
+    const cut = boxes.calls.filter((call) => call.kind === 'slice');
+
+    expect(cut).toEqual([{ kind: 'slice', targets: ['rocket 1'] }]);
+    expect(state.rockets.flying).toEqual([]);
+    expect(sounds(events)).not.toContain('explosion');
+    expect(sounds(events)).toContain('laserCut');
+    // Its two halves: the one behind (lower z, the way it flew) has its motor.
+    const halves = boxes.added.map(({ at: spec }) => spec);
+    expect(halves).toHaveLength(2);
+    const [motor] = [...halves].sort((a, b) => a.position.z - b.position.z);
+    expect(motor.thrust?.acceleration).toBe(ROCKET.thrust);
+    expect(halves.filter((half) => half.thrust)).toHaveLength(1);
   });
 });
 

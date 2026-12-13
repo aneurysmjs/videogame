@@ -21,6 +21,8 @@ export const SOUND_NAMES = [
   'laserOn',
   'laserOff',
   'laserCut',
+  'rocketLaunch',
+  'explosion',
 ] as const;
 
 export type SoundName = (typeof SOUND_NAMES)[number];

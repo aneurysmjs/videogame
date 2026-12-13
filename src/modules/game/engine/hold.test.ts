@@ -278,6 +278,7 @@ describe('createArmament', () => {
   it.each(TARGETS)('has the muzzle of a held weapon where the rules have it: %s', (_, target) => {
     for (const holder of [
       armed('player', { swings: true }),
+      armed('launcher', { swings: true }),
       armed('enemyType1'),
       armed('enemyType2'),
       armed('brute'),

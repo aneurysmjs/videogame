@@ -185,7 +185,8 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
     [subscribe],
   );
 
-  // The enemies' resets put back their sounds too: every type's, or the picked type's.
+  // The enemies' resets put back their sounds too: every type's, or the picked type's. The
+  // weapons', their rockets: every launcher's, or the picked one's.
   const reset: Reset = (path) => {
     const [group, type] = path.split('.') as [
       'character' | 'drones' | 'enemies' | 'weapons',
@@ -196,8 +197,12 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
     if (group === 'weapons') {
       if (type === undefined) {
         setValue('weapons', DEFAULT_TUNING.weapons, options);
+        setValue('launchers', DEFAULT_TUNING.launchers, options);
       } else {
         setValue(`weapons.${type}`, DEFAULT_TUNING.weapons[type], options);
+        if (DEFAULT_TUNING.launchers[type]) {
+          setValue(`launchers.${type}`, DEFAULT_TUNING.launchers[type], options);
+        }
       }
     } else if (group !== 'enemies') {
       setValue(group, DEFAULT_TUNING[group] as never, options);
@@ -387,7 +392,13 @@ const EnemiesSection: FC<{
   const pickerId = useId();
   const enemies = useWatch({ control, name: 'enemies' });
   const sounds = useWatch({ control, name: 'enemySounds' });
-  const percents = spawnPercents(rosterOf(CONTENT, { enemies, weapons: DEFAULT_TUNING.weapons }));
+  const percents = spawnPercents(
+    rosterOf(CONTENT, {
+      enemies,
+      weapons: DEFAULT_TUNING.weapons,
+      launchers: DEFAULT_TUNING.launchers,
+    }),
+  );
   const label = enemyTypeLabel(type);
 
   return (
@@ -454,15 +465,19 @@ interface WeaponsSectionProps {
 
 /**
  * Every weapon in one section, as the enemies are: pick a weapon, see who carries it, and change
- * what its shots do. The header's reset puts back every weapon; the one beside the picker, the
- * picked weapon only. Which weapon a character carries is a line of its file, not a setting.
+ * what its shots do, and a launcher's rockets. The header's reset puts back every weapon; the one
+ * beside the picker, the picked weapon only. Which weapon a character carries is a line of its
+ * file, not a setting.
  */
 const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
   const { t, i18n } = useTranslation();
   const [weapon, setWeapon] = useState(CONTENT.weapons[0]?.id ?? '');
   const pickerId = useId();
   const weapons = useWatch({ control, name: 'weapons' });
+  const launchers = useWatch({ control, name: 'launchers' });
   const label = weaponLabel(weapon);
+  const rocketsId = useId();
+  const fires = DEFAULT_TUNING.launchers[weapon] !== undefined;
   const carriers = carriersOf(CONTENT, weapon).map((id) =>
     id === 'player' ? t('editor.weapons.you') : enemyTypeLabel(id),
   );
@@ -476,7 +491,10 @@ const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
       title={t('editor.weapons.title')}
       description={t('editor.weapons.description')}
       icon={<CrosshairIcon />}
-      pristine={atDefaults(weapons, DEFAULT_TUNING.weapons)}
+      pristine={
+        atDefaults(weapons, DEFAULT_TUNING.weapons) &&
+        atDefaults(launchers, DEFAULT_TUNING.launchers)
+      }
       onReset={() => onReset('weapons')}
     >
       <Field className="gap-1.5">
@@ -498,7 +516,10 @@ const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
           </Select>
           <ResetButton
             label={t('editor.weapons.reset_weapon', { weapon: label })}
-            disabled={atDefaults(weapons[weapon], DEFAULT_TUNING.weapons[weapon])}
+            disabled={
+              atDefaults(weapons[weapon], DEFAULT_TUNING.weapons[weapon]) &&
+              (!fires || atDefaults(launchers[weapon], DEFAULT_TUNING.launchers[weapon]))
+            }
             onClick={() => onReset(`weapons.${weapon}`)}
           />
         </div>
@@ -514,6 +535,19 @@ const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
       </Field>
       {/* Keyed by the weapon: its sliders are another weapon's settings, not these ones moving. */}
       <TuningPanel key={weapon} group="weapons" type={weapon} control={control} />
+      {fires && (
+        <section aria-labelledby={rocketsId} className="flex flex-col gap-4 border-t pt-4">
+          <h4 id={rocketsId} className="text-sm font-semibold">
+            {t('editor.weapons.rockets')}
+          </h4>
+          <TuningPanel
+            key={`${weapon}-rockets`}
+            group="launchers"
+            type={weapon}
+            control={control}
+          />
+        </section>
+      )}
     </Section>
   );
 };

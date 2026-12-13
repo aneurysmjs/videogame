@@ -29,6 +29,7 @@ import {
   type EnemyMood,
   type EnemyTunings,
   type EnemyType,
+  offItsFeet,
 } from '@/modules/game/lib/enemies';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { enemyStance, WEAPON } from '@/modules/game/lib/weapon';
@@ -526,8 +527,9 @@ export function createEnemyView(
     const { root, materials, glowing, casters, signal, figure, bar, fill } = mesh;
     const tuning = tunings[enemy.type];
     const up = enemy.downFor === null;
-    // A respawn jumps: don't slide across the map from where it went down.
-    const walked = from.downFor === null && up;
+    // A respawn jumps: don't slide across the map from where it went down. A body a blast threw
+    // slides, as it does up.
+    const walked = from.downFor === null || !up;
     const start = walked ? from.position : enemy.position;
     root.position.set(
       start.x + (enemy.position.x - start.x) * alpha,
@@ -555,7 +557,8 @@ export function createEnemyView(
             z: (enemy.position.z - start.z) / step,
           },
           facing: enemy.facing,
-          grounded: true,
+          // Thrown by a blast, it is off its feet: in the air's pose, not walking where it slides.
+          grounded: !offItsFeet(enemy),
         },
         alive: up,
         frameTime,

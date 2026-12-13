@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { INITIAL_HUD, reportHealth } from '@/modules/game/lib/hud';
+import { TEST_CONTENT, TEST_LAUNCHER } from '@/modules/game/lib/fixtures';
+import {
+  INITIAL_HUD,
+  READY_STEPS,
+  reportHealth,
+  weaponHud,
+  weaponSlots,
+} from '@/modules/game/lib/hud';
 
 describe('reportHealth', () => {
   it('counts a drop in health as a hit', () => {
@@ -17,5 +24,45 @@ describe('reportHealth', () => {
 
   it('keeps the same state for the same health', () => {
     expect(reportHealth(INITIAL_HUD, INITIAL_HUD.health)).toBe(INITIAL_HUD);
+  });
+});
+
+describe('weaponHud', () => {
+  it('reads ready before her launcher has fired, and once it has reloaded', () => {
+    expect(weaponHud({ armed: 1, reload: 0, cooldown: 0 })).toEqual({ armed: 1, ready: 1 });
+    expect(weaponHud({ armed: 2, reload: 0, cooldown: 3 })).toEqual({ armed: 2, ready: 1 });
+  });
+
+  it('shows the reload in steps, rounded down: never ready while there is any left', () => {
+    expect(weaponHud({ armed: 2, reload: 3, cooldown: 3 }).ready).toBe(0);
+    expect(weaponHud({ armed: 2, reload: 1.5, cooldown: 3 }).ready).toBe(0.5);
+    expect(weaponHud({ armed: 2, reload: 1.6, cooldown: 3 }).ready).toBe(9 / READY_STEPS);
+    expect(weaponHud({ armed: 2, reload: 0.01, cooldown: 3 }).ready).toBe(1 - 1 / READY_STEPS);
+  });
+
+  it('gives as many reports as steps while it reloads, not one a frame', () => {
+    const shown = new Set<number>();
+    for (let reload = 3; reload >= 0; reload -= 1 / 60) {
+      shown.add(weaponHud({ armed: 2, reload: Math.max(0, reload), cooldown: 3 }).ready);
+    }
+
+    expect(shown.size).toBeLessThanOrEqual(READY_STEPS + 1);
+  });
+});
+
+describe('weaponSlots', () => {
+  it('puts her gun on 1 and her launcher on 2, named as their definitions name them', () => {
+    const gun = TEST_CONTENT.weapons.find(({ id }) => id === TEST_CONTENT.player.weapon)!;
+
+    expect(weaponSlots(TEST_CONTENT)).toEqual([
+      { key: 1, label: gun.label, reloads: false },
+      { key: 2, label: TEST_LAUNCHER.label, reloads: true },
+    ]);
+  });
+
+  it('has only her gun when she carries no launcher', () => {
+    const { launcher: _, ...gunOnly } = TEST_CONTENT.player;
+
+    expect(weaponSlots({ ...TEST_CONTENT, player: gunOnly }).map(({ key }) => key)).toEqual([1]);
   });
 });
