@@ -35,7 +35,9 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { createLatest } from '@/lib/createLatest';
 import type { MessageKey } from '@/lib/i18n';
 import { ControlsHint } from '@/modules/game/components/ControlsHint';
+import { Crosshair } from '@/modules/game/components/Crosshair';
 import { LoadingBar } from '@/modules/game/components/LoadingBar';
+import { MouseHint } from '@/modules/game/components/MouseHint';
 import { PlayerHud } from '@/modules/game/components/PlayerHud';
 import type { Game } from '@/modules/game/engine/createGame';
 import type { AssetProgress, AssetStore } from '@/modules/game/infra/assetStore';
@@ -132,7 +134,8 @@ export const ArenaTab: FC<ArenaTabProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Game | null>(null);
   const [status, setStatus] = useState<Status>('loading');
-  const [focused, setFocused] = useState(false);
+  /** The pointer is locked to the game: the mouse aims. */
+  const [locked, setLocked] = useState(false);
   const [paused, setPaused] = useState(false);
 
   const [initial] = useState<ArenaSettings>(() => {
@@ -258,7 +261,12 @@ export const ArenaTab: FC<ArenaTabProps> = ({
         assets: store,
         enemyMode: mode,
         untouchable,
-        events: { onEnemiesDown: enemiesDown.set, onPlayerHealth, onLoading: loading.set },
+        events: {
+          onEnemiesDown: enemiesDown.set,
+          onPlayerHealth,
+          onLoading: loading.set,
+          onPointerLock: setLocked,
+        },
       });
       game.setTimeScale(speed);
       game.setPaused(paused);
@@ -299,6 +307,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({
       cancelled = true;
       game?.dispose();
       gameRef.current = null;
+      setLocked(false);
     };
   }, [run, store]);
 
@@ -312,8 +321,14 @@ export const ArenaTab: FC<ArenaTabProps> = ({
     restart({ ...settings.current, seed });
   };
 
+  // With the pointer locked, Escape is the browser's: it lets go of the mouse, and pauses nothing
+  // (the panel is used with the fight going on). Escape again pauses.
   const onGameKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && !event.repeat) {
+    if (
+      event.key === 'Escape' &&
+      !event.repeat &&
+      document.pointerLockElement !== containerRef.current
+    ) {
       event.preventDefault();
       setPaused((was) => !was);
     }
@@ -504,9 +519,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({
             type: typeLabel,
           })}
           tabIndex={0}
-          className="absolute inset-0 cursor-crosshair touch-none outline-none select-none"
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          className="absolute inset-0 cursor-pointer touch-none outline-none select-none"
           onKeyDown={onGameKeyDown}
         />
         {/* oxlint-enable jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions */}
@@ -523,21 +536,25 @@ export const ArenaTab: FC<ArenaTabProps> = ({
         )}
         {status === 'running' && (
           <>
+            <Crosshair />
             <PlayerHud hud={hud} enemiesDown={enemiesDown} />
             <LoadingBar
               progress={loading}
               className="absolute bottom-4 left-1/2 -translate-x-1/2"
             />
             <ControlsHint
-              playing={focused}
-              onPlay={() => containerRef.current?.focus()}
+              playing={locked}
+              onPlay={() => gameRef.current?.play()}
               className="absolute bottom-4 left-4"
             />
-            {paused && (
-              <p className="absolute top-4 left-1/2 -translate-x-1/2 rounded-md bg-background/90 px-3 py-1 text-sm font-medium text-foreground shadow-sm">
-                {t('workbench.arena.paused')}
-              </p>
-            )}
+            <div className="pointer-events-none absolute top-4 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2">
+              {locked && <MouseHint />}
+              {paused && (
+                <p className="rounded-md bg-background/90 px-3 py-1 text-sm font-medium text-foreground shadow-sm">
+                  {t('workbench.arena.paused')}
+                </p>
+              )}
+            </div>
           </>
         )}
       </div>

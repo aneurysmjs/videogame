@@ -8,7 +8,7 @@ import type { TuningField } from '@/modules/game/lib/tuning';
  */
 
 /** The parts of the Camera tab's form, in the order they are shown. */
-export const CAMERA_GROUP_IDS = ['view', 'cursor', 'follow', 'drones'] as const;
+export const CAMERA_GROUP_IDS = ['view', 'mouse', 'follow', 'drones'] as const;
 
 export type CameraGroupId = (typeof CAMERA_GROUP_IDS)[number];
 
@@ -16,8 +16,8 @@ type CameraKey = keyof CameraSettings;
 
 /** Which settings each part holds: every setting is in one of them (a test checks). */
 const GROUP_KEYS: Record<CameraGroupId, readonly CameraKey[]> = {
-  view: ['distance', 'tilt', 'lookHeight', 'fieldOfView'],
-  cursor: ['tiltAtTop', 'tiltAtBottom'],
+  view: ['distance', 'tilt', 'lookHeight', 'shoulder', 'fieldOfView'],
+  mouse: ['mouseSpeed', 'tiltAtTop', 'tiltAtBottom'],
   follow: ['trail', 'trailUp'],
   drones: ['droneFadeStart', 'droneFadeEnd'],
 };
@@ -45,11 +45,13 @@ export function withCamera(content: Content, settings: CameraSettings): Content 
 
 /**
  * Where to put the camera so that what changed from `before` to `after` is seen, or `null` when
- * the view it has shows it already (the height it looks at, how wide it sees, how it follows,
- * the drones' fade: none of them is a place for the camera).
+ * the view it has shows it already (the height it looks at, how far over her shoulder, how wide
+ * it sees, how fast the mouse turns it, how it follows, the drones' fade: none of them is a place
+ * for the camera).
  *
- * A limit is shown by going to it: the tilt with the cursor at the top or the bottom. The normal
- * view's own settings, and several changed at once (a reset), show the normal view.
+ * A limit is shown by going to it: the tilt looking as far up, or as far down, as the mouse may
+ * take it. The normal view's own settings, and several changed at once (a reset), show the
+ * normal view.
  */
 export function shownView(before: CameraSettings, after: CameraSettings): CameraView | null {
   const changed = CAMERA_FIELDS.filter(({ key }) => before[key] !== after[key]);

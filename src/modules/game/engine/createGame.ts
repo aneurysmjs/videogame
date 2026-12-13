@@ -44,6 +44,7 @@ import {
   approachDistance,
   characterOpacity,
   clearDistance,
+  clearShoulder,
 } from '@/modules/game/lib/cameraCollision';
 import {
   clampScale,
@@ -112,9 +113,14 @@ export interface Game {
   setCamera(camera: CameraSettings): void;
   /**
    * Put the camera at a tilt and a distance, facing as it does: the workbench shows what a
-   * setting does. It stays there until the cursor tilts it.
+   * setting does. It stays there until the mouse tilts it.
    */
   lookFrom(view: CameraView): void;
+  /**
+   * Take the mouse: focus the game and lock the pointer to it, as a click on the game does. Call
+   * it from a click or a key (not Escape): browsers lock the pointer only then.
+   */
+  play(): void;
   dispose(): void;
 }
 
@@ -134,6 +140,11 @@ export interface GameEvents {
    * Done when `loaded` reaches `total`.
    */
   onLoading?(progress: AssetProgress): void;
+  /**
+   * The pointer was locked to the game (she aims with the mouse, the crosshair shows) or let go
+   * (Escape, another window). Not called by `dispose()`.
+   */
+  onPointerLock?(locked: boolean): void;
 }
 
 /** Bytes of models (.glb) the page has fetched, from the browser's own record of what it loaded. */
@@ -267,7 +278,10 @@ export function createGame(
   const camera = new THREE.PerspectiveCamera(lens.fieldOfView, 1, 0.1, 200);
 
   const input = createKeyboardInput(container);
-  const mouse = createMouseLook(container, lens);
+  const mouse = createMouseLook(container, {
+    camera: lens,
+    onLockChange: (locked) => events.onPointerLock?.(locked),
+  });
   // The library: any recording the editor gives an enemy can be played by its file name.
   const sound = createSoundPlayer(container, { sounds: content.sounds, library: SOUND_FILES });
   const shots = createShotView(scene, hers.weapon.shot);
@@ -308,24 +322,22 @@ export function createGame(
     },
   };
 
-  /** The smoothed point the camera orbits and looks at. */
+  /** The smoothed point the camera follows: the top of her head. */
   const focus = new THREE.Vector3();
-  /** The camera's actual distance: the orbit's, or closer when a block is in the way. */
+  /** The point it orbits and looks at: `focus`, moved over her right shoulder. */
+  const pivot = new THREE.Vector3();
+  /** The camera's actual distance from `pivot`: the orbit's, or closer when a block is in the way. */
   let cameraDistance = mouse.orbit().distance;
-  const cursorRay = new THREE.Vector3();
+  /** How far over her shoulder `pivot` actually is: the setting's, or less beside a block. */
+  let shoulderDistance = lens.shoulder;
+  const ahead = new THREE.Vector3();
 
   /**
-   * The ray from the camera through the cursor, beyond the character. With no cursor over the
-   * game, through the middle of the view.
+   * The ray from the camera through the middle of the view, where the crosshair is, beyond the
+   * point it turns about (so never at her).
    */
   function aimRay(): AimRay {
-    const cursor = mouse.cursor() ?? { x: 0, y: 0 };
-    // Normalised device coordinates have +y up; the cursor has +y down.
-    const direction = cursorRay
-      .set(cursor.x, -cursor.y, 0.5)
-      .unproject(camera)
-      .sub(camera.position)
-      .normalize();
+    const direction = camera.getWorldDirection(ahead);
     const { x, y, z } = camera.position;
 
     return {
@@ -363,17 +375,34 @@ export function createGame(
     );
 
     const orbit = mouse.orbit();
-    // A unit vector from the character toward the camera.
+    // Over her right shoulder (her right as the camera faces), short of a block beside her, so
+    // the crosshair in the middle of the view is clear of her.
+    const right = { x: Math.cos(orbit.yaw), y: 0, z: -Math.sin(orbit.yaw) };
+    const side = clearShoulder({
+      focus,
+      direction: right,
+      wanted: lens.shoulder,
+      boxes: level.blocks,
+    });
+    shoulderDistance = snap ? side : approachDistance(shoulderDistance, side, frameTime);
+    pivot.set(focus.x + right.x * shoulderDistance, focus.y, focus.z + right.z * shoulderDistance);
+
+    // A unit vector from the pivot toward the camera.
     const direction = orbitOffset({ ...orbit, distance: 1 });
-    const clear = clearDistance({ focus, direction, wanted: orbit.distance, boxes: level.blocks });
+    const clear = clearDistance({
+      focus: pivot,
+      direction,
+      wanted: orbit.distance,
+      boxes: level.blocks,
+    });
     cameraDistance = snap ? clear : approachDistance(cameraDistance, clear, frameTime);
 
     camera.position.set(
-      focus.x + direction.x * cameraDistance,
-      focus.y + direction.y * cameraDistance,
-      focus.z + direction.z * cameraDistance,
+      pivot.x + direction.x * cameraDistance,
+      pivot.y + direction.y * cameraDistance,
+      pivot.z + direction.z * cameraDistance,
     );
-    camera.lookAt(focus);
+    camera.lookAt(pivot);
     setCharacterOpacity(character, characterOpacity(cameraDistance));
   }
 
@@ -591,16 +620,15 @@ export function createGame(
         setup,
         ports,
       });
-      // A/D turn the camera as the mouse does.
+      // The arrow keys turn the camera as the mouse does.
       mouse.setOrbit({ ...orbit, yaw: stepped.cameraYaw });
       state = stepped.state;
       play(stepped.events);
       steps += 1;
     }
 
-    // What answers the player (the cursor, the camera) goes by real time; what the game does
-    // (the bodies, the beam, the pieces) by game time, so it slows and stops with the game.
-    mouse.tick(real);
+    // What answers the player (the camera) goes by real time; what the game does (the bodies,
+    // the beam, the pieces) by game time, so it slows and stops with the game.
     const frame: GameFrame = {
       state,
       tuning: setup.tuning,
@@ -666,6 +694,10 @@ export function createGame(
 
     lookFrom(view) {
       mouse.lookFrom(view);
+    },
+
+    play() {
+      mouse.lock();
     },
 
     dispose() {

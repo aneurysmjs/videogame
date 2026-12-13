@@ -1,52 +1,67 @@
 import { LogOutIcon, PlayIcon, RotateCcwIcon } from 'lucide-react';
-import type { FC, RefObject } from 'react';
+import { type FC, useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { cn } from '@/lib/utils';
 
 interface PauseMenuProps {
   open: boolean;
   onResume: () => void;
   onRestart: () => void;
   onExit: () => void;
-  /** Where focus goes when the menu closes: the game, so you can play on at once. */
-  returnFocus?: RefObject<HTMLElement | null>;
+  className?: string;
 }
 
 /**
- * The menu Esc opens. The game is paused while it is open; Esc again, or Resume, carries on.
+ * The menu over a paused game: Escape lets go of the mouse and opens it, and so does the
+ * toolbar's Menu button. Put it in the box the game fills: it covers the game, not the page, so
+ * with the mouse free the header (the workbench, the account menu) and the editor stay to hand.
+ *
+ * Resume carries on and takes the mouse again (from its click or its key: browsers lock the
+ * pointer only then, never from Escape). So does a click on the game around it: the dimmed
+ * backdrop lets the click through to the game, which locks the pointer, and the page closes the
+ * menu when it is locked.
  */
-export const PauseMenu: FC<PauseMenuProps> = ({
-  open,
-  onResume,
-  onRestart,
-  onExit,
-  returnFocus,
-}) => {
+export const PauseMenu: FC<PauseMenuProps> = ({ open, onResume, onRestart, onExit, className }) => {
   const { t } = useTranslation();
+  const titleId = useId();
+  const descriptionId = useId();
+  const resumeRef = useRef<HTMLButtonElement>(null);
+
+  // Starts on Resume, so Enter carries on.
+  useEffect(() => {
+    if (open) {
+      resumeRef.current?.focus();
+    }
+  }, [open]);
+
+  if (!open) {
+    return null;
+  }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) {
-          onResume();
-        }
-      }}
+    <div
+      className={cn(
+        'pointer-events-none absolute inset-0 grid place-items-center bg-black/35 p-6',
+        className,
+      )}
     >
-      <DialogContent showCloseButton={false} finalFocus={returnFocus} className="sm:max-w-xs">
-        <DialogHeader>
-          <DialogTitle>{t('game.pause.title')}</DialogTitle>
-          <DialogDescription>{t('game.pause.description')}</DialogDescription>
-        </DialogHeader>
+      <section
+        role="dialog"
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
+        className="pointer-events-auto flex w-full max-w-xs flex-col gap-4 rounded-xl bg-background p-5 text-foreground shadow-lg ring-1 ring-foreground/10"
+      >
+        <div className="flex flex-col gap-1">
+          <h2 id={titleId} className="text-base font-medium">
+            {t('game.pause.title')}
+          </h2>
+          <p id={descriptionId} className="text-sm text-muted-foreground">
+            {t('game.pause.description')}
+          </p>
+        </div>
         <div className="flex flex-col gap-2">
-          <Button onClick={onResume}>
+          <Button ref={resumeRef} onClick={onResume}>
             <PlayIcon />
             {t('game.pause.resume')}
           </Button>
@@ -59,7 +74,7 @@ export const PauseMenu: FC<PauseMenuProps> = ({
             {t('game.pause.exit')}
           </Button>
         </div>
-      </DialogContent>
-    </Dialog>
+      </section>
+    </div>
   );
 };

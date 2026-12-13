@@ -6,7 +6,7 @@ import { aimWeapon, type Hold, muzzleOf, type WeaponTuning } from '@/modules/gam
 
 /**
  * Shooting as plain data plus pure functions: aiming, firing, projectiles flying and hitting.
- * No three.js: the engine works out the camera ray through the cursor, calls these at the fixed
+ * No three.js: the engine works out the camera ray through the crosshair, calls these at the fixed
  * physics step, and draws whatever `ShootingState` holds.
  */
 
@@ -61,7 +61,7 @@ export const SHOOTING = {
   /** How far one of her shots that hits nothing flies before it is gone: past the map's edge. */
   reach: 90,
   impactLifetime: 0.3,
-  /** How far away the aim can find a target when the cursor points at open sky. */
+  /** How far away the aim can find a target when the crosshair is on open sky. */
   maxRange: 120,
 } as const;
 
@@ -87,8 +87,8 @@ export interface AimPointParams {
  * Where on a ray (unit `direction`) the first thing it hits is: a block, a target or the floor, no
  * closer than `minDistance` and no further than `SHOOTING.maxRange`.
  *
- * Used for the camera ray through the cursor, with `minDistance` = the camera's distance to the
- * character, so the aim lands on what is *beyond* the character. Otherwise pointing low could
+ * Used for the camera ray through the crosshair, with `minDistance` = the camera's distance to
+ * the point it turns about, so the aim lands on what is *beyond* the character. Otherwise pointing low could
  * pick the ground between the camera and the character, and you'd shoot backwards.
  */
 export function aimPoint({

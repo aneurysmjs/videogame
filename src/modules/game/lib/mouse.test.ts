@@ -6,19 +6,14 @@ import {
   buttonChanged,
   buttonDown,
   buttonUp,
-  type Cursor,
-  edgeTurnRate,
   initialMouse,
   lookFrom,
   MOUSE,
   type MouseState,
-  pitchForCursor,
-  pointerLeave,
   pointerMove,
   readTrigger,
   releaseTrigger,
   retuneMouse,
-  tickMouse,
 } from '@/modules/game/lib/mouse';
 import { ORBIT_LIMITS } from '@/modules/game/lib/orbit';
 
@@ -27,136 +22,100 @@ const DEFAULT_ORBIT = orbitOf(TEST_CAMERA);
 const INITIAL_MOUSE = initialMouse(TEST_CAMERA);
 const AT_TOP = radians(TEST_CAMERA.tiltAtTop);
 const AT_BOTTOM = radians(TEST_CAMERA.tiltAtBottom);
+/** Radians the test camera turns for a pixel of mouse movement. */
+const PER_PIXEL = radians(TEST_CAMERA.mouseSpeed) / 100;
 
-const DT = 1 / 60;
-const CENTER: Cursor = { x: 0, y: 0 };
-const FOCUSED = true;
-const UNFOCUSED = false;
+const LOCKED = true;
+const UNLOCKED = false;
 
-const settle = (state: MouseState, seconds = 2) => {
-  let next = state;
-  for (let i = 0; i < seconds * 60; i++) {
-    next = tickMouse(next, DT, TEST_CAMERA);
-  }
-  return next;
-};
-
-describe('pitchForCursor', () => {
-  it('is the normal view with the cursor in the middle', () => {
-    expect(pitchForCursor(0, TEST_CAMERA)).toBe(DEFAULT_ORBIT.pitch);
-  });
-
-  it('looks toward the horizon at the top and down at the bottom', () => {
-    expect(pitchForCursor(-1, TEST_CAMERA)).toBeCloseTo(AT_TOP);
-    expect(pitchForCursor(1, TEST_CAMERA)).toBeCloseTo(AT_BOTTOM);
-    expect(pitchForCursor(-0.5, TEST_CAMERA)).toBeLessThan(DEFAULT_ORBIT.pitch);
-    expect(pitchForCursor(0.5, TEST_CAMERA)).toBeGreaterThan(DEFAULT_ORBIT.pitch);
-  });
-
-  it('takes the three tilts from the camera it is given', () => {
-    const steep: CameraSettings = { ...TEST_CAMERA, tilt: 40, tiltAtTop: 10, tiltAtBottom: 70 };
-
-    expect(pitchForCursor(0, steep)).toBeCloseTo(radians(40));
-    expect(pitchForCursor(-1, steep)).toBeCloseTo(radians(10));
-    expect(pitchForCursor(1, steep)).toBeCloseTo(radians(70));
-    expect(pitchForCursor(0.5, steep)).toBeCloseTo(radians(55));
-  });
-
-  it('never looks from overhead, even beyond the edges', () => {
-    expect(pitchForCursor(5, TEST_CAMERA)).toBeLessThan(ORBIT_LIMITS.maxPitch);
-    expect(pitchForCursor(-5, TEST_CAMERA)).toBeGreaterThanOrEqual(ORBIT_LIMITS.minPitch);
-  });
-});
-
-describe('edgeTurnRate', () => {
-  it('does not turn away from the edges', () => {
-    expect(edgeTurnRate(0)).toBe(0);
-    expect(edgeTurnRate(0.5)).toBe(0);
-    expect(edgeTurnRate(-MOUSE.edgeZone)).toBe(0);
-  });
-
-  it('turns toward the side the cursor is on, faster nearer the edge', () => {
-    // Negative yaw turns right.
-    expect(edgeTurnRate(0.9)).toBeLessThan(0);
-    expect(edgeTurnRate(-0.9)).toBeGreaterThan(0);
-    expect(Math.abs(edgeTurnRate(0.95))).toBeGreaterThan(Math.abs(edgeTurnRate(0.85)));
-    expect(edgeTurnRate(1)).toBeCloseTo(-MOUSE.edgeTurnSpeed);
-    expect(edgeTurnRate(3)).toBeCloseTo(-MOUSE.edgeTurnSpeed);
-  });
-});
+/** The mouse moved `movementX`, `movementY` pixels, with the test camera's limits. */
+function moved(state: MouseState, movementX: number, movementY = 0): MouseState {
+  return pointerMove(state, { movementX, movementY }, TEST_CAMERA);
+}
 
 describe('aiming with the mouse', () => {
-  it('settles on the normal view with the cursor resting in the middle, wherever it came from', () => {
-    // The cursor enters from the top (the header) and travels down to the middle.
-    let state = INITIAL_MOUSE;
-    for (let y = -1; y <= 0; y += 0.05) {
-      state = pointerMove(state, { movementX: 0, cursor: { x: 0, y } }, FOCUSED);
-      state = tickMouse(state, DT, TEST_CAMERA);
-    }
-    state = pointerMove(state, { movementX: 0, cursor: CENTER }, FOCUSED);
-
-    expect(settle(state).orbit.pitch).toBeCloseTo(DEFAULT_ORBIT.pitch);
+  it('turns right with the mouse moved right, and left with it moved left', () => {
+    // Negative yaw turns right.
+    expect(moved(INITIAL_MOUSE, 100).orbit.yaw).toBeCloseTo(DEFAULT_ORBIT.yaw - 100 * PER_PIXEL);
+    expect(moved(INITIAL_MOUSE, -100).orbit.yaw).toBeCloseTo(DEFAULT_ORBIT.yaw + 100 * PER_PIXEL);
   });
 
-  it('turns with horizontal mouse movement', () => {
-    const moved = pointerMove(INITIAL_MOUSE, { movementX: 100, cursor: CENTER }, FOCUSED);
+  it('looks up with the mouse moved up, and down with it moved down', () => {
+    const up = moved(INITIAL_MOUSE, 0, -20);
+    const down = moved(INITIAL_MOUSE, 0, 20);
 
-    expect(moved.orbit.yaw).toBeCloseTo(DEFAULT_ORBIT.yaw - 100 * ORBIT_LIMITS.sensitivity);
+    // The orbit's pitch is the camera's height: looking up brings it lower.
+    expect(up.orbit.pitch).toBeCloseTo(DEFAULT_ORBIT.pitch - 20 * PER_PIXEL);
+    expect(down.orbit.pitch).toBeCloseTo(DEFAULT_ORBIT.pitch + 20 * PER_PIXEL);
+    expect(up.orbit.yaw).toBe(DEFAULT_ORBIT.yaw);
+  });
+
+  it('looks up past level, the camera below her head, when the camera lets it', () => {
+    const lookingUp = { ...TEST_CAMERA, tiltAtTop: -60 };
+    let state = INITIAL_MOUSE;
+    for (let i = 0; i < 40; i++) {
+      state = pointerMove(state, { movementX: 0, movementY: -100 }, lookingUp);
+    }
+
+    expect(state.orbit.pitch).toBeCloseTo(radians(-60));
+  });
+
+  it('turns as fast as the camera’s mouse speed says', () => {
+    const quick = pointerMove(
+      INITIAL_MOUSE,
+      { movementX: 100, movementY: 0 },
+      {
+        ...TEST_CAMERA,
+        mouseSpeed: 30,
+      },
+    );
+
+    expect(quick.orbit.yaw).toBeCloseTo(DEFAULT_ORBIT.yaw - radians(30));
+  });
+
+  it('adds the movement up, as a locked pointer lets it', () => {
+    let state = INITIAL_MOUSE;
+    for (let i = 0; i < 10; i++) {
+      state = moved(state, 12, 3);
+    }
+
+    expect(state.orbit.yaw).toBeCloseTo(moved(INITIAL_MOUSE, 120, 0).orbit.yaw);
+    expect(state.orbit.pitch).toBeCloseTo(DEFAULT_ORBIT.pitch + 30 * PER_PIXEL);
+  });
+
+  it('looks no further up or down than the camera may', () => {
+    let up = INITIAL_MOUSE;
+    let down = INITIAL_MOUSE;
+    for (let i = 0; i < 40; i++) {
+      up = moved(up, 0, -100);
+      down = moved(down, 0, 100);
+    }
+
+    expect(up.orbit.pitch).toBeCloseTo(AT_TOP);
+    expect(down.orbit.pitch).toBeCloseTo(AT_BOTTOM);
+  });
+
+  it('takes the limits from the camera it is given', () => {
+    const narrow: CameraSettings = { ...TEST_CAMERA, tilt: 30, tiltAtTop: 20, tiltAtBottom: 40 };
+    const start = initialMouse(narrow);
+
+    expect(pointerMove(start, { movementX: 0, movementY: -150 }, narrow).orbit.pitch).toBeCloseTo(
+      radians(20),
+    );
+    expect(pointerMove(start, { movementX: 0, movementY: 150 }, narrow).orbit.pitch).toBeCloseTo(
+      radians(40),
+    );
   });
 
   it('caps a single huge jump in movement', () => {
-    const huge = pointerMove(INITIAL_MOUSE, { movementX: 5000, cursor: CENTER }, FOCUSED);
-    const atCap = pointerMove(
-      INITIAL_MOUSE,
-      { movementX: MOUSE.maxMovement, cursor: CENTER },
-      FOCUSED,
-    );
+    const huge = moved(INITIAL_MOUSE, 5000, -5000);
+    const atCap = moved(INITIAL_MOUSE, MOUSE.maxMovement, -MOUSE.maxMovement);
 
-    expect(huge.orbit.yaw).toBeCloseTo(atCap.orbit.yaw);
+    expect(huge.orbit).toEqual(atCap.orbit);
   });
 
-  it('keeps turning while the cursor rests near an edge', () => {
-    const atEdge = pointerMove(INITIAL_MOUSE, { movementX: 0, cursor: { x: 0.95, y: 0 } }, FOCUSED);
-    const later = settle(atEdge, 1);
-
-    expect(later.orbit.yaw).toBeLessThan(-1);
-  });
-
-  it('eases the tilt rather than jumping', () => {
-    const atBottom = pointerMove(INITIAL_MOUSE, { movementX: 0, cursor: { x: 0, y: 1 } }, FOCUSED);
-    const oneFrame = tickMouse(atBottom, DT, TEST_CAMERA);
-
-    expect(oneFrame.orbit.pitch).toBeGreaterThan(DEFAULT_ORBIT.pitch);
-    expect(oneFrame.orbit.pitch).toBeLessThan(AT_BOTTOM);
-    expect(settle(atBottom).orbit.pitch).toBeCloseTo(AT_BOTTOM);
-  });
-});
-
-describe('when the game is not being aimed at', () => {
-  const atEdge = pointerMove(INITIAL_MOUSE, { movementX: 0, cursor: { x: 1, y: 1 } }, FOCUSED);
-
-  it('ignores the mouse while the game has no focus', () => {
-    const moved = pointerMove(INITIAL_MOUSE, { movementX: 100, cursor: CENTER }, UNFOCUSED);
-
-    expect(moved).toBe(INITIAL_MOUSE);
-  });
-
-  it('stops turning and holds the view once the cursor leaves', () => {
-    const left = pointerLeave(settle(atEdge, 0.5));
-    const later = settle(left, 1);
-
-    expect(later.orbit).toBe(left.orbit);
-  });
-
-  it('forgets the cursor when focus is lost mid-move', () => {
-    const blurred = pointerMove(atEdge, { movementX: 10, cursor: CENTER }, UNFOCUSED);
-
-    expect(blurred.cursor).toBeNull();
-    expect(settle(blurred).orbit).toBe(blurred.orbit);
-  });
-
-  it('does nothing per frame before the mouse has moved', () => {
-    expect(tickMouse(INITIAL_MOUSE, DT, TEST_CAMERA)).toBe(INITIAL_MOUSE);
+  it('changes nothing for a move of no distance', () => {
+    expect(moved(INITIAL_MOUSE, 0, 0)).toBe(INITIAL_MOUSE);
   });
 });
 
@@ -168,42 +127,38 @@ describe('the camera set up again under a game', () => {
   });
 
   it('keeps the view it has when the new settings sit at the same distance', () => {
-    const turned = pointerMove(INITIAL_MOUSE, { movementX: 100, cursor: CENTER }, FOCUSED);
+    const turned = moved(INITIAL_MOUSE, 100);
     const wider: CameraSettings = { ...TEST_CAMERA, fieldOfView: 80, tilt: 40 };
 
     expect(retuneMouse(turned, wider)).toBe(turned);
   });
 
   it('sits at the new distance, facing and tilted as it was', () => {
-    const turned = settle(pointerMove(INITIAL_MOUSE, { movementX: 100, cursor: CENTER }, FOCUSED));
+    const turned = moved(INITIAL_MOUSE, 100, 30);
     const further: CameraSettings = { ...TEST_CAMERA, distance: 9 };
 
     expect(retuneMouse(turned, further).orbit).toEqual({ ...turned.orbit, distance: 9 });
-    expect(retuneMouse(turned, further).cursor).toBe(turned.cursor);
   });
 
   it('is kept at its distance by everything the mouse does: there is no zoom', () => {
-    const moved = settle(
-      pointerMove(INITIAL_MOUSE, { movementX: 140, cursor: { x: 0.95, y: -0.8 } }, FOCUSED),
-    );
-    const fired = buttonUp(buttonDown(moved, 0, FOCUSED), 0);
+    const turned = moved(moved(INITIAL_MOUSE, 140, -80), 30, 120);
+    const fired = buttonUp(buttonDown(turned, 0, LOCKED), 0);
 
-    expect(moved.orbit.yaw).not.toBe(DEFAULT_ORBIT.yaw);
-    expect(moved.orbit.pitch).not.toBeCloseTo(DEFAULT_ORBIT.pitch);
-    expect(moved.orbit.distance).toBe(TEST_CAMERA.distance);
+    expect(turned.orbit.yaw).not.toBe(DEFAULT_ORBIT.yaw);
+    expect(turned.orbit.pitch).not.toBeCloseTo(DEFAULT_ORBIT.pitch);
+    expect(turned.orbit.distance).toBe(TEST_CAMERA.distance);
     expect(fired.orbit.distance).toBe(TEST_CAMERA.distance);
   });
 
   it('is put at a tilt and a distance, facing as it did', () => {
-    const turned = pointerMove(INITIAL_MOUSE, { movementX: 100, cursor: CENTER }, FOCUSED);
+    const turned = moved(INITIAL_MOUSE, 100);
     const shown = lookFrom(turned, { tilt: 60, distance: 12 });
 
     expect(shown.orbit).toEqual({ yaw: turned.orbit.yaw, pitch: radians(60), distance: 12 });
-    expect(shown.cursor).toBe(turned.cursor);
   });
 
-  it('is never put level or overhead', () => {
-    expect(lookFrom(INITIAL_MOUSE, { tilt: 0, distance: 3 }).orbit.pitch).toBe(
+  it('is never put straight under or over her', () => {
+    expect(lookFrom(INITIAL_MOUSE, { tilt: -90, distance: 3 }).orbit.pitch).toBe(
       ORBIT_LIMITS.minPitch,
     );
     expect(lookFrom(INITIAL_MOUSE, { tilt: 90, distance: 3 }).orbit.pitch).toBe(
@@ -211,12 +166,10 @@ describe('the camera set up again under a game', () => {
     );
   });
 
-  it("goes back to the cursor's tilt once the cursor is over the game again", () => {
-    const shown = lookFrom(INITIAL_MOUSE, { tilt: 60, distance: 3.2 });
-    const back = pointerMove(shown, { movementX: 0, cursor: CENTER }, FOCUSED);
+  it('stays where it was put until the mouse tilts it from there', () => {
+    const shown = lookFrom(INITIAL_MOUSE, { tilt: 40, distance: 3.2 });
 
-    expect(settle(shown).orbit.pitch).toBeCloseTo(radians(60));
-    expect(settle(back).orbit.pitch).toBeCloseTo(DEFAULT_ORBIT.pitch);
+    expect(moved(shown, 0, -10).orbit.pitch).toBeCloseTo(radians(40) - 10 * PER_PIXEL);
   });
 });
 
@@ -225,7 +178,7 @@ describe('the trigger (left button)', () => {
   const RIGHT = 2;
 
   it('fires a click once, even when it is released before a step reads it', () => {
-    const clicked = buttonUp(buttonDown(INITIAL_MOUSE, LEFT, FOCUSED), LEFT);
+    const clicked = buttonUp(buttonDown(INITIAL_MOUSE, LEFT, LOCKED), LEFT);
     const first = readTrigger(clicked);
 
     expect(first.trigger).toEqual({ held: false, pressed: true });
@@ -233,35 +186,35 @@ describe('the trigger (left button)', () => {
   });
 
   it('stays held until the button is released', () => {
-    const down = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, FOCUSED)).state;
+    const down = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, LOCKED)).state;
 
     expect(readTrigger(down).trigger.held).toBe(true);
     expect(readTrigger(buttonUp(down, LEFT)).trigger.held).toBe(false);
   });
 
-  it('does not fire for the click that focuses the game', () => {
-    expect(buttonDown(INITIAL_MOUSE, LEFT, UNFOCUSED)).toBe(INITIAL_MOUSE);
+  it('does not fire for the click that locks the pointer', () => {
+    expect(buttonDown(INITIAL_MOUSE, LEFT, UNLOCKED)).toBe(INITIAL_MOUSE);
   });
 
   it('ignores other buttons', () => {
     const MIDDLE = 1;
 
-    expect(buttonDown(INITIAL_MOUSE, MIDDLE, FOCUSED)).toBe(INITIAL_MOUSE);
-    expect(readTrigger(buttonDown(INITIAL_MOUSE, RIGHT, FOCUSED)).trigger).toEqual({
+    expect(buttonDown(INITIAL_MOUSE, MIDDLE, LOCKED)).toBe(INITIAL_MOUSE);
+    expect(readTrigger(buttonDown(INITIAL_MOUSE, RIGHT, LOCKED)).trigger).toEqual({
       held: false,
       pressed: false,
     });
   });
 
-  it('lets go on a cancelled pointer, and when the game loses focus', () => {
-    const held = buttonDown(INITIAL_MOUSE, LEFT, FOCUSED);
+  it('lets go on a cancelled pointer, and when the lock or the focus is lost', () => {
+    const held = buttonDown(INITIAL_MOUSE, LEFT, LOCKED);
 
     expect(releaseTrigger(held).trigger.held).toBe(false);
     expect(blurMouse(held).trigger).toEqual({ held: false, pressed: false });
   });
 
   it('never moves the camera', () => {
-    const held = buttonDown(INITIAL_MOUSE, LEFT, FOCUSED);
+    const held = buttonDown(INITIAL_MOUSE, LEFT, LOCKED);
 
     expect(held.orbit).toBe(INITIAL_MOUSE.orbit);
   });
@@ -275,49 +228,49 @@ describe('the laser (right button)', () => {
   const RIGHT_DOWN = 2;
 
   it('fires for as long as the button is held', () => {
-    const held = buttonDown(INITIAL_MOUSE, RIGHT, FOCUSED);
+    const held = buttonDown(INITIAL_MOUSE, RIGHT, LOCKED);
 
     expect(held.laser).toBe(true);
     expect(buttonUp(held, RIGHT).laser).toBe(false);
   });
 
-  it('does not fire for the click that focuses the game', () => {
-    expect(buttonDown(INITIAL_MOUSE, RIGHT, UNFOCUSED)).toBe(INITIAL_MOUSE);
+  it('does not fire for the click that locks the pointer', () => {
+    expect(buttonDown(INITIAL_MOUSE, RIGHT, UNLOCKED)).toBe(INITIAL_MOUSE);
   });
 
   it('leaves the trigger alone, and the trigger leaves it alone', () => {
-    const both = buttonDown(buttonDown(INITIAL_MOUSE, RIGHT, FOCUSED), LEFT, FOCUSED);
+    const both = buttonDown(buttonDown(INITIAL_MOUSE, RIGHT, LOCKED), LEFT, LOCKED);
 
     expect(buttonUp(both, LEFT).laser).toBe(true);
     expect(buttonUp(both, RIGHT).trigger.held).toBe(true);
   });
 
-  it('lets go on a cancelled pointer, and when the game loses focus', () => {
-    const held = buttonDown(INITIAL_MOUSE, RIGHT, FOCUSED);
+  it('lets go on a cancelled pointer, and when the lock or the focus is lost', () => {
+    const held = buttonDown(INITIAL_MOUSE, RIGHT, LOCKED);
 
     expect(releaseTrigger(held).laser).toBe(false);
     expect(blurMouse(held).laser).toBe(false);
   });
 
   it('never moves the camera', () => {
-    expect(buttonDown(INITIAL_MOUSE, RIGHT, FOCUSED).orbit).toBe(INITIAL_MOUSE.orbit);
+    expect(buttonDown(INITIAL_MOUSE, RIGHT, LOCKED).orbit).toBe(INITIAL_MOUSE.orbit);
   });
 
   it('follows a second button pressed or let go while the first is down', () => {
-    const shooting = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, FOCUSED)).state;
+    const shooting = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, LOCKED)).state;
     const both = buttonChanged(shooting, {
       button: RIGHT,
       buttons: LEFT_DOWN | RIGHT_DOWN,
-      focused: FOCUSED,
+      locked: LOCKED,
     });
-    const laserOnly = buttonChanged(both, { button: LEFT, buttons: RIGHT_DOWN, focused: FOCUSED });
+    const laserOnly = buttonChanged(both, { button: LEFT, buttons: RIGHT_DOWN, locked: LOCKED });
 
     expect(both.laser).toBe(true);
     expect(both.trigger.held).toBe(true);
     expect(laserOnly.laser).toBe(true);
     expect(laserOnly.trigger.held).toBe(false);
     expect(
-      buttonChanged(laserOnly, { button: LEFT, buttons: LEFT_DOWN | RIGHT_DOWN, focused: FOCUSED })
+      buttonChanged(laserOnly, { button: LEFT, buttons: LEFT_DOWN | RIGHT_DOWN, locked: LOCKED })
         .trigger,
     ).toEqual({
       held: true,
@@ -326,13 +279,13 @@ describe('the laser (right button)', () => {
   });
 
   it('changes nothing for a button that is already as reported, or one it does not use', () => {
-    const shooting = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, FOCUSED)).state;
+    const shooting = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, LOCKED)).state;
 
     // Still held: must not count as a second click.
-    expect(buttonChanged(shooting, { button: LEFT, buttons: LEFT_DOWN, focused: FOCUSED })).toBe(
+    expect(buttonChanged(shooting, { button: LEFT, buttons: LEFT_DOWN, locked: LOCKED })).toBe(
       shooting,
     );
-    expect(buttonChanged(shooting, { button: 1, buttons: LEFT_DOWN | 4, focused: FOCUSED })).toBe(
+    expect(buttonChanged(shooting, { button: 1, buttons: LEFT_DOWN | 4, locked: LOCKED })).toBe(
       shooting,
     );
   });

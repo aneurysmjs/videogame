@@ -52,7 +52,7 @@ export interface Tick {
   elapsed: number;
   /**
    * Real time this frame covers, for what answers the player rather than the game (the camera
-   * following, the cursor easing): never slowed, nothing while paused.
+   * following and turning): never slowed, nothing while paused.
    */
   real: number;
   /** How far between the last two steps to draw (0 to 1). */

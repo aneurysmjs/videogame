@@ -184,7 +184,7 @@ export interface GameBefore {
 /** A whole game, as plain data: what the step changes. */
 export interface GameState {
   player: PlayerState;
-  /** Where the character points: at what the pointer is over (`applyControls`). */
+  /** Where the character points: at what the crosshair is on (`applyControls`). */
   heading: number;
   vitals: Vitals;
   /** Her weapon: its shots in flight and its cooldown. */
@@ -274,8 +274,8 @@ export function respawnEnemies(state: GameState, world: EnemyWorld): GameState {
 }
 
 /**
- * The ray from the camera through the cursor: what the player aims at lies along it, past `near`
- * (where the camera is from her, so nothing between them is aimed at).
+ * The ray from the camera through the crosshair: what the player aims at lies along it, past
+ * `near` (where the camera is from her, so nothing between them is aimed at).
  */
 export interface AimRay {
   origin: Vec3;
@@ -401,7 +401,7 @@ export interface AimShotParams {
 }
 
 /**
- * The shot the cursor asks for: the aim ray finds what it points at beyond the character, and the
+ * The shot the crosshair asks for: the aim ray finds what it points at beyond the character, and the
  * shot flies from her muzzle to that point.
  */
 function aimShot({ aim, level, feet, hold, targets }: AimShotParams): Shot {
@@ -450,7 +450,7 @@ export interface AimLaserParams<S, P extends CutPiece> extends Omit<AimShotParam
 }
 
 /**
- * The laser's aim: like a shot's, but at the very surface the cursor is on (the meshes, not
+ * The laser's aim: like a shot's, but at the very surface the crosshair is on (the meshes, not
  * their boxes), so the beam lands where the player points and the cut starts there.
  */
 function aimLaser<S, P extends CutPiece>({
@@ -650,7 +650,7 @@ export interface StepGameParams<S, P extends CutPiece> {
 /**
  * One fixed step of the whole game, in this order (each part reads what the ones before it did):
  *
- * 1. the controls: the camera's yaw, her heading (to what the pointer is over) and her move;
+ * 1. the controls: the camera's yaw, her heading (to what the crosshair is on) and her move;
  * 2. the enemies (`stepEnemies`), hearing the last step's noises; their bolts are launched;
  * 3. the player (`stepPlayer`), against the blocks and the enemies where they now stand;
  * 4. her weapon (`stepShooting`);
@@ -684,7 +684,7 @@ export function stepGame<S, P extends CutPiece>(
     }
   };
 
-  // 1. A/D turn the camera like the mouse does, and she turns to what the pointer is over (an
+  // 1. ←/→ turn the camera like the mouse does, and she turns to what the crosshair is on (an
   // enemy where it stood, else a block or the floor), walking or standing. While down, you can
   // still look around, but not move or turn.
   const alive = isAlive(vitals);

@@ -1,12 +1,14 @@
 {
-  "notes": "Close behind her and above, as in an action game: she stands in the lower half of the view, her head at its middle, and what she aims at is seen over it. It stays at that distance: there is no zoom, and only a block in its way brings it nearer. It trails her little along the floor (a camera this near would let her run off the view) and more up and down (a jump is her leaving the floor). The camera sits among the drones' routes, so one between it and her fades.",
+  "notes": "Close behind her and above, over her right shoulder, as in a third-person shooter: she stands in the lower half of the view, left of its middle, and the crosshair in the middle is clear of her. The mouse turns it and tilts it, between looking well up (it goes below her head, behind her, so she can aim at what is above her; the floor brings it in) and down at the floor. It stays at that distance: there is no zoom, and only a block in its way brings it nearer. It trails her little along the floor (a camera this near would let her run off the view) and more up and down (a jump is her leaving the floor). The camera sits among the drones' routes, so one between it and her fades.",
   "settings": {
     "distance": 3.2,
     "tilt": 25,
     "lookHeight": 1.75,
     "fieldOfView": 60,
-    "tiltAtTop": 3,
+    "shoulder": 0.6,
+    "tiltAtTop": -50,
     "tiltAtBottom": 60,
+    "mouseSpeed": 17,
     "trail": 0.06,
     "trailUp": 0.2,
     "droneFadeStart": 3,

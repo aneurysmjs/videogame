@@ -12,9 +12,11 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { createLatest } from '@/lib/createLatest';
 import { ControlsHint } from '@/modules/game/components/ControlsHint';
+import { Crosshair } from '@/modules/game/components/Crosshair';
 import { EditorSidebar } from '@/modules/game/components/EditorSidebar';
 import { EditorToolbar } from '@/modules/game/components/EditorToolbar';
 import { LoadingBar } from '@/modules/game/components/LoadingBar';
+import { MouseHint } from '@/modules/game/components/MouseHint';
 import { PauseMenu } from '@/modules/game/components/PauseMenu';
 import { FinalScore, PlayerHud } from '@/modules/game/components/PlayerHud';
 import { StatsReadout } from '@/modules/game/components/StatsReadout';
@@ -73,8 +75,14 @@ export const GameView: FC<GameViewProps> = ({
   /** The editor's latest tuning: a new game (restart, play again) starts with it. */
   const [tuning, setTuning] = useState<Tuning>(savedTuning);
   const [status, setStatus] = useState<Status>('loading');
-  const [focused, setFocused] = useState(false);
+  /** The pointer is locked to the game: she aims with the mouse. */
+  const [locked, setLocked] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  /**
+   * A new game waits, standing still, until the mouse is first taken: until then she cannot aim,
+   * and enemies would shoot her where she stands.
+   */
+  const [waiting, setWaiting] = useState(true);
   const [editorOpen, setEditorOpen] = useState(false);
   /** As wide as the admin last left it (the route never prerenders, so the window is there). */
   const [editorWidth, setEditorWidth] = useState(() => loadEditorWidth(window.innerWidth));
@@ -102,6 +110,22 @@ export const GameView: FC<GameViewProps> = ({
     [hud],
   );
 
+  /**
+   * The mouse was taken, or let go of (Escape, another window). Letting go pauses, as Escape
+   * always has; not with the editor open: the admin lets go of the mouse to use it, and watches
+   * the game take each change. Taking it carries on (a click on the paused game takes it).
+   */
+  const onPointerLock = useEffectEvent((now: boolean) => {
+    setLocked(now);
+
+    if (now) {
+      setMenuOpen(false);
+      setWaiting(false);
+    } else if (!editorOpen) {
+      setMenuOpen(true);
+    }
+  });
+
   // Reads the tuning as it is when the game starts, without restarting it on every change.
   const startGame = useEffectEvent(
     (
@@ -116,6 +140,7 @@ export const GameView: FC<GameViewProps> = ({
           // Only the admin sees what frames cost; for everyone else nothing is measured.
           onStats: canEdit ? stats.set : undefined,
           onLoading: loading.set,
+          onPointerLock,
         },
         assets,
         tuning,
@@ -157,13 +182,23 @@ export const GameView: FC<GameViewProps> = ({
       cancelled = true;
       game?.dispose();
       gameRef.current = null;
+      // A game disposed says nothing: the next one starts with the mouse free.
+      setLocked(false);
     };
   }, [session, exited, level]);
 
-  // The game stands still while the menu is open.
+  // The game stands still while the menu is open, and until the mouse is first taken. Said again
+  // once a game is running, which starts it waiting.
   useEffect(() => {
-    gameRef.current?.setPaused(menuOpen);
-  }, [menuOpen]);
+    gameRef.current?.setPaused(menuOpen || waiting);
+  }, [menuOpen, waiting, status]);
+
+  // Out of the game, the way back in has the focus.
+  useEffect(() => {
+    if (exited) {
+      playAgainRef.current?.focus();
+    }
+  }, [exited]);
 
   const applyTuning = useCallback((next: Tuning) => {
     setTuning(next);
@@ -183,6 +218,7 @@ export const GameView: FC<GameViewProps> = ({
   /** A fresh game: health, score and the level start over; the editor's tuning stays. */
   const startOver = () => {
     setMenuOpen(false);
+    setWaiting(true);
     setExited(false);
     setStatus('loading');
     enemiesDown.set(0);
@@ -190,6 +226,16 @@ export const GameView: FC<GameViewProps> = ({
     setSession((count) => count + 1);
   };
 
+  /** Take the mouse again (from a click: browsers lock the pointer only then). */
+  const play = () => gameRef.current?.play();
+
+  /** Back to the game from the menu, the mouse taken again when Resume was clicked. */
+  const resume = () => {
+    setMenuOpen(false);
+    play();
+  };
+
+  // With the pointer locked, Escape is the browser's: it lets go, and that pauses (above).
   const onGameKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && !event.repeat && playing) {
       event.preventDefault();
@@ -210,9 +256,7 @@ export const GameView: FC<GameViewProps> = ({
           role="application"
           aria-label={t('game.view.label')}
           tabIndex={exited ? -1 : 0}
-          className="absolute inset-0 cursor-crosshair touch-none outline-none select-none"
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          className="absolute inset-0 cursor-pointer touch-none outline-none select-none"
           onKeyDown={onGameKeyDown}
         />
         {/* oxlint-enable jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions */}
@@ -229,8 +273,12 @@ export const GameView: FC<GameViewProps> = ({
           </p>
         )}
 
-        {/* Stays mounted while a new game loads, so the editor's button doesn't blink. */}
-        {status !== 'error' && !exited && (
+        {/* Stays mounted while a new game loads, so the editor's button doesn't blink. With the
+          mouse locked it can't be clicked: in its place, how to get the cursor back. */}
+        {status !== 'error' && !exited && locked && (
+          <MouseHint className="absolute top-4 left-1/2 -translate-x-1/2" />
+        )}
+        {status !== 'error' && !exited && !locked && (
           <EditorToolbar
             onOpenMenu={() => setMenuOpen(true)}
             canEdit={canEdit}
@@ -243,17 +291,14 @@ export const GameView: FC<GameViewProps> = ({
 
         {playing && (
           <>
+            <Crosshair />
             <PlayerHud hud={hud} enemiesDown={enemiesDown} />
             <LoadingBar
               progress={loading}
               className="absolute bottom-4 left-1/2 -translate-x-1/2"
             />
             {canEdit && <StatsReadout stats={stats} className="absolute top-4 right-4" />}
-            <ControlsHint
-              playing={focused}
-              onPlay={() => containerRef.current?.focus()}
-              className="absolute bottom-4 left-4"
-            />
+            <ControlsHint playing={locked} onPlay={play} className="absolute bottom-4 left-4" />
           </>
         )}
 
@@ -276,13 +321,12 @@ export const GameView: FC<GameViewProps> = ({
 
         <PauseMenu
           open={menuOpen}
-          onResume={() => setMenuOpen(false)}
+          onResume={resume}
           onRestart={startOver}
           onExit={() => {
             setMenuOpen(false);
             setExited(true);
           }}
-          returnFocus={exited ? playAgainRef : containerRef}
         />
       </div>
 

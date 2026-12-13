@@ -7,11 +7,15 @@ import type { GameEvents } from '@/modules/game/engine/createGame';
 import { VITALS } from '@/modules/game/lib/vitals';
 
 /** The game stands in (jsdom has no WebGL): the test reports to the page as the game would. */
-const game = vi.hoisted(() => ({ events: null as GameEvents | null }));
+const game = vi.hoisted(() => ({
+  events: null as GameEvents | null,
+  play: vi.fn<() => void>(),
+  setPaused: vi.fn<(paused: boolean) => void>(),
+}));
 vi.mock('@/modules/game/engine/createGame', () => ({
   createGame: (_container: HTMLElement, options: { events: GameEvents }) => {
     game.events = options.events;
-    return { setTuning() {}, setPaused() {}, dispose() {} };
+    return { setTuning() {}, setPaused: game.setPaused, play: game.play, dispose() {} };
   },
 }));
 
@@ -38,6 +42,8 @@ vi.mock('@/modules/game/components/TuningPanel', async (load) => {
 
 beforeEach(() => {
   game.events = null;
+  game.play.mockClear();
+  game.setPaused.mockClear();
   previews.created.mockClear();
   panels.drawn.mockClear();
 });
@@ -81,14 +87,89 @@ describe('GameView', () => {
 
   it('does not draw the editor again for what the game view itself changes', async () => {
     const { previewsStarted, panelsDrawn } = await openEditor();
-    const game = screen.getByRole('application');
 
-    // Focus going to the game and away again: the game view shows or hides its controls hint.
-    act(() => game.focus());
-    act(() => game.blur());
+    // The mouse taken and let go of: the game view shows or hides its controls hint.
+    act(() => game.events?.onPointerLock?.(true));
+    act(() => game.events?.onPointerLock?.(false));
 
     expect(panels.drawn).toHaveBeenCalledTimes(panelsDrawn);
     expect(previews.created).toHaveBeenCalledTimes(previewsStarted);
+  });
+
+  it('waits, standing still, until the mouse is first taken', async () => {
+    render(<GameView />);
+    await vi.waitFor(() => expect(game.setPaused).toHaveBeenLastCalledWith(true));
+
+    act(() => game.events?.onPointerLock?.(true));
+    expect(game.setPaused).toHaveBeenLastCalledWith(false);
+  });
+
+  it('takes the mouse from Click to play, and offers it only while the mouse is free', async () => {
+    const user = userEvent.setup();
+    render(<GameView />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+
+    await user.click(screen.getByRole('button', { name: 'Click to play' }));
+    expect(game.play).toHaveBeenCalledTimes(1);
+
+    act(() => game.events?.onPointerLock?.(true));
+    expect(screen.queryByRole('button', { name: 'Click to play' })).not.toBeInTheDocument();
+  });
+
+  it('says how to get the cursor back while the mouse is locked, where the toolbar was', async () => {
+    render(
+      <TooltipProvider>
+        <GameView canEdit />
+      </TooltipProvider>,
+    );
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+    expect(screen.getByRole('toolbar')).toBeInTheDocument();
+
+    act(() => game.events?.onPointerLock?.(true));
+    expect(screen.queryByRole('toolbar')).not.toBeInTheDocument();
+    expect(screen.getByText('frees the mouse, for the menu and the page')).toBeInTheDocument();
+
+    act(() => game.events?.onPointerLock?.(false));
+    expect(screen.getByRole('toolbar')).toBeInTheDocument();
+  });
+
+  it('carries on when the paused game takes the mouse again (a click on it)', async () => {
+    render(<GameView />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+
+    act(() => game.events?.onPointerLock?.(true));
+    act(() => game.events?.onPointerLock?.(false));
+    expect(await screen.findByRole('dialog', { name: 'Paused' })).toBeInTheDocument();
+
+    act(() => game.events?.onPointerLock?.(true));
+    expect(screen.queryByRole('dialog', { name: 'Paused' })).not.toBeInTheDocument();
+    expect(game.setPaused).toHaveBeenLastCalledWith(false);
+  });
+
+  it('pauses when the mouse is let go of, and takes it again on Resume', async () => {
+    const user = userEvent.setup();
+    render(<GameView />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+
+    act(() => game.events?.onPointerLock?.(true));
+    act(() => game.events?.onPointerLock?.(false));
+
+    expect(await screen.findByRole('dialog', { name: 'Paused' })).toBeInTheDocument();
+    expect(game.setPaused).toHaveBeenLastCalledWith(true);
+
+    await user.click(screen.getByRole('button', { name: 'Resume' }));
+    expect(game.play).toHaveBeenCalledTimes(1);
+    expect(game.setPaused).toHaveBeenLastCalledWith(false);
+  });
+
+  it('does not pause when the admin lets go of the mouse to use the editor', async () => {
+    await openEditor();
+
+    act(() => game.events?.onPointerLock?.(true));
+    act(() => game.events?.onPointerLock?.(false));
+
+    expect(screen.queryByRole('dialog', { name: 'Paused' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Click to play' })).toBeInTheDocument();
   });
 
   it('says the player is down, and back', async () => {

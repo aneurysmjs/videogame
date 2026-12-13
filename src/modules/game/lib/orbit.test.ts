@@ -32,8 +32,8 @@ describe('orbitOffset', () => {
 });
 
 describe('look', () => {
-  it('turns the view right when the mouse moves right', () => {
-    const turned = look(DEFAULT_ORBIT, 200, 0);
+  it('turns the view right for a turn right', () => {
+    const turned = look(DEFAULT_ORBIT, 0.5, 0);
     const offset = orbitOffset(turned);
     // The camera looks from its offset toward the player, i.e. along -offset.
     const viewX = -offset.x;
@@ -41,8 +41,8 @@ describe('look', () => {
     expect(viewX).toBeGreaterThan(0);
   });
 
-  it('looks up (lowers the camera) when the mouse moves up', () => {
-    expect(look(DEFAULT_ORBIT, 0, -100).pitch).toBeLessThan(DEFAULT_ORBIT.pitch);
+  it('looks up (lowers the camera) for a turn up', () => {
+    expect(look(DEFAULT_ORBIT, 0, -0.1).pitch).toBeLessThan(DEFAULT_ORBIT.pitch);
   });
 
   it('keeps the camera between level and overhead', () => {
@@ -53,7 +53,7 @@ describe('look', () => {
   it('keeps yaw wrapped to one turn', () => {
     let orbit = DEFAULT_ORBIT;
     for (let i = 0; i < 100; i++) {
-      orbit = look(orbit, 1000, 0);
+      orbit = look(orbit, 5, 0);
     }
 
     expect(Math.abs(orbit.yaw)).toBeLessThanOrEqual(Math.PI);

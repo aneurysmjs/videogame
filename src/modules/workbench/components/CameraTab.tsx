@@ -17,7 +17,9 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { createLatest } from '@/lib/createLatest';
 import type { MessageKey } from '@/lib/i18n';
+import { Crosshair } from '@/modules/game/components/Crosshair';
 import { LoadingBar } from '@/modules/game/components/LoadingBar';
+import { MouseHint } from '@/modules/game/components/MouseHint';
 import { SettingSlider } from '@/modules/game/components/SettingSlider';
 import type { Game } from '@/modules/game/engine/createGame';
 import type { AssetProgress, AssetStore } from '@/modules/game/infra/assetStore';
@@ -44,7 +46,7 @@ interface GroupText {
 /** How each part of the form is headed (keys of the locale files). */
 const GROUP_TEXT: Record<CameraGroupId, GroupText> = {
   view: { title: 'workbench.camera.view.title', line: 'workbench.camera.view.line' },
-  cursor: { title: 'workbench.camera.cursor.title', line: 'workbench.camera.cursor.line' },
+  mouse: { title: 'workbench.camera.mouse.title', line: 'workbench.camera.mouse.line' },
   follow: { title: 'workbench.camera.follow.title', line: 'workbench.camera.follow.line' },
   drones: { title: 'workbench.camera.drones.title', line: 'workbench.camera.drones.line' },
 };
@@ -77,7 +79,8 @@ export const CameraTab: FC<CameraTabProps> = ({ content, onChange, store }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Game | null>(null);
   const [status, setStatus] = useState<Status>('loading');
-  const [focused, setFocused] = useState(false);
+  /** The pointer is locked to the game: the mouse aims. */
+  const [locked, setLocked] = useState(false);
   const [paused, setPaused] = useState(false);
   /** Bumped by Reset all: the form starts again from the project's settings. */
   const [resets, setResets] = useState(0);
@@ -132,7 +135,7 @@ export const CameraTab: FC<CameraTabProps> = ({ content, onChange, store }) => {
         // A quiet place to look round: the enemies walk their patrols, and nothing hurts her.
         enemyMode: 'patrolling',
         untouchable: true,
-        events: { onLoading: loading.set },
+        events: { onLoading: loading.set, onPointerLock: setLocked },
       });
       game.setPaused(paused);
 
@@ -178,8 +181,14 @@ export const CameraTab: FC<CameraTabProps> = ({ content, onChange, store }) => {
     gameRef.current?.setPaused(paused);
   }, [paused]);
 
+  // With the pointer locked, Escape is the browser's: it lets go of the mouse, and pauses nothing
+  // (the sliders are used with the game running). Escape again pauses.
   const onGameKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && !event.repeat) {
+    if (
+      event.key === 'Escape' &&
+      !event.repeat &&
+      document.pointerLockElement !== containerRef.current
+    ) {
       event.preventDefault();
       setPaused((was) => !was);
     }
@@ -261,9 +270,7 @@ export const CameraTab: FC<CameraTabProps> = ({ content, onChange, store }) => {
           role="application"
           aria-label={t('workbench.camera.game', { level: levelName })}
           tabIndex={0}
-          className="absolute inset-0 cursor-crosshair touch-none outline-none select-none"
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          className="absolute inset-0 cursor-pointer touch-none outline-none select-none"
           onKeyDown={onGameKeyDown}
         />
         {/* oxlint-enable jsx-a11y/no-noninteractive-tabindex, jsx-a11y/no-noninteractive-element-interactions */}
@@ -280,26 +287,30 @@ export const CameraTab: FC<CameraTabProps> = ({ content, onChange, store }) => {
         )}
         {status === 'running' && (
           <>
+            <Crosshair />
             <LoadingBar
               progress={loading}
               className="absolute bottom-4 left-1/2 -translate-x-1/2"
             />
             {/* Only a button, not the game's list of controls: that would cover her, and this
               tab is for seeing where she stands in the view. */}
-            {!focused && (
+            {!locked && (
               <Button
                 size="sm"
                 className="absolute bottom-4 left-4 shadow-md"
-                onClick={() => containerRef.current?.focus()}
+                onClick={() => gameRef.current?.play()}
               >
                 {t('game.controls.play')}
               </Button>
             )}
-            {paused && (
-              <p className="absolute top-4 left-1/2 -translate-x-1/2 rounded-md bg-background/90 px-3 py-1 text-sm font-medium text-foreground shadow-sm">
-                {t('game.pause.title')}
-              </p>
-            )}
+            <div className="pointer-events-none absolute top-4 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2">
+              {locked && <MouseHint />}
+              {paused && (
+                <p className="rounded-md bg-background/90 px-3 py-1 text-sm font-medium text-foreground shadow-sm">
+                  {t('game.pause.title')}
+                </p>
+              )}
+            </div>
           </>
         )}
       </div>

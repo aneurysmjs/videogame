@@ -4,16 +4,13 @@ import {
   buttonChanged,
   buttonDown,
   buttonUp,
-  type Cursor,
   initialMouse,
   lookFrom,
   type MouseState,
-  pointerLeave,
   pointerMove,
   readTrigger,
   releaseTrigger,
   retuneMouse,
-  tickMouse,
 } from '@/modules/game/lib/mouse';
 import type { Orbit } from '@/modules/game/lib/orbit';
 import type { Trigger } from '@/modules/game/lib/shooting';
@@ -26,86 +23,101 @@ export interface MouseLook {
   setCamera(camera: CameraSettings): void;
   /** Put the camera at a tilt and a distance, facing as it does (`lookFrom`, `lib/mouse.ts`). */
   lookFrom(view: CameraView): void;
-  /** Where the cursor is over the game (-1 to 1 from the center, +y down), if it is. */
-  cursor(): Cursor | null;
+  /**
+   * Take the mouse: focus the game and lock the pointer to it. Browsers lock it only from a
+   * click or a key (not Escape), so call it from one.
+   */
+  lock(): void;
   /** The trigger for one physics step. Consumes a click, so it is reported once. */
   readTrigger(): Trigger;
   /** Whether the laser's button (the right one) is down. */
   laserHeld(): boolean;
-  /** Advance time-based aiming (tilt easing, edge turning). Call once per frame. */
-  tick(dt: number): void;
   dispose(): void;
+}
+
+export interface MouseLookParams {
+  /** How the camera is set up (its normal view, how far up and down it looks). */
+  camera: CameraSettings;
+  /** The pointer was locked to the game, or let go (Escape, another window, `dispose`). */
+  onLockChange?: (locked: boolean) => void;
 }
 
 /**
  * Wire the mouse to the game: aiming the orbit camera and the trigger. All decisions are the pure
- * transitions in `lib/mouse.ts`; this only measures the cursor against the game area and holds
- * the latest state. `settings` is how the camera is set up (its normal view, how far the cursor
- * tilts it): the game starts at its normal view.
+ * transitions in `lib/mouse.ts`; this only feeds them the events and holds the latest state. The
+ * game starts at the camera's normal view.
  *
- * The cursor is never locked, so the mouse is always free to leave the game. While a button is
- * held the pointer is *captured* to the game, so letting go outside it still stops firing. The
- * right button fires the laser, so the game's element shows no context menu.
+ * **A click on the game locks the pointer to it** (the Pointer Lock API), as in any third-person
+ * shooter: the cursor disappears, the mouse turns and tilts the camera however far it goes, and
+ * the crosshair in the middle of the view is the aim. That click only takes the mouse; it does
+ * not fire. Escape lets go of it (the browser's own rule), and so does leaving the window. While
+ * it is not locked the mouse does nothing to the game: movement and buttons are fed in only
+ * while it is, and both are let go of when the lock is lost.
+ *
+ * No pointer capture: a locked pointer already sends every event here, and capturing it throws.
+ * The right button fires the laser, so the game's element shows no context menu.
  */
-export function createMouseLook(target: HTMLElement, settings: CameraSettings): MouseLook {
+export function createMouseLook(
+  target: HTMLElement,
+  { camera: settings, onLockChange }: MouseLookParams,
+): MouseLook {
   let camera = settings;
   let state: MouseState = initialMouse(camera);
+  let locked = false;
 
-  /** The cursor relative to the game area's center, -1 to 1 on each axis. */
-  const cursorFrom = (event: PointerEvent): Cursor => {
-    const rect = target.getBoundingClientRect();
-
-    return {
-      x: ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      y: ((event.clientY - rect.top) / rect.height) * 2 - 1,
-    };
+  const lock = () => {
+    target.focus({ preventScroll: true });
+    // Refused when let go of a moment ago, or not from a click: the next click tries again. Some
+    // browsers return no promise, and jsdom has no Pointer Lock.
+    target.requestPointerLock?.()?.catch(() => undefined);
   };
 
-  const isFocused = () => document.activeElement === target;
+  const onLockChanged = () => {
+    const now = document.pointerLockElement === target;
 
-  const onPointerMove = (event: PointerEvent) => {
-    // A second button pressed or let go while one is down arrives here, not as a down or an up.
-    if (event.button !== -1) {
-      state = buttonChanged(state, {
-        button: event.button,
-        buttons: event.buttons,
-        focused: isFocused(),
-      });
+    if (now === locked) {
+      return;
     }
 
-    state = pointerMove(
-      state,
-      { movementX: event.movementX, cursor: cursorFrom(event) },
-      isFocused(),
-    );
+    locked = now;
+
+    if (!locked) {
+      state = blurMouse(state);
+    }
+
+    onLockChange?.(locked);
+  };
+
+  const onPointerMove = (event: PointerEvent) => {
+    if (!locked) {
+      return;
+    }
+
+    // A second button pressed or let go while one is down arrives here, not as a down or an up.
+    if (event.button !== -1) {
+      state = buttonChanged(state, { button: event.button, buttons: event.buttons, locked });
+    }
+
+    state = pointerMove(state, { movementX: event.movementX, movementY: event.movementY }, camera);
   };
 
   const onPointerDown = (event: PointerEvent) => {
-    // Read focus *before* the browser moves it here: the click that focuses the game doesn't fire.
-    const next = buttonDown(state, event.button, isFocused());
+    if (!locked) {
+      lock();
 
-    if (next !== state) {
-      target.setPointerCapture(event.pointerId);
+      return;
     }
 
-    state = next;
+    state = buttonDown(state, event.button, locked);
   };
 
   const onPointerUp = (event: PointerEvent) => {
     state = buttonUp(state, event.button);
-
-    if (target.hasPointerCapture(event.pointerId)) {
-      target.releasePointerCapture(event.pointerId);
-    }
   };
 
-  // A cancelled pointer or lost capture reports no button: just let go.
+  // A cancelled pointer reports no button: just let go.
   const onCancel = () => {
     state = releaseTrigger(state);
-  };
-
-  const onLeave = () => {
-    state = pointerLeave(state);
   };
 
   const onBlur = () => {
@@ -127,12 +139,11 @@ export function createMouseLook(target: HTMLElement, settings: CameraSettings): 
   target.addEventListener('pointerdown', onPointerDown);
   target.addEventListener('pointerup', onPointerUp);
   target.addEventListener('pointercancel', onCancel);
-  target.addEventListener('lostpointercapture', onCancel);
-  target.addEventListener('pointerleave', onLeave);
   target.addEventListener('blur', onBlur);
   target.addEventListener('contextmenu', onContextMenu);
   // Not passive, or `preventDefault()` in the handler would be ignored.
   target.addEventListener('wheel', onWheel, { passive: false });
+  document.addEventListener('pointerlockchange', onLockChanged);
 
   return {
     orbit: () => state.orbit,
@@ -150,7 +161,7 @@ export function createMouseLook(target: HTMLElement, settings: CameraSettings): 
       state = lookFrom(state, view);
     },
 
-    cursor: () => state.cursor,
+    lock,
 
     readTrigger() {
       const result = readTrigger(state);
@@ -161,20 +172,22 @@ export function createMouseLook(target: HTMLElement, settings: CameraSettings): 
 
     laserHeld: () => state.laser,
 
-    tick(dt) {
-      state = tickMouse(state, dt, camera);
-    },
-
     dispose() {
       target.removeEventListener('pointermove', onPointerMove);
       target.removeEventListener('pointerdown', onPointerDown);
       target.removeEventListener('pointerup', onPointerUp);
       target.removeEventListener('pointercancel', onCancel);
-      target.removeEventListener('lostpointercapture', onCancel);
-      target.removeEventListener('pointerleave', onLeave);
       target.removeEventListener('blur', onBlur);
       target.removeEventListener('contextmenu', onContextMenu);
       target.removeEventListener('wheel', onWheel);
+      document.removeEventListener('pointerlockchange', onLockChanged);
+
+      // Nothing is told: whoever disposes the game knows it is gone.
+      if (document.pointerLockElement === target) {
+        document.exitPointerLock();
+      }
+
+      locked = false;
       state = initialMouse(camera);
     },
   };

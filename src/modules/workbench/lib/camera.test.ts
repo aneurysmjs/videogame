@@ -44,13 +44,14 @@ describe('shownView', () => {
     expect(shownView(TEST_CAMERA, changed({ tilt: 40 }))).toEqual({ ...NORMAL, tilt: 40 });
   });
 
-  it('goes to a limit of the cursor’s tilt to show it', () => {
+  it('goes to how far up, or down, the mouse may tilt it to show it', () => {
     expect(shownView(TEST_CAMERA, changed({ tiltAtTop: 10 }))).toEqual({ ...NORMAL, tilt: 10 });
     expect(shownView(TEST_CAMERA, changed({ tiltAtBottom: 70 }))).toEqual({ ...NORMAL, tilt: 70 });
   });
 
   it('leaves the camera where it is for what is seen from anywhere', () => {
     expect(shownView(TEST_CAMERA, changed({ lookHeight: 1.2 }))).toBeNull();
+    expect(shownView(TEST_CAMERA, changed({ shoulder: 1 }))).toBeNull();
     expect(shownView(TEST_CAMERA, changed({ fieldOfView: 75 }))).toBeNull();
     expect(shownView(TEST_CAMERA, changed({ trail: 0.3 }))).toBeNull();
     expect(shownView(TEST_CAMERA, changed({ trailUp: 0.6 }))).toBeNull();

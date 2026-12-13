@@ -19,11 +19,12 @@ export interface Orbit {
 }
 
 export const ORBIT_LIMITS = {
-  /** Never lower than level with her head, never straight down (yaw would flip). */
-  minPitch: 0.05,
+  /**
+   * Never straight up or straight down (yaw would flip). Below 0 the camera is lower than her
+   * head, behind her, looking up: the floor brings it in (`lib/cameraCollision.ts`).
+   */
+  minPitch: -1.25,
   maxPitch: 1.35,
-  /** Radians per pixel of mouse movement. */
-  sensitivity: 0.005,
 } as const;
 
 function clamp(value: number, min: number, max: number): number {
@@ -45,16 +46,15 @@ export function cameraYawBehind(heading: number): number {
   return wrapAngle(heading + Math.PI);
 }
 
-/** Apply mouse movement: moving right turns the view right, moving up looks up (not inverted). */
-export function look(orbit: Orbit, movementX: number, movementY: number): Orbit {
+/**
+ * Turn the view `right` radians to the right and `down` radians further down (negative: left,
+ * up), as the mouse does moved right or down (not inverted). It stays between level and overhead.
+ */
+export function look(orbit: Orbit, right: number, down: number): Orbit {
   return {
     ...orbit,
-    yaw: wrapAngle(orbit.yaw - movementX * ORBIT_LIMITS.sensitivity),
-    pitch: clamp(
-      orbit.pitch + movementY * ORBIT_LIMITS.sensitivity,
-      ORBIT_LIMITS.minPitch,
-      ORBIT_LIMITS.maxPitch,
-    ),
+    yaw: wrapAngle(orbit.yaw - right),
+    pitch: clamp(orbit.pitch + down, ORBIT_LIMITS.minPitch, ORBIT_LIMITS.maxPitch),
   };
 }
 

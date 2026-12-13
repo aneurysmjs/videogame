@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 interface ControlsHintProps {
-  /** Whether the game has keyboard focus. Without it, keys go to the page instead. */
+  /** Whether the game has the mouse (the pointer locked to it). Without it, nothing aims. */
   playing: boolean;
   onPlay: () => void;
   className?: string;
@@ -60,18 +60,9 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
           </>
         }
       >
-        {t('game.controls.turn')}
-      </Row>
-      <Row
-        keys={
-          <>
-            <Key>Q</Key>
-            <Key>E</Key>
-          </>
-        }
-      >
         {t('game.controls.strafe')}
       </Row>
+      <Row keys={<Key>{t('game.controls.key_mouse')}</Key>}>{t('game.controls.look')}</Row>
       <Row keys={<Key>Space</Key>}>{t('game.controls.jump')}</Row>
       <Row keys={<Key>{t('game.controls.key_click')}</Key>}>{t('game.controls.shoot')}</Row>
       <Row
@@ -84,7 +75,16 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
       >
         {t('game.controls.laser')}
       </Row>
-      <Row keys={<Key>{t('game.controls.key_mouse')}</Key>}>{t('game.controls.look')}</Row>
+      <Row
+        keys={
+          <>
+            <Key>←</Key>
+            <Key>→</Key>
+          </>
+        }
+      >
+        {t('game.controls.turn')}
+      </Row>
       <Row keys={<Key>Esc</Key>}>{t('game.controls.pause')}</Row>
       <p className="max-w-72 text-xs text-muted-foreground">{t('game.controls.tips')}</p>
 

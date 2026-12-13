@@ -43,7 +43,7 @@ describe('CAMERA_FIELDS', () => {
   );
 
   it.each(['tilt', 'tiltAtTop', 'tiltAtBottom'] as const)(
-    '%s is always one an orbit allows: never quite level, never straight down',
+    '%s is always one an orbit allows: never straight up or down',
     (key) => {
       expect(radians(rowOf(key).min)).toBeGreaterThanOrEqual(ORBIT_LIMITS.minPitch);
       expect(radians(rowOf(key).max)).toBeLessThanOrEqual(ORBIT_LIMITS.maxPitch);
@@ -130,12 +130,12 @@ describe('cameraProblems', () => {
     expect(cameraProblems(TEST_CAMERA)).toEqual([]);
   });
 
-  it('wants the normal tilt between the cursor’s two', () => {
+  it('wants the normal tilt between how far up and down the mouse tilts it', () => {
     expect(cameraProblems(camera({ tilt: TEST_CAMERA.tiltAtBottom + 5 }))).toEqual([
-      expect.stringContaining('is not between its tilt with the cursor at the top'),
+      expect.stringContaining('is not between its tilt looking up'),
     ]);
     expect(cameraProblems(camera({ tiltAtTop: TEST_CAMERA.tilt + 5 }))).toEqual([
-      expect.stringContaining('is not between its tilt with the cursor at the top'),
+      expect.stringContaining('is not between its tilt looking up'),
     ]);
     expect(cameraProblems(camera({ tiltAtTop: TEST_CAMERA.tilt }))).toEqual([]);
   });

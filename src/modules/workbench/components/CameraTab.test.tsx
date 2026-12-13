@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { getI18n, type MessageKey } from '@/lib/i18n';
@@ -33,6 +33,7 @@ vi.mock('@/modules/game/engine/createGame', () => ({
       respawnEnemies: vi.fn<Game['respawnEnemies']>(),
       setCamera: vi.fn<Game['setCamera']>(),
       lookFrom: vi.fn<Game['lookFrom']>(),
+      play: vi.fn<Game['play']>(),
       dispose: vi.fn<Game['dispose']>(),
     };
     games.started.push({ params, handle });
@@ -120,7 +121,8 @@ describe('the Camera tab', () => {
     expect(sliders).toHaveLength(CAMERA_FIELDS.length);
     expect(await findSlider('distance', 'View')).toHaveValue(String(PROJECT.distance));
     expect(await findSlider('fieldOfView', 'View')).toHaveValue(String(PROJECT.fieldOfView));
-    expect(await findSlider('tiltAtTop', 'Cursor')).toHaveValue(String(PROJECT.tiltAtTop));
+    expect(await findSlider('shoulder', 'View')).toHaveValue(String(PROJECT.shoulder));
+    expect(await findSlider('tiltAtTop', 'Mouse')).toHaveValue(String(PROJECT.tiltAtTop));
     // Nothing for a zoom: the wheel does nothing in the game.
     expect(screen.queryByRole('region', { name: 'Wheel' })).not.toBeInTheDocument();
     expect(await findSlider('trailUp', 'Follow')).toHaveValue(String(PROJECT.trailUp));
@@ -153,12 +155,12 @@ describe('the Camera tab', () => {
     await renderCamera();
     const { handle } = current();
 
-    (await findSlider('tiltAtTop', 'Cursor')).focus();
+    (await findSlider('tiltAtTop', 'Mouse')).focus();
     await user.keyboard('{ArrowRight}');
     await vi.waitFor(() => expect(given()?.tiltAtTop).toBe(PROJECT.tiltAtTop + 1));
     expect(handle.lookFrom).toHaveBeenLastCalledWith({ ...NORMAL, tilt: PROJECT.tiltAtTop + 1 });
 
-    (await findSlider('tiltAtBottom', 'Cursor')).focus();
+    (await findSlider('tiltAtBottom', 'Mouse')).focus();
     await user.keyboard('{ArrowRight}');
     await vi.waitFor(() => expect(given()?.tiltAtBottom).toBe(PROJECT.tiltAtBottom + 1));
     expect(handle.lookFrom).toHaveBeenLastCalledWith({ ...NORMAL, tilt: PROJECT.tiltAtBottom + 1 });
@@ -194,8 +196,8 @@ describe('the Camera tab', () => {
     await renderCamera();
     expect(screen.queryByRole('region', { name: 'What the checks say' })).not.toBeInTheDocument();
 
-    // The cursor at the top tilts it as far as its row goes: past the normal view's tilt.
-    (await findSlider('tiltAtTop', 'Cursor')).focus();
+    // Looking up as far as its row goes: past the normal view's tilt.
+    (await findSlider('tiltAtTop', 'Mouse')).focus();
     await user.keyboard('{End}');
     await vi.waitFor(() => expect(given()?.tiltAtTop).toBe(rowOf('tiltAtTop').max));
 
@@ -228,18 +230,25 @@ describe('the Camera tab', () => {
     expect(games.started).toHaveLength(1);
   });
 
-  it('is not focused when it opens, so the view stays put while the sliders are used', async () => {
+  it('does not take the mouse when it opens, so the view stays put while the sliders are used', async () => {
     const user = userEvent.setup();
     await renderCamera();
-    const game = screen.getByRole('application');
+    const { handle, params } = current();
 
-    expect(game).not.toHaveFocus();
+    expect(screen.getByRole('application')).not.toHaveFocus();
+    expect(handle.play).not.toHaveBeenCalled();
 
     // Only a button over the game, not the list of controls: nothing covers the character.
     await user.click(screen.getByRole('button', { name: 'Click to play' }));
+    expect(handle.play).toHaveBeenCalledTimes(1);
 
-    expect(game).toHaveFocus();
+    act(() => params.events?.onPointerLock?.(true));
     expect(screen.queryByRole('button', { name: 'Click to play' })).not.toBeInTheDocument();
+
+    // Letting go of it pauses nothing: the sliders are used with the game running.
+    act(() => params.events?.onPointerLock?.(false));
+    expect(screen.getByRole('button', { name: 'Click to play' })).toBeInTheDocument();
+    expect(handle.setPaused).not.toHaveBeenCalledWith(true);
   });
 
   it('pauses the game on Escape, and carries on at the next', async () => {

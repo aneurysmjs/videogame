@@ -42,14 +42,26 @@ describe('PauseMenu', () => {
     expect(onResume).toHaveBeenCalledTimes(1);
   });
 
-  it('resumes on Escape', async () => {
+  it('leaves the page usable: it covers the game, and is not modal', async () => {
+    renderMenu();
+
+    const menu = await screen.findByRole('dialog', { name: 'Paused' });
+
+    expect(menu).not.toHaveAttribute('aria-modal', 'true');
+    expect(menu).toHaveAccessibleDescription(
+      'Nothing moves until you resume. Resume, or click the game, to aim again.',
+    );
+  });
+
+  it('does not resume on Escape, which cannot take the mouse back', async () => {
     const user = userEvent.setup();
     const { onResume } = renderMenu();
     await screen.findByRole('dialog');
 
     await user.keyboard('{Escape}');
 
-    expect(onResume).toHaveBeenCalledTimes(1);
+    expect(onResume).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Paused' })).toBeInTheDocument();
   });
 
   it('restarts or exits when asked', async () => {

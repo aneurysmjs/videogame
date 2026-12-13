@@ -5,15 +5,14 @@ import type { MoveInput } from '@/modules/game/lib/physics';
 /**
  * Character controls, third-person style: the camera's direction is where you are aiming.
  *
- * - The mouse turns the camera; A/D (or ←/→) turn it too, so the keyboard alone is enough.
- * - **The character faces what the pointer is over**, walking or standing: move the pointer and
- *   she turns to it, as in any third-person shooter. With no pointer over the game, that is what
- *   is in the middle of the view: the way the camera looks.
- * - She walks relative to the camera, wherever she faces: W forward, S back (slower), Q/E
- *   strafe.
+ * - The mouse turns the camera (the pointer locked to the game); ←/→ turn it too.
+ * - **The character faces what the crosshair is on**, walking or standing: turn the camera and
+ *   she turns with it, as in any third-person shooter.
+ * - She walks relative to the camera, wherever she faces: W forward, S back (slower), A/D
+ *   sideways.
  *
- * Pure: it turns keyboard intent plus the camera and the pointer into a new aim, heading and
- * world-space input.
+ * Pure: it turns keyboard intent plus the camera and the point aimed at into a new aim, heading
+ * and world-space input.
  */
 
 /** What the keys ask for, each axis in [-1, 1]. Positive is forward / turn right / strafe right. */
@@ -38,7 +37,7 @@ export const CONTROLS = {
   /** Walking backwards is slower, as in most games: it is for small corrections, not travel. */
   backwardScale: 0.6,
   /**
-   * Metres over the floor between her and the point the pointer is over, below which she does
+   * Metres over the floor between her and the point the crosshair is on, below which she does
    * not turn to it: a point almost under her has no clear way to face.
    */
   nearestPoint: 0.5,
@@ -68,7 +67,7 @@ export interface ApplyControlsParams {
   /** The camera and her heading, as the last step left them. */
   aim: Aim;
   /**
-   * The heading toward what the pointer is over (`headingToward`), or `null` when there is none
+   * The heading toward what the crosshair is on (`headingToward`), or `null` when there is none
    * to take (she is down, or it is almost under her). Without one, moving faces her where the
    * camera looks, and standing still keeps the heading she has.
    */
@@ -102,7 +101,7 @@ export function applyControls(
       x: forwardX * forward + rightX * intent.strafe,
       z: forwardZ * forward + rightZ * intent.strafe,
       jump: intent.jump,
-      // Face the pointer even while backing up or strafing, rather than the direction of travel.
+      // Face the crosshair even while backing up or strafing, rather than the direction of travel.
       facing: heading,
     },
   };

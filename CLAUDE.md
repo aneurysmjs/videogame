@@ -220,8 +220,9 @@ src/modules/game/
                 #   iron-reaper.json), named for its id: its look (and model, if it has one),
                 #   its three points, its shots' look and what they do
     drones.json #   the drones: tuning defaults, shot look
-    camera.json #   the camera behind the player: where it sits and looks, how far the cursor
-                #   tilts it, how it follows, when a drone in its way fades
+    camera.json #   the camera behind the player: where it sits and looks, over her shoulder,
+                #   how fast the mouse turns it and how far it tilts, how it follows, when a
+                #   drone in its way fades
     sounds.json #   each named sound's recording, volume and pitch variation; the loops' files
     levels/     #   a level a file (yard.json: the game's; courtyard.json; arena.json: the
                 #   workbench's), named for its id: floor, spawn, blocks, patrols, decor
@@ -252,9 +253,11 @@ src/modules/game/
                 #   the workbench's sliders and the content's schema are built from; orbitOf (the
                 #   normal view), catchUp (how it follows), droneOpacity, cameraProblems
     keyboard.ts # keyboard state + pure transitions (keyDown, keyUp, readIntent)
-    mouse.ts    # mouse aiming: cursor height → tilt, movement → turn, edges → keep turning;
-                #   retuneMouse (new settings under a game), lookFrom (put it at a view)
-    cameraCollision.ts # keeps the camera in front of blocks; fades the character up close
+    mouse.ts    # mouse aiming with a locked pointer: movement → turn and tilt (pointerMove, at
+                #   the camera's mouseSpeed, between its tilts), the buttons; retuneMouse (new
+                #   settings under a game), lookFrom (put it at a view)
+    cameraCollision.ts # keeps the camera in front of blocks and over the floor, and over her
+                #   shoulder short of a block (clearShoulder); fades the character up close
     ray.ts      # ray vs box (slab test) and clear lines of sight, shared by camera collision,
                 #   shooting, enemies and drones
     shooting.ts # aim, projectiles in flight (stepFlight, launch) and the player's weapon
@@ -322,7 +325,8 @@ src/modules/game/
                    #   createFitPreview: the character as the game draws it, weapon in hand,
                    #   moving and aiming at a target to drag, for the workbench's Fit tab
     input.ts       # createKeyboardInput: DOM key events → lib/keyboard
-    mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger)
+    mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger); a click
+                   #   locks the pointer to the game (Pointer Lock), Escape lets go
     shots.ts       # createShotView: draws projectiles (tracers) and impacts
     laserBeam.ts   # createLaserBeam: ray vs the actual meshes (THREE.Raycaster), and the beam drawn
     geometrySlicer.ts # sliceGeometry: one BufferGeometry and a plane → two closed geometries
@@ -382,10 +386,10 @@ src/modules/game/
                    #   shippedTestWeapon, laid and shrunk): small .glb files made by hand, for the
                    #   asset tests
   components/   # React: GameView mounts the engine; PlayerHud (HealthBar, Scoreboard,
-                #   DamageFlash) and ControlsHint are HUD, StatsReadout the admin's; EditorSidebar + TuningPanel (+ ResizeHandle, its
+                #   DamageFlash), Crosshair, MouseHint and ControlsHint are HUD, StatsReadout the admin's; EditorSidebar + TuningPanel (+ ResizeHandle, its
                 #   draggable edge) are the editor, ModelPreview shows the model in it,
                 #   EditorToolbar opens it and the menu; ContentActions are its Export
-                #   and Save to project; PauseMenu is the Esc menu; LoadingBar shows the
+                #   and Save to project; PauseMenu is the menu over a paused game; LoadingBar shows the
                 #   models coming; SettingSlider is one number from its row (the editor's
                 #   and the workbench's)
 
@@ -442,8 +446,8 @@ plugin for the dev server only (see Editor).
     made by `gameSetup({ content, level, tuning, seed })`. The handle's setters change one or
     the other: `retuneSetup` and `retuneGame` for new tuning, `respawnEnemies(state, world)`.
   - **What she asks of it** (`GameInput`): the keys' intent, the camera's yaw, the trigger, the
-    laser's key and button, and the aim ray from the camera through the cursor (`AimRay`), all
-    read once per step before it.
+    laser's key and button, and the aim ray from the camera through the crosshair, the middle
+    of the view (`AimRay`), all read once per step before it.
   - **Its order is fixed** (its doc comment lists the ten parts): controls; enemies, hearing the
     last step's noises; the player; her weapon; the drones; hits; the pieces; the laser, each
     cut made at once; bolts, health and respawn; the enemies' own sounds. **Tests pin it by its
@@ -494,39 +498,59 @@ plugin for the dev server only (see Editor).
   character while the game has focus. Bindings use `KeyboardEvent.code` (physical keys:
   WASD stays put on AZERTY). Jump presses are queued until a physics step consumes them, and
   `physics.ts` adds a jump buffer and coyote time.
-- **Controls are third-person style: the camera's direction is the aim.** The mouse turns the
-  camera, and A/D (←/→) turn it too, so the keyboard alone is enough. She walks relative to the
-  camera: W forward, S back (slower), Q/E strafe.
-  - **She faces what the pointer is over, walking or standing**: move the pointer and she turns
-    to it. Each step, the step takes the point under the cursor (`aimPoint` along the aim ray:
-    an enemy where it stood, else a block or the floor) and turns her to it over the floor
-    (`headingToward`), so she faces where her shots and the beam go, before and while she fires.
-    With the cursor off the game it is what is in the middle of the view, the camera's way. A
-    point almost under her (`CONTROLS.nearestPoint`) turns her nowhere; nor does anything while
-    she is down. The rules set her facing at once; the view turns the model to it in about a
-    tenth of a second.
+- **Controls are third-person shooter style: the crosshair in the middle of the view is the
+  aim.** A click on the game locks the pointer to it (see Camera); the mouse then turns the
+  camera and tilts it, and ←/→ turn it too. She walks relative to the camera: W forward, S back
+  (slower), A/D sideways (↑/↓ as W/S). Q and E are not the game's.
+  - **She faces what the crosshair is on, walking or standing**: turn the camera and she turns
+    with it. Each step, the step takes the point under the crosshair (`aimPoint` along the aim
+    ray through the middle of the view: an enemy where it stood, else a block or the floor) and
+    turns her to it over the floor (`headingToward`), so she faces where her shots and the beam
+    go, before and while she fires. A point almost under her (`CONTROLS.nearestPoint`) turns her
+    nowhere; nor does anything while she is down. The rules set her facing at once; the view
+    turns the model to it in about a tenth of a second.
+  - **Stepping sideways slides her feet**: her model has no clips for it, so A/D play the walk
+    or the run (`gaitOf`) while she moves to the side. Sidestep clips (a file each in
+    `animations/`) and a part for them in `gaitOf` would fix it.
   - `applyControls` (`lib/controls.ts`) turns intent, the camera and that heading (`pointing`)
     into the new camera yaw, heading and a world-space `MoveInput`; the physics stays in world
     space and knows nothing about cameras. `game.test.ts` (her heading) fails with her turning
-    only as she walks, as she used to, or toward the floor behind an enemy the pointer is on.
-- **Camera** is a third-person orbit around the player (`createMouseLook`, rules in `lib/mouse.ts`),
-  aimed with a free (never locked) cursor:
+    only as she walks, as she used to, or toward the floor behind an enemy the crosshair is on.
+- **Camera** is a third-person orbit around the player, over her right shoulder, aimed with a
+  locked pointer as in any third-person shooter (`createMouseLook`, rules in `lib/mouse.ts`):
+  - **A click on the game locks the pointer to it** (the Pointer Lock API): the cursor goes, a
+    crosshair (`components/Crosshair.tsx`) marks the middle of the view, and the mouse turns
+    and tilts the camera however far it moves. That click does not fire. Escape lets go (the
+    browser's own rule; the page may not get that Escape at all), and so does another window;
+    the mouse then does nothing to the game. `GameEvents.onPointerLock` tells the page, and
+    `Game.play()` locks it from a button (Click to play, Resume). In the game, letting go opens
+    the pause menu, unless the admin's editor is open (they let go of the mouse to use it); in
+    the workbench's tabs it pauses nothing, and Escape on the game with the mouse free pauses.
+    While it is locked, `MouseHint` says Escape frees it (in the game, in place of the toolbar,
+    which can't be clicked then). A new game stands still until the mouse is first taken: until
+    then she cannot aim, and enemies shot her where she stood.
   - **How it is set up is content, not constants** (`content/camera.json`, a `CameraDefinition`:
-    `notes` and `settings`, a `CameraSettings`, `lib/camera.ts`): ten numbers, angles in
+    `notes` and `settings`, a `CameraSettings`, `lib/camera.ts`): twelve numbers, angles in
     degrees and trails in seconds, as a person sets them. `CAMERA_FIELDS` has a row for each;
     the content's schema (`cameraSettingsSchema`) and the workbench's Camera tab's sliders are
     both built from it. The rules take what they need of it as an argument
-    (`initialMouse(camera)`, `tickMouse(state, dt, camera)`, `droneOpacity(distance, fade)`),
-    and `createGame` reads `content.camera.settings`. `cameraProblems` (part of
-    `contentProblems`) says what a row cannot: the normal view's tilt is between the cursor's
-    two, and a drone fades from further off than where it is hidden. **Change the camera in the Camera tab** (see The
-    workbench), or in the file: never by a constant in the engine.
+    (`initialMouse(camera)`, `pointerMove(state, movement, camera)`,
+    `droneOpacity(distance, fade)`), and `createGame` reads `content.camera.settings`.
+    `cameraProblems` (part of `contentProblems`) says what a row cannot: the normal view's tilt
+    is between how far up and down the mouse tilts it, and a drone fades from further off than
+    where it is hidden. **Change the camera in the Camera tab** (see The workbench), or in the
+    file: never by a constant in the engine.
   - **Close behind her and above** (`distance` 3.2, `tilt` 25°, `fieldOfView` 60°). It orbits,
     and looks at, **the top of her head** (`lookHeight` 1.75), not her middle: she stands in
     the lower half of the view, some two fifths of it tall, and what she aims at is seen over
     her head at every tilt. A camera this near aimed at her chest hides whoever stands in front
     of her behind her own back. `lookHeight` is never above her collider (its row's `max`), so
     the point it looks at is never inside a block.
+  - **Over her right shoulder** (`shoulder` 0.6 m): the point it orbits and looks at is moved
+    to her right as the camera faces, so she stands left of the middle of the view and the
+    crosshair is clear of her. Beside a block on her right that point comes in toward her head
+    (`clearShoulder`: down to 0, unlike the camera's own distance), easing back out as
+    `approachDistance` does.
   - **There is no zoom: the wheel does nothing.** The camera stays at `distance`, and only a
     block in its way brings it nearer (below). Its row starts where a camera would fade her
     (`CAMERA_COLLISION.fadeStart`), so no setting hides her. The game's element still takes
@@ -540,39 +564,41 @@ plugin for the dev server only (see Editor).
     a jump is seen as her leaving the floor, not as the world dropping.
   - **A game running takes new settings** (`Game.setCamera`: it sits at their distance, facing
     and tilted as it was, `retuneMouse`), and is put at a view to show one (`Game.lookFrom`, a
-    `CameraView`: a tilt and a distance, kept until the cursor tilts it). Both are for the
+    `CameraView`: a tilt and a distance, kept until the mouse tilts it). Both are for the
     workbench's Camera tab; the game itself never calls them.
-  - **Tilt follows where the cursor is, not how far it has moved.** Middle of the game area = the
-    normal view, top = toward the horizon (`tiltAtTop`), bottom = looking down (`tiltAtBottom`);
-    eased (`tickMouse`, per frame).
-    Never accumulate vertical mouse movement into pitch: a free cursor is boxed in, so the
-    total drifts and "cursor in the middle" stops meaning "normal view" (it ended up overhead).
-  - **Turning follows mouse movement** (move right, turn right), and **near the left/right edges
-    the camera keeps turning** (`edgeTurnRate`), faster closer to the edge, so a full turn never
-    runs out of room. Each event's movement is capped (`maxMovement`) against browser glitches.
-  - Nothing moves while the game has no focus or the cursor is outside it (`pointerLeave` on
-    leave and blur), so the camera is never left spinning and the mouse can always leave.
+  - **The mouse turns and tilts it at `mouseSpeed`** (degrees for 100 pixels, 17): right turns
+    right, up looks up, and the movement adds up, between `tiltAtTop` and `tiltAtBottom` (60°,
+    at the floor). **She can look up**: `tiltAtTop` is −50°, below her head (`ORBIT_LIMITS`
+    allow −71°), so the camera drops behind her and looks up, and she aims at what is above
+    her; the floor brings it in (below). With `tiltAtTop` at 3° the crosshair never rose above
+    the horizon. Each event's movement is capped (`MOUSE.maxMovement`) against
+    browser glitches. Before the lock, with a free cursor, the tilt followed where the cursor
+    was and the edges kept turning, because a free cursor is boxed in; a locked one is not, so
+    neither has a place under the lock.
+  - Nothing moves while the pointer is not locked: movement and buttons are fed in only while
+    it is, and both are let go of when the lock is lost or the game loses focus.
   - **Mouse buttons never move the camera**, and neither does the wheel. The left button
     shoots, the right one fires the laser (so the game's element shows no context menu).
-  - **The camera never passes through blocks** (`lib/cameraCollision.ts`): a ray from the
-    character toward the camera stops it in front of the first block, pulling in at once and
-    easing back out. Backed against a wall it comes right up behind the head, and the character
+  - **The camera never passes through blocks nor the floor** (`lib/cameraCollision.ts`): a ray
+    from the point it turns about toward the camera stops it in front of the first block, and
+    looking up no lower than `floorClearance` over the floor, pulling in at once and easing back
+    out. Backed against a wall it comes right up behind the head, and the character
     fades out (`characterOpacity`) rather than filling the screen.
   - **A drone between the camera and her fades out** (`droneOpacity`, `lib/camera.ts`: solid
     from `droneFadeStart`, 3 units off, gone at `droneFadeEnd`, 1.6). The camera sits among the
     drones' routes, so one is always passing the lens, as large on screen as she is; those
     beside and ahead of her are far enough to stay solid.
 - **Shooting** (`lib/shooting.ts`): the left button is a trigger (`held` + a `pressed` edge,
-  `lib/mouse.ts`), read once per physics step. Shots aim where the cursor points: a camera ray
-  through the cursor finds the first block or the floor beyond the character (`aimPoint`), and the
+  `lib/mouse.ts`), read once per physics step. Shots aim at the crosshair: a camera ray through
+  the middle of the view finds the first block or the floor beyond the character (`aimPoint`), and the
   projectile leaves the muzzle of her weapon (`muzzleFor`, see Weapons) toward that point, at
   her weapon's `speed`, and flies `SHOOTING.reach` whatever that is (`shotLifetime`). Holding fires every
   `fireInterval`; a click during the cooldown is kept (`pending`) so a quick tap is never lost.
   Projectiles are swept along their whole step against blocks and the floor (they are far too
   fast for the player's no-sweep collision) and leave a short-lived impact. She already faces
-  the shot: she faces what the pointer is over (see Controls). The click that focuses the game
-  does not fire, and the trigger is released on pointer cancel, lost capture and blur, so it can
-  never stay held.
+  the shot: she faces what the crosshair is on (see Controls). The click that locks the pointer
+  does not fire, and the trigger is released on pointer cancel, the lock lost and blur, so it
+  can never stay held.
 - **Enemies** (`lib/enemies.ts`) have three moods, shown by the color of the light over their
   heads (a robot's eye, without the model):
   - **patrol** (yellow): walk a loop of points from the level's file, stopping at each to look round
@@ -739,7 +765,7 @@ plugin for the dev server only (see Editor).
     beam that only brushed past (less than `minSweep`) cuts nothing.
   - **The beam** (`engine/laserBeam.ts`): `meet` is a `THREE.Raycaster` against the meshes
     themselves, not their boxes, and it is used twice: for the aim (the camera ray through the
-    cursor lands on the very surface under it, `aimLaser`) and for where the beam touches
+    crosshair lands on the very surface under it, `aimLaser`) and for where the beam touches
     (`meetBeam`, whose ray starts behind the muzzle so a robot right against it is met from
     outside). The Raycaster only finds points; it cuts nothing. `sync` draws the beam: a white
     core in a glow, a flare at each end, sparks and a light where it lands. It is drawn from
@@ -1169,8 +1195,8 @@ plugin for the dev server only (see Editor).
     carrying a weapon there is) and `contentProblems` (every
     sound named is a recording, chase speed under the player's, holds over a barricade and at
     the eye, grip before support, the laser's hum under an enemy's shot, a level names only
-    types and props there are, decor under a barricade, a camera whose normal view its
-    cursor comes back to: `cameraProblems`) are what the tests, the import script
+    types and props there are, decor under a barricade, a camera whose normal view is between
+    its tilts: `cameraProblems`) are what the tests, the import script
     and the editor call. `infra/content.test.ts` runs them over the shipped files.
   - **The editor writes what the game reads**: the same shape, the same schema, the same file
     (Export and Save to project, see Editor).
@@ -1362,17 +1388,25 @@ plugin for the dev server only (see Editor).
   cheap synchronous write). They are read with `parseSavedTuning`, **setting by setting**: a
   missing, out-of-range or unknown value falls back to its default alone, so old saved settings
   still work after a setting is added or its range changes, and garbage gives the defaults.
-- **Pause menu** (`components/PauseMenu.tsx`): Esc on the game (or the toolbar's Menu button)
-  opens it and `Game.setPaused(true)` freezes everything: no time passes, so cooldowns, timers
-  and bolts in flight all wait. Esc or Resume carries on with focus back on the game; Restart
-  starts a new game; Exit disposes it and shows a "Play again" screen.
-- **Engine → React**: the `Game` handle (`setTuning()`, `setPaused()`, `dispose()`; for the
+- **Pause menu** (`components/PauseMenu.tsx`): Escape opens it (it lets go of the mouse, and
+  letting go opens it; on a game whose mouse is already free, Escape itself does), and so does
+  the toolbar's Menu button, and `Game.setPaused(true)` freezes everything: no time passes, so
+  cooldowns, timers and bolts in flight all wait. **It covers the game, not the page**: it is
+  drawn in the game's area, not as a modal dialog, so with the mouse free the header (the
+  workbench, the account menu) and the editor stay usable. Resume carries on and takes the
+  mouse again (`Game.play()`, from its click or Enter, which it starts on), and so does a click
+  on the game around it: its dimmed backdrop lets the click through to the game, which locks
+  the pointer, and the page closes the menu on the lock. Escape does nothing in it (it cannot
+  take the mouse back). Restart starts a new game; Exit disposes it and shows a "Play again"
+  screen.
+- **Engine → React**: the `Game` handle (`setTuning()`, `setPaused()`, `play()`, `dispose()`; for the
   workbench's Arena, `setTimeScale()`, `stepOnce()`, `setEnemyMode()`, `setUntouchable()`,
   `respawnEnemies()`, and `CreateGameParams.enemyMode` and `untouchable`; for its Camera tab,
   `setCamera()` and `lookFrom()`) plus the
   `GameEvents` callbacks passed to `createGame` (`onEnemiesDown(total)` feeds the Scoreboard,
   `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`, `onLoading(progress)`
-  the LoadingBar). When the HUD needs more
+  the LoadingBar, `onPointerLock(locked)` Click to play and the pause on letting go). When the
+  HUD needs more
   game state, add a callback there; React never touches three.js objects. The score and health
   come from the step's events (`enemiesDown`, `health`), which `createGame` hands to these
   callbacks: what React sees did not change shape when the step became `stepGame`.
@@ -1386,7 +1420,8 @@ plugin for the dev server only (see Editor).
     `GameView` gives it is stable (`useCallback`, module constants; its default models are
     found once, `PLAYER_MODEL`, `ENEMY_MODELS`, never in a default parameter, which is a new
     object each render). A new prop made in render undoes this. `GameView.test.tsx` counts the
-    editor's draws through hits, healing, a robot down and the game's focus, and fails on one.
+    editor's draws through hits, healing, a robot down and the mouse taken and let go of, and
+    fails on one.
 - **The admin's performance readout** (`components/StatsReadout.tsx`, top right): frame time over
   the last second (average and worst), the loop's own work in it, steps per frame, draw calls,
   triangles, geometries and textures (`renderer.info`), pieces alive and model bytes fetched.
@@ -1442,7 +1477,7 @@ false`). **Save to project only under `pnpm dev`**, as in the editor.
   definitions and starting the form again.
 - **Camera** (`CameraTab`, `lib/camera.ts`): every setting of the camera (`CameraSettings`, see
   Camera) as a slider from its row (`CAMERA_FIELDS`), in four parts (`CAMERA_GROUPS`: the view,
-  the cursor, how it follows, the drones), beside **the real `createGame`** on the
+  the mouse, how it follows, the drones), beside **the real `createGame`** on the
   game's level (`GAME_LEVEL`, with the workbench's definitions and their tuning, drones
   flying), where the enemies only patrol and nothing hurts the player: a quiet place to walk,
   run, jump and look round. Its form is react-hook-form over the file's own schema
@@ -1450,20 +1485,20 @@ false`). **Save to project only under `pnpm dev`**, as in the editor.
   disagree). Every valid change goes to the game running (`Game.setCamera`, never a new game)
   and into the workbench's definitions (`withCamera`: `camera.json` differs, in the header).
   - **A change is shown** (`shownView`, pure): moving a limit puts the camera at it (the tilt
-    with the cursor at the top or the bottom), the normal
-    view's own distance and tilt show the normal view, and what is seen from anywhere (the
-    height it looks at, the field of view, how it follows, the drones' fade) leaves it where
-    it is. It stays there while the sliders are used: the game has no focus then, and the
-    cursor only tilts a game that has (it is not focused when the tab opens, for that reason).
-    **Normal view** puts it back where a game starts.
-  - **Nothing covers the character**: over the game there is only a small Click to play
-    button while it has no focus, not the game's list of controls (`ControlsHint`), which
-    would lie over the lower half of the view, where she stands.
+    looking as far up or down as the mouse may), the normal view's own distance and tilt show
+    the normal view, and what is seen from anywhere (the height it looks at, how far over her
+    shoulder, the field of view, how fast the mouse turns it, how it follows, the drones' fade)
+    leaves it where it is. It stays there while the sliders are used: the mouse is free then,
+    and only a locked mouse tilts it (the tab does not lock it when it opens, for that reason;
+    letting go of it pauses nothing). **Normal view** puts it back where a game starts.
+  - **Nothing covers the character**: over the game there is only the crosshair and a small
+    Click to play button while the mouse is free, not the game's list of controls
+    (`ControlsHint`), which would lie over the lower half of the view, where she stands.
   - **What the rows cannot see is listed** (`cameraProblems`, as Fit lists its checks), and
     the game goes on with it: a drone with nothing to fade through is there or is not.
   - Each slider resets to the project's value; **Reset all** puts the whole camera back
-    (`sameData`: disabled while nothing differs) and starts the form again. Escape on the game
-    pauses it.
+    (`sameData`: disabled while nothing differs) and starts the form again. Escape on the game,
+    with the mouse free, pauses it.
   - **The Arena plays with the workbench's camera too** (`arenaContent` keeps it), so a camera
     being fitted is the one a fight is then watched with.
 - **Level** (`LevelTab`, `LevelMap`, `lib/levelEditor.ts`, `infra/level.schema.ts`): a level
@@ -1510,7 +1545,10 @@ false`). **Save to project only under `pnpm dev`**, as in the editor.
   cursor's tilts each took the camera to the limit being moved, a drone hidden from further
   off than it fades from was listed as not right, Reset all put it all back, and the Arena
   opened next played with the camera as fitted. A real wheel turned a long way each way over
-  the focused game left the view exactly as it was, and the page where it was.
+  the focused game left the view exactly as it was, and the page where it was. The locked
+  pointer, in headless Chrome: Click to play locked it, the mouse turned and tilted the camera
+  over her shoulder, looking down she faced the floor under the crosshair, real clicks in the
+  Arena fired at what it was on, and letting go brought Click to play back with nothing paused.
 
 ## Styling & UI
 

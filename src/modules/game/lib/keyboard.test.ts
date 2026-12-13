@@ -23,8 +23,23 @@ const down = (...codes: string[]): KeyboardState =>
   codes.reduce((state, code) => keyDown(state, press(code)), INITIAL_KEYBOARD);
 
 describe('readIntent', () => {
-  it('maps WASD and the arrow keys to the same axes', () => {
+  it('walks with W and S, and steps sideways with A and D', () => {
     expect(readIntent(down('KeyW', 'KeyD')).intent).toEqual({
+      forward: 1,
+      turn: 0,
+      strafe: 1,
+      jump: false,
+    });
+    expect(readIntent(down('KeyS', 'KeyA')).intent).toEqual({
+      forward: -1,
+      turn: 0,
+      strafe: -1,
+      jump: false,
+    });
+  });
+
+  it('walks and turns with the arrow keys, for the keyboard alone', () => {
+    expect(readIntent(down('ArrowUp', 'ArrowRight')).intent).toEqual({
       forward: 1,
       turn: 1,
       strafe: 0,
@@ -38,13 +53,14 @@ describe('readIntent', () => {
     });
   });
 
-  it('strafes with Q and E', () => {
-    expect(readIntent(down('KeyQ')).intent.strafe).toBe(-1);
-    expect(readIntent(down('KeyE')).intent.strafe).toBe(1);
+  it('leaves Q and E to the page', () => {
+    expect(isGameKey(press('KeyQ'))).toBe(false);
+    expect(isGameKey(press('KeyE'))).toBe(false);
   });
 
   it('cancels out opposite keys', () => {
-    expect(readIntent(down('KeyA', 'KeyD')).intent.turn).toBe(0);
+    expect(readIntent(down('KeyA', 'KeyD')).intent.strafe).toBe(0);
+    expect(readIntent(down('ArrowLeft', 'ArrowRight')).intent.turn).toBe(0);
   });
 
   it('reports a jump once per press, then consumes it', () => {

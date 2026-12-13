@@ -4,6 +4,7 @@ import {
   CAMERA_COLLISION,
   characterOpacity,
   clearDistance,
+  clearShoulder,
 } from '@/modules/game/lib/cameraCollision';
 import type { Box } from '@/modules/game/lib/level';
 
@@ -33,12 +34,48 @@ describe('clearDistance', () => {
     ).toBe(CAMERA_COLLISION.minDistance);
   });
 
+  it('stays over the floor looking up, coming in along its line', () => {
+    // From 1.75 m up, down and back at 45°: the floor is met 1.75 / sin 45° along it.
+    const downAndBack = { x: 0, y: -Math.SQRT1_2, z: Math.SQRT1_2 };
+    const head = { x: 0, y: 1.75, z: 0 };
+    const clear = clearDistance({ focus: head, direction: downAndBack, wanted: 9, boxes: [] });
+
+    expect(head.y + downAndBack.y * clear).toBeCloseTo(CAMERA_COLLISION.floorClearance);
+    // Level or above it, the floor is never in the way.
+    expect(clearDistance({ focus: head, direction: towardPlusZ, wanted: 9, boxes: [] })).toBe(9);
+  });
+
   it('uses the nearest of several blocks', () => {
     const nearer: Box = { min: { x: -2, y: 0, z: 2 }, max: { x: 2, y: 3, z: 2.5 } };
 
     expect(
       clearDistance({ focus: origin, direction: towardPlusZ, wanted: 9, boxes: [wall, nearer] }),
     ).toBeCloseTo(2 - CAMERA_COLLISION.padding);
+  });
+});
+
+describe('clearShoulder', () => {
+  it('keeps the whole shoulder with nothing beside her', () => {
+    expect(
+      clearShoulder({ focus: origin, direction: towardPlusZ, wanted: 0.6, boxes: [wall] }),
+    ).toBe(0.6);
+  });
+
+  it('stops short of a block beside her', () => {
+    const beside: Box = { min: { x: -2, y: 0, z: 0.5 }, max: { x: 2, y: 3, z: 1 } };
+
+    expect(
+      clearShoulder({ focus: origin, direction: towardPlusZ, wanted: 0.6, boxes: [beside] }),
+    ).toBeCloseTo(0.5 - CAMERA_COLLISION.padding);
+  });
+
+  it('goes all the way to her head against a wall, with no least distance', () => {
+    const against: Box = { min: { x: -2, y: 0, z: 0.1 }, max: { x: 2, y: 3, z: 1 } };
+
+    expect(
+      clearShoulder({ focus: origin, direction: towardPlusZ, wanted: 0.6, boxes: [against] }),
+    ).toBe(0);
+    expect(clearShoulder({ focus: origin, direction: towardPlusZ, wanted: 0, boxes: [] })).toBe(0);
   });
 });
 

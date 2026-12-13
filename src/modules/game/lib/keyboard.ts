@@ -8,14 +8,17 @@ import type { ControlIntent } from '@/modules/game/lib/controls';
 /**
  * Bindings by `KeyboardEvent.code`, the *physical* key: WASD stays in the same place on AZERTY or
  * Dvorak layouts, where `event.key` would put "forward" somewhere else.
+ *
+ * As in any third-person shooter: W and S walk forward and back, A and D step sideways, and the
+ * mouse turns. The arrow keys walk and turn, for playing from the keyboard alone.
  */
 export const KEY_BINDINGS = {
   forward: ['KeyW', 'ArrowUp'],
   backward: ['KeyS', 'ArrowDown'],
-  turnLeft: ['KeyA', 'ArrowLeft'],
-  turnRight: ['KeyD', 'ArrowRight'],
-  strafeLeft: ['KeyQ'],
-  strafeRight: ['KeyE'],
+  turnLeft: ['ArrowLeft'],
+  turnRight: ['ArrowRight'],
+  strafeLeft: ['KeyA'],
+  strafeRight: ['KeyD'],
   jump: ['Space'],
   /** Switches the laser on, and off again. */
   laser: ['KeyF'],

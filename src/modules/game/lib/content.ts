@@ -338,7 +338,7 @@ function filesNamed({ enemies, sounds }: Content): [string, string][] {
  * over a barricade (or "low enough to shoot over" stops being true), an enemy's at its eye and
  * within its shoulders (where the rules check its line of fire), every weapon gripped before it
  * is steadied and both short of its muzzle, and the laser's hum never drowns an enemy firing.
- * The camera's normal view is one the wheel and the cursor come back to (`cameraProblems`).
+ * The camera's normal view is between how far the mouse tilts it up and down (`cameraProblems`).
  * Each level names only types of enemy and props there are, and its decor is lower than a
  * barricade, so nothing that looks like cover lets shots through.
  */
