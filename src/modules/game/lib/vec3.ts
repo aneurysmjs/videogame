@@ -85,6 +85,28 @@ export function unrotate(q: Quat, v: Vec3): Vec3 {
   return rotate({ x: -q.x, y: -q.y, z: -q.z, w: q.w }, v);
 }
 
+/**
+ * From turn `a` (`t` = 0) to turn `b` (`t` = 1), the short way round: close enough to a steady turn
+ * for the small turns of one step.
+ */
+export function turnBetween(a: Quat, b: Quat, t: number): Quat {
+  const sign = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0 ? -1 : 1;
+  const x = a.x + (sign * b.x - a.x) * t;
+  const y = a.y + (sign * b.y - a.y) * t;
+  const z = a.z + (sign * b.z - a.z) * t;
+  const w = a.w + (sign * b.w - a.w) * t;
+  const size = Math.hypot(x, y, z, w);
+
+  return { x: x / size, y: y / size, z: z / size, w: w / size };
+}
+
+/** How far apart two turns are, in radians. */
+export function angleBetween(a: Quat, b: Quat): number {
+  const cos = Math.abs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w);
+
+  return 2 * Math.acos(Math.min(1, cos));
+}
+
 /** `q` after spinning at `spin` (radians per second about each world axis) for `dt` seconds. */
 export function spun(q: Quat, spin: Vec3, dt: number): Quat {
   const half = dt / 2;

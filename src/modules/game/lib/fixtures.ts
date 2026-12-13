@@ -176,6 +176,20 @@ export const TEST_CANNON: WeaponDefinition = {
   tuning: { speed: 18, damage: 20 },
 };
 
+/** A missile, as a test flies one: how long and wide, and how fast it goes. */
+export interface TestMissile {
+  length: number;
+  width: number;
+  speed: number;
+}
+
+/**
+ * A missile for the laser's tests, until a launcher fires real ones: a rod 1.2 m long and 0.2 m
+ * across, flying nose first at 40 m/s. A step carries it two thirds of a metre, more than three
+ * times its width and over half its length.
+ */
+export const TEST_MISSILE: TestMissile = Object.freeze({ length: 1.2, width: 0.2, speed: 40 });
+
 /** The two types of enemy as the rules take them (`EnemyWorld.roster`), in order. */
 export const TEST_ROSTER: Roster = [
   { id: 'enemyType1', tuning: SOLDIER, hold: TEST_HOLD, weapon: RIFLE_SHOTS },

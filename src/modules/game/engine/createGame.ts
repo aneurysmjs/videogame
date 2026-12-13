@@ -11,6 +11,7 @@ import {
   type Sliceable,
   sliceSolid,
   type SolidPiece,
+  type SolidSource,
 } from '@/modules/game/engine/fragments';
 import type { FrameView, GameFrame } from '@/modules/game/engine/frame';
 import { createKeyboardInput } from '@/modules/game/engine/input';
@@ -55,14 +56,15 @@ import {
   tick,
 } from '@/modules/game/lib/clock';
 import { carriedBy, type Content, defaultTuning } from '@/modules/game/lib/content';
+import { type LaserPort, PIECE_KIND } from '@/modules/game/lib/cuttables';
 import { type EnemyMode, type EnemyType, spawningTypes } from '@/modules/game/lib/enemies';
 import {
   type AimRay,
   createGameState,
+  ENEMY_CUTTABLE,
   type GameEvent,
   type GamePorts,
   gameSetup,
-  type LaserPort,
   type GameState,
   respawnEnemies,
   retuneGame,
@@ -323,10 +325,16 @@ export function createGame(
   /** Seconds the last cut took, `null` before the first. */
   let lastCut: number | null = null;
 
+  /** What draws each kind of thing the laser cuts: its solid, put where the step has it. */
+  const cuttableViews: Record<string, SolidSource> = {
+    [ENEMY_CUTTABLE.kind]: enemyView,
+    [PIECE_KIND]: fragmentView,
+  };
+
   /** The laser's work on the meshes on screen. */
   const laser: LaserPort<Sliceable, SolidPiece> = {
-    enemySolid: (enemy) => enemyView.solid(enemy),
-    pieceSolid: (body) => fragmentView.solid(body),
+    // Each kind of thing the laser cuts, by the view that draws it.
+    solid: (target, at) => cuttableViews[target.kind]?.solid(target.id, at) ?? null,
     meet: (ray) => laserView.meet(ray),
     contact: (hit, direction) => contactOf(hit, direction),
     // As far as the beam went: the faces of the plane it did not go across hold together.

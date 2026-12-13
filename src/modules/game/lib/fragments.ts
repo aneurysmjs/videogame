@@ -1,6 +1,16 @@
 import type { Colliders, Vec3 } from '@/modules/game/lib/level';
 import { MOVEMENT } from '@/modules/game/lib/physics';
-import { add, capped, cross, dot, type Quat, rotate, scale, sub } from '@/modules/game/lib/vec3';
+import {
+  add,
+  capped,
+  cross,
+  dot,
+  length,
+  type Quat,
+  rotate,
+  scale,
+  sub,
+} from '@/modules/game/lib/vec3';
 
 /**
  * The pieces a cut leaves, as rigid bodies: plain data plus pure functions, like the rest of the
@@ -63,6 +73,8 @@ export interface Fragment extends Omit<FragmentSpec, 'burning'> {
   invInertia: Vec3;
   /** Nothing of it is further than this from its centre. */
   radius: number;
+  /** The fastest it may go: `maxSpeed`, or as fast as it was born, when that is faster. */
+  topSpeed: number;
   /** Seconds since the cut that made it. */
   age: number;
   /** Seconds it has lain still. */
@@ -94,6 +106,10 @@ export const FRAGMENTS = {
   restDrag: 5,
   /** How deep into a surface a piece may sit before it is pushed back out. */
   slop: 0.005,
+  /**
+   * Nothing goes faster than this, against a knock that goes wrong; a piece born faster (a
+   * missile's) keeps its speed (`Fragment.topSpeed`).
+   */
   maxSpeed: 20,
   maxSpin: 20,
   /** Slower than these, on something, for `settleTime`: the piece goes to sleep. */
@@ -134,6 +150,8 @@ const ENTRY_SPEED = 0.4;
 const REST_DEPTH = 0.02;
 /** Rounds of settling the contacts each step. */
 const ROUNDS = 6;
+/** The most parts a step is split into while a piece goes fast (`subStepsOf`). */
+const MAX_SUB_STEPS = 8;
 /** How much of what is left of an overlap is pushed out each step: gently, or pieces hop. */
 const EASE_OUT = 0.5;
 /**
@@ -179,6 +197,7 @@ function createFragment(id: number, { burning = false, ...spec }: FragmentSpec):
     mass,
     invInertia: invInertiaOf(spec.shape, mass),
     radius: reach,
+    topSpeed: Math.max(FRAGMENTS.maxSpeed, length(spec.velocity)),
     age: burning ? FRAGMENTS.lifetime - FRAGMENTS.fadeTime : 0,
     still: 0,
     asleep: false,
@@ -972,8 +991,8 @@ function settle(body: Body, dt: number) {
   const speed = Math.hypot(body.vx, body.vy, body.vz);
   const spin = Math.hypot(body.wx, body.wy, body.wz);
 
-  if (speed > FRAGMENTS.maxSpeed) {
-    const slow = FRAGMENTS.maxSpeed / speed;
+  if (speed > body.source.topSpeed) {
+    const slow = body.source.topSpeed / speed;
     body.vx *= slow;
     body.vy *= slow;
     body.vz *= slow;
@@ -1000,18 +1019,34 @@ function settle(body: Body, dt: number) {
 }
 
 /**
- * One fixed step for every piece: those awake are pulled down, everything touching is settled
- * (pieces against each other and against the level), and then they move and turn; those lying
- * still fall asleep; those at the end of their life are gone. Pieces asleep cost nothing until
- * something knocks them, or what they lay on goes.
+ * How many parts a step is split into: enough that no piece awake moves more than its radius in
+ * one, so what it would pass through in a step it meets on the way. One for anything slower.
  */
-export function stepFragments(state: Fragments, level: Colliders, dt: number): Fragments {
-  if (state.bodies.length === 0) {
-    return state;
+function subStepsOf(bodies: readonly Body[], dt: number): number {
+  let parts = 1;
+
+  for (const body of bodies) {
+    if (!body.asleep) {
+      const travel = Math.hypot(body.vx, body.vy, body.vz) * dt;
+      parts = Math.max(parts, Math.ceil(travel / Math.max(body.source.radius, MIN_THICKNESS)));
+    }
   }
 
-  const bodies = state.bodies.map(toBody);
+  return Math.min(MAX_SUB_STEPS, parts);
+}
+
+/** Every piece through `dt`: pulled down, its contacts settled, moved, and left to settle. */
+function simulate(bodies: Body[], level: Colliders, dt: number) {
   const contacts: Contact[] = [];
+
+  for (const body of bodies) {
+    body.touched = false;
+    body.held = false;
+    body.roused = false;
+    body.ox = 0;
+    body.oy = 0;
+    body.oz = 0;
+  }
 
   // Gravity first, so that what holds a piece up this step holds it against this step's pull:
   // a piece at rest then stays exactly where it is, instead of sinking a little and being
@@ -1083,6 +1118,26 @@ export function stepFragments(state: Fragments, level: Colliders, dt: number): F
       move(body, dt);
       settle(body, dt);
     }
+  }
+}
+
+/**
+ * One fixed step for every piece: those awake are pulled down, everything touching is settled
+ * (pieces against each other and against the level), and then they move and turn; those lying
+ * still fall asleep; those at the end of their life are gone. Pieces asleep cost nothing until
+ * something knocks them, or what they lay on goes. While a piece goes fast, the step is taken in
+ * parts (`subStepsOf`), so it meets a block it would have passed through.
+ */
+export function stepFragments(state: Fragments, level: Colliders, dt: number): Fragments {
+  if (state.bodies.length === 0) {
+    return state;
+  }
+
+  const bodies = state.bodies.map(toBody);
+  const parts = subStepsOf(bodies, dt);
+
+  for (let part = 0; part < parts; part++) {
+    simulate(bodies, level, dt / parts);
   }
 
   const gone = bodies.filter((body) => body.source.age + dt >= FRAGMENTS.lifetime);

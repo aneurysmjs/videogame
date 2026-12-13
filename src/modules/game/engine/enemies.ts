@@ -8,7 +8,7 @@ import {
   fitModel,
   loadModel,
 } from '@/modules/game/engine/character';
-import type { Sliceable, SolidPart } from '@/modules/game/engine/fragments';
+import type { Sliceable, SolidPart, SolidSource } from '@/modules/game/engine/fragments';
 import { type Armament, closeHands, createArmament } from '@/modules/game/engine/hold';
 import { createPosedMesh, type PosedMesh } from '@/modules/game/engine/pose';
 import { createWeaponShapes } from '@/modules/game/engine/weapon';
@@ -21,6 +21,7 @@ import {
   type EnemyDefinition,
   type WeaponDefinition,
 } from '@/modules/game/lib/content';
+import type { Pose } from '@/modules/game/lib/cuttables';
 import {
   chestOf,
   ENEMY,
@@ -43,12 +44,13 @@ export interface EnemySyncParams {
   player?: Vec3 | null;
 }
 
-export interface EnemyView {
+export interface EnemyView extends SolidSource {
   /**
-   * An enemy as something a laser can cut: its meshes, put exactly where it stands now (between
-   * steps it is drawn a little behind). `null` for one that has not been drawn yet.
+   * Enemy `id` as something a laser can cut: its meshes, put exactly `at` where it stands now
+   * (between steps it is drawn a little behind), turned as it is drawn. `null` for one that has
+   * not been drawn yet.
    */
-  solid(enemy: Enemy): Sliceable | null;
+  solid(id: number, at: Pose): Sliceable | null;
   /**
    * Draw the enemies between the last two physics steps (`alpha` 0 = `previous`, 1 = `current`,
    * which are `step` seconds apart), with health bars turned to face `camera`. `frameTime` eases
@@ -636,14 +638,14 @@ export function createEnemyView(
   }
 
   return {
-    solid(enemy) {
-      const mesh = meshes.get(enemy.id);
+    solid(id, at) {
+      const mesh = meshes.get(id);
 
       if (!mesh) {
         return null;
       }
 
-      mesh.root.position.set(enemy.position.x, enemy.position.y, enemy.position.z);
+      mesh.root.position.set(at.position.x, at.position.y, at.position.z);
       mesh.root.updateMatrixWorld(true);
 
       const { figure } = mesh;

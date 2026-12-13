@@ -13,6 +13,7 @@ import {
   piecesOf,
   type SplitPart,
 } from '@/modules/game/engine/lumps';
+import type { Pose } from '@/modules/game/lib/cuttables';
 import {
   type CutPiece,
   fadeOf,
@@ -53,6 +54,14 @@ export interface Sliceable {
    * (`engine/pose.ts`). Cheap to call again once done.
    */
   prepare?(): void;
+}
+
+/**
+ * A view of things the laser cuts (`lib/cuttables.ts`): one of them as a solid, its root put `at`
+ * the pose the step has it in; `null` while it is not drawn.
+ */
+export interface SolidSource {
+  solid(id: number, at: Pose): Sliceable | null;
 }
 
 /** One solid of a piece: its geometry, about the piece's centre of mass. */
@@ -695,12 +704,12 @@ export interface FragmentPlace {
   orientation: Quat;
 }
 
-export interface FragmentView {
+export interface FragmentView extends SolidSource {
   /**
-   * A piece as something to cut again, put exactly where its body is now (between steps it is
-   * drawn a little behind), or `null` if there is no such piece.
+   * Piece `id` as something to cut again, put exactly `at` where its body is now (between steps
+   * it is drawn a little behind), or `null` if there is no such piece.
    */
-  solid(body: Fragment): Sliceable | null;
+  solid(id: number, at: Pose): Sliceable | null;
   /**
    * Start drawing piece `id` with these meshes, at `at` until the next `sync`. The view owns the
    * geometries from here on, and disposes of them when the piece is gone.
@@ -777,14 +786,20 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
   }
 
   return {
-    solid(body) {
-      const entry = entries.get(body.id);
+    solid(id, at) {
+      const entry = entries.get(id);
 
       if (!entry) {
         return null;
       }
 
-      place(entry.root, { from: body, body, alpha: 1 });
+      entry.root.position.set(at.position.x, at.position.y, at.position.z);
+      entry.root.quaternion.set(
+        at.orientation.x,
+        at.orientation.y,
+        at.orientation.z,
+        at.orientation.w,
+      );
       entry.root.updateMatrixWorld(true);
 
       return { root: entry.root, parts: entry.parts };

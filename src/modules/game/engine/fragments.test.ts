@@ -375,7 +375,7 @@ describe('createFragmentView', () => {
     const { view, fragments } = cutUp();
     const [top] = fragments.bodies;
     const before = top.shape.volume;
-    const again = sliceSolid(view.solid(top)!, { point: ZERO, normal: vec(1, 0, 0) })!;
+    const again = sliceSolid(view.solid(top.id, top)!, { point: ZERO, normal: vec(1, 0, 0) })!;
 
     expect(again.pieces).toHaveLength(2);
     expect(volumeOf(again.pieces[0]) + volumeOf(again.pieces[1])).toBeCloseTo(before, 4);
@@ -420,7 +420,7 @@ describe('createFragmentView', () => {
     expect(scene.children).toHaveLength(2);
     view.sync(fragments, less, 1);
     expect(scene.children).toHaveLength(1);
-    expect(view.solid(fragments.bodies[0])).toBeNull();
+    expect(view.solid(fragments.bodies[0].id, fragments.bodies[0])).toBeNull();
 
     view.dispose();
     expect(scene.children).toHaveLength(0);

@@ -229,6 +229,35 @@ describe('stepFragments', () => {
     }
   });
 
+  it('lets a piece born faster than the usual cap keep its speed (F8)', () => {
+    const fast = piece(vec(0, 20, 0), boxShape(0.3, 0.3, 1.2), { velocity: vec(0, 0, 40) });
+    const [body] = run(withPieces(fast), 0.25).bodies;
+
+    expect(FRAGMENTS.maxSpeed).toBeLessThan(40);
+    expect(body.velocity.z).toBeCloseTo(40, 0);
+    expect(body.position.z).toBeCloseTo(10, 0);
+  });
+
+  it('stops a small, fast piece at a thin block, wherever a step finds it (F8)', () => {
+    const level: Colliders = {
+      halfExtent: 30,
+      blocks: [{ min: vec(4, 0, -3), max: vec(4.1, 4, 3) }],
+    };
+    const through: number[] = [];
+
+    for (let k = 0; k < 20; k++) {
+      const start = (k / 20) * 30 * DT;
+      const thrown = piece(vec(start, 1, 0), boxShape(0.1, 0.1, 0.1), { velocity: vec(30, 0, 0) });
+      const [body] = run(withPieces(thrown), 0.5, level).bodies;
+
+      if (body.position.x > 4) {
+        through.push(start);
+      }
+    }
+
+    expect(through).toEqual([]);
+  });
+
   it('keeps pieces on the map', () => {
     const level: Colliders = { halfExtent: 4, blocks: [] };
     const thrown = piece(vec(0, 0.5, 0), boxShape(0.5, 0.5, 0.5), { velocity: vec(15, 3, -12) });

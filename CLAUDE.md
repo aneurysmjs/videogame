@@ -252,7 +252,7 @@ src/modules/game/
                 #   single steps (stepOnce); STEP, MAX_FRAME_TIME, TIME_SCALE
     game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
                 #   { state, events, cameraYaw }; GameState (the whole game as plain data),
-                #   GameSetup (what it is played on), GameInput, LaserPort, GameEvent
+                #   GameSetup (what it is played on), GameInput, GameEvent; ENEMY_CUTTABLE
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state; a jump, and one more in
                 #   the air (risingOnAirJump)
     controls.ts # intent + camera + pointer → camera yaw, heading (to the pointer) and MoveInput
@@ -278,8 +278,12 @@ src/modules/game/
     laser.ts    # the laser: on/off, the beam (castBeam, sweepBeams), the cut a stroke of the
                 #   beam across a solid makes (traceStroke), and which of the faces it makes
                 #   the cut goes through (facesCut); ShownBeam, the beam to draw
-    fragments.ts # rigid bodies for the pieces of what was cut: stepFragments, bodiesAfterCut,
-                #   addFragments (crumbs burn, lasting ones count against the limit)
+    cuttables.ts # what the laser cuts, as a table of kinds (Cuttable: its things, being cut,
+                #   a graze; the pieces always one, PIECE_KIND), the port (LaserPort), and the
+                #   cutting whatever is cut: solidsOf, sweepLaser (in each thing's frame), makeCut
+    fragments.ts # rigid bodies for the pieces of what was cut: stepFragments (in parts while a
+                #   piece is fast), bodiesAfterCut, addFragments (crumbs burn, lasting ones
+                #   count against the limit)
     vec3.ts     # vector and quaternion helpers on plain { x, y, z } data
     enemies.ts  # enemy types (EnemyKind, Roster, rollType), moods, perception, fighting, searching,
                 #   hearing, hits, respawning: stepEnemies, hitEnemies
@@ -302,11 +306,13 @@ src/modules/game/
     stableJson.ts # a definition as its file's text: keys in the file's order, numbers tidied,
                 #   laid out as oxfmt lays it out (so a saved file passes `pnpm fmt:check`)
     fixtures.ts # TEST_TUNING: the numbers rule tests play with, frozen (see Testing)
-    testLaserPort.ts # createBoxLaserPort: a LaserPort of boxes, for tests of the step (no
+    testLaserPort.ts # createBoxLaserPort({ boxes }): a LaserPort of boxes (an enemy's hit box,
+                #   another kind's from boxes), for tests of the step and of the cuttables (no
                 #   meshes, no WebGL), which records what it was asked (calls, added)
     budgets.ts  # BUDGETS: what the game's files may cost; overBudget() names what goes over
     assetChecks.ts # checkModel: what makes a model one the game can use (errors, warnings,
-                #   notes), over what was read from its file (ModelInspection)
+                #   notes), over what was read from its file (ModelInspection); CUTTING: how
+                #   the laser takes each kind, so what an open mesh is (an error, a warning)
     quantization.ts # how a quantized skinned mesh is put back (Quantization, in its extras)
     stats.ts    # frame times for the admin's readout: recordFrame, frameTimes, GameStats;
                 #   meterLaser (the laser's port, its rays and cuts timed), RayCost
@@ -488,13 +494,14 @@ plugin for the dev server only (see Editor).
     own sound), `loop` (the laser's hum, every step, `null` to stop), `playerFired` and
     `enemyFired` (muzzle flashes), `enemiesDown` (the score), `health` (whole points, when
     they change), `respawned`. `createGame` plays them and decides nothing.
-  - **The laser's work on meshes is a port** (`LaserPort<S, P>`, in `GamePorts`): what there is
-    to cut (`enemySolid`, `pieceSolid`), where a ray meets it (`meet`), the contact in the
-    solid's frame, the cut (`slice`) and drawing a piece (`addPiece`). The step hands the
-    solids back and never sees a mesh. `createGame` gives one over its views (`Sliceable`,
-    `sliceSolid`); tests give `createBoxLaserPort` (`lib/testLaserPort.ts`), boxes and no
-    WebGL. **A whole game replays without WebGL**: `game.test.ts` plays a scripted player on
-    the fixtures twice and gets the same game, cuts included.
+  - **The laser's work on meshes is a port** (`LaserPort<S, P>`, `lib/cuttables.ts`, in
+    `GamePorts`): a thing to cut as a solid, put at its pose (`solid(target, at)`), where a ray
+    meets it (`meet`), the contact in the solid's frame, the cut (`slice`) and drawing a piece
+    (`addPiece`). The step hands the solids back and never sees a mesh. `createGame` gives one
+    over its views (`Sliceable`, `sliceSolid`); tests give `createBoxLaserPort`
+    (`lib/testLaserPort.ts`), boxes and no WebGL. **A whole game replays without WebGL**:
+    `game.test.ts` plays a scripted player on the fixtures twice and gets the same game, cuts
+    included.
   - **The engine around it** (`createGame.ts`): each step, read the input, call `stepGame`,
     give the mouse its yaw, play the events. Each frame, one `GameFrame` (the state, the
     tuning, `alpha`, `elapsed`, `real`, `owed`, whether she respawned, the camera;
@@ -797,6 +804,23 @@ plugin for the dev server only (see Editor).
     down), `castBeam` (a ray from the muzzle to the first block, the floor or `LASER.range`),
     `sweepBeams` (a beam that swung is checked at the places in between, so a fast flick cannot
     jump over a robot) and `traceStroke`.
+  - **What it cuts is a table of kinds, not a branch for each** (`lib/cuttables.ts`, phase 4
+    of the slicer's plan). A `Cuttable` says which of its things there are this step
+    (`things`: each one's id, its pose now and as the step began, its motion, its reach), what
+    being cut does to one (`cut`), and what a graze does (`burns`). The game's table is
+    `ENEMY_CUTTABLE` (`lib/game.ts`), and the pieces are always a kind (`PIECE_KIND`). The
+    step gathers the solids (`solidsOf`) and sweeps the beam across them (`sweepLaser`), and
+    names no kind. **To make something else cuttable**: a `Cuttable` for it (pure, tested), a
+    view with `solid(id, at)` (a `SolidSource`) in `createGame`'s `cuttableViews`, and the
+    kind in the table. `cuttables.test.ts` cuts a missile so, with no line of the step changed.
+  - **The beam is swept in each thing's frame** (F7). The passes are spread over the step
+    (the k-th of n is k/n through it), as many as the beam's swing or the furthest a thing
+    moved (`travelOf`) asks. Each meets a moving thing where it was at that moment
+    (`rayFor`: the ray is moved by what the thing still had to go, so the solid stays where
+    the engine has it now and the contact comes out in its frame). So a thing quicker than
+    its own thickness a step no longer crosses a still beam unmet: a missile 1.2 m long at
+    40 m/s is cut lengthwise from every one of 100 starting offsets, where one met only at
+    the steps' ends missed 20. An enemy is swept by its travel only, keeping its drawn turn.
   - **A cut is a plane, and the stroke decides it.** While the beam is on a solid, `traceStroke`
     follows the point it touches **in the solid's own frame** (so a robot walking under the
     beam is traced properly). When the beam leaves the solid, the cut is the plane holding the
@@ -858,14 +882,15 @@ plugin for the dev server only (see Editor).
       another starts): nothing is made a vertex, a triangle or a point of the outline, and a
       source vertex's attributes are copied once as the piece is built.
   - **What can be cut is a `Sliceable`** (`engine/fragments.ts`): closed meshes hanging from one
-    root, whose place and turn are the frame the cut is made in. `EnemyView.solid(enemy)` and
-    `FragmentView.solid(body)` both give one, each first putting the root exactly where the
-    physics has it (between steps it is drawn a little behind). `sliceSolid` cuts every part,
+    root, whose place and turn are the frame the cut is made in. `EnemyView.solid(id, at)` and
+    `FragmentView.solid(id, at)` both give one, each first putting the root at the pose the
+    rules give (`at`; an enemy keeps the turn it is drawn with), not where it is drawn (between
+    steps a little behind). `sliceSolid` cuts every part,
     and gives every piece the cut left (below) about its own centre of mass, with its volume
     and a few surface points (`MAX_POINTS`) for the physics. Pieces have **two material slots**: 0 is the
     surface the part had, 1 is every cut face (one material per piece, glowing and cooling).
     A part drawn with a single material is taken as all surface, whatever slots its geometry
-    came with. **To make something else cuttable, give it a `solid()` like these.**
+    came with. Something else to cut gives one the same way (see the table of kinds, above).
     `sliceSolid(solid, cut, { minVolume, time })`: `time` is a `StageTimer`, which the bench
     wraps round each stage of the cut (copy, split, lumps, pieces, recentre, points); the game
     gives none. `FragmentView.triangles()` is what the pieces hold, for the admin's readout. A
@@ -917,21 +942,28 @@ plugin for the dev server only (see Editor).
     halves of a cut meet exactly on the cut. They last `lifetime` seconds, at most `limit` (40)
     of those not yet fading at once (`lasting`; a crumb is born fading): past it, the oldest
     go early, then the cut's own smallest.
+    **A fast piece is not braked, nor lost through a block** (F8): nothing goes faster than
+    `maxSpeed` (20 m/s) unless it was born faster (`Fragment.topSpeed`: a missile's halves fly
+    on at its speed), and a step is taken in up to eight parts while a piece awake moves more
+    than its radius in one (`subStepsOf`), so it meets a thin block it would have passed.
     Pieces block nothing: the player, enemies and shots pass through them, and enemies do not
     push them.
   - **In the step** (`stepGame`, `lib/game.ts`), after the shots: the pieces move
-    (`stepFragments`); the laser is switched; the beam is cast and followed (`sweepBeams` →
-    `meetBeam` → `traceStroke`); each cut is made at once (`makeCut`: the port's `slice` →
-    `bodiesAfterCut` → `addFragments` → the port's `addPiece`), and the solids the rest of the
-    step's beam can meet are the lasting pieces from then on (crumbs are not); enemies cut are
-    marked by `sliceEnemies` (down at once, `sliced`, so the view hides the body in favour of
-    its pieces, and back whole at the respawn). They count for the score like any other.
+    (`stepFragments`); the laser is switched; what there is to cut is gathered (`solidsOf`),
+    and the beam is cast and followed across it (`sweepLaser`: `sweepBeams` → `meetBeam` →
+    `traceStroke`); each cut is made at once (`makeCut`: the port's `slice` → `bodiesAfterCut`,
+    from the thing's own motion → its kind's `cut` → `addFragments` → the port's `addPiece`),
+    and the solids the rest of the step's beam can meet are the lasting pieces from then on
+    (crumbs are not). An enemy cut is marked by `sliceEnemies` (`ENEMY_CUTTABLE`'s `cut`: down
+    at once, `sliced`, so the view hides the body in favour of its pieces, and back whole at
+    the respawn). They count for the score like any other.
   - **A piece cut again is replaced by what the cut leaves** (`removeFragment`, then as
     above). One under `scrapVolume` (12 L) that the beam only grazes burns away under it
     (`burnFragment`): otherwise it would shield whatever is behind it.
   - **Giving the laser to someone else** (a drone, later): another `LaserWeapon` in the state,
     its own `castBeam` from its own muzzle, and another `createLaserBeam` with another
-    `BeamStyle`. `traceStroke`, `makeCut`, the slicer and the pieces are shared as they are.
+    `BeamStyle`. `sweepLaser`, the table of kinds, the slicer and the pieces are shared as
+    they are.
   - **It is heard** (see Sound): `laserOn` and `laserOff` when the beam appears and goes, the
     `laserHum` loop in between (`hum(beamSwing(…))`: louder and higher the faster the beam
     swings), and `laserCut` at the place of every cut. A robot cut down still makes the usual
@@ -944,7 +976,8 @@ plugin for the dev server only (see Editor).
     0.4 MB of heap, and a ray meets it in 0.1 ms (11.5 ms, 21.8 MB and 0.6 ms before). Phase 2
     made every cut close, at the same cost. Phase 3 gave each lump a piece and ended a cut
     where the beam did, for about 1.5 ms more (4 ms median; the lumps 0.8 ms, the pieces'
-    meshes 0.6 ms). The bench says what each cut leaves (`Pieces a cut (F1)`: pieces, on the
+    meshes 0.6 ms). Phase 4 changed no cut: the same pieces, at the same cost. The bench
+    says what each cut leaves (`Pieces a cut (F1)`: pieces, on the
     far side, crumbs, lumps). The slicer's tests cut each test shape 1,000 times
     with either normal (`cutAgainAndAgain`: every piece closed, the volume kept, under one
     triangle in 200 with no area), and close a face in the plane (F2), a cut through a gap
@@ -1793,8 +1826,9 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   carrying `TEST_CANNON`, a weapon made only of fixture data), the weapons `TEST_RIFLE`,
   `TEST_LIGHT_RIFLE` and `TEST_GUN`, `TEST_HOLD`, `TEST_PLAYER_HOLD`, `TEST_SOUNDS`,
   `TEST_WIELDERS` (each character's `carriedBy`: hold and design), `TEST_LEVEL` (a small
-  level that passes every check, to break one at a time) and `TEST_PROP`. The step's tests
-  play on them with `createBoxLaserPort` (`lib/testLaserPort.ts`) for the laser. Tests of the
+  level that passes every check, to break one at a time), `TEST_PROP` and `TEST_MISSILE` (a
+  rod for the laser's tests, until a launcher fires real ones). The step's tests play on them
+  with `createBoxLaserPort` (`lib/testLaserPort.ts`) for the laser. Tests of the
   editor, the schema and saved settings read the shipped definitions (`CONTENT`) and
   `DEFAULT_TUNING`, ids and labels included, rather than repeat them; they still pass with a
   third file in `content/enemies/`.

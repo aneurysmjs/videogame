@@ -1,6 +1,13 @@
+import {
+  type LaserPort,
+  PIECE_KIND,
+  type SolidHit,
+  type SolidOf,
+  type SolidRay,
+  type Sliced,
+} from '@/modules/game/lib/cuttables';
 import { ENEMY } from '@/modules/game/lib/enemies';
 import { type CutPiece, type FragmentSpec, FRAGMENTS } from '@/modules/game/lib/fragments';
-import type { LaserPort, SolidHit, SolidOf, SolidRay, Sliced } from '@/modules/game/lib/game';
 import type { Cut } from '@/modules/game/lib/laser';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { rayEntersBox } from '@/modules/game/lib/ray';
@@ -11,11 +18,15 @@ import { add, dot, scale, sub, UNTURNED, UP } from '@/modules/game/lib/vec3';
  * to aim at, trace across, cut and cut again, the same every run.
  */
 
-/** A solid as a box: its frame's origin (an enemy's feet, a piece's centre) and the box about it. */
-export interface BoxSolid {
-  position: Vec3;
+/** A box about a frame's origin. */
+export interface Box {
   min: Vec3;
   max: Vec3;
+}
+
+/** A solid as a box: its frame's origin (an enemy's feet, a piece's centre) and the box about it. */
+export interface BoxSolid extends Box {
+  position: Vec3;
 }
 
 /** A piece drawn: the id the step gave it, and where its body started. */
@@ -121,22 +132,38 @@ function meetBoxes({
   return nearest;
 }
 
-/** A fresh port: enemies are their hit boxes, pieces the boxes round their points. */
-export function createBoxLaserPort(): BoxLaserPort {
+/** An enemy's hit box, about its feet. */
+const ENEMY_BOX: Box = {
+  min: { x: -ENEMY.width / 2, y: 0, z: -ENEMY.width / 2 },
+  max: { x: ENEMY.width / 2, y: ENEMY.height, z: ENEMY.width / 2 },
+};
+
+export interface BoxLaserPortParams {
+  /** Each kind of thing's box, by its kind, besides an enemy's (its hit box). */
+  boxes?: Record<string, Box>;
+}
+
+/**
+ * A fresh port: enemies are their hit boxes, other kinds the boxes `boxes` gives them, and pieces
+ * the boxes round their points, as the port was given them.
+ */
+export function createBoxLaserPort({ boxes = {} }: BoxLaserPortParams = {}): BoxLaserPort {
   const added: PieceAdded[] = [];
   const calls: PortCall[] = [];
+  const kinds: Record<string, Box> = { enemy: ENEMY_BOX, ...boxes };
   const named = (solids: readonly SolidOf<BoxSolid>[]) =>
     solids.map(({ target }) => `${target.kind} ${target.id}`);
+  const boxOf = (kind: string, id: number): Box | undefined =>
+    kind === PIECE_KIND ? added.find((piece) => piece.id === id)?.piece.shape : kinds[kind];
 
   return {
     added,
     calls,
-    enemySolid: (enemy) => ({
-      position: enemy.position,
-      min: { x: -ENEMY.width / 2, y: 0, z: -ENEMY.width / 2 },
-      max: { x: ENEMY.width / 2, y: ENEMY.height, z: ENEMY.width / 2 },
-    }),
-    pieceSolid: (body) => ({ position: body.position, min: body.shape.min, max: body.shape.max }),
+    solid({ kind, id }, at) {
+      const box = boxOf(kind, id);
+
+      return box ? { position: at.position, min: box.min, max: box.max } : null;
+    },
     meet(ray) {
       calls.push({ kind: 'meet', targets: named(ray.solids) });
 

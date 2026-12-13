@@ -3,10 +3,12 @@ import {
   type AssetProblem,
   checkModel,
   type CheckModelParams,
+  CUTTING,
+  type Cutting,
   hasErrors,
   type ModelInspection,
 } from '@/modules/game/lib/assetChecks';
-import { type Budgets, MB } from '@/modules/game/lib/budgets';
+import { type Budgets, MB, type ModelKind } from '@/modules/game/lib/budgets';
 
 const BUDGETS: Budgets = {
   content: 12 * MB,
@@ -104,6 +106,34 @@ describe('checkModel', () => {
       expect.stringContaining('12 edges'),
     ]);
     expect(check({ openEdges: 12 }, { ...AS_ENEMY, kind: 'player' })).toEqual([]);
+  });
+
+  it('takes an open mesh as the laser takes its kind (CUTTING): an error, a warning or nothing', () => {
+    const asKind = (kind: ModelKind): CheckModelParams => ({ ...AS_ENEMY, kind });
+    const sound: Record<ModelKind, ModelInspection> = {
+      enemy: SOUND,
+      player: SOUND,
+      prop: CRATE,
+      weapon: CRATE,
+    };
+    // What an open mesh adds to a kind's problems, by how the laser takes it.
+    const added: Record<Cutting, AssetProblem['level'][]> = {
+      closed: ['error'],
+      open: ['warning'],
+      never: [],
+    };
+
+    for (const kind of Object.keys(CUTTING) as ModelKind[]) {
+      const closed = checkModel({ ...sound[kind], openEdges: 0 }, asKind(kind));
+      const opened = checkModel({ ...sound[kind], openEdges: 12 }, asKind(kind));
+      const more = opened.filter(
+        (problem) => !closed.some((was) => was.message === problem.message),
+      );
+
+      expect(more.map(({ level }) => level)).toEqual(added[CUTTING[kind]]);
+      expect(more.every(({ message }) => message.includes('12 edges'))).toBe(true);
+    }
+    expect(CUTTING).toEqual({ enemy: 'closed', weapon: 'open', player: 'never', prop: 'never' });
   });
 
   it('stops any model quantized with no way back: the game works on it in metres', () => {

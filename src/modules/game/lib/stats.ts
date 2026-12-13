@@ -6,8 +6,8 @@
  * `GameEvents.onStats`.
  */
 
+import type { LaserPort } from '@/modules/game/lib/cuttables';
 import type { CutPiece } from '@/modules/game/lib/fragments';
-import type { LaserPort } from '@/modules/game/lib/game';
 
 export const STATS = {
   /** Seconds of frames summed up. */

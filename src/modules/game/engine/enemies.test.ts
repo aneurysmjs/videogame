@@ -6,6 +6,7 @@ import { createWeapon } from '@/modules/game/engine/weapon';
 import { type AssetStore, createAssetStore } from '@/modules/game/infra/assetStore';
 import { shippedTestWeapon } from '@/modules/game/infra/testModel';
 import { carriedBy, type EnemyDefinition } from '@/modules/game/lib/content';
+import type { Pose } from '@/modules/game/lib/cuttables';
 import {
   chestOf,
   createEnemies,
@@ -15,7 +16,7 @@ import {
 } from '@/modules/game/lib/enemies';
 import { everyKind, TEST_CONTENT, TEST_TUNING, TEST_WIELDERS } from '@/modules/game/lib/fixtures';
 import type { Vec3 } from '@/modules/game/lib/level';
-import { add } from '@/modules/game/lib/vec3';
+import { add, UNTURNED } from '@/modules/game/lib/vec3';
 import { aimWeapon, muzzleOf } from '@/modules/game/lib/weapon';
 
 const SOLDIER = TEST_TUNING.enemies.enemyType1;
@@ -26,6 +27,11 @@ const [FIRST] = DEFINITIONS;
 const WEAPONS = TEST_CONTENT.weapons;
 /** Every type tuned as the soldier. */
 const TUNINGS: EnemyTunings = Object.fromEntries(DEFINITIONS.map(({ id }) => [id, SOLDIER]));
+
+/** Where an enemy stands, as the step gives it to be cut. */
+function standing(enemy: Enemy): Pose {
+  return { position: enemy.position, orientation: UNTURNED };
+}
 
 /** A box 1.6 tall, skinned to one bone, with a walk and a death: a stand-in for the .glb. */
 function boxModel() {
@@ -155,7 +161,7 @@ describe('createEnemyView', () => {
     draw(view, [enemy]);
 
     // Body, head and eye, and the weapon it carries.
-    const solid = view.solid(enemy);
+    const solid = view.solid(enemy.id, standing(enemy));
     expect(solid?.parts).toHaveLength(3 + WEAPON_PARTS);
     expect(solid?.bounds).toBeUndefined();
     expect(modelMeshes(scene)).toHaveLength(0);
@@ -212,7 +218,7 @@ describe('createEnemyView', () => {
       target: chestOf(player),
       hold,
     });
-    const solid = view.solid(enemy);
+    const solid = view.solid(enemy.id, standing(enemy));
 
     // Across the weapon at its support, wherever the cut falls on the robot holding it, however
     // small the pieces; in the frame cuts are made in, the enemy's.
@@ -256,7 +262,9 @@ describe('createEnemyView', () => {
     const enemy: Enemy = { ...oneEnemy(), mood: 'chase', windup: 0.1, lastSeen: player };
     // The model's material (a copy of it on the weapon drawn) is called as the file has it.
     const ofModel = () =>
-      view.solid(enemy)?.parts.filter(({ surface }) => surface.name === 'Rifle') ?? [];
+      view
+        .solid(enemy.id, standing(enemy))
+        ?.parts.filter(({ surface }) => surface.name === 'Rifle') ?? [];
     draw(view, [enemy], { player });
     expect(ofModel()).toHaveLength(0);
     await vi.waitFor(() => {
@@ -278,7 +286,7 @@ describe('createEnemyView', () => {
     );
 
     // Across it at its support: the model's material on both sides of the cut.
-    const solid = view.solid(enemy)!;
+    const solid = view.solid(enemy.id, standing(enemy))!;
     const toFrame = solid.root.matrixWorld.clone().invert();
     const point = vector(add(pose.pivot, pose.direction, design.support)).applyMatrix4(toFrame);
     const normal = vector(pose.direction).transformDirection(toFrame);
@@ -326,7 +334,7 @@ describe('createEnemyView', () => {
     expect(theirs.body).not.toBe(TEST_WIELDERS[second.id].design.body);
     expect(
       view
-        .solid(enemy)
+        .solid(enemy.id, standing(enemy))
         ?.parts.map(
           ({ surface }) => `#${(surface as THREE.MeshStandardMaterial).color.getHexString()}`,
         ),
@@ -437,7 +445,7 @@ describe('createEnemyView', () => {
       expect(modelMeshes(scene)).toHaveLength(1);
     });
 
-    const solid = view.solid(enemy);
+    const solid = view.solid(enemy.id, standing(enemy));
     expect(solid?.bounds?.containsPoint(new THREE.Vector3(2, 1, 3))).toBe(true);
     expect(solid?.bounds?.containsPoint(new THREE.Vector3(2, 1, 5))).toBe(false);
 
@@ -467,7 +475,7 @@ describe('createEnemyView', () => {
       expect(modelMeshes(scene)).toHaveLength(1);
     });
 
-    const solid = view.solid(enemy);
+    const solid = view.solid(enemy.id, standing(enemy));
     const sliced =
       solid && sliceSolid(solid, { point: { x: 0, y: 0.8, z: 0 }, normal: { x: 0, y: 1, z: 0 } });
 
@@ -526,12 +534,12 @@ describe('createEnemyView', () => {
       expect(modelMeshes(scene)).toHaveLength(1);
     });
 
-    expect(view.solid(soldier)?.bounds).toBeDefined();
+    expect(view.solid(soldier.id, standing(soldier))?.bounds).toBeDefined();
     // The model and the weapon in its hands; the robot (body, head and eye) and its own, with
     // no box to check first.
-    expect(view.solid(soldier)?.parts).toHaveLength(1 + WEAPON_PARTS);
-    expect(view.solid(runner)?.parts).toHaveLength(3 + WEAPON_PARTS);
-    expect(view.solid(runner)?.bounds).toBeUndefined();
+    expect(view.solid(soldier.id, standing(soldier))?.parts).toHaveLength(1 + WEAPON_PARTS);
+    expect(view.solid(runner.id, standing(runner))?.parts).toHaveLength(3 + WEAPON_PARTS);
+    expect(view.solid(runner.id, standing(runner))?.bounds).toBeUndefined();
     view.dispose();
   });
 
@@ -551,7 +559,7 @@ describe('createEnemyView', () => {
 
     draw(view, [{ ...enemy, type: 'enemyType2', lives: 1, age: 0 }]);
     expect(modelMeshes(scene)).toHaveLength(0);
-    expect(view.solid(enemy)?.parts).toHaveLength(3 + WEAPON_PARTS);
+    expect(view.solid(enemy.id, standing(enemy))?.parts).toHaveLength(3 + WEAPON_PARTS);
 
     draw(view, [{ ...enemy, lives: 2 }]);
     expect(modelMeshes(scene)).toHaveLength(1);

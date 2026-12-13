@@ -57,9 +57,12 @@ export interface Beam {
   blocked: boolean;
 }
 
-/** Something that can be cut: an enemy, or a piece left by an earlier cut. */
+/**
+ * Something that can be cut: which kind of thing it is (an enemy, a piece left by an earlier cut,
+ * whatever else a kind of cuttable is made for: `lib/cuttables.ts`), and which one of them.
+ */
 export interface CutTarget {
-  kind: 'enemy' | 'fragment';
+  kind: string;
   id: number;
 }
 
@@ -191,21 +194,34 @@ export interface SweepBeamsParams {
   to: Beam;
   level: Colliders;
   range?: number;
+  /**
+   * The furthest anything the beam may meet moved in the step: the beam is checked often enough
+   * for it too, so a thing quicker than it is thick never crosses a still beam unmet.
+   */
+  travel?: number;
 }
 
 /**
  * The beams to check for one step: `to`, and before it the places the beam passed through on its
- * way from `from`, close enough together that nothing `sweepStep` wide is skipped. Each is cast
- * against the level afresh.
+ * way from `from`, close enough together that nothing `sweepStep` wide is skipped, by the beam's
+ * swing or by what it meets moving (`travel`). They are evenly spread over the step: of `n`, the
+ * `k`th (from 1) is where the beam was `k / n` of the way through it. Each is cast against the
+ * level afresh.
  */
-export function sweepBeams({ from, to, level, range = LASER.range }: SweepBeamsParams): Beam[] {
+export function sweepBeams({
+  from,
+  to,
+  level,
+  range = LASER.range,
+  travel = 0,
+}: SweepBeamsParams): Beam[] {
   if (!from) {
     return [to];
   }
 
   const reach = Math.max(from.length, to.length);
   const swing = length(sub(beamEnd(to, reach), beamEnd(from, reach)));
-  const steps = Math.min(LASER.maxSweepSteps, Math.ceil(swing / LASER.sweepStep));
+  const steps = Math.min(LASER.maxSweepSteps, Math.ceil(Math.max(swing, travel) / LASER.sweepStep));
   const beams: Beam[] = [];
 
   for (let step = 1; step < steps; step++) {

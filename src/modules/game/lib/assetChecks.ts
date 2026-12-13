@@ -81,13 +81,44 @@ const UNWELDED_PROP = 2.5;
 /** A clip that loops carrying the body more than this (`ClipFacts.travel`) gets a note. */
 const TRAVELS = 0.25;
 
+/**
+ * How the laser takes a model: `closed`, it is cut and every cut must close, so an open mesh is
+ * an error; `open`, it is cut with what holds it and a cut through an open part is left open, a
+ * warning; `never`, nothing cuts it, and its mesh may be anything.
+ */
+export type Cutting = 'closed' | 'open' | 'never';
+
+/** How the laser takes each kind of model. Something new to cut (a missile) is `closed`. */
+export const CUTTING: Record<ModelKind, Cutting> = {
+  enemy: 'closed',
+  weapon: 'open',
+  player: 'never',
+  prop: 'never',
+};
+
+/** What an open mesh is for a model of `kind`, by `CUTTING`: nothing when it is closed. */
+function openMesh(model: ModelInspection, kind: ModelKind): AssetProblem | null {
+  const edges = `Its mesh is open (${model.openEdges} edges with no triangle on one side)`;
+
+  if (model.openEdges === 0 || CUTTING[kind] === 'never') {
+    return null;
+  }
+
+  return CUTTING[kind] === 'closed'
+    ? { level: 'error', message: `${edges}: the laser could not close a cut through it.` }
+    : {
+        level: 'warning',
+        message: `${edges}: the laser cuts it, and leaves a cut through there open.`,
+      };
+}
+
 function megabytes(bytes: number): string {
   return `${(bytes / MB).toFixed(2)} MB`;
 }
 
 /**
  * Everything wrong with a model of `kind`, most serious first. Errors: a compression the game
- * cannot decode, a skin that is not one tree, an enemy's mesh that is open (the laser cuts it),
+ * cannot decode, a skin that is not one tree, an open mesh the laser cuts (`CUTTING`),
  * vertices quantized with no way back, over its budget. Warnings: no arms to hold a weapon with, no walk or no idle,
  * never welded, a texture over the budget (shrinking resizes it), data nothing uses (shrinking
  * drops it). Notes: a looping clip that travels (the game keeps it on the spot).
@@ -95,8 +126,8 @@ function megabytes(bytes: number): string {
  * A prop is drawn still, at rest, as many times as blocks name it (`engine/props.ts`): it needs
  * no skin, arms or clips, and its mesh may be open (the laser does not cut props). A rig or a
  * clip in it is only a note: the game draws it as it stands. A weapon is checked as a prop, with
- * its own budgets, and an open mesh is a warning: the laser cuts it, and leaves a cut through an
- * open part open.
+ * its own budgets, and an open mesh is a warning (`CUTTING`): the laser cuts it, and leaves a
+ * cut through an open part open.
  */
 export function checkModel(
   model: ModelInspection,
@@ -128,12 +159,9 @@ export function checkModel(
     );
   }
 
-  if (kind === 'enemy') {
-    if (model.openEdges > 0) {
-      error(
-        `Its mesh is open (${model.openEdges} edges with no triangle on one side): the laser could not close a cut through it.`,
-      );
-    }
+  const open = openMesh(model, kind);
+  if (open) {
+    problems.push(open);
   }
   if (model.quantized) {
     error(
@@ -253,11 +281,9 @@ function stillProblems(
       message: `${megabytes(model.unusedBytes)} of data that nothing in it uses (shrinking drops it).`,
     });
   }
-  if (kind === 'weapon' && model.openEdges > 0) {
-    problems.push({
-      level: 'warning',
-      message: `Its mesh is open (${model.openEdges} edges with no triangle on one side): the laser cuts it, and leaves a cut through there open.`,
-    });
+  const open = openMesh(model, kind);
+  if (open) {
+    problems.push(open);
   }
   if (model.skinRoots.length > 0 || model.clips.length > 0) {
     problems.push({

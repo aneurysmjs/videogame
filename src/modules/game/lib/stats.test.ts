@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import type { LaserPort, SolidHit, SolidOf, SolidRay } from '@/modules/game/lib/cuttables';
 import type { CutPiece } from '@/modules/game/lib/fragments';
-import type { LaserPort, SolidHit, SolidOf, SolidRay } from '@/modules/game/lib/game';
 import type { Cut } from '@/modules/game/lib/laser';
 import {
   addRay,
@@ -114,8 +114,7 @@ describe('meterLaser', () => {
     const rays: number[] = [];
     const cuts: number[] = [];
     const port: LaserPort<string, CutPiece> = {
-      enemySolid: () => 'robot',
-      pieceSolid: () => null,
+      solid: (target) => (target.kind === 'enemy' ? 'robot' : null),
       meet: (ray) => {
         clock += 0.002;
         return ray.solids.length > 0 ? HIT : null;

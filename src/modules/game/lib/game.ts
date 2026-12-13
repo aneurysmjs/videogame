@@ -11,6 +11,15 @@ import {
 } from '@/modules/game/lib/content';
 import { applyControls, type ControlIntent, headingToward } from '@/modules/game/lib/controls';
 import {
+  type Cuttable,
+  type CuttableSolid,
+  type CutWorld,
+  type CutWorldBefore,
+  type LaserPort,
+  solidsOf,
+  sweepLaser,
+} from '@/modules/game/lib/cuttables';
+import {
   createDrones,
   DRONE,
   type Drone,
@@ -23,6 +32,7 @@ import {
   boltLifetime,
   createEnemies,
   createEnemyWorld,
+  ENEMY,
   type Enemy,
   type EnemyMode,
   enemyTargets,
@@ -38,36 +48,20 @@ import {
 } from '@/modules/game/lib/enemies';
 import { type EnemySoundTrack, stepEnemySounds } from '@/modules/game/lib/enemySounds';
 import {
-  addFragments,
-  bodiesAfterCut,
-  burnFragment,
   type CutPiece,
-  type CutSolid,
-  fadeOf,
-  lasting,
-  type Fragment,
-  type FragmentSpec,
   type Fragments,
-  FRAGMENTS,
   NO_FRAGMENTS,
-  removeFragment,
   stepFragments,
 } from '@/modules/game/lib/fragments';
 import {
-  type Beam,
-  type BeamContact,
   beamEnd,
   beamSwing,
   castBeam,
-  type Cut,
-  type CutTarget,
   LASER_OFF,
   type LaserControl,
   type LaserWeapon,
   type ShownBeam,
-  sweepBeams,
   switchLaser,
-  traceStroke,
 } from '@/modules/game/lib/laser';
 import type { Level, Vec3 } from '@/modules/game/lib/level';
 import {
@@ -103,7 +97,7 @@ import {
   type SoundCue,
 } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
-import { add, type Quat, rotate, ZERO } from '@/modules/game/lib/vec3';
+import { UNTURNED, ZERO } from '@/modules/game/lib/vec3';
 import { damage, FRESH_VITALS, isAlive, stepVitals, type Vitals } from '@/modules/game/lib/vitals';
 import type { Hold, WeaponTuning } from '@/modules/game/lib/weapon';
 
@@ -299,66 +293,50 @@ export interface GameInput {
   aim: AimRay;
 }
 
-/**
- * Something the laser can cut: which it is to the game, and the solid the engine has on screen
- * (`S`), which the step only hands back to the engine.
- */
-export interface SolidOf<S> {
-  target: CutTarget;
-  solid: S;
+/** The enemies and pieces as the step began: where each was. */
+export interface GameCutBefore extends CutWorldBefore {
+  enemies: readonly Enemy[];
 }
 
-/** Where a ray first meets a solid's surface, in the world. */
-export interface SolidHit<S> extends SolidOf<S> {
-  distance: number;
-  point: Vec3;
-}
-
-/** A ray to meet solids with: from `origin` along unit `direction`, from `near` to `far`. */
-export interface SolidRay<S> {
-  origin: Vec3;
-  direction: Vec3;
-  near: number;
-  far: number;
-  solids: readonly SolidOf<S>[];
+/** What the laser cuts in the game: the enemies and the pieces, now and as the step began. */
+export interface GameCutWorld extends CutWorld {
+  enemies: Enemy[];
+  before: GameCutBefore;
 }
 
 /**
- * A solid cut up: where its frame was and how it was turned, and the pieces in that frame (`P`:
- * what the physics needs of each, `CutPiece`, and whatever the engine draws it with).
+ * The enemies as a kind of thing the laser cuts: those up, each where the step has it and where
+ * it was as the step began (one that has just come back did not walk there), turning as it is
+ * drawn. Any cut downs it at once (`sliceEnemies`), whatever it took off.
  */
-export interface Sliced<P extends CutPiece> {
-  position: Vec3;
-  orientation: Quat;
-  /**
-   * Every lump the cut left: in front of the plane, on both sides, then behind it. Two at least,
-   * and the crumbs among them (`CutPiece.crumb`), which burn away.
-   */
-  pieces: P[];
-}
+export const ENEMY_CUTTABLE: Cuttable<GameCutWorld> = {
+  kind: 'enemy',
+  things({ enemies, before }, dt) {
+    return enemies
+      .filter((enemy) => enemy.downFor === null)
+      .map((enemy) => {
+        const was = before.enemies.find((candidate) => candidate.id === enemy.id);
+        const from = was && was.downFor === null ? was.position : enemy.position;
+        const velocity: Vec3 = {
+          x: (enemy.position.x - from.x) / dt,
+          y: (enemy.position.y - from.y) / dt,
+          z: (enemy.position.z - from.z) / dt,
+        };
 
-/**
- * The laser's work on meshes, which only the engine can do: what there is to cut, where a ray
- * meets it (the meshes, not their boxes), the cut itself, and drawing the pieces it leaves.
- * Everything else about the laser is the step's.
- */
-export interface LaserPort<S, P extends CutPiece> {
-  /** An enemy as something to cut, put where the step has it; `null` if it is not drawn yet. */
-  enemySolid(enemy: Enemy): S | null;
-  /** A piece as something to cut again, put where its body is; `null` if there is none. */
-  pieceSolid(body: Fragment): S | null;
-  /** Where `ray` first meets the surface of one of its solids, or `null`. */
-  meet(ray: SolidRay<S>): SolidHit<S> | null;
-  /** `hit` as the weapon follows it: in the solid's own frame (`BeamContact`). */
-  contact(hit: SolidHit<S>, direction: Vec3): BeamContact;
-  /**
-   * `solid` cut along `cut`'s plane, as far as the beam went (`facesCut`), or `null` when that is
-   * a graze. The solid is left as it was.
-   */
-  slice(solid: S, cut: Cut): Sliced<P> | null;
-  /** Start drawing piece `id` as its body `at` is. What it is drawn with is the engine's from here on. */
-  addPiece(id: number, piece: P, at: FragmentSpec): void;
-}
+        return {
+          id: enemy.id,
+          now: { position: enemy.position, orientation: UNTURNED },
+          was: { position: from, orientation: UNTURNED },
+          motion: { velocity, spin: ZERO, cuts: [] },
+          reach: ENEMY.height,
+        };
+      });
+  },
+  cut: (world, id) => ({ ...world, enemies: sliceEnemies(world.enemies, [id]).enemies }),
+};
+
+/** Everything the laser cuts in the game, besides the pieces (always cut). */
+const GAME_CUTTABLES: readonly Cuttable<GameCutWorld>[] = [ENEMY_CUTTABLE];
 
 /** What the step asks of the engine while it runs. */
 export interface GamePorts<S, P extends CutPiece> {
@@ -433,37 +411,9 @@ function aimShot({ aim, level, feet, hold, targets }: AimShotParams): Shot {
   return { origin: muzzleFor(feet, target, hold), target };
 }
 
-/** Everything the laser can cut, each put where it is as of this step. */
-function cuttable<S, P extends CutPiece>(
-  port: LaserPort<S, P>,
-  enemies: readonly Enemy[],
-  fragments: Fragments,
-): SolidOf<S>[] {
-  const solids: SolidOf<S>[] = [];
-
-  for (const enemy of enemies) {
-    const solid = enemy.downFor === null ? port.enemySolid(enemy) : null;
-
-    if (solid) {
-      solids.push({ target: { kind: 'enemy', id: enemy.id }, solid });
-    }
-  }
-
-  for (const body of fragments.bodies) {
-    // A piece on its way out is no longer in the way.
-    const solid = fadeOf(body) === 1 ? port.pieceSolid(body) : null;
-
-    if (solid) {
-      solids.push({ target: { kind: 'fragment', id: body.id }, solid });
-    }
-  }
-
-  return solids;
-}
-
 export interface AimLaserParams<S, P extends CutPiece> extends Omit<AimShotParams, 'targets'> {
   port: LaserPort<S, P>;
-  solids: readonly SolidOf<S>[];
+  solids: readonly CuttableSolid<S>[];
 }
 
 /**
@@ -494,167 +444,6 @@ function aimLaser<S, P extends CutPiece>({
   const target = surface?.point ?? beyond;
 
   return { origin: muzzleFor(feet, target, hold), target };
-}
-
-export interface MeetBeamParams<S, P extends CutPiece> {
-  port: LaserPort<S, P>;
-  beam: Beam;
-  solids: readonly SolidOf<S>[];
-  /** How far behind the muzzle the ray starts: the weapon's length, inside the character. */
-  back: number;
-}
-
-/**
- * Where a beam first meets something to cut. The ray starts behind the muzzle, inside the
- * character, so an enemy standing right against the muzzle is met from outside, not from
- * within. The distance given back is from the beam's own origin.
- */
-function meetBeam<S, P extends CutPiece>({
-  port,
-  beam,
-  solids,
-  back,
-}: MeetBeamParams<S, P>): SolidHit<S> | null {
-  const hit = port.meet({
-    origin: beamEnd(beam, -back),
-    direction: beam.direction,
-    near: 0,
-    far: beam.length + back,
-    solids,
-  });
-
-  return hit && { ...hit, distance: Math.max(0, hit.distance - back) };
-}
-
-/** What the laser can be cutting, as the step has it so far. */
-export interface CutScene {
-  enemies: readonly Enemy[];
-  /** The enemies as the step began, to tell how far one walked in it. */
-  before: readonly Enemy[];
-  fragments: Fragments;
-}
-
-/** How fast the solid being cut is going, and the cuts it already carries. */
-function motionOf(
-  target: CutTarget,
-  { enemies, before, fragments }: CutScene,
-  dt: number,
-): Pick<CutSolid, 'velocity' | 'spin' | 'cuts'> | null {
-  if (target.kind === 'fragment') {
-    const body = fragments.bodies.find((candidate) => candidate.id === target.id);
-
-    return body ? { velocity: body.velocity, spin: body.spin, cuts: body.shape.cuts } : null;
-  }
-
-  const enemy = enemies.find((candidate) => candidate.id === target.id);
-  const was = before.find((candidate) => candidate.id === target.id);
-
-  if (!enemy) {
-    return null;
-  }
-
-  // What it walked this step. One that has just come back did not walk there.
-  const from = was && was.downFor === null ? was.position : enemy.position;
-  const velocity: Vec3 = {
-    x: (enemy.position.x - from.x) / dt,
-    y: (enemy.position.y - from.y) / dt,
-    z: (enemy.position.z - from.z) / dt,
-  };
-  return { velocity, spin: ZERO, cuts: [] };
-}
-
-/** A cut made: where, and the id of the enemy it cut down, if it was one. */
-export interface CutMade {
-  at: Vec3;
-  enemy: number | null;
-}
-
-export interface MakeCutParams<S, P extends CutPiece> {
-  port: LaserPort<S, P>;
-  cut: Cut;
-  /** What the beam can meet so far this step. */
-  solids: readonly SolidOf<S>[];
-  scene: CutScene;
-  dt: number;
-}
-
-/** The pieces after a cut, what the rest of the step's beam can meet, and the cut, if made. */
-export interface CutResult<S> {
-  fragments: Fragments;
-  solids: readonly SolidOf<S>[];
-  made: CutMade | null;
-}
-
-/**
- * Make a cut: slice the solid's meshes along the plane, and put a body under each piece. The
- * solids come back up to date, so the rest of the step's beams meet the pieces, not what they
- * were cut from. `made` says where the cut was made and the id of the enemy cut down, if it was
- * one; `null` when nothing was cut.
- */
-function makeCut<S, P extends CutPiece>({
-  port,
-  cut,
-  solids,
-  scene,
-  dt,
-}: MakeCutParams<S, P>): CutResult<S> {
-  let { fragments } = scene;
-  const index = solids.findIndex(
-    ({ target }) => target.kind === cut.target.kind && target.id === cut.target.id,
-  );
-  const motion = motionOf(cut.target, scene, dt);
-
-  if (index === -1 || !motion) {
-    return { fragments, solids, made: null };
-  }
-
-  const others = solids.filter((_, each) => each !== index);
-  const sliced = port.slice(solids[index].solid, cut);
-
-  if (!sliced) {
-    // Nothing to cut off. Scrap this small burns away, or it would shield what is behind it.
-    const scrap =
-      cut.target.kind === 'fragment' && fragments.bodies.find((body) => body.id === cut.target.id);
-
-    if (scrap && scrap.shape.volume < FRAGMENTS.scrapVolume) {
-      return { fragments: burnFragment(fragments, scrap.id), solids: others, made: null };
-    }
-
-    return { fragments, solids, made: null };
-  }
-
-  const specs = bodiesAfterCut(
-    { position: sliced.position, orientation: sliced.orientation, ...motion },
-    cut,
-    sliced.pieces,
-  );
-
-  if (cut.target.kind === 'fragment') {
-    fragments = removeFragment(fragments, cut.target.id);
-  }
-
-  const added = addFragments(fragments, specs);
-  fragments = added.state;
-
-  added.ids.forEach((id, piece) => {
-    port.addPiece(id, sliced.pieces[piece], specs[piece]);
-    const body = fragments.bodies.find((candidate) => candidate.id === id);
-    // A piece already going (a crumb, or one past the limit) is cut no more.
-    const solid = body && lasting(body) && port.pieceSolid(body);
-
-    if (solid) {
-      others.push({ target: { kind: 'fragment', id }, solid });
-    }
-  });
-
-  return {
-    fragments,
-    solids: others,
-    made: {
-      at: add(sliced.position, rotate(sliced.orientation, cut.point)),
-      enemy: cut.target.kind === 'enemy' ? cut.target.id : null,
-    },
-  };
 }
 
 export interface StepGameParams<S, P extends CutPiece> {
@@ -830,8 +619,9 @@ export function stepGame<S, P extends CutPiece>(
 
   // 8. The laser: on or off, where its beam goes, and what the beam cuts through this step.
   const switched = switchLaser(laser, input.laser, alive);
-  let solids: readonly SolidOf<S>[] =
-    switched.firing || laser.stroke ? cuttable(port, enemies, fragments) : [];
+  const scene: GameCutWorld = { enemies, fragments, before };
+  const solids =
+    switched.firing || laser.stroke ? solidsOf(scene, { kinds: GAME_CUTTABLES, port, dt }) : [];
   const lasered = switched.firing
     ? aimLaser({ aim: input.aim, level, feet: player.position, hold: hers.hold, port, solids })
     : null;
@@ -839,41 +629,23 @@ export function stepGame<S, P extends CutPiece>(
   if (lasered && beam) {
     aim = lasered.target;
   }
-  // A beam that swung is followed through the places in between; one that is off (or points
-  // nowhere) lets go of whatever it was cutting into.
-  const passes: (Beam | null)[] = beam ? sweepBeams({ from: laser.beam, to: beam, level }) : [null];
-  const cutDown: number[] = [];
-  let stroke = laser.stroke;
-  let landed: SolidHit<S> | null = null;
-
-  for (const pass of passes) {
-    landed = pass && meetBeam({ port, beam: pass, solids, back: hers.hold.length });
-    const traced = traceStroke(
-      stroke,
-      pass && landed && port.contact(landed, pass.direction),
-      dt / passes.length,
-    );
-    stroke = traced.stroke;
-
-    if (traced.cut) {
-      const cutting = makeCut({
-        port,
-        cut: traced.cut,
-        solids,
-        scene: { enemies, before: before.enemies, fragments },
-        dt,
-      });
-      fragments = cutting.fragments;
-      solids = cutting.solids;
-      const { made } = cutting;
-
-      if (made) {
-        heard(hear('laserCut', made.at, ears));
-        if (made.enemy !== null) {
-          cutDown.push(made.enemy);
-        }
-      }
-    }
+  // The beam is followed across what it meets, through the places in between where it swung or
+  // what it meets moved, and each cut is made at once; one that is off (or points nowhere) lets
+  // go of whatever it was cutting into.
+  const swept = sweepLaser(scene, {
+    port,
+    kinds: GAME_CUTTABLES,
+    solids,
+    beam,
+    from: laser.beam,
+    stroke: laser.stroke,
+    level,
+    back: hers.hold.length,
+    dt,
+  });
+  fragments = swept.world.fragments;
+  for (const made of swept.cuts) {
+    heard(hear('laserCut', made.at, ears));
   }
 
   // The laser is heard coming on and going off, and hums in between: higher and louder the
@@ -889,21 +661,22 @@ export function stepGame<S, P extends CutPiece>(
     tone: beam && hum(beamSwing(laser.beam, beam, dt)),
   });
 
-  laser = { ...switched.weapon, beam, stroke };
+  laser = { ...switched.weapon, beam, stroke: swept.stroke };
   const shownBeam: ShownBeam | null = beam && {
     origin: beam.origin,
-    end: beamEnd(beam, landed?.distance),
-    striking: landed !== null || beam.blocked,
+    end: beamEnd(beam, swept.landed ?? beam.length),
+    striking: swept.landed !== null || beam.blocked,
   };
 
-  const cutUp = sliceEnemies(enemies, cutDown);
-  for (const enemy of newlyDown(enemies, cutUp.enemies)) {
+  // An enemy cut is down at once (`ENEMY_CUTTABLE`): it cries out like one shot down.
+  const cutDown = newlyDown(enemies, swept.world.enemies);
+  for (const enemy of cutDown) {
     heard(hear('enemyDown', enemy.position, ears));
     noises.push({ kind: 'cry', at: enemy.position });
   }
-  enemies = cutUp.enemies;
-  if (cutUp.downed > 0) {
-    enemiesDown += cutUp.downed;
+  enemies = swept.world.enemies;
+  if (cutDown.length > 0) {
+    enemiesDown += cutDown.length;
     happened.push({ kind: 'enemiesDown', total: enemiesDown });
   }
 
