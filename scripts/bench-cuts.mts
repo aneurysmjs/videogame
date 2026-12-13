@@ -6,9 +6,9 @@
 // It cuts enemy-type-1's body, posed as the game poses one, at random but seeded places, and
 // times a cut and each of its stages, cuts in a row, rays and posing, and the split alone on
 // spheres from 2,400 to 160,000 triangles. Then what cuts leave: separate lumps and open pieces
-// in every shipped character, the test shapes cut again and again and the three the slicer gets
-// wrong (src/modules/game/engine/testShapes.ts), and open edges in every weapon's model cut
-// across. The work is src/modules/game/engine/cutBench.ts, which the workbench's Cuts tab runs in
+// in every shipped character, the test shapes cut again and again, and the stem and the sphere
+// with a gap made for two of the slicer's old faults (src/modules/game/engine/testShapes.ts), and
+// open edges in every weapon's model cut across. The work is src/modules/game/engine/cutBench.ts, which the workbench's Cuts tab runs in
 // a browser too, to time a phone on the same cuts.
 //
 // It writes nothing. The timings are this machine's and move a little from run to run; every
@@ -21,7 +21,7 @@ import { parseArgs } from 'node:util';
 import { getHeapStatistics } from 'node:v8';
 import { createServer } from 'vite';
 import type * as Bench from '../src/modules/game/engine/cutBench.ts';
-import { GLB } from '../src/modules/game/infra/assetFacts.ts';
+import { untexturedModel } from '../src/modules/game/infra/assetFacts.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CHARACTERS = join(ROOT, 'src/modules/game/assets/characters');
@@ -32,19 +32,6 @@ const CROSS_CUTS = 3;
 function fail(message: string): never {
   console.error(message);
   process.exit(1);
-}
-
-/**
- * A model's bytes with its textures taken out: Node has nothing to decode an image with, and a
- * cut never looks at one.
- */
-async function untextured(path: string): Promise<ArrayBuffer> {
-  const document = await GLB.read(path);
-  for (const texture of document.getRoot().listTextures()) {
-    texture.dispose();
-  }
-
-  return (await GLB.writeBinary(document)).slice().buffer;
 }
 
 const { values } = parseArgs({ options: { seed: { type: 'string' } } });
@@ -75,7 +62,7 @@ try {
     fail(`No ${timedBody}/model.glb in ${CHARACTERS}: nothing to time the cuts on.`);
   }
   const bodyOf = async (name: string) =>
-    bench.loadBenchBody(await untextured(join(CHARACTERS, name, 'model.glb')), name);
+    bench.loadBenchBody(await untexturedModel(join(CHARACTERS, name, 'model.glb')), name);
   const allocated = () => getHeapStatistics().total_allocated_bytes;
 
   const timed = await bench.runCutBench({ body: await bodyOf(timedBody), seed, allocated });
@@ -105,7 +92,7 @@ try {
 
   console.log('\nWeapons cut across (F3):');
   for (const file of weapons) {
-    const geometry = await bench.loadBenchGeometry(await untextured(join(WEAPONS, file)));
+    const geometry = await bench.loadBenchGeometry(await untexturedModel(join(WEAPONS, file)));
     const cuts = bench.crossCuts({ name: file, geometry, cuts: CROSS_CUTS });
     console.log(`  ${bench.crossCutLines(cuts).join('\n  ')}`);
   }

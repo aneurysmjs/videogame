@@ -347,7 +347,7 @@ src/modules/game/
     meshChecks.ts  # what a mesh is, measured: openingOf, areaOf, lumpsOf, openEdgesOf,
                    #   zeroAreaTriangles, triangleCount (for the bench and the slicer's tests)
     testShapes.ts  # the slicer's test shapes: TEST_SOLIDS, legs (an arch), stemWithCap (F2),
-                   #   sphereWithGap (F3)
+                   #   sphereWithGap (F3), prismOn a STAR or a FOLD (F4)
     cutBench.ts    # the cut bench (`pnpm bench:cuts`): runCutBench, runShapeChecks, crossCuts,
                    #   cutAgainAndAgain, loadBenchBody, and their lines; seeded (randomPlane)
     cutBenchPage.ts # benchInPage: the bench on the soldier from the page's store (the Cuts tab)
@@ -815,15 +815,38 @@ plugin for the dev server only (see Editor).
     material.
   - **The slicer** (`engine/geometrySlicer.ts`): `sliceGeometry(geometry, plane)` splits every
     triangle the plane crosses, keeps every attribute (normals and UVs interpolated along the
-    cut), the winding and the material slots, and closes both pieces with a triangulated face
-    (outlines with holes, through three's earcut) in a slot of its own. It never changes the
-    geometry it is given, and it knows nothing about the game: it works on any closed mesh.
-    New vertices on an edge are always computed from the vertex in front to the one behind, so
-    the two triangles sharing the edge agree exactly and the outline closes. It works on typed
-    arrays kept from one cut to the next (a cut runs to its end before another starts): nothing
-    is made a vertex, a triangle or a point of the outline, a source vertex's attributes are
-    copied once as the piece is built, and the arithmetic is the one it always did, in the same
-    order, so what it gives has not changed by a bit (the snapshots).
+    cut), the winding and the material slots, and closes both pieces with a face in a slot of
+    its own. It never changes the geometry it is given, and it knows nothing about the game: it
+    works on any closed mesh, and closes every cut of one (phase 2 of its plan). New vertices on
+    an edge are always computed from the vertex in front to the one behind, so the two
+    triangles sharing the edge agree exactly.
+    - **The outline is what the front piece leaves open on the plane.** A crossed triangle's
+      segment runs the way its front part winds, from where it leaves the front to where it
+      comes back (no arithmetic: a triangle with no area is no different, F9), and an edge of a
+      front triangle lying on the plane is a segment too, the way it runs. An edge two such
+      triangles share comes both ways and cancels, so a face lying in the plane (F2) leaves
+      only where the piece is open. The back piece's face is the same the other way round, its
+      corners copied from the source where it keeps no vertex (`unkept`).
+    - **The walk** joins the segments by position (the weld, `tolerance`: 1e-5 of the radius),
+      from the ends of broken runs first, then round loops, cutting a loop off where a point
+      comes round again. A gap in the mesh breaks an outline into chains: `mendChains` joins
+      ends to starts, nearest first, and closes a ring only when its jumps add up to at most
+      `MEND` (an eighth) of the way round (F3). What cannot be mended is left open, and counted;
+      past `MOST_CHAINS` (128) chains nothing is guessed at.
+    - **Each face is checked** (`closeCut`). An outer outline and its holes (each hole goes to
+      the smallest outer round it) are filled by earcut, its slivers turned away (`unsliver`: a
+      triangle thinner than the weld across its longest side turns that edge with the triangle
+      beyond it, when both still turn the right way and the thinner of the two gets fatter).
+      Its triangles must cover the area the outlines hold (`ROUGH`); when they do not (an
+      outline that crosses itself, F4), each outline is filled by a fan from a corner
+      (`apexOf`: one whose fan leaves no point out), each triangle as it turns, so that
+      together they hold what the outline does. A hole with no outer round it is filled alone,
+      facing as it runs. A triangle with no area is left out (F5).
+    - **What closing took is returned** (`Sliced.closing`, a `Closing`: outlines, `mended`,
+      `fanned`, `open`), for the bench and the tests; the game does not read it.
+    - It works on typed arrays kept from one cut to the next (a cut runs to its end before
+      another starts): nothing is made a vertex, a triangle or a point of the outline, and a
+      source vertex's attributes are copied once as the piece is built.
   - **What can be cut is a `Sliceable`** (`engine/fragments.ts`): closed meshes hanging from one
     root, whose place and turn are the frame the cut is made in. `EnemyView.solid(enemy)` and
     `FragmentView.solid(body)` both give one, each first putting the root exactly where the
@@ -877,13 +900,17 @@ plugin for the dev server only (see Editor).
   - **What it costs is measured, and its faults are pinned** (phase 0 of the slicer's plan).
     `pnpm bench:cuts` and the workbench's Cuts tab run one bench (`engine/cutBench.ts`) on the
     same seeded cuts, so a phone is timed on the computer's very work. Phase 1 made the same
-    cuts cheaper, leaving every one as it was: on an M1 Pro, the soldier (10,000 triangles) is
-    cut in about 2.5 ms with 0.3 MB of heap, and a ray meets it in 0.1 ms (11.5 ms, 21.8 MB and
-    0.6 ms before). The slicer's tests cut each test shape 100 times (closed, volume kept), record what it
-    gives on a few shapes (`__snapshots__/`: a change to the slicer shows there, on purpose or
-    not), and hold today's known faults as expected failures (`it.fails`): a face lying in the
-    plane (F2), a gap in the mesh (F3), separate lumps kept as one piece (F1), and the box's
-    81st cut, which leaves its pieces open. **Fixing one turns its test red**: make it an `it`.
+    cuts cheaper: on an M1 Pro, the soldier (10,000 triangles) is cut in about 2.5 ms with
+    0.4 MB of heap, and a ray meets it in 0.1 ms (11.5 ms, 21.8 MB and 0.6 ms before). Phase 2
+    made every cut close, at the same cost. The slicer's tests cut each test shape 1,000 times
+    with either normal (`cutAgainAndAgain`: every piece closed, the volume kept, under one
+    triangle in 200 with no area), and close a face in the plane (F2), a cut through a gap
+    (F3), a star and a fold whose outlines cross themselves (F4, `prismOn`) and a face along
+    straight runs (F5); the bench's tests cut every weapon's model across, leaving no more
+    open edges than it came with. They record what it gives on a few shapes (`__snapshots__/`:
+    a change to the slicer shows there, on purpose or not), and hold a known fault as an
+    expected failure (`it.fails`): separate lumps kept as one piece (F1, phase 3). **Fixing it
+    turns its test red**: make it an `it`.
 - **Player health** (`lib/vitals.ts`): bolts (`stepFlight` with the player as the only target)
   take the `damage` of the weapon that fired them; health comes back after `regenDelay` without a hit. At 0 the player is
   down: input is ignored except looking around, enemies forget them, and after

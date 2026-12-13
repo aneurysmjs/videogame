@@ -56,6 +56,19 @@ export function assetKind(path: string): AssetKind | null {
 /** Reads and writes .glb files, with every extension gltf-transform knows. */
 export const GLB = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 
+/**
+ * A model's bytes with its textures taken out, for three's GLTFLoader in Node, which has nothing
+ * to decode an image with: what the cut bench and its tests load, a cut never looking at one.
+ */
+export async function untexturedModel(path: string): Promise<ArrayBuffer> {
+  const document = await GLB.read(path);
+  for (const texture of document.getRoot().listTextures()) {
+    texture.dispose();
+  }
+
+  return (await GLB.writeBinary(document)).slice().buffer;
+}
+
 /** glTF's code for 32-bit floats. */
 const FLOAT = 5126;
 

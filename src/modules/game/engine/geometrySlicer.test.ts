@@ -1,8 +1,17 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { cutAgainAndAgain, cutGap, cutStem } from '@/modules/game/engine/cutBench';
+import { cutAgainAndAgain, cutGap, cutStem, GAP_CUTS } from '@/modules/game/engine/cutBench';
 import { measureGeometry, sliceGeometry } from '@/modules/game/engine/geometrySlicer';
-import { legs, stemWithCap, TEST_SOLIDS } from '@/modules/game/engine/testShapes';
+import { openEdgesOf } from '@/modules/game/engine/meshChecks';
+import {
+  FOLD,
+  legs,
+  prismOn,
+  sphereWithGap,
+  STAR,
+  stemWithCap,
+  TEST_SOLIDS,
+} from '@/modules/game/engine/testShapes';
 
 const plane = (normal: [number, number, number], through: [number, number, number]) =>
   new THREE.Plane().setFromNormalAndCoplanarPoint(
@@ -255,9 +264,18 @@ describe('sliceGeometry', () => {
 
   it('gives back the geometry itself when the plane misses it', () => {
     const box = new THREE.BoxGeometry(1, 1, 1);
+    const closing = { outlines: 0, mended: 0, fanned: 0, open: 0 };
 
-    expect(sliceGeometry(box, plane([0, 1, 0], [0, 2, 0]))).toEqual({ front: null, back: box });
-    expect(sliceGeometry(box, plane([0, 1, 0], [0, -2, 0]))).toEqual({ front: box, back: null });
+    expect(sliceGeometry(box, plane([0, 1, 0], [0, 2, 0]))).toEqual({
+      front: null,
+      back: box,
+      closing,
+    });
+    expect(sliceGeometry(box, plane([0, 1, 0], [0, -2, 0]))).toEqual({
+      front: box,
+      back: null,
+      closing,
+    });
     // Flat against a side is not a cut either.
     expect(sliceGeometry(box, plane([0, 1, 0], [0, 0.5, 0])).front).toBeNull();
     expect(sliceGeometry(box, plane([0, 1, 0], [0, -0.5, 0])).back).toBeNull();
@@ -289,42 +307,43 @@ describe('measureGeometry', () => {
 });
 
 describe('sliceGeometry, cut again and again', () => {
-  /** Each cut is of one of the pieces so far, picked and placed at random: the same every run. */
-  const cutUp = (make: () => THREE.BufferGeometry) =>
-    cutAgainAndAgain({ geometry: make(), cuts: 100, seed: 1 });
-
-  it.each(TEST_SOLIDS.filter(({ name }) => name !== 'box').map((solid) => [solid.name, solid]))(
-    'leaves every piece of a %s closed, and all its volume, over 100 seeded cuts',
-    (_name, { make }) => {
-      const run = cutUp(make);
-
-      expect(run.cuts).toBe(100);
-      expect(run.pieces).toBe(101);
-      expect(run.open).toBe(0);
-      expect(run.volumeKept).toBeCloseTo(1, 5);
-    },
+  const runs = TEST_SOLIDS.flatMap(({ name, make }) =>
+    [false, true].map((turned) => ({
+      name,
+      make,
+      turned,
+      how: turned ? 'turned round' : 'as drawn',
+    })),
   );
 
-  it('keeps all the volume of a box over 100 seeded cuts', () => {
-    expect(cutUp(TEST_SOLIDS[0].make).volumeKept).toBeCloseTo(1, 5);
-  });
-
   /**
-   * The 81st cut of the box's run meets a piece cut so often that its outline has points 9 to
-   * 32 µm apart, further than the weld joins (6 µm there): the walk round it breaks, as at a gap
-   * (F3), and both pieces lose 0.106 of the new face. Put right with F3, in phase 2.
+   * Each cut is of one of the pieces so far, picked and placed at random: the same every run. Then
+   * the same again with every plane turned round, which swaps the pieces' sides.
    */
-  it.fails('leaves every piece of a box closed over 100 seeded cuts (F3, after many cuts)', () => {
-    expect(cutUp(TEST_SOLIDS[0].make).open).toBe(0);
-  });
+  it.each(runs)(
+    'leaves every piece of a $name closed over 1,000 seeded cuts, the planes $how',
+    ({ make, turned }) => {
+      const run = cutAgainAndAgain({ geometry: make(), cuts: 1000, seed: 1, turned });
+
+      expect(run.cuts).toBe(1000);
+      expect(run.pieces).toBe(1001);
+      expect(run.open).toBe(0);
+      expect(run.closing.open).toBe(0);
+      expect(run.volumeKept).toBeCloseTo(1, 5);
+      // F5: triangles with no area no longer pile up (6% of them, before phase 2).
+      expect(run.zeroArea).toBeLessThan(run.triangles / 200);
+    },
+  );
 });
 
 /**
- * What the slicer gets wrong today, as the slicer's review found it (F2, F3): written as
- * expected failures, so each passes while the slicer still does it, and fails the day it is
- * put right (phase 2), to be turned into an ordinary test then.
+ * What the slicer got wrong before phase 2 of its plan, as its review found it (F2 to F5), and
+ * the cases it always got right beside them.
  */
-describe('sliceGeometry, where it goes wrong today', () => {
+describe('sliceGeometry, faces in the plane, gaps and folds', () => {
+  const areaOf = ([a, b, c]: THREE.Vector3[]) =>
+    b.clone().sub(a).cross(c.clone().sub(a)).length() / 2;
+
   it('closes a stem whose cap is cut off along its underside, the plane facing down', () => {
     const stem = cutStem('down');
 
@@ -333,11 +352,12 @@ describe('sliceGeometry, where it goes wrong today', () => {
     expect(stem.openEdges).toBe(0);
   });
 
-  it.fails('closes it the same with the plane facing up (F2: the face in the plane)', () => {
+  it('closes it the same with the plane facing up (F2: the face in the plane)', () => {
     const stem = cutStem('up');
 
     expect(stem.cutFace).toBeCloseTo(0.25);
     expect(stem.opening).toBeLessThan(1e-6);
+    expect(stem.openEdges).toBe(0);
   });
 
   it('closes a cut clear of a gap in the mesh: only the gap is left open', () => {
@@ -351,13 +371,65 @@ describe('sliceGeometry, where it goes wrong today', () => {
     }
   });
 
-  it.fails('closes a cut through a gap in the mesh (F3: one gap loses the whole face)', () => {
+  it('closes a cut through a gap in the mesh, across the gap (F3)', () => {
     const { gap, sides } = cutGap('through the gap');
 
     for (const side of sides) {
       expect(side.cutFace).toBeGreaterThan(1);
       expect(side.opening).toBeLessThan(gap + 1e-6);
     }
+    // The outline the gap broke is mended: its ends were near.
+    const { closing } = sliceGeometry(
+      sphereWithGap(GAP_CUTS.through).geometry,
+      plane([0, 1, 0], [0, GAP_CUTS.through, 0]),
+    );
+    expect(closing).toEqual({ outlines: 1, mended: 1, fanned: 0, open: 0 });
+  });
+
+  it.each([
+    ['a star, whose outline crosses itself five times', STAR],
+    ['a fold, whose outline crosses itself once', FOLD],
+  ] as const)('closes %s, either way the plane faces (F4)', (_name, floor) => {
+    const prism = prismOn(floor);
+    const whole = measureGeometry(prism).volume;
+
+    for (const normal of [1, -1]) {
+      const { front, back, closing } = sliceGeometry(prism, plane([0, normal, 0], [0, 0.4, 0]));
+
+      expectSolid(front);
+      expectSolid(back);
+      // It stands 1 tall: 0.4 of it is below the cut.
+      expect(measureGeometry(normal > 0 ? back : front).volume).toBeCloseTo(0.4 * whole, 5);
+      expect(measureGeometry(normal > 0 ? front : back).volume).toBeCloseTo(0.6 * whole, 5);
+      expect(closing).toMatchObject({ outlines: 1, mended: 0, open: 0 });
+    }
+  });
+
+  it('fills a fold by a fan, as it is wound: its small loop takes back its own area (F4)', () => {
+    // Three's triangulation covers both loops alike, more than the outline holds.
+    for (const normal of [1, -1]) {
+      const { closing } = sliceGeometry(prismOn(FOLD), plane([0, normal, 0], [0, 0.4, 0]));
+
+      expect(closing.fanned).toBe(1);
+    }
+  });
+
+  it('fills a cut face with no triangle of no area, and every point of its outline (F5)', () => {
+    // At a slant through a box of 8 segments a side, the outline crosses each side's grid in a
+    // line: long straight runs, where three's triangulation left triangles with no area (12 of
+    // 67 here before phase 2) and points out (9 edges of the piece unpaired).
+    const box = new THREE.BoxGeometry(1, 1, 1, 8, 8, 8);
+    const { back } = sliceGeometry(box, plane([0.5, 1, 0.3], [0, 0.05, 0]), {
+      capMaterialIndex: 9,
+    });
+    const face = inSlot(back as THREE.BufferGeometry, 9);
+
+    // 72 points: 70 triangles.
+    expect(face).toHaveLength(70);
+    for (const triangle of face) {
+      expect(areaOf(triangle)).toBeGreaterThan(1e-6);
+    }
+    expect(openEdgesOf(back as THREE.BufferGeometry)).toBe(0);
   });
 });
 
@@ -396,8 +468,9 @@ const RECORDED: readonly [string, () => THREE.BufferGeometry][] = [
 
 describe('sliceGeometry, as it cuts today', () => {
   /**
-   * The record phase 1 of the slicer's plan is held to: a faster slicer must give these pieces
-   * vertex for vertex. Change the record (`vitest -u`) only for a change meant to change them.
+   * The record phase 1 of the slicer's plan was held to (a faster slicer gave these pieces vertex
+   * for vertex), changed on purpose by phase 2: its cut faces' triangles, and the order of their
+   * points. Change the record (`vitest -u`) only for a change meant to change them.
    */
   it.each(RECORDED)('cuts a %s as recorded, vertex for vertex', (_name, make) => {
     const solid = make();

@@ -10,7 +10,7 @@ import {
   sliceSolid,
   type StageTimer,
 } from '@/modules/game/engine/fragments';
-import { measureGeometry, sliceGeometry } from '@/modules/game/engine/geometrySlicer';
+import { type Closing, measureGeometry, sliceGeometry } from '@/modules/game/engine/geometrySlicer';
 import {
   areaOf,
   lumpsOf,
@@ -171,6 +171,8 @@ export interface CutAgainParams {
   geometry: THREE.BufferGeometry;
   cuts: number;
   seed: number;
+  /** Each plane turned round: the same places, the other normal. */
+  turned?: boolean;
 }
 
 /** What `cuts` cuts in a row did to a solid. */
@@ -187,6 +189,8 @@ export interface CutRun {
   zeroArea: number;
   /** Pieces at the end whose edges do not all pair up, though their area closes (F6). */
   unpaired: number;
+  /** How the cuts were closed, all together: outlines, mended across a gap, fanned, left open. */
+  closing: Closing;
 }
 
 /**
@@ -194,12 +198,13 @@ export interface CutRun {
  * plane through it, as a solid cut up by the laser is. The whole is taken as all one surface, so
  * every piece has two material slots: the surface, and the faces cuts gave it.
  */
-export function cutAgainAndAgain({ geometry, cuts, seed }: CutAgainParams): CutRun {
+export function cutAgainAndAgain({ geometry, cuts, seed, turned = false }: CutAgainParams): CutRun {
   const whole = geometry.clone();
   whole.clearGroups();
   const closed = sizeOf(whole) ** 2 * CLOSED;
   const volume = measureGeometry(whole).volume;
   const pieces = [whole];
+  const closing: Closing = { outlines: 0, mended: 0, fanned: 0, open: 0 };
   let made = 0;
   let open = 0;
   let worstOpening = 0;
@@ -208,11 +213,19 @@ export function cutAgainAndAgain({ geometry, cuts, seed }: CutAgainParams): CutR
   for (let draw = 0; made < cuts && draw < cuts * 10; draw++) {
     const at = Math.floor(chance([seed, draw, 5]) * pieces.length);
     const plane = randomPlane({ box: boxOf(pieces[at]), seed, draw });
-    const { front, back } = sliceGeometry(pieces[at], plane, { capMaterialIndex: 1 });
+    const cut = sliceGeometry(pieces[at], turned ? plane.negate() : plane, {
+      capMaterialIndex: 1,
+    });
+    const { front, back } = cut;
 
     if (!front || !back) {
       continue;
     }
+
+    closing.outlines += cut.closing.outlines;
+    closing.mended += cut.closing.mended;
+    closing.fanned += cut.closing.fanned;
+    closing.open += cut.closing.open;
 
     for (const piece of [front, back]) {
       const opening = openingOf(piece);
@@ -232,6 +245,7 @@ export function cutAgainAndAgain({ geometry, cuts, seed }: CutAgainParams): CutR
     triangles: pieces.reduce((sum, piece) => sum + triangleCount(piece), 0),
     zeroArea: pieces.reduce((sum, piece) => sum + zeroAreaTriangles(piece), 0),
     unpaired: pieces.filter((piece) => openEdgesOf(piece) > 0).length,
+    closing,
   };
 }
 
@@ -682,7 +696,7 @@ export interface GapSide {
   opening: number;
 }
 
-/** What the slicer does to the test shapes: cut again and again, and the three made to fail. */
+/** What the slicer does to the test shapes: cut again and again, and the stem and the gap. */
 export interface ShapeChecks {
   seed: number;
   cuts: number;
@@ -742,7 +756,7 @@ export interface ShapeChecksParams {
   cuts?: number;
 }
 
-/** Cut each test shape again and again, and the three shapes the slicer gets wrong. */
+/** Cut each test shape again and again, and the stem and the sphere with a gap (F2, F3). */
 export function runShapeChecks({
   seed = BENCH_SEED,
   cuts = CUT_BENCH.shapeCuts,
@@ -833,7 +847,7 @@ export function shapeCheckLines(checks: ShapeChecks): string[] {
     `Test shapes, ${checks.cuts} cuts each, each of one of the pieces so far (seed ${checks.seed}):`,
     ...checks.runs.map(
       ({ name, run }) =>
-        `  ${name}: ${run.cuts} cuts, ${run.pieces} pieces, ${run.open} open (worst ${run.worstOpening.toExponential(1)}), ${percent(run.volumeKept)} of the volume kept; ${count(run.zeroArea)} of ${count(run.triangles)} triangles with no area (F5); ${run.unpaired} pieces whose edges do not pair up (F6)`,
+        `  ${name}: ${run.cuts} cuts, ${run.pieces} pieces, ${run.open} open (worst ${run.worstOpening.toExponential(1)}), ${percent(run.volumeKept)} of the volume kept; ${count(run.zeroArea)} of ${count(run.triangles)} triangles with no area (F5); ${run.unpaired} pieces whose edges do not pair up (F6); ${count(run.closing.outlines)} outlines, ${run.closing.mended} mended across a gap, ${run.closing.fanned} fanned, ${run.closing.open} left open`,
     ),
     'A cap on a stem, cut along its underside (F2):',
     ...checks.stem.map(

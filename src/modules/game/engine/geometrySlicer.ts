@@ -14,7 +14,12 @@ import * as THREE from 'three';
  *   triangles like any others.
  *
  * Closing the cut needs a closed mesh (every edge shared by two triangles, wound consistently).
- * Where the outline of a cut doesn't close, that part is left open rather than guessed at.
+ * The outline is what the front piece's surface leaves open on the plane, each segment the way
+ * its triangle winds, so a face lying in the plane is no different from any other. A gap in the
+ * mesh breaks its outline into pieces: a piece whose ends are near is closed across the gap
+ * (`MEND`), and one that cannot be is left open rather than guessed at. Each outline's face is
+ * checked against the area it must cover, and filled by a fan when three's triangulation misses
+ * some of it (an outline that crosses itself). Triangles of the face with no area are left out.
  *
  * It works on typed arrays that double as they fill: nothing is made a vertex, a triangle or a
  * point of the cut's outline, and the arrays are kept from one cut to the next, so a cut leaves
@@ -34,7 +39,24 @@ export interface Sliced {
   front: THREE.BufferGeometry | null;
   /** The part on the other side, or `null`. */
   back: THREE.BufferGeometry | null;
+  /** How the cut was closed: the outlines it found, and what was done with each. */
+  closing: Closing;
 }
+
+/** What closing a cut took: its outlines, and how each was filled. */
+export interface Closing {
+  /** Outlines given a face: outer edges and the edges of holes, one each. */
+  outlines: number;
+  /** Of those, how many were closed across a gap in the mesh: their ends were near, not joined. */
+  mended: number;
+  /** Of those, how many were filled by a fan, three's triangulation having missed some of it. */
+  fanned: number;
+  /** Pieces of outline that could not be closed, and were left open. */
+  open: number;
+}
+
+/** The closing of a plane that cuts nothing. */
+const NOTHING_CLOSED: Closing = { outlines: 0, mended: 0, fanned: 0, open: 0 };
 
 type Numbers = ArrayLike<number>;
 type Growing = Uint8Array | Int32Array | Uint32Array | Float32Array | Float64Array;
@@ -99,7 +121,10 @@ interface Builder {
    * `crossing` names that edge, the same for both pieces (`createCrossings`).
    */
   cross(front: number, behind: number, crossing: number): number;
-  /** A copy of one of this piece's vertices for the face closing the cut, at `(u, v)` on it. */
+  /**
+   * A copy of one of this piece's vertices for the face closing the cut, at `(u, v)` on it; or
+   * of a vertex of the source the piece does not keep, given as `unkept(vertex)`.
+   */
   cap(vertex: number, u: number, v: number): number;
   /** What adds this piece's triangles in material slot `slot`. */
   slot(slot: number): TriangleWriter;
@@ -173,6 +198,12 @@ function copyRows({ to, size, from, made, sourceOf, count }: RowsParams) {
     }
   }
 }
+
+/**
+ * A source vertex a piece does not keep, as `Builder.cap` takes it: a number below -1, and back.
+ * Its own inverse.
+ */
+const unkept = (vertex: number): number => -2 - vertex;
 
 /**
  * Collects one piece: its vertices (every attribute of the source) and its triangles by slot, in
@@ -287,7 +318,7 @@ function createBuilder(
 
     cap(vertex, u, v) {
       const copy = claim();
-      const source = sourceOf[vertex];
+      const source = vertex >= 0 ? sourceOf[vertex] : unkept(vertex);
       sourceOf[copy] = source;
 
       // A vertex the cut made is copied now; a source vertex is copied with the rest.
@@ -432,7 +463,10 @@ function createCrossings(vertexCount: number): Crossings {
 interface Segments {
   /** Six numbers a segment: where it starts and where it ends. */
   positions: Float64Array;
-  /** Four a segment: its start's vertex in the front piece, then in the back one, then its end's. */
+  /**
+   * Four a segment: its start's vertex in the front piece, then in the back one (or
+   * `unkept(vertex)`, a source vertex the back piece does not keep), then its end's.
+   */
   vertices: Int32Array;
   count: number;
 }
@@ -447,8 +481,8 @@ interface TriangleEnds {
 
 /** Where the outline's segments go, every place the plane crosses a triangle, in order. */
 interface SegmentList extends Segments {
-  /** Add the segment between this triangle's two ends, turned to run along `along`. */
-  add(along: Float64Array): void;
+  /** Add the segment between this triangle's two ends, from end `first` (0 or 1) to the other. */
+  add(first: number): void;
 }
 
 function createSegmentList({ positions: ends, vertices: endVertices }: TriangleEnds): SegmentList {
@@ -466,17 +500,12 @@ function createSegmentList({ positions: ends, vertices: endVertices }: TriangleE
     positions: new Float64Array(FIRST_ROOM * 6),
     vertices: new Int32Array(FIRST_ROOM * 4),
     count: 0,
-    add(along) {
+    add(first) {
       list.positions = withRoom(list.positions, (list.count + 1) * 6);
       list.vertices = withRoom(list.vertices, (list.count + 1) * 4);
 
-      const forward =
-        (ends[3] - ends[0]) * along[0] +
-          (ends[4] - ends[1]) * along[1] +
-          (ends[5] - ends[2]) * along[2] >=
-        0;
-      put(list, forward ? 0 : 1, 0);
-      put(list, forward ? 1 : 0, 1);
+      put(list, first, 0);
+      put(list, 1 - first, 1);
       list.count += 1;
     },
   };
@@ -498,6 +527,8 @@ interface Outline {
   points: Int32Array;
   /** Positive: an outer edge of the solid (counter-clockwise). Negative: the edge of a hole. */
   area: number;
+  /** Closed across a gap in the mesh: pieces of outline whose ends were near, joined. */
+  mended: boolean;
 }
 
 /** Twice the signed area of a polygon, halved: positive when it runs counter-clockwise. */
@@ -540,16 +571,23 @@ interface OutlinesOfParams {
   tolerance: number;
 }
 
-/** The cut's outlines, and the points they run through. */
+/** The cut's outlines, the points they run through, and how many pieces of outline are open. */
 interface CutOutlines {
   points: OutlinePoints;
   outlines: Outline[];
+  open: number;
 }
 
 /**
  * Join the segments of a cut into its outlines. Every segment runs the same way round the solid
  * it came from, so following each to the one that starts where it ends walks an outline:
  * counter-clockwise round the outside of the solid, clockwise round a hole through it.
+ *
+ * A segment given both ways is an edge two of the front piece's triangles share, inside its
+ * surface (two faces lying in the plane, or one and a triangle beside it): the two cancel. A walk
+ * that comes back to a point it passed cuts that loop off and goes on, so loops that touch are
+ * found each on its own and none is lost. One that runs out is a piece of outline with a gap
+ * after it: those are joined up after (`mendChains`).
  */
 function outlinesOf(
   { positions, vertices, count }: Segments,
@@ -633,71 +671,208 @@ function outlinesOf(
     return point;
   };
 
-  // Each point's segments out of it, as a stack (the last one in is taken first), and the points
-  // in the order they first had one.
+  // Each point's segments out of it, as a stack (the last one in is taken first), how many go
+  // out of it and come into it still to walk, and the points in the order they first had one.
   const firstOut = new Int32Array(most).fill(-1);
   const target = new Int32Array(count);
   const nextOut = new Int32Array(count);
+  const outLeft = new Int32Array(most);
+  const inLeft = new Int32Array(most);
   const starts = new Int32Array(most);
   let edges = 0;
   let startCount = 0;
 
+  /** Take the segment `from` → `to` away, if there is one. */
+  const cancel = (from: number, to: number): boolean => {
+    for (let edge = firstOut[from], before = -1; edge >= 0; before = edge, edge = nextOut[edge]) {
+      if (target[edge] === to) {
+        if (before < 0) {
+          firstOut[from] = nextOut[edge];
+        } else {
+          nextOut[before] = nextOut[edge];
+        }
+        outLeft[from] -= 1;
+        inLeft[to] -= 1;
+
+        return true;
+      }
+    }
+
+    return false;
+  };
+
   for (let segment = 0; segment < count; segment++) {
     const from = weld(segment, 0);
     const to = weld(segment, 1);
-    let known = from === to;
+    let known = from === to || cancel(to, from);
 
     for (let edge = firstOut[from]; edge >= 0 && !known; edge = nextOut[edge]) {
       known = target[edge] === to;
     }
 
     if (!known) {
-      if (firstOut[from] < 0) {
+      if (outLeft[from] === 0) {
         starts[startCount++] = from;
       }
       target[edges] = to;
       nextOut[edges] = firstOut[from];
       firstOut[from] = edges;
+      outLeft[from] += 1;
+      inLeft[to] += 1;
       edges += 1;
     }
   }
 
   const outlines: Outline[] = [];
-  const walk = new Int32Array(points.count + 1);
+  const chains: Int32Array[] = [];
+  /** The points of the walk so far, and each point's place in it (-1 off it). */
+  const path = new Int32Array(points.count + 1);
+  const onPath = new Int32Array(points.count).fill(-1);
 
-  for (let s = 0; s < startCount; s++) {
-    const start = starts[s];
+  /** Walk from `start` until it runs out: each loop it closes is an outline, the rest a chain. */
+  const walkFrom = (start: number) => {
+    let depth = 1;
+    path[0] = start;
+    onPath[start] = 0;
 
-    while (firstOut[start] >= 0) {
-      let length = 0;
-      let at = start;
+    for (let edge = firstOut[start]; edge >= 0; edge = firstOut[path[depth - 1]]) {
+      const at = path[depth - 1];
+      const next = target[edge];
+      firstOut[at] = nextOut[edge];
+      outLeft[at] -= 1;
+      inLeft[next] -= 1;
 
-      // Follow the segments round until they come back to the start, or run out.
-      do {
-        walk[length++] = at;
-        const edge = firstOut[at];
-
-        if (edge < 0) {
-          length = 0;
-          break;
-        }
-
-        firstOut[at] = nextOut[edge];
-        at = target[edge];
-      } while (at !== start && length <= points.count);
-
-      if (at === start && length >= 3) {
-        const outline = walk.slice(0, length);
-        const area = signedArea(outline, points);
-
-        if (Math.abs(area) > tolerance * tolerance) {
-          outlines.push({ points: outline, area });
-        }
+      if (onPath[next] < 0) {
+        onPath[next] = depth;
+        path[depth++] = next;
+        continue;
       }
+
+      // Back at a point it passed: from there to here is a loop.
+      const from = onPath[next];
+      const loop = path.slice(from, depth);
+      const area = signedArea(loop, points);
+      if (loop.length >= 3 && Math.abs(area) > tolerance * tolerance) {
+        outlines.push({ points: loop, area, mended: false });
+      }
+      for (let k = from + 1; k < depth; k++) {
+        onPath[path[k]] = -1;
+      }
+      depth = from + 1;
+    }
+
+    if (depth > 1) {
+      chains.push(path.slice(0, depth));
+    }
+    for (let k = 0; k < depth; k++) {
+      onPath[path[k]] = -1;
+    }
+  };
+
+  // Pieces of outline first, from where each starts (more segments out of it than in), so that
+  // each is walked from its start; then the loops, with every point as many in as out.
+  for (let s = 0; s < startCount; s++) {
+    while (outLeft[starts[s]] > inLeft[starts[s]]) {
+      walkFrom(starts[s]);
+    }
+  }
+  for (let s = 0; s < startCount; s++) {
+    while (firstOut[starts[s]] >= 0) {
+      walkFrom(starts[s]);
     }
   }
 
-  return { points, outlines };
+  const open = mendChains(chains, { points, outlines, tolerance });
+
+  return { points, outlines, open };
+}
+
+/**
+ * At most this share of the way round an outline closed across gaps may be gap: a mesh with a
+ * hole is closed across it when the hole is small beside the cut, not a bowl across its rim.
+ */
+const MEND = 1 / 8;
+/** More pieces of outline than this, in one cut, are left open rather than joined. */
+const MOST_CHAINS = 128;
+
+interface MendChainsParams {
+  points: OutlinePoints;
+  /** Where an outline closed across gaps goes. */
+  outlines: Outline[];
+  tolerance: number;
+}
+
+/**
+ * Join pieces of outline across the gaps between them: each one's end to the nearest start of
+ * one (its own included), the nearest pairs first. A ring of them closed so, its gaps short
+ * beside its way round (`MEND`), is an outline; the rest are left open. How many were left open.
+ */
+function mendChains(chains: Int32Array[], { points, outlines, tolerance }: MendChainsParams) {
+  const count = chains.length;
+  if (count === 0 || count > MOST_CHAINS) {
+    return count;
+  }
+
+  const { x, y } = points;
+  /** From the end of each piece to the start of each: `from * count + to`. */
+  const gaps = new Float64Array(count * count);
+  for (let from = 0; from < count; from++) {
+    const end = chains[from][chains[from].length - 1];
+    for (let to = 0; to < count; to++) {
+      const start = chains[to][0];
+      gaps[from * count + to] = Math.hypot(x[start] - x[end], y[start] - y[end]);
+    }
+  }
+  const pairs = Array.from({ length: count * count }, (_, pair) => pair).sort(
+    (a, b) => gaps[a] - gaps[b] || a - b,
+  );
+  const nextOf = new Int32Array(count).fill(-1);
+  const taken = new Uint8Array(count);
+
+  for (const pair of pairs) {
+    const from = Math.floor(pair / count);
+    const to = pair % count;
+    if (nextOf[from] < 0 && !taken[to]) {
+      nextOf[from] = to;
+      taken[to] = 1;
+    }
+  }
+
+  const done = new Uint8Array(count);
+  let open = 0;
+
+  for (let first = 0; first < count; first++) {
+    if (done[first]) {
+      continue;
+    }
+
+    const ring: number[] = [];
+    let across = 0;
+    let round = 0;
+    for (let at = first; !done[at]; at = nextOf[at]) {
+      done[at] = 1;
+      const chain = chains[at];
+      for (let k = 0; k < chain.length; k++) {
+        ring.push(chain[k]);
+        if (k > 0) {
+          round += Math.hypot(x[chain[k]] - x[chain[k - 1]], y[chain[k]] - y[chain[k - 1]]);
+        }
+      }
+      const gap = gaps[at * count + nextOf[at]];
+      across += gap;
+      round += gap;
+    }
+
+    const outline = Int32Array.from(ring);
+    const area = signedArea(outline, points);
+    if (across <= round * MEND && outline.length >= 3 && Math.abs(area) > tolerance * tolerance) {
+      outlines.push({ points: outline, area, mended: true });
+    } else {
+      open += 1;
+    }
+  }
+
+  return open;
 }
 
 /** The points handed to `ShapeUtils.triangulateShape`, kept from one cut to the next. */
@@ -707,9 +882,9 @@ const PLACES = { vectors: [] as THREE.Vector2[], used: 0 };
 function placesOf(outline: Int32Array, { x, y }: OutlinePoints): THREE.Vector2[] {
   const places: THREE.Vector2[] = [];
 
-  for (const point of outline) {
+  for (let k = 0; k < outline.length; k++) {
     PLACES.vectors[PLACES.used] ??= new THREE.Vector2();
-    places.push(PLACES.vectors[PLACES.used].set(x[point], y[point]));
+    places.push(PLACES.vectors[PLACES.used].set(x[outline[k]], y[outline[k]]));
     PLACES.used += 1;
   }
 
@@ -725,8 +900,335 @@ interface CloseCutParams {
   slot: number;
 }
 
-/** Close the cut in both pieces: fill every outline, leaving the holes through the solid open. */
-function closeCut({ segments, plane, tolerance, front, back, slot }: CloseCutParams) {
+/**
+ * How far the area of three's triangles may be from the outline's, as a share of it, before they
+ * are taken to have missed some of it (earcut's `deviation`), besides what slivers along the
+ * outline may cover: rounding is a millionth of that.
+ */
+const ROUGH = 1e-6;
+
+/** Turns of slivers (`unsliver`) a triangle of the face, at most. */
+const MOST_TURNS = 8;
+
+/** Twice the signed area of the triangle between three places of a face's `ring`. */
+type Turn = (a: number, b: number, c: number) => number;
+
+/** A cut face being filled: one outline and its holes, end to end. */
+interface CutFace {
+  /** The outlines' points, places in `OutlinePoints`. */
+  ring: Int32Array;
+  points: OutlinePoints;
+  tolerance: number;
+  turn: Turn;
+}
+
+/** How a triangle of a face turns: its signed area, twice, from where its corners are. */
+function turnOf(ring: Int32Array, { x, y }: OutlinePoints): Turn {
+  return (a, b, c) => {
+    const pa = ring[a];
+    const pb = ring[b];
+    const pc = ring[c];
+
+    return (x[pb] - x[pa]) * (y[pc] - y[pa]) - (x[pc] - x[pa]) * (y[pb] - y[pa]);
+  };
+}
+
+/** Twice the signed area of each triangle of `triangles` (three places in `ring` a triangle). */
+function turnsOf(triangles: Int32Array, { ring, points: { x, y } }: CutFace): Float64Array {
+  const turns = new Float64Array(triangles.length / 3);
+
+  for (let t = 0; t < turns.length; t++) {
+    const pa = ring[triangles[t * 3]];
+    const pb = ring[triangles[t * 3 + 1]];
+    const pc = ring[triangles[t * 3 + 2]];
+    turns[t] = (x[pb] - x[pa]) * (y[pc] - y[pa]) - (x[pc] - x[pa]) * (y[pb] - y[pa]);
+  }
+
+  return turns;
+}
+
+/**
+ * Which edge of triangle `t` of `triangles` (0: its first corner to its second) is the long side
+ * of a sliver, thinner than `tolerance` across it; or -1 when it is not one.
+ */
+function sliverEdge(triangles: Int32Array, t: number, face: CutFace): number {
+  const { ring, points, tolerance } = face;
+  const { x, y } = points;
+  let longest = -1;
+  /** The longest side, squared. */
+  let length = 0;
+
+  for (let k = 0; k < 3; k++) {
+    const from = ring[triangles[t * 3 + k]];
+    const to = ring[triangles[t * 3 + ((k + 1) % 3)]];
+    const own = (x[to] - x[from]) ** 2 + (y[to] - y[from]) ** 2;
+    if (own > length) {
+      length = own;
+      longest = k;
+    }
+  }
+
+  // Twice the area over the longest side is how thick it is across it: squared, both sides.
+  const pa = ring[triangles[t * 3]];
+  const pb = ring[triangles[t * 3 + 1]];
+  const pc = ring[triangles[t * 3 + 2]];
+  const turn = (x[pb] - x[pa]) * (y[pc] - y[pa]) - (x[pc] - x[pa]) * (y[pb] - y[pa]);
+
+  return turn * turn < tolerance * tolerance * length ? longest : -1;
+}
+
+/**
+ * The edges of a face's triangles, from `a` to `b`: open addressing on typed arrays kept from one
+ * cut to the next (`EDGE_ROOM`), for `unsliver`. Each says where it is: its triangle's place
+ * times 3, and which of its edges.
+ */
+interface EdgeTable {
+  /** Where edge `a` → `b` is, or -1. */
+  get(a: number, b: number): number;
+  set(a: number, b: number, at: number): void;
+  delete(a: number, b: number): void;
+}
+
+/** A spot of `EDGE_ROOM` left empty; one emptied, to look past and to fill again. */
+const EMPTY = -1;
+const EMPTIED = -2;
+
+const EDGE_ROOM = {
+  from: new Int32Array(0),
+  to: new Int32Array(0),
+  at: new Int32Array(0),
+};
+
+/** A table for the edges of `count` triangles, emptied. */
+function createEdgeTable(count: number): EdgeTable {
+  // Three edges a triangle, at most a quarter full.
+  const room = 2 ** Math.ceil(Math.log2(count * 12 + 2));
+  const mask = room - 1;
+  EDGE_ROOM.from = withRoom(EDGE_ROOM.from, room);
+  EDGE_ROOM.to = withRoom(EDGE_ROOM.to, room);
+  EDGE_ROOM.at = withRoom(EDGE_ROOM.at, room);
+  const { from, to, at } = EDGE_ROOM;
+  from.fill(EMPTY, 0, room);
+
+  /** The spot of edge `a` → `b`, or -1. */
+  const find = (a: number, b: number): number => {
+    for (let spot = hashOf(a, b, mask); from[spot] !== EMPTY; spot = (spot + 1) & mask) {
+      if (from[spot] === a && to[spot] === b) {
+        return spot;
+      }
+    }
+
+    return -1;
+  };
+
+  return {
+    get(a, b) {
+      const spot = find(a, b);
+
+      return spot < 0 ? -1 : at[spot];
+    },
+    set(a, b, place) {
+      let spot = find(a, b);
+      // A new edge takes the first spot on its way that holds none: empty, or emptied.
+      if (spot < 0) {
+        spot = hashOf(a, b, mask);
+        while (from[spot] >= 0) {
+          spot = (spot + 1) & mask;
+        }
+      }
+      from[spot] = a;
+      to[spot] = b;
+      at[spot] = place;
+    },
+    delete(a, b) {
+      const spot = find(a, b);
+      if (spot >= 0) {
+        from[spot] = EMPTIED;
+      }
+    },
+  };
+}
+
+/**
+ * Turn three's triangles so that none is a sliver (thinner than `tolerance`), keeping every point
+ * of the outline in them, so the face meets the surface edge for edge (F5). Earcut lays slivers
+ * along straight runs of an outline: three points of it nearly in a line. A sliver shares its long
+ * side with the triangle beyond it, and the two become two across their other diagonal, when both
+ * come out turning the way the rest do. One that cannot be turned stays a sliver.
+ *
+ * `triangles` are the corners, places in `ring`, three a triangle, all wound the same way: they are
+ * changed in place.
+ */
+function unsliver(triangles: Int32Array, face: CutFace) {
+  const count = triangles.length / 3;
+  const turns = turnsOf(triangles, face);
+  let total = 0;
+  for (let t = 0; t < count; t++) {
+    total += turns[t];
+  }
+  /** The way the triangles turn: the outline's, as three's triangulation winds it. */
+  const way = Math.sign(total);
+  /** Slivers waiting to be turned, and which are. */
+  const queue: number[] = [];
+  const waiting = new Uint8Array(count);
+  const wait = (t: number) => {
+    if (!waiting[t] && sliverEdge(triangles, t, face) >= 0) {
+      waiting[t] = 1;
+      queue.push(t);
+    }
+  };
+  for (let t = 0; t < count; t++) {
+    wait(t);
+  }
+  if (queue.length === 0 || way === 0) {
+    return;
+  }
+
+  /** How far a triangle is from a sliver: its area over its longest side squared. */
+  const shapeOf = (a: number, b: number, c: number): number => {
+    const { x, y } = face.points;
+    const pa = face.ring[a];
+    const pb = face.ring[b];
+    const pc = face.ring[c];
+    const longest = Math.max(
+      (x[pb] - x[pa]) ** 2 + (y[pb] - y[pa]) ** 2,
+      (x[pc] - x[pb]) ** 2 + (y[pc] - y[pb]) ** 2,
+      (x[pa] - x[pc]) ** 2 + (y[pa] - y[pc]) ** 2,
+    );
+
+    return longest > 0 ? (way * face.turn(a, b, c)) / longest : 0;
+  };
+
+  const edges = createEdgeTable(count);
+  const file = (t: number) => {
+    for (let k = 0; k < 3; k++) {
+      edges.set(triangles[t * 3 + k], triangles[t * 3 + ((k + 1) % 3)], t * 3 + k);
+    }
+  };
+  for (let t = 0; t < count; t++) {
+    file(t);
+  }
+
+  /**
+   * Turn sliver `t` with the triangle beyond its long side, if both come out right: that
+   * triangle's place, or -1.
+   */
+  const turn = (t: number): number => {
+    const k = sliverEdge(triangles, t, face);
+    if (k < 0) {
+      return -1;
+    }
+
+    const i = triangles[t * 3 + k];
+    const j = triangles[t * 3 + ((k + 1) % 3)];
+    const m = triangles[t * 3 + ((k + 2) % 3)];
+    const across = edges.get(j, i);
+    if (across < 0) {
+      return -1;
+    }
+    const beyond = Math.floor(across / 3);
+    const d = triangles[beyond * 3 + ((across + 2) % 3)];
+    // Only when both come out turning the right way, the thinner less thin than before: a turn
+    // that made a sliver would turn back.
+    const before = Math.min(shapeOf(i, j, m), shapeOf(j, i, d));
+    if (
+      way * face.turn(i, d, m) <= 0 ||
+      way * face.turn(d, j, m) <= 0 ||
+      Math.min(shapeOf(i, d, m), shapeOf(d, j, m)) <= before
+    ) {
+      return -1;
+    }
+
+    // (i, j, m) and (j, i, d) become (i, d, m) and (d, j, m).
+    edges.delete(i, j);
+    edges.delete(j, i);
+    triangles[t * 3] = i;
+    triangles[t * 3 + 1] = d;
+    triangles[t * 3 + 2] = m;
+    triangles[beyond * 3] = d;
+    triangles[beyond * 3 + 1] = j;
+    triangles[beyond * 3 + 2] = m;
+    file(t);
+    file(beyond);
+
+    return beyond;
+  };
+
+  // A sliver beside another along a straight run turns once that one has: one that cannot turn
+  // waits until a triangle beside it changes. Every turn leaves the pair less thin, so it ends;
+  // a few turns a triangle at most, all the same.
+  for (let left = count * MOST_TURNS; queue.length > 0 && left > 0; left--) {
+    const t = queue.pop() as number;
+    waiting[t] = 0;
+    const beyond = turn(t);
+    if (beyond < 0) {
+      continue;
+    }
+
+    for (let side = 0; side < 2; side++) {
+      const changed = side === 0 ? t : beyond;
+      wait(changed);
+      for (let k = 0; k < 3; k++) {
+        const across = edges.get(
+          triangles[changed * 3 + ((k + 1) % 3)],
+          triangles[changed * 3 + k],
+        );
+        if (across >= 0) {
+          wait(Math.floor(across / 3));
+        }
+      }
+    }
+  }
+}
+
+/** Points of an outline tried as the apex of its fan (`apexOf`), at most. */
+const APEXES_TRIED = 16;
+
+interface ApexOfParams {
+  /** The outline's first place in the face's `ring`, and how many points it has. */
+  first: number;
+  length: number;
+  face: CutFace;
+  /** Twice the area of a triangle with none. */
+  noArea: number;
+}
+
+/**
+ * Where to fan an outline from: a point every triangle of whose fan has some area, or the one of
+ * those tried with fewest that do not. A point on a straight run of the outline, with the next two
+ * in line with it, would leave one out, and with it a point of the outline.
+ */
+function apexOf({ first, length, face, noArea }: ApexOfParams): number {
+  let best = first;
+  let fewest = Infinity;
+
+  for (let apex = first; apex < first + Math.min(length, APEXES_TRIED) && fewest > 0; apex++) {
+    let flat = 0;
+    for (let k = 1; k + 1 < length; k++) {
+      const b = first + ((apex - first + k) % length);
+      const c = first + ((apex - first + k + 1) % length);
+      flat += Math.abs(face.turn(apex, b, c)) <= noArea ? 1 : 0;
+    }
+    if (flat < fewest) {
+      fewest = flat;
+      best = apex;
+    }
+  }
+
+  return best;
+}
+
+/**
+ * Close the cut in both pieces: fill every outline, leaving the holes through the solid open.
+ *
+ * Each outer edge is filled with its holes by three's triangulation (earcut), its slivers turned
+ * away (`unsliver`). Their triangles must cover just the area the outlines hold: when they do not
+ * (an outline that crosses itself), each outline is filled by a fan instead, from a corner
+ * (`apexOf`), each triangle as it turns, so that together they hold exactly what the outline does
+ * and the piece is closed. A hole with no outer edge round it (a part of the mesh turned inside
+ * out) is filled the same way, facing as it runs. A triangle with no area is left out.
+ */
+function closeCut({ segments, plane, tolerance, front, back, slot }: CloseCutParams): Closing {
   // Two axes across the plane, with u × v = the plane's normal.
   const { normal } = plane;
   const u = new THREE.Vector3(Math.abs(normal.x) < 0.9 ? 1 : 0, Math.abs(normal.x) < 0.9 ? 0 : 1, 0)
@@ -734,36 +1236,53 @@ function closeCut({ segments, plane, tolerance, front, back, slot }: CloseCutPar
     .normalize();
   const v = new THREE.Vector3().crossVectors(normal, u);
 
-  const { points, outlines } = outlinesOf(segments, { u, v, tolerance });
+  const { points, outlines, open } = outlinesOf(segments, { u, v, tolerance });
   const { x, y } = points;
   const outers = outlines.filter((outline) => outline.area > 0);
   const holes = outlines.filter((outline) => outline.area < 0);
   const backFace = back.slot(slot);
   const frontFace = front.slot(slot);
+  const closing: Closing = { outlines: 0, mended: 0, fanned: 0, open };
 
-  for (const outer of outers) {
-    // A hole belongs to the smallest outline round it.
-    const own = holes.filter((hole) => {
-      const around = outers
-        .filter((candidate) => inside(hole.points[0], candidate.points, points))
-        .sort((a, b) => a.area - b.area);
+  // A hole belongs to the smallest outline round it.
+  const ownerOf = holes.map((hole) => {
+    const around = outers
+      .filter((candidate) => inside(hole.points[0], candidate.points, points))
+      .sort((a, b) => a.area - b.area);
 
-      return around[0] === outer;
-    });
+    return around[0] ?? null;
+  });
+  const groups = [
+    ...outers.map((outer) => [outer, ...holes.filter((_, k) => ownerOf[k] === outer)]),
+    ...holes.filter((_, k) => ownerOf[k] === null).map((hole) => [hole]),
+  ];
 
-    const contours = [outer, ...own];
+  for (const contours of groups) {
     const ring = new Int32Array(contours.reduce((sum, { points: run }) => sum + run.length, 0));
     let filled = 0;
+    let round = 0;
     for (const { points: run } of contours) {
       ring.set(run, filled);
       filled += run.length;
+      for (let k = 0; k < run.length; k++) {
+        const from = run[k];
+        const to = run[(k + 1) % run.length];
+        round += Math.hypot(x[to] - x[from], y[to] - y[from]);
+      }
     }
+    const face: CutFace = { ring, points, tolerance, turn: turnOf(ring, points) };
+    /** Twice the area of a triangle with none. */
+    const noArea = 2 * tolerance * tolerance;
 
     PLACES.used = 0;
     const faces = THREE.ShapeUtils.triangulateShape(
-      placesOf(outer.points, points),
-      own.map((hole) => placesOf(hole.points, points)),
+      placesOf(contours[0].points, points),
+      contours.slice(1).map((hole) => placesOf(hole.points, points)),
     );
+    const triangles = new Int32Array(faces.length * 3);
+    faces.forEach((corners, t) => triangles.set(corners, t * 3));
+    unsliver(triangles, face);
+
     /** The corners of each piece's new face: each point of the outline copied once. */
     const backCopies = new Int32Array(ring.length).fill(-1);
     const frontCopies = new Int32Array(ring.length).fill(-1);
@@ -783,31 +1302,67 @@ function closeCut({ segments, plane, tolerance, front, back, slot }: CloseCutPar
 
       return frontCopies[at];
     };
+    /**
+     * Lay triangle `t` of `laid` in both faces, as it is wound (`forward`) or the other way: the
+     * back piece's new face faces along the plane's normal (counter-clockwise across it), the
+     * front piece's the other way.
+     */
+    const lay = (laid: Int32Array, t: number, forward: boolean) => {
+      const a = laid[t * 3];
+      const b = forward ? laid[t * 3 + 1] : laid[t * 3 + 2];
+      const c = forward ? laid[t * 3 + 2] : laid[t * 3 + 1];
+      backFace(backCorner(a), backCorner(b), backCorner(c));
+      frontFace(frontCorner(a), frontCorner(c), frontCorner(b));
+    };
 
-    for (const face of faces) {
-      const a = face[0];
-      const b = face[1];
-      const c = face[2];
-      const pa = ring[a];
-      const pb = ring[b];
-      const pc = ring[c];
-      const turn = (x[pb] - x[pa]) * (y[pc] - y[pa]) - (x[pc] - x[pa]) * (y[pb] - y[pa]);
-
-      if (turn === 0) {
-        continue;
-      }
-
-      // Counter-clockwise across the plane faces along its normal: that is the back piece's
-      // new face. The front piece's faces the other way.
-      if (turn > 0) {
-        backFace(backCorner(a), backCorner(b), backCorner(c));
-        frontFace(frontCorner(a), frontCorner(c), frontCorner(b));
-      } else {
-        backFace(backCorner(a), backCorner(c), backCorner(b));
-        frontFace(frontCorner(a), frontCorner(b), frontCorner(c));
-      }
+    // An outer edge and its holes are filled counter-clockwise; a hole alone, clockwise. A
+    // triangle with no area is left out.
+    const way = contours[0].area > 0 ? 1 : -1;
+    const held = way * contours.reduce((sum, { area }) => sum + area, 0);
+    const turns = turnsOf(triangles, face);
+    let covered = 0;
+    for (let t = 0; t < turns.length; t++) {
+      covered += Math.abs(turns[t]) / 2;
     }
+
+    if (Math.abs(covered - held) <= ROUGH * held + tolerance * round) {
+      for (let t = 0; t < turns.length; t++) {
+        if (Math.abs(turns[t]) > noArea) {
+          lay(triangles, t, way * turns[t] > 0);
+        }
+      }
+    } else {
+      // Each triangle of a fan as it turns: those turning the other way take back what the
+      // others cover too much.
+      const fan = new Int32Array(Math.max(0, ring.length - 2 * contours.length) * 3);
+      let fanned = 0;
+      let first = 0;
+      for (const { points: run } of contours) {
+        const apex = apexOf({ first, length: run.length, face, noArea });
+        for (let k = 1; k + 1 < run.length; k++) {
+          const b = first + ((apex - first + k) % run.length);
+          const c = first + ((apex - first + k + 1) % run.length);
+          fan[fanned * 3] = apex;
+          fan[fanned * 3 + 1] = b;
+          fan[fanned * 3 + 2] = c;
+          fanned += 1;
+        }
+        first += run.length;
+      }
+      const fanTurns = turnsOf(fan, face);
+      for (let t = 0; t < fanned; t++) {
+        if (Math.abs(fanTurns[t]) > noArea) {
+          lay(fan, t, true);
+        }
+      }
+      closing.fanned += contours.length;
+    }
+
+    closing.outlines += contours.length;
+    closing.mended += contours.filter(({ mended }) => mended).length;
   }
+
+  return closing;
 }
 
 /** Each vertex's distance in front of the plane, kept from one cut to the next. */
@@ -865,7 +1420,9 @@ export function sliceGeometry(
   }
 
   if (!anyFront || !anyBehind) {
-    return anyFront ? { front: geometry, back: null } : { front: null, back: geometry };
+    return anyFront
+      ? { front: geometry, back: null, closing: NOTHING_CLOSED }
+      : { front: null, back: geometry, closing: NOTHING_CLOSED };
   }
 
   const source: Source = {
@@ -881,8 +1438,6 @@ export function sliceGeometry(
   const crossings = createCrossings(position.count);
   const ends: TriangleEnds = { positions: new Float64Array(6), vertices: new Int32Array(4) };
   const segments = createSegmentList(ends);
-  /** The way this triangle's part of the outline runs: across the plane's normal and its own. */
-  const along = new Float64Array(3);
   /** Each piece's part of a triangle the plane goes through: four corners at most. */
   const frontPart = new Int32Array(4);
   const backPart = new Int32Array(4);
@@ -904,12 +1459,19 @@ export function sliceGeometry(
     endCount += 1;
   };
   const pair: [number, number] = [0, 0];
-  /** `vertex`, which lies on the plane, kept in both pieces. */
-  const keptInBoth = (vertex: number): [number, number] => {
-    pair[0] = front.keep(vertex);
-    pair[1] = back.keep(vertex);
-
-    return pair;
+  /**
+   * The edge `from` → `to` of a triangle of the front piece, lying on the plane, as a segment of
+   * the outline. The back piece keeps neither vertex for it: its face copies them from the source.
+   */
+  const edgeOnPlane = (from: number, to: number) => {
+    endCount = 0;
+    pair[0] = front.keep(from);
+    pair[1] = unkept(from);
+    placeEnd(from, from, pair);
+    pair[0] = front.keep(to);
+    pair[1] = unkept(to);
+    placeEnd(to, to, pair);
+    segments.add(0);
   };
 
   for (const group of groups) {
@@ -927,57 +1489,56 @@ export function sliceGeometry(
       const d2 = distance[v2];
       const inFront = Number(d0 > 0) + Number(d1 > 0) + Number(d2 > 0);
       const behind = Number(d0 < 0) + Number(d1 < 0) + Number(d2 < 0);
-      const allOneSide = behind === 0 || inFront === 0;
-      let facing = 0;
 
-      // Which way it faces, from its corners: needed only where it meets the plane.
-      if (!allOneSide || inFront === 1 || (behind === 0 && inFront === 0)) {
-        const ax = points[v0 * 3];
-        const ay = points[v0 * 3 + 1];
-        const az = points[v0 * 3 + 2];
-        const ex = points[v1 * 3] - ax;
-        const ey = points[v1 * 3 + 1] - ay;
-        const ez = points[v1 * 3 + 2] - az;
-        const fx = points[v2 * 3] - ax;
-        const fy = points[v2 * 3 + 1] - ay;
-        const fz = points[v2 * 3 + 2] - az;
-        const sx = ey * fz - ez * fy;
-        const sy = ez * fx - ex * fz;
-        const sz = ex * fy - ey * fx;
-        facing = sx * nx + sy * ny + sz * nz;
-        along[0] = ny * sz - nz * sy;
-        along[1] = nz * sx - nx * sz;
-        along[2] = nx * sy - ny * sx;
-      }
-
-      if (allOneSide) {
+      if (behind === 0 || inFront === 0) {
         // All on one side. Lying in the plane, it is the surface of whichever piece it faces
         // away from.
-        if (inFront > 0 || (behind === 0 && facing < 0)) {
-          frontFace(front.keep(v0), front.keep(v1), front.keep(v2));
-        } else {
-          backFace(back.keep(v0), back.keep(v1), back.keep(v2));
+        let toFront = inFront > 0;
+
+        if (inFront === 0 && behind === 0) {
+          const ax = points[v0 * 3];
+          const ay = points[v0 * 3 + 1];
+          const az = points[v0 * 3 + 2];
+          const ex = points[v1 * 3] - ax;
+          const ey = points[v1 * 3 + 1] - ay;
+          const ez = points[v1 * 3 + 2] - az;
+          const fx = points[v2 * 3] - ax;
+          const fy = points[v2 * 3 + 1] - ay;
+          const fz = points[v2 * 3 + 2] - az;
+          toFront =
+            (ey * fz - ez * fy) * nx + (ez * fx - ex * fz) * ny + (ex * fy - ey * fx) * nz < 0;
         }
 
-        // An edge lying on the plane is part of the outline. Taken from the front piece's
-        // triangles only, or the piece behind would give it a second time.
-        if (inFront === 1) {
-          endCount = 0;
-          for (let k = 0; k < 3; k++) {
-            const vertex = k === 0 ? v0 : k === 1 ? v1 : v2;
-            if (distance[vertex] === 0) {
-              placeEnd(vertex, vertex, keptInBoth(vertex));
-            }
-          }
-          segments.add(along);
+        if (!toFront) {
+          backFace(back.keep(v0), back.keep(v1), back.keep(v2));
+          continue;
+        }
+
+        frontFace(front.keep(v0), front.keep(v1), front.keep(v2));
+
+        // An edge of the front piece lying on the plane is part of the outline, the way this
+        // triangle runs it. One that two of its triangles share is given both ways, and cancels
+        // (`outlinesOf`): what is left is where the piece is open, whichever faces lie in the
+        // plane. The back piece's edges would only give the same, the other way round.
+        if (d0 === 0 && d1 === 0) {
+          edgeOnPlane(v0, v1);
+        }
+        if (d1 === 0 && d2 === 0) {
+          edgeOnPlane(v1, v2);
+        }
+        if (d2 === 0 && d0 === 0) {
+          edgeOnPlane(v2, v0);
         }
         continue;
       }
 
       // The plane goes through it: each piece gets its part, in the same winding, and the line
-      // between the two places it crosses is part of the outline.
+      // between the two places it crosses is part of the outline. It runs as the front part
+      // does, from where the triangle's edges leave the front of the plane to where they come
+      // back: the winding says which, with no arithmetic.
       let frontCount = 0;
       let backCount = 0;
+      let first = 0;
       endCount = 0;
 
       for (let k = 0; k < 3; k++) {
@@ -993,7 +1554,12 @@ export function sliceGeometry(
           backPart[backCount++] = back.keep(from);
         }
         if (dFrom === 0) {
-          placeEnd(from, from, keptInBoth(from));
+          // On the plane between a corner in front and one behind: it leaves the front here if
+          // the next is behind.
+          first = dTo < 0 ? endCount : first;
+          pair[0] = frontPart[frontCount - 1];
+          pair[1] = backPart[backCount - 1];
+          placeEnd(from, from, pair);
         }
         if (dFrom * dTo < 0) {
           const ahead = dFrom > 0 ? from : to;
@@ -1003,6 +1569,7 @@ export function sliceGeometry(
           pair[1] = back.cross(ahead, rear, crossing);
           frontPart[frontCount++] = pair[0];
           backPart[backCount++] = pair[1];
+          first = dFrom > 0 ? endCount : first;
           placeEnd(ahead, rear, pair);
         }
       }
@@ -1015,14 +1582,14 @@ export function sliceGeometry(
       }
 
       if (endCount === 2) {
-        segments.add(along);
+        segments.add(first);
       }
     }
   }
 
-  closeCut({ segments, plane, tolerance: size * 1e-5, front, back, slot: capSlot });
+  const closing = closeCut({ segments, plane, tolerance: size * 1e-5, front, back, slot: capSlot });
 
-  return { front: front.build(), back: back.build() };
+  return { front: front.build(), back: back.build(), closing };
 }
 
 /** How much of a solid there is, and where its centre of mass is. */

@@ -1,3 +1,5 @@
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { Document, type TypedArray } from '@gltf-transform/core';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
@@ -7,13 +9,14 @@ import {
   cutBenchLines,
   type CutBenchPlan,
   loadBenchBody,
+  loadBenchGeometry,
   randomPlane,
   runCutBench,
   runShapeChecks,
   shapeCheckLines,
 } from '@/modules/game/engine/cutBench';
 import { sphereWithGap } from '@/modules/game/engine/testShapes';
-import { GLB } from '@/modules/game/infra/assetFacts';
+import { ASSETS_DIR, GLB, untexturedModel } from '@/modules/game/infra/assetFacts';
 import { shrinkModel } from '@/modules/game/infra/assetShrink';
 
 /** A little of everything, so the bench runs in a test's time. */
@@ -137,17 +140,21 @@ describe('runCutBench', () => {
 });
 
 describe('runShapeChecks', () => {
-  it('cuts each test shape, and the shapes the slicer gets wrong as it gets them wrong', () => {
+  it('cuts each test shape, the stem along its underside and the sphere with a gap', () => {
     const checks = runShapeChecks({ cuts: 5 });
     const [up, down] = checks.stem;
     const [throughGap, clearOfGap] = checks.gap;
 
     expect(checks.runs.map(({ run }) => run.pieces)).toEqual([6, 6, 6, 6, 6]);
+    expect(checks.runs.map(({ run }) => run.closing.open)).toEqual([0, 0, 0, 0, 0]);
     expect(down.cutFace).toBeCloseTo(0.25);
-    expect(up.cutFace).not.toBeCloseTo(0.25);
-    expect(clearOfGap.sides.every((side) => side.cutFace > 1)).toBe(true);
-    expect(throughGap.sides.map((side) => side.cutFace)).toEqual([0, 0]);
-    expect(shapeCheckLines(checks).join('\n')).toMatch(/normal down: the stem's cut face 0\.2500/);
+    expect(up.cutFace).toBeCloseTo(0.25);
+    for (const { sides } of [clearOfGap, throughGap]) {
+      expect(sides.every((side) => side.cutFace > 1)).toBe(true);
+    }
+    const lines = shapeCheckLines(checks).join('\n');
+    expect(lines).toMatch(/normal up: the stem's cut face 0\.2500/);
+    expect(lines).toMatch(/box: 5 cuts, 6 pieces, 0 open .* \d+ outlines, 0 mended across a gap/);
   });
 });
 
@@ -162,6 +169,23 @@ describe('crossCuts', () => {
     expect(crossCuts({ name: 'gap', geometry: sphereWithGap(0.01).geometry, cuts: 1 })).toEqual(
       expect.objectContaining({ openEdges: 3, shells: 1 }),
     );
+  });
+
+  it('leaves no edge of a weapon open that its model did not have, cut across it', async () => {
+    // Before phase 2 of the slicer's plan, Iron reaper's three cuts left 0, 16 and 6 open.
+    const folder = join(process.cwd(), ASSETS_DIR, 'weapons');
+    const files = readdirSync(folder).filter((file) => file.endsWith('.glb'));
+
+    /** Each model's cuts that left more open edges than it had. */
+    const worse: Record<string, number[]> = {};
+    for (const file of files) {
+      const geometry = await loadBenchGeometry(await untexturedModel(join(folder, file)));
+      const { openEdges, after } = crossCuts({ name: file, geometry, cuts: 3 });
+      worse[file] = after.filter((left) => left > openEdges);
+    }
+
+    expect(files.length).toBeGreaterThan(0);
+    expect(worse).toEqual(Object.fromEntries(files.map((file) => [file, []])));
   });
 });
 

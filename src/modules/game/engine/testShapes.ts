@@ -2,8 +2,9 @@ import * as THREE from 'three';
 
 /**
  * Shapes to cut, for the slicer's tests and the cut bench (`engine/cutBench.ts`): closed solids
- * of the kinds the game cuts, and three made to show what the slicer gets wrong today (the
- * findings of the slicer's review, F1 to F3). Each call makes a new geometry.
+ * of the kinds the game cuts, and four made for the faults the slicer's review found (F1 to F4):
+ * cases it got wrong before phase 2 of its plan, and separate lumps (F1), which it still keeps
+ * as one piece. Each call makes a new geometry.
  */
 
 /** A closed solid to cut, by name. */
@@ -130,4 +131,61 @@ export function sphereWithGap(throughY: number): SphereWithGap {
   }
 
   throw new Error(`No triangle of the sphere crosses y = ${throughY}`);
+}
+
+/** A corner of a prism's floor: its x and z. */
+export type FloorCorner = readonly [number, number];
+
+/**
+ * A five-pointed star drawn in one stroke, its points 1 from its middle: the pentagon in the
+ * middle is gone round twice. Cut level, a prism on it has an outline that crosses itself five
+ * times (F4).
+ */
+export const STAR: readonly FloorCorner[] = [0, 2, 4, 1, 3].map((k) => {
+  const angle = Math.PI / 2 + (2 * Math.PI * k) / 5;
+
+  return [Math.cos(angle), -Math.sin(angle)] as const;
+});
+
+/**
+ * A figure of eight with one loop four times the other (2 and 0.5 of area): the small one goes
+ * round the other way, as where a model's surface folds through itself. A prism on it holds 1.5
+ * of volume a unit of height, the fold taken off. Cut level, its outline crosses itself once,
+ * and three's triangulation covers both loops alike (F4).
+ */
+export const FOLD: readonly FloorCorner[] = [
+  [0, 0],
+  [3, 2],
+  [3, 0],
+  [0, 1],
+];
+
+/**
+ * A prism 1 tall standing on `floor`, a shape drawn in one stroke that may cross itself, as one
+ * closed mesh: each edge is used once each way, and where the stroke crosses itself, so do its
+ * sides.
+ */
+export function prismOn(floor: readonly FloorCorner[]): THREE.BufferGeometry {
+  const count = floor.length;
+  const points = [0, 1].flatMap((y) => floor.flatMap(([x, z]) => [x, y, z]));
+  const bottom = (k: number) => k % count;
+  const top = (k: number) => count + (k % count);
+  const around = Array.from({ length: count }, (_, k) => k);
+  const corners = [
+    // Each side two triangles, then the bottom and the top as fans from the first corner.
+    ...around.flatMap((k) => [
+      [bottom(k), bottom(k + 1), top(k + 1)],
+      [bottom(k), top(k + 1), top(k)],
+    ]),
+    ...around.slice(1, -1).flatMap((k) => [
+      [bottom(0), bottom(k + 1), bottom(k)],
+      [top(0), top(k), top(k + 1)],
+    ]),
+  ].flat();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geometry.setIndex(corners);
+  geometry.computeVertexNormals();
+
+  return geometry;
 }
