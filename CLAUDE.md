@@ -42,8 +42,9 @@ This project uses **pnpm** (pinned via `packageManager` in package.json).
 - `pnpm bench:cuts` — what the laser's cuts cost and what they leave (`scripts/bench-cuts.mts`,
   over `engine/cutBench.ts`): a cut of the soldier and each of its stages, rays, posing, the
   split on more and more triangles, then every character's, test shape's and weapon's flaws.
-  Seeded (`--seed <n>`, 1 by default): the same cuts every run, so only the times change. The
-  workbench's Cuts tab runs the same bench in a browser (see Laser).
+  Seeded (`--seed <n>`, 1 by default): the same cuts every run, so only the times change. Its
+  heap is V8's, weighed over a run of nothing but cuts: a typed array's numbers are not on it.
+  The workbench's Cuts tab runs the same bench in a browser (see Laser).
 - `pnpm typecheck` — `tsc --noEmit`, then `tsc -p scripts` for the scripts (their own config:
   Node's module resolution, `strict`). **`vite build` transpiles but does not type-check**, so
   this is the only thing that catches type errors. Keep it green.
@@ -337,7 +338,10 @@ src/modules/game/
     mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger); a click
                    #   locks the pointer to the game (Pointer Lock), Escape lets go
     shots.ts       # createShotView: draws projectiles (tracers) and impacts
-    laserBeam.ts   # createLaserBeam: ray vs the actual meshes (THREE.Raycaster), and the beam drawn
+    laserBeam.ts   # createLaserBeam: where a ray meets the actual meshes (firstHit), and the beam
+                   #   drawn
+    meshRay.ts     # firstHit: where a ray first meets a mesh, as THREE.Raycaster says, in a plain
+                   #   loop over its arrays
     geometrySlicer.ts # sliceGeometry: one BufferGeometry and a plane → two closed geometries
     fragments.ts   # sliceSolid: cut what is on screen into pieces; createFragmentView draws them
     meshChecks.ts  # what a mesh is, measured: openingOf, areaOf, lumpsOf, openEdgesOf,
@@ -793,11 +797,17 @@ plugin for the dev server only (see Editor).
     stays on one solid for `burnTime` cuts through anyway: along the stroke so far, or, held
     still, on a slant (`restingSlant`, steeper than the pieces' grip, so the top slides off). A
     beam that only brushed past (less than `minSweep`) cuts nothing.
-  - **The beam** (`engine/laserBeam.ts`): `meet` is a `THREE.Raycaster` against the meshes
+  - **The beam** (`engine/laserBeam.ts`): `meet` finds where a ray first meets the meshes
     themselves, not their boxes, and it is used twice: for the aim (the camera ray through the
     crosshair lands on the very surface under it, `aimLaser`) and for where the beam touches
     (`meetBeam`, whose ray starts behind the muzzle so a robot right against it is met from
-    outside). The Raycaster only finds points; it cuts nothing. `sync` draws the beam: a white
+    outside). Each mesh is met by `firstHit` (`engine/meshRay.ts`): what `THREE.Raycaster`
+    gives, to the last bit (`meshRay.test.ts` holds it to that), in a plain loop over the
+    mesh's arrays: the nearest hit only, no uv, normal or face worked out for every triangle
+    met, no sort, and the branches of three's watertight test folded into one (a ray is about
+    six times cheaper). A mesh it cannot read as it is (skinned, instanced, morphed, places
+    packed or interleaved) goes to three's Raycaster. It only finds points; it cuts nothing.
+    `sync` draws the beam: a white
     core in a glow, a flare at each end, sparks and a light where it lands. It is drawn from
     the muzzle as it is drawn this frame (`CharacterView.muzzle()`), so it never leaves the
     weapon while the weapon comes up. The light stays in
@@ -809,7 +819,11 @@ plugin for the dev server only (see Editor).
     (outlines with holes, through three's earcut) in a slot of its own. It never changes the
     geometry it is given, and it knows nothing about the game: it works on any closed mesh.
     New vertices on an edge are always computed from the vertex in front to the one behind, so
-    the two triangles sharing the edge agree exactly and the outline closes.
+    the two triangles sharing the edge agree exactly and the outline closes. It works on typed
+    arrays kept from one cut to the next (a cut runs to its end before another starts): nothing
+    is made a vertex, a triangle or a point of the outline, a source vertex's attributes are
+    copied once as the piece is built, and the arithmetic is the one it always did, in the same
+    order, so what it gives has not changed by a bit (the snapshots).
   - **What can be cut is a `Sliceable`** (`engine/fragments.ts`): closed meshes hanging from one
     root, whose place and turn are the frame the cut is made in. `EnemyView.solid(enemy)` and
     `FragmentView.solid(body)` both give one, each first putting the root exactly where the
@@ -821,7 +835,11 @@ plugin for the dev server only (see Editor).
     came with. **To make something else cuttable, give it a `solid()` like these.**
     `sliceSolid(solid, cut, { minVolume, time })`: `time` is a `StageTimer`, which the bench
     wraps round each stage of the cut (copy, split, measure, recentre, points); the game gives
-    none. `FragmentView.triangles()` is what the pieces hold, for the admin's readout.
+    none. `FragmentView.triangles()` is what the pieces hold, for the admin's readout. A part is
+    copied into the cut's frame, and a piece recentred, by `applyMatrix`: three's
+    `applyMatrix4` to the last bit, in a loop over each attribute's array. A piece's points are
+    worked out on typed arrays too (`shapeOf`: its corners hashed once each, then sorted into a
+    grid, so the furthest along each direction is looked for only where it can be).
   - **An animated model is cut in the pose it is drawn in.** Skinning happens on the GPU, so a
     `SkinnedMesh`'s geometry is its rest pose; `createPosedMesh` (`engine/pose.ts`) does on the
     CPU what its shader does, into a plain mesh, and that is what the beam meets and the slicer
@@ -858,7 +876,10 @@ plugin for the dev server only (see Editor).
   - Nothing of it is in the editor: `LASER` and `FRAGMENTS` are constants.
   - **What it costs is measured, and its faults are pinned** (phase 0 of the slicer's plan).
     `pnpm bench:cuts` and the workbench's Cuts tab run one bench (`engine/cutBench.ts`) on the
-    same seeded cuts, so a phone is timed on the computer's very work. The slicer's tests cut each test shape 100 times (closed, volume kept), record what it
+    same seeded cuts, so a phone is timed on the computer's very work. Phase 1 made the same
+    cuts cheaper, leaving every one as it was: on an M1 Pro, the soldier (10,000 triangles) is
+    cut in about 2.5 ms with 0.3 MB of heap, and a ray meets it in 0.1 ms (11.5 ms, 21.8 MB and
+    0.6 ms before). The slicer's tests cut each test shape 100 times (closed, volume kept), record what it
     gives on a few shapes (`__snapshots__/`: a change to the slicer shows there, on purpose or
     not), and hold today's known faults as expected failures (`it.fails`): a face lying in the
     plane (F2), a gap in the mesh (F3), separate lumps kept as one piece (F1), and the box's

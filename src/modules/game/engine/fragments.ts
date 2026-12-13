@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import {
+  attributeValues,
   type GeometryMeasure,
   measureGeometry,
   sliceGeometry,
+  withRoom,
 } from '@/modules/game/engine/geometrySlicer';
 import {
   type CutPiece,
@@ -82,45 +84,229 @@ const SPREAD: readonly THREE.Vector3[] = Array.from({ length: MAX_POINTS }, (_, 
 
 const UNSCALED = new THREE.Vector3(1, 1, 1);
 
+/** Corners closer than this (rounded to the same tenth of a millimetre) are one. */
+const CORNER_GRAIN = 1e4;
+
+/** Every corner of a piece once, in the order its meshes have them. */
+interface Corners {
+  /** Three numbers a corner. */
+  places: Float64Array;
+  count: number;
+}
+
+/**
+ * The arrays a piece's points are worked out in, kept from one piece to the next: `shapeOf` is
+ * done with them before it is asked for the next piece's.
+ */
+const SCRATCH = {
+  places: new Float64Array(0),
+  rounded: new Float64Array(0),
+  table: new Int32Array(0),
+  cellOf: new Int32Array(0),
+  sorted: new Int32Array(0),
+  picked: new Uint8Array(0),
+};
+
+/**
+ * The corners of `parts`, each place once: a hash of their rounded places on typed arrays, so
+ * nothing is made a vertex. Their places are in `SCRATCH` until the next piece's are worked out.
+ */
+function cornersOf(parts: readonly PiecePart[]): Corners {
+  let total = 0;
+  for (const { geometry } of parts) {
+    total += geometry.getAttribute('position').count;
+  }
+
+  // Open addressing, at most half full.
+  const room = 2 ** Math.ceil(Math.log2(total * 2 + 2));
+  const mask = room - 1;
+  SCRATCH.places = withRoom(SCRATCH.places, total * 3);
+  SCRATCH.rounded = withRoom(SCRATCH.rounded, total * 3);
+  SCRATCH.table = withRoom(SCRATCH.table, room);
+  const { places, rounded, table } = SCRATCH;
+  table.fill(-1, 0, room);
+  let count = 0;
+
+  for (const { geometry } of parts) {
+    const position = geometry.getAttribute('position');
+    const values = attributeValues(position);
+
+    for (let i = 0; i < position.count; i++) {
+      const x = values[i * 3];
+      const y = values[i * 3 + 1];
+      const z = values[i * 3 + 2];
+      const rx = Math.round(x * CORNER_GRAIN);
+      const ry = Math.round(y * CORNER_GRAIN);
+      const rz = Math.round(z * CORNER_GRAIN);
+      let slot =
+        (Math.imul(rx | 0, 73_856_093) ^
+          Math.imul(ry | 0, 19_349_663) ^
+          Math.imul(rz | 0, 83_492_791)) &
+        mask;
+      let known = false;
+
+      while (table[slot] >= 0) {
+        const other = table[slot] * 3;
+        if (rounded[other] === rx && rounded[other + 1] === ry && rounded[other + 2] === rz) {
+          known = true;
+          break;
+        }
+        slot = (slot + 1) & mask;
+      }
+
+      if (!known) {
+        table[slot] = count;
+        places[count * 3] = x;
+        places[count * 3 + 1] = y;
+        places[count * 3 + 2] = z;
+        rounded[count * 3] = rx;
+        rounded[count * 3 + 1] = ry;
+        rounded[count * 3 + 2] = rz;
+        count += 1;
+      }
+    }
+  }
+
+  return { places, count };
+}
+
+/** Cells a side of the grid the corners are sorted into for `furthestAlong`. */
+const GRID = 4;
+
+/**
+ * For each of `SPREAD`'s directions, the corner furthest along it (the first of them, on a tie),
+ * each corner once, in the directions' order. The corners are sorted into a grid first, and a
+ * cell whose box cannot reach past the best so far is never looked into.
+ */
+function furthestAlong({ places, count }: Corners, box: THREE.Box3): number[] {
+  const { min, max } = box;
+  const cells = GRID * GRID * GRID;
+  SCRATCH.cellOf = withRoom(SCRATCH.cellOf, count);
+  SCRATCH.sorted = withRoom(SCRATCH.sorted, count);
+  SCRATCH.picked = withRoom(SCRATCH.picked, count);
+  const { cellOf, sorted, picked } = SCRATCH;
+  picked.fill(0, 0, count);
+  const starts = new Int32Array(cells + 1);
+  const cellOfAxis = (value: number, low: number, high: number) =>
+    high > low ? Math.min(GRID - 1, Math.floor(((value - low) / (high - low)) * GRID)) : 0;
+
+  for (let corner = 0; corner < count; corner++) {
+    const cell =
+      cellOfAxis(places[corner * 3], min.x, max.x) +
+      GRID *
+        (cellOfAxis(places[corner * 3 + 1], min.y, max.y) +
+          GRID * cellOfAxis(places[corner * 3 + 2], min.z, max.z));
+    cellOf[corner] = cell;
+    starts[cell + 1] += 1;
+  }
+  for (let cell = 0; cell < cells; cell++) {
+    starts[cell + 1] += starts[cell];
+  }
+
+  // Each cell's corners in their own order, and the box round them.
+  const filled = starts.slice(0, cells);
+  const low = new Float64Array(cells * 3).fill(Infinity);
+  const high = new Float64Array(cells * 3).fill(-Infinity);
+  for (let corner = 0; corner < count; corner++) {
+    const cell = cellOf[corner];
+    sorted[filled[cell]++] = corner;
+    for (let axis = 0; axis < 3; axis++) {
+      low[cell * 3 + axis] = Math.min(low[cell * 3 + axis], places[corner * 3 + axis]);
+      high[cell * 3 + axis] = Math.max(high[cell * 3 + axis], places[corner * 3 + axis]);
+    }
+  }
+
+  // A corner's reach is worked out in floating point, and so is a box's: this much slack keeps
+  // a box from being passed over by a rounding.
+  const largest = Math.max(
+    Math.abs(min.x),
+    Math.abs(min.y),
+    Math.abs(min.z),
+    Math.abs(max.x),
+    Math.abs(max.y),
+    Math.abs(max.z),
+  );
+  const slack = 1e-12 * (1 + largest);
+  const reach = new Float64Array(cells);
+  const kept: number[] = [];
+
+  for (const direction of SPREAD) {
+    const { x: dx, y: dy, z: dz } = direction;
+    let first = 0;
+
+    for (let cell = 0; cell < cells; cell++) {
+      reach[cell] =
+        starts[cell + 1] === starts[cell]
+          ? -Infinity
+          : (dx > 0 ? high[cell * 3] : low[cell * 3]) * dx +
+            (dy > 0 ? high[cell * 3 + 1] : low[cell * 3 + 1]) * dy +
+            (dz > 0 ? high[cell * 3 + 2] : low[cell * 3 + 2]) * dz;
+      if (reach[cell] > reach[first]) {
+        first = cell;
+      }
+    }
+
+    let best = -Infinity;
+    let furthest = -1;
+
+    // The cell reaching furthest first (`step` -1), then every other that can still beat it.
+    for (let step = -1; step < cells; step++) {
+      const cell = step < 0 ? first : step;
+
+      if (step >= 0 && (cell === first || reach[cell] + slack < best)) {
+        continue;
+      }
+      for (let at = starts[cell]; at < starts[cell + 1]; at++) {
+        const corner = sorted[at];
+        const along =
+          places[corner * 3] * dx + places[corner * 3 + 1] * dy + places[corner * 3 + 2] * dz;
+
+        if (along > best || (along === best && corner < furthest)) {
+          best = along;
+          furthest = corner;
+        }
+      }
+    }
+
+    if (furthest >= 0 && picked[furthest] === 0) {
+      picked[furthest] = 1;
+      kept.push(furthest);
+    }
+  }
+
+  return kept;
+}
+
 /**
  * A piece's shape for the physics: points on its surface and the box round them. Every corner
  * of the meshes counts once; with more than `MAX_POINTS` of them, the ones that stick out
  * furthest, all the way round.
  */
 function shapeOf(parts: readonly PiecePart[], volume: number): SolidShape {
-  const corners: THREE.Vector3[] = [];
-  const seen = new Set<string>();
+  const corners = cornersOf(parts);
+  const { places, count } = corners;
+  const box = new THREE.Box3();
 
-  for (const { geometry } of parts) {
-    const position = geometry.getAttribute('position');
-
-    for (let i = 0; i < position.count; i++) {
-      const corner = new THREE.Vector3().fromBufferAttribute(position, i);
-      const key = `${Math.round(corner.x * 1e4)}:${Math.round(corner.y * 1e4)}:${Math.round(corner.z * 1e4)}`;
-
-      if (!seen.has(key)) {
-        seen.add(key);
-        corners.push(corner);
-      }
-    }
+  for (let corner = 0; corner < count; corner++) {
+    box.min.x = Math.min(box.min.x, places[corner * 3]);
+    box.min.y = Math.min(box.min.y, places[corner * 3 + 1]);
+    box.min.z = Math.min(box.min.z, places[corner * 3 + 2]);
+    box.max.x = Math.max(box.max.x, places[corner * 3]);
+    box.max.y = Math.max(box.max.y, places[corner * 3 + 1]);
+    box.max.z = Math.max(box.max.z, places[corner * 3 + 2]);
   }
 
   const kept =
-    corners.length <= MAX_POINTS
-      ? corners
-      : [
-          ...new Set(
-            SPREAD.map((direction) =>
-              corners.reduce((furthest, corner) =>
-                corner.dot(direction) > furthest.dot(direction) ? corner : furthest,
-              ),
-            ),
-          ),
-        ];
-  const box = new THREE.Box3().setFromPoints(corners);
+    count <= MAX_POINTS
+      ? Array.from({ length: count }, (_, corner) => corner)
+      : furthestAlong(corners, box);
+  const points: number[] = [];
+  for (const corner of kept) {
+    points.push(places[corner * 3], places[corner * 3 + 1], places[corner * 3 + 2]);
+  }
 
   return {
-    points: kept.flatMap((corner) => [corner.x, corner.y, corner.z]),
+    points,
     min: { x: box.min.x, y: box.min.y, z: box.min.z },
     max: { x: box.max.x, y: box.max.y, z: box.max.z },
     volume,
@@ -139,6 +325,107 @@ function measureParts(parts: readonly PiecePart[]): GeometryMeasure {
   }
 
   return { volume, center: center.divideScalar(volume) };
+}
+
+/** An attribute this file can work on in its own array: 32-bit floats, as they are. */
+function plainFloats(
+  attribute: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined,
+): attribute is THREE.BufferAttribute {
+  return (
+    !attribute ||
+    (!('isInterleavedBufferAttribute' in attribute) &&
+      !attribute.normalized &&
+      attribute.array instanceof Float32Array)
+  );
+}
+
+/** A vector turned, before it is normalised: kept in doubles, as three keeps it. */
+const turned = new Float64Array(3);
+
+/**
+ * Put `turned` at `at` in `array`, normalised as three's `normalize` does: multiplied by one
+ * over its length.
+ */
+function putNormalised(array: Float32Array, at: number) {
+  const x = turned[0];
+  const y = turned[1];
+  const z = turned[2];
+  const scale = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+  array[at] = x * scale;
+  array[at + 1] = y * scale;
+  array[at + 2] = z * scale;
+}
+
+/**
+ * What `geometry.applyMatrix4(matrix)` does, to the last bit, in a loop over each attribute's
+ * own array instead of a vector a vertex: the places moved, the normals and tangents turned and
+ * normalised again, the bounds worked out again where it had them. An attribute that is not
+ * plain 32-bit floats is left to three.
+ */
+export function applyMatrix(geometry: THREE.BufferGeometry, matrix: THREE.Matrix4) {
+  const position = geometry.attributes.position;
+  const normal = geometry.attributes.normal;
+  const tangent = geometry.attributes.tangent;
+
+  if (!plainFloats(position) || !plainFloats(normal) || !plainFloats(tangent)) {
+    geometry.applyMatrix4(matrix);
+    return;
+  }
+
+  const e = matrix.elements;
+
+  if (position) {
+    const array = position.array as Float32Array;
+    const size = position.itemSize;
+    for (let at = 0; at < position.count * size; at += size) {
+      const x = array[at];
+      const y = array[at + 1];
+      const z = array[at + 2];
+      const w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
+      array[at] = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w;
+      array[at + 1] = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w;
+      array[at + 2] = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;
+    }
+    position.needsUpdate = true;
+  }
+
+  if (normal) {
+    const n = new THREE.Matrix3().getNormalMatrix(matrix).elements;
+    const array = normal.array as Float32Array;
+    const size = normal.itemSize;
+    for (let at = 0; at < normal.count * size; at += size) {
+      const x = array[at];
+      const y = array[at + 1];
+      const z = array[at + 2];
+      turned[0] = n[0] * x + n[3] * y + n[6] * z;
+      turned[1] = n[1] * x + n[4] * y + n[7] * z;
+      turned[2] = n[2] * x + n[5] * y + n[8] * z;
+      putNormalised(array, at);
+    }
+    normal.needsUpdate = true;
+  }
+
+  if (tangent) {
+    const array = tangent.array as Float32Array;
+    const size = tangent.itemSize;
+    for (let at = 0; at < tangent.count * size; at += size) {
+      const x = array[at];
+      const y = array[at + 1];
+      const z = array[at + 2];
+      turned[0] = e[0] * x + e[4] * y + e[8] * z;
+      turned[1] = e[1] * x + e[5] * y + e[9] * z;
+      turned[2] = e[2] * x + e[6] * y + e[10] * z;
+      putNormalised(array, at);
+    }
+    tangent.needsUpdate = true;
+  }
+
+  if (geometry.boundingBox !== null) {
+    geometry.computeBoundingBox();
+  }
+  if (geometry.boundingSphere !== null) {
+    geometry.computeBoundingSphere();
+  }
 }
 
 /** The plane of a cut, through `point` with normal `normal`, in the solid's own frame. */
@@ -204,9 +491,8 @@ export function sliceSolid(
   for (const { mesh, surface } of solid.parts) {
     // A copy, in the frame.
     const source = time('copy', () => {
-      const copy = mesh.geometry
-        .clone()
-        .applyMatrix4(new THREE.Matrix4().multiplyMatrices(toFrame, mesh.matrixWorld));
+      const copy = mesh.geometry.clone();
+      applyMatrix(copy, new THREE.Matrix4().multiplyMatrices(toFrame, mesh.matrixWorld));
 
       // Drawn with one material, it is all surface, whatever slots its geometry came with (a
       // cylinder's ends, a box's sides). Drawn with a list, it is a piece of an earlier cut, and
@@ -256,8 +542,9 @@ export function sliceSolid(
     }
 
     time('recentre', () => {
+      const back = new THREE.Matrix4().makeTranslation(-center.x, -center.y, -center.z);
       for (const { geometry } of parts) {
-        geometry.translate(-center.x, -center.y, -center.z);
+        applyMatrix(geometry, back);
       }
     });
 

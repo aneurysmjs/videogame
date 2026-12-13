@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { dequantize } from '@/modules/game/engine/dequantize';
 import {
+  type CutPlane,
   type CutStage,
   type Sliceable,
   type SlicedSolid,
@@ -18,6 +19,7 @@ import {
   triangleCount,
   zeroAreaTriangles,
 } from '@/modules/game/engine/meshChecks';
+import { firstHit, type RayReach } from '@/modules/game/engine/meshRay';
 import { createPosedMesh, type PosedMesh } from '@/modules/game/engine/pose';
 import { STEM, stemWithCap, sphereWithGap, TEST_SOLIDS } from '@/modules/game/engine/testShapes';
 import { chance } from '@/modules/game/lib/hash';
@@ -428,6 +430,30 @@ function perStage<T>(make: () => T): Record<CutStage, T> {
   return { copy: make(), split: make(), measure: make(), recentre: make(), points: make() };
 }
 
+interface HeapOfCutsParams {
+  cuts: readonly CutPlane[];
+  allocated: () => number;
+}
+
+/**
+ * The heap a cut allocates, on average: the same cuts again, one after another with nothing in
+ * between, each let go of. V8 counts what it allocates a buffer at a time, so a cut weighed on
+ * its own was charged for whatever ran before it; over a run of nothing but cuts, that evens
+ * out. A typed array's numbers are not on this heap, only the array.
+ */
+function heapOfCuts(solid: Sliceable, { cuts, allocated }: HeapOfCutsParams): number {
+  if (cuts.length === 0) {
+    return 0;
+  }
+
+  const before = allocated();
+  for (const cut of cuts) {
+    disposeOf(sliceSolid(solid, cut));
+  }
+
+  return (allocated() - before) / cuts.length;
+}
+
 /** Time `plan.cuts` random cuts of the whole body, each stage inside each cut. */
 async function timeCuts(
   { posed, solid, box }: BenchSolid,
@@ -438,7 +464,7 @@ async function timeCuts(
   const stages = Object.keys(STAGE_LABELS) as CutStage[];
   const times = perStage<number[]>(() => []);
   const whole: number[] = [];
-  const heap: number[] = [];
+  const cutsMade: CutPlane[] = [];
   const added: number[] = [];
   const flaws: FlawCount = { pieces: 0, flawed: 0, worst: 0 };
 
@@ -454,19 +480,14 @@ async function timeCuts(
       spent[stage] += performance.now() - start;
       return done;
     };
-    const heapBefore = allocated?.() ?? 0;
+    const cut: CutPlane = { point: { x: point.x, y: point.y, z: point.z }, normal: plane.normal };
     const start = performance.now();
-    const sliced = sliceSolid(
-      solid,
-      { point: { x: point.x, y: point.y, z: point.z }, normal: plane.normal },
-      { time },
-    );
+    const sliced = sliceSolid(solid, cut, { time });
     const took = performance.now() - start;
-    const heapAfter = allocated?.() ?? 0;
 
     if (sliced && draw >= plan.warmUp) {
       whole.push(took);
-      heap.push(heapAfter - heapBefore);
+      cutsMade.push(cut);
       for (const stage of stages) {
         times[stage].push(spent[stage]);
       }
@@ -489,7 +510,7 @@ async function timeCuts(
     cut: {
       cuts: whole.length,
       time: timingOf(whole),
-      heap: allocated ? averageOf(heap) : null,
+      heap: allocated ? heapOfCuts(solid, { cuts: cutsMade, allocated }) : null,
       added: averageOf(added),
     },
     stages: stages
@@ -504,9 +525,9 @@ interface PlannedParams {
   seed: number;
 }
 
-/** Rays from all round the body at random points on it, as the beam's are. */
+/** Rays from all round the body at random points on it, as the beam's are, met as it meets them. */
 function timeRays({ posed, box }: BenchSolid, { plan, seed }: PlannedParams): RayCost {
-  const raycaster = new THREE.Raycaster();
+  const beam: RayReach = { ray: new THREE.Ray(), near: 0, far: Infinity };
   const center = box.getCenter(new THREE.Vector3());
   const reach = box.getSize(new THREE.Vector3()).length() * 1.5;
   const origin = new THREE.Vector3();
@@ -515,8 +536,8 @@ function timeRays({ posed, box }: BenchSolid, { plan, seed }: PlannedParams): Ra
     const plane = randomPlane({ box, seed: seed + 1, draw });
     plane.coplanarPoint(target);
     origin.copy(center).addScaledVector(plane.normal, reach);
-    raycaster.set(origin, target.sub(origin).normalize());
-    raycaster.intersectObject(posed.mesh, false);
+    beam.ray.set(origin, target.sub(origin).normalize());
+    firstHit(posed.mesh, beam);
   };
   const stepOf = (rays: number, step: number) =>
     timeOf(() => {

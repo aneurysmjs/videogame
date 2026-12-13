@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Sliceable } from '@/modules/game/engine/fragments';
+import { firstHit, type RayReach } from '@/modules/game/engine/meshRay';
 import type { BeamContact, CutTarget, ShownBeam } from '@/modules/game/lib/laser';
 import type { Vec3 } from '@/modules/game/lib/level';
 
@@ -104,7 +105,7 @@ interface Spark {
  * and a light where it lands. Everything is made once and kept; with the beam off it is hidden.
  */
 export function createLaserBeam(scene: THREE.Scene, style: BeamStyle = CUTTER): LaserBeamView {
-  const raycaster = new THREE.Raycaster();
+  const reach: RayReach = { ray: new THREE.Ray(), near: 0, far: 0 };
 
   // A bar along +y, one unit long: scaled to the beam's length and turned along it.
   const barGeometry = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
@@ -216,22 +217,21 @@ export function createLaserBeam(scene: THREE.Scene, style: BeamStyle = CUTTER): 
         return null;
       }
 
-      raycaster.ray.origin.set(origin.x, origin.y, origin.z);
-      raycaster.ray.direction.set(direction.x, direction.y, direction.z);
-      raycaster.near = near;
-      raycaster.far = far;
+      reach.ray.origin.set(origin.x, origin.y, origin.z);
+      reach.ray.direction.set(direction.x, direction.y, direction.z);
+      reach.near = near;
+      reach.far = far;
 
       let nearest: BeamHit | null = null;
 
       for (const { target, solid } of solids) {
-        if (solid.bounds && !raycaster.ray.intersectsBox(solid.bounds)) {
+        if (solid.bounds && !reach.ray.intersectsBox(solid.bounds)) {
           continue;
         }
 
         solid.prepare?.();
         for (const { mesh } of solid.parts) {
-          // Nearest first.
-          const [hit] = raycaster.intersectObject(mesh, false);
+          const hit = firstHit(mesh, reach);
 
           if (hit && (!nearest || hit.distance < nearest.distance)) {
             nearest = {

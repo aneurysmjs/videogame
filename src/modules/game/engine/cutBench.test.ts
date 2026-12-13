@@ -118,8 +118,9 @@ describe('runCutBench', () => {
       allocated: () => (bytes += 1000),
     });
 
-    // Asked once before a cut and once after.
-    expect(report.cut.heap).toBe(1000);
+    // Asked once before a run of nothing but cuts and once after: what is between, a cut each.
+    expect(report.cut.cuts).toBeGreaterThan(1);
+    expect(report.cut.heap).toBe(1000 / report.cut.cuts);
   });
 
   it('says it all in lines of text', async () => {

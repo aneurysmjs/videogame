@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
+  applyMatrix,
   createFragmentView,
   type Sliceable,
   sliceSolid,
@@ -331,5 +332,60 @@ describe('createFragmentView', () => {
 
     view.dispose();
     expect(scene.children).toHaveLength(0);
+  });
+});
+
+describe('applyMatrix', () => {
+  /** A sphere with every attribute a model's mesh has, and its bounds worked out. */
+  const shaded = () => {
+    const geometry = new THREE.SphereGeometry(0.7, 16, 12);
+    geometry.computeTangents();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    return geometry;
+  };
+  const MATRICES = {
+    'turned, scaled and moved': new THREE.Matrix4().compose(
+      new THREE.Vector3(0.4, -1.2, 2.5),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, -1.1, 0.7)),
+      new THREE.Vector3(1.3, 0.8, 1.1),
+    ),
+    'moved, as a piece is recentred': new THREE.Matrix4().makeTranslation(-0.31, 0.07, -1.9),
+  };
+
+  for (const [name, matrix] of Object.entries(MATRICES)) {
+    it(`does what three's applyMatrix4 does, to the last bit: ${name}`, () => {
+      const ours = shaded();
+      const three = shaded().applyMatrix4(matrix);
+      applyMatrix(ours, matrix);
+
+      for (const attribute of ['position', 'normal', 'tangent', 'uv']) {
+        expect(ours.getAttribute(attribute).array).toEqual(three.getAttribute(attribute).array);
+      }
+      expect(ours.boundingBox).toEqual(three.boundingBox);
+      expect(ours.boundingSphere).toEqual(three.boundingSphere);
+    });
+  }
+
+  it('leaves what is not plain 32-bit floats to three', () => {
+    const packed = () => {
+      const geometry = new THREE.BoxGeometry(1, 1.5, 2);
+      const places = geometry.getAttribute('position');
+      geometry.setAttribute(
+        'position',
+        new THREE.BufferAttribute(
+          Int16Array.from(places.array, (value) => Math.round(value * 32_767)),
+          3,
+          true,
+        ),
+      );
+      return geometry;
+    };
+    const ours = packed();
+    const three = packed().applyMatrix4(MATRICES['turned, scaled and moved']);
+    applyMatrix(ours, MATRICES['turned, scaled and moved']);
+
+    expect(ours.getAttribute('position').array).toEqual(three.getAttribute('position').array);
+    expect(ours.getAttribute('normal').array).toEqual(three.getAttribute('normal').array);
   });
 });
