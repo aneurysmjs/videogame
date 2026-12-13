@@ -37,6 +37,13 @@ export const GAIT = {
   /** A moving clip is never played slower or faster than this, however slow or fast she goes. */
   minRate: 0.25,
   maxRate: 3,
+  /**
+   * How far through the jump her pose gets while her drones lift her (`liftedAir`; 0 is leaving
+   * the ground, 0.5 the top). This early in a jump her legs are still straight under her: she
+   * stands on the drones. Left to the jump itself they tuck up on the way, away from the drones
+   * under her soles, and nothing seems to push her.
+   */
+  liftAir: 0.2,
 } as const;
 
 /** How she moves over the ground, each with a clip of its own. */
@@ -119,6 +126,22 @@ export function gaitOf({
   const rate = (speed / stride) * (cycles[moving] ?? 1);
 
   return { moving, rate: Math.min(GAIT.maxRate, Math.max(GAIT.minRate, rate)), air: null };
+}
+
+export interface LiftedAirParams {
+  /** How fast she is going up now. */
+  rising: number;
+  /** How fast the jump she is being lifted on left (`MOVEMENT.airJumpSpeed`). */
+  liftSpeed: number;
+}
+
+/**
+ * How far through the jump she is shown while her drones lift her, in place of `Gait.air`: from
+ * 0 as they take her to `GAIT.liftAir` as she stops rising, so she stands on them all the way
+ * up. The view lets her catch up with the jump once they let go.
+ */
+export function liftedAir({ rising, liftSpeed }: LiftedAirParams): number {
+  return GAIT.liftAir * Math.min(1, Math.max(0, 1 - rising / liftSpeed));
 }
 
 /**

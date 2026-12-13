@@ -10,6 +10,7 @@ import {
   type GameSetup,
   gameSetup,
   type GameState,
+  type GameStep,
   stepGame,
 } from '@/modules/game/lib/game';
 import { at, type Vec3 } from '@/modules/game/lib/level';
@@ -49,10 +50,12 @@ interface OpenGameParams {
   /** The one enemy's patrol: it appears at the first point, facing the second. */
   patrol: Vec3[];
   mode?: GameSetup['mode'];
+  /** The game's tuning: with no drones, unless given one with some. */
+  tuning?: Tuning;
 }
 
 /** A game on an open floor, the spawn at (0, 6), with one soldier on `patrol` and no drones. */
-function openGame({ patrol, mode }: OpenGameParams): GameSetup {
+function openGame({ patrol, mode, tuning = ALONE }: OpenGameParams): GameSetup {
   const level: LevelDefinition = {
     ...TEST_LEVEL_DEFINITION,
     id: 'open',
@@ -64,7 +67,7 @@ function openGame({ patrol, mode }: OpenGameParams): GameSetup {
   return gameSetup({
     content: { ...TEST_CONTENT, levels: [level] },
     level: 'open',
-    tuning: ALONE,
+    tuning,
     seed: 1,
     mode,
   });
@@ -347,6 +350,88 @@ describe('her heading', () => {
     const down: GameState = { ...start, vitals: { ...start.vitals, health: 0, downFor: 0 } };
 
     expect(step(down, { ...IDLE, aim: aimAt(at(8, 6)) }).player.facing).toBe(Math.PI);
+  });
+});
+
+describe('a jump made in the air', () => {
+  /** The step of the first jump she jumps again on: a fifth of a second in, still rising. */
+  const AGAIN = 12;
+  const far: Vec3[] = [at(0, -12), at(0, -16)];
+
+  /** A jump off the floor and another in the air: every step's state and what it caused. */
+  function doubleJump(setup: GameSetup, steps = 40): GameStep[] {
+    const played: GameStep[] = [];
+    let state = createGameState(setup);
+
+    for (let n = 0; n < steps; n++) {
+      const input: GameInput = {
+        ...IDLE,
+        intent: { ...IDLE.intent, jump: n === 0 || n === AGAIN },
+      };
+      const stepped = stepGame(state, { input, dt: STEP, setup, ports: { laser: port() } });
+      played.push(stepped);
+      state = stepped.state;
+    }
+
+    return played;
+  }
+
+  /** The names of the sounds a step made, in order. */
+  function soundsOf({ events }: GameStep): string[] {
+    return events.flatMap((event) => (event.kind === 'sound' ? [event.cue.name] : []));
+  }
+
+  it('puts two drones under her feet in the step she makes it', () => {
+    const played = doubleJump(openGame({ patrol: far, mode: 'frozen', tuning: TUNING }));
+    const lifting = (n: number) => played[n].state.drones.filter((drone) => drone.lifting);
+    const feet = (n: number) => played[n].state.player.position;
+
+    expect(soundsOf(played[0])).toEqual(['jump']);
+    // The drones go after her in the step: they are at it at once, not a step late.
+    expect(soundsOf(played[AGAIN])).toEqual(['jump']);
+    expect(lifting(AGAIN - 1)).toHaveLength(0);
+    expect(lifting(AGAIN)).toHaveLength(2);
+
+    // A tenth of a second on they are under her soles, and she is still going up.
+    const soon = AGAIN + 8;
+    expect(played[soon].state.player.velocity.y).toBeGreaterThan(0);
+    for (const drone of lifting(soon)) {
+      expect(drone.position.y).toBeLessThan(feet(soon).y);
+      expect(
+        Math.hypot(drone.position.x - feet(soon).x, drone.position.z - feet(soon).z),
+      ).toBeLessThan(0.5);
+    }
+
+    // Once she stops rising they are let go, and nothing more is heard of it.
+    const top = played.findIndex(({ state }, n) => n > AGAIN && state.player.velocity.y <= 0);
+    expect(lifting(top - 1)).toHaveLength(2);
+    expect(lifting(top)).toHaveLength(0);
+    expect(played.flatMap(soundsOf)).toEqual(['jump', 'jump']);
+  });
+
+  it('is made the same with no drones', () => {
+    const alone = doubleJump(openGame({ patrol: far, mode: 'frozen' }));
+    const withDrones = doubleJump(openGame({ patrol: far, mode: 'frozen', tuning: TUNING }));
+
+    expect(alone.flatMap(soundsOf)).toEqual(['jump', 'jump']);
+    expect(alone[AGAIN].state.player.airJumps).toBe(1);
+    expect(alone.map(({ state }) => state.player)).toEqual(
+      withDrones.map(({ state }) => state.player),
+    );
+  });
+
+  it('lets go of her drones when she goes down on the way up', () => {
+    const setup = openGame({ patrol: far, mode: 'frozen', tuning: TUNING });
+    const rising = doubleJump(setup, AGAIN + 4).at(-1)?.state;
+    const struck = rising && {
+      ...rising,
+      vitals: { ...rising.vitals, health: 0, downFor: 0 },
+    };
+    const down =
+      struck && stepGame(struck, { input: IDLE, dt: STEP, setup, ports: { laser: port() } });
+
+    expect(rising?.drones.filter((drone) => drone.lifting)).toHaveLength(2);
+    expect(down?.state.drones.every((drone) => !drone.lifting)).toBe(true);
   });
 });
 

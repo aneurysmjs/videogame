@@ -4,6 +4,7 @@ import {
   easeToward,
   GAIT,
   gaitOf,
+  liftedAir,
   jumpPhases,
   castClips,
   CLIP_FILES,
@@ -98,6 +99,25 @@ describe('gaitOf', () => {
     // Falling further than she rose: still coming down.
     expect(air(-30).air).toBe(1);
     expect(air(2).air).toBeCloseTo(0.375);
+  });
+
+  it('stays near the start of the jump while her drones lift her: she stands on them', () => {
+    const lifted = (rising: number) => liftedAir({ rising, liftSpeed: 7 });
+    const alone = (y: number) =>
+      gaitOf({ ...base, grounded: false, velocity: { x: 0, y, z: 0 } }).air ?? 1;
+
+    // As they take her, and all the way up: never as far as the jump itself would have her.
+    expect(lifted(7)).toBe(0);
+    expect(lifted(3.5)).toBeCloseTo(GAIT.liftAir / 2);
+    expect(lifted(0)).toBe(GAIT.liftAir);
+    for (const rising of [7, 5, 3.5, 2, 0.5, 0]) {
+      expect(lifted(rising)).toBeLessThanOrEqual(alone(rising));
+    }
+    // Well short of the top of a jump, where her legs are tucked up.
+    expect(GAIT.liftAir).toBeLessThan(0.25);
+    // Faster than it left, or falling: within the same bounds.
+    expect(lifted(9)).toBe(0);
+    expect(lifted(-3)).toBe(GAIT.liftAir);
   });
 
   it('holds the stride in the air, and remembers how she was moving', () => {

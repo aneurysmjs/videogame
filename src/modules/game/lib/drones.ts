@@ -3,6 +3,7 @@ import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 import { wrapAngle } from '@/modules/game/lib/orbit';
 import { clearLine, rayEntersBox } from '@/modules/game/lib/ray';
 import type { Shot } from '@/modules/game/lib/shooting';
+import { add, lerp, ZERO } from '@/modules/game/lib/vec3';
 
 /**
  * The player's drones as plain data plus pure functions. No three.js: the engine steps them at
@@ -13,6 +14,11 @@ import type { Shot } from '@/modules/game/lib/shooting';
  * are four routes; past four drones they share them, spaced evenly round each. A drone shoots the
  * nearest enemy within `range` that it has a clear line to. They take turns: one shot at a time,
  * `volleyGap` apart, so an enemy walking into range meets a steady patter rather than a volley.
+ *
+ * **They lift their owner on a jump made in the air** (`DroneOwner.lifted`): two of them leave
+ * their laps, dart under the owner's feet and stay under their soles while they rise, as if
+ * pushing them up. It is only how the jump looks: the jump is the physics' (`lib/physics.ts`),
+ * made the same with no drones at all.
  *
  * How many there are, how fast and wide they fly and how they shoot is `DroneTuning`, which the
  * editor changes while the game runs.
@@ -31,6 +37,8 @@ export interface Drone {
   target: number | null;
   /** Seconds since it last fired (`Infinity` if it never has). */
   sinceShot: number;
+  /** Whether it is under its owner's feet, lifting them (`DroneOwner.lifted`), not on its lap. */
+  lifting: boolean;
 }
 
 /** How one drone flies round its owner. */
@@ -55,6 +63,13 @@ export interface DroneOwner {
   facing: number;
   /** Whether the owner is up. The drones of an owner who is down hold fire and sink. */
   alive: boolean;
+  /** How fast the owner moves: a drone under their feet is carried along at it. */
+  velocity: Vec3;
+  /**
+   * Whether the owner is rising on a jump made in the air (`risingOnAirJump`): all the while,
+   * two drones are under their feet.
+   */
+  lifted: boolean;
 }
 
 /** What the editor can change about the drones while the game runs. Defaults: `content/drones.json`. */
@@ -103,6 +118,19 @@ export const DRONE = {
   overhead: 2.2,
   /** How high above the owner's feet the drones wait while the owner is down. */
   restHeight: 0.35,
+  /**
+   * How hard a drone lifting its owner closes on its place under their foot, per second: nine
+   * tenths of the way in a tenth of a second, from wherever it was on its lap. The jump does not
+   * wait for it, so it has to be there almost at once.
+   */
+  rush: 25,
+  /** How far under the owner's feet a lifting drone's middle is: its top just under their soles. */
+  underFoot: 0.25,
+  /**
+   * How far either side of the middle of the owner's feet the two lifting drones are: both
+   * under the feet, and further apart than a drone is wide, so they never touch.
+   */
+  footSpread: 0.28,
 } as const;
 
 /**
@@ -213,6 +241,100 @@ function overheadOf(feet: Vec3): Vec3 {
   return { x: feet.x, y: feet.y + DRONE.overhead, z: feet.z };
 }
 
+/** A hair more room than a drone keeps: a line that far over a block's top is clear of it. */
+const SKIN = 1e-3;
+
+/** How high what the owner is over is: the floor, or the top of a block under them. */
+function groundUnder(feet: Vec3, blocks: readonly Box[]): number {
+  const reach = DRONE.radius + DRONE.clearance;
+  let ground = 0;
+
+  for (const { min, max } of blocks) {
+    const over =
+      feet.x > min.x - reach &&
+      feet.x < max.x + reach &&
+      feet.z > min.z - reach &&
+      feet.z < max.z + reach;
+
+    if (over && max.y <= feet.y + SKIN && max.y > ground) {
+      ground = max.y;
+    }
+  }
+
+  return ground;
+}
+
+/**
+ * The point under the middle of the owner's feet that the lifting drones are either side of:
+ * `underFoot` below their soles, or as low as what is under them leaves room for.
+ */
+function underFeet({ position }: DroneOwner, blocks: readonly Box[]): Vec3 {
+  const lowest = groundUnder(position, blocks) + DRONE.radius + DRONE.clearance + SKIN;
+
+  return { x: position.x, y: Math.max(position.y - DRONE.underFoot, lowest), z: position.z };
+}
+
+/** Where over the floor a drone's place on its lap is from its owner (`size`: the orbit's). */
+function lapOffset({ id, angle }: Drone, size: number): Vec3 {
+  const radius = routeOf(id).radius * size;
+
+  return { x: Math.sin(angle) * radius, y: 0, z: Math.cos(angle) * radius };
+}
+
+interface UnderFootParams {
+  owner: DroneOwner;
+  /** The other drone lifting the owner, if there are two. */
+  partner: Drone | undefined;
+  blocks: readonly Box[];
+  size: number;
+}
+
+/**
+ * Where a drone lifting the owner belongs: under their feet, `footSpread` from the middle on
+ * the side its own lap is on, the other drone the same on the other side. So the two are in
+ * line with their laps: each darts straight in from its side and flies straight back out by it,
+ * and they never cross under the owner. A block beside the owner pulls it in; a drone lifting
+ * alone is under the middle.
+ */
+function underFoot(drone: Drone, { owner, partner, blocks, size }: UnderFootParams): Vec3 {
+  const middle = underFeet(owner, blocks);
+
+  if (!partner) {
+    return middle;
+  }
+
+  const mine = lapOffset(drone, size);
+  const theirs = lapOffset(partner, size);
+  const apart = Math.hypot(mine.x - theirs.x, mine.z - theirs.z) || 1;
+
+  return reachable(
+    middle,
+    {
+      x: middle.x + ((mine.x - theirs.x) / apart) * DRONE.footSpread,
+      y: middle.y,
+      z: middle.z + ((mine.z - theirs.z) / apart) * DRONE.footSpread,
+    },
+    blocks,
+  );
+}
+
+/**
+ * The drones that lift the owner this step: none unless the owner is `lifted`. The ones already
+ * at it stay at it; a lift that starts takes the two lowest, which have nothing under them to
+ * cross on the way down (one drone alone lifts alone).
+ */
+function liftersOf(drones: readonly Drone[], owner: DroneOwner): readonly Drone[] {
+  if (!owner.alive || !owner.lifted) {
+    return [];
+  }
+
+  const lifting = drones.filter((drone) => drone.lifting);
+
+  return lifting.length > 0
+    ? lifting
+    : [...drones].sort((a, b) => a.position.y - b.position.y || a.id - b.id).slice(0, 2);
+}
+
 /**
  * The angle drone `id` keeps on its route in a squad of `count`: the drones that share a route
  * are spread evenly round it, starting from `first`, where the route's first drone is.
@@ -274,7 +396,7 @@ function someoneElseFired(drones: readonly Drone[], index: number, volleyGap: nu
 
 /** `tuning.count` drones, each at its place round `owner` (their feet), ready to fire. */
 export function createDrones(owner: Vec3, facing: number, tuning: DroneTuning): Drone[] {
-  const alive: DroneOwner = { position: owner, facing, alive: true };
+  const alive: DroneOwner = { position: owner, facing, alive: true, velocity: ZERO, lifted: false };
 
   return Array.from({ length: tuning.count }, (_, id) => {
     const angle = slotAngle(id, tuning.count, startAngle(id));
@@ -286,6 +408,7 @@ export function createDrones(owner: Vec3, facing: number, tuning: DroneTuning): 
       facing,
       target: null,
       sinceShot: Infinity,
+      lifting: false,
     };
   });
 }
@@ -315,8 +438,28 @@ export function resizeDrones(drones: Drone[], count: number, owner: DroneOwner):
           facing: owner.facing,
           target: null,
           sinceShot: Infinity,
+          lifting: false,
         };
   });
+}
+
+interface RushUnderParams extends UnderFootParams {
+  dt: number;
+  /** How much of the way it closes this step. */
+  share: number;
+}
+
+/**
+ * A drone lifting the owner, a step on: carried along with the owner (so it closes on its place as the
+ * owner sees it, and one that is there stays there, not a step behind a foot going up at full
+ * speed), then a `share` of the way to its place under their foot. Never the far side of a block
+ * from the owner's feet: it darts in a straight line, and something can be in the way.
+ */
+function rushUnder(drone: Drone, { dt, share, ...under }: RushUnderParams): Vec3 {
+  const { owner, blocks } = under;
+  const carried = add(drone.position, owner.velocity, dt);
+
+  return reachable(underFeet(owner, blocks), lerp(carried, underFoot(drone, under), share), blocks);
 }
 
 export interface StepDronesParams {
@@ -337,6 +480,12 @@ export interface DronesStep {
  * One fixed step for every drone: it flies on round its owner, closes on its place, and shoots
  * the nearest enemy in reach when it is its turn. Returns the shots fired this step (at most one
  * with any volley gap: they take turns), for the engine to launch.
+ *
+ * While the owner is `lifted`, two drones have another place: under the owner's feet
+ * (`underFoot`). Each is carried along with the owner and closes on it at `DRONE.rush`, so it is
+ * there within a few steps and stays under their soles however fast they rise; it holds fire
+ * and looks the way the owner does. Its lap goes on meanwhile, so afterwards it flies back to
+ * where it would have been.
  */
 export function stepDrones(
   drones: readonly Drone[],
@@ -345,22 +494,35 @@ export function stepDrones(
   const next: Drone[] = [...drones];
   const shots: Shot[] = [];
   const closing = 1 - Math.exp(-DRONE.follow * dt);
+  const rushing = 1 - Math.exp(-DRONE.rush * dt);
+  const lifters = liftersOf(drones, owner);
 
   for (const [index, drone] of drones.entries()) {
     const route = routeOf(drone.id);
     const angle = owner.alive
       ? wrapAngle(drone.angle + route.speed * tuning.orbitSpeed * dt)
       : drone.angle;
-    const place = placeOn(route, { angle, owner, blocks: level.blocks, size: tuning.orbitSize });
-    const position = {
-      x: drone.position.x + (place.x - drone.position.x) * closing,
-      y: drone.position.y + (place.y - drone.position.y) * closing,
-      z: drone.position.z + (place.z - drone.position.z) * closing,
-    };
+    const lifting = lifters.includes(drone);
+    const position = lifting
+      ? rushUnder(drone, {
+          owner,
+          partner: lifters.find((other) => other !== drone),
+          blocks: level.blocks,
+          size: tuning.orbitSize,
+          dt,
+          share: rushing,
+        })
+      : lerp(
+          drone.position,
+          placeOn(route, { angle, owner, blocks: level.blocks, size: tuning.orbitSize }),
+          closing,
+        );
 
-    const mark = owner.alive
-      ? nearestTarget({ from: position, targets, blocks: level.blocks, range: tuning.range })
-      : null;
+    // One under the owner's feet is busy: it holds fire.
+    const mark =
+      owner.alive && !lifting
+        ? nearestTarget({ from: position, targets, blocks: level.blocks, range: tuning.range })
+        : null;
     let sinceShot = drone.sinceShot + dt;
 
     // Each drone sees the others as they already are this step, so two never fire at once.
@@ -382,6 +544,7 @@ export function stepDrones(
         : wrapAngle(owner.facing),
       target: mark ? mark.id : null,
       sinceShot,
+      lifting,
     };
   }
 

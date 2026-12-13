@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { TEST_TUNING } from '@/modules/game/lib/fixtures';
-import type { Level } from '@/modules/game/lib/level';
+import { COVER, type Level } from '@/modules/game/lib/level';
 import {
   createPlayerState,
   MOVEMENT,
   type MoveInput,
   type PlayerState,
   PLAYER_SIZE,
+  risingOnAirJump,
   stepPlayer,
   jumped,
 } from '@/modules/game/lib/physics';
@@ -129,32 +130,13 @@ describe('stepPlayer', () => {
     expect(state.grounded).toBe(true);
   });
 
-  it('does not jump again in mid-air', () => {
-    let state = stepPlayer(createPlayerState({ x: 0, y: 0, z: 0 }), {
-      input: { ...idle, jump: true },
-      level: emptyLevel,
-      dt: DT,
-      speed: SPEED,
-    });
-    state = run(state, { input: idle, level: emptyLevel, steps: 20 });
-    const velocityBefore = state.velocity.y;
-
-    state = stepPlayer(state, {
-      input: { ...idle, jump: true },
-      level: emptyLevel,
-      dt: DT,
-      speed: SPEED,
-    });
-
-    expect(state.velocity.y).toBeLessThan(velocityBefore);
-  });
-
-  it('fires a jump pressed just before landing (jump buffer)', () => {
+  it('fires a jump pressed just before landing (jump buffer), with no jump left in the air', () => {
     const falling: PlayerState = {
       ...createPlayerState({ x: 0, y: 0.05, z: 0 }),
       grounded: false,
       velocity: { x: 0, y: -3, z: 0 },
       airTime: 1,
+      airJumps: MOVEMENT.airJumps,
     };
 
     let state = stepPlayer(falling, {
@@ -298,6 +280,148 @@ describe('stepPlayer', () => {
   });
 });
 
+describe('a jump made in the air', () => {
+  const jump: MoveInput = { ...idle, jump: true };
+
+  /** One step of `input` on the open floor. */
+  function step(state: PlayerState, input: MoveInput = idle): PlayerState {
+    return stepPlayer(state, { input, level: emptyLevel, dt: DT, speed: SPEED });
+  }
+
+  /** In the air, `steps` after jumping off the floor. */
+  function airborne(steps: number): PlayerState {
+    return run(step(createPlayerState(emptyLevel.spawn), jump), {
+      input: idle,
+      level: emptyLevel,
+      steps,
+    });
+  }
+
+  /** The highest her feet get from `state` on, with nothing pressed. */
+  function peakFrom(state: PlayerState): number {
+    let next = state;
+    let peak = state.position.y;
+
+    while (!next.grounded) {
+      next = step(next);
+      peak = Math.max(peak, next.position.y);
+    }
+
+    return peak;
+  }
+
+  it('fires on the press, while she is still rising', () => {
+    const rising = airborne(6);
+    const again = step(rising, jump);
+
+    expect(rising.velocity.y).toBeGreaterThan(0);
+    expect(again.velocity.y).toBeCloseTo(MOVEMENT.airJumpSpeed - MOVEMENT.gravity * DT);
+    expect(again.airJumps).toBe(1);
+  });
+
+  it('fires on the press while she is falling, and sends her back up', () => {
+    const falling = airborne(30);
+    const again = step(falling, jump);
+
+    expect(falling.velocity.y).toBeLessThan(0);
+    expect(again.velocity.y).toBeGreaterThan(0);
+    expect(again.position.y).toBeGreaterThan(falling.position.y);
+  });
+
+  it('is the only one: a third press in the air does nothing until she lands', () => {
+    const twice = step(airborne(12), jump);
+    const coasting = run(twice, { input: idle, level: emptyLevel, steps: 5 });
+    const third = step(coasting, jump);
+
+    expect(third.velocity.y).toBeCloseTo(step(coasting).velocity.y);
+    expect(third.airJumps).toBe(1);
+  });
+
+  it('comes back when she lands', () => {
+    let state = step(airborne(12), jump);
+    while (!state.grounded) {
+      state = step(state);
+    }
+    expect(state.airJumps).toBe(0);
+
+    // Off the floor again, and again in the air.
+    const again = step(run(step(state, jump), { input: idle, level: emptyLevel, steps: 12 }), jump);
+
+    expect(again.airJumps).toBe(1);
+    expect(again.velocity.y).toBeCloseTo(MOVEMENT.airJumpSpeed - MOVEMENT.gravity * DT);
+  });
+
+  it('is still hers after a jump just off a ledge (coyote time), and after walking off one', () => {
+    const ledge: Level = {
+      ...emptyLevel,
+      blocks: [
+        { min: { x: -5, y: 0, z: -5 }, max: { x: 0, y: 2, z: 5 }, kind: 'block', color: '#000' },
+      ],
+    };
+    const walk: MoveInput = { x: 1, z: 0, jump: false };
+    const onLedge = (input: MoveInput) => (state: PlayerState) =>
+      stepPlayer(state, { input, level: ledge, dt: DT, speed: SPEED });
+    const off = run(createPlayerState({ x: PLAYER_SIZE.width / 2 - 0.05, y: 2, z: 0 }), {
+      input: walk,
+      level: ledge,
+      steps: 4,
+    });
+
+    // Pressed within the coyote time: a jump from the ground, which spends nothing.
+    const coyote = onLedge({ ...walk, jump: true })(off);
+    expect(coyote.velocity.y).toBeCloseTo(MOVEMENT.jumpSpeed - MOVEMENT.gravity * DT);
+    expect(coyote.airJumps).toBe(0);
+    expect(onLedge({ ...walk, jump: true })(onLedge(walk)(coyote)).airJumps).toBe(1);
+
+    // Pressed too late for that: it is the jump in the air.
+    const late = run(off, { input: walk, level: ledge, steps: 12 });
+    const saved = onLedge({ ...walk, jump: true })(late);
+    expect(late.airTime).toBeGreaterThan(MOVEMENT.coyoteTime);
+    expect(saved.velocity.y).toBeGreaterThan(0);
+    expect(saved.airJumps).toBe(1);
+  });
+
+  it('takes her higher than one jump, and never onto a wall from the floor', () => {
+    const single = peakFrom(airborne(0));
+    // Pressed at every moment of the first jump: the best of them is at its top.
+    const best = Math.max(
+      ...Array.from({ length: 40 }, (_, steps) => peakFrom(step(airborne(steps), jump))),
+    );
+
+    expect(best).toBeGreaterThan(single + 0.8);
+    expect(best).toBeLessThan(COVER.wall.height - 0.1);
+    expect(best).toBeLessThan(COVER.pillar.height - 0.1);
+  });
+
+  it('is a jump like the first, though she was rising already', () => {
+    const rising = airborne(6);
+    const again = step(rising, jump);
+
+    expect(jumped(rising, again)).toBe(true);
+    expect(jumped(again, step(again))).toBe(false);
+  });
+
+  it('has her rising on it until the top, and not on the first jump', () => {
+    const first = airborne(6);
+    let state = step(first, jump);
+    let rising = 0;
+
+    expect(risingOnAirJump(first)).toBe(false);
+    while (risingOnAirJump(state)) {
+      rising += 1;
+      state = step(state);
+    }
+
+    // About airJumpSpeed / gravity seconds of it.
+    expect(rising * DT).toBeCloseTo(MOVEMENT.airJumpSpeed / MOVEMENT.gravity, 1);
+    expect(state.velocity.y).toBeLessThanOrEqual(0);
+    while (!state.grounded) {
+      state = step(state);
+      expect(risingOnAirJump(state)).toBe(false);
+    }
+  });
+});
+
 describe('jumped', () => {
   const start = createPlayerState(emptyLevel.spawn);
 
@@ -346,6 +470,7 @@ describe('jumped', () => {
       velocity: { x: 0, y: -6, z: 0 },
       grounded: false,
       airTime: 1,
+      airJumps: MOVEMENT.airJumps,
     };
     let jumps = 0;
 

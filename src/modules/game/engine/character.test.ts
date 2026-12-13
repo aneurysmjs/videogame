@@ -9,8 +9,9 @@ import {
   reverseClip,
 } from '@/modules/game/engine/character';
 import { type AssetStore, createAssetStore } from '@/modules/game/infra/assetStore';
+import { GAIT } from '@/modules/game/lib/character';
 import { TEST_TUNING, TEST_WIELDERS } from '@/modules/game/lib/fixtures';
-import { createPlayerState } from '@/modules/game/lib/physics';
+import { createPlayerState, MOVEMENT } from '@/modules/game/lib/physics';
 import { muzzleFor } from '@/modules/game/lib/shooting';
 import { WEAPON } from '@/modules/game/lib/weapon';
 
@@ -627,6 +628,55 @@ describe('createAnimator', () => {
     // The weapon comes up: she blends into the run made for it, and back out of it after.
     expect(run(true)).toBeCloseTo(-0.2, 2);
     expect(run(false)).toBeCloseTo(0.3, 2);
+    animator.dispose();
+  });
+
+  it('stands on its drones while they lift it, and catches up with the jump once they let go', () => {
+    const times = [0, 0.25, 0.5, 0.8, 1.1, 1.3, 1.9];
+    const heights = [90, 64, 90, 140, 87, 64, 90];
+    // The hips' x is the clip's own time, so where in the jump it is shown can be read off them.
+    const jump = new THREE.AnimationClip('jump', 1.9, [
+      new THREE.VectorKeyframeTrack(
+        'Hips.position',
+        times,
+        times.flatMap((time, key) => [time, heights[key], 0]),
+      ),
+    ]);
+    const model = fitModel({
+      scene: skinnedModel({ height: 2, lift: 0 }),
+      animations: [jump, clip('Walking')],
+    });
+    const animator = createAnimator(model, model.scene);
+    const hips = hipsOf(model.body);
+    const { takeoff = 0, landing = 0 } = model.jump?.phases ?? {};
+    /** The clip's time `air` of the way through the jump. */
+    const at = (air: number) => takeoff + (landing - takeoff) * air;
+    /** Where in the clip it is shown, after `frames` frames going up at `y` m/s. */
+    const shown = (y: number, lifted: boolean, frames = 1) => {
+      for (let frame = 0; frame < frames; frame++) {
+        animator.sync({
+          motion: { velocity: { x: 0, y, z: 0 }, facing: 0, grounded: false },
+          alive: true,
+          frameTime: 1 / 60,
+          tuning: CHARACTER,
+          lifted,
+        });
+      }
+      return hips.position.x;
+    };
+    const half = MOVEMENT.airJumpSpeed / 2;
+
+    // Halfway up a jump of its own: as far through the clip as the jump is.
+    expect(shown(half, false, 120)).toBeCloseTo(at((1 - half / MOVEMENT.jumpSpeed) / 2), 2);
+    // The same moment on its drones: near the takeoff, legs under it, and so to the top.
+    expect(shown(half, true)).toBeCloseTo(at(GAIT.liftAir / 2), 2);
+    expect(shown(0.001, true)).toBeCloseTo(at(GAIT.liftAir), 2);
+
+    // Let go at the top: not in the jump's pose at once, but in it a moment later.
+    const letGo = shown(0, false);
+    expect(letGo).toBeGreaterThan(at(GAIT.liftAir) - 1e-6);
+    expect(letGo).toBeLessThan(at(0.3));
+    expect(shown(0, false, 60)).toBeCloseTo(at(0.5), 2);
     animator.dispose();
   });
 
