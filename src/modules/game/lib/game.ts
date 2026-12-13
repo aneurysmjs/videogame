@@ -44,6 +44,7 @@ import {
   type CutPiece,
   type CutSolid,
   fadeOf,
+  lasting,
   type Fragment,
   type FragmentSpec,
   type Fragments,
@@ -323,13 +324,16 @@ export interface SolidRay<S> {
 }
 
 /**
- * A solid cut in two: where its frame was and how it was turned, and the two pieces in that frame
- * (`P`: what the physics needs of each, `CutPiece`, and whatever the engine draws it with).
+ * A solid cut up: where its frame was and how it was turned, and the pieces in that frame (`P`:
+ * what the physics needs of each, `CutPiece`, and whatever the engine draws it with).
  */
 export interface Sliced<P extends CutPiece> {
   position: Vec3;
   orientation: Quat;
-  /** The piece in front of the plane, then the piece behind it. */
+  /**
+   * Every lump the cut left: in front of the plane, on both sides, then behind it. Two at least,
+   * and the crumbs among them (`CutPiece.crumb`), which burn away.
+   */
   pieces: P[];
 }
 
@@ -347,7 +351,10 @@ export interface LaserPort<S, P extends CutPiece> {
   meet(ray: SolidRay<S>): SolidHit<S> | null;
   /** `hit` as the weapon follows it: in the solid's own frame (`BeamContact`). */
   contact(hit: SolidHit<S>, direction: Vec3): BeamContact;
-  /** `solid` cut along `cut`'s plane, or `null` when that is a graze. The solid is left as it was. */
+  /**
+   * `solid` cut along `cut`'s plane, as far as the beam went (`facesCut`), or `null` when that is
+   * a graze. The solid is left as it was.
+   */
   slice(solid: S, cut: Cut): Sliced<P> | null;
   /** Start drawing piece `id` as its body `at` is. What it is drawn with is the engine's from here on. */
   addPiece(id: number, piece: P, at: FragmentSpec): void;
@@ -632,7 +639,8 @@ function makeCut<S, P extends CutPiece>({
   added.ids.forEach((id, piece) => {
     port.addPiece(id, sliced.pieces[piece], specs[piece]);
     const body = fragments.bodies.find((candidate) => candidate.id === id);
-    const solid = body && port.pieceSolid(body);
+    // A piece already going (a crumb, or one past the limit) is cut no more.
+    const solid = body && lasting(body) && port.pieceSolid(body);
 
     if (solid) {
       others.push({ target: { kind: 'fragment', id }, solid });

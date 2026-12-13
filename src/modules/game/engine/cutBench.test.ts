@@ -99,15 +99,17 @@ describe('runCutBench', () => {
     expect(report.cut.added).toBeGreaterThan(0);
     expect(report.cut.heap).toBeNull();
     expect(report.stages.map(({ stage }) => stage).sort()).toEqual(
-      ['copy', 'measure', 'points', 'recentre', 'split'].sort(),
+      ['copy', 'lumps', 'pieces', 'points', 'recentre', 'split'].sort(),
     );
     expect(report.stages.map(({ median }) => median)).toEqual(
       report.stages.map(({ median }) => median).sort((a, b) => b - a),
     );
     expect(report.sequence).toMatchObject({ cuts: 3, pieces: 4, open: 0 });
     expect(report.scaling).toEqual([{ triangles: 2 * 8 * 4, median: expect.any(Number) }]);
-    // A cylinder is one lump on either side of any cut.
-    expect(report.lumps.map(({ lumps }) => lumps)).toEqual([1, 1, 1]);
+    // A cylinder is one lump on either side of any cut: two pieces, one lump each.
+    for (const count of report.pieces) {
+      expect(count).toMatchObject({ pieces: 2, onSide: 1, crumbs: 0, lumps: 2 });
+    }
     expect(report.flaws).toMatchObject({ pieces: 8, flawed: 0 });
     // The page is let draw itself between cuts.
     expect(pauses).toBeGreaterThanOrEqual(SMALL.warmUp + SMALL.cuts);
@@ -132,9 +134,10 @@ describe('runCutBench', () => {
     expect(lines[0]).toMatch(/^test body: 336 triangles, .* 1\.80 m tall \(seed 1\)$/);
     expect(lines).toContain('  Heap: not measured here');
     expect(lines.join('\n')).toMatch(/One cut of the body \(4 random cuts\): .* ms on average/);
-    expect(lines.join('\n')).toMatch(/Physics points for both pieces +\d+\.\d\d ms/);
+    expect(lines.join('\n')).toMatch(/Physics points for the pieces +\d+\.\d\d ms/);
+    expect(lines.join('\n')).toMatch(/Lumps: found, measured, joined +\d+\.\d\d ms/);
     expect(lines.join('\n')).toMatch(
-      /Separate lumps \(F1\): level at 0\.25 of its height, below: 1/,
+      /Pieces a cut \(F1\): level at 0\.25 of its height: 2 pieces, 1 below, 0 crumbs, 2 lumps/,
     );
   });
 });

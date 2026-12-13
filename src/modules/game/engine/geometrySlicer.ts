@@ -41,6 +41,30 @@ export interface Sliced {
   back: THREE.BufferGeometry | null;
   /** How the cut was closed: the outlines it found, and what was done with each. */
   closing: Closing;
+  /** The faces that close it, one an outer edge and its holes: what each piece's are made of. */
+  faces: SlicedFace[];
+}
+
+/**
+ * One face closing the cut: the outlines it fills, and its triangles in each piece. The two
+ * pieces' triangles of a face come in the same order, the first corner of each the same point of
+ * its outline, so a face can be taken out of both and the pieces joined along it again.
+ */
+export interface SlicedFace {
+  /**
+   * Its outlines, in the geometry's frame, three numbers a point: its outer edge first, then the
+   * edges of its holes. A hole with no outer edge round it is a face on its own.
+   */
+  rings: Float64Array[];
+  /** Its triangles in the front piece's index, and in the back piece's. */
+  front: IndexRun;
+  back: IndexRun;
+}
+
+/** Corners of a geometry's index, one after another: the first one's place, and how many. */
+export interface IndexRun {
+  start: number;
+  count: number;
 }
 
 /** What closing a cut took: its outlines, and how each was filled. */
@@ -128,6 +152,8 @@ interface Builder {
   cap(vertex: number, u: number, v: number): number;
   /** What adds this piece's triangles in material slot `slot`. */
   slot(slot: number): TriangleWriter;
+  /** Corners added in material slot `slot` so far. */
+  filled(slot: number): number;
   build(): THREE.BufferGeometry;
 }
 
@@ -363,6 +389,12 @@ function createBuilder(
         corners[at + 2] = c;
         lengths[own] = at + 3;
       };
+    },
+
+    filled(slot) {
+      const place = slots.get(slot);
+
+      return place === undefined ? 0 : lengths[place];
     },
 
     build() {
@@ -914,7 +946,7 @@ const MOST_TURNS = 8;
 type Turn = (a: number, b: number, c: number) => number;
 
 /** A cut face being filled: one outline and its holes, end to end. */
-interface CutFace {
+interface Filling {
   /** The outlines' points, places in `OutlinePoints`. */
   ring: Int32Array;
   points: OutlinePoints;
@@ -934,7 +966,7 @@ function turnOf(ring: Int32Array, { x, y }: OutlinePoints): Turn {
 }
 
 /** Twice the signed area of each triangle of `triangles` (three places in `ring` a triangle). */
-function turnsOf(triangles: Int32Array, { ring, points: { x, y } }: CutFace): Float64Array {
+function turnsOf(triangles: Int32Array, { ring, points: { x, y } }: Filling): Float64Array {
   const turns = new Float64Array(triangles.length / 3);
 
   for (let t = 0; t < turns.length; t++) {
@@ -951,7 +983,7 @@ function turnsOf(triangles: Int32Array, { ring, points: { x, y } }: CutFace): Fl
  * Which edge of triangle `t` of `triangles` (0: its first corner to its second) is the long side
  * of a sliver, thinner than `tolerance` across it; or -1 when it is not one.
  */
-function sliverEdge(triangles: Int32Array, t: number, face: CutFace): number {
+function sliverEdge(triangles: Int32Array, t: number, face: Filling): number {
   const { ring, points, tolerance } = face;
   const { x, y } = points;
   let longest = -1;
@@ -1059,7 +1091,7 @@ function createEdgeTable(count: number): EdgeTable {
  * `triangles` are the corners, places in `ring`, three a triangle, all wound the same way: they are
  * changed in place.
  */
-function unsliver(triangles: Int32Array, face: CutFace) {
+function unsliver(triangles: Int32Array, face: Filling) {
   const count = triangles.length / 3;
   const turns = turnsOf(triangles, face);
   let total = 0;
@@ -1188,7 +1220,7 @@ interface ApexOfParams {
   /** The outline's first place in the face's `ring`, and how many points it has. */
   first: number;
   length: number;
-  face: CutFace;
+  face: Filling;
   /** Twice the area of a triangle with none. */
   noArea: number;
 }
@@ -1228,7 +1260,13 @@ function apexOf({ first, length, face, noArea }: ApexOfParams): number {
  * and the piece is closed. A hole with no outer edge round it (a part of the mesh turned inside
  * out) is filled the same way, facing as it runs. A triangle with no area is left out.
  */
-function closeCut({ segments, plane, tolerance, front, back, slot }: CloseCutParams): Closing {
+/** How a cut was closed, and its faces, their triangles counted from the start of their slot. */
+interface CutClosed {
+  closing: Closing;
+  faces: SlicedFace[];
+}
+
+function closeCut({ segments, plane, tolerance, front, back, slot }: CloseCutParams): CutClosed {
   // Two axes across the plane, with u × v = the plane's normal.
   const { normal } = plane;
   const u = new THREE.Vector3(Math.abs(normal.x) < 0.9 ? 1 : 0, Math.abs(normal.x) < 0.9 ? 0 : 1, 0)
@@ -1243,6 +1281,21 @@ function closeCut({ segments, plane, tolerance, front, back, slot }: CloseCutPar
   const backFace = back.slot(slot);
   const frontFace = front.slot(slot);
   const closing: Closing = { outlines: 0, mended: 0, fanned: 0, open };
+  const faces: SlicedFace[] = [];
+  /** A point of an outline back in the geometry's frame: on the plane, `x` along `u`, `y` along `v`. */
+  const ringOf = (run: Int32Array): Float64Array => {
+    const ring = new Float64Array(run.length * 3);
+    const off = -plane.constant;
+    for (let k = 0; k < run.length; k++) {
+      const px = x[run[k]];
+      const py = y[run[k]];
+      ring[k * 3] = u.x * px + v.x * py + normal.x * off;
+      ring[k * 3 + 1] = u.y * px + v.y * py + normal.y * off;
+      ring[k * 3 + 2] = u.z * px + v.z * py + normal.z * off;
+    }
+
+    return ring;
+  };
 
   // A hole belongs to the smallest outline round it.
   const ownerOf = holes.map((hole) => {
@@ -1258,6 +1311,8 @@ function closeCut({ segments, plane, tolerance, front, back, slot }: CloseCutPar
   ];
 
   for (const contours of groups) {
+    const frontStart = front.filled(slot);
+    const backStart = back.filled(slot);
     const ring = new Int32Array(contours.reduce((sum, { points: run }) => sum + run.length, 0));
     let filled = 0;
     let round = 0;
@@ -1270,17 +1325,17 @@ function closeCut({ segments, plane, tolerance, front, back, slot }: CloseCutPar
         round += Math.hypot(x[to] - x[from], y[to] - y[from]);
       }
     }
-    const face: CutFace = { ring, points, tolerance, turn: turnOf(ring, points) };
+    const face: Filling = { ring, points, tolerance, turn: turnOf(ring, points) };
     /** Twice the area of a triangle with none. */
     const noArea = 2 * tolerance * tolerance;
 
     PLACES.used = 0;
-    const faces = THREE.ShapeUtils.triangulateShape(
+    const earcut = THREE.ShapeUtils.triangulateShape(
       placesOf(contours[0].points, points),
       contours.slice(1).map((hole) => placesOf(hole.points, points)),
     );
-    const triangles = new Int32Array(faces.length * 3);
-    faces.forEach((corners, t) => triangles.set(corners, t * 3));
+    const triangles = new Int32Array(earcut.length * 3);
+    earcut.forEach((corners, t) => triangles.set(corners, t * 3));
     unsliver(triangles, face);
 
     /** The corners of each piece's new face: each point of the outline copied once. */
@@ -1360,9 +1415,14 @@ function closeCut({ segments, plane, tolerance, front, back, slot }: CloseCutPar
 
     closing.outlines += contours.length;
     closing.mended += contours.filter(({ mended }) => mended).length;
+    faces.push({
+      rings: contours.map(({ points: run }) => ringOf(run)),
+      front: { start: frontStart, count: front.filled(slot) - frontStart },
+      back: { start: backStart, count: back.filled(slot) - backStart },
+    });
   }
 
-  return closing;
+  return { closing, faces };
 }
 
 /** Each vertex's distance in front of the plane, kept from one cut to the next. */
@@ -1421,8 +1481,8 @@ export function sliceGeometry(
 
   if (!anyFront || !anyBehind) {
     return anyFront
-      ? { front: geometry, back: null, closing: NOTHING_CLOSED }
-      : { front: null, back: geometry, closing: NOTHING_CLOSED };
+      ? { front: geometry, back: null, closing: NOTHING_CLOSED, faces: [] }
+      : { front: null, back: geometry, closing: NOTHING_CLOSED, faces: [] };
   }
 
   const source: Source = {
@@ -1587,9 +1647,25 @@ export function sliceGeometry(
     }
   }
 
-  const closing = closeCut({ segments, plane, tolerance: size * 1e-5, front, back, slot: capSlot });
+  const { closing, faces } = closeCut({
+    segments,
+    plane,
+    tolerance: size * 1e-5,
+    front,
+    back,
+    slot: capSlot,
+  });
+  const frontPiece = front.build();
+  const backPiece = back.build();
+  // Each face's triangles were counted from the start of the slot: from the start of the index.
+  const frontFrom = frontPiece.groups.find((group) => group.materialIndex === capSlot)?.start ?? 0;
+  const backFrom = backPiece.groups.find((group) => group.materialIndex === capSlot)?.start ?? 0;
+  for (const face of faces) {
+    face.front.start += frontFrom;
+    face.back.start += backFrom;
+  }
 
-  return { front: front.build(), back: back.build(), closing };
+  return { front: frontPiece, back: backPiece, closing, faces };
 }
 
 /** How much of a solid there is, and where its centre of mass is. */

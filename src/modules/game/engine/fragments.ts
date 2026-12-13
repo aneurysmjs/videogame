@@ -1,11 +1,18 @@
 import * as THREE from 'three';
 import {
   attributeValues,
-  type GeometryMeasure,
-  measureGeometry,
   sliceGeometry,
+  type SlicedFace,
   withRoom,
 } from '@/modules/game/engine/geometrySlicer';
+import {
+  gather,
+  type Lump,
+  type LumpPieces,
+  lumpsOf,
+  piecesOf,
+  type SplitPart,
+} from '@/modules/game/engine/lumps';
 import {
   type CutPiece,
   fadeOf,
@@ -54,7 +61,7 @@ export interface PiecePart {
   surface: THREE.Material;
 }
 
-/** One side of a cut solid: what the physics needs of it (`CutPiece`), and what to draw. */
+/** A piece of a cut solid: what the physics needs of it (`CutPiece`), and what to draw. */
 export interface SolidPiece extends CutPiece {
   parts: PiecePart[];
 }
@@ -63,7 +70,11 @@ export interface SlicedSolid {
   /** The frame the pieces are given in: where the solid's root was, and how it was turned. */
   position: Vec3;
   orientation: Quat;
-  /** The piece in front of the plane, then the piece behind it. */
+  /**
+   * Every lump the cut left that touches no other (`engine/lumps.ts`): those in front of the
+   * plane, on both sides of it, then behind it, the largest first on each. Two at least hold
+   * `minVolume`; the others are crumbs (`CutPiece.crumb`).
+   */
   pieces: SolidPiece[];
 }
 
@@ -313,20 +324,6 @@ function shapeOf(parts: readonly PiecePart[], volume: number): SolidShape {
   };
 }
 
-/** The volume of a side's solids together, and their centre of mass. */
-function measureParts(parts: readonly PiecePart[]): GeometryMeasure {
-  const center = new THREE.Vector3();
-  let volume = 0;
-
-  for (const { geometry } of parts) {
-    const measured = measureGeometry(geometry);
-    volume += measured.volume;
-    center.addScaledVector(measured.center, measured.volume);
-  }
-
-  return { volume, center: center.divideScalar(volume) };
-}
-
 /** An attribute this file can work on in its own array: 32-bit floats, as they are. */
 function plainFloats(
   attribute: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined,
@@ -432,14 +429,21 @@ export function applyMatrix(geometry: THREE.BufferGeometry, matrix: THREE.Matrix
 export interface CutPlane {
   point: Vec3;
   normal: Vec3;
+  /**
+   * Which of the faces the plane makes through the solid the cut goes through (`facesCut`, in
+   * `lib/laser.ts`): what is either side of the others stays together. Every face, when not
+   * given.
+   */
+  through?(faces: readonly SlicedFace[]): readonly boolean[];
 }
 
 /**
  * The stages of a cut, in the order `sliceSolid` runs them: each solid copied into the cut's
- * frame (`copy`) and split (`split`), then each side measured (`measure`), moved about its
- * centre of mass (`recentre`) and given its points for the physics (`points`).
+ * frame (`copy`) and split (`split`); what the split left found lump by lump, measured, and
+ * joined into pieces (`lumps`); each piece's meshes made (`pieces`), moved about its centre of
+ * mass (`recentre`) and given its points for the physics (`points`).
  */
-export type CutStage = 'copy' | 'split' | 'measure' | 'recentre' | 'points';
+export type CutStage = 'copy' | 'split' | 'lumps' | 'pieces' | 'recentre' | 'points';
 
 /** Runs one stage of a cut and gives back what it gave: with a clock round it, to time it. */
 export type StageTimer = <T>(stage: CutStage, work: () => T) => T;
@@ -447,17 +451,76 @@ export type StageTimer = <T>(stage: CutStage, work: () => T) => T;
 const UNTIMED: StageTimer = (_stage, work) => work();
 
 export interface SliceSolidOptions {
-  /** Less than this on either side is a graze, not a cut. */
+  /** A lump smaller than this is a crumb; a cut that leaves fewer than two bigger is a graze. */
   minVolume?: number;
   /** Runs each stage: the cut bench's clock (`engine/cutBench.ts`); the game's runs them as they are. */
   time?: StageTimer;
 }
 
+/** How near two lumps' boxes must come to touch: this much of the solid's size. */
+const TOUCH = 1e-3;
+
+/** A piece being made: its lumps together. */
+interface PieceMeasure {
+  /** Its number from `piecesOf`. */
+  piece: number;
+  side: 1 | 0 | -1;
+  volume: number;
+  center: THREE.Vector3;
+}
+
+/** The pieces of `lumps` (`pieceOf`, `count` of them), measured: their sides, volumes, centres. */
+function measurePieces(lumps: readonly Lump[], { pieceOf, count }: LumpPieces): PieceMeasure[] {
+  const measures: PieceMeasure[] = Array.from({ length: count }, (_, piece) => ({
+    piece,
+    side: 1,
+    volume: 0,
+    center: new THREE.Vector3(),
+  }));
+  const boxes = Array.from({ length: count }, () => new THREE.Box3());
+  const seen = new Uint8Array(count);
+
+  lumps.forEach((lump, index) => {
+    const measure = measures[pieceOf[index]];
+    measure.volume += lump.volume;
+    measure.center.add(lump.moment);
+    boxes[pieceOf[index]].union(lump.box);
+    if (seen[measure.piece] === 0) {
+      measure.side = lump.side;
+      seen[measure.piece] = 1;
+    } else if (measure.side !== lump.side) {
+      measure.side = 0;
+    }
+  });
+
+  for (const measure of measures) {
+    if (Math.abs(measure.volume) > 1e-12) {
+      measure.center.divideScalar(measure.volume);
+    } else {
+      boxes[measure.piece].getCenter(measure.center);
+    }
+  }
+
+  // In front of the plane, on both sides, then behind it; the largest first on each, and of two
+  // the same, the first found.
+  return measures.sort((a, b) => b.side - a.side || b.volume - a.volume || a.piece - b.piece);
+}
+
+/** Every geometry of the splits that is not kept, let go of: the copies and both sides. */
+function discardSplits(splits: readonly SplitPart[], sources: readonly THREE.BufferGeometry[]) {
+  splits.forEach(({ front, back }, index) => {
+    for (const geometry of new Set([front, back, sources[index]])) {
+      geometry?.dispose();
+    }
+  });
+}
+
 /**
  * Cut what is on screen: every solid of `solid` along the plane through `cut.point` with normal
- * `cut.normal`, both in the solid's own frame. Returns the two pieces, each with its meshes and
- * its shape about its own centre of mass, or `null` when the plane leaves less than `minVolume`
- * on one side: that is a graze, not a cut.
+ * `cut.normal`, both in the solid's own frame, through the faces `cut.through` says. Returns the
+ * pieces it leaves, a lump that touches no other a piece (`engine/lumps.ts`), each with its meshes
+ * and its shape about its own centre of mass; or `null` when fewer than two of them hold
+ * `minVolume`: that is a graze, not a cut. Lumps smaller than that are crumbs (`crumb`).
  *
  * The solid itself is left as it was: its geometries are copied, never changed. The pieces'
  * geometries are new, and whoever takes them (`FragmentView.add`) disposes of them.
@@ -478,17 +541,10 @@ export function sliceSolid(
     new THREE.Vector3(cut.normal.x, cut.normal.y, cut.normal.z).normalize(),
     new THREE.Vector3(cut.point.x, cut.point.y, cut.point.z),
   );
-  const sides: { side: 1 | -1; parts: PiecePart[] }[] = [
-    { side: 1, parts: [] },
-    { side: -1, parts: [] },
-  ];
-  const discard = () => {
-    for (const { geometry } of sides.flatMap((side) => side.parts)) {
-      geometry.dispose();
-    }
-  };
+  const splits: SplitPart[] = [];
+  const sources: THREE.BufferGeometry[] = [];
 
-  for (const { mesh, surface } of solid.parts) {
+  for (const { mesh } of solid.parts) {
     // A copy, in the frame.
     const source = time('copy', () => {
       const copy = mesh.geometry.clone();
@@ -504,57 +560,127 @@ export function sliceSolid(
       return copy;
     });
 
-    const { front, back } = time('split', () =>
+    const { front, back, faces } = time('split', () =>
       sliceGeometry(source, plane, { capMaterialIndex: CUT_SLOT }),
     );
 
-    for (const [side, piece] of [
-      [sides[0], front],
-      [sides[1], back],
-    ] as const) {
-      if (!piece) {
-        continue;
-      }
-
-      // Two materials are drawn through the slots, so a geometry without any gets one.
-      if (piece.groups.length === 0) {
+    // Two materials are drawn through the slots, so a geometry without any gets one.
+    for (const piece of [front, back]) {
+      if (piece && piece.groups.length === 0) {
         const count = piece.getIndex()?.count ?? piece.getAttribute('position').count;
         piece.addGroup(0, count, SURFACE_SLOT);
       }
-
-      side.parts.push({ geometry: piece, surface });
     }
 
-    // Where the plane missed this solid, the copy is itself the piece.
-    if (front !== source && back !== source) {
-      source.dispose();
-    }
+    splits.push({ front, back, faces, cut: [] });
+    sources.push(source);
   }
 
-  const pieces: SolidPiece[] = [];
+  const faces = splits.flatMap((split) => split.faces);
+  const through = cut.through?.(faces) ?? faces.map(() => true);
+  let first = 0;
+  const parts = splits.map((split) => {
+    first += split.faces.length;
+    return { ...split, cut: through.slice(first - split.faces.length, first) };
+  });
 
-  for (const { side, parts } of sides) {
-    const { volume, center } = time('measure', () => measureParts(parts));
-
-    if (volume < minVolume) {
-      discard();
-      return null;
+  const { found, joined, measures } = time('lumps', () => {
+    const lumps = lumpsOf(parts);
+    const box = new THREE.Box3();
+    for (const lump of lumps.lumps) {
+      box.union(lump.box);
     }
+    const pieces = piecesOf(lumps.lumps, TOUCH * box.getSize(new THREE.Vector3()).length());
+
+    return { found: lumps, joined: pieces, measures: measurePieces(lumps.lumps, pieces) };
+  });
+
+  if (measures.filter(({ volume }) => volume >= minVolume).length < 2) {
+    discardSplits(parts, sources);
+    return null;
+  }
+
+  // Each piece's meshes: a side of a split as it is, where the piece has all of it and nothing
+  // else of that solid, or its triangles gathered.
+  const made = time('pieces', () => {
+    const kept = new Set<THREE.BufferGeometry>();
+    const meshes = measures.map((): PiecePart[] => []);
+
+    parts.forEach((part, index) => {
+      const labels = found.parts[index];
+      const sides = [part.front, part.back];
+      const own = [labels.front, labels.back];
+      const counts = own.map((triangles) => {
+        const of = new Int32Array(joined.count);
+        for (const lump of triangles ?? []) {
+          if (lump >= 0) {
+            of[joined.pieceOf[lump]] += 1;
+          }
+        }
+        return of;
+      });
+
+      // A side as it is where the piece has all of it and nothing else of this solid.
+      const whole = measures.map(({ piece }) =>
+        [0, 1].find(
+          (side) =>
+            sides[side] !== null &&
+            counts[side][piece] > 0 &&
+            counts[side][piece] === (own[side]?.length ?? 0) &&
+            counts[1 - side][piece] === 0,
+        ),
+      );
+      const wanted = measures
+        .filter(
+          ({ piece }, at) => whole[at] === undefined && counts[0][piece] + counts[1][piece] > 0,
+        )
+        .map(({ piece }) => piece);
+      const gathered =
+        wanted.length > 0 ? gather({ sides, labels: own, pieceOf: joined.pieceOf, wanted }) : [];
+
+      measures.forEach(({ piece }, at) => {
+        const side = whole[at];
+        const geometry =
+          side === undefined
+            ? (gathered[wanted.indexOf(piece)] ?? null)
+            : (sides[side] as THREE.BufferGeometry);
+
+        if (geometry) {
+          kept.add(geometry);
+          meshes[at].push({ geometry, surface: solid.parts[index].surface });
+        }
+      });
+    });
+
+    parts.forEach(({ front, back }, index) => {
+      for (const geometry of new Set([front, back, sources[index]])) {
+        if (geometry && !kept.has(geometry)) {
+          geometry.dispose();
+        }
+      }
+    });
+
+    return meshes;
+  });
+
+  const pieces = measures.map(({ side, volume, center }, at): SolidPiece => {
+    const meshes = made[at];
 
     time('recentre', () => {
       const back = new THREE.Matrix4().makeTranslation(-center.x, -center.y, -center.z);
-      for (const { geometry } of parts) {
+      for (const { geometry } of meshes) {
         applyMatrix(geometry, back);
       }
     });
 
-    pieces.push({
+    return {
       side,
       center: { x: center.x, y: center.y, z: center.z },
-      shape: time('points', () => shapeOf(parts, volume)),
-      parts,
-    });
-  }
+      shape: time('points', () => shapeOf(meshes, volume)),
+      crumb: volume < minVolume,
+      parts: meshes,
+    };
+  });
 
   return {
     position: { x: position.x, y: position.y, z: position.z },

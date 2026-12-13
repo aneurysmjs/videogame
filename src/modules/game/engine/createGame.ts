@@ -69,6 +69,7 @@ import {
   retuneSetup,
   stepGame,
 } from '@/modules/game/lib/game';
+import { facesCut } from '@/modules/game/lib/laser';
 import { orbitOffset } from '@/modules/game/lib/orbit';
 import {
   addRay,
@@ -328,7 +329,8 @@ export function createGame(
     pieceSolid: (body) => fragmentView.solid(body),
     meet: (ray) => laserView.meet(ray),
     contact: (hit, direction) => contactOf(hit, direction),
-    slice: (solid, cut) => sliceSolid(solid, cut),
+    // As far as the beam went: the faces of the plane it did not go across hold together.
+    slice: (solid, cut) => sliceSolid(solid, { ...cut, through: (faces) => facesCut(cut, faces) }),
     addPiece: (id, piece, at) => fragmentView.add(id, piece.parts, at),
   };
 

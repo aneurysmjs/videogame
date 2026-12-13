@@ -322,6 +322,52 @@ describe('addFragments', () => {
     expect(over.bodies.filter((body) => fadeOf(body) < 1 || body.age >= 9)).toHaveLength(2);
     expect(run(over, FRAGMENTS.fadeTime + DT).bodies).toHaveLength(FRAGMENTS.limit);
   });
+
+  /** Pieces not yet going. */
+  const lasting = (state: Fragments) =>
+    state.bodies.filter((body) => body.age < FRAGMENTS.lifetime - FRAGMENTS.fadeTime);
+
+  it('holds the limit whatever a cut leaves: the oldest go, then its own smallest', () => {
+    const near = FRAGMENTS.limit - 3;
+    const many = Array.from({ length: near }, (_, index) =>
+      piece(vec(index * 2 - 30, 0.25, 0), boxShape(0.5, 0.5, 0.5)),
+    );
+    const full = run(withPieces(...many), 1);
+    // Six pieces from one cut, with room for three: the three oldest go.
+    const cut = Array.from({ length: 6 }, (_, index) =>
+      piece(vec(index, 0.25, 5), boxShape(0.5, 0.5, 0.5)),
+    );
+    const after = addFragments(full, cut).state;
+
+    expect(lasting(after)).toHaveLength(FRAGMENTS.limit);
+    expect(lasting(after).filter((body) => body.age === 0)).toHaveLength(6);
+
+    // More than the limit from one cut: its smallest go at once.
+    const sizes = Array.from({ length: FRAGMENTS.limit + 4 }, (_, index) =>
+      piece(vec(index - 20, 0.25, 5), boxShape(0.2 + index * 0.01, 0.2, 0.2)),
+    );
+    const flood = addFragments(NO_FRAGMENTS, sizes).state;
+    expect(lasting(flood)).toHaveLength(FRAGMENTS.limit);
+    expect(flood.bodies.slice(0, 4).every((body) => body.age > 0)).toBe(true);
+    expect(flood.bodies.slice(4).every((body) => body.age === 0)).toBe(true);
+  });
+
+  it('burns a crumb away as it comes, and does not count it against the limit', () => {
+    const many = Array.from({ length: FRAGMENTS.limit }, (_, index) =>
+      piece(vec(index * 2 - 30, 0.25, 0), boxShape(0.5, 0.5, 0.5)),
+    );
+    const full = run(withPieces(...many), 1);
+    const crumb = { ...piece(vec(0, 0.25, 5), boxShape(0.1, 0.1, 0.1)), burning: true };
+    const after = addFragments(full, [crumb]);
+    const [born] = after.state.bodies.slice(-1);
+
+    expect(born.id).toBe(after.ids[0]);
+    expect(born).not.toHaveProperty('burning');
+    expect(lasting(after.state)).toHaveLength(FRAGMENTS.limit);
+    expect(run(after.state, FRAGMENTS.fadeTime + DT).bodies.map((body) => body.id)).not.toContain(
+      born.id,
+    );
+  });
 });
 
 describe('burnFragment', () => {
@@ -412,6 +458,22 @@ describe('bodiesAfterCut', () => {
     expect(top.shape.cuts[0].normal).toEqual(vec(1, 0, 0));
     expect(top.shape.cuts[0].offset).toBeCloseTo(0.1);
     expect(top.shape.cuts).toHaveLength(2);
+  });
+
+  it('gives a piece on both sides of the plane no new face and no push apart', () => {
+    const both: CutPiece = { side: 0, center: vec(0, 0.5, 0), shape: boxShape(1, 1, 1) };
+    const [whole] = bodiesAfterCut(solid, level, [both]);
+
+    expect(whole.shape.cuts).toEqual([]);
+    expect(whole.velocity.y).toBeCloseTo(0);
+    expect(whole.velocity.x).toBeCloseTo(3 + FRAGMENTS.sweepSpeed);
+  });
+
+  it('marks a crumb to burn away', () => {
+    const [top, crumb] = bodiesAfterCut(solid, level, [halves[0], { ...halves[1], crumb: true }]);
+
+    expect(top.burning).toBeUndefined();
+    expect(crumb.burning).toBe(true);
   });
 
   it('turns everything with the solid', () => {

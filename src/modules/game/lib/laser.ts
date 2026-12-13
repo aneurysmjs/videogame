@@ -17,6 +17,9 @@ import { add, cross, dot, length, lerp, scale, sub, unit } from '@/modules/game/
  *   the points it touches are followed in the solid's own frame; the cut is the plane the beam
  *   swept through, so its place and its angle are the ones the player drew. A beam held still
  *   burns through on a slant.
+ * - **It ends where the beam ended** (`facesCut`): of the faces the plane makes through the solid,
+ *   only those the beam went across are cut, so a stroke across an arm leaves the body beside it
+ *   whole.
  */
 
 export const LASER = {
@@ -93,6 +96,11 @@ export interface Cut {
   /** The beam's direction, and the way it was moving across the target (zero if it wasn't). */
   direction: Vec3;
   sweep: Vec3;
+  /**
+   * Where the beam first touched the target: from here to `point`, across the beam, is how far
+   * the cut goes (`facesCut`).
+   */
+  from: Vec3;
 }
 
 export interface LaserWeapon {
@@ -250,7 +258,7 @@ function cutOf(stroke: Stroke, burned: boolean): Cut | null {
   const swept = sweep && unit(cross(direction, sweep));
 
   if (sweep && swept) {
-    return { target, point: last, normal: swept, direction, sweep };
+    return { target, point: last, normal: swept, direction, sweep, from: stroke.entry };
   }
 
   if (!burned) {
@@ -267,7 +275,14 @@ function cutOf(stroke: Stroke, burned: boolean): Cut | null {
 
   const normal = add(scale(flat, Math.cos(LASER.restingSlant)), side, Math.sin(LASER.restingSlant));
 
-  return { target, point: last, normal, direction, sweep: { x: 0, y: 0, z: 0 } };
+  return {
+    target,
+    point: last,
+    normal,
+    direction,
+    sweep: { x: 0, y: 0, z: 0 },
+    from: stroke.entry,
+  };
 }
 
 function startStroke(contact: BeamContact): Stroke {
@@ -325,4 +340,117 @@ export function traceStroke(
   }
 
   return { stroke: traced, cut: null };
+}
+
+/**
+ * A face the plane of a cut makes through a solid, in the solid's frame: its outlines, three
+ * numbers a point, its outer edge first and then the edges of its holes.
+ */
+export interface CutFace {
+  rings: readonly ArrayLike<number>[];
+}
+
+/** How far down the beam, past where it ended, that place is looked for in a face. */
+const INTO = 1e-3;
+
+/** Two axes across a cut's plane: the beam's direction as it lies in the plane, and one beside it. */
+interface PlaneAxes {
+  along: Vec3;
+  beside: Vec3;
+}
+
+function axesOf({ normal, direction }: Cut): PlaneAxes {
+  const along =
+    unit(sub(direction, scale(normal, dot(direction, normal)))) ??
+    unit(cross(normal, { x: 1, y: 0, z: 0 })) ??
+    unit(cross(normal, { x: 0, y: 1, z: 0 }));
+  const beside = along ? cross(normal, along) : { x: 0, y: 0, z: 1 };
+
+  return { along: along ?? { x: 1, y: 0, z: 0 }, beside };
+}
+
+/** A face's outer edge, from its least to its most along `axis`: where its middle is. */
+function middleAlong(face: CutFace, axis: Vec3): number {
+  const ring = face.rings[0];
+  let low = Infinity;
+  let high = -Infinity;
+
+  for (let at = 0; at + 2 < ring.length; at += 3) {
+    const along = ring[at] * axis.x + ring[at + 1] * axis.y + ring[at + 2] * axis.z;
+    low = Math.min(low, along);
+    high = Math.max(high, along);
+  }
+
+  return (low + high) / 2;
+}
+
+/** A point of the plane as the face sees it: how far it is from the face, 0 inside it. */
+interface FaceReach {
+  inside: boolean;
+  /** From the nearest of its edges. */
+  distance: number;
+}
+
+/** Where `point` is to `face`: inside it (its outlines crossed an odd number of times) or not. */
+function reachOf(face: CutFace, point: Vec3, { along, beside }: PlaneAxes): FaceReach {
+  const px = dot(point, along);
+  const py = dot(point, beside);
+  let inside = false;
+  let nearest = Infinity;
+
+  for (const ring of face.rings) {
+    const count = Math.floor(ring.length / 3);
+    for (let i = 0, j = count - 1; i < count; j = i++) {
+      const ax = ring[i * 3] * along.x + ring[i * 3 + 1] * along.y + ring[i * 3 + 2] * along.z;
+      const ay = ring[i * 3] * beside.x + ring[i * 3 + 1] * beside.y + ring[i * 3 + 2] * beside.z;
+      const bx = ring[j * 3] * along.x + ring[j * 3 + 1] * along.y + ring[j * 3 + 2] * along.z;
+      const by = ring[j * 3] * beside.x + ring[j * 3 + 1] * beside.y + ring[j * 3 + 2] * beside.z;
+
+      if (ay > py !== by > py && px < ax + ((py - ay) / (by - ay)) * (bx - ax)) {
+        inside = !inside;
+      }
+
+      const ex = bx - ax;
+      const ey = by - ay;
+      const span = ex * ex + ey * ey;
+      const t = span > 0 ? Math.min(1, Math.max(0, ((px - ax) * ex + (py - ay) * ey) / span)) : 0;
+      nearest = Math.min(nearest, Math.hypot(ax + ex * t - px, ay + ey * t - py));
+    }
+  }
+
+  return { inside, distance: inside ? 0 : nearest };
+}
+
+/**
+ * Which of `faces`, the faces the plane of `cut` makes through its target, the cut goes through:
+ * the others hold what is either side of them together, for a cut ends where the beam ended.
+ *
+ * - A face is cut when the beam swept over its middle, across the beam, on its way from
+ *   `cut.from` to `cut.point`: everything down the beam behind that, the beam went through.
+ * - So is the face the beam ended in, a little down the beam from `cut.point` (it may have left
+ *   the face before sweeping over its middle, and a beam held still sweeps over nothing); or,
+ *   when that is in no face (a beam along an edge), the nearest to it.
+ */
+export function facesCut(cut: Cut, faces: readonly CutFace[]): boolean[] {
+  if (faces.length === 0) {
+    return [];
+  }
+
+  const { sweep, from, point, direction } = cut;
+  const swept = dot(sweep, sweep) > 0;
+  const low = Math.min(dot(from, sweep), dot(point, sweep));
+  const high = Math.max(dot(from, sweep), dot(point, sweep));
+  const axes = axesOf(cut);
+  const ended = add(point, direction, INTO);
+  const reaches = faces.map((face) => reachOf(face, ended, axes));
+  const nearest = reaches.reduce(
+    (best, reach, index) => (reach.distance < reaches[best].distance ? index : best),
+    0,
+  );
+
+  return faces.map((face, index) => {
+    const middle = swept ? middleAlong(face, sweep) : NaN;
+
+    return (swept && middle >= low && middle <= high) || index === nearest || reaches[index].inside;
+  });
 }

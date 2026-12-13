@@ -5,7 +5,10 @@ import {
   beamEnd,
   beamSwing,
   castBeam,
+  type Cut,
+  type CutFace,
   type CutTarget,
+  facesCut,
   LASER,
   LASER_OFF,
   type Stroke,
@@ -190,8 +193,10 @@ describe('traceStroke', () => {
     expect(cut?.target).toEqual(robot);
     expect(Math.abs(cut?.normal.y ?? 0)).toBeCloseTo(1);
     expect(cut?.sweep.x).toBeCloseTo(1);
-    // At the height the beam was at.
-    expect(cut?.point.y).toBe(1);
+    // At the height the beam was at, as far across as it went: from where it came onto the
+    // target to where it left it.
+    expect(cut?.point).toEqual(vec(0.3, 1, 0.4));
+    expect(cut?.from).toEqual(vec(-0.3, 1, 0.4));
   });
 
   it('cuts upright when the beam sweeps down the target', () => {
@@ -277,5 +282,66 @@ describe('traceStroke', () => {
 
   it('does nothing with no stroke and no contact', () => {
     expect(traceStroke(null, null, DT)).toEqual({ stroke: null, cut: null });
+  });
+});
+
+describe('facesCut', () => {
+  /**
+   * A face of a level cut, seen from above: a rectangle from `x0` to `x1` across, from z -0.2
+   * to 0.2 down the beam, at height 1; with a hole if asked.
+   */
+  const face = (x0: number, x1: number, hole?: [number, number]): CutFace => ({
+    rings: [
+      [x0, 1, -0.2, x1, 1, -0.2, x1, 1, 0.2, x0, 1, 0.2],
+      ...(hole ? [[hole[0], 1, -0.1, hole[0], 1, 0.1, hole[1], 1, 0.1, hole[1], 1, -0.1]] : []),
+    ],
+  });
+  /** Two legs cut level at the knee, and an arm beside them: three faces in a row. */
+  const faces = [face(-0.5, -0.3), face(-0.2, 0), face(0.3, 0.6)];
+  /** A beam down -z, swept along x from `from` to `to` across the front of the faces. */
+  const swept = (from: number, to: number): Cut => ({
+    target: { kind: 'enemy', id: 1 },
+    point: vec(to, 1, 0.2),
+    normal: vec(0, 1, 0),
+    direction: vec(0, 0, -1),
+    sweep: vec(Math.sign(to - from), 0, 0),
+    from: vec(from, 1, 0.2),
+  });
+
+  it('cuts every face the beam swept right across', () => {
+    expect(facesCut(swept(-0.6, 0.7), faces)).toEqual([true, true, true]);
+    expect(facesCut(swept(0.7, -0.6), faces)).toEqual([true, true, true]);
+  });
+
+  it('cuts only the faces whose middle the beam swept over, and the one it ended in', () => {
+    // Across the first leg, ending in the air before the second.
+    expect(facesCut(swept(-0.6, -0.25), faces)).toEqual([true, false, false]);
+    // Over the second leg's middle and out the other side.
+    expect(facesCut(swept(-0.15, 0.1), faces)).toEqual([false, true, false]);
+    // Into the arm from the right, stopping short of its middle: the face it ended in.
+    expect(facesCut(swept(0.7, 0.5), faces)).toEqual([false, false, true]);
+  });
+
+  it('cuts the face a beam held still burned into, and nothing beside it', () => {
+    const held: Cut = { ...swept(0.4, 0.4), sweep: vec(0, 0, 0) };
+
+    expect(facesCut(held, faces)).toEqual([false, false, true]);
+  });
+
+  it('cuts the face nearest where the beam ended when that is in none: a beam along an edge', () => {
+    const held: Cut = { ...swept(0.2, 0.2), sweep: vec(0, 0, 0) };
+
+    expect(facesCut(held, faces)).toEqual([false, false, true]);
+  });
+
+  it('knows a hole from its face: a beam ending in it cuts the nearest face round it', () => {
+    const ring = [face(-1, 1, [-0.3, 0.3]), face(2, 3)];
+    const held: Cut = { ...swept(0, 0), point: vec(0, 1, 0.05), sweep: vec(0, 0, 0) };
+
+    expect(facesCut(held, ring)).toEqual([true, false]);
+  });
+
+  it('cuts nothing of no faces', () => {
+    expect(facesCut(swept(-0.6, 0.7), [])).toEqual([]);
   });
 });

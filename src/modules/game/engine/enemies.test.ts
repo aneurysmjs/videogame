@@ -195,7 +195,7 @@ describe('createEnemyView', () => {
     view.dispose();
   });
 
-  it('cuts the weapon with its holder: a cut across it leaves some of it in each piece', () => {
+  it('cuts the weapon with its holder: a cut across it leaves some of it on each side', () => {
     const scene = new THREE.Scene();
     const view = createEnemyView(scene, {
       definitions: DEFINITIONS,
@@ -221,9 +221,11 @@ describe('createEnemyView', () => {
     const normal = vector(pose.direction).transformDirection(toFrame);
     const sliced = sliceSolid(solid!, { point, normal }, { minVolume: 0 });
 
-    expect(sliced?.pieces).toHaveLength(2);
-    for (const piece of sliced?.pieces ?? []) {
-      expect(coloursOf(piece)).toContain(design.body);
+    // Some of it on each side: the end beyond the cut a piece of its own, touching nothing else
+    // of the robot there.
+    for (const side of [1, -1]) {
+      const pieces = sliced?.pieces.filter((piece) => piece.side === side) ?? [];
+      expect(pieces.flatMap(coloursOf)).toContain(design.body);
     }
     view.dispose();
   });
@@ -281,9 +283,10 @@ describe('createEnemyView', () => {
     const point = vector(add(pose.pivot, pose.direction, design.support)).applyMatrix4(toFrame);
     const normal = vector(pose.direction).transformDirection(toFrame);
     const sliced = sliceSolid(solid, { point, normal }, { minVolume: 0 });
-    expect(sliced?.pieces).toHaveLength(2);
-    for (const piece of sliced?.pieces ?? []) {
-      const surfaces = piece.parts.map(({ surface }) => surface);
+    for (const side of [1, -1]) {
+      const surfaces = (sliced?.pieces ?? [])
+        .filter((piece) => piece.side === side)
+        .flatMap((piece) => piece.parts.map(({ surface }) => surface));
       expect(surfaces.some(({ name, transparent }) => name === 'Rifle' && !transparent)).toBe(true);
     }
 

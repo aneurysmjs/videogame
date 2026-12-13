@@ -93,6 +93,7 @@ const CUT: Cut = {
   normal: UP,
   direction: { x: 0, y: 0, z: 1 },
   sweep: UP,
+  from: HIT.point,
 };
 
 /** A ray at `solids`, along +z. */

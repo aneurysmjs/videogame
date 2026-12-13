@@ -41,7 +41,8 @@ This project uses **pnpm** (pinned via `packageManager` in package.json).
   size) against its budget (`scripts/report-assets.mts`, see Testing). Exits with 1 over budget.
 - `pnpm bench:cuts` — what the laser's cuts cost and what they leave (`scripts/bench-cuts.mts`,
   over `engine/cutBench.ts`): a cut of the soldier and each of its stages, rays, posing, the
-  split on more and more triangles, then every character's, test shape's and weapon's flaws.
+  split on more and more triangles, the pieces a cut leaves, then every character's, test
+  shape's and weapon's flaws.
   Seeded (`--seed <n>`, 1 by default): the same cuts every run, so only the times change. Its
   heap is V8's, weighed over a run of nothing but cuts: a typed array's numbers are not on it.
   The workbench's Cuts tab runs the same bench in a browser (see Laser).
@@ -274,9 +275,11 @@ src/modules/game/
                 #   POINT_FIELDS (WEAPON_FIELDS), the rows the workbench's sliders and the
                 #   definitions' schemas are built from; POINT_MARKS, the points' colours
     arm.ts      # an arm as two bones: where the elbow goes for a hand to be somewhere (bendArm)
-    laser.ts    # the laser: on/off, the beam (castBeam, sweepBeams), and the cut a stroke of
-                #   the beam across a solid makes (traceStroke); ShownBeam, the beam to draw
-    fragments.ts # rigid bodies for the pieces of what was cut: stepFragments, bodiesAfterCut
+    laser.ts    # the laser: on/off, the beam (castBeam, sweepBeams), the cut a stroke of the
+                #   beam across a solid makes (traceStroke), and which of the faces it makes
+                #   the cut goes through (facesCut); ShownBeam, the beam to draw
+    fragments.ts # rigid bodies for the pieces of what was cut: stepFragments, bodiesAfterCut,
+                #   addFragments (crumbs burn, lasting ones count against the limit)
     vec3.ts     # vector and quaternion helpers on plain { x, y, z } data
     enemies.ts  # enemy types (EnemyKind, Roster, rollType), moods, perception, fighting, searching,
                 #   hearing, hits, respawning: stepEnemies, hitEnemies
@@ -342,12 +345,16 @@ src/modules/game/
                    #   drawn
     meshRay.ts     # firstHit: where a ray first meets a mesh, as THREE.Raycaster says, in a plain
                    #   loop over its arrays
-    geometrySlicer.ts # sliceGeometry: one BufferGeometry and a plane → two closed geometries
-    fragments.ts   # sliceSolid: cut what is on screen into pieces; createFragmentView draws them
+    geometrySlicer.ts # sliceGeometry: one BufferGeometry and a plane → two closed geometries,
+                   #   and the faces it closed them with
+    lumps.ts       # what a cut leaves, lump by lump: lumpsOf (triangles that hang together,
+                   #   one again across a face not cut), piecesOf (lumps that touch), gather
+    fragments.ts   # sliceSolid: cut what is on screen into its pieces; createFragmentView
+                   #   draws them
     meshChecks.ts  # what a mesh is, measured: openingOf, areaOf, lumpsOf, openEdgesOf,
                    #   zeroAreaTriangles, triangleCount (for the bench and the slicer's tests)
     testShapes.ts  # the slicer's test shapes: TEST_SOLIDS, legs (an arch), stemWithCap (F2),
-                   #   sphereWithGap (F3), prismOn a STAR or a FOLD (F4)
+                   #   sphereWithGap (F3), prismOn a STAR or a FOLD (F4), tee (a T, R2)
     cutBench.ts    # the cut bench (`pnpm bench:cuts`): runCutBench, runShapeChecks, crossCuts,
                    #   cutAgainAndAgain, loadBenchBody, and their lines; seeded (randomPlane)
     cutBenchPage.ts # benchInPage: the bench on the soldier from the page's store (the Cuts tab)
@@ -844,6 +851,9 @@ plugin for the dev server only (see Editor).
       facing as it runs. A triangle with no area is left out (F5).
     - **What closing took is returned** (`Sliced.closing`, a `Closing`: outlines, `mended`,
       `fanned`, `open`), for the bench and the tests; the game does not read it.
+    - **So are the faces it closed** (`Sliced.faces`, a `SlicedFace` each: its outlines on the
+      plane, and where its triangles are in either piece), so a cut can go through some of
+      them and not others (below). A plane that misses gives none.
     - It works on typed arrays kept from one cut to the next (a cut runs to its end before
       another starts): nothing is made a vertex, a triangle or a point of the outline, and a
       source vertex's attributes are copied once as the piece is built.
@@ -851,18 +861,45 @@ plugin for the dev server only (see Editor).
     root, whose place and turn are the frame the cut is made in. `EnemyView.solid(enemy)` and
     `FragmentView.solid(body)` both give one, each first putting the root exactly where the
     physics has it (between steps it is drawn a little behind). `sliceSolid` cuts every part,
-    and gives the two pieces about their own centres of mass, with their volume and a few
-    surface points (`MAX_POINTS`) for the physics. Pieces have **two material slots**: 0 is the
+    and gives every piece the cut left (below) about its own centre of mass, with its volume
+    and a few surface points (`MAX_POINTS`) for the physics. Pieces have **two material slots**: 0 is the
     surface the part had, 1 is every cut face (one material per piece, glowing and cooling).
     A part drawn with a single material is taken as all surface, whatever slots its geometry
     came with. **To make something else cuttable, give it a `solid()` like these.**
     `sliceSolid(solid, cut, { minVolume, time })`: `time` is a `StageTimer`, which the bench
-    wraps round each stage of the cut (copy, split, measure, recentre, points); the game gives
-    none. `FragmentView.triangles()` is what the pieces hold, for the admin's readout. A part is
-    copied into the cut's frame, and a piece recentred, by `applyMatrix`: three's
+    wraps round each stage of the cut (copy, split, lumps, pieces, recentre, points); the game
+    gives none. `FragmentView.triangles()` is what the pieces hold, for the admin's readout. A
+    part is copied into the cut's frame, and a piece recentred, by `applyMatrix`: three's
     `applyMatrix4` to the last bit, in a loop over each attribute's array. A piece's points are
     worked out on typed arrays too (`shapeOf`: its corners hashed once each, then sorted into a
     grid, so the furthest along each direction is looked for only where it can be).
+  - **A cut leaves pieces, not halves** (phase 3 of the slicer's plan; `engine/lumps.ts`).
+    `sliceSolid` gives `SlicedSolid.pieces`: those in front of the plane, on both sides of it,
+    then behind it, the largest first on each. So a cut at the knees drops two shins, and a
+    stroke across one arm leaves the body beside it whole.
+    - **A lump** is the triangles of one side of the split that share a corner, or a place (a
+      seam in the mesh), the cut's own faces included (`lumpsOf`). Each lump is measured as it
+      is found.
+    - **A cut ends where the beam ended** (`facesCut`, `lib/laser.ts`, pure). A `Cut` carries
+      where its stroke came onto the solid (`from`). Of the faces the plane makes, the cut goes
+      through each the beam swept over the middle of, across the beam, and the one it ended in
+      (a little down the beam from `cut.point`, else the nearest). The beam is taken to go
+      through whatever lies behind its stroke: an arm cut from the side takes the chest behind
+      it. A face not cut is taken out of both sides, and the lumps either side are one again.
+      The port hands the rule to `sliceSolid` as `cut.through` (`createGame`); the step never
+      sees a face. Without `through` every face is cut.
+    - **Lumps that touch are one piece** (`piecesOf`): lumps of different shells whose boxes,
+      grown by `TOUCH` (0.1% of the solid's size), meet, on the same side of the plane, the
+      most overlapping first, never two lumps of one shell. So a head stays on its body and a
+      weapon in its hands, while what the cut parted stays parted. A side that is one piece
+      whole is kept as the slicer left it; the others are built in one pass (`gather`).
+    - **Crumbs and grazes**: a piece under `FRAGMENTS.minVolume` (3 L) is a crumb
+      (`CutPiece.crumb`): born burning, not counted against the limit, never cut again. A cut
+      that leaves fewer than two pieces of 3 L is a graze: `sliceSolid` gives `null` and
+      nothing happens. A forearm alone is 2.8 L, so a stroke that would take only a forearm
+      grazes.
+    - **Any cut still downs the enemy**, and what is left of it is one large piece: the
+      owner's call, for now.
   - **An animated model is cut in the pose it is drawn in.** Skinning happens on the GPU, so a
     `SkinnedMesh`'s geometry is its rest pose; `createPosedMesh` (`engine/pose.ts`) does on the
     CPU what its shader does, into a plain mesh, and that is what the beam meets and the slicer
@@ -873,22 +910,25 @@ plugin for the dev server only (see Editor).
     the same `Colliders` as the player): position, turn, velocity and spin; gravity; contacts
     at the pieces' surface points against the floor, the map's edge, the blocks and each other,
     settled together a few rounds per step (sequential impulses) with bounce and friction; they
-    go to sleep when still and wake when knocked. `bodiesAfterCut` gives each piece the solid's
-    own motion plus a small push from the cut (apart, along the sweep, down the beam). A piece
-    is, to the others, its box cut down by the planes that made it (`cuts`), so the two halves
-    of a cut meet exactly on the cut. They last `lifetime` seconds, at most `limit` at once.
+    go to sleep when still and wake when knocked. `bodiesAfterCut` gives each piece, however
+    many, the solid's own motion plus a small push from the cut (apart, along the sweep, down
+    the beam); a piece on both sides of the plane (`side` 0) gets no new face and no push. A
+    piece is, to the others, its box cut down by the planes that made it (`cuts`), so the two
+    halves of a cut meet exactly on the cut. They last `lifetime` seconds, at most `limit` (40)
+    of those not yet fading at once (`lasting`; a crumb is born fading): past it, the oldest
+    go early, then the cut's own smallest.
     Pieces block nothing: the player, enemies and shots pass through them, and enemies do not
     push them.
   - **In the step** (`stepGame`, `lib/game.ts`), after the shots: the pieces move
     (`stepFragments`); the laser is switched; the beam is cast and followed (`sweepBeams` →
     `meetBeam` → `traceStroke`); each cut is made at once (`makeCut`: the port's `slice` →
     `bodiesAfterCut` → `addFragments` → the port's `addPiece`), and the solids the rest of the
-    step's beam can meet are the pieces from then on; enemies cut are
+    step's beam can meet are the lasting pieces from then on (crumbs are not); enemies cut are
     marked by `sliceEnemies` (down at once, `sliced`, so the view hides the body in favour of
     its pieces, and back whole at the respawn). They count for the score like any other.
-  - **A piece cut again is replaced by two** (`removeFragment`, then as above). One too small
-    to cut in two (`scrapVolume`) burns away under the beam (`burnFragment`): otherwise it
-    would shield whatever is behind it.
+  - **A piece cut again is replaced by what the cut leaves** (`removeFragment`, then as
+    above). One under `scrapVolume` (12 L) that the beam only grazes burns away under it
+    (`burnFragment`): otherwise it would shield whatever is behind it.
   - **Giving the laser to someone else** (a drone, later): another `LaserWeapon` in the state,
     its own `castBeam` from its own muzzle, and another `createLaserBeam` with another
     `BeamStyle`. `traceStroke`, `makeCut`, the slicer and the pieces are shared as they are.
@@ -902,15 +942,19 @@ plugin for the dev server only (see Editor).
     same seeded cuts, so a phone is timed on the computer's very work. Phase 1 made the same
     cuts cheaper: on an M1 Pro, the soldier (10,000 triangles) is cut in about 2.5 ms with
     0.4 MB of heap, and a ray meets it in 0.1 ms (11.5 ms, 21.8 MB and 0.6 ms before). Phase 2
-    made every cut close, at the same cost. The slicer's tests cut each test shape 1,000 times
+    made every cut close, at the same cost. Phase 3 gave each lump a piece and ended a cut
+    where the beam did, for about 1.5 ms more (4 ms median; the lumps 0.8 ms, the pieces'
+    meshes 0.6 ms). The bench says what each cut leaves (`Pieces a cut (F1)`: pieces, on the
+    far side, crumbs, lumps). The slicer's tests cut each test shape 1,000 times
     with either normal (`cutAgainAndAgain`: every piece closed, the volume kept, under one
     triangle in 200 with no area), and close a face in the plane (F2), a cut through a gap
     (F3), a star and a fold whose outlines cross themselves (F4, `prismOn`) and a face along
     straight runs (F5); the bench's tests cut every weapon's model across, leaving no more
     open edges than it came with. They record what it gives on a few shapes (`__snapshots__/`:
-    a change to the slicer shows there, on purpose or not), and hold a known fault as an
-    expected failure (`it.fails`): separate lumps kept as one piece (F1, phase 3). **Fixing it
-    turns its test red**: make it an `it`.
+    a change to the slicer shows there, on purpose or not). F1 (a shin a piece, `legs`) and R2
+    (a stroke across one arm of `tee` leaves the trunk whole, a sweep right across halves it)
+    are ordinary tests now: no fault is held as an expected failure. A fault found later is
+    pinned as an `it.fails`; **fixing it turns its test red**: make it an `it`.
 - **Player health** (`lib/vitals.ts`): bolts (`stepFlight` with the player as the only target)
   take the `damage` of the weapon that fired them; health comes back after `regenDelay` without a hit. At 0 the player is
   down: input is ignored except looking around, enemies forget them, and after

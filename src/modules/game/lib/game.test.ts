@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { STEP } from '@/modules/game/lib/clock';
 import { defaultTuning, type LevelDefinition } from '@/modules/game/lib/content';
 import { TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
+import { FRAGMENTS, lasting } from '@/modules/game/lib/fragments';
 import {
   type AimRay,
   createGameState,
@@ -303,6 +304,53 @@ describe('the order of a step, by its effects', () => {
     expect(swept.state.enemies[0].sliced).toBe(true);
     expect(swept.state.fragments.bodies).toHaveLength(2);
     expect(swept.events).toContainEqual({ kind: 'enemiesDown', total: 1 });
+  });
+
+  it('puts a body under every piece a cut leaves, and a crumb burns away, cut no more', () => {
+    const setup = openGame({ patrol: [at(0, 0), at(0, -4)], mode: 'frozen' });
+    const lasing: GameInput = {
+      ...IDLE,
+      laser: { toggled: false, held: true },
+      aim: aimAt({ x: -1.5, y: 1, z: 0 }),
+    };
+    const left = stepGame(createGameState(setup), {
+      input: lasing,
+      dt: STEP,
+      setup,
+      ports: { laser: port() },
+    });
+    // The boxes' two pieces, and a crumb of the lower one: three lumps.
+    const boxes = port();
+    const crumbling: BoxLaserPort = {
+      ...boxes,
+      slice(solid, cut) {
+        const sliced = boxes.slice(solid, cut);
+        const crumb = sliced && {
+          ...sliced.pieces[1],
+          shape: { ...sliced.pieces[1].shape, volume: FRAGMENTS.minVolume / 2 },
+          crumb: true,
+        };
+
+        return sliced && crumb && { ...sliced, pieces: [...sliced.pieces, crumb] };
+      },
+    };
+
+    const swept = stepGame(left.state, {
+      input: { ...lasing, aim: aimAt({ x: 1.5, y: 1, z: 0 }) },
+      dt: STEP,
+      setup,
+      ports: { laser: crumbling },
+    });
+    const [crumbId] = boxes.added.slice(-1).map(({ id }) => id);
+    const bodies = swept.state.fragments.bodies;
+    const slice = boxes.calls.findIndex((call) => call.kind === 'slice');
+
+    expect(boxes.added).toHaveLength(3);
+    expect(bodies).toHaveLength(3);
+    expect(bodies.map(lasting)).toEqual([true, true, false]);
+    for (const call of boxes.calls.slice(slice + 1)) {
+      expect(call.targets).not.toContain(`fragment ${crumbId}`);
+    }
   });
 });
 

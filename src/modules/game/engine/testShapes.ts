@@ -49,6 +49,35 @@ export function legs(): THREE.BufferGeometry {
   );
 }
 
+/** How `tee()` is made: its trunk's half width and height, its arms' reach either side and top. */
+export const TEE = { trunk: 0.3, height: 2, reach: 1.5, top: 2.6 } as const;
+
+/**
+ * A trunk with an arm out either side at the top, as one closed mesh (a T, 3 wide, 2.6 tall and
+ * 0.5 deep, its trunk 0.6 wide), standing on the floor. A plane can cross one arm and the trunk
+ * apart, with air between: a stroke across the arm should take its end off and leave the trunk
+ * whole (R2).
+ */
+export function tee(): THREE.BufferGeometry {
+  const { trunk, height, reach, top } = TEE;
+  const shape = new THREE.Shape([
+    new THREE.Vector2(-trunk, 0),
+    new THREE.Vector2(trunk, 0),
+    new THREE.Vector2(trunk, height),
+    new THREE.Vector2(reach, height),
+    new THREE.Vector2(reach, top),
+    new THREE.Vector2(-reach, top),
+    new THREE.Vector2(-reach, height),
+    new THREE.Vector2(-trunk, height),
+  ]);
+
+  return new THREE.ExtrudeGeometry(shape, { depth: 0.5, bevelEnabled: false }).translate(
+    0,
+    0,
+    -0.25,
+  );
+}
+
 /** How `stemWithCap()` is made: the stem's half width, the cap's, and where the cap starts. */
 export const STEM = { half: 0.25, capHalf: 1, underside: 1, top: 1.5 } as const;
 

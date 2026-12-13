@@ -8,8 +8,8 @@ import {
   type SlicedSolid,
 } from '@/modules/game/engine/fragments';
 import { measureGeometry } from '@/modules/game/engine/geometrySlicer';
-import { lumpsOf } from '@/modules/game/engine/meshChecks';
-import { legs } from '@/modules/game/engine/testShapes';
+import { lumpsOf, openEdgesOf } from '@/modules/game/engine/meshChecks';
+import { legs, TEE, tee } from '@/modules/game/engine/testShapes';
 import {
   addFragments,
   bodiesAfterCut,
@@ -17,6 +17,7 @@ import {
   NO_FRAGMENTS,
   removeFragment,
 } from '@/modules/game/lib/fragments';
+import { type Cut, facesCut } from '@/modules/game/lib/laser';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { ZERO } from '@/modules/game/lib/vec3';
 
@@ -102,14 +103,18 @@ describe('sliceSolid', () => {
   });
 
   it('cuts at any angle, through several solids at once', () => {
-    // Straight down the middle: half a body and half a head on each side.
+    // Down the middle on a slant: half a body and most of the head on one side; on the other,
+    // half a body, and the back of the head, which touches the body nowhere: a piece of its own.
     const sliced = sliceSolid(robot(), { point: vec(0.05, 0, 0), normal: vec(1, 0.2, 0.3) })!;
-    const [front, back] = sliced.pieces;
+    const [front, back, backOfHead] = sliced.pieces;
 
+    expect(sliced.pieces.map((piece) => piece.side)).toEqual([1, -1, -1]);
     expect(front.parts).toHaveLength(2);
-    expect(back.parts).toHaveLength(2);
-    expect(volumeOf(front) + volumeOf(back)).toBeCloseTo(WHOLE, 1);
+    expect(back.parts).toHaveLength(1);
+    expect(backOfHead.parts).toHaveLength(1);
+    expect(sliced.pieces.reduce((sum, piece) => sum + volumeOf(piece), 0)).toBeCloseTo(WHOLE, 1);
     expect(front.center.x).toBeGreaterThan(back.center.x);
+    expect(backOfHead.center.y).toBeGreaterThan(BODY.height);
   });
 
   it('draws the pieces with two materials: the surface it had, and the cut', () => {
@@ -186,30 +191,117 @@ function arch(): Sliceable {
 /** Level through the legs, half way up them. */
 const AT_THE_KNEES = { point: vec(0, 0.5, 0), normal: vec(0, 1, 0) };
 
+/** The T standing at the origin (`tee()`): one closed mesh. */
+function standingTee(): Sliceable {
+  const root = new THREE.Group();
+  const surface = new THREE.MeshStandardMaterial();
+  const mesh = new THREE.Mesh(tee(), surface);
+  root.add(mesh);
+  root.updateMatrixWorld(true);
+
+  return { root, parts: [{ mesh, surface }] };
+}
+
 /**
- * What a cut of a solid gets wrong today, as the slicer's review found it (F1): written as an
- * expected failure, which passes while it is so and fails the day it is put right (phase 3).
+ * A line across the T, seen from the front: up through its right arm and down through its trunk,
+ * with air between. A stroke of the beam along it, from height `from` to height `to`, straight
+ * into the T, is the cut it makes (in the T's frame, which is the world's).
  */
-describe('sliceSolid, where it goes wrong today', () => {
-  it('cuts in two pieces only: below the knees, two shins with air between them', () => {
-    // What makes the next test fail today. Take this one out with it, when it passes.
+function strokeAcrossTee(from: number, to: number): Cut {
+  // Through (1.1, 2.3) on the arm and (0, 1) on the trunk.
+  const along = new THREE.Vector3(1.1, 1.3, 0).normalize();
+  const at = (height: number) => vec(1.1 + ((height - 2.3) * 1.1) / 1.3, height, 0.25);
+  const direction = vec(0, 0, -1);
+  const normal = new THREE.Vector3(direction.x, direction.y, direction.z).cross(along);
+
+  return {
+    target: { kind: 'enemy', id: 1 },
+    point: at(to),
+    normal: vec(normal.x, normal.y, normal.z),
+    direction,
+    sweep: vec(along.x, along.y, along.z),
+    from: at(from),
+  };
+}
+
+/** `cut` made as the game makes it: through the faces the beam went across. */
+function asTheGameCuts(cut: Cut) {
+  return { ...cut, through: (faces: Parameters<typeof facesCut>[1]) => facesCut(cut, faces) };
+}
+
+describe('sliceSolid, lump by lump', () => {
+  it('gives each separate lump a piece of its own (F1: a shin a piece)', () => {
     const sliced = sliceSolid(arch(), AT_THE_KNEES)!;
-    const [above, below] = sliced.pieces;
+    const [above, ...below] = sliced.pieces;
 
-    expect(sliced.pieces).toHaveLength(2);
-    expect(lumpsOf(above.parts[0].geometry)).toBe(1);
-    expect(lumpsOf(below.parts[0].geometry)).toBe(2);
-  });
-
-  it.fails('gives each separate lump a piece of its own (F1: a shin a piece)', () => {
-    const sliced = sliceSolid(arch(), AT_THE_KNEES)!;
-
-    expect(sliced.pieces).toHaveLength(3);
+    // Two shins, with air between them, under the rest.
+    expect(sliced.pieces.map((piece) => piece.side)).toEqual([1, -1, -1]);
+    expect(above.center.y).toBeGreaterThan(AT_THE_KNEES.point.y);
+    for (const shin of below) {
+      expect(shin.center.y).toBeLessThan(AT_THE_KNEES.point.y);
+      expect(shin.shape.volume).toBeCloseTo(0.6 * 0.5 * 0.5);
+    }
+    expect(below[0].center.x * below[1].center.x).toBeLessThan(0);
     for (const piece of sliced.pieces) {
       for (const { geometry } of piece.parts) {
         expect(lumpsOf(geometry)).toBe(1);
       }
     }
+  });
+
+  it('cuts only as far as the beam went: a stroke across one arm leaves the trunk whole (R2)', () => {
+    const whole = measureGeometry(tee()).volume;
+    const sliced = sliceSolid(standingTee(), asTheGameCuts(strokeAcrossTee(2.02, 2.58)))!;
+    const [end, rest] = sliced.pieces;
+
+    // The end of the arm off, in front of the plane, and the rest one piece on both sides of it:
+    // the foot of the trunk held to it across the face the beam never reached.
+    expect(sliced.pieces.map((piece) => piece.side)).toEqual([1, 0]);
+    expect(end.center.x).toBeGreaterThan(1);
+    expect(end.center.y).toBeGreaterThan(TEE.height);
+    expect(rest.shape.min.y + rest.center.y).toBeCloseTo(0);
+    expect(rest.shape.volume + end.shape.volume).toBeCloseTo(whole, 6);
+    for (const piece of sliced.pieces) {
+      for (const { geometry } of piece.parts) {
+        expect(lumpsOf(geometry)).toBe(1);
+        expect(openEdgesOf(geometry)).toBe(0);
+      }
+    }
+  });
+
+  it('still cuts the trunk in two when the beam swept right across it', () => {
+    const sliced = sliceSolid(standingTee(), asTheGameCuts(strokeAcrossTee(0.66, 2.58)))!;
+
+    // The end of the arm and the foot of the trunk in front of the plane, and the rest.
+    expect(sliced.pieces.map((piece) => piece.side)).toEqual([1, 1, -1]);
+    const foot = sliced.pieces.find((piece) => piece.center.x < 0.3 && piece.center.y < 1);
+    expect(foot?.side).toBe(1);
+  });
+
+  it('makes each piece of a part as it is where it has all of it, and gathers it where not', () => {
+    // The level cut of the robot: each side of its body as the slicer left it, its head as it
+    // was. The slant across the T: a piece of both sides of the plane, gathered into one mesh.
+    const level = sliceSolid(robot(), { point: vec(0, 0.4, 0), normal: vec(0, 1, 0) })!;
+    const slant = sliceSolid(standingTee(), asTheGameCuts(strokeAcrossTee(2.02, 2.58)))!;
+
+    expect(level.pieces.map((piece) => piece.parts.length)).toEqual([2, 1]);
+    expect(slant.pieces.map((piece) => piece.parts.length)).toEqual([1, 1]);
+    const slots = slant.pieces[1].parts[0].geometry.groups.map((group) => group.materialIndex);
+    expect(slots).toEqual([0, 1]);
+  });
+
+  it('calls a lump too small to keep a crumb, and is no cut when it leaves only one piece', () => {
+    // On a slant through the legs: the left shin off, and a sliver of the right one, a litre.
+    const slant = sliceSolid(arch(), { point: vec(-0.7, 0.5, 0), normal: vec(0.5, 1.2, 0) })!;
+
+    expect(slant.pieces.map((piece) => piece.side)).toEqual([1, -1, -1]);
+    expect(slant.pieces.map((piece) => piece.crumb)).toEqual([false, false, true]);
+    expect(slant.pieces[2].shape.volume).toBeLessThan(0.003);
+
+    // Just over the floor: two slivers of 1.5 litres under the rest.
+    const low = { point: vec(0, 0.005, 0), normal: vec(0, 1, 0) };
+    expect(sliceSolid(arch(), low)).toBeNull();
+    expect(sliceSolid(arch(), low, { minVolume: 0.001 })?.pieces).toHaveLength(3);
   });
 });
 

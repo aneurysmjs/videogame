@@ -5,7 +5,7 @@
 //
 // It cuts enemy-type-1's body, posed as the game poses one, at random but seeded places, and
 // times a cut and each of its stages, cuts in a row, rays and posing, and the split alone on
-// spheres from 2,400 to 160,000 triangles. Then what cuts leave: separate lumps and open pieces
+// spheres from 2,400 to 160,000 triangles. Then what cuts leave: pieces, crumbs and open pieces
 // in every shipped character, the test shapes cut again and again, and the stem and the sphere
 // with a gap made for two of the slicer's old faults (src/modules/game/engine/testShapes.ts), and
 // open edges in every weapon's model cut across. The work is src/modules/game/engine/cutBench.ts, which the workbench's Cuts tab runs in
@@ -84,7 +84,7 @@ try {
         ? timed
         : await bench.runCutBench({ body: await bodyOf(name), seed, plan: leaving });
     console.log(
-      `  ${name}: open pieces (F4) ${report.flaws.flawed} of ${report.flaws.pieces}${report.flaws.flawed ? `, the worst ${(report.flaws.worst * 1e4).toFixed(2)} cm²` : ''}; separate lumps (F1) ${report.lumps.map(({ lumps }) => lumps).join(', ')}`,
+      `  ${name}: open pieces (F4) ${report.flaws.flawed} of ${report.flaws.pieces}${report.flaws.flawed ? `, the worst ${(report.flaws.worst * 1e4).toFixed(2)} cm²` : ''}; pieces a cut (F1) ${report.pieces.map((count) => bench.piecesLine(count)).join('; ')}`,
     );
   }
 

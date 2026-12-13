@@ -52,9 +52,11 @@ export interface FragmentSpec {
   /** Radians per second about each world axis. */
   spin: Vec3;
   shape: FragmentShape;
+  /** A crumb of a cut, too small to keep: it burns away as it comes, shrinking from the start. */
+  burning?: boolean;
 }
 
-export interface Fragment extends FragmentSpec {
+export interface Fragment extends Omit<FragmentSpec, 'burning'> {
   id: number;
   mass: number;
   /** One over its moment of inertia about each of its own axes. */
@@ -103,9 +105,12 @@ export const FRAGMENTS = {
   /** Seconds a piece lasts, the last `fadeTime` of them shrinking away. */
   lifetime: 10,
   fadeTime: 0.4,
-  /** The most pieces at once: past it, the oldest go early. */
+  /** The most pieces at once, not counting those going: past it, the oldest go early. */
   limit: 40,
-  /** A cut counts only if it leaves at least this much on both sides. */
+  /**
+   * A cut counts only if it leaves two pieces at least this big; a smaller lump it leaves is a
+   * crumb, and burns away.
+   */
   minVolume: 0.003,
   /** A piece smaller than this that a beam cannot cut in two burns away instead. */
   scrapVolume: 0.012,
@@ -159,7 +164,7 @@ function massOf(shape: SolidShape): number {
   return Math.max(shape.volume, FRAGMENTS.minVolume);
 }
 
-function createFragment(id: number, spec: FragmentSpec): Fragment {
+function createFragment(id: number, { burning = false, ...spec }: FragmentSpec): Fragment {
   const { points } = spec.shape;
   const mass = massOf(spec.shape);
   let reach = 0;
@@ -174,7 +179,7 @@ function createFragment(id: number, spec: FragmentSpec): Fragment {
     mass,
     invInertia: invInertiaOf(spec.shape, mass),
     radius: reach,
-    age: 0,
+    age: burning ? FRAGMENTS.lifetime - FRAGMENTS.fadeTime : 0,
     still: 0,
     asleep: false,
   };
@@ -199,27 +204,31 @@ export interface FragmentsAdded {
 }
 
 /**
- * Add pieces. Returns their ids, in the order given. Past `limit` pieces, the oldest ones start
- * to fade now, so a long fight never piles up more than the game can carry.
+ * Add pieces. Returns their ids, in the order given. Past `limit` pieces (not counting those
+ * already going), the oldest ones start to fade now, so a long fight never piles up more than the
+ * game can carry; and if a cut alone leaves more than that, its smallest pieces go at once.
  */
 export function addFragments(state: Fragments, specs: readonly FragmentSpec[]): FragmentsAdded {
   const born = specs.map((spec, index) => createFragment(state.nextId + index, spec));
   const fading = FRAGMENTS.lifetime - FRAGMENTS.fadeTime;
-  const excess = state.bodies.length + born.length - FRAGMENTS.limit;
-  const oldest = new Set(
-    state.bodies
-      .filter((body) => body.age < fading)
+  const staying = state.bodies.filter(lasting);
+  const coming = born.filter(lasting);
+  const excess = Math.max(0, staying.length + coming.length - FRAGMENTS.limit);
+  const going = new Set([
+    ...[...staying]
       .sort((a, b) => b.age - a.age)
-      .slice(0, Math.max(0, excess))
+      .slice(0, excess)
       .map((body) => body.id),
-  );
+    ...[...coming]
+      .sort((a, b) => a.shape.volume - b.shape.volume)
+      .slice(0, Math.max(0, excess - staying.length))
+      .map((body) => body.id),
+  ]);
+  const goes = (body: Fragment) => (going.has(body.id) ? { ...body, age: fading } : body);
 
   return {
     state: {
-      bodies: [
-        ...state.bodies.map((body) => (oldest.has(body.id) ? { ...body, age: fading } : body)),
-        ...born,
-      ],
+      bodies: [...state.bodies.map(goes), ...born.map(goes)],
       nextId: state.nextId + born.length,
     },
     ids: born.map((fragment) => fragment.id),
@@ -259,6 +268,11 @@ export function burnFragment(state: Fragments, id: number): Fragments {
   };
 }
 
+/** Not going yet: younger than when a piece starts to fade (a crumb is born going). */
+export function lasting(fragment: Fragment): boolean {
+  return fragment.age < FRAGMENTS.lifetime - FRAGMENTS.fadeTime;
+}
+
 /** How much of the piece is left to see: 1, then down to 0 over the last `fadeTime` of its life. */
 export function fadeOf(fragment: Fragment): number {
   return clamp((FRAGMENTS.lifetime - fragment.age) / FRAGMENTS.fadeTime, 0, 1);
@@ -282,21 +296,27 @@ export interface CutPlane {
   sweep: Vec3;
 }
 
-/** One side of the cut, in the solid's frame. */
+/** A piece a cut leaves, in the solid's frame. */
 export interface CutPiece {
-  /** Which side of the plane it is on: 1 is the side the normal points to. */
-  side: 1 | -1;
+  /**
+   * Which side of the plane it is on: 1 is the side the normal points to; 0 is both, held
+   * together by a face of the plane the cut did not go through.
+   */
+  side: 1 | 0 | -1;
   /** Its centre of mass. */
   center: Vec3;
   /** Its shape, about that centre. */
   shape: SolidShape;
+  /** Smaller than a piece may be (`minVolume`): it burns away as it comes. */
+  crumb?: boolean;
 }
 
 /**
  * The bodies a cut leaves, ready to add. Each piece keeps going as the solid was (its velocity,
  * and the speed its spin gave that part of it), carries the solid's cuts plus the new one, and
- * gets a small push from the cut itself: away from the other piece, along the beam's sweep and
- * down the beam. The push lands where the beam was, so it sets the piece turning as well.
+ * gets a small push from the cut itself: away from the plane, along the beam's sweep and down
+ * the beam. The push lands where the beam was, so it sets the piece turning as well. A piece on
+ * both sides of the plane gets no new face and is not pushed apart; a crumb burns away.
  */
 export function bodiesAfterCut(
   solid: CutSolid,
@@ -306,12 +326,17 @@ export function bodiesAfterCut(
   return pieces.map((piece) => {
     const arm = rotate(solid.orientation, piece.center);
     // The new flat face: this piece is on its own side of the plane.
-    const face: HalfSpace = {
-      normal: scale(cut.normal, -piece.side),
-      offset: -piece.side * dot(cut.normal, cut.point),
-    };
+    const faces: HalfSpace[] =
+      piece.side === 0
+        ? []
+        : [
+            {
+              normal: scale(cut.normal, -piece.side),
+              offset: -piece.side * dot(cut.normal, cut.point),
+            },
+          ];
     // Cuts are kept about the piece's own centre.
-    const cuts = [...solid.cuts, face].map((half) => ({
+    const cuts = [...solid.cuts, ...faces].map((half) => ({
       normal: half.normal,
       offset: half.offset - dot(half.normal, piece.center),
     }));
@@ -336,6 +361,7 @@ export function bodiesAfterCut(
       velocity: add(add(solid.velocity, cross(solid.spin, arm)), rotate(solid.orientation, push)),
       spin: add(solid.spin, rotate(solid.orientation, turn)),
       shape: { ...piece.shape, cuts },
+      ...(piece.crumb ? { burning: true } : {}),
     };
   });
 }

@@ -262,6 +262,46 @@ describe('sliceGeometry', () => {
     expect(measureGeometry(front).volume + measureGeometry(back).volume).toBeCloseTo(whole, 5);
   });
 
+  it('gives back each face it closed: its outlines on the plane, its triangles in both pieces', () => {
+    // A torus cut flat (one face, a ring with a hole) and edge-on (two faces, each round).
+    const torus = new THREE.TorusGeometry(1, 0.3, 12, 24);
+    const flat = plane([0, 0, 1], [0, 0, 0.05]);
+    const edgeOn = plane([1, 0, 0], [0.1, 0, 0]);
+    const across = sliceGeometry(torus, flat, { capMaterialIndex: 1 });
+    const through = sliceGeometry(torus, edgeOn, { capMaterialIndex: 1 });
+
+    expect(across.faces.map((face) => face.rings.length)).toEqual([2]);
+    expect(through.faces.map((face) => face.rings.length)).toEqual([1, 1]);
+
+    for (const [{ front, back, faces }, cut] of [
+      [across, flat],
+      [through, edgeOn],
+    ] as const) {
+      const cap = (geometry: THREE.BufferGeometry | null) =>
+        geometry?.groups.find((group) => group.materialIndex === 1);
+      // Their triangles are the faces closing the cut, all of them, and as many in each piece.
+      expect(faces.reduce((sum, face) => sum + face.front.count, 0)).toBe(cap(front)?.count);
+      expect(faces.reduce((sum, face) => sum + face.back.count, 0)).toBe(cap(back)?.count);
+      for (const face of faces) {
+        expect(face.front.count).toBe(face.back.count);
+        // Its outlines lie on the plane.
+        for (const ring of face.rings) {
+          for (let at = 0; at < ring.length; at += 3) {
+            const point = new THREE.Vector3(ring[at], ring[at + 1], ring[at + 2]);
+            expect(Math.abs(cut.distanceToPoint(point))).toBeLessThan(1e-9);
+          }
+        }
+        // A face's first corner is the same point in both pieces.
+        const corner = (geometry: THREE.BufferGeometry | null, at: number) =>
+          new THREE.Vector3().fromBufferAttribute(
+            (geometry as THREE.BufferGeometry).getAttribute('position'),
+            (geometry as THREE.BufferGeometry).getIndex()!.getX(at),
+          );
+        expect(corner(front, face.front.start).distanceTo(corner(back, face.back.start))).toBe(0);
+      }
+    }
+  });
+
   it('gives back the geometry itself when the plane misses it', () => {
     const box = new THREE.BoxGeometry(1, 1, 1);
     const closing = { outlines: 0, mended: 0, fanned: 0, open: 0 };
@@ -270,11 +310,13 @@ describe('sliceGeometry', () => {
       front: null,
       back: box,
       closing,
+      faces: [],
     });
     expect(sliceGeometry(box, plane([0, 1, 0], [0, -2, 0]))).toEqual({
       front: box,
       back: null,
       closing,
+      faces: [],
     });
     // Flat against a side is not a cut either.
     expect(sliceGeometry(box, plane([0, 1, 0], [0, 0.5, 0])).front).toBeNull();

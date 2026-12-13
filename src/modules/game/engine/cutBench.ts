@@ -98,10 +98,11 @@ export const BENCH_BODY = 'enemy-type-1';
 const CLOSED = 1e-6;
 /** What each stage of a cut is called in the report, as the slicer's review named them. */
 export const STAGE_LABELS: Record<CutStage, string> = {
-  points: 'Physics points for both pieces',
+  points: 'Physics points for the pieces',
   split: 'Split and close the meshes',
   copy: 'Copy into the cut frame',
-  measure: 'Volume and centre of mass',
+  lumps: 'Lumps: found, measured, joined',
+  pieces: 'Meshes of the pieces',
   recentre: 'Recentre the pieces',
 };
 
@@ -381,9 +382,18 @@ export interface ScalePoint {
   median: number;
 }
 
-/** How many separate lumps the piece on one side of a cut is (F1). */
-export interface LumpCount {
+/**
+ * What one cut of the body left (F1): its pieces, how many of them are on the side looked at,
+ * the crumbs among them, and the separate lumps in all of them (as many as pieces, when each lump
+ * is a piece of its own).
+ */
+export interface PieceCount {
   cut: string;
+  /** The side looked at: "below", "that side". */
+  side: string;
+  pieces: number;
+  onSide: number;
+  crumbs: number;
   lumps: number;
 }
 
@@ -409,7 +419,7 @@ export interface CutBenchReport {
   /** Posing the body (`createPosedMesh.update`): its median, in milliseconds. */
   pose: number;
   scaling: ScalePoint[];
-  lumps: LumpCount[];
+  pieces: PieceCount[];
   flaws: FlawCount;
 }
 
@@ -441,7 +451,14 @@ interface CutsTimed {
 
 /** A value for each stage of a cut, each made anew. */
 function perStage<T>(make: () => T): Record<CutStage, T> {
-  return { copy: make(), split: make(), measure: make(), recentre: make(), points: make() };
+  return {
+    copy: make(),
+    split: make(),
+    lumps: make(),
+    pieces: make(),
+    recentre: make(),
+    points: make(),
+  };
 }
 
 interface HeapOfCutsParams {
@@ -593,41 +610,61 @@ function timeScaling({ plan, seed }: PlannedParams): ScalePoint[] {
   });
 }
 
-/** The lumps of the piece below a level cut, and beside an upright one (F1). */
-function countLumps({ solid, box }: BenchSolid): LumpCount[] {
+interface CountPiecesParams {
+  cut: string;
+  side: string;
+  point: THREE.Vector3;
+  normal: THREE.Vector3;
+}
+
+/** The pieces a level cut leaves below it, and an upright one beside it, as the game cuts (F1). */
+function countPieces({ solid, box }: BenchSolid): PieceCount[] {
   const size = box.getSize(new THREE.Vector3());
-  const lumpsBehind = (point: THREE.Vector3, normal: THREE.Vector3) => {
-    const sliced = sliceSolid(solid, { point, normal }, { minVolume: 0 });
-    const behind = sliced?.pieces.find((piece) => piece.side === -1);
-    const lumps = behind?.parts.reduce((sum, { geometry }) => sum + lumpsOf(geometry), 0) ?? 0;
+  const piecesOf = ({ cut, side, point, normal }: CountPiecesParams): PieceCount => {
+    const sliced = sliceSolid(solid, { point, normal });
+    const pieces = sliced?.pieces ?? [];
+    const count: PieceCount = {
+      cut,
+      side,
+      pieces: pieces.length,
+      onSide: pieces.filter((piece) => piece.side === -1).length,
+      crumbs: pieces.filter((piece) => piece.crumb).length,
+      lumps: pieces
+        .flatMap((piece) => piece.parts)
+        .reduce((sum, { geometry }) => sum + lumpsOf(geometry), 0),
+    };
     disposeOf(sliced);
 
-    return lumps;
+    return count;
   };
-  const level = (fraction: number): LumpCount => ({
-    cut: `level at ${fraction} of its height, below`,
-    lumps: lumpsBehind(
-      new THREE.Vector3(0, box.min.y + size.y * fraction, 0),
-      new THREE.Vector3(0, 1, 0),
-    ),
-  });
+  const level = (fraction: number): PieceCount =>
+    piecesOf({
+      cut: `level at ${fraction} of its height`,
+      side: 'below',
+      point: new THREE.Vector3(0, box.min.y + size.y * fraction, 0),
+      normal: new THREE.Vector3(0, 1, 0),
+    });
 
   return [
     level(0.25),
     level(0.45),
-    {
-      cut: 'upright, 0.25 of its width to one side, that side',
-      lumps: lumpsBehind(
-        new THREE.Vector3(box.min.x + size.x * 0.25, 0, 0),
-        new THREE.Vector3(1, 0, 0),
-      ),
-    },
+    piecesOf({
+      cut: 'upright, 0.25 of its width to one side',
+      side: 'that side',
+      point: new THREE.Vector3(box.min.x + size.x * 0.25, 0, 0),
+      normal: new THREE.Vector3(1, 0, 0),
+    }),
   ];
+}
+
+/** What a cut left, as a line's words: "3 pieces, 2 below, 0 crumbs, 3 lumps". */
+export function piecesLine({ pieces, onSide, side, crumbs, lumps }: PieceCount): string {
+  return `${pieces} pieces, ${onSide} ${side}, ${crumbs} crumbs, ${lumps} lumps`;
 }
 
 /**
  * Measure what cutting `body` costs: a cut and each of its stages, cuts in a row, rays, posing,
- * and how the split grows with the mesh; and what its cuts leave: separate lumps, open pieces.
+ * and how the split grows with the mesh; and what its cuts leave: pieces and crumbs, open pieces.
  */
 export async function runCutBench({
   body,
@@ -651,7 +688,7 @@ export async function runCutBench({
     cuts: plan.sequence,
     seed,
   });
-  const lumps = countLumps(bench);
+  const pieces = countPieces(bench);
   bench.posed.dispose();
 
   return {
@@ -668,7 +705,7 @@ export async function runCutBench({
     ray,
     pose,
     scaling,
-    lumps,
+    pieces,
   };
 }
 
@@ -834,7 +871,7 @@ export function cutBenchLines(report: CutBenchReport): string[] {
     `One ray against the body: ${ms(ray.one)}; a step's rays: ${ms(ray.slowStep)} (${plan.slowStep} rays, a slow sweep) to ${ms(ray.fastFlick)} (${plan.fastFlick} rays, a fast flick)`,
     `Posing the body: ${ms(report.pose)} for ${count(body.vertices)} vertices`,
     `The split alone, by triangles: ${report.scaling.map(({ triangles, median: time }) => `${count(triangles)}: ${ms(time)}`).join(', ')}`,
-    `Separate lumps (F1): ${report.lumps.map(({ cut: where, lumps }) => `${where}: ${lumps}`).join('; ')}`,
+    `Pieces a cut (F1): ${report.pieces.map((count) => `${count.cut}: ${piecesLine(count)}`).join('; ')}`,
     `Open pieces (F4): ${report.flaws.flawed} of ${report.flaws.pieces}${report.flaws.flawed ? `, the worst ${(report.flaws.worst * 1e4).toFixed(2)} cm²` : ''}`,
   ];
 }
