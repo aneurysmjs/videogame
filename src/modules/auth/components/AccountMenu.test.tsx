@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
@@ -11,6 +11,8 @@ import { AccountSync } from '@/modules/auth/components/AccountSync';
 import { AuthProvider } from '@/modules/auth/components/AuthProvider';
 import { authKeys } from '@/modules/auth/hooks/authKeys';
 import { useAccount } from '@/modules/auth/hooks/useAccount';
+import { useAdminStatus } from '@/modules/auth/hooks/useAdminStatus';
+import { SYNC_WAIT } from '@/modules/auth/hooks/useDeleteAccount';
 import type { DeleteAccountParams, SyncAccountParams } from '@/modules/auth/infra/account';
 import type { Account } from '@/modules/auth/infra/users.types';
 import type { AuthUser } from '@/modules/auth/lib/user';
@@ -83,9 +85,18 @@ function AccountProbe() {
   return <p>account: {account.data?.firebase_uid ?? 'none'}</p>;
 }
 
+/** Whether the player is an admin, as the workbench reads it: `pending` is a spinner there. */
+function AdminProbe() {
+  const { isAdmin, pending } = useAdminStatus();
+
+  return <p>admin: {pending ? 'pending' : String(isAdmin)}</p>;
+}
+
 let queryClient: QueryClient;
 
 afterEach(() => {
+  vi.useRealTimers();
+  onlineManager.setOnline(true);
   localStorage.clear();
   queryClient.clear();
 });
@@ -490,6 +501,65 @@ describe('AccountMenu', () => {
       );
       expect(api.deleteAccount).toHaveBeenCalledOnce();
       expect(api.syncAccount).toHaveBeenCalledTimes(2);
+    });
+
+    it('gives up on a sync that never answers, and sends no delete', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await renderMenu(
+        ada,
+        <>
+          <AccountSync />
+          <AccountMenu />
+        </>,
+      );
+      await vi.waitFor(() => expect(api.syncAccount).toHaveBeenCalledOnce());
+      api.syncAccount.mockImplementationOnce(() => new Promise<Account>(() => {}));
+      act(() => {
+        void queryClient.refetchQueries({ queryKey: authKeys.account(ada.uid) });
+      });
+      await vi.waitFor(() => expect(api.syncAccount).toHaveBeenCalledTimes(2));
+
+      const dialog = await askToDelete(user);
+      await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+      await vi.waitFor(() => expect(firebase.reauthenticate).toHaveBeenCalledOnce());
+      await act(() => vi.advanceTimersByTimeAsync(SYNC_WAIT));
+
+      expect(toast.error).toHaveBeenCalledWith(
+        'Couldn’t delete your account, and nothing was deleted. Try again.',
+      );
+      expect(api.deleteAccount).not.toHaveBeenCalled();
+      expect(firebase.deleteSignedInUser).not.toHaveBeenCalled();
+      expect(within(dialog).getByRole('button', { name: 'Delete my account' })).toBeEnabled();
+    });
+
+    // Offline, the first sync and the delete both wait to be sent. Back online, the delete goes
+    // first, drops the sync and gets no answer: the account was never read, and is not read while
+    // the hold lasts.
+    it('does not wait for an account it holds the sync of and never read', async () => {
+      onlineManager.setOnline(false);
+      api.deleteAccount.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      const user = userEvent.setup();
+      await renderMenu(
+        ada,
+        <>
+          <AccountSync />
+          <AccountMenu />
+          <AdminProbe />
+        </>,
+      );
+      expect(await screen.findByText('admin: pending')).toBeInTheDocument();
+
+      const dialog = await askToDelete(user);
+      await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+      await vi.waitFor(() => expect(firebase.reauthenticate).toHaveBeenCalledOnce());
+      act(() => onlineManager.setOnline(true));
+      await vi.waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/Couldn’t tell/)),
+      );
+
+      expect(await screen.findByText('admin: false')).toBeInTheDocument();
+      expect(api.syncAccount).not.toHaveBeenCalled();
     });
   });
 });

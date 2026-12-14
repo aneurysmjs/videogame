@@ -140,6 +140,15 @@ describe('generate-api-types --check', () => {
     expect(readdirSync(temp)).toEqual([]);
   });
 
+  // Run with plain node on Windows, the `pnpm.cmd` npm and Corepack install is not found either.
+  it('says to run it through pnpm when no pnpm on the PATH can be started', () => {
+    const run = check({ specs: specsIn('specs'), temp: folder('tmp') });
+
+    expect(run.stderr).toContain(
+      'No pnpm could be started: run it through pnpm (`pnpm api:types`, `pnpm api:types:check`)',
+    );
+  });
+
   it('says a module’s types are missing, not that they differ, and runs nothing for them', () => {
     const run = check({ script: copyOfScript(), specs: specsIn('specs'), temp: folder('tmp') });
 

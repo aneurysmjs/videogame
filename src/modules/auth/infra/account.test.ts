@@ -120,6 +120,18 @@ describe('deleteAccount', () => {
     await expect(deleteAccount({ uid: 'u1' })).resolves.toBeUndefined();
   });
 
+  it('throws a 404 the API did not give, which deleted nothing', async () => {
+    // A proxy's, or a path the API does not have (a wrong `VITE_API_URL`): it never got there.
+    for (const body of ['', '<html>Not Found</html>']) {
+      api.DELETE.mockResolvedValueOnce(answers(404, body));
+
+      const error = await deleteAccount({ uid: 'u1' }).catch((thrown: unknown) => thrown);
+
+      expect(error).toMatchObject({ name: 'ApiError', status: 404 });
+      expect(deletedNothing(error)).toBe(true);
+    }
+  });
+
   it('throws any other failure, with its status', async () => {
     api.DELETE.mockResolvedValue(answers(500, { error: 'internal server error' }));
 
@@ -132,6 +144,11 @@ describe('deletedNothing', () => {
     expect(deletedNothing(apiError(403, { error: 'not yours' }))).toBe(true);
     expect(deletedNothing(apiError(500, { error: 'internal server error' }))).toBe(true);
     expect(deletedNothing(apiError(413, '<html>Too large</html>'))).toBe(true);
+  });
+
+  it('is sure of a 4xx from in front of the API, given before the request was passed on', () => {
+    expect(deletedNothing(apiError(404, ''))).toBe(true);
+    expect(deletedNothing(apiError(429, '<html>Too Many Requests</html>'))).toBe(true);
   });
 
   it('is not sure when no answer came back, or a gateway’s, after which it may have been', () => {

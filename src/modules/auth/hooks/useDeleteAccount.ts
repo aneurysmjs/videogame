@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { API_CONFIG } from '@/lib/apiConfig';
 import { useAuth } from '@/modules/auth/components/AuthProvider';
-import { deleteAccount, deletedNothing } from '@/modules/auth/infra/account';
+import { deleteAccount, deletedNothing, notSent } from '@/modules/auth/infra/account';
 import { signInErrorMessage } from '@/modules/auth/lib/user';
 import { authKeys } from './authKeys';
 
@@ -27,7 +27,8 @@ export interface DeleteAccount {
  * 1. Google asks who this is, in a popup: Firebase deletes a user only after a recent sign-in, and
  *    nothing is deleted before it has said yes. Closing it is the player's choice, and says nothing.
  * 2. The account's sync is held (`holdAccountSync`), and a sync already on its way is waited for:
- *    its PUT could reach the API after the DELETE and make the account again.
+ *    its PUT could reach the API after the DELETE and make the account again. One with no answer
+ *    after `SYNC_WAIT` fails the deletion with nothing sent: cancelling it would not unsend it.
  * 3. The API deletes the account and everything it keeps for it (a build with no API has none).
  * 4. Firebase deletes the user, which signs them out. If that fails, they are signed out: a later
  *    sign-in makes a new, empty account, and deleting it again finishes the job.
@@ -130,9 +131,17 @@ export function useDeleteAccount(): DeleteAccount {
 }
 
 /**
+ * How long a deletion waits for a sync on its way to answer: its three tries (`SYNC_RETRIES` and
+ * the first), each answered within the API's own limit (15 s) if it got there, and the pauses
+ * between them. A request that has not answered by then may never.
+ */
+export const SYNC_WAIT = 60 * 1000;
+
+/**
  * Resolves once no sync of `uid`'s account can reach the API: the hold is in force (no observer of
  * the account is enabled any more), and no request is on its way. One waiting to be sent (paused,
- * offline) is then dropped.
+ * offline) is then dropped. Rejects, as not sent (`notSent`), when one is still on its way after
+ * `SYNC_WAIT`.
  */
 async function noSyncOnItsWay(queryClient: QueryClient, uid: string): Promise<void> {
   const queryKey = authKeys.account(uid);
@@ -144,13 +153,18 @@ async function noSyncOnItsWay(queryClient: QueryClient, uid: string): Promise<vo
   };
 
   if (!settled()) {
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
       const unsubscribe = cache.subscribe(() => {
         if (settled()) {
+          clearTimeout(giveUp);
           unsubscribe();
           resolve();
         }
       });
+      const giveUp = setTimeout(() => {
+        unsubscribe();
+        reject(notSent('A sync of the account never answered: the delete was not sent.'));
+      }, SYNC_WAIT);
     });
   }
   await queryClient.cancelQueries({ queryKey, exact: true });

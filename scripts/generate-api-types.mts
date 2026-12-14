@@ -5,6 +5,9 @@
 //   pnpm api:types [<module>…]   (or: node scripts/generate-api-types.mts [<module>…])
 //   pnpm api:types:check         (or: node scripts/generate-api-types.mts --check)
 //
+// Run with plain node it starts the `pnpm` on the PATH, which on Windows must be a standalone
+// `pnpm.exe` (`pnpm()` says why): through pnpm, as above, it runs anywhere.
+//
 // It reads the specs the API commits, `openapi/<module>.json`, from the sibling checkout
 // (`../videogame-api/openapi`), or from the folder `VIDEOGAME_API_SPECS` names. It writes
 // `src/modules/<ui module>/infra/<api module>.generated.ts`, which is committed, so a clone
@@ -75,7 +78,8 @@ interface Command {
  * that npm and Corepack install on Windows, so this starts the pnpm running this script, which
  * says where it is (`npm_execpath`): a script of its (`pnpm.cjs`) with this Node, or its own
  * executable (`pnpm.exe`, a standalone pnpm) as it is. Run by hand, or by another package manager,
- * it is the `pnpm` on the PATH.
+ * it is the `pnpm` on the PATH: on Windows, only a standalone `pnpm.exe` is found so, and with
+ * none the run fails saying to start it through pnpm (`NO_PNPM`).
  */
 function pnpm(args: readonly string[]): Command {
   const own = process.env.npm_execpath;
@@ -94,7 +98,7 @@ function pnpm(args: readonly string[]): Command {
  * the reason, so a `--check` still removes its temporary folder before the run fails.
  */
 function generate(spec: string, output: string): void {
-  const { file, args } = pnpm([
+  const command = pnpm([
     '--silent',
     `--package=${CLASSIC_TYPESCRIPT}`,
     `--package=${OPENAPI_TYPESCRIPT}`,
@@ -106,26 +110,36 @@ function generate(spec: string, output: string): void {
   ]);
 
   try {
-    execFileSync(file, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    execFileSync(command.file, command.args, { stdio: ['ignore', 'ignore', 'pipe'] });
   } catch (error) {
-    const failure = `openapi-typescript failed on ${relative(ROOT, spec)}:\n${whyItFailed(error)}`;
+    const why = whyItFailed(error, command);
+    const failure = `openapi-typescript failed on ${relative(ROOT, spec)}:\n${why}`;
 
     throw new Error(failure, { cause: error });
   }
 }
 
+/** What to do when no `pnpm` on the PATH could be started. */
+const NO_PNPM =
+  'No pnpm could be started: run it through pnpm (`pnpm api:types`, `pnpm api:types:check`), ' +
+  'which says where it is. On Windows, run with plain node, only a standalone pnpm.exe is found: ' +
+  'the pnpm.cmd that npm and Corepack install cannot be started without a shell.';
+
 /**
- * What openapi-typescript printed when it failed, or, when nothing ran (pnpm not on the PATH), why
- * it could not start.
+ * What openapi-typescript printed when it failed, or, when nothing ran, why it could not start,
+ * and, when that was the `pnpm` on the PATH, what to do about it.
  */
-function whyItFailed(error: unknown): string {
+function whyItFailed(error: unknown, { file }: Command): string {
   const stderr = (error as { stderr?: Buffer | null }).stderr?.toString().trim();
 
   if (stderr) {
     return stderr;
   }
 
-  return error instanceof Error ? error.message : String(error);
+  const message = error instanceof Error ? error.message : String(error);
+  const notFound = (error as { code?: string }).code === 'ENOENT' && file === 'pnpm';
+
+  return notFound ? `${message}\n${NO_PNPM}` : message;
 }
 
 /** Whether `output`, which is there, holds exactly what `spec` generates now. */
