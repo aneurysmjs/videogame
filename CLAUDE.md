@@ -253,7 +253,8 @@ src/modules/game/
                 #   straight), reliefOf and normalMap (height from its shading), the faces laid
                 #   out on one texture, boxMesh; photoBox does it all (scripts/make-wall.mts)
     clock.ts    # tick(): the fixed step as a pure function of frame time, time scale and
-                #   single steps (stepOnce); STEP, MAX_FRAME_TIME, TIME_SCALE
+                #   single steps (stepOnce); STEP, MAX_FRAME_TIME, TIME_SCALE; beatScale: the
+                #   beat of slow motion after a kill, on real time
     game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
                 #   { state, events, cameraYaw }; GameState (the whole game as plain data),
                 #   GameSetup (what it is played on), GameInput, GameEvent; ENEMY_CUTTABLE,
@@ -293,9 +294,10 @@ src/modules/game/
                 #   a graze; the pieces always one, PIECE_KIND), the port (LaserPort), and the
                 #   cutting whatever is cut: solidsOf, sweepLaser (in each thing's frame), makeCut
     fragments.ts # rigid bodies for the pieces of what was cut: stepFragments (in parts while a
-                #   piece is fast), bodiesAfterCut, addFragments (crumbs burn, lasting ones
-                #   count against the limit); a piece's thrust; blastFragments (a blast throws
-                #   them)
+                #   piece is fast; the step's knocks, Knock), bodiesAfterCut, addFragments
+                #   (crumbs burn, lasting ones count against the limit); a piece's thrust;
+                #   blastFragments (a blast throws them); how easily one turns, from its mesh
+                #   (Inertia, invInertiaOf)
     vec3.ts     # vector and quaternion helpers on plain { x, y, z } data
     enemies.ts  # enemy types (EnemyKind, Roster, rollType), moods, perception, fighting, searching,
                 #   hearing, hits (woundEnemies: parts of one, from a blast), throws
@@ -312,7 +314,8 @@ src/modules/game/
                 #   weaponHud (which weapon is in her hand, how far her launcher has reloaded)
                 #   and weaponSlots (her weapons on their keys)
     sound.ts    # hear(): how loud and on which side a sound is for the player; per-sound volumes;
-                #   hum(): the laser's loop, louder and higher as the beam swings
+                #   hum(): the laser's loop, louder and higher as the beam swings; sizzle(): its
+                #   other loop, where it lands; clankLoudness, paceClatter: the pieces' knocks
     enemySounds.ts # the enemies' sounds the editor gives (on animations, now and then) and
                 #   stepEnemySounds(): which of them play this step, and where
     hash.ts     # chance(): a number in [0, 1) from a few integers, for pure "random" rolls
@@ -333,8 +336,9 @@ src/modules/game/
                 #   meterLaser (the laser's port, its rays and cuts timed), RayCost
     tuning.ts   # what the editor can change (Tuning, DEFAULT_TUNING) and its slider table
     editorWidth.ts # the editor sidebar's width limits (EDITOR_WIDTH, clampEditorWidth)
-    character.ts # the main character's tuning (speed, height, strides, turn); gaitOf(): walk,
-                #   run, back up, stand or jump, and how fast to play it; the jump's timing;
+    character.ts # the main character's tuning (speed, height, strides, turn, the beat of slow
+                #   motion); gaitOf(): walk, run, back up, stand or jump, and how fast to play
+                #   it; the jump's timing;
                 #   liftedAir(): how far through the jump she is shown while drones lift her
   engine/       # three.js + DOM, no React
     createGame.ts  # renderer, scene, the loop (input → stepGame → events played → views
@@ -365,16 +369,21 @@ src/modules/game/
     shots.ts       # createShotView: draws projectiles (tracers) and impacts
     rockets.ts     # createRocketView: rockets (closed solids, the laser cuts them: solid) with
                    #   a flame, and blasts swelling to their radius
-    laserBeam.ts   # createLaserBeam: where a ray meets the actual meshes (firstHit), and the beam
-                   #   drawn
+    laserBeam.ts   # createLaserBeam: where a ray meets the actual meshes (firstHit), the beam
+                   #   drawn, and a cut's burst (burst: sparks and a bright line along its edge)
     meshRay.ts     # firstHit: where a ray first meets a mesh, as THREE.Raycaster says, in a plain
                    #   loop over its arrays
     geometrySlicer.ts # sliceGeometry: one BufferGeometry and a plane → two closed geometries,
                    #   and the faces it closed them with
     lumps.ts       # what a cut leaves, lump by lump: lumpsOf (triangles that hang together,
-                   #   one again across a face not cut), piecesOf (lumps that touch), gather
-    fragments.ts   # sliceSolid: cut what is on screen into its pieces; createFragmentView
-                   #   draws them
+                   #   one again across a face not cut, measured to their second moments),
+                   #   piecesOf (lumps that touch), gather
+    fragments.ts   # sliceSolid: cut what is on screen into its pieces (and the outline of the
+                   #   faces cut, for the burst); createFragmentView draws them
+    scars.ts       # where a cut marked a piece: SCAR, a vertex's distance to a cut, the cut's
+                   #   time and its face (addScar; markSplit spreads it over the surface)
+    cutLook.ts     # createCutLook: one material for every cut face, one variant of each
+                   #   surface with the rim; CUT_LOOK, PLAIN_CUT, CutMarks
     meshChecks.ts  # what a mesh is, measured: openingOf, areaOf, lumpsOf, openEdgesOf,
                    #   zeroAreaTriangles, triangleCount (for the bench and the slicer's tests)
     testShapes.ts  # the slicer's test shapes: TEST_SOLIDS, legs (an arch), stemWithCap (F2),
@@ -390,7 +399,8 @@ src/modules/game/
                    #   of the folder with playFile) and keeps loops going with Web Audio
   assets/
     sounds/        # the recordings (.wav, .mp3), with a README saying where each came from, and
-                   #   the laser's sounds, made by scripts/make-laser-sounds.mts
+                   #   the laser's sounds and the pieces' clank, made by
+                   #   scripts/make-laser-sounds.mts
     characters/    # a folder a character (player/, enemy-type-1/, enemy-type-2/), from
                    #   Meshy.ai: model.glb (the rigged mesh, with or without clips) and
                    #   animations/<part>.glb (a clip a file, named for what it plays); README:
@@ -488,6 +498,13 @@ plugin for the dev server only (see Editor).
     is still `STEP` long, so nothing in `lib/` knows. The animations, the shots and the pieces
     are drawn on the game's time (`elapsed`), the camera and the mouse on the real one (`real`),
     so looking round stays quick in slow motion. A step asked for while running is dropped.
+  - **A kill by the laser is a beat of slow motion** (R7 of the slicer's plan): the step says
+    `cutDown`, and `createGame` runs the clock at `beatSpeed` of the speed it is set to (the
+    arena's quarter included) for 40% of `beatLength`, then eases back to full by its end
+    (`beatScale`, `lib/clock.ts`). The beat goes by real seconds (`createGame` adds the clock's
+    `real`), and not at all while paused; another kill starts it again, never deeper. Both
+    numbers are the character's tuning (the editor's Character section, saved in
+    `player.json`); `beatLength` 0 turns it off. A kill by a shot or a rocket is no beat.
 - **The step** (`lib/game.ts`): one step of the whole game is one pure function,
   `stepGame(state, { input, dt, setup, ports })` → `{ state, events, cameraYaw }`. Every rule
   of the step is in it; `createGame` holds none.
@@ -517,10 +534,11 @@ plugin for the dev server only (see Editor).
     that says why.
   - **What it causes outside itself is a list of events** (`GameEvent`, in the order they
     happened): `sound` (a named sound, already heard from where she stood), `file` (an enemy's
-    own sound), `loop` (the laser's hum, every step, `null` to stop), `playerFired` and
-    `enemyFired` (muzzle flashes), `enemiesDown` (the score), `health` (whole points, when
-    they change), `respawned`, `armed` (she took up the weapon on a key) and `reloading` (her
-    launcher fired: it is ready in `seconds`). `createGame` plays them and decides nothing.
+    own sound), `loop` (the laser's hum and its sizzle, each every step, `null` to stop),
+    `playerFired` and `enemyFired` (muzzle flashes), `enemiesDown` (the score), `cutDown` (the
+    laser killed: a beat of slow motion), `health` (whole points, when they change),
+    `respawned`, `armed` (she took up the weapon on a key) and `reloading` (her launcher fired:
+    it is ready in `seconds`). `createGame` plays them and decides nothing.
   - **The laser's work on meshes is a port** (`LaserPort<S, P>`, `lib/cuttables.ts`, in
     `GamePorts`): a thing to cut as a solid, put at its pose (`solid(target, at)`), where a ray
     meets it (`meet`), the contact in the solid's frame, the cut (`slice`) and drawing a piece
@@ -918,14 +936,16 @@ plugin for the dev server only (see Editor).
     rules give (`at`; an enemy keeps the turn it is drawn with), not where it is drawn (between
     steps a little behind). `sliceSolid` cuts every part,
     and gives every piece the cut left (below) about its own centre of mass, with its volume
-    and a few surface points (`MAX_POINTS`) for the physics. Pieces have **two material slots**: 0 is the
-    surface the part had, 1 is every cut face (one material per piece, glowing and cooling).
-    A part drawn with a single material is taken as all surface, whatever slots its geometry
-    came with. Something else to cut gives one the same way (see the table of kinds, above).
-    `sliceSolid(solid, cut, { minVolume, time })`: `time` is a `StageTimer`, which the bench
-    wraps round each stage of the cut (copy, split, lumps, pieces, recentre, points); the game
-    gives none. `FragmentView.triangles()` is what the pieces hold, for the admin's readout. A
-    part is copied into the cut's frame, and a piece recentred, by `applyMatrix`: three's
+    and a few surface points (`MAX_POINTS`) for the physics. Pieces have **two material
+    slots**: 0 is the surface the part had (drawn with its rim), 1 is every cut face (see How a
+    cut looks). A part drawn with a single material is taken as all surface, whatever slots its
+    geometry came with; a part's `face` is the cut face it shows. Something else to cut gives
+    one the same way (see the table of kinds, above).
+    `sliceSolid(solid, cut, { minVolume, marks, time })`: `marks` (`CutMarks`) is how the cut
+    marks what it cuts, and `time` is a `StageTimer`, which the bench wraps round each stage of
+    the cut (copy, split, marks, lumps, pieces, recentre, points); the game gives none.
+    `FragmentView.triangles()` is what the pieces hold, for the admin's readout. A part is
+    copied into the cut's frame, and a piece recentred, by `applyMatrix`: three's
     `applyMatrix4` to the last bit, in a loop over each attribute's array. A piece's points are
     worked out on typed arrays too (`shapeOf`: its corners hashed once each, then sorted into a
     grid, so the furthest along each direction is looked for only where it can be).
@@ -955,7 +975,35 @@ plugin for the dev server only (see Editor).
       nothing happens. A forearm alone is 2.8 L, so a stroke that would take only a forearm
       grazes.
     - **Any cut still downs the enemy**, and what is left of it is one large piece: the
-      owner's call, for now.
+      owner's call (open decision 1 of the plan, decided so in phase 5).
+  - **How a cut looks** (phase 5 of the slicer's plan, R3 to R5): **one material draws every
+    cut face**, and one variant of each surface draws the rim on every piece it is on
+    (`createCutLook`, `engine/cutLook.ts`), however many pieces there are. What differs is in
+    the vertices: every piece carries a `scar` (`SCAR`, `engine/scars.ts`): how far each vertex
+    is from the nearest cut, when that cut was made, and which cut face it shows. The look
+    holds the rest: the game's time (`advance`, from the pieces' view) and a palette of up to
+    16 faces (`CUT_LOOK.faces`).
+    - **A cut face** (R4) glows its `glow` when fresh and cools to its `color` over
+      `CUT_LOOK.cool` (2.5 s). It is content (`CutFace`, `cutFace` on a type of enemy and on a
+      weapon): a type's body cut through shows the type's, its weapon the weapon's, a rocket
+      its launcher's; a part with none shows `PLAIN_CUT`.
+    - **The rim** (R3): a molten line (`molten`, 6 mm) where the cut meets the surface, as hot
+      as the face and cooling with it, in a band of char (`charred`, 18 mm) that stays.
+      `markSplit` works out each vertex's distance as the cut is made, spreading it over the
+      surface from the faces the cut went through, out to `SCAR.reach` (3 cm). A face of the
+      plane the cut did not go through marks nothing, so an arm cut off beside the trunk leaves
+      no line round the trunk (R2's `tee`). The slicer carries the scar into every piece as it
+      carries any attribute. At the arena's camera distance the rim is a pixel or two wide.
+    - **The burst** (R5): as a cut is made, the port hands `SlicedSolid.outline` (the rings of
+      the faces it went through, in the solid's frame) to `LaserBeamView.burst`: a spark off
+      each point of the outline, or every few past 96 (at 0.7 of the beam's sparks' speed), and
+      a bright line on to the next, gone in 0.15 s (`BURST`), drawn as one instanced mesh on the
+      game's time. On a coarse mesh (a drawn weapon's box) the sparks fly from its corners only.
+    - **Done when it held**, in a browser, in the arena at a quarter speed: three soldiers cut
+      by the laser, each cut's burst running along it, the faces glowing orange as the halves
+      parted with the rim along them, the sizzle under the beam and the clank as the pieces
+      landed (four or five a cut); 31 pieces, three surfaces and one cut-face material. The
+      beat of slow motion and the inertia were checked by tests only.
   - **An animated model is cut in the pose it is drawn in.** Skinning happens on the GPU, so a
     `SkinnedMesh`'s geometry is its rest pose; `createPosedMesh` (`engine/pose.ts`) does on the
     CPU what its shader does, into a plain mesh, and that is what the beam meets and the slicer
@@ -979,6 +1027,15 @@ plugin for the dev server only (see Editor).
     than its radius in one (`subStepsOf`), so it meets a thin block it would have passed.
     Pieces block nothing: the player, enemies and shots pass through them, and enemies do not
     push them.
+    **They turn as their shape says** (R8): a piece's moment of inertia is worked out from its
+    mesh (`inertiaOf`, `engine/fragments.ts`, from each lump's second moments in `lumps.ts`),
+    the whole tensor, and handed to the rules as `SolidShape.inertia` (`invInertiaOf`): a rod
+    spins about its length, where as a box of its size it spun 45° off it. Nothing turns more
+    easily than something `MIN_THICKNESS` (5 cm) thick would; a shape without one turns as a
+    box of its size, as before.
+    **Their knocks are heard** (R6): a contact closing faster than `FRAGMENTS.knockSpeed`
+    (2 m/s) is a `Knock` (where, how fast, the lighter piece's mass), the hardest for each piece
+    or pair a step, and `stepFragments` returns them with the pieces.
   - **In the step** (`stepGame`, `lib/game.ts`), after the shots: the pieces move
     (`stepFragments`); the laser is switched; what there is to cut is gathered (`solidsOf`),
     and the beam is cast and followed across it (`sweepLaser`: `sweepBeams` → `meetBeam` →
@@ -998,8 +1055,12 @@ plugin for the dev server only (see Editor).
   - **It is heard** (see Sound): `laserOn` and `laserOff` when the beam appears and goes, the
     `laserHum` loop in between (`hum(beamSwing(…))`: louder and higher the faster the beam
     swings), and `laserCut` at the place of every cut. A robot cut down still makes the usual
-    `enemyDown` as well.
-  - Nothing of it is in the editor: `LASER` and `FRAGMENTS` are constants.
+    `enemyDown` as well. The `laserSizzle` loop is where it lands (`sizzle`: none in the air,
+    low on a block or the floor, louder and a little higher cutting into something), and
+    `clank` is the pieces' knocks: louder the harder and the heavier (`clankLoudness`), at most
+    five a second and three at once, the loudest first (`paceClatter`, `GameState.clatter`).
+  - Nothing of it is in the editor but the beat of slow motion (see Slow motion): `LASER`,
+    `FRAGMENTS`, `CUT_LOOK` and `BURST` are constants, the cut faces content.
   - **What it costs is measured, and its faults are pinned** (phase 0 of the slicer's plan).
     `pnpm bench:cuts` and the workbench's Cuts tab run one bench (`engine/cutBench.ts`) on the
     same seeded cuts, so a phone is timed on the computer's very work. Phase 1 made the same
@@ -1007,7 +1068,9 @@ plugin for the dev server only (see Editor).
     0.4 MB of heap, and a ray meets it in 0.1 ms (11.5 ms, 21.8 MB and 0.6 ms before). Phase 2
     made every cut close, at the same cost. Phase 3 gave each lump a piece and ended a cut
     where the beam did, for about 1.5 ms more (4 ms median; the lumps 0.8 ms, the pieces'
-    meshes 0.6 ms). Phase 4 changed no cut: the same pieces, at the same cost. The bench
+    meshes 0.6 ms). Phase 4 changed no cut: the same pieces, at the same cost. Phase 5 marks
+    the scars, about 0.4 ms a cut (the `marks` stage): 4.6 to 4.9 ms median, against 3.7 to
+    3.9 on main the same day, for the same pieces. The bench
     says what each cut leaves (`Pieces a cut (F1)`: pieces, on the
     far side, crumbs, lumps). The slicer's tests cut each test shape 1,000 times
     with either normal (`cutAgainAndAgain`: every piece closed, the volume kept, under one
@@ -1068,11 +1131,11 @@ plugin for the dev server only (see Editor).
     recompile every material) and its eye and band flare. She **stands on them** while they
     lift (`liftedAir`, see The character's model). The second jump sounds as the first does:
     the lift has no sound of its own.
-- **Sound** (`lib/sound.ts`, `engine/sound.ts`): eleven sounds played once, one file each (the
+- **Sound** (`lib/sound.ts`, `engine/sound.ts`): twelve sounds played once, one file each (the
   player's shot, a drone's shot, an enemy's bolt, an enemy going down, the player going down, a
-  jump, the laser coming on, going off and cutting, a rocket launched and a rocket bursting),
-  one loop, the laser's hum, and the enemies' sounds, which the editor gives from any file in
-  the folder.
+  jump, the laser coming on, going off and cutting, a rocket launched, a rocket bursting and a
+  piece knocking against something), two loops, the laser's hum and its sizzle, and the
+  enemies' sounds, which the editor gives from any file in the folder.
   - **The enemies' sounds** (`lib/enemySounds.ts`, `Tuning.enemySounds`, one `EnemyTypeSounds`
     per type) are of two kinds, both pure, both from the step:
     - **On an animation** (`animations`, one per `ANIMATION_PARTS`: idle, walk, run, walk
@@ -1123,11 +1186,13 @@ plugin for the dev server only (see Editor).
     `assets/sounds/README.md` lists the source of each. Keep that list current, trim leading
     silence from any new recording and bring its peak to about -1 dB, so the volumes in
     `content/sounds.json` keep their meaning.
-  - **The laser's four sounds are made, not recorded**: `node scripts/make-laser-sounds.mts`
-    writes them from sine waves and seeded noise (the same bytes every run), so nobody else's
-    sound is in them and there is nothing to license. Change the sound by changing the numbers
-    there. They are meant to recall the hum of a film's energy sword without being it: never
-    replace them with a clip taken from a film or a game, whatever license the upload claims.
+  - **The laser's sounds and the clank are made, not recorded**:
+    `node scripts/make-laser-sounds.mts` writes the six (`laser-on`, `laser-off`, `laser-cut`,
+    `laser-hum`, `laser-sizzle`, `piece-clank`) from sine waves and seeded noise (the same
+    bytes every run), so nobody else's sound is in them and there is nothing to license.
+    Change a sound by changing the numbers there. They are meant to recall the hum of a film's
+    energy sword without being it: never replace them with a clip taken from a film or a game,
+    whatever license the upload claims.
   - There is no mute or volume control yet (`SOUND.master` is the overall level).
 - **The character's model** (`engine/character.ts`, files in `assets/characters/`): the player
   is drawn with `player/model.glb` when there is one (a rigged model, as Meshy.ai exports it),
@@ -1307,8 +1372,9 @@ plugin for the dev server only (see Editor).
   - **A weapon is a definition of its own, and a character names the one it carries**
     (`content/weapons/<id>.json`, `WeaponDefinition`): its `look` (`body`, `accent`,
     `bulk`), its three `points` along it from the held end (`grip`, `support`, `muzzle`),
-    its `shot` (the look of what it fires) and its `tuning` (`speed`, `damage`: what its
-    shots do, the editor's Weapons section). A character's definition says
+    its `shot` (the look of what it fires), its `cutFace` (what a cut through it shows) and its
+    `tuning` (`speed`, `damage`: what its shots do, the editor's Weapons section). A
+    character's definition says
     `"weapon": "rifle"`, so **changing a character's weapon is one line** (`weapons.test.ts`
     shows it with the runner carrying the soldier's rifle). `carriedBy(character, weapons)` gives what
     the rules and the views take: the weapon, its `Hold` and its `WeaponDesign`. Two
@@ -1485,8 +1551,9 @@ plugin for the dev server only (see Editor).
   `content/props/`, and `player.json`, `drones.json`, `camera.json`, `sounds.json`. A definition
   holds
   everything that makes the thing itself: its label, its `model` folder, its tuning defaults,
-  its hold and the weapon it carries (by id), the look of its shots, its stand-in's colours,
-  its sounds, and `notes` (the reasoning a comment would carry). Five rules:
+  its hold and the weapon it carries (by id), the look of its shots, its cut face, its
+  stand-in's colours, its sounds, and `notes` (the reasoning a comment would carry). Five
+  rules:
   - **A definition is data.** No functions, no three.js types; a colour is a `#rrggbb` string.
     Behaviour stays code in `lib/`, with tests; a definition only gives it numbers.
   - **`lib/` names no content.** The rules get what they need as arguments (`EnemyWorld.roster`,

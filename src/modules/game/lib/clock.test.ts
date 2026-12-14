@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BEAT,
+  beatScale,
   type Clock,
   clampScale,
   MAX_FRAME_TIME,
@@ -108,5 +110,48 @@ describe('stepOnce', () => {
 
     expect(ticked.steps).toBe(1);
     expect(ticked.clock.queued).toBe(0);
+  });
+});
+
+describe('a beat of slow motion (R7)', () => {
+  const tuning = { beatSpeed: 0.35, beatLength: 0.5 };
+
+  it('runs the game at its speed while it holds, then eases back to full by its end', () => {
+    const along = Array.from({ length: 51 }, (_, at) => beatScale(at / 100, tuning));
+
+    expect(beatScale(Infinity, tuning)).toBe(1);
+    expect(along[0]).toBe(0.35);
+    expect(beatScale(tuning.beatLength * BEAT.hold, tuning)).toBe(0.35);
+    expect(along.at(-1)).toBe(1);
+    // Never faster, then slower again.
+    along.slice(1).forEach((scale, at) => expect(scale).toBeGreaterThanOrEqual(along[at]));
+  });
+
+  it('is no beat at all at full speed or with no length', () => {
+    expect(beatScale(0.1, { ...tuning, beatSpeed: 1 })).toBe(1);
+    expect(beatScale(0, { ...tuning, beatLength: 0 })).toBe(1);
+  });
+
+  it('slows the steps of the frames it lasts, and only those', () => {
+    let clock: Clock = START_CLOCK;
+    let beat = 0;
+    let steps = 0;
+    // A second at 60 frames a second, from a kill.
+    for (let frame = 0; frame < 60; frame++) {
+      const ticked = tick(clock, {
+        frameTime: STEP,
+        scale: beatScale(beat, tuning),
+        paused: false,
+      });
+      clock = ticked.clock;
+      // On real time: none passes while paused (`tick`).
+      beat += ticked.real;
+      steps += ticked.steps;
+    }
+
+    // Half a second, the first 40% of it at 0.35 and easing back after: some 13 steps fewer.
+    expect(steps).toBeGreaterThan(44);
+    expect(steps).toBeLessThan(50);
+    expect(beatScale(beat, tuning)).toBe(1);
   });
 });

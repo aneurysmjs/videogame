@@ -38,6 +38,16 @@ export interface StandIn {
 }
 
 /**
+ * What the laser leaves where it cuts through something (`engine/cutLook.ts`): the face of the
+ * cut, as dark as `color` once cool, and `glow`, what it shines while fresh and what the rim round
+ * the cut on its outside glows. A colour each; a texture later, once there are textures.
+ */
+export interface CutFace {
+  color: string;
+  glow: string;
+}
+
+/**
  * A type of enemy: `content/enemies/<name>.json`. Everything that makes it itself, in one place.
  */
 export interface EnemyDefinition {
@@ -65,6 +75,8 @@ export interface EnemyDefinition {
   weapon: string;
   /** Its stand-in's colours. */
   standIn: StandIn;
+  /** What a cut through it shows (its weapon's own shows on its weapon). */
+  cutFace: CutFace;
   /** What it sounds like (the defaults of `Tuning.enemySounds[id]`). */
   sounds: EnemyTypeSounds;
 }
@@ -119,6 +131,8 @@ export interface WeaponDefinition {
   points: WeaponPoints;
   /** What its shots look like. */
   shot: ShotStyle;
+  /** What a cut through it shows, in an enemy's hands, and through its rockets. */
+  cutFace: CutFace;
   /**
    * What its shots do (the defaults of `Tuning.weapons[id]`). A launcher's rocket flies at its
    * `speed`, and its `damage` is what a square hit adds to the blast.

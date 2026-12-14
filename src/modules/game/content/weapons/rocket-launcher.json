@@ -20,6 +20,10 @@
     "length": 1,
     "impactSize": 0.5
   },
+  "cutFace": {
+    "color": "#33372a",
+    "glow": "#ff8a2a"
+  },
   "tuning": {
     "speed": 18,
     "damage": 10

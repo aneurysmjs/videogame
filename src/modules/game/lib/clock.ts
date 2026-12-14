@@ -94,6 +94,35 @@ export function tick(clock: Clock, { frameTime, scale, paused }: TickParams): Ti
   return { clock: { owed, queued: 0 }, steps, elapsed, real, alpha: owed / STEP };
 }
 
+/**
+ * A beat of slow motion (R7): how fast the game runs at its deepest, and for how long, as the
+ * character's tuning has them (`beatSpeed`, `beatLength`).
+ */
+export interface BeatTuning {
+  beatSpeed: number;
+  beatLength: number;
+}
+
+/** How a beat goes: the share of its length it holds at its deepest, before easing back. */
+export const BEAT = { hold: 0.4 } as const;
+
+/**
+ * How fast the game runs `beat` real seconds into a beat of slow motion, against the speed it is
+ * set to (the clock's `scale` is multiplied by it): `beatSpeed` while it holds, then easing back
+ * to full speed by its end. 1 past its end (`Infinity`: none going), or with none set.
+ */
+export function beatScale(beat: number, { beatSpeed, beatLength }: BeatTuning): number {
+  if (!(beatLength > 0) || beat >= beatLength) {
+    return 1;
+  }
+
+  const held = beatLength * BEAT.hold;
+  const back = Math.min(1, Math.max(0, (beat - held) / (beatLength - held)));
+  const eased = back * back * (3 - 2 * back);
+
+  return beatSpeed + (1 - beatSpeed) * eased;
+}
+
 /** Ask for one more step, to run at the next frame while paused (running, it is dropped). */
 export function stepOnce(clock: Clock): Clock {
   return { ...clock, queued: clock.queued + 1 };

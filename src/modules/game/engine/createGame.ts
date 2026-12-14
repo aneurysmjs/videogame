@@ -50,6 +50,7 @@ import {
   clearShoulder,
 } from '@/modules/game/lib/cameraCollision';
 import {
+  beatScale,
   clampScale,
   type Clock,
   START_CLOCK,
@@ -270,6 +271,8 @@ export function createGame(
   let paused = false;
   /** How fast the game runs (`lib/clock.ts`). */
   let timeScale = 1;
+  /** Real seconds into a beat of slow motion (R7): none going until a kill sets it to 0. */
+  let beat = Infinity;
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -355,8 +358,20 @@ export function createGame(
     solid: (target, at) => cuttableViews[target.kind]?.solid(target.id, at) ?? null,
     meet: (ray) => laserView.meet(ray),
     contact: (hit, direction) => contactOf(hit, direction),
-    // As far as the beam went: the faces of the plane it did not go across hold together.
-    slice: (solid, cut) => sliceSolid(solid, { ...cut, through: (faces) => facesCut(cut, faces) }),
+    // As far as the beam went: the faces of the plane it did not go across hold together. A cut
+    // made bursts along its edge.
+    slice: (solid, cut) => {
+      const sliced = sliceSolid(
+        solid,
+        { ...cut, through: (faces) => facesCut(cut, faces) },
+        { marks: fragmentView.marks() },
+      );
+      if (sliced) {
+        laserView.burst(sliced);
+      }
+
+      return sliced;
+    },
     addPiece: (id, piece, at) => fragmentView.add(id, piece.parts, at),
   };
 
@@ -558,8 +573,11 @@ export function createGame(
       dispose: () => rocketView.dispose(),
     },
     {
-      sync: ({ state: now, alpha }) =>
-        fragmentView.sync(now.before.fragments, now.fragments, alpha),
+      sync: ({ state: now, alpha, elapsed }) => {
+        // The cuts cool on the game's time: slowed with it, still while it is paused.
+        fragmentView.advance(elapsed);
+        fragmentView.sync(now.before.fragments, now.fragments, alpha);
+      },
       dispose: () => fragmentView.dispose(),
     },
     {
@@ -650,6 +668,10 @@ export function createGame(
         case 'reloading':
           cooldown = event.seconds;
           break;
+        case 'cutDown':
+          // Another kill starts the beat again; beats never stack.
+          beat = 0;
+          break;
       }
     }
   }
@@ -691,10 +713,17 @@ export function createGame(
     let steps = 0;
     timer.update(timestamp);
     // Paused, no time passes: nothing steps but what was asked for one at a time, and nothing is
-    // saved up to step on resuming. Slowed, the steps come less often, and so does the animation.
-    const ticked = tick(clock, { frameTime: timer.getDelta(), scale: timeScale, paused });
+    // saved up to step on resuming. Slowed, the steps come less often, and so does the animation:
+    // by the speed it is set to, and the beat of slow motion after a kill, on real time.
+    const { character } = setup.tuning;
+    const ticked = tick(clock, {
+      frameTime: timer.getDelta(),
+      scale: timeScale * beatScale(beat, character),
+      paused,
+    });
     clock = ticked.clock;
     const { elapsed, real, alpha } = ticked;
+    beat += real;
 
     for (let step = 0; step < ticked.steps; step++) {
       const orbit = mouse.orbit();

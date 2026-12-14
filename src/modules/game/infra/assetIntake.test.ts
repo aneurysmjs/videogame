@@ -169,6 +169,7 @@ describe('intakeDefinitions', () => {
       'model',
       'points',
       'shot',
+      'cutFace',
       'tuning',
     ]);
     // Brought in again, it is already there: nothing to write.

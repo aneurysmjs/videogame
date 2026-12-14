@@ -23,6 +23,7 @@ import {
 } from '@/modules/game/lib/game';
 import { at, type Vec3 } from '@/modules/game/lib/level';
 import { fireRocket, NO_ROCKETS, ROCKET } from '@/modules/game/lib/rockets';
+import { CLATTER, LOOP_NAMES, SIZZLE } from '@/modules/game/lib/sound';
 import {
   type BoxLaserPort,
   createBoxLaserPort,
@@ -209,12 +210,49 @@ describe('a whole game, replayed', () => {
     expect(JSON.stringify(other.state)).not.toBe(JSON.stringify(first.state));
   });
 
-  it('says the laser loop every step, sounding only while the beam is on', () => {
-    const loops = first.events.map((step) => step.filter((event) => event.kind === 'loop'));
+  it("says the laser's loops every step, each sounding only while the beam is on", () => {
+    for (const name of LOOP_NAMES) {
+      const loops = first.events.map((step) =>
+        step.filter((event) => event.kind === 'loop' && event.name === name),
+      );
 
-    expect(loops.every((step) => step.length === 1)).toBe(true);
-    expect(loops.some(([loop]) => loop.kind === 'loop' && loop.tone !== null)).toBe(true);
-    expect(loops.some(([loop]) => loop.kind === 'loop' && loop.tone === null)).toBe(true);
+      expect(loops.every((step) => step.length === 1)).toBe(true);
+      expect(loops.some(([loop]) => loop.kind === 'loop' && loop.tone !== null)).toBe(true);
+      expect(loops.some(([loop]) => loop.kind === 'loop' && loop.tone === null)).toBe(true);
+    }
+  });
+
+  it('hears the pieces land, a few a second at most, and the beam sizzle where it lands (R6)', () => {
+    const clanks = first.events.map(
+      (step) => step.filter((event) => event.kind === 'sound' && event.cue.name === 'clank').length,
+    );
+    const second = Math.round(1 / STEP);
+
+    expect(clanks.reduce((sum, count) => sum + count, 0)).toBeGreaterThan(0);
+    for (let from = 0; from + second <= clanks.length; from++) {
+      const heard = clanks.slice(from, from + second).reduce((sum, count) => sum + count, 0);
+      expect(heard).toBeLessThanOrEqual(CLATTER.together + CLATTER.rate);
+    }
+    // Off, on a block or the floor, and cutting into something.
+    const sizzles = first.events.flatMap((step) =>
+      step.flatMap((event) =>
+        event.kind === 'loop' && event.name === 'laserSizzle' ? [event.tone?.volume ?? 0] : [],
+      ),
+    );
+    expect(new Set(sizzles)).toEqual(new Set([0, SIZZLE.surface, SIZZLE.cutting]));
+  });
+
+  it('says when her laser cuts an enemy down, and at no other kill (R7)', () => {
+    const beats = first.events.filter((step) => step.some((event) => event.kind === 'cutDown'));
+    const kills = first.events.filter((step) => step.some((event) => event.kind === 'enemiesDown'));
+
+    expect(beats.length).toBeGreaterThan(0);
+    // Each in a step where an enemy went down to a cut, never to a shot alone.
+    for (const step of beats) {
+      expect(step.filter((event) => event.kind === 'cutDown')).toHaveLength(1);
+      expect(eventsOf([step], 'sound').map(({ cue }) => cue.name)).toContain('laserCut');
+    }
+    expect(kills.length).toBeGreaterThan(beats.length);
   });
 
   it('reports her health in whole points, only when they change', () => {

@@ -14,8 +14,8 @@ import type { LoopTone, SoundCue } from '@/modules/game/lib/sound';
 const SHOT: SoundCue = { name: 'playerShot', volume: 0.5, pan: -0.25 };
 const HUMMING: LoopTone = { volume: 0.25, rate: 1 };
 const SOUNDS = TEST_CONTENT.sounds.named;
-/** Every one-shot, and the laser's hum. */
-const RECORDINGS = Object.keys(SOUNDS).length + 1;
+/** Every one-shot, and every loop (the laser's hum, its sizzle). */
+const RECORDINGS = Object.keys(SOUNDS).length + Object.keys(TEST_CONTENT.sounds.loops).length;
 /** Each recording the sounds name, at a url of its own. */
 const LIBRARY = Object.fromEntries(
   [...Object.values(SOUNDS), ...Object.values(TEST_CONTENT.sounds.loops)].map(({ file }) => [

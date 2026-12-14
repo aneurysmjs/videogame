@@ -114,6 +114,8 @@ export const TEST_TUNING: Tuning = {
     runStride: 2.8,
     backStride: 1.2,
     turn: 0,
+    beatSpeed: 0.35,
+    beatLength: 0.5,
   },
   drones: {
     count: 4,
@@ -165,6 +167,7 @@ export const TEST_RIFLE: WeaponDefinition = {
   look: { body: '#4a4d57', accent: '#ff5a3c', bulk: 1.3 },
   points: { grip: 0.16, support: 0.36, muzzle: 0.56 },
   shot: { color: '#ff5a3c', impactColor: '#ffb199', width: 0.2, length: 0.55, impactSize: 0.35 },
+  cutFace: { color: '#3c3f44', glow: '#ffd27a' },
   tuning: RIFLE_SHOTS,
 };
 
@@ -176,6 +179,7 @@ export const TEST_LIGHT_RIFLE: WeaponDefinition = {
   look: { body: '#5a5560', accent: '#ff4fd8', bulk: 0.9 },
   points: { grip: 0.16, support: 0.36, muzzle: 0.56 },
   shot: { color: '#ff4fd8', impactColor: '#ffb3ef', width: 0.14, length: 0.75, impactSize: 0.26 },
+  cutFace: { color: '#3e3a3e', glow: '#ffb3dc' },
   tuning: LIGHT_RIFLE_SHOTS,
 };
 
@@ -187,6 +191,7 @@ export const TEST_GUN: WeaponDefinition = {
   look: { body: '#596070', accent: '#ffe066', bulk: 1.15 },
   points: { grip: 0.13, support: 0.28, muzzle: 0.5 },
   shot: { color: '#ffe066', impactColor: '#fff2b0', width: 0.07, length: 0.9, impactSize: 0.25 },
+  cutFace: { color: '#3a3d42', glow: '#ffd27a' },
   tuning: GUN_SHOTS,
 };
 
@@ -201,6 +206,7 @@ export const TEST_CANNON: WeaponDefinition = {
   look: { body: '#3b3f47', accent: '#ffa53c', bulk: 1.6 },
   points: { grip: 0.2, support: 0.45, muzzle: 0.7 },
   shot: { color: '#ffa53c', impactColor: '#ffd29a', width: 0.26, length: 0.6, impactSize: 0.4 },
+  cutFace: { color: '#2f2b28', glow: '#ff7a33' },
   tuning: { speed: 18, damage: 20 },
 };
 
@@ -215,6 +221,7 @@ export const TEST_LAUNCHER: WeaponDefinition = {
   look: { body: '#4b5a3a', accent: '#ff8a3d', bulk: 1.6, form: 'tube' },
   points: { grip: 0.3, support: 0.55, muzzle: 1.05 },
   shot: { color: '#ffb347', impactColor: '#ff6a1f', width: 0.14, length: 0.8, impactSize: 0.5 },
+  cutFace: { color: '#33372a', glow: '#ff8a2a' },
   tuning: ROCKET_SHOTS,
   launcher: TEST_ROCKETS,
 };
@@ -270,6 +277,7 @@ export const TEST_SOUNDS: NamedSounds = {
   laserCut: { file: 'laser-cut.wav', volume: 0.5, variation: 0.12 },
   rocketLaunch: { file: 'rocket-launch.wav', volume: 0.5, variation: 0.06 },
   explosion: { file: 'explosion.wav', volume: 0.8, variation: 0.08 },
+  clank: { file: 'piece-clank.wav', volume: 0.5, variation: 0.15 },
 };
 
 /** What a test says of a type of enemy: who it is, and anything that differs from the soldier. */
@@ -288,6 +296,7 @@ function testEnemy(definition: TestEnemyParams): EnemyDefinition {
     hold: ENEMY_PLACE,
     weapon: TEST_RIFLE.id,
     standIn: { body: '#d94c4c', head: '#a8323a' },
+    cutFace: { color: '#26292e', glow: '#ff6a1f' },
     sounds: { animations: NO_ANIMATION_SOUNDS, behaviours: [] },
     ...definition,
   };
@@ -410,7 +419,14 @@ export const TEST_CONTENT: Content = {
     shot: { color: '#7df9ff', impactColor: '#d6fdff', width: 0.05, length: 0.7, impactSize: 0.18 },
   },
   camera: { notes: '', settings: TEST_CAMERA },
-  sounds: { notes: '', named: TEST_SOUNDS, loops: { laserHum: { file: 'laser-hum.wav' } } },
+  sounds: {
+    notes: '',
+    named: TEST_SOUNDS,
+    loops: {
+      laserHum: { file: 'laser-hum.wav' },
+      laserSizzle: { file: 'laser-sizzle.wav' },
+    },
+  },
   props: [TEST_PROP],
   levels: [TEST_LEVEL_DEFINITION],
 };

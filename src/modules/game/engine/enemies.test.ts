@@ -164,6 +164,11 @@ describe('createEnemyView', () => {
     const solid = view.solid(enemy.id, standing(enemy));
     expect(solid?.parts).toHaveLength(3 + WEAPON_PARTS);
     expect(solid?.bounds).toBeUndefined();
+    // Each shows its own cut face (R4): the robot its type's, the weapon its own.
+    const weapon = WEAPONS.find(({ id }) => id === FIRST.weapon)!;
+    const faces = solid!.parts.map(({ face }) => face);
+    expect(faces.filter((face) => face === FIRST.cutFace)).toHaveLength(3);
+    expect(faces.filter((face) => face === weapon.cutFace)).toHaveLength(WEAPON_PARTS);
     expect(modelMeshes(scene)).toHaveLength(0);
     view.dispose();
   });

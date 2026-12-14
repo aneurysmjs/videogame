@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { CutMarks } from '@/modules/game/engine/cutLook';
 import { dequantize } from '@/modules/game/engine/dequantize';
 import {
   type CutPlane,
@@ -94,6 +95,9 @@ export const BENCH_SEED = 1;
  */
 export const BENCH_BODY = 'enemy-type-1';
 
+/** How the bench's cuts mark their pieces, as the game's do: at one time, the plain face. */
+const BENCH_MARKS: CutMarks = { now: 0, faceOf: () => 0 };
+
 /** A surface whose areas sum to more than this fraction of its size squared is not closed. */
 const CLOSED = 1e-6;
 /** What each stage of a cut is called in the report, as the slicer's review named them. */
@@ -101,6 +105,7 @@ export const STAGE_LABELS: Record<CutStage, string> = {
   points: 'Physics points for the pieces',
   split: 'Split and close the meshes',
   copy: 'Copy into the cut frame',
+  marks: 'Mark the cut (scars)',
   lumps: 'Lumps: found, measured, joined',
   pieces: 'Meshes of the pieces',
   recentre: 'Recentre the pieces',
@@ -454,6 +459,7 @@ function perStage<T>(make: () => T): Record<CutStage, T> {
   return {
     copy: make(),
     split: make(),
+    marks: make(),
     lumps: make(),
     pieces: make(),
     recentre: make(),
@@ -479,7 +485,7 @@ function heapOfCuts(solid: Sliceable, { cuts, allocated }: HeapOfCutsParams): nu
 
   const before = allocated();
   for (const cut of cuts) {
-    disposeOf(sliceSolid(solid, cut));
+    disposeOf(sliceSolid(solid, cut, { marks: BENCH_MARKS }));
   }
 
   return (allocated() - before) / cuts.length;
@@ -513,7 +519,7 @@ async function timeCuts(
     };
     const cut: CutPlane = { point: { x: point.x, y: point.y, z: point.z }, normal: plane.normal };
     const start = performance.now();
-    const sliced = sliceSolid(solid, cut, { time });
+    const sliced = sliceSolid(solid, cut, { marks: BENCH_MARKS, time });
     const took = performance.now() - start;
 
     if (sliced && draw >= plan.warmUp) {

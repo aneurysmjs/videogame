@@ -331,7 +331,7 @@ export function createEnemyView(
   function arm(type: EnemyType, { root, body = null, model = null }: ArmParams): Armed {
     defOf(type);
     // Every type defined is carried: `defOf` threw for one that isn't.
-    const { hold, design } = carried.get(type) as CarriedWeapon;
+    const { hold, design, weapon } = carried.get(type) as CarriedWeapon;
     const armament = createArmament({
       root,
       hold,
@@ -356,6 +356,8 @@ export function createEnemyView(
         surface:
           armament.surfaces.get(mesh) ??
           (solid(mesh.material) ? weaponWrecks[type].body : weaponWrecks[type].glow),
+        // A cut through its weapon shows the weapon's own.
+        face: weapon.cutFace,
       })),
     };
   }
@@ -411,9 +413,9 @@ export function createEnemyView(
       casters: [body, head, ...armed.casters],
       signal: eye,
       parts: [
-        { mesh: body, surface: robotWrecks[type].body },
-        { mesh: head, surface: robotWrecks[type].head },
-        { mesh: eye, surface: wreckEye },
+        { mesh: body, surface: robotWrecks[type].body, face: defOf(type).cutFace },
+        { mesh: head, surface: robotWrecks[type].head, face: defOf(type).cutFace },
+        { mesh: eye, surface: wreckEye, face: defOf(type).cutFace },
         ...armed.parts,
       ],
       figure: null,
@@ -451,12 +453,13 @@ export function createEnemyView(
         }
       }
 
+      const face = defOf(type).cutFace;
       if (object instanceof THREE.SkinnedMesh) {
         const pose = createPosedMesh(object, surface);
         posed.push(pose);
-        parts.push({ mesh: pose.mesh, surface });
+        parts.push({ mesh: pose.mesh, surface, face });
       } else {
-        parts.push({ mesh: object, surface });
+        parts.push({ mesh: object, surface, face });
       }
     });
 

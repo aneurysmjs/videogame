@@ -19,6 +19,10 @@
     "length": 0.55,
     "impactSize": 0.35
   },
+  "cutFace": {
+    "color": "#3c3f44",
+    "glow": "#ffd27a"
+  },
   "tuning": {
     "speed": 18,
     "damage": 10

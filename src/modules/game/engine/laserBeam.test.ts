@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { sliceSolid } from '@/modules/game/engine/fragments';
 import { type BeamSolid, contactOf, createLaserBeam } from '@/modules/game/engine/laserBeam';
 import type { Vec3 } from '@/modules/game/lib/level';
 
@@ -146,5 +147,89 @@ describe('createLaserBeam', () => {
     expect(scene.children.length).toBeGreaterThan(0);
     beam.dispose();
     expect(scene.children).toHaveLength(0);
+  });
+});
+
+describe('createLaserBeam, bursting along a cut (R5)', () => {
+  /** `geometry` at (2, 1, -3) and turned, cut a little above its middle. */
+  function cutAcross(geometry: THREE.BufferGeometry) {
+    const root = new THREE.Group();
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());
+    root.add(mesh);
+    root.position.set(2, 1, -3);
+    root.rotation.y = 0.6;
+    root.updateMatrixWorld(true);
+    const sliced = sliceSolid(
+      { root, parts: [{ mesh, surface: mesh.material }] },
+      { point: vec(0, 0.1, 0), normal: vec(0, 1, 0) },
+    )!;
+
+    return { root, sliced };
+  }
+
+  /** Where each instance of `mesh` is drawn. */
+  function placesOf(mesh: THREE.InstancedMesh): THREE.Vector3[] {
+    const matrix = new THREE.Matrix4();
+    return Array.from({ length: mesh.count }, (_, at) => {
+      mesh.getMatrixAt(at, matrix);
+      return new THREE.Vector3().setFromMatrixPosition(matrix);
+    });
+  }
+
+  it('throws sparks off the whole edge, and lays a line along it that soon goes out', () => {
+    const scene = new THREE.Scene();
+    const beam = createLaserBeam(scene);
+    const [sparks, lines] = scene.children.filter(
+      (child): child is THREE.InstancedMesh => child instanceof THREE.InstancedMesh,
+    );
+    const { root, sliced } = cutAcross(new THREE.BoxGeometry(1, 1, 1));
+    const toBox = root.matrixWorld.clone().invert();
+    const points = sliced.outline.reduce((sum, ring) => sum + ring.length / 3, 0);
+
+    beam.burst(sliced);
+    beam.sync(null, 1e-4);
+
+    // A spark off each point of the cut's outline, and a piece of the line on to the next.
+    expect(points).toBeGreaterThanOrEqual(4);
+    expect(sparks.count).toBe(points);
+    expect(lines.count).toBe(points);
+    const sides = new Set<string>();
+    for (const place of placesOf(lines)) {
+      // Each piece of the line on the cut's edge, where it is in the world.
+      const inBox = place.clone().applyMatrix4(toBox);
+      expect(inBox.y).toBeCloseTo(0.1, 6);
+      expect(Math.max(Math.abs(inBox.x), Math.abs(inBox.z))).toBeCloseTo(0.5, 2);
+      sides.add(
+        Math.abs(inBox.x) > Math.abs(inBox.z) ? `x${Math.sign(inBox.x)}` : `z${Math.sign(inBox.z)}`,
+      );
+    }
+    // All round it.
+    expect(sides.size).toBe(4);
+
+    beam.sync(null, 0.2);
+    expect(lines.count).toBe(0);
+    expect(sparks.count).toBeGreaterThan(0);
+    beam.sync(null, 0.4);
+    expect(sparks.count).toBe(0);
+    beam.dispose();
+  });
+
+  it('throws no more than its most off a long edge, from every few of its points', () => {
+    const scene = new THREE.Scene();
+    const beam = createLaserBeam(scene);
+    const [sparks, lines] = scene.children.filter(
+      (child): child is THREE.InstancedMesh => child instanceof THREE.InstancedMesh,
+    );
+    const { sliced } = cutAcross(new THREE.SphereGeometry(0.5, 160, 80));
+    const points = sliced.outline.reduce((sum, ring) => sum + ring.length / 3, 0);
+
+    beam.burst(sliced);
+    beam.sync(null, 1e-4);
+
+    expect(points).toBeGreaterThan(96);
+    expect(sparks.count).toBeLessThanOrEqual(96);
+    expect(sparks.count).toBeGreaterThan(48);
+    expect(lines.count).toBe(sparks.count);
+    beam.dispose();
   });
 });

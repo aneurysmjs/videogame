@@ -1,5 +1,5 @@
 {
-  "notes": "The player's shot is a real rifle shot, eight a second while the button is held: keep it well down. The drones' is a silenced shot, meant to sit under everything else. The enemies' is a shotgun heard from a distance: the loudest of the three weapons, it is the one to react to. The player going down is mostly bass and plays once: let it land. The laser coming on and going off each hand over to, or take over from, the hum. A cut is a snap and a sizzle; holding the beam on a pile makes several a second, so vary them well. A rocket going is the launcher's recording, loud for a quarter of a second and on for a second more: at a rifle shot's volume, so it stays under its blast. Its blast is the loudest sound in the game, near the player going down: it is meant to be felt. Its recording is loud from end to end, so its volume is low for that.",
+  "notes": "The player's shot is a real rifle shot, eight a second while the button is held: keep it well down. The drones' is a silenced shot, meant to sit under everything else. The enemies' is a shotgun heard from a distance: the loudest of the three weapons, it is the one to react to. The player going down is mostly bass and plays once: let it land. The laser coming on and going off each hand over to, or take over from, the hum. A cut is a snap and a sizzle; holding the beam on a pile makes several a second, so vary them well. A rocket going is the launcher's recording, loud for a quarter of a second and on for a second more: at a rifle shot's volume, so it stays under its blast. Its blast is the loudest sound in the game, near the player going down: it is meant to be felt. Its recording is loud from end to end, so its volume is low for that. A piece of what was cut clanks as it lands, at this volume for the hardest knock of a heavy piece and quieter for a softer or a lighter one (clankLoudness), and a few a second at most: its pitch varies a lot, so a pile coming down is not one sound over and over. The beam sizzles where it lands, under the hum on a wall and over it cutting into something (sizzle).",
   "named": {
     "playerShot": {
       "file": "player-shot.wav",
@@ -55,11 +55,19 @@
       "file": "rocket-launcher-explosion.mp3",
       "volume": 0.3,
       "variation": 0.08
+    },
+    "clank": {
+      "file": "piece-clank.wav",
+      "volume": 0.5,
+      "variation": 0.15
     }
   },
   "loops": {
     "laserHum": {
       "file": "laser-hum.wav"
+    },
+    "laserSizzle": {
+      "file": "laser-sizzle.wav"
     }
   }
 }

@@ -3,12 +3,18 @@ import { TEST_SOUNDS as SOUNDS } from '@/modules/game/lib/fixtures';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { orbitOffset } from '@/modules/game/lib/orbit';
 import {
+  CLATTER,
+  clankLoudness,
   type HearParams,
   hear,
   hearFrom,
   hum,
   HUM,
   type Listener,
+  paceClatter,
+  quieter,
+  SIZZLE,
+  sizzle,
   SOUND,
 } from '@/modules/game/lib/sound';
 
@@ -140,5 +146,82 @@ describe('hearFrom', () => {
     });
     expect(hearFrom(0.5, null, listener)).toEqual({ volume: 0.5, pan: 0 });
     expect(hearFrom(1, { x: SOUND.earshot, y: 0, z: 0 }, listener)).toBeNull();
+  });
+});
+
+describe('sizzle', () => {
+  it('sizzles only where the beam lands, louder and higher cutting into something', () => {
+    expect(sizzle({ striking: false, cutting: false })).toBeNull();
+    const onAWall = sizzle({ striking: true, cutting: false })!;
+    const cutting = sizzle({ striking: true, cutting: true })!;
+
+    expect(onAWall.volume).toBe(SIZZLE.surface);
+    expect(cutting.volume).toBeGreaterThan(onAWall.volume);
+    expect(cutting.rate).toBeGreaterThan(onAWall.rate);
+  });
+});
+
+describe('clankLoudness', () => {
+  it('is louder for a harder knock and a heavier piece, never over the clank itself', () => {
+    const heavy = CLATTER.heavy;
+
+    expect(clankLoudness({ speed: 3, mass: heavy })).toBeLessThan(
+      clankLoudness({ speed: 6, mass: heavy }),
+    );
+    expect(clankLoudness({ speed: 6, mass: heavy / 10 })).toBeLessThan(
+      clankLoudness({ speed: 6, mass: heavy }),
+    );
+    expect(clankLoudness({ speed: 50, mass: 10 })).toBe(1);
+    // A crumb is still heard.
+    expect(clankLoudness({ speed: CLATTER.loud, mass: 0 })).toBe(CLATTER.light);
+  });
+
+  it('turns a cue down, and leaves nothing as nothing', () => {
+    expect(quieter({ name: 'clank', volume: 0.6, pan: 0.2 }, 0.5)).toEqual({
+      name: 'clank',
+      volume: 0.3,
+      pan: 0.2,
+    });
+    expect(quieter(null, 0.5)).toBeNull();
+  });
+});
+
+describe('paceClatter', () => {
+  const knock = (speed: number) => ({ speed, mass: CLATTER.heavy, id: speed });
+
+  it('hears a pile coming down as a few clanks, the loudest, then waits', () => {
+    const pile = [2.5, 6, 3, 9, 4, 2.2, 5, 7].map(knock);
+    const first = paceClatter(CLATTER.together, { knocks: pile, dt: 1 / 60 });
+
+    expect(first.heard.map(({ id }) => id)).toEqual([9, 7, 6]);
+    // The next step hears none: there is no room yet.
+    const next = paceClatter(first.room, { knocks: pile, dt: 1 / 60 });
+    expect(next.heard).toEqual([]);
+    // A fifth of a second on, one.
+    const later = paceClatter(next.room, { knocks: pile, dt: 1 / CLATTER.rate });
+    expect(later.heard.map(({ id }) => id)).toEqual([9]);
+  });
+
+  it('hears a piece bouncing at every bounce, but a stream of knocks a few a second', () => {
+    /** How many are heard over two seconds, with a knock every `every` steps. */
+    const heardOver = (every: number) => {
+      let room: number = CLATTER.together;
+      let heard = 0;
+      for (let step = 0; step < 120; step++) {
+        const paced = paceClatter(room, {
+          knocks: step % every === 0 ? [knock(4)] : [],
+          dt: 1 / 60,
+        });
+        room = paced.room;
+        heard += paced.heard.length;
+      }
+      return heard;
+    };
+
+    // Twice a second: every one.
+    expect(heardOver(30)).toBe(4);
+    // Every step: as many as fit at once, then `rate` a second (less what is left over).
+    expect(heardOver(1)).toBeLessThanOrEqual(CLATTER.together + 2 * CLATTER.rate);
+    expect(heardOver(1)).toBeGreaterThan(CLATTER.together + 2 * CLATTER.rate - 2);
   });
 });

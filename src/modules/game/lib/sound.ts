@@ -23,12 +23,13 @@ export const SOUND_NAMES = [
   'laserCut',
   'rocketLaunch',
   'explosion',
+  'clank',
 ] as const;
 
 export type SoundName = (typeof SOUND_NAMES)[number];
 
 /** Sounds that go on for as long as what makes them does, rather than play once. */
-export const LOOP_NAMES = ['laserHum'] as const;
+export const LOOP_NAMES = ['laserHum', 'laserSizzle'] as const;
 
 export type LoopName = (typeof LOOP_NAMES)[number];
 
@@ -112,6 +113,98 @@ export function hum(swing: number): LoopTone {
     volume: HUM.volume + HUM.swingVolume * effort,
     rate: 1 + HUM.swingPitch * effort,
   };
+}
+
+/** The beam's sizzle where it lands: on a surface, and louder while it is cutting into something. */
+export const SIZZLE = {
+  /** On a block or the floor, and on something it is cutting into. */
+  surface: 0.3,
+  cutting: 0.7,
+  /** Cutting, it is played this much higher (a fraction of its pitch). */
+  cuttingPitch: 0.12,
+} as const;
+
+/** Where the beam is this step, for its sizzle. */
+export interface BeamLanding {
+  /** It lands on something: a block, the floor, or something it can cut. */
+  striking: boolean;
+  /** What it lands on is something it cuts into. */
+  cutting: boolean;
+}
+
+/**
+ * The sizzle of the beam where it lands (R6): none in thin air, low on a block or the floor, loud
+ * and a little higher while it cuts into something.
+ */
+export function sizzle({ striking, cutting }: BeamLanding): LoopTone | null {
+  if (!striking) {
+    return null;
+  }
+
+  return cutting
+    ? { volume: SIZZLE.cutting, rate: 1 + SIZZLE.cuttingPitch }
+    : { volume: SIZZLE.surface, rate: 1 };
+}
+
+/** How the pieces' knocks are heard (R6): louder the harder, and only a few a second. */
+export const CLATTER = {
+  /** Metres a second into what it hits: this hard, or harder, a knock is as loud as it gets. */
+  loud: 7,
+  /** A piece this heavy (its volume in m³), or heavier, is heard in full; none lighter than `light` of that. */
+  heavy: 0.02,
+  light: 0.35,
+  /** The most clanks heard a second, and the most at once (when a pile comes down together). */
+  rate: 5,
+  together: 3,
+} as const;
+
+/** How hard a knock was: how fast it came in, and the lighter piece's mass. */
+export interface KnockSize {
+  speed: number;
+  mass: number;
+}
+
+/** How loud a knock is, against the clank's own volume: harder and heavier is louder. */
+export function clankLoudness({ speed, mass }: KnockSize): number {
+  const hard = Math.min(1, Math.max(0, speed) / CLATTER.loud);
+  const heavy =
+    CLATTER.light + (1 - CLATTER.light) * Math.min(1, Math.max(0, mass) / CLATTER.heavy);
+
+  return hard * heavy;
+}
+
+export interface PaceClatterParams<K extends KnockSize> {
+  /** The step's knocks. */
+  knocks: readonly K[];
+  dt: number;
+}
+
+/** The knocks heard this step, the loudest first, and how many may be heard from now on. */
+export interface Clatter<K extends KnockSize> {
+  heard: K[];
+  room: number;
+}
+
+/**
+ * Which of a step's knocks are heard (R6): `room` is how many may be, filling at `CLATTER.rate`
+ * a second up to `CLATTER.together`, and each heard takes one, the loudest first. So a pile
+ * coming down is a few clanks, not dozens, and one piece bouncing is heard at every bounce.
+ */
+export function paceClatter<K extends KnockSize>(
+  room: number,
+  { knocks, dt }: PaceClatterParams<K>,
+): Clatter<K> {
+  const left = Math.min(CLATTER.together, room + CLATTER.rate * dt);
+  const heard = [...knocks]
+    .sort((a, b) => clankLoudness(b) - clankLoudness(a))
+    .slice(0, Math.floor(left));
+
+  return { heard, room: left - heard.length };
+}
+
+/** `cue` played at `share` of its loudness. */
+export function quieter(cue: SoundCue | null, share: number): SoundCue | null {
+  return cue && { ...cue, volume: cue.volume * share };
 }
 
 /** How loud and on which side a sound is heard. */

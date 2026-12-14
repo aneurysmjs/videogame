@@ -145,6 +145,9 @@ const clipMapSchema = z.partialRecord(
   z.string().min(1),
 );
 
+/** What a cut shows: a colour and a glow. */
+const cutFaceSchema = z.strictObject({ color: colourSchema, glow: colourSchema });
+
 export const enemyDefinitionSchema = z.strictObject({
   id: nameSchema,
   label: z.string().min(1).max(40),
@@ -156,6 +159,7 @@ export const enemyDefinitionSchema = z.strictObject({
   hold: holdSchema,
   weapon: nameSchema,
   standIn: z.strictObject({ body: colourSchema, head: colourSchema }),
+  cutFace: cutFaceSchema,
   sounds: enemyTypeSoundsSchema,
 }) satisfies z.ZodType<EnemyDefinition>;
 
@@ -224,6 +228,7 @@ export const weaponDefinitionSchema = z.strictObject({
   model: fileIdSchema.optional(),
   points: weaponPointsSchema,
   shot: shotSchema,
+  cutFace: cutFaceSchema,
   tuning: weaponTuningSchema,
   launcher: strictGroupSchema(TUNING_FIELDS.launchers).optional(),
 }) satisfies z.ZodType<WeaponDefinition>;

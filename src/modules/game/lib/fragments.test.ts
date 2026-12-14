@@ -12,6 +12,7 @@ import {
   FRAGMENTS,
   type FragmentSpec,
   type HalfSpace,
+  type Knock,
   NO_FRAGMENTS,
   removeFragment,
   type SolidShape,
@@ -60,7 +61,7 @@ function run(state: Fragments, seconds: number, level: Colliders = open): Fragme
   let next = state;
 
   for (let i = 0; i < Math.round(seconds / DT); i++) {
-    next = stepFragments(next, level, DT);
+    next = stepFragments(next, level, DT).fragments;
   }
 
   return next;
@@ -179,7 +180,7 @@ describe('stepFragments', () => {
     let highestSince = 0;
 
     for (let i = 0; i < 240; i++) {
-      state = stepFragments(state, open, DT);
+      state = stepFragments(state, open, DT).fragments;
       const [body] = state.bodies;
       landed ||= lowest(body) < 0.02;
       if (landed) {
@@ -224,7 +225,7 @@ describe('stepFragments', () => {
     let state = withPieces(thrown);
 
     for (let i = 0; i < 180; i++) {
-      state = stepFragments(state, level, DT);
+      state = stepFragments(state, level, DT).fragments;
       const furthest = Math.max(...worldPoints(state.bodies[0]).map((p) => p.x));
       expect(furthest).toBeLessThan(3.15);
     }
@@ -333,7 +334,7 @@ describe('stepFragments', () => {
   });
 
   it('returns the same state when there are no pieces, and never changes what it is given', () => {
-    expect(stepFragments(NO_FRAGMENTS, open, DT)).toBe(NO_FRAGMENTS);
+    expect(stepFragments(NO_FRAGMENTS, open, DT).fragments).toBe(NO_FRAGMENTS);
 
     const state = withPieces(piece(vec(0, 2, 0), boxShape(1, 1, 1)));
     const before = structuredClone(state);
@@ -563,5 +564,136 @@ describe('bodiesAfterCut', () => {
     expect(top.position.x).toBeCloseTo(10);
     expect(top.position.z).toBeCloseTo(4);
     expect(top.velocity.z).toBeCloseTo(-FRAGMENTS.sweepSpeed);
+  });
+});
+
+/** The knocks heard in each step, over `seconds`. */
+function knocksOver(state: Fragments, seconds: number): Knock[][] {
+  let next = state;
+  const heard: Knock[][] = [];
+
+  for (let i = 0; i < Math.round(seconds / DT); i++) {
+    const stepped = stepFragments(next, open, DT);
+    next = stepped.fragments;
+    heard.push(stepped.knocks);
+  }
+
+  return heard;
+}
+
+describe('stepFragments, heard (R6)', () => {
+  it('reports a piece landing, as hard as it came down, and nothing while it lies there', () => {
+    // Its underside 1.25 m up.
+    const box = boxShape(0.5, 0.5, 0.5);
+    const steps = knocksOver(withPieces(piece(vec(0, 1.5, 0), box)), 3);
+    const heard = steps.flat();
+    const [landing] = heard;
+
+    expect(landing.speed).toBeGreaterThan(Math.sqrt(2 * FRAGMENTS.gravity * 1.25) - 0.5);
+    expect(landing.speed).toBeLessThan(Math.sqrt(2 * FRAGMENTS.gravity * 1.25) + 0.5);
+    // Where it came into the floor: within a step's fall of it.
+    expect(Math.abs(landing.at.y)).toBeLessThan(landing.speed * DT);
+    expect(landing.mass).toBeCloseTo(box.volume);
+    // One a step at most, a softer bounce after it, and then silence as it rests.
+    expect(steps.every((knocks) => knocks.length <= 1)).toBe(true);
+    expect(heard.length).toBeLessThanOrEqual(2);
+    expect(heard.at(-1)!.speed).toBeLessThanOrEqual(landing.speed);
+    expect(steps.slice(-90).flat()).toEqual([]);
+  });
+
+  it('reports nothing for a piece set down gently', () => {
+    // Its underside 2 cm up: it lands at under `knockSpeed`.
+    const steps = knocksOver(withPieces(piece(vec(0, 0.27, 0), boxShape(0.5, 0.5, 0.5))), 1);
+
+    expect(steps.flat()).toEqual([]);
+  });
+
+  it('reports two pieces knocking together once, not once each', () => {
+    // High over the floor, 20 cm apart, coming together at 6 m/s: the smaller one's corners
+    // into the larger one's face.
+    const state = withPieces(
+      piece(vec(-0.3, 3, 0), boxShape(0.5, 0.5, 0.5), { velocity: vec(3, 0, 0) }),
+      piece(vec(0.3, 3, 0), boxShape(0.3, 0.2, 0.3), { velocity: vec(-3, 0, 0) }),
+    );
+    const steps = knocksOver(state, 0.25);
+    const heard = steps.flat();
+
+    expect(heard).toHaveLength(1);
+    expect(heard[0].speed).toBeGreaterThan(5);
+    expect(Math.abs(heard[0].at.x)).toBeLessThan(0.15);
+    // The lighter of the two.
+    expect(heard[0].mass).toBeCloseTo(0.3 * 0.2 * 0.3);
+  });
+});
+
+describe('a piece turning as its mesh says (R8)', () => {
+  /**
+   * A rod 2 m long and 0.2 m thick lying across its own frame, along (1, 1, 0): its corners, the
+   * box round them, and its moment of inertia as its mesh has it (a box's, turned 45°).
+   */
+  function diagonalRod(): SolidShape {
+    const along = vec(Math.SQRT1_2, Math.SQRT1_2, 0);
+    const across = vec(-Math.SQRT1_2, Math.SQRT1_2, 0);
+    const points: number[] = [];
+    for (const a of [-1, 1]) {
+      for (const b of [-0.1, 0.1]) {
+        for (const c of [-0.1, 0.1]) {
+          points.push(a * along.x + b * across.x, a * along.y + b * across.y, c);
+        }
+      }
+    }
+    const volume = 2 * 0.2 * 0.2;
+    const long = (volume * (0.04 + 0.04)) / 12;
+    const cross = (volume * (4 + 0.04)) / 12;
+    const reach = Math.SQRT1_2 + 0.1 * Math.SQRT1_2;
+
+    return {
+      points,
+      min: vec(-reach, -reach, -0.1),
+      max: vec(reach, reach, 0.1),
+      volume,
+      inertia: {
+        xx: (long + cross) / 2,
+        yy: (long + cross) / 2,
+        zz: cross,
+        xy: (long - cross) / 2,
+        yz: 0,
+        zx: 0,
+      },
+    };
+  }
+
+  it('spins a long piece about its own length, not about the axis it was twisted round', () => {
+    // Pushed up at the end of its frame's z: a twist about x, half along the rod, half across it.
+    const solid: CutSolid = {
+      position: ZERO,
+      orientation: UNTURNED,
+      velocity: ZERO,
+      spin: ZERO,
+      cuts: [],
+    };
+    const cut = { point: vec(0, 0, 1), normal: vec(0, 1, 0), direction: ZERO, sweep: ZERO };
+    const [rod] = bodiesAfterCut(solid, cut, [{ side: 1, center: ZERO, shape: diagonalRod() }]);
+    const spin = rod.spin;
+    const length = Math.hypot(spin.x, spin.y, spin.z);
+    const alongRod = Math.abs(spin.x + spin.y) / Math.SQRT2 / length;
+
+    // As easily turned as it is about its length, it spins about it: within 10° of it. A box
+    // the size of the box round it would spin about x, 45° off.
+    expect(alongRod).toBeGreaterThan(Math.cos((10 * Math.PI) / 180));
+  });
+
+  it('turns no piece more readily than one `MIN_THICKNESS` thick would', () => {
+    // A needle: its mesh says it all but does not resist turning about its length.
+    const needle: SolidShape = {
+      ...boxShape(1, 0.001, 0.001),
+      inertia: { xx: 1e-12, yy: 1e-4, zz: 1e-4, xy: 0, yz: 0, zx: 0 },
+    };
+    const added = addFragments(NO_FRAGMENTS, [piece(ZERO, needle)]).state.bodies[0];
+    const box = addFragments(NO_FRAGMENTS, [piece(ZERO, boxShape(1, 0.001, 0.001))]).state
+      .bodies[0];
+
+    expect(added.invInertia.xx).toBeLessThanOrEqual(box.invInertia.xx * 1.01);
+    expect(Number.isFinite(added.invInertia.xx)).toBe(true);
   });
 });

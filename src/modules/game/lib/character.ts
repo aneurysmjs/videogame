@@ -24,6 +24,12 @@ export interface CharacterTuning {
   backStride: number;
   /** Degrees the model is turned about its feet, for one exported facing another way. */
   turn: number;
+  /**
+   * A beat of slow motion when her laser cuts an enemy down (R7, `beatScale` in `lib/clock.ts`):
+   * how fast the game runs at its deepest (1: no beat), and how long it lasts, in real seconds.
+   */
+  beatSpeed: number;
+  beatLength: number;
 }
 
 export const GAIT = {

@@ -38,12 +38,14 @@ starts). Where it came from and under what license: to be filled in.
 
 ## The laser's sounds
 
-| File            | Plays when                                                        |
-| --------------- | ----------------------------------------------------------------- |
-| `laser-on.wav`  | the laser is switched on                                          |
-| `laser-hum.wav` | all the while it is on, as a loop, faster and louder as it swings |
-| `laser-off.wav` | the laser is switched off                                         |
-| `laser-cut.wav` | the beam cuts something in two                                    |
+| File               | Plays when                                                                      |
+| ------------------ | ------------------------------------------------------------------------------- |
+| `laser-on.wav`     | the laser is switched on                                                        |
+| `laser-hum.wav`    | all the while it is on, as a loop, faster and louder as it swings               |
+| `laser-off.wav`    | the laser is switched off                                                       |
+| `laser-cut.wav`    | the beam cuts something in two                                                  |
+| `laser-sizzle.wav` | all the while the beam lands on something, as a loop, louder cutting into it    |
+| `piece-clank.wav`  | a piece of what it cut knocks into something, louder the harder and the heavier |
 
 These are not recordings. `scripts/make-laser-sounds.mts` builds them from sine waves and seeded
 noise: a low drone rich in harmonics, a second one a shade sharp, and a thin electric buzz, which
@@ -51,10 +53,13 @@ is the usual recipe for the hum of an energy blade. No sample of anyone else's s
 from a film or anywhere else, so there is no license to keep to: they are this project's own.
 
 To change one, change the numbers in the script and run it again from the root of the project
-(`node scripts/make-laser-sounds.mts`). It writes the same four files, in the same format and at
+(`node scripts/make-laser-sounds.mts`). It writes the same six files, in the same format and at
 the same peak level as the recordings, and the same numbers always give the same bytes. The hum
 is a loop: every frequency in it fits a whole number of times into its two seconds, so keep its
-pitches at multiples of 0.5 Hz or the loop will click where it closes.
+pitches at multiples of 0.5 Hz or the loop will click where it closes. The sizzle is a loop of
+noise and pops: it is laid down twice and the second lap kept, so it closes whatever its numbers
+(its slow swells fit its 1.6 seconds a whole number of times: keep them so). The clank is a plate
+ringing: a few tones that are no multiples of one another, over a knock and a thud.
 
 ## The rocket launcher's sounds
 

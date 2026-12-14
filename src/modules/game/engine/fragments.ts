@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createCutLook, type CutMarks } from '@/modules/game/engine/cutLook';
 import {
   attributeValues,
   sliceGeometry,
@@ -13,6 +14,8 @@ import {
   piecesOf,
   type SplitPart,
 } from '@/modules/game/engine/lumps';
+import { addScar, markSplit } from '@/modules/game/engine/scars';
+import type { CutFace } from '@/modules/game/lib/content';
 import type { Pose } from '@/modules/game/lib/cuttables';
 import {
   type CutPiece,
@@ -20,6 +23,7 @@ import {
   type Fragment,
   type Fragments,
   FRAGMENTS,
+  type Inertia,
   type SolidShape,
 } from '@/modules/game/lib/fragments';
 import type { Vec3 } from '@/modules/game/lib/level';
@@ -31,10 +35,14 @@ import type { Quat } from '@/modules/game/lib/vec3';
  * Enemies and the pieces of earlier cuts are cut the same way: both are a `Sliceable`.
  */
 
-/** One closed solid of something that can be cut, and what the outside of its pieces is drawn with. */
+/**
+ * One closed solid of something that can be cut, what the outside of its pieces is drawn with,
+ * and what a cut through it shows (none: `PLAIN_CUT`, `engine/cutLook.ts`).
+ */
 export interface SolidPart {
   mesh: THREE.Mesh;
   surface: THREE.Material;
+  face?: CutFace;
 }
 
 /**
@@ -85,6 +93,12 @@ export interface SlicedSolid {
    * `minVolume`; the others are crumbs (`CutPiece.crumb`).
    */
   pieces: SolidPiece[];
+  /**
+   * Where the cut went through the solid, in its frame: the edges of the faces it went through, a
+   * ring each (three numbers a point, closing on the first), as the burst along it is drawn
+   * (`LaserBeamView.burst`, R5). A face of the plane it did not go through is not in it.
+   */
+  outline: Float64Array[];
 }
 
 /** Material slots of a piece's geometry: the surface it had, and the faces cuts gave it. */
@@ -448,11 +462,12 @@ export interface CutPlane {
 
 /**
  * The stages of a cut, in the order `sliceSolid` runs them: each solid copied into the cut's
- * frame (`copy`) and split (`split`); what the split left found lump by lump, measured, and
- * joined into pieces (`lumps`); each piece's meshes made (`pieces`), moved about its centre of
- * mass (`recentre`) and given its points for the physics (`points`).
+ * frame (`copy`) and split (`split`); the cut marked on what the split left (`marks`, the
+ * scars: `engine/scars.ts`); what it left found lump by lump, measured, and joined into pieces
+ * (`lumps`); each piece's meshes made (`pieces`), moved about its centre of mass (`recentre`)
+ * and given its points for the physics (`points`).
  */
-export type CutStage = 'copy' | 'split' | 'lumps' | 'pieces' | 'recentre' | 'points';
+export type CutStage = 'copy' | 'split' | 'marks' | 'lumps' | 'pieces' | 'recentre' | 'points';
 
 /** Runs one stage of a cut and gives back what it gave: with a clock round it, to time it. */
 export type StageTimer = <T>(stage: CutStage, work: () => T) => T;
@@ -462,6 +477,11 @@ const UNTIMED: StageTimer = (_stage, work) => work();
 export interface SliceSolidOptions {
   /** A lump smaller than this is a crumb; a cut that leaves fewer than two bigger is a graze. */
   minVolume?: number;
+  /**
+   * How the cut marks the pieces (`CutLook.marks`): when it is made, and each part's cut face.
+   * None, and the pieces carry no scar: they are not drawn (a test, the bench without a look).
+   */
+  marks?: CutMarks;
   /** Runs each stage: the cut bench's clock (`engine/cutBench.ts`); the game's runs them as they are. */
   time?: StageTimer;
 }
@@ -476,6 +496,28 @@ interface PieceMeasure {
   side: 1 | 0 | -1;
   volume: number;
   center: THREE.Vector3;
+  /** Its second moments about the frame's origin, summed (as `Lump.second`). */
+  second: Float64Array;
+}
+
+/**
+ * A piece's moment of inertia about its centre, for a density of 1 (R8), from its second
+ * moments about the origin: each moved to the centre, then the tensor (xx is y² + z², xy is −xy).
+ */
+function inertiaOf({ volume, center, second }: PieceMeasure): Inertia {
+  const { x, y, z } = center;
+  const xx = second[0] - volume * x * x;
+  const yy = second[1] - volume * y * y;
+  const zz = second[2] - volume * z * z;
+
+  return {
+    xx: yy + zz,
+    yy: xx + zz,
+    zz: xx + yy,
+    xy: -(second[3] - volume * x * y),
+    yz: -(second[4] - volume * y * z),
+    zx: -(second[5] - volume * z * x),
+  };
 }
 
 /** The pieces of `lumps` (`pieceOf`, `count` of them), measured: their sides, volumes, centres. */
@@ -485,6 +527,7 @@ function measurePieces(lumps: readonly Lump[], { pieceOf, count }: LumpPieces): 
     side: 1,
     volume: 0,
     center: new THREE.Vector3(),
+    second: new Float64Array(6),
   }));
   const boxes = Array.from({ length: count }, () => new THREE.Box3());
   const seen = new Uint8Array(count);
@@ -493,6 +536,9 @@ function measurePieces(lumps: readonly Lump[], { pieceOf, count }: LumpPieces): 
     const measure = measures[pieceOf[index]];
     measure.volume += lump.volume;
     measure.center.add(lump.moment);
+    for (let at = 0; at < 6; at++) {
+      measure.second[at] += lump.second[at];
+    }
     boxes[pieceOf[index]].union(lump.box);
     if (seen[measure.piece] === 0) {
       measure.side = lump.side;
@@ -537,7 +583,7 @@ function discardSplits(splits: readonly SplitPart[], sources: readonly THREE.Buf
 export function sliceSolid(
   solid: Sliceable,
   cut: CutPlane,
-  { minVolume = FRAGMENTS.minVolume, time = UNTIMED }: SliceSolidOptions = {},
+  { minVolume = FRAGMENTS.minVolume, marks, time = UNTIMED }: SliceSolidOptions = {},
 ): SlicedSolid | null {
   solid.prepare?.();
   solid.root.updateWorldMatrix(true, true);
@@ -553,7 +599,7 @@ export function sliceSolid(
   const splits: SplitPart[] = [];
   const sources: THREE.BufferGeometry[] = [];
 
-  for (const { mesh } of solid.parts) {
+  for (const { mesh, face } of solid.parts) {
     // A copy, in the frame.
     const source = time('copy', () => {
       const copy = mesh.geometry.clone();
@@ -564,6 +610,10 @@ export function sliceSolid(
       // its slots are already the two used here.
       if (!Array.isArray(mesh.material)) {
         copy.clearGroups();
+      }
+      // Its scar, the first time it is cut: no cut near, its own face. A piece has one already.
+      if (marks) {
+        addScar(copy, marks.faceOf(face));
       }
 
       return copy;
@@ -592,6 +642,21 @@ export function sliceSolid(
     first += split.faces.length;
     return { ...split, cut: through.slice(first - split.faces.length, first) };
   });
+
+  // The cut, on the faces it went through and the surface round them.
+  if (marks) {
+    time('marks', () => {
+      for (const part of parts) {
+        markSplit({
+          sides: [part.front, part.back],
+          faces: part.faces,
+          cut: part.cut,
+          plane,
+          now: marks.now,
+        });
+      }
+    });
+  }
 
   const { found, joined, measures } = time('lumps', () => {
     const lumps = lumpsOf(parts);
@@ -672,7 +737,8 @@ export function sliceSolid(
     return meshes;
   });
 
-  const pieces = measures.map(({ side, volume, center }, at): SolidPiece => {
+  const pieces = measures.map((measure, at): SolidPiece => {
+    const { side, volume, center } = measure;
     const meshes = made[at];
 
     time('recentre', () => {
@@ -685,7 +751,7 @@ export function sliceSolid(
     return {
       side,
       center: { x: center.x, y: center.y, z: center.z },
-      shape: time('points', () => shapeOf(meshes, volume)),
+      shape: { ...time('points', () => shapeOf(meshes, volume)), inertia: inertiaOf(measure) },
       crumb: volume < minVolume,
       parts: meshes,
     };
@@ -695,6 +761,7 @@ export function sliceSolid(
     position: { x: position.x, y: position.y, z: position.z },
     orientation: { x: orientation.x, y: orientation.y, z: orientation.z, w: orientation.w },
     pieces,
+    outline: faces.filter((_, at) => through[at]).flatMap(({ rings }) => rings),
   };
 }
 
@@ -722,23 +789,16 @@ export interface FragmentView extends SolidSource {
   sync(previous: Fragments, current: Fragments, alpha: number): void;
   /** Triangles held in the pieces drawn: what every cut adds to the scene, for the stats. */
   triangles(): number;
+  /** How the next cut marks its pieces (`sliceSolid`'s `marks`): now, and the faces' palette. */
+  marks(): CutMarks;
+  /** Game time goes by (seconds): what the cuts on the pieces cool with. */
+  advance(seconds: number): void;
   dispose(): void;
 }
-
-/** A face left by the laser: dark, burnt metal that glows when fresh and cools. */
-const CUT_FACE = {
-  color: '#3a2420',
-  glow: '#ff5a1f',
-  /** How bright a fresh cut glows, and the seconds it takes to go dark. */
-  hot: 2.4,
-  coolTime: 2.5,
-} as const;
 
 interface Entry {
   root: THREE.Group;
   parts: SolidPart[];
-  /** Its own, because each piece cools on its own. */
-  cutFace: THREE.MeshStandardMaterial;
 }
 
 interface PlaceParams {
@@ -754,6 +814,8 @@ interface PlaceParams {
 export function createFragmentView(scene: THREE.Scene): FragmentView {
   const entries = new Map<number, Entry>();
   const turn = new THREE.Quaternion();
+  // Every piece's cuts, in one material, and its surfaces with their rims, one of each.
+  const look = createCutLook();
 
   /** Put a piece's meshes where its body is: `alpha` of the way from `from` to `body`. */
   function place(root: THREE.Object3D, { from, body, alpha }: PlaceParams) {
@@ -780,7 +842,6 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
       for (const { mesh } of entry.parts) {
         mesh.geometry.dispose();
       }
-      entry.cutFace.dispose();
       entries.delete(id);
     }
   }
@@ -808,20 +869,15 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
     add(id, parts, at) {
       remove(id);
 
-      const cutFace = new THREE.MeshStandardMaterial({
-        color: CUT_FACE.color,
-        roughness: 0.6,
-        metalness: 0.2,
-        emissive: CUT_FACE.glow,
-        emissiveIntensity: CUT_FACE.hot,
-      });
       const root = new THREE.Group();
       root.position.set(at.position.x, at.position.y, at.position.z);
       root.quaternion.set(at.orientation.x, at.orientation.y, at.orientation.z, at.orientation.w);
 
       const meshes = parts.map(({ geometry, surface }) => {
-        // In slot order: the surface it had, then the faces cuts gave it.
-        const mesh = new THREE.Mesh(geometry, [surface, cutFace]);
+        // Cut without a look (a test's pieces): scarred nowhere.
+        addScar(geometry, 0);
+        // In slot order: the surface it had, with its rim, then the faces cuts gave it.
+        const mesh = new THREE.Mesh(geometry, [look.scarred(surface), look.material]);
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         root.add(mesh);
@@ -832,7 +888,7 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
       scene.add(root);
       // The beam may look for it before it is next drawn.
       root.updateMatrixWorld(true);
-      entries.set(id, { root, parts: meshes, cutFace });
+      entries.set(id, { root, parts: meshes });
     },
 
     sync(previous, current, alpha) {
@@ -848,9 +904,6 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
 
         live.add(body.id);
         place(entry.root, { from: before.get(body.id) ?? body, body, alpha });
-
-        const heat = Math.max(0, 1 - body.age / CUT_FACE.coolTime);
-        entry.cutFace.emissiveIntensity = CUT_FACE.hot * heat * heat;
       }
 
       for (const id of entries.keys()) {
@@ -873,10 +926,17 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
       return corners / 3;
     },
 
+    marks: () => look.marks(),
+
+    advance(seconds) {
+      look.advance(seconds);
+    },
+
     dispose() {
       for (const id of entries.keys()) {
         remove(id);
       }
+      look.dispose();
     },
   };
 }

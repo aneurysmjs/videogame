@@ -3,6 +3,7 @@ import type { Sliceable } from '@/modules/game/engine/fragments';
 import { firstHit, type RayReach } from '@/modules/game/engine/meshRay';
 import type { BeamContact, CutTarget, ShownBeam } from '@/modules/game/lib/laser';
 import type { Vec3 } from '@/modules/game/lib/level';
+import type { Quat } from '@/modules/game/lib/vec3';
 
 /**
  * The three.js side of a laser beam: finding where a ray meets the actual meshes (not their
@@ -44,6 +45,14 @@ export interface LaserBeamMeetParams {
   solids: readonly BeamSolid[];
 }
 
+/** A cut as the burst along it is drawn: its outline, in the frame it was made in (`SlicedSolid`). */
+export interface CutBurst {
+  /** A ring each, three numbers a point, closing on its first. */
+  outline: readonly Float64Array[];
+  position: Vec3;
+  orientation: Quat;
+}
+
 export interface LaserBeamView {
   /**
    * Where a ray (unit `direction`) first meets the surface of one of `solids`, between `near` and
@@ -53,6 +62,11 @@ export interface LaserBeamView {
   meet(ray: LaserBeamMeetParams): BeamHit | null;
   /** Draw the beam, or nothing for `null`. `frameTime` moves the sparks and the flicker. */
   sync(beam: ShownBeam | null, frameTime: number): void;
+  /**
+   * A cut was made: sparks fly off its whole edge, and a bright line runs along it for a moment
+   * (R5), moved on by the next `sync`s.
+   */
+  burst(cut: CutBurst): void;
   dispose(): void;
 }
 
@@ -79,9 +93,23 @@ export function contactOf(hit: BeamHit, direction: Vec3): BeamContact {
   };
 }
 
+/** The burst along a cut (R5). */
+const BURST = {
+  /** The most sparks one cut throws: past it, from every second point of its edge, or third… */
+  most: 96,
+  /** How fast its sparks fly, as a share of the beam's. */
+  speed: 0.7,
+  /** The line along the edge: how thick, and the seconds it takes to go out. */
+  width: 0.014,
+  life: 0.15,
+  /** The most pieces of line at once: two cuts' worth. */
+  lines: 192,
+} as const;
+
 const SPARKS = {
-  /** The most on screen at once, and how many fly off each second the beam is on something. */
-  limit: 64,
+  /** The most on screen at once (the beam's and a burst's), and how many fly off each second the
+   * beam is on something. */
+  limit: 64 + BURST.most,
   rate: 110,
   /** Seconds one lasts, at most. */
   life: 0.35,
@@ -92,10 +120,19 @@ const SPARKS = {
 /** How fast the glow flickers, in radians per second. */
 const FLICKER = 47;
 const UP = new THREE.Vector3(0, 1, 0);
+const UNIT = new THREE.Vector3(1, 1, 1);
 
 interface Spark {
   position: THREE.Vector3;
   velocity: THREE.Vector3;
+  /** Seconds it has left; 0 or less is a free slot. */
+  left: number;
+}
+
+/** A piece of the line along a cut. */
+interface Chord {
+  from: THREE.Vector3;
+  to: THREE.Vector3;
   /** Seconds it has left; 0 or less is a free slot. */
   left: number;
 }
@@ -128,6 +165,14 @@ export function createLaserBeam(scene: THREE.Scene, style: BeamStyle = CUTTER): 
     depthWrite: false,
   });
   const sparkMaterial = new THREE.MeshBasicMaterial({ color: style.sparkColor });
+  // A unit box, laid along each piece of the line.
+  const lineGeometry = new THREE.BoxGeometry(1, 1, 1);
+  const lineMaterial = new THREE.MeshBasicMaterial({
+    color: style.sparkColor,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
 
   const core = new THREE.Mesh(barGeometry, coreMaterial);
   const glow = new THREE.Mesh(barGeometry, glowMaterial);
@@ -139,6 +184,10 @@ export function createLaserBeam(scene: THREE.Scene, style: BeamStyle = CUTTER): 
   // They fly anywhere; the bounds of an instanced mesh are those of its first frame.
   sparkMesh.frustumCulled = false;
   sparkMesh.count = 0;
+  const lineMesh = new THREE.InstancedMesh(lineGeometry, lineMaterial, BURST.lines);
+  lineMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  lineMesh.frustumCulled = false;
+  lineMesh.count = 0;
   // Always in the scene, dark when the beam is off: adding or removing a light makes every
   // material compile again, which is a hitch at the moment the beam comes on.
   const light = new THREE.PointLight(style.color, 0, 6, 2);
@@ -146,11 +195,16 @@ export function createLaserBeam(scene: THREE.Scene, style: BeamStyle = CUTTER): 
   const drawn = new THREE.Group();
   drawn.add(core, glow, muzzle, impact, hotSpot);
   drawn.visible = false;
-  scene.add(drawn, sparkMesh, light);
+  scene.add(drawn, sparkMesh, lineMesh, light);
 
   const sparks: Spark[] = Array.from({ length: SPARKS.limit }, () => ({
     position: new THREE.Vector3(),
     velocity: new THREE.Vector3(),
+    left: 0,
+  }));
+  const chords: Chord[] = Array.from({ length: BURST.lines }, () => ({
+    from: new THREE.Vector3(),
+    to: new THREE.Vector3(),
     left: 0,
   }));
   /** Sparks owed: the rate adds a fraction each frame. */
@@ -162,8 +216,15 @@ export function createLaserBeam(scene: THREE.Scene, style: BeamStyle = CUTTER): 
   const back = new THREE.Vector3();
   const turn = new THREE.Quaternion();
   const placed = new THREE.Object3D();
+  const frame = new THREE.Matrix4();
+  const corner = new THREE.Vector3();
+  const nextCorner = new THREE.Vector3();
+  const middle = new THREE.Vector3();
+  const out = new THREE.Vector3();
+  const frameTurn = new THREE.Quaternion();
 
-  function throwSpark(at: THREE.Vector3, back: THREE.Vector3) {
+  /** One spark from `at`, off toward `back` and to every side, at `speed` of the beam's. */
+  function throwSpark(at: THREE.Vector3, back: THREE.Vector3, speed = 1) {
     const spark = sparks.find((candidate) => candidate.left <= 0);
 
     if (!spark) {
@@ -177,7 +238,7 @@ export function createLaserBeam(scene: THREE.Scene, style: BeamStyle = CUTTER): 
       .multiplyScalar(2)
       .addScaledVector(back, 0.8)
       .normalize()
-      .multiplyScalar(SPARKS.speed * (0.4 + Math.random() * 0.6));
+      .multiplyScalar(SPARKS.speed * speed * (0.4 + Math.random() * 0.6));
     spark.left = SPARKS.life * (0.5 + Math.random() * 0.5);
   }
 
@@ -209,6 +270,43 @@ export function createLaserBeam(scene: THREE.Scene, style: BeamStyle = CUTTER): 
 
     sparkMesh.count = count;
     sparkMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  function lineUp(from: THREE.Vector3, to: THREE.Vector3) {
+    const chord = chords.find((candidate) => candidate.left <= 0);
+
+    if (chord) {
+      chord.from.copy(from);
+      chord.to.copy(to);
+      chord.left = BURST.life;
+    }
+  }
+
+  /** The line along each cut, thinning as it goes out. */
+  function moveLines(frameTime: number) {
+    let count = 0;
+
+    for (const chord of chords) {
+      if (chord.left <= 0) {
+        continue;
+      }
+
+      chord.left -= frameTime;
+      if (chord.left <= 0) {
+        continue;
+      }
+
+      const width = BURST.width * (chord.left / BURST.life);
+      placed.position.addVectors(chord.from, chord.to).multiplyScalar(0.5);
+      placed.lookAt(chord.to);
+      placed.scale.set(width, width, chord.from.distanceTo(chord.to) + width);
+      placed.updateMatrix();
+      lineMesh.setMatrixAt(count, placed.matrix);
+      count += 1;
+    }
+
+    lineMesh.count = count;
+    lineMesh.instanceMatrix.needsUpdate = true;
   }
 
   return {
@@ -298,15 +396,55 @@ export function createLaserBeam(scene: THREE.Scene, style: BeamStyle = CUTTER): 
       }
 
       moveSparks(frameTime);
+      moveLines(frameTime);
+    },
+
+    burst({ outline, position, orientation }) {
+      frameTurn.set(orientation.x, orientation.y, orientation.z, orientation.w);
+      frame.compose(corner.set(position.x, position.y, position.z), frameTurn, UNIT);
+
+      // The outline's own points, every one or every few, to keep to the most.
+      const total = outline.reduce((sum, ring) => sum + ring.length / 3, 0);
+      const stride = Math.max(1, Math.ceil(total / BURST.most));
+
+      for (const ring of outline) {
+        const count = ring.length / 3;
+        // Off the edge, away from the middle of its ring.
+        middle.set(0, 0, 0);
+        for (let at = 0; at < count; at++) {
+          middle.add(corner.fromArray(ring, at * 3));
+        }
+        middle.divideScalar(count).applyMatrix4(frame);
+
+        for (let at = 0; at < count; at += stride) {
+          corner.fromArray(ring, at * 3).applyMatrix4(frame);
+          nextCorner
+            .fromArray(ring, (Math.min(at + stride, count) % count) * 3)
+            .applyMatrix4(frame);
+          lineUp(corner, nextCorner);
+          out.subVectors(corner, middle);
+          if (out.lengthSq() < 1e-12) {
+            out.copy(UP);
+          }
+          throwSpark(corner, out.normalize(), BURST.speed);
+        }
+      }
     },
 
     dispose() {
-      scene.remove(drawn, sparkMesh, light);
+      scene.remove(drawn, sparkMesh, lineMesh, light);
       sparkMesh.dispose();
-      for (const geometry of [barGeometry, flareGeometry, sparkGeometry]) {
+      lineMesh.dispose();
+      for (const geometry of [barGeometry, flareGeometry, sparkGeometry, lineGeometry]) {
         geometry.dispose();
       }
-      for (const material of [coreMaterial, glowMaterial, flareMaterial, sparkMaterial]) {
+      for (const material of [
+        coreMaterial,
+        glowMaterial,
+        flareMaterial,
+        sparkMaterial,
+        lineMaterial,
+      ]) {
         material.dispose();
       }
     },

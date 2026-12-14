@@ -1,6 +1,7 @@
-// Makes the laser's sounds (src/modules/game/assets/sounds/laser-*.wav) out of nothing but
-// arithmetic: sine waves and seeded noise. No recording and no sample of anyone else's work goes
-// into them, so there is nothing to license. Run it again after changing a number:
+// Makes the laser's sounds (src/modules/game/assets/sounds/laser-*.wav), and the clank of the
+// pieces it cuts landing (piece-clank.wav), out of nothing but arithmetic: sine waves and seeded
+// noise. No recording and no sample of anyone else's work goes into them, so there is nothing to
+// license. Run it again after changing a number:
 //
 //   node scripts/make-laser-sounds.mts
 //
@@ -9,7 +10,10 @@
 // The idea is the classic recipe for the hum of an energy blade: a motor's drone (a low, steady
 // tone rich in harmonics), a second one a shade sharp so the two drift in and out of step, and a
 // thin electric buzz on top. The rise in pitch when the beam is swung is not in the files: the
-// game plays the hum faster as the beam swings (`hum` in src/modules/game/lib/sound.ts).
+// game plays the hum faster as the beam swings (`hum` in src/modules/game/lib/sound.ts). Where
+// the beam lands it sizzles, a second loop (`sizzle` there): hiss with pops through it, like
+// metal spitting. A piece landing clanks: a knock, then a few tones of a plate ringing that are
+// no multiples of one another, which is what makes metal sound like metal.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -321,6 +325,92 @@ function cut(): Float64Array {
   return samples;
 }
 
+/**
+ * The beam where it lands, as a loop: a fizz high up, and pops through it like metal spitting.
+ * The noise and the pops are the same on both laps round, and only the second is kept: by then
+ * the filters and the last pops' tails are as they will be at the loop's end, so it closes.
+ */
+function sizzle(): Float64Array {
+  const seconds = 1.6;
+  const length = Math.round(seconds * RATE);
+  const samples = new Float64Array(length);
+  const random = seeded(4);
+  const noise = Float64Array.from(samples, () => random() * 2 - 1);
+  const grit = Float64Array.from(samples, () => random() * 2 - 1);
+  /** Where each pop starts (a sample), and how hard it is. */
+  const pops: [number, number][] = [];
+  for (let i = 0; i < length; i++) {
+    if (random() < 70 / RATE) {
+      pops.push([i, 0.3 + 0.7 * random()]);
+    }
+  }
+  const fizz = createFilter('bandpass', 0.6);
+  const sharp = createFilter('highpass', 0.7);
+  const dies = Math.exp(-1 / (0.004 * RATE));
+  let pop = 0;
+
+  for (let lap = 0; lap < 2; lap++) {
+    let next = 0;
+
+    for (let i = 0; i < length; i++) {
+      const t = i / RATE;
+      for (; next < pops.length && pops[next][0] === i; next++) {
+        pop = Math.max(pop, pops[next][1]);
+      }
+      pop *= dies;
+      // It seethes a little: slow swells that fit the loop a whole number of times.
+      const seethe =
+        1 + 0.25 * Math.sin((TAU * 3 * t) / seconds) * Math.sin((TAU * 7 * t) / seconds);
+      const bed = fizz(noise[i], 4300) * 0.5 * seethe;
+      const crackle = sharp(grit[i], 2200) * pop * 1.5;
+
+      if (lap === 1) {
+        samples[i] = bed + crackle;
+      }
+    }
+  }
+
+  return samples;
+}
+
+/**
+ * A piece landing: a hard knock, then a heavy plate ringing (tones that are no multiples of one
+ * another, two of them a shade apart so they beat, the higher dying first), over a thud.
+ */
+function clank(): Float64Array {
+  const seconds = 0.7;
+  const samples = new Float64Array(Math.round(seconds * RATE));
+  const random = seeded(5);
+  const knock = createFilter('lowpass', 0.7);
+  /** Each tone of the plate: Hz, how loud, and the seconds it takes to die to a third. */
+  const modes: [number, number, number][] = [
+    [212, 0.5, 0.22],
+    [531, 0.8, 0.2],
+    [538, 0.4, 0.2],
+    [873, 0.55, 0.14],
+    [1347, 0.4, 0.1],
+    [1912, 0.3, 0.07],
+    [2683, 0.2, 0.05],
+  ];
+
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / RATE;
+    let ring = 0;
+    for (const [frequency, level, decay] of modes) {
+      ring += level * Math.sin(TAU * frequency * t) * Math.exp(-t / decay);
+    }
+    const hit = knock(random() * 2 - 1, 3000) * Math.exp(-t / 0.008);
+    const thud = Math.sin(TAU * 70 * t) * Math.exp(-t / 0.05);
+
+    samples[i] =
+      (ring * 0.6 + hit * 2.2 + thud * 0.7) *
+      (1 - Math.exp(-t / 0.0005)) *
+      fadeOut(t, 0.5, seconds);
+  }
+
+  return samples;
+}
+
 /** Bring the loudest moment to `PEAK_DB`. */
 function levelled(samples: Float64Array): Float64Array {
   let peak = 0;
@@ -363,6 +453,8 @@ const SOUNDS: [string, () => Float64Array][] = [
   ['laser-on', ignition],
   ['laser-off', powerDown],
   ['laser-cut', cut],
+  ['laser-sizzle', sizzle],
+  ['piece-clank', clank],
 ];
 
 for (const [name, make] of SOUNDS) {

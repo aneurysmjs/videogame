@@ -42,6 +42,11 @@ export interface Lump {
   volume: number;
   /** Its first moment: its centre of mass times its volume. */
   moment: THREE.Vector3;
+  /**
+   * Its second moments about the origin of the cut's frame, for a density of 1 (R8): the
+   * integrals of xx, yy, zz, xy, yz and zx over it. What it takes to turn it.
+   */
+  second: Float64Array;
   /** The box round it. */
   box: THREE.Box3;
 }
@@ -215,8 +220,11 @@ function takeOut(labels: Int32Array, runs: readonly SlicedFace['front'][]) {
   }
 }
 
-/** Numbers summed a lump while its triangles are measured: volume, first moment, box. */
-const SUMS = 10;
+/**
+ * Numbers summed a lump while its triangles are measured: volume, first moment, box, second
+ * moments (xx, yy, zz, xy, yz, zx).
+ */
+const SUMS = 16;
 
 /** `count` lumps' sums, ready to add to: nothing yet, and a box round nothing. */
 function emptySums(count: number): Float64Array {
@@ -240,8 +248,10 @@ interface MeasureSideParams {
 
 /**
  * Add each triangle of one piece to its lump's sums: the tetrahedron it makes with the origin
- * (as `measureGeometry`: a · (b × c) / 6, and a quarter of its corners for its centre), and its
- * box.
+ * (as `measureGeometry`: a · (b × c) / 6, and a quarter of its corners for its centre), its box,
+ * and the tetrahedron's second moments (over one with a corner at the origin, the integral of
+ * x·y is its volume / 20 times the sum of x·y at the other three corners plus the sum of their
+ * x's times the sum of their y's).
  */
 function measureSide({ corners, places, own, first, sums }: MeasureSideParams) {
   for (let triangle = 0; triangle < own.length; triangle++) {
@@ -274,6 +284,16 @@ function measureSide({ corners, places, own, first, sums }: MeasureSideParams) {
     sums[at + 7] = Math.max(sums[at + 7], ax, bx, cx);
     sums[at + 8] = Math.max(sums[at + 8], ay, by, cy);
     sums[at + 9] = Math.max(sums[at + 9], az, bz, cz);
+    const sx = ax + bx + cx;
+    const sy = ay + by + cy;
+    const sz = az + bz + cz;
+    const twentieth = part / 20;
+    sums[at + 10] += (ax * ax + bx * bx + cx * cx + sx * sx) * twentieth;
+    sums[at + 11] += (ay * ay + by * by + cy * cy + sy * sy) * twentieth;
+    sums[at + 12] += (az * az + bz * bz + cz * cz + sz * sz) * twentieth;
+    sums[at + 13] += (ax * ay + bx * by + cx * cy + sx * sy) * twentieth;
+    sums[at + 14] += (ay * az + by * bz + cy * cz + sy * sz) * twentieth;
+    sums[at + 15] += (az * ax + bz * bx + cz * cx + sz * sx) * twentieth;
   }
 }
 
@@ -295,6 +315,7 @@ function lumpFromSums({ sums, index, part, shell, side }: LumpFromSumsParams): L
     side,
     volume: sums[at],
     moment: new THREE.Vector3(sums[at + 1], sums[at + 2], sums[at + 3]),
+    second: sums.slice(at + 10, at + 16),
     box: new THREE.Box3(
       new THREE.Vector3(sums[at + 4], sums[at + 5], sums[at + 6]),
       new THREE.Vector3(sums[at + 7], sums[at + 8], sums[at + 9]),

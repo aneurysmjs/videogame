@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import type { CutMarks } from '@/modules/game/engine/cutLook';
 import {
   applyMatrix,
   createFragmentView,
@@ -9,6 +10,7 @@ import {
 } from '@/modules/game/engine/fragments';
 import { measureGeometry } from '@/modules/game/engine/geometrySlicer';
 import { lumpsOf, openEdgesOf } from '@/modules/game/engine/meshChecks';
+import { SCAR } from '@/modules/game/engine/scars';
 import { legs, TEE, tee } from '@/modules/game/engine/testShapes';
 import {
   addFragments,
@@ -305,6 +307,166 @@ describe('sliceSolid, lump by lump', () => {
   });
 });
 
+/** A cut face for the tests, and the marks a cut makes with it: at 7 s, the face as index 5. */
+const RED_CUT = { color: '#331111', glow: '#ff2200' };
+const MARKS: CutMarks = { now: 7, faceOf: (face) => (face === RED_CUT ? 5 : 0) };
+
+/** A box a metre a side at the origin, showing `RED_CUT` where it is cut. */
+function redBox(): Sliceable {
+  const root = new THREE.Group();
+  const surface = new THREE.MeshStandardMaterial();
+  root.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), surface));
+  root.updateMatrixWorld(true);
+
+  return { root, parts: [{ mesh: root.children[0] as THREE.Mesh, surface, face: RED_CUT }] };
+}
+
+/** Every vertex of a piece's part: where it is in the solid's frame, its scar, and if it is cut. */
+interface MarkedVertex {
+  at: THREE.Vector3;
+  distance: number;
+  time: number;
+  face: number;
+  /** A corner of a face a cut closed. */
+  cut: boolean;
+}
+
+function markedVertices(piece: SlicedSolid['pieces'][number]): MarkedVertex[] {
+  return piece.parts.flatMap(({ geometry }) => {
+    const places = geometry.getAttribute('position');
+    const scar = geometry.getAttribute(SCAR.attribute);
+    const index = geometry.getIndex()!;
+    const cut = new Set<number>();
+    for (const group of geometry.groups.filter(({ materialIndex }) => materialIndex === 1)) {
+      for (let at = group.start; at < group.start + group.count; at++) {
+        cut.add(index.getX(at));
+      }
+    }
+
+    return Array.from({ length: places.count }, (_, vertex) => ({
+      at: new THREE.Vector3()
+        .fromBufferAttribute(places, vertex)
+        .add(piece.center as THREE.Vector3),
+      distance: scar.getX(vertex),
+      time: scar.getY(vertex),
+      face: scar.getZ(vertex),
+      cut: cut.has(vertex),
+    }));
+  });
+}
+
+describe('sliceSolid, marking the cut (R3)', () => {
+  it('marks the faces it cut at 0 as of now, and the surface by how far it is off them', () => {
+    const plane = { point: vec(0, 0.1, 0), normal: vec(0, 1, 0) };
+    const sliced = sliceSolid(redBox(), plane, { marks: MARKS })!;
+    const vertices = sliced.pieces.flatMap(markedVertices);
+
+    expect(vertices.filter(({ cut }) => cut).length).toBeGreaterThan(0);
+    for (const { at, distance, time, face, cut } of vertices) {
+      const off = Math.abs(at.y - 0.1);
+
+      // Its own face everywhere, carried into the faces the cut closed.
+      expect(face).toBe(5);
+      if (cut) {
+        expect([distance, time]).toEqual([0, 7]);
+      } else if (off < SCAR.reach) {
+        expect(distance).toBeCloseTo(off, 6);
+        expect(time).toBe(7);
+      } else {
+        // Out of the rim's reach: its true distance, for the triangles reaching into the rim, or
+        // no cut near at all.
+        expect([off, SCAR.none]).toContainEqual(expect.closeTo(distance, 6));
+      }
+    }
+    expect(vertices.some(({ distance }) => distance === SCAR.none)).toBe(true);
+  });
+
+  it('marks no rim where the plane crossed the trunk but the beam did not go (R2)', () => {
+    const sliced = sliceSolid(standingTee(), asTheGameCuts(strokeAcrossTee(2.02, 2.58)), {
+      marks: MARKS,
+    })!;
+    const [end, rest] = sliced.pieces.map(markedVertices);
+    const trunk = rest.filter(({ at }) => Math.abs(at.x) <= TEE.trunk + 1e-6);
+    const stump = rest.filter(({ at, cut }) => at.x > TEE.trunk + 0.1 && !cut);
+
+    // The trunk the plane runs through shows no rim: nothing on it is within the rim's reach of
+    // a cut (the corners where it meets the arm are as far from the stump as they are).
+    expect(trunk.length).toBeGreaterThan(0);
+    expect(Math.min(...trunk.map(({ distance }) => distance))).toBeGreaterThan(0.4);
+    // Where the arm came off, on both pieces, the surface is scarred up to the cut.
+    for (const side of [end, stump]) {
+      expect(side.some(({ distance, cut }) => distance === 0 && !cut)).toBe(true);
+    }
+  });
+});
+
+describe('sliceSolid, how a piece turns (R8)', () => {
+  it('gives each piece the moment of inertia its mesh has, about its own centre', () => {
+    const sliced = sliceSolid(redBox(), { point: vec(0, 0.1, 0), normal: vec(0, 1, 0) })!;
+    const [top, bottom] = sliced.pieces;
+
+    // Boxes a metre square, 0.4 and 0.6 tall: a box's moments, and nothing across them.
+    for (const [piece, height] of [
+      [top, 0.4],
+      [bottom, 0.6],
+    ] as const) {
+      const volume = height;
+      const { inertia } = piece.shape;
+      expect(inertia!.xx).toBeCloseTo((volume * (height ** 2 + 1)) / 12, 6);
+      expect(inertia!.yy).toBeCloseTo((volume * 2) / 12, 6);
+      expect(inertia!.zz).toBeCloseTo((volume * (1 + height ** 2)) / 12, 6);
+      expect([inertia!.xy, inertia!.yz, inertia!.zx].map(Math.abs)).toEqual([
+        expect.closeTo(0, 6),
+        expect.closeTo(0, 6),
+        expect.closeTo(0, 6),
+      ]);
+    }
+  });
+
+  it('knows a long piece lying across its frame turns most easily about its length', () => {
+    // A rod 2 m long and 0.2 m thick, along (1, 1, 0) in its root's frame, its end cut off.
+    const root = new THREE.Group();
+    const surface = new THREE.MeshStandardMaterial();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 0.2, 0.2), surface);
+    mesh.rotation.z = Math.PI / 4;
+    root.add(mesh);
+    root.updateMatrixWorld(true);
+    const sliced = sliceSolid(
+      { root, parts: [{ mesh, surface }] },
+      { point: vec(0.6, 0.6, 0), normal: vec(1, 1, 0.2) },
+    )!;
+    const { inertia } = sliced.pieces.find((piece) => piece.side === -1)!.shape;
+    const { xx, yy, zz, xy, yz, zx } = inertia!;
+    const along = new THREE.Vector3(1, 1, 0).normalize();
+    const turned = new THREE.Vector3(
+      xx * along.x + xy * along.y + zx * along.z,
+      xy * along.x + yy * along.y + yz * along.z,
+      zx * along.x + yz * along.y + zz * along.z,
+    );
+
+    // Its length is an axis it turns about of its own accord (the tensor keeps it in line), and
+    // the easiest by far.
+    expect(turned.clone().normalize().dot(along)).toBeGreaterThan(0.999);
+    expect(turned.length()).toBeLessThan(zz / 20);
+  });
+});
+
+describe('sliceSolid, the outline of a cut (R5)', () => {
+  it('gives the edge of the faces it went through, and of no other', () => {
+    const arm = sliceSolid(standingTee(), asTheGameCuts(strokeAcrossTee(2.02, 2.58)))!;
+    const across = sliceSolid(standingTee(), strokeAcrossTee(2.02, 2.58))!;
+    const xs = (sliced: SlicedSolid) =>
+      sliced.outline.flatMap((ring) => Array.from(ring).filter((_, at) => at % 3 === 0));
+
+    // Across the arm: its edge there alone, not the trunk's the plane crossed.
+    expect(arm.outline).toHaveLength(1);
+    expect(Math.min(...xs(arm))).toBeGreaterThan(TEE.trunk + 0.5);
+    // Through every face of the plane: the trunk's edge too.
+    expect(across.outline).toHaveLength(2);
+    expect(Math.min(...xs(across))).toBeLessThan(TEE.trunk);
+  });
+});
+
 describe('sliceSolid, as it cuts today', () => {
   /**
    * The record phase 1 of the slicer's plan is held to: what the physics is given of each piece
@@ -399,6 +561,33 @@ describe('createFragmentView', () => {
 
     const [first] = scene.children;
     expect(first.position.y).toBeCloseTo(fragments.bodies[0].position.y + 1);
+  });
+
+  it('draws every cut face with one material, however many pieces and kinds (R3)', () => {
+    const scene = new THREE.Scene();
+    const view = createFragmentView(scene);
+    const cuts = [
+      sliceSolid(robot(), { point: vec(0, 0.4, 0), normal: vec(0, 1, 0) }, { marks: MARKS })!,
+      sliceSolid(redBox(), { point: vec(0, 0.1, 0), normal: vec(1, 1, 0) }, { marks: MARKS })!,
+    ];
+    let id = 0;
+    for (const sliced of cuts) {
+      for (const piece of sliced.pieces) {
+        view.add((id += 1), piece.parts, sliced);
+      }
+    }
+    const drawn: THREE.Mesh[] = [];
+    scene.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        drawn.push(object);
+      }
+    });
+    const slot = (at: number) => new Set(drawn.map((mesh) => [mesh.material].flat()[at]));
+
+    expect(id).toBeGreaterThan(3);
+    expect(slot(1).size).toBe(1);
+    // Each surface once, with its rim: the robot's parts share one, the box has its own.
+    expect(slot(0).size).toBe(2);
   });
 
   it('counts the triangles its pieces hold', () => {

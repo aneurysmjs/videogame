@@ -112,7 +112,7 @@ function fly({ from, steps }: FlyParams): Flight {
         ...each,
         position: add(each.position, each.velocity, DT),
       })),
-      fragments: stepFragments(world.fragments, OPEN, DT),
+      fragments: stepFragments(world.fragments, OPEN, DT).fragments,
       before,
     };
     const solids = solidsOf(world, { kinds: [MISSILES], port, dt: DT });

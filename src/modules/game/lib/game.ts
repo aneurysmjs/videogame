@@ -103,6 +103,8 @@ import {
   type Trigger,
 } from '@/modules/game/lib/shooting';
 import {
+  CLATTER,
+  clankLoudness,
   type Heard,
   hear,
   hearFrom,
@@ -111,7 +113,10 @@ import {
   type Listener,
   type LoopName,
   type LoopTone,
+  paceClatter,
+  quieter,
   type SoundCue,
+  sizzle,
 } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { add, facingAlong, UNTURNED, unit, ZERO } from '@/modules/game/lib/vec3';
@@ -229,6 +234,8 @@ export interface GameState {
   droneShots: Flight;
   /** The pieces of what the laser has cut up. */
   fragments: Fragments;
+  /** How many of the pieces' knocks may be heard from now on (`paceClatter`). */
+  clatter: number;
   /** What the last step made that enemies can hear: the next one tells them. */
   noises: Noise[];
   /** How many enemies have gone down since the game started. */
@@ -260,6 +267,7 @@ export function createGameState({ level, content, world, tuning }: GameSetup): G
     drones,
     droneShots: EMPTY_FLIGHT,
     fragments: NO_FRAGMENTS,
+    clatter: CLATTER.together,
     noises: [],
     enemiesDown: 0,
     before: {
@@ -843,8 +851,14 @@ export function stepGame<S, P extends CutPiece>(
     player = knock(player, thrown);
   }
 
-  // 8. The pieces of what has been cut up fall, tumble and settle.
-  fragments = stepFragments(fragments, level, dt);
+  // 8. The pieces of what has been cut up fall, tumble and settle, and are heard knocking into
+  // things: the hardest knocks, a few a second, each as loud as it was hard.
+  const stepped = stepFragments(fragments, level, dt);
+  fragments = stepped.fragments;
+  const clattered = paceClatter(state.clatter, { knocks: stepped.knocks, dt });
+  for (const knock of clattered.heard) {
+    heard(quieter(hear('clank', knock.at, ears), clankLoudness(knock)));
+  }
 
   // 9. The laser: on or off, where its beam goes, and what the beam cuts through this step.
   const switched = switchLaser(laser, input.laser, alive);
@@ -897,6 +911,12 @@ export function stepGame<S, P extends CutPiece>(
     end: beamEnd(beam, swept.landed ?? beam.length),
     striking: swept.landed !== null || beam.blocked,
   };
+  // And it sizzles where it lands, louder cutting into something.
+  happened.push({
+    kind: 'loop',
+    name: 'laserSizzle',
+    tone: sizzle({ striking: shownBeam?.striking ?? false, cutting: swept.landed !== null }),
+  });
 
   // An enemy cut is down at once (`ENEMY_CUTTABLE`): it cries out like one shot down.
   const cutDown = newlyDown(enemies, swept.world.enemies);
@@ -908,6 +928,8 @@ export function stepGame<S, P extends CutPiece>(
   if (cutDown.length > 0) {
     enemiesDown += cutDown.length;
     happened.push({ kind: 'enemiesDown', total: enemiesDown });
+    // A beat of slow motion: the clock's, not the rules' (R7).
+    happened.push({ kind: 'cutDown' });
   }
 
   // 10. Enemy bolts fly, and hurt the player when they land; so do the blasts she was in.
@@ -979,6 +1001,7 @@ export function stepGame<S, P extends CutPiece>(
       drones,
       droneShots,
       fragments,
+      clatter: clattered.room,
       noises,
       enemiesDown,
       before,
@@ -1048,6 +1071,11 @@ export interface ReloadingEvent {
   seconds: number;
 }
 
+/** Her laser cut an enemy down: the game slows for a beat (`beatScale`, R7). */
+export interface CutDownEvent {
+  kind: 'cutDown';
+}
+
 /** What a step caused outside itself, in the order it happened. */
 export type GameEvent =
   | SoundEvent
@@ -1059,4 +1087,5 @@ export type GameEvent =
   | HealthEvent
   | RespawnedEvent
   | ArmedEvent
-  | ReloadingEvent;
+  | ReloadingEvent
+  | CutDownEvent;

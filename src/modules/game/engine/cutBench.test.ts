@@ -99,7 +99,7 @@ describe('runCutBench', () => {
     expect(report.cut.added).toBeGreaterThan(0);
     expect(report.cut.heap).toBeNull();
     expect(report.stages.map(({ stage }) => stage).sort()).toEqual(
-      ['copy', 'lumps', 'pieces', 'points', 'recentre', 'split'].sort(),
+      ['copy', 'lumps', 'marks', 'pieces', 'points', 'recentre', 'split'].sort(),
     );
     expect(report.stages.map(({ median }) => median)).toEqual(
       report.stages.map(({ median }) => median).sort((a, b) => b - a),

@@ -16,7 +16,9 @@
     "stride": 1.4,
     "runStride": 2.8,
     "backStride": 1.2,
-    "turn": 0
+    "turn": 0,
+    "beatSpeed": 0.35,
+    "beatLength": 0.5
   },
   "hold": {
     "side": 0.17,

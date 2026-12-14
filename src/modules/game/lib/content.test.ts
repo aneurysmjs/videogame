@@ -28,7 +28,7 @@ import { at, COVER } from '@/modules/game/lib/level';
 /** Every file the test content names. */
 const LIBRARY = [
   ...Object.values(TEST_CONTENT.sounds.named).map(({ file }) => file),
-  'laser-hum.wav',
+  ...Object.values(TEST_CONTENT.sounds.loops).map(({ file }) => file),
   'enemy-type-2_voice-1.mp3',
 ];
 

@@ -40,6 +40,10 @@
     "body": "#5b616b",
     "head": "#9aa3ad"
   },
+  "cutFace": {
+    "color": "#2e2228",
+    "glow": "#ff4fa8"
+  },
   "sounds": {
     "animations": {
       "idle": {

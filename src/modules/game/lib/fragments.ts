@@ -39,6 +39,19 @@ export interface HalfSpace {
 }
 
 /** A piece as a solid, in its own frame, whose origin is its centre of mass. */
+/**
+ * A symmetric 3 × 3 matrix by its six numbers: a moment of inertia, or one over it, in a solid's
+ * own frame.
+ */
+export interface Inertia {
+  xx: number;
+  yy: number;
+  zz: number;
+  xy: number;
+  yz: number;
+  zx: number;
+}
+
 export interface SolidShape {
   /** Points on its surface, flat: x, y, z, x, y, z… */
   points: readonly number[];
@@ -46,6 +59,12 @@ export interface SolidShape {
   min: Vec3;
   max: Vec3;
   volume: number;
+  /**
+   * Its moment of inertia about its centre, for a density of 1, as its mesh has it (R8): so a
+   * long, bent piece turns about the axes it really has. Without it, it turns as a box of its
+   * size would.
+   */
+  inertia?: Inertia;
 }
 
 export interface FragmentShape extends SolidShape {
@@ -84,8 +103,8 @@ export interface FragmentSpec {
 export interface Fragment extends Omit<FragmentSpec, 'burning'> {
   id: number;
   mass: number;
-  /** One over its moment of inertia about each of its own axes. */
-  invInertia: Vec3;
+  /** One over its moment of inertia, in its own frame. */
+  invInertia: Inertia;
   /** Nothing of it is further than this from its centre. */
   radius: number;
   /** The fastest it may go: `maxSpeed`, or as fast as it was born, when that is faster. */
@@ -104,6 +123,23 @@ export interface Fragments {
 }
 
 export const NO_FRAGMENTS: Fragments = { bodies: [], nextId: 1 };
+
+/** A piece knocked into something hard enough to be heard (R6). */
+export interface Knock {
+  /** Where, in the world. */
+  at: Vec3;
+  /** How fast it came in, metres a second: `FRAGMENTS.knockSpeed` at least. */
+  speed: number;
+  /** The mass of the lighter piece in it (the piece's own, against the level). */
+  mass: number;
+}
+
+/** The pieces after a step, and the knocks heard in it: the hardest of each piece on the level,
+ * and of each two pieces against each other. */
+export interface FragmentsStepped {
+  fragments: Fragments;
+  knocks: Knock[];
+}
 
 export const FRAGMENTS = {
   /** The same pull as on the player. */
@@ -133,6 +169,12 @@ export const FRAGMENTS = {
   settleTime: 0.5,
   /** A knock harder than this wakes a sleeping piece. */
   wakeSpeed: 0.8,
+  /**
+   * A knock harder than this (metres a second into what it hits) is heard (`Knock`): a piece
+   * landing from a fall, thrown against a block or another piece. One resting, sliding or rolling
+   * comes in far slower.
+   */
+  knockSpeed: 2,
   /** Seconds a piece lasts, the last `fadeTime` of them shrinking away. */
   lifetime: 10,
   fadeTime: 0.4,
@@ -179,16 +221,74 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-/** How easily a solid turns about each of its own axes, taking it for a box of its size. */
-function invInertiaOf(shape: SolidShape, mass: number): Vec3 {
+/** One over a symmetric matrix, or `null` for one that is not a moment of inertia. */
+function inverseOf({ xx, yy, zz, xy, yz, zx }: Inertia): Inertia | null {
+  const cxx = yy * zz - yz * yz;
+  const cyy = xx * zz - zx * zx;
+  const czz = xx * yy - xy * xy;
+  const cxy = yz * zx - xy * zz;
+  const cyz = xy * zx - xx * yz;
+  const czx = xy * yz - yy * zx;
+  const determinant = xx * cxx + xy * cxy + zx * czx;
+
+  // Every way it turns must take some doing: its leading minors all above 0.
+  if (!(xx > 0 && czz > 0 && determinant > 0) || !Number.isFinite(determinant)) {
+    return null;
+  }
+
+  return {
+    xx: cxx / determinant,
+    yy: cyy / determinant,
+    zz: czz / determinant,
+    xy: cxy / determinant,
+    yz: cyz / determinant,
+    zx: czx / determinant,
+  };
+}
+
+/** A symmetric matrix times `vector`. */
+function timesInertia(m: Inertia, { x, y, z }: Vec3): Vec3 {
+  return {
+    x: m.xx * x + m.xy * y + m.zx * z,
+    y: m.xy * x + m.yy * y + m.yz * z,
+    z: m.zx * x + m.yz * y + m.zz * z,
+  };
+}
+
+/**
+ * How easily a solid turns, in its own frame: as its mesh says (R8), at its mass, never as easily
+ * as something thinner than `MIN_THICKNESS` would; or, without that, as a box of its size would.
+ */
+function invInertiaOf(shape: SolidShape, mass: number): Inertia {
+  if (shape.inertia && shape.volume > 0) {
+    const per = mass / shape.volume;
+    const floor = (mass * MIN_THICKNESS * MIN_THICKNESS) / 6;
+    const { xx, yy, zz, xy, yz, zx } = shape.inertia;
+    const inverse = inverseOf({
+      xx: xx * per + floor,
+      yy: yy * per + floor,
+      zz: zz * per + floor,
+      xy: xy * per,
+      yz: yz * per,
+      zx: zx * per,
+    });
+
+    if (inverse) {
+      return inverse;
+    }
+  }
+
   const width = Math.max(MIN_THICKNESS, shape.max.x - shape.min.x);
   const height = Math.max(MIN_THICKNESS, shape.max.y - shape.min.y);
   const depth = Math.max(MIN_THICKNESS, shape.max.z - shape.min.z);
 
   return {
-    x: 12 / (mass * (height * height + depth * depth)),
-    y: 12 / (mass * (width * width + depth * depth)),
-    z: 12 / (mass * (width * width + height * height)),
+    xx: 12 / (mass * (height * height + depth * depth)),
+    yy: 12 / (mass * (width * width + depth * depth)),
+    zz: 12 / (mass * (width * width + height * height)),
+    xy: 0,
+    yz: 0,
+    zx: 0,
   };
 }
 
@@ -427,10 +527,7 @@ export function bodiesAfterCut(
     const mass = massOf(piece.shape);
     const invInertia = invInertiaOf(piece.shape, mass);
     const twist = cross(sub(cut.point, piece.center), scale(push, mass));
-    const turn = capped(
-      { x: twist.x * invInertia.x, y: twist.y * invInertia.y, z: twist.z * invInertia.z },
-      FRAGMENTS.maxKickSpin,
-    );
+    const turn = capped(timesInertia(invInertia, twist), FRAGMENTS.maxKickSpin);
 
     return {
       position: add(solid.position, arm),
@@ -575,10 +672,13 @@ function move(body: Body, dt: number) {
 function turnFrom(body: Body, { x: tx, y: ty, z: tz }: Vec3): [number, number, number] {
   const { m } = body;
   const inv = body.source.invInertia;
-  // Into its own frame, where its inertia is one number per axis, and back out.
-  const lx = (m[0] * tx + m[3] * ty + m[6] * tz) * inv.x;
-  const ly = (m[1] * tx + m[4] * ty + m[7] * tz) * inv.y;
-  const lz = (m[2] * tx + m[5] * ty + m[8] * tz) * inv.z;
+  // Into its own frame, where its inertia is known, and back out.
+  const ox = m[0] * tx + m[3] * ty + m[6] * tz;
+  const oy = m[1] * tx + m[4] * ty + m[7] * tz;
+  const oz = m[2] * tx + m[5] * ty + m[8] * tz;
+  const lx = inv.xx * ox + inv.xy * oy + inv.zx * oz;
+  const ly = inv.xy * ox + inv.yy * oy + inv.yz * oz;
+  const lz = inv.zx * ox + inv.yz * oy + inv.zz * oz;
 
   return [
     m[0] * lx + m[1] * ly + m[2] * lz,
@@ -658,15 +758,39 @@ function rouse(body: Body) {
   }
 }
 
+/** The knocks of a step so far: the hardest of each piece on the level, and of each two pieces. */
+type KnocksHeard = Map<string, Knock>;
+
+/** A contact that came in at `speed`, kept if it is the hardest of its piece, or its two pieces. */
+function hearKnock(contact: Contact, speed: number, knocks: KnocksHeard) {
+  const { a, b } = contact;
+  const key = b
+    ? `${Math.min(a.source.id, b.source.id)}:${Math.max(a.source.id, b.source.id)}`
+    : `${a.source.id}`;
+  const known = knocks.get(key);
+
+  if (!known || speed > known.speed) {
+    knocks.set(key, {
+      at: { x: a.px + contact.rax, y: a.py + contact.ray, z: a.pz + contact.raz },
+      speed,
+      mass: b ? Math.min(a.source.mass, b.source.mass) : a.source.mass,
+    });
+  }
+}
+
 /**
- * Get a contact ready: a hard enough knock wakes whoever is asleep, and the contact notes how
- * readily its point gives way and whether it should bounce, from how fast the bodies came in.
+ * Get a contact ready: a hard enough knock wakes whoever is asleep, and is heard; the contact
+ * notes how readily its point gives way and whether it should bounce, from how fast the bodies
+ * came in.
  */
-function prepare(contact: Contact) {
+function prepare(contact: Contact, knocks: KnocksHeard) {
   const { a, b, nx, ny, nz } = contact;
   const [ux, uy, uz] = closing(contact);
   const into = ux * nx + uy * ny + uz * nz;
 
+  if (into < -FRAGMENTS.knockSpeed) {
+    hearKnock(contact, -into, knocks);
+  }
   if (into < -FRAGMENTS.wakeSpeed) {
     rouse(a);
     if (b) {
@@ -1109,8 +1233,15 @@ function push(body: Body, dt: number) {
   body.vz += (m[6] * x + m[7] * y + m[8] * z) * gain;
 }
 
+interface SimulateParams {
+  level: Colliders;
+  dt: number;
+  /** Where the knocks heard go. */
+  knocks: KnocksHeard;
+}
+
 /** Every piece through `dt`: pulled down, its contacts settled, moved, and left to settle. */
-function simulate(bodies: Body[], level: Colliders, dt: number) {
+function simulate(bodies: Body[], { level, dt, knocks }: SimulateParams) {
   const contacts: Contact[] = [];
 
   for (const body of bodies) {
@@ -1165,7 +1296,7 @@ function simulate(bodies: Body[], level: Colliders, dt: number) {
   }
 
   for (const contact of contacts) {
-    prepare(contact);
+    prepare(contact, knocks);
   }
   for (let round = 0; round < ROUNDS; round++) {
     for (const contact of contacts) {
@@ -1201,18 +1332,20 @@ function simulate(bodies: Body[], level: Colliders, dt: number) {
  * (pieces against each other and against the level), and then they move and turn; those lying
  * still fall asleep; those at the end of their life are gone. Pieces asleep cost nothing until
  * something knocks them, or what they lay on goes. While a piece goes fast, the step is taken in
- * parts (`subStepsOf`), so it meets a block it would have passed through.
+ * parts (`subStepsOf`), so it meets a block it would have passed through. What came in hard
+ * enough to be heard is reported (`Knock`): once a piece, and once a two of them, the hardest.
  */
-export function stepFragments(state: Fragments, level: Colliders, dt: number): Fragments {
+export function stepFragments(state: Fragments, level: Colliders, dt: number): FragmentsStepped {
   if (state.bodies.length === 0) {
-    return state;
+    return { fragments: state, knocks: [] };
   }
 
   const bodies = state.bodies.map(toBody);
   const parts = subStepsOf(bodies, dt);
+  const knocks: KnocksHeard = new Map();
 
   for (let part = 0; part < parts; part++) {
-    simulate(bodies, level, dt / parts);
+    simulate(bodies, { level, dt: dt / parts, knocks });
   }
 
   const gone = bodies.filter((body) => body.source.age + dt >= FRAGMENTS.lifetime);
@@ -1245,5 +1378,5 @@ export function stepFragments(state: Fragments, level: Colliders, dt: number): F
     });
   }
 
-  return { ...state, bodies: next };
+  return { fragments: { ...state, bodies: next }, knocks: [...knocks.values()] };
 }

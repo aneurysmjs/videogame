@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Sliceable, SolidPart, SolidSource } from '@/modules/game/engine/fragments';
-import type { WeaponDefinition } from '@/modules/game/lib/content';
+import type { CutFace, WeaponDefinition } from '@/modules/game/lib/content';
 import type { Pose } from '@/modules/game/lib/cuttables';
 import { ROCKET, type Rocket, type Rockets } from '@/modules/game/lib/rockets';
 import { facingAlong, unit } from '@/modules/game/lib/vec3';
@@ -51,6 +51,8 @@ export interface RocketViewParams {
 interface Kit {
   /** Its solid parts' geometry and surface, in the rocket's frame, nose along +z. */
   parts: readonly KitPart[];
+  /** What a cut through one shows: its launcher's. */
+  face: CutFace;
   flame: THREE.BufferGeometry;
   flameMaterial: THREE.MeshBasicMaterial;
   fireball: string;
@@ -89,7 +91,7 @@ function alongZ(geometry: THREE.BufferGeometry, { from, to, length }: StretchPar
 }
 
 /** A launcher's rockets: a body, a nose, a nozzle and fins, each a closed solid the laser cuts. */
-function kitOf({ look, shot }: WeaponDefinition): Kit {
+function kitOf({ look, shot, cutFace }: WeaponDefinition): Kit {
   const radius = shot.width / 2;
   const { length } = shot;
   const span = (part: Stretch) => (part.to - part.from) * length;
@@ -106,6 +108,7 @@ function kitOf({ look, shot }: WeaponDefinition): Kit {
   const finThin = radius * fins.thickness;
 
   return {
+    face: cutFace,
     parts: [
       {
         geometry: alongZ(
@@ -230,7 +233,7 @@ export function createRocketView(scene: THREE.Scene, { weapons }: RocketViewPara
       mesh.castShadow = true;
       root.add(mesh);
 
-      return { mesh, surface };
+      return { mesh, surface, face: own.face };
     });
     const flame = new THREE.Mesh(own.flame, own.flameMaterial);
     root.add(flame);

@@ -386,6 +386,24 @@ export const TUNING_FIELDS: TuningFields = {
       step: 90,
       unit: '°',
     },
+    {
+      key: 'beatSpeed',
+      label: 'tuning.character.beatSpeed.label',
+      hint: 'tuning.character.beatSpeed.hint',
+      min: 0.1,
+      max: 1,
+      step: 0.05,
+      unit: '×',
+    },
+    {
+      key: 'beatLength',
+      label: 'tuning.character.beatLength.label',
+      hint: 'tuning.character.beatLength.hint',
+      min: 0,
+      max: 1.5,
+      step: 0.05,
+      unit: 's',
+    },
   ],
   drones: [
     {

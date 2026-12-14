@@ -69,8 +69,10 @@ describe('createRocketView', () => {
     })!;
 
     expect(solid.parts.length).toBeGreaterThan(1);
-    for (const { mesh } of solid.parts) {
+    for (const { mesh, face } of solid.parts) {
       expect(openEdgesOf(mesh.geometry)).toBe(0);
+      // Cut, it shows its launcher's cut face (R4).
+      expect(face).toBe(TEST_LAUNCHER.cutFace);
     }
     // In its own frame, as cuts are made: its nose along +z.
     const sliced = sliceSolid(solid, { point: vec(0, 0, -0.05), normal: vec(0, 0.2, 1) });
