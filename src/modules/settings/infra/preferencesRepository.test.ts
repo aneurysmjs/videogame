@@ -91,7 +91,9 @@ describe('updatePreferences', () => {
   it('sends nothing with nobody signed in', async () => {
     firebase.currentUser = null;
 
-    await expect(updatePreferences({ uid: 'u1', change: { language: 'ru' } })).rejects.toThrow();
+    await expect(updatePreferences({ uid: 'u1', change: { language: 'ru' } })).rejects.toThrow(
+      /no longer the one signed in/,
+    );
     expect(api.PATCH).not.toHaveBeenCalled();
   });
 });
