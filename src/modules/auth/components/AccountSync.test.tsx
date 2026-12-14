@@ -197,6 +197,19 @@ describe('AccountSync', () => {
     expect(fakes.syncAccount).toHaveBeenCalledTimes(2);
   });
 
+  // What anything that needs the account waits for is its `data`: `isSuccess` turns false.
+  it('keeps the account it synced through a re-sync that failed', async () => {
+    await renderAs(userCalled('u1'));
+    await screen.findByText('signed-in / success / u1');
+    fakes.syncAccount.mockRejectedValue(apiError(403, { error: 'refused this once' }));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await act(() => queryClient.refetchQueries());
+
+    expect(await screen.findByText('signed-in / error / u1')).toBeInTheDocument();
+    expect(fakes.syncAccount).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the player signed in when the API refuses, and does not ask again', async () => {
     const refused = apiError(403, { error: 'this sign-in has no account yet' });
     fakes.syncAccount.mockRejectedValue(refused);
