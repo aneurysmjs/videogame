@@ -49,19 +49,40 @@ describe('createWeapon', () => {
     weapon.dispose();
   });
 
-  it('is made of closed parts that cast shadows and can fade with whoever holds it', () => {
+  it('is cut a closed part at a time, and drawn as one mesh that casts its shadow and can fade', () => {
     const weapon = createWeapon(WEAPON_DESIGNS.enemyType1, HOLDS.enemyType1.length);
+    const [drawn] = weapon.drawn;
+    const triangles = (geometry: THREE.BufferGeometry) => (geometry.getIndex()?.count ?? 0) / 3;
 
     expect(weapon.meshes.length).toBeGreaterThan(4);
     for (const mesh of weapon.meshes) {
-      expect(mesh.castShadow).toBe(true);
+      // Not drawn: the laser cuts it, a part at a time.
+      expect(mesh.visible).toBe(false);
       expect(mesh.parent).toBe(weapon.group);
       // Closed: every edge is shared by two triangles, so the laser can cut it.
       expect(openEdges(mesh.geometry)).toBe(0);
     }
+    // Drawn once, every part's triangles in it: the body's in its first slot, the glow's in the
+    // second.
+    expect(weapon.drawn).toHaveLength(1);
+    expect(drawn.parent).toBe(weapon.group);
+    expect(drawn.castShadow).toBe(true);
+    expect([drawn.material].flat()).toEqual(weapon.materials);
+    expect(drawn.geometry.groups.map(({ materialIndex }) => materialIndex)).toEqual([0, 1]);
+    expect(triangles(drawn.geometry)).toBe(
+      weapon.meshes.reduce((sum, { geometry }) => sum + triangles(geometry), 0),
+    );
     for (const material of weapon.materials) {
       expect(material.transparent).toBe(true);
     }
+    weapon.dispose();
+  });
+
+  it.each(WIELDERS)("draws %s's weapon in two draw calls, its body and its glow", (who) => {
+    const weapon = createWeapon(WEAPON_DESIGNS[who], HOLDS[who].length);
+
+    // As three counts them: a call for each slot of each mesh it draws. It was one a part.
+    expect(drawCallsOf(weapon.group)).toBe(2);
     weapon.dispose();
   });
 
@@ -187,6 +208,18 @@ describe('createWeapon, from a model', () => {
     expect(materialGone).not.toHaveBeenCalled();
   });
 });
+
+/** Draw calls `object` takes, as three counts them: a call a slot of each mesh it draws. */
+function drawCallsOf(object: THREE.Object3D): number {
+  let calls = 0;
+  object.traverseVisible((child) => {
+    if (child instanceof THREE.Mesh) {
+      calls += Array.isArray(child.material) ? child.geometry.groups.length : 1;
+    }
+  });
+
+  return calls;
+}
 
 /** How many edges of `geometry` are not shared by exactly two triangles, by where they are. */
 function openEdges(geometry: THREE.BufferGeometry): number {

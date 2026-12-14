@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { disposeShape, loadPropShape, type PropShape } from '@/modules/game/engine/props';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { Vec3 } from '@/modules/game/lib/level';
@@ -17,8 +18,16 @@ import { handPlaces } from '@/modules/game/lib/weaponModel';
 export interface WeaponView {
   /** Its held end at the origin, its barrel along +z. Put it where the hold has it. */
   group: THREE.Group;
-  /** Its solid parts: closed meshes, for shadows and for the laser to cut. */
+  /**
+   * Its solid parts: closed meshes, for the laser to cut. A drawn weapon's are hidden: it is drawn
+   * as `drawn`.
+   */
   meshes: THREE.Mesh[];
+  /**
+   * What of it is drawn, and casts its shadow: a drawn weapon's parts as one mesh, a slot a
+   * material (two draw calls, where a mesh a part was eight a rifle); a model's meshes.
+   */
+  drawn: THREE.Mesh[];
   /** What it is drawn with, made to fade (`transparent`) like the body that carries it. */
   materials: THREE.Material[];
   /**
@@ -100,27 +109,44 @@ interface DrawnParts {
   hands: HandHolds;
 }
 
-/** A drawn weapon of `parts`: a mesh a part, all in one group. */
+/**
+ * A drawn weapon of `parts`, drawn as one mesh: its body's parts in its first slot and its
+ * accent's in the second, two draw calls however many parts it has. The laser cuts the parts
+ * one at a time, hidden, as before: the slicer cannot close a cut through shells that overlap
+ * (the barrel inside the handguard, the grip in the receiver), and a cut that does not close
+ * leaves a hole in its face.
+ */
 function drawnWeapon({ solid, glowing, materials, hands }: DrawnParts): WeaponView {
   const { body, accent } = materials;
   const group = new THREE.Group();
-  const meshes = solid.map((geometry) => new THREE.Mesh(geometry, body));
-  const lights = glowing.map((geometry) => new THREE.Mesh(geometry, accent));
-  for (const mesh of [...meshes, ...lights]) {
-    mesh.castShadow = true;
+  const meshes = [
+    ...solid.map((geometry) => new THREE.Mesh(geometry, body)),
+    ...glowing.map((geometry) => new THREE.Mesh(geometry, accent)),
+  ];
+  for (const mesh of meshes) {
+    mesh.visible = false;
     group.add(mesh);
   }
+  const slots = [solid, glowing].map((parts) => mergeGeometries(parts));
+  const geometry = mergeGeometries(slots, true);
+  for (const slot of slots) {
+    slot.dispose();
+  }
+  const drawn = new THREE.Mesh(geometry, [body, accent]);
+  drawn.castShadow = true;
+  group.add(drawn);
 
   return {
     group,
-    meshes: [...meshes, ...lights],
+    meshes,
+    drawn: [drawn],
     materials: [body, accent],
     surfaces: new Map(),
     ...hands,
 
     dispose() {
-      for (const geometry of [...solid, ...glowing]) {
-        geometry.dispose();
+      for (const part of [...solid, ...glowing, geometry]) {
+        part.dispose();
       }
       body.dispose();
       accent.dispose();
@@ -276,6 +302,7 @@ function modelWeapon(design: WeaponDesign, length: number, shape: PropShape): We
   return {
     group,
     meshes,
+    drawn: meshes,
     materials,
     surfaces,
     ...handPlaces(positions, { grip: design.grip, support: design.support, scale }),

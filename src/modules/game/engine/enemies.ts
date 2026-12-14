@@ -350,7 +350,7 @@ export function createEnemyView(
           material instanceof THREE.MeshStandardMaterial,
       ),
       glowing: armament.materials.filter((material) => !solid(material)),
-      casters: armament.meshes,
+      casters: armament.drawn,
       parts: armament.meshes.map((mesh) => ({
         mesh,
         surfaces: [

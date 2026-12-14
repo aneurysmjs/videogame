@@ -445,9 +445,12 @@ export interface ArmamentSyncParams {
 
 /** A character's weapon, and its arms on it. */
 export interface Armament {
-  /** What the weapon is drawn with, to fade with its holder, and what of it casts a shadow. */
+  /** What the weapon is drawn with, to fade with its holder. */
   materials: THREE.Material[];
+  /** Its parts, for the laser to cut (`WeaponView.meshes`). */
   meshes: THREE.Mesh[];
+  /** What of it is drawn, and casts a shadow (`WeaponView.drawn`). */
+  drawn: THREE.Mesh[];
   /** What a cut piece of each mesh keeps as its surface, where the weapon has one (a model's). */
   surfaces: Map<THREE.Mesh, THREE.Material>;
   /**
@@ -551,6 +554,7 @@ export function createArmament({
   return {
     materials: weapon.materials,
     meshes: weapon.meshes,
+    drawn: weapon.drawn,
     surfaces: weapon.surfaces,
 
     sync({ stance, target, alive, frameTime }) {

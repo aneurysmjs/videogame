@@ -358,8 +358,9 @@ src/modules/game/
                    #   capsule stand-in, weapon in hand (wield: another one); fitModel sizes and
                    #   places a loaded model; createAnimator plays its clips (on the player, or
                    #   on each enemy's cloneBody)
-    weapon.ts      # createWeapon: a weapon drawn from boxes and a barrel (a WeaponDesign), or
-                   #   from its model (a PropShape); createWeaponShapes: the weapons' models a
+    weapon.ts      # createWeapon: a weapon drawn from boxes and a barrel (a WeaponDesign) as
+                   #   one mesh, its parts hidden for the laser, or from its model (a
+                   #   PropShape); createWeaponShapes: the weapons' models a
                    #   view draws, each loaded once; createMuzzleFlash
     hold.ts        # createArmament: a character's weapon and its arms on it (findArms, the bones
                    #   bent each frame after the clips), its muzzle and its three points drawn;
@@ -1110,11 +1111,11 @@ plugin for the dev server only (see Editor).
     cut (`cutsAStep`). Joining a piece's parts costs about 0.3 ms a cut of a soldier with its
     rifle. **The frame is not in the plan's budget yet** (under 150 calls with 40 pieces): in
     a browser, twelve soldiers swept at the chest left 40 pieces in 106 calls (398 on main, in
-    154 meshes), and twelve soldiers alone take 150: ten draws each, its body, its mood light
-    and its drawn rifle, seven meshes and a sight. Shadows are not what costs: the soldiers
-    cast none, and the rest's took 18 calls of 168. With them off, 44 pieces left the frame at
-    240 (245 with 40 before). A rifle drawn as one mesh would save six draws a soldier. Nothing
-    has been timed on a phone (which phone is open decision 5 of the plan), and
+    154 meshes), and twelve soldiers alone took 150: ten draws each, its body, its mood light
+    and its drawn rifle, seven meshes and a sight. Shadows were not what cost: the soldiers cast
+    none, and turning them off saved 18 of 168. With the rifle drawn as one mesh (see Weapons) a
+    soldier is four draws, twelve take 72, and 40 pieces leave the frame at 168: 102 the pieces,
+    66 the rest. Nothing has been timed on a phone (which phone is open decision 5 of the plan), and
     `webglcontextlost` is not handled.
 - **Player health** (`lib/vitals.ts`): bolts (`stepFlight` with the player as the only target)
   take the `damage` of the weapon that fired them; health comes back after `regenDelay` without a hit. At 0 the player is
@@ -1454,7 +1455,12 @@ plugin for the dev server only (see Editor).
     long. A look with `"form": "tube"` (`WEAPON_FORMS`; a rifle without one) is drawn as a
     launcher instead (`tubeWeapon`): a low-poly tube from behind the shoulder to the muzzle,
     flared behind, a grip under it, a sight on its left side with a glowing lens, the left hand
-    under the tube. `createMuzzleFlash` is a flash at the muzzle for `WEAPON.flash` seconds on
+    under the tube. **It is drawn as one mesh** (`WeaponView.drawn`, `Armament.drawn`): its
+    body's parts in one slot, its glow's in another, two draw calls where a mesh a part was
+    eight. The laser still cuts the parts one at a time, hidden (`WeaponView.meshes`): merged,
+    they overlap (the barrel inside the handguard), and the slicer cannot close a cut through
+    shells that overlap (59 open pieces in 602 cuts of a box inside a box). An enemy's shadow
+    follows `drawn`. `createMuzzleFlash` is a flash at the muzzle for `WEAPON.flash` seconds on
     each shot
     (`CharacterView.fire()`, `EnemyView.fire(id)` from the step): unlit and additive, never a
     light, which would recompile every material.
