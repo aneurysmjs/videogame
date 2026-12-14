@@ -32,10 +32,11 @@ export interface DeleteAccountParams {
 /**
  * Deletes the account of the player `uid`, and everything the API keeps for it
  * (`DELETE /v1/users/accounts/me`), sent with their token alone (`idTokenOf`). Nothing is sent once
- * someone else is signed in: `/me` would be theirs. One already gone (the API's own 404, with its
- * `{ "error": "…" }`: an earlier try got this far, and then Firebase failed, or its answer was
- * lost) counts as deleted. A 404 without it is not the API's: a proxy's, or a path it does not have
- * (a wrong `VITE_API_URL`), which never reached it, and is thrown like any other failure.
+ * someone else is signed in: `/me` would be theirs. One already gone (the API's own 404, its
+ * `{ "error": "…" }` and nothing else: an earlier try got this far, and then Firebase failed, or
+ * its answer was lost) counts as deleted. Any other 404 is not the API's: a proxy's, or a path it
+ * does not have (a wrong `VITE_API_URL`), which never reached it, and is thrown like any other
+ * failure.
  */
 export async function deleteAccount({ uid }: DeleteAccountParams): Promise<void> {
   const token = await tokenToDeleteWith(uid);
@@ -96,9 +97,19 @@ export function deletedNothing(error: unknown): boolean {
   return error instanceof Error && error.name === NOT_SENT;
 }
 
-/** The API's own answer to a failure, `{ "error": "…" }`, not a gateway's. */
+/**
+ * The API's own answer to a failure: its `ErrorResponse`, `{ "error": "…" }` and nothing else. A
+ * framework's or a gateway's may have an `error` too, beside other keys (Fastify's 404 has a
+ * `message` and a `statusCode`, Spring's a `status` and a `path`), and is not the API's. A body
+ * cannot prove where it came from: one that is exactly the API's, from a server that also lets this
+ * site read its answers (CORS), would pass.
+ */
 function saidByTheApi(body: unknown): boolean {
   return (
-    typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string'
+    typeof body === 'object' &&
+    body !== null &&
+    Object.keys(body).length === 1 &&
+    'error' in body &&
+    typeof body.error === 'string'
   );
 }

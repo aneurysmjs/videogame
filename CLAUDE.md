@@ -209,8 +209,8 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
   `useDeleteAccount`), in the one order that leaves nothing behind: Google asks who this is in a
   popup opened from the click (`reauthenticate`: Firebase deletes a user only after a recent
   sign-in, and nothing is deleted before it says yes); then `DELETE /v1/users/accounts/me` (the
-  API's own 404, with its `{ "error": … }`, counts as done: a 404 without it, a proxy's or a wrong
-  `VITE_API_URL`'s, never reached it); then Firebase deletes the user, which signs them out. If Firebase fails, they
+  API's own 404, its `{ "error": … }` and nothing else, counts as done: any other, a proxy's or
+  a wrong `VITE_API_URL`'s, never reached it); then Firebase deletes the user, which signs them out. If Firebase fails, they
   are signed out anyway and told to sign in and delete again. Before the DELETE the account's sync
   is held (`holdAccountSync`, in `AuthProvider`: `useAccount` is then disabled, its account still
   shown, and `useAdminStatus` no longer pending on one never read), and a sync already on its way

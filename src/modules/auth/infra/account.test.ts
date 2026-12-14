@@ -132,6 +132,32 @@ describe('deleteAccount', () => {
     }
   });
 
+  it('throws a 404 with an `error` beside other keys, a framework’s, not the API’s', async () => {
+    // What a server other than the API answers a path it does not have: Fastify, then Spring.
+    const notTheApis = [
+      {
+        message: 'Route DELETE:/v1/users/accounts/me not found',
+        error: 'Not Found',
+        statusCode: 404,
+      },
+      {
+        timestamp: '2026-12-14T16:00:00Z',
+        status: 404,
+        error: 'Not Found',
+        path: '/v1/users/accounts/me',
+      },
+    ];
+
+    for (const body of notTheApis) {
+      api.DELETE.mockResolvedValueOnce(answers(404, body));
+
+      const error = await deleteAccount({ uid: 'u1' }).catch((thrown: unknown) => thrown);
+
+      expect(error).toMatchObject({ name: 'ApiError', status: 404 });
+      expect(deletedNothing(error)).toBe(true);
+    }
+  });
+
   it('throws any other failure, with its status', async () => {
     api.DELETE.mockResolvedValue(answers(500, { error: 'internal server error' }));
 
@@ -155,5 +181,18 @@ describe('deletedNothing', () => {
     expect(deletedNothing(new TypeError('Failed to fetch'))).toBe(false);
     expect(deletedNothing(apiError(502, undefined))).toBe(false);
     expect(deletedNothing(apiError(504, '<html>Gateway Timeout</html>'))).toBe(false);
+  });
+
+  it('is not sure of a gateway’s 5xx with an `error` beside other keys', () => {
+    // Spring Cloud Gateway's, when the API took too long: it may have deleted it meanwhile.
+    const timedOut = {
+      timestamp: '2026-12-14T16:00:00Z',
+      path: '/v1/users/accounts/me',
+      status: 504,
+      error: 'Gateway Timeout',
+      requestId: '5e1c2a7b-1',
+    };
+
+    expect(deletedNothing(apiError(504, timedOut))).toBe(false);
   });
 });
