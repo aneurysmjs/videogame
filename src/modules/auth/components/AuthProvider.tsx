@@ -10,16 +10,33 @@ import {
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { createStableContext } from '@/lib/createStableContext';
-import { type AuthState, isAdmin, parseAdminEmails, signInErrorMessage } from '../lib/user';
+import { type AuthState, signInErrorMessage } from '../lib/user';
 
 type AuthApi = typeof import('../infra/auth');
 
 interface AuthContextVal {
   state: AuthState;
-  /** The signed-in player may use the editor (see `isAdmin`). */
-  isAdmin: boolean;
   signIn: () => Promise<void>;
-  signOut: () => Promise<void>;
+  /** Signs the player out. Whether they are now: false when Firebase failed, said in a toast. */
+  signOut: () => Promise<boolean>;
+  /**
+   * Google asks the signed-in player who they are once more, in a popup: Firebase deletes a user
+   * only after a recent sign-in. Call it straight from a click. Rejects with Firebase's error.
+   */
+  reauthenticate: () => Promise<void>;
+  /**
+   * Deletes the Firebase user of `uid`, which signs them out, while they are the one signed in.
+   * Rejects with Firebase's error: `auth/user-mismatch` when someone else is by now.
+   */
+  deleteUser: (uid: string) => Promise<void>;
+  /**
+   * The signed-in player's account is not synced (`useAccount`): `useDeleteAccount` holds it while
+   * it deletes the account, and after, for as long as that player stays signed in, so no sync
+   * makes the account again. The next sign-in, even the same player's, syncs as any other.
+   */
+  accountSyncHeld: boolean;
+  /** Holds the sync of the account of `uid` (the signed-in player), or releases it (`null`). */
+  holdAccountSync: (uid: string | null) => void;
 }
 
 const AuthContext = createStableContext<AuthContextVal | null>('auth', null);
@@ -32,6 +49,7 @@ const AuthContext = createStableContext<AuthContextVal | null>('auth', null);
 export function AuthProvider({ children }: PropsWithChildren) {
   const { t } = useTranslation();
   const [state, setState] = useState<AuthState>({ status: 'loading' });
+  const [syncHeldFor, setSyncHeldFor] = useState<string | null>(null);
   const api = useRef<AuthApi | null>(null);
 
   useEffect(() => {
@@ -44,9 +62,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
           return;
         }
         api.current = loaded;
-        unsubscribe = loaded.watchUser((user) =>
-          setState(user ? { status: 'signed-in', user } : { status: 'signed-out' }),
-        );
+        unsubscribe = loaded.watchUser((user) => {
+          setState(user ? { status: 'signed-in', user } : { status: 'signed-out' });
+          // In the same render as the new session: a hold lasts while its player stays signed in.
+          setSyncHeldFor((held) => (user && user.uid === held ? held : null));
+        });
       })
       .catch((error: unknown) => {
         // Not configured (no .env.local) or failed to load: nobody can sign in.
@@ -79,25 +99,46 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const signOut = useCallback(async () => {
     try {
       await api.current?.signOut();
+      return true;
     } catch {
       toast.error(t('auth.sign_out_failed'));
+      return false;
     }
   }, [t]);
+
+  // From a click too, and only for a signed-in player, so Firebase is loaded by then.
+  const reauthenticate = useCallback(async () => {
+    await loaded(api.current).reauthenticate();
+  }, []);
+
+  const deleteUser = useCallback(async (uid: string) => {
+    await loaded(api.current).deleteSignedInUser(uid);
+  }, []);
+
+  const accountSyncHeld = state.status === 'signed-in' && state.user.uid === syncHeldFor;
 
   const value = useMemo(
     () => ({
       state,
-      isAdmin: isAdmin(
-        state.status === 'signed-in' ? state.user : null,
-        parseAdminEmails(import.meta.env.VITE_ADMIN_EMAIL),
-      ),
       signIn,
       signOut,
+      reauthenticate,
+      deleteUser,
+      accountSyncHeld,
+      holdAccountSync: setSyncHeldFor,
     }),
-    [state, signIn, signOut],
+    [state, signIn, signOut, reauthenticate, deleteUser, accountSyncHeld],
   );
 
   return <AuthContext value={value}>{children}</AuthContext>;
+}
+
+function loaded(api: AuthApi | null): AuthApi {
+  if (!api) {
+    throw new Error('Firebase is not loaded: nobody is signed in.');
+  }
+
+  return api;
 }
 
 export function useAuth() {

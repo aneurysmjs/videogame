@@ -42,7 +42,13 @@ export interface paths {
          */
         put: operations["syncMyAccount"];
         post?: never;
-        delete?: never;
+        /**
+         * `DELETE /accounts/me` — delete the signed-in person's account, and with it everything it owns:
+         *     their user. Their Firebase user is not the API's to delete: the web app deletes it next. No
+         *     record is kept, so `PUT /accounts/me` with any token from before the delete (good for up to an
+         *     hour) makes a new, empty account.
+         */
+        delete: operations["deleteMyAccount"];
         options?: never;
         head?: never;
         patch?: never;
@@ -81,6 +87,7 @@ export interface components {
          *       "id": "6f1c1a2e-6d1f-4a4e-9a4a-2f0c5b7d8e91",
          *       "last_login_at": "2026-10-27T11:58:00+00:00",
          *       "photo_url": "https://lh3.googleusercontent.com/a/ACg8ocJ",
+         *       "role": "player",
          *       "updated_at": "2026-10-27T12:00:00+00:00"
          *     }
          */
@@ -109,12 +116,20 @@ export interface components {
             last_login_at?: string | null;
             /** @description An `https` URL, from a Google profile. */
             photo_url?: string | null;
+            role: components["schemas"]["AccountRole"];
             /**
              * Format: date-time
              * @description RFC 3339; moves only when a sign-in brings a changed email, name or photo.
              */
             updated_at: string;
         };
+        /**
+         * @description What the account may do. Every account is a `player`. An `admin` may also use the game's editor
+         *     and the workbench: an account whose holder's verified address is on the server's
+         *     `ADMIN_EMAILS`. An address taken off it is a `player` again at once.
+         * @enum {string}
+         */
+        AccountRole: "player" | "admin";
         /**
          * @description `POST /` request body.
          * @example {
@@ -512,6 +527,60 @@ export interface operations {
             };
             /** @description The token names a Firebase user with no email address */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The account store failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description This server cannot check sign-ins: no Firebase project is configured, or Google's keys cannot be fetched */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteMyAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account is gone, and everything it owned with it */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No ID token, or one that is malformed, forged, expired or for another project */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The person has no account: never made, or already deleted */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1,12 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { isApiError } from '@/lib/apiClient';
-import { syncAccount } from '@/modules/auth/infra/account';
+import { apiError, isApiError } from '@/lib/apiClient';
+import { deleteAccount, deletedNothing, syncAccount } from '@/modules/auth/infra/account';
 import type { Account } from '@/modules/auth/infra/users.types';
 
-// The API stands in: the test says what `PUT /v1/users/accounts/me` answers.
-const api = vi.hoisted(() => ({ PUT: vi.fn<(...args: unknown[]) => Promise<unknown>>() }));
+// The API stands in: the test says what `PUT` and `DELETE /v1/users/accounts/me` answer.
+const api = vi.hoisted(() => ({
+  PUT: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  DELETE: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+}));
 
-vi.mock('@/modules/auth/infra/users.api', () => ({ usersApi: { PUT: api.PUT } }));
+vi.mock('@/modules/auth/infra/users.api', () => ({
+  usersApi: { PUT: api.PUT, DELETE: api.DELETE },
+}));
+
+// Firebase stands in too: the test says who is signed in, and what their token is.
+interface SignedIn {
+  uid: string;
+  getIdToken: () => Promise<string>;
+}
+
+const firebase = vi.hoisted(() => ({ currentUser: null as SignedIn | null }));
+
+vi.mock('@/lib/firebase', () => ({
+  getFirebaseAuth: () => ({ currentUser: firebase.currentUser }),
+}));
+
+/** The player `uid`, signed in, whose token is `token-of-<uid>`. */
+function signedIn(uid: string): SignedIn {
+  return { uid, getIdToken: vi.fn<() => Promise<string>>(async () => `token-of-${uid}`) };
+}
 
 function accountOf(uid: string): Account {
   return {
@@ -18,6 +40,7 @@ function accountOf(uid: string): Account {
     last_login_at: '2026-12-13T10:00:00Z',
     created_at: '2026-12-13T10:00:00Z',
     updated_at: '2026-12-13T10:00:00Z',
+    role: 'player',
   };
 }
 
@@ -29,6 +52,8 @@ function answers(status: number, body: unknown) {
 
 beforeEach(() => {
   api.PUT.mockReset();
+  api.DELETE.mockReset();
+  firebase.currentUser = signedIn('u1');
 });
 
 describe('syncAccount', () => {
@@ -53,5 +78,121 @@ describe('syncAccount', () => {
 
     expect(isApiError(thrown)).toBe(true);
     expect(thrown).toMatchObject({ status: 401, message: 'invalid Firebase ID token' });
+  });
+});
+
+describe('deleteAccount', () => {
+  it('deletes the account of the player who asked, with their token', async () => {
+    api.DELETE.mockResolvedValue(answers(204, undefined));
+
+    await expect(deleteAccount({ uid: 'u1' })).resolves.toBeUndefined();
+    expect(api.DELETE).toHaveBeenCalledWith('/v1/users/accounts/me', {
+      headers: { Authorization: 'Bearer token-of-u1' },
+    });
+  });
+
+  it('sends nothing once someone else is signed in, whose account `/me` would be', async () => {
+    firebase.currentUser = signedIn('u2');
+
+    const rejected = deleteAccount({ uid: 'u1' });
+
+    await expect(rejected).rejects.toThrow(/not the one signed in now/);
+    expect(deletedNothing(await rejected.catch((error: unknown) => error))).toBe(true);
+    expect(api.DELETE).not.toHaveBeenCalled();
+    expect(firebase.currentUser.getIdToken).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing with nobody signed in, nor when Firebase gives no token', async () => {
+    firebase.currentUser = null;
+    const nobody = await deleteAccount({ uid: 'u1' }).catch((error: unknown) => error);
+
+    firebase.currentUser = signedIn('u1');
+    vi.mocked(firebase.currentUser.getIdToken).mockRejectedValue(new Error('network'));
+    const noToken = await deleteAccount({ uid: 'u1' }).catch((error: unknown) => error);
+
+    expect([deletedNothing(nobody), deletedNothing(noToken)]).toEqual([true, true]);
+    expect(api.DELETE).not.toHaveBeenCalled();
+  });
+
+  it('counts an account already gone as deleted', async () => {
+    api.DELETE.mockResolvedValue(answers(404, { error: 'this sign-in has no account yet' }));
+
+    await expect(deleteAccount({ uid: 'u1' })).resolves.toBeUndefined();
+  });
+
+  it('throws a 404 the API did not give, which deleted nothing', async () => {
+    // A proxy's, or a path the API does not have (a wrong `VITE_API_URL`): it never got there.
+    for (const body of ['', '<html>Not Found</html>']) {
+      api.DELETE.mockResolvedValueOnce(answers(404, body));
+
+      const error = await deleteAccount({ uid: 'u1' }).catch((thrown: unknown) => thrown);
+
+      expect(error).toMatchObject({ name: 'ApiError', status: 404 });
+      expect(deletedNothing(error)).toBe(true);
+    }
+  });
+
+  it('throws a 404 with an `error` beside other keys, a framework’s, not the API’s', async () => {
+    // What a server other than the API answers a path it does not have: Fastify, then Spring.
+    const notTheApis = [
+      {
+        message: 'Route DELETE:/v1/users/accounts/me not found',
+        error: 'Not Found',
+        statusCode: 404,
+      },
+      {
+        timestamp: '2026-12-14T16:00:00Z',
+        status: 404,
+        error: 'Not Found',
+        path: '/v1/users/accounts/me',
+      },
+    ];
+
+    for (const body of notTheApis) {
+      api.DELETE.mockResolvedValueOnce(answers(404, body));
+
+      const error = await deleteAccount({ uid: 'u1' }).catch((thrown: unknown) => thrown);
+
+      expect(error).toMatchObject({ name: 'ApiError', status: 404 });
+      expect(deletedNothing(error)).toBe(true);
+    }
+  });
+
+  it('throws any other failure, with its status', async () => {
+    api.DELETE.mockResolvedValue(answers(500, { error: 'internal server error' }));
+
+    await expect(deleteAccount({ uid: 'u1' })).rejects.toMatchObject({ status: 500 });
+  });
+});
+
+describe('deletedNothing', () => {
+  it('is sure of a refusal the API itself gave', () => {
+    expect(deletedNothing(apiError(403, { error: 'not yours' }))).toBe(true);
+    expect(deletedNothing(apiError(500, { error: 'internal server error' }))).toBe(true);
+    expect(deletedNothing(apiError(413, '<html>Too large</html>'))).toBe(true);
+  });
+
+  it('is sure of a 4xx from in front of the API, given before the request was passed on', () => {
+    expect(deletedNothing(apiError(404, ''))).toBe(true);
+    expect(deletedNothing(apiError(429, '<html>Too Many Requests</html>'))).toBe(true);
+  });
+
+  it('is not sure when no answer came back, or a gateway’s, after which it may have been', () => {
+    expect(deletedNothing(new TypeError('Failed to fetch'))).toBe(false);
+    expect(deletedNothing(apiError(502, undefined))).toBe(false);
+    expect(deletedNothing(apiError(504, '<html>Gateway Timeout</html>'))).toBe(false);
+  });
+
+  it('is not sure of a gateway’s 5xx with an `error` beside other keys', () => {
+    // Spring Cloud Gateway's, when the API took too long: it may have deleted it meanwhile.
+    const timedOut = {
+      timestamp: '2026-12-14T16:00:00Z',
+      path: '/v1/users/accounts/me',
+      status: 504,
+      error: 'Gateway Timeout',
+      requestId: '5e1c2a7b-1',
+    };
+
+    expect(deletedNothing(apiError(504, timedOut))).toBe(false);
   });
 });

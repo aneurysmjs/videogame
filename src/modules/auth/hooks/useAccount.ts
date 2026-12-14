@@ -53,9 +53,17 @@ export function accountQueryOptions(uid: string | null) {
  * that acts for an account answers 403 until the account is made. Not for `isSuccess`: a re-sync
  * that failed (the API out for a moment, an hour on) turns it false and leaves `data` as it was,
  * the account the API keeps.
+ *
+ * Nothing is synced while the sync is held (`accountSyncHeld`, while `useDeleteAccount` deletes the
+ * account): a sync after the API's delete would make the account again. The account read before
+ * stays, so nothing that shows it changes while the deletion runs; one never read stays unread,
+ * and pending, until the hold ends (`useAdminStatus` does not wait for it).
  */
 export function useAccount(): UseQueryResult<Account> {
-  const { state } = useAuth();
+  const { state, accountSyncHeld } = useAuth();
 
-  return useQuery(accountQueryOptions(state.status === 'signed-in' ? state.user.uid : null));
+  return useQuery({
+    ...accountQueryOptions(state.status === 'signed-in' ? state.user.uid : null),
+    enabled: !accountSyncHeld,
+  });
 }

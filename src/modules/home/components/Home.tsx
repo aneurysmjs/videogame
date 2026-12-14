@@ -1,5 +1,6 @@
 import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/modules/auth/components/AuthProvider';
+import { useAdminStatus } from '@/modules/auth/hooks/useAdminStatus';
 import { GameView } from '@/modules/game/components/GameView';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
 import type { Tuning } from '@/modules/game/lib/tuning';
@@ -15,7 +16,8 @@ interface HomeProps {
  * the editor and their saved settings; other players always start from the defaults.
  */
 export function Home({ savedTuning }: HomeProps) {
-  const { state, isAdmin } = useAuth();
+  const { state } = useAuth();
+  const { isAdmin } = useAdminStatus();
 
   // Firebase is still finding out who this is: no landing page flashing past a signed-in player.
   if (state.status === 'loading') {
@@ -29,8 +31,11 @@ export function Home({ savedTuning }: HomeProps) {
   if (state.status === 'signed-in') {
     return (
       <GameView
-        // A different player gets a new game, not the last one's.
-        key={state.user.uid}
+        // A different player gets a new game, not the last one's. So does an admin whose role
+        // arrives after the game started (the account's sync is still on its way when it mounts):
+        // the game takes its settings and its editor when it starts. A player's game is never held
+        // for the account, and never starts again for it.
+        key={`${state.user.uid}:${isAdmin ? 'admin' : 'player'}`}
         savedTuning={isAdmin ? savedTuning : DEFAULT_TUNING}
         canEdit={isAdmin}
       />

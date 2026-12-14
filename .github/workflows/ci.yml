@@ -23,9 +23,10 @@ jobs:
       - uses: actions/checkout@v4
       # The pnpm version is the one in package.json's `packageManager`.
       - uses: pnpm/action-setup@v4
+      # The Node version is the one in .nvmrc.
       - uses: actions/setup-node@v4
         with:
-          node-version: 26
+          node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
