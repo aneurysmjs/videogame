@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -18,6 +19,9 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const SCRIPT = fileURLToPath(new URL('generate-api-types.mts', import.meta.url));
+
+/** This repo's root. */
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 let scratch: string;
 
@@ -67,11 +71,20 @@ interface CheckParams {
   temp: string;
   /** `npm_execpath`: where the package manager running it is, as pnpm and npm set it. */
   execpath?: string;
+  /** The folder it is run in; this test's when not given. */
+  cwd?: string;
 }
 
 /** `--check`, with no pnpm on the PATH. */
-function check({ script = SCRIPT, specs, temp, execpath }: CheckParams): SpawnSyncReturns<string> {
+function check({
+  script = SCRIPT,
+  specs,
+  temp,
+  execpath,
+  cwd,
+}: CheckParams): SpawnSyncReturns<string> {
   return spawnSync(process.execPath, [script, '--check'], {
+    cwd,
     encoding: 'utf8',
     env: {
       PATH: folder('bin'),
@@ -169,4 +182,38 @@ describe('generate-api-types --check', () => {
       expect(run.stderr).not.toContain('No spec');
     },
   );
+
+  // Through pnpm it is run in the repo's root, so only plain node run elsewhere tells the two apart.
+  it('reads a relative VIDEOGAME_API_SPECS from the folder it is run in, not the repo’s root', () => {
+    specsIn('elsewhere/specs');
+
+    const run = check({
+      script: copyOfScript(),
+      specs: 'specs',
+      temp: folder('tmp'),
+      cwd: folder('elsewhere'),
+    });
+
+    expect(run.stderr).not.toContain('No API specs');
+    expect(run.stdout).toContain('never generated from ../elsewhere/specs/users.json');
+  });
+});
+
+describe('the committed types', () => {
+  // Git for Windows checks text out with CRLF by default (core.autocrlf), and the generator writes
+  // LF: compared byte for byte, the check said every module differed. oxfmt fails on CRLF too.
+  it('check out with LF, as the generator writes them, even where git would write CRLF', () => {
+    const files = ['src/modules/auth/infra/users.generated.ts', 'scripts/generate-api-types.mts'];
+    const out = folder('checkout');
+    const run = spawnSync(
+      'git',
+      ['-c', 'core.autocrlf=true', 'checkout-index', `--prefix=${out}/`, '--', ...files],
+      { cwd: ROOT, encoding: 'utf8' },
+    );
+
+    expect(run.stderr).toBe('');
+    for (const file of files) {
+      expect(readFileSync(join(out, file), 'utf8')).not.toContain('\r');
+    }
+  });
 });

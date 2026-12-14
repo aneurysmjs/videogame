@@ -246,7 +246,8 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   the script, run through `pnpm dlx`, started as the pnpm running the script, `npm_execpath`, with
   no shell: Windows' `pnpm.cmd` cannot be started by name, so run with plain `node` there it
   needs a standalone `pnpm.exe`, and without one says to run it through pnpm). It reads
-  `../videogame-api/openapi`, or `VIDEOGAME_API_SPECS` (blank is unset). `MODULES` says which UI
+  `../videogame-api/openapi`, or `VIDEOGAME_API_SPECS` (a relative one from where it is run: the
+  root, through pnpm; blank is unset). `MODULES` says which UI
   module takes which API module: `users` → `auth` so far. The generated files are committed, never edited, and skipped by oxlint and oxfmt.
   `pnpm check` generates them again into a temp folder and fails on any difference (a file that
   is missing included), so a spec that changed without `pnpm api:types` stops the push.
@@ -272,9 +273,10 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   token. A sign-out marks that player's account stale, not refetched, so signing back in at once
   shows it and syncs it (it would otherwise stay fresh, and cached for minutes). Every other
   route that acts for a player answers 403 until the account exists: read it with `useAccount()`
-  and wait for `isSuccess`. A 4xx is not tried again, but a 401 is, as a 5xx
-  or a network failure is (twice: `SYNC_RETRIES`): it is what a token Firebase could not renew for
-  a moment gets, and each try asks for the token again. An answer about another uid (signed out
+  and wait for `isSuccess`. A 4xx is not tried again, but a 401, a 408 and a 429 are, as a 5xx
+  or a network failure is (twice: `SYNC_RETRIES`): a 401 is what a token Firebase could not renew
+  for a moment gets, and each try asks for the token again; a 408 and a 429 say to try later
+  (from whatever stands in front of the API: it sends neither). An answer about another uid (signed out
   and someone else in on the way) is refused. A failed sync is logged and the game plays on, as a
   player's: the account is what says who is an admin.
 - **Running both here**: the API on port 4001, with `CORS_ALLOWED_ORIGINS` holding
@@ -2254,6 +2256,10 @@ interface methods too; not `src/components/ui/` (generated). Not enforced by a l
   rules. No exception: what could be done in Blender's Python (the wall) is done in Node.
 - Generated files (`src/routeTree.gen.ts`) are excluded from oxlint and oxfmt via `ignorePatterns`
   in `.oxlintrc.json` / `.oxfmtrc.json`.
+- **Line endings are LF on every machine** (`.gitattributes`: `* text=auto eol=lf`), whatever
+  git's `core.autocrlf` says (Git for Windows sets it to true): oxfmt and the API types' check
+  compare bytes, and a checkout with CRLF failed both. `scripts/generate-api-types.test.mts`
+  checks out with `core.autocrlf=true` and finds none.
 
 ## Graphify
 
