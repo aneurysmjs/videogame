@@ -1,0 +1,3 @@
+# Every text file is checked out with LF, whatever core.autocrlf says (Git for Windows sets it to
+# true): oxfmt and the API types' check (pnpm check) compare bytes, and fail on CRLF.
+* text=auto eol=lf
