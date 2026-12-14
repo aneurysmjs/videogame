@@ -1,13 +1,25 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { apiError } from '@/lib/apiClient';
 import { AuthProvider } from '@/modules/auth/components/AuthProvider';
 import type { SyncAccountParams } from '@/modules/auth/infra/account';
 import type { Account, AccountRole } from '@/modules/auth/infra/users.types';
 import type { AuthUser } from '@/modules/auth/lib/user';
 import type { GameView } from '@/modules/game/components/GameView';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
+import {
+  loadDraftMark,
+  loadTuning,
+  saveTuning,
+  TUNING_STORAGE_KEY,
+} from '@/modules/game/infra/tuning.storage';
+import type {
+  GetTuningDraftParams,
+  SendTuningDraftParams,
+} from '@/modules/game/infra/tuningDraftRepository';
 import type { Tuning } from '@/modules/game/lib/tuning';
+import type { AccountDraft } from '@/modules/game/lib/tuningDraft';
 import { Home } from '@/modules/home/components/Home';
 
 // Firebase stands in: the test plays the session.
@@ -32,10 +44,17 @@ const api = vi.hoisted(() => ({
     reason?: 'unset' | 'invalid';
   },
   syncAccount: vi.fn<(params: SyncAccountParams) => Promise<Account>>(),
+  getTuningDraft: vi.fn<(params: GetTuningDraftParams) => Promise<AccountDraft>>(),
+  sendTuningDraft: vi.fn<(params: SendTuningDraftParams) => Promise<AccountDraft>>(),
 }));
 
 vi.mock('@/lib/apiConfig', () => ({ API_CONFIG: api.config }));
 vi.mock('@/modules/auth/infra/account', () => ({ syncAccount: api.syncAccount }));
+vi.mock('@/modules/game/infra/tuningDraftRepository', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/modules/game/infra/tuningDraftRepository')>()),
+  getTuningDraft: api.getTuningDraft,
+  sendTuningDraft: api.sendTuningDraft,
+}));
 
 // The game itself (three.js) stays out: what matters is whether it is shown, and how, and how many
 // times a game was started (`mounts`).
@@ -57,7 +76,14 @@ vi.mock('@/modules/game/components/GameView', async () => {
   };
 });
 
+/** The draft this browser holds: an admin's game starts from it. */
 const saved: Tuning = { ...DEFAULT_TUNING, drones: { ...DEFAULT_TUNING.drones, count: 9 } };
+
+/** The admin's account's copy, with `count` drones. */
+const onTheAccount = (count: number): AccountDraft => ({
+  tuning: { ...DEFAULT_TUNING, drones: { ...DEFAULT_TUNING.drones, count } },
+  updatedAt: '2026-12-17T12:00:00+00:00',
+});
 
 const player = (email: string): AuthUser => ({
   uid: email,
@@ -84,13 +110,17 @@ beforeEach(() => {
   games.mounts = 0;
   Object.assign(api.config, { ok: false, baseUrl: undefined, reason: 'unset' });
   api.syncAccount.mockReset();
+  api.getTuningDraft.mockReset().mockResolvedValue({ tuning: null, updatedAt: null });
+  api.sendTuningDraft.mockReset().mockResolvedValue(onTheAccount(9));
   queryClient = new QueryClient();
   vi.stubEnv('VITE_ADMIN_EMAIL', 'boss@gmail.com');
+  saveTuning(saved);
 });
 
 afterEach(() => {
   queryClient.clear();
   vi.unstubAllEnvs();
+  localStorage.clear();
 });
 
 /** A build that calls the API, which syncs each account as `sync` says. */
@@ -103,7 +133,7 @@ function page() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <Home savedTuning={saved} />
+        <Home />
       </AuthProvider>
     </QueryClientProvider>
   );
@@ -170,6 +200,55 @@ describe('Home', () => {
       expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent(
         `game 1: no editor, ${DEFAULT_TUNING.drones.count} drones`,
       );
+      // A player's game never asks for the admin's draft.
+      expect(api.getTuningDraft).not.toHaveBeenCalled();
+    });
+
+    it('holds the admin’s game until their draft is read, then starts it from the account’s', async () => {
+      let answer: (draft: AccountDraft) => void = () => {};
+      api.getTuningDraft.mockImplementation(
+        () => new Promise<AccountDraft>((resolve) => (answer = resolve)),
+      );
+      withApi(async () => accountOf(player('ada@example.com'), 'admin'));
+      await renderHome(player('ada@example.com'));
+
+      await vi.waitFor(() => expect(api.getTuningDraft).toHaveBeenCalled());
+      // Nothing to change before the read: the admin's game, and its editor, are not there yet.
+      expect(screen.queryByRole('application')).not.toBeInTheDocument();
+      expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
+
+      act(() => answer(onTheAccount(4)));
+
+      expect(await screen.findByText(/^game \d+: editor, 4 drones$/)).toBeInTheDocument();
+      expect(loadTuning().drones.count).toBe(4);
+      expect(api.sendTuningDraft).not.toHaveBeenCalled();
+    });
+
+    it('sends this browser’s draft up to an account that has none, and plays it', async () => {
+      withApi(async () => accountOf(player('ada@example.com'), 'admin'));
+      await renderHome(player('ada@example.com'));
+
+      expect(await screen.findByText(/: editor, 9 drones/)).toBeInTheDocument();
+      await vi.waitFor(() =>
+        expect(api.sendTuningDraft).toHaveBeenCalledExactlyOnceWith({
+          uid: 'ada@example.com',
+          tuning: saved,
+        }),
+      );
+      await vi.waitFor(() => expect(loadDraftMark()?.state).toBe('synced'));
+    });
+
+    it('starts the admin’s game from this browser’s draft when the account refuses the read', async () => {
+      api.getTuningDraft.mockRejectedValue(apiError(403, { error: 'only an admin may do this' }));
+      withApi(async () => accountOf(player('ada@example.com'), 'admin'));
+      await renderHome(player('ada@example.com'));
+
+      expect(await screen.findByText(/: editor, 9 drones/)).toBeInTheDocument();
+      // Refused, so not tried again, and the draft is left as it was, never synced.
+      expect(api.getTuningDraft).toHaveBeenCalledTimes(1);
+      expect(localStorage.getItem(TUNING_STORAGE_KEY)).not.toBeNull();
+      expect(loadDraftMark()).toBeNull();
+      expect(api.sendTuningDraft).not.toHaveBeenCalled();
     });
 
     it('never holds a player’s game for the account', async () => {

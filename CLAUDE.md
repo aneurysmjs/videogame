@@ -211,8 +211,10 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
     held while the account is deleted, before it was read.
   - **A player's game is never held for the account.** `Home` keys the game by uid _and_ role, so
     the admin's game, started as a player's while the sync is on its way, starts again as theirs
-    when it answers (`GameView` takes its tuning and its editor when it starts). The workbench
-    shows a spinner while it is `pending`.
+    when it answers (`GameView` takes its tuning and its editor when it starts). With an API,
+    the admin's game then waits (a spinner) for their draft to be read from their account (see
+    Saved tuning), so it still starts once, from it. The workbench shows a spinner while it is
+    `pending`.
   - **With no API** (`VITE_API_URL` unset: the deployed site, until it has one), `VITE_ADMIN_EMAIL`
     decides, as before: one email or several separated by commas. `parseAdminEmails` reads it,
     trimmed and lowercased, dropping any entry that is not an email (a typo makes nobody an
@@ -262,7 +264,8 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   needs a standalone `pnpm.exe`, and without one says to run it through pnpm). It reads
   `../videogame-api/openapi`, or `VIDEOGAME_API_SPECS` (a relative one from where it is run: the
   root, through pnpm; blank is unset). `MODULES` says which UI
-  module takes which API module: `users` → `auth` and `settings` → `settings`. The generated files are committed, never edited, and skipped by oxlint and oxfmt.
+  module takes which API module: `users` → `auth`, `settings` → `settings` and `workbench` →
+  `game` (the editor's draft). The generated files are committed, never edited, and skipped by oxlint and oxfmt.
   `pnpm check` generates them again into a temp folder and fails on any difference (a file that
   is missing included), so a spec that changed without `pnpm api:types` stops the push.
 - **Three files per API module**, in the UI module's `infra/`: `<m>.generated.ts`; `<m>.api.ts`,
@@ -515,6 +518,8 @@ src/modules/game/
     stats.ts    # frame times for the admin's readout: recordFrame, frameTimes, GameStats;
                 #   meterLaser (the laser's port, its rays and cuts timed), RayCost
     tuning.ts   # what the editor can change (Tuning, DEFAULT_TUNING) and its slider table
+    tuningDraft.ts # who wins between the editor's draft here and the admin's account's
+                #   (settleDraft, DraftMark: synced, unsent, closing; markAnswered)
     editorWidth.ts # the editor sidebar's width limits (EDITOR_WIDTH, clampEditorWidth)
     character.ts # the main character's tuning (speed, height, strides, turn, the beat of slow
                 #   motion); gaitOf(): walk, run, back up, stand or jump, and how fast to play
@@ -611,7 +616,12 @@ src/modules/game/
                    #   fights replayed with and without props
     soundFiles.ts  # SOUND_FILES: every recording in assets/sounds/ by file name (a glob)
     tuning.schema.ts # zod schema for a Tuning, for the content's types of enemy; parseSavedTuning
-    tuning.storage.ts # loadTuning / saveTuning / clearTuning: the editor's draft in localStorage
+    tuning.storage.ts # loadTuning / saveTuning / clearTuning: the editor's draft in localStorage,
+                   #   and its mark (loadDraftMark, keepSettled: see Saved tuning)
+    workbench.generated.ts # the API's workbench module's types (pnpm api:types; never edited);
+                   #   workbench.api.ts (its client), workbench.types.ts (SavedTuningDraft)
+    tuningDraftRepository.ts # the admin's draft on their account: getTuningDraft,
+                   #   sendTuningDraft (PUT, or DELETE for none), sendTuningDraftOnClose (keepalive)
     contentRoute.ts # CONTENT_ROUTE (/__content, dev only), what is sent to it; filesWithRoute
     contentWrite.ts # contentWrites: what Save writes, and where (pure; the dev server's handler)
     contentSave.ts # the editor's Export (exportChanges) and Save to project (saveChanges);
@@ -629,6 +639,10 @@ src/modules/game/
     testModel.ts   # testModel, testProp, testWeapon (a rifle of boxes lying as Meshy's do;
                    #   shippedTestWeapon, laid and shrunk): small .glb files made by hand, for the
                    #   asset tests
+  hooks/        # React Query: gameKeys; useTuningDraftOwner (the admin whose account keeps the
+                #   draft); useStartingTuning (read and settled as their game opens);
+                #   useSaveTuningDraft (one send at a time); useTuningDraftSaver (debounced, and
+                #   sent as the page closes)
   components/   # React: GameView mounts the engine; PlayerHud (HealthBar, Scoreboard,
                 #   DamageFlash), WeaponBar (her weapons, the reload), Crosshair, MouseHint and
                 #   ControlsHint are HUD, StatsReadout the admin's; EditorSidebar + TuningPanel
@@ -637,7 +651,8 @@ src/modules/game/
                 #   EditorToolbar opens it and the menu; ContentActions are its Export
                 #   and Save to project; PauseMenu is the menu over a paused game; LoadingBar shows the
                 #   models coming; SettingSlider is one number from its row (the editor's
-                #   and the workbench's)
+                #   and the workbench's); DraftStatus says how saving the draft on the
+                #   admin's account goes
 
 src/modules/workbench/
   lib/          # pure: assets.ts (assetRows: each manifest file and its checks; firstDownload),
@@ -1942,8 +1957,10 @@ plugin for the dev server only (see Editor).
       written or none. The text keeps the file's key order, tidies a slider's float noise and
       is laid out as oxfmt lays it out (`stableJson`), so moving one slider and saving shows
       one changed number in one file in `git diff`, a file saved unchanged is written back
-      byte for byte, and a new one passes `pnpm fmt:check`. Then the draft is cleared (`clearTuning`), and Vite
-      reloads the page on the changed file, with the new values as the project's.
+      byte for byte, and a new one passes `pnpm fmt:check`. Then the draft is thrown away
+      (`discard`: `clearTuning`, and the admin's account's copy with a `DELETE`, at once), and
+      Vite reloads the page on the changed file, with the new values as the project's. A
+      reload that cuts the `DELETE` off sends it again as the page goes (see Saved tuning).
     - The build has no trace of it: the plugin is not in it, and `scripts/check-build.mts`
       (run by `pnpm build`) fails if `/__content` is in any built file. The button's label is
       left in the bundle, never rendered without `onSave`.
@@ -1979,11 +1996,63 @@ plugin for the dev server only (see Editor).
     `dispose()` releases it all, the GL context included, when the sidebar closes.
 - **Saved tuning**: the editor's settings are the admin's **draft**: they survive a reload in
   localStorage (`game-tuning`, `infra/tuning.storage.ts`) and are never shipped (see Editor:
-  Export and Save to project take them to the files; saving clears the draft). The `/` route (`ssr: false`) loads them (`loadTuning`) and `Home`
-  passes them to the admin's `GameView` as `savedTuning`; every change is saved as it is applied (`saveTuning`, a
-  cheap synchronous write). They are read with `parseSavedTuning`, **setting by setting**: a
-  missing, out-of-range or unknown value falls back to its default alone, so old saved settings
-  still work after a setting is added or its range changes, and garbage gives the defaults.
+  Export and Save to project take them to the files; saving clears the draft). `Home` passes
+  them to the admin's `GameView` as `savedTuning` (`useStartingTuning`), and every change is
+  saved as it is applied (`saveTuning`, a cheap synchronous write, through `GameView`'s
+  `draft`). They are read with `parseSavedTuning`, **setting by setting**: a missing,
+  out-of-range or unknown value falls back to its default alone, so old saved settings still
+  work after a setting is added or its range changes, and garbage gives the defaults. What the
+  API answers is read the same way (`readSavedTuning`).
+  - **With an API, the draft follows the admin**: the API's `workbench` module keeps one per
+    admin account (`GET`, `PUT` and `DELETE /v1/workbench/tuning-draft`, admins only: a player
+    gets a 403, and their page never calls it), as an opaque JSON object the API never reads.
+    `infra/tuningDraftRepository.ts` is the one place that calls it, each call with that
+    admin's own token (`idTokenOf`). `useTuningDraftOwner` says whose: signed in, an API, an
+    admin by the account's role, not being deleted. With no API (the deployed site, until
+    Phase 6) the draft is in localStorage alone, as before.
+  - **Read as the admin's game opens.** `useStartingTuning` (`tuningDraftQueryOptions`) reads
+    the account's copy and settles it with this browser's (`settleDraft`, `lib/tuningDraft.ts`,
+    pure), writing what it decides into localStorage before the game starts; `Home` holds the
+    admin's game (a spinner) until then, so it starts once. The read first waits for any send
+    still on its way, so it never answers with the copy from before it, and each try gives up
+    after `DRAFT_READ_WAIT` (4 s; one more try, none for a 4xx). A read that fails starts the
+    game from this browser's draft, its mark untouched. It is not kept (`gcTime` 0): the next
+    game opened reads it again, which is how a change made on another browser shows here.
+  - **Who wins: no clocks compared.** A mark beside the draft (`game-tuning-sync`,
+    `DraftMark`: the admin's uid, a state, and `base`, the account copy's `updated_at` when this
+    browser last heard) says how it stands:
+    - _no mark_: never synced (from before the API). It goes up to an account with none; an
+      account's copy replaces it.
+    - _synced_: the account's copy wins; an account with none means it was thrown away elsewhere
+      (Save to project on another browser), and it is dropped here too.
+    - _unsent_ (changed, or thrown away, and not taken yet): it goes up, over the account's copy.
+    - _closing_: sent with `keepalive` as the page closed, answer unheard. The read tells: the
+      account's copy is this one (it arrived: synced); the account's is as `base` says (it did
+      not: it goes up); else the account's was saved since, elsewhere, and wins.
+    - A mark naming **another admin** means this browser holds nothing of this one's: it is
+      replaced, never sent up as theirs.
+  - **Every change is marked first** (`saveTuning` and `clearTuning` write the mark, then the
+    draft): as the owner's, unsent; with no owner (no API), a mark already there becomes unsent,
+    so an account's copy never replaces a change made without the API.
+  - **Saves** (`useTuningDraftSaver`, held by `Home` and handed to `GameView` as `draft`): a `PUT`
+    of the whole draft once the changes stop (`DRAFT_SAVE_DELAY`, 1 s), or a `DELETE` at once
+    for Save to project. One at a time, in order (`useSaveTuningDraft`'s mutation `scope`), each
+    sending what this browser holds when its turn comes (the latest only), nothing if it is
+    synced, and abandoned (`wasAbandoned`, nothing said) once the draft is another admin's or
+    they signed out. An answer marks it synced only if the draft is still what was sent
+    (`markAnswered`). A draft still unsent once the read has settled is sent at once; leaving
+    the game sends a change still waiting.
+  - **Closing the page** (`pagehide`, or the page hidden) with a change not sent: it goes at once
+    with `fetch(…, { keepalive: true })` (`sendTuningDraftOnClose`, called synchronously, with
+    a token held from before: a closing page cannot wait for Firebase; `sendBeacon` cannot send
+    one), marked `closing`. A hidden page that hears the answer marks it as any send's; one that
+    hears it failed marks it unsent and sends it as it comes back. An unloading page is told its
+    request was called off though it goes on, so its mark stays `closing`.
+  - **The editor says how it goes** (`DraftStatus`, under Export and Save to project): saving,
+    saved to your account, or not saved yet (kept in this browser, sent with the next change).
+    Nothing with no API.
+  - Known limit: a second browser left open on the game keeps the copy it read until its game
+    is opened again, and its next change sends that whole copy, over one made since on another.
 - **Pause menu** (`components/PauseMenu.tsx`): Escape opens it (it lets go of the mouse, and
   letting go opens it; on a game whose mouse is already free, Escape itself does), and so does
   the toolbar's Menu button, and `Game.setPaused(true)` freezes everything: no time passes, so

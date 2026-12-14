@@ -49,7 +49,7 @@ function folder(name: string): string {
 function specsIn(name: string): string {
   const specs = folder(name);
 
-  for (const api of ['users', 'settings']) {
+  for (const api of ['users', 'settings', 'workbench']) {
     writeFileSync(join(specs, `${api}.json`), '{}');
   }
 

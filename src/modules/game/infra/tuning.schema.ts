@@ -219,6 +219,14 @@ export function parseSavedTuning(raw: string | undefined): Tuning {
     saved = undefined;
   }
 
+  return readSavedTuning(saved);
+}
+
+/**
+ * A saved tuning already parsed from its text (what the API answers: its `draft`), as a tuning the
+ * game can use, read as `parseSavedTuning` reads one: setting by setting, never trusted.
+ */
+export function readSavedTuning(saved: unknown): Tuning {
   const groupOf = (name: keyof Tuning): Values => {
     const value = (saved as Record<string, unknown> | null | undefined)?.[name];
     return typeof value === 'object' && value !== null
