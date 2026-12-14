@@ -5,6 +5,7 @@ import { apiError } from '@/lib/apiClient';
 import { AccountSync } from '@/modules/auth/components/AccountSync';
 import { AuthProvider, useAuth } from '@/modules/auth/components/AuthProvider';
 import { useAccount } from '@/modules/auth/hooks/useAccount';
+import { useAdminStatus } from '@/modules/auth/hooks/useAdminStatus';
 import type { SyncAccountParams } from '@/modules/auth/infra/account';
 import type { Account } from '@/modules/auth/infra/users.types';
 import type { AuthUser } from '@/modules/auth/lib/user';
@@ -63,6 +64,13 @@ function Probe() {
   );
 }
 
+/** Whether the page takes the player for an admin, from their account's role. */
+function AdminProbe() {
+  const { isAdmin, pending } = useAdminStatus();
+
+  return <p>admin: {pending ? 'pending' : String(isAdmin)}</p>;
+}
+
 let queryClient: QueryClient;
 
 beforeEach(() => {
@@ -87,6 +95,7 @@ async function renderAs(user: AuthUser | null) {
       <AuthProvider>
         <AccountSync />
         <Probe />
+        <AdminProbe />
       </AuthProvider>
     </QueryClientProvider>,
   );
@@ -208,6 +217,20 @@ describe('AccountSync', () => {
 
     expect(await screen.findByText('signed-in / error / u1')).toBeInTheDocument();
     expect(fakes.syncAccount).toHaveBeenCalledTimes(2);
+  });
+
+  // The admin status reads the role from the account's `data`, which the failed re-sync left.
+  it('keeps an admin an admin through a re-sync that failed', async () => {
+    fakes.syncAccount.mockImplementation(async ({ uid }) => ({ ...accountOf(uid), role: 'admin' }));
+    await renderAs(userCalled('u1'));
+    expect(await screen.findByText('admin: true')).toBeInTheDocument();
+    fakes.syncAccount.mockRejectedValue(apiError(403, { error: 'refused this once' }));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await act(() => queryClient.refetchQueries());
+
+    expect(await screen.findByText('signed-in / error / u1')).toBeInTheDocument();
+    expect(screen.getByText('admin: true')).toBeInTheDocument();
   });
 
   it('keeps the player signed in when the API refuses, and does not ask again', async () => {
