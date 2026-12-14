@@ -1,0 +1,7 @@
+/** The auth module's React Query keys. */
+export const authKeys = {
+  all: ['auth'] as const,
+  accounts: () => [...authKeys.all, 'account'] as const,
+  /** A player's account, by their Firebase uid: another player's is another entry. */
+  account: (uid: string) => [...authKeys.accounts(), uid] as const,
+};

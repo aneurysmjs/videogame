@@ -11,6 +11,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { useStoredLocale } from '@/hooks/useStoredLocale';
 import { getI18n } from '@/lib/i18n';
 import { THEME_BOOT_SCRIPT } from '@/lib/theme';
+import { AccountSync } from '@/modules/auth/components/AccountSync';
 import { AuthProvider } from '@/modules/auth/components/AuthProvider';
 import appCss from '../styles.css?url';
 
@@ -61,6 +62,7 @@ function RootDocument({ children }: RootDocumentProps) {
         <I18nextProvider i18n={getI18n(locale)}>
           <ThemeProvider theme={theme}>
             <AuthProvider>
+              <AccountSync />
               <TooltipProvider>{children}</TooltipProvider>
             </AuthProvider>
             {/* Mounted once, at the root: a toast outlives the component that raised it. */}

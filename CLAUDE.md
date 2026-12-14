@@ -7,6 +7,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 This project uses **pnpm** (pinned via `packageManager` in package.json).
 
 - `pnpm dev` — start the dev server on port 3000
+- `pnpm dev:local` — the same, calling a videogame API run on this machine: Vite's mode
+  `local-api`, whose committed `.env.local-api` sets `VITE_API_URL=http://localhost:4001` (see
+  "The videogame API")
 - `pnpm build` — production build into `dist/client` (a **client** pass, a **server** pass used only
   at build time, then a prerender of the SPA shell; config/CSS issues often surface only in the
   server pass), then `scripts/check-build.mts`, which fails the build if the dev server's
@@ -49,27 +52,38 @@ This project uses **pnpm** (pinned via `packageManager` in package.json).
 - `pnpm typecheck` — `tsc --noEmit`, then `tsc -p scripts` for the scripts (their own config:
   Node's module resolution, `strict`). **`vite build` transpiles but does not type-check**, so
   this is the only thing that catches type errors. Keep it green.
-- `pnpm check` — typecheck, lint, `fmt:check` and the tests, one after the other: the gate.
+- `pnpm api:types` — write the API's types again from its OpenAPI specs
+  (`scripts/generate-api-types.mts`; `pnpm api:types users` for one module). Run it after the API
+  changes, and commit what it writes.
+- `pnpm api:types:check` — fails, writing nothing, when a committed `*.generated.ts` is not what
+  the API's spec gives now.
+- `pnpm check` — `api:types:check`, typecheck, lint, `fmt:check` and the tests, one after the
+  other: the gate.
 - **A pre-push git hook runs `pnpm check`**, and a push goes only if it passes
   (`git push --no-verify` skips it). `pnpm install` installs the hook (`prepare` →
   `scripts/install-hooks.mts`; `pnpm hooks` does it again). It writes `.git/hooks/pre-push` and
   never replaces a pre-push hook it did not write; Graphify's hooks there are other files.
 - **CI** (`.github/workflows/ci.yml`) would run the same checks on every push and pull request,
-  but its job is **disabled** for now (`if: false`): the pre-push hook is the gate. Delete that
-  line to turn it on.
+  but its job is **disabled** for now (`if: false`): the pre-push hook is the gate. Deleting
+  that line is not enough to turn it on any more. `pnpm check` begins with `api:types:check`,
+  which needs the API's specs, so the job must first check out `videogame-api` beside this repo
+  (or point `VIDEOGAME_API_SPECS` at its `openapi/`).
+- **So a push needs the API too**: `../videogame-api`, on a branch whose specs match the committed
+  types, and the registry (or pnpm's cache) for `pnpm dlx openapi-typescript`.
 
 ## Architecture
 
 A React **single-page app** built on **TanStack Start** (Vite-based) in **SPA mode**, deployed to
 **Firebase Hosting** as static files (free Spark plan).
 
-**There is no server at runtime.** The build prerenders one shell (`dist/client/_shell.html`: the
-root layout with an empty outlet) and `firebase.json` serves it for every path; the browser does
-the rest. So:
+**There is no server of this app's at runtime.** The build prerenders one shell
+(`dist/client/_shell.html`: the root layout with an empty outlet) and `firebase.json` serves it
+for every path; the browser does the rest. The one server it calls is the **videogame API**
+(another repo), from the browser, on another origin (see "The videogame API"). So:
 
 - **No `createServerFn`, no server routes (`src/routes/api.*.ts`), no cookies.** They would build,
-  then fail on Firebase Hosting (nothing answers them). Keep data in the browser (localStorage) or
-  in Firebase.
+  then fail on Firebase Hosting (nothing answers them). Keep data in the browser (localStorage),
+  in Firebase, or in the videogame API.
 - A route that reads browser state (localStorage, Firebase) sets **`ssr: false`**, so its loader
   and component never run in the build's prerender. `/` and the catch-all `$.tsx` both do.
 - Unknown paths go to **`src/routes/$.tsx`** (the 404 page), not only the root's
@@ -168,6 +182,64 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
   bundle: anything that must really be protected needs roles (custom claims) checked by Firebase
   security rules or a server. Replace it with roles when they exist.
 
+**The videogame API** is a Rust service in its own repo (`../videogame-api`; its README says how
+to run it). The browser calls it at `VITE_API_URL`, sending the signed-in player's Firebase ID
+token as `Authorization: Bearer …`. The API checks the token and mints no credential of its own,
+so there is no cookie and no session to keep here. The API is on another origin, so it must allow
+this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answer from the page.
+
+- **`VITE_API_URL` unset means the API is not called**, and nothing in the game needs it yet.
+  `readApiConfig` (`src/lib/apiConfig.ts`, pure, tested) takes an `http(s)` URL and drops a
+  trailing slash. Anything else is `invalid`: logged once, and the API is not called.
+- **The types come from the API's specs.** The API commits one OpenAPI spec per module
+  (`openapi/<api-module>.json`). `scripts/generate-api-types.mts` turns each into
+  `src/modules/<ui-module>/infra/<api-module>.generated.ts` with `openapi-typescript` (pinned in
+  the script, run through `pnpm dlx`, started as the pnpm running the script, `npm_execpath`, with
+  no shell: Windows' `pnpm.cmd` cannot be started by name, so run with plain `node` there it
+  needs a standalone `pnpm.exe`, and without one says to run it through pnpm). It reads
+  `../videogame-api/openapi`, or `VIDEOGAME_API_SPECS` (a relative one from where it is run: the
+  root, through pnpm; blank is unset). `MODULES` says which UI
+  module takes which API module: `users` → `auth` so far. The generated files are committed, never edited, and skipped by oxlint and oxfmt.
+  `pnpm check` generates them again into a temp folder and fails on any difference (a file that
+  is missing included), so a spec that changed without `pnpm api:types` stops the push.
+- **Three files per API module**, in the UI module's `infra/`: `<m>.generated.ts`; `<m>.api.ts`,
+  the module's client (`createApiClient<paths>()`); and `<m>.types.ts`, a name for each schema
+  the UI uses (`Account`), so `components['schemas'][…]` is spelled nowhere else. A call is a
+  function in `infra/` (`account.ts`'s `syncAccount`) that `unwrap`s the result; a hook in
+  `hooks/` holds it in React Query, its keys in `<module>Keys.ts`.
+- **`src/lib/apiClient.ts`**: `createApiClient` (openapi-fetch) adds the token to every request.
+  `currentIdToken` loads Firebase with `import()`, and `getIdToken()` renews a token about to
+  expire. When Firebase cannot renew it (offline, a revoked session), the request goes without a
+  token, and the API answers it: a 401 `ApiError` where a player is needed. With no API it
+  refuses to send at all: the path would go to this site, whose hosting answers anything with the
+  shell and a 200. `unwrap` decides on `response.ok` (a gateway's 502 has no body, and
+  openapi-fetch then gives no `error`). It throws an `ApiError` (`status`, `body`, and the API's
+  own `{ "error": "…" }` as its message), which `isApiError` tells apart.
+- **The account.** The API keeps one account per Firebase uid, made or brought up to date by
+  `PUT /v1/users/accounts/me` (the same answer however often it is called). `AccountSync` (in the
+  root, under `AuthProvider`, showing nothing) syncs it when a player signs in, and again every
+  55 minutes (`ACCOUNT_SYNC_EVERY`), so a new name or photo reaches the API as Firebase renews the
+  token. A sign-out marks that player's account stale, not refetched, so signing back in at once
+  shows it and syncs it (it would otherwise stay fresh, and cached for minutes). Every other
+  route that acts for a player answers 403 until the account exists: read it with `useAccount()`
+  and wait for its `data`, not `isSuccess`, which a re-sync that failed turns false while `data`
+  stays the account. A 4xx is not tried again, but a 401, a 408 and a 429 are, as a 5xx
+  or a network failure is (twice: `SYNC_RETRIES`): a 401 is what a token Firebase could not renew
+  for a moment gets, and each try asks for the token again; a 408 and a 429 say to try later
+  (from whatever stands in front of the API: it sends neither). An answer about another uid (signed out
+  and someone else in on the way) is refused. A failed sync is logged and the game plays on.
+- **Running both here**: the API on port 4001, with `CORS_ALLOWED_ORIGINS` holding
+  `http://localhost:3000`, and `FIREBASE_PROJECT_ID=lady-drones` with **no**
+  `FIREBASE_AUTH_EMULATOR_HOST`: the browser signs in with real Google tokens, and the API's
+  default `.env` takes only the emulator's (every call would be a 401). Then `pnpm dev:local`.
+  With 4001 taken (another project's API), give the API another `PORT`, put
+  `VITE_API_URL=http://localhost:<port>` in `.env.local`, and run `pnpm dev` (in `dev:local`,
+  `.env.local-api` wins over `.env.local`).
+  Tests never reach the API: they mock `infra/<m>.api.ts` or a call (`infra/account.ts`), or
+  give `createApiClient` their own `fetch`.
+- **Not deployed yet.** No build sets `VITE_API_URL`. The API needs an `https` address first,
+  because the site is `https`, and a browser blocks its calls to an `http` one.
+
 **Hosting** (`firebase.json`, `.firebaserc`): serves `dist/client`, rewrites every path to
 `/_shell.html` **except `/assets/**`** (`"source": "!/assets/**"`), and sends
 `Cache-Control: no-cache` for everything except `/assets/**` (hashed file names, cached for a
@@ -194,13 +266,13 @@ src/
     core/                 # app chrome: Shell, Header, ToggleTheme, NotFound
     providers/            # context providers (ThemeProvider, …)
   hooks/                  # cross-cutting hooks (useMediaQuery, useStoredLocale)
-  lib/                    # utilities (firebase.ts, theme.ts, i18n.ts, locale.ts, utils.ts)
+  lib/                    # utilities (firebase.ts, apiClient.ts, apiConfig.ts, theme.ts, i18n.ts, locale.ts, utils.ts)
   locales/                # en.json, es.json, ru.json: every word the UI shows, by key
   modules/<module>/       # feature modules
     components/           # the module's components
     hooks/                # the module's hooks (React Query keys live in <module>Keys.ts)
     lib/                  # pure logic, unit-tested
-    infra/                # schemas, types, transport (Firebase, storage) for the module
+    infra/                # schemas, types, transport (Firebase, storage, the API's <m>.{generated,api,types}.ts)
 ```
 
 Modules so far: `game` (below), `auth` (Google sign-in, above), `home` (`/`: the landing page,
@@ -2132,6 +2204,10 @@ interface methods too; not `src/components/ui/` (generated). Not enforced by a l
   rules. No exception: what could be done in Blender's Python (the wall) is done in Node.
 - Generated files (`src/routeTree.gen.ts`) are excluded from oxlint and oxfmt via `ignorePatterns`
   in `.oxlintrc.json` / `.oxfmtrc.json`.
+- **Line endings are LF on every machine** (`.gitattributes`: `* text=auto eol=lf`), whatever
+  git's `core.autocrlf` says (Git for Windows sets it to true): oxfmt and the API types' check
+  compare bytes, and a checkout with CRLF failed both. `scripts/generate-api-types.test.mts`
+  checks out with `core.autocrlf=true` and finds none.
 
 ## Graphify
 
