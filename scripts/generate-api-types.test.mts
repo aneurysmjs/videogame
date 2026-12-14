@@ -3,7 +3,15 @@
 // scratch folder: the specs it reads, the temporary folder it works in, and a PATH with no pnpm.
 
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,10 +65,12 @@ interface CheckParams {
   specs: string;
   /** The temporary folder it is given. */
   temp: string;
+  /** `npm_execpath`: where the package manager running it is, as pnpm and npm set it. */
+  execpath?: string;
 }
 
 /** `--check`, with no pnpm on the PATH. */
-function check({ script = SCRIPT, specs, temp }: CheckParams): SpawnSyncReturns<string> {
+function check({ script = SCRIPT, specs, temp, execpath }: CheckParams): SpawnSyncReturns<string> {
   return spawnSync(process.execPath, [script, '--check'], {
     encoding: 'utf8',
     env: {
@@ -69,9 +79,56 @@ function check({ script = SCRIPT, specs, temp }: CheckParams): SpawnSyncReturns<
       TMP: temp,
       TEMP: temp,
       VIDEOGAME_API_SPECS: specs,
+      ...(execpath !== undefined && { npm_execpath: execpath }),
     },
   });
 }
+
+/** A file `name` in the scratch folder, holding `text`, which may be run. */
+function program(name: string, text: string): string {
+  const path = join(scratch, name);
+
+  writeFileSync(path, text);
+  chmodSync(path, 0o755);
+
+  return path;
+}
+
+/** What a stand-in package manager prints, saying how it was run, before it fails. */
+const RAN = 'stand-in ran:';
+
+describe('generate-api-types starting pnpm', () => {
+  // A `pnpm.cmd` (npm's or Corepack's, on Windows) cannot be started without a shell, so it starts
+  // the pnpm that runs it: none is on the PATH here.
+  it('starts the pnpm running it, a script of its, with this Node', () => {
+    const own = program(
+      'pnpm.cjs',
+      `console.error('${RAN}', process.argv.slice(2).join(' '));
+process.exit(1);
+`,
+    );
+    const run = check({ specs: specsIn('specs'), temp: folder('tmp'), execpath: own });
+
+    expect(run.stderr).toMatch(
+      new RegExp(`${RAN} --silent .* dlx openapi-typescript \\S*users\\.json --output`),
+    );
+  });
+
+  it('starts the pnpm running it as it is when it is an executable (a standalone pnpm)', () => {
+    const own = program('pnpm', `#!/bin/sh\necho "${RAN} $*" >&2\nexit 1\n`);
+    const run = check({ specs: specsIn('specs'), temp: folder('tmp'), execpath: own });
+
+    expect(run.stderr).toMatch(new RegExp(`${RAN} --silent .* dlx openapi-typescript`));
+  });
+
+  it('starts the pnpm on the PATH when another package manager runs it', () => {
+    const npm = program('npm-cli.js', `console.error('${RAN} npm'); process.exit(1);\n`);
+    const run = check({ specs: specsIn('specs'), temp: folder('tmp'), execpath: npm });
+
+    expect(run.stderr).not.toContain(RAN);
+    expect(run.stderr).toMatch(/ENOENT/);
+  });
+});
 
 describe('generate-api-types --check', () => {
   it('says why when pnpm cannot start, and leaves no temporary folder behind', () => {

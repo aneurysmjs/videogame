@@ -113,6 +113,18 @@ describe('AccountSync', () => {
     expect(fakes.syncAccount.mock.calls.map(([{ uid }]) => uid)).toEqual(['u1', 'u2']);
   });
 
+  it('syncs the account again when the same player signs out and back in, however soon', async () => {
+    await renderAs(userCalled('u1'));
+    await screen.findByText('signed-in / success / u1');
+
+    act(() => fakes.report?.(null));
+    act(() => fakes.report?.(userCalled('u1')));
+
+    // Shown at once, as it was, and synced again.
+    expect(screen.getByText('signed-in / success / u1')).toBeInTheDocument();
+    await vi.waitFor(() => expect(fakes.syncAccount).toHaveBeenCalledTimes(2));
+  });
+
   it('syncs nothing for nobody', async () => {
     await renderAs(null);
 
