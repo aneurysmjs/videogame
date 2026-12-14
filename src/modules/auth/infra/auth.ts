@@ -1,3 +1,4 @@
+import { FirebaseError } from 'firebase/app';
 import {
   deleteUser,
   GoogleAuthProvider,
@@ -38,11 +39,15 @@ export async function signOut(): Promise<void> {
   await firebaseSignOut(getFirebaseAuth());
 }
 
+/**
+ * The signed-in user, or a rejection as Firebase's own: a `FirebaseError` with the code Firebase
+ * gives a call that needs a user and has none, so a caller reads `code` whatever failed.
+ */
 function signedInUser(): User {
   const user = getFirebaseAuth().currentUser;
 
   if (!user) {
-    throw new Error('Nobody is signed in.');
+    throw new FirebaseError('auth/null-user', 'Nobody is signed in.');
   }
 
   return user;

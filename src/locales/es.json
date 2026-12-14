@@ -9,6 +9,7 @@
   "auth.delete.done": "Tu cuenta se eliminó.",
   "auth.delete.failed": "No se pudo eliminar tu cuenta y no se eliminó nada. Inténtalo de nuevo.",
   "auth.delete.signed_out": "Se eliminaron tus datos del juego, pero no tu inicio de sesión con Google. Se cerró tu sesión: inicia sesión y vuelve a eliminar tu cuenta para terminar.",
+  "auth.delete.still_signed_in": "Se eliminaron tus datos del juego, pero no tu inicio de sesión con Google, y no se pudo cerrar tu sesión. Cierra sesión, vuelve a iniciarla y elimina tu cuenta otra vez para terminar.",
   "auth.delete.title": "¿Eliminar tu cuenta?",
   "auth.error.network": "No se pudo conectar con Google. Revisa tu conexión e inténtalo de nuevo.",
   "auth.error.not_enabled": "El inicio de sesión con Google aún no está habilitado para este juego.",

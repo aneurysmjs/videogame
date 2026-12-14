@@ -157,7 +157,10 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
   `User`.
 - `AuthProvider` (in the root) loads Firebase with `import()` in an effect, so it stays out of the
   shell and the first bundle, and exposes `useAuth()` →
-  `{ state, signIn, signOut, reauthenticate, deleteUser }`.
+  `{ state, signIn, signOut, reauthenticate, deleteUser, accountSyncHeld, holdAccountSync }`.
+  `signOut` says whether the player is signed out now (false when Firebase failed, in a toast).
+  `infra/auth.ts` rejects as Firebase does, with a `code`, even with nobody signed in
+  (`auth/null-user`).
   `state` is `loading` until Firebase reports the session (kept across reloads by Firebase
   itself), and `unavailable` when Firebase isn't configured: then nobody can sign in, so nobody
   can play.
@@ -196,11 +199,15 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
   popup opened from the click (`reauthenticate`: Firebase deletes a user only after a recent
   sign-in, and nothing is deleted before it says yes); then `DELETE /v1/users/accounts/me` (a 404
   counts as done); then Firebase deletes the user, which signs them out. If Firebase fails, they
-  are signed out anyway and told to sign in and delete again. `useAccount` syncs nothing while it
-  runs (it waits on the mutation's key), or a sync between the two deletes would make the account
-  again. Closing the popup says nothing; every other ending is a toast. Another tab or device
-  still open on the game holds a token from before the delete, good for up to an hour, and its
-  sync makes a new, empty account: an open decision in the API's plan, not handled here.
+  are signed out anyway and told to sign in and delete again. Before the DELETE the account's sync
+  is held (`holdAccountSync`, in `AuthProvider`: `useAccount` is then disabled, its account still
+  shown), and a sync already on its way is waited for, or its PUT could land after the DELETE and
+  make the account again. The hold is released if nothing was deleted, and otherwise lasts while
+  that player stays signed in, so a sign-out that fails too (told in its own toast) syncs nothing;
+  their next sign-in syncs afresh. Closing the popup says nothing; every other ending is a toast.
+  The hold lives in the page: a reload while still signed in syncs, and so does another tab or
+  device still open on the game, with a token from before the delete, good for up to an hour.
+  Either makes a new, empty account: an open decision in the API's plan, not handled here.
 
 **The videogame API** is a Rust service in its own repo (`../videogame-api`; its README says how
 to run it). The browser calls it at `VITE_API_URL`, sending the signed-in player's Firebase ID

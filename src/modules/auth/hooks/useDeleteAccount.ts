@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -8,8 +8,11 @@ import { deleteAccount } from '@/modules/auth/infra/account';
 import { signInErrorMessage } from '@/modules/auth/lib/user';
 import { authKeys } from './authKeys';
 
-/** How far a deletion got: everything, or the account but not the Firebase user. */
-type Deleted = 'everything' | 'account';
+/**
+ * How a deletion ended: everything deleted; the account but not the Firebase user, and the player
+ * signed out; or the account alone, with the player still signed in, as signing out failed too.
+ */
+type Deleted = 'everything' | 'signed-out' | 'still-signed-in';
 
 export interface DeleteAccount {
   /** Deletes the signed-in player's account. Call it straight from a click: it opens a popup. */
@@ -23,23 +26,39 @@ export interface DeleteAccount {
  *
  * 1. Google asks who this is, in a popup: Firebase deletes a user only after a recent sign-in, and
  *    nothing is deleted before it has said yes. Closing it is the player's choice, and says nothing.
- * 2. The API deletes the account and everything it keeps for it (a build with no API has none).
- * 3. Firebase deletes the user, which signs them out. If that fails, they are signed out anyway: a
- *    later sign-in makes a new, empty account, and deleting it again finishes the job.
+ * 2. The account's sync is held (`holdAccountSync`), and a sync already on its way is waited for:
+ *    its PUT could reach the API after the DELETE and make the account again.
+ * 3. The API deletes the account and everything it keeps for it (a build with no API has none).
+ * 4. Firebase deletes the user, which signs them out. If that fails, they are signed out: a later
+ *    sign-in makes a new, empty account, and deleting it again finishes the job.
  *
- * No account is synced from 2 on (`useAccount` waits while this runs), or a sync could make it
- * again before 3. Each way it can end is told in a toast.
+ * The hold is released only if nothing was deleted; otherwise it lasts until the player is signed
+ * out, even if signing out fails too. Each way it can end is told in a toast.
  */
 export function useDeleteAccount(): DeleteAccount {
   const { t } = useTranslation();
-  const { reauthenticate, deleteUser, signOut } = useAuth();
+  const { state, reauthenticate, deleteUser, signOut, holdAccountSync } = useAuth();
   const queryClient = useQueryClient();
   const [checking, setChecking] = useState(false);
   const deletion = useMutation({
     mutationKey: authKeys.deleteAccount(),
-    mutationFn: async (): Promise<Deleted> => {
+    mutationFn: async (uid: string): Promise<Deleted> => {
       if (API_CONFIG.ok) {
-        await deleteAccount();
+        holdAccountSync(uid);
+        try {
+          await noSyncOnItsWay(queryClient, uid);
+          await deleteAccount();
+        } catch (error) {
+          // Nothing was deleted: the account syncs as before.
+          holdAccountSync(null);
+          throw error;
+        }
+        // Still shown, never synced while held, and synced afresh at the next sign-in.
+        await queryClient.invalidateQueries({
+          queryKey: authKeys.account(uid),
+          exact: true,
+          refetchType: 'none',
+        });
       }
 
       try {
@@ -47,15 +66,24 @@ export function useDeleteAccount(): DeleteAccount {
         return 'everything';
       } catch (error) {
         console.error(error);
-        await signOut();
-        return 'account';
+        return (await signOut()) ? 'signed-out' : 'still-signed-in';
       }
     },
-    // The deletion still counts as running here, so no sync starts for the account being dropped.
-    onSuccess: () => queryClient.removeQueries({ queryKey: authKeys.accounts() }),
+    onSuccess: (deleted, uid) => {
+      // Signed out, nothing shows it any more. Still signed in, it stays shown, as it was.
+      if (deleted !== 'still-signed-in') {
+        queryClient.removeQueries({ queryKey: authKeys.account(uid), exact: true });
+      }
+    },
   });
 
   const run = async () => {
+    if (state.status !== 'signed-in') {
+      return;
+    }
+
+    const { uid } = state.user;
+
     setChecking(true);
 
     try {
@@ -72,12 +100,14 @@ export function useDeleteAccount(): DeleteAccount {
     }
 
     try {
-      const deleted = await deletion.mutateAsync();
+      const deleted = await deletion.mutateAsync(uid);
 
       if (deleted === 'everything') {
         toast.success(t('auth.delete.done'));
-      } else {
+      } else if (deleted === 'signed-out') {
         toast.warning(t('auth.delete.signed_out'));
+      } else {
+        toast.warning(t('auth.delete.still_signed_in'));
       }
     } catch (error) {
       console.error(error);
@@ -86,4 +116,31 @@ export function useDeleteAccount(): DeleteAccount {
   };
 
   return { run, busy: checking || deletion.isPending };
+}
+
+/**
+ * Resolves once no sync of `uid`'s account can reach the API: the hold is in force (no observer of
+ * the account is enabled any more), and no request is on its way. One waiting to be sent (paused,
+ * offline) is then dropped.
+ */
+async function noSyncOnItsWay(queryClient: QueryClient, uid: string): Promise<void> {
+  const queryKey = authKeys.account(uid);
+  const cache = queryClient.getQueryCache();
+  const settled = () => {
+    const query = cache.find({ queryKey, exact: true });
+
+    return !query || (!query.isActive() && query.state.fetchStatus !== 'fetching');
+  };
+
+  if (!settled()) {
+    await new Promise<void>((resolve) => {
+      const unsubscribe = cache.subscribe(() => {
+        if (settled()) {
+          unsubscribe();
+          resolve();
+        }
+      });
+    });
+  }
+  await queryClient.cancelQueries({ queryKey, exact: true });
 }

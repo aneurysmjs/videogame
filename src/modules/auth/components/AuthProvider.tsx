@@ -17,7 +17,8 @@ type AuthApi = typeof import('../infra/auth');
 interface AuthContextVal {
   state: AuthState;
   signIn: () => Promise<void>;
-  signOut: () => Promise<void>;
+  /** Signs the player out. Whether they are now: false when Firebase failed, said in a toast. */
+  signOut: () => Promise<boolean>;
   /**
    * Google asks the signed-in player who they are once more, in a popup: Firebase deletes a user
    * only after a recent sign-in. Call it straight from a click. Rejects with Firebase's error.
@@ -25,6 +26,14 @@ interface AuthContextVal {
   reauthenticate: () => Promise<void>;
   /** Deletes the signed-in player's Firebase user, which signs them out. Rejects with Firebase's error. */
   deleteUser: () => Promise<void>;
+  /**
+   * The signed-in player's account is not synced (`useAccount`): `useDeleteAccount` holds it while
+   * it deletes the account, and after, for as long as that player stays signed in, so no sync
+   * makes the account again. The next sign-in, even the same player's, syncs as any other.
+   */
+  accountSyncHeld: boolean;
+  /** Holds the sync of the account of `uid` (the signed-in player), or releases it (`null`). */
+  holdAccountSync: (uid: string | null) => void;
 }
 
 const AuthContext = createStableContext<AuthContextVal | null>('auth', null);
@@ -37,6 +46,7 @@ const AuthContext = createStableContext<AuthContextVal | null>('auth', null);
 export function AuthProvider({ children }: PropsWithChildren) {
   const { t } = useTranslation();
   const [state, setState] = useState<AuthState>({ status: 'loading' });
+  const [syncHeldFor, setSyncHeldFor] = useState<string | null>(null);
   const api = useRef<AuthApi | null>(null);
 
   useEffect(() => {
@@ -49,9 +59,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
           return;
         }
         api.current = loaded;
-        unsubscribe = loaded.watchUser((user) =>
-          setState(user ? { status: 'signed-in', user } : { status: 'signed-out' }),
-        );
+        unsubscribe = loaded.watchUser((user) => {
+          setState(user ? { status: 'signed-in', user } : { status: 'signed-out' });
+          // In the same render as the new session: a hold lasts while its player stays signed in.
+          setSyncHeldFor((held) => (user && user.uid === held ? held : null));
+        });
       })
       .catch((error: unknown) => {
         // Not configured (no .env.local) or failed to load: nobody can sign in.
@@ -84,8 +96,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const signOut = useCallback(async () => {
     try {
       await api.current?.signOut();
+      return true;
     } catch {
       toast.error(t('auth.sign_out_failed'));
+      return false;
     }
   }, [t]);
 
@@ -98,9 +112,19 @@ export function AuthProvider({ children }: PropsWithChildren) {
     await loaded(api.current).deleteSignedInUser();
   }, []);
 
+  const accountSyncHeld = state.status === 'signed-in' && state.user.uid === syncHeldFor;
+
   const value = useMemo(
-    () => ({ state, signIn, signOut, reauthenticate, deleteUser }),
-    [state, signIn, signOut, reauthenticate, deleteUser],
+    () => ({
+      state,
+      signIn,
+      signOut,
+      reauthenticate,
+      deleteUser,
+      accountSyncHeld,
+      holdAccountSync: setSyncHeldFor,
+    }),
+    [state, signIn, signOut, reauthenticate, deleteUser, accountSyncHeld],
   );
 
   return <AuthContext value={value}>{children}</AuthContext>;
