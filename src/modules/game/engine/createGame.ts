@@ -214,8 +214,9 @@ export interface CreateGameParams {
   /** Whether the player starts untouchable (`Game.setUntouchable`). */
   untouchable?: boolean;
   /**
-   * Draw as a phone can (phase 6 of the slicer's plan): the pieces of cuts cast no shadows. Unless
-   * told, a device whose main pointer is a finger (`(pointer: coarse)`).
+   * Draw as a phone can (phase 6 of the slicer's plan): no shadows at all, which every mesh that
+   * casts one is drawn again for. Unless told, a device whose main pointer is a finger
+   * (`(pointer: coarse)`).
    */
   lowTier?: boolean;
 }
@@ -281,7 +282,7 @@ export function createGame(
   let beat = Infinity;
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !lowTier;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.domElement.style.display = 'block';
   container.append(renderer.domElement);
@@ -341,7 +342,7 @@ export function createGame(
 
   // The player's laser, and the pieces of what it has cut up.
   const laserView = createLaserBeam(scene);
-  const fragmentView = createFragmentView(scene, { shadows: !lowTier });
+  const fragmentView = createFragmentView(scene);
   // Rockets in flight, drawn as the launcher that fired each says, and their blasts.
   const rocketView = createRocketView(scene, { weapons: content.weapons });
 

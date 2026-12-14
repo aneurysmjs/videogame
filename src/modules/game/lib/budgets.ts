@@ -70,7 +70,7 @@ export interface PieceBudget {
   /** Cuts made in one step: the rest wait for the next steps, in turn (`sweepLaser`). */
   cutsAStep: number;
   /**
-   * Draw calls 40 pieces may take, drawn as a phone draws them: no shadows from pieces
+   * Draw calls 40 pieces may take, drawn as a phone draws them: no shadows at all
    * (`engine/fragments.test.ts` counts them). A piece is a call a material: a soldier's top
    * with the rifle in its hands four (body, rifle, sight, cut), its legs two, so 40 pieces of
    * soldiers cut once each at the chest take 120. Swept so in the arena, 40 took 106.

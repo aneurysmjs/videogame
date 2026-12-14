@@ -638,8 +638,11 @@ function soldier(metal: THREE.Material, glow: THREE.Material): Sliceable {
   return { root, parts: [...parts, ...rifle] };
 }
 
-/** Draw calls a scene takes, as three counts them: one a group drawn, again for a shadow. */
-function drawCallsOf(scene: THREE.Scene): number {
+/**
+ * Draw calls a scene takes, as three counts them: one a group drawn, and where the renderer draws
+ * shadows, again for each that casts one.
+ */
+function drawCallsOf(scene: THREE.Scene, shadows: boolean): number {
   let calls = 0;
 
   scene.traverse((object) => {
@@ -648,7 +651,7 @@ function drawCallsOf(scene: THREE.Scene): number {
         ? object.geometry.groups.filter(({ materialIndex = 0 }) => object.material[materialIndex])
             .length
         : 1;
-      calls += drawn * (object.castShadow ? 2 : 1);
+      calls += drawn * (shadows && object.castShadow ? 2 : 1);
     }
   });
 
@@ -656,10 +659,10 @@ function drawCallsOf(scene: THREE.Scene): number {
 }
 
 describe('createFragmentView, on a phone (phase 6)', () => {
-  /** Forty pieces of soldiers cut every way, drawn by a view as a phone draws them, or not. */
-  function fortyPieces(shadows: boolean) {
+  /** Forty pieces of soldiers cut every way, drawn by a view. */
+  function fortyPieces() {
     const scene = new THREE.Scene();
-    const view = createFragmentView(scene, { shadows });
+    const view = createFragmentView(scene);
     const metal = new THREE.MeshStandardMaterial();
     const glow = new THREE.MeshBasicMaterial();
     let id = 0;
@@ -679,18 +682,19 @@ describe('createFragmentView, on a phone (phase 6)', () => {
   }
 
   it('draws each piece in one mesh, one draw call a material, in the budget with 40 of them', () => {
-    const phone = fortyPieces(false);
+    const pieces = fortyPieces();
     const meshes: THREE.Mesh[] = [];
-    phone.traverse((object) => {
+    pieces.traverse((object) => {
       if (object instanceof THREE.Mesh) {
         meshes.push(object);
       }
     });
 
     expect(meshes).toHaveLength(40);
-    expect(drawCallsOf(phone)).toBeLessThanOrEqual(PIECE_BUDGET.drawCalls);
-    // Each again for its shadow, where shadows are drawn.
-    expect(drawCallsOf(fortyPieces(true))).toBe(2 * drawCallsOf(phone));
+    // A phone draws no shadows (`lowTier`, `engine/createGame.ts`).
+    expect(drawCallsOf(pieces, false)).toBeLessThanOrEqual(PIECE_BUDGET.drawCalls);
+    // Elsewhere each is drawn again for its shadow.
+    expect(drawCallsOf(pieces, true)).toBe(2 * drawCallsOf(pieces, false));
   });
 });
 

@@ -346,8 +346,9 @@ src/modules/game/
                 #   it; the jump's timing;
                 #   liftedAir(): how far through the jump she is shown while drones lift her
   engine/       # three.js + DOM, no React
-    createGame.ts  # renderer, scene, the loop (input → stepGame → events played → views
-                   #   synced), the laser's port over the views, follow camera; the Game handle
+    createGame.ts  # renderer (no shadows on a low tier), scene, the loop (input → stepGame →
+                   #   events played → views synced), the laser's port over the views, follow
+                   #   camera; the Game handle
     frame.ts       # GameFrame (what a frame draws from) and FrameView (sync, dispose)
     world.ts       # createWorld: draws a level's floor and blocks, a block with a prop as its
                    #   model once loaded (its box until then), decor; ready, dispose
@@ -385,7 +386,6 @@ src/modules/game/
                    #   piecesOf (lumps that touch), gather
     fragments.ts   # sliceSolid: cut what is on screen into its pieces, one mesh each (and the
                    #   outline of the faces cut, for the burst); createFragmentView draws them
-                   #   (no shadows on a low tier)
     scars.ts       # where a cut marked a piece: SCAR, a vertex's distance to a cut, the cut's
                    #   time and its face (addScar; markSplit spreads it over the surface)
     cutLook.ts     # createCutLook: one material for every cut face, one variant of each
@@ -1104,12 +1104,16 @@ plugin for the dev server only (see Editor).
     `engine/fragments.test.ts` counts them, as `props.test.ts` counts walls (83 for its 40, and
     314 on main: a mesh a part, each drawn again for its shadow). On a low tier
     (`CreateGameParams.lowTier`: unless told, a device whose main pointer is a finger,
-    `(pointer: coarse)`) pieces cast no shadows; elsewhere they do, twice the calls. Pieces
+    `(pointer: coarse)`) nothing casts a shadow: the renderer draws none
+    (`renderer.shadowMap.enabled`). Elsewhere pieces do, twice the calls. Pieces
     hold at most `PIECE_BUDGET.triangles` (150,000, those not yet fading), and a step makes one
     cut (`cutsAStep`). Joining a piece's parts costs about 0.3 ms a cut of a soldier with its
     rifle. **The frame is not in the plan's budget yet** (under 150 calls with 40 pieces): in
     a browser, twelve soldiers swept at the chest left 40 pieces in 106 calls (398 on main, in
-    154 meshes), but the scene without them took 139, the soldiers' shadows most of it. Nothing
+    154 meshes), and twelve soldiers alone take 150: ten draws each, its body, its mood light
+    and its drawn rifle, seven meshes and a sight. Shadows are not what costs: the soldiers
+    cast none, and the rest's took 18 calls of 168. With them off, 44 pieces left the frame at
+    240 (245 with 40 before). A rifle drawn as one mesh would save six draws a soldier. Nothing
     has been timed on a phone (which phone is open decision 5 of the plan), and
     `webglcontextlost` is not handled.
 - **Player health** (`lib/vitals.ts`): bolts (`stepFlight` with the player as the only target)

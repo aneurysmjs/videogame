@@ -902,14 +902,6 @@ interface Entry {
   part: SolidPart;
 }
 
-export interface FragmentViewOptions {
-  /**
-   * Whether the pieces cast shadows: each is drawn again for them, a draw call a material, so a
-   * phone draws none (`lowTier`, `engine/createGame.ts`). They still take the level's.
-   */
-  shadows?: boolean;
-}
-
 interface PlaceParams {
   from: Fragment;
   body: Fragment;
@@ -920,10 +912,7 @@ interface PlaceParams {
  * Draws the pieces of cut-up solids. One group per piece, keyed by id, holding its one mesh; the
  * bodies (`lib/fragments.ts`) are the only truth for where they are.
  */
-export function createFragmentView(
-  scene: THREE.Scene,
-  { shadows = true }: FragmentViewOptions = {},
-): FragmentView {
+export function createFragmentView(scene: THREE.Scene): FragmentView {
   const entries = new Map<number, Entry>();
   const turn = new THREE.Quaternion();
   // Every piece's cuts, in one material, and its surfaces with their rims, one of each.
@@ -990,7 +979,7 @@ export function createFragmentView(
         ...surfaces.map((surface) => look.scarred(surface)),
         look.material,
       ]);
-      mesh.castShadow = shadows;
+      mesh.castShadow = true;
       mesh.receiveShadow = true;
       root.add(mesh);
 
