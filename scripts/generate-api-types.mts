@@ -18,7 +18,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** The generator, pinned: another version may write other bytes, which the check would call drift. */
@@ -64,26 +64,49 @@ function filesOf(api: string): ModuleFiles {
   };
 }
 
+/** A program to start, and what to give it. */
+interface Command {
+  file: string;
+  args: string[];
+}
+
+/**
+ * pnpm, run with `args`, started with no shell. `execFileSync('pnpm')` cannot start the `pnpm.cmd`
+ * that npm and Corepack install on Windows, so this starts the pnpm running this script, which
+ * says where it is (`npm_execpath`): a script of its (`pnpm.cjs`) with this Node, or its own
+ * executable (`pnpm.exe`, a standalone pnpm) as it is. Run by hand, or by another package manager,
+ * it is the `pnpm` on the PATH.
+ */
+function pnpm(args: readonly string[]): Command {
+  const own = process.env.npm_execpath;
+
+  if (!own || !basename(own).toLowerCase().startsWith('pnpm')) {
+    return { file: 'pnpm', args: [...args] };
+  }
+
+  return /\.[cm]?js$/i.test(own)
+    ? { file: process.execPath, args: [own, ...args] }
+    : { file: own, args: [...args] };
+}
+
 /**
  * Write `spec`'s types to `output`, as openapi-typescript writes them. Throws when it cannot, with
  * the reason, so a `--check` still removes its temporary folder before the run fails.
  */
 function generate(spec: string, output: string): void {
+  const { file, args } = pnpm([
+    '--silent',
+    `--package=${CLASSIC_TYPESCRIPT}`,
+    `--package=${OPENAPI_TYPESCRIPT}`,
+    'dlx',
+    'openapi-typescript',
+    spec,
+    '--output',
+    output,
+  ]);
+
   try {
-    execFileSync(
-      'pnpm',
-      [
-        '--silent',
-        `--package=${CLASSIC_TYPESCRIPT}`,
-        `--package=${OPENAPI_TYPESCRIPT}`,
-        'dlx',
-        'openapi-typescript',
-        spec,
-        '--output',
-        output,
-      ],
-      { stdio: ['ignore', 'ignore', 'pipe'] },
-    );
+    execFileSync(file, args, { stdio: ['ignore', 'ignore', 'pipe'] });
   } catch (error) {
     const failure = `openapi-typescript failed on ${relative(ROOT, spec)}:\n${whyItFailed(error)}`;
 

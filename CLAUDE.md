@@ -239,8 +239,9 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
 - **The types come from the API's specs.** The API commits one OpenAPI spec per module
   (`openapi/<api-module>.json`). `scripts/generate-api-types.mts` turns each into
   `src/modules/<ui-module>/infra/<api-module>.generated.ts` with `openapi-typescript` (pinned in
-  the script, run through `pnpm dlx`). It reads `../videogame-api/openapi`, or
-  `VIDEOGAME_API_SPECS`. `MODULES` says which UI module takes which API module: `users` → `auth`
+  the script, run through `pnpm dlx`, started as the pnpm running the script, `npm_execpath`, with
+  no shell: Windows' `pnpm.cmd` cannot be started by name). It reads `../videogame-api/openapi`,
+  or `VIDEOGAME_API_SPECS` (blank is unset). `MODULES` says which UI module takes which API module: `users` → `auth`
   so far. The generated files are committed, never edited, and skipped by oxlint and oxfmt.
   `pnpm check` generates them again into a temp folder and fails on any difference (a file that
   is missing included), so a spec that changed without `pnpm api:types` stops the push.
@@ -263,8 +264,10 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   `PUT /v1/users/accounts/me` (the same answer however often it is called). `AccountSync` (in the
   root, under `AuthProvider`, showing nothing) syncs it when a player signs in, and again every
   55 minutes (`ACCOUNT_SYNC_EVERY`), so a new name or photo reaches the API as Firebase renews the
-  token. Every other route that acts for a player answers 403 until the account exists: read it
-  with `useAccount()` and wait for `isSuccess`. A 4xx is not tried again, but a 401 is, as a 5xx
+  token. A sign-out marks that player's account stale, not refetched, so signing back in at once
+  shows it and syncs it (it would otherwise stay fresh, and cached for minutes). Every other
+  route that acts for a player answers 403 until the account exists: read it with `useAccount()`
+  and wait for `isSuccess`. A 4xx is not tried again, but a 401 is, as a 5xx
   or a network failure is (twice: `SYNC_RETRIES`): it is what a token Firebase could not renew for
   a moment gets, and each try asks for the token again. An answer about another uid (signed out
   and someone else in on the way) is refused. A failed sync is logged and the game plays on, as a
