@@ -1,4 +1,4 @@
-import { LogOut } from 'lucide-react';
+import { LogOut, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -17,6 +17,7 @@ import { useStoredLocale } from '@/hooks/useStoredLocale';
 import { LOCALE_NAMES, parseLocale, saveLocale, SUPPORTED_LOCALES } from '@/lib/locale';
 import { type AuthUser, initialsOf } from '../lib/user';
 import { useAuth } from './AuthProvider';
+import { DeleteAccountDialog } from './DeleteAccountDialog';
 import { SignInButton } from './SignInButton';
 
 /** The header's account control: "Sign in with Google", or the player's menu once signed in. */
@@ -42,6 +43,7 @@ interface UserMenuProps {
 function UserMenu({ user, onSignOut }: UserMenuProps) {
   const { t } = useTranslation();
   const locale = useStoredLocale();
+  const [deleting, setDeleting] = useState(false);
 
   const pickLocale = (value: unknown) => {
     const picked = parseLocale(value);
@@ -52,41 +54,49 @@ function UserMenu({ user, onSignOut }: UserMenuProps) {
   };
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button variant="ghost" size="sm" aria-label={t('menu.account', { name: user.name })} />
-        }
-      >
-        <Avatar user={user} />
-        <span className="max-w-32 truncate max-sm:hidden">{user.name}</span>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-auto min-w-56">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>
-            <span className="block text-sm text-foreground">{user.name}</span>
-            {user.email && <span className="block font-normal">{user.email}</span>}
-          </DropdownMenuLabel>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>{t('menu.language')}</DropdownMenuLabel>
-          <DropdownMenuRadioGroup value={locale} onValueChange={pickLocale}>
-            {SUPPORTED_LOCALES.map((each) => (
-              // Each in its own language, and said so, for a screen reader to read it right.
-              <DropdownMenuRadioItem key={each} value={each} lang={each}>
-                {LOCALE_NAMES[each]}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={onSignOut}>
-          <LogOut />
-          {t('menu.sign_out')}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button variant="ghost" size="sm" aria-label={t('menu.account', { name: user.name })} />
+          }
+        >
+          <Avatar user={user} />
+          <span className="max-w-32 truncate max-sm:hidden">{user.name}</span>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-auto min-w-56">
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>
+              <span className="block text-sm text-foreground">{user.name}</span>
+              {user.email && <span className="block font-normal">{user.email}</span>}
+            </DropdownMenuLabel>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>{t('menu.language')}</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={locale} onValueChange={pickLocale}>
+              {SUPPORTED_LOCALES.map((each) => (
+                // Each in its own language, and said so, for a screen reader to read it right.
+                <DropdownMenuRadioItem key={each} value={each} lang={each}>
+                  {LOCALE_NAMES[each]}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={onSignOut}>
+            <LogOut />
+            {t('menu.sign_out')}
+          </DropdownMenuItem>
+          <DropdownMenuItem variant="destructive" onClick={() => setDeleting(true)}>
+            <Trash2 />
+            {t('menu.delete_account')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {/* Outside the menu, which closes (and unmounts what it holds) when an item is picked. */}
+      <DeleteAccountDialog open={deleting} onOpenChange={setDeleting} />
+    </>
   );
 }
 

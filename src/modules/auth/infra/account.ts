@@ -1,4 +1,4 @@
-import { unwrap } from '@/lib/apiClient';
+import { isApiError, unwrap } from '@/lib/apiClient';
 import { usersApi } from '@/modules/auth/infra/users.api';
 import type { Account } from '@/modules/auth/infra/users.types';
 
@@ -22,4 +22,19 @@ export async function syncAccount({ uid, signal }: SyncAccountParams): Promise<A
   }
 
   return account;
+}
+
+/**
+ * Deletes the signed-in player's account, and everything the API keeps for it
+ * (`DELETE /v1/users/accounts/me`). One already gone (a 404: an earlier try got this far, and then
+ * Firebase failed) counts as deleted.
+ */
+export async function deleteAccount(): Promise<void> {
+  try {
+    unwrap(await usersApi.DELETE('/v1/users/accounts/me'));
+  } catch (error) {
+    if (!(isApiError(error) && error.status === 404)) {
+      throw error;
+    }
+  }
 }

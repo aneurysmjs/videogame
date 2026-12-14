@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { getI18n } from '@/lib/i18n';
 import {
+  type AdminStatusParams,
+  adminStatus,
   type AuthUser,
   initialsOf,
   isAdmin,
@@ -56,6 +58,7 @@ describe('signInErrorMessage', () => {
 
   it('explains a blocked popup, and has a message for anything else', () => {
     expect(said('auth/popup-blocked')).toMatch(/pop-ups/);
+    expect(said('auth/user-mismatch')).toMatch(/another Google account/);
     expect(said('auth/configuration-not-found')).toMatch(/isn’t enabled/);
     expect(said('auth/internal-error')).toMatch(/Try again/);
     expect(said(undefined)).toMatch(/Try again/);
@@ -105,5 +108,52 @@ describe('admin', () => {
     expect(isAdmin({ ...ada, email: '' }, ['ada@gmail.com'])).toBe(false);
     expect(isAdmin(null, ['ada@gmail.com'])).toBe(false);
     expect(isAdmin(ada, [])).toBe(false);
+  });
+
+  describe('adminStatus', () => {
+    /** Ada, on the env's list, with an API whose sync has answered that she is a player. */
+    const params: AdminStatusParams = {
+      user: ada,
+      hasApi: true,
+      role: 'player',
+      syncing: false,
+      adminEmails: ['ada@gmail.com'],
+    };
+
+    it('takes the account’s role, and nothing else, when there is an API', () => {
+      expect(adminStatus(params)).toEqual({ isAdmin: false, pending: false });
+      expect(adminStatus({ ...params, role: 'admin', adminEmails: [] })).toEqual({
+        isAdmin: true,
+        pending: false,
+      });
+    });
+
+    it('is pending until the account’s sync answers, and nobody once it has failed', () => {
+      expect(adminStatus({ ...params, role: undefined, syncing: true })).toEqual({
+        isAdmin: false,
+        pending: true,
+      });
+      expect(adminStatus({ ...params, role: undefined, syncing: false })).toEqual({
+        isAdmin: false,
+        pending: false,
+      });
+    });
+
+    it('reads the env’s list when there is no API', () => {
+      const noApi = { ...params, hasApi: false, role: undefined, syncing: true };
+
+      expect(adminStatus(noApi)).toEqual({ isAdmin: true, pending: false });
+      expect(adminStatus({ ...noApi, adminEmails: [] })).toEqual({
+        isAdmin: false,
+        pending: false,
+      });
+    });
+
+    it('is nobody, and known, for nobody signed in', () => {
+      expect(adminStatus({ ...params, user: null, role: 'admin', syncing: true })).toEqual({
+        isAdmin: false,
+        pending: false,
+      });
+    });
   });
 });

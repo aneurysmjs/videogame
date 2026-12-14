@@ -152,35 +152,55 @@ creates the account, so there is no separate sign-up. What enforces "Google only
 console (Authentication → Sign-in method: only Google enabled), not the code.
 
 - `infra/auth.ts` wraps Firebase (`watchUser`, `signInWithGoogle` with a popup and
-  `prompt: select_account`, `signOut`) and hands out plain `AuthUser` data (`lib/user.ts`), never
-  Firebase's `User`.
+  `prompt: select_account`, `signOut`, and for deleting an account `reauthenticate` and
+  `deleteSignedInUser`) and hands out plain `AuthUser` data (`lib/user.ts`), never Firebase's
+  `User`.
 - `AuthProvider` (in the root) loads Firebase with `import()` in an effect, so it stays out of the
-  shell and the first bundle, and exposes `useAuth()` → `{ state, isAdmin, signIn, signOut }`.
+  shell and the first bundle, and exposes `useAuth()` →
+  `{ state, signIn, signOut, reauthenticate, deleteUser }`.
   `state` is `loading` until Firebase reports the session (kept across reloads by Firebase
   itself), and `unavailable` when Firebase isn't configured: then nobody can sign in, so nobody
   can play.
 - `SignInButton` is "Sign in with Google", disabled until Firebase has loaded so the popup opens
   straight from the click (browsers block popups opened later). The header's `AccountMenu` shows
-  it, then the player's menu once signed in (the language, and Sign out); the landing page shows
-  a large one. Sign-in errors become a toast (`signInErrorMessage` gives the message's key);
-  closing the popup is not an error and says nothing.
+  it, then the player's menu once signed in (the language, Sign out, and Delete account); the
+  landing page shows a large one. Sign-in errors become a toast (`signInErrorMessage` gives the
+  message's key); closing the popup is not an error and says nothing.
 - New sign-in domains (a custom domain) must be added under Authentication → Settings →
   Authorized domains. `localhost`, `lady-drones.web.app` and `lady-drones.firebaseapp.com` are
   there by default.
 - **Only signed-in players play.** `/` renders `Home` (`src/modules/home/`): a spinner while
   `loading` (so a signed-in player never sees the landing page flash past), the game once
-  signed in (keyed by `uid`: another player gets a new game), and `Landing` otherwise. Signing
-  out unmounts the game.
-- **Admins, for now a list of emails**: `VITE_ADMIN_EMAIL`, one email or several separated by
-  commas (`a@example.com, b@example.com`). `parseAdminEmails` (`lib/user.ts`) reads it, trimmed
-  and lowercased, dropping any entry that is not an email (a typo makes nobody an admin, never
-  everybody); unset or empty means nobody. `isAdmin` is true only for a signed-in player whose
-  **verified** email is one of them, ignoring case. An admin gets the editor
+  signed in (keyed by `uid` and role: another player gets a new game, and so does an admin whose
+  role arrives once the game has started), and `Landing` otherwise. Signing out unmounts the game.
+- **Admins: the account's role**, read with `useAdminStatus()` → `{ isAdmin, pending }`
+  (`adminStatus` in `lib/user.ts`, pure and tested). An admin gets the editor
   (`GameView canEdit`), their saved settings and the workbench; everyone else gets only the Menu
-  button and plays with `DEFAULT_TUNING`. The variable keeps its singular name, so a file with
-  one email still works. It is a UI decision made in the browser, and the emails end up in the
-  bundle: anything that must really be protected needs roles (custom claims) checked by Firebase
-  security rules or a server. Replace it with roles when they exist.
+  button and plays with `DEFAULT_TUNING`.
+  - **With an API, the account's role decides** (`role` on `PUT /v1/users/accounts/me`: `player`
+    or `admin`). The API sets it from its own `ADMIN_EMAILS`, for a Google-verified email only, and
+    holds every admin's route to it, so the page agrees with what the API allows. Until the
+    account's sync answers it is `pending`; a failed sync leaves nobody an admin.
+  - **A player's game is never held for the account.** `Home` keys the game by uid _and_ role, so
+    the admin's game, started as a player's while the sync is on its way, starts again as theirs
+    when it answers (`GameView` takes its tuning and its editor when it starts). The workbench
+    shows a spinner while it is `pending`.
+  - **With no API** (`VITE_API_URL` unset: the deployed site, until it has one), `VITE_ADMIN_EMAIL`
+    decides, as before: one email or several separated by commas. `parseAdminEmails` reads it,
+    trimmed and lowercased, dropping any entry that is not an email (a typo makes nobody an
+    admin, never everybody), and `isAdmin` is true only for a signed-in player whose **verified**
+    email is one of them. The emails end up in the bundle. It goes once the deployed site has an
+    API (the plan's Phase 6).
+- **Deleting the account** (`AccountMenu` → Delete account → `DeleteAccountDialog`, run by
+  `useDeleteAccount`), in the one order that leaves nothing behind: Google asks who this is in a
+  popup opened from the click (`reauthenticate`: Firebase deletes a user only after a recent
+  sign-in, and nothing is deleted before it says yes); then `DELETE /v1/users/accounts/me` (a 404
+  counts as done); then Firebase deletes the user, which signs them out. If Firebase fails, they
+  are signed out anyway and told to sign in and delete again. `useAccount` syncs nothing while it
+  runs (it waits on the mutation's key), or a sync between the two deletes would make the account
+  again. Closing the popup says nothing; every other ending is a toast. Another tab or device
+  still open on the game holds a token from before the delete, good for up to an hour, and its
+  sync makes a new, empty account: an open decision in the API's plan, not handled here.
 
 **The videogame API** is a Rust service in its own repo (`../videogame-api`; its README says how
 to run it). The browser calls it at `VITE_API_URL`, sending the signed-in player's Firebase ID
@@ -188,7 +208,8 @@ token as `Authorization: Bearer …`. The API checks the token and mints no cred
 so there is no cookie and no session to keep here. The API is on another origin, so it must allow
 this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answer from the page.
 
-- **`VITE_API_URL` unset means the API is not called**, and nothing in the game needs it yet.
+- **`VITE_API_URL` unset means the API is not called**: the game plays as before, with the
+  admins from `VITE_ADMIN_EMAIL`.
   `readApiConfig` (`src/lib/apiConfig.ts`, pure, tested) takes an `http(s)` URL and drops a
   trailing slash. Anything else is `invalid`: logged once, and the API is not called.
 - **The types come from the API's specs.** The API commits one OpenAPI spec per module
@@ -220,7 +241,8 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   with `useAccount()` and wait for `isSuccess`. A 4xx is not tried again, but a 401 is, as a 5xx
   or a network failure is (twice: `SYNC_RETRIES`): it is what a token Firebase could not renew for
   a moment gets, and each try asks for the token again. An answer about another uid (signed out
-  and someone else in on the way) is refused. A failed sync is logged and the game plays on.
+  and someone else in on the way) is refused. A failed sync is logged and the game plays on, as a
+  player's: the account is what says who is an admin.
 - **Running both here**: the API on port 4001, with `CORS_ALLOWED_ORIGINS` holding
   `http://localhost:3000`, and `FIREBASE_PROJECT_ID=lady-drones` with **no**
   `FIREBASE_AUTH_EMULATOR_HOST`: the browser signs in with real Google tokens, and the API's
@@ -1925,9 +1947,10 @@ plugin for the dev server only (see Editor).
 The admin's page for bringing content in, beside the game: a model from Meshy is checked,
 fitted and watched in a fight, the camera set up, a level drawn and played, and the laser's
 cuts timed on the device, without a line of code. **For the admin only**, as the editor is
-(`WorkbenchPage`: `isAdmin`; anyone else gets a line saying so, and a sign-in button when signed
-out); the header links to it for the admin. The route is `src/routes/workbench.tsx` (`ssr:
-false`). **Save to project only under `pnpm dev`**, as in the editor.
+(`WorkbenchPage`: `useAdminStatus`, a spinner while it is pending; anyone else gets a line saying
+so, and a sign-in button when signed out); the header links to it for the admin. The route is
+`src/routes/workbench.tsx` (`ssr: false`). **Save to project only under `pnpm dev`**, as in the
+editor.
 
 - **Its own copy of the definitions** (`Workbench`'s `content`), starting as the project's files
   (`CONTENT`), not the editor's draft, which it leaves alone. What it changes shows in the header

@@ -1,12 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { isApiError } from '@/lib/apiClient';
-import { syncAccount } from '@/modules/auth/infra/account';
+import { deleteAccount, syncAccount } from '@/modules/auth/infra/account';
 import type { Account } from '@/modules/auth/infra/users.types';
 
-// The API stands in: the test says what `PUT /v1/users/accounts/me` answers.
-const api = vi.hoisted(() => ({ PUT: vi.fn<(...args: unknown[]) => Promise<unknown>>() }));
+// The API stands in: the test says what `PUT` and `DELETE /v1/users/accounts/me` answer.
+const api = vi.hoisted(() => ({
+  PUT: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  DELETE: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+}));
 
-vi.mock('@/modules/auth/infra/users.api', () => ({ usersApi: { PUT: api.PUT } }));
+vi.mock('@/modules/auth/infra/users.api', () => ({
+  usersApi: { PUT: api.PUT, DELETE: api.DELETE },
+}));
 
 function accountOf(uid: string): Account {
   return {
@@ -18,6 +23,7 @@ function accountOf(uid: string): Account {
     last_login_at: '2026-12-13T10:00:00Z',
     created_at: '2026-12-13T10:00:00Z',
     updated_at: '2026-12-13T10:00:00Z',
+    role: 'player',
   };
 }
 
@@ -29,6 +35,7 @@ function answers(status: number, body: unknown) {
 
 beforeEach(() => {
   api.PUT.mockReset();
+  api.DELETE.mockReset();
 });
 
 describe('syncAccount', () => {
@@ -53,5 +60,26 @@ describe('syncAccount', () => {
 
     expect(isApiError(thrown)).toBe(true);
     expect(thrown).toMatchObject({ status: 401, message: 'invalid Firebase ID token' });
+  });
+});
+
+describe('deleteAccount', () => {
+  it('deletes the signed-in player’s account', async () => {
+    api.DELETE.mockResolvedValue(answers(204, undefined));
+
+    await expect(deleteAccount()).resolves.toBeUndefined();
+    expect(api.DELETE).toHaveBeenCalledWith('/v1/users/accounts/me');
+  });
+
+  it('counts an account already gone as deleted', async () => {
+    api.DELETE.mockResolvedValue(answers(404, { error: 'this sign-in has no account yet' }));
+
+    await expect(deleteAccount()).resolves.toBeUndefined();
+  });
+
+  it('throws any other failure, with its status', async () => {
+    api.DELETE.mockResolvedValue(answers(500, { error: 'internal server error' }));
+
+    await expect(deleteAccount()).rejects.toMatchObject({ status: 500 });
   });
 });

@@ -11,7 +11,7 @@ import {
 import type { MessageKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { AccountMenu } from '@/modules/auth/components/AccountMenu';
-import { useAuth } from '@/modules/auth/components/AuthProvider';
+import { useAdminStatus } from '@/modules/auth/hooks/useAdminStatus';
 
 interface NavLink {
   to: '/' | '/workbench';
@@ -28,7 +28,7 @@ interface HeaderProps {
 
 export const Header: FC<HeaderProps> = ({ className }) => {
   const { t } = useTranslation();
-  const { isAdmin } = useAuth();
+  const { isAdmin } = useAdminStatus();
   const links = isAdmin ? [...navLinks, ...adminLinks] : navLinks;
 
   return (

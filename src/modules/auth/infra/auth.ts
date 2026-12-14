@@ -1,8 +1,11 @@
 import {
+  deleteUser,
   GoogleAuthProvider,
   onAuthStateChanged,
+  reauthenticateWithPopup,
   signInWithPopup,
   signOut as firebaseSignOut,
+  type User,
 } from 'firebase/auth';
 import { getFirebaseAuth } from '@/lib/firebase';
 import { type AuthUser, toAuthUser } from '../lib/user';
@@ -33,4 +36,39 @@ export async function signInWithGoogle(): Promise<void> {
 
 export async function signOut(): Promise<void> {
   await firebaseSignOut(getFirebaseAuth());
+}
+
+function signedInUser(): User {
+  const user = getFirebaseAuth().currentUser;
+
+  if (!user) {
+    throw new Error('Nobody is signed in.');
+  }
+
+  return user;
+}
+
+/**
+ * Asks Google once more who the signed-in player is, in a popup, with their account offered first:
+ * Firebase deletes a user only after a recent sign-in, and this is one. Call it straight from a
+ * click, as `signInWithGoogle`. Rejects with a Firebase error (`code`), `auth/user-mismatch` when
+ * they pick another Google account.
+ */
+export async function reauthenticate(): Promise<void> {
+  const user = signedInUser();
+  const provider = new GoogleAuthProvider();
+
+  provider.setCustomParameters({
+    prompt: 'select_account',
+    ...(user.email && { login_hint: user.email }),
+  });
+  await reauthenticateWithPopup(user, provider);
+}
+
+/**
+ * Deletes the signed-in player's Firebase user, which signs them out. Rejects with a Firebase error
+ * (`code`): `auth/requires-recent-login` unless `reauthenticate` has just run.
+ */
+export async function deleteSignedInUser(): Promise<void> {
+  await deleteUser(signedInUser());
 }

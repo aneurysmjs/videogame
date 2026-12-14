@@ -10,16 +10,21 @@ import {
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { createStableContext } from '@/lib/createStableContext';
-import { type AuthState, isAdmin, parseAdminEmails, signInErrorMessage } from '../lib/user';
+import { type AuthState, signInErrorMessage } from '../lib/user';
 
 type AuthApi = typeof import('../infra/auth');
 
 interface AuthContextVal {
   state: AuthState;
-  /** The signed-in player may use the editor (see `isAdmin`). */
-  isAdmin: boolean;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
+  /**
+   * Google asks the signed-in player who they are once more, in a popup: Firebase deletes a user
+   * only after a recent sign-in. Call it straight from a click. Rejects with Firebase's error.
+   */
+  reauthenticate: () => Promise<void>;
+  /** Deletes the signed-in player's Firebase user, which signs them out. Rejects with Firebase's error. */
+  deleteUser: () => Promise<void>;
 }
 
 const AuthContext = createStableContext<AuthContextVal | null>('auth', null);
@@ -84,20 +89,29 @@ export function AuthProvider({ children }: PropsWithChildren) {
     }
   }, [t]);
 
+  // From a click too, and only for a signed-in player, so Firebase is loaded by then.
+  const reauthenticate = useCallback(async () => {
+    await loaded(api.current).reauthenticate();
+  }, []);
+
+  const deleteUser = useCallback(async () => {
+    await loaded(api.current).deleteSignedInUser();
+  }, []);
+
   const value = useMemo(
-    () => ({
-      state,
-      isAdmin: isAdmin(
-        state.status === 'signed-in' ? state.user : null,
-        parseAdminEmails(import.meta.env.VITE_ADMIN_EMAIL),
-      ),
-      signIn,
-      signOut,
-    }),
-    [state, signIn, signOut],
+    () => ({ state, signIn, signOut, reauthenticate, deleteUser }),
+    [state, signIn, signOut, reauthenticate, deleteUser],
   );
 
   return <AuthContext value={value}>{children}</AuthContext>;
+}
+
+function loaded(api: AuthApi | null): AuthApi {
+  if (!api) {
+    throw new Error('Firebase is not loaded: nobody is signed in.');
+  }
+
+  return api;
 }
 
 export function useAuth() {

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/modules/auth/components/AuthProvider';
 import { SignInButton } from '@/modules/auth/components/SignInButton';
+import { useAdminStatus } from '@/modules/auth/hooks/useAdminStatus';
 import { saveChanges } from '@/modules/game/infra/contentSave';
 import { Workbench } from '@/modules/workbench/components/Workbench';
 
@@ -15,13 +16,14 @@ const saveToProject = import.meta.env.DEV ? saveChanges : undefined;
 
 /**
  * `/workbench`, for the admin only, as the editor is: a spinner while it is not yet known who
- * this is, the workbench for the admin, and a line for anyone else.
+ * this is or whether they are the admin, the workbench for the admin, and a line for anyone else.
  */
 export const WorkbenchPage: FC = () => {
-  const { state, isAdmin } = useAuth();
+  const { state } = useAuth();
+  const { isAdmin, pending } = useAdminStatus();
   const { t } = useTranslation();
 
-  if (state.status === 'loading') {
+  if (state.status === 'loading' || pending) {
     return (
       <div className="grid place-items-center">
         <Spinner />

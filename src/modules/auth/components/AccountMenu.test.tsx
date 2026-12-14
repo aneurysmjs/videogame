@@ -1,10 +1,17 @@
-import { act, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { apiError } from '@/lib/apiClient';
 import { LOCALE_STORAGE_KEY, readLocale } from '@/lib/locale';
 import { AccountMenu } from '@/modules/auth/components/AccountMenu';
+import { AccountSync } from '@/modules/auth/components/AccountSync';
 import { AuthProvider } from '@/modules/auth/components/AuthProvider';
+import { authKeys } from '@/modules/auth/hooks/authKeys';
+import type { SyncAccountParams } from '@/modules/auth/infra/account';
+import type { Account } from '@/modules/auth/infra/users.types';
 import type { AuthUser } from '@/modules/auth/lib/user';
 
 // Firebase stands in: the test plays the session (`report`) and watches the calls.
@@ -13,15 +20,39 @@ const firebase = vi.hoisted(() => ({
   watchUser: vi.fn<(onChange: (user: AuthUser | null) => void) => () => void>(),
   signInWithGoogle: vi.fn<() => Promise<void>>(),
   signOut: vi.fn<() => Promise<void>>(),
+  reauthenticate: vi.fn<() => Promise<void>>(),
+  deleteSignedInUser: vi.fn<() => Promise<void>>(),
 }));
 
 vi.mock('@/modules/auth/infra/auth', () => ({
   watchUser: firebase.watchUser,
   signInWithGoogle: firebase.signInWithGoogle,
   signOut: firebase.signOut,
+  reauthenticate: firebase.reauthenticate,
+  deleteSignedInUser: firebase.deleteSignedInUser,
 }));
 
-vi.mock('sonner', () => ({ toast: { error: vi.fn<(message: string) => void>() } }));
+// The API stands in too: its account sync and its delete.
+const api = vi.hoisted(() => ({
+  syncAccount: vi.fn<(params: SyncAccountParams) => Promise<Account>>(),
+  deleteAccount: vi.fn<() => Promise<void>>(),
+}));
+
+vi.mock('@/lib/apiConfig', () => ({
+  API_CONFIG: { ok: true, baseUrl: 'https://api.example.com' },
+}));
+vi.mock('@/modules/auth/infra/account', () => ({
+  syncAccount: api.syncAccount,
+  deleteAccount: api.deleteAccount,
+}));
+
+vi.mock('sonner', () => ({
+  toast: {
+    error: vi.fn<(message: string) => void>(),
+    success: vi.fn<(message: string) => void>(),
+    warning: vi.fn<(message: string) => void>(),
+  },
+}));
 
 const ada: AuthUser = {
   uid: 'u1',
@@ -31,8 +62,11 @@ const ada: AuthUser = {
   photoUrl: null,
 };
 
+let queryClient: QueryClient;
+
 afterEach(() => {
   localStorage.clear();
+  queryClient.clear();
 });
 
 beforeEach(() => {
@@ -44,25 +78,37 @@ beforeEach(() => {
   });
   firebase.signInWithGoogle.mockResolvedValue();
   firebase.signOut.mockResolvedValue();
+  firebase.reauthenticate.mockResolvedValue();
+  firebase.deleteSignedInUser.mockResolvedValue();
+  api.syncAccount.mockImplementation(async ({ uid }) => ({
+    id: '0f8fad5b-d9cb-469f-a165-70867728950e',
+    firebase_uid: uid,
+    email: `${uid}@example.com`,
+    created_at: '2026-12-13T10:00:00Z',
+    updated_at: '2026-12-13T10:00:00Z',
+    role: 'player',
+  }));
+  api.deleteAccount.mockResolvedValue();
+  queryClient = new QueryClient();
 });
 
-async function renderMenu(user: AuthUser | null) {
-  render(
-    <AuthProvider>
-      <AccountMenu />
-    </AuthProvider>,
+function withProviders(children: ReactNode) {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>{children}</AuthProvider>
+    </QueryClientProvider>
   );
+}
+
+async function renderMenu(user: AuthUser | null, children: ReactNode = <AccountMenu />) {
+  render(withProviders(children));
   await vi.waitFor(() => expect(firebase.report).toBeDefined());
   act(() => firebase.report?.(user));
 }
 
 describe('AccountMenu', () => {
   it('waits for Firebase before offering to sign in', async () => {
-    render(
-      <AuthProvider>
-        <AccountMenu />
-      </AuthProvider>,
-    );
+    render(withProviders(<AccountMenu />));
 
     expect(screen.getByRole('button', { name: /Sign in with Google/ })).toBeDisabled();
 
@@ -132,12 +178,160 @@ describe('AccountMenu', () => {
     firebase.watchUser.mockImplementation(() => {
       throw new Error('Firebase is not configured');
     });
-    render(
-      <AuthProvider>
-        <AccountMenu />
-      </AuthProvider>,
-    );
+    render(withProviders(<AccountMenu />));
 
     await vi.waitFor(() => expect(screen.queryByRole('button')).not.toBeInTheDocument());
+  });
+
+  describe('deleting the account', () => {
+    /** Opens the menu, picks "Delete account", and gives the dialog that asks. */
+    async function askToDelete(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(screen.getByRole('button', { name: 'Account: Ada Lovelace' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Delete account' }));
+
+      return screen.findByRole('dialog', { name: 'Delete your account?' });
+    }
+
+    it('asks Google first, then deletes the account, then the Firebase user', async () => {
+      const user = userEvent.setup();
+      await renderMenu(ada);
+
+      const dialog = await askToDelete(user);
+      expect(firebase.reauthenticate).not.toHaveBeenCalled();
+      await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+
+      await vi.waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith('Your account was deleted.'),
+      );
+      const order = [firebase.reauthenticate, api.deleteAccount, firebase.deleteSignedInUser].map(
+        (step) => step.mock.invocationCallOrder[0],
+      );
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      expect(firebase.signOut).not.toHaveBeenCalled();
+    });
+
+    it('deletes nothing when the player closes Google’s popup, and says nothing', async () => {
+      const user = userEvent.setup();
+      await renderMenu(ada);
+      firebase.reauthenticate.mockRejectedValueOnce({ code: 'auth/popup-closed-by-user' });
+
+      const dialog = await askToDelete(user);
+      await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+
+      await vi.waitFor(() =>
+        expect(within(dialog).getByRole('button', { name: 'Delete my account' })).toBeEnabled(),
+      );
+      expect(api.deleteAccount).not.toHaveBeenCalled();
+      expect(firebase.deleteSignedInUser).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it('keeps the Firebase user when the API could not delete the account', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const user = userEvent.setup();
+      await renderMenu(ada);
+      api.deleteAccount.mockRejectedValueOnce(apiError(500, { error: 'internal server error' }));
+
+      const dialog = await askToDelete(user);
+      await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+
+      await vi.waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/nothing was deleted/)),
+      );
+      expect(firebase.deleteSignedInUser).not.toHaveBeenCalled();
+      expect(firebase.signOut).not.toHaveBeenCalled();
+    });
+
+    it('signs the player out, and says so, when Firebase would not delete them', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const user = userEvent.setup();
+      await renderMenu(ada);
+      firebase.deleteSignedInUser.mockRejectedValueOnce({ code: 'auth/network-request-failed' });
+
+      const dialog = await askToDelete(user);
+      await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+
+      await vi.waitFor(() =>
+        expect(toast.warning).toHaveBeenCalledWith(expect.stringMatching(/signed out/)),
+      );
+      expect(api.deleteAccount).toHaveBeenCalledOnce();
+      expect(firebase.signOut).toHaveBeenCalledOnce();
+    });
+
+    it('ends signed out, with nothing synced again, as Firebase reports the user gone', async () => {
+      const user = userEvent.setup();
+      await renderMenu(
+        ada,
+        <>
+          <AccountSync />
+          <AccountMenu />
+        </>,
+      );
+      await vi.waitFor(() => expect(api.syncAccount).toHaveBeenCalledOnce());
+      // As Firebase does: deleting the user signs them out before the call returns.
+      firebase.deleteSignedInUser.mockImplementationOnce(async () => {
+        act(() => firebase.report?.(null));
+      });
+
+      const dialog = await askToDelete(user);
+      await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+
+      await vi.waitFor(() =>
+        expect(toast.success).toHaveBeenCalledWith('Your account was deleted.'),
+      );
+      expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(queryClient.getQueryData(authKeys.account(ada.uid))).toBeUndefined();
+      expect(api.syncAccount).toHaveBeenCalledOnce();
+    });
+
+    it('ends signed out too when Firebase would not delete the user', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const user = userEvent.setup();
+      await renderMenu(
+        ada,
+        <>
+          <AccountSync />
+          <AccountMenu />
+        </>,
+      );
+      await vi.waitFor(() => expect(api.syncAccount).toHaveBeenCalledOnce());
+      firebase.deleteSignedInUser.mockRejectedValueOnce({ code: 'auth/network-request-failed' });
+      firebase.signOut.mockImplementationOnce(async () => {
+        act(() => firebase.report?.(null));
+      });
+
+      const dialog = await askToDelete(user);
+      await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+
+      await vi.waitFor(() => expect(toast.warning).toHaveBeenCalled());
+      expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+      expect(api.syncAccount).toHaveBeenCalledOnce();
+    });
+
+    it('syncs no account while it deletes, or the API would make it again', async () => {
+      const user = userEvent.setup();
+      await renderMenu(
+        ada,
+        <>
+          <AccountSync />
+          <AccountMenu />
+        </>,
+      );
+      await vi.waitFor(() => expect(api.syncAccount).toHaveBeenCalledOnce());
+      let deleted: () => void = () => {};
+      api.deleteAccount.mockImplementationOnce(
+        () => new Promise<void>((resolve) => (deleted = resolve)),
+      );
+
+      const dialog = await askToDelete(user);
+      await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+      await vi.waitFor(() => expect(api.deleteAccount).toHaveBeenCalledOnce());
+      await act(() => queryClient.invalidateQueries());
+
+      expect(api.syncAccount).toHaveBeenCalledOnce();
+      act(() => deleted());
+      await vi.waitFor(() => expect(toast.success).toHaveBeenCalled());
+    });
   });
 });

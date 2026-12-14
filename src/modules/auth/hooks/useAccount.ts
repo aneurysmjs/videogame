@@ -1,4 +1,10 @@
-import { queryOptions, skipToken, useQuery, type UseQueryResult } from '@tanstack/react-query';
+import {
+  queryOptions,
+  skipToken,
+  useIsMutating,
+  useQuery,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import { isApiError } from '@/lib/apiClient';
 import { API_CONFIG } from '@/lib/apiConfig';
 import { useAuth } from '@/modules/auth/components/AuthProvider';
@@ -47,9 +53,15 @@ export function accountQueryOptions(uid: string | null) {
  * The signed-in player's account, as the API keeps it. `AccountSync` keeps it in step for the whole
  * page; anything that needs the account reads it here, and waits for `isSuccess`, since a route
  * that acts for an account answers 403 until the account is made.
+ *
+ * Nothing is synced while the account is being deleted (`useDeleteAccount`): a sync between the
+ * API's delete and Firebase's would make the account again, for a Firebase user about to go.
  */
 export function useAccount(): UseQueryResult<Account> {
   const { state } = useAuth();
+  const deleting = useIsMutating({ mutationKey: authKeys.deleteAccount() }) > 0;
 
-  return useQuery(accountQueryOptions(state.status === 'signed-in' ? state.user.uid : null));
+  return useQuery(
+    accountQueryOptions(state.status === 'signed-in' && !deleting ? state.user.uid : null),
+  );
 }
