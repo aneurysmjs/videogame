@@ -50,7 +50,8 @@ export function accountQueryOptions(uid: string | null) {
  *
  * Nothing is synced while the sync is held (`accountSyncHeld`, while `useDeleteAccount` deletes the
  * account): a sync after the API's delete would make the account again. The account read before
- * stays, so nothing that shows it changes while the deletion runs.
+ * stays, so nothing that shows it changes while the deletion runs; one never read stays unread,
+ * and pending, until the hold ends (`useAdminStatus` does not wait for it).
  */
 export function useAccount(): UseQueryResult<Account> {
   const { state, accountSyncHeld } = useAuth();

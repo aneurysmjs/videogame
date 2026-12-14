@@ -193,7 +193,8 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
   - **With an API, the account's role decides** (`role` on `PUT /v1/users/accounts/me`: `player`
     or `admin`). The API sets it from its own `ADMIN_EMAILS`, for a Google-verified email only, and
     holds every admin's route to it, so the page agrees with what the API allows. Until the
-    account's sync answers it is `pending`; a failed sync leaves nobody an admin.
+    account's sync answers it is `pending`; a failed sync leaves nobody an admin, and so does one
+    held while the account is deleted, before it was read.
   - **A player's game is never held for the account.** `Home` keys the game by uid _and_ role, so
     the admin's game, started as a player's while the sync is on its way, starts again as theirs
     when it answers (`GameView` takes its tuning and its editor when it starts). The workbench
@@ -207,13 +208,16 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
 - **Deleting the account** (`AccountMenu` → Delete account → `DeleteAccountDialog`, run by
   `useDeleteAccount`), in the one order that leaves nothing behind: Google asks who this is in a
   popup opened from the click (`reauthenticate`: Firebase deletes a user only after a recent
-  sign-in, and nothing is deleted before it says yes); then `DELETE /v1/users/accounts/me` (a 404
-  counts as done); then Firebase deletes the user, which signs them out. If Firebase fails, they
+  sign-in, and nothing is deleted before it says yes); then `DELETE /v1/users/accounts/me` (the
+  API's own 404, with its `{ "error": … }`, counts as done: a 404 without it, a proxy's or a wrong
+  `VITE_API_URL`'s, never reached it); then Firebase deletes the user, which signs them out. If Firebase fails, they
   are signed out anyway and told to sign in and delete again. Before the DELETE the account's sync
   is held (`holdAccountSync`, in `AuthProvider`: `useAccount` is then disabled, its account still
-  shown), and a sync already on its way is waited for, or its PUT could land after the DELETE and
-  make the account again. The hold is released only if nothing was surely deleted
-  (`deletedNothing`: not sent, or the API itself said no). With no answer, or a gateway's 5xx, the
+  shown, and `useAdminStatus` no longer pending on one never read), and a sync already on its way
+  is waited for, or its PUT could land after the DELETE and make the account again; one with no
+  answer after `SYNC_WAIT` (60 s) fails the deletion, nothing sent. The hold is released only if
+  nothing was surely deleted (`deletedNothing`: not sent, the API itself said no, or a 4xx from in
+  front of it, given before the request was passed on). With no answer, or a gateway's 5xx, the
   API may have deleted it, so the hold stays and the toast says it cannot tell (trying again
   finishes the job, a 404 counting as done). Otherwise it lasts while that player stays signed
   in, so a sign-out that fails too (told in its own toast) syncs nothing; their next sign-in syncs
