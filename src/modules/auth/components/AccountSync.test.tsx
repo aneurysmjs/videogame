@@ -179,6 +179,23 @@ describe('AccountSync', () => {
     expect(fakes.syncAccount).toHaveBeenCalledTimes(2);
   });
 
+  // Not the API's answers (it sends neither), but those of whatever comes to stand in front of it.
+  it.each([
+    [408, 'Request Timeout'],
+    [429, 'Too Many Requests'],
+  ])('tries a sync turned away with a %i (%s) again, which says to try later', async (status) => {
+    queryClient.setDefaultOptions({ queries: { retryDelay: 0 } });
+    fakes.syncAccount
+      .mockRejectedValueOnce(apiError(status, ''))
+      .mockImplementation(async ({ uid }) => accountOf(uid));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await renderAs(userCalled('u1'));
+
+    expect(await screen.findByText('signed-in / success / u1')).toBeInTheDocument();
+    expect(fakes.syncAccount).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the player signed in when the API refuses, and does not ask again', async () => {
     const refused = apiError(403, { error: 'this sign-in has no account yet' });
     fakes.syncAccount.mockRejectedValue(refused);

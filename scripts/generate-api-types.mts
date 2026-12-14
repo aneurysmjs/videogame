@@ -9,7 +9,8 @@
 // `pnpm.exe` (`pnpm()` says why): through pnpm, as above, it runs anywhere.
 //
 // It reads the specs the API commits, `openapi/<module>.json`, from the sibling checkout
-// (`../videogame-api/openapi`), or from the folder `VIDEOGAME_API_SPECS` names. It writes
+// (`../videogame-api/openapi`), or from the folder `VIDEOGAME_API_SPECS` names (a relative one from
+// where it is run). It writes
 // `src/modules/<ui module>/infra/<api module>.generated.ts`, which is committed, so a clone
 // type-checks without the API beside it. Safe to run again: the same spec gives the same bytes.
 // `--check` writes nothing in the repo: it generates into a temporary folder and fails if a
@@ -33,11 +34,15 @@ const CLASSIC_TYPESCRIPT = 'typescript@5.9.3';
 /** The repo's root, from this script's place. */
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
+/** `VIDEOGAME_API_SPECS`, unless it is set but blank, which says nothing. */
+const GIVEN_SPECS = process.env.VIDEOGAME_API_SPECS?.trim() || null;
+
 /**
- * Where the API's specs are: the sibling checkout's, unless `VIDEOGAME_API_SPECS` says otherwise.
- * Set but blank, it says nothing: resolved, '' would be this repo's root.
+ * Where the API's specs are: the sibling checkout's, unless `VIDEOGAME_API_SPECS` says otherwise,
+ * a path from the folder it is run in, as any path given to a command is (through pnpm, the
+ * repo's root).
  */
-const SPECS = resolve(ROOT, process.env.VIDEOGAME_API_SPECS?.trim() || '../videogame-api/openapi');
+const SPECS = GIVEN_SPECS ? resolve(GIVEN_SPECS) : resolve(ROOT, '../videogame-api/openapi');
 
 /**
  * Each API module the UI calls, by its spec's name, and the UI module its types go in. The API's
