@@ -71,9 +71,16 @@ export async function reauthenticate(): Promise<void> {
 }
 
 /**
- * Deletes the signed-in player's Firebase user, which signs them out. Rejects with a Firebase error
- * (`code`): `auth/requires-recent-login` unless `reauthenticate` has just run.
+ * Deletes the Firebase user of the player `uid`, which signs them out, while they are the one
+ * signed in. Rejects with a Firebase error (`code`): `auth/user-mismatch` when someone else is
+ * signed in by now, deleting nothing; `auth/requires-recent-login` unless `reauthenticate` has
+ * just run. Who is signed in and the user deleted are the one user object.
  */
-export async function deleteSignedInUser(): Promise<void> {
-  await deleteUser(signedInUser());
+export async function deleteSignedInUser(uid: string): Promise<void> {
+  const user = signedInUser();
+
+  if (user.uid !== uid) {
+    throw new FirebaseError('auth/user-mismatch', 'Someone else is signed in now.');
+  }
+  await deleteUser(user);
 }

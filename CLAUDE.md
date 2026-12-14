@@ -212,9 +212,16 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
   are signed out anyway and told to sign in and delete again. Before the DELETE the account's sync
   is held (`holdAccountSync`, in `AuthProvider`: `useAccount` is then disabled, its account still
   shown), and a sync already on its way is waited for, or its PUT could land after the DELETE and
-  make the account again. The hold is released if nothing was deleted, and otherwise lasts while
-  that player stays signed in, so a sign-out that fails too (told in its own toast) syncs nothing;
-  their next sign-in syncs afresh. Closing the popup says nothing; every other ending is a toast.
+  make the account again. The hold is released only if nothing was surely deleted
+  (`deletedNothing`: not sent, or the API itself said no). With no answer, or a gateway's 5xx, the
+  API may have deleted it, so the hold stays and the toast says it cannot tell (trying again
+  finishes the job, a 404 counting as done). Otherwise it lasts while that player stays signed
+  in, so a sign-out that fails too (told in its own toast) syncs nothing; their next sign-in syncs
+  afresh. **Both deletions are the clicking player's alone**: `deleteAccount({ uid })` sends that
+  player's own token (`idTokenOf`, which the token middleware leaves as it is) and sends nothing
+  once someone else is signed in, and `deleteSignedInUser(uid)` refuses anyone else
+  (`auth/user-mismatch`), who is then not signed out either. Closing the popup says nothing;
+  every other ending is a toast.
   The hold lives in the page: a reload while still signed in syncs, and so does another tab or
   device still open on the game, with a token from before the delete, good for up to an hour.
   Either makes a new, empty account: an open decision in the API's plan, not handled here.
@@ -242,7 +249,9 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   the UI uses (`Account`), so `components['schemas'][…]` is spelled nowhere else. A call is a
   function in `infra/` (`account.ts`'s `syncAccount`) that `unwrap`s the result; a hook in
   `hooks/` holds it in React Query, its keys in `<module>Keys.ts`.
-- **`src/lib/apiClient.ts`**: `createApiClient` (openapi-fetch) adds the token to every request.
+- **`src/lib/apiClient.ts`**: `createApiClient` (openapi-fetch) adds the token to every request,
+  but one that brings its own (`idTokenOf(uid)`: that player's, or none once someone else is
+  signed in, for a call made for one player, as `deleteAccount`).
   `currentIdToken` loads Firebase with `import()`, and `getIdToken()` renews a token about to
   expire. When Firebase cannot renew it (offline, a revoked session), the request goes without a
   token, and the API answers it: a 401 `ApiError` where a player is needed. With no API it

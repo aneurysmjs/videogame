@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { apiError, createApiClient, isApiError, unwrap } from '@/lib/apiClient';
+import { apiError, createApiClient, idTokenOf, isApiError, unwrap } from '@/lib/apiClient';
 import { type ApiConfig, readApiConfig } from '@/lib/apiConfig';
 
 /** A spec of one path, as `openapi-typescript` writes one. */
@@ -17,6 +17,18 @@ interface TestPaths {
 }
 
 const API: ApiConfig = { ok: true, baseUrl: 'https://api.example.com' };
+
+// Firebase stands in for `idTokenOf`: the test says who is signed in.
+interface SignedIn {
+  uid: string;
+  getIdToken: () => Promise<string>;
+}
+
+const firebase = vi.hoisted(() => ({ currentUser: null as SignedIn | null }));
+
+vi.mock('@/lib/firebase', () => ({
+  getFirebaseAuth: () => ({ currentUser: firebase.currentUser }),
+}));
 
 interface ClientParams {
   config?: ApiConfig;
@@ -78,6 +90,24 @@ describe('createApiClient', () => {
     expect(warned).toHaveBeenCalledWith(expect.any(String), renewal);
   });
 
+  it('keeps the token a call brings for its player, rather than read who is signed in again', async () => {
+    const idToken = vi.fn<() => Promise<string | null>>(async () => 'someone-else');
+    const sent: Request[] = [];
+    const client = createApiClient<TestPaths>({
+      config: API,
+      idToken,
+      fetch: async (request) => {
+        sent.push(request);
+        return Response.json({ n: 1 });
+      },
+    });
+
+    await client.GET('/v1/thing', { headers: { Authorization: 'Bearer token-of-u1' } });
+
+    expect(sent[0].headers.get('authorization')).toBe('Bearer token-of-u1');
+    expect(idToken).not.toHaveBeenCalled();
+  });
+
   it('sends a call under the path the API’s address has, as VITE_API_URL gives it', async () => {
     const config = readApiConfig({ VITE_API_URL: 'https://api.example.com/game-api/' });
     const { client, sent } = clientOver({ config });
@@ -94,6 +124,25 @@ describe('createApiClient', () => {
 
     await expect(client.GET('/v1/thing')).rejects.toThrow(/VITE_API_URL/);
     expect(sent).toEqual([]);
+  });
+});
+
+describe('idTokenOf', () => {
+  it('gives the token of the player asked for while they are the one signed in', async () => {
+    firebase.currentUser = { uid: 'u1', getIdToken: async () => 'token-of-u1' };
+
+    await expect(idTokenOf('u1')).resolves.toBe('token-of-u1');
+  });
+
+  it('gives none once someone else is signed in, nor with nobody', async () => {
+    const getIdToken = vi.fn<() => Promise<string>>(async () => 'token-of-u2');
+    firebase.currentUser = { uid: 'u2', getIdToken };
+
+    await expect(idTokenOf('u1')).resolves.toBeNull();
+    expect(getIdToken).not.toHaveBeenCalled();
+
+    firebase.currentUser = null;
+    await expect(idTokenOf('u1')).resolves.toBeNull();
   });
 });
 

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { API_CONFIG } from '@/lib/apiConfig';
 import { useAuth } from '@/modules/auth/components/AuthProvider';
-import { deleteAccount } from '@/modules/auth/infra/account';
+import { deleteAccount, deletedNothing } from '@/modules/auth/infra/account';
 import { signInErrorMessage } from '@/modules/auth/lib/user';
 import { authKeys } from './authKeys';
 
@@ -32,8 +32,13 @@ export interface DeleteAccount {
  * 4. Firebase deletes the user, which signs them out. If that fails, they are signed out: a later
  *    sign-in makes a new, empty account, and deleting it again finishes the job.
  *
- * The hold is released only if nothing was deleted; otherwise it lasts until the player is signed
- * out, even if signing out fails too. Each way it can end is told in a toast.
+ * Steps 3 and 4 act for the player who clicked (`uid`) and nobody else: someone who signed in on
+ * the way has nothing deleted, and is not signed out.
+ *
+ * The hold is released only if nothing was surely deleted (`deletedNothing`). With no answer
+ * from the API, it may have been, so the hold stays as if it was; trying again finishes the job
+ * (an account already gone counts as deleted). Otherwise it lasts until the player is signed out,
+ * even if signing out fails too. Each way it can end is told in a toast.
  */
 export function useDeleteAccount(): DeleteAccount {
   const { t } = useTranslation();
@@ -47,10 +52,12 @@ export function useDeleteAccount(): DeleteAccount {
         holdAccountSync(uid);
         try {
           await noSyncOnItsWay(queryClient, uid);
-          await deleteAccount();
+          await deleteAccount({ uid });
         } catch (error) {
-          // Nothing was deleted: the account syncs as before.
-          holdAccountSync(null);
+          // Nothing was deleted: the account syncs as before. Unless it may have been.
+          if (deletedNothing(error)) {
+            holdAccountSync(null);
+          }
           throw error;
         }
         // Still shown, never synced while held, and synced afresh at the next sign-in.
@@ -62,10 +69,14 @@ export function useDeleteAccount(): DeleteAccount {
       }
 
       try {
-        await deleteUser();
+        await deleteUser(uid);
         return 'everything';
       } catch (error) {
         console.error(error);
+        // Someone else signed in on the way: the player who asked is out, and they stay in.
+        if ((error as { code?: string }).code === 'auth/user-mismatch') {
+          return 'signed-out';
+        }
         return (await signOut()) ? 'signed-out' : 'still-signed-in';
       }
     },
@@ -111,7 +122,7 @@ export function useDeleteAccount(): DeleteAccount {
       }
     } catch (error) {
       console.error(error);
-      toast.error(t('auth.delete.failed'));
+      toast.error(t(deletedNothing(error) ? 'auth.delete.failed' : 'auth.delete.unsure'));
     }
   };
 

@@ -11,6 +11,7 @@
   "auth.delete.signed_out": "Se eliminaron tus datos del juego, pero no tu inicio de sesión con Google. Se cerró tu sesión: inicia sesión y vuelve a eliminar tu cuenta para terminar.",
   "auth.delete.still_signed_in": "Se eliminaron tus datos del juego, pero no tu inicio de sesión con Google, y no se pudo cerrar tu sesión. Cierra sesión, vuelve a iniciarla y elimina tu cuenta otra vez para terminar.",
   "auth.delete.title": "¿Eliminar tu cuenta?",
+  "auth.delete.unsure": "No se pudo saber si tu cuenta se eliminó: no llegó ninguna respuesta. Inténtalo de nuevo para terminar.",
   "auth.error.network": "No se pudo conectar con Google. Revisa tu conexión e inténtalo de nuevo.",
   "auth.error.not_enabled": "El inicio de sesión con Google aún no está habilitado para este juego.",
   "auth.error.popup_blocked": "Tu navegador bloqueó la ventana de inicio de sesión. Permite las ventanas emergentes para este sitio e inténtalo de nuevo.",

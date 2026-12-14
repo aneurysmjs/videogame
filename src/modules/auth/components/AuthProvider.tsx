@@ -24,8 +24,11 @@ interface AuthContextVal {
    * only after a recent sign-in. Call it straight from a click. Rejects with Firebase's error.
    */
   reauthenticate: () => Promise<void>;
-  /** Deletes the signed-in player's Firebase user, which signs them out. Rejects with Firebase's error. */
-  deleteUser: () => Promise<void>;
+  /**
+   * Deletes the Firebase user of `uid`, which signs them out, while they are the one signed in.
+   * Rejects with Firebase's error: `auth/user-mismatch` when someone else is by now.
+   */
+  deleteUser: (uid: string) => Promise<void>;
   /**
    * The signed-in player's account is not synced (`useAccount`): `useDeleteAccount` holds it while
    * it deletes the account, and after, for as long as that player stays signed in, so no sync
@@ -108,8 +111,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
     await loaded(api.current).reauthenticate();
   }, []);
 
-  const deleteUser = useCallback(async () => {
-    await loaded(api.current).deleteSignedInUser();
+  const deleteUser = useCallback(async (uid: string) => {
+    await loaded(api.current).deleteSignedInUser(uid);
   }, []);
 
   const accountSyncHeld = state.status === 'signed-in' && state.user.uid === syncHeldFor;
