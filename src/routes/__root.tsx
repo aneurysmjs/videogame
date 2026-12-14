@@ -13,6 +13,7 @@ import { getI18n } from '@/lib/i18n';
 import { THEME_BOOT_SCRIPT } from '@/lib/theme';
 import { AccountSync } from '@/modules/auth/components/AccountSync';
 import { AuthProvider } from '@/modules/auth/components/AuthProvider';
+import { PreferencesSync } from '@/modules/settings/components/PreferencesSync';
 import appCss from '../styles.css?url';
 
 export interface RouterContext {
@@ -63,6 +64,7 @@ function RootDocument({ children }: RootDocumentProps) {
           <ThemeProvider theme={theme}>
             <AuthProvider>
               <AccountSync />
+              <PreferencesSync />
               <TooltipProvider>{children}</TooltipProvider>
             </AuthProvider>
             {/* Mounted once, at the root: a toast outlives the component that raised it. */}

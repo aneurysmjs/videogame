@@ -26,6 +26,17 @@ export function parseLocale(raw: unknown): Locale | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** What a player picks between: one of the languages, or `device`, the browser's. */
+export type LanguageChoice = Locale | 'device';
+
+/** In the order a player is offered them. */
+export const LANGUAGE_CHOICES: readonly LanguageChoice[] = ['device', ...SUPPORTED_LOCALES];
+
+/** A language choice, or null: parsed, never cast. */
+export function parseLanguageChoice(raw: unknown): LanguageChoice | null {
+  return raw === 'device' ? 'device' : parseLocale(raw);
+}
+
 /**
  * The language for a player who has not picked one: the first of the browser's languages we
  * have (`es-CO` and `es-ES` are `es`), else the default. Never guessed from where they are.
@@ -42,7 +53,7 @@ export function deviceLocale(languages: readonly string[]): Locale {
   return DEFAULT_LOCALE;
 }
 
-/** A choice made in the account menu wins over the browser's languages. */
+/** A language picked (in the settings or the account menu) wins over the browser's. */
 export function resolveLocale(saved: unknown, languages: readonly string[]): Locale {
   return parseLocale(saved) ?? deviceLocale(languages);
 }
@@ -59,12 +70,31 @@ export function readLocale(): Locale {
   }
 }
 
+/**
+ * The language this browser keeps as a choice, or `device` for none: nothing saved, something
+ * that is no language of ours, or no storage.
+ */
+export function readLanguageChoice(): LanguageChoice {
+  try {
+    return parseLocale(globalThis.localStorage?.getItem(LOCALE_STORAGE_KEY)) ?? 'device';
+  } catch {
+    return 'device';
+  }
+}
+
 const listeners = new Set<() => void>();
 
-/** Only a choice made in the menu is kept: the device's language is read again each visit. */
-export function saveLocale(locale: Locale): void {
+/**
+ * Keeps a language picked. `device` forgets the choice: the browser's languages are read again
+ * each visit, and follow the browser as they change.
+ */
+export function saveLanguage(choice: LanguageChoice): void {
   try {
-    globalThis.localStorage?.setItem(LOCALE_STORAGE_KEY, locale);
+    if (choice === 'device') {
+      globalThis.localStorage?.removeItem(LOCALE_STORAGE_KEY);
+    } else {
+      globalThis.localStorage?.setItem(LOCALE_STORAGE_KEY, choice);
+    }
   } catch {
     // Storage full or blocked: the language still changes for this page, it just isn't kept.
   }

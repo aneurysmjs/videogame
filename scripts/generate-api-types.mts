@@ -46,9 +46,10 @@ const SPECS = GIVEN_SPECS ? resolve(GIVEN_SPECS) : resolve(ROOT, '../videogame-a
 
 /**
  * Each API module the UI calls, by its spec's name, and the UI module its types go in. The API's
- * `users` module keeps the accounts, which are the `auth` module's business here.
+ * `users` module keeps the accounts, which are the `auth` module's business here; its `settings`
+ * module keeps a player's theme and language, the `settings` module's here too.
  */
-const MODULES: Readonly<Record<string, string>> = { users: 'auth' };
+const MODULES: Readonly<Record<string, string>> = { users: 'auth', settings: 'settings' };
 
 const USAGE = 'Usage: node scripts/generate-api-types.mts [--check] [<module>…]';
 

@@ -1,4 +1,5 @@
-import { LogOut, Trash2 } from 'lucide-react';
+import { useNavigate } from '@tanstack/react-router';
+import { LogOut, Settings, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -14,7 +15,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useStoredLocale } from '@/hooks/useStoredLocale';
-import { LOCALE_NAMES, parseLocale, saveLocale, SUPPORTED_LOCALES } from '@/lib/locale';
+import { LOCALE_NAMES, parseLocale, SUPPORTED_LOCALES } from '@/lib/locale';
+import { useUpdateLanguage } from '@/modules/settings/hooks/useUpdateLanguage';
 import { type AuthUser, initialsOf } from '../lib/user';
 import { useAuth } from './AuthProvider';
 import { DeleteAccountDialog } from './DeleteAccountDialog';
@@ -43,13 +45,16 @@ interface UserMenuProps {
 function UserMenu({ user, onSignOut }: UserMenuProps) {
   const { t } = useTranslation();
   const locale = useStoredLocale();
+  const language = useUpdateLanguage();
+  const navigate = useNavigate();
   const [deleting, setDeleting] = useState(false);
 
+  // Picked as on the settings page: kept on the player's account too.
   const pickLocale = (value: unknown) => {
     const picked = parseLocale(value);
 
     if (picked) {
-      saveLocale(picked);
+      language.set(picked);
     }
   };
 
@@ -84,6 +89,10 @@ function UserMenu({ user, onSignOut }: UserMenuProps) {
             </DropdownMenuRadioGroup>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => void navigate({ to: '/settings/preferences' })}>
+            <Settings />
+            {t('menu.settings')}
+          </DropdownMenuItem>
           <DropdownMenuItem onClick={onSignOut}>
             <LogOut />
             {t('menu.sign_out')}

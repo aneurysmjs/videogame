@@ -110,17 +110,27 @@ regenerates on dev/build.
 `src/router.tsx`, so the `QueryClient` is available through router context
 (`RouterContext.queryClient`). `defaultPreload: 'intent'` preloads routes on hover/focus.
 
-**Theming** is kept in localStorage, with no flash of the wrong theme:
+**Theming** is kept in localStorage (and, signed in with an API, on the player's account: see
+"Settings"), with no flash of the wrong theme:
 
-- Theme (`'light' | 'dark'`, default `'dark'`) is stored under `preferred-theme`
-  (`src/lib/theme.ts`). It is **parsed, not cast** (`parseTheme`): it lands as the class on
-  `<html>`, and `hidden` would blank the page.
-- The shell is built with the default. `THEME_BOOT_SCRIPT`, inline in `<head>` (the root's
-  `head().scripts`), puts the saved theme on `<html>` before the first paint. React then reads it
-  with `useStoredTheme` (`useSyncExternalStore`: the default while hydrating, then the saved one),
-  and `<html>` has `suppressHydrationWarning` because the script may have changed its class.
-- Exposed via `ThemeProvider` / `useTheme` (`src/components/providers/ThemeProvider.tsx`);
-  `setTheme` saves it, and other tabs follow through the `storage` event.
+- Theme (`'system' | 'light' | 'dark'`, default `'system'`: follow the device's light or dark
+  mode) is stored under `preferred-theme` (`src/lib/theme.ts`); `system` is stored as no key at
+  all (`saveTheme` removes it). It is **parsed, not cast** (`parseTheme`): it lands as the class
+  on `<html>`, and `hidden` would blank the page.
+- **`system` is resolved by the stylesheet**: the `dark` variant in `src/styles.css` holds for
+  `.dark`, and for `.system` under `prefers-color-scheme: dark`, and the dark tokens are set in
+  `:root`'s `@variant dark` block. Pure CSS, so the shell, built with `system`, is right before
+  any script runs.
+- A theme chosen needs `THEME_BOOT_SCRIPT`, inline in `<head>` (the root's `head().scripts`): it
+  puts the saved theme on `<html>` before the first paint. React then reads it with
+  `useStoredTheme` (`useSyncExternalStore`: the default while hydrating, then the saved one), and
+  `<html>` has `suppressHydrationWarning` because the script may have changed its class.
+- Exposed via `ThemeProvider` / `useTheme` (`src/components/providers/ThemeProvider.tsx`) as
+  `{ theme, appearance }`: `appearance` is what the page looks like, the device's mode under
+  `system` (`useMediaQuery(DARK_SCHEME_QUERY)`), which the header's toggle and the toaster read.
+  It only reads: **the one way to change the theme is `useUpdateTheme`** (the settings module),
+  which the header's `ToggleTheme` and the settings page both use. Other tabs follow through the
+  `storage` event.
 - Any new stored preference follows the same pattern: read and **parse** on load (default when
   missing or invalid, or with no storage), save on change. One that only a module uses lives in
   its `infra/` (e.g. `modules/game/infra/tuning.storage.ts`).
@@ -135,10 +145,13 @@ rules for adding text; in short:
 - **One instance per language** (`getI18n(locale)`, `src/lib/i18n.ts`, the files bundled and
   ready at once); the root hands the player's to `I18nextProvider` and sets `<html lang>`.
   Changing language hands down another instance: no global is changed.
-- **The choice is a stored preference**, like the theme (`src/lib/locale.ts`): picked in the
-  account menu (signed in), kept in localStorage (`preferred-locale`), parsed, followed by other
-  tabs. With none, the browser's languages (`navigator.languages`: `es-CO` is `es`), else
-  English. `useStoredLocale` reads it; the prerendered shell and the first render are English.
+- **The choice is a stored preference**, like the theme (`src/lib/locale.ts`): picked on the
+  settings page or in the account menu (both through the settings module's `useUpdateLanguage`),
+  kept in localStorage (`preferred-locale`), parsed, followed by other tabs. A player picks a
+  language or `device` (`LanguageChoice`), which forgets the choice (`saveLanguage` removes the
+  key). With none, the browser's languages (`navigator.languages`: `es-CO` is `es`), else
+  English. `useStoredLocale` reads the language to show; the prerendered shell and the first
+  render are English.
 - **Text kept as data holds keys**: a slider row's `label` and `hint` (`TUNING_FIELDS`,
   `HOLD_FIELDS`, `WEAPON_FIELDS`, `CAMERA_FIELDS`) are keys that `SettingSlider` translates, with
   the unit
@@ -176,7 +189,8 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
   can play.
 - `SignInButton` is "Sign in with Google", disabled until Firebase has loaded so the popup opens
   straight from the click (browsers block popups opened later). The header's `AccountMenu` shows
-  it, then the player's menu once signed in (the language, Sign out, and Delete account); the
+  it, then the player's menu once signed in (the language, Settings, Sign out, and Delete
+  account); the
   landing page shows a large one. Sign-in errors become a toast (`signInErrorMessage` gives the
   message's key); closing the popup is not an error and says nothing.
 - New sign-in domains (a custom domain) must be added under Authentication → Settings →
@@ -248,7 +262,7 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   needs a standalone `pnpm.exe`, and without one says to run it through pnpm). It reads
   `../videogame-api/openapi`, or `VIDEOGAME_API_SPECS` (a relative one from where it is run: the
   root, through pnpm; blank is unset). `MODULES` says which UI
-  module takes which API module: `users` → `auth` so far. The generated files are committed, never edited, and skipped by oxlint and oxfmt.
+  module takes which API module: `users` → `auth` and `settings` → `settings`. The generated files are committed, never edited, and skipped by oxlint and oxfmt.
   `pnpm check` generates them again into a temp folder and fails on any difference (a file that
   is missing included), so a spec that changed without `pnpm api:types` stops the push.
 - **Three files per API module**, in the UI module's `infra/`: `<m>.generated.ts`; `<m>.api.ts`,
@@ -289,6 +303,42 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   `.env.local-api` wins over `.env.local`).
   Tests never reach the API: they mock `infra/<m>.api.ts` or a call (`infra/account.ts`), or
   give `createApiClient` their own `fetch`.
+- **Settings** (`src/modules/settings/`: `/settings/preferences` and `/settings/account`, both
+  `ssr: false` and behind `SignedInOnly`; the account menu's Settings item opens them). A
+  player's theme and language, kept on their account by the API's `settings` module
+  (`GET` and `PATCH /v1/settings/preferences`, through `infra/preferencesRepository.ts`, the one
+  place that calls it, each call with that player's own token, `idTokenOf`). Who wins:
+  - **localStorage stays the first paint**, and signed out, or with no API, it alone decides.
+  - **Signed in, the account is the truth.** `PreferencesSync` (in the root, beside
+    `AccountSync`, showing nothing) reads the settings once the account is ready
+    (`usePreferencesOwner`: signed in, an API, the account synced and not being deleted; the
+    API answers 403 before), and again as the page comes back into focus. A saved set (an
+    `updated_at`), even `system` and `device`, is written into localStorage, which redraws the
+    page. An account with nothing saved (`updated_at: null`) gets this browser's choices instead
+    (`choicesToSendUp`: only what is not a default; none, and nothing is sent), once per answer.
+    Nothing is written while a save is on its way (`useIsMutating` on
+    `settingsKeys.savePreferences()`). A player's settings are dropped from the cache as they
+    go (sign out, or their account being deleted). Their entry is there from sign-in (keyed by
+    uid, the read held by `ready`), so a save can wait on it.
+  - **A change** goes through `useUpdateTheme` / `useUpdateLanguage` (`usePreferenceSetting`):
+    applied here at once, then `PATCH`ed with that field alone. A save first waits for the
+    account's settings to be read (`whenRead`: the account's sync, then `PreferencesSync`'s read;
+    a read that failed is made again, once), so a pick made just after sign-in shows as being
+    saved, is sent once they are in, and the read does not undo it. What a save sends is worked
+    out from that read: while the account has nothing saved, it carries the browser's other
+    choices with it. Saves run one at a time, in the order they were made (one mutation
+    `scope`), so the API applies them in that order. A save calls off a read on its way, and its
+    answer is kept unless a later save's already is (`laterOf`, by `updated_at`). One that fails
+    (the read or the sync it waited for included, or no read in `READ_WAIT`) puts the value
+    back: on an account with a saved set, the account's, at once, or, while another save is on
+    its way, as `PreferencesSync` writes the saved set once every save is in; with none, the
+    browser's from before the pick, at once. One whose player went while it waited is abandoned
+    (`wasAbandoned`): nothing is sent, the pick stays here, and nothing is said. A control shows
+    the value being saved while it saves (the mutation's `variables`), and `SaveStatus` says
+    saving, saved, or not saved.
+  - `/settings/account` shows the Google account read-only (Google keeps the name and email),
+    with Sign out and Delete account (`DeleteAccountDialog`). Deleting the account deletes its
+    settings too, in the API (a foreign key's cascade).
 - **Not deployed yet.** No build sets `VITE_API_URL`. The API needs an `https` address first,
   because the site is `https`, and a browser blocks its calls to an `http` one.
 
@@ -327,9 +377,10 @@ src/
     infra/                # schemas, types, transport (Firebase, storage, the API's <m>.{generated,api,types}.ts)
 ```
 
-Modules so far: `game` (below), `auth` (Google sign-in, above), `home` (`/`: the landing page,
-or the game once signed in) and `workbench` (`/workbench`: the admin's page for bringing
-content in, see "The workbench").
+Modules so far: `game` (below), `auth` (Google sign-in, above), `settings` (a player's theme and
+language, kept on their account, above), `home` (`/`: the landing page, or the game once signed
+in) and `workbench` (`/workbench`: the admin's page for bringing content in, see "The
+workbench").
 
 Feature code goes into a module, not into `components/` or `hooks/` at the top level. Keep pure
 logic in `lib/` so it can be tested without rendering.
@@ -2115,7 +2166,8 @@ editor.
   no `tailwind.config.js` and **no PostCSS config**: do not reintroduce
   `@tailwindcss/postcss`/`postcss.config.*` (it breaks the build's server pass). All Tailwind setup lives in
   `src/styles.css` (`@import 'tailwindcss'`, `@theme`, CSS-variable design tokens for light/dark).
-- New design tokens go in `src/styles.css`: define the variable in both `:root` and `.dark`, then map
+- New design tokens go in `src/styles.css`: define the variable in both `:root` and the dark block
+  (`:root`'s `@variant dark`, which `.dark` and a dark device under `.system` both get), then map
   it under `@theme inline` (`--color-<name>: var(--<name>)`) so it becomes a Tailwind utility. Use
   tokens (`bg-background`, `text-muted-foreground`), not raw palette colors.
 - **shadcn/ui** is configured (`components.json`, style `base-vega`, base color `mist`, lucide
