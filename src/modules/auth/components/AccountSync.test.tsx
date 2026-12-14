@@ -142,6 +142,17 @@ describe('AccountSync', () => {
     expect(logged).toHaveBeenCalledWith(expect.stringMatching(/VITE_API_URL/));
   });
 
+  it('tries a sync that fails for a reason that may pass three times in all, then gives up', async () => {
+    queryClient.setDefaultOptions({ queries: { retryDelay: 0 } });
+    fakes.syncAccount.mockRejectedValue(apiError(503, { error: 'try again later' }));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await renderAs(userCalled('u1'));
+
+    expect(await screen.findByText('signed-in / error / none')).toBeInTheDocument();
+    expect(fakes.syncAccount).toHaveBeenCalledTimes(3);
+  });
+
   it('keeps the player signed in when the API refuses, and does not ask again', async () => {
     const refused = apiError(403, { error: 'this sign-in has no account yet' });
     fakes.syncAccount.mockRejectedValue(refused);

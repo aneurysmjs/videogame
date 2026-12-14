@@ -7,8 +7,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 This project uses **pnpm** (pinned via `packageManager` in package.json).
 
 - `pnpm dev` — start the dev server on port 3000
-- `pnpm dev:local` — the same, calling a videogame API run on this machine
-  (`VITE_API_URL=http://localhost:4001`; see "The videogame API")
+- `pnpm dev:local` — the same, calling a videogame API run on this machine: Vite's mode
+  `local-api`, whose committed `.env.local-api` sets `VITE_API_URL=http://localhost:4001` (see
+  "The videogame API")
 - `pnpm build` — production build into `dist/client` (a **client** pass, a **server** pass used only
   at build time, then a prerender of the SPA shell; config/CSS issues often surface only in the
   server pass), then `scripts/check-build.mts`, which fails the build if the dev server's
@@ -205,24 +206,27 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   `hooks/` holds it in React Query, its keys in `<module>Keys.ts`.
 - **`src/lib/apiClient.ts`**: `createApiClient` (openapi-fetch) adds the token to every request.
   `currentIdToken` loads Firebase with `import()`, and `getIdToken()` renews a token about to
-  expire. With no API it refuses to send at all: the path would go to this site, whose hosting
-  answers anything with the shell and a 200. `unwrap` decides on `response.ok` (a gateway's 502
-  has no body, and openapi-fetch then gives no `error`). It throws an `ApiError` (`status`,
-  `body`, and the API's own `{ "error": "…" }` as its message), which `isApiError` tells apart.
+  expire. When Firebase cannot renew it (offline, a revoked session), the request goes without a
+  token, and the API answers it: a 401 `ApiError` where a player is needed. With no API it
+  refuses to send at all: the path would go to this site, whose hosting answers anything with the
+  shell and a 200. `unwrap` decides on `response.ok` (a gateway's 502 has no body, and
+  openapi-fetch then gives no `error`). It throws an `ApiError` (`status`, `body`, and the API's
+  own `{ "error": "…" }` as its message), which `isApiError` tells apart.
 - **The account.** The API keeps one account per Firebase uid, made or brought up to date by
   `PUT /v1/users/accounts/me` (the same answer however often it is called). `AccountSync` (in the
   root, under `AuthProvider`, showing nothing) syncs it when a player signs in, and again every
   55 minutes (`ACCOUNT_SYNC_EVERY`), so a new name or photo reaches the API as Firebase renews the
   token. Every other route that acts for a player answers 403 until the account exists: read it
-  with `useAccount()` and wait for `isSuccess`. A 4xx is not tried again, and an answer about
-  another uid (signed out and someone else in on the way) is refused. A failed sync is logged and
-  the game plays on.
+  with `useAccount()` and wait for `isSuccess`. A 4xx is not tried again (a 5xx or a network
+  failure is, twice: `SYNC_RETRIES`), and an answer about another uid (signed out and someone
+  else in on the way) is refused. A failed sync is logged and the game plays on.
 - **Running both here**: the API on port 4001, with `CORS_ALLOWED_ORIGINS` holding
   `http://localhost:3000`, and `FIREBASE_PROJECT_ID=lady-drones` with **no**
   `FIREBASE_AUTH_EMULATOR_HOST`: the browser signs in with real Google tokens, and the API's
   default `.env` takes only the emulator's (every call would be a 401). Then `pnpm dev:local`.
-  With 4001 taken (another project's API), give the API another `PORT` and run
-  `VITE_API_URL=http://localhost:<port> pnpm dev`.
+  With 4001 taken (another project's API), give the API another `PORT`, put
+  `VITE_API_URL=http://localhost:<port>` in `.env.local`, and run `pnpm dev` (in `dev:local`,
+  `.env.local-api` wins over `.env.local`).
   Tests never reach the API: they mock `infra/<m>.api.ts` or a call (`infra/account.ts`), or
   give `createApiClient` their own `fetch`.
 - **Not deployed yet.** No build sets `VITE_API_URL`. The API needs an `https` address first,

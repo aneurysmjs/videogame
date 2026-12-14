@@ -54,6 +54,30 @@ describe('createApiClient', () => {
     expect(sent[0].headers.has('authorization')).toBe(false);
   });
 
+  it('sends the call without a token when Firebase cannot renew it, and the API answers it', async () => {
+    const renewal = Object.assign(new Error('Firebase: Error (auth/network-request-failed).'), {
+      code: 'auth/network-request-failed',
+    });
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const sent: Request[] = [];
+    const client = createApiClient<TestPaths>({
+      config: API,
+      idToken: () => Promise.reject(renewal),
+      fetch: async (request) => {
+        sent.push(request);
+        return Response.json({ error: 'missing token' }, { status: 401 });
+      },
+    });
+
+    const result = await client.GET('/v1/thing');
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0].headers.has('authorization')).toBe(false);
+    expect(result.response.status).toBe(401);
+    expect(() => unwrap(result)).toThrow('missing token');
+    expect(warned).toHaveBeenCalledWith(expect.any(String), renewal);
+  });
+
   it('sends nothing when there is no API, rather than ask this site', async () => {
     const { client, sent } = clientOver({ config: { ok: false, reason: 'unset' } });
 

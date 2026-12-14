@@ -61,7 +61,10 @@ function filesOf(api: string): ModuleFiles {
   };
 }
 
-/** Write `spec`'s types to `output`, as openapi-typescript writes them. */
+/**
+ * Write `spec`'s types to `output`, as openapi-typescript writes them. Throws when it cannot, with
+ * the reason, so a `--check` still removes its temporary folder before the run fails.
+ */
 function generate(spec: string, output: string): void {
   try {
     execFileSync(
@@ -79,9 +82,24 @@ function generate(spec: string, output: string): void {
       { stdio: ['ignore', 'ignore', 'pipe'] },
     );
   } catch (error) {
-    const stderr = (error as { stderr?: Buffer }).stderr?.toString().trim();
-    fail(`openapi-typescript failed on ${relative(ROOT, spec)}${stderr ? `:\n${stderr}` : ''}`);
+    const failure = `openapi-typescript failed on ${relative(ROOT, spec)}:\n${whyItFailed(error)}`;
+
+    throw new Error(failure, { cause: error });
   }
+}
+
+/**
+ * What openapi-typescript printed when it failed, or, when nothing ran (pnpm not on the PATH), why
+ * it could not start.
+ */
+function whyItFailed(error: unknown): string {
+  const stderr = (error as { stderr?: Buffer | null }).stderr?.toString().trim();
+
+  if (stderr) {
+    return stderr;
+  }
+
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** Whether `output` holds exactly what `spec` generates now. */
@@ -117,7 +135,8 @@ for (const { spec } of modules) {
   }
 }
 
-if (check) {
+/** Fails the run when any module's committed types differ from what its spec generates now. */
+function checkAll(modules: readonly ModuleFiles[]): void {
   const scratch = mkdtempSync(join(tmpdir(), 'api-types-'));
 
   try {
@@ -139,9 +158,22 @@ if (check) {
       'The API types are behind its specs: run `pnpm api:types` and commit the result.',
     );
   }
-} else {
+}
+
+/** Writes every module's types from its spec. */
+function writeAll(modules: readonly ModuleFiles[]): void {
   for (const { spec, output } of modules) {
     generate(spec, output);
     console.log(`${relative(ROOT, output)}: written from ${relative(ROOT, spec)}`);
   }
+}
+
+try {
+  if (check) {
+    checkAll(modules);
+  } else {
+    writeAll(modules);
+  }
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error));
 }

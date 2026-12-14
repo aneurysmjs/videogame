@@ -12,9 +12,16 @@ import { authKeys } from './authKeys';
  */
 export const ACCOUNT_SYNC_EVERY = 55 * 60 * 1000;
 
-/** A failure the API will answer the same way again (a 4xx) is not retried; a 5xx or a network failure is, twice. */
+/** How many times a sync that failed for a reason that may pass (a 5xx, the network) is tried again. */
+const SYNC_RETRIES = 2;
+
+/**
+ * A failure the API will answer the same way again (a 4xx) is not retried; a 5xx or a network
+ * failure is, `SYNC_RETRIES` times. TanStack Query counts the failures so far from 0, so a sync is
+ * tried `SYNC_RETRIES + 1` times in all.
+ */
 function retryUnlessRefused(failures: number, error: Error): boolean {
-  return failures < 3 && !(isApiError(error) && error.status < 500);
+  return failures < SYNC_RETRIES && !(isApiError(error) && error.status < 500);
 }
 
 /**

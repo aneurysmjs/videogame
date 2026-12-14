@@ -105,6 +105,21 @@ export function createApiClient<Paths extends object>({
 }
 
 /**
+ * The token to send, or none when Firebase cannot renew it (offline, or the session was revoked).
+ * The request then goes without one, and the API answers it: a route that needs a player says 401,
+ * an `ApiError` like any other refusal, rather than every call failing with Firebase's error.
+ */
+async function tokenToSend(idToken: IdTokenSource): Promise<string | null> {
+  try {
+    return await idToken();
+  } catch (error) {
+    console.warn('Could not renew the ID token, so this call goes without one:', error);
+
+    return null;
+  }
+}
+
+/**
  * Adds the token to every request, and refuses to send one when there is no API: sent to this
  * site instead, any path would get the app's page and a 200 from its hosting.
  */
@@ -117,7 +132,7 @@ function signedRequests(config: ApiConfig, idToken: IdTokenSource): Middleware {
         );
       }
 
-      const token = await idToken();
+      const token = await tokenToSend(idToken);
 
       if (token) {
         request.headers.set('Authorization', `Bearer ${token}`);
