@@ -12,16 +12,20 @@ import { authKeys } from './authKeys';
  */
 export const ACCOUNT_SYNC_EVERY = 55 * 60 * 1000;
 
-/** How many times a sync that failed for a reason that may pass (a 5xx, the network) is tried again. */
+/** How many times a sync that failed for a reason that may pass is tried again. */
 const SYNC_RETRIES = 2;
 
 /**
- * A failure the API will answer the same way again (a 4xx) is not retried; a 5xx or a network
- * failure is, `SYNC_RETRIES` times. TanStack Query counts the failures so far from 0, so a sync is
- * tried `SYNC_RETRIES + 1` times in all.
+ * A failure the API will answer the same way again (a 4xx) is not retried. A 5xx, a network
+ * failure and a 401 are, `SYNC_RETRIES` times: a 401 is what a token Firebase could not renew for a
+ * moment gets (the call then goes without one), and each try asks Firebase for the token again.
+ * TanStack Query counts the failures so far from 0, so a sync is tried `SYNC_RETRIES + 1` times in
+ * all.
  */
 function retryUnlessRefused(failures: number, error: Error): boolean {
-  return failures < SYNC_RETRIES && !(isApiError(error) && error.status < 500);
+  const refused = isApiError(error) && error.status < 500 && error.status !== 401;
+
+  return failures < SYNC_RETRIES && !refused;
 }
 
 /**

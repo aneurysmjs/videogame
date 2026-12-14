@@ -153,6 +153,20 @@ describe('AccountSync', () => {
     expect(fakes.syncAccount).toHaveBeenCalledTimes(3);
   });
 
+  it('tries a sync the API answered 401 again, with the token asked for anew', async () => {
+    queryClient.setDefaultOptions({ queries: { retryDelay: 0 } });
+    // A token Firebase could not renew for a moment: the call went without one.
+    fakes.syncAccount
+      .mockRejectedValueOnce(apiError(401, { error: 'missing token' }))
+      .mockImplementation(async ({ uid }) => accountOf(uid));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await renderAs(userCalled('u1'));
+
+    expect(await screen.findByText('signed-in / success / u1')).toBeInTheDocument();
+    expect(fakes.syncAccount).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the player signed in when the API refuses, and does not ask again', async () => {
     const refused = apiError(403, { error: 'this sign-in has no account yet' });
     fakes.syncAccount.mockRejectedValue(refused);

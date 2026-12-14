@@ -217,9 +217,10 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   root, under `AuthProvider`, showing nothing) syncs it when a player signs in, and again every
   55 minutes (`ACCOUNT_SYNC_EVERY`), so a new name or photo reaches the API as Firebase renews the
   token. Every other route that acts for a player answers 403 until the account exists: read it
-  with `useAccount()` and wait for `isSuccess`. A 4xx is not tried again (a 5xx or a network
-  failure is, twice: `SYNC_RETRIES`), and an answer about another uid (signed out and someone
-  else in on the way) is refused. A failed sync is logged and the game plays on.
+  with `useAccount()` and wait for `isSuccess`. A 4xx is not tried again, but a 401 is, as a 5xx
+  or a network failure is (twice: `SYNC_RETRIES`): it is what a token Firebase could not renew for
+  a moment gets, and each try asks for the token again. An answer about another uid (signed out
+  and someone else in on the way) is refused. A failed sync is logged and the game plays on.
 - **Running both here**: the API on port 4001, with `CORS_ALLOWED_ORIGINS` holding
   `http://localhost:3000`, and `FIREBASE_PROJECT_ID=lady-drones` with **no**
   `FIREBASE_AUTH_EMULATOR_HOST`: the browser signs in with real Google tokens, and the API's
