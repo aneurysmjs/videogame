@@ -42,11 +42,16 @@ function folder(name: string): string {
   return path;
 }
 
-/** A folder of specs in the scratch one, with an API module's spec in it. */
+/**
+ * A folder of specs in the scratch one, with a spec for each API module the script knows: it
+ * stops at the first one missing. `users` comes first, so what goes wrong goes wrong on it.
+ */
 function specsIn(name: string): string {
   const specs = folder(name);
 
-  writeFileSync(join(specs, 'users.json'), '{}');
+  for (const api of ['users', 'settings']) {
+    writeFileSync(join(specs, `${api}.json`), '{}');
+  }
 
   return specs;
 }

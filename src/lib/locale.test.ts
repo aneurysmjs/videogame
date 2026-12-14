@@ -2,11 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_LOCALE,
   deviceLocale,
+  LANGUAGE_CHOICES,
   LOCALE_STORAGE_KEY,
+  parseLanguageChoice,
   parseLocale,
+  readLanguageChoice,
   readLocale,
   resolveLocale,
-  saveLocale,
+  saveLanguage,
   subscribeLocale,
 } from '@/lib/locale';
 
@@ -50,20 +53,57 @@ describe('resolveLocale', () => {
   });
 });
 
-describe('readLocale and saveLocale', () => {
+describe('parseLanguageChoice', () => {
+  it('takes a language of ours, or the device’s, and nothing else', () => {
+    for (const choice of LANGUAGE_CHOICES) {
+      expect(parseLanguageChoice(choice)).toBe(choice);
+    }
+    for (const raw of [null, undefined, '', 'fr', 'DEVICE', 'system', 1]) {
+      expect(parseLanguageChoice(raw)).toBeNull();
+    }
+  });
+
+  it('offers the device’s first, then each language', () => {
+    expect(LANGUAGE_CHOICES).toEqual(['device', 'en', 'es', 'ru']);
+  });
+});
+
+describe('readLocale, readLanguageChoice and saveLanguage', () => {
   it('keeps the choice, and tells who listens', () => {
     const listener = vi.fn<() => void>();
     const stop = subscribeLocale(listener);
 
-    saveLocale('ru');
+    saveLanguage('ru');
 
     expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('ru');
     expect(readLocale()).toBe('ru');
+    expect(readLanguageChoice()).toBe('ru');
     expect(listener).toHaveBeenCalledOnce();
 
     stop();
-    saveLocale('es');
+    saveLanguage('es');
     expect(listener).toHaveBeenCalledOnce();
+  });
+
+  it('forgets the choice for the device’s, which the browser’s languages then decide', () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['es-CO', 'en']);
+    const listener = vi.fn<() => void>();
+    const stop = subscribeLocale(listener);
+    saveLanguage('ru');
+
+    saveLanguage('device');
+
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBeNull();
+    expect(readLanguageChoice()).toBe('device');
+    expect(readLocale()).toBe('es');
+    expect(listener).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('reads no choice from something that is no language of ours', () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'fr');
+
+    expect(readLanguageChoice()).toBe('device');
   });
 
   it('hears another tab choosing, and the browser changing its languages', () => {
@@ -84,5 +124,6 @@ describe('readLocale and saveLocale', () => {
     });
 
     expect(readLocale()).toBe(DEFAULT_LOCALE);
+    expect(readLanguageChoice()).toBe('device');
   });
 });

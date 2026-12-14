@@ -51,6 +51,14 @@ vi.mock('@/modules/auth/infra/account', async (importOriginal) => ({
   deleteAccount: api.deleteAccount,
 }));
 
+// The router stands in: the menu only asks it to open a page.
+const router = vi.hoisted(() => ({ navigate: vi.fn<(options: unknown) => Promise<void>>() }));
+
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+  useNavigate: () => router.navigate,
+}));
+
 vi.mock('sonner', () => ({
   toast: {
     error: vi.fn<(message: string) => void>(),
@@ -196,6 +204,16 @@ describe('AccountMenu', () => {
     expect(readLocale()).toBe('ru');
     expect(screen.getByRole('menuitemradio', { name: 'Русский' })).toBeChecked();
     expect(screen.getByRole('menuitemradio', { name: 'Русский' })).toHaveAttribute('lang', 'ru');
+  });
+
+  it('opens the settings', async () => {
+    const user = userEvent.setup();
+    await renderMenu(ada);
+
+    await user.click(screen.getByRole('button', { name: 'Account: Ada Lovelace' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Settings' }));
+
+    expect(router.navigate).toHaveBeenCalledWith({ to: '/settings/preferences' });
   });
 
   it('hides itself when Firebase is not configured', async () => {
