@@ -25,7 +25,10 @@ export const ToggleTheme: FC<ButtonProps> = ({ ...props }) => {
       className="cursor-pointer"
       {...props}
     >
-      {appearance === 'dark' ? <Moon size={18} /> : <Sun size={18} />}
+      {/* The stylesheet picks the icon, as it picks the colours: right from the first paint,
+          the device's mode included, before React knows it. */}
+      <Moon size={18} aria-hidden className="hidden dark:block" />
+      <Sun size={18} aria-hidden className="dark:hidden" />
     </Button>
   );
 };
