@@ -238,10 +238,17 @@ describe('AccountMenu', () => {
       expect(toast.error).not.toHaveBeenCalled();
     });
 
-    it('keeps the Firebase user when the API could not delete the account', async () => {
+    it('keeps the Firebase user, and syncs as before, when the API could not delete the account', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       const user = userEvent.setup();
-      await renderMenu(ada);
+      await renderMenu(
+        ada,
+        <>
+          <AccountSync />
+          <AccountMenu />
+        </>,
+      );
+      await vi.waitFor(() => expect(api.syncAccount).toHaveBeenCalledOnce());
       api.deleteAccount.mockRejectedValueOnce(apiError(500, { error: 'internal server error' }));
 
       const dialog = await askToDelete(user);
@@ -252,6 +259,9 @@ describe('AccountMenu', () => {
       );
       expect(firebase.deleteSignedInUser).not.toHaveBeenCalled();
       expect(firebase.signOut).not.toHaveBeenCalled();
+      // Nothing was deleted, so the sync is not held any more.
+      await act(() => queryClient.invalidateQueries());
+      expect(api.syncAccount).toHaveBeenCalledTimes(2);
     });
 
     it('signs the player out, and says so, when Firebase would not delete them', async () => {
