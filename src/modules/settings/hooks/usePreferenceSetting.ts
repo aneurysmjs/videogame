@@ -5,7 +5,7 @@ import type { Preferences, PreferencesChange } from '@/modules/settings/infra/se
 import { choicesToSendUp, isSaved } from '@/modules/settings/lib/preferences';
 import { settingsKeys } from './settingsKeys';
 import { usePreferencesOwner } from './useGetPreferences';
-import { type SavePreferencesParams, useSavePreferences } from './useSavePreferences';
+import { type SavePreferencesParams, useSavePreferences, wasAbandoned } from './useSavePreferences';
 
 /** One setting, as a control shows it and changes it. */
 export interface PreferenceSetting<Value extends string> {
@@ -34,18 +34,25 @@ export interface PreferenceSettingParams<Value extends string> {
 
 interface SaveSettingParams<Value> extends SavePreferencesParams {
   value: Value;
+  /** This browser's value before the first of this setting's picks still being saved. */
+  before: Value;
 }
 
 /**
  * One setting, kept in this browser and, for a signed-in player with an API, on their account:
  *
  * - A value is applied here at once (localStorage, which redraws the page), then saved on the
- *   account. Only once the account's settings have been read: before that, the first read decides
- *   (`PreferencesSync`), and a value picked meanwhile is kept here alone.
+ *   account, with that setting alone. A value picked before the account's settings have been read
+ *   (just signed in, or on a page just opened) waits for the read, showing as being saved, and is
+ *   then sent: the read does not undo it.
  * - While the account has nothing saved yet, a save carries the browser's other choices with it
  *   (`choicesToSendUp`), so the first save does not leave them behind.
- * - A save that fails puts back the account's value, unless another save is still on its way: its
- *   answer decides.
+ * - A save that fails, the read it waited for included, puts the value back. On an account with a
+ *   saved set, the account's: at once, or, while another save is still on its way, once every
+ *   save is in, as `PreferencesSync` then writes the saved set here (so a later pick is not undone
+ *   while it saves). With none (nothing read, or nothing saved yet), this browser's from before
+ *   the pick, at once: nothing else would put it back. A save abandoned as its player went
+ *   (`wasAbandoned`) leaves the pick here, and says nothing.
  */
 export function usePreferenceSetting<Value extends string>({
   local,
@@ -55,40 +62,50 @@ export function usePreferenceSetting<Value extends string>({
 }: PreferenceSettingParams<Value>): PreferenceSetting<Value> {
   const owner = usePreferencesOwner();
   const queryClient = useQueryClient();
-  const save = useSavePreferences<SaveSettingParams<Value>>(({ uid }) => {
-    const kept = queryClient.getQueryData<Preferences>(settingsKeys.preferences(uid));
-    // This failed save still counts as on its way: any other is what the 1 is beyond.
-    const othersOnTheirWay =
-      queryClient.isMutating({ mutationKey: settingsKeys.savePreferences() }) > 1;
+  const save = useSavePreferences<SaveSettingParams<Value>>((error, { uid, before }) => {
+    if (wasAbandoned(error)) {
+      return;
+    }
 
-    if (kept && !othersOnTheirWay) {
+    const kept = queryClient.getQueryData<Preferences>(settingsKeys.preferences(uid));
+
+    if (!kept || !isSaved(kept)) {
+      keep(before);
+
+      return;
+    }
+
+    // This failed save still counts as on its way: any other is what the 1 is beyond.
+    if (queryClient.isMutating({ mutationKey: settingsKeys.savePreferences() }) === 1) {
       keep(pick(kept));
     }
   });
 
   const set = (value: Value) => {
+    const before = save.isPending ? save.variables.before : local;
+
     keep(value);
 
-    if (owner === null) {
+    if (owner.uid === null) {
       return;
     }
 
-    const kept = queryClient.getQueryData<Preferences>(settingsKeys.preferences(owner));
-
-    if (!kept) {
-      return;
-    }
-
-    const others = isSaved(kept)
-      ? null
-      : choicesToSendUp({ theme: readTheme(), language: readLanguageChoice() });
-
-    save.mutate({ uid: owner, value, change: { ...others, ...changeOf(value) } });
+    save.mutate({
+      uid: owner.uid,
+      value,
+      before,
+      change: (current) => ({
+        ...(isSaved(current)
+          ? null
+          : choicesToSendUp({ theme: readTheme(), language: readLanguageChoice() })),
+        ...changeOf(value),
+      }),
+    });
   };
 
   return {
     value: save.isPending ? save.variables.value : local,
     set,
-    status: save.status,
+    status: save.isError && wasAbandoned(save.error) ? 'idle' : save.status,
   };
 }

@@ -318,14 +318,23 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
     (`choicesToSendUp`: only what is not a default; none, and nothing is sent), once per answer.
     Nothing is written while a save is on its way (`useIsMutating` on
     `settingsKeys.savePreferences()`). A player's settings are dropped from the cache as they
-    sign out.
+    go (sign out, or their account being deleted). Their entry is there from sign-in (keyed by
+    uid, the read held by `ready`), so a save can wait on it.
   - **A change** goes through `useUpdateTheme` / `useUpdateLanguage` (`usePreferenceSetting`):
-    applied here at once, then `PATCH`ed with that field alone, once the account's settings have
-    been read (before that, the first read decides). While the account has nothing saved, a save
-    carries the browser's other choices with it. A save calls off a read on its way, and its
+    applied here at once, then `PATCH`ed with that field alone. A save first waits for the
+    account's settings to be read (`whenRead`: the account's sync, then `PreferencesSync`'s read;
+    a read that failed is made again, once), so a pick made just after sign-in shows as being
+    saved, is sent once they are in, and the read does not undo it. What a save sends is worked
+    out from that read: while the account has nothing saved, it carries the browser's other
+    choices with it. Saves run one at a time, in the order they were made (one mutation
+    `scope`), so the API applies them in that order. A save calls off a read on its way, and its
     answer is kept unless a later save's already is (`laterOf`, by `updated_at`). One that fails
-    puts the account's value back, unless another save is still on its way. A control shows the
-    value being saved while it saves (the mutation's `variables`), and `SaveStatus` says
+    (the read or the sync it waited for included, or no read in `READ_WAIT`) puts the value
+    back: on an account with a saved set, the account's, at once, or, while another save is on
+    its way, as `PreferencesSync` writes the saved set once every save is in; with none, the
+    browser's from before the pick, at once. One whose player went while it waited is abandoned
+    (`wasAbandoned`): nothing is sent, the pick stays here, and nothing is said. A control shows
+    the value being saved while it saves (the mutation's `variables`), and `SaveStatus` says
     saving, saved, or not saved.
   - `/settings/account` shows the Google account read-only (Google keeps the name and email),
     with Sign out and Delete account (`DeleteAccountDialog`). Deleting the account deletes its

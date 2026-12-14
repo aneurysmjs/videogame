@@ -106,6 +106,49 @@ function heldSave() {
   return held;
 }
 
+/** A call the test answers when it chooses: `answer` resolves it, `fail` rejects it. */
+interface Held<Answer> {
+  answer: (value: Answer) => void;
+  fail: (error: Error) => void;
+}
+
+/** The next read of the player's settings, held until the test answers it. */
+function heldRead(): Held<Preferences> {
+  const held: Held<Preferences> = { answer: () => {}, fail: () => {} };
+
+  api.getPreferences.mockImplementationOnce(
+    () =>
+      new Promise((resolve, reject) => {
+        held.answer = resolve;
+        held.fail = reject;
+      }),
+  );
+
+  return held;
+}
+
+/** The next sync of the player's account, held until the test answers it. */
+function heldSync(): Held<Account> {
+  const held: Held<Account> = { answer: () => {}, fail: () => {} };
+
+  api.syncAccount.mockImplementationOnce(
+    () =>
+      new Promise((resolve, reject) => {
+        held.answer = resolve;
+        held.fail = reject;
+      }),
+  );
+
+  return held;
+}
+
+/** A set the account saved before this visit: older than any save made in it. */
+const SAVED_EARLIER: Preferences = {
+  theme: 'dark',
+  language: 'device',
+  updated_at: '2026-12-15T09:00:00+00:00',
+};
+
 let queryClient: QueryClient;
 
 beforeEach(() => {
@@ -262,5 +305,199 @@ describe('PreferencesPage', () => {
       }),
     );
     expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('es');
+  });
+});
+
+describe('PreferencesPage, picked before the account’s settings are read', () => {
+  it('saves the pick once they are read, and the read does not undo it', async () => {
+    const read = heldRead();
+    const user = userEvent.setup();
+    await renderPage(ada);
+    await vi.waitFor(() => expect(api.getPreferences).toHaveBeenCalledOnce());
+
+    await user.click(screen.getByRole('radio', { name: 'Light' }));
+
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
+    expect(screen.getByText('Saving…')).toBeInTheDocument();
+    expect(api.updatePreferences).not.toHaveBeenCalled();
+
+    await act(async () => read.answer(SAVED_EARLIER));
+
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(api.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+      uid: 'u1',
+      change: { theme: 'light' },
+    });
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
+    expect(screen.getByRole('radio', { name: 'Light' })).toBeChecked();
+  });
+
+  it('waits for the account’s sync too, before the read', async () => {
+    const sync = heldSync();
+    const user = userEvent.setup();
+    api.getPreferences.mockResolvedValue(SAVED_EARLIER);
+    await renderPage(ada);
+    await vi.waitFor(() => expect(api.syncAccount).toHaveBeenCalledOnce());
+
+    await user.click(screen.getByRole('radio', { name: 'Light' }));
+
+    expect(screen.getByText('Saving…')).toBeInTheDocument();
+    expect(api.getPreferences).not.toHaveBeenCalled();
+
+    await act(async () => sync.answer(accountOf('u1')));
+
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(api.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+      uid: 'u1',
+      change: { theme: 'light' },
+    });
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
+  });
+
+  it('carries this browser’s other choices with it, in one save, on an account with none', async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'es');
+    const read = heldRead();
+    const user = userEvent.setup();
+    await renderPage(ada);
+    await vi.waitFor(() => expect(api.getPreferences).toHaveBeenCalledOnce());
+
+    await user.click(screen.getByRole('radio', { name: 'Light' }));
+    await act(async () => read.answer(NOTHING_SAVED));
+
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(api.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+      uid: 'u1',
+      change: { language: 'es', theme: 'light' },
+    });
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('es');
+  });
+
+  it('puts this browser’s value back when the read fails, and says so', async () => {
+    localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const read = heldRead();
+    const user = userEvent.setup();
+    await renderPage(ada);
+    await vi.waitFor(() => expect(api.getPreferences).toHaveBeenCalledOnce());
+
+    await user.click(screen.getByRole('radio', { name: 'Light' }));
+    await act(async () => read.fail(new Error('offline')));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Couldn’t save this to your account, so it’s back as it was.',
+    );
+    expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked();
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
+    expect(api.updatePreferences).not.toHaveBeenCalled();
+  });
+
+  it('puts this browser’s value back after several picks, when the read fails', async () => {
+    localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    api.getPreferences.mockRejectedValue(new Error('offline'));
+    const read = heldRead();
+    const user = userEvent.setup();
+    await renderPage(ada);
+    await vi.waitFor(() => expect(api.getPreferences).toHaveBeenCalledOnce());
+
+    await user.click(screen.getByRole('radio', { name: 'Light' }));
+    await user.click(screen.getByRole('radio', { name: 'Device' }));
+    await act(async () => read.fail(new Error('offline')));
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked();
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
+    expect(api.updatePreferences).not.toHaveBeenCalled();
+  });
+
+  it('puts back each setting picked, when the read fails', async () => {
+    localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    api.getPreferences.mockRejectedValue(new Error('offline'));
+    const read = heldRead();
+    const user = userEvent.setup();
+    await renderPage(ada);
+    await vi.waitFor(() => expect(api.getPreferences).toHaveBeenCalledOnce());
+
+    await user.click(screen.getByRole('radio', { name: 'Light' }));
+    await user.click(screen.getByRole('radio', { name: 'Русский' }));
+    await act(async () => read.fail(new Error('offline')));
+
+    await vi.waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked();
+    expect(api.updatePreferences).not.toHaveBeenCalled();
+  });
+
+  it('saves two picks of one setting one at a time, in the order they were made', async () => {
+    const read = heldRead();
+    const user = userEvent.setup();
+    await renderPage(ada);
+    await vi.waitFor(() => expect(api.getPreferences).toHaveBeenCalledOnce());
+
+    await user.click(screen.getByRole('radio', { name: 'Light' }));
+    await user.click(screen.getByRole('radio', { name: 'Device' }));
+    const first = heldSave();
+    await act(async () => read.answer(SAVED_EARLIER));
+
+    await vi.waitFor(() =>
+      expect(api.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+        uid: 'u1',
+        change: { theme: 'light' },
+      }),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(api.updatePreferences).toHaveBeenCalledOnce();
+
+    await act(async () => first.answer(saved({ theme: 'light' })));
+
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(api.updatePreferences).toHaveBeenCalledTimes(2);
+    expect(api.updatePreferences).toHaveBeenLastCalledWith({
+      uid: 'u1',
+      change: { theme: 'system' },
+    });
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Device' })).toBeChecked();
+  });
+
+  it('reads them again for a pick made after a read that failed', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    api.getPreferences.mockRejectedValueOnce(new Error('offline'));
+    const user = userEvent.setup();
+    await renderPage(ada);
+    await vi.waitFor(() =>
+      expect(queryClient.getQueryState(settingsKeys.preferences('u1'))?.status).toBe('error'),
+    );
+
+    api.getPreferences.mockResolvedValue(SAVED_EARLIER);
+    await user.click(screen.getByRole('radio', { name: 'Light' }));
+
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(api.getPreferences).toHaveBeenCalledTimes(2);
+    expect(api.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+      uid: 'u1',
+      change: { theme: 'light' },
+    });
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
+  });
+
+  it('keeps the pick in this browser, and sends nothing, when the player signs out first', async () => {
+    const read = heldRead();
+    const user = userEvent.setup();
+    await renderPage(ada);
+    await vi.waitFor(() => expect(api.getPreferences).toHaveBeenCalledOnce());
+
+    await user.click(screen.getByRole('radio', { name: 'Light' }));
+    act(() => firebase.report?.(null));
+    await act(async () => read.answer(SAVED_EARLIER));
+
+    await vi.waitFor(() => expect(screen.queryByText('Saving…')).not.toBeInTheDocument());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(api.updatePreferences).not.toHaveBeenCalled();
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
+    expect(screen.getByRole('radio', { name: 'Light' })).toBeChecked();
   });
 });
