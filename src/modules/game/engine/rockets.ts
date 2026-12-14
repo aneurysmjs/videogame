@@ -233,7 +233,7 @@ export function createRocketView(scene: THREE.Scene, { weapons }: RocketViewPara
       mesh.castShadow = true;
       root.add(mesh);
 
-      return { mesh, surface, face: own.face };
+      return { mesh, surfaces: [surface], face: own.face };
     });
     const flame = new THREE.Mesh(own.flame, own.flameMaterial);
     root.add(flame);

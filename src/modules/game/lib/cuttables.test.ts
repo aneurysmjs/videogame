@@ -261,3 +261,110 @@ describe('sweepLaser', () => {
     expect(meets(vec(0, 0, speed))).toBe(5);
   });
 });
+
+describe('sweepLaser, a step at a time (phase 6)', () => {
+  /** Three missiles side by side in front of the beam and off to its right, still, along z. */
+  const ROW: Missile[] = [0.7, 1.4, 2.1].map((x, index) => ({
+    id: index + 1,
+    position: vec(x, 1, 3),
+    velocity: ZERO,
+  }));
+  const beamTo = (x: number): Beam => {
+    const direction = vec(x, 0, 3);
+    const size = Math.hypot(direction.x, direction.z);
+
+    return {
+      origin: vec(0, 1.03, 0),
+      direction: vec(direction.x / size, 0, direction.z / size),
+      length: 6,
+      blocked: false,
+    };
+  };
+
+  interface SweptStep {
+    swept: LaserSweep<MissileWorld>;
+    world: MissileWorld;
+  }
+
+  interface SweepStepParams {
+    port: BoxLaserPort;
+    beam: Beam | null;
+    from: Beam | null;
+    queued: LaserSweep<MissileWorld>['queued'];
+  }
+
+  function sweepStep(world: MissileWorld, { port, beam, from, queued }: SweepStepParams) {
+    const solids = solidsOf(world, { kinds: [MISSILES], port, dt: DT });
+    const swept = sweepLaser(world, {
+      port,
+      kinds: [MISSILES],
+      solids,
+      beam,
+      from,
+      stroke: null,
+      queued,
+      cutsAStep: 1,
+      level: OPEN,
+      back: 0,
+      dt: DT,
+    });
+
+    return { swept, world: { ...swept.world, before: swept.world } } satisfies SweptStep;
+  }
+
+  it('makes one cut a step, and the rest in the steps after, in turn', () => {
+    const port = createBoxLaserPort({ boxes: { missile: MISSILE_BOX } });
+    let world: MissileWorld = {
+      missiles: ROW,
+      fragments: NO_FRAGMENTS,
+      before: { missiles: ROW, fragments: NO_FRAGMENTS },
+    };
+    // One swing across all three in a step.
+    let { swept, world: after } = sweepStep(world, {
+      port,
+      beam: beamTo(2.8),
+      from: beamTo(0.2),
+      queued: [],
+    });
+    const cutsEachStep = [swept.cuts.map(({ target }) => target.id)];
+    const waiting = [swept.queued.length];
+
+    // Then the beam is off, and what waits is made a step at a time.
+    for (let step = 0; step < 3; step++) {
+      world = after;
+      ({ swept, world: after } = sweepStep(world, {
+        port,
+        beam: null,
+        from: null,
+        queued: swept.queued,
+      }));
+      cutsEachStep.push(swept.cuts.map(({ target }) => target.id));
+      waiting.push(swept.queued.length);
+    }
+
+    expect(cutsEachStep).toEqual([[1], [2], [3], []]);
+    expect(waiting).toEqual([2, 1, 0, 0]);
+    expect(after.missiles).toEqual([]);
+    expect(after.fragments.bodies).toHaveLength(6);
+  });
+
+  it('drops a cut that waited for something gone meanwhile', () => {
+    const port = createBoxLaserPort({ boxes: { missile: MISSILE_BOX } });
+    const world: MissileWorld = {
+      missiles: ROW,
+      fragments: NO_FRAGMENTS,
+      before: { missiles: ROW, fragments: NO_FRAGMENTS },
+    };
+    const first = sweepStep(world, { port, beam: beamTo(2.8), from: beamTo(0.2), queued: [] });
+    // The second missile is gone before its turn (shot down, say).
+    const without = first.world.missiles.filter(({ id }) => id !== 2);
+    const next = sweepStep(
+      { ...first.world, missiles: without, before: { ...first.world.before, missiles: without } },
+      { port, beam: null, from: null, queued: first.swept.queued },
+    );
+
+    expect(first.swept.queued.map(({ target }) => target.id)).toEqual([2, 3]);
+    expect(next.swept.cuts.map(({ target }) => target.id)).toEqual([3]);
+    expect(next.swept.queued).toEqual([]);
+  });
+});

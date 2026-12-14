@@ -213,6 +213,11 @@ export interface CreateGameParams {
   enemyMode?: EnemyMode;
   /** Whether the player starts untouchable (`Game.setUntouchable`). */
   untouchable?: boolean;
+  /**
+   * Draw as a phone can (phase 6 of the slicer's plan): the pieces of cuts cast no shadows. Unless
+   * told, a device whose main pointer is a finger (`(pointer: coarse)`).
+   */
+  lowTier?: boolean;
 }
 
 interface MeasureParams {
@@ -251,6 +256,7 @@ export function createGame(
     assets,
     enemyMode = 'fighting',
     untouchable = false,
+    lowTier = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
   }: CreateGameParams,
 ): Game {
   /** What the game is played on and with: changed only by the handle (tuning, mode…). */
@@ -335,7 +341,7 @@ export function createGame(
 
   // The player's laser, and the pieces of what it has cut up.
   const laserView = createLaserBeam(scene);
-  const fragmentView = createFragmentView(scene);
+  const fragmentView = createFragmentView(scene, { shadows: !lowTier });
   // Rockets in flight, drawn as the launcher that fired each says, and their blasts.
   const rocketView = createRocketView(scene, { weapons: content.weapons });
 
@@ -372,7 +378,7 @@ export function createGame(
 
       return sliced;
     },
-    addPiece: (id, piece, at) => fragmentView.add(id, piece.parts, at),
+    addPiece: (id, piece, at) => fragmentView.add(id, piece, at),
   };
 
   /** What the step asks of the engine: the laser's port, timed only when the page wants stats. */

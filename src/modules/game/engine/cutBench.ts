@@ -324,16 +324,14 @@ function solidOf({ skinned }: BenchBody): BenchSolid {
 
   return {
     posed,
-    solid: { root, parts: [{ mesh: posed.mesh, surface }] },
+    solid: { root, parts: [{ mesh: posed.mesh, surfaces: [surface] }] },
     box: boxOf(posed.mesh.geometry).applyMatrix4(posed.mesh.matrixWorld),
   };
 }
 
 function disposeOf(sliced: SlicedSolid | null) {
-  for (const piece of sliced?.pieces ?? []) {
-    for (const { geometry } of piece.parts) {
-      geometry.dispose();
-    }
+  for (const { geometry } of sliced?.pieces ?? []) {
+    geometry.dispose();
   }
 }
 
@@ -528,11 +526,11 @@ async function timeCuts(
       for (const stage of stages) {
         times[stage].push(spent[stage]);
       }
-      const parts = sliced.pieces.flatMap((piece) => piece.parts);
       added.push(
-        parts.reduce((sum, { geometry }) => sum + triangleCount(geometry), 0) - bodyTriangles,
+        sliced.pieces.reduce((sum, { geometry }) => sum + triangleCount(geometry), 0) -
+          bodyTriangles,
       );
-      for (const { geometry } of parts) {
+      for (const { geometry } of sliced.pieces) {
         const opening = openingOf(geometry);
         flaws.pieces += 1;
         flaws.flawed += opening > closed ? 1 : 0;
@@ -635,9 +633,7 @@ function countPieces({ solid, box }: BenchSolid): PieceCount[] {
       pieces: pieces.length,
       onSide: pieces.filter((piece) => piece.side === -1).length,
       crumbs: pieces.filter((piece) => piece.crumb).length,
-      lumps: pieces
-        .flatMap((piece) => piece.parts)
-        .reduce((sum, { geometry }) => sum + lumpsOf(geometry), 0),
+      lumps: pieces.reduce((sum, { geometry }) => sum + lumpsOf(geometry), 0),
     };
     disposeOf(sliced);
 

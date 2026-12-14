@@ -57,6 +57,33 @@ export const BUDGETS: Budgets = {
   textureSide: { player: 2048, enemy: 2048, prop: 1024, weapon: 1024 },
 };
 
+/**
+ * What the pieces of the laser's cuts may cost a frame (phase 6 of the slicer's plan: the phone
+ * budget). The same on every device, so a game plays out the same on a phone and a computer.
+ */
+export interface PieceBudget {
+  /**
+   * Triangles held in the pieces not yet going, together: past it, the oldest go early, as past
+   * `FRAGMENTS.limit` pieces (`addFragments`, `lib/fragments.ts`).
+   */
+  triangles: number;
+  /** Cuts made in one step: the rest wait for the next steps, in turn (`sweepLaser`). */
+  cutsAStep: number;
+  /**
+   * Draw calls 40 pieces may take, drawn as a phone draws them: no shadows from pieces
+   * (`engine/fragments.test.ts` counts them). A piece is a call a material: a soldier's top
+   * with the rifle in its hands four (body, rifle, sight, cut), its legs two, so 40 pieces of
+   * soldiers cut once each at the chest take 120. Swept so in the arena, 40 took 106.
+   */
+  drawCalls: number;
+}
+
+export const PIECE_BUDGET: PieceBudget = {
+  triangles: 150_000,
+  cutsAStep: 1,
+  drawCalls: 120,
+};
+
 function megabytes(bytes: number): string {
   return `${(bytes / MB).toFixed(2)} MB`;
 }

@@ -1,3 +1,4 @@
+import { PIECE_BUDGET } from '@/modules/game/lib/budgets';
 import type { Colliders, Vec3 } from '@/modules/game/lib/level';
 import { MOVEMENT } from '@/modules/game/lib/physics';
 import {
@@ -98,6 +99,8 @@ export interface FragmentSpec {
   burning?: boolean;
   /** Pushing itself on, for a while. */
   thrust?: Thrust;
+  /** The triangles it is drawn with (`CutPiece.triangles`): none, nothing to count. */
+  triangles?: number;
 }
 
 export interface Fragment extends Omit<FragmentSpec, 'burning'> {
@@ -343,25 +346,28 @@ export interface FragmentsAdded {
 
 /**
  * Add pieces. Returns their ids, in the order given. Past `limit` pieces (not counting those
- * already going), the oldest ones start to fade now, so a long fight never piles up more than the
- * game can carry; and if a cut alone leaves more than that, its smallest pieces go at once.
+ * already going), or past `PIECE_BUDGET.triangles` held in them, the oldest ones start to fade
+ * now, so a long fight never piles up more than the game can carry; and if a cut alone leaves
+ * more than that, its smallest pieces go at once.
  */
 export function addFragments(state: Fragments, specs: readonly FragmentSpec[]): FragmentsAdded {
   const born = specs.map((spec, index) => createFragment(state.nextId + index, spec));
   const fading = FRAGMENTS.lifetime - FRAGMENTS.fadeTime;
-  const staying = state.bodies.filter(lasting);
-  const coming = born.filter(lasting);
-  const excess = Math.max(0, staying.length + coming.length - FRAGMENTS.limit);
-  const going = new Set([
-    ...[...staying]
-      .sort((a, b) => b.age - a.age)
-      .slice(0, excess)
-      .map((body) => body.id),
-    ...[...coming]
-      .sort((a, b) => a.shape.volume - b.shape.volume)
-      .slice(0, Math.max(0, excess - staying.length))
-      .map((body) => body.id),
-  ]);
+  const held = [...state.bodies, ...born].filter(lasting);
+  let count = held.length;
+  let triangles = held.reduce((sum, body) => sum + (body.triangles ?? 0), 0);
+  const going = new Set<number>();
+  const staying = state.bodies.filter(lasting).sort((a, b) => b.age - a.age);
+  const coming = born.filter(lasting).sort((a, b) => a.shape.volume - b.shape.volume);
+
+  for (const body of [...staying, ...coming]) {
+    if (count <= FRAGMENTS.limit && triangles <= PIECE_BUDGET.triangles) {
+      break;
+    }
+    going.add(body.id);
+    count -= 1;
+    triangles -= body.triangles ?? 0;
+  }
   const goes = (body: Fragment) => (going.has(body.id) ? { ...body, age: fading } : body);
 
   return {
@@ -486,6 +492,8 @@ export interface CutPiece {
   shape: SolidShape;
   /** Smaller than a piece may be (`minVolume`): it burns away as it comes. */
   crumb?: boolean;
+  /** The triangles it is drawn with, which count against `PIECE_BUDGET.triangles`. */
+  triangles?: number;
 }
 
 /**
@@ -536,6 +544,7 @@ export function bodiesAfterCut(
       spin: add(solid.spin, rotate(solid.orientation, turn)),
       shape: { ...piece.shape, cuts },
       ...(piece.crumb ? { burning: true } : {}),
+      triangles: piece.triangles,
     };
   });
 }

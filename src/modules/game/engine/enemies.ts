@@ -353,9 +353,10 @@ export function createEnemyView(
       casters: armament.meshes,
       parts: armament.meshes.map((mesh) => ({
         mesh,
-        surface:
+        surfaces: [
           armament.surfaces.get(mesh) ??
-          (solid(mesh.material) ? weaponWrecks[type].body : weaponWrecks[type].glow),
+            (solid(mesh.material) ? weaponWrecks[type].body : weaponWrecks[type].glow),
+        ],
         // A cut through its weapon shows the weapon's own.
         face: weapon.cutFace,
       })),
@@ -413,9 +414,9 @@ export function createEnemyView(
       casters: [body, head, ...armed.casters],
       signal: eye,
       parts: [
-        { mesh: body, surface: robotWrecks[type].body, face: defOf(type).cutFace },
-        { mesh: head, surface: robotWrecks[type].head, face: defOf(type).cutFace },
-        { mesh: eye, surface: wreckEye, face: defOf(type).cutFace },
+        { mesh: body, surfaces: [robotWrecks[type].body], face: defOf(type).cutFace },
+        { mesh: head, surfaces: [robotWrecks[type].head], face: defOf(type).cutFace },
+        { mesh: eye, surfaces: [wreckEye], face: defOf(type).cutFace },
         ...armed.parts,
       ],
       figure: null,
@@ -457,9 +458,9 @@ export function createEnemyView(
       if (object instanceof THREE.SkinnedMesh) {
         const pose = createPosedMesh(object, surface);
         posed.push(pose);
-        parts.push({ mesh: pose.mesh, surface, face });
+        parts.push({ mesh: pose.mesh, surfaces: [surface], face });
       } else {
-        parts.push({ mesh: object, surface, face });
+        parts.push({ mesh: object, surfaces: [surface], face });
       }
     });
 

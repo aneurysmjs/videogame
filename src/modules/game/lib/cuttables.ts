@@ -1,3 +1,4 @@
+import { PIECE_BUDGET } from '@/modules/game/lib/budgets';
 import {
   addFragments,
   bodiesAfterCut,
@@ -17,6 +18,7 @@ import {
   beamEnd,
   type Cut,
   type CutTarget,
+  sameTarget,
   type Stroke,
   sweepBeams,
   traceStroke,
@@ -362,9 +364,7 @@ function makeCut<W extends CutWorld, S, P extends CutPiece>(
   world: W,
   { port, kinds, cut, solids }: MakeCutParams<W, S, P>,
 ): CutResult<W, S> {
-  const index = solids.findIndex(
-    ({ target }) => target.kind === cut.target.kind && target.id === cut.target.id,
-  );
+  const index = solids.findIndex(({ target }) => sameTarget(target, cut.target));
   const cuttable = kinds.find(({ kind }) => kind === cut.target.kind);
 
   if (index === -1 || !cuttable) {
@@ -420,6 +420,10 @@ export interface SweepLaserParams<W extends CutWorld, S, P extends CutPiece> {
   from: Beam | null;
   /** What the beam was cutting into as the step began. */
   stroke: Stroke | null;
+  /** Cuts made in earlier steps that wait their turn (`LaserWeapon.queued`): none by default. */
+  queued?: readonly Cut[];
+  /** The most cuts made in the step: the rest wait for the next steps. */
+  cutsAStep?: number;
   level: Colliders;
   /** How far behind its origin the beam's ray starts: inside whoever holds the weapon. */
   back: number;
@@ -433,6 +437,8 @@ export interface LaserSweep<W> {
   /** How far down the beam its last pass met a solid, or `null` for none. */
   landed: number | null;
   cuts: CutMade[];
+  /** Cuts that wait for a later step, the first first. */
+  queued: Cut[];
 }
 
 /**
@@ -441,12 +447,18 @@ export interface LaserSweep<W> {
  * that moment; the stroke followed across what it meets (`traceStroke`); and each cut made at
  * once (`makeCut`), so the rest of the passes meet the pieces. A beam that is off lets go of
  * what it was cutting into.
+ *
+ * A step makes `cutsAStep` cuts at most, so one never costs more than a frame can carry (phase 6
+ * of the slicer's plan): those waiting from earlier steps first, then the step's own; the rest
+ * wait (`queued`), each in the frame of what it cuts, so it is made where the beam drew it however
+ * that has moved since. One whose thing is gone (an enemy cut or shot down meanwhile, a piece cut
+ * again) is dropped.
  */
 export function sweepLaser<W extends CutWorld, S, P extends CutPiece>(
   world: W,
   params: SweepLaserParams<W, S, P>,
 ): LaserSweep<W> {
-  const { port, beam, from, level, back, dt } = params;
+  const { port, beam, from, level, back, dt, cutsAStep = PIECE_BUDGET.cutsAStep } = params;
   const kinds = withPieces(params.kinds);
   const travel = Math.max(0, ...params.solids.map(({ thing }) => travelOf(thing)));
   const passes: (Beam | null)[] = beam ? sweepBeams({ from, to: beam, level, travel }) : [null];
@@ -454,6 +466,30 @@ export function sweepLaser<W extends CutWorld, S, P extends CutPiece>(
   let after = world;
   let landed: number | null = null;
   const cuts: CutMade[] = [];
+  const queued: Cut[] = [];
+  let tried = 0;
+
+  const cutOrWait = (cut: Cut) => {
+    if (!solids.some(({ target }) => sameTarget(target, cut.target))) {
+      return;
+    }
+    if (tried >= cutsAStep) {
+      queued.push(cut);
+      return;
+    }
+
+    tried += 1;
+    const cutting = makeCut(after, { port, kinds, cut, solids });
+    after = cutting.world;
+    solids = cutting.solids;
+    if (cutting.made) {
+      cuts.push(cutting.made);
+    }
+  };
+
+  for (const cut of params.queued ?? []) {
+    cutOrWait(cut);
+  }
 
   for (const [index, pass] of passes.entries()) {
     const met =
@@ -467,15 +503,9 @@ export function sweepLaser<W extends CutWorld, S, P extends CutPiece>(
     stroke = traced.stroke;
 
     if (traced.cut) {
-      const cutting = makeCut(after, { port, kinds, cut: traced.cut, solids });
-      after = cutting.world;
-      solids = cutting.solids;
-
-      if (cutting.made) {
-        cuts.push(cutting.made);
-      }
+      cutOrWait(traced.cut);
     }
   }
 
-  return { world: after, stroke, landed, cuts };
+  return { world: after, stroke, landed, cuts, queued };
 }

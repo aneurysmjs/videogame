@@ -41,7 +41,12 @@ import type { Quat } from '@/modules/game/lib/vec3';
  */
 export interface SolidPart {
   mesh: THREE.Mesh;
-  surface: THREE.Material;
+  /**
+   * What the outside of its pieces is drawn with, a slot each: of a mesh drawn with one material,
+   * one; of a piece of an earlier cut (drawn with a list), each but the last, the faces cuts gave
+   * it.
+   */
+  surfaces: readonly THREE.Material[];
   face?: CutFace;
 }
 
@@ -72,16 +77,18 @@ export interface SolidSource {
   solid(id: number, at: Pose): Sliceable | null;
 }
 
-/** One solid of a piece: its geometry, about the piece's centre of mass. */
-export interface PiecePart {
+/**
+ * What a piece is drawn with: one geometry, about its centre of mass, whatever it was cut from
+ * (one draw call a material, not two a part). Its slots are each of `surfaces`, then the faces
+ * cuts gave it, in the slot after them.
+ */
+export interface PieceMesh {
   geometry: THREE.BufferGeometry;
-  surface: THREE.Material;
+  surfaces: THREE.Material[];
 }
 
 /** A piece of a cut solid: what the physics needs of it (`CutPiece`), and what to draw. */
-export interface SolidPiece extends CutPiece {
-  parts: PiecePart[];
-}
+export interface SolidPiece extends CutPiece, PieceMesh {}
 
 export interface SlicedSolid {
   /** The frame the pieces are given in: where the solid's root was, and how it was turned. */
@@ -101,9 +108,8 @@ export interface SlicedSolid {
   outline: Float64Array[];
 }
 
-/** Material slots of a piece's geometry: the surface it had, and the faces cuts gave it. */
+/** The material slot of a solid drawn with one material: all its one surface. */
 const SURFACE_SLOT = 0;
-const CUT_SLOT = 1;
 
 /** The most points a piece touches the world with. */
 const MAX_POINTS = 72;
@@ -121,7 +127,7 @@ const UNSCALED = new THREE.Vector3(1, 1, 1);
 /** Corners closer than this (rounded to the same tenth of a millimetre) are one. */
 const CORNER_GRAIN = 1e4;
 
-/** Every corner of a piece once, in the order its meshes have them. */
+/** Every corner of a piece once, in the order its mesh has them. */
 interface Corners {
   /** Three numbers a corner. */
   places: Float64Array;
@@ -142,14 +148,12 @@ const SCRATCH = {
 };
 
 /**
- * The corners of `parts`, each place once: a hash of their rounded places on typed arrays, so
+ * The corners of `geometry`, each place once: a hash of their rounded places on typed arrays, so
  * nothing is made a vertex. Their places are in `SCRATCH` until the next piece's are worked out.
  */
-function cornersOf(parts: readonly PiecePart[]): Corners {
-  let total = 0;
-  for (const { geometry } of parts) {
-    total += geometry.getAttribute('position').count;
-  }
+function cornersOf(geometry: THREE.BufferGeometry): Corners {
+  const position = geometry.getAttribute('position');
+  const total = position.count;
 
   // Open addressing, at most half full.
   const room = 2 ** Math.ceil(Math.log2(total * 2 + 2));
@@ -161,43 +165,40 @@ function cornersOf(parts: readonly PiecePart[]): Corners {
   table.fill(-1, 0, room);
   let count = 0;
 
-  for (const { geometry } of parts) {
-    const position = geometry.getAttribute('position');
-    const values = attributeValues(position);
+  const values = attributeValues(position);
 
-    for (let i = 0; i < position.count; i++) {
-      const x = values[i * 3];
-      const y = values[i * 3 + 1];
-      const z = values[i * 3 + 2];
-      const rx = Math.round(x * CORNER_GRAIN);
-      const ry = Math.round(y * CORNER_GRAIN);
-      const rz = Math.round(z * CORNER_GRAIN);
-      let slot =
-        (Math.imul(rx | 0, 73_856_093) ^
-          Math.imul(ry | 0, 19_349_663) ^
-          Math.imul(rz | 0, 83_492_791)) &
-        mask;
-      let known = false;
+  for (let i = 0; i < total; i++) {
+    const x = values[i * 3];
+    const y = values[i * 3 + 1];
+    const z = values[i * 3 + 2];
+    const rx = Math.round(x * CORNER_GRAIN);
+    const ry = Math.round(y * CORNER_GRAIN);
+    const rz = Math.round(z * CORNER_GRAIN);
+    let slot =
+      (Math.imul(rx | 0, 73_856_093) ^
+        Math.imul(ry | 0, 19_349_663) ^
+        Math.imul(rz | 0, 83_492_791)) &
+      mask;
+    let known = false;
 
-      while (table[slot] >= 0) {
-        const other = table[slot] * 3;
-        if (rounded[other] === rx && rounded[other + 1] === ry && rounded[other + 2] === rz) {
-          known = true;
-          break;
-        }
-        slot = (slot + 1) & mask;
+    while (table[slot] >= 0) {
+      const other = table[slot] * 3;
+      if (rounded[other] === rx && rounded[other + 1] === ry && rounded[other + 2] === rz) {
+        known = true;
+        break;
       }
+      slot = (slot + 1) & mask;
+    }
 
-      if (!known) {
-        table[slot] = count;
-        places[count * 3] = x;
-        places[count * 3 + 1] = y;
-        places[count * 3 + 2] = z;
-        rounded[count * 3] = rx;
-        rounded[count * 3 + 1] = ry;
-        rounded[count * 3 + 2] = rz;
-        count += 1;
-      }
+    if (!known) {
+      table[slot] = count;
+      places[count * 3] = x;
+      places[count * 3 + 1] = y;
+      places[count * 3 + 2] = z;
+      rounded[count * 3] = rx;
+      rounded[count * 3 + 1] = ry;
+      rounded[count * 3 + 2] = rz;
+      count += 1;
     }
   }
 
@@ -313,11 +314,11 @@ function furthestAlong({ places, count }: Corners, box: THREE.Box3): number[] {
 
 /**
  * A piece's shape for the physics: points on its surface and the box round them. Every corner
- * of the meshes counts once; with more than `MAX_POINTS` of them, the ones that stick out
+ * of its mesh counts once; with more than `MAX_POINTS` of them, the ones that stick out
  * furthest, all the way round.
  */
-function shapeOf(parts: readonly PiecePart[], volume: number): SolidShape {
-  const corners = cornersOf(parts);
+function shapeOf(geometry: THREE.BufferGeometry, volume: number): SolidShape {
+  const corners = cornersOf(geometry);
   const { places, count } = corners;
   const box = new THREE.Box3();
 
@@ -570,10 +571,111 @@ function discardSplits(splits: readonly SplitPart[], sources: readonly THREE.Buf
   });
 }
 
+/** A solid's share of a piece: its geometry, and the surfaces of its slots before the cut's. */
+interface PiecePart {
+  geometry: THREE.BufferGeometry;
+  surfaces: readonly THREE.Material[];
+}
+
+/** How many corners a geometry's triangles have: its index's, or one a vertex. */
+function cornerCount(geometry: THREE.BufferGeometry): number {
+  return geometry.getIndex()?.count ?? geometry.getAttribute('position').count;
+}
+
+/** A geometry's slots, or the whole of it as the first surface's. */
+function slotsIn(geometry: THREE.BufferGeometry): readonly THREE.GeometryGroup[] {
+  return geometry.groups.length > 0
+    ? geometry.groups
+    : [{ start: 0, count: cornerCount(geometry), materialIndex: SURFACE_SLOT }];
+}
+
+/**
+ * A piece's parts as one geometry: their vertices one after the other, with every attribute any
+ * of them has (zeros where one has none), and their triangles slot by slot, so each material is
+ * one group, one draw call, whichever parts it came from. One part is the piece as it is.
+ */
+function joinParts(parts: readonly PiecePart[]): PieceMesh {
+  if (parts.length === 1) {
+    return { geometry: parts[0].geometry, surfaces: [...parts[0].surfaces] };
+  }
+
+  const surfaces = [...new Set(parts.flatMap((part) => part.surfaces))];
+
+  const counts = parts.map(({ geometry }) => geometry.getAttribute('position').count);
+  const vertices = counts.reduce((sum, count) => sum + count, 0);
+  const joined = new THREE.BufferGeometry();
+
+  for (const name of new Set(parts.flatMap(({ geometry }) => Object.keys(geometry.attributes)))) {
+    const size = Math.max(
+      ...parts.map(({ geometry }) => geometry.getAttribute(name)?.itemSize ?? 0),
+    );
+    const array = new Float32Array(vertices * size);
+    let at = 0;
+    parts.forEach(({ geometry }, index) => {
+      const attribute = geometry.getAttribute(name);
+      if (attribute?.itemSize === size) {
+        const values = attributeValues(attribute);
+        for (let i = 0; i < counts[index] * size; i++) {
+          array[at + i] = values[i];
+        }
+      }
+      at += counts[index] * size;
+    });
+    joined.setAttribute(name, new THREE.BufferAttribute(array, size));
+  }
+
+  // Each part's slots as the piece's: a surface's where it is in `surfaces`, the cut's after them
+  // all. A slot past those its mesh was drawn with is left out, as it was.
+  const slotsOf = parts.map((part) => [
+    ...part.surfaces.map((surface) => surfaces.indexOf(surface)),
+    surfaces.length,
+  ]);
+  const lengths = new Int32Array(surfaces.length + 1);
+  parts.forEach(({ geometry }, index) => {
+    for (const { start, count, materialIndex = 0 } of slotsIn(geometry)) {
+      const slot = slotsOf[index][materialIndex];
+      if (slot !== undefined) {
+        lengths[slot] += Math.min(start + count, cornerCount(geometry)) - start;
+      }
+    }
+  });
+  const starts = new Int32Array(lengths.length);
+  for (let slot = 1; slot < lengths.length; slot++) {
+    starts[slot] = starts[slot - 1] + lengths[slot - 1];
+  }
+  const next = starts.slice();
+  const total = starts[lengths.length - 1] + lengths[lengths.length - 1];
+  // As three's `setIndex` picks: 16 bits unless a corner needs more.
+  const indices = vertices > 65535 ? new Uint32Array(total) : new Uint16Array(total);
+  let base = 0;
+
+  parts.forEach(({ geometry }, index) => {
+    const corners = geometry.getIndex()?.array;
+    for (const { start, count, materialIndex = 0 } of slotsIn(geometry)) {
+      const slot = slotsOf[index][materialIndex];
+      const end = Math.min(start + count, cornerCount(geometry));
+      for (let corner = start; slot !== undefined && corner < end; corner++) {
+        indices[next[slot]++] = base + (corners ? corners[corner] : corner);
+      }
+    }
+    base += counts[index];
+    geometry.dispose();
+  });
+
+  joined.setIndex(new THREE.BufferAttribute(indices, 1));
+  lengths.forEach((length, slot) => {
+    if (length > 0) {
+      joined.addGroup(starts[slot], length, slot);
+    }
+  });
+
+  return { geometry: joined, surfaces };
+}
+
 /**
  * Cut what is on screen: every solid of `solid` along the plane through `cut.point` with normal
  * `cut.normal`, both in the solid's own frame, through the faces `cut.through` says. Returns the
- * pieces it leaves, a lump that touches no other a piece (`engine/lumps.ts`), each with its meshes
+ * pieces it leaves, a lump that touches no other a piece (`engine/lumps.ts`), each with its mesh
  * and its shape about its own centre of mass; or `null` when fewer than two of them hold
  * `minVolume`: that is a graze, not a cut. Lumps smaller than that are crumbs (`crumb`).
  *
@@ -599,7 +701,7 @@ export function sliceSolid(
   const splits: SplitPart[] = [];
   const sources: THREE.BufferGeometry[] = [];
 
-  for (const { mesh, face } of solid.parts) {
+  for (const { mesh, surfaces, face } of solid.parts) {
     // A copy, in the frame.
     const source = time('copy', () => {
       const copy = mesh.geometry.clone();
@@ -607,7 +709,7 @@ export function sliceSolid(
 
       // Drawn with one material, it is all surface, whatever slots its geometry came with (a
       // cylinder's ends, a box's sides). Drawn with a list, it is a piece of an earlier cut, and
-      // its slots are already the two used here.
+      // its slots are already its surfaces' and its cuts'.
       if (!Array.isArray(mesh.material)) {
         copy.clearGroups();
       }
@@ -619,15 +721,15 @@ export function sliceSolid(
       return copy;
     });
 
+    // Its new faces in the slot after its surfaces', where an earlier cut's are.
     const { front, back, faces } = time('split', () =>
-      sliceGeometry(source, plane, { capMaterialIndex: CUT_SLOT }),
+      sliceGeometry(source, plane, { capMaterialIndex: surfaces.length }),
     );
 
-    // Two materials are drawn through the slots, so a geometry without any gets one.
+    // The materials are drawn through the slots, so a geometry without any gets one.
     for (const piece of [front, back]) {
       if (piece && piece.groups.length === 0) {
-        const count = piece.getIndex()?.count ?? piece.getAttribute('position').count;
-        piece.addGroup(0, count, SURFACE_SLOT);
+        piece.addGroup(0, cornerCount(piece), SURFACE_SLOT);
       }
     }
 
@@ -674,8 +776,8 @@ export function sliceSolid(
     return null;
   }
 
-  // Each piece's meshes: a side of a split as it is, where the piece has all of it and nothing
-  // else of that solid, or its triangles gathered.
+  // Each piece's mesh: of each solid, a side of its split as it is, where the piece has all of it
+  // and nothing else of that solid, or its triangles gathered; then those of every solid joined.
   const made = time('pieces', () => {
     const kept = new Set<THREE.BufferGeometry>();
     const meshes = measures.map((): PiecePart[] => []);
@@ -721,7 +823,7 @@ export function sliceSolid(
 
         if (geometry) {
           kept.add(geometry);
-          meshes[at].push({ geometry, surface: solid.parts[index].surface });
+          meshes[at].push({ geometry, surfaces: solid.parts[index].surfaces });
         }
       });
     });
@@ -734,26 +836,25 @@ export function sliceSolid(
       }
     });
 
-    return meshes;
+    return meshes.map(joinParts);
   });
 
   const pieces = measures.map((measure, at): SolidPiece => {
     const { side, volume, center } = measure;
-    const meshes = made[at];
+    const { geometry, surfaces } = made[at];
 
     time('recentre', () => {
-      const back = new THREE.Matrix4().makeTranslation(-center.x, -center.y, -center.z);
-      for (const { geometry } of meshes) {
-        applyMatrix(geometry, back);
-      }
+      applyMatrix(geometry, new THREE.Matrix4().makeTranslation(-center.x, -center.y, -center.z));
     });
 
     return {
       side,
       center: { x: center.x, y: center.y, z: center.z },
-      shape: { ...time('points', () => shapeOf(meshes, volume)), inertia: inertiaOf(measure) },
+      shape: { ...time('points', () => shapeOf(geometry, volume)), inertia: inertiaOf(measure) },
       crumb: volume < minVolume,
-      parts: meshes,
+      triangles: cornerCount(geometry) / 3,
+      geometry,
+      surfaces,
     };
   });
 
@@ -778,10 +879,10 @@ export interface FragmentView extends SolidSource {
    */
   solid(id: number, at: Pose): Sliceable | null;
   /**
-   * Start drawing piece `id` with these meshes, at `at` until the next `sync`. The view owns the
-   * geometries from here on, and disposes of them when the piece is gone.
+   * Start drawing piece `id` with its mesh, at `at` until the next `sync`. The view owns the
+   * geometry from here on, and disposes of it when the piece is gone.
    */
-  add(id: number, parts: readonly PiecePart[], at: FragmentPlace): void;
+  add(id: number, piece: PieceMesh, at: FragmentPlace): void;
   /**
    * Draw the pieces between the last two physics steps (`alpha` 0 = `previous`, 1 = `current`).
    * Pieces no longer in `current` are taken away.
@@ -798,7 +899,15 @@ export interface FragmentView extends SolidSource {
 
 interface Entry {
   root: THREE.Group;
-  parts: SolidPart[];
+  part: SolidPart;
+}
+
+export interface FragmentViewOptions {
+  /**
+   * Whether the pieces cast shadows: each is drawn again for them, a draw call a material, so a
+   * phone draws none (`lowTier`, `engine/createGame.ts`). They still take the level's.
+   */
+  shadows?: boolean;
 }
 
 interface PlaceParams {
@@ -808,10 +917,13 @@ interface PlaceParams {
 }
 
 /**
- * Draws the pieces of cut-up solids. One group per piece, keyed by id, holding a mesh for each of
- * its solids; the bodies (`lib/fragments.ts`) are the only truth for where they are.
+ * Draws the pieces of cut-up solids. One group per piece, keyed by id, holding its one mesh; the
+ * bodies (`lib/fragments.ts`) are the only truth for where they are.
  */
-export function createFragmentView(scene: THREE.Scene): FragmentView {
+export function createFragmentView(
+  scene: THREE.Scene,
+  { shadows = true }: FragmentViewOptions = {},
+): FragmentView {
   const entries = new Map<number, Entry>();
   const turn = new THREE.Quaternion();
   // Every piece's cuts, in one material, and its surfaces with their rims, one of each.
@@ -839,9 +951,7 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
 
     if (entry) {
       scene.remove(entry.root);
-      for (const { mesh } of entry.parts) {
-        mesh.geometry.dispose();
-      }
+      entry.part.mesh.geometry.dispose();
       entries.delete(id);
     }
   }
@@ -863,32 +973,31 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
       );
       entry.root.updateMatrixWorld(true);
 
-      return { root: entry.root, parts: entry.parts };
+      return { root: entry.root, parts: [entry.part] };
     },
 
-    add(id, parts, at) {
+    add(id, { geometry, surfaces }, at) {
       remove(id);
 
       const root = new THREE.Group();
       root.position.set(at.position.x, at.position.y, at.position.z);
       root.quaternion.set(at.orientation.x, at.orientation.y, at.orientation.z, at.orientation.w);
 
-      const meshes = parts.map(({ geometry, surface }) => {
-        // Cut without a look (a test's pieces): scarred nowhere.
-        addScar(geometry, 0);
-        // In slot order: the surface it had, with its rim, then the faces cuts gave it.
-        const mesh = new THREE.Mesh(geometry, [look.scarred(surface), look.material]);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        root.add(mesh);
-
-        return { mesh, surface };
-      });
+      // Cut without a look (a test's pieces): scarred nowhere.
+      addScar(geometry, 0);
+      // In slot order: each surface it had, with its rim, then the faces cuts gave it.
+      const mesh = new THREE.Mesh(geometry, [
+        ...surfaces.map((surface) => look.scarred(surface)),
+        look.material,
+      ]);
+      mesh.castShadow = shadows;
+      mesh.receiveShadow = true;
+      root.add(mesh);
 
       scene.add(root);
       // The beam may look for it before it is next drawn.
       root.updateMatrixWorld(true);
-      entries.set(id, { root, parts: meshes });
+      entries.set(id, { root, part: { mesh, surfaces } });
     },
 
     sync(previous, current, alpha) {
@@ -916,11 +1025,8 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
     triangles() {
       let corners = 0;
 
-      for (const { parts } of entries.values()) {
-        for (const { mesh } of parts) {
-          corners +=
-            mesh.geometry.getIndex()?.count ?? mesh.geometry.getAttribute('position').count;
-        }
+      for (const { part } of entries.values()) {
+        corners += cornerCount(part.mesh.geometry);
       }
 
       return corners / 3;

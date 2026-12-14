@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PIECE_BUDGET } from '@/modules/game/lib/budgets';
 import {
   addFragments,
   blastFragments,
@@ -428,6 +429,36 @@ describe('addFragments', () => {
     expect(lasting(flood)).toHaveLength(FRAGMENTS.limit);
     expect(flood.bodies.slice(0, 4).every((body) => body.age > 0)).toBe(true);
     expect(flood.bodies.slice(4).every((body) => body.age === 0)).toBe(true);
+  });
+
+  it('holds the triangles pieces hold, as it holds their count: the oldest go, then the smallest', () => {
+    // Ten pieces of a tenth of what pieces may hold each: full.
+    const tenth = PIECE_BUDGET.triangles / 10;
+    const many = Array.from({ length: 10 }, (_, index) =>
+      piece(vec(index * 2 - 10, 0.25, 0), boxShape(0.5, 0.5, 0.5), { triangles: tenth }),
+    );
+    const full = run(withPieces(...many), 1);
+    // One of a tenth and a half: the two oldest go to make room.
+    const after = addFragments(full, [
+      piece(vec(0, 0.25, 5), boxShape(0.5, 0.5, 0.5), { triangles: tenth * 1.5 }),
+    ]).state;
+    const held = (state: Fragments) =>
+      lasting(state).reduce((sum, body) => sum + (body.triangles ?? 0), 0);
+
+    expect(lasting(after)).toHaveLength(9);
+    expect(held(after)).toBeLessThanOrEqual(PIECE_BUDGET.triangles);
+    expect(after.bodies.slice(0, 2).map(fadeOf)).toEqual([1, 1]);
+    expect(lasting(after).map((body) => body.id)).not.toContain(after.bodies[1].id);
+
+    // A cut that alone holds more than that: its smallest go at once.
+    const sizes = [0.3, 0.2, 0.4].map((width, index) =>
+      piece(vec(index, 0.25, 5), boxShape(width, 0.2, 0.2), { triangles: tenth * 4 }),
+    );
+    const flood = addFragments(NO_FRAGMENTS, sizes).state;
+    expect(lasting(flood).map((body) => body.shape.volume)).toEqual([
+      0.3 * 0.2 * 0.2,
+      0.4 * 0.2 * 0.2,
+    ]);
   });
 
   it('burns a crumb away as it comes, and does not count it against the limit', () => {

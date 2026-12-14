@@ -60,18 +60,20 @@ const IDLE: GameInput = {
 interface OpenGameParams {
   /** The one enemy's patrol: it appears at the first point, facing the second. */
   patrol: Vec3[];
+  /** Other enemies' patrols, if there are more. */
+  others?: Vec3[][];
   mode?: GameSetup['mode'];
   /** The game's tuning: with no drones, unless given one with some. */
   tuning?: Tuning;
 }
 
 /** A game on an open floor, the spawn at (0, 6), with one soldier on `patrol` and no drones. */
-function openGame({ patrol, mode, tuning = ALONE }: OpenGameParams): GameSetup {
+function openGame({ patrol, others = [], mode, tuning = ALONE }: OpenGameParams): GameSetup {
   const level: LevelDefinition = {
     ...TEST_LEVEL_DEFINITION,
     id: 'open',
     blocks: [],
-    enemies: [{ patrol }],
+    enemies: [patrol, ...others].map((each) => ({ patrol: each })),
     enemyTypes: ['enemyType1'],
   };
 
@@ -398,6 +400,45 @@ describe('the order of a step, by its effects', () => {
     for (const call of boxes.calls.slice(slice + 1)) {
       expect(call.targets).not.toContain(`fragment ${crumbId}`);
     }
+  });
+});
+
+describe('the laser, a cut a step (phase 6)', () => {
+  it('makes the cuts of a sweep across three a step apart, the laser let go or not', () => {
+    // Three soldiers side by side 6 m in front of her, still; one sweep across them all.
+    const setup = openGame({
+      patrol: [at(-1.5, 0), at(-1.5, -4)],
+      others: [
+        [at(0, 0), at(0, -4)],
+        [at(1.5, 0), at(1.5, -4)],
+      ],
+      mode: 'frozen',
+    });
+    const lasing: GameInput = {
+      ...IDLE,
+      laser: { toggled: false, held: true },
+      aim: aimAt({ x: -3, y: 1, z: 0 }),
+    };
+    let { state } = stepGame(createGameState(setup), {
+      input: lasing,
+      dt: STEP,
+      setup,
+      ports: { laser: port() },
+    });
+    const sliced: number[][] = [];
+    const queued: number[] = [];
+    const laserPort = port();
+
+    // The sweep, then the button let go: what is left is cut all the same.
+    for (const input of [{ ...lasing, aim: aimAt({ x: 3, y: 1, z: 0 }) }, IDLE, IDLE, IDLE]) {
+      ({ state } = stepGame(state, { input, dt: STEP, setup, ports: { laser: laserPort } }));
+      sliced.push(state.enemies.filter((enemy) => enemy.sliced).map(({ id }) => id));
+      queued.push(state.laser.queued.length);
+    }
+
+    expect(sliced.map((ids) => ids.length)).toEqual([1, 2, 3, 3]);
+    expect(queued).toEqual([2, 1, 0, 0]);
+    expect(laserPort.calls.filter(({ kind }) => kind === 'slice')).toHaveLength(3);
   });
 });
 

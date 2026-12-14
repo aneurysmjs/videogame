@@ -131,10 +131,10 @@ function oneEnemy(): Enemy {
 
 const vector = ({ x, y, z }: Vec3) => new THREE.Vector3(x, y, z);
 
-/** The colours a piece of a cut is drawn in, one a part (`#rrggbb`). */
+/** The colours a piece of a cut is drawn in, one a surface (`#rrggbb`). */
 function coloursOf(piece: SolidPiece): string[] {
-  return piece.parts.map(
-    ({ surface }) => `#${(surface as THREE.MeshStandardMaterial).color.getHexString()}`,
+  return piece.surfaces.map(
+    (surface) => `#${(surface as THREE.MeshStandardMaterial).color.getHexString()}`,
   );
 }
 
@@ -269,7 +269,7 @@ describe('createEnemyView', () => {
     const ofModel = () =>
       view
         .solid(enemy.id, standing(enemy))
-        ?.parts.filter(({ surface }) => surface.name === 'Rifle') ?? [];
+        ?.parts.filter(({ surfaces: [surface] }) => surface.name === 'Rifle') ?? [];
     draw(view, [enemy], { player });
     expect(ofModel()).toHaveLength(0);
     await vi.waitFor(() => {
@@ -299,7 +299,7 @@ describe('createEnemyView', () => {
     for (const side of [1, -1]) {
       const surfaces = (sliced?.pieces ?? [])
         .filter((piece) => piece.side === side)
-        .flatMap((piece) => piece.parts.map(({ surface }) => surface));
+        .flatMap((piece) => piece.surfaces);
       expect(surfaces.some(({ name, transparent }) => name === 'Rifle' && !transparent)).toBe(true);
     }
 
@@ -341,7 +341,8 @@ describe('createEnemyView', () => {
       view
         .solid(enemy.id, standing(enemy))
         ?.parts.map(
-          ({ surface }) => `#${(surface as THREE.MeshStandardMaterial).color.getHexString()}`,
+          ({ surfaces: [surface] }) =>
+            `#${(surface as THREE.MeshStandardMaterial).color.getHexString()}`,
         ),
     ).toContain(theirs.body);
     // Its muzzle where the rules have the bolts of that weapon leave from.

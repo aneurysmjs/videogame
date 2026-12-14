@@ -113,9 +113,14 @@ export interface LaserWeapon {
   beam: Beam | null;
   /** What the beam is cutting into, if anything. */
   stroke: Stroke | null;
+  /**
+   * Cuts the beam made that wait their turn, the first first: past `PIECE_BUDGET.cutsAStep` a
+   * step, a cut is made in a later one (`sweepLaser`), in the frame of what it cuts.
+   */
+  queued: readonly Cut[];
 }
 
-export const LASER_OFF: LaserWeapon = { latched: false, beam: null, stroke: null };
+export const LASER_OFF: LaserWeapon = { latched: false, beam: null, stroke: null, queued: [] };
 
 /** The beam to draw: from `origin` to `end`. */
 export interface ShownBeam {
@@ -256,7 +261,7 @@ export function beamSwing(from: Beam | null, to: Beam | null, dt: number): numbe
   );
 }
 
-function sameTarget(a: CutTarget, b: CutTarget): boolean {
+export function sameTarget(a: CutTarget, b: CutTarget): boolean {
   return a.kind === b.kind && a.id === b.id;
 }
 

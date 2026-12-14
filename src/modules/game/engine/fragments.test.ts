@@ -12,6 +12,7 @@ import { measureGeometry } from '@/modules/game/engine/geometrySlicer';
 import { lumpsOf, openEdgesOf } from '@/modules/game/engine/meshChecks';
 import { SCAR } from '@/modules/game/engine/scars';
 import { legs, TEE, tee } from '@/modules/game/engine/testShapes';
+import { PIECE_BUDGET } from '@/modules/game/lib/budgets';
 import {
   addFragments,
   bodiesAfterCut,
@@ -50,14 +51,14 @@ function robot(): Sliceable {
   return {
     root,
     parts: [
-      { mesh: body, surface },
-      { mesh: head, surface },
+      { mesh: body, surfaces: [surface] },
+      { mesh: head, surfaces: [surface] },
     ],
   };
 }
 
 function volumeOf(piece: SlicedSolid['pieces'][number]): number {
-  return piece.parts.reduce((sum, part) => sum + measureGeometry(part.geometry).volume, 0);
+  return measureGeometry(piece.geometry).volume;
 }
 
 /** The box round everything drawn under `root`, in the world. */
@@ -75,8 +76,9 @@ describe('sliceSolid', () => {
     expect(sliced?.pieces.map((piece) => piece.side)).toEqual([1, -1]);
     const [top, bottom] = sliced!.pieces;
 
-    expect(top.parts).toHaveLength(2);
-    expect(bottom.parts).toHaveLength(1);
+    // The top of the body and the head, in one mesh.
+    expect(top.center.y + top.shape.max.y).toBeCloseTo(BODY.height + 2 * HEAD);
+    expect(bottom.center.y + bottom.shape.max.y).toBeCloseTo(0.4);
     // A cylinder of 48 sides is a little less than a round one.
     expect(volumeOf(top) + volumeOf(bottom)).toBeCloseTo(WHOLE, 1);
     expect(volumeOf(bottom)).toBeCloseTo(Math.PI * BODY.radius ** 2 * 0.4, 2);
@@ -98,10 +100,7 @@ describe('sliceSolid', () => {
     expect(top.center.y).toBeGreaterThan(0.4);
     expect(bottom.shape.min.y).toBeCloseTo(-0.2);
     expect(bottom.shape.max.y).toBeCloseTo(0.2);
-    for (const { geometry } of bottom.parts) {
-      const { center } = measureGeometry(geometry);
-      expect(center.length()).toBeLessThan(1e-6);
-    }
+    expect(measureGeometry(bottom.geometry).center.length()).toBeLessThan(1e-6);
   });
 
   it('cuts at any angle, through several solids at once', () => {
@@ -111,25 +110,25 @@ describe('sliceSolid', () => {
     const [front, back, backOfHead] = sliced.pieces;
 
     expect(sliced.pieces.map((piece) => piece.side)).toEqual([1, -1, -1]);
-    expect(front.parts).toHaveLength(2);
-    expect(back.parts).toHaveLength(1);
-    expect(backOfHead.parts).toHaveLength(1);
+    expect(front.center.y + front.shape.max.y).toBeCloseTo(BODY.height + 2 * HEAD, 1);
+    expect(back.center.y + back.shape.max.y).toBeCloseTo(BODY.height);
     expect(sliced.pieces.reduce((sum, piece) => sum + volumeOf(piece), 0)).toBeCloseTo(WHOLE, 1);
     expect(front.center.x).toBeGreaterThan(back.center.x);
     expect(backOfHead.center.y).toBeGreaterThan(BODY.height);
   });
 
-  it('draws the pieces with two materials: the surface it had, and the cut', () => {
+  it('draws each piece in one mesh: the surface it had, then the faces cuts gave it', () => {
     const sliced = sliceSolid(robot(), { point: vec(0, 0.4, 0), normal: vec(0, 1, 0) })!;
     const [top, bottom] = sliced.pieces;
     const slots = (geometry: THREE.BufferGeometry) =>
       geometry.groups.map((group) => group.materialIndex);
 
-    // A cylinder comes with a slot each for its side and its ends: all surface here.
-    expect(slots(bottom.parts[0].geometry)).toEqual([0, 1]);
-    expect(slots(top.parts[0].geometry)).toEqual([0, 1]);
-    // The head was not cut: all surface.
-    expect(slots(top.parts[1].geometry)).toEqual([0]);
+    // A cylinder comes with a slot each for its side and its ends: all surface here. The head,
+    // not cut, is in the top's surface with the body's, which it shares.
+    expect(slots(bottom.geometry)).toEqual([0, 1]);
+    expect(slots(top.geometry)).toEqual([0, 1]);
+    expect(top.surfaces).toHaveLength(1);
+    expect(top.surfaces).toEqual(bottom.surfaces);
   });
 
   it('keeps a small number of points for the physics, all the way round the piece', () => {
@@ -187,7 +186,7 @@ function arch(): Sliceable {
   root.add(mesh);
   root.updateMatrixWorld(true);
 
-  return { root, parts: [{ mesh, surface }] };
+  return { root, parts: [{ mesh, surfaces: [surface] }] };
 }
 
 /** Level through the legs, half way up them. */
@@ -201,7 +200,7 @@ function standingTee(): Sliceable {
   root.add(mesh);
   root.updateMatrixWorld(true);
 
-  return { root, parts: [{ mesh, surface }] };
+  return { root, parts: [{ mesh, surfaces: [surface] }] };
 }
 
 /**
@@ -244,10 +243,8 @@ describe('sliceSolid, lump by lump', () => {
       expect(shin.shape.volume).toBeCloseTo(0.6 * 0.5 * 0.5);
     }
     expect(below[0].center.x * below[1].center.x).toBeLessThan(0);
-    for (const piece of sliced.pieces) {
-      for (const { geometry } of piece.parts) {
-        expect(lumpsOf(geometry)).toBe(1);
-      }
+    for (const { geometry } of sliced.pieces) {
+      expect(lumpsOf(geometry)).toBe(1);
     }
   });
 
@@ -263,11 +260,9 @@ describe('sliceSolid, lump by lump', () => {
     expect(end.center.y).toBeGreaterThan(TEE.height);
     expect(rest.shape.min.y + rest.center.y).toBeCloseTo(0);
     expect(rest.shape.volume + end.shape.volume).toBeCloseTo(whole, 6);
-    for (const piece of sliced.pieces) {
-      for (const { geometry } of piece.parts) {
-        expect(lumpsOf(geometry)).toBe(1);
-        expect(openEdgesOf(geometry)).toBe(0);
-      }
+    for (const { geometry } of sliced.pieces) {
+      expect(lumpsOf(geometry)).toBe(1);
+      expect(openEdgesOf(geometry)).toBe(0);
     }
   });
 
@@ -280,15 +275,12 @@ describe('sliceSolid, lump by lump', () => {
     expect(foot?.side).toBe(1);
   });
 
-  it('makes each piece of a part as it is where it has all of it, and gathers it where not', () => {
-    // The level cut of the robot: each side of its body as the slicer left it, its head as it
-    // was. The slant across the T: a piece of both sides of the plane, gathered into one mesh.
-    const level = sliceSolid(robot(), { point: vec(0, 0.4, 0), normal: vec(0, 1, 0) })!;
+  it('gathers a piece on both sides of the plane into one mesh, its slots kept', () => {
+    // The slant across the T: the rest of it is on both sides of the plane.
     const slant = sliceSolid(standingTee(), asTheGameCuts(strokeAcrossTee(2.02, 2.58)))!;
 
-    expect(level.pieces.map((piece) => piece.parts.length)).toEqual([2, 1]);
-    expect(slant.pieces.map((piece) => piece.parts.length)).toEqual([1, 1]);
-    const slots = slant.pieces[1].parts[0].geometry.groups.map((group) => group.materialIndex);
+    expect(slant.pieces.map(({ geometry }) => lumpsOf(geometry))).toEqual([1, 1]);
+    const slots = slant.pieces[1].geometry.groups.map((group) => group.materialIndex);
     expect(slots).toEqual([0, 1]);
   });
 
@@ -318,7 +310,10 @@ function redBox(): Sliceable {
   root.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), surface));
   root.updateMatrixWorld(true);
 
-  return { root, parts: [{ mesh: root.children[0] as THREE.Mesh, surface, face: RED_CUT }] };
+  return {
+    root,
+    parts: [{ mesh: root.children[0] as THREE.Mesh, surfaces: [surface], face: RED_CUT }],
+  };
 }
 
 /** Every vertex of a piece's part: where it is in the solid's frame, its scar, and if it is cut. */
@@ -332,7 +327,7 @@ interface MarkedVertex {
 }
 
 function markedVertices(piece: SlicedSolid['pieces'][number]): MarkedVertex[] {
-  return piece.parts.flatMap(({ geometry }) => {
+  return [piece].flatMap(({ geometry }) => {
     const places = geometry.getAttribute('position');
     const scar = geometry.getAttribute(SCAR.attribute);
     const index = geometry.getIndex()!;
@@ -432,7 +427,7 @@ describe('sliceSolid, how a piece turns (R8)', () => {
     root.add(mesh);
     root.updateMatrixWorld(true);
     const sliced = sliceSolid(
-      { root, parts: [{ mesh, surface }] },
+      { root, parts: [{ mesh, surfaces: [surface] }] },
       { point: vec(0.6, 0.6, 0), normal: vec(1, 1, 0.2) },
     )!;
     const { inertia } = sliced.pieces.find((piece) => piece.side === -1)!.shape;
@@ -518,7 +513,7 @@ describe('createFragmentView', () => {
       sliced.pieces,
     );
     const added = addFragments(NO_FRAGMENTS, specs);
-    added.ids.forEach((id, index) => view.add(id, sliced.pieces[index].parts, specs[index]));
+    added.ids.forEach((id, index) => view.add(id, sliced.pieces[index], specs[index]));
 
     return { scene, view, solid, fragments: added.state };
   }
@@ -542,9 +537,7 @@ describe('createFragmentView', () => {
     expect(again.pieces).toHaveLength(2);
     expect(volumeOf(again.pieces[0]) + volumeOf(again.pieces[1])).toBeCloseTo(before, 4);
     // Faces from both cuts share the one slot.
-    expect(again.pieces[0].parts[0].geometry.groups.map((group) => group.materialIndex)).toEqual([
-      0, 1,
-    ]);
+    expect(again.pieces[0].geometry.groups.map((group) => group.materialIndex)).toEqual([0, 1]);
   });
 
   it('follows the bodies, between the last two steps', () => {
@@ -573,7 +566,7 @@ describe('createFragmentView', () => {
     let id = 0;
     for (const sliced of cuts) {
       for (const piece of sliced.pieces) {
-        view.add((id += 1), piece.parts, sliced);
+        view.add((id += 1), piece, sliced);
       }
     }
     const drawn: THREE.Mesh[] = [];
@@ -593,9 +586,10 @@ describe('createFragmentView', () => {
   it('counts the triangles its pieces hold', () => {
     const { view, fragments } = cutUp();
     const sliced = sliceSolid(robot(), { point: vec(0, 0.4, 0), normal: vec(0, 1, 0) })!;
-    const held = sliced.pieces
-      .flatMap((piece) => piece.parts)
-      .reduce((sum, { geometry }) => sum + (geometry.getIndex()?.count ?? 0) / 3, 0);
+    const held = sliced.pieces.reduce(
+      (sum, { geometry }) => sum + (geometry.getIndex()?.count ?? 0) / 3,
+      0,
+    );
 
     expect(view.triangles()).toBe(held);
     view.sync(fragments, NO_FRAGMENTS, 1);
@@ -613,6 +607,90 @@ describe('createFragmentView', () => {
 
     view.dispose();
     expect(scene.children).toHaveLength(0);
+  });
+});
+
+/**
+ * A soldier of sorts: the robot, holding a rifle drawn from boxes against its chest, as the game
+ * draws one: five solid parts in one surface and a glowing sight in another.
+ */
+function soldier(metal: THREE.Material, glow: THREE.Material): Sliceable {
+  const { root, parts } = robot();
+  const rifle = [
+    [0.08, 0.1, 0.3, 0.45],
+    [0.06, 0.12, 0.25, 0.7],
+    [0.05, 0.15, 0.08, 0.6],
+    [0.04, 0.04, 0.4, 1.0],
+    [0.06, 0.08, 0.2, 0.85],
+    [0.02, 0.02, 0.2, 0.7],
+  ].map(([width, height, depth, z], index) => {
+    const sight = index === 5;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), sight ? glow : metal);
+    mesh.position.set(0, sight ? 0.79 : 0.7, z);
+    return { mesh, surfaces: [sight ? glow : metal] };
+  });
+  // In its frame, as the body and head are.
+  for (const { mesh } of rifle) {
+    root.add(mesh);
+  }
+  root.updateMatrixWorld(true);
+
+  return { root, parts: [...parts, ...rifle] };
+}
+
+/** Draw calls a scene takes, as three counts them: one a group drawn, again for a shadow. */
+function drawCallsOf(scene: THREE.Scene): number {
+  let calls = 0;
+
+  scene.traverse((object) => {
+    if (object instanceof THREE.Mesh) {
+      const drawn = Array.isArray(object.material)
+        ? object.geometry.groups.filter(({ materialIndex = 0 }) => object.material[materialIndex])
+            .length
+        : 1;
+      calls += drawn * (object.castShadow ? 2 : 1);
+    }
+  });
+
+  return calls;
+}
+
+describe('createFragmentView, on a phone (phase 6)', () => {
+  /** Forty pieces of soldiers cut every way, drawn by a view as a phone draws them, or not. */
+  function fortyPieces(shadows: boolean) {
+    const scene = new THREE.Scene();
+    const view = createFragmentView(scene, { shadows });
+    const metal = new THREE.MeshStandardMaterial();
+    const glow = new THREE.MeshBasicMaterial();
+    let id = 0;
+
+    for (let cut = 0; id < 40; cut++) {
+      const turn = cut * 0.7;
+      const sliced = sliceSolid(soldier(metal, glow), {
+        point: vec(0, 0.3 + (cut % 5) * 0.12, 0),
+        normal: vec(Math.sin(turn), Math.cos(turn), 0.3),
+      });
+      for (const piece of (sliced?.pieces ?? []).slice(0, 40 - id)) {
+        view.add((id += 1), piece, sliced!);
+      }
+    }
+
+    return scene;
+  }
+
+  it('draws each piece in one mesh, one draw call a material, in the budget with 40 of them', () => {
+    const phone = fortyPieces(false);
+    const meshes: THREE.Mesh[] = [];
+    phone.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        meshes.push(object);
+      }
+    });
+
+    expect(meshes).toHaveLength(40);
+    expect(drawCallsOf(phone)).toBeLessThanOrEqual(PIECE_BUDGET.drawCalls);
+    // Each again for its shadow, where shadows are drawn.
+    expect(drawCallsOf(fortyPieces(true))).toBe(2 * drawCallsOf(phone));
   });
 });
 

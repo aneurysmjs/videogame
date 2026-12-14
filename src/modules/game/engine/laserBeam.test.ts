@@ -17,7 +17,7 @@ function ball(id: number, at: Vec3, turn = 0): BeamSolid {
 
   return {
     target: { kind: 'enemy', id },
-    solid: { root, parts: [{ mesh, surface: mesh.material }] },
+    solid: { root, parts: [{ mesh, surfaces: [mesh.material as THREE.Material] }] },
   };
 }
 
@@ -160,7 +160,7 @@ describe('createLaserBeam, bursting along a cut (R5)', () => {
     root.rotation.y = 0.6;
     root.updateMatrixWorld(true);
     const sliced = sliceSolid(
-      { root, parts: [{ mesh, surface: mesh.material }] },
+      { root, parts: [{ mesh, surfaces: [mesh.material as THREE.Material] }] },
       { point: vec(0, 0.1, 0), normal: vec(0, 1, 0) },
     )!;
 

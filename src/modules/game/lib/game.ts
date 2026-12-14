@@ -864,7 +864,9 @@ export function stepGame<S, P extends CutPiece>(
   const switched = switchLaser(laser, input.laser, alive);
   const scene: GameCutWorld = { enemies, fragments, rockets, before };
   const solids =
-    switched.firing || laser.stroke ? solidsOf(scene, { kinds: GAME_CUTTABLES, port, dt }) : [];
+    switched.firing || laser.stroke || laser.queued.length > 0
+      ? solidsOf(scene, { kinds: GAME_CUTTABLES, port, dt })
+      : [];
   const lasered = switched.firing
     ? aimLaser({ aim: input.aim, level, feet: player.position, hold: held.hold, port, solids })
     : null;
@@ -873,8 +875,9 @@ export function stepGame<S, P extends CutPiece>(
     aim = lasered.target;
   }
   // The beam is followed across what it meets, through the places in between where it swung or
-  // what it meets moved, and each cut is made at once; one that is off (or points nowhere) lets
-  // go of whatever it was cutting into.
+  // what it meets moved, and each cut is made at once, up to a step's most (the rest wait, the
+  // ones waiting first); one that is off (or points nowhere) lets go of whatever it was cutting
+  // into.
   const swept = sweepLaser(scene, {
     port,
     kinds: GAME_CUTTABLES,
@@ -882,6 +885,7 @@ export function stepGame<S, P extends CutPiece>(
     beam,
     from: laser.beam,
     stroke: laser.stroke,
+    queued: laser.queued,
     level,
     back: held.hold.length,
     dt,
@@ -905,7 +909,7 @@ export function stepGame<S, P extends CutPiece>(
     tone: beam && hum(beamSwing(laser.beam, beam, dt)),
   });
 
-  laser = { ...switched.weapon, beam, stroke: swept.stroke };
+  laser = { ...switched.weapon, beam, stroke: swept.stroke, queued: swept.queued };
   const shownBeam: ShownBeam | null = beam && {
     origin: beam.origin,
     end: beamEnd(beam, swept.landed ?? beam.length),

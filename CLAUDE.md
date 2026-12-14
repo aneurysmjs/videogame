@@ -287,15 +287,18 @@ src/modules/game/
                 #   POINT_FIELDS (WEAPON_FIELDS), the rows the workbench's sliders and the
                 #   definitions' schemas are built from; POINT_MARKS, the points' colours
     arm.ts      # an arm as two bones: where the elbow goes for a hand to be somewhere (bendArm)
-    laser.ts    # the laser: on/off, the beam (castBeam, sweepBeams), the cut a stroke of the
-                #   beam across a solid makes (traceStroke), and which of the faces it makes
-                #   the cut goes through (facesCut); ShownBeam, the beam to draw
+    laser.ts    # the laser: on/off and the cuts waiting their turn (LaserWeapon), the beam
+                #   (castBeam, sweepBeams), the cut a stroke of the beam across a solid makes
+                #   (traceStroke), and which of the faces it makes the cut goes through
+                #   (facesCut); ShownBeam, the beam to draw
     cuttables.ts # what the laser cuts, as a table of kinds (Cuttable: its things, being cut,
                 #   a graze; the pieces always one, PIECE_KIND), the port (LaserPort), and the
-                #   cutting whatever is cut: solidsOf, sweepLaser (in each thing's frame), makeCut
+                #   cutting whatever is cut: solidsOf, sweepLaser (in each thing's frame, a cut
+                #   a step, the rest queued), makeCut
     fragments.ts # rigid bodies for the pieces of what was cut: stepFragments (in parts while a
                 #   piece is fast; the step's knocks, Knock), bodiesAfterCut, addFragments
-                #   (crumbs burn, lasting ones count against the limit); a piece's thrust;
+                #   (crumbs burn, lasting ones count against the limit and the triangles held);
+                #   a piece's thrust;
                 #   blastFragments (a blast throws them); how easily one turns, from its mesh
                 #   (Inertia, invInertiaOf)
     vec3.ts     # vector and quaternion helpers on plain { x, y, z } data
@@ -327,7 +330,9 @@ src/modules/game/
     testLaserPort.ts # createBoxLaserPort({ boxes }): a LaserPort of boxes (an enemy's hit box,
                 #   another kind's from boxes), for tests of the step and of the cuttables (no
                 #   meshes, no WebGL), which records what it was asked (calls, added)
-    budgets.ts  # BUDGETS: what the game's files may cost; overBudget() names what goes over
+    budgets.ts  # BUDGETS: what the game's files may cost; overBudget() names what goes over;
+                #   PIECE_BUDGET: what the pieces of cuts may cost a frame (triangles held, cuts
+                #   a step, draw calls)
     assetChecks.ts # checkModel: what makes a model one the game can use (errors, warnings,
                 #   notes), over what was read from its file (ModelInspection); CUTTING: how
                 #   the laser takes each kind, so what an open mesh is (an error, a warning)
@@ -378,8 +383,9 @@ src/modules/game/
     lumps.ts       # what a cut leaves, lump by lump: lumpsOf (triangles that hang together,
                    #   one again across a face not cut, measured to their second moments),
                    #   piecesOf (lumps that touch), gather
-    fragments.ts   # sliceSolid: cut what is on screen into its pieces (and the outline of the
-                   #   faces cut, for the burst); createFragmentView draws them
+    fragments.ts   # sliceSolid: cut what is on screen into its pieces, one mesh each (and the
+                   #   outline of the faces cut, for the burst); createFragmentView draws them
+                   #   (no shadows on a low tier)
     scars.ts       # where a cut marked a piece: SCAR, a vertex's distance to a cut, the cut's
                    #   time and its face (addScar; markSplit spreads it over the surface)
     cutLook.ts     # createCutLook: one material for every cut face, one variant of each
@@ -526,7 +532,7 @@ plugin for the dev server only (see Editor).
     before it.
   - **Its order is fixed** (its doc comment lists the eleven parts): controls, the weapon picked
     first; enemies, hearing the last step's noises; the player; her weapon or launcher; the
-    drones; hits; the rockets and their blasts; the pieces; the laser, each cut made at once;
+    drones; hits; the rockets and their blasts; the pieces; the laser, a cut a step at most;
     bolts, health and respawn; the enemies' own sounds. **Tests pin it by its
     effects** (`game.test.ts`): enemies see her where the step found her (they move first), a
     noise is heard in the step after it was made, and a cut's pieces are what the rest of the
@@ -936,11 +942,14 @@ plugin for the dev server only (see Editor).
     rules give (`at`; an enemy keeps the turn it is drawn with), not where it is drawn (between
     steps a little behind). `sliceSolid` cuts every part,
     and gives every piece the cut left (below) about its own centre of mass, with its volume
-    and a few surface points (`MAX_POINTS`) for the physics. Pieces have **two material
-    slots**: 0 is the surface the part had (drawn with its rim), 1 is every cut face (see How a
-    cut looks). A part drawn with a single material is taken as all surface, whatever slots its
-    geometry came with; a part's `face` is the cut face it shows. Something else to cut gives
-    one the same way (see the table of kinds, above).
+    and a few surface points (`MAX_POINTS`) for the physics. **A piece is one mesh**
+    (`PieceMesh`, phase 6), whatever parts it was cut from (`joinParts`: their triangles slot by
+    slot), so it is drawn in one draw call a material: a slot for each surface it had
+    (`surfaces`, drawn with its rim), then one for every cut face (see How a cut looks). A part
+    drawn with a single material is taken as all surface, whatever slots its geometry came
+    with; one drawn with a list is a piece, its `surfaces` each slot's but the cut faces'. A
+    part's `face` is the cut face it shows. Something else to cut gives one the same way (see
+    the table of kinds, above).
     `sliceSolid(solid, cut, { minVolume, marks, time })`: `marks` (`CutMarks`) is how the cut
     marks what it cuts, and `time` is a `StageTimer`, which the bench wraps round each stage of
     the cut (copy, split, marks, lumps, pieces, recentre, points); the game gives none.
@@ -1019,8 +1028,9 @@ plugin for the dev server only (see Editor).
     the beam); a piece on both sides of the plane (`side` 0) gets no new face and no push. A
     piece is, to the others, its box cut down by the planes that made it (`cuts`), so the two
     halves of a cut meet exactly on the cut. They last `lifetime` seconds, at most `limit` (40)
-    of those not yet fading at once (`lasting`; a crumb is born fading): past it, the oldest
-    go early, then the cut's own smallest.
+    of those not yet fading at once (`lasting`; a crumb is born fading), holding at most
+    `PIECE_BUDGET.triangles` (150,000) between them (`CutPiece.triangles`, from its mesh):
+    past either, the oldest go early, then the cut's own smallest.
     **A fast piece is not braked, nor lost through a block** (F8): nothing goes faster than
     `maxSpeed` (20 m/s) unless it was born faster (`Fragment.topSpeed`: a missile's halves fly
     on at its speed), and a step is taken in up to eight parts while a piece awake moves more
@@ -1042,9 +1052,13 @@ plugin for the dev server only (see Editor).
     `traceStroke`); each cut is made at once (`makeCut`: the port's `slice` → `bodiesAfterCut`,
     from the thing's own motion → its kind's `cut` → `addFragments` → the port's `addPiece`),
     and the solids the rest of the step's beam can meet are the lasting pieces from then on
-    (crumbs are not). An enemy cut is marked by `sliceEnemies` (`ENEMY_CUTTABLE`'s `cut`: down
-    at once, `sliced`, so the view hides the body in favour of its pieces, and back whole at
-    the respawn). They count for the score like any other.
+    (crumbs are not). **A cut a step at most** (`PIECE_BUDGET.cutsAStep`, phase 6): the rest
+    wait in `LaserWeapon.queued`, each in the frame of what it cuts, and are made first in the
+    steps after, the laser let go or not (the step gathers solids while any wait); one whose
+    thing is gone meanwhile (shot down, a piece cut again) is dropped. A sweep across three
+    enemies cuts them a step apart. An enemy cut is marked by `sliceEnemies`
+    (`ENEMY_CUTTABLE`'s `cut`: down at once, `sliced`, so the view hides the body in favour of
+    its pieces, and back whole at the respawn). They count for the score like any other.
   - **A piece cut again is replaced by what the cut leaves** (`removeFragment`, then as
     above). One under `scrapVolume` (12 L) that the beam only grazes burns away under it
     (`burnFragment`): otherwise it would shield whatever is behind it.
@@ -1070,7 +1084,8 @@ plugin for the dev server only (see Editor).
     where the beam did, for about 1.5 ms more (4 ms median; the lumps 0.8 ms, the pieces'
     meshes 0.6 ms). Phase 4 changed no cut: the same pieces, at the same cost. Phase 5 marks
     the scars, about 0.4 ms a cut (the `marks` stage): 4.6 to 4.9 ms median, against 3.7 to
-    3.9 on main the same day, for the same pieces. The bench
+    3.9 on main the same day, for the same pieces. Phase 6 changed no cut of the bench's body
+    (one mesh: nothing to join): 4.4 to 5.0 ms median, against 4.8 to 5.1 on main. The bench
     says what each cut leaves (`Pieces a cut (F1)`: pieces, on the
     far side, crumbs, lumps). The slicer's tests cut each test shape 1,000 times
     with either normal (`cutAgainAndAgain`: every piece closed, the volume kept, under one
@@ -1082,6 +1097,21 @@ plugin for the dev server only (see Editor).
     (a stroke across one arm of `tee` leaves the trunk whole, a sweep right across halves it)
     are ordinary tests now: no fault is held as an expected failure. A fault found later is
     pinned as an `it.fails`; **fixing it turns its test red**: make it an `it`.
+  - **What a phone can carry** (phase 6 of the slicer's plan; `PIECE_BUDGET`,
+    `lib/budgets.ts`): a piece is one mesh, a draw call a material (its surfaces, then the cut
+    faces): a soldier's top with the rifle in its hands is four, its legs two. 40 pieces may
+    take `PIECE_BUDGET.drawCalls` (120: soldiers each cut once at the chest);
+    `engine/fragments.test.ts` counts them, as `props.test.ts` counts walls (83 for its 40, and
+    314 on main: a mesh a part, each drawn again for its shadow). On a low tier
+    (`CreateGameParams.lowTier`: unless told, a device whose main pointer is a finger,
+    `(pointer: coarse)`) pieces cast no shadows; elsewhere they do, twice the calls. Pieces
+    hold at most `PIECE_BUDGET.triangles` (150,000, those not yet fading), and a step makes one
+    cut (`cutsAStep`). Joining a piece's parts costs about 0.3 ms a cut of a soldier with its
+    rifle. **The frame is not in the plan's budget yet** (under 150 calls with 40 pieces): in
+    a browser, twelve soldiers swept at the chest left 40 pieces in 106 calls (398 on main, in
+    154 meshes), but the scene without them took 139, the soldiers' shadows most of it. Nothing
+    has been timed on a phone (which phone is open decision 5 of the plan), and
+    `webglcontextlost` is not handled.
 - **Player health** (`lib/vitals.ts`): bolts (`stepFlight` with the player as the only target)
   take the `damage` of the weapon that fired them; health comes back after `regenDelay` without a hit. At 0 the player is
   down: input is ignored except looking around, enemies forget them, and after
@@ -2026,7 +2056,8 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   report with every file's cost. A file over budget is shrunk (`pnpm characters`), or the budget
   is changed on purpose, in that file. A model may be 3.5 MB (the largest, shrunk and
   quantized, is 2.88 MB); a prop or a weapon 0.5 MB, 5,000 triangles and a 1,024 px texture;
-  `assets/` is about 8.7 MB of 12.
+  `assets/` is about 8.7 MB of 12. `PIECE_BUDGET` is what the pieces of cuts may cost a frame
+  (see Laser).
 
 ## Skills
 
