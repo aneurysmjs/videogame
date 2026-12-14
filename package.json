@@ -74,5 +74,8 @@
     "vite": "^8.2.2",
     "vitest": "^4.1.11"
   },
+  "engines": {
+    "node": "^22.18.0 || >=24"
+  },
   "packageManager": "pnpm@10.13.1"
 }

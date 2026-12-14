@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { apiError, createApiClient, isApiError, unwrap } from '@/lib/apiClient';
-import type { ApiConfig } from '@/lib/apiConfig';
+import { type ApiConfig, readApiConfig } from '@/lib/apiConfig';
 
 /** A spec of one path, as `openapi-typescript` writes one. */
 interface TestPaths {
@@ -78,6 +78,17 @@ describe('createApiClient', () => {
     expect(warned).toHaveBeenCalledWith(expect.any(String), renewal);
   });
 
+  it('sends a call under the path the API’s address has, as VITE_API_URL gives it', async () => {
+    const config = readApiConfig({ VITE_API_URL: 'https://api.example.com/game-api/' });
+    const { client, sent } = clientOver({ config });
+
+    await client.GET('/v1/thing');
+
+    expect(sent.map((request) => request.url)).toEqual([
+      'https://api.example.com/game-api/v1/thing',
+    ]);
+  });
+
   it('sends nothing when there is no API, rather than ask this site', async () => {
     const { client, sent } = clientOver({ config: { ok: false, reason: 'unset' } });
 
@@ -105,6 +116,16 @@ describe('unwrap', () => {
 
     expect(isApiError(thrown)).toBe(true);
     expect(thrown).toMatchObject({ status: 502, message: 'The videogame API answered 502.' });
+  });
+
+  it('says what the API answered when its message is blank', () => {
+    const response = new Response(null, { status: 500 });
+
+    for (const said of ['', '  ']) {
+      expect(() => unwrap({ error: { error: said }, response })).toThrow(
+        'The videogame API answered 500.',
+      );
+    }
   });
 
   it('is told apart from any other error', () => {

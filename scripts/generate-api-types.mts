@@ -30,8 +30,11 @@ const CLASSIC_TYPESCRIPT = 'typescript@5.9.3';
 /** The repo's root, from this script's place. */
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
-/** Where the API's specs are: the sibling checkout's, unless `VIDEOGAME_API_SPECS` says otherwise. */
-const SPECS = resolve(ROOT, process.env.VIDEOGAME_API_SPECS ?? '../videogame-api/openapi');
+/**
+ * Where the API's specs are: the sibling checkout's, unless `VIDEOGAME_API_SPECS` says otherwise.
+ * Set but blank, it says nothing: resolved, '' would be this repo's root.
+ */
+const SPECS = resolve(ROOT, process.env.VIDEOGAME_API_SPECS?.trim() || '../videogame-api/openapi');
 
 /**
  * Each API module the UI calls, by its spec's name, and the UI module its types go in. The API's
@@ -102,13 +105,25 @@ function whyItFailed(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Whether `output` holds exactly what `spec` generates now. */
+/** Whether `output`, which is there, holds exactly what `spec` generates now. */
 function upToDate(spec: string, output: string, scratch: string): boolean {
   const fresh = join(scratch, 'fresh.generated.ts');
 
   generate(spec, fresh);
 
-  return existsSync(output) && readFileSync(output, 'utf8') === readFileSync(fresh, 'utf8');
+  return readFileSync(output, 'utf8') === readFileSync(fresh, 'utf8');
+}
+
+/**
+ * What is wrong with a module's committed types (missing, or behind its spec), or null when they
+ * are up to date. A missing file is said to be missing, not to differ, before anything is run.
+ */
+function verdictOn({ spec, output }: ModuleFiles, scratch: string): string | null {
+  if (!existsSync(output)) {
+    return `missing: never generated from ${relative(ROOT, spec)}, or not committed`;
+  }
+
+  return upToDate(spec, output, scratch) ? null : `differs from ${relative(ROOT, spec)}`;
 }
 
 const args = process.argv.slice(2);
@@ -140,13 +155,11 @@ function checkAll(modules: readonly ModuleFiles[]): void {
   const scratch = mkdtempSync(join(tmpdir(), 'api-types-'));
 
   try {
-    for (const { spec, output } of modules) {
-      const same = upToDate(spec, output, scratch);
+    for (const files of modules) {
+      const wrong = verdictOn(files, scratch);
 
-      console.log(
-        `${relative(ROOT, output)}: ${same ? 'up to date' : `differs from ${relative(ROOT, spec)}`}`,
-      );
-      if (!same) {
+      console.log(`${relative(ROOT, files.output)}: ${wrong ?? 'up to date'}`);
+      if (wrong !== null) {
         process.exitCode = 1;
       }
     }

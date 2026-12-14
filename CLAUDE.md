@@ -4,7 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Commands
 
-This project uses **pnpm** (pinned via `packageManager` in package.json).
+This project uses **pnpm** (pinned via `packageManager` in package.json) and **Node 26**
+(`.nvmrc`, which CI reads; `nvm use` in a shell that starts on another). package.json's
+`engines` takes 22.18 or later, but not 23: the scripts are `.mts` that plain `node` must strip
+the types of, which it does from 22.18 (and 23.6), and Vitest supports no Node 23. pnpm only
+warns about `engines`, at `pnpm install`, and stops nothing. On an older Node the scripts fail
+with `ERR_UNKNOWN_FILE_EXTENSION`, and `pnpm check` with them, so the pre-push hook checks the
+Node first (below).
 
 - `pnpm dev` — start the dev server on port 3000
 - `pnpm dev:local` — the same, calling a videogame API run on this machine: Vite's mode
@@ -62,7 +68,11 @@ This project uses **pnpm** (pinned via `packageManager` in package.json).
 - **A pre-push git hook runs `pnpm check`**, and a push goes only if it passes
   (`git push --no-verify` skips it). `pnpm install` installs the hook (`prepare` →
   `scripts/install-hooks.mts`; `pnpm hooks` does it again). It writes `.git/hooks/pre-push` and
-  never replaces a pre-push hook it did not write; Graphify's hooks there are other files.
+  never replaces a pre-push hook it did not write; Graphify's hooks there are other files. It
+  first checks that `node` is one `engines` takes, and stops saying which it is and to switch to
+  `.nvmrc`'s when it is not; the range is written in the hook too, and
+  `scripts/install-hooks.test.mts` (the hook run with a fake `node`) holds the two together. A
+  change to the hook reaches `.git/hooks/` with `pnpm hooks`.
 - **CI** (`.github/workflows/ci.yml`) would run the same checks on every push and pull request,
   but its job is **disabled** for now (`if: false`): the pre-push hook is the gate. Deleting
   that line is not enough to turn it on any more. `pnpm check` begins with `api:types:check`,
