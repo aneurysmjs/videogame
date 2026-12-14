@@ -14,7 +14,7 @@ where any work that needs Node goes (CLAUDE.md: "No server and no `createServerF
 1. **TypeScript, as `scripts/<verb>-<thing>.mts`.** Never `.js`, `.mjs` or `.cjs`. The name says
    what it does: `pack-characters.mts`, `make-laser-sounds.mts`, `report-assets.mts`,
    `take-animation.mts`.
-2. **Run with plain `node`**: `node scripts/pack-characters.mts`. Node (26, the version CI is set up with)
+2. **Run with plain `node`**: `node scripts/pack-characters.mts`. Node (26, as `.nvmrc` says; 22.18 at least)
    strips the types and runs the rest as it is. No `tsx`, no `ts-node`, no build step, nothing
    in `dist/`.
 3. **Only syntax that can be erased.** Node removes types; it does not compile. So no `enum`, no

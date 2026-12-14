@@ -4,7 +4,9 @@
 //
 // It writes .git/hooks/pre-push (wherever git keeps this checkout's hooks), which runs
 // `pnpm check`: typecheck, lint, format check and the tests. A push goes only if they all pass;
-// `git push --no-verify` skips them when it must.
+// `git push --no-verify` skips them when it must. It first stops, saying why, on a Node that
+// package.json's `engines` does not take, which the checks would fail on with nothing but
+// ERR_UNKNOWN_FILE_EXTENSION.
 //
 // Safe to run again: the hook it wrote is rewritten as it is. A pre-push hook it did not write
 // (another tool's, or one written by hand) is left alone, and it says so. Outside a git checkout
@@ -27,6 +29,20 @@ ${MARK} (pnpm hooks). Edit that script, not this file.
 if ! command -v pnpm >/dev/null 2>&1; then
   echo "pre-push: pnpm is not on the PATH, so the checks cannot run." >&2
   echo "pre-push: install it, or push with --no-verify to skip them." >&2
+  exit 1
+fi
+
+# The Node package.json's engines takes (^22.18.0 || >=24), which pnpm only warns about. An older
+# one cannot run the scripts' TypeScript, and the checks would fail with ERR_UNKNOWN_FILE_EXTENSION.
+node_version=$(node --version 2>/dev/null)
+node_major=\${node_version#v}
+node_major=\${node_major%%.*}
+node_minor=\${node_version#*.}
+node_minor=\${node_minor%%.*}
+
+if ! { [ "$node_major" -ge 24 ] || { [ "$node_major" -eq 22 ] && [ "$node_minor" -ge 18 ]; }; } 2>/dev/null; then
+  echo "pre-push: the checks need Node 22.18 or later, but not 23; this is \${node_version:-no Node at all}." >&2
+  echo "pre-push: switch to the one in .nvmrc (nvm use), or push with --no-verify to skip them." >&2
   exit 1
 fi
 
