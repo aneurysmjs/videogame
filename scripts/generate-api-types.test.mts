@@ -153,6 +153,18 @@ describe('generate-api-types --check', () => {
     expect(readdirSync(temp)).toEqual([]);
   });
 
+  // What it printed may be only a warning, and say nothing of the failure.
+  it.each([
+    ['exit 3', 'It exited with 3.'],
+    ['kill -TERM $$', 'It was stopped by SIGTERM.'],
+  ])('says how openapi-typescript ended, after what it printed (%s)', (end, said) => {
+    const own = program('pnpm', `#!/bin/sh\necho "WARN only a warning" >&2\n${end}\n`);
+    const run = check({ specs: specsIn('specs'), temp: folder('tmp'), execpath: own });
+
+    expect(run.stderr).toMatch(/failed on \S*users\.json:\nWARN only a warning\n/);
+    expect(run.stderr).toContain(said);
+  });
+
   // Run with plain node on Windows, the `pnpm.cmd` npm and Corepack install is not found either.
   it('says to run it through pnpm when no pnpm on the PATH can be started', () => {
     const run = check({ specs: specsIn('specs'), temp: folder('tmp') });

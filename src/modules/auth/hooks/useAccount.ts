@@ -49,8 +49,10 @@ export function accountQueryOptions(uid: string | null) {
 
 /**
  * The signed-in player's account, as the API keeps it. `AccountSync` keeps it in step for the whole
- * page; anything that needs the account reads it here, and waits for `isSuccess`, since a route
- * that acts for an account answers 403 until the account is made.
+ * page; anything that needs the account reads it here, and waits for its `data`, since a route
+ * that acts for an account answers 403 until the account is made. Not for `isSuccess`: a re-sync
+ * that failed (the API out for a moment, an hour on) turns it false and leaves `data` as it was,
+ * the account the API keeps.
  *
  * Nothing is synced while the sync is held (`accountSyncHeld`, while `useDeleteAccount` deletes the
  * account): a sync after the API's delete would make the account again. The account read before
