@@ -222,7 +222,8 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   token. A sign-out marks that player's account stale, not refetched, so signing back in at once
   shows it and syncs it (it would otherwise stay fresh, and cached for minutes). Every other
   route that acts for a player answers 403 until the account exists: read it with `useAccount()`
-  and wait for `isSuccess`. A 4xx is not tried again, but a 401, a 408 and a 429 are, as a 5xx
+  and wait for its `data`, not `isSuccess`, which a re-sync that failed turns false while `data`
+  stays the account. A 4xx is not tried again, but a 401, a 408 and a 429 are, as a 5xx
   or a network failure is (twice: `SYNC_RETRIES`): a 401 is what a token Firebase could not renew
   for a moment gets, and each try asks for the token again; a 408 and a 429 say to try later
   (from whatever stands in front of the API: it sends neither). An answer about another uid (signed out

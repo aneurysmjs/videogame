@@ -130,15 +130,33 @@ const NO_PNPM =
   'which says where it is. On Windows, run with plain node, only a standalone pnpm.exe is found: ' +
   'the pnpm.cmd that npm and Corepack install cannot be started without a shell.';
 
+/** What a program that ran and failed left behind, as `execFileSync` throws it. */
+interface RunFailure {
+  stderr?: Buffer | null;
+  status?: number | null;
+  signal?: string | null;
+}
+
+/** How a program that ran ended: the code it exited with, or the signal that stopped it. */
+function endOf({ status, signal }: RunFailure): string | null {
+  if (signal) {
+    return `It was stopped by ${signal}.`;
+  }
+
+  return typeof status === 'number' ? `It exited with ${status}.` : null;
+}
+
 /**
- * What openapi-typescript printed when it failed, or, when nothing ran, why it could not start,
- * and, when that was the `pnpm` on the PATH, what to do about it.
+ * What openapi-typescript printed when it failed, and how it ended (what it printed may be only a
+ * warning); or, when nothing ran, why it could not start, and, when that was the `pnpm` on the
+ * PATH, what to do about it.
  */
 function whyItFailed(error: unknown, { file }: Command): string {
-  const stderr = (error as { stderr?: Buffer | null }).stderr?.toString().trim();
+  const failure = error as RunFailure;
+  const stderr = failure.stderr?.toString().trim();
 
   if (stderr) {
-    return stderr;
+    return [stderr, endOf(failure)].filter(Boolean).join('\n');
   }
 
   const message = error instanceof Error ? error.message : String(error);
