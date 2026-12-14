@@ -5,6 +5,7 @@ import {
   useEffectEvent,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -22,6 +23,7 @@ import { FinalScore, PlayerHud } from '@/modules/game/components/PlayerHud';
 import { StatsReadout } from '@/modules/game/components/StatsReadout';
 import { WeaponBar } from '@/modules/game/components/WeaponBar';
 import type { Game } from '@/modules/game/engine/createGame';
+import type { TuningDraftSaver } from '@/modules/game/hooks/useTuningDraftSaver';
 import { type AssetProgress, createAssetStore } from '@/modules/game/infra/assetStore';
 import { CONTENT, DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/content';
 import { saveChanges } from '@/modules/game/infra/contentSave';
@@ -47,16 +49,20 @@ type Status = 'loading' | 'running' | 'error';
 const HER_WEAPONS = weaponSlots(CONTENT);
 
 /**
- * Save to project: writes the changed definitions into their files through the dev server, then
- * throws the draft away, since the files now say the same. Only under `pnpm dev`: in a build this
- * is `undefined` and none of it (the route included) is in the bundle.
+ * Save to project: writes the changed definitions into their files through the dev server (the
+ * view then throws the draft away, since the files now say the same). Only under `pnpm dev`: in a
+ * build this is `undefined` and none of it (the route included) is in the bundle.
  */
 const saveToProject = import.meta.env.DEV
-  ? async (changes: readonly ContentChange[]) => {
-      await saveChanges(changes);
-      clearTuning();
-    }
+  ? (changes: readonly ContentChange[]) => saveChanges(changes)
   : undefined;
+
+/** The draft kept in this browser alone, as with no API: what a view given no `draft` keeps. */
+const LOCAL_DRAFT: TuningDraftSaver = {
+  keep: (tuning) => saveTuning(tuning),
+  discard: () => clearTuning(),
+  status: undefined,
+};
 
 interface GameViewProps {
   /** The level to play, by its id (`content/levels/<id>.json`): the game's own by default. */
@@ -65,6 +71,11 @@ interface GameViewProps {
   savedTuning?: Tuning;
   /** The player may change the settings (the admin). Everyone else plays with `savedTuning`. */
   canEdit?: boolean;
+  /**
+   * Where the editor's changes are kept (`useTuningDraftSaver`: this browser, and the admin's
+   * account with an API). This browser alone by default.
+   */
+  draft?: TuningDraftSaver;
 }
 
 /**
@@ -78,6 +89,7 @@ export const GameView: FC<GameViewProps> = ({
   level = GAME_LEVEL,
   savedTuning = DEFAULT_TUNING,
   canEdit = false,
+  draft = LOCAL_DRAFT,
 }) => {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -117,6 +129,7 @@ export const GameView: FC<GameViewProps> = ({
    * disposed: each user lets go of what it holds, so an idle store holds nothing.
    */
   const [assets] = useState(() => createAssetStore({ sizeOf: modelFileSize }));
+  const { keep: keepDraft, discard: discardDraft } = draft;
   const onPlayerHealth = useCallback(
     (health: number) => hud.set(reportHealth(hud.get(), health)),
     [hud],
@@ -213,11 +226,24 @@ export const GameView: FC<GameViewProps> = ({
     }
   }, [exited]);
 
-  const applyTuning = useCallback((next: Tuning) => {
-    setTuning(next);
-    gameRef.current?.setTuning(next);
-    saveTuning(next);
-  }, []);
+  const applyTuning = useCallback(
+    (next: Tuning) => {
+      setTuning(next);
+      gameRef.current?.setTuning(next);
+      keepDraft(next);
+    },
+    [keepDraft],
+  );
+
+  const saveDraftToProject = useMemo(
+    () =>
+      saveToProject &&
+      (async (changes: readonly ContentChange[]) => {
+        await saveToProject(changes);
+        discardDraft();
+      }),
+    [discardDraft],
+  );
 
   const resizeEditor = useCallback((width: number) => {
     setEditorWidth(width);
@@ -351,7 +377,8 @@ export const GameView: FC<GameViewProps> = ({
           id={editorId}
           initialTuning={tuning}
           onTuningChange={applyTuning}
-          onSave={saveToProject}
+          onSave={saveDraftToProject}
+          draftStatus={draft.status}
           assets={assets}
           width={editorWidth}
           onWidthChange={resizeEditor}

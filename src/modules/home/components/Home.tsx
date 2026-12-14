@@ -2,25 +2,27 @@ import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/modules/auth/components/AuthProvider';
 import { useAdminStatus } from '@/modules/auth/hooks/useAdminStatus';
 import { GameView } from '@/modules/game/components/GameView';
+import { useStartingTuning } from '@/modules/game/hooks/useTuningDraft';
+import { useTuningDraftSaver } from '@/modules/game/hooks/useTuningDraftSaver';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
-import type { Tuning } from '@/modules/game/lib/tuning';
 import { Landing } from './Landing';
-
-interface HomeProps {
-  /** The editor's saved settings: only the admin's game starts from them. */
-  savedTuning: Tuning;
-}
 
 /**
  * `/`: the game for a signed-in player, the landing page for everyone else. Only the admin gets
- * the editor and their saved settings; other players always start from the defaults.
+ * the editor and their saved settings (their draft: `useStartingTuning`); other players always
+ * start from the defaults.
  */
-export function Home({ savedTuning }: HomeProps) {
+export function Home() {
   const { state } = useAuth();
   const { isAdmin } = useAdminStatus();
+  const start = useStartingTuning();
+  // Kept here, not in the game, so a change still waiting is sent as the game is left.
+  const draft = useTuningDraftSaver(!start.pending);
 
   // Firebase is still finding out who this is: no landing page flashing past a signed-in player.
-  if (state.status === 'loading') {
+  // And an admin's game waits for their draft to be read from their account, so it starts once,
+  // from it (a read that fails, or hangs, gives up and starts from this browser's draft).
+  if (state.status === 'loading' || (isAdmin && start.pending)) {
     return (
       <div className="grid place-items-center">
         <Spinner />
@@ -36,8 +38,9 @@ export function Home({ savedTuning }: HomeProps) {
         // the game takes its settings and its editor when it starts. A player's game is never held
         // for the account, and never starts again for it.
         key={`${state.user.uid}:${isAdmin ? 'admin' : 'player'}`}
-        savedTuning={isAdmin ? savedTuning : DEFAULT_TUNING}
+        savedTuning={isAdmin ? start.tuning : DEFAULT_TUNING}
         canEdit={isAdmin}
+        draft={draft}
       />
     );
   }

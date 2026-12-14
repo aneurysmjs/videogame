@@ -31,10 +31,12 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { ContentActions, type SaveContent } from '@/modules/game/components/ContentActions';
+import { DraftStatus } from '@/modules/game/components/DraftStatus';
 import { EnemySoundsPanel } from '@/modules/game/components/EnemySoundsPanel';
 import { ModelPreview } from '@/modules/game/components/ModelPreview';
 import { ResizeHandle } from '@/modules/game/components/ResizeHandle';
 import { TuningPanel } from '@/modules/game/components/TuningPanel';
+import type { DraftSaveStatus } from '@/modules/game/hooks/useTuningDraftSaver';
 import { type AssetStore, createAssetStore } from '@/modules/game/infra/assetStore';
 import {
   type CharacterModel,
@@ -73,6 +75,8 @@ interface EditorSidebarProps {
   onTuningChange: (tuning: Tuning) => void;
   /** Writes what differs from the project's files into them: given only under `pnpm dev`. */
   onSave?: SaveContent;
+  /** How saving the draft on the admin's account is going: nothing said without one. */
+  draftStatus?: DraftSaveStatus;
   /** How wide it is, in pixels. */
   width?: number;
   /** Called as its edge is dragged (or moved with the arrow keys) with the new width. */
@@ -155,6 +159,7 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
   initialTuning = DEFAULT_TUNING,
   onTuningChange,
   onSave,
+  draftStatus,
   width = EDITOR_WIDTH.initial,
   onWidthChange = () => {},
   onClose,
@@ -238,6 +243,7 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
       </header>
       <div className="border-b px-4 py-3">
         <ContentActions changes={changes} onSave={onSave} />
+        <DraftStatus status={draftStatus} className="mt-2" />
       </div>
       {/* One section after another, in one scroll: each header stays in view over its settings. */}
       <div className="min-h-0 flex-1 overflow-y-auto">

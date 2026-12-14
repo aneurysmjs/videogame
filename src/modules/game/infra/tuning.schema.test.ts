@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import {
   parseSavedTuning,
+  readSavedTuning,
   tuningSchema,
   tuningSchemaFor,
 } from '@/modules/game/infra/tuning.schema';
@@ -298,6 +299,24 @@ describe('parseSavedTuning', () => {
     );
 
     expect(tuning.enemySounds[SECOND.id].behaviours).toEqual([]);
+  });
+});
+
+describe('readSavedTuning', () => {
+  it('reads a draft already parsed, as the API answers it, as the text of it is read', () => {
+    const draft = {
+      drones: { ...DEFAULT_TUNING.drones, count: 9, range: 99 },
+      unknown: { setting: 1 },
+    };
+
+    expect(readSavedTuning(draft)).toEqual(parseSavedTuning(JSON.stringify(draft)));
+    expect(readSavedTuning(draft).drones.count).toBe(9);
+  });
+
+  it('gives the defaults for what is not a tuning', () => {
+    for (const saved of [undefined, null, 42, 'text', ['a'], { drones: 1 }]) {
+      expect(readSavedTuning(saved)).toEqual(DEFAULT_TUNING);
+    }
   });
 });
 

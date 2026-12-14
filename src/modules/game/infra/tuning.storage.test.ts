@@ -1,9 +1,14 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import {
   clearTuning,
+  keepSettled,
+  loadDraft,
+  loadDraftMark,
   loadTuning,
+  saveDraftMark,
   saveTuning,
+  TUNING_MARK_STORAGE_KEY,
   TUNING_STORAGE_KEY,
 } from '@/modules/game/infra/tuning.storage';
 
@@ -45,5 +50,86 @@ describe('clearTuning', () => {
 
     expect(localStorage.getItem(TUNING_STORAGE_KEY)).toBeNull();
     expect(loadTuning()).toEqual(DEFAULT_TUNING);
+  });
+});
+
+describe('the draft’s mark', () => {
+  const CHANGED = { ...DEFAULT_TUNING, drones: { ...DEFAULT_TUNING.drones, count: 7 } };
+
+  it('is none until something is marked, and none for one that is not a mark', () => {
+    expect(loadDraftMark()).toBeNull();
+
+    for (const raw of [
+      '{nope',
+      '"synced"',
+      '{"uid":"u1","state":"sent","base":null}',
+      '{"uid":""}',
+    ]) {
+      localStorage.setItem(TUNING_MARK_STORAGE_KEY, raw);
+      expect(loadDraftMark()).toBeNull();
+    }
+  });
+
+  it('marks a change as the owner’s, not sent yet, keeping what it last heard of their account', () => {
+    saveDraftMark({ uid: 'u1', state: 'synced', base: 'then' });
+    saveTuning(CHANGED, 'u1');
+
+    expect(loadDraftMark()).toEqual({ uid: 'u1', state: 'unsent', base: 'then' });
+    expect(loadDraft()).toEqual(CHANGED);
+  });
+
+  it('takes the draft over from another admin’s mark, having heard nothing of the owner’s', () => {
+    saveDraftMark({ uid: 'u2', state: 'synced', base: 'then' });
+    saveTuning(CHANGED, 'u1');
+
+    expect(loadDraftMark()).toEqual({ uid: 'u1', state: 'unsent', base: null });
+  });
+
+  it('marks a change made with no account to send it to as not sent, so the account cannot replace it', () => {
+    saveDraftMark({ uid: 'u1', state: 'synced', base: 'then' });
+    saveTuning(CHANGED);
+
+    expect(loadDraftMark()).toEqual({ uid: 'u1', state: 'unsent', base: 'then' });
+  });
+
+  it('leaves a draft never synced unmarked', () => {
+    saveTuning(CHANGED);
+
+    expect(loadDraftMark()).toBeNull();
+  });
+
+  it('marks a draft thrown away as a change not sent', () => {
+    saveDraftMark({ uid: 'u1', state: 'synced', base: 'then' });
+    saveTuning(CHANGED, 'u1');
+    saveDraftMark({ uid: 'u1', state: 'synced', base: 'now' });
+    clearTuning('u1');
+
+    expect(loadDraft()).toBeNull();
+    expect(loadDraftMark()).toEqual({ uid: 'u1', state: 'unsent', base: 'now' });
+  });
+
+  it('writes the mark before the draft, so a draft is never newer than a mark that says synced', () => {
+    saveDraftMark({ uid: 'u1', state: 'synced', base: 'then' });
+    const writes = vi.spyOn(Storage.prototype, 'setItem');
+
+    saveTuning(CHANGED, 'u1');
+
+    expect(writes.mock.calls.map(([key]) => key)).toEqual([
+      TUNING_MARK_STORAGE_KEY,
+      TUNING_STORAGE_KEY,
+    ]);
+    writes.mockRestore();
+  });
+
+  it('keeps what a read settled: its mark, and its draft or none', () => {
+    saveTuning(CHANGED);
+    keepSettled({ tuning: null, mark: { uid: 'u1', state: 'synced', base: null } });
+
+    expect(loadDraft()).toBeNull();
+    expect(loadDraftMark()).toEqual({ uid: 'u1', state: 'synced', base: null });
+
+    keepSettled({ tuning: CHANGED, mark: { uid: 'u1', state: 'synced', base: 'now' } });
+
+    expect(loadDraft()).toEqual(CHANGED);
   });
 });
