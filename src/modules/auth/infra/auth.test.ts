@@ -35,8 +35,8 @@ beforeEach(() => {
 
 describe('with nobody signed in', () => {
   it.each([
-    ['reauthenticate', reauthenticate],
-    ['deleteSignedInUser', deleteSignedInUser],
+    ['reauthenticate', () => reauthenticate()],
+    ['deleteSignedInUser', () => deleteSignedInUser('u1')],
   ])('%s rejects as Firebase does, with a code', async (_, call) => {
     const rejected = call();
 
@@ -52,8 +52,18 @@ describe('with a player signed in', () => {
     const player = { uid: 'u1', email: 'u1@example.com' } as User;
     firebase.currentUser = player;
 
-    await deleteSignedInUser();
+    await deleteSignedInUser('u1');
 
     expect(firebase.deleteUser).toHaveBeenCalledWith(player);
+  });
+
+  it('deletes no one else, who signed in on the way, and says so with a code', async () => {
+    firebase.currentUser = { uid: 'u2', email: 'u2@example.com' } as User;
+
+    const rejected = deleteSignedInUser('u1');
+
+    await expect(rejected).rejects.toBeInstanceOf(FirebaseError);
+    await expect(rejected).rejects.toMatchObject({ code: 'auth/user-mismatch' });
+    expect(firebase.deleteUser).not.toHaveBeenCalled();
   });
 });

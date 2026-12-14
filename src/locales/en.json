@@ -11,6 +11,7 @@
   "auth.delete.signed_out": "Your game data was deleted, but your Google sign-in couldn’t be. You’ve been signed out: sign in and delete your account again to finish.",
   "auth.delete.still_signed_in": "Your game data was deleted, but your Google sign-in couldn’t be, and you couldn’t be signed out. Sign out, then sign in and delete your account again to finish.",
   "auth.delete.title": "Delete your account?",
+  "auth.delete.unsure": "Couldn’t tell whether your account was deleted: no answer came back. Try again to finish the job.",
   "auth.error.network": "Couldn’t reach Google. Check your connection and try again.",
   "auth.error.not_enabled": "Google sign-in isn’t enabled for this game yet.",
   "auth.error.popup_blocked": "Your browser blocked the sign-in window. Allow pop-ups for this site and try again.",

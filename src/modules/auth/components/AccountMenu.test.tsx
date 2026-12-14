@@ -11,7 +11,7 @@ import { AccountSync } from '@/modules/auth/components/AccountSync';
 import { AuthProvider } from '@/modules/auth/components/AuthProvider';
 import { authKeys } from '@/modules/auth/hooks/authKeys';
 import { useAccount } from '@/modules/auth/hooks/useAccount';
-import type { SyncAccountParams } from '@/modules/auth/infra/account';
+import type { DeleteAccountParams, SyncAccountParams } from '@/modules/auth/infra/account';
 import type { Account } from '@/modules/auth/infra/users.types';
 import type { AuthUser } from '@/modules/auth/lib/user';
 
@@ -22,7 +22,7 @@ const firebase = vi.hoisted(() => ({
   signInWithGoogle: vi.fn<() => Promise<void>>(),
   signOut: vi.fn<() => Promise<void>>(),
   reauthenticate: vi.fn<() => Promise<void>>(),
-  deleteSignedInUser: vi.fn<() => Promise<void>>(),
+  deleteSignedInUser: vi.fn<(uid: string) => Promise<void>>(),
 }));
 
 vi.mock('@/modules/auth/infra/auth', () => ({
@@ -36,13 +36,15 @@ vi.mock('@/modules/auth/infra/auth', () => ({
 // The API stands in too: its account sync and its delete.
 const api = vi.hoisted(() => ({
   syncAccount: vi.fn<(params: SyncAccountParams) => Promise<Account>>(),
-  deleteAccount: vi.fn<() => Promise<void>>(),
+  deleteAccount: vi.fn<(params: DeleteAccountParams) => Promise<void>>(),
 }));
 
 vi.mock('@/lib/apiConfig', () => ({
   API_CONFIG: { ok: true, baseUrl: 'https://api.example.com' },
 }));
-vi.mock('@/modules/auth/infra/account', () => ({
+// Its calls stand in; what a failed delete means (`deletedNothing`) is the real rule.
+vi.mock('@/modules/auth/infra/account', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/modules/auth/infra/account')>()),
   syncAccount: api.syncAccount,
   deleteAccount: api.deleteAccount,
 }));
@@ -220,6 +222,9 @@ describe('AccountMenu', () => {
       );
       expect(order).toEqual([...order].sort((a, b) => a - b));
       expect(firebase.signOut).not.toHaveBeenCalled();
+      // Both deletions are for the player who asked, and nobody else.
+      expect(api.deleteAccount).toHaveBeenCalledWith({ uid: ada.uid });
+      expect(firebase.deleteSignedInUser).toHaveBeenCalledWith(ada.uid);
     });
 
     it('deletes nothing when the player closes Google’s popup, and says nothing', async () => {
@@ -262,6 +267,49 @@ describe('AccountMenu', () => {
       // Nothing was deleted, so the sync is not held any more.
       await act(() => queryClient.invalidateQueries());
       expect(api.syncAccount).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the sync held, and says it cannot tell, when no answer to the delete came back', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const user = userEvent.setup();
+      await renderMenu(
+        ada,
+        <>
+          <AccountSync />
+          <AccountMenu />
+        </>,
+      );
+      await vi.waitFor(() => expect(api.syncAccount).toHaveBeenCalledOnce());
+      api.deleteAccount.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+      const dialog = await askToDelete(user);
+      await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+
+      await vi.waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          expect.stringMatching(/Couldn’t tell whether your account was deleted/),
+        ),
+      );
+      expect(firebase.deleteSignedInUser).not.toHaveBeenCalled();
+      expect(firebase.signOut).not.toHaveBeenCalled();
+      // The API may have deleted it before the answer was lost: a sync would make it again.
+      await act(() => queryClient.invalidateQueries());
+      expect(api.syncAccount).toHaveBeenCalledOnce();
+    });
+
+    it('signs nobody out when someone else signed in on the way', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const user = userEvent.setup();
+      await renderMenu(ada);
+      firebase.deleteSignedInUser.mockRejectedValueOnce({ code: 'auth/user-mismatch' });
+
+      const dialog = await askToDelete(user);
+      await user.click(within(dialog).getByRole('button', { name: 'Delete my account' }));
+
+      await vi.waitFor(() =>
+        expect(toast.warning).toHaveBeenCalledWith(expect.stringMatching(/You’ve been signed out/)),
+      );
+      expect(firebase.signOut).not.toHaveBeenCalled();
     });
 
     it('signs the player out, and says so, when Firebase would not delete them', async () => {

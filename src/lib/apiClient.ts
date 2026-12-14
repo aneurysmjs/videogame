@@ -77,6 +77,20 @@ export async function currentIdToken(): Promise<string | null> {
   return user ? user.getIdToken() : null;
 }
 
+/**
+ * The ID token of the player `uid` while they are the one signed in, or null when they are not
+ * (someone else signed in on the way, or nobody is): what a call made for one player sends
+ * (`deleteAccount`), so it never goes out as another's. Who is signed in and the token come from
+ * the one user object, so a sign-in in between cannot slip in. Firebase is loaded with `import()`,
+ * as in `currentIdToken`.
+ */
+export async function idTokenOf(uid: string): Promise<string | null> {
+  const { getFirebaseAuth } = await import('@/lib/firebase');
+  const user = getFirebaseAuth().currentUser;
+
+  return user?.uid === uid ? user.getIdToken() : null;
+}
+
 export interface CreateApiClientParams {
   /** Where the API is; the build's (`API_CONFIG`) unless a test gives another. */
   config?: ApiConfig;
@@ -125,7 +139,9 @@ async function tokenToSend(idToken: IdTokenSource): Promise<string | null> {
 
 /**
  * Adds the token to every request, and refuses to send one when there is no API: sent to this
- * site instead, any path would get the app's page and a 200 from its hosting.
+ * site instead, any path would get the app's page and a 200 from its hosting. A request that
+ * brings its own token, one player's (`idTokenOf`), keeps it: read again here, the token could be
+ * someone else's who signed in meanwhile.
  */
 function signedRequests(config: ApiConfig, idToken: IdTokenSource): Middleware {
   return {
@@ -134,6 +150,9 @@ function signedRequests(config: ApiConfig, idToken: IdTokenSource): Middleware {
         throw new Error(
           'The videogame API is not configured: set VITE_API_URL (see .env.example).',
         );
+      }
+      if (request.headers.has('Authorization')) {
+        return request;
       }
 
       const token = await tokenToSend(idToken);
