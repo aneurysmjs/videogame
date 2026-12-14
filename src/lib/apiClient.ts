@@ -20,10 +20,14 @@ export interface ApiError extends Error {
   body: unknown;
 }
 
-/** An `ApiError`, with the API's own message when it gave one. */
+/** An `ApiError`, with the API's own message when it gave one (a blank one is none). */
 export function apiError(status: number, body: unknown): ApiError {
   const said =
-    typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string'
+    typeof body === 'object' &&
+    body !== null &&
+    'error' in body &&
+    typeof body.error === 'string' &&
+    body.error.trim() !== ''
       ? body.error
       : null;
 
