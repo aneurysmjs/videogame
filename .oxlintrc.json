@@ -142,5 +142,10 @@
     "builtin": true
   },
   "globals": {},
-  "ignorePatterns": ["dist/**", ".agents/**", "src/routeTree.gen.ts"]
+  "ignorePatterns": [
+    "dist/**",
+    ".agents/**",
+    "src/routeTree.gen.ts",
+    "src/modules/*/infra/*.generated.ts"
+  ]
 }

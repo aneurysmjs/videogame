@@ -12,4 +12,6 @@ interface ImportMetaEnv {
   readonly VITE_FIREBASE_MEASUREMENT_ID?: string;
   // Who sees the editor: emails, comma-separated, until there are roles (modules/auth/lib/user.ts).
   readonly VITE_ADMIN_EMAIL?: string;
+  // The videogame API (src/lib/apiConfig.ts). Unset: it is not called.
+  readonly VITE_API_URL?: string;
 }

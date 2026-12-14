@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev",
+    "dev:local": "VITE_API_URL=http://localhost:4001 vite dev",
     "build": "vite build && node scripts/check-build.mts",
     "preview:hosting": "pnpm build && firebase emulators:start --only hosting",
     "deploy:hosting": "pnpm build && firebase deploy --only hosting",
@@ -18,7 +19,9 @@
     "assets": "node scripts/report-assets.mts",
     "bench:cuts": "node scripts/bench-cuts.mts",
     "asset:add": "node scripts/add-asset.mts",
-    "check": "pnpm typecheck && pnpm lint && pnpm fmt:check && pnpm test:unit run",
+    "check": "pnpm api:types:check && pnpm typecheck && pnpm lint && pnpm fmt:check && pnpm test:unit run",
+    "api:types": "node scripts/generate-api-types.mts",
+    "api:types:check": "node scripts/generate-api-types.mts --check",
     "hooks": "node scripts/install-hooks.mts",
     "prepare": "node scripts/install-hooks.mts"
   },
@@ -35,6 +38,7 @@
     "firebase": "^13.5.0",
     "i18next": "^26.7.2",
     "lucide-react": "^1.33.0",
+    "openapi-fetch": "^0.17.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-hook-form": "^7.85.0",
