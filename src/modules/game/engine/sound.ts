@@ -22,7 +22,10 @@ export interface SoundPlayer {
    * otherwise only eases it toward the new volume and pitch.
    */
   loop(name: LoopName, tone: LoopTone | null): void;
-  /** Stop every loop (the game is paused). The next `loop` starts it again. */
+  /**
+   * Stop every loop (the game is paused). The next `loop` starts it again. The page going hidden
+   * does the same by itself.
+   */
   hush(): void;
   dispose(): void;
 }
@@ -81,6 +84,10 @@ export interface CreateSoundPlayerParams {
  * exception is the sound of that first key or click itself (a jump, a shot): switching on takes
  * a moment, so it is played as soon as the audio is running. A named sound whose recording is not
  * in `library` is silent, and says so in the console.
+ *
+ * A loop lasts as long as each step says it does, so while the page is hidden (another tab, a
+ * minimised window) and the browser runs no frames, every loop is hushed and none is started:
+ * otherwise the last tone would play on, with no step to stop it.
  */
 export function createSoundPlayer(
   target: HTMLElement,
@@ -237,8 +244,22 @@ export function createSoundPlayer(
     voice.source.stop(now + LOOP.stop * 8);
   }
 
+  const page = target.ownerDocument;
+  const onVisibility = () => {
+    if (page.hidden) {
+      hushAll();
+    }
+  };
+
+  function hushAll() {
+    for (const name of voices.keys()) {
+      stopLoop(name);
+    }
+  }
+
   target.addEventListener('pointerdown', unlock);
   target.addEventListener('keydown', unlock);
+  page.addEventListener('visibilitychange', onVisibility);
 
   /** Play `buffer` as `cue` says, now if the audio is on (or about to be), else not at all. */
   function playNow(cue: VariedCue, buffer: AudioBuffer) {
@@ -284,7 +305,8 @@ export function createSoundPlayer(
       const buffer = buffers.get(name);
 
       // Not while the audio is off, either: started now, it would be heard from the middle on.
-      if (!tone || !buffer || disposed || context.state !== 'running') {
+      // Nor while the page is hidden: no step may come to stop it.
+      if (!tone || !buffer || disposed || context.state !== 'running' || page.hidden) {
         stopLoop(name);
         return;
       }
@@ -297,16 +319,13 @@ export function createSoundPlayer(
       voice.source.playbackRate.setTargetAtTime(tone.rate, now, LOOP.follow);
     },
 
-    hush() {
-      for (const name of voices.keys()) {
-        stopLoop(name);
-      }
-    },
+    hush: hushAll,
 
     dispose() {
       disposed = true;
       target.removeEventListener('pointerdown', unlock);
       target.removeEventListener('keydown', unlock);
+      page.removeEventListener('visibilitychange', onVisibility);
       buffers.clear();
       fileBuffers.clear();
       voices.clear();

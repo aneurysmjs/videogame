@@ -393,6 +393,33 @@ describe('createSoundPlayer', () => {
     expect(started).toHaveLength(2);
   });
 
+  it('hushes every loop while the page is hidden, and starts none until it is back', async () => {
+    const { context, started } = browser();
+    context.state = 'running';
+    player = soundPlayer(target);
+    await loaded(context);
+    const hidden = vi.spyOn(document, 'hidden', 'get');
+
+    player.loop('laserHum', HUMMING);
+    player.loop('laserSizzle', HUMMING);
+
+    // Another tab, or a minimised window: the browser runs no frames, so no step says stop.
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(started[0].stop).toHaveBeenCalledTimes(1);
+    expect(started[1].stop).toHaveBeenCalledTimes(1);
+
+    // A step that runs all the same starts nothing that nobody would be there to stop.
+    player.loop('laserHum', HUMMING);
+    expect(started).toHaveLength(2);
+
+    // Back, the next step starts it again.
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    player.loop('laserHum', HUMMING);
+    expect(started).toHaveLength(3);
+  });
+
   it('does not start a loop before the audio is on', async () => {
     const { context, started } = browser();
     player = soundPlayer(target);

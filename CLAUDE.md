@@ -1207,7 +1207,11 @@ plugin for the dev server only (see Editor).
     the tone if it is, and fades it out on `null`. The step says it every time (a `loop` event
     from every `stepGame`), so nothing has to remember to stop it, and it starts by itself
     once the audio is on. Pausing calls `sound.hush()`, because no step runs to say stop; the
-    first step after resuming starts it again. To add a loop: a name in `LOOP_NAMES`, a file
+    first step after resuming starts it again. The page going hidden (another tab, a minimised
+    window) hushes them too, by the player itself: the browser runs no frames then, so no step
+    does, paused or not (the editor open, the workbench), and no loop starts until the page is
+    back. Before, a latched laser hummed on in a tab nobody was looking at. To add a loop: a
+    name in `LOOP_NAMES`, a file
     whose end runs into its start (named in `content/sounds.json`), a pure function for its
     tone, and its `loop` event in the step.
   - The player finds each named sound's recording by its file name in `SOUND_FILES`
