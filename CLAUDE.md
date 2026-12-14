@@ -195,9 +195,10 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   (`openapi/<api-module>.json`). `scripts/generate-api-types.mts` turns each into
   `src/modules/<ui-module>/infra/<api-module>.generated.ts` with `openapi-typescript` (pinned in
   the script, run through `pnpm dlx`, started as the pnpm running the script, `npm_execpath`, with
-  no shell: Windows' `pnpm.cmd` cannot be started by name). It reads `../videogame-api/openapi`,
-  or `VIDEOGAME_API_SPECS` (blank is unset). `MODULES` says which UI module takes which API module: `users` → `auth`
-  so far. The generated files are committed, never edited, and skipped by oxlint and oxfmt.
+  no shell: Windows' `pnpm.cmd` cannot be started by name, so run with plain `node` there it
+  needs a standalone `pnpm.exe`, and without one says to run it through pnpm). It reads
+  `../videogame-api/openapi`, or `VIDEOGAME_API_SPECS` (blank is unset). `MODULES` says which UI
+  module takes which API module: `users` → `auth` so far. The generated files are committed, never edited, and skipped by oxlint and oxfmt.
   `pnpm check` generates them again into a temp folder and fails on any difference (a file that
   is missing included), so a spec that changed without `pnpm api:types` stops the push.
 - **Three files per API module**, in the UI module's `infra/`: `<m>.generated.ts`; `<m>.api.ts`,
