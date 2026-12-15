@@ -38,7 +38,8 @@ files through `t()`: never hardcode display text in a component.
    - `common.*` (generic words: `common.reset`, `common.close`, `common.loading`, `common.none`,
      `common.reset_to`, `common.reset_setting`), `units.*` (the sliders' units)
    - `app.*` (header, 404, theme toggle), `menu.*` (account menu), `auth.*` (sign-in),
-     `home.*` (landing), `game.*` (HUD, pause menu, controls, loading, stats, toolbar)
+     `home.*` (landing), `game.*` (HUD, pause menu, controls, loading, stats, toolbar, exit
+     screen), `board.*` (the leaderboard), `settings.*` (the settings pages)
    - `editor.*` (the editor's sidebar, sounds, Export / Save to project)
    - `tuning.<group>.<key>.label` / `.hint` (`TUNING_FIELDS`), `weapon.hold.<key>.label` /
      `.hint` (`HOLD_FIELDS`), `weapon.design.<key>.label` / `.hint` (`WEAPON_FIELDS`),

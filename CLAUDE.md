@@ -188,8 +188,8 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
   can play.
 - `SignInButton` is "Sign in with Google", disabled until Firebase has loaded so the popup opens
   straight from the click (browsers block popups opened later). The header's `AccountMenu` shows
-  it, then the player's menu once signed in (the language, Settings, Sign out, and Delete
-  account); the
+  it, then the player's menu once signed in (the language, the leaderboard with an API,
+  Settings, Sign out, and Delete account); the
   landing page shows a large one. Sign-in errors become a toast (`signInErrorMessage` gives the
   message's key); closing the popup is not an error and says nothing.
 - **Firebase is still the sign-in, though the site is on Amplify** (see Hosting): the popup is
@@ -348,9 +348,18 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   - `/settings/account` shows the Google account read-only (Google keeps the name and email),
     with Sign out and Delete account (`DeleteAccountDialog`). Deleting the account deletes its
     settings too, in the API (a foreign key's cascade).
+  - **The name on the leaderboard** (its Leaderboard group, `HandleSetting`, only with an API):
+    the one name a player picks to be shown by on the board, never their Google name. Picked,
+    changed or let go of with `PUT` and `DELETE /v1/users/accounts/me/handle` (`setHandle`,
+    `clearHandle` in `infra/account.ts`, each with the player's own token, through `useHandle`).
+    It is checked here first against the API's shape (`lib/handle.ts`: 3 to 20 of `A–Z`, `a–z`,
+    `0–9`, `_` and `-`, starting with a letter or a digit, trimmed), and kept as typed. The
+    answer is the account, written into `useAccount`'s entry, so the name shows at once. A 409
+    (another player holds it, in any case) and a 400 (a reserved name) show under the field.
+    Deleting the account frees the name, and takes its places off the board.
 - **Runs** (`src/modules/game/`): a signed-in player's games, kept on their account by the API's
-  `runs` module (`POST /v1/runs`, `PUT /v1/runs/{id}/result`; `GET /v1/runs` and
-  `GET /v1/runs/stats` are there too, and nothing here reads them yet), through
+  `runs` module (`POST /v1/runs`, `PUT /v1/runs/{id}/result`, `GET /v1/runs/leaderboards/{level}`;
+  `GET /v1/runs` and `GET /v1/runs/stats` are there too, and nothing here reads them yet), through
   `infra/runsRepository.ts`, the one place that calls it, each call with that player's own token
   (`idTokenOf`). The API decides whether a result ranks, and keeps the player's best of each level
   and content version; the exit screen shows it.
@@ -385,6 +394,22 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
     says when this game is it. The answer names its run, and `GameView` shows it only for the run
     of the game just exited, so a game that kept none never shows an earlier game's. With no
     answer, or no API, it is as before.
+  - **The exit screen's rank** is the best's place on its board (`place`: `{ rank, players }`),
+    with a link to the board. It comes in the same answer as the best, so it follows the same
+    rule, and costs no second call that another player's result could land between. It is the
+    best's place, not this game's: a game that did not beat the best is answered with the place
+    the best holds, so the line says "Your best ranks". No best (an admin's game, or none
+    ranked), no place and no line.
+  - **The leaderboard** (`/leaderboard`, `src/routes/leaderboard.tsx`: `ssr: false`, behind
+    `SignedInOnly`, and sent to `/` with no API; opened from the account menu and the exit
+    screen). `LeaderboardPage` shows `GAME_LEVEL`'s board for this build's content version
+    (`readLeaderboard`, held by `useLeaderboard`), read once the account is synced and afresh
+    each time it is shown (`gcTime: 0`, so a changed name never shows stale first): the top 10
+    by enemies down, then by game time, ties sharing a rank; each player by their name or
+    Anonymous; the player's own row marked (`is_you`, which the API sets from their token) and
+    shown under the top when it is not in it; and how many players there are. A player with no
+    name is told where to pick one. Admins' games are never on it. It imports
+    `infra/content.ts`, so it stays in the route's own chunk, never in `__root`.
 - **The deployed site's API is `https://videogame-api.jero.dev`**, the Amplify app's
   `VITE_API_URL` (see Hosting). Vite reads it at build time, so `main` is built again after it
   changes. The API lists the site's origins, `https://videogame.jero.dev` and
@@ -727,8 +752,10 @@ src/modules/game/
     tuningDraftRepository.ts # the admin's draft on their account: getTuningDraft,
                    #   sendTuningDraft (PUT, or DELETE for none), sendTuningDraftOnClose (keepalive)
     runs.generated.ts # the API's runs module's types (pnpm api:types; never edited); runs.api.ts
-                   #   (its client), runs.types.ts (Run, PersonalBest, FinishedRunAnswer)
-    runsRepository.ts # a player's runs: startRun, finishRun, finishRunOnClose (keepalive)
+                   #   (its client), runs.types.ts (Run, PersonalBest, FinishedRunAnswer,
+                   #   BoardPlace, Leaderboard, LeaderboardEntry)
+    runsRepository.ts # a player's runs: startRun, finishRun, finishRunOnClose (keepalive);
+                   #   readLeaderboard (a level's board, as the player sees it)
     contentRoute.ts # CONTENT_ROUTE (/__content, dev only), what is sent to it; filesWithRoute
     contentWrite.ts # contentWrites: what Save writes, and where (pure; the dev server's handler)
     contentSave.ts # the editor's Export (exportChanges) and Save to project (saveChanges);
@@ -749,7 +776,8 @@ src/modules/game/
   hooks/        # React Query: gameKeys; useTuningDraftOwner (the admin whose account keeps the
                 #   draft); useStartingTuning (read and settled as their game opens);
                 #   useSaveTuningDraft (one send at a time); useTuningDraftSaver (debounced, and
-                #   sent as the page closes); useGameRuns + useRunOwner (each game's run: see Runs)
+                #   sent as the page closes); useGameRuns + useRunOwner (each game's run: see Runs);
+                #   useLeaderboard (the board, as the signed-in player sees it)
   components/   # React: GameView mounts the engine; PlayerHud (HealthBar, Scoreboard,
                 #   DamageFlash), WeaponBar (her weapons, the reload), Crosshair, MouseHint and
                 #   ControlsHint are HUD, StatsReadout the admin's; EditorSidebar + TuningPanel
@@ -759,7 +787,7 @@ src/modules/game/
                 #   and Save to project; PauseMenu is the menu over a paused game; LoadingBar shows the
                 #   models coming; SettingSlider is one number from its row (the editor's
                 #   and the workbench's); DraftStatus says how saving the draft on the
-                #   admin's account goes
+                #   admin's account goes; LeaderboardPage is /leaderboard
 
 src/modules/workbench/
   lib/          # pure: assets.ts (assetRows: each manifest file and its checks; firstDownload),
