@@ -5,8 +5,11 @@ import {
   behaviourSoundSchema,
   enemyTuningSchema,
   enemyTypeSoundsSchema,
+  grenadeSettingsSchema,
   groupSchema,
   launcherTuningSchema,
+  magazineTuningSchema,
+  recoilTuningSchema,
   settingSchema,
   weaponTuningSchema,
 } from '@/modules/game/infra/content.schema';
@@ -17,8 +20,12 @@ import {
   type EnemyTypeSounds,
   SOUND_LIMITS,
 } from '@/modules/game/lib/enemySounds';
-import type { LauncherTuning, LauncherTunings } from '@/modules/game/lib/rockets';
-import { type Tuning, type TuningField, TUNING_FIELDS } from '@/modules/game/lib/tuning';
+import {
+  type Tuning,
+  type TuningField,
+  TUNING_FIELDS,
+  type WeaponGroup,
+} from '@/modules/game/lib/tuning';
 import type { WeaponTuning, WeaponTunings } from '@/modules/game/lib/weapon';
 
 /**
@@ -34,20 +41,47 @@ const TYPES = Object.keys(DEFAULT_TUNING.enemies);
 const WEAPONS = Object.keys(DEFAULT_TUNING.weapons);
 /** The ids of the weapons that are launchers. */
 const LAUNCHERS = Object.keys(DEFAULT_TUNING.launchers);
+/** The ids of the weapons with a magazine. */
+const MAGAZINES = Object.keys(DEFAULT_TUNING.magazines);
+/** The ids of the weapons with a recoil. */
+const RECOILS = Object.keys(DEFAULT_TUNING.recoils);
+/** The ids of the weapons that fire grenades. */
+const GRENADES = Object.keys(DEFAULT_TUNING.grenades);
 
-/** The ids a tuning has settings for: the types of enemy, the weapons, and the launchers. */
+/**
+ * The ids a tuning has settings for: the types of enemy, the weapons, and those of the weapons
+ * that are launchers, have a magazine, a recoil, or fire grenades.
+ */
 export interface TuningIds {
   types: readonly string[];
   weapons: readonly string[];
   /** The weapons that are launchers. */
   launchers: readonly string[];
+  /** The weapons with a magazine: none, unless given. */
+  magazines?: readonly string[];
+  /** The weapons with a recoil: none, unless given. */
+  recoils?: readonly string[];
+  /** The weapons that fire grenades: none, unless given. */
+  grenades?: readonly string[];
+}
+
+/** An object of `schema` for each id of `ids`. */
+function byId<S extends z.ZodType>(ids: readonly string[], schema: S) {
+  return z.object(Object.fromEntries(ids.map((id) => [id, schema])) as Record<string, S>);
 }
 
 /**
  * A tuning for these types of enemy, weapons and launchers (ids): each with every setting, a type
  * its sounds.
  */
-export function tuningSchemaFor({ types, weapons, launchers }: TuningIds) {
+export function tuningSchemaFor({
+  types,
+  weapons,
+  launchers,
+  magazines = [],
+  recoils = [],
+  grenades = [],
+}: TuningIds) {
   return z.object({
     character: groupSchema(TUNING_FIELDS.character),
     drones: groupSchema(TUNING_FIELDS.drones),
@@ -60,6 +94,10 @@ export function tuningSchemaFor({ types, weapons, launchers }: TuningIds) {
     launchers: z.object(
       Object.fromEntries(launchers.map((launcher) => [launcher, launcherTuningSchema])),
     ),
+    // And the weapons with a magazine, a recoil, or grenades.
+    magazines: byId(magazines, magazineTuningSchema),
+    recoils: byId(recoils, recoilTuningSchema),
+    grenades: byId(grenades, grenadeSettingsSchema),
   }) satisfies z.ZodType<Tuning>;
 }
 
@@ -68,6 +106,9 @@ export const tuningSchema = tuningSchemaFor({
   types: TYPES,
   weapons: WEAPONS,
   launchers: LAUNCHERS,
+  magazines: MAGAZINES,
+  recoils: RECOILS,
+  grenades: GRENADES,
 });
 
 type Values = Record<string, unknown> | undefined;
@@ -159,17 +200,32 @@ function readWeapons({ values, enemies }: ReadWeaponsParams): WeaponTunings {
   );
 }
 
-/** The launchers' settings as saved, setting by setting: a bad or missing one is its default. */
-function readLaunchers(values: Values): LauncherTunings {
+/** The ids that have settings in each of the weapons' groups past the weapons' own. */
+const IDS_OF: Record<Exclude<WeaponGroup, 'weapons'>, readonly string[]> = {
+  launchers: LAUNCHERS,
+  magazines: MAGAZINES,
+  recoils: RECOILS,
+  grenades: GRENADES,
+};
+
+/**
+ * One of the weapons' groups as saved (a launcher's rockets, a magazine, a recoil, a grenade
+ * launcher's grenades), each weapon's setting by setting: a bad or missing one is its default, and
+ * a group saved before it existed is all defaults.
+ */
+function readByWeapon<G extends Exclude<WeaponGroup, 'weapons'>>(
+  group: G,
+  values: Values,
+): Tuning[G] {
   return Object.fromEntries(
-    LAUNCHERS.map((launcher) => [
-      launcher,
-      readGroup<LauncherTuning>(TUNING_FIELDS.launchers, {
-        values: values?.[launcher] as Values,
-        defaults: DEFAULT_TUNING.launchers[launcher],
+    IDS_OF[group].map((id) => [
+      id,
+      readGroup(TUNING_FIELDS[group], {
+        values: values?.[id] as Values,
+        defaults: DEFAULT_TUNING[group][id],
       }),
     ]),
-  );
+  ) as Tuning[G];
 }
 
 /**
@@ -246,6 +302,9 @@ export function readSavedTuning(saved: unknown): Tuning {
     enemies: readEnemies(groupOf('enemies')),
     enemySounds: readEnemySounds(groupOf('enemySounds')),
     weapons: readWeapons({ values: groupOf('weapons'), enemies: groupOf('enemies') }),
-    launchers: readLaunchers(groupOf('launchers')),
+    launchers: readByWeapon('launchers', groupOf('launchers')),
+    magazines: readByWeapon('magazines', groupOf('magazines')),
+    recoils: readByWeapon('recoils', groupOf('recoils')),
+    grenades: readByWeapon('grenades', groupOf('grenades')),
   };
 }

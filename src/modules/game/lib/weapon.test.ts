@@ -7,6 +7,8 @@ import {
   enemyStance,
   holdWeapon,
   muzzleOf,
+  NOT_RELOADING,
+  reloadPose,
   WEAPON,
 } from '@/modules/game/lib/weapon';
 
@@ -133,5 +135,37 @@ describe('easePose', () => {
     const back = { pivot: { x: 0, y: 0, z: 0 }, direction: { x: 0, y: 0, z: -1 } };
 
     expect(easePose(ahead, back, 0.5).direction).toEqual(back.direction);
+  });
+});
+
+describe('reloadPose', () => {
+  it('is no reload when not reloading', () => {
+    expect(reloadPose(null)).toBe(NOT_RELOADING);
+  });
+
+  it('starts and ends where the weapon was held, so nothing jumps either side of a reload', () => {
+    expect(reloadPose(0).lowered).toBeCloseTo(0);
+    expect(reloadPose(0).loading).toBeCloseTo(0);
+    expect(reloadPose(1).lowered).toBeCloseTo(0);
+    expect(reloadPose(1).loading).toBeCloseTo(0);
+  });
+
+  it('lets the weapon down while the left hand is at the breech, pushing a round in', () => {
+    const middle = [0.35, 0.45, 0.5, 0.55, 0.65].map(reloadPose);
+
+    expect(middle.every(({ lowered }) => lowered === 1)).toBe(true);
+    expect(middle.every(({ loading }) => loading > 0.65 && loading <= 1)).toBe(true);
+    // It pushes: the hand moves in the middle of it.
+    expect(new Set(middle.map(({ loading }) => loading.toFixed(2))).size).toBeGreaterThan(1);
+  });
+
+  it('moves smoothly: no step from one sixtieth of it to the next', () => {
+    for (let n = 0; n < 150; n++) {
+      const now = reloadPose(n / 150);
+      const next = reloadPose((n + 1) / 150);
+
+      expect(Math.abs(next.lowered - now.lowered)).toBeLessThan(0.1);
+      expect(Math.abs(next.loading - now.loading)).toBeLessThan(0.1);
+    }
   });
 });

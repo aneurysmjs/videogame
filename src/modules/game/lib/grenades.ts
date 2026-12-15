@@ -71,6 +71,35 @@ export interface GrenadeTuning extends BlastTuning {
 /** Every grenade launcher's grenades, by its weapon's id. */
 export type GrenadeTunings = Record<string, GrenadeTuning>;
 
+/**
+ * What of a grenade launcher's grenades the editor changes (`Tuning.grenades`, its rows
+ * `TUNING_FIELDS.grenades`): how often, the fuse, the bounce and the blast. The ball as the
+ * physics engine moves it (its size, weight, grip, spin and drag), what it carries off of her
+ * going, and when it goes off (`detonation`, not a number) are its file's alone.
+ */
+export const GRENADE_SETTINGS = [
+  'cooldown',
+  'fuse',
+  'restitution',
+  'blastRadius',
+  'blastDamage',
+  'edgeDamage',
+  'blastPush',
+  'knockback',
+] as const satisfies readonly (keyof GrenadeTuning)[];
+
+export type GrenadeSettings = Pick<GrenadeTuning, (typeof GRENADE_SETTINGS)[number]>;
+
+/** Every grenade launcher's settings, by its weapon's id. */
+export type GrenadeSettingTunings = Record<string, GrenadeSettings>;
+
+/** The settings the editor changes, of `grenade`. */
+export function grenadeSettingsOf(grenade: GrenadeTuning): GrenadeSettings {
+  return Object.fromEntries(
+    GRENADE_SETTINGS.map((key) => [key, grenade[key]]),
+  ) as unknown as GrenadeSettings;
+}
+
 export const GRENADE = {
   /**
    * Under this height a grenade is lost (on a level of boxes nothing lets one through): taken

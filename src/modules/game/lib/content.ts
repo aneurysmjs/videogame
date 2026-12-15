@@ -3,9 +3,11 @@ import type { CharacterTuning, ClipMap } from '@/modules/game/lib/character';
 import type { DroneTuning } from '@/modules/game/lib/drones';
 import { ENEMY, type EnemyTuning, type EnemyType, type Roster } from '@/modules/game/lib/enemies';
 import { ANIMATION_PARTS, type EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
-import type { GrenadeTuning } from '@/modules/game/lib/grenades';
+import { type GrenadeTuning, grenadeSettingsOf } from '@/modules/game/lib/grenades';
 import { type Box, COVER, type Level } from '@/modules/game/lib/level';
+import type { MagazineTuning } from '@/modules/game/lib/magazine';
 import type { PropFit } from '@/modules/game/lib/propFit';
+import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import type { LauncherTuning } from '@/modules/game/lib/rockets';
 import type { ShotStyle } from '@/modules/game/lib/shooting';
 import { HUM, hum, type LoopSounds, type NamedSounds } from '@/modules/game/lib/sound';
@@ -144,6 +146,17 @@ export interface WeaponDefinition {
    * `speed`, and its `damage` is what a square hit adds to the blast.
    */
   tuning: WeaponTuning;
+  /**
+   * Its magazine (the defaults of `Tuning.magazines[id]`): it fires `rounds` and then reloads, for
+   * `reload` seconds, the whole magazine at once (`lib/magazine.ts`). In her hands only: an enemy
+   * never reloads. None: it fires without one.
+   */
+  magazine?: MagazineTuning;
+  /**
+   * How it kicks as she fires it (the defaults of `Tuning.recoils[id]`): drawn only, never her
+   * aim (`lib/recoil.ts`). None: it does not.
+   */
+  recoil?: RecoilTuning;
   /**
    * What makes it a launcher: it fires rockets, not shots, every `cooldown` at most, and they
    * burst (the defaults of `Tuning.launchers[id]`). Its `shot` is then its rocket: `width` and
@@ -366,13 +379,26 @@ export function defaultTuning({ enemies, player, drones, weapons }: Content): Tu
     launchers: Object.fromEntries(
       weapons.flatMap(({ id, launcher }) => (launcher ? [[id, launcher]] : [])),
     ),
+    magazines: Object.fromEntries(
+      weapons.flatMap(({ id, magazine }) => (magazine ? [[id, magazine]] : [])),
+    ),
+    recoils: Object.fromEntries(
+      weapons.flatMap(({ id, recoil }) => (recoil ? [[id, recoil]] : [])),
+    ),
+    grenades: Object.fromEntries(
+      weapons.flatMap(({ id, grenade }) => (grenade ? [[id, grenadeSettingsOf(grenade)]] : [])),
+    ),
   };
 }
 
 /** Who carries the weapon `id` in `content`: the player and the types of enemy, in order. */
 export function carriersOf(content: Pick<Content, 'player' | 'enemies'>, id: string): string[] {
   return [
-    ...(content.player.weapon === id || content.player.launcher === id ? ['player'] : []),
+    ...([content.player.weapon, content.player.launcher, content.player.grenadeLauncher].includes(
+      id,
+    )
+      ? ['player']
+      : []),
     ...content.enemies.filter(({ weapon }) => weapon === id).map((each) => each.id),
   ];
 }
@@ -473,11 +499,17 @@ export function contentProblems(content: Content, library: readonly string[]): s
     }
   }
 
-  // An enemy fires what its weapon fires: shots or rockets. Grenades are the player's alone.
+  // An enemy fires what its weapon fires: shots or rockets. Grenades are the player's alone, and
+  // so is reloading: an enemy's weapon with a magazine would fire on without one.
   for (const { id, weapon } of enemies) {
     if (weapons.some((each) => each.id === weapon && each.grenade)) {
       problems.push(
         `${id} carries "${weapon}", a grenade launcher: only the player fires grenades.`,
+      );
+    }
+    if (weapons.some((each) => each.id === weapon && each.magazine)) {
+      problems.push(
+        `${id} carries "${weapon}", which has a magazine: only the player reloads, so it would fire on without one.`,
       );
     }
   }

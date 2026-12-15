@@ -1,11 +1,14 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
+import type { Tuning } from '@/modules/game/lib/tuning';
 import {
   CONTENT_DIR,
   contentPath,
   contentWrite,
   contentWrites,
 } from '@/modules/studio/infra/contentWrite';
+import { tunedContent } from '@/modules/studio/lib/contentDiff';
 
 /** Every shipped content file, its address and its text as it is on disk. */
 const FILES = [
@@ -74,6 +77,35 @@ describe('contentWrite', () => {
     expect(
       contentWrite({ address: CAMERA.address, body: far, current: CAMERA.text }),
     ).toMatchObject({ ok: false, error: expect.stringContaining('distance') });
+  });
+
+  it('writes the grenade launcher’s magazine, recoil and grenades as the editor tuned them: a line each', () => {
+    const [{ address, text }] = FILES.filter(({ path }) => path.endsWith('grenade-launcher.json'));
+    const id = address.name!;
+    const tuning: Tuning = {
+      ...DEFAULT_TUNING,
+      magazines: {
+        ...DEFAULT_TUNING.magazines,
+        [id]: { ...DEFAULT_TUNING.magazines[id], rounds: 9 },
+      },
+      recoils: { ...DEFAULT_TUNING.recoils, [id]: { ...DEFAULT_TUNING.recoils[id], view: 2.5 } },
+      grenades: { ...DEFAULT_TUNING.grenades, [id]: { ...DEFAULT_TUNING.grenades[id], fuse: 2.5 } },
+    };
+    const body = tunedContent(CONTENT, tuning).weapons.find((weapon) => weapon.id === id);
+    const written = contentWrite({ address, body, current: text });
+
+    if (!written.ok) {
+      throw new Error(written.error);
+    }
+    const before = text.split('\n');
+
+    expect(written.path).toBe(`${CONTENT_DIR}/weapons/grenade-launcher.json`);
+    // In the file's order: its magazine, its recoil, then its grenades.
+    expect(written.text.split('\n').filter((line, at) => line !== before[at])).toEqual([
+      '    "rounds": 9,',
+      '    "view": 2.5,',
+      '    "fuse": 2.5,',
+    ]);
   });
 
   it('keeps the file’s order whatever order the keys were sent in', () => {

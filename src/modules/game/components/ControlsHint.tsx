@@ -76,6 +76,7 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
       >
         {t('game.controls.switch')}
       </Row>
+      <Row keys={<Key>R</Key>}>{t('game.controls.reload')}</Row>
       <Row
         keys={
           <>

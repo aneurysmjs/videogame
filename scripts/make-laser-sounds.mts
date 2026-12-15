@@ -1,5 +1,6 @@
-// Makes the laser's sounds (src/modules/game/assets/sounds/laser-*.wav), and the clank of the
-// pieces it cuts landing (piece-clank.wav), out of nothing but arithmetic: sine waves and seeded
+// Makes the laser's sounds (src/modules/game/assets/sounds/laser-*.wav), the clank of the
+// pieces it cuts landing (piece-clank.wav), and a weapon's reload and dry click (weapon-*.wav,
+// stand-ins until there are recordings), out of nothing but arithmetic: sine waves and seeded
 // noise. No recording and no sample of anyone else's work goes into them, so there is nothing to
 // license. Run it again after changing a number:
 //
@@ -13,7 +14,9 @@
 // game plays the hum faster as the beam swings (`hum` in src/modules/game/lib/sound.ts). Where
 // the beam lands it sizzles, a second loop (`sizzle` there): hiss with pops through it, like
 // metal spitting. A piece landing clanks: a knock, then a few tones of a plate ringing that are
-// no multiples of one another, which is what makes metal sound like metal.
+// no multiples of one another, which is what makes metal sound like metal. A weapon's mechanism
+// is the same metal, small: clicks of filtered noise, a short slide, and a few high tones ringing
+// for a moment.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -411,6 +414,85 @@ function clank(): Float64Array {
   return samples;
 }
 
+/** A click of metal at `at` seconds, `level` loud: a snap of noise, ringing a moment at `tones` Hz. */
+interface Click {
+  at: number;
+  level: number;
+  tones: number[];
+}
+
+/** Clicks of a mechanism, one after another, each a snap of high noise and a brief ring. */
+function clicks(seconds: number, made: Click[], seed: number): Float64Array {
+  const samples = new Float64Array(Math.round(seconds * RATE));
+  const random = seeded(seed);
+
+  for (const { at, level, tones } of made) {
+    const snap = createFilter('highpass', 0.8);
+    const start = Math.round(at * RATE);
+    for (let i = start; i < samples.length; i++) {
+      const t = (i - start) / RATE;
+      let ring = 0;
+      for (const [index, frequency] of tones.entries()) {
+        ring += Math.sin(TAU * frequency * t) * Math.exp(-t / (0.03 / (index + 1)));
+      }
+      samples[i] +=
+        level * (snap(random() * 2 - 1, 2500) * Math.exp(-t / 0.002) * 1.6 + ring * 0.35);
+    }
+  }
+
+  return samples.map((value, i) => value * fadeOut(i / RATE, seconds - 0.05, seconds));
+}
+
+/**
+ * A reload beginning: a catch let go, the breech swinging open with a short slide of metal, and
+ * the empty cases knocking out.
+ */
+function reloadOpen(): Float64Array {
+  const seconds = 0.5;
+  const samples = clicks(
+    seconds,
+    [
+      { at: 0, level: 1, tones: [2210, 3470] },
+      { at: 0.2, level: 0.55, tones: [1630, 2890] },
+      { at: 0.27, level: 0.45, tones: [1770] },
+    ],
+    11,
+  );
+  const slide = createFilter('bandpass', 4);
+  const random = seeded(12);
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / RATE;
+    const on = t > 0.03 && t < 0.18 ? Math.sin((Math.PI * (t - 0.03)) / 0.15) : 0;
+    samples[i] += slide(random() * 2 - 1, 1800 + 9000 * t) * on * 0.9;
+  }
+
+  return samples;
+}
+
+/** A reload done: the breech swung shut and latched, a heavy clack and a click on it. */
+function reloadShut(): Float64Array {
+  const seconds = 0.35;
+  const samples = clicks(
+    seconds,
+    [
+      { at: 0, level: 1, tones: [1450, 2380, 3920] },
+      { at: 0.07, level: 0.8, tones: [2610, 4150] },
+    ],
+    13,
+  );
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / RATE;
+    samples[i] += Math.sin(TAU * 110 * t) * Math.exp(-t / 0.04) * 0.5;
+  }
+
+  return samples;
+}
+
+/** The trigger on an empty weapon: one small, dry click and nothing after it. */
+function dryFire(): Float64Array {
+  return clicks(0.15, [{ at: 0, level: 1, tones: [3150, 5200] }], 14);
+}
+
 /** Bring the loudest moment to `PEAK_DB`. */
 function levelled(samples: Float64Array): Float64Array {
   let peak = 0;
@@ -455,6 +537,9 @@ const SOUNDS: [string, () => Float64Array][] = [
   ['laser-cut', cut],
   ['laser-sizzle', sizzle],
   ['piece-clank', clank],
+  ['weapon-reload', reloadOpen],
+  ['weapon-reloaded', reloadShut],
+  ['weapon-dry-fire', dryFire],
 ];
 
 for (const [name, make] of SOUNDS) {

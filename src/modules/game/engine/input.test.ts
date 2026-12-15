@@ -40,6 +40,14 @@ describe('createKeyboardInput', () => {
     expect(input.readLaserKey()).toBe(false);
   });
 
+  it('reads a press of the reload key once', () => {
+    expect(press('KeyR').defaultPrevented).toBe(true);
+    press('KeyR', { repeat: true });
+
+    expect(input.readReloadKey()).toBe(true);
+    expect(input.readReloadKey()).toBe(false);
+  });
+
   it('releases keys on keyup', () => {
     press('KeyW');
     target.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', bubbles: true }));

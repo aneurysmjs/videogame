@@ -81,16 +81,24 @@ import {
   type GamePorts,
   gameSetup,
   type GameState,
+  herMagazines,
   inHand,
+  reloadingInHand,
   respawnEnemies,
   retuneGame,
   retuneSetup,
   ROCKET_CUTTABLE,
   stepGame,
 } from '@/modules/game/lib/game';
-import { INITIAL_WEAPON_HUD, type WeaponHud, weaponHud } from '@/modules/game/lib/hud';
+import {
+  INITIAL_WEAPON_HUD,
+  sameWeaponHud,
+  type WeaponHud,
+  weaponHud,
+} from '@/modules/game/lib/hud';
 import { facesCut } from '@/modules/game/lib/laser';
 import { orbitOffset } from '@/modules/game/lib/orbit';
+import { type RecoilTuning, viewKickOf } from '@/modules/game/lib/recoil';
 import { NO_TALLY, type PlayedGame, tallyAfter } from '@/modules/game/lib/run';
 import { jolt, type Shake, settle, shakeTurn, STILL } from '@/modules/game/lib/shake';
 import {
@@ -339,6 +347,9 @@ export function createGame(
   const seen = new THREE.PerspectiveCamera();
   /** How shaken the view is, on real time. */
   let shake: Shake = STILL;
+  /** How her last shot kicks the view (`null`: it does not), and real seconds since it. */
+  let viewKick: RecoilTuning | null = null;
+  let sinceKick = 0;
 
   const input = createKeyboardInput(container);
   const mouse = createMouseLook(container, {
@@ -578,6 +589,7 @@ export function createGame(
         aim: now.aim,
         // Two drones under her feet: she stands on them while they push her up.
         lifted: now.drones.some((drone) => drone.lifting),
+        reloading: reloadingInHand(setup, now),
       });
       placeCamera(real, cut);
       // Down, the model's death clip shows it; without one, the body squashes and fades.
@@ -713,9 +725,14 @@ export function createGame(
 
   /** Report her weapons when what the HUD shows of them changes. */
   function reportWeapon() {
-    const now = weaponHud({ armed: state.armed, reload: state.reload, cooldown });
+    const now = weaponHud({
+      armed: state.armed,
+      reload: state.reload,
+      cooldown,
+      magazines: herMagazines(setup, state),
+    });
 
-    if (now.armed !== weaponShown.armed || now.ready !== weaponShown.ready) {
+    if (!sameWeaponHud(now, weaponShown)) {
       weaponShown = now;
       events.onWeapon?.(now);
     }
@@ -735,7 +752,11 @@ export function createGame(
           sound.loop(event.name, event.tone);
           break;
         case 'playerFired':
-          characterView.fire();
+          characterView.fire(event.recoil);
+          if (event.recoil) {
+            viewKick = event.recoil;
+            sinceKick = 0;
+          }
           break;
         case 'enemyFired':
           enemyView.fire(event.id);
@@ -832,6 +853,7 @@ export function createGame(
           laser: { toggled: input.readLaserKey(), held: mouse.laserHeld() },
           aim: aimRay(),
           pick: input.readWeaponKey(),
+          reload: input.readReloadKey(),
         },
         dt: STEP,
         setup,
@@ -864,11 +886,13 @@ export function createGame(
       view.sync(frame);
     }
     respawned = false;
-    // The frame is drawn from the camera turned by the shake; the camera itself stays still.
+    // The frame is drawn from the camera turned by the shake and her last shot's kick; the camera
+    // itself stays still, so neither moves her aim.
     shake = settle(shake, real);
+    sinceKick += real;
     const turn = shakeTurn(shake, lens.shake);
     seen.copy(camera, false);
-    seen.rotateX(turn.pitch);
+    seen.rotateX(turn.pitch + (viewKick ? viewKickOf(viewKick, sinceKick) : 0));
     seen.rotateY(turn.yaw);
     seen.rotateZ(turn.roll);
     seen.updateMatrixWorld();

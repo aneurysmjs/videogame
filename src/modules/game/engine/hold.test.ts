@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { type Armament, closeHands, createArmament, findArms } from '@/modules/game/engine/hold';
 import { type PropShape, propShape } from '@/modules/game/engine/props';
 import { shippedTestWeapon } from '@/modules/game/infra/testModel';
-import { TEST_WIELDERS } from '@/modules/game/lib/fixtures';
+import { TEST_RECOIL, TEST_WIELDERS } from '@/modules/game/lib/fixtures';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { holdWeapon, muzzleOf, type Stance } from '@/modules/game/lib/weapon';
 
@@ -152,18 +152,31 @@ interface SettleParams {
   stance?: Stance;
   target?: Vec3 | null;
   alive?: boolean;
+  /** How far it has reloaded (`reloadShare`): not reloading, unless given. */
+  reloading?: number | null;
+  /** How long each frame is. */
+  frameTime?: number;
+  /** How many frames. */
+  frames?: number;
 }
 
 /** Long enough for a weapon to come all the way up, or down: the clip plays, then the hold. */
 function settle(
   { armament, rest }: SettleHolder,
-  { stance = 'aimed', target = null, alive = true }: SettleParams,
+  {
+    stance = 'aimed',
+    target = null,
+    alive = true,
+    reloading = null,
+    frameTime = 0.1,
+    frames = 80,
+  }: SettleParams,
 ) {
-  for (let frame = 0; frame < 80; frame++) {
+  for (let frame = 0; frame < frames; frame++) {
     for (const [part, turn] of rest) {
       part.quaternion.copy(turn);
     }
-    armament.sync({ stance, target, alive, frameTime: 0.1 });
+    armament.sync({ stance, target, alive, frameTime, reloading });
   }
 }
 
@@ -391,6 +404,75 @@ describe('createArmament', () => {
 
     settle(holder, { target });
     expect(vector(holder.armament.muzzle()).distanceTo(aimed)).toBeLessThan(0.002);
+  });
+
+  it('kicks the drawn weapon back and its muzzle up on a shot, then settles where the rules have it', () => {
+    const target = { x: 0, y: 1.3, z: 10 };
+
+    for (const holder of [armed('player', { swings: true }), armed('brute', { model: false })]) {
+      settle(holder, { target });
+      const wanted = wantedMuzzle(holder, { target });
+      const weapon = holder.armament.meshes[0].parent!;
+      const heldAt = placeOf(weapon);
+
+      holder.armament.fire(TEST_RECOIL);
+      settle(holder, { target, frameTime: 1 / 240, frames: 1 });
+      const kicked = vector(holder.armament.muzzle());
+
+      // Up: some of the weapon's length times the climb's sine; and back, toward her.
+      expect(kicked.y - wanted.y).toBeGreaterThan(0.02);
+      expect(placeOf(weapon).z).toBeLessThan(heldAt.z - TEST_RECOIL.kick / 2);
+
+      // Settled, it is where the rules fire from, to the millimetre.
+      settle(holder, { target, frameTime: TEST_RECOIL.settle / 4, frames: 4 });
+      expect(vector(holder.armament.muzzle()).distanceTo(wanted)).toBeLessThan(0.002);
+      holder.armament.dispose();
+    }
+  });
+
+  it('kicks nothing on a shot of a weapon without a recoil', () => {
+    const holder = armed('player', { swings: true });
+    const target = { x: 0, y: 1.3, z: 10 };
+    settle(holder, { target });
+
+    holder.armament.fire();
+    settle(holder, { target, frameTime: 1 / 240, frames: 1 });
+
+    expect(
+      vector(holder.armament.muzzle()).distanceTo(wantedMuzzle(holder, { target })),
+    ).toBeLessThan(0.002);
+  });
+
+  it('lets the weapon down to reload it, the left hand back at the breech, and brings it up after', () => {
+    const holder = armed('player', { swings: true });
+    const target = { x: 0, y: 1.3, z: 10 };
+    settle(holder, { stance: 'ready', target });
+    const ready = vector(holder.armament.muzzle());
+
+    // Half way: the weapon all the way down, the hand at the breech.
+    settle(holder, { stance: 'ready', target, reloading: 0.5 });
+    const reloading = vector(holder.armament.muzzle());
+    const { grip, support } = holder.armament.points();
+    const breech = vector(grip).lerp(vector(support), 0.3);
+    const left = placeOf(bone(holder.body!, 'mixamorigLeftHand'));
+
+    expect(reloading.y).toBeLessThan(ready.y - 0.2);
+    expect(left.distanceTo(breech)).toBeLessThan(left.distanceTo(vector(support)));
+    expect(left.distanceTo(breech)).toBeLessThan(HAND * 0.6);
+
+    // Done, it is where it was.
+    settle(holder, { stance: 'ready', target });
+    expect(vector(holder.armament.muzzle()).distanceTo(ready)).toBeLessThan(0.002);
+  });
+
+  it('never draws a reload while the weapon is aimed: the aim wins', () => {
+    const holder = armed('player', { swings: true });
+    const target = { x: 0, y: 1.3, z: 10 };
+    settle(holder, { target, reloading: 0.5 });
+
+    expect(
+      vector(holder.armament.muzzle()).distanceTo(wantedMuzzle(holder, { target })),
+    ).toBeLessThan(0.002);
   });
 
   it('lets the arms go when its holder is down, the weapon still in its hand', () => {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { defaultTuning } from '@/modules/game/lib/content';
-import { TEST_CANNON, TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
+import {
+  TEST_CANNON,
+  TEST_CONTENT,
+  TEST_GRENADE_LAUNCHER,
+  TEST_LEVEL_DEFINITION,
+} from '@/modules/game/lib/fixtures';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { contentChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
 
@@ -58,6 +63,31 @@ describe('contentChanges', () => {
         kind: 'weapons',
         id: TEST_CANNON.id,
         definition: { ...TEST_CANNON, tuning: { ...TEST_CANNON.tuning, speed: 30 } },
+      },
+    ]);
+  });
+
+  it('gives the grenade launcher with its magazine, its recoil and its grenades as tuned, in its own file', () => {
+    const id = TEST_GRENADE_LAUNCHER.id;
+    const tuning: Tuning = {
+      ...TUNING,
+      magazines: { ...TUNING.magazines, [id]: { ...TUNING.magazines[id], rounds: 8 } },
+      recoils: { ...TUNING.recoils, [id]: { ...TUNING.recoils[id], view: 3 } },
+      grenades: { ...TUNING.grenades, [id]: { ...TUNING.grenades[id], fuse: 2, blastRadius: 5 } },
+    };
+    const changes = contentChanges(TEST_CONTENT, tunedContent(TEST_CONTENT, tuning));
+
+    expect(changes).toEqual([
+      {
+        kind: 'weapons',
+        id,
+        definition: {
+          ...TEST_GRENADE_LAUNCHER,
+          magazine: { ...TEST_GRENADE_LAUNCHER.magazine, rounds: 8 },
+          recoil: { ...TEST_GRENADE_LAUNCHER.recoil, view: 3 },
+          // What the editor has no row for (how it goes off, the ball) stays the file's.
+          grenade: { ...TEST_GRENADE_LAUNCHER.grenade, fuse: 2, blastRadius: 5 },
+        },
       },
     ]);
   });

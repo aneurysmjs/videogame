@@ -10,8 +10,10 @@ import {
 } from '@/modules/game/lib/content';
 import type { EnemyKind, EnemyTuning, Roster } from '@/modules/game/lib/enemies';
 import type { AnimationSound, EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
-import type { GrenadeTuning } from '@/modules/game/lib/grenades';
+import { type GrenadeTuning, grenadeSettingsOf } from '@/modules/game/lib/grenades';
 import { at, block, cover, type Level, pillar } from '@/modules/game/lib/level';
+import type { MagazineTuning } from '@/modules/game/lib/magazine';
+import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import type { LauncherTuning } from '@/modules/game/lib/rockets';
 import type { NamedSounds } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
@@ -124,6 +126,20 @@ export const TEST_GRENADES: GrenadeTuning = Object.freeze({
   knockback: 12,
 });
 
+/**
+ * The grenade launcher's magazine: three grenades, so a test empties it in three lobs (1.6 s at
+ * its cooldown), then a second and a half to fill it again.
+ */
+export const TEST_MAGAZINE: MagazineTuning = Object.freeze({ rounds: 3, reload: 1.5 });
+
+/** How the grenade launcher kicks: 8 cm back, 8° up, the view 1.5°, all back in a quarter second. */
+export const TEST_RECOIL: RecoilTuning = Object.freeze({
+  kick: 0.08,
+  climb: 8,
+  view: 1.5,
+  settle: 0.25,
+});
+
 const SILENT: AnimationSound = { file: '', volume: 0.6 };
 
 const NO_ANIMATION_SOUNDS: EnemyTypeSounds['animations'] = {
@@ -163,6 +179,9 @@ export const TEST_TUNING: Tuning = {
     'grenade-launcher': GRENADE_SHOTS,
   },
   launchers: { 'rocket-launcher': TEST_ROCKETS },
+  magazines: { 'grenade-launcher': TEST_MAGAZINE },
+  recoils: { 'grenade-launcher': TEST_RECOIL },
+  grenades: { 'grenade-launcher': grenadeSettingsOf(TEST_GRENADES) },
   enemySounds: {
     enemyType1: { animations: NO_ANIMATION_SOUNDS, behaviours: [] },
     enemyType2: {
@@ -266,6 +285,8 @@ export const TEST_GRENADE_LAUNCHER: WeaponDefinition = {
   shot: { color: '#ffd23f', impactColor: '#ff6a1f', width: 0.24, length: 0.24, impactSize: 0.5 },
   cutFace: { color: '#2f3524', glow: '#ff8a2a' },
   tuning: GRENADE_SHOTS,
+  magazine: TEST_MAGAZINE,
+  recoil: TEST_RECOIL,
   grenade: TEST_GRENADES,
 };
 
@@ -323,6 +344,9 @@ export const TEST_SOUNDS: NamedSounds = {
   clank: { file: 'piece-clank.wav', volume: 0.5, variation: 0.15 },
   grenadeLaunch: { file: 'grenade-launch.wav', volume: 0.4, variation: 0.06 },
   grenadeBounce: { file: 'grenade-bounce.wav', volume: 0.5, variation: 0.2 },
+  reload: { file: 'reload.wav', volume: 0.5, variation: 0.04 },
+  reloaded: { file: 'reloaded.wav', volume: 0.5, variation: 0.04 },
+  dryFire: { file: 'dry-fire.wav', volume: 0.4, variation: 0.08 },
 };
 
 /** What a test says of a type of enemy: who it is, and anything that differs from the soldier. */

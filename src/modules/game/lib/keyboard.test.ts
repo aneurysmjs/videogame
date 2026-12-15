@@ -8,6 +8,7 @@ import {
   keyUp,
   readIntent,
   readLaserKey,
+  readReloadKey,
   readWeaponKey,
 } from '@/modules/game/lib/keyboard';
 
@@ -152,6 +153,39 @@ describe('readWeaponKey', () => {
     expect(readIntent(read.state).intent.forward).toBe(1);
     expect(readLaserKey(read.state).toggled).toBe(true);
     expect(readWeaponKey(down('KeyW')).state).toEqual(down('KeyW'));
+  });
+});
+
+describe('readReloadKey', () => {
+  it('reports a press of R once, then consumes it', () => {
+    const first = readReloadKey(down('KeyR'));
+
+    expect(first.reload).toBe(true);
+    expect(readReloadKey(first.state).reload).toBe(false);
+  });
+
+  it('does not count a held key as more presses, nor two presses as two reloads', () => {
+    const held = readReloadKey(down('KeyR')).state;
+    const twice = keyDown(keyUp(down('KeyR'), 'KeyR'), press('KeyR'));
+
+    expect(readReloadKey(keyDown(held, press('KeyR', { repeat: true }))).reload).toBe(false);
+    expect(readReloadKey(twice).reload).toBe(true);
+  });
+
+  it('is not pressed with a modifier held (Cmd+R reloads the page, not the weapon)', () => {
+    expect(isGameKey(press('KeyR'))).toBe(true);
+    expect(isGameKey(press('KeyR', { metaKey: true }))).toBe(false);
+    expect(readReloadKey(keyDown(INITIAL_KEYBOARD, press('KeyR', { ctrlKey: true }))).reload).toBe(
+      false,
+    );
+  });
+
+  it('leaves the rest of the keyboard as it was', () => {
+    const read = readReloadKey(down('KeyW', 'KeyF', 'KeyR'));
+
+    expect(readIntent(read.state).intent.forward).toBe(1);
+    expect(readLaserKey(read.state).toggled).toBe(true);
+    expect(readReloadKey(down('KeyW')).state).toEqual(down('KeyW'));
   });
 });
 

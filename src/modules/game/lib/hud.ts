@@ -1,5 +1,6 @@
 import { type Content, weaponOf } from '@/modules/game/lib/content';
-import type { WeaponKey } from '@/modules/game/lib/game';
+import type { HerMagazines, WeaponKey } from '@/modules/game/lib/game';
+import { type MagazineReport, reloadShare } from '@/modules/game/lib/magazine';
 import { VITALS } from '@/modules/game/lib/vitals';
 
 /** What the HUD shows of the player, folded from the game's `onPlayerHealth` reports. */
@@ -20,15 +21,30 @@ export function reportHealth(state: HudState, health: number): HudState {
   return { health, hits: health < state.health ? state.hits + 1 : state.hits };
 }
 
+/** What the HUD shows of a weapon's magazine. */
+export interface MagazineHud {
+  /** Rounds left in it. */
+  rounds: number;
+  /** Rounds it holds, full. */
+  of: number;
+  /**
+   * How far it has reloaded, 0 to 1 in steps of `READY_STEPS` (rounded down, so it reads full
+   * only once it is); `null` while it is not reloading.
+   */
+  loading: number | null;
+}
+
 /** What the HUD shows of her weapons, folded from the game's `onWeapon` reports. */
 export interface WeaponHud {
   /** The key of the weapon in her hand. */
   armed: WeaponKey;
   /** How far her launcher has reloaded: 0 just fired, 1 ready, in steps of `READY_STEPS`. */
   ready: number;
+  /** The magazines of her weapons that have one, by the key each is on. */
+  magazines: Partial<Record<WeaponKey, MagazineHud>>;
 }
 
-export const INITIAL_WEAPON_HUD: WeaponHud = { armed: 1, ready: 1 };
+export const INITIAL_WEAPON_HUD: WeaponHud = { armed: 1, ready: 1, magazines: {} };
 
 /** Into how many steps the reload is shown: a report each, not one a frame. */
 export const READY_STEPS = 20;
@@ -39,19 +55,59 @@ export interface WeaponHudParams {
   reload: number;
   /** The seconds it had to wait from its last rocket (`ReloadingEvent`); 0 before the first. */
   cooldown: number;
+  /** Her magazines, by key (`herMagazines`): none, unless given. */
+  magazines?: HerMagazines;
+}
+
+/** `share` rounded down to a step of `READY_STEPS`, between 0 and 1. */
+function stepped(share: number): number {
+  return Math.min(1, Math.max(0, Math.floor(share * READY_STEPS) / READY_STEPS));
+}
+
+/** What the HUD shows of a magazine now: its rounds, and its reload in steps. */
+export function magazineHud({ magazine, tuning }: MagazineReport): MagazineHud {
+  const share = reloadShare(magazine, tuning);
+
+  return {
+    rounds: magazine.rounds,
+    of: tuning.rounds,
+    loading: share === null ? null : stepped(share),
+  };
 }
 
 /**
- * What the HUD shows of her weapons now. The reload is rounded down to a step, so it reads
- * ready only once it is, and a report is due only when a step is passed.
+ * What the HUD shows of her weapons now. The reloads are rounded down to a step, so each reads
+ * ready only once it is, and a report is due only when a step is passed or a round spent.
  */
-export function weaponHud({ armed, reload, cooldown }: WeaponHudParams): WeaponHud {
-  const share = cooldown > 0 ? 1 - reload / cooldown : 1;
-
+export function weaponHud({ armed, reload, cooldown, magazines = {} }: WeaponHudParams): WeaponHud {
   return {
     armed,
-    ready: Math.min(1, Math.max(0, Math.floor(share * READY_STEPS) / READY_STEPS)),
+    ready: stepped(cooldown > 0 ? 1 - reload / cooldown : 1),
+    magazines: Object.fromEntries(
+      Object.entries(magazines).map(([key, report]) => [key, magazineHud(report)]),
+    ),
   };
+}
+
+/** Whether two magazines show the same. */
+function sameMagazine(a: MagazineHud | undefined, b: MagazineHud | undefined): boolean {
+  return a?.rounds === b?.rounds && a?.of === b?.of && a?.loading === b?.loading;
+}
+
+/** Whether `a` and `b` show the same: when they do, no report is due. */
+export function sameWeaponHud(a: WeaponHud, b: WeaponHud): boolean {
+  const keys = new Set([...Object.keys(a.magazines), ...Object.keys(b.magazines)]);
+
+  return (
+    a.armed === b.armed &&
+    a.ready === b.ready &&
+    [...keys].every((key) =>
+      sameMagazine(
+        a.magazines[key as unknown as WeaponKey],
+        b.magazines[key as unknown as WeaponKey],
+      ),
+    )
+  );
 }
 
 /** A weapon on one of her keys, as the HUD names it. */
@@ -65,7 +121,8 @@ export interface WeaponSlot {
 
 /**
  * Her weapons on their keys: her gun on 1, her launcher on 2 and her grenade launcher on 3 when
- * she carries them. The reload shown is her launcher's: a grenade launcher's is not reported yet.
+ * she carries them. The reload shown with `reloads` is a launcher's cooldown; a magazine's rounds
+ * and reload come in the reports (`WeaponHud.magazines`), as the tuning has them.
  */
 export function weaponSlots({
   player,

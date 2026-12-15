@@ -53,13 +53,14 @@ is the usual recipe for the hum of an energy blade. No sample of anyone else's s
 from a film or anywhere else, so there is no license to keep to: they are this project's own.
 
 To change one, change the numbers in the script and run it again from the root of the project
-(`node scripts/make-laser-sounds.mts`). It writes the same six files, in the same format and at
-the same peak level as the recordings, and the same numbers always give the same bytes. The hum
-is a loop: every frequency in it fits a whole number of times into its two seconds, so keep its
-pitches at multiples of 0.5 Hz or the loop will click where it closes. The sizzle is a loop of
-noise and pops: it is laid down twice and the second lap kept, so it closes whatever its numbers
-(its slow swells fit its 1.6 seconds a whole number of times: keep them so). The clank is a plate
-ringing: a few tones that are no multiples of one another, over a knock and a thud.
+(`node scripts/make-laser-sounds.mts`). It writes the same nine files (these six, and a weapon's
+reload's three, below), in the same format and at the same peak level as the recordings, and the
+same numbers always give the same bytes. The hum is a loop: every frequency in it fits a whole
+number of times into its two seconds, so keep its pitches at multiples of 0.5 Hz or the loop
+will click where it closes. The sizzle is a loop of noise and pops: it is laid down twice and the
+second lap kept, so it closes whatever its numbers (its slow swells fit its 1.6 seconds a whole
+number of times: keep them so). The clank is a plate ringing: a few tones that are no multiples
+of one another, over a knock and a thud.
 
 ## The rocket launcher's sounds
 
@@ -90,6 +91,20 @@ A recording added by the project's owner, as it came: mono MP3 at 44.1 kHz, 0.34
 -1.6 dB, its sound starting about 21 ms in. Where it came from and under what license: to be
 filled in. A grenade's blast is the rocket's (`rocket-launcher-explosion.mp3`), and its bounce the
 pieces' clank (`piece-clank.wav`), until it has recordings of its own.
+
+## A weapon's reload
+
+| File                  | Plays when                                                         |
+| --------------------- | ------------------------------------------------------------------ |
+| `weapon-reload.wav`   | a magazine starts to reload (`reload`): the breech swinging open   |
+| `weapon-reloaded.wav` | it is full again (`reloaded`): the breech shut, ready to fire      |
+| `weapon-dry-fire.wav` | the trigger is pressed on an empty magazine (`dryFire`): one click |
+
+Stand-ins until there are recordings, made like the laser's by `scripts/make-laser-sounds.mts`
+(clicks of filtered noise, a short slide and a few high tones ringing for a moment), so this
+project's own. Two sounds for a reload, not one, so they keep time with however long it is tuned
+to take. Only the grenade launcher has a magazine for now. To give them recordings, give their
+names other files in `content/sounds.json`.
 
 ## Changing a sound
 

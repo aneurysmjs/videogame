@@ -254,6 +254,56 @@ describe('holds and weapons', () => {
     expect(() => readContent(grenade({ wobble: 1 }))).toThrow(/wobble/);
   });
 
+  /** The shipped files with the grenade launcher's `part` changed. */
+  const lobberWith = (
+    part: 'magazine' | 'recoil' | 'grenade',
+    changes: Record<string, unknown>,
+  ) => {
+    const lobber = CONTENT.weapons.find(({ grenade }) => grenade)!;
+
+    return files({
+      weapons: {
+        ...files().weapons,
+        [`weapons/${lobber.id}.json`]: { ...lobber, [part]: { ...lobber[part], ...changes } },
+      },
+    });
+  };
+
+  it.each([
+    ...TUNING_FIELDS.magazines.map((row) => ['magazine', row] as const),
+    ...TUNING_FIELDS.recoils.map((row) => ['recoil', row] as const),
+    ...TUNING_FIELDS.grenades.map((row) => ['grenade', row] as const),
+  ])('hold the grenade launcher’s %s, its %o, to its row', (part, { key, min, max, step }) => {
+    expect(() => readContent(lobberWith(part, { [key]: min }))).not.toThrow();
+    expect(() => readContent(lobberWith(part, { [key]: max }))).not.toThrow();
+    expect(() => readContent(lobberWith(part, { [key]: max + step }))).toThrow(new RegExp(key));
+  });
+
+  it('refuses a magazine or a recoil with a setting missing, or one it does not have', () => {
+    const lobber = CONTENT.weapons.find(({ grenade }) => grenade)!;
+    const { reload: _, ...noReload } = lobber.magazine!;
+    const path = `weapons/${lobber.id}.json`;
+
+    expect(() =>
+      readContent(
+        files({ weapons: { ...files().weapons, [path]: { ...lobber, magazine: noReload } } }),
+      ),
+    ).toThrow(/reload/);
+    expect(() => readContent(lobberWith('recoil', { wobble: 1 }))).toThrow(/wobble/);
+  });
+
+  it('takes a weapon with no magazine and no recoil: it fires on and does not kick', () => {
+    const lobber = CONTENT.weapons.find(({ grenade }) => grenade)!;
+    const { magazine: _, recoil: __, ...plain } = lobber;
+    const read = readContent(
+      files({ weapons: { ...files().weapons, [`weapons/${lobber.id}.json`]: plain } }),
+    );
+    const parsed = read.weapons.find(({ id }) => id === lobber.id)!;
+
+    expect(parsed.magazine).toBeUndefined();
+    expect(parsed.recoil).toBeUndefined();
+  });
+
   it('takes a weapon from a file named for its id, and refuses one named otherwise', () => {
     const [weapon] = CONTENT.weapons;
     const other = { ...weapon, id: 'other-gun' };

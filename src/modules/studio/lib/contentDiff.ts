@@ -18,8 +18,8 @@ import type { Tuning } from '@/modules/game/lib/tuning';
  */
 
 /**
- * `content` with `tuning` in it: each definition's own settings (an enemy's sounds, a launcher's
- * rockets).
+ * `content` with `tuning` in it: each definition's own settings (an enemy's sounds, a weapon's
+ * magazine and recoil, a launcher's rockets, a grenade launcher's grenades).
  */
 export function tunedContent(content: Content, tuning: Tuning): Content {
   return {
@@ -34,8 +34,16 @@ export function tunedContent(content: Content, tuning: Tuning): Content {
     weapons: content.weapons.map((definition) => ({
       ...definition,
       tuning: tuning.weapons[definition.id] ?? definition.tuning,
+      ...(definition.magazine
+        ? { magazine: tuning.magazines[definition.id] ?? definition.magazine }
+        : {}),
+      ...(definition.recoil ? { recoil: tuning.recoils[definition.id] ?? definition.recoil } : {}),
       ...(definition.launcher
         ? { launcher: tuning.launchers[definition.id] ?? definition.launcher }
+        : {}),
+      // The editor changes some of a grenade's settings: the rest stay as the file has them.
+      ...(definition.grenade
+        ? { grenade: { ...definition.grenade, ...tuning.grenades[definition.id] } }
         : {}),
     })),
   };

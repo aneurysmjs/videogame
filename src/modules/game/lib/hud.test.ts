@@ -1,12 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { TEST_CONTENT, TEST_GRENADE_LAUNCHER, TEST_LAUNCHER } from '@/modules/game/lib/fixtures';
+import {
+  TEST_CONTENT,
+  TEST_GRENADE_LAUNCHER,
+  TEST_LAUNCHER,
+  TEST_MAGAZINE,
+} from '@/modules/game/lib/fixtures';
 import {
   INITIAL_HUD,
+  INITIAL_WEAPON_HUD,
+  magazineHud,
   READY_STEPS,
   reportHealth,
+  sameWeaponHud,
   weaponHud,
   weaponSlots,
 } from '@/modules/game/lib/hud';
+import type { Magazine } from '@/modules/game/lib/magazine';
 
 describe('reportHealth', () => {
   it('counts a drop in health as a hit', () => {
@@ -29,8 +38,16 @@ describe('reportHealth', () => {
 
 describe('weaponHud', () => {
   it('reads ready before her launcher has fired, and once it has reloaded', () => {
-    expect(weaponHud({ armed: 1, reload: 0, cooldown: 0 })).toEqual({ armed: 1, ready: 1 });
-    expect(weaponHud({ armed: 2, reload: 0, cooldown: 3 })).toEqual({ armed: 2, ready: 1 });
+    expect(weaponHud({ armed: 1, reload: 0, cooldown: 0 })).toEqual({
+      armed: 1,
+      ready: 1,
+      magazines: {},
+    });
+    expect(weaponHud({ armed: 2, reload: 0, cooldown: 3 })).toEqual({
+      armed: 2,
+      ready: 1,
+      magazines: {},
+    });
   });
 
   it('shows the reload in steps, rounded down: never ready while there is any left', () => {
@@ -47,6 +64,69 @@ describe('weaponHud', () => {
     }
 
     expect(shown.size).toBeLessThanOrEqual(READY_STEPS + 1);
+  });
+});
+
+describe('magazineHud', () => {
+  const report = (magazine: Magazine) => magazineHud({ magazine, tuning: TEST_MAGAZINE });
+
+  it('shows the rounds left of those it holds, and no reload', () => {
+    expect(report({ rounds: 2, loading: null })).toEqual({
+      rounds: 2,
+      of: TEST_MAGAZINE.rounds,
+      loading: null,
+    });
+  });
+
+  it('shows how far it has reloaded in steps, rounded down', () => {
+    expect(report({ rounds: 0, loading: 0 }).loading).toBe(0);
+    expect(report({ rounds: 0, loading: TEST_MAGAZINE.reload / 2 }).loading).toBe(0.5);
+    expect(report({ rounds: 0, loading: TEST_MAGAZINE.reload * 0.99 }).loading).toBe(
+      1 - 1 / READY_STEPS,
+    );
+  });
+
+  it('gives as many reports as steps while it reloads, not one a frame', () => {
+    const shown = new Set<number | null>();
+    for (let loading = 0; loading < TEST_MAGAZINE.reload; loading += 1 / 60) {
+      shown.add(report({ rounds: 0, loading }).loading);
+    }
+
+    expect(shown.size).toBeLessThanOrEqual(READY_STEPS);
+  });
+});
+
+describe('weaponHud with magazines', () => {
+  it('reports each magazine by the key it is on', () => {
+    const hud = weaponHud({
+      armed: 3,
+      reload: 0,
+      cooldown: 0,
+      magazines: { 3: { magazine: { rounds: 1, loading: null }, tuning: TEST_MAGAZINE } },
+    });
+
+    expect(hud.magazines).toEqual({ 3: { rounds: 1, of: TEST_MAGAZINE.rounds, loading: null } });
+  });
+});
+
+describe('sameWeaponHud', () => {
+  const with3 = (rounds: number, loading: number | null = null) => ({
+    ...INITIAL_WEAPON_HUD,
+    armed: 3 as const,
+    magazines: { 3: { rounds, of: 3, loading } },
+  });
+
+  it('is the same for the same weapon, reload and magazines, as new objects', () => {
+    expect(sameWeaponHud(with3(2), with3(2))).toBe(true);
+    expect(sameWeaponHud(INITIAL_WEAPON_HUD, { ...INITIAL_WEAPON_HUD, magazines: {} })).toBe(true);
+  });
+
+  it('differs on a round spent, a reload step, a weapon taken up, or a magazine more', () => {
+    expect(sameWeaponHud(with3(2), with3(1))).toBe(false);
+    expect(sameWeaponHud(with3(0, 0.25), with3(0, 0.3))).toBe(false);
+    expect(sameWeaponHud(with3(2), { ...with3(2), armed: 1 })).toBe(false);
+    expect(sameWeaponHud(with3(2), { ...with3(2), ready: 0.5 })).toBe(false);
+    expect(sameWeaponHud(INITIAL_WEAPON_HUD, with3(3))).toBe(false);
   });
 });
 

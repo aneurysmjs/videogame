@@ -129,24 +129,24 @@ export const weaponTuningSchema = groupSchema(TUNING_FIELDS.weapons);
 /** What a launcher's rockets do: the editor's rows (`TUNING_FIELDS.launchers`). */
 export const launcherTuningSchema = groupSchema(TUNING_FIELDS.launchers);
 
-const launcherShape = groupShape(TUNING_FIELDS.launchers);
+/** A weapon's magazine: the editor's rows (`TUNING_FIELDS.magazines`). */
+export const magazineTuningSchema = groupSchema(TUNING_FIELDS.magazines);
+
+/** How a weapon kicks: the editor's rows (`TUNING_FIELDS.recoils`). */
+export const recoilTuningSchema = groupSchema(TUNING_FIELDS.recoils);
+
+/** What the editor changes of a grenade launcher's grenades: its rows (`TUNING_FIELDS.grenades`). */
+export const grenadeSettingsSchema = groupSchema(TUNING_FIELDS.grenades);
 
 /**
- * What a grenade launcher's grenades do: their blast held to the launchers' rows (it is a
- * rocket's blast), the rest to what makes sense for a ball the physics engine moves.
+ * What a grenade launcher's grenades do: what the editor changes held to its rows (the blast to
+ * the launchers'), the rest to what makes sense for a ball the physics engine moves.
  */
 export const grenadeSchema = z.strictObject({
-  blastRadius: launcherShape.blastRadius,
-  blastDamage: launcherShape.blastDamage,
-  edgeDamage: launcherShape.edgeDamage,
-  blastPush: launcherShape.blastPush,
-  knockback: launcherShape.knockback,
-  cooldown: z.number().min(0.1).max(10),
-  fuse: z.number().min(0.1).max(10),
+  ...groupShape(TUNING_FIELDS.grenades),
   detonation: z.enum(DETONATIONS as [Detonation, ...Detonation[]]),
   radius: z.number().min(0.02).max(0.5),
   mass: z.number().min(0.01).max(20),
-  restitution: z.number().min(0).max(1),
   friction: z.number().min(0).max(2),
   gravityScale: z.number().min(0).max(2),
   spinDamping: z.number().min(0).max(20),
@@ -257,6 +257,8 @@ export const weaponDefinitionSchema = z.strictObject({
   shot: shotSchema,
   cutFace: cutFaceSchema,
   tuning: weaponTuningSchema,
+  magazine: strictGroupSchema(TUNING_FIELDS.magazines).optional(),
+  recoil: strictGroupSchema(TUNING_FIELDS.recoils).optional(),
   launcher: strictGroupSchema(TUNING_FIELDS.launchers).optional(),
   grenade: grenadeSchema.optional(),
 }) satisfies z.ZodType<WeaponDefinition>;
