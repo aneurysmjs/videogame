@@ -2,11 +2,10 @@ import { Link } from '@tanstack/react-router';
 import {
   type FC,
   type KeyboardEvent,
+  type ReactNode,
   useCallback,
   useEffectEvent,
   useEffect,
-  useId,
-  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -15,24 +14,21 @@ import { Button } from '@/components/ui/button';
 import { createLatest } from '@/lib/createLatest';
 import { ControlsHint } from '@/modules/game/components/ControlsHint';
 import { Crosshair } from '@/modules/game/components/Crosshair';
-import { EditorSidebar } from '@/modules/game/components/EditorSidebar';
-import { EditorToolbar } from '@/modules/game/components/EditorToolbar';
+import { GameToolbar } from '@/modules/game/components/GameToolbar';
 import { LoadingBar } from '@/modules/game/components/LoadingBar';
 import { MouseHint } from '@/modules/game/components/MouseHint';
 import { PauseMenu } from '@/modules/game/components/PauseMenu';
 import { FinalScore, PlayerHud } from '@/modules/game/components/PlayerHud';
-import { StatsReadout } from '@/modules/game/components/StatsReadout';
 import { WeaponBar } from '@/modules/game/components/WeaponBar';
 import type { Game } from '@/modules/game/engine/createGame';
 import { type GameRun, type GameRuns, NO_RUNS } from '@/modules/game/hooks/useGameRuns';
-import type { TuningDraftSaver } from '@/modules/game/hooks/useTuningDraftSaver';
-import { type AssetProgress, createAssetStore } from '@/modules/game/infra/assetStore';
+import {
+  type AssetProgress,
+  type AssetStore,
+  createAssetStore,
+} from '@/modules/game/infra/assetStore';
 import { CONTENT, DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/content';
-import { saveChanges } from '@/modules/game/infra/contentSave';
-import { loadEditorWidth, saveEditorWidth } from '@/modules/game/infra/editorWidth.storage';
 import { modelFileSize } from '@/modules/game/infra/propModels';
-import { clearTuning, saveTuning } from '@/modules/game/infra/tuning.storage';
-import type { ContentChange } from '@/modules/game/lib/contentDiff';
 import {
   type HudState,
   INITIAL_HUD,
@@ -53,61 +49,67 @@ type Status = 'loading' | 'running' | 'error';
 const HER_WEAPONS = weaponSlots(CONTENT);
 
 /**
- * Save to project: writes the changed definitions into their files through the dev server (the
- * view then throws the draft away, since the files now say the same). Only under `pnpm dev`: in a
- * build this is `undefined` and none of it (the route included) is in the bundle.
+ * What a game is shown with: the admin's tools, which the studio puts in (`EditableGame`). The
+ * game knows them only as these places; a player's game has none.
  */
-const saveToProject = import.meta.env.DEV
-  ? (changes: readonly ContentChange[]) => saveChanges(changes)
-  : undefined;
-
-/** The draft kept in this browser alone, as with no API: what a view given no `draft` keeps. */
-const LOCAL_DRAFT: TuningDraftSaver = {
-  keep: (tuning) => saveTuning(tuning),
-  discard: () => clearTuning(),
-  status: undefined,
-};
+export interface GameTools {
+  /** In the game's toolbar, before the menu (the editor's button). */
+  toolbar?: ReactNode;
+  /** Over the game while it plays (what frames cost). */
+  overlay?: ReactNode;
+  /**
+   * Beside the game, which narrows to make room (the editor's sidebar), so the game area, and
+   * with it what "the middle of the screen" means to the camera, is only what is left visible.
+   * Shown while a game is on: not over an error, nor beside the exit screen.
+   */
+  aside?: ReactNode;
+  /** The tools are in use (the editor open): letting go of the mouse to use them pauses nothing. */
+  inUse?: boolean;
+}
 
 interface GameViewProps {
   /** The level to play, by its id (`content/levels/<id>.json`): the game's own by default. */
   level?: string;
-  /** The editor's settings as last saved: the game and the editor start from them. */
-  savedTuning?: Tuning;
-  /** The player may change the settings (the admin). Everyone else plays with `savedTuning`. */
-  canEdit?: boolean;
   /**
-   * Where the editor's changes are kept (`useTuningDraftSaver`: this browser, and the admin's
-   * account with an API). This browser alone by default.
+   * The settings the game plays with: a change goes to the game running, and a new game (Restart,
+   * Play again) starts with the latest. The content's by default.
    */
-  draft?: TuningDraftSaver;
+  tuning?: Tuning;
   /**
    * Where each game's run is kept (`useGameRuns`: the player's account, with an API). A game begins
    * its run as the mouse is first taken, and ends it as the game ends: Exit, Restart, or leaving.
    * None by default.
    */
   runs?: GameRuns;
+  /**
+   * The page's files, shared with whatever else draws them (the editor's model previews): each
+   * fetched once. Read once; one of the view's own by default.
+   */
+  assets?: AssetStore;
+  /** What frames cost, every `STATS.every` seconds. Without it, nothing is measured. */
+  onStats?: (stats: GameStats) => void;
+  /** The admin's tools, in their places round the game. None by default. */
+  tools?: GameTools;
 }
 
 /**
- * The React boundary of the game. React owns the element, the HUD, the editor and the menu; the
- * engine owns everything inside the canvas. They meet in one effect (create on mount, dispose on
- * unmount) and through the `Game` handle: the editor's tuning and the pause go in through it.
- * The editor's sidebar sits beside the game, not over it, so the game area (and with it what
- * "the middle of the screen" means to the camera) is only what is left visible.
+ * The React boundary of the game. React owns the element, the HUD and the menu; the engine owns
+ * everything inside the canvas. They meet in one effect (create on mount, dispose on unmount) and
+ * through the `Game` handle: the tuning and the pause go in through it. It knows nothing of the
+ * editor: the studio wraps it (`EditableGame`), and puts its tools in the places `tools` names.
  */
 export const GameView: FC<GameViewProps> = ({
   level = GAME_LEVEL,
-  savedTuning = DEFAULT_TUNING,
-  canEdit = false,
-  draft = LOCAL_DRAFT,
+  tuning = DEFAULT_TUNING,
   runs = NO_RUNS,
+  assets,
+  onStats,
+  tools,
 }) => {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const playAgainRef = useRef<HTMLButtonElement>(null);
   const gameRef = useRef<Game | null>(null);
-  /** The editor's latest tuning: a new game (restart, play again) starts with it. */
-  const [tuning, setTuning] = useState<Tuning>(savedTuning);
   const [status, setStatus] = useState<Status>('loading');
   /** The pointer is locked to the game: she aims with the mouse. */
   const [locked, setLocked] = useState(false);
@@ -117,10 +119,6 @@ export const GameView: FC<GameViewProps> = ({
    * and enemies would shoot her where she stands.
    */
   const [waiting, setWaiting] = useState(true);
-  const [editorOpen, setEditorOpen] = useState(false);
-  /** As wide as the admin last left it (the route never prerenders, so the window is there). */
-  const [editorWidth, setEditorWidth] = useState(() => loadEditorWidth(window.innerWidth));
-  const editorId = useId();
   const [exited, setExited] = useState(false);
   /** Bumped to throw the game away and start a new one. */
   const [session, setSession] = useState(0);
@@ -134,22 +132,20 @@ export const GameView: FC<GameViewProps> = ({
    */
   const [exitedRun, setExitedRun] = useState<GameRun | null>(null);
   /**
-   * What the game reports as it plays (health, score, what frames cost) is kept out of this
-   * component's state: only what shows it reads it (`PlayerHud`, `StatsReadout`). Health is
-   * reported on every point, a dozen times a second while it comes back, and each report drawing
-   * this view would draw the editor beside it again, and restart what it was doing.
+   * What the game reports as it plays (health, score) is kept out of this component's state: only
+   * what shows it reads it (`PlayerHud`). Health is reported on every point, a dozen times a second
+   * while it comes back, and each report drawing this view would draw it again, and with it
+   * whatever it holds.
    */
   const [hud] = useState(() => createLatest<HudState>(INITIAL_HUD));
   const [enemiesDown] = useState(() => createLatest(0));
   const [weapon] = useState(() => createLatest<WeaponHud>(INITIAL_WEAPON_HUD));
-  const [stats] = useState(() => createLatest<GameStats | null>(null));
   const [loading] = useState(() => createLatest<AssetProgress>({ loaded: 0, total: 0 }));
   /**
-   * The page's files, shared by the game and the editor's previews: each fetched once. Never
-   * disposed: each user lets go of what it holds, so an idle store holds nothing.
+   * The page's files: each fetched once. Never disposed: each user lets go of what it holds, so
+   * an idle store holds nothing.
    */
-  const [assets] = useState(() => createAssetStore({ sizeOf: modelFileSize }));
-  const { keep: keepDraft, discard: discardDraft } = draft;
+  const [assetStore] = useState(() => assets ?? createAssetStore({ sizeOf: modelFileSize }));
   const onPlayerHealth = useCallback(
     (health: number) => hud.set(reportHealth(hud.get(), health)),
     [hud],
@@ -157,8 +153,9 @@ export const GameView: FC<GameViewProps> = ({
 
   /**
    * The mouse was taken, or let go of (Escape, another window). Letting go pauses, as Escape
-   * always has; not with the editor open: the admin lets go of the mouse to use it, and watches
-   * the game take each change. Taking it carries on (a click on the paused game takes it).
+   * always has; not with the tools in use (the editor open): the admin lets go of the mouse to use
+   * them, and watches the game take each change. Taking it carries on (a click on the paused game
+   * takes it).
    */
   const onPointerLock = useEffectEvent((now: boolean) => {
     setLocked(now);
@@ -176,7 +173,7 @@ export const GameView: FC<GameViewProps> = ({
     if (now) {
       setMenuOpen(false);
       setWaiting(false);
-    } else if (!editorOpen) {
+    } else if (!tools?.inUse) {
       setMenuOpen(true);
     }
   });
@@ -193,12 +190,12 @@ export const GameView: FC<GameViewProps> = ({
           onEnemiesDown: enemiesDown.set,
           onPlayerHealth,
           onWeapon: weapon.set,
-          // Only the admin sees what frames cost; for everyone else nothing is measured.
-          onStats: canEdit ? stats.set : undefined,
+          // Only the admin's tools show what frames cost; for everyone else nothing is measured.
+          onStats,
           onLoading: loading.set,
           onPointerLock,
         },
-        assets,
+        assets: assetStore,
         tuning,
       }),
   );
@@ -261,37 +258,16 @@ export const GameView: FC<GameViewProps> = ({
     }
   }, [exited]);
 
-  const applyTuning = useCallback(
-    (next: Tuning) => {
-      setTuning(next);
-      gameRef.current?.setTuning(next);
-      keepDraft(next);
-    },
-    [keepDraft],
-  );
-
-  const saveDraftToProject = useMemo(
-    () =>
-      saveToProject &&
-      (async (changes: readonly ContentChange[]) => {
-        await saveToProject(changes);
-        discardDraft();
-      }),
-    [discardDraft],
-  );
-
-  const resizeEditor = useCallback((width: number) => {
-    setEditorWidth(width);
-    saveEditorWidth(width);
-  }, []);
-
-  const closeEditor = useCallback(() => setEditorOpen(false), []);
+  // A change of settings goes to the game running (a new one starts with the latest: `startGame`).
+  useEffect(() => {
+    gameRef.current?.setTuning(tuning);
+  }, [tuning]);
 
   const playing = status === 'running' && !exited;
   const finished =
     exitedRun !== null && runs.exited?.run === exitedRun ? runs.exited.finished : undefined;
 
-  /** A fresh game: health, score and the level start over; the editor's tuning stays. */
+  /** A fresh game: health, score and the level start over; the tuning stays. */
   const startOver = () => {
     endingRef.current = 'restart';
     setMenuOpen(false);
@@ -321,7 +297,8 @@ export const GameView: FC<GameViewProps> = ({
     }
   };
 
-  const editing = canEdit && editorOpen && status !== 'error' && !exited;
+  /** A game is on: the tools beside it are shown, as is the toolbar (unless the mouse is locked). */
+  const on = status !== 'error' && !exited;
 
   return (
     <div className="flex size-full min-h-0">
@@ -351,18 +328,13 @@ export const GameView: FC<GameViewProps> = ({
           </p>
         )}
 
-        {/* Stays mounted while a new game loads, so the editor's button doesn't blink. With the
-          mouse locked it can't be clicked: in its place, how to get the cursor back. */}
-        {status !== 'error' && !exited && locked && (
-          <MouseHint className="absolute top-4 left-1/2 -translate-x-1/2" />
-        )}
-        {status !== 'error' && !exited && !locked && (
-          <EditorToolbar
+        {/* Stays mounted while a new game loads, so its buttons don't blink. With the mouse
+          locked it can't be clicked: in its place, how to get the cursor back. */}
+        {on && locked && <MouseHint className="absolute top-4 left-1/2 -translate-x-1/2" />}
+        {on && !locked && (
+          <GameToolbar
             onOpenMenu={() => setMenuOpen(true)}
-            canEdit={canEdit}
-            editorOpen={editing}
-            editorId={editorId}
-            onToggleEditor={() => setEditorOpen((open) => !open)}
+            tools={tools?.toolbar}
             className="absolute top-4 left-1/2 -translate-x-1/2"
           />
         )}
@@ -376,7 +348,7 @@ export const GameView: FC<GameViewProps> = ({
               progress={loading}
               className="absolute bottom-4 left-1/2 -translate-x-1/2"
             />
-            {canEdit && <StatsReadout stats={stats} className="absolute top-4 right-4" />}
+            {tools?.overlay}
             <ControlsHint playing={locked} onPlay={play} className="absolute bottom-4 left-4" />
           </>
         )}
@@ -443,21 +415,9 @@ export const GameView: FC<GameViewProps> = ({
         />
       </div>
 
-      {/* Kept mounted across restarts, like the toolbar: its settings carry over. */}
-      {editing && (
-        <EditorSidebar
-          id={editorId}
-          initialTuning={tuning}
-          onTuningChange={applyTuning}
-          onSave={saveDraftToProject}
-          draftStatus={draft.status}
-          assets={assets}
-          width={editorWidth}
-          onWidthChange={resizeEditor}
-          onClose={closeEditor}
-          className="shrink-0"
-        />
-      )}
+      {/* Kept mounted across restarts, like the toolbar. The same element each time this view
+        draws: what the game changes here never draws it again. */}
+      {on && tools?.aside}
     </div>
   );
 };

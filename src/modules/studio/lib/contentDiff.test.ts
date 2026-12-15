@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+import { defaultTuning } from '@/modules/game/lib/content';
+import { TEST_CANNON, TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
+import type { Tuning } from '@/modules/game/lib/tuning';
+import { contentChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
+
+const TUNING = defaultTuning(TEST_CONTENT);
+const [FIRST, SECOND, THIRD] = TEST_CONTENT.enemies;
+
+describe('tunedContent', () => {
+  it('gives the content back as it is with its own defaults', () => {
+    expect(tunedContent(TEST_CONTENT, TUNING)).toEqual(TEST_CONTENT);
+  });
+
+  it('puts each group of settings in its own definition, an enemy’s sounds included', () => {
+    const tuning: Tuning = {
+      ...TUNING,
+      character: { ...TUNING.character, speed: 9 },
+      enemySounds: {
+        ...TUNING.enemySounds,
+        [SECOND.id]: { ...TUNING.enemySounds[SECOND.id], behaviours: [] },
+      },
+    };
+    const tuned = tunedContent(TEST_CONTENT, tuning);
+
+    expect(tuned.player.tuning.speed).toBe(9);
+    expect(tuned.enemies[1].sounds.behaviours).toEqual([]);
+    expect(tuned.enemies[0]).toEqual(FIRST);
+  });
+});
+
+describe('contentChanges', () => {
+  it('finds nothing to change while the settings are the project’s', () => {
+    expect(contentChanges(TEST_CONTENT, tunedContent(TEST_CONTENT, TUNING))).toEqual([]);
+  });
+
+  it('gives the one definition a setting changed, as it now is', () => {
+    const tuning: Tuning = {
+      ...TUNING,
+      enemies: { ...TUNING.enemies, [THIRD.id]: { ...TUNING.enemies[THIRD.id], sightRange: 12 } },
+    };
+    const changes = contentChanges(TEST_CONTENT, tunedContent(TEST_CONTENT, tuning));
+
+    expect(changes).toEqual([
+      { kind: 'enemies', id: THIRD.id, definition: { ...THIRD, tuning: tuning.enemies[THIRD.id] } },
+    ]);
+  });
+
+  it('gives a weapon whose shots were tuned, in its own file, its carriers untouched', () => {
+    const tuning: Tuning = {
+      ...TUNING,
+      weapons: { ...TUNING.weapons, [TEST_CANNON.id]: { ...TEST_CANNON.tuning, speed: 30 } },
+    };
+    const changes = contentChanges(TEST_CONTENT, tunedContent(TEST_CONTENT, tuning));
+
+    expect(changes).toEqual([
+      {
+        kind: 'weapons',
+        id: TEST_CANNON.id,
+        definition: { ...TEST_CANNON, tuning: { ...TEST_CANNON.tuning, speed: 30 } },
+      },
+    ]);
+  });
+
+  it('gives the player, the drones, the enemies and the weapons, in the editor’s order', () => {
+    const tuning: Tuning = {
+      ...TUNING,
+      character: { ...TUNING.character, speed: 9 },
+      drones: { ...TUNING.drones, count: 1 },
+      enemies: { ...TUNING.enemies, [FIRST.id]: { ...TUNING.enemies[FIRST.id], share: 0 } },
+      weapons: { ...TUNING.weapons, [TEST_CANNON.id]: { ...TEST_CANNON.tuning, damage: 0 } },
+    };
+
+    expect(
+      contentChanges(TEST_CONTENT, tunedContent(TEST_CONTENT, tuning)).map(({ kind }) => kind),
+    ).toEqual(['player', 'drones', 'enemies', 'weapons']);
+  });
+
+  it('gives the camera when it is set up another way, after the drones', () => {
+    const camera = {
+      ...TEST_CONTENT.camera,
+      settings: { ...TEST_CONTENT.camera.settings, distance: 5 },
+    };
+    const after = {
+      ...tunedContent(TEST_CONTENT, { ...TUNING, drones: { ...TUNING.drones, count: 1 } }),
+      camera,
+    };
+
+    expect(contentChanges(TEST_CONTENT, after)).toEqual([
+      { kind: 'drones', definition: after.drones },
+      { kind: 'camera', definition: camera },
+    ]);
+    // The same settings in another object are no change.
+    expect(
+      contentChanges(TEST_CONTENT, {
+        ...TEST_CONTENT,
+        camera: { ...TEST_CONTENT.camera, settings: { ...TEST_CONTENT.camera.settings } },
+      }),
+    ).toEqual([]);
+  });
+
+  it('takes a slider’s arithmetic noise for no change', () => {
+    const tuning: Tuning = {
+      ...TUNING,
+      character: { ...TUNING.character, speed: TUNING.character.speed + 1e-15 },
+    };
+
+    expect(contentChanges(TEST_CONTENT, tunedContent(TEST_CONTENT, tuning))).toEqual([]);
+  });
+
+  it('gives a level moved or drawn anew, after the rest: a new level is a new file', () => {
+    const moved = { ...TEST_LEVEL_DEFINITION, spawn: { x: 1, y: 0, z: 6 } };
+    const drawn = { ...TEST_LEVEL_DEFINITION, id: 'drawn', name: 'Drawn' };
+    const after = {
+      ...tunedContent(TEST_CONTENT, { ...TUNING, character: { ...TUNING.character, speed: 9 } }),
+      levels: [moved, drawn],
+    };
+
+    expect(contentChanges(TEST_CONTENT, after)).toEqual([
+      { kind: 'player', definition: after.player },
+      { kind: 'levels', id: TEST_LEVEL_DEFINITION.id, definition: moved },
+      { kind: 'levels', id: 'drawn', definition: drawn },
+    ]);
+  });
+});

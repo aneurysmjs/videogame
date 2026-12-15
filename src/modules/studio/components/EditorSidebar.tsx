@@ -1,0 +1,599 @@
+import { zodResolver } from '@hookform/resolvers/zod';
+import {
+  BotIcon,
+  CrosshairIcon,
+  DroneIcon,
+  PersonStandingIcon,
+  RotateCcwIcon,
+  XIcon,
+} from 'lucide-react';
+import {
+  type FC,
+  memo,
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useState,
+} from 'react';
+import { type Control, useForm, useWatch } from 'react-hook-form';
+import { Trans, useTranslation } from 'react-i18next';
+import { Button } from '@/components/ui/button';
+import { Field, FieldLabel } from '@/components/ui/field';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
+import { type AssetStore, createAssetStore } from '@/modules/game/infra/assetStore';
+import {
+  type CharacterModel,
+  characterAnimationsPath,
+  characterFileSize,
+  characterModel,
+  characterModelPath,
+  type EnemyModels,
+  enemyModelsOf,
+} from '@/modules/game/infra/characterModels';
+import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
+import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
+import { tuningSchema } from '@/modules/game/infra/tuning.schema';
+import { carriersOf, rosterOf } from '@/modules/game/lib/content';
+import { type EnemyType, spawnPercents } from '@/modules/game/lib/enemies';
+import type { Tuning } from '@/modules/game/lib/tuning';
+import { ContentActions, type SaveContent } from '@/modules/studio/components/ContentActions';
+import { DraftStatus } from '@/modules/studio/components/DraftStatus';
+import { EnemySoundsPanel } from '@/modules/studio/components/EnemySoundsPanel';
+import { ModelPreview } from '@/modules/studio/components/ModelPreview';
+import { ResizeHandle } from '@/modules/studio/components/ResizeHandle';
+import { TuningPanel } from '@/modules/studio/components/TuningPanel';
+import type { DraftSaveStatus } from '@/modules/studio/hooks/useTuningDraftSaver';
+import { contentChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
+import { EDITOR_WIDTH } from '@/modules/studio/lib/editorWidth';
+
+interface EditorSidebarProps {
+  id?: string;
+  /** The main character's model, shown in its section; `null` while there is none (the capsule). */
+  playerModel?: CharacterModel | null;
+  /** Each type of enemy's model, shown when that type is picked; none: it is a robot. */
+  enemyModels?: Partial<EnemyModels>;
+  /**
+   * Where the model previews' files come from: the game's store, so opening a preview fetches
+   * nothing the game already has. Keep it the same object from render to render.
+   */
+  assets?: AssetStore;
+  /** The recordings an enemy can be given (file name → url): those in `assets/sounds/`. */
+  soundFiles?: Record<string, string>;
+  /** Where the sliders start. */
+  initialTuning?: Tuning;
+  /** Called with every valid change, as the sliders move. */
+  onTuningChange: (tuning: Tuning) => void;
+  /** Writes what differs from the project's files into them: given only under `pnpm dev`. */
+  onSave?: SaveContent;
+  /** How saving the draft on the admin's account is going: nothing said without one. */
+  draftStatus?: DraftSaveStatus;
+  /** How wide it is, in pixels. */
+  width?: number;
+  /** Called as its edge is dragged (or moved with the arrow keys) with the new width. */
+  onWidthChange?: (width: number) => void;
+  onClose: () => void;
+  className?: string;
+}
+
+type Reset = (
+  path:
+    | 'character'
+    | 'drones'
+    | 'enemies'
+    | `enemies.${EnemyType}`
+    | 'weapons'
+    | `weapons.${string}`,
+) => void;
+
+/** Every type of enemy, in order, by its id: the editor shows what the definitions say. */
+const ENEMY_DEFINITIONS = new Map(CONTENT.enemies.map((definition) => [definition.id, definition]));
+
+/**
+ * The shipped models, found once. Never in a default parameter: that would be a new object on
+ * every render, and a preview given a new model starts again (each hit the player takes draws
+ * the game view, and this, again: the preview flickered and restarted).
+ */
+const PLAYER_MODEL = characterModel(CONTENT.player.model);
+const ENEMY_MODELS = enemyModelsOf(CONTENT.enemies);
+/** A store of its own, for an editor shown with no game (the game view gives its). */
+const OWN_ASSETS = createAssetStore({ sizeOf: characterFileSize });
+
+/** How a path is shown in the notes on the models: the `<model>` and `<animations>` of their text. */
+const PATH = <code className="break-all text-foreground" />;
+
+/** How a type of enemy is named in the editor: its definition's `label` (data: never translated). */
+function enemyTypeLabel(type: EnemyType): string {
+  return ENEMY_DEFINITIONS.get(type)?.label ?? type;
+}
+
+/** Every weapon, by its id. */
+const WEAPON_DEFINITIONS = new Map(
+  CONTENT.weapons.map((definition) => [definition.id, definition]),
+);
+
+/** How a weapon is named in the editor: its definition's `label` (data: never translated). */
+function weaponLabel(id: string): string {
+  return WEAPON_DEFINITIONS.get(id)?.label ?? id;
+}
+
+/** Whether every setting in `values` is its default, however deep the group, lists included. */
+function atDefaults(values: unknown, defaults: unknown): boolean {
+  if (typeof defaults !== 'object' || defaults === null) {
+    return values === defaults;
+  }
+  if (Array.isArray(defaults) && (!Array.isArray(values) || values.length !== defaults.length)) {
+    return false;
+  }
+
+  return Object.entries(defaults).every(([key, value]) =>
+    atDefaults((values as Record<string, unknown> | undefined)?.[key], value),
+  );
+}
+
+/**
+ * The editor: a sidebar beside the game with its settings, one section per group, one after
+ * another, and an edge to drag to make it wider or narrower. A form like any other
+ * (react-hook-form, checked by `tuningSchema`), except that it never submits: every valid change
+ * is reported as it happens, so the game changes while you watch.
+ *
+ * Memoized, and given stable props by the game view: what happens in the game (a hit, a robot
+ * down, the HUD) never draws it again, so nothing in it (a model preview, an open list, a drag)
+ * is disturbed by play. Keep its props stable: a callback made in render undoes this.
+ */
+export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
+  id,
+  playerModel = PLAYER_MODEL,
+  enemyModels = ENEMY_MODELS,
+  assets = OWN_ASSETS,
+  soundFiles = SOUND_FILES,
+  initialTuning = DEFAULT_TUNING,
+  onTuningChange,
+  onSave,
+  draftStatus,
+  width = EDITOR_WIDTH.initial,
+  onWidthChange = () => {},
+  onClose,
+  className,
+}) {
+  const { t } = useTranslation();
+  const { control, subscribe, setValue } = useForm<Tuning>({
+    resolver: zodResolver(tuningSchema),
+    defaultValues: initialTuning,
+    mode: 'onChange',
+  });
+
+  /** The latest valid settings: what Export and Save take to the project's files. */
+  const [tuning, setTuning] = useState(initialTuning);
+  const changes = useMemo(() => contentChanges(CONTENT, tunedContent(CONTENT, tuning)), [tuning]);
+
+  const report = useEffectEvent((values: unknown) => {
+    const parsed = tuningSchema.safeParse(values);
+
+    if (parsed.success) {
+      setTuning(parsed.data);
+      onTuningChange(parsed.data);
+    }
+  });
+
+  useEffect(
+    () => subscribe({ formState: { values: true }, callback: ({ values }) => report(values) }),
+    [subscribe],
+  );
+
+  // The enemies' resets put back their sounds too: every type's, or the picked type's. The
+  // weapons', their rockets: every launcher's, or the picked one's.
+  const reset: Reset = (path) => {
+    const [group, type] = path.split('.') as [
+      'character' | 'drones' | 'enemies' | 'weapons',
+      string?,
+    ];
+    const options = { shouldDirty: true, shouldValidate: true };
+
+    if (group === 'weapons') {
+      if (type === undefined) {
+        setValue('weapons', DEFAULT_TUNING.weapons, options);
+        setValue('launchers', DEFAULT_TUNING.launchers, options);
+      } else {
+        setValue(`weapons.${type}`, DEFAULT_TUNING.weapons[type], options);
+        if (DEFAULT_TUNING.launchers[type]) {
+          setValue(`launchers.${type}`, DEFAULT_TUNING.launchers[type], options);
+        }
+      }
+    } else if (group !== 'enemies') {
+      setValue(group, DEFAULT_TUNING[group] as never, options);
+    } else if (type === undefined) {
+      setValue('enemies', DEFAULT_TUNING.enemies, options);
+      setValue('enemySounds', DEFAULT_TUNING.enemySounds, options);
+    } else {
+      setValue(`enemies.${type}`, DEFAULT_TUNING.enemies[type], options);
+      setValue(`enemySounds.${type}`, DEFAULT_TUNING.enemySounds[type], options);
+    }
+  };
+
+  return (
+    <aside
+      id={id}
+      aria-label={t('editor.label')}
+      style={{ width }}
+      // Never wider than leaves the game its room, even when the window shrinks after a drag.
+      className={cn(
+        'relative flex max-w-[calc(100vw-320px)] min-w-[260px] flex-col border-l bg-background text-foreground',
+        className,
+      )}
+    >
+      <ResizeHandle width={width} onResize={onWidthChange} />
+      <header className="flex items-start justify-between gap-2 border-b p-4">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-base font-semibold">{t('editor.title')}</h2>
+          <p className="text-xs text-muted-foreground">{t('editor.description')}</p>
+        </div>
+        <Button variant="ghost" size="icon-sm" aria-label={t('editor.close')} onClick={onClose}>
+          <XIcon />
+        </Button>
+      </header>
+      <div className="border-b px-4 py-3">
+        <ContentActions changes={changes} onSave={onSave} />
+        <DraftStatus status={draftStatus} className="mt-2" />
+      </div>
+      {/* One section after another, in one scroll: each header stays in view over its settings. */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <GroupSection
+          group="character"
+          title={t('editor.character.title')}
+          description={t('editor.character.description')}
+          icon={<PersonStandingIcon />}
+          control={control}
+          onReset={reset}
+        >
+          <ModelNote
+            model={playerModel}
+            assets={assets}
+            name={CONTENT.player.model}
+            turn="character.turn"
+            without={t('editor.character.no_model')}
+            control={control}
+          />
+        </GroupSection>
+        <GroupSection
+          group="drones"
+          title={t('editor.drones.title')}
+          description={t('editor.drones.description')}
+          icon={<DroneIcon />}
+          control={control}
+          onReset={reset}
+        />
+        <EnemiesSection
+          control={control}
+          models={enemyModels}
+          assets={assets}
+          soundFiles={soundFiles}
+          onReset={reset}
+        />
+        <WeaponsSection control={control} onReset={reset} />
+      </div>
+    </aside>
+  );
+});
+
+/** A reset button with a tooltip that says what it resets; greyed while there is nothing to. */
+const ResetButton: FC<{ label: string; disabled: boolean; onClick: () => void }> = ({
+  label,
+  disabled,
+  onClick,
+}) => (
+  <Tooltip>
+    <TooltipTrigger
+      render={
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          // Plainly out of play when there is nothing to reset, not just a little fainter.
+          className="disabled:text-muted-foreground"
+          aria-label={label}
+          disabled={disabled}
+          onClick={onClick}
+        />
+      }
+    >
+      <RotateCcwIcon />
+    </TooltipTrigger>
+    <TooltipContent>{label}</TooltipContent>
+  </Tooltip>
+);
+
+/** A section: a header that stays in view, with a reset for all of it, then what is in it. */
+const Section: FC<{
+  title: string;
+  description: string;
+  icon: ReactNode;
+  /** As the project's files have it: nothing to reset, and not marked Changed. */
+  pristine: boolean;
+  onReset: () => void;
+  children: ReactNode;
+}> = ({ title, description, icon, pristine, onReset, children }) => {
+  const { t } = useTranslation();
+  const headingId = useId();
+
+  return (
+    <section aria-labelledby={headingId} className="border-b last:border-b-0">
+      <header className="sticky top-0 z-10 flex items-center gap-2 border-b bg-muted px-4 py-2.5 [&_svg:not([class*='size-'])]:size-4">
+        <span aria-hidden className="text-muted-foreground">
+          {icon}
+        </span>
+        <h3 id={headingId} className="flex-1 text-sm font-semibold">
+          {title}
+        </h3>
+        {!pristine && (
+          <span
+            title={t('editor.changed_hint')}
+            className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary"
+          >
+            {t('editor.changed')}
+          </span>
+        )}
+        <ResetButton
+          label={t('editor.reset_section', { section: title })}
+          disabled={pristine}
+          onClick={onReset}
+        />
+      </header>
+      <div className="flex flex-col gap-4 p-4">
+        <p className="text-xs text-muted-foreground">{description}</p>
+        {children}
+      </div>
+    </section>
+  );
+};
+
+/** The character's or the drones' settings: one group, one slider each. */
+const GroupSection: FC<{
+  group: 'character' | 'drones';
+  title: string;
+  description: string;
+  icon: ReactNode;
+  control: Control<Tuning>;
+  onReset: Reset;
+  children?: ReactNode;
+}> = ({ group, title, description, icon, control, onReset, children }) => {
+  const values = useWatch({ control, name: group });
+
+  return (
+    <Section
+      title={title}
+      description={description}
+      icon={icon}
+      pristine={atDefaults(values, DEFAULT_TUNING[group])}
+      onReset={() => onReset(group)}
+    >
+      {children}
+      <TuningPanel group={group} control={control} />
+    </Section>
+  );
+};
+
+/**
+ * Every type of enemy in one section, however many there are: pick a type (each with the share
+ * of enemies that spawn as it), and its model and settings show below. The header's reset puts
+ * back every type; the one beside the picker, the picked type only.
+ */
+const EnemiesSection: FC<{
+  control: Control<Tuning>;
+  models: Partial<EnemyModels>;
+  assets: AssetStore;
+  soundFiles: Record<string, string>;
+  onReset: Reset;
+}> = ({ control, models, assets, soundFiles, onReset }) => {
+  const { t } = useTranslation();
+  const [type, setType] = useState<EnemyType>(CONTENT.enemies[0].id);
+  const pickerId = useId();
+  const enemies = useWatch({ control, name: 'enemies' });
+  const sounds = useWatch({ control, name: 'enemySounds' });
+  const percents = spawnPercents(
+    rosterOf(CONTENT, {
+      enemies,
+      weapons: DEFAULT_TUNING.weapons,
+      launchers: DEFAULT_TUNING.launchers,
+    }),
+  );
+  const label = enemyTypeLabel(type);
+
+  return (
+    <Section
+      title={t('editor.enemies.title')}
+      description={t('editor.enemies.description')}
+      icon={<BotIcon />}
+      pristine={
+        atDefaults(enemies, DEFAULT_TUNING.enemies) &&
+        atDefaults(sounds, DEFAULT_TUNING.enemySounds)
+      }
+      onReset={() => onReset('enemies')}
+    >
+      <Field className="gap-1.5">
+        <FieldLabel id={pickerId}>{t('editor.enemies.type')}</FieldLabel>
+        <div className="flex items-center gap-1">
+          <Select value={type} onValueChange={(next) => next && setType(next as EnemyType)}>
+            <SelectTrigger aria-labelledby={pickerId} className="w-full">
+              <SelectValue>
+                {(value: EnemyType | null) => (value ? enemyTypeLabel(value) : '')}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {CONTENT.enemies.map(({ id: each }) => (
+                <SelectItem key={each} value={each}>
+                  <span className="flex-1">{enemyTypeLabel(each)}</span>{' '}
+                  <span className="text-muted-foreground tabular-nums">{percents[each]}%</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <ResetButton
+            label={t('editor.enemies.reset_type', { type: label })}
+            disabled={
+              atDefaults(enemies[type], DEFAULT_TUNING.enemies[type]) &&
+              atDefaults(sounds[type], DEFAULT_TUNING.enemySounds[type])
+            }
+            onClick={() => onReset(`enemies.${type}`)}
+          />
+        </div>
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {t('editor.enemies.spawn_share', { percent: percents[type], type: label })}
+        </p>
+      </Field>
+      <ModelNote
+        model={models[type] ?? null}
+        assets={assets}
+        name={ENEMY_DEFINITIONS.get(type)?.model ?? type}
+        turn={`enemies.${type}.turn`}
+        without={t('editor.enemies.no_model', { type: label })}
+        control={control}
+      />
+      {/* Keyed by the type: its sliders are another type's settings, not these ones moving. */}
+      <TuningPanel key={type} group="enemies" type={type} control={control} />
+      <EnemySoundsPanel key={`${type}-sounds`} type={type} control={control} files={soundFiles} />
+    </Section>
+  );
+};
+
+interface WeaponsSectionProps {
+  control: Control<Tuning>;
+  onReset: Reset;
+}
+
+/**
+ * Every weapon in one section, as the enemies are: pick a weapon, see who carries it, and change
+ * what its shots do, and a launcher's rockets. The header's reset puts back every weapon; the one
+ * beside the picker, the picked weapon only. Which weapon a character carries is a line of its
+ * file, not a setting.
+ */
+const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
+  const { t, i18n } = useTranslation();
+  const [weapon, setWeapon] = useState(CONTENT.weapons[0]?.id ?? '');
+  const pickerId = useId();
+  const weapons = useWatch({ control, name: 'weapons' });
+  const launchers = useWatch({ control, name: 'launchers' });
+  const label = weaponLabel(weapon);
+  const rocketsId = useId();
+  const fires = DEFAULT_TUNING.launchers[weapon] !== undefined;
+  const carriers = carriersOf(CONTENT, weapon).map((id) =>
+    id === 'player' ? t('editor.weapons.you') : enemyTypeLabel(id),
+  );
+
+  if (CONTENT.weapons.length === 0) {
+    return null;
+  }
+
+  return (
+    <Section
+      title={t('editor.weapons.title')}
+      description={t('editor.weapons.description')}
+      icon={<CrosshairIcon />}
+      pristine={
+        atDefaults(weapons, DEFAULT_TUNING.weapons) &&
+        atDefaults(launchers, DEFAULT_TUNING.launchers)
+      }
+      onReset={() => onReset('weapons')}
+    >
+      <Field className="gap-1.5">
+        <FieldLabel id={pickerId}>{t('editor.weapons.weapon')}</FieldLabel>
+        <div className="flex items-center gap-1">
+          <Select value={weapon} onValueChange={(next) => next && setWeapon(next)}>
+            <SelectTrigger aria-labelledby={pickerId} className="w-full">
+              <SelectValue>
+                {(value: string | null) => (value ? weaponLabel(value) : '')}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {CONTENT.weapons.map(({ id: each }) => (
+                <SelectItem key={each} value={each}>
+                  {weaponLabel(each)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <ResetButton
+            label={t('editor.weapons.reset_weapon', { weapon: label })}
+            disabled={
+              atDefaults(weapons[weapon], DEFAULT_TUNING.weapons[weapon]) &&
+              (!fires || atDefaults(launchers[weapon], DEFAULT_TUNING.launchers[weapon]))
+            }
+            onClick={() => onReset(`weapons.${weapon}`)}
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {carriers.length > 0
+            ? t('editor.weapons.carried_by', {
+                carriers: new Intl.ListFormat(i18n.language, { type: 'conjunction' }).format(
+                  carriers,
+                ),
+              })
+            : t('editor.weapons.carried_by_none')}
+        </p>
+      </Field>
+      {/* Keyed by the weapon: its sliders are another weapon's settings, not these ones moving. */}
+      <TuningPanel key={weapon} group="weapons" type={weapon} control={control} />
+      {fires && (
+        <section aria-labelledby={rocketsId} className="flex flex-col gap-4 border-t pt-4">
+          <h4 id={rocketsId} className="text-sm font-semibold">
+            {t('editor.weapons.rockets')}
+          </h4>
+          <TuningPanel
+            key={`${weapon}-rockets`}
+            group="launchers"
+            type={weapon}
+            control={control}
+          />
+        </section>
+      )}
+    </Section>
+  );
+};
+
+/**
+ * A character's model, in 3D, turned as its "Turn the model" setting (`turn`) turns it, and where
+ * its file is. Without one: where a model goes (`name`), and what is drawn instead (`without`).
+ */
+const ModelNote: FC<{
+  model: CharacterModel | null;
+  assets: AssetStore;
+  name: string;
+  turn: 'character.turn' | `enemies.${EnemyType}.turn`;
+  without: string;
+  control: Control<Tuning>;
+}> = ({ model, assets, name, turn, without, control }) => {
+  const degrees = useWatch({ control, name: turn });
+
+  return (
+    <>
+      {/* Keyed by its file: another model is a new preview, not this one reloading. */}
+      {model && <ModelPreview key={model.url} model={model} store={assets} turn={degrees} />}
+      <p className="rounded-md border p-3 text-xs text-muted-foreground">
+        {model ? (
+          <Trans
+            i18nKey="editor.model.drawn"
+            values={{ model: characterModelPath(name), animations: characterAnimationsPath(name) }}
+            components={{ model: PATH, animations: PATH }}
+          />
+        ) : (
+          <>
+            {without}{' '}
+            <Trans
+              i18nKey="editor.model.add"
+              values={{ model: characterModelPath(name) }}
+              components={{ model: PATH }}
+            />
+          </>
+        )}
+      </p>
+    </>
+  );
+};

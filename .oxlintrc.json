@@ -142,6 +142,116 @@
     "builtin": true
   },
   "globals": {},
+  "overrides": [
+    {
+      "files": ["src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@/modules/studio/**"],
+                "message": "The game, and every page a player opens, never imports the studio (the admin's tools): it would ship to every player. Home loads the admin's game with import(), the one way in."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/modules/studio/**", "src/routes/workbench.tsx"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    },
+    {
+      "files": ["src/modules/game/engine/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@/modules/studio/**"],
+                "message": "The game never imports the studio (the admin's tools): it would ship to every player."
+              },
+              {
+                "group": [
+                  "react",
+                  "react/**",
+                  "react-dom",
+                  "react-dom/**",
+                  "@/components/**",
+                  "@/hooks/**",
+                  "@/modules/*/components/**",
+                  "@/modules/*/hooks/**"
+                ],
+                "message": "The engine never imports React: GameView is the one boundary between them."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/modules/game/lib/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@/**",
+                  "!@/modules/game/lib/**",
+                  "../**",
+                  "three",
+                  "three/**",
+                  "react",
+                  "react/**",
+                  "react-dom",
+                  "react-dom/**"
+                ],
+                "message": "lib/ is the game's pure rules: no three.js, no React, nothing from outside lib/."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/modules/studio/engine/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "react",
+                  "react/**",
+                  "react-dom",
+                  "react-dom/**",
+                  "@/components/**",
+                  "@/hooks/**",
+                  "@/modules/*/components/**",
+                  "@/modules/*/hooks/**"
+                ],
+                "message": "The engine never imports React: the components that draw with it load it with import()."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    }
+  ],
   "ignorePatterns": [
     "dist/**",
     ".agents/**",
