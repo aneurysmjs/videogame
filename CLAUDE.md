@@ -269,7 +269,8 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   `../videogame-api/openapi`, or `VIDEOGAME_API_SPECS` (a relative one from where it is run: the
   root, through pnpm; blank is unset). `MODULES` says which UI
   module takes which API module: `users` → `auth`, `settings` → `settings`, `workbench` (the
-  editor's draft) → `studio`, and `runs` (a player's games) → `game`. The generated files are committed, never edited, and skipped by oxlint and oxfmt.
+  editor's draft) → `studio`, and `runs` (a player's games) and `play` (the tickets an online
+  match is joined with) → `game`. The generated files are committed, never edited, and skipped by oxlint and oxfmt.
   `pnpm check` generates them again into a temp folder and fails on any difference (a file that
   is missing included), so a spec that changed without `pnpm api:types` stops the push.
 - **Three files per API module**, in the UI module's `infra/`: `<m>.generated.ts`; `<m>.api.ts`,
@@ -780,6 +781,10 @@ src/modules/game/
                    #   BoardPlace, Leaderboard, LeaderboardEntry)
     runsRepository.ts # a player's runs: startRun, finishRun, finishRunOnClose (keepalive);
                    #   readLeaderboard (a level's board, as the player sees it)
+    play.generated.ts # the API's play module's types (pnpm api:types; never edited); play.api.ts
+                   #   (its client), play.types.ts (PlayTicket)
+    playTickets.ts # requestPlayTicket: a ticket to join a room by its code or make one on a
+                   #   level, and the game server to take it to (nothing calls it yet)
     assetFacts.ts  # readAssetFacts: what each file in assets/ costs, read from disk (Node only:
                    #   the budgets' test and `pnpm assets`, never the bundle); inspectModel (what
                    #   is in a .glb, for the checks); the manifest (refreshManifest,
