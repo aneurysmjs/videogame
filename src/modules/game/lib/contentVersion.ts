@@ -47,7 +47,7 @@ export function canonicalJson(value: unknown): string {
  * A 64-bit hash of `text`, as 16 lowercase hex digits: two 32-bit lanes mixed as cyrb53 mixes
  * them. Not for secrets: only to tell one content from another.
  */
-function hash64(text: string): string {
+export function hash64(text: string): string {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
 
