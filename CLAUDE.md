@@ -221,12 +221,10 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
     the admin's game then waits (a spinner) for their draft to be read from their account (see
     Saved tuning), so it still starts once, from it. The workbench shows a spinner while it is
     `pending`.
-  - **With no API** (`VITE_API_URL` unset), `VITE_ADMIN_EMAIL` decides, as before: one email or
-    several separated by commas. `parseAdminEmails` reads it, trimmed and lowercased, dropping any
-    entry that is not an email (a typo makes nobody an admin, never everybody), and `isAdmin` is
-    true only for a signed-in player whose **verified** email is one of them. The emails end up in
-    the bundle. The deployed site has an API, so it is not read there, but it is still in the
-    bundle while the Amplify app sets it. It leaves in the plan's Phase 6.
+  - **With no API** (`VITE_API_URL` unset) **there is no admin**: no account says so, and the page
+    never decides it alone. `pnpm dev:local` has admins, through the local API's `ADMIN_EMAILS`.
+    The browser's own list of admins, `VITE_ADMIN_EMAIL`, was removed in the API plan's Phase 6:
+    it put the admins' addresses in the site's JavaScript.
 - **Deleting the account** (`AccountMenu` → Delete account → `DeleteAccountDialog`, run by
   `useDeleteAccount`), in the one order that leaves nothing behind: Google asks who this is in a
   popup opened from the click (`reauthenticate`: Firebase deletes a user only after a recent
@@ -258,8 +256,8 @@ token as `Authorization: Bearer …`. The API checks the token and mints no cred
 so there is no cookie and no session to keep here. The API is on another origin, so it must allow
 this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answer from the page.
 
-- **`VITE_API_URL` unset means the API is not called**: the game plays as before, with the
-  admins from `VITE_ADMIN_EMAIL`.
+- **`VITE_API_URL` unset means the API is not called**: the game plays as before, with no
+  admin.
   `readApiConfig` (`src/lib/apiConfig.ts`, pure, tested) takes an `http(s)` URL and drops a
   trailing slash. Anything else is `invalid`: logged once, and the API is not called.
 - **The types come from the API's specs.** The API commits one OpenAPI spec per module
@@ -300,7 +298,8 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   stays the account. A 4xx is not tried again, but a 401, a 408 and a 429 are, as a 5xx
   or a network failure is (twice: `SYNC_RETRIES`): a 401 is what a token Firebase could not renew
   for a moment gets, and each try asks for the token again; a 408 and a 429 say to try later
-  (from whatever stands in front of the API: it sends neither). An answer about another uid (signed out
+  (the API sends a 429 when the player's address has sent too many requests just now: 120 at
+  once, then 5 a second, every route but health; a 408 comes from whatever is in front of it). An answer about another uid (signed out
   and someone else in on the way) is refused. A failed sync is logged and the game plays on, as a
   player's: the account is what says who is an admin.
 - **Running both here**: the API on port 4001, with `CORS_ALLOWED_ORIGINS` holding
@@ -381,7 +380,9 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   - **Starts and results go one at a time, in order** (one mutation `scope`), so a Restart's
     result reaches the API before the next game's start, which would otherwise close that run
     unranked. A result waits for its start, and is sent only if the start answered; it is tried
-    again twice on a failure that may pass (the API keeps the first result, so a resend is safe).
+    again twice on a failure that may pass (the API keeps the first result, so a resend is safe):
+    a network's, a 5xx, or a 429 (the address sent too many requests just now), never another
+    4xx.
     One sent as the player signs out goes with a token held from before.
   - **Closing the page** (`pagehide`; not hiding it, after which the game goes on) sends the open
     run's result with `fetch(…, { keepalive: true })` (`finishRunOnClose`), ending `left`, with a
@@ -448,8 +449,10 @@ only (see Auth).
   `pnpm install --frozen-lockfile` (pnpm's store cached), then `pnpm build`; `dist/client` is
   served. About two minutes.
 - **Its `VITE_*` are the app's environment variables**, never `.env.local`, which is not in git:
-  each of `.env.example`'s that is set, `VITE_ADMIN_EMAIL` included, and `VITE_API_URL`
-  (`https://videogame-api.jero.dev`) for a site that calls the API. Set them in the console, or
+  each of `.env.example`'s that is set, and `VITE_API_URL` (`https://videogame-api.jero.dev`) for a
+  site that calls the API. The code reads each `VITE_*` by name, never `import.meta.env` whole, so
+  Vite writes into the bundle only the variables it reads; a variable set here and read by nothing
+  stays out of the site. Set them in the console, or
   with `aws amplify update-app --environment-variables`, which replaces them all. Without them the
   build passes and nobody can sign in. A change shows at the next build.
 - **A page is the shell, a file is a file.** The rewrite rule lives on the app, not in the repo
