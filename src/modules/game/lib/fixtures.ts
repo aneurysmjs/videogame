@@ -421,6 +421,7 @@ export const TEST_CAMERA: CameraSettings = Object.freeze({
   trailUp: 0.2,
   droneFadeStart: 3,
   droneFadeEnd: 1.6,
+  shake: 1.5,
 });
 
 /** Content for tests of the views and the game: the two types as they were, and the brute. */
