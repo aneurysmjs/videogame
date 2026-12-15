@@ -10,6 +10,7 @@ import {
 } from '@/modules/game/lib/content';
 import type { EnemyKind, EnemyTuning, Roster } from '@/modules/game/lib/enemies';
 import type { AnimationSound, EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
+import type { GrenadeTuning } from '@/modules/game/lib/grenades';
 import { at, block, cover, type Level, pillar } from '@/modules/game/lib/level';
 import type { LauncherTuning } from '@/modules/game/lib/rockets';
 import type { NamedSounds } from '@/modules/game/lib/sound';
@@ -95,6 +96,33 @@ export const TEST_ROCKETS: LauncherTuning = Object.freeze({
   knockback: 9,
 });
 
+/** The grenade launcher's shells as they leave it: in a visible arc, nothing more on a square hit. */
+const GRENADE_SHOTS: WeaponTuning = { speed: 25, damage: 0 };
+
+/**
+ * What the grenade launcher's grenades do: one every 0.8 s, bursting on the first thing they
+ * touch or after 3 s, a blast 6 m across its radius taking 100 at its centre and nothing at its
+ * edge, pushing 12 m/s; a ball 12 cm across its radius, of 230 g, that bounces a quarter back.
+ */
+export const TEST_GRENADES: GrenadeTuning = Object.freeze({
+  cooldown: 0.8,
+  fuse: 3,
+  detonation: 'impact',
+  radius: 0.12,
+  mass: 0.23,
+  restitution: 0.25,
+  friction: 0.6,
+  gravityScale: 1,
+  spinDamping: 5,
+  rollingDrag: 5,
+  inherit: 0,
+  blastRadius: 6,
+  blastDamage: 100,
+  edgeDamage: 0,
+  blastPush: 12,
+  knockback: 12,
+});
+
 const SILENT: AnimationSound = { file: '', volume: 0.6 };
 
 const NO_ANIMATION_SOUNDS: EnemyTypeSounds['animations'] = {
@@ -131,6 +159,7 @@ export const TEST_TUNING: Tuning = {
     'light-rifle': LIGHT_RIFLE_SHOTS,
     'compact-gun': GUN_SHOTS,
     'rocket-launcher': ROCKET_SHOTS,
+    'grenade-launcher': GRENADE_SHOTS,
   },
   launchers: { 'rocket-launcher': TEST_ROCKETS },
   enemySounds: {
@@ -226,6 +255,19 @@ export const TEST_LAUNCHER: WeaponDefinition = {
   launcher: TEST_ROCKETS,
 };
 
+/** Her grenade launcher, on key 3: a short, fat gun held as her gun is. */
+export const TEST_GRENADE_LAUNCHER: WeaponDefinition = {
+  id: 'grenade-launcher',
+  label: 'Grenade launcher',
+  notes: '',
+  look: { body: '#3f4a2c', accent: '#c9a227', bulk: 1.4 },
+  points: { grip: 0.18, support: 0.42, muzzle: 0.7 },
+  shot: { color: '#ffd23f', impactColor: '#ff6a1f', width: 0.24, length: 0.24, impactSize: 0.5 },
+  cutFace: { color: '#2f3524', glow: '#ff8a2a' },
+  tuning: GRENADE_SHOTS,
+  grenade: TEST_GRENADES,
+};
+
 /** A missile, as a test flies one: how long and wide, and how fast it goes. */
 export interface TestMissile {
   length: number;
@@ -278,6 +320,8 @@ export const TEST_SOUNDS: NamedSounds = {
   rocketLaunch: { file: 'rocket-launch.wav', volume: 0.5, variation: 0.06 },
   explosion: { file: 'explosion.wav', volume: 0.8, variation: 0.08 },
   clank: { file: 'piece-clank.wav', volume: 0.5, variation: 0.15 },
+  grenadeLaunch: { file: 'grenade-launch.wav', volume: 0.4, variation: 0.06 },
+  grenadeBounce: { file: 'grenade-bounce.wav', volume: 0.5, variation: 0.2 },
 };
 
 /** What a test says of a type of enemy: who it is, and anything that differs from the soldier. */
@@ -410,9 +454,17 @@ export const TEST_CONTENT: Content = {
     weapon: TEST_GUN.id,
     launcher: TEST_LAUNCHER.id,
     launcherHold: PLAYER_SHOULDER,
+    grenadeLauncher: TEST_GRENADE_LAUNCHER.id,
   },
   // By id, as `readContent` sorts them.
-  weapons: [TEST_CANNON, TEST_GUN, TEST_LIGHT_RIFLE, TEST_RIFLE, TEST_LAUNCHER],
+  weapons: [
+    TEST_CANNON,
+    TEST_GUN,
+    TEST_GRENADE_LAUNCHER,
+    TEST_LIGHT_RIFLE,
+    TEST_RIFLE,
+    TEST_LAUNCHER,
+  ],
   drones: {
     notes: '',
     tuning: TEST_TUNING.drones,

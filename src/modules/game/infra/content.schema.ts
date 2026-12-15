@@ -19,6 +19,7 @@ import {
   BEHAVIOURS,
   SOUND_LIMITS,
 } from '@/modules/game/lib/enemySounds';
+import { type Detonation, DETONATIONS, type GrenadeTuning } from '@/modules/game/lib/grenades';
 import {
   type Block,
   BLOCK_KINDS,
@@ -128,6 +129,31 @@ export const weaponTuningSchema = groupSchema(TUNING_FIELDS.weapons);
 /** What a launcher's rockets do: the editor's rows (`TUNING_FIELDS.launchers`). */
 export const launcherTuningSchema = groupSchema(TUNING_FIELDS.launchers);
 
+const launcherShape = groupShape(TUNING_FIELDS.launchers);
+
+/**
+ * What a grenade launcher's grenades do: their blast held to the launchers' rows (it is a
+ * rocket's blast), the rest to what makes sense for a ball the physics engine moves.
+ */
+export const grenadeSchema = z.strictObject({
+  blastRadius: launcherShape.blastRadius,
+  blastDamage: launcherShape.blastDamage,
+  edgeDamage: launcherShape.edgeDamage,
+  blastPush: launcherShape.blastPush,
+  knockback: launcherShape.knockback,
+  cooldown: z.number().min(0.1).max(10),
+  fuse: z.number().min(0.1).max(10),
+  detonation: z.enum(DETONATIONS as [Detonation, ...Detonation[]]),
+  radius: z.number().min(0.02).max(0.5),
+  mass: z.number().min(0.01).max(20),
+  restitution: z.number().min(0).max(1),
+  friction: z.number().min(0).max(2),
+  gravityScale: z.number().min(0).max(2),
+  spinDamping: z.number().min(0).max(20),
+  rollingDrag: z.number().min(0).max(20),
+  inherit: z.number().min(0).max(1),
+}) satisfies z.ZodType<GrenadeTuning>;
+
 const shotSchema = z.strictObject({
   color: colourSchema,
   impactColor: colourSchema,
@@ -172,6 +198,7 @@ export const playerDefinitionSchema = z.strictObject({
   weapon: nameSchema,
   launcher: nameSchema.optional(),
   launcherHold: holdSchema.optional(),
+  grenadeLauncher: nameSchema.optional(),
 }) satisfies z.ZodType<PlayerDefinition>;
 
 export const dronesDefinitionSchema = z.strictObject({
@@ -231,6 +258,7 @@ export const weaponDefinitionSchema = z.strictObject({
   cutFace: cutFaceSchema,
   tuning: weaponTuningSchema,
   launcher: strictGroupSchema(TUNING_FIELDS.launchers).optional(),
+  grenade: grenadeSchema.optional(),
 }) satisfies z.ZodType<WeaponDefinition>;
 
 export const propDefinitionSchema = z.strictObject({
@@ -425,6 +453,9 @@ export function readContent({
   carriesKnown({ path: 'player.json', weapon: her.weapon, weapons: armoury });
   if (her.launcher !== undefined) {
     carriesKnown({ path: 'player.json', weapon: her.launcher, weapons: armoury });
+  }
+  if (her.grenadeLauncher !== undefined) {
+    carriesKnown({ path: 'player.json', weapon: her.grenadeLauncher, weapons: armoury });
   }
 
   return {

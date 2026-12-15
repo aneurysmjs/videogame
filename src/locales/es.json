@@ -151,7 +151,7 @@
   "game.controls.play": "Haz clic para jugar",
   "game.controls.shoot": "disparar a los robots rojos (mantén presionado para seguir disparando)",
   "game.controls.strafe": "moverse de lado",
-  "game.controls.switch": "tu arma, o tu lanzacohetes (su explosión también te hiere)",
+  "game.controls.switch": "tu arma, tu lanzacohetes o tu lanzagranadas (sus explosiones también te hieren)",
   "game.controls.tips": "Pasa el láser por un robot para cortarlo por esa línea, o mantenlo quieto para atravesarlo. Los pedazos se pueden volver a cortar. Tus drones disparan a cualquier robot que se acerque, y te impulsan cuando saltas otra vez en el aire. Los robots responden: cuando el ojo de un robot destella en blanco, viene un disparo, así que muévete.",
   "game.controls.turn": "girar, desde el teclado",
   "game.controls.walk": "caminar adelante / atrás",

@@ -149,7 +149,7 @@
   "game.controls.play": "Click to play",
   "game.controls.shoot": "shoot the red robots (hold to keep firing)",
   "game.controls.strafe": "step sideways",
-  "game.controls.switch": "your gun, or your rocket launcher (its blast hurts you too)",
+  "game.controls.switch": "your gun, your rocket launcher or your grenade launcher (their blasts hurt you too)",
   "game.controls.tips": "Sweep the laser across a robot to cut it along that line, or hold it still to burn through. The pieces can be cut again. Your drones shoot any robot that comes close, and lift you when you jump again in the air. Robots shoot back: when a robot’s eye flares white, a bolt is coming, so move.",
   "game.controls.turn": "turn, from the keyboard",
   "game.controls.walk": "walk forward / back",

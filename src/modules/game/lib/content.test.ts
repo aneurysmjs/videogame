@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cameraProblems } from '@/modules/game/lib/camera';
 import {
   carriedBy,
+  carriedGrenadeLauncher,
   carriedLauncher,
   carriersOf,
   type Content,
@@ -17,6 +18,8 @@ import {
   TEST_BRUTE,
   TEST_CANNON,
   TEST_CONTENT,
+  TEST_GRENADE_LAUNCHER,
+  TEST_GRENADES,
   TEST_LAUNCHER,
   TEST_PROP,
   TEST_RIFLE,
@@ -146,6 +149,18 @@ describe("a character's weapon", () => {
     expect(carriedLauncher(gunOnly, TEST_CONTENT.weapons)).toBeNull();
   });
 
+  it('gives her grenade launcher her gun’s hold, and none without one', () => {
+    const { grenadeLauncher: _, ...without } = TEST_CONTENT.player;
+    const lobber = carriedGrenadeLauncher(TEST_CONTENT.player, TEST_CONTENT.weapons);
+
+    expect(lobber?.weapon).toBe(TEST_GRENADE_LAUNCHER);
+    expect(lobber?.hold).toEqual({
+      ...TEST_CONTENT.player.hold,
+      length: TEST_GRENADE_LAUNCHER.points.muzzle,
+    });
+    expect(carriedGrenadeLauncher(without, TEST_CONTENT.weapons)).toBeNull();
+  });
+
   it('must be there: one that is not says which there are', () => {
     expect(() => weaponOf(TEST_CONTENT.weapons, 'bow')).toThrow(/No weapon "bow".*cannon/);
   });
@@ -239,6 +254,37 @@ describe('contentProblems', () => {
 
     expect(contentProblems(unarmed, LIBRARY)).toEqual([
       expect.stringContaining('carries "bow", which is no weapon'),
+    ]);
+  });
+
+  it('wants her grenade launcher to be a weapon there is, that fires grenades', () => {
+    const lost = { ...TEST_CONTENT, player: { ...TEST_CONTENT.player, grenadeLauncher: 'mortar' } };
+    const rifle = {
+      ...TEST_CONTENT,
+      player: { ...TEST_CONTENT.player, grenadeLauncher: TEST_RIFLE.id },
+    };
+
+    expect(contentProblems(lost, LIBRARY)).toEqual([
+      expect.stringContaining('"mortar", which is no weapon'),
+    ]);
+    expect(contentProblems(rifle, LIBRARY)).toEqual([
+      expect.stringContaining(`"${TEST_RIFLE.id}", a weapon that fires no grenades`),
+    ]);
+  });
+
+  it('wants a weapon to fire rockets or grenades, not both', () => {
+    const both = withWeapon(TEST_LAUNCHER.id, { grenade: TEST_GRENADES });
+
+    expect(contentProblems(both, LIBRARY)).toEqual([
+      expect.stringContaining(`The weapon ${TEST_LAUNCHER.id} has both a launcher and a grenade`),
+    ]);
+  });
+
+  it('gives grenades to the player only', () => {
+    const lobbing = withFirst({ weapon: TEST_GRENADE_LAUNCHER.id });
+
+    expect(contentProblems(lobbing, LIBRARY)).toEqual([
+      expect.stringContaining('a grenade launcher: only the player fires grenades'),
     ]);
   });
 

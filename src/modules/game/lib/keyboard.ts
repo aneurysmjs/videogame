@@ -23,9 +23,10 @@ export const KEY_BINDINGS = {
   jump: ['Space'],
   /** Switches the laser on, and off again. */
   laser: ['KeyF'],
-  /** What the left button fires: her gun (1) or her launcher (2). */
+  /** What the left button fires: her gun (1), her launcher (2) or her grenade launcher (3). */
   gun: ['Digit1'],
   launcher: ['Digit2'],
+  grenadeLauncher: ['Digit3'],
 } as const;
 
 const BOUND_CODES: ReadonlySet<string> = new Set(Object.values(KEY_BINDINGS).flat());
@@ -36,6 +37,7 @@ const LASER_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.laser);
 const PICKS: ReadonlyMap<string, WeaponKey> = new Map([
   ...KEY_BINDINGS.gun.map((code) => [code, 1] as const),
   ...KEY_BINDINGS.launcher.map((code) => [code, 2] as const),
+  ...KEY_BINDINGS.grenadeLauncher.map((code) => [code, 3] as const),
 ]);
 
 export interface KeyboardState {

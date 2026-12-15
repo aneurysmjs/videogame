@@ -15,9 +15,15 @@ import {
   type SolidSource,
 } from '@/modules/game/engine/fragments';
 import type { FrameView, GameFrame } from '@/modules/game/engine/frame';
+import { createGrenadeView } from '@/modules/game/engine/grenades';
 import { createKeyboardInput } from '@/modules/game/engine/input';
 import { contactOf, createLaserBeam } from '@/modules/game/engine/laserBeam';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
+import {
+  createPhysicsWorld,
+  loadPhysics,
+  type PhysicsWorld,
+} from '@/modules/game/engine/physicsWorld';
 import { createRocketView } from '@/modules/game/engine/rockets';
 import { createShotView, type ShotView } from '@/modules/game/engine/shots';
 import { createSoundPlayer } from '@/modules/game/engine/sound';
@@ -352,6 +358,8 @@ export function createGame(
   const fragmentView = createFragmentView(scene);
   // Rockets in flight, drawn as the launcher that fired each says, and their blasts.
   const rocketView = createRocketView(scene, { weapons: content.weapons });
+  // Grenades, where the physics engine's world has them (their blasts are drawn as rockets' are).
+  const grenadeView = createGrenadeView(scene, { weapons: content.weapons });
 
   /** The laser's rays in the step running, and in the costliest step since the last report. */
   let stepRays: RayCost = NO_RAYS;
@@ -403,6 +411,25 @@ export function createGame(
         })
       : laser,
   };
+
+  /**
+   * The physics engine's world for this level: Rapier is WebAssembly, fetched apart, so the game
+   * starts without it and the step is given it once it is in. A game disposed meanwhile never
+   * builds one; one that fails to load is reported, and the game plays on without it.
+   */
+  let physics: PhysicsWorld | null = null;
+  let disposed = false;
+  loadPhysics().then(
+    (rapier) => {
+      if (!disposed) {
+        physics = createPhysicsWorld(rapier, { level });
+        ports.bodies = physics;
+      }
+    },
+    (error: unknown) => {
+      console.warn('The physics engine did not load: the game plays on without it.', error);
+    },
+  );
 
   /** The smoothed point the camera follows: the top of her head. */
   const focus = new THREE.Vector3();
@@ -585,6 +612,16 @@ export function createGame(
       sync: ({ state: now, owed, elapsed }) =>
         rocketView.sync({ rockets: now.rockets, ahead: owed, elapsed }),
       dispose: () => rocketView.dispose(),
+    },
+    {
+      sync: ({ state: now, alpha, elapsed }) =>
+        grenadeView.sync({
+          grenades: now.grenades,
+          before: now.before.grenades,
+          alpha,
+          elapsed,
+        }),
+      dispose: () => grenadeView.dispose(),
     },
     {
       sync: ({ state: now, alpha, elapsed }) => {
@@ -847,6 +884,7 @@ export function createGame(
     },
 
     dispose() {
+      disposed = true;
       renderer.setAnimationLoop(null);
       resizeObserver.disconnect();
       stopLoading();
@@ -858,6 +896,9 @@ export function createGame(
       sound.dispose();
       timer.dispose();
       world.dispose();
+      ports.bodies = undefined;
+      physics?.dispose();
+      physics = null;
 
       scene.traverse((object) => {
         if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {

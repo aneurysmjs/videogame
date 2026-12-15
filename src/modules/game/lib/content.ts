@@ -3,6 +3,7 @@ import type { CharacterTuning, ClipMap } from '@/modules/game/lib/character';
 import type { DroneTuning } from '@/modules/game/lib/drones';
 import { ENEMY, type EnemyTuning, type EnemyType, type Roster } from '@/modules/game/lib/enemies';
 import { ANIMATION_PARTS, type EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
+import type { GrenadeTuning } from '@/modules/game/lib/grenades';
 import { type Box, COVER, type Level } from '@/modules/game/lib/level';
 import type { PropFit } from '@/modules/game/lib/propFit';
 import type { LauncherTuning } from '@/modules/game/lib/rockets';
@@ -104,6 +105,11 @@ export interface PlayerDefinition {
    * her gun. None, and it is held at `hold`.
    */
   launcherHold?: HoldPlace;
+  /**
+   * The grenade launcher she switches to with key 3, by its id: a weapon with a `grenade`, held
+   * where she holds her gun. None, and 3 does nothing.
+   */
+  grenadeLauncher?: string;
 }
 
 /**
@@ -144,6 +150,12 @@ export interface WeaponDefinition {
    * `length` its size, `color` its exhaust, `impactColor` its blast. None: a gun.
    */
   launcher?: LauncherTuning;
+  /**
+   * What makes it a grenade launcher: it fires grenades, which the physics engine moves, every
+   * `cooldown` at most, and they burst as a rocket does. Its `shot` is then its grenade's look:
+   * `color` its fuse light, `impactColor` its blast. Never with a `launcher`.
+   */
+  grenade?: GrenadeTuning;
 }
 
 /** Someone who carries a weapon: where they hold it, and which. */
@@ -305,6 +317,19 @@ export function carriedLauncher(
     : carriedBy({ hold: player.launcherHold ?? player.hold, weapon: player.launcher }, weapons);
 }
 
+/**
+ * The grenade launcher `player` switches to with key 3, of `weapons`, held where she holds her
+ * gun. `null`: she has none.
+ */
+export function carriedGrenadeLauncher(
+  player: PlayerDefinition,
+  weapons: readonly WeaponDefinition[],
+): CarriedWeapon | null {
+  return player.grenadeLauncher === undefined
+    ? null
+    : carriedBy({ hold: player.hold, weapon: player.grenadeLauncher }, weapons);
+}
+
 /** What a roster is built from: the types of enemy, and the weapons they carry. */
 export type Armoury = Pick<Content, 'enemies' | 'weapons'>;
 
@@ -425,6 +450,36 @@ export function contentProblems(content: Content, library: readonly string[]): s
     problems.push(
       `The player's launcher is "${player.launcher}", a weapon that fires no rockets: it has no launcher.`,
     );
+  }
+
+  if (player.grenadeLauncher !== undefined) {
+    const lobber = weapons.find(({ id }) => id === player.grenadeLauncher);
+    if (!lobber) {
+      problems.push(
+        `The player's grenade launcher is "${player.grenadeLauncher}", which is no weapon in content/weapons/.`,
+      );
+    } else if (!lobber.grenade) {
+      problems.push(
+        `The player's grenade launcher is "${player.grenadeLauncher}", a weapon that fires no grenades: it has no grenade.`,
+      );
+    }
+  }
+
+  for (const { id, launcher, grenade } of weapons) {
+    if (launcher && grenade) {
+      problems.push(
+        `The weapon ${id} has both a launcher and a grenade: it fires rockets or grenades, not both.`,
+      );
+    }
+  }
+
+  // An enemy fires what its weapon fires: shots or rockets. Grenades are the player's alone.
+  for (const { id, weapon } of enemies) {
+    if (weapons.some((each) => each.id === weapon && each.grenade)) {
+      problems.push(
+        `${id} carries "${weapon}", a grenade launcher: only the player fires grenades.`,
+      );
+    }
   }
 
   for (const { id, points } of weapons) {

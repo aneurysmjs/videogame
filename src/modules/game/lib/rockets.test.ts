@@ -177,7 +177,7 @@ describe('stepRockets', () => {
 describe('blastWounds', () => {
   const at = vec(0, 1, 0);
   const wounds = (targets: readonly Target[], blocks: readonly Box[] = []) =>
-    blastWounds({ at, launcher: TEST_ROCKETS, targets, blocks });
+    blastWounds({ at, blast: TEST_ROCKETS, targets, blocks });
 
   it('takes all of its damage off whoever it bursts against, and throws them its hardest', () => {
     expect(wounds([targetAt(1, vec(0.3, 1, 0))])).toEqual([
@@ -206,7 +206,7 @@ describe('blastWounds', () => {
     const [over] = wounds([targetAt(1, vec(0, 2.2, 0))]);
     const [still] = blastWounds({
       at,
-      launcher: { ...TEST_ROCKETS, knockback: 0 },
+      blast: { ...TEST_ROCKETS, knockback: 0 },
       targets: [targetAt(1, vec(0.3, 1, 0))],
       blocks: [],
     });

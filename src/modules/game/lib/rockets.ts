@@ -15,14 +15,10 @@ import { add, dot, length, sub, unit } from '@/modules/game/lib/vec3';
  */
 
 /**
- * What makes a weapon a launcher, and what its rockets do (the defaults of
- * `Tuning.launchers[id]`): how often it fires, how far a rocket goes, and its blast.
+ * What a blast does: how far it reaches, what it takes off those in it, and how hard it throws
+ * them and the pieces. A rocket's and a grenade's are the same blast (`blastWounds`).
  */
-export interface LauncherTuning {
-  /** Seconds after a rocket before the next can go, whoever holds it. */
-  cooldown: number;
-  /** Metres a rocket flies before it bursts on its own. */
-  range: number;
+export interface BlastTuning {
   /** Metres from the burst the blast reaches. */
   blastRadius: number;
   /**
@@ -39,6 +35,17 @@ export interface LauncherTuning {
    * floor, falling off to the edge as its damage does. 0: it throws nobody.
    */
   knockback: number;
+}
+
+/**
+ * What makes a weapon a launcher, and what its rockets do (the defaults of
+ * `Tuning.launchers[id]`): how often it fires, how far a rocket goes, and its blast.
+ */
+export interface LauncherTuning extends BlastTuning {
+  /** Seconds after a rocket before the next can go, whoever holds it. */
+  cooldown: number;
+  /** Metres a rocket flies before it bursts on its own. */
+  range: number;
 }
 
 /** Every launcher's settings, by its weapon's id. */
@@ -90,7 +97,7 @@ export interface Blast {
   age: number;
 }
 
-/** The rockets in flight, and the blasts going off. */
+/** The rockets in flight, and the blasts going off: a rocket's, or a grenade's (`addBlast`). */
 export interface Rockets {
   flying: readonly Rocket[];
   blasts: readonly Blast[];
@@ -133,7 +140,10 @@ export function fireRocket(
   return { ...state, flying: [...state.flying, rocket], nextId: state.nextId + 1 };
 }
 
-/** A rocket that burst this step: where, whose, and who it hit square, if anyone. */
+/**
+ * A rocket or a grenade that burst this step: where, whose (the weapon that fired it says what
+ * its blast does), and who it hit square, if anyone.
+ */
 export interface Burst {
   at: Vec3;
   weapon: string;
@@ -242,9 +252,25 @@ export interface Wound {
   knock: Vec3;
 }
 
+export interface AddBlastParams {
+  at: Vec3;
+  radius: number;
+  /** The weapon whose blast it is: how it looks. */
+  weapon: string;
+}
+
+/** A blast going off at `at` now, to be drawn: a grenade's, which `stepRockets` does not make. */
+export function addBlast(state: Rockets, { at, radius, weapon }: AddBlastParams): Rockets {
+  return {
+    ...state,
+    blasts: [...state.blasts, { id: state.nextId, at, radius, weapon, age: 0 }],
+    nextId: state.nextId + 1,
+  };
+}
+
 export interface BlastWoundsParams {
   at: Vec3;
-  launcher: LauncherTuning;
+  blast: BlastTuning;
   /** Everyone there is to hurt, as targets. */
   targets: readonly Target[];
   /** What shields them from it. */
@@ -257,8 +283,8 @@ export interface BlastWoundsParams {
  * them as hard as it hurts them (`knockback` at the centre). A block between the blast and their
  * middle shields them from both.
  */
-export function blastWounds({ at, launcher, targets, blocks }: BlastWoundsParams): Wound[] {
-  const { blastRadius, blastDamage, edgeDamage, knockback } = launcher;
+export function blastWounds({ at, blast, targets, blocks }: BlastWoundsParams): Wound[] {
+  const { blastRadius, blastDamage, edgeDamage, knockback } = blast;
 
   return targets.flatMap((target) => {
     const distance = length(sub(nearestIn(target, at), at));
@@ -284,7 +310,7 @@ export function blastWounds({ at, launcher, targets, blocks }: BlastWoundsParams
 export interface BlastSafeParams {
   /** Where the rocket is meant to burst. */
   at: Vec3;
-  launcher: LauncherTuning;
+  launcher: BlastTuning;
   /** Who must not be in it: the shooter's own side, the shooter included. */
   friends: readonly Box[];
 }
