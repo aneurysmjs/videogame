@@ -19,10 +19,11 @@ export default defineConfig({
   plugins: [
     // tsConfigPaths(),
     tailwindcss(),
-    // A static single-page app for Firebase Hosting: the build prerenders one shell
-    // (dist/client/_shell.html) that firebase.json serves for every route. There is no server at
-    // runtime, so no server functions or server routes.
-    tanstackStart({ spa: { enabled: true } }),
+    // A static single-page app on AWS Amplify Hosting: the build prerenders one shell, written as
+    // dist/client/index.html (Start's default is _shell.html), which is what `/` is, and what the
+    // Amplify app's rewrite rule serves for every other route. There is no server at runtime, so
+    // no server functions or server routes.
+    tanstackStart({ spa: { enabled: true, prerender: { outputPath: '/index' } } }),
     // react's vite plugin must come after start's vite plugin
     viteReact(),
     // The editor's "Save to project": a route on the dev server that writes content/. Dev only
