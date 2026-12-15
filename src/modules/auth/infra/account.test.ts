@@ -1,9 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiError, isApiError } from '@/lib/apiClient';
-import { deleteAccount, deletedNothing, syncAccount } from '@/modules/auth/infra/account';
+import {
+  clearHandle,
+  deleteAccount,
+  deletedNothing,
+  setHandle,
+  syncAccount,
+} from '@/modules/auth/infra/account';
 import type { Account } from '@/modules/auth/infra/users.types';
 
-// The API stands in: the test says what `PUT` and `DELETE /v1/users/accounts/me` answer.
+// The API stands in: the test says what `PUT` and `DELETE /v1/users/accounts/me` (and its
+// `/handle`) answer.
 const api = vi.hoisted(() => ({
   PUT: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   DELETE: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -40,6 +47,7 @@ function accountOf(uid: string): Account {
     last_login_at: '2026-12-13T10:00:00Z',
     created_at: '2026-12-13T10:00:00Z',
     updated_at: '2026-12-13T10:00:00Z',
+    handle: null,
     role: 'player',
   };
 }
@@ -78,6 +86,48 @@ describe('syncAccount', () => {
 
     expect(isApiError(thrown)).toBe(true);
     expect(thrown).toMatchObject({ status: 401, message: 'invalid Firebase ID token' });
+  });
+});
+
+describe('setHandle and clearHandle', () => {
+  it('picks the player’s name with their token, and gives their account as it is now', async () => {
+    api.PUT.mockResolvedValue(answers(200, { ...accountOf('u1'), handle: 'Ada_99' }));
+
+    await expect(setHandle({ uid: 'u1', handle: 'Ada_99' })).resolves.toMatchObject({
+      handle: 'Ada_99',
+    });
+    expect(api.PUT).toHaveBeenCalledExactlyOnceWith('/v1/users/accounts/me/handle', {
+      headers: { Authorization: 'Bearer token-of-u1' },
+      body: { handle: 'Ada_99' },
+    });
+  });
+
+  it('lets go of it with their token', async () => {
+    api.DELETE.mockResolvedValue(answers(200, accountOf('u1')));
+
+    await expect(clearHandle({ uid: 'u1' })).resolves.toMatchObject({ handle: null });
+    expect(api.DELETE).toHaveBeenCalledExactlyOnceWith('/v1/users/accounts/me/handle', {
+      headers: { Authorization: 'Bearer token-of-u1' },
+    });
+  });
+
+  it('sends nothing once someone else is signed in', async () => {
+    firebase.currentUser = signedIn('u2');
+
+    await expect(setHandle({ uid: 'u1', handle: 'Ada_99' })).rejects.toThrow(
+      /not the one signed in/,
+    );
+    await expect(clearHandle({ uid: 'u1' })).rejects.toThrow(/not the one signed in/);
+    expect(api.PUT).not.toHaveBeenCalled();
+    expect(api.DELETE).not.toHaveBeenCalled();
+  });
+
+  it('throws a name another player holds as a 409', async () => {
+    api.PUT.mockResolvedValue(answers(409, { error: 'another player has this handle' }));
+
+    await expect(setHandle({ uid: 'u1', handle: 'ada_99' })).rejects.toMatchObject({
+      status: 409,
+    });
   });
 });
 

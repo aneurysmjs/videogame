@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router';
 import {
   type FC,
   type KeyboardEvent,
@@ -403,6 +404,23 @@ export const GameView: FC<GameViewProps> = ({
                     values={{ time: clockTime(finished.best.game_seconds) }}
                     components={{ score: <span className="font-semibold text-foreground" /> }}
                   />
+                </p>
+              )}
+              {finished?.place && (
+                <p className="text-sm text-muted-foreground">
+                  {/* The best's place, not this game's: a game that did not beat it has none. */}
+                  <Trans
+                    i18nKey="game.exit.place"
+                    count={finished.place.players}
+                    values={{ rank: finished.place.rank }}
+                    components={{ rank: <span className="font-semibold text-foreground" /> }}
+                  />{' '}
+                  <Link
+                    to="/leaderboard"
+                    className="font-medium text-foreground underline underline-offset-4"
+                  >
+                    {t('game.exit.see_board')}
+                  </Link>
                 </p>
               )}
               <Button ref={playAgainRef} onClick={startOver}>

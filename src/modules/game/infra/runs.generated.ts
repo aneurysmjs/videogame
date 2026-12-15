@@ -22,6 +22,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/runs/leaderboards/{level}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * `GET /leaderboards/{level}` — a level's board, with one version of the content: its top players,
+         *     and the caller's own place on it.
+         */
+        get: operations["getLeaderboard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/runs/stats": {
         parameters: {
             query?: never;
@@ -63,6 +83,25 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description Where a player's best is on the board of its level and content version.
+         * @example {
+         *       "players": 41,
+         *       "rank": 3
+         *     }
+         */
+        BoardPlaceResponse: {
+            /**
+             * Format: int64
+             * @description How many players have a best on the board, this one's included.
+             */
+            players: number;
+            /**
+             * Format: int64
+             * @description One more than the number of players whose best is strictly better: tied bests share a rank.
+             */
+            rank: number;
+        };
         /**
          * @description The JSON body every error renders as. It is the type the handlers actually serialize, so the
          *     OpenAPI schema generated from it cannot drift from the wire.
@@ -107,7 +146,8 @@ export interface components {
             game_seconds: number;
         };
         /**
-         * @description A run with its result, and the player's best of its level and content version after it.
+         * @description A run with its result, the player's best of its level and content version after it, and where
+         *     that best is on the board.
          * @example {
          *       "best": {
          *         "achieved_at": "2026-12-18T12:03:10+00:00",
@@ -117,6 +157,10 @@ export interface components {
          *         "game_seconds": 184.25,
          *         "level": "yard",
          *         "run_id": "0b7e3f1a-5c2d-4e8f-9a6b-1c2d3e4f5a6b"
+         *       },
+         *       "place": {
+         *         "players": 41,
+         *         "rank": 3
          *       },
          *       "run": {
          *         "content_version": "3f9a0c1d2e4b5a69",
@@ -138,7 +182,92 @@ export interface components {
          */
         FinishedRunResponse: {
             best: null | components["schemas"]["PersonalBestResponse"];
+            place: null | components["schemas"]["BoardPlaceResponse"];
             run: components["schemas"]["RunResponse"];
+        };
+        /**
+         * @description One row of a board: a player's best, and its rank.
+         * @example {
+         *       "enemies_down": 14,
+         *       "game_seconds": 201.5,
+         *       "handle": "Ana_G",
+         *       "is_you": false,
+         *       "rank": 1
+         *     }
+         */
+        LeaderboardEntryResponse: {
+            /** Format: int32 */
+            enemies_down: number;
+            /**
+             * Format: double
+             * @description The best's game time, in seconds, to the millisecond.
+             */
+            game_seconds: number;
+            /**
+             * @description The name the player picked to be shown by, as they typed it; `null` when they picked none:
+             *     show them as anonymous. Always sent.
+             */
+            handle: string | null;
+            /** @description Whether it is the caller's own. */
+            is_you: boolean;
+            /**
+             * Format: int64
+             * @description One more than the number of players whose best is strictly better: tied bests share a rank,
+             *     and the next after a tie is counted past it ("1, 2, 2, 4").
+             */
+            rank: number;
+        };
+        /**
+         * @description A level's board, with one version of the content: its top players by their bests, the most
+         *     enemies down first, then the shortest game; of bests tied on both, the one achieved first is
+         *     listed first. Only a run that ranks is a best, so an admin's runs are never on it.
+         * @example {
+         *       "content_version": "3f9a0c1d2e4b5a69",
+         *       "entries": [
+         *         {
+         *           "enemies_down": 14,
+         *           "game_seconds": 201.5,
+         *           "handle": "Ana_G",
+         *           "is_you": false,
+         *           "rank": 1
+         *         },
+         *         {
+         *           "enemies_down": 12,
+         *           "game_seconds": 170,
+         *           "handle": null,
+         *           "is_you": false,
+         *           "rank": 2
+         *         },
+         *         {
+         *           "enemies_down": 12,
+         *           "game_seconds": 170,
+         *           "handle": "bea",
+         *           "is_you": true,
+         *           "rank": 2
+         *         }
+         *       ],
+         *       "level": "yard",
+         *       "players": 41,
+         *       "you": {
+         *         "enemies_down": 12,
+         *         "game_seconds": 170,
+         *         "handle": "bea",
+         *         "is_you": true,
+         *         "rank": 2
+         *       }
+         *     }
+         */
+        LeaderboardResponse: {
+            content_version: string;
+            /** @description The top 10, best first. */
+            entries: components["schemas"]["LeaderboardEntryResponse"][];
+            level: string;
+            /**
+             * Format: int64
+             * @description How many players have a best on the board.
+             */
+            players: number;
+            you: null | components["schemas"]["LeaderboardEntryResponse"];
         };
         /**
          * @description A player's best run of one level, with one version of the content: the most enemies down, and of
@@ -530,6 +659,84 @@ export interface operations {
             };
         };
     };
+    getLeaderboard: {
+        parameters: {
+            query: {
+                /**
+                 * @description Which content version's board: the version the web app names its content by, as it starts a
+                 *     run. Required: a board compares only games played with the same content.
+                 * @example 3f9a0c1d2e4b5a69
+                 */
+                content_version: string;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description The level: its file's id in the game's content
+                 * @example yard
+                 */
+                level: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The top 10 players by their bests, ranked, each shown by the handle they picked or as anonymous (`null`), and the caller's own row, in the top or below it. Empty when nobody has a best on it yet */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaderboardResponse"];
+                };
+            };
+            /** @description The level or the content version is not one the API takes, or `content_version` is not given, and the message names it */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No ID token, or one that is malformed, forged, expired or for another project */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The token is good, but the person has no account yet (`PUT /v1/users/accounts/me` makes it) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The account directory, the run store or the handle directory failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description This server cannot check sign-ins: no Firebase project is configured, or Google's keys cannot be fetched */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getMyRunStats: {
         parameters: {
             query?: never;
@@ -602,7 +809,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The run with the result it keeps (the first one sent, if this is not the first), whether it ranks, and the player's best of its level and content version */
+            /** @description The run with the result it keeps (the first one sent, if this is not the first), whether it ranks, the player's best of its level and content version, and where that best is on the board as of now */
             200: {
                 headers: {
                     [name: string]: unknown;

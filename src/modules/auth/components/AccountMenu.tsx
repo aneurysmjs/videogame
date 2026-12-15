@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router';
-import { LogOut, Settings, Trash2 } from 'lucide-react';
+import { LogOut, Settings, Trash2, Trophy } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useStoredLocale } from '@/hooks/useStoredLocale';
+import { API_CONFIG } from '@/lib/apiConfig';
 import { LOCALE_NAMES, parseLocale, SUPPORTED_LOCALES } from '@/lib/locale';
 import { useUpdateLanguage } from '@/modules/settings/hooks/useUpdateLanguage';
 import { type AuthUser, initialsOf } from '../lib/user';
@@ -89,6 +90,13 @@ function UserMenu({ user, onSignOut }: UserMenuProps) {
             </DropdownMenuRadioGroup>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
+          {/* The API keeps the board: a build with none has no board to open. */}
+          {API_CONFIG.ok && (
+            <DropdownMenuItem onClick={() => void navigate({ to: '/leaderboard' })}>
+              <Trophy />
+              {t('menu.leaderboard')}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onClick={() => void navigate({ to: '/settings/preferences' })}>
             <Settings />
             {t('menu.settings')}

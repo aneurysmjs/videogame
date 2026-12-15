@@ -1,7 +1,17 @@
 import { apiError, idTokenOf, unwrap } from '@/lib/apiClient';
 import { API_CONFIG } from '@/lib/apiConfig';
-import { RUN_RESULT_PATH, RUNS_PATH, runsApi } from '@/modules/game/infra/runs.api';
-import type { FinishedRunAnswer, PersonalBest } from '@/modules/game/infra/runs.types';
+import {
+  LEADERBOARD_PATH,
+  RUN_RESULT_PATH,
+  RUNS_PATH,
+  runsApi,
+} from '@/modules/game/infra/runs.api';
+import type {
+  BoardPlace,
+  FinishedRunAnswer,
+  Leaderboard,
+  PersonalBest,
+} from '@/modules/game/infra/runs.types';
 import type { RunResult } from '@/modules/game/lib/run';
 
 // The one place that talks to the API about a player's runs. Each call is made for one player
@@ -61,11 +71,19 @@ export interface FinishRunParams {
   heldToken: string | null;
 }
 
-/** What a game's result came to: the player's best of its level after it, and whether it is this one. */
+/**
+ * What a game's result came to: the player's best of its level after it, whether it is this one,
+ * and where the best is on the board.
+ */
 export interface FinishedRun {
   best: PersonalBest | null;
   /** This game is the best: it ranked, and beat the one before (or there was none). */
   newBest: boolean;
+  /**
+   * The best's place on its board, as the API answered: null with no best. It is the best's, not
+   * this game's: a game that did not beat it is answered with the place the best holds.
+   */
+  place: BoardPlace | null;
 }
 
 /**
@@ -140,6 +158,42 @@ export function wasAbandoned(error: unknown): boolean {
   return error instanceof Error && error.name === ABANDONED;
 }
 
-function finishedRunOf({ run, best }: FinishedRunAnswer): FinishedRun {
-  return { best, newBest: best?.run_id === run.id };
+function finishedRunOf({ run, best, place }: FinishedRunAnswer): FinishedRun {
+  return { best, newBest: best?.run_id === run.id, place };
+}
+
+export interface ReadLeaderboardParams {
+  /** The player who reads it, who must still be the one signed in: their own row is marked. */
+  uid: string;
+  /** The level whose board it is (`content/levels/<id>.json`). */
+  level: string;
+  /** Which content's board (`contentVersion`): a board compares games of one version alone. */
+  contentVersion: string;
+  signal?: AbortSignal;
+}
+
+/**
+ * A level's board, as the player `uid` sees it (`GET /v1/runs/leaderboards/{level}`): its top
+ * players, each by their handle or anonymous, and the player's own row (`you`), which the API marks
+ * from their token. Sent with their token alone, so another player's row is never marked as theirs.
+ */
+export async function readLeaderboard({
+  uid,
+  level,
+  contentVersion,
+  signal,
+}: ReadLeaderboardParams): Promise<Leaderboard> {
+  const token = await idTokenOf(uid);
+
+  if (token === null) {
+    throw abandoned('The player is no longer the one signed in: their board was not read.');
+  }
+
+  return unwrap(
+    await runsApi.GET(LEADERBOARD_PATH, {
+      params: { path: { level }, query: { content_version: contentVersion } },
+      headers: { Authorization: `Bearer ${token}` },
+      signal,
+    }),
+  );
 }

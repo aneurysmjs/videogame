@@ -13,3 +13,6 @@ export const RUNS_PATH = '/v1/runs' satisfies keyof paths;
 
 /** Where a run's result goes, `{id}` filled in (the page's last send, `finishRunOnClose`, too). */
 export const RUN_RESULT_PATH = '/v1/runs/{id}/result' satisfies keyof paths;
+
+/** Where a level's board is read, `{level}` filled in and its content version in the query. */
+export const LEADERBOARD_PATH = '/v1/runs/leaderboards/{level}' satisfies keyof paths;

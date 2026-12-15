@@ -1,5 +1,6 @@
 import { act, type RenderResult, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { GameView } from '@/modules/game/components/GameView';
@@ -34,6 +35,15 @@ vi.mock('@/modules/game/engine/createGame', () => ({
       dispose() {},
     };
   },
+}));
+
+// There is no router here: a link to another page is a plain one.
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ to, children, ...props }: ComponentProps<'a'> & { to: string }) => (
+    <a href={to} {...props}>
+      {children}
+    </a>
+  ),
 }));
 
 // The editor's model previews need WebGL too: they count how often they are started.
@@ -210,17 +220,18 @@ describe('GameView runs', () => {
 
     await fromTheMenu('Exit game');
     expect(screen.queryByText(/Your best:/)).not.toBeInTheDocument();
-    answered(view, test, { best: BEST, newBest: true });
+    answered(view, test, { best: BEST, newBest: true, place: null });
 
     expect(screen.getByText('A new best!')).toBeInTheDocument();
     expect(screen.getByText(/Your best:/)).toHaveTextContent('Your best: 12 enemies down in 3:04');
   });
 
-  it('never shows the best a game before it came to', async () => {
+  it('never shows the best, nor its place, a game before it came to', async () => {
     const test = testRuns();
     const view = await playing(test.runs);
     await fromTheMenu('Exit game');
-    answered(view, test, { best: BEST, newBest: true });
+    answered(view, test, { best: BEST, newBest: true, place: { rank: 1, players: 3 } });
+    expect(screen.getByText(/Your best ranks/)).toBeInTheDocument();
     const playAgain = async (made: number) => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Play again' }));
       await vi.waitFor(() => expect(game.made).toBe(made));
@@ -235,6 +246,7 @@ describe('GameView runs', () => {
     expect(screen.getByRole('heading', { name: 'You left the game' })).toBeInTheDocument();
     expect(screen.queryByText(/Your best:/)).not.toBeInTheDocument();
     expect(screen.queryByText('A new best!')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your best ranks/)).not.toBeInTheDocument();
 
     // A game left by the menu before its mouse was ever taken has no run at all.
     await playAgain(3);
@@ -242,6 +254,34 @@ describe('GameView runs', () => {
     expect(test.begun).toHaveLength(2);
     expect(screen.getByRole('heading', { name: 'You left the game' })).toBeInTheDocument();
     expect(screen.queryByText(/Your best:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your best ranks/)).not.toBeInTheDocument();
+  });
+
+  it('shows where the best is on the board, with the way to it', async () => {
+    const test = testRuns();
+    const view = await playing(test.runs);
+
+    await fromTheMenu('Exit game');
+    answered(view, test, { best: BEST, newBest: false, place: { rank: 2, players: 5 } });
+
+    expect(screen.getByText(/Your best ranks/)).toHaveTextContent(
+      'Your best ranks #2 of 5 players.',
+    );
+    expect(screen.getByRole('link', { name: 'See the leaderboard' })).toHaveAttribute(
+      'href',
+      '/leaderboard',
+    );
+  });
+
+  it('shows no place, nor the way to the board, for a best with none', async () => {
+    const test = testRuns();
+    const view = await playing(test.runs);
+
+    await fromTheMenu('Exit game');
+    answered(view, test, { best: BEST, newBest: true, place: null });
+
+    expect(screen.queryByText(/Your best ranks/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'See the leaderboard' })).not.toBeInTheDocument();
   });
 
   it('shows the exit screen as before with no best to show', async () => {
@@ -249,7 +289,7 @@ describe('GameView runs', () => {
     const view = await playing(test.runs);
 
     await fromTheMenu('Exit game');
-    answered(view, test, { best: null, newBest: false });
+    answered(view, test, { best: null, newBest: false, place: null });
 
     expect(screen.getByRole('heading', { name: 'You left the game' })).toBeInTheDocument();
     expect(screen.queryByText(/Your best:/)).not.toBeInTheDocument();

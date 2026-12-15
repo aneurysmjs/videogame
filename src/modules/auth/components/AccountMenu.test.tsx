@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiError } from '@/lib/apiClient';
+import type { ApiConfig } from '@/lib/apiConfig';
 import { LOCALE_STORAGE_KEY, readLocale } from '@/lib/locale';
 import { AccountMenu } from '@/modules/auth/components/AccountMenu';
 import { AccountSync } from '@/modules/auth/components/AccountSync';
@@ -41,8 +42,14 @@ const api = vi.hoisted(() => ({
   deleteAccount: vi.fn<(params: DeleteAccountParams) => Promise<void>>(),
 }));
 
+const apiConfig = vi.hoisted(() => ({
+  current: { ok: true, baseUrl: 'https://api.example.com' } as ApiConfig,
+}));
+
 vi.mock('@/lib/apiConfig', () => ({
-  API_CONFIG: { ok: true, baseUrl: 'https://api.example.com' },
+  get API_CONFIG() {
+    return apiConfig.current;
+  },
 }));
 // Its calls stand in; what a failed delete means (`deletedNothing`) is the real rule.
 vi.mock('@/modules/auth/infra/account', async (importOriginal) => ({
@@ -82,6 +89,7 @@ function accountOf(uid: string): Account {
     email: `${uid}@example.com`,
     created_at: '2026-12-13T10:00:00Z',
     updated_at: '2026-12-13T10:00:00Z',
+    handle: null,
     role: 'player',
   };
 }
@@ -111,6 +119,7 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  apiConfig.current = { ok: true, baseUrl: 'https://api.example.com' };
   firebase.report = undefined;
   firebase.watchUser.mockImplementation((onChange) => {
     firebase.report = onChange;
@@ -214,6 +223,27 @@ describe('AccountMenu', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Settings' }));
 
     expect(router.navigate).toHaveBeenCalledWith({ to: '/settings/preferences' });
+  });
+
+  it('opens the leaderboard', async () => {
+    const user = userEvent.setup();
+    await renderMenu(ada);
+
+    await user.click(screen.getByRole('button', { name: 'Account: Ada Lovelace' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Leaderboard' }));
+
+    expect(router.navigate).toHaveBeenCalledWith({ to: '/leaderboard' });
+  });
+
+  it('has no leaderboard in a build with no API, which keeps it', async () => {
+    apiConfig.current = { ok: false, reason: 'unset' };
+    const user = userEvent.setup();
+    await renderMenu(ada);
+
+    await user.click(screen.getByRole('button', { name: 'Account: Ada Lovelace' }));
+
+    expect(await screen.findByRole('menuitem', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Leaderboard' })).not.toBeInTheDocument();
   });
 
   it('hides itself when Firebase is not configured', async () => {
