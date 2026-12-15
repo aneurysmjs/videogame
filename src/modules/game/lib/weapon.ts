@@ -285,7 +285,48 @@ export const WEAPON = {
   release: 0.2,
   /** Seconds a muzzle flash lasts. */
   flash: 0.06,
+  /** Reloading: the muzzle well down and turned right in across the body, the breech up to her. */
+  reloading: { drop: 0.8, across: 0.75 },
 } as const satisfies Record<string, Carry | number>;
+
+/** 0 below `from`, 1 above `to`, easing in and out between. */
+function smooth(value: number, from: number, to: number): number {
+  const t = Math.max(0, Math.min(1, (value - from) / (to - from)));
+
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * The reload as it is drawn, `share` of the way through it (`reloadShare`, `lib/magazine.ts`;
+ * `null` while not reloading). Drawing only: nothing fires while a magazine reloads, so the
+ * weapon is let down without moving where a shot would leave from.
+ */
+export interface ReloadPose {
+  /** How far toward its reloading carry (`WEAPON.reloading`) the weapon is: 0 held as it was. */
+  lowered: number;
+  /** How far the left hand has gone from the handguard back to the breech, to load it. */
+  loading: number;
+}
+
+export const NOT_RELOADING: ReloadPose = { lowered: 0, loading: 0 };
+
+/**
+ * How a reload `share` of the way through is drawn: the weapon let down over its first sixth and
+ * brought back up over its last, the left hand back at the breech between, pushing a round in
+ * twice.
+ */
+export function reloadPose(share: number | null): ReloadPose {
+  if (share === null) {
+    return NOT_RELOADING;
+  }
+
+  const lowered = Math.min(smooth(share, 0, 0.16), 1 - smooth(share, 0.82, 1));
+  const there = Math.min(smooth(share, 0.12, 0.3), 1 - smooth(share, 0.7, 0.86));
+  // Two pushes while it is there: in, and out a little.
+  const push = 0.85 + 0.15 * Math.cos(((share - 0.3) / 0.4) * Math.PI * 4);
+
+  return { lowered, loading: there * (share > 0.3 && share < 0.7 ? push : 1) };
+}
 
 /**
  * A weapon carried, not aimed, in its holder's own frame (feet at the origin, facing +z, its right

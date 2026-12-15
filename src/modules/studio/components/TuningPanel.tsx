@@ -8,25 +8,27 @@ import {
   type TuningField,
   TUNING_FIELDS,
   type TuningGroup,
+  type WeaponGroup,
 } from '@/modules/game/lib/tuning';
 import { SettingSlider } from '@/modules/studio/components/SettingSlider';
 
 type TuningPanelProps = {
   control: Control<Tuning>;
 } & (
-  | { group: Exclude<TuningGroup, 'enemies' | 'weapons' | 'launchers'>; type?: never }
+  | { group: Exclude<TuningGroup, 'enemies' | WeaponGroup>; type?: never }
   /** The enemies' group holds every type's settings: these are `type`'s. */
   | { group: 'enemies'; type: EnemyType }
   /**
-   * The weapons' and the launchers' groups hold every weapon's settings: these are `type`'s (a
-   * weapon's id; a launcher's for the launchers').
+   * The weapons' groups (`WEAPON_GROUPS`) hold each weapon's settings: these are `type`'s (a
+   * weapon's id: a launcher's for the launchers', one with a magazine for the magazines'…).
    */
-  | { group: 'weapons' | 'launchers'; type: string }
+  | { group: WeaponGroup; type: string }
 );
 
 /**
  * The sliders for one group of settings (the character, the drones, one type of enemy, one
- * weapon, one launcher's rockets), each with its own reset.
+ * weapon, its magazine, its recoil, a launcher's rockets, a grenade launcher's grenades), each
+ * with its own reset.
  */
 export const TuningPanel: FC<TuningPanelProps> = ({ group, type, control }) => {
   const path = type === undefined ? group : `${group}.${type}`;

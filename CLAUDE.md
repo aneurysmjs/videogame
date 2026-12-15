@@ -611,7 +611,8 @@ src/modules/game/
                 #   the workbench's sliders and the content's schema are built from; orbitOf (the
                 #   normal view), catchUp (how it follows), droneOpacity, cameraProblems
     keyboard.ts # keyboard state + pure transitions (keyDown, keyUp, readIntent; readLaserKey,
-                #   readWeaponKey: 1 her gun, 2 her launcher, 3 her grenade launcher)
+                #   readWeaponKey: 1 her gun, 2 her launcher, 3 her grenade launcher;
+                #   readReloadKey: R)
     mouse.ts    # mouse aiming with a locked pointer: movement → turn and tilt (pointerMove, at
                 #   the camera's mouseSpeed, between its tilts), the buttons; retuneMouse (new
                 #   settings under a game), lookFrom (put it at a view)
@@ -621,6 +622,9 @@ src/modules/game/
                 #   shooting, enemies and drones
     shooting.ts # aim, projectiles in flight (stepFlight, launch, sweepProjectile) and the
                 #   player's weapon
+    magazine.ts # her weapons' magazines, the weapon's behaviour apart from what it fires
+                #   (MagazineTuning, Magazine): canFire, handleMagazine (a round spent, a reload
+                #   begun, a dry click), loadMagazine, putAway, callOffReloads
     rockets.ts  # a launcher's rockets (LauncherTuning): fireRocket, stepRockets (nose first,
                 #   bursting where they hit or at their range), motorBurns (a cut rocket's
                 #   halves: duds, the motor's burning on a moment)
@@ -631,17 +635,21 @@ src/modules/game/
     grenades.ts # a grenade launcher's grenades (GrenadeTuning): lobVelocity and lobShot (the
                 #   arc that lands one on the crosshair), launchGrenade, flyGrenades (into the
                 #   physics engine's world, stepped there, burst as their detonation says,
-                #   taken out once), burstsOn, grenadeMembership
+                #   taken out once), burstsOn, grenadeMembership; GRENADE_SETTINGS (what of
+                #   them the editor tunes: grenadeSettingsOf)
     explosionLook.ts # how a grenade's blast looks, from its id and age (blastLook: flash,
                 #   flames, sparks, smoke, shockwave, light; BLAST_LOOK), groundBelow
     trail.ts    # a grenade's smoke trail: dropsAlong (a puff every so far), trails (only
                 #   flying fast), trailPuff (a puff as it ages, and as its grenade goes)
     shake.ts    # the camera shaken by a blast, on real time: feltAt, jolt, settle, shakeTurn
+    recoil.ts   # a weapon's recoil, only seen (RecoilTuning): kickOf (the weapon back and its
+                #   muzzle up, on game time), viewKickOf (the view up, on real time), kickedPose
     weapon.ts   # the weapon each character holds: where (HoldPlace; Hold, with the weapon's
                 #   muzzle: weaponHold), how it is aimed and carried (aimWeapon, holdWeapon), and
                 #   its muzzle (muzzleOf), where every shot leaves; HOLD_FIELDS, BULK_FIELDS and
                 #   POINT_FIELDS (WEAPON_FIELDS), the rows the workbench's sliders and the
-                #   definitions' schemas are built from; POINT_MARKS, the points' colours
+                #   definitions' schemas are built from; POINT_MARKS, the points' colours;
+                #   reloadPose (a reload as it is drawn: the weapon let down, the hand back)
     arm.ts      # an arm as two bones: where the elbow goes for a hand to be somewhere (bendArm)
     laser.ts    # the laser: on/off and the cuts waiting their turn (LaserWeapon), the beam
                 #   (castBeam, sweepBeams), the cut a stroke of the beam across a solid makes
@@ -675,8 +683,9 @@ src/modules/game/
                 #   and two under her feet while she rises on a jump made in the air
     vitals.ts   # the player's health: damage, regen, going down, respawning
     hud.ts      # folds health reports into what the HUD shows (and counts hits for the flash);
-                #   weaponHud (which weapon is in her hand, how far her launcher has reloaded)
-                #   and weaponSlots (her weapons on their keys)
+                #   weaponHud (which weapon is in her hand, how far her launcher has reloaded,
+                #   her magazines: magazineHud), sameWeaponHud, and weaponSlots (her weapons
+                #   on their keys)
     sound.ts    # hear(): how loud and on which side a sound is for the player; per-sound volumes;
                 #   hum(): the laser's loop, louder and higher as the beam swings; sizzle(): its
                 #   other loop, where it lands; clankLoudness, paceClatter: the pieces' knocks
@@ -724,8 +733,9 @@ src/modules/game/
                    #   PropShape); createWeaponShapes: the weapons' models a
                    #   view draws, each loaded once; createMuzzleFlash
     hold.ts        # createArmament: a character's weapon and its arms on it (findArms, the bones
-                   #   bent each frame after the clips), its muzzle and its three points drawn;
-                   #   closeHands: the fingers, closed at load
+                   #   bent each frame after the clips), its muzzle and its three points drawn,
+                   #   its kick (fire(recoil)) and its reload drawn; closeHands: the fingers,
+                   #   closed at load
     pose.ts        # createPosedMesh: a skinned mesh as a plain one, in the pose it is drawn in
     dequantize.ts  # dequantize: a loaded model's mesh back in 32-bit metres, as before shrinking
     input.ts       # createKeyboardInput: DOM key events → lib/keyboard
@@ -775,7 +785,7 @@ src/modules/game/
                    #   of the folder with playFile) and keeps loops going with Web Audio
   assets/
     sounds/        # the recordings (.wav, .mp3), with a README saying where each came from, and
-                   #   the laser's sounds and the pieces' clank, made by
+                   #   the laser's sounds, the pieces' clank and a weapon's reload, made by
                    #   scripts/make-laser-sounds.mts
     characters/    # a folder a character (player/, enemy-type-1/, enemy-type-2/), from
                    #   Meshy.ai: model.glb (the rigged mesh, with or without clips) and
@@ -918,8 +928,9 @@ plugin for the dev server only (see Editor).
   `stepGame(state, { input, dt, setup, ports })` → `{ state, events, cameraYaw }`. Every rule
   of the step is in it; `createGame` holds none.
   - **The game is one plain object** (`GameState`): the player, her heading, vitals, weapon and
-    aim, which of her weapons is in her hand (`armed`, 1, 2 or 3), her launcher's `reload` and
-    her grenade launcher's `grenadeCooldown`, the laser and the beam to draw (`beam`, a
+    aim, which of her weapons is in her hand (`armed`, 1, 2 or 3), her launcher's `reload`, her
+    grenade launcher's `grenadeCooldown`, her weapons' `magazines` (rounds left, and the reload
+    of the one in her hand: see Grenade launcher), the laser and the beam to draw (`beam`, a
     `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
     (`rockets`), the grenades (`grenades`), the explosions going off (`explosions`), the drones
     and their shots, the pieces, the step's `noises`, the score (`enemiesDown`), and `before` (what the step began
@@ -931,12 +942,13 @@ plugin for the dev server only (see Editor).
     made by `gameSetup({ content, level, tuning, seed })`. The handle's setters change one or
     the other: `retuneSetup` and `retuneGame` for new tuning, `respawnEnemies(state, world)`.
   - **What she asks of it** (`GameInput`): the keys' intent, the camera's yaw, the trigger, the
-    laser's key and button, the weapon picked (`pick`: 1, 2 or 3, or none), and the aim ray from
-    the camera through the crosshair, the middle of the view (`AimRay`), all read once per step
-    before it.
+    laser's key and button, the weapon picked (`pick`: 1, 2 or 3, or none), the reload key
+    (`reload`: R), and the aim ray from the camera through the crosshair, the middle of the
+    view (`AimRay`), all read once per step before it.
   - **Its order is fixed** (its doc comment lists the eleven parts): controls, the weapon picked
-    first; enemies, hearing the last step's noises; the player; her weapon, launcher or
-    grenade launcher; the drones; hits; the rockets, then the grenades (the physics engine's
+    first, the weapon put away no longer reloading; enemies, hearing the last step's noises;
+    the player; her weapon, launcher or grenade launcher, as its magazine allows (it reloads
+    first, then fires, then spends the round); the drones; hits; the rockets, then the grenades (the physics engine's
     world, stepped once, there), and every burst an explosion; the pieces; the laser, a cut a step at most;
     bolts, health and respawn; the enemies' own sounds. **Tests pin it by its
     effects** (`game.test.ts`): enemies see her where the step found her (they move first), a
@@ -946,7 +958,8 @@ plugin for the dev server only (see Editor).
   - **What it causes outside itself is a list of events** (`GameEvent`, in the order they
     happened): `sound` (a named sound, already heard from where she stood), `file` (an enemy's
     own sound), `loop` (the laser's hum and its sizzle, each every step, `null` to stop),
-    `playerFired` and `enemyFired` (muzzle flashes), `enemiesDown` (the score), `cutDown` (the
+    `playerFired` (a muzzle flash, and the weapon's `recoil` to draw, or `null`) and
+    `enemyFired` (muzzle flashes), `enemiesDown` (the score), `cutDown` (the
     laser killed: a beat of slow motion), `health` (whole points, when they change),
     `respawned`, `armed` (she took up the weapon on a key), `reloading` (her launcher fired:
     it is ready in `seconds`) and `exploded` (a blast went off: where, how far it reaches,
@@ -1055,8 +1068,9 @@ plugin for the dev server only (see Editor).
   aim.** A click on the game locks the pointer to it (see Camera); the mouse then turns the
   camera and tilts it, and ←/→ turn it too. She walks relative to the camera: W forward, S back
   (slower), A/D sideways (↑/↓ as W/S). 1, 2 and 3 put her gun, her launcher or her grenade
-  launcher in her hand (`readWeaponKey`; see Rocket launcher, Grenade launcher). Q and E are
-  not the game's.
+  launcher in her hand (`readWeaponKey`; see Rocket launcher, Grenade launcher). R reloads the
+  weapon in her hand, if it has a magazine that is not full (`readReloadKey`, once a press, key
+  repeat ignored; with Cmd or Ctrl it is the browser's). Q and E are not the game's.
   - **She faces what the crosshair is on, walking or standing**: turn the camera and she turns
     with it. Each step, the step takes the point under the crosshair (`aimPoint` along the aim
     ray through the middle of the view: an enemy where it stood, else a block or the floor) and
@@ -1155,6 +1169,12 @@ plugin for the dev server only (see Editor).
     to 0.89° for 0.45 s while the aim camera moved 0.000002° (float noise). A rocket's blast
     shakes nothing yet: the owner keeps the rockets as they were for now (`shaking` in
     `createGame`, the weapons that fire grenades).
+  - **A weapon's recoil tips the view up, never the aim** (`viewKickOf`, `lib/recoil.ts`; see
+    Grenade launcher): `playerFired` carries the weapon's `recoil`, and `seen` is tipped up by
+    its `view` (1.5° for the grenade launcher), easing back over its `settle` (0.25 s) of real
+    time, on top of any shake. Measured in a browser: the drawn view tipped up 1.31° in the
+    first frame after a grenade left, and was level again 263 ms later, with the game at a
+    tenth of its speed (it goes by real time).
 - **Shooting** (`lib/shooting.ts`): the left button is a trigger (`held` + a `pressed` edge,
   `lib/mouse.ts`), read once per physics step. Shots aim at the crosshair: a camera ray through
   the middle of the view finds the first block or the floor beyond the character (`aimPoint`), and the
@@ -1632,12 +1652,13 @@ plugin for the dev server only (see Editor).
     recompile every material) and its eye and band flare. She **stands on them** while they
     lift (`liftedAir`, see The character's model). The second jump sounds as the first does:
     the lift has no sound of its own.
-- **Sound** (`lib/sound.ts`, `engine/sound.ts`): fourteen sounds played once, one file each
+- **Sound** (`lib/sound.ts`, `engine/sound.ts`): seventeen sounds played once, one file each
   (the player's shot, a drone's shot, an enemy's bolt, an enemy going down, the player going
   down, a jump, the laser coming on, going off and cutting, a rocket launched, a rocket or a
   grenade bursting, a piece knocking against something, a grenade launched and a grenade
-  bouncing), two loops, the laser's hum and its sizzle, and the
-  enemies' sounds, which the editor gives from any file in the folder.
+  bouncing, a reload begun and done, and a trigger pulled on an empty magazine), two loops,
+  the laser's hum and its sizzle, and the enemies' sounds, which the editor gives from any
+  file in the folder.
   - **The enemies' sounds** (`lib/enemySounds.ts`, `Tuning.enemySounds`, one `EnemyTypeSounds`
     per type) are of two kinds, both pure, both from the step:
     - **On an animation** (`animations`, one per `ANIMATION_PARTS`: idle, walk, run, walk
@@ -1692,10 +1713,12 @@ plugin for the dev server only (see Editor).
     `assets/sounds/README.md` lists the source of each. Keep that list current, trim leading
     silence from any new recording and bring its peak to about -1 dB, so the volumes in
     `content/sounds.json` keep their meaning.
-  - **The laser's sounds and the clank are made, not recorded**:
-    `node scripts/make-laser-sounds.mts` writes the six (`laser-on`, `laser-off`, `laser-cut`,
-    `laser-hum`, `laser-sizzle`, `piece-clank`) from sine waves and seeded noise (the same
-    bytes every run), so nobody else's sound is in them and there is nothing to license.
+  - **The laser's sounds, the clank and a weapon's reload are made, not recorded**:
+    `node scripts/make-laser-sounds.mts` writes the nine (`laser-on`, `laser-off`, `laser-cut`,
+    `laser-hum`, `laser-sizzle`, `piece-clank`, and `weapon-reload`, `weapon-reloaded`,
+    `weapon-dry-fire`) from sine waves and seeded noise (the same bytes every run), so nobody
+    else's sound is in them and there is nothing to license. The reload's three are stand-ins
+    (clicks of metal): the owner will give recordings.
     Change a sound by changing the numbers there. They are meant to recall the hum of a film's
     energy sword without being it: never replace them with a clip taken from a film or a game,
     whatever license the upload claims.
@@ -1878,9 +1901,10 @@ plugin for the dev server only (see Editor).
   - **A weapon is a definition of its own, and a character names the one it carries**
     (`content/weapons/<id>.json`, `WeaponDefinition`): its `look` (`body`, `accent`,
     `bulk`), its three `points` along it from the held end (`grip`, `support`, `muzzle`),
-    its `shot` (the look of what it fires), its `cutFace` (what a cut through it shows) and its
-    `tuning` (`speed`, `damage`: what its shots do, the editor's Weapons section). A
-    character's definition says
+    its `shot` (the look of what it fires), its `cutFace` (what a cut through it shows), its
+    `tuning` (`speed`, `damage`: what its shots do, the editor's Weapons section), and, if it
+    has them, its `magazine` (`rounds`, `reload`: her weapons only) and its `recoil` (`kick`,
+    `climb`, `view`, `settle`: only seen). A character's definition says
     `"weapon": "rifle"`, so **changing a character's weapon is one line** (`weapons.test.ts`
     shows it with the runner carrying the soldier's rifle). `carriedBy(character, weapons)` gives what
     the rules and the views take: the weapon, its `Hold` and its `WeaponDesign`. Two
@@ -1905,7 +1929,10 @@ plugin for the dev server only (see Editor).
     (`fireInterval`, `windup`, `volleyGap`), and so is how far a bolt reaches
     (`ENEMY.boltReach`, `SHOOTING.reach`: a slower weapon's shots live longer, not shorter).
     The player's shots fly at her weapon's `speed`; they take one hit off an enemy, whatever
-    its `damage` says, which counts only in an enemy's hands.
+    its `damage` says, which counts only in an enemy's hands. A magazine is the weapon's
+    behaviour too, kept apart from what it fires (`lib/magazine.ts`: the step asks it whether
+    the weapon may fire, makes the shot, rocket or grenade, then tells it a round left), and
+    so is its recoil (`lib/recoil.ts`), which no rule reads.
   - **Carried, ready or aimed** (`Stance`, `holdWeapon`): lowered across the body with nothing
     going on, up while firing. The player's stays on what it was last fired at for
     `WEAPON.aimHold`. An enemy's goes by its mood (`enemyStance`: patrol lowered, search
@@ -1913,6 +1940,15 @@ plugin for the dev server only (see Editor).
     and what is behind it (beyond `WEAPON.aimTurn`) is not aimed at through its own body. It
     comes up in `WEAPON.raise` and down in `WEAPON.lower`: this easing is drawing only, the
     rules never wait for it.
+  - **Kicked and reloaded, drawn only** (`createArmament`'s `fire(recoil)` and `reloading`).
+    A shot of a weapon with a `recoil` draws it pushed back along its barrel by `kick` and
+    its muzzle tipped up by `climb`, easing back over `settle` of game time (`kickedPose` over
+    the pose, never kept in it: settled, the weapon is where the rules have it, to the
+    millimetre, `hold.test.ts`). A reload draws it let down and turned across her body
+    (`WEAPON.reloading`, `reloadPose`), her left hand going back from the handguard to the
+    breech and pushing twice; never while it is aimed (the laser's aim wins), and a reload
+    drops the aim held after a shot, so it shows. Nothing moves where a shot leaves from:
+    nothing fires while a magazine reloads.
   - **Drawn from primitives** (`createWeapon`, from a `WeaponDesign`: the weapon's look and
     its grip and support, `designOf`; `createArmament({ root, hold, design, … })` takes both
     as values): a stock, receiver, grip,
@@ -2041,8 +2077,9 @@ plugin for the dev server only (see Editor).
     fins) in its launcher's look, with an unlit flame; its blast is drawn by the explosions'
     view. `rocketLaunch` and `explosion` are recordings the owner gave
     (`rocket-launcher.mp3`, `rocket-launcher-explosion.mp3`), used as they came: see the sounds'
-    README. The HUD's `WeaponBar` shows her weapons on their keys, the one in her hand, and the
-    reload (`weaponHud`, `weaponSlots`), and `ControlsHint` says what 1, 2 and 3 do.
+    README. The HUD's `WeaponBar` shows her weapons on their keys, the one in her hand, the
+    reload and her magazines (`weaponHud`, `weaponSlots`), and `ControlsHint` says what 1, 2, 3
+    and R do.
   - **Tuned in the editor** (Weapons, the launcher, Rockets: `Tuning.launchers`), its defaults
     in its weapon's file.
   - **Done when it held**, in a browser: 2 put the launcher in her hands, a click sent a rocket
@@ -2119,7 +2156,7 @@ plugin for the dev server only (see Editor).
     heavy one.
 
 - **Grenade launcher** (`lib/grenades.ts`, `engine/grenades.ts`,
-  `content/weapons/grenade-launcher.json`; built in phases from the owner's spec, phase 4 of 6
+  `content/weapons/grenade-launcher.json`; built in phases from the owner's spec, phase 5 of 6
   so far): a weapon with a `grenade` (a `GrenadeTuning`) lobs grenades, which the physics
   engine moves (see The physics engine).
   - **Who carries one**: the player only, on key 3 (`PlayerDefinition.grenadeLauncher`), held
@@ -2132,8 +2169,22 @@ plugin for the dev server only (see Editor).
     that arc (`GameState.aim`, `GRENADE.aimAlong` up it), not at the crosshair under it. One
     out of reach goes at 45° and falls short. `inherit` adds that share of her own going over
     the floor (0: none). Held or clicked, it fires every `cooldown`
-    (`GameState.grenadeCooldown`), and only once the physics engine is in: before, nothing
-    fires and no cooldown is spent.
+    (`GameState.grenadeCooldown`), as its magazine allows, and only once the physics engine is
+    in: before, nothing fires, and no cooldown nor round is spent.
+  - **Its magazine** (its file's `magazine`, `lib/magazine.ts`, `GameState.magazines`; phase
+    5): 6 rounds, reloaded whole in 2.5 s, with no spare rounds to run out of. A grenade spends
+    a round; the last sets it reloading at once, and so does taking it up empty; R starts a
+    reload while it is not full. Nothing fires while it reloads (and the weapon is aimed at
+    nothing, so the reload is drawn), and full again it fires in that same step if the trigger
+    is held. A trigger pressed on it empty clicks (`dryFire`). Putting it away calls a reload
+    off, its rounds kept (no reload runs in her pocket), and so does going down; she comes back
+    with every magazine full, as a game starts. Its fire rate is still `cooldown`. Only her
+    weapons have one: `contentProblems` refuses a magazine on a weapon an enemy carries (they
+    never reload). Rockets have none.
+  - **Its recoil** (its file's `recoil`, `lib/recoil.ts`; phase 5): only seen. The weapon jumps
+    back 8 cm in her hands and its muzzle tips up 8° (on game time, see Weapons), the view tips
+    up 1.5° (on real time, see Camera), all back in 0.25 s; her aim, and so where the next
+    grenade lands, never moves, and neither does she.
   - **A grenade's life** (`Grenade.phase`): made by the shot (`created`), put into the world as
     the same step's grenades fly (`flyGrenades`: a ball, `ballOf`, with continuous collision),
     moved by it (`active`: the state keeps a plain copy of where the world left it), then burst
@@ -2156,10 +2207,17 @@ plugin for the dev server only (see Editor).
     going while faster than 5 m/s (none rolling or at rest), each growing, rising and fading
     over 0.6 s, from a pool of 96 in one draw call; a grenade gone takes its trail with it, its
     puffs fading in 0.15 s. `grenadeLaunch` is its own recording (`grenade-launcher-shot.mp3`,
-    the owner's). Its blast is still the rocket's `explosion` and its bounce the pieces' clank:
-    the owner will give recordings later. The HUD's slot 3 shows no reload yet.
-  - **Not in the editor yet**: its numbers are its file's (phase 5: ammunition, reload,
-    recoil, the editor's rows).
+    the owner's). Its blast is still the rocket's `explosion` and its bounce the pieces' clank,
+    and its reload's `reload`, `reloaded` and `dryFire` are made stand-ins (see Sound): the
+    owner will give recordings later. **The HUD's slot 3** (`WeaponBar`) shows its rounds left
+    of those it holds (`5/6`, and a pip each, those left lit), and while it reloads, how far
+    (a bar, in twentieths); `ControlsHint` says what R does.
+  - **Tuned in the editor** (phase 5; Weapons, the grenade launcher picked): its Magazine
+    (rounds, reload time), its Recoil (kick, muzzle climb, view kick, settles in) and its
+    Grenades (cooldown, fuse, bounce, and the blast's five, as a launcher's rows:
+    `Tuning.magazines`, `Tuning.recoils`, `Tuning.grenades`). How it goes off (`detonation`)
+    and the ball (radius, mass, friction, gravity, damping, drag, inherit) stay its file's.
+    Export and Save to project write them back to `weapons/grenade-launcher.json`.
   - **Done when it held**, in a browser on the yard: 3 put it in her hands, a click lobbed a
     grenade onto the floor under the crosshair some 5 m off, seen in flight with its shadow,
     and it burst there 0.2 s later in a 6 m fireball, both sounds played; held, it fired every
@@ -2170,7 +2228,18 @@ plugin for the dev server only (see Editor).
     wall behind it, its fire spread orange with sparks streaking out, its ring ran over the
     floor, and its smoke rose grey to 2 s and was gone by 2.5 s; one pool light was lit, none on
     the low tier, where the glow and the ring drew on the floor. A rocket on key 2 still burst
-    as its fireball, with no light. The shake was measured as in Camera.
+    as its fireball, with no light. The shake was measured as in Camera. Phase 5, in headless
+    Chrome on the yard (a scratch page mounting the admin's game, her untouchable): the
+    trigger held, six grenades left 0.8 s apart and slot 3 counted down from 6/6 to 0/6; the
+    last set it reloading at once, with its sound, nothing left it for 2.5 s while the bar
+    filled, and it was full and fired again in one step, the trigger still held. R with five
+    left filled it in 2.5 s. 1 a second into a reload called it off, the rounds kept, and no
+    reload ran with the gun in her hand; taken up empty, it reloaded from the start, and a
+    click on it then clicked dry. Seen from her side (the drawn camera moved, in that page
+    only), the weapon was let down and turned across her, her left hand back at the breech,
+    half way through a reload, and on a shot it jumped back with its muzzle tipped up, then
+    was where it had been aimed. The view's kick was measured as in Camera. Rounds raised to 8
+    in the editor's Magazine part showed 6/8 on slot 3 at once, and R then filled it to 8/8.
 - **Content** (`content/`, `lib/content.ts`, `infra/content.ts`, `infra/content.schema.ts`): what
   the game is made of, as JSON files: a type of enemy a file in `content/enemies/`, a weapon a
   file in `content/weapons/`, a level a file in `content/levels/`, a prop a file in
@@ -2193,8 +2262,8 @@ plugin for the dev server only (see Editor).
     unique, sorted by `order`, a level, a prop or a weapon named for its id, every character
     carrying a weapon there is) and `contentProblems` (every
     sound named is a recording, chase speed under the player's, holds over a barricade and at
-    the eye, grip before support, a grenade launcher hers only and firing grenades, the laser's
-    hum under an enemy's shot, a level names only
+    the eye, grip before support, a grenade launcher hers only and firing grenades, a magazine
+    only on her weapons, the laser's hum under an enemy's shot, a level names only
     types and props there are, decor under a barricade, a camera whose normal view is between
     its tilts: `cameraProblems`) are what the tests, the import script
     and the editor call. `infra/content.test.ts` runs them over the shipped files.
@@ -2285,7 +2354,12 @@ plugin for the dev server only (see Editor).
   weapon, at `tuning.weapons.<id>` (`TUNING_FIELDS.weapons`: its shots' `speed` and
   `damage`), and the launchers' `LauncherTunings`: one per weapon with a `launcher`, at
   `tuning.launchers.<id>` (`TUNING_FIELDS.launchers`: cooldown, range, blast radius, blast
-  damage, damage at the edge, blast push, knockback). **Their defaults are content**: each
+  damage, damage at the edge, blast push, knockback). So are the weapons with a `magazine`
+  (`tuning.magazines.<id>`: rounds, reload), a `recoil` (`tuning.recoils.<id>`: kick, climb,
+  view, settle) and a `grenade` (`tuning.grenades.<id>`, `GRENADE_SETTINGS`: cooldown, fuse,
+  restitution, and the blast's rows as a launcher's), each group with its rows in
+  `TUNING_FIELDS` (`WEAPON_GROUPS` lists them), read setting by setting like the rest: a draft
+  saved before a group was there reads its defaults. **Their defaults are content**: each
   definition's `tuning`
   (`player.json`, `drones.json`, `enemies/*.json`, `weapons/*.json`), gathered into `DEFAULT_TUNING` by
   `infra/content.ts` (`defaultTuning`). Those values live **only** there, not in
@@ -2376,9 +2450,11 @@ plugin for the dev server only (see Editor).
   - **One Weapons section for every weapon** (`WeaponsSection`), after the enemies, as theirs:
     a "Weapon" picker, a line saying who carries it ("Carried by you and Runner."), and its
     sliders (`TUNING_FIELDS.weapons`: how fast its shots fly, what they take off the player).
-    Its reset puts back the picked weapon; the header's, every weapon. A launcher has a Rockets
-    part under its sliders (`TuningPanel group="launchers"`), put back by the same resets. A
-    weapon tuned is a `weapons/<id>.json` changed, in Export and Save to project.
+    Its reset puts back the picked weapon; the header's, every weapon. Under its sliders, a
+    part for each of the weapon's other groups it has (`WEAPON_GROUPS`, `TuningPanel group=…`):
+    Magazine, Recoil, Rockets (a launcher) and Grenades (a grenade launcher), put back by the
+    same resets. "Carried by" counts her launcher and grenade launcher as hers (`carriersOf`).
+    A weapon tuned is a `weapons/<id>.json` changed, in Export and Save to project.
   - **The Character and Enemies sections show their model** (`ModelNote` → `ModelPreview`,
     when there is a `player/model.glb` / `enemy-type-<n>/model.glb`; the note under it says
     where the model is and where its animations go):
@@ -2468,8 +2544,9 @@ plugin for the dev server only (see Editor).
   `GameEvents` callbacks passed to `createGame` (`onEnemiesDown(total)` feeds the Scoreboard,
   `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`, `onLoading(progress)`
   the LoadingBar, `onPointerLock(locked)` Click to play and the pause on letting go,
-  `onWeapon(weapon)` the WeaponBar: a `WeaponHud`, when the weapon in her hand or the reload,
-  in twentieths, changes). When the
+  `onWeapon(weapon)` the WeaponBar: a `WeaponHud`, when the weapon in her hand, the reload or
+  a magazine (rounds, of how many, and its reload, in twentieths) changes, `sameWeaponHud`).
+  When the
   HUD needs more
   game state, add a callback there; React never touches three.js objects. The score and health
   come from the step's events (`enemiesDown`, `health`), which `createGame` hands to these
@@ -2707,7 +2784,8 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   `TEST_LEVEL` (a small level that passes every check, to break one at a time), `TEST_PROP`,
   `TEST_MISSILE` (a rod for the cuttables' tests), `TEST_LAUNCHER` (a launcher, hers in
   `TEST_CONTENT`) with `TEST_ROCKETS` (its rockets as tuned), and `TEST_GRENADE_LAUNCHER` (hers
-  on key 3) with `TEST_GRENADES` (its grenades). The step's tests play on them
+  on key 3) with `TEST_GRENADES` (its grenades), `TEST_MAGAZINE` and `TEST_RECOIL` (its
+  magazine, of 3 rounds, and its recoil). The step's tests play on them
   with `createBoxLaserPort` (`lib/testLaserPort.ts`) for the laser, and the grenades' on a real
   Rapier world (`createPhysicsWorld`, Rapier's WASM running in Node). Tests of the
   editor, the schema and saved settings read the shipped definitions (`CONTENT`) and

@@ -2,6 +2,9 @@ import type { CharacterTuning } from '@/modules/game/lib/character';
 import type { DroneTuning } from '@/modules/game/lib/drones';
 import type { EnemyTuning, EnemyTunings } from '@/modules/game/lib/enemies';
 import type { EnemySounds } from '@/modules/game/lib/enemySounds';
+import type { GrenadeSettings, GrenadeSettingTunings } from '@/modules/game/lib/grenades';
+import type { MagazineTuning, MagazineTunings } from '@/modules/game/lib/magazine';
+import type { RecoilTuning, RecoilTunings } from '@/modules/game/lib/recoil';
 import type { LauncherTuning, LauncherTunings } from '@/modules/game/lib/rockets';
 import type { WeaponTuning, WeaponTunings } from '@/modules/game/lib/weapon';
 
@@ -32,6 +35,21 @@ export interface Tuning {
    */
   launchers: LauncherTunings;
   /**
+   * How many rounds each weapon with a magazine fires before it reloads, and how long that takes,
+   * by its id: only the weapons with one (`WeaponDefinition.magazine`), in her hands only.
+   */
+  magazines: MagazineTunings;
+  /**
+   * How each weapon with a recoil kicks as she fires it, by its id: only the weapons with one
+   * (`WeaponDefinition.recoil`). Drawn only.
+   */
+  recoils: RecoilTunings;
+  /**
+   * What each grenade launcher's grenades do, of what the editor changes (`GrenadeSettings`), by
+   * its weapon's id: only the weapons that fire grenades (`WeaponDefinition.grenade`).
+   */
+  grenades: GrenadeSettingTunings;
+  /**
    * What each type of enemy sounds like (`lib/enemySounds.ts`): picked in the editor, not
    * sliders, so it has no rows in `TUNING_FIELDS`.
    */
@@ -39,7 +57,20 @@ export interface Tuning {
 }
 
 /** The groups of sliders, each with its rows in `TUNING_FIELDS`. */
-export type TuningGroup = 'character' | 'drones' | 'enemies' | 'weapons' | 'launchers';
+export type TuningGroup =
+  | 'character'
+  | 'drones'
+  | 'enemies'
+  | 'weapons'
+  | 'launchers'
+  | 'magazines'
+  | 'recoils'
+  | 'grenades';
+
+/** The groups that hold a weapon's settings, by its id: the Weapons section's parts. */
+export const WEAPON_GROUPS = ['weapons', 'magazines', 'recoils', 'launchers', 'grenades'] as const;
+
+export type WeaponGroup = (typeof WEAPON_GROUPS)[number];
 
 /**
  * What a setting is counted in: `s` for seconds, `×` for a multiple, `N·s` for an impulse… Empty
@@ -310,6 +341,114 @@ const LAUNCHER_FIELDS: Fields<LauncherTuning> = [
   },
 ];
 
+/** A weapon's magazine: how many rounds, and how long it takes to fill again. */
+const MAGAZINE_FIELDS: Fields<MagazineTuning> = [
+  {
+    key: 'rounds',
+    label: 'tuning.magazines.rounds.label',
+    hint: 'tuning.magazines.rounds.hint',
+    min: 1,
+    max: 30,
+    step: 1,
+    unit: '',
+  },
+  {
+    key: 'reload',
+    label: 'tuning.magazines.reload.label',
+    hint: 'tuning.magazines.reload.hint',
+    min: 0.2,
+    max: 8,
+    step: 0.1,
+    unit: 's',
+  },
+];
+
+/** How a weapon kicks as she fires it: drawn only, never her aim. */
+const RECOIL_FIELDS: Fields<RecoilTuning> = [
+  {
+    key: 'kick',
+    label: 'tuning.recoils.kick.label',
+    hint: 'tuning.recoils.kick.hint',
+    min: 0,
+    max: 0.3,
+    step: 0.01,
+    unit: 'm',
+  },
+  {
+    key: 'climb',
+    label: 'tuning.recoils.climb.label',
+    hint: 'tuning.recoils.climb.hint',
+    min: 0,
+    max: 30,
+    step: 1,
+    unit: '°',
+  },
+  {
+    key: 'view',
+    label: 'tuning.recoils.view.label',
+    hint: 'tuning.recoils.view.hint',
+    min: 0,
+    max: 5,
+    step: 0.1,
+    unit: '°',
+  },
+  {
+    key: 'settle',
+    label: 'tuning.recoils.settle.label',
+    hint: 'tuning.recoils.settle.hint',
+    min: 0.05,
+    max: 1,
+    step: 0.05,
+    unit: 's',
+  },
+];
+
+/** The launchers' row for `key`: a grenade's blast is a rocket's, held to the same ranges. */
+function blastRow<
+  K extends 'blastRadius' | 'blastDamage' | 'edgeDamage' | 'blastPush' | 'knockback',
+>(key: K): TuningField<K> {
+  return LAUNCHER_FIELDS.find((field) => field.key === key) as TuningField<K>;
+}
+
+/**
+ * What the editor changes of a grenade launcher's grenades: how often, the fuse, the bounce, and
+ * its blast, whose rows are the launchers' (the same blast, the same text).
+ */
+const GRENADE_FIELDS: Fields<GrenadeSettings> = [
+  {
+    key: 'cooldown',
+    label: 'tuning.grenades.cooldown.label',
+    hint: 'tuning.grenades.cooldown.hint',
+    min: 0.1,
+    max: 10,
+    step: 0.05,
+    unit: 's',
+  },
+  {
+    key: 'fuse',
+    label: 'tuning.grenades.fuse.label',
+    hint: 'tuning.grenades.fuse.hint',
+    min: 0.1,
+    max: 10,
+    step: 0.1,
+    unit: 's',
+  },
+  {
+    key: 'restitution',
+    label: 'tuning.grenades.restitution.label',
+    hint: 'tuning.grenades.restitution.hint',
+    min: 0,
+    max: 1,
+    step: 0.05,
+    unit: '',
+  },
+  blastRow('blastRadius'),
+  blastRow('blastDamage'),
+  blastRow('edgeDamage'),
+  blastRow('blastPush'),
+  blastRow('knockback'),
+];
+
 /** The rows of every group. */
 export interface TuningFields {
   character: Fields<CharacterTuning>;
@@ -317,12 +456,16 @@ export interface TuningFields {
   enemies: Fields<EnemyTuning>;
   weapons: Fields<WeaponTuning>;
   launchers: Fields<LauncherTuning>;
+  magazines: Fields<MagazineTuning>;
+  recoils: Fields<RecoilTuning>;
+  grenades: Fields<GrenadeSettings>;
 }
 
 /**
  * The rows of each group. The enemies' are those of one type: each type has them all, so their
  * values are at `enemies.<type>.<key>`; the weapons' likewise, at `weapons.<weapon>.<key>`, and
- * the launchers' at `launchers.<weapon>.<key>`.
+ * the other weapons' groups (`WEAPON_GROUPS`: launchers, magazines, recoils, grenades) at
+ * `<group>.<weapon>.<key>`, for the weapons that have one.
  */
 export const TUNING_FIELDS: TuningFields = {
   character: [
@@ -467,6 +610,9 @@ export const TUNING_FIELDS: TuningFields = {
   enemies: ENEMY_FIELDS,
   weapons: WEAPON_TUNING_FIELDS,
   launchers: LAUNCHER_FIELDS,
+  magazines: MAGAZINE_FIELDS,
+  recoils: RECOIL_FIELDS,
+  grenades: GRENADE_FIELDS,
 };
 
 /**

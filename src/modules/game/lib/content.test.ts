@@ -174,6 +174,11 @@ describe("a character's weapon", () => {
     expect(carriersOf(shared, TEST_CANNON.id)).toEqual(['player', 'brute']);
     expect(carriersOf(shared, 'bow')).toEqual([]);
   });
+
+  it('is carried by her on whichever key it is: her launcher and her grenade launcher too', () => {
+    expect(carriersOf(TEST_CONTENT, TEST_LAUNCHER.id)).toEqual(['player']);
+    expect(carriersOf(TEST_CONTENT, TEST_GRENADE_LAUNCHER.id)).toEqual(['player']);
+  });
 });
 
 describe('contentProblems', () => {
@@ -285,6 +290,22 @@ describe('contentProblems', () => {
 
     expect(contentProblems(lobbing, LIBRARY)).toEqual([
       expect.stringContaining('a grenade launcher: only the player fires grenades'),
+      // Its magazine is hers alone too.
+      expect.stringContaining('which has a magazine: only the player reloads'),
+    ]);
+  });
+
+  it('gives a magazine to her weapons only: an enemy never reloads', () => {
+    const weapon = TEST_CONTENT.enemies[0].weapon;
+    const loaded = {
+      ...TEST_CONTENT,
+      weapons: TEST_CONTENT.weapons.map((each) =>
+        each.id === weapon ? { ...each, magazine: { rounds: 30, reload: 2 } } : each,
+      ),
+    };
+
+    expect(contentProblems(loaded, LIBRARY)).toEqual([
+      expect.stringContaining(`carries "${weapon}", which has a magazine: only the player reloads`),
     ]);
   });
 

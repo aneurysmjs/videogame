@@ -34,6 +34,9 @@ describe('tuningSchema', () => {
       types: Object.keys(TEST_TUNING.enemies),
       weapons: Object.keys(TEST_TUNING.weapons),
       launchers: Object.keys(TEST_TUNING.launchers),
+      magazines: Object.keys(TEST_TUNING.magazines),
+      recoils: Object.keys(TEST_TUNING.recoils),
+      grenades: Object.keys(TEST_TUNING.grenades),
     });
 
     expect(schema.parse(TEST_TUNING)).toEqual(TEST_TUNING);
@@ -58,6 +61,16 @@ describe('tuningSchema', () => {
         `weapons.${weapon}`,
         DEFAULT_TUNING.weapons[weapon],
       ]),
+      // And every weapon with a part (rockets, a magazine, a recoil, grenades) has all of it.
+      ...(['launchers', 'magazines', 'recoils', 'grenades'] as const).flatMap((group) =>
+        Object.entries(DEFAULT_TUNING[group]).map(
+          ([weapon, values]): [TuningGroup, string, unknown] => [
+            group,
+            `${group}.${weapon}`,
+            values,
+          ],
+        ),
+      ),
     ];
     expect(Object.keys(DEFAULT_TUNING.enemies)).toEqual(TYPES);
     expect(Object.keys(DEFAULT_TUNING.weapons).sort()).toEqual([...WEAPONS].sort());
@@ -161,9 +174,50 @@ describe('parseSavedTuning', () => {
           { ...launcher, blastRadius: 6, cooldown: 1.5 },
         ]),
       ),
+      magazines: Object.fromEntries(
+        Object.entries(DEFAULT_TUNING.magazines).map(([id, magazine]) => [
+          id,
+          { ...magazine, rounds: 4, reload: 1.2 },
+        ]),
+      ),
+      recoils: Object.fromEntries(
+        Object.entries(DEFAULT_TUNING.recoils).map(([id, recoil]) => [id, { ...recoil, view: 3 }]),
+      ),
+      grenades: Object.fromEntries(
+        Object.entries(DEFAULT_TUNING.grenades).map(([id, grenade]) => [
+          id,
+          { ...grenade, fuse: 2, restitution: 0.5 },
+        ]),
+      ),
     };
 
     expect(parseSavedTuning(saved(tuning))).toEqual(tuning);
+  });
+
+  it('reads a draft saved before weapons had magazines, recoils and grenade rows: theirs are the defaults', () => {
+    const { magazines: _m, recoils: _r, grenades: _g, ...before } = DEFAULT_TUNING;
+    const read = parseSavedTuning(
+      saved({ ...before, weapons: { ...before.weapons }, character: { speed: 4 } }),
+    );
+
+    expect(read.magazines).toEqual(DEFAULT_TUNING.magazines);
+    expect(read.recoils).toEqual(DEFAULT_TUNING.recoils);
+    expect(read.grenades).toEqual(DEFAULT_TUNING.grenades);
+    expect(read.character.speed).toBe(4);
+  });
+
+  it("reads a magazine's and a grenade launcher's settings one by one: a bad one is its default alone", () => {
+    const [magazineId, magazine] = Object.entries(DEFAULT_TUNING.magazines)[0];
+    const [grenadeId, grenade] = Object.entries(DEFAULT_TUNING.grenades)[0];
+    const read = parseSavedTuning(
+      saved({
+        magazines: { [magazineId]: { ...magazine, rounds: 2.5, reload: 1 } },
+        grenades: { [grenadeId]: { ...grenade, fuse: 'soon', blastRadius: 4 } },
+      }),
+    );
+
+    expect(read.magazines[magazineId]).toEqual({ ...magazine, reload: 1 });
+    expect(read.grenades[grenadeId]).toEqual({ ...grenade, blastRadius: 4 });
   });
 
   it("reads a launcher's settings one by one: one out of range is its default alone", () => {

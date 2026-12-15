@@ -35,6 +35,7 @@ import {
 } from '@/modules/game/lib/character';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { MOVEMENT, PLAYER_SIZE, type PlayerState } from '@/modules/game/lib/physics';
+import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import { type Hold, WEAPON, type WeaponDesign } from '@/modules/game/lib/weapon';
 
 /** Seconds to blend from one clip to another, and to change a moving clip's pace. */
@@ -53,6 +54,11 @@ export interface CharacterSyncParams {
   aim?: Vec3 | null;
   /** Whether her drones are under her feet, lifting her: she stands on them as she rises. */
   lifted?: boolean;
+  /**
+   * How far the weapon in her hand has reloaded, 0 to 1, or `null` while it is not: it is let
+   * down at once and reloaded (`reloadPose`), unless it is being aimed this frame (the laser).
+   */
+  reloading?: number | null;
 }
 
 export interface CharacterView {
@@ -66,8 +72,8 @@ export interface CharacterView {
    * made for that have her move (`FittedModel.aimed`).
    */
   sync(args: CharacterSyncParams): void;
-  /** A shot has just left the weapon: its muzzle flashes. */
-  fire(): void;
+  /** A shot has just left the weapon: its muzzle flashes, and it kicks as `recoil` says. */
+  fire(recoil?: RecoilTuning | null): void;
   /** Where the weapon's muzzle is drawn, in the scene. */
   muzzle(): Vec3;
   /** Take up another weapon (her launcher, her gun again): it comes up from lowered. */
@@ -359,9 +365,10 @@ export function createCharacterView(
   return {
     root,
 
-    sync({ player, alive, frameTime, tuning, aim = null, lifted = false }) {
+    sync({ player, alive, frameTime, tuning, aim = null, lifted = false, reloading = null }) {
       sinceAim = aim ? 0 : sinceAim + frameTime;
-      aimedAt = aim ?? (sinceAim < WEAPON.aimHold && alive ? aimedAt : null);
+      // A reload lets the weapon down at once: it is not kept up after the last shot.
+      aimedAt = aim ?? (sinceAim < WEAPON.aimHold && alive && reloading === null ? aimedAt : null);
 
       if (model && animator) {
         model.body.scale.setScalar(tuning.height / model.height);
@@ -382,11 +389,12 @@ export function createCharacterView(
         target: aimedAt,
         alive,
         frameTime,
+        reloading,
       });
     },
 
-    fire() {
-      armament.fire();
+    fire(recoil = null) {
+      armament.fire(recoil);
     },
 
     muzzle() {

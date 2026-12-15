@@ -3,10 +3,13 @@ import type { PropShape } from '@/modules/game/engine/props';
 import { createMuzzleFlash, createWeapon, type WeaponView } from '@/modules/game/engine/weapon';
 import { type ArmBone, bendArm, isArmBone } from '@/modules/game/lib/arm';
 import type { Vec3 } from '@/modules/game/lib/level';
+import { kickedPose, kickOf, NO_KICK, type RecoilTuning } from '@/modules/game/lib/recoil';
 import {
+  carryWeapon,
   easePose,
   type Hold,
   holdWeapon,
+  reloadPose,
   type Stance,
   WEAPON,
   type WeaponDesign,
@@ -80,6 +83,9 @@ const POLES = {
   right: new THREE.Vector3(-0.55, -0.8, -0.25),
   left: new THREE.Vector3(0.6, -0.75, -0.1),
 } as const;
+
+/** Where the breech is, of the way from the grip to the handguard: where a reload is loaded. */
+const BREECH = 0.3;
 
 const FORWARD = new THREE.Vector3(0, 0, 1);
 const UP = new THREE.Vector3(0, 1, 0);
@@ -441,6 +447,11 @@ export interface ArmamentSyncParams {
   target: Vec3 | null;
   alive: boolean;
   frameTime: number;
+  /**
+   * How far the weapon has reloaded, 0 to 1 (`reloadShare`), or `null` while it is not: it is let
+   * down, and the left hand goes back to load it (`reloadPose`). Never while aimed.
+   */
+  reloading?: number | null;
 }
 
 /** A character's weapon, and its arms on it. */
@@ -459,8 +470,8 @@ export interface Armament {
    * `alive: false` lets the arms go, back to what the clips do with them.
    */
   sync(frame: ArmamentSyncParams): void;
-  /** A shot has just left the muzzle: flash. */
-  fire(): void;
+  /** A shot has just left the muzzle: flash, and kick as `recoil` says (none: it does not). */
+  fire(recoil?: RecoilTuning | null): void;
   /** Where the muzzle is drawn, in the scene. */
   muzzle(): Vec3;
   /**
@@ -549,6 +560,9 @@ export function createArmament({
   let pose: WeaponPose | null = null;
   /** How much the arms are held to the weapon (1) or left to the clips (0). */
   let grasp = 1;
+  /** How the last shot kicks, and the seconds since it, on the frame time. */
+  let recoil: RecoilTuning | null = null;
+  let sinceShot = 0;
   const muzzle = new THREE.Vector3();
 
   return {
@@ -557,22 +571,31 @@ export function createArmament({
     drawn: weapon.drawn,
     surfaces: weapon.surfaces,
 
-    sync({ stance, target, alive, frameTime }) {
+    sync({ stance, target, alive, frameTime, reloading = null }) {
       poser.begin();
       const aim = target && root.worldToLocal(vector(target));
-      const wanted = holdWeapon({ hold, stance, target: aim && plain(aim), swings });
+      const reload = reloadPose(stance === 'aimed' ? null : reloading);
+      const held = holdWeapon({ hold, stance, target: aim && plain(aim), swings });
+      const wanted =
+        reload.lowered > 0
+          ? easePose(held, carryWeapon(hold, WEAPON.reloading), reload.lowered)
+          : held;
       const seconds = stance === 'aimed' ? WEAPON.raise : WEAPON.lower;
       pose = pose ? easePose(pose, wanted, 1 - Math.exp(-frameTime / seconds)) : wanted;
       grasp += ((alive ? 1 : 0) - grasp) * (1 - Math.exp(-frameTime / WEAPON.release));
+      sinceShot += frameTime;
+      // The kick is drawn over the pose, never kept in it: once it has settled, the weapon is
+      // where the rules have it.
+      const shown = kickedPose(pose, recoil ? kickOf(recoil, sinceShot) : NO_KICK);
 
       if (right && left) {
-        const turn = turnOf(pose.direction);
-        const held = fromWrist(weapon, spanOf(right));
+        const turn = turnOf(shown.direction);
+        const gripped = fromWrist(weapon, spanOf(right));
 
         if (grasp > 0.001) {
           const hand = turn.clone().multiply(inHand.clone().invert());
           poser.bend(right, {
-            wrist: vector(pose.pivot).sub(held.clone().applyQuaternion(hand)),
+            wrist: vector(shown.pivot).sub(gripped.clone().applyQuaternion(hand)),
             hand,
             pole: POLES.right,
             weight: grasp,
@@ -583,11 +606,16 @@ export function createArmament({
         const wrist = poser.within(right.hand);
         const palm = wrist.turn.multiply(right.frames.hand);
         weapon.group.quaternion.copy(palm).multiply(inHand);
-        weapon.group.position.copy(wrist.position).add(held.applyQuaternion(palm));
+        weapon.group.position.copy(wrist.position).add(gripped.applyQuaternion(palm));
 
         if (grasp > 0.001) {
           const leftHand = weapon.group.quaternion.clone().multiply(onGuard);
+          // Under the handguard; reloading, back under the breech, just ahead of the grip.
+          const breech = vector(weapon.grip).lerp(vector(weapon.support), BREECH);
+          breech.x = weapon.support.x;
+          breech.y = weapon.support.y;
           const guard = vector(weapon.support)
+            .lerp(breech, reload.loading)
             .applyQuaternion(weapon.group.quaternion)
             .add(weapon.group.position);
           poser.bend(left, {
@@ -599,15 +627,17 @@ export function createArmament({
         }
       } else {
         // Nobody's hands to put it in: it is simply where it is held.
-        weapon.group.position.copy(vector(pose.pivot));
-        weapon.group.quaternion.copy(turnOf(pose.direction));
+        weapon.group.position.copy(vector(shown.pivot));
+        weapon.group.quaternion.copy(turnOf(shown.direction));
       }
 
       flash.sync(frameTime);
     },
 
-    fire() {
+    fire(kick = null) {
       flash.fire();
+      recoil = kick;
+      sinceShot = 0;
     },
 
     muzzle() {

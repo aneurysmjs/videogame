@@ -21,6 +21,8 @@ import {
   TEST_GRENADES,
   TEST_LAUNCHER,
   TEST_LEVEL_DEFINITION,
+  TEST_MAGAZINE,
+  TEST_RECOIL,
   TEST_ROCKETS,
   TEST_WIELDERS,
 } from '@/modules/game/lib/fixtures';
@@ -40,9 +42,11 @@ import {
   gameSetup,
   type GameState,
   type GameStep,
+  herMagazines,
+  reloadingInHand,
   stepGame,
 } from '@/modules/game/lib/game';
-import { launchGrenade, NO_GRENADES } from '@/modules/game/lib/grenades';
+import { grenadeSettingsOf, launchGrenade, NO_GRENADES } from '@/modules/game/lib/grenades';
 import { at, type Vec3 } from '@/modules/game/lib/level';
 import { fireRocket, NO_ROCKETS, ROCKET } from '@/modules/game/lib/rockets';
 import { CLATTER, LOOP_NAMES, SIZZLE } from '@/modules/game/lib/sound';
@@ -54,7 +58,7 @@ import {
 } from '@/modules/game/lib/testLaserPort';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { add, sub, unit, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
-import { FRESH_VITALS } from '@/modules/game/lib/vitals';
+import { FRESH_VITALS, VITALS } from '@/modules/game/lib/vitals';
 
 /** The fixtures' content as tuned by its own definitions (the brute included). */
 const TUNING = defaultTuning(TEST_CONTENT);
@@ -331,7 +335,7 @@ describe('the order of a step, by its effects', () => {
       ports: { laser: port() },
     });
 
-    expect(fired.events).toContainEqual({ kind: 'playerFired' });
+    expect(fired.events).toContainEqual({ kind: 'playerFired', recoil: null });
     expect(fired.state.noises).toEqual([{ kind: 'gunfire', at: fired.state.player.position }]);
     expect(fired.state.enemies[0].mood).toBe('patrol');
 
@@ -1056,6 +1060,11 @@ describe('her grenade launcher, and its grenades', () => {
 
     expect(state.grenades.flying).toEqual([]);
     expect(state.grenadeCooldown).toBe(0);
+    // Nor a round from its magazine.
+    expect(state.magazines[TEST_GRENADE_LAUNCHER.id]).toEqual({
+      rounds: TEST_MAGAZINE.rounds,
+      loading: null,
+    });
     expect(sounds(events)).not.toContain('grenadeLaunch');
     // Nor does her gun fire in its place.
     expect(sounds(events)).not.toContain('playerShot');
@@ -1229,22 +1238,236 @@ describe('her grenade launcher, and its grenades', () => {
   });
 
   it('bounces one set to `bounce` off the floor, heard, and bursts it as its fuse runs out', () => {
+    // When it goes off is its file's; how hard it bounces and its fuse, the tuning's.
     const bouncing: Content = {
       ...TEST_CONTENT,
       weapons: TEST_CONTENT.weapons.map((weapon) =>
         weapon.grenade
-          ? {
-              ...weapon,
-              grenade: { ...weapon.grenade, detonation: 'bounce', restitution: 0.5, fuse: 1.5 },
-            }
+          ? { ...weapon, grenade: { ...weapon.grenade, detonation: 'bounce' } }
           : weapon,
       ),
     };
-    const { events } = playOut({ setup: alone(bouncing), input: lobAt(at(-6, -4)), steps: 120 });
+    const setup = alone(bouncing);
+    const springy: GameSetup = {
+      ...setup,
+      tuning: {
+        ...setup.tuning,
+        grenades: {
+          [TEST_GRENADE_LAUNCHER.id]: {
+            ...grenadeSettingsOf(TEST_GRENADES),
+            restitution: 0.5,
+            fuse: 1.5,
+          },
+        },
+      },
+    };
+    const { events } = playOut({ setup: springy, input: lobAt(at(-6, -4)), steps: 120 });
     const heard = sounds(events);
 
     expect(heard.filter((name) => name === 'grenadeBounce').length).toBeGreaterThanOrEqual(1);
     expect(heard.indexOf('grenadeBounce')).toBeLessThan(heard.indexOf('explosion'));
     expect(heard.filter((name) => name === 'explosion')).toHaveLength(1);
+  });
+
+  describe('its magazine', () => {
+    const id = TEST_GRENADE_LAUNCHER.id;
+    /** Steps a reload takes. */
+    const reloadSteps = Math.ceil(TEST_MAGAZINE.reload / STEP);
+    /** Steps between two grenades, held. */
+    const cooldownSteps = Math.ceil(TEST_GRENADES.cooldown / STEP);
+    /** Her grenade launcher in her hand, its trigger held on the floor 11 m off. */
+    const held = (): GameInput =>
+      lobberIn({ ...IDLE, trigger: { held: true, pressed: false }, aim: aimAt(at(-6, -4)) });
+    /** The game with her grenade launcher in her hand, its magazine as `rounds` and `loading` say. */
+    const holding = (
+      setup: GameSetup,
+      rounds: number,
+      loading: number | null = null,
+    ): GameState => ({
+      ...createGameState(setup),
+      armed: 3,
+      magazines: { [id]: { rounds, loading } },
+    });
+    /** The steps among `states` in which a grenade left her weapon. */
+    const lobbedAt = (states: readonly GameState[], from: GameState) =>
+      states.flatMap((state, step) =>
+        state.grenades.nextId > (step === 0 ? from : states[step - 1]).grenades.nextId
+          ? [step]
+          : [],
+      );
+
+    it('spends a round on each grenade, reloads by itself as the last goes, and fires nothing meanwhile', () => {
+      const setup = alone();
+      const from = createGameState(setup);
+      const steps = 2 * cooldownSteps + reloadSteps + 10;
+      const { states, events } = playOut({ setup, input: () => held(), steps });
+      const lobs = lobbedAt(states, from);
+      const emptied = lobs[TEST_MAGAZINE.rounds - 1];
+
+      // A round a grenade, each a cooldown after the last.
+      expect(states[0].magazines[id]).toEqual({ rounds: TEST_MAGAZINE.rounds - 1, loading: null });
+      expect(states[0].grenades.flying).toHaveLength(1);
+      expect(lobs.slice(0, TEST_MAGAZINE.rounds)).toEqual(
+        Array.from({ length: TEST_MAGAZINE.rounds }, (_, n) => n * cooldownSteps),
+      );
+      // The last round sets it reloading, heard at once.
+      expect(states[emptied].magazines[id]).toEqual({ rounds: 0, loading: 0 });
+      expect(sounds(events).filter((name) => name === 'reload')).toHaveLength(1);
+      // Nothing leaves it while it reloads, the trigger held all the while, and the weapon is
+      // aimed at nothing (it is drawn reloading).
+      const reloading = states.slice(emptied + 1, emptied + reloadSteps);
+      expect(
+        reloading.every(({ grenades }) => grenades.nextId === states[emptied].grenades.nextId),
+      ).toBe(true);
+      expect(reloading.every(({ aim }) => aim === null)).toBe(true);
+      // Full again after its reload time, heard, and it fires in that very step.
+      expect(lobs[TEST_MAGAZINE.rounds]).toBe(emptied + reloadSteps);
+      expect(sounds(events).filter((name) => name === 'reloaded')).toHaveLength(1);
+      expect(states[emptied + reloadSteps].magazines[id]).toEqual({
+        rounds: TEST_MAGAZINE.rounds - 1,
+        loading: null,
+      });
+      // No click: the trigger was only held.
+      expect(sounds(events)).not.toContain('dryFire');
+    });
+
+    it('clicks on a press with it empty, and reloads it taken up empty', () => {
+      const setup = alone();
+      const press = lobberIn({
+        ...IDLE,
+        trigger: { held: false, pressed: true },
+        aim: aimAt(at(-6, -4)),
+      });
+      const { state, events } = playOut({
+        setup,
+        from: holding(setup, 0),
+        input: () => press,
+        steps: 3,
+      });
+
+      expect(sounds(events).filter((name) => name === 'dryFire')).toHaveLength(3);
+      expect(sounds(events).filter((name) => name === 'reload')).toHaveLength(1);
+      expect(state.grenades.flying).toEqual([]);
+      // Begun in the first step, it has run two since.
+      expect(state.magazines[id]?.rounds).toBe(0);
+      expect(state.magazines[id]?.loading).toBeCloseTo(2 * STEP);
+      expect(events.filter(({ kind }) => kind === 'playerFired')).toEqual([]);
+    });
+
+    it('reloads on R partway through, whole, and not on R when it is full', () => {
+      const setup = alone();
+      const partway = playOut({
+        setup,
+        from: holding(setup, 1),
+        input: (n) => lobberIn({ ...IDLE, reload: n === 0 }),
+        steps: reloadSteps + 1,
+      });
+      const full = playOut({
+        setup,
+        from: holding(setup, TEST_MAGAZINE.rounds),
+        input: () => lobberIn({ ...IDLE, reload: true }),
+        steps: 3,
+      });
+
+      expect(partway.states[0].magazines[id]).toEqual({ rounds: 1, loading: 0 });
+      expect(reloadingInHand(setup, partway.states[reloadSteps / 2])).toBeCloseTo(0.5, 1);
+      expect(partway.state.magazines[id]).toEqual({ rounds: TEST_MAGAZINE.rounds, loading: null });
+      expect(sounds(partway.events).filter((name) => name === 'reload')).toHaveLength(1);
+      expect(sounds(partway.events).filter((name) => name === 'reloaded')).toHaveLength(1);
+      expect(full.state.magazines[id]).toEqual({ rounds: TEST_MAGAZINE.rounds, loading: null });
+      expect(sounds(full.events)).not.toContain('reload');
+    });
+
+    it('fires nothing while reloading on R, though rounds are left', () => {
+      const setup = alone();
+      const from = holding(setup, 1);
+      const { states } = playOut({
+        setup,
+        from,
+        input: (n) => (n === 0 ? lobberIn({ ...IDLE, reload: true }) : held()),
+        steps: reloadSteps + 1,
+      });
+
+      // R, then the trigger held from the next step: it waits the reload out.
+      expect(lobbedAt(states, from)).toEqual([reloadSteps]);
+    });
+
+    it('calls a reload off as she puts it away, rounds kept, and starts it again taken up empty', () => {
+      const setup = alone();
+      const half = TEST_MAGAZINE.reload / 2;
+      const away = (from: GameState) =>
+        playOut({ setup, from, input: () => ({ ...IDLE, pick: 1 }), steps: reloadSteps + 1 });
+      const empty = away(holding(setup, 0, half));
+      const some = away(holding(setup, 1, half));
+      const back = playOut({
+        setup,
+        from: empty.state,
+        input: () => lobberIn(IDLE),
+        steps: reloadSteps + 1,
+      });
+
+      // Put away, it waits as it was, however long: no reload runs in her pocket.
+      expect(empty.state.magazines[id]).toEqual({ rounds: 0, loading: null });
+      expect(some.state.magazines[id]).toEqual({ rounds: 1, loading: null });
+      expect(sounds(empty.events)).not.toContain('reloaded');
+      // Taken up empty, it reloads from the start.
+      expect(back.states[0].magazines[id]).toEqual({ rounds: 0, loading: 0 });
+      expect(back.state.magazines[id]).toEqual({ rounds: TEST_MAGAZINE.rounds, loading: null });
+    });
+
+    it('calls a reload off as she goes down, and is full as she comes back', () => {
+      const setup = alone();
+      // Her last round, at her feet, with little health left: it reloads as she goes down.
+      const from = { ...holding(setup, 1), vitals: { ...FRESH_VITALS, health: 10, shield: 0 } };
+      const steps = 60 + Math.ceil(VITALS.respawnDelay / STEP);
+      const { states, events } = playOut({ setup, from, input: lobAt(at(0, 4)), steps });
+      const down = states.findIndex(({ vitals }) => vitals.downFor !== null);
+      const back = states.findIndex(({ vitals }, n) => n > down && vitals.downFor === null);
+
+      expect(states[0].magazines[id]).toEqual({ rounds: 0, loading: 0 });
+      expect(down).toBeGreaterThan(0);
+      expect(down).toBeLessThan(reloadSteps);
+      expect(states[down].magazines[id]).toEqual({ rounds: 0, loading: null });
+      // Down, nothing reloads.
+      expect(states[back - 1].magazines[id]).toEqual({ rounds: 0, loading: null });
+      expect(sounds(events)).not.toContain('reloaded');
+      expect(back).toBeGreaterThan(down);
+      expect(herMagazines(setup, states[back])[3]?.magazine).toEqual({
+        rounds: TEST_MAGAZINE.rounds,
+        loading: null,
+      });
+    });
+
+    it('says the recoil of what she fired, and none for a weapon without one', () => {
+      const lob = playOut({ setup: alone(), input: lobAt(at(-6, -4)), steps: 1 });
+
+      expect(lob.events).toContainEqual({ kind: 'playerFired', recoil: TEST_RECOIL });
+    });
+
+    it('reports her magazines by key: only her weapons with one', () => {
+      const setup = alone();
+
+      expect(herMagazines(setup, holding(setup, 2, 0.3))).toEqual({
+        3: { magazine: { rounds: 2, loading: 0.3 }, tuning: TEST_MAGAZINE },
+      });
+      expect(reloadingInHand(setup, holding(setup, 2, 0.3))).toBeCloseTo(
+        0.3 / TEST_MAGAZINE.reload,
+      );
+      expect(reloadingInHand(setup, holding(setup, 2))).toBeNull();
+      // Her gun has none.
+      expect(reloadingInHand(setup, { ...holding(setup, 2, 0.3), armed: 1 })).toBeNull();
+    });
+
+    it('reads its rounds and its reload from the tuning', () => {
+      const setup = alone();
+      const tuned: GameSetup = {
+        ...setup,
+        tuning: { ...setup.tuning, magazines: { [id]: { rounds: 1, reload: 0.5 } } },
+      };
+      const { state } = playOut({ setup: tuned, input: lobAt(at(-6, -4)), steps: 2 });
+
+      expect(state.magazines[id]).toEqual({ rounds: 0, loading: STEP });
+      expect(reloadingInHand(tuned, state)).toBeCloseTo(STEP / 0.5);
+    });
   });
 });

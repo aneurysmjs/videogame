@@ -29,6 +29,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import type { MessageKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { type AssetStore, createAssetStore } from '@/modules/game/infra/assetStore';
 import {
@@ -45,7 +46,7 @@ import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import { tuningSchema } from '@/modules/game/infra/tuning.schema';
 import { carriersOf, rosterOf } from '@/modules/game/lib/content';
 import { type EnemyType, spawnPercents } from '@/modules/game/lib/enemies';
-import type { Tuning } from '@/modules/game/lib/tuning';
+import { type Tuning, WEAPON_GROUPS, type WeaponGroup } from '@/modules/game/lib/tuning';
 import { ContentActions, type SaveContent } from '@/modules/studio/components/ContentActions';
 import { DraftStatus } from '@/modules/studio/components/DraftStatus';
 import { EnemySoundsPanel } from '@/modules/studio/components/EnemySoundsPanel';
@@ -191,7 +192,8 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
   );
 
   // The enemies' resets put back their sounds too: every type's, or the picked type's. The
-  // weapons', their rockets: every launcher's, or the picked one's.
+  // weapons', every part of a weapon (its magazine, recoil, rockets, grenades): every weapon's, or
+  // the picked one's.
   const reset: Reset = (path) => {
     const [group, type] = path.split('.') as [
       'character' | 'drones' | 'enemies' | 'weapons',
@@ -200,13 +202,11 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
     const options = { shouldDirty: true, shouldValidate: true };
 
     if (group === 'weapons') {
-      if (type === undefined) {
-        setValue('weapons', DEFAULT_TUNING.weapons, options);
-        setValue('launchers', DEFAULT_TUNING.launchers, options);
-      } else {
-        setValue(`weapons.${type}`, DEFAULT_TUNING.weapons[type], options);
-        if (DEFAULT_TUNING.launchers[type]) {
-          setValue(`launchers.${type}`, DEFAULT_TUNING.launchers[type], options);
+      for (const part of WEAPON_GROUPS) {
+        if (type === undefined) {
+          setValue(part, DEFAULT_TUNING[part] as never, options);
+        } else if (DEFAULT_TUNING[part][type]) {
+          setValue(`${part}.${type}`, DEFAULT_TUNING[part][type] as never, options);
         }
       }
     } else if (group !== 'enemies') {
@@ -479,11 +479,10 @@ const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
   const { t, i18n } = useTranslation();
   const [weapon, setWeapon] = useState(CONTENT.weapons[0]?.id ?? '');
   const pickerId = useId();
-  const weapons = useWatch({ control, name: 'weapons' });
-  const launchers = useWatch({ control, name: 'launchers' });
+  const groups = useWatch({ control, name: [...WEAPON_GROUPS] });
+  /** Each of the weapons' groups as the form has it now. */
+  const parts = WEAPON_GROUPS.map((group, index) => ({ group, values: groups[index] }));
   const label = weaponLabel(weapon);
-  const rocketsId = useId();
-  const fires = DEFAULT_TUNING.launchers[weapon] !== undefined;
   const carriers = carriersOf(CONTENT, weapon).map((id) =>
     id === 'player' ? t('editor.weapons.you') : enemyTypeLabel(id),
   );
@@ -497,10 +496,7 @@ const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
       title={t('editor.weapons.title')}
       description={t('editor.weapons.description')}
       icon={<CrosshairIcon />}
-      pristine={
-        atDefaults(weapons, DEFAULT_TUNING.weapons) &&
-        atDefaults(launchers, DEFAULT_TUNING.launchers)
-      }
+      pristine={parts.every(({ group, values }) => atDefaults(values, DEFAULT_TUNING[group]))}
       onReset={() => onReset('weapons')}
     >
       <Field className="gap-1.5">
@@ -522,10 +518,11 @@ const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
           </Select>
           <ResetButton
             label={t('editor.weapons.reset_weapon', { weapon: label })}
-            disabled={
-              atDefaults(weapons[weapon], DEFAULT_TUNING.weapons[weapon]) &&
-              (!fires || atDefaults(launchers[weapon], DEFAULT_TUNING.launchers[weapon]))
-            }
+            disabled={parts.every(
+              ({ group, values }) =>
+                DEFAULT_TUNING[group][weapon] === undefined ||
+                atDefaults(values[weapon], DEFAULT_TUNING[group][weapon]),
+            )}
             onClick={() => onReset(`weapons.${weapon}`)}
           />
         </div>
@@ -541,20 +538,53 @@ const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
       </Field>
       {/* Keyed by the weapon: its sliders are another weapon's settings, not these ones moving. */}
       <TuningPanel key={weapon} group="weapons" type={weapon} control={control} />
-      {fires && (
-        <section aria-labelledby={rocketsId} className="flex flex-col gap-4 border-t pt-4">
-          <h4 id={rocketsId} className="text-sm font-semibold">
-            {t('editor.weapons.rockets')}
-          </h4>
-          <TuningPanel
-            key={`${weapon}-rockets`}
-            group="launchers"
-            type={weapon}
+      {PARTS.filter(({ group }) => DEFAULT_TUNING[group][weapon] !== undefined).map(
+        ({ group, title }) => (
+          <WeaponPart
+            key={`${weapon}-${group}`}
+            group={group}
+            weapon={weapon}
+            title={t(title)}
             control={control}
           />
-        </section>
+        ),
       )}
     </Section>
+  );
+};
+
+/** A part a weapon may have under its own sliders, and its heading. */
+interface WeaponPartRow {
+  group: Exclude<WeaponGroup, 'weapons'>;
+  title: MessageKey;
+}
+
+/** The parts a weapon may have under its own sliders, in order. */
+const PARTS: readonly WeaponPartRow[] = [
+  { group: 'magazines', title: 'editor.weapons.magazine' },
+  { group: 'recoils', title: 'editor.weapons.recoil' },
+  { group: 'launchers', title: 'editor.weapons.rockets' },
+  { group: 'grenades', title: 'editor.weapons.grenades' },
+];
+
+interface WeaponPartProps {
+  group: Exclude<WeaponGroup, 'weapons'>;
+  weapon: string;
+  title: string;
+  control: Control<Tuning>;
+}
+
+/** One part of a weapon's settings (its magazine, its recoil, its rockets…), under a heading. */
+const WeaponPart: FC<WeaponPartProps> = ({ group, weapon, title, control }) => {
+  const headingId = useId();
+
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-4 border-t pt-4">
+      <h4 id={headingId} className="text-sm font-semibold">
+        {title}
+      </h4>
+      <TuningPanel group={group} type={weapon} control={control} />
+    </section>
   );
 };
 

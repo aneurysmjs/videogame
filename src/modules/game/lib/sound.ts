@@ -26,6 +26,9 @@ export const SOUND_NAMES = [
   'clank',
   'grenadeLaunch',
   'grenadeBounce',
+  'reload',
+  'reloaded',
+  'dryFire',
 ] as const;
 
 export type SoundName = (typeof SOUND_NAMES)[number];

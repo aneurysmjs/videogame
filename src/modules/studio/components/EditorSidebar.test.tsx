@@ -374,6 +374,65 @@ describe('EditorSidebar', () => {
     expect(screen.getByRole('button', { name: 'Reset all Weapons settings' })).toBeDisabled();
   });
 
+  it('tunes the grenade launcher’s magazine, recoil and grenades under it, and resets them with it', async () => {
+    const user = userEvent.setup();
+    const { onTuningChange } = renderSidebar();
+    const section = screen.getByRole('region', { name: 'Weapons' });
+    // The grenade launcher as shipped: a magazine, a recoil and grenades, and no rockets.
+    const lobber = CONTENT.weapons.find((weapon) => weapon.grenade)!;
+    const gun = weaponOf(CONTENT.weapons, CONTENT.player.weapon);
+
+    await choose(user, { name: 'Weapon', option: gun.label, where: section });
+    for (const part of ['Magazine', 'Recoil', 'Grenades']) {
+      expect(within(section).queryByRole('region', { name: part })).toBeNull();
+    }
+    await choose(user, { name: 'Weapon', option: lobber.label, where: section });
+    expect(within(section).queryByRole('region', { name: 'Rockets' })).toBeNull();
+    for (const [part, group] of [
+      ['Magazine', 'magazines'],
+      ['Recoil', 'recoils'],
+      ['Grenades', 'grenades'],
+    ] as const) {
+      const region = within(section).getByRole('region', { name: part });
+      expect(within(region).getAllByRole('slider', { hidden: true })).toHaveLength(
+        TUNING_FIELDS[group].length,
+      );
+    }
+
+    (await findSlider('Rounds', 'Magazine')).focus();
+    await user.keyboard('{ArrowRight}');
+    (await findSlider('Fuse', 'Grenades')).focus();
+    await user.keyboard('{ArrowLeft}');
+    (await findSlider('View kick', 'Recoil')).focus();
+    await user.keyboard('{ArrowRight}');
+
+    await vi.waitFor(() => {
+      const tuned = latest(onTuningChange);
+      expect(tuned.magazines[lobber.id].rounds).toBe(
+        DEFAULT_TUNING.magazines[lobber.id].rounds + 1,
+      );
+      expect(tuned.grenades[lobber.id].fuse).toBeCloseTo(
+        DEFAULT_TUNING.grenades[lobber.id].fuse - 0.1,
+      );
+      expect(tuned.recoils[lobber.id].view).toBeCloseTo(
+        DEFAULT_TUNING.recoils[lobber.id].view + 0.1,
+      );
+    });
+    expect(latest(onTuningChange).weapons).toEqual(DEFAULT_TUNING.weapons);
+    expect(
+      screen.getByText(`Differs from the project’s weapons/${lobber.id}.json.`),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: `Reset all ${lobber.label} settings` }));
+    await vi.waitFor(() => {
+      const reset = latest(onTuningChange);
+      expect(reset.magazines).toEqual(DEFAULT_TUNING.magazines);
+      expect(reset.recoils).toEqual(DEFAULT_TUNING.recoils);
+      expect(reset.grenades).toEqual(DEFAULT_TUNING.grenades);
+    });
+    expect(screen.getByRole('button', { name: 'Reset all Weapons settings' })).toBeDisabled();
+  });
+
   it('puts the picked type of enemy back to its defaults, and only that type', async () => {
     const user = userEvent.setup();
     const { onTuningChange } = renderSidebar({
