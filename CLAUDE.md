@@ -565,12 +565,14 @@ src/modules/game/
   content/      # what the game is made of, as JSON (see "Content" below): checked, never code
     enemies/    #   a type of enemy a file (soldier.json, runner.json, rocketeer.json): drop one
                 #   in, a new type
-    player.json #   the player: model folder, tuning defaults, hold, the weapon she carries and
-                #   her launcher (on key 2), held on her shoulder (launcherHold)
+    player.json #   the player: model folder, tuning defaults, hold, the weapon she carries,
+                #   her launcher (on key 2), held on her shoulder (launcherHold), and her
+                #   grenade launcher (on key 3)
     weapons/    #   a weapon a file (rifle.json, light-rifle.json, compact-gun.json,
-                #   iron-reaper.json, rocket-launcher.json), named for its id: its look (and
-                #   model, if it has one), its three points, its shots' look and what they do;
-                #   a launcher's rockets (`launcher`)
+                #   iron-reaper.json, rocket-launcher.json, grenade-launcher.json), named for
+                #   its id: its look (and model, if it has one), its three points, its shots'
+                #   look and what they do; a launcher's rockets (`launcher`), a grenade
+                #   launcher's grenades (`grenade`)
     drones.json #   the drones: tuning defaults, shot look
     camera.json #   the camera behind the player: where it sits and looks, over her shoulder,
                 #   how fast the mouse turns it and how far it tilts, how it follows, when a
@@ -609,7 +611,7 @@ src/modules/game/
                 #   the workbench's sliders and the content's schema are built from; orbitOf (the
                 #   normal view), catchUp (how it follows), droneOpacity, cameraProblems
     keyboard.ts # keyboard state + pure transitions (keyDown, keyUp, readIntent; readLaserKey,
-                #   readWeaponKey: 1 her gun, 2 her launcher)
+                #   readWeaponKey: 1 her gun, 2 her launcher, 3 her grenade launcher)
     mouse.ts    # mouse aiming with a locked pointer: movement → turn and tilt (pointerMove, at
                 #   the camera's mouseSpeed, between its tilts), the buttons; retuneMouse (new
                 #   settings under a game), lookFrom (put it at a view)
@@ -620,9 +622,16 @@ src/modules/game/
     shooting.ts # aim, projectiles in flight (stepFlight, launch, sweepProjectile) and the
                 #   player's weapon
     rockets.ts  # a launcher's rockets (LauncherTuning): fireRocket, stepRockets (nose first,
-                #   bursting where they hit or at their range), blastWounds (everyone in the
-                #   radius a block does not shield), blastSafe, motorBurns (a cut rocket's
+                #   bursting where they hit or at their range), motorBurns (a cut rocket's
                 #   halves: duds, the motor's burning on a moment)
+    explosions.ts # what a blast does, whatever burst (see Explosions): BlastTuning, Burst,
+                #   blastShare (linear falloff), exposureOf (how much of someone it sees),
+                #   blastWounds (hurt and thrown), blastShoves (an impulse over each thing's
+                #   mass), blastSafe; the explosions drawn (addExplosion, ageExplosions)
+    grenades.ts # a grenade launcher's grenades (GrenadeTuning): lobVelocity and lobShot (the
+                #   arc that lands one on the crosshair), launchGrenade, flyGrenades (into the
+                #   physics engine's world, stepped there, burst as their detonation says,
+                #   taken out once), burstsOn, grenadeMembership
     weapon.ts   # the weapon each character holds: where (HoldPlace; Hold, with the weapon's
                 #   muzzle: weaponHold), how it is aimed and carried (aimWeapon, holdWeapon), and
                 #   its muzzle (muzzleOf), where every shot leaves; HOLD_FIELDS, BULK_FIELDS and
@@ -637,12 +646,17 @@ src/modules/game/
                 #   a graze; the pieces always one, PIECE_KIND), the port (LaserPort), and the
                 #   cutting whatever is cut: solidsOf, sweepLaser (in each thing's frame, a cut
                 #   a step, the rest queued), makeCut
+    bodies.ts   # the physics engine as the step sees it (see The physics engine): BodiesPort
+                #   (push: an impulse), BallSpec, Mover (who a body can hit, placed each step),
+                #   BodyState, Touch;
+                #   PHYSICS (gravity, timestep, the edge); LAYERS and interactionGroups;
+                #   levelSolids (the level as cuboids)
     fragments.ts # rigid bodies for the pieces of what was cut: stepFragments (in parts while a
                 #   piece is fast; the step's knocks, Knock), bodiesAfterCut, addFragments
                 #   (crumbs burn, lasting ones count against the limit and the triangles held);
                 #   a piece's thrust;
-                #   blastFragments (a blast throws them); how easily one turns, from its mesh
-                #   (Inertia, invInertiaOf)
+                #   heftOf and shoveFragments (a blast pushes them, by their weight); how
+                #   easily one turns, from its mesh (Inertia, invInertiaOf)
     vec3.ts     # vector and quaternion helpers on plain { x, y, z } data
     enemies.ts  # enemy types (EnemyKind, Roster, rollType), moods, perception, fighting, searching,
                 #   hearing, hits (woundEnemies: parts of one, from a blast), throws
@@ -714,7 +728,11 @@ src/modules/game/
                    #   locks the pointer to the game (Pointer Lock), Escape lets go
     shots.ts       # createShotView: draws projectiles (tracers) and impacts
     rockets.ts     # createRocketView: rockets (closed solids, the laser cuts them: solid) with
-                   #   a flame, and blasts swelling to their radius
+                   #   a flame
+    explosions.ts  # createExplosionView: each explosion a fireball swelling to its radius and
+                   #   fading, in its weapon's colours, a rocket's or a grenade's
+    grenades.ts    # createGrenadeView: grenades where the physics engine's world has them,
+                   #   between its last two steps, a light blinking quicker as the fuse runs out
     laserBeam.ts   # createLaserBeam: where a ray meets the actual meshes (firstHit), the beam
                    #   drawn, and a cut's burst (burst: sparks and a bright line along its edge)
     meshRay.ts     # firstHit: where a ray first meets a mesh, as THREE.Raycaster says, in a plain
@@ -724,6 +742,9 @@ src/modules/game/
     lumps.ts       # what a cut leaves, lump by lump: lumpsOf (triangles that hang together,
                    #   one again across a face not cut, measured to their second moments),
                    #   piecesOf (lumps that touch), gather
+    physicsWorld.ts # loadPhysics (Rapier, loaded and started once a page), createPhysicsWorld:
+                   #   a world a game on its level, the BodiesPort the step moves bodies by
+                   #   (balls, and the people they can hit as kinematic boxes: place)
     fragments.ts   # sliceSolid: cut what is on screen into its pieces, one mesh each (and the
                    #   outline of the faces cut, for the burst); createFragmentView draws them
     scars.ts       # where a cut marked a piece: SCAR, a vertex's distance to a cut, the cut's
@@ -889,24 +910,26 @@ plugin for the dev server only (see Editor).
   `stepGame(state, { input, dt, setup, ports })` → `{ state, events, cameraYaw }`. Every rule
   of the step is in it; `createGame` holds none.
   - **The game is one plain object** (`GameState`): the player, her heading, vitals, weapon and
-    aim, which of her weapons is in her hand (`armed`, 1 or 2) and her launcher's `reload`, the
-    laser and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their
-    sounds, the rockets in flight and the blasts (`rockets`), the drones and their shots, the
-    pieces, the step's `noises`, the score (`enemiesDown`), and `before` (what the step began
+    aim, which of her weapons is in her hand (`armed`, 1, 2 or 3), her launcher's `reload` and
+    her grenade launcher's `grenadeCooldown`, the laser and the beam to draw (`beam`, a
+    `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
+    (`rockets`), the grenades (`grenades`), the explosions going off (`explosions`), the drones
+    and their shots, the pieces, the step's `noises`, the score (`enemiesDown`), and `before` (what the step began
     from, drawn between; set again on a respawn so nothing glides). `createGameState(setup)`
     starts one.
   - **What it is played on is not state** (`GameSetup`: the level, the content, her carried
-    weapon and launcher, the enemies' world with its roster and seed, the tuning, the mode,
+    weapon, launcher and grenade launcher, the enemies' world with its roster and seed, the tuning, the mode,
     untouchable),
     made by `gameSetup({ content, level, tuning, seed })`. The handle's setters change one or
     the other: `retuneSetup` and `retuneGame` for new tuning, `respawnEnemies(state, world)`.
   - **What she asks of it** (`GameInput`): the keys' intent, the camera's yaw, the trigger, the
-    laser's key and button, the weapon picked (`pick`: 1 or 2, or none), and the aim ray from
+    laser's key and button, the weapon picked (`pick`: 1, 2 or 3, or none), and the aim ray from
     the camera through the crosshair, the middle of the view (`AimRay`), all read once per step
     before it.
   - **Its order is fixed** (its doc comment lists the eleven parts): controls, the weapon picked
-    first; enemies, hearing the last step's noises; the player; her weapon or launcher; the
-    drones; hits; the rockets and their blasts; the pieces; the laser, a cut a step at most;
+    first; enemies, hearing the last step's noises; the player; her weapon, launcher or
+    grenade launcher; the drones; hits; the rockets, then the grenades (the physics engine's
+    world, stepped once, there), and every burst an explosion; the pieces; the laser, a cut a step at most;
     bolts, health and respawn; the enemies' own sounds. **Tests pin it by its
     effects** (`game.test.ts`): enemies see her where the step found her (they move first), a
     noise is heard in the step after it was made, and a cut's pieces are what the rest of the
@@ -927,6 +950,8 @@ plugin for the dev server only (see Editor).
     (`lib/testLaserPort.ts`), boxes and no WebGL. **A whole game replays without WebGL**:
     `game.test.ts` plays a scripted player on the fixtures twice and gets the same game, cuts
     included.
+  - **The physics engine's world is a port too** (`GamePorts.bodies`, a `BodiesPort`, see The
+    physics engine), and optional: none until Rapier has loaded, none in a test that needs none.
   - **The engine around it** (`createGame.ts`): each step, read the input, call `stepGame`,
     give the mouse its yaw, play the events. Each frame, one `GameFrame` (the state, the
     tuning, `alpha`, `elapsed`, `real`, `owed`, whether she respawned, the camera;
@@ -934,6 +959,52 @@ plugin for the dev server only (see Editor).
     `dispose()`) adapting a `createXView` whose own `sync` keeps its parameters. The player
     comes first (she places the camera), the laser last (it is drawn from her muzzle as drawn).
     A new thing to draw is a view in that list.
+- **The physics engine is Rapier** (`@dimforge/rapier3d-compat`, pinned at 0.21.0), behind a
+  port like the laser's: `GamePorts.bodies`, a `BodiesPort` (`lib/bodies.ts`, pure: put a ball
+  in, take a body out, push one, step; a step tells where every body is, `BodyState`, and what
+  came against what, `Touch`, with how fast). `engine/physicsWorld.ts` is that port over a Rapier
+  world. It moves the grenades (see Grenade launcher): balls that fly, bounce, roll and come to
+  rest. The pieces of a cut keep their own solver (`lib/fragments.ts`).
+  - **One world a game, stepped by the step**: `createPhysicsWorld(rapier, { level })` lays the
+    level as fixed cuboids (`levelSolids`: a floor whose top is y = 0, a wall past each edge,
+    each block), with `PHYSICS.gravity` (the game's own 25, so everything falls alike, not
+    9.81) and `PHYSICS.timestep` (`STEP`). `stepGame` steps it once a step, in part 7 after the
+    rockets (`flyGrenades` does, with or without grenades), so slow motion and single steps
+    stay the clock's. `createGame` holds no rule of it.
+  - **The people in it are movers** (`Mover`, `BodiesPort.place`): her (while up) and every
+    enemy up, each as the box it is hit as, placed where the step has them before the world
+    steps: a kinematic body each, moved there (or set there, for a jump over
+    `PHYSICS.teleport`, a respawn), built again when its box changes, taken out when not given.
+    They meet only what flies (`projectiles`), and a body touching one is told which
+    (`Touched`: `level`, a `mover` by id, or another `body`).
+  - **Rapier has no rolling resistance**: a ball keeps five sevenths of its speed as it starts
+    to roll, so a grenade landing at 20 m/s rolled 15 m whatever its spin's damping.
+    `BallSpec.rollingDrag` is its linear damping from its first touch on (none before, so its
+    flight stays a true arc, and a lob lands within a few centimetres of where it was aimed).
+  - **The step never asks the world about the level**: rays, sight, shots and blasts stay
+    `lib/ray.ts`'s, exact on boxes and in 64 bits. The world answers only for the bodies it
+    moves: one owner for each question.
+  - **Loaded apart, never waited for**: `loadPhysics()` imports Rapier with `import()` and
+    starts it once a page. The `-compat` build carries its WASM inside its script, so Vite needs
+    no plugin; it is a chunk of its own (4.34 MB, 1.65 MB gzipped), fetched by `createGame` and
+    never by the shell. A game starts without it and is given the port once it is in; one
+    disposed meanwhile builds none; one that fails to load is a warning, and the game plays on.
+    `dispose()` frees the world and its event queue (WebAssembly's memory is freed by hand).
+  - **Collision layers** (`LAYERS`, `interactionGroups`, `interacts`): what a collider is and
+    what it meets, as Rapier's 32 bits; two touch only if each meets the other. A body's own
+    `restitution` and `friction` decide how it bounces and grips on the level, whose are 0 and
+    1 (combined by Max and Multiply).
+  - **Tested on the real world**: Rapier's WASM runs in Node, so `physicsWorld.test.ts` steps
+    real worlds: the ballistic curve, rest and sleep on the floor and on a block, a touch told
+    once with how fast it came in, a bounce by restitution, a ball at 120 m/s stopped by a wall
+    10 cm thin, the map's edge, membership, taking out, the same steps twice giving the same
+    world, freeing, the drag from the first touch on, a push (an impulse over the mass, waking a
+    body asleep), and the movers (one met and named, one not met, moved, set across the map,
+    built again, taken out). Rapier 0.21 stopped a ball at 1,500 m/s at that wall with CCD off too; it
+    is on for what flies fast anyway (`BallSpec.ccd`).
+  - **What it costs** (a browser, M1 Pro): started in 142 ms once fetched; an empty world on the
+    yard steps in 0.013 ms. A ball with grip and no damping rolls on for ever: a body that must
+    come to rest needs damping (`angularDamping`, `rollingDrag`).
 - **The level is shared data**: `world.ts` draws `level.blocks` and `physics.ts` collides against
   the same boxes. A level is a file (see Levels): add a block once, there, or in the
   workbench's Level tab. Enemy patrols live there too, and `validateLevel` says which patrol a
@@ -974,8 +1045,9 @@ plugin for the dev server only (see Editor).
 - **Controls are third-person shooter style: the crosshair in the middle of the view is the
   aim.** A click on the game locks the pointer to it (see Camera); the mouse then turns the
   camera and tilts it, and ←/→ turn it too. She walks relative to the camera: W forward, S back
-  (slower), A/D sideways (↑/↓ as W/S). 1 and 2 put her gun or her launcher in her hand
-  (`readWeaponKey`; see Rocket launcher). Q and E are not the game's.
+  (slower), A/D sideways (↑/↓ as W/S). 1, 2 and 3 put her gun, her launcher or her grenade
+  launcher in her hand (`readWeaponKey`; see Rocket launcher, Grenade launcher). Q and E are
+  not the game's.
   - **She faces what the crosshair is on, walking or standing**: turn the camera and she turns
     with it. Each step, the step takes the point under the crosshair (`aimPoint` along the aim
     ray through the middle of the view: an enemy where it stood, else a block or the floor) and
@@ -1539,10 +1611,11 @@ plugin for the dev server only (see Editor).
     recompile every material) and its eye and band flare. She **stands on them** while they
     lift (`liftedAir`, see The character's model). The second jump sounds as the first does:
     the lift has no sound of its own.
-- **Sound** (`lib/sound.ts`, `engine/sound.ts`): twelve sounds played once, one file each (the
-  player's shot, a drone's shot, an enemy's bolt, an enemy going down, the player going down, a
-  jump, the laser coming on, going off and cutting, a rocket launched, a rocket bursting and a
-  piece knocking against something), two loops, the laser's hum and its sizzle, and the
+- **Sound** (`lib/sound.ts`, `engine/sound.ts`): fourteen sounds played once, one file each
+  (the player's shot, a drone's shot, an enemy's bolt, an enemy going down, the player going
+  down, a jump, the laser coming on, going off and cutting, a rocket launched, a rocket or a
+  grenade bursting, a piece knocking against something, a grenade launched and a grenade
+  bouncing), two loops, the laser's hum and its sizzle, and the
   enemies' sounds, which the editor gives from any file in the folder.
   - **The enemies' sounds** (`lib/enemySounds.ts`, `Tuning.enemySounds`, one `EnemyTypeSounds`
     per type) are of two kinds, both pure, both from the step:
@@ -1914,20 +1987,17 @@ plugin for the dev server only (see Editor).
     `shot` is its look: `width` and `length` its size, `color` its flame, `impactColor` its
     blast. It is 20 cm by 1 m so that a cut anywhere along its body leaves two pieces over
     `FRAGMENTS.minVolume`: thinner, a cut off its middle was a graze and it flew on.
-  - **The blast hurts everyone in its radius**, whoever fired it and their side included,
-    unless a block shields them (`blastWounds`: a clear line from the burst to the middle of
-    their box, the distance to its nearest point): `blastDamage` at the centre, down to
-    `edgeDamage` of it at the edge. The player takes health; an enemy takes it in hits, one for
-    every `ROCKET.hitWorth` (25), so its health can be part of a hit (`woundEnemies`). A square
-    hit adds the weapon's `damage` (one hit more to an enemy). The blast throws the pieces
-    (`blastFragments`, `blastPush`). Untouchable, she takes none of it.
+  - **Its blast is an explosion** (see Explosions): it hurts everyone in its radius, whoever
+    fired it and their side included, as much as it sees of them, and pushes the pieces. A
+    square hit adds the weapon's `damage` (one hit more to an enemy). Untouchable, she takes
+    none of it.
   - **It throws her too** (`Wound.knock`, `knock` in `lib/physics.ts`): away from it over the
     floor at the launcher's `knockback` (9 m/s) times the same share as its damage, and off her
     feet, so her feet do not brake the throw at once. The lift is `MOVEMENT.knockLift` (2 m/s)
     at most, and never added to a jump: even at the top of both jumps a blast does not put her
     on a wall (a test holds it). The step adds it to her velocity after the blasts, and the next
-    step moves her: at the centre, about a metre and a half. A block that shields her from the
-    damage shields her from this. Untouchable, she is not thrown; the spawn shield (2 s after a
+    step moves her: at the centre, about a metre and a half. As much as a block shields her
+    from the damage, it shields her from this. Untouchable, she is not thrown; the spawn shield (2 s after a
     start or a respawn) spares her health, not the throw.
   - **It throws the enemies too** (`throwEnemies`, `Enemy.thrown`, `slide` in
     `lib/enemies.ts`): the same push, over the floor only (they never leave it), added to how
@@ -1947,12 +2017,11 @@ plugin for the dev server only (see Editor).
     `ROCKET.thrust` (`motorBurns`, `Thrust`), and no piece hurts anyone.
   - **Seen and heard**: the launcher is drawn as a tube (its look's `form`, see Weapons).
     `createRocketView` draws a rocket as closed solids (body, nose, nozzle,
-    fins) in its launcher's look, with an unlit flame, and a blast as a fireball that swells to
-    its radius and fades over `ROCKET.blastLifetime` (no light: it would recompile every
-    material). `rocketLaunch` and `explosion` are recordings the owner gave
+    fins) in its launcher's look, with an unlit flame; its blast is drawn by the explosions'
+    view. `rocketLaunch` and `explosion` are recordings the owner gave
     (`rocket-launcher.mp3`, `rocket-launcher-explosion.mp3`), used as they came: see the sounds'
     README. The HUD's `WeaponBar` shows her weapons on their keys, the one in her hand, and the
-    reload (`weaponHud`, `weaponSlots`), and `ControlsHint` says what 1 and 2 do.
+    reload (`weaponHud`, `weaponSlots`), and `ControlsHint` says what 1, 2 and 3 do.
   - **Tuned in the editor** (Weapons, the launcher, Rockets: `Tuning.launchers`), its defaults
     in its weapon's file.
   - **Done when it held**, in a browser: 2 put the launcher in her hands, a click sent a rocket
@@ -1962,6 +2031,91 @@ plugin for the dev server only (see Editor).
     laser cut a rocket and its halves flew on as duds (the cut's sound, no blast); scripted
     sweeps in real time kept meeting the floor or the barricade first, so cutting one by hand
     at full speed is not checked.
+- **Explosions** (`lib/explosions.ts`, `engine/explosions.ts`; phase 3 of the grenade
+  launcher's spec): what a blast does, whatever burst. A rocket and a grenade each say where
+  they burst and whose they were (`Burst`); the weapon's `BlastTuning` (a launcher's
+  `launcher`, a grenade launcher's `grenade`) says how hard; the step makes each an explosion
+  in part 7 and applies it. Neither knows the other: the next thing that bursts needs only a
+  `Burst` and a `BlastTuning`.
+  - **Damage falls off evenly** (`blastShare`): all of `blastDamage` at the centre, down to
+    `edgeDamage` of it at `blastRadius`, measured to the nearest point of someone's box, and
+    nothing past it. The player takes health; an enemy takes it in hits, one for every
+    `EXPLOSION.hitWorth` (25), so its health can be part of a hit (`woundEnemies`).
+  - **It takes as much as it sees** (`exposureOf`): three lines from the burst up the middle of
+    each box, to the legs, the middle and the head (`EXPLOSION.sightLines`); the damage and the
+    throw are the share no block crosses. A wall hides all of someone, a barricade (1 m) the
+    legs and middle of someone behind it, so a blast on the far side of one takes a third.
+    Before phase 3 one line went to the middle, and a barricade hid all of anyone. The lines are
+    `lib/ray.ts`'s, not Rapier's: the step never asks the world about the level (see The
+    physics engine).
+  - **People are thrown at a speed** (`Wound.knock`, `knockback`), whatever they weigh: her
+    (`knock`) and the enemies (`throwEnemies`), as their damage falls off. They are no dynamic
+    bodies, and the speed is how a throw feels, tuned as one.
+  - **What moves freely is pushed by an impulse** (`blastShoves`, `blastPush` in
+    newton-seconds): the pieces of what was cut (`heftOf`: their volume at
+    `FRAGMENTS.density`, a body's, so a soldier of some 103 L weighs 103 kg; `shoveFragments`)
+    and the grenades in the physics engine's world (`BodiesPort.push`, from the world's next
+    step on). Away from the burst, straight up from one right at it, only if it sees the thing's
+    middle; it adds the impulse over the thing's mass, so a heavy piece barely moves and a light
+    one flies, but nothing faster than `EXPLOSION.maxThrow` (20 m/s) at the centre, as much
+    less further out as the damage: a crumb or a grenade beside it is not shot off at hundreds
+    of metres a second. Before phase 3 every piece was thrown at `blastPush` m/s whatever it
+    weighed.
+  - **Kept a moment, to be drawn** (`GameState.explosions`, `addExplosion`, aged by
+    `ageExplosions` and let go after `EXPLOSION.shown`, 0.7 s). `createExplosionView` draws
+    each as a fireball in its weapon's `impactColor`, a core in its `shot` colour, swelling to
+    the radius and fading. No light: it would recompile every material.
+  - **Tested** (`explosions.test.ts`): the falloff, the sight lines through a wall and over a
+    barricade, wounds and throws as much as is seen, impulses over the mass, the cap, up at the
+    centre, nothing behind a block. In the step (`game.test.ts`): a grenade lying in a blast is
+    pushed away in a real Rapier world and does not burst, and a light piece flies faster than a
+    heavy one.
+
+- **Grenade launcher** (`lib/grenades.ts`, `engine/grenades.ts`,
+  `content/weapons/grenade-launcher.json`; built in phases from the owner's spec, phase 3 of 6
+  so far): a weapon with a `grenade` (a `GrenadeTuning`) lobs grenades, which the physics
+  engine moves (see The physics engine).
+  - **Who carries one**: the player only, on key 3 (`PlayerDefinition.grenadeLauncher`), held
+    where she holds her gun (`carriedGrenadeLauncher`). `contentProblems` refuses one that is no
+    weapon or fires no grenades, a weapon with both a `launcher` and a `grenade`, and an enemy
+    carrying one.
+  - **It lands where the crosshair is**: `lobShot` sends it from her weapon's muzzle on the low
+    arc of the two that reach the point under the crosshair at its weapon's `speed`
+    (`lobVelocity`, under `PHYSICS.gravity` times its `gravityScale`), the weapon pointed up
+    that arc (`GameState.aim`, `GRENADE.aimAlong` up it), not at the crosshair under it. One
+    out of reach goes at 45° and falls short. `inherit` adds that share of her own going over
+    the floor (0: none). Held or clicked, it fires every `cooldown`
+    (`GameState.grenadeCooldown`), and only once the physics engine is in: before, nothing
+    fires and no cooldown is spent.
+  - **A grenade's life** (`Grenade.phase`): made by the shot (`created`), put into the world as
+    the same step's grenades fly (`flyGrenades`: a ball, `ballOf`, with continuous collision),
+    moved by it (`active`: the state keeps a plain copy of where the world left it), then burst
+    or lost, taken out of the world and the state in that one step, so nothing bursts twice. It
+    meets the level and the enemies, never her nor another grenade (`grenadeMembership`).
+  - **When it bursts** (`detonation`, `burstsOn`): `impact`, on the first thing it touches;
+    `bounce`, on an enemy it touches, bouncing off the level; `timed`, bouncing off everything;
+    and any of them when its `fuse` runs out. Under `GRENADE.lost` it is lost and nothing
+    bursts. A knock it does not burst on, harder than `GRENADE.knockSpeed`, is heard
+    (`grenadeBounce`, as loud as `clankLoudness` says).
+  - **Its blast is an explosion, as a rocket's is** (see Explosions), its radius, damage,
+    push and knockback the grenade's own: 100 at its centre down to nothing at 6 m, from
+    everyone in it as much as it sees of them, her too; 800 N·s pushing the pieces and the
+    other grenades. It is drawn as a rocket's is, in its weapon's colours, until phase 4 gives
+    it a look of its own.
+  - **Seen and heard**: `createGrenadeView` draws each between the world's last two steps,
+    turned as the world turned it (so one rolling is seen to roll): a ball in its weapon's body
+    colour, a band in its accent, a light in its shot's colour blinking quicker as its fuse runs
+    out. `grenadeLaunch` is its own recording (`grenade-launcher-shot.mp3`, the owner's), and
+    `grenadeBounce` the pieces' clank until it has one (phase 4). The HUD's slot 3 shows no
+    reload yet.
+  - **Not in the editor yet**: its numbers are its file's (phase 5: ammunition, reload,
+    recoil, the editor's rows).
+  - **Done when it held**, in a browser on the yard: 3 put it in her hands, a click lobbed a
+    grenade onto the floor under the crosshair some 5 m off, seen in flight with its shadow,
+    and it burst there 0.2 s later in a 6 m fireball, both sounds played; held, it fired every
+    0.8 s. In tests on real worlds a lob lands within 6 cm of its point (to 20 m), one set to
+    `bounce` bounces off a wall and bursts on its fuse, one set to `timed` rolls some 3 m and
+    is still a second after it lands.
 - **Content** (`content/`, `lib/content.ts`, `infra/content.ts`, `infra/content.schema.ts`): what
   the game is made of, as JSON files: a type of enemy a file in `content/enemies/`, a weapon a
   file in `content/weapons/`, a level a file in `content/levels/`, a prop a file in
@@ -1984,7 +2138,8 @@ plugin for the dev server only (see Editor).
     unique, sorted by `order`, a level, a prop or a weapon named for its id, every character
     carrying a weapon there is) and `contentProblems` (every
     sound named is a recording, chase speed under the player's, holds over a barricade and at
-    the eye, grip before support, the laser's hum under an enemy's shot, a level names only
+    the eye, grip before support, a grenade launcher hers only and firing grenades, the laser's
+    hum under an enemy's shot, a level names only
     types and props there are, decor under a barricade, a camera whose normal view is between
     its tilts: `cameraProblems`) are what the tests, the import script
     and the editor call. `infra/content.test.ts` runs them over the shipped files.
@@ -2494,9 +2649,11 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   `TEST_WIELDERS` (each character's `carriedBy`: hold and design; `launcher`, hers on key 2, on
   her shoulder),
   `TEST_LEVEL` (a small level that passes every check, to break one at a time), `TEST_PROP`,
-  `TEST_MISSILE` (a rod for the cuttables' tests), and `TEST_LAUNCHER` (a launcher, hers in
-  `TEST_CONTENT`) with `TEST_ROCKETS` (its rockets as tuned). The step's tests play on them
-  with `createBoxLaserPort` (`lib/testLaserPort.ts`) for the laser. Tests of the
+  `TEST_MISSILE` (a rod for the cuttables' tests), `TEST_LAUNCHER` (a launcher, hers in
+  `TEST_CONTENT`) with `TEST_ROCKETS` (its rockets as tuned), and `TEST_GRENADE_LAUNCHER` (hers
+  on key 3) with `TEST_GRENADES` (its grenades). The step's tests play on them
+  with `createBoxLaserPort` (`lib/testLaserPort.ts`) for the laser, and the grenades' on a real
+  Rapier world (`createPhysicsWorld`, Rapier's WASM running in Node). Tests of the
   editor, the schema and saved settings read the shipped definitions (`CONTENT`) and
   `DEFAULT_TUNING`, ids and labels included, rather than repeat them; they still pass with a
   third file in `content/enemies/`.

@@ -1,15 +1,36 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, onTestFinished } from 'vitest';
+import {
+  createPhysicsWorld,
+  loadPhysics,
+  type PhysicsWorld,
+  type RapierModule,
+} from '@/modules/game/engine/physicsWorld';
+import type { BodiesPort } from '@/modules/game/lib/bodies';
 import { STEP } from '@/modules/game/lib/clock';
-import { defaultTuning, type LevelDefinition } from '@/modules/game/lib/content';
+import {
+  type Content,
+  defaultTuning,
+  type LevelDefinition,
+  type WeaponDefinition,
+} from '@/modules/game/lib/content';
 import { type Enemy, offItsFeet } from '@/modules/game/lib/enemies';
+import { EXPLOSION } from '@/modules/game/lib/explosions';
 import {
   TEST_CONTENT,
+  TEST_GRENADE_LAUNCHER,
+  TEST_GRENADES,
   TEST_LAUNCHER,
   TEST_LEVEL_DEFINITION,
   TEST_ROCKETS,
   TEST_WIELDERS,
 } from '@/modules/game/lib/fixtures';
-import { FRAGMENTS, lasting } from '@/modules/game/lib/fragments';
+import {
+  addFragments,
+  FRAGMENTS,
+  type FragmentSpec,
+  lasting,
+  NO_FRAGMENTS,
+} from '@/modules/game/lib/fragments';
 import {
   type AimRay,
   createGameState,
@@ -21,6 +42,7 @@ import {
   type GameStep,
   stepGame,
 } from '@/modules/game/lib/game';
+import { launchGrenade, NO_GRENADES } from '@/modules/game/lib/grenades';
 import { at, type Vec3 } from '@/modules/game/lib/level';
 import { fireRocket, NO_ROCKETS, ROCKET } from '@/modules/game/lib/rockets';
 import { CLATTER, LOOP_NAMES, SIZZLE } from '@/modules/game/lib/sound';
@@ -31,7 +53,7 @@ import {
   type PortCall,
 } from '@/modules/game/lib/testLaserPort';
 import type { Tuning } from '@/modules/game/lib/tuning';
-import { add, sub, unit } from '@/modules/game/lib/vec3';
+import { add, sub, unit, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
 import { FRESH_VITALS } from '@/modules/game/lib/vitals';
 
 /** The fixtures' content as tuned by its own definitions (the brute included). */
@@ -65,10 +87,18 @@ interface OpenGameParams {
   mode?: GameSetup['mode'];
   /** The game's tuning: with no drones, unless given one with some. */
   tuning?: Tuning;
+  /** What it is made of: the fixtures' unless given. */
+  content?: Content;
 }
 
 /** A game on an open floor, the spawn at (0, 6), with one soldier on `patrol` and no drones. */
-function openGame({ patrol, others = [], mode, tuning = ALONE }: OpenGameParams): GameSetup {
+function openGame({
+  patrol,
+  others = [],
+  mode,
+  tuning = ALONE,
+  content = TEST_CONTENT,
+}: OpenGameParams): GameSetup {
   const level: LevelDefinition = {
     ...TEST_LEVEL_DEFINITION,
     id: 'open',
@@ -78,7 +108,7 @@ function openGame({ patrol, others = [], mode, tuning = ALONE }: OpenGameParams)
   };
 
   return gameSetup({
-    content: { ...TEST_CONTENT, levels: [level] },
+    content: { ...content, levels: [level] },
     level: 'open',
     tuning,
     seed: 1,
@@ -722,7 +752,7 @@ describe('her launcher, and its rockets', () => {
     expect(sounds(once.events)).toContain('explosion');
     // A square hit (one), and a blast at its very edge: more than two parts of three, under three.
     expect(hurt.health).toBeGreaterThan(0);
-    expect(hurt.health).toBeLessThan(3 - 1 - TEST_ROCKETS.blastDamage / ROCKET.hitWorth / 2);
+    expect(hurt.health).toBeLessThan(3 - 1 - TEST_ROCKETS.blastDamage / EXPLOSION.hitWorth / 2);
     // She is out of it.
     expect(once.state.vitals.health).toBe(100);
     // The second goes through what is left of it.
@@ -774,7 +804,7 @@ describe('her launcher, and its rockets', () => {
 
     const blown = thrownOn(alone());
     const spared = thrownOn({ ...alone(), untouchable: true });
-    const [blast] = blown.state.rockets.blasts;
+    const [blast] = blown.state.explosions.going;
     const away = ({ player }: GameState) =>
       Math.hypot(player.position.x - blast.at.x, player.position.z - blast.at.z);
 
@@ -799,7 +829,7 @@ describe('her launcher, and its rockets', () => {
     const weak = { ...from, enemies: [{ ...soldier, health: 0.1 }] };
     const felled = playOut({ setup, from: weak, input: () => beside, steps: 60 });
     // Where it burst: its blast has faded by the end.
-    const [blast] = playOut({ setup, from, input: () => beside, steps: 20 }).state.rockets.blasts;
+    const [blast] = playOut({ setup, from, input: () => beside, steps: 20 }).state.explosions.going;
     const away = (enemy: Enemy) =>
       Math.hypot(enemy.position.x - blast.at.x, enemy.position.z - blast.at.z);
 
@@ -874,3 +904,322 @@ describe('her launcher, and its rockets', () => {
 function port(): BoxLaserPort {
   return createBoxLaserPort();
 }
+
+describe('the physics engine’s world', () => {
+  it('is stepped once a step, by the step', () => {
+    const setup = openGame({ patrol: [at(0, -20), at(5, -20)] });
+    let stepped = 0;
+    const bodies: BodiesPort = {
+      add() {},
+      remove() {},
+      push() {},
+      place() {},
+      step() {
+        stepped += 1;
+
+        return { bodies: [], touches: [] };
+      },
+    };
+    let state = createGameState(setup);
+
+    for (let n = 0; n < 3; n++) {
+      state = stepGame(state, {
+        input: IDLE,
+        dt: STEP,
+        setup,
+        ports: { laser: createBoxLaserPort(), bodies },
+      }).state;
+    }
+
+    expect(stepped).toBe(3);
+  });
+});
+
+describe('her grenade launcher, and its grenades', () => {
+  let rapier: RapierModule;
+
+  beforeAll(async () => {
+    rapier = await loadPhysics();
+  });
+
+  /** A soldier standing still 6 m in front of her, at (0, 0). */
+  const facing = () => openGame({ patrol: [at(0, 0), at(0, -4)], mode: 'frozen' });
+  /** One standing far off, out of the way. */
+  const alone = (content?: Content) =>
+    openGame({ patrol: [at(8, -12), at(8, -16)], mode: 'frozen', content });
+  /** Her grenade launcher in her hand. */
+  const lobberIn = (input: GameInput): GameInput => ({ ...input, pick: 3 });
+  /** Her grenade launcher in her hand, fired once at the floor or whatever is at `point`. */
+  const lobAt =
+    (point: Vec3) =>
+    (n: number): GameInput =>
+      lobberIn({ ...IDLE, trigger: { held: false, pressed: n === 0 }, aim: aimAt(point) });
+
+  /** The physics engine's world for `setup`'s level, freed when the test ends. */
+  function worldFor(setup: GameSetup): PhysicsWorld {
+    const world = createPhysicsWorld(rapier, { level: setup.level });
+    onTestFinished(() => world.dispose());
+
+    return world;
+  }
+
+  interface StepsParams {
+    setup: GameSetup;
+    from?: GameState;
+    input: (n: number) => GameInput;
+    steps: number;
+    /** The physics engine's world: none, as before it has loaded, if `null`. */
+    bodies?: PhysicsWorld | null;
+  }
+
+  /** `steps` steps of `input`: the game after them, everything they caused, and the world. */
+  function playOut({ setup, from = createGameState(setup), input, steps, bodies }: StepsParams) {
+    const world = bodies === undefined ? worldFor(setup) : bodies;
+    let state = from;
+    const events: GameEvent[] = [];
+    const states: GameState[] = [];
+
+    for (let n = 0; n < steps; n++) {
+      const stepped = stepGame(state, {
+        input: input(n),
+        dt: STEP,
+        setup,
+        ports: world ? { laser: port(), bodies: world } : { laser: port() },
+      });
+      state = stepped.state;
+      states.push(state);
+      events.push(...stepped.events);
+    }
+
+    return { state, states, events, world };
+  }
+
+  /** The names of the sounds among `events`. */
+  const sounds = (events: readonly GameEvent[]) =>
+    events.flatMap((event) => (event.kind === 'sound' ? [event.cue.name] : []));
+
+  it('puts it in her hand with 3, and does nothing on 3 without one', () => {
+    const { grenadeLauncher: _, ...without } = TEST_CONTENT.player;
+    const armed = playOut({ setup: alone(), input: () => lobberIn(IDLE), steps: 2 });
+    const bare = playOut({
+      setup: alone({ ...TEST_CONTENT, player: without }),
+      input: () => lobberIn(IDLE),
+      steps: 2,
+    });
+
+    expect(alone().grenadeLauncher?.weapon.id).toBe(TEST_GRENADE_LAUNCHER.id);
+    expect(armed.state.armed).toBe(3);
+    expect(armed.events.filter(({ kind }) => kind === 'armed')).toEqual([
+      { kind: 'armed', key: 3 },
+    ]);
+    expect(bare.state.armed).toBe(1);
+    expect(bare.events.filter(({ kind }) => kind === 'armed')).toEqual([]);
+  });
+
+  it('throws nothing before the physics engine is in, and loses no time to its cooldown', () => {
+    const held = lobberIn({
+      ...IDLE,
+      trigger: { held: true, pressed: true },
+      aim: aimAt(at(-6, -4)),
+    });
+    const { state, events } = playOut({
+      setup: alone(),
+      input: () => held,
+      steps: 30,
+      bodies: null,
+    });
+
+    expect(state.grenades.flying).toEqual([]);
+    expect(state.grenadeCooldown).toBe(0);
+    expect(sounds(events)).not.toContain('grenadeLaunch');
+    // Nor does her gun fire in its place.
+    expect(sounds(events)).not.toContain('playerShot');
+    expect(events.filter(({ kind }) => kind === 'playerFired')).toEqual([]);
+  });
+
+  it('lobs one onto the crosshair, from her weapon pointed up the arc, and bursts it there once', () => {
+    const target = at(-6, -4);
+    const { state, states, events, world } = playOut({
+      setup: alone(),
+      input: lobAt(target),
+      steps: 90,
+    });
+    const blasts = states.flatMap(({ explosions }) =>
+      explosions.going.filter(({ age }) => age === 0),
+    );
+    const [first] = states;
+
+    expect(sounds(events).filter((name) => name === 'grenadeLaunch')).toHaveLength(1);
+    expect(sounds(events).filter((name) => name === 'explosion')).toHaveLength(1);
+    expect(events.filter(({ kind }) => kind === 'playerFired')).toHaveLength(1);
+    // Her weapon is pointed up the arc, not down at the floor it lands on.
+    expect(first.aim!.y).toBeGreaterThan(TEST_WIELDERS.player.hold.height);
+    expect(first.grenades.flying[0].velocity.y).toBeGreaterThan(0);
+    expect(blasts).toHaveLength(1);
+    expect(blasts[0].radius).toBe(TEST_GRENADES.blastRadius);
+    expect(Math.hypot(blasts[0].at.x - target.x, blasts[0].at.z - target.z)).toBeLessThan(0.5);
+    // Gone from the state and from the world.
+    expect(state.grenades.flying).toEqual([]);
+    expect(world!.bodyCount()).toBe(0);
+  });
+
+  it('draws each grenade from where the step began', () => {
+    const { states } = playOut({ setup: alone(), input: lobAt(at(-6, -4)), steps: 10 });
+
+    for (let n = 1; n < states.length; n++) {
+      expect(states[n].before.grenades).toEqual(states[n - 1].grenades);
+    }
+  });
+
+  it('fires again only once its cooldown is over, held or not', () => {
+    const held = lobberIn({
+      ...IDLE,
+      trigger: { held: true, pressed: false },
+      aim: aimAt(at(-6, -4)),
+    });
+    const { events } = playOut({ setup: alone(), input: () => held, steps: 60 });
+
+    // At once, and once the cooldown is over.
+    expect(sounds(events).filter((name) => name === 'grenadeLaunch')).toHaveLength(
+      Math.floor(1 / TEST_GRENADES.cooldown) + 1,
+    );
+  });
+
+  it('downs an enemy in its blast', () => {
+    const { state, events } = playOut({
+      setup: facing(),
+      input: lobAt({ x: 0, y: 0, z: 0 }),
+      steps: 90,
+    });
+
+    expect(sounds(events)).toContain('explosion');
+    expect(state.enemies[0].downFor).not.toBeNull();
+    expect(events).toContainEqual({ kind: 'enemiesDown', total: 1 });
+  });
+
+  it('hurts her and throws her with her own, at her feet; untouchable, neither', () => {
+    // Past the shield she comes into a game with.
+    const from = { ...createGameState(alone()), vitals: { ...FRESH_VITALS, shield: 0 } };
+    const atHerFeet = lobAt(at(0, 4));
+    const blown = playOut({ setup: alone(), from, input: atHerFeet, steps: 60 });
+    const spared = playOut({
+      setup: { ...alone(), untouchable: true },
+      from,
+      input: atHerFeet,
+      steps: 60,
+    });
+
+    expect(sounds(blown.events)).toContain('explosion');
+    // A blast of 100 a metre and a half off: most of what she has.
+    expect(blown.state.vitals.health).toBeLessThan(50);
+    expect(blown.states.some(({ player }) => !player.grounded)).toBe(true);
+    expect(spared.state.vitals.health).toBe(100);
+    expect(spared.state.player.position).toEqual(from.player.position);
+  });
+
+  /** The step each explosion among `states` went off in, by where. */
+  const wentOff = (states: readonly GameState[]) =>
+    states.flatMap(({ explosions }, step) =>
+      explosions.going.filter(({ age }) => age === 0).map(({ at: where }) => ({ step, at: where })),
+    );
+
+  /** How far `point` is from `from` over the floor. */
+  const across = (point: Vec3, from: Vec3) => Math.hypot(point.x - from.x, point.z - from.z);
+
+  it('pushes a grenade lying in its blast away, in the physics engine’s world, unburst', () => {
+    // A grenade set to go off in 10 s, from a weapon nobody carries, lying 2 m from where hers lands.
+    const mine: WeaponDefinition = {
+      ...TEST_GRENADE_LAUNCHER,
+      id: 'test-mine',
+      grenade: { ...TEST_GRENADES, detonation: 'timed', fuse: 10 },
+    };
+    const setup = alone({ ...TEST_CONTENT, weapons: [...TEST_CONTENT.weapons, mine] });
+    const from = {
+      ...createGameState(setup),
+      grenades: launchGrenade(NO_GRENADES, {
+        from: { x: -4, y: TEST_GRENADES.radius, z: -4 },
+        velocity: ZERO,
+        weapon: mine.id,
+        by: ROCKET.player,
+        fuse: 10,
+      }),
+    };
+    // It settles first; then she lobs one onto the floor.
+    const lob = lobAt(at(-6, -4));
+    const { states } = playOut({
+      setup,
+      from,
+      input: (n) => (n < 60 ? lobberIn(IDLE) : lob(n - 60)),
+      steps: 150,
+    });
+    const [blast] = wentOff(states);
+    const lying = (state: GameState) => state.grenades.flying.find(({ id }) => id === 1)!;
+    const before = lying(states[blast.step]);
+    const after = lying(states[blast.step + 20]);
+
+    expect(wentOff(states)).toHaveLength(1);
+    expect(before.velocity.x).toBeCloseTo(0, 3);
+    // Away from the blast: two thirds of the fastest a blast sends anything, 2 m out of 6.
+    expect(lying(states[blast.step + 1]).velocity.x).toBeGreaterThan(5);
+    expect(across(after.position, blast.at)).toBeGreaterThan(across(before.position, blast.at) + 1);
+    expect(after.fuse).toBeGreaterThan(0);
+  });
+
+  it('pushes the pieces lying in it, a light one further than a heavy one', () => {
+    /** A box `size` across on the floor at (x, z), as the piece of a cut. */
+    const pieceAt = (x: number, z: number, size: number): FragmentSpec => {
+      const half = size / 2;
+      const points = [-1, 1].flatMap((sx) =>
+        [-1, 1].flatMap((sy) => [-1, 1].flatMap((sz) => [sx * half, sy * half, sz * half])),
+      );
+
+      return {
+        position: { x, y: half, z },
+        orientation: UNTURNED,
+        velocity: ZERO,
+        spin: ZERO,
+        shape: {
+          points,
+          min: { x: -half, y: -half, z: -half },
+          max: { x: half, y: half, z: half },
+          volume: size ** 3,
+          cuts: [],
+        },
+      };
+    };
+    // 8 L either side of where it lands, and 64 L the other: 8 kg and 64 kg.
+    const pieces = addFragments(NO_FRAGMENTS, [pieceAt(-4, -4, 0.2), pieceAt(-8, -4, 0.4)]).state;
+    const from = { ...createGameState(alone()), fragments: pieces };
+    const { states } = playOut({ setup: alone(), from, input: lobAt(at(-6, -4)), steps: 60 });
+    const [blast] = wentOff(states);
+    const [light, heavy] = states[blast.step].fragments.bodies;
+
+    expect(light.velocity.x).toBeGreaterThan(0);
+    expect(heavy.velocity.x).toBeLessThan(0);
+    // The heavy one at the impulse over its mass; the light one would go faster than anything may.
+    expect(light.velocity.x).toBeGreaterThan(2 * -heavy.velocity.x);
+    expect(Math.hypot(light.velocity.x, light.velocity.y, light.velocity.z)).toBeLessThanOrEqual(
+      EXPLOSION.maxThrow,
+    );
+  });
+
+  it('bounces one set to `bounce` off the floor, heard, and bursts it as its fuse runs out', () => {
+    const bouncing: Content = {
+      ...TEST_CONTENT,
+      weapons: TEST_CONTENT.weapons.map((weapon) =>
+        weapon.grenade
+          ? {
+              ...weapon,
+              grenade: { ...weapon.grenade, detonation: 'bounce', restitution: 0.5, fuse: 1.5 },
+            }
+          : weapon,
+      ),
+    };
+    const { events } = playOut({ setup: alone(bouncing), input: lobAt(at(-6, -4)), steps: 120 });
+    const heard = sounds(events);
+
+    expect(heard.filter((name) => name === 'grenadeBounce').length).toBeGreaterThanOrEqual(1);
+    expect(heard.indexOf('grenadeBounce')).toBeLessThan(heard.indexOf('explosion'));
+    expect(heard.filter((name) => name === 'explosion')).toHaveLength(1);
+  });
+});

@@ -125,12 +125,13 @@ describe('readLaserKey', () => {
 });
 
 describe('readWeaponKey', () => {
-  it('picks the gun with 1 and the launcher with 2, once a press', () => {
+  it('picks the gun with 1, the launcher with 2 and the grenade launcher with 3, once a press', () => {
     const first = readWeaponKey(down('Digit2'));
 
     expect(first.pick).toBe(2);
     expect(readWeaponKey(first.state).pick).toBeNull();
     expect(readWeaponKey(down('Digit1')).pick).toBe(1);
+    expect(readWeaponKey(down('Digit3')).pick).toBe(3);
   });
 
   it('keeps the later of two picks made before a step could read them', () => {
@@ -139,7 +140,7 @@ describe('readWeaponKey', () => {
   });
 
   it('picks nothing with other keys, nor with a modifier held', () => {
-    expect(readWeaponKey(down('KeyW', 'Digit3')).pick).toBeNull();
+    expect(readWeaponKey(down('KeyW', 'Digit4')).pick).toBeNull();
     expect(
       readWeaponKey(keyDown(INITIAL_KEYBOARD, press('Digit2', { ctrlKey: true }))).pick,
     ).toBeNull();
@@ -171,7 +172,8 @@ describe('isGameKey', () => {
     expect(isGameKey(press('ArrowUp'))).toBe(true);
     expect(isGameKey(press('Digit1'))).toBe(true);
     expect(isGameKey(press('Digit2'))).toBe(true);
-    expect(isGameKey(press('Digit3'))).toBe(false);
+    expect(isGameKey(press('Digit3'))).toBe(true);
+    expect(isGameKey(press('Digit4'))).toBe(false);
     expect(isGameKey(press('Tab'))).toBe(false);
     expect(isGameKey(press('KeyW', { ctrlKey: true }))).toBe(false);
   });

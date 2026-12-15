@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Sliceable, SolidPart, SolidSource } from '@/modules/game/engine/fragments';
 import type { CutFace, WeaponDefinition } from '@/modules/game/lib/content';
 import type { Pose } from '@/modules/game/lib/cuttables';
-import { ROCKET, type Rocket, type Rockets } from '@/modules/game/lib/rockets';
+import type { Rocket, Rockets } from '@/modules/game/lib/rockets';
 import { facingAlong, unit } from '@/modules/game/lib/vec3';
 
 /** How a rocket is laid out along its length, from its tail (0) to its nose (1), and how wide. */
@@ -19,15 +19,6 @@ const SHAPE = {
   sides: 12,
 } as const;
 
-/** How a blast is drawn: it swells to its radius quickly, then fades as it lasts. */
-const FIREBALL = {
-  /** Its size as it starts, of the radius, and the share of its life it takes to swell. */
-  start: 0.3,
-  swell: 0.2,
-  /** Its core, brighter and smaller, and gone sooner. */
-  core: 0.55,
-} as const;
-
 export interface RocketSyncParams {
   rockets: Rockets;
   /** Seconds since the last step: a rocket is drawn that far along its way, as shots are. */
@@ -37,7 +28,7 @@ export interface RocketSyncParams {
 }
 
 export interface RocketView extends SolidSource {
-  /** Draw the rockets in flight and the blasts going off. */
+  /** Draw the rockets in flight. */
   sync(params: RocketSyncParams): void;
   dispose(): void;
 }
@@ -55,8 +46,6 @@ interface Kit {
   face: CutFace;
   flame: THREE.BufferGeometry;
   flameMaterial: THREE.MeshBasicMaterial;
-  fireball: string;
-  core: string;
 }
 
 interface KitPart {
@@ -68,11 +57,6 @@ interface Drawn {
   root: THREE.Group;
   parts: SolidPart[];
   flame: THREE.Mesh;
-}
-
-interface DrawnBlast {
-  fireball: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
-  core: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
 }
 
 /** A stretch of the rocket, from its tail (0) to its nose (1). */
@@ -158,19 +142,7 @@ function kitOf({ look, shot, cutFace }: WeaponDefinition): Kit {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     }),
-    fireball: shot.impactColor,
-    core: shot.color,
   };
-}
-
-/** A blast's glow: its own material, since each fades on its own. */
-function glow(color: string): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({
-    color,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
 }
 
 /** Put `root` at `pose`. */
@@ -190,14 +162,12 @@ function poseOf({ position: p, velocity: v }: Rocket, ahead: number): Pose {
 /**
  * Draws rockets in flight (`lib/rockets.ts`), each from its launcher's `shot`: a body, a nose, a
  * nozzle and fins, all closed solids, so the laser cuts one as it cuts anything else
- * (`solid`), and a flame behind it. A blast is a fireball swelling to its radius and fading.
- * Holds one group per rocket and one per blast, by id; the state is the only truth.
+ * (`solid`), and a flame behind it. Its blast is the explosions' (`engine/explosions.ts`). Holds
+ * one group per rocket, by id; the state is the only truth.
  */
 export function createRocketView(scene: THREE.Scene, { weapons }: RocketViewParams): RocketView {
   const kits = new Map<string, Kit>();
   const rockets = new Map<number, Drawn>();
-  const blasts = new Map<number, DrawnBlast>();
-  const sphere = new THREE.SphereGeometry(1, 20, 12);
 
   function kit(weapon: string): Kit | null {
     const made = kits.get(weapon);
@@ -253,17 +223,6 @@ export function createRocketView(scene: THREE.Scene, { weapons }: RocketViewPara
     }
   }
 
-  function removeBlast(id: number) {
-    const drawn = blasts.get(id);
-
-    if (drawn) {
-      scene.remove(drawn.fireball, drawn.core);
-      drawn.fireball.material.dispose();
-      drawn.core.material.dispose();
-      blasts.delete(id);
-    }
-  }
-
   return {
     solid(id, at) {
       const drawn = rockets.get(id);
@@ -301,52 +260,11 @@ export function createRocketView(scene: THREE.Scene, { weapons }: RocketViewPara
           removeRocket(id);
         }
       }
-
-      const going = new Set<number>();
-
-      for (const blast of now.blasts) {
-        const own = kit(blast.weapon);
-        if (!own) {
-          continue;
-        }
-
-        going.add(blast.id);
-        let drawn = blasts.get(blast.id);
-
-        if (!drawn) {
-          drawn = {
-            fireball: new THREE.Mesh(sphere, glow(own.fireball)),
-            core: new THREE.Mesh(sphere, glow(own.core)),
-          };
-          for (const mesh of [drawn.fireball, drawn.core]) {
-            mesh.position.set(blast.at.x, blast.at.y, blast.at.z);
-            scene.add(mesh);
-          }
-          blasts.set(blast.id, drawn);
-        }
-
-        const life = Math.min(1, (blast.age + ahead) / ROCKET.blastLifetime);
-        const swollen = Math.min(1, life / FIREBALL.swell);
-        const size = blast.radius * (FIREBALL.start + (1 - FIREBALL.start) * swollen);
-        drawn.fireball.scale.setScalar(size);
-        drawn.fireball.material.opacity = 0.75 * (1 - life) ** 2;
-        drawn.core.scale.setScalar(size * FIREBALL.core);
-        drawn.core.material.opacity = Math.max(0, 1 - life * 2);
-      }
-
-      for (const id of blasts.keys()) {
-        if (!going.has(id)) {
-          removeBlast(id);
-        }
-      }
     },
 
     dispose() {
       for (const id of rockets.keys()) {
         removeRocket(id);
-      }
-      for (const id of blasts.keys()) {
-        removeBlast(id);
       }
       for (const own of kits.values()) {
         for (const { geometry, surface } of own.parts) {
@@ -357,7 +275,6 @@ export function createRocketView(scene: THREE.Scene, { weapons }: RocketViewPara
         own.flameMaterial.dispose();
       }
       kits.clear();
-      sphere.dispose();
     },
   };
 }

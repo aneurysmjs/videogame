@@ -229,6 +229,31 @@ describe('holds and weapons', () => {
     );
   });
 
+  it('refuses her carrying a grenade launcher there is not, naming her file', () => {
+    expect(() =>
+      readContent(files({ player: { ...player, grenadeLauncher: 'no-such-weapon' } })),
+    ).toThrow('player.json carries the weapon "no-such-weapon"');
+  });
+
+  it('refuses a grenade that goes off in no way it knows, or is a ball of no size', () => {
+    const lobber = CONTENT.weapons.find(({ grenade }) => grenade)!;
+    const path = `weapons/${lobber.id}.json`;
+    const grenade = (changes: Record<string, unknown>) =>
+      files({
+        weapons: {
+          ...files().weapons,
+          [path]: { ...lobber, grenade: { ...lobber.grenade, ...changes } },
+        },
+      });
+
+    expect(() => readContent(grenade({}))).not.toThrow();
+    expect(() => readContent(grenade({ detonation: 'sticky' }))).toThrow(
+      new RegExp(`${path}[\\s\\S]*detonation`),
+    );
+    expect(() => readContent(grenade({ radius: 0 }))).toThrow(/radius/);
+    expect(() => readContent(grenade({ wobble: 1 }))).toThrow(/wobble/);
+  });
+
   it('takes a weapon from a file named for its id, and refuses one named otherwise', () => {
     const [weapon] = CONTENT.weapons;
     const other = { ...weapon, id: 'other-gun' };

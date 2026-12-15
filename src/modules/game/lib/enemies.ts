@@ -1,9 +1,10 @@
+import { blastSafe } from '@/modules/game/lib/explosions';
 import { chance } from '@/modules/game/lib/hash';
 import type { Box, EnemySpawn, Level, Vec3 } from '@/modules/game/lib/level';
 import { createNavGrid, findPath, lineWalkable, type NavGrid } from '@/modules/game/lib/navigation';
 import { overlaps, PLAYER_SIZE, playerBox } from '@/modules/game/lib/physics';
 import { clearLine } from '@/modules/game/lib/ray';
-import { blastSafe, type LauncherTuning } from '@/modules/game/lib/rockets';
+import type { LauncherTuning } from '@/modules/game/lib/rockets';
 import type { Shot } from '@/modules/game/lib/shooting';
 import {
   type Ally,

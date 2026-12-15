@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { PIECE_BUDGET } from '@/modules/game/lib/budgets';
 import {
   addFragments,
-  blastFragments,
   bodiesAfterCut,
   burnFragment,
   type CutPiece,
@@ -13,9 +12,11 @@ import {
   FRAGMENTS,
   type FragmentSpec,
   type HalfSpace,
+  heftOf,
   type Knock,
   NO_FRAGMENTS,
   removeFragment,
+  shoveFragments,
   type SolidShape,
   stepFragments,
 } from '@/modules/game/lib/fragments';
@@ -345,33 +346,42 @@ describe('stepFragments', () => {
   });
 });
 
-describe('blastFragments', () => {
-  const blast = { at: vec(0, 1, 0), radius: 4, speed: 10 };
-
-  it('throws the pieces in it away from its centre, harder the nearer, and wakes them', () => {
-    const asleep = { asleep: true };
+describe('heftOf and shoveFragments', () => {
+  /** Two 20 cm boxes, 8 L each, asleep: one at (1, 1, 0), one at (0, 1, -3). */
+  function sleepingPair() {
     const state = withPieces(
       piece(vec(1, 1, 0), boxShape(0.2, 0.2, 0.2)),
       piece(vec(0, 1, -3), boxShape(0.2, 0.2, 0.2)),
     );
-    const sleeping = { ...state, bodies: state.bodies.map((body) => ({ ...body, ...asleep })) };
-    const [near, far] = blastFragments(sleeping, blast).bodies;
 
-    expect(near.velocity).toEqual(vec(10 * (1 - 1 / 4), 0, 0));
-    expect(far.velocity.z).toBeCloseTo(-10 * (1 - 3 / 4), 9);
-    expect([near.asleep, far.asleep]).toEqual([false, false]);
+    return { ...state, bodies: state.bodies.map((body) => ({ ...body, asleep: true })) };
+  }
+
+  it('weighs a piece as a body would: its volume at `FRAGMENTS.density`', () => {
+    const [first] = sleepingPair().bodies;
+    const heft = heftOf(first);
+
+    expect(heft).toMatchObject({ id: first.id, at: vec(1, 1, 0) });
+    expect(heft.mass).toBeCloseTo(0.008 * FRAGMENTS.density, 9);
   });
 
-  it('leaves the pieces outside it, and returns the same state when it throws none', () => {
-    const state = withPieces(piece(vec(0, 1, 5), boxShape(0.2, 0.2, 0.2)));
+  it('adds each impulse over the piece’s weight to its velocity, and wakes it', () => {
+    const state = sleepingPair();
+    const [first, second] = state.bodies;
+    const [pushed, left] = shoveFragments(state, [{ id: first.id, impulse: vec(16, 0, 8) }]).bodies;
 
-    expect(blastFragments(state, blast)).toBe(state);
+    // 8 L: 8 kg.
+    expect(pushed.velocity.x).toBeCloseTo(2, 9);
+    expect(pushed.velocity.y).toBe(0);
+    expect(pushed.velocity.z).toBeCloseTo(1, 9);
+    expect(pushed.asleep).toBe(false);
+    expect(left).toBe(second);
   });
 
-  it('throws a piece right at its centre straight up', () => {
-    const state = withPieces(piece(vec(0, 1, 0), boxShape(0.2, 0.2, 0.2)));
+  it('returns the same state for no pushes', () => {
+    const state = sleepingPair();
 
-    expect(blastFragments(state, blast).bodies[0].velocity).toEqual(vec(0, 10, 0));
+    expect(shoveFragments(state, [])).toBe(state);
   });
 });
 

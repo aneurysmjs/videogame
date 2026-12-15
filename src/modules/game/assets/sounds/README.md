@@ -80,6 +80,17 @@ what license: to be filled in.
 
 A rocket the laser cuts makes no explosion: its halves are duds.
 
+## The grenade launcher's sounds
+
+| File                        | Plays when                |
+| --------------------------- | ------------------------- |
+| `grenade-launcher-shot.mp3` | the player lobs a grenade |
+
+A recording added by the project's owner, as it came: mono MP3 at 44.1 kHz, 0.47 s, peak about
+-2.4 dB, its sound starting about 25 ms in. Where it came from and under what license: to be
+filled in. A grenade's blast is the rocket's (`rocket-launcher-explosion.mp3`), and its bounce the
+pieces' clank (`piece-clank.wav`), until it has recordings of its own.
+
 ## Changing a sound
 
 To change a sound, replace its file and keep the name, or give its name another file in

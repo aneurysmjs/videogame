@@ -3,10 +3,7 @@ import type { Target } from '@/modules/game/lib/enemies';
 import { TEST_ROCKETS } from '@/modules/game/lib/fixtures';
 import type { FragmentSpec } from '@/modules/game/lib/fragments';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
-import { MOVEMENT } from '@/modules/game/lib/physics';
 import {
-  blastSafe,
-  blastWounds,
   fireRocket,
   motorBurns,
   NO_ROCKETS,
@@ -105,9 +102,6 @@ describe('stepRockets', () => {
     expect(bursts).toHaveLength(1);
     expect(bursts[0].at.x).toBeCloseTo(5 - ROCKET.standOff, 9);
     expect(bursts[0]).toMatchObject({ weapon: 'launcher', by: 7, struck: null });
-    expect(rockets.blasts).toEqual([
-      expect.objectContaining({ at: bursts[0].at, radius: TEST_ROCKETS.blastRadius }),
-    ]);
   });
 
   it('bursts as its nose meets a block: no part of it is ever drawn in the block', () => {
@@ -163,92 +157,6 @@ describe('stepRockets', () => {
     expect(bursts).toHaveLength(1);
     expect(bursts[0].struck).toBe(3);
     expect(bursts[0].at.x).toBeCloseTo(5.5 - ROCKET.standOff, 9);
-  });
-
-  it('keeps a blast a moment to be drawn, then lets it go', () => {
-    const wall = { min: vec(1, 0, -2), max: vec(1.5, 3, 2) };
-    const burst = fly(fired(), { level: { ...OPEN, blocks: [wall] }, steps: 10 }).rockets;
-
-    expect(burst.blasts).toHaveLength(1);
-    expect(fly(burst, { steps: Math.ceil(ROCKET.blastLifetime / DT) }).rockets.blasts).toEqual([]);
-  });
-});
-
-describe('blastWounds', () => {
-  const at = vec(0, 1, 0);
-  const wounds = (targets: readonly Target[], blocks: readonly Box[] = []) =>
-    blastWounds({ at, launcher: TEST_ROCKETS, targets, blocks });
-
-  it('takes all of its damage off whoever it bursts against, and throws them its hardest', () => {
-    expect(wounds([targetAt(1, vec(0.3, 1, 0))])).toEqual([
-      {
-        id: 1,
-        damage: TEST_ROCKETS.blastDamage,
-        knock: vec(TEST_ROCKETS.knockback, MOVEMENT.knockLift, 0),
-      },
-    ]);
-  });
-
-  it('throws them away from it over the floor, and off it, as hard as it hurts them', () => {
-    const { blastDamage, knockback } = TEST_ROCKETS;
-    // Off to one side and behind, 3 m from the burst to their middle over the floor.
-    const [wound] = wounds([targetAt(1, vec(-1.8, 1.5, 2.4))]);
-    const share = wound.damage / blastDamage;
-
-    expect(share).toBeGreaterThan(TEST_ROCKETS.edgeDamage);
-    expect(share).toBeLessThan(1);
-    expect(wound.knock.x).toBeCloseTo((-1.8 / 3) * knockback * share, 9);
-    expect(wound.knock.z).toBeCloseTo((2.4 / 3) * knockback * share, 9);
-    expect(wound.knock.y).toBeCloseTo(MOVEMENT.knockLift * share, 9);
-  });
-
-  it('throws one right over or under it only up, and nobody with no knockback', () => {
-    const [over] = wounds([targetAt(1, vec(0, 2.2, 0))]);
-    const [still] = blastWounds({
-      at,
-      launcher: { ...TEST_ROCKETS, knockback: 0 },
-      targets: [targetAt(1, vec(0.3, 1, 0))],
-      blocks: [],
-    });
-
-    expect(over.knock.x).toBe(0);
-    expect(over.knock.z).toBe(0);
-    expect(over.knock.y).toBeGreaterThan(0);
-    expect(still.knock).toEqual(ZERO);
-    expect(still.damage).toBe(TEST_ROCKETS.blastDamage);
-  });
-
-  it('takes less further out, evenly down to its edge’s share, measured to the nearest of them', () => {
-    const { blastRadius: radius, blastDamage, edgeDamage } = TEST_ROCKETS;
-    // Their near sides half way out, and right at the edge.
-    const half = wounds([targetAt(1, vec(radius / 2 + 0.5, 1, 0))])[0];
-    const edge = wounds([targetAt(2, vec(radius + 0.5, 1, 0))])[0];
-
-    expect(half.damage).toBeCloseTo(blastDamage * (1 - (1 - edgeDamage) / 2), 9);
-    expect(edge.damage).toBeCloseTo(blastDamage * edgeDamage, 9);
-  });
-
-  it('does not reach past its radius', () => {
-    expect(wounds([targetAt(1, vec(TEST_ROCKETS.blastRadius + 0.6, 1, 0))])).toEqual([]);
-  });
-
-  it('is shielded by a block between it and their middle', () => {
-    const wall = { min: vec(1, 0, -2), max: vec(1.2, 3, 2) };
-
-    expect(wounds([targetAt(1, vec(2, 1, 0))], [wall])).toEqual([]);
-    expect(wounds([targetAt(1, vec(2, 1, 0))])).toHaveLength(1);
-  });
-});
-
-describe('blastSafe', () => {
-  it('is whether every friend is out of the blast where it would burst', () => {
-    const at = vec(0, 1, 0);
-    const near = boxAt(vec(TEST_ROCKETS.blastRadius, 1, 0));
-    const far = boxAt(vec(TEST_ROCKETS.blastRadius + 1, 1, 0));
-
-    expect(blastSafe({ at, launcher: TEST_ROCKETS, friends: [far] })).toBe(true);
-    expect(blastSafe({ at, launcher: TEST_ROCKETS, friends: [far, near] })).toBe(false);
-    expect(blastSafe({ at, launcher: TEST_ROCKETS, friends: [] })).toBe(true);
   });
 });
 

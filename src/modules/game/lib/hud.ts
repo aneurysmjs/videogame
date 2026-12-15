@@ -63,16 +63,22 @@ export interface WeaponSlot {
   reloads: boolean;
 }
 
-/** Her weapons on their keys: her gun on 1, her launcher on 2 when she carries one. */
+/**
+ * Her weapons on their keys: her gun on 1, her launcher on 2 and her grenade launcher on 3 when
+ * she carries them. The reload shown is her launcher's: a grenade launcher's is not reported yet.
+ */
 export function weaponSlots({
   player,
   weapons,
 }: Pick<Content, 'player' | 'weapons'>): WeaponSlot[] {
   const gun = weaponOf(weapons, player.weapon);
   const launcher = player.launcher === undefined ? null : weaponOf(weapons, player.launcher);
+  const lobber =
+    player.grenadeLauncher === undefined ? null : weaponOf(weapons, player.grenadeLauncher);
 
   return [
     { key: 1, label: gun.label, reloads: gun.launcher !== undefined },
     ...(launcher ? [{ key: 2 as const, label: launcher.label, reloads: true }] : []),
+    ...(lobber ? [{ key: 3 as const, label: lobber.label, reloads: false }] : []),
   ];
 }

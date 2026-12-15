@@ -70,6 +70,7 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
           <>
             <Key>1</Key>
             <Key>2</Key>
+            <Key>3</Key>
           </>
         }
       >

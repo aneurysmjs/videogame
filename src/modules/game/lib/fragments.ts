@@ -1,4 +1,5 @@
 import { PIECE_BUDGET } from '@/modules/game/lib/budgets';
+import type { Heft, Shove } from '@/modules/game/lib/explosions';
 import type { Colliders, Vec3 } from '@/modules/game/lib/level';
 import { MOVEMENT } from '@/modules/game/lib/physics';
 import {
@@ -196,6 +197,12 @@ export const FRAGMENTS = {
   shoveSpeed: 1,
   /** The most that push may set a piece turning, radians per second. */
   maxKickSpin: 5,
+  /**
+   * Kilograms a cubic metre of a piece weighs, a body's (water's): what a blast's impulse is
+   * measured against (`heftOf`). Nothing else reads it: to each other, only the pieces' ratios of
+   * mass matter.
+   */
+  density: 1000,
 } as const;
 
 /** Thinner than this, a piece is treated as this thick when working out how easily it turns. */
@@ -412,43 +419,33 @@ export function burnFragment(state: Fragments, id: number): Fragments {
   };
 }
 
-/** A blast: where, how far it reaches, and how fast it throws what is at its centre. */
-export interface BlastPush {
-  at: Vec3;
-  radius: number;
-  /** Metres a second at the centre, down to none at the edge. */
-  speed: number;
+/** A piece as a blast sees it: where its middle is, and what it weighs (`FRAGMENTS.density`). */
+export function heftOf({ id, position, mass }: Fragment): Heft {
+  return { id, at: position, mass: mass * FRAGMENTS.density };
 }
 
 /**
- * The pieces a blast throws: each whose middle is within its radius is sent away from the
- * centre, faster the nearer it is, and woken. Nothing shields a piece.
+ * The pieces after a blast's pushes (`blastShoves`, over `heftOf` each): each pushed goes as much
+ * faster as its impulse over its weight, and is woken.
  */
-export function blastFragments(state: Fragments, { at, radius, speed }: BlastPush): Fragments {
-  if (radius <= 0 || speed <= 0) {
+export function shoveFragments(state: Fragments, shoves: readonly Shove[]): Fragments {
+  if (shoves.length === 0) {
     return state;
   }
 
-  let thrown = false;
+  const byId = new Map(shoves.map(({ id, impulse }) => [id, impulse]));
   const bodies = state.bodies.map((body) => {
-    const away = sub(body.position, at);
-    const distance = length(away);
+    const impulse = byId.get(body.id);
 
-    if (distance >= radius) {
-      return body;
-    }
-
-    thrown = true;
-    // Straight up from a blast right under it.
-    const direction = distance > 1e-6 ? scale(away, 1 / distance) : { x: 0, y: 1, z: 0 };
-
-    return {
-      ...woken(body),
-      velocity: add(body.velocity, direction, speed * (1 - distance / radius)),
-    };
+    return impulse
+      ? {
+          ...woken(body),
+          velocity: add(body.velocity, impulse, 1 / (body.mass * FRAGMENTS.density)),
+        }
+      : body;
   });
 
-  return thrown ? { ...state, bodies } : state;
+  return { ...state, bodies };
 }
 
 /** Not going yet: younger than when a piece starts to fade (a crumb is born going). */
