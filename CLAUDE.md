@@ -20,14 +20,9 @@ Node first (below).
   at build time, then a prerender of the SPA shell; config/CSS issues often surface only in the
   server pass), then `scripts/check-build.mts`, which fails the build if the dev server's
   `/__content` route (the editor's Save to project) is anywhere in `dist/client`
-- `pnpm preview:hosting` — build here, then upload `dist/client` to the Amplify app's
-  **preview** environment (`aws amplifygen3 deploy --prebuilt --env preview`), to try a build on
-  Amplify before it goes live. See "Hosting".
-- `pnpm deploy:hosting` — the same to **production** (`--env production`): the live site, at
-  https://lady-drones.amplify.app (the app is `lady-drones`, from `amplify.jsonc`; Amplify adds
-  a suffix when the name is taken, so the deploy's output says the URL). Needs the AWS CLI 2.44
-  or later (`aws amplifygen3`) and `aws login` (or other AWS credentials). (Not `pnpm deploy`:
-  that is a pnpm built-in.)
+- **Deploying is a push to `main`**: the `videogame` app on AWS Amplify Hosting builds it
+  (`amplify.yml`) and serves it at https://main.d24byiwzgxjifk.amplifyapp.com. There is no deploy
+  script. See "Hosting".
 - `pnpm lint` / `pnpm lint:fix` — lint with **oxlint** (Rust-based; config in `.oxlintrc.json`, not ESLint)
 - `pnpm fmt` / `pnpm fmt:check` — format with **oxfmt** (Rust-based; config in `.oxfmtrc.json`, not Prettier)
 - `pnpm test:unit` — run Vitest (watch mode by default)
@@ -86,12 +81,12 @@ Node first (below).
 ## Architecture
 
 A React **single-page app** built on **TanStack Start** (Vite-based) in **SPA mode**, deployed to
-**AWS Amplify** as static files (see "Hosting").
+**AWS Amplify Hosting** as static files (see "Hosting").
 
 **There is no server of this app's at runtime.** The build prerenders one shell
 (`dist/client/index.html`: the root layout with an empty outlet; Start's default name,
 `_shell.html`, is changed in `vite.config.mts`) and Amplify serves it for every path
-(`amplify.jsonc`'s `spa_fallback`); the browser does the rest. The one server it calls is the
+(the Amplify app's rewrite rule); the browser does the rest. The one server it calls is the
 **videogame API** (another repo), from the browser, on another origin (see "The videogame
 API"). So:
 
@@ -201,8 +196,9 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
   Firebase's, on `lady-drones.firebaseapp.com`. Every domain the site is served on must be under
   Authentication → Settings → Authorized domains, or sign-in fails there
   (`auth/unauthorized-domain`): `localhost` and `lady-drones.firebaseapp.com` are there by
-  default; the Amplify app's production and preview URLs, and any custom domain, are added by
-  hand. `lady-drones.web.app` is the old Firebase Hosting site.
+  default; each Amplify branch's URL (`main.d24byiwzgxjifk.amplifyapp.com`, and
+  `<branch>.d24byiwzgxjifk.amplifyapp.com` for another branch connected) and any custom domain
+  are added by hand. `lady-drones.web.app` is the old Firebase Hosting site.
 - **Only signed-in players play.** `/` renders `Home` (`src/modules/home/`): a spinner while
   `loading` (so a signed-in player never sees the landing page flash past), the game once
   signed in (keyed by `uid` and role: another player gets a new game, and so does an admin whose
@@ -389,52 +385,60 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
 - **Not deployed yet.** No build sets `VITE_API_URL`. The API needs an `https` address first,
   because the site is `https`, and a browser blocks its calls to an `http` one.
 
-**Hosting** is **AWS Amplify**, the relaunched one (`aws amplifygen3`, configured by
-`amplify.jsonc`), not the classic Amplify Hosting's `amplify.yml`. Firebase stays for sign-in
-only (see Auth).
+**Hosting** is **AWS Amplify Hosting**: the `videogame` app (`d24byiwzgxjifk`, us-east-1),
+connected to this GitHub repository. Firebase stays for sign-in only (see Auth).
 
-- **A static site** (`amplify.jsonc`): `dist/client`, built by `pnpm build`. Amplify takes the
-  app for a TanStack Start one, and on its own builds it as a Node server (`adapter-nodejs`, into
-  `.output/.amplify`); the file's `deploy` block says the build and the folder, and a `deploy`
-  block there is never detected again nor overwritten.
-- **Every path is the shell, but a file's** (`spa_fallback: "/index.html"`): a path whose last
-  segment has no dot and that is no built file gets the shell with a 200, then the app's own 404
-  page (`src/routes/$.tsx`) if it is no route. A missing file with a dot is a real 404, so a file
-  missing under `/assets/` (one a page left open from before a deploy asks for) never comes back
-  as the shell: on Firebase it once did, with a 200 and a year-long `immutable` cache, and the
-  game failed with a MIME error while the browser kept the HTML under the asset's name. A client
-  route with a dot in its last segment would be a 404 too: don't make one.
-- **No headers of ours.** Amplify sets no custom response header on a static site, so
-  Firebase's are gone (`no-cache` on pages, a year and `immutable` on `/assets/**`), and what
-  Amplify sends instead is not documented: its docs say hashed build files are cached long, but
-  name Next.js's and Astro's folders, not Vite's `/assets/`, and say nothing of the shell's
-  `Cache-Control`. Read them after the first deploy (below). Skew protection
-  (`aws amplifygen3 env edit --env production --skew-protection enable`) would keep a page open
-  from before a deploy on that deployment's files.
-- **Deploys from here** (`pnpm deploy:hosting`, `pnpm preview:hosting`): `pnpm build` on this
-  machine (its Node, `.env.local`'s `VITE_*`, as before), then
-  `aws amplifygen3 deploy --prebuilt` uploads `dist/client` with `amplify.jsonc`, whose
-  `spa_fallback` the service reads from the upload; nothing is built on Amplify. The first one
-  creates the app. Each environment keeps one URL across deploys: production
-  `https://lady-drones.amplify.app`, preview `https://preview-<label>--lady-drones.amplify.app`;
-  both go in Firebase's authorized domains.
-- **Or from GitHub**: `aws amplifygen3 app edit --git . --git-branch main` connects the app (a
-  push to `main` deploys production, any other branch preview). Amplify then builds it itself
-  with `deploy.install` and `deploy.build`: on Node 24 (its builds take no other; `engines`
-  allows it), with its latest pnpm, which pnpm's own switch to `packageManager` should bring to
-  10.13.1 (see the first build's log), and with the variables set on the app
-  (`aws amplifygen3 var set <NAME> <value> -e production -e preview`, each `VITE_*` of
-  `.env.example`), never `.env.local`, which is not in git. Without them the build passes and
-  nobody can sign in. The pre-push hook stays the gate: Amplify only builds.
-- **Never run `aws amplifygen3 local init` here, nor `create`**: they write `amplify.jsonc`
-  again, and `local init` (tried on a copy) drops `spa_fallback` and every comment. `deploy` and
-  `app edit` never write it.
-- **Not deployed yet.** Nothing above was seen on Amplify. After the first deploy, check: `/` and
-  a deep path (`/workbench`) give the shell, a missing `/assets/x.js` a 404, Google sign-in works
-  on the Amplify URL, and what `curl -I` says `Cache-Control` is on `/` and on a file in
-  `/assets/`. The old Firebase site (`lady-drones.web.app`) still serves its last deploy; taking
-  it down is undecided, and whatever is done must leave Firebase's sign-in page
-  (`lady-drones.firebaseapp.com/__/auth/handler`, the popup) answering.
+- **A push deploys.** A push to `main` builds the site and serves it at
+  https://main.d24byiwzgxjifk.amplifyapp.com. Another branch is built once it is connected to the
+  app, then on each push, at `https://<branch>.d24byiwzgxjifk.amplifyapp.com` (a `/` written `-`:
+  `chore/amplify` is `chore-amplify`). There is no deploy script, and the pre-push hook stays the
+  gate: Amplify only builds. To connect a branch, and to build one again:
+
+  ```sh
+  aws amplify create-branch --app-id d24byiwzgxjifk --branch-name <branch> --stage DEVELOPMENT --enable-auto-build
+  aws amplify start-job --app-id d24byiwzgxjifk --branch-name <branch> --job-type RELEASE
+  ```
+
+- **The build is `amplify.yml`**, which wins over the console's build settings. On Amazon Linux
+  2023, as a user with `sudo`: `libatomic` (Node 26 does not start without it), `.nvmrc`'s Node
+  through nvm (without the image's default global packages, 45 s a build), the pnpm that
+  `packageManager` pins through npm (Node 25 and later ship no corepack),
+  `pnpm install --frozen-lockfile` (pnpm's store cached), then `pnpm build`; `dist/client` is
+  served. About two minutes.
+- **Its `VITE_*` are the app's environment variables**, never `.env.local`, which is not in git:
+  each of `.env.example`'s that is set, `VITE_ADMIN_EMAIL` included. Set them in the console, or
+  with `aws amplify update-app --environment-variables`, which replaces them all. Without them the
+  build passes and nobody can sign in. A change shows at the next build.
+- **A page is the shell, a file is a file.** The rewrite rule lives on the app, not in the repo
+  (`aws amplify update-app --app-id d24byiwzgxjifk --custom-rules file://<file>`):
+
+  ```json
+  [{ "source": "</^[^.]+$/>", "target": "/index.html", "status": "200" }]
+  ```
+
+  A path with no dot gets the shell with a 200 (`/workbench`, `/workbench/`, `/no-such-page`,
+  where the app's own 404 page shows, `src/routes/$.tsx`). A path with a dot is a file, or
+  Amplify's 404, so a file missing under `/assets/` (one a page left open from before a deploy
+  asks for) never comes back as the shell: on Firebase it once did, with a 200, and the game
+  failed with a MIME error. It replaced Amplify's default rule (`/<*>` → `/index.html`,
+  `404-200`), under which `/workbench` was a 301 to `/workbench/`, and that a 404. Don't take the
+  rewrite example in Amplify's docs either: it lists the extensions to leave alone, without
+  `.glb`, `.wav` or `.mp3`, so the game's models and sounds would be the shell. A client route
+  with a dot in it would be a 404: don't make one.
+
+- **The headers are `customHttp.yml`**, which wins over the console's. Amplify's CDN honours its
+  `Cache-Control`, and each deploy clears the CDN's cache. `no-cache` on every page, so a deploy
+  is picked up at once, and `public, max-age=31536000, immutable` on `/assets/*`, whose names
+  change with their content. Both patterns match an asset, and `/assets/*`'s is the one sent.
+- **Done when it held**: `chore/amplify` was connected and built (Node 26.15.0, pnpm 10.13.1). On
+  its URL, `/`, `/workbench`, `/workbench/`, `/settings/account` and `/no-such-page` were the
+  shell with a 200 and `no-cache`; a `.js`, a `.glb` and a `.wav` under `/assets/` came back as
+  themselves, for a year and `immutable`; `/assets/no-such-file.js` was a 404 with no HTML; and
+  the bundle carried the Firebase config. Sign-in was not tried: the URL has to be among
+  Firebase's authorized domains first (see Auth).
+- The old Firebase site (`lady-drones.web.app`) still serves its last deploy. Taking it down is
+  undecided, and whatever is done must leave Firebase's sign-in page
+  (`lady-drones.firebaseapp.com/__/auth/handler`, where the popup opens) answering.
 
 **Contexts** are created with `createStableContext` (`src/lib/createStableContext.ts`), not bare
 `createContext`, so a provider survives Vite HMR without consumers reading `null`.
