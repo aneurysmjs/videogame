@@ -29,11 +29,27 @@ const firebaseEnvSchema = z.object({
     .transform((id) => id || undefined),
 });
 
+/**
+ * The variables `readFirebaseConfig` reads, each by name, never `import.meta.env` whole: Vite would
+ * then write every `VITE_*` variable set at build time into the bundle, read or not.
+ */
+function firebaseEnv(): Record<string, unknown> {
+  return {
+    VITE_FIREBASE_API_KEY: import.meta.env.VITE_FIREBASE_API_KEY,
+    VITE_FIREBASE_AUTH_DOMAIN: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+    VITE_FIREBASE_PROJECT_ID: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+    VITE_FIREBASE_STORAGE_BUCKET: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+    VITE_FIREBASE_MESSAGING_SENDER_ID: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    VITE_FIREBASE_APP_ID: import.meta.env.VITE_FIREBASE_APP_ID,
+    VITE_FIREBASE_MEASUREMENT_ID: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
+  };
+}
+
 export type FirebaseConfigResult =
   | { ok: true; config: FirebaseOptions }
   | { ok: false; missing: string[] };
 
-/** Reads the config from an env object. Pure: `import.meta.env` in the app, a plain object in tests. */
+/** Reads the config from an env object. Pure: `firebaseEnv()` in the app, a plain object in tests. */
 export function readFirebaseConfig(env: Record<string, unknown>): FirebaseConfigResult {
   const parsed = firebaseEnvSchema.safeParse(env);
 
@@ -66,7 +82,7 @@ export function getFirebaseApp(): FirebaseApp {
     return getApp();
   }
 
-  const result = readFirebaseConfig(import.meta.env);
+  const result = readFirebaseConfig(firebaseEnv());
 
   if (!result.ok) {
     throw new Error(

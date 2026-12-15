@@ -5,8 +5,6 @@ import {
   adminStatus,
   type AuthUser,
   initialsOf,
-  isAdmin,
-  parseAdminEmails,
   signInErrorMessage,
   toAuthUser,
 } from '@/modules/auth/lib/user';
@@ -15,7 +13,6 @@ describe('toAuthUser', () => {
   const base = {
     uid: 'u1',
     email: 'ada@gmail.com',
-    emailVerified: true,
     photoURL: 'https://photo',
   };
 
@@ -24,7 +21,6 @@ describe('toAuthUser', () => {
       uid: 'u1',
       name: 'Ada Lovelace',
       email: 'ada@gmail.com',
-      emailVerified: true,
       photoUrl: 'https://photo',
     });
   });
@@ -70,59 +66,21 @@ describe('admin', () => {
     uid: 'u1',
     name: 'Ada',
     email: 'Ada@Gmail.com',
-    emailVerified: true,
     photoUrl: null,
   };
 
-  it('reads one admin email from the env', () => {
-    expect(parseAdminEmails('  Ada@Gmail.com ')).toEqual(['ada@gmail.com']);
-  });
-
-  it('reads several, separated by commas, with or without spaces', () => {
-    expect(parseAdminEmails('Ada@Gmail.com, bob@example.org,carol@example.org ,')).toEqual([
-      'ada@gmail.com',
-      'bob@example.org',
-      'carol@example.org',
-    ]);
-  });
-
-  it('drops an entry that is not an email, keeping the others', () => {
-    expect(parseAdminEmails('ada, bob@example.org, carol@')).toEqual(['bob@example.org']);
-  });
-
-  it.each([undefined, '', '   ', ' , ,', 'ada', 'ada@', 42])('reads %j as no admins', (raw) => {
-    expect(parseAdminEmails(raw)).toEqual([]);
-  });
-
-  it('is a player with any of the emails, whatever its case', () => {
-    const admins = parseAdminEmails('bob@example.org, ada@gmail.com');
-
-    expect(isAdmin(ada, admins)).toBe(true);
-    expect(isAdmin({ ...ada, email: 'BOB@example.org' }, admins)).toBe(true);
-    expect(isAdmin({ ...ada, email: 'eve@gmail.com' }, admins)).toBe(false);
-  });
-
-  it('is nobody without a verified email, a signed-in player or an admin email', () => {
-    expect(isAdmin({ ...ada, emailVerified: false }, ['ada@gmail.com'])).toBe(false);
-    expect(isAdmin({ ...ada, email: null }, ['ada@gmail.com'])).toBe(false);
-    expect(isAdmin({ ...ada, email: '' }, ['ada@gmail.com'])).toBe(false);
-    expect(isAdmin(null, ['ada@gmail.com'])).toBe(false);
-    expect(isAdmin(ada, [])).toBe(false);
-  });
-
   describe('adminStatus', () => {
-    /** Ada, on the env's list, with an API whose sync has answered that she is a player. */
+    /** Ada, with an API whose sync has answered that she is a player. */
     const params: AdminStatusParams = {
       user: ada,
       hasApi: true,
       role: 'player',
       syncing: false,
-      adminEmails: ['ada@gmail.com'],
     };
 
-    it('takes the account’s role, and nothing else, when there is an API', () => {
+    it('takes the account’s role, and nothing else', () => {
       expect(adminStatus(params)).toEqual({ isAdmin: false, pending: false });
-      expect(adminStatus({ ...params, role: 'admin', adminEmails: [] })).toEqual({
+      expect(adminStatus({ ...params, role: 'admin' })).toEqual({
         isAdmin: true,
         pending: false,
       });
@@ -139,11 +97,8 @@ describe('admin', () => {
       });
     });
 
-    it('reads the env’s list when there is no API', () => {
-      const noApi = { ...params, hasApi: false, role: undefined, syncing: true };
-
-      expect(adminStatus(noApi)).toEqual({ isAdmin: true, pending: false });
-      expect(adminStatus({ ...noApi, adminEmails: [] })).toEqual({
+    it('is nobody, and known, in a build with no API', () => {
+      expect(adminStatus({ ...params, hasApi: false, role: undefined, syncing: true })).toEqual({
         isAdmin: false,
         pending: false,
       });

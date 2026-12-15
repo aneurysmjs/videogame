@@ -44,7 +44,6 @@ const player = (email: string): AuthUser => ({
   uid: email,
   name: 'Player',
   email,
-  emailVerified: true,
   photoUrl: null,
 });
 
@@ -66,7 +65,6 @@ beforeEach(() => {
   Object.assign(api.config, { ok: false, baseUrl: undefined, reason: 'unset' });
   api.syncAccount.mockReset();
   queryClient = new QueryClient();
-  vi.stubEnv('VITE_ADMIN_EMAIL', 'boss@gmail.com');
 });
 
 afterEach(() => {
@@ -93,10 +91,14 @@ async function renderPage(user: AuthUser | null) {
 }
 
 describe('WorkbenchPage', () => {
-  it('opens the workbench for the admin', async () => {
-    await renderPage(player('Boss@gmail.com'));
+  it('is for nobody in a build with no API, whatever the build’s env says', async () => {
+    vi.stubEnv('VITE_ADMIN_EMAIL', 'boss@example.com');
+    await renderPage(player('boss@example.com'));
 
-    expect(screen.getByRole('heading', { name: 'Workbench' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'The workbench is for the admin' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Workbench' })).not.toBeInTheDocument();
   });
 
   it('tells another player it is not for them, with no way in', async () => {
@@ -118,12 +120,6 @@ describe('WorkbenchPage', () => {
     expect(screen.getByRole('button', { name: /Sign in with Google/ })).toBeInTheDocument();
   });
 
-  it('keeps it from an admin whose email is not verified', async () => {
-    await renderPage({ ...player('boss@gmail.com'), emailVerified: false });
-
-    expect(screen.queryByRole('heading', { name: 'Workbench' })).not.toBeInTheDocument();
-  });
-
   describe('with an API', () => {
     it('waits for the account, then opens the workbench if its role is the admin’s', async () => {
       let answer: (account: Account) => void = () => {};
@@ -138,9 +134,9 @@ describe('WorkbenchPage', () => {
       expect(await screen.findByRole('heading', { name: 'Workbench' })).toBeInTheDocument();
     });
 
-    it('tells a player it is not for them, whatever the env’s list says', async () => {
-      withApi(async () => accountOf(player('boss@gmail.com'), 'player'));
-      await renderPage(player('boss@gmail.com'));
+    it('tells a player it is not for them', async () => {
+      withApi(async () => accountOf(player('boss@example.com'), 'player'));
+      await renderPage(player('boss@example.com'));
 
       expect(
         await screen.findByRole('heading', { name: 'The workbench is for the admin' }),

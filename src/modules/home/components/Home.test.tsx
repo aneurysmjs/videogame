@@ -98,7 +98,6 @@ const player = (email: string): AuthUser => ({
   uid: email,
   name: 'Player',
   email,
-  emailVerified: true,
   photoUrl: null,
 });
 
@@ -125,7 +124,6 @@ beforeEach(() => {
   api.sendTuningDraft.mockReset().mockResolvedValue(onTheAccount(9));
   api.startRun.mockReset().mockResolvedValue({ id: 'run-1' });
   queryClient = new QueryClient();
-  vi.stubEnv('VITE_ADMIN_EMAIL', 'boss@gmail.com');
   saveTuning(saved);
 });
 
@@ -183,17 +181,13 @@ describe('Home', () => {
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
   });
 
-  it('gives the admin the editor and their saved settings', async () => {
-    await renderHome(player('Boss@gmail.com'));
+  it('gives nobody the editor in a build with no API, whatever the build’s env says', async () => {
+    vi.stubEnv('VITE_ADMIN_EMAIL', 'boss@example.com');
+    await renderHome(player('boss@example.com'));
 
-    expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent('editor, 9 drones');
-  });
-
-  it('gives the editor to each admin of a list', async () => {
-    vi.stubEnv('VITE_ADMIN_EMAIL', 'boss@gmail.com, Second@example.org');
-    await renderHome(player('second@example.org'));
-
-    expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent('editor, 9 drones');
+    expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent(
+      `no editor, ${DEFAULT_TUNING.drones.count} drones`,
+    );
   });
 
   describe('with an API', () => {
@@ -233,16 +227,16 @@ describe('Home', () => {
       expect(api.startRun).not.toHaveBeenCalled();
     });
 
-    it('takes the account’s role, not the env’s list', async () => {
+    it('gives the admin the editor and their saved settings, from the account’s role', async () => {
       withApi(async () => accountOf(player('ada@gmail.com'), 'admin'));
       await renderHome(player('ada@gmail.com'));
 
       expect(await screen.findByText(/: editor, 9 drones/)).toBeInTheDocument();
     });
 
-    it('keeps the editor from someone on the env’s list whose account is a player’s', async () => {
-      withApi(async () => accountOf(player('boss@gmail.com'), 'player'));
-      await renderHome(player('boss@gmail.com'));
+    it('keeps the editor from someone whose account is a player’s', async () => {
+      withApi(async () => accountOf(player('boss@example.com'), 'player'));
+      await renderHome(player('boss@example.com'));
 
       await vi.waitFor(() => expect(api.syncAccount).toHaveBeenCalled());
       expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent(

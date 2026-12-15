@@ -22,8 +22,9 @@ const MAY_PASS: ReadonlySet<number> = new Set([401, 408, 429]);
  * A failure the API will answer the same way again (a 4xx) is not retried. A 5xx, a network
  * failure and a 4xx that may pass (`MAY_PASS`) are, `SYNC_RETRIES` times: a 401 is what a token
  * Firebase could not renew for a moment gets (the call then goes without one), and each try asks
- * Firebase for the token again; a 408 (too slow) and a 429 (too many) say to try later, and come
- * from whatever is in front of the API, which sends neither. TanStack Query counts the failures so
+ * Firebase for the token again; a 408 (too slow) and a 429 (too many) say to try later. The API
+ * sends a 429 when the player's address has sent too many requests just now; a 408 comes from
+ * whatever is in front of it. TanStack Query counts the failures so
  * far from 0, so a sync is tried `SYNC_RETRIES + 1` times in all.
  */
 function retryUnlessRefused(failures: number, error: Error): boolean {
