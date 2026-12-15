@@ -12,7 +12,8 @@ frontend:
         # .nvmrc's Node. The scripts are .mts that only Node 22.18 or later runs, and `prepare`
         # runs one as pnpm installs. Node 26 needs libatomic, which the build image lacks (without
         # it: "libatomic.so.1: cannot open shared object file").
-        - if command -v dnf > /dev/null; then dnf install -y libatomic; else yum install -y libatomic; fi
+        - id; grep PRETTY_NAME /etc/os-release; command -v sudo || echo 'no sudo'; ls "$NVM_DIR/versions/node" || true
+        - if [ "$(id -u)" -ne 0 ]; then SUDO=sudo; fi; if command -v dnf > /dev/null; then $SUDO dnf install -y libatomic; else $SUDO yum install -y libatomic; fi
         - nvm install
         - nvm use
         # The pnpm package.json's packageManager pins. Node 25 and later ship no corepack.
