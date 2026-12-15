@@ -213,6 +213,23 @@ describe('useGameRuns', () => {
     expect(api.finishRun).toHaveBeenCalledTimes(1);
   });
 
+  it('sends a result again that was turned away for too many requests, and no other refusal', async () => {
+    api.finishRun
+      .mockRejectedValueOnce(apiError(429, { error: 'too many requests from your address' }))
+      .mockRejectedValueOnce(apiError(403, { error: 'this sign-in has no account yet' }));
+    const { result } = renderRuns('u1');
+    const run = result.current.begin(aGame().params);
+    await settled();
+
+    act(() => run.end('exit'));
+    await vi.waitFor(() => expect(api.finishRun).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    // The second answer is a refusal that will not pass: sent no more, however long it waits.
+    await act(() => new Promise((done) => setTimeout(done, 2500)));
+
+    expect(api.finishRun).toHaveBeenCalledTimes(2);
+    expect(console.warn).toHaveBeenCalled();
+  });
+
   it('sends no result for a run that never started, and the game plays on', async () => {
     api.startRun.mockRejectedValue(apiError(429, { error: 'too many runs started' }));
     const { result } = renderRuns('u1');

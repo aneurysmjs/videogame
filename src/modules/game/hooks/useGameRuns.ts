@@ -74,6 +74,9 @@ export const TOKEN_HOLD_EVERY = 4 * 60 * 1000;
 /** How many times a result that failed for a reason that may pass is sent again. */
 const FINISH_RETRIES = 2;
 
+/** The API's answer to an address that sent too many requests just now. */
+const TOO_MANY_REQUESTS = 429;
+
 /** The one queue every start and result of a run waits its turn in. */
 const RUNS_IN_TURN = 'game.runs';
 
@@ -152,7 +155,8 @@ export function useGameRuns(owner: string | null): GameRuns {
     scope: { id: RUNS_IN_TURN },
     mutationFn: finishInTurn,
     // The API keeps the first result it is sent, so one sent again is safe: a failure that may
-    // pass (a network's, a 5xx) is tried again, briefly, since the next game's start waits on it.
+    // pass (a network's, a 5xx, a 429) is tried again, briefly, since the next game's start waits
+    // on it.
     retry: (failures, error) => failures < FINISH_RETRIES && mayPass(error),
     onError: warn,
   });
@@ -285,9 +289,15 @@ function holdToken(uid: string, held: RefObject<HeldToken | null>): void {
   );
 }
 
-/** Whether `error` may pass: not the API's refusal (a 4xx), nor a player gone. */
+/**
+ * Whether `error` may pass: not the API's refusal (a 4xx), nor a player gone. A 429 says only that
+ * the player's address sent too many requests just now: it passes in a moment (its `Retry-After`
+ * is a second), as the first retry comes.
+ */
 function mayPass(error: Error): boolean {
-  return !wasAbandoned(error) && !(isApiError(error) && error.status < 500);
+  const refused = isApiError(error) && error.status < 500 && error.status !== TOO_MANY_REQUESTS;
+
+  return !wasAbandoned(error) && !refused;
 }
 
 function warn(error: Error): void {
