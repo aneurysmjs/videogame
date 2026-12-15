@@ -197,8 +197,9 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
   Authentication → Settings → Authorized domains, or sign-in fails there
   (`auth/unauthorized-domain`): `localhost` and `lady-drones.firebaseapp.com` are there by
   default; each Amplify branch's URL (`main.d24byiwzgxjifk.amplifyapp.com`, and
-  `<branch>.d24byiwzgxjifk.amplifyapp.com` for another branch connected) and any custom domain
-  are added by hand. `lady-drones.web.app` is the old Firebase Hosting site.
+  `<branch>.d24byiwzgxjifk.amplifyapp.com` for another branch connected) and the site's domain
+  (`videogame.jero.dev`, and `www.videogame.jero.dev` if it serves rather than redirects) are
+  added by hand. `lady-drones.web.app` is the old Firebase Hosting site.
 - **Only signed-in players play.** `/` renders `Home` (`src/modules/home/`): a spinner while
   `loading` (so a signed-in player never sees the landing page flash past), the game once
   signed in (keyed by `uid` and role: another player gets a new game, and so does an admin whose
@@ -218,12 +219,11 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
     the admin's game then waits (a spinner) for their draft to be read from their account (see
     Saved tuning), so it still starts once, from it. The workbench shows a spinner while it is
     `pending`.
-  - **With no API** (`VITE_API_URL` unset: the deployed site, until it has one), `VITE_ADMIN_EMAIL`
-    decides, as before: one email or several separated by commas. `parseAdminEmails` reads it,
-    trimmed and lowercased, dropping any entry that is not an email (a typo makes nobody an
-    admin, never everybody), and `isAdmin` is true only for a signed-in player whose **verified**
-    email is one of them. The emails end up in the bundle. It goes once the deployed site has an
-    API (the plan's Phase 6).
+  - **With no API** (`VITE_API_URL` unset), `VITE_ADMIN_EMAIL` decides, as before: one email or
+    several separated by commas. `parseAdminEmails` reads it, trimmed and lowercased, dropping any
+    entry that is not an email (a typo makes nobody an admin, never everybody), and `isAdmin` is
+    true only for a signed-in player whose **verified** email is one of them. The emails end up in
+    the bundle. It goes once the deployed site has an API (the plan's Phase 6).
 - **Deleting the account** (`AccountMenu` → Delete account → `DeleteAccountDialog`, run by
   `useDeleteAccount`), in the one order that leaves nothing behind: Google asks who this is in a
   popup opened from the click (`reauthenticate`: Firebase deletes a user only after a recent
@@ -382,17 +382,28 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
     says when this game is it. The answer names its run, and `GameView` shows it only for the run
     of the game just exited, so a game that kept none never shows an earlier game's. With no
     answer, or no API, it is as before.
-- **Not deployed yet.** No build sets `VITE_API_URL`. The API needs an `https` address first,
-  because the site is `https`, and a browser blocks its calls to an `http` one.
+- **The deployed site's API is `https://videogame-api.jero.dev`**, once the Amplify app's
+  `VITE_API_URL` says so (see Hosting). Vite reads it at build time, so `main` is built again
+  after it changes. The API must list the site's origin, `https://videogame.jero.dev`, in its
+  `CORS_ALLOWED_ORIGINS` (a GitHub variable on videogame-api, taken at its next deploy), or the
+  browser blocks every call. On 2026-12-15 neither was set yet: the site called no API.
 
 **Hosting** is **AWS Amplify Hosting**: the `videogame` app (`d24byiwzgxjifk`, us-east-1),
-connected to this GitHub repository. Firebase stays for sign-in only (see Auth).
+connected to this GitHub repository, at **https://videogame.jero.dev**. Firebase stays for sign-in
+only (see Auth).
 
+- **The domain** is the app's, for `main`: `videogame.jero.dev` and `www.videogame.jero.dev`.
+  Its DNS is at name.com: both are CNAMEs to the app's CloudFront
+  (`d117qtp3p4o72i.cloudfront.net`), and a third is the certificate's validation record, which
+  has to stay there for the certificate to be renewed. All three, and the domain's status, come
+  from `aws amplify get-domain-association --app-id d24byiwzgxjifk --domain-name <domain>`.
+  Until the domain is verified it serves CloudFront's own certificate, which browsers refuse.
 - **A push deploys.** A push to `main` builds the site and serves it at
-  https://main.d24byiwzgxjifk.amplifyapp.com. Another branch is built once it is connected to the
-  app, then on each push, at `https://<branch>.d24byiwzgxjifk.amplifyapp.com` (a `/` written `-`:
-  `chore/amplify` is `chore-amplify`). There is no deploy script, and the pre-push hook stays the
-  gate: Amplify only builds. To connect a branch, and to build one again:
+  https://videogame.jero.dev and https://main.d24byiwzgxjifk.amplifyapp.com. Another branch is
+  built once it is connected to the app, then on each push, at
+  `https://<branch>.d24byiwzgxjifk.amplifyapp.com` (a `/` written `-`: `chore/amplify` is
+  `chore-amplify`). There is no deploy script, and the pre-push hook stays the gate: Amplify only
+  builds. To connect a branch, and to build one again:
 
   ```sh
   aws amplify create-branch --app-id d24byiwzgxjifk --branch-name <branch> --stage DEVELOPMENT --enable-auto-build
@@ -406,7 +417,8 @@ connected to this GitHub repository. Firebase stays for sign-in only (see Auth).
   `pnpm install --frozen-lockfile` (pnpm's store cached), then `pnpm build`; `dist/client` is
   served. About two minutes.
 - **Its `VITE_*` are the app's environment variables**, never `.env.local`, which is not in git:
-  each of `.env.example`'s that is set, `VITE_ADMIN_EMAIL` included. Set them in the console, or
+  each of `.env.example`'s that is set, `VITE_ADMIN_EMAIL` included, and `VITE_API_URL`
+  (`https://videogame-api.jero.dev`) for a site that calls the API. Set them in the console, or
   with `aws amplify update-app --environment-variables`, which replaces them all. Without them the
   build passes and nobody can sign in. A change shows at the next build.
 - **A page is the shell, a file is a file.** The rewrite rule lives on the app, not in the repo
