@@ -195,11 +195,13 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
 - **Firebase is still the sign-in, though the site is on Amplify** (see Hosting): the popup is
   Firebase's, on `lady-drones.firebaseapp.com`. Every domain the site is served on must be under
   Authentication → Settings → Authorized domains, or sign-in fails there
-  (`auth/unauthorized-domain`): `localhost` and `lady-drones.firebaseapp.com` are there by
-  default; each Amplify branch's URL (`main.d24byiwzgxjifk.amplifyapp.com`, and
-  `<branch>.d24byiwzgxjifk.amplifyapp.com` for another branch connected) and the site's domain
-  (`videogame.jero.dev`, and `www.videogame.jero.dev` if it serves rather than redirects) are
-  added by hand. `lady-drones.web.app` is the old Firebase Hosting site.
+  (`auth/unauthorized-domain`, "Sign-in isn’t enabled for this address yet."). `localhost` and
+  `lady-drones.firebaseapp.com` are there by default. `videogame.jero.dev` was added by hand, and
+  lets in `www.videogame.jero.dev` too: Firebase takes a listed domain's subdomains. An Amplify
+  branch's URL (`main.d24byiwzgxjifk.amplifyapp.com`, or `<branch>.d24byiwzgxjifk.amplifyapp.com`
+  for another branch connected) is not on the list, so add it by hand to sign in there.
+  `lady-drones.web.app` is the old Firebase Hosting site. The list can be read without signing
+  in: Google's `getProjectConfig`, with the bundle's API key, answers `authorizedDomains`.
 - **Only signed-in players play.** `/` renders `Home` (`src/modules/home/`): a spinner while
   `loading` (so a signed-in player never sees the landing page flash past), the game once
   signed in (keyed by `uid` and role: another player gets a new game, and so does an admin whose
@@ -223,7 +225,8 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
     several separated by commas. `parseAdminEmails` reads it, trimmed and lowercased, dropping any
     entry that is not an email (a typo makes nobody an admin, never everybody), and `isAdmin` is
     true only for a signed-in player whose **verified** email is one of them. The emails end up in
-    the bundle. It goes once the deployed site has an API (the plan's Phase 6).
+    the bundle. The deployed site has an API, so it is not read there, but it is still in the
+    bundle while the Amplify app sets it. It leaves in the plan's Phase 6.
 - **Deleting the account** (`AccountMenu` → Delete account → `DeleteAccountDialog`, run by
   `useDeleteAccount`), in the one order that leaves nothing behind: Google asks who this is in a
   popup opened from the click (`reauthenticate`: Firebase deletes a user only after a recent
@@ -382,11 +385,13 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
     says when this game is it. The answer names its run, and `GameView` shows it only for the run
     of the game just exited, so a game that kept none never shows an earlier game's. With no
     answer, or no API, it is as before.
-- **The deployed site's API is `https://videogame-api.jero.dev`**, once the Amplify app's
-  `VITE_API_URL` says so (see Hosting). Vite reads it at build time, so `main` is built again
-  after it changes. The API must list the site's origin, `https://videogame.jero.dev`, in its
-  `CORS_ALLOWED_ORIGINS` (a GitHub variable on videogame-api, taken at its next deploy), or the
-  browser blocks every call. On 2026-12-15 neither was set yet: the site called no API.
+- **The deployed site's API is `https://videogame-api.jero.dev`**, the Amplify app's
+  `VITE_API_URL` (see Hosting). Vite reads it at build time, so `main` is built again after it
+  changes. The API lists the site's origins, `https://videogame.jero.dev` and
+  `https://www.videogame.jero.dev`, in its `CORS_ALLOWED_ORIGINS` (a GitHub variable on
+  videogame-api, taken at its next deploy). An origin missing there has every call blocked by
+  the browser. **It held end to end on 2026-12-15:** a player signed in with Google on the site,
+  played, and the exit screen showed their best, which only the API's answer for the run shows.
 
 **Hosting** is **AWS Amplify Hosting**: the `videogame` app (`d24byiwzgxjifk`, us-east-1),
 connected to this GitHub repository, at **https://videogame.jero.dev**. Firebase stays for sign-in
@@ -397,7 +402,8 @@ only (see Auth).
   (`d117qtp3p4o72i.cloudfront.net`), and a third is the certificate's validation record, which
   has to stay there for the certificate to be renewed. All three, and the domain's status, come
   from `aws amplify get-domain-association --app-id d24byiwzgxjifk --domain-name <domain>`.
-  Until the domain is verified it serves CloudFront's own certificate, which browsers refuse.
+  It was verified on 2026-12-15. Until a domain is, it serves CloudFront's own certificate,
+  which browsers refuse.
 - **A push deploys.** A push to `main` builds the site and serves it at
   https://videogame.jero.dev and https://main.d24byiwzgxjifk.amplifyapp.com. Another branch is
   built once it is connected to the app, then on each push, at
@@ -446,8 +452,9 @@ only (see Auth).
   its URL, `/`, `/workbench`, `/workbench/`, `/settings/account` and `/no-such-page` were the
   shell with a 200 and `no-cache`; a `.js`, a `.glb` and a `.wav` under `/assets/` came back as
   themselves, for a year and `immutable`; `/assets/no-such-file.js` was a 404 with no HTML; and
-  the bundle carried the Firebase config. Sign-in was not tried: the URL has to be among
-  Firebase's authorized domains first (see Auth).
+  the bundle carried the Firebase config. Sign-in was not tried there: that URL is not among
+  Firebase's authorized domains (see Auth). On `https://videogame.jero.dev` it was, on
+  2026-12-15: Google sign-in, a game, and the best on the exit screen.
 - The old Firebase site (`lady-drones.web.app`) still serves its last deploy. Taking it down is
   undecided, and whatever is done must leave Firebase's sign-in page
   (`lady-drones.firebaseapp.com/__/auth/handler`, where the popup opens) answering.
