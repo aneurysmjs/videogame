@@ -8,7 +8,7 @@ import type { TuningField } from '@/modules/game/lib/tuning';
  */
 
 /** The parts of the Camera tab's form, in the order they are shown. */
-export const CAMERA_GROUP_IDS = ['view', 'mouse', 'follow', 'drones'] as const;
+export const CAMERA_GROUP_IDS = ['view', 'mouse', 'follow', 'drones', 'shake'] as const;
 
 export type CameraGroupId = (typeof CAMERA_GROUP_IDS)[number];
 
@@ -20,6 +20,7 @@ const GROUP_KEYS: Record<CameraGroupId, readonly CameraKey[]> = {
   mouse: ['mouseSpeed', 'tiltAtTop', 'tiltAtBottom'],
   follow: ['trail', 'trailUp'],
   drones: ['droneFadeStart', 'droneFadeEnd'],
+  shake: ['shake'],
 };
 
 /** A part of the form: its settings' rows (`CAMERA_FIELDS`), in the order they are shown. */

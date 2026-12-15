@@ -309,8 +309,8 @@ export function everyKind(
 
 /** The named sounds' recordings and volumes. */
 export const TEST_SOUNDS: NamedSounds = {
-  playerShot: { file: 'player-shot.wav', volume: 0.35, variation: 0.04 },
-  droneShot: { file: 'drone-shot.wav', volume: 0.3, variation: 0.05 },
+  playerShot: { file: 'player-shot.mp3', volume: 0.35, variation: 0.04 },
+  droneShot: { file: 'drone-shot.mp3', volume: 0.3, variation: 0.05 },
   enemyShot: { file: 'enemy-shot.wav', volume: 0.55, variation: 0.05 },
   enemyDown: { file: 'enemy-down.wav', volume: 0.45, variation: 0.08 },
   playerDown: { file: 'player-down.wav', volume: 0.8, variation: 0 },
@@ -421,6 +421,7 @@ export const TEST_CAMERA: CameraSettings = Object.freeze({
   trailUp: 0.2,
   droneFadeStart: 3,
   droneFadeEnd: 1.6,
+  shake: 1.5,
 });
 
 /** Content for tests of the views and the game: the two types as they were, and the brute. */

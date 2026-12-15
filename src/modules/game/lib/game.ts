@@ -962,6 +962,12 @@ export function stepGame<S, P extends CutPiece>(
       radius: blast.blastRadius,
       weapon: burst.weapon,
     });
+    happened.push({
+      kind: 'exploded',
+      at: burst.at,
+      radius: blast.blastRadius,
+      weapon: burst.weapon,
+    });
 
     const wounds = blastWounds({
       at: burst.at,
@@ -1256,6 +1262,17 @@ export interface CutDownEvent {
   kind: 'cutDown';
 }
 
+/**
+ * A blast went off at `at`, reaching `radius`, from `weapon`'s rocket or grenade: the camera
+ * shakes (`lib/shake.ts`), on real time, as the camera goes.
+ */
+export interface ExplodedEvent {
+  kind: 'exploded';
+  at: Vec3;
+  radius: number;
+  weapon: string;
+}
+
 /** What a step caused outside itself, in the order it happened. */
 export type GameEvent =
   | SoundEvent
@@ -1268,4 +1285,5 @@ export type GameEvent =
   | RespawnedEvent
   | ArmedEvent
   | ReloadingEvent
-  | CutDownEvent;
+  | CutDownEvent
+  | ExplodedEvent;

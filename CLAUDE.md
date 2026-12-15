@@ -632,6 +632,11 @@ src/modules/game/
                 #   arc that lands one on the crosshair), launchGrenade, flyGrenades (into the
                 #   physics engine's world, stepped there, burst as their detonation says,
                 #   taken out once), burstsOn, grenadeMembership
+    explosionLook.ts # how a grenade's blast looks, from its id and age (blastLook: flash,
+                #   flames, sparks, smoke, shockwave, light; BLAST_LOOK), groundBelow
+    trail.ts    # a grenade's smoke trail: dropsAlong (a puff every so far), trails (only
+                #   flying fast), trailPuff (a puff as it ages, and as its grenade goes)
+    shake.ts    # the camera shaken by a blast, on real time: feltAt, jolt, settle, shakeTurn
     weapon.ts   # the weapon each character holds: where (HoldPlace; Hold, with the weapon's
                 #   muzzle: weaponHold), how it is aimed and carried (aimWeapon, holdWeapon), and
                 #   its muzzle (muzzleOf), where every shot leaves; HOLD_FIELDS, BULK_FIELDS and
@@ -729,10 +734,13 @@ src/modules/game/
     shots.ts       # createShotView: draws projectiles (tracers) and impacts
     rockets.ts     # createRocketView: rockets (closed solids, the laser cuts them: solid) with
                    #   a flame
-    explosions.ts  # createExplosionView: each explosion a fireball swelling to its radius and
-                   #   fading, in its weapon's colours, a rocket's or a grenade's
+    explosions.ts  # createExplosionView: a grenade's blast as blastLook says, in three layers
+                   #   of particles and a pool of lights; a rocket's as its fireball, as before
     grenades.ts    # createGrenadeView: grenades where the physics engine's world has them,
-                   #   between its last two steps, a light blinking quicker as the fuse runs out
+                   #   between its last two steps, a light blinking quicker as the fuse runs out,
+                   #   and their smoke trails
+    particles.ts   # createParticles: a layer of particles in one draw call (an instanced quad,
+                   #   shaped in its shader), facing the camera or lying flat, added or mixed
     laserBeam.ts   # createLaserBeam: where a ray meets the actual meshes (firstHit), the beam
                    #   drawn, and a cut's burst (burst: sparks and a bright line along its edge)
     meshRay.ts     # firstHit: where a ray first meets a mesh, as THREE.Raycaster says, in a plain
@@ -940,8 +948,9 @@ plugin for the dev server only (see Editor).
     own sound), `loop` (the laser's hum and its sizzle, each every step, `null` to stop),
     `playerFired` and `enemyFired` (muzzle flashes), `enemiesDown` (the score), `cutDown` (the
     laser killed: a beat of slow motion), `health` (whole points, when they change),
-    `respawned`, `armed` (she took up the weapon on a key) and `reloading` (her launcher fired:
-    it is ready in `seconds`). `createGame` plays them and decides nothing.
+    `respawned`, `armed` (she took up the weapon on a key), `reloading` (her launcher fired:
+    it is ready in `seconds`) and `exploded` (a blast went off: where, how far it reaches,
+    whose; the camera shakes). `createGame` plays them and decides nothing.
   - **The laser's work on meshes is a port** (`LaserPort<S, P>`, `lib/cuttables.ts`, in
     `GamePorts`): a thing to cut as a solid, put at its pose (`solid(target, at)`), where a ray
     meets it (`meet`), the contact in the solid's frame, the cut (`slice`) and drawing a piece
@@ -1076,7 +1085,7 @@ plugin for the dev server only (see Editor).
     which can't be clicked then). A new game stands still until the mouse is first taken: until
     then she cannot aim, and enemies shot her where she stood.
   - **How it is set up is content, not constants** (`content/camera.json`, a `CameraDefinition`:
-    `notes` and `settings`, a `CameraSettings`, `lib/camera.ts`): twelve numbers, angles in
+    `notes` and `settings`, a `CameraSettings`, `lib/camera.ts`): thirteen numbers, angles in
     degrees and trails in seconds, as a person sets them. `CAMERA_FIELDS` has a row for each;
     the content's schema (`cameraSettingsSchema`) and the workbench's Camera tab's sliders are
     both built from it. The rules take what they need of it as an argument
@@ -1134,6 +1143,18 @@ plugin for the dev server only (see Editor).
     from `droneFadeStart`, 3 units off, gone at `droneFadeEnd`, 1.6). The camera sits among the
     drones' routes, so one is always passing the lens, as large on screen as she is; those
     beside and ahead of her are far enough to stay solid.
+  - **A grenade bursting near her shakes the view, never the aim** (`lib/shake.ts`; phase 4 of
+    the grenade launcher's spec). The step says `exploded`; `createGame` adds to how shaken the
+    view is (`jolt`: all of a blast felt within its radius, less to nothing at `SHAKE.reach`, 3,
+    radii off), which dies away in `SHAKE.settles` (0.5 s) of real time, as the camera goes. The
+    view turns by the camera's `shake` (1.5°) at most, times that squared, along a smooth noise
+    (`shakeTurn`): pitch, yaw and a little roll, never a move, which could take it into a block
+    its collision kept it out of. **Only what is drawn turns**: the frame is rendered from a
+    second camera (`seen`), copied from the camera each frame and turned; the aim ray, the views
+    and the camera's own rules read the camera. Measured in a browser: the drawn view shook up
+    to 0.89° for 0.45 s while the aim camera moved 0.000002° (float noise). A rocket's blast
+    shakes nothing yet: the owner keeps the rockets as they were for now (`shaking` in
+    `createGame`, the weapons that fire grenades).
 - **Shooting** (`lib/shooting.ts`): the left button is a trigger (`held` + a `pressed` edge,
   `lib/mouse.ts`), read once per physics step. Shots aim at the crosshair: a camera ray through
   the middle of the view finds the first block or the floor beyond the character (`aimPoint`), and the
@@ -2031,12 +2052,12 @@ plugin for the dev server only (see Editor).
     laser cut a rocket and its halves flew on as duds (the cut's sound, no blast); scripted
     sweeps in real time kept meeting the floor or the barricade first, so cutting one by hand
     at full speed is not checked.
-- **Explosions** (`lib/explosions.ts`, `engine/explosions.ts`; phase 3 of the grenade
-  launcher's spec): what a blast does, whatever burst. A rocket and a grenade each say where
-  they burst and whose they were (`Burst`); the weapon's `BlastTuning` (a launcher's
-  `launcher`, a grenade launcher's `grenade`) says how hard; the step makes each an explosion
-  in part 7 and applies it. Neither knows the other: the next thing that bursts needs only a
-  `Burst` and a `BlastTuning`.
+- **Explosions** (`lib/explosions.ts`, `engine/explosions.ts`, `lib/explosionLook.ts`; phases 3
+  and 4 of the grenade launcher's spec): what a blast does, whatever burst, and how it looks.
+  A rocket and a grenade each say where they burst and whose they were (`Burst`); the weapon's
+  `BlastTuning` (a launcher's `launcher`, a grenade launcher's `grenade`) says how hard; the
+  step makes each an explosion in part 7 and applies it. Neither knows the other: the next
+  thing that bursts needs only a `Burst` and a `BlastTuning`.
   - **Damage falls off evenly** (`blastShare`): all of `blastDamage` at the centre, down to
     `edgeDamage` of it at `blastRadius`, measured to the nearest point of someone's box, and
     nothing past it. The player takes health; an enemy takes it in hits, one for every
@@ -2061,10 +2082,36 @@ plugin for the dev server only (see Editor).
     less further out as the damage: a crumb or a grenade beside it is not shot off at hundreds
     of metres a second. Before phase 3 every piece was thrown at `blastPush` m/s whatever it
     weighed.
-  - **Kept a moment, to be drawn** (`GameState.explosions`, `addExplosion`, aged by
-    `ageExplosions` and let go after `EXPLOSION.shown`, 0.7 s). `createExplosionView` draws
-    each as a fireball in its weapon's `impactColor`, a core in its `shot` colour, swelling to
-    the radius and fading. No light: it would recompile every material.
+  - **Kept while it is drawn** (`GameState.explosions`, `addExplosion`, aged by
+    `ageExplosions` on game time and let go after `EXPLOSION.shown`, 2.5 s: a grenade's smoke).
+    Nothing in the rules reads them, so keeping them longer changes no fight; pause, slow motion
+    and single steps hold what is drawn, and the view keeps nothing of its own.
+  - **A grenade's blast has a look of its own** (phase 4; `blastLook`, pure and tested: every
+    flame, spark and puff from the explosion's id and age, rolled with `chance`). A white flash
+    (0.12 s), flames spreading out and up from its centre to `BLAST_LOOK.fireball` of its radius
+    and cooling from white through its weapon's `shot.color` and `impactColor` to an ember,
+    sparks flung out and falling as streaks, and a shockwave ring running over the ground out
+    to the blast's radius, so it shows how far it reached: all over by `BLAST_LOOK.fire`, the
+    spec's 1 s. Its smoke, born from the fire, rises, swells and thins until 2.5 s. Its colours
+    are its weapon's shot colours, not content of their own (decided with the owner: a look in
+    the definition when the two launchers need to differ by more than that).
+  - **Drawn in three draw calls, however many go off** (`engine/particles.ts`: one instanced
+    quad a layer, each copy placed, sized, tinted and faded by attributes, shaped in its shader,
+    fogged): the flash and sparks added up, the flames and smoke mixed in and drawn back to
+    front (added up, a dozen flames came out white in daylight), the shockwave and a glow lying
+    on what it burst over (`groundBelow`: the floor or a block's top, 3 cm above it, or they
+    fight it for pixels). Nothing is made per blast; the layers are made with the view. A frame
+    with a blast going off took about 6 more draw calls in a browser (100 to 106 or so).
+  - **Its light is a pool made at the start, dark when unused** (`BLAST_LIGHTS`, 2: adding a
+    light recompiles every material, so none is added per blast). The youngest blasts throw them,
+    in their fire's colour, fading in 0.45 s. **None on a low tier** (`lowTier`): each point light
+    is worked out for every pixel of every lit surface, even at intensity 0, and the glow on the
+    ground stands in for it there.
+  - **A rocket's is drawn as before** (the owner keeps the rockets as they were for now): a
+    fireball in its weapon's `impactColor` and a core in its `shot` colour, swelling to the
+    radius and fading over 0.7 s (`FIREBALL`), a pair of meshes each; no light, no trail, no
+    shake. Giving it the grenade's look is the weapon check in `createExplosionView`
+    (`paletteFor`) and `shaking` in `createGame`.
   - **Tested** (`explosions.test.ts`): the falloff, the sight lines through a wall and over a
     barricade, wounds and throws as much as is seen, impulses over the mass, the cap, up at the
     centre, nothing behind a block. In the step (`game.test.ts`): a grenade lying in a blast is
@@ -2072,7 +2119,7 @@ plugin for the dev server only (see Editor).
     heavy one.
 
 - **Grenade launcher** (`lib/grenades.ts`, `engine/grenades.ts`,
-  `content/weapons/grenade-launcher.json`; built in phases from the owner's spec, phase 3 of 6
+  `content/weapons/grenade-launcher.json`; built in phases from the owner's spec, phase 4 of 6
   so far): a weapon with a `grenade` (a `GrenadeTuning`) lobs grenades, which the physics
   engine moves (see The physics engine).
   - **Who carries one**: the player only, on key 3 (`PlayerDefinition.grenadeLauncher`), held
@@ -2100,14 +2147,17 @@ plugin for the dev server only (see Editor).
   - **Its blast is an explosion, as a rocket's is** (see Explosions), its radius, damage,
     push and knockback the grenade's own: 100 at its centre down to nothing at 6 m, from
     everyone in it as much as it sees of them, her too; 800 N·s pushing the pieces and the
-    other grenades. It is drawn as a rocket's is, in its weapon's colours, until phase 4 gives
-    it a look of its own.
+    other grenades. It has a look of its own (phase 4, see Explosions): flash, fire, sparks,
+    smoke, a shockwave out to its radius, a light, and the camera shaken (see Camera).
   - **Seen and heard**: `createGrenadeView` draws each between the world's last two steps,
     turned as the world turned it (so one rolling is seen to roll): a ball in its weapon's body
     colour, a band in its accent, a light in its shot's colour blinking quicker as its fuse runs
-    out. `grenadeLaunch` is its own recording (`grenade-launcher-shot.mp3`, the owner's), and
-    `grenadeBounce` the pieces' clank until it has one (phase 4). The HUD's slot 3 shows no
-    reload yet.
+    out. **In flight it leaves a smoke trail** (`lib/trail.ts`): a puff every 0.4 m it is drawn
+    going while faster than 5 m/s (none rolling or at rest), each growing, rising and fading
+    over 0.6 s, from a pool of 96 in one draw call; a grenade gone takes its trail with it, its
+    puffs fading in 0.15 s. `grenadeLaunch` is its own recording (`grenade-launcher-shot.mp3`,
+    the owner's). Its blast is still the rocket's `explosion` and its bounce the pieces' clank:
+    the owner will give recordings later. The HUD's slot 3 shows no reload yet.
   - **Not in the editor yet**: its numbers are its file's (phase 5: ammunition, reload,
     recoil, the editor's rows).
   - **Done when it held**, in a browser on the yard: 3 put it in her hands, a click lobbed a
@@ -2115,7 +2165,12 @@ plugin for the dev server only (see Editor).
     and it burst there 0.2 s later in a 6 m fireball, both sounds played; held, it fired every
     0.8 s. In tests on real worlds a lob lands within 6 cm of its point (to 20 m), one set to
     `bounce` bounces off a wall and bursts on its fuse, one set to `timed` rolls some 3 m and
-    is still a second after it lands.
+    is still a second after it lands. Phase 4, in headless Chrome on the yard: a grenade left a
+    faint trail in flight that faded 0.15 s after it burst; the blast flashed white and lit the
+    wall behind it, its fire spread orange with sparks streaking out, its ring ran over the
+    floor, and its smoke rose grey to 2 s and was gone by 2.5 s; one pool light was lit, none on
+    the low tier, where the glow and the ring drew on the floor. A rocket on key 2 still burst
+    as its fireball, with no light. The shake was measured as in Camera.
 - **Content** (`content/`, `lib/content.ts`, `infra/content.ts`, `infra/content.schema.ts`): what
   the game is made of, as JSON files: a type of enemy a file in `content/enemies/`, a weapon a
   file in `content/weapons/`, a level a file in `content/levels/`, a prop a file in
@@ -2495,14 +2550,15 @@ editor.
   (`sameData`: disabled while nothing differs), by giving the workbench the project's definitions
   and starting the form again.
 - **Camera** (`CameraTab`, `lib/camera.ts`): every setting of the camera (`CameraSettings`, see
-  Camera) as a slider from its row (`CAMERA_FIELDS`), in four parts (`CAMERA_GROUPS`: the view,
-  the mouse, how it follows, the drones), beside **the real `createGame`** on the
-  game's level (`GAME_LEVEL`, with the workbench's definitions and their tuning, drones
-  flying), where the enemies only patrol and nothing hurts the player: a quiet place to walk,
-  run, jump and look round. Its form is react-hook-form over the file's own schema
-  (`cameraSettingsSchema`: numbers in, the same numbers out, so there is no second schema to
-  disagree). Every valid change goes to the game running (`Game.setCamera`, never a new game)
-  and into the workbench's definitions (`withCamera`: `camera.json` differs, in the header).
+  Camera) as a slider from its row (`CAMERA_FIELDS`), in five parts (`CAMERA_GROUPS`: the view,
+  the mouse, how it follows, the drones, the shake: lob a grenade with 3 to feel it), beside
+  **the real `createGame`** on the game's level (`GAME_LEVEL`, with the workbench's
+  definitions and their tuning, drones flying), where the enemies only patrol and nothing hurts
+  the player: a quiet place to walk, run, jump and look round. Its form is react-hook-form
+  over the file's own schema (`cameraSettingsSchema`: numbers in, the same numbers out, so
+  there is no second schema to disagree). Every valid change goes to the game running
+  (`Game.setCamera`, never a new game) and into the workbench's definitions (`withCamera`:
+  `camera.json` differs, in the header).
   - **A change is shown** (`shownView`, pure): moving a limit puts the camera at it (the tilt
     looking as far up or down as the mouse may), the normal view's own distance and tilt show
     the normal view, and what is seen from anywhere (the height it looks at, how far over her

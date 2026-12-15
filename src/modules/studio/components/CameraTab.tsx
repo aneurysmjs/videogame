@@ -49,6 +49,7 @@ const GROUP_TEXT: Record<CameraGroupId, GroupText> = {
   mouse: { title: 'workbench.camera.mouse.title', line: 'workbench.camera.mouse.line' },
   follow: { title: 'workbench.camera.follow.title', line: 'workbench.camera.follow.line' },
   drones: { title: 'workbench.camera.drones.title', line: 'workbench.camera.drones.line' },
+  shake: { title: 'workbench.camera.shake.title', line: 'workbench.camera.shake.line' },
 };
 
 /** The level the camera is tried on: the game's, else the first there is. */

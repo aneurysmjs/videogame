@@ -46,8 +46,11 @@ export interface BlastTuning {
 }
 
 export const EXPLOSION = {
-  /** How long an explosion is kept, to be drawn, seconds. */
-  shown: 0.7,
+  /**
+   * How long an explosion is kept, to be drawn, seconds: as long as any is drawn (a grenade's
+   * smoke, `BLAST_LOOK.lingers`). Nothing in the rules reads it.
+   */
+  shown: 2.5,
   /** A hit on an enemy is worth this much of a blast's damage (a soldier's three: 75). */
   hitWorth: 25,
   /**

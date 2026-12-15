@@ -783,6 +783,31 @@ describe('her launcher, and its rockets', () => {
     expect(spared.state.vitals.health).toBe(100);
   });
 
+  it('says where each blast went off, how far it reaches and whose it is, once', () => {
+    const atHerFeet: GameInput = launcherIn({
+      ...IDLE,
+      trigger: { held: false, pressed: true },
+      aim: aimAt({ x: 0, y: 0, z: 4.6 }),
+    });
+    const blown = playOut({
+      setup: alone(),
+      from: createGameState(alone()),
+      input: () => atHerFeet,
+      steps: 20,
+    });
+    const [blast] = blown.state.explosions.going;
+    const exploded = blown.events.filter(({ kind }) => kind === 'exploded');
+
+    expect(exploded).toEqual([
+      {
+        kind: 'exploded',
+        at: blast.at,
+        radius: TEST_ROCKETS.blastRadius,
+        weapon: TEST_LAUNCHER.id,
+      },
+    ]);
+  });
+
   it('throws her off her feet, away from a blast she is in; untouchable, not at all', () => {
     const atHerFeet: GameInput = launcherIn({
       ...IDLE,

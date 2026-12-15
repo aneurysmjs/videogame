@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { createGrenadeView } from '@/modules/game/engine/grenades';
+import { createGrenadeView, type GrenadeView } from '@/modules/game/engine/grenades';
 import { TEST_GRENADE_LAUNCHER, TEST_GRENADES, TEST_RIFLE } from '@/modules/game/lib/fixtures';
 import type { Grenade, Grenades } from '@/modules/game/lib/grenades';
 import { ROCKET } from '@/modules/game/lib/rockets';
@@ -21,6 +21,15 @@ const grenade = (id: number, x: number): Grenade => ({
 });
 
 const flying = (...grenades: Grenade[]): Grenades => ({ flying: grenades, nextId: 9 });
+
+/** How fast grenade 1 flies, metres a second, and for how many frames of a hundredth. */
+interface FlyParams {
+  speed?: number;
+  frames?: number;
+}
+
+/** The camera the trail is seen from. */
+const CAMERA = new THREE.PerspectiveCamera();
 
 /** Every group in the scene: a grenade each. */
 const groupsIn = (scene: THREE.Scene) => scene.children.filter((child) => child.type === 'Group');
@@ -43,6 +52,7 @@ describe('createGrenadeView', () => {
       before: flying(grenade(1, 1)),
       alpha: 0.25,
       elapsed: 0,
+      camera: CAMERA,
     });
     const [drawn] = groupsIn(scene);
 
@@ -60,6 +70,7 @@ describe('createGrenadeView', () => {
       before: flying(),
       alpha: 0.5,
       elapsed: 0,
+      camera: CAMERA,
     });
 
     expect(grenades.drawn()).toBe(2);
@@ -70,6 +81,7 @@ describe('createGrenadeView', () => {
       before: flying(grenade(2, 5)),
       alpha: 1,
       elapsed: 0,
+      camera: CAMERA,
     });
 
     expect(grenades.drawn()).toBe(1);
@@ -90,6 +102,7 @@ describe('createGrenadeView', () => {
           before: flying(),
           alpha: 1,
           elapsed: 1 / 600,
+          camera: CAMERA,
         });
         const [drawn] = groupsIn(scene);
         const light = drawn.children[2];
@@ -117,6 +130,7 @@ describe('createGrenadeView', () => {
       before: flying(),
       alpha: 1,
       elapsed: 0,
+      camera: CAMERA,
     });
 
     expect(grenades.drawn()).toBe(0);
@@ -124,9 +138,80 @@ describe('createGrenadeView', () => {
     grenades.dispose();
   });
 
+  /** Fly grenade 1 along x at `speed`, `frames` frames of a hundredth of a second. */
+  function fly(grenades: GrenadeView, { speed = 10, frames = 40 }: FlyParams = {}) {
+    const frame = 1 / 100;
+    for (let n = 0; n < frames; n++) {
+      const moving = (x: number) => ({ ...grenade(1, x), velocity: { x: speed, y: 0, z: 0 } });
+      grenades.sync({
+        grenades: flying(moving((n + 1) * speed * frame)),
+        before: flying(moving(n * speed * frame)),
+        alpha: 1,
+        elapsed: frame,
+        camera: CAMERA,
+      });
+    }
+  }
+
+  it('leaves a trail of puffs in flight, one every so far, drawn in one mesh', () => {
+    const { scene, grenades } = view();
+    const meshes = () => scene.children.filter((child) => child instanceof THREE.Mesh);
+
+    // 4 m at 10 m/s: some ten puffs, a few faded already.
+    fly(grenades);
+
+    expect(grenades.puffs()).toBeGreaterThan(6);
+    expect(grenades.puffs()).toBeLessThanOrEqual(10);
+    expect(meshes()).toHaveLength(1);
+    grenades.dispose();
+  });
+
+  it('leaves none rolling slowly, nor while the game is paused', () => {
+    const { grenades } = view();
+    fly(grenades, { speed: 2, frames: 100 });
+    expect(grenades.puffs()).toBe(0);
+
+    fly(grenades);
+    const puffs = grenades.puffs();
+    grenades.sync({
+      grenades: flying({ ...grenade(1, 9), velocity: { x: 10, y: 0, z: 0 } }),
+      before: flying({ ...grenade(1, 4), velocity: { x: 10, y: 0, z: 0 } }),
+      alpha: 0,
+      elapsed: 0,
+      camera: CAMERA,
+    });
+    expect(grenades.puffs()).toBe(puffs);
+    grenades.dispose();
+  });
+
+  it('takes its trail with it when it goes', () => {
+    const { grenades } = view();
+    fly(grenades);
+    expect(grenades.puffs()).toBeGreaterThan(0);
+
+    for (let n = 0; n < 20; n++) {
+      grenades.sync({
+        grenades: flying(),
+        before: flying(),
+        alpha: 1,
+        elapsed: 0.01,
+        camera: CAMERA,
+      });
+    }
+
+    expect(grenades.puffs()).toBe(0);
+    grenades.dispose();
+  });
+
   it('leaves nothing in the scene once disposed', () => {
     const { scene, grenades } = view();
-    grenades.sync({ grenades: flying(grenade(1, 0)), before: flying(), alpha: 1, elapsed: 0 });
+    grenades.sync({
+      grenades: flying(grenade(1, 0)),
+      before: flying(),
+      alpha: 1,
+      elapsed: 0,
+      camera: CAMERA,
+    });
 
     grenades.dispose();
 

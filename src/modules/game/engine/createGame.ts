@@ -92,6 +92,7 @@ import { INITIAL_WEAPON_HUD, type WeaponHud, weaponHud } from '@/modules/game/li
 import { facesCut } from '@/modules/game/lib/laser';
 import { orbitOffset } from '@/modules/game/lib/orbit';
 import { NO_TALLY, type PlayedGame, tallyAfter } from '@/modules/game/lib/run';
+import { jolt, type Shake, settle, shakeTurn, STILL } from '@/modules/game/lib/shake';
 import {
   addRay,
   costlier,
@@ -111,6 +112,13 @@ const TURN_FOLLOW = 0.9999;
 
 /** Seconds the character takes to collapse when going down. */
 const PLAYER_COLLAPSE = 0.6;
+
+/**
+ * How many lights the blasts throw at once, made with the game and dark when unused (adding a
+ * light recompiles every material). None on a low tier, where each would be worked out for every
+ * pixel of every lit surface: a glow on the ground stands in for it there.
+ */
+const BLAST_LIGHTS = 2;
 
 export interface Game {
   /** Change how the character, drones and enemies behave. Takes effect from the next step. */
@@ -324,6 +332,13 @@ export function createGame(
   /** How the camera is set up: the content's, until the handle gives another (`setCamera`). */
   let lens: CameraSettings = content.camera.settings;
   const camera = new THREE.PerspectiveCamera(lens.fieldOfView, 1, 0.1, 200);
+  /**
+   * What the frame is drawn from: the camera, turned by the shake of a blast (`lib/shake.ts`).
+   * The aim, the views and the camera's own rules read `camera`, never this: a shake is only seen.
+   */
+  const seen = new THREE.PerspectiveCamera();
+  /** How shaken the view is, on real time. */
+  let shake: Shake = STILL;
 
   const input = createKeyboardInput(container);
   const mouse = createMouseLook(container, {
@@ -362,7 +377,16 @@ export function createGame(
   // Grenades, where the physics engine's world has them.
   const grenadeView = createGrenadeView(scene, { weapons: content.weapons });
   // The explosions going off, a rocket's or a grenade's, in the colours of its weapon.
-  const explosionView = createExplosionView(scene, { weapons: content.weapons });
+  const explosionView = createExplosionView(scene, {
+    weapons: content.weapons,
+    blocks: level.blocks,
+    lights: lowTier ? 0 : BLAST_LIGHTS,
+  });
+  /**
+   * The weapons whose blasts shake the camera: the grenade launchers'. A rocket's blast is as it
+   * was until the owner says otherwise.
+   */
+  const shaking = new Set(content.weapons.filter(({ grenade }) => grenade).map(({ id }) => id));
 
   /** The laser's rays in the step running, and in the costliest step since the last report. */
   let stepRays: RayCost = NO_RAYS;
@@ -617,18 +641,19 @@ export function createGame(
       dispose: () => rocketView.dispose(),
     },
     {
-      sync: ({ state: now, alpha, elapsed }) =>
+      sync: ({ state: now, alpha, elapsed, camera: eye }) =>
         grenadeView.sync({
           grenades: now.grenades,
           before: now.before.grenades,
           alpha,
           elapsed,
+          camera: eye,
         }),
       dispose: () => grenadeView.dispose(),
     },
     {
-      sync: ({ state: now, owed }) =>
-        explosionView.sync({ explosions: now.explosions, ahead: owed }),
+      sync: ({ state: now, owed, camera: eye }) =>
+        explosionView.sync({ explosions: now.explosions, ahead: owed, camera: eye }),
       dispose: () => explosionView.dispose(),
     },
     {
@@ -734,6 +759,15 @@ export function createGame(
           // Another kill starts the beat again; beats never stack.
           beat = 0;
           break;
+        case 'exploded':
+          if (shaking.has(event.weapon)) {
+            shake = jolt(shake, {
+              at: event.at,
+              radius: event.radius,
+              from: state.player.position,
+            });
+          }
+          break;
       }
     }
   }
@@ -830,7 +864,15 @@ export function createGame(
       view.sync(frame);
     }
     respawned = false;
-    renderer.render(scene, camera);
+    // The frame is drawn from the camera turned by the shake; the camera itself stays still.
+    shake = settle(shake, real);
+    const turn = shakeTurn(shake, lens.shake);
+    seen.copy(camera, false);
+    seen.rotateX(turn.pitch);
+    seen.rotateY(turn.yaw);
+    seen.rotateZ(turn.roll);
+    seen.updateMatrixWorld();
+    renderer.render(scene, seen);
     measure({ timestamp, started, steps });
   });
 

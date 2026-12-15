@@ -5,8 +5,8 @@ import type { Fields } from '@/modules/game/lib/tuning';
 
 /**
  * How the camera is set up behind the player, as numbers: where it sits and what it looks at, how
- * far up and down the mouse tilts it, how closely it follows her, and when a drone in its way
- * fades. They are content (`content/camera.json`), fitted in the workbench's Camera tab.
+ * far up and down the mouse tilts it, how closely it follows her, when a drone in its way fades,
+ * and how hard a blast shakes it. They are content (`content/camera.json`), fitted in the workbench's Camera tab.
  * The rules that use them (`lib/mouse.ts`, `lib/orbit.ts`) and the engine take them as arguments.
  *
  * Angles are in degrees here, as a person sets them; the orbit's own are radians (`orbitOf`).
@@ -67,6 +67,12 @@ export interface CameraSettings {
   droneFadeStart: number;
   /** A drone is hidden at this distance from the camera and closer. */
   droneFadeEnd: number;
+  /**
+   * Degrees the view turns at most as a grenade bursts at her feet, shaking: less from one
+   * further off, none from beyond three of its radii (`lib/shake.ts`). Only what is drawn shakes,
+   * never the aim. 0: it never shakes.
+   */
+  shake: number;
 }
 
 /** Where the camera is put, apart from which way it faces: its tilt (degrees) and distance. */
@@ -189,6 +195,15 @@ export const CAMERA_FIELDS: Fields<CameraSettings> = [
     max: 8,
     step: 0.1,
     unit: 'm',
+  },
+  {
+    key: 'shake',
+    label: 'camera.shake.label',
+    hint: 'camera.shake.hint',
+    min: 0,
+    max: 6,
+    step: 0.1,
+    unit: '°',
   },
 ];
 
