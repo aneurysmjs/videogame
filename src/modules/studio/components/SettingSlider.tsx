@@ -13,6 +13,7 @@ import { formatSetting, type TuningField, type Unit } from '@/modules/game/lib/t
 const UNIT_KEYS: Record<Exclude<Unit, ''>, MessageKey> = {
   m: 'units.m',
   'm/s': 'units.m_per_s',
+  N·s: 'units.newton_seconds',
   s: 'units.s',
   '°': 'units.degrees',
   '×': 'units.times',

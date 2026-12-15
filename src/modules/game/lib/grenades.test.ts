@@ -18,6 +18,7 @@ import {
   type Touch,
 } from '@/modules/game/lib/bodies';
 import { STEP } from '@/modules/game/lib/clock';
+import type { Burst } from '@/modules/game/lib/explosions';
 import { TEST_GRENADE_LAUNCHER, TEST_GRENADES, TEST_WIELDERS } from '@/modules/game/lib/fixtures';
 import {
   burstsOn,
@@ -34,7 +35,7 @@ import {
   NO_GRENADES,
 } from '@/modules/game/lib/grenades';
 import type { Colliders, Vec3 } from '@/modules/game/lib/level';
-import { type Burst, ROCKET } from '@/modules/game/lib/rockets';
+import { ROCKET } from '@/modules/game/lib/rockets';
 import { dot, length, sub, UNTURNED, unit, ZERO } from '@/modules/game/lib/vec3';
 
 const vec = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
@@ -244,6 +245,9 @@ function fakeWorld(): FakeWorld {
       remove(id) {
         calls.push(`remove ${id}`);
         held.delete(id);
+      },
+      push(id) {
+        calls.push(`push ${id}`);
       },
       place(movers) {
         calls.push(`place ${movers.map(({ id }) => id).join(',')}`);

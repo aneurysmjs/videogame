@@ -7,8 +7,14 @@ import {
 } from '@/modules/game/engine/physicsWorld';
 import type { BodiesPort } from '@/modules/game/lib/bodies';
 import { STEP } from '@/modules/game/lib/clock';
-import { type Content, defaultTuning, type LevelDefinition } from '@/modules/game/lib/content';
+import {
+  type Content,
+  defaultTuning,
+  type LevelDefinition,
+  type WeaponDefinition,
+} from '@/modules/game/lib/content';
 import { type Enemy, offItsFeet } from '@/modules/game/lib/enemies';
+import { EXPLOSION } from '@/modules/game/lib/explosions';
 import {
   TEST_CONTENT,
   TEST_GRENADE_LAUNCHER,
@@ -18,7 +24,13 @@ import {
   TEST_ROCKETS,
   TEST_WIELDERS,
 } from '@/modules/game/lib/fixtures';
-import { FRAGMENTS, lasting } from '@/modules/game/lib/fragments';
+import {
+  addFragments,
+  FRAGMENTS,
+  type FragmentSpec,
+  lasting,
+  NO_FRAGMENTS,
+} from '@/modules/game/lib/fragments';
 import {
   type AimRay,
   createGameState,
@@ -30,6 +42,7 @@ import {
   type GameStep,
   stepGame,
 } from '@/modules/game/lib/game';
+import { launchGrenade, NO_GRENADES } from '@/modules/game/lib/grenades';
 import { at, type Vec3 } from '@/modules/game/lib/level';
 import { fireRocket, NO_ROCKETS, ROCKET } from '@/modules/game/lib/rockets';
 import { CLATTER, LOOP_NAMES, SIZZLE } from '@/modules/game/lib/sound';
@@ -40,7 +53,7 @@ import {
   type PortCall,
 } from '@/modules/game/lib/testLaserPort';
 import type { Tuning } from '@/modules/game/lib/tuning';
-import { add, sub, unit } from '@/modules/game/lib/vec3';
+import { add, sub, unit, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
 import { FRESH_VITALS } from '@/modules/game/lib/vitals';
 
 /** The fixtures' content as tuned by its own definitions (the brute included). */
@@ -739,7 +752,7 @@ describe('her launcher, and its rockets', () => {
     expect(sounds(once.events)).toContain('explosion');
     // A square hit (one), and a blast at its very edge: more than two parts of three, under three.
     expect(hurt.health).toBeGreaterThan(0);
-    expect(hurt.health).toBeLessThan(3 - 1 - TEST_ROCKETS.blastDamage / ROCKET.hitWorth / 2);
+    expect(hurt.health).toBeLessThan(3 - 1 - TEST_ROCKETS.blastDamage / EXPLOSION.hitWorth / 2);
     // She is out of it.
     expect(once.state.vitals.health).toBe(100);
     // The second goes through what is left of it.
@@ -791,7 +804,7 @@ describe('her launcher, and its rockets', () => {
 
     const blown = thrownOn(alone());
     const spared = thrownOn({ ...alone(), untouchable: true });
-    const [blast] = blown.state.rockets.blasts;
+    const [blast] = blown.state.explosions.going;
     const away = ({ player }: GameState) =>
       Math.hypot(player.position.x - blast.at.x, player.position.z - blast.at.z);
 
@@ -816,7 +829,7 @@ describe('her launcher, and its rockets', () => {
     const weak = { ...from, enemies: [{ ...soldier, health: 0.1 }] };
     const felled = playOut({ setup, from: weak, input: () => beside, steps: 60 });
     // Where it burst: its blast has faded by the end.
-    const [blast] = playOut({ setup, from, input: () => beside, steps: 20 }).state.rockets.blasts;
+    const [blast] = playOut({ setup, from, input: () => beside, steps: 20 }).state.explosions.going;
     const away = (enemy: Enemy) =>
       Math.hypot(enemy.position.x - blast.at.x, enemy.position.z - blast.at.z);
 
@@ -899,6 +912,7 @@ describe('the physics engine’s world', () => {
     const bodies: BodiesPort = {
       add() {},
       remove() {},
+      push() {},
       place() {},
       step() {
         stepped += 1;
@@ -1030,7 +1044,9 @@ describe('her grenade launcher, and its grenades', () => {
       input: lobAt(target),
       steps: 90,
     });
-    const blasts = states.flatMap(({ rockets }) => rockets.blasts.filter(({ age }) => age === 0));
+    const blasts = states.flatMap(({ explosions }) =>
+      explosions.going.filter(({ age }) => age === 0),
+    );
     const [first] = states;
 
     expect(sounds(events).filter((name) => name === 'grenadeLaunch')).toHaveLength(1);
@@ -1099,6 +1115,92 @@ describe('her grenade launcher, and its grenades', () => {
     expect(blown.states.some(({ player }) => !player.grounded)).toBe(true);
     expect(spared.state.vitals.health).toBe(100);
     expect(spared.state.player.position).toEqual(from.player.position);
+  });
+
+  /** The step each explosion among `states` went off in, by where. */
+  const wentOff = (states: readonly GameState[]) =>
+    states.flatMap(({ explosions }, step) =>
+      explosions.going.filter(({ age }) => age === 0).map(({ at: where }) => ({ step, at: where })),
+    );
+
+  /** How far `point` is from `from` over the floor. */
+  const across = (point: Vec3, from: Vec3) => Math.hypot(point.x - from.x, point.z - from.z);
+
+  it('pushes a grenade lying in its blast away, in the physics engine’s world, unburst', () => {
+    // A grenade set to go off in 10 s, from a weapon nobody carries, lying 2 m from where hers lands.
+    const mine: WeaponDefinition = {
+      ...TEST_GRENADE_LAUNCHER,
+      id: 'test-mine',
+      grenade: { ...TEST_GRENADES, detonation: 'timed', fuse: 10 },
+    };
+    const setup = alone({ ...TEST_CONTENT, weapons: [...TEST_CONTENT.weapons, mine] });
+    const from = {
+      ...createGameState(setup),
+      grenades: launchGrenade(NO_GRENADES, {
+        from: { x: -4, y: TEST_GRENADES.radius, z: -4 },
+        velocity: ZERO,
+        weapon: mine.id,
+        by: ROCKET.player,
+        fuse: 10,
+      }),
+    };
+    // It settles first; then she lobs one onto the floor.
+    const lob = lobAt(at(-6, -4));
+    const { states } = playOut({
+      setup,
+      from,
+      input: (n) => (n < 60 ? lobberIn(IDLE) : lob(n - 60)),
+      steps: 150,
+    });
+    const [blast] = wentOff(states);
+    const lying = (state: GameState) => state.grenades.flying.find(({ id }) => id === 1)!;
+    const before = lying(states[blast.step]);
+    const after = lying(states[blast.step + 20]);
+
+    expect(wentOff(states)).toHaveLength(1);
+    expect(before.velocity.x).toBeCloseTo(0, 3);
+    // Away from the blast: two thirds of the fastest a blast sends anything, 2 m out of 6.
+    expect(lying(states[blast.step + 1]).velocity.x).toBeGreaterThan(5);
+    expect(across(after.position, blast.at)).toBeGreaterThan(across(before.position, blast.at) + 1);
+    expect(after.fuse).toBeGreaterThan(0);
+  });
+
+  it('pushes the pieces lying in it, a light one further than a heavy one', () => {
+    /** A box `size` across on the floor at (x, z), as the piece of a cut. */
+    const pieceAt = (x: number, z: number, size: number): FragmentSpec => {
+      const half = size / 2;
+      const points = [-1, 1].flatMap((sx) =>
+        [-1, 1].flatMap((sy) => [-1, 1].flatMap((sz) => [sx * half, sy * half, sz * half])),
+      );
+
+      return {
+        position: { x, y: half, z },
+        orientation: UNTURNED,
+        velocity: ZERO,
+        spin: ZERO,
+        shape: {
+          points,
+          min: { x: -half, y: -half, z: -half },
+          max: { x: half, y: half, z: half },
+          volume: size ** 3,
+          cuts: [],
+        },
+      };
+    };
+    // 8 L either side of where it lands, and 64 L the other: 8 kg and 64 kg.
+    const pieces = addFragments(NO_FRAGMENTS, [pieceAt(-4, -4, 0.2), pieceAt(-8, -4, 0.4)]).state;
+    const from = { ...createGameState(alone()), fragments: pieces };
+    const { states } = playOut({ setup: alone(), from, input: lobAt(at(-6, -4)), steps: 60 });
+    const [blast] = wentOff(states);
+    const [light, heavy] = states[blast.step].fragments.bodies;
+
+    expect(light.velocity.x).toBeGreaterThan(0);
+    expect(heavy.velocity.x).toBeLessThan(0);
+    // The heavy one at the impulse over its mass; the light one would go faster than anything may.
+    expect(light.velocity.x).toBeGreaterThan(2 * -heavy.velocity.x);
+    expect(Math.hypot(light.velocity.x, light.velocity.y, light.velocity.z)).toBeLessThanOrEqual(
+      EXPLOSION.maxThrow,
+    );
   });
 
   it('bounces one set to `bounce` off the floor, heard, and bursts it as its fuse runs out', () => {

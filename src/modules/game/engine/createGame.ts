@@ -7,6 +7,7 @@ import {
 } from '@/modules/game/engine/character';
 import { createDroneView } from '@/modules/game/engine/drones';
 import { createEnemyView } from '@/modules/game/engine/enemies';
+import { createExplosionView } from '@/modules/game/engine/explosions';
 import {
   createFragmentView,
   type Sliceable,
@@ -356,10 +357,12 @@ export function createGame(
   // The player's laser, and the pieces of what it has cut up.
   const laserView = createLaserBeam(scene);
   const fragmentView = createFragmentView(scene);
-  // Rockets in flight, drawn as the launcher that fired each says, and their blasts.
+  // Rockets in flight, drawn as the launcher that fired each says.
   const rocketView = createRocketView(scene, { weapons: content.weapons });
-  // Grenades, where the physics engine's world has them (their blasts are drawn as rockets' are).
+  // Grenades, where the physics engine's world has them.
   const grenadeView = createGrenadeView(scene, { weapons: content.weapons });
+  // The explosions going off, a rocket's or a grenade's, in the colours of its weapon.
+  const explosionView = createExplosionView(scene, { weapons: content.weapons });
 
   /** The laser's rays in the step running, and in the costliest step since the last report. */
   let stepRays: RayCost = NO_RAYS;
@@ -622,6 +625,11 @@ export function createGame(
           elapsed,
         }),
       dispose: () => grenadeView.dispose(),
+    },
+    {
+      sync: ({ state: now, owed }) =>
+        explosionView.sync({ explosions: now.explosions, ahead: owed }),
+      dispose: () => explosionView.dispose(),
     },
     {
       sync: ({ state: now, alpha, elapsed }) => {

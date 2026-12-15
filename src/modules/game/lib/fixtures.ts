@@ -83,8 +83,8 @@ const ROCKET_SHOTS: WeaponTuning = { speed: 18, damage: 10 };
 
 /**
  * What the rocket launcher's rockets do: one every 3 s at most, bursting 60 m out at the latest,
- * a blast 3.5 m across its radius taking 40 at its centre and a quarter of that at its edge, and
- * throwing her 9 m/s at its centre.
+ * a blast 3.5 m across its radius taking 40 at its centre and a quarter of that at its edge,
+ * throwing her 9 m/s at its centre and pushing the pieces with 200 N·s.
  */
 export const TEST_ROCKETS: LauncherTuning = Object.freeze({
   cooldown: 3,
@@ -92,7 +92,7 @@ export const TEST_ROCKETS: LauncherTuning = Object.freeze({
   blastRadius: 3.5,
   blastDamage: 40,
   edgeDamage: 0.25,
-  blastPush: 8,
+  blastPush: 200,
   knockback: 9,
 });
 
@@ -102,7 +102,8 @@ const GRENADE_SHOTS: WeaponTuning = { speed: 25, damage: 0 };
 /**
  * What the grenade launcher's grenades do: one every 0.8 s, bursting on the first thing they
  * touch or after 3 s, a blast 6 m across its radius taking 100 at its centre and nothing at its
- * edge, pushing 12 m/s; a ball 12 cm across its radius, of 230 g, that bounces a quarter back.
+ * edge, throwing her 12 m/s and pushing what moves freely with 400 N·s; a ball 12 cm across its
+ * radius, of 230 g, that bounces a quarter back.
  */
 export const TEST_GRENADES: GrenadeTuning = Object.freeze({
   cooldown: 0.8,
@@ -119,7 +120,7 @@ export const TEST_GRENADES: GrenadeTuning = Object.freeze({
   blastRadius: 6,
   blastDamage: 100,
   edgeDamage: 0,
-  blastPush: 12,
+  blastPush: 400,
   knockback: 12,
 });
 

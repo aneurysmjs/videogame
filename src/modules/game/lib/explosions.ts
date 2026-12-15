@@ -1,0 +1,294 @@
+import type { Target } from '@/modules/game/lib/enemies';
+import type { Box, Vec3 } from '@/modules/game/lib/level';
+import { MOVEMENT } from '@/modules/game/lib/physics';
+import { clearLine } from '@/modules/game/lib/ray';
+import { length, scale, sub, unit } from '@/modules/game/lib/vec3';
+
+/**
+ * Explosions, as plain data plus pure functions: what a blast does, whatever set it off. A
+ * rocket's and a grenade's are the same blast, and so will be whatever bursts next: what bursts
+ * says where and how hard (`Burst`, `BlastTuning`), and this decides the rest.
+ *
+ * A blast hurts the people in its radius, the one who set it off included, less the further they
+ * are from it and as much of them as it can see (`exposureOf`: a barricade shields the legs, not
+ * the head), and throws them away from it (`blastWounds`). It pushes what moves freely, the
+ * pieces of what was cut and the grenades in the physics engine's world, with an impulse
+ * (`blastShoves`): a light thing flies further than a heavy one. It is kept a moment, to be drawn
+ * (`Explosions`).
+ */
+
+/**
+ * What a blast does: how far it reaches, what it takes off those in it, and how hard it pushes
+ * what moves freely and throws the people.
+ */
+export interface BlastTuning {
+  /** Metres from the burst the blast reaches. */
+  blastRadius: number;
+  /**
+   * Health the blast takes at its centre, of the player's 100. An enemy takes it in hits: one
+   * for every `EXPLOSION.hitWorth`.
+   */
+  blastDamage: number;
+  /** The share of it left at the blast's edge: it falls off evenly from the centre to there. */
+  edgeDamage: number;
+  /**
+   * The impulse it gives what moves freely at its centre, newton-seconds, falling off as its
+   * damage does: the pieces of what was cut and the grenades. A thing twice as heavy goes half
+   * as fast, and none faster than `EXPLOSION.maxThrow`.
+   */
+  blastPush: number;
+  /**
+   * How fast the blast throws the people at its centre, metres a second, whatever they weigh:
+   * away from it over the floor, falling off to the edge as its damage does. 0: it throws
+   * nobody.
+   */
+  knockback: number;
+}
+
+export const EXPLOSION = {
+  /** How long an explosion is kept, to be drawn, seconds. */
+  shown: 0.7,
+  /** A hit on an enemy is worth this much of a blast's damage (a soldier's three: 75). */
+  hitWorth: 25,
+  /**
+   * Where a blast looks for each one it can reach, as shares of their height up the middle of
+   * their box: their legs, middle and head. It takes as much of its damage off them as it sees
+   * of these.
+   */
+  sightLines: [1 / 6, 1 / 2, 5 / 6],
+  /**
+   * The fastest a blast sends anything it pushes, at its centre, metres a second, however light:
+   * a crumb or a grenade beside it is not shot off at hundreds. Further out, less, as its damage.
+   */
+  maxThrow: 20,
+} as const;
+
+/** Who set off a blast: `ROCKET.player`, or an enemy's id. */
+export type Shooter = number;
+
+/**
+ * Something that burst this step, a rocket or a grenade: where, whose (the weapon that fired it
+ * says what its blast does), and who it hit square, if anyone.
+ */
+export interface Burst {
+  at: Vec3;
+  weapon: string;
+  by: Shooter;
+  /** The target it hit (`ROCKET.player`, or an enemy's id), or `null`: a block, the floor, its range. */
+  struck: number | null;
+}
+
+/** A blast going off, kept a moment to be drawn. */
+export interface Explosion {
+  id: number;
+  at: Vec3;
+  radius: number;
+  /** The weapon whose blast it is: how it looks. */
+  weapon: string;
+  /** Seconds since it went off. */
+  age: number;
+}
+
+/** The explosions going off, everyone's. */
+export interface Explosions {
+  going: readonly Explosion[];
+  nextId: number;
+}
+
+export const NO_EXPLOSIONS: Explosions = { going: [], nextId: 1 };
+
+export interface AddExplosionParams {
+  at: Vec3;
+  radius: number;
+  /** The weapon whose blast it is: how it looks. */
+  weapon: string;
+}
+
+/** An explosion going off at `at` now, to be drawn. */
+export function addExplosion(
+  state: Explosions,
+  { at, radius, weapon }: AddExplosionParams,
+): Explosions {
+  return {
+    going: [...state.going, { id: state.nextId, at, radius, weapon, age: 0 }],
+    nextId: state.nextId + 1,
+  };
+}
+
+/** The explosions a step older, those shown for `EXPLOSION.shown` let go. */
+export function ageExplosions(state: Explosions, dt: number): Explosions {
+  return {
+    ...state,
+    going: state.going
+      .map((explosion) => ({ ...explosion, age: explosion.age + dt }))
+      .filter(({ age }) => age < EXPLOSION.shown),
+  };
+}
+
+/**
+ * How much of a blast reaches `distance` from its centre: all of it there, falling evenly to
+ * `edgeDamage` of it at its radius, and nothing past it.
+ */
+export function blastShare(distance: number, blast: BlastTuning): number {
+  const { blastRadius, edgeDamage } = blast;
+
+  if (distance > blastRadius) {
+    return 0;
+  }
+
+  return 1 - (1 - edgeDamage) * (blastRadius > 0 ? distance / blastRadius : 0);
+}
+
+/** The point of `box` nearest `point`. */
+function nearestIn({ min, max }: Box, point: Vec3): Vec3 {
+  return {
+    x: Math.min(max.x, Math.max(min.x, point.x)),
+    y: Math.min(max.y, Math.max(min.y, point.y)),
+    z: Math.min(max.z, Math.max(min.z, point.z)),
+  };
+}
+
+/** The middle of `box`. */
+function middleOf({ min, max }: Box): Vec3 {
+  return { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2 };
+}
+
+export interface ExposureParams {
+  /** Where the blast is. */
+  at: Vec3;
+  /** Who it may reach. */
+  box: Box;
+  /** What shields them. */
+  blocks: readonly Box[];
+}
+
+/**
+ * How much of `box` a blast at `at` sees: the share of its sight lines (`EXPLOSION.sightLines`,
+ * up the middle of the box) with no block between. A wall hides all of someone behind it, a
+ * barricade their legs and middle, nothing none of them.
+ */
+export function exposureOf({ at, box, blocks }: ExposureParams): number {
+  const middle = middleOf(box);
+  const height = box.max.y - box.min.y;
+  const seen = EXPLOSION.sightLines.filter((share) =>
+    clearLine(at, { ...middle, y: box.min.y + height * share }, blocks),
+  ).length;
+
+  return seen / EXPLOSION.sightLines.length;
+}
+
+/** Someone a blast can reach, what it takes off them, and how it throws them. */
+export interface Wound {
+  /** The target's id: `ROCKET.player`, or an enemy's. */
+  id: number;
+  /** Health, of the player's 100. */
+  damage: number;
+  /**
+   * Metres a second it adds to their velocity: away from the blast over the floor (none from one
+   * right under or over them), and up off it by `MOVEMENT.knockLift`, both as much of it as
+   * reaches them. The player is thrown (`knock`), an enemy over the floor only (`throwEnemies`).
+   */
+  knock: Vec3;
+}
+
+export interface BlastWoundsParams {
+  at: Vec3;
+  blast: BlastTuning;
+  /** Everyone there is to hurt, as targets. */
+  targets: readonly Target[];
+  /** What shields them from it. */
+  blocks: readonly Box[];
+}
+
+/**
+ * What a blast at `at` does to each target within its radius: takes `blastDamage` at the centre,
+ * less evenly to `edgeDamage` of it at the edge, measured to the nearest of their box, and throws
+ * them as hard as it hurts them (`knockback` at the centre). Both are as much as it sees of them
+ * (`exposureOf`): a block that hides them all shields them from both.
+ */
+export function blastWounds({ at, blast, targets, blocks }: BlastWoundsParams): Wound[] {
+  const { blastDamage, knockback } = blast;
+
+  return targets.flatMap((target) => {
+    const reached = blastShare(length(sub(nearestIn(target, at), at)), blast);
+    const exposure = reached > 0 ? exposureOf({ at, box: target, blocks }) : 0;
+
+    if (exposure === 0) {
+      return [];
+    }
+
+    const share = reached * exposure;
+    const middle = middleOf(target);
+    const away = unit({ x: middle.x - at.x, y: 0, z: middle.z - at.z });
+    const throws = knockback * share;
+    const knock = {
+      x: away ? away.x * throws : 0,
+      y: knockback > 0 ? MOVEMENT.knockLift * share : 0,
+      z: away ? away.z * throws : 0,
+    };
+
+    return [{ id: target.id, damage: blastDamage * share, knock }];
+  });
+}
+
+/** Something a blast can push: where its middle is, and how heavy it is. */
+export interface Heft {
+  id: number;
+  at: Vec3;
+  /** Kilograms. */
+  mass: number;
+}
+
+/** The push a blast gives a thing: the impulse it adds, newton-seconds. */
+export interface Shove {
+  id: number;
+  impulse: Vec3;
+}
+
+export interface BlastShovesParams {
+  at: Vec3;
+  blast: BlastTuning;
+  /** What there is to push. */
+  things: readonly Heft[];
+  /** What shields them from it. */
+  blocks: readonly Box[];
+}
+
+/**
+ * The pushes a blast at `at` gives each thing whose middle it sees within its radius: away from
+ * it (straight up from one right at it), `blastPush` at its centre falling off as its damage does
+ * (`blastShare`). What it adds to a thing's speed is the impulse over its mass, so a heavy piece
+ * barely moves and a light one flies, but never more at the centre than `EXPLOSION.maxThrow`.
+ */
+export function blastShoves({ at, blast, things, blocks }: BlastShovesParams): Shove[] {
+  if (blast.blastPush <= 0) {
+    return [];
+  }
+
+  return things.flatMap(({ id, at: middle, mass }) => {
+    const away = sub(middle, at);
+    const share = blastShare(length(away), blast);
+
+    if (share === 0 || !clearLine(at, middle, blocks)) {
+      return [];
+    }
+
+    const direction = unit(away) ?? { x: 0, y: 1, z: 0 };
+    const speed = share * Math.min(blast.blastPush / mass, EXPLOSION.maxThrow);
+
+    return [{ id, impulse: scale(direction, speed * mass) }];
+  });
+}
+
+export interface BlastSafeParams {
+  /** Where the blast would be. */
+  at: Vec3;
+  launcher: BlastTuning;
+  /** Who must not be in it: the shooter's own side, the shooter included. */
+  friends: readonly Box[];
+}
+
+/** Whether a blast at `at` would leave every one of `friends` outside its radius. */
+export function blastSafe({ at, launcher, friends }: BlastSafeParams): boolean {
+  return friends.every((box) => length(sub(nearestIn(box, at), at)) > launcher.blastRadius);
+}

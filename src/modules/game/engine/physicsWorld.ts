@@ -262,6 +262,12 @@ export function createPhysicsWorld(
       world.removeRigidBody(held.body);
     },
 
+    push(id, impulse) {
+      alive();
+      // Rapier divides it by the body's mass, and wakes it.
+      bodies.get(id)?.body.applyImpulse(impulse, true);
+    },
+
     place(given) {
       alive();
       const there = new Set<number>();

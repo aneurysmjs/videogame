@@ -7,8 +7,9 @@ import type {
   Touch,
   Touched,
 } from '@/modules/game/lib/bodies';
+import type { BlastTuning, Burst, Shooter } from '@/modules/game/lib/explosions';
 import type { Vec3 } from '@/modules/game/lib/level';
-import { type BlastTuning, type Burst, ROCKET, type Shooter } from '@/modules/game/lib/rockets';
+import { ROCKET } from '@/modules/game/lib/rockets';
 import { muzzleFor } from '@/modules/game/lib/shooting';
 import { add, facingAlong, type Quat, scale, sub, unit, ZERO } from '@/modules/game/lib/vec3';
 import type { Hold } from '@/modules/game/lib/weapon';
@@ -17,7 +18,8 @@ import type { Hold } from '@/modules/game/lib/weapon';
  * Grenades, a grenade launcher's shells: thrown in an arc that lands where the crosshair is, then
  * moved by the physics engine (Rapier, through `BodiesPort`), so they fall, bounce, roll and come
  * to rest as bodies do. The rules keep a plain copy of each, as the world left it, count its fuse
- * down and decide when it bursts. Its blast is a rocket's (`blastWounds`).
+ * down and decide when it bursts. Its blast is the explosions' (`lib/explosions.ts`), as a
+ * rocket's is.
  *
  * A grenade's life: made by a shot (`created`: not in the world yet), put into the world as the
  * step's grenades fly (`active`), then burst, or lost, exactly once: taken out of the world and
@@ -31,7 +33,7 @@ export const DETONATIONS: readonly Detonation[] = ['impact', 'bounce', 'timed'];
 
 /**
  * What makes a weapon a grenade launcher, and what its grenades do: how often it fires, the ball
- * each is in the world, when it goes off, and its blast (a rocket's, `BlastTuning`). It is thrown
+ * each is in the world, when it goes off, and its blast (`BlastTuning`, as a rocket's). It is thrown
  * at its weapon's `speed`, and its weapon's `damage` is what a square hit adds to the blast.
  */
 export interface GrenadeTuning extends BlastTuning {

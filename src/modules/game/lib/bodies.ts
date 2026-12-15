@@ -244,6 +244,11 @@ export interface BodiesPort {
   /** Take a body out of the world. An id not in it is ignored. */
   remove(id: number): void;
   /**
+   * Give a body an impulse, newton-seconds, waking it: it goes as much faster as the impulse over
+   * its mass, from the next step. An id not in the world is ignored.
+   */
+  push(id: number, impulse: Vec3): void;
+  /**
    * Where the movers are for the next step: each moves there over the step (one that jumped
    * further than `PHYSICS.teleport` is put there at once), one new is added, one not given is
    * taken out.

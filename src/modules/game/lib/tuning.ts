@@ -41,8 +41,11 @@ export interface Tuning {
 /** The groups of sliders, each with its rows in `TUNING_FIELDS`. */
 export type TuningGroup = 'character' | 'drones' | 'enemies' | 'weapons' | 'launchers';
 
-/** What a setting is counted in: `s` for seconds, `×` for a multiple… Empty for a plain count. */
-export type Unit = '' | 'm' | 'm/s' | 's' | '°' | '×';
+/**
+ * What a setting is counted in: `s` for seconds, `×` for a multiple, `N·s` for an impulse… Empty
+ * for a plain count.
+ */
+export type Unit = '' | 'm' | 'm/s' | 'N·s' | 's' | '°' | '×';
 
 /**
  * One setting, as the editor shows it. Its label and hint are keys of the locale files
@@ -292,9 +295,9 @@ const LAUNCHER_FIELDS: Fields<LauncherTuning> = [
     label: 'tuning.launchers.blastPush.label',
     hint: 'tuning.launchers.blastPush.hint',
     min: 0,
-    max: 20,
-    step: 0.5,
-    unit: 'm/s',
+    max: 1000,
+    step: 10,
+    unit: 'N·s',
   },
   {
     key: 'knockback',

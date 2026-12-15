@@ -21,7 +21,7 @@ const ROCKET_1: Rocket = {
   reach: TEST_LAUNCHER.shot.length / 2,
 };
 
-const flying = (...rockets: Rocket[]): Rockets => ({ flying: rockets, blasts: [], nextId: 9 });
+const flying = (...rockets: Rocket[]): Rockets => ({ flying: rockets, nextId: 9 });
 
 /** Every mesh in the scene. */
 const meshesIn = (scene: THREE.Scene) => {
@@ -98,34 +98,6 @@ describe('createRocketView', () => {
     expect(
       rockets.solid(1, { position: ROCKET_1.position, orientation: facingAlong(vec(1, 0, 0)) }),
     ).toBeNull();
-    rockets.dispose();
-  });
-
-  it('draws a blast swelling to its radius and fading, then lets it go', () => {
-    const { scene, rockets } = view();
-    const blast = { id: 3, at: vec(0, 1, 0), radius: 3.5, weapon: TEST_LAUNCHER.id, age: 0 };
-    const at = (age: number) => {
-      rockets.sync({
-        rockets: { flying: [], blasts: [{ ...blast, age }], nextId: 4 },
-        ahead: 0,
-        elapsed: age,
-      });
-      const [fireball] = meshesIn(scene) as THREE.Mesh<
-        THREE.SphereGeometry,
-        THREE.MeshBasicMaterial
-      >[];
-
-      return { size: fireball.scale.x, opacity: fireball.material.opacity };
-    };
-
-    const start = at(0);
-    const swollen = at(ROCKET.blastLifetime / 2);
-    expect(start.size).toBeLessThan(swollen.size);
-    expect(swollen.size).toBeCloseTo(3.5, 6);
-    expect(swollen.opacity).toBeLessThan(start.opacity);
-
-    rockets.sync({ rockets: flying(), ahead: 0, elapsed: 1 });
-    expect(meshesIn(scene)).toHaveLength(0);
     rockets.dispose();
   });
 

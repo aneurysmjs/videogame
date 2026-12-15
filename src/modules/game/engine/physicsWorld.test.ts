@@ -287,6 +287,29 @@ describe('createPhysicsWorld', () => {
     expect(later).toBeCloseTo(6 / (1 + 5 * PHYSICS.timestep) ** 60, 4);
   });
 
+  it('pushes a body by an impulse over its mass, waking it, and ignores one not there', () => {
+    const world = worldOn();
+    world.add({ ...BALL, id: 2, position: { x: -6, y: BALL.radius, z: 0 } });
+    // The second comes to rest on the floor, and sleeps; the first is put high in the air.
+    const [settled] = run(world, 240).slice(-1);
+    expect(bodyIn(settled, 2).asleep).toBe(true);
+    world.add({ ...BALL, position: { x: 0, y: 10, z: 0 } });
+
+    world.push(1, { x: 1, y: 0, z: -0.5 });
+    world.push(2, { x: 0, y: 2, z: 0 });
+    world.push(99, { x: 5, y: 0, z: 0 });
+    const pushed = world.step();
+    const flying = bodyIn(pushed, 1);
+    const woken = bodyIn(pushed, 2);
+
+    // A quarter of a kilogram: four times the impulse, in metres a second.
+    expect(flying.velocity.x).toBeCloseTo(4, 4);
+    expect(flying.velocity.z).toBeCloseTo(-2, 4);
+    expect(woken.asleep).toBe(false);
+    expect(woken.velocity.y).toBeCloseTo(8 - PHYSICS.gravity * PHYSICS.timestep, 3);
+    expect(pushed.bodies).toHaveLength(2);
+  });
+
   it('stops a body at a mover in its way, and says which mover it met', () => {
     const world = worldOn();
     // An enemy's box, 2 m tall, across the way of a ball thrown along +x.
@@ -379,5 +402,6 @@ describe('createPhysicsWorld', () => {
     expect(() => world.step()).toThrow(/disposed/);
     expect(() => world.add(BALL)).toThrow(/disposed/);
     expect(() => world.place([])).toThrow(/disposed/);
+    expect(() => world.push(1, { x: 0, y: 1, z: 0 })).toThrow(/disposed/);
   });
 });
