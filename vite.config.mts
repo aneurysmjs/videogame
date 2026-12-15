@@ -19,10 +19,10 @@ export default defineConfig({
   plugins: [
     // tsConfigPaths(),
     tailwindcss(),
-    // A static single-page app on AWS Amplify: the build prerenders one shell, written as
-    // dist/client/index.html (Start's default is _shell.html), which is what `/` is, and what
-    // amplify.jsonc's `spa_fallback` serves for every other route. There is no server at runtime,
-    // so no server functions or server routes.
+    // A static single-page app on AWS Amplify Hosting: the build prerenders one shell, written as
+    // dist/client/index.html (Start's default is _shell.html), which is what `/` is, and what the
+    // Amplify app's rewrite rule serves for every other route. There is no server at runtime, so
+    // no server functions or server routes.
     tanstackStart({ spa: { enabled: true, prerender: { outputPath: '/index' } } }),
     // react's vite plugin must come after start's vite plugin
     viteReact(),

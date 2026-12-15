@@ -7,8 +7,6 @@
     "dev": "vite dev",
     "dev:local": "vite dev --mode local-api",
     "build": "vite build && node scripts/check-build.mts",
-    "preview:hosting": "pnpm build && aws amplifygen3 deploy --prebuilt --env preview",
-    "deploy:hosting": "pnpm build && aws amplifygen3 deploy --prebuilt --env production",
     "typecheck": "tsc --noEmit && tsc -p scripts",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",

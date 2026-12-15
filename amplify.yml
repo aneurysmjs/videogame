@@ -1,0 +1,30 @@
+# How AWS Amplify Hosting builds the site: the `videogame` app, connected to this repository, which
+# builds `main` on every push. This file wins over the build settings in the Amplify console.
+#
+# A static site: `pnpm build` writes dist/client, and that folder is what is served. No server of
+# ours runs. The rewrite rule that serves the shell for every page lives on the app, not here
+# (CLAUDE.md, Hosting).
+version: 1
+frontend:
+  phases:
+    preBuild:
+      commands:
+        # .nvmrc's Node. The scripts are .mts that only Node 22.18 or later runs, and `prepare`
+        # runs one as pnpm installs.
+        - nvm install
+        - nvm use
+        # The pnpm package.json's packageManager pins. Node 25 and later ship no corepack.
+        - npm install --global "$(node -p "require('./package.json').packageManager")"
+        - pnpm config set store-dir .pnpm-store
+        - pnpm install --frozen-lockfile
+    build:
+      commands:
+        - node --version && pnpm --version
+        - pnpm build
+  artifacts:
+    baseDirectory: dist/client
+    files:
+      - '**/*'
+  cache:
+    paths:
+      - .pnpm-store/**/*
