@@ -2,6 +2,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/modules/auth/components/AuthProvider';
 import { useAdminStatus } from '@/modules/auth/hooks/useAdminStatus';
 import { GameView } from '@/modules/game/components/GameView';
+import { useGameRuns, useRunOwner } from '@/modules/game/hooks/useGameRuns';
 import { useStartingTuning } from '@/modules/game/hooks/useTuningDraft';
 import { useTuningDraftSaver } from '@/modules/game/hooks/useTuningDraftSaver';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
@@ -18,6 +19,9 @@ export function Home() {
   const start = useStartingTuning();
   // Kept here, not in the game, so a change still waiting is sent as the game is left.
   const draft = useTuningDraftSaver(!start.pending);
+  // The same for the game's run: its result is sent as the game is left, and the next game's
+  // start waits for it.
+  const runs = useGameRuns(useRunOwner());
 
   // Firebase is still finding out who this is: no landing page flashing past a signed-in player.
   // And an admin's game waits for their draft to be read from their account, so it starts once,
@@ -41,6 +45,7 @@ export function Home() {
         savedTuning={isAdmin ? start.tuning : DEFAULT_TUNING}
         canEdit={isAdmin}
         draft={draft}
+        runs={runs}
       />
     );
   }

@@ -23,6 +23,7 @@ import { FinalScore, PlayerHud } from '@/modules/game/components/PlayerHud';
 import { StatsReadout } from '@/modules/game/components/StatsReadout';
 import { WeaponBar } from '@/modules/game/components/WeaponBar';
 import type { Game } from '@/modules/game/engine/createGame';
+import { type GameRun, type GameRuns, NO_RUNS } from '@/modules/game/hooks/useGameRuns';
 import type { TuningDraftSaver } from '@/modules/game/hooks/useTuningDraftSaver';
 import { type AssetProgress, createAssetStore } from '@/modules/game/infra/assetStore';
 import { CONTENT, DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/content';
@@ -39,6 +40,8 @@ import {
   type WeaponHud,
   weaponSlots,
 } from '@/modules/game/lib/hud';
+import { clockTime, type RunEnding } from '@/modules/game/lib/run';
+import { sameData } from '@/modules/game/lib/stableJson';
 import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { VITALS } from '@/modules/game/lib/vitals';
@@ -76,6 +79,12 @@ interface GameViewProps {
    * account with an API). This browser alone by default.
    */
   draft?: TuningDraftSaver;
+  /**
+   * Where each game's run is kept (`useGameRuns`: the player's account, with an API). A game begins
+   * its run as the mouse is first taken, and ends it as the game ends: Exit, Restart, or leaving.
+   * None by default.
+   */
+  runs?: GameRuns;
 }
 
 /**
@@ -90,6 +99,7 @@ export const GameView: FC<GameViewProps> = ({
   savedTuning = DEFAULT_TUNING,
   canEdit = false,
   draft = LOCAL_DRAFT,
+  runs = NO_RUNS,
 }) => {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -113,6 +123,10 @@ export const GameView: FC<GameViewProps> = ({
   const [exited, setExited] = useState(false);
   /** Bumped to throw the game away and start a new one. */
   const [session, setSession] = useState(0);
+  /** The game's run, once the mouse was first taken; ended, and let go of, as the game ends. */
+  const runRef = useRef<GameRun | null>(null);
+  /** How the game is ending: set by Exit and Restart, and `left` otherwise (the view went). */
+  const endingRef = useRef<RunEnding>('left');
   /**
    * What the game reports as it plays (health, score, what frames cost) is kept out of this
    * component's state: only what shows it reads it (`PlayerHud`, `StatsReadout`). Health is
@@ -142,6 +156,16 @@ export const GameView: FC<GameViewProps> = ({
    */
   const onPointerLock = useEffectEvent((now: boolean) => {
     setLocked(now);
+
+    // The game begins as the mouse is first taken: its run with it.
+    const game = gameRef.current;
+    if (now && game && runRef.current === null) {
+      runRef.current = runs.begin({
+        level,
+        tuningChanged: !sameData(tuning, DEFAULT_TUNING),
+        played: () => game.played(),
+      });
+    }
 
     if (now) {
       setMenuOpen(false);
@@ -175,6 +199,8 @@ export const GameView: FC<GameViewProps> = ({
 
   useEffect(() => {
     const container = containerRef.current;
+    // A new game ends by leaving unless Exit or Restart says otherwise.
+    endingRef.current = 'left';
 
     if (!container || exited) {
       return;
@@ -206,6 +232,9 @@ export const GameView: FC<GameViewProps> = ({
 
     return () => {
       cancelled = true;
+      // The game ends here, however it ends, and its run with it: read before it is disposed.
+      runRef.current?.end(endingRef.current);
+      runRef.current = null;
       game?.dispose();
       gameRef.current = null;
       // A game disposed says nothing: the next one starts with the mouse free.
@@ -256,6 +285,7 @@ export const GameView: FC<GameViewProps> = ({
 
   /** A fresh game: health, score and the level start over; the editor's tuning stays. */
   const startOver = () => {
+    endingRef.current = 'restart';
     setMenuOpen(false);
     setWaiting(true);
     setExited(false);
@@ -353,6 +383,21 @@ export const GameView: FC<GameViewProps> = ({
                   components={{ score: <FinalScore enemiesDown={enemiesDown} /> }}
                 />
               </p>
+              {runs.exited?.best && (
+                <p className="text-sm text-muted-foreground">
+                  {runs.exited.newBest && (
+                    <span className="font-semibold text-foreground">
+                      {t('game.exit.new_best')}{' '}
+                    </span>
+                  )}
+                  <Trans
+                    i18nKey="game.exit.best"
+                    count={runs.exited.best.enemies_down}
+                    values={{ time: clockTime(runs.exited.best.game_seconds) }}
+                    components={{ score: <span className="font-semibold text-foreground" /> }}
+                  />
+                </p>
+              )}
               <Button ref={playAgainRef} onClick={startOver}>
                 {t('game.exit.play_again')}
               </Button>
@@ -365,6 +410,7 @@ export const GameView: FC<GameViewProps> = ({
           onResume={resume}
           onRestart={startOver}
           onExit={() => {
+            endingRef.current = 'exit';
             setMenuOpen(false);
             setExited(true);
           }}

@@ -34,6 +34,7 @@ vi.mock('@/modules/game/engine/createGame', () => ({
       setCamera: vi.fn<Game['setCamera']>(),
       lookFrom: vi.fn<Game['lookFrom']>(),
       play: vi.fn<Game['play']>(),
+      played: vi.fn<Game['played']>(() => ({ enemiesDown: 0, deaths: 0, gameSeconds: 0 })),
       dispose: vi.fn<Game['dispose']>(),
     };
     games.started.push({ params, handle });

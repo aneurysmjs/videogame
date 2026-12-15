@@ -264,8 +264,8 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   needs a standalone `pnpm.exe`, and without one says to run it through pnpm). It reads
   `../videogame-api/openapi`, or `VIDEOGAME_API_SPECS` (a relative one from where it is run: the
   root, through pnpm; blank is unset). `MODULES` says which UI
-  module takes which API module: `users` → `auth`, `settings` → `settings` and `workbench` →
-  `game` (the editor's draft). The generated files are committed, never edited, and skipped by oxlint and oxfmt.
+  module takes which API module: `users` → `auth`, `settings` → `settings`, and `workbench`
+  (the editor's draft) and `runs` (a player's games) → `game`. The generated files are committed, never edited, and skipped by oxlint and oxfmt.
   `pnpm check` generates them again into a temp folder and fails on any difference (a file that
   is missing included), so a spec that changed without `pnpm api:types` stops the push.
 - **Three files per API module**, in the UI module's `infra/`: `<m>.generated.ts`; `<m>.api.ts`,
@@ -342,6 +342,41 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   - `/settings/account` shows the Google account read-only (Google keeps the name and email),
     with Sign out and Delete account (`DeleteAccountDialog`). Deleting the account deletes its
     settings too, in the API (a foreign key's cascade).
+- **Runs** (`src/modules/game/`): a signed-in player's games, kept on their account by the API's
+  `runs` module (`POST /v1/runs`, `PUT /v1/runs/{id}/result`; `GET /v1/runs` and
+  `GET /v1/runs/stats` are there too, and nothing here reads them yet), through
+  `infra/runsRepository.ts`, the one place that calls it, each call with that player's own token
+  (`idTokenOf`). The API decides whether a result ranks, and keeps the player's best of each level
+  and content version; the exit screen shows it.
+  - **Whose:** `useRunOwner`: signed in, an API, the account synced (the API answers 403 before),
+    and not being deleted. Admins too: the API keeps their runs and never ranks them.
+  - **`Home` holds them** (`useGameRuns`, handed to `GameView` as `runs`; none by default, so a
+    game anywhere else keeps none). The game never waits for the API: a start or a result goes out
+    in the background, and one that fails is logged.
+  - **A run begins as the game does**: as the mouse is first taken (until then the game stands
+    still, so no game time passes). A game begun with no owner has no run, and so does one whose
+    start would go out after `LATE_START_SECONDS` of game time (`lib/run.ts`): the API measures a
+    run from its start's arrival, and does not rank a game time more than 30 s past it. A start
+    is never tried again, for the same reason.
+  - **It ends as the game does**, in one place: `GameView`'s game effect's cleanup, before
+    `dispose()`, with the ending Exit or Restart set (`exit`, `restart`), else `left` (the view
+    went: another page, signing out). What it sends is the engine's own count (`Game.played`:
+    enemies down, deaths counted as she falls, and steps × `STEP` of game time), never the HUD's,
+    which a Restart has already reset.
+  - **Starts and results go one at a time, in order** (one mutation `scope`), so a Restart's
+    result reaches the API before the next game's start, which would otherwise close that run
+    unranked. A result waits for its start, and is sent only if the start answered; it is tried
+    again twice on a failure that may pass (the API keeps the first result, so a resend is safe).
+    One sent as the player signs out goes with a token held from before.
+  - **Closing the page** (`pagehide`; not hiding it, after which the game goes on) sends the open
+    run's result with `fetch(…, { keepalive: true })` (`finishRunOnClose`), ending `left`, with a
+    token held from before and renewed every `TOKEN_HOLD_EVERY` (4 min). A run whose start has not
+    answered is left open; the next game's start closes it.
+  - **The content version** (`lib/contentVersion.ts`) is a hash of the content the build ships,
+    as the rules read it on the level played: every definition and that level, leaving out names,
+    notes and decor. A change the rules read starts new bests; a typo fixed in a name does not.
+  - **The exit screen** shows the player's best of the level after the game (`runs.exited`), and
+    says when this game is it. With no answer, or no API, it is as before.
 - **Not deployed yet.** No build sets `VITE_API_URL`. The API needs an `https` address first,
   because the site is `https`, and a browser blocks its calls to an `http` one.
 
@@ -520,6 +555,9 @@ src/modules/game/
     tuning.ts   # what the editor can change (Tuning, DEFAULT_TUNING) and its slider table
     tuningDraft.ts # who wins between the editor's draft here and the admin's account's
                 #   (settleDraft, DraftMark: synced, unsent, closing; markAnswered)
+    run.ts      # a game as the API keeps it (see Runs): tallyAfter (enemies down, deaths as she
+                #   falls), PlayedGame, runResult, startsTooLate, clockTime
+    contentVersion.ts # contentVersion(content, level): the hash a run's bests are kept by
     editorWidth.ts # the editor sidebar's width limits (EDITOR_WIDTH, clampEditorWidth)
     character.ts # the main character's tuning (speed, height, strides, turn, the beat of slow
                 #   motion); gaitOf(): walk, run, back up, stand or jump, and how fast to play
@@ -622,6 +660,9 @@ src/modules/game/
                    #   workbench.api.ts (its client), workbench.types.ts (SavedTuningDraft)
     tuningDraftRepository.ts # the admin's draft on their account: getTuningDraft,
                    #   sendTuningDraft (PUT, or DELETE for none), sendTuningDraftOnClose (keepalive)
+    runs.generated.ts # the API's runs module's types (pnpm api:types; never edited); runs.api.ts
+                   #   (its client), runs.types.ts (Run, PersonalBest, FinishedRunAnswer)
+    runsRepository.ts # a player's runs: startRun, finishRun, finishRunOnClose (keepalive)
     contentRoute.ts # CONTENT_ROUTE (/__content, dev only), what is sent to it; filesWithRoute
     contentWrite.ts # contentWrites: what Save writes, and where (pure; the dev server's handler)
     contentSave.ts # the editor's Export (exportChanges) and Save to project (saveChanges);
@@ -642,7 +683,7 @@ src/modules/game/
   hooks/        # React Query: gameKeys; useTuningDraftOwner (the admin whose account keeps the
                 #   draft); useStartingTuning (read and settled as their game opens);
                 #   useSaveTuningDraft (one send at a time); useTuningDraftSaver (debounced, and
-                #   sent as the page closes)
+                #   sent as the page closes); useGameRuns + useRunOwner (each game's run: see Runs)
   components/   # React: GameView mounts the engine; PlayerHud (HealthBar, Scoreboard,
                 #   DamageFlash), WeaponBar (her weapons, the reload), Crosshair, MouseHint and
                 #   ControlsHint are HUD, StatsReadout the admin's; EditorSidebar + TuningPanel
@@ -2063,8 +2104,9 @@ plugin for the dev server only (see Editor).
   on the game around it: its dimmed backdrop lets the click through to the game, which locks
   the pointer, and the page closes the menu on the lock. Escape does nothing in it (it cannot
   take the mouse back). Restart starts a new game; Exit disposes it and shows a "Play again"
-  screen.
-- **Engine → React**: the `Game` handle (`setTuning()`, `setPaused()`, `play()`, `dispose()`; for the
+  screen, with the player's best once the API has answered (see Runs).
+- **Engine → React**: the `Game` handle (`setTuning()`, `setPaused()`, `play()`, `played()` (what
+  the game has come to, for its run), `dispose()`; for the
   workbench's Arena, `setTimeScale()`, `stepOnce()`, `setEnemyMode()`, `setUntouchable()`,
   `respawnEnemies()`, and `CreateGameParams.enemyMode` and `untouchable`; for its Camera tab,
   `setCamera()` and `lookFrom()`) plus the

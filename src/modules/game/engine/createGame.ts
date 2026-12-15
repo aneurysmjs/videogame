@@ -84,6 +84,7 @@ import {
 import { INITIAL_WEAPON_HUD, type WeaponHud, weaponHud } from '@/modules/game/lib/hud';
 import { facesCut } from '@/modules/game/lib/laser';
 import { orbitOffset } from '@/modules/game/lib/orbit';
+import { NO_TALLY, type PlayedGame, tallyAfter } from '@/modules/game/lib/run';
 import {
   addRay,
   costlier,
@@ -141,6 +142,12 @@ export interface Game {
    * it from a click or a key (not Escape): browsers lock the pointer only then.
    */
   play(): void;
+  /**
+   * What the game has come to so far: enemies down, the times she went down, and the seconds of
+   * game time the rules ran (steps × `STEP`: none while paused, fewer while slowed). What a run
+   * sends as the game ends; still there once the game is disposed.
+   */
+  played(): PlayedGame;
   dispose(): void;
 }
 
@@ -616,6 +623,9 @@ export function createGame(
   let clock: Clock = START_CLOCK;
   /** Set on the step the player comes back, so the camera cuts to the spawn instead of gliding. */
   let respawned = false;
+  /** What the game has come to (`Game.played`): its steps are its game time. */
+  let tally = NO_TALLY;
+  let stepsRun = 0;
   /** Seconds her launcher waited from its last rocket, and her weapons as last reported. */
   let cooldown = 0;
   let weaponShown: WeaponHud = INITIAL_WEAPON_HUD;
@@ -753,7 +763,9 @@ export function createGame(
       state = stepped.state;
       worstRays = costlier(worstRays, stepRays);
       play(stepped.events);
+      tally = tallyAfter(tally, stepped.events);
       steps += 1;
+      stepsRun += 1;
     }
     reportWeapon();
 
@@ -828,6 +840,10 @@ export function createGame(
 
     play() {
       mouse.lock();
+    },
+
+    played() {
+      return { ...tally, gameSeconds: stepsRun * STEP };
     },
 
     dispose() {

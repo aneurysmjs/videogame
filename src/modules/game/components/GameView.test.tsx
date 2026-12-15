@@ -4,6 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { GameView } from '@/modules/game/components/GameView';
 import type { GameEvents } from '@/modules/game/engine/createGame';
+import type { BeginRunParams, GameRun, GameRuns } from '@/modules/game/hooks/useGameRuns';
+import { DEFAULT_TUNING } from '@/modules/game/infra/content';
+import type { PersonalBest } from '@/modules/game/infra/runs.types';
+import type { PlayedGame, RunEnding } from '@/modules/game/lib/run';
+import type { Tuning } from '@/modules/game/lib/tuning';
 import { VITALS } from '@/modules/game/lib/vitals';
 
 /** The game stands in (jsdom has no WebGL): the test reports to the page as the game would. */
@@ -11,11 +16,22 @@ const game = vi.hoisted(() => ({
   events: null as GameEvents | null,
   play: vi.fn<() => void>(),
   setPaused: vi.fn<(paused: boolean) => void>(),
+  /** How many games were made: a Restart makes another. */
+  made: 0,
+  /** What the game says it has come to (`Game.played`). */
+  played: { enemiesDown: 0, deaths: 0, gameSeconds: 0 } as PlayedGame,
 }));
 vi.mock('@/modules/game/engine/createGame', () => ({
   createGame: (_container: HTMLElement, options: { events: GameEvents }) => {
     game.events = options.events;
-    return { setTuning() {}, setPaused: game.setPaused, play: game.play, dispose() {} };
+    game.made += 1;
+    return {
+      setTuning() {},
+      setPaused: game.setPaused,
+      play: game.play,
+      played: () => game.played,
+      dispose() {},
+    };
   },
 }));
 
@@ -42,6 +58,8 @@ vi.mock('@/modules/game/components/TuningPanel', async (load) => {
 
 beforeEach(() => {
   game.events = null;
+  game.made = 0;
+  game.played = { enemiesDown: 0, deaths: 0, gameSeconds: 0 };
   game.play.mockClear();
   game.setPaused.mockClear();
   previews.created.mockClear();
@@ -66,6 +84,132 @@ async function openEditor() {
     panelsDrawn: panels.drawn.mock.calls.length,
   };
 }
+
+/** Where the view keeps its games' runs, standing in for `useGameRuns`: what each game began and ended. */
+interface TestRuns {
+  runs: GameRuns;
+  begun: BeginRunParams[];
+  ended: RunEnding[];
+}
+
+function testRuns(exited?: GameRuns['exited']): TestRuns {
+  const begun: BeginRunParams[] = [];
+  const ended: RunEnding[] = [];
+  const begin = (params: BeginRunParams): GameRun => {
+    begun.push(params);
+    return { end: (ending) => ended.push(ending) };
+  };
+
+  return { runs: { begin, exited }, begun, ended };
+}
+
+/** A running game, its mouse first taken: its run begun. */
+async function playing(runs: GameRuns, savedTuning?: Tuning) {
+  const view = render(<GameView runs={runs} savedTuning={savedTuning} />);
+  await vi.waitFor(() => expect(game.events).not.toBeNull());
+  act(() => game.events?.onPointerLock?.(true));
+  return view;
+}
+
+/** Opens the pause menu (the mouse let go of) and picks `item`. */
+async function fromTheMenu(item: 'Restart' | 'Exit game') {
+  const user = userEvent.setup();
+  act(() => game.events?.onPointerLock?.(false));
+  await user.click(await screen.findByRole('button', { name: item }));
+}
+
+const BEST: PersonalBest = {
+  level: 'yard',
+  content_version: '3f9a0c1d2e4b5a69',
+  run_id: 'run-1',
+  enemies_down: 12,
+  deaths: 3,
+  game_seconds: 184.25,
+  achieved_at: '2026-12-18T12:03:10+00:00',
+};
+
+describe('GameView runs', () => {
+  it('begins the game’s run as the mouse is first taken, once, reading what the game says', async () => {
+    const test = testRuns();
+    render(<GameView runs={test.runs} />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+    expect(test.begun).toHaveLength(0);
+
+    act(() => game.events?.onPointerLock?.(true));
+    act(() => game.events?.onPointerLock?.(false));
+    act(() => game.events?.onPointerLock?.(true));
+
+    expect(test.begun).toEqual([
+      { level: 'yard', tuningChanged: false, played: expect.any(Function) },
+    ]);
+    game.played = { enemiesDown: 7, deaths: 2, gameSeconds: 61.5 };
+    expect(test.begun[0].played()).toEqual(game.played);
+  });
+
+  it('says the tuning was changed when the game plays with other settings than the content’s', async () => {
+    const test = testRuns();
+    const changed: Tuning = {
+      ...DEFAULT_TUNING,
+      drones: { ...DEFAULT_TUNING.drones, count: DEFAULT_TUNING.drones.count + 1 },
+    };
+
+    await playing(test.runs, changed);
+
+    expect(test.begun[0].tuningChanged).toBe(true);
+  });
+
+  it('ends the run as the game ends: Exit, Restart, or leaving the game', async () => {
+    const test = testRuns();
+    const view = await playing(test.runs);
+
+    await fromTheMenu('Restart');
+    expect(test.ended).toEqual(['restart']);
+    // The next game's run begins as its mouse is first taken, not before.
+    await vi.waitFor(() => expect(game.made).toBe(2));
+    expect(test.begun).toHaveLength(1);
+    act(() => game.events?.onPointerLock?.(true));
+    expect(test.begun).toHaveLength(2);
+
+    await fromTheMenu('Exit game');
+    expect(test.ended).toEqual(['restart', 'exit']);
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Play again' }));
+    await vi.waitFor(() => expect(game.made).toBe(3));
+    act(() => game.events?.onPointerLock?.(true));
+    view.unmount();
+    expect(test.ended).toEqual(['restart', 'exit', 'left']);
+  });
+
+  it('has no run to end for a game whose mouse was never taken', async () => {
+    const test = testRuns();
+    const view = render(<GameView runs={test.runs} />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+
+    view.unmount();
+
+    expect(test.begun).toHaveLength(0);
+    expect(test.ended).toHaveLength(0);
+  });
+
+  it('shows the player’s best after Exit, and says when this game is it', async () => {
+    await playing(testRuns({ best: BEST, newBest: true }).runs);
+
+    await fromTheMenu('Exit game');
+
+    expect(screen.getByText('A new best!')).toBeInTheDocument();
+    expect(screen.getByText(/Your best:/)).toHaveTextContent('Your best: 12 enemies down in 3:04');
+  });
+
+  it('shows the exit screen as before with no best to show', async () => {
+    await playing(testRuns({ best: null, newBest: false }).runs);
+
+    await fromTheMenu('Exit game');
+
+    expect(screen.getByRole('heading', { name: 'You left the game' })).toBeInTheDocument();
+    expect(screen.queryByText(/Your best:/)).not.toBeInTheDocument();
+    expect(screen.queryByText('A new best!')).not.toBeInTheDocument();
+  });
+});
 
 describe('GameView', () => {
   it('shows each hit, the healing after it and the score, without drawing the editor again', async () => {
