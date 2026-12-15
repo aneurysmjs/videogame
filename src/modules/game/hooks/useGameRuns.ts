@@ -37,15 +37,26 @@ export interface BeginRunParams {
   played: () => PlayedGame;
 }
 
+/** What a game ended by Exit came to, as the API answered it. */
+export interface ExitedRun {
+  /**
+   * That game's run, as `begin` gave it. The exit screen shows the answer only if it is its own
+   * game's run: a game that kept none (never begun, or begun with no one to keep it) shows none.
+   */
+  run: GameRun;
+  /** The player's best of the level after it. */
+  finished: FinishedRun;
+}
+
 /** What `GameView` keeps its games' runs through: `Home` holds it (`useGameRuns`). */
 export interface GameRuns {
   /** A game begins (the mouse first taken): its run starts, if the player has an account to keep it. */
   begin: (params: BeginRunParams) => GameRun;
   /**
-   * What the last game ended by Exit came to (the player's best after it), once the API has
-   * answered; undefined before, and with no API.
+   * What the last run ended by Exit came to, once the API has answered; undefined before, with no
+   * API, and when the run was never started.
    */
-  exited: FinishedRun | undefined;
+  exited: ExitedRun | undefined;
 }
 
 const NO_RUN: GameRun = { end: () => {} };
@@ -82,6 +93,8 @@ interface StartParams {
 
 interface FinishParams {
   run: OpenRun;
+  /** The run as its game holds it: what `exited` names. */
+  handle: GameRun;
   result: RunResult;
   /** The player's token held from before, read when the result's turn comes. */
   heldToken: () => string | null;
@@ -180,7 +193,7 @@ export function useGameRuns(owner: string | null): GameRuns {
       open.current = run;
       start({ run, level, tuningChanged });
 
-      return {
+      const handle: GameRun = {
         end: (ending) => {
           if (run.ended) {
             return;
@@ -191,17 +204,27 @@ export function useGameRuns(owner: string | null): GameRuns {
           }
           sendResult({
             run,
+            handle,
             result: runResult(run.played(), ending),
             heldToken: () => (held.current?.uid === run.uid ? held.current.token : null),
           });
         },
       };
+
+      return handle;
     },
     [owner, start, sendResult],
   );
 
-  const exited =
-    finish.variables?.result.ending === 'exit' ? (finish.data ?? undefined) : undefined;
+  const ended = finish.variables;
+  const answer = finish.data;
+  const exited = useMemo(
+    () =>
+      ended?.result.ending === 'exit' && answer
+        ? { run: ended.handle, finished: answer }
+        : undefined,
+    [ended, answer],
+  );
 
   return useMemo(() => ({ begin, exited }), [begin, exited]);
 }

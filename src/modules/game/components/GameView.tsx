@@ -128,6 +128,11 @@ export const GameView: FC<GameViewProps> = ({
   /** How the game is ending: set by Exit and Restart, and `left` otherwise (the view went). */
   const endingRef = useRef<RunEnding>('left');
   /**
+   * The run of the game ended by Exit: null if it had none (the mouse never taken). The exit screen
+   * shows the best the API answered for this run alone, never one a game before it came to.
+   */
+  const [exitedRun, setExitedRun] = useState<GameRun | null>(null);
+  /**
    * What the game reports as it plays (health, score, what frames cost) is kept out of this
    * component's state: only what shows it reads it (`PlayerHud`, `StatsReadout`). Health is
    * reported on every point, a dozen times a second while it comes back, and each report drawing
@@ -282,6 +287,8 @@ export const GameView: FC<GameViewProps> = ({
   const closeEditor = useCallback(() => setEditorOpen(false), []);
 
   const playing = status === 'running' && !exited;
+  const finished =
+    exitedRun !== null && runs.exited?.run === exitedRun ? runs.exited.finished : undefined;
 
   /** A fresh game: health, score and the level start over; the editor's tuning stays. */
   const startOver = () => {
@@ -383,17 +390,17 @@ export const GameView: FC<GameViewProps> = ({
                   components={{ score: <FinalScore enemiesDown={enemiesDown} /> }}
                 />
               </p>
-              {runs.exited?.best && (
+              {finished?.best && (
                 <p className="text-sm text-muted-foreground">
-                  {runs.exited.newBest && (
+                  {finished.newBest && (
                     <span className="font-semibold text-foreground">
                       {t('game.exit.new_best')}{' '}
                     </span>
                   )}
                   <Trans
                     i18nKey="game.exit.best"
-                    count={runs.exited.best.enemies_down}
-                    values={{ time: clockTime(runs.exited.best.game_seconds) }}
+                    count={finished.best.enemies_down}
+                    values={{ time: clockTime(finished.best.game_seconds) }}
                     components={{ score: <span className="font-semibold text-foreground" /> }}
                   />
                 </p>
@@ -411,6 +418,7 @@ export const GameView: FC<GameViewProps> = ({
           onRestart={startOver}
           onExit={() => {
             endingRef.current = 'exit';
+            setExitedRun(runRef.current);
             setMenuOpen(false);
             setExited(true);
           }}

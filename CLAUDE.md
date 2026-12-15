@@ -376,7 +376,9 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
     as the rules read it on the level played: every definition and that level, leaving out names,
     notes and decor. A change the rules read starts new bests; a typo fixed in a name does not.
   - **The exit screen** shows the player's best of the level after the game (`runs.exited`), and
-    says when this game is it. With no answer, or no API, it is as before.
+    says when this game is it. The answer names its run, and `GameView` shows it only for the run
+    of the game just exited, so a game that kept none never shows an earlier game's. With no
+    answer, or no API, it is as before.
 - **Not deployed yet.** No build sets `VITE_API_URL`. The API needs an `https` address first,
   because the site is `https`, and a browser blocks its calls to an `http` one.
 

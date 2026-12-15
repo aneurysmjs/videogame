@@ -145,7 +145,7 @@ describe('useGameRuns', () => {
     });
   });
 
-  it('gives the best a game ended by Exit came to, and nothing for one that started over', async () => {
+  it('gives the best a game ended by Exit came to, naming its run, and nothing for one that started over', async () => {
     const best = { best: null, newBest: true } satisfies FinishedRun;
     api.finishRun.mockResolvedValue(best);
     const { result } = renderRuns('u1');
@@ -159,7 +159,16 @@ describe('useGameRuns', () => {
     const second = result.current.begin(aGame().params);
     act(() => second.end('exit'));
     await settled();
-    expect(result.current.exited).toEqual(best);
+    expect(result.current.exited?.run).toBe(second);
+    expect(result.current.exited?.finished).toEqual(best);
+
+    // The next game's result is on its way: the answer at hand is no longer the last one.
+    const third = result.current.begin(aGame().params);
+    api.finishRun.mockReturnValueOnce(new Promise(() => {}));
+    act(() => third.end('exit'));
+    await settled();
+    expect(api.finishRun).toHaveBeenCalledTimes(3);
+    expect(result.current.exited).toBeUndefined();
   });
 
   it('sends a game’s result before the next game’s start', async () => {

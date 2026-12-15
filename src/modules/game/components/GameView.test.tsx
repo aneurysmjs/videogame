@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, type RenderResult, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -7,6 +7,7 @@ import type { GameEvents } from '@/modules/game/engine/createGame';
 import type { BeginRunParams, GameRun, GameRuns } from '@/modules/game/hooks/useGameRuns';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
 import type { PersonalBest } from '@/modules/game/infra/runs.types';
+import type { FinishedRun } from '@/modules/game/infra/runsRepository';
 import type { PlayedGame, RunEnding } from '@/modules/game/lib/run';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { VITALS } from '@/modules/game/lib/vitals';
@@ -85,22 +86,34 @@ async function openEditor() {
   };
 }
 
-/** Where the view keeps its games' runs, standing in for `useGameRuns`: what each game began and ended. */
+/**
+ * Where the view keeps its games' runs, standing in for `useGameRuns`: what each game began and
+ * ended, and the runs `begin` gave.
+ */
 interface TestRuns {
   runs: GameRuns;
   begun: BeginRunParams[];
   ended: RunEnding[];
+  made: GameRun[];
 }
 
-function testRuns(exited?: GameRuns['exited']): TestRuns {
+function testRuns(): TestRuns {
   const begun: BeginRunParams[] = [];
   const ended: RunEnding[] = [];
+  const made: GameRun[] = [];
   const begin = (params: BeginRunParams): GameRun => {
     begun.push(params);
-    return { end: (ending) => ended.push(ending) };
+    const run: GameRun = { end: (ending) => ended.push(ending) };
+    made.push(run);
+    return run;
   };
 
-  return { runs: { begin, exited }, begun, ended };
+  return { runs: { begin, exited: undefined }, begun, ended, made };
+}
+
+/** The API answers the result of the first game's run, ended by Exit: the view is handed it. */
+function answered(view: RenderResult, test: TestRuns, finished: FinishedRun) {
+  view.rerender(<GameView runs={{ ...test.runs, exited: { run: test.made[0], finished } }} />);
 }
 
 /** A running game, its mouse first taken: its run begun. */
@@ -192,18 +205,51 @@ describe('GameView runs', () => {
   });
 
   it('shows the player’s best after Exit, and says when this game is it', async () => {
-    await playing(testRuns({ best: BEST, newBest: true }).runs);
+    const test = testRuns();
+    const view = await playing(test.runs);
 
     await fromTheMenu('Exit game');
+    expect(screen.queryByText(/Your best:/)).not.toBeInTheDocument();
+    answered(view, test, { best: BEST, newBest: true });
 
     expect(screen.getByText('A new best!')).toBeInTheDocument();
     expect(screen.getByText(/Your best:/)).toHaveTextContent('Your best: 12 enemies down in 3:04');
   });
 
+  it('never shows the best a game before it came to', async () => {
+    const test = testRuns();
+    const view = await playing(test.runs);
+    await fromTheMenu('Exit game');
+    answered(view, test, { best: BEST, newBest: true });
+    const playAgain = async (made: number) => {
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Play again' }));
+      await vi.waitFor(() => expect(game.made).toBe(made));
+    };
+
+    // A game whose run has no answer yet (or that kept none, its player signed out): the answer
+    // at hand is the last game's.
+    await playAgain(2);
+    act(() => game.events?.onPointerLock?.(true));
+    await fromTheMenu('Exit game');
+    expect(test.ended).toEqual(['exit', 'exit']);
+    expect(screen.getByRole('heading', { name: 'You left the game' })).toBeInTheDocument();
+    expect(screen.queryByText(/Your best:/)).not.toBeInTheDocument();
+    expect(screen.queryByText('A new best!')).not.toBeInTheDocument();
+
+    // A game left by the menu before its mouse was ever taken has no run at all.
+    await playAgain(3);
+    await fromTheMenu('Exit game');
+    expect(test.begun).toHaveLength(2);
+    expect(screen.getByRole('heading', { name: 'You left the game' })).toBeInTheDocument();
+    expect(screen.queryByText(/Your best:/)).not.toBeInTheDocument();
+  });
+
   it('shows the exit screen as before with no best to show', async () => {
-    await playing(testRuns({ best: null, newBest: false }).runs);
+    const test = testRuns();
+    const view = await playing(test.runs);
 
     await fromTheMenu('Exit game');
+    answered(view, test, { best: null, newBest: false });
 
     expect(screen.getByRole('heading', { name: 'You left the game' })).toBeInTheDocument();
     expect(screen.queryByText(/Your best:/)).not.toBeInTheDocument();
