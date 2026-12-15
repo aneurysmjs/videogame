@@ -109,6 +109,7 @@ const accountOf = (user: AuthUser, role: AccountRole): Account => ({
   email: user.email ?? '',
   created_at: '2026-12-13T10:00:00Z',
   updated_at: '2026-12-13T10:00:00Z',
+  handle: null,
   role,
 });
 

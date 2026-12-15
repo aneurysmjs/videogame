@@ -38,7 +38,7 @@ vi.mock('@/lib/firebase', () => ({
   getFirebaseAuth: () => ({ currentUser: firebase.currentUser }),
 }));
 
-const NO_BEST: FinishedRun = { best: null, newBest: false };
+const NO_BEST: FinishedRun = { best: null, newBest: false, place: null };
 
 /** A promise the test settles: `settle` with its value, or `fail`. */
 interface Deferred<T> {
@@ -117,7 +117,7 @@ describe('useGameRuns', () => {
   });
 
   it('starts a run as a game begins, and sends its result once as it ends', async () => {
-    api.finishRun.mockResolvedValue({ best: null, newBest: false });
+    api.finishRun.mockResolvedValue({ best: null, newBest: false, place: null });
     const { result } = renderRuns('u1');
 
     const game = aGame();
@@ -146,7 +146,7 @@ describe('useGameRuns', () => {
   });
 
   it('gives the best a game ended by Exit came to, naming its run, and nothing for one that started over', async () => {
-    const best = { best: null, newBest: true } satisfies FinishedRun;
+    const best = { best: null, newBest: true, place: null } satisfies FinishedRun;
     api.finishRun.mockResolvedValue(best);
     const { result } = renderRuns('u1');
 

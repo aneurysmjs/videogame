@@ -68,6 +68,7 @@ beforeEach(() => {
     email: `${uid}@example.com`,
     created_at: '2026-12-13T10:00:00Z',
     updated_at: '2026-12-13T10:00:00Z',
+    handle: null,
     role: 'player',
   }));
   api.updatePreferences.mockImplementation(async ({ change }) => ({

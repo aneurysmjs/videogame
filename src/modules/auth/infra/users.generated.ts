@@ -33,6 +33,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/users/accounts/me/handle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * `PUT /accounts/me/handle` — the signed-in player picks the name they are shown by on the
+         *     leaderboards, or changes it. Kept as typed, and theirs alone: nobody else may then take it, in
+         *     any case. Their own handle again, or in another case, is a change like any other.
+         */
+        put: operations["setMyHandle"];
+        post?: never;
+        /**
+         * `DELETE /accounts/me/handle` — the signed-in player goes back to being anonymous on the
+         *     leaderboards. Their handle is free for anyone after. Answers the account, so a client has its
+         *     state in one place; without a handle it changes nothing.
+         */
+        delete: operations["clearMyHandle"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -44,6 +70,7 @@ export interface components {
          *       "display_name": "Ana Gómez",
          *       "email": "ana.gomez@example.com",
          *       "firebase_uid": "kq3Zp1bXc7RmT2yVw9sHnD4eLf62",
+         *       "handle": "Ana_G",
          *       "id": "6f1c1a2e-6d1f-4a4e-9a4a-2f0c5b7d8e91",
          *       "last_login_at": "2026-10-27T11:58:00+00:00",
          *       "photo_url": "https://lh3.googleusercontent.com/a/ACg8ocJ",
@@ -64,6 +91,11 @@ export interface components {
             /** @description Firebase Authentication's id for the person: the `sub` of their ID tokens. */
             firebase_uid: string;
             /**
+             * @description The name the player is shown by on the leaderboards, as they typed it; `null` until they pick
+             *     one (anonymous there). Theirs alone: a sign-in never changes it. Always sent.
+             */
+            handle: string | null;
+            /**
              * Format: uuid
              * @description The app's id for the account: what everything else in the API keys on.
              */
@@ -79,7 +111,8 @@ export interface components {
             role: components["schemas"]["AccountRole"];
             /**
              * Format: date-time
-             * @description RFC 3339; moves only when a sign-in brings a changed email, name or photo.
+             * @description RFC 3339; moves only when a sign-in brings a changed email, name or photo (not when the
+             *     handle changes).
              */
             updated_at: string;
         };
@@ -100,6 +133,22 @@ export interface components {
         ErrorResponse: {
             /** @description Human-readable description of what went wrong. */
             error: string;
+        };
+        /**
+         * @description The handle the player picks, to be shown by on the leaderboards: 3 to 20 letters (`a` to `z`, in
+         *     either case), digits, `_` and `-`, starting with a letter or a digit. Kept as typed; compared
+         *     without case, so nobody else may hold it in any case. A few names are reserved (`admin`,
+         *     `anonymous`, `you`, …).
+         *
+         *     A handle the domain refuses is the API's `400`, naming the field; one another player holds is a
+         *     `409`. A body with the field missing, of the wrong type, or with a field there is none of, is
+         *     refused by the JSON reader, as a `422`.
+         * @example {
+         *       "handle": "Ana_G"
+         *     }
+         */
+        SetHandleRequest: {
+            handle: string;
         };
     };
     responses: never;
@@ -257,6 +306,158 @@ export interface operations {
                 };
             };
             /** @description The person has no account: never made, or already deleted */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The account store failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description This server cannot check sign-ins: no Firebase project is configured, or Google's keys cannot be fetched */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setMyHandle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetHandleRequest"];
+            };
+        };
+        responses: {
+            /** @description The account, with the handle as asked for */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountResponse"];
+                };
+            };
+            /** @description The handle is not 3 to 20 letters, digits, `_` and `-` starting with a letter or a digit, or it is reserved; the message names the field. (A body that is not JSON at all is a 400 too, in plain text.) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No ID token, or one that is malformed, forged, expired or for another project */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The person has no account yet: `PUT /accounts/me` makes it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Another player holds this handle, in some case. The account is left as it was */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The body is not sent as `application/json` */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description The body has no `handle`, one that is not a string, or a field there is none of */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description The account store failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description This server cannot check sign-ins: no Firebase project is configured, or Google's keys cannot be fetched */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    clearMyHandle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account, with no handle */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountResponse"];
+                };
+            };
+            /** @description No ID token, or one that is malformed, forged, expired or for another project */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The person has no account yet: `PUT /accounts/me` makes it */
             404: {
                 headers: {
                     [name: string]: unknown;

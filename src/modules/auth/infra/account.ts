@@ -24,6 +24,60 @@ export async function syncAccount({ uid, signal }: SyncAccountParams): Promise<A
   return account;
 }
 
+export interface SetHandleParams {
+  /** The player who picks it, who must still be the one signed in. */
+  uid: string;
+  /** The name, as `parseHandle` gives it. */
+  handle: string;
+}
+
+/**
+ * Picks or changes the name the player `uid` is shown by on the leaderboard
+ * (`PUT /v1/users/accounts/me/handle`), and gives their account as the API keeps it now. Sent with
+ * their token alone (`idTokenOf`), so a name is never given to someone who signed in on the way. The
+ * API answers 409 for a name another player holds, in any case, and 400 for one it refuses.
+ */
+export async function setHandle({ uid, handle }: SetHandleParams): Promise<Account> {
+  const token = await handleTokenOf(uid);
+
+  return unwrap(
+    await usersApi.PUT('/v1/users/accounts/me/handle', {
+      headers: { Authorization: `Bearer ${token}` },
+      body: { handle },
+    }),
+  );
+}
+
+export interface ClearHandleParams {
+  /** The player who lets go of their name, who must still be the one signed in. */
+  uid: string;
+}
+
+/**
+ * Lets go of the player's name (`DELETE /v1/users/accounts/me/handle`): they show as anonymous, and
+ * anyone may take it. Gives their account as the API keeps it now.
+ */
+export async function clearHandle({ uid }: ClearHandleParams): Promise<Account> {
+  const token = await handleTokenOf(uid);
+
+  return unwrap(
+    await usersApi.DELETE('/v1/users/accounts/me/handle', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  );
+}
+
+/** `uid`'s token, or a failure that says nothing was sent: someone else is signed in now. */
+async function handleTokenOf(uid: string): Promise<string> {
+  const token = await idTokenOf(uid);
+
+  if (token === null) {
+    throw new Error('The player who asked is not the one signed in now: their name was not sent.');
+  }
+
+  return token;
+}
+
 export interface DeleteAccountParams {
   /** The player whose account it is: who asked, and who must still be the one signed in. */
   uid: string;

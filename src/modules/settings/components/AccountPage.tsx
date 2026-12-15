@@ -1,16 +1,19 @@
 import { type FC, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
+import { API_CONFIG } from '@/lib/apiConfig';
 import { useAuth } from '@/modules/auth/components/AuthProvider';
 import { DeleteAccountDialog } from '@/modules/auth/components/DeleteAccountDialog';
+import { HandleSetting } from './HandleSetting';
 import { SettingsGroup } from './SettingsGroup';
 import { SettingsRow } from './SettingsRow';
 import { SettingsSection } from './SettingsSection';
 
 /**
  * `/settings/account`: the Google account the player signs in with, read-only (Google keeps it),
- * and the ways out: Sign out, and Delete account (`DeleteAccountDialog`). Sign-in is Google only,
- * so there is no email or password to change here.
+ * the name they are shown by on the leaderboard (`HandleSetting`, where there is an API to keep
+ * it), and the ways out: Sign out, and Delete account (`DeleteAccountDialog`). Sign-in is Google
+ * only, so there is no email or password to change here.
  */
 export const AccountPage: FC = () => {
   const { t } = useTranslation();
@@ -32,6 +35,11 @@ export const AccountPage: FC = () => {
         <SettingsRow label={t('settings.account.name')} action={user.name} />
         <SettingsRow label={t('settings.account.email')} action={user.email ?? t('common.none')} />
       </SettingsGroup>
+      {API_CONFIG.ok && (
+        <SettingsGroup title={t('settings.account.board')}>
+          <HandleSetting />
+        </SettingsGroup>
+      )}
       <SettingsGroup title={t('settings.account.actions')}>
         <SettingsRow
           label={t('menu.sign_out')}
