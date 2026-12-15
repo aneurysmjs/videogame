@@ -260,14 +260,14 @@ describe('createSoundPlayer', () => {
     const { context, started } = browser();
     context.state = 'running';
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { 'player-shot.wav': _gone, ...library } = LIBRARY;
+    const { 'player-shot.mp3': _gone, ...library } = LIBRARY;
     player = soundPlayer(target, { library });
     await vi.waitFor(() => expect(context.decodeAudioData).toHaveBeenCalledTimes(RECORDINGS - 1));
 
     player.play(SHOT);
 
     expect(started).toHaveLength(0);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('player-shot.wav'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('player-shot.mp3'));
   });
 
   it('plays a cue at its volume and on its side', async () => {

@@ -184,7 +184,7 @@ describe('contentProblems', () => {
   it('names every sound that is not in the library, and lets an empty one be', () => {
     const problems = contentProblems(TEST_CONTENT, LIBRARY.slice(1));
 
-    expect(problems).toEqual([expect.stringContaining('"player-shot.wav"')]);
+    expect(problems).toEqual([expect.stringContaining('"player-shot.mp3"')]);
     expect(
       contentProblems(
         TEST_CONTENT,
