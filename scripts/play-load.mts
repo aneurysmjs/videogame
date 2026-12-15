@@ -16,7 +16,7 @@
 // again. The last step that passed is the ceiling. It stops at the first that fails, unless --all.
 //
 // Everything it makes is named videogame-play-load-<id> (two containers and a sampler, a network,
-// an image tag) and removed at the end, Ctrl-C included. It pulls node:26-slim, node:26-alpine and
+// an image tag) and removed at the end, Ctrl-C and SIGTERM included. It pulls node:26-slim, node:26-alpine and
 // alpine if Docker lacks them, and leaves those. --out <dir> keeps the raw lines (server, clients,
 // samples) there.
 
@@ -262,10 +262,15 @@ const stopAll = (): void => {
   }
   tearDown(names);
 };
-process.on('SIGINT', () => {
-  stopAll();
-  process.exit(130);
-});
+for (const [signal, code] of [
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+] as const) {
+  process.on(signal, () => {
+    stopAll();
+    process.exit(code);
+  });
+}
 
 try {
   process.stderr.write(`Building ${names.image} from dist/play.\n`);
