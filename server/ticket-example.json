@@ -1,0 +1,34 @@
+{
+  "what": "A fixed example of the tickets POST /v1/play/tickets makes, held by both repositories. The API's test (crates/play/src/infrastructure/signer.rs) makes these exact tokens from this secret and this time; the game server's test accepts them. A ticket is a JWT signed with HMAC-SHA256 (HS256): the key is the secret's UTF-8 bytes, and the claims are in this order. `now` is when both were made, in seconds since 1970 (2026-12-15T12:00:00Z); each is good until `exp`, 60 seconds later, on the server `server_id` alone, into its own `room` (null: it makes one). The secret is for tests alone: never deploy it.",
+  "secret": "example-ticket-secret-for-tests-only-never-deploy-it",
+  "now": 1797336000,
+  "server_id": "nyc1",
+  "tickets": [
+    {
+      "what": "Ana, shown as Ana_G, joining the room K7QF3M",
+      "claims": {
+        "sub": "0f8fad5b-d9cb-469f-a165-70867728950e",
+        "handle": "Ana_G",
+        "aud": "nyc1",
+        "room": "K7QF3M",
+        "iat": 1797336000,
+        "exp": 1797336060,
+        "jti": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      },
+      "token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIwZjhmYWQ1Yi1kOWNiLTQ2OWYtYTE2NS03MDg2NzcyODk1MGUiLCJoYW5kbGUiOiJBbmFfRyIsImF1ZCI6Im55YzEiLCJyb29tIjoiSzdRRjNNIiwiaWF0IjoxNzk3MzM2MDAwLCJleHAiOjE3OTczMzYwNjAsImp0aSI6IjdjOWU2Njc5LTc0MjUtNDBkZS05NDRiLWUwN2ZjMWY5MGFlNyJ9.Zj2SWV4bH9kAKF6WJD7zy-6bLiWFuD30vpzbKvpl780"
+    },
+    {
+      "what": "a player who picked no handle, making a room",
+      "claims": {
+        "sub": "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
+        "handle": null,
+        "aud": "nyc1",
+        "room": null,
+        "iat": 1797336000,
+        "exp": 1797336060,
+        "jti": "6ec0bd7f-11c0-43da-975e-2a8ad9ebae0b"
+      },
+      "token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxYjlkNmJjZC1iYmZkLTRiMmQtOWI1ZC1hYjhkZmJiZDRiZWQiLCJoYW5kbGUiOm51bGwsImF1ZCI6Im55YzEiLCJyb29tIjpudWxsLCJpYXQiOjE3OTczMzYwMDAsImV4cCI6MTc5NzMzNjA2MCwianRpIjoiNmVjMGJkN2YtMTFjMC00M2RhLTk3NWUtMmE4YWQ5ZWJhZTBiIn0.1nWRVDdLgGwzITw3KIHAGW7JplmZLkPmtRfvrJSC8r4"
+    }
+  ]
+}
