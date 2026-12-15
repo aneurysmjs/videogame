@@ -3,11 +3,14 @@ import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiError } from '@/lib/apiClient';
 import { AuthProvider } from '@/modules/auth/components/AuthProvider';
+import { authKeys } from '@/modules/auth/hooks/authKeys';
 import type { SyncAccountParams } from '@/modules/auth/infra/account';
 import type { Account, AccountRole } from '@/modules/auth/infra/users.types';
 import type { AuthUser } from '@/modules/auth/lib/user';
 import type { GameView } from '@/modules/game/components/GameView';
-import { DEFAULT_TUNING } from '@/modules/game/infra/content';
+import type { GameRuns } from '@/modules/game/hooks/useGameRuns';
+import { DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/content';
+import type { StartedRun, StartRunParams } from '@/modules/game/infra/runsRepository';
 import {
   loadDraftMark,
   loadTuning,
@@ -46,6 +49,7 @@ const api = vi.hoisted(() => ({
   syncAccount: vi.fn<(params: SyncAccountParams) => Promise<Account>>(),
   getTuningDraft: vi.fn<(params: GetTuningDraftParams) => Promise<AccountDraft>>(),
   sendTuningDraft: vi.fn<(params: SendTuningDraftParams) => Promise<AccountDraft>>(),
+  startRun: vi.fn<(params: StartRunParams) => Promise<StartedRun>>(),
 }));
 
 vi.mock('@/lib/apiConfig', () => ({ API_CONFIG: api.config }));
@@ -55,17 +59,22 @@ vi.mock('@/modules/game/infra/tuningDraftRepository', async (importOriginal) => 
   getTuningDraft: api.getTuningDraft,
   sendTuningDraft: api.sendTuningDraft,
 }));
+vi.mock('@/modules/game/infra/runsRepository', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/modules/game/infra/runsRepository')>()),
+  startRun: api.startRun,
+}));
 
 // The game itself (three.js) stays out: what matters is whether it is shown, and how, and how many
 // times a game was started (`mounts`).
-const games = vi.hoisted(() => ({ mounts: 0 }));
+const games = vi.hoisted(() => ({ mounts: 0, runs: undefined as GameRuns | undefined }));
 
 vi.mock('@/modules/game/components/GameView', async () => {
   const { useState } = await import('react');
 
   return {
-    GameView: ({ savedTuning, canEdit }: Parameters<typeof GameView>[0]) => {
+    GameView: ({ savedTuning, canEdit, runs }: Parameters<typeof GameView>[0]) => {
       const [game] = useState(() => ++games.mounts);
+      games.runs = runs;
 
       return (
         <div role="application" aria-label="Game">
@@ -108,10 +117,12 @@ let queryClient: QueryClient;
 beforeEach(() => {
   firebase.report = undefined;
   games.mounts = 0;
+  games.runs = undefined;
   Object.assign(api.config, { ok: false, baseUrl: undefined, reason: 'unset' });
   api.syncAccount.mockReset();
   api.getTuningDraft.mockReset().mockResolvedValue({ tuning: null, updatedAt: null });
   api.sendTuningDraft.mockReset().mockResolvedValue(onTheAccount(9));
+  api.startRun.mockReset().mockResolvedValue({ id: 'run-1' });
   queryClient = new QueryClient();
   vi.stubEnv('VITE_ADMIN_EMAIL', 'boss@gmail.com');
   saveTuning(saved);
@@ -185,6 +196,42 @@ describe('Home', () => {
   });
 
   describe('with an API', () => {
+    /** A game begins in the view Home shows (the mouse first taken). */
+    const beginAGame = () =>
+      games.runs?.begin({
+        level: GAME_LEVEL,
+        tuningChanged: false,
+        played: () => ({ enemiesDown: 0, deaths: 0, gameSeconds: 0 }),
+      });
+
+    it('keeps a player’s game as a run once their account is synced', async () => {
+      withApi(async () => accountOf(player('ada@example.com'), 'player'));
+      await renderHome(player('ada@example.com'));
+      await vi.waitFor(() =>
+        expect(queryClient.getQueryData(authKeys.account('ada@example.com'))).toBeDefined(),
+      );
+      await screen.findByRole('application', { name: 'Game' });
+
+      beginAGame();
+
+      await vi.waitFor(() =>
+        expect(api.startRun).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ uid: 'ada@example.com', level: GAME_LEVEL }),
+        ),
+      );
+    });
+
+    it('keeps no run of a game begun before the account is synced', async () => {
+      withApi(() => new Promise<Account>(() => {}));
+      await renderHome(player('ada@example.com'));
+      await screen.findByRole('application', { name: 'Game' });
+
+      beginAGame();
+      await act(() => new Promise((done) => setTimeout(done, 0)));
+
+      expect(api.startRun).not.toHaveBeenCalled();
+    });
+
     it('takes the account’s role, not the env’s list', async () => {
       withApi(async () => accountOf(player('ada@gmail.com'), 'admin'));
       await renderHome(player('ada@gmail.com'));

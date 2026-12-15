@@ -5,4 +5,8 @@ export const gameKeys = {
   tuningDraft: (uid: string) => [...gameKeys.all, 'tuning-draft', uid] as const,
   /** Every send of an admin's tuning draft to their account. */
   saveTuningDraft: () => [...gameKeys.all, 'save-tuning-draft'] as const,
+  /** Every start of a player's run. */
+  startRun: () => [...gameKeys.all, 'start-run'] as const,
+  /** Every result of a player's run sent. */
+  finishRun: () => [...gameKeys.all, 'finish-run'] as const,
 };
