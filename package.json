@@ -20,6 +20,7 @@
     "server:build": "vite build -c server/vite.config.mts && vite build -c server/vite.config.mts --mode client",
     "server:start": "node --env-file-if-exists=server/.env --max-old-space-size=64 dist/play/server.mjs",
     "server:client": "node --env-file-if-exists=server/.env dist/play/client.mjs try",
+    "server:load": "node scripts/play-load.mts",
     "check": "pnpm api:types:check && pnpm typecheck && pnpm lint && pnpm fmt:check && pnpm test:unit run",
     "api:types": "node scripts/generate-api-types.mts",
     "api:types:check": "node scripts/generate-api-types.mts --check",

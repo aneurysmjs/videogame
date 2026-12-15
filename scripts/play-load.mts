@@ -1,0 +1,469 @@
+// The game server's load test, as the multiplayer plan's Testing section sets it. The server's image
+// runs in a container the droplet's size: pinned to one core (--cpuset-cpus, never a quota), its
+// memory capped with no swap, and Node's own program counted: the pages of Node's binary and its
+// libraries are dropped first, so the server is the one to read them. The scripted clients run in a
+// container of their own on other cores, from another image (node:26-alpine), so they never read
+// those files first; rooms of two filled step by step. A third container (alpine, no Node) reads the
+// server's cgroup from outside it. Run it with Docker running:
+//
+//   pnpm server:build && pnpm server:load [--steps 50,100,150] [--hold 60] [--all] [--out <dir>]
+//
+// The long run is one step of one room, held for 30 minutes: pnpm server:load --steps 1 --hold 1800
+//
+// Each step prints a JSON line: the clients' counts and the server's (ticks late, states, bytes),
+// with the cgroup's CPU, memory and file pages read again over the hold. A step passes when at most
+// 0.1% of its ticks ran late, no socket closed, no room was refused, and no file page was read
+// again. The last step that passed is the ceiling. It stops at the first that fails, unless --all.
+//
+// Everything it makes is named videogame-play-load-<id> (two containers and a sampler, a network,
+// an image tag) and removed at the end, Ctrl-C included. It pulls node:26-slim, node:26-alpine and
+// alpine if Docker lacks them, and leaves those. --out <dir> keeps the raw lines (server, clients,
+// samples) there.
+
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+/** The bundles `pnpm server:build` writes. */
+const BUNDLES = fileURLToPath(new URL('../dist/play/', import.meta.url));
+
+/** The image's recipe, built from the bundles' folder alone. */
+const DOCKERFILE = fileURLToPath(new URL('../server/Dockerfile', import.meta.url));
+
+/** The droplet's memory for the server: 128 MB, and no swap. */
+const MEMORY = '128m';
+
+/** What the server is called by inside the network, and its port there. */
+const ALIAS = 'play';
+const PORT = 4002;
+
+/** The server's settings for the run. Its secret is made fresh each run and kept in memory. */
+const SERVER_ID = 'load1';
+const CHARACTER = 'L';
+
+/** High enough that the room limit never stops a step: the step finds where the server does. */
+const MAX_ROOMS = '100000';
+
+/** Where Docker Desktop's VM keeps a container's cgroup (cgroup v2, the cgroupfs driver). */
+const CGROUP_ROOT = '/sys/fs/cgroup/docker';
+
+/** The clients' image: Node, from files the server's image does not share. */
+const CLIENT_IMAGE = 'node:26-alpine';
+
+/** The sampler's image: a shell and awk, and no Node. */
+const SAMPLER_IMAGE = 'alpine:latest';
+
+/**
+ * The sampler: once a second, the server's cgroup as one JSON line, read from outside its container
+ * so reading costs the server nothing. Busybox's clock has whole seconds only, so the lines are
+ * stamped as they arrive here, as the clients' are.
+ */
+const SAMPLER = String.raw`
+while :; do
+  awk -v current="$(cat "$1/memory.current")" \
+      -v cpu="$(awk '$1 == "usage_usec" { print $2 }' "$1/cpu.stat")" \
+      -v oom="$(awk '$1 == "oom_kill" { print $2 }' "$1/memory.events")" '
+    $1 == "anon" { anon = $2 }
+    $1 == "file" { file = $2 }
+    $1 == "file_mapped" { mapped = $2 }
+    $1 == "sock" { sock = $2 }
+    $1 == "workingset_refault_file" { refault = $2 }
+    END {
+      printf "{\"current\":%s,\"anon\":%s,\"file\":%s,\"mapped\":%s,\"sock\":%s,", current, anon, file, mapped, sock
+      printf "\"refault\":%s,\"oomKill\":%s,\"cpu\":%s}\n", refault, oom, cpu
+    }' "$1/memory.stat"
+  sleep 1
+done
+`;
+
+/**
+ * Drops the page cache of Node's binary and of each library it loads, in the server's image, so the
+ * server reads them itself and its cgroup is charged them.
+ */
+const DROP_NODE = String.raw`
+for file in /usr/local/bin/node $(ldd /usr/local/bin/node | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^\//) print $i }'); do
+  dd if="$file" iflag=nocache count=0 status=none
+done
+`;
+
+/** One reading of the server's cgroup. */
+interface Sample {
+  /** When it arrived here, ms since the epoch. */
+  t: number;
+  /** Memory charged to the container, bytes: Node's program among it, once the server read it. */
+  current: number;
+  anon: number;
+  file: number;
+  /** File pages mapped into the server's process: Node's program, mostly. */
+  mapped: number;
+  sock: number;
+  /** File pages the kernel dropped and had to read again: the sign the cap is too tight. */
+  refault: number;
+  oomKill: number;
+  /** CPU time used, µs. */
+  cpu: number;
+}
+
+/** A line the clients print (server/clientMain.ts, its load mode). */
+interface ClientLine {
+  /** When it arrived here, ms since the epoch, on the samples' clock. */
+  at: number;
+  event: string;
+  rooms?: number;
+  passed?: boolean;
+  [field: string]: unknown;
+}
+
+/** What the cgroup did over a hold. */
+interface Held {
+  cpuShare: number;
+  memoryMb: { least: number; most: number; first: number; last: number };
+  anonMb: number;
+  sockMb: number;
+  refaulted: number;
+  oomKilled: number;
+}
+
+interface Names {
+  server: string;
+  clients: string;
+  sampler: string;
+  network: string;
+  image: string;
+}
+
+function fail(message: string): never {
+  process.stderr.write(`${message}\n`);
+  process.exit(1);
+}
+
+function docker(args: string[], env?: NodeJS.ProcessEnv): string {
+  return execFileSync('docker', args, {
+    encoding: 'utf8',
+    env: env ?? process.env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+}
+
+/** Runs docker with its output read a line at a time, its errors passed through. */
+function follow(
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  onLine: (line: string) => void,
+): ChildProcess {
+  const child = spawn('docker', args, { env, stdio: ['ignore', 'pipe', 'inherit'] });
+  if (child.stdout) {
+    createInterface({ input: child.stdout }).on('line', onLine);
+  }
+
+  return child;
+}
+
+const mb = (bytes: number): number => Math.round((bytes / 2 ** 20) * 10) / 10;
+
+/** The samples taken in [from, to], ms. */
+const within = (samples: Sample[], from: number, to: number): Sample[] =>
+  samples.filter((each) => each.t >= from && each.t <= to);
+
+function heldOver(samples: Sample[]): Held | null {
+  if (samples.length < 2) {
+    return null;
+  }
+  const first = samples[0];
+  const last = samples[samples.length - 1];
+  const currents = samples.map((each) => each.current);
+
+  return {
+    cpuShare: Math.round(((last.cpu - first.cpu) / ((last.t - first.t) * 1000)) * 1000) / 1000,
+    memoryMb: {
+      least: mb(Math.min(...currents)),
+      most: mb(Math.max(...currents)),
+      first: mb(first.current),
+      last: mb(last.current),
+    },
+    anonMb: mb(Math.max(...samples.map((each) => each.anon))),
+    sockMb: mb(Math.max(...samples.map((each) => each.sock))),
+    refaulted: last.refault - first.refault,
+    oomKilled: last.oomKill - first.oomKill,
+  };
+}
+
+function line(fields: Record<string, unknown>): void {
+  process.stdout.write(`${JSON.stringify(fields)}\n`);
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+/** Removes what this run made, whatever state it got to. */
+function tearDown(names: Names): void {
+  for (const args of [
+    ['rm', '-f', names.clients, names.sampler, names.server],
+    ['network', 'rm', names.network],
+    ['image', 'rm', names.image],
+  ]) {
+    try {
+      docker(args);
+    } catch {
+      // Not made yet, or gone already.
+    }
+  }
+}
+
+const { values } = parseArgs({
+  options: {
+    steps: { type: 'string', default: '25,50,75,100,125,150,200,250,300,350' },
+    hold: { type: 'string', default: '60' },
+    settle: { type: 'string', default: '5' },
+    'server-cpu': { type: 'string', default: '1' },
+    'client-cpus': { type: 'string', default: '2-9' },
+    workers: { type: 'string', default: '6' },
+    all: { type: 'boolean', default: false },
+    out: { type: 'string' },
+  },
+});
+
+for (const file of ['server.mjs', 'client.mjs']) {
+  if (!existsSync(resolve(BUNDLES, file))) {
+    fail(`No dist/play/${file}: run pnpm server:build first.`);
+  }
+}
+const steps = values.steps.split(',').map(Number);
+if (steps.some((rooms) => !Number.isInteger(rooms) || rooms < 1)) {
+  fail('Usage: pnpm server:load [--steps 50,100,150] [--hold 60] [--all] [--out <dir>]');
+}
+const out = values.out ? resolve(values.out) : null;
+if (out) {
+  mkdirSync(out, { recursive: true });
+}
+
+const id = randomBytes(3).toString('hex');
+const base = `videogame-play-load-${id}`;
+const names: Names = {
+  server: `${base}-server`,
+  clients: `${base}-clients`,
+  sampler: `${base}-sampler`,
+  network: base,
+  image: `videogame-play:load-${id}`,
+};
+// The secret reaches the containers through Docker's environment (`-e NAME` with no value), so it
+// is on no command line.
+const env = { ...process.env, PLAY_TICKET_SECRET: randomBytes(32).toString('base64url') };
+const children: ChildProcess[] = [];
+const samples: Sample[] = [];
+const clientLines: ClientLine[] = [];
+
+const stopAll = (): void => {
+  for (const child of children) {
+    child.kill();
+  }
+  tearDown(names);
+};
+process.on('SIGINT', () => {
+  stopAll();
+  process.exit(130);
+});
+
+try {
+  process.stderr.write(`Building ${names.image} from dist/play.\n`);
+  docker(['build', '-q', '-f', DOCKERFILE, '-t', names.image, BUNDLES]);
+  docker(['network', 'create', names.network]);
+  docker(['run', '--rm', '--entrypoint', 'sh', names.image, '-c', DROP_NODE]);
+  docker(
+    [
+      'run',
+      '-d',
+      '--name',
+      names.server,
+      '--network',
+      names.network,
+      '--network-alias',
+      ALIAS,
+      '--cpuset-cpus',
+      values['server-cpu'],
+      '--memory',
+      MEMORY,
+      '--memory-swap',
+      MEMORY,
+      '-e',
+      'PLAY_TICKET_SECRET',
+      '-e',
+      `PLAY_SERVER_ID=${SERVER_ID}`,
+      '-e',
+      `PLAY_SERVER_CHARACTER=${CHARACTER}`,
+      '-e',
+      `PLAY_MAX_ROOMS=${MAX_ROOMS}`,
+      '-e',
+      'CLIENT_IP_HEADER=X-Real-IP',
+      names.image,
+    ],
+    env,
+  );
+  const serverId = docker(['inspect', '-f', '{{.Id}}', names.server]);
+  children.push(
+    follow(
+      [
+        'run',
+        '--rm',
+        '--name',
+        names.sampler,
+        '--cgroupns',
+        'host',
+        '-v',
+        '/sys/fs/cgroup:/sys/fs/cgroup:ro',
+        '--cpuset-cpus',
+        values['client-cpus'],
+        SAMPLER_IMAGE,
+        'sh',
+        '-c',
+        SAMPLER,
+        'sampler',
+        `${CGROUP_ROOT}/${serverId}`,
+      ],
+      env,
+      (text) => samples.push({ ...(JSON.parse(text) as Omit<Sample, 't'>), t: Date.now() }),
+    ),
+  );
+  // Idle, with Node's program read: the plan's 88 MB.
+  await sleep(10_000);
+  if (samples.length === 0) {
+    throw new Error(`No sample of the server's cgroup: is it at ${CGROUP_ROOT}/<id>?`);
+  }
+  const idle = samples[samples.length - 1];
+  // What the server's process holds of mapped files, by its own count: the cgroup's mapped pages
+  // should match it, or some of Node's program is charged elsewhere.
+  const status = docker(['exec', names.server, 'cat', '/proc/1/status']);
+  const statusKb = (field: string): number =>
+    Number(new RegExp(`^${field}:\\s+(\\d+) kB$`, 'm').exec(status)?.[1] ?? Number.NaN);
+  line({
+    event: 'idle',
+    memoryMb: mb(idle.current),
+    anonMb: mb(idle.anon),
+    fileMb: mb(idle.file),
+    mappedMb: mb(idle.mapped),
+    process: {
+      rssFileMb: mb(statusKb('RssFile') * 1024),
+      rssAnonMb: mb(statusKb('RssAnon') * 1024),
+    },
+    cores: { server: values['server-cpu'], clients: values['client-cpus'] },
+    arch: docker(['info', '-f', '{{.Architecture}}']),
+  });
+
+  const clients = follow(
+    [
+      'run',
+      '--rm',
+      '--name',
+      names.clients,
+      '--network',
+      names.network,
+      '--cpuset-cpus',
+      values['client-cpus'],
+      '-v',
+      `${resolve(BUNDLES, 'client.mjs')}:/app/client.mjs:ro`,
+      '-e',
+      'PLAY_TICKET_SECRET',
+      '-e',
+      `PLAY_SERVER_ID=${SERVER_ID}`,
+      CLIENT_IMAGE,
+      'node',
+      '/app/client.mjs',
+      'load',
+      '--url',
+      `ws://${ALIAS}:${PORT}/play`,
+      '--health',
+      `http://${ALIAS}:${PORT}/health`,
+      '--steps',
+      steps.join(','),
+      '--hold',
+      values.hold,
+      '--settle',
+      values.settle,
+      '--workers',
+      values.workers,
+      '--all',
+    ],
+    env,
+    (text) => {
+      const parsed: ClientLine = { ...(JSON.parse(text) as ClientLine), at: Date.now() };
+      clientLines.push(parsed);
+      if (parsed.event === 'filling') {
+        process.stderr.write(`Filling ${parsed.rooms} rooms.\n`);
+      } else if (parsed.event === 'failed') {
+        process.stderr.write(`The clients failed: ${String(parsed.error)}\n`);
+      }
+    },
+  );
+  children.push(clients);
+  let clientsDone = false;
+  clients.on('close', () => {
+    clientsDone = true;
+  });
+
+  // The clients run every step (--all): this decides, with the cgroup, which pass.
+  let ceiling: Record<string, unknown> | null = null;
+  let seen = 0;
+  let holdStart = 0;
+  let stopped = false;
+  while (!stopped) {
+    await sleep(500);
+    const lastRead = clientsDone;
+    for (; seen < clientLines.length; seen++) {
+      const each = clientLines[seen];
+      if (each.event === 'hold') {
+        holdStart = each.at;
+      } else if (each.event === 'step') {
+        const held = heldOver(within(samples, holdStart, each.at));
+        const passed =
+          each.passed === true && held !== null && held.refaulted === 0 && held.oomKilled === 0;
+        const step = { ...each, passed, cgroup: held };
+        line(step);
+        if (passed) {
+          ceiling = step;
+        } else if (!values.all) {
+          stopped = true;
+          break;
+        }
+      } else if (each.event === 'done' || each.event === 'failed') {
+        stopped = true;
+      }
+    }
+    stopped ||= lastRead;
+  }
+  const oomKilled = docker(['inspect', '-f', '{{.State.OOMKilled}}', names.server]) === 'true';
+  const serverLog = docker(['logs', names.server]);
+  if (out) {
+    writeFileSync(resolve(out, 'server.jsonl'), `${serverLog}\n`);
+    writeFileSync(
+      resolve(out, 'clients.jsonl'),
+      clientLines.map((each) => JSON.stringify(each)).join('\n'),
+    );
+    writeFileSync(
+      resolve(out, 'samples.jsonl'),
+      samples.map((each) => JSON.stringify(each)).join('\n'),
+    );
+  }
+  line({
+    event: 'ceiling',
+    rooms: ceiling?.rooms ?? 0,
+    connections: Number(ceiling?.rooms ?? 0) * 2,
+    oomKilled,
+    peakMemoryMb: mb(Math.max(...samples.map((each) => each.current))),
+  });
+  process.stderr.write(
+    ceiling
+      ? `Ceiling: ${ceiling.rooms} rooms of two, the last step that passed.\n`
+      : 'No step passed.\n',
+  );
+  if (!ceiling) {
+    process.exitCode = 1;
+  }
+} catch (error) {
+  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  process.exitCode = 1;
+} finally {
+  stopAll();
+}
