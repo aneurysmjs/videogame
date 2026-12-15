@@ -28,7 +28,6 @@ const ada: AuthUser = {
   uid: 'u1',
   name: 'Ada Lovelace',
   email: 'ada@example.com',
-  emailVerified: true,
   photoUrl: null,
 };
 

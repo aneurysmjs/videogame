@@ -12,8 +12,8 @@ export type ApiConfig = { ok: true; baseUrl: string } | { ok: false; reason: 'un
 const apiUrlSchema = z.url({ protocol: /^https?$/ });
 
 /**
- * Reads the API's address from an env object. Pure: `import.meta.env` in the app, a plain object in
- * tests. The request paths start with `/v1`, so a trailing slash is dropped.
+ * Reads the API's address from an env object. Pure: the variable read from `import.meta.env` in the
+ * app, a plain object in tests. The request paths start with `/v1`, so a trailing slash is dropped.
  */
 export function readApiConfig(env: Record<string, unknown>): ApiConfig {
   const raw = env.VITE_API_URL;
@@ -29,5 +29,8 @@ export function readApiConfig(env: Record<string, unknown>): ApiConfig {
     : { ok: false, reason: 'invalid' };
 }
 
-/** The API this build calls, if any. */
-export const API_CONFIG: ApiConfig = readApiConfig(import.meta.env);
+/**
+ * The API this build calls, if any. The variable is read by name, never `import.meta.env` whole:
+ * Vite would then write every `VITE_*` variable set at build time into the bundle, read or not.
+ */
+export const API_CONFIG: ApiConfig = readApiConfig({ VITE_API_URL: import.meta.env.VITE_API_URL });

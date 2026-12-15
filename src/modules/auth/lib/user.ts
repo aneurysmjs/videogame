@@ -1,4 +1,3 @@
-import * as z from 'zod';
 import type { MessageKey } from '@/lib/i18n';
 import type { AccountRole } from '../infra/users.types';
 
@@ -7,8 +6,6 @@ export interface AuthUser {
   uid: string;
   name: string;
   email: string | null;
-  /** Google has confirmed the player owns `email`: only then can it make them an admin. */
-  emailVerified: boolean;
   photoUrl: string | null;
 }
 
@@ -23,7 +20,6 @@ interface FirebaseUserLike {
   uid: string;
   displayName: string | null;
   email: string | null;
-  emailVerified: boolean;
   photoURL: string | null;
 }
 
@@ -33,36 +29,8 @@ export function toAuthUser(user: FirebaseUserLike): AuthUser {
     // A Google account always has an email; the fallbacks are for the odd profile without a name.
     name: user.displayName?.trim() || user.email?.split('@')[0] || 'Player',
     email: user.email,
-    emailVerified: user.emailVerified,
     photoUrl: user.photoURL,
   };
-}
-
-/**
- * The admins' emails from the env (`VITE_ADMIN_EMAIL`: one, or several separated by commas),
- * normalized. An entry that is not an email is dropped, so a typo makes nobody an admin rather
- * than everybody; unset or empty, there are none.
- */
-export function parseAdminEmails(raw: unknown): string[] {
-  if (typeof raw !== 'string') {
-    return [];
-  }
-
-  return raw
-    .split(',')
-    .map((entry) => entry.trim().toLowerCase())
-    .filter((email) => z.email().safeParse(email).success);
-}
-
-/**
- * Whether the player may use the editor, in a build with no API: the admins are a list of emails,
- * each only once Google has verified it. This decides what the page shows, nothing more: it runs
- * in the browser. With an API, the account's role decides instead (`adminStatus`).
- */
-export function isAdmin(user: AuthUser | null, adminEmails: readonly string[]): boolean {
-  const email = user?.emailVerified ? user.email?.trim().toLowerCase() : undefined;
-
-  return !!email && adminEmails.includes(email);
 }
 
 /** Whether the signed-in player is an admin, and whether that is known yet. */
@@ -75,35 +43,23 @@ export interface AdminStatus {
 
 export interface AdminStatusParams {
   user: AuthUser | null;
-  /** This build calls an API (`VITE_API_URL`): then the account's role decides, and nothing else. */
+  /** This build calls an API (`VITE_API_URL`): with none, there is no admin. */
   hasApi: boolean;
   /** The account's role, once its sync has answered. */
   role: AccountRole | undefined;
   /** The account's sync has not answered yet (it may be trying again). */
   syncing: boolean;
-  /** `VITE_ADMIN_EMAIL`, parsed: what decides in a build with no API. */
-  adminEmails: readonly string[];
 }
 
 /**
- * Who is an admin. With an API, the account's role: the API sets it from its own list of verified
- * emails and holds every admin's route to it, so the page agrees with what the API will allow. A
- * sync that failed leaves nobody an admin. With no API (the deployed site, until it has one), the
- * env's list.
+ * Who is an admin: the account's role, and nothing else. The API sets it from its own list of
+ * verified emails and holds every admin's route to it, so the page agrees with what the API will
+ * allow. A sync that failed leaves nobody an admin, and so does a build with no API: there is no
+ * account to ask, and the page never decides it alone.
  */
-export function adminStatus({
-  user,
-  hasApi,
-  role,
-  syncing,
-  adminEmails,
-}: AdminStatusParams): AdminStatus {
-  if (!user) {
+export function adminStatus({ user, hasApi, role, syncing }: AdminStatusParams): AdminStatus {
+  if (!user || !hasApi) {
     return { isAdmin: false, pending: false };
-  }
-
-  if (!hasApi) {
-    return { isAdmin: isAdmin(user, adminEmails), pending: false };
   }
 
   return { isAdmin: role === 'admin', pending: role === undefined && syncing };

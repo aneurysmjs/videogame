@@ -36,7 +36,6 @@ function userCalled(uid: string): AuthUser {
     uid,
     name: `Player ${uid}`,
     email: `${uid}@example.com`,
-    emailVerified: true,
     photoUrl: null,
   };
 }
