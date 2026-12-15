@@ -3,7 +3,7 @@
 //   node scripts/check-build.mts      (run by `pnpm build`, after `vite build`)
 //
 // It reads every text file in dist/client and exits with 1 naming those that hold the dev
-// server's content route (src/modules/game/infra/contentRoute.ts). The plugin that answers it is
+// server's content route (src/modules/studio/infra/contentRoute.ts). The plugin that answers it is
 // `apply: 'serve'` and the button is behind `import.meta.env.DEV`; this is what shows they held.
 
 import { readdirSync, readFileSync } from 'node:fs';
@@ -12,7 +12,7 @@ import {
   type BuiltFile,
   CONTENT_ROUTE,
   filesWithRoute,
-} from '../src/modules/game/infra/contentRoute.ts';
+} from '../src/modules/studio/infra/contentRoute.ts';
 
 const BUILT = 'dist/client';
 const TEXT = new Set(['.html', '.js', '.mjs', '.css', '.json', '.map', '.txt', '.svg']);

@@ -3,8 +3,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { dirname, resolve } from 'node:path';
 import type { Plugin } from 'vite';
-import { CONTENT_ROUTE } from '../../src/modules/game/infra/contentRoute.ts';
-import type * as ContentWriteModule from '../../src/modules/game/infra/contentWrite.ts';
+import { CONTENT_ROUTE } from '../../src/modules/studio/infra/contentRoute.ts';
+import type * as ContentWriteModule from '../../src/modules/studio/infra/contentWrite.ts';
 
 /**
  * The editor's "Save to project", under `pnpm dev` only: one route on the dev server,
@@ -66,7 +66,7 @@ export function contentSave(): Plugin {
 
           // Loaded through Vite, so the project's own imports (`@/…`) resolve as in the app.
           const { contentWrites } = (await server.ssrLoadModule(
-            '/src/modules/game/infra/contentWrite.ts',
+            '/src/modules/studio/infra/contentWrite.ts',
           )) as typeof ContentWriteModule;
           const written = contentWrites({ body, read });
           if (!written.ok) {

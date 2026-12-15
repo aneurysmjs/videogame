@@ -132,7 +132,7 @@ regenerates on dev/build.
   `storage` event.
 - Any new stored preference follows the same pattern: read and **parse** on load (default when
   missing or invalid, or with no storage), save on change. One that only a module uses lives in
-  its `infra/` (e.g. `modules/game/infra/tuning.storage.ts`).
+  its `infra/` (e.g. `modules/studio/infra/tuning.storage.ts`).
 
 **Languages**: English, Spanish and Russian, with **react-i18next**. The `i18n-text` skill has the
 rules for adding text; in short:
@@ -207,9 +207,9 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
   signed in (keyed by `uid` and role: another player gets a new game, and so does an admin whose
   role arrives once the game has started), and `Landing` otherwise. Signing out unmounts the game.
 - **Admins: the account's role**, read with `useAdminStatus()` → `{ isAdmin, pending }`
-  (`adminStatus` in `lib/user.ts`, pure and tested). An admin gets the editor
-  (`GameView canEdit`), their saved settings and the workbench; everyone else gets only the Menu
-  button and plays with `DEFAULT_TUNING`.
+  (`adminStatus` in `lib/user.ts`, pure and tested). An admin gets the editor and their saved
+  settings (`AdminGame`, which `Home` loads with `import()` for an admin only: see "The studio"),
+  and the workbench; everyone else gets only the Menu button and plays with `DEFAULT_TUNING`.
   - **With an API, the account's role decides** (`role` on `PUT /v1/users/accounts/me`: `player`
     or `admin`). The API sets it from its own `ADMIN_EMAILS`, for a Google-verified email only, and
     holds every admin's route to it, so the page agrees with what the API allows. Until the
@@ -268,8 +268,8 @@ this site's origin (its `CORS_ALLOWED_ORIGINS`), or the browser hides every answ
   needs a standalone `pnpm.exe`, and without one says to run it through pnpm). It reads
   `../videogame-api/openapi`, or `VIDEOGAME_API_SPECS` (a relative one from where it is run: the
   root, through pnpm; blank is unset). `MODULES` says which UI
-  module takes which API module: `users` → `auth`, `settings` → `settings`, and `workbench`
-  (the editor's draft) and `runs` (a player's games) → `game`. The generated files are committed, never edited, and skipped by oxlint and oxfmt.
+  module takes which API module: `users` → `auth`, `settings` → `settings`, `workbench` (the
+  editor's draft) → `studio`, and `runs` (a player's games) → `game`. The generated files are committed, never edited, and skipped by oxlint and oxfmt.
   `pnpm check` generates them again into a temp folder and fails on any difference (a file that
   is missing included), so a spec that changed without `pnpm api:types` stops the push.
 - **Three files per API module**, in the UI module's `infra/`: `<m>.generated.ts`; `<m>.api.ts`,
@@ -511,11 +511,45 @@ src/
 
 Modules so far: `game` (below), `auth` (Google sign-in, above), `settings` (a player's theme and
 language, kept on their account, above), `home` (`/`: the landing page, or the game once signed
-in) and `workbench` (`/workbench`: the admin's page for bringing content in, see "The
-workbench").
+in) and `studio` (the admin's tools: the editor beside the game, and the `/workbench` page, see
+"The studio" and "The workbench").
 
 Feature code goes into a module, not into `components/` or `hooks/` at the top level. Keep pure
 logic in `lib/` so it can be tested without rendering.
+
+### The studio: the admin's tools, never in a player's page
+
+**The game ships; the studio does not reach players.** `src/modules/studio/` holds every tool
+only an admin uses: the editor (its sidebar, sliders, model previews, Export and Save to project),
+its draft (kept in this browser and on the admin's account), what frames cost, and the
+workbench's page. The game (`src/modules/game/`) knows none of it.
+
+- **The studio wraps the game; the game never imports the studio.** `GameView` takes its tuning
+  as a prop, and has places for tools (`GameTools`: in its toolbar, over the game, beside it, and
+  `inUse`, which keeps letting go of the mouse from pausing). The studio's `EditableGame` fills
+  them: `EditorButton`, `StatsReadout`, `EditorSidebar`. `AdminGame` reads the admin's draft
+  first (`useStartingTuning`), keeps it (`useTuningDraftSaver`), then shows `EditableGame`.
+- **One way in, loaded for an admin only**: `Home` imports `AdminGame` with `import()` (a
+  `lazy` component under `Suspense`), and the `/workbench` route imports the workbench (a route of
+  its own, split by the router). So the studio is in chunks of its own, which a player's page
+  never fetches. Measured on 2026-12-15: the shell preloaded 356 KB gzipped (the editor and the
+  draft's code with it), and 315 KB with the studio split off.
+- **The lint holds the line** (`.oxlintrc.json`'s `overrides`, `no-restricted-imports`): nothing
+  in `src/` imports `@/modules/studio/**` but the studio itself and `src/routes/workbench.tsx`,
+  dynamic `import()` included, so `Home`'s one door says so with an `oxlint-disable-next-line`
+  comment. `modules/game/lib/` imports nothing from outside itself (no three.js, no React), and
+  an `engine/` never imports React. Tests may cross these lines: they never ship. A static import
+  of the studio from the game would put it back in every player's download.
+- **Still deployed**: the studio's chunks are on the site (an admin uses the editor there, and
+  their draft follows them through their account), so anyone who asks for one by name gets it.
+  What keeps the tools to admins is the page's role check, and the API's on the draft's routes.
+- **What stays in the game though only tools use it**: the cut bench (`engine/cutBench.ts`, its
+  test shapes and mesh checks), which the slicer's own tests use, and the Node-only asset
+  pipeline in `game/infra/` (`assetShrink`, `assetFacts`, `assetIntake`, `photoBox`), which the
+  scripts and tests use and the browser never loads.
+- **Its text is not split off yet**: the editor's and the workbench's strings are in
+  `src/locales/*.json` with the game's, so every page carries them (about 300 keys in three
+  languages).
 
 Files must not be named `*.client.ts` or `*.server.ts`: TanStack Start reserves those patterns and
 its import protection refuses them in the other environment, breaking the build's prerender.
@@ -629,8 +663,6 @@ src/modules/game/
     enemySounds.ts # the enemies' sounds the editor gives (on animations, now and then) and
                 #   stepEnemySounds(): which of them play this step, and where
     hash.ts     # chance(): a number in [0, 1) from a few integers, for pure "random" rolls
-    contentDiff.ts # tunedContent (the definitions with the editor's tuning in them) and
-                #   contentChanges: the definitions that differ from the project's
     stableJson.ts # a definition as its file's text: keys in the file's order, numbers tidied,
                 #   laid out as oxfmt lays it out (so a saved file passes `pnpm fmt:check`)
     fixtures.ts # TEST_TUNING: the numbers rule tests play with, frozen (see Testing)
@@ -647,12 +679,9 @@ src/modules/game/
     stats.ts    # frame times for the admin's readout: recordFrame, frameTimes, GameStats;
                 #   meterLaser (the laser's port, its rays and cuts timed), RayCost
     tuning.ts   # what the editor can change (Tuning, DEFAULT_TUNING) and its slider table
-    tuningDraft.ts # who wins between the editor's draft here and the admin's account's
-                #   (settleDraft, DraftMark: synced, unsent, closing; markAnswered)
     run.ts      # a game as the API keeps it (see Runs): tallyAfter (enemies down, deaths as she
                 #   falls), PlayedGame, runResult, startsTooLate, clockTime
     contentVersion.ts # contentVersion(content, level): the hash a run's bests are kept by
-    editorWidth.ts # the editor sidebar's width limits (EDITOR_WIDTH, clampEditorWidth)
     character.ts # the main character's tuning (speed, height, strides, turn, the beat of slow
                 #   motion); gaitOf(): walk, run, back up, stand or jump, and how fast to play
                 #   it; the jump's timing;
@@ -679,9 +708,6 @@ src/modules/game/
                    #   closeHands: the fingers, closed at load
     pose.ts        # createPosedMesh: a skinned mesh as a plain one, in the pose it is drawn in
     dequantize.ts  # dequantize: a loaded model's mesh back in 32-bit metres, as before shrinking
-    modelPreview.ts # createModelPreview: the model on its own, turning, for the editor;
-                   #   createFitPreview: the character as the game draws it, weapon in hand,
-                   #   moving and aiming at a target to drag, for the workbench's Fit tab
     input.ts       # createKeyboardInput: DOM key events → lib/keyboard
     mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger); a click
                    #   locks the pointer to the game (Pointer Lock), Escape lets go
@@ -708,7 +734,8 @@ src/modules/game/
     testShapes.ts  # the slicer's test shapes: TEST_SOLIDS, legs (an arch), stemWithCap (F2),
                    #   sphereWithGap (F3), prismOn a STAR or a FOLD (F4), tee (a T, R2)
     cutBench.ts    # the cut bench (`pnpm bench:cuts`): runCutBench, runShapeChecks, crossCuts,
-                   #   cutAgainAndAgain, loadBenchBody, and their lines; seeded (randomPlane)
+                   #   cutAgainAndAgain, loadBenchBody, and their lines; seeded (randomPlane).
+                   #   The engine's measuring tool: the slicer's tests use it too
     cutBenchPage.ts # benchInPage: the bench on the soldier from the page's store (the Cuts tab)
     enemies.ts     # createEnemyView: enemies (their type's model, or robots), mood light,
                    #   wind-up flare, health bars
@@ -748,22 +775,11 @@ src/modules/game/
                    #   fights replayed with and without props
     soundFiles.ts  # SOUND_FILES: every recording in assets/sounds/ by file name (a glob)
     tuning.schema.ts # zod schema for a Tuning, for the content's types of enemy; parseSavedTuning
-    tuning.storage.ts # loadTuning / saveTuning / clearTuning: the editor's draft in localStorage,
-                   #   and its mark (loadDraftMark, keepSettled: see Saved tuning)
-    workbench.generated.ts # the API's workbench module's types (pnpm api:types; never edited);
-                   #   workbench.api.ts (its client), workbench.types.ts (SavedTuningDraft)
-    tuningDraftRepository.ts # the admin's draft on their account: getTuningDraft,
-                   #   sendTuningDraft (PUT, or DELETE for none), sendTuningDraftOnClose (keepalive)
     runs.generated.ts # the API's runs module's types (pnpm api:types; never edited); runs.api.ts
                    #   (its client), runs.types.ts (Run, PersonalBest, FinishedRunAnswer,
                    #   BoardPlace, Leaderboard, LeaderboardEntry)
     runsRepository.ts # a player's runs: startRun, finishRun, finishRunOnClose (keepalive);
                    #   readLeaderboard (a level's board, as the player sees it)
-    contentRoute.ts # CONTENT_ROUTE (/__content, dev only), what is sent to it; filesWithRoute
-    contentWrite.ts # contentWrites: what Save writes, and where (pure; the dev server's handler)
-    contentSave.ts # the editor's Export (exportChanges) and Save to project (saveChanges);
-                   #   ENEMY_FILES (in content.ts) says which file each type of enemy is in
-    editorWidth.storage.ts # loadEditorWidth / saveEditorWidth: how wide the admin left it
     assetFacts.ts  # readAssetFacts: what each file in assets/ costs, read from disk (Node only:
                    #   the budgets' test and `pnpm assets`, never the bundle); inspectModel (what
                    #   is in a .glb, for the checks); the manifest (refreshManifest,
@@ -776,36 +792,60 @@ src/modules/game/
     testModel.ts   # testModel, testProp, testWeapon (a rifle of boxes lying as Meshy's do;
                    #   shippedTestWeapon, laid and shrunk): small .glb files made by hand, for the
                    #   asset tests
-  hooks/        # React Query: gameKeys; useTuningDraftOwner (the admin whose account keeps the
-                #   draft); useStartingTuning (read and settled as their game opens);
-                #   useSaveTuningDraft (one send at a time); useTuningDraftSaver (debounced, and
-                #   sent as the page closes); useGameRuns + useRunOwner (each game's run: see Runs);
+  hooks/        # React Query: gameKeys; useGameRuns + useRunOwner (each game's run: see Runs);
                 #   useLeaderboard (the board, as the signed-in player sees it)
-  components/   # React: GameView mounts the engine; PlayerHud (HealthBar, Scoreboard,
-                #   DamageFlash), WeaponBar (her weapons, the reload), Crosshair, MouseHint and
-                #   ControlsHint are HUD, StatsReadout the admin's; EditorSidebar + TuningPanel
-                #   (+ ResizeHandle, its
-                #   draggable edge) are the editor, ModelPreview shows the model in it,
-                #   EditorToolbar opens it and the menu; ContentActions are its Export
-                #   and Save to project; PauseMenu is the menu over a paused game; LoadingBar shows the
-                #   models coming; SettingSlider is one number from its row (the editor's
-                #   and the workbench's); DraftStatus says how saving the draft on the
-                #   admin's account goes; LeaderboardPage is /leaderboard
+  components/   # React: GameView mounts the engine (and has places for the studio's tools:
+                #   GameTools); PlayerHud (HealthBar, Scoreboard, DamageFlash), WeaponBar (her
+                #   weapons, the reload), Crosshair, MouseHint and ControlsHint are HUD;
+                #   GameToolbar is the menu's button (after any tools); PauseMenu is the menu over
+                #   a paused game; LoadingBar shows the models coming; LeaderboardPage is
+                #   /leaderboard
 
-src/modules/workbench/
-  lib/          # pure: assets.ts (assetRows: each manifest file and its checks; firstDownload),
+src/modules/studio/             # the admin's tools, never in a player's page (see "The studio")
+  lib/          # pure: contentDiff.ts (tunedContent: the definitions with the editor's tuning in
+                #   them; contentChanges: those that differ from the project's), tuningDraft.ts
+                #   (who wins between the editor's draft here and the admin's account's:
+                #   settleDraft, DraftMark: synced, unsent, closing; markAnswered), editorWidth.ts
+                #   (the editor sidebar's width limits: EDITOR_WIDTH, clampEditorWidth);
+                #   the workbench's: assets.ts (assetRows: each manifest file and its checks; firstDownload),
                 #   fit.ts (fitFields, fitValuesOf, fitDefinition: a definition to and from the
                 #   Fit tab's form; shownBy: which weapon a change is seen on), arena.ts
                 #   (arenaContent: a roster of one on a level; arenaTuning), levelEditor.ts (the
                 #   Level tab's edits: moveBlock, resizeBlock,
                 #   addBlock, addPatrol…, snapped to SNAP; floorPointOf), camera.ts (the Camera
                 #   tab: CAMERA_GROUPS, withCamera, shownView: where a change is seen from)
-  infra/        # fit.schema.ts (fitSchemaFor), arena.schema.ts (arenaSchema, the seed),
-                #   level.schema.ts (the Level tab's forms: LEVEL_FIELDS, blockFormSchema,
-                #   newLevelSchemaFor)
-  components/   # WorkbenchPage (who may open it), Workbench (tabs, its own definitions,
-                #   one store), AssetsTab, FitTab + FitPreview, CameraTab, LevelTab + LevelMap,
-                #   ArenaTab, CutsTab
+  infra/        # tuning.storage.ts (loadTuning / saveTuning / clearTuning: the editor's draft in
+                #   localStorage, and its mark: loadDraftMark, keepSettled, see Saved tuning);
+                #   workbench.generated.ts (the API's workbench module's types: pnpm api:types,
+                #   never edited), workbench.api.ts (its client), workbench.types.ts
+                #   (SavedTuningDraft); tuningDraftRepository.ts (the admin's draft on their
+                #   account: getTuningDraft, sendTuningDraft, PUT or DELETE for none,
+                #   sendTuningDraftOnClose with keepalive); contentRoute.ts (CONTENT_ROUTE,
+                #   /__content, dev only, what is sent to it; filesWithRoute); contentWrite.ts
+                #   (contentWrites: what Save writes, and where; pure, the dev server's handler);
+                #   contentSave.ts (the editor's Export, exportChanges, and Save to project,
+                #   saveChanges; ENEMY_FILES, in the game's content.ts, says which file each type
+                #   of enemy is in); editorWidth.storage.ts (loadEditorWidth / saveEditorWidth:
+                #   how wide the admin left it); the workbench's: fit.schema.ts (fitSchemaFor),
+                #   arena.schema.ts (arenaSchema, the seed), level.schema.ts (the Level tab's
+                #   forms: LEVEL_FIELDS, blockFormSchema, newLevelSchemaFor)
+  engine/       # modelPreview.ts: createModelPreview (the model on its own, turning, for the
+                #   editor), createFitPreview (the character as the game draws it, weapon in hand,
+                #   moving and aiming at a target to drag, for the workbench's Fit tab)
+  hooks/        # React Query: studioKeys; useTuningDraftOwner (the admin whose account keeps the
+                #   draft); useStartingTuning (read and settled as their game opens);
+                #   useSaveTuningDraft (one send at a time); useTuningDraftSaver (debounced, and
+                #   sent as the page closes)
+  components/   # AdminGame (the admin's game as `/` shows it: their draft read, then
+                #   EditableGame), EditableGame (GameView with the tools in their places),
+                #   EditorButton (in the game's toolbar); EditorSidebar + TuningPanel
+                #   (+ ResizeHandle, its draggable edge, EnemySoundsPanel) are the editor,
+                #   ModelPreview shows the model in it; ContentActions are its Export and Save to
+                #   project, DraftStatus says how saving the draft on the admin's account goes;
+                #   StatsReadout is what frames cost; SettingSlider is one number from its row
+                #   (the editor's and the workbench's); the workbench: WorkbenchPage (who may
+                #   open it), Workbench (tabs, its own definitions, one store), AssetsTab,
+                #   FitTab + FitPreview, CameraTab, LevelTab + LevelMap, ArenaTab, CutsTab
 ```
 
 The editor's Save to project has one piece outside `src/`: `config/vite/contentSave.ts`, a Vite
@@ -2053,10 +2093,11 @@ plugin for the dev server only (see Editor).
   - **Drone count**: there are four routes; drone `id` flies `routeOf(id)`, and drones sharing a
     route are spread evenly round it (`resizeDrones`, which also adds new ones over the player's
     head). A test checks that up to 12 never touch.
-- **Editor** (`components/EditorSidebar.tsx`): a sidebar on the right with the game's settings,
-  one section per `TuningGroup` (character, drones, enemies), **for the admin only** (`canEdit`, see Auth). The
-  toolbar at the top centre (`EditorToolbar`) opens and closes it (it starts closed); other
-  players see just its Menu button.
+- **Editor** (`studio/components/EditorSidebar.tsx`): a sidebar on the right with the game's
+  settings, one section per `TuningGroup` (character, drones, enemies), **for the admin only**:
+  it is the studio's (see "The studio"), put beside the game by `EditableGame`. Its button
+  (`EditorButton`), in the game's toolbar at the top centre (`GameToolbar`), opens and closes it
+  (it starts closed); other players see just the toolbar's Menu button.
   - **Sections one after another** in one scroll (no tabs: they took the narrow sidebar's
     width), each a `region` named by its heading, whose header stays in view (`sticky`) while
     its settings scroll under it. Headers are `bg-muted`, lighter than the sidebar so sections
@@ -2066,17 +2107,19 @@ plugin for the dev server only (see Editor).
     disabled, and greyed, while there is nothing to reset.
   - **Resizable like an editor's panel**: `ResizeHandle` is its left edge (a focusable window
     splitter, `role="separator"`): drag it, or ← / → in `EDITOR_WIDTH.step`s, double-click for
-    the initial width. Widths are clamped by `clampEditorWidth` (`lib/editorWidth.ts`: limits,
-    and `gameRoom` left for the game); CSS also caps it at `100vw - 320px` for a window shrunk
-    later. `GameView` holds the width and keeps it in localStorage (`editor-width`,
-    `infra/editorWidth.storage.ts`), like the tuning.
-  - **Beside the game, not over it**: `GameView` is a row, the game area (`flex-1`) and the
-    sidebar, so the canvas narrows (its `ResizeObserver` follows) and the camera's "middle of
-    the game area" stays the middle of what is visible.
+    the initial width. Widths are clamped by `clampEditorWidth` (`studio/lib/editorWidth.ts`:
+    limits, and `gameRoom` left for the game); CSS also caps it at `100vw - 320px` for a window
+    shrunk later. `EditableGame` holds the width and keeps it in localStorage (`editor-width`,
+    `studio/infra/editorWidth.storage.ts`), like the tuning.
+  - **Beside the game, not over it**: `GameView` is a row, the game area (`flex-1`) and what its
+    tools put beside it (`GameTools.aside`: the sidebar), so the canvas narrows (its
+    `ResizeObserver` follows) and the camera's "middle of the game area" stays the middle of what
+    is visible.
   - It is a react-hook-form form checked by `tuningSchema`, but it never submits: every valid
-    change goes to `Game.setTuning` as the slider moves, so you watch the change happen. The
-    game keeps running while you edit. `GameView` keeps the latest tuning, so Restart, Play
-    again and reopening the sidebar all start with it.
+    change becomes `EditableGame`'s tuning as the slider moves, which `GameView` hands to
+    `Game.setTuning`, so you watch the change happen. The game keeps running while you edit.
+    `GameView` starts each game with the latest tuning it is given, so Restart, Play again and
+    reopening the sidebar all start with it.
   - **What ships is the project's files, not the editor's settings.** The settings are a draft,
     kept in the admin's browser (see Saved tuning); what differs from the files is shown, and
     taken to them, at the top of the sidebar (`ContentActions`):
@@ -2089,7 +2132,7 @@ plugin for the dev server only (see Editor).
     - **Save to project**, only under `pnpm dev` (`GameView` passes `onSave` behind
       `import.meta.env.DEV`), sends them all in one `POST /__content` to the dev server's
       `contentSave` plugin (`config/vite/contentSave.ts`, `apply: 'serve'`). Everything it
-      decides is `contentWrites` (`infra/contentWrite.ts`, pure, tested): every definition
+      decides is `contentWrites` (`studio/infra/contentWrite.ts`, pure, tested): every definition
       checked by its kind's schema, a path only inside `content/` (an enemy or a level by its
       file's name, lowercase letters, digits and dashes; a level's `id` must be that name), all
       written or none. The text keeps the file's key order, tidies a slider's float noise and
@@ -2124,7 +2167,7 @@ plugin for the dev server only (see Editor).
   - **The Character and Enemies sections show their model** (`ModelNote` → `ModelPreview`,
     when there is a `player/model.glb` / `enemy-type-<n>/model.glb`; the note under it says
     where the model is and where its animations go):
-    `engine/modelPreview.ts` (loaded with `import()`, like the game) draws it in a WebGL
+    `studio/engine/modelPreview.ts` (loaded with `import()`, like the game) draws it in a WebGL
     context of its own, through the same `loadModel` / `fitModel` as the game and from its
     store (`EditorSidebar`'s `assets`: what the game has is not fetched again), turned by the
     section's "Turn the model" setting. It turns by itself until dragged (`OrbitControls`, no zoom or pan,
@@ -2133,25 +2176,25 @@ plugin for the dev server only (see Editor).
     (`clipLabel` names them). It draws only while on screen (`IntersectionObserver`), and
     `dispose()` releases it all, the GL context included, when the sidebar closes.
 - **Saved tuning**: the editor's settings are the admin's **draft**: they survive a reload in
-  localStorage (`game-tuning`, `infra/tuning.storage.ts`) and are never shipped (see Editor:
-  Export and Save to project take them to the files; saving clears the draft). `Home` passes
-  them to the admin's `GameView` as `savedTuning` (`useStartingTuning`), and every change is
-  saved as it is applied (`saveTuning`, a cheap synchronous write, through `GameView`'s
-  `draft`). They are read with `parseSavedTuning`, **setting by setting**: a missing,
+  localStorage (`game-tuning`, `studio/infra/tuning.storage.ts`) and are never shipped (see
+  Editor: Export and Save to project take them to the files; saving clears the draft).
+  `AdminGame` passes them to `EditableGame` as `savedTuning` (`useStartingTuning`), and every
+  change is saved as it is applied (`saveTuning`, a cheap synchronous write, through
+  `EditableGame`'s `draft`). They are read with `parseSavedTuning`, **setting by setting**: a missing,
   out-of-range or unknown value falls back to its default alone, so old saved settings still
   work after a setting is added or its range changes, and garbage gives the defaults. What the
   API answers is read the same way (`readSavedTuning`).
   - **With an API, the draft follows the admin**: the API's `workbench` module keeps one per
     admin account (`GET`, `PUT` and `DELETE /v1/workbench/tuning-draft`, admins only: a player
     gets a 403, and their page never calls it), as an opaque JSON object the API never reads.
-    `infra/tuningDraftRepository.ts` is the one place that calls it, each call with that
+    `studio/infra/tuningDraftRepository.ts` is the one place that calls it, each call with that
     admin's own token (`idTokenOf`). `useTuningDraftOwner` says whose: signed in, an API, an
     admin by the account's role, not being deleted. With no API (the deployed site, until
     Phase 6) the draft is in localStorage alone, as before.
   - **Read as the admin's game opens.** `useStartingTuning` (`tuningDraftQueryOptions`) reads
-    the account's copy and settles it with this browser's (`settleDraft`, `lib/tuningDraft.ts`,
-    pure), writing what it decides into localStorage before the game starts; `Home` holds the
-    admin's game (a spinner) until then, so it starts once. The read first waits for any send
+    the account's copy and settles it with this browser's (`settleDraft`, `studio/lib/tuningDraft.ts`,
+    pure), writing what it decides into localStorage before the game starts; `AdminGame` holds
+    the admin's game (a spinner) until then, so it starts once. The read first waits for any send
     still on its way, so it never answers with the copy from before it, and each try gives up
     after `DRAFT_READ_WAIT` (4 s; one more try, none for a 4xx). A read that fails starts the
     game from this browser's draft, its mark untouched. It is not kept (`gcTime` 0): the next
@@ -2172,7 +2215,7 @@ plugin for the dev server only (see Editor).
   - **Every change is marked first** (`saveTuning` and `clearTuning` write the mark, then the
     draft): as the owner's, unsent; with no owner (no API), a mark already there becomes unsent,
     so an account's copy never replaces a change made without the API.
-  - **Saves** (`useTuningDraftSaver`, held by `Home` and handed to `GameView` as `draft`): a `PUT`
+  - **Saves** (`useTuningDraftSaver`, held by `AdminGame` and handed to `EditableGame` as `draft`): a `PUT`
     of the whole draft once the changes stop (`DRAFT_SAVE_DELAY`, 1 s), or a `DELETE` at once
     for Save to project. One at a time, in order (`useSaveTuningDraft`'s mutation `scope`), each
     sending what this browser holds when its turn comes (the latest only), nothing if it is
@@ -2219,26 +2262,29 @@ plugin for the dev server only (see Editor).
   - **What the game reports never goes into `GameView`'s state.** Each report goes into a
     `createLatest` store (`src/lib/createLatest.ts`) that `GameView` holds, and only the
     component that shows it reads it (`useLatest`, `src/hooks/useLatest.ts`): `PlayerHud`, the
-    final score, `StatsReadout`. Health is reported on every point, a dozen times a second while
-    it comes back. In `GameView`'s state, each report drew the whole view again, the editor
-    with it, and a model preview given a new object restarted on every hit.
+    final score, and the studio's `StatsReadout` (its store is `EditableGame`'s). Health is
+    reported on every point, a dozen times a second while it comes back. In `GameView`'s state,
+    each report drew the whole view again, the editor with it, and a model preview given a new
+    object restarted on every hit.
   - **The editor is shielded from play**: `EditorSidebar` is `memo`ized, and every prop
-    `GameView` gives it is stable (`useCallback`, module constants; its default models are
+    `EditableGame` gives it is stable (`useCallback`, module constants; its default models are
     found once, `PLAYER_MODEL`, `ENEMY_MODELS`, never in a default parameter, which is a new
-    object each render). A new prop made in render undoes this. `GameView.test.tsx` counts the
-    editor's draws through hits, healing, a robot down and the mouse taken and let go of, and
+    object each render). A new prop made in render undoes this. What `GameView` changes in
+    itself (the mouse taken, the menu) never draws it again either: the sidebar is an element
+    `EditableGame` made, the same one each time `GameView` draws. `EditableGame.test.tsx` counts
+    the editor's draws through hits, healing, a robot down and the mouse taken and let go of, and
     fails on one.
-- **The admin's performance readout** (`components/StatsReadout.tsx`, top right): frame time over
+- **The admin's performance readout** (`studio/components/StatsReadout.tsx`, top right, put over the game by `EditableGame`): frame time over
   the last second (average and worst), the loop's own work in it, steps per frame, draw calls,
   triangles, geometries and textures (`renderer.info`), pieces alive and the triangles they hold,
   the laser's last cut, the rays of its costliest step since the last report, and model bytes
   fetched. `GameEvents.onStats` reports it every `STATS.every` seconds (`lib/stats.ts`);
-  `GameView` passes it only to the admin, and without it the loop measures nothing: the laser's
+  `GameView` passes on its `onStats`, which only `EditableGame` gives, and without it the loop measures nothing: the laser's
   port is timed (`meterLaser`) only then. It goes through a
   `createLatest` store (`src/lib/createLatest.ts`, read with `useSyncExternalStore`), not
   `GameView`'s state, so the page, editor included, is not drawn again twice a second.
 
-## The workbench (`src/modules/workbench/`, `/workbench`)
+## The workbench (`src/modules/studio/`, `/workbench`)
 
 The admin's page for bringing content in, beside the game: a model from Meshy is checked,
 fitted and watched in a fight, the camera set up, a level drawn and played, and the laser's

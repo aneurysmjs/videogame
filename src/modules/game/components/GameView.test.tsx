@@ -1,10 +1,9 @@
-import { act, type RenderResult, render, screen } from '@testing-library/react';
+import { act, type RenderResult, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { TooltipProvider } from '@/components/ui/tooltip';
 import { GameView } from '@/modules/game/components/GameView';
-import type { GameEvents } from '@/modules/game/engine/createGame';
+import type { CreateGameParams, GameEvents } from '@/modules/game/engine/createGame';
 import type { BeginRunParams, GameRun, GameRuns } from '@/modules/game/hooks/useGameRuns';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
 import type { PersonalBest } from '@/modules/game/infra/runs.types';
@@ -18,17 +17,21 @@ const game = vi.hoisted(() => ({
   events: null as GameEvents | null,
   play: vi.fn<() => void>(),
   setPaused: vi.fn<(paused: boolean) => void>(),
+  setTuning: vi.fn<(tuning: Tuning) => void>(),
   /** How many games were made: a Restart makes another. */
   made: 0,
+  /** The tuning each game was made with, in the order they were made. */
+  startedWith: [] as (Tuning | undefined)[],
   /** What the game says it has come to (`Game.played`). */
   played: { enemiesDown: 0, deaths: 0, gameSeconds: 0 } as PlayedGame,
 }));
 vi.mock('@/modules/game/engine/createGame', () => ({
-  createGame: (_container: HTMLElement, options: { events: GameEvents }) => {
-    game.events = options.events;
+  createGame: (_container: HTMLElement, options: CreateGameParams) => {
+    game.events = options.events ?? null;
     game.made += 1;
+    game.startedWith.push(options.tuning);
     return {
-      setTuning() {},
+      setTuning: game.setTuning,
       setPaused: game.setPaused,
       play: game.play,
       played: () => game.played,
@@ -46,55 +49,15 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }));
 
-// The editor's model previews need WebGL too: they count how often they are started.
-const previews = vi.hoisted(() => ({ created: vi.fn<() => void>() }));
-vi.mock('@/modules/game/engine/modelPreview', () => ({
-  createModelPreview: () => {
-    previews.created();
-    return { play() {}, setTurn() {}, dispose() {} };
-  },
-}));
-
-// Each slider panel counts the times it is drawn: how often the editor is.
-const panels = vi.hoisted(() => ({ drawn: vi.fn<() => void>() }));
-vi.mock('@/modules/game/components/TuningPanel', async (load) => {
-  const { TuningPanel } = await load<typeof import('@/modules/game/components/TuningPanel')>();
-  return {
-    TuningPanel: (props: Parameters<typeof TuningPanel>[0]) => {
-      panels.drawn();
-      return TuningPanel(props);
-    },
-  };
-});
-
 beforeEach(() => {
   game.events = null;
   game.made = 0;
+  game.startedWith = [];
   game.played = { enemiesDown: 0, deaths: 0, gameSeconds: 0 };
   game.play.mockClear();
   game.setPaused.mockClear();
-  previews.created.mockClear();
-  panels.drawn.mockClear();
+  game.setTuning.mockClear();
 });
-
-/** The admin's game, running, with the editor open and its previews started. */
-async function openEditor() {
-  const user = userEvent.setup();
-  render(
-    <TooltipProvider>
-      <GameView canEdit />
-    </TooltipProvider>,
-  );
-  await vi.waitFor(() => expect(game.events).not.toBeNull());
-  await user.click(await screen.findByRole('button', { name: 'Editor' }));
-  await vi.waitFor(() => expect(previews.created).toHaveBeenCalled());
-  // Let the editor settle (its form reports the settings it starts with).
-  await act(() => new Promise((done) => setTimeout(done, 50)));
-  return {
-    previewsStarted: previews.created.mock.calls.length,
-    panelsDrawn: panels.drawn.mock.calls.length,
-  };
-}
 
 /**
  * Where the view keeps its games' runs, standing in for `useGameRuns`: what each game began and
@@ -127,8 +90,8 @@ function answered(view: RenderResult, test: TestRuns, finished: FinishedRun) {
 }
 
 /** A running game, its mouse first taken: its run begun. */
-async function playing(runs: GameRuns, savedTuning?: Tuning) {
-  const view = render(<GameView runs={runs} savedTuning={savedTuning} />);
+async function playing(runs: GameRuns, tuning?: Tuning) {
+  const view = render(<GameView runs={runs} tuning={tuning} />);
   await vi.waitFor(() => expect(game.events).not.toBeNull());
   act(() => game.events?.onPointerLock?.(true));
   return view;
@@ -298,8 +261,9 @@ describe('GameView runs', () => {
 });
 
 describe('GameView', () => {
-  it('shows each hit, the healing after it and the score, without drawing the editor again', async () => {
-    const { previewsStarted, panelsDrawn } = await openEditor();
+  it('shows each hit, the healing after it and the score', async () => {
+    render(<GameView />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
 
     act(() => game.events?.onPlayerHealth?.(VITALS.maxHealth - 20));
     expect(screen.getByText(String(VITALS.maxHealth - 20))).toBeInTheDocument();
@@ -311,19 +275,55 @@ describe('GameView', () => {
 
     expect(screen.getByText(String(VITALS.maxHealth))).toBeInTheDocument();
     expect(screen.getByText('Enemies down').parentElement).toHaveTextContent('Enemies down3');
-    expect(panels.drawn).toHaveBeenCalledTimes(panelsDrawn);
-    expect(previews.created).toHaveBeenCalledTimes(previewsStarted);
   });
 
-  it('does not draw the editor again for what the game view itself changes', async () => {
-    const { previewsStarted, panelsDrawn } = await openEditor();
+  it('plays a change of tuning on the game running, and starts the next game with it', async () => {
+    const changed: Tuning = {
+      ...DEFAULT_TUNING,
+      drones: { ...DEFAULT_TUNING.drones, count: DEFAULT_TUNING.drones.count + 1 },
+    };
+    const view = render(<GameView />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+    expect(game.startedWith).toEqual([DEFAULT_TUNING]);
 
-    // The mouse taken and let go of: the game view shows or hides its controls hint.
-    act(() => game.events?.onPointerLock?.(true));
-    act(() => game.events?.onPointerLock?.(false));
+    view.rerender(<GameView tuning={changed} />);
+    expect(game.setTuning).toHaveBeenCalledExactlyOnceWith(changed);
 
-    expect(panels.drawn).toHaveBeenCalledTimes(panelsDrawn);
-    expect(previews.created).toHaveBeenCalledTimes(previewsStarted);
+    await fromTheMenu('Restart');
+    await vi.waitFor(() => expect(game.made).toBe(2));
+    expect(game.startedWith).toEqual([DEFAULT_TUNING, changed]);
+  });
+
+  it('puts the tools in their places: the toolbar, over the game, and beside it while a game is on', async () => {
+    render(
+      <GameView
+        tools={{
+          toolbar: <button>Tool</button>,
+          overlay: <p>Over the game</p>,
+          aside: <aside aria-label="Beside the game" />,
+        }}
+      />,
+    );
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+
+    expect(
+      within(screen.getByRole('toolbar', { name: 'Game' })).getByRole('button', { name: 'Tool' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('Over the game')).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Beside the game' })).toBeInTheDocument();
+
+    await fromTheMenu('Exit game');
+    expect(screen.queryByText('Over the game')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('complementary', { name: 'Beside the game' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('measures nothing of what frames cost when no one is shown it', async () => {
+    render(<GameView />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+
+    expect(game.events?.onStats).toBeUndefined();
   });
 
   it('waits, standing still, until the mouse is first taken', async () => {
@@ -347,11 +347,7 @@ describe('GameView', () => {
   });
 
   it('says how to get the cursor back while the mouse is locked, where the toolbar was', async () => {
-    render(
-      <TooltipProvider>
-        <GameView canEdit />
-      </TooltipProvider>,
-    );
+    render(<GameView />);
     await vi.waitFor(() => expect(game.events).not.toBeNull());
     expect(screen.getByRole('toolbar')).toBeInTheDocument();
 
@@ -392,8 +388,9 @@ describe('GameView', () => {
     expect(game.setPaused).toHaveBeenLastCalledWith(false);
   });
 
-  it('does not pause when the admin lets go of the mouse to use the editor', async () => {
-    await openEditor();
+  it('does not pause when the mouse is let go of to use the tools', async () => {
+    render(<GameView tools={{ inUse: true }} />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
 
     act(() => game.events?.onPointerLock?.(true));
     act(() => game.events?.onPointerLock?.(false));
@@ -403,7 +400,8 @@ describe('GameView', () => {
   });
 
   it('says the player is down, and back', async () => {
-    await openEditor();
+    render(<GameView />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
 
     act(() => game.events?.onPlayerHealth?.(0));
     expect(screen.getByText('You’re down. Back in a moment…')).toBeInTheDocument();

@@ -1,0 +1,130 @@
+import { type FC, useCallback, useId, useMemo, useState } from 'react';
+import { createLatest } from '@/lib/createLatest';
+import { GameView } from '@/modules/game/components/GameView';
+import type { GameRuns } from '@/modules/game/hooks/useGameRuns';
+import { createAssetStore } from '@/modules/game/infra/assetStore';
+import { DEFAULT_TUNING } from '@/modules/game/infra/content';
+import { modelFileSize } from '@/modules/game/infra/propModels';
+import type { GameStats } from '@/modules/game/lib/stats';
+import type { Tuning } from '@/modules/game/lib/tuning';
+import { EditorButton } from '@/modules/studio/components/EditorButton';
+import { EditorSidebar } from '@/modules/studio/components/EditorSidebar';
+import { StatsReadout } from '@/modules/studio/components/StatsReadout';
+import type { TuningDraftSaver } from '@/modules/studio/hooks/useTuningDraftSaver';
+import { saveChanges } from '@/modules/studio/infra/contentSave';
+import { loadEditorWidth, saveEditorWidth } from '@/modules/studio/infra/editorWidth.storage';
+import { clearTuning, saveTuning } from '@/modules/studio/infra/tuning.storage';
+import type { ContentChange } from '@/modules/studio/lib/contentDiff';
+
+/**
+ * Save to project: writes the changed definitions into their files through the dev server (the
+ * view then throws the draft away, since the files now say the same). Only under `pnpm dev`: in a
+ * build this is `undefined` and none of it (the route included) is in the bundle.
+ */
+const saveToProject = import.meta.env.DEV
+  ? (changes: readonly ContentChange[]) => saveChanges(changes)
+  : undefined;
+
+/** The draft kept in this browser alone, as with no API: what a game given no `draft` keeps. */
+const LOCAL_DRAFT: TuningDraftSaver = {
+  keep: (tuning) => saveTuning(tuning),
+  discard: () => clearTuning(),
+  status: undefined,
+};
+
+interface EditableGameProps {
+  /** The level to play, by its id: the game's own by default. */
+  level?: string;
+  /** The editor's settings as last saved: the game and the editor start from them. */
+  savedTuning?: Tuning;
+  /**
+   * Where the editor's changes are kept (`useTuningDraftSaver`: this browser, and the admin's
+   * account with an API). This browser alone by default.
+   */
+  draft?: TuningDraftSaver;
+  /** Where each game's run is kept (see `GameView`). None by default. */
+  runs?: GameRuns;
+}
+
+/**
+ * The admin's game: `GameView` with the studio's tools in their places round it. The editor's
+ * button in its toolbar, what frames cost over it, and the editor's sidebar beside it. The editor's
+ * settings go to the game as its `tuning`, and into the draft.
+ *
+ * Play never draws the editor again: the game's reports never reach this component (only
+ * `StatsReadout` reads what frames cost), and what `GameView` changes in itself leaves the sidebar
+ * the same element. `EditorSidebar` is memoised, and its callbacks and stores are stable.
+ */
+export const EditableGame: FC<EditableGameProps> = ({
+  level,
+  savedTuning = DEFAULT_TUNING,
+  draft = LOCAL_DRAFT,
+  runs,
+}) => {
+  /** The editor's latest tuning: the game plays with it, and a new game starts with it. */
+  const [tuning, setTuning] = useState<Tuning>(savedTuning);
+  const [editorOpen, setEditorOpen] = useState(false);
+  /** As wide as the admin last left it (the route never prerenders, so the window is there). */
+  const [editorWidth, setEditorWidth] = useState(() => loadEditorWidth(window.innerWidth));
+  const editorId = useId();
+  /** What frames cost, as the game reports it: only `StatsReadout` reads it. */
+  const [stats] = useState(() => createLatest<GameStats | null>(null));
+  /** The page's files, shared by the game and the editor's previews: each fetched once. */
+  const [assets] = useState(() => createAssetStore({ sizeOf: modelFileSize }));
+  const { keep: keepDraft, discard: discardDraft } = draft;
+
+  const applyTuning = useCallback(
+    (next: Tuning) => {
+      setTuning(next);
+      keepDraft(next);
+    },
+    [keepDraft],
+  );
+
+  const saveDraftToProject = useMemo(
+    () =>
+      saveToProject &&
+      (async (changes: readonly ContentChange[]) => {
+        await saveToProject(changes);
+        discardDraft();
+      }),
+    [discardDraft],
+  );
+
+  const resizeEditor = useCallback((width: number) => {
+    setEditorWidth(width);
+    saveEditorWidth(width);
+  }, []);
+
+  const closeEditor = useCallback(() => setEditorOpen(false), []);
+  const toggleEditor = useCallback(() => setEditorOpen((open) => !open), []);
+
+  return (
+    <GameView
+      level={level}
+      tuning={tuning}
+      runs={runs}
+      assets={assets}
+      onStats={stats.set}
+      tools={{
+        inUse: editorOpen,
+        toolbar: <EditorButton open={editorOpen} editorId={editorId} onToggle={toggleEditor} />,
+        overlay: <StatsReadout stats={stats} className="absolute top-4 right-4" />,
+        aside: editorOpen && (
+          <EditorSidebar
+            id={editorId}
+            initialTuning={tuning}
+            onTuningChange={applyTuning}
+            onSave={saveDraftToProject}
+            draftStatus={draft.status}
+            assets={assets}
+            width={editorWidth}
+            onWidthChange={resizeEditor}
+            onClose={closeEditor}
+            className="shrink-0"
+          />
+        ),
+      }}
+    />
+  );
+};

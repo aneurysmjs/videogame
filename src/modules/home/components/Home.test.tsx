@@ -11,19 +11,19 @@ import type { GameView } from '@/modules/game/components/GameView';
 import type { GameRuns } from '@/modules/game/hooks/useGameRuns';
 import { DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/content';
 import type { StartedRun, StartRunParams } from '@/modules/game/infra/runsRepository';
+import type { Tuning } from '@/modules/game/lib/tuning';
+import { Home } from '@/modules/home/components/Home';
 import {
   loadDraftMark,
   loadTuning,
   saveTuning,
   TUNING_STORAGE_KEY,
-} from '@/modules/game/infra/tuning.storage';
+} from '@/modules/studio/infra/tuning.storage';
 import type {
   GetTuningDraftParams,
   SendTuningDraftParams,
-} from '@/modules/game/infra/tuningDraftRepository';
-import type { Tuning } from '@/modules/game/lib/tuning';
-import type { AccountDraft } from '@/modules/game/lib/tuningDraft';
-import { Home } from '@/modules/home/components/Home';
+} from '@/modules/studio/infra/tuningDraftRepository';
+import type { AccountDraft } from '@/modules/studio/lib/tuningDraft';
 
 // Firebase stands in: the test plays the session.
 const firebase = vi.hoisted(() => ({
@@ -54,8 +54,8 @@ const api = vi.hoisted(() => ({
 
 vi.mock('@/lib/apiConfig', () => ({ API_CONFIG: api.config }));
 vi.mock('@/modules/auth/infra/account', () => ({ syncAccount: api.syncAccount }));
-vi.mock('@/modules/game/infra/tuningDraftRepository', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/modules/game/infra/tuningDraftRepository')>()),
+vi.mock('@/modules/studio/infra/tuningDraftRepository', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/modules/studio/infra/tuningDraftRepository')>()),
   getTuningDraft: api.getTuningDraft,
   sendTuningDraft: api.sendTuningDraft,
 }));
@@ -72,13 +72,13 @@ vi.mock('@/modules/game/components/GameView', async () => {
   const { useState } = await import('react');
 
   return {
-    GameView: ({ savedTuning, canEdit, runs }: Parameters<typeof GameView>[0]) => {
+    GameView: ({ tuning = DEFAULT_TUNING, tools, runs }: Parameters<typeof GameView>[0]) => {
       const [game] = useState(() => ++games.mounts);
       games.runs = runs;
 
       return (
         <div role="application" aria-label="Game">
-          game {game}: {canEdit ? 'editor' : 'no editor'}, {savedTuning?.drones.count} drones
+          game {game}: {tools ? 'editor' : 'no editor'}, {tuning.drones.count} drones
         </div>
       );
     },
