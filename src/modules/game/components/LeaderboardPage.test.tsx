@@ -238,6 +238,31 @@ describe('LeaderboardPage', () => {
     expect(router.state.location.pathname).toBe('/settings/account');
   });
 
+  it('shows a name changed while it was away, never the old one first', async () => {
+    const before = entry({ rank: 1, handle: 'Ada_99', enemiesDown: 14, isYou: true });
+    api.readLeaderboard.mockResolvedValueOnce(boardOf([before], before));
+    const router = await renderPage();
+    expect(await screen.findByText('Ada_99')).toBeInTheDocument();
+
+    // Off to the settings, where the name is changed: the board is not kept meanwhile.
+    await act(() => router.navigate({ to: '/settings/account' }));
+    await vi.waitFor(() =>
+      expect(queryClient.getQueryCache().findAll({ queryKey: ['game', 'leaderboard'] })).toEqual(
+        [],
+      ),
+    );
+    let answer: (board: Leaderboard) => void = () => {};
+    api.readLeaderboard.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+
+    await act(() => router.navigate({ to: '/leaderboard' }));
+    await vi.waitFor(() => expect(api.readLeaderboard).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('Ada_99')).not.toBeInTheDocument();
+    const after = entry({ rank: 1, handle: 'Ada_100', enemiesDown: 14, isYou: true });
+    act(() => answer(boardOf([after], after)));
+
+    expect(await screen.findByText('Ada_100')).toBeInTheDocument();
+  });
+
   it('says nothing of a name to a player who has one', async () => {
     const mine = entry({ rank: 1, handle: 'Ada_99', enemiesDown: 14, isYou: true });
     api.readLeaderboard.mockResolvedValue(boardOf([mine], mine));
