@@ -86,8 +86,8 @@ A rocket the laser cuts makes no explosion: its halves are duds.
 | --------------------------- | ------------------------- |
 | `grenade-launcher-shot.mp3` | the player lobs a grenade |
 
-A recording added by the project's owner, as it came: mono MP3 at 44.1 kHz, 0.47 s, peak about
--2.4 dB, its sound starting about 25 ms in. Where it came from and under what license: to be
+A recording added by the project's owner, as it came: mono MP3 at 44.1 kHz, 0.34 s, peak about
+-1.6 dB, its sound starting about 21 ms in. Where it came from and under what license: to be
 filled in. A grenade's blast is the rocket's (`rocket-launcher-explosion.mp3`), and its bounce the
 pieces' clank (`piece-clank.wav`), until it has recordings of its own.
 
