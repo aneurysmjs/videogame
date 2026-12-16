@@ -156,6 +156,13 @@ rules for adding text; in short:
 - **One instance per language** (`getI18n(locale)`, `src/lib/i18n.ts`, the files bundled and
   ready at once); the root hands the player's to `I18nextProvider` and sets `<html lang>`.
   Changing language hands down another instance: no global is changed.
+- **Text that ships with a chunk of its own** is a namespace in its own files, never in
+  `src/locales/`: the studio's is `studio` (`src/modules/studio/locales/{en,es,ru}.json`, the
+  physics debug view's so far). `addMessages(namespace, messages)` (`src/lib/i18n.ts`) adds it
+  to every language's instance, made already or to come, as its chunk loads; each instance has
+  a store of its own, so it never reaches `RESOURCES`. The studio's components read it with
+  `useStudioTranslation()`, its keys typed in `src/i18next.d.ts` (a type import only, erased).
+  The same test holds it to the same rules, and keeps its keys out of `src/locales/`.
 - **The choice is a stored preference**, like the theme (`src/lib/locale.ts`): picked on the
   settings page or in the account menu (both through the settings module's `useUpdateLanguage`),
   kept in localStorage (`preferred-locale`), parsed, followed by other tabs. A player picks a
@@ -593,9 +600,12 @@ workbench's page. The game (`src/modules/game/`) knows none of it.
     barricade, the arrows), the world's two answers (`physicsWorld.test.ts`), and the switches
     (`EditableGame.test.tsx`, `ArenaTab.test.tsx`: the game given it, a new game too, and
     `null` when switched off).
-- **Its text is not split off yet**: the editor's and the workbench's strings are in
+- **Its text is split off only in part**: the physics debug view's 13 keys are the studio's
+  own (`src/modules/studio/locales/`, see Languages), in its chunks alone (about 3 KB less in
+  every page, three languages). The editor's and the workbench's other strings are still in
   `src/locales/*.json` with the game's, so every page carries them (about 300 keys in three
-  languages).
+  languages): moving one is moving its keys to the studio's files and its `t` to
+  `useStudioTranslation`.
 
 Files must not be named `*.client.ts` or `*.server.ts`: TanStack Start reserves those patterns and
 its import protection refuses them in the other environment, breaking the build's prerender.
@@ -940,7 +950,10 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
   hooks/        # React Query: studioKeys; useTuningDraftOwner (the admin whose account keeps the
                 #   draft); useStartingTuning (read and settled as their game opens);
                 #   useSaveTuningDraft (one send at a time); useTuningDraftSaver (debounced, and
-                #   sent as the page closes); usePhysicsDebug (the debug view, loaded when on)
+                #   sent as the page closes); usePhysicsDebug (the debug view, loaded when on);
+                #   useStudioTranslation (the studio's own text, added as it loads)
+  locales/      # en.json, es.json, ru.json: the studio's own text (namespace `studio`), in its
+                #   chunks only
   components/   # AdminGame (the admin's game as `/` shows it: their draft read, then
                 #   EditableGame), EditableGame (GameView with the tools in their places),
                 #   EditorButton (in the game's toolbar); EditorSidebar + TuningPanel

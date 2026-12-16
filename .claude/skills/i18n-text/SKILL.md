@@ -30,6 +30,12 @@ files through `t()`: never hardcode display text in a component.
 - `src/hooks/useStoredLocale.ts` → the root's `<I18nextProvider i18n={getI18n(locale)}>` and
   `<html lang>`. The language is picked in the account menu (`AccountMenu`, signed in only).
 - `src/i18next.d.ts`: **keys are typed.** `t('a.key.not.in.en.json')` fails `pnpm typecheck`.
+- **The studio's own text** (`src/modules/studio/locales/{en,es,ru}.json`, namespace `studio`)
+  ships only in the studio's chunks, never in a player's page. Its components read it with
+  `useStudioTranslation()` (`studio/hooks/`, which adds it to every instance as it loads,
+  through `addMessages`), its keys as data typed `StudioMessageKey`. New text for an admin-only
+  tool goes there, with the same rules, in all three files; so far it holds the physics debug
+  view's, and the rest of the editor's and the workbench's is still in `src/locales/`.
 
 ## Steps for each new or changed visible string
 

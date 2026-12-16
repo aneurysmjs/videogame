@@ -1,0 +1,15 @@
+{
+  "editor.physics_debug.ahead": "Дуга впереди, без препятствий",
+  "editor.physics_debug.blast": "Взрыв: центр и радиус",
+  "editor.physics_debug.colliders": "Коллайдеры: уровень, граната, люди (тёмные — спят)",
+  "editor.physics_debug.contact": "Контакт и нормаль поверхности",
+  "editor.physics_debug.falloff": "Урон падает до ¾, ½, ¼",
+  "editor.physics_debug.label": "Отладка физики",
+  "editor.physics_debug.path": "Пройденный путь",
+  "editor.physics_debug.sight": "Линии обзора взрыва: свободна, перекрыта",
+  "editor.physics_debug.velocity": "Скорость (за десятую долю секунды)",
+  "game.toolbar.physics_debug": "Отладка физики",
+  "workbench.arena.debug": "Отладка",
+  "workbench.arena.physics_debug": "Отладка физики",
+  "workbench.arena.physics_debug_line": "Рисует поверх игры то, что держит физический движок: коллайдеры, пути и скорости гранат, контакты, радиус и линии обзора каждого взрыва."
+}

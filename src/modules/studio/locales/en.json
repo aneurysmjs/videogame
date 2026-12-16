@@ -1,0 +1,15 @@
+{
+  "editor.physics_debug.ahead": "Arc ahead, with nothing in its way",
+  "editor.physics_debug.blast": "Blast: centre and reach",
+  "editor.physics_debug.colliders": "Colliders: level, grenade, people (dark: asleep)",
+  "editor.physics_debug.contact": "Contact, and the surface’s normal",
+  "editor.physics_debug.falloff": "Damage falling to ¾, ½, ¼",
+  "editor.physics_debug.label": "Physics debug",
+  "editor.physics_debug.path": "Path flown",
+  "editor.physics_debug.sight": "Blast’s sight lines: clear, blocked",
+  "editor.physics_debug.velocity": "Velocity (a tenth of a second)",
+  "game.toolbar.physics_debug": "Physics debug",
+  "workbench.arena.debug": "Debug",
+  "workbench.arena.physics_debug": "Physics debug",
+  "workbench.arena.physics_debug_line": "Draws what the physics engine holds over the game: colliders, grenades’ paths and velocities, contacts, and each blast’s reach and sight lines."
+}

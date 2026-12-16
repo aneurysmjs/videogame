@@ -1,0 +1,15 @@
+{
+  "editor.physics_debug.ahead": "Arco por delante, sin nada en medio",
+  "editor.physics_debug.blast": "Explosión: centro y alcance",
+  "editor.physics_debug.colliders": "Colisionadores: nivel, granada, personas (oscuros: en reposo)",
+  "editor.physics_debug.contact": "Contacto, y la normal de la superficie",
+  "editor.physics_debug.falloff": "Daño que baja a ¾, ½, ¼",
+  "editor.physics_debug.label": "Depuración de física",
+  "editor.physics_debug.path": "Trayectoria recorrida",
+  "editor.physics_debug.sight": "Líneas de visión de la explosión: libres, bloqueadas",
+  "editor.physics_debug.velocity": "Velocidad (una décima de segundo)",
+  "game.toolbar.physics_debug": "Depurar física",
+  "workbench.arena.debug": "Depuración",
+  "workbench.arena.physics_debug": "Depurar física",
+  "workbench.arena.physics_debug_line": "Dibuja sobre el juego lo que tiene el motor de física: colisionadores, trayectorias y velocidades de las granadas, contactos, y el alcance y las líneas de visión de cada explosión."
+}

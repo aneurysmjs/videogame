@@ -48,6 +48,7 @@ import { type HudState, INITIAL_HUD, reportHealth } from '@/modules/game/lib/hud
 import { VITALS } from '@/modules/game/lib/vitals';
 import { PhysicsDebugLegend } from '@/modules/studio/components/PhysicsDebugLegend';
 import { usePhysicsDebug } from '@/modules/studio/hooks/usePhysicsDebug';
+import { useStudioTranslation } from '@/modules/studio/hooks/useStudioTranslation';
 import {
   type ArenaForm,
   arenaSchema,
@@ -133,6 +134,8 @@ export const ArenaTab: FC<ArenaTabProps> = ({
   initialCount = COUNT,
 }) => {
   const { t } = useTranslation();
+  /** The studio's own text (the debug switch's), apart from the shared files. */
+  const studio = useStudioTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Game | null>(null);
   const [status, setStatus] = useState<Status>('loading');
@@ -484,11 +487,11 @@ export const ArenaTab: FC<ArenaTabProps> = ({
           <p className="text-xs text-muted-foreground">{t('workbench.arena.time_line')}</p>
         </Group>
 
-        <Group title={t('workbench.arena.debug')}>
+        <Group title={studio.t('workbench.arena.debug')}>
           <Toggle
             name="debug"
-            label={t('workbench.arena.physics_debug')}
-            description={t('workbench.arena.physics_debug_line')}
+            label={studio.t('workbench.arena.physics_debug')}
+            description={studio.t('workbench.arena.physics_debug_line')}
             control={control}
           />
         </Group>
