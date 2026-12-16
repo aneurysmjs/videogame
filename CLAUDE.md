@@ -15,7 +15,8 @@ Node first (below).
 - `pnpm dev` — start the dev server on port 3000
 - `pnpm dev:local` — the same, calling a videogame API run on this machine: Vite's mode
   `local-api`, whose committed `.env.local-api` sets `VITE_API_URL=http://localhost:4001` (see
-  "The videogame API")
+  "The videogame API"). With the game server beside it, `/play` plays online: README.md's
+  "Playing online on this machine"
 - `pnpm build` — production build into `dist/client` (a **client** pass, a **server** pass used only
   at build time, then a prerender of the SPA shell; config/CSS issues often surface only in the
   server pass), then `scripts/check-build.mts`, which fails the build if the dev server's
@@ -100,7 +101,8 @@ A React **single-page app** built on **TanStack Start** (Vite-based) in **SPA mo
 **videogame API** (another repo), from the browser, on another origin (see "The videogame
 API"). The **game server** (`server/`, see "The game server") is a second program built from this
 repo, for matches online: it runs in a container of its own and shares the game's rules, not the
-site's pages. So, for the site:
+site's pages. The page `/play` opens a WebSocket to it, at the address a ticket from the API names
+(see "Online matches"). So, for the site:
 
 - **No `createServerFn`, no server routes (`src/routes/api.*.ts`), no cookies.** They would build,
   then fail on Amplify (nothing answers them: the site is static files). Keep data in the browser
@@ -737,10 +739,22 @@ src/modules/game/
                 #   roomCodes.ts (freshRoomCode, isServerCharacter), versions.ts (the rules and
                 #   content hashes a hello carries: rulesFiles, rulesHash, contentHash,
                 #   isServerEntry), interpolation.ts (the site's alone: CLIENT_ONLY)
+    onlineClient/ # the site's side of a match, outside online/ so the rules hash never covers
+                #   it: inputs.ts (inputFor: the keys and angles a step sends, each angle
+                #   wrapped to within a turn, sentAngle; NOTHING_PRESSED), session.ts (the
+                #   connection's rules: afterClose, from a close and what came before it to a
+                #   retry or an Ending; RECONNECT, retryDelay, ticketEnding, offersOf),
+                #   roster.ts (rosterNews: who joined, dropped, came back or left; seatLabels),
+                #   roomLink.ts (typedRoomCode, roomLink), meter.ts (metered, rateAt: a
+                #   second's count and bytes, for the readout)
   engine/       # three.js + DOM, no React
     createGame.ts  # single-player: the loop (input → stepGame → events played → views
                    #   synced), the laser's port over the views, the shake and the kick of the
                    #   view; the Game handle
+    createOnlineGame.ts # a match online: no rules of its own, every seat drawn from the
+                   #   server's states through the interpolation buffer; the keys and angles
+                   #   sent 60 times a second; name tags over the others' heads; the OnlineGame
+                   #   handle (welcome, state, setLabels, setActive, play, bufferDepth, dispose)
     stage.ts       # createStage: the renderer (no shadows on a low tier) and its canvas, the
                    #   scene with its sky, fog and the level (createWorld); fit (the canvas and a
                    #   camera's aspect to the container, as it resizes); dispose
@@ -851,7 +865,12 @@ src/modules/game/
     play.generated.ts # the API's play module's types (pnpm api:types; never edited); play.api.ts
                    #   (its client), play.types.ts (PlayTicket)
     playTickets.ts # requestPlayTicket: a ticket to join a room by its code or make one on a
-                   #   level, and the game server to take it to (nothing calls it yet)
+                   #   level, and the game server to take it to
+    playConnection.ts # createPlayConnection: a match's socket, from the ticket to its end: hello,
+                   #   pings, every close code's rule (session.ts), reconnecting, leave on
+                   #   pagehide; NetStats for the readout. Its browser parts (the socket, the
+                   #   ticket, the clock, the page) come in as PlayConnectionDeps
+    playVersions.ts # PLAY_VERSIONS: the rules and content hashes Vite writes into the bundle
     assetFacts.ts  # readAssetFacts: what each file in assets/ costs, read from disk (Node only:
                    #   the budgets' test and `pnpm assets`, never the bundle); inspectModel (what
                    #   is in a .glb, for the checks); the manifest (refreshManifest,
@@ -871,7 +890,8 @@ src/modules/game/
                 #   weapons, the reload), Crosshair, MouseHint and ControlsHint are HUD;
                 #   GameToolbar is the menu's button (after any tools); PauseMenu is the menu over
                 #   a paused game; LoadingBar shows the models coming; LeaderboardPage is
-                #   /leaderboard
+                #   /leaderboard; online (see Online matches): OnlinePage is /play, Lobby makes
+                #   or joins a room, OnlineMatch runs one (OnlineMenu, NetReadout)
 
 src/modules/studio/             # the admin's tools, never in a player's page (see "The studio")
   lib/          # pure: contentDiff.ts (tunedContent: the definitions with the editor's tuning in
@@ -2603,6 +2623,46 @@ plugin for the dev server only (see Editor).
   port is timed (`meterLaser`) only then. It goes through a
   `createLatest` store (`src/lib/createLatest.ts`, read with `useSyncExternalStore`), not
   `GameView`'s state, so the page, editor included, is not drawn again twice a second.
+- **Online matches** (`/play`, `routes/play.tsx`; the plan and its decisions are the API repo's
+  `docs/engineering/two-player-online-multiplayer.md`): two signed-in players in a room on a
+  game server (see "The game server"), each drawn from the server's states. Running it on one
+  machine is README.md's "Playing online on this machine".
+  - **The entry**: "Play online", in the header beside Home, on every page, signed in or out,
+    whenever the build has an API (`API_CONFIG.ok`; without one, `/play` sends to `/`). Signed
+    out, the page asks for a sign-in (`SignedInOnly`). Nothing asks the API whether online play
+    is on: a ticket is asked for only on Create or Join, and a `503` says it is not switched on
+    yet.
+  - **The lobby** (`Lobby`): Create a room (on `yard`), or a code to Join, put in capitals and
+    checked for its shape before it is sent (`typedRoomCode`). `?room=` opens a room's link at
+    once; once welcomed, the address names the room (`replace`), and back in the lobby it does
+    not.
+  - **The connection** (`infra/playConnection.ts`) asks the API for a ticket, opens the socket
+    the ticket names, sends `hello` and pings every 2 s once seated. What a close means is
+    `lib/onlineClient/session.ts`'s, by the reason the server gave: a drop returns to the seat
+    with the resume token (0.5 s, doubling to 8 s, a quarter either way) while the seat's 30 s
+    last, then joins once more with a new ticket, then says "Lost the connection" (Rejoin, Back
+    to the lobby). Ten seconds with no state count as a drop, and a second shows the readout's
+    "No word from the server…". `replaced`, `1012` (the server restarted), a version that
+    differs and the rest end the match with their own line and what can be done
+    (`offersOf`). It sends `leave` on `pagehide`, so a reload joins again at a spawn.
+  - **The view** (`engine/createOnlineGame.ts`, loaded with `import()` on the first `welcome`,
+    so the lobby never loads three.js) runs no rules: it sends her keys and angles each step
+    (`inputFor`, every angle wrapped to within a turn, since the server refuses one past it),
+    and draws each seat a little in the past from the interpolation buffer. Each `welcome`
+    starts a new buffer and a new view clock, so a return never slides from where she was.
+    Nothing pauses: the menu (Escape, or letting go of the mouse) and a hidden tab send one
+    still input, and the match goes on.
+  - **What the players see** (`OnlineMatch`): the room's code, Copy link and the seats; a status
+    line (connecting, reconnecting, "… joined", "… is reconnecting", "… is back", "… left");
+    name tags over the others' heads, the account's handle or "Player N"; the round trip in a
+    corner (`NetReadout`), and for the admin the buffer's depth, states a second, KB/s received
+    and frames it could not read.
+  - **The two versions** a `hello` carries come from `PLAY_VERSIONS` (`infra/playVersions.ts`):
+    `vite.config.mts` works them out with `config/vite/playVersions.ts`, as the server's build
+    does, and writes them in as `__PLAY_VERSIONS__` (`playVersions.test.ts` checks them against
+    the files). Worked out once, when the config loads: after a change to the rules or the
+    content, restart the dev server and build the game server again, or the page says "A new
+    version of the game is out".
 
 ## The game server (`server/`)
 
@@ -2635,7 +2695,8 @@ socket to that server and sends the ticket in its `hello`.
   zod go into the one file, which runs with no `node_modules`. It writes the `rules` and
   `content` hashes in as `__PLAY_VERSIONS__`, worked out by `config/vite/playVersions.ts`, which
   loads `versions.ts` and the content with Vite's `runnerImport` and the alias: no config loader
-  of Vite 8 resolves `@/` in a config's own imports.
+  of Vite 8 resolves `@/` in a config's own imports. The site's `vite.config.mts` writes the same
+  two into its bundle, from the same function (see "Online matches").
 - **Its settings**, from the environment (blank is unset; `readConfig` names every problem and
   never shows the secret): `PLAY_TICKET_SECRET` (the API's, 32 bytes at least),
   `PLAY_SERVER_ID` (the id the API's `PLAY_SERVER_ID` names), `PLAY_SERVER_CHARACTER` (the
@@ -2654,9 +2715,10 @@ socket to that server and sends the ticket in its `hello`.
   real sockets on a port the system picks: `server.test.ts` plays every rule end to end (seats,
   resume, every close code, the limits, a room whose step throws, stopping), and
   `bundle.test.ts` builds both bundles into a temp folder and runs them as `node` would.
-- **Locally**: the API with `PLAY_URL=ws://localhost:4002/play` and the same secret and id,
-  `server/.env` from `server/.env.example`, `pnpm server:build`, `pnpm server:start`, and
-  `pnpm server:client` to try it alone.
+- **Locally**: README.md's "Playing online on this machine": the API with
+  `PLAY_URL=ws://localhost:4002/play` and the same secret and id, `server/.env` from
+  `server/.env.example`, `pnpm server:build`, `pnpm server:start` and `pnpm dev:local`.
+  `pnpm server:client` tries the server alone, with no API and no browser.
 - **Its container** is `server/Dockerfile` (`node:26-slim` and the one file) and
   `server/compose.yml`: 128 MB with no swap, Node's heap 64 MB, port 4002 on loopback, nginx in
   front. Deploying it is the plan's Phase 5.
