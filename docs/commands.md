@@ -92,7 +92,8 @@ Node first (below).
 - **CI** (`.github/workflows/ci.yml`) would run the same checks on every push and pull request,
   but its job is **disabled** for now (`if: false`): the pre-push hook is the gate. The game
   server's workflows are apart from it: `play.yml` runs typecheck, lint, `fmt:check` and the
-  tests before it deploys, and `play-runs.yml` runs only by hand. Deleting
+  tests before it deploys a new build (not for settings only), and `play-runs.yml` runs only by
+  hand. Deleting
   that line is not enough to turn it on any more. `pnpm check` begins with `api:types:check`,
   which needs the API's specs, so the job must first check out `videogame-api` beside this repo
   (or point `VIDEOGAME_API_SPECS` at its `openapi/`).

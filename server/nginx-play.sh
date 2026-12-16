@@ -40,7 +40,8 @@ BLOCK=$(
   cat <<'EOF'
 
 	# The game server (docker compose in ~drone/videogame-play), its WebSocket at /play: written
-	# by nginx-play.sh (the game UI's server/). Only this path: /play/1 and on are blocks of their own.
+	# by nginx-play.sh (the game UI's server/). This exact path alone: /play/1 and the like go on to
+	# the API's location /.
 	location = /play {
 		proxy_pass http://127.0.0.1:4002;
 		proxy_http_version 1.1;
