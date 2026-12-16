@@ -14,7 +14,8 @@ section listed below).
 - [docs/studio.md](docs/studio.md): the physics debug view, Editor, Saved tuning, the readout
 - [docs/workbench.md](docs/workbench.md): the workbench's tabs (Assets, Fit, Camera, Level, Arena,
   Cuts)
-- [docs/game-server.md](docs/game-server.md): the game server
+- [docs/game-server.md](docs/game-server.md): the game server, Deploying (the workflow, nginx's
+  `/play`), Runs against the droplet
 - [docs/online-matches.md](docs/online-matches.md): online matches at `/play`: the entry, the
   lobby, the connection, the view, what the players see, the two versions
 - [docs/game/layout.md](docs/game/layout.md): every file of the game and the studio, and what it
@@ -63,7 +64,9 @@ but not 23. On an older Node the `.mts` scripts fail with `ERR_UNKNOWN_FILE_EXTE
   (`pnpm bench:cuts`) and the game server (`pnpm server:build`, `server:start`, `server:client`,
   `server:load`): see [docs/commands.md](docs/commands.md).
 - **Deploying is a push to `main`**: AWS Amplify builds it (`amplify.yml`). See
-  [docs/hosting.md](docs/hosting.md).
+  [docs/hosting.md](docs/hosting.md). The same push deploys the game server to the droplet when
+  what it runs changed (`.github/workflows/play.yml`): see
+  [docs/game-server.md](docs/game-server.md)'s "Deploying".
 
 ## Architecture
 

@@ -21,7 +21,9 @@ Node first (below).
   `/__content` route (the editor's Save to project) is anywhere in `dist/client`
 - **Deploying is a push to `main`**: the `videogame` app on AWS Amplify Hosting builds it
   (`amplify.yml`) and serves it at https://main.d24byiwzgxjifk.amplifyapp.com. There is no deploy
-  script. See "Hosting".
+  script. See "Hosting". The same push runs the game server's workflow
+  (`.github/workflows/play.yml`), which deploys it to the droplet only when the server's bundle,
+  `Dockerfile` or `compose.yml` changed (see "The game server")
 - `pnpm lint` / `pnpm lint:fix` — lint with **oxlint** (Rust-based; config in `.oxlintrc.json`, not ESLint)
 - `pnpm fmt` / `pnpm fmt:check` — format with **oxfmt** (Rust-based; config in `.oxfmtrc.json`, not Prettier)
 - `pnpm test:unit` — run Vitest (watch mode by default)
@@ -57,10 +59,18 @@ Node first (below).
 - `pnpm server:start` — run `dist/play/server.mjs` on port 4002, with its settings from
   `server/.env` (copied from `server/.env.example`; the shell's win)
 - `pnpm server:client` — two scripted players against it: one makes a room on yard, the other
-  joins by its code, both walk at random, a line a second (`--url`, `--seconds`, `--origin`)
+  joins by its code, both walk at random, a line a second (`--url`, `--seconds`, `--origin`).
+  `node dist/play/client.mjs slow` is two players, one of whom stops reading her socket
+  (`--after`, 10 s) and goes on sending, a line on each change of her seat, until she is closed
+  or `--seconds` (600) pass: what closes a player who stops reading
 - `pnpm server:load` — the load test (`scripts/play-load.mts`, Docker): the server's image in a
   container the droplet's size, rooms of two filled step by step until ticks run late or memory
-  nears its cap; a JSON line a step. `--steps 1 --hold 1800` is the long run
+  nears its cap; a JSON line a step. `--steps 1 --hold 1800` is the long run (`--every 60`
+  adds a line a minute). `--droplet <ssh host> --url wss://…/play` runs it against the server
+  running there instead, through nginx (`--origin`, `--address-header`, at most 150 rooms), with
+  the server's `PLAY_TICKET_SECRET` and `PLAY_SERVER_ID` in the environment: the cgroup read
+  over SSH and the health through a tunnel. `.github/workflows/play-runs.yml` runs it (see "The
+  game server")
 - `pnpm typecheck` — `tsc --noEmit`, then `tsc -p scripts` for the scripts (their own config:
   Node's module resolution, `strict`). **`vite build` transpiles but does not type-check**, so
   this is the only thing that catches type errors. Keep it green.
@@ -80,7 +90,9 @@ Node first (below).
   `scripts/install-hooks.test.mts` (the hook run with a fake `node`) holds the two together. A
   change to the hook reaches `.git/hooks/` with `pnpm hooks`.
 - **CI** (`.github/workflows/ci.yml`) would run the same checks on every push and pull request,
-  but its job is **disabled** for now (`if: false`): the pre-push hook is the gate. Deleting
+  but its job is **disabled** for now (`if: false`): the pre-push hook is the gate. The game
+  server's workflows are apart from it: `play.yml` runs typecheck, lint, `fmt:check` and the
+  tests before it deploys, and `play-runs.yml` runs only by hand. Deleting
   that line is not enough to turn it on any more. `pnpm check` begins with `api:types:check`,
   which needs the API's specs, so the job must first check out `videogame-api` beside this repo
   (or point `VIDEOGAME_API_SPECS` at its `openapi/`).

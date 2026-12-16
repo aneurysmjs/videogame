@@ -23,7 +23,8 @@ socket to that server and sends the ticket in its `hello`.
   address, late ticks and shedding, as pure functions), `loop.ts` (`startTickLoop`: 60 ticks a
   second on `performance.now`, catching up at most 5 and dropping the rest), `setups.ts` (each
   level's spawns and speed), `log.ts` (one JSON object a line), `client.ts` and `clientMain.ts`
-  (the scripted client), `vite.config.mts`, `Dockerfile`, `compose.yml`, `.env.example`, and
+  (the scripted client: `try`, `load` and `slow`), `vite.config.mts`, `Dockerfile`,
+  `compose.yml`, `nginx-play.sh` (nginx's `/play` on the droplet, below), `.env.example`, and
   `ticket-example.json`, a byte-for-byte copy of the API's `crates/play/ticket-example.json`:
   the API's test makes that token, and `tickets.test.ts` takes it.
 - **Its build** (`pnpm server:build`): two Vite SSR builds of `server/vite.config.mts` (the
@@ -57,4 +58,114 @@ socket to that server and sends the ticket in its `hello`.
   `pnpm server:client` tries the server alone, with no API and no browser.
 - **Its container** is `server/Dockerfile` (`node:26-slim` and the one file) and
   `server/compose.yml`: 128 MB with no swap, Node's heap 64 MB, port 4002 on loopback, nginx in
-  front. Deploying it is the plan's Phase 5.
+  front, its log kept to 50 MB. It runs on the droplet: "Deploying", below.
+
+## Deploying
+
+The game server runs on the API's droplet (1 vCPU, 961 MB, no swap), beside the API's stack and
+apart from it: the compose project `videogame-play` in the deploy user's `~/videogame-play/`, the
+image `ghcr.io/aneurysmjs/videogame-play`, port 4002 on loopback. nginx forwards
+`wss://videogame-api.jero.dev/play` to it, so players reach it on the API's domain and certificate.
+Deploying one never restarts the other.
+
+- **`.github/workflows/play.yml`** ("Game server") runs on every push to `main`, and by hand
+  (`force` starts the same image again). Three jobs:
+  - `build` runs `pnpm server:build` and takes the **fingerprint**: one sha256 of
+    `dist/play/server.mjs`, `server/Dockerfile` and `server/compose.yml`. The bundle is the same
+    bytes from the same source, so the fingerprint changes only when what the server runs does.
+    It is compared over SSH with the label `videogame.play.fingerprint` on the running container.
+    Equal (a change to the site alone, most pushes) and the run stops there. Different, it runs
+    typecheck, lint, `fmt:check` and the tests. Not `api:types:check`: the API's repository is
+    private, so the runner cannot check it out, and the pre-push hook still runs it.
+  - `publish` builds the image for `linux/amd64` from that bundle and pushes `latest` and the
+    commit's short sha, labelled with the fingerprint.
+  - `deploy` (the `production` environment) checks the settings (of the secret, only its length
+    is printed), copies `compose.yml` and `nginx-play.sh` to `~/videogame-play/`, pulls and
+    starts the image (`up -d --no-build`), and prunes the old one. The droplet logs in to GHCR
+    with the run's own token, in a Docker config of its own (`~/videogame-play/.docker`, never
+    `~/.docker`, which the API's deploy uses), and logs out after the pull. Then the smoke test:
+    health on `127.0.0.1:4002` within a minute, the container's label is this build's, and it is
+    published on `127.0.0.1:4002` alone.
+
+  A deploy restarts the server, so it ends every match in progress: both players are told
+  ("The game server restarted, and the room went with it."). One deploy or run at a time
+  (`play-droplet`). Without `DROPLET_IP` the workflow builds, says it deploys nothing, and stops.
+
+- **What it needs**, in the repository's settings (Settings → Secrets and variables → Actions),
+  never in a file:
+
+  | Name                    | Kind               | Value                                                                                                                                       |
+  | ----------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `DROPLET_IP`            | secret             | The droplet's address. A secret here, a variable in the API's repository: this one is public, its logs too, and a secret is masked in them. |
+  | `DROPLET_SSH_KEY`       | secret             | The deploy user's private key, the API's. Set it from the file: `gh secret set DROPLET_SSH_KEY < ~/.ssh/<deploy-key>`.                      |
+  | `PLAY_TICKET_SECRET`    | secret             | The same text as the API's `PLAY_TICKET_SECRET`: at least 32 bytes (`openssl rand -base64 48`).                                             |
+  | `DROPLET_USER`          | variable           | `drone`                                                                                                                                     |
+  | `PLAY_SERVER_ID`        | variable           | `nyc1`: the API's `PLAY_SERVER_ID`.                                                                                                         |
+  | `PLAY_SERVER_CHARACTER` | variable           | `N`                                                                                                                                         |
+  | `PLAY_ALLOWED_ORIGINS`  | variable           | `https://videogame.jero.dev,https://www.videogame.jero.dev`                                                                                 |
+  | `PLAY_MAX_ROOMS`        | variable, optional | The room limit, when it is not the build's `ROOM_LIMIT`.                                                                                    |
+
+- **Switching it on** goes in this order, each step checked before the next. First, the settings
+  above, then a merge to `main` (or the workflow by hand): the server starts on loopback, and
+  nothing reaches it yet. Second, nginx, once, on the droplet:
+  `sudo bash ~/videogame-play/nginx-play.sh`. Third, the API's three settings, all three or
+  none: `PLAY_TICKET_SECRET` (a secret, the same text), `PLAY_URL`
+  (`wss://videogame-api.jero.dev/play`) and `PLAY_SERVER_ID` (`nyc1`). Until the API has them, it
+  gives no tickets, and nobody plays online.
+- **`server/nginx-play.sh`** adds `location = /play` to the API's site
+  (`/etc/nginx/sites-available/videogame-api`), beside its `location /`. Run it as root.
+  `--dry-run` shows the change and makes none. Before it changes anything, it checks:
+  - nginx's config passes `nginx -t`;
+  - the game server answers on `127.0.0.1:4002`, and its health gives its room limit;
+  - nginx has the connections: a socket through nginx is two, so each worker needs
+    2 × (2 × rooms + 50) + 64. It reads `worker_connections` and the workers' open-file limit
+    from nginx. With the droplet's one worker and 768 connections, 75 rooms need 464;
+  - the site is enabled, with one TLS server block for `videogame-api.jero.dev` and one
+    `location /` to `127.0.0.1:4001`, certbot's lines beside them, and no `/play` anywhere else.
+
+  It also prints the certificate's expiry and certbot's renewal settings. Then it backs the file
+  up to `/var/backups/videogame-play/` and writes the block. If `nginx -t` fails, it puts the copy
+  back. Otherwise it reloads nginx, which keeps open sockets: matches go on. Last, it checks
+  through nginx: 101 for a socket to `/play`, and 200 for the API's health. A second run finds
+  its block and changes nothing. A `/play` block it did not write stops it. It prints the command
+  that undoes it: the backup copied back, `nginx -t` and a reload.
+
+- **On the droplet**, over SSH: `curl -s 127.0.0.1:4002/health | jq` and
+  `docker logs videogame-play-play-1`. Each socket's `open` and `close` is a line, and the load
+  is a line each minute. Docker keeps the newest 50 MB.
+
+## Runs against the droplet
+
+`.github/workflows/play-runs.yml` runs by hand only, from a GitHub runner, through nginx as a
+player's socket comes. `what` picks the run:
+
+- **`load`** is the plan's brief load test: rooms of two, at 75, 100, 125 and 150 rooms, five
+  minutes each, about 25 minutes and 10 GB in all. Never above 150: 300 sockets are 600 of the
+  768 connections nginx has.
+- **`long`** is one room of two for 3 h 55 m, under a room's four-hour life. It reads memory and
+  late ticks each minute (`--every 60`), and the cgroup each second.
+- **`slow`** (`client.mjs slow`) is two players, one of whom stops reading her socket after
+  10 s and goes on sending, for at most ten minutes. It prints a line on each change of her
+  seat, as the other player sees it, and every ten seconds, then the server's `close` lines. It
+  shows what closes her: the server's `too_slow`, or nginx's `send_timeout`.
+
+Each run ends every match in progress, so it runs at an agreed time, with nobody playing, and
+never beside a deploy or another run. The clients sign their own tickets with the server's
+secret, which stays in GitHub's secrets: no API and no account. Each run first checks that the
+droplet runs this commit's build: a server built from other rules would refuse every client
+(`version_mismatch`).
+
+`load` and `long` restart the server first, with Node's pages dropped, so its memory counts
+Node's own program, as the plan's numbers do. `load` also adds two settings of its own, in
+`compose.runs.yml` beside the compose file: `CLIENT_IP_HEADER=X-Load-Address` and
+`PLAY_MAX_ROOMS=200`. nginx writes `X-Real-IP`, so every client on the runner would be one
+address, and the server takes 4 sockets and 30 joins a minute from one address. nginx passes
+`X-Load-Address` on as it is, and the clients give each pair an address of its own. While it
+runs, anyone could name any address. The last step always puts the deploy's settings back,
+whether the run passed, failed or was cancelled: it removes `compose.runs.yml`, starts the
+server again, and checks its health. What the run read is kept as its artifact
+(`play-<what>-<run id>`).
+
+From a machine with SSH to the droplet, the same runs are `pnpm server:load --droplet <host>` and
+`node dist/play/client.mjs slow` (see [commands.md](commands.md)), with `PLAY_TICKET_SECRET` and
+`PLAY_SERVER_ID` in the environment.
