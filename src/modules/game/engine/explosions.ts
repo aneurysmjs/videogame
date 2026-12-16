@@ -18,9 +18,14 @@ const FIREBALL = {
 
 /** How a grenade's blast is drawn, beyond its look (`lib/explosionLook.ts`). */
 const BLAST = {
-  /** The most of each drawn at once: a grenade's blast is some 20 bright, 28 flames and smoke. */
-  bright: 160,
-  clouds: 256,
+  /**
+   * The most of each drawn at once. A grenade's blast is 21 bright (its flash and sparks), 28
+   * flames and puffs of smoke, and 2 on the ground. The editor's fastest launcher (30 rounds, a
+   * grenade every 0.1 s) asked for up to 187, 429 and 15 at once on the yard; past these, the
+   * oldest blasts' are what is not drawn (`sync` draws the youngest first).
+   */
+  bright: 256,
+  clouds: 512,
   ground: 32,
   /** As cold as its fire gets, and the colour of its smoke. */
   ember: '#4a1c0c',
@@ -300,7 +305,10 @@ export function createExplosionView(
       const lit: Lit[] = [];
       const live = new Set<number>();
 
-      for (const explosion of explosions.going) {
+      // The youngest first: past a layer's room, what is not drawn is the oldest blasts' smoke,
+      // never a blast just gone off.
+      const youngestFirst = [...explosions.going].sort((a, b) => a.age - b.age);
+      for (const explosion of youngestFirst) {
         const weapon = weapons.find(({ id }) => id === explosion.weapon);
         if (!weapon) {
           continue;

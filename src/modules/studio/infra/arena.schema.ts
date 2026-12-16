@@ -33,6 +33,8 @@ export interface ArenaForm {
   drones: boolean;
   speed: number;
   seed: string;
+  /** The physics debug view drawn over the game. */
+  debug: boolean;
 }
 
 /** The seed as typed: a whole number, `MIN_SEED` to `MAX_SEED`. */
@@ -53,6 +55,7 @@ export const arenaSchema = z.strictObject({
   drones: z.boolean(),
   speed: z.number().refine((speed) => ARENA_SPEEDS.includes(speed), SPEED_MESSAGE),
   seed: seedSchema,
+  debug: z.boolean(),
   // It takes what the form holds.
 }) satisfies z.ZodType<unknown, ArenaForm>;
 

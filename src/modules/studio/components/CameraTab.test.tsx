@@ -33,6 +33,7 @@ vi.mock('@/modules/game/engine/createGame', () => ({
       respawnEnemies: vi.fn<Game['respawnEnemies']>(),
       setCamera: vi.fn<Game['setCamera']>(),
       lookFrom: vi.fn<Game['lookFrom']>(),
+      setOverlay: vi.fn<Game['setOverlay']>(),
       play: vi.fn<Game['play']>(),
       played: vi.fn<Game['played']>(() => ({ enemiesDown: 0, deaths: 0, gameSeconds: 0 })),
       dispose: vi.fn<Game['dispose']>(),

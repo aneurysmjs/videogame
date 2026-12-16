@@ -15,7 +15,7 @@ import {
   type SolidPiece,
   type SolidSource,
 } from '@/modules/game/engine/fragments';
-import type { FrameView, GameFrame } from '@/modules/game/engine/frame';
+import type { FrameView, GameFrame, MakeOverlay } from '@/modules/game/engine/frame';
 import { createGrenadeView } from '@/modules/game/engine/grenades';
 import { createKeyboardInput } from '@/modules/game/engine/input';
 import { contactOf, createLaserBeam } from '@/modules/game/engine/laserBeam';
@@ -160,6 +160,12 @@ export interface Game {
    * setting does. It stays there until the mouse tilts it.
    */
   lookFrom(view: CameraView): void;
+  /**
+   * Draw something over the game from the next frame (`make`: the admin's physics debug view),
+   * synced after its views, or take it away (`null`). The one before is released. None by
+   * default, and then it costs the frame nothing.
+   */
+  setOverlay(make: MakeOverlay | null): void;
   /**
    * Take the mouse: focus the game and lock the pointer to it, as a click on the game does. Call
    * it from a click or a key (not Escape): browsers lock the pointer only then.
@@ -457,6 +463,8 @@ export function createGame(
    */
   let physics: PhysicsWorld | null = null;
   let disposed = false;
+  /** Drawn over the game from outside (`setOverlay`): none but the admin's debug view. */
+  let overlay: FrameView | null = null;
   loadPhysics().then(
     (rapier) => {
       if (!disposed) {
@@ -885,6 +893,7 @@ export function createGame(
     for (const view of views) {
       view.sync(frame);
     }
+    overlay?.sync(frame);
     respawned = false;
     // The frame is drawn from the camera turned by the shake and her last shot's kick; the camera
     // itself stays still, so neither moves her aim.
@@ -949,6 +958,11 @@ export function createGame(
       mouse.lookFrom(view);
     },
 
+    setOverlay(make) {
+      overlay?.dispose();
+      overlay = make ? make({ scene, setup: () => setup, physics: () => physics }) : null;
+    },
+
     play() {
       mouse.lock();
     },
@@ -965,6 +979,8 @@ export function createGame(
       for (const view of views) {
         view.dispose();
       }
+      overlay?.dispose();
+      overlay = null;
       input.dispose();
       mouse.dispose();
       sound.dispose();

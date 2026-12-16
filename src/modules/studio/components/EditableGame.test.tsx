@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type { CreateGameParams, GameEvents } from '@/modules/game/engine/createGame';
+import type { MakeOverlay } from '@/modules/game/engine/frame';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
 import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
@@ -14,12 +15,14 @@ import type { TuningDraftSaver } from '@/modules/studio/hooks/useTuningDraftSave
 const game = vi.hoisted(() => ({
   events: null as GameEvents | null,
   setTuning: vi.fn<(tuning: Tuning) => void>(),
+  setOverlay: vi.fn<(make: MakeOverlay | null) => void>(),
 }));
 vi.mock('@/modules/game/engine/createGame', () => ({
   createGame: (_container: HTMLElement, options: CreateGameParams) => {
     game.events = options.events ?? null;
     return {
       setTuning: game.setTuning,
+      setOverlay: game.setOverlay,
       setPaused() {},
       play() {},
       played: () => ({ enemiesDown: 0, deaths: 0, gameSeconds: 0 }),
@@ -27,6 +30,10 @@ vi.mock('@/modules/game/engine/createGame', () => ({
     };
   },
 }));
+
+// The physics debug view stands in too: the game is given this, once it has loaded.
+const debugView = vi.hoisted(() => ({ make: () => ({ sync() {}, dispose() {} }) }));
+vi.mock('@/modules/studio/engine/physicsDebug', () => ({ createPhysicsDebug: debugView.make }));
 
 // The editor's model previews need WebGL too: they count how often they are started.
 const previews = vi.hoisted(() => ({ created: vi.fn<() => void>() }));
@@ -71,6 +78,7 @@ const STATS: GameStats = {
 beforeEach(() => {
   game.events = null;
   game.setTuning.mockClear();
+  game.setOverlay.mockClear();
   previews.created.mockClear();
   panels.drawn.mockClear();
 });
@@ -114,6 +122,31 @@ async function findSlider(name: string): Promise<HTMLInputElement> {
 }
 
 describe('EditableGame', () => {
+  it('draws the physics debug view over the game from its toolbar, and stops', async () => {
+    const user = userEvent.setup();
+    render(
+      <TooltipProvider>
+        <EditableGame />
+      </TooltipProvider>,
+    );
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+    const button = await screen.findByRole('button', { name: 'Physics debug' });
+
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    // Off, the game is never given one.
+    expect(game.setOverlay).not.toHaveBeenCalled();
+
+    await user.click(button);
+    await vi.waitFor(() => expect(game.setOverlay).toHaveBeenLastCalledWith(debugView.make));
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    // What its colours are, beside what frames cost.
+    expect(screen.getByRole('region', { name: 'Physics debug' })).toBeInTheDocument();
+
+    await user.click(button);
+    expect(game.setOverlay).toHaveBeenLastCalledWith(null);
+    expect(screen.queryByRole('region', { name: 'Physics debug' })).not.toBeInTheDocument();
+  });
+
   it('opens the editor beside the game from the toolbar, and says it is open', async () => {
     await openEditor();
 

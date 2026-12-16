@@ -18,6 +18,7 @@ const FORM: ArenaForm = {
   drones: false,
   speed: 0.25,
   seed: '42',
+  debug: false,
 };
 
 describe('seedSchema', () => {

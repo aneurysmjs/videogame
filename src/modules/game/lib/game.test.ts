@@ -5,7 +5,7 @@ import {
   type PhysicsWorld,
   type RapierModule,
 } from '@/modules/game/engine/physicsWorld';
-import type { BodiesPort } from '@/modules/game/lib/bodies';
+import type { BodiesPort, Touch } from '@/modules/game/lib/bodies';
 import { STEP } from '@/modules/game/lib/clock';
 import {
   type Content,
@@ -1097,6 +1097,22 @@ describe('her grenade launcher, and its grenades', () => {
     expect(world!.bodyCount()).toBe(0);
   });
 
+  it('keeps with each blast everyone it could reach, as the boxes it saw them as', () => {
+    const { states } = playOut({ setup: facing(), input: lobAt(at(-6, -4)), steps: 90 });
+    const step = states.findIndex(({ explosions }) =>
+      explosions.going.some(({ age }) => age === 0),
+    );
+    const [blast] = states[step].explosions.going;
+    const before = states[step - 1];
+
+    // Her and the soldier, up: what its sight lines ran to (the physics debug view draws them).
+    expect(blast.among.map(({ id }) => id)).toEqual([
+      ROCKET.player,
+      ...before.enemies.map(({ id }) => id),
+    ]);
+    expect(blast.among[0].min.y).toBeCloseTo(states[step].player.position.y, 6);
+  });
+
   it('draws each grenade from where the step began', () => {
     const { states } = playOut({ setup: alone(), input: lobAt(at(-6, -4)), steps: 10 });
 
@@ -1267,6 +1283,121 @@ describe('her grenade launcher, and its grenades', () => {
     expect(heard.filter((name) => name === 'grenadeBounce').length).toBeGreaterThanOrEqual(1);
     expect(heard.indexOf('grenadeBounce')).toBeLessThan(heard.indexOf('explosion'));
     expect(heard.filter((name) => name === 'explosion')).toHaveLength(1);
+  });
+
+  it('keeps many in the air at once, each its own: in the world as in the state, none bursting twice', () => {
+    // Set to burst on their fuse, 2.5 s, and fired every tenth of a second from a magazine of
+    // 30: some 25 in the world at once, landing round about one another.
+    const timed: Content = {
+      ...TEST_CONTENT,
+      weapons: TEST_CONTENT.weapons.map((weapon) =>
+        weapon.grenade
+          ? { ...weapon, grenade: { ...weapon.grenade, detonation: 'timed' } }
+          : weapon,
+      ),
+    };
+    const setup = alone(timed);
+    const id = TEST_GRENADE_LAUNCHER.id;
+    const rapid: GameSetup = {
+      ...setup,
+      // Her own blasts would put her down, and she would stop firing.
+      untouchable: true,
+      tuning: {
+        ...setup.tuning,
+        grenades: { [id]: { ...grenadeSettingsOf(TEST_GRENADES), cooldown: 0.1, fuse: 2.5 } },
+        magazines: { [id]: { rounds: 30, reload: 0.2 } },
+      },
+    };
+    const world = worldFor(rapid);
+    // What a world on this level holds with her and the soldier in it, and nothing thrown.
+    const quiet = worldFor(rapid);
+    playOut({ setup: rapid, input: () => IDLE, steps: 1, bodies: quiet });
+    const touches: Touch[] = [];
+    world.watch(({ touches: told }) => touches.push(...told));
+    const firing = Math.round(3 / STEP);
+    const held = (n: number): GameInput =>
+      lobberIn({
+        ...IDLE,
+        trigger: { held: n < firing, pressed: n === 0 },
+        aim: aimAt(at(-6 + (n % 5), -4 - (n % 3))),
+      });
+
+    const { states, events } = playOut({
+      setup: rapid,
+      input: (n) => held(n),
+      steps: firing + Math.round(3 / STEP),
+      bodies: world,
+    });
+    const launched = sounds(events).filter((name) => name === 'grenadeLaunch').length;
+    const blasts = states.flatMap(({ explosions }) =>
+      explosions.going.filter(({ age }) => age === 0),
+    );
+    /** The steps each grenade was in the state, by its id. */
+    const seen = new Map<number, number[]>();
+    states.forEach(({ grenades }, step) => {
+      for (const { id: each } of grenades.flying) {
+        seen.set(each, [...(seen.get(each) ?? []), step]);
+      }
+    });
+
+    expect(launched).toBeGreaterThanOrEqual(30);
+    expect(
+      Math.max(...states.map(({ grenades }) => grenades.flying.length)),
+    ).toBeGreaterThanOrEqual(20);
+    // Each its own id, and each in the state for one run of steps: never back once gone.
+    expect(seen.size).toBe(launched);
+    for (const steps of seen.values()) {
+      expect(steps.at(-1)! - steps[0]).toBe(steps.length - 1);
+    }
+    // Each burst once, on its fuse: as many blasts as grenades, none of them set off by another.
+    expect(blasts).toHaveLength(launched);
+    // They never meet one another, only the level.
+    expect(touches.filter(({ touched }) => touched.kind === 'body')).toEqual([]);
+    // Nothing left in the state nor in the world: no body, no collider.
+    expect(states.at(-1)!.grenades.flying).toEqual([]);
+    expect(world.bodyCount()).toBe(0);
+    expect(world.debugLines().vertices.length).toBe(quiet.debugLines().vertices.length);
+  });
+
+  it('holds in the world exactly the grenades the state holds, step after step', () => {
+    const id = TEST_GRENADE_LAUNCHER.id;
+    const setup = alone();
+    const rapid: GameSetup = {
+      ...setup,
+      untouchable: true,
+      tuning: {
+        ...setup.tuning,
+        grenades: { [id]: { ...grenadeSettingsOf(TEST_GRENADES), cooldown: 0.1 } },
+        magazines: { [id]: { rounds: 30, reload: 0.2 } },
+      },
+    };
+    const world = worldFor(rapid);
+    let state = createGameState(rapid);
+    const held = lobberIn({
+      ...IDLE,
+      trigger: { held: true, pressed: true },
+      aim: aimAt(at(-6, -4)),
+    });
+    const counts: { state: number[]; world: number }[] = [];
+
+    for (let n = 0; n < Math.round(4 / STEP); n++) {
+      state = stepGame(state, {
+        input: n < Math.round(3 / STEP) ? held : IDLE,
+        dt: STEP,
+        setup: rapid,
+        ports: { laser: port(), bodies: world },
+      }).state;
+      counts.push({
+        state: state.grenades.flying.map(({ id: each }) => each),
+        world: world.bodyCount(),
+      });
+    }
+
+    expect(counts.some(({ state: ids }) => ids.length >= 3)).toBe(true);
+    for (const { state: ids, world: bodies } of counts) {
+      expect(bodies).toBe(ids.length);
+    }
+    expect(counts.at(-1)).toEqual({ state: [], world: 0 });
   });
 
   describe('its magazine', () => {

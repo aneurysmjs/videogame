@@ -531,7 +531,7 @@ function launcherOf({ tuning, content }: GameSetup, id: string): LauncherTuning 
  * What a grenade launcher's grenades do: what the tuning changes of them (`GrenadeSettings`) over
  * its own; `null` for a weapon that fires none.
  */
-function grenadeOf({ tuning, content }: GameSetup, id: string): GrenadeTuning | null {
+export function grenadeOf({ tuning, content }: GameSetup, id: string): GrenadeTuning | null {
   const own = weaponOf(content.weapons, id).grenade;
 
   return own ? { ...own, ...tuning.grenades[id] } : null;
@@ -572,7 +572,7 @@ function grenadeHefts(setup: GameSetup, { flying }: Grenades): Heft[] {
 }
 
 /** What a weapon's blast does, a launcher's rocket's or a grenade's; `null` for a gun. */
-function blastOf(setup: GameSetup, id: string): BlastTuning | null {
+export function blastOf(setup: GameSetup, id: string): BlastTuning | null {
   return launcherOf(setup, id) ?? grenadeOf(setup, id);
 }
 
@@ -1061,10 +1061,13 @@ export function stepGame<S, P extends CutPiece>(
     if (!blast) {
       continue;
     }
+    // Who it went off among: the boxes it hurts and throws, kept with it for the debug view.
+    const among = rocketTargets(player, alive, enemies);
     explosions = addExplosion(explosions, {
       at: burst.at,
       radius: blast.blastRadius,
       weapon: burst.weapon,
+      among,
     });
     happened.push({
       kind: 'exploded',
@@ -1073,12 +1076,7 @@ export function stepGame<S, P extends CutPiece>(
       weapon: burst.weapon,
     });
 
-    const wounds = blastWounds({
-      at: burst.at,
-      blast,
-      targets: rocketTargets(player, alive, enemies),
-      blocks: level.blocks,
-    });
+    const wounds = blastWounds({ at: burst.at, blast, targets: among, blocks: level.blocks });
     const strike = weaponTuningOf(setup, burst.weapon).damage;
     const onHer = wounds.filter(({ id }) => id === ROCKET.player);
     blasted += onHer.reduce(

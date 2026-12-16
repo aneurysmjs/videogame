@@ -46,6 +46,8 @@ import type { Content } from '@/modules/game/lib/content';
 import { type EnemyMode, ENEMY_MODES } from '@/modules/game/lib/enemies';
 import { type HudState, INITIAL_HUD, reportHealth } from '@/modules/game/lib/hud';
 import { VITALS } from '@/modules/game/lib/vitals';
+import { PhysicsDebugLegend } from '@/modules/studio/components/PhysicsDebugLegend';
+import { usePhysicsDebug } from '@/modules/studio/hooks/usePhysicsDebug';
 import {
   type ArenaForm,
   arenaSchema,
@@ -151,6 +153,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({
       speed: 1,
       // Every arena starts on the same seed: what it rolls is the same each time it opens.
       seed: MIN_SEED,
+      debug: false,
     };
   });
   /** The latest valid settings: what a new game starts with, and what is applied as it runs. */
@@ -184,6 +187,9 @@ export const ArenaTab: FC<ArenaTabProps> = ({
     defaultValues: { ...initial, seed: String(initial.seed) },
     mode: 'onChange',
   });
+
+  /** The physics debug view, once switched on and loaded: drawn over every game it starts. */
+  const debug = usePhysicsDebug(useWatch({ control, name: 'debug' }));
 
   /** A new game with `next`'s type, count and seed. */
   const restart = (next: ArenaSettings) => {
@@ -270,6 +276,9 @@ export const ArenaTab: FC<ArenaTabProps> = ({
       });
       game.setTimeScale(speed);
       game.setPaused(paused);
+      if (debug) {
+        game.setOverlay(debug);
+      }
 
       return game;
     },
@@ -314,6 +323,10 @@ export const ArenaTab: FC<ArenaTabProps> = ({
   useEffect(() => {
     gameRef.current?.setPaused(paused);
   }, [paused]);
+
+  useEffect(() => {
+    gameRef.current?.setOverlay(debug);
+  }, [debug]);
 
   const newSeed = () => {
     const seed = otherSeed(settings.current.seed);
@@ -471,6 +484,15 @@ export const ArenaTab: FC<ArenaTabProps> = ({
           <p className="text-xs text-muted-foreground">{t('workbench.arena.time_line')}</p>
         </Group>
 
+        <Group title={t('workbench.arena.debug')}>
+          <Toggle
+            name="debug"
+            label={t('workbench.arena.physics_debug')}
+            description={t('workbench.arena.physics_debug_line')}
+            control={control}
+          />
+        </Group>
+
         <Group title={t('workbench.arena.chance')}>
           <Field data-invalid={errors.seed ? true : undefined} className="gap-1.5">
             <FieldLabel htmlFor="arena-seed">{t('workbench.arena.seed')}</FieldLabel>
@@ -555,6 +577,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({
                 </p>
               )}
             </div>
+            {debug && <PhysicsDebugLegend className="absolute top-4 right-4" />}
           </>
         )}
       </div>
@@ -672,7 +695,7 @@ const CountChoice: FC<CountChoiceProps> = ({ content, control }) => {
 };
 
 interface ToggleProps {
-  name: 'untouchable' | 'drones';
+  name: 'untouchable' | 'drones' | 'debug';
   label: string;
   description: string;
   control: ArenaControl;

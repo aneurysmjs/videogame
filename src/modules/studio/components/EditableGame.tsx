@@ -9,7 +9,10 @@ import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { EditorButton } from '@/modules/studio/components/EditorButton';
 import { EditorSidebar } from '@/modules/studio/components/EditorSidebar';
+import { PhysicsDebugButton } from '@/modules/studio/components/PhysicsDebugButton';
+import { PhysicsDebugLegend } from '@/modules/studio/components/PhysicsDebugLegend';
 import { StatsReadout } from '@/modules/studio/components/StatsReadout';
+import { usePhysicsDebug } from '@/modules/studio/hooks/usePhysicsDebug';
 import type { TuningDraftSaver } from '@/modules/studio/hooks/useTuningDraftSaver';
 import { saveChanges } from '@/modules/studio/infra/contentSave';
 import { loadEditorWidth, saveEditorWidth } from '@/modules/studio/infra/editorWidth.storage';
@@ -48,7 +51,8 @@ interface EditableGameProps {
 
 /**
  * The admin's game: `GameView` with the studio's tools in their places round it. The editor's
- * button in its toolbar, what frames cost over it, and the editor's sidebar beside it. The editor's
+ * button and the physics debug view's in its toolbar, what frames cost over it (and, while the
+ * debug view is drawn, what its colours are), and the editor's sidebar beside it. The editor's
  * settings go to the game as its `tuning`, and into the draft.
  *
  * Play never draws the editor again: the game's reports never reach this component (only
@@ -64,6 +68,10 @@ export const EditableGame: FC<EditableGameProps> = ({
   /** The editor's latest tuning: the game plays with it, and a new game starts with it. */
   const [tuning, setTuning] = useState<Tuning>(savedTuning);
   const [editorOpen, setEditorOpen] = useState(false);
+  /** The physics debug view is asked for (`PhysicsDebugButton`); off as a game opens. */
+  const [debugOn, setDebugOn] = useState(false);
+  /** The physics debug view, once it has loaded: `null` while off. */
+  const debug = usePhysicsDebug(debugOn);
   /** As wide as the admin last left it (the route never prerenders, so the window is there). */
   const [editorWidth, setEditorWidth] = useState(() => loadEditorWidth(window.innerWidth));
   const editorId = useId();
@@ -98,6 +106,7 @@ export const EditableGame: FC<EditableGameProps> = ({
 
   const closeEditor = useCallback(() => setEditorOpen(false), []);
   const toggleEditor = useCallback(() => setEditorOpen((open) => !open), []);
+  const toggleDebug = useCallback(() => setDebugOn((on) => !on), []);
 
   return (
     <GameView
@@ -108,8 +117,19 @@ export const EditableGame: FC<EditableGameProps> = ({
       onStats={stats.set}
       tools={{
         inUse: editorOpen,
-        toolbar: <EditorButton open={editorOpen} editorId={editorId} onToggle={toggleEditor} />,
-        overlay: <StatsReadout stats={stats} className="absolute top-4 right-4" />,
+        toolbar: (
+          <>
+            <EditorButton open={editorOpen} editorId={editorId} onToggle={toggleEditor} />
+            <PhysicsDebugButton on={debugOn} onToggle={toggleDebug} />
+          </>
+        ),
+        overlay: (
+          <div className="pointer-events-none absolute top-4 right-4 flex flex-col items-end gap-2">
+            <StatsReadout stats={stats} />
+            {debug && <PhysicsDebugLegend />}
+          </div>
+        ),
+        debug,
         aside: editorOpen && (
           <EditorSidebar
             id={editorId}

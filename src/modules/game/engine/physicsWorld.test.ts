@@ -392,6 +392,44 @@ describe('createPhysicsWorld', () => {
     expect(bodyIn(last, 2).position.y).toBeCloseTo(0.5 + BALL.radius, 1);
   });
 
+  it('draws its colliders as Rapier holds them, and draws no more once a body is taken out', () => {
+    const world = worldOn();
+    const level = world.debugLines();
+
+    for (let id = 1; id <= 30; id += 1) {
+      world.add({ ...BALL, id, position: at(id - 15, 0, 2) });
+    }
+    world.step();
+    const full = world.debugLines();
+    for (let id = 1; id <= 30; id += 1) {
+      world.remove(id);
+    }
+    world.step();
+    const empty = world.debugLines();
+
+    expect(level.vertices.length).toBeGreaterThan(0);
+    // Two points a segment, three numbers a point and four a colour.
+    expect(level.vertices.length % 6).toBe(0);
+    expect(level.colors.length / 4).toBe(level.vertices.length / 3);
+    expect(full.vertices.length).toBeGreaterThan(level.vertices.length);
+    // Nothing left of what was taken out: no collider stays in the world.
+    expect(empty.vertices.length).toBe(level.vertices.length);
+  });
+
+  it('tells whoever watches each step as it was told, and stops when asked', () => {
+    const world = worldOn();
+    world.add(BALL);
+    const heard: BodiesStep[] = [];
+    const stop = world.watch((step) => heard.push(step));
+
+    const told = run(world, 3);
+    stop();
+    world.step();
+
+    expect(heard).toEqual(told);
+    expect(heard).toHaveLength(3);
+  });
+
   it('is freed once disposed, and refuses to be used after', () => {
     const world = createPhysicsWorld(rapier, { level: LEVEL });
     world.add(BALL);
@@ -403,5 +441,6 @@ describe('createPhysicsWorld', () => {
     expect(() => world.add(BALL)).toThrow(/disposed/);
     expect(() => world.place([])).toThrow(/disposed/);
     expect(() => world.push(1, { x: 0, y: 1, z: 0 })).toThrow(/disposed/);
+    expect(() => world.debugLines()).toThrow(/disposed/);
   });
 });
