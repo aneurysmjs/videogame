@@ -4,6 +4,7 @@ import type { CharacterTuning, ClipMap } from '@/modules/game/lib/character';
 import type { DroneTuning } from '@/modules/game/lib/drones';
 import { ENEMY, type EnemyTuning, type EnemyType, type Roster } from '@/modules/game/lib/enemies';
 import { ANIMATION_PARTS, type EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
+import { type FireTuning, fireSettingsOf } from '@/modules/game/lib/fire';
 import { type GrenadeTuning, grenadeSettingsOf } from '@/modules/game/lib/grenades';
 import { type Box, COVER, type Level } from '@/modules/game/lib/level';
 import type { MagazineTuning } from '@/modules/game/lib/magazine';
@@ -149,6 +150,12 @@ export interface WeaponDefinition {
    */
   tuning: WeaponTuning;
   /**
+   * How it fires (`lib/fire.ts`): what its trigger does, and how many shots a minute at most,
+   * whoever holds it (its `rate`, the defaults of `Tuning.fires[id]`). A rocket or a grenade is a
+   * shot: a launcher fires no faster than its rate.
+   */
+  fire: FireTuning;
+  /**
    * Its magazine (the defaults of `Tuning.magazines[id]`): it fires `rounds` and then reloads, for
    * `reload` seconds, the whole magazine at once (`lib/magazine.ts`). In her hands only: an enemy
    * never reloads. None: it fires without one.
@@ -160,14 +167,13 @@ export interface WeaponDefinition {
    */
   recoil?: RecoilTuning;
   /**
-   * What makes it a launcher: it fires rockets, not shots, every `cooldown` at most, and they
-   * burst (the defaults of `Tuning.launchers[id]`). Its `shot` is then its rocket: `width` and
+   * What makes it a launcher: it fires rockets, not shots, and they burst (the defaults of `Tuning.launchers[id]`). Its `shot` is then its rocket: `width` and
    * `length` its size, `color` its exhaust, `impactColor` its blast. None: a gun.
    */
   launcher?: LauncherTuning;
   /**
-   * What makes it a grenade launcher: it fires grenades, which the physics engine moves, every
-   * `cooldown` at most, and they burst as a rocket does. Its `shot` is then its grenade's look:
+   * What makes it a grenade launcher: it fires grenades, which the physics engine moves, and they
+   * burst as a rocket does. Its `shot` is then its grenade's look:
    * `color` its fuse light, `impactColor` its blast. Never with a `launcher`.
    */
   grenade?: GrenadeTuning;
@@ -361,7 +367,7 @@ export type Armoury = Pick<Content, 'enemies' | 'weapons'>;
  */
 export function rosterOf(
   { enemies, weapons }: Armoury,
-  tuning: Pick<Tuning, 'enemies' | 'weapons' | 'launchers'>,
+  tuning: Pick<Tuning, 'enemies' | 'weapons' | 'fires' | 'launchers'>,
 ): Roster {
   return enemies.map((definition) => {
     const { weapon, hold } = carriedBy(definition, weapons);
@@ -371,6 +377,7 @@ export function rosterOf(
       tuning: tuning.enemies[definition.id] ?? definition.tuning,
       hold,
       weapon: tuning.weapons[weapon.id] ?? weapon.tuning,
+      fire: { ...weapon.fire, ...tuning.fires[weapon.id] },
       launcher: weapon.launcher ? (tuning.launchers[weapon.id] ?? weapon.launcher) : null,
     };
   });
@@ -384,6 +391,7 @@ export function defaultTuning({ enemies, player, drones, weapons }: Content): Tu
     enemies: Object.fromEntries(enemies.map(({ id, tuning }) => [id, tuning])),
     enemySounds: Object.fromEntries(enemies.map(({ id, sounds }) => [id, sounds])),
     weapons: Object.fromEntries(weapons.map(({ id, tuning }) => [id, tuning])),
+    fires: Object.fromEntries(weapons.map(({ id, fire }) => [id, fireSettingsOf(fire)])),
     launchers: Object.fromEntries(
       weapons.flatMap(({ id, launcher }) => (launcher ? [[id, launcher]] : [])),
     ),
@@ -442,6 +450,23 @@ function filesNamed({ enemies, sounds }: Content): [string, string][] {
 }
 
 /**
+ * What is wrong with how a weapon fires: what is charged is a salvo, so a weapon fires on a charge
+ * exactly when it has one.
+ */
+function fireProblems({ id, fire, salvo }: WeaponDefinition): string[] {
+  if (fire.mode === 'charge' && !salvo) {
+    return [`The weapon ${id} fires on a charge and has no salvo: it has nothing to charge.`];
+  }
+  if (fire.mode !== 'charge' && salvo) {
+    return [
+      `The weapon ${id} has a salvo and fires "${fire.mode}": a salvo is charged, so its fire's mode is "charge".`,
+    ];
+  }
+
+  return [];
+}
+
+/**
  * What is wrong with a weapon's salvo: it needs grenades to send, as many as its magazine holds at
  * most, a range that grows as it charges, and a launcher that reaches the far side of its circle
  * at its longest (at 45° over level ground: its speed squared over what pulls its grenades).
@@ -485,8 +510,8 @@ function salvoProblems({ id, salvo, grenade, magazine, tuning }: WeaponDefinitio
  * assume: an enemy chasing is slower than the player (or nobody gets away), every weapon is held
  * over a barricade (or "low enough to shoot over" stops being true), an enemy's at its eye and
  * within its shoulders (where the rules check its line of fire), every weapon gripped before it
- * is steadied and both short of its muzzle, every salvo within its launcher's reach and magazine
- * (`salvoProblems`), and the laser's hum never drowns an enemy firing.
+ * is steadied and both short of its muzzle, a weapon fires on a charge exactly when it has a salvo
+ * (`fireProblems`), every salvo within its launcher's reach and magazine (`salvoProblems`), and the laser's hum never drowns an enemy firing.
  * The camera's normal view is between how far the mouse tilts it up and down (`cameraProblems`).
  * Each level names only types of enemy and props there are, and its decor is lower than a
  * barricade, so nothing that looks like cover lets shots through.
@@ -546,6 +571,7 @@ export function contentProblems(content: Content, library: readonly string[]): s
     }
   }
 
+  problems.push(...weapons.flatMap(fireProblems));
   problems.push(...weapons.flatMap(salvoProblems));
 
   // An enemy fires what its weapon fires: shots or rockets. Grenades are the player's alone, and

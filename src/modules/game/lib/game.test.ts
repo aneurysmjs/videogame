@@ -15,14 +15,19 @@ import {
 } from '@/modules/game/lib/content';
 import { type Enemy, offItsFeet } from '@/modules/game/lib/enemies';
 import { EXPLOSION } from '@/modules/game/lib/explosions';
+import { intervalOf } from '@/modules/game/lib/fire';
 import {
   TEST_CONTENT,
+  TEST_GRENADE_FIRE,
+  TEST_GUN,
+  TEST_GUN_FIRE,
   TEST_GRENADE_LAUNCHER,
   TEST_GRENADES,
   TEST_LAUNCHER,
   TEST_LEVEL_DEFINITION,
   TEST_MAGAZINE,
   TEST_RECOIL,
+  TEST_ROCKET_FIRE,
   TEST_ROCKETS,
   TEST_SALVO,
   TEST_SALVO_LAUNCHER,
@@ -695,25 +700,93 @@ describe('her launcher, and its rockets', () => {
     expect(events.filter(({ kind }) => kind === 'armed')).toEqual([]);
   });
 
-  it('fires a rocket where the crosshair is, held or not, and then only once it has reloaded', () => {
-    const held: GameInput = launcherIn({
+  it('fires a rocket where the crosshair is on a press, and one only, however long it is held', () => {
+    const held = (n: number): GameInput =>
+      launcherIn({
+        ...IDLE,
+        trigger: { held: true, pressed: n === 0 },
+        aim: aimAt(at(-8, -9)),
+      });
+    // Longer than its rate leaves between two, twice over: held on, it sends no second rocket.
+    const seconds = 2 * intervalOf(TEST_ROCKET_FIRE) + 1;
+    const { state, events } = playOut({ setup: alone(), input: held, steps: seconds / STEP });
+    const launched = sounds(events).filter((name) => name === 'rocketLaunch');
+
+    expect(launched).toHaveLength(1);
+    // Never her gun's shot.
+    expect(sounds(events)).not.toContain('playerShot');
+    expect(events.filter(({ kind }) => kind === 'playerFired')).toHaveLength(1);
+    expect(events.filter(({ kind }) => kind === 'reloading')).toEqual([
+      { kind: 'reloading', seconds: intervalOf(TEST_ROCKET_FIRE) },
+    ]);
+    expect(state.shooting.projectiles).toEqual([]);
+  });
+
+  it('fires the next rocket only on a press once its fire rate allows: one sooner is lost', () => {
+    const interval = Math.round(intervalOf(TEST_ROCKET_FIRE) / STEP);
+    // A press at once, one half way to the next it allows, and one as it is allowed.
+    const presses = [0, Math.round(interval / 2), interval];
+    const pressing = (n: number): GameInput =>
+      launcherIn({
+        ...IDLE,
+        trigger: { held: false, pressed: presses.includes(n) },
+        aim: aimAt(at(-8, -9)),
+      });
+    const { state, events } = playOut({ setup: alone(), input: pressing, steps: interval + 1 });
+    const fired = events.flatMap((event, index) => (event.kind === 'playerFired' ? [index] : []));
+
+    expect(fired).toHaveLength(2);
+    expect(events.filter(({ kind }) => kind === 'reloading')).toEqual([
+      { kind: 'reloading', seconds: intervalOf(TEST_ROCKET_FIRE) },
+      { kind: 'reloading', seconds: intervalOf(TEST_ROCKET_FIRE) },
+    ]);
+    expect(state.reload).toBeGreaterThan(0);
+  });
+
+  it('fires her gun as fast as its fire rate says, and slower as the editor turns it down', () => {
+    const held: GameInput = {
       ...IDLE,
       trigger: { held: true, pressed: false },
       aim: aimAt(at(-8, -9)),
-    });
-    const seconds = 4;
-    const { state, events } = playOut({ setup: alone(), input: () => held, steps: seconds / STEP });
-    const launched = sounds(events).filter((name) => name === 'rocketLaunch');
+    };
+    /** The steps of a second held on which her gun fired. */
+    const stepsOf = (setup: GameSetup) => {
+      const on: number[] = [];
+      let state = createGameState(setup);
 
-    // At once, then each time it has reloaded: never her gun's shot.
-    expect(launched).toHaveLength(Math.floor(seconds / TEST_ROCKETS.cooldown) + 1);
-    expect(sounds(events)).not.toContain('playerShot');
-    expect(events.filter(({ kind }) => kind === 'playerFired')).toHaveLength(launched.length);
-    expect(events.filter(({ kind }) => kind === 'reloading')).toEqual(
-      launched.map(() => ({ kind: 'reloading', seconds: TEST_ROCKETS.cooldown })),
-    );
-    expect(state.shooting.projectiles).toEqual([]);
-    expect(state.reload).toBeGreaterThan(0);
+      for (let n = 0; n < Math.round(1 / STEP); n++) {
+        const stepped = stepGame(state, { input: held, dt: STEP, setup, ports: { laser: port() } });
+        if (stepped.events.some(({ kind }) => kind === 'playerFired')) {
+          on.push(n);
+        }
+        state = stepped.state;
+      }
+
+      return on;
+    };
+    const setup = alone();
+    const slower: GameSetup = {
+      ...setup,
+      tuning: {
+        ...setup.tuning,
+        fires: { ...setup.tuning.fires, [TEST_GUN.id]: { rate: 240 } },
+      },
+    };
+    const gaps = (on: number[]) => on.slice(1).map((step, i) => (step - on[i]) * STEP);
+
+    for (const [shots, interval] of [
+      [stepsOf(setup), intervalOf(TEST_GUN_FIRE)],
+      [stepsOf(slower), intervalOf({ rate: 240 })],
+    ] as const) {
+      // At once, then each interval, to the step.
+      expect(shots[0]).toBe(0);
+      expect(shots.length).toBeGreaterThan(2);
+      for (const gap of gaps(shots)) {
+        expect(gap).toBeGreaterThanOrEqual(interval - 1e-9);
+        expect(gap).toBeLessThan(interval + STEP + 1e-9);
+      }
+    }
+    expect(stepsOf(slower).length).toBeLessThan(stepsOf(setup).length);
   });
 
   it('sends a rocket off her shoulder: from where she holds her launcher, not her gun', () => {
@@ -748,7 +821,7 @@ describe('her launcher, and its rockets', () => {
         ...IDLE,
         trigger: {
           held: false,
-          pressed: n === 0 || n === Math.round(TEST_ROCKETS.cooldown / STEP),
+          pressed: n === 0 || n === Math.round(intervalOf(TEST_ROCKET_FIRE) / STEP),
         },
         aim: aimAt({ x: 0, y: 1, z: 0 }),
       });
@@ -758,7 +831,7 @@ describe('her launcher, and its rockets', () => {
       setup,
       from: once.state,
       input: (n) => firing(n + Math.round(1 / STEP)),
-      steps: Math.round(TEST_ROCKETS.cooldown / STEP),
+      steps: Math.round(intervalOf(TEST_ROCKET_FIRE) / STEP),
     });
 
     expect(sounds(once.events)).toContain('explosion');
@@ -1139,7 +1212,7 @@ describe('her grenade launcher, and its grenades', () => {
 
     // At once, and once the cooldown is over.
     expect(sounds(events).filter((name) => name === 'grenadeLaunch')).toHaveLength(
-      Math.floor(1 / TEST_GRENADES.cooldown) + 1,
+      Math.floor(1 / intervalOf(TEST_GRENADE_FIRE)) + 1,
     );
   });
 
@@ -1312,7 +1385,8 @@ describe('her grenade launcher, and its grenades', () => {
       untouchable: true,
       tuning: {
         ...setup.tuning,
-        grenades: { [id]: { ...grenadeSettingsOf(TEST_GRENADES), cooldown: 0.1, fuse: 2.5 } },
+        grenades: { [id]: { ...grenadeSettingsOf(TEST_GRENADES), fuse: 2.5 } },
+        fires: { ...setup.tuning.fires, [id]: { rate: 600 } },
         magazines: { [id]: { rounds: 30, reload: 0.2 } },
       },
     };
@@ -1375,7 +1449,7 @@ describe('her grenade launcher, and its grenades', () => {
       untouchable: true,
       tuning: {
         ...setup.tuning,
-        grenades: { [id]: { ...grenadeSettingsOf(TEST_GRENADES), cooldown: 0.1 } },
+        fires: { ...setup.tuning.fires, [id]: { rate: 600 } },
         magazines: { [id]: { rounds: 30, reload: 0.2 } },
       },
     };
@@ -1413,7 +1487,7 @@ describe('her grenade launcher, and its grenades', () => {
     /** Steps a reload takes. */
     const reloadSteps = Math.ceil(TEST_MAGAZINE.reload / STEP);
     /** Steps between two grenades, held. */
-    const cooldownSteps = Math.ceil(TEST_GRENADES.cooldown / STEP);
+    const cooldownSteps = Math.ceil(intervalOf(TEST_GRENADE_FIRE) / STEP);
     /** Her grenade launcher in her hand, its trigger held on the floor 11 m off. */
     const held = (): GameInput =>
       lobberIn({ ...IDLE, trigger: { held: true, pressed: false }, aim: aimAt(at(-6, -4)) });
@@ -1615,7 +1689,7 @@ describe('her grenade launcher, and its grenades', () => {
     /** Steps it takes to charge all the way, between two grenades, and after the last. */
     const chargeSteps = Math.round(TEST_SALVO.chargeDuration / STEP);
     const gapSteps = Math.round(TEST_SALVO.interval / STEP);
-    const cooldownSteps = Math.ceil(TEST_GRENADES.cooldown / STEP);
+    const cooldownSteps = Math.ceil(intervalOf(TEST_GRENADE_FIRE) / STEP);
     /** The content with the launcher that charges a salvo, on a wide open floor. */
     const content: Content = {
       ...TEST_CONTENT,

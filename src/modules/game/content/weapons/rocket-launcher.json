@@ -1,7 +1,7 @@
 {
   "id": "rocket-launcher",
   "label": "Rocket launcher",
-  "notes": "A tube held at the shoulder's height, firing one rocket every few seconds. Drawn as a tube (`form`), low-poly, with a sight on its left side. A rocket is slow enough to see coming and to sidestep (18 m/s, as slow as the rifle's bolts), bursts where it hits or 60 m out, and its blast takes 40 of the player's 100 at its centre, a quarter of that at its 3.5 m edge, from everyone in it, the one who fired it too, as much as it sees of them (a barricade hides the legs, a wall all). It throws the player as hard as it hurts her: 9 m/s at its centre, away from it and off her feet. It pushes what moves freely with 400 N·s at its centre, less to its edge as its damage: a soldier cut at the chest (some 58 kg above, 45 below, at a body's density) at 7 and 9 m/s, a piece of 20 kg or less as fast as anything goes, 20 m/s. A square hit adds 10 (on an enemy, one hit more). Its shot is the rocket: its width and length are the rocket's, its colour the exhaust, its impact colour the blast. The laser cuts a rocket in flight: its halves fall as duds. It is 20 cm thick and a metre long so that a cut anywhere along its body leaves two pieces worth keeping (over 3 L each): thinner, a cut off its middle was a graze, and it flew on.",
+  "notes": "A tube held at the shoulder's height, firing one rocket a press of the trigger, and no faster than 20 a minute, one every 3 s (its fire rate, whoever holds it): holding the trigger sends no second one. Drawn as a tube (`form`), low-poly, with a sight on its left side. A rocket is slow enough to see coming and to sidestep (18 m/s, as slow as the rifle's bolts), bursts where it hits or 60 m out, and its blast takes 40 of the player's 100 at its centre, a quarter of that at its 3.5 m edge, from everyone in it, the one who fired it too, as much as it sees of them (a barricade hides the legs, a wall all). It throws the player as hard as it hurts her: 9 m/s at its centre, away from it and off her feet. It pushes what moves freely with 400 N·s at its centre, less to its edge as its damage: a soldier cut at the chest (some 58 kg above, 45 below, at a body's density) at 7 and 9 m/s, a piece of 20 kg or less as fast as anything goes, 20 m/s. A square hit adds 10 (on an enemy, one hit more). Its shot is the rocket: its width and length are the rocket's, its colour the exhaust, its impact colour the blast. The laser cuts a rocket in flight: its halves fall as duds. It is 20 cm thick and a metre long so that a cut anywhere along its body leaves two pieces worth keeping (over 3 L each): thinner, a cut off its middle was a graze, and it flew on.",
   "look": {
     "body": "#4b5a3a",
     "accent": "#ff8a3d",
@@ -28,8 +28,11 @@
     "speed": 18,
     "damage": 10
   },
+  "fire": {
+    "mode": "single",
+    "rate": 20
+  },
   "launcher": {
-    "cooldown": 3,
     "range": 60,
     "blastRadius": 3.5,
     "blastDamage": 40,

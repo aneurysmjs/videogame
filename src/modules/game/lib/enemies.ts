@@ -1,4 +1,5 @@
 import { blastSafe } from '@/modules/game/lib/explosions';
+import { type FireTuning, intervalOf } from '@/modules/game/lib/fire';
 import { chance } from '@/modules/game/lib/hash';
 import type { Box, EnemySpawn, Level, Vec3 } from '@/modules/game/lib/level';
 import { createNavGrid, findPath, lineWalkable, type NavGrid } from '@/modules/game/lib/navigation';
@@ -68,10 +69,11 @@ export interface EnemyKind {
   tuning: EnemyTuning;
   hold: Hold;
   weapon: WeaponTuning;
+  /** How its weapon fires: no faster than its `rate` (its mode is a player's only). */
+  fire: FireTuning;
   /**
-   * Its weapon's rockets, when it is a launcher: then it fires no sooner than their `cooldown`,
-   * from no further than their `range`, and never where an ally would be in the blast. `null`: a
-   * gun.
+   * Its weapon's rockets, when it is a launcher: then it fires from no further than their `range`,
+   * and never where an ally would be in the blast. `null`: a gun.
    */
   launcher: LauncherTuning | null;
 }
@@ -785,10 +787,10 @@ function slide(enemy: Enemy, { dt, level, others }: SlideParams): Enemy {
 
 /**
  * Seconds from one of its shots to the next: its type's, a little more for some (by its id), and
- * never under its launcher's cooldown.
+ * never under what its weapon's fire rate leaves between two.
  */
-function fireIntervalOf(id: number, { tuning, launcher }: EnemyKind): number {
-  return Math.max(tuning.fireInterval + (id % 3) * 0.3, launcher?.cooldown ?? 0);
+function fireIntervalOf(id: number, { tuning, fire }: EnemyKind): number {
+  return Math.max(tuning.fireInterval + (id % 3) * 0.3, intervalOf(fire));
 }
 
 /**

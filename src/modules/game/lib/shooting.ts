@@ -58,12 +58,10 @@ export interface Shot {
 }
 
 /**
- * The player's shooting: how often she fires and how far her shots go are hers; how fast they fly
- * is her weapon's (`WeaponTuning.speed`), whichever she carries.
+ * The player's shooting: how far her shots go is hers; how fast they fly is her weapon's
+ * (`WeaponTuning.speed`), and how fast it fires its `fire.rate`, whichever she carries.
  */
 export const SHOOTING = {
-  /** Seconds between shots while the button is held: about 8 per second. */
-  fireInterval: 0.12,
   /** How far one of her shots that hits nothing flies before it is gone: past the map's edge. */
   reach: 90,
   impactLifetime: 0.3,
@@ -307,6 +305,8 @@ export interface StepShootingParams {
   dt: number;
   /** What her weapon's shots do: how fast they fly. */
   weapon: WeaponTuning;
+  /** The fewest seconds from one shot to the next: what her weapon's fire rate leaves. */
+  interval: number;
   targets?: readonly Target[];
 }
 
@@ -323,12 +323,12 @@ export interface ShootingStep extends FlightStep<ShootingState> {
 /**
  * One fixed step of shooting: what is in flight moves (`stepFlight`), then the weapon fires if the
  * trigger asks and it is ready, its shot at the `weapon`'s speed. Holding the button fires every
- * `fireInterval`; a click is never lost, even one shorter than a step or one made while cooling
+ * `interval`; a click is never lost, even one shorter than a step or one made while cooling
  * down. Returns the shot's direction when it fired, and the ids of the targets hit.
  */
 export function stepShooting(
   state: ShootingState,
-  { trigger, shot, level, dt, weapon, targets = [] }: StepShootingParams,
+  { trigger, shot, level, dt, weapon, interval, targets = [] }: StepShootingParams,
 ): ShootingStep {
   const flown = stepFlight(state, { level, dt, targets, lifetime: shotLifetime(weapon) });
   let next = flown.state;
@@ -341,7 +341,7 @@ export function stepShooting(
 
     if (launched.direction) {
       next = launched.state;
-      cooldown = SHOOTING.fireInterval;
+      cooldown = interval;
       pending = false;
       fired = launched.direction;
     }

@@ -7,7 +7,7 @@ import type { Locale } from '@/lib/locale';
 import type { CharacterModel, EnemyModels } from '@/modules/game/infra/characterModels';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { carriersOf, weaponOf } from '@/modules/game/lib/content';
-import { type Tuning, TUNING_FIELDS } from '@/modules/game/lib/tuning';
+import { type Tuning, TUNING_FIELDS, WEAPON_GROUPS } from '@/modules/game/lib/tuning';
 import type { SaveContent } from '@/modules/studio/components/ContentActions';
 import { EditorSidebar } from '@/modules/studio/components/EditorSidebar';
 import { studioT } from '@/modules/studio/hooks/useStudioTranslation';
@@ -142,17 +142,21 @@ describe('EditorSidebar', () => {
 
   it('shows every setting of every section at once, each named by its label', async () => {
     renderSidebar();
+    // The weapon picked first: its shots' settings, and those of every part it has.
+    const [first] = CONTENT.weapons;
+    const itsSettings = WEAPON_GROUPS.filter((group) => DEFAULT_TUNING[group][first.id]).reduce(
+      (count, group) => count + TUNING_FIELDS[group].length,
+      0,
+    );
 
-    for (const [group, name] of [
-      ['character', 'Character'],
-      ['drones', 'Drones'],
-      ['enemies', 'Enemies'],
-      ['weapons', 'Weapons'],
+    for (const [name, count] of [
+      ['Character', TUNING_FIELDS.character.length],
+      ['Drones', TUNING_FIELDS.drones.length],
+      ['Enemies', TUNING_FIELDS.enemies.length],
+      ['Weapons', itsSettings],
     ] as const) {
       const section = screen.getByRole('region', { name });
-      expect(within(section).getAllByRole('slider', { hidden: true })).toHaveLength(
-        TUNING_FIELDS[group].length,
-      );
+      expect(within(section).getAllByRole('slider', { hidden: true })).toHaveLength(count);
     }
     expect(await findSlider('Run speed')).toBeInTheDocument();
     expect(await findSlider('Damage')).toBeInTheDocument();
@@ -381,15 +385,21 @@ describe('EditorSidebar', () => {
     const section = screen.getByRole('region', { name: 'Weapons' });
     // The grenade launcher as shipped: a magazine, a recoil, a salvo and grenades, and no rockets.
     const lobber = CONTENT.weapons.find((weapon) => weapon.grenade)!;
-    const gun = weaponOf(CONTENT.weapons, CONTENT.player.weapon);
+    // A weapon with none of them: only how often it fires.
+    const plain = CONTENT.weapons.find(
+      ({ magazine, recoil, launcher, grenade, salvo }) =>
+        !magazine && !recoil && !launcher && !grenade && !salvo,
+    )!;
 
-    await choose(user, { name: 'Weapon', option: gun.label, where: section });
+    await choose(user, { name: 'Weapon', option: plain.label, where: section });
+    expect(within(section).getByRole('region', { name: 'Firing' })).toBeInTheDocument();
     for (const part of ['Magazine', 'Recoil', 'Salvo', 'Grenades']) {
       expect(within(section).queryByRole('region', { name: part })).toBeNull();
     }
     await choose(user, { name: 'Weapon', option: lobber.label, where: section });
     expect(within(section).queryByRole('region', { name: 'Rockets' })).toBeNull();
     for (const [part, group] of [
+      ['Firing', 'fires'],
       ['Magazine', 'magazines'],
       ['Recoil', 'recoils'],
       ['Salvo', 'salvos'],
@@ -409,6 +419,8 @@ describe('EditorSidebar', () => {
     await user.keyboard('{ArrowRight}');
     (await findSlider('Circle radius', 'Salvo')).focus();
     await user.keyboard('{ArrowRight}');
+    (await findSlider('Fire rate', 'Firing')).focus();
+    await user.keyboard('{ArrowRight}');
 
     await vi.waitFor(() => {
       const tuned = latest(onTuningChange);
@@ -424,6 +436,10 @@ describe('EditorSidebar', () => {
       expect(tuned.salvos[lobber.id].radius).toBeCloseTo(
         DEFAULT_TUNING.salvos[lobber.id].radius + 0.5,
       );
+      // Turned up, it fires faster.
+      expect(tuned.fires[lobber.id].rate).toBe(
+        DEFAULT_TUNING.fires[lobber.id].rate + TUNING_FIELDS.fires[0].step,
+      );
     });
     expect(latest(onTuningChange).weapons).toEqual(DEFAULT_TUNING.weapons);
     expect(
@@ -437,6 +453,7 @@ describe('EditorSidebar', () => {
       expect(reset.recoils).toEqual(DEFAULT_TUNING.recoils);
       expect(reset.grenades).toEqual(DEFAULT_TUNING.grenades);
       expect(reset.salvos).toEqual(DEFAULT_TUNING.salvos);
+      expect(reset.fires).toEqual(DEFAULT_TUNING.fires);
     });
     expect(screen.getByRole('button', { name: 'Reset all Weapons settings' })).toBeDisabled();
   });

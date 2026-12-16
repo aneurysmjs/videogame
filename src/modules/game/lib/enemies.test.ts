@@ -31,6 +31,7 @@ import {
   throwEnemies,
   woundEnemies,
 } from '@/modules/game/lib/enemies';
+import { intervalOf } from '@/modules/game/lib/fire';
 import {
   everyKind,
   TEST_BRUTE,
@@ -2215,6 +2216,7 @@ describe('types of enemy', () => {
       tuning: TEST_BRUTE.tuning,
       hold: carriedBy(TEST_BRUTE, TEST_CONTENT.weapons).hold,
       weapon: TEST_CANNON.tuning,
+      fire: TEST_CANNON.fire,
       launcher: null,
     };
     const roster = [...shared(0, 0), brute];
@@ -2347,6 +2349,7 @@ describe('a type with a launcher', () => {
   function rocketeers(launcher: LauncherTuning = TEST_ROCKETS): Roster {
     return everyKind(SOLDIER, { weapon: TEST_LAUNCHER.tuning }).map((kind) => ({
       ...kind,
+      fire: TEST_LAUNCHER.fire,
       launcher,
     }));
   }
@@ -2371,13 +2374,14 @@ describe('a type with a launcher', () => {
     return times;
   }
 
-  it('fires no sooner than its launcher has reloaded, though its own pace is quicker', () => {
+  it('fires no faster than its weapon’s fire rate, though its own pace is quicker', () => {
     const times = firing(armed(open), 60 * 12);
+    const interval = intervalOf(TEST_LAUNCHER.fire);
 
-    expect(SOLDIER.fireInterval).toBeLessThan(TEST_ROCKETS.cooldown);
+    expect(SOLDIER.fireInterval).toBeLessThan(interval);
     expect(times.length).toBeGreaterThanOrEqual(2);
     for (let i = 1; i < times.length; i++) {
-      expect(times[i] - times[i - 1]).toBeGreaterThanOrEqual(TEST_ROCKETS.cooldown);
+      expect(times[i] - times[i - 1]).toBeGreaterThanOrEqual(interval);
     }
     // With its rifle, it fires at its own pace.
     expect(firing(open, 60 * 12).length).toBeGreaterThan(times.length);

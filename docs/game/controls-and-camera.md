@@ -122,7 +122,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   the middle of the view finds the first block or the floor beyond the character (`aimPoint`), and the
   projectile leaves the muzzle of her weapon (`muzzleFor`, see Weapons) toward that point, at
   her weapon's `speed`, and flies `SHOOTING.reach` whatever that is (`shotLifetime`). Holding fires every
-  `fireInterval`; a click during the cooldown is kept (`pending`) so a quick tap is never lost.
+  60 over her weapon's fire `rate` seconds (see Weapons); a click during the cooldown is kept
+  (`pending`) so a quick tap is never lost.
   Projectiles are swept along their whole step against blocks and the floor (they are far too
   fast for the player's no-sweep collision) and leave a short-lived impact. She already faces
   the shot: she faces what the crosshair is on (see Controls). The click that locks the pointer

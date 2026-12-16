@@ -26,6 +26,7 @@ import {
   TEST_RIFLE,
   TEST_ROCKETS,
   TEST_SALVO,
+  TEST_SALVO_FIRE,
   TEST_SALVO_LAUNCHER,
   TEST_TUNING,
 } from '@/modules/game/lib/fixtures';
@@ -81,6 +82,7 @@ describe('rosterOf', () => {
     const roster = rosterOf(TEST_CONTENT, {
       enemies: { brute: tougher },
       weapons: { cannon: quicker },
+      fires: {},
       launchers: {},
     });
 
@@ -90,6 +92,7 @@ describe('rosterOf', () => {
       tuning: tougher,
       hold: { ...TEST_BRUTE.hold, length: TEST_CANNON.points.muzzle },
       weapon: quicker,
+      fire: TEST_CANNON.fire,
       launcher: null,
     });
     // A type or a weapon the tuning has nothing for keeps its own numbers.
@@ -104,12 +107,16 @@ describe('rosterOf', () => {
     };
     const wider = { ...TEST_ROCKETS, blastRadius: 5 };
 
-    expect(rosterOf(content, { enemies: {}, weapons: {}, launchers: {} })[0].launcher).toBe(
-      TEST_ROCKETS,
-    );
     expect(
-      rosterOf(content, { enemies: {}, weapons: {}, launchers: { [TEST_LAUNCHER.id]: wider } })[0]
-        .launcher,
+      rosterOf(content, { enemies: {}, weapons: {}, fires: {}, launchers: {} })[0].launcher,
+    ).toBe(TEST_ROCKETS);
+    expect(
+      rosterOf(content, {
+        enemies: {},
+        weapons: {},
+        fires: {},
+        launchers: { [TEST_LAUNCHER.id]: wider },
+      })[0].launcher,
     ).toBe(wider);
   });
 });
@@ -315,7 +322,10 @@ describe('contentProblems', () => {
   it('wants a salvo its launcher can send: grenades, as far as they reach, as many as it holds', () => {
     const { id } = TEST_SALVO_LAUNCHER;
     const salvoWith = (changes: Partial<typeof TEST_SALVO>) =>
-      contentProblems(withWeapon(id, { salvo: { ...TEST_SALVO, ...changes } }), LIBRARY);
+      contentProblems(
+        withWeapon(id, { fire: TEST_SALVO_FIRE, salvo: { ...TEST_SALVO, ...changes } }),
+        LIBRARY,
+      );
 
     expect(salvoWith({})).toEqual([]);
     expect(salvoWith({ minRange: 12, maxRange: 10 })).toEqual([
@@ -329,8 +339,28 @@ describe('contentProblems', () => {
     expect(salvoWith({ count: TEST_MAGAZINE.rounds + 1 })).toEqual([
       expect.stringContaining(`its magazine holds ${TEST_MAGAZINE.rounds}`),
     ]);
-    expect(contentProblems(withWeapon(TEST_RIFLE.id, { salvo: TEST_SALVO }), LIBRARY)).toEqual([
-      expect.stringContaining(`The weapon ${TEST_RIFLE.id} has a salvo and no grenade`),
+    expect(
+      contentProblems(
+        withWeapon(TEST_RIFLE.id, { fire: TEST_SALVO_FIRE, salvo: TEST_SALVO }),
+        LIBRARY,
+      ),
+    ).toEqual([expect.stringContaining(`The weapon ${TEST_RIFLE.id} has a salvo and no grenade`)]);
+  });
+
+  it('wants a weapon to fire on a charge exactly when it has a salvo to charge', () => {
+    const { id } = TEST_SALVO_LAUNCHER;
+
+    expect(
+      contentProblems(withWeapon(id, { fire: TEST_SALVO_FIRE, salvo: TEST_SALVO }), LIBRARY),
+    ).toEqual([]);
+    expect(
+      contentProblems(
+        withWeapon(id, { fire: { ...TEST_SALVO_FIRE, mode: 'automatic' }, salvo: TEST_SALVO }),
+        LIBRARY,
+      ),
+    ).toEqual([expect.stringContaining(`The weapon ${id} has a salvo and fires "automatic"`)]);
+    expect(contentProblems(withWeapon(TEST_RIFLE.id, { fire: TEST_SALVO_FIRE }), LIBRARY)).toEqual([
+      expect.stringContaining(`The weapon ${TEST_RIFLE.id} fires on a charge and has no salvo`),
     ]);
   });
 

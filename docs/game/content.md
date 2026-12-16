@@ -114,12 +114,13 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   `height`, `runFrom`, strides, `turn`. The schema builds each type's from those rows, so a new
   type needs nothing here. The weapons' `WeaponTunings` likewise: one `WeaponTuning` per
   weapon, at `tuning.weapons.<id>` (`TUNING_FIELDS.weapons`: its shots' `speed` and
-  `damage`), and the launchers' `LauncherTunings`: one per weapon with a `launcher`, at
-  `tuning.launchers.<id>` (`TUNING_FIELDS.launchers`: cooldown, range, blast radius, blast
+  `damage`), how fast each fires, `tuning.fires.<id>` (`TUNING_FIELDS.fires`: its rate in shots
+  a minute, every weapon has one), and the launchers' `LauncherTunings`: one per weapon with a `launcher`,
+  at `tuning.launchers.<id>` (`TUNING_FIELDS.launchers`: range, blast radius, blast
   damage, damage at the edge, blast push, knockback). So are the weapons with a `magazine`
   (`tuning.magazines.<id>`: rounds, reload), a `recoil` (`tuning.recoils.<id>`: kick, climb,
   view, settle), a `salvo` (`tuning.salvos.<id>`: nearest, furthest, charge time, radius, count,
-  interval) and a `grenade` (`tuning.grenades.<id>`, `GRENADE_SETTINGS`: cooldown, fuse,
+  interval) and a `grenade` (`tuning.grenades.<id>`, `GRENADE_SETTINGS`: fuse,
   restitution, and the blast's rows as a launcher's), each group with its rows in
   `TUNING_FIELDS` (`WEAPON_GROUPS` lists them), read setting by setting like the rest: a draft
   saved before a group was there reads its defaults. **Their defaults are content**: each

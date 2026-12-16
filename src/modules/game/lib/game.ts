@@ -65,6 +65,7 @@ import {
   type Heft,
   NO_EXPLOSIONS,
 } from '@/modules/game/lib/explosions';
+import { type FireTuning, intervalOf, readTrigger } from '@/modules/game/lib/fire';
 import {
   type CutPiece,
   type Fragments,
@@ -536,6 +537,11 @@ function boltOf(setup: GameSetup, type: EnemyType): WeaponTuning {
   return weaponTuningOf(setup, weaponOfType(setup, type).id);
 }
 
+/** How a weapon fires now: its own mode, at the tuning's rate (or its own without). */
+function fireOf({ tuning, content }: GameSetup, id: string): FireTuning {
+  return { ...weaponOf(content.weapons, id).fire, ...tuning.fires[id] };
+}
+
 /** What a launcher's rockets do now: the tuning's, or its own without; `null` for a gun. */
 function launcherOf({ tuning, content }: GameSetup, id: string): LauncherTuning | null {
   const own = weaponOf(content.weapons, id).launcher;
@@ -921,11 +927,12 @@ export function stepGame<S, P extends CutPiece>(
     heard(hear('jump', null, ears));
   }
 
-  // 4. Her weapon: the one in her hand fires, as its magazine allows (one without fires as it
-  // will). Her gun's shots in flight fly on whichever she holds, and her launchers' cooldowns run
-  // whichever she holds.
+  // 4. Her weapon: the one in her hand fires as its mode reads the trigger, as fast as its fire
+  // rate allows, and as its magazine allows (one without fires as it will). Her gun's shots in
+  // flight fly on whichever she holds, and her launchers' waits run whichever she holds.
   const released = { held: false, pressed: false };
-  const trigger = alive ? input.trigger : released;
+  const firing = fireOf(setup, held.weapon.id);
+  const trigger = alive ? readTrigger(firing.mode, input.trigger) : released;
   const rocketry = launcherOf(setup, held.weapon.id);
   const lobbing = grenadeOf(setup, held.weapon.id);
   const gun = !rocketry && !lobbing;
@@ -952,6 +959,7 @@ export function stepGame<S, P extends CutPiece>(
     level,
     dt,
     weapon: weaponTuningOf(setup, hers.weapon.id),
+    interval: intervalOf(fireOf(setup, hers.weapon.id)),
     targets,
   });
   shooting = shot.state;
@@ -967,7 +975,7 @@ export function stepGame<S, P extends CutPiece>(
       by: ROCKET.player,
       reach: held.weapon.shot.length / 2,
     });
-    reload = rocketry.cooldown;
+    reload = intervalOf(firing);
   }
   // A grenade is sent up the arc that lands it on the crosshair, or where its salvo says, the
   // weapon pointed along it. It goes into the physics engine's world, so none is made, and no
@@ -1019,7 +1027,7 @@ export function stepGame<S, P extends CutPiece>(
       fuse: lobbing.fuse,
       steady: salvoed !== null,
     });
-    grenadeCooldown = lobbing.cooldown;
+    grenadeCooldown = intervalOf(firing);
   }
   // The circle a salvo falls on, and while it charges the very arc a grenade would leave on.
   const targeting: Targeting | null =

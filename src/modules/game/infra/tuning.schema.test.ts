@@ -169,10 +169,11 @@ describe('parseSavedTuning', () => {
         ...DEFAULT_TUNING.weapons,
         [FIRST.weapon]: { ...DEFAULT_TUNING.weapons[FIRST.weapon], damage: 25 },
       },
+      fires: Object.fromEntries(Object.keys(DEFAULT_TUNING.fires).map((id) => [id, { rate: 40 }])),
       launchers: Object.fromEntries(
         Object.entries(DEFAULT_TUNING.launchers).map(([id, launcher]) => [
           id,
-          { ...launcher, blastRadius: 6, cooldown: 1.5 },
+          { ...launcher, blastRadius: 6 },
         ]),
       ),
       magazines: Object.fromEntries(
@@ -212,6 +213,42 @@ describe('parseSavedTuning', () => {
     expect(read.salvos).toEqual(DEFAULT_TUNING.salvos);
     expect(read.grenades).toEqual(DEFAULT_TUNING.grenades);
     expect(read.character.speed).toBe(4);
+  });
+
+  it("reads a launcher's or a grenade launcher's cooldown saved before every weapon had a fire as its rate", () => {
+    const [rocketId, launcher] = Object.entries(DEFAULT_TUNING.launchers)[0];
+    const [grenadeId, grenade] = Object.entries(DEFAULT_TUNING.grenades)[0];
+    const { fires: _f, ...before } = DEFAULT_TUNING;
+    const read = parseSavedTuning(
+      saved({
+        ...before,
+        launchers: { [rocketId]: { ...launcher, cooldown: 1.5 } },
+        grenades: { [grenadeId]: { ...grenade, cooldown: 0.4 } },
+      }),
+    );
+
+    // 60 over the seconds between two, to the nearest shot a minute.
+    expect(read.fires[rocketId]).toEqual({ rate: 40 });
+    expect(read.fires[grenadeId]).toEqual({ rate: 150 });
+    // Every other weapon had none: its default.
+    expect(
+      Object.fromEntries(
+        Object.entries(read.fires).filter(([id]) => id !== rocketId && id !== grenadeId),
+      ),
+    ).toEqual(
+      Object.fromEntries(
+        Object.entries(DEFAULT_TUNING.fires).filter(([id]) => id !== rocketId && id !== grenadeId),
+      ),
+    );
+    // Saved since, the rate wins over a cooldown left in an old group.
+    expect(
+      parseSavedTuning(
+        saved({
+          launchers: { [rocketId]: { ...launcher, cooldown: 1.5 } },
+          fires: { [rocketId]: { rate: 30 } },
+        }),
+      ).fires[rocketId],
+    ).toEqual({ rate: 30 });
   });
 
   it("reads a magazine's and a grenade launcher's settings one by one: a bad one is its default alone", () => {

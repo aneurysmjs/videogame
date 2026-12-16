@@ -64,6 +64,9 @@ src/modules/game/
                 #   shooting, enemies and drones
     shooting.ts # aim, projectiles in flight (stepFlight, launch, sweepProjectile) and the
                 #   player's weapon
+    fire.ts     # how a weapon fires (FireTuning: mode, rate in shots a minute): FIRE_MODES
+                #   (single, automatic, charge), readTrigger (the trigger as a mode reads it),
+                #   intervalOf (the seconds a rate leaves between two shots), fireSettingsOf
     magazine.ts # her weapons' magazines, the weapon's behaviour apart from what it fires
                 #   (MagazineTuning, Magazine): canFire, handleMagazine (a round spent, a reload
                 #   begun, a dry click), loadMagazine, putAway, callOffReloads

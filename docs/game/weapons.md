@@ -9,8 +9,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`content/weapons/<id>.json`, `WeaponDefinition`): its `look` (`body`, `accent`,
     `bulk`), its three `points` along it from the held end (`grip`, `support`, `muzzle`),
     its `shot` (the look of what it fires), its `cutFace` (what a cut through it shows), its
-    `tuning` (`speed`, `damage`: what its shots do, the editor's Weapons section), and, if it
-    has them, its `magazine` (`rounds`, `reload`: her weapons only) and its `recoil` (`kick`,
+    `tuning` (`speed`, `damage`: what its shots do, the editor's Weapons section), its `fire`
+    (`mode`, `rate`: how it fires, see below), and, if it has them, its `magazine` (`rounds`, `reload`: her weapons only) and its `recoil` (`kick`,
     `climb`, `view`, `settle`: only seen). A character's definition says
     `"weapon": "rifle"`, so **changing a character's weapon is one line** (`weapons.test.ts`
     shows it with the runner carrying the soldier's rifle). `carriedBy(character, weapons)` gives what
@@ -35,11 +35,32 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     how often its holder fires, winds up and waits its turn are the character's
     (`fireInterval`, `windup`, `volleyGap`), and so is how far a bolt reaches
     (`ENEMY.boltReach`, `SHOOTING.reach`: a slower weapon's shots live longer, not shorter).
+    How fast a weapon can fire at most is the weapon's (`fire.rate`): her gun's rate, a
+    launcher's wait between rockets, and the soonest an enemy fires again (`fireIntervalOf`
+    takes the longer of its own pace and the wait its weapon's rate leaves).
     The player's shots fly at her weapon's `speed`; they take one hit off an enemy, whatever
     its `damage` says, which counts only in an enemy's hands. A magazine is the weapon's
     behaviour too, kept apart from what it fires (`lib/magazine.ts`: the step asks it whether
     the weapon may fire, makes the shot, rocket or grenade, then tells it a round left), and
     so is its recoil (`lib/recoil.ts`), which no rule reads.
+  - **How it fires** (`lib/fire.ts`, `WeaponDefinition.fire`, a `FireTuning`; phase 1 of the
+    owner's weapon spec): every weapon says what its trigger does, its `mode`, and how many
+    shots (a tracer, a rocket or a grenade) a minute it fires at most, its `rate`: higher is
+    faster (the rifles 600, her assault rifle 500, the grenade launcher 75, the rocket launcher
+    20). The rules wait `intervalOf` it between two shots (60 over the rate: 0.1 s, 0.12 s,
+    0.8 s, 3 s, to the last bit what the files said as seconds before). `single`: one shot a
+    press, held or not (the rocket launcher). `automatic`: shots at its rate while held, a click
+    in between kept for when it is ready (her assault rifle, the enemies' rifles). `charge`:
+    held, it charges, and let go it fires (a grenade launcher's salvo, the one thing charged).
+    The step reads the trigger through the mode (`readTrigger`) for whatever is in her hand,
+    and waits after each shot. In an enemy's hands the mode means nothing: its AI says when it
+    fires. `contentProblems` (`fireProblems`) wants a weapon to fire on a charge exactly when it
+    has a salvo. The rate is the editor's Fire rate (the Firing part of a weapon,
+    `Tuning.fires`, in shots a minute, so turning it up fires faster); the mode is its file's
+    alone. It replaced three numbers that said the same thing as seconds between shots: her
+    gun's `SHOOTING.fireInterval`, a launcher's `cooldown` and a grenade launcher's `cooldown`.
+    A draft saved before reads either cooldown as its weapon's rate, 60 over it to the nearest
+    (`readFires`).
   - **Carried, ready or aimed** (`Stance`, `holdWeapon`): lowered across the body with nothing
     going on, up while firing. The player's stays on what it was last fired at for
     `WEAPON.aimHold`. An enemy's goes by its mood (`enemyStance`: patrol lowered, search
@@ -130,13 +151,21 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     Moving the weapons out of the characters' files changed no fight: `weapons.test.ts` holds
     every character's weapon to what its definition had (`AS_THEY_WERE`), and replays a fight
     on the yard with the arms as they were and as they are, step for step.
+- **Her assault rifle** (`content/weapons/compact-gun.json`, on key 1; phase 1 of the owner's
+  weapon spec): the compact gun made into it. Its id stays `compact-gun` (an id never changes
+  once shipped: saved settings are kept by it); its label is "Assault rifle". Automatic, 500
+  shots a minute held (0.12 s apart); a magazine of 30, reloaded whole in 2.2 s (R, or by itself once
+  empty), so slot 1 shows its rounds as slot 3 does; a recoil, only seen (2 cm back, 2° up, the
+  view 0.3°, settled in 0.1 s, before the next shot). Its shots are still swept tracers, one hit
+  each on an enemy: hitscan, spread and spare rounds are later phases of the spec.
 - **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
   `content/weapons/rocket-launcher.json`): a weapon with a `launcher` (a `LauncherTuning`) fires
   rockets, not shots.
   - **Who carries one**: the player, on key 2 (`PlayerDefinition.launcher`; 1 is her gun,
     `weapon`), and the rocketeer (`content/enemies/rocketeer.json`: the soldier's model, `share`
     1 like the others, so about a third of the yard's enemies). The left button fires the weapon
-    in her hand (`inHand`); a pick changes it while she is up and has one on that key (the
+    in her hand (`inHand`): the launcher fires once a press (`single`), held or not, and a press
+    sooner than its `rate` allows (20 a minute, one every 3 s) is lost; a pick changes it while she is up and has one on that key (the
     `armed` event: her view takes it up, `CharacterView.wield`). Her gun's shots in flight fly
     on, and her launcher reloads whichever she holds.
   - **She holds it on her right shoulder**, not in front of her chest as her gun
@@ -173,7 +202,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     notices and makes up its mind. One the blast fells is thrown with the rest: its body
     slides, through anyone, as it falls. Frozen (the workbench's arena), it is thrown all the
     same.
-  - **Enemies with one** wait its `cooldown` at least between rockets (`fireIntervalOf`), wind
+  - **Enemies with one** fire no faster than its fire's `rate` (`fireIntervalOf`), wind
     up only within its `range`, and never where the blast would take in themselves or an ally
     (`clearOfBlast`, at the wind-up and again as it fires).
   - **The laser cuts a rocket in flight** (`ROCKET_CUTTABLE`): its pieces are duds, so nothing
@@ -187,8 +216,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     README. The HUD's `WeaponBar` shows her weapons on their keys, the one in her hand, the
     reload and her magazines (`weaponHud`, `weaponSlots`), and `ControlsHint` says what 1, 2, 3
     and R do.
-  - **Tuned in the editor** (Weapons, the launcher, Rockets: `Tuning.launchers`), its defaults
-    in its weapon's file.
+  - **Tuned in the editor** (Weapons, the launcher: Firing, `Tuning.fires`, and Rockets,
+    `Tuning.launchers`), its defaults in its weapon's file.
   - **Done when it held**, in a browser: 2 put the launcher in her hands, a click sent a rocket
     off with its flame and it burst in a fireball, both sounds played; the HUD's reload went
     from empty to ready in twentieths over the 3 s cooldown, and 1 put her gun back. Three
