@@ -271,16 +271,18 @@ jobs:
               "$PLAY_TICKET_SECRET" "$PLAY_SERVER_ID" "$PLAY_SERVER_CHARACTER" "$PLAY_ALLOWED_ORIGINS" "$PLAY_MAX_ROOMS"
             cat <<'REMOTE'
           set -euo pipefail
-          if ! docker compose version >/dev/null 2>&1; then
-            echo "::error::$(whoami) cannot run docker compose (v2) on the droplet"
-            exit 1
-          fi
           cd ~/videogame-play
           # A login of its own, never ~/.docker's: the API's deploy logs in there with its own
           # repo's token, and one deploy must not swap the other's login midway. The token is
           # this run's, and dies with it; the logout leaves nothing behind.
           export DOCKER_CONFIG="$HOME/videogame-play/.docker"
           mkdir -p "$DOCKER_CONFIG"
+          # Compose is found among the system's plugins, or in DOCKER_CONFIG's: asked here, after
+          # the move, as the commands below will ask.
+          if ! docker compose version >/dev/null 2>&1; then
+            echo "::error::$(whoami) cannot run docker compose (v2) on the droplet"
+            exit 1
+          fi
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
           docker compose pull
           docker logout ghcr.io

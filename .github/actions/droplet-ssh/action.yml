@@ -1,6 +1,7 @@
 # One SSH setup for every job that reaches the droplet: the deploy key, proven to parse before
 # anything dials the host, and a `droplet` alias that carries the address, user and options, so no
-# command repeats them. The API's deploy job (videogame-api's ci.yml) does the same.
+# command repeats them. The API's deploy job (videogame-api's ci.yml) does the same, without sharing
+# one connection.
 #
 # The address comes in as a secret (DROPLET_IP), so GitHub masks it in this public repo's logs.
 name: Droplet over SSH
@@ -50,5 +51,10 @@ runs:
           StrictHostKeyChecking accept-new
           ConnectTimeout 15
           ServerAliveInterval 30
+          # One connection for every command of the job: a run opens a dozen sessions in its first
+          # half-minute, and a rate limit on the port would refuse a connection each.
+          ControlMaster auto
+          ControlPath ~/.ssh/droplet-%C
+          ControlPersist 15m
         EOF
         chmod 600 ~/.ssh/config
