@@ -106,6 +106,7 @@ jobs:
           echo "The droplet runs this build: ${fingerprint}"
 
       - name: Restart the server for the run
+        id: restart
         if: ${{ inputs.what != 'slow' }}
         env:
           PLAY_TICKET_SECRET: ${{ secrets.PLAY_TICKET_SECRET }}
@@ -190,9 +191,11 @@ jobs:
           grep '"event":"close"' play-run/server.jsonl || true
           exit "$status"
 
-      # Failed, cancelled or done: the deploy's settings, and a server that answers with them.
+      # Failed, cancelled or done, once the restart began: the deploy's settings, and a server that
+      # answers with them. A run stopped before it (a check refused it) has nothing to put back.
+      # Should this step fail too, running play.yml by hand with `force` starts the deploy's again.
       - name: Put the deploy's settings back
-        if: ${{ always() && inputs.what != 'slow' }}
+        if: ${{ always() && steps.restart.outcome != 'skipped' && inputs.what != 'slow' }}
         env:
           PLAY_TICKET_SECRET: ${{ secrets.PLAY_TICKET_SECRET }}
         run: |
