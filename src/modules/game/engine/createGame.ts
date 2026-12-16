@@ -31,6 +31,7 @@ import { createRocketView } from '@/modules/game/engine/rockets';
 import { createShotView, type ShotView } from '@/modules/game/engine/shots';
 import { createSoundPlayer } from '@/modules/game/engine/sound';
 import { createStage } from '@/modules/game/engine/stage';
+import { createTargetingView } from '@/modules/game/engine/targeting';
 import {
   type AssetProgress,
   type AssetStore,
@@ -386,6 +387,8 @@ export function createGame(
   const rocketView = createRocketView(scene, { weapons: content.weapons });
   // Grenades, where the physics engine's world has them.
   const grenadeView = createGrenadeView(scene, { weapons: content.weapons });
+  // The salvo she charges or sends: its circle on the ground, and the arc to it.
+  const targetingView = createTargetingView(scene, { weapons: content.weapons, ground: level });
   // The explosions going off, a rocket's or a grenade's, in the colours of its weapon.
   const explosionView = createExplosionView(scene, {
     weapons: content.weapons,
@@ -574,6 +577,17 @@ export function createGame(
           camera: eye,
         }),
       dispose: () => grenadeView.dispose(),
+    },
+    {
+      sync: ({ state: now, alpha, elapsed, camera: eye }) =>
+        targetingView.sync({
+          targeting: now.targeting,
+          before: now.before.targeting,
+          alpha,
+          elapsed,
+          camera: eye,
+        }),
+      dispose: () => targetingView.dispose(),
     },
     {
       sync: ({ state: now, owed, camera: eye }) =>

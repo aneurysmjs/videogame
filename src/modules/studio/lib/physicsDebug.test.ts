@@ -7,7 +7,6 @@ import type { Grenade } from '@/modules/game/lib/grenades';
 import type { Box, Vec3 } from '@/modules/game/lib/level';
 import { length, sub, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
 import {
-  arcAhead,
   blastSegments,
   type DebugSegment,
   debugSegments,
@@ -37,12 +36,12 @@ function grenadeAt(id: number, position: Vec3, velocity: Vec3 = ZERO): Grenade {
     spin: ZERO,
     fuse: TEST_GRENADES.fuse,
     asleep: false,
+    steady: false,
   };
 }
 
-/** A barricade a metre high across the way at x 1 to 1.6; a wall 2.6 m high there. */
+/** A barricade a metre high across the way at x 1 to 1.6. */
 const BARRICADE: Box = { min: vec(1, 0, -3), max: vec(1.6, 1, 3) };
-const WALL: Box = { min: vec(1, 0, -3), max: vec(1.6, 2.6, 3) };
 
 /** Someone standing on the floor at (x, 0, 0): 80 cm across, 1.8 m tall. */
 function standingAt(id: number, x: number): Target {
@@ -136,35 +135,6 @@ describe('grenadesAt', () => {
     const drawn = grenadesAt({ now, before, alpha: 0.25 });
 
     expect(drawn.map(({ position }) => position)).toEqual([vec(0.25, 1.25, 0), vec(5, 1, 0)]);
-  });
-});
-
-describe('arcAhead', () => {
-  it('follows the arc its weight gives it, and stops on the floor', () => {
-    const from = vec(0, 1, 0);
-    const velocity = vec(4, 5, 0);
-
-    const points = arcAhead({ from, velocity, gravity: GRAVITY, blocks: [] });
-
-    // A point of it, a tenth of a second on.
-    const t = 3 / PHYSICS_DEBUG.aheadSteps;
-    expect(points[3].x).toBeCloseTo(velocity.x * t, 9);
-    expect(points[3].y).toBeCloseTo(from.y + velocity.y * t - (GRAVITY * t * t) / 2, 9);
-    // It lands, and goes no further.
-    expect(points.at(-1)?.y).toBeCloseTo(0, 9);
-    expect(points.slice(0, -1).every(({ y }) => y > 0)).toBe(true);
-  });
-
-  it('stops short of a block in its way', () => {
-    const points = arcAhead({
-      from: vec(-2, 1.5, 0),
-      velocity: vec(10, 2, 0),
-      gravity: GRAVITY,
-      blocks: [WALL],
-    });
-
-    expect(points.length).toBeGreaterThan(1);
-    expect(points.every(({ x }) => x <= WALL.min.x)).toBe(true);
   });
 });
 

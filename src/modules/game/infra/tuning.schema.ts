@@ -10,6 +10,7 @@ import {
   launcherTuningSchema,
   magazineTuningSchema,
   recoilTuningSchema,
+  salvoTuningSchema,
   settingSchema,
   weaponTuningSchema,
 } from '@/modules/game/infra/content.schema';
@@ -47,10 +48,12 @@ const MAGAZINES = Object.keys(DEFAULT_TUNING.magazines);
 const RECOILS = Object.keys(DEFAULT_TUNING.recoils);
 /** The ids of the weapons that fire grenades. */
 const GRENADES = Object.keys(DEFAULT_TUNING.grenades);
+/** The ids of the weapons that charge a salvo. */
+const SALVOS = Object.keys(DEFAULT_TUNING.salvos);
 
 /**
  * The ids a tuning has settings for: the types of enemy, the weapons, and those of the weapons
- * that are launchers, have a magazine, a recoil, or fire grenades.
+ * that are launchers, have a magazine, a recoil, fire grenades, or charge a salvo.
  */
 export interface TuningIds {
   types: readonly string[];
@@ -63,6 +66,8 @@ export interface TuningIds {
   recoils?: readonly string[];
   /** The weapons that fire grenades: none, unless given. */
   grenades?: readonly string[];
+  /** The weapons that charge a salvo: none, unless given. */
+  salvos?: readonly string[];
 }
 
 /** An object of `schema` for each id of `ids`. */
@@ -81,6 +86,7 @@ export function tuningSchemaFor({
   magazines = [],
   recoils = [],
   grenades = [],
+  salvos = [],
 }: TuningIds) {
   return z.object({
     character: groupSchema(TUNING_FIELDS.character),
@@ -94,10 +100,11 @@ export function tuningSchemaFor({
     launchers: z.object(
       Object.fromEntries(launchers.map((launcher) => [launcher, launcherTuningSchema])),
     ),
-    // And the weapons with a magazine, a recoil, or grenades.
+    // And the weapons with a magazine, a recoil, grenades, or a salvo.
     magazines: byId(magazines, magazineTuningSchema),
     recoils: byId(recoils, recoilTuningSchema),
     grenades: byId(grenades, grenadeSettingsSchema),
+    salvos: byId(salvos, salvoTuningSchema),
   }) satisfies z.ZodType<Tuning>;
 }
 
@@ -109,6 +116,7 @@ export const tuningSchema = tuningSchemaFor({
   magazines: MAGAZINES,
   recoils: RECOILS,
   grenades: GRENADES,
+  salvos: SALVOS,
 });
 
 type Values = Record<string, unknown> | undefined;
@@ -206,12 +214,13 @@ const IDS_OF: Record<Exclude<WeaponGroup, 'weapons'>, readonly string[]> = {
   magazines: MAGAZINES,
   recoils: RECOILS,
   grenades: GRENADES,
+  salvos: SALVOS,
 };
 
 /**
  * One of the weapons' groups as saved (a launcher's rockets, a magazine, a recoil, a grenade
- * launcher's grenades), each weapon's setting by setting: a bad or missing one is its default, and
- * a group saved before it existed is all defaults.
+ * launcher's grenades, its salvo), each weapon's setting by setting: a bad or missing one is its
+ * default, and a group saved before it existed is all defaults.
  */
 function readByWeapon<G extends Exclude<WeaponGroup, 'weapons'>>(
   group: G,
@@ -306,5 +315,6 @@ export function readSavedTuning(saved: unknown): Tuning {
     magazines: readByWeapon('magazines', groupOf('magazines')),
     recoils: readByWeapon('recoils', groupOf('recoils')),
     grenades: readByWeapon('grenades', groupOf('grenades')),
+    salvos: readByWeapon('salvos', groupOf('salvos')),
   };
 }

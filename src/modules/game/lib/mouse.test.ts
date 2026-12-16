@@ -181,8 +181,20 @@ describe('the trigger (left button)', () => {
     const clicked = buttonUp(buttonDown(INITIAL_MOUSE, LEFT, LOCKED), LEFT);
     const first = readTrigger(clicked);
 
-    expect(first.trigger).toEqual({ held: false, pressed: true });
+    expect(first.trigger).toEqual({ held: false, pressed: true, released: true });
     expect(readTrigger(first.state).trigger).toEqual({ held: false, pressed: false });
+  });
+
+  it('says once that it was let go of, and only when the player let go of it', () => {
+    const down = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, LOCKED)).state;
+    const up = readTrigger(buttonUp(down, LEFT));
+
+    expect(up.trigger).toEqual({ held: false, pressed: false, released: true });
+    expect(readTrigger(up.state).trigger.released).toBeUndefined();
+    // Taken away: the pointer cancelled, the lock or the focus lost, even with a release unread.
+    expect(releaseTrigger(down).trigger.released).toBeUndefined();
+    expect(blurMouse(down).trigger.released).toBeUndefined();
+    expect(blurMouse(buttonUp(down, LEFT)).trigger.released).toBeUndefined();
   });
 
   it('stays held until the button is released', () => {

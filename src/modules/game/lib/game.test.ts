@@ -24,6 +24,8 @@ import {
   TEST_MAGAZINE,
   TEST_RECOIL,
   TEST_ROCKETS,
+  TEST_SALVO,
+  TEST_SALVO_LAUNCHER,
   TEST_WIELDERS,
 } from '@/modules/game/lib/fixtures';
 import {
@@ -46,9 +48,15 @@ import {
   reloadingInHand,
   stepGame,
 } from '@/modules/game/lib/game';
-import { grenadeSettingsOf, launchGrenade, NO_GRENADES } from '@/modules/game/lib/grenades';
-import { at, type Vec3 } from '@/modules/game/lib/level';
+import {
+  arcAhead,
+  grenadeSettingsOf,
+  launchGrenade,
+  NO_GRENADES,
+} from '@/modules/game/lib/grenades';
+import { at, type Block, type Vec3 } from '@/modules/game/lib/level';
 import { fireRocket, NO_ROCKETS, ROCKET } from '@/modules/game/lib/rockets';
+import { NO_SALVO, type SalvoTuning } from '@/modules/game/lib/salvo';
 import { CLATTER, LOOP_NAMES, SIZZLE } from '@/modules/game/lib/sound';
 import {
   type BoxLaserPort,
@@ -57,7 +65,7 @@ import {
   type PortCall,
 } from '@/modules/game/lib/testLaserPort';
 import type { Tuning } from '@/modules/game/lib/tuning';
-import { add, sub, unit, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
+import { add, dot, sub, unit, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
 import { FRESH_VITALS, VITALS } from '@/modules/game/lib/vitals';
 
 /** The fixtures' content as tuned by its own definitions (the brute included). */
@@ -1599,6 +1607,330 @@ describe('her grenade launcher, and its grenades', () => {
 
       expect(state.magazines[id]).toEqual({ rounds: 0, loading: STEP });
       expect(reloadingInHand(tuned, state)).toBeCloseTo(STEP / 0.5);
+    });
+  });
+
+  describe('charged as a salvo', () => {
+    const id = TEST_SALVO_LAUNCHER.id;
+    /** Steps it takes to charge all the way, between two grenades, and after the last. */
+    const chargeSteps = Math.round(TEST_SALVO.chargeDuration / STEP);
+    const gapSteps = Math.round(TEST_SALVO.interval / STEP);
+    const cooldownSteps = Math.ceil(TEST_GRENADES.cooldown / STEP);
+    /** The content with the launcher that charges a salvo, on a wide open floor. */
+    const content: Content = {
+      ...TEST_CONTENT,
+      weapons: TEST_CONTENT.weapons.map((each) => (each.id === id ? TEST_SALVO_LAUNCHER : each)),
+      levels: [
+        {
+          ...TEST_LEVEL_DEFINITION,
+          id: 'wide',
+          halfExtent: 40,
+          blocks: [],
+          enemies: [{ patrol: [at(35, 35), at(35, 30)] }],
+          enemyTypes: ['enemyType1'],
+        },
+      ],
+    };
+
+    interface WideParams {
+      salvo?: Partial<SalvoTuning>;
+      /** Rounds its magazine holds. */
+      rounds?: number;
+      blocks?: Block[];
+    }
+
+    /** A game on it, one soldier far off and still, the salvo and the magazine tuned so. */
+    const wide = ({ salvo, rounds = 12, blocks = [] }: WideParams = {}): GameSetup =>
+      gameSetup({
+        content: { ...content, levels: content.levels.map((level) => ({ ...level, blocks })) },
+        level: 'wide',
+        tuning: {
+          ...ALONE,
+          magazines: { [id]: { rounds, reload: TEST_MAGAZINE.reload } },
+          salvos: { [id]: { ...TEST_SALVO, ...salvo } },
+        },
+        seed: 1,
+        mode: 'frozen',
+      });
+    /** The trigger pulled at step 0 and let go of at step `until`. */
+    const charge =
+      (until: number, more: Partial<GameInput> = {}) =>
+      (n: number): GameInput =>
+        lobberIn({
+          ...IDLE,
+          trigger: { held: n < until, pressed: n === 0, released: n === until },
+          ...more,
+        });
+    const launches = (events: readonly GameEvent[]) =>
+      sounds(events).filter((name) => name === 'grenadeLaunch').length;
+    /** The steps in which a grenade was made. */
+    const madeAt = (states: readonly GameState[]) =>
+      states.flatMap(({ grenades }, n) =>
+        grenades.nextId > (n === 0 ? 1 : states[n - 1].grenades.nextId) ? [n] : [],
+      );
+    /** The impacts of the salvo sent in `states`. */
+    const impactsOf = (states: readonly GameState[]): readonly Vec3[] =>
+      states.flatMap(({ salvo }) => (salvo.phase === 'firing' ? [salvo.impacts] : []))[0] ?? [];
+
+    it('shows the circle going out and the arc to it while it is held, and fires nothing', () => {
+      const setup = wide();
+      const { states, events } = playOut({
+        setup,
+        input: charge(Infinity),
+        steps: chargeSteps * 2,
+      });
+      const ranges = states.map(({ targeting, player }) =>
+        Math.hypot(
+          targeting!.center.x - player.position.x,
+          targeting!.center.z - player.position.z,
+        ),
+      );
+
+      expect(ranges[0]).toBeCloseTo(TEST_SALVO.minRange, 6);
+      expect(ranges.every((range, n) => n === 0 || range >= ranges[n - 1] - 1e-9)).toBe(true);
+      expect(ranges[chargeSteps / 2]).toBeCloseTo(13, 1);
+      // Held twice as long as it takes, it stays at its furthest.
+      expect(Math.max(...ranges)).toBeCloseTo(TEST_SALVO.maxRange, 6);
+      expect(ranges.at(-1)).toBeCloseTo(TEST_SALVO.maxRange, 6);
+      expect(states.at(-1)!.targeting).toMatchObject({ weapon: id, radius: 2, charge: 1 });
+      // Every step shows an arc that ends on the circle's middle, her weapon pointed along it.
+      for (const { targeting, aim } of states) {
+        const arc = arcAhead({ ...targeting!.lob!, blocks: [] });
+        expect(across(arc.at(-1)!, targeting!.center)).toBeLessThan(0.05);
+        const { from, velocity } = targeting!.lob!;
+        expect(dot(unit(sub(aim!, from))!, unit(velocity)!)).toBeGreaterThan(0.999);
+      }
+      expect(launches(events)).toBe(0);
+      expect(states.at(-1)!.magazines[id]?.rounds ?? 12).toBe(12);
+      expect(states.at(-1)!.grenadeCooldown).toBe(0);
+    });
+
+    it('sends them one at a time once let go of, each with its own arc, blast and round', () => {
+      const setup = wide();
+      const { states, events, world } = playOut({ setup, input: charge(30), steps: 200 });
+      const impacts = impactsOf(states);
+      const blasts = wentOff(states);
+      const center = states[30].targeting!.center;
+
+      expect(impacts).toHaveLength(TEST_SALVO.count);
+      // The first in the step it is let go of, the rest its gap apart: never two in a step.
+      expect(madeAt(states)).toEqual([30, 30 + gapSteps, 30 + 2 * gapSteps]);
+      expect(launches(events)).toBe(TEST_SALVO.count);
+      expect(events.filter(({ kind }) => kind === 'playerFired')).toHaveLength(TEST_SALVO.count);
+      expect(states.at(-1)!.magazines[id].rounds).toBe(12 - TEST_SALVO.count);
+      // Their arcs differ, as where they land does.
+      const left = madeAt(states).map((n) => states[n].grenades.flying.at(-1)!.velocity);
+      expect(new Set(left.map(({ x, y, z }) => [x, y, z].join())).size).toBe(TEST_SALVO.count);
+      // Each bursts on its own, inside the circle.
+      expect(blasts).toHaveLength(TEST_SALVO.count);
+      expect(new Set(blasts.map(({ step }) => step)).size).toBe(TEST_SALVO.count);
+      for (const [n, blast] of blasts.entries()) {
+        expect(across(blast.at, impacts[n])).toBeLessThan(0.25);
+        expect(across(blast.at, center)).toBeLessThan(TEST_SALVO.radius + 0.25);
+      }
+      expect(world!.bodyCount()).toBe(0);
+    });
+
+    it('keeps a salvo’s grenades on their arcs through one another’s blasts', () => {
+      // Nine, quickly, close together: each flies into the blasts of those before it.
+      const setup = wide({ salvo: { count: 9, interval: 0.1 } });
+      const { states } = playOut({ setup, input: charge(chargeSteps), steps: 260 });
+      const impacts = impactsOf(states);
+      const blasts = wentOff(states);
+
+      expect(blasts).toHaveLength(9);
+      for (const [n, blast] of blasts.entries()) {
+        expect(across(blast.at, impacts[n])).toBeLessThan(0.25);
+      }
+    });
+
+    it('flies the arc it showed', () => {
+      // One grenade, to the very middle.
+      const setup = wide({ salvo: { count: 1, radius: 0 } });
+      const { states } = playOut({ setup, input: charge(30), steps: 120 });
+      const shown = states[29].targeting!.lob!;
+      const flown = states.flatMap(({ grenades }) =>
+        grenades.flying.map(({ position }) => position),
+      );
+      const shownAt = (t: number): Vec3 =>
+        add(add(shown.from, shown.velocity, t), { x: 0, y: -shown.gravity / 2, z: 0 }, t * t);
+
+      expect(flown.length).toBeGreaterThan(20);
+      for (const [n, position] of flown.entries()) {
+        const expected = shownAt((n + 1) * STEP);
+        // The last step of charge moved the circle 16 cm on.
+        expect(Math.hypot(...Object.values(sub(position, expected)))).toBeLessThan(0.35);
+      }
+    });
+
+    it('locks where it falls as it is let go of, whatever she does then, and she faces it', () => {
+      const setup = wide();
+      const away: AimRay = {
+        origin: { x: -3, y: 2, z: 6 },
+        direction: { x: 1, y: 0, z: 0 },
+        near: 3,
+      };
+      const still = playOut({ setup, input: charge(30), steps: 200 });
+      const turned = playOut({
+        setup,
+        input: (n) => ({
+          ...charge(30)(n),
+          ...(n > 30 ? { aim: away, intent: { ...IDLE.intent, strafe: 1 } } : {}),
+        }),
+        steps: 200,
+      });
+
+      expect(impactsOf(turned.states)).toEqual(impactsOf(still.states));
+      for (const [n, blast] of wentOff(turned.states).entries()) {
+        expect(across(blast.at, impactsOf(still.states)[n])).toBeLessThan(0.25);
+      }
+      // Facing the circle (−z) till the last has left, then what the crosshair is on (+x).
+      const last = madeAt(turned.states).at(-1)!;
+      expect(Math.cos(turned.states[last].heading)).toBeLessThan(-0.95);
+      expect(Math.sin(turned.states[last + 2].heading)).toBeGreaterThan(0.95);
+    });
+
+    it('is called off by a switch of weapon, charging or on its way out', () => {
+      const setup = wide();
+      const swap =
+        (at3: number) =>
+        (n: number): GameInput =>
+          n < at3 ? charge(30)(n) : { ...charge(30)(n), pick: 1 };
+      const charging = playOut({ setup, input: swap(20), steps: 120 });
+      const firing = playOut({ setup, input: swap(31), steps: 200 });
+
+      expect(charging.states[19].salvo.phase).toBe('charging');
+      expect(charging.states[20]).toMatchObject({ salvo: NO_SALVO, targeting: null });
+      expect(launches(charging.events)).toBe(0);
+      // The one that had left flies on and bursts; the others stay in the magazine.
+      expect(launches(firing.events)).toBe(1);
+      expect(wentOff(firing.states)).toHaveLength(1);
+      expect(firing.state.magazines[id].rounds).toBe(11);
+      expect(firing.states[31].salvo).toBe(NO_SALVO);
+    });
+
+    it('is called off as she goes down, and is not waiting as she comes back', () => {
+      const setup = wide();
+      const charged = playOut({ setup, input: charge(Infinity), steps: 20 });
+      const down = {
+        ...charged.state,
+        vitals: { ...charged.state.vitals, health: 0, downFor: 0 },
+      };
+      const { states, events } = playOut({
+        setup,
+        from: down,
+        // She lets go of it while down.
+        input: (n) => charge(5)(n + 1),
+        steps: Math.ceil(VITALS.respawnDelay / STEP) + 30,
+      });
+
+      expect(states[0]).toMatchObject({ salvo: NO_SALVO, targeting: null });
+      expect(states.at(-1)!.vitals.downFor).toBeNull();
+      expect(launches(events)).toBe(0);
+    });
+
+    it('is called off, not fired, when the trigger is taken from her', () => {
+      // The game paused, or the mouse let go of: no longer held, and never let go of.
+      const taken = (n: number) =>
+        n < 30
+          ? charge(Infinity)(n)
+          : lobberIn({ ...IDLE, trigger: { held: false, pressed: false } });
+      const { states, events } = playOut({ setup: wide(), input: taken, steps: 60 });
+
+      expect(states[29].salvo.phase).toBe('charging');
+      expect(states[30]).toMatchObject({ salvo: NO_SALVO, targeting: null, aim: null });
+      expect(launches(events)).toBe(0);
+    });
+
+    it('begins no other before its cooldown is over, however the trigger is worked', () => {
+      const setup = wide();
+      // Let go of at 30, then clicked every other step, and held from `again` on.
+      const again = 30 + 2 * gapSteps + 10;
+      const { states, events } = playOut({
+        setup,
+        input: (n) =>
+          n <= 30
+            ? charge(30)(n)
+            : lobberIn({
+                ...IDLE,
+                trigger:
+                  n < again
+                    ? { held: false, pressed: n % 2 === 0, released: n % 2 === 0 }
+                    : { held: true, pressed: n === again },
+              }),
+        steps: 160,
+      });
+      const last = madeAt(states).at(-1)!;
+      const charging = states.findIndex(({ salvo }, n) => n > last && salvo.phase === 'charging');
+
+      expect(launches(events)).toBe(TEST_SALVO.count);
+      expect(charging).toBe(last + cooldownSteps);
+    });
+
+    it('sends only the rounds left, then reloads; R calls a charge off, and never cuts one short', () => {
+      const setup = wide({ rounds: 3 });
+      const from: GameState = {
+        ...createGameState(setup),
+        magazines: { [id]: { rounds: 2, loading: null } },
+      };
+      const short = playOut({ setup, from, input: charge(30), steps: 30 + gapSteps + 1 });
+      const reloading = playOut({
+        setup,
+        from,
+        input: (n) => ({ ...charge(30)(n), reload: n === 20 }),
+        steps: 60,
+      });
+      const firing = playOut({
+        setup: wide(),
+        input: (n) => ({ ...charge(30)(n), reload: n === 31 }),
+        steps: 60,
+      });
+
+      expect(launches(short.events)).toBe(2);
+      expect(short.state.magazines[id]).toEqual({ rounds: 0, loading: 0 });
+      expect(launches(reloading.events)).toBe(0);
+      expect(reloading.states[21].salvo).toBe(NO_SALVO);
+      expect(reloading.state.magazines[id].loading).not.toBeNull();
+      expect(launches(firing.events)).toBe(TEST_SALVO.count);
+      expect(firing.state.magazines[id].loading).toBeNull();
+    });
+
+    it('charges nothing before the physics engine is in', () => {
+      const { state } = playOut({
+        setup: wide(),
+        input: charge(Infinity),
+        steps: 30,
+        bodies: null,
+      });
+
+      expect(state).toMatchObject({ salvo: NO_SALVO, targeting: null, aim: null });
+    });
+
+    it('puts the circle on top of what stands there, and lands on it', () => {
+      const block: Block = {
+        kind: 'block',
+        min: { x: -8, y: 0, z: -12 },
+        max: { x: 8, y: 1, z: -2 },
+        color: '#888888',
+      };
+      // Half charged: 13 m off, the middle of it.
+      const { states } = playOut({
+        setup: wide({ blocks: [block] }),
+        input: charge(chargeSteps / 2),
+        steps: 160,
+      });
+
+      expect(states[chargeSteps / 2].targeting!.center.y).toBe(1);
+      for (const blast of wentOff(states)) {
+        expect(blast.at.y).toBeCloseTo(1 + TEST_GRENADES.radius, 1);
+      }
+    });
+
+    it('is worked out from what she did alone: the same input, the same salvo', () => {
+      const run = () => playOut({ setup: wide(), input: charge(45), steps: 200 });
+      const [first, second] = [run(), run()];
+
+      expect(second.states).toEqual(first.states);
     });
   });
 });

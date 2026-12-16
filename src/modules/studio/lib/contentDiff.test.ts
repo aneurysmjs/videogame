@@ -5,6 +5,8 @@ import {
   TEST_CONTENT,
   TEST_GRENADE_LAUNCHER,
   TEST_LEVEL_DEFINITION,
+  TEST_SALVO,
+  TEST_SALVO_LAUNCHER,
 } from '@/modules/game/lib/fixtures';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { contentChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
@@ -90,6 +92,27 @@ describe('contentChanges', () => {
         },
       },
     ]);
+  });
+
+  it('gives a launcher its salvo as tuned, and none to one without', () => {
+    const id = TEST_SALVO_LAUNCHER.id;
+    const content = {
+      ...TEST_CONTENT,
+      weapons: TEST_CONTENT.weapons.map((each) => (each.id === id ? TEST_SALVO_LAUNCHER : each)),
+    };
+    const salvos = { [id]: { ...TEST_SALVO, count: 2 } };
+
+    expect(contentChanges(content, tunedContent(content, { ...TUNING, salvos }))).toEqual([
+      {
+        kind: 'weapons',
+        id,
+        definition: { ...TEST_SALVO_LAUNCHER, salvo: { ...TEST_SALVO, count: 2 } },
+      },
+    ]);
+    // The launcher that charges none is left as its file has it.
+    expect(contentChanges(TEST_CONTENT, tunedContent(TEST_CONTENT, { ...TUNING, salvos }))).toEqual(
+      [],
+    );
   });
 
   it('gives the player, the drones, the enemies and the weapons, in the editor’s order', () => {

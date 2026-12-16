@@ -54,6 +54,7 @@
   "game.controls.pause": "let go of the mouse and pause",
   "game.controls.play": "Click to play",
   "game.controls.reload": "reload: an empty weapon reloads by itself",
+  "game.controls.salvo": "grenade launcher: hold to move the circle out, let go to fire the salvo into it",
   "game.controls.shoot": "shoot the red robots (hold to keep firing)",
   "game.controls.strafe": "step sideways",
   "game.controls.switch": "your gun, your rocket launcher or your grenade launcher (their blasts hurt you too)",

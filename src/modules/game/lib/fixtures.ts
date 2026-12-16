@@ -15,6 +15,7 @@ import { at, block, cover, type Level, pillar } from '@/modules/game/lib/level';
 import type { MagazineTuning } from '@/modules/game/lib/magazine';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import type { LauncherTuning } from '@/modules/game/lib/rockets';
+import type { SalvoTuning } from '@/modules/game/lib/salvo';
 import type { NamedSounds } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import type { Hold, HoldPlace, WeaponTuning } from '@/modules/game/lib/weapon';
@@ -132,6 +133,19 @@ export const TEST_GRENADES: GrenadeTuning = Object.freeze({
  */
 export const TEST_MAGAZINE: MagazineTuning = Object.freeze({ rounds: 3, reload: 1.5 });
 
+/**
+ * A salvo, for a grenade launcher given one (`TEST_SALVO_LAUNCHER`): from 8 m to 18 m in a second,
+ * three grenades (its magazine's) a fifth of a second apart over a circle 2 m in radius.
+ */
+export const TEST_SALVO: SalvoTuning = Object.freeze({
+  minRange: 8,
+  maxRange: 18,
+  chargeDuration: 1,
+  radius: 2,
+  count: 3,
+  interval: 0.2,
+});
+
 /** How the grenade launcher kicks: 8 cm back, 8° up, the view 1.5°, all back in a quarter second. */
 export const TEST_RECOIL: RecoilTuning = Object.freeze({
   kick: 0.08,
@@ -182,6 +196,8 @@ export const TEST_TUNING: Tuning = {
   magazines: { 'grenade-launcher': TEST_MAGAZINE },
   recoils: { 'grenade-launcher': TEST_RECOIL },
   grenades: { 'grenade-launcher': grenadeSettingsOf(TEST_GRENADES) },
+  // The test launcher fires a grenade at a time: a salvo's tests give it one (`TEST_SALVO`).
+  salvos: {},
   enemySounds: {
     enemyType1: { animations: NO_ANIMATION_SOUNDS, behaviours: [] },
     enemyType2: {
@@ -288,6 +304,12 @@ export const TEST_GRENADE_LAUNCHER: WeaponDefinition = {
   magazine: TEST_MAGAZINE,
   recoil: TEST_RECOIL,
   grenade: TEST_GRENADES,
+};
+
+/** The grenade launcher with a salvo to charge (`TEST_SALVO`), for the tests that give her one. */
+export const TEST_SALVO_LAUNCHER: WeaponDefinition = {
+  ...TEST_GRENADE_LAUNCHER,
+  salvo: TEST_SALVO,
 };
 
 /** A missile, as a test flies one: how long and wide, and how fast it goes. */

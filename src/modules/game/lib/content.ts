@@ -1,3 +1,4 @@
+import { PHYSICS } from '@/modules/game/lib/bodies';
 import { cameraProblems, type CameraSettings } from '@/modules/game/lib/camera';
 import type { CharacterTuning, ClipMap } from '@/modules/game/lib/character';
 import type { DroneTuning } from '@/modules/game/lib/drones';
@@ -9,6 +10,7 @@ import type { MagazineTuning } from '@/modules/game/lib/magazine';
 import type { PropFit } from '@/modules/game/lib/propFit';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import type { LauncherTuning } from '@/modules/game/lib/rockets';
+import type { SalvoTuning } from '@/modules/game/lib/salvo';
 import type { ShotStyle } from '@/modules/game/lib/shooting';
 import { HUM, hum, type LoopSounds, type NamedSounds } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
@@ -169,6 +171,12 @@ export interface WeaponDefinition {
    * `color` its fuse light, `impactColor` its blast. Never with a `launcher`.
    */
   grenade?: GrenadeTuning;
+  /**
+   * The salvo a grenade launcher charges (the defaults of `Tuning.salvos[id]`): the trigger held
+   * sets how far, and let go of it sends `count` grenades, one after another, over a circle there
+   * (`lib/salvo.ts`). Only with a `grenade`. None: it fires a grenade at a time, at the crosshair.
+   */
+  salvo?: SalvoTuning;
 }
 
 /** Someone who carries a weapon: where they hold it, and which. */
@@ -388,6 +396,7 @@ export function defaultTuning({ enemies, player, drones, weapons }: Content): Tu
     grenades: Object.fromEntries(
       weapons.flatMap(({ id, grenade }) => (grenade ? [[id, grenadeSettingsOf(grenade)]] : [])),
     ),
+    salvos: Object.fromEntries(weapons.flatMap(({ id, salvo }) => (salvo ? [[id, salvo]] : []))),
   };
 }
 
@@ -433,13 +442,51 @@ function filesNamed({ enemies, sounds }: Content): [string, string][] {
 }
 
 /**
+ * What is wrong with a weapon's salvo: it needs grenades to send, as many as its magazine holds at
+ * most, a range that grows as it charges, and a launcher that reaches the far side of its circle
+ * at its longest (at 45° over level ground: its speed squared over what pulls its grenades).
+ */
+function salvoProblems({ id, salvo, grenade, magazine, tuning }: WeaponDefinition): string[] {
+  if (!salvo) {
+    return [];
+  }
+  if (!grenade) {
+    return [`The weapon ${id} has a salvo and no grenade: it has nothing to send.`];
+  }
+
+  const problems: string[] = [];
+  const { minRange, maxRange, radius, count } = salvo;
+  const pull = PHYSICS.gravity * grenade.gravityScale;
+  const reach = pull > 0 ? tuning.speed ** 2 / pull : Infinity;
+
+  if (minRange > maxRange) {
+    problems.push(
+      `The weapon ${id} charges its salvo from ${minRange} m to ${maxRange} m: its nearest is past its furthest.`,
+    );
+  }
+  if (maxRange + radius > reach) {
+    problems.push(
+      `The weapon ${id} aims its salvo up to ${maxRange + radius} m away (${maxRange} m, and its circle's ${radius} m), and its grenades reach ${reach.toFixed(1)} m at ${tuning.speed} m/s: they would fall short.`,
+    );
+  }
+  if (magazine && count > magazine.rounds) {
+    problems.push(
+      `The weapon ${id} sends ${count} grenades in a salvo, and its magazine holds ${magazine.rounds}.`,
+    );
+  }
+
+  return problems;
+}
+
+/**
  * What is wrong with `content` that its schema can't see, each as a sentence that says what to
  * fix; none, and it is fit to ship. Every sound it names is a recording in `library` (file
  * names), every weapon a character names is one there is, and its numbers keep what the rules
  * assume: an enemy chasing is slower than the player (or nobody gets away), every weapon is held
  * over a barricade (or "low enough to shoot over" stops being true), an enemy's at its eye and
  * within its shoulders (where the rules check its line of fire), every weapon gripped before it
- * is steadied and both short of its muzzle, and the laser's hum never drowns an enemy firing.
+ * is steadied and both short of its muzzle, every salvo within its launcher's reach and magazine
+ * (`salvoProblems`), and the laser's hum never drowns an enemy firing.
  * The camera's normal view is between how far the mouse tilts it up and down (`cameraProblems`).
  * Each level names only types of enemy and props there are, and its decor is lower than a
  * barricade, so nothing that looks like cover lets shots through.
@@ -498,6 +545,8 @@ export function contentProblems(content: Content, library: readonly string[]): s
       );
     }
   }
+
+  problems.push(...weapons.flatMap(salvoProblems));
 
   // An enemy fires what its weapon fires: shots or rockets. Grenades are the player's alone, and
   // so is reloading: an enemy's weapon with a magazine would fire on without one.
