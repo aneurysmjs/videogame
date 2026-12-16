@@ -552,8 +552,9 @@ workbench's page. The game (`src/modules/game/`) knows none of it.
   dynamic `import()` included, so `Home`'s one door says so with an `oxlint-disable-next-line`
   comment. `modules/game/lib/` imports no project code from outside itself, and no three.js or
   React; of packages it imports zod alone (`lib/online/protocol.ts` reads messages with it, on the
-  site and on the game server), and an `engine/` never imports React. Tests may cross these lines: they never ship. A static import
-  of the studio from the game would put it back in every player's download.
+  site and on the game server), and an `engine/` never imports React. Tests may cross these
+  lines: they never ship. A static import of the studio from the game would put it back in every
+  player's download.
 - **Still deployed**: the studio's chunks are on the site (an admin uses the editor there, and
   their draft follows them through their account), so anyone who asks for one by name gets it.
   What keeps the tools to admins is the page's role check, and the API's on the draft's routes.
@@ -2564,7 +2565,8 @@ socket to that server and sends the ticket in its `hello`.
 - **It logs one JSON object a line** (`open`, `seated`, `room-made`, `close` with its code and
   reason, `load` once a minute, …), never a ticket, a resume token, the secret or an address.
   `GET /health` on the same port says its load: rooms, sockets, whether it takes new rooms, its
-  ticks, late ticks, states and bytes sent, its loop's delay and its memory.
+  ticks, late ticks, states and bytes sent, its loop's delay, its garbage collection and its
+  memory.
 - **Its tests** run in Node, not jsdom (`// @vitest-environment node` at the top of each), with
   real sockets on a port the system picks: `server.test.ts` plays every rule end to end (seats,
   resume, every close code, the limits, a room whose step throws, stopping), and
