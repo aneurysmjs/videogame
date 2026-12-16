@@ -26,6 +26,8 @@ src/modules/game/
   lib/          # pure game logic: no three.js, no DOM, no React — unit-tested
     content.ts  # the definitions' types (EnemyDefinition, WeaponDefinition, Content…), carriedBy
                 #   (a character's weapon as it carries it; carriedLauncher, her launcher),
+                #   tunedWeapon (a weapon's configuration, TunedWeapon: its definition with the
+                #   tuning over it, what the step, rosterOf and the editor's export all read),
                 #   rosterOf, defaultTuning,
                 #   contentProblems (what the schema can't see: sounds exist, numbers fit the rules)
     level.ts    # what a level is to the rules (Level, Block and its BlockKind, EnemySpawn), and
@@ -62,14 +64,17 @@ src/modules/game/
                 #   shoulder short of a block (clearShoulder); fades the character up close
     ray.ts      # ray vs box (slab test) and clear lines of sight, shared by camera collision,
                 #   shooting, enemies and drones
-    shooting.ts # aim, projectiles in flight (stepFlight, launch, sweepProjectile) and the
-                #   player's weapon
+    shooting.ts # aim, projectiles in flight (stepFlight, launch, sweepProjectile) and her gun
+                #   firing (stepShooting: its record in, its record out)
     fire.ts     # how a weapon fires (FireTuning: mode, rate in shots a minute): FIRE_MODES
                 #   (single, automatic, charge), readTrigger (the trigger as a mode reads it),
                 #   intervalOf (the seconds a rate leaves between two shots), fireSettingsOf
-    magazine.ts # her weapons' magazines, the weapon's behaviour apart from what it fires
-                #   (MagazineTuning, Magazine): canFire, handleMagazine (a round spent, a reload
-                #   begun, a dry click), loadMagazine, putAway, callOffReloads
+    magazine.ts # a weapon's magazine, the weapon's behaviour apart from what it fires
+                #   (MagazineTuning, Magazine): magazineOf, canFire, handleMagazine (a round
+                #   spent, a reload begun, a dry click), loadMagazine
+    weaponState.ts # her weapons as they are now, a record each by id (WeaponState: cooldown,
+                #   pending, magazine; GameState.weapons): coolDown (every cooldown, once a
+                #   step, by countDown), changeWeapon, putAway, callOffReloads, refill
     rockets.ts  # a launcher's rockets (LauncherTuning): fireRocket, stepRockets (nose first,
                 #   bursting where they hit or at their range), motorBurns (a cut rocket's
                 #   halves: duds, the motor's burning on a moment)
@@ -334,7 +339,8 @@ src/modules/game/
 
 src/modules/studio/             # the admin's tools, never in a player's page (see "The studio")
   lib/          # pure: contentDiff.ts (tunedContent: the definitions with the editor's tuning in
-                #   them; contentChanges: those that differ from the project's), tuningDraft.ts
+                #   them, each weapon as tunedWeapon has it; contentChanges: those that differ
+                #   from the project's), tuningDraft.ts
                 #   (who wins between the editor's draft here and the admin's account's:
                 #   settleDraft, DraftMark: synced, unsent, closing; markAnswered), editorWidth.ts
                 #   (the editor sidebar's width limits: EDITOR_WIDTH, clampEditorWidth);

@@ -60,6 +60,7 @@ import {
   NO_GRENADES,
 } from '@/modules/game/lib/grenades';
 import { at, type Block, type Vec3 } from '@/modules/game/lib/level';
+import type { Magazine } from '@/modules/game/lib/magazine';
 import { fireRocket, NO_ROCKETS, ROCKET } from '@/modules/game/lib/rockets';
 import { NO_SALVO, type SalvoTuning } from '@/modules/game/lib/salvo';
 import { CLATTER, LOOP_NAMES, SIZZLE } from '@/modules/game/lib/sound';
@@ -72,9 +73,20 @@ import {
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { add, dot, sub, unit, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
 import { FRESH_VITALS, VITALS } from '@/modules/game/lib/vitals';
+import { READY_WEAPON, weaponStateOf } from '@/modules/game/lib/weaponState';
 
 /** The fixtures' content as tuned by its own definitions (the brute included). */
 const TUNING = defaultTuning(TEST_CONTENT);
+
+/** Weapon `id`'s magazine as the game keeps it: `null` while it is full and untouched. */
+function magazineIn(state: GameState, id: string): Magazine | null {
+  return weaponStateOf(state.weapons, id).magazine;
+}
+
+/** Seconds before her weapon `id` may fire again. */
+function cooldownIn(state: GameState, id: string): number {
+  return weaponStateOf(state.weapons, id).cooldown;
+}
 
 /** No drones: in the tests of one step's order, nothing but her and the enemy acts. */
 const ALONE: Tuning = { ...TUNING, drones: { ...TUNING.drones, count: 0 } };
@@ -719,7 +731,7 @@ describe('her launcher, and its rockets', () => {
     expect(events.filter(({ kind }) => kind === 'reloading')).toEqual([
       { kind: 'reloading', seconds: intervalOf(TEST_ROCKET_FIRE) },
     ]);
-    expect(state.shooting.projectiles).toEqual([]);
+    expect(state.shots.projectiles).toEqual([]);
   });
 
   it('fires the next rocket only on a press once its fire rate allows: one sooner is lost', () => {
@@ -740,7 +752,7 @@ describe('her launcher, and its rockets', () => {
       { kind: 'reloading', seconds: intervalOf(TEST_ROCKET_FIRE) },
       { kind: 'reloading', seconds: intervalOf(TEST_ROCKET_FIRE) },
     ]);
-    expect(state.reload).toBeGreaterThan(0);
+    expect(cooldownIn(state, TEST_LAUNCHER.id)).toBeGreaterThan(0);
   });
 
   it('fires her gun as fast as its fire rate says, and slower as the editor turns it down', () => {
@@ -1140,9 +1152,9 @@ describe('her grenade launcher, and its grenades', () => {
     });
 
     expect(state.grenades.flying).toEqual([]);
-    expect(state.grenadeCooldown).toBe(0);
+    expect(cooldownIn(state, TEST_GRENADE_LAUNCHER.id)).toBe(0);
     // Nor a round from its magazine.
-    expect(state.magazines[TEST_GRENADE_LAUNCHER.id]).toEqual({
+    expect(magazineIn(state, TEST_GRENADE_LAUNCHER.id)).toEqual({
       rounds: TEST_MAGAZINE.rounds,
       loading: null,
     });
@@ -1499,7 +1511,7 @@ describe('her grenade launcher, and its grenades', () => {
     ): GameState => ({
       ...createGameState(setup),
       armed: 3,
-      magazines: { [id]: { rounds, loading } },
+      weapons: { [id]: { ...READY_WEAPON, magazine: { rounds, loading } } },
     });
     /** The steps among `states` in which a grenade left her weapon. */
     const lobbedAt = (states: readonly GameState[], from: GameState) =>
@@ -1518,13 +1530,16 @@ describe('her grenade launcher, and its grenades', () => {
       const emptied = lobs[TEST_MAGAZINE.rounds - 1];
 
       // A round a grenade, each a cooldown after the last.
-      expect(states[0].magazines[id]).toEqual({ rounds: TEST_MAGAZINE.rounds - 1, loading: null });
+      expect(magazineIn(states[0], id)).toEqual({
+        rounds: TEST_MAGAZINE.rounds - 1,
+        loading: null,
+      });
       expect(states[0].grenades.flying).toHaveLength(1);
       expect(lobs.slice(0, TEST_MAGAZINE.rounds)).toEqual(
         Array.from({ length: TEST_MAGAZINE.rounds }, (_, n) => n * cooldownSteps),
       );
       // The last round sets it reloading, heard at once.
-      expect(states[emptied].magazines[id]).toEqual({ rounds: 0, loading: 0 });
+      expect(magazineIn(states[emptied], id)).toEqual({ rounds: 0, loading: 0 });
       expect(sounds(events).filter((name) => name === 'reload')).toHaveLength(1);
       // Nothing leaves it while it reloads, the trigger held all the while, and the weapon is
       // aimed at nothing (it is drawn reloading).
@@ -1536,7 +1551,7 @@ describe('her grenade launcher, and its grenades', () => {
       // Full again after its reload time, heard, and it fires in that very step.
       expect(lobs[TEST_MAGAZINE.rounds]).toBe(emptied + reloadSteps);
       expect(sounds(events).filter((name) => name === 'reloaded')).toHaveLength(1);
-      expect(states[emptied + reloadSteps].magazines[id]).toEqual({
+      expect(magazineIn(states[emptied + reloadSteps], id)).toEqual({
         rounds: TEST_MAGAZINE.rounds - 1,
         loading: null,
       });
@@ -1562,8 +1577,8 @@ describe('her grenade launcher, and its grenades', () => {
       expect(sounds(events).filter((name) => name === 'reload')).toHaveLength(1);
       expect(state.grenades.flying).toEqual([]);
       // Begun in the first step, it has run two since.
-      expect(state.magazines[id]?.rounds).toBe(0);
-      expect(state.magazines[id]?.loading).toBeCloseTo(2 * STEP);
+      expect(magazineIn(state, id)?.rounds).toBe(0);
+      expect(magazineIn(state, id)?.loading).toBeCloseTo(2 * STEP);
       expect(events.filter(({ kind }) => kind === 'playerFired')).toEqual([]);
     });
 
@@ -1582,12 +1597,15 @@ describe('her grenade launcher, and its grenades', () => {
         steps: 3,
       });
 
-      expect(partway.states[0].magazines[id]).toEqual({ rounds: 1, loading: 0 });
+      expect(magazineIn(partway.states[0], id)).toEqual({ rounds: 1, loading: 0 });
       expect(reloadingInHand(setup, partway.states[reloadSteps / 2])).toBeCloseTo(0.5, 1);
-      expect(partway.state.magazines[id]).toEqual({ rounds: TEST_MAGAZINE.rounds, loading: null });
+      expect(magazineIn(partway.state, id)).toEqual({
+        rounds: TEST_MAGAZINE.rounds,
+        loading: null,
+      });
       expect(sounds(partway.events).filter((name) => name === 'reload')).toHaveLength(1);
       expect(sounds(partway.events).filter((name) => name === 'reloaded')).toHaveLength(1);
-      expect(full.state.magazines[id]).toEqual({ rounds: TEST_MAGAZINE.rounds, loading: null });
+      expect(magazineIn(full.state, id)).toEqual({ rounds: TEST_MAGAZINE.rounds, loading: null });
       expect(sounds(full.events)).not.toContain('reload');
     });
 
@@ -1620,12 +1638,12 @@ describe('her grenade launcher, and its grenades', () => {
       });
 
       // Put away, it waits as it was, however long: no reload runs in her pocket.
-      expect(empty.state.magazines[id]).toEqual({ rounds: 0, loading: null });
-      expect(some.state.magazines[id]).toEqual({ rounds: 1, loading: null });
+      expect(magazineIn(empty.state, id)).toEqual({ rounds: 0, loading: null });
+      expect(magazineIn(some.state, id)).toEqual({ rounds: 1, loading: null });
       expect(sounds(empty.events)).not.toContain('reloaded');
       // Taken up empty, it reloads from the start.
-      expect(back.states[0].magazines[id]).toEqual({ rounds: 0, loading: 0 });
-      expect(back.state.magazines[id]).toEqual({ rounds: TEST_MAGAZINE.rounds, loading: null });
+      expect(magazineIn(back.states[0], id)).toEqual({ rounds: 0, loading: 0 });
+      expect(magazineIn(back.state, id)).toEqual({ rounds: TEST_MAGAZINE.rounds, loading: null });
     });
 
     it('calls a reload off as she goes down, and is full as she comes back', () => {
@@ -1637,12 +1655,12 @@ describe('her grenade launcher, and its grenades', () => {
       const down = states.findIndex(({ vitals }) => vitals.downFor !== null);
       const back = states.findIndex(({ vitals }, n) => n > down && vitals.downFor === null);
 
-      expect(states[0].magazines[id]).toEqual({ rounds: 0, loading: 0 });
+      expect(magazineIn(states[0], id)).toEqual({ rounds: 0, loading: 0 });
       expect(down).toBeGreaterThan(0);
       expect(down).toBeLessThan(reloadSteps);
-      expect(states[down].magazines[id]).toEqual({ rounds: 0, loading: null });
+      expect(magazineIn(states[down], id)).toEqual({ rounds: 0, loading: null });
       // Down, nothing reloads.
-      expect(states[back - 1].magazines[id]).toEqual({ rounds: 0, loading: null });
+      expect(magazineIn(states[back - 1], id)).toEqual({ rounds: 0, loading: null });
       expect(sounds(events)).not.toContain('reloaded');
       expect(back).toBeGreaterThan(down);
       expect(herMagazines(setup, states[back])[3]?.magazine).toEqual({
@@ -1679,7 +1697,7 @@ describe('her grenade launcher, and its grenades', () => {
       };
       const { state } = playOut({ setup: tuned, input: lobAt(at(-6, -4)), steps: 2 });
 
-      expect(state.magazines[id]).toEqual({ rounds: 0, loading: STEP });
+      expect(magazineIn(state, id)).toEqual({ rounds: 0, loading: STEP });
       expect(reloadingInHand(tuned, state)).toBeCloseTo(STEP / 0.5);
     });
   });
@@ -1775,8 +1793,8 @@ describe('her grenade launcher, and its grenades', () => {
         expect(dot(unit(sub(aim!, from))!, unit(velocity)!)).toBeGreaterThan(0.999);
       }
       expect(launches(events)).toBe(0);
-      expect(states.at(-1)!.magazines[id]?.rounds ?? 12).toBe(12);
-      expect(states.at(-1)!.grenadeCooldown).toBe(0);
+      expect(magazineIn(states.at(-1)!, id)?.rounds ?? 12).toBe(12);
+      expect(cooldownIn(states.at(-1)!, id)).toBe(0);
     });
 
     it('sends them one at a time once let go of, each with its own arc, blast and round', () => {
@@ -1791,7 +1809,7 @@ describe('her grenade launcher, and its grenades', () => {
       expect(madeAt(states)).toEqual([30, 30 + gapSteps, 30 + 2 * gapSteps]);
       expect(launches(events)).toBe(TEST_SALVO.count);
       expect(events.filter(({ kind }) => kind === 'playerFired')).toHaveLength(TEST_SALVO.count);
-      expect(states.at(-1)!.magazines[id].rounds).toBe(12 - TEST_SALVO.count);
+      expect(magazineIn(states.at(-1)!, id)?.rounds).toBe(12 - TEST_SALVO.count);
       // Their arcs differ, as where they land does.
       const left = madeAt(states).map((n) => states[n].grenades.flying.at(-1)!.velocity);
       expect(new Set(left.map(({ x, y, z }) => [x, y, z].join())).size).toBe(TEST_SALVO.count);
@@ -1879,7 +1897,7 @@ describe('her grenade launcher, and its grenades', () => {
       // The one that had left flies on and bursts; the others stay in the magazine.
       expect(launches(firing.events)).toBe(1);
       expect(wentOff(firing.states)).toHaveLength(1);
-      expect(firing.state.magazines[id].rounds).toBe(11);
+      expect(magazineIn(firing.state, id)?.rounds).toBe(11);
       expect(firing.states[31].salvo).toBe(NO_SALVO);
     });
 
@@ -1945,7 +1963,7 @@ describe('her grenade launcher, and its grenades', () => {
       const setup = wide({ rounds: 3 });
       const from: GameState = {
         ...createGameState(setup),
-        magazines: { [id]: { rounds: 2, loading: null } },
+        weapons: { [id]: { ...READY_WEAPON, magazine: { rounds: 2, loading: null } } },
       };
       const short = playOut({ setup, from, input: charge(30), steps: 30 + gapSteps + 1 });
       const reloading = playOut({
@@ -1961,12 +1979,12 @@ describe('her grenade launcher, and its grenades', () => {
       });
 
       expect(launches(short.events)).toBe(2);
-      expect(short.state.magazines[id]).toEqual({ rounds: 0, loading: 0 });
+      expect(magazineIn(short.state, id)).toEqual({ rounds: 0, loading: 0 });
       expect(launches(reloading.events)).toBe(0);
       expect(reloading.states[21].salvo).toBe(NO_SALVO);
-      expect(reloading.state.magazines[id].loading).not.toBeNull();
+      expect(magazineIn(reloading.state, id)?.loading).toEqual(expect.any(Number));
       expect(launches(firing.events)).toBe(TEST_SALVO.count);
-      expect(firing.state.magazines[id].loading).toBeNull();
+      expect(magazineIn(firing.state, id)?.loading).toBeNull();
     });
 
     it('charges nothing before the physics engine is in', () => {
@@ -2006,5 +2024,149 @@ describe('her grenade launcher, and its grenades', () => {
 
       expect(second.states).toEqual(first.states);
     });
+  });
+});
+
+describe('her weapons, each its own record (phase 2 of the weapon spec)', () => {
+  let rapier: RapierModule;
+
+  beforeAll(async () => {
+    rapier = await loadPhysics();
+  });
+
+  /** One soldier far off, out of the way. */
+  const alone = (content?: Content) =>
+    openGame({ patrol: [at(8, -12), at(8, -16)], mode: 'frozen', content });
+
+  interface PlayParams {
+    setup: GameSetup;
+    input: (n: number) => GameInput;
+    steps: number;
+  }
+
+  /** `steps` steps of `input` on a real physics world: each step, as it left the game. */
+  function playAll({ setup, input, steps }: PlayParams): GameStep[] {
+    const world = createPhysicsWorld(rapier, { level: setup.level });
+    onTestFinished(() => world.dispose());
+    const stepped: GameStep[] = [];
+    let state = createGameState(setup);
+
+    for (let n = 0; n < steps; n++) {
+      const step = stepGame(state, {
+        input: input(n),
+        dt: STEP,
+        setup,
+        ports: { laser: port(), bodies: world },
+      });
+      state = step.state;
+      stepped.push(step);
+    }
+
+    return stepped;
+  }
+
+  /** Her gun at once, her launcher two steps on, her grenade launcher two more on. */
+  const eachOnce = (n: number): GameInput => ({
+    ...IDLE,
+    pick: ([null, 2, null, 3] as const)[n] ?? null,
+    trigger: { held: false, pressed: n === 0 || n === 2 || n === 4 },
+    aim: aimAt(at(-6, -4)),
+  });
+
+  it('changes only the record of the weapon that fired, and counts every cooldown down in her hand or not', () => {
+    const states = playAll({ setup: alone(), input: eachOnce, steps: 12 }).map(
+      ({ state }) => state,
+    );
+    const gun = TEST_GUN.id;
+    const launcher = TEST_LAUNCHER.id;
+    const lobber = TEST_GRENADE_LAUNCHER.id;
+
+    // Her gun fired: its record alone.
+    expect(Object.keys(states[0].weapons)).toEqual([gun]);
+    expect(cooldownIn(states[0], gun)).toBeCloseTo(intervalOf(TEST_GUN_FIRE));
+    // The rocket: the launcher's record, the gun's untouched but for its cooldown running.
+    expect(cooldownIn(states[2], launcher)).toBeCloseTo(intervalOf(TEST_ROCKET_FIRE));
+    expect(cooldownIn(states[2], gun)).toBeCloseTo(intervalOf(TEST_GUN_FIRE) - 2 * STEP);
+    expect(magazineIn(states[2], gun)).toBeNull();
+    // The grenade: a round from its own magazine, its own wait; the others run on.
+    expect(cooldownIn(states[4], lobber)).toBeCloseTo(intervalOf(TEST_GRENADE_FIRE));
+    expect(magazineIn(states[4], lobber)).toEqual({
+      rounds: TEST_MAGAZINE.rounds - 1,
+      loading: null,
+    });
+    expect(cooldownIn(states[4], launcher)).toBeCloseTo(intervalOf(TEST_ROCKET_FIRE) - 2 * STEP);
+    expect(magazineIn(states[4], launcher)).toBeNull();
+    // Put away since the second step, her gun is ready again all the same.
+    expect(cooldownIn(states[11], gun)).toBe(0);
+    expect(states[11].armed).toBe(3);
+  });
+
+  it('fires her gun at a rate a whole number of steps apart exactly that far apart, as her launchers', () => {
+    const held: GameInput = {
+      ...IDLE,
+      trigger: { held: true, pressed: false },
+      aim: aimAt(at(-8, -9)),
+    };
+
+    for (const [rate, apart] of [
+      [600, 6],
+      [1200, 3],
+    ]) {
+      const setup = alone();
+      const tuned: GameSetup = {
+        ...setup,
+        tuning: { ...setup.tuning, fires: { ...setup.tuning.fires, [TEST_GUN.id]: { rate } } },
+      };
+      const steps = playAll({ setup: tuned, input: () => held, steps: Math.round(1 / STEP) });
+      const fired = steps.flatMap(({ events }, n) =>
+        events.some(({ kind }) => kind === 'playerFired') ? [n] : [],
+      );
+
+      // A second held: `rate / 60` shots, `apart` steps apart. Counted down with Math.max(0, …),
+      // 600 a minute fired every seventh step.
+      expect(fired).toEqual(Array.from({ length: rate / 60 }, (_, n) => n * apart));
+    }
+  });
+
+  /** Frozen all the way down (but typed arrays, which cannot be): a write into it throws. */
+  function deepFrozen<T>(value: T): T {
+    if (value && typeof value === 'object' && !ArrayBuffer.isView(value)) {
+      for (const inner of Object.values(value)) {
+        deepFrozen(inner);
+      }
+      Object.freeze(value);
+    }
+
+    return value;
+  }
+
+  it('never changes what it is played with: the content, the tuning, the setup', () => {
+    const content = deepFrozen(structuredClone(TEST_CONTENT));
+    const was = structuredClone(TEST_CONTENT);
+    // A soldier in front of her who fights back, and every weapon of hers fired, emptied and
+    // reloaded: her gun held, rockets, grenades until the magazine is out and in again.
+    const setup = deepFrozen(
+      openGame({
+        patrol: [at(0, 0), at(0, -4)],
+        content,
+        tuning: deepFrozen(structuredClone(ALONE)),
+      }),
+    );
+    const fight = (n: number): GameInput => ({
+      ...IDLE,
+      pick: n === 60 ? 2 : n === 300 ? 3 : null,
+      trigger: { held: n < 60 || n >= 300, pressed: n === 60 || n === 240 },
+      reload: n === 320,
+      aim: aimAt(at(0, 0)),
+    });
+    const states = playAll({ setup, input: fight, steps: 600 }).map(({ state }) => state);
+
+    expect(states.at(-1)!.armed).toBe(3);
+    expect(Object.keys(states.at(-1)!.weapons).sort()).toEqual(
+      [TEST_GRENADE_LAUNCHER.id, TEST_GUN.id, TEST_LAUNCHER.id].sort(),
+    );
+    expect(content).toEqual(was);
+    // Another game of the same setup starts with its own weapons, ready and full.
+    expect(createGameState(setup).weapons).toEqual({});
   });
 });

@@ -21,10 +21,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 - **The step** (`lib/game.ts`): one step of the whole game is one pure function,
   `stepGame(state, { input, dt, setup, ports })` → `{ state, events, cameraYaw }`. Every rule
   of the step is in it; `createGame` holds none.
-  - **The game is one plain object** (`GameState`): the player, her heading, vitals, weapon and
-    aim, which of her weapons is in her hand (`armed`, 1, 2 or 3), her launcher's `reload`, her
-    grenade launcher's `grenadeCooldown`, her weapons' `magazines` (rounds left, and the reload
-    of the one in her hand: see Grenade launcher), her `salvo` and what is drawn of it
+  - **The game is one plain object** (`GameState`): the player, her heading, vitals and aim,
+    which of her weapons is in her hand (`armed`, 1, 2 or 3), her weapons as they are now
+    (`weapons`, a record each by weapon id: its cooldown, a press kept for it and its magazine,
+    see Weapons), her gun's shots in flight (`shots`), her `salvo` and what is drawn of it
     (`targeting`), the laser and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
     (`rockets`), the grenades (`grenades`), the explosions going off (`explosions`), the drones
     and their shots, the pieces, the step's `noises`, the score (`enemiesDown`), and `before` (what the step began
@@ -41,9 +41,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     view (`AimRay`), all read once per step before it.
   - **Its order is fixed** (its doc comment lists the eleven parts): controls, the weapon picked
     first, the weapon put away no longer reloading; enemies, hearing the last step's noises;
-    the player; her weapon, launcher or grenade launcher, as its magazine allows (it reloads
-    first, then fires, then spends the round; a launcher with a salvo charges and sends it here,
-    a grenade a step at most); the drones; hits; the rockets, then the grenades (the physics engine's
+    the player; her weapon, launcher or grenade launcher, as its magazine allows (every weapon's
+    cooldown runs first, in her hand or not; it reloads, then fires, then spends the round; a
+    launcher with a salvo charges and sends it here, a grenade a step at most); the drones; hits; the rockets, then the grenades (the physics engine's
     world, stepped once, there), and every burst an explosion; the pieces; the laser, a cut a step at most;
     bolts, health and respawn; the enemies' own sounds. **Tests pin it by its
     effects** (`game.test.ts`): enemies see her where the step found her (they move first), a

@@ -10,6 +10,8 @@ import {
   levelEnemies,
   levelOf,
   rosterOf,
+  type TunedWeapon,
+  tunedWeapon,
   type WeaponDefinition,
   weaponOf,
 } from '@/modules/game/lib/content';
@@ -65,7 +67,7 @@ import {
   type Heft,
   NO_EXPLOSIONS,
 } from '@/modules/game/lib/explosions';
-import { type FireTuning, intervalOf, readTrigger } from '@/modules/game/lib/fire';
+import { intervalOf, readTrigger } from '@/modules/game/lib/fire';
 import {
   type CutPiece,
   type Fragments,
@@ -76,7 +78,6 @@ import {
 } from '@/modules/game/lib/fragments';
 import {
   flyGrenades,
-  type GrenadeTuning,
   type GrenadeTunings,
   type Grenades,
   launchGrenade,
@@ -95,16 +96,11 @@ import {
 } from '@/modules/game/lib/laser';
 import type { Level, Vec3 } from '@/modules/game/lib/level';
 import {
-  callOffReloads,
   canFire,
-  FULL_MAGAZINES,
   handleMagazine,
   loadMagazine,
   type MagazineReport,
   magazineOf,
-  type Magazines,
-  type MagazineTuning,
-  putAway,
   reloadShare,
 } from '@/modules/game/lib/magazine';
 import {
@@ -119,7 +115,6 @@ import {
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import {
   fireRocket,
-  type LauncherTuning,
   type LauncherTunings,
   motorBurns,
   NO_ROCKETS,
@@ -131,7 +126,6 @@ import {
   chargeShare,
   NO_SALVO,
   type Salvo,
-  type SalvoTuning,
   stepSalvo,
   type Targeting,
 } from '@/modules/game/lib/salvo';
@@ -139,11 +133,9 @@ import {
   aimPoint,
   EMPTY_FLIGHT,
   type Flight,
-  INITIAL_SHOOTING,
   launch,
   muzzleFor,
   type Shot,
-  type ShootingState,
   stepFlight,
   stepShooting,
   type Trigger,
@@ -168,6 +160,16 @@ import type { Tuning } from '@/modules/game/lib/tuning';
 import { add, facingAlong, UNTURNED, unit, ZERO } from '@/modules/game/lib/vec3';
 import { damage, FRESH_VITALS, isAlive, stepVitals, type Vitals } from '@/modules/game/lib/vitals';
 import type { Hold, WeaponTuning } from '@/modules/game/lib/weapon';
+import {
+  callOffReloads,
+  changeWeapon,
+  coolDown,
+  putAway,
+  READY_WEAPONS,
+  refill,
+  weaponStateOf,
+  type WeaponStates,
+} from '@/modules/game/lib/weaponState';
 
 /**
  * The game's step as one pure function: the state of a whole game, what a step reads, and what it
@@ -265,17 +267,15 @@ export interface GameState {
   vitals: Vitals;
   /** Which of her weapons she holds: 1, her weapon; 2, her launcher; 3, her grenade launcher. */
   armed: WeaponKey;
-  /** Her weapon on key 1: its shots in flight and its cooldown. */
-  shooting: ShootingState;
-  /** Seconds until her launcher can fire again: it reloads in her hand or not. */
-  reload: number;
-  /** Seconds until her grenade launcher can fire again, in her hand or not. */
-  grenadeCooldown: number;
   /**
-   * Her weapons' magazines, by weapon id (`lib/magazine.ts`): the rounds left in each, and the
-   * reload of the one in her hand. A weapon not in it, or without a magazine, has a full one.
+   * Her weapons as they are now, each its own record by weapon id (`lib/weaponState.ts`): its
+   * cooldown, counted down in her hand or not, a press kept for it, and its magazine (the rounds
+   * left, and the reload of the one in her hand). A weapon not in it is ready and full. What each
+   * weapon is stays its configuration's (`tunedWeaponOf`), which no step changes.
    */
-  magazines: Magazines;
+  weapons: WeaponStates;
+  /** Her gun's shots in flight (key 1's): they fly on whichever weapon she holds. */
+  shots: Flight;
   /** The salvo the launcher in her hand charges or sends (`lib/salvo.ts`). */
   salvo: Salvo;
   /** The salvo's circle and arc as the last step left them, for drawing: `null` with none. */
@@ -321,10 +321,8 @@ export function createGameState({ level, content, world, tuning }: GameSetup): G
     heading: player.facing,
     vitals: FRESH_VITALS,
     armed: 1,
-    shooting: INITIAL_SHOOTING,
-    reload: 0,
-    grenadeCooldown: 0,
-    magazines: FULL_MAGAZINES,
+    weapons: READY_WEAPONS,
+    shots: EMPTY_FLIGHT,
     salvo: NO_SALVO,
     targeting: null,
     aim: null,
@@ -522,9 +520,13 @@ export interface GameStep {
 /** The player's id as a target for enemy bolts. */
 const PLAYER_TARGET = 0;
 
-/** What a weapon's shots do now: the tuning's, or the weapon's own without. */
-function weaponTuningOf({ tuning, content }: GameSetup, id: string): WeaponTuning {
-  return tuning.weapons[id] ?? weaponOf(content.weapons, id).tuning;
+/**
+ * Weapon `id`'s configuration now: its definition with the tuning over it (`tunedWeapon`). The
+ * same for whoever holds it, and never changed by the step; what one of hers has been through is
+ * `GameState.weapons`.
+ */
+export function tunedWeaponOf({ tuning, content }: GameSetup, id: string): TunedWeapon {
+  return tunedWeapon(weaponOf(content.weapons, id), tuning);
 }
 
 /** The weapon a type of enemy carries. */
@@ -534,60 +536,14 @@ function weaponOfType({ content }: GameSetup, type: EnemyType): WeaponDefinition
 
 /** What the weapon a type of enemy carries does now. */
 function boltOf(setup: GameSetup, type: EnemyType): WeaponTuning {
-  return weaponTuningOf(setup, weaponOfType(setup, type).id);
-}
-
-/** How a weapon fires now: its own mode, at the tuning's rate (or its own without). */
-function fireOf({ tuning, content }: GameSetup, id: string): FireTuning {
-  return { ...weaponOf(content.weapons, id).fire, ...tuning.fires[id] };
-}
-
-/** What a launcher's rockets do now: the tuning's, or its own without; `null` for a gun. */
-function launcherOf({ tuning, content }: GameSetup, id: string): LauncherTuning | null {
-  const own = weaponOf(content.weapons, id).launcher;
-
-  return own ? (tuning.launchers[id] ?? own) : null;
-}
-
-/**
- * What a grenade launcher's grenades do: what the tuning changes of them (`GrenadeSettings`) over
- * its own; `null` for a weapon that fires none.
- */
-export function grenadeOf({ tuning, content }: GameSetup, id: string): GrenadeTuning | null {
-  const own = weaponOf(content.weapons, id).grenade;
-
-  return own ? { ...own, ...tuning.grenades[id] } : null;
-}
-
-/** A weapon's magazine now: the tuning's, or its own without; `null` for one without a magazine. */
-function magazineTuningOf({ tuning, content }: GameSetup, id: string): MagazineTuning | null {
-  const own = weaponOf(content.weapons, id).magazine;
-
-  return own ? (tuning.magazines[id] ?? own) : null;
-}
-
-/** How a weapon kicks now: the tuning's, or its own without; `null` for one that does not. */
-function recoilOf({ tuning, content }: GameSetup, id: string): RecoilTuning | null {
-  const own = weaponOf(content.weapons, id).recoil;
-
-  return own ? (tuning.recoils[id] ?? own) : null;
-}
-
-/**
- * The salvo a grenade launcher charges now: the tuning's, or its own without; `null` for a weapon
- * that fires as the trigger says.
- */
-function salvoOf({ tuning, content }: GameSetup, id: string): SalvoTuning | null {
-  const own = weaponOf(content.weapons, id).salvo;
-
-  return own ? (tuning.salvos[id] ?? own) : null;
+  return tunedWeaponOf(setup, weaponOfType(setup, type).id).tuning;
 }
 
 /** Every grenade launcher's grenades, by its weapon's id. */
 function grenadeTuningsOf(setup: GameSetup): GrenadeTunings {
   return Object.fromEntries(
     setup.content.weapons.flatMap(({ id }) => {
-      const grenade = grenadeOf(setup, id);
+      const { grenade } = tunedWeaponOf(setup, id);
 
       return grenade ? [[id, grenade]] : [];
     }),
@@ -600,7 +556,7 @@ function grenadeTuningsOf(setup: GameSetup): GrenadeTunings {
  */
 function grenadeHefts(setup: GameSetup, { flying }: Grenades, burst: Burst): Heft[] {
   return flying.flatMap(({ id, weapon, by, position, steady }) => {
-    const grenade = grenadeOf(setup, weapon);
+    const { grenade } = tunedWeaponOf(setup, weapon);
     const its = steady && weapon === burst.weapon && by === burst.by;
 
     return grenade && !its ? [{ id, at: position, mass: grenade.mass }] : [];
@@ -609,14 +565,16 @@ function grenadeHefts(setup: GameSetup, { flying }: Grenades, burst: Burst): Hef
 
 /** What a weapon's blast does, a launcher's rocket's or a grenade's; `null` for a gun. */
 export function blastOf(setup: GameSetup, id: string): BlastTuning | null {
-  return launcherOf(setup, id) ?? grenadeOf(setup, id);
+  const { launcher, grenade } = tunedWeaponOf(setup, id);
+
+  return launcher ?? grenade;
 }
 
 /** Every launcher's rockets as they are now, by its weapon's id. */
 function launchersOf(setup: GameSetup): LauncherTunings {
   return Object.fromEntries(
     setup.content.weapons.flatMap(({ id }) => {
-      const launcher = launcherOf(setup, id);
+      const { launcher } = tunedWeaponOf(setup, id);
 
       return launcher ? [[id, launcher]] : [];
     }),
@@ -646,13 +604,14 @@ const WEAPON_KEYS: readonly WeaponKey[] = [1, 2, 3];
 export type HerMagazines = Partial<Record<WeaponKey, MagazineReport>>;
 
 /** Her magazines as they are now, by the key of each of her weapons that has one (the HUD's). */
-export function herMagazines(setup: GameSetup, { magazines }: GameState): HerMagazines {
+export function herMagazines(setup: GameSetup, { weapons }: GameState): HerMagazines {
   return Object.fromEntries(
     WEAPON_KEYS.flatMap((key) => {
       const { id } = inHand(setup, key).weapon;
-      const tuning = carries(setup, key) ? magazineTuningOf(setup, id) : null;
+      const tuning = carries(setup, key) ? tunedWeaponOf(setup, id).magazine : null;
+      const kept = weaponStateOf(weapons, id).magazine;
 
-      return tuning ? [[key, { magazine: magazineOf(magazines, id, tuning), tuning }]] : [];
+      return tuning ? [[key, { magazine: magazineOf(kept, tuning), tuning }]] : [];
     }),
   );
 }
@@ -661,11 +620,16 @@ export function herMagazines(setup: GameSetup, { magazines }: GameState): HerMag
  * How far the weapon in her hand has reloaded, 0 to 1, or `null` while it is not reloading (or
  * has no magazine): what the reload is drawn from.
  */
-export function reloadingInHand(setup: GameSetup, { armed, magazines }: GameState): number | null {
+export function reloadingInHand(setup: GameSetup, { armed, weapons }: GameState): number | null {
   const { id } = inHand(setup, armed).weapon;
-  const tuning = magazineTuningOf(setup, id);
+  const tuning = tunedWeaponOf(setup, id).magazine;
 
-  return tuning && reloadShare(magazineOf(magazines, id, tuning), tuning);
+  return tuning && reloadShare(magazineOf(weaponStateOf(weapons, id).magazine, tuning), tuning);
+}
+
+/** Seconds before her launcher, on key 2, can fire again (0 without one): the HUD's reload. */
+export function launcherWait({ launcher }: GameSetup, { weapons }: GameState): number {
+  return launcher ? weaponStateOf(weapons, launcher.weapon.id).cooldown : 0;
 }
 
 /** Everyone a rocket can hit, and a blast hurt: the player (while up) and the enemies up. */
@@ -816,9 +780,9 @@ export function stepGame<S, P extends CutPiece>(
 ): GameStep {
   const { level, content, hers, world, tuning, mode, untouchable } = setup;
   const { laser: port } = ports;
-  let { player, heading, vitals, shooting, laser, enemies, bolts, drones, droneShots, fragments } =
+  let { player, heading, vitals, shots, laser, enemies, bolts, drones, droneShots, fragments } =
     state;
-  let { enemiesDown, armed, rockets, grenades, explosions, magazines, salvo } = state;
+  let { enemiesDown, armed, weapons, rockets, grenades, explosions, salvo } = state;
   let before: GameBefore = {
     player: player.position,
     enemies,
@@ -843,11 +807,11 @@ export function stepGame<S, P extends CutPiece>(
   const alive = isAlive(vitals);
   const { pick = null } = input;
   if (alive && pick !== null && pick !== armed && carries(setup, pick)) {
-    // The weapon put away stops reloading: its rounds stay as they were.
-    magazines = putAway(magazines, inHand(setup, armed).weapon.id);
+    // The weapon put away stops reloading (its rounds stay as they were), and a click kept for it
+    // is not fired when it comes back.
+    weapons = putAway(weapons, inHand(setup, armed).weapon.id);
     armed = pick;
-    // A click kept for the gun is not fired when it comes back, and a salvo goes no further.
-    shooting = { ...shooting, pending: false };
+    // A salvo goes no further.
     salvo = NO_SALVO;
     happened.push({ kind: 'armed', key: armed });
   }
@@ -898,7 +862,7 @@ export function stepGame<S, P extends CutPiece>(
       // A launcher's shot is a rocket.
       rockets = fireRocket(rockets, {
         shot: bolt,
-        speed: weaponTuningOf(setup, weapon.id).speed,
+        speed: tunedWeaponOf(setup, weapon.id).tuning.speed,
         weapon: weapon.id,
         by: bolt.by,
         reach: weapon.shot.length / 2,
@@ -928,18 +892,24 @@ export function stepGame<S, P extends CutPiece>(
   }
 
   // 4. Her weapon: the one in her hand fires as its mode reads the trigger, as fast as its fire
-  // rate allows, and as its magazine allows (one without fires as it will). Her gun's shots in
-  // flight fly on whichever she holds, and her launchers' waits run whichever she holds.
+  // rate allows, and as its magazine allows (one without fires as it will). Each of her weapons
+  // keeps its own record (`weapons`): every one's cooldown runs first, in her hand or not, by one
+  // rule. Her gun's shots in flight fly on whichever she holds.
+  weapons = coolDown(weapons, dt);
   const released = { held: false, pressed: false };
-  const firing = fireOf(setup, held.weapon.id);
+  /** The weapon in her hand as tuned now, and its record as this step finds it. */
+  const tuned = tunedWeaponOf(setup, held.weapon.id);
+  const kept = weaponStateOf(weapons, held.weapon.id);
+  const firing = tuned.fire;
   const trigger = alive ? readTrigger(firing.mode, input.trigger) : released;
-  const rocketry = launcherOf(setup, held.weapon.id);
-  const lobbing = grenadeOf(setup, held.weapon.id);
+  const rocketry = tuned.launcher;
+  const lobbing = tuned.grenade;
   const gun = !rocketry && !lobbing;
+  // Its cooldown is over: it may fire again.
+  const rested = kept.cooldown === 0;
   // Its magazine reloads first, so one full again in this step fires in it. Down, it waits.
-  const loader = alive ? magazineTuningOf(setup, held.weapon.id) : null;
-  const loaded =
-    loader && loadMagazine(magazineOf(magazines, held.weapon.id, loader), { tuning: loader, dt });
+  const loader = alive ? tuned.magazine : null;
+  const loaded = loader && loadMagazine(magazineOf(kept.magazine, loader), { tuning: loader, dt });
   if (loaded?.reloaded) {
     heard(hear('reloaded', null, ears));
   }
@@ -947,47 +917,50 @@ export function stepGame<S, P extends CutPiece>(
   const ready = !loaded || canFire(loaded.magazine);
   // A launcher with a salvo is fired by it, not by the trigger: the crosshair gives it its way, and
   // how long the trigger is held its range.
-  const salvoing = alive && lobbing ? salvoOf(setup, held.weapon.id) : null;
+  const salvoing = alive && lobbing ? tuned.salvo : null;
   const wantsToFire =
-    ready && !salvoing && (trigger.held || trigger.pressed || (gun && shooting.pending));
+    ready && !salvoing && (trigger.held || trigger.pressed || (gun && kept.pending));
   const aimed = wantsToFire
     ? aimShot({ aim: input.aim, level, feet: player.position, hold: held.hold, targets })
     : null;
-  const shot = stepShooting(shooting, {
+  // Her gun: its shots fly, and it fires if it is in her hand and the trigger asks.
+  const herGun = tunedWeaponOf(setup, hers.weapon.id);
+  const gunWas = weaponStateOf(weapons, hers.weapon.id);
+  const shot = stepShooting(shots, {
+    gun: gunWas,
     trigger: gun ? trigger : released,
     shot: gun ? aimed : null,
     level,
     dt,
-    weapon: weaponTuningOf(setup, hers.weapon.id),
-    interval: intervalOf(fireOf(setup, hers.weapon.id)),
+    weapon: herGun.tuning,
+    interval: intervalOf(herGun.fire),
     targets,
   });
-  shooting = shot.state;
-  // Counted down a step at a time, it would stop a hair over 0: what is left under a millionth
-  // of a second is none, or a click the moment it is ready is lost.
-  let reload = state.reload - dt < 1e-6 ? 0 : state.reload - dt;
-  const launched = rocketry !== null && aimed !== null && reload === 0;
+  shots = shot.state;
+  if (shot.gun !== gunWas) {
+    weapons = changeWeapon(weapons, hers.weapon.id, shot.gun);
+  }
+  const launched = rocketry !== null && aimed !== null && rested;
   if (launched) {
     rockets = fireRocket(rockets, {
       shot: aimed,
-      speed: weaponTuningOf(setup, held.weapon.id).speed,
+      speed: tuned.tuning.speed,
       weapon: held.weapon.id,
       by: ROCKET.player,
       reach: held.weapon.shot.length / 2,
     });
-    reload = intervalOf(firing);
+    weapons = changeWeapon(weapons, held.weapon.id, { cooldown: intervalOf(firing) });
   }
   // A grenade is sent up the arc that lands it on the crosshair, or where its salvo says, the
   // weapon pointed along it. It goes into the physics engine's world, so none is made, and no
   // salvo charged, before that has loaded.
-  let grenadeCooldown = state.grenadeCooldown - dt < 1e-6 ? 0 : state.grenadeCooldown - dt;
   const salvoed =
     salvoing &&
     stepSalvo(salvo, {
       tuning: salvoing,
       trigger,
       able: ready && !!ports.bodies,
-      rested: grenadeCooldown === 0,
+      rested,
       rounds: loaded?.magazine.rounds ?? salvoing.count,
       feet: player.position,
       sight: input.aim,
@@ -1003,7 +976,7 @@ export function stepGame<S, P extends CutPiece>(
           feet: player.position,
           target: lobAt,
           hold: held.hold,
-          speed: weaponTuningOf(setup, held.weapon.id).speed,
+          speed: tuned.tuning.speed,
           gravity: PHYSICS.gravity * lobbing.gravityScale,
         })
       : null;
@@ -1017,7 +990,7 @@ export function stepGame<S, P extends CutPiece>(
     lob !== null &&
     leaving !== null &&
     !!ports.bodies &&
-    (salvoed ? salvoed.fires : grenadeCooldown === 0);
+    (salvoed ? salvoed.fires : rested);
   if (lobbed) {
     grenades = launchGrenade(grenades, {
       from: lob.origin,
@@ -1027,7 +1000,7 @@ export function stepGame<S, P extends CutPiece>(
       fuse: lobbing.fuse,
       steady: salvoed !== null,
     });
-    grenadeCooldown = intervalOf(firing);
+    weapons = changeWeapon(weapons, held.weapon.id, { cooldown: intervalOf(firing) });
   }
   // The circle a salvo falls on, and while it charges the very arc a grenade would leave on.
   const targeting: Targeting | null =
@@ -1054,7 +1027,7 @@ export function stepGame<S, P extends CutPiece>(
   if (fired) {
     heard(hear(launched ? 'rocketLaunch' : lobbed ? 'grenadeLaunch' : 'playerShot', null, ears));
     noises.push({ kind: 'gunfire', at: player.position });
-    happened.push({ kind: 'playerFired', recoil: recoilOf(setup, held.weapon.id) });
+    happened.push({ kind: 'playerFired', recoil: tuned.recoil });
   }
   // A round spent, and a reload begun when it is empty, or on the reload key while it is not
   // full. A trigger pressed on an empty magazine clicks.
@@ -1066,7 +1039,7 @@ export function stepGame<S, P extends CutPiece>(
       reload: (input.reload ?? false) && salvo.phase !== 'firing',
       pressed: trigger.pressed,
     });
-    magazines = { ...magazines, [held.weapon.id]: handled.magazine };
+    weapons = changeWeapon(weapons, held.weapon.id, { magazine: handled.magazine });
     if (handled.dry) {
       heard(hear('dryFire', null, ears));
     }
@@ -1075,7 +1048,7 @@ export function stepGame<S, P extends CutPiece>(
     }
   }
   if (launched) {
-    happened.push({ kind: 'reloading', seconds: reload });
+    happened.push({ kind: 'reloading', seconds: intervalOf(firing) });
   }
 
   // 5. The drones keep up with the player and shoot whatever comes close. Their shots already
@@ -1165,7 +1138,7 @@ export function stepGame<S, P extends CutPiece>(
     });
 
     const wounds = blastWounds({ at: burst.at, blast, targets: among, blocks: level.blocks });
-    const strike = weaponTuningOf(setup, burst.weapon).damage;
+    const strike = tunedWeaponOf(setup, burst.weapon).tuning.damage;
     const onHer = wounds.filter(({ id }) => id === ROCKET.player);
     blasted += onHer.reduce(
       (sum, wound) => sum + wound.damage,
@@ -1323,7 +1296,7 @@ export function stepGame<S, P extends CutPiece>(
   if (alive && !isAlive(vitals)) {
     heard(hear('playerDown', null, ears));
     // Going down calls a reload off; she comes back with every magazine full.
-    magazines = callOffReloads(magazines);
+    weapons = callOffReloads(weapons);
   }
 
   if (ticked.respawned) {
@@ -1331,7 +1304,8 @@ export function stepGame<S, P extends CutPiece>(
     heading = player.facing;
     // The drones come back with the player, rather than streak across the map to catch up.
     drones = createDrones(player.position, player.facing, tuning.drones);
-    magazines = FULL_MAGAZINES;
+    // Her magazines full again; her weapons' cooldowns run on as they were.
+    weapons = refill(weapons);
     // Drawn where they are now, not swept there from where the step began.
     before = { ...before, player: player.position, drones };
     happened.push({ kind: 'respawned' });
@@ -1365,10 +1339,8 @@ export function stepGame<S, P extends CutPiece>(
       heading,
       vitals,
       armed,
-      shooting,
-      reload,
-      grenadeCooldown,
-      magazines,
+      weapons,
+      shots,
       salvo,
       targeting,
       aim,

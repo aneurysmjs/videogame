@@ -3,7 +3,7 @@ import type { MakeOverlay } from '@/modules/game/engine/frame';
 import type { PhysicsWorld } from '@/modules/game/engine/physicsWorld';
 import type { Touch } from '@/modules/game/lib/bodies';
 import { PHYSICS } from '@/modules/game/lib/bodies';
-import { blastOf, grenadeOf } from '@/modules/game/lib/game';
+import { blastOf, tunedWeaponOf } from '@/modules/game/lib/game';
 import {
   DEBUG_INKS,
   type DebugInk,
@@ -180,7 +180,8 @@ export const createPhysicsDebug: MakeOverlay = ({ scene, setup, physics }) => {
           grenades,
           explosions: state.explosions.going,
           blocks: now.level.blocks,
-          gravityOf: (weapon) => PHYSICS.gravity * (grenadeOf(now, weapon)?.gravityScale ?? 1),
+          gravityOf: (weapon) =>
+            PHYSICS.gravity * (tunedWeaponOf(now, weapon).grenade?.gravityScale ?? 1),
           blastOf: (weapon) => blastOf(now, weapon),
         }),
       );

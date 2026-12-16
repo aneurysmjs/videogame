@@ -130,8 +130,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     as much; `rocketeer.json`: `rocketeer`, the soldier with a rocket launcher, see Rocket
     launcher). **No file in `lib/` names one.** The rules get them as `EnemyWorld.roster`, a
     `Roster` of `EnemyKind`s (`{ id, tuning, hold }`: what the rules need, nothing of the look),
-    in `order`; `rosterOf(definitions, tuning.enemies)` builds it, and `Game.setTuning` builds it
-    again. They fight by the same rules; every rule reads the enemy's own kind (`kindOf`;
+    in `order`; `rosterOf(definitions, tuning)` builds it (each type's weapon as `tunedWeapon`
+    has it, see Weapons), and `Game.setTuning` builds it again. They fight by the same rules; every rule reads the enemy's own kind (`kindOf`;
     `think` hands `fight`, `hunt` and `patrol` an `OwnWorld`, and takes the muzzle from the
     kind's `hold`). Turn-taking goes by the shooter's type: after one fires, everyone waits that
     type's `volleyGap`.

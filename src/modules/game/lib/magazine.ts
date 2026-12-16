@@ -8,9 +8,10 @@
  * A weapon with no magazine (`WeaponDefinition.magazine`) fires without one. A magazine is
  * reloaded whole: it is full again `reload` seconds after the reload began, and nothing fires
  * meanwhile. A reload begins on the reload key when it is not full, and by itself whenever it is
- * empty in her hand (the last round gone, or taken up empty). Putting the weapon away calls a
- * reload off (`putAway`), and so does going down (`callOffReloads`); a respawn fills them all
- * (`FULL_MAGAZINES`). Only her weapons have one: an enemy never reloads.
+ * empty in her hand (the last round gone, or taken up empty). Each of her weapons keeps its own
+ * (`WeaponState.magazine`, `lib/weaponState.ts`): putting it away calls a reload off (`putAway`),
+ * and so does going down (`callOffReloads`); a respawn fills them all (`refill`). Only her weapons
+ * have one: an enemy never reloads.
  */
 
 /** How many rounds a weapon fires before it reloads, and how long reloading takes. */
@@ -35,22 +36,17 @@ export interface Magazine {
   loading: number | null;
 }
 
-/** Her magazines, by weapon id. A weapon not in it has a full one. */
-export type Magazines = Readonly<Record<string, Magazine>>;
-
-/** Every magazine full: at the start of a game, and as she comes back. */
-export const FULL_MAGAZINES: Magazines = {};
-
 /** A weapon's magazine as it is now, and what it holds full: what the HUD reports. */
 export interface MagazineReport {
   magazine: Magazine;
   tuning: MagazineTuning;
 }
 
-/** Weapon `id`'s magazine: full when it is not kept, and never more rounds than it holds now. */
-export function magazineOf(magazines: Magazines, id: string, tuning: MagazineTuning): Magazine {
-  const kept = magazines[id];
-
+/**
+ * A weapon's magazine as `tuning` has it now: full when none is `kept` (`WeaponState.magazine`),
+ * and never more rounds than it holds now.
+ */
+export function magazineOf(kept: Magazine | null, tuning: MagazineTuning): Magazine {
   if (!kept) {
     return { rounds: tuning.rounds, loading: null };
   }
@@ -139,20 +135,4 @@ export function handleMagazine(
     started,
     dry: pressed && !fired && magazine.rounds === 0,
   };
-}
-
-/** Weapon `id` put away: a reload it was in is called off, and its rounds stay as they were. */
-export function putAway(magazines: Magazines, id: string): Magazines {
-  const kept = magazines[id];
-
-  return kept && kept.loading !== null
-    ? { ...magazines, [id]: { ...kept, loading: null } }
-    : magazines;
-}
-
-/** Every reload called off (she went down), the rounds as they were. */
-export function callOffReloads(magazines: Magazines): Magazines {
-  return Object.fromEntries(
-    Object.entries(magazines).map(([id, kept]) => [id, { ...kept, loading: null }]),
-  );
 }

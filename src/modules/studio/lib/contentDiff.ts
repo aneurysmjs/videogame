@@ -1,11 +1,12 @@
-import type {
-  CameraDefinition,
-  Content,
-  DronesDefinition,
-  EnemyDefinition,
-  LevelDefinition,
-  PlayerDefinition,
-  WeaponDefinition,
+import {
+  type CameraDefinition,
+  type Content,
+  type DronesDefinition,
+  type EnemyDefinition,
+  type LevelDefinition,
+  type PlayerDefinition,
+  tunedWeapon,
+  type WeaponDefinition,
 } from '@/modules/game/lib/content';
 import type { EnemyType } from '@/modules/game/lib/enemies';
 import { sameData } from '@/modules/game/lib/stableJson';
@@ -19,7 +20,8 @@ import type { Tuning } from '@/modules/game/lib/tuning';
 
 /**
  * `content` with `tuning` in it: each definition's own settings (an enemy's sounds, a weapon's
- * magazine and recoil, a launcher's rockets, a grenade launcher's grenades and its salvo).
+ * shots, fire rate, magazine and recoil, a launcher's rockets, a grenade launcher's grenades and
+ * its salvo).
  */
 export function tunedContent(content: Content, tuning: Tuning): Content {
   return {
@@ -31,22 +33,29 @@ export function tunedContent(content: Content, tuning: Tuning): Content {
       tuning: tuning.enemies[definition.id] ?? definition.tuning,
       sounds: tuning.enemySounds[definition.id] ?? definition.sounds,
     })),
-    weapons: content.weapons.map((definition) => ({
-      ...definition,
-      tuning: tuning.weapons[definition.id] ?? definition.tuning,
-      ...(definition.magazine
-        ? { magazine: tuning.magazines[definition.id] ?? definition.magazine }
-        : {}),
-      ...(definition.recoil ? { recoil: tuning.recoils[definition.id] ?? definition.recoil } : {}),
-      ...(definition.launcher
-        ? { launcher: tuning.launchers[definition.id] ?? definition.launcher }
-        : {}),
-      // The editor changes some of a grenade's settings: the rest stay as the file has them.
-      ...(definition.grenade
-        ? { grenade: { ...definition.grenade, ...tuning.grenades[definition.id] } }
-        : {}),
-      ...(definition.salvo ? { salvo: tuning.salvos[definition.id] ?? definition.salvo } : {}),
-    })),
+    // Each weapon as the game plays it (`tunedWeapon`), its fire rate included.
+    weapons: content.weapons.map((definition) => {
+      const {
+        tuning: shots,
+        fire,
+        magazine,
+        recoil,
+        launcher,
+        grenade,
+        salvo,
+      } = tunedWeapon(definition, tuning);
+
+      return {
+        ...definition,
+        tuning: shots,
+        fire,
+        ...(magazine ? { magazine } : {}),
+        ...(recoil ? { recoil } : {}),
+        ...(launcher ? { launcher } : {}),
+        ...(grenade ? { grenade } : {}),
+        ...(salvo ? { salvo } : {}),
+      };
+    }),
   };
 }
 

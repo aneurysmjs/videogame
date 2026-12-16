@@ -357,28 +357,83 @@ export function carriedGrenadeLauncher(
     : carriedBy({ hold: player.hold, weapon: player.grenadeLauncher }, weapons);
 }
 
+/** The groups of `Tuning` that say what a weapon does, each by the weapon's id. */
+export type WeaponTuningGroups = Pick<
+  Tuning,
+  'weapons' | 'fires' | 'magazines' | 'recoils' | 'launchers' | 'grenades' | 'salvos'
+>;
+
+/**
+ * A weapon's configuration as it is played now: what it is and does, whoever holds it and however
+ * many hold it (phase 2 of the owner's weapon spec, its "weapon configuration"). Its definition's
+ * rule groups with the editor's tuning over them (`tunedWeapon`): a game reads it and never changes
+ * it. What a weapon has been through in a game (its cooldown, the rounds left) is runtime state,
+ * kept apart by each holder (`lib/weaponState.ts`; an enemy's own `cooldown`). How it looks and
+ * where it is held stay its definition's (`carriedBy`).
+ */
+export interface TunedWeapon {
+  id: string;
+  /** What its shots do: how fast they fly, what they take off (`Tuning.weapons`). */
+  tuning: WeaponTuning;
+  /** How it fires: its file's mode, at the tuning's rate (`Tuning.fires`). */
+  fire: FireTuning;
+  /** Its magazine (`Tuning.magazines`); `null`: it has none. */
+  magazine: MagazineTuning | null;
+  /** How it kicks, drawn only (`Tuning.recoils`); `null`: it does not. */
+  recoil: RecoilTuning | null;
+  /** Its rockets, when it is a launcher (`Tuning.launchers`); `null`: it is not. */
+  launcher: LauncherTuning | null;
+  /** Its grenades: what the tuning changes of them over its own (`Tuning.grenades`); `null`: none. */
+  grenade: GrenadeTuning | null;
+  /** The salvo it charges (`Tuning.salvos`); `null`: it fires as the trigger says. */
+  salvo: SalvoTuning | null;
+}
+
+/**
+ * `definition` as `tuning` has it now: each of its rule groups the tuning's for its id, or its own
+ * where the tuning has none. The one place a weapon's file and the editor's tuning are put
+ * together: the step, the roster and the editor's export all read it, so what is played is what
+ * is saved.
+ */
+export function tunedWeapon(definition: WeaponDefinition, tuning: WeaponTuningGroups): TunedWeapon {
+  const { id } = definition;
+
+  return {
+    id,
+    tuning: tuning.weapons[id] ?? definition.tuning,
+    fire: { ...definition.fire, ...tuning.fires[id] },
+    magazine: definition.magazine ? (tuning.magazines[id] ?? definition.magazine) : null,
+    recoil: definition.recoil ? (tuning.recoils[id] ?? definition.recoil) : null,
+    launcher: definition.launcher ? (tuning.launchers[id] ?? definition.launcher) : null,
+    // The editor changes some of a grenade's settings: the rest stay as the file has them.
+    grenade: definition.grenade ? { ...definition.grenade, ...tuning.grenades[id] } : null,
+    salvo: definition.salvo ? (tuning.salvos[id] ?? definition.salvo) : null,
+  };
+}
+
 /** What a roster is built from: the types of enemy, and the weapons they carry. */
 export type Armoury = Pick<Content, 'enemies' | 'weapons'>;
 
+/** The tuning a roster reads: each type's, and what each weapon does. */
+export type RosterTuning = Pick<Tuning, 'enemies'> & WeaponTuningGroups;
+
 /**
  * The types of enemy as the rules take them (`EnemyWorld.roster`): each definition, in order, with
- * its tuning and its weapon's from `tuning` (what the editor has made of them), or their own where
- * `tuning` has none, held as the type holds its weapon.
+ * its tuning from `tuning` (what the editor has made of it), or its own where `tuning` has none,
+ * and its weapon as tuned (`tunedWeapon`), held as the type holds it.
  */
-export function rosterOf(
-  { enemies, weapons }: Armoury,
-  tuning: Pick<Tuning, 'enemies' | 'weapons' | 'fires' | 'launchers'>,
-): Roster {
+export function rosterOf({ enemies, weapons }: Armoury, tuning: RosterTuning): Roster {
   return enemies.map((definition) => {
     const { weapon, hold } = carriedBy(definition, weapons);
+    const tuned = tunedWeapon(weapon, tuning);
 
     return {
       id: definition.id,
       tuning: tuning.enemies[definition.id] ?? definition.tuning,
       hold,
-      weapon: tuning.weapons[weapon.id] ?? weapon.tuning,
-      fire: { ...weapon.fire, ...tuning.fires[weapon.id] },
-      launcher: weapon.launcher ? (tuning.launchers[weapon.id] ?? weapon.launcher) : null,
+      weapon: tuned.tuning,
+      fire: tuned.fire,
+      launcher: tuned.launcher,
     };
   });
 }
