@@ -1,0 +1,389 @@
+# The game's and the studio's files
+
+Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
+
+```
+src/modules/game/
+  content/      # what the game is made of, as JSON (see "Content" below): checked, never code
+    enemies/    #   a type of enemy a file (soldier.json, runner.json, rocketeer.json): drop one
+                #   in, a new type
+    player.json #   the player: model folder, tuning defaults, hold, the weapon she carries,
+                #   her launcher (on key 2), held on her shoulder (launcherHold), and her
+                #   grenade launcher (on key 3)
+    weapons/    #   a weapon a file (rifle.json, light-rifle.json, compact-gun.json,
+                #   iron-reaper.json, rocket-launcher.json, grenade-launcher.json), named for
+                #   its id: its look (and model, if it has one), its three points, its shots'
+                #   look and what they do; a launcher's rockets (`launcher`), a grenade
+                #   launcher's grenades (`grenade`)
+    drones.json #   the drones: tuning defaults, shot look
+    camera.json #   the camera behind the player: where it sits and looks, over her shoulder,
+                #   how fast the mouse turns it and how far it tilts, how it follows, when a
+                #   drone in its way fades
+    sounds.json #   each named sound's recording, volume and pitch variation; the loops' files
+    levels/     #   a level a file (yard.json: the game's; courtyard.json; arena.json: the
+                #   workbench's), named for its id: floor, spawn, blocks, patrols, decor
+    props/      #   a prop a file: its model in assets/props/ and how it fits a box (wall.json)
+  lib/          # pure game logic: no three.js, no DOM, no React — unit-tested
+    content.ts  # the definitions' types (EnemyDefinition, WeaponDefinition, Content…), carriedBy
+                #   (a character's weapon as it carries it; carriedLauncher, her launcher),
+                #   rosterOf, defaultTuning,
+                #   contentProblems (what the schema can't see: sounds exist, numbers fit the rules)
+    level.ts    # what a level is to the rules (Level, Block and its BlockKind, EnemySpawn), and
+                #   COVER: the sizes of a wall, a pillar and a barricade
+    levelChecks.ts # validateLevel(level): the rules every level is held to, as LevelProblems
+                #   (check, message, and the blocks, patrols and places it is about)
+    propFit.ts  # propPlacements: where a prop's model goes in a box (stretch, contain, tile)
+    weaponModel.ts # weaponFrame: how to lay a weapon's model (butt at 0, barrel along +z, its
+                #   thinner end the muzzle, on the axis); handPlaces: where the hands go on it
+    photoBox.ts # a box that wears a photo: straighten (the face seen at an angle, made
+                #   straight), reliefOf and normalMap (height from its shading), the faces laid
+                #   out on one texture, boxMesh; photoBox does it all (scripts/make-wall.mts)
+    clock.ts    # tick(): the fixed step as a pure function of frame time, time scale and
+                #   single steps (stepOnce); STEP, MAX_FRAME_TIME, TIME_SCALE; beatScale: the
+                #   beat of slow motion after a kill, on real time
+    game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
+                #   { state, events, cameraYaw }; GameState (the whole game as plain data),
+                #   GameSetup (what it is played on), GameInput, GameEvent; ENEMY_CUTTABLE,
+                #   ROCKET_CUTTABLE; inHand (the weapon on the key she picked)
+    physics.ts  # stepPlayer(state, { input, level, dt }) → next state; a jump, and one more in
+                #   the air (risingOnAirJump); knock (a blast throws her)
+    controls.ts # intent + camera + pointer → camera yaw, heading (to the pointer) and MoveInput
+    orbit.ts    # third-person camera math: look, offset (no zoom: the distance is a setting)
+    camera.ts   # the camera's settings (CameraSettings) and their rows (CAMERA_FIELDS), which
+                #   the workbench's sliders and the content's schema are built from; orbitOf (the
+                #   normal view), catchUp (how it follows), droneOpacity, cameraProblems
+    keyboard.ts # keyboard state + pure transitions (keyDown, keyUp, readIntent; readLaserKey,
+                #   readWeaponKey: 1 her gun, 2 her launcher, 3 her grenade launcher;
+                #   readReloadKey: R)
+    mouse.ts    # mouse aiming with a locked pointer: movement → turn and tilt (pointerMove, at
+                #   the camera's mouseSpeed, between its tilts), the buttons; retuneMouse (new
+                #   settings under a game), lookFrom (put it at a view)
+    cameraCollision.ts # keeps the camera in front of blocks and over the floor, and over her
+                #   shoulder short of a block (clearShoulder); fades the character up close
+    ray.ts      # ray vs box (slab test) and clear lines of sight, shared by camera collision,
+                #   shooting, enemies and drones
+    shooting.ts # aim, projectiles in flight (stepFlight, launch, sweepProjectile) and the
+                #   player's weapon
+    magazine.ts # her weapons' magazines, the weapon's behaviour apart from what it fires
+                #   (MagazineTuning, Magazine): canFire, handleMagazine (a round spent, a reload
+                #   begun, a dry click), loadMagazine, putAway, callOffReloads
+    rockets.ts  # a launcher's rockets (LauncherTuning): fireRocket, stepRockets (nose first,
+                #   bursting where they hit or at their range), motorBurns (a cut rocket's
+                #   halves: duds, the motor's burning on a moment)
+    explosions.ts # what a blast does, whatever burst (see Explosions): BlastTuning, Burst,
+                #   blastShare (linear falloff), exposureOf (how much of someone it sees),
+                #   blastWounds (hurt and thrown), blastShoves (an impulse over each thing's
+                #   mass), blastSafe; the explosions drawn (addExplosion, ageExplosions)
+    salvo.ts    # a grenade launcher's salvo (SalvoTuning): stepSalvo (idle, charging, firing),
+                #   rangeAt (how far it has charged), targetAhead (the circle's middle),
+                #   impactPoints (a point in it for each grenade); Targeting, what is drawn of it
+    grenades.ts # a grenade launcher's grenades (GrenadeTuning): lobVelocity and lobShot (the
+                #   arc that lands one on a point), arcAhead (that arc, to draw), launchGrenade,
+                #   flyGrenades (into the
+                #   physics engine's world, stepped there, burst as their detonation says,
+                #   taken out once), burstsOn, grenadeMembership; GRENADE_SETTINGS (what of
+                #   them the editor tunes: grenadeSettingsOf)
+    explosionLook.ts # how a grenade's blast looks, from its id and age (blastLook: flash,
+                #   flames, sparks, smoke, shockwave, light; BLAST_LOOK), groundBelow
+    trail.ts    # a grenade's smoke trail: dropsAlong (a puff every so far), trails (only
+                #   flying fast), trailPuff (a puff as it ages, and as its grenade goes)
+    shake.ts    # the camera shaken by a blast, on real time: feltAt, jolt, settle, shakeTurn
+    recoil.ts   # a weapon's recoil, only seen (RecoilTuning): kickOf (the weapon back and its
+                #   muzzle up, on game time), viewKickOf (the view up, on real time), kickedPose
+    weapon.ts   # the weapon each character holds: where (HoldPlace; Hold, with the weapon's
+                #   muzzle: weaponHold), how it is aimed and carried (aimWeapon, holdWeapon), and
+                #   its muzzle (muzzleOf), where every shot leaves; HOLD_FIELDS, BULK_FIELDS and
+                #   POINT_FIELDS (WEAPON_FIELDS), the rows the workbench's sliders and the
+                #   definitions' schemas are built from; POINT_MARKS, the points' colours;
+                #   reloadPose (a reload as it is drawn: the weapon let down, the hand back)
+    arm.ts      # an arm as two bones: where the elbow goes for a hand to be somewhere (bendArm)
+    laser.ts    # the laser: on/off and the cuts waiting their turn (LaserWeapon), the beam
+                #   (castBeam, sweepBeams), the cut a stroke of the beam across a solid makes
+                #   (traceStroke), and which of the faces it makes the cut goes through
+                #   (facesCut); ShownBeam, the beam to draw
+    cuttables.ts # what the laser cuts, as a table of kinds (Cuttable: its things, being cut,
+                #   a graze; the pieces always one, PIECE_KIND), the port (LaserPort), and the
+                #   cutting whatever is cut: solidsOf, sweepLaser (in each thing's frame, a cut
+                #   a step, the rest queued), makeCut
+    bodies.ts   # the physics engine as the step sees it (see The physics engine): BodiesPort
+                #   (push: an impulse), BallSpec, Mover (who a body can hit, placed each step),
+                #   BodyState, Touch;
+                #   PHYSICS (gravity, timestep, the edge); LAYERS and interactionGroups;
+                #   levelSolids (the level as cuboids)
+    fragments.ts # rigid bodies for the pieces of what was cut: stepFragments (in parts while a
+                #   piece is fast; the step's knocks, Knock), bodiesAfterCut, addFragments
+                #   (crumbs burn, lasting ones count against the limit and the triangles held);
+                #   a piece's thrust;
+                #   heftOf and shoveFragments (a blast pushes them, by their weight); how
+                #   easily one turns, from its mesh (Inertia, invInertiaOf)
+    vec3.ts     # vector and quaternion helpers on plain { x, y, z } data
+    enemies.ts  # enemy types (EnemyKind, Roster, rollType), moods, perception, fighting, searching,
+                #   hearing, hits (woundEnemies: parts of one, from a blast), throws
+                #   (throwEnemies, offItsFeet: a blast's), respawning: stepEnemies, hitEnemies
+    tactics.ts  # the thinking behind a fight, as geometry: leadAim (aim ahead of a mover),
+                #   pickSpot (where to shoot from), isHidden and pickShelter (where to get out
+                #   of sight), pickBound and wayInShadow (the hidden place on the way somewhere,
+                #   and how to come at it unseen), searchPoints (where to look for someone)
+    navigation.ts # walkable grid + A* + path smoothing, for enemies finding their way
+    drones.ts   # the player's drones: routes round the player, targeting, taking turns to fire,
+                #   and two under her feet while she rises on a jump made in the air
+    vitals.ts   # the player's health: damage, regen, going down, respawning
+    hud.ts      # folds health reports into what the HUD shows (and counts hits for the flash);
+                #   weaponHud (which weapon is in her hand, how far her launcher has reloaded,
+                #   her magazines: magazineHud), sameWeaponHud, and weaponSlots (her weapons
+                #   on their keys)
+    sound.ts    # hear(): how loud and on which side a sound is for the player; per-sound volumes;
+                #   hum(): the laser's loop, louder and higher as the beam swings; sizzle(): its
+                #   other loop, where it lands; clankLoudness, paceClatter: the pieces' knocks
+    enemySounds.ts # the enemies' sounds the editor gives (on animations, now and then) and
+                #   stepEnemySounds(): which of them play this step, and where
+    hash.ts     # chance(): a number in [0, 1) from a few integers, for pure "random" rolls
+    stableJson.ts # a definition as its file's text: keys in the file's order, numbers tidied,
+                #   laid out as oxfmt lays it out (so a saved file passes `pnpm fmt:check`)
+    fixtures.ts # TEST_TUNING: the numbers rule tests play with, frozen (see Testing)
+    testLaserPort.ts # createBoxLaserPort({ boxes }): a LaserPort of boxes (an enemy's hit box,
+                #   another kind's from boxes), for tests of the step and of the cuttables (no
+                #   meshes, no WebGL), which records what it was asked (calls, added)
+    budgets.ts  # BUDGETS: what the game's files may cost; overBudget() names what goes over;
+                #   PIECE_BUDGET: what the pieces of cuts may cost a frame (triangles held, cuts
+                #   a step, draw calls)
+    assetChecks.ts # checkModel: what makes a model one the game can use (errors, warnings,
+                #   notes), over what was read from its file (ModelInspection); CUTTING: how
+                #   the laser takes each kind, so what an open mesh is (an error, a warning)
+    quantization.ts # how a quantized skinned mesh is put back (Quantization, in its extras)
+    stats.ts    # frame times for the admin's readout: recordFrame, frameTimes, GameStats;
+                #   meterLaser (the laser's port, its rays and cuts timed), RayCost
+    tuning.ts   # what the editor can change (Tuning, DEFAULT_TUNING) and its slider table
+    run.ts      # a game as the API keeps it (see Runs): tallyAfter (enemies down, deaths as she
+                #   falls), PlayedGame, runResult, startsTooLate, clockTime
+    contentVersion.ts # contentVersion(content, level): the hash a run's bests are kept by
+    character.ts # the main character's tuning (speed, height, strides, turn, the beat of slow
+                #   motion); gaitOf(): walk, run, back up, stand or jump, and how fast to play
+                #   it; the jump's timing;
+                #   liftedAir(): how far through the jump she is shown while drones lift her
+    online/     # a match online, the rules the site and the game server share (`server/`):
+                #   protocol.ts (every message, read with zod: readClientMessage,
+                #   readServerMessage, encodeMessage, CLOSE_CODES), room.ts (a room's seats
+                #   and its step: takeSeat, dropSeat, returnToSeat, leaveSeat, queueSeatInput,
+                #   stepRoom, rosterOf, welcomeOf; TICK_RATE), inputQueue.ts, spawns.ts,
+                #   roomCodes.ts (freshRoomCode, isServerCharacter), versions.ts (the rules and
+                #   content hashes a hello carries: rulesFiles, rulesHash, contentHash,
+                #   isServerEntry), interpolation.ts (the site's alone: CLIENT_ONLY)
+    onlineClient/ # the site's side of a match, outside online/ so the rules hash never covers
+                #   it: inputs.ts (inputFor: the keys and angles a step sends, each angle
+                #   wrapped to within a turn, sentAngle; NOTHING_PRESSED), session.ts (the
+                #   connection's rules: afterClose, from a close and what came before it to a
+                #   retry or an Ending; RECONNECT, retryDelay, ticketEnding, offersOf),
+                #   roster.ts (rosterNews: who joined, dropped, came back or left; seatLabels),
+                #   roomLink.ts (typedRoomCode, roomLink), meter.ts (metered, rateAt: a
+                #   second's count and bytes, for the readout)
+  engine/       # three.js + DOM, no React
+    createGame.ts  # single-player: the loop (input → stepGame → events played → views
+                   #   synced), the laser's port over the views, the shake and the kick of the
+                   #   view; the Game handle
+    createOnlineGame.ts # a match online: no rules of its own, every seat drawn from the
+                   #   server's states through the interpolation buffer; the keys and angles
+                   #   sent 60 times a second; name tags over the others' heads; the OnlineGame
+                   #   handle (welcome, state, setLabels, setActive, play, bufferDepth, dispose)
+    stage.ts       # createStage: the renderer (no shadows on a low tier) and its canvas, the
+                   #   scene with its sky, fog and the level (createWorld); fit (the canvas and a
+                   #   camera's aspect to the container, as it resizes); dispose
+    followCamera.ts # createFollowCamera: the camera behind a character, over her shoulder and
+                   #   in front of blocks, turned by the mouse (place, aimRay, distance, lens,
+                   #   setLens); what both engines look through
+    frame.ts       # GameFrame (what a frame draws from) and FrameView (sync, dispose);
+                   #   MakeOverlay and OverlayParams: what a game lends something drawn over it
+                   #   from outside (the studio's physics debug view, Game.setOverlay)
+    world.ts       # createWorld: draws a level's floor and blocks, a block with a prop as its
+                   #   model once loaded (its box until then), decor; ready, dispose
+    props.ts       # propShape (a prop's model, its meshes merged), createPropMeshes
+                   #   (one InstancedMesh a part for every box sharing it), loadPropShape
+    character.ts   # createCharacterView: the player's model (a .glb) and its walk/idle, or the
+                   #   capsule stand-in, weapon in hand (wield: another one); fitModel sizes and
+                   #   places a loaded model; createAnimator plays its clips (on the player, or
+                   #   on each enemy's cloneBody)
+    weapon.ts      # createWeapon: a weapon drawn from boxes and a barrel (a WeaponDesign) as
+                   #   one mesh, its parts hidden for the laser, or from its model (a
+                   #   PropShape); createWeaponShapes: the weapons' models a
+                   #   view draws, each loaded once; createMuzzleFlash
+    hold.ts        # createArmament: a character's weapon and its arms on it (findArms, the bones
+                   #   bent each frame after the clips), its muzzle and its three points drawn,
+                   #   its kick (fire(recoil)) and its reload drawn; closeHands: the fingers,
+                   #   closed at load
+    pose.ts        # createPosedMesh: a skinned mesh as a plain one, in the pose it is drawn in
+    dequantize.ts  # dequantize: a loaded model's mesh back in 32-bit metres, as before shrinking
+    input.ts       # createKeyboardInput: DOM key events → lib/keyboard
+    mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger); a click
+                   #   locks the pointer to the game (Pointer Lock), Escape lets go
+    shots.ts       # createShotView: draws projectiles (tracers) and impacts
+    rockets.ts     # createRocketView: rockets (closed solids, the laser cuts them: solid) with
+                   #   a flame
+    explosions.ts  # createExplosionView: a grenade's blast as blastLook says, in three layers
+                   #   of particles and a pool of lights; a rocket's as its fireball, as before
+    grenades.ts    # createGrenadeView: grenades where the physics engine's world has them,
+                   #   between its last two steps, a light blinking quicker as the fuse runs out,
+                   #   and their smoke trails; a launcher's grenades are copies of three
+                   #   instanced meshes, four draw calls however many fly
+    targeting.ts   # createTargetingView: the salvo's circle, flat on the floor and on the tops of
+                   #   the blocks it reaches, and the arc to it, as dots
+    particles.ts   # createParticles: a layer of particles in one draw call (an instanced quad,
+                   #   shaped in its shader), facing the camera or lying flat, added or mixed
+    laserBeam.ts   # createLaserBeam: where a ray meets the actual meshes (firstHit), the beam
+                   #   drawn, and a cut's burst (burst: sparks and a bright line along its edge)
+    meshRay.ts     # firstHit: where a ray first meets a mesh, as THREE.Raycaster says, in a plain
+                   #   loop over its arrays
+    geometrySlicer.ts # sliceGeometry: one BufferGeometry and a plane → two closed geometries,
+                   #   and the faces it closed them with
+    lumps.ts       # what a cut leaves, lump by lump: lumpsOf (triangles that hang together,
+                   #   one again across a face not cut, measured to their second moments),
+                   #   piecesOf (lumps that touch), gather
+    physicsWorld.ts # loadPhysics (Rapier, loaded and started once a page), createPhysicsWorld:
+                   #   a world a game on its level, the BodiesPort the step moves bodies by
+                   #   (balls, and the people they can hit as kinematic boxes: place); its
+                   #   colliders as Rapier draws them (debugLines) and its steps heard (watch)
+    fragments.ts   # sliceSolid: cut what is on screen into its pieces, one mesh each (and the
+                   #   outline of the faces cut, for the burst); createFragmentView draws them
+    scars.ts       # where a cut marked a piece: SCAR, a vertex's distance to a cut, the cut's
+                   #   time and its face (addScar; markSplit spreads it over the surface)
+    cutLook.ts     # createCutLook: one material for every cut face, one variant of each
+                   #   surface with the rim; CUT_LOOK, PLAIN_CUT, CutMarks
+    meshChecks.ts  # what a mesh is, measured: openingOf, areaOf, lumpsOf, openEdgesOf,
+                   #   zeroAreaTriangles, triangleCount (for the bench and the slicer's tests)
+    testShapes.ts  # the slicer's test shapes: TEST_SOLIDS, legs (an arch), stemWithCap (F2),
+                   #   sphereWithGap (F3), prismOn a STAR or a FOLD (F4), tee (a T, R2)
+    cutBench.ts    # the cut bench (`pnpm bench:cuts`): runCutBench, runShapeChecks, crossCuts,
+                   #   cutAgainAndAgain, loadBenchBody, and their lines; seeded (randomPlane).
+                   #   The engine's measuring tool: the slicer's tests use it too
+    cutBenchPage.ts # benchInPage: the bench on the soldier from the page's store (the Cuts tab)
+    enemies.ts     # createEnemyView: enemies (their type's model, or robots), mood light,
+                   #   wind-up flare, health bars
+    drones.ts      # createDroneView: drones, with an eye and a band lit by what they are doing,
+                   #   and a jet under one that lifts her
+    sound.ts       # createSoundPlayer: loads the recordings, plays cues (by name, or any file
+                   #   of the folder with playFile) and keeps loops going with Web Audio
+  assets/
+    sounds/        # the recordings (.wav, .mp3), with a README saying where each came from, and
+                   #   the laser's sounds, the pieces' clank and a weapon's reload, made by
+                   #   scripts/make-laser-sounds.mts
+    characters/    # a folder a character (player/, enemy-type-1/, enemy-type-2/), from
+                   #   Meshy.ai: model.glb (the rigged mesh, with or without clips) and
+                   #   animations/<part>.glb (a clip a file, named for what it plays); README:
+                   #   how to export
+    props/         # a prop's model a file (<id>.glb), from `pnpm asset:add --kind prop`: wall.glb,
+                   #   made from a photo (scripts/make-wall.mts); README
+    weapons/       # a weapon's model a file (<id>.glb), from `pnpm asset:add --kind weapon`,
+                   #   laid along its barrel: iron-reaper.glb, from Meshy.ai; README
+    manifest.json  # every character, prop and weapon file: kind, bytes, triangles, texture, clips,
+                   #   source, licence (written by `pnpm characters` and `pnpm asset:add`, never
+                   #   by hand)
+  infra/
+    content.ts     # CONTENT: every file in content/, parsed (enemies, props and levels by a
+                   #   glob); DEFAULT_TUNING; GAME_LEVEL ('yard'), ARENA_LEVEL ('arena')
+    content.schema.ts # zod schemas for each definition, built from the slider table; readContent
+    characterModels.ts # characterModel(name), enemyModelsOf(definitions): find each character's
+                   #   model.glb and its animations/ by its folder (a glob, so none is fine)
+    propModels.ts  # propModelsOf(props): each prop's assets/props/<model>.glb (a glob, so none
+                   #   is fine); weaponModelsOf(weapons), each weapon's assets/weapons/<model>.glb;
+                   #   modelFileSize, a character's, a prop's or a weapon's size from the manifest
+    weaponModel.ts # layWeapon: a weapon's .glb laid in a weapon's frame (lib/weaponModel.ts),
+                   #   before it is shrunk: Node only, for `pnpm asset:add --kind weapon`
+    photoBox.ts    # readRaster (a photo, with sharp), photoBoxModel (lib/photoBox.ts's box as a
+                   #   .glb): Node only, for scripts/make-wall.mts
+    levels.test.ts # every level file passes validateLevel; the yard as it was as code, and its
+                   #   fights replayed with and without props
+    soundFiles.ts  # SOUND_FILES: every recording in assets/sounds/ by file name (a glob)
+    tuning.schema.ts # zod schema for a Tuning, for the content's types of enemy; parseSavedTuning
+    runs.generated.ts # the API's runs module's types (pnpm api:types; never edited); runs.api.ts
+                   #   (its client), runs.types.ts (Run, PersonalBest, FinishedRunAnswer,
+                   #   BoardPlace, Leaderboard, LeaderboardEntry)
+    runsRepository.ts # a player's runs: startRun, finishRun, finishRunOnClose (keepalive);
+                   #   readLeaderboard (a level's board, as the player sees it)
+    play.generated.ts # the API's play module's types (pnpm api:types; never edited); play.api.ts
+                   #   (its client), play.types.ts (PlayTicket)
+    playTickets.ts # requestPlayTicket: a ticket to join a room by its code or make one on a
+                   #   level, and the game server to take it to
+    playConnection.ts # createPlayConnection: a match's socket, from the ticket to its end: hello,
+                   #   pings, every close code's rule (session.ts), reconnecting, leave on
+                   #   pagehide; NetStats for the readout. Its browser parts (the socket, the
+                   #   ticket, the clock, the page) come in as PlayConnectionDeps
+    playVersions.ts # PLAY_VERSIONS: the rules and content hashes Vite writes into the bundle
+    assetFacts.ts  # readAssetFacts: what each file in assets/ costs, read from disk (Node only:
+                   #   the budgets' test and `pnpm assets`, never the bundle); inspectModel (what
+                   #   is in a .glb, for the checks); the manifest (refreshManifest,
+                   #   manifestProblems)
+    assetShrink.ts # shrinkModel: prune, weld, quantize, WebP textures (Node only)
+    assetIntake.ts # intakeDefinitions: what `pnpm asset:add` writes into content/ (pure)
+    assetManifest.ts # MANIFEST: assets/manifest.json, parsed (assetManifest.schema.ts: its zod
+                   #   schema, on its own so a script can import the types)
+    assetStore.ts  # createAssetStore: each file fetched once, held while used, with progress
+    testModel.ts   # testModel, testProp, testWeapon (a rifle of boxes lying as Meshy's do;
+                   #   shippedTestWeapon, laid and shrunk): small .glb files made by hand, for the
+                   #   asset tests
+  hooks/        # React Query: gameKeys; useGameRuns + useRunOwner (each game's run: see Runs);
+                #   useLeaderboard (the board, as the signed-in player sees it)
+  components/   # React: GameView mounts the engine (and has places for the studio's tools:
+                #   GameTools); PlayerHud (HealthBar, Scoreboard, DamageFlash), WeaponBar (her
+                #   weapons, the reload), Crosshair, MouseHint and ControlsHint are HUD;
+                #   GameToolbar is the menu's button (after any tools); PauseMenu is the menu over
+                #   a paused game; LoadingBar shows the models coming; LeaderboardPage is
+                #   /leaderboard; online (see docs/online-matches.md): OnlinePage is /play,
+                #   Lobby makes or joins a room, OnlineMatch runs one (OnlineMenu, NetReadout)
+
+src/modules/studio/             # the admin's tools, never in a player's page (see "The studio")
+  lib/          # pure: contentDiff.ts (tunedContent: the definitions with the editor's tuning in
+                #   them; contentChanges: those that differ from the project's), tuningDraft.ts
+                #   (who wins between the editor's draft here and the admin's account's:
+                #   settleDraft, DraftMark: synced, unsent, closing; markAnswered), editorWidth.ts
+                #   (the editor sidebar's width limits: EDITOR_WIDTH, clampEditorWidth);
+                #   the workbench's: assets.ts (assetRows: each manifest file and its checks; firstDownload),
+                #   fit.ts (fitFields, fitValuesOf, fitDefinition: a definition to and from the
+                #   Fit tab's form; shownBy: which weapon a change is seen on), arena.ts
+                #   (arenaContent: a roster of one on a level; arenaTuning), levelEditor.ts (the
+                #   Level tab's edits: moveBlock, resizeBlock,
+                #   addBlock, addPatrol…, snapped to SNAP; floorPointOf), camera.ts (the Camera
+                #   tab: CAMERA_GROUPS, withCamera, shownView: where a change is seen from);
+                #   physicsDebug.ts (the physics debug view as segments: trackPaths,
+                #   markContacts, grenadesAt, blastSegments, debugSegments;
+                #   DEBUG_INKS, COLLIDER_INKS)
+  infra/        # tuning.storage.ts (loadTuning / saveTuning / clearTuning: the editor's draft in
+                #   localStorage, and its mark: loadDraftMark, keepSettled, see Saved tuning);
+                #   workbench.generated.ts (the API's workbench module's types: pnpm api:types,
+                #   never edited), workbench.api.ts (its client), workbench.types.ts
+                #   (SavedTuningDraft); tuningDraftRepository.ts (the admin's draft on their
+                #   account: getTuningDraft, sendTuningDraft, PUT or DELETE for none,
+                #   sendTuningDraftOnClose with keepalive); contentRoute.ts (CONTENT_ROUTE,
+                #   /__content, dev only, what is sent to it; filesWithRoute); contentWrite.ts
+                #   (contentWrites: what Save writes, and where; pure, the dev server's handler);
+                #   contentSave.ts (the editor's Export, exportChanges, and Save to project,
+                #   saveChanges; ENEMY_FILES, in the game's content.ts, says which file each type
+                #   of enemy is in); editorWidth.storage.ts (loadEditorWidth / saveEditorWidth:
+                #   how wide the admin left it); the workbench's: fit.schema.ts (fitSchemaFor),
+                #   arena.schema.ts (arenaSchema, the seed), level.schema.ts (the Level tab's
+                #   forms: LEVEL_FIELDS, blockFormSchema, newLevelSchemaFor)
+  engine/       # modelPreview.ts: createModelPreview (the model on its own, turning, for the
+                #   editor), createFitPreview (the character as the game draws it, weapon in hand,
+                #   moving and aiming at a target to drag, for the workbench's Fit tab);
+                #   physicsDebug.ts: createPhysicsDebug (a MakeOverlay: the debug view's lines)
+  hooks/        # React Query: studioKeys; useTuningDraftOwner (the admin whose account keeps the
+                #   draft); useStartingTuning (read and settled as their game opens);
+                #   useSaveTuningDraft (one send at a time); useTuningDraftSaver (debounced, and
+                #   sent as the page closes); usePhysicsDebug (the debug view, loaded when on);
+                #   useStudioTranslation (the studio's own text, added as it loads; studioT,
+                #   the same outside a component)
+  locales/      # en.json, es.json, ru.json: the studio's own text (namespace `studio`), in its
+                #   chunks only
+  components/   # AdminGame (the admin's game as `/` shows it: their draft read, then
+                #   EditableGame), EditableGame (GameView with the tools in their places),
+                #   EditorButton (in the game's toolbar); EditorSidebar + TuningPanel
+                #   (+ ResizeHandle, its draggable edge, EnemySoundsPanel) are the editor,
+                #   ModelPreview shows the model in it; ContentActions are its Export and Save to
+                #   project, DraftStatus says how saving the draft on the admin's account goes;
+                #   StatsReadout is what frames cost; PhysicsDebugButton (in the game's toolbar)
+                #   and PhysicsDebugLegend (its colours); SettingSlider is one number from its row
+                #   (the editor's and the workbench's); the workbench: WorkbenchPage (who may
+                #   open it), Workbench (tabs, its own definitions, one store), AssetsTab,
+                #   FitTab + FitPreview, CameraTab, LevelTab + LevelMap, ArenaTab, CutsTab
+```
+
+The editor's Save to project has one piece outside `src/`: `config/vite/contentSave.ts`, a Vite
+plugin for the dev server only (see Editor).

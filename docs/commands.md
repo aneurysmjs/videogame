@@ -1,0 +1,88 @@
+# Commands, in full
+
+Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most tasks need.
+
+This project uses **pnpm** (pinned via `packageManager` in package.json) and **Node 26**
+(`.nvmrc`, which CI reads; `nvm use` in a shell that starts on another). package.json's
+`engines` takes 22.18 or later, but not 23: the scripts are `.mts` that plain `node` must strip
+the types of, which it does from 22.18 (and 23.6), and Vitest supports no Node 23. pnpm only
+warns about `engines`, at `pnpm install`, and stops nothing. On an older Node the scripts fail
+with `ERR_UNKNOWN_FILE_EXTENSION`, and `pnpm check` with them, so the pre-push hook checks the
+Node first (below).
+
+- `pnpm dev` — start the dev server on port 3000
+- `pnpm dev:local` — the same, calling a videogame API run on this machine: Vite's mode
+  `local-api`, whose committed `.env.local-api` sets `VITE_API_URL=http://localhost:4001` (see
+  "The videogame API"). With the game server beside it, `/play` plays online: README.md's
+  "Playing online on this machine"
+- `pnpm build` — production build into `dist/client` (a **client** pass, a **server** pass used only
+  at build time, then a prerender of the SPA shell; config/CSS issues often surface only in the
+  server pass), then `scripts/check-build.mts`, which fails the build if the dev server's
+  `/__content` route (the editor's Save to project) is anywhere in `dist/client`
+- **Deploying is a push to `main`**: the `videogame` app on AWS Amplify Hosting builds it
+  (`amplify.yml`) and serves it at https://main.d24byiwzgxjifk.amplifyapp.com. There is no deploy
+  script. See "Hosting".
+- `pnpm lint` / `pnpm lint:fix` — lint with **oxlint** (Rust-based; config in `.oxlintrc.json`, not ESLint)
+- `pnpm fmt` / `pnpm fmt:check` — format with **oxfmt** (Rust-based; config in `.oxfmtrc.json`, not Prettier)
+- `pnpm test:unit` — run Vitest (watch mode by default)
+  - single run (CI-style): `pnpm test:unit run`
+  - single file: `pnpm test:unit run src/path/to/file.test.tsx`
+  - by test name: `pnpm test:unit run -t "test name"`
+- `pnpm asset:add <download.glb> --as <id> --kind enemy|player|prop|weapon` — bring a model from
+  Meshy into the game in one command (`scripts/add-asset.mts`): checks it, shrinks it, writes
+  `assets/characters/<id>/model.glb`, its manifest entry and its definition's `clips` (a new
+  type of enemy gets a definition). A prop (`--fit stretch|contain|tile`) goes to
+  `assets/props/<id>.glb` with a definition in `content/props/`; a weapon, laid along its
+  barrel first, to `assets/weapons/<id>.glb`, its definition in `content/weapons/` given the
+  model (a new one copied from the first weapon's). `--dry` writes nothing; see "The
+  character's model", "Props" and "Weapons".
+- `pnpm characters` — make the characters' files small enough to ship
+  (`scripts/pack-characters.mts`), and write `assets/manifest.json` again from them and the
+  props: run it after adding an animation from Meshy, or changing a file in
+  `assets/characters/` or `assets/props/` by hand (see "The character's model"). A test fails
+  while an animation's file still has a mesh in it, and while the manifest no longer says what
+  the files are.
+- `pnpm assets` — what each file in `src/modules/game/assets/` costs (size, triangles, texture
+  size) against its budget (`scripts/report-assets.mts`, see Testing). Exits with 1 over budget.
+- `pnpm bench:cuts` — what the laser's cuts cost and what they leave (`scripts/bench-cuts.mts`,
+  over `engine/cutBench.ts`): a cut of the soldier and each of its stages, rays, posing, the
+  split on more and more triangles, the pieces a cut leaves, then every character's, test
+  shape's and weapon's flaws.
+  Seeded (`--seed <n>`, 1 by default): the same cuts every run, so only the times change. Its
+  heap is V8's, weighed over a run of nothing but cuts: a typed array's numbers are not on it.
+  The workbench's Cuts tab runs the same bench in a browser (see Laser).
+- `pnpm server:build` — the game server's two bundles into `dist/play/` (`server.mjs`, the server;
+  `client.mjs`, its scripted client), each one file that plain `node` runs with no
+  `node_modules` (see "The game server")
+- `pnpm server:start` — run `dist/play/server.mjs` on port 4002, with its settings from
+  `server/.env` (copied from `server/.env.example`; the shell's win)
+- `pnpm server:client` — two scripted players against it: one makes a room on yard, the other
+  joins by its code, both walk at random, a line a second (`--url`, `--seconds`, `--origin`)
+- `pnpm server:load` — the load test (`scripts/play-load.mts`, Docker): the server's image in a
+  container the droplet's size, rooms of two filled step by step until ticks run late or memory
+  nears its cap; a JSON line a step. `--steps 1 --hold 1800` is the long run
+- `pnpm typecheck` — `tsc --noEmit`, then `tsc -p scripts` for the scripts (their own config:
+  Node's module resolution, `strict`). **`vite build` transpiles but does not type-check**, so
+  this is the only thing that catches type errors. Keep it green.
+- `pnpm api:types` — write the API's types again from its OpenAPI specs
+  (`scripts/generate-api-types.mts`; `pnpm api:types users` for one module). Run it after the API
+  changes, and commit what it writes.
+- `pnpm api:types:check` — fails, writing nothing, when a committed `*.generated.ts` is not what
+  the API's spec gives now.
+- `pnpm check` — `api:types:check`, typecheck, lint, `fmt:check` and the tests, one after the
+  other: the gate.
+- **A pre-push git hook runs `pnpm check`**, and a push goes only if it passes
+  (`git push --no-verify` skips it). `pnpm install` installs the hook (`prepare` →
+  `scripts/install-hooks.mts`; `pnpm hooks` does it again). It writes `.git/hooks/pre-push` and
+  never replaces a pre-push hook it did not write; Graphify's hooks there are other files. It
+  first checks that `node` is one `engines` takes, and stops saying which it is and to switch to
+  `.nvmrc`'s when it is not; the range is written in the hook too, and
+  `scripts/install-hooks.test.mts` (the hook run with a fake `node`) holds the two together. A
+  change to the hook reaches `.git/hooks/` with `pnpm hooks`.
+- **CI** (`.github/workflows/ci.yml`) would run the same checks on every push and pull request,
+  but its job is **disabled** for now (`if: false`): the pre-push hook is the gate. Deleting
+  that line is not enough to turn it on any more. `pnpm check` begins with `api:types:check`,
+  which needs the API's specs, so the job must first check out `videogame-api` beside this repo
+  (or point `VIDEOGAME_API_SPECS` at its `openapi/`).
+- **So a push needs the API too**: `../videogame-api`, on a branch whose specs match the committed
+  types, and the registry (or pnpm's cache) for `pnpm dlx openapi-typescript`.
