@@ -238,13 +238,14 @@ jobs:
             echo "::warning title=PLAY_ALLOWED_ORIGINS is unset::the server will run, but no browser can open a socket to it"
           fi
 
+      # First: the SSH action below is a file of this repository, there only once it is checked out.
+      - uses: actions/checkout@v4
+
       - uses: ./.github/actions/droplet-ssh
         with:
           host: ${{ secrets.DROPLET_IP }}
           user: ${{ vars.DROPLET_USER }}
           key: ${{ secrets.DROPLET_SSH_KEY }}
-
-      - uses: actions/checkout@v4
 
       # Into a directory of its own: compose names the project from the file (`videogame-play`),
       # apart from the API's stack in ~/videogame-api. The nginx script goes beside it, for the
