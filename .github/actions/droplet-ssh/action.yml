@@ -1,0 +1,54 @@
+# One SSH setup for every job that reaches the droplet: the deploy key, proven to parse before
+# anything dials the host, and a `droplet` alias that carries the address, user and options, so no
+# command repeats them. The API's deploy job (videogame-api's ci.yml) does the same.
+#
+# The address comes in as a secret (DROPLET_IP), so GitHub masks it in this public repo's logs.
+name: Droplet over SSH
+description: Writes the deploy key and an SSH alias, `droplet`, for the deploy user on the droplet.
+
+inputs:
+  host:
+    description: The droplet's address (the DROPLET_IP secret).
+    required: true
+  user:
+    description: The deploy user (the DROPLET_USER variable).
+    required: true
+  key:
+    description: The deploy user's private key (the DROPLET_SSH_KEY secret).
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Set up SSH
+      shell: bash
+      env:
+        DROPLET_IP: ${{ inputs.host }}
+        DROPLET_USER: ${{ inputs.user }}
+        DROPLET_SSH_KEY: ${{ inputs.key }}
+      run: |
+        set -euo pipefail
+        mkdir -p ~/.ssh && chmod 700 ~/.ssh
+        # Undo what a paste into the secret can do to a key, without touching a sound one: CRLF line
+        # endings, leading blank lines, a missing final newline.
+        printf '%s\n' "$DROPLET_SSH_KEY" | tr -d '\r' | sed '/./,$!d' > ~/.ssh/deploy_key
+        chmod 600 ~/.ssh/deploy_key
+        if ! ssh-keygen -y -f ~/.ssh/deploy_key > ~/.ssh/deploy_key.pub 2> ~/.ssh/deploy_key.err < /dev/null; then
+          echo "::error title=DROPLET_SSH_KEY is not a usable private key::$(tr -d '\n' < ~/.ssh/deploy_key.err)"
+          echo "Set it straight from the file, so its line breaks survive:"
+          echo "  gh secret set DROPLET_SSH_KEY < ~/.ssh/<deploy-key>"
+          exit 1
+        fi
+        cat > ~/.ssh/config <<EOF
+        Host droplet
+          HostName ${DROPLET_IP}
+          User ${DROPLET_USER}
+          IdentityFile ~/.ssh/deploy_key
+          IdentitiesOnly yes
+          # Never sit on a prompt (passphrase, host key) in CI: fail instead.
+          BatchMode yes
+          StrictHostKeyChecking accept-new
+          ConnectTimeout 15
+          ServerAliveInterval 30
+        EOF
+        chmod 600 ~/.ssh/config
