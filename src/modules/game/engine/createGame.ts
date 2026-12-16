@@ -79,6 +79,7 @@ import {
   gameSetup,
   type GameState,
   herMagazines,
+  launcherWait,
   inHand,
   reloadingInHand,
   respawnEnemies,
@@ -551,7 +552,7 @@ export function createGame(
       dispose: () => droneView.dispose(),
     },
     {
-      sync: ({ state: now, owed }) => shots.sync(now.shooting, owed),
+      sync: ({ state: now, owed }) => shots.sync(now.shots, owed),
       dispose: () => shots.dispose(),
     },
     ...types.map((type): FrameView => ({
@@ -653,7 +654,7 @@ export function createGame(
   function reportWeapon() {
     const now = weaponHud({
       armed: state.armed,
-      reload: state.reload,
+      reload: launcherWait(setup, state),
       cooldown,
       magazines: herMagazines(setup, state),
     });

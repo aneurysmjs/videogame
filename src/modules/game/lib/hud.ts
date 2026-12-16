@@ -51,7 +51,7 @@ export const READY_STEPS = 20;
 
 export interface WeaponHudParams {
   armed: WeaponKey;
-  /** Seconds before her launcher can fire again (`GameState.reload`). */
+  /** Seconds before her launcher can fire again (its record's cooldown: `launcherWait`). */
   reload: number;
   /** The seconds it had to wait from its last rocket (`ReloadingEvent`); 0 before the first. */
   cooldown: number;

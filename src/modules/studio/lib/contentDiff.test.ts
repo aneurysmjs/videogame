@@ -69,6 +69,23 @@ describe('contentChanges', () => {
     ]);
   });
 
+  it('gives a weapon whose fire rate was tuned, its mode as its file has it', () => {
+    const tuning: Tuning = {
+      ...TUNING,
+      fires: { ...TUNING.fires, [TEST_CANNON.id]: { rate: 30 } },
+    };
+    const changes = contentChanges(TEST_CONTENT, tunedContent(TEST_CONTENT, tuning));
+
+    // Before phase 2 of the weapon spec the rate was played and never exported: no change.
+    expect(changes).toEqual([
+      {
+        kind: 'weapons',
+        id: TEST_CANNON.id,
+        definition: { ...TEST_CANNON, fire: { mode: TEST_CANNON.fire.mode, rate: 30 } },
+      },
+    ]);
+  });
+
   it('gives the grenade launcher with its magazine, its recoil and its grenades as tuned, in its own file', () => {
     const id = TEST_GRENADE_LAUNCHER.id;
     const tuning: Tuning = {

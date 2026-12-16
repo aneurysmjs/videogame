@@ -1,14 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { TEST_MAGAZINE } from '@/modules/game/lib/fixtures';
 import {
-  callOffReloads,
   canFire,
-  FULL_MAGAZINES,
   handleMagazine,
   loadMagazine,
   type Magazine,
   magazineOf,
-  putAway,
   reloadShare,
 } from '@/modules/game/lib/magazine';
 
@@ -28,18 +25,16 @@ const handle = (magazine: Magazine, { fired = false, reload = false, pressed = f
   handleMagazine(magazine, { tuning, fired, reload, pressed });
 
 describe('magazineOf', () => {
-  it('is full for a weapon not kept', () => {
-    expect(magazineOf(FULL_MAGAZINES, 'grenade-launcher', tuning)).toEqual(full);
+  it('is full when none is kept, however many it holds now', () => {
+    expect(magazineOf(null, tuning)).toEqual(full);
+    expect(magazineOf(null, { ...tuning, rounds: 8 })).toEqual({ rounds: 8, loading: null });
   });
 
   it('is the one kept, never holding more than it holds now', () => {
-    const kept = { 'grenade-launcher': { rounds: 2, loading: 0.4 } };
+    const kept: Magazine = { rounds: 2, loading: 0.4 };
 
-    expect(magazineOf(kept, 'grenade-launcher', tuning)).toBe(kept['grenade-launcher']);
-    expect(magazineOf(kept, 'grenade-launcher', { ...tuning, rounds: 1 })).toEqual({
-      rounds: 1,
-      loading: 0.4,
-    });
+    expect(magazineOf(kept, tuning)).toBe(kept);
+    expect(magazineOf(kept, { ...tuning, rounds: 1 })).toEqual({ rounds: 1, loading: 0.4 });
   });
 });
 
@@ -140,34 +135,5 @@ describe('reloadShare', () => {
     expect(reloadShare({ rounds: 0, loading: 0 }, tuning)).toBe(0);
     expect(reloadShare({ rounds: 0, loading: tuning.reload / 4 }, tuning)).toBeCloseTo(0.25);
     expect(reloadShare({ rounds: 0, loading: tuning.reload * 2 }, tuning)).toBe(1);
-  });
-});
-
-describe('putAway', () => {
-  it('calls the reload off, its rounds as they were, and leaves the others', () => {
-    const kept = {
-      'grenade-launcher': { rounds: 1, loading: 0.7 },
-      other: { rounds: 0, loading: 0.2 },
-    };
-
-    expect(putAway(kept, 'grenade-launcher')).toEqual({
-      'grenade-launcher': { rounds: 1, loading: null },
-      other: { rounds: 0, loading: 0.2 },
-    });
-  });
-
-  it('changes nothing for one not reloading, or not kept', () => {
-    const kept = { 'grenade-launcher': { rounds: 1, loading: null } };
-
-    expect(putAway(kept, 'grenade-launcher')).toBe(kept);
-    expect(putAway(kept, 'rifle')).toBe(kept);
-  });
-});
-
-describe('callOffReloads', () => {
-  it('calls every reload off, the rounds as they were', () => {
-    expect(
-      callOffReloads({ a: { rounds: 0, loading: 0.7 }, b: { rounds: 2, loading: null } }),
-    ).toEqual({ a: { rounds: 0, loading: null }, b: { rounds: 2, loading: null } });
   });
 });

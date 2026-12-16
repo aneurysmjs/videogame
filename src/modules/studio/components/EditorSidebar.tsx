@@ -402,14 +402,7 @@ const EnemiesSection: FC<{
   const pickerId = useId();
   const enemies = useWatch({ control, name: 'enemies' });
   const sounds = useWatch({ control, name: 'enemySounds' });
-  const percents = spawnPercents(
-    rosterOf(CONTENT, {
-      enemies,
-      weapons: DEFAULT_TUNING.weapons,
-      fires: DEFAULT_TUNING.fires,
-      launchers: DEFAULT_TUNING.launchers,
-    }),
-  );
+  const percents = spawnPercents(rosterOf(CONTENT, { ...DEFAULT_TUNING, enemies }));
   const label = enemyTypeLabel(type);
 
   return (

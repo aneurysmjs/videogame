@@ -30,7 +30,6 @@ import { playerBox } from '@/modules/game/lib/physics';
 import {
   EMPTY_FLIGHT,
   type Flight,
-  INITIAL_SHOOTING,
   launch,
   muzzleFor,
   type ShotStyle,
@@ -39,6 +38,7 @@ import {
 } from '@/modules/game/lib/shooting';
 import { damage, FRESH_VITALS, isAlive, stepVitals } from '@/modules/game/lib/vitals';
 import type { Hold, WeaponDesign, WeaponTuning } from '@/modules/game/lib/weapon';
+import { countDown, READY_WEAPON } from '@/modules/game/lib/weaponState';
 
 /**
  * The shipped weapons (`content/weapons/`): every character carries the weapon it had when its
@@ -170,7 +170,8 @@ function fight(arms: Arms): Fight {
   let enemies: Enemy[] = createEnemies(world);
   let bolts: Record<string, Flight> = Object.fromEntries(types.map((type) => [type, EMPTY_FLIGHT]));
   let vitals = FRESH_VITALS;
-  let shooting = INITIAL_SHOOTING;
+  let shots = EMPTY_FLIGHT;
+  let gun = READY_WEAPON;
   let position: Vec3 = level.spawn;
   const steps: unknown[] = [];
   let fired = 0;
@@ -204,7 +205,9 @@ function fight(arms: Arms): Fight {
           Math.hypot(b.position.x - position.x, b.position.z - position.z),
       )[0];
     const aim = nearest && { ...nearest.position, y: 1 };
-    const shot = stepShooting(shooting, {
+    // Her gun's cooldown counted down as the game's step does, then it fires if it may.
+    const shot = stepShooting(shots, {
+      gun: { ...gun, cooldown: countDown(gun.cooldown, STEP) },
       trigger: { held: alive && aim !== undefined && step % 2 === 0, pressed: false },
       shot: aim ? { origin: muzzleFor(position, aim, arms.hold), target: aim } : null,
       level,
@@ -213,7 +216,8 @@ function fight(arms: Arms): Fight {
       weapon: arms.gun,
       interval: arms.interval,
     });
-    shooting = shot.state;
+    shots = shot.state;
+    gun = shot.gun;
     const hit = hitEnemies(enemies, shot.hits, position);
     enemies = hit.enemies;
     downed += hit.downed;
@@ -235,7 +239,7 @@ function fight(arms: Arms): Fight {
     if (ticked.respawned) {
       position = level.spawn;
     }
-    steps.push([enemies, bolts, shooting, vitals, position]);
+    steps.push([enemies, bolts, shots, gun, vitals, position]);
   }
 
   return { steps, fired, downed, hurt };

@@ -11,8 +11,8 @@ import { lerp, sub, unit } from '@/modules/game/lib/vec3';
  * whether the weapon may fire, and it says what the weapon is on and when a grenade goes
  * (`stepSalvo`); the step lobs each with the launcher's own arc, round and cooldown.
  *
- * Idle, charging, firing, and idle again: the cooldown after a salvo is the launcher's own
- * (`GameState.grenadeCooldown`), and no charge begins before it is over. Everything it decides
+ * Idle, charging, firing, and idle again: the cooldown after a salvo is the launcher's own (its
+ * record's `cooldown`, `lib/weaponState.ts`), and no charge begins before it is over. Everything it decides
  * comes from the trigger, the aim and the state: where the circle is, how many grenades go and
  * where each lands are never told to it. So whoever runs the step (the page, or a server given the
  * same trigger and aim) works out the same salvo.

@@ -3,11 +3,12 @@ import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 import { rayEntersBox } from '@/modules/game/lib/ray';
 import { add, unit } from '@/modules/game/lib/vec3';
 import { aimWeapon, type Hold, muzzleOf, type WeaponTuning } from '@/modules/game/lib/weapon';
+import type { WeaponState } from '@/modules/game/lib/weaponState';
 
 /**
  * Shooting as plain data plus pure functions: aiming, firing, projectiles flying and hitting.
  * No three.js: the engine works out the camera ray through the crosshair, calls these at the fixed
- * physics step, and draws whatever `ShootingState` holds.
+ * physics step, and draws whatever `Flight` her shots are in.
  */
 
 export interface Projectile {
@@ -30,13 +31,6 @@ export interface Flight {
   projectiles: readonly Projectile[];
   impacts: readonly Impact[];
   nextId: number;
-}
-
-export interface ShootingState extends Flight {
-  /** Seconds until the weapon can fire again. */
-  cooldown: number;
-  /** A click that came while cooling down: it fires as soon as the weapon is ready. */
-  pending: boolean;
 }
 
 /** The trigger for one step: is the button held, and was it pressed since the last step? */
@@ -70,14 +64,6 @@ export const SHOOTING = {
 } as const;
 
 export const EMPTY_FLIGHT: Flight = { projectiles: [], impacts: [], nextId: 1 };
-
-export const INITIAL_SHOOTING: ShootingState = {
-  projectiles: [],
-  impacts: [],
-  cooldown: 0,
-  pending: false,
-  nextId: 1,
-};
 
 export interface AimPointParams {
   origin: Vec3;
@@ -299,6 +285,11 @@ export function launch<S extends Flight>(state: S, shot: Shot, speed: number): L
 }
 
 export interface StepShootingParams {
+  /**
+   * Her gun as it is now (`lib/weaponState.ts`): its cooldown, already counted down for this step
+   * (`coolDown`), and a press kept for when it is ready.
+   */
+  gun: WeaponState;
   trigger: Trigger;
   shot: Shot | null;
   level: Colliders;
@@ -315,25 +306,32 @@ export function shotLifetime(weapon: WeaponTuning): number {
   return SHOOTING.reach / weapon.speed;
 }
 
-/** The shooting after a step: the shot's direction if it fired, and the ids of the targets hit. */
-export interface ShootingStep extends FlightStep<ShootingState> {
+/**
+ * The shooting after a step: her shots in flight, her gun as it left it, the shot's direction if it
+ * fired, and the ids of the targets hit.
+ */
+export interface ShootingStep extends FlightStep<Flight> {
+  /** Her gun after it: waiting its interval if it fired, a press kept for later or spent. */
+  gun: WeaponState;
   fired: Vec3 | null;
 }
 
 /**
- * One fixed step of shooting: what is in flight moves (`stepFlight`), then the weapon fires if the
+ * One fixed step of shooting: what is in flight moves (`stepFlight`), then her gun fires if the
  * trigger asks and it is ready, its shot at the `weapon`'s speed. Holding the button fires every
  * `interval`; a click is never lost, even one shorter than a step or one made while cooling
- * down. Returns the shot's direction when it fired, and the ids of the targets hit.
+ * down. Its cooldown is counted down before, with her other weapons' (`coolDown`): here it is only
+ * read, and set again as it fires. Returns the shot's direction when it fired, and the ids of the
+ * targets hit.
  */
 export function stepShooting(
-  state: ShootingState,
-  { trigger, shot, level, dt, weapon, interval, targets = [] }: StepShootingParams,
+  flight: Flight,
+  { gun, trigger, shot, level, dt, weapon, interval, targets = [] }: StepShootingParams,
 ): ShootingStep {
-  const flown = stepFlight(state, { level, dt, targets, lifetime: shotLifetime(weapon) });
+  const flown = stepFlight(flight, { level, dt, targets, lifetime: shotLifetime(weapon) });
   let next = flown.state;
-  let cooldown = Math.max(0, state.cooldown - dt);
-  let pending = state.pending || trigger.pressed;
+  let { cooldown } = gun;
+  let pending = gun.pending || trigger.pressed;
   let fired: Vec3 | null = null;
 
   if ((trigger.held || pending) && cooldown === 0 && shot) {
@@ -347,5 +345,12 @@ export function stepShooting(
     }
   }
 
-  return { state: { ...next, cooldown, pending }, fired, hits: flown.hits };
+  const same = cooldown === gun.cooldown && pending === gun.pending;
+
+  return {
+    state: next,
+    gun: same ? gun : { ...gun, cooldown, pending },
+    fired,
+    hits: flown.hits,
+  };
 }

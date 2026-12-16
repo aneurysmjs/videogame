@@ -12,6 +12,8 @@ import {
   levelEnemies,
   levelOf,
   rosterOf,
+  type RosterTuning,
+  tunedWeapon,
   weaponOf,
 } from '@/modules/game/lib/content';
 import {
@@ -23,6 +25,7 @@ import {
   TEST_LAUNCHER,
   TEST_MAGAZINE,
   TEST_PROP,
+  TEST_RECOIL,
   TEST_RIFLE,
   TEST_ROCKETS,
   TEST_SALVO,
@@ -30,6 +33,7 @@ import {
   TEST_SALVO_LAUNCHER,
   TEST_TUNING,
 } from '@/modules/game/lib/fixtures';
+import { grenadeSettingsOf } from '@/modules/game/lib/grenades';
 import { at, COVER } from '@/modules/game/lib/level';
 
 /** Every file the test content names. */
@@ -75,15 +79,95 @@ describe('defaultTuning', () => {
   });
 });
 
+/** Tuning that changes nothing: every type and weapon as its file has it. */
+const UNTUNED: RosterTuning = {
+  enemies: {},
+  weapons: {},
+  fires: {},
+  launchers: {},
+  magazines: {},
+  recoils: {},
+  grenades: {},
+  salvos: {},
+};
+
+describe('tunedWeapon', () => {
+  it('is the weapon as its file has it, where the tuning has nothing for it', () => {
+    const tuned = tunedWeapon(TEST_SALVO_LAUNCHER, UNTUNED);
+
+    expect(tuned).toEqual({
+      id: TEST_SALVO_LAUNCHER.id,
+      tuning: TEST_SALVO_LAUNCHER.tuning,
+      fire: TEST_SALVO_FIRE,
+      magazine: TEST_MAGAZINE,
+      recoil: TEST_RECOIL,
+      launcher: null,
+      grenade: TEST_GRENADES,
+      salvo: TEST_SALVO,
+    });
+    // Its own numbers, not copies of them.
+    expect(tuned.tuning).toBe(TEST_SALVO_LAUNCHER.tuning);
+    expect(tuned.magazine).toBe(TEST_MAGAZINE);
+  });
+
+  it("takes each group the editor tuned for its id, and keeps its file's fire mode", () => {
+    const id = TEST_SALVO_LAUNCHER.id;
+    const tuning: RosterTuning = {
+      ...UNTUNED,
+      weapons: { [id]: { speed: 9, damage: 1 } },
+      fires: { [id]: { rate: 30 } },
+      magazines: { [id]: { rounds: 8, reload: 1 } },
+      recoils: { [id]: { ...TEST_RECOIL, kick: 0.2 } },
+      grenades: { [id]: grenadeSettingsOf({ ...TEST_GRENADES, fuse: 4 }) },
+      salvos: { [id]: { ...TEST_SALVO, count: 2 } },
+    };
+    const tuned = tunedWeapon(TEST_SALVO_LAUNCHER, tuning);
+
+    expect(tuned.tuning).toBe(tuning.weapons[id]);
+    expect(tuned.fire).toEqual({ mode: TEST_SALVO_FIRE.mode, rate: 30 });
+    expect(tuned.magazine).toBe(tuning.magazines[id]);
+    expect(tuned.recoil).toBe(tuning.recoils[id]);
+    expect(tuned.salvo).toBe(tuning.salvos[id]);
+    // What the editor changes of a grenade, over the rest of it as its file has it.
+    expect(tuned.grenade).toEqual({ ...TEST_GRENADES, fuse: 4 });
+  });
+
+  it('has none of a group its weapon has none of, whatever the tuning says', () => {
+    const id = TEST_RIFLE.id;
+    const tuned = tunedWeapon(TEST_RIFLE, {
+      ...UNTUNED,
+      magazines: { [id]: TEST_MAGAZINE },
+      launchers: { [id]: TEST_ROCKETS },
+    });
+
+    expect(tuned.magazine).toBeNull();
+    expect(tuned.launcher).toBeNull();
+    expect(tuned.grenade).toBeNull();
+  });
+
+  it('never changes the definition nor the tuning it reads', () => {
+    const definition = structuredClone(TEST_SALVO_LAUNCHER);
+    const tuning = structuredClone({
+      ...UNTUNED,
+      fires: { [definition.id]: { rate: 30 } },
+      grenades: { [definition.id]: grenadeSettingsOf({ ...TEST_GRENADES, fuse: 4 }) },
+    });
+    const before = structuredClone({ definition, tuning });
+
+    tunedWeapon(definition, tuning).grenade!.fuse = 9;
+
+    expect({ definition, tuning }).toEqual(before);
+  });
+});
+
 describe('rosterOf', () => {
   it('is every type in order, with the tuning the editor gave it, and its weapon held', () => {
     const tougher = { ...TEST_BRUTE.tuning, maxHealth: 9 };
     const quicker = { ...TEST_CANNON.tuning, speed: 30 };
     const roster = rosterOf(TEST_CONTENT, {
+      ...UNTUNED,
       enemies: { brute: tougher },
       weapons: { cannon: quicker },
-      fires: {},
-      launchers: {},
     });
 
     expect(roster.map((kind) => kind.id)).toEqual(['enemyType1', 'enemyType2', 'brute']);
@@ -107,16 +191,9 @@ describe('rosterOf', () => {
     };
     const wider = { ...TEST_ROCKETS, blastRadius: 5 };
 
+    expect(rosterOf(content, UNTUNED)[0].launcher).toBe(TEST_ROCKETS);
     expect(
-      rosterOf(content, { enemies: {}, weapons: {}, fires: {}, launchers: {} })[0].launcher,
-    ).toBe(TEST_ROCKETS);
-    expect(
-      rosterOf(content, {
-        enemies: {},
-        weapons: {},
-        fires: {},
-        launchers: { [TEST_LAUNCHER.id]: wider },
-      })[0].launcher,
+      rosterOf(content, { ...UNTUNED, launchers: { [TEST_LAUNCHER.id]: wider } })[0].launcher,
     ).toBe(wider);
   });
 });

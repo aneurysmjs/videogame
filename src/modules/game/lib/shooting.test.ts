@@ -1,18 +1,21 @@
 import { describe, expect, it } from 'vitest';
+import type { Target } from '@/modules/game/lib/enemies';
 import { intervalOf } from '@/modules/game/lib/fire';
 import { TEST_GUN, TEST_PLAYER_HOLD } from '@/modules/game/lib/fixtures';
-import type { Level } from '@/modules/game/lib/level';
+import type { Level, Vec3 } from '@/modules/game/lib/level';
 import {
   aimPoint,
-  INITIAL_SHOOTING,
+  EMPTY_FLIGHT,
+  type Flight,
   muzzleFor,
   type Shot,
   SHOOTING,
-  type ShootingState,
   shotLifetime,
   stepShooting,
   type Trigger,
 } from '@/modules/game/lib/shooting';
+import type { WeaponTuning } from '@/modules/game/lib/weapon';
+import { countDown, READY_WEAPON, type WeaponState } from '@/modules/game/lib/weaponState';
 
 const DT = 1 / 60;
 /** The weapon she fires: how fast its shots fly, and how often. */
@@ -33,6 +36,52 @@ const walled: Level = {
 /** Level, at chest height, straight down -z. */
 const forward: Shot = { origin: { x: 0, y: 1.25, z: 0 }, target: { x: 0, y: 1.25, z: -50 } };
 
+/** What the game keeps of her gun's shooting: her shots in flight, and the gun's own record. */
+interface Shooting {
+  flight: Flight;
+  gun: WeaponState;
+}
+
+/** Nothing in flight, and the gun ready. */
+const START: Shooting = { flight: EMPTY_FLIGHT, gun: READY_WEAPON };
+
+interface ShootParams {
+  trigger: Trigger;
+  level: Level;
+  shot?: Shot | null;
+  weapon?: WeaponTuning;
+  targets?: readonly Target[];
+}
+
+/** A step of shooting: what it left, the shot's direction if it fired, and the targets hit. */
+interface ShootingStepped {
+  state: Shooting;
+  fired: Vec3 | null;
+  hits: number[];
+}
+
+/**
+ * One step of her gun as the game's step takes it: its cooldown counted down with her other
+ * weapons' (`countDown`), then `stepShooting`.
+ */
+function shoot(
+  { flight, gun }: Shooting,
+  { trigger, level, shot = forward, weapon = GUN, targets = [] }: ShootParams,
+): ShootingStepped {
+  const step = stepShooting(flight, {
+    gun: { ...gun, cooldown: countDown(gun.cooldown, DT) },
+    trigger,
+    shot,
+    level,
+    dt: DT,
+    weapon,
+    interval: INTERVAL,
+    targets,
+  });
+
+  return { state: { flight: step.state, gun: step.gun }, fired: step.fired, hits: step.hits };
+}
+
 interface RunParams {
   trigger: Trigger;
   level: Level;
@@ -40,18 +89,11 @@ interface RunParams {
   shot?: Shot | null;
 }
 
-function run(state: ShootingState, { trigger, level, steps, shot = forward }: RunParams) {
+function run(state: Shooting, { trigger, level, steps, shot = forward }: RunParams) {
   let next = state;
   let fired = 0;
   for (let i = 0; i < steps; i++) {
-    const result = stepShooting(next, {
-      trigger,
-      shot,
-      level,
-      dt: DT,
-      weapon: GUN,
-      interval: INTERVAL,
-    });
+    const result = shoot(next, { trigger, shot, level });
     next = result.state;
     fired += result.fired ? 1 : 0;
   }
@@ -60,49 +102,28 @@ function run(state: ShootingState, { trigger, level, steps, shot = forward }: Ru
 
 describe('firing', () => {
   it('fires once for a click, toward the target, at projectile speed', () => {
-    const { state, fired } = stepShooting(INITIAL_SHOOTING, {
-      trigger: CLICK,
-      shot: forward,
-      level: open,
-      dt: DT,
-      weapon: GUN,
-      interval: INTERVAL,
-    });
+    const { state, fired } = shoot(START, { trigger: CLICK, level: open });
 
     expect(fired).toEqual({ x: 0, y: 0, z: -1 });
-    expect(state.projectiles).toHaveLength(1);
-    expect(state.projectiles[0].velocity.z).toBeCloseTo(-GUN.speed);
+    expect(state.flight.projectiles).toHaveLength(1);
+    expect(state.flight.projectiles[0].velocity.z).toBeCloseTo(-GUN.speed);
     expect(run(state, { trigger: RELEASED, level: open, steps: 30 }).fired).toBe(0);
   });
 
   it('fires repeatedly while held, once per fire interval', () => {
     // One second of holding: a shot at t=0, then one every fireInterval.
-    const { fired } = run(INITIAL_SHOOTING, { trigger: HELD, level: open, steps: 60 });
+    const { fired } = run(START, { trigger: HELD, level: open, steps: 60 });
     const expected = Math.floor(1 / INTERVAL) + 1;
 
     expect(Math.abs(fired - expected)).toBeLessThanOrEqual(1);
   });
 
   it('does not lose a click made while cooling down: it fires when ready', () => {
-    const first = stepShooting(INITIAL_SHOOTING, {
-      trigger: CLICK,
-      shot: forward,
-      level: open,
-      dt: DT,
-      weapon: GUN,
-      interval: INTERVAL,
-    }).state;
-    const second = stepShooting(first, {
-      trigger: CLICK,
-      shot: forward,
-      level: open,
-      dt: DT,
-      weapon: GUN,
-      interval: INTERVAL,
-    });
+    const first = shoot(START, { trigger: CLICK, level: open }).state;
+    const second = shoot(first, { trigger: CLICK, level: open });
 
     expect(second.fired).toBeNull();
-    expect(second.state.pending).toBe(true);
+    expect(second.state.gun.pending).toBe(true);
 
     const { fired } = run(second.state, {
       trigger: RELEASED,
@@ -113,23 +134,46 @@ describe('firing', () => {
   });
 
   it('does not fire without a shot to take', () => {
-    expect(
-      stepShooting(INITIAL_SHOOTING, {
-        trigger: CLICK,
-        shot: null,
-        level: open,
-        dt: DT,
-        weapon: GUN,
-        interval: INTERVAL,
-      }).fired,
-    ).toBeNull();
+    expect(shoot(START, { trigger: CLICK, shot: null, level: open }).fired).toBeNull();
+  });
+
+  it('is given its cooldown counted down, and only reads it: it never counts it itself', () => {
+    const cooling: WeaponState = { ...READY_WEAPON, cooldown: DT / 2 };
+    const step = stepShooting(EMPTY_FLIGHT, {
+      gun: cooling,
+      trigger: HELD,
+      shot: forward,
+      level: open,
+      dt: DT,
+      weapon: GUN,
+      interval: INTERVAL,
+    });
+
+    expect(step.fired).toBeNull();
+    // Unchanged, the very record it was given: nothing allocated for a gun that did nothing.
+    expect(step.gun).toBe(cooling);
+  });
+
+  it("keeps the rest of the gun's record as it was: its magazine is not its business", () => {
+    const loaded: WeaponState = { ...READY_WEAPON, magazine: { rounds: 2, loading: null } };
+    const step = stepShooting(EMPTY_FLIGHT, {
+      gun: loaded,
+      trigger: CLICK,
+      shot: forward,
+      level: open,
+      dt: DT,
+      weapon: GUN,
+      interval: INTERVAL,
+    });
+
+    expect(step.gun).toEqual({ cooldown: INTERVAL, pending: false, magazine: loaded.magazine });
   });
 });
 
 describe('projectiles', () => {
   it('fly in a straight line', () => {
-    const { state } = run(INITIAL_SHOOTING, { trigger: CLICK, level: open, steps: 11 });
-    const [projectile] = state.projectiles;
+    const { state } = run(START, { trigger: CLICK, level: open, steps: 11 });
+    const [projectile] = state.flight.projectiles;
 
     // Fired on the first step, then moved for ten.
     expect(projectile.position.z).toBeCloseTo(-GUN.speed * 10 * DT);
@@ -137,37 +181,23 @@ describe('projectiles', () => {
   });
 
   it('stop at a block, leaving an impact where they hit it', () => {
-    const fired = stepShooting(INITIAL_SHOOTING, {
-      trigger: CLICK,
-      shot: forward,
-      level: walled,
-      dt: DT,
-      weapon: GUN,
-      interval: INTERVAL,
-    });
-    const { state } = run(fired.state, { trigger: RELEASED, level: walled, steps: 15 });
+    const fired = shoot(START, { trigger: CLICK, level: walled });
+    const { flight } = run(fired.state, { trigger: RELEASED, level: walled, steps: 15 }).state;
 
-    expect(state.projectiles).toHaveLength(0);
-    expect(state.impacts).toHaveLength(1);
-    expect(state.impacts[0].position.z).toBeCloseTo(-9);
-    expect(state.impacts[0].position.y).toBeCloseTo(1.25);
+    expect(flight.projectiles).toHaveLength(0);
+    expect(flight.impacts).toHaveLength(1);
+    expect(flight.impacts[0].position.z).toBeCloseTo(-9);
+    expect(flight.impacts[0].position.y).toBeCloseTo(1.25);
   });
 
   it('stop at the floor', () => {
     const down: Shot = { origin: { x: 0, y: 1, z: 0 }, target: { x: 0, y: 0, z: -2 } };
-    const fired = stepShooting(INITIAL_SHOOTING, {
-      trigger: CLICK,
-      shot: down,
-      level: open,
-      dt: DT,
-      weapon: GUN,
-      interval: INTERVAL,
-    });
-    const { state } = run(fired.state, { trigger: RELEASED, level: open, steps: 5 });
+    const fired = shoot(START, { trigger: CLICK, shot: down, level: open });
+    const { flight } = run(fired.state, { trigger: RELEASED, level: open, steps: 5 }).state;
 
-    expect(state.impacts).toHaveLength(1);
-    expect(state.impacts[0].position.y).toBeCloseTo(0);
-    expect(state.impacts[0].position.z).toBeCloseTo(-2);
+    expect(flight.impacts).toHaveLength(1);
+    expect(flight.impacts[0].position.y).toBeCloseTo(0);
+    expect(flight.impacts[0].position.z).toBeCloseTo(-2);
   });
 
   it('cannot pass through a thin block, however fast', () => {
@@ -182,32 +212,18 @@ describe('projectiles', () => {
         },
       ],
     };
-    const fired = stepShooting(INITIAL_SHOOTING, {
-      trigger: CLICK,
-      shot: forward,
-      level: thin,
-      dt: DT,
-      weapon: GUN,
-      interval: INTERVAL,
-    });
-    const { state } = run(fired.state, { trigger: RELEASED, level: thin, steps: 10 });
+    const fired = shoot(START, { trigger: CLICK, level: thin });
+    const { flight } = run(fired.state, { trigger: RELEASED, level: thin, steps: 10 }).state;
 
-    expect(state.impacts).toHaveLength(1);
-    expect(state.impacts[0].position.z).toBeCloseTo(-3);
+    expect(flight.impacts).toHaveLength(1);
+    expect(flight.impacts[0].position.z).toBeCloseTo(-3);
   });
 
   it('fly as fast as her weapon sends them, and as far whatever its speed', () => {
     const slow = { ...GUN, speed: GUN.speed / 2 };
-    const fired = stepShooting(INITIAL_SHOOTING, {
-      trigger: CLICK,
-      shot: forward,
-      level: open,
-      dt: DT,
-      weapon: slow,
-      interval: INTERVAL,
-    });
+    const fired = shoot(START, { trigger: CLICK, level: open, weapon: slow });
 
-    expect(fired.state.projectiles[0].velocity.z).toBeCloseTo(-slow.speed);
+    expect(fired.state.flight.projectiles[0].velocity.z).toBeCloseTo(-slow.speed);
     // Half as fast, twice as long: the same reach.
     expect(shotLifetime(slow)).toBeCloseTo(2 * shotLifetime(GUN));
     expect(shotLifetime(slow) * slow.speed).toBeCloseTo(SHOOTING.reach);
@@ -215,33 +231,19 @@ describe('projectiles', () => {
 
   it('disappear after their lifetime when they hit nothing', () => {
     const up: Shot = { origin: { x: 0, y: 1, z: 0 }, target: { x: 0, y: 50, z: -50 } };
-    const fired = stepShooting(INITIAL_SHOOTING, {
-      trigger: CLICK,
-      shot: up,
-      level: open,
-      dt: DT,
-      weapon: GUN,
-      interval: INTERVAL,
-    });
-    const { state } = run(fired.state, {
+    const fired = shoot(START, { trigger: CLICK, shot: up, level: open });
+    const { flight } = run(fired.state, {
       trigger: RELEASED,
       level: open,
       steps: Math.ceil(shotLifetime(GUN) / DT) + 1,
-    });
+    }).state;
 
-    expect(state.projectiles).toHaveLength(0);
-    expect(state.impacts).toHaveLength(0);
+    expect(flight.projectiles).toHaveLength(0);
+    expect(flight.impacts).toHaveLength(0);
   });
 
   it('impacts fade out after their lifetime', () => {
-    const fired = stepShooting(INITIAL_SHOOTING, {
-      trigger: CLICK,
-      shot: forward,
-      level: walled,
-      dt: DT,
-      weapon: GUN,
-      interval: INTERVAL,
-    });
+    const fired = shoot(START, { trigger: CLICK, level: walled });
     const hit = run(fired.state, { trigger: RELEASED, level: walled, steps: 15 }).state;
     const later = run(hit, {
       trigger: RELEASED,
@@ -249,8 +251,8 @@ describe('projectiles', () => {
       steps: Math.ceil(SHOOTING.impactLifetime / DT) + 1,
     }).state;
 
-    expect(hit.impacts).toHaveLength(1);
-    expect(later.impacts).toHaveLength(0);
+    expect(hit.flight.impacts).toHaveLength(1);
+    expect(later.flight.impacts).toHaveLength(0);
   });
 });
 
@@ -339,24 +341,14 @@ describe('targets', () => {
   const target = { id: 4, min: { x: -0.5, y: 0, z: -5.5 }, max: { x: 0.5, y: 1.5, z: -4.5 } };
 
   it('a projectile that reaches a target hits it: reported once, with an impact on it', () => {
-    let state = stepShooting(INITIAL_SHOOTING, {
-      trigger: CLICK,
-      shot: forward,
-      level: open,
-      dt: DT,
-      weapon: GUN,
-      interval: INTERVAL,
-    }).state;
+    let state = shoot(START, { trigger: CLICK, level: open }).state;
     const hits: number[] = [];
 
     for (let i = 0; i < 10; i++) {
-      const result = stepShooting(state, {
+      const result = shoot(state, {
         trigger: RELEASED,
         shot: null,
         level: open,
-        dt: DT,
-        weapon: GUN,
-        interval: INTERVAL,
         targets: [target],
       });
       state = result.state;
@@ -364,8 +356,8 @@ describe('targets', () => {
     }
 
     expect(hits).toEqual([4]);
-    expect(state.projectiles).toEqual([]);
-    expect(state.impacts[0].position.z).toBeCloseTo(-4.5);
+    expect(state.flight.projectiles).toEqual([]);
+    expect(state.flight.impacts[0].position.z).toBeCloseTo(-4.5);
   });
 
   it('a block in front of the target shields it', () => {
@@ -375,24 +367,14 @@ describe('targets', () => {
         { min: { x: -5, y: 0, z: -3 }, max: { x: 5, y: 5, z: -2.5 }, kind: 'block', color: '#000' },
       ],
     };
-    let state = stepShooting(INITIAL_SHOOTING, {
-      trigger: CLICK,
-      shot: forward,
-      level: shielded,
-      dt: DT,
-      weapon: GUN,
-      interval: INTERVAL,
-    }).state;
+    let state = shoot(START, { trigger: CLICK, level: shielded }).state;
     const hits: number[] = [];
 
     for (let i = 0; i < 10; i++) {
-      const result = stepShooting(state, {
+      const result = shoot(state, {
         trigger: RELEASED,
         shot: null,
         level: shielded,
-        dt: DT,
-        weapon: GUN,
-        interval: INTERVAL,
         targets: [target],
       });
       state = result.state;

@@ -61,6 +61,35 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     gun's `SHOOTING.fireInterval`, a launcher's `cooldown` and a grenade launcher's `cooldown`.
     A draft saved before reads either cooldown as its weapon's rate, 60 over it to the nearest
     (`readFires`).
+  - **What a weapon is, and what one has been through, stay apart** (phase 2 of the owner's
+    weapon spec). **Its configuration** is the same for whoever holds it and however many do,
+    and nothing in a game changes it: its definition with the editor's tuning over it,
+    `tunedWeapon(definition, tuning)` (`lib/content.ts`), a `TunedWeapon` (what its shots do,
+    how it fires, its magazine, recoil, rockets, grenades and salvo, each `null` that it lacks).
+    It is the one place a file and the tuning are put together: the step reads it
+    (`tunedWeaponOf`), and so do the roster (`rosterOf`) and the editor's Export and Save to
+    project (`tunedContent`), so what is played is what is saved. Before, they each put the two
+    together, and the export had left out the fire rate. **Her weapons' runtime state** is a
+    record each, by weapon id (`GameState.weapons`, a `WeaponState`, `lib/weaponState.ts`): its
+    `cooldown` (seconds until it may fire again, its interval after each shot, rocket or
+    grenade), the press kept for it (`pending`, her gun's) and its `magazine` (`null` while
+    full). A weapon with no record is ready and full. Only the step changes a record, by
+    returning a new one, and firing one weapon changes no other's. Every cooldown is counted
+    down once a step, before anything fires, in her hand or not (`coolDown`), by one rule
+    (`countDown`: under a millionth of a second left is none). So an interval of a whole number
+    of steps is that many steps: her gun's had been counted apart, with `Math.max(0, …)`, and at
+    600 a minute it fired every seventh step (about 514 a minute; the same at her 500).
+    Putting a weapon away calls its reload off and drops its kept press; going down calls every
+    reload off; coming back fills the magazines and leaves the cooldowns running. Which weapon
+    is in her hand is the game's (`armed`), not a flag on each. Time is the step's: seconds
+    counted down, never a clock. An enemy's weapon has no record: its holder keeps when it
+    fires (`Enemy.cooldown`, its own pace held to its weapon's rate) and never reloads. The
+    laser keeps its own (`GameState.laser`), its numbers `LASER`, until it is a weapon on key 4.
+    Spare rounds, energy, heat and accuracy come with the phases that use them. Tested in
+    `weaponState.test.ts`, and in `game.test.ts`: each record changes only as its weapon fires,
+    her gun at 600 and 1200 a minute fires every 6 and 3 steps, and a fight with every weapon
+    fired, emptied and reloaded leaves the content, the tuning and the setup, deep-frozen, as
+    they were.
   - **Carried, ready or aimed** (`Stance`, `holdWeapon`): lowered across the body with nothing
     going on, up while firing. The player's stays on what it was last fired at for
     `WEAPON.aimHold`. An enemy's goes by its mood (`enemyStance`: patrol lowered, search

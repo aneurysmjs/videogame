@@ -108,7 +108,9 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     part for each of the weapon's other groups it has (`WEAPON_GROUPS`, `TuningPanel group=…`):
     Magazine, Recoil, Rockets (a launcher), Salvo and Grenades (a grenade launcher), put back by the
     same resets. "Carried by" counts her launcher and grenade launcher as hers (`carriersOf`).
-    A weapon tuned is a `weapons/<id>.json` changed, in Export and Save to project.
+    A weapon tuned is a `weapons/<id>.json` changed, in Export and Save to project: each weapon
+    as the game plays it (`tunedWeapon`), its fire rate included (until phase 2 of the weapon
+    spec a tuned rate was played and kept in the draft, but never exported).
   - **The Character and Enemies sections show their model** (`ModelNote` → `ModelPreview`,
     when there is a `player/model.glb` / `enemy-type-<n>/model.glb`; the note under it says
     where the model is and where its animations go):
