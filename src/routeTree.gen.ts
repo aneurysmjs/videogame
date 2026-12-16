@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as SplatRouteImport } from './routes/$'
 import { Route as LeaderboardRouteImport } from './routes/leaderboard'
+import { Route as PlayRouteImport } from './routes/play'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as WorkbenchRouteImport } from './routes/workbench'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
@@ -31,6 +32,11 @@ const SplatRoute = SplatRouteImport.update({
 const LeaderboardRoute = LeaderboardRouteImport.update({
   id: '/leaderboard',
   path: '/leaderboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlayRoute = PlayRouteImport.update({
+  id: '/play',
+  path: '/play',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -63,6 +69,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/leaderboard': typeof LeaderboardRoute
+  '/play': typeof PlayRoute
   '/settings': typeof SettingsRouteWithChildren
   '/workbench': typeof WorkbenchRoute
   '/settings/account': typeof SettingsAccountRoute
@@ -73,6 +80,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/leaderboard': typeof LeaderboardRoute
+  '/play': typeof PlayRoute
   '/workbench': typeof WorkbenchRoute
   '/settings/account': typeof SettingsAccountRoute
   '/settings/preferences': typeof SettingsPreferencesRoute
@@ -83,6 +91,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/$': typeof SplatRoute
   '/leaderboard': typeof LeaderboardRoute
+  '/play': typeof PlayRoute
   '/settings': typeof SettingsRouteWithChildren
   '/workbench': typeof WorkbenchRoute
   '/settings/account': typeof SettingsAccountRoute
@@ -95,6 +104,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$'
     | '/leaderboard'
+    | '/play'
     | '/settings'
     | '/workbench'
     | '/settings/account'
@@ -105,6 +115,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$'
     | '/leaderboard'
+    | '/play'
     | '/workbench'
     | '/settings/account'
     | '/settings/preferences'
@@ -114,6 +125,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$'
     | '/leaderboard'
+    | '/play'
     | '/settings'
     | '/workbench'
     | '/settings/account'
@@ -125,6 +137,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SplatRoute: typeof SplatRoute
   LeaderboardRoute: typeof LeaderboardRoute
+  PlayRoute: typeof PlayRoute
   SettingsRoute: typeof SettingsRouteWithChildren
   WorkbenchRoute: typeof WorkbenchRoute
 }
@@ -150,6 +163,13 @@ declare module '@tanstack/react-router' {
       path: '/leaderboard'
       fullPath: '/leaderboard'
       preLoaderRoute: typeof LeaderboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/play': {
+      id: '/play'
+      path: '/play'
+      fullPath: '/play'
+      preLoaderRoute: typeof PlayRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -210,6 +230,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SplatRoute: SplatRoute,
   LeaderboardRoute: LeaderboardRoute,
+  PlayRoute: PlayRoute,
   SettingsRoute: SettingsRouteWithChildren,
   WorkbenchRoute: WorkbenchRoute,
 }
