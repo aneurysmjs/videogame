@@ -14,7 +14,10 @@ section listed below).
 - [docs/studio.md](docs/studio.md): the physics debug view, Editor, Saved tuning, the readout
 - [docs/workbench.md](docs/workbench.md): the workbench's tabs (Assets, Fit, Camera, Level, Arena,
   Cuts)
-- [docs/game-server.md](docs/game-server.md): the game server
+- [docs/game-server.md](docs/game-server.md): the game server, Deploying (the workflow, nginx's
+  `/play`), Runs against the droplet
+- [docs/online-matches.md](docs/online-matches.md): online matches at `/play`: the entry, the
+  lobby, the connection, the view, what the players see, the two versions
 - [docs/game/layout.md](docs/game/layout.md): every file of the game and the studio, and what it
   holds
 - [docs/game/step.md](docs/game/step.md): the clock, slow motion, the step, Pause menu,
@@ -42,7 +45,8 @@ A change to something one of them describes updates that file, as it updated thi
 but not 23. On an older Node the `.mts` scripts fail with `ERR_UNKNOWN_FILE_EXTENSION`.
 
 - `pnpm dev`: the dev server on port 3000. `pnpm dev:local`: the same, calling a videogame API run
-  on this machine (port 4001).
+  on this machine (port 4001). With the game server beside it, `/play` plays online: README.md's
+  "Playing online on this machine".
 - `pnpm build`: a client pass, a server pass and a prerender of the SPA shell, then
   `scripts/check-build.mts`. Config and CSS errors often show only in the server pass.
 - `pnpm typecheck`: **`vite build` does not type-check**, so this is the only thing that catches
@@ -60,7 +64,9 @@ but not 23. On an older Node the `.mts` scripts fail with `ERR_UNKNOWN_FILE_EXTE
   (`pnpm bench:cuts`) and the game server (`pnpm server:build`, `server:start`, `server:client`,
   `server:load`): see [docs/commands.md](docs/commands.md).
 - **Deploying is a push to `main`**: AWS Amplify builds it (`amplify.yml`). See
-  [docs/hosting.md](docs/hosting.md).
+  [docs/hosting.md](docs/hosting.md). The same push deploys the game server to the droplet when
+  what it runs changed (`.github/workflows/play.yml`): see
+  [docs/game-server.md](docs/game-server.md)'s "Deploying".
 
 ## Architecture
 
@@ -74,7 +80,8 @@ A React **single-page app** built on **TanStack Start** (Vite-based) in **SPA mo
 **videogame API** (another repo), from the browser, on another origin (see "The videogame
 API"). The **game server** (`server/`, see "The game server") is a second program built from this
 repo, for matches online: it runs in a container of its own and shares the game's rules, not the
-site's pages. So, for the site:
+site's pages. The page `/play` opens a WebSocket to it, at the address a ticket from the API names
+(see [docs/online-matches.md](docs/online-matches.md)). So, for the site:
 
 - **No `createServerFn`, no server routes (`src/routes/api.*.ts`), no cookies.** They would build,
   then fail on Amplify (nothing answers them: the site is static files). Keep data in the browser

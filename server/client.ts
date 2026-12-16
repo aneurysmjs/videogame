@@ -24,6 +24,12 @@ export interface ScriptedClientParams {
   /** The address the server is told it comes from, as nginx tells it (`X-Real-IP`). */
   address?: string;
   /**
+   * The header that carries `address`: `X-Real-IP` unless given, as the server's
+   * `CLIENT_IP_HEADER` names it. Through nginx, which writes `X-Real-IP` itself, the load test
+   * names one nginx passes on as it is (`X-Load-Address`), and the server is told to read that.
+   */
+  addressHeader?: string;
+  /**
    * Whether every message is read and kept (the tests'), or only the states' ticks counted
    * (the load test's, which reads thousands a second).
    */
@@ -70,11 +76,12 @@ export function connect({
   url,
   origin,
   address,
+  addressHeader = 'X-Real-IP',
   keep = true,
 }: ScriptedClientParams): ScriptedClient {
   const socket = new WebSocket(url, {
     origin,
-    headers: address ? { 'X-Real-IP': address } : {},
+    headers: address ? { [addressHeader]: address } : {},
     perMessageDeflate: false,
   });
   const messages: ServerMessage[] = [];

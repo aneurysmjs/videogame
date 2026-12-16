@@ -8,17 +8,22 @@ import {
   NavigationMenuLink,
   NavigationMenuList,
 } from '@/components/ui/navigation-menu';
+import { API_CONFIG } from '@/lib/apiConfig';
 import type { MessageKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { AccountMenu } from '@/modules/auth/components/AccountMenu';
 import { useAdminStatus } from '@/modules/auth/hooks/useAdminStatus';
 
 interface NavLink {
-  to: '/' | '/workbench';
+  to: '/' | '/play' | '/workbench';
   label: MessageKey;
 }
 
-const navLinks: readonly NavLink[] = [{ to: '/', label: 'app.nav.home' }];
+/** Online play needs the API, which gives the tickets: signed in or out, it is there with one. */
+const navLinks: readonly NavLink[] = [
+  { to: '/', label: 'app.nav.home' },
+  ...(API_CONFIG.ok ? [{ to: '/play' as const, label: 'app.nav.play_online' as const }] : []),
+];
 /** Only for the admin: anyone else is told there it is not for them. */
 const adminLinks: readonly NavLink[] = [{ to: '/workbench', label: 'app.nav.workbench' }];
 

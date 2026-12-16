@@ -17,12 +17,25 @@
 //
 // Everything it makes is named videogame-play-load-<id> (two containers and a sampler, a network,
 // an image tag) and removed at the end, Ctrl-C and SIGTERM included. It pulls node:26-slim, node:26-alpine and
-// alpine if Docker lacks them, and leaves those. --out <dir> keeps the raw lines (server, clients,
-// samples) there.
+// alpine if Docker lacks them, and leaves those. --out <dir> keeps the raw lines there (steps,
+// clients and samples as they come, the server's when the run ends, however it ends).
+//
+// Against the droplet, through nginx (.github/workflows/play-runs.yml runs it):
+//
+//   node scripts/play-load.mts --droplet droplet --url wss://videogame-api.jero.dev/play \
+//     --origin https://videogame.jero.dev --address-header X-Load-Address --steps 75,100 --hold 300
+//
+// There the server is the one running (videogame-play-play-1), restarted by the workflow first:
+// Node's pages dropped, its room limit raised and CLIENT_IP_HEADER naming --address-header. The
+// clients run on this machine, with this environment's PLAY_TICKET_SECRET and PLAY_SERVER_ID. The
+// same sampler reads the container's cgroup over SSH (`--droplet` is an SSH host), with no Node,
+// and the server's health comes through an SSH tunnel. Nothing is made there, so nothing is removed.
+// A step past 150 rooms is refused: 300 sockets are 600 of the 768 connections nginx's one worker
+// has, and the API's requests need the rest.
 
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -51,6 +64,24 @@ const MAX_ROOMS = '100000';
 /** Where Docker Desktop's VM keeps a container's cgroup (cgroup v2, the cgroupfs driver). */
 const CGROUP_ROOT = '/sys/fs/cgroup/docker';
 
+/** On the droplet: the game server's container. */
+const DROPLET_CONTAINER = 'videogame-play-play-1';
+
+/**
+ * Where a host keeps a container's cgroup (v2): the droplet's Docker under systemd, then Docker's
+ * own layout (cgroupfs), as Docker Desktop's VM has it.
+ */
+const cgroupsOf = (id: string): string[] => [
+  `/sys/fs/cgroup/system.slice/docker-${id}.scope`,
+  `/sys/fs/cgroup/docker/${id}`,
+];
+
+/** Through the droplet's nginx, no more: 2 connections a socket, 768 for its one worker. */
+const DROPLET_MOST_ROOMS = 150;
+
+/** Where the SSH tunnel brings the droplet's health route, on this machine. */
+const TUNNEL_PORT = 14002;
+
 /** The clients' image: Node, from files the server's image does not share. */
 const CLIENT_IMAGE = 'node:26-alpine';
 
@@ -64,6 +95,10 @@ const SAMPLER_IMAGE = 'alpine:latest';
  * cause: pages read again and major faults (Node's program read from disk), how often the cap was
  * hit, the cgroup's pressure (time its tasks waited for a core, for memory, for the disk, µs), and
  * the server's core's interrupt time in the VM (/proc/stat, in hundredths of a second).
+ *
+ * It stops at the first line it cannot write, or cannot read: over SSH, killing the client leaves
+ * a shell with no terminal running on the droplet until a write fails, and a loop that went on
+ * would read the cgroup there once a second for good.
  */
 const SAMPLER = String.raw`
 some() { awk '$1 == "some" { sub("total=", "", $5); print $5 }' "$1" 2>/dev/null || echo null; }
@@ -86,7 +121,7 @@ while :; do
       printf "{\"current\":%s,\"anon\":%s,\"file\":%s,\"mapped\":%s,\"sock\":%s,", current, anon, file, mapped, sock
       printf "\"refault\":%s,\"majfault\":%s,\"hitMax\":%s,\"oomKill\":%s,\"cpu\":%s,", refault, majfault, hitmax, oom, cpu
       printf "\"cpuWait\":%s,\"memWait\":%s,\"ioWait\":%s,\"irq\":%s}\n", cpuwait, memwait, iowait, irq
-    }' "$1/memory.stat"
+    }' "$1/memory.stat" || exit 0
   sleep 1
 done
 `;
@@ -184,18 +219,42 @@ function docker(args: string[], env?: NodeJS.ProcessEnv): string {
   }).trim();
 }
 
-/** Runs docker with its output read a line at a time, its errors passed through. */
+/** A command to follow: docker unless named, and what to write to its input, if anything. */
+interface Followed {
+  command?: string;
+  args: string[];
+  env: NodeJS.ProcessEnv;
+  input?: string;
+}
+
+/** Runs a command with its output read a line at a time, its errors passed through. */
 function follow(
-  args: string[],
-  env: NodeJS.ProcessEnv,
+  { command = 'docker', args, env, input }: Followed,
   onLine: (line: string) => void,
 ): ChildProcess {
-  const child = spawn('docker', args, { env, stdio: ['ignore', 'pipe', 'inherit'] });
+  const child = spawn(command, args, {
+    env,
+    stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'inherit'],
+  });
+  if (input !== undefined && child.stdin) {
+    child.stdin.end(input);
+  }
   if (child.stdout) {
     createInterface({ input: child.stdout }).on('line', onLine);
   }
 
   return child;
+}
+
+/** A word for the remote shell ssh hands its command to: quoted, so it arrives as it is. */
+const quoted = (word: string): string => `'${word.replaceAll("'", `'\\''`)}'`;
+
+/** A command on an SSH host, its output. */
+function onHost(host: string, words: string[]): string {
+  return execFileSync('ssh', [host, words.map(quoted).join(' ')], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
 }
 
 const mb = (bytes: number): number => Math.round((bytes / 2 ** 20) * 10) / 10;
@@ -256,6 +315,7 @@ function steppedOver(samples: Sample[]): Stepped | null {
 
 function line(fields: Record<string, unknown>): void {
   process.stdout.write(`${JSON.stringify(fields)}\n`);
+  keep('steps.jsonl', fields);
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
@@ -280,15 +340,23 @@ const { values } = parseArgs({
     steps: { type: 'string', default: '25,50,75,100,125,150,200,250,300,350' },
     hold: { type: 'string', default: '60' },
     settle: { type: 'string', default: '5' },
+    every: { type: 'string' },
     'server-cpu': { type: 'string', default: '1' },
     'client-cpus': { type: 'string', default: '2-9' },
     workers: { type: 'string', default: '6' },
     all: { type: 'boolean', default: false },
     out: { type: 'string' },
+    droplet: { type: 'string' },
+    url: { type: 'string' },
+    origin: { type: 'string' },
+    'address-header': { type: 'string' },
   },
 });
 
-for (const file of ['server.mjs', 'client.mjs']) {
+/** The droplet's SSH host, or `null` for a container here. */
+const droplet = values.droplet ?? null;
+
+for (const file of droplet ? ['client.mjs'] : ['server.mjs', 'client.mjs']) {
   if (!existsSync(resolve(BUNDLES, file))) {
     fail(`No dist/play/${file}: run pnpm server:build first.`);
   }
@@ -297,9 +365,33 @@ const steps = values.steps.split(',').map(Number);
 if (steps.some((rooms) => !Number.isInteger(rooms) || rooms < 1)) {
   fail('Usage: pnpm server:load [--steps 50,100,150] [--hold 60] [--all] [--out <dir>]');
 }
+if (droplet) {
+  if (!values.url) {
+    fail('Against the droplet, --url names its socket: wss://videogame-api.jero.dev/play');
+  }
+  if (steps.some((rooms) => rooms > DROPLET_MOST_ROOMS)) {
+    fail(`Against the droplet, at most ${DROPLET_MOST_ROOMS} rooms: nginx carries no more.`);
+  }
+  if (!process.env.PLAY_TICKET_SECRET?.trim() || !process.env.PLAY_SERVER_ID?.trim()) {
+    fail("Against the droplet, set PLAY_TICKET_SECRET and PLAY_SERVER_ID: the server's own.");
+  }
+}
 const out = values.out ? resolve(values.out) : null;
 if (out) {
   mkdirSync(out, { recursive: true });
+  for (const file of ['steps.jsonl', 'clients.jsonl', 'samples.jsonl']) {
+    writeFileSync(resolve(out, file), '');
+  }
+}
+
+/**
+ * Under --out, a line added to one of the run's files as it comes, so a run stopped early (a long
+ * one cancelled at its fourth hour) keeps what it read until then.
+ */
+function keep(file: string, fields: object): void {
+  if (out) {
+    appendFileSync(resolve(out, file), `${JSON.stringify(fields)}\n`);
+  }
 }
 
 const id = randomBytes(3).toString('hex');
@@ -311,18 +403,44 @@ const names: Names = {
   network: base,
   image: `videogame-play:load-${id}`,
 };
-// The secret reaches the containers through Docker's environment (`-e NAME` with no value), so it
-// is on no command line.
-const env = { ...process.env, PLAY_TICKET_SECRET: randomBytes(32).toString('base64url') };
+// Here, the secret is made fresh each run and reaches the containers through Docker's environment
+// (`-e NAME` with no value), so it is on no command line. Against the droplet it is the server's,
+// from this environment, and reaches the clients the same way.
+const env = droplet
+  ? process.env
+  : { ...process.env, PLAY_TICKET_SECRET: randomBytes(32).toString('base64url') };
 const children: ChildProcess[] = [];
 const samples: Sample[] = [];
 const clientLines: ClientLine[] = [];
+const startedAt = new Date().toISOString();
+
+/**
+ * Under --out, the server's lines since this run began, once, however it ends: before the clients
+ * stop, and before the server's container is removed here, or replaced on the droplet. No ticket,
+ * token, secret or address is in any.
+ */
+let serverLogKept = false;
+function keepServerLog(): void {
+  if (!out || serverLogKept) {
+    return;
+  }
+  serverLogKept = true;
+  try {
+    const log = serverDocker(['logs', '--since', startedAt, container]);
+    writeFileSync(resolve(out, 'server.jsonl'), `${log}\n`);
+  } catch {
+    process.stderr.write("The server's log could not be read.\n");
+  }
+}
 
 const stopAll = (): void => {
+  keepServerLog();
   for (const child of children) {
     child.kill();
   }
-  tearDown(names);
+  if (!droplet) {
+    tearDown(names);
+  }
 };
 for (const [signal, code] of [
   ['SIGINT', 130],
@@ -334,76 +452,135 @@ for (const [signal, code] of [
   });
 }
 
+/** docker on the server's machine: here, or on the droplet over SSH. */
+const serverDocker = (args: string[]): string =>
+  droplet ? onHost(droplet, ['docker', ...args]) : docker(args);
+
+/** The server's container. */
+const container = droplet ? DROPLET_CONTAINER : names.server;
+
+/** The server's core, as /proc/stat names it, for its interrupts. */
+const serverCore = droplet ? '0' : values['server-cpu'];
+
+/** Asks for health until it answers. */
+async function waitForHealth(url: string): Promise<void> {
+  for (let tries = 0; tries < 50; tries++) {
+    try {
+      if ((await fetch(url)).ok) {
+        return;
+      }
+    } catch {
+      // Not yet.
+    }
+    await sleep(200);
+  }
+  throw new Error(`no health at ${url}`);
+}
+
 try {
-  process.stderr.write(`Building ${names.image} from dist/play.\n`);
-  docker(['build', '-q', '-f', DOCKERFILE, '-t', names.image, BUNDLES]);
-  docker(['network', 'create', names.network]);
-  docker(['run', '--rm', '--entrypoint', 'sh', names.image, '-c', DROP_NODE]);
-  docker(
-    [
-      'run',
-      '-d',
-      '--name',
-      names.server,
-      '--network',
-      names.network,
-      '--network-alias',
-      ALIAS,
-      '--cpuset-cpus',
-      values['server-cpu'],
-      '--memory',
-      MEMORY,
-      '--memory-swap',
-      MEMORY,
-      '-e',
-      'PLAY_TICKET_SECRET',
-      '-e',
-      `PLAY_SERVER_ID=${SERVER_ID}`,
-      '-e',
-      `PLAY_SERVER_CHARACTER=${CHARACTER}`,
-      '-e',
-      `PLAY_MAX_ROOMS=${MAX_ROOMS}`,
-      '-e',
-      'CLIENT_IP_HEADER=X-Real-IP',
-      names.image,
-    ],
-    env,
-  );
-  const serverId = docker(['inspect', '-f', '{{.Id}}', names.server]);
-  children.push(
-    follow(
+  if (!droplet) {
+    process.stderr.write(`Building ${names.image} from dist/play.\n`);
+    docker(['build', '-q', '-f', DOCKERFILE, '-t', names.image, BUNDLES]);
+    docker(['network', 'create', names.network]);
+    docker(['run', '--rm', '--entrypoint', 'sh', names.image, '-c', DROP_NODE]);
+    docker(
       [
         'run',
-        '--rm',
+        '-d',
         '--name',
-        names.sampler,
-        '--cgroupns',
-        'host',
-        '-v',
-        '/sys/fs/cgroup:/sys/fs/cgroup:ro',
+        names.server,
+        '--network',
+        names.network,
+        '--network-alias',
+        ALIAS,
         '--cpuset-cpus',
-        values['client-cpus'],
-        SAMPLER_IMAGE,
-        'sh',
-        '-c',
-        SAMPLER,
-        'sampler',
-        `${CGROUP_ROOT}/${serverId}`,
         values['server-cpu'],
+        '--memory',
+        MEMORY,
+        '--memory-swap',
+        MEMORY,
+        '-e',
+        'PLAY_TICKET_SECRET',
+        '-e',
+        `PLAY_SERVER_ID=${SERVER_ID}`,
+        '-e',
+        `PLAY_SERVER_CHARACTER=${CHARACTER}`,
+        '-e',
+        `PLAY_MAX_ROOMS=${MAX_ROOMS}`,
+        '-e',
+        'CLIENT_IP_HEADER=X-Real-IP',
+        names.image,
       ],
       env,
-      (text) => samples.push({ ...(JSON.parse(text) as Omit<Sample, 't'>), t: Date.now() }),
-    ),
+    );
+  }
+  const serverId = serverDocker(['inspect', '-f', '{{.Id}}', container]);
+  const cgroup = droplet
+    ? onHost(droplet, [
+        'sh',
+        '-c',
+        'for dir in "$@"; do if [ -f "$dir/memory.current" ]; then echo "$dir"; break; fi; done',
+        'cgroup',
+        ...cgroupsOf(serverId),
+      ])
+    : `${CGROUP_ROOT}/${serverId}`;
+  if (!cgroup) {
+    throw new Error(`No cgroup for ${container} at ${cgroupsOf(serverId).join(' or ')}`);
+  }
+  const sampler: Followed = droplet
+    ? {
+        command: 'ssh',
+        args: [droplet, `sh -s ${cgroup} ${serverCore}`],
+        env,
+        input: SAMPLER,
+      }
+    : {
+        args: [
+          'run',
+          '--rm',
+          '--name',
+          names.sampler,
+          '--cgroupns',
+          'host',
+          '-v',
+          '/sys/fs/cgroup:/sys/fs/cgroup:ro',
+          '--cpuset-cpus',
+          values['client-cpus'],
+          SAMPLER_IMAGE,
+          'sh',
+          '-c',
+          SAMPLER,
+          'sampler',
+          cgroup,
+          serverCore,
+        ],
+        env,
+      };
+  children.push(
+    follow(sampler, (text) => {
+      const sample: Sample = { ...(JSON.parse(text) as Omit<Sample, 't'>), t: Date.now() };
+      samples.push(sample);
+      keep('samples.jsonl', sample);
+    }),
   );
+  // The droplet's health route, on its loopback, brought here.
+  if (droplet) {
+    children.push(
+      spawn('ssh', ['-N', '-L', `127.0.0.1:${TUNNEL_PORT}:127.0.0.1:${PORT}`, droplet], {
+        stdio: 'ignore',
+      }),
+    );
+    await waitForHealth(`http://127.0.0.1:${TUNNEL_PORT}/health`);
+  }
   // Idle, with Node's program read: the plan's 88 MB.
   await sleep(10_000);
   if (samples.length === 0) {
-    throw new Error(`No sample of the server's cgroup: is it at ${CGROUP_ROOT}/<id>?`);
+    throw new Error(`No sample of the server's cgroup: is it at ${cgroup}?`);
   }
   const idle = samples[samples.length - 1];
   // What the server's process holds of mapped files, by its own count: the cgroup's mapped pages
   // should match it, or some of Node's program is charged elsewhere.
-  const status = docker(['exec', names.server, 'cat', '/proc/1/status']);
+  const status = serverDocker(['exec', container, 'cat', '/proc/1/status']);
   const statusKb = (field: string): number =>
     Number(new RegExp(`^${field}:\\s+(\\d+) kB$`, 'm').exec(status)?.[1] ?? Number.NaN);
   line({
@@ -416,55 +593,77 @@ try {
       rssFileMb: mb(statusKb('RssFile') * 1024),
       rssAnonMb: mb(statusKb('RssAnon') * 1024),
     },
-    cores: { server: values['server-cpu'], clients: values['client-cpus'] },
-    arch: docker(['info', '-f', '{{.Architecture}}']),
+    cores: droplet
+      ? { server: 'the droplet', clients: 'this machine' }
+      : { server: values['server-cpu'], clients: values['client-cpus'] },
+    arch: droplet ? onHost(droplet, ['uname', '-m']) : docker(['info', '-f', '{{.Architecture}}']),
   });
 
-  const clients = follow(
-    [
-      'run',
-      '--rm',
-      '--name',
-      names.clients,
-      '--network',
-      names.network,
-      '--cpuset-cpus',
-      values['client-cpus'],
-      '-v',
-      `${resolve(BUNDLES, 'client.mjs')}:/app/client.mjs:ro`,
-      '-e',
-      'PLAY_TICKET_SECRET',
-      '-e',
-      `PLAY_SERVER_ID=${SERVER_ID}`,
-      CLIENT_IMAGE,
-      'node',
-      '/app/client.mjs',
-      'load',
-      '--url',
-      `ws://${ALIAS}:${PORT}/play`,
-      '--health',
-      `http://${ALIAS}:${PORT}/health`,
-      '--steps',
-      steps.join(','),
-      '--hold',
-      values.hold,
-      '--settle',
-      values.settle,
-      '--workers',
-      values.workers,
-      '--all',
-    ],
-    env,
-    (text) => {
-      const parsed: ClientLine = { ...(JSON.parse(text) as ClientLine), at: Date.now() };
-      clientLines.push(parsed);
-      if (parsed.event === 'filling') {
-        process.stderr.write(`Filling ${parsed.rooms} rooms.\n`);
-      } else if (parsed.event === 'failed') {
-        process.stderr.write(`The clients failed: ${String(parsed.error)}\n`);
+  const loadArgs = [
+    'load',
+    '--steps',
+    steps.join(','),
+    '--hold',
+    values.hold,
+    '--settle',
+    values.settle,
+    '--workers',
+    values.workers,
+    '--all',
+    ...(values.every ? ['--every', values.every] : []),
+    ...(values.origin ? ['--origin', values.origin] : []),
+    ...(values['address-header'] ? ['--address-header', values['address-header']] : []),
+  ];
+  const clientsRun: Followed = droplet
+    ? {
+        command: process.execPath,
+        args: [
+          resolve(BUNDLES, 'client.mjs'),
+          ...loadArgs,
+          '--url',
+          values.url ?? '',
+          '--health',
+          `http://127.0.0.1:${TUNNEL_PORT}/health`,
+        ],
+        env,
       }
-    },
-  );
+    : {
+        args: [
+          'run',
+          '--rm',
+          '--name',
+          names.clients,
+          '--network',
+          names.network,
+          '--cpuset-cpus',
+          values['client-cpus'],
+          '-v',
+          `${resolve(BUNDLES, 'client.mjs')}:/app/client.mjs:ro`,
+          '-e',
+          'PLAY_TICKET_SECRET',
+          '-e',
+          `PLAY_SERVER_ID=${SERVER_ID}`,
+          CLIENT_IMAGE,
+          'node',
+          '/app/client.mjs',
+          ...loadArgs,
+          '--url',
+          `ws://${ALIAS}:${PORT}/play`,
+          '--health',
+          `http://${ALIAS}:${PORT}/health`,
+        ],
+        env,
+      };
+  const clients = follow(clientsRun, (text) => {
+    const parsed: ClientLine = { ...(JSON.parse(text) as ClientLine), at: Date.now() };
+    clientLines.push(parsed);
+    keep('clients.jsonl', parsed);
+    if (parsed.event === 'filling') {
+      process.stderr.write(`Filling ${parsed.rooms} rooms.\n`);
+    } else if (parsed.event === 'failed') {
+      process.stderr.write(`The clients failed: ${String(parsed.error)}\n`);
+    }
+  });
   children.push(clients);
   let clientsDone = false;
   clients.on('close', () => {
@@ -506,19 +705,8 @@ try {
     }
     stopped ||= lastRead;
   }
-  const oomKilled = docker(['inspect', '-f', '{{.State.OOMKilled}}', names.server]) === 'true';
-  const serverLog = docker(['logs', names.server]);
-  if (out) {
-    writeFileSync(resolve(out, 'server.jsonl'), `${serverLog}\n`);
-    writeFileSync(
-      resolve(out, 'clients.jsonl'),
-      clientLines.map((each) => JSON.stringify(each)).join('\n'),
-    );
-    writeFileSync(
-      resolve(out, 'samples.jsonl'),
-      samples.map((each) => JSON.stringify(each)).join('\n'),
-    );
-  }
+  const oomKilled = serverDocker(['inspect', '-f', '{{.State.OOMKilled}}', container]) === 'true';
+  keepServerLog();
   line({
     event: 'ceiling',
     rooms: ceiling?.rooms ?? 0,

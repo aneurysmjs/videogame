@@ -1,0 +1,288 @@
+import { act, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { OnlineMatch } from '@/modules/game/components/OnlineMatch';
+import type { CreateOnlineGameParams } from '@/modules/game/engine/createOnlineGame';
+import type {
+  NetStats,
+  PlayConnectionEvents,
+  PlayConnectionParams,
+} from '@/modules/game/infra/playConnection';
+import type { PlayDestination } from '@/modules/game/infra/playTickets';
+import type { RosterSeat, StateMessage, WelcomeMessage } from '@/modules/game/lib/online/protocol';
+import type { StepControls } from '@/modules/game/lib/onlineClient/inputs';
+
+const NO_STATS: NetStats = {
+  roundTrip: 42,
+  states: { count: 60, bytes: 38_000 },
+  received: { count: 61, bytes: 38_200 },
+  sinceState: 16,
+  unread: 0,
+};
+
+/** The connection stands in: the test says what the server does. */
+const net = vi.hoisted(() => ({
+  params: null as PlayConnectionParams | null,
+  send: vi.fn<(controls: StepControls) => void>(),
+  leave: vi.fn<() => void>(),
+  dispose: vi.fn<() => void>(),
+  stats: null as NetStats | null,
+}));
+vi.mock('@/modules/game/infra/playConnection', () => ({
+  createPlayConnection: (params: PlayConnectionParams) => {
+    net.params = params;
+    return {
+      send: net.send,
+      leave: net.leave,
+      dispose: net.dispose,
+      stats: () => net.stats,
+    };
+  },
+}));
+
+/** The game stands in too (jsdom has no WebGL). */
+const game = vi.hoisted(() => ({
+  params: null as CreateOnlineGameParams | null,
+  welcome: vi.fn<(message: WelcomeMessage) => void>(),
+  state: vi.fn<(message: StateMessage) => void>(),
+  setLabels: vi.fn<(labels: readonly (string | null)[]) => void>(),
+  setActive: vi.fn<(active: boolean) => void>(),
+  play: vi.fn<() => void>(),
+  dispose: vi.fn<() => void>(),
+}));
+vi.mock('@/modules/game/engine/createOnlineGame', () => ({
+  createOnlineGame: (_container: HTMLElement, params: CreateOnlineGameParams) => {
+    game.params = params;
+    return {
+      welcome: game.welcome,
+      state: game.state,
+      setLabels: game.setLabels,
+      setActive: game.setActive,
+      play: game.play,
+      bufferDepth: () => 3,
+      dispose: game.dispose,
+    };
+  },
+}));
+
+const ANA: RosterSeat = { name: 'ana', connected: true };
+const BEN: RosterSeat = { name: 'ben', connected: true };
+
+const WELCOME: WelcomeMessage = {
+  t: 'welcome',
+  v: 1,
+  room: 'L2345A',
+  level: 'yard',
+  seats: [ANA, null],
+  you: 0,
+  tick: 100,
+  tickRate: 60,
+  sendRate: 60,
+  returning: false,
+  resume: 'token',
+};
+
+beforeEach(() => {
+  net.params = null;
+  net.stats = NO_STATS;
+  game.params = null;
+  for (const mock of [net.send, net.leave, net.dispose, ...Object.values(game)]) {
+    if (typeof mock === 'function' && 'mockClear' in mock) {
+      mock.mockClear();
+    }
+  }
+});
+
+function events(): PlayConnectionEvents {
+  return net.params?.events ?? {};
+}
+
+interface MatchOptions {
+  destination?: PlayDestination;
+  detailed?: boolean;
+}
+
+function match({
+  destination = { room: null, level: 'yard' },
+  detailed = false,
+}: MatchOptions = {}) {
+  const props = {
+    onRoom: vi.fn<(code: string) => void>(),
+    onStart: vi.fn<(destination: PlayDestination) => void>(),
+    onLobby: vi.fn<() => void>(),
+  };
+  const view = render(
+    <OnlineMatch uid="u1" destination={destination} detailed={detailed} {...props} />,
+  );
+  return { ...props, view };
+}
+
+/** The server seats the player: the connection says so, and the game is made. */
+async function seat(welcome: WelcomeMessage = WELCOME) {
+  act(() => {
+    events().onStatus?.({ kind: 'playing' });
+    events().onWelcome?.(welcome);
+  });
+  await screen.findByText('Click to look around');
+}
+
+describe('OnlineMatch', () => {
+  it('connects for the player, to the room asked for', () => {
+    match({ destination: { room: 'L2345A' } });
+    expect(net.params).toMatchObject({ uid: 'u1', destination: { room: 'L2345A' } });
+    expect(screen.getByText('Connecting…')).toBeInTheDocument();
+  });
+
+  it('once seated, shows the room and its seats, and draws the welcome’s level', async () => {
+    const { onRoom } = match();
+    await seat();
+
+    expect(onRoom).toHaveBeenCalledWith('L2345A');
+    expect(screen.getByRole('heading', { name: 'Room L2345A' })).toBeInTheDocument();
+    const seats = within(screen.getByRole('list', { name: 'Players' }));
+    expect(seats.getByText('ana (you)')).toBeInTheDocument();
+    expect(seats.getByText('Free seat')).toBeInTheDocument();
+    expect(
+      screen.getByText('Waiting for someone to join: send them the link.'),
+    ).toBeInTheDocument();
+    expect(game.params?.level).toBe('yard');
+    expect(game.welcome).toHaveBeenCalledWith(WELCOME);
+  });
+
+  it('hands the states to the game, and the game’s inputs to the connection', async () => {
+    match();
+    await seat();
+    const state: StateMessage = { t: 'state', tick: 101, seats: [null, null] };
+    events().onState?.(state);
+    const controls: StepControls = {
+      intent: { forward: 1, strafe: 0, turn: 0, jump: false },
+      yaw: 0,
+      pointing: null,
+    };
+    game.params?.events?.onInput?.(controls);
+
+    expect(game.state).toHaveBeenCalledWith(state);
+    expect(net.send).toHaveBeenCalledWith(controls);
+  });
+
+  it('a new welcome starts the game’s buffer again, with no new game', async () => {
+    match();
+    await seat();
+    act(() => events().onWelcome?.({ ...WELCOME, returning: true }));
+
+    expect(game.welcome).toHaveBeenCalledTimes(2);
+  });
+
+  it('says who joined, who is reconnecting and who left, and tags the other player', async () => {
+    match();
+    await seat();
+    act(() => events().onRoster?.([ANA, BEN]));
+    expect(screen.getByText('ben joined')).toBeInTheDocument();
+    expect(game.setLabels).toHaveBeenLastCalledWith([null, 'ben']);
+
+    act(() => events().onRoster?.([ANA, { ...BEN, connected: false }]));
+    expect(screen.getByText('ben is reconnecting')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('list', { name: 'Players' })).getByText('reconnecting'),
+    ).toBeInTheDocument();
+
+    act(() => events().onRoster?.([ANA, null]));
+    expect(screen.getByText('ben left')).toBeInTheDocument();
+  });
+
+  it('calls a player without a handle by their seat', async () => {
+    match();
+    await seat();
+    act(() => events().onRoster?.([ANA, { name: null, connected: true }]));
+    expect(game.setLabels).toHaveBeenLastCalledWith([null, 'Player 2']);
+  });
+
+  it('shows the reconnecting line while the connection returns to the seat', async () => {
+    match();
+    await seat();
+    act(() => events().onStatus?.({ kind: 'reconnecting' }));
+    expect(screen.getByText('Reconnecting…')).toBeInTheDocument();
+  });
+
+  it('opens the menu as the mouse is let go: the match goes on, and Leave leaves', async () => {
+    match();
+    await seat();
+    act(() => game.params?.events?.onPointerLock?.(true));
+    act(() => game.params?.events?.onPointerLock?.(false));
+
+    expect(screen.getByRole('dialog', { name: 'Menu' })).toBeInTheDocument();
+    expect(game.setActive).toHaveBeenLastCalledWith(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Leave the room' }));
+    expect(net.leave).toHaveBeenCalledOnce();
+  });
+
+  it('goes back to the lobby once the player has left', async () => {
+    const { onLobby } = match();
+    await seat();
+    act(() => events().onStatus?.({ kind: 'ended', ending: 'left' }));
+    expect(onLobby).toHaveBeenCalledOnce();
+  });
+
+  it('offers to rejoin a room whose connection was lost, or to go back', async () => {
+    const { onStart, onLobby } = match();
+    await seat();
+    act(() => events().onStatus?.({ kind: 'ended', ending: 'lost' }));
+
+    const card = within(screen.getByRole('alertdialog', { name: 'Lost the connection.' }));
+    await userEvent.click(card.getByRole('button', { name: 'Rejoin' }));
+    expect(onStart).toHaveBeenCalledWith({ room: 'L2345A' });
+    await userEvent.click(card.getByRole('button', { name: 'Back to the lobby' }));
+    expect(onLobby).toHaveBeenCalledOnce();
+  });
+
+  it('offers a new room when no room has the code', async () => {
+    const { onStart } = match({ destination: { room: 'ZZZZZZ' } });
+    act(() => events().onStatus?.({ kind: 'ended', ending: 'room_not_found' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Create a room' }));
+    expect(onStart).toHaveBeenCalledWith({ room: null, level: 'yard' });
+  });
+
+  it('offers nothing but the lobby to a game opened somewhere else', async () => {
+    match();
+    await seat();
+    act(() => events().onStatus?.({ kind: 'ended', ending: 'replaced' }));
+
+    const card = within(screen.getByRole('alertdialog'));
+    expect(card.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Back to the lobby',
+    ]);
+  });
+
+  it('says why the API gave no ticket', () => {
+    match();
+    act(() => events().onStatus?.({ kind: 'ended', ending: 'switched_off' }));
+    expect(screen.getByText('Online play isn’t switched on yet.')).toBeInTheDocument();
+  });
+
+  it('shows every player the round trip, and the admin what comes in', async () => {
+    match({ detailed: true });
+    await seat();
+    const readout = within(screen.getByLabelText('Connection'));
+    expect(readout.getByText('42 ms')).toBeInTheDocument();
+    expect(readout.getByText('50 ms')).toBeInTheDocument();
+    expect(readout.getByText('60/s')).toBeInTheDocument();
+    expect(readout.getByText('38.2 KB/s')).toBeInTheDocument();
+  });
+
+  it('shows a player only the round trip', async () => {
+    match();
+    await seat();
+    expect(screen.getByText('42 ms')).toBeInTheDocument();
+    expect(screen.queryByText('60/s')).not.toBeInTheDocument();
+  });
+
+  it('leaves, and lets go of the game, when it goes', async () => {
+    const { view } = match();
+    await seat();
+    view.unmount();
+
+    expect(net.dispose).toHaveBeenCalledOnce();
+    expect(game.dispose).toHaveBeenCalledOnce();
+  });
+});

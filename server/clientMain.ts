@@ -23,11 +23,19 @@ import type { Health } from './server';
  *     random, a line a second saying where each stands. For trying the server alone.
  *
  *   node dist/play/client.mjs load --url <ws> --health <http> --steps 25,50 --hold 60 --workers 4
- *     The load test's clients (scripts/play-load.mts runs them in a container of their own): rooms
- *     of two filled step by step, each pair from an address of its own, every player walking at
- *     random; after each step has settled, the server's counts over the hold, a JSON line a step.
+ *       [--origin <page>] [--address-header X-Load-Address]
+ *     The load test's clients (scripts/play-load.mts runs them in a container of their own, or on
+ *     a runner against the droplet): rooms of two filled step by step, each pair from an address
+ *     of its own, in `--address-header` (X-Real-IP unless given), every player walking at random;
+ *     after each step has settled, the server's counts over the hold, a JSON line a step.
  *
- * Both read PLAY_TICKET_SECRET and PLAY_SERVER_ID, as the server does.
+ *   node dist/play/client.mjs slow --url <ws> [--origin <page>] [--after 10] [--seconds 600]
+ *     A player who stops reading: two players walk, and after `--after` seconds Ana stops reading
+ *     her socket and goes on sending her inputs. A line a second, as Ben sees her, until her seat
+ *     is gone or `--seconds` pass. It shows what closes a client that cannot keep up, through
+ *     whatever stands between (nginx, on the droplet): the server's `too_slow`, or a timeout.
+ *
+ * All three read PLAY_TICKET_SECRET and PLAY_SERVER_ID, as the server does.
  */
 
 /** The versions this build was made with: the server's own, from the same build. */
@@ -38,9 +46,19 @@ interface Settings {
   secret: string;
   server: string;
   versions: Versions;
+  /** The page every socket says it comes from, or none. */
+  origin?: string;
+  /** The header each pair's address goes in: `X-Real-IP` unless given. */
+  addressHeader?: string;
 }
 
-function settingsFrom(url: string): Settings {
+interface SettingsFromParams {
+  url: string;
+  origin?: string;
+  addressHeader?: string;
+}
+
+function settingsFrom({ url, origin, addressHeader }: SettingsFromParams): Settings {
   const secret = process.env.PLAY_TICKET_SECRET?.trim() ?? '';
   const server = process.env.PLAY_SERVER_ID?.trim() ?? '';
   if (!secret || !server) {
@@ -48,7 +66,7 @@ function settingsFrom(url: string): Settings {
     process.exit(1);
   }
 
-  return { url, secret, server, versions: __PLAY_VERSIONS__ };
+  return { url, secret, server, versions: __PLAY_VERSIONS__, origin, addressHeader };
 }
 
 const isWelcome = (message: ServerMessage): message is WelcomeMessage => message.t === 'welcome';
@@ -59,7 +77,6 @@ interface PairParams {
   /** The pair's number: its accounts, its address and its walks come from it. */
   pair: number;
   level?: string;
-  origin?: string;
   keep: boolean;
 }
 
@@ -70,17 +87,11 @@ export interface Pair {
 }
 
 /** Ana makes a room, and Ben joins it by its code, both from the pair's own address. */
-async function openPair({
-  settings,
-  pair,
-  level = 'yard',
-  origin,
-  keep,
-}: PairParams): Promise<Pair> {
+async function openPair({ settings, pair, level = 'yard', keep }: PairParams): Promise<Pair> {
   const address = `10.${(pair >> 16) & 255}.${(pair >> 8) & 255}.${pair & 255}`;
-  const { url, secret, server, versions } = settings;
+  const { url, secret, server, versions, origin, addressHeader } = settings;
   const seat = async (account: string, room: string | null): Promise<[ScriptedClient, string]> => {
-    const client = connect({ url, origin, address, keep });
+    const client = connect({ url, origin, address, addressHeader, keep });
     await client.opened;
     const ticket = ticketFor({ secret, server, account, handle: account, room });
     client.send(helloWith({ versions, ticket, room, level }));
@@ -111,12 +122,11 @@ async function tryIt(): Promise<void> {
       level: { type: 'string', default: 'yard' },
     },
   });
-  const settings = settingsFrom(values.url);
+  const settings = settingsFrom({ url: values.url, origin: values.origin });
   const { ana, ben, room } = await openPair({
     settings,
     pair: 1,
     level: values.level,
-    origin: values.origin,
     keep: true,
   });
   process.stdout.write(`Room ${room} on ${values.level}: pair1-ana made it, pair1-ben joined.\n`);
@@ -337,9 +347,15 @@ async function load(): Promise<void> {
       workers: { type: 'string', default: '4' },
       batch: { type: 'string', default: '10' },
       all: { type: 'boolean', default: false },
+      origin: { type: 'string' },
+      'address-header': { type: 'string' },
     },
   });
-  const settings = settingsFrom(values.url);
+  const settings = settingsFrom({
+    url: values.url,
+    origin: values.origin,
+    addressHeader: values['address-header'],
+  });
   const steps = values.steps.split(',').map(Number);
   const longest = Number(values.hold) * 1000;
   const every = values.every ? Number(values.every) * 1000 : longest;
@@ -454,6 +470,70 @@ async function load(): Promise<void> {
   process.exit(0);
 }
 
+/** How Ben sees seat 0, Ana's, from the newest roster he has. */
+function seenByBen(ben: ScriptedClient): 'playing' | 'reconnecting' | 'gone' {
+  const roster = [...ben.messages].reverse().find((message) => message.t === 'roster');
+  const seat = roster?.t === 'roster' ? roster.seats[0] : undefined;
+
+  return seat === null ? 'gone' : seat?.connected === false ? 'reconnecting' : 'playing';
+}
+
+/** `slow`: Ana stops reading and goes on sending; a line a second, as Ben sees her. */
+async function slow(): Promise<void> {
+  const { values } = parseArgs({
+    args: process.argv.slice(3),
+    options: {
+      url: { type: 'string', default: 'ws://127.0.0.1:4002/play' },
+      origin: { type: 'string' },
+      after: { type: 'string', default: '10' },
+      seconds: { type: 'string', default: '600' },
+    },
+  });
+  const settings = settingsFrom({ url: values.url, origin: values.origin });
+  const { ana, ben, room } = await openPair({ settings, pair: 1, keep: false });
+  line({ event: 'seated', room });
+  const driver = drive();
+  driver.add(ana, randomWalk(1));
+  driver.add(ben, randomWalk(2));
+  let anaClosed: string | null = null;
+  ana.closed.then(({ code, reason }) => {
+    anaClosed = `${code}${reason ? ` ${reason}` : ''}`;
+  });
+  await sleep(Number(values.after) * 1000);
+  // Her socket's reading stops: the kernel's buffers fill, then whatever sends to her backs up.
+  // Her inputs still go out, so the server never finds her silent.
+  ana.socket.pause();
+  const stopped = performance.now();
+  line({ event: 'stopped-reading', who: 'ana', states: ana.counts.states });
+  let last = '';
+  for (let second = 1; second <= Number(values.seconds); second++) {
+    await sleep(1000);
+    const seen = seenByBen(ben);
+    const now = `${seen} ${anaClosed ?? ''}`;
+    // A line when something changes, and one every ten seconds.
+    if (now !== last || second % 10 === 0) {
+      line({
+        event: 'second',
+        since: round((performance.now() - stopped) / 1000),
+        ana: seen,
+        anaSocket: anaClosed ?? 'open',
+        anaUnsent: ana.socket.bufferedAmount,
+        benStates: ben.counts.states,
+      });
+      last = now;
+    }
+    if (seen === 'gone') {
+      break;
+    }
+  }
+  line({ event: 'done', ana: seenByBen(ben), anaSocket: anaClosed ?? 'open' });
+  driver.stop();
+  ben.send({ t: 'leave' });
+  ana.socket.terminate();
+  await ben.closed;
+  process.exit(0);
+}
+
 if (!isMainThread) {
   runWorker(workerData as WorkerSetup);
 } else if (process.argv[2] === 'load') {
@@ -466,9 +546,14 @@ if (!isMainThread) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exit(1);
   });
+} else if (process.argv[2] === 'slow') {
+  slow().catch((error: unknown) => {
+    line({ event: 'failed', error: error instanceof Error ? error.message : String(error) });
+    process.exit(1);
+  });
 } else {
   process.stderr.write(
-    'Usage: node dist/play/client.mjs try|load [options]: see server/clientMain.ts.\n',
+    'Usage: node dist/play/client.mjs try|load|slow [options]: see server/clientMain.ts.\n',
   );
   process.exit(1);
 }

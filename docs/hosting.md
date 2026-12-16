@@ -66,6 +66,9 @@ only (see Auth).
   the bundle carried the Firebase config. Sign-in was not tried there: that URL is not among
   Firebase's authorized domains (see Auth). On `https://videogame.jero.dev` it was, on
   2026-12-15: Google sign-in, a game, and the best on the exit screen.
+- **The game server is not on Amplify.** It runs on the API's droplet, behind the API's nginx,
+  at `wss://videogame-api.jero.dev/play`, and its own workflow deploys it: see
+  [game-server.md](game-server.md)'s "Deploying".
 - The old Firebase site (`lady-drones.web.app`) still serves its last deploy. Taking it down is
   undecided, and whatever is done must leave Firebase's sign-in page
   (`lady-drones.firebaseapp.com/__/auth/handler`, where the popup opens) answering.

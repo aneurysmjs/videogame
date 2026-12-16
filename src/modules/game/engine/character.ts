@@ -812,3 +812,19 @@ export function setCharacterCondition(character: THREE.Object3D, hurt: number, c
     }
   });
 }
+
+/** How much of the way to her heading the character turns in a second. */
+const TURN_FOLLOW = 0.9999;
+
+/**
+ * Turn the character toward `facing` (her heading, `PlayerState.facing`) a frame of `frameTime`
+ * seconds on: smoothly, and the short way round.
+ */
+export function turnCharacter(character: THREE.Object3D, facing: number, frameTime: number) {
+  // Turn smoothly, the short way round.
+  const turn = Math.atan2(
+    Math.sin(facing - character.rotation.y),
+    Math.cos(facing - character.rotation.y),
+  );
+  character.rotation.y += turn * (1 - Math.pow(1 - TURN_FOLLOW, frameTime));
+}
