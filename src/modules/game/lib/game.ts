@@ -127,6 +127,14 @@ import {
   stepRockets,
 } from '@/modules/game/lib/rockets';
 import {
+  chargeShare,
+  NO_SALVO,
+  type Salvo,
+  type SalvoTuning,
+  stepSalvo,
+  type Targeting,
+} from '@/modules/game/lib/salvo';
+import {
   aimPoint,
   EMPTY_FLIGHT,
   type Flight,
@@ -242,6 +250,7 @@ export interface GameBefore {
   fragments: Fragments;
   rockets: Rockets;
   grenades: Grenades;
+  targeting: Targeting | null;
 }
 
 /** Which of her weapons is in her hand: the key it is on. */
@@ -266,6 +275,10 @@ export interface GameState {
    * reload of the one in her hand. A weapon not in it, or without a magazine, has a full one.
    */
   magazines: Magazines;
+  /** The salvo the launcher in her hand charges or sends (`lib/salvo.ts`). */
+  salvo: Salvo;
+  /** The salvo's circle and arc as the last step left them, for drawing: `null` with none. */
+  targeting: Targeting | null;
   /** What her weapon was fired at in the last step (a shot or the beam), or `null`. */
   aim: Vec3 | null;
   laser: LaserWeapon;
@@ -311,6 +324,8 @@ export function createGameState({ level, content, world, tuning }: GameSetup): G
     reload: 0,
     grenadeCooldown: 0,
     magazines: FULL_MAGAZINES,
+    salvo: NO_SALVO,
+    targeting: null,
     aim: null,
     laser: LASER_OFF,
     beam: null,
@@ -333,6 +348,7 @@ export function createGameState({ level, content, world, tuning }: GameSetup): G
       fragments: NO_FRAGMENTS,
       rockets: NO_ROCKETS,
       grenades: NO_GRENADES,
+      targeting: null,
     },
   };
 }
@@ -551,6 +567,16 @@ function recoilOf({ tuning, content }: GameSetup, id: string): RecoilTuning | nu
   return own ? (tuning.recoils[id] ?? own) : null;
 }
 
+/**
+ * The salvo a grenade launcher charges now: the tuning's, or its own without; `null` for a weapon
+ * that fires as the trigger says.
+ */
+function salvoOf({ tuning, content }: GameSetup, id: string): SalvoTuning | null {
+  const own = weaponOf(content.weapons, id).salvo;
+
+  return own ? (tuning.salvos[id] ?? own) : null;
+}
+
 /** Every grenade launcher's grenades, by its weapon's id. */
 function grenadeTuningsOf(setup: GameSetup): GrenadeTunings {
   return Object.fromEntries(
@@ -562,12 +588,16 @@ function grenadeTuningsOf(setup: GameSetup): GrenadeTunings {
   );
 }
 
-/** The grenades as a blast sees them: where each is, and what it weighs. */
-function grenadeHefts(setup: GameSetup, { flying }: Grenades): Heft[] {
-  return flying.flatMap(({ id, weapon, position }) => {
+/**
+ * The grenades as the blast of `burst` sees them: where each is, and what it weighs. A salvo's
+ * grenades still on their arcs are not pushed by one another's (`Grenade.steady`).
+ */
+function grenadeHefts(setup: GameSetup, { flying }: Grenades, burst: Burst): Heft[] {
+  return flying.flatMap(({ id, weapon, by, position, steady }) => {
     const grenade = grenadeOf(setup, weapon);
+    const its = steady && weapon === burst.weapon && by === burst.by;
 
-    return grenade ? [{ id, at: position, mass: grenade.mass }] : [];
+    return grenade && !its ? [{ id, at: position, mass: grenade.mass }] : [];
   });
 }
 
@@ -753,7 +783,9 @@ export interface StepGameParams<S, P extends CutPiece> {
  * 3. the player (`stepPlayer`), against the blocks and the enemies where they now stand;
  * 4. her weapon (`stepShooting`), her launcher, or her grenade launcher (a grenade is made
  *    only once the physics engine is in: `ports.bodies`), as its magazine allows: it reloads
- *    first, a round is spent on a shot, and a reload begins (`lib/magazine.ts`);
+ *    first, a round is spent on a shot, and a reload begins (`lib/magazine.ts`). A launcher
+ *    with a salvo charges it while the trigger is held, and sends it once let go of
+ *    (`lib/salvo.ts`), a grenade a step at most;
  * 5. the drones: their shots in flight, then `stepDrones`, round her as part 3 left her (on a
  *    jump made in the air, two go under her feet in the step she makes it);
  * 6. hits (`hitEnemies`), the player's and the drones';
@@ -780,7 +812,7 @@ export function stepGame<S, P extends CutPiece>(
   const { laser: port } = ports;
   let { player, heading, vitals, shooting, laser, enemies, bolts, drones, droneShots, fragments } =
     state;
-  let { enemiesDown, armed, rockets, grenades, explosions, magazines } = state;
+  let { enemiesDown, armed, rockets, grenades, explosions, magazines, salvo } = state;
   let before: GameBefore = {
     player: player.position,
     enemies,
@@ -788,6 +820,7 @@ export function stepGame<S, P extends CutPiece>(
     fragments,
     rockets,
     grenades,
+    targeting: state.targeting,
   };
   /** What this step causes outside itself, in order. */
   const happened: GameEvent[] = [];
@@ -799,29 +832,30 @@ export function stepGame<S, P extends CutPiece>(
 
   // 1. 1, 2 and 3 put a weapon in her hand, while she is up and has one on that key. ←/→ turn the
   // camera like the mouse does, and she turns to what the crosshair is on (an enemy where it
-  // stood, else a block or the floor), walking or standing. While down, you can still look
-  // around, but not move or turn.
+  // stood, else a block or the floor), or to the circle of a salvo she charges or sends, walking
+  // or standing. While down, you can still look around, but not move or turn.
   const alive = isAlive(vitals);
   const { pick = null } = input;
   if (alive && pick !== null && pick !== armed && carries(setup, pick)) {
     // The weapon put away stops reloading: its rounds stay as they were.
     magazines = putAway(magazines, inHand(setup, armed).weapon.id);
     armed = pick;
-    // A click kept for the gun is not fired when it comes back.
+    // A click kept for the gun is not fired when it comes back, and a salvo goes no further.
     shooting = { ...shooting, pending: false };
+    salvo = NO_SALVO;
     happened.push({ kind: 'armed', key: armed });
   }
   const held = inHand(setup, armed);
   const { intent, aim: pointer } = input;
-  const pointedAt = alive
-    ? aimPoint({
-        origin: pointer.origin,
-        direction: pointer.direction,
-        level,
-        minDistance: pointer.near,
-        targets: enemyTargets(enemies),
-      })
-    : null;
+  const crosshairOn = () =>
+    aimPoint({
+      origin: pointer.origin,
+      direction: pointer.direction,
+      level,
+      minDistance: pointer.near,
+      targets: enemyTargets(enemies),
+    });
+  const pointedAt = alive ? (salvo.phase === 'idle' ? crosshairOn() : salvo.center) : null;
   const controlled = applyControls(
     alive ? intent : { forward: 0, strafe: 0, turn: intent.turn, jump: false },
     {
@@ -904,7 +938,11 @@ export function stepGame<S, P extends CutPiece>(
   }
   // Empty or reloading, it does not fire, nor come up at what the crosshair is on.
   const ready = !loaded || canFire(loaded.magazine);
-  const wantsToFire = ready && (trigger.held || trigger.pressed || (gun && shooting.pending));
+  // A launcher with a salvo is fired by it, not by the trigger: the crosshair gives it its way, and
+  // how long the trigger is held its range.
+  const salvoing = alive && lobbing ? salvoOf(setup, held.weapon.id) : null;
+  const wantsToFire =
+    ready && !salvoing && (trigger.held || trigger.pressed || (gun && shooting.pending));
   const aimed = wantsToFire
     ? aimShot({ aim: input.aim, level, feet: player.position, hold: held.hold, targets })
     : null;
@@ -931,36 +969,77 @@ export function stepGame<S, P extends CutPiece>(
     });
     reload = rocketry.cooldown;
   }
-  // A grenade is sent up the arc that lands it on the crosshair, the weapon pointed along it. It
-  // goes into the physics engine's world, so none is made before that has loaded.
+  // A grenade is sent up the arc that lands it on the crosshair, or where its salvo says, the
+  // weapon pointed along it. It goes into the physics engine's world, so none is made, and no
+  // salvo charged, before that has loaded.
   let grenadeCooldown = state.grenadeCooldown - dt < 1e-6 ? 0 : state.grenadeCooldown - dt;
+  const salvoed =
+    salvoing &&
+    stepSalvo(salvo, {
+      tuning: salvoing,
+      trigger,
+      able: ready && !!ports.bodies,
+      rested: grenadeCooldown === 0,
+      rounds: loaded?.magazine.rounds ?? salvoing.count,
+      feet: player.position,
+      sight: input.aim,
+      ground: level,
+      roll: [world.seed, grenades.nextId],
+      dt,
+    });
+  salvo = salvoed ? salvoed.salvo : NO_SALVO;
+  const lobAt = salvoed ? salvoed.target : (aimed?.target ?? null);
   const lob =
-    lobbing && aimed
+    lobbing && lobAt
       ? lobShot({
           feet: player.position,
-          target: aimed.target,
+          target: lobAt,
           hold: held.hold,
           speed: weaponTuningOf(setup, held.weapon.id).speed,
           gravity: PHYSICS.gravity * lobbing.gravityScale,
         })
       : null;
-  const lobbed = lobbing !== null && lob !== null && grenadeCooldown === 0 && !!ports.bodies;
+  // What it carries off of her own going, over the floor.
+  const leaving =
+    lobbing &&
+    lob &&
+    add(lob.velocity, { x: player.velocity.x, y: 0, z: player.velocity.z }, lobbing.inherit);
+  const lobbed =
+    lobbing !== null &&
+    lob !== null &&
+    leaving !== null &&
+    !!ports.bodies &&
+    (salvoed ? salvoed.fires : grenadeCooldown === 0);
   if (lobbed) {
-    // What it carries off of her own going, over the floor.
-    const carried: Vec3 = {
-      x: player.velocity.x * lobbing.inherit,
-      y: 0,
-      z: player.velocity.z * lobbing.inherit,
-    };
     grenades = launchGrenade(grenades, {
       from: lob.origin,
-      velocity: add(lob.velocity, carried),
+      velocity: leaving,
       weapon: held.weapon.id,
       by: ROCKET.player,
       fuse: lobbing.fuse,
+      steady: salvoed !== null,
     });
     grenadeCooldown = lobbing.cooldown;
   }
+  // The circle a salvo falls on, and while it charges the very arc a grenade would leave on.
+  const targeting: Targeting | null =
+    salvoing && salvo.phase !== 'idle'
+      ? {
+          weapon: held.weapon.id,
+          center: salvo.center,
+          radius: salvoing.radius,
+          charge: salvo.phase === 'charging' ? chargeShare(salvo.elapsed, salvoing) : 1,
+          lob:
+            salvo.phase === 'charging' && lobbing && lob && leaving
+              ? {
+                  from: lob.origin,
+                  velocity: leaving,
+                  gravity: PHYSICS.gravity * lobbing.gravityScale,
+                  seconds: lobbing.fuse,
+                }
+              : null,
+        }
+      : null;
   // The weapon is on whatever the trigger is held on, between shots too: up the arc, for grenades.
   let aim = lob?.aim ?? aimed?.target ?? null;
   const fired = shot.fired !== null || launched || lobbed;
@@ -975,7 +1054,8 @@ export function stepGame<S, P extends CutPiece>(
     const handled = handleMagazine(loaded.magazine, {
       tuning: loader,
       fired,
-      reload: input.reload ?? false,
+      // A salvo on its way out is not cut short by the key; one charging is called off by it.
+      reload: (input.reload ?? false) && salvo.phase !== 'firing',
       pressed: trigger.pressed,
     });
     magazines = { ...magazines, [held.weapon.id]: handled.magazine };
@@ -1119,7 +1199,7 @@ export function stepGame<S, P extends CutPiece>(
       for (const shove of blastShoves({
         at: burst.at,
         blast,
-        things: grenadeHefts(setup, grenades),
+        things: grenadeHefts(setup, grenades, burst),
         blocks: level.blocks,
       })) {
         ports.bodies.push(shove.id, shove.impulse);
@@ -1281,6 +1361,8 @@ export function stepGame<S, P extends CutPiece>(
       reload,
       grenadeCooldown,
       magazines,
+      salvo,
+      targeting,
       aim,
       laser,
       beam: shownBeam,

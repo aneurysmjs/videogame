@@ -54,6 +54,7 @@
   "game.controls.pause": "soltar el mouse y pausar",
   "game.controls.play": "Haz clic para jugar",
   "game.controls.reload": "recargar: un arma vacía se recarga sola",
+  "game.controls.salvo": "lanzagranadas: mantén para alejar el círculo y suelta para lanzar la salva en él",
   "game.controls.shoot": "disparar a los robots rojos (mantén presionado para seguir disparando)",
   "game.controls.strafe": "moverse de lado",
   "game.controls.switch": "tu arma, tu lanzacohetes o tu lanzagranadas (sus explosiones también te hieren)",

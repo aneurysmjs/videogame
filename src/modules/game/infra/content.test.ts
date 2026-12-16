@@ -256,7 +256,7 @@ describe('holds and weapons', () => {
 
   /** The shipped files with the grenade launcher's `part` changed. */
   const lobberWith = (
-    part: 'magazine' | 'recoil' | 'grenade',
+    part: 'magazine' | 'recoil' | 'grenade' | 'salvo',
     changes: Record<string, unknown>,
   ) => {
     const lobber = CONTENT.weapons.find(({ grenade }) => grenade)!;
@@ -273,6 +273,7 @@ describe('holds and weapons', () => {
     ...TUNING_FIELDS.magazines.map((row) => ['magazine', row] as const),
     ...TUNING_FIELDS.recoils.map((row) => ['recoil', row] as const),
     ...TUNING_FIELDS.grenades.map((row) => ['grenade', row] as const),
+    ...TUNING_FIELDS.salvos.map((row) => ['salvo', row] as const),
   ])('hold the grenade launcher’s %s, its %o, to its row', (part, { key, min, max, step }) => {
     expect(() => readContent(lobberWith(part, { [key]: min }))).not.toThrow();
     expect(() => readContent(lobberWith(part, { [key]: max }))).not.toThrow();

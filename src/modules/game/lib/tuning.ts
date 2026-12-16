@@ -6,6 +6,7 @@ import type { GrenadeSettings, GrenadeSettingTunings } from '@/modules/game/lib/
 import type { MagazineTuning, MagazineTunings } from '@/modules/game/lib/magazine';
 import type { RecoilTuning, RecoilTunings } from '@/modules/game/lib/recoil';
 import type { LauncherTuning, LauncherTunings } from '@/modules/game/lib/rockets';
+import type { SalvoTuning, SalvoTunings } from '@/modules/game/lib/salvo';
 import type { WeaponTuning, WeaponTunings } from '@/modules/game/lib/weapon';
 
 /**
@@ -50,6 +51,11 @@ export interface Tuning {
    */
   grenades: GrenadeSettingTunings;
   /**
+   * The salvo each grenade launcher charges, by its weapon's id: only the weapons with one
+   * (`WeaponDefinition.salvo`).
+   */
+  salvos: SalvoTunings;
+  /**
    * What each type of enemy sounds like (`lib/enemySounds.ts`): picked in the editor, not
    * sliders, so it has no rows in `TUNING_FIELDS`.
    */
@@ -65,10 +71,18 @@ export type TuningGroup =
   | 'launchers'
   | 'magazines'
   | 'recoils'
-  | 'grenades';
+  | 'grenades'
+  | 'salvos';
 
 /** The groups that hold a weapon's settings, by its id: the Weapons section's parts. */
-export const WEAPON_GROUPS = ['weapons', 'magazines', 'recoils', 'launchers', 'grenades'] as const;
+export const WEAPON_GROUPS = [
+  'weapons',
+  'magazines',
+  'recoils',
+  'launchers',
+  'grenades',
+  'salvos',
+] as const;
 
 export type WeaponGroup = (typeof WEAPON_GROUPS)[number];
 
@@ -449,6 +463,68 @@ const GRENADE_FIELDS: Fields<GrenadeSettings> = [
   blastRow('knockback'),
 ];
 
+/**
+ * The salvo a grenade launcher charges: how far, how quickly, over how wide a circle, and how many
+ * grenades how far apart. How fast they fly, their blast and the cooldown after them are the
+ * weapon's other groups' (`weapons`, `grenades`).
+ */
+const SALVO_FIELDS: Fields<SalvoTuning> = [
+  {
+    key: 'minRange',
+    label: 'tuning.salvos.minRange.label',
+    hint: 'tuning.salvos.minRange.hint',
+    min: 2,
+    max: 30,
+    step: 0.5,
+    unit: 'm',
+  },
+  {
+    key: 'maxRange',
+    label: 'tuning.salvos.maxRange.label',
+    hint: 'tuning.salvos.maxRange.hint',
+    min: 2,
+    max: 40,
+    step: 0.5,
+    unit: 'm',
+  },
+  {
+    key: 'chargeDuration',
+    label: 'tuning.salvos.chargeDuration.label',
+    hint: 'tuning.salvos.chargeDuration.hint',
+    min: 0.1,
+    max: 5,
+    step: 0.1,
+    unit: 's',
+  },
+  {
+    key: 'radius',
+    label: 'tuning.salvos.radius.label',
+    hint: 'tuning.salvos.radius.hint',
+    min: 0.5,
+    max: 10,
+    step: 0.5,
+    unit: 'm',
+  },
+  {
+    key: 'count',
+    label: 'tuning.salvos.count.label',
+    hint: 'tuning.salvos.count.hint',
+    min: 1,
+    max: 30,
+    step: 1,
+    unit: '',
+  },
+  {
+    key: 'interval',
+    label: 'tuning.salvos.interval.label',
+    hint: 'tuning.salvos.interval.hint',
+    min: 0.05,
+    max: 1,
+    step: 0.05,
+    unit: 's',
+  },
+];
+
 /** The rows of every group. */
 export interface TuningFields {
   character: Fields<CharacterTuning>;
@@ -459,13 +535,14 @@ export interface TuningFields {
   magazines: Fields<MagazineTuning>;
   recoils: Fields<RecoilTuning>;
   grenades: Fields<GrenadeSettings>;
+  salvos: Fields<SalvoTuning>;
 }
 
 /**
  * The rows of each group. The enemies' are those of one type: each type has them all, so their
  * values are at `enemies.<type>.<key>`; the weapons' likewise, at `weapons.<weapon>.<key>`, and
- * the other weapons' groups (`WEAPON_GROUPS`: launchers, magazines, recoils, grenades) at
- * `<group>.<weapon>.<key>`, for the weapons that have one.
+ * the other weapons' groups (`WEAPON_GROUPS`: launchers, magazines, recoils, grenades,
+ * salvos) at `<group>.<weapon>.<key>`, for the weapons that have one.
  */
 export const TUNING_FIELDS: TuningFields = {
   character: [
@@ -613,6 +690,7 @@ export const TUNING_FIELDS: TuningFields = {
   magazines: MAGAZINE_FIELDS,
   recoils: RECOIL_FIELDS,
   grenades: GRENADE_FIELDS,
+  salvos: SALVO_FIELDS,
 };
 
 /**

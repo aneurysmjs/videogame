@@ -6,9 +6,8 @@ import {
   nearestIn,
   sightLinesOf,
 } from '@/modules/game/lib/explosions';
-import type { Grenade } from '@/modules/game/lib/grenades';
+import { arcAhead, type Grenade } from '@/modules/game/lib/grenades';
 import type { Box, Vec3 } from '@/modules/game/lib/level';
-import { clearLine } from '@/modules/game/lib/ray';
 import { add, cross, length, lerp, scale, sub, unit } from '@/modules/game/lib/vec3';
 
 /**
@@ -21,8 +20,6 @@ export const PHYSICS_DEBUG = {
   arrow: 0.1,
   /** Seconds of flight the arc ahead of a grenade is drawn for, at most. */
   ahead: 1.5,
-  /** Points a second of flight the arc ahead is drawn with. */
-  aheadSteps: 30,
   /** Metres a second a grenade must go for its arc ahead and its arrow to be drawn. */
   moving: 0.5,
   /** Seconds of game time a contact stays marked, fading. */
@@ -198,47 +195,6 @@ export function grenadesAt({ now, before, alpha }: GrenadesAtParams): Grenade[] 
   });
 }
 
-export interface ArcAheadParams {
-  from: Vec3;
-  velocity: Vec3;
-  /** Metres a second², down. */
-  gravity: number;
-  /** What it would meet. */
-  blocks: readonly Box[];
-}
-
-/**
- * Where a grenade would go with nothing but its weight on it: the arc from where it is, for
- * `PHYSICS_DEBUG.ahead` seconds, up to the first block it would meet or the floor.
- */
-export function arcAhead({ from, velocity, gravity, blocks }: ArcAheadParams): Vec3[] {
-  const steps = Math.round(PHYSICS_DEBUG.ahead * PHYSICS_DEBUG.aheadSteps);
-  const points = [from];
-
-  for (let step = 1; step <= steps; step += 1) {
-    const t = step / PHYSICS_DEBUG.aheadSteps;
-    const next = {
-      x: from.x + velocity.x * t,
-      y: from.y + velocity.y * t - (gravity * t * t) / 2,
-      z: from.z + velocity.z * t,
-    };
-    const last = points[points.length - 1];
-    const floored = next.y <= 0;
-    // Down to the floor, it stops where it crosses it.
-    const to = floored ? lerp(last, next, last.y / (last.y - next.y)) : next;
-
-    if (!clearLine(last, to, blocks)) {
-      break;
-    }
-    points.push(to);
-    if (floored) {
-      break;
-    }
-  }
-
-  return points;
-}
-
 /** An arrow from `from` to `to`: its shaft and the two sides of its head. */
 function arrow(from: Vec3, to: Vec3): Vec3[][] {
   const along = sub(to, from);
@@ -376,7 +332,13 @@ export function debugSegments({
     ({ velocity, asleep }) => !asleep && length(velocity) >= PHYSICS_DEBUG.moving,
   );
   const ahead = moving.flatMap(({ position, velocity, weapon }) => {
-    const points = arcAhead({ from: position, velocity, gravity: gravityOf(weapon), blocks });
+    const points = arcAhead({
+      from: position,
+      velocity,
+      gravity: gravityOf(weapon),
+      blocks,
+      seconds: PHYSICS_DEBUG.ahead,
+    });
 
     return inked(
       points.slice(1).map((to, k) => [points[k], to]),

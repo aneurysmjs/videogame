@@ -21,9 +21,12 @@ import {
   TEST_GRENADE_LAUNCHER,
   TEST_GRENADES,
   TEST_LAUNCHER,
+  TEST_MAGAZINE,
   TEST_PROP,
   TEST_RIFLE,
   TEST_ROCKETS,
+  TEST_SALVO,
+  TEST_SALVO_LAUNCHER,
   TEST_TUNING,
 } from '@/modules/game/lib/fixtures';
 import { at, COVER } from '@/modules/game/lib/level';
@@ -306,6 +309,28 @@ describe('contentProblems', () => {
 
     expect(contentProblems(loaded, LIBRARY)).toEqual([
       expect.stringContaining(`carries "${weapon}", which has a magazine: only the player reloads`),
+    ]);
+  });
+
+  it('wants a salvo its launcher can send: grenades, as far as they reach, as many as it holds', () => {
+    const { id } = TEST_SALVO_LAUNCHER;
+    const salvoWith = (changes: Partial<typeof TEST_SALVO>) =>
+      contentProblems(withWeapon(id, { salvo: { ...TEST_SALVO, ...changes } }), LIBRARY);
+
+    expect(salvoWith({})).toEqual([]);
+    expect(salvoWith({ minRange: 12, maxRange: 10 })).toEqual([
+      expect.stringContaining('its nearest is past its furthest'),
+    ]);
+    // 25 m/s under 25 m/s² reaches 25 m: the circle's far edge counts, not only its middle.
+    expect(salvoWith({ maxRange: 23, radius: 2 })).toEqual([]);
+    expect(salvoWith({ maxRange: 23, radius: 2.5 })).toEqual([
+      expect.stringContaining('they would fall short'),
+    ]);
+    expect(salvoWith({ count: TEST_MAGAZINE.rounds + 1 })).toEqual([
+      expect.stringContaining(`its magazine holds ${TEST_MAGAZINE.rounds}`),
+    ]);
+    expect(contentProblems(withWeapon(TEST_RIFLE.id, { salvo: TEST_SALVO }), LIBRARY)).toEqual([
+      expect.stringContaining(`The weapon ${TEST_RIFLE.id} has a salvo and no grenade`),
     ]);
   });
 

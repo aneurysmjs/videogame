@@ -21,6 +21,7 @@ import { STEP } from '@/modules/game/lib/clock';
 import type { Burst } from '@/modules/game/lib/explosions';
 import { TEST_GRENADE_LAUNCHER, TEST_GRENADES, TEST_WIELDERS } from '@/modules/game/lib/fixtures';
 import {
+  arcAhead,
   burstsOn,
   type Detonation,
   flyGrenades,
@@ -132,6 +133,51 @@ describe('lobShot', () => {
     expect(shot.velocity.y).toBeGreaterThan(0);
     // From about where she holds it.
     expect(shot.origin.y - feet.y).toBeGreaterThan(hold.height);
+  });
+});
+
+describe('arcAhead', () => {
+  const gravity = PHYSICS.gravity;
+  /** A wall across the way along x, from 1 to 1.6 m. */
+  const wall = { min: vec(1, 0, -3), max: vec(1.6, 2.6, 3) };
+
+  it('follows the arc its weight gives it, and stops on the floor', () => {
+    const from = vec(0, 1, 0);
+    const velocity = vec(4, 5, 0);
+    const points = arcAhead({ from, velocity, gravity, blocks: [], seconds: 1.5 });
+    const t = 3 / GRENADE.arcSteps;
+
+    expect(points[3].x).toBeCloseTo(velocity.x * t, 9);
+    expect(points[3].y).toBeCloseTo(from.y + velocity.y * t - (gravity * t * t) / 2, 9);
+    // It lands, and goes no further.
+    expect(points.at(-1)?.y).toBeCloseTo(0, 9);
+    expect(points.slice(0, -1).every(({ y }) => y > 0)).toBe(true);
+  });
+
+  it('ends on a block in its way', () => {
+    const velocity = vec(10, 2, 0);
+    const points = arcAhead({
+      from: vec(-2, 1.5, 0),
+      velocity,
+      gravity,
+      blocks: [wall],
+      seconds: 1.5,
+    });
+
+    expect(points.length).toBeGreaterThan(1);
+    expect(points.at(-1)!.x).toBeCloseTo(wall.min.x, 9);
+  });
+
+  it('goes no further than its seconds', () => {
+    const points = arcAhead({
+      from: vec(0, 1, 0),
+      velocity: vec(0, 20, 0),
+      gravity,
+      blocks: [],
+      seconds: 0.5,
+    });
+
+    expect(points).toHaveLength(1 + 0.5 * GRENADE.arcSteps);
   });
 });
 

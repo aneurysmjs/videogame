@@ -36,6 +36,7 @@ const grenade = (id: number, x: number): Grenade => ({
   spin: ZERO,
   fuse: TEST_GRENADES.fuse,
   asleep: false,
+  steady: false,
 });
 
 const flying = (...grenades: Grenade[]): Grenades => ({ flying: grenades, nextId: 9 });
