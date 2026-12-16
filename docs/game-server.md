@@ -69,12 +69,13 @@ image `ghcr.io/aneurysmjs/videogame-play`, port 4002 on loopback. nginx forwards
 Deploying one never restarts the other.
 
 - **`.github/workflows/play.yml`** ("Game server") runs on every push to `main`, and by hand
-  (`force` starts the same image again). Three jobs:
+  (`force` deploys even when nothing changed). Three jobs:
   - `build` runs `pnpm server:build` and takes the **fingerprint**: one sha256 of
     `dist/play/server.mjs`, `server/Dockerfile` and `server/compose.yml`. The bundle is the same
     bytes from the same source, so the fingerprint changes only when what the server runs does.
     It is compared over SSH with the label `videogame.play.fingerprint` on the running container.
-    Equal (a change to the site alone, most pushes) and the run stops there. Different, it runs
+    Equal (a change to the site alone, most pushes) and the run stops there, unless it was run
+    by hand with `force`: then it deploys **settings only** (below). Different, it runs
     typecheck, lint, `fmt:check` and the tests. Not `api:types:check`: the API's repository is
     private, so the runner cannot check it out, and the pre-push hook still runs it.
   - `publish` builds the image for `linux/amd64` from that bundle and pushes `latest` and the
@@ -86,6 +87,13 @@ Deploying one never restarts the other.
     `~/.docker`, which the API's deploy uses), and logs out after the pull. Then the smoke test:
     health on `127.0.0.1:4002` within a minute, the container's label is this build's, and it is
     published on `127.0.0.1:4002` alone.
+
+  **Settings only**: the server reads its settings when it starts, and a push deploys only when
+  the build changed. So a changed variable or secret (`PLAY_MAX_ROOMS`, say) reaches it when the
+  workflow is run by hand with `force` (Actions → Game server → Run workflow). When the droplet
+  runs this build already, that run skips the checks and `publish`, and `deploy` starts the image
+  the droplet holds again, with no pull, after checking it carries this build's label. It needs
+  neither Docker Hub nor the tests then, so neither can hold back a setting.
 
   A deploy restarts the server, so it ends every match in progress: both players are told
   ("The game server restarted, and the room went with it."). One deploy or run at a time

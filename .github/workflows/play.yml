@@ -4,6 +4,12 @@
 #
 #   push to main:   build ──→ (only if the droplet runs another build) publish ──→ deploy
 #   run by hand:    the same, and with `force`, deploys even when nothing changed
+#   forced, and the droplet runs this build already:   build ──→ deploy
+#
+# That last one runs no checks and builds no image: it starts the image the droplet holds again,
+# with the settings as they are now. A changed variable or secret (PLAY_MAX_ROOMS) reaches the
+# server only that way, since nothing else reads them again; and it needs neither Docker Hub nor
+# the tests, which a setting does not change.
 #
 # A deploy ends every live match: both players are told (1012) and offered a new room. So the image
 # is rebuilt only when what the server runs changes, never because something else in the repo did.
@@ -58,6 +64,8 @@ jobs:
     outputs:
       fingerprint: ${{ steps.fingerprint.outputs.fingerprint }}
       deploy: ${{ steps.compare.outputs.deploy }}
+      # Whether the deploy needs a new image (and so the checks): false for settings only.
+      publish: ${{ steps.compare.outputs.publish }}
     env:
       HAS_DROPLET: ${{ secrets.DROPLET_IP != '' }}
     steps:
@@ -120,35 +128,45 @@ jobs:
           # Empty when no game server runs yet.
           running=$(ssh droplet "docker inspect -f '{{ index .Config.Labels \"${FINGERPRINT_LABEL}\" }}' videogame-play-play-1 2>/dev/null || true")
           echo "The droplet runs: ${running:-nothing}"
-          if [ "$FORCE" = "true" ]; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Deploying by hand::forced: every live match ends, and its players are told."
+          if [ "$running" = "$FINGERPRINT" ] && [ "$FORCE" = "true" ]; then
+            {
+              echo "deploy=true"
+              echo "publish=false"
+            } >> "$GITHUB_OUTPUT"
+            echo "::notice title=Settings only::forced, and the droplet runs this build already: no checks, no new image. It starts again with the settings as they are now, and every live match ends."
           elif [ "$running" = "$FINGERPRINT" ]; then
             echo "deploy=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Nothing to deploy::the droplet runs this build already."
+            echo "::notice title=Nothing to deploy::the droplet runs this build already. A changed setting reaches it by running this workflow by hand with force."
           else
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "deploy=true"
+              echo "publish=true"
+            } >> "$GITHUB_OUTPUT"
+            if [ "$FORCE" = "true" ]; then
+              echo "::notice title=Deploying by hand::forced: every live match ends, and its players are told."
+            fi
           fi
 
       - name: Typecheck
-        if: ${{ steps.compare.outputs.deploy == 'true' }}
+        if: ${{ steps.compare.outputs.publish == 'true' }}
         run: pnpm typecheck
       - name: Lint
-        if: ${{ steps.compare.outputs.deploy == 'true' }}
+        if: ${{ steps.compare.outputs.publish == 'true' }}
         run: pnpm lint
       - name: Format
-        if: ${{ steps.compare.outputs.deploy == 'true' }}
+        if: ${{ steps.compare.outputs.publish == 'true' }}
         run: pnpm fmt:check
       - name: Tests
-        if: ${{ steps.compare.outputs.deploy == 'true' }}
+        if: ${{ steps.compare.outputs.publish == 'true' }}
         run: pnpm test:unit run
 
   # The image: node:26-slim and the one file, for the droplet's amd64. Tagged `latest`, which
-  # compose.yml runs, and with the commit, and labelled with the fingerprint.
+  # compose.yml runs, and with the commit, and labelled with the fingerprint. Skipped for settings
+  # only: the droplet holds this build's image already.
   publish:
     name: push image
     needs: build
-    if: ${{ needs.build.outputs.deploy == 'true' }}
+    if: ${{ needs.build.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -194,6 +212,12 @@ jobs:
   deploy:
     name: deploy to droplet
     needs: [build, publish]
+    # After a new image is pushed, or for settings only, when `publish` was skipped on purpose. A
+    # job runs only when every job it needs succeeded, unless its `if` says otherwise: this one does.
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.deploy == 'true' &&
+      (needs.publish.result == 'success' ||
+      (needs.publish.result == 'skipped' && needs.build.outputs.publish != 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: production
@@ -261,13 +285,16 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PLAY_TICKET_SECRET: ${{ secrets.PLAY_TICKET_SECRET }}
           FORCE: ${{ inputs.force == true }}
+          PULL: ${{ needs.build.outputs.publish == 'true' }}
+          FINGERPRINT: ${{ needs.build.outputs.fingerprint }}
         run: |
           set -euo pipefail
           # The remote shell reads its script from stdin: first the settings, each shell-quoted by
           # printf %q so any value arrives as it is, then the script. Nothing is written to the
           # droplet's disk but the image and compose's own state.
           {
-            printf 'export GHCR_USER=%q GHCR_TOKEN=%q FORCE=%q\n' "$GHCR_USER" "$GHCR_TOKEN" "$FORCE"
+            printf 'export GHCR_USER=%q GHCR_TOKEN=%q FORCE=%q PULL=%q\n' "$GHCR_USER" "$GHCR_TOKEN" "$FORCE" "$PULL"
+            printf 'export IMAGE=%q FINGERPRINT=%q FINGERPRINT_LABEL=%q\n' "$IMAGE" "$FINGERPRINT" "$FINGERPRINT_LABEL"
             printf 'export PLAY_TICKET_SECRET=%q PLAY_SERVER_ID=%q PLAY_SERVER_CHARACTER=%q PLAY_ALLOWED_ORIGINS=%q PLAY_MAX_ROOMS=%q\n' \
               "$PLAY_TICKET_SECRET" "$PLAY_SERVER_ID" "$PLAY_SERVER_CHARACTER" "$PLAY_ALLOWED_ORIGINS" "$PLAY_MAX_ROOMS"
             cat <<'REMOTE'
@@ -284,14 +311,26 @@ jobs:
             echo "::error::$(whoami) cannot run docker compose (v2) on the droplet"
             exit 1
           fi
-          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-          docker compose pull
-          docker logout ghcr.io
-          if [ "$FORCE" = "true" ]; then
-            docker compose up -d --no-build --remove-orphans --force-recreate
+          up=(-d --no-build --remove-orphans)
+          if [ "$PULL" = "true" ]; then
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+            docker compose pull
+            docker logout ghcr.io
           else
-            docker compose up -d --no-build --remove-orphans
+            # Settings only: nothing new is pulled, so the image here must be this build. Checked
+            # before anything restarts, not left to the smoke test, which runs after.
+            held=$(docker image inspect -f "{{ index .Config.Labels \"${FINGERPRINT_LABEL}\" }}" "${IMAGE}:latest" 2>/dev/null || true)
+            if [ "$held" != "$FINGERPRINT" ]; then
+              echo "::error::the droplet holds ${IMAGE}:latest as ${held:-nothing}, not this build (${FINGERPRINT}). Nothing was restarted."
+              exit 1
+            fi
+            echo "Settings only: starting ${IMAGE}:latest (this build) again, with no pull."
+            up+=(--pull never)
           fi
+          if [ "$FORCE" = "true" ]; then
+            up+=(--force-recreate)
+          fi
+          docker compose up "${up[@]}"
           docker image prune -f
           REMOTE
           } | ssh droplet 'bash -s'
