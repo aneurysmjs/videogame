@@ -384,16 +384,21 @@ async function load(): Promise<void> {
       rooms += pairs.length;
     }
     await sleep(Number(values.settle) * 1000);
-    // A hold starts just after one of the server's minute reports. One of a minute or less ends
-    // before the next, so the loop delay and the slowest tick its health gives at the end cover
-    // the hold alone. A longer one (the long run) gets them for its last minute only: the server's
-    // `load` lines have each minute's.
+    // A hold starts just after one of the server's minute reports and ends just before one, so the
+    // loop delay, the slowest tick and the longest collection its health gives at the end cover the
+    // hold alone when it is a minute or less, and its last minute when it is longer: the server's
+    // `load` lines have each minute's. A longer hold is cut to the last report before its end.
+    // Ending just after a report, as a hold of whole minutes would, they would cover a few hundred
+    // milliseconds.
     await sleep((await readHealth(values.health)).nextReportIn + REPORT_MARGIN);
     const before = await readHealth(values.health);
     const clientsBefore = await counts();
     const began = performance.now();
+    const toReport = before.nextReportIn - REPORT_MARGIN;
     const hold =
-      longest <= REPORT_EVERY ? Math.min(longest, before.nextReportIn - REPORT_MARGIN) : longest;
+      longest <= toReport
+        ? longest
+        : toReport + REPORT_EVERY * Math.floor((longest - toReport) / REPORT_EVERY);
     line({ event: 'hold', phase: 'start', rooms });
     let after = before;
     let clientsAfter = clientsBefore;
