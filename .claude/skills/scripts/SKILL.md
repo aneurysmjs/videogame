@@ -9,7 +9,7 @@ Anything that runs in Node rather than in the game (shrinking models, making sou
 sizes, converting a file) is a script in `scripts/`. The site has no server, so this is also
 where any work that needs Node goes (CLAUDE.md: "No `createServerFn`"). The game server
 (`server/`) is the one other Node program, and it is no script: it ships, in a container of its
-own (CLAUDE.md: "The game server").
+own (docs/game-server.md).
 
 ## The rules
 
@@ -112,7 +112,8 @@ async function read(path: string): Promise<Document> { … }
 - **One that is run routinely gets a pnpm script** in `package.json`:
   `"assets": "node scripts/report-assets.mts"`. A one-off keeps its `node scripts/….mts` command
   in its header comment.
-- **Document it**: a line under Commands in `CLAUDE.md` (pnpm scripts), and a section in the
+- **Document it**: a line in `docs/commands.md` (pnpm scripts; in `CLAUDE.md`'s Commands too if
+  most tasks need it), and a section in the
   README of the folder it writes into (`assets/characters/README.md`,
   `assets/sounds/README.md`), with the exact command.
 - **Check its output in the suite when that output ships**: `infra/characterModels.test.ts`

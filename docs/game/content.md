@@ -1,0 +1,147 @@
+# Content, levels, props, tuning
+
+Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
+
+- **Content** (`content/`, `lib/content.ts`, `infra/content.ts`, `infra/content.schema.ts`): what
+  the game is made of, as JSON files: a type of enemy a file in `content/enemies/`, a weapon a
+  file in `content/weapons/`, a level a file in `content/levels/`, a prop a file in
+  `content/props/`, and `player.json`, `drones.json`, `camera.json`, `sounds.json`. A definition
+  holds
+  everything that makes the thing itself: its label, its `model` folder, its tuning defaults,
+  its hold and the weapon it carries (by id), the look of its shots, its cut face, its
+  stand-in's colours, its sounds, and `notes` (the reasoning a comment would carry). Five
+  rules:
+  - **A definition is data.** No functions, no three.js types; a colour is a `#rrggbb` string.
+    Behaviour stays code in `lib/`, with tests; a definition only gives it numbers.
+  - **`lib/` names no content.** The rules get what they need as arguments (`EnemyWorld.roster`,
+    `muzzleFor(feet, target, hold)`, `HearParams.sounds`); the views get the definitions
+    (`createEnemyView(scene, { definitions, weapons, models })`,
+    `createShotView(scene, weapon.shot)`, `createCharacterView(model, { hold, design, clips })`,
+    `createSoundPlayer(target, { sounds, library })`).
+  - **Kinds are code, instances are data.** The code knows what an enemy, a named sound, a
+    weapon is; the files say which there are. A new way of fighting is still code.
+  - **One check, three users.** The schemas (`readContent`: every file parses, ids and orders
+    unique, sorted by `order`, a level, a prop or a weapon named for its id, every character
+    carrying a weapon there is) and `contentProblems` (every
+    sound named is a recording, chase speed under the player's, holds over a barricade and at
+    the eye, grip before support, a grenade launcher hers only and firing grenades, a salvo
+    within its launcher's reach and magazine, a magazine only on her weapons, the laser's hum under an enemy's shot, a level names only
+    types and props there are, decor under a barricade, a camera whose normal view is between
+    its tilts: `cameraProblems`) are what the tests, the import script
+    and the editor call. `infra/content.test.ts` runs them over the shipped files.
+  - **The editor writes what the game reads**: the same shape, the same schema, the same file
+    (Export and Save to project, see Editor).
+
+  `CONTENT` is parsed at load (a bad file stops the game, naming the file and the setting), and
+  `createGame(container, { level, content = CONTENT, … })` takes it, so a test page passes its
+  own. **Done when it held**: copying `soldier.json` to `brute.json` with a new `id` and
+  `order` put a third type in the editor and the game, with no other file changed.
+
+- **Levels** (`content/levels/<id>.json`, `LevelDefinition` in `lib/content.ts`,
+  `levelDefinitionSchema`): a level is a file named for its `id`, with a `name` and `notes`,
+  and what the rules play on (`Level`): `halfExtent` (the floor, from the middle to each edge),
+  `spawn`, `blocks` (`{ kind, min, max, color, prop? }`), `enemies` (`{ patrol: [points] }`: an
+  enemy on each, appearing at its first point); then `enemyTypes` (`"all"`, or the ids of the
+  types it spawns) and `decor` (`{ prop, min, max }`). Three ship: `yard` (the game's,
+  `GAME_LEVEL`: the level that was code, written out once and held to it by a test),
+  `courtyard` (a ring of walls round a plaza, runners only) and `arena` (the workbench's,
+  `ARENA_LEVEL`: the small level the workbench's arena was in code, six patrols all starting
+  in front of the spawn so a fight is watched from the start, with pillars added for the
+  hiding check).
+  - **Asked for by id**: `createGame(container, { level })` and `GameView`'s `level` (the yard
+    by default). `levelOf` finds it, or throws naming the levels there are. The roster is made
+    of the types it spawns (`levelEnemies`; one that names none there are spawns them all).
+  - **A block's `kind`** (`BlockKind`: wall, pillar, barricade, block) is what the checks take
+    it for: a wall and a pillar hide, a barricade is shot over, a block is anything else. Cover
+    takes `COVER`'s height and colour.
+  - **Every level passes `validateLevel`** (`lib/levelChecks.ts`; `infra/levels.test.ts` runs it
+    on every file). Six checks (`LevelCheck`), each tested on a level built to break it
+    (`levelChecks.test.ts`, from `TEST_LEVEL`): `patrol` (no leg runs into a block, no point off
+    the floor), `start` (enemies start clear of the player), `cover` (walls and pillars stand on
+    the floor and hide a body, barricades are low enough to shoot over), `hiding` (nowhere
+    further from something to hide behind than `ENEMY.farRange`, half the floor within 4, nine
+    places in ten within 7: `HIDING`), `reach` (the whole floor walkable from the spawn), `room`
+    (two blocks touch or leave a gap an enemy passes, and so does a block and the edge). Each
+    `LevelProblem` says which blocks, patrols and places it is about, by their place in the
+    file, so an editor marks it. Its messages are English, like the content checks'. It takes a
+    few milliseconds (6.6 ms on the yard).
+  - **A level that is a file is played as the code was**: `levels.test.ts` holds the yard to the
+    level as code (`YARD_AS_CODE`, frozen in the test) and replays a fight on both, and on the
+    yard with a prop on every block, step for step.
+- **Props** (`content/props/<id>.json`, `assets/props/<model>.glb`, `lib/propFit.ts`,
+  `engine/props.ts`; how to bring one in: `assets/props/README.md`): **a model is a skin on a
+  box**. A block that names a `prop` is drawn as its model fitted to the block's box; the box is
+  still what collides, hides, stops shots, the laser's beam and the camera. So a prop changes
+  no fight (a test replays one with and without), and the laser does not cut props (it cuts
+  enemies and pieces only).
+  - **Fitted three ways** (`PropFit`, `propPlacements`, pure, tested on boxes made by hand):
+    `stretch` (each axis to the box), `contain` (evenly, standing in the middle), `tile` (copies
+    of a segment along the long side, each about its own proportions). Each turns the model a
+    quarter when that lays its longer side along the box's; none leaves the box.
+  - **Drawn instanced** (`createWorld`, `engine/world.ts`): a prop's model is loaded once
+    (`loadPropShape`, from the store), its meshes merged into one part where they can be
+    (`propShape`), and every box sharing it is one copy of one `InstancedMesh` a part
+    (`createPropMeshes`): thirty walls, one draw call (a test counts them). Until the model is in, and without one or when it fails to load
+    (a warning), the block is drawn as its coloured box.
+  - **Decor** is a prop in no block (a level's `decor`): drawn, collided with by nothing, and
+    kept lower than a barricade (`contentProblems`), so nothing that looks like cover lets shots
+    through.
+  - **Brought in** with `pnpm asset:add <file> --as <id> --kind prop [--fit …]` (stretch unless
+    told): checked as a prop (`checkModel`: no rig, clips or closed mesh needed; size and
+    triangles against `BUDGETS`; a hard-edged mesh's split corners are not taken for one never
+    welded), shrunk with textures at 1,024 px, written to `assets/props/<id>.glb` with its
+    manifest entry and `content/props/<id>.json`. Then a block names it, in the file or the
+    workbench's Level tab.
+  - **The wall** (`wall`, fit `tile`, on the yard's 15 walls) is made from a photo, not Meshy:
+    `node scripts/make-wall.mts` takes a photo of a worn concrete slab
+    (`assets-raw/worn-concrete.png`, not in git), straightens the slab's front (its corners are
+    `FRONT`) into a colour, works out a normal map from its shading, and puts both on a box
+    (`lib/photoBox.ts`, pure and tested; `infra/photoBox.ts` reads the photo and writes the
+    .glb). The game draws 12 triangles and one material a copy; the file is 0.35 MB. One
+    segment is one slab, 5.2 m long: one on each of the yard's walls, one more every 5.2 m on
+    a longer one. Change it by the script's numbers, run it, and bring it in again
+    (`assets/props/README.md` has the two commands). It was first made in Blender, by a Python
+    script that gave the same file; nothing in it needed Blender, so it is TypeScript like
+    every script. **Done when it held**: the yard's walls
+    drawn as worn slabs, one a wall, the file fetched once, and the fights on the yard step for
+    step as before (`infra/levels.test.ts`).
+
+- **Tuning** (`lib/tuning.ts`): what the editor can change while the game runs, `CharacterTuning`
+  (`lib/character.ts`; `stepPlayer` takes its `speed`), `DroneTuning` (`lib/drones.ts`) and
+  the enemies' `EnemyTunings` (`lib/enemies.ts`): one `EnemyTuning` per type, at
+  `tuning.enemies.<type>`, all with the same rows (`TUNING_FIELDS.enemies`): how often it
+  spawns, `share`, its aim ahead of a moving player, `aimLead`, and its model's look:
+  `height`, `runFrom`, strides, `turn`. The schema builds each type's from those rows, so a new
+  type needs nothing here. The weapons' `WeaponTunings` likewise: one `WeaponTuning` per
+  weapon, at `tuning.weapons.<id>` (`TUNING_FIELDS.weapons`: its shots' `speed` and
+  `damage`), and the launchers' `LauncherTunings`: one per weapon with a `launcher`, at
+  `tuning.launchers.<id>` (`TUNING_FIELDS.launchers`: cooldown, range, blast radius, blast
+  damage, damage at the edge, blast push, knockback). So are the weapons with a `magazine`
+  (`tuning.magazines.<id>`: rounds, reload), a `recoil` (`tuning.recoils.<id>`: kick, climb,
+  view, settle), a `salvo` (`tuning.salvos.<id>`: nearest, furthest, charge time, radius, count,
+  interval) and a `grenade` (`tuning.grenades.<id>`, `GRENADE_SETTINGS`: cooldown, fuse,
+  restitution, and the blast's rows as a launcher's), each group with its rows in
+  `TUNING_FIELDS` (`WEAPON_GROUPS` lists them), read setting by setting like the rest: a draft
+  saved before a group was there reads its defaults. **Their defaults are content**: each
+  definition's `tuning`
+  (`player.json`, `drones.json`, `enemies/*.json`, `weapons/*.json`), gathered into `DEFAULT_TUNING` by
+  `infra/content.ts` (`defaultTuning`). Those values live **only** there, not in
+  `DRONE`/`ENEMY`, which keep what stays fixed. The step functions read them from what they
+  are given (`stepDrones(drones, { …, tuning })`, `EnemyWorld.roster`), so a change applies on
+  the next step. Saved before there were types
+  (one type's settings right in `enemies`), they are read as the first type's
+  (`parseSavedTuning`); saved before weapons were content (a type's `boltSpeed` and
+  `boltDamage`), they are read as the weapon that type carries, setting by setting, and a
+  weapon's own saved setting wins.
+  - **To make a value tunable**: move it into the tuning interface and every definition's
+    `tuning` (the schema refuses one without it), read it from
+    the tuning where it is used, and add a row to `TUNING_FIELDS` (label, hint, min, max, step,
+    unit). The sliders and the zod schema (`infra/tuning.schema.ts`) are both built from that
+    table, and a test checks every setting has a row with its default in range.
+  - Prefer state that stays right when the tuning changes under it: a drone keeps `sinceShot`
+    (not a cooldown), so a new fire rate applies at once; `retuneEnemies` shifts the health of
+    enemies of that type already up when its "hits to take down" changes; bolt and drone shot lifetimes are
+    derived from their speed and range (`boltLifetime`, `droneShotLifetime`).
+  - **Drone count**: there are four routes; drone `id` flies `routeOf(id)`, and drones sharing a
+    route are spread evenly round it (`resizeDrones`, which also adds new ones over the player's
+    head). A test checks that up to 12 never touch.

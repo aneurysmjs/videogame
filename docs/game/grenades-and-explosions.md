@@ -1,0 +1,238 @@
+# Explosions and the grenade launcher
+
+Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
+
+- **Explosions** (`lib/explosions.ts`, `engine/explosions.ts`, `lib/explosionLook.ts`; phases 3
+  and 4 of the grenade launcher's spec): what a blast does, whatever burst, and how it looks.
+  A rocket and a grenade each say where they burst and whose they were (`Burst`); the weapon's
+  `BlastTuning` (a launcher's `launcher`, a grenade launcher's `grenade`) says how hard; the
+  step makes each an explosion in part 7 and applies it. Neither knows the other: the next
+  thing that bursts needs only a `Burst` and a `BlastTuning`.
+  - **Damage falls off evenly** (`blastShare`): all of `blastDamage` at the centre, down to
+    `edgeDamage` of it at `blastRadius`, measured to the nearest point of someone's box, and
+    nothing past it. The player takes health; an enemy takes it in hits, one for every
+    `EXPLOSION.hitWorth` (25), so its health can be part of a hit (`woundEnemies`).
+  - **It takes as much as it sees** (`exposureOf`): three lines from the burst up the middle of
+    each box, to the legs, the middle and the head (`EXPLOSION.sightLines`); the damage and the
+    throw are the share no block crosses. A wall hides all of someone, a barricade (1 m) the
+    legs and middle of someone behind it, so a blast on the far side of one takes a third.
+    Before phase 3 one line went to the middle, and a barricade hid all of anyone. The lines are
+    `lib/ray.ts`'s, not Rapier's: the step never asks the world about the level (see The
+    physics engine). `sightLinesOf` gives them, each clear or not, and an explosion keeps who it
+    could reach as it went off (`Explosion.among`, the step's own list): nothing in the rules
+    reads it, the physics debug view draws those lines.
+  - **People are thrown at a speed** (`Wound.knock`, `knockback`), whatever they weigh: her
+    (`knock`) and the enemies (`throwEnemies`), as their damage falls off. They are no dynamic
+    bodies, and the speed is how a throw feels, tuned as one.
+  - **What moves freely is pushed by an impulse** (`blastShoves`, `blastPush` in
+    newton-seconds): the pieces of what was cut (`heftOf`: their volume at
+    `FRAGMENTS.density`, a body's, so a soldier of some 103 L weighs 103 kg; `shoveFragments`)
+    and the grenades in the physics engine's world (`BodiesPort.push`, from the world's next
+    step on). Away from the burst, straight up from one right at it, only if it sees the thing's
+    middle; it adds the impulse over the thing's mass, so a heavy piece barely moves and a light
+    one flies, but nothing faster than `EXPLOSION.maxThrow` (20 m/s) at the centre, as much
+    less further out as the damage: a crumb or a grenade beside it is not shot off at hundreds
+    of metres a second. Before phase 3 every piece was thrown at `blastPush` m/s whatever it
+    weighed.
+  - **Kept while it is drawn** (`GameState.explosions`, `addExplosion`, aged by
+    `ageExplosions` on game time and let go after `EXPLOSION.shown`, 2.5 s: a grenade's smoke).
+    Nothing in the rules reads them, so keeping them longer changes no fight; pause, slow motion
+    and single steps hold what is drawn, and the view keeps nothing of its own.
+  - **A grenade's blast has a look of its own** (phase 4; `blastLook`, pure and tested: every
+    flame, spark and puff from the explosion's id and age, rolled with `chance`). A white flash
+    (0.12 s), flames spreading out and up from its centre to `BLAST_LOOK.fireball` of its radius
+    and cooling from white through its weapon's `shot.color` and `impactColor` to an ember,
+    sparks flung out and falling as streaks, and a shockwave ring running over the ground out
+    to the blast's radius, so it shows how far it reached: all over by `BLAST_LOOK.fire`, the
+    spec's 1 s. Its smoke, born from the fire, rises, swells and thins until 2.5 s. Its colours
+    are its weapon's shot colours, not content of their own (decided with the owner: a look in
+    the definition when the two launchers need to differ by more than that).
+  - **Drawn in three draw calls, however many go off** (`engine/particles.ts`: one instanced
+    quad a layer, each copy placed, sized, tinted and faded by attributes, shaped in its shader,
+    fogged): the flash and sparks added up, the flames and smoke mixed in and drawn back to
+    front (added up, a dozen flames came out white in daylight), the shockwave and a glow lying
+    on what it burst over (`groundBelow`: the floor or a block's top, 3 cm above it, or they
+    fight it for pixels). Nothing is made per blast; the layers are made with the view. A frame
+    with a blast going off took about 6 more draw calls in a browser (100 to 106 or so).
+  - **Room for the most the editor asks, the youngest first** (`BLAST`'s `bright` 256, `clouds`
+    512, `ground` 32; phase 6). A blast is 21 bright, 28 clouds and 2 on the ground; at the
+    editor's fastest (rounds 30, cooldown 0.1 s, reload 0.2 s) up to 27 go off together, and on
+    the yard they asked for 187, 429 and 15. With room for 160 and 256 the oldest were drawn
+    first and the newest dropped (100,514 clouds in 20 s, a new blast drawn without its fire);
+    now the youngest are drawn first, so what a full layer drops is old smoke, and at the
+    editor's fastest nothing was dropped (432 clouds at most, 195 bright).
+  - **Its light is a pool made at the start, dark when unused** (`BLAST_LIGHTS`, 2: adding a
+    light recompiles every material, so none is added per blast). The youngest blasts throw them,
+    in their fire's colour, fading in 0.45 s. **None on a low tier** (`lowTier`): each point light
+    is worked out for every pixel of every lit surface, even at intensity 0, and the glow on the
+    ground stands in for it there.
+  - **A rocket's is drawn as before** (the owner keeps the rockets as they were for now): a
+    fireball in its weapon's `impactColor` and a core in its `shot` colour, swelling to the
+    radius and fading over 0.7 s (`FIREBALL`), a pair of meshes each; no light, no trail, no
+    shake. Giving it the grenade's look is the weapon check in `createExplosionView`
+    (`paletteFor`) and `shaking` in `createGame`.
+  - **Tested** (`explosions.test.ts`): the falloff, the sight lines through a wall and over a
+    barricade, wounds and throws as much as is seen, impulses over the mass, the cap, up at the
+    centre, nothing behind a block. In the step (`game.test.ts`): a grenade lying in a blast is
+    pushed away in a real Rapier world and does not burst, and a light piece flies faster than a
+    heavy one.
+
+- **Grenade launcher** (`lib/grenades.ts`, `engine/grenades.ts`,
+  `content/weapons/grenade-launcher.json`; built in phases from the owner's spec, all six): a
+  weapon with a `grenade` (a `GrenadeTuning`) lobs grenades, which the physics engine moves (see
+  The physics engine).
+  - **Hold, let go, and a salvo falls on a circle** (its file's `salvo`, a `SalvoTuning`;
+    `lib/salvo.ts`, pure; `GameState.salvo`). A grenade launcher without a `salvo` fires a
+    grenade at the crosshair each `cooldown` while the trigger is held, as this one used to; the
+    tests still play with one (`TEST_GRENADE_LAUNCHER`).
+    - **Charging** (`stepSalvo`): held, the circle's middle goes from `minRange` to `maxRange`
+      of her over `chargeDuration`, evenly, and stays there. Only the range is charged. It is on
+      the vertical line through the crosshair (`targetAhead`), however high or low the camera
+      looks, on top of what stands there, and no further than the map's edge. The crosshair gives
+      it its way, not its distance. She faces it, and the weapon points up the arc to it.
+    - **Let go of, everything is settled in that step**: the circle, and a point for each grenade
+      (`impactPoints`: `count` of them, or the rounds left, spread evenly over `radius` as a
+      sunflower's seeds are, the whole turned by a roll of the seed, so a test replays it). The
+      first leaves then and the rest `interval` apart, each up its own arc from wherever her
+      muzzle is by then. **The nearest goes first**: sent after a further one, it caught it up
+      and the two burst 0.01 s apart.
+    - **Only the player lets go** (`Trigger.released`, `lib/mouse.ts`): the button taken away
+      (Escape, another window, a cancelled pointer) calls a charge off and sends nothing, and so
+      do another weapon, going down, and R, which reloads. On its way out a salvo ends only with
+      another weapon or going down: the trigger and R do nothing, so one is never two. After it,
+      nothing charges until `cooldown` has passed from the last grenade, or the magazine is in.
+    - **Its grenades do not throw one another off** (`Grenade.steady`, until one touches
+      something): the blast of the first pushed the ones still flying up to 2.4 m off their
+      points. Any other blast pushes them as before. Measured on a real world: each bursts within
+      0.11 m of its point, 0.15 to 0.25 s after the last.
+    - **What is drawn is what would be sent** (`Targeting`, worked out in the step from the very
+      `lobShot` a grenade leaves on; `createTargetingView`): the arc is `arcAhead`'s, to the first
+      block in its way or the ground, and only while it charges; the circle lies flat on the floor
+      and on the top of each block it reaches, cut to their edges and the map's, shows faintly
+      through what is in front, and stays until the last grenade has left. Its colour goes from
+      the shot's `color` to its `impactColor` with the charge. One sheet of points draped over the
+      blocks hung down the walls like a curtain: it is a disc a surface instead. It decides
+      nothing: the physics engine flies the grenades.
+    - **The low arc stays low**: near `minRange` it is almost flat, so a wall (2.6 m) close in
+      front stops it, and the preview shows it stopping there. A slower shot (the weapon's
+      `speed`) climbs higher, and reaches less.
+    - **Online**, matches have no shooting yet. A salvo takes only the trigger and the aim ray, in
+      the step, so a server running the step decides its range, points, rounds and blasts itself;
+      nothing of the view goes back into the rules.
+    - `contentProblems` (`salvoProblems`) refuses one on a weapon with no grenades, its nearest
+      past its furthest, a circle whose far side is out of the grenades' reach, and more grenades
+      than the magazine holds.
+  - **Who carries one**: the player only, on key 3 (`PlayerDefinition.grenadeLauncher`), held
+    where she holds her gun (`carriedGrenadeLauncher`). `contentProblems` refuses one that is no
+    weapon or fires no grenades, a weapon with both a `launcher` and a `grenade`, and an enemy
+    carrying one.
+  - **It lands where it is aimed** (its salvo's point; without a salvo, the crosshair):
+    `lobShot` sends it from her weapon's muzzle on the low arc of the two that reach that point
+    at its weapon's `speed` (`lobVelocity`, under `PHYSICS.gravity` times its `gravityScale`), the
+    weapon pointed up that arc (`GameState.aim`, `GRENADE.aimAlong` up it), not at the point under
+    it. One out of reach goes at 45° and falls short. `inherit` adds that share of her own going
+    over the floor (0: none). It fires as its magazine allows, and only once the physics engine is
+    in: before, nothing fires or charges, and no cooldown nor round is spent.
+  - **Its magazine** (its file's `magazine`, `lib/magazine.ts`, `GameState.magazines`; phase
+    5): 6 rounds, reloaded whole in 2.5 s, with no spare rounds to run out of. A grenade spends
+    a round; the last sets it reloading at once, and so does taking it up empty; R starts a
+    reload while it is not full. Nothing fires while it reloads (and the weapon is aimed at
+    nothing, so the reload is drawn), and full again it fires, or begins to charge, in that same
+    step if the trigger is held. A trigger pressed on it empty clicks (`dryFire`). Putting it away calls a reload
+    off, its rounds kept (no reload runs in her pocket), and so does going down; she comes back
+    with every magazine full, as a game starts. Only her
+    weapons have one: `contentProblems` refuses a magazine on a weapon an enemy carries (they
+    never reload). Rockets have none.
+  - **Its recoil** (its file's `recoil`, `lib/recoil.ts`; phase 5): only seen. The weapon jumps
+    back 8 cm in her hands and its muzzle tips up 8° (on game time, see Weapons), the view tips
+    up 1.5° (on real time, see Camera), all back in 0.25 s; her aim, and so where the next
+    grenade lands, never moves, and neither does she.
+  - **A grenade's life** (`Grenade.phase`): made by the shot (`created`), put into the world as
+    the same step's grenades fly (`flyGrenades`: a ball, `ballOf`, with continuous collision),
+    moved by it (`active`: the state keeps a plain copy of where the world left it), then burst
+    or lost, taken out of the world and the state in that one step, so nothing bursts twice. It
+    meets the level and the enemies, never her nor another grenade (`grenadeMembership`).
+  - **When it bursts** (`detonation`, `burstsOn`): `impact`, on the first thing it touches;
+    `bounce`, on an enemy it touches, bouncing off the level; `timed`, bouncing off everything;
+    and any of them when its `fuse` runs out. Under `GRENADE.lost` it is lost and nothing
+    bursts. A knock it does not burst on, harder than `GRENADE.knockSpeed`, is heard
+    (`grenadeBounce`, as loud as `clankLoudness` says).
+  - **Its blast is an explosion, as a rocket's is** (see Explosions), its radius, damage,
+    push and knockback the grenade's own: 100 at its centre down to nothing at 6 m, from
+    everyone in it as much as it sees of them, her too; 800 N·s pushing the pieces and the
+    other grenades. It has a look of its own (phase 4, see Explosions): flash, fire, sparks,
+    smoke, a shockwave out to its radius, a light, and the camera shaken (see Camera).
+  - **Seen and heard**: `createGrenadeView` draws each between the world's last two steps,
+    turned as the world turned it (so one rolling is seen to roll): a ball in its weapon's body
+    colour, a band in its accent, a light in its shot's colour blinking quicker as its fuse runs
+    out. **A launcher's grenades are copies of three instanced meshes** (phase 6: shell, band and
+    light, made with room for 8 and twice that as more fly), so forty cost the draw calls one
+    does: four with the shell's shadow. A mesh a grenade, as before, cost four each: 39 at once
+    took the frame from 111 draw calls to 265; instanced, 120. **In flight it leaves a smoke trail** (`lib/trail.ts`): a puff every 0.4 m it is drawn
+    going while faster than 5 m/s (none rolling or at rest), each growing, rising and fading
+    over 0.6 s, from a pool of 96 in one draw call; a grenade gone takes its trail with it, its
+    puffs fading in 0.15 s. `grenadeLaunch` is its own recording (`grenade-launcher-shot.mp3`,
+    the owner's). Its blast is still the rocket's `explosion` and its bounce the pieces' clank,
+    and its reload's `reload`, `reloaded` and `dryFire` are made stand-ins (see Sound): the
+    owner will give recordings later. **The HUD's slot 3** (`WeaponBar`) shows its rounds left
+    of those it holds (`5/6`, and a pip each, those left lit), and while it reloads, how far
+    (a bar, in twentieths); `ControlsHint` says what R does, and how the salvo is fired.
+  - **Many at once** (phase 6): each has its own id, is in the world exactly while it is in the
+    state, bursts once, and never meets another. `game.test.ts` fires one every tenth of a
+    second from a magazine of 30, set to burst on a 2.5 s fuse (some 25 in the world at once),
+    and holds every step's world to the state, every blast to one grenade, and the world to the
+    level's colliders and the people's at the end; `engine/grenades.test.ts` steps the game on a
+    real world and holds every grenade drawn, at the end of the frame's way, to where the world
+    has it, and at its start to where it had it a step before.
+  - **Its numbers stay as they are** (phase 6, the owner's call): measured from her normal view,
+    a grenade bursting 3.8 m ahead takes 44 of her health, 5.3 m ahead 18, 8.6 m ahead none. The
+    6 m radius is kept.
+  - **Tuned in the editor** (phase 5; Weapons, the grenade launcher picked): its Magazine
+    (rounds, reload time), its Recoil (kick, muzzle climb, view kick, settles in), its Salvo
+    (nearest, furthest, charge time, circle radius, grenades, gap) and its
+    Grenades (cooldown, fuse, bounce, and the blast's five, as a launcher's rows:
+    `Tuning.magazines`, `Tuning.recoils`, `Tuning.salvos`, `Tuning.grenades`). How it goes off (`detonation`)
+    and the ball (radius, mass, friction, gravity, damping, drag, inherit) stay its file's.
+    Export and Save to project write them back to `weapons/grenade-launcher.json`.
+  - **Done when it held**. The salvo, in headless Chrome (M1 Pro, a scratch page mounting
+    `GameView`, her untouchable): held, the circle went out from 9 m to 20 m, gold to orange, and
+    stayed there held on; let go, the six left one after another, slot 3 counting down, and burst
+    across it in turn. 1 and Escape while it charged spent no round, and a click during a salvo
+    sent no other. Zoomed in on at 20 m as she walked, the circle did not flicker. Holding it cost
+    one draw call more and about a millisecond of a frame, and twelve salvos in a fight left the
+    scene's objects and textures as they were. The phases before it, when it fired at the
+    crosshair, in a browser on the yard: 3 put it in her hands, a click lobbed a
+    grenade onto the floor under the crosshair some 5 m off, seen in flight with its shadow,
+    and it burst there 0.2 s later in a 6 m fireball, both sounds played; held, it fired every
+    0.8 s. In tests on real worlds a lob lands within 6 cm of its point (to 20 m), one set to
+    `bounce` bounces off a wall and bursts on its fuse, one set to `timed` rolls some 3 m and
+    is still a second after it lands. Phase 4, in headless Chrome on the yard: a grenade left a
+    faint trail in flight that faded 0.15 s after it burst; the blast flashed white and lit the
+    wall behind it, its fire spread orange with sparks streaking out, its ring ran over the
+    floor, and its smoke rose grey to 2 s and was gone by 2.5 s; one pool light was lit, none on
+    the low tier, where the glow and the ring drew on the floor. A rocket on key 2 still burst
+    as its fireball, with no light. The shake was measured as in Camera. Phase 5, in headless
+    Chrome on the yard (a scratch page mounting the admin's game, her untouchable): the
+    trigger held, six grenades left 0.8 s apart and slot 3 counted down from 6/6 to 0/6; the
+    last set it reloading at once, with its sound, nothing left it for 2.5 s while the bar
+    filled, and it was full and fired again in one step, the trigger still held. R with five
+    left filled it in 2.5 s. 1 a second into a reload called it off, the rounds kept, and no
+    reload ran with the gun in her hand; taken up empty, it reloaded from the start, and a
+    click on it then clicked dry. Seen from her side (the drawn camera moved, in that page
+    only), the weapon was let down and turned across her, her left hand back at the breech,
+    half way through a reload, and on a shot it jumped back with its muzzle tipped up, then
+    was where it had been aimed. The view's kick was measured as in Camera. Rounds raised to 8
+    in the editor's Magazine part showed 6/8 on slot 3 at once, and R then filled it to 8/8.
+    Phase 6, in headless Chrome (M1 Pro, a scratch page mounting `createGame`, her
+    untouchable, 20 s with the trigger held): at the editor's fastest, 9 grenades at once, the
+    frame at 129 draw calls at most (138 before), no particle dropped (100,514 before); set to
+    burst on a 4 s fuse, 39 at once and 120 calls (265 before). Three minutes of it left the
+    renderer's textures at 23 (86 before) and the scene's objects where they were. The
+    physics debug view, on the arena: a blast drew its centre, its reach and its three rings,
+    green lines to her and a red one to a soldier behind a barricade; grenades in flight drew
+    their paths, velocity arrows and arcs ahead, those piled at a barricade their contacts and
+    normals, over the level's colliders and the people's boxes; on the yard, seen from the
+    side, one grenade's path, arrow and arc over a wall. In the workbench's Arena (a scratch
+    page mounting `Workbench`), its Debug switch drew it over the game with its legend, and a
+    grenade's blast its reach and rings. The admin's toolbar button at `/` was not tried in a
+    browser (it needs an admin signed in): `EditableGame.test.tsx` holds it.

@@ -1,0 +1,120 @@
+# The clock, the step, and the engine beside React
+
+Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
+
+- **Physics runs at a fixed 60 Hz** (`tick` in `lib/clock.ts`: a pure accumulator, called once
+  a frame by `createGame.ts`); rendering interpolates between the last two steps. Don't put
+  `dt`-dependent game rules in the render path.
+  - **Slow motion and single steps are the clock's, not the rules'**: `tick` takes the frame
+    time, a time scale (`Game.setTimeScale`, 0 to 1) and the steps asked for while paused
+    (`stepOnce`, `Game.stepOnce()`). At a quarter speed the steps come a quarter as often; each
+    is still `STEP` long, so nothing in `lib/` knows. The animations, the shots and the pieces
+    are drawn on the game's time (`elapsed`), the camera and the mouse on the real one (`real`),
+    so looking round stays quick in slow motion. A step asked for while running is dropped.
+  - **A kill by the laser is a beat of slow motion** (R7 of the slicer's plan): the step says
+    `cutDown`, and `createGame` runs the clock at `beatSpeed` of the speed it is set to (the
+    arena's quarter included) for 40% of `beatLength`, then eases back to full by its end
+    (`beatScale`, `lib/clock.ts`). The beat goes by real seconds (`createGame` adds the clock's
+    `real`), and not at all while paused; another kill starts it again, never deeper. Both
+    numbers are the character's tuning (the editor's Character section, saved in
+    `player.json`); `beatLength` 0 turns it off. A kill by a shot or a rocket is no beat.
+- **The step** (`lib/game.ts`): one step of the whole game is one pure function,
+  `stepGame(state, { input, dt, setup, ports })` → `{ state, events, cameraYaw }`. Every rule
+  of the step is in it; `createGame` holds none.
+  - **The game is one plain object** (`GameState`): the player, her heading, vitals, weapon and
+    aim, which of her weapons is in her hand (`armed`, 1, 2 or 3), her launcher's `reload`, her
+    grenade launcher's `grenadeCooldown`, her weapons' `magazines` (rounds left, and the reload
+    of the one in her hand: see Grenade launcher), her `salvo` and what is drawn of it
+    (`targeting`), the laser and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
+    (`rockets`), the grenades (`grenades`), the explosions going off (`explosions`), the drones
+    and their shots, the pieces, the step's `noises`, the score (`enemiesDown`), and `before` (what the step began
+    from, drawn between; set again on a respawn so nothing glides). `createGameState(setup)`
+    starts one.
+  - **What it is played on is not state** (`GameSetup`: the level, the content, her carried
+    weapon, launcher and grenade launcher, the enemies' world with its roster and seed, the tuning, the mode,
+    untouchable),
+    made by `gameSetup({ content, level, tuning, seed })`. The handle's setters change one or
+    the other: `retuneSetup` and `retuneGame` for new tuning, `respawnEnemies(state, world)`.
+  - **What she asks of it** (`GameInput`): the keys' intent, the camera's yaw, the trigger, the
+    laser's key and button, the weapon picked (`pick`: 1, 2 or 3, or none), the reload key
+    (`reload`: R), and the aim ray from the camera through the crosshair, the middle of the
+    view (`AimRay`), all read once per step before it.
+  - **Its order is fixed** (its doc comment lists the eleven parts): controls, the weapon picked
+    first, the weapon put away no longer reloading; enemies, hearing the last step's noises;
+    the player; her weapon, launcher or grenade launcher, as its magazine allows (it reloads
+    first, then fires, then spends the round; a launcher with a salvo charges and sends it here,
+    a grenade a step at most); the drones; hits; the rockets, then the grenades (the physics engine's
+    world, stepped once, there), and every burst an explosion; the pieces; the laser, a cut a step at most;
+    bolts, health and respawn; the enemies' own sounds. **Tests pin it by its
+    effects** (`game.test.ts`): enemies see her where the step found her (they move first), a
+    noise is heard in the step after it was made, and a cut's pieces are what the rest of the
+    step's beam meets. Each of them fails with its part moved. Move a part only with a test
+    that says why.
+  - **What it causes outside itself is a list of events** (`GameEvent`, in the order they
+    happened): `sound` (a named sound, already heard from where she stood), `file` (an enemy's
+    own sound), `loop` (the laser's hum and its sizzle, each every step, `null` to stop),
+    `playerFired` (a muzzle flash, and the weapon's `recoil` to draw, or `null`) and
+    `enemyFired` (muzzle flashes), `enemiesDown` (the score), `cutDown` (the
+    laser killed: a beat of slow motion), `health` (whole points, when they change),
+    `respawned`, `armed` (she took up the weapon on a key), `reloading` (her launcher fired:
+    it is ready in `seconds`) and `exploded` (a blast went off: where, how far it reaches,
+    whose; the camera shakes). `createGame` plays them and decides nothing.
+  - **The laser's work on meshes is a port** (`LaserPort<S, P>`, `lib/cuttables.ts`, in
+    `GamePorts`): a thing to cut as a solid, put at its pose (`solid(target, at)`), where a ray
+    meets it (`meet`), the contact in the solid's frame, the cut (`slice`) and drawing a piece
+    (`addPiece`). The step hands the solids back and never sees a mesh. `createGame` gives one
+    over its views (`Sliceable`, `sliceSolid`); tests give `createBoxLaserPort`
+    (`lib/testLaserPort.ts`), boxes and no WebGL. **A whole game replays without WebGL**:
+    `game.test.ts` plays a scripted player on the fixtures twice and gets the same game, cuts
+    included.
+  - **The physics engine's world is a port too** (`GamePorts.bodies`, a `BodiesPort`, see The
+    physics engine), and optional: none until Rapier has loaded, none in a test that needs none.
+  - **The engine around it** (`createGame.ts`): each step, read the input, call `stepGame`,
+    give the mouse its yaw, play the events. Each frame, one `GameFrame` (the state, the
+    tuning, `alpha`, `elapsed`, `real`, `owed`, whether she respawned, the camera;
+    `engine/frame.ts`) to every view in `views`, each a `FrameView` (`sync(frame)`,
+    `dispose()`) adapting a `createXView` whose own `sync` keeps its parameters. The player
+    comes first (she places the camera), the laser last (it is drawn from her muzzle as drawn).
+    A new thing to draw is a view in that list.
+
+- **Pause menu** (`components/PauseMenu.tsx`): Escape opens it (it lets go of the mouse, and
+  letting go opens it; on a game whose mouse is already free, Escape itself does), and so does
+  the toolbar's Menu button, and `Game.setPaused(true)` freezes everything: no time passes, so
+  cooldowns, timers and bolts in flight all wait. **It covers the game, not the page**: it is
+  drawn in the game's area, not as a modal dialog, so with the mouse free the header (the
+  workbench, the account menu) and the editor stay usable. Resume carries on and takes the
+  mouse again (`Game.play()`, from its click or Enter, which it starts on), and so does a click
+  on the game around it: its dimmed backdrop lets the click through to the game, which locks
+  the pointer, and the page closes the menu on the lock. Escape does nothing in it (it cannot
+  take the mouse back). Restart starts a new game; Exit disposes it and shows a "Play again"
+  screen, with the player's best once the API has answered (see Runs).
+- **Engine → React**: the `Game` handle (`setTuning()`, `setPaused()`, `play()`, `played()` (what
+  the game has come to, for its run), `dispose()`; for the
+  workbench's Arena, `setTimeScale()`, `stepOnce()`, `setEnemyMode()`, `setUntouchable()`,
+  `respawnEnemies()`, and `CreateGameParams.enemyMode` and `untouchable`; for its Camera tab,
+  `setCamera()` and `lookFrom()`; for the physics debug view, `setOverlay()`) plus the
+  `GameEvents` callbacks passed to `createGame` (`onEnemiesDown(total)` feeds the Scoreboard,
+  `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`, `onLoading(progress)`
+  the LoadingBar, `onPointerLock(locked)` Click to play and the pause on letting go,
+  `onWeapon(weapon)` the WeaponBar: a `WeaponHud`, when the weapon in her hand, the reload or
+  a magazine (rounds, of how many, and its reload, in twentieths) changes, `sameWeaponHud`).
+  When the
+  HUD needs more
+  game state, add a callback there; React never touches three.js objects. The score and health
+  come from the step's events (`enemiesDown`, `health`), which `createGame` hands to these
+  callbacks: what React sees did not change shape when the step became `stepGame`.
+  - **What the game reports never goes into `GameView`'s state.** Each report goes into a
+    `createLatest` store (`src/lib/createLatest.ts`) that `GameView` holds, and only the
+    component that shows it reads it (`useLatest`, `src/hooks/useLatest.ts`): `PlayerHud`, the
+    final score, and the studio's `StatsReadout` (its store is `EditableGame`'s). Health is
+    reported on every point, a dozen times a second while it comes back. In `GameView`'s state,
+    each report drew the whole view again, the editor with it, and a model preview given a new
+    object restarted on every hit.
+  - **The editor is shielded from play**: `EditorSidebar` is `memo`ized, and every prop
+    `EditableGame` gives it is stable (`useCallback`, module constants; its default models are
+    found once, `PLAYER_MODEL`, `ENEMY_MODELS`, never in a default parameter, which is a new
+    object each render). A new prop made in render undoes this. What `GameView` changes in
+    itself (the mouse taken, the menu) never draws it again either: the sidebar is an element
+    `EditableGame` made, the same one each time `GameView` draws. `EditableGame.test.tsx` counts
+    the editor's draws through hits, healing, a robot down and the mouse taken and let go of, and
+    fails on one.

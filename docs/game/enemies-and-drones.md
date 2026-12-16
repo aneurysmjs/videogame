@@ -1,0 +1,205 @@
+# Enemies, player health, drones
+
+Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
+
+- **Enemies** (`lib/enemies.ts`) have three moods, shown by the color of the light over their
+  heads (a robot's eye, without the model):
+  - **patrol** (yellow): walk a loop of points from the level's file, stopping at each to look round
+    (`pause`, `glance`: the way they will go next, then to either side). They notice the player
+    only in a cone in front (`fieldOfView`), within `sightRange`, with nothing in between, or
+    very close by (`hearingRange`).
+  - **chase** (red): they know where the player is, and fight from a place they chose
+    (below), firing bolts after a visible wind-up (the eye flares white).
+  - **search** (orange): they lost the player, were shot, or heard something. They check a
+    list of places (below), looking left and right at each, and give up when it is done or
+    after `memory` seconds.
+  - **They fight from a place, not at a distance** (`fight`, and `pickSpot` in
+    `lib/tactics.ts`): every `rethink` an enemy scores the places round the player and round
+    itself, and goes to the best. A place must have a **clear line of fire for the whole
+    body** (the eye and both shoulders, `bodyPoints`: an eye past the end of a wall is not a
+    place to shoot from) and be between `nearRange` and `farRange`; it scores better near
+    `idealRange`, for a short walk, apart from allies' places and bearings (so a group
+    **spreads round the player** instead of queueing), out of the lines allies shoot along,
+    behind a low block, and by the end of a wall it can step behind (`corner`). It stays while the
+    place holds (`spotHolds`), and **moves on after each bolt, when it is hit**
+    (`Enemy.shift`), and after `hold` seconds anyway. It runs to a far place (facing the way
+    it goes) and sidesteps to a near one facing the player, as it does backing off from a
+    player who came too close. Winding up, it stands still. Change how they position
+    themselves by changing the weights in `TACTICS`, not by adding branches to `fight`.
+  - **They aim where the player will be** (`leadAim`): the bolt is sent to where a player who
+    keeps going will be when it arrives (movement over the floor only, so a jump still dodges),
+    or straight at them when that point is behind a block. `EnemyTuning.aimLead` ("Aim ahead"
+    in the editor) is how much of the way: 0 is the old "shoots where you are". They **zero
+    in**: the first bolts at a player just spotted get only part of it (`ENEMY.zeroIn`), so
+    there are a few seconds to react, and breaking out of sight buys them again. The dodge is
+    to change direction once the bolt has left.
+  - **A bolt leaves the muzzle of their weapon, and the weapon needs the line** (`lineOfFire`
+    in `lib/enemies.ts`): the origin is `muzzleOf(aimWeapon(…))` for the enemy's type, held on
+    its right. Seeing the player is not enough to wind up: the eye comes round a corner before
+    the weapon does, and a bolt sent then went into the wall (some 3 in 100 did). So it winds
+    up only with a clear line from the muzzle, and gives up a wind-up that loses it.
+  - **They keep track round a corner**: for `intuition` seconds after losing sight, an enemy
+    still knows where the player is (`notice`), so it comes round a block the right way and
+    its place to shoot from follows. It cannot wind up without seeing them. Then it searches.
+  - **A search is a list of places** (`hunt`, `searchPoints`): where the player was last
+    known to be, then where they were heading, then places round about, hiding places first.
+    It runs to the first and goes on at `searchPace`. **A group splits them up** (`splitUp`):
+    a place one searcher is going to comes off the others' lists, and of two going to the same
+    place the nearer keeps it.
+  - **They hear, and tell each other**: `stepEnemies` takes the step's `noises` (`Noise`).
+    `gunfire` (the player's shots, within `earshot`) brings patrolling and searching enemies
+    to where it came from; a `cry` (one of them going down, within `alertRange`) brings those
+    patrolling. `stepGame` collects them during a step (`GameState.noises`) and gives them to
+    the next. An enemy
+    that sees the player keeps every ally within `alertRange` informed, each step, so one
+    walking up to a fight joins it. Being shot sends an enemy looking for the shooter.
+  - **They take turns to shoot**: only one winds up at a time, with `volleyGap` after each
+    bolt, so a crowd stays fair, and **never with an ally in the way**, nor, with a launcher,
+    with itself or an ally where its rocket would burst (`clearOfBlast`: the blast's radius
+    round where the player will be). Keep those rules if you add enemies or weapons.
+  - **They take cover between shots, and wait their turn out of sight** (`Enemy.shelter`;
+    `pickShelter`, `isHidden` in `lib/tactics.ts`). An enemy has nothing to do in the open
+    while it cannot shoot yet (more than `peek` left of its cooldown) or others are ahead of
+    it in the line (`aheadInLine`: the shortest cooldown first, then whoever has waited
+    longest, `Enemy.waited`). If something tall is a short straight dash away
+    (`TACTICS.shelterSteps`), it goes where nothing of it shows, and comes out when it is
+    next. A group that used to stand round the player waiting now shows a few at a time and
+    fires as many bolts. The limits, each with a test:
+    - not from a player it has only just spotted (`peek` is no less than `reaction`): first it
+      shoots;
+    - not from a player closer than `nearRange`, who would only follow it round: it backs off,
+      facing them;
+    - never longer than `hideFor` without news, so it does not lose track. **An ally that sees
+      the player keeps hidden ones informed** (`stepEnemies`), so only one alone has to come
+      out to look;
+    - it comes back out the short way, where it was (`shift` is dropped on hiding): sent
+      somewhere else from behind a wall it was unseen for so long that it went searching for a
+      player standing in the open;
+    - with nothing to get behind, all of this does nothing: it fights in the open as before.
+  - **They close in from cover to cover** (`ENEMY.advanceBeyond`; `pickBound`, `wayInShadow` in
+    `lib/tactics.ts`). While the place an enemy will shoot from is further off than
+    `advanceBeyond`, each `rethink` it makes for the hidden place on its way there
+    (`Enemy.shelter` again): against a wall or a pillar with nothing of it showing, no further
+    than `TACTICS.bound`, at least `boundGain` nearer its place, the least out of its way, and
+    not where an ally stands. It comes at it **through its shadow**: what hides a place hides
+    the line behind it too (from the player through the place and on), so it crosses to that
+    line and comes up along it, instead of running at the place in plain view. Within
+    `advanceBeyond` the rules above take over: it waits behind that wall if it cannot shoot
+    yet, or steps out to its place. The limits, each with a test:
+    - it winds up and shoots on the way as it would anywhere;
+    - only while it would hide at all: with news of the player within `hideFor`, and not from
+      one closer than `nearRange`;
+    - the hidden place is chosen again each `rethink`, for where the player is now (one they
+      have moved to see is given up), and so is the place to shoot from;
+    - with nothing to come up behind on its way it goes straight in, and it does not turn
+      aside for a wall that is not on its way.
+
+    **On this map it is a short leg**: they notice from `sightRange` at most and shoot from
+    about `idealRange`, so the first place is some 6 units off, and they are shot in the fight
+    far more often than on the way in. It shows where there is ground to cover (a long line of
+    sight, an enemy an ally called over), and changes little in a fight at close quarters.
+
+  - **A hit makes them duck**: it puts off the next shot by `flinch`, which is what sends an
+    enemy with cover behind it. One hit while winding up shoots first.
+  - **They get out of the laser's way**: `PlayerView.beam` is the beam as it was last step
+    (`stepGame` passes it). Within `beamRoom` of it an enemy gives up a shot it was winding
+    up, holds its fire, and goes behind something, or straight away from the beam when there
+    is nothing. One that stays put is still cut.
+  - **They find their way** with `lib/navigation.ts`: a walkable grid built once from the
+    level (`createEnemyWorld`), A* on it, and the route pulled straight wherever a straight
+    line is clear. They go straight when the line is clear and re-plan every
+    `repathInterval`.
+  - Each step they move first, then the player (who collides with them like blocks), then the
+    shots (`Target`s, reporting the ids hit), then `hitEnemies`: a type's `maxHealth` hits to
+    go down (3 for type 1), then a respawn at the patrol start its `respawnDelay` later. Enemies **never move into the player** or closer
+    into each other, so nobody is shoved and nobody gets stuck. The aim (`aimPoint`) counts
+    them too.
+  - **How much they do is a mode** (`EnemyMode`, `stepEnemies({ mode })`, `Game.setEnemyMode`):
+    `fighting` (the game), `patrolling` (they walk their patrols and never see, hear or notice
+    the player: the rules are given a player who is down and no noises) or `frozen` (each one
+    up stands where it is: no step, no shot; it can still be shot, cut and go down, and comes
+    back at its respawn). For the workbench's Arena; the game always fights.
+  - **Everything they decide is pure and has no randomness**: what differs between enemies
+    comes from their `id` (the directions each weighs, how long each holds a place). So a
+    fight can be replayed in a test: `enemies.test.ts` runs whole fights (`skirmish`) and
+    checks what happened. Test a new behaviour that way, and check the test fails without it.
+    The fight tests tune every type the same (`everyKind`), so the types rolled change nothing.
+  - **Types of enemy are content, not code** (see Content): each is a definition in
+    `content/enemies/` (`soldier.json`: `enemyType1`, the armoured soldier; `runner.json`:
+    `enemyType2`, the runner, quicker to move and to fire but down in two hits, and hurting half
+    as much; `rocketeer.json`: `rocketeer`, the soldier with a rocket launcher, see Rocket
+    launcher). **No file in `lib/` names one.** The rules get them as `EnemyWorld.roster`, a
+    `Roster` of `EnemyKind`s (`{ id, tuning, hold }`: what the rules need, nothing of the look),
+    in `order`; `rosterOf(definitions, tuning.enemies)` builds it, and `Game.setTuning` builds it
+    again. They fight by the same rules; every rule reads the enemy's own kind (`kindOf`;
+    `think` hands `fight`, `hunt` and `patrol` an `OwnWorld`, and takes the muzzle from the
+    kind's `hold`). Turn-taking goes by the shooter's type: after one fires, everyone waits that
+    type's `volleyGap`.
+    - **The type is rolled at every spawn and respawn** (`rollType`, walking the roster in
+      order), weighted by each type's `share` (0: never; every share 0: all the first type). It
+      is random-looking but pure: a hash of `EnemyWorld.seed`, the enemy's `id` and its `lives`
+      (respawns so far). So a test replays a game, while `createGame` draws its `seed` with
+      `Math.random()` (a test page can pass one) and each game has another line-up. A new
+      `share` shows at the next respawns; nobody already up changes type. A test pins the
+      line-ups a few seeds rolled before the types were definitions.
+    - **Bolts belong to their shooter's type**: `stepEnemies` returns `EnemyShot`s (a `Shot`
+      with its `type`, and `by`: the id of who fired, for the flash at its muzzle), and
+      the game keeps one `Flight` per type (`GameState.bolts`), each with the speed, lifetime
+      and damage of the weapon that type carries (`EnemyKind.weapon`), and `createGame` one
+      shot view per type in the look of its weapon's `shot` (the runner's light rifle's are
+      thinner and pink).
+    - **To add a type**: copy a file in `content/enemies/`, give it a new `id` and `order`, and
+      change what makes it itself. Nothing else: the editor, the schema, saved settings, the
+      rules and the views all go through the definitions. Its `model` is a folder in
+      `assets/characters/` (another type's, or a new one; none: the robot). An `id` is what
+      saved settings keep: never change a shipped one (`label` is the name people see).
+
+- **Player health** (`lib/vitals.ts`): bolts (`stepFlight` with the player as the only target)
+  take the `damage` of the weapon that fired them; health comes back after `regenDelay` without a hit. At 0 the player is
+  down: input is ignored except looking around, enemies forget them, and after
+  `respawnDelay` they come back at the spawn with a short `spawnShield`. Enemy bolts and the
+  player's shots are the same `Flight` data (`lib/shooting.ts`), drawn by two `createShotView`s
+  with different styles.
+- **Drones** (`lib/drones.ts`): four fly round the player the whole time, each on its own route
+  from `DRONE_ROUTES` (how far out, how high, how fast and which way round, how much it rises and
+  falls). A drone eases toward its place on its route (`follow`), so they trail a little when the
+  player runs and never move in step. Add or change a drone by editing a route.
+  - **Route radii stay at least half a unit apart**, more than a drone is wide, so two drones can
+    cross paths without touching. A test checks that they never do.
+  - **They shoot the nearest enemy within `range`** that they have a clear line to (`clearLine`,
+    `lib/ray.ts`), patrolling or not, and **take turns** like the enemies do: one shot at a time,
+    `volleyGap` apart. `range` is a little under `ENEMY.farRange` on purpose: an enemy holding
+    back is only reached by the drones passing on its side, and all four join in once the player
+    closes in. At `farRange` or more the drones do most of the fighting by themselves.
+  - Next to a block a drone tucks in over the player's head rather than fly through it. While
+    the player is down the drones hold fire and sink to the floor; they come back with the
+    player at the spawn.
+  - Each step, after the player's weapon: drone shots in flight move, `stepDrones` runs and its
+    shots are launched, and their hits go to `hitEnemies` together with the player's. Drone shots
+    are a third `Flight`, drawn by a third `createShotView`.
+  - Drones can't be hit and block nothing: enemies, bolts and the player's aim ignore them.
+  - **Two of them lift her on a jump made in the air** (`DroneOwner.lifted`, from
+    `risingOnAirJump`; `Drone.lifting`). It is a look: the jump is the physics', made on the
+    press, and never waits for them (see Movement). On that step the two lowest drones
+    (`liftersOf`: the same two until it is over) leave their laps for under her feet, and are
+    there within a tenth of a second: each is first carried along with her (`owner.velocity`),
+    then closes at `DRONE.rush` (25 a second, against `follow`'s 8). When she stops rising they
+    fly back to their laps, which went on turning meanwhile.
+    - **Under her soles, either side of the middle, in line with their laps** (`underFoot` 0.25
+      below, `footSpread` 0.28 out; `underFoot()`): not her left and her right foot. Each then
+      darts straight in and leaves by its own side. Sent to a foot each, the two flew back
+      through one another.
+    - Never into the floor or a block she is over (`groundUnder`): they stay a drone's room
+      above it, so a jump made just over the ground has them at her ankles.
+    - **They hold fire while they lift** and face the way she does; the others go on as they
+      were. One drone alone goes under the middle; with none she jumps the same.
+    - Down, nobody is lifted (`liftersOf`).
+    - **The limit**: with four (the game's) no two ever touch, lifting or flying back, and a
+      test says so over many timings; nor do the pair with 2, 3, 8 or 12. With more than four
+      (laps shared), one flying back can brush one on its lap for a frame. Only a look: drones
+      block nothing.
+  - **Seen, not heard**: a lifting drone burns a jet under it (`engine/drones.ts`: a cone,
+    unlit and additive, fading to its point by vertex colours; never a light, which would
+    recompile every material) and its eye and band flare. She **stands on them** while they
+    lift (`liftedAir`, see The character's model). The second jump sounds as the first does:
+    the lift has no sound of its own.

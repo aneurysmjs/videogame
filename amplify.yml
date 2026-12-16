@@ -3,7 +3,7 @@
 #
 # A static site: `pnpm build` writes dist/client, and that folder is what is served. No server of
 # ours runs. The rewrite rule that serves the shell for every page lives on the app, not here
-# (CLAUDE.md, Hosting).
+# (docs/hosting.md).
 version: 1
 frontend:
   phases:
