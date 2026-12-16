@@ -123,9 +123,25 @@ async function tryIt(): Promise<void> {
   const driver = drive();
   driver.add(ana, randomWalk(1));
   driver.add(ben, randomWalk(2));
+  // Until they leave, a close is the server's: say so and stop, rather than print a frozen match.
+  let ended: string | null = null;
+  for (const [name, client] of [
+    ['ana', ana],
+    ['ben', ben],
+  ] as const) {
+    client.closed.then(({ code, reason }) => {
+      ended ??= `The server closed ${name}'s socket: ${code}${reason ? ` (${reason})` : ''}.`;
+    });
+  }
   const seconds = Number(values.seconds);
   for (let second = 1; second <= seconds; second++) {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await sleep(1000);
+    if (ended) {
+      driver.stop();
+      process.stdout.write(`${ended}\n`);
+      process.exitCode = 1;
+      return;
+    }
     const state = [...ana.messages].reverse().find((message) => message.t === 'state');
     const where =
       state?.t === 'state'
