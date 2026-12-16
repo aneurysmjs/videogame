@@ -60,21 +60,32 @@ const SAMPLER_IMAGE = 'alpine:latest';
 /**
  * The sampler: once a second, the server's cgroup as one JSON line, read from outside its container
  * so reading costs the server nothing. Busybox's clock has whole seconds only, so the lines are
- * stamped as they arrive here, as the clients' are.
+ * stamped as they arrive here, as the clients' are. Beside memory and CPU, what tells a late tick's
+ * cause: pages read again and major faults (Node's program read from disk), how often the cap was
+ * hit, the cgroup's pressure (time its tasks waited for a core, for memory, for the disk, µs), and
+ * the server's core's interrupt time in the VM (/proc/stat, in hundredths of a second).
  */
 const SAMPLER = String.raw`
+some() { awk '$1 == "some" { sub("total=", "", $5); print $5 }' "$1" 2>/dev/null || echo null; }
 while :; do
   awk -v current="$(cat "$1/memory.current")" \
       -v cpu="$(awk '$1 == "usage_usec" { print $2 }' "$1/cpu.stat")" \
-      -v oom="$(awk '$1 == "oom_kill" { print $2 }' "$1/memory.events")" '
+      -v oom="$(awk '$1 == "oom_kill" { print $2 }' "$1/memory.events")" \
+      -v hitmax="$(awk '$1 == "max" { print $2 }' "$1/memory.events")" \
+      -v cpuwait="$(some "$1/cpu.pressure")" \
+      -v memwait="$(some "$1/memory.pressure")" \
+      -v iowait="$(some "$1/io.pressure")" \
+      -v irq="$(awk -v core="cpu$2" '$1 == core { print $7 + $8 }' /proc/stat)" '
     $1 == "anon" { anon = $2 }
     $1 == "file" { file = $2 }
     $1 == "file_mapped" { mapped = $2 }
     $1 == "sock" { sock = $2 }
     $1 == "workingset_refault_file" { refault = $2 }
+    $1 == "pgmajfault" { majfault = $2 }
     END {
       printf "{\"current\":%s,\"anon\":%s,\"file\":%s,\"mapped\":%s,\"sock\":%s,", current, anon, file, mapped, sock
-      printf "\"refault\":%s,\"oomKill\":%s,\"cpu\":%s}\n", refault, oom, cpu
+      printf "\"refault\":%s,\"majfault\":%s,\"hitMax\":%s,\"oomKill\":%s,\"cpu\":%s,", refault, majfault, hitmax, oom, cpu
+      printf "\"cpuWait\":%s,\"memWait\":%s,\"ioWait\":%s,\"irq\":%s}\n", cpuwait, memwait, iowait, irq
     }' "$1/memory.stat"
   sleep 1
 done
@@ -103,7 +114,17 @@ interface Sample {
   sock: number;
   /** File pages the kernel dropped and had to read again: the sign the cap is too tight. */
   refault: number;
+  /** Faults that read from disk. */
+  majfault: number;
+  /** Times the cgroup's memory reached its cap. */
+  hitMax: number;
   oomKill: number;
+  /** Pressure: µs some task of the cgroup waited for a core, for memory, for the disk. */
+  cpuWait: number | null;
+  memWait: number | null;
+  ioWait: number | null;
+  /** The server's core's interrupt and softirq time, hundredths of a second. */
+  irq: number;
   /** CPU time used, µs. */
   cpu: number;
 }
@@ -125,7 +146,21 @@ interface Held {
   anonMb: number;
   sockMb: number;
   refaulted: number;
+  majorFaults: number;
+  hitMax: number;
   oomKilled: number;
+  /** ms some task of the server's waited, over the window: for a core, memory, the disk. */
+  waitedMs: { cpu: number | null; memory: number | null; io: number | null };
+  /** ms the server's core spent on interrupts over the window. */
+  irqMs: number;
+}
+
+/** What the cgroup did over a whole step, its filling included. */
+interface Stepped {
+  refaulted: number;
+  majorFaults: number;
+  hitMax: number;
+  memoryMb: number;
 }
 
 interface Names {
@@ -188,7 +223,34 @@ function heldOver(samples: Sample[]): Held | null {
     anonMb: mb(Math.max(...samples.map((each) => each.anon))),
     sockMb: mb(Math.max(...samples.map((each) => each.sock))),
     refaulted: last.refault - first.refault,
+    majorFaults: last.majfault - first.majfault,
+    hitMax: last.hitMax - first.hitMax,
     oomKilled: last.oomKill - first.oomKill,
+    waitedMs: {
+      cpu: waited(first.cpuWait, last.cpuWait),
+      memory: waited(first.memWait, last.memWait),
+      io: waited(first.ioWait, last.ioWait),
+    },
+    irqMs: (last.irq - first.irq) * 10,
+  };
+}
+
+/** A pressure total's growth, µs, as ms; null where the kernel keeps none. */
+const waited = (from: number | null, to: number | null): number | null =>
+  from === null || to === null ? null : Math.round((to - from) / 100) / 10;
+
+function steppedOver(samples: Sample[]): Stepped | null {
+  if (samples.length < 2) {
+    return null;
+  }
+  const first = samples[0];
+  const last = samples[samples.length - 1];
+
+  return {
+    refaulted: last.refault - first.refault,
+    majorFaults: last.majfault - first.majfault,
+    hitMax: last.hitMax - first.hitMax,
+    memoryMb: mb(Math.max(...samples.map((each) => each.current))),
   };
 }
 
@@ -327,6 +389,7 @@ try {
         SAMPLER,
         'sampler',
         `${CGROUP_ROOT}/${serverId}`,
+        values['server-cpu'],
       ],
       env,
       (text) => samples.push({ ...(JSON.parse(text) as Omit<Sample, 't'>), t: Date.now() }),
@@ -412,19 +475,24 @@ try {
   let ceiling: Record<string, unknown> | null = null;
   let seen = 0;
   let holdStart = 0;
+  let stepStart = 0;
   let stopped = false;
   while (!stopped) {
     await sleep(500);
     const lastRead = clientsDone;
     for (; seen < clientLines.length; seen++) {
       const each = clientLines[seen];
-      if (each.event === 'hold') {
+      if (each.event === 'filling') {
+        stepStart = each.at;
+      } else if (each.event === 'hold') {
         holdStart = each.at;
       } else if (each.event === 'step') {
         const held = heldOver(within(samples, holdStart, each.at));
         const passed =
           each.passed === true && held !== null && held.refaulted === 0 && held.oomKilled === 0;
-        const step = { ...each, passed, cgroup: held };
+        // The step's filling too: pages read again as rooms open count against the step's load.
+        const whole = steppedOver(within(samples, stepStart, each.at));
+        const step = { ...each, passed, cgroup: held, whole };
         line(step);
         if (passed) {
           ceiling = step;
