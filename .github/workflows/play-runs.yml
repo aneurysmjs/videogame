@@ -1,0 +1,230 @@
+# Runs against the deployed game server, by hand only, from a runner through the droplet's nginx,
+# as players reach it (docs/game-server.md, "Runs against the droplet"):
+#
+#   load: the brief load test (the multiplayer plan's Testing): rooms of two filled fast and held
+#         five minutes a step, until a step fails; the server's ticks, memory and CPU at each.
+#   long: one room of two scripted players for hours: memory and late ticks over a room's life.
+#   slow: a player who stops reading and goes on sending: what closes her, through nginx.
+#
+# The clients sign their own tickets with the server's secret (PLAY_TICKET_SECRET), so the secret
+# never leaves GitHub's secrets, and no API or account is needed. `load` and `long` restart the
+# server first, with Node's pages dropped, so its memory counts Node's own program as the plan's
+# numbers do. `load` also restarts it with two settings of its own: nginx writes X-Real-IP, so
+# every client on this runner is one address to the server, which takes 4 sockets and 30 joins a
+# minute from one. For the run, CLIENT_IP_HEADER names X-Load-Address, which nginx passes on as it
+# is and the clients fill with an address per pair, and the room limit is raised. While it runs,
+# anyone could name any address to the server, so it runs at a time agreed, with nobody playing.
+# The last step always puts the deploy's settings back, failed or cancelled.
+#
+# Each ends every live match. Never at the same time as a deploy (play.yml) or another run.
+name: Game server runs on the droplet
+
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: Which run
+        type: choice
+        options: [load, long, slow]
+        default: load
+      steps:
+        description: 'load: rooms of two at each step, at most 150 (nginx)'
+        default: '75,100,125,150'
+      hold:
+        description: 'load: seconds each step is held'
+        default: '300'
+      long-seconds:
+        description: 'long: seconds the room is held, under its 4-hour life'
+        default: '14100'
+      url:
+        description: Where players reach the server
+        default: wss://videogame-api.jero.dev/play
+
+permissions:
+  contents: read
+
+env:
+  FINGERPRINT_LABEL: videogame.play.fingerprint
+  IMAGE: ghcr.io/${{ github.repository_owner }}/videogame-play
+
+jobs:
+  run:
+    name: ${{ inputs.what }} run
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.what == 'long' && 300 || 60 }}
+    environment: production
+    concurrency:
+      group: play-droplet
+      cancel-in-progress: false
+    env:
+      DROPLET_USER: ${{ vars.DROPLET_USER }}
+      PLAY_SERVER_ID: ${{ vars.PLAY_SERVER_ID }}
+      PLAY_SERVER_CHARACTER: ${{ vars.PLAY_SERVER_CHARACTER }}
+      PLAY_ALLOWED_ORIGINS: ${{ vars.PLAY_ALLOWED_ORIGINS }}
+      PLAY_MAX_ROOMS: ${{ vars.PLAY_MAX_ROOMS }}
+      WHAT: ${{ inputs.what }}
+    steps:
+      - name: Check the settings
+        env:
+          HAS_DROPLET: ${{ secrets.DROPLET_IP != '' }}
+          PLAY_TICKET_SECRET: ${{ secrets.PLAY_TICKET_SECRET }}
+        run: |
+          set -euo pipefail
+          [ "$HAS_DROPLET" = true ] || { echo "::error::the DROPLET_IP secret is unset"; exit 1; }
+          : "${DROPLET_USER:?the DROPLET_USER variable is unset}"
+          : "${PLAY_TICKET_SECRET:?the PLAY_TICKET_SECRET secret is unset}"
+          : "${PLAY_SERVER_ID:?the PLAY_SERVER_ID variable is unset}"
+          : "${PLAY_SERVER_CHARACTER:?the PLAY_SERVER_CHARACTER variable is unset}"
+          : "${PLAY_ALLOWED_ORIGINS:?the PLAY_ALLOWED_ORIGINS variable is unset: the runs send the first as their Origin}"
+
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm server:build
+
+      - uses: ./.github/actions/droplet-ssh
+        with:
+          host: ${{ secrets.DROPLET_IP }}
+          user: ${{ vars.DROPLET_USER }}
+          key: ${{ secrets.DROPLET_SSH_KEY }}
+
+      # The clients' `hello` carries this build's versions: a server built from other rules or
+      # content would refuse every one of them (version_mismatch).
+      - name: Check the droplet runs this build
+        run: |
+          set -euo pipefail
+          fingerprint=$(sha256sum dist/play/server.mjs server/Dockerfile server/compose.yml | sha256sum | cut -c1-64)
+          running=$(ssh droplet "docker inspect -f '{{ index .Config.Labels \"${FINGERPRINT_LABEL}\" }}' videogame-play-play-1 2>/dev/null || true")
+          if [ "$running" != "$fingerprint" ]; then
+            echo "::error::the droplet runs ${running:-no game server}, and this commit builds ${fingerprint}: deploy it first (play.yml), or run from the commit it was built from"
+            exit 1
+          fi
+          echo "The droplet runs this build: ${fingerprint}"
+
+      - name: Restart the server for the run
+        id: restart
+        if: ${{ inputs.what != 'slow' }}
+        env:
+          PLAY_TICKET_SECRET: ${{ secrets.PLAY_TICKET_SECRET }}
+        run: |
+          set -euo pipefail
+          {
+            printf 'export PLAY_TICKET_SECRET=%q PLAY_SERVER_ID=%q PLAY_SERVER_CHARACTER=%q PLAY_ALLOWED_ORIGINS=%q PLAY_MAX_ROOMS=%q WHAT=%q IMAGE=%q\n' \
+              "$PLAY_TICKET_SECRET" "$PLAY_SERVER_ID" "$PLAY_SERVER_CHARACTER" "$PLAY_ALLOWED_ORIGINS" "$PLAY_MAX_ROOMS" "$WHAT" "$IMAGE"
+            cat <<'REMOTE'
+          set -euo pipefail
+          cd ~/videogame-play
+          files=(-f compose.yml)
+          if [ "$WHAT" = load ]; then
+            # The load test's settings, beside the deploy's: put back by the last step.
+            printf '%s\n' \
+              'services:' \
+              '  play:' \
+              '    environment:' \
+              '      CLIENT_IP_HEADER: X-Load-Address' \
+              "      PLAY_MAX_ROOMS: '200'" > compose.runs.yml
+            files+=(-f compose.runs.yml)
+          fi
+          docker compose stop
+          # Drop the page cache of Node's binary and its libraries, so the new container reads them
+          # itself and is charged them. sh and dd, not Node, so nothing reads them first.
+          docker run --rm --entrypoint sh "${IMAGE}:latest" -c '
+            for file in /usr/local/bin/node $(ldd /usr/local/bin/node | awk "{ for (i = 1; i <= NF; i++) if (\$i ~ /^\\//) print \$i }"); do
+              dd if="$file" iflag=nocache count=0 status=none
+            done'
+          docker compose "${files[@]}" up -d --no-build --force-recreate
+          for _ in $(seq 1 30); do
+            if health=$(curl -fsS http://127.0.0.1:4002/health 2>/dev/null); then
+              echo "$health" | jq -c '{server, maxRooms, rooms, memory}'
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::the game server did not answer after its restart"
+          docker logs --tail 50 videogame-play-play-1
+          exit 1
+          REMOTE
+          } | ssh droplet 'bash -s'
+
+      - name: Load test, through nginx
+        if: ${{ inputs.what == 'load' }}
+        env:
+          PLAY_TICKET_SECRET: ${{ secrets.PLAY_TICKET_SECRET }}
+          STEPS: ${{ inputs.steps }}
+          HOLD: ${{ inputs.hold }}
+          URL: ${{ inputs.url }}
+        run: |
+          node scripts/play-load.mts --droplet droplet --url "$URL" \
+            --origin "${PLAY_ALLOWED_ORIGINS%%,*}" --address-header X-Load-Address \
+            --steps "$STEPS" --hold "$HOLD" --workers 3 --out play-run
+
+      - name: One room for hours, through nginx
+        if: ${{ inputs.what == 'long' }}
+        env:
+          PLAY_TICKET_SECRET: ${{ secrets.PLAY_TICKET_SECRET }}
+          SECONDS_HELD: ${{ inputs.long-seconds }}
+          URL: ${{ inputs.url }}
+        run: |
+          node scripts/play-load.mts --droplet droplet --url "$URL" \
+            --origin "${PLAY_ALLOWED_ORIGINS%%,*}" \
+            --steps 1 --hold "$SECONDS_HELD" --every 60 --workers 1 --out play-run
+
+      - name: A player who stops reading, through nginx
+        if: ${{ inputs.what == 'slow' }}
+        env:
+          PLAY_TICKET_SECRET: ${{ secrets.PLAY_TICKET_SECRET }}
+          URL: ${{ inputs.url }}
+        run: |
+          set -euo pipefail
+          mkdir -p play-run
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          status=0
+          node dist/play/client.mjs slow --url "$URL" --origin "${PLAY_ALLOWED_ORIGINS%%,*}" | tee play-run/slow.jsonl || status=$?
+          # Who closed her: the server (`too_slow`), or nginx (its send_timeout, a 1006 the server
+          # sees as the socket dropping). nginx's own line is in its error log, root's to read.
+          ssh droplet "docker logs --since ${since} videogame-play-play-1 2>&1" > play-run/server.jsonl
+          echo "The server's lines on the sockets that closed:"
+          grep '"event":"close"' play-run/server.jsonl || true
+          exit "$status"
+
+      # Failed, cancelled or done, once the restart began: the deploy's settings, and a server that
+      # answers with them. A run stopped before it (a check refused it) has nothing to put back.
+      # Should this step fail too, running play.yml by hand with `force` starts the deploy's again.
+      - name: Put the deploy's settings back
+        if: ${{ always() && steps.restart.outcome != 'skipped' && inputs.what != 'slow' }}
+        env:
+          PLAY_TICKET_SECRET: ${{ secrets.PLAY_TICKET_SECRET }}
+        run: |
+          set -euo pipefail
+          {
+            printf 'export PLAY_TICKET_SECRET=%q PLAY_SERVER_ID=%q PLAY_SERVER_CHARACTER=%q PLAY_ALLOWED_ORIGINS=%q PLAY_MAX_ROOMS=%q\n' \
+              "$PLAY_TICKET_SECRET" "$PLAY_SERVER_ID" "$PLAY_SERVER_CHARACTER" "$PLAY_ALLOWED_ORIGINS" "$PLAY_MAX_ROOMS"
+            cat <<'REMOTE'
+          set -euo pipefail
+          cd ~/videogame-play
+          rm -f compose.runs.yml
+          docker compose up -d --no-build --force-recreate
+          for _ in $(seq 1 30); do
+            if health=$(curl -fsS http://127.0.0.1:4002/health 2>/dev/null); then
+              echo "Back as deployed: $(echo "$health" | jq -c '{server, maxRooms, rooms}')"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::the game server did not answer after its settings were put back"
+          docker logs --tail 50 videogame-play-play-1
+          exit 1
+          REMOTE
+          } | ssh droplet 'bash -s'
+
+      - name: Keep what the run read
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: play-${{ inputs.what }}-${{ github.run_id }}
+          path: play-run/
+          if-no-files-found: ignore

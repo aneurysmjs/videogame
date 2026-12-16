@@ -1,0 +1,330 @@
+# The game server's deploy (server/, docs/game-server.md): build it, and when what it runs has
+# changed, check the repo, push its image to GHCR and start it on the droplet. The site deploys
+# apart from this, on Amplify (docs/hosting.md).
+#
+#   push to main:   build ──→ (only if the droplet runs another build) publish ──→ deploy
+#   run by hand:    the same, and with `force`, deploys even when nothing changed
+#
+# A deploy ends every live match: both players are told (1012) and offered a new room. So the image
+# is rebuilt only when what the server runs changes, never because something else in the repo did.
+# The build decides it by the bundle itself: its fingerprint is the sha256 of the one file
+# `pnpm server:build` writes (`dist/play/server.mjs`, which holds every file of `lib/` the server
+# imports, the content, the server's code and its packages, and the `rules` and `content` hashes),
+# with the Dockerfile and the compose file. It is compared with the label on the container running
+# on the droplet. No list of paths can decide it: which files of `lib/` the server runs is walked
+# through the imports (the multiplayer plan's decision 15), and the bundle is the walk's result. The
+# bundle is the same byte for byte from any checkout. Comparing with what runs, not with the last
+# commit, means a deploy that failed is tried again by the next push.
+#
+# Only on a push to main or by hand, never on a pull request: this repo is public, and a fork's
+# code must never run where the deploy's secrets are. Skipped (not failed) until the DROPLET_IP
+# secret is set. What to set: docs/game-server.md, "Deploying".
+name: Game server
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Deploy even if the droplet runs this build already (every live match ends)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One run at a time on a ref, the newest waiting: two pushes publishing at once could leave `latest`
+# on the older build.
+concurrency:
+  group: play-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # The image compose.yml runs: the two must name the same, or the droplet pulls nothing new.
+  IMAGE: ghcr.io/${{ github.repository_owner }}/videogame-play
+  # The label that carries the fingerprint, on the image and so on the container.
+  FINGERPRINT_LABEL: videogame.play.fingerprint
+
+jobs:
+  # Builds the bundle (about a minute) on every push, and compares it with what the droplet runs.
+  # Only when they differ does it run the checks: the pre-push hook's `pnpm check`, but for
+  # `api:types:check`, which reads ../videogame-api, a private repo this run cannot check out. The
+  # hook runs that one on every push.
+  build:
+    name: build, compare, check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      fingerprint: ${{ steps.fingerprint.outputs.fingerprint }}
+      deploy: ${{ steps.compare.outputs.deploy }}
+    env:
+      HAS_DROPLET: ${{ secrets.DROPLET_IP != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      # The pnpm version is the one in package.json's `packageManager`.
+      - uses: pnpm/action-setup@v4
+      # The Node version is the one in .nvmrc.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm server:build
+
+      - name: Fingerprint
+        id: fingerprint
+        run: |
+          set -euo pipefail
+          if ! grep -q "image: ${IMAGE}:latest" server/compose.yml; then
+            echo "::error::server/compose.yml must run ${IMAGE}:latest, the image this workflow pushes"
+            exit 1
+          fi
+          fingerprint=$(sha256sum dist/play/server.mjs server/Dockerfile server/compose.yml | sha256sum | cut -c1-64)
+          echo "fingerprint=${fingerprint}" >> "$GITHUB_OUTPUT"
+          echo "This build: ${fingerprint}"
+
+      - name: Keep the bundle for the image
+        uses: actions/upload-artifact@v4
+        with:
+          name: play-bundle
+          path: dist/play/server.mjs
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Set up SSH
+        if: ${{ env.HAS_DROPLET == 'true' }}
+        uses: ./.github/actions/droplet-ssh
+        with:
+          host: ${{ secrets.DROPLET_IP }}
+          user: ${{ vars.DROPLET_USER }}
+          key: ${{ secrets.DROPLET_SSH_KEY }}
+
+      - name: Compare with the droplet
+        id: compare
+        env:
+          FINGERPRINT: ${{ steps.fingerprint.outputs.fingerprint }}
+          FORCE: ${{ inputs.force == true }}
+        run: |
+          set -euo pipefail
+          if [ "$HAS_DROPLET" != "true" ]; then
+            echo "::notice title=The game server's deploy is off::the DROPLET_IP secret is unset. See docs/game-server.md, Deploying."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::notice title=Not deployed::only main deploys; this run built ${GITHUB_REF}."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Empty when no game server runs yet.
+          running=$(ssh droplet "docker inspect -f '{{ index .Config.Labels \"${FINGERPRINT_LABEL}\" }}' videogame-play-play-1 2>/dev/null || true")
+          echo "The droplet runs: ${running:-nothing}"
+          if [ "$FORCE" = "true" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Deploying by hand::forced: every live match ends, and its players are told."
+          elif [ "$running" = "$FINGERPRINT" ]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Nothing to deploy::the droplet runs this build already."
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Typecheck
+        if: ${{ steps.compare.outputs.deploy == 'true' }}
+        run: pnpm typecheck
+      - name: Lint
+        if: ${{ steps.compare.outputs.deploy == 'true' }}
+        run: pnpm lint
+      - name: Format
+        if: ${{ steps.compare.outputs.deploy == 'true' }}
+        run: pnpm fmt:check
+      - name: Tests
+        if: ${{ steps.compare.outputs.deploy == 'true' }}
+        run: pnpm test:unit run
+
+  # The image: node:26-slim and the one file, for the droplet's amd64. Tagged `latest`, which
+  # compose.yml runs, and with the commit, and labelled with the fingerprint.
+  publish:
+    name: push image
+    needs: build
+    if: ${{ needs.build.outputs.deploy == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: play-bundle
+          path: dist/play
+      - uses: docker/setup-buildx-action@v3
+        with:
+          cleanup: false
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tags and labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=latest
+            type=sha,format=short
+          labels: |
+            ${{ env.FINGERPRINT_LABEL }}=${{ needs.build.outputs.fingerprint }}
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: dist/play
+          file: server/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  # Copies the compose file and the nginx script to ~/videogame-play/, pulls, starts, and asks the
+  # server's health route from the droplet. Never at the same time as another deploy or a run of
+  # play-runs.yml, which restarts the server with settings of its own.
+  deploy:
+    name: deploy to droplet
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    concurrency:
+      group: play-droplet
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read # the droplet pulls the image with this run's GITHUB_TOKEN
+    env:
+      DROPLET_USER: ${{ vars.DROPLET_USER }}
+      PLAY_SERVER_ID: ${{ vars.PLAY_SERVER_ID }}
+      PLAY_SERVER_CHARACTER: ${{ vars.PLAY_SERVER_CHARACTER }}
+      PLAY_ALLOWED_ORIGINS: ${{ vars.PLAY_ALLOWED_ORIGINS }}
+      PLAY_MAX_ROOMS: ${{ vars.PLAY_MAX_ROOMS }}
+    steps:
+      # The server refuses to start on a setting that cannot work; say so here, before the running
+      # one is replaced. Only lengths are printed, never the secret.
+      - name: Check the settings
+        env:
+          DROPLET_SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
+          PLAY_TICKET_SECRET: ${{ secrets.PLAY_TICKET_SECRET }}
+        run: |
+          set -euo pipefail
+          : "${DROPLET_USER:?the DROPLET_USER variable is unset: the deploy user on the droplet (drone)}"
+          : "${DROPLET_SSH_KEY:?the DROPLET_SSH_KEY secret is unset: the private key of the deploy user}"
+          : "${PLAY_TICKET_SECRET:?the PLAY_TICKET_SECRET secret is unset: the same text as the API has}"
+          secret_bytes=$(printf '%s' "$PLAY_TICKET_SECRET" | LC_ALL=C wc -c | tr -d ' ')
+          if [ "$secret_bytes" -lt 32 ]; then
+            echo "::error title=PLAY_TICKET_SECRET is too short::it is ${secret_bytes} bytes, and the server needs at least 32"
+            exit 1
+          fi
+          if ! printf '%s' "${PLAY_SERVER_ID:-}" | grep -Eq '^[a-z0-9][a-z0-9-]{0,31}$'; then
+            echo "::error title=PLAY_SERVER_ID::the variable must be the API's PLAY_SERVER_ID: 1 to 32 lowercase letters, digits and dashes (nyc1)"
+            exit 1
+          fi
+          if ! printf '%s' "${PLAY_SERVER_CHARACTER:-}" | grep -Eq '^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]$'; then
+            echo "::error title=PLAY_SERVER_CHARACTER::the variable must be one of 23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+            exit 1
+          fi
+          if [ -z "$PLAY_ALLOWED_ORIGINS" ]; then
+            echo "::warning title=PLAY_ALLOWED_ORIGINS is unset::the server will run, but no browser can open a socket to it"
+          fi
+
+      - uses: ./.github/actions/droplet-ssh
+        with:
+          host: ${{ secrets.DROPLET_IP }}
+          user: ${{ vars.DROPLET_USER }}
+          key: ${{ secrets.DROPLET_SSH_KEY }}
+
+      - uses: actions/checkout@v4
+
+      # Into a directory of its own: compose names the project from the file (`videogame-play`),
+      # apart from the API's stack in ~/videogame-api. The nginx script goes beside it, for the
+      # droplet's owner to run once with sudo (docs/game-server.md, "Deploying").
+      - name: Copy the compose file and the nginx script
+        run: |
+          ssh droplet 'mkdir -p ~/videogame-play'
+          scp server/compose.yml server/nginx-play.sh droplet:videogame-play/
+
+      - name: Pull the image and start it
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PLAY_TICKET_SECRET: ${{ secrets.PLAY_TICKET_SECRET }}
+          FORCE: ${{ inputs.force == true }}
+        run: |
+          set -euo pipefail
+          # The remote shell reads its script from stdin: first the settings, each shell-quoted by
+          # printf %q so any value arrives as it is, then the script. Nothing is written to the
+          # droplet's disk but the image and compose's own state.
+          {
+            printf 'export GHCR_USER=%q GHCR_TOKEN=%q FORCE=%q\n' "$GHCR_USER" "$GHCR_TOKEN" "$FORCE"
+            printf 'export PLAY_TICKET_SECRET=%q PLAY_SERVER_ID=%q PLAY_SERVER_CHARACTER=%q PLAY_ALLOWED_ORIGINS=%q PLAY_MAX_ROOMS=%q\n' \
+              "$PLAY_TICKET_SECRET" "$PLAY_SERVER_ID" "$PLAY_SERVER_CHARACTER" "$PLAY_ALLOWED_ORIGINS" "$PLAY_MAX_ROOMS"
+            cat <<'REMOTE'
+          set -euo pipefail
+          cd ~/videogame-play
+          # A login of its own, never ~/.docker's: the API's deploy logs in there with its own
+          # repo's token, and one deploy must not swap the other's login midway. The token is
+          # this run's, and dies with it; the logout leaves nothing behind.
+          export DOCKER_CONFIG="$HOME/videogame-play/.docker"
+          mkdir -p "$DOCKER_CONFIG"
+          # Compose is found among the system's plugins, or in DOCKER_CONFIG's: asked here, after
+          # the move, as the commands below will ask.
+          if ! docker compose version >/dev/null 2>&1; then
+            echo "::error::$(whoami) cannot run docker compose (v2) on the droplet"
+            exit 1
+          fi
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          docker compose pull
+          docker logout ghcr.io
+          if [ "$FORCE" = "true" ]; then
+            docker compose up -d --no-build --remove-orphans --force-recreate
+          else
+            docker compose up -d --no-build --remove-orphans
+          fi
+          docker image prune -f
+          REMOTE
+          } | ssh droplet 'bash -s'
+
+      # The container being up is not the server being up: it can stop on a setting it refuses.
+      # Ask its health route from the droplet, and check it runs this build, on loopback alone.
+      - name: Smoke test
+        env:
+          FINGERPRINT: ${{ needs.build.outputs.fingerprint }}
+        run: |
+          set -euo pipefail
+          ssh droplet "FINGERPRINT=${FINGERPRINT} FINGERPRINT_LABEL=${FINGERPRINT_LABEL} bash -s" <<'REMOTE'
+          set -euo pipefail
+          container=videogame-play-play-1
+          for attempt in $(seq 1 30); do
+            if health=$(curl -fsS http://127.0.0.1:4002/health 2>/dev/null); then
+              echo "The game server answers (attempt ${attempt}):"
+              echo "$health" | jq -c '{server, character, takingRooms, rooms, maxRooms, sockets, memory}'
+              running=$(docker inspect -f "{{ index .Config.Labels \"${FINGERPRINT_LABEL}\" }}" "$container")
+              if [ "$running" != "$FINGERPRINT" ]; then
+                echo "::error::the droplet runs ${running:-an unlabelled image}, not this build (${FINGERPRINT})"
+                exit 1
+              fi
+              ports=$(docker port "$container")
+              echo "Published: ${ports}"
+              if echo "$ports" | grep -vq '^4002/tcp -> 127\.0\.0\.1:4002$'; then
+                echo "::error::the game server is published beyond 127.0.0.1:4002"
+                exit 1
+              fi
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::the game server did not answer on 127.0.0.1:4002 within 60 s"
+          cd ~/videogame-play && docker compose ps && docker logs --tail 100 "$container"
+          exit 1
+          REMOTE

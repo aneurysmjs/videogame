@@ -1,12 +1,13 @@
 # The game server on one host, apart from the API's stack: deploying one never restarts the other.
 # On the droplet it lives in ~/videogame-play/, beside nothing else, and nginx forwards
-# wss://videogame-api.jero.dev/play to it (the multiplayer plan's Hosting).
+# wss://videogame-api.jero.dev/play to it (docs/game-server.md, "Deploying").
 #
 #   export PLAY_TICKET_SECRET=… PLAY_SERVER_ID=… PLAY_SERVER_CHARACTER=… PLAY_ALLOWED_ORIGINS=…
 #   docker compose -f server/compose.yml up -d
 #
-# Here, `build` makes the image from the bundle first (`pnpm server:build`); on the droplet the
-# deploy pulls the image CI pushed instead (Phase 5).
+# Here, `build` makes the image from the bundle first (`pnpm server:build`). On the droplet the
+# deploy (.github/workflows/play.yml) copies this file alone, with no bundle beside it, then pulls
+# the image it pushed and starts it with `up -d --no-build`.
 name: videogame-play
 
 services:
@@ -49,3 +50,11 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
+    # A line when a socket opens and closes, and the load once a minute. Docker keeps a container's
+    # log until the container is replaced, with no limit by default; this keeps the newest 50 MB,
+    # as the API's stack does.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '5'
