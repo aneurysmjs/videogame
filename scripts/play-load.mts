@@ -17,8 +17,8 @@
 //
 // Everything it makes is named videogame-play-load-<id> (two containers and a sampler, a network,
 // an image tag) and removed at the end, Ctrl-C and SIGTERM included. It pulls node:26-slim, node:26-alpine and
-// alpine if Docker lacks them, and leaves those. --out <dir> keeps the raw lines (server, clients,
-// samples) there.
+// alpine if Docker lacks them, and leaves those. --out <dir> keeps the raw lines there (steps,
+// clients and samples as they come, the server's when the run ends, however it ends).
 //
 // Against the droplet, through nginx (.github/workflows/play-runs.yml runs it):
 //
@@ -35,7 +35,7 @@
 
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -315,6 +315,7 @@ function steppedOver(samples: Sample[]): Stepped | null {
 
 function line(fields: Record<string, unknown>): void {
   process.stdout.write(`${JSON.stringify(fields)}\n`);
+  keep('steps.jsonl', fields);
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
@@ -378,6 +379,19 @@ if (droplet) {
 const out = values.out ? resolve(values.out) : null;
 if (out) {
   mkdirSync(out, { recursive: true });
+  for (const file of ['steps.jsonl', 'clients.jsonl', 'samples.jsonl']) {
+    writeFileSync(resolve(out, file), '');
+  }
+}
+
+/**
+ * Under --out, a line added to one of the run's files as it comes, so a run stopped early (a long
+ * one cancelled at its fourth hour) keeps what it read until then.
+ */
+function keep(file: string, fields: object): void {
+  if (out) {
+    appendFileSync(resolve(out, file), `${JSON.stringify(fields)}\n`);
+  }
 }
 
 const id = randomBytes(3).toString('hex');
@@ -400,7 +414,27 @@ const samples: Sample[] = [];
 const clientLines: ClientLine[] = [];
 const startedAt = new Date().toISOString();
 
+/**
+ * Under --out, the server's lines since this run began, once, however it ends: before the clients
+ * stop, and before the server's container is removed here, or replaced on the droplet. No ticket,
+ * token, secret or address is in any.
+ */
+let serverLogKept = false;
+function keepServerLog(): void {
+  if (!out || serverLogKept) {
+    return;
+  }
+  serverLogKept = true;
+  try {
+    const log = serverDocker(['logs', '--since', startedAt, container]);
+    writeFileSync(resolve(out, 'server.jsonl'), `${log}\n`);
+  } catch {
+    process.stderr.write("The server's log could not be read.\n");
+  }
+}
+
 const stopAll = (): void => {
+  keepServerLog();
   for (const child of children) {
     child.kill();
   }
@@ -523,9 +557,11 @@ try {
         env,
       };
   children.push(
-    follow(sampler, (text) =>
-      samples.push({ ...(JSON.parse(text) as Omit<Sample, 't'>), t: Date.now() }),
-    ),
+    follow(sampler, (text) => {
+      const sample: Sample = { ...(JSON.parse(text) as Omit<Sample, 't'>), t: Date.now() };
+      samples.push(sample);
+      keep('samples.jsonl', sample);
+    }),
   );
   // The droplet's health route, on its loopback, brought here.
   if (droplet) {
@@ -621,6 +657,7 @@ try {
   const clients = follow(clientsRun, (text) => {
     const parsed: ClientLine = { ...(JSON.parse(text) as ClientLine), at: Date.now() };
     clientLines.push(parsed);
+    keep('clients.jsonl', parsed);
     if (parsed.event === 'filling') {
       process.stderr.write(`Filling ${parsed.rooms} rooms.\n`);
     } else if (parsed.event === 'failed') {
@@ -669,19 +706,7 @@ try {
     stopped ||= lastRead;
   }
   const oomKilled = serverDocker(['inspect', '-f', '{{.State.OOMKilled}}', container]) === 'true';
-  // The server's lines since this run began: no ticket, token, secret or address is in any.
-  const serverLog = serverDocker(['logs', '--since', startedAt, container]);
-  if (out) {
-    writeFileSync(resolve(out, 'server.jsonl'), `${serverLog}\n`);
-    writeFileSync(
-      resolve(out, 'clients.jsonl'),
-      clientLines.map((each) => JSON.stringify(each)).join('\n'),
-    );
-    writeFileSync(
-      resolve(out, 'samples.jsonl'),
-      samples.map((each) => JSON.stringify(each)).join('\n'),
-    );
-  }
+  keepServerLog();
   line({
     event: 'ceiling',
     rooms: ceiling?.rooms ?? 0,
