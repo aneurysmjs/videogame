@@ -1,6 +1,6 @@
 import type { FC } from 'react';
-import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { useStudioTranslation } from '@/modules/studio/hooks/useStudioTranslation';
 import type { DraftSaveStatus } from '@/modules/studio/hooks/useTuningDraftSaver';
 
 export interface DraftStatusProps {
@@ -15,7 +15,7 @@ export interface DraftStatusProps {
  * With no account to save on (no API), it says nothing: the draft is in this browser alone.
  */
 export const DraftStatus: FC<DraftStatusProps> = ({ status, className }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
 
   if (status === 'failed') {
     return (

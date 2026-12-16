@@ -1,9 +1,11 @@
 import { type FC, useSyncExternalStore } from 'react';
-import { useTranslation } from 'react-i18next';
 import type { Latest } from '@/lib/createLatest';
-import type { MessageKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { GameStats } from '@/modules/game/lib/stats';
+import {
+  type StudioMessageKey,
+  useStudioTranslation,
+} from '@/modules/studio/hooks/useStudioTranslation';
 
 interface StatsReadoutProps {
   /** The game's latest report (`GameEvents.onStats`), `null` before the first. */
@@ -28,7 +30,7 @@ function thousands(count: number): string {
  * drawn again twice a second; and it is no live region, which would read numbers out non-stop.
  */
 export const StatsReadout: FC<StatsReadoutProps> = ({ stats, className }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const latest = useSyncExternalStore(stats.subscribe, stats.get, () => null);
 
   if (!latest) {
@@ -37,7 +39,7 @@ export const StatsReadout: FC<StatsReadoutProps> = ({ stats, className }) => {
 
   const { frames } = latest;
   const ms = (seconds: number) => t('game.stats.milliseconds', { value: milliseconds(seconds) });
-  const rows: [MessageKey, string][] = [
+  const rows: [StudioMessageKey, string][] = [
     [
       'game.stats.frame',
       t('game.stats.frame_value', {

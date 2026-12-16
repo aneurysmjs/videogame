@@ -81,7 +81,8 @@ export type CameraView = Pick<CameraSettings, 'tilt' | 'distance'>;
 /**
  * The camera's settings, one row a number: the workbench's sliders are drawn from it and the
  * content schema (`infra/content.schema.ts`) is built from it, so the two can't disagree. Each
- * label and hint is a key of the locale files (`src/locales/`), shown by `SettingSlider`.
+ * label and hint is a key of the studio's text (`src/modules/studio/locales/`), shown by
+ * `SettingSlider`: only an admin's page carries it.
  *
  * The tilts stay inside what an orbit allows (`ORBIT_LIMITS`: never straight up or down), the
  * camera never sits near enough to fade her (only a block or the floor brings it that near), and

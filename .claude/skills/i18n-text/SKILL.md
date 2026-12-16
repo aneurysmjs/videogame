@@ -20,7 +20,8 @@ files through `t()`: never hardcode display text in a component.
 ## Where things live
 
 - `src/locales/en.json`, `es.json`, `ru.json`: **flat keys**, sorted
-  (`"menu.sign_out": "Sign out"`). English is the reference.
+  (`"menu.sign_out": "Sign out"`). English is the reference. Every page loads them: the text a
+  player can see.
 - `src/lib/i18n.ts`: one i18next instance per language (`getI18n(locale)`), the files bundled;
   `MessageKey` (a key of `en.json`), for text kept as data.
 - `src/lib/locale.ts`: `SUPPORTED_LOCALES`, `LOCALE_NAMES` (each language in its own words),
@@ -30,36 +31,41 @@ files through `t()`: never hardcode display text in a component.
 - `src/hooks/useStoredLocale.ts` → the root's `<I18nextProvider i18n={getI18n(locale)}>` and
   `<html lang>`. The language is picked in the account menu (`AccountMenu`, signed in only).
 - `src/i18next.d.ts`: **keys are typed.** `t('a.key.not.in.en.json')` fails `pnpm typecheck`.
-- **The studio's own text** (`src/modules/studio/locales/{en,es,ru}.json`, namespace `studio`)
-  ships only in the studio's chunks, never in a player's page. Its components read it with
-  `useStudioTranslation()` (`studio/hooks/`, which adds it to every instance as it loads,
-  through `addMessages`), its keys as data typed `StudioMessageKey`. New text for an admin-only
-  tool goes there, with the same rules, in all three files; so far it holds the physics debug
-  view's, and the rest of the editor's and the workbench's is still in `src/locales/`.
+- **The studio's own text** (`src/modules/studio/locales/{en,es,ru}.json`, namespace `studio`):
+  everything only an admin sees (the editor, the workbench, the physics debug view, the stats,
+  the slider rows and their units). It ships only in the studio's chunks, never in a player's
+  page. **Text only an admin sees goes there**; text a player can see goes in `src/locales/`,
+  and so does a key both use.
+  - In a component: `const { t } = useStudioTranslation();` (`studio/hooks/`, which adds the
+    text to every instance as it loads, through `addMessages`). Its `t` reads the studio's keys,
+    and the shared ones for a key the studio's files lack (`common.none`).
+  - Outside a component (a test, a check over a table): `studioT(locale)`. `<Trans>`: add
+    `ns={STUDIO_NAMESPACE}`. Keys as data: `StudioMessageKey`.
 
 ## Steps for each new or changed visible string
 
 1. **Pick a flat key** under its area's prefix, lowercase, dot-separated, `snake_case` last part
    saying what it is for:
-   - `common.*` (generic words: `common.reset`, `common.close`, `common.loading`, `common.none`,
-     `common.reset_to`, `common.reset_setting`), `units.*` (the sliders' units)
-   - `app.*` (header, 404, theme toggle), `menu.*` (account menu), `auth.*` (sign-in),
-     `home.*` (landing), `game.*` (HUD, pause menu, controls, loading, stats, toolbar, exit
-     screen), `board.*` (the leaderboard), `settings.*` (the settings pages)
-   - `editor.*` (the editor's sidebar, sounds, Export / Save to project)
-   - `tuning.<group>.<key>.label` / `.hint` (`TUNING_FIELDS`), `weapon.hold.<key>.label` /
-     `.hint` (`HOLD_FIELDS`), `weapon.design.<key>.label` / `.hint` (`WEAPON_FIELDS`),
+   - In `src/locales/`: `common.*` (generic words: `common.close`, `common.loading`,
+     `common.none`), `app.*` (header, 404, theme toggle), `menu.*` (account menu), `auth.*`
+     (sign-in), `home.*` (landing), `game.*` (HUD, pause menu, controls, loading, exit screen),
+     `board.*` (the leaderboard), `settings.*` (the settings pages)
+   - In the studio's files: `editor.*` (the editor's sidebar, sounds, Export / Save to
+     project), `workbench.*` (`workbench.assets.*`, `workbench.fit.*`, `workbench.camera.*`,
+     `workbench.arena.*`), `game.stats.*` and `game.toolbar.editor` (the admin's game),
+     `units.*` and `common.reset_to` / `common.reset_setting` (the sliders), and the slider
+     rows: `tuning.<group>.<key>.label` / `.hint` (`TUNING_FIELDS`), `weapon.hold.<key>.label`
+     / `.hint` (`HOLD_FIELDS`), `weapon.design.<key>.label` / `.hint` (`WEAPON_FIELDS`),
      `camera.<key>.label` / `.hint` (`CAMERA_FIELDS`)
-   - `workbench.*` (`workbench.assets.*`, `workbench.fit.*`, `workbench.camera.*`,
-     `workbench.arena.*`)
 
-   Search the locale files for an existing key before inventing one.
+   Search both sets of files for an existing key before inventing one.
 
-2. **Add it to all three files**, `en.json`, `es.json` and `ru.json`, at its place in the sort.
-   A test fails when they do not have the same keys.
+2. **Add it to all three files of its set**, `en.json`, `es.json` and `ru.json`, at its place in
+   the sort. A test fails when they do not have the same keys.
 
 3. **Use it:**
    - `import { useTranslation } from 'react-i18next';`, then `const { t } = useTranslation();`
+     (in the studio: `useStudioTranslation`, see above)
    - JSX text: `<p>{t('key')}</p>`; attributes: `aria-label={t('key')}` (also `title`, `alt`,
      `placeholder`); expressions: `cond ? t('a') : t('b')`.
 
@@ -77,9 +83,10 @@ files through `t()`: never hardcode display text in a component.
 6. **Text kept as data** (a constant outside a component, a table of rows) can't call `t()`: keep
    **keys** there, and translate in render:
    - a map of options: `const MODE_KEYS: Record<EnemyMode, MessageKey> = { … }`, then
-     `t(MODE_KEYS[mode])`;
-   - a slider row's `label` and `hint` are keys, which `SettingSlider` translates (with its
-     unit, from `units.*`). A test holds every row's keys to the locale files.
+     `t(MODE_KEYS[mode])` (`StudioMessageKey` in the studio);
+   - a slider row's `label` and `hint` are keys of the studio's text, which `SettingSlider`
+     translates (with its unit, from `units.*`). A test holds every row's keys to the studio's
+     files.
    - A zod message a form shows is a key: `<FieldError errors={[{ message: t(key) }]} />`.
 
 7. **`t` shadowing**: a `.map((t) => …)` hides the translation `t`: rename the item.
@@ -108,8 +115,9 @@ files through `t()`: never hardcode display text in a component.
 
 Components render in **`en`** in unit tests (`config/vitest/setup.ts` registers the English
 instance), so assert the **English** text: `getByRole('button', { name: 'Sign out' })`. Where a
-test takes a label from a row, translate it: `getI18n('en').t(row.label as MessageKey)`. To test
-another language, render inside `<I18nextProvider i18n={getI18n('ru')}>`.
+test takes a label from a row, translate it: `studioT('en')(row.label as StudioMessageKey)`
+(`getI18n('en').t(key)` for a shared key). To test another language, render inside
+`<I18nextProvider i18n={getI18n('ru')}>`.
 
 ## Verify
 

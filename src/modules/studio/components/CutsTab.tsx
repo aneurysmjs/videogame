@@ -1,8 +1,8 @@
 import { PlayIcon } from 'lucide-react';
 import { type FC, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
+import { useStudioTranslation } from '@/modules/studio/hooks/useStudioTranslation';
 
 /** Runs the cut bench on the page's store, and gives back its report's lines. */
 export type RunCuts = (store: AssetStore) => Promise<string[]>;
@@ -38,7 +38,7 @@ interface CutsTabProps {
  * same work. The report is the script's, in English, like the checks' reports.
  */
 export const CutsTab: FC<CutsTabProps> = ({ store, run = runInPage }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const [state, setState] = useState<BenchState>({ kind: 'idle' });
 
   async function start() {

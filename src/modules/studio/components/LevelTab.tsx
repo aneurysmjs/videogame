@@ -11,7 +11,6 @@ import {
   useState,
 } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
-import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -22,7 +21,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import type { MessageKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { GAME_LEVEL } from '@/modules/game/infra/content';
 import type { Content, LevelDefinition } from '@/modules/game/lib/content';
@@ -30,6 +28,10 @@ import { BLOCK_KINDS, type BlockKind } from '@/modules/game/lib/level';
 import { type LevelCheck, type LevelProblem, validateLevel } from '@/modules/game/lib/levelChecks';
 import { KIND_NAMES, LevelMap, type MapSelection } from '@/modules/studio/components/LevelMap';
 import { SettingSlider } from '@/modules/studio/components/SettingSlider';
+import {
+  type StudioMessageKey,
+  useStudioTranslation,
+} from '@/modules/studio/hooks/useStudioTranslation';
 import {
   type BlockForm,
   blockFormOf,
@@ -69,14 +71,14 @@ export interface LevelTabProps {
   initialLevel?: string;
 }
 
-const ADD_NAMES: Record<BlockKind, MessageKey> = {
+const ADD_NAMES: Record<BlockKind, StudioMessageKey> = {
   wall: 'workbench.level.add.wall',
   pillar: 'workbench.level.add.pillar',
   barricade: 'workbench.level.add.barricade',
   block: 'workbench.level.add.block',
 };
 
-const CHECK_NAMES: Record<LevelCheck, MessageKey> = {
+const CHECK_NAMES: Record<LevelCheck, StudioMessageKey> = {
   patrol: 'workbench.level.check.patrol',
   start: 'workbench.level.check.start',
   cover: 'workbench.level.check.cover',
@@ -99,7 +101,7 @@ function openingLevel(content: Content, wanted?: string): string {
  * Export and Save to project take it to `content/levels/<id>.json`, as the other tabs' changes.
  */
 export const LevelTab: FC<LevelTabProps> = ({ content, onChange, onPlay, initialLevel }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const pickerId = useId();
   const [levelId, setLevelId] = useState(() => openingLevel(content, initialLevel));
   const level = content.levels.find(({ id }) => id === levelId);
@@ -162,7 +164,7 @@ interface LevelWorkspaceProps {
 
 /** One level being drawn: the map, its tools, and the side panel. */
 const LevelWorkspace: FC<LevelWorkspaceProps> = ({ level, props, onChange, onPlay, children }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const [selection, setSelection] = useState<MapSelection | null>(null);
   const [drawing, setDrawing] = useState<FloorPoint[] | null>(null);
   const [focused, setFocused] = useState<number | null>(null);
@@ -288,7 +290,7 @@ interface NewLevelProps {
 
 /** A new level: its file's name and its name, then an empty floor to draw on. */
 const NewLevel: FC<NewLevelProps> = ({ taken, onCreate }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const [open, setOpen] = useState(false);
   const schema = useMemo(() => newLevelSchemaFor(taken), [taken]);
   const {
@@ -327,12 +329,14 @@ const NewLevel: FC<NewLevelProps> = ({ taken, onCreate }) => {
         <FieldLabel htmlFor={idField}>{t('workbench.level.new_id')}</FieldLabel>
         <Input id={idField} autoComplete="off" spellCheck={false} {...register('id')} />
         <FieldDescription>{t('workbench.level.new_id_hint')}</FieldDescription>
-        <FieldError errors={[errors.id && { message: t(errors.id.message as MessageKey) }]} />
+        <FieldError errors={[errors.id && { message: t(errors.id.message as StudioMessageKey) }]} />
       </Field>
       <Field className="gap-1.5" data-invalid={Boolean(errors.name)}>
         <FieldLabel htmlFor={nameField}>{t('workbench.level.name')}</FieldLabel>
         <Input id={nameField} autoComplete="off" {...register('name')} />
-        <FieldError errors={[errors.name && { message: t(errors.name.message as MessageKey) }]} />
+        <FieldError
+          errors={[errors.name && { message: t(errors.name.message as StudioMessageKey) }]}
+        />
       </Field>
       <div className="flex gap-2">
         <Button type="submit" size="sm">
@@ -361,7 +365,7 @@ interface LevelSettingsProps {
 
 /** The level's name and the size of its floor, applied as they change. */
 const LevelSettings: FC<LevelSettingsProps> = ({ level, onChange }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const nameField = useId();
   const [start] = useState(level);
   const {
@@ -398,7 +402,9 @@ const LevelSettings: FC<LevelSettingsProps> = ({ level, onChange }) => {
         <FieldDescription>
           {t('workbench.level.file', { file: `content/levels/${level.id}.json` })}
         </FieldDescription>
-        <FieldError errors={[errors.name && { message: t(errors.name.message as MessageKey) }]} />
+        <FieldError
+          errors={[errors.name && { message: t(errors.name.message as StudioMessageKey) }]}
+        />
       </Field>
       <SettingSlider
         name="halfExtent"
@@ -420,7 +426,7 @@ interface PickedProps {
 
 /** What is picked on the map, to change or remove; or how to pick something. */
 const Picked: FC<PickedProps> = ({ level, props, selection, onChange, onSelect }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
 
   if (selection?.kind === 'block' && level.blocks[selection.index]) {
     return (
@@ -490,7 +496,7 @@ interface BlockSettingsProps {
 
 /** The block picked: its kind, its prop, a plain block's height. Applied as they change. */
 const BlockSettings: FC<BlockSettingsProps> = ({ level, index, props, onChange, onRemove }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const kindField = useId();
   const propField = useId();
   const picked = level.blocks[index];
@@ -609,7 +615,7 @@ interface ProblemsProps {
 
 /** What `validateLevel` says, as it is drawn: pick one to see only its marks on the map. */
 const Problems: FC<ProblemsProps> = ({ problems, focused, onFocus }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
 
   return (
     <section aria-labelledby="level-problems" className="flex flex-col gap-2">

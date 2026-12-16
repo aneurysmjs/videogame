@@ -1,8 +1,6 @@
 import { CircleAlertIcon, InfoIcon, type LucideIcon, TriangleAlertIcon } from 'lucide-react';
 import { type FC, useEffect, useId, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
-import type { MessageKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { MANIFEST } from '@/modules/game/infra/assetManifest';
 import type { Manifest } from '@/modules/game/infra/assetManifest.schema';
@@ -15,6 +13,10 @@ import { BUDGETS, type Budgets, MB } from '@/modules/game/lib/budgets';
 import { clipLabel } from '@/modules/game/lib/character';
 import type { Content } from '@/modules/game/lib/content';
 import { ModelPreview } from '@/modules/studio/components/ModelPreview';
+import {
+  type StudioMessageKey,
+  useStudioTranslation,
+} from '@/modules/studio/hooks/useStudioTranslation';
 import {
   type AssetRow,
   assetRows,
@@ -36,12 +38,12 @@ interface AssetsTabProps {
 
 /** Bytes as the tab shows them: megabytes, two decimals, in the player's language ("4.50 MB"). */
 function useMegabytes(): (bytes: number) => string {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
 
   return (bytes) => t('workbench.assets.megabytes', { size: (bytes / MB).toFixed(2) });
 }
 
-const KINDS: Record<AssetRow['entry']['kind'], MessageKey> = {
+const KINDS: Record<AssetRow['entry']['kind'], StudioMessageKey> = {
   player: 'workbench.assets.kind.player',
   enemy: 'workbench.assets.kind.enemy',
   prop: 'workbench.assets.kind.prop',
@@ -93,7 +95,7 @@ export const AssetsTab: FC<AssetsTabProps> = ({
   budgets = BUDGETS,
   sounds = SOUND_FILES,
 }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const rows = useMemo(
     () => assetRows(manifest, { content, budgets }),
     [manifest, content, budgets],
@@ -143,7 +145,7 @@ interface DownloadBarProps {
 /** How much of the first download `assets/` comes to, as a bar against its budget. */
 const DownloadBar: FC<DownloadBarProps> = ({ download, className }) => {
   const { characters, sounds, total, budget } = download;
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const megabytes = useMegabytes();
   const labelId = useId();
   const of = { total: megabytes(total), budget: megabytes(budget) };
@@ -192,7 +194,7 @@ interface FileButtonProps {
 /** A file in the list: its name, kind, size and triangles, and how many problems it has. */
 const FileButton: FC<FileButtonProps> = ({ row, picked, onPick }) => {
   const { errors, warnings } = countProblems(row.problems);
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const megabytes = useMegabytes();
 
   return (
@@ -242,7 +244,7 @@ function modelOf({ entry, folder }: AssetRow): CharacterModel | null {
 /** A file picked: its character's model and clips, the file's facts, and every check. */
 const FileDetail: FC<FileDetailProps> = ({ row, store }) => {
   const model = useMemo(() => modelOf(row), [row]);
-  const { t, i18n } = useTranslation();
+  const { t, i18n } = useStudioTranslation();
   const megabytes = useMegabytes();
   const { entry } = row;
   const inspection = entry.inspection;
@@ -364,7 +366,7 @@ const LEVEL_ICONS: Record<ProblemLevel, LucideIcon> = {
   note: InfoIcon,
 };
 
-const LEVEL_NAMES: Record<ProblemLevel, MessageKey> = {
+const LEVEL_NAMES: Record<ProblemLevel, StudioMessageKey> = {
   error: 'workbench.assets.level.error',
   warning: 'workbench.assets.level.warning',
   note: 'workbench.assets.level.note',
@@ -381,7 +383,7 @@ interface ChecksProps {
  */
 const Checks: FC<ChecksProps> = ({ problems, clip }) => {
   const headingId = useId();
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">

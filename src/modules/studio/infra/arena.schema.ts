@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { MessageKey } from '@/lib/i18n';
 import { ENEMY_MODES, type EnemyMode } from '@/modules/game/lib/enemies';
+import type { StudioMessageKey } from '@/modules/studio/hooks/useStudioTranslation';
 import { ARENA_SPEEDS } from '@/modules/studio/lib/arena';
 
 /**
@@ -11,12 +11,12 @@ export const MIN_SEED = 1;
 export const MAX_SEED = 999;
 
 /**
- * What the form says of a seed it refuses: a key of the locale files, shown with `MIN_SEED` and
+ * What the form says of a seed it refuses: a key of the studio's text, shown with `MIN_SEED` and
  * `MAX_SEED` filled in (`{{min}}`, `{{max}}`).
  */
-export const SEED_MESSAGE: MessageKey = 'workbench.arena.seed_invalid';
+export const SEED_MESSAGE: StudioMessageKey = 'workbench.arena.seed_invalid';
 
-const SPEED_MESSAGE: MessageKey = 'workbench.arena.speed_invalid';
+const SPEED_MESSAGE: StudioMessageKey = 'workbench.arena.speed_invalid';
 
 /**
  * The arena's controls, as the form holds them: the seed as typed (a string), everything else as

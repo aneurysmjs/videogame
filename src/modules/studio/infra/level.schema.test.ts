@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { RESOURCES } from '@/lib/i18n';
 import { levelDefinitionSchema } from '@/modules/game/infra/content.schema';
 import { TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
 import { BLOCK_KINDS } from '@/modules/game/lib/level';
+import { STUDIO_MESSAGES } from '@/modules/studio/hooks/useStudioTranslation';
 import {
   blockFormOf,
   blockFormSchema,
@@ -67,10 +67,13 @@ describe('the Level tab’s forms', () => {
 
 describe('LEVEL_FIELDS', () => {
   // The locale files' own test holds Spanish and Russian to English's keys.
-  it.each(Object.values(LEVEL_FIELDS))('$key has its label and hint in the locale files', (row) => {
-    const english: Record<string, string> = RESOURCES.en.translation;
+  it.each(Object.values(LEVEL_FIELDS))(
+    "$key has its label and hint in the studio's text",
+    (row) => {
+      const english: Record<string, string> = STUDIO_MESSAGES.en;
 
-    expect(english).toHaveProperty([row.label]);
-    expect(english).toHaveProperty([row.hint]);
-  });
+      expect(english).toHaveProperty([row.label]);
+      expect(english).toHaveProperty([row.hint]);
+    },
+  );
 });
