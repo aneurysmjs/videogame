@@ -1,28 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { TEST_MAGAZINE } from '@/modules/game/lib/fixtures';
-import {
-  canFire,
-  handleMagazine,
-  loadMagazine,
-  type Magazine,
-  magazineOf,
-  reloadShare,
-} from '@/modules/game/lib/magazine';
+import { loadMagazine, type Magazine, magazineOf, reloadShare } from '@/modules/game/lib/magazine';
 
 const tuning = TEST_MAGAZINE;
 const full: Magazine = { rounds: tuning.rounds, loading: null };
 const STEP = 1 / 60;
-
-/** What was done in a step: nothing, unless said. */
-interface Done {
-  fired?: boolean;
-  reload?: boolean;
-  pressed?: boolean;
-}
-
-/** What `handleMagazine` makes of `magazine` after what was `done`. */
-const handle = (magazine: Magazine, { fired = false, reload = false, pressed = false }: Done) =>
-  handleMagazine(magazine, { tuning, fired, reload, pressed });
 
 describe('magazineOf', () => {
   it('is full when none is kept, however many it holds now', () => {
@@ -35,63 +17,6 @@ describe('magazineOf', () => {
 
     expect(magazineOf(kept, tuning)).toBe(kept);
     expect(magazineOf(kept, { ...tuning, rounds: 1 })).toEqual({ rounds: 1, loading: 0.4 });
-  });
-});
-
-describe('canFire', () => {
-  it('fires with a round in it, not empty, nor reloading', () => {
-    expect(canFire(full)).toBe(true);
-    expect(canFire({ rounds: 0, loading: null })).toBe(false);
-    expect(canFire({ rounds: 2, loading: 0 })).toBe(false);
-  });
-});
-
-describe('handleMagazine', () => {
-  it('spends a round on a shot', () => {
-    expect(handle(full, { fired: true })).toEqual({
-      magazine: { rounds: tuning.rounds - 1, loading: null },
-      started: false,
-      dry: false,
-    });
-  });
-
-  it('reloads by itself as the last round goes', () => {
-    expect(handle({ rounds: 1, loading: null }, { fired: true })).toEqual({
-      magazine: { rounds: 0, loading: 0 },
-      started: true,
-      dry: false,
-    });
-  });
-
-  it('reloads by itself when it is empty and not reloading (taken up empty)', () => {
-    expect(handle({ rounds: 0, loading: null }, {}).started).toBe(true);
-  });
-
-  it('reloads on the key while it is not full, and not when it is', () => {
-    expect(handle({ rounds: 1, loading: null }, { reload: true })).toEqual({
-      magazine: { rounds: 1, loading: 0 },
-      started: true,
-      dry: false,
-    });
-    expect(handle(full, { reload: true })).toEqual({ magazine: full, started: false, dry: false });
-  });
-
-  it('starts nothing again while it reloads', () => {
-    const loading = { rounds: 0, loading: 0.5 };
-
-    expect(handle(loading, { reload: true })).toEqual({
-      magazine: loading,
-      started: false,
-      dry: false,
-    });
-  });
-
-  it('clicks on a press with it empty, reloading or not, never on a hold', () => {
-    expect(handle({ rounds: 0, loading: 0.5 }, { pressed: true }).dry).toBe(true);
-    expect(handle({ rounds: 0, loading: null }, { pressed: true }).dry).toBe(true);
-    expect(handle({ rounds: 0, loading: 0.5 }, {}).dry).toBe(false);
-    // Reloading with rounds left, a press does nothing.
-    expect(handle({ rounds: 1, loading: 0.5 }, { pressed: true }).dry).toBe(false);
   });
 });
 

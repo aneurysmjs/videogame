@@ -40,8 +40,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     takes the longer of its own pace and the wait its weapon's rate leaves).
     The player's shots fly at her weapon's `speed`; they take one hit off an enemy, whatever
     its `damage` says, which counts only in an enemy's hands. A magazine is the weapon's
-    behaviour too, kept apart from what it fires (`lib/magazine.ts`: the step asks it whether
-    the weapon may fire, makes the shot, rocket or grenade, then tells it a round left), and
+    behaviour too, kept apart from what it fires (`lib/magazine.ts`: her weapons' lifecycle
+    reads it to say whether the weapon may fire, and spends a round as it does; see below), and
     so is its recoil (`lib/recoil.ts`), which no rule reads.
   - **How it fires** (`lib/fire.ts`, `WeaponDefinition.fire`, a `FireTuning`; phase 1 of the
     owner's weapon spec): every weapon says what its trigger does, its `mode`, and how many
@@ -75,12 +75,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     grenade), the press kept for it (`pending`, her gun's) and its `magazine` (`null` while
     full). A weapon with no record is ready and full. Only the step changes a record, by
     returning a new one, and firing one weapon changes no other's. Every cooldown is counted
-    down once a step, before anything fires, in her hand or not (`coolDown`), by one rule
+    down once a step, before anything fires, in her hand or not (`update`), by one rule
     (`countDown`: under a millionth of a second left is none). So an interval of a whole number
     of steps is that many steps: her gun's had been counted apart, with `Math.max(0, …)`, and at
     600 a minute it fired every seventh step (about 514 a minute; the same at her 500).
-    Putting a weapon away calls its reload off and drops its kept press; going down calls every
-    reload off; coming back fills the magazines and leaves the cooldowns running. Which weapon
+    Putting a weapon away calls its reload off and drops its kept press; going down does the
+    same to every one; coming back fills the magazines and leaves the cooldowns running. Which weapon
     is in her hand is the game's (`armed`), not a flag on each. Time is the step's: seconds
     counted down, never a clock. An enemy's weapon has no record: its holder keeps when it
     fires (`Enemy.cooldown`, its own pace held to its weapon's rate) and never reloads. The
@@ -90,6 +90,46 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     her gun at 600 and 1200 a minute fires every 6 and 3 steps, and a fight with every weapon
     fired, emptied and reloaded leaves the content, the tuning and the setup, deep-frozen, as
     they were.
+  - **What one of hers goes through: one lifecycle** (`lib/weaponState.ts`; phase 3 of the
+    owner's weapon spec). **Its phase** (`WeaponPhase`, `weaponPhase`) is read off its record
+    and what holds it (a `WeaponContext`: its magazine as tuned, its interval, whether it is in
+    her hand with her up, whether a salvo of it is on its way out), never kept beside them, so
+    the two cannot disagree: `unequipped` (not in her hand, or she is down: its cooldown runs
+    on, nothing else), `ready`, `firing` (a salvo on its way out: its grenades leave at the
+    salvo's own pace, the cooldown aside, and nothing cuts it short), `reloading` and
+    `coolingDown`. A shot, rocket or grenade is a step: the weapon goes from `ready` to
+    `coolingDown` in it. There is no equipping nor unequipping: taking a weapon up is instant
+    in the rules, its raising and lowering drawn only (`WEAPON.raise`, `WEAPON.lower`); a
+    switch that takes time would play differently, and the owner kept it instant. **Its
+    operations** each take a record and its context and give the record after, and a
+    transition its phase does not allow gives back the very record it was given (a test says
+    so of each): `update` (time passes for every one of hers, in her hand or not: cooldowns by
+    `countDown`, a reload under way by `loadMagazine`), `canFire` / `fire` (ready, or sending a
+    salvo, with a round in it: it waits its interval, the press kept for it is spent, and a
+    round leaves), `canReload` / `reload` (in her hand, a magazine not full, not reloading,
+    not sending a salvo), `loaded` (it would fire but for its cooldown: only so does it come up
+    at what the trigger is held on, and a salvo go on), `outOfRounds` (a press clicks dry),
+    `unequip` (put away: its reload called off, its kept press dropped), `unequipAll` (she
+    went down: the same for every one) and `refill` (she came back). `equip` is the game's
+    (`lib/game.ts`), as which key is in her hand is: it takes up the weapon on a key (`Arms`:
+    `armed`, `weapons`, `salvo`), the one in her hand unequipped and a salvo of it dropped,
+    and is refused while she is down, for the key in her hand, and for a key with nothing on
+    it. **The orchestration is the step's, the firing each weapon's**: in parts 1 and 4 the
+    step only calls these, and each kind of weapon only says whether it fired: her gun's
+    `stepShooting` is told whether it may (`ready`) and keeps a click until then, a rocket
+    goes as `fireRocket` and a grenade as `launchGrenade` once their weapon may, and a salvo
+    (`stepSalvo`) charges only when it may and sends its grenades through `fire`. Then a
+    reload begins on R, or by itself as the weapon in her hand is out of rounds (the last one
+    gone, or taken up empty). It changed how the game plays in one thing, a bug the owner had
+    fixed: a click kept for her gun (pressed while it reloaded or cooled down) fired once she
+    was down, from where she lay, with no round spent; going down now drops it, and no weapon
+    fires while she is down (`game.test.ts`). Otherwise the game plays as before: a scripted
+    fight with every weapon on the fixtures, and on the yard and the arena as shipped, salvos
+    included, replayed 2,500 steps each the same before and after, step for step, the bug's
+    fix aside. Left out on purpose: the laser (its own record, `switchLaser`, until it is a
+    weapon on key 4), the enemies (no record: their AI says when they fire), a click kept for
+    every automatic weapon (only her gun keeps one; fire modes are phase 4), and spare rounds,
+    energy and heat (phase 5).
   - **Carried, ready or aimed** (`Stance`, `holdWeapon`): lowered across the body with nothing
     going on, up while firing. The player's stays on what it was last fired at for
     `WEAPON.aimHold`. An enemy's goes by its mood (`enemyStance`: patrol lowered, search

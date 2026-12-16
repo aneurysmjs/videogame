@@ -1,19 +1,29 @@
 import { describe, expect, it } from 'vitest';
+import { TEST_MAGAZINE } from '@/modules/game/lib/fixtures';
 import {
-  callOffReloads,
-  changeWeapon,
-  coolDown,
+  canFire,
+  canReload,
   countDown,
-  putAway,
+  fire,
+  loaded,
+  outOfRounds,
   READY_WEAPON,
   READY_WEAPONS,
   refill,
-  weaponStateOf,
+  reload,
+  setWeapon,
+  unequip,
+  unequipAll,
+  update,
+  type WeaponContext,
+  weaponPhase,
   type WeaponState,
+  weaponStateOf,
   type WeaponStates,
 } from '@/modules/game/lib/weaponState';
 
 const STEP = 1 / 60;
+const FULL = TEST_MAGAZINE.rounds;
 
 /** Frozen all the way down: a function that changed it in place would throw. */
 function frozen<T>(value: T): T {
@@ -27,11 +37,31 @@ function frozen<T>(value: T): T {
   return value;
 }
 
+/** A weapon with a magazine, in her hand, no salvo of it on its way: as `changes` say. */
+function inHand(changes: Partial<WeaponContext> = {}): WeaponContext {
+  return { magazine: TEST_MAGAZINE, interval: 0.5, held: true, sending: false, ...changes };
+}
+
+/** One of her weapons as `changes` say: ready and full unless told. */
+function weapon(changes: Partial<WeaponState> = {}): WeaponState {
+  return frozen({ ...READY_WEAPON, ...changes });
+}
+
 /** Two weapons part-way through a fight: one cooling down and reloading, one with a click kept. */
 const MID_FIGHT: WeaponStates = frozen({
   a: { cooldown: 0.5, pending: false, magazine: { rounds: 1, loading: 0.7 } },
   b: { cooldown: 0, pending: true, magazine: null },
 });
+
+/** Every state a weapon can be in, as a record and what it is read with. */
+const ALL_KINDS: Record<string, [WeaponState, WeaponContext]> = {
+  ready: [weapon(), inHand()],
+  coolingDown: [weapon({ cooldown: 0.2 }), inHand()],
+  reloading: [weapon({ magazine: { rounds: 1, loading: 0.1 } }), inHand()],
+  empty: [weapon({ magazine: { rounds: 0, loading: null } }), inHand()],
+  sending: [weapon({ cooldown: 0.4 }), inHand({ sending: true })],
+  putAway: [weapon(), inHand({ held: false })],
+};
 
 describe('weaponStateOf', () => {
   it('is ready and full for a weapon that has never fired', () => {
@@ -48,19 +78,212 @@ describe('weaponStateOf', () => {
   });
 });
 
-describe('changeWeapon', () => {
-  it('changes what it is told of one weapon, the rest of it and the others as they were', () => {
-    const changed = changeWeapon(MID_FIGHT, 'a', { cooldown: 2 });
+describe('setWeapon', () => {
+  it("changes one weapon's record, the others' as they were", () => {
+    const next = weapon({ cooldown: 2 });
+    const changed = setWeapon(MID_FIGHT, 'a', next);
 
-    expect(changed.a).toEqual({ ...MID_FIGHT.a, cooldown: 2 });
+    expect(changed.a).toBe(next);
     expect(changed.b).toBe(MID_FIGHT.b);
     expect(MID_FIGHT.a.cooldown).toBe(0.5);
   });
 
-  it('starts a weapon that has never fired from ready', () => {
-    expect(changeWeapon(READY_WEAPONS, 'c', { cooldown: 3 })).toEqual({
-      c: { ...READY_WEAPON, cooldown: 3 },
+  it('is the very same weapons for the record each already has, or a never-fired one left so', () => {
+    expect(setWeapon(MID_FIGHT, 'a', MID_FIGHT.a)).toBe(MID_FIGHT);
+    expect(setWeapon(READY_WEAPONS, 'c', weaponStateOf(READY_WEAPONS, 'c'))).toBe(READY_WEAPONS);
+  });
+});
+
+describe('weaponPhase', () => {
+  it('reads each phase off the record and what holds it', () => {
+    expect(
+      Object.fromEntries(
+        Object.entries(ALL_KINDS).map(([kind, [record, context]]) => [
+          kind,
+          weaponPhase(record, context),
+        ]),
+      ),
+    ).toEqual({
+      ready: 'ready',
+      coolingDown: 'coolingDown',
+      reloading: 'reloading',
+      // Empty and not yet reloading it is ready: the step begins its reload at once.
+      empty: 'ready',
+      sending: 'firing',
+      putAway: 'unequipped',
     });
+  });
+
+  it('is unequipped put away or with her down, whatever else its record says', () => {
+    const busy = weapon({ cooldown: 0.3, magazine: { rounds: 1, loading: 0.2 } });
+
+    expect(weaponPhase(busy, inHand({ held: false, sending: true }))).toBe('unequipped');
+  });
+
+  it('is cooling down only once a salvo has gone: its grenades keep their own pace', () => {
+    expect(weaponPhase(weapon({ cooldown: 0.3 }), inHand({ sending: true }))).toBe('firing');
+  });
+});
+
+describe('loaded and outOfRounds', () => {
+  it('is loaded in her hand with a round in it, cooling down or not, never reloading', () => {
+    expect(
+      Object.entries(ALL_KINDS).flatMap(([kind, [record, context]]) =>
+        loaded(record, context) ? [kind] : [],
+      ),
+    ).toEqual(['ready', 'coolingDown', 'sending']);
+  });
+
+  it('is loaded without a magazine, while it is in her hand', () => {
+    expect(loaded(READY_WEAPON, inHand({ magazine: null }))).toBe(true);
+    expect(loaded(READY_WEAPON, inHand({ magazine: null, held: false }))).toBe(false);
+  });
+
+  it('is out of rounds in her hand with an empty magazine, reloading or not', () => {
+    const emptied = weapon({ magazine: { rounds: 0, loading: null } });
+    const refilling = weapon({ magazine: { rounds: 0, loading: 0.4 } });
+
+    expect(outOfRounds(emptied, inHand())).toBe(true);
+    expect(outOfRounds(refilling, inHand())).toBe(true);
+    expect(outOfRounds(emptied, inHand({ held: false }))).toBe(false);
+    expect(outOfRounds(READY_WEAPON, inHand())).toBe(false);
+    expect(outOfRounds(READY_WEAPON, inHand({ magazine: null }))).toBe(false);
+  });
+});
+
+describe('fire', () => {
+  it('may fire ready, or sending a salvo whatever its cooldown, and in no other state', () => {
+    expect(
+      Object.entries(ALL_KINDS).flatMap(([kind, [record, context]]) =>
+        canFire(record, context) ? [kind] : [],
+      ),
+    ).toEqual(['ready', 'sending']);
+  });
+
+  it('waits its interval, spends the press kept for it and a round', () => {
+    expect(fire(weapon({ pending: true }), inHand())).toEqual({
+      cooldown: 0.5,
+      pending: false,
+      magazine: { rounds: FULL - 1, loading: null },
+    });
+  });
+
+  it('spends no round of a weapon without a magazine', () => {
+    expect(fire(READY_WEAPON, inHand({ magazine: null }))).toEqual({
+      ...READY_WEAPON,
+      cooldown: 0.5,
+    });
+  });
+
+  it('leaves the last round gone, not reloading: a reload is begun apart (`reload`)', () => {
+    expect(fire(weapon({ magazine: { rounds: 1, loading: null } }), inHand()).magazine).toEqual({
+      rounds: 0,
+      loading: null,
+    });
+  });
+
+  it('is refused, the very same record, in every state it may not fire in', () => {
+    for (const kind of ['coolingDown', 'reloading', 'empty', 'putAway']) {
+      const [record, context] = ALL_KINDS[kind];
+
+      expect(fire(record, context)).toBe(record);
+    }
+  });
+
+  it('is refused while she is down, with a click kept for it', () => {
+    const kept = weapon({ pending: true });
+
+    expect(fire(kept, inHand({ held: false }))).toBe(kept);
+  });
+});
+
+describe('reload', () => {
+  it('may begin in her hand with its magazine not full, ready or cooling down', () => {
+    const half = { rounds: 1, loading: null };
+
+    expect(canReload(weapon({ magazine: half }), inHand())).toBe(true);
+    expect(canReload(weapon({ magazine: half, cooldown: 0.3 }), inHand())).toBe(true);
+    expect(canReload(weapon({ magazine: { rounds: 0, loading: null } }), inHand())).toBe(true);
+  });
+
+  it('begins, its rounds as they are until it is full', () => {
+    expect(reload(weapon({ magazine: { rounds: 1, loading: null } }), inHand())).toEqual({
+      ...READY_WEAPON,
+      magazine: { rounds: 1, loading: 0 },
+    });
+  });
+
+  it('is refused full, reloading already, sending a salvo, put away, or without a magazine', () => {
+    const half = { rounds: 1, loading: null };
+    const refused: [WeaponState, WeaponContext][] = [
+      [weapon(), inHand()],
+      [weapon({ magazine: { rounds: 1, loading: 0.3 } }), inHand()],
+      [weapon({ magazine: half }), inHand({ sending: true })],
+      [weapon({ magazine: half }), inHand({ held: false })],
+      [weapon({ magazine: half }), inHand({ magazine: null })],
+    ];
+
+    for (const [record, context] of refused) {
+      expect(canReload(record, context)).toBe(false);
+      expect(reload(record, context)).toBe(record);
+    }
+  });
+
+  it('reads the magazine as tuned now: never more rounds than it holds', () => {
+    const reloaded = reload(weapon({ magazine: { rounds: 3, loading: null } }), {
+      ...inHand(),
+      magazine: { ...TEST_MAGAZINE, rounds: 5 },
+    });
+
+    expect(reloaded.magazine).toEqual({ rounds: 3, loading: 0 });
+    // Tuned to hold fewer than are left, it is full: nothing to reload.
+    expect(
+      canReload(
+        weapon({ magazine: { rounds: 3, loading: null } }),
+        inHand({ magazine: { ...TEST_MAGAZINE, rounds: 2 } }),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('unequip', () => {
+  it('calls its reload off, its rounds as they were, its cooldown running on', () => {
+    expect(unequip(MID_FIGHT.a, inHand())).toEqual({
+      ...MID_FIGHT.a,
+      magazine: { rounds: 1, loading: null },
+    });
+  });
+
+  it('drops a press kept for it, so it does not fire as it comes back', () => {
+    expect(unequip(MID_FIGHT.b, inHand())).toEqual({ ...MID_FIGHT.b, pending: false });
+  });
+
+  it('is the very same record with nothing to let go of', () => {
+    const idle = weapon({ cooldown: 0.4, magazine: { rounds: 1, loading: null } });
+
+    expect(unequip(idle, inHand())).toBe(idle);
+  });
+
+  it('is refused for one not in her hand', () => {
+    expect(unequip(MID_FIGHT.a, inHand({ held: false }))).toBe(MID_FIGHT.a);
+  });
+});
+
+describe('unequipAll', () => {
+  it('lets go of every weapon as she goes down: reloads called off, presses dropped', () => {
+    const down = unequipAll(MID_FIGHT);
+
+    expect(down.a).toEqual({ ...MID_FIGHT.a, magazine: { rounds: 1, loading: null } });
+    expect(down.b).toEqual({ ...MID_FIGHT.b, pending: false });
+  });
+});
+
+describe('refill', () => {
+  it('fills every magazine, and leaves the cooldowns running', () => {
+    const back = refill(MID_FIGHT);
+
+    expect(Object.values(back).map(({ magazine }) => magazine)).toEqual([null, null]);
+    expect(back.a.cooldown).toBe(MID_FIGHT.a.cooldown);
   });
 });
 
@@ -92,62 +315,77 @@ describe('countDown', () => {
   });
 });
 
-describe('coolDown', () => {
-  it("counts every weapon's cooldown down, in her hand or not, and nothing else", () => {
-    const cooled = coolDown(MID_FIGHT, 0.2);
+describe('update', () => {
+  const magazines = { a: TEST_MAGAZINE };
 
-    expect(cooled.a).toEqual({ ...MID_FIGHT.a, cooldown: 0.3 });
-    expect(cooled.b).toBe(MID_FIGHT.b);
+  it("counts every weapon's cooldown down, in her hand or not, and carries a reload on", () => {
+    const { weapons, reloaded } = update(MID_FIGHT, { magazines, dt: 0.2 });
+
+    expect(weapons.a.cooldown).toBeCloseTo(0.3);
+    expect(weapons.a.magazine?.rounds).toBe(1);
+    expect(weapons.a.magazine?.loading).toBeCloseTo(0.9);
+    expect(weapons.b).toBe(MID_FIGHT.b);
+    expect(reloaded).toBe(false);
   });
 
-  it('is the same record when nothing is cooling down', () => {
+  it('fills a magazine once its reload time has run, and says so', () => {
+    const almost = frozen({
+      a: weapon({ magazine: { rounds: 1, loading: TEST_MAGAZINE.reload - STEP } }),
+    });
+    const { weapons, reloaded } = update(almost, { magazines, dt: STEP });
+
+    expect(weapons.a.magazine).toEqual({ rounds: FULL, loading: null });
+    expect(reloaded).toBe(true);
+  });
+
+  it('is the same weapons when nothing is cooling down or reloading', () => {
     const ready = frozen({ b: MID_FIGHT.b });
 
-    expect(coolDown(ready, STEP)).toBe(ready);
-    expect(coolDown(READY_WEAPONS, STEP)).toBe(READY_WEAPONS);
+    expect(update(ready, { magazines, dt: STEP }).weapons).toBe(ready);
+    expect(update(READY_WEAPONS, { magazines, dt: STEP }).weapons).toBe(READY_WEAPONS);
   });
 });
 
-describe('putAway', () => {
-  it('calls its reload off, its rounds as they were, and leaves the others', () => {
-    expect(putAway(MID_FIGHT, 'a')).toEqual({
-      a: { ...MID_FIGHT.a, magazine: { rounds: 1, loading: null } },
-      b: MID_FIGHT.b,
-    });
-  });
+describe('a lifecycle', () => {
+  it('fires each time it may, reloads as it runs empty, and fires again once full', () => {
+    const context = inHand({ magazine: { rounds: 2, reload: 0.1 }, interval: 0.05 });
+    const magazines = { a: context.magazine! };
+    let weapons: WeaponStates = READY_WEAPONS;
+    const phases: string[] = [];
+    const step = (each: (record: WeaponState) => WeaponState) => {
+      weapons = update(weapons, { magazines, dt: STEP }).weapons;
+      weapons = setWeapon(weapons, 'a', each(weaponStateOf(weapons, 'a')));
+      phases.push(weaponPhase(weaponStateOf(weapons, 'a'), context));
+    };
+    const fireAndReloadWhenEmpty = (record: WeaponState) => {
+      const fired = fire(record, context);
 
-  it('drops a press kept for it, so it does not fire as it comes back', () => {
-    expect(putAway(MID_FIGHT, 'b').b).toEqual({ ...MID_FIGHT.b, pending: false });
-  });
+      return outOfRounds(fired, context) ? reload(fired, context) : fired;
+    };
 
-  it('keeps its cooldown running', () => {
-    expect(putAway(MID_FIGHT, 'a').a.cooldown).toBe(MID_FIGHT.a.cooldown);
-  });
+    for (let n = 0; n < 16; n++) {
+      step(fireAndReloadWhenEmpty);
+    }
 
-  it('changes nothing for one neither reloading nor keeping a press, or never fired', () => {
-    const idle = frozen({ a: { ...MID_FIGHT.a, magazine: { rounds: 1, loading: null } } });
-
-    expect(putAway(idle, 'a')).toBe(idle);
-    expect(putAway(idle, 'c')).toBe(idle);
-  });
-});
-
-describe('callOffReloads', () => {
-  it('calls every reload off, the rounds and the cooldowns as they were', () => {
-    const calledOff = callOffReloads(MID_FIGHT);
-
-    expect(calledOff.a).toEqual({ ...MID_FIGHT.a, magazine: { rounds: 1, loading: null } });
-    expect(calledOff.b).toBe(MID_FIGHT.b);
-  });
-});
-
-describe('refill', () => {
-  it('fills every magazine, and leaves the cooldowns and kept presses running', () => {
-    const back = refill(MID_FIGHT);
-
-    expect(Object.values(back).map(({ magazine }) => magazine)).toEqual([null, null]);
-    expect(back.a.cooldown).toBe(MID_FIGHT.a.cooldown);
-    expect(back.b.pending).toBe(true);
+    // Two shots three steps apart, then the reload (six steps), then fired again at once.
+    expect(phases).toEqual([
+      'coolingDown',
+      'coolingDown',
+      'coolingDown',
+      'reloading',
+      'reloading',
+      'reloading',
+      'reloading',
+      'reloading',
+      'reloading',
+      'coolingDown',
+      'coolingDown',
+      'coolingDown',
+      'reloading',
+      'reloading',
+      'reloading',
+      'reloading',
+    ]);
   });
 });
 
@@ -155,7 +393,7 @@ describe('a record', () => {
   it('is its own: changing one weapon never changes another, nor the record it came from', () => {
     const shared: WeaponState = frozen({ ...READY_WEAPON });
     const two = frozen({ a: shared, b: shared });
-    const fired = changeWeapon(two, 'a', { cooldown: 1, magazine: { rounds: 0, loading: 0 } });
+    const fired = setWeapon(two, 'a', fire(shared, inHand()));
 
     expect(fired.b).toBe(shared);
     expect(two.a).toEqual(READY_WEAPON);

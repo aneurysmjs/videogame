@@ -171,7 +171,7 @@ export interface ReloadKeyRead {
 
 /**
  * Whether the reload key was pressed since the last step, and the state after it (the press is
- * consumed). The weapon decides what a press means (`handleMagazine`, `lib/magazine.ts`).
+ * consumed). The weapon decides what a press means (`canReload`, `lib/weaponState.ts`).
  */
 export function readReloadKey(state: KeyboardState): ReloadKeyRead {
   return {

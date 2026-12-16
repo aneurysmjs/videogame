@@ -1,17 +1,17 @@
 /**
  * A weapon's magazine, as pure functions: how many rounds are left in it, and its reload. It is
- * the weapon's behaviour, kept apart from what the weapon fires: the step asks it whether the
- * weapon in her hand may fire (`canFire`), makes the shot, the rocket or the grenade itself
- * (`stepShooting`, `fireRocket`, `launchGrenade`, which know nothing of rounds), then tells it
- * whether a round left (`handleMagazine`).
+ * the weapon's behaviour, kept apart from what the weapon fires: her weapons' lifecycle
+ * (`lib/weaponState.ts`) reads it to say whether the weapon in her hand may fire (`canFire`),
+ * spends a round as it fires (`fire`), and begins a reload (`reload`); the shot, the rocket or the
+ * grenade itself (`stepShooting`, `fireRocket`, `launchGrenade`) knows nothing of rounds.
  *
  * A weapon with no magazine (`WeaponDefinition.magazine`) fires without one. A magazine is
- * reloaded whole: it is full again `reload` seconds after the reload began, and nothing fires
- * meanwhile. A reload begins on the reload key when it is not full, and by itself whenever it is
- * empty in her hand (the last round gone, or taken up empty). Each of her weapons keeps its own
- * (`WeaponState.magazine`, `lib/weaponState.ts`): putting it away calls a reload off (`putAway`),
- * and so does going down (`callOffReloads`); a respawn fills them all (`refill`). Only her weapons
- * have one: an enemy never reloads.
+ * reloaded whole: it is full again `reload` seconds after the reload began (`loadMagazine`), and
+ * nothing fires meanwhile. A reload begins on the reload key when it is not full, and by itself
+ * whenever it is empty in her hand (the last round gone, or taken up empty). Each of her weapons
+ * keeps its own (`WeaponState.magazine`): putting it away calls a reload off (`unequip`), and so
+ * does going down (`unequipAll`); a respawn fills them all (`refill`). Only her weapons have one:
+ * an enemy never reloads.
  */
 
 /** How many rounds a weapon fires before it reloads, and how long reloading takes. */
@@ -54,11 +54,6 @@ export function magazineOf(kept: Magazine | null, tuning: MagazineTuning): Magaz
   return kept.rounds > tuning.rounds ? { ...kept, rounds: tuning.rounds } : kept;
 }
 
-/** Whether a weapon with `magazine` can fire now: it has a round, and is not reloading. */
-export function canFire(magazine: Magazine): boolean {
-  return magazine.rounds > 0 && magazine.loading === null;
-}
-
 /** How far a reload has gone, 0 to 1, or `null` while it is not reloading. */
 export function reloadShare(magazine: Magazine, tuning: MagazineTuning): number | null {
   if (magazine.loading === null) {
@@ -96,43 +91,4 @@ export function loadMagazine(
   }
 
   return { magazine: { ...magazine, loading }, reloaded: false };
-}
-
-export interface HandleMagazineParams {
-  tuning: MagazineTuning;
-  /** A round left the weapon in this step. */
-  fired: boolean;
-  /** The reload key was pressed. */
-  reload: boolean;
-  /** The trigger was pressed in this step (not only held). */
-  pressed: boolean;
-}
-
-/** A magazine after the weapon fired, or did not. */
-export interface HandledMagazine {
-  magazine: Magazine;
-  /** A reload began in this step. */
-  started: boolean;
-  /** The trigger was pressed on an empty magazine: it clicks. */
-  dry: boolean;
-}
-
-/**
- * After the weapon in her hand fired, or did not: a round spent, and a reload begun when it is
- * empty, or asked for while it is not full. A trigger pressed on an empty magazine is a dry
- * click, reloading or not.
- */
-export function handleMagazine(
-  magazine: Magazine,
-  { tuning, fired, reload, pressed }: HandleMagazineParams,
-): HandledMagazine {
-  const rounds = fired ? Math.max(0, magazine.rounds - 1) : magazine.rounds;
-  const wanted = rounds === 0 || (reload && rounds < tuning.rounds);
-  const started = magazine.loading === null && wanted;
-
-  return {
-    magazine: { rounds, loading: started ? 0 : magazine.loading },
-    started,
-    dry: pressed && !fired && magazine.rounds === 0,
-  };
 }

@@ -42,7 +42,9 @@ import {
 } from '@/modules/game/lib/fragments';
 import {
   type AimRay,
+  type Arms,
   createGameState,
+  equip,
   type GameEvent,
   type GameInput,
   type GameSetup,
@@ -1153,11 +1155,8 @@ describe('her grenade launcher, and its grenades', () => {
 
     expect(state.grenades.flying).toEqual([]);
     expect(cooldownIn(state, TEST_GRENADE_LAUNCHER.id)).toBe(0);
-    // Nor a round from its magazine.
-    expect(magazineIn(state, TEST_GRENADE_LAUNCHER.id)).toEqual({
-      rounds: TEST_MAGAZINE.rounds,
-      loading: null,
-    });
+    // Nor a round from its magazine: full and untouched, it has none kept.
+    expect(magazineIn(state, TEST_GRENADE_LAUNCHER.id)).toBeNull();
     expect(sounds(events)).not.toContain('grenadeLaunch');
     // Nor does her gun fire in its place.
     expect(sounds(events)).not.toContain('playerShot');
@@ -2168,5 +2167,113 @@ describe('her weapons, each its own record (phase 2 of the weapon spec)', () => 
     expect(content).toEqual(was);
     // Another game of the same setup starts with its own weapons, ready and full.
     expect(createGameState(setup).weapons).toEqual({});
+  });
+});
+
+describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
+  let rapier: RapierModule;
+
+  beforeAll(async () => {
+    rapier = await loadPhysics();
+  });
+
+  const gun = TEST_GUN.id;
+  const lobber = TEST_GRENADE_LAUNCHER.id;
+  /** One soldier far off and still, out of the way. */
+  const alone = (content?: Content) =>
+    openGame({ patrol: [at(8, -12), at(8, -16)], mode: 'frozen', content });
+
+  it('never fires a click kept for her gun once she is down, nor as she comes back', () => {
+    // Her gun with a magazine, reloading a long while: a click on it is kept for when it can fire.
+    const content: Content = {
+      ...TEST_CONTENT,
+      weapons: TEST_CONTENT.weapons.map((each) =>
+        each.id === gun ? { ...each, magazine: { rounds: 3, reload: 5 } } : each,
+      ),
+    };
+    const setup = alone(content);
+    const world = createPhysicsWorld(rapier, { level: setup.level });
+    onTestFinished(() => world.dispose());
+    // Her grenade launcher in her hand with a round, and little health left.
+    let state: GameState = {
+      ...createGameState(setup),
+      armed: 3,
+      vitals: { ...FRESH_VITALS, health: 10, shield: 0 },
+      weapons: {
+        [lobber]: { ...READY_WEAPON, magazine: { rounds: 1, loading: null } },
+        [gun]: { ...READY_WEAPON, magazine: { rounds: 0, loading: 0 } },
+      },
+    };
+    // A grenade at her feet, then her gun taken up and clicked as it reloads; then nothing.
+    const input = (n: number): GameInput => ({
+      ...IDLE,
+      pick: n === 1 ? 1 : null,
+      trigger: { held: false, pressed: n <= 1 },
+      aim: aimAt(n === 0 ? at(0, 4) : at(0, -10)),
+    });
+    const steps: GameStep[] = [];
+    for (let n = 0; n < 60 + Math.ceil(VITALS.respawnDelay / STEP) + 30; n++) {
+      const step = stepGame(state, {
+        input: input(n),
+        dt: STEP,
+        setup,
+        ports: { laser: port(), bodies: world },
+      });
+      state = step.state;
+      steps.push(step);
+    }
+    const states = steps.map((step) => step.state);
+    const down = states.findIndex(({ vitals }) => vitals.downFor !== null);
+    const back = states.findIndex(({ vitals }, n) => n > down && vitals.downFor === null);
+
+    // The click came while it reloaded: it clicked, and was kept.
+    expect(steps[1].events).toContainEqual(
+      expect.objectContaining({ kind: 'sound', cue: expect.objectContaining({ name: 'dryFire' }) }),
+    );
+    expect(weaponStateOf(states[1].weapons, gun).pending).toBe(true);
+    expect(down).toBeGreaterThan(1);
+    expect(back).toBeGreaterThan(down);
+    // Going down let go of it: its reload called off, the click dropped.
+    expect(weaponStateOf(states[down].weapons, gun)).toEqual({
+      ...READY_WEAPON,
+      magazine: { rounds: 0, loading: null },
+    });
+    // Nothing but the grenade ever left her: not while down, not once back.
+    expect(
+      steps.flatMap(({ events }, n) =>
+        events.some(({ kind }) => kind === 'playerFired') ? [n] : [],
+      ),
+    ).toEqual([0]);
+    expect(states.slice(down).every(({ shots }) => shots.projectiles.length === 0)).toBe(true);
+  });
+
+  describe('equip', () => {
+    /** Her grenade launcher in her hand, cooling down, reloading, and charging a salvo. */
+    const busy: Arms = {
+      armed: 3,
+      weapons: {
+        [lobber]: { cooldown: 0.3, pending: true, magazine: { rounds: 1, loading: 0.2 } },
+      },
+      salvo: { phase: 'charging', elapsed: 0.2, center: at(0, 0) },
+    };
+
+    it('takes up the weapon on the key, and puts the one in her hand away: let go of, its salvo dropped', () => {
+      expect(equip(busy, { setup: alone(), key: 1, alive: true })).toEqual({
+        armed: 1,
+        weapons: {
+          [lobber]: { cooldown: 0.3, pending: false, magazine: { rounds: 1, loading: null } },
+        },
+        salvo: NO_SALVO,
+      });
+    });
+
+    it('is refused, the very same arms, while she is down, for the key in her hand, and for a key with nothing on it', () => {
+      const { launcher: _, ...without } = TEST_CONTENT.player;
+      const unarmed = alone({ ...TEST_CONTENT, player: without });
+
+      expect(equip(busy, { setup: alone(), key: 1, alive: false })).toBe(busy);
+      expect(equip(busy, { setup: alone(), key: 3, alive: true })).toBe(busy);
+      expect(equip(busy, { setup: unarmed, key: 2, alive: true })).toBe(busy);
+    });
   });
 });

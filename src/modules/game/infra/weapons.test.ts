@@ -38,7 +38,13 @@ import {
 } from '@/modules/game/lib/shooting';
 import { damage, FRESH_VITALS, isAlive, stepVitals } from '@/modules/game/lib/vitals';
 import type { Hold, WeaponDesign, WeaponTuning } from '@/modules/game/lib/weapon';
-import { countDown, READY_WEAPON } from '@/modules/game/lib/weaponState';
+import {
+  canFire,
+  countDown,
+  fire,
+  READY_WEAPON,
+  type WeaponContext,
+} from '@/modules/game/lib/weaponState';
 
 /**
  * The shipped weapons (`content/weapons/`): every character carries the weapon it had when its
@@ -205,19 +211,27 @@ function fight(arms: Arms): Fight {
           Math.hypot(b.position.x - position.x, b.position.z - position.z),
       )[0];
     const aim = nearest && { ...nearest.position, y: 1 };
-    // Her gun's cooldown counted down as the game's step does, then it fires if it may.
+    // Her gun's cooldown counted down as the game's step does, then it fires if its lifecycle
+    // says it may, and is told when it did.
+    const was = { ...gun, cooldown: countDown(gun.cooldown, STEP) };
+    const inHand: WeaponContext = {
+      magazine: null,
+      interval: arms.interval,
+      held: alive,
+      sending: false,
+    };
     const shot = stepShooting(shots, {
-      gun: { ...gun, cooldown: countDown(gun.cooldown, STEP) },
+      gun: was,
+      ready: canFire(was, inHand),
       trigger: { held: alive && aim !== undefined && step % 2 === 0, pressed: false },
       shot: aim ? { origin: muzzleFor(position, aim, arms.hold), target: aim } : null,
       level,
       dt: STEP,
       targets: enemyTargets(enemies),
       weapon: arms.gun,
-      interval: arms.interval,
     });
     shots = shot.state;
-    gun = shot.gun;
+    gun = shot.fired ? fire(shot.gun, inHand) : shot.gun;
     const hit = hitEnemies(enemies, shot.hits, position);
     enemies = hit.enemies;
     downed += hit.downed;

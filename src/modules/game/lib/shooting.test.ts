@@ -15,7 +15,14 @@ import {
   type Trigger,
 } from '@/modules/game/lib/shooting';
 import type { WeaponTuning } from '@/modules/game/lib/weapon';
-import { countDown, READY_WEAPON, type WeaponState } from '@/modules/game/lib/weaponState';
+import {
+  canFire,
+  fire,
+  READY_WEAPON,
+  update,
+  type WeaponContext,
+  type WeaponState,
+} from '@/modules/game/lib/weaponState';
 
 const DT = 1 / 60;
 /** The weapon she fires: how fast its shots fly, and how often. */
@@ -35,6 +42,9 @@ const walled: Level = {
 
 /** Level, at chest height, straight down -z. */
 const forward: Shot = { origin: { x: 0, y: 1.25, z: 0 }, target: { x: 0, y: 1.25, z: -50 } };
+
+/** Her gun as its lifecycle reads it: in her hand, no magazine, waiting its interval. */
+const IN_HAND: WeaponContext = { magazine: null, interval: INTERVAL, held: true, sending: false };
 
 /** What the game keeps of her gun's shooting: her shots in flight, and the gun's own record. */
 interface Shooting {
@@ -61,25 +71,28 @@ interface ShootingStepped {
 }
 
 /**
- * One step of her gun as the game's step takes it: its cooldown counted down with her other
- * weapons' (`countDown`), then `stepShooting`.
+ * One step of her gun as the game's step takes it: time passes for it (`update`), its lifecycle
+ * says whether it may fire (`canFire`), `stepShooting` fires it or keeps the click, and its
+ * lifecycle is told when it fired (`fire`).
  */
 function shoot(
   { flight, gun }: Shooting,
   { trigger, level, shot = forward, weapon = GUN, targets = [] }: ShootParams,
 ): ShootingStepped {
+  const was = update({ gun }, { magazines: {}, dt: DT }).weapons.gun;
   const step = stepShooting(flight, {
-    gun: { ...gun, cooldown: countDown(gun.cooldown, DT) },
+    gun: was,
+    ready: canFire(was, IN_HAND),
     trigger,
     shot,
     level,
     dt: DT,
     weapon,
-    interval: INTERVAL,
     targets,
   });
+  const after = step.fired ? fire(step.gun, IN_HAND) : step.gun;
 
-  return { state: { flight: step.state, gun: step.gun }, fired: step.fired, hits: step.hits };
+  return { state: { flight: step.state, gun: after }, fired: step.fired, hits: step.hits };
 }
 
 interface RunParams {
@@ -137,36 +150,56 @@ describe('firing', () => {
     expect(shoot(START, { trigger: CLICK, shot: null, level: open }).fired).toBeNull();
   });
 
-  it('is given its cooldown counted down, and only reads it: it never counts it itself', () => {
-    const cooling: WeaponState = { ...READY_WEAPON, cooldown: DT / 2 };
-    const step = stepShooting(EMPTY_FLIGHT, {
-      gun: cooling,
-      trigger: HELD,
-      shot: forward,
-      level: open,
-      dt: DT,
-      weapon: GUN,
-      interval: INTERVAL,
-    });
-
-    expect(step.fired).toBeNull();
-    // Unchanged, the very record it was given: nothing allocated for a gun that did nothing.
-    expect(step.gun).toBe(cooling);
-  });
-
-  it("keeps the rest of the gun's record as it was: its magazine is not its business", () => {
-    const loaded: WeaponState = { ...READY_WEAPON, magazine: { rounds: 2, loading: null } };
-    const step = stepShooting(EMPTY_FLIGHT, {
-      gun: loaded,
+  it('fires only when its lifecycle says it may, and keeps the click till then', () => {
+    const notYet = stepShooting(EMPTY_FLIGHT, {
+      gun: READY_WEAPON,
+      ready: false,
       trigger: CLICK,
       shot: forward,
       level: open,
       dt: DT,
       weapon: GUN,
-      interval: INTERVAL,
     });
 
-    expect(step.gun).toEqual({ cooldown: INTERVAL, pending: false, magazine: loaded.magazine });
+    expect(notYet.fired).toBeNull();
+    expect(notYet.gun).toEqual({ ...READY_WEAPON, pending: true });
+  });
+
+  it('leaves the very record it was given when it neither fires nor keeps a click', () => {
+    const cooling: WeaponState = { ...READY_WEAPON, cooldown: DT / 2 };
+    const step = stepShooting(EMPTY_FLIGHT, {
+      gun: cooling,
+      ready: false,
+      trigger: HELD,
+      shot: forward,
+      level: open,
+      dt: DT,
+      weapon: GUN,
+    });
+
+    expect(step.fired).toBeNull();
+    // Nothing allocated for a gun that did nothing.
+    expect(step.gun).toBe(cooling);
+  });
+
+  it("changes only the click kept of the gun's record: its cooldown and magazine are its lifecycle's", () => {
+    const loaded: WeaponState = {
+      cooldown: 0,
+      pending: true,
+      magazine: { rounds: 2, loading: null },
+    };
+    const step = stepShooting(EMPTY_FLIGHT, {
+      gun: loaded,
+      ready: true,
+      trigger: RELEASED,
+      shot: forward,
+      level: open,
+      dt: DT,
+      weapon: GUN,
+    });
+
+    expect(step.fired).not.toBeNull();
+    expect(step.gun).toEqual({ ...loaded, pending: false });
   });
 });
 
