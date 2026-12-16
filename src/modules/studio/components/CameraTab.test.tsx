@@ -1,13 +1,13 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
-import { getI18n, type MessageKey } from '@/lib/i18n';
 import type { CreateGameParams, Game } from '@/modules/game/engine/createGame';
 import { CONTENT, GAME_LEVEL } from '@/modules/game/infra/content';
 import { CAMERA_FIELDS, cameraProblems, type CameraSettings } from '@/modules/game/lib/camera';
 import { defaultTuning } from '@/modules/game/lib/content';
 import type { TuningField } from '@/modules/game/lib/tuning';
 import { Workbench } from '@/modules/studio/components/Workbench';
+import { type StudioMessageKey, studioT } from '@/modules/studio/hooks/useStudioTranslation';
 
 /** The game stands in: jsdom has no WebGL. Each game started is kept, with its handle. */
 /** The game's handle, every method a mock. */
@@ -33,6 +33,7 @@ vi.mock('@/modules/game/engine/createGame', () => ({
       respawnEnemies: vi.fn<Game['respawnEnemies']>(),
       setCamera: vi.fn<Game['setCamera']>(),
       lookFrom: vi.fn<Game['lookFrom']>(),
+      setOverlay: vi.fn<Game['setOverlay']>(),
       play: vi.fn<Game['play']>(),
       played: vi.fn<Game['played']>(() => ({ enemiesDown: 0, deaths: 0, gameSeconds: 0 })),
       dispose: vi.fn<Game['dispose']>(),
@@ -57,7 +58,7 @@ function rowOf(key: keyof CameraSettings): TuningField {
 
 /** A row's label as the form shows it, in English (a row keeps the key of its label). */
 function labelOf(key: keyof CameraSettings): string {
-  return getI18n('en').t(rowOf(key).label as MessageKey);
+  return studioT('en')(rowOf(key).label as StudioMessageKey);
 }
 
 /** The slider of the setting `key`, in the part of the form called `group`. */

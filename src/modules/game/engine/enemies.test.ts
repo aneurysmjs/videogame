@@ -606,6 +606,41 @@ describe('createEnemyView', () => {
     expect(modelMeshes(scene)).toHaveLength(1);
     view.dispose();
   });
+
+  it('lets go of the bone texture of a body it no longer draws', async () => {
+    const scene = new THREE.Scene();
+    const view = createEnemyView(scene, {
+      definitions: DEFINITIONS,
+      weapons: WEAPONS,
+      models: { enemyType1: MODEL },
+      store: createAssetStore(),
+    });
+    const enemy = oneEnemy();
+    await vi.waitFor(() => {
+      draw(view, [enemy]);
+      expect(modelMeshes(scene)).toHaveLength(1);
+    });
+    /** Each body's skeleton, as the renderer would draw it: from a texture of its bones. */
+    const boneTextureOf = () => {
+      const [{ skeleton }] = modelMeshes(scene);
+      skeleton.computeBoneTexture();
+      const texture = skeleton.boneTexture!;
+      const disposed = vi.fn<() => void>();
+      texture.addEventListener('dispose', disposed);
+
+      return disposed;
+    };
+
+    const first = boneTextureOf();
+    // It comes back as another type, then as its own again: a body each time.
+    draw(view, [{ ...enemy, type: 'enemyType2', lives: 1, age: 0 }]);
+    expect(first).toHaveBeenCalledOnce();
+
+    draw(view, [{ ...enemy, lives: 2 }]);
+    const second = boneTextureOf();
+    view.dispose();
+    expect(second).toHaveBeenCalledOnce();
+  });
 });
 
 describe("the enemies' models", () => {

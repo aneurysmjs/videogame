@@ -7,7 +7,6 @@ import {
   VideoIcon,
 } from 'lucide-react';
 import { type FC, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
 import { CONTENT } from '@/modules/game/infra/content';
@@ -20,6 +19,7 @@ import { ContentActions, type SaveContent } from '@/modules/studio/components/Co
 import { CutsTab } from '@/modules/studio/components/CutsTab';
 import { FitTab } from '@/modules/studio/components/FitTab';
 import { type LevelPlay, LevelTab } from '@/modules/studio/components/LevelTab';
+import { useStudioTranslation } from '@/modules/studio/hooks/useStudioTranslation';
 import { contentChanges } from '@/modules/studio/lib/contentDiff';
 
 type Tab = 'assets' | 'fit' | 'camera' | 'level' | 'arena' | 'cuts';
@@ -46,7 +46,7 @@ interface WorkbenchProps {
  * one WebGL context is alive; the files they load come from one store, each fetched once.
  */
 export const Workbench: FC<WorkbenchProps> = ({ onSave, initialTab = 'assets' }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const [tab, setTab] = useState<Tab>(initialTab);
   /** The definitions as the workbench has made them: the project's until something is fitted. */
   const [content, setContent] = useState<Content>(CONTENT);

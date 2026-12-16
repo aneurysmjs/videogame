@@ -1,8 +1,8 @@
 import { ClipboardCopyIcon, SaveIcon } from 'lucide-react';
 import { type FC, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { useStudioTranslation } from '@/modules/studio/hooks/useStudioTranslation';
 import { changeFile, exportChanges } from '@/modules/studio/infra/contentSave';
 import type { ContentChange } from '@/modules/studio/lib/contentDiff';
 
@@ -26,7 +26,7 @@ function files(changes: readonly ContentChange[]): string {
  * to project writes them into their files (only under `pnpm dev`, `onSave`).
  */
 export const ContentActions: FC<ContentActionsProps> = ({ changes, onSave }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const [saving, setSaving] = useState(false);
   const none = changes.length === 0;
 

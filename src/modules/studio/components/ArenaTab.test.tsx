@@ -34,6 +34,7 @@ vi.mock('@/modules/game/engine/createGame', () => ({
       respawnEnemies: vi.fn<Game['respawnEnemies']>(),
       setCamera: vi.fn<Game['setCamera']>(),
       lookFrom: vi.fn<Game['lookFrom']>(),
+      setOverlay: vi.fn<Game['setOverlay']>(),
       play: vi.fn<Game['play']>(),
       played: vi.fn<Game['played']>(() => ({ enemiesDown: 0, deaths: 0, gameSeconds: 0 })),
       dispose: vi.fn<Game['dispose']>(),
@@ -42,6 +43,10 @@ vi.mock('@/modules/game/engine/createGame', () => ({
     return handle;
   },
 }));
+
+// The physics debug view stands in too: the game is given this, once it has loaded.
+const debugView = vi.hoisted(() => ({ make: () => ({ sync() {}, dispose() {} }) }));
+vi.mock('@/modules/studio/engine/physicsDebug', () => ({ createPhysicsDebug: debugView.make }));
 
 const STORE = createAssetStore();
 const [SOLDIER, RUNNER] = TEST_CONTENT.enemies;
@@ -150,6 +155,30 @@ describe('the Arena tab', () => {
     await user.click(screen.getByRole('button', { name: 'Bring them all back' }));
 
     expect(current().handle.respawnEnemies).toHaveBeenCalledOnce();
+  });
+
+  it('draws the physics debug view over the game while switched on, every game it starts', async () => {
+    const user = userEvent.setup();
+    await renderArena();
+    const first = current();
+
+    expect(screen.getByRole('switch', { name: 'Physics debug' })).not.toBeChecked();
+    expect(first.handle.setOverlay).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('switch', { name: 'Physics debug' }));
+    await vi.waitFor(() =>
+      expect(first.handle.setOverlay).toHaveBeenLastCalledWith(debugView.make),
+    );
+    expect(screen.getByRole('region', { name: 'Physics debug' })).toBeInTheDocument();
+
+    // A new game is drawn over as it starts.
+    await user.click(screen.getByRole('button', { name: '5' }));
+    await vi.waitFor(() => expect(games.started).toHaveLength(2));
+    expect(current().handle.setOverlay).toHaveBeenCalledWith(debugView.make);
+
+    await user.click(screen.getByRole('switch', { name: 'Physics debug' }));
+    expect(current().handle.setOverlay).toHaveBeenLastCalledWith(null);
+    expect(screen.queryByRole('region', { name: 'Physics debug' })).not.toBeInTheDocument();
   });
 
   it('starts a new game for another count or another type, with the same seed', async () => {

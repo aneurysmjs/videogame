@@ -1,6 +1,5 @@
 import { CrosshairIcon } from 'lucide-react';
 import { type FC, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
@@ -12,6 +11,7 @@ import type {
   FitPreview as Preview,
   PreviewFit,
 } from '@/modules/studio/engine/modelPreview';
+import { useStudioTranslation } from '@/modules/studio/hooks/useStudioTranslation';
 
 interface FitPreviewProps {
   model: CharacterModel;
@@ -39,7 +39,7 @@ export const FitPreview: FC<FitPreviewProps> = ({
   stance,
   className,
 }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<Preview | null>(null);
   const [status, setStatus] = useState<Status>('loading');

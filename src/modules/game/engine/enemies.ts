@@ -520,6 +520,14 @@ export function createEnemyView(
       for (const pose of mesh.figure.posed) {
         pose.dispose();
       }
+      // Its own skeletons (`cloneBody`): each is drawn from a bone texture of its own, held on
+      // the GPU until it is let go of. Left, one stayed there each time an enemy came back as
+      // another type.
+      mesh.figure.body.traverse((object) => {
+        if (object instanceof THREE.SkinnedMesh) {
+          object.skeleton.dispose();
+        }
+      });
     }
     meshes.delete(id);
   }

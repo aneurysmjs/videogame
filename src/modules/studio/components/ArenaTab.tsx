@@ -19,7 +19,6 @@ import {
   useState,
 } from 'react';
 import { type Control, Controller, useForm, useWatch } from 'react-hook-form';
-import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -33,7 +32,6 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { createLatest } from '@/lib/createLatest';
-import type { MessageKey } from '@/lib/i18n';
 import { ControlsHint } from '@/modules/game/components/ControlsHint';
 import { Crosshair } from '@/modules/game/components/Crosshair';
 import { LoadingBar } from '@/modules/game/components/LoadingBar';
@@ -46,6 +44,12 @@ import type { Content } from '@/modules/game/lib/content';
 import { type EnemyMode, ENEMY_MODES } from '@/modules/game/lib/enemies';
 import { type HudState, INITIAL_HUD, reportHealth } from '@/modules/game/lib/hud';
 import { VITALS } from '@/modules/game/lib/vitals';
+import { PhysicsDebugLegend } from '@/modules/studio/components/PhysicsDebugLegend';
+import { usePhysicsDebug } from '@/modules/studio/hooks/usePhysicsDebug';
+import {
+  type StudioMessageKey,
+  useStudioTranslation,
+} from '@/modules/studio/hooks/useStudioTranslation';
 import {
   type ArenaForm,
   arenaSchema,
@@ -95,7 +99,7 @@ function otherSeed(now: number): number {
 }
 
 /** How each of `EnemyMode` is named in the arena (keys of the locale files). */
-const ENEMY_MODE_KEYS: Record<EnemyMode, MessageKey> = {
+const ENEMY_MODE_KEYS: Record<EnemyMode, StudioMessageKey> = {
   fighting: 'workbench.arena.mode.fighting',
   patrolling: 'workbench.arena.mode.patrolling',
   frozen: 'workbench.arena.mode.frozen',
@@ -130,7 +134,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({
   initialLevel,
   initialCount = COUNT,
 }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Game | null>(null);
   const [status, setStatus] = useState<Status>('loading');
@@ -151,6 +155,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({
       speed: 1,
       // Every arena starts on the same seed: what it rolls is the same each time it opens.
       seed: MIN_SEED,
+      debug: false,
     };
   });
   /** The latest valid settings: what a new game starts with, and what is applied as it runs. */
@@ -184,6 +189,9 @@ export const ArenaTab: FC<ArenaTabProps> = ({
     defaultValues: { ...initial, seed: String(initial.seed) },
     mode: 'onChange',
   });
+
+  /** The physics debug view, once switched on and loaded: drawn over every game it starts. */
+  const debug = usePhysicsDebug(useWatch({ control, name: 'debug' }));
 
   /** A new game with `next`'s type, count and seed. */
   const restart = (next: ArenaSettings) => {
@@ -270,6 +278,9 @@ export const ArenaTab: FC<ArenaTabProps> = ({
       });
       game.setTimeScale(speed);
       game.setPaused(paused);
+      if (debug) {
+        game.setOverlay(debug);
+      }
 
       return game;
     },
@@ -314,6 +325,10 @@ export const ArenaTab: FC<ArenaTabProps> = ({
   useEffect(() => {
     gameRef.current?.setPaused(paused);
   }, [paused]);
+
+  useEffect(() => {
+    gameRef.current?.setOverlay(debug);
+  }, [debug]);
 
   const newSeed = () => {
     const seed = otherSeed(settings.current.seed);
@@ -471,6 +486,15 @@ export const ArenaTab: FC<ArenaTabProps> = ({
           <p className="text-xs text-muted-foreground">{t('workbench.arena.time_line')}</p>
         </Group>
 
+        <Group title={t('workbench.arena.debug')}>
+          <Toggle
+            name="debug"
+            label={t('workbench.arena.physics_debug')}
+            description={t('workbench.arena.physics_debug_line')}
+            control={control}
+          />
+        </Group>
+
         <Group title={t('workbench.arena.chance')}>
           <Field data-invalid={errors.seed ? true : undefined} className="gap-1.5">
             <FieldLabel htmlFor="arena-seed">{t('workbench.arena.seed')}</FieldLabel>
@@ -494,7 +518,10 @@ export const ArenaTab: FC<ArenaTabProps> = ({
               errors={[
                 errors.seed && {
                   // The schema's message is a key; the range goes into it here.
-                  message: t(errors.seed.message as MessageKey, { min: MIN_SEED, max: MAX_SEED }),
+                  message: t(errors.seed.message as StudioMessageKey, {
+                    min: MIN_SEED,
+                    max: MAX_SEED,
+                  }),
                 },
               ]}
             />
@@ -555,6 +582,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({
                 </p>
               )}
             </div>
+            {debug && <PhysicsDebugLegend className="absolute top-4 right-4" />}
           </>
         )}
       </div>
@@ -656,7 +684,7 @@ interface CountChoiceProps {
 
 /** How many enemies: one to as many as the level picked has patrols. */
 const CountChoice: FC<CountChoiceProps> = ({ content, control }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const level = useWatch({ control, name: 'level' });
   const counts = Array.from({ length: patrolsOf(content, level) }, (_, index) => index + 1);
 
@@ -672,7 +700,7 @@ const CountChoice: FC<CountChoiceProps> = ({ content, control }) => {
 };
 
 interface ToggleProps {
-  name: 'untouchable' | 'drones';
+  name: 'untouchable' | 'drones' | 'debug';
   label: string;
   description: string;
   control: ArenaControl;

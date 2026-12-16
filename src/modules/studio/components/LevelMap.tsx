@@ -1,13 +1,15 @@
 // SVG has no <button>: what can be picked on the map is a button by its role.
 /* oxlint-disable jsx-a11y/prefer-tag-over-role */
 import { type FC, type KeyboardEvent, type PointerEvent, useMemo, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import type { MessageKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { LevelDefinition } from '@/modules/game/lib/content';
 import type { Block, BlockKind } from '@/modules/game/lib/level';
 import type { LevelProblem } from '@/modules/game/lib/levelChecks';
 import { sameData } from '@/modules/game/lib/stableJson';
+import {
+  type StudioMessageKey,
+  useStudioTranslation,
+} from '@/modules/studio/hooks/useStudioTranslation';
 import {
   BLOCK_EDGES,
   type BlockEdge,
@@ -41,14 +43,14 @@ export interface SpawnPick {
 /** What is picked on the map: a block, a patrol or the spawn. */
 export type MapSelection = BlockPick | PatrolPick | SpawnPick;
 
-export const KIND_NAMES: Record<BlockKind, MessageKey> = {
+export const KIND_NAMES: Record<BlockKind, StudioMessageKey> = {
   wall: 'workbench.level.kind.wall',
   pillar: 'workbench.level.kind.pillar',
   barricade: 'workbench.level.kind.barricade',
   block: 'workbench.level.kind.block',
 };
 
-const EDGE_NAMES: Record<BlockEdge, MessageKey> = {
+const EDGE_NAMES: Record<BlockEdge, StudioMessageKey> = {
   west: 'workbench.level.edge.west',
   east: 'workbench.level.edge.east',
   north: 'workbench.level.edge.north',
@@ -174,7 +176,7 @@ export const LevelMap: FC<LevelMapProps> = ({
   onFinishDrawing,
   onCancelDrawing,
 }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const svg = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [draft, setDraft] = useState<LevelDefinition | null>(null);

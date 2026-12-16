@@ -152,12 +152,27 @@ regenerates on dev/build.
 rules for adding text; in short:
 
 - Every word a person reads comes from `src/locales/{en,es,ru}.json` (flat keys, sorted) through
-  `t()`. **Keys are typed** (`src/i18next.d.ts`, from `en.json`): a key not in English fails
+  `t()`, or, if only an admin sees it, from the studio's files (below). **Keys are typed** (`src/i18next.d.ts`, from `en.json`): a key not in English fails
   `pnpm typecheck`. `src/lib/i18n.test.ts` holds Spanish and Russian to English's keys, each
   language's plural forms (`ru`: `_one`, `_few`, `_many`, `_other`) and the same `{{names}}`.
 - **One instance per language** (`getI18n(locale)`, `src/lib/i18n.ts`, the files bundled and
   ready at once); the root hands the player's to `I18nextProvider` and sets `<html lang>`.
   Changing language hands down another instance: no global is changed.
+- **Text that ships with a chunk of its own** is a namespace in its own files, never in
+  `src/locales/`. The studio's is `studio` (`src/modules/studio/locales/{en,es,ru}.json`):
+  everything only an admin sees (the editor, the workbench, the physics debug view, what frames
+  cost, the slider rows and their units), about 480 keys a language. A key a player's page uses
+  too stays in `src/locales/` (`common.none`, `game.pause.title`).
+  - `addMessages(namespace, messages)` (`src/lib/i18n.ts`) adds it to every language's
+    instance, made already or to come, as its chunk loads. Each instance has a store of its
+    own, so it never reaches `RESOURCES`.
+  - The studio reads it with `useStudioTranslation()` (in a component), `studioT(locale)`
+    (outside one: tests, checks over a table) and `<Trans ns={STUDIO_NAMESPACE}>`. Its `t`
+    reads `src/locales/` too for a key the studio's files lack (`fallbackNS`); the files' `t`
+    never reads the studio's. Keys are typed in `src/i18next.d.ts` (a type import only,
+    erased); keys as data are `StudioMessageKey`.
+  - The same test holds it to the same rules, keeps its keys out of `src/locales/`, and pins
+    the fallback both ways.
 - **The choice is a stored preference**, like the theme (`src/lib/locale.ts`): picked on the
   settings page or in the account menu (both through the settings module's `useUpdateLanguage`),
   kept in localStorage (`preferred-locale`), parsed, followed by other tabs. A player picks a
@@ -166,10 +181,9 @@ rules for adding text; in short:
   English. `useStoredLocale` reads the language to show; the prerendered shell and the first
   render are English.
 - **Text kept as data holds keys**: a slider row's `label` and `hint` (`TUNING_FIELDS`,
-  `HOLD_FIELDS`, `WEAPON_FIELDS`, `CAMERA_FIELDS`) are keys that `SettingSlider` translates, with
-  the unit
-  (`units.*`); a test holds every row to the locale files. Maps of options are
-  `Record<…, MessageKey>`.
+  `HOLD_FIELDS`, `WEAPON_FIELDS`, `CAMERA_FIELDS`) are keys of the studio's text that
+  `SettingSlider` translates, with the unit (`units.*`); a test holds every row to the studio's
+  files. Maps of options are `Record<…, MessageKey>` (`StudioMessageKey` in the studio).
 - **Not translated**: content (a definition's `label`, file, clip and sound names), and the
   checks' reports (`checkModel`, `contentProblems`, `clipProblems`), which the Node scripts print
   and the tests read.
@@ -540,10 +554,12 @@ its draft (kept in this browser and on the admin's account), what frames cost, a
 workbench's page. The game (`src/modules/game/`) knows none of it.
 
 - **The studio wraps the game; the game never imports the studio.** `GameView` takes its tuning
-  as a prop, and has places for tools (`GameTools`: in its toolbar, over the game, beside it, and
-  `inUse`, which keeps letting go of the mouse from pausing). The studio's `EditableGame` fills
-  them: `EditorButton`, `StatsReadout`, `EditorSidebar`. `AdminGame` reads the admin's draft
-  first (`useStartingTuning`), keeps it (`useTuningDraftSaver`), then shows `EditableGame`.
+  as a prop, and has places for tools (`GameTools`: in its toolbar, over the game, beside it,
+  `inUse`, which keeps letting go of the mouse from pausing, and `debug`, something drawn in the
+  game's own scene: see Physics debug view). The studio's `EditableGame` fills them:
+  `EditorButton`, `PhysicsDebugButton`, `StatsReadout`, `EditorSidebar`. `AdminGame` reads the
+  admin's draft first (`useStartingTuning`), keeps it (`useTuningDraftSaver`), then shows
+  `EditableGame`.
 - **One way in, loaded for an admin only**: `Home` imports `AdminGame` with `import()` (a
   `lazy` component under `Suspense`), and the `/workbench` route imports the workbench (a route of
   its own, split by the router). So the studio is in chunks of its own, which a player's page
@@ -564,9 +580,39 @@ workbench's page. The game (`src/modules/game/`) knows none of it.
   test shapes and mesh checks), which the slicer's own tests use, and the Node-only asset
   pipeline in `game/infra/` (`assetShrink`, `assetFacts`, `assetIntake`, `photoBox`), which the
   scripts and tests use and the browser never loads.
-- **Its text is not split off yet**: the editor's and the workbench's strings are in
-  `src/locales/*.json` with the game's, so every page carries them (about 300 keys in three
-  languages).
+- **The physics debug view** (phase 6 of the grenade launcher's spec; `studio/lib/physicsDebug.ts`,
+  `studio/engine/physicsDebug.ts`): what the physics engine holds and what the blasts saw, drawn
+  over the game. Switched on from the admin's toolbar at `/` (`PhysicsDebugButton`, then its
+  legend under what frames cost, `PhysicsDebugLegend`) and in the workbench's Arena (its Debug
+  switch); off as either opens.
+  - **What it draws**: every collider as Rapier draws it (`PhysicsWorld.debugLines`: the level,
+    each grenade, her and the enemies as the boxes they are to it, each body's axes; dark while
+    asleep), hidden by what stands in front; and over everything, each grenade's path flown
+    (kept 2 s after it goes), the arc it would fly with nothing in its way (to the first block
+    or the floor), its velocity (an arrow as long as a tenth of a second of it), where bodies
+    touched and the surface's normal there (from the world's steps, `PhysicsWorld.watch`,
+    fading over 1.5 s of game time), and each blast while it is drawn: its centre, its reach (a
+    sphere as three circles), rings where its damage is down to ¾, ½ and ¼ (`radiusAtShare`),
+    and the lines it saw everyone in reach along, green clear and red blocked (`sightLinesOf`
+    over `Explosion.among`). Two draw calls (`LineSegments`, colours by vertex).
+  - **How it reaches the game without the game knowing it**: `Game.setOverlay(make)` takes a
+    `MakeOverlay` (`engine/frame.ts`), given the scene, the setup and the world as they are when
+    asked, and syncs what it makes after the game's views each frame; `null` takes it away, and
+    `dispose()` releases it before the world. `GameView` passes `GameTools.debug` on (a game
+    never given one is never asked); `EditableGame` and `ArenaTab` get it from
+    `usePhysicsDebug(on)`, which loads `studio/engine/physicsDebug.ts` with `import()` the first
+    time it is switched on. A player's page has no button, no switch and none of its code.
+  - **Off, it costs the frame nothing**: no overlay is one `null` check a frame, and nothing of
+    it is loaded. On, it is the admin's: Rapier's debug lines are worked out each frame.
+  - **Tested**: the pure part (`physicsDebug.test.ts`: paths, contacts on game time, the arc
+    and where it stops, the falloff rings against `blastShare`, the sight lines over a
+    barricade, the arrows), the world's two answers (`physicsWorld.test.ts`), and the switches
+    (`EditableGame.test.tsx`, `ArenaTab.test.tsx`: the game given it, a new game too, and
+    `null` when switched off).
+- **Its text is its own** (`src/modules/studio/locales/`, see Languages): about 480 keys in
+  three languages, in its chunks alone. Measured on 2026-12-16, what every page preloads went
+  from 327 KB to 298 KB gzipped (105 KB less before gzip); the studio's text is in the one chunk
+  its pages share.
 
 Files must not be named `*.client.ts` or `*.server.ts`: TanStack Start reserves those patterns and
 its import protection refuses them in the other environment, breaking the build's prerender.
@@ -761,7 +807,9 @@ src/modules/game/
     followCamera.ts # createFollowCamera: the camera behind a character, over her shoulder and
                    #   in front of blocks, turned by the mouse (place, aimRay, distance, lens,
                    #   setLens); what both engines look through
-    frame.ts       # GameFrame (what a frame draws from) and FrameView (sync, dispose)
+    frame.ts       # GameFrame (what a frame draws from) and FrameView (sync, dispose);
+                   #   MakeOverlay and OverlayParams: what a game lends something drawn over it
+                   #   from outside (the studio's physics debug view, Game.setOverlay)
     world.ts       # createWorld: draws a level's floor and blocks, a block with a prop as its
                    #   model once loaded (its box until then), decor; ready, dispose
     props.ts       # propShape (a prop's model, its meshes merged), createPropMeshes
@@ -790,7 +838,8 @@ src/modules/game/
                    #   of particles and a pool of lights; a rocket's as its fireball, as before
     grenades.ts    # createGrenadeView: grenades where the physics engine's world has them,
                    #   between its last two steps, a light blinking quicker as the fuse runs out,
-                   #   and their smoke trails
+                   #   and their smoke trails; a launcher's grenades are copies of three
+                   #   instanced meshes, four draw calls however many fly
     particles.ts   # createParticles: a layer of particles in one draw call (an instanced quad,
                    #   shaped in its shader), facing the camera or lying flat, added or mixed
     laserBeam.ts   # createLaserBeam: where a ray meets the actual meshes (firstHit), the beam
@@ -804,7 +853,8 @@ src/modules/game/
                    #   piecesOf (lumps that touch), gather
     physicsWorld.ts # loadPhysics (Rapier, loaded and started once a page), createPhysicsWorld:
                    #   a world a game on its level, the BodiesPort the step moves bodies by
-                   #   (balls, and the people they can hit as kinematic boxes: place)
+                   #   (balls, and the people they can hit as kinematic boxes: place); its
+                   #   colliders as Rapier draws them (debugLines) and its steps heard (watch)
     fragments.ts   # sliceSolid: cut what is on screen into its pieces, one mesh each (and the
                    #   outline of the faces cut, for the burst); createFragmentView draws them
     scars.ts       # where a cut marked a piece: SCAR, a vertex's distance to a cut, the cut's
@@ -905,7 +955,10 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   (arenaContent: a roster of one on a level; arenaTuning), levelEditor.ts (the
                 #   Level tab's edits: moveBlock, resizeBlock,
                 #   addBlock, addPatrol…, snapped to SNAP; floorPointOf), camera.ts (the Camera
-                #   tab: CAMERA_GROUPS, withCamera, shownView: where a change is seen from)
+                #   tab: CAMERA_GROUPS, withCamera, shownView: where a change is seen from);
+                #   physicsDebug.ts (the physics debug view as segments: trackPaths,
+                #   markContacts, grenadesAt, arcAhead, blastSegments, debugSegments;
+                #   DEBUG_INKS, COLLIDER_INKS)
   infra/        # tuning.storage.ts (loadTuning / saveTuning / clearTuning: the editor's draft in
                 #   localStorage, and its mark: loadDraftMark, keepSettled, see Saved tuning);
                 #   workbench.generated.ts (the API's workbench module's types: pnpm api:types,
@@ -923,18 +976,24 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   forms: LEVEL_FIELDS, blockFormSchema, newLevelSchemaFor)
   engine/       # modelPreview.ts: createModelPreview (the model on its own, turning, for the
                 #   editor), createFitPreview (the character as the game draws it, weapon in hand,
-                #   moving and aiming at a target to drag, for the workbench's Fit tab)
+                #   moving and aiming at a target to drag, for the workbench's Fit tab);
+                #   physicsDebug.ts: createPhysicsDebug (a MakeOverlay: the debug view's lines)
   hooks/        # React Query: studioKeys; useTuningDraftOwner (the admin whose account keeps the
                 #   draft); useStartingTuning (read and settled as their game opens);
                 #   useSaveTuningDraft (one send at a time); useTuningDraftSaver (debounced, and
-                #   sent as the page closes)
+                #   sent as the page closes); usePhysicsDebug (the debug view, loaded when on);
+                #   useStudioTranslation (the studio's own text, added as it loads; studioT,
+                #   the same outside a component)
+  locales/      # en.json, es.json, ru.json: the studio's own text (namespace `studio`), in its
+                #   chunks only
   components/   # AdminGame (the admin's game as `/` shows it: their draft read, then
                 #   EditableGame), EditableGame (GameView with the tools in their places),
                 #   EditorButton (in the game's toolbar); EditorSidebar + TuningPanel
                 #   (+ ResizeHandle, its draggable edge, EnemySoundsPanel) are the editor,
                 #   ModelPreview shows the model in it; ContentActions are its Export and Save to
                 #   project, DraftStatus says how saving the draft on the admin's account goes;
-                #   StatsReadout is what frames cost; SettingSlider is one number from its row
+                #   StatsReadout is what frames cost; PhysicsDebugButton (in the game's toolbar)
+                #   and PhysicsDebugLegend (its colours); SettingSlider is one number from its row
                 #   (the editor's and the workbench's); the workbench: WorkbenchPage (who may
                 #   open it), Workbench (tabs, its own definitions, one store), AssetsTab,
                 #   FitTab + FitPreview, CameraTab, LevelTab + LevelMap, ArenaTab, CutsTab
@@ -1071,10 +1130,25 @@ plugin for the dev server only (see Editor).
     world, freeing, the drag from the first touch on, a push (an impulse over the mass, waking a
     body asleep), and the movers (one met and named, one not met, moved, set across the map,
     built again, taken out). Rapier 0.21 stopped a ball at 1,500 m/s at that wall with CCD off too; it
-    is on for what flies fast anyway (`BallSpec.ccd`).
+    is on for what flies fast anyway (`BallSpec.ccd`). And what the debug view reads: its
+    colliders drawn, back to the level's once 30 balls are taken out (`debugLines`), and every
+    step heard until the hearing stops (`watch`).
   - **What it costs** (a browser, M1 Pro): started in 142 ms once fetched; an empty world on the
     yard steps in 0.013 ms. A ball with grip and no damping rolls on for ever: a body that must
-    come to rest needs damping (`angularDamping`, `rollingDrag`).
+    come to rest needs damping (`angularDamping`, `rollingDrag`). With grenades (phase 6 of the
+    grenade launcher's spec, headless Chrome on the yard, 20 s with the trigger held): the
+    world's step took 0.14 ms a step with the shipped launcher (one at a time), 0.19 ms at the
+    editor's fastest (rounds 30, cooldown 0.1 s, reload 0.2 s: 9 at once), and 0.35 ms with
+    them set to burst on a 4 s fuse (39 at once, 45 bodies with the people); in Node, 100 in
+    flight on the yard stepped in 0.23 ms (median), and putting one in or taking it out cost 5
+    to 13 µs. Nothing is pooled: a body is cheap to make and to free, and Rapier keeps its own.
+  - **Nothing is left behind**: every grenade is taken out of the world in the step it bursts
+    or is lost (`flyGrenades`), and a world is freed with its game. Measured on 2026-12-16: three
+    minutes at the editor's fastest kept the heap at 33 to 34 MB, Rapier's memory at 1.31 MB,
+    its bodies and colliders back to the level's and the people's at the end, and the scene's
+    objects back to what they were; twenty games started and disposed made 21 worlds and freed
+    20 (the one playing). Rapier's memory grows once to hold the most bodies it ever had (1.51
+    MB for 45) and never shrinks: WebAssembly's memory cannot.
 - **The level is shared data**: `world.ts` draws `level.blocks` and `physics.ts` collides against
   the same boxes. A level is a file (see Levels): add a block once, there, or in the
   workbench's Level tab. Enemy patrols live there too, and `validateLevel` says which patrol a
@@ -1931,7 +2005,10 @@ plugin for the dev server only (see Editor).
   bones and materials, shared geometry and textures) and its own `createAnimator`. Robots
   (built from primitives, in their definition's `standIn` colours) stand in while a type's model loads
   and without one. An enemy that comes back as another type gets a new body (`EnemyMesh.type`),
-  while it is popping in, so the swap never shows.
+  while it is popping in, so the swap never shows. The body it had is let go of whole, its
+  skeletons included: each `cloneBody` skeleton is drawn from a bone texture of its own on the
+  GPU, and until phase 6 of the grenade launcher's spec it stayed there (three minutes of a
+  fight on the yard took the renderer's textures from 23 to 86; `enemies.test.ts` holds it).
   - Their gait comes from how far they moved in the last step (`step`): walk on patrol and
     strafing, run when chasing (from `EnemyTuning.runFrom`), the walk backward backing off.
     Off its feet (`offItsFeet`: a blast threw it) it is drawn in the jump's pose as it slides,
@@ -2153,7 +2230,9 @@ plugin for the dev server only (see Editor).
     legs and middle of someone behind it, so a blast on the far side of one takes a third.
     Before phase 3 one line went to the middle, and a barricade hid all of anyone. The lines are
     `lib/ray.ts`'s, not Rapier's: the step never asks the world about the level (see The
-    physics engine).
+    physics engine). `sightLinesOf` gives them, each clear or not, and an explosion keeps who it
+    could reach as it went off (`Explosion.among`, the step's own list): nothing in the rules
+    reads it, the physics debug view draws those lines.
   - **People are thrown at a speed** (`Wound.knock`, `knockback`), whatever they weigh: her
     (`knock`) and the enemies (`throwEnemies`), as their damage falls off. They are no dynamic
     bodies, and the speed is how a throw feels, tuned as one.
@@ -2187,6 +2266,13 @@ plugin for the dev server only (see Editor).
     on what it burst over (`groundBelow`: the floor or a block's top, 3 cm above it, or they
     fight it for pixels). Nothing is made per blast; the layers are made with the view. A frame
     with a blast going off took about 6 more draw calls in a browser (100 to 106 or so).
+  - **Room for the most the editor asks, the youngest first** (`BLAST`'s `bright` 256, `clouds`
+    512, `ground` 32; phase 6). A blast is 21 bright, 28 clouds and 2 on the ground; at the
+    editor's fastest (rounds 30, cooldown 0.1 s, reload 0.2 s) up to 27 go off together, and on
+    the yard they asked for 187, 429 and 15. With room for 160 and 256 the oldest were drawn
+    first and the newest dropped (100,514 clouds in 20 s, a new blast drawn without its fire);
+    now the youngest are drawn first, so what a full layer drops is old smoke, and at the
+    editor's fastest nothing was dropped (432 clouds at most, 195 bright).
   - **Its light is a pool made at the start, dark when unused** (`BLAST_LIGHTS`, 2: adding a
     light recompiles every material, so none is added per blast). The youngest blasts throw them,
     in their fire's colour, fading in 0.45 s. **None on a low tier** (`lowTier`): each point light
@@ -2204,9 +2290,9 @@ plugin for the dev server only (see Editor).
     heavy one.
 
 - **Grenade launcher** (`lib/grenades.ts`, `engine/grenades.ts`,
-  `content/weapons/grenade-launcher.json`; built in phases from the owner's spec, phase 5 of 6
-  so far): a weapon with a `grenade` (a `GrenadeTuning`) lobs grenades, which the physics
-  engine moves (see The physics engine).
+  `content/weapons/grenade-launcher.json`; built in phases from the owner's spec, all six): a
+  weapon with a `grenade` (a `GrenadeTuning`) lobs grenades, which the physics engine moves (see
+  The physics engine).
   - **Who carries one**: the player only, on key 3 (`PlayerDefinition.grenadeLauncher`), held
     where she holds her gun (`carriedGrenadeLauncher`). `contentProblems` refuses one that is no
     weapon or fires no grenades, a weapon with both a `launcher` and a `grenade`, and an enemy
@@ -2251,7 +2337,10 @@ plugin for the dev server only (see Editor).
   - **Seen and heard**: `createGrenadeView` draws each between the world's last two steps,
     turned as the world turned it (so one rolling is seen to roll): a ball in its weapon's body
     colour, a band in its accent, a light in its shot's colour blinking quicker as its fuse runs
-    out. **In flight it leaves a smoke trail** (`lib/trail.ts`): a puff every 0.4 m it is drawn
+    out. **A launcher's grenades are copies of three instanced meshes** (phase 6: shell, band and
+    light, made with room for 8 and twice that as more fly), so forty cost the draw calls one
+    does: four with the shell's shadow. A mesh a grenade, as before, cost four each: 39 at once
+    took the frame from 111 draw calls to 265; instanced, 120. **In flight it leaves a smoke trail** (`lib/trail.ts`): a puff every 0.4 m it is drawn
     going while faster than 5 m/s (none rolling or at rest), each growing, rising and fading
     over 0.6 s, from a pool of 96 in one draw call; a grenade gone takes its trail with it, its
     puffs fading in 0.15 s. `grenadeLaunch` is its own recording (`grenade-launcher-shot.mp3`,
@@ -2260,6 +2349,16 @@ plugin for the dev server only (see Editor).
     owner will give recordings later. **The HUD's slot 3** (`WeaponBar`) shows its rounds left
     of those it holds (`5/6`, and a pip each, those left lit), and while it reloads, how far
     (a bar, in twentieths); `ControlsHint` says what R does.
+  - **Many at once** (phase 6): each has its own id, is in the world exactly while it is in the
+    state, bursts once, and never meets another. `game.test.ts` fires one every tenth of a
+    second from a magazine of 30, set to burst on a 2.5 s fuse (some 25 in the world at once),
+    and holds every step's world to the state, every blast to one grenade, and the world to the
+    level's colliders and the people's at the end; `engine/grenades.test.ts` steps the game on a
+    real world and holds every grenade drawn, at the end of the frame's way, to where the world
+    has it, and at its start to where it had it a step before.
+  - **Its numbers stay as they are** (phase 6, the owner's call): measured from her normal view,
+    a grenade bursting 3.8 m ahead takes 44 of her health, 5.3 m ahead 18, 8.6 m ahead none. The
+    6 m radius is kept.
   - **Tuned in the editor** (phase 5; Weapons, the grenade launcher picked): its Magazine
     (rounds, reload time), its Recoil (kick, muzzle climb, view kick, settles in) and its
     Grenades (cooldown, fuse, bounce, and the blast's five, as a launcher's rows:
@@ -2288,6 +2387,19 @@ plugin for the dev server only (see Editor).
     half way through a reload, and on a shot it jumped back with its muzzle tipped up, then
     was where it had been aimed. The view's kick was measured as in Camera. Rounds raised to 8
     in the editor's Magazine part showed 6/8 on slot 3 at once, and R then filled it to 8/8.
+    Phase 6, in headless Chrome (M1 Pro, a scratch page mounting `createGame`, her
+    untouchable, 20 s with the trigger held): at the editor's fastest, 9 grenades at once, the
+    frame at 129 draw calls at most (138 before), no particle dropped (100,514 before); set to
+    burst on a 4 s fuse, 39 at once and 120 calls (265 before). Three minutes of it left the
+    renderer's textures at 23 (86 before) and the scene's objects where they were. The
+    physics debug view, on the arena: a blast drew its centre, its reach and its three rings,
+    green lines to her and a red one to a soldier behind a barricade; grenades in flight drew
+    their paths, velocity arrows and arcs ahead, those piled at a barricade their contacts and
+    normals, over the level's colliders and the people's boxes; on the yard, seen from the
+    side, one grenade's path, arrow and arc over a wall. In the workbench's Arena (a scratch
+    page mounting `Workbench`), its Debug switch drew it over the game with its legend, and a
+    grenade's blast its reach and rings. The admin's toolbar button at `/` was not tried in a
+    browser (it needs an admin signed in): `EditableGame.test.tsx` holds it.
 - **Content** (`content/`, `lib/content.ts`, `infra/content.ts`, `infra/content.schema.ts`): what
   the game is made of, as JSON files: a type of enemy a file in `content/enemies/`, a weapon a
   file in `content/weapons/`, a level a file in `content/levels/`, a prop a file in
@@ -2588,7 +2700,7 @@ plugin for the dev server only (see Editor).
   the game has come to, for its run), `dispose()`; for the
   workbench's Arena, `setTimeScale()`, `stepOnce()`, `setEnemyMode()`, `setUntouchable()`,
   `respawnEnemies()`, and `CreateGameParams.enemyMode` and `untouchable`; for its Camera tab,
-  `setCamera()` and `lookFrom()`) plus the
+  `setCamera()` and `lookFrom()`; for the physics debug view, `setOverlay()`) plus the
   `GameEvents` callbacks passed to `createGame` (`onEnemiesDown(total)` feeds the Scoreboard,
   `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`, `onLoading(progress)`
   the LoadingBar, `onPointerLock(locked)` Click to play and the pause on letting go,
@@ -2831,7 +2943,9 @@ editor.
   another): it is what the game's chance is rolled from (`chance`, a hash, so 1 and 2 roll as
   differently as any two numbers), which decides only which type each enemy comes back as and
   when it makes its now-and-then sounds. With one type in the arena, only the sounds. Its HUD
-  goes through `createLatest` stores, as the game's.
+  goes through `createLatest` stores, as the game's. Its Debug part has the **Physics debug**
+  switch (`ArenaForm.debug`, off as it opens): on, every game it starts is drawn over (see The
+  physics debug view), its legend at the top right.
 - **Cuts** (`CutsTab`, `benchInPage` in `engine/cutBenchPage.ts`): Run the bench cuts the
   soldier (`BENCH_BODY`) from the workbench's store as `pnpm bench:cuts` does, with a turn for
   the page between cuts, and shows the report: the script's lines, in English like the checks'.

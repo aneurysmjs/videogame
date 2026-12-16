@@ -40,6 +40,7 @@ const ROCKET_BLAST: Explosion = {
   radius: 3.5,
   weapon: TEST_LAUNCHER.id,
   age: 0,
+  among: [],
 };
 
 /** A grenade's blast, 6 m across its radius, just gone off on the floor. */
@@ -49,6 +50,7 @@ const GRENADE_BLAST: Explosion = {
   radius: 6,
   weapon: TEST_GRENADE_LAUNCHER.id,
   age: 0,
+  among: [],
 };
 
 const CAMERA = new THREE.PerspectiveCamera();
@@ -118,6 +120,37 @@ describe('createExplosionView', () => {
     expect(one[1]).toBeGreaterThan(10);
     expect(one[2]).toBe(2);
     expect(five[0]).toBe(one[0] * 5);
+    explosions.dispose();
+  });
+
+  it('draws the youngest first: past its room, what is dropped is old smoke, not a new blast', () => {
+    const { scene, explosions, sync } = view();
+    // A hundred blasts' smoke, far more than it has room for, and one just gone off far from it.
+    const old = Array.from({ length: 100 }, (_, n) => ({
+      ...GRENADE_BLAST,
+      id: n + 1,
+      age: BLAST_LOOK.fire + 0.2,
+      at: vec(-40 + (n % 10), 0.12, -40 + Math.floor(n / 10)),
+    }));
+    const young: Explosion = { ...GRENADE_BLAST, id: 101, age: 0.15, at: vec(30, 0.12, 30) };
+    sync(young);
+    const alone = layersIn(scene);
+    sync(...old, young);
+    const crowded = layersIn(scene);
+
+    const [, clouds] = scene.children.filter(
+      (object): object is THREE.Mesh =>
+        object instanceof THREE.Mesh && object.geometry instanceof THREE.InstancedBufferGeometry,
+    );
+    const centres = clouds.geometry.getAttribute('center');
+    const nearYoung = Array.from({ length: crowded[1] }, (_, n) =>
+      Math.hypot(centres.getX(n) - 30, centres.getZ(n) - 30),
+    ).filter((distance) => distance < 10);
+
+    // Every flame of the young blast is drawn, its flash and sparks too, among the old smoke.
+    expect(crowded[1]).toBeGreaterThan(alone[1]);
+    expect(nearYoung).toHaveLength(alone[1]);
+    expect(crowded[0]).toBe(alone[0]);
     explosions.dispose();
   });
 

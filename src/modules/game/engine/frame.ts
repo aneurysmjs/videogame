@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
-import type { GameState } from '@/modules/game/lib/game';
+import type { PhysicsWorld } from '@/modules/game/engine/physicsWorld';
+import type { GameSetup, GameState } from '@/modules/game/lib/game';
 import type { Tuning } from '@/modules/game/lib/tuning';
 
 /** What every view draws from, once a frame, after the steps. */
@@ -26,3 +27,18 @@ export interface FrameView {
   sync(frame: GameFrame): void;
   dispose(): void;
 }
+
+/**
+ * What a game lends something drawn over it from outside (`Game.setOverlay`: the admin's
+ * physics debug view): its scene, and what it plays on and with, as they are when asked.
+ */
+export interface OverlayParams {
+  scene: THREE.Scene;
+  /** What the game is played on now (the level, the content, the tuning). */
+  setup(): GameSetup;
+  /** The physics engine's world, once it is in; `null` until then, or without it. */
+  physics(): PhysicsWorld | null;
+}
+
+/** Makes a view drawn over a game: synced after the game's own views, released with the game. */
+export type MakeOverlay = (params: OverlayParams) => FrameView;

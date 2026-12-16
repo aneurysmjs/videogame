@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getI18n } from '@/lib/i18n';
+import { studioT } from '@/modules/studio/hooks/useStudioTranslation';
 import {
   type ArenaForm,
   arenaSchema,
@@ -18,6 +18,7 @@ const FORM: ArenaForm = {
   drones: false,
   speed: 0.25,
   seed: '42',
+  debug: false,
 };
 
 describe('seedSchema', () => {
@@ -38,7 +39,7 @@ describe('seedSchema', () => {
   });
 
   it('says so in words, the range filled in', () => {
-    expect(getI18n('en').t(SEED_MESSAGE, { min: MIN_SEED, max: MAX_SEED })).toBe(
+    expect(studioT('en')(SEED_MESSAGE, { min: MIN_SEED, max: MAX_SEED })).toBe(
       `A seed is a whole number from ${MIN_SEED} to ${MAX_SEED}.`,
     );
   });

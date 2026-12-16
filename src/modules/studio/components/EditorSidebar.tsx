@@ -18,7 +18,7 @@ import {
   useState,
 } from 'react';
 import { type Control, useForm, useWatch } from 'react-hook-form';
-import { Trans, useTranslation } from 'react-i18next';
+import { Trans } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import {
@@ -29,7 +29,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import type { MessageKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { type AssetStore, createAssetStore } from '@/modules/game/infra/assetStore';
 import {
@@ -53,6 +52,11 @@ import { EnemySoundsPanel } from '@/modules/studio/components/EnemySoundsPanel';
 import { ModelPreview } from '@/modules/studio/components/ModelPreview';
 import { ResizeHandle } from '@/modules/studio/components/ResizeHandle';
 import { TuningPanel } from '@/modules/studio/components/TuningPanel';
+import {
+  STUDIO_NAMESPACE,
+  type StudioMessageKey,
+  useStudioTranslation,
+} from '@/modules/studio/hooks/useStudioTranslation';
 import type { DraftSaveStatus } from '@/modules/studio/hooks/useTuningDraftSaver';
 import { contentChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
 import { EDITOR_WIDTH } from '@/modules/studio/lib/editorWidth';
@@ -166,7 +170,7 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
   onClose,
   className,
 }) {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const { control, subscribe, setValue } = useForm<Tuning>({
     resolver: zodResolver(tuningSchema),
     defaultValues: initialTuning,
@@ -321,7 +325,7 @@ const Section: FC<{
   onReset: () => void;
   children: ReactNode;
 }> = ({ title, description, icon, pristine, onReset, children }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const headingId = useId();
 
   return (
@@ -393,7 +397,7 @@ const EnemiesSection: FC<{
   soundFiles: Record<string, string>;
   onReset: Reset;
 }> = ({ control, models, assets, soundFiles, onReset }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const [type, setType] = useState<EnemyType>(CONTENT.enemies[0].id);
   const pickerId = useId();
   const enemies = useWatch({ control, name: 'enemies' });
@@ -476,7 +480,7 @@ interface WeaponsSectionProps {
  * file, not a setting.
  */
 const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
-  const { t, i18n } = useTranslation();
+  const { t, i18n } = useStudioTranslation();
   const [weapon, setWeapon] = useState(CONTENT.weapons[0]?.id ?? '');
   const pickerId = useId();
   const groups = useWatch({ control, name: [...WEAPON_GROUPS] });
@@ -556,7 +560,7 @@ const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
 /** A part a weapon may have under its own sliders, and its heading. */
 interface WeaponPartRow {
   group: Exclude<WeaponGroup, 'weapons'>;
-  title: MessageKey;
+  title: StudioMessageKey;
 }
 
 /** The parts a weapon may have under its own sliders, in order. */
@@ -609,6 +613,7 @@ const ModelNote: FC<{
       <p className="rounded-md border p-3 text-xs text-muted-foreground">
         {model ? (
           <Trans
+            ns={STUDIO_NAMESPACE}
             i18nKey="editor.model.drawn"
             values={{ model: characterModelPath(name), animations: characterAnimationsPath(name) }}
             components={{ model: PATH, animations: PATH }}
@@ -617,6 +622,7 @@ const ModelNote: FC<{
           <>
             {without}{' '}
             <Trans
+              ns={STUDIO_NAMESPACE}
               i18nKey="editor.model.add"
               values={{ model: characterModelPath(name) }}
               components={{ model: PATH }}

@@ -1,10 +1,10 @@
 import type { FC } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/modules/auth/components/AuthProvider';
 import { SignInButton } from '@/modules/auth/components/SignInButton';
 import { useAdminStatus } from '@/modules/auth/hooks/useAdminStatus';
 import { Workbench } from '@/modules/studio/components/Workbench';
+import { useStudioTranslation } from '@/modules/studio/hooks/useStudioTranslation';
 import { saveChanges } from '@/modules/studio/infra/contentSave';
 
 /**
@@ -21,7 +21,7 @@ const saveToProject = import.meta.env.DEV ? saveChanges : undefined;
 export const WorkbenchPage: FC = () => {
   const { state } = useAuth();
   const { isAdmin, pending } = useAdminStatus();
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
 
   if (state.status === 'loading' || pending) {
     return (

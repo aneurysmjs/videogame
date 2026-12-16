@@ -90,6 +90,12 @@ export interface Explosion {
   weapon: string;
   /** Seconds since it went off. */
   age: number;
+  /**
+   * Everyone it could reach as it went off, as the boxes it saw them as: what its sight lines
+   * ran to (`sightLinesOf`). Nothing in the rules reads it: it is kept for the admin's physics
+   * debug view, which draws those lines as the blast saw them. The step's own list, not a copy.
+   */
+  among: readonly Target[];
 }
 
 /** The explosions going off, everyone's. */
@@ -105,15 +111,17 @@ export interface AddExplosionParams {
   radius: number;
   /** The weapon whose blast it is: how it looks. */
   weapon: string;
+  /** Everyone it could reach as it went off (`Explosion.among`): none by default. */
+  among?: readonly Target[];
 }
 
 /** An explosion going off at `at` now, to be drawn. */
 export function addExplosion(
   state: Explosions,
-  { at, radius, weapon }: AddExplosionParams,
+  { at, radius, weapon, among = [] }: AddExplosionParams,
 ): Explosions {
   return {
-    going: [...state.going, { id: state.nextId, at, radius, weapon, age: 0 }],
+    going: [...state.going, { id: state.nextId, at, radius, weapon, age: 0, among }],
     nextId: state.nextId + 1,
   };
 }
@@ -143,7 +151,7 @@ export function blastShare(distance: number, blast: BlastTuning): number {
 }
 
 /** The point of `box` nearest `point`. */
-function nearestIn({ min, max }: Box, point: Vec3): Vec3 {
+export function nearestIn({ min, max }: Box, point: Vec3): Vec3 {
   return {
     x: Math.min(max.x, Math.max(min.x, point.x)),
     y: Math.min(max.y, Math.max(min.y, point.y)),
@@ -165,19 +173,39 @@ export interface ExposureParams {
   blocks: readonly Box[];
 }
 
+/** One of a blast's sight lines: from the burst to a point up someone, and whether a block cut it. */
+export interface SightLine {
+  from: Vec3;
+  to: Vec3;
+  /** No block between. */
+  clear: boolean;
+}
+
 /**
- * How much of `box` a blast at `at` sees: the share of its sight lines (`EXPLOSION.sightLines`,
- * up the middle of the box) with no block between. A wall hides all of someone behind it, a
- * barricade their legs and middle, nothing none of them.
+ * A blast's sight lines to `box`, from `at`: one to each of `EXPLOSION.sightLines` up its middle
+ * (legs, middle, head), each clear or cut by a block. What `exposureOf` counts, and what the
+ * admin's physics debug view draws.
  */
-export function exposureOf({ at, box, blocks }: ExposureParams): number {
+export function sightLinesOf({ at, box, blocks }: ExposureParams): SightLine[] {
   const middle = middleOf(box);
   const height = box.max.y - box.min.y;
-  const seen = EXPLOSION.sightLines.filter((share) =>
-    clearLine(at, { ...middle, y: box.min.y + height * share }, blocks),
-  ).length;
 
-  return seen / EXPLOSION.sightLines.length;
+  return EXPLOSION.sightLines.map((share) => {
+    const to = { ...middle, y: box.min.y + height * share };
+
+    return { from: at, to, clear: clearLine(at, to, blocks) };
+  });
+}
+
+/**
+ * How much of `box` a blast at `at` sees: the share of its sight lines (`sightLinesOf`, up the
+ * middle of the box) with no block between. A wall hides all of someone behind it, a barricade
+ * their legs and middle, nothing none of them.
+ */
+export function exposureOf(params: ExposureParams): number {
+  const lines = sightLinesOf(params);
+
+  return lines.filter(({ clear }) => clear).length / lines.length;
 }
 
 /** Someone a blast can reach, what it takes off them, and how it throws them. */

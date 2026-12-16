@@ -12,7 +12,6 @@ import {
   useState,
 } from 'react';
 import { type Control, Controller, useForm, type UseFormSetValue, useWatch } from 'react-hook-form';
-import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 import {
@@ -24,7 +23,6 @@ import {
 } from '@/components/ui/select';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import type { MessageKey } from '@/lib/i18n';
 import { MANIFEST } from '@/modules/game/infra/assetManifest';
 import type { Manifest } from '@/modules/game/infra/assetManifest.schema';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
@@ -56,6 +54,10 @@ import { POINT_MARKS, POINT_FIELDS, type Stance } from '@/modules/game/lib/weapo
 import { FitPreview } from '@/modules/studio/components/FitPreview';
 import { SettingSlider } from '@/modules/studio/components/SettingSlider';
 import type { FitMotion, PreviewFit } from '@/modules/studio/engine/modelPreview';
+import {
+  type StudioMessageKey,
+  useStudioTranslation,
+} from '@/modules/studio/hooks/useStudioTranslation';
 import { fitSchemaFor } from '@/modules/studio/infra/fit.schema';
 import { modelClips } from '@/modules/studio/lib/assets';
 import {
@@ -77,7 +79,7 @@ import {
 } from '@/modules/studio/lib/fit';
 
 /** What the character is shown doing, as the buttons name it (keys of the locale files). */
-const MOTIONS: Record<FitMotion, MessageKey> = {
+const MOTIONS: Record<FitMotion, StudioMessageKey> = {
   stand: 'workbench.fit.motion.stand',
   walk: 'workbench.fit.motion.walk',
   run: 'workbench.fit.motion.run',
@@ -86,14 +88,14 @@ const MOTIONS: Record<FitMotion, MessageKey> = {
   down: 'workbench.fit.motion.down',
 };
 
-const STANCES: Record<Stance, MessageKey> = {
+const STANCES: Record<Stance, StudioMessageKey> = {
   lowered: 'workbench.fit.stance.lowered',
   ready: 'workbench.fit.stance.ready',
   aimed: 'workbench.fit.stance.aimed',
 };
 
 /** What each part is, as a clip picker names it. */
-const PARTS: Record<ClipPart, MessageKey> = {
+const PARTS: Record<ClipPart, StudioMessageKey> = {
   idle: 'workbench.fit.part.idle',
   walk: 'workbench.fit.part.walk',
   run: 'workbench.fit.part.run',
@@ -190,7 +192,7 @@ export const FitTab: FC<FitTabProps> = ({
   manifest = MANIFEST,
   sounds = SOUND_FILES,
 }) => {
-  const { t, i18n } = useTranslation();
+  const { t, i18n } = useStudioTranslation();
   const [key, setKey] = useState('player');
   const [motion, setMotion] = useState<FitMotion>('stand');
   const [stance, setStance] = useState<Stance>('aimed');
@@ -471,7 +473,7 @@ const FitForm: FC<FitFormProps> = ({
   onFit,
   onShow,
 }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const fields = fitFields(kind);
   const ids = useMemo(() => weapons.map(({ id }) => id), [weapons]);
   const schema = useMemo(() => fitSchemaFor(kind, { clips, weapons: ids }), [kind, clips, ids]);
@@ -678,7 +680,7 @@ interface WeaponPickerProps {
 /** Which weapon the character carries: one line of its definition. */
 const WeaponPicker: FC<WeaponPickerProps> = ({ weapons, value, onPick, carriers }) => {
   const labelId = useId();
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   /** A weapon as its file names it (content: not translated). */
   const labelOf = (id: string | null) => weaponWith(weapons, id ?? '')?.label ?? id ?? '';
 
@@ -708,7 +710,7 @@ const WeaponPicker: FC<WeaponPickerProps> = ({ weapons, value, onPick, carriers 
 
 /** What the marks on the preview's weapon are: each point in its colour. */
 const PointsLegend: FC = () => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
 
   return (
     <div className="flex items-center gap-3 text-sm">
@@ -721,7 +723,7 @@ const PointsLegend: FC = () => {
               className="size-2.5 rounded-full"
               style={{ backgroundColor: POINT_MARKS[key] }}
             />
-            {t(label as MessageKey)}
+            {t(label as StudioMessageKey)}
           </li>
         ))}
       </ul>
@@ -740,7 +742,7 @@ interface ClipPickerProps {
 /** Which of the model's clips plays `slot`, or none. */
 const ClipPicker: FC<ClipPickerProps> = ({ slot, clips, file, control }) => {
   const labelId = useId();
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   // A slot of `CLIP_FILES` as its picker names it: `aim-walk` is "Walk, weapon up".
   const use = clipFileUse(slot);
   const label = !use

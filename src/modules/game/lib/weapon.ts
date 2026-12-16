@@ -116,8 +116,8 @@ export function designOf(look: WeaponLook, points: WeaponPoints): WeaponDesign {
 /**
  * Where a weapon may be held, one row a number: the workbench's sliders are drawn from it and the
  * content schema (`infra/content.schema.ts`) is built from it, so the two can't disagree. Each
- * label and hint is a key of the locale files (`src/locales/`), shown by `SettingSlider`. An
- * enemy's `height` is not its to change: it is at its eye, where the rules look for its line of
+ * label and hint is a key of the studio's text (`src/modules/studio/locales/`), shown by
+ * `SettingSlider`: only an admin's page carries it. An enemy's `height` is not its to change: it is at its eye, where the rules look for its line of
  * fire (`contentProblems`).
  */
 export const HOLD_FIELDS: Fields<HoldPlace> = [

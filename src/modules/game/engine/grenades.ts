@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createParticles } from '@/modules/game/engine/particles';
 import type { WeaponDefinition } from '@/modules/game/lib/content';
+import type { Pose } from '@/modules/game/lib/cuttables';
 import type { Grenade, Grenades } from '@/modules/game/lib/grenades';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { dropsAlong, trailPuff, trails } from '@/modules/game/lib/trail';
@@ -16,6 +17,11 @@ const SHELL = {
   light: { radius: 0.32, dim: 0.35 },
   /** Blinks a second as it leaves, and as its fuse runs out. */
   blink: { from: 2, to: 9 },
+  /**
+   * How many of a launcher's grenades its meshes have room for at first: past it, they are made
+   * again with twice the room.
+   */
+  room: 8,
 } as const;
 
 /** Its smoke trail (`lib/trail.ts`): how many puffs there are at most, and their colour. */
@@ -43,6 +49,8 @@ export interface GrenadeView {
   sync(params: GrenadeSyncParams): void;
   /** How many grenades are drawn. */
   drawn(): number;
+  /** Where grenade `id` is drawn this frame, and how it is turned; `null` if it is not drawn. */
+  at(id: number): Pose | null;
   /** How many puffs of their trails are drawn. */
   puffs(): number;
   dispose(): void;
@@ -65,9 +73,23 @@ interface Kit {
   fuse: number;
 }
 
+/**
+ * A launcher's grenades as they are drawn: one mesh a part (shell, band, light), each a copy a
+ * grenade (instanced), so any number of them is three draw calls and the shell's shadow.
+ */
+interface Batch {
+  shell: THREE.InstancedMesh;
+  band: THREE.InstancedMesh;
+  light: THREE.InstancedMesh;
+  /** How many copies each has room for. */
+  room: number;
+  /** How many are drawn this frame. */
+  count: number;
+}
+
+/** A grenade drawn: where, and how it is turned, this frame; what its trail has to go on. */
 interface Drawn {
-  root: THREE.Group;
-  light: THREE.Mesh;
+  pose: Pose;
   /** Where it was drawn last frame, and metres since it last left a puff. */
   last: Vec3;
   carry: number;
@@ -136,17 +158,24 @@ const from = new THREE.Vector3();
 const to = new THREE.Vector3();
 const turnFrom = new THREE.Quaternion();
 const turnTo = new THREE.Quaternion();
+const spot = new THREE.Vector3();
+const facing = new THREE.Quaternion();
+const whole = new THREE.Vector3(1, 1, 1);
+const shrunk = new THREE.Vector3();
+const matrix = new THREE.Matrix4();
 
 interface PlaceParams {
-  root: THREE.Object3D;
   grenade: Grenade;
   /** It as the step began, if it was there then. */
   was: Grenade | undefined;
   alpha: number;
 }
 
-/** Put `root` where `grenade` is drawn: between where it was and where it is, by `alpha`. */
-function place({ root, grenade, was, alpha }: PlaceParams) {
+/**
+ * Where `grenade` is drawn, into `spot` and `facing`: between where it was and where it is, by
+ * `alpha`.
+ */
+function place({ grenade, was, alpha }: PlaceParams) {
   const { position: p, orientation: q } = grenade;
   to.set(p.x, p.y, p.z);
   turnTo.set(q.x, q.y, q.z, q.w);
@@ -154,19 +183,37 @@ function place({ root, grenade, was, alpha }: PlaceParams) {
   if (was) {
     from.set(was.position.x, was.position.y, was.position.z);
     turnFrom.set(was.orientation.x, was.orientation.y, was.orientation.z, was.orientation.w);
-    root.position.lerpVectors(from, to, alpha);
-    root.quaternion.slerpQuaternions(turnFrom, turnTo, alpha);
+    spot.lerpVectors(from, to, alpha);
+    facing.slerpQuaternions(turnFrom, turnTo, alpha);
   } else {
-    root.position.copy(to);
-    root.quaternion.copy(turnTo);
+    spot.copy(to);
+    facing.copy(turnTo);
   }
+}
+
+/** One part of a launcher's grenades, `room` copies of it: none drawn yet. */
+function partOf(
+  geometry: THREE.BufferGeometry,
+  material: THREE.Material,
+  room: number,
+): THREE.InstancedMesh {
+  const part = new THREE.InstancedMesh(geometry, material, room);
+  part.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  part.count = 0;
+  part.visible = false;
+  // Its copies are anywhere: the bounds of the first would say nothing of the rest.
+  part.frustumCulled = false;
+
+  return part;
 }
 
 /**
  * Draws grenades (`lib/grenades.ts`) where the physics engine's world left them, between its
  * last two steps, turned as it turned them, so one rolling is seen to roll. Each is a ball with a
- * band round it and a light that blinks quicker as its fuse runs out. Holds one group per
- * grenade, by id; the state is the only truth.
+ * band round it and a light that blinks quicker as its fuse runs out. A launcher's grenades are
+ * drawn as copies of three meshes (`Batch`), so forty of them cost what one does: four draw
+ * calls, its shell's shadow one of them (a mesh a part each was four calls a grenade). The state
+ * is the only truth: each frame, every copy is placed again from it.
  *
  * In flight each leaves a trail of smoke (`lib/trail.ts`): a puff every few tens of centimetres it
  * is drawn going, from a pool of `TRAIL_LOOK.puffs`, all drawn in one draw call. A grenade gone
@@ -174,6 +221,8 @@ function place({ root, grenade, was, alpha }: PlaceParams) {
  */
 export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewParams): GrenadeView {
   const kits = new Map<string, Kit | null>();
+  /** Each launcher's grenades as drawn, by its weapon's id: made as its first is drawn. */
+  const batches = new Map<string, Batch>();
   const grenades = new Map<number, Drawn>();
   /** The game's time, as the frames have told it. */
   let time = 0;
@@ -192,26 +241,38 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
     return kits.get(weapon) ?? null;
   }
 
-  function draw(grenade: Grenade): Drawn | null {
-    const drawn = grenades.get(grenade.id);
-    if (drawn) {
-      return drawn;
+  function dropBatch(batch: Batch) {
+    for (const part of [batch.shell, batch.band, batch.light]) {
+      scene.remove(part);
+      // Its copies' places, on the GPU; the geometry and the material are the kit's.
+      part.dispose();
+    }
+  }
+
+  /** The meshes `weapon`'s grenades are drawn with, with room for `count` of them. */
+  function batchFor(weapon: string, own: Kit, count: number): Batch {
+    const batch = batches.get(weapon);
+    if (batch && batch.room >= count) {
+      return batch;
     }
 
-    const own = kit(grenade.weapon);
-    if (!own) {
-      return null;
+    const room = Math.max(count, (batch?.room ?? SHELL.room / 2) * 2);
+    if (batch) {
+      dropBatch(batch);
     }
-
-    const root = new THREE.Group();
-    const shell = new THREE.Mesh(own.shell, own.body);
-    const band = new THREE.Mesh(own.band, own.accent);
-    const light = new THREE.Mesh(own.light, own.glow);
-    shell.castShadow = true;
-    root.add(shell, band, light);
-    scene.add(root);
-    const next: Drawn = { root, light, last: grenade.position, carry: 0 };
-    grenades.set(grenade.id, next);
+    const next: Batch = {
+      shell: partOf(own.shell, own.body, room),
+      band: partOf(own.band, own.accent, room),
+      light: partOf(own.light, own.glow, room),
+      room,
+      count: 0,
+    };
+    next.shell.castShadow = true;
+    next.shell.name = 'grenade shells';
+    next.band.name = 'grenade bands';
+    next.light.name = 'grenade lights';
+    scene.add(next.shell, next.band, next.light);
+    batches.set(weapon, next);
 
     return next;
   }
@@ -247,12 +308,7 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
   }
 
   function remove(id: number) {
-    const drawn = grenades.get(id);
-
-    if (drawn) {
-      scene.remove(drawn.root);
-      grenades.delete(id);
-    }
+    grenades.delete(id);
     // Its trail goes with it.
     for (const puff of puffs) {
       if (puff && puff.by === id && puff.gone === null) {
@@ -294,24 +350,58 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
       time += elapsed;
       const was = new Map(before.flying.map((grenade) => [grenade.id, grenade]));
       const live = new Set<number>();
+      // How many of each launcher's there are, so its meshes have room for them all.
+      const counts = new Map<string, number>();
+      for (const { weapon } of now.flying) {
+        if (kit(weapon)) {
+          counts.set(weapon, (counts.get(weapon) ?? 0) + 1);
+        }
+      }
+      for (const batch of batches.values()) {
+        batch.count = 0;
+      }
 
       for (const grenade of now.flying) {
-        const drawn = draw(grenade);
         const own = kit(grenade.weapon);
-
-        if (!drawn || !own) {
+        if (!own) {
           continue;
         }
 
+        const batch = batchFor(grenade.weapon, own, counts.get(grenade.weapon) ?? 1);
+        const copy = batch.count++;
         live.add(grenade.id);
-        place({ root: drawn.root, grenade, was: was.get(grenade.id), alpha });
-        const { x, y, z } = drawn.root.position;
-        smoke({ grenade, drawn, here: { x, y, z }, elapsed });
+        place({ grenade, was: was.get(grenade.id), alpha });
+        matrix.compose(spot, facing, whole);
+        batch.shell.setMatrixAt(copy, matrix);
+        batch.band.setMatrixAt(copy, matrix);
         // Each blinks on its own, quicker as its fuse runs out.
         const on = Math.sin(time * 2 * Math.PI * blinkRate(grenade.fuse, own.fuse) + grenade.id);
-        drawn.light.scale.setScalar(on > 0 ? 1 : SHELL.light.dim);
+        matrix.compose(spot, facing, shrunk.setScalar(on > 0 ? 1 : SHELL.light.dim));
+        batch.light.setMatrixAt(copy, matrix);
+
+        const pose: Pose = {
+          position: { x: spot.x, y: spot.y, z: spot.z },
+          orientation: { x: facing.x, y: facing.y, z: facing.z, w: facing.w },
+        };
+        let drawn = grenades.get(grenade.id);
+        if (!drawn) {
+          drawn = { pose, last: pose.position, carry: 0 };
+          grenades.set(grenade.id, drawn);
+        }
+        drawn.pose = pose;
+        smoke({ grenade, drawn, here: pose.position, elapsed });
       }
 
+      for (const batch of batches.values()) {
+        for (const part of [batch.shell, batch.band, batch.light]) {
+          part.count = batch.count;
+          // Nothing to draw is no draw call.
+          part.visible = batch.count > 0;
+          part.instanceMatrix.clearUpdateRanges();
+          part.instanceMatrix.addUpdateRange(0, batch.count * 16);
+          part.instanceMatrix.needsUpdate = true;
+        }
+      }
       for (const id of grenades.keys()) {
         if (!live.has(id)) {
           remove(id);
@@ -322,12 +412,18 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
 
     drawn: () => grenades.size,
 
+    at: (id) => grenades.get(id)?.pose ?? null,
+
     puffs: () => trail.count(),
 
     dispose() {
       for (const id of grenades.keys()) {
         remove(id);
       }
+      for (const batch of batches.values()) {
+        dropBatch(batch);
+      }
+      batches.clear();
       trail.dispose();
       for (const own of kits.values()) {
         if (own) {
