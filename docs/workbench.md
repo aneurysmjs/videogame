@@ -1,0 +1,134 @@
+# The workbench (`src/modules/studio/`, `/workbench`)
+
+Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most tasks need.
+
+The admin's page for bringing content in, beside the game: a model from Meshy is checked,
+fitted and watched in a fight, the camera set up, a level drawn and played, and the laser's
+cuts timed on the device, without a line of code. **For the admin only**, as the editor is
+(`WorkbenchPage`: `useAdminStatus`, a spinner while it is pending; anyone else gets a line saying
+so, and a sign-in button when signed out); the header links to it for the admin. The route is
+`src/routes/workbench.tsx` (`ssr: false`). **Save to project only under `pnpm dev`**, as in the
+editor.
+
+- **Its own copy of the definitions** (`Workbench`'s `content`), starting as the project's files
+  (`CONTENT`), not the editor's draft, which it leaves alone. What it changes shows in the header
+  (`ContentActions`: which files differ, Export, Save to project), and is lost on reload.
+- **One tab at a time is mounted** (Base UI's tabs unmount the others), so one WebGL context is
+  alive; the tabs share one `createAssetStore`, so a file is fetched once across them.
+- **Assets** (`AssetsTab`, `lib/assets.ts`): every manifest entry, with its kind, size,
+  triangles and its errors and warnings, from `checkModel` over the entry's `inspection` (see
+  The manifest) with the clips its definition names now (or `mapClips` for a model nobody uses
+  yet, as the intake does). Picking one shows its model (`ModelPreview`), its facts and clips,
+  and every check. A bar on top: the first download, the characters from the manifest and the
+  sounds measured through the store, against `BUDGETS.content` (the total `pnpm assets` gives).
+- **Fit** (`FitTab`, `FitPreview`, `lib/fit.ts`, `infra/fit.schema.ts`): the character as the
+  game draws it (`createFitPreview`: `loadModel`, `fitModel` with the definition's clips,
+  `closeHands`, `createAnimator`, `createArmament`, moved by `stepPlayer` on an open floor drawn
+  under it), standing, walking, running, backing up, jumping or going down; the weapon lowered,
+  ready or aimed at a target to drag (`DragControls`), **the weapon's three points marked** on
+  it (`Armament.points()`, in `POINT_MARKS`' colours, seen through the hands, with a legend:
+  grip, support, muzzle). Its form is react-hook-form over
+  `fitSchemaFor(kind, { clips, weapons })`, sliders (`SettingSlider`) from the game's own rows
+  (`fitFields`: the look from `TUNING_FIELDS`, `HOLD_FIELDS`, `WEAPON_FIELDS`), and a picker per
+  slot of `CLIP_FILES` from the model's clips (a slot with a file in `animations/` says the file
+  wins). **Its Weapon group is the weapon the character carries**: a "Carries" picker (the
+  definition's one line, `weapon`), and that weapon's bulk and three points, which go into the
+  weapon's own definition (`fitWeapon`, `withWeapon`); picking another brings its numbers in
+  at once (`weaponChoiceOf`, one `setValue`), and a weapon others carry says so ("Carried by
+  Soldier and Runner: a change here changes it for each."). **The player's launcher has a hold
+  of its own** (its Launcher hold group: `launcherHold`, `HOLD_FIELDS`' rows, reset to the
+  project's), and the preview's "In her hands" picks her weapon or her launcher. A change is
+  seen on the weapon it is about (`shownBy`, pure): moving the launcher's hold puts it in her
+  hands, and her hold, her weapon or its points put her weapon back. A launcher never moved off
+  her hold stays without a place of its own, as it was. An enemy has no hold height (it is its
+  eye, `contentProblems` says so), no launcher, and walks back at its walk's stride. Every valid
+  change becomes the definition (`fitDefinition`: what the form does not hold is kept) and is shown
+  at once; `contentProblems` and `clipProblems` over the workbench's definitions are listed above
+  the form. A test holds what the form gives to the definitions' own schemas (the weapon's too), at
+  both ends of every row. Each slider resets itself (a weapon's to the project's of that weapon);
+  **Reset all**, beside the character picker (which stays in view while the sliders scroll), puts
+  the whole character back as the project's files have it, and the weapons it carries and carried
+  (`sameData`: disabled while nothing differs), by giving the workbench the project's definitions
+  and starting the form again.
+- **Camera** (`CameraTab`, `lib/camera.ts`): every setting of the camera (`CameraSettings`, see
+  Camera) as a slider from its row (`CAMERA_FIELDS`), in five parts (`CAMERA_GROUPS`: the view,
+  the mouse, how it follows, the drones, the shake: lob a grenade with 3 to feel it), beside
+  **the real `createGame`** on the game's level (`GAME_LEVEL`, with the workbench's
+  definitions and their tuning, drones flying), where the enemies only patrol and nothing hurts
+  the player: a quiet place to walk, run, jump and look round. Its form is react-hook-form
+  over the file's own schema (`cameraSettingsSchema`: numbers in, the same numbers out, so
+  there is no second schema to disagree). Every valid change goes to the game running
+  (`Game.setCamera`, never a new game) and into the workbench's definitions (`withCamera`:
+  `camera.json` differs, in the header).
+  - **A change is shown** (`shownView`, pure): moving a limit puts the camera at it (the tilt
+    looking as far up or down as the mouse may), the normal view's own distance and tilt show
+    the normal view, and what is seen from anywhere (the height it looks at, how far over her
+    shoulder, the field of view, how fast the mouse turns it, how it follows, the drones' fade)
+    leaves it where it is. It stays there while the sliders are used: the mouse is free then,
+    and only a locked mouse tilts it (the tab does not lock it when it opens, for that reason;
+    letting go of it pauses nothing). **Normal view** puts it back where a game starts.
+  - **Nothing covers the character**: over the game there is only the crosshair and a small
+    Click to play button while the mouse is free, not the game's list of controls
+    (`ControlsHint`), which would lie over the lower half of the view, where she stands.
+  - **What the rows cannot see is listed** (`cameraProblems`, as Fit lists its checks), and
+    the game goes on with it: a drone with nothing to fade through is there or is not.
+  - Each slider resets to the project's value; **Reset all** puts the whole camera back
+    (`sameData`: disabled while nothing differs) and starts the form again. Escape on the game,
+    with the mouse free, pauses it.
+  - **The Arena plays with the workbench's camera too** (`arenaContent` keeps it), so a camera
+    being fitted is the one a fight is then watched with.
+- **Level** (`LevelTab`, `LevelMap`, `lib/levelEditor.ts`, `infra/level.schema.ts`): a level
+  of the workbench's definitions from above, as an SVG (`LevelMap`, `role="application"`):
+  drag a block to move it, its side handles to resize it, the spawn to move it, all snapped to
+  `SNAP` (half a metre) and kept on the floor; the arrow keys move what is picked (Shift: four
+  snaps), Delete removes it. Add a wall, pillar, barricade or block (at the middle); draw a
+  patrol (click the floor for each point, Enter finishes, Escape gives up); give a block a
+  kind, a prop (from `content.props`) or, a plain block, a height; resize the floor
+  (`resizeFloor` keeps the spawn on it). A drag is a draft, taken to the definitions on
+  release, so the checks run once a change, not once a pointer move. **Problems** are
+  `validateLevel` over the level as drawn (`useDeferredValue`), listed with their check, and
+  marked on the map: their blocks and patrols in red, their places as dots (each once); picking
+  one shows only its marks. **New level** asks for a file name (`newLevelSchemaFor`: not taken)
+  and a name. **Play here** opens the Arena on the level as drawn, an enemy on each patrol (the
+  workbench's definitions, unsaved, are what it plays). Saving and Export are the header's, as
+  for anything else: `contentChanges` lists a level drawn or changed (`levels/<id>.json`).
+  Every edit is a pure function of the level (`moveBlock`, `resizeBlock`, `addBlock`,
+  `restyleBlock`, `addPatrol`…), tested; the forms are react-hook-form over the schemas in
+  `infra/level.schema.ts`, held to `levelDefinitionSchema` at both ends of every row. It does
+  not edit `enemyTypes` or decor (the file does).
+- **Arena** (`ArenaTab`, `lib/arena.ts`, `infra/arena.schema.ts`): the real `createGame` on a
+  level of the workbench's definitions (`ARENA_LEVEL` unless another is picked, or the one
+  Play here gave), with `arenaContent(content, { type, level, count })` (a roster of one: every
+  enemy is that type, on the first `count` of the level's patrols, `arenaCount`) and
+  `arenaTuning` (drones off unless switched on). The level, the type, how many and the seed
+  start a new game (the seed only when asked: Restart, Enter,
+  New); what the enemies do, the player untouchable, the drones and the speed (1, ½, ¼, ⅒) go
+  to the game running through the handle. Pause, then One step (or Escape on the game). **The
+  seed is short** (`MIN_SEED` to `MAX_SEED`, 1 to 999; every arena opens on 1, New picks
+  another): it is what the game's chance is rolled from (`chance`, a hash, so 1 and 2 roll as
+  differently as any two numbers), which decides only which type each enemy comes back as and
+  when it makes its now-and-then sounds. With one type in the arena, only the sounds. Its HUD
+  goes through `createLatest` stores, as the game's. Its Debug part has the **Physics debug**
+  switch (`ArenaForm.debug`, off as it opens): on, every game it starts is drawn over (see The
+  physics debug view), its legend at the top right.
+- **Cuts** (`CutsTab`, `benchInPage` in `engine/cutBenchPage.ts`): Run the bench cuts the
+  soldier (`BENCH_BODY`) from the workbench's store as `pnpm bench:cuts` does, with a turn for
+  the page between cuts, and shows the report: the script's lines, in English like the checks'.
+  Open on a phone, it times the phone. The heap is not measured in a browser. Its engine is
+  loaded on the first run. On a narrow screen the tabs scroll sideways.
+- **Done when it held**: in a browser, the player's hold was moved with a slider and the header
+  said `player.json` differed; the runner was watched at a quarter speed walking up, winding up
+  and firing, cut in two by the laser, and shot down, its fall stepped through a step at a time.
+  Levels: a pillar of the yard was dragged across the map, the header said `levels/yard.json`
+  differed and the problems it made were listed and marked; Play here opened the arena on it
+  as drawn. A new level was drawn (a wall, a pillar, a patrol), saved to the project through the
+  dev server's route (the file passed `oxfmt --check`, and the level tests refused it for its
+  problems, as they should), picked again and played. The camera: its distance moved with a
+  slider drew the game from further off at once, the header said `camera.json` differed, the
+  cursor's tilts each took the camera to the limit being moved, a drone hidden from further
+  off than it fades from was listed as not right, Reset all put it all back, and the Arena
+  opened next played with the camera as fitted. A real wheel turned a long way each way over
+  the focused game left the view exactly as it was, and the page where it was. The locked
+  pointer, in headless Chrome: Click to play locked it, the mouse turned and tilted the camera
+  over her shoulder, looking down she faced the floor under the crosshair, real clicks in the
+  Arena fired at what it was on, and letting go brought Click to play back with nothing paused.

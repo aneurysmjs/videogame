@@ -1,0 +1,191 @@
+# The studio in detail
+
+Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most tasks need.
+
+- **The physics debug view** (phase 6 of the grenade launcher's spec; `studio/lib/physicsDebug.ts`,
+  `studio/engine/physicsDebug.ts`): what the physics engine holds and what the blasts saw, drawn
+  over the game. Switched on from the admin's toolbar at `/` (`PhysicsDebugButton`, then its
+  legend under what frames cost, `PhysicsDebugLegend`) and in the workbench's Arena (its Debug
+  switch); off as either opens.
+  - **What it draws**: every collider as Rapier draws it (`PhysicsWorld.debugLines`: the level,
+    each grenade, her and the enemies as the boxes they are to it, each body's axes; dark while
+    asleep), hidden by what stands in front; and over everything, each grenade's path flown
+    (kept 2 s after it goes), the arc it would fly with nothing in its way (to the first block
+    or the floor), its velocity (an arrow as long as a tenth of a second of it), where bodies
+    touched and the surface's normal there (from the world's steps, `PhysicsWorld.watch`,
+    fading over 1.5 s of game time), and each blast while it is drawn: its centre, its reach (a
+    sphere as three circles), rings where its damage is down to ¾, ½ and ¼ (`radiusAtShare`),
+    and the lines it saw everyone in reach along, green clear and red blocked (`sightLinesOf`
+    over `Explosion.among`). Two draw calls (`LineSegments`, colours by vertex).
+  - **How it reaches the game without the game knowing it**: `Game.setOverlay(make)` takes a
+    `MakeOverlay` (`engine/frame.ts`), given the scene, the setup and the world as they are when
+    asked, and syncs what it makes after the game's views each frame; `null` takes it away, and
+    `dispose()` releases it before the world. `GameView` passes `GameTools.debug` on (a game
+    never given one is never asked); `EditableGame` and `ArenaTab` get it from
+    `usePhysicsDebug(on)`, which loads `studio/engine/physicsDebug.ts` with `import()` the first
+    time it is switched on. A player's page has no button, no switch and none of its code.
+  - **Off, it costs the frame nothing**: no overlay is one `null` check a frame, and nothing of
+    it is loaded. On, it is the admin's: Rapier's debug lines are worked out each frame.
+  - **Tested**: the pure part (`physicsDebug.test.ts`: paths, contacts on game time, the arc
+    and where it stops, the falloff rings against `blastShare`, the sight lines over a
+    barricade, the arrows), the world's two answers (`physicsWorld.test.ts`), and the switches
+    (`EditableGame.test.tsx`, `ArenaTab.test.tsx`: the game given it, a new game too, and
+    `null` when switched off).
+- **Its text is its own** (`src/modules/studio/locales/`, see Languages): about 480 keys in
+  three languages, in its chunks alone. Measured on 2026-12-16, what every page preloads went
+  from 327 KB to 298 KB gzipped (105 KB less before gzip); the studio's text is in the one chunk
+  its pages share.
+
+- **Editor** (`studio/components/EditorSidebar.tsx`): a sidebar on the right with the game's
+  settings, one section per `TuningGroup` (character, drones, enemies), **for the admin only**:
+  it is the studio's (see "The studio"), put beside the game by `EditableGame`. Its button
+  (`EditorButton`), in the game's toolbar at the top centre (`GameToolbar`), opens and closes it
+  (it starts closed); other players see just the toolbar's Menu button.
+  - **Sections one after another** in one scroll (no tabs: they took the narrow sidebar's
+    width), each a `region` named by its heading, whose header stays in view (`sticky`) while
+    its settings scroll under it. Headers are `bg-muted`, lighter than the sidebar so sections
+    stand apart, and opaque, so nothing scrolling under them shows through.
+  - **Reset buttons**: every setting has one at the right of its row (`TuningPanel`), and every
+    section one in its header (all its settings). Each says what it resets in its tooltip and is
+    disabled, and greyed, while there is nothing to reset.
+  - **Resizable like an editor's panel**: `ResizeHandle` is its left edge (a focusable window
+    splitter, `role="separator"`): drag it, or ← / → in `EDITOR_WIDTH.step`s, double-click for
+    the initial width. Widths are clamped by `clampEditorWidth` (`studio/lib/editorWidth.ts`:
+    limits, and `gameRoom` left for the game); CSS also caps it at `100vw - 320px` for a window
+    shrunk later. `EditableGame` holds the width and keeps it in localStorage (`editor-width`,
+    `studio/infra/editorWidth.storage.ts`), like the tuning.
+  - **Beside the game, not over it**: `GameView` is a row, the game area (`flex-1`) and what its
+    tools put beside it (`GameTools.aside`: the sidebar), so the canvas narrows (its
+    `ResizeObserver` follows) and the camera's "middle of the game area" stays the middle of what
+    is visible.
+  - It is a react-hook-form form checked by `tuningSchema`, but it never submits: every valid
+    change becomes `EditableGame`'s tuning as the slider moves, which `GameView` hands to
+    `Game.setTuning`, so you watch the change happen. The game keeps running while you edit.
+    `GameView` starts each game with the latest tuning it is given, so Restart, Play again and
+    reopening the sidebar all start with it.
+  - **What ships is the project's files, not the editor's settings.** The settings are a draft,
+    kept in the admin's browser (see Saved tuning); what differs from the files is shown, and
+    taken to them, at the top of the sidebar (`ContentActions`):
+    - a line says which files differ (`contentChanges(CONTENT, tunedContent(CONTENT, tuning))`),
+      and each section that differs is marked **Changed** in its header. Every reset goes back
+      to the project's values (`DEFAULT_TUNING` is the files), so a reset clears its mark;
+    - **Export** copies the changed definitions as one JSON text, by file
+      (`{ "enemies/runner.json": { … } }`, `exportChanges`). It works anywhere, the deployed
+      site included: paste each into its file;
+    - **Save to project**, only under `pnpm dev` (`GameView` passes `onSave` behind
+      `import.meta.env.DEV`), sends them all in one `POST /__content` to the dev server's
+      `contentSave` plugin (`config/vite/contentSave.ts`, `apply: 'serve'`). Everything it
+      decides is `contentWrites` (`studio/infra/contentWrite.ts`, pure, tested): every definition
+      checked by its kind's schema, a path only inside `content/` (an enemy or a level by its
+      file's name, lowercase letters, digits and dashes; a level's `id` must be that name), all
+      written or none. The text keeps the file's key order, tidies a slider's float noise and
+      is laid out as oxfmt lays it out (`stableJson`), so moving one slider and saving shows
+      one changed number in one file in `git diff`, a file saved unchanged is written back
+      byte for byte, and a new one passes `pnpm fmt:check`. Then the draft is thrown away
+      (`discard`: `clearTuning`, and the admin's account's copy with a `DELETE`, at once), and
+      Vite reloads the page on the changed file, with the new values as the project's. A
+      reload that cuts the `DELETE` off sends it again as the page goes (see Saved tuning).
+    - The build has no trace of it: the plugin is not in it, and `scripts/check-build.mts`
+      (run by `pnpm build`) fails if `/__content` is in any built file. The button's label is
+      left in the bundle, never rendered without `onSave`.
+  - **A new group of settings is a new section**: a group in `Tuning` with its `TUNING_FIELDS`
+    rows (see Tuning), and a `GroupSection` in the sidebar (title, line, icon).
+  - **One Enemies section for every type** (`EnemiesSection`), however many there are: a
+    "Type of enemy" picker (`Select`, each option with the share of enemies that spawn as it,
+    `spawnPercents`), then the picked type's line ("50% of enemies spawn as Type 2"), model
+    and sliders. The header's reset puts back every type; the one beside the picker, the
+    picked type only (sounds included). Never a section per type: that grows with every type
+    added.
+  - **Its Sounds subsection** (`EnemySoundsPanel`, after the sliders) edits the picked type's
+    `enemySounds` (see Sound): a sound picker for each animation (None, or any file in
+    `SOUND_FILES`, with a play button to hear it and a volume once one is given), then the
+    behaviour sounds as cards (sound, When, an Every range slider with two thumbs, Volume,
+    Remove), added with "Add a sound" up to the limit (`useFieldArray`).
+  - **One Weapons section for every weapon** (`WeaponsSection`), after the enemies, as theirs:
+    a "Weapon" picker, a line saying who carries it ("Carried by you and Runner."), and its
+    sliders (`TUNING_FIELDS.weapons`: how fast its shots fly, what they take off the player).
+    Its reset puts back the picked weapon; the header's, every weapon. Under its sliders, a
+    part for each of the weapon's other groups it has (`WEAPON_GROUPS`, `TuningPanel group=…`):
+    Magazine, Recoil, Rockets (a launcher), Salvo and Grenades (a grenade launcher), put back by the
+    same resets. "Carried by" counts her launcher and grenade launcher as hers (`carriersOf`).
+    A weapon tuned is a `weapons/<id>.json` changed, in Export and Save to project.
+  - **The Character and Enemies sections show their model** (`ModelNote` → `ModelPreview`,
+    when there is a `player/model.glb` / `enemy-type-<n>/model.glb`; the note under it says
+    where the model is and where its animations go):
+    `studio/engine/modelPreview.ts` (loaded with `import()`, like the game) draws it in a WebGL
+    context of its own, through the same `loadModel` / `fitModel` as the game and from its
+    store (`EditorSidebar`'s `assets`: what the game has is not fetched again), turned by the
+    section's "Turn the model" setting. It turns by itself until dragged (`OrbitControls`, no zoom or pan,
+    so the wheel still scrolls the sidebar), and the Animation list plays any clip of the
+    model's file and of every file in its `animations/`, each called by its file's name
+    (`clipLabel` names them). It draws only while on screen (`IntersectionObserver`), and
+    `dispose()` releases it all, the GL context included, when the sidebar closes.
+- **Saved tuning**: the editor's settings are the admin's **draft**: they survive a reload in
+  localStorage (`game-tuning`, `studio/infra/tuning.storage.ts`) and are never shipped (see
+  Editor: Export and Save to project take them to the files; saving clears the draft).
+  `AdminGame` passes them to `EditableGame` as `savedTuning` (`useStartingTuning`), and every
+  change is saved as it is applied (`saveTuning`, a cheap synchronous write, through
+  `EditableGame`'s `draft`). They are read with `parseSavedTuning`, **setting by setting**: a missing,
+  out-of-range or unknown value falls back to its default alone, so old saved settings still
+  work after a setting is added or its range changes, and garbage gives the defaults. What the
+  API answers is read the same way (`readSavedTuning`).
+  - **With an API, the draft follows the admin**: the API's `workbench` module keeps one per
+    admin account (`GET`, `PUT` and `DELETE /v1/workbench/tuning-draft`, admins only: a player
+    gets a 403, and their page never calls it), as an opaque JSON object the API never reads.
+    `studio/infra/tuningDraftRepository.ts` is the one place that calls it, each call with that
+    admin's own token (`idTokenOf`). `useTuningDraftOwner` says whose: signed in, an API, an
+    admin by the account's role, not being deleted. With no API (the deployed site, until
+    Phase 6) the draft is in localStorage alone, as before.
+  - **Read as the admin's game opens.** `useStartingTuning` (`tuningDraftQueryOptions`) reads
+    the account's copy and settles it with this browser's (`settleDraft`, `studio/lib/tuningDraft.ts`,
+    pure), writing what it decides into localStorage before the game starts; `AdminGame` holds
+    the admin's game (a spinner) until then, so it starts once. The read first waits for any send
+    still on its way, so it never answers with the copy from before it, and each try gives up
+    after `DRAFT_READ_WAIT` (4 s; one more try, none for a 4xx). A read that fails starts the
+    game from this browser's draft, its mark untouched. It is not kept (`gcTime` 0): the next
+    game opened reads it again, which is how a change made on another browser shows here.
+  - **Who wins: no clocks compared.** A mark beside the draft (`game-tuning-sync`,
+    `DraftMark`: the admin's uid, a state, and `base`, the account copy's `updated_at` when this
+    browser last heard) says how it stands:
+    - _no mark_: never synced (from before the API). It goes up to an account with none; an
+      account's copy replaces it.
+    - _synced_: the account's copy wins; an account with none means it was thrown away elsewhere
+      (Save to project on another browser), and it is dropped here too.
+    - _unsent_ (changed, or thrown away, and not taken yet): it goes up, over the account's copy.
+    - _closing_: sent with `keepalive` as the page closed, answer unheard. The read tells: the
+      account's copy is this one (it arrived: synced); the account's is as `base` says (it did
+      not: it goes up); else the account's was saved since, elsewhere, and wins.
+    - A mark naming **another admin** means this browser holds nothing of this one's: it is
+      replaced, never sent up as theirs.
+  - **Every change is marked first** (`saveTuning` and `clearTuning` write the mark, then the
+    draft): as the owner's, unsent; with no owner (no API), a mark already there becomes unsent,
+    so an account's copy never replaces a change made without the API.
+  - **Saves** (`useTuningDraftSaver`, held by `AdminGame` and handed to `EditableGame` as `draft`): a `PUT`
+    of the whole draft once the changes stop (`DRAFT_SAVE_DELAY`, 1 s), or a `DELETE` at once
+    for Save to project. One at a time, in order (`useSaveTuningDraft`'s mutation `scope`), each
+    sending what this browser holds when its turn comes (the latest only), nothing if it is
+    synced, and abandoned (`wasAbandoned`, nothing said) once the draft is another admin's or
+    they signed out. An answer marks it synced only if the draft is still what was sent
+    (`markAnswered`). A draft still unsent once the read has settled is sent at once; leaving
+    the game sends a change still waiting.
+  - **Closing the page** (`pagehide`, or the page hidden) with a change not sent: it goes at once
+    with `fetch(…, { keepalive: true })` (`sendTuningDraftOnClose`, called synchronously, with
+    a token held from before: a closing page cannot wait for Firebase; `sendBeacon` cannot send
+    one), marked `closing`. A hidden page that hears the answer marks it as any send's; one that
+    hears it failed marks it unsent and sends it as it comes back. An unloading page is told its
+    request was called off though it goes on, so its mark stays `closing`.
+  - **The editor says how it goes** (`DraftStatus`, under Export and Save to project): saving,
+    saved to your account, or not saved yet (kept in this browser, sent with the next change).
+    Nothing with no API.
+  - Known limit: a second browser left open on the game keeps the copy it read until its game
+    is opened again, and its next change sends that whole copy, over one made since on another.
+
+- **The admin's performance readout** (`studio/components/StatsReadout.tsx`, top right, put over the game by `EditableGame`): frame time over
+  the last second (average and worst), the loop's own work in it, steps per frame, draw calls,
+  triangles, geometries and textures (`renderer.info`), pieces alive and the triangles they hold,
+  the laser's last cut, the rays of its costliest step since the last report, and model bytes
+  fetched. `GameEvents.onStats` reports it every `STATS.every` seconds (`lib/stats.ts`);
+  `GameView` passes on its `onStats`, which only `EditableGame` gives, and without it the loop measures nothing: the laser's
+  port is timed (`meterLaser`) only then. It goes through a
+  `createLatest` store (`src/lib/createLatest.ts`, read with `useSyncExternalStore`), not
+  `GameView`'s state, so the page, editor included, is not drawn again twice a second.

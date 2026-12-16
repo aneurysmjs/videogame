@@ -1,0 +1,179 @@
+# Models: the character's and the enemies'
+
+Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
+
+- **The character's model** (`engine/character.ts`, files in `assets/characters/`): the player
+  is drawn with `player/model.glb` when there is one (a rigged model, as Meshy.ai exports it),
+  and as the capsule while it loads, without one, or if it fails to load (reported in the
+  console).
+  - **A folder a character**: `<name>/model.glb` is the rigged mesh (with clips in it or
+    none), and `<name>/animations/<file>.glb` are its animations in files of their own, one
+    clip each. **The file's name says what its clip plays** (`CLIP_FILES`, `clipFileUse` in
+    `lib/character.ts`): a part (`idle`, `walk`, `run`, `back`, `jump`, `death`), or a part on
+    the ground with the weapon up (`aim-idle`, `aim-walk`, `aim-run`, `aim-back`). Any other
+    name is not played, and never fetched by the game: only the editor's preview loads it.
+  - **Found, not imported**: `infra/characterModels.ts` globs those two patterns and finds
+    each character by its folder (`findCharacterModel(files, 'player')` → a `CharacterModel`:
+    `url`, and `animations`, file name → url), so the game builds and runs with no model, and
+    anyone without the file plays as the capsule. Which folder is whose is each definition's
+    `model` (`characterModel(name)`, `enemyModelsOf(definitions)`). `createGame` takes
+    `playerModel` and `enemyModels` (defaults: those its `content` names), so a test page can
+    pass its own.
+  - **Loaded together** (`loadModel(model, { store })`): the model and the animation files the
+    game plays, at once; from an animation's file only the first clip is kept, called by the
+    file's name, and any mesh in it is thrown away. A file that fails to load, or has no
+    animation, is reported and done without: the model still shows.
+    `loadModel(model, { store, everything: true })` (the preview) loads every file, whatever
+    its name. The result's `release()` lets go of its files in the store.
+  - **One store for the page's files** (`infra/assetStore.ts`, `createAssetStore`): `GameView`
+    makes one and gives it to the game (`CreateGameParams.assets`) and the editor's previews,
+    so **each file is fetched once**, however many ask: opening a preview fetches nothing the
+    game has. Its bytes are kept while anyone holds them (`hold`, `release`); a fetch that ends
+    after `dispose()` is let go of at once; a failed one is tried again at the next ask. Each
+    user parses its own copy (the game closes the hands in its geometry, the preview keeps them
+    open). It says how far along it is (`progress`, against the manifest's sizes), which
+    `GameEvents.onLoading` takes to the `LoadingBar` (through a `createLatest` store, like the
+    HUD). The game is playable meanwhile: stand-ins are drawn until each model is in.
+  - **Only the models the roster needs are fetched**: the player's, and one for each type that
+    can spawn (`spawningTypes`: a share above 0), asked for at the start and on every
+    `setTuning` (`EnemyView.want`). Any other type's is fetched the first time one is drawn.
+  - **Shrunk without looking different** (`shrinkModel`, `infra/assetShrink.ts`, with
+    gltf-transform and sharp, dev dependencies): the data nothing uses dropped (Meshy's files
+    carry up to 1 MB of it), a mesh that never was welded, the mesh quantized (below),
+    textures WebP at 2K at most. Every clip stays (the preview plays them; the unplayed ones
+    cost a few kB). A file already done is given back as it is.
+  - **Quantized, then put back on load** (`lib/quantization.ts`, `engine/dequantize.ts`): the
+    mesh is stored in 16-bit integers (about 300 kB less a model). gltf-transform folds the way
+    back into the skin's inverse bind matrices, so it would still draw right, but its numbers
+    would no longer be metres, and the game works on them (the hands are closed in its
+    geometry, the pose is worked out on the CPU to be cut, the slicer cuts it). So shrinking
+    writes the way back in the mesh's extras (`Quantization`: offset and scale), and
+    `loadModel` puts the points and the bone inverses back as they were (`dequantize`):
+    everything after sees the file as it was, to 0.013 mm. `dequantize.test.ts` quantizes a
+    skinned box, loads it with three's GLTFLoader, and checks the points, the skeleton and the
+    pieces of a cut against the box never quantized. A model quantized by another tool has no
+    record, and `checkModel` stops it.
+  - **Meshy puts the whole character in every animation it downloads** (about 15 MB), so
+    `pnpm characters` (`scripts/pack-characters.mts`) rewrites each file in `animations/` down
+    to its clip (tens of kB) and shrinks each `model.glb` (above); a file already done is left
+    alone. `infra/characterModels.test.ts` reads the files on disk and fails on an animation
+    that still has a mesh or an image in it.
+  - **A new model is one command** (`pnpm asset:add <download.glb> --as <id> --kind <kind>`,
+    `scripts/add-asset.mts`, the kind `enemy`, `player`, `prop` or `weapon`; a prop: see
+    Props, a weapon: Weapons). It reads the download and says what is in it
+    (`inspectModel`), checks it (`checkModel`, `lib/assetChecks.ts`: an error stops, a warning
+    is printed, a note says what the game will do about it), works out which clip plays what
+    (`mapClips`; `--clip walk=Walking` overrides a guess), shrinks it, checks the result again
+    and the total against the budget, then writes: the download as it came to `assets-raw/<id>.glb`
+    (ignored by git), `assets/characters/<id>/model.glb`, its manifest entry (`--source`,
+    `--licence`), and the definition (`intakeDefinitions`, `infra/assetIntake.ts`): the player's
+    `model` and `clips`, every type of enemy using that model's `clips`, or a new type in
+    `content/enemies/<id>.json`, the first type's numbers to start from, to tune in the editor.
+    `--dry` does it all and writes nothing; a model already there is replaced only with
+    `--replace`. Done when it held: a Meshy download brought in as `brute` played in the game
+    after this one command, its fetch was the only one besides the player's, and opening its
+    preview fetched nothing.
+  - **The manifest** (`assets/manifest.json`, `infra/assetManifest.ts`): one entry a character,
+    prop or weapon file, its kind, bytes, triangles, texture side and clips (read from the file), and where it
+    came from (`source`, `licence`: kept when the file is read again). The loading bar counts
+    on its sizes. A model's entry also keeps its `inspection` (what `inspectModel` read: bones,
+    clips and how far they travel, open edges, textures…), so the checks (`checkModel`, pure)
+    run in the browser too: the workbench's Assets tab runs them with the definitions' clips as
+    they are now. `inspectModel` needs Node and the file; the manifest carries what it found. `pnpm characters` and `pnpm asset:add` write it (`refreshManifest`), never a
+    hand; `infra/assetManifest.test.ts` fails when it no longer says what the files are
+    (`manifestProblems`: its inspection included), when a shipped model fails `checkModel`, and when a definition names
+    a clip its model does not have (`clipProblems`). Every `licence` is `null` so far: fill
+    them in.
+  - **A clip from another export of the same character is fitted, never copied**
+    (`node scripts/take-animation.mts <from.glb> <animation> <character> <file>`; with only the
+    file, it lists its animations). Meshy rigs every export a little differently (the player's
+    two: joints 2 to 5 cm apart, bones up to 13° apart), and a clip carries its skeleton's bone
+    lengths: copied, it squeezes the body and turns hands and feet. The script writes
+    `<character>/animations/<file>.glb` as Meshy itself fits one motion to two skeletons: every
+    bone turns as much as it did from rest, the hips travel as far, and each foot (found by
+    name) is put back where it was, the leg bent to reach. `player/animations/death.glb` is the
+    earlier player model's `Dead`, made that way (that model is at
+    `07f95f2:src/modules/game/assets/characters/player.glb`).
+  - **Fitted on load** (`fitModel`): scaled to `CharacterTuning.height`, feet on the floor,
+    centred over the collider, whatever units it came in; materials made `transparent` at once
+    so fading never recompiles; skinned meshes never frustum-culled. The model only looks the
+    part: the collider is still `PLAYER_SIZE`.
+  - **Which clip plays what** (`lib/character.ts`, pure): the parts are walk, run, back (walk
+    backward), idle, jump and death. Every clip is put in a slot (`ClipSlots`: a part, with the
+    weapon down or up): the model's own clips by their names (`sortClips`: plainest name
+    first, so in a Meshy "All Added" file of Running, Walking, Groovy_Walk, Hip_Hop_Dance_3…
+    the walk is `Walking`; then looser ones), those in files of their own by the file's name
+    (`slotClips`). **A definition's `clips` say it outright** (`ClipMap`: slot → the model's
+    clip, `"walk": "Walking"`, `"aim-run": "Run_and_Shoot"`), written by `pnpm asset:add` from
+    the names (`mapClips`) and changed by hand where it guessed wrong: with them, the names are
+    not guessed at (`namedClips`), and a clip they leave out plays nothing. **A file wins over
+    the model's clip for the same slot**, and `castClips` then gives each part its clip. A missing one is covered: the walk plays a missing run, the
+    run a missing walk, and a missing back is the walk played backward (`reverseClip`).
+  - **Clips that loop stay on the spot** (`inPlace` in `fitModel`, `stayInPlace` in
+    `lib/character.ts`): the walk, run, walk backward and idle have whatever their hips travel
+    from the first key to the last taken out evenly (a copy: clips are shared), so each ends
+    where it began. Meshy's `Walk_Backward` walks a metre across the floor every loop, unlike its
+    `Walking` and `Running`: played as it comes, she slid behind where the game has her and
+    jumped back at each loop. The game moves a character, never a clip; the death clip is played
+    once and keeps its fall.
+  - **Walk, run, back up, stand or jump** is `gaitOf` (`lib/character.ts`, pure): on the ground
+    `moving` is `back` when moving away from `facing` (S), else `run` from `runFrom`, else
+    `walk`, each at `speed / its stride × its clip length` so the feet keep pace; stand while
+    still or down; in the air, `air` (0 leaving the ground, 0.5 at the top, 1 back down) read from the
+    vertical speed against `MOVEMENT.jumpSpeed`. The view eases the rate and blends the clips
+    (`easeToward`): one ground clip at a time (idle, walk, run, back), under the jump, under the
+    death. With no idle clip, standing is the walk held still; with no jump clip, the air holds
+    the stride.
+  - **Going down plays the death clip** once (`LoopOnce`, held at its end) until the respawn.
+    `CharacterView.hasDeath()` tells `createGame` not to squash and fade the body as it does
+    for a model without one (and the capsule).
+  - **The jump clip follows the physics, not its own clock**: `jumpPhases` finds its takeoff
+    and landing from the hips' height (after the crouch, back down to standing), `jumpTime`
+    holds it between them as far through as `air` says (its crouch before takeoff is never
+    shown: the physics jumps at once), then plays the landing; `jumpShows` keeps it up through
+    the landing standing still, and lets the walk take over at once landing on the move.
+    `fitModel` caps the clip's hips at standing height (a copy: clips are shared between
+    games), since the physics does the lifting; its crouches stay. Animation runs in the
+    render path on the frame time, so it stops while paused.
+  - **Lifted by her drones, she stands on them** (`liftedAir`, `GAIT.liftAir`;
+    `CharacterView.sync`'s `lifted`, true while any drone is `lifting`). A second jump finds
+    the clip half way through, legs tucked up, away from the drones meant to be pushing them.
+    So while they lift, the animator shows the jump near its start instead (from 0 as they
+    take her to `liftAir` as she stops rising: legs down, soles on them), and remembers how
+    far behind the real jump that is (`behind`). When they let go it catches up over `LET_GO`
+    (0.12 s), so she folds into the jump as they peel away and nothing snaps.
+  - `CharacterView.dispose()` releases the model, its textures and skeletons; a model that
+    finishes loading after the game was disposed is released at once.
+  - **Clips made with the weapon up play while it is** (`Casting.aimed`, `FittedModel.aimed`).
+    A file says so with `aim-` (`aim-run.glb`), a clip of the model in its name, as a word of
+    its own (shoot, shooting, aim, fire, gun, rifle: `Run_and_Shoot`). A part takes a plain
+    clip when there is one (`Running` is the run) and the weapon one otherwise (her only walk
+    backward is `Walk_Backward_While_Shooting_inplace`: it plays weapon up or not); where
+    there are both, the weapon one is that part's `aimed` clip, kept on the spot like the rest. The animator plays
+    it instead while `aiming` (`Animator.sync`): for the player while her weapon is up (firing,
+    and `WEAPON.aimHold` after), for an enemy in a fight (`enemyStance` is `aimed`). The arms
+    are still bent to the weapon after it: the clip gives the body its lean, not the muzzle
+    its place.
+  - **Playing the clips is `createAnimator(model, body)`**, apart from the view, so the enemies
+    play theirs the same way (below).
+- **The enemies' models** (`engine/enemies.ts`, `enemy-type-1/`, `enemy-type-2/`): one per
+  type, with the same rig, clip names and folder as the player's, each loaded once by
+  `createEnemyView` and fitted by `fitModel`; each enemy gets its type's `cloneBody` (its own
+  bones and materials, shared geometry and textures) and its own `createAnimator`. Robots
+  (built from primitives, in their definition's `standIn` colours) stand in while a type's model loads
+  and without one. An enemy that comes back as another type gets a new body (`EnemyMesh.type`),
+  while it is popping in, so the swap never shows. The body it had is let go of whole, its
+  skeletons included: each `cloneBody` skeleton is drawn from a bone texture of its own on the
+  GPU, and until phase 6 of the grenade launcher's spec it stayed there (three minutes of a
+  fight on the yard took the renderer's textures from 23 to 86; `enemies.test.ts` holds it).
+  - Their gait comes from how far they moved in the last step (`step`): walk on patrol and
+    strafing, run when chasing (from `EnemyTuning.runFrom`), the walk backward backing off.
+    Off its feet (`offItsFeet`: a blast threw it) it is drawn in the jump's pose as it slides,
+    not walking; a body a blast threw is drawn sliding between steps, as one up is.
+  - The mood shows in a small spinning light over the head (`MARKER`), which swells and goes
+    white on a wind-up like the robots' eye; it is hidden while down.
+  - Down, the death clip plays and the body fades out over the last `FADE_OUT` seconds before
+    the respawn (robots and a model without one squash and fade at once). Cut up, the body is
+    hidden and its pieces keep the model's textures (`wrecks`: opaque copies of its
+    materials, as the enemy's own fade and flash).
+  - What can be hit is still `ENEMY`'s box: `height` and `turn` only change the look.

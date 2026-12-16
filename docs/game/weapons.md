@@ -1,0 +1,198 @@
+# Weapons and the rocket launcher
+
+Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
+
+- **Weapons** (`lib/weapon.ts`, `lib/arm.ts`; `engine/weapon.ts`, `engine/hold.ts`): every
+  character holds one, and **every shot leaves its muzzle**. The rules and the drawing share one
+  definition of where that is, so a tracer starts at the weapon on screen.
+  - **A weapon is a definition of its own, and a character names the one it carries**
+    (`content/weapons/<id>.json`, `WeaponDefinition`): its `look` (`body`, `accent`,
+    `bulk`), its three `points` along it from the held end (`grip`, `support`, `muzzle`),
+    its `shot` (the look of what it fires), its `cutFace` (what a cut through it shows), its
+    `tuning` (`speed`, `damage`: what its shots do, the editor's Weapons section), and, if it
+    has them, its `magazine` (`rounds`, `reload`: her weapons only) and its `recoil` (`kick`,
+    `climb`, `view`, `settle`: only seen). A character's definition says
+    `"weapon": "rifle"`, so **changing a character's weapon is one line** (`weapons.test.ts`
+    shows it with the runner carrying the soldier's rifle). `carriedBy(character, weapons)` gives what
+    the rules and the views take: the weapon, its `Hold` and its `WeaponDesign`. Two
+    characters may carry one weapon: a change to it changes it for both.
+  - **A weapon is held at a place and turns about it**: the place is the character's (its
+    `hold`, a `HoldPlace`: its held end is `side` to the holder's right, `height` up and
+    `forward`), how far the muzzle is is the weapon's (`points.muzzle`); together they are a
+    `Hold` (`weaponHold`: the place, and `length`), and it points from there at the target,
+    `length` long. `aimWeapon` gives that pose and `muzzleOf` its far end: the origin of the
+    player's shots (`muzzleFor`, the laser's beam too) and of the enemies' bolts. The player's
+    comes round with her aim (`swings`: she turns to face a shot over a few frames, the
+    weapon is on it at once), an enemy's stays on its right as it faces. Her launcher has a
+    place of its own, on her shoulder (`launcherHold`; without one, her `hold`). Move a muzzle
+    by changing the character's `hold` or the weapon's `points`, nowhere else.
+    `contentProblems` checks that every hold is over a barricade (something "low enough to
+    shoot over" must be), an enemy's at its eye and within its shoulders, every character
+    carries a weapon there is, and every weapon's grip comes before its support, both short
+    of its muzzle.
+  - **What a weapon does and what its holder does stay apart**: how fast its shots fly and
+    what they take off the player are the weapon's (`Tuning.weapons`, `EnemyKind.weapon`);
+    how often its holder fires, winds up and waits its turn are the character's
+    (`fireInterval`, `windup`, `volleyGap`), and so is how far a bolt reaches
+    (`ENEMY.boltReach`, `SHOOTING.reach`: a slower weapon's shots live longer, not shorter).
+    The player's shots fly at her weapon's `speed`; they take one hit off an enemy, whatever
+    its `damage` says, which counts only in an enemy's hands. A magazine is the weapon's
+    behaviour too, kept apart from what it fires (`lib/magazine.ts`: the step asks it whether
+    the weapon may fire, makes the shot, rocket or grenade, then tells it a round left), and
+    so is its recoil (`lib/recoil.ts`), which no rule reads.
+  - **Carried, ready or aimed** (`Stance`, `holdWeapon`): lowered across the body with nothing
+    going on, up while firing. The player's stays on what it was last fired at for
+    `WEAPON.aimHold`. An enemy's goes by its mood (`enemyStance`: patrol lowered, search
+    ready, chase aimed, at the player while it winds up, else at where it last knew them),
+    and what is behind it (beyond `WEAPON.aimTurn`) is not aimed at through its own body. It
+    comes up in `WEAPON.raise` and down in `WEAPON.lower`: this easing is drawing only, the
+    rules never wait for it.
+  - **Kicked and reloaded, drawn only** (`createArmament`'s `fire(recoil)` and `reloading`).
+    A shot of a weapon with a `recoil` draws it pushed back along its barrel by `kick` and
+    its muzzle tipped up by `climb`, easing back over `settle` of game time (`kickedPose` over
+    the pose, never kept in it: settled, the weapon is where the rules have it, to the
+    millimetre, `hold.test.ts`). A reload draws it let down and turned across her body
+    (`WEAPON.reloading`, `reloadPose`), her left hand going back from the handguard to the
+    breech and pushing twice; never while it is aimed (the laser's aim wins), and a reload
+    drops the aim held after a shot, so it shows. Nothing moves where a shot leaves from:
+    nothing fires while a magazine reloads.
+  - **Drawn from primitives** (`createWeapon`, from a `WeaponDesign`: the weapon's look and
+    its grip and support, `designOf`; `createArmament({ root, hold, design, … })` takes both
+    as values): a stock, receiver, grip,
+    magazine, handguard and barrel, each a closed mesh (so the laser cuts it with its holder:
+    it is among the enemy's `Sliceable` parts), and a sight strip in the colour of its shots
+    (unlit, so it reads as glowing). Its barrel runs along +z from the held end, `Hold.length`
+    long. A look with `"form": "tube"` (`WEAPON_FORMS`; a rifle without one) is drawn as a
+    launcher instead (`tubeWeapon`): a low-poly tube from behind the shoulder to the muzzle,
+    flared behind, a grip under it, a sight on its left side with a glowing lens, the left hand
+    under the tube. **It is drawn as one mesh** (`WeaponView.drawn`, `Armament.drawn`): its
+    body's parts in one slot, its glow's in another, two draw calls where a mesh a part was
+    eight. The laser still cuts the parts one at a time, hidden (`WeaponView.meshes`): merged,
+    they overlap (the barrel inside the handguard), and the slicer cannot close a cut through
+    shells that overlap (59 open pieces in 602 cuts of a box inside a box). An enemy's shadow
+    follows `drawn`. `createMuzzleFlash` is a flash at the muzzle for `WEAPON.flash` seconds on
+    each shot
+    (`CharacterView.fire()`, `EnemyView.fire(id)` from the step): unlit and additive, never a
+    light, which would recompile every material.
+  - **Or from its model** (`assets/weapons/<model>.glb`, the definition's `model`; how to bring
+    one in: `assets/weapons/README.md`). **A model is a look, as a prop is**: the muzzle, the
+    hands' points and every rule stay the definition's. `pnpm asset:add --kind weapon` lays
+    the file in the weapon's frame before it ships (`layWeapon`, `infra/weaponModel.ts`;
+    `weaponFrame`, `lib/weaponModel.ts`: its longer flat side the barrel's line, its end of
+    smaller cross-section the muzzle, the middle of that end on the axis, its butt at 0), and
+    the game scales it for its far end to be at `points.muzzle`
+    (`createWeapon(design, length, shape)`). The hands go where the model is at `grip` and
+    `support` (`handPlaces`: a slice of it at each; shortcut: a magazine or a scope in a slice
+    pulls a hand toward it). Each view loads the models its holders carry once (`createWeaponShapes`, from the page's
+    store: `CreateGameParams.weaponModels`, `weaponModelsOf`) and arms them again when one is
+    in; until then, without one and when it fails to load, the drawn weapon stands in. Its
+    meshes share the shape's geometry with their own copies of its materials (to fade and
+    flash); a cut piece keeps the shape's own, opaque (`Armament.surfaces`). The look's `bulk`
+    then only sizes the flash. Done when it held: Meshy's Iron reaper, an 11 MB GLB, came in as
+    `iron-reaper` with one command (0.35 MB, laid the right way round), was picked in the Fit
+    tab's Carries and fitted by its points, drawn in the player's and the runners' hands in a
+    game, its muzzle where the rules fire from (`hold.test.ts`, to the millimetre), and cut
+    with a runner by the laser, its pieces textured (`enemies.test.ts`, and in a browser).
+  - **The models hold it with their arms bent to it** (`createArmament`). The clips know
+    nothing of a weapon, so each frame, after the animator, the three bones of each arm are
+    turned again (`findArms` finds them by name at load: `…RightArm`, `…RightForeArm`,
+    `…RightHand`, as Mixamo and Meshy.ai name them): `bendArm` (pure) says where the elbow
+    goes for the wrist to be where the grip is, the right hand on the grip and the left under
+    the handguard. **The weapon is then placed from the right hand**, wherever it got to, so
+    it is in the hand even out of reach, and stays in it when the arms are let go: going down
+    releases them to the death clip (`alive: false`, over `WEAPON.release`).
+  - **The fingers are closed in the mesh, at load** (`closeHands`). The
+    models have a hand bone and no finger bones, and their hands are modelled open: nothing
+    could curl them while the game runs. So the vertices that go with a hand bone, past the
+    knuckles, are turned joint by joint toward the palm (`FINGERS`), into a hook that goes
+    round a grip. Once per loaded model (copies share the geometry); the editor's preview
+    loads its own and keeps the open hands.
+  - **Every model holds a drawn weapon in two hands**: there is no case for a model whose arm
+    is its weapon. `enemy-type-2/model.glb` as it is now has a cannon for a right forearm and holds
+    its weapon with it, until it is replaced by a model with two hands; its `hold` is
+    type 1's until then.
+  - **Stand-ins carry one too**: the capsule, the robots and a model with no arm bones have
+    the weapon drawn where it is held, with no hands on it.
+  - **Tests**: `hold.test.ts` builds a small rigged model in a T and checks that the muzzle
+    drawn is the one the rules give, to the millimetre, whatever is aimed at; the views'
+    tests check the same through `CharacterView.muzzle()` and `EnemyView.muzzle(id)`. Keep
+    that true: a weapon that looks right and shoots from somewhere else is the bug this
+    design is there to prevent.
+  - **Fitted in the workbench, tuned in the editor**: holds, looks and points are content,
+    `WEAPON` a constant. They are fitted in the workbench's Fit tab, with sliders from
+    `HOLD_FIELDS` and `WEAPON_FIELDS` (`lib/weapon.ts`): the definitions' schemas
+    (`holdSchema`, `weaponLookSchema`, `weaponPointsSchema`) are built from the same rows, so
+    a slider and a file cannot disagree. What its shots do (`speed`, `damage`) is the
+    editor's Weapons section (`TUNING_FIELDS.weapons`).
+  - **Done when it held**: the runner's `"weapon": "light-rifle"` changed to `"rifle"` in
+    its file, and nothing else, gave it the soldier's rifle in its hands, its points and muzzle,
+    and its fat red bolts at the rifle's speed and damage (a test, and a page in a browser).
+    Moving the weapons out of the characters' files changed no fight: `weapons.test.ts` holds
+    every character's weapon to what its definition had (`AS_THEY_WERE`), and replays a fight
+    on the yard with the arms as they were and as they are, step for step.
+- **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
+  `content/weapons/rocket-launcher.json`): a weapon with a `launcher` (a `LauncherTuning`) fires
+  rockets, not shots.
+  - **Who carries one**: the player, on key 2 (`PlayerDefinition.launcher`; 1 is her gun,
+    `weapon`), and the rocketeer (`content/enemies/rocketeer.json`: the soldier's model, `share`
+    1 like the others, so about a third of the yard's enemies). The left button fires the weapon
+    in her hand (`inHand`); a pick changes it while she is up and has one on that key (the
+    `armed` event: her view takes it up, `CharacterView.wield`). Her gun's shots in flight fly
+    on, and her launcher reloads whichever she holds.
+  - **She holds it on her right shoulder**, not in front of her chest as her gun
+    (`PlayerDefinition.launcherHold`, `carriedLauncher`: 0.2 m to her right, 1.52 m up, the
+    tube over the shoulder beside her head, its flare behind it). Her arms are short: the
+    grip, 0.3 m along, is what her right hand reaches from there, so the tube is drawn where
+    the rules have it (measured in a browser: its held end within a millimetre of the hold,
+    lowered and aimed). `contentProblems` holds it over a barricade, as her gun's.
+  - **A rocket** flies straight at its weapon's `speed`, its nose swept (`stepRockets`: it
+    never goes half its length into a wall), never hitting who fired it, and bursts at the first
+    block, floor or body it meets (put back `ROCKET.standOff`), or at its `range`. The weapon's
+    `shot` is its look: `width` and `length` its size, `color` its flame, `impactColor` its
+    blast. It is 20 cm by 1 m so that a cut anywhere along its body leaves two pieces over
+    `FRAGMENTS.minVolume`: thinner, a cut off its middle was a graze and it flew on.
+  - **Its blast is an explosion** (see Explosions): it hurts everyone in its radius, whoever
+    fired it and their side included, as much as it sees of them, and pushes the pieces. A
+    square hit adds the weapon's `damage` (one hit more to an enemy). Untouchable, she takes
+    none of it.
+  - **It throws her too** (`Wound.knock`, `knock` in `lib/physics.ts`): away from it over the
+    floor at the launcher's `knockback` (9 m/s) times the same share as its damage, and off her
+    feet, so her feet do not brake the throw at once. The lift is `MOVEMENT.knockLift` (2 m/s)
+    at most, and never added to a jump: even at the top of both jumps a blast does not put her
+    on a wall (a test holds it). The step adds it to her velocity after the blasts, and the next
+    step moves her: at the centre, about a metre and a half. As much as a block shields her
+    from the damage, it shields her from this. Untouchable, she is not thrown; the spawn shield (2 s after a
+    start or a respawn) spares her health, not the throw.
+  - **It throws the enemies too** (`throwEnemies`, `Enemy.thrown`, `slide` in
+    `lib/enemies.ts`): the same push, over the floor only (they never leave it), added to how
+    each was thrown after the blasts; from the next step on it slides that way, slowing at
+    `ENEMY.throwBrake` (25 m/s²: from the centre about 1.6 m, in a third of a second). A
+    block, the map's edge, the player and the others up stop it on that axis, as they stop it
+    walking (`moveBody`), and it slides on along them. Till it stops it is off its feet
+    (`offItsFeet`): it neither walks nor turns, a wind-up is lost and none is started; it still
+    notices and makes up its mind. One the blast fells is thrown with the rest: its body
+    slides, through anyone, as it falls. Frozen (the workbench's arena), it is thrown all the
+    same.
+  - **Enemies with one** wait its `cooldown` at least between rockets (`fireIntervalOf`), wind
+    up only within its `range`, and never where the blast would take in themselves or an ally
+    (`clearOfBlast`, at the wind-up and again as it fires).
+  - **The laser cuts a rocket in flight** (`ROCKET_CUTTABLE`): its pieces are duds, so nothing
+    bursts; the motor's half (the hindmost) burns on for `ROCKET.burn`, pushing at
+    `ROCKET.thrust` (`motorBurns`, `Thrust`), and no piece hurts anyone.
+  - **Seen and heard**: the launcher is drawn as a tube (its look's `form`, see Weapons).
+    `createRocketView` draws a rocket as closed solids (body, nose, nozzle,
+    fins) in its launcher's look, with an unlit flame; its blast is drawn by the explosions'
+    view. `rocketLaunch` and `explosion` are recordings the owner gave
+    (`rocket-launcher.mp3`, `rocket-launcher-explosion.mp3`), used as they came: see the sounds'
+    README. The HUD's `WeaponBar` shows her weapons on their keys, the one in her hand, the
+    reload and her magazines (`weaponHud`, `weaponSlots`), and `ControlsHint` says what 1, 2, 3
+    and R do.
+  - **Tuned in the editor** (Weapons, the launcher, Rockets: `Tuning.launchers`), its defaults
+    in its weapon's file.
+  - **Done when it held**, in a browser: 2 put the launcher in her hands, a click sent a rocket
+    off with its flame and it burst in a fireball, both sounds played; the HUD's reload went
+    from empty to ready in twentieths over the 3 s cooldown, and 1 put her gun back. Three
+    rocketeers fought her in the arena (10 rockets, 10 blasts in 20 s). In slow motion the
+    laser cut a rocket and its halves flew on as duds (the cut's sound, no blast); scripted
+    sweeps in real time kept meeting the floor or the barricade first, so cutting one by hand
+    at full speed is not checked.
