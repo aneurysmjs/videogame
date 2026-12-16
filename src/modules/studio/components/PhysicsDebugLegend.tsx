@@ -1,11 +1,13 @@
 import type { FC } from 'react';
-import { useTranslation } from 'react-i18next';
-import type { MessageKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import {
+  type StudioMessageKey,
+  useStudioTranslation,
+} from '@/modules/studio/hooks/useStudioTranslation';
 import { COLLIDER_INKS, DEBUG_INKS } from '@/modules/studio/lib/physicsDebug';
 
 /** Each row of the legend: its colours, and what they show. */
-const ROWS: readonly (readonly [readonly string[], MessageKey])[] = [
+const ROWS: readonly (readonly [readonly string[], StudioMessageKey])[] = [
   [
     [COLLIDER_INKS.level, COLLIDER_INKS.body, COLLIDER_INKS.mover],
     'editor.physics_debug.colliders',
@@ -25,7 +27,7 @@ interface PhysicsDebugLegendProps {
 
 /** What the physics debug view's colours are, beside the game while it is drawn. */
 export const PhysicsDebugLegend: FC<PhysicsDebugLegendProps> = ({ className }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
 
   return (
     <section

@@ -1,12 +1,13 @@
 import i18next from 'i18next';
 import { describe, expect, it } from 'vitest';
-import { getI18n, RESOURCES } from '@/lib/i18n';
-import { SUPPORTED_LOCALES } from '@/lib/locale';
+import { addMessages, getI18n, type Messages, RESOURCES } from '@/lib/i18n';
+import { type Locale, SUPPORTED_LOCALES } from '@/lib/locale';
+import { STUDIO_MESSAGES, STUDIO_NAMESPACE } from '@/modules/studio/hooks/useStudioTranslation';
 
 const PLURAL = /_(zero|one|two|few|many|other)$/;
 
 /** A file's keys, plural forms gathered under their key: `enemies_one` and `enemies_other` → `enemies`. */
-function messagesOf(file: Record<string, string>): Map<string, string[]> {
+function messagesOf(file: Readonly<Record<string, string>>): Map<string, string[]> {
   const messages = new Map<string, string[]>();
 
   for (const key of Object.keys(file)) {
@@ -22,11 +23,39 @@ function variablesOf(text: string): string[] {
   return [...text.matchAll(/\{\{\s*(\w+)[^}]*\}\}/g)].map((match) => match[1]).sort();
 }
 
-const files = SUPPORTED_LOCALES.map((locale) => ({
-  locale,
-  file: RESOURCES[locale].translation as Record<string, string>,
-}));
-const english = messagesOf(RESOURCES.en.translation);
+/** A set of locale files: the shared ones every page loads, or a chunk's own. */
+interface LocaleSet {
+  folder: string;
+  messages: Messages;
+}
+
+const SHARED: Messages = {
+  en: RESOURCES.en.translation,
+  es: RESOURCES.es.translation,
+  ru: RESOURCES.ru.translation,
+};
+
+const SETS: readonly LocaleSet[] = [
+  { folder: 'src/locales', messages: SHARED },
+  { folder: 'src/modules/studio/locales', messages: STUDIO_MESSAGES },
+];
+
+/** One locale file, with the English of its set. */
+interface LocaleFile {
+  name: string;
+  locale: Locale;
+  file: Readonly<Record<string, string>>;
+  englishText: Readonly<Record<string, string>>;
+}
+
+const files: LocaleFile[] = SETS.flatMap(({ folder, messages }) =>
+  SUPPORTED_LOCALES.map((locale) => ({
+    name: `${folder}/${locale}.json`,
+    locale,
+    file: messages[locale],
+    englishText: messages.en,
+  })),
+);
 
 describe('getI18n', () => {
   it('gives each language an instance of its own, ready, never the global one', () => {
@@ -47,7 +76,48 @@ describe('getI18n', () => {
   });
 });
 
-describe.each(files)('src/locales/$locale.json', ({ locale, file }) => {
+describe('addMessages', () => {
+  it("adds a namespace to every language's instance already made", () => {
+    const instances = SUPPORTED_LOCALES.map((locale) => getI18n(locale));
+    addMessages('later', {
+      en: { hello: 'Hello' },
+      es: { hello: 'Hola' },
+      ru: { hello: 'Привет' },
+    });
+
+    for (const instance of instances) {
+      expect(instance.getResource('es', 'later', 'hello')).toBe('Hola');
+      expect(instance.getFixedT(instance.language, 'later' as never)('hello' as never)).toBe(
+        { en: 'Hello', es: 'Hola', ru: 'Привет' }[instance.language as Locale],
+      );
+    }
+  });
+
+  it("speaks the studio's own text in each language, made before it was added or after", () => {
+    // English's instance is made as `@/lib/i18n` loads, before the studio adds its text; the
+    // others the first time they are asked for, after.
+    for (const locale of SUPPORTED_LOCALES) {
+      expect(getI18n(locale).t('editor.physics_debug.label', { ns: STUDIO_NAMESPACE })).toBe(
+        STUDIO_MESSAGES[locale]['editor.physics_debug.label'],
+      );
+    }
+  });
+
+  it("leaves the files' own export as it was", () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      expect(Object.keys(RESOURCES[locale])).toEqual(['translation']);
+    }
+  });
+
+  it("keeps the studio's own text out of the files every page loads", () => {
+    const shared = new Set(Object.keys(SHARED.en));
+
+    expect(Object.keys(STUDIO_MESSAGES.en).filter((key) => shared.has(key))).toEqual([]);
+  });
+});
+
+describe.each(files)('$name', ({ locale, file, englishText }) => {
+  const english = messagesOf(englishText);
   const messages = messagesOf(file);
 
   it('has every message English has, and no other', () => {
@@ -69,7 +139,6 @@ describe.each(files)('src/locales/$locale.json', ({ locale, file }) => {
   });
 
   it('fills in the same names as English', () => {
-    const englishText: Record<string, string> = RESOURCES.en.translation;
     // A counted message's forms are held to English's `_other`, which always says `{{count}}`.
     const wrong = [...messages]
       .flatMap(([base, keys]) => {
