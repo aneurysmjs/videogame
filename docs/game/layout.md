@@ -169,10 +169,28 @@ src/modules/game/
                 #   roomCodes.ts (freshRoomCode, isServerCharacter), versions.ts (the rules and
                 #   content hashes a hello carries: rulesFiles, rulesHash, contentHash,
                 #   isServerEntry), interpolation.ts (the site's alone: CLIENT_ONLY)
+    onlineClient/ # the site's side of a match, outside online/ so the rules hash never covers
+                #   it: inputs.ts (inputFor: the keys and angles a step sends, each angle
+                #   wrapped to within a turn, sentAngle; NOTHING_PRESSED), session.ts (the
+                #   connection's rules: afterClose, from a close and what came before it to a
+                #   retry or an Ending; RECONNECT, retryDelay, ticketEnding, offersOf),
+                #   roster.ts (rosterNews: who joined, dropped, came back or left; seatLabels),
+                #   roomLink.ts (typedRoomCode, roomLink), meter.ts (metered, rateAt: a
+                #   second's count and bytes, for the readout)
   engine/       # three.js + DOM, no React
-    createGame.ts  # renderer (no shadows on a low tier), scene, the loop (input → stepGame →
-                   #   events played → views synced), the laser's port over the views, follow
-                   #   camera; the Game handle
+    createGame.ts  # single-player: the loop (input → stepGame → events played → views
+                   #   synced), the laser's port over the views, the shake and the kick of the
+                   #   view; the Game handle
+    createOnlineGame.ts # a match online: no rules of its own, every seat drawn from the
+                   #   server's states through the interpolation buffer; the keys and angles
+                   #   sent 60 times a second; name tags over the others' heads; the OnlineGame
+                   #   handle (welcome, state, setLabels, setActive, play, bufferDepth, dispose)
+    stage.ts       # createStage: the renderer (no shadows on a low tier) and its canvas, the
+                   #   scene with its sky, fog and the level (createWorld); fit (the canvas and a
+                   #   camera's aspect to the container, as it resizes); dispose
+    followCamera.ts # createFollowCamera: the camera behind a character, over her shoulder and
+                   #   in front of blocks, turned by the mouse (place, aimRay, distance, lens,
+                   #   setLens); what both engines look through
     frame.ts       # GameFrame (what a frame draws from) and FrameView (sync, dispose);
                    #   MakeOverlay and OverlayParams: what a game lends something drawn over it
                    #   from outside (the studio's physics debug view, Game.setOverlay)
@@ -283,7 +301,12 @@ src/modules/game/
     play.generated.ts # the API's play module's types (pnpm api:types; never edited); play.api.ts
                    #   (its client), play.types.ts (PlayTicket)
     playTickets.ts # requestPlayTicket: a ticket to join a room by its code or make one on a
-                   #   level, and the game server to take it to (nothing calls it yet)
+                   #   level, and the game server to take it to
+    playConnection.ts # createPlayConnection: a match's socket, from the ticket to its end: hello,
+                   #   pings, every close code's rule (session.ts), reconnecting, leave on
+                   #   pagehide; NetStats for the readout. Its browser parts (the socket, the
+                   #   ticket, the clock, the page) come in as PlayConnectionDeps
+    playVersions.ts # PLAY_VERSIONS: the rules and content hashes Vite writes into the bundle
     assetFacts.ts  # readAssetFacts: what each file in assets/ costs, read from disk (Node only:
                    #   the budgets' test and `pnpm assets`, never the bundle); inspectModel (what
                    #   is in a .glb, for the checks); the manifest (refreshManifest,
@@ -303,7 +326,8 @@ src/modules/game/
                 #   weapons, the reload), Crosshair, MouseHint and ControlsHint are HUD;
                 #   GameToolbar is the menu's button (after any tools); PauseMenu is the menu over
                 #   a paused game; LoadingBar shows the models coming; LeaderboardPage is
-                #   /leaderboard
+                #   /leaderboard; online (see docs/online-matches.md): OnlinePage is /play,
+                #   Lobby makes or joins a room, OnlineMatch runs one (OnlineMenu, NetReadout)
 
 src/modules/studio/             # the admin's tools, never in a player's page (see "The studio")
   lib/          # pure: contentDiff.ts (tunedContent: the definitions with the editor's tuning in

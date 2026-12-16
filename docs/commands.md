@@ -13,7 +13,8 @@ Node first (below).
 - `pnpm dev` — start the dev server on port 3000
 - `pnpm dev:local` — the same, calling a videogame API run on this machine: Vite's mode
   `local-api`, whose committed `.env.local-api` sets `VITE_API_URL=http://localhost:4001` (see
-  "The videogame API")
+  "The videogame API"). With the game server beside it, `/play` plays online: README.md's
+  "Playing online on this machine"
 - `pnpm build` — production build into `dist/client` (a **client** pass, a **server** pass used only
   at build time, then a prerender of the SPA shell; config/CSS issues often surface only in the
   server pass), then `scripts/check-build.mts`, which fails the build if the dev server's

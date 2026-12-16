@@ -31,7 +31,8 @@ socket to that server and sends the ticket in its `hello`.
   zod go into the one file, which runs with no `node_modules`. It writes the `rules` and
   `content` hashes in as `__PLAY_VERSIONS__`, worked out by `config/vite/playVersions.ts`, which
   loads `versions.ts` and the content with Vite's `runnerImport` and the alias: no config loader
-  of Vite 8 resolves `@/` in a config's own imports.
+  of Vite 8 resolves `@/` in a config's own imports. The site's `vite.config.mts` writes the same
+  two into its bundle, from the same function (see [online-matches.md](online-matches.md)).
 - **Its settings**, from the environment (blank is unset; `readConfig` names every problem and
   never shows the secret): `PLAY_TICKET_SECRET` (the API's, 32 bytes at least),
   `PLAY_SERVER_ID` (the id the API's `PLAY_SERVER_ID` names), `PLAY_SERVER_CHARACTER` (the
@@ -50,9 +51,10 @@ socket to that server and sends the ticket in its `hello`.
   real sockets on a port the system picks: `server.test.ts` plays every rule end to end (seats,
   resume, every close code, the limits, a room whose step throws, stopping), and
   `bundle.test.ts` builds both bundles into a temp folder and runs them as `node` would.
-- **Locally**: the API with `PLAY_URL=ws://localhost:4002/play` and the same secret and id,
-  `server/.env` from `server/.env.example`, `pnpm server:build`, `pnpm server:start`, and
-  `pnpm server:client` to try it alone.
+- **Locally**: [README.md](../README.md)'s "Playing online on this machine": the API with
+  `PLAY_URL=ws://localhost:4002/play` and the same secret and id, `server/.env` from
+  `server/.env.example`, `pnpm server:build`, `pnpm server:start` and `pnpm dev:local`.
+  `pnpm server:client` tries the server alone, with no API and no browser.
 - **Its container** is `server/Dockerfile` (`node:26-slim` and the one file) and
   `server/compose.yml`: 128 MB with no swap, Node's heap 64 MB, port 4002 on loopback, nginx in
   front. Deploying it is the plan's Phase 5.
