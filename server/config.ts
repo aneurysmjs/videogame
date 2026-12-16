@@ -25,9 +25,11 @@ export const DEFAULT_PORT = 4002;
 
 /**
  * The most rooms at once unless `PLAY_MAX_ROOMS` says otherwise: half the ceiling the load test
- * measured in a container the droplet's size (the multiplayer plan's decision 13).
+ * measured in a container the droplet's size (the multiplayer plan's decision 13). That was 150
+ * rooms of two, on arm64, in December 2026: filled fast, the server took 150 and held them with
+ * its ticks on time, and memory, not the core, stopped it there. Measure again before raising it.
  */
-export const ROOM_LIMIT = 20;
+export const ROOM_LIMIT = 75;
 
 /** A server's id, as the API takes it: 1 to 32 lowercase letters, digits and dashes. */
 const SERVER_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
