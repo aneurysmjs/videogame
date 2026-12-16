@@ -106,17 +106,20 @@ async function start({
 
 interface OpenParams {
   address?: string;
+  /** The header the address goes in: `X-Real-IP` unless given. */
+  addressHeader?: string;
   origin?: string;
 }
 
 /** A client of `server`, open, from its own address unless given one. */
 async function open(
   server: Started,
-  { address, origin }: OpenParams = {},
+  { address, addressHeader, origin }: OpenParams = {},
 ): Promise<ScriptedClient> {
   const client = connect({
     url: server.url,
     address: address ?? `198.51.100.${clients.length + 1}`,
+    addressHeader,
     origin,
   });
   clients.push(client);
@@ -627,6 +630,25 @@ describe('the limits', () => {
 
     await expect(open(server, { address: '203.0.113.7' })).rejects.toThrow('refused: 429');
     await expect(open(server, { address: '203.0.113.8' })).resolves.toBeTruthy();
+  });
+
+  it('counts an address by the header CLIENT_IP_HEADER names, and by no other', async () => {
+    // The load test through nginx: nginx writes X-Real-IP itself, so the server is told to read a
+    // header nginx passes on as it is, which each pair of the clients fills with its own address.
+    const server = await start({ config: { clientIpHeader: 'x-load-address' } });
+    for (let at = 0; at < 4; at++) {
+      await open(server, { address: '203.0.113.7', addressHeader: 'X-Load-Address' });
+    }
+
+    await expect(
+      open(server, { address: '203.0.113.7', addressHeader: 'X-Load-Address' }),
+    ).rejects.toThrow('refused: 429');
+    await expect(
+      open(server, { address: '203.0.113.8', addressHeader: 'X-Load-Address' }),
+    ).resolves.toBeTruthy();
+    // X-Real-IP is not the header it reads now: a fifth socket naming another address in it comes
+    // from the socket's own (127.0.0.1), of which there are none yet.
+    await expect(open(server, { address: '203.0.113.7' })).resolves.toBeTruthy();
   });
 
   it('past the joins one address may make in a minute, a hello is flooding', async () => {
