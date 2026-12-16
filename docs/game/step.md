@@ -41,9 +41,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     view (`AimRay`), all read once per step before it.
   - **Its order is fixed** (its doc comment lists the eleven parts): controls, the weapon picked
     first, the weapon put away no longer reloading; enemies, hearing the last step's noises;
-    the player; her weapon, launcher or grenade launcher, as its magazine allows (every weapon's
-    cooldown runs first, in her hand or not; it reloads, then fires, then spends the round; a
-    launcher with a salvo charges and sends it here, a grenade a step at most); the drones; hits; the rockets, then the grenades (the physics engine's
+    the player; her weapon, launcher or grenade launcher, as its lifecycle allows (see Weapons:
+    time passes for every one of hers first, in her hand or not, its reload too; the one in her
+    hand fires if it may, a round spent, then a reload begins; a launcher with a salvo charges
+    and sends it here, a grenade a step at most); the drones; hits; the rockets, then the grenades (the physics engine's
     world, stepped once, there), and every burst an explosion; the pieces; the laser, a cut a step at most;
     bolts, health and respawn; the enemies' own sounds. **Tests pin it by its
     effects** (`game.test.ts`): enemies see her where the step found her (they move first), a

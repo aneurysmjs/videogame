@@ -46,7 +46,8 @@ src/modules/game/
     game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
                 #   { state, events, cameraYaw }; GameState (the whole game as plain data),
                 #   GameSetup (what it is played on), GameInput, GameEvent; ENEMY_CUTTABLE,
-                #   ROCKET_CUTTABLE; inHand (the weapon on the key she picked)
+                #   ROCKET_CUTTABLE; inHand (the weapon on the key she picked), equip (taking
+                #   up the weapon on a key: Arms, her weapon put away)
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state; a jump, and one more in
                 #   the air (risingOnAirJump); knock (a blast throws her)
     controls.ts # intent + camera + pointer → camera yaw, heading (to the pointer) and MoveInput
@@ -65,16 +66,19 @@ src/modules/game/
     ray.ts      # ray vs box (slab test) and clear lines of sight, shared by camera collision,
                 #   shooting, enemies and drones
     shooting.ts # aim, projectiles in flight (stepFlight, launch, sweepProjectile) and her gun
-                #   firing (stepShooting: its record in, its record out)
+                #   firing (stepShooting: told whether it may, it fires or keeps the click)
     fire.ts     # how a weapon fires (FireTuning: mode, rate in shots a minute): FIRE_MODES
                 #   (single, automatic, charge), readTrigger (the trigger as a mode reads it),
                 #   intervalOf (the seconds a rate leaves between two shots), fireSettingsOf
     magazine.ts # a weapon's magazine, the weapon's behaviour apart from what it fires
-                #   (MagazineTuning, Magazine): magazineOf, canFire, handleMagazine (a round
-                #   spent, a reload begun, a dry click), loadMagazine
+                #   (MagazineTuning, Magazine): magazineOf (as tuned now), loadMagazine (a
+                #   reload going on), reloadShare
     weaponState.ts # her weapons as they are now, a record each by id (WeaponState: cooldown,
-                #   pending, magazine; GameState.weapons): coolDown (every cooldown, once a
-                #   step, by countDown), changeWeapon, putAway, callOffReloads, refill
+                #   pending, magazine; GameState.weapons; setWeapon), and their lifecycle
+                #   (WeaponPhase, read off a record and a WeaponContext by weaponPhase):
+                #   update (every cooldown by countDown, every reload under way), loaded,
+                #   outOfRounds, canFire / fire, canReload / reload, unequip, unequipAll (she
+                #   went down), refill (she came back); equip is game.ts's
     rockets.ts  # a launcher's rockets (LauncherTuning): fireRocket, stepRockets (nose first,
                 #   bursting where they hit or at their range), motorBurns (a cut rocket's
                 #   halves: duds, the motor's burning on a moment)

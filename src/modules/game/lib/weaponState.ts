@@ -1,26 +1,41 @@
-import type { Magazine } from '@/modules/game/lib/magazine';
+import {
+  loadMagazine,
+  type Magazine,
+  magazineOf,
+  type MagazineTuning,
+  type MagazineTunings,
+} from '@/modules/game/lib/magazine';
 
 /**
  * Her weapons as they are now, a record each (phase 2 of the owner's weapon spec, its "weapon
- * runtime state"), as plain data and pure functions. What a weapon is (its configuration: its
- * definition with the tuning over it, `TunedWeapon`) is the same for whoever holds it, and nothing
- * in a game changes it; what one weapon has been through is its own record here, by its id, and
- * only the step changes it, by returning a new one.
+ * runtime state"), and the lifecycle each goes through (phase 3), as plain data and pure
+ * functions. What a weapon is (its configuration: its definition with the tuning over it,
+ * `TunedWeapon`) is the same for whoever holds it, and nothing in a game changes it; what one
+ * weapon has been through is its own record here, by its id, and only the step changes it, by
+ * returning a new one.
  *
  * Time is the step's: a record counts seconds down a step at a time, and holds no clock. A weapon
  * with no record has never fired: ready, its magazine full (`READY_WEAPONS`). Which of them is in
  * her hand is the game's (`GameState.armed`), not a weapon's. An enemy's weapon has none: its
  * holder keeps when it fires (`Enemy.cooldown`), and it never reloads.
+ *
+ * **The lifecycle** (`WeaponPhase`) is read off a record, never kept beside it, so the two cannot
+ * disagree. Its operations each take a record and what it is read with (`WeaponContext`) and give
+ * the record after: `update` (time passes), `canFire` / `fire`, `canReload` / `reload`, and
+ * `unequip` (`equip` is the game's, `lib/game.ts`: which key is in her hand is). A transition its
+ * phase does not allow gives back the very record it was given. What a shot is, and when the
+ * trigger asks for one, is each weapon's own (`stepShooting`, `fireRocket`, `launchGrenade`,
+ * `stepSalvo`): they ask the lifecycle whether the weapon may fire, and tell it when it did.
  */
 
 /** One of her weapons as it is now. */
 export interface WeaponState {
   /**
    * Seconds until it may fire again: after each shot, rocket or grenade, the seconds its fire rate
-   * leaves between two (`intervalOf`). Counted down whether it is in her hand or not (`coolDown`).
+   * leaves between two (`intervalOf`). Counted down whether it is in her hand or not (`update`).
    */
   cooldown: number;
-  /** A press that came while it cooled down, fired once it is ready: her gun's (`stepShooting`). */
+  /** A press that came while it could not fire, fired once it can: her gun's (`stepShooting`). */
   pending: boolean;
   /**
    * Its magazine as it is now (`lib/magazine.ts`): `null` while it is full, however many rounds it
@@ -43,16 +58,174 @@ export function weaponStateOf(weapons: WeaponStates, id: string): WeaponState {
   return weapons[id] ?? READY_WEAPON;
 }
 
-/** What changes of a weapon's record: the rest stays as it was. */
-export type WeaponChange = Partial<WeaponState>;
+/**
+ * `weapons` with weapon `id`'s record now `weapon`: the very same `weapons` when that is the
+ * record it has (a transition refused, or nothing to change), so nothing is made for nothing.
+ */
+export function setWeapon(weapons: WeaponStates, id: string, weapon: WeaponState): WeaponStates {
+  return weapon === weaponStateOf(weapons, id) ? weapons : { ...weapons, [id]: weapon };
+}
 
-/** `weapons` with weapon `id`'s record changed as `change` says. */
-export function changeWeapon(
-  weapons: WeaponStates,
-  id: string,
-  change: WeaponChange,
-): WeaponStates {
-  return { ...weapons, [id]: { ...weaponStateOf(weapons, id), ...change } };
+/**
+ * Where a weapon is in its lifecycle, read off its record and what holds it (`weaponPhase`):
+ *
+ * - `unequipped`: not in her hand, or she is down. It neither fires nor reloads; its cooldown
+ *   runs on.
+ * - `ready`: in her hand, free to fire (with a round in it) or to reload.
+ * - `firing`: a salvo of it is on its way out: its grenades leave at the salvo's own pace, its
+ *   cooldown aside, and nothing cuts it short.
+ * - `reloading`: its magazine fills: it does not fire.
+ * - `coolingDown`: it fired, and its fire rate keeps it from firing again yet. It may reload.
+ *
+ * There is no equipping nor unequipping: taking a weapon up is instant in the rules, and its
+ * raising and lowering are drawn only (`WEAPON.raise`, `WEAPON.lower`). One shot, rocket or
+ * grenade is a step: the weapon goes from `ready` to `coolingDown` in it.
+ */
+export type WeaponPhase = 'unequipped' | 'ready' | 'firing' | 'reloading' | 'coolingDown';
+
+/** What a weapon's lifecycle is read with, besides its record. */
+export interface WeaponContext {
+  /** Its magazine as tuned now (`TunedWeapon.magazine`); `null`: it has none. */
+  magazine: MagazineTuning | null;
+  /** Seconds from one of its shots to the next: what its fire rate leaves (`intervalOf`). */
+  interval: number;
+  /** It is in her hand, and she is up. */
+  held: boolean;
+  /** A salvo of it is on its way out (`GameState.salvo`). */
+  sending: boolean;
+}
+
+/** Where `weapon` is in its lifecycle now. */
+export function weaponPhase(weapon: WeaponState, { held, sending }: WeaponContext): WeaponPhase {
+  if (!held) {
+    return 'unequipped';
+  }
+  if (weapon.magazine !== null && weapon.magazine.loading !== null) {
+    return 'reloading';
+  }
+  if (sending) {
+    return 'firing';
+  }
+
+  return weapon.cooldown > 0 ? 'coolingDown' : 'ready';
+}
+
+/** Rounds in its magazine now, or `null` for a weapon without one. */
+function roundsOf(weapon: WeaponState, { magazine }: WeaponContext): number | null {
+  return magazine && magazineOf(weapon.magazine, magazine).rounds;
+}
+
+/**
+ * It is in her hand, not reloading, with a round in it (or no magazine): all it needs to fire but
+ * the end of its cooldown. Only so does it come up at what the trigger is held on, and a salvo
+ * go on.
+ */
+export function loaded(weapon: WeaponState, context: WeaponContext): boolean {
+  const phase = weaponPhase(weapon, context);
+
+  return phase !== 'unequipped' && phase !== 'reloading' && roundsOf(weapon, context) !== 0;
+}
+
+/** It is in her hand with its magazine out of rounds, reloading or not: a press clicks. */
+export function outOfRounds(weapon: WeaponState, context: WeaponContext): boolean {
+  return weaponPhase(weapon, context) !== 'unequipped' && roundsOf(weapon, context) === 0;
+}
+
+/**
+ * It may fire now: ready, or sending a salvo (whose grenades keep their own pace), with a round
+ * in it. Not put away, not while she is down, not cooling down, reloading or empty.
+ */
+export function canFire(weapon: WeaponState, context: WeaponContext): boolean {
+  const phase = weaponPhase(weapon, context);
+
+  return (phase === 'ready' || phase === 'firing') && loaded(weapon, context);
+}
+
+/**
+ * It fired a shot, a rocket or a grenade: it waits its interval, the press kept for it is spent,
+ * and a round has left its magazine. Refused (the same record) when it may not fire.
+ */
+export function fire(weapon: WeaponState, context: WeaponContext): WeaponState {
+  if (!canFire(weapon, context)) {
+    return weapon;
+  }
+
+  const { magazine } = context;
+
+  return {
+    ...weapon,
+    cooldown: context.interval,
+    pending: false,
+    magazine: magazine
+      ? { rounds: magazineOf(weapon.magazine, magazine).rounds - 1, loading: null }
+      : weapon.magazine,
+  };
+}
+
+/**
+ * It may begin a reload: it has a magazine that is not full, in her hand, and is neither
+ * reloading already nor sending a salvo (which a reload never cuts short).
+ */
+export function canReload(weapon: WeaponState, context: WeaponContext): boolean {
+  const phase = weaponPhase(weapon, context);
+  const { magazine } = context;
+
+  return (
+    magazine !== null &&
+    (phase === 'ready' || phase === 'coolingDown') &&
+    magazineOf(weapon.magazine, magazine).rounds < magazine.rounds
+  );
+}
+
+/**
+ * It begins a reload: whole, its rounds as they are until it is full (`update`). Refused (the same
+ * record) when it may not reload.
+ */
+export function reload(weapon: WeaponState, context: WeaponContext): WeaponState {
+  if (!canReload(weapon, context) || !context.magazine) {
+    return weapon;
+  }
+
+  return { ...weapon, magazine: { ...magazineOf(weapon.magazine, context.magazine), loading: 0 } };
+}
+
+/**
+ * `weapon` let go of: a reload it was in called off (its rounds stay as they were), and a press
+ * kept for it dropped, so it does not fire as it comes back. Its cooldown runs on.
+ */
+function letGo(weapon: WeaponState): WeaponState {
+  const { magazine, pending } = weapon;
+  const reloading = magazine !== null && magazine.loading !== null;
+
+  if (!reloading && !pending) {
+    return weapon;
+  }
+
+  return {
+    ...weapon,
+    pending: false,
+    magazine: reloading ? { ...magazine, loading: null } : magazine,
+  };
+}
+
+/**
+ * It is put away, another taken up in its place: let go of (`letGo`). Refused (the same record)
+ * when it is not in her hand.
+ */
+export function unequip(weapon: WeaponState, context: WeaponContext): WeaponState {
+  return weaponPhase(weapon, context) === 'unequipped' ? weapon : letGo(weapon);
+}
+
+/** She went down: every weapon let go of (`letGo`), so none reloads, nor fires, while she is. */
+export function unequipAll(weapons: WeaponStates): WeaponStates {
+  return Object.fromEntries(Object.entries(weapons).map(([id, weapon]) => [id, letGo(weapon)]));
+}
+
+/** Every magazine full again (she came back), each cooldown running on as it was. */
+export function refill(weapons: WeaponStates): WeaponStates {
+  return Object.fromEntries(
+    Object.entries(weapons).map(([id, weapon]) => [id, { ...weapon, magazine: null }]),
+  );
 }
 
 /**
@@ -64,50 +237,52 @@ export function countDown(seconds: number, dt: number): number {
   return seconds - dt < 1e-6 ? 0 : seconds - dt;
 }
 
-/** Every weapon's cooldown `dt` seconds on, in her hand or not: once a step, before any fires. */
-export function coolDown(weapons: WeaponStates, dt: number): WeaponStates {
-  return Object.values(weapons).some(({ cooldown }) => cooldown > 0)
-    ? Object.fromEntries(
-        Object.entries(weapons).map(([id, weapon]) => [
-          id,
-          weapon.cooldown > 0 ? { ...weapon, cooldown: countDown(weapon.cooldown, dt) } : weapon,
-        ]),
-      )
-    : weapons;
+export interface UpdateParams {
+  /** Every weapon's magazine as tuned now, by its id: only the weapons that have one. */
+  magazines: MagazineTunings;
+  dt: number;
 }
 
-/** `weapon` with its reload called off, if it was in one: its rounds as they were. */
-function callOff(weapon: WeaponState): WeaponState {
-  const { magazine } = weapon;
-
-  return magazine !== null && magazine.loading !== null
-    ? { ...weapon, magazine: { ...magazine, loading: null } }
-    : weapon;
+/** Her weapons `dt` seconds on. */
+export interface Updated {
+  weapons: WeaponStates;
+  /** A reload filled its magazine in this step. */
+  reloaded: boolean;
 }
 
 /**
- * Weapon `id` put away: a reload it was in is called off (its rounds stay as they were), and a
- * press kept for it is dropped, so it does not fire as it comes back.
+ * Her weapons `dt` seconds on, once a step before any fires: every cooldown counted down, in her
+ * hand or not, by one rule (`countDown`), and every reload under way carried on, full once its
+ * time has run (`loadMagazine`: only the weapon in her hand ever reloads). The very same `weapons`
+ * when nothing is cooling down or reloading.
  */
-export function putAway(weapons: WeaponStates, id: string): WeaponStates {
-  const kept = weapons[id];
-  const calledOff = kept && callOff(kept);
+export function update(weapons: WeaponStates, { magazines, dt }: UpdateParams): Updated {
+  let reloaded = false;
+  let changed = false;
+  const next = Object.fromEntries(
+    Object.entries(weapons).map(([id, weapon]) => {
+      const tuning = magazines[id];
+      const reloading = tuning && weapon.magazine !== null && weapon.magazine.loading !== null;
+      const loadedNow = reloading
+        ? loadMagazine(magazineOf(weapon.magazine, tuning), { tuning, dt })
+        : null;
+      if (weapon.cooldown === 0 && !loadedNow) {
+        return [id, weapon];
+      }
 
-  if (!kept || (!kept.pending && calledOff === kept)) {
-    return weapons;
-  }
+      changed = true;
+      reloaded ||= loadedNow?.reloaded ?? false;
 
-  return { ...weapons, [id]: { ...calledOff, pending: false } };
-}
-
-/** Every reload called off (she went down), the rounds as they were. */
-export function callOffReloads(weapons: WeaponStates): WeaponStates {
-  return Object.fromEntries(Object.entries(weapons).map(([id, weapon]) => [id, callOff(weapon)]));
-}
-
-/** Every magazine full again (she came back), each cooldown running on as it was. */
-export function refill(weapons: WeaponStates): WeaponStates {
-  return Object.fromEntries(
-    Object.entries(weapons).map(([id, weapon]) => [id, { ...weapon, magazine: null }]),
+      return [
+        id,
+        {
+          ...weapon,
+          cooldown: countDown(weapon.cooldown, dt),
+          magazine: loadedNow ? loadedNow.magazine : weapon.magazine,
+        },
+      ];
+    }),
   );
+
+  return { weapons: changed ? next : weapons, reloaded };
 }

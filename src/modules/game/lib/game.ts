@@ -96,11 +96,9 @@ import {
 } from '@/modules/game/lib/laser';
 import type { Level, Vec3 } from '@/modules/game/lib/level';
 import {
-  canFire,
-  handleMagazine,
-  loadMagazine,
   type MagazineReport,
   magazineOf,
+  type MagazineTunings,
   reloadShare,
 } from '@/modules/game/lib/magazine';
 import {
@@ -161,12 +159,18 @@ import { add, facingAlong, UNTURNED, unit, ZERO } from '@/modules/game/lib/vec3'
 import { damage, FRESH_VITALS, isAlive, stepVitals, type Vitals } from '@/modules/game/lib/vitals';
 import type { Hold, WeaponTuning } from '@/modules/game/lib/weapon';
 import {
-  callOffReloads,
-  changeWeapon,
-  coolDown,
-  putAway,
+  canFire,
+  fire,
+  loaded,
+  outOfRounds,
   READY_WEAPONS,
   refill,
+  reload,
+  setWeapon,
+  unequip,
+  unequipAll,
+  update,
+  type WeaponContext,
   weaponStateOf,
   type WeaponStates,
 } from '@/modules/game/lib/weaponState';
@@ -600,6 +604,64 @@ function carries(setup: GameSetup, key: WeaponKey): boolean {
 
 const WEAPON_KEYS: readonly WeaponKey[] = [1, 2, 3];
 
+/** Every weapon's magazine as tuned now, by its id: those that have one (`update` reads them). */
+function magazinesOf(setup: GameSetup): MagazineTunings {
+  return Object.fromEntries(
+    setup.content.weapons.flatMap(({ id }) => {
+      const { magazine } = tunedWeaponOf(setup, id);
+
+      return magazine ? [[id, magazine]] : [];
+    }),
+  );
+}
+
+/** Whether a weapon is in her hand with her up, and whether a salvo of it is on its way out. */
+interface Handling {
+  held: boolean;
+  sending: boolean;
+}
+
+/** What `tuned`'s lifecycle is read with (`lib/weaponState.ts`), handled as said. */
+function contextOf(tuned: TunedWeapon, { held, sending }: Handling): WeaponContext {
+  return { magazine: tuned.magazine, interval: intervalOf(tuned.fire), held, sending };
+}
+
+/** Her arms: which of her weapons is in her hand, each one's record, and its salvo. */
+export interface Arms {
+  armed: WeaponKey;
+  weapons: WeaponStates;
+  salvo: Salvo;
+}
+
+export interface EquipParams {
+  setup: GameSetup;
+  /** The key pressed: what she takes up. */
+  key: WeaponKey;
+  /** She is up. */
+  alive: boolean;
+}
+
+/**
+ * She takes up the weapon on `key`, at once (the rules never wait for it to come up), and the one
+ * in her hand is put away (`unequip`: its reload called off, a press kept for it dropped), a
+ * salvo of it going no further. Refused (the very same arms) while she is down, for the key
+ * already in her hand, and for a key she carries nothing on. What she takes up is as its record
+ * left it: still cooling down, say; taken up empty, it reloads by itself as it would in her hand.
+ */
+export function equip(arms: Arms, { setup, key, alive }: EquipParams): Arms {
+  if (!alive || key === arms.armed || !carries(setup, key)) {
+    return arms;
+  }
+
+  const away = tunedWeaponOf(setup, inHand(setup, arms.armed).weapon.id);
+  const putAway = unequip(
+    weaponStateOf(arms.weapons, away.id),
+    contextOf(away, { held: true, sending: arms.salvo.phase === 'firing' }),
+  );
+
+  return { armed: key, weapons: setWeapon(arms.weapons, away.id, putAway), salvo: NO_SALVO };
+}
+
 /** Her weapons' magazines, by the key each is on: those of her weapons that have one. */
 export type HerMagazines = Partial<Record<WeaponKey, MagazineReport>>;
 
@@ -746,16 +808,17 @@ export interface StepGameParams<S, P extends CutPiece> {
 /**
  * One fixed step of the whole game, in this order (each part reads what the ones before it did):
  *
- * 1. the controls: the weapon in her hand (1, 2 or 3), the camera's yaw, her heading (to what
- *    the crosshair is on) and her move;
+ * 1. the controls: the weapon in her hand (1, 2 or 3, `equip`), the camera's yaw, her heading
+ *    (to what the crosshair is on) and her move;
  * 2. the enemies (`stepEnemies`), hearing the last step's noises; their bolts and rockets are
  *    launched;
  * 3. the player (`stepPlayer`), against the blocks and the enemies where they now stand;
  * 4. her weapon (`stepShooting`), her launcher, or her grenade launcher (a grenade is made
- *    only once the physics engine is in: `ports.bodies`), as its magazine allows: it reloads
- *    first, a round is spent on a shot, and a reload begins (`lib/magazine.ts`). A launcher
- *    with a salvo charges it while the trigger is held, and sends it once let go of
- *    (`lib/salvo.ts`), a grenade a step at most;
+ *    only once the physics engine is in: `ports.bodies`), as its lifecycle allows
+ *    (`lib/weaponState.ts`): time passes for every one of hers (`update`: cooldowns, and a
+ *    reload under way), the one in her hand fires if it may (`canFire`, then `fire`: a round
+ *    spent), and a reload begins (`reload`). A launcher with a salvo charges it while the
+ *    trigger is held, and sends it once let go of (`lib/salvo.ts`), a grenade a step at most;
  * 5. the drones: their shots in flight, then `stepDrones`, round her as part 3 left her (on a
  *    jump made in the air, two go under her feet in the step she makes it);
  * 6. hits (`hitEnemies`), the player's and the drones';
@@ -806,14 +869,14 @@ export function stepGame<S, P extends CutPiece>(
   // or standing. While down, you can still look around, but not move or turn.
   const alive = isAlive(vitals);
   const { pick = null } = input;
-  if (alive && pick !== null && pick !== armed && carries(setup, pick)) {
-    // The weapon put away stops reloading (its rounds stay as they were), and a click kept for it
-    // is not fired when it comes back.
-    weapons = putAway(weapons, inHand(setup, armed).weapon.id);
-    armed = pick;
-    // A salvo goes no further.
-    salvo = NO_SALVO;
-    happened.push({ kind: 'armed', key: armed });
+  if (pick !== null) {
+    // The weapon put away stops reloading (its rounds stay as they were), a click kept for it is
+    // not fired when it comes back, and a salvo goes no further.
+    const arms = equip({ armed, weapons, salvo }, { setup, key: pick, alive });
+    if (arms.armed !== armed) {
+      ({ armed, weapons, salvo } = arms);
+      happened.push({ kind: 'armed', key: armed });
+    }
   }
   const held = inHand(setup, armed);
   const { intent, aim: pointer } = input;
@@ -893,9 +956,17 @@ export function stepGame<S, P extends CutPiece>(
 
   // 4. Her weapon: the one in her hand fires as its mode reads the trigger, as fast as its fire
   // rate allows, and as its magazine allows (one without fires as it will). Each of her weapons
-  // keeps its own record (`weapons`): every one's cooldown runs first, in her hand or not, by one
-  // rule. Her gun's shots in flight fly on whichever she holds.
-  weapons = coolDown(weapons, dt);
+  // keeps its own record (`weapons`) and goes through one lifecycle (`lib/weaponState.ts`): time
+  // passes for every one first, in her hand or not (`update`); the one in her hand fires only if
+  // its lifecycle says it may (`canFire`), and is told when it did (`fire`); then it reloads, on
+  // the key or by itself once empty (`reload`). What a shot is, and when the trigger asks for one,
+  // is each weapon's own. Her gun's shots in flight fly on whichever she holds.
+  const updated = update(weapons, { magazines: magazinesOf(setup), dt });
+  weapons = updated.weapons;
+  // A magazine full again in this step fires in it.
+  if (updated.reloaded) {
+    heard(hear('reloaded', null, ears));
+  }
   const released = { held: false, pressed: false };
   /** The weapon in her hand as tuned now, and its record as this step finds it. */
   const tuned = tunedWeaponOf(setup, held.weapon.id);
@@ -905,16 +976,12 @@ export function stepGame<S, P extends CutPiece>(
   const rocketry = tuned.launcher;
   const lobbing = tuned.grenade;
   const gun = !rocketry && !lobbing;
-  // Its cooldown is over: it may fire again.
-  const rested = kept.cooldown === 0;
-  // Its magazine reloads first, so one full again in this step fires in it. Down, it waits.
-  const loader = alive ? tuned.magazine : null;
-  const loaded = loader && loadMagazine(magazineOf(kept.magazine, loader), { tuning: loader, dt });
-  if (loaded?.reloaded) {
-    heard(hear('reloaded', null, ears));
-  }
+  /** How its lifecycle reads it: in her hand while she is up, and a salvo of it on its way or not. */
+  const using = contextOf(tuned, { held: alive, sending: salvo.phase === 'firing' });
   // Empty or reloading, it does not fire, nor come up at what the crosshair is on.
-  const ready = !loaded || canFire(loaded.magazine);
+  const ready = loaded(kept, using);
+  // It may fire now: its cooldown is over, or a salvo of it is on its way out.
+  const mayFire = canFire(kept, using);
   // A launcher with a salvo is fired by it, not by the trigger: the crosshair gives it its way, and
   // how long the trigger is held its range.
   const salvoing = alive && lobbing ? tuned.salvo : null;
@@ -923,24 +990,23 @@ export function stepGame<S, P extends CutPiece>(
   const aimed = wantsToFire
     ? aimShot({ aim: input.aim, level, feet: player.position, hold: held.hold, targets })
     : null;
-  // Her gun: its shots fly, and it fires if it is in her hand and the trigger asks.
+  // Her gun: its shots fly, and it fires if it is in her hand, the trigger asks and it may.
   const herGun = tunedWeaponOf(setup, hers.weapon.id);
   const gunWas = weaponStateOf(weapons, hers.weapon.id);
+  const gunUse = contextOf(herGun, { held: alive && gun, sending: false });
   const shot = stepShooting(shots, {
     gun: gunWas,
+    ready: canFire(gunWas, gunUse),
     trigger: gun ? trigger : released,
     shot: gun ? aimed : null,
     level,
     dt,
     weapon: herGun.tuning,
-    interval: intervalOf(herGun.fire),
     targets,
   });
   shots = shot.state;
-  if (shot.gun !== gunWas) {
-    weapons = changeWeapon(weapons, hers.weapon.id, shot.gun);
-  }
-  const launched = rocketry !== null && aimed !== null && rested;
+  weapons = setWeapon(weapons, hers.weapon.id, shot.fired ? fire(shot.gun, gunUse) : shot.gun);
+  const launched = rocketry !== null && aimed !== null && mayFire;
   if (launched) {
     rockets = fireRocket(rockets, {
       shot: aimed,
@@ -949,7 +1015,7 @@ export function stepGame<S, P extends CutPiece>(
       by: ROCKET.player,
       reach: held.weapon.shot.length / 2,
     });
-    weapons = changeWeapon(weapons, held.weapon.id, { cooldown: intervalOf(firing) });
+    weapons = setWeapon(weapons, held.weapon.id, fire(kept, using));
   }
   // A grenade is sent up the arc that lands it on the crosshair, or where its salvo says, the
   // weapon pointed along it. It goes into the physics engine's world, so none is made, and no
@@ -960,8 +1026,8 @@ export function stepGame<S, P extends CutPiece>(
       tuning: salvoing,
       trigger,
       able: ready && !!ports.bodies,
-      rested,
-      rounds: loaded?.magazine.rounds ?? salvoing.count,
+      rested: mayFire,
+      rounds: tuned.magazine ? magazineOf(kept.magazine, tuned.magazine).rounds : salvoing.count,
       feet: player.position,
       sight: input.aim,
       ground: level,
@@ -990,7 +1056,8 @@ export function stepGame<S, P extends CutPiece>(
     lob !== null &&
     leaving !== null &&
     !!ports.bodies &&
-    (salvoed ? salvoed.fires : rested);
+    mayFire &&
+    (!salvoed || salvoed.fires);
   if (lobbed) {
     grenades = launchGrenade(grenades, {
       from: lob.origin,
@@ -1000,7 +1067,7 @@ export function stepGame<S, P extends CutPiece>(
       fuse: lobbing.fuse,
       steady: salvoed !== null,
     });
-    weapons = changeWeapon(weapons, held.weapon.id, { cooldown: intervalOf(firing) });
+    weapons = setWeapon(weapons, held.weapon.id, fire(kept, using));
   }
   // The circle a salvo falls on, and while it charges the very arc a grenade would leave on.
   const targeting: Targeting | null =
@@ -1029,23 +1096,19 @@ export function stepGame<S, P extends CutPiece>(
     noises.push({ kind: 'gunfire', at: player.position });
     happened.push({ kind: 'playerFired', recoil: tuned.recoil });
   }
-  // A round spent, and a reload begun when it is empty, or on the reload key while it is not
-  // full. A trigger pressed on an empty magazine clicks.
-  if (loader && loaded) {
-    const handled = handleMagazine(loaded.magazine, {
-      tuning: loader,
-      fired,
-      // A salvo on its way out is not cut short by the key; one charging is called off by it.
-      reload: (input.reload ?? false) && salvo.phase !== 'firing',
-      pressed: trigger.pressed,
-    });
-    weapons = changeWeapon(weapons, held.weapon.id, { magazine: handled.magazine });
-    if (handled.dry) {
-      heard(hear('dryFire', null, ears));
-    }
-    if (handled.started) {
-      heard(hear('reload', null, ears));
-    }
+  // A trigger pressed on an empty magazine clicks, reloading or not.
+  if (trigger.pressed && outOfRounds(kept, using)) {
+    heard(hear('dryFire', null, ears));
+  }
+  // A reload begins on the reload key while it is not full, and by itself once it is empty (the
+  // last round gone, or taken up empty). A salvo on its way out is not cut short by it; one
+  // charging is called off by it (it can no longer fire).
+  const spent = weaponStateOf(weapons, held.weapon.id);
+  const after = contextOf(tuned, { held: alive, sending: salvo.phase === 'firing' });
+  const reloading = input.reload || outOfRounds(spent, after) ? reload(spent, after) : spent;
+  if (reloading !== spent) {
+    weapons = setWeapon(weapons, held.weapon.id, reloading);
+    heard(hear('reload', null, ears));
   }
   if (launched) {
     happened.push({ kind: 'reloading', seconds: intervalOf(firing) });
@@ -1295,8 +1358,9 @@ export function stepGame<S, P extends CutPiece>(
   vitals = ticked.vitals;
   if (alive && !isAlive(vitals)) {
     heard(hear('playerDown', null, ears));
-    // Going down calls a reload off; she comes back with every magazine full.
-    weapons = callOffReloads(weapons);
+    // Going down lets go of every weapon: a reload is called off, and a click kept is never
+    // fired, down or back up. She comes back with every magazine full.
+    weapons = unequipAll(weapons);
   }
 
   if (ticked.respawned) {
