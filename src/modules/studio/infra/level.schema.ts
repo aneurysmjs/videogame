@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import type { MessageKey } from '@/lib/i18n';
 import { FILE_ID, LEVEL_SIZE } from '@/modules/game/infra/content.schema';
 import { BLOCK_KINDS, type BlockKind } from '@/modules/game/lib/level';
 import type { TuningField } from '@/modules/game/lib/tuning';
+import type { StudioMessageKey } from '@/modules/studio/hooks/useStudioTranslation';
 import type { BlockLook } from '@/modules/studio/lib/levelEditor';
 
 /**
@@ -11,12 +11,12 @@ import type { BlockLook } from '@/modules/studio/lib/levelEditor';
  * and the level is then one `levelDefinitionSchema` takes (a test holds them to it).
  */
 
-/** What the forms say of what they refuse: keys of the locale files. */
+/** What the forms say of what they refuse: keys of the studio's text. */
 export const LEVEL_MESSAGES = {
   name: 'workbench.level.name_invalid',
   id: 'workbench.level.id_invalid',
   taken: 'workbench.level.id_taken',
-} as const satisfies Record<string, MessageKey>;
+} as const satisfies Record<string, StudioMessageKey>;
 
 /** A level's name, as the content's schema has it: something, at most 40 characters. */
 const nameSchema = z.string().trim().min(1, LEVEL_MESSAGES.name).max(40, LEVEL_MESSAGES.name);

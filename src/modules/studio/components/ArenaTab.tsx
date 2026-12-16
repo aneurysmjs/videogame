@@ -19,7 +19,6 @@ import {
   useState,
 } from 'react';
 import { type Control, Controller, useForm, useWatch } from 'react-hook-form';
-import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -33,7 +32,6 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { createLatest } from '@/lib/createLatest';
-import type { MessageKey } from '@/lib/i18n';
 import { ControlsHint } from '@/modules/game/components/ControlsHint';
 import { Crosshair } from '@/modules/game/components/Crosshair';
 import { LoadingBar } from '@/modules/game/components/LoadingBar';
@@ -48,7 +46,10 @@ import { type HudState, INITIAL_HUD, reportHealth } from '@/modules/game/lib/hud
 import { VITALS } from '@/modules/game/lib/vitals';
 import { PhysicsDebugLegend } from '@/modules/studio/components/PhysicsDebugLegend';
 import { usePhysicsDebug } from '@/modules/studio/hooks/usePhysicsDebug';
-import { useStudioTranslation } from '@/modules/studio/hooks/useStudioTranslation';
+import {
+  type StudioMessageKey,
+  useStudioTranslation,
+} from '@/modules/studio/hooks/useStudioTranslation';
 import {
   type ArenaForm,
   arenaSchema,
@@ -98,7 +99,7 @@ function otherSeed(now: number): number {
 }
 
 /** How each of `EnemyMode` is named in the arena (keys of the locale files). */
-const ENEMY_MODE_KEYS: Record<EnemyMode, MessageKey> = {
+const ENEMY_MODE_KEYS: Record<EnemyMode, StudioMessageKey> = {
   fighting: 'workbench.arena.mode.fighting',
   patrolling: 'workbench.arena.mode.patrolling',
   frozen: 'workbench.arena.mode.frozen',
@@ -133,9 +134,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({
   initialLevel,
   initialCount = COUNT,
 }) => {
-  const { t } = useTranslation();
-  /** The studio's own text (the debug switch's), apart from the shared files. */
-  const studio = useStudioTranslation();
+  const { t } = useStudioTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Game | null>(null);
   const [status, setStatus] = useState<Status>('loading');
@@ -487,11 +486,11 @@ export const ArenaTab: FC<ArenaTabProps> = ({
           <p className="text-xs text-muted-foreground">{t('workbench.arena.time_line')}</p>
         </Group>
 
-        <Group title={studio.t('workbench.arena.debug')}>
+        <Group title={t('workbench.arena.debug')}>
           <Toggle
             name="debug"
-            label={studio.t('workbench.arena.physics_debug')}
-            description={studio.t('workbench.arena.physics_debug_line')}
+            label={t('workbench.arena.physics_debug')}
+            description={t('workbench.arena.physics_debug_line')}
             control={control}
           />
         </Group>
@@ -519,7 +518,10 @@ export const ArenaTab: FC<ArenaTabProps> = ({
               errors={[
                 errors.seed && {
                   // The schema's message is a key; the range goes into it here.
-                  message: t(errors.seed.message as MessageKey, { min: MIN_SEED, max: MAX_SEED }),
+                  message: t(errors.seed.message as StudioMessageKey, {
+                    min: MIN_SEED,
+                    max: MAX_SEED,
+                  }),
                 },
               ]}
             />
@@ -682,7 +684,7 @@ interface CountChoiceProps {
 
 /** How many enemies: one to as many as the level picked has patrols. */
 const CountChoice: FC<CountChoiceProps> = ({ content, control }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const level = useWatch({ control, name: 'level' });
   const counts = Array.from({ length: patrolsOf(content, level) }, (_, index) => index + 1);
 

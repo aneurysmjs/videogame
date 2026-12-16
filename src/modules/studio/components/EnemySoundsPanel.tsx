@@ -1,7 +1,6 @@
 import { PlayIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { type FC, useEffect, useId, useRef } from 'react';
 import { type Control, Controller, type Path, useFieldArray, useWatch } from 'react-hook-form';
-import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { FieldTitle } from '@/components/ui/field';
 import {
@@ -12,7 +11,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
-import type { MessageKey } from '@/lib/i18n';
 import { SOUND_FILES, soundLabel } from '@/modules/game/infra/soundFiles';
 import type { EnemyType } from '@/modules/game/lib/enemies';
 import {
@@ -24,9 +22,13 @@ import {
   SOUND_LIMITS,
 } from '@/modules/game/lib/enemySounds';
 import type { Tuning } from '@/modules/game/lib/tuning';
+import {
+  type StudioMessageKey,
+  useStudioTranslation,
+} from '@/modules/studio/hooks/useStudioTranslation';
 
 /** Each animation's name, as a key of the locale files. */
-const ANIMATION_LABELS: Record<AnimationPart, MessageKey> = {
+const ANIMATION_LABELS: Record<AnimationPart, StudioMessageKey> = {
   idle: 'editor.sounds.part.idle',
   walk: 'editor.sounds.part.walk',
   run: 'editor.sounds.part.run',
@@ -35,7 +37,7 @@ const ANIMATION_LABELS: Record<AnimationPart, MessageKey> = {
 };
 
 /** When a behaviour sound plays, as a key of the locale files. */
-const BEHAVIOUR_LABELS: Record<Behaviour, MessageKey> = {
+const BEHAVIOUR_LABELS: Record<Behaviour, StudioMessageKey> = {
   always: 'editor.sounds.mood.always',
   patrol: 'editor.sounds.mood.patrol',
   search: 'editor.sounds.mood.search',
@@ -73,7 +75,7 @@ const SoundPicker: FC<{
   files: Record<string, string>;
   labelledBy: string;
 }> = ({ name, control, files, labelledBy }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   // The file's name is data, shown as the folder has it; only "missing" is in the player's language.
   const label = (file: string) =>
     file in files ? soundLabel(file) : t('editor.sounds.missing', { sound: soundLabel(file) });
@@ -190,7 +192,7 @@ const AnimationRow: FC<{
   files: Record<string, string>;
   preview: (file: string, volume: number) => void;
 }> = ({ type, part, control, files, preview }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const labelId = useId();
   const path = `enemySounds.${type}.animations.${part}` as const;
   const [file, volume] = useWatch({ control, name: [`${path}.file`, `${path}.volume`] });
@@ -235,7 +237,7 @@ const BehaviourCard: FC<{
   preview: (file: string, volume: number) => void;
   onRemove: () => void;
 }> = ({ type, index, control, files, preview, onRemove }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const soundId = useId();
   const whenId = useId();
   const path = `enemySounds.${type}.behaviours.${index}` as const;
@@ -320,7 +322,7 @@ export const EnemySoundsPanel: FC<{
   control: Control<Tuning>;
   files?: Record<string, string>;
 }> = ({ type, control, files = SOUND_FILES }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const headingId = useId();
   const preview = usePreview(files);
   const { fields, append, remove } = useFieldArray({

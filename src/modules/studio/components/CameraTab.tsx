@@ -12,11 +12,9 @@ import {
   useState,
 } from 'react';
 import { useForm } from 'react-hook-form';
-import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { createLatest } from '@/lib/createLatest';
-import type { MessageKey } from '@/lib/i18n';
 import { Crosshair } from '@/modules/game/components/Crosshair';
 import { LoadingBar } from '@/modules/game/components/LoadingBar';
 import { MouseHint } from '@/modules/game/components/MouseHint';
@@ -29,6 +27,10 @@ import { type Content, defaultTuning } from '@/modules/game/lib/content';
 import { sameData } from '@/modules/game/lib/stableJson';
 import { SettingSlider } from '@/modules/studio/components/SettingSlider';
 import {
+  type StudioMessageKey,
+  useStudioTranslation,
+} from '@/modules/studio/hooks/useStudioTranslation';
+import {
   CAMERA_GROUPS,
   type CameraGroupId,
   shownView,
@@ -39,8 +41,8 @@ type Status = 'loading' | 'running' | 'error';
 
 /** A part of the form as it is headed: its title, and a line on what it is about. */
 interface GroupText {
-  title: MessageKey;
-  line: MessageKey;
+  title: StudioMessageKey;
+  line: StudioMessageKey;
 }
 
 /** How each part of the form is headed (keys of the locale files). */
@@ -76,7 +78,7 @@ export interface CameraTabProps {
  * which Export and Save to project take to the file.
  */
 export const CameraTab: FC<CameraTabProps> = ({ content, onChange, store }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Game | null>(null);
   const [status, setStatus] = useState<Status>('loading');
@@ -333,7 +335,7 @@ interface CameraFormProps {
  * (`cameraSettingsSchema`, built from the same rows as the sliders): what it gives, the file takes.
  */
 const CameraForm: FC<CameraFormProps> = ({ settings, project, onFit }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   const { control, subscribe } = useForm<CameraSettings>({
     resolver: zodResolver(cameraSettingsSchema),
     defaultValues: settings,

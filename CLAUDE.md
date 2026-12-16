@@ -150,19 +150,27 @@ regenerates on dev/build.
 rules for adding text; in short:
 
 - Every word a person reads comes from `src/locales/{en,es,ru}.json` (flat keys, sorted) through
-  `t()`. **Keys are typed** (`src/i18next.d.ts`, from `en.json`): a key not in English fails
+  `t()`, or, if only an admin sees it, from the studio's files (below). **Keys are typed** (`src/i18next.d.ts`, from `en.json`): a key not in English fails
   `pnpm typecheck`. `src/lib/i18n.test.ts` holds Spanish and Russian to English's keys, each
   language's plural forms (`ru`: `_one`, `_few`, `_many`, `_other`) and the same `{{names}}`.
 - **One instance per language** (`getI18n(locale)`, `src/lib/i18n.ts`, the files bundled and
   ready at once); the root hands the player's to `I18nextProvider` and sets `<html lang>`.
   Changing language hands down another instance: no global is changed.
 - **Text that ships with a chunk of its own** is a namespace in its own files, never in
-  `src/locales/`: the studio's is `studio` (`src/modules/studio/locales/{en,es,ru}.json`, the
-  physics debug view's so far). `addMessages(namespace, messages)` (`src/lib/i18n.ts`) adds it
-  to every language's instance, made already or to come, as its chunk loads; each instance has
-  a store of its own, so it never reaches `RESOURCES`. The studio's components read it with
-  `useStudioTranslation()`, its keys typed in `src/i18next.d.ts` (a type import only, erased).
-  The same test holds it to the same rules, and keeps its keys out of `src/locales/`.
+  `src/locales/`. The studio's is `studio` (`src/modules/studio/locales/{en,es,ru}.json`):
+  everything only an admin sees (the editor, the workbench, the physics debug view, what frames
+  cost, the slider rows and their units), about 480 keys a language. A key a player's page uses
+  too stays in `src/locales/` (`common.none`, `game.pause.title`).
+  - `addMessages(namespace, messages)` (`src/lib/i18n.ts`) adds it to every language's
+    instance, made already or to come, as its chunk loads. Each instance has a store of its
+    own, so it never reaches `RESOURCES`.
+  - The studio reads it with `useStudioTranslation()` (in a component), `studioT(locale)`
+    (outside one: tests, checks over a table) and `<Trans ns={STUDIO_NAMESPACE}>`. Its `t`
+    reads `src/locales/` too for a key the studio's files lack (`fallbackNS`); the files' `t`
+    never reads the studio's. Keys are typed in `src/i18next.d.ts` (a type import only,
+    erased); keys as data are `StudioMessageKey`.
+  - The same test holds it to the same rules, keeps its keys out of `src/locales/`, and pins
+    the fallback both ways.
 - **The choice is a stored preference**, like the theme (`src/lib/locale.ts`): picked on the
   settings page or in the account menu (both through the settings module's `useUpdateLanguage`),
   kept in localStorage (`preferred-locale`), parsed, followed by other tabs. A player picks a
@@ -171,10 +179,9 @@ rules for adding text; in short:
   English. `useStoredLocale` reads the language to show; the prerendered shell and the first
   render are English.
 - **Text kept as data holds keys**: a slider row's `label` and `hint` (`TUNING_FIELDS`,
-  `HOLD_FIELDS`, `WEAPON_FIELDS`, `CAMERA_FIELDS`) are keys that `SettingSlider` translates, with
-  the unit
-  (`units.*`); a test holds every row to the locale files. Maps of options are
-  `Record<…, MessageKey>`.
+  `HOLD_FIELDS`, `WEAPON_FIELDS`, `CAMERA_FIELDS`) are keys of the studio's text that
+  `SettingSlider` translates, with the unit (`units.*`); a test holds every row to the studio's
+  files. Maps of options are `Record<…, MessageKey>` (`StudioMessageKey` in the studio).
 - **Not translated**: content (a definition's `label`, file, clip and sound names), and the
   checks' reports (`checkModel`, `contentProblems`, `clipProblems`), which the Node scripts print
   and the tests read.
@@ -600,12 +607,10 @@ workbench's page. The game (`src/modules/game/`) knows none of it.
     barricade, the arrows), the world's two answers (`physicsWorld.test.ts`), and the switches
     (`EditableGame.test.tsx`, `ArenaTab.test.tsx`: the game given it, a new game too, and
     `null` when switched off).
-- **Its text is split off only in part**: the physics debug view's 13 keys are the studio's
-  own (`src/modules/studio/locales/`, see Languages), in its chunks alone (about 3 KB less in
-  every page, three languages). The editor's and the workbench's other strings are still in
-  `src/locales/*.json` with the game's, so every page carries them (about 300 keys in three
-  languages): moving one is moving its keys to the studio's files and its `t` to
-  `useStudioTranslation`.
+- **Its text is its own** (`src/modules/studio/locales/`, see Languages): about 480 keys in
+  three languages, in its chunks alone. Measured on 2026-12-16, what every page preloads went
+  from 327 KB to 298 KB gzipped (105 KB less before gzip); the studio's text is in the one chunk
+  its pages share.
 
 Files must not be named `*.client.ts` or `*.server.ts`: TanStack Start reserves those patterns and
 its import protection refuses them in the other environment, breaking the build's prerender.
@@ -951,7 +956,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   draft); useStartingTuning (read and settled as their game opens);
                 #   useSaveTuningDraft (one send at a time); useTuningDraftSaver (debounced, and
                 #   sent as the page closes); usePhysicsDebug (the debug view, loaded when on);
-                #   useStudioTranslation (the studio's own text, added as it loads)
+                #   useStudioTranslation (the studio's own text, added as it loads; studioT,
+                #   the same outside a component)
   locales/      # en.json, es.json, ru.json: the studio's own text (namespace `studio`), in its
                 #   chunks only
   components/   # AdminGame (the admin's game as `/` shows it: their draft read, then

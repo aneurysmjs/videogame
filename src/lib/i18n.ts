@@ -50,6 +50,9 @@ function createLocaleInstance(locale: Locale, global = false): I18n {
     },
     // The files are bundled: ready at once, so the prerender and the first render agree.
     initAsync: false,
+    // A namespace added later (the studio's) reads the files' own text too: a key it lacks is
+    // looked up in `translation`.
+    fallbackNS: 'translation',
     // Flat keys (`menu.sign_out`), as the files have them, and a key may hold a colon.
     keySeparator: false,
     nsSeparator: false,

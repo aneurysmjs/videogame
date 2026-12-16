@@ -1,7 +1,7 @@
 import { SlidersHorizontalIcon } from 'lucide-react';
 import type { FC } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
+import { useStudioTranslation } from '@/modules/studio/hooks/useStudioTranslation';
 
 interface EditorButtonProps {
   open: boolean;
@@ -12,7 +12,7 @@ interface EditorButtonProps {
 
 /** The button in the game's toolbar that opens and closes the editor (`EditorSidebar`). */
 export const EditorButton: FC<EditorButtonProps> = ({ open, editorId, onToggle }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
 
   return (
     <Button

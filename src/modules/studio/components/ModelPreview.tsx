@@ -1,5 +1,4 @@
 import { type FC, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import { Field, FieldLabel } from '@/components/ui/field';
 import {
   Select,
@@ -14,6 +13,7 @@ import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { CharacterModel } from '@/modules/game/infra/characterModels';
 import { clipLabel } from '@/modules/game/lib/character';
 import type { ModelPreview as Preview } from '@/modules/studio/engine/modelPreview';
+import { useStudioTranslation } from '@/modules/studio/hooks/useStudioTranslation';
 
 interface ModelPreviewProps {
   model: CharacterModel;
@@ -39,7 +39,7 @@ export const ModelPreview: FC<ModelPreviewProps> = ({ model, store, turn, classN
   const [clips, setClips] = useState<string[]>([]);
   const [clip, setClip] = useState<string | null>(null);
   const labelId = useId();
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
 
   // Reads the turn as it is when the preview starts, without starting it again on every change.
   const initialTurn = useEffectEvent(() => turn);

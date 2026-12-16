@@ -1,5 +1,5 @@
 import { type FC, type KeyboardEvent, type PointerEvent, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
+import { useStudioTranslation } from '@/modules/studio/hooks/useStudioTranslation';
 import { clampEditorWidth, EDITOR_WIDTH } from '@/modules/studio/lib/editorWidth';
 
 interface ResizeHandleProps {
@@ -16,7 +16,7 @@ interface ResizeHandleProps {
  * dragging, so the game under it never sees the drag.
  */
 export const ResizeHandle: FC<ResizeHandleProps> = ({ width, onResize }) => {
-  const { t } = useTranslation();
+  const { t } = useStudioTranslation();
   /** Where the drag started: the pointer's x and the width then. */
   const drag = useRef<{ x: number; width: number } | null>(null);
 

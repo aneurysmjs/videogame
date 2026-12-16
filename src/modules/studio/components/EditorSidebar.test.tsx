@@ -10,6 +10,7 @@ import { carriersOf, weaponOf } from '@/modules/game/lib/content';
 import { type Tuning, TUNING_FIELDS } from '@/modules/game/lib/tuning';
 import type { SaveContent } from '@/modules/studio/components/ContentActions';
 import { EditorSidebar } from '@/modules/studio/components/EditorSidebar';
+import { studioT } from '@/modules/studio/hooks/useStudioTranslation';
 import { EDITOR_WIDTH } from '@/modules/studio/lib/editorWidth';
 
 // The preview's engine needs WebGL, which jsdom hasn't: it stays loading here, counting the
@@ -617,22 +618,22 @@ describe('EditorSidebar', () => {
   });
 
   it("speaks the player's language, with paths and types named as the files have them", () => {
-    const russian = getI18n('ru');
+    const russian = studioT('ru');
     renderSidebar({ locale: 'ru' });
-    const character = screen.getByRole('region', { name: russian.t('editor.character.title') });
-    const enemies = screen.getByRole('region', { name: russian.t('editor.enemies.title') });
+    const character = screen.getByRole('region', { name: russian('editor.character.title') });
+    const enemies = screen.getByRole('region', { name: russian('editor.enemies.title') });
 
     expect(
-      within(character).getByText(russian.t('editor.character.no_model'), { exact: false }),
+      within(character).getByText(russian('editor.character.no_model'), { exact: false }),
     ).toHaveTextContent('src/modules/game/assets/characters/player/model.glb');
     expect(
-      within(enemies).getByText(russian.t('editor.enemies.no_model', { type: FIRST.label }), {
+      within(enemies).getByText(russian('editor.enemies.no_model', { type: FIRST.label }), {
         exact: false,
       }),
     ).toHaveTextContent(`src/modules/game/assets/characters/${FIRST.model}/model.glb`);
     expect(
       screen.getByRole('button', {
-        name: russian.t('editor.enemies.reset_type', { type: FIRST.label }),
+        name: russian('editor.enemies.reset_type', { type: FIRST.label }),
       }),
     ).toBeDisabled();
   });

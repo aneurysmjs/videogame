@@ -11,7 +11,7 @@ import type { WeaponTuning, WeaponTunings } from '@/modules/game/lib/weapon';
 /**
  * Everything the editor can change while the game runs, and the one table that says how: each
  * setting's label, its range and step, and a line on what it does (the label and the line as keys
- * of the locale files, `tuning.<group>.<key>.label` and `.hint`). The sliders are drawn from
+ * of the studio's text, `tuning.<group>.<key>.label` and `.hint`). The sliders are drawn from
  * this table and the schema that checks a tuning (`infra/tuning.schema.ts`) is built from it, so
  * the two can't disagree about what a valid value is.
  */
@@ -79,9 +79,9 @@ export type WeaponGroup = (typeof WEAPON_GROUPS)[number];
 export type Unit = '' | 'm' | 'm/s' | 'N·s' | 's' | '°' | '×';
 
 /**
- * One setting, as the editor shows it. Its label and hint are keys of the locale files
- * (`src/locales/`), which `SettingSlider` shows in the player's language: a test holds every
- * table's keys to every language.
+ * One setting, as the editor shows it. Its label and hint are keys of the studio's text
+ * (`src/modules/studio/locales/`, in an admin's page only), which `SettingSlider` shows in the
+ * player's language: a test holds every table's keys to every language.
  */
 export interface TuningField<K extends string = string> {
   key: K;

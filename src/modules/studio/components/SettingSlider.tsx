@@ -1,16 +1,18 @@
 import { RotateCcwIcon } from 'lucide-react';
 import { useId } from 'react';
 import { type Control, Controller, type FieldValues, type Path } from 'react-hook-form';
-import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldTitle } from '@/components/ui/field';
 import { Slider } from '@/components/ui/slider';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import type { MessageKey } from '@/lib/i18n';
 import { formatSetting, type TuningField, type Unit } from '@/modules/game/lib/tuning';
+import {
+  type StudioMessageKey,
+  useStudioTranslation,
+} from '@/modules/studio/hooks/useStudioTranslation';
 
 /** Each unit's name in the locale files: a row keeps the symbol, the player reads theirs. */
-const UNIT_KEYS: Record<Exclude<Unit, ''>, MessageKey> = {
+const UNIT_KEYS: Record<Exclude<Unit, ''>, StudioMessageKey> = {
   m: 'units.m',
   'm/s': 'units.m_per_s',
   N·s: 'units.newton_seconds',
@@ -44,8 +46,8 @@ export function SettingSlider<T extends FieldValues>({
   control,
 }: SettingSliderProps<T>) {
   const labelId = useId();
-  const { t } = useTranslation();
-  const label = t(field.label as MessageKey);
+  const { t } = useStudioTranslation();
+  const label = t(field.label as StudioMessageKey);
   const unit = field.unit === '' ? '' : t(UNIT_KEYS[field.unit]);
   const show = (value: number) => formatSetting(field, value, unit);
 
@@ -96,7 +98,9 @@ export function SettingSlider<T extends FieldValues>({
               step={field.step}
               onValueChange={(next) => input.onChange(Array.isArray(next) ? next[0] : next)}
             />
-            <FieldDescription className="text-xs">{t(field.hint as MessageKey)}</FieldDescription>
+            <FieldDescription className="text-xs">
+              {t(field.hint as StudioMessageKey)}
+            </FieldDescription>
             <FieldError errors={[fieldState.error]} />
           </Field>
         );

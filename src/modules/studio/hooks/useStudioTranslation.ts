@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
-import { addMessages } from '@/lib/i18n';
+import { addMessages, getI18n } from '@/lib/i18n';
+import type { Locale } from '@/lib/locale';
 import en from '@/modules/studio/locales/en.json';
 import es from '@/modules/studio/locales/es.json';
 import ru from '@/modules/studio/locales/ru.json';
@@ -17,7 +18,15 @@ export type StudioMessageKey = keyof typeof en;
 // language's instance as this module loads, before any component that reads it draws.
 addMessages(STUDIO_NAMESPACE, STUDIO_MESSAGES);
 
-/** `t` over the studio's own text (`studio/locales/*.json`), in the page's language. */
+/**
+ * `t` over the studio's own text (`studio/locales/*.json`), in the page's language. A key the
+ * studio's files lack is read from the files every page loads (`fallbackNS`): `common.none`.
+ */
 export function useStudioTranslation() {
   return useTranslation(STUDIO_NAMESPACE);
+}
+
+/** The same `t` in a language, outside a component (a test, a check over a table's keys). */
+export function studioT(locale: Locale) {
+  return getI18n(locale).getFixedT(locale, STUDIO_NAMESPACE);
 }

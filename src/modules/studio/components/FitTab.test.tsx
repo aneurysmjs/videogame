@@ -1,7 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getI18n, type MessageKey } from '@/lib/i18n';
 import { MANIFEST } from '@/modules/game/infra/assetManifest';
 import { CONTENT } from '@/modules/game/infra/content';
 import { mapClips } from '@/modules/game/lib/character';
@@ -10,6 +9,7 @@ import { TUNING_FIELDS, type TuningField } from '@/modules/game/lib/tuning';
 import { HOLD_FIELDS, POINT_FIELDS } from '@/modules/game/lib/weapon';
 import { Workbench } from '@/modules/studio/components/Workbench';
 import type { PreviewFit } from '@/modules/studio/engine/modelPreview';
+import { type StudioMessageKey, studioT } from '@/modules/studio/hooks/useStudioTranslation';
 import { modelClips } from '@/modules/studio/lib/assets';
 
 /** The engine stands in: jsdom has no WebGL. Each test sees what the tab asked of it. */
@@ -39,7 +39,7 @@ const SIDE = HOLD_FIELDS.find(({ key }) => key === 'side');
 
 /** A row's label as the form shows it, in English (a row keeps the key of its label). */
 function labelOf(row: TuningField | undefined): string {
-  return getI18n('en').t((row?.label ?? '') as MessageKey);
+  return studioT('en')((row?.label ?? '') as StudioMessageKey);
 }
 
 const SIDE_LABEL = labelOf(SIDE);

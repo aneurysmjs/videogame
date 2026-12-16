@@ -103,6 +103,17 @@ describe('addMessages', () => {
     }
   });
 
+  it("reads the files' own text through the studio's, and never the studio's through theirs", () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      const instance = getI18n(locale);
+
+      expect(instance.t('common.none', { ns: STUDIO_NAMESPACE })).toBe(
+        RESOURCES[locale].translation['common.none'],
+      );
+      expect(instance.t('workbench.title' as never)).toBe('workbench.title');
+    }
+  });
+
   it("leaves the files' own export as it was", () => {
     for (const locale of SUPPORTED_LOCALES) {
       expect(Object.keys(RESOURCES[locale])).toEqual(['translation']);
