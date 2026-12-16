@@ -692,8 +692,12 @@ src/modules/game/
                 #   blastShare (linear falloff), exposureOf (how much of someone it sees),
                 #   blastWounds (hurt and thrown), blastShoves (an impulse over each thing's
                 #   mass), blastSafe; the explosions drawn (addExplosion, ageExplosions)
+    salvo.ts    # a grenade launcher's salvo (SalvoTuning): stepSalvo (idle, charging, firing),
+                #   rangeAt (how far it has charged), targetAhead (the circle's middle),
+                #   impactPoints (a point in it for each grenade); Targeting, what is drawn of it
     grenades.ts # a grenade launcher's grenades (GrenadeTuning): lobVelocity and lobShot (the
-                #   arc that lands one on the crosshair), launchGrenade, flyGrenades (into the
+                #   arc that lands one on a point), arcAhead (that arc, to draw), launchGrenade,
+                #   flyGrenades (into the
                 #   physics engine's world, stepped there, burst as their detonation says,
                 #   taken out once), burstsOn, grenadeMembership; GRENADE_SETTINGS (what of
                 #   them the editor tunes: grenadeSettingsOf)
@@ -820,6 +824,8 @@ src/modules/game/
                    #   between its last two steps, a light blinking quicker as the fuse runs out,
                    #   and their smoke trails; a launcher's grenades are copies of three
                    #   instanced meshes, four draw calls however many fly
+    targeting.ts   # createTargetingView: the salvo's circle, flat on the floor and on the tops of
+                   #   the blocks it reaches, and the arc to it, as dots
     particles.ts   # createParticles: a layer of particles in one draw call (an instanced quad,
                    #   shaped in its shader), facing the camera or lying flat, added or mixed
     laserBeam.ts   # createLaserBeam: where a ray meets the actual meshes (firstHit), the beam
@@ -931,7 +937,7 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   addBlock, addPatrol…, snapped to SNAP; floorPointOf), camera.ts (the Camera
                 #   tab: CAMERA_GROUPS, withCamera, shownView: where a change is seen from);
                 #   physicsDebug.ts (the physics debug view as segments: trackPaths,
-                #   markContacts, grenadesAt, arcAhead, blastSegments, debugSegments;
+                #   markContacts, grenadesAt, blastSegments, debugSegments;
                 #   DEBUG_INKS, COLLIDER_INKS)
   infra/        # tuning.storage.ts (loadTuning / saveTuning / clearTuning: the editor's draft in
                 #   localStorage, and its mark: loadDraftMark, keepSettled, see Saved tuning);
@@ -1011,8 +1017,8 @@ plugin for the dev server only (see Editor).
   - **The game is one plain object** (`GameState`): the player, her heading, vitals, weapon and
     aim, which of her weapons is in her hand (`armed`, 1, 2 or 3), her launcher's `reload`, her
     grenade launcher's `grenadeCooldown`, her weapons' `magazines` (rounds left, and the reload
-    of the one in her hand: see Grenade launcher), the laser and the beam to draw (`beam`, a
-    `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
+    of the one in her hand: see Grenade launcher), her `salvo` and what is drawn of it
+    (`targeting`), the laser and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
     (`rockets`), the grenades (`grenades`), the explosions going off (`explosions`), the drones
     and their shots, the pieces, the step's `noises`, the score (`enemiesDown`), and `before` (what the step began
     from, drawn between; set again on a respawn so nothing glides). `createGameState(setup)`
@@ -1029,7 +1035,8 @@ plugin for the dev server only (see Editor).
   - **Its order is fixed** (its doc comment lists the eleven parts): controls, the weapon picked
     first, the weapon put away no longer reloading; enemies, hearing the last step's noises;
     the player; her weapon, launcher or grenade launcher, as its magazine allows (it reloads
-    first, then fires, then spends the round); the drones; hits; the rockets, then the grenades (the physics engine's
+    first, then fires, then spends the round; a launcher with a salvo charges and sends it here,
+    a grenade a step at most); the drones; hits; the rockets, then the grenades (the physics engine's
     world, stepped once, there), and every burst an explosion; the pieces; the laser, a cut a step at most;
     bolts, health and respawn; the enemies' own sounds. **Tests pin it by its
     effects** (`game.test.ts`): enemies see her where the step found her (they move first), a
@@ -2267,26 +2274,66 @@ plugin for the dev server only (see Editor).
   `content/weapons/grenade-launcher.json`; built in phases from the owner's spec, all six): a
   weapon with a `grenade` (a `GrenadeTuning`) lobs grenades, which the physics engine moves (see
   The physics engine).
+  - **Hold, let go, and a salvo falls on a circle** (its file's `salvo`, a `SalvoTuning`;
+    `lib/salvo.ts`, pure; `GameState.salvo`). A grenade launcher without a `salvo` fires a
+    grenade at the crosshair each `cooldown` while the trigger is held, as this one used to; the
+    tests still play with one (`TEST_GRENADE_LAUNCHER`).
+    - **Charging** (`stepSalvo`): held, the circle's middle goes from `minRange` to `maxRange`
+      of her over `chargeDuration`, evenly, and stays there. Only the range is charged. It is on
+      the vertical line through the crosshair (`targetAhead`), however high or low the camera
+      looks, on top of what stands there, and no further than the map's edge. The crosshair gives
+      it its way, not its distance. She faces it, and the weapon points up the arc to it.
+    - **Let go of, everything is settled in that step**: the circle, and a point for each grenade
+      (`impactPoints`: `count` of them, or the rounds left, spread evenly over `radius` as a
+      sunflower's seeds are, the whole turned by a roll of the seed, so a test replays it). The
+      first leaves then and the rest `interval` apart, each up its own arc from wherever her
+      muzzle is by then. **The nearest goes first**: sent after a further one, it caught it up
+      and the two burst 0.01 s apart.
+    - **Only the player lets go** (`Trigger.released`, `lib/mouse.ts`): the button taken away
+      (Escape, another window, a cancelled pointer) calls a charge off and sends nothing, and so
+      do another weapon, going down, and R, which reloads. On its way out a salvo ends only with
+      another weapon or going down: the trigger and R do nothing, so one is never two. After it,
+      nothing charges until `cooldown` has passed from the last grenade, or the magazine is in.
+    - **Its grenades do not throw one another off** (`Grenade.steady`, until one touches
+      something): the blast of the first pushed the ones still flying up to 2.4 m off their
+      points. Any other blast pushes them as before. Measured on a real world: each bursts within
+      0.11 m of its point, 0.15 to 0.25 s after the last.
+    - **What is drawn is what would be sent** (`Targeting`, worked out in the step from the very
+      `lobShot` a grenade leaves on; `createTargetingView`): the arc is `arcAhead`'s, to the first
+      block in its way or the ground, and only while it charges; the circle lies flat on the floor
+      and on the top of each block it reaches, cut to their edges and the map's, shows faintly
+      through what is in front, and stays until the last grenade has left. Its colour goes from
+      the shot's `color` to its `impactColor` with the charge. One sheet of points draped over the
+      blocks hung down the walls like a curtain: it is a disc a surface instead. It decides
+      nothing: the physics engine flies the grenades.
+    - **The low arc stays low**: near `minRange` it is almost flat, so a wall (2.6 m) close in
+      front stops it, and the preview shows it stopping there. A slower shot (the weapon's
+      `speed`) climbs higher, and reaches less.
+    - **Online**, matches have no shooting yet. A salvo takes only the trigger and the aim ray, in
+      the step, so a server running the step decides its range, points, rounds and blasts itself;
+      nothing of the view goes back into the rules.
+    - `contentProblems` (`salvoProblems`) refuses one on a weapon with no grenades, its nearest
+      past its furthest, a circle whose far side is out of the grenades' reach, and more grenades
+      than the magazine holds.
   - **Who carries one**: the player only, on key 3 (`PlayerDefinition.grenadeLauncher`), held
     where she holds her gun (`carriedGrenadeLauncher`). `contentProblems` refuses one that is no
     weapon or fires no grenades, a weapon with both a `launcher` and a `grenade`, and an enemy
     carrying one.
-  - **It lands where the crosshair is**: `lobShot` sends it from her weapon's muzzle on the low
-    arc of the two that reach the point under the crosshair at its weapon's `speed`
-    (`lobVelocity`, under `PHYSICS.gravity` times its `gravityScale`), the weapon pointed up
-    that arc (`GameState.aim`, `GRENADE.aimAlong` up it), not at the crosshair under it. One
-    out of reach goes at 45° and falls short. `inherit` adds that share of her own going over
-    the floor (0: none). Held or clicked, it fires every `cooldown`
-    (`GameState.grenadeCooldown`), as its magazine allows, and only once the physics engine is
-    in: before, nothing fires, and no cooldown nor round is spent.
+  - **It lands where it is aimed** (its salvo's point; without a salvo, the crosshair):
+    `lobShot` sends it from her weapon's muzzle on the low arc of the two that reach that point
+    at its weapon's `speed` (`lobVelocity`, under `PHYSICS.gravity` times its `gravityScale`), the
+    weapon pointed up that arc (`GameState.aim`, `GRENADE.aimAlong` up it), not at the point under
+    it. One out of reach goes at 45° and falls short. `inherit` adds that share of her own going
+    over the floor (0: none). It fires as its magazine allows, and only once the physics engine is
+    in: before, nothing fires or charges, and no cooldown nor round is spent.
   - **Its magazine** (its file's `magazine`, `lib/magazine.ts`, `GameState.magazines`; phase
     5): 6 rounds, reloaded whole in 2.5 s, with no spare rounds to run out of. A grenade spends
     a round; the last sets it reloading at once, and so does taking it up empty; R starts a
     reload while it is not full. Nothing fires while it reloads (and the weapon is aimed at
-    nothing, so the reload is drawn), and full again it fires in that same step if the trigger
-    is held. A trigger pressed on it empty clicks (`dryFire`). Putting it away calls a reload
+    nothing, so the reload is drawn), and full again it fires, or begins to charge, in that same
+    step if the trigger is held. A trigger pressed on it empty clicks (`dryFire`). Putting it away calls a reload
     off, its rounds kept (no reload runs in her pocket), and so does going down; she comes back
-    with every magazine full, as a game starts. Its fire rate is still `cooldown`. Only her
+    with every magazine full, as a game starts. Only her
     weapons have one: `contentProblems` refuses a magazine on a weapon an enemy carries (they
     never reload). Rockets have none.
   - **Its recoil** (its file's `recoil`, `lib/recoil.ts`; phase 5): only seen. The weapon jumps
@@ -2322,7 +2369,7 @@ plugin for the dev server only (see Editor).
     and its reload's `reload`, `reloaded` and `dryFire` are made stand-ins (see Sound): the
     owner will give recordings later. **The HUD's slot 3** (`WeaponBar`) shows its rounds left
     of those it holds (`5/6`, and a pip each, those left lit), and while it reloads, how far
-    (a bar, in twentieths); `ControlsHint` says what R does.
+    (a bar, in twentieths); `ControlsHint` says what R does, and how the salvo is fired.
   - **Many at once** (phase 6): each has its own id, is in the world exactly while it is in the
     state, bursts once, and never meets another. `game.test.ts` fires one every tenth of a
     second from a magazine of 30, set to burst on a 2.5 s fuse (some 25 in the world at once),
@@ -2334,12 +2381,20 @@ plugin for the dev server only (see Editor).
     a grenade bursting 3.8 m ahead takes 44 of her health, 5.3 m ahead 18, 8.6 m ahead none. The
     6 m radius is kept.
   - **Tuned in the editor** (phase 5; Weapons, the grenade launcher picked): its Magazine
-    (rounds, reload time), its Recoil (kick, muzzle climb, view kick, settles in) and its
+    (rounds, reload time), its Recoil (kick, muzzle climb, view kick, settles in), its Salvo
+    (nearest, furthest, charge time, circle radius, grenades, gap) and its
     Grenades (cooldown, fuse, bounce, and the blast's five, as a launcher's rows:
-    `Tuning.magazines`, `Tuning.recoils`, `Tuning.grenades`). How it goes off (`detonation`)
+    `Tuning.magazines`, `Tuning.recoils`, `Tuning.salvos`, `Tuning.grenades`). How it goes off (`detonation`)
     and the ball (radius, mass, friction, gravity, damping, drag, inherit) stay its file's.
     Export and Save to project write them back to `weapons/grenade-launcher.json`.
-  - **Done when it held**, in a browser on the yard: 3 put it in her hands, a click lobbed a
+  - **Done when it held**. The salvo, in headless Chrome (M1 Pro, a scratch page mounting
+    `GameView`, her untouchable): held, the circle went out from 9 m to 20 m, gold to orange, and
+    stayed there held on; let go, the six left one after another, slot 3 counting down, and burst
+    across it in turn. 1 and Escape while it charged spent no round, and a click during a salvo
+    sent no other. Zoomed in on at 20 m as she walked, the circle did not flicker. Holding it cost
+    one draw call more and about a millisecond of a frame, and twelve salvos in a fight left the
+    scene's objects and textures as they were. The phases before it, when it fired at the
+    crosshair, in a browser on the yard: 3 put it in her hands, a click lobbed a
     grenade onto the floor under the crosshair some 5 m off, seen in flight with its shadow,
     and it burst there 0.2 s later in a 6 m fireball, both sounds played; held, it fired every
     0.8 s. In tests on real worlds a lob lands within 6 cm of its point (to 20 m), one set to
@@ -2396,8 +2451,8 @@ plugin for the dev server only (see Editor).
     unique, sorted by `order`, a level, a prop or a weapon named for its id, every character
     carrying a weapon there is) and `contentProblems` (every
     sound named is a recording, chase speed under the player's, holds over a barricade and at
-    the eye, grip before support, a grenade launcher hers only and firing grenades, a magazine
-    only on her weapons, the laser's hum under an enemy's shot, a level names only
+    the eye, grip before support, a grenade launcher hers only and firing grenades, a salvo
+    within its launcher's reach and magazine, a magazine only on her weapons, the laser's hum under an enemy's shot, a level names only
     types and props there are, decor under a barricade, a camera whose normal view is between
     its tilts: `cameraProblems`) are what the tests, the import script
     and the editor call. `infra/content.test.ts` runs them over the shipped files.
@@ -2490,7 +2545,8 @@ plugin for the dev server only (see Editor).
   `tuning.launchers.<id>` (`TUNING_FIELDS.launchers`: cooldown, range, blast radius, blast
   damage, damage at the edge, blast push, knockback). So are the weapons with a `magazine`
   (`tuning.magazines.<id>`: rounds, reload), a `recoil` (`tuning.recoils.<id>`: kick, climb,
-  view, settle) and a `grenade` (`tuning.grenades.<id>`, `GRENADE_SETTINGS`: cooldown, fuse,
+  view, settle), a `salvo` (`tuning.salvos.<id>`: nearest, furthest, charge time, radius, count,
+  interval) and a `grenade` (`tuning.grenades.<id>`, `GRENADE_SETTINGS`: cooldown, fuse,
   restitution, and the blast's rows as a launcher's), each group with its rows in
   `TUNING_FIELDS` (`WEAPON_GROUPS` lists them), read setting by setting like the rest: a draft
   saved before a group was there reads its defaults. **Their defaults are content**: each
@@ -2586,7 +2642,7 @@ plugin for the dev server only (see Editor).
     sliders (`TUNING_FIELDS.weapons`: how fast its shots fly, what they take off the player).
     Its reset puts back the picked weapon; the header's, every weapon. Under its sliders, a
     part for each of the weapon's other groups it has (`WEAPON_GROUPS`, `TuningPanel group=…`):
-    Magazine, Recoil, Rockets (a launcher) and Grenades (a grenade launcher), put back by the
+    Magazine, Recoil, Rockets (a launcher), Salvo and Grenades (a grenade launcher), put back by the
     same resets. "Carried by" counts her launcher and grenade launcher as hers (`carriersOf`).
     A weapon tuned is a `weapons/<id>.json` changed, in Export and Save to project.
   - **The Character and Enemies sections show their model** (`ModelNote` → `ModelPreview`,
@@ -2978,7 +3034,8 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   `TEST_MISSILE` (a rod for the cuttables' tests), `TEST_LAUNCHER` (a launcher, hers in
   `TEST_CONTENT`) with `TEST_ROCKETS` (its rockets as tuned), and `TEST_GRENADE_LAUNCHER` (hers
   on key 3) with `TEST_GRENADES` (its grenades), `TEST_MAGAZINE` and `TEST_RECOIL` (its
-  magazine, of 3 rounds, and its recoil). The step's tests play on them
+  magazine, of 3 rounds, and its recoil), and `TEST_SALVO_LAUNCHER`, the same with a salvo
+  (`TEST_SALVO`). The step's tests play on them
   with `createBoxLaserPort` (`lib/testLaserPort.ts`) for the laser, and the grenades' on a real
   Rapier world (`createPhysicsWorld`, Rapier's WASM running in Node). Tests of the
   editor, the schema and saved settings read the shipped definitions (`CONTENT`) and

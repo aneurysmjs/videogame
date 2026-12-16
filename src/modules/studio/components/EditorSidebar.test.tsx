@@ -379,12 +379,12 @@ describe('EditorSidebar', () => {
     const user = userEvent.setup();
     const { onTuningChange } = renderSidebar();
     const section = screen.getByRole('region', { name: 'Weapons' });
-    // The grenade launcher as shipped: a magazine, a recoil and grenades, and no rockets.
+    // The grenade launcher as shipped: a magazine, a recoil, a salvo and grenades, and no rockets.
     const lobber = CONTENT.weapons.find((weapon) => weapon.grenade)!;
     const gun = weaponOf(CONTENT.weapons, CONTENT.player.weapon);
 
     await choose(user, { name: 'Weapon', option: gun.label, where: section });
-    for (const part of ['Magazine', 'Recoil', 'Grenades']) {
+    for (const part of ['Magazine', 'Recoil', 'Salvo', 'Grenades']) {
       expect(within(section).queryByRole('region', { name: part })).toBeNull();
     }
     await choose(user, { name: 'Weapon', option: lobber.label, where: section });
@@ -392,6 +392,7 @@ describe('EditorSidebar', () => {
     for (const [part, group] of [
       ['Magazine', 'magazines'],
       ['Recoil', 'recoils'],
+      ['Salvo', 'salvos'],
       ['Grenades', 'grenades'],
     ] as const) {
       const region = within(section).getByRole('region', { name: part });
@@ -406,6 +407,8 @@ describe('EditorSidebar', () => {
     await user.keyboard('{ArrowLeft}');
     (await findSlider('View kick', 'Recoil')).focus();
     await user.keyboard('{ArrowRight}');
+    (await findSlider('Circle radius', 'Salvo')).focus();
+    await user.keyboard('{ArrowRight}');
 
     await vi.waitFor(() => {
       const tuned = latest(onTuningChange);
@@ -417,6 +420,9 @@ describe('EditorSidebar', () => {
       );
       expect(tuned.recoils[lobber.id].view).toBeCloseTo(
         DEFAULT_TUNING.recoils[lobber.id].view + 0.1,
+      );
+      expect(tuned.salvos[lobber.id].radius).toBeCloseTo(
+        DEFAULT_TUNING.salvos[lobber.id].radius + 0.5,
       );
     });
     expect(latest(onTuningChange).weapons).toEqual(DEFAULT_TUNING.weapons);
@@ -430,6 +436,7 @@ describe('EditorSidebar', () => {
       expect(reset.magazines).toEqual(DEFAULT_TUNING.magazines);
       expect(reset.recoils).toEqual(DEFAULT_TUNING.recoils);
       expect(reset.grenades).toEqual(DEFAULT_TUNING.grenades);
+      expect(reset.salvos).toEqual(DEFAULT_TUNING.salvos);
     });
     expect(screen.getByRole('button', { name: 'Reset all Weapons settings' })).toBeDisabled();
   });

@@ -8,10 +8,21 @@ import type {
   Touched,
 } from '@/modules/game/lib/bodies';
 import type { BlastTuning, Burst, Shooter } from '@/modules/game/lib/explosions';
-import type { Vec3 } from '@/modules/game/lib/level';
+import type { Box, Vec3 } from '@/modules/game/lib/level';
+import { rayEntersBox } from '@/modules/game/lib/ray';
 import { ROCKET } from '@/modules/game/lib/rockets';
 import { muzzleFor } from '@/modules/game/lib/shooting';
-import { add, facingAlong, type Quat, scale, sub, unit, ZERO } from '@/modules/game/lib/vec3';
+import {
+  add,
+  facingAlong,
+  length,
+  lerp,
+  type Quat,
+  scale,
+  sub,
+  unit,
+  ZERO,
+} from '@/modules/game/lib/vec3';
 import type { Hold } from '@/modules/game/lib/weapon';
 
 /**
@@ -113,6 +124,8 @@ export const GRENADE = {
    * way the grenade leaves, not at the crosshair under the arc.
    */
   aimAlong: 10,
+  /** Points a second of flight an arc is worked out with (`arcAhead`). */
+  arcSteps: 30,
 } as const;
 
 /** `created`: made by a shot, not yet in the world. `active`: in the world, moved by it. */
@@ -136,6 +149,11 @@ export interface Grenade {
   fuse: number;
   /** At rest, and no longer moved until something wakes it. */
   asleep: boolean;
+  /**
+   * One of a salvo's, still on its arc (it has touched nothing): the blasts of its shooter's own
+   * grenades do not push it, or the first to burst would throw the next ones off theirs.
+   */
+  steady: boolean;
 }
 
 /** The grenades in flight (or rolling, or at rest), everyone's. */
@@ -213,6 +231,57 @@ export function lobShot({ feet, target, hold, speed, gravity }: LobShotParams): 
   return { origin, velocity: lobVelocity({ from: origin, to: target, speed, gravity }), aim };
 }
 
+export interface ArcAheadParams {
+  from: Vec3;
+  velocity: Vec3;
+  /** Metres a second², down. */
+  gravity: number;
+  /** What it would meet. */
+  blocks: readonly Box[];
+  /** Seconds of flight, at most. */
+  seconds: number;
+}
+
+/**
+ * Where a grenade going at `velocity` from `from` would go with nothing but its weight on it: its
+ * arc for `seconds` of flight, up to the first block it would meet or the floor. Only a
+ * prediction, drawn (the salvo's preview, the physics debug view): the physics engine flies it.
+ */
+export function arcAhead({ from, velocity, gravity, blocks, seconds }: ArcAheadParams): Vec3[] {
+  const steps = Math.round(seconds * GRENADE.arcSteps);
+  const points = [from];
+
+  for (let step = 1; step <= steps; step += 1) {
+    const t = step / GRENADE.arcSteps;
+    const next = {
+      x: from.x + velocity.x * t,
+      y: from.y + velocity.y * t - (gravity * t * t) / 2,
+      z: from.z + velocity.z * t,
+    };
+    const last = points[points.length - 1];
+    const floored = next.y <= 0;
+    // Down to the floor, it stops where it crosses it.
+    const to = floored ? lerp(last, next, last.y / (last.y - next.y)) : next;
+
+    const way = sub(to, last);
+    const far = length(way);
+    const ahead = unit(way);
+    const met = ahead
+      ? Math.min(far, ...blocks.map((block) => rayEntersBox(last, ahead, block) ?? Infinity))
+      : far;
+    if (ahead && met < far) {
+      points.push(add(last, ahead, met));
+      break;
+    }
+    points.push(to);
+    if (floored) {
+      break;
+    }
+  }
+
+  return points;
+}
+
 export interface LaunchGrenadeParams {
   /** The muzzle it leaves from. */
   from: Vec3;
@@ -221,12 +290,14 @@ export interface LaunchGrenadeParams {
   by: Shooter;
   /** Seconds on its fuse. */
   fuse: number;
+  /** It is one of a salvo's (`Grenade.steady`): not, unless given. */
+  steady?: boolean;
 }
 
 /** A grenade made by a shot: it goes into the world as the step's grenades fly. */
 export function launchGrenade(
   state: Grenades,
-  { from, velocity, weapon, by, fuse }: LaunchGrenadeParams,
+  { from, velocity, weapon, by, fuse, steady = false }: LaunchGrenadeParams,
 ): Grenades {
   const grenade: Grenade = {
     id: state.nextId,
@@ -239,6 +310,7 @@ export function launchGrenade(
     spin: ZERO,
     fuse,
     asleep: false,
+    steady,
   };
 
   return { flying: [...state.flying, grenade], nextId: state.nextId + 1 };
@@ -388,6 +460,7 @@ export function flyGrenades(
       spin: body.spin,
       fuse,
       asleep: body.asleep,
+      steady: grenade.steady && its.length === 0,
     });
   }
 

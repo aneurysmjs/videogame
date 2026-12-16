@@ -43,6 +43,12 @@ export interface ShootingState extends Flight {
 export interface Trigger {
   held: boolean;
   pressed: boolean;
+  /**
+   * The player let go of the button since the last step: what sends a charged salvo
+   * (`lib/salvo.ts`). Not set when the game took the button away (the mouse let go of, the focus
+   * lost): the button is then just no longer held, and a charge is called off.
+   */
+  released?: boolean;
 }
 
 /** A shot to take: from the muzzle toward the aimed-at point. */

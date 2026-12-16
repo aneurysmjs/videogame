@@ -145,7 +145,9 @@ export function buttonDown(state: MouseState, button: number, locked: boolean): 
 /** A mouse button came up. A click not yet read still fires. */
 export function buttonUp(state: MouseState, button: number): MouseState {
   if (button === LEFT_BUTTON) {
-    return state.trigger.held ? { ...state, trigger: { ...state.trigger, held: false } } : state;
+    return state.trigger.held
+      ? { ...state, trigger: { ...state.trigger, held: false, released: true } }
+      : state;
   }
 
   return button === RIGHT_BUTTON && state.laser ? { ...state, laser: false } : state;
@@ -184,10 +186,15 @@ export function buttonChanged(
 
 /**
  * Let go of every button: for a cancelled pointer, which reports no button. A click not yet read
- * still fires.
+ * still fires, but the player did not let go of anything (`Trigger.released`).
  */
 export function releaseTrigger(state: MouseState): MouseState {
-  return buttonUp(buttonUp(state, LEFT_BUTTON), RIGHT_BUTTON);
+  const { trigger } = state;
+
+  return buttonUp(
+    trigger.held ? { ...state, trigger: { ...trigger, held: false } } : state,
+    RIGHT_BUTTON,
+  );
 }
 
 export interface TriggerRead {
@@ -195,13 +202,16 @@ export interface TriggerRead {
   state: MouseState;
 }
 
-/** The trigger for one physics step; consumes the press, so it is reported once. */
+/** The trigger for one physics step; consumes the press and the release, each reported once. */
 export function readTrigger(state: MouseState): TriggerRead {
+  const { trigger } = state;
+
   return {
-    trigger: state.trigger,
-    state: state.trigger.pressed
-      ? { ...state, trigger: { ...state.trigger, pressed: false } }
-      : state,
+    trigger,
+    state:
+      trigger.pressed || trigger.released
+        ? { ...state, trigger: { held: trigger.held, pressed: false } }
+        : state,
   };
 }
 

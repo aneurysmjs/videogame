@@ -135,6 +135,9 @@ export const magazineTuningSchema = groupSchema(TUNING_FIELDS.magazines);
 /** How a weapon kicks: the editor's rows (`TUNING_FIELDS.recoils`). */
 export const recoilTuningSchema = groupSchema(TUNING_FIELDS.recoils);
 
+/** The salvo a grenade launcher charges: the editor's rows (`TUNING_FIELDS.salvos`). */
+export const salvoTuningSchema = groupSchema(TUNING_FIELDS.salvos);
+
 /** What the editor changes of a grenade launcher's grenades: its rows (`TUNING_FIELDS.grenades`). */
 export const grenadeSettingsSchema = groupSchema(TUNING_FIELDS.grenades);
 
@@ -261,6 +264,7 @@ export const weaponDefinitionSchema = z.strictObject({
   recoil: strictGroupSchema(TUNING_FIELDS.recoils).optional(),
   launcher: strictGroupSchema(TUNING_FIELDS.launchers).optional(),
   grenade: grenadeSchema.optional(),
+  salvo: strictGroupSchema(TUNING_FIELDS.salvos).optional(),
 }) satisfies z.ZodType<WeaponDefinition>;
 
 export const propDefinitionSchema = z.strictObject({

@@ -37,6 +37,7 @@ describe('tuningSchema', () => {
       magazines: Object.keys(TEST_TUNING.magazines),
       recoils: Object.keys(TEST_TUNING.recoils),
       grenades: Object.keys(TEST_TUNING.grenades),
+      salvos: Object.keys(TEST_TUNING.salvos),
     });
 
     expect(schema.parse(TEST_TUNING)).toEqual(TEST_TUNING);
@@ -61,8 +62,8 @@ describe('tuningSchema', () => {
         `weapons.${weapon}`,
         DEFAULT_TUNING.weapons[weapon],
       ]),
-      // And every weapon with a part (rockets, a magazine, a recoil, grenades) has all of it.
-      ...(['launchers', 'magazines', 'recoils', 'grenades'] as const).flatMap((group) =>
+      // And every weapon with a part (rockets, a magazine, a recoil, grenades, a salvo) has all of it.
+      ...(['launchers', 'magazines', 'recoils', 'grenades', 'salvos'] as const).flatMap((group) =>
         Object.entries(DEFAULT_TUNING[group]).map(
           ([weapon, values]): [TuningGroup, string, unknown] => [
             group,
@@ -189,19 +190,26 @@ describe('parseSavedTuning', () => {
           { ...grenade, fuse: 2, restitution: 0.5 },
         ]),
       ),
+      salvos: Object.fromEntries(
+        Object.entries(DEFAULT_TUNING.salvos).map(([id, salvo]) => [
+          id,
+          { ...salvo, count: 4, maxRange: 15 },
+        ]),
+      ),
     };
 
     expect(parseSavedTuning(saved(tuning))).toEqual(tuning);
   });
 
-  it('reads a draft saved before weapons had magazines, recoils and grenade rows: theirs are the defaults', () => {
-    const { magazines: _m, recoils: _r, grenades: _g, ...before } = DEFAULT_TUNING;
+  it('reads a draft saved before weapons had magazines, recoils, grenade rows and salvos: theirs are the defaults', () => {
+    const { magazines: _m, recoils: _r, grenades: _g, salvos: _s, ...before } = DEFAULT_TUNING;
     const read = parseSavedTuning(
       saved({ ...before, weapons: { ...before.weapons }, character: { speed: 4 } }),
     );
 
     expect(read.magazines).toEqual(DEFAULT_TUNING.magazines);
     expect(read.recoils).toEqual(DEFAULT_TUNING.recoils);
+    expect(read.salvos).toEqual(DEFAULT_TUNING.salvos);
     expect(read.grenades).toEqual(DEFAULT_TUNING.grenades);
     expect(read.character.speed).toBe(4);
   });
