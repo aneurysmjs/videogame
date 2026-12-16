@@ -9,6 +9,7 @@ import {
   blastWounds,
   EXPLOSION,
   exposureOf,
+  sightLinesOf,
   type Heft,
   NO_EXPLOSIONS,
 } from '@/modules/game/lib/explosions';
@@ -52,8 +53,8 @@ describe('addExplosion and ageExplosions', () => {
     const two = addExplosion(one, { at: vec(3, 1, 0), radius: 3.5, weapon: 'launcher' });
 
     expect(two.going).toEqual([
-      { id: 1, at: vec(1, 0, 2), radius: 6, weapon: 'lobber', age: 0 },
-      { id: 2, at: vec(3, 1, 0), radius: 3.5, weapon: 'launcher', age: 0 },
+      { id: 1, at: vec(1, 0, 2), radius: 6, weapon: 'lobber', age: 0, among: [] },
+      { id: 2, at: vec(3, 1, 0), radius: 3.5, weapon: 'launcher', age: 0, among: [] },
     ]);
     expect(two.nextId).toBe(3);
 
@@ -90,6 +91,21 @@ describe('exposureOf', () => {
     expect(exposureOf({ at: ON_THE_FLOOR, box: standingAt(1, 3), blocks: [BARRICADE] })).toBe(
       1 / 3,
     );
+  });
+});
+
+describe('sightLinesOf', () => {
+  it('runs a line to their legs, middle and head, each cut or not: what exposure counts', () => {
+    const box = standingAt(1, 3);
+    const lines = sightLinesOf({ at: ON_THE_FLOOR, box, blocks: [BARRICADE] });
+    const height = box.max.y - box.min.y;
+
+    expect(lines.map(({ to }) => to.y)).toEqual(
+      EXPLOSION.sightLines.map((share) => box.min.y + height * share),
+    );
+    expect(lines.every(({ from }) => from === ON_THE_FLOOR)).toBe(true);
+    // The barricade cuts the legs' and the middle's; the head's goes over it.
+    expect(lines.map(({ clear }) => clear)).toEqual([false, false, true]);
   });
 });
 

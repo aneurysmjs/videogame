@@ -1,10 +1,28 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createGrenadeView, type GrenadeView } from '@/modules/game/engine/grenades';
-import { TEST_GRENADE_LAUNCHER, TEST_GRENADES, TEST_RIFLE } from '@/modules/game/lib/fixtures';
-import type { Grenade, Grenades } from '@/modules/game/lib/grenades';
+import { createPhysicsWorld, loadPhysics } from '@/modules/game/engine/physicsWorld';
+import type { BodiesStep } from '@/modules/game/lib/bodies';
+import { STEP } from '@/modules/game/lib/clock';
+import { defaultTuning } from '@/modules/game/lib/content';
+import {
+  TEST_CONTENT,
+  TEST_GRENADE_LAUNCHER,
+  TEST_GRENADES,
+  TEST_LEVEL_DEFINITION,
+  TEST_RIFLE,
+} from '@/modules/game/lib/fixtures';
+import {
+  createGameState,
+  type GameInput,
+  type GameSetup,
+  gameSetup,
+  stepGame,
+} from '@/modules/game/lib/game';
+import { type Grenade, type Grenades, grenadeSettingsOf } from '@/modules/game/lib/grenades';
 import { ROCKET } from '@/modules/game/lib/rockets';
-import { facingAlong, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
+import { createBoxLaserPort } from '@/modules/game/lib/testLaserPort';
+import { facingAlong, sub, unit, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
 
 /** A grenade of the test launcher's, in the world, at `x` along the floor, 1 m up. */
 const grenade = (id: number, x: number): Grenade => ({
@@ -31,8 +49,20 @@ interface FlyParams {
 /** The camera the trail is seen from. */
 const CAMERA = new THREE.PerspectiveCamera();
 
-/** Every group in the scene: a grenade each. */
-const groupsIn = (scene: THREE.Scene) => scene.children.filter((child) => child.type === 'Group');
+/** The meshes the grenades are drawn with: three a launcher, a copy a grenade in each. */
+const partsIn = (scene: THREE.Scene) =>
+  scene.children.filter(
+    (child): child is THREE.InstancedMesh => child instanceof THREE.InstancedMesh,
+  );
+
+/** How big the light of the first grenade drawn is: 1 lit, less between blinks. */
+function lightOf(scene: THREE.Scene): number {
+  const light = partsIn(scene).find(({ name }) => name === 'grenade lights');
+  const matrix = new THREE.Matrix4();
+  light?.getMatrixAt(0, matrix);
+
+  return new THREE.Vector3().setFromMatrixScale(matrix).x;
+}
 
 const view = () => {
   const scene = new THREE.Scene();
@@ -54,12 +84,17 @@ describe('createGrenadeView', () => {
       elapsed: 0,
       camera: CAMERA,
     });
-    const [drawn] = groupsIn(scene);
+    const drawn = grenades.at(1)!;
+    const [shells] = partsIn(scene);
+    const placed = new THREE.Matrix4();
+    shells.getMatrixAt(0, placed);
 
     expect(drawn.position.x).toBeCloseTo(1.25, 6);
     expect(drawn.position.y).toBeCloseTo(1, 6);
     // A quarter of the way round from unturned to facing +x: a quarter of 90° about y.
-    expect(2 * Math.acos(drawn.quaternion.w)).toBeCloseTo(Math.PI / 8, 6);
+    expect(2 * Math.acos(drawn.orientation.w)).toBeCloseTo(Math.PI / 8, 6);
+    // Its copy of the shell is drawn there.
+    expect(new THREE.Vector3().setFromMatrixPosition(placed).x).toBeCloseTo(1.25, 6);
     grenades.dispose();
   });
 
@@ -74,7 +109,8 @@ describe('createGrenadeView', () => {
     });
 
     expect(grenades.drawn()).toBe(2);
-    expect(groupsIn(scene).map(({ position }) => position.x)).toEqual([3, 5]);
+    expect([grenades.at(1)?.position.x, grenades.at(2)?.position.x]).toEqual([3, 5]);
+    expect(partsIn(scene).map(({ count }) => count)).toEqual([2, 2, 2]);
 
     grenades.sync({
       grenades: flying(grenade(2, 6)),
@@ -85,7 +121,8 @@ describe('createGrenadeView', () => {
     });
 
     expect(grenades.drawn()).toBe(1);
-    expect(groupsIn(scene)).toHaveLength(1);
+    expect(grenades.at(1)).toBeNull();
+    expect(partsIn(scene).map(({ count }) => count)).toEqual([1, 1, 1]);
     grenades.dispose();
   });
 
@@ -104,9 +141,7 @@ describe('createGrenadeView', () => {
           elapsed: 1 / 600,
           camera: CAMERA,
         });
-        const [drawn] = groupsIn(scene);
-        const light = drawn.children[2];
-        const on = light.scale.x === 1;
+        const on = lightOf(scene) === 1;
         if (on && !lit) {
           count += 1;
         }
@@ -134,7 +169,39 @@ describe('createGrenadeView', () => {
     });
 
     expect(grenades.drawn()).toBe(0);
-    expect(groupsIn(scene)).toEqual([]);
+    expect(partsIn(scene)).toEqual([]);
+    grenades.dispose();
+  });
+
+  it('draws any number of a launcher’s grenades as copies of the same three meshes', () => {
+    const { scene, grenades } = view();
+    const many = (count: number) =>
+      flying(...Array.from({ length: count }, (_, n) => grenade(n + 1, n)));
+    const show = (shown: Grenades) =>
+      grenades.sync({ grenades: shown, before: flying(), alpha: 1, elapsed: 0, camera: CAMERA });
+
+    show(many(1));
+    const meshes = scene.children.length;
+    const [firstShells] = partsIn(scene);
+    const letGo = vi.fn<() => void>();
+    firstShells.addEventListener('dispose', letGo);
+    show(many(40));
+
+    // Made again with room for all forty, the first let go of: still three meshes, one casting
+    // its shadow, each drawing forty copies, each where its grenade is.
+    expect(scene.children).toHaveLength(meshes);
+    expect(letGo).toHaveBeenCalledOnce();
+    expect(partsIn(scene).map(({ count }) => count)).toEqual([40, 40, 40]);
+    expect(partsIn(scene).map(({ castShadow }) => castShadow)).toEqual([true, false, false]);
+    expect(grenades.at(40)?.position.x).toBe(39);
+
+    // None left: none drawn, and no draw call.
+    show(flying());
+    expect(partsIn(scene).map(({ count, visible }) => [count, visible])).toEqual([
+      [0, false],
+      [0, false],
+      [0, false],
+    ]);
     grenades.dispose();
   });
 
@@ -155,7 +222,10 @@ describe('createGrenadeView', () => {
 
   it('leaves a trail of puffs in flight, one every so far, drawn in one mesh', () => {
     const { scene, grenades } = view();
-    const meshes = () => scene.children.filter((child) => child instanceof THREE.Mesh);
+    const meshes = () =>
+      scene.children.filter(
+        (child) => child instanceof THREE.Mesh && !(child instanceof THREE.InstancedMesh),
+      );
 
     // 4 m at 10 m/s: some ten puffs, a few faded already.
     fly(grenades);
@@ -200,6 +270,103 @@ describe('createGrenadeView', () => {
     }
 
     expect(grenades.puffs()).toBe(0);
+    grenades.dispose();
+  });
+
+  it('draws every grenade where the physics engine’s world has it, step after step', async () => {
+    // The step on a real world, her grenade launcher held on a spot 6 m in front of her, a
+    // grenade every tenth of a second: the view is given each step's state, as `createGame`
+    // gives it.
+    const tuning = defaultTuning(TEST_CONTENT);
+    const id = TEST_GRENADE_LAUNCHER.id;
+    const setup: GameSetup = gameSetup({
+      content: TEST_CONTENT,
+      level: TEST_LEVEL_DEFINITION.id,
+      tuning: {
+        ...tuning,
+        drones: { ...tuning.drones, count: 0 },
+        grenades: { [id]: { ...grenadeSettingsOf(TEST_GRENADES), cooldown: 0.1 } },
+        magazines: { [id]: { rounds: 30, reload: 0.2 } },
+      },
+      seed: 1,
+      mode: 'frozen',
+      untouchable: true,
+    });
+    const world = createPhysicsWorld(await loadPhysics(), { level: setup.level });
+    onTestFinished(() => world.dispose());
+    let told: BodiesStep | null = null;
+    world.watch((step) => {
+      told = step;
+    });
+    const { scene, grenades } = view();
+    let state = createGameState(setup);
+    const feet = state.player.position;
+    const eye = { x: feet.x, y: feet.y + 2, z: feet.z + 3 };
+    const spot = { x: feet.x, y: 0, z: feet.z - 6 };
+    const fire: GameInput = {
+      intent: { forward: 0, strafe: 0, turn: 0, jump: false },
+      cameraYaw: Math.PI,
+      trigger: { held: true, pressed: true },
+      laser: { toggled: false, held: false },
+      aim: { origin: eye, direction: unit(sub(spot, eye))!, near: 3 },
+      pick: 3,
+    };
+    let most = 0;
+
+    for (let n = 0; n < Math.round(2 / STEP); n++) {
+      told = null;
+      state = stepGame(state, {
+        input:
+          n < Math.round(1 / STEP) ? fire : { ...fire, trigger: { held: false, pressed: false } },
+        dt: STEP,
+        setup,
+        ports: { laser: createBoxLaserPort(), bodies: world },
+      }).state;
+      const { flying } = state.grenades;
+      // The world as the step left it, the bodies burst in it taken out since.
+      const inWorld = new Map(
+        (told as BodiesStep | null)?.bodies.map((body) => [body.id, body.position]) ?? [],
+      );
+
+      grenades.sync({
+        grenades: state.grenades,
+        before: state.before.grenades,
+        alpha: 1,
+        elapsed: STEP,
+        camera: CAMERA,
+      });
+      most = Math.max(most, flying.length);
+
+      expect(grenades.drawn()).toBe(flying.length);
+      expect(world.bodyCount()).toBe(flying.length);
+      for (const grenade of flying) {
+        const drawn = grenades.at(grenade.id)!.position;
+        const there = inWorld.get(grenade.id)!;
+        expect([drawn.x, drawn.y, drawn.z]).toEqual([
+          expect.closeTo(there.x, 9),
+          expect.closeTo(there.y, 9),
+          expect.closeTo(there.z, 9),
+        ]);
+      }
+
+      // At the start of the frame's way between steps, each is where the world had it a step ago.
+      grenades.sync({
+        grenades: state.grenades,
+        before: state.before.grenades,
+        alpha: 0,
+        elapsed: 0,
+        camera: CAMERA,
+      });
+      for (const grenade of state.before.grenades.flying.filter(({ id: each }) =>
+        flying.some((now) => now.id === each),
+      )) {
+        expect(grenades.at(grenade.id)!.position.x).toBeCloseTo(grenade.position.x, 9);
+      }
+    }
+
+    expect(most).toBeGreaterThanOrEqual(3);
+    expect(state.grenades.flying).toEqual([]);
+    expect(partsIn(scene).map(({ count }) => count)).toEqual([0, 0, 0]);
     grenades.dispose();
   });
 

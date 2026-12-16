@@ -50,10 +50,34 @@ export function loadPhysics(): Promise<RapierModule> {
   return loading;
 }
 
+/**
+ * Every collider in the world as Rapier holds it, drawn as lines: two points a segment
+ * (`vertices`, three numbers a point) and a colour a point (`colors`, red, green, blue, alpha).
+ */
+export interface PhysicsLines {
+  vertices: Float32Array;
+  colors: Float32Array;
+}
+
+/** Told every step of the world, as the step was told it. */
+export type StepWatcher = (step: BodiesStep) => void;
+
 /** A world of a game's: the port the step moves its bodies through, and what else it is asked. */
 export interface PhysicsWorld extends BodiesPort {
   /** How many bodies the world holds besides the level. */
   bodyCount(): number;
+  /**
+   * Every collider in the world, the level's included, as Rapier holds it (its debug render):
+   * for the admin's physics debug view, and for tests that what was taken out is gone. Worked
+   * out at each call: nothing of it is kept or paid for otherwise.
+   */
+  debugLines(): PhysicsLines;
+  /**
+   * Hear every step of the world from now on (the admin's physics debug view: where bodies
+   * touched): `watcher` is told what the step was. Returns what stops it. With none, a step
+   * tells no one.
+   */
+  watch(watcher: StepWatcher): () => void;
   /** Free the world in WebAssembly's memory. After it, using the world is an error. */
   dispose(): void;
 }
@@ -130,6 +154,7 @@ export function createPhysicsWorld(
   /** The movers, by the rules' id, and each one's id by its collider's handle. */
   const movers = new Map<number, HeldMover>();
   const moverByCollider = new Map<number, number>();
+  const watchers = new Set<StepWatcher>();
   let disposed = false;
 
   function alive() {
@@ -339,16 +364,40 @@ export function createPhysicsWorld(
       // The engine's order of events is its own: told back in the bodies' order.
       touches.sort((a, b) => a.id - b.id);
 
-      return { bodies: [...bodies].map(([id, held]) => stateOf(id, held)), touches };
+      const stepped: BodiesStep = {
+        bodies: [...bodies].map(([id, held]) => stateOf(id, held)),
+        touches,
+      };
+      for (const watcher of watchers) {
+        watcher(stepped);
+      }
+
+      return stepped;
     },
 
     bodyCount: () => bodies.size,
+
+    debugLines() {
+      alive();
+      const { vertices, colors } = world.debugRender();
+
+      return { vertices, colors };
+    },
+
+    watch(watcher) {
+      watchers.add(watcher);
+
+      return () => {
+        watchers.delete(watcher);
+      };
+    },
 
     dispose() {
       if (disposed) {
         return;
       }
       disposed = true;
+      watchers.clear();
       bodies.clear();
       idByCollider.clear();
       movers.clear();

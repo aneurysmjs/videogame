@@ -21,6 +21,7 @@ import { PauseMenu } from '@/modules/game/components/PauseMenu';
 import { FinalScore, PlayerHud } from '@/modules/game/components/PlayerHud';
 import { WeaponBar } from '@/modules/game/components/WeaponBar';
 import type { Game } from '@/modules/game/engine/createGame';
+import type { MakeOverlay } from '@/modules/game/engine/frame';
 import { type GameRun, type GameRuns, NO_RUNS } from '@/modules/game/hooks/useGameRuns';
 import {
   type AssetProgress,
@@ -65,6 +66,12 @@ export interface GameTools {
   aside?: ReactNode;
   /** The tools are in use (the editor open): letting go of the mouse to use them pauses nothing. */
   inUse?: boolean;
+  /**
+   * Drawn in the game's own scene, over what it draws (`Game.setOverlay`: the physics debug
+   * view), or `null` for nothing. A change goes to the game running; a new game starts with it.
+   * Left out, the game is never asked.
+   */
+  debug?: MakeOverlay | null;
 }
 
 interface GameViewProps {
@@ -183,8 +190,8 @@ export const GameView: FC<GameViewProps> = ({
     (
       createGame: typeof import('@/modules/game/engine/createGame').createGame,
       container: HTMLElement,
-    ) =>
-      createGame(container, {
+    ) => {
+      const game = createGame(container, {
         level,
         events: {
           onEnemiesDown: enemiesDown.set,
@@ -197,7 +204,13 @@ export const GameView: FC<GameViewProps> = ({
         },
         assets: assetStore,
         tuning,
-      }),
+      });
+      if (tools?.debug) {
+        game.setOverlay(tools.debug);
+      }
+
+      return game;
+    },
   );
 
   useEffect(() => {
@@ -262,6 +275,14 @@ export const GameView: FC<GameViewProps> = ({
   useEffect(() => {
     gameRef.current?.setTuning(tuning);
   }, [tuning]);
+
+  // So does the debug view switched on or off; a game that was never given one is never asked.
+  const debug = tools?.debug;
+  useEffect(() => {
+    if (debug !== undefined) {
+      gameRef.current?.setOverlay(debug);
+    }
+  }, [debug]);
 
   const playing = status === 'running' && !exited;
   const finished =
