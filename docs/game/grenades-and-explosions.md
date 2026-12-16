@@ -83,7 +83,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   The physics engine).
   - **Hold, let go, and a salvo falls on a circle** (its file's `salvo`, a `SalvoTuning`;
     `lib/salvo.ts`, pure; `GameState.salvo`). A grenade launcher without a `salvo` fires a
-    grenade at the crosshair each `cooldown` while the trigger is held, as this one used to; the
+    grenade at the crosshair as fast as its fire's `rate` while the trigger is held (its `mode`
+    is `automatic`), as this one used to; the
     tests still play with one (`TEST_GRENADE_LAUNCHER`).
     - **Charging** (`stepSalvo`): held, the circle's middle goes from `minRange` to `maxRange`
       of her over `chargeDuration`, evenly, and stays there. Only the range is charged. It is on
@@ -100,7 +101,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       (Escape, another window, a cancelled pointer) calls a charge off and sends nothing, and so
       do another weapon, going down, and R, which reloads. On its way out a salvo ends only with
       another weapon or going down: the trigger and R do nothing, so one is never two. After it,
-      nothing charges until `cooldown` has passed from the last grenade, or the magazine is in.
+      nothing charges until its fire's `rate` allows another after the last grenade (75 a
+      minute: 0.8 s), or the magazine is in. A launcher with a salvo fires on a `charge` (`fireProblems`).
     - **Its grenades do not throw one another off** (`Grenade.steady`, until one touches
       something): the blast of the first pushed the ones still flying up to 2.4 m off their
       points. Any other blast pushes them as before. Measured on a real world: each bursts within
@@ -190,7 +192,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **Tuned in the editor** (phase 5; Weapons, the grenade launcher picked): its Magazine
     (rounds, reload time), its Recoil (kick, muzzle climb, view kick, settles in), its Salvo
     (nearest, furthest, charge time, circle radius, grenades, gap) and its
-    Grenades (cooldown, fuse, bounce, and the blast's five, as a launcher's rows:
+    Firing (its fire rate, `Tuning.fires`), Grenades (fuse, bounce, and the blast's five, as a
+    launcher's rows:
     `Tuning.magazines`, `Tuning.recoils`, `Tuning.salvos`, `Tuning.grenades`). How it goes off (`detonation`)
     and the ball (radius, mass, friction, gravity, damping, drag, inherit) stay its file's.
     Export and Save to project write them back to `weapons/grenade-launcher.json`.

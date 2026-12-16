@@ -2,6 +2,7 @@ import type { CharacterTuning } from '@/modules/game/lib/character';
 import type { DroneTuning } from '@/modules/game/lib/drones';
 import type { EnemyTuning, EnemyTunings } from '@/modules/game/lib/enemies';
 import type { EnemySounds } from '@/modules/game/lib/enemySounds';
+import type { FireSettings, FireSettingTunings } from '@/modules/game/lib/fire';
 import type { GrenadeSettings, GrenadeSettingTunings } from '@/modules/game/lib/grenades';
 import type { MagazineTuning, MagazineTunings } from '@/modules/game/lib/magazine';
 import type { RecoilTuning, RecoilTunings } from '@/modules/game/lib/recoil';
@@ -30,6 +31,11 @@ export interface Tuning {
   enemies: EnemyTunings;
   /** What each weapon's shots do, by its id: whoever carries it fires them so. */
   weapons: WeaponTunings;
+  /**
+   * How fast each weapon fires at most, in shots a minute, by its id (`FireSettings`; its mode is
+   * its file's): every weapon has one.
+   */
+  fires: FireSettingTunings;
   /**
    * What each launcher's rockets do, by its weapon's id: only the weapons that are launchers
    * (`WeaponDefinition.launcher`) have settings here.
@@ -68,6 +74,7 @@ export type TuningGroup =
   | 'drones'
   | 'enemies'
   | 'weapons'
+  | 'fires'
   | 'launchers'
   | 'magazines'
   | 'recoils'
@@ -77,6 +84,7 @@ export type TuningGroup =
 /** The groups that hold a weapon's settings, by its id: the Weapons section's parts. */
 export const WEAPON_GROUPS = [
   'weapons',
+  'fires',
   'magazines',
   'recoils',
   'launchers',
@@ -90,7 +98,7 @@ export type WeaponGroup = (typeof WEAPON_GROUPS)[number];
  * What a setting is counted in: `s` for seconds, `×` for a multiple, `N·s` for an impulse… Empty
  * for a plain count.
  */
-export type Unit = '' | 'm' | 'm/s' | 'N·s' | 's' | '°' | '×';
+export type Unit = '' | 'm' | 'm/s' | 'N·s' | 's' | '°' | '×' | '/min';
 
 /**
  * One setting, as the editor shows it. Its label and hint are keys of the studio's text
@@ -286,19 +294,26 @@ const WEAPON_TUNING_FIELDS: Fields<WeaponTuning> = [
 ];
 
 /**
+ * How fast one weapon fires, in shots a minute: every weapon has it, and higher is faster. From a
+ * launcher's slowest (one every 10 s) to the quickest automatic (a twentieth of a second apart).
+ */
+const FIRE_FIELDS: Fields<FireSettings> = [
+  {
+    key: 'rate',
+    label: 'tuning.fires.rate.label',
+    hint: 'tuning.fires.rate.hint',
+    min: 6,
+    max: 1200,
+    step: 1,
+    unit: '/min',
+  },
+];
+
+/**
  * The settings of one launcher's rockets: every launcher has the same. A rocket flies at its
  * weapon's speed, and its weapon's damage is what a square hit adds to the blast.
  */
 const LAUNCHER_FIELDS: Fields<LauncherTuning> = [
-  {
-    key: 'cooldown',
-    label: 'tuning.launchers.cooldown.label',
-    hint: 'tuning.launchers.cooldown.hint',
-    min: 0.5,
-    max: 10,
-    step: 0.1,
-    unit: 's',
-  },
   {
     key: 'range',
     label: 'tuning.launchers.range.label',
@@ -362,7 +377,7 @@ const MAGAZINE_FIELDS: Fields<MagazineTuning> = [
     label: 'tuning.magazines.rounds.label',
     hint: 'tuning.magazines.rounds.hint',
     min: 1,
-    max: 30,
+    max: 100,
     step: 1,
     unit: '',
   },
@@ -425,19 +440,10 @@ function blastRow<
 }
 
 /**
- * What the editor changes of a grenade launcher's grenades: how often, the fuse, the bounce, and
- * its blast, whose rows are the launchers' (the same blast, the same text).
+ * What the editor changes of a grenade launcher's grenades: the fuse, the bounce, and its blast,
+ * whose rows are the launchers' (the same blast, the same text).
  */
 const GRENADE_FIELDS: Fields<GrenadeSettings> = [
-  {
-    key: 'cooldown',
-    label: 'tuning.grenades.cooldown.label',
-    hint: 'tuning.grenades.cooldown.hint',
-    min: 0.1,
-    max: 10,
-    step: 0.05,
-    unit: 's',
-  },
   {
     key: 'fuse',
     label: 'tuning.grenades.fuse.label',
@@ -465,8 +471,8 @@ const GRENADE_FIELDS: Fields<GrenadeSettings> = [
 
 /**
  * The salvo a grenade launcher charges: how far, how quickly, over how wide a circle, and how many
- * grenades how far apart. How fast they fly, their blast and the cooldown after them are the
- * weapon's other groups' (`weapons`, `grenades`).
+ * grenades how far apart. How fast they fly, their blast and the wait after them are the weapon's
+ * other groups' (`weapons`, `grenades`, `fires`).
  */
 const SALVO_FIELDS: Fields<SalvoTuning> = [
   {
@@ -531,6 +537,7 @@ export interface TuningFields {
   drones: Fields<DroneTuning>;
   enemies: Fields<EnemyTuning>;
   weapons: Fields<WeaponTuning>;
+  fires: Fields<FireSettings>;
   launchers: Fields<LauncherTuning>;
   magazines: Fields<MagazineTuning>;
   recoils: Fields<RecoilTuning>;
@@ -541,7 +548,7 @@ export interface TuningFields {
 /**
  * The rows of each group. The enemies' are those of one type: each type has them all, so their
  * values are at `enemies.<type>.<key>`; the weapons' likewise, at `weapons.<weapon>.<key>`, and
- * the other weapons' groups (`WEAPON_GROUPS`: launchers, magazines, recoils, grenades,
+ * the other weapons' groups (`WEAPON_GROUPS`: fires, launchers, magazines, recoils, grenades,
  * salvos) at `<group>.<weapon>.<key>`, for the weapons that have one.
  */
 export const TUNING_FIELDS: TuningFields = {
@@ -686,6 +693,7 @@ export const TUNING_FIELDS: TuningFields = {
   ],
   enemies: ENEMY_FIELDS,
   weapons: WEAPON_TUNING_FIELDS,
+  fires: FIRE_FIELDS,
   launchers: LAUNCHER_FIELDS,
   magazines: MAGAZINE_FIELDS,
   recoils: RECOIL_FIELDS,

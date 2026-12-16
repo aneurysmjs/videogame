@@ -19,6 +19,7 @@ import {
   BEHAVIOURS,
   SOUND_LIMITS,
 } from '@/modules/game/lib/enemySounds';
+import { FIRE_MODES, type FireTuning } from '@/modules/game/lib/fire';
 import { type Detonation, DETONATIONS, type GrenadeTuning } from '@/modules/game/lib/grenades';
 import {
   type Block,
@@ -137,6 +138,15 @@ export const recoilTuningSchema = groupSchema(TUNING_FIELDS.recoils);
 
 /** The salvo a grenade launcher charges: the editor's rows (`TUNING_FIELDS.salvos`). */
 export const salvoTuningSchema = groupSchema(TUNING_FIELDS.salvos);
+
+/** How fast a weapon fires, as the editor changes it: its rows (`TUNING_FIELDS.fires`). */
+export const fireSettingsSchema = groupSchema(TUNING_FIELDS.fires);
+
+/** How a weapon fires: what the editor changes held to its rows, and what its trigger does. */
+export const fireSchema = z.strictObject({
+  ...groupShape(TUNING_FIELDS.fires),
+  mode: z.enum(FIRE_MODES),
+}) satisfies z.ZodType<FireTuning>;
 
 /** What the editor changes of a grenade launcher's grenades: its rows (`TUNING_FIELDS.grenades`). */
 export const grenadeSettingsSchema = groupSchema(TUNING_FIELDS.grenades);
@@ -260,6 +270,7 @@ export const weaponDefinitionSchema = z.strictObject({
   shot: shotSchema,
   cutFace: cutFaceSchema,
   tuning: weaponTuningSchema,
+  fire: fireSchema,
   magazine: strictGroupSchema(TUNING_FIELDS.magazines).optional(),
   recoil: strictGroupSchema(TUNING_FIELDS.recoils).optional(),
   launcher: strictGroupSchema(TUNING_FIELDS.launchers).optional(),

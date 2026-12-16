@@ -19,6 +19,7 @@ const UNIT_KEYS: Record<Exclude<Unit, ''>, StudioMessageKey> = {
   s: 'units.s',
   '°': 'units.degrees',
   '×': 'units.times',
+  '/min': 'units.per_minute',
 };
 
 export interface SettingSliderProps<T extends FieldValues> {

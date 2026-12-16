@@ -10,6 +10,7 @@ import {
 } from '@/modules/game/lib/content';
 import type { EnemyKind, EnemyTuning, Roster } from '@/modules/game/lib/enemies';
 import type { AnimationSound, EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
+import { type FireTuning, fireSettingsOf } from '@/modules/game/lib/fire';
 import { type GrenadeTuning, grenadeSettingsOf } from '@/modules/game/lib/grenades';
 import { at, block, cover, type Level, pillar } from '@/modules/game/lib/level';
 import type { MagazineTuning } from '@/modules/game/lib/magazine';
@@ -81,16 +82,24 @@ const LIGHT_RIFLE_SHOTS: WeaponTuning = { speed: 22, damage: 5 };
 /** The player's compact gun's: her tracers. */
 const GUN_SHOTS: WeaponTuning = { speed: 60, damage: 5 };
 
+/** Her gun fires as long as the trigger is held, 500 shots a minute (0.12 s apart). */
+export const TEST_GUN_FIRE: FireTuning = Object.freeze({ mode: 'automatic', rate: 500 });
+
+/** The enemies' rifles: automatic, 600 a minute at most (they fire far less often). */
+const RIFLE_FIRE: FireTuning = Object.freeze({ mode: 'automatic', rate: 600 });
+
 /** The rocket launcher's rockets in flight: slow enough to see coming, 10 more on a square hit. */
 const ROCKET_SHOTS: WeaponTuning = { speed: 18, damage: 10 };
 
+/** The rocket launcher: one rocket a press, 20 a minute at most (3 s apart). */
+export const TEST_ROCKET_FIRE: FireTuning = Object.freeze({ mode: 'single', rate: 20 });
+
 /**
- * What the rocket launcher's rockets do: one every 3 s at most, bursting 60 m out at the latest,
+ * What the rocket launcher's rockets do: bursting 60 m out at the latest,
  * a blast 3.5 m across its radius taking 40 at its centre and a quarter of that at its edge,
  * throwing her 9 m/s at its centre and pushing the pieces with 200 N·s.
  */
 export const TEST_ROCKETS: LauncherTuning = Object.freeze({
-  cooldown: 3,
   range: 60,
   blastRadius: 3.5,
   blastDamage: 40,
@@ -103,13 +112,21 @@ export const TEST_ROCKETS: LauncherTuning = Object.freeze({
 const GRENADE_SHOTS: WeaponTuning = { speed: 25, damage: 0 };
 
 /**
- * What the grenade launcher's grenades do: one every 0.8 s, bursting on the first thing they
+ * The grenade launcher without a salvo: 75 grenades a minute (0.8 s apart) while the trigger is
+ * held. With one (`TEST_SALVO_LAUNCHER`), it is charged instead (`TEST_SALVO_FIRE`).
+ */
+export const TEST_GRENADE_FIRE: FireTuning = Object.freeze({ mode: 'automatic', rate: 75 });
+
+/** The grenade launcher with a salvo: held, it charges; let go, the salvo leaves. */
+export const TEST_SALVO_FIRE: FireTuning = Object.freeze({ mode: 'charge', rate: 75 });
+
+/**
+ * What the grenade launcher's grenades do: bursting on the first thing they
  * touch or after 3 s, a blast 6 m across its radius taking 100 at its centre and nothing at its
  * edge, throwing her 12 m/s and pushing what moves freely with 400 N·s; a ball 12 cm across its
  * radius, of 230 g, that bounces a quarter back.
  */
 export const TEST_GRENADES: GrenadeTuning = Object.freeze({
-  cooldown: 0.8,
   fuse: 3,
   detonation: 'impact',
   radius: 0.12,
@@ -129,7 +146,7 @@ export const TEST_GRENADES: GrenadeTuning = Object.freeze({
 
 /**
  * The grenade launcher's magazine: three grenades, so a test empties it in three lobs (1.6 s at
- * its cooldown), then a second and a half to fill it again.
+ * its fire rate), then a second and a half to fill it again.
  */
 export const TEST_MAGAZINE: MagazineTuning = Object.freeze({ rounds: 3, reload: 1.5 });
 
@@ -192,6 +209,13 @@ export const TEST_TUNING: Tuning = {
     'rocket-launcher': ROCKET_SHOTS,
     'grenade-launcher': GRENADE_SHOTS,
   },
+  fires: {
+    rifle: fireSettingsOf(RIFLE_FIRE),
+    'light-rifle': fireSettingsOf(RIFLE_FIRE),
+    'compact-gun': fireSettingsOf(TEST_GUN_FIRE),
+    'rocket-launcher': fireSettingsOf(TEST_ROCKET_FIRE),
+    'grenade-launcher': fireSettingsOf(TEST_GRENADE_FIRE),
+  },
   launchers: { 'rocket-launcher': TEST_ROCKETS },
   magazines: { 'grenade-launcher': TEST_MAGAZINE },
   recoils: { 'grenade-launcher': TEST_RECOIL },
@@ -234,6 +258,7 @@ export const TEST_RIFLE: WeaponDefinition = {
   shot: { color: '#ff5a3c', impactColor: '#ffb199', width: 0.2, length: 0.55, impactSize: 0.35 },
   cutFace: { color: '#3c3f44', glow: '#ffd27a' },
   tuning: RIFLE_SHOTS,
+  fire: RIFLE_FIRE,
 };
 
 /** The runner's light rifle: slimmer, its bolts thin and pink. */
@@ -246,6 +271,7 @@ export const TEST_LIGHT_RIFLE: WeaponDefinition = {
   shot: { color: '#ff4fd8', impactColor: '#ffb3ef', width: 0.14, length: 0.75, impactSize: 0.26 },
   cutFace: { color: '#3e3a3e', glow: '#ffb3dc' },
   tuning: LIGHT_RIFLE_SHOTS,
+  fire: RIFLE_FIRE,
 };
 
 /** The player's compact gun: short, its shots thin yellow tracers. */
@@ -258,6 +284,7 @@ export const TEST_GUN: WeaponDefinition = {
   shot: { color: '#ffe066', impactColor: '#fff2b0', width: 0.07, length: 0.9, impactSize: 0.25 },
   cutFace: { color: '#3a3d42', glow: '#ffd27a' },
   tuning: GUN_SHOTS,
+  fire: TEST_GUN_FIRE,
 };
 
 /**
@@ -273,6 +300,7 @@ export const TEST_CANNON: WeaponDefinition = {
   shot: { color: '#ffa53c', impactColor: '#ffd29a', width: 0.26, length: 0.6, impactSize: 0.4 },
   cutFace: { color: '#2f2b28', glow: '#ff7a33' },
   tuning: { speed: 18, damage: 20 },
+  fire: { mode: 'automatic', rate: 120 },
 };
 
 /**
@@ -288,6 +316,7 @@ export const TEST_LAUNCHER: WeaponDefinition = {
   shot: { color: '#ffb347', impactColor: '#ff6a1f', width: 0.14, length: 0.8, impactSize: 0.5 },
   cutFace: { color: '#33372a', glow: '#ff8a2a' },
   tuning: ROCKET_SHOTS,
+  fire: TEST_ROCKET_FIRE,
   launcher: TEST_ROCKETS,
 };
 
@@ -301,6 +330,7 @@ export const TEST_GRENADE_LAUNCHER: WeaponDefinition = {
   shot: { color: '#ffd23f', impactColor: '#ff6a1f', width: 0.24, length: 0.24, impactSize: 0.5 },
   cutFace: { color: '#2f3524', glow: '#ff8a2a' },
   tuning: GRENADE_SHOTS,
+  fire: TEST_GRENADE_FIRE,
   magazine: TEST_MAGAZINE,
   recoil: TEST_RECOIL,
   grenade: TEST_GRENADES,
@@ -309,6 +339,7 @@ export const TEST_GRENADE_LAUNCHER: WeaponDefinition = {
 /** The grenade launcher with a salvo to charge (`TEST_SALVO`), for the tests that give her one. */
 export const TEST_SALVO_LAUNCHER: WeaponDefinition = {
   ...TEST_GRENADE_LAUNCHER,
+  fire: TEST_SALVO_FIRE,
   salvo: TEST_SALVO,
 };
 
@@ -328,8 +359,22 @@ export const TEST_MISSILE: TestMissile = Object.freeze({ length: 1.2, width: 0.2
 
 /** The two types of enemy as the rules take them (`EnemyWorld.roster`), in order. */
 export const TEST_ROSTER: Roster = [
-  { id: 'enemyType1', tuning: SOLDIER, hold: TEST_HOLD, weapon: RIFLE_SHOTS, launcher: null },
-  { id: 'enemyType2', tuning: RUNNER, hold: TEST_HOLD, weapon: LIGHT_RIFLE_SHOTS, launcher: null },
+  {
+    id: 'enemyType1',
+    tuning: SOLDIER,
+    hold: TEST_HOLD,
+    weapon: RIFLE_SHOTS,
+    fire: RIFLE_FIRE,
+    launcher: null,
+  },
+  {
+    id: 'enemyType2',
+    tuning: RUNNER,
+    hold: TEST_HOLD,
+    weapon: LIGHT_RIFLE_SHOTS,
+    fire: RIFLE_FIRE,
+    launcher: null,
+  },
 ];
 
 /** Which kinds `everyKind` tunes alike, and the weapon they all fire. */

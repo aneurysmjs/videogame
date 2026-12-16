@@ -27,6 +27,10 @@
     "speed": 25,
     "damage": 0
   },
+  "fire": {
+    "mode": "charge",
+    "rate": 75
+  },
   "magazine": {
     "rounds": 6,
     "reload": 2.5
@@ -38,7 +42,6 @@
     "settle": 0.25
   },
   "grenade": {
-    "cooldown": 0.8,
     "fuse": 3,
     "detonation": "impact",
     "radius": 0.12,

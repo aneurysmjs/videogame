@@ -19,7 +19,7 @@ import {
   gameSetup,
   stepGame,
 } from '@/modules/game/lib/game';
-import { type Grenade, type Grenades, grenadeSettingsOf } from '@/modules/game/lib/grenades';
+import type { Grenade, Grenades } from '@/modules/game/lib/grenades';
 import { ROCKET } from '@/modules/game/lib/rockets';
 import { createBoxLaserPort } from '@/modules/game/lib/testLaserPort';
 import { facingAlong, sub, unit, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
@@ -286,7 +286,7 @@ describe('createGrenadeView', () => {
       tuning: {
         ...tuning,
         drones: { ...tuning.drones, count: 0 },
-        grenades: { [id]: { ...grenadeSettingsOf(TEST_GRENADES), cooldown: 0.1 } },
+        fires: { ...tuning.fires, [id]: { rate: 600 } },
         magazines: { [id]: { rounds: 30, reload: 0.2 } },
       },
       seed: 1,

@@ -43,13 +43,12 @@ export type Detonation = 'impact' | 'bounce' | 'timed';
 export const DETONATIONS: readonly Detonation[] = ['impact', 'bounce', 'timed'];
 
 /**
- * What makes a weapon a grenade launcher, and what its grenades do: how often it fires, the ball
- * each is in the world, when it goes off, and its blast (`BlastTuning`, as a rocket's). It is thrown
- * at its weapon's `speed`, and its weapon's `damage` is what a square hit adds to the blast.
+ * What makes a weapon a grenade launcher, and what its grenades do: the ball each is in the world,
+ * when it goes off, and its blast (`BlastTuning`, as a rocket's). It is thrown at its weapon's
+ * `speed`, its weapon's `damage` is what a square hit adds to the blast, and how often it fires is
+ * its weapon's `fire`.
  */
 export interface GrenadeTuning extends BlastTuning {
-  /** Seconds after a grenade before the next can go. */
-  cooldown: number;
   /** Seconds from the shot to the burst, whatever it touched or did not. */
   fuse: number;
   /**
@@ -84,12 +83,11 @@ export type GrenadeTunings = Record<string, GrenadeTuning>;
 
 /**
  * What of a grenade launcher's grenades the editor changes (`Tuning.grenades`, its rows
- * `TUNING_FIELDS.grenades`): how often, the fuse, the bounce and the blast. The ball as the
+ * `TUNING_FIELDS.grenades`): the fuse, the bounce and the blast. The ball as the
  * physics engine moves it (its size, weight, grip, spin and drag), what it carries off of her
  * going, and when it goes off (`detonation`, not a number) are its file's alone.
  */
 export const GRENADE_SETTINGS = [
-  'cooldown',
   'fuse',
   'restitution',
   'blastRadius',

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { intervalOf } from '@/modules/game/lib/fire';
 import { TEST_GUN, TEST_PLAYER_HOLD } from '@/modules/game/lib/fixtures';
 import type { Level } from '@/modules/game/lib/level';
 import {
@@ -14,8 +15,9 @@ import {
 } from '@/modules/game/lib/shooting';
 
 const DT = 1 / 60;
-/** The weapon she fires: how fast its shots fly. */
+/** The weapon she fires: how fast its shots fly, and how often. */
 const GUN = TEST_GUN.tuning;
+const INTERVAL = intervalOf(TEST_GUN.fire);
 const RELEASED: Trigger = { held: false, pressed: false };
 const CLICK: Trigger = { held: false, pressed: true };
 const HELD: Trigger = { held: true, pressed: false };
@@ -42,7 +44,14 @@ function run(state: ShootingState, { trigger, level, steps, shot = forward }: Ru
   let next = state;
   let fired = 0;
   for (let i = 0; i < steps; i++) {
-    const result = stepShooting(next, { trigger, shot, level, dt: DT, weapon: GUN });
+    const result = stepShooting(next, {
+      trigger,
+      shot,
+      level,
+      dt: DT,
+      weapon: GUN,
+      interval: INTERVAL,
+    });
     next = result.state;
     fired += result.fired ? 1 : 0;
   }
@@ -57,6 +66,7 @@ describe('firing', () => {
       level: open,
       dt: DT,
       weapon: GUN,
+      interval: INTERVAL,
     });
 
     expect(fired).toEqual({ x: 0, y: 0, z: -1 });
@@ -68,7 +78,7 @@ describe('firing', () => {
   it('fires repeatedly while held, once per fire interval', () => {
     // One second of holding: a shot at t=0, then one every fireInterval.
     const { fired } = run(INITIAL_SHOOTING, { trigger: HELD, level: open, steps: 60 });
-    const expected = Math.floor(1 / SHOOTING.fireInterval) + 1;
+    const expected = Math.floor(1 / INTERVAL) + 1;
 
     expect(Math.abs(fired - expected)).toBeLessThanOrEqual(1);
   });
@@ -80,6 +90,7 @@ describe('firing', () => {
       level: open,
       dt: DT,
       weapon: GUN,
+      interval: INTERVAL,
     }).state;
     const second = stepShooting(first, {
       trigger: CLICK,
@@ -87,6 +98,7 @@ describe('firing', () => {
       level: open,
       dt: DT,
       weapon: GUN,
+      interval: INTERVAL,
     });
 
     expect(second.fired).toBeNull();
@@ -95,7 +107,7 @@ describe('firing', () => {
     const { fired } = run(second.state, {
       trigger: RELEASED,
       level: open,
-      steps: Math.ceil(SHOOTING.fireInterval / DT),
+      steps: Math.ceil(INTERVAL / DT),
     });
     expect(fired).toBe(1);
   });
@@ -108,6 +120,7 @@ describe('firing', () => {
         level: open,
         dt: DT,
         weapon: GUN,
+        interval: INTERVAL,
       }).fired,
     ).toBeNull();
   });
@@ -130,6 +143,7 @@ describe('projectiles', () => {
       level: walled,
       dt: DT,
       weapon: GUN,
+      interval: INTERVAL,
     });
     const { state } = run(fired.state, { trigger: RELEASED, level: walled, steps: 15 });
 
@@ -147,6 +161,7 @@ describe('projectiles', () => {
       level: open,
       dt: DT,
       weapon: GUN,
+      interval: INTERVAL,
     });
     const { state } = run(fired.state, { trigger: RELEASED, level: open, steps: 5 });
 
@@ -173,6 +188,7 @@ describe('projectiles', () => {
       level: thin,
       dt: DT,
       weapon: GUN,
+      interval: INTERVAL,
     });
     const { state } = run(fired.state, { trigger: RELEASED, level: thin, steps: 10 });
 
@@ -188,6 +204,7 @@ describe('projectiles', () => {
       level: open,
       dt: DT,
       weapon: slow,
+      interval: INTERVAL,
     });
 
     expect(fired.state.projectiles[0].velocity.z).toBeCloseTo(-slow.speed);
@@ -204,6 +221,7 @@ describe('projectiles', () => {
       level: open,
       dt: DT,
       weapon: GUN,
+      interval: INTERVAL,
     });
     const { state } = run(fired.state, {
       trigger: RELEASED,
@@ -222,6 +240,7 @@ describe('projectiles', () => {
       level: walled,
       dt: DT,
       weapon: GUN,
+      interval: INTERVAL,
     });
     const hit = run(fired.state, { trigger: RELEASED, level: walled, steps: 15 }).state;
     const later = run(hit, {
@@ -326,6 +345,7 @@ describe('targets', () => {
       level: open,
       dt: DT,
       weapon: GUN,
+      interval: INTERVAL,
     }).state;
     const hits: number[] = [];
 
@@ -336,6 +356,7 @@ describe('targets', () => {
         level: open,
         dt: DT,
         weapon: GUN,
+        interval: INTERVAL,
         targets: [target],
       });
       state = result.state;
@@ -360,6 +381,7 @@ describe('targets', () => {
       level: shielded,
       dt: DT,
       weapon: GUN,
+      interval: INTERVAL,
     }).state;
     const hits: number[] = [];
 
@@ -370,6 +392,7 @@ describe('targets', () => {
         level: shielded,
         dt: DT,
         weapon: GUN,
+        interval: INTERVAL,
         targets: [target],
       });
       state = result.state;

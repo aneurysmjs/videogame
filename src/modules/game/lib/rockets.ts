@@ -14,11 +14,10 @@ import { add, dot, length, sub, unit } from '@/modules/game/lib/vec3';
 
 /**
  * What makes a weapon a launcher, and what its rockets do (the defaults of
- * `Tuning.launchers[id]`): how often it fires, how far a rocket goes, and its blast.
+ * `Tuning.launchers[id]`): how far a rocket goes, and its blast. How often it fires is its
+ * weapon's `fire`.
  */
 export interface LauncherTuning extends BlastTuning {
-  /** Seconds after a rocket before the next can go, whoever holds it. */
-  cooldown: number;
   /** Metres a rocket flies before it bursts on its own. */
   range: number;
 }

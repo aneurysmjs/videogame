@@ -406,6 +406,7 @@ const EnemiesSection: FC<{
     rosterOf(CONTENT, {
       enemies,
       weapons: DEFAULT_TUNING.weapons,
+      fires: DEFAULT_TUNING.fires,
       launchers: DEFAULT_TUNING.launchers,
     }),
   );
@@ -565,6 +566,7 @@ interface WeaponPartRow {
 
 /** The parts a weapon may have under its own sliders, in order. */
 const PARTS: readonly WeaponPartRow[] = [
+  { group: 'fires', title: 'editor.weapons.fire' },
   { group: 'magazines', title: 'editor.weapons.magazine' },
   { group: 'recoils', title: 'editor.weapons.recoil' },
   { group: 'launchers', title: 'editor.weapons.rockets' },

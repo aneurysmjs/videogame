@@ -5,6 +5,7 @@ import {
   behaviourSoundSchema,
   enemyTuningSchema,
   enemyTypeSoundsSchema,
+  fireSettingsSchema,
   grenadeSettingsSchema,
   groupSchema,
   launcherTuningSchema,
@@ -21,6 +22,7 @@ import {
   type EnemyTypeSounds,
   SOUND_LIMITS,
 } from '@/modules/game/lib/enemySounds';
+import type { FireSettings, FireSettingTunings } from '@/modules/game/lib/fire';
 import {
   type Tuning,
   type TuningField,
@@ -94,8 +96,9 @@ export function tuningSchemaFor({
     // Every type of enemy, each with the same settings.
     enemies: z.object(Object.fromEntries(types.map((type) => [type, enemyTuningSchema]))),
     enemySounds: z.object(Object.fromEntries(types.map((type) => [type, enemyTypeSoundsSchema]))),
-    // Every weapon, likewise.
+    // Every weapon, likewise, and how often each fires.
     weapons: z.object(Object.fromEntries(weapons.map((weapon) => [weapon, weaponTuningSchema]))),
+    fires: byId(weapons, fireSettingsSchema),
     // Every launcher, likewise.
     launchers: z.object(
       Object.fromEntries(launchers.map((launcher) => [launcher, launcherTuningSchema])),
@@ -208,8 +211,46 @@ function readWeapons({ values, enemies }: ReadWeaponsParams): WeaponTunings {
   );
 }
 
-/** The ids that have settings in each of the weapons' groups past the weapons' own. */
-const IDS_OF: Record<Exclude<WeaponGroup, 'weapons'>, readonly string[]> = {
+interface ReadFiresParams {
+  /** The fires' group as saved. */
+  values: Values;
+  /** The launchers' and the grenades' groups as saved: where a weapon's wait was before. */
+  launchers: Values;
+  grenades: Values;
+}
+
+/**
+ * How fast each weapon fires, as saved, setting by setting: where it is saved now
+ * (`fires.<id>.rate`), else where it was before every weapon had one (a launcher's or a grenade
+ * launcher's `cooldown`, the seconds between two: 60 over it is the shots a minute, to the
+ * nearest), else its default.
+ */
+function readFires({ values, launchers, grenades }: ReadFiresParams): FireSettingTunings {
+  const cooldownOf = (group: Values, weapon: string): Values => {
+    const cooldown = (group?.[weapon] as Values)?.cooldown;
+
+    return typeof cooldown === 'number' && cooldown > 0
+      ? { rate: Math.round(60 / cooldown) }
+      : undefined;
+  };
+
+  return Object.fromEntries(
+    WEAPONS.map((weapon) => [
+      weapon,
+      readGroup<FireSettings>(TUNING_FIELDS.fires, {
+        values: {
+          ...cooldownOf(launchers, weapon),
+          ...cooldownOf(grenades, weapon),
+          ...(values?.[weapon] as Values),
+        },
+        defaults: DEFAULT_TUNING.fires[weapon],
+      }),
+    ]),
+  );
+}
+
+/** The ids that have settings in each of the weapons' groups past the weapons' and the fires'. */
+const IDS_OF: Record<Exclude<WeaponGroup, 'weapons' | 'fires'>, readonly string[]> = {
   launchers: LAUNCHERS,
   magazines: MAGAZINES,
   recoils: RECOILS,
@@ -222,7 +263,7 @@ const IDS_OF: Record<Exclude<WeaponGroup, 'weapons'>, readonly string[]> = {
  * launcher's grenades, its salvo), each weapon's setting by setting: a bad or missing one is its
  * default, and a group saved before it existed is all defaults.
  */
-function readByWeapon<G extends Exclude<WeaponGroup, 'weapons'>>(
+function readByWeapon<G extends Exclude<WeaponGroup, 'weapons' | 'fires'>>(
   group: G,
   values: Values,
 ): Tuning[G] {
@@ -273,7 +314,8 @@ function readEnemySounds(values: Values): EnemySounds {
  * default. So text that isn't a tuning at all gives the defaults, a tuning saved before a setting
  * (or a type of enemy, or a weapon) existed, or after one changed its range, keeps everything
  * that is still valid, the enemies' settings saved before there were types are the first type's,
- * and a bolt's speed and damage saved before weapons were content are its weapon's.
+ * a bolt's speed and damage saved before weapons were content are its weapon's, and a launcher's
+ * cooldown saved before every weapon had a `fire` is that weapon's rate (60 over it).
  */
 export function parseSavedTuning(raw: string | undefined): Tuning {
   let saved: unknown;
@@ -311,6 +353,11 @@ export function readSavedTuning(saved: unknown): Tuning {
     enemies: readEnemies(groupOf('enemies')),
     enemySounds: readEnemySounds(groupOf('enemySounds')),
     weapons: readWeapons({ values: groupOf('weapons'), enemies: groupOf('enemies') }),
+    fires: readFires({
+      values: groupOf('fires'),
+      launchers: groupOf('launchers'),
+      grenades: groupOf('grenades'),
+    }),
     launchers: readByWeapon('launchers', groupOf('launchers')),
     magazines: readByWeapon('magazines', groupOf('magazines')),
     recoils: readByWeapon('recoils', groupOf('recoils')),

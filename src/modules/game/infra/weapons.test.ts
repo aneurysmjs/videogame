@@ -24,6 +24,7 @@ import {
   type Roster,
   stepEnemies,
 } from '@/modules/game/lib/enemies';
+import { intervalOf } from '@/modules/game/lib/fire';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { playerBox } from '@/modules/game/lib/physics';
 import {
@@ -101,6 +102,8 @@ interface Arms {
   bolts: Record<string, WeaponTuning>;
   /** Where the player holds her weapon (its muzzle is where her shots leave from). */
   hold: Hold;
+  /** The fewest seconds between her shots: what her gun's fire rate leaves. */
+  interval: number;
   /** How fast her shots fly. */
   gun: WeaponTuning;
 }
@@ -118,10 +121,14 @@ function armsAsTheyWere(enemies: readonly EnemyDefinition[]): Arms {
       tuning: DEFAULT_TUNING.enemies[id],
       hold: AS_THEY_WERE[id].hold,
       weapon: was(AS_THEY_WERE[id]),
+      // Nothing held a gun back then but its holder's own rhythm: no wait of its own.
+      fire: { mode: 'automatic', rate: Number.POSITIVE_INFINITY },
       launcher: null,
     })),
     bolts: Object.fromEntries(enemies.map(({ id }) => [id, was(AS_THEY_WERE[id])])),
     hold: AS_THEY_WERE.player.hold,
+    // `SHOOTING.fireInterval`, hers whatever she carried, before every weapon had a `fire`.
+    interval: 0.12,
     gun: was(AS_THEY_WERE.player),
   };
 }
@@ -135,6 +142,9 @@ function armsNow(enemies: readonly EnemyDefinition[]): Arms {
     roster: rosterOf({ enemies, weapons: CONTENT.weapons }, DEFAULT_TUNING),
     bolts: Object.fromEntries(enemies.map((each) => [each.id, weaponOf(each)])),
     hold: carriedBy(CONTENT.player, CONTENT.weapons).hold,
+    interval: intervalOf(
+      DEFAULT_TUNING.fires[carriedBy(CONTENT.player, CONTENT.weapons).weapon.id],
+    ),
     gun: weaponOf(CONTENT.player),
   };
 }
@@ -201,6 +211,7 @@ function fight(arms: Arms): Fight {
       dt: STEP,
       targets: enemyTargets(enemies),
       weapon: arms.gun,
+      interval: arms.interval,
     });
     shooting = shot.state;
     const hit = hitEnemies(enemies, shot.hits, position);

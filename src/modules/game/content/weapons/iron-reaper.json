@@ -27,5 +27,9 @@
   "tuning": {
     "speed": 60,
     "damage": 5
+  },
+  "fire": {
+    "mode": "automatic",
+    "rate": 500
   }
 }

@@ -293,6 +293,26 @@ describe('holds and weapons', () => {
     expect(() => readContent(lobberWith('recoil', { wobble: 1 }))).toThrow(/wobble/);
   });
 
+  it('refuses a weapon that does not say how it fires, in a mode it knows, as fast as its row allows', () => {
+    const [weapon] = CONTENT.weapons;
+    const path = `weapons/${weapon.id}.json`;
+    const firing = (fire: unknown) =>
+      readContent(files({ weapons: { ...files().weapons, [path]: { ...weapon, fire } } }));
+    const { fire: _, ...unsaid } = weapon;
+    const [row] = TUNING_FIELDS.fires;
+
+    expect(() => readContent(files({ weapons: { ...files().weapons, [path]: unsaid } }))).toThrow(
+      /fire/,
+    );
+    expect(() => firing({ ...weapon.fire, mode: 'burst' })).toThrow(/mode/);
+    expect(() => firing({ ...weapon.fire, rate: row.max * 2 })).toThrow(/rate/);
+    expect(() => firing({ ...weapon.fire, interval: 0.1 })).toThrow(/interval/);
+    expect(firing({ mode: 'single', rate: row.min }).weapons[0].fire).toEqual({
+      mode: 'single',
+      rate: row.min,
+    });
+  });
+
   it('takes a weapon with no magazine and no recoil: it fires on and does not kick', () => {
     const lobber = CONTENT.weapons.find(({ grenade }) => grenade)!;
     const { magazine: _, recoil: __, ...plain } = lobber;
