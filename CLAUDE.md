@@ -52,6 +52,16 @@ Node first (below).
   Seeded (`--seed <n>`, 1 by default): the same cuts every run, so only the times change. Its
   heap is V8's, weighed over a run of nothing but cuts: a typed array's numbers are not on it.
   The workbench's Cuts tab runs the same bench in a browser (see Laser).
+- `pnpm server:build` — the game server's two bundles into `dist/play/` (`server.mjs`, the server;
+  `client.mjs`, its scripted client), each one file that plain `node` runs with no
+  `node_modules` (see "The game server")
+- `pnpm server:start` — run `dist/play/server.mjs` on port 4002, with its settings from
+  `server/.env` (copied from `server/.env.example`; the shell's win)
+- `pnpm server:client` — two scripted players against it: one makes a room on yard, the other
+  joins by its code, both walk at random, a line a second (`--url`, `--seconds`, `--origin`)
+- `pnpm server:load` — the load test (`scripts/play-load.mts`, Docker): the server's image in a
+  container the droplet's size, rooms of two filled step by step until ticks run late or memory
+  nears its cap; a JSON line a step. `--steps 1 --hold 1800` is the long run
 - `pnpm typecheck` — `tsc --noEmit`, then `tsc -p scripts` for the scripts (their own config:
   Node's module resolution, `strict`). **`vite build` transpiles but does not type-check**, so
   this is the only thing that catches type errors. Keep it green.
@@ -83,12 +93,14 @@ Node first (below).
 A React **single-page app** built on **TanStack Start** (Vite-based) in **SPA mode**, deployed to
 **AWS Amplify Hosting** as static files (see "Hosting").
 
-**There is no server of this app's at runtime.** The build prerenders one shell
+**The site has no server of its own at runtime.** The build prerenders one shell
 (`dist/client/index.html`: the root layout with an empty outlet; Start's default name,
 `_shell.html`, is changed in `vite.config.mts`) and Amplify serves it for every path
 (the Amplify app's rewrite rule); the browser does the rest. The one server it calls is the
 **videogame API** (another repo), from the browser, on another origin (see "The videogame
-API"). So:
+API"). The **game server** (`server/`, see "The game server") is a second program built from this
+repo, for matches online: it runs in a container of its own and shares the game's rules, not the
+site's pages. So, for the site:
 
 - **No `createServerFn`, no server routes (`src/routes/api.*.ts`), no cookies.** They would build,
   then fail on Amplify (nothing answers them: the site is static files). Keep data in the browser
@@ -538,9 +550,11 @@ workbench's page. The game (`src/modules/game/`) knows none of it.
 - **The lint holds the line** (`.oxlintrc.json`'s `overrides`, `no-restricted-imports`): nothing
   in `src/` imports `@/modules/studio/**` but the studio itself and `src/routes/workbench.tsx`,
   dynamic `import()` included, so `Home`'s one door says so with an `oxlint-disable-next-line`
-  comment. `modules/game/lib/` imports nothing from outside itself (no three.js, no React), and
-  an `engine/` never imports React. Tests may cross these lines: they never ship. A static import
-  of the studio from the game would put it back in every player's download.
+  comment. `modules/game/lib/` imports no project code from outside itself, and no three.js or
+  React; of packages it imports zod alone (`lib/online/protocol.ts` reads messages with it, on the
+  site and on the game server), and an `engine/` never imports React. Tests may cross these
+  lines: they never ship. A static import of the studio from the game would put it back in every
+  player's download.
 - **Still deployed**: the studio's chunks are on the site (an admin uses the editor there, and
   their draft follows them through their account), so anyone who asks for one by name gets it.
   What keeps the tools to admins is the page's role check, and the API's on the draft's routes.
@@ -715,6 +729,14 @@ src/modules/game/
                 #   motion); gaitOf(): walk, run, back up, stand or jump, and how fast to play
                 #   it; the jump's timing;
                 #   liftedAir(): how far through the jump she is shown while drones lift her
+    online/     # a match online, the rules the site and the game server share (`server/`):
+                #   protocol.ts (every message, read with zod: readClientMessage,
+                #   readServerMessage, encodeMessage, CLOSE_CODES), room.ts (a room's seats
+                #   and its step: takeSeat, dropSeat, returnToSeat, leaveSeat, queueSeatInput,
+                #   stepRoom, rosterOf, welcomeOf; TICK_RATE), inputQueue.ts, spawns.ts,
+                #   roomCodes.ts (freshRoomCode, isServerCharacter), versions.ts (the rules and
+                #   content hashes a hello carries: rulesFiles, rulesHash, contentHash,
+                #   isServerEntry), interpolation.ts (the site's alone: CLIENT_ONLY)
   engine/       # three.js + DOM, no React
     createGame.ts  # renderer (no shadows on a low tier), scene, the loop (input → stepGame →
                    #   events played → views synced), the laser's port over the views, follow
@@ -2575,6 +2597,63 @@ plugin for the dev server only (see Editor).
   port is timed (`meterLaser`) only then. It goes through a
   `createLatest` store (`src/lib/createLatest.ts`, read with `useSyncExternalStore`), not
   `GameView`'s state, so the page, editor included, is not drawn again twice a second.
+
+## The game server (`server/`)
+
+Two players' matches run on a **game server**: a Node program built from this repo, which the site
+never imports and which imports nothing of the site's. The plan behind it, and what each limit
+rests on, is the API repo's `docs/engineering/two-player-online-multiplayer.md`. The API gives a
+signed-in player a ticket for one room on one server (`infra/playTickets.ts`); the page opens a
+socket to that server and sends the ticket in its `hello`.
+
+- **What it shares with the site is the rules**: `lib/online/` (the protocol, the room and its
+  step, the spawns, the room codes, the versions) and the content (`infra/content.ts`). Nothing of
+  the engine, React, three.js or the browser. `server/imports.test.ts` holds the line: `server/`
+  imports values only from `node:*`, `ws`, zod, its own files, the server's files of
+  `lib/online/` (`isServerEntry`) and the content, and every file of `lib/` the server runs is
+  one the `rules` hash covers (`rulesFiles`). So a change to the rules the server runs is a new
+  version, and an old page and a new server refuse each other (`version_mismatch`) rather than
+  play by two sets of rules.
+- **Its files**: `main.ts` (reads the settings, starts, stops on SIGTERM), `config.ts` (the
+  settings, checked: `readConfig`), `server.ts` (`createPlayServer`: the sockets, the checks,
+  the rooms, the one tick loop for all of them, the limits, the health route, the logs),
+  `tickets.ts` (`checkTicket`, HS256 with `node:crypto`), `rates.ts` (flooding, joins per
+  address, late ticks and shedding, as pure functions), `loop.ts` (`startTickLoop`: 60 ticks a
+  second on `performance.now`, catching up at most 5 and dropping the rest), `setups.ts` (each
+  level's spawns and speed), `log.ts` (one JSON object a line), `client.ts` and `clientMain.ts`
+  (the scripted client), `vite.config.mts`, `Dockerfile`, `compose.yml`, `.env.example`, and
+  `ticket-example.json`, a byte-for-byte copy of the API's `crates/play/ticket-example.json`:
+  the API's test makes that token, and `tickets.test.ts` takes it.
+- **Its build** (`pnpm server:build`): two Vite SSR builds of `server/vite.config.mts` (the
+  server, then `--mode client`), with `@` aliased to `src` and `ssr.noExternal: true`, so ws and
+  zod go into the one file, which runs with no `node_modules`. It writes the `rules` and
+  `content` hashes in as `__PLAY_VERSIONS__`, worked out by `config/vite/playVersions.ts`, which
+  loads `versions.ts` and the content with Vite's `runnerImport` and the alias: no config loader
+  of Vite 8 resolves `@/` in a config's own imports.
+- **Its settings**, from the environment (blank is unset; `readConfig` names every problem and
+  never shows the secret): `PLAY_TICKET_SECRET` (the API's, 32 bytes at least),
+  `PLAY_SERVER_ID` (the id the API's `PLAY_SERVER_ID` names), `PLAY_SERVER_CHARACTER` (the
+  character its room codes start with, `isServerCharacter`), `PLAY_ALLOWED_ORIGINS` (the pages
+  that may open a socket, comma-separated, as a browser sends them; a socket with no `Origin` is
+  let in), `PORT` (4002), `PLAY_MAX_ROOMS` (`ROOM_LIMIT` in `config.ts`, half the load test's
+  ceiling, unless set) and `CLIENT_IP_HEADER` (as the API's: `X-Real-IP` behind nginx). Locally
+  they come from `server/.env` (`--env-file-if-exists`), which git ignores; only
+  `server/.env.example` is committed.
+- **It logs one JSON object a line** (`open`, `seated`, `room-made`, `close` with its code and
+  reason, `load` once a minute, …), never a ticket, a resume token, the secret or an address.
+  `GET /health` on the same port says its load: rooms, sockets, whether it takes new rooms, its
+  ticks, late ticks, states and bytes sent, its loop's delay, its garbage collection and its
+  memory.
+- **Its tests** run in Node, not jsdom (`// @vitest-environment node` at the top of each), with
+  real sockets on a port the system picks: `server.test.ts` plays every rule end to end (seats,
+  resume, every close code, the limits, a room whose step throws, stopping), and
+  `bundle.test.ts` builds both bundles into a temp folder and runs them as `node` would.
+- **Locally**: the API with `PLAY_URL=ws://localhost:4002/play` and the same secret and id,
+  `server/.env` from `server/.env.example`, `pnpm server:build`, `pnpm server:start`, and
+  `pnpm server:client` to try it alone.
+- **Its container** is `server/Dockerfile` (`node:26-slim` and the one file) and
+  `server/compose.yml`: 128 MB with no swap, Node's heap 64 MB, port 4002 on loopback, nginx in
+  front. Deploying it is the plan's Phase 5.
 
 ## The workbench (`src/modules/studio/`, `/workbench`)
 

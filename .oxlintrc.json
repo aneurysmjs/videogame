@@ -213,7 +213,7 @@
                   "react-dom",
                   "react-dom/**"
                 ],
-                "message": "lib/ is the game's pure rules: no three.js, no React, nothing from outside lib/."
+                "message": "lib/ is the game's pure rules: no three.js, no React, no project code from outside lib/."
               }
             ]
           }

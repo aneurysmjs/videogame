@@ -6,8 +6,10 @@ description: How the repo's Node scripts are written — TypeScript in scripts/<
 # Scripts: TypeScript, run by Node as it is
 
 Anything that runs in Node rather than in the game (shrinking models, making sounds, reporting
-sizes, converting a file) is a script in `scripts/`. The game has no server, so this is also
-where any work that needs Node goes (CLAUDE.md: "No server and no `createServerFn`").
+sizes, converting a file) is a script in `scripts/`. The site has no server, so this is also
+where any work that needs Node goes (CLAUDE.md: "No `createServerFn`"). The game server
+(`server/`) is the one other Node program, and it is no script: it ships, in a container of its
+own (CLAUDE.md: "The game server").
 
 ## The rules
 

@@ -1,0 +1,1097 @@
+import { getRandomValues, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { monitorEventLoopDelay, performance, PerformanceObserver } from 'node:perf_hooks';
+import type { Duplex } from 'node:stream';
+import { type RawData, type WebSocket, WebSocketServer } from 'ws';
+import type { InputUse } from '@/modules/game/lib/online/inputQueue';
+import {
+  CLOSE_CODES,
+  type CloseReason,
+  type ClientMessage,
+  encodeMessage,
+  type HelloMessage,
+  type InputMessage,
+  MAX_CLIENT_FRAME,
+  type PlayerInput,
+  readClientMessage,
+  RESTARTING,
+  type ResumeHello,
+  sameVersions,
+  type ServerMessage,
+  type Versions,
+} from '@/modules/game/lib/online/protocol';
+import {
+  createRoom,
+  dropSeat,
+  leaveSeat,
+  queueSeatInput,
+  returnToSeat,
+  type Room,
+  type RoomSetup,
+  type RoomStep,
+  rosterOf,
+  seatOf,
+  stepRoom,
+  TICK_RATE,
+  takeSeat,
+  welcomeOf,
+} from '@/modules/game/lib/online/room';
+import { freshRoomCode } from '@/modules/game/lib/online/roomCodes';
+import type { PlayConfig } from './config';
+import type { Log } from './log';
+import { startTickLoop } from './loop';
+import {
+  countMessage,
+  createLateTicks,
+  FLOOD,
+  isFlooding,
+  isLate,
+  isShedding,
+  join,
+  type JoinRule,
+  JOINS,
+  type LateRule,
+  LOOP_RESOLUTION,
+  loopDelayMs,
+  NO_MESSAGES,
+  type RateRule,
+  type RateWindow,
+  recordTick,
+  SHED,
+} from './rates';
+import { ROOM_SEATS } from './setups';
+import { checkTicket, type TicketClaims } from './tickets';
+
+/**
+ * The game server: sockets, rooms and the one loop that ticks them all. Every rule of a room is
+ * `lib/online/`'s (the room's step, the queue, the codes, the messages and their readers); this is
+ * what holds them: the sockets and their limits, the tickets, the timers, the loop, the logs and
+ * the health route. A room here is `lib/online/`'s plain data, with the sockets of its seats
+ * beside it.
+ *
+ * - **One loop ticks every room**, each inside its own guard: a room whose step throws is closed
+ *   alone with `room_failed`, and the others keep ticking.
+ * - **A room's state is encoded once a tick**, and the same bytes go to every seat.
+ * - **It sheds load before it falls behind**: while ticks run late it takes no new rooms
+ *   (`server_full`), and matches already playing carry on.
+ * - **Every buffer per connection has a ceiling**: a frame (2 KB), the input queue (8), what waits
+ *   to be sent (256 KB: past it, states are skipped, and after 5 s of that, `too_slow`).
+ * - **It stops cleanly**: `stop()` takes no new sockets and closes every one with 1012.
+ *
+ * The plan is `docs/engineering/two-player-online-multiplayer.md` in videogame-api.
+ */
+
+/** A tick's length, in milliseconds. */
+const STEP_MS = 1000 / TICK_RATE;
+
+/** How long things may take, in milliseconds: the plan's, unless a test shortens them. */
+export interface Timing {
+  /** A socket must say `hello` within this, or it is closed (`auth_timeout`). */
+  hello: number;
+  /** A dropped player's seat is kept this long for her return. */
+  seatHold: number;
+  /** A room with nobody connected is kept this long, then it is gone with its code. */
+  emptyRoom: number;
+  /** A player who asks for no movement is closed as `idle` after this, with another seat taken… */
+  idleTogether: number;
+  /** …and after this alone, so waiting for a friend is not cut short. */
+  idleAlone: number;
+  /** A room's longest life: then it closes (`room_closed`). */
+  roomLife: number;
+  /** How often the server pings every socket. */
+  ping: number;
+  /** A socket silent this long (no message, no pong) has dropped. */
+  silence: number;
+  /** A client whose states are skipped this long is closed (`too_slow`). */
+  slow: number;
+  /** A socket being closed that has not closed in this long is cut. */
+  closeGrace: number;
+  /** How often the timers above are checked. */
+  housekeeping: number;
+  /** How often the server writes its load to the log. */
+  report: number;
+}
+
+export const TIMING: Timing = {
+  hello: 5_000,
+  seatHold: 30_000,
+  emptyRoom: 60_000,
+  idleTogether: 10 * 60_000,
+  idleAlone: 30 * 60_000,
+  roomLife: 4 * 60 * 60_000,
+  ping: 5_000,
+  silence: 15_000,
+  slow: 5_000,
+  closeGrace: 1_000,
+  housekeeping: 250,
+  report: 60_000,
+};
+
+/** How much one server, one address and one connection may hold. */
+export interface Limits {
+  /** Sockets waiting for `hello` at once: past that, a new one is refused as it opens. */
+  waiting: number;
+  /** Open sockets from one address: two people behind one router can both play. */
+  perAddress: number;
+  /** Bytes waiting to be sent to one client, past which its states are skipped. */
+  backlog: number;
+  /** The most ticks run at once to catch up. */
+  catchUp: number;
+  flood: RateRule;
+  joins: JoinRule;
+  shed: LateRule;
+}
+
+export const LIMITS: Limits = {
+  waiting: 50,
+  perAddress: 4,
+  backlog: 256 * 1024,
+  catchUp: 5,
+  flood: FLOOD,
+  joins: JOINS,
+  shed: SHED,
+};
+
+/** The path the WebSocket is opened at: what nginx's `location = /play` forwards. */
+export const PLAY_PATH = '/play';
+
+/** The health route's path, on the same port. */
+export const HEALTH_PATH = '/health';
+
+export interface PlayServerParams {
+  config: PlayConfig;
+  /** The `rules` and `content` versions a `hello` must carry: the build's. */
+  versions: Versions;
+  /** What a room is played on, by level (`roomSetups`). */
+  setups: ReadonlyMap<string, RoomSetup>;
+  log: Log;
+  timing?: Partial<Timing>;
+  limits?: Partial<Limits>;
+  /** The time in milliseconds since 1970, for when tickets end. */
+  clock?: () => number;
+  /** How a room is stepped: `stepRoom`, unless a test makes one fail. */
+  step?: (room: Room, setup: RoomSetup) => RoomStep;
+}
+
+export interface ListenParams {
+  /** The port: the config's unless given, and 0 for any free one. */
+  port?: number;
+  /** The address: every one unless given. */
+  host?: string;
+}
+
+export interface PlayServer {
+  /** Start listening; resolves with the port. */
+  listen: (params?: ListenParams) => Promise<number>;
+  /** Stop: no new sockets, every socket closed with 1012, and resolve once all are closed. */
+  stop: () => Promise<void>;
+  health: () => Health;
+}
+
+/** Counts since the server started: the load test reads them twice and takes the difference. */
+export interface Totals {
+  ticks: number;
+  /** Ticks that ran more than a tick after their time. */
+  late: number;
+  /** Ticks dropped because the loop could not catch up. */
+  dropped: number;
+  /** States sent, and the bytes they held. */
+  states: number;
+  bytes: number;
+  /** States not sent to a client whose backlog was full. */
+  skipped: number;
+  /** Inputs the queues dropped, and those ignored for a `seq` not new. */
+  inputsDropped: number;
+  inputsStale: number;
+  /** Ticks a seat used its last input again, and ticks it stood still for want of one. */
+  repeated: number;
+  still: number;
+  /** Players put back on their spawn by the step. */
+  resets: number;
+  /** Garbage collections, and the milliseconds they stopped the program for. */
+  gcs: number;
+  gcMs: number;
+}
+
+export interface Health {
+  server: string;
+  character: string;
+  /** Whether it makes new rooms now: under its limit, and not shedding load. */
+  takingRooms: boolean;
+  /** Whether its ticks have run late lately, so it takes no new rooms. */
+  shedding: boolean;
+  rooms: number;
+  maxRooms: number;
+  /** Seats with someone in them, and those of them connected. */
+  seats: number;
+  players: number;
+  sockets: number;
+  /** Sockets waiting for `hello`. */
+  waiting: number;
+  /** How late the event loop has run since the last report, in milliseconds. */
+  loopDelay: LoopDelay;
+  /** The slowest tick's work since the last report, in milliseconds. */
+  slowestTick: number;
+  /** The longest garbage collection since the last report, in milliseconds. */
+  longestGc: number;
+  /**
+   * Milliseconds until the next minute's report, which starts the loop delay and the slowest tick
+   * again: the load test holds each step between two reports, so they cover the hold alone.
+   */
+  nextReportIn: number;
+  totals: Totals;
+  memory: MemoryReading;
+}
+
+export interface LoopDelay {
+  p99: number;
+  max: number;
+}
+
+export interface MemoryReading {
+  /** The process's resident memory, and its heap in use, in bytes. */
+  rss: number;
+  heapUsed: number;
+}
+
+/** Where a connection's player sits. */
+interface SeatRef {
+  live: LiveRoom;
+  index: number;
+}
+
+/** What happens to a seat when its connection closes: freed, kept for a return, or left alone. */
+type SeatFate = 'leave' | 'drop' | 'keep';
+
+interface Conn {
+  id: number;
+  socket: WebSocket;
+  address: string;
+  openedAt: number;
+  /** When it last sent a message or answered a ping. */
+  heardAt: number;
+  flood: RateWindow;
+  /** Whether its `hello` has been read: a second one is a broken client. */
+  greeted: boolean;
+  seat: SeatRef | null;
+  /** When its states began to be skipped, or `null`. */
+  slowSince: number | null;
+  /** When the server began to close it, or `null`. */
+  closingSince: number | null;
+  /** Why it was closed: the server's reason, `left`, or what went wrong under it. */
+  closedAs: string | null;
+}
+
+/** A room, and what the server keeps beside it for each seat. */
+interface LiveRoom {
+  room: Room;
+  setup: RoomSetup;
+  conns: (Conn | null)[];
+  /** Each seat's `resume` token, fresh on each `welcome`; `null` once the seat is free. */
+  resumes: (string | null)[];
+  /** When each seat's player dropped, or `null`. */
+  droppedAt: (number | null)[];
+  /** Each seat's queue counts as last added to the totals. */
+  counted: QueueCounts[];
+  madeAt: number;
+  /** Since when nobody has been connected, or `null`. */
+  emptySince: number | null;
+}
+
+interface QueueCounts {
+  dropped: number;
+  stale: number;
+}
+
+const NOTHING_COUNTED: QueueCounts = { dropped: 0, stale: 0 };
+
+/** Whether two tokens are the same, in a time that does not say how much of them matched. */
+function sameToken(a: string, b: string): boolean {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+/** A `resume` token: random, belonging to one seat, and dying with it. */
+function freshToken(): string {
+  return randomBytes(24).toString('base64url');
+}
+
+/** The input an `input` message carries, without its kind. */
+function inputOf({ seq, forward, strafe, turn, jump, yaw, pointing }: InputMessage): PlayerInput {
+  return { seq, forward, strafe, turn, jump, yaw, pointing };
+}
+
+/** A message's frame as text. */
+function textOf(data: RawData): string {
+  if (Array.isArray(data)) {
+    return Buffer.concat(data).toString('utf8');
+  }
+
+  return (Buffer.isBuffer(data) ? data : Buffer.from(data)).toString('utf8');
+}
+
+/** An HTTP refusal written on a socket that asked to be upgraded, and the socket ended. */
+function refuseUpgrade(socket: Duplex, status: string): void {
+  socket.on('error', () => {});
+  socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+}
+
+function emptyTotals(): Totals {
+  return {
+    ticks: 0,
+    late: 0,
+    dropped: 0,
+    states: 0,
+    bytes: 0,
+    skipped: 0,
+    inputsDropped: 0,
+    inputsStale: 0,
+    repeated: 0,
+    still: 0,
+    resets: 0,
+    gcs: 0,
+    gcMs: 0,
+  };
+}
+
+/** The game server, not yet listening. */
+export function createPlayServer({
+  config,
+  versions,
+  setups,
+  log,
+  timing: timingGiven = {},
+  limits: limitsGiven = {},
+  clock = Date.now,
+  step = stepRoom,
+}: PlayServerParams): PlayServer {
+  const timing: Timing = { ...TIMING, ...timingGiven };
+  const limits: Limits = { ...LIMITS, ...limitsGiven };
+  const now = (): number => performance.now();
+
+  const rooms = new Map<string, LiveRoom>();
+  const conns = new Set<Conn>();
+  const perAddress = new Map<string, number>();
+  const joins = new Map<string, number[]>();
+  /** Tickets taken, by their id, with when each ends: a ticket is used once. */
+  const usedTickets = new Map<string, number>();
+  const lateTicks = createLateTicks(limits.shed.ticks);
+  const totals = emptyTotals();
+  const loopDelay = monitorEventLoopDelay({ resolution: LOOP_RESOLUTION });
+  // A collection stops the loop, ticks included: counted, to tell its pauses from the work's.
+  let longestGc = 0;
+  const collections = new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) {
+      totals.gcs += 1;
+      totals.gcMs += entry.duration;
+      longestGc = Math.max(longestGc, entry.duration);
+    }
+  });
+  let slowestTick = 0;
+  let reported = emptyTotals();
+  let reportedAt = 0;
+  let nextConn = 1;
+  let stopping = false;
+  let stopped: Promise<void> | null = null;
+
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_CLIENT_FRAME,
+    perMessageDeflate: false,
+    clientTracking: false,
+  });
+
+  const waitingCount = (): number =>
+    [...conns].filter((conn) => !conn.greeted && conn.closingSince === null).length;
+
+  const takingRooms = (): boolean =>
+    !stopping && rooms.size < config.maxRooms && !isShedding(lateTicks, limits.shed);
+
+  const send = (conn: Conn, message: ServerMessage): void => {
+    if (conn.closingSince === null) {
+      conn.socket.send(encodeMessage(message));
+    }
+  };
+
+  /** The roster to every connection of `live` but `except`. */
+  const sendRoster = (live: LiveRoom, except: Conn | null = null): void => {
+    const roster = rosterOf(live.room);
+    for (const conn of live.conns) {
+      if (conn && conn !== except) {
+        send(conn, roster);
+      }
+    }
+  };
+
+  /** Add what seat `index`'s queue counted since last time to the totals. */
+  const settle = (live: LiveRoom, index: number): void => {
+    const queue = live.room.seats[index]?.queue;
+    if (!queue) {
+      return;
+    }
+    const counted = live.counted[index];
+    // A queue that started again counts from nothing.
+    totals.inputsDropped +=
+      queue.dropped - (queue.dropped >= counted.dropped ? counted.dropped : 0);
+    totals.inputsStale += queue.stale - (queue.stale >= counted.stale ? counted.stale : 0);
+    live.counted[index] = { dropped: queue.dropped, stale: queue.stale };
+  };
+
+  /** Free seat `index`, as its player left or did not come back in time. */
+  const freeSeat = (live: LiveRoom, index: number): void => {
+    settle(live, index);
+    live.room = leaveSeat(live.room, index);
+    live.conns[index] = null;
+    live.resumes[index] = null;
+    live.droppedAt[index] = null;
+    live.counted[index] = NOTHING_COUNTED;
+  };
+
+  /** Take `conn` out of its seat, which then goes as `fate` says. */
+  const unseat = (conn: Conn, fate: SeatFate): void => {
+    const ref = conn.seat;
+    conn.seat = null;
+    if (!ref || ref.live.conns[ref.index] !== conn) {
+      return;
+    }
+    const { live, index } = ref;
+    live.conns[index] = null;
+    if (fate === 'keep' || rooms.get(live.room.code) !== live) {
+      return;
+    }
+    if (fate === 'leave') {
+      freeSeat(live, index);
+    } else {
+      settle(live, index);
+      live.room = dropSeat(live.room, index);
+      live.droppedAt[index] = now();
+      live.counted[index] = NOTHING_COUNTED;
+    }
+    sendRoster(live);
+  };
+
+  interface CloseParams {
+    code: number;
+    reason: string;
+    fate: SeatFate;
+  }
+
+  /** Begin closing `conn`, its seat going as `fate` says. */
+  const closeConn = (conn: Conn, { code, reason, fate }: CloseParams): void => {
+    if (conn.closingSince !== null) {
+      return;
+    }
+    conn.closingSince = now();
+    conn.closedAs = reason;
+    unseat(conn, fate);
+    conn.socket.close(code, reason);
+  };
+
+  /** Tell `conn` why, then close it with that reason's code. */
+  const refuse = (conn: Conn, reason: CloseReason, fate: SeatFate): void => {
+    send(conn, { t: 'error', code: reason });
+    closeConn(conn, { code: CLOSE_CODES[reason], reason, fate });
+  };
+
+  /** Close every connection of `live` with `reason`, and forget the room. */
+  const closeRoom = (live: LiveRoom, reason: 'room_closed' | 'room_failed'): void => {
+    rooms.delete(live.room.code);
+    for (const conn of live.conns) {
+      if (conn) {
+        refuse(conn, reason, 'keep');
+      }
+    }
+    log('room-gone', { room: live.room.code, why: reason });
+  };
+
+  /** The seat `account` holds on this server, if any: an account has one at most. */
+  const seatHeldBy = (account: string): SeatRef | null => {
+    for (const live of rooms.values()) {
+      const index = seatOf(live.room, account);
+      if (index !== null) {
+        return { live, index };
+      }
+    }
+
+    return null;
+  };
+
+  /** Free `account`'s seat, its connection told `replaced`: the account plays elsewhere now. */
+  const vacate = (account: string): void => {
+    const held = seatHeldBy(account);
+    if (!held) {
+      return;
+    }
+    const old = held.live.conns[held.index];
+    if (old) {
+      refuse(old, 'replaced', 'keep');
+    }
+    freeSeat(held.live, held.index);
+    sendRoster(held.live);
+  };
+
+  /** `conn` seated in `live` at `index`: its `welcome`, a fresh `resume` token, and the roster. */
+  const welcome = (conn: Conn, { live, index }: SeatRef, returning: boolean): void => {
+    const resume = freshToken();
+    live.conns[index] = conn;
+    live.resumes[index] = resume;
+    live.droppedAt[index] = null;
+    live.counted[index] = NOTHING_COUNTED;
+    conn.seat = { live, index };
+    send(conn, welcomeOf(live.room, { seat: index, returning, resume }));
+    sendRoster(live, conn);
+    log('seated', { conn: conn.id, room: live.room.code, seat: index, returning });
+  };
+
+  /** Seat `claims`' player in `live`: her own seat back, or a free one. */
+  const seat = (conn: Conn, live: LiveRoom, claims: TicketClaims): void => {
+    const held = seatOf(live.room, claims.sub);
+    if (held !== null) {
+      const old = live.conns[held];
+      if (old) {
+        refuse(old, 'replaced', 'keep');
+      }
+      settle(live, held);
+    }
+    const taken = takeSeat(live.room, {
+      account: claims.sub,
+      name: claims.handle,
+      setup: live.setup,
+    });
+    if (!taken) {
+      refuse(conn, 'room_full', 'keep');
+      return;
+    }
+    live.room = taken.room;
+    welcome(conn, { live, index: taken.seat }, taken.returning);
+  };
+
+  const makeRoom = (conn: Conn, claims: TicketClaims, level: string): void => {
+    const setup = setups.get(level);
+    if (!setup) {
+      // The page has the same content (its hash matched), so it never names a level the server
+      // has not: a bug.
+      refuse(conn, 'bad_message', 'keep');
+      return;
+    }
+    const code = takingRooms()
+      ? freshRoomCode({
+          server: config.character,
+          random: (count) => getRandomValues(new Uint8Array(count)),
+          taken: (each) => rooms.has(each),
+        })
+      : null;
+    if (code === null) {
+      refuse(conn, 'server_full', 'keep');
+      return;
+    }
+    vacate(claims.sub);
+    const live: LiveRoom = {
+      room: createRoom({ code, level, seats: ROOM_SEATS }),
+      setup,
+      conns: Array.from({ length: ROOM_SEATS }, () => null),
+      resumes: Array.from({ length: ROOM_SEATS }, () => null),
+      droppedAt: Array.from({ length: ROOM_SEATS }, () => null),
+      counted: Array.from({ length: ROOM_SEATS }, () => NOTHING_COUNTED),
+      madeAt: now(),
+      emptySince: null,
+    };
+    rooms.set(code, live);
+    log('room-made', { room: code, level });
+    seat(conn, live, claims);
+  };
+
+  const joinRoom = (conn: Conn, claims: TicketClaims, code: string): void => {
+    const live = rooms.get(code);
+    if (!live) {
+      refuse(conn, 'room_not_found', 'keep');
+      return;
+    }
+    if (seatOf(live.room, claims.sub) === null) {
+      if (!live.room.seats.includes(null)) {
+        refuse(conn, 'room_full', 'keep');
+        return;
+      }
+      vacate(claims.sub);
+    }
+    seat(conn, live, claims);
+  };
+
+  const resume = (conn: Conn, hello: ResumeHello): void => {
+    const live = rooms.get(hello.room);
+    if (!live) {
+      refuse(conn, 'room_not_found', 'keep');
+      return;
+    }
+    const index = live.resumes.findIndex(
+      (token) => token !== null && sameToken(token, hello.resume),
+    );
+    if (index < 0) {
+      refuse(conn, 'unauthorized', 'keep');
+      return;
+    }
+    const old = live.conns[index];
+    if (old) {
+      refuse(old, 'replaced', 'keep');
+    }
+    settle(live, index);
+    live.room = returnToSeat(live.room, index);
+    welcome(conn, { live, index }, true);
+  };
+
+  const greet = (conn: Conn, hello: HelloMessage): void => {
+    if (!sameVersions(hello, versions)) {
+      refuse(conn, 'version_mismatch', 'keep');
+      return;
+    }
+    const joined = join(joins.get(conn.address) ?? [], now(), limits.joins);
+    joins.set(conn.address, joined.times);
+    if (!joined.allowed) {
+      refuse(conn, 'flooding', 'keep');
+      return;
+    }
+    if ('resume' in hello) {
+      resume(conn, hello);
+      return;
+    }
+    const ticket = checkTicket(hello.ticket, {
+      secret: config.secret,
+      server: config.serverId,
+      now: clock(),
+    });
+    if (!ticket.ok) {
+      log('ticket-refused', { conn: conn.id, why: ticket.why });
+      refuse(conn, 'unauthorized', 'keep');
+      return;
+    }
+    const { claims } = ticket;
+    const why =
+      claims.room !== hello.room ? 'another_room' : usedTickets.has(claims.jti) ? 'used' : null;
+    if (why) {
+      log('ticket-refused', { conn: conn.id, why });
+      refuse(conn, 'unauthorized', 'keep');
+      return;
+    }
+    usedTickets.set(claims.jti, claims.exp);
+    if (hello.room === null) {
+      makeRoom(conn, claims, hello.level);
+    } else {
+      joinRoom(conn, claims, hello.room);
+    }
+  };
+
+  const read = (conn: Conn, message: ClientMessage): void => {
+    if (message.t === 'hello') {
+      if (conn.greeted) {
+        refuse(conn, 'bad_message', 'leave');
+        return;
+      }
+      conn.greeted = true;
+      greet(conn, message);
+      return;
+    }
+    if (!conn.greeted) {
+      refuse(conn, 'bad_message', 'keep');
+      return;
+    }
+    if (message.t === 'input') {
+      if (conn.seat) {
+        const { live, index } = conn.seat;
+        live.room = queueSeatInput(live.room, { seat: index, input: inputOf(message) });
+      }
+    } else if (message.t === 'ping') {
+      send(conn, { t: 'pong', at: message.at });
+    } else {
+      conn.closedAs = 'left';
+      closeConn(conn, { code: 1000, reason: 'left', fate: 'leave' });
+    }
+  };
+
+  const opened = (socket: WebSocket, address: string): void => {
+    const at = now();
+    const conn: Conn = {
+      id: nextConn++,
+      socket,
+      address,
+      openedAt: at,
+      heardAt: at,
+      flood: NO_MESSAGES,
+      greeted: false,
+      seat: null,
+      slowSince: null,
+      closingSince: null,
+      closedAs: null,
+    };
+    conns.add(conn);
+    perAddress.set(address, (perAddress.get(address) ?? 0) + 1);
+    log('open', { conn: conn.id });
+
+    socket.on('message', (data, isBinary) => {
+      if (conn.closingSince !== null) {
+        return;
+      }
+      conn.heardAt = now();
+      conn.flood = countMessage(conn.flood, conn.heardAt, limits.flood);
+      if (isFlooding(conn.flood, limits.flood)) {
+        refuse(conn, 'flooding', 'leave');
+        return;
+      }
+      const message = isBinary ? null : readClientMessage(textOf(data));
+      if (!message?.ok) {
+        refuse(conn, message?.reason ?? 'bad_message', conn.greeted ? 'leave' : 'keep');
+        return;
+      }
+      read(conn, message.message);
+    });
+    socket.on('pong', () => {
+      conn.heardAt = now();
+    });
+    socket.on('error', (error: Error & { code?: string }) => {
+      // A frame past 2 KB, or one that breaks the protocol: ws closes the socket (1009, 1002).
+      conn.closedAs ??= error.code ?? 'error';
+    });
+    socket.on('close', (code) => {
+      conns.delete(conn);
+      const left = (perAddress.get(address) ?? 1) - 1;
+      if (left > 0) {
+        perAddress.set(address, left);
+      } else {
+        perAddress.delete(address);
+      }
+      // Closed under the server (a drop, a crash, a frame too large): the seat is kept, unless
+      // the client broke the protocol, which no real one does.
+      unseat(conn, conn.closedAs === null ? 'drop' : 'leave');
+      log('close', { conn: conn.id, code, reason: conn.closedAs ?? 'dropped' });
+    });
+  };
+
+  const addressOf = (request: IncomingMessage): string => {
+    const header = config.clientIpHeader && request.headers[config.clientIpHeader];
+    const given = (Array.isArray(header) ? header[0] : header)?.trim();
+
+    return given || request.socket.remoteAddress || 'unknown';
+  };
+
+  /** Why the socket that asks to be upgraded is refused, as an HTTP status, or `null`. */
+  const upgradeRefusal = (request: IncomingMessage, address: string): string | null => {
+    const path = (request.url ?? '').split('?')[0];
+    if (path !== PLAY_PATH) {
+      return '404 Not Found';
+    }
+    if (stopping) {
+      return '503 Service Unavailable';
+    }
+    const origin = request.headers.origin;
+    if (origin !== undefined && !config.origins.has(origin)) {
+      return '403 Forbidden';
+    }
+    if (conns.size >= 2 * config.maxRooms + limits.waiting || waitingCount() >= limits.waiting) {
+      return '503 Service Unavailable';
+    }
+    if ((perAddress.get(address) ?? 0) >= limits.perAddress) {
+      return '429 Too Many Requests';
+    }
+
+    return null;
+  };
+
+  const seats = (): number =>
+    [...rooms.values()].reduce(
+      (sum, live) => sum + live.room.seats.filter((each) => each !== null).length,
+      0,
+    );
+
+  const players = (): number =>
+    [...rooms.values()].reduce(
+      (sum, live) => sum + live.room.seats.filter((each) => each?.connected).length,
+      0,
+    );
+
+  const health = (): Health => {
+    const memory = process.memoryUsage();
+
+    return {
+      server: config.serverId,
+      character: config.character,
+      takingRooms: takingRooms(),
+      shedding: isShedding(lateTicks, limits.shed),
+      rooms: rooms.size,
+      maxRooms: config.maxRooms,
+      seats: seats(),
+      players: players(),
+      sockets: conns.size,
+      waiting: waitingCount(),
+      loopDelay: { p99: loopDelayMs(loopDelay.percentile(99)), max: loopDelayMs(loopDelay.max) },
+      slowestTick,
+      nextReportIn: Math.max(0, Math.round(timing.report - (now() - reportedAt))),
+      totals: { ...totals },
+      memory: { rss: memory.rss, heapUsed: memory.heapUsed },
+      longestGc,
+    };
+  };
+
+  const httpServer = createServer((request: IncomingMessage, response: ServerResponse) => {
+    const path = (request.url ?? '').split('?')[0];
+    if (request.method === 'GET' && path === HEALTH_PATH) {
+      response.writeHead(stopping ? 503 : 200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify(health()));
+      return;
+    }
+    response.writeHead(path === PLAY_PATH ? 426 : 404, { 'content-type': 'text/plain' });
+    response.end(path === PLAY_PATH ? 'Upgrade to a WebSocket.\n' : 'Not found.\n');
+  });
+
+  httpServer.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const address = addressOf(request);
+    const refusal = upgradeRefusal(request, address);
+    if (refusal) {
+      refuseUpgrade(socket, refusal);
+      return;
+    }
+    wss.handleUpgrade(request, socket, head, (ws) => opened(ws, address));
+  });
+
+  const count = (use: InputUse | null): void => {
+    if (use === 'repeat') {
+      totals.repeated += 1;
+    } else if (use === 'still') {
+      totals.still += 1;
+    }
+  };
+
+  /** One tick of one room, inside its guard. */
+  const tickRoom = (live: LiveRoom): void => {
+    let stepped: RoomStep;
+    try {
+      stepped = step(live.room, live.setup);
+    } catch (error) {
+      log('room-failed', {
+        room: live.room.code,
+        error: error instanceof Error ? error.message : String(error),
+        inputs: live.room.seats.map((each) => each?.queue.last ?? null),
+      });
+      closeRoom(live, 'room_failed');
+      return;
+    }
+    live.room = stepped.room;
+    stepped.uses.forEach(count);
+    for (const event of stepped.events) {
+      totals.resets += 1;
+      log('reset', { room: live.room.code, ...event });
+    }
+    live.room.seats.forEach((_, index) => settle(live, index));
+    const bytes = Buffer.from(stepped.state);
+    for (const conn of live.conns) {
+      if (!conn || conn.closingSince !== null) {
+        continue;
+      }
+      if (conn.socket.bufferedAmount > limits.backlog) {
+        totals.skipped += 1;
+        conn.slowSince ??= now();
+        continue;
+      }
+      conn.slowSince = null;
+      conn.socket.send(bytes, { binary: false });
+      totals.states += 1;
+      totals.bytes += bytes.length;
+    }
+  };
+
+  const tick = (lateness: number): void => {
+    const began = now();
+    const late = isLate(lateness, STEP_MS);
+    totals.ticks += 1;
+    totals.late += Number(late);
+    recordTick(lateTicks, late);
+    for (const live of rooms.values()) {
+      if (live.room.seats.some((each) => each !== null)) {
+        tickRoom(live);
+      }
+    }
+    slowestTick = Math.max(slowestTick, now() - began);
+  };
+
+  const housekeep = (): void => {
+    const at = now();
+    for (const conn of conns) {
+      if (conn.closingSince !== null) {
+        if (at - conn.closingSince >= timing.closeGrace) {
+          conn.socket.terminate();
+        }
+      } else if (!conn.greeted && at - conn.openedAt >= timing.hello) {
+        refuse(conn, 'auth_timeout', 'keep');
+      } else if (at - conn.heardAt >= timing.silence) {
+        conn.closedAs = null;
+        conn.socket.terminate();
+      } else if (conn.slowSince !== null && at - conn.slowSince >= timing.slow) {
+        refuse(conn, 'too_slow', 'drop');
+      }
+    }
+    // Deleting the entry being visited is safe in a Map's iteration.
+    for (const live of rooms.values()) {
+      if (at - live.madeAt >= timing.roomLife) {
+        closeRoom(live, 'room_closed');
+        continue;
+      }
+      housekeepSeats(live, at);
+      const connected = live.conns.some((conn) => conn !== null);
+      live.emptySince = connected ? null : (live.emptySince ?? at);
+      if (live.emptySince !== null && at - live.emptySince >= timing.emptyRoom) {
+        rooms.delete(live.room.code);
+        log('room-gone', { room: live.room.code, why: 'empty' });
+      }
+    }
+    const seconds = clock() / 1000;
+    for (const [id, exp] of usedTickets) {
+      if (exp <= seconds) {
+        usedTickets.delete(id);
+      }
+    }
+    for (const [address, times] of joins) {
+      if (times.every((time) => time <= at - limits.joins.window)) {
+        joins.delete(address);
+      }
+    }
+  };
+
+  /** A room's seats: those dropped too long freed, and players idle too long closed. */
+  const housekeepSeats = (live: LiveRoom, at: number): void => {
+    let freed = false;
+    live.droppedAt.forEach((dropped, index) => {
+      if (dropped !== null && at - dropped >= timing.seatHold) {
+        freeSeat(live, index);
+        freed = true;
+      }
+    });
+    if (freed) {
+      sendRoster(live);
+    }
+    const taken = live.room.seats.filter((each) => each !== null).length;
+    live.room.seats.forEach((held, index) => {
+      const conn = live.conns[index];
+      if (!held || !conn) {
+        return;
+      }
+      const idle = ((live.room.tick - held.movedAt) * 1000) / TICK_RATE;
+      if (idle >= (taken > 1 ? timing.idleTogether : timing.idleAlone)) {
+        refuse(conn, 'idle', 'leave');
+      }
+    });
+  };
+
+  const pingAll = (): void => {
+    for (const conn of conns) {
+      if (conn.closingSince === null) {
+        conn.socket.ping();
+      }
+    }
+  };
+
+  const report = (): void => {
+    const since = Object.fromEntries(
+      Object.entries(totals).map(([key, value]) => [key, value - reported[key as keyof Totals]]),
+    );
+    const memory = process.memoryUsage();
+    log('load', {
+      rooms: rooms.size,
+      seats: seats(),
+      players: players(),
+      sockets: conns.size,
+      waiting: waitingCount(),
+      takingRooms: takingRooms(),
+      slowestTickMs: Number(slowestTick.toFixed(2)),
+      longestGcMs: Number(longestGc.toFixed(2)),
+      loopDelayP99Ms: Number(loopDelayMs(loopDelay.percentile(99)).toFixed(2)),
+      loopDelayMaxMs: Number(loopDelayMs(loopDelay.max).toFixed(2)),
+      rssMb: Number((memory.rss / 2 ** 20).toFixed(1)),
+      heapMb: Number((memory.heapUsed / 2 ** 20).toFixed(1)),
+      ...since,
+      gcMs: Number((since.gcMs ?? 0).toFixed(1)),
+    });
+    reported = { ...totals };
+    reportedAt = now();
+    slowestTick = 0;
+    longestGc = 0;
+    loopDelay.reset();
+  };
+
+  let loop: { stop: () => void } | null = null;
+  const timers: ReturnType<typeof setInterval>[] = [];
+
+  const listen = ({ port = config.port, host }: ListenParams = {}): Promise<number> =>
+    new Promise((resolve, reject) => {
+      httpServer.once('error', reject);
+      httpServer.listen(port, host, () => {
+        httpServer.off('error', reject);
+        loopDelay.enable();
+        collections.observe({ entryTypes: ['gc'] });
+        loop = startTickLoop({
+          step: STEP_MS,
+          catchUp: limits.catchUp,
+          now,
+          tick,
+          dropped: (ticks) => {
+            totals.dropped += ticks;
+            log('ticks-dropped', { ticks });
+          },
+        });
+        reportedAt = now();
+        timers.push(
+          setInterval(housekeep, timing.housekeeping),
+          setInterval(pingAll, timing.ping),
+          setInterval(report, timing.report),
+        );
+        const { port: bound } = httpServer.address() as AddressInfo;
+        log('listening', {
+          port: bound,
+          character: config.character,
+          maxRooms: config.maxRooms,
+          levels: [...setups.keys()],
+          origins: [...config.origins],
+          clientIpHeader: config.clientIpHeader,
+          rules: versions.rules,
+          content: versions.content,
+        });
+        resolve(bound);
+      });
+    });
+
+  const stop = (): Promise<void> => {
+    stopped ??= new Promise<void>((resolve) => {
+      stopping = true;
+      loop?.stop();
+      timers.forEach(clearInterval);
+      loopDelay.disable();
+      collections.disconnect();
+      log('stopping', { rooms: rooms.size, sockets: conns.size });
+      for (const conn of conns) {
+        closeConn(conn, { code: RESTARTING, reason: 'restarting', fate: 'keep' });
+      }
+      rooms.clear();
+      const finish = (): void => {
+        clearInterval(waiting);
+        for (const conn of conns) {
+          conn.socket.terminate();
+        }
+        httpServer.close(() => {
+          log('stopped');
+          resolve();
+        });
+        httpServer.closeAllConnections();
+      };
+      const began = now();
+      const waiting = setInterval(() => {
+        if (conns.size === 0 || now() - began >= timing.closeGrace) {
+          finish();
+        }
+      }, 10);
+    });
+
+    return stopped;
+  };
+
+  return { listen, stop, health };
+}

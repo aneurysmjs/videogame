@@ -1,0 +1,780 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it } from 'vitest';
+import { TEST_LEVEL, TEST_TUNING } from '@/modules/game/lib/fixtures';
+import {
+  CLOSE_CODES,
+  type ServerMessage,
+  type StateMessage,
+  type Versions,
+  type WelcomeMessage,
+} from '@/modules/game/lib/online/protocol';
+import { type RoomSetup, stepRoom } from '@/modules/game/lib/online/room';
+import { spawnsOf } from '@/modules/game/lib/online/spawns';
+import { connect, helloWith, inputAt, type ScriptedClient, ticketFor } from './client';
+import type { PlayConfig } from './config';
+import {
+  createPlayServer,
+  type Health,
+  type Limits,
+  type PlayServerParams,
+  type Timing,
+} from './server';
+import EXAMPLE from './ticket-example.json';
+
+/**
+ * The game server with real sockets: a server on a free port, scripted clients that speak the
+ * protocol, and tickets signed by the test. Timers the plan sets in seconds or minutes are
+ * shortened here, so each case takes a moment.
+ */
+
+const SECRET = 'a-secret-of-thirty-two-bytes-for-tests';
+const SERVER = 'test1';
+const VERSIONS: Versions = { rules: '0123456789abcdef', content: 'fedcba9876543210' };
+const LEVEL = 'test-level';
+const SETUP: RoomSetup = {
+  level: TEST_LEVEL,
+  spawns: spawnsOf(TEST_LEVEL, 2),
+  speed: TEST_TUNING.character.speed,
+};
+
+const CONFIG: PlayConfig = {
+  secret: SECRET,
+  serverId: SERVER,
+  character: 'T',
+  origins: new Set(['https://videogame.jero.dev']),
+  port: 0,
+  maxRooms: 10,
+  clientIpHeader: 'x-real-ip',
+};
+
+interface Started {
+  url: string;
+  lines: Record<string, unknown>[];
+  health: () => Promise<Health>;
+  stop: () => Promise<void>;
+}
+
+interface StartParams {
+  config?: Partial<PlayConfig>;
+  timing?: Partial<Timing>;
+  limits?: Partial<Limits>;
+  setups?: PlayServerParams['setups'];
+  clock?: () => number;
+  step?: PlayServerParams['step'];
+}
+
+const running: Started[] = [];
+const clients: ScriptedClient[] = [];
+
+afterEach(async () => {
+  for (const client of clients.splice(0)) {
+    client.socket.terminate();
+  }
+  await Promise.all(running.splice(0).map((server) => server.stop()));
+});
+
+async function start({
+  config = {},
+  timing = {},
+  limits = {},
+  setups = new Map([[LEVEL, SETUP]]),
+  clock,
+  step,
+}: StartParams = {}): Promise<Started> {
+  const lines: Record<string, unknown>[] = [];
+  const server = createPlayServer({
+    config: { ...CONFIG, ...config },
+    versions: VERSIONS,
+    setups,
+    log: (event, fields = {}) => lines.push({ event, ...fields }),
+    timing: { housekeeping: 10, ...timing },
+    limits,
+    clock,
+    step,
+  });
+  const port = await server.listen({ port: 0, host: '127.0.0.1' });
+  const started: Started = {
+    url: `ws://127.0.0.1:${port}/play`,
+    lines,
+    health: async () => (await fetch(`http://127.0.0.1:${port}/health`)).json() as Promise<Health>,
+    stop: () => server.stop(),
+  };
+  running.push(started);
+
+  return started;
+}
+
+interface OpenParams {
+  address?: string;
+  origin?: string;
+}
+
+/** A client of `server`, open, from its own address unless given one. */
+async function open(
+  server: Started,
+  { address, origin }: OpenParams = {},
+): Promise<ScriptedClient> {
+  const client = connect({
+    url: server.url,
+    address: address ?? `198.51.100.${clients.length + 1}`,
+    origin,
+  });
+  clients.push(client);
+  await client.opened;
+
+  return client;
+}
+
+interface SayHelloParams {
+  account: string;
+  room: string | null;
+  handle?: string | null;
+  /** The room the ticket names, when not the one asked for. */
+  ticketRoom?: string | null;
+  ticket?: string;
+}
+
+function sayHello(
+  client: ScriptedClient,
+  { account, room, handle = null, ticketRoom, ticket }: SayHelloParams,
+): void {
+  const signed =
+    ticket ??
+    ticketFor({
+      secret: SECRET,
+      server: SERVER,
+      account,
+      handle,
+      room: ticketRoom === undefined ? room : ticketRoom,
+    });
+  client.send(helloWith({ versions: VERSIONS, ticket: signed, room, level: LEVEL }));
+}
+
+const isWelcome = (message: ServerMessage): message is WelcomeMessage => message.t === 'welcome';
+const isState = (message: ServerMessage): message is StateMessage => message.t === 'state';
+
+/** `client`'s player seated: its `welcome`. */
+async function seated(client: ScriptedClient, params: SayHelloParams): Promise<WelcomeMessage> {
+  sayHello(client, params);
+  return (await client.next(isWelcome)) as WelcomeMessage;
+}
+
+/** Ana makes a room and Ben joins it, both welcomed: other accounts, with `also`. */
+async function twoInARoom(server: Started, also = '') {
+  const ana = await open(server);
+  const anaWelcome = await seated(ana, { account: `ana${also}`, room: null, handle: 'Ana_G' });
+  const ben = await open(server);
+  const benWelcome = await seated(ben, { account: `ben${also}`, room: anaWelcome.room });
+
+  return { ana, ben, room: anaWelcome.room, anaWelcome, benWelcome };
+}
+
+interface RefusedAs {
+  code: number;
+  error: string | undefined;
+}
+
+/** How the server closed `client`: the close code, and the `error` it sent first. */
+async function refusedAs(client: ScriptedClient): Promise<RefusedAs> {
+  const { code } = await client.closed;
+  const error = client.messages.find((message) => message.t === 'error');
+
+  return { code, error: error?.t === 'error' ? error.code : undefined };
+}
+
+/** The newest state `client` has had, after waiting for one more. */
+async function newestState(client: ScriptedClient): Promise<StateMessage> {
+  await client.next(isState);
+  return client.messages.filter(isState).at(-1) as StateMessage;
+}
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('two players', () => {
+  it('meet by a room code, each welcomed with the roster, a resume token and the rates', async () => {
+    const server = await start();
+    const { ana, ben, room, anaWelcome, benWelcome } = await twoInARoom(server);
+
+    expect(room).toMatch(/^T[2-9A-HJ-NP-Z]{5}$/);
+    expect(anaWelcome).toMatchObject({
+      v: 1,
+      level: LEVEL,
+      you: 0,
+      seats: [{ name: 'Ana_G', connected: true }, null],
+      tickRate: 60,
+      sendRate: 60,
+      returning: false,
+    });
+    expect(benWelcome).toMatchObject({
+      you: 1,
+      seats: [
+        { name: 'Ana_G', connected: true },
+        { name: null, connected: true },
+      ],
+      returning: false,
+    });
+    expect(anaWelcome.resume).not.toBe(benWelcome.resume);
+    const roster = await ana.next((message) => message.t === 'roster');
+    expect(roster).toEqual({
+      t: 'roster',
+      seats: [
+        { name: 'Ana_G', connected: true },
+        { name: null, connected: true },
+      ],
+    });
+    expect(ben.unread).toEqual([]);
+  });
+
+  it('each see the other move, by the server’s rules, one state a tick', async () => {
+    const server = await start();
+    const { ana, ben } = await twoInARoom(server);
+    const before = await newestState(ben);
+    for (let seq = 1; seq <= 30; seq++) {
+      ana.send(inputAt(seq, { forward: 1 }));
+      await pause(1000 / 60);
+    }
+    await pause(100);
+    const after = await newestState(ben);
+    const start0 = before.seats[0]?.player.position;
+    const end0 = after.seats[0]?.player.position;
+
+    expect(start0 && end0 && Math.hypot(end0.x - start0.x, end0.z - start0.z)).toBeGreaterThan(1);
+    expect(after.seats[0]?.ack).toBe(30);
+    expect(after.seats[1]?.ack).toBeNull();
+    expect(after.seats[1]?.player.position).toEqual(before.seats[1]?.player.position);
+    // Every tick's state, to both: none skipped on a quiet machine.
+    const ticks = ben.messages.filter(isState).map((state) => state.tick);
+    expect(ticks.every((tick, at) => at === 0 || tick === ticks[at - 1] + 1)).toBe(true);
+    expect(ana.unread).toEqual([]);
+    expect(ben.unread).toEqual([]);
+  });
+
+  it('answer a ping with its time', async () => {
+    const server = await start();
+    const { ana } = await twoInARoom(server);
+    ana.send({ t: 'ping', at: 1234.5 });
+
+    expect(await ana.next((message) => message.t === 'pong')).toEqual({ t: 'pong', at: 1234.5 });
+  });
+
+  it('turn a third away: room_full', async () => {
+    const server = await start();
+    const { room } = await twoInARoom(server);
+    const cy = await open(server);
+    sayHello(cy, { account: 'cy', room });
+
+    expect(await refusedAs(cy)).toEqual({ code: CLOSE_CODES.room_full, error: 'room_full' });
+  });
+
+  it('leaving frees the seat at once, and the other is told', async () => {
+    const server = await start();
+    const { ana, ben } = await twoInARoom(server);
+    await ana.next((message) => message.t === 'roster');
+    ben.send({ t: 'leave' });
+
+    expect((await ben.closed).code).toBe(1000);
+    expect(await ana.next((message) => message.t === 'roster')).toEqual({
+      t: 'roster',
+      seats: [{ name: 'Ana_G', connected: true }, null],
+    });
+  });
+});
+
+describe('dropping and returning', () => {
+  it('a dropped player is shown reconnecting, and returns to her seat where she stood', async () => {
+    const server = await start();
+    const { ana, ben, room, benWelcome } = await twoInARoom(server);
+    for (let seq = 1; seq <= 20; seq++) {
+      ben.send(inputAt(seq, { strafe: 1 }));
+      await pause(1000 / 60);
+    }
+    await pause(200);
+    const where = (await newestState(ana)).seats[1]?.player.position;
+    ben.socket.terminate();
+
+    const dropped = await ana.next(
+      (message) => message.t === 'roster' && message.seats[1]?.connected === false,
+    );
+    expect(dropped).toEqual({
+      t: 'roster',
+      seats: [
+        { name: 'Ana_G', connected: true },
+        { name: null, connected: false },
+      ],
+    });
+    expect((await newestState(ana)).seats[1]).toMatchObject({ connected: false });
+
+    const back = await open(server, { address: '198.51.100.2' });
+    back.send({ t: 'hello', v: 1, ...VERSIONS, resume: benWelcome.resume, room });
+    const welcome = (await back.next(isWelcome)) as WelcomeMessage;
+
+    expect(welcome).toMatchObject({ you: 1, returning: true });
+    expect(welcome.resume).not.toBe(benWelcome.resume);
+    expect((await newestState(back)).seats[1]?.player.position).toEqual(where);
+    expect(
+      await ana.next((message) => message.t === 'roster' && message.seats[1]?.connected === true),
+    ).toBeTruthy();
+  });
+
+  it('a seat not returned to in time is freed, and its token dies with it', async () => {
+    const server = await start({ timing: { seatHold: 150 } });
+    const { ana, ben, room, benWelcome } = await twoInARoom(server);
+    ben.socket.terminate();
+    await ana.next((message) => message.t === 'roster' && message.seats[1] === null, 2000);
+    const late = await open(server);
+    late.send({ t: 'hello', v: 1, ...VERSIONS, resume: benWelcome.resume, room });
+
+    expect(await refusedAs(late)).toEqual({
+      code: CLOSE_CODES.unauthorized,
+      error: 'unauthorized',
+    });
+  });
+
+  it('a room nobody is connected to is gone after its wait, and its code with it', async () => {
+    const server = await start({ timing: { emptyRoom: 150 } });
+    const { ana, ben, room } = await twoInARoom(server);
+    ana.send({ t: 'leave' });
+    ben.send({ t: 'leave' });
+    await Promise.all([ana.closed, ben.closed]);
+    await pause(300);
+    const cy = await open(server);
+    sayHello(cy, { account: 'cy', room });
+
+    expect(await refusedAs(cy)).toEqual({
+      code: CLOSE_CODES.room_not_found,
+      error: 'room_not_found',
+    });
+    expect(server.lines).toContainEqual({ event: 'room-gone', room, why: 'empty' });
+  });
+
+  it('a socket that goes silent is taken for a drop', async () => {
+    const server = await start({ timing: { ping: 30, silence: 200 } });
+    const { ana, ben } = await twoInARoom(server);
+    // Its socket reads nothing more, so it answers no ping.
+    (ben.socket as unknown as { _socket: { pause: () => void } })._socket.pause();
+
+    expect(
+      await ana.next(
+        (message) => message.t === 'roster' && message.seats[1]?.connected === false,
+        2000,
+      ),
+    ).toBeTruthy();
+  });
+});
+
+describe('one account', () => {
+  it('a second tab takes the seat back, and the first is told it was replaced', async () => {
+    const server = await start();
+    const { ana, room } = await twoInARoom(server);
+    const tab = await open(server, { address: '198.51.100.9' });
+    const welcome = await seated(tab, { account: 'ana', room, handle: 'Ana_G' });
+
+    expect(welcome).toMatchObject({ you: 0, returning: true });
+    expect(await refusedAs(ana)).toEqual({ code: CLOSE_CODES.replaced, error: 'replaced' });
+  });
+
+  it('making a room elsewhere frees the seat she held', async () => {
+    const server = await start();
+    const { ana, ben } = await twoInARoom(server);
+    const tab = await open(server);
+    const welcome = await seated(tab, { account: 'ben', room: null });
+
+    expect(welcome.you).toBe(0);
+    expect(await refusedAs(ben)).toEqual({ code: CLOSE_CODES.replaced, error: 'replaced' });
+    expect(
+      await ana.next((message) => message.t === 'roster' && message.seats[1] === null),
+    ).toBeTruthy();
+  });
+});
+
+describe('tickets', () => {
+  /** A ticket's `hello`, and how the server answered it. */
+  async function answered(server: Started, params: SayHelloParams): Promise<RefusedAs> {
+    const client = await open(server);
+    sayHello(client, params);
+    return refusedAs(client);
+  }
+
+  const UNAUTHORIZED = { code: CLOSE_CODES.unauthorized, error: 'unauthorized' };
+
+  it('a ticket that is not one, or is forged, is unauthorized', async () => {
+    const server = await start();
+    const forged = ticketFor({
+      secret: `${SECRET}-other`,
+      server: SERVER,
+      account: 'ana',
+      room: null,
+    });
+
+    expect(await answered(server, { account: 'ana', room: null, ticket: 'not.a.ticket' })).toEqual(
+      UNAUTHORIZED,
+    );
+    expect(await answered(server, { account: 'ana', room: null, ticket: forged })).toEqual(
+      UNAUTHORIZED,
+    );
+    expect(server.lines.filter((line) => line.event === 'ticket-refused')).toEqual([
+      { event: 'ticket-refused', conn: 1, why: 'malformed' },
+      { event: 'ticket-refused', conn: 2, why: 'signature' },
+    ]);
+  });
+
+  it('an expired ticket is unauthorized', async () => {
+    const server = await start();
+    const ticket = ticketFor({
+      secret: SECRET,
+      server: SERVER,
+      account: 'ana',
+      room: null,
+      at: Date.now() - 61_000,
+    });
+
+    expect(await answered(server, { account: 'ana', room: null, ticket })).toEqual(UNAUTHORIZED);
+  });
+
+  it('a ticket for another server, or for another room, is unauthorized', async () => {
+    const server = await start();
+    const { room } = await twoInARoom(server);
+    const elsewhere = ticketFor({ secret: SECRET, server: 'nyc2', account: 'cy', room: null });
+
+    expect(await answered(server, { account: 'cy', room: null, ticket: elsewhere })).toEqual(
+      UNAUTHORIZED,
+    );
+    expect(await answered(server, { account: 'cy', room, ticketRoom: 'T22222' })).toEqual(
+      UNAUTHORIZED,
+    );
+    // A ticket that makes a room does not join one, nor the other way round.
+    expect(await answered(server, { account: 'cy', room, ticketRoom: null })).toEqual(UNAUTHORIZED);
+    expect(await answered(server, { account: 'cy', room: null, ticketRoom: room })).toEqual(
+      UNAUTHORIZED,
+    );
+  });
+
+  it('a ticket is used once', async () => {
+    const server = await start();
+    const ticket = ticketFor({ secret: SECRET, server: SERVER, account: 'ana', room: null });
+    const first = await open(server);
+    sayHello(first, { account: 'ana', room: null, ticket });
+    await first.next(isWelcome);
+
+    expect(await answered(server, { account: 'ana', room: null, ticket })).toEqual(UNAUTHORIZED);
+    expect(server.lines).toContainEqual({ event: 'ticket-refused', conn: 2, why: 'used' });
+  });
+
+  it('the API’s fixed example is taken, on the server and at the time it names', async () => {
+    const [, maker] = EXAMPLE.tickets;
+    const server = await start({
+      config: { secret: EXAMPLE.secret, serverId: EXAMPLE.server_id },
+      clock: () => EXAMPLE.now * 1000 + 30_000,
+    });
+    const client = await open(server);
+    client.send(helloWith({ versions: VERSIONS, ticket: maker.token, room: null, level: LEVEL }));
+
+    expect(await client.next(isWelcome)).toMatchObject({
+      you: 0,
+      seats: [{ name: null, connected: true }, null],
+    });
+  });
+
+  it('no ticket or token reaches the log', async () => {
+    const server = await start();
+    const { benWelcome } = await twoInARoom(server);
+    const log = JSON.stringify(server.lines);
+
+    expect(log).not.toContain('eyJ');
+    expect(log).not.toContain(benWelcome.resume);
+    expect(log).not.toContain(SECRET);
+  });
+});
+
+describe('what a client sends', () => {
+  it('a message that is not JSON, or not one of the four, is bad_message', async () => {
+    const server = await start();
+    for (const text of ['not json', '{"t":"shout"}', JSON.stringify(inputAt(1))]) {
+      const client = await open(server);
+      client.sendText(text);
+      expect(await refusedAs(client), text).toEqual({
+        code: CLOSE_CODES.bad_message,
+        error: 'bad_message',
+      });
+    }
+  });
+
+  it('a second hello is bad_message', async () => {
+    const server = await start();
+    const { ana } = await twoInARoom(server);
+    sayHello(ana, { account: 'ana', room: null });
+
+    expect(await refusedAs(ana)).toEqual({ code: CLOSE_CODES.bad_message, error: 'bad_message' });
+  });
+
+  it('another version of the protocol, the rules or the content is version_mismatch', async () => {
+    const server = await start();
+    const ticket = ticketFor({ secret: SECRET, server: SERVER, account: 'ana', room: null });
+    const hellos = [
+      { t: 'hello', v: 2, anything: true },
+      { ...helloWith({ versions: VERSIONS, ticket, room: null, level: LEVEL }), rules: 'aaaa' },
+      { ...helloWith({ versions: VERSIONS, ticket, room: null, level: LEVEL }), content: 'bbbb' },
+    ];
+    for (const hello of hellos) {
+      const client = await open(server);
+      client.sendText(JSON.stringify(hello));
+      expect(await refusedAs(client)).toEqual({
+        code: CLOSE_CODES.version_mismatch,
+        error: 'version_mismatch',
+      });
+    }
+  });
+
+  it('a code no room has is room_not_found, a typed one with a character no code uses too', async () => {
+    const server = await start();
+    for (const room of ['T22222', 'K7QF3M', 'T0O1I0']) {
+      const client = await open(server);
+      sayHello(client, { account: 'cy', room });
+      expect(await refusedAs(client)).toEqual({
+        code: CLOSE_CODES.room_not_found,
+        error: 'room_not_found',
+      });
+    }
+  });
+
+  it('a level the server has no setup for is bad_message', async () => {
+    const server = await start();
+    const client = await open(server);
+    const ticket = ticketFor({ secret: SECRET, server: SERVER, account: 'ana', room: null });
+    client.send(helloWith({ versions: VERSIONS, ticket, room: null, level: 'no-such-level' }));
+
+    expect(await refusedAs(client)).toEqual({
+      code: CLOSE_CODES.bad_message,
+      error: 'bad_message',
+    });
+  });
+
+  it('a frame over 2 KB is closed by the socket itself, before it is read', async () => {
+    const server = await start();
+    const { ana } = await twoInARoom(server);
+    ana.sendText(JSON.stringify({ t: 'ping', at: 1, pad: 'x'.repeat(2100) }));
+
+    expect((await ana.closed).code).toBe(1009);
+  });
+
+  it('a flood is flooding: past twice the input rate, held', async () => {
+    const server = await start({ limits: { flood: { window: 200, rate: 24, held: 2 } } });
+    const { ana } = await twoInARoom(server);
+    let seq = 0;
+    const flood = setInterval(() => {
+      for (let sent = 0; sent < 4; sent++) {
+        ana.send(inputAt((seq += 1)));
+      }
+    }, 10);
+    const refused = await refusedAs(ana);
+    clearInterval(flood);
+
+    expect(refused).toEqual({ code: CLOSE_CODES.flooding, error: 'flooding' });
+  });
+
+  it('inputs in bursts move her no faster, and the queue keeps the newest', async () => {
+    const server = await start();
+    const { ana, ben } = await twoInARoom(server);
+    const before = await newestState(ben);
+    let seq = 0;
+    // A bad connection: inputs held back, then let go 20 at once, for 1.2 s.
+    for (let burst = 0; burst < 4; burst++) {
+      await pause(300);
+      for (let sent = 0; sent < 20; sent++) {
+        ana.send(inputAt((seq += 1), { forward: 1 }));
+      }
+    }
+    await pause(300);
+    const after = await newestState(ben);
+    const from = before.seats[0]?.player.position;
+    const to = after.seats[0]?.player.position;
+    const seconds = (after.tick - before.tick) / 60;
+    const health = await server.health();
+
+    expect(from && to && Math.hypot(to.x - from.x, to.z - from.z)).toBeLessThanOrEqual(
+      SETUP.speed * seconds + 0.01,
+    );
+    expect(after.seats[0]?.ack).toBe(80);
+    expect(health.totals.inputsDropped).toBeGreaterThan(0);
+  });
+});
+
+describe('the limits', () => {
+  it('a socket that never says hello is closed: auth_timeout', async () => {
+    const server = await start({ timing: { hello: 100 } });
+    const client = await open(server);
+
+    expect(await refusedAs(client)).toEqual({
+      code: CLOSE_CODES.auth_timeout,
+      error: 'auth_timeout',
+    });
+  });
+
+  it('past the sockets waiting for hello, a new one is refused as it opens', async () => {
+    const server = await start({ limits: { waiting: 3 } });
+    for (let at = 0; at < 3; at++) {
+      await open(server);
+    }
+
+    await expect(open(server)).rejects.toThrow('refused: 503');
+  });
+
+  it('past 4 sockets from one address, a new one is refused as it opens', async () => {
+    const server = await start();
+    for (let at = 0; at < 4; at++) {
+      await open(server, { address: '203.0.113.7' });
+    }
+
+    await expect(open(server, { address: '203.0.113.7' })).rejects.toThrow('refused: 429');
+    await expect(open(server, { address: '203.0.113.8' })).resolves.toBeTruthy();
+  });
+
+  it('past the joins one address may make in a minute, a hello is flooding', async () => {
+    const server = await start({ limits: { joins: { window: 60_000, most: 2 } } });
+    for (let at = 0; at < 2; at++) {
+      const client = await open(server, { address: '203.0.113.7' });
+      sayHello(client, { account: `p${at}`, room: 'T22222' });
+      await client.closed;
+    }
+    const third = await open(server, { address: '203.0.113.7' });
+    sayHello(third, { account: 'p3', room: null });
+
+    expect(await refusedAs(third)).toEqual({ code: CLOSE_CODES.flooding, error: 'flooding' });
+  });
+
+  it('every room taken is server_full on Create, and a join still gets in', async () => {
+    const server = await start({ config: { maxRooms: 1 } });
+    const ana = await open(server);
+    const { room } = await seated(ana, { account: 'ana', room: null });
+    const cy = await open(server);
+    sayHello(cy, { account: 'cy', room: null });
+
+    expect(await refusedAs(cy)).toEqual({ code: CLOSE_CODES.server_full, error: 'server_full' });
+    const ben = await open(server);
+    expect(await seated(ben, { account: 'ben', room })).toMatchObject({ you: 1 });
+    expect((await server.health()).takingRooms).toBe(false);
+  });
+
+  it('a page on another site is refused before the upgrade; a program with no Origin is let in', async () => {
+    const server = await start();
+
+    await expect(open(server, { origin: 'https://elsewhere.example.com' })).rejects.toThrow(
+      'refused: 403',
+    );
+    await expect(open(server, { origin: 'https://videogame.jero.dev' })).resolves.toBeTruthy();
+    await expect(open(server)).resolves.toBeTruthy();
+  });
+
+  it('a player who asks for no movement is closed as idle, and one who moves is not', async () => {
+    const server = await start({ timing: { idleAlone: 300, idleTogether: 300 } });
+    const { ana, ben } = await twoInARoom(server);
+    let seq = 0;
+    const moving = setInterval(() => ben.send(inputAt((seq += 1), { turn: 1 })), 1000 / 60);
+    const refused = await refusedAs(ana);
+    clearInterval(moving);
+
+    expect(refused).toEqual({ code: CLOSE_CODES.idle, error: 'idle' });
+    expect(ben.socket.readyState).toBe(ben.socket.OPEN);
+  });
+
+  it('a room past its longest life is closed: room_closed', async () => {
+    const server = await start({ timing: { roomLife: 200 } });
+    const { ana, ben } = await twoInARoom(server);
+
+    expect(await refusedAs(ana)).toEqual({ code: CLOSE_CODES.room_closed, error: 'room_closed' });
+    expect(await refusedAs(ben)).toEqual({ code: CLOSE_CODES.room_closed, error: 'room_closed' });
+  });
+
+  it('a client whose backlog is past the limit has its states skipped, then is too_slow', async () => {
+    // A backlog every send is past: on a loopback, the kernel's buffers at both ends hold more
+    // than 15 s of states before the server's own backlog grows, so a client that stops reading
+    // is taken for a silent one first. This checks what the server does once it is past.
+    const server = await start({ limits: { backlog: -1 }, timing: { slow: 200 } });
+    const { ana, ben } = await twoInARoom(server);
+
+    expect(await refusedAs(ana)).toEqual({ code: CLOSE_CODES.too_slow, error: 'too_slow' });
+    expect(await refusedAs(ben)).toEqual({ code: CLOSE_CODES.too_slow, error: 'too_slow' });
+    expect(ana.messages.filter(isState)).toEqual([]);
+    const health = await server.health();
+    expect(health.totals.skipped).toBeGreaterThan(0);
+    expect(health.totals.states).toBe(0);
+    // Her seat is kept for her return, as a drop's is.
+    expect(health.seats).toBe(2);
+  });
+});
+
+describe('a room that fails', () => {
+  it('is closed alone with room_failed, and the other rooms do not miss a tick', async () => {
+    let failing: string | null = null;
+    const server = await start({
+      step: (room, setup) => {
+        if (room.code === failing) {
+          throw new Error('the step broke');
+        }
+        return stepRoom(room, setup);
+      },
+    });
+    const first = await twoInARoom(server);
+    const second = await twoInARoom(server, '2');
+    await newestState(second.ana);
+    failing = first.room;
+
+    expect(await refusedAs(first.ana)).toEqual({
+      code: CLOSE_CODES.room_failed,
+      error: 'room_failed',
+    });
+    expect(await refusedAs(first.ben)).toEqual({
+      code: CLOSE_CODES.room_failed,
+      error: 'room_failed',
+    });
+    await pause(200);
+    const ticks = second.ana.messages.filter(isState).map((state) => state.tick);
+    expect(ticks.every((tick, at) => at === 0 || tick === ticks[at - 1] + 1)).toBe(true);
+    expect(ticks.at(-1)).toBeGreaterThan(ticks[0] + 10);
+    expect(server.lines).toContainEqual(
+      expect.objectContaining({
+        event: 'room-failed',
+        room: first.room,
+        error: 'the step broke',
+        inputs: [null, null],
+      }),
+    );
+  });
+});
+
+describe('health and stopping', () => {
+  it('the health route says the load, and whether it takes new rooms', async () => {
+    const server = await start();
+    await twoInARoom(server);
+    await pause(100);
+    const health = await server.health();
+
+    expect(health).toMatchObject({
+      server: SERVER,
+      character: 'T',
+      takingRooms: true,
+      shedding: false,
+      rooms: 1,
+      maxRooms: 10,
+      seats: 2,
+      players: 2,
+      sockets: 2,
+      waiting: 0,
+    });
+    expect(health.totals.ticks).toBeGreaterThan(0);
+    expect(health.totals.states).toBeGreaterThan(0);
+  });
+
+  it('stopping closes every socket with 1012 and takes no new one', async () => {
+    const server = await start();
+    const { ana, ben } = await twoInARoom(server);
+    const waiting = await open(server);
+    const stopped = server.stop();
+
+    expect((await ana.closed).code).toBe(1012);
+    expect((await ben.closed).code).toBe(1012);
+    expect((await waiting.closed).code).toBe(1012);
+    await stopped;
+    await expect(open(server)).rejects.toThrow('ECONNREFUSED');
+  });
+});
