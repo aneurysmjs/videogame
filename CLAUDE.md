@@ -738,9 +738,15 @@ src/modules/game/
                 #   content hashes a hello carries: rulesFiles, rulesHash, contentHash,
                 #   isServerEntry), interpolation.ts (the site's alone: CLIENT_ONLY)
   engine/       # three.js + DOM, no React
-    createGame.ts  # renderer (no shadows on a low tier), scene, the loop (input → stepGame →
-                   #   events played → views synced), the laser's port over the views, follow
-                   #   camera; the Game handle
+    createGame.ts  # single-player: the loop (input → stepGame → events played → views
+                   #   synced), the laser's port over the views, the shake and the kick of the
+                   #   view; the Game handle
+    stage.ts       # createStage: the renderer (no shadows on a low tier) and its canvas, the
+                   #   scene with its sky, fog and the level (createWorld); fit (the canvas and a
+                   #   camera's aspect to the container, as it resizes); dispose
+    followCamera.ts # createFollowCamera: the camera behind a character, over her shoulder and
+                   #   in front of blocks, turned by the mouse (place, aimRay, distance, lens,
+                   #   setLens); what both engines look through
     frame.ts       # GameFrame (what a frame draws from) and FrameView (sync, dispose)
     world.ts       # createWorld: draws a level's floor and blocks, a block with a prop as its
                    #   model once loaded (its box until then), decor; ready, dispose

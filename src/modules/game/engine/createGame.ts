@@ -3,11 +3,13 @@ import {
   createCharacterView,
   setCharacterCondition,
   setCharacterOpacity,
+  turnCharacter,
   type WeaponLook,
 } from '@/modules/game/engine/character';
 import { createDroneView } from '@/modules/game/engine/drones';
 import { createEnemyView } from '@/modules/game/engine/enemies';
 import { createExplosionView } from '@/modules/game/engine/explosions';
+import { createFollowCamera } from '@/modules/game/engine/followCamera';
 import {
   createFragmentView,
   type Sliceable,
@@ -28,7 +30,7 @@ import {
 import { createRocketView } from '@/modules/game/engine/rockets';
 import { createShotView, type ShotView } from '@/modules/game/engine/shots';
 import { createSoundPlayer } from '@/modules/game/engine/sound';
-import { createWorld } from '@/modules/game/engine/world';
+import { createStage } from '@/modules/game/engine/stage';
 import {
   type AssetProgress,
   type AssetStore,
@@ -49,13 +51,8 @@ import {
   weaponModelsOf,
 } from '@/modules/game/infra/propModels';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
-import { type CameraSettings, type CameraView, catchUp } from '@/modules/game/lib/camera';
-import {
-  approachDistance,
-  characterOpacity,
-  clearDistance,
-  clearShoulder,
-} from '@/modules/game/lib/cameraCollision';
+import type { CameraSettings, CameraView } from '@/modules/game/lib/camera';
+import { characterOpacity } from '@/modules/game/lib/cameraCollision';
 import {
   beatScale,
   clampScale,
@@ -74,7 +71,6 @@ import {
 import { type LaserPort, PIECE_KIND } from '@/modules/game/lib/cuttables';
 import { type EnemyMode, type EnemyType, spawningTypes } from '@/modules/game/lib/enemies';
 import {
-  type AimRay,
   createGameState,
   ENEMY_CUTTABLE,
   type GameEvent,
@@ -97,7 +93,6 @@ import {
   weaponHud,
 } from '@/modules/game/lib/hud';
 import { facesCut } from '@/modules/game/lib/laser';
-import { orbitOffset } from '@/modules/game/lib/orbit';
 import { type RecoilTuning, viewKickOf } from '@/modules/game/lib/recoil';
 import { NO_TALLY, type PlayedGame, tallyAfter } from '@/modules/game/lib/run';
 import { jolt, type Shake, settle, shakeTurn, STILL } from '@/modules/game/lib/shake';
@@ -115,8 +110,6 @@ import {
 } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { isAlive, VITALS } from '@/modules/game/lib/vitals';
-
-const TURN_FOLLOW = 0.9999;
 
 /** Seconds the character takes to collapse when going down. */
 const PLAYER_COLLAPSE = 0.6;
@@ -310,19 +303,15 @@ export function createGame(
   let timeScale = 1;
   /** Real seconds into a beat of slow motion (R7): none going until a kill sets it to 0. */
   let beat = Infinity;
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.shadowMap.enabled = !lowTier;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.domElement.style.display = 'block';
-  container.append(renderer.domElement);
-
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#9ccbea');
-  scene.fog = new THREE.Fog('#9ccbea', 30, 70);
-  // Its props are fetched through the store, and counted by the loading bar.
-  const world = createWorld(level, { props: content.props, models: propModels, store });
-  scene.add(world.root);
+  // The renderer, its canvas in the container, and the scene with the level in it.
+  const stage = createStage(container, {
+    level,
+    props: content.props,
+    models: propModels,
+    store,
+    lowTier,
+  });
+  const { renderer, scene } = stage;
 
   const characterView = createCharacterView(
     playerModel,
@@ -337,9 +326,6 @@ export function createGame(
   const character = characterView.root;
   scene.add(character);
 
-  /** How the camera is set up: the content's, until the handle gives another (`setCamera`). */
-  let lens: CameraSettings = content.camera.settings;
-  const camera = new THREE.PerspectiveCamera(lens.fieldOfView, 1, 0.1, 200);
   /**
    * What the frame is drawn from: the camera, turned by the shake of a blast (`lib/shake.ts`).
    * The aim, the views and the camera's own rules read `camera`, never this: a shake is only seen.
@@ -353,9 +339,16 @@ export function createGame(
 
   const input = createKeyboardInput(container);
   const mouse = createMouseLook(container, {
-    camera: lens,
+    camera: content.camera.settings,
     onLockChange: (locked) => events.onPointerLock?.(locked),
   });
+  /** The camera behind her: the content's lens, until the handle gives another (`setCamera`). */
+  const follow = createFollowCamera({
+    lens: content.camera.settings,
+    mouse,
+    blocks: level.blocks,
+  });
+  const { camera } = follow;
   // The library: any recording the editor gives an enemy can be played by its file name.
   const sound = createSoundPlayer(container, { sounds: content.sounds, library: SOUND_FILES });
   const shots = createShotView(scene, hers.weapon.shot);
@@ -469,31 +462,6 @@ export function createGame(
     },
   );
 
-  /** The smoothed point the camera follows: the top of her head. */
-  const focus = new THREE.Vector3();
-  /** The point it orbits and looks at: `focus`, moved over her right shoulder. */
-  const pivot = new THREE.Vector3();
-  /** The camera's actual distance from `pivot`: the orbit's, or closer when a block is in the way. */
-  let cameraDistance = mouse.orbit().distance;
-  /** How far over her shoulder `pivot` actually is: the setting's, or less beside a block. */
-  let shoulderDistance = lens.shoulder;
-  const ahead = new THREE.Vector3();
-
-  /**
-   * The ray from the camera through the middle of the view, where the crosshair is, beyond the
-   * point it turns about (so never at her).
-   */
-  function aimRay(): AimRay {
-    const direction = camera.getWorldDirection(ahead);
-    const { x, y, z } = camera.position;
-
-    return {
-      origin: { x, y, z },
-      direction: { x: direction.x, y: direction.y, z: direction.z },
-      near: cameraDistance,
-    };
-  }
-
   function placeCharacter({ state: { before, player }, alpha, elapsed: frameTime }: GameFrame) {
     const previous = before.player;
     character.position.set(
@@ -502,74 +470,10 @@ export function createGame(
       previous.z + (player.position.z - previous.z) * alpha,
     );
 
-    // Turn smoothly, the short way round.
-    const turn = Math.atan2(
-      Math.sin(player.facing - character.rotation.y),
-      Math.cos(player.facing - character.rotation.y),
-    );
-    character.rotation.y += turn * (1 - Math.pow(1 - TURN_FOLLOW, frameTime));
+    turnCharacter(character, player.facing, frameTime);
   }
 
-  function placeCamera(frameTime: number, snap = false) {
-    const { x, y, z } = character.position;
-    // Only *following* is smoothed; turning with the mouse is immediate, or aiming feels like mud.
-    const along = snap ? 1 : catchUp(lens.trail, frameTime);
-    const up = snap ? 1 : catchUp(lens.trailUp, frameTime);
-    focus.set(
-      focus.x + (x - focus.x) * along,
-      focus.y + (y + lens.lookHeight - focus.y) * up,
-      focus.z + (z - focus.z) * along,
-    );
-
-    const orbit = mouse.orbit();
-    // Over her right shoulder (her right as the camera faces), short of a block beside her, so
-    // the crosshair in the middle of the view is clear of her.
-    const right = { x: Math.cos(orbit.yaw), y: 0, z: -Math.sin(orbit.yaw) };
-    const side = clearShoulder({
-      focus,
-      direction: right,
-      wanted: lens.shoulder,
-      boxes: level.blocks,
-    });
-    shoulderDistance = snap ? side : approachDistance(shoulderDistance, side, frameTime);
-    pivot.set(focus.x + right.x * shoulderDistance, focus.y, focus.z + right.z * shoulderDistance);
-
-    // A unit vector from the pivot toward the camera.
-    const direction = orbitOffset({ ...orbit, distance: 1 });
-    const clear = clearDistance({
-      focus: pivot,
-      direction,
-      wanted: orbit.distance,
-      boxes: level.blocks,
-    });
-    cameraDistance = snap ? clear : approachDistance(cameraDistance, clear, frameTime);
-
-    camera.position.set(
-      pivot.x + direction.x * cameraDistance,
-      pivot.y + direction.y * cameraDistance,
-      pivot.z + direction.z * cameraDistance,
-    );
-    camera.lookAt(pivot);
-    setCharacterOpacity(character, characterOpacity(cameraDistance));
-  }
-
-  function resize() {
-    const { clientWidth: width, clientHeight: height } = container;
-
-    if (width === 0 || height === 0) {
-      return;
-    }
-
-    renderer.setSize(width, height, false);
-    renderer.domElement.style.width = '100%';
-    renderer.domElement.style.height = '100%';
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-  }
-
-  const resizeObserver = new ResizeObserver(resize);
-  resizeObserver.observe(container);
-  resize();
+  stage.fit(camera);
 
   /**
    * The player: her character placed between the last two steps and drawn, then the camera
@@ -591,7 +495,7 @@ export function createGame(
         lifted: now.drones.some((drone) => drone.lifting),
         reloading: reloadingInHand(setup, now),
       });
-      placeCamera(real, cut);
+      follow.place({ character, frameTime: real, snap: cut });
       // Down, the model's death clip shows it; without one, the body squashes and fades.
       const collapse =
         vitals.downFor === null || characterView.hasDeath()
@@ -599,7 +503,7 @@ export function createGame(
           : Math.min(1, vitals.downFor / PLAYER_COLLAPSE);
       setCharacterCondition(character, vitals.hurt / VITALS.hurtFlash, collapse);
       if (collapse > 0) {
-        setCharacterOpacity(character, Math.min(characterOpacity(cameraDistance), 1 - collapse));
+        setCharacterOpacity(character, Math.min(characterOpacity(follow.distance()), 1 - collapse));
       }
     },
     dispose: () => characterView.dispose(),
@@ -630,7 +534,7 @@ export function createGame(
           alpha,
           frameTime: elapsed,
           camera,
-          fade: lens,
+          fade: follow.lens(),
           powered: isAlive(now.vitals),
         }),
       dispose: () => droneView.dispose(),
@@ -696,7 +600,7 @@ export function createGame(
     respawned: false,
     camera,
   });
-  placeCamera(0, true);
+  follow.place({ character, frameTime: 0, snap: true });
 
   const timer = new THREE.Timer();
   // Page Visibility: a hidden tab resumes with a zero delta instead of one huge frame.
@@ -851,7 +755,7 @@ export function createGame(
           cameraYaw: orbit.yaw,
           trigger: mouse.readTrigger(),
           laser: { toggled: input.readLaserKey(), held: mouse.laserHeld() },
-          aim: aimRay(),
+          aim: follow.aimRay(),
           pick: input.readWeaponKey(),
           reload: input.readReloadKey(),
         },
@@ -890,7 +794,7 @@ export function createGame(
     // itself stays still, so neither moves her aim.
     shake = settle(shake, real);
     sinceKick += real;
-    const turn = shakeTurn(shake, lens.shake);
+    const turn = shakeTurn(shake, follow.lens().shake);
     seen.copy(camera, false);
     seen.rotateX(turn.pitch + (viewKick ? viewKickOf(viewKick, sinceKick) : 0));
     seen.rotateY(turn.yaw);
@@ -939,10 +843,7 @@ export function createGame(
     },
 
     setCamera(next) {
-      lens = next;
-      mouse.setCamera(next);
-      camera.fov = next.fieldOfView;
-      camera.updateProjectionMatrix();
+      follow.setLens(next);
     },
 
     lookFrom(view) {
@@ -960,7 +861,6 @@ export function createGame(
     dispose() {
       disposed = true;
       renderer.setAnimationLoop(null);
-      resizeObserver.disconnect();
       stopLoading();
       for (const view of views) {
         view.dispose();
@@ -969,24 +869,11 @@ export function createGame(
       mouse.dispose();
       sound.dispose();
       timer.dispose();
-      world.dispose();
       ports.bodies = undefined;
       physics?.dispose();
       physics = null;
-
-      scene.traverse((object) => {
-        if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
-          object.geometry.dispose();
-          for (const material of [object.material].flat()) {
-            material.dispose();
-          }
-        }
-      });
-
-      renderer.dispose();
-      // Release the GL context now: StrictMode mounts twice in dev, and browsers cap live contexts.
-      renderer.forceContextLoss();
-      renderer.domElement.remove();
+      // The props' models, the scene's meshes, the renderer, its GL context and the canvas.
+      stage.dispose();
       if (!assets) {
         store.dispose();
       }
