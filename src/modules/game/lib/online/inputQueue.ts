@@ -18,10 +18,12 @@ import type { PlayerInput } from '@/modules/game/lib/online/protocol';
  * - **It never holds more than a second** (`most`, 60 inputs, the most the page predicts ahead):
  *   a burst past that loses its oldest at once.
  * - **After she stood still for want of inputs, it catches up**: two inputs a tick (`catchUp`),
- *   and no drain, until it is back to its cushion. A connection that stalls for a second and then
- *   sends everything at once is played out a little fast, rather than thrown away and her page
- *   pulled back. Only the ticks she stood (`owed`) are made up, so from the moment her inputs
- *   stopped she never goes further than her speed allows.
+ *   and no drain, until it has been back to its cushion for half a second (`drainAfter`). A
+ *   connection that stalls for a second and then sends everything at once is played out a little
+ *   fast, rather than thrown away and her page pulled back. What a stall held back can come in
+ *   parts, a round trip apart, so one tick back to the cushion does not end it. Only the ticks she
+ *   stood (`owed`) are made up, so from the moment her inputs stopped she never goes further than
+ *   her speed allows.
  * - **A jump on a dropped input moves to the next one**, so no jump is lost that way.
  * - **Empty for a tick**, the last input is used again, without its jump (true only on the step
  *   the key went down). **Empty for 6 ticks** (`stillAfter`, 100 ms), she stands still: a tab in
@@ -67,6 +69,11 @@ export interface InputQueue {
   calm: number;
   /** Ticks she stood still for want of an input, not made up yet: what catching up may use. */
   owed: number;
+  /**
+   * Ticks in a row, while she is owed, that used an input and left no more than the cushion
+   * waiting. At `drainAfter`, what she is owed is forgotten.
+   */
+  backFor: number;
   /** Inputs dropped, ever: for the server's log. */
   dropped: number;
   /** Inputs ignored for a `seq` that went backwards or came again, ever: for the server's log. */
@@ -85,6 +92,7 @@ export const EMPTY_QUEUE: InputQueue = {
   empty: 0,
   calm: 0,
   owed: 0,
+  backFor: 0,
   dropped: 0,
   stale: 0,
   caughtUp: 0,
@@ -132,7 +140,8 @@ function takeNothing(queue: InputQueue): TakenInput {
   // A run of empty ticks begins: her inputs come unevenly, and the cushion grows by one.
   const cushion =
     last !== null && empty === 1 ? Math.min(INPUT_QUEUE.ceiling, queue.cushion + 1) : queue.cushion;
-  const idle = { ...queue, empty, cushion, crowded: 0, calm: 0 };
+  // Nothing came: more of what a stall held back may still be on its way.
+  const idle = { ...queue, empty, cushion, crowded: 0, calm: 0, backFor: 0 };
   if (last === null) {
     return { queue: idle, inputs: [], use: 'still' };
   }
@@ -174,12 +183,16 @@ export function takeInput(queue: InputQueue): TakenInput {
   }
   const taken = used.queue;
   const back = taken.waiting.length <= taken.cushion;
+  const backFor = back && taken.owed > 0 ? taken.backFor + 1 : 0;
+  // Back to its cushion for half a second, she is caught up: what she stood is made up, or past
+  // making up.
+  const forgets = backFor >= INPUT_QUEUE.drainAfter;
   const calm = taken.calm + 1;
   const shrinks = calm >= INPUT_QUEUE.calmFor && taken.cushion > INPUT_QUEUE.floor;
   const settled: InputQueue = {
     ...taken,
-    // Back to its cushion, she is caught up: what she stood is made up, or past making up.
-    owed: back ? 0 : taken.owed,
+    owed: forgets ? 0 : taken.owed,
+    backFor: forgets ? 0 : backFor,
     cushion: shrinks ? taken.cushion - 1 : taken.cushion,
     calm: shrinks ? 0 : calm,
   };

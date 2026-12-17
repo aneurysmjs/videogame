@@ -32,9 +32,10 @@ socket to that server and sends the ticket in its `hello`.
   more for each run of ticks that found nothing waiting, up to 6 (100 ms), and one less after
   each 10 s with none. Over the cushion for half a second, it drops the oldest, one a tick; it
   holds a second at most (60). After she stood for want of inputs (6 empty ticks), a flood is
-  played out two a tick until it is back to its cushion, for as many ticks as she stood, so from
-  the moment her inputs stopped she never goes further than her speed allows. The plan's
-  decisions 44 to 46.
+  played out two a tick, for as many ticks as she stood, so from the moment her inputs stopped
+  she never goes further than her speed allows. What she is owed lasts until the queue has been
+  back to its cushion for half a second, since a stall's backlog can come in parts, a round trip
+  apart. The plan's decisions 44 to 46.
 - **Its build** (`pnpm server:build`): two Vite SSR builds of `server/vite.config.mts` (the
   server, then `--mode client`), with `@` aliased to `src` and `ssr.noExternal: true`, so ws and
   zod go into the one file, which runs with no `node_modules`. It writes the `rules` and

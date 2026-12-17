@@ -360,15 +360,48 @@ describe('the input queue after a stall', () => {
     for (let tick = 0; tick < 120; tick++) {
       queue = takeInput(queue).queue;
     }
-    expect(queue.owed).toBeGreaterThan(0);
-    queue = takeInput(arrive(queue, inputs(2, 1))).queue;
+    const owed = queue.owed;
+    expect(owed).toBeGreaterThan(0);
+    // Half a second of inputs one a tick, the queue never past its cushion.
+    for (let seq = 2; seq < 2 + INPUT_QUEUE.drainAfter; seq++) {
+      expect(queue.owed).toBe(owed);
+      queue = takeInput(arrive(queue, inputs(seq, 1))).queue;
+    }
     expect(queue.owed).toBe(0);
 
     // A burst later is not caught up: nothing is owed.
     const { ticks } = run({
-      arrivals: [inputs(3, 20), ...linked({ ticks: 60 }).map(() => [])],
+      arrivals: [inputs(2 + INPUT_QUEUE.drainAfter, 20), ...linked({ ticks: 60 }).map(() => [])],
       queue,
     });
     expect(ticks.every((tick) => tick.used <= 1)).toBe(true);
+  });
+
+  it('makes up the stall when what it held back comes in parts, a round trip apart', () => {
+    const whole = linked({ ticks: 400, lead: 2, late: stallAt(120, 50) });
+    // The first input through on its own, and the rest five ticks later, with what was sent
+    // meanwhile behind it, in order.
+    const [first, ...rest] = whole[170];
+    const parts = whole.map((arrived, tick) =>
+      tick === 170
+        ? [first]
+        : tick > 170 && tick < 175
+          ? []
+          : tick === 175
+            ? [...rest, ...whole.slice(171, 176).flat()]
+            : arrived,
+    );
+    const together = run({ arrivals: whole });
+    const { ticks, queue } = run({ arrivals: parts });
+    const stood = ticks.filter((tick) => tick.use === 'still').length;
+
+    expect(stood).toBeGreaterThan(0);
+    expect(queue.caughtUp).toBe(stood);
+    expect(queue.caughtUp).toBe(together.queue.caughtUp);
+    // Dropped later, by the drain: only the inputs the repeats already stepped her by, less one
+    // for each run of empty ticks, which grew the cushion to keep it.
+    const repeated = ticks.filter((tick) => tick.use === 'repeat').length;
+    expect(queue.cushion).toBe(INPUT_QUEUE.floor + 2);
+    expect(queue.dropped).toBe(repeated - 2);
   });
 });
