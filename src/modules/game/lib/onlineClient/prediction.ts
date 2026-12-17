@@ -26,7 +26,9 @@ import { createPlayerState, type PlayerState, stepPlayer } from '@/modules/game/
  *   each input once, in order, and a correction means the rules disagree: the client's step is
  *   not the server's, or its walls are not. Otherwise an input came late (the network held it, or
  *   the page's frame came late) and the server stepped her again with the last one, or held her
- *   still, or too many waited and it dropped one. Prediction cannot foresee those.
+ *   still, or too many waited and it dropped one. Prediction cannot foresee those. An answer more
+ *   than `PREDICTION.ahead` inputs late is the network's too, however the server used them: she
+ *   was predicted without the newest, and each state lets one more in, moving her by its step.
  *
  * The plan's decisions 37 to 42 (the API repo's `docs/engineering/two-player-online-multiplayer.md`)
  * set these rules and numbers.
@@ -285,7 +287,14 @@ export function takeState(
     return { prediction: next, correction: null };
   }
   const snapped = size > PREDICTION.snapDistance;
-  const correction: Correction = { kind: kindOf(answer, { tick, ack }), size, snapped };
+  // Past `PREDICTION.ahead`, the inputs she was predicted by stopped short of the newest: the
+  // step this state lets in is one the answer came too late for, not one the rules disagree on.
+  const late = prediction.pending.length > PREDICTION.ahead;
+  const correction: Correction = {
+    kind: late ? 'network' : kindOf(answer, { tick, ack }),
+    size,
+    snapped,
+  };
   const { gap } = prediction;
 
   return {

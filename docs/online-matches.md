@@ -44,7 +44,8 @@ character predicted from them, the others a little in the past. Running it on on
   - past 3 m, she is moved at once, and the camera cut.
 
   At most 1 s of inputs (60) is predicted past the server's answer; past that she stands until
-  a state comes. Each `welcome` starts it again, since a new socket counts its inputs from 1.
+  a state comes, and each state then lets one more input in and moves her by its step, counted
+  as the network's. Each `welcome` starts it again, since a new socket counts its inputs from 1.
   Her aim, the heading each input carries, is worked out from where she is predicted.
   Corrections come in two kinds, counted apart. **The rules'**: the server used each input in
   time (`ack` went on as the tick did), so her step and the server's disagree, which a test

@@ -27,6 +27,7 @@ import {
   predictStep,
   restartPrediction,
   START_PREDICTION,
+  type StateTaken,
   takeState,
 } from '@/modules/game/lib/onlineClient/prediction';
 import { createPlayerState, type PlayerState } from '@/modules/game/lib/physics';
@@ -351,5 +352,46 @@ describe('a correction', () => {
       count: 1,
       largest: dropped.correction?.size,
     });
+  });
+
+  it(`is the network’s past ${PREDICTION.ahead} inputs ahead, though the server uses each on time`, () => {
+    // Room to run for longer than she is predicted ahead.
+    const open = predictionSetup({
+      level: { ...TEST_LEVEL, halfExtent: 50, blocks: [] },
+      seats: 2,
+      speed: TEST_TUNING.character.speed,
+    });
+    const start = createPlayerState(open.spawns[0]);
+    const sent = Array.from({ length: PREDICTION.ahead + 10 }, (_, index) =>
+      input(index + 1, { forward: 1 }),
+    );
+    let prediction = takeState(START_PREDICTION, {
+      seat: seatAt(start, null),
+      tick: 1,
+      setup: open,
+      index: 0,
+    }).prediction;
+    for (const each of sent) {
+      prediction = predictInput(prediction, { input: each, setup: open, seat: 0 });
+    }
+    // The server uses input n at tick n + 1, on time: each state lets one more input in.
+    let server = start;
+    const taken: StateTaken[] = [];
+    for (const [index, each] of sent.slice(0, 5).entries()) {
+      server = predictStep(server, { input: each, setup: open, seat: 0 });
+      const next = takeState(prediction, {
+        seat: seatAt(server, each.seq),
+        tick: index + 2,
+        setup: open,
+        index: 0,
+      });
+      prediction = next.prediction;
+      taken.push(next);
+    }
+    // Each moved her a step she could not be predicted to take...
+    expect(taken.every(({ correction }) => (correction?.size ?? 0) > 0.05)).toBe(true);
+    // ...and none was the rules'.
+    expect(prediction.corrections.rules.count).toBe(0);
+    expect(prediction.corrections.network.count).toBe(5);
   });
 });
