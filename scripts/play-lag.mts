@@ -16,7 +16,8 @@
 // one the prediction's tests play through, and `--seed` makes a run's randomness the same again.
 //
 // Each connection prints a line as it opens and as it closes; a rough patch prints as it begins
-// and as it ends. Ctrl-C stops it, and the connections with it. It changes nothing on disk.
+// and as it ends. A side that closes, or breaks, closes the other once what it sent before has
+// gone through. Ctrl-C stops it, and the connections with it. It changes nothing on disk.
 
 import { createConnection, createServer, type Socket } from 'node:net';
 import { parseArgs } from 'node:util';
@@ -97,9 +98,11 @@ function pump(way: Way): void {
   const now = performance.now();
   while (way.queue.length > 0 && way.queue[0].release <= now) {
     const { bytes } = way.queue.shift() as Held;
-    if (bytes === null) {
+    if (way.to.destroyed) {
+      // The other side is gone: what was on its way to it goes nowhere.
+    } else if (bytes === null) {
       way.to.end();
-    } else if (!way.to.destroyed) {
+    } else {
       way.to.write(bytes);
     }
   }
@@ -197,22 +200,14 @@ const relay = createServer((page) => {
 
   page.on('data', (bytes) => hold(up, bytes, params));
   server.on('data', (bytes) => hold(down, bytes, params));
+  // A side that ends, or breaks, ends the other in turn: what it sent before is still on its
+  // way, and arrives first, as it would over a network.
   page.on('end', () => hold(up, null, params));
   server.on('end', () => hold(down, null, params));
-  // A connection that breaks breaks the other side too, at once, as a dropped network would.
-  const close = () => {
-    for (const way of [up, down]) {
-      if (way.timer !== null) {
-        clearTimeout(way.timer);
-      }
-      way.queue.length = 0;
-      way.to.destroy();
-    }
-  };
-  page.on('error', close);
+  page.on('error', () => hold(up, null, params));
   server.on('error', (error) => {
     console.error(`connection ${number}: the game server on ${to}: ${error.message}`);
-    close();
+    hold(down, null, params);
   });
   let closing = 0;
   const closed = () => {
