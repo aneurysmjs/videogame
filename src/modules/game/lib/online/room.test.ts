@@ -6,6 +6,7 @@ import { applyControls } from '@/modules/game/lib/controls';
 import { TEST_LEVEL, TEST_TUNING } from '@/modules/game/lib/fixtures';
 import { chance } from '@/modules/game/lib/hash';
 import type { Level, Vec3 } from '@/modules/game/lib/level';
+import { INPUT_QUEUE } from '@/modules/game/lib/online/inputQueue';
 import { type PlayerInput, readServerMessage } from '@/modules/game/lib/online/protocol';
 import {
   createRoom,
@@ -287,7 +288,50 @@ describe('a room', () => {
     expect(travelled(one.room)).toBeGreaterThan(SPEED * 0.9);
     expect(travelled(flood.room)).toBeLessThanOrEqual(SPEED * 1);
     expect(travelled(flood.room)).toBe(travelled(one.room));
-    expect(flood.room.seats[0]?.queue.waiting.length).toBeLessThanOrEqual(8);
+    expect(flood.room.seats[0]?.queue.waiting.length).toBeLessThanOrEqual(INPUT_QUEUE.most);
+    expect(flood.room.seats[0]?.queue.caughtUp).toBe(0);
+  });
+
+  it('plays a stall’s late inputs out two a tick, never past her speed since they stopped', () => {
+    const setup = setupOn({ ...TEST_LEVEL, halfExtent: 30, blocks: [] });
+    const toward = yawToward(-Math.PI / 2);
+    const forward = (seq: number) => input(seq, { forward: 1, yaw: toward });
+    // Inputs 61 to 110 held by the link, and let go together on tick 111.
+    const stalled = play(seated(setup), {
+      setup,
+      ticks: 240,
+      inputs: (tick, seat) => {
+        if (seat !== 0 || (tick > 60 && tick < 111)) {
+          return [];
+        }
+        return tick === 111
+          ? Array.from({ length: 51 }, (_, at) => forward(61 + at))
+          : [forward(tick)];
+      },
+    });
+    const steady = play(seated(setup), {
+      setup,
+      ticks: 240,
+      inputs: (tick, seat) => (seat === 0 ? [forward(tick)] : []),
+    });
+    const from = (room: Room) => {
+      const { position } = playerOf(room, 0);
+      return Math.hypot(position.x - setup.spawns[0].x, position.z - setup.spawns[0].z);
+    };
+    const stopped = from(stalled.rooms[59]);
+    const moves = stalled.rooms.slice(1).map((room, at) => from(room) - from(stalled.rooms[at]));
+
+    // From the tick her inputs stopped coming, never further than her speed allows.
+    const beyond = stalled.rooms
+      .slice(60)
+      .map((room, at) => from(room) - stopped - (SPEED * (at + 1)) / 60);
+    expect(Math.max(...beyond)).toBeLessThanOrEqual(1e-9);
+    // Catching up, two steps a tick; and no input of hers was thrown away for the stall.
+    expect(Math.max(...moves)).toBeGreaterThan((1.9 * SPEED) / 60);
+    expect(stalled.room.seats[0]?.queue.caughtUp).toBeGreaterThan(40);
+    // She ends close to where the same keys put her with no stall: the repeats moved her on a
+    // few steps, which the drain then takes back.
+    expect(Math.abs(from(stalled.room) - from(steady.room))).toBeLessThan(0.5);
   });
 
   it('lets players pass through each other', () => {

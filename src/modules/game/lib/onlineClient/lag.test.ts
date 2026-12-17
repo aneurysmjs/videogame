@@ -5,6 +5,7 @@ import {
   oneWay,
   releaseTime,
   seededRandom,
+  stallEnd,
   startWeather,
   type Weather,
   weatherAt,
@@ -112,5 +113,24 @@ describe('a slow link', () => {
     expect(values).toEqual(Array.from({ length: 100 }, () => two()));
     expect(Math.min(...values)).toBeGreaterThanOrEqual(0);
     expect(Math.max(...values)).toBeLessThan(1);
+  });
+
+  it('stalls: nothing goes during one, then everything at its end, in order', () => {
+    const stalls = { lasting: 1500, every: 20_000, both: false };
+    // Before the first stall, and between two, a message goes at once.
+    expect(stallEnd(0, stalls)).toBe(0);
+    expect(stallEnd(19_999, stalls)).toBe(19_999);
+    expect(stallEnd(21_500, stalls)).toBe(21_500);
+    // In one, it waits for its end: so does every message after it, through releaseTime.
+    expect(stallEnd(20_000, stalls)).toBe(21_500);
+    expect(stallEnd(21_499, stalls)).toBe(21_500);
+    expect(stallEnd(40_700, stalls)).toBe(41_500);
+    const sent = [20_000, 20_500, 21_000, 21_499, 21_600];
+    let last = 0;
+    const released = sent.map((at) => {
+      last = releaseTime(last, { at: stallEnd(at, stalls), hold: 50 });
+      return last;
+    });
+    expect(released).toEqual([21_550, 21_550, 21_550, 21_550, 21_650]);
   });
 });

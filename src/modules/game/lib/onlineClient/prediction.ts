@@ -20,8 +20,10 @@ import { createPlayerState, type PlayerState, stepPlayer } from '@/modules/game/
  *   those are dropped, and the rest are stepped again on top of the state. What that moves her by
  *   is a correction.
  * - **A correction is drawn away, not jumped** (`fadeGap`): the drawn position keeps a gap that
- *   fades, 95% of it in a tenth of a second. Under `tolerance` it is the last digits, and taken
- *   silently; past `snapDistance` she is moved at once.
+ *   fades, 95% of it in a tenth of a second. A small one, up to `small` (three steps), goes into
+ *   a gap of its own that fades over 0.3 s, so a late input's step of 10 cm shows less; that gap
+ *   holds `small` at most, and the rest goes into the first. Under `tolerance` it is the last
+ *   digits, and taken silently; past `snapDistance` she is moved at once.
  * - **Two kinds are counted apart.** If `ack` went on exactly as the tick did, the server used
  *   each input once, in order, and a correction means the rules disagree: the client's step is
  *   not the server's, or its walls are not. Otherwise an input came late (the network held it, or
@@ -30,8 +32,8 @@ import { createPlayerState, type PlayerState, stepPlayer } from '@/modules/game/
  *   than `PREDICTION.ahead` inputs late is the network's too, however the server used them: she
  *   was predicted without the newest, and each state lets one more in, moving her by its step.
  *
- * The plan's decisions 37 to 42 (the API repo's `docs/engineering/two-player-online-multiplayer.md`)
- * set these rules and numbers.
+ * The plan's decisions 37 to 42 and 49 (the API repo's
+ * `docs/engineering/two-player-online-multiplayer.md`) set these rules and numbers.
  */
 export const PREDICTION = {
   /** A disagreement this small, in metres, is the last digits: taken silently. 0.1 mm. */
@@ -40,6 +42,10 @@ export const PREDICTION = {
   snapDistance: INTERPOLATION.snapDistance,
   /** Seconds for the gap to fall to a third (1/e): 95% of it is gone in 0.1 s. */
   fadeTime: 0.1 / 3,
+  /** A correction this long or shorter, in metres, is drawn away slowly: three steps at a run. */
+  small: 0.3,
+  /** Seconds for a small correction's gap to fall to a third: 95% of it is gone in 0.3 s. */
+  smallFadeTime: 0.3 / 3,
   /** The most inputs predicted past the server's answer: 1 s at 60. Past it she stands. */
   ahead: 60,
 } as const;
@@ -85,6 +91,8 @@ export interface Prediction {
   before: PlayerState | null;
   /** How far the drawn position is from where she is predicted: what a correction left, fading. */
   gap: Vec3;
+  /** What small corrections left, fading more slowly; drawn on top of `gap`. */
+  smallGap: Vec3;
   corrections: Corrections;
 }
 
@@ -98,6 +106,7 @@ export const START_PREDICTION: Prediction = {
   player: null,
   before: null,
   gap: ZERO,
+  smallGap: ZERO,
   corrections: { rules: NONE, network: NONE },
 };
 
@@ -222,6 +231,37 @@ function kindOf(from: Answer | null, to: Answer): CorrectionKind {
   return inStep ? 'rules' : 'network';
 }
 
+function plus(a: Vec3, b: Vec3): Vec3 {
+  return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
+}
+
+function scaled(v: Vec3, by: number): Vec3 {
+  return { x: v.x * by, y: v.y * by, z: v.z * by };
+}
+
+interface Gaps {
+  gap: Vec3;
+  smallGap: Vec3;
+}
+
+/**
+ * `gaps` with a correction's `shift` added: into the small gap when it is small, past which that
+ * gap holds `PREDICTION.small` and passes the rest on; into the other when it is not.
+ */
+function withShift({ gap, smallGap }: Gaps, shift: Vec3): Gaps {
+  if (length(shift) > PREDICTION.small) {
+    return { gap: plus(gap, shift), smallGap };
+  }
+  const small = plus(smallGap, shift);
+  const size = length(small);
+  if (size <= PREDICTION.small) {
+    return { gap, smallGap: small };
+  }
+  const kept = scaled(small, PREDICTION.small / size);
+
+  return { gap: plus(gap, plus(small, scaled(kept, -1))), smallGap: kept };
+}
+
 function counted(corrections: Corrections, { kind, size }: Correction): Corrections {
   const was = corrections[kind];
 
@@ -295,28 +335,42 @@ export function takeState(
     size,
     snapped,
   };
-  const { gap } = prediction;
+  const gaps = snapped ? { gap: ZERO, smallGap: ZERO } : withShift(prediction, shift);
 
   return {
-    prediction: {
-      ...next,
-      gap: snapped ? ZERO : { x: gap.x + shift.x, y: gap.y + shift.y, z: gap.z + shift.z },
-      corrections: counted(prediction.corrections, correction),
-    },
+    prediction: { ...next, ...gaps, corrections: counted(prediction.corrections, correction) },
     correction,
   };
 }
 
-/** `prediction` `seconds` later: the gap a correction left, faded. */
-export function fadeGap(prediction: Prediction, seconds: number): Prediction {
-  const { gap } = prediction;
+interface FadeParams {
+  seconds: number;
+  /** Seconds for it to fall to a third. */
+  fadeTime: number;
+}
+
+/** `gap` `seconds` later, and none once it is under the tolerance. */
+function faded(gap: Vec3, { seconds, fadeTime }: FadeParams): Vec3 {
   if (gap === ZERO) {
+    return gap;
+  }
+  const left = scaled(gap, Math.exp(-seconds / fadeTime));
+
+  return length(left) <= PREDICTION.tolerance ? ZERO : left;
+}
+
+/** `prediction` `seconds` later: the gaps corrections left, faded. */
+export function fadeGap(prediction: Prediction, seconds: number): Prediction {
+  const { gap, smallGap } = prediction;
+  if (gap === ZERO && smallGap === ZERO) {
     return prediction;
   }
-  const kept = Math.exp(-seconds / PREDICTION.fadeTime);
-  const faded = { x: gap.x * kept, y: gap.y * kept, z: gap.z * kept };
 
-  return { ...prediction, gap: length(faded) <= PREDICTION.tolerance ? ZERO : faded };
+  return {
+    ...prediction,
+    gap: faded(gap, { seconds, fadeTime: PREDICTION.fadeTime }),
+    smallGap: faded(smallGap, { seconds, fadeTime: PREDICTION.smallFadeTime }),
+  };
 }
 
 function lerp(a: number, b: number, t: number): number {
@@ -325,14 +379,15 @@ function lerp(a: number, b: number, t: number): number {
 
 /**
  * Her state as drawn, `alpha` of the way from her last step to her newest (as single-player
- * draws, so a screen faster than 60 Hz shows her move smoothly), the gap added; `null` before the
- * first state.
+ * draws, so a screen faster than 60 Hz shows her move smoothly), the gaps added; `null` before
+ * the first state.
  */
 export function drawnPlayer(prediction: Prediction, alpha: number): PlayerState | null {
-  const { player, gap } = prediction;
+  const { player } = prediction;
   if (player === null) {
     return null;
   }
+  const gap = plus(prediction.gap, prediction.smallGap);
   const from = (prediction.before ?? player).position;
   const to = player.position;
 

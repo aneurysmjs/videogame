@@ -10,6 +10,10 @@
  * again each second from a wider range, as a phone's connection does. The second player's `ping`
  * in the plan's Phase 5 gave 106 to 139 ms for 11 s, then 204 to 742 ms (`LAG_PROFILES.phone`).
  *
+ * A link can also stall (`Stalls`): let nothing through for a while, then everything at once, as
+ * TCP does while it waits to send a lost packet again. The live matches of the plan's Phase 6
+ * showed stalls of 1 to 1.7 s, then a flood.
+ *
  * Pure: time is passed in, in ms, and so is the randomness (`seededRandom`). The site never
  * imports it.
  */
@@ -144,6 +148,29 @@ export interface ReleaseParams {
  */
 export function releaseTime(last: number, { at, hold }: ReleaseParams): number {
   return Math.max(last, at + hold);
+}
+
+/** Now and then, the link lets nothing through, then everything at once. */
+export interface Stalls {
+  /** How long each stall lasts, in ms. */
+  lasting: number;
+  /** Ms from one stall's start to the next's: the first starts this long after the link opens. */
+  every: number;
+  /** Whether a stall holds the states coming down too, or only the inputs going up. */
+  both: boolean;
+}
+
+/**
+ * When a message sent at `at` (ms since the link opened) starts on its way: at the end of the
+ * stall it falls in, or at once. Its hold (`oneWay`) comes after that.
+ */
+export function stallEnd(at: number, { lasting, every }: Stalls): number {
+  if (at < every) {
+    return at;
+  }
+  const into = at % every;
+
+  return into < lasting ? at - into + lasting : at;
 }
 
 /** A seeded stream of random numbers from 0 up to 1 (mulberry32): the same seed, the same run. */

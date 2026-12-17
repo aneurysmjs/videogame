@@ -25,11 +25,12 @@ import { createPlayerState, type PlayerState, stepPlayer } from '@/modules/game/
  * is in it, and nothing but JSON's values, so a room can be logged, compared, and one day handed
  * to another process. The server keeps rooms and their sockets; every rule of a room is here.
  *
- * **One tick** (`stepRoom`), 60 times a second: each seat's next input from its queue, then
- * `applyControls` and `stepPlayer` against the level's blocks, with the shipped tuning's speed:
- * the calls single-player makes, with the same arguments. Every number that comes out must be
- * finite and inside the level, or that player goes back to her spawn. Then the tick is counted
- * and the room's state encoded once: the same bytes for every seat.
+ * **One tick** (`stepRoom`), 60 times a second: each seat's next input from its queue (two while
+ * it catches up after a stall, `lib/online/inputQueue.ts`), and for each, `applyControls` and
+ * `stepPlayer` against the level's blocks, with the shipped tuning's speed: the calls
+ * single-player makes, with the same arguments. Every number that comes out must be finite and
+ * inside the level, or that player goes back to her spawn. Then the tick is counted and the
+ * room's state encoded once: the same bytes for every seat.
  *
  * - **Seats are a list**, as many as the room has. Nothing assumes two.
  * - **Players pass through each other**, in this milestone (the plan's decision 6): each seat
@@ -241,7 +242,7 @@ export function isSound(player: PlayerState, level: Colliders): boolean {
 interface SeatStep {
   seat: Seat;
   use: InputUse;
-  reset: PlayerReset | null;
+  resets: PlayerReset[];
 }
 
 interface StepSeatParams {
@@ -251,34 +252,51 @@ interface StepSeatParams {
   tick: number;
 }
 
-function stepSeat(seat: Seat, { index, setup, tick }: StepSeatParams): SeatStep {
-  const taken: TakenInput = seat.connected
-    ? takeInput(seat.queue)
-    : { queue: seat.queue, input: null, use: 'still' };
-  const { input } = taken;
+interface MoveParams {
+  input: PlayerInput | null;
+  setup: RoomSetup;
+}
+
+/** One step of `player` with `input` (none: she stands), as single-player takes it. */
+function moved(player: PlayerState, { input, setup }: MoveParams): PlayerState {
   const controlled = applyControls(input ?? STILL, {
-    aim: { cameraYaw: input?.yaw ?? 0, heading: seat.player.facing },
+    aim: { cameraYaw: input?.yaw ?? 0, heading: player.facing },
     pointing: input?.pointing ?? null,
     dt: STEP,
   });
-  const player = stepPlayer(seat.player, {
+
+  return stepPlayer(player, {
     input: controlled.move,
     level: setup.level,
     dt: STEP,
     speed: setup.speed,
   });
-  const sound = isSound(player, setup.level);
-  const moved = taken.use === 'fresh' && input !== null && asksToMove(input);
+}
+
+/**
+ * One tick of a seat: a step for each input its queue gives (two while it catches up, one
+ * otherwise, and a step standing still when none has ever come), each checked as it comes out.
+ */
+function stepSeat(seat: Seat, { index, setup, tick }: StepSeatParams): SeatStep {
+  const taken: TakenInput = seat.connected
+    ? takeInput(seat.queue)
+    : { queue: seat.queue, inputs: [], use: 'still' };
+  const steps = taken.inputs.length > 0 ? taken.inputs : [null];
+  const resets: PlayerReset[] = [];
+  const player = steps.reduce((from, input) => {
+    const next = moved(from, { input, setup });
+    if (isSound(next, setup.level)) {
+      return next;
+    }
+    resets.push({ kind: 'reset', seat: index, player: next, input });
+    return createPlayerState(spawnOf(setup, index));
+  }, seat.player);
+  const asked = taken.use === 'fresh' && taken.inputs.some(asksToMove);
 
   return {
-    seat: {
-      ...seat,
-      player: sound ? player : createPlayerState(spawnOf(setup, index)),
-      queue: taken.queue,
-      movedAt: moved ? tick : seat.movedAt,
-    },
+    seat: { ...seat, player, queue: taken.queue, movedAt: asked ? tick : seat.movedAt },
     use: taken.use,
-    reset: sound ? null : { kind: 'reset', seat: index, player, input },
+    resets,
   };
 }
 
@@ -301,9 +319,7 @@ export function stepRoom(room: Room, setup: RoomSetup): RoomStep {
     }
     const stepped = stepSeat(seat, { index, setup, tick });
     uses.push(stepped.use);
-    if (stepped.reset) {
-      events.push(stepped.reset);
-    }
+    events.push(...stepped.resets);
 
     return stepped.seat;
   });

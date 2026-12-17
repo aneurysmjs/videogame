@@ -27,6 +27,8 @@ import {
   type Random,
   releaseTime,
   seededRandom,
+  type Stalls,
+  stallEnd,
   startWeather,
   weatherAt,
 } from '@/modules/game/lib/onlineClient/lag';
@@ -91,6 +93,8 @@ interface PlayParams {
   /** How long each frame is, in seconds: 1/60 unless given. */
   frameTime?: (random: Random) => number;
   seed?: number;
+  /** Now and then, nothing through, then everything at once: none unless given. */
+  stalls?: Stalls;
 }
 
 interface Delivery {
@@ -115,6 +119,7 @@ function play({
   client = server,
   frameTime = () => STEP,
   seed = 1,
+  stalls,
 }: PlayParams): Played {
   const random = seededRandom(seed);
   const frameRandom = seededRandom(seed + 1000);
@@ -122,7 +127,8 @@ function play({
   const last = { up: 0, down: 0 };
   const hold = (way: 'up' | 'down', at: number): number => {
     weather = weatherAt(weather, { profile, at, random });
-    last[way] = releaseTime(last[way], { at, hold: oneWay(weather, { profile, random }) });
+    const leaves = stalls && (way === 'up' || stalls.both) ? stallEnd(at, stalls) : at;
+    last[way] = releaseTime(last[way], { at: leaves, hold: oneWay(weather, { profile, random }) });
     return last[way];
   };
 
@@ -285,6 +291,29 @@ describe('a match over a slow link', () => {
     const rules = played.corrections.filter((each) => each.kind === 'rules');
     expect(rules).toEqual([]);
     expect(played.prediction.corrections.rules.count).toBe(0);
+  });
+});
+
+describe('a match through a link that stalls', () => {
+  it.each([
+    ['her inputs', false],
+    ['both ways', true],
+  ])('after a second with nothing through (%s), she is not pulled back', (_, both) => {
+    // Five stalls of a second, as the live matches had, while she runs straight on.
+    const played = play({
+      profile: { delay: 100, jitter: 10, rough: null },
+      keys: () => FORWARD,
+      seconds: 30,
+      server: setupOn({ ...FLOOR, halfExtent: 100 }),
+      frameTime: browserFrames,
+      stalls: { lasting: 1000, every: 5_000, both },
+    });
+    const { network, rules } = played.prediction.corrections;
+    // The server played her late inputs out: no snap, and nothing like the 4.6 m that dropping
+    // them cost her before.
+    expect(played.corrections.filter((each) => each.snapped)).toEqual([]);
+    expect(network.largest).toBeLessThan(0.5);
+    expect(rules.count).toBe(0);
   });
 });
 

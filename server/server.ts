@@ -204,6 +204,8 @@ export interface Totals {
   /** Inputs the queues dropped, and those ignored for a `seq` not new. */
   inputsDropped: number;
   inputsStale: number;
+  /** Inputs used past one a tick, as a queue caught up after its player stood for want of them. */
+  inputsCaughtUp: number;
   /** Ticks a seat used its last input again, and ticks it stood still for want of one. */
   repeated: number;
   still: number;
@@ -294,6 +296,8 @@ interface LiveRoom {
   droppedAt: (number | null)[];
   /** Each seat's queue counts as last added to the totals. */
   counted: QueueCounts[];
+  /** What each seat's queue did since the last minute's report. */
+  minutes: SeatMinute[];
   madeAt: number;
   /** Since when nobody has been connected, or `null`. */
   emptySince: number | null;
@@ -302,9 +306,51 @@ interface LiveRoom {
 interface QueueCounts {
   dropped: number;
   stale: number;
+  caughtUp: number;
 }
 
-const NOTHING_COUNTED: QueueCounts = { dropped: 0, stale: 0 };
+const NOTHING_COUNTED: QueueCounts = { dropped: 0, stale: 0, caughtUp: 0 };
+
+/**
+ * One seat's queue over a minute, for the log (the plan's decision 48): the room's totals cannot
+ * say whose link stalled.
+ */
+interface SeatMinute {
+  /** Inputs dropped, and used past one a tick. */
+  dropped: number;
+  caughtUp: number;
+  /** Ticks she was stepped with her last input again, and ticks she stood for want of one. */
+  repeated: number;
+  still: number;
+  /** The longest run of ticks that found nothing waiting. */
+  longestGap: number;
+  /** The largest her cushion was. */
+  cushionMost: number;
+}
+
+const QUIET_MINUTE: SeatMinute = {
+  dropped: 0,
+  caughtUp: 0,
+  repeated: 0,
+  still: 0,
+  longestGap: 0,
+  cushionMost: 0,
+};
+
+/** A seat as the minute's report gives it. */
+export interface SeatReport {
+  room: string;
+  seat: number;
+  connected: boolean;
+  dropped: number;
+  caughtUp: number;
+  repeated: number;
+  still: number;
+  longestGapMs: number;
+  /** Her cushion now, and the largest it was in the minute, in inputs. */
+  cushion: number;
+  cushionMost: number;
+}
 
 /** Whether two tokens are the same, in a time that does not say how much of them matched. */
 function sameToken(a: string, b: string): boolean {
@@ -349,6 +395,7 @@ function emptyTotals(): Totals {
     skipped: 0,
     inputsDropped: 0,
     inputsStale: 0,
+    inputsCaughtUp: 0,
     repeated: 0,
     still: 0,
     resets: 0,
@@ -434,10 +481,23 @@ export function createPlayServer({
     }
     const counted = live.counted[index];
     // A queue that started again counts from nothing.
-    totals.inputsDropped +=
-      queue.dropped - (queue.dropped >= counted.dropped ? counted.dropped : 0);
-    totals.inputsStale += queue.stale - (queue.stale >= counted.stale ? counted.stale : 0);
-    live.counted[index] = { dropped: queue.dropped, stale: queue.stale };
+    const since = (now: number, then: number): number => now - (now >= then ? then : 0);
+    const dropped = since(queue.dropped, counted.dropped);
+    const caughtUp = since(queue.caughtUp, counted.caughtUp);
+    totals.inputsDropped += dropped;
+    totals.inputsStale += since(queue.stale, counted.stale);
+    totals.inputsCaughtUp += caughtUp;
+    const minute = live.minutes[index];
+    live.minutes[index] = {
+      ...minute,
+      dropped: minute.dropped + dropped,
+      caughtUp: minute.caughtUp + caughtUp,
+    };
+    live.counted[index] = {
+      dropped: queue.dropped,
+      stale: queue.stale,
+      caughtUp: queue.caughtUp,
+    };
   };
 
   /** Free seat `index`, as its player left or did not come back in time. */
@@ -448,6 +508,7 @@ export function createPlayServer({
     live.resumes[index] = null;
     live.droppedAt[index] = null;
     live.counted[index] = NOTHING_COUNTED;
+    live.minutes[index] = QUIET_MINUTE;
   };
 
   /** Take `conn` out of its seat, which then goes as `fate` says. */
@@ -596,6 +657,7 @@ export function createPlayServer({
       resumes: Array.from({ length: ROOM_SEATS }, () => null),
       droppedAt: Array.from({ length: ROOM_SEATS }, () => null),
       counted: Array.from({ length: ROOM_SEATS }, () => NOTHING_COUNTED),
+      minutes: Array.from({ length: ROOM_SEATS }, () => QUIET_MINUTE),
       madeAt: now(),
       emptySince: null,
     };
@@ -878,6 +940,19 @@ export function createPlayServer({
     }
     live.room = stepped.room;
     stepped.uses.forEach(count);
+    live.minutes = live.minutes.map((minute, index) => {
+      const queue = live.room.seats[index]?.queue;
+      const use = stepped.uses[index];
+      return queue
+        ? {
+            ...minute,
+            repeated: minute.repeated + (use === 'repeat' ? 1 : 0),
+            still: minute.still + (use === 'still' ? 1 : 0),
+            longestGap: Math.max(minute.longestGap, queue.empty),
+            cushionMost: Math.max(minute.cushionMost, queue.cushion),
+          }
+        : minute;
+    });
     for (const event of stepped.events) {
       totals.resets += 1;
       log('reset', { room: live.room.code, ...event });
@@ -990,6 +1065,28 @@ export function createPlayServer({
     }
   };
 
+  /** Every seat with someone in it, and what its queue did since the last report. */
+  const seatReports = (): SeatReport[] =>
+    [...rooms.values()].flatMap((live) =>
+      live.room.seats.flatMap((seat, index) => {
+        if (!seat) {
+          return [];
+        }
+        const { longestGap, cushionMost, ...counts } = live.minutes[index];
+        return [
+          {
+            room: live.room.code,
+            seat: index,
+            connected: seat.connected,
+            ...counts,
+            longestGapMs: Math.round((longestGap * 1000) / TICK_RATE),
+            cushion: seat.queue.cushion,
+            cushionMost: Math.max(cushionMost, seat.queue.cushion),
+          },
+        ];
+      }),
+    );
+
   const report = (): void => {
     const since = Object.fromEntries(
       Object.entries(totals).map(([key, value]) => [key, value - reported[key as keyof Totals]]),
@@ -1010,7 +1107,11 @@ export function createPlayServer({
       heapMb: Number((memory.heapUsed / 2 ** 20).toFixed(1)),
       ...since,
       gcMs: Number((since.gcMs ?? 0).toFixed(1)),
+      bySeat: seatReports(),
     });
+    for (const live of rooms.values()) {
+      live.minutes = live.minutes.map(() => QUIET_MINUTE);
+    }
     reported = { ...totals };
     reportedAt = now();
     slowestTick = 0;

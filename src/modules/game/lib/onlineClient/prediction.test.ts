@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONTENT } from '@/modules/game/infra/content';
 import { TEST_LEVEL, TEST_TUNING } from '@/modules/game/lib/fixtures';
-import type { Level } from '@/modules/game/lib/level';
+import type { Level, Vec3 } from '@/modules/game/lib/level';
 import {
   encodeMessage,
   type PlayerInput,
@@ -259,13 +259,15 @@ interface Disagreement {
   by: number;
   /** The answer's tick. Its `ack` is 2, one on from the answer before (tick 2, `ack` 1). */
   tick: number;
+  /** What a small correction before it left, still fading: none unless given. */
+  smallGap?: Vec3;
 }
 
 /**
  * She sent three still inputs. The server answered the first where she was predicted (tick 2),
  * then the second `by` metres along x from it, at `tick`: 3 is in step, a later one is not.
  */
-function disagree({ by, tick }: Disagreement) {
+function disagree({ by, tick, smallGap = { x: 0, y: 0, z: 0 } }: Disagreement) {
   let sent = startedAt(SPAWN);
   for (const seq of [1, 2, 3]) {
     sent = predictInput(sent, { input: input(seq), setup: SETUP, seat: 0 });
@@ -278,9 +280,11 @@ function disagree({ by, tick }: Disagreement) {
   const was = step(first, 2);
   const answer = { ...was, position: { ...was.position, x: was.position.x + by } };
 
+  const before = { ...waiting.prediction, smallGap };
+
   return {
-    waiting: waiting.prediction,
-    taken: takeState(waiting.prediction, { seat: seatAt(answer, 2), tick, setup: SETUP, index: 0 }),
+    waiting: before,
+    taken: takeState(before, { seat: seatAt(answer, 2), tick, setup: SETUP, index: 0 }),
   };
 }
 
@@ -293,26 +297,55 @@ describe('a correction', () => {
   });
 
   it('is drawn away: the drawn position does not jump, and the gap fades 95% in 0.1 s', () => {
-    const { waiting, taken } = disagree({ by: 0.3, tick: 3 });
+    const { waiting, taken } = disagree({ by: 0.5, tick: 3 });
     expect(taken.correction).toEqual({
       kind: 'rules',
-      size: expect.closeTo(0.3, 9),
+      size: expect.closeTo(0.5, 9),
       snapped: false,
     });
     const before = drawnPlayer(waiting, 1)?.position;
     const after = drawnPlayer(taken.prediction, 1)?.position;
     expect(after?.x).toBeCloseTo(before?.x ?? Number.NaN, 9);
+    expect(taken.prediction.smallGap).toEqual({ x: 0, y: 0, z: 0 });
     const faded = fadeGap(taken.prediction, 0.1);
-    expect(Math.abs(faded.gap.x)).toBeCloseTo(0.3 * Math.exp(-3), 9);
-    expect(Math.abs(faded.gap.x) / 0.3).toBeLessThan(0.05);
+    expect(Math.abs(faded.gap.x)).toBeCloseTo(0.5 * Math.exp(-3), 9);
+    expect(Math.abs(faded.gap.x) / 0.5).toBeLessThan(0.05);
     // Faded under the tolerance, the gap is gone.
     expect(fadeGap(taken.prediction, 1).gap).toEqual({ x: 0, y: 0, z: 0 });
+  });
+
+  it(`up to ${PREDICTION.small} m is drawn away more slowly: 95% in 0.3 s`, () => {
+    const { waiting, taken } = disagree({ by: 0.1, tick: 4 });
+    expect(taken.correction).toMatchObject({ kind: 'network', size: expect.closeTo(0.1, 9) });
+    const before = drawnPlayer(waiting, 1)?.position;
+    const after = drawnPlayer(taken.prediction, 1)?.position;
+    expect(after?.x).toBeCloseTo(before?.x ?? Number.NaN, 9);
+    expect(taken.prediction.gap).toEqual({ x: 0, y: 0, z: 0 });
+    expect(Math.abs(taken.prediction.smallGap.x)).toBeCloseTo(0.1, 9);
+    // A tenth of a second takes a third of what decision 38's fade takes off the first frame.
+    const frame = fadeGap(taken.prediction, 1 / 60);
+    expect(0.1 - Math.abs(frame.smallGap.x)).toBeCloseTo(0.1 * (1 - Math.exp(-1 / 6)), 9);
+    const faded = fadeGap(taken.prediction, 0.3);
+    expect(Math.abs(faded.smallGap.x)).toBeCloseTo(0.1 * Math.exp(-3), 9);
+    // Under a second, it is gone: settled within a second of the last correction.
+    expect(fadeGap(taken.prediction, 0.8).smallGap).toEqual({ x: 0, y: 0, z: 0 });
+  });
+
+  it(`holds ${PREDICTION.small} m at most slowly: the rest is drawn away at the usual pace`, () => {
+    // A small gap of 0.25 m still fading the same way, and another 0.1 m on top: 0.35 m.
+    const { waiting, taken } = disagree({ by: 0.1, tick: 4, smallGap: { x: -0.25, y: 0, z: 0 } });
+    expect(taken.prediction.smallGap.x).toBeCloseTo(-PREDICTION.small, 9);
+    expect(taken.prediction.gap.x).toBeCloseTo(-0.05, 9);
+    const before = drawnPlayer(waiting, 1)?.position;
+    const after = drawnPlayer(taken.prediction, 1)?.position;
+    expect(after?.x).toBeCloseTo(before?.x ?? Number.NaN, 9);
   });
 
   it(`past ${PREDICTION.snapDistance} m is a snap: she is moved at once`, () => {
     const { taken } = disagree({ by: PREDICTION.snapDistance + 0.5, tick: 3 });
     expect(taken.correction?.snapped).toBe(true);
     expect(taken.prediction.gap).toEqual({ x: 0, y: 0, z: 0 });
+    expect(taken.prediction.smallGap).toEqual({ x: 0, y: 0, z: 0 });
   });
 
   it('is the rules’ when the server used each input on time, and the network’s otherwise', () => {
