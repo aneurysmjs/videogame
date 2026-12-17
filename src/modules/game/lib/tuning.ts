@@ -4,7 +4,8 @@ import type { EnemyTuning, EnemyTunings } from '@/modules/game/lib/enemies';
 import type { EnemySounds } from '@/modules/game/lib/enemySounds';
 import type { FireSettings, FireSettingTunings } from '@/modules/game/lib/fire';
 import type { GrenadeSettings, GrenadeSettingTunings } from '@/modules/game/lib/grenades';
-import type { MagazineTuning, MagazineTunings } from '@/modules/game/lib/magazine';
+import type { HeatTuning, HeatTunings } from '@/modules/game/lib/heat';
+import type { MagazineSettings, MagazineSettingTunings } from '@/modules/game/lib/magazine';
 import type { RecoilTuning, RecoilTunings } from '@/modules/game/lib/recoil';
 import type { LauncherTuning, LauncherTunings } from '@/modules/game/lib/rockets';
 import type { SalvoTuning, SalvoTunings } from '@/modules/game/lib/salvo';
@@ -43,9 +44,15 @@ export interface Tuning {
   launchers: LauncherTunings;
   /**
    * How many rounds each weapon with a magazine fires before it reloads, and how long that takes,
-   * by its id: only the weapons with one (`WeaponDefinition.magazine`), in her hands only.
+   * by its id: only the weapons with one (`WeaponDefinition.magazine`), in her hands only. Its
+   * spare rounds (`reserve`) are its file's alone.
    */
-  magazines: MagazineTunings;
+  magazines: MagazineSettingTunings;
+  /**
+   * How long each weapon with a heat keeps its beam on from cold, and how long it takes to cool,
+   * by its id: only the weapons with one (`WeaponDefinition.heat`: her laser).
+   */
+  heats: HeatTunings;
   /**
    * How each weapon with a recoil kicks as she fires it, by its id: only the weapons with one
    * (`WeaponDefinition.recoil`). Drawn only.
@@ -77,6 +84,7 @@ export type TuningGroup =
   | 'fires'
   | 'launchers'
   | 'magazines'
+  | 'heats'
   | 'recoils'
   | 'grenades'
   | 'salvos';
@@ -86,6 +94,7 @@ export const WEAPON_GROUPS = [
   'weapons',
   'fires',
   'magazines',
+  'heats',
   'recoils',
   'launchers',
   'grenades',
@@ -371,7 +380,7 @@ const LAUNCHER_FIELDS: Fields<LauncherTuning> = [
 ];
 
 /** A weapon's magazine: how many rounds, and how long it takes to fill again. */
-const MAGAZINE_FIELDS: Fields<MagazineTuning> = [
+const MAGAZINE_FIELDS: Fields<MagazineSettings> = [
   {
     key: 'rounds',
     label: 'tuning.magazines.rounds.label',
@@ -388,6 +397,28 @@ const MAGAZINE_FIELDS: Fields<MagazineTuning> = [
     min: 0.2,
     max: 8,
     step: 0.1,
+    unit: 's',
+  },
+];
+
+/** A beam's heat: how long it stays on from cold, and how long it takes to cool right down. */
+const HEAT_FIELDS: Fields<HeatTuning> = [
+  {
+    key: 'beam',
+    label: 'tuning.heats.beam.label',
+    hint: 'tuning.heats.beam.hint',
+    min: 0.5,
+    max: 20,
+    step: 0.5,
+    unit: 's',
+  },
+  {
+    key: 'cool',
+    label: 'tuning.heats.cool.label',
+    hint: 'tuning.heats.cool.hint',
+    min: 0.5,
+    max: 10,
+    step: 0.5,
     unit: 's',
   },
 ];
@@ -539,7 +570,8 @@ export interface TuningFields {
   weapons: Fields<WeaponTuning>;
   fires: Fields<FireSettings>;
   launchers: Fields<LauncherTuning>;
-  magazines: Fields<MagazineTuning>;
+  magazines: Fields<MagazineSettings>;
+  heats: Fields<HeatTuning>;
   recoils: Fields<RecoilTuning>;
   grenades: Fields<GrenadeSettings>;
   salvos: Fields<SalvoTuning>;
@@ -548,7 +580,7 @@ export interface TuningFields {
 /**
  * The rows of each group. The enemies' are those of one type: each type has them all, so their
  * values are at `enemies.<type>.<key>`; the weapons' likewise, at `weapons.<weapon>.<key>`, and
- * the other weapons' groups (`WEAPON_GROUPS`: fires, launchers, magazines, recoils, grenades,
+ * the other weapons' groups (`WEAPON_GROUPS`: fires, launchers, magazines, heats, recoils, grenades,
  * salvos) at `<group>.<weapon>.<key>`, for the weapons that have one.
  */
 export const TUNING_FIELDS: TuningFields = {
@@ -696,6 +728,7 @@ export const TUNING_FIELDS: TuningFields = {
   fires: FIRE_FIELDS,
   launchers: LAUNCHER_FIELDS,
   magazines: MAGAZINE_FIELDS,
+  heats: HEAT_FIELDS,
   recoils: RECOIL_FIELDS,
   grenades: GRENADE_FIELDS,
   salvos: SALVO_FIELDS,

@@ -1,4 +1,6 @@
+import { type Heat, type HeatTunings, isOverheated, warm } from '@/modules/game/lib/heat';
 import {
+  canRefill,
   loadMagazine,
   type Magazine,
   magazineOf,
@@ -15,7 +17,8 @@ import {
  * returning a new one.
  *
  * Time is the step's: a record counts seconds down a step at a time, and holds no clock. A weapon
- * with no record has never fired: ready, its magazine full (`READY_WEAPONS`). Which of them is in
+ * with no record has never fired: ready, its magazine full, cold (`READY_WEAPONS`). What it has to
+ * fire with is its record's too (phase 5): its magazine's rounds and spare rounds, and its heat. Which of them is in
  * her hand is the game's (`GameState.armed`), not a weapon's. An enemy's weapon has none: its
  * holder keeps when it fires (`Enemy.cooldown`), and it never reloads.
  *
@@ -48,15 +51,20 @@ export interface WeaponState {
    * holds now (`magazineOf`), and for a weapon without one.
    */
   magazine: Magazine | null;
+  /**
+   * Its heat as it is now (`lib/heat.ts`): `null` while it is cold, and for a weapon without one.
+   * A beam heats its weapon while it is on (`update`); overheated, it fires nothing until cold.
+   */
+  heat: Heat | null;
 }
 
 /** Her weapons as they are now, by weapon id: one not in it is ready, its magazine full. */
 export type WeaponStates = Readonly<Record<string, WeaponState>>;
 
-/** A weapon that has never fired: ready, and its magazine full. */
-export const READY_WEAPON: WeaponState = { cooldown: 0, pending: 0, magazine: null };
+/** A weapon that has never fired: ready, its magazine full, cold. */
+export const READY_WEAPON: WeaponState = { cooldown: 0, pending: 0, magazine: null, heat: null };
 
-/** Every weapon ready and full: as a game starts. */
+/** Every weapon ready, full and cold: as a game starts. */
 export const READY_WEAPONS: WeaponStates = {};
 
 /** Weapon `id` as it is now. */
@@ -82,6 +90,8 @@ export function setWeapon(weapons: WeaponStates, id: string, weapon: WeaponState
  *   salvo's own pace, its cooldown aside, and nothing cuts it short), or its beam is on (it stays
  *   on while the trigger is held, its cooldown aside).
  * - `reloading`: its magazine fills: it does not fire.
+ * - `overheated`: its beam was on until it was too hot, and it does not fire until it has cooled
+ *   right down (`lib/heat.ts`). It cools on in her hand or not.
  * - `coolingDown`: it fired, and its fire rate keeps it from firing again yet. It may reload.
  *
  * There is no equipping nor unequipping: taking a weapon up is instant in the rules, and its
@@ -89,7 +99,13 @@ export function setWeapon(weapons: WeaponStates, id: string, weapon: WeaponState
  * grenade is a step: the weapon goes from `ready` to `coolingDown` in it. A beam coming on is a
  * shot too: from `ready` to `firing`, and `coolingDown` once it goes off, if its rate says so.
  */
-export type WeaponPhase = 'unequipped' | 'ready' | 'firing' | 'reloading' | 'coolingDown';
+export type WeaponPhase =
+  | 'unequipped'
+  | 'ready'
+  | 'firing'
+  | 'reloading'
+  | 'overheated'
+  | 'coolingDown';
 
 /** What a weapon's lifecycle is read with, besides its record. */
 export interface WeaponContext {
@@ -114,6 +130,10 @@ export function weaponPhase(weapon: WeaponState, { held, sending }: WeaponContex
   if (weapon.magazine !== null && weapon.magazine.loading !== null) {
     return 'reloading';
   }
+  // Before its beam: the step it overheats, its beam is still on as the last step left it.
+  if (isOverheated(weapon.heat)) {
+    return 'overheated';
+  }
   if (sending) {
     return 'firing';
   }
@@ -127,14 +147,19 @@ function roundsOf(weapon: WeaponState, { magazine }: WeaponContext): number | nu
 }
 
 /**
- * It is in her hand, not reloading, with a round in it (or no magazine): all it needs to fire but
- * the end of its cooldown. Only so does it come up at what the trigger is held on, and a salvo
- * go on.
+ * It is in her hand, not reloading nor overheated, with a round in it (or no magazine): all it
+ * needs to fire but the end of its cooldown. Only so does it come up at what the trigger is held
+ * on, and a salvo go on.
  */
 export function loaded(weapon: WeaponState, context: WeaponContext): boolean {
   const phase = weaponPhase(weapon, context);
 
-  return phase !== 'unequipped' && phase !== 'reloading' && roundsOf(weapon, context) !== 0;
+  return (
+    phase !== 'unequipped' &&
+    phase !== 'reloading' &&
+    phase !== 'overheated' &&
+    roundsOf(weapon, context) !== 0
+  );
 }
 
 /** It is in her hand with its magazine out of rounds, reloading or not: a press clicks. */
@@ -144,8 +169,8 @@ export function outOfRounds(weapon: WeaponState, context: WeaponContext): boolea
 
 /**
  * It may fire now: ready, or firing over time (a salvo's grenades keep their own pace, a beam
- * stays on), with a round in it. Not put away, not while she is down, not cooling down, reloading
- * or empty.
+ * stays on), with a round in it. Not put away, not while she is down, not cooling down, reloading,
+ * overheated or empty.
  */
 export function canFire(weapon: WeaponState, context: WeaponContext): boolean {
   const phase = weaponPhase(weapon, context);
@@ -163,15 +188,13 @@ export function fire(weapon: WeaponState, context: WeaponContext): WeaponState {
     return weapon;
   }
 
-  const { magazine } = context;
+  const now = context.magazine && magazineOf(weapon.magazine, context.magazine);
 
   return {
     ...weapon,
     cooldown: context.interval,
     pending: Math.max(0, weapon.pending - 1),
-    magazine: magazine
-      ? { rounds: magazineOf(weapon.magazine, magazine).rounds - 1, loading: null }
-      : weapon.magazine,
+    magazine: now ? { ...now, rounds: now.rounds - 1, loading: null } : weapon.magazine,
   };
 }
 
@@ -187,18 +210,19 @@ export function ask(weapon: WeaponState, pending: number, context: WeaponContext
 }
 
 /**
- * It may begin a reload: it has a magazine that is not full, in her hand, and is neither
- * reloading already nor sending a salvo (which a reload never cuts short).
+ * It may begin a reload: it has a magazine that is not full, with spare rounds to fill it from (or
+ * no reserve), in her hand, and is neither reloading already nor sending a salvo (which a reload
+ * never cuts short).
  */
 export function canReload(weapon: WeaponState, context: WeaponContext): boolean {
   const phase = weaponPhase(weapon, context);
   const { magazine } = context;
+  if (magazine === null || (phase !== 'ready' && phase !== 'coolingDown')) {
+    return false;
+  }
+  const now = magazineOf(weapon.magazine, magazine);
 
-  return (
-    magazine !== null &&
-    (phase === 'ready' || phase === 'coolingDown') &&
-    magazineOf(weapon.magazine, magazine).rounds < magazine.rounds
-  );
+  return now.rounds < magazine.rounds && canRefill(now);
 }
 
 /**
@@ -246,10 +270,13 @@ export function unequipAll(weapons: WeaponStates): WeaponStates {
   return Object.fromEntries(Object.entries(weapons).map(([id, weapon]) => [id, letGo(weapon)]));
 }
 
-/** Every magazine full again (she came back), each cooldown running on as it was. */
+/**
+ * Every magazine full again, its spare rounds too, and every weapon cold (she came back), each
+ * cooldown running on as it was.
+ */
 export function refill(weapons: WeaponStates): WeaponStates {
   return Object.fromEntries(
-    Object.entries(weapons).map(([id, weapon]) => [id, { ...weapon, magazine: null }]),
+    Object.entries(weapons).map(([id, weapon]) => [id, { ...weapon, magazine: null, heat: null }]),
   );
 }
 
@@ -265,6 +292,13 @@ export function countDown(seconds: number, dt: number): number {
 export interface UpdateParams {
   /** Every weapon's magazine as tuned now, by its id: only the weapons that have one. */
   magazines: MagazineTunings;
+  /** Every weapon's heat as tuned now, by its id: only the weapons that have one. */
+  heats: HeatTunings;
+  /**
+   * The weapon whose beam was on through the last step (`GameState.laser`), by its id: it heats,
+   * every other cools. `null`: no beam was on.
+   */
+  beam: string | null;
   dt: number;
 }
 
@@ -273,16 +307,25 @@ export interface Updated {
   weapons: WeaponStates;
   /** A reload filled its magazine in this step. */
   reloaded: boolean;
+  /** A weapon overheated in this step: its beam goes off in it. */
+  overheated: boolean;
 }
 
 /**
  * Her weapons `dt` seconds on, once a step before any fires: every cooldown counted down, in her
- * hand or not, by one rule (`countDown`), and every reload under way carried on, full once its
- * time has run (`loadMagazine`: only the weapon in her hand ever reloads). The very same `weapons`
- * when nothing is cooling down or reloading.
+ * hand or not, by one rule (`countDown`), every reload under way carried on, full once its time
+ * has run (`loadMagazine`: only the weapon in her hand ever reloads), and every weapon with a heat
+ * heated by the beam it had on through the last step, or cooled (`warm`): one that overheats
+ * fires nothing from this step on, so its beam goes off in it. A beam's last step is counted in
+ * the next one's `update`, so a beam of `beam` seconds is on for exactly as many steps. The very
+ * same `weapons` when nothing is cooling down, reloading or hot.
  */
-export function update(weapons: WeaponStates, { magazines, dt }: UpdateParams): Updated {
+export function update(
+  weapons: WeaponStates,
+  { magazines, heats, beam, dt }: UpdateParams,
+): Updated {
   let reloaded = false;
+  let overheated = false;
   let changed = false;
   const next = Object.fromEntries(
     Object.entries(weapons).map(([id, weapon]) => {
@@ -291,12 +334,15 @@ export function update(weapons: WeaponStates, { magazines, dt }: UpdateParams): 
       const loadedNow = reloading
         ? loadMagazine(magazineOf(weapon.magazine, tuning), { tuning, dt })
         : null;
-      if (weapon.cooldown === 0 && !loadedNow) {
+      const hot = heats[id];
+      const warmed = hot ? warm(weapon.heat, { tuning: hot, on: id === beam, dt }) : null;
+      if (weapon.cooldown === 0 && !loadedNow && (!warmed || warmed.heat === weapon.heat)) {
         return [id, weapon];
       }
 
       changed = true;
       reloaded ||= loadedNow?.reloaded ?? false;
+      overheated ||= warmed?.overheated ?? false;
 
       return [
         id,
@@ -304,10 +350,11 @@ export function update(weapons: WeaponStates, { magazines, dt }: UpdateParams): 
           ...weapon,
           cooldown: countDown(weapon.cooldown, dt),
           magazine: loadedNow ? loadedNow.magazine : weapon.magazine,
+          heat: warmed ? warmed.heat : weapon.heat,
         },
       ];
     }),
   );
 
-  return { weapons: changed ? next : weapons, reloaded };
+  return { weapons: changed ? next : weapons, reloaded, overheated };
 }

@@ -19,20 +19,20 @@ describe('WeaponBar', () => {
     expect(gun).toHaveAttribute('aria-current', 'true');
     expect(launcher).not.toHaveAttribute('aria-current');
 
-    act(() => weapon.set({ armed: 2, ready: 1, magazines: {} }));
+    act(() => weapon.set({ armed: 2, ready: 1, magazines: {}, heats: {} }));
     expect(launcher).toHaveAttribute('aria-current', 'true');
     expect(gun).not.toHaveAttribute('aria-current');
   });
 
   it('shows how far her launcher has reloaded', () => {
-    const weapon = createLatest<WeaponHud>({ armed: 2, ready: 0.25, magazines: {} });
+    const weapon = createLatest<WeaponHud>({ armed: 2, ready: 0.25, magazines: {}, heats: {} });
     render(<WeaponBar slots={SLOTS} weapon={weapon} />);
 
     const reload = () =>
       screen.getByRole<HTMLProgressElement>('progressbar', { name: 'Reloading' });
 
     expect(reload().value).toBe(0.25);
-    act(() => weapon.set({ armed: 2, ready: 1, magazines: {} }));
+    act(() => weapon.set({ armed: 2, ready: 1, magazines: {}, heats: {} }));
     expect(reload().value).toBe(1);
   });
 
@@ -41,6 +41,7 @@ describe('WeaponBar', () => {
       armed: 3,
       ready: 1,
       magazines: { 3: { rounds: 2, of: 3, loading: null } },
+      heats: {},
     });
     render(<WeaponBar slots={SLOTS} weapon={weapon} />);
     const [gun, , lobber] = within(screen.getByRole('list', { name: 'Weapons' })).getAllByRole(
@@ -54,7 +55,12 @@ describe('WeaponBar', () => {
     expect(within(gun).queryByText(/Rounds/)).toBeNull();
 
     act(() =>
-      weapon.set({ armed: 3, ready: 1, magazines: { 3: { rounds: 0, of: 3, loading: 0.4 } } }),
+      weapon.set({
+        armed: 3,
+        ready: 1,
+        magazines: { 3: { rounds: 0, of: 3, loading: 0.4 } },
+        heats: {},
+      }),
     );
     expect(lobber).toHaveTextContent('0/3');
     expect(
@@ -62,7 +68,12 @@ describe('WeaponBar', () => {
     ).toBe(0.4);
 
     act(() =>
-      weapon.set({ armed: 3, ready: 1, magazines: { 3: { rounds: 3, of: 3, loading: null } } }),
+      weapon.set({
+        armed: 3,
+        ready: 1,
+        magazines: { 3: { rounds: 3, of: 3, loading: null } },
+        heats: {},
+      }),
     );
     expect(lobber).toHaveTextContent('3/3');
     expect(within(lobber).queryByRole('progressbar')).toBeNull();
@@ -74,5 +85,35 @@ describe('WeaponBar', () => {
     );
 
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('WeaponBar, her laser', () => {
+  it('shows how hot her laser is on 4, and says so in red once it has overheated', () => {
+    const weapon = createLatest<WeaponHud>({
+      ...INITIAL_WEAPON_HUD,
+      armed: 4,
+      heats: { 4: { level: 0.5, overheated: false } },
+    });
+    render(<WeaponBar slots={SLOTS} weapon={weapon} />);
+    const laser = within(screen.getByRole('list', { name: 'Weapons' })).getAllByRole('listitem')[3];
+    const heat = () =>
+      within(laser).getByRole<HTMLProgressElement>('progressbar', { name: 'Heat' });
+
+    expect(heat().value).toBe(0.5);
+    expect(within(laser).queryByText('Overheated')).toBeNull();
+
+    act(() =>
+      weapon.set({ ...INITIAL_WEAPON_HUD, armed: 4, heats: { 4: { level: 1, overheated: true } } }),
+    );
+    expect(heat().value).toBe(1);
+    expect(within(laser).getByText('Overheated')).toBeInTheDocument();
+  });
+
+  it('shows no heat on a weapon without one', () => {
+    const weapon = createLatest<WeaponHud>(INITIAL_WEAPON_HUD);
+    render(<WeaponBar slots={SLOTS} weapon={weapon} />);
+
+    expect(screen.queryByRole('progressbar', { name: 'Heat' })).toBeNull();
   });
 });

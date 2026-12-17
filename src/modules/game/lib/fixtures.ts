@@ -12,6 +12,7 @@ import type { EnemyKind, EnemyTuning, Roster } from '@/modules/game/lib/enemies'
 import type { AnimationSound, EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
 import { type FireTuning, fireSettingsOf } from '@/modules/game/lib/fire';
 import { type GrenadeTuning, grenadeSettingsOf } from '@/modules/game/lib/grenades';
+import type { HeatTuning } from '@/modules/game/lib/heat';
 import { at, block, cover, type Level, pillar } from '@/modules/game/lib/level';
 import type { MagazineTuning } from '@/modules/game/lib/magazine';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
@@ -163,6 +164,19 @@ export const TEST_GRENADES: GrenadeTuning = Object.freeze({
 export const TEST_MAGAZINE: MagazineTuning = Object.freeze({ rounds: 3, reload: 1.5 });
 
 /**
+ * The grenade launcher's magazine with four spare rounds (`reserve`): the first reload fills it
+ * from three of them, the next puts the last one in, and then it reloads no more. No shipped
+ * weapon has a reserve: the tests of spare rounds give it one.
+ */
+export const TEST_RESERVE: MagazineTuning = Object.freeze({ ...TEST_MAGAZINE, reserve: 4 });
+
+/**
+ * A beam's heat: on for a second from cold (60 steps) it overheats, and it cools right down in
+ * half a second (30). No fixture weapon has it but `TEST_HOT_LASER`.
+ */
+export const TEST_HEAT: HeatTuning = Object.freeze({ beam: 1, cool: 0.5 });
+
+/**
  * A salvo, for a grenade launcher given one (`TEST_SALVO_LAUNCHER`): from 8 m to 18 m in a second,
  * three grenades (its magazine's) a fifth of a second apart over a circle 2 m in radius.
  */
@@ -231,6 +245,8 @@ export const TEST_TUNING: Tuning = {
   },
   launchers: { 'rocket-launcher': TEST_ROCKETS },
   magazines: { 'grenade-launcher': TEST_MAGAZINE },
+  // Her laser as it was, never hot: the tests of heat give her `TEST_HOT_LASER`.
+  heats: {},
   recoils: { 'grenade-launcher': TEST_RECOIL },
   grenades: { 'grenade-launcher': grenadeSettingsOf(TEST_GRENADES) },
   // The test launcher fires a grenade at a time: a salvo's tests give it one (`TEST_SALVO`).
@@ -383,6 +399,12 @@ export const TEST_BURST_RIFLE: WeaponDefinition = {
   fire: TEST_BURST_FIRE,
 };
 
+/**
+ * Her laser with a heat (`TEST_HEAT`): its beam overheats after a second on, and is off for half a
+ * second while it cools. Not in `TEST_CONTENT`: the tests of heat put it in, under the laser's id.
+ */
+export const TEST_HOT_LASER: WeaponDefinition = { ...TEST_LASER, heat: TEST_HEAT };
+
 /** A missile, as a test flies one: how long and wide, and how fast it goes. */
 export interface TestMissile {
   length: number;
@@ -446,6 +468,7 @@ export const TEST_SOUNDS: NamedSounds = {
   laserOn: { file: 'laser-on.wav', volume: 0.5, variation: 0.03 },
   laserOff: { file: 'laser-off.wav', volume: 0.45, variation: 0.03 },
   laserCut: { file: 'laser-cut.wav', volume: 0.5, variation: 0.12 },
+  laserOverheat: { file: 'laser-overheat.wav', volume: 0.45, variation: 0.04 },
   rocketLaunch: { file: 'rocket-launch.wav', volume: 0.5, variation: 0.06 },
   explosion: { file: 'explosion.wav', volume: 0.8, variation: 0.08 },
   clank: { file: 'piece-clank.wav', volume: 0.5, variation: 0.15 },

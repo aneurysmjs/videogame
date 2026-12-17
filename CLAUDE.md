@@ -318,9 +318,10 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   magazine, of 3 rounds, and its recoil), `TEST_SALVO_LAUNCHER`, the same with a salvo
   (`TEST_SALVO`), and `TEST_LASER` (hers on key 4), each weapon firing as its `fire` says
   (`TEST_GUN_FIRE`, automatic; `TEST_ROCKET_FIRE`, single; `TEST_GRENADE_FIRE`, automatic;
-  `TEST_SALVO_FIRE`, charged; `TEST_LASER_FIRE`, continuous), and `TEST_BURST_RIFLE`, her gun
-  firing in bursts (`TEST_BURST_FIRE`, 3 shots a press), in no content until a test puts it
-  in. The
+  `TEST_SALVO_FIRE`, charged; `TEST_LASER_FIRE`, continuous), and, in no content until a test
+  puts them in, `TEST_BURST_RIFLE`, her gun firing in bursts (`TEST_BURST_FIRE`, 3 shots a
+  press), `TEST_HOT_LASER`, her laser with a heat (`TEST_HEAT`: a second of beam, half a second
+  to cool), and `TEST_RESERVE`, the grenade launcher's magazine with 4 spare rounds. The
   step's tests play on them
   with `createBoxLaserPort` (`lib/testLaserPort.ts`) for the laser, and the grenades' on a real
   Rapier world (`createPhysicsWorld`, Rapier's WASM running in Node). Tests of the

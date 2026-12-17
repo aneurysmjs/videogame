@@ -4,7 +4,11 @@ import {
   TEST_CANNON,
   TEST_CONTENT,
   TEST_GRENADE_LAUNCHER,
+  TEST_HEAT,
+  TEST_HOT_LASER,
+  TEST_LASER,
   TEST_LEVEL_DEFINITION,
+  TEST_RESERVE,
   TEST_SALVO,
   TEST_SALVO_LAUNCHER,
 } from '@/modules/game/lib/fixtures';
@@ -107,6 +111,39 @@ describe('contentChanges', () => {
           // What the editor has no row for (how it goes off, the ball) stays the file's.
           grenade: { ...TEST_GRENADE_LAUNCHER.grenade, fuse: 2, blastRadius: 5 },
         },
+      },
+    ]);
+  });
+
+  it('gives her laser its heat as tuned, and a magazine its spare rounds as its file has them', () => {
+    const laser = TEST_LASER.id;
+    const lobber = TEST_GRENADE_LAUNCHER.id;
+    const content = {
+      ...TEST_CONTENT,
+      weapons: TEST_CONTENT.weapons.map((each) =>
+        each.id === laser
+          ? TEST_HOT_LASER
+          : each.id === lobber
+            ? { ...each, magazine: TEST_RESERVE }
+            : each,
+      ),
+    };
+    const tuning: Tuning = {
+      ...TUNING,
+      heats: { [laser]: { ...TEST_HEAT, cool: 2 } },
+      magazines: { ...TUNING.magazines, [lobber]: { rounds: 8, reload: TEST_RESERVE.reload } },
+    };
+
+    expect(contentChanges(content, tunedContent(content, tuning))).toEqual([
+      {
+        kind: 'weapons',
+        id: lobber,
+        definition: { ...TEST_GRENADE_LAUNCHER, magazine: { ...TEST_RESERVE, rounds: 8 } },
+      },
+      {
+        kind: 'weapons',
+        id: laser,
+        definition: { ...TEST_HOT_LASER, heat: { ...TEST_HEAT, cool: 2 } },
       },
     ]);
   });

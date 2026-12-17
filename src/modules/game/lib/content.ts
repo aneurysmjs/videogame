@@ -6,8 +6,9 @@ import { ENEMY, type EnemyTuning, type EnemyType, type Roster } from '@/modules/
 import { ANIMATION_PARTS, type EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
 import { type FireTuning, fireSettingsOf } from '@/modules/game/lib/fire';
 import { type GrenadeTuning, grenadeSettingsOf } from '@/modules/game/lib/grenades';
+import type { HeatTuning } from '@/modules/game/lib/heat';
 import { type Box, COVER, type Level } from '@/modules/game/lib/level';
-import type { MagazineTuning } from '@/modules/game/lib/magazine';
+import { type MagazineTuning, magazineSettingsOf } from '@/modules/game/lib/magazine';
 import type { PropFit } from '@/modules/game/lib/propFit';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import type { LauncherTuning } from '@/modules/game/lib/rockets';
@@ -162,10 +163,18 @@ export interface WeaponDefinition {
   fire: FireTuning;
   /**
    * Its magazine (the defaults of `Tuning.magazines[id]`): it fires `rounds` and then reloads, for
-   * `reload` seconds, the whole magazine at once (`lib/magazine.ts`). In her hands only: an enemy
-   * never reloads. None: it fires without one.
+   * `reload` seconds, the whole magazine at once (`lib/magazine.ts`), from its `reserve` of spare
+   * rounds if it has one (its file's alone). In her hands only: an enemy never reloads. None: it
+   * fires without one.
    */
   magazine?: MagazineTuning;
+  /**
+   * Its heat (the defaults of `Tuning.heats[id]`): its beam stays on `beam` seconds from cold
+   * before it overheats, and it takes `cool` seconds to cool right down, firing nothing until it
+   * has once it overheated (`lib/heat.ts`). Only on a weapon that fires a beam. None: it never
+   * heats.
+   */
+  heat?: HeatTuning;
   /**
    * How it kicks as she fires it (the defaults of `Tuning.recoils[id]`): drawn only, never her
    * aim (`lib/recoil.ts`). None: it does not.
@@ -386,7 +395,7 @@ export function firesBeam(weapon: Pick<WeaponDefinition, 'fire'>): boolean {
 /** The groups of `Tuning` that say what a weapon does, each by the weapon's id. */
 export type WeaponTuningGroups = Pick<
   Tuning,
-  'weapons' | 'fires' | 'magazines' | 'recoils' | 'launchers' | 'grenades' | 'salvos'
+  'weapons' | 'fires' | 'magazines' | 'heats' | 'recoils' | 'launchers' | 'grenades' | 'salvos'
 >;
 
 /**
@@ -403,8 +412,10 @@ export interface TunedWeapon {
   tuning: WeaponTuning;
   /** How it fires: its file's mode, at the tuning's rate (`Tuning.fires`). */
   fire: FireTuning;
-  /** Its magazine (`Tuning.magazines`); `null`: it has none. */
+  /** Its magazine: its file's reserve, at the tuning's rounds and reload (`Tuning.magazines`); `null`: it has none. */
   magazine: MagazineTuning | null;
+  /** Its heat (`Tuning.heats`); `null`: it never heats. */
+  heat: HeatTuning | null;
   /** How it kicks, drawn only (`Tuning.recoils`); `null`: it does not. */
   recoil: RecoilTuning | null;
   /** Its rockets, when it is a launcher (`Tuning.launchers`); `null`: it is not. */
@@ -428,7 +439,9 @@ export function tunedWeapon(definition: WeaponDefinition, tuning: WeaponTuningGr
     id,
     tuning: tuning.weapons[id] ?? definition.tuning,
     fire: { ...definition.fire, ...tuning.fires[id] },
-    magazine: definition.magazine ? (tuning.magazines[id] ?? definition.magazine) : null,
+    // The editor changes a magazine's rounds and reload: its reserve stays as the file has it.
+    magazine: definition.magazine ? { ...definition.magazine, ...tuning.magazines[id] } : null,
+    heat: definition.heat ? (tuning.heats[id] ?? definition.heat) : null,
     recoil: definition.recoil ? (tuning.recoils[id] ?? definition.recoil) : null,
     launcher: definition.launcher ? (tuning.launchers[id] ?? definition.launcher) : null,
     // The editor changes some of a grenade's settings: the rest stay as the file has them.
@@ -480,8 +493,9 @@ export function defaultTuning({ enemies, player, drones, weapons }: Content): Tu
       weapons.flatMap(({ id, launcher }) => (launcher ? [[id, launcher]] : [])),
     ),
     magazines: Object.fromEntries(
-      weapons.flatMap(({ id, magazine }) => (magazine ? [[id, magazine]] : [])),
+      weapons.flatMap(({ id, magazine }) => (magazine ? [[id, magazineSettingsOf(magazine)]] : [])),
     ),
+    heats: Object.fromEntries(weapons.flatMap(({ id, heat }) => (heat ? [[id, heat]] : []))),
     recoils: Object.fromEntries(
       weapons.flatMap(({ id, recoil }) => (recoil ? [[id, recoil]] : [])),
     ),
@@ -539,7 +553,8 @@ function filesNamed({ enemies, sounds }: Content): [string, string][] {
 /**
  * What is wrong with how a weapon fires: what is charged is a salvo, so a weapon fires on a charge
  * exactly when it has one; a burst says how many shots a press asks for, and only a burst does;
- * and a beam (`continuous`) fires no rockets, grenades or salvo, and has no magazine to empty.
+ * a beam (`continuous`) fires no rockets, grenades or salvo, and has no magazine to empty; and only
+ * a beam heats.
  */
 function fireProblems({
   id,
@@ -548,6 +563,7 @@ function fireProblems({
   launcher,
   grenade,
   magazine,
+  heat,
 }: WeaponDefinition): string[] {
   const problems: string[] = [];
 
@@ -572,6 +588,11 @@ function fireProblems({
   if (fire.mode === 'continuous' && (launcher || grenade || salvo || magazine)) {
     problems.push(
       `The weapon ${id} fires a beam ("continuous") and has a ${launcher ? 'launcher' : grenade ? 'grenade' : salvo ? 'salvo' : 'magazine'}: a beam fires no rockets nor grenades, and has no rounds.`,
+    );
+  }
+  if (fire.mode !== 'continuous' && heat) {
+    problems.push(
+      `The weapon ${id} has a heat and fires "${fire.mode}": only a beam ("continuous") heats.`,
     );
   }
 

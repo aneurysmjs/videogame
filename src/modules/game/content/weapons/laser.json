@@ -1,7 +1,7 @@
 {
   "id": "laser",
   "label": "Laser",
-  "notes": "Her laser, on key 4, held where her gun is; its points are her gun's, so its beam leaves from where her gun's shots do. It fires in the continuous mode: its beam is on while the trigger is held, and goes off when it is let go of, when she takes up another weapon, or when she goes down. It does not damage: it cuts what its beam sweeps through (the laser's rules, lib/laser.ts, and its numbers, LASER, stay constants). Its fire rate is how many beams can come on a minute: at 1200, one 0.05 s after the last came on, so a beam let go of comes back at once. Its shot is its beam's look: its colour the glow and the light it throws, its impact colour the sparks where it lands, its width the white-hot core. A beam fires no shots and has no length nor impact of its own, so its shot's length and impact size and its tuning (speed, damage) are not read, and the editor shows only its fire rate. Drawn from primitives, in the beam's violet, until it has a model of its own.",
+  "notes": "Her laser, on key 4, held where her gun is; its points are her gun's, so its beam leaves from where her gun's shots do. It fires in the continuous mode: its beam is on while the trigger is held, and goes off when it is let go of, when she takes up another weapon, or when she goes down. It does not damage: it cuts what its beam sweeps through (the laser's rules, lib/laser.ts, and its numbers, LASER, stay constants). Its beam heats it: on for 4 s from cold it overheats, goes off, and stays off until it has cooled right down, which takes 2 s; let go of before that, it cools as it waits, and comes back on as hot as it was. Cutting heats it no faster than the beam on thin air, so how hot it is says how long it has left. A trigger still held when it is cold again lights it again at once. Its fire rate is how many beams can come on a minute: at 1200, one 0.05 s after the last came on, so a beam let go of comes back at once. Its shot is its beam's look: its colour the glow and the light it throws, its impact colour the sparks where it lands, its width the white-hot core. A beam fires no shots and has no length nor impact of its own, so its shot's length and impact size and its tuning (speed, damage) are not read, and the editor shows only its fire rate. Drawn from primitives, in the beam's violet, until it has a model of its own.",
   "look": {
     "body": "#3a3346",
     "accent": "#c45cff",
@@ -30,5 +30,9 @@
   "fire": {
     "mode": "continuous",
     "rate": 1200
+  },
+  "heat": {
+    "beam": 4,
+    "cool": 2
   }
 }

@@ -23,12 +23,15 @@ import {
   TEST_CONTENT,
   TEST_GRENADE_LAUNCHER,
   TEST_GRENADES,
+  TEST_HEAT,
+  TEST_HOT_LASER,
   TEST_LASER,
   TEST_LASER_FIRE,
   TEST_LAUNCHER,
   TEST_MAGAZINE,
   TEST_PROP,
   TEST_RECOIL,
+  TEST_RESERVE,
   TEST_RIFLE,
   TEST_ROCKETS,
   TEST_SALVO,
@@ -66,6 +69,27 @@ function withLevel(changes: Partial<LevelDefinition>): Content {
 }
 
 describe('defaultTuning', () => {
+  it('gives the editor each heat, and of a magazine its rounds and reload, never its reserve', () => {
+    const lobber = TEST_GRENADE_LAUNCHER.id;
+    const tuning = defaultTuning({
+      ...TEST_CONTENT,
+      weapons: TEST_CONTENT.weapons.map((weapon) =>
+        weapon.id === TEST_LASER.id
+          ? TEST_HOT_LASER
+          : weapon.id === lobber
+            ? { ...weapon, magazine: TEST_RESERVE }
+            : weapon,
+      ),
+    });
+
+    expect(tuning.heats).toEqual({ [TEST_LASER.id]: TEST_HEAT });
+    expect(tuning.magazines[lobber]).toEqual({
+      rounds: TEST_RESERVE.rounds,
+      reload: TEST_RESERVE.reload,
+    });
+    expect(defaultTuning(TEST_CONTENT).heats).toEqual({});
+  });
+
   it("is each definition's numbers and sounds, by its id", () => {
     const tuning = defaultTuning(TEST_CONTENT);
 
@@ -97,6 +121,7 @@ const UNTUNED: RosterTuning = {
   fires: {},
   launchers: {},
   magazines: {},
+  heats: {},
   recoils: {},
   grenades: {},
   salvos: {},
@@ -111,6 +136,7 @@ describe('tunedWeapon', () => {
       tuning: TEST_SALVO_LAUNCHER.tuning,
       fire: TEST_SALVO_FIRE,
       magazine: TEST_MAGAZINE,
+      heat: null,
       recoil: TEST_RECOIL,
       launcher: null,
       grenade: TEST_GRENADES,
@@ -118,7 +144,7 @@ describe('tunedWeapon', () => {
     });
     // Its own numbers, not copies of them.
     expect(tuned.tuning).toBe(TEST_SALVO_LAUNCHER.tuning);
-    expect(tuned.magazine).toBe(TEST_MAGAZINE);
+    expect(tuned.recoil).toBe(TEST_RECOIL);
   });
 
   it("takes each group the editor tuned for its id, and keeps its file's fire mode", () => {
@@ -136,11 +162,32 @@ describe('tunedWeapon', () => {
 
     expect(tuned.tuning).toBe(tuning.weapons[id]);
     expect(tuned.fire).toEqual({ mode: TEST_SALVO_FIRE.mode, rate: 30 });
-    expect(tuned.magazine).toBe(tuning.magazines[id]);
+    expect(tuned.magazine).toEqual(tuning.magazines[id]);
     expect(tuned.recoil).toBe(tuning.recoils[id]);
     expect(tuned.salvo).toBe(tuning.salvos[id]);
     // What the editor changes of a grenade, over the rest of it as its file has it.
     expect(tuned.grenade).toEqual({ ...TEST_GRENADES, fuse: 4 });
+  });
+
+  it("keeps a magazine's spare rounds, its file's alone, under the rounds and reload the editor tuned", () => {
+    const launcher = { ...TEST_SALVO_LAUNCHER, magazine: TEST_RESERVE };
+    const tuned = tunedWeapon(launcher, {
+      ...UNTUNED,
+      magazines: { [launcher.id]: { rounds: 8, reload: 1 } },
+    });
+
+    expect(tuned.magazine).toEqual({ rounds: 8, reload: 1, reserve: TEST_RESERVE.reserve });
+    expect(tunedWeapon(launcher, UNTUNED).magazine).toEqual(TEST_RESERVE);
+  });
+
+  it('takes a heat the editor tuned, or its own', () => {
+    const { id } = TEST_HOT_LASER;
+
+    expect(tunedWeapon(TEST_HOT_LASER, UNTUNED).heat).toBe(TEST_HEAT);
+    expect(
+      tunedWeapon(TEST_HOT_LASER, { ...UNTUNED, heats: { [id]: { beam: 3, cool: 1 } } }).heat,
+    ).toEqual({ beam: 3, cool: 1 });
+    expect(tunedWeapon(TEST_LASER, { ...UNTUNED, heats: { [id]: TEST_HEAT } }).heat).toBeNull();
   });
 
   it('has none of a group its weapon has none of, whatever the tuning says', () => {
@@ -466,6 +513,15 @@ describe('contentProblems', () => {
     ]);
     expect(contentProblems(withWeapon(id, { fire: { ...fire, burst: 3 } }), LIBRARY)).toEqual([
       expect.stringContaining(`The weapon ${id} has a burst of 3 and fires "${fire.mode}"`),
+    ]);
+  });
+
+  it('wants only a beam to heat', () => {
+    expect(contentProblems(withWeapon(TEST_LASER.id, { heat: TEST_HEAT }), LIBRARY)).toEqual([]);
+    expect(contentProblems(withWeapon(TEST_RIFLE.id, { heat: TEST_HEAT }), LIBRARY)).toEqual([
+      expect.stringContaining(
+        `The weapon ${TEST_RIFLE.id} has a heat and fires "${TEST_RIFLE.fire.mode}"`,
+      ),
     ]);
   });
 

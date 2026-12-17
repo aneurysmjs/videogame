@@ -25,7 +25,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     carrying a weapon there is) and `contentProblems` (every
     sound named is a recording, chase speed under the player's, holds over a barricade and at
     the eye, grip before support, a grenade launcher hers only and firing grenades, a salvo
-    within its launcher's reach and magazine, a magazine only on her weapons, the laser's hum under an enemy's shot, a level names only
+    within its launcher's reach and magazine, a magazine only on her weapons, a heat only on a beam, the laser's hum under an enemy's shot, a level names only
     types and props there are, decor under a barricade, a camera whose normal view is between
     its tilts: `cameraProblems`) are what the tests, the import script
     and the editor call. `infra/content.test.ts` runs them over the shipped files.
@@ -118,7 +118,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   a minute, every weapon has one), and the launchers' `LauncherTunings`: one per weapon with a `launcher`,
   at `tuning.launchers.<id>` (`TUNING_FIELDS.launchers`: range, blast radius, blast
   damage, damage at the edge, blast push, knockback). So are the weapons with a `magazine`
-  (`tuning.magazines.<id>`: rounds, reload), a `recoil` (`tuning.recoils.<id>`: kick, climb,
+  (`tuning.magazines.<id>`: rounds, reload; its spare rounds, `reserve`, are its file's alone),
+  a `heat` (`tuning.heats.<id>`: beam time, cooling time; her laser), a `recoil`
+  (`tuning.recoils.<id>`: kick, climb,
   view, settle), a `salvo` (`tuning.salvos.<id>`: nearest, furthest, charge time, radius, count,
   interval) and a `grenade` (`tuning.grenades.<id>`, `GRENADE_SETTINGS`: fuse,
   restitution, and the blast's rows as a launcher's), each group with its rows in

@@ -346,7 +346,7 @@ describe('EditorSidebar', () => {
     expect(screen.getByRole('button', { name: 'Reset all Weapons settings' })).toBeDisabled();
   });
 
-  it('tunes only how often a beam may come on: it fires no shots, so it has no speed nor damage', async () => {
+  it('tunes how often a beam may come on, and its heat: it fires no shots, so it has no speed nor damage', async () => {
     const user = userEvent.setup();
     const { onTuningChange } = renderSidebar();
     const section = screen.getByRole('region', { name: 'Weapons' });
@@ -361,14 +361,23 @@ describe('EditorSidebar', () => {
     expect(within(firing).getAllByRole('slider', { hidden: true })).toHaveLength(
       TUNING_FIELDS.fires.length,
     );
+    const heat = within(section).getByRole('region', { name: 'Heat' });
+    expect(within(heat).getAllByRole('slider', { hidden: true })).toHaveLength(
+      TUNING_FIELDS.heats.length,
+    );
     (await findSlider('Fire rate', 'Firing')).focus();
     await user.keyboard('{ArrowLeft}');
+    (await findSlider('Beam time', 'Heat')).focus();
+    await user.keyboard('{ArrowRight}');
 
-    await vi.waitFor(() =>
+    await vi.waitFor(() => {
       expect(latest(onTuningChange).fires[laser.id].rate).toBe(
         DEFAULT_TUNING.fires[laser.id].rate - rate.step,
-      ),
-    );
+      );
+      expect(latest(onTuningChange).heats[laser.id].beam).toBe(
+        DEFAULT_TUNING.heats[laser.id].beam + TUNING_FIELDS.heats[0].step,
+      );
+    });
     expect(latest(onTuningChange).weapons).toEqual(DEFAULT_TUNING.weapons);
     expect(
       screen.getByText(`Differs from the project’s weapons/${laser.id}.json.`),

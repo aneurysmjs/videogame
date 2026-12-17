@@ -564,6 +564,7 @@ interface WeaponPartRow {
 const PARTS: readonly WeaponPartRow[] = [
   { group: 'fires', title: 'editor.weapons.fire' },
   { group: 'magazines', title: 'editor.weapons.magazine' },
+  { group: 'heats', title: 'editor.weapons.heat' },
   { group: 'recoils', title: 'editor.weapons.recoil' },
   { group: 'launchers', title: 'editor.weapons.rockets' },
   { group: 'salvos', title: 'editor.weapons.salvo' },

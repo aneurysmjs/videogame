@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { TEST_MAGAZINE } from '@/modules/game/lib/fixtures';
-import { loadMagazine, type Magazine, magazineOf, reloadShare } from '@/modules/game/lib/magazine';
+import { TEST_MAGAZINE, TEST_RESERVE } from '@/modules/game/lib/fixtures';
+import {
+  canRefill,
+  loadMagazine,
+  type Magazine,
+  magazineOf,
+  magazineSettingsOf,
+  reloadShare,
+} from '@/modules/game/lib/magazine';
 
 const tuning = TEST_MAGAZINE;
 const full: Magazine = { rounds: tuning.rounds, loading: null };
@@ -60,5 +67,45 @@ describe('reloadShare', () => {
     expect(reloadShare({ rounds: 0, loading: 0 }, tuning)).toBe(0);
     expect(reloadShare({ rounds: 0, loading: tuning.reload / 4 }, tuning)).toBeCloseTo(0.25);
     expect(reloadShare({ rounds: 0, loading: tuning.reload * 2 }, tuning)).toBe(1);
+  });
+});
+
+describe('spare rounds', () => {
+  const reserve = TEST_RESERVE;
+  /** A reload of `rounds` with `spare` rounds left, a step from its end. */
+  const ending = (rounds: number, spare: number): Magazine => ({
+    rounds,
+    loading: reserve.reload - STEP,
+    spare,
+  });
+
+  it('is full with its whole reserve when none is kept, and has none without one', () => {
+    expect(magazineOf(null, reserve)).toEqual({
+      rounds: reserve.rounds,
+      loading: null,
+      spare: reserve.reserve,
+    });
+    expect(magazineOf(null, tuning)).not.toHaveProperty('spare');
+  });
+
+  it('fills from its spare rounds as the reload ends: as many as it lacks, or as are left', () => {
+    expect(loadMagazine(ending(1, 4), { tuning: reserve, dt: STEP })).toEqual({
+      magazine: { rounds: reserve.rounds, loading: null, spare: 2 },
+      reloaded: true,
+    });
+    expect(loadMagazine(ending(0, 2), { tuning: reserve, dt: STEP })).toEqual({
+      magazine: { rounds: 2, loading: null, spare: 0 },
+      reloaded: true,
+    });
+  });
+
+  it('can be filled with spare rounds left, or with no reserve to run out of', () => {
+    expect(canRefill({ rounds: 0, loading: null, spare: 1 })).toBe(true);
+    expect(canRefill({ rounds: 0, loading: null, spare: 0 })).toBe(false);
+    expect(canRefill({ rounds: 0, loading: null })).toBe(true);
+  });
+
+  it('is not what the editor changes: its settings are the rounds and the reload', () => {
+    expect(magazineSettingsOf(reserve)).toEqual({ rounds: reserve.rounds, reload: reserve.reload });
   });
 });

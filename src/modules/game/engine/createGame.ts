@@ -19,6 +19,7 @@ import {
 } from '@/modules/game/engine/fragments';
 import type { FrameView, GameFrame, MakeOverlay } from '@/modules/game/engine/frame';
 import { createGrenadeView } from '@/modules/game/engine/grenades';
+import { createHeatView } from '@/modules/game/engine/heatView';
 import { createKeyboardInput } from '@/modules/game/engine/input';
 import { beamStyleOf, contactOf, createLaserBeam, CUTTER } from '@/modules/game/engine/laserBeam';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
@@ -78,6 +79,7 @@ import {
   type GamePorts,
   gameSetup,
   type GameState,
+  herHeats,
   herMagazines,
   launcherWait,
   inHand,
@@ -391,6 +393,8 @@ export function createGame(
   const rocketView = createRocketView(scene, { weapons: content.weapons });
   // Grenades, where the physics engine's world has them.
   const grenadeView = createGrenadeView(scene, { weapons: content.weapons });
+  // Her weapon's heat at its muzzle: a glow as it heats, smoke once it overheats.
+  const heatView = createHeatView(scene);
   // The salvo she charges or sends: its circle on the ground, and the arc to it.
   const targetingView = createTargetingView(scene, { weapons: content.weapons, ground: level });
   // The explosions going off, a rocket's or a grenade's, in the colours of its weapon.
@@ -613,6 +617,19 @@ export function createGame(
         laserView.sync(now.beam && { ...now.beam, origin: characterView.muzzle() }, elapsed),
       dispose: () => laserView.dispose(),
     },
+    {
+      // Her weapon's heat, at its muzzle where it is drawn: after her too.
+      sync: ({ state: now, elapsed, camera: eye }) =>
+        heatView.sync({
+          heats: herHeats(setup, now),
+          armed: now.armed,
+          drawn: isAlive(now.vitals),
+          muzzle: characterView.muzzle(),
+          elapsed,
+          camera: eye,
+        }),
+      dispose: () => heatView.dispose(),
+    },
   ];
 
   character.rotation.y = state.player.facing;
@@ -660,6 +677,7 @@ export function createGame(
       reload: launcherWait(setup, state),
       cooldown,
       magazines: herMagazines(setup, state),
+      heats: herHeats(setup, state),
     });
 
     if (!sameWeaponHud(now, weaponShown)) {

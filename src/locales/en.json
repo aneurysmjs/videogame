@@ -73,6 +73,8 @@
   "game.hud.enemies_down": "Enemies down",
   "game.hud.health": "Health",
   "game.hud.health_max": "of {{max}}",
+  "game.hud.heat": "Heat",
+  "game.hud.overheated": "Overheated",
   "game.hud.reload": "Reloading",
   "game.hud.rounds": "Rounds: {{rounds}} of {{of}}",
   "game.hud.weapons": "Weapons",

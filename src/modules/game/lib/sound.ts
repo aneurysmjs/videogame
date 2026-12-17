@@ -21,6 +21,7 @@ export const SOUND_NAMES = [
   'laserOn',
   'laserOff',
   'laserCut',
+  'laserOverheat',
   'rocketLaunch',
   'explosion',
   'clank',

@@ -1,5 +1,6 @@
 import { type Content, weaponOf } from '@/modules/game/lib/content';
-import type { HerMagazines, WeaponKey } from '@/modules/game/lib/game';
+import type { HerHeats, HerMagazines, WeaponKey } from '@/modules/game/lib/game';
+import type { Heat } from '@/modules/game/lib/heat';
 import { type MagazineReport, reloadShare } from '@/modules/game/lib/magazine';
 import { VITALS } from '@/modules/game/lib/vitals';
 
@@ -34,6 +35,17 @@ export interface MagazineHud {
   loading: number | null;
 }
 
+/** What the HUD shows of a weapon's heat. */
+export interface HeatHud {
+  /**
+   * How hot it is, 0 cold to 1 overheated, in steps of `READY_STEPS`: rounded down while it heats
+   * (full only once it has overheated), up while it is overheated (empty only once it is cold).
+   */
+  level: number;
+  /** It overheated, and fires nothing until it is cold. */
+  overheated: boolean;
+}
+
 /** What the HUD shows of her weapons, folded from the game's `onWeapon` reports. */
 export interface WeaponHud {
   /** The key of the weapon in her hand. */
@@ -42,9 +54,11 @@ export interface WeaponHud {
   ready: number;
   /** The magazines of her weapons that have one, by the key each is on. */
   magazines: Partial<Record<WeaponKey, MagazineHud>>;
+  /** The heat of her weapons that have one (her laser), by the key each is on. */
+  heats: Partial<Record<WeaponKey, HeatHud>>;
 }
 
-export const INITIAL_WEAPON_HUD: WeaponHud = { armed: 1, ready: 1, magazines: {} };
+export const INITIAL_WEAPON_HUD: WeaponHud = { armed: 1, ready: 1, magazines: {}, heats: {} };
 
 /** Into how many steps the reload is shown: a report each, not one a frame. */
 export const READY_STEPS = 20;
@@ -57,6 +71,8 @@ export interface WeaponHudParams {
   cooldown: number;
   /** Her magazines, by key (`herMagazines`): none, unless given. */
   magazines?: HerMagazines;
+  /** Her weapons' heat, by key (`herHeats`): none, unless given. */
+  heats?: HerHeats;
 }
 
 /** `share` rounded down to a step of `READY_STEPS`, between 0 and 1. */
@@ -75,17 +91,37 @@ export function magazineHud({ magazine, tuning }: MagazineReport): MagazineHud {
   };
 }
 
+/** What the HUD shows of a weapon's heat now (`null`: cold). */
+export function heatHud(heat: Heat | null): HeatHud {
+  if (heat === null) {
+    return { level: 0, overheated: false };
+  }
+  const level = heat.overheated
+    ? Math.min(1, Math.ceil(heat.level * READY_STEPS) / READY_STEPS)
+    : stepped(heat.level);
+
+  return { level, overheated: heat.overheated };
+}
+
 /**
  * What the HUD shows of her weapons now. The reloads are rounded down to a step, so each reads
- * ready only once it is, and a report is due only when a step is passed or a round spent.
+ * ready only once it is, and a report is due only when a step is passed or a round spent; a heat
+ * is rounded to a step as well (`heatHud`).
  */
-export function weaponHud({ armed, reload, cooldown, magazines = {} }: WeaponHudParams): WeaponHud {
+export function weaponHud({
+  armed,
+  reload,
+  cooldown,
+  magazines = {},
+  heats = {},
+}: WeaponHudParams): WeaponHud {
   return {
     armed,
     ready: stepped(cooldown > 0 ? 1 - reload / cooldown : 1),
     magazines: Object.fromEntries(
       Object.entries(magazines).map(([key, report]) => [key, magazineHud(report)]),
     ),
+    heats: Object.fromEntries(Object.entries(heats).map(([key, heat]) => [key, heatHud(heat)])),
   };
 }
 
@@ -94,19 +130,29 @@ function sameMagazine(a: MagazineHud | undefined, b: MagazineHud | undefined): b
   return a?.rounds === b?.rounds && a?.of === b?.of && a?.loading === b?.loading;
 }
 
+/** Whether two heats show the same. */
+function sameHeat(a: HeatHud | undefined, b: HeatHud | undefined): boolean {
+  return a?.level === b?.level && a?.overheated === b?.overheated;
+}
+
+/** Whether every key of `a` and `b` shows the same, by `same`. */
+function sameByKey<T>(
+  a: Partial<Record<WeaponKey, T>>,
+  b: Partial<Record<WeaponKey, T>>,
+  same: (x: T | undefined, y: T | undefined) => boolean,
+): boolean {
+  const keys = [...Object.keys(a), ...Object.keys(b)].map(Number) as WeaponKey[];
+
+  return keys.every((key) => same(a[key], b[key]));
+}
+
 /** Whether `a` and `b` show the same: when they do, no report is due. */
 export function sameWeaponHud(a: WeaponHud, b: WeaponHud): boolean {
-  const keys = new Set([...Object.keys(a.magazines), ...Object.keys(b.magazines)]);
-
   return (
     a.armed === b.armed &&
     a.ready === b.ready &&
-    [...keys].every((key) =>
-      sameMagazine(
-        a.magazines[key as unknown as WeaponKey],
-        b.magazines[key as unknown as WeaponKey],
-      ),
-    )
+    sameByKey(a.magazines, b.magazines, sameMagazine) &&
+    sameByKey(a.heats, b.heats, sameHeat)
   );
 }
 

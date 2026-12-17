@@ -81,7 +81,7 @@ function shoot(
   { flight, gun }: Shooting,
   { trigger, level, shot = forward, weapon = GUN, targets = [] }: ShootParams,
 ): ShootingStepped {
-  const was = update({ gun }, { magazines: {}, dt: DT }).weapons.gun;
+  const was = update({ gun }, { magazines: {}, heats: {}, beam: null, dt: DT }).weapons.gun;
   const pulled = pullTrigger({ fire: TEST_GUN.fire, trigger, pending: was.pending });
   const kept = ask(was, pulled.pending, IN_HAND);
   const step = stepShooting(flight, {

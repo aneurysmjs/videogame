@@ -23,8 +23,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   of the step is in it; `createGame` holds none.
   - **The game is one plain object** (`GameState`): the player, her heading, vitals and aim,
     which of her weapons is in her hand (`armed`, 1 to 4), her weapons as they are now
-    (`weapons`, a record each by weapon id: its cooldown, the shots asked of it and its
-    magazine, see Weapons), her gun's shots in flight (`shots`), her `salvo` and what is drawn of it
+    (`weapons`, a record each by weapon id: its cooldown, the shots asked of it, its
+    magazine and spare rounds, and its heat, see Weapons), her gun's shots in flight (`shots`), her `salvo` and what is drawn of it
     (`targeting`), what her laser's beam is doing (`laser`) and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
     (`rockets`), the grenades (`grenades`), the explosions going off (`explosions`), the drones
     and their shots, the pieces, the step's `noises`, the score (`enemiesDown`), and `before` (what the step began
@@ -42,7 +42,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **Its order is fixed** (its doc comment lists the eleven parts): controls, the weapon picked
     first, the weapon put away no longer reloading; enemies, hearing the last step's noises;
     the player; her weapon, launcher, grenade launcher or laser, as its lifecycle allows (see Weapons:
-    time passes for every one of hers first, in her hand or not, its reload too; the one in her
+    time passes for every one of hers first, in her hand or not, its reload and its heat too
+    (a laser at full heat overheats there, its beam off that step); the one in her
     hand fires if it may, a round spent, then a reload begins; a launcher with a salvo charges
     and sends it here, a grenade a step at most); the drones; hits; the rockets, then the grenades (the physics engine's
     world, stepped once, there), and every burst an explosion; the pieces; the laser's beam, on while its trigger is held, a cut a step at most;
@@ -97,8 +98,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   `GameEvents` callbacks passed to `createGame` (`onEnemiesDown(total)` feeds the Scoreboard,
   `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`, `onLoading(progress)`
   the LoadingBar, `onPointerLock(locked)` Click to play and the pause on letting go,
-  `onWeapon(weapon)` the WeaponBar: a `WeaponHud`, when the weapon in her hand, the reload or
-  a magazine (rounds, of how many, and its reload, in twentieths) changes, `sameWeaponHud`).
+  `onWeapon(weapon)` the WeaponBar: a `WeaponHud`, when the weapon in her hand, the reload,
+  a magazine (rounds, of how many, and its reload, in twentieths) or a heat (in twentieths,
+  and whether it is overheated) changes, `sameWeaponHud`).
   When the
   HUD needs more
   game state, add a callback there; React never touches three.js objects. The score and health

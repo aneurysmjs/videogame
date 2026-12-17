@@ -8,6 +8,7 @@ import {
   fireSettingsSchema,
   grenadeSettingsSchema,
   groupSchema,
+  heatTuningSchema,
   launcherTuningSchema,
   magazineTuningSchema,
   recoilTuningSchema,
@@ -48,6 +49,8 @@ const FIRES = Object.keys(DEFAULT_TUNING.fires);
 const LAUNCHERS = Object.keys(DEFAULT_TUNING.launchers);
 /** The ids of the weapons with a magazine. */
 const MAGAZINES = Object.keys(DEFAULT_TUNING.magazines);
+/** The ids of the weapons with a heat. */
+const HEATS = Object.keys(DEFAULT_TUNING.heats);
 /** The ids of the weapons with a recoil. */
 const RECOILS = Object.keys(DEFAULT_TUNING.recoils);
 /** The ids of the weapons that fire grenades. */
@@ -69,6 +72,8 @@ export interface TuningIds {
   launchers: readonly string[];
   /** The weapons with a magazine: none, unless given. */
   magazines?: readonly string[];
+  /** The weapons with a heat: none, unless given. */
+  heats?: readonly string[];
   /** The weapons with a recoil: none, unless given. */
   recoils?: readonly string[];
   /** The weapons that fire grenades: none, unless given. */
@@ -92,6 +97,7 @@ export function tuningSchemaFor({
   fires = weapons,
   launchers,
   magazines = [],
+  heats = [],
   recoils = [],
   grenades = [],
   salvos = [],
@@ -109,8 +115,9 @@ export function tuningSchemaFor({
     launchers: z.object(
       Object.fromEntries(launchers.map((launcher) => [launcher, launcherTuningSchema])),
     ),
-    // And the weapons with a magazine, a recoil, grenades, or a salvo.
+    // And the weapons with a magazine, a heat, a recoil, grenades, or a salvo.
     magazines: byId(magazines, magazineTuningSchema),
+    heats: byId(heats, heatTuningSchema),
     recoils: byId(recoils, recoilTuningSchema),
     grenades: byId(grenades, grenadeSettingsSchema),
     salvos: byId(salvos, salvoTuningSchema),
@@ -124,6 +131,7 @@ export const tuningSchema = tuningSchemaFor({
   fires: FIRES,
   launchers: LAUNCHERS,
   magazines: MAGAZINES,
+  heats: HEATS,
   recoils: RECOILS,
   grenades: GRENADES,
   salvos: SALVOS,
@@ -260,6 +268,7 @@ function readFires({ values, launchers, grenades }: ReadFiresParams): FireSettin
 const IDS_OF: Record<Exclude<WeaponGroup, 'weapons' | 'fires'>, readonly string[]> = {
   launchers: LAUNCHERS,
   magazines: MAGAZINES,
+  heats: HEATS,
   recoils: RECOILS,
   grenades: GRENADES,
   salvos: SALVOS,
@@ -367,6 +376,7 @@ export function readSavedTuning(saved: unknown): Tuning {
     }),
     launchers: readByWeapon('launchers', groupOf('launchers')),
     magazines: readByWeapon('magazines', groupOf('magazines')),
+    heats: readByWeapon('heats', groupOf('heats')),
     recoils: readByWeapon('recoils', groupOf('recoils')),
     grenades: readByWeapon('grenades', groupOf('grenades')),
     salvos: readByWeapon('salvos', groupOf('salvos')),

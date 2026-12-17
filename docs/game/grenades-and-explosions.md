@@ -136,7 +136,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     over the floor (0: none). It fires as its magazine allows, and only once the physics engine is
     in: before, nothing fires or charges, and no cooldown nor round is spent.
   - **Its magazine** (its file's `magazine`, `lib/magazine.ts`, its record in
-    `GameState.weapons`; phase 5): 6 rounds, reloaded whole in 2.5 s, with no spare rounds to run out of. A grenade spends
+    `GameState.weapons`; phase 5): 6 rounds, reloaded whole in 2.5 s, with no spare rounds to run out of (its file has no
+    `reserve`: see Weapons). A grenade spends
     a round; the last sets it reloading at once, and so does taking it up empty; R starts a
     reload while it is not full. Nothing fires while it reloads (and the weapon is aimed at
     nothing, so the reload is drawn), and full again it fires, or begins to charge, in that same

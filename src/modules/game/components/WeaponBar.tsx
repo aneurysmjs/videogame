@@ -3,14 +3,14 @@ import { useTranslation } from 'react-i18next';
 import { useLatest } from '@/hooks/useLatest';
 import type { Latest } from '@/lib/createLatest';
 import { cn } from '@/lib/utils';
-import type { MagazineHud, WeaponHud, WeaponSlot } from '@/modules/game/lib/hud';
+import type { HeatHud, MagazineHud, WeaponHud, WeaponSlot } from '@/modules/game/lib/hud';
 
 interface WeaponBarProps {
   /** Her weapons on their keys (`weaponSlots`). */
   slots: readonly WeaponSlot[];
   /**
-   * Which is in her hand, how far her launcher has reloaded, and her magazines, as the game
-   * reports them.
+   * Which is in her hand, how far her launcher has reloaded, her magazines and her laser's heat,
+   * as the game reports them.
    */
   weapon: Latest<WeaponHud>;
   className?: string;
@@ -41,6 +41,30 @@ const ReloadBar: FC<ReloadBarProps> = ({ value }) => {
   );
 };
 
+interface HeatBarProps {
+  heat: HeatHud;
+}
+
+/** How hot a weapon is: a thin bar that fills as it heats, red from overheating until it is cold. */
+const HeatBar: FC<HeatBarProps> = ({ heat: { level, overheated } }) => {
+  const { t } = useTranslation();
+
+  return (
+    <progress
+      aria-label={t('game.hud.heat')}
+      value={level}
+      max={1}
+      className={cn(
+        'h-1 w-full appearance-none overflow-hidden rounded-full bg-muted',
+        '[&::-webkit-progress-bar]:bg-muted',
+        overheated
+          ? '[&::-moz-progress-bar]:bg-destructive [&::-webkit-progress-value]:bg-destructive'
+          : '[&::-moz-progress-bar]:bg-muted-foreground [&::-webkit-progress-value]:bg-muted-foreground',
+      )}
+    />
+  );
+};
+
 interface RoundsProps {
   magazine: MagazineHud;
 }
@@ -64,13 +88,14 @@ const Rounds: FC<RoundsProps> = ({ magazine: { rounds, of, loading } }) =>
   );
 
 /**
- * Her weapons, each on its key, the one in her hand marked, how far a launcher has reloaded, and a
- * magazine's rounds left. It reads the reports itself, so switching, firing or reloading draws
- * this alone. With one weapon there is nothing to switch to, and nothing is shown.
+ * Her weapons, each on its key, the one in her hand marked, how far a launcher has reloaded, a
+ * magazine's rounds left, and how hot her laser is. It reads the reports itself, so switching,
+ * firing, reloading or heating draws this alone. With one weapon there is nothing to switch to,
+ * and nothing is shown.
  */
 export const WeaponBar: FC<WeaponBarProps> = ({ slots, weapon, className }) => {
   const { t } = useTranslation();
-  const { armed, ready, magazines } = useLatest(weapon);
+  const { armed, ready, magazines, heats } = useLatest(weapon);
 
   if (slots.length < 2) {
     return null;
@@ -83,6 +108,7 @@ export const WeaponBar: FC<WeaponBarProps> = ({ slots, weapon, className }) => {
     >
       {slots.map(({ key, label, reloads }) => {
         const magazine = magazines[key];
+        const heat = heats[key];
 
         return (
           <li
@@ -108,9 +134,13 @@ export const WeaponBar: FC<WeaponBarProps> = ({ slots, weapon, className }) => {
                   </span>
                 </span>
               )}
+              {heat?.overheated && (
+                <span className="ml-auto text-xs text-destructive">{t('game.hud.overheated')}</span>
+              )}
             </span>
             {reloads && <ReloadBar value={ready} />}
             {magazine && <Rounds magazine={magazine} />}
+            {heat && <HeatBar heat={heat} />}
           </li>
         );
       })}
