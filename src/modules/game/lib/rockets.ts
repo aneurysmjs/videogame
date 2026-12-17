@@ -1,15 +1,26 @@
 import type { Target } from '@/modules/game/lib/enemies';
-import type { BlastTuning, Burst, Shooter } from '@/modules/game/lib/explosions';
+import type { BlastTuning, Shooter } from '@/modules/game/lib/explosions';
 import type { FragmentSpec } from '@/modules/game/lib/fragments';
+import {
+  type Ended,
+  endFlight,
+  type Fate,
+  type InFlight,
+  launchProjectile,
+  type ProjectileInFlight,
+} from '@/modules/game/lib/inFlight';
 import type { Colliders, Vec3 } from '@/modules/game/lib/level';
 import { type Shot, sweepProjectile } from '@/modules/game/lib/shooting';
 import { add, dot, length, sub, unit } from '@/modules/game/lib/vec3';
 
 /**
- * Rockets, as plain data plus pure functions: a launcher's shots. A rocket flies straight at its
- * weapon's speed and bursts where it hits something (a block, the floor, someone) or at its
- * weapon's range: its blast is the explosions' (`lib/explosions.ts`). The laser cuts a rocket in
- * flight: then nothing bursts.
+ * Rockets, as plain data plus pure functions: a launcher's shots, one of the projectile engine's
+ * two motions (`lib/projectiles.ts`), the straight one. A rocket flies straight at its weapon's
+ * speed, its nose swept against the level and the people as her shots are (`sweepProjectile`), not
+ * moved by the physics engine, and bursts where it hits something (a block, the floor, someone) or
+ * at its weapon's range: its blast is the explosions' (`lib/explosions.ts`). How one is made and
+ * how one ends are the engine's (`lib/inFlight.ts`). The laser cuts a rocket in flight: then
+ * nothing bursts.
  */
 
 /**
@@ -38,62 +49,66 @@ export const ROCKET = {
   thrust: 25,
 } as const;
 
-export interface Rocket {
-  id: number;
-  /** Where its middle is. */
-  position: Vec3;
-  /** Metres a second, nose first; constant. */
-  velocity: Vec3;
+/**
+ * A rocket in flight: what every projectile is (its id, its weapon, who fired it, where it is and
+ * how fast it goes, nose first and constant), and how far it has flown, and how long it is.
+ */
+export interface Rocket extends ProjectileInFlight {
   /** Metres flown so far. */
   flown: number;
-  /** The weapon that fired it: what it does when it bursts. */
-  weapon: string;
-  /** Who fired it: its own rocket never hits them (its blast still can). */
-  by: Shooter;
   /** Half its length: nothing of it is further than this from its middle. */
   reach: number;
 }
 
 /** The rockets in flight, everyone's. */
-export interface Rockets {
-  flying: readonly Rocket[];
-  nextId: number;
-}
+export type Rockets = InFlight<Rocket>;
 
 export const NO_ROCKETS: Rockets = { flying: [], nextId: 1 };
 
+/**
+ * What a launcher fires, as tuned (`rocketDefinition`, `lib/projectiles.ts`): the same for whoever
+ * fires it and however many fly. A rocket is made from it and keeps only what it has been through.
+ */
+export interface RocketDefinition {
+  /** The weapon that fires it. */
+  weapon: string;
+  /** Metres a second it flies at: its weapon's speed. */
+  speed: number;
+  /** Half its length: its weapon's shot's. */
+  reach: number;
+  /** How far it goes, and its blast. */
+  launcher: LauncherTuning;
+}
+
+/** What each launcher fires, by its weapon's id. */
+export type RocketDefinitions = Readonly<Record<string, RocketDefinition>>;
+
 export interface FireRocketParams {
   shot: Shot;
-  /** Its weapon's speed. */
-  speed: number;
-  weapon: string;
+  /** What it is. */
+  rocket: RocketDefinition;
   by: Shooter;
-  /** Half its length. */
-  reach: number;
 }
 
 /** A rocket sent from `shot.origin` toward `shot.target`: none when the two are one point. */
-export function fireRocket(
-  state: Rockets,
-  { shot, speed, weapon, by, reach }: FireRocketParams,
-): Rockets {
-  const direction = unit(sub(shot.target, shot.origin));
+export function fireRocket(state: Rockets, { shot, rocket, by }: FireRocketParams): Rockets {
+  const { weapon, speed, reach } = rocket;
 
-  if (!direction) {
-    return state;
-  }
+  return launchProjectile(state, (id) => {
+    const direction = unit(sub(shot.target, shot.origin));
 
-  const rocket: Rocket = {
-    id: state.nextId,
-    position: shot.origin,
-    velocity: { x: direction.x * speed, y: direction.y * speed, z: direction.z * speed },
-    flown: 0,
-    weapon,
-    by,
-    reach,
-  };
-
-  return { ...state, flying: [...state.flying, rocket], nextId: state.nextId + 1 };
+    return direction
+      ? {
+          id,
+          position: shot.origin,
+          velocity: { x: direction.x * speed, y: direction.y * speed, z: direction.z * speed },
+          flown: 0,
+          weapon,
+          by,
+          reach,
+        }
+      : null;
+  });
 }
 
 export interface StepRocketsParams {
@@ -101,59 +116,68 @@ export interface StepRocketsParams {
   dt: number;
   /** Who can be hit: the player as `ROCKET.player`, the enemies by id. */
   targets: readonly Target[];
-  /** Every launcher's settings, by its weapon's id: how far its rockets go. */
-  launchers: Readonly<LauncherTunings>;
+  /** What each launcher fires, by its weapon's id: how far its rockets go. */
+  definitions: RocketDefinitions;
 }
 
-/** The rockets after a step, and those that burst in it. */
-export interface RocketsStep {
-  state: Rockets;
-  bursts: Burst[];
+/** The rockets after a step, those that burst in it, and the ids of every one that ended. */
+export type RocketsStep = Ended<Rocket>;
+
+/** Where `rocket` is after a step of flight, or where it bursts: its fate (`lib/inFlight.ts`). */
+function flyStraight(
+  rocket: Rocket,
+  { level, dt, targets, definitions }: StepRocketsParams,
+): Fate<Rocket> {
+  const definition = definitions[rocket.weapon];
+  if (!definition) {
+    return { kind: 'gone', id: rocket.id };
+  }
+
+  const speed = length(rocket.velocity);
+  const left = Math.max(0, definition.launcher.range - rocket.flown);
+  // It goes no further than its range this step.
+  const time = speed > 0 ? Math.min(dt, left / speed) : 0;
+  const direction = unit(rocket.velocity);
+  // Its nose meets things first: swept from there, it never goes half its length into a wall.
+  const nose = add(rocket.position, direction ?? { x: 0, y: 0, z: 0 }, rocket.reach);
+  const hit = sweepProjectile(
+    { position: nose, velocity: rocket.velocity },
+    { level, targets: targets.filter(({ id }) => id !== rocket.by), dt: time },
+  );
+
+  if (hit || time < dt || !direction) {
+    const at = hit
+      ? add(hit.position, direction ?? { x: 0, y: 0, z: 0 }, -ROCKET.standOff)
+      : add(rocket.position, rocket.velocity, time);
+
+    return {
+      kind: 'bursts',
+      id: rocket.id,
+      burst: { at, weapon: rocket.weapon, by: rocket.by, struck: hit?.target ?? null },
+    };
+  }
+
+  return {
+    kind: 'flies',
+    projectile: {
+      ...rocket,
+      position: add(rocket.position, rocket.velocity, dt),
+      flown: rocket.flown + speed * dt,
+    },
+  };
 }
 
 /**
  * One fixed step of flight: each rocket flies on, its nose swept against the blocks, the floor
  * and the targets (never the one who fired it), and bursts at the first it meets, or where its
- * range runs out. A burst against something is put back off it (`ROCKET.standOff`).
+ * range runs out. A burst against something is put back off it (`ROCKET.standOff`). One whose
+ * weapon fires no rockets is gone, and nothing bursts.
  */
-export function stepRockets(
-  state: Rockets,
-  { level, dt, targets, launchers }: StepRocketsParams,
-): RocketsStep {
-  const flying: Rocket[] = [];
-  const bursts: Burst[] = [];
-
-  for (const rocket of state.flying) {
-    const speed = length(rocket.velocity);
-    const launcher = launchers[rocket.weapon];
-    const range = launcher?.range ?? 0;
-    const left = Math.max(0, range - rocket.flown);
-    // It goes no further than its range this step.
-    const time = speed > 0 ? Math.min(dt, left / speed) : 0;
-    const direction = unit(rocket.velocity);
-    // Its nose meets things first: swept from there, it never goes half its length into a wall.
-    const nose = add(rocket.position, direction ?? { x: 0, y: 0, z: 0 }, rocket.reach);
-    const hit = sweepProjectile(
-      { position: nose, velocity: rocket.velocity },
-      { level, targets: targets.filter(({ id }) => id !== rocket.by), dt: time },
-    );
-
-    if (hit || time < dt || !direction) {
-      const at = hit
-        ? add(hit.position, direction ?? { x: 0, y: 0, z: 0 }, -ROCKET.standOff)
-        : add(rocket.position, rocket.velocity, time);
-      bursts.push({ at, weapon: rocket.weapon, by: rocket.by, struck: hit?.target ?? null });
-      continue;
-    }
-
-    flying.push({
-      ...rocket,
-      position: add(rocket.position, rocket.velocity, dt),
-      flown: rocket.flown + speed * dt,
-    });
-  }
-
-  return { state: { ...state, flying }, bursts };
+export function stepRockets(state: Rockets, params: StepRocketsParams): RocketsStep {
+  return endFlight(
+    state,
+    state.flying.map((rocket) => flyStraight(rocket, params)),
+  );
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   motorBurns,
   NO_ROCKETS,
   ROCKET,
+  type RocketDefinition,
   type Rockets,
   stepRockets,
 } from '@/modules/game/lib/rockets';
@@ -16,7 +17,14 @@ import { UNTURNED, ZERO } from '@/modules/game/lib/vec3';
 const DT = 1 / 60;
 const SPEED = 18;
 const OPEN: Colliders = { halfExtent: 60, blocks: [] };
-const LAUNCHERS = { launcher: TEST_ROCKETS };
+/** The test launcher's rocket: 18 m/s, 0.8 m long. */
+const ROCKET_OF: RocketDefinition = {
+  weapon: 'launcher',
+  speed: SPEED,
+  reach: 0.4,
+  launcher: TEST_ROCKETS,
+};
+const DEFINITIONS = { launcher: ROCKET_OF };
 
 const vec = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 
@@ -39,10 +47,8 @@ function targetAt(id: number, middle: Vec3): Target {
 function fired(): Rockets {
   return fireRocket(NO_ROCKETS, {
     shot: { origin: vec(0, 1, 0), target: vec(10, 1, 0) },
-    speed: SPEED,
-    weapon: 'launcher',
+    rocket: ROCKET_OF,
     by: 7,
-    reach: 0.4,
   });
 }
 
@@ -58,7 +64,7 @@ function fly(state: Rockets, { level = OPEN, targets = [], steps }: FlyParams) {
   const bursts = [];
 
   for (let step = 0; step < steps; step++) {
-    const flown = stepRockets(rockets, { level, dt: DT, targets, launchers: LAUNCHERS });
+    const flown = stepRockets(rockets, { level, dt: DT, targets, definitions: DEFINITIONS });
     rockets = flown.state;
     bursts.push(...flown.bursts);
   }
@@ -67,20 +73,32 @@ function fly(state: Rockets, { level = OPEN, targets = [], steps }: FlyParams) {
 }
 
 describe('fireRocket', () => {
-  it('sends a rocket from the muzzle toward the target, at its weapon’s speed', () => {
+  it('sends a rocket from the muzzle toward the target, as its definition says', () => {
     const [rocket] = fired().flying;
 
     expect(rocket.position).toEqual(vec(0, 1, 0));
     expect(rocket.velocity).toEqual(vec(SPEED, 0, 0));
-    expect(rocket).toMatchObject({ flown: 0, weapon: 'launcher', by: 7, reach: 0.4 });
+    expect(rocket).toMatchObject({ id: 1, flown: 0, weapon: 'launcher', by: 7, reach: 0.4 });
+  });
+
+  it('gives the next one the next id', () => {
+    const twice = fireRocket(fired(), {
+      shot: { origin: vec(0, 1, 0), target: vec(0, 1, 10) },
+      rocket: ROCKET_OF,
+      by: 3,
+    });
+
+    expect(twice.flying.map(({ id, by }) => [id, by])).toEqual([
+      [1, 7],
+      [2, 3],
+    ]);
+    expect(twice.nextId).toBe(3);
   });
 
   it('sends none at the point it leaves from', () => {
     const shot = { origin: vec(1, 1, 1), target: vec(1, 1, 1) };
 
-    expect(
-      fireRocket(NO_ROCKETS, { shot, speed: SPEED, weapon: 'launcher', by: 7, reach: 0.4 }),
-    ).toBe(NO_ROCKETS);
+    expect(fireRocket(NO_ROCKETS, { shot, rocket: ROCKET_OF, by: 7 })).toBe(NO_ROCKETS);
   });
 });
 
@@ -117,7 +135,7 @@ describe('stepRockets', () => {
         level: { ...OPEN, blocks: [wall] },
         dt: DT,
         targets: [],
-        launchers: LAUNCHERS,
+        definitions: DEFINITIONS,
       }).state;
     }
 
@@ -129,10 +147,8 @@ describe('stepRockets', () => {
   it('bursts on the floor', () => {
     const down = fireRocket(NO_ROCKETS, {
       shot: { origin: vec(0, 1, 0), target: vec(2, 0, 0) },
-      speed: SPEED,
-      weapon: 'launcher',
+      rocket: ROCKET_OF,
       by: 7,
-      reach: 0.4,
     });
     const { bursts } = fly(down, { steps: 20 });
 
@@ -157,6 +173,31 @@ describe('stepRockets', () => {
     expect(bursts).toHaveLength(1);
     expect(bursts[0].struck).toBe(3);
     expect(bursts[0].at.x).toBeCloseTo(5.5 - ROCKET.standOff, 9);
+  });
+
+  it('says which ended, and none bursts twice', () => {
+    const wall = { min: vec(5, 0, -2), max: vec(5.5, 3, 2) };
+    const level = { ...OPEN, blocks: [wall] };
+    let rockets = fired();
+    const ended: number[] = [];
+    const bursts = [];
+    for (let step = 0; step < 60; step++) {
+      const flown = stepRockets(rockets, { level, dt: DT, targets: [], definitions: DEFINITIONS });
+      rockets = flown.state;
+      ended.push(...flown.ended);
+      bursts.push(...flown.bursts);
+    }
+
+    expect(ended).toEqual([1]);
+    expect(bursts).toHaveLength(1);
+  });
+
+  it('loses one whose weapon fires no rockets, and nothing bursts', () => {
+    const flown = stepRockets(fired(), { level: OPEN, dt: DT, targets: [], definitions: {} });
+
+    expect(flown.state.flying).toEqual([]);
+    expect(flown.bursts).toEqual([]);
+    expect(flown.ended).toEqual([1]);
   });
 });
 

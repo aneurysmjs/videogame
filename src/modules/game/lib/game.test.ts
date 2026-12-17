@@ -60,6 +60,7 @@ import {
   type GameStep,
   herHeats,
   herMagazines,
+  projectilesOf,
   reloadingInHand,
   stepGame,
 } from '@/modules/game/lib/game';
@@ -1007,10 +1008,8 @@ describe('her launcher, and its rockets', () => {
           origin: { ...crossing!, z: crossing!.z - 6 },
           target: { ...crossing!, z: crossing!.z + 6 },
         },
-        speed: TEST_LAUNCHER.tuning.speed,
-        weapon: TEST_LAUNCHER.id,
+        rocket: projectilesOf(setup).rockets[TEST_LAUNCHER.id],
         by: 0,
-        reach: TEST_LAUNCHER.shot.length / 2,
       }),
     };
     const rocketBox = {
@@ -1297,9 +1296,8 @@ describe('her grenade launcher, and its grenades', () => {
       grenades: launchGrenade(NO_GRENADES, {
         from: { x: -4, y: TEST_GRENADES.radius, z: -4 },
         velocity: ZERO,
-        weapon: mine.id,
+        grenade: projectilesOf(setup).grenades[mine.id],
         by: ROCKET.player,
-        fuse: 10,
       }),
     };
     // It settles first; then she lobs one onto the floor.

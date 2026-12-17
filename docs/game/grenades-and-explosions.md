@@ -151,7 +151,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     up 1.5° (on real time, see Camera), all back in 0.25 s; her aim, and so where the next
     grenade lands, never moves, and neither does she.
   - **A grenade's life** (`Grenade.phase`): made by the shot (`created`), put into the world as
-    the same step's grenades fly (`flyGrenades`: a ball, `ballOf`, with continuous collision),
+    the same step's grenades fly (`flyGrenades`, the projectile engine's body motion, see
+    Weapons: a ball, `ballOf`, with continuous collision),
     moved by it (`active`: the state keeps a plain copy of where the world left it), then burst
     or lost, taken out of the world and the state in that one step, so nothing bursts twice. It
     meets the level and the enemies, never her nor another grenade (`grenadeMembership`).

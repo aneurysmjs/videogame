@@ -7,7 +7,15 @@ import type {
   Touch,
   Touched,
 } from '@/modules/game/lib/bodies';
-import type { BlastTuning, Burst, Shooter } from '@/modules/game/lib/explosions';
+import type { BlastTuning, Shooter } from '@/modules/game/lib/explosions';
+import {
+  type Ended,
+  endFlight,
+  type Fate,
+  type InFlight,
+  launchProjectile,
+  type ProjectileInFlight,
+} from '@/modules/game/lib/inFlight';
 import type { Box, Vec3 } from '@/modules/game/lib/level';
 import { rayEntersBox } from '@/modules/game/lib/ray';
 import { ROCKET } from '@/modules/game/lib/rockets';
@@ -28,9 +36,10 @@ import type { Hold } from '@/modules/game/lib/weapon';
 /**
  * Grenades, a grenade launcher's shells: thrown in an arc that lands where the crosshair is, then
  * moved by the physics engine (Rapier, through `BodiesPort`), so they fall, bounce, roll and come
- * to rest as bodies do. The rules keep a plain copy of each, as the world left it, count its fuse
- * down and decide when it bursts. Its blast is the explosions' (`lib/explosions.ts`), as a
- * rocket's is.
+ * to rest as bodies do: the projectile engine's other motion (`lib/projectiles.ts`), the body. The
+ * rules keep a plain copy of each, as the world left it, count its fuse down and decide when it
+ * bursts. Its blast is the explosions' (`lib/explosions.ts`), as a rocket's is; how one is made and
+ * how one ends are the engine's (`lib/inFlight.ts`), as a rocket's are.
  *
  * A grenade's life: made by a shot (`created`: not in the world yet), put into the world as the
  * step's grenades fly (`active`), then burst, or lost, exactly once: taken out of the world and
@@ -77,9 +86,6 @@ export interface GrenadeTuning extends BlastTuning {
    */
   inherit: number;
 }
-
-/** Every grenade launcher's grenades, by its weapon's id. */
-export type GrenadeTunings = Record<string, GrenadeTuning>;
 
 /**
  * What of a grenade launcher's grenades the editor changes (`Tuning.grenades`, its rows
@@ -129,17 +135,13 @@ export const GRENADE = {
 /** `created`: made by a shot, not yet in the world. `active`: in the world, moved by it. */
 export type GrenadePhase = 'created' | 'active';
 
-/** A grenade, as the world left it at the end of the last step. */
-export interface Grenade {
-  id: number;
-  /** The weapon that fired it: what it does (`GrenadeTuning`) and how it looks. */
-  weapon: string;
-  /** Who fired it: it never meets them, or anyone on their side (`grenadeMembership`). */
-  by: Shooter;
+/**
+ * A grenade, as the world left it at the end of the last step: what every projectile is (its
+ * weapon says what it does, `GrenadeTuning`, and how it looks; who fired it is never met, nor
+ * anyone on their side, `grenadeMembership`), and what a body in the world is besides.
+ */
+export interface Grenade extends ProjectileInFlight {
   phase: GrenadePhase;
-  /** Where its middle is. */
-  position: Vec3;
-  velocity: Vec3;
   orientation: Quat;
   /** Radians a second about each axis. */
   spin: Vec3;
@@ -155,12 +157,26 @@ export interface Grenade {
 }
 
 /** The grenades in flight (or rolling, or at rest), everyone's. */
-export interface Grenades {
-  flying: readonly Grenade[];
-  nextId: number;
-}
+export type Grenades = InFlight<Grenade>;
 
 export const NO_GRENADES: Grenades = { flying: [], nextId: 1 };
+
+/**
+ * What a grenade launcher fires, as tuned (`grenadeDefinition`, `lib/projectiles.ts`): the same for
+ * whoever fires it and however many fly. A grenade is made from it and keeps only what it has been
+ * through.
+ */
+export interface GrenadeDefinition {
+  /** The weapon that fires it. */
+  weapon: string;
+  /** Metres a second it leaves at: its weapon's speed. */
+  speed: number;
+  /** The ball it is, when it goes off, and its blast. */
+  grenade: GrenadeTuning;
+}
+
+/** What each grenade launcher fires, by its weapon's id. */
+export type GrenadeDefinitions = Readonly<Record<string, GrenadeDefinition>>;
 
 export interface LobParams {
   from: Vec3;
@@ -284,10 +300,9 @@ export interface LaunchGrenadeParams {
   /** The muzzle it leaves from. */
   from: Vec3;
   velocity: Vec3;
-  weapon: string;
+  /** What it is: its weapon, and its fuse as it leaves. */
+  grenade: GrenadeDefinition;
   by: Shooter;
-  /** Seconds on its fuse. */
-  fuse: number;
   /** It is one of a salvo's (`Grenade.steady`): not, unless given. */
   steady?: boolean;
 }
@@ -295,23 +310,21 @@ export interface LaunchGrenadeParams {
 /** A grenade made by a shot: it goes into the world as the step's grenades fly. */
 export function launchGrenade(
   state: Grenades,
-  { from, velocity, weapon, by, fuse, steady = false }: LaunchGrenadeParams,
+  { from, velocity, grenade, by, steady = false }: LaunchGrenadeParams,
 ): Grenades {
-  const grenade: Grenade = {
-    id: state.nextId,
-    weapon,
+  return launchProjectile(state, (id) => ({
+    id,
+    weapon: grenade.weapon,
     by,
     phase: 'created',
     position: from,
     velocity,
     orientation: facingAlong(unit(velocity) ?? { x: 0, y: 0, z: 1 }),
     spin: ZERO,
-    fuse,
+    fuse: grenade.grenade.fuse,
     asleep: false,
     steady,
-  };
-
-  return { flying: [...state.flying, grenade], nextId: state.nextId + 1 };
+  }));
 }
 
 /**
@@ -369,16 +382,17 @@ export interface FlyGrenadesParams {
   /** The physics engine's world. */
   port: BodiesPort;
   dt: number;
-  /** Every grenade launcher's grenades, by its weapon's id. */
-  tunings: Readonly<GrenadeTunings>;
+  /** What each grenade launcher fires, by its weapon's id. */
+  definitions: GrenadeDefinitions;
   /** The player and the enemies up, where the step has them now: what a grenade can hit. */
   movers: readonly Mover[];
 }
 
-/** The grenades after a step, those that burst in it, and the knocks of those that did not. */
-export interface GrenadesStep {
-  state: Grenades;
-  bursts: Burst[];
+/**
+ * The grenades after a step, those that burst in it, the ids of every one that ended (each taken
+ * out of the world), and the knocks of those that did not.
+ */
+export interface GrenadesStep extends Ended<Grenade> {
   knocks: GrenadeKnock[];
 }
 
@@ -392,20 +406,73 @@ function touchesById(touches: readonly Touch[]): Map<number, Touch[]> {
   return byId;
 }
 
+/** What the world did to one grenade in its step: where it left it, and what it touched. */
+interface WorldStep {
+  /** Its body as the world left it, or `undefined`: the world no longer has it. */
+  body: BodyState | undefined;
+  touches: readonly Touch[];
+  dt: number;
+}
+
+/** What became of `grenade` in the world's step (its fate, `lib/inFlight.ts`). */
+function flyBody(
+  grenade: Grenade,
+  tuning: GrenadeTuning | undefined,
+  { body, touches, dt }: WorldStep,
+): Fate<Grenade> {
+  if (!tuning || !body || body.position.y < GRENADE.lost) {
+    return { kind: 'gone', id: grenade.id };
+  }
+
+  // Counted down a step at a time, it would stop a hair over 0.
+  const fuse = grenade.fuse - dt < 1e-6 ? 0 : grenade.fuse - dt;
+  const hit = touches.find(({ touched }) => burstsOn(tuning.detonation, touched));
+
+  if (hit || fuse === 0) {
+    return {
+      kind: 'bursts',
+      id: grenade.id,
+      burst: {
+        // Where the world left it: on this side of what it hit, never in it.
+        at: body.position,
+        weapon: grenade.weapon,
+        by: grenade.by,
+        struck: hit?.touched.kind === 'mover' ? hit.touched.id : null,
+      },
+    };
+  }
+
+  return {
+    kind: 'flies',
+    projectile: {
+      ...grenade,
+      phase: 'active',
+      position: body.position,
+      velocity: body.velocity,
+      orientation: body.orientation,
+      spin: body.spin,
+      fuse,
+      asleep: body.asleep,
+      steady: grenade.steady && touches.length === 0,
+    },
+  };
+}
+
 /**
  * One fixed step of the grenades: those made since the last go into the world, the movers are
  * put where the step has them, and the world is stepped (once, here, for the whole game). Then
  * each grenade, as the world left it, has its fuse counted down, and bursts where it is when its
  * fuse runs out or it touched what it bursts on (`burstsOn`), the one it touched if a mover
- * (`Burst.struck`). One that bursts, is lost under the floor, or whose weapon is gone is taken
- * out of the world at once: it bursts once at most.
+ * (`Burst.struck`). One that bursts, is lost under the floor, or whose weapon fires no grenades
+ * ends (`endFlight`) and is taken out of the world at once: it bursts once at most.
  */
 export function flyGrenades(
   state: Grenades,
-  { port, dt, tunings, movers }: FlyGrenadesParams,
+  { port, dt, definitions, movers }: FlyGrenadesParams,
 ): GrenadesStep {
+  const tuningOf = (grenade: Grenade) => definitions[grenade.weapon]?.grenade;
   for (const grenade of state.flying) {
-    const tuning = tunings[grenade.weapon];
+    const tuning = tuningOf(grenade);
     if (grenade.phase === 'created' && tuning) {
       port.add(ballOf(grenade, tuning));
     }
@@ -415,52 +482,26 @@ export function flyGrenades(
   const bodies = new Map<number, BodyState>(stepped.bodies.map((body) => [body.id, body]));
   const touches = touchesById(stepped.touches);
 
-  const flying: Grenade[] = [];
-  const bursts: Burst[] = [];
   const knocks: GrenadeKnock[] = [];
-  for (const grenade of state.flying) {
-    const tuning = tunings[grenade.weapon];
-    const body = bodies.get(grenade.id);
-
-    if (!tuning || !body || body.position.y < GRENADE.lost) {
-      port.remove(grenade.id);
-      continue;
-    }
-
-    // Counted down a step at a time, it would stop a hair over 0.
-    const fuse = grenade.fuse - dt < 1e-6 ? 0 : grenade.fuse - dt;
+  const fates = state.flying.map((grenade) => {
+    const tuning = tuningOf(grenade);
     const its = touches.get(grenade.id) ?? [];
-    const hit = its.find(({ touched }) => burstsOn(tuning.detonation, touched));
-
-    if (hit || fuse === 0) {
-      port.remove(grenade.id);
-      bursts.push({
-        // Where the world left it: on this side of what it hit, never in it.
-        at: body.position,
-        weapon: grenade.weapon,
-        by: grenade.by,
-        struck: hit?.touched.kind === 'mover' ? hit.touched.id : null,
-      });
-      continue;
-    }
-
-    for (const { at, speed } of its) {
-      if (speed >= GRENADE.knockSpeed) {
-        knocks.push({ at, speed, mass: tuning.mass });
+    const fate = flyBody(grenade, tuning, { body: bodies.get(grenade.id), touches: its, dt });
+    // A knock it does not burst on is heard.
+    if (fate.kind === 'flies') {
+      for (const { at, speed } of its) {
+        if (speed >= GRENADE.knockSpeed) {
+          knocks.push({ at, speed, mass: tuning.mass });
+        }
       }
     }
-    flying.push({
-      ...grenade,
-      phase: 'active',
-      position: body.position,
-      velocity: body.velocity,
-      orientation: body.orientation,
-      spin: body.spin,
-      fuse,
-      asleep: body.asleep,
-      steady: grenade.steady && its.length === 0,
-    });
+
+    return fate;
+  });
+  const ended = endFlight(state, fates);
+  for (const id of ended.ended) {
+    port.remove(id);
   }
 
-  return { state: { ...state, flying }, bursts, knocks };
+  return { ...ended, knocks };
 }

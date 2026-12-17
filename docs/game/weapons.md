@@ -304,6 +304,53 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   view 0.3°, settled in 0.1 s, before the next shot). Its shots are still swept tracers, one hit
   each on an enemy: hitscan and spread are later phases of the spec, and it keeps no spare
   rounds (a `reserve` would give it some, phase 5).
+- **What the launchers fire: one projectile engine** (`lib/projectiles.ts`, `lib/inFlight.ts`;
+  phase 6 of the owner's weapon spec): rockets and grenades, from the shot to the burst,
+  whoever fires them.
+  - **What one is, and what one has been through, stay apart**, as for the weapons. What it is
+    is its weapon's, as tuned, read once a step and the same for her and the rocketeers
+    (`projectilesOf` → `ProjectileDefinitions`): each launcher's `RocketDefinition` (its speed,
+    half its length, its `launcher`) and each grenade launcher's `GrenadeDefinition` (its speed,
+    its `grenade`). What one has been through is the state's, a `ProjectileInFlight` each (its
+    id, its weapon, who fired it, where it is, how fast it goes; a rocket's metres flown, a
+    grenade's fuse and body), in a list of its kind's (`GameState.rockets`, `grenades`). The
+    tables the step had built twice over (`launchersOf`, `grenadeTuningsOf`) and the two places
+    a rocket's length was halved went into it.
+  - **Two motions, each its kind's**: a rocket flies straight, its nose swept against the level
+    and the people (`stepRockets`, exact on boxes, as her shots are); a grenade is a body in the
+    physics engine's world (`flyGrenades`). Rockets stay out of Rapier (the owner's call): a
+    straight shot with no gravity and no bounce gains nothing from it, and in it their paths
+    would drift (Rapier works in 32-bit floats), "never its shooter" would need a contact hook
+    (its layers go by side), none would fly before Rapier has loaded, and the laser's cut would
+    have to reach into the world.
+  - **Made and ended alike** (`lib/inFlight.ts`): each is made with its kind's next id
+    (`launchProjectile`), from its definition (`fireRocket`, `launchGrenade`). Each step its
+    motion gives each a fate (it flies on, it bursts, or it is gone) and `endFlight` keeps
+    those flying and ends the rest, once: what ended is in flight no more, so nothing bursts
+    twice, and the world takes out each grenade that ended. One whose weapon fires no projectile
+    is gone, nothing bursting: a rocket burst on the spot before (it cannot happen in a game).
+  - **One call in the step** (part 7, `stepProjectiles`): the rockets, then the grenades (the
+    world stepped there, with or without any; without a world they wait and the rockets fly
+    on), every burst of the step returned, the rockets' first. The step makes each an explosion,
+    as before (`blastIn`).
+  - **What ends one**: a rocket at the first thing it meets (the nearest, in a step) or at its
+    `range` (100 m at most in the editor); a grenade as its `detonation` and its fuse say, or
+    lost under `GRENADE.lost`. The map's edge holds the grenades (the world's walls, unseen); a
+    rocket that misses over it bursts at its range, out past the floor. A grenade set to
+    `impact` that touches the floor and someone in one step takes whichever touch the world
+    lists first, so a square hit can be missed (left to phase 8, the damage). Projectiles never
+    meet one another.
+  - **Not this engine's**: her gun's shots, the enemies' bolts and the drones' shots, `Flight`s
+    of tracers (`lib/shooting.ts`) that hit and are gone; phase 7 makes her shots hitscan.
+  - **Played the same**: no content file, tuning or part of the state changed shape. A scripted
+    fight with every weapon (the fixtures, a salvo launcher, grenades set to `timed`, a hot
+    laser, and the yard and the arena as shipped, rocketeers included), replayed 2,500 steps
+    each, gave the same state, events, physics world and laser calls at every step before and
+    after. Every level's content version, the content hash, the rules hash and the game
+    server's bundle stayed as they were. Tested in `inFlight.test.ts`, `projectiles.test.ts`
+    (the definitions from the fixtures, rockets flying with no world, the world stepped once a
+    step, a rocket and a grenade bursting in one step on a real Rapier world, each once, and
+    the world empty after) and the motions' own tests.
 - **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
   `content/weapons/rocket-launcher.json`): a weapon with a `launcher` (a `LauncherTuning`) fires
   rockets, not shots.
@@ -320,8 +367,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     grip, 0.3 m along, is what her right hand reaches from there, so the tube is drawn where
     the rules have it (measured in a browser: its held end within a millimetre of the hold,
     lowered and aimed). `contentProblems` holds it over a barricade, as her gun's.
-  - **A rocket** flies straight at its weapon's `speed`, its nose swept (`stepRockets`: it
-    never goes half its length into a wall), never hitting who fired it, and bursts at the first
+  - **A rocket** flies straight at its weapon's `speed`, its nose swept (`stepRockets`, the
+    projectile engine's straight motion: it never goes half its length into a wall), never hitting who fired it, and bursts at the first
     block, floor or body it meets (put back `ROCKET.standOff`), or at its `range`. The weapon's
     `shot` is its look: `width` and `length` its size, `color` its flame, `impactColor` its
     blast. It is 20 cm by 1 m so that a cut anywhere along its body leaves two pieces over

@@ -49,7 +49,8 @@ src/modules/game/
                 #   { state, events, cameraYaw }; GameState (the whole game as plain data),
                 #   GameSetup (what it is played on), GameInput, GameEvent; ENEMY_CUTTABLE,
                 #   ROCKET_CUTTABLE; inHand (the weapon on the key she picked, 1 to 4), equip
-                #   (taking up the weapon on a key: Arms, her weapon put away)
+                #   (taking up the weapon on a key: Arms, her weapon put away); projectilesOf
+                #   (what each launcher fires, as tuned now), blastOf
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state; a jump, and one more in
                 #   the air (risingOnAirJump); knock (a blast throws her)
     controls.ts # intent + camera + pointer → camera yaw, heading (to the pointer) and MoveInput
@@ -92,9 +93,19 @@ src/modules/game/
                 #   the beam on through the last step), loaded, outOfRounds, canFire / fire, ask,
                 #   canReload / reload, unequip, unequipAll (she went down), refill (she came
                 #   back: full and cold); equip is game.ts's
-    rockets.ts  # a launcher's rockets (LauncherTuning): fireRocket, stepRockets (nose first,
-                #   bursting where they hit or at their range), motorBurns (a cut rocket's
-                #   halves: duds, the motor's burning on a moment)
+    inFlight.ts # what a launcher fires, in flight, whatever moves it (the projectile engine's
+                #   core): ProjectileInFlight (id, weapon, by, position, velocity: Rocket and
+                #   Grenade extend it), InFlight (a kind's list and its next id), launchProjectile
+                #   (made with an id), withoutProjectile (cut), Fate (flies on, bursts, gone) and
+                #   endFlight (each ends once: its bursts, and the ids that ended)
+    projectiles.ts # the projectile engine: what each launcher fires, as tuned
+                #   (rocketDefinition, grenadeDefinition, projectileDefinitions →
+                #   ProjectileDefinitions; blastIn), and stepProjectiles (the rockets straight,
+                #   then the grenades in the physics engine's world, every burst for the step)
+    rockets.ts  # a launcher's rockets (LauncherTuning; RocketDefinition, made from it as tuned):
+                #   fireRocket, stepRockets (the straight motion: nose first, bursting where
+                #   they hit or at their range), motorBurns (a cut rocket's halves: duds, the
+                #   motor's burning on a moment)
     explosions.ts # what a blast does, whatever burst (see Explosions): BlastTuning, Burst,
                 #   blastShare (linear falloff), exposureOf (how much of someone it sees),
                 #   blastWounds (hurt and thrown), blastShoves (an impulse over each thing's
@@ -102,12 +113,12 @@ src/modules/game/
     salvo.ts    # a grenade launcher's salvo (SalvoTuning): stepSalvo (idle, charging, firing),
                 #   rangeAt (how far it has charged), targetAhead (the circle's middle),
                 #   impactPoints (a point in it for each grenade); Targeting, what is drawn of it
-    grenades.ts # a grenade launcher's grenades (GrenadeTuning): lobVelocity and lobShot (the
-                #   arc that lands one on a point), arcAhead (that arc, to draw), launchGrenade,
-                #   flyGrenades (into the
-                #   physics engine's world, stepped there, burst as their detonation says,
-                #   taken out once), burstsOn, grenadeMembership; GRENADE_SETTINGS (what of
-                #   them the editor tunes: grenadeSettingsOf)
+    grenades.ts # a grenade launcher's grenades (GrenadeTuning; GrenadeDefinition, made from
+                #   it as tuned): lobVelocity and lobShot (the arc that lands one on a point),
+                #   arcAhead (that arc, to draw), launchGrenade, flyGrenades (the body motion:
+                #   into the physics engine's world, stepped there, burst as their detonation
+                #   says, taken out once), burstsOn, grenadeMembership; GRENADE_SETTINGS (what
+                #   of them the editor tunes: grenadeSettingsOf)
     explosionLook.ts # how a grenade's blast looks, from its id and age (blastLook: flash,
                 #   flames, sparks, smoke, shockwave, light; BLAST_LOOK), groundBelow
     trail.ts    # a grenade's smoke trail: dropsAlong (a puff every so far), trails (only
