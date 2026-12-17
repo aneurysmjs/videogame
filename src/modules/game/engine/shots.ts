@@ -11,7 +11,9 @@ export interface ShotView {
 }
 
 /**
- * Draws projectiles as bright bars along their flight and impacts as a quick expanding flash.
+ * Draws projectiles as bright bars along their flight and impacts as a quick expanding flash: the
+ * enemies' bolts, the drones' shots, and her gun's (a hitscan gun's impacts too; its tracers are
+ * `engine/tracers.ts`'s).
  * Holds one mesh per live projectile or impact, keyed by id, adding and removing meshes as the
  * state changes; the state itself (`lib/shooting.ts`) is the only truth.
  */

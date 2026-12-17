@@ -13,6 +13,7 @@ import type { AnimationSound, EnemyTypeSounds } from '@/modules/game/lib/enemySo
 import { type FireTuning, fireSettingsOf } from '@/modules/game/lib/fire';
 import { type GrenadeTuning, grenadeSettingsOf } from '@/modules/game/lib/grenades';
 import type { HeatTuning } from '@/modules/game/lib/heat';
+import type { HitscanTuning } from '@/modules/game/lib/hitscan';
 import { at, block, cover, type Level, pillar } from '@/modules/game/lib/level';
 import type { MagazineTuning } from '@/modules/game/lib/magazine';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
@@ -134,6 +135,12 @@ export const TEST_LASER_FIRE: FireTuning = Object.freeze({ mode: 'continuous', r
 export const TEST_BURST_FIRE: FireTuning = Object.freeze({ mode: 'burst', rate: 600, burst: 3 });
 
 /**
+ * A shot that hits at once, 30 m at most: what makes `TEST_HITSCAN_GUN` a hitscan gun. Shorter
+ * than the shipped rifle's, so a test can put something past it.
+ */
+export const TEST_HITSCAN: HitscanTuning = Object.freeze({ range: 30 });
+
+/**
  * What the grenade launcher's grenades do: bursting on the first thing they
  * touch or after 3 s, a blast 6 m across its radius taking 100 at its centre and nothing at its
  * edge, throwing her 12 m/s and pushing what moves freely with 400 N·s; a ball 12 cm across its
@@ -245,6 +252,8 @@ export const TEST_TUNING: Tuning = {
   },
   launchers: { 'rocket-launcher': TEST_ROCKETS },
   magazines: { 'grenade-launcher': TEST_MAGAZINE },
+  // Her gun as it was, its shots flying: the tests of hitscan give her `TEST_HITSCAN_GUN`.
+  hitscans: {},
   // Her laser as it was, never hot: the tests of heat give her `TEST_HOT_LASER`.
   heats: {},
   recoils: { 'grenade-launcher': TEST_RECOIL },
@@ -397,6 +406,17 @@ export const TEST_BURST_RIFLE: WeaponDefinition = {
   id: 'burst-rifle',
   label: 'Burst rifle',
   fire: TEST_BURST_FIRE,
+};
+
+/**
+ * Her gun with a hitscan (`TEST_HITSCAN`), made only of fixture data: its shots hit at once, up to
+ * 30 m, drawn as tracers. Not in `TEST_CONTENT`: the tests of hitscan give it to her on key 1.
+ */
+export const TEST_HITSCAN_GUN: WeaponDefinition = {
+  ...TEST_GUN,
+  id: 'hitscan-gun',
+  label: 'Hitscan gun',
+  hitscan: TEST_HITSCAN,
 };
 
 /**

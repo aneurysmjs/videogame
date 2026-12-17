@@ -142,12 +142,14 @@ describe('EditorSidebar', () => {
 
   it('shows every setting of every section at once, each named by its label', async () => {
     renderSidebar();
-    // The weapon picked first: its shots' settings, and those of every part it has.
+    // The weapon picked first: its shots' settings, and those of every part it has. A hitscan
+    // weapon's shots have no speed: none of them flies.
     const [first] = CONTENT.weapons;
-    const itsSettings = WEAPON_GROUPS.filter((group) => DEFAULT_TUNING[group][first.id]).reduce(
-      (count, group) => count + TUNING_FIELDS[group].length,
-      0,
-    );
+    const itsSettings =
+      WEAPON_GROUPS.filter((group) => DEFAULT_TUNING[group][first.id]).reduce(
+        (count, group) => count + TUNING_FIELDS[group].length,
+        0,
+      ) - (first.hitscan ? 1 : 0);
 
     for (const [name, count] of [
       ['Character', TUNING_FIELDS.character.length],
@@ -382,6 +384,41 @@ describe('EditorSidebar', () => {
     expect(
       screen.getByText(`Differs from the project’s weapons/${laser.id}.json.`),
     ).toBeInTheDocument();
+  });
+
+  it('tunes how far a hitscan weapon’s shots reach: they hit at once, so it has no speed', async () => {
+    const user = userEvent.setup();
+    const { onTuningChange } = renderSidebar();
+    const section = screen.getByRole('region', { name: 'Weapons' });
+    // Her assault rifle as shipped: the weapon that hits at once.
+    const gun = CONTENT.weapons.find((weapon) => weapon.hitscan)!;
+    const [range] = TUNING_FIELDS.hitscans;
+
+    await choose(user, { name: 'Weapon', option: gun.label, where: section });
+    expect(within(section).queryByText('Shot speed')).toBeNull();
+    expect(await findSlider('Damage', 'Weapons')).toBeInTheDocument();
+    const hitscan = within(section).getByRole('region', { name: 'Hitscan' });
+    expect(within(hitscan).getAllByRole('slider', { hidden: true })).toHaveLength(
+      TUNING_FIELDS.hitscans.length,
+    );
+    (await findSlider('Range', 'Hitscan')).focus();
+    await user.keyboard('{ArrowRight}');
+
+    await vi.waitFor(() =>
+      expect(latest(onTuningChange).hitscans[gun.id].range).toBe(
+        DEFAULT_TUNING.hitscans[gun.id].range + range.step,
+      ),
+    );
+    expect(latest(onTuningChange).weapons).toEqual(DEFAULT_TUNING.weapons);
+    expect(
+      screen.getByText(`Differs from the project’s weapons/${gun.id}.json.`),
+    ).toBeInTheDocument();
+
+    // A weapon whose shots fly has no such part, and keeps its speed.
+    const flying = CONTENT.weapons.find((weapon) => !weapon.hitscan && !firesBeam(weapon))!;
+    await choose(user, { name: 'Weapon', option: flying.label, where: section });
+    expect(within(section).queryByRole('region', { name: 'Hitscan' })).toBeNull();
+    expect(await findSlider('Shot speed', 'Weapons')).toBeInTheDocument();
   });
 
   it('tunes a launcher’s rockets under its weapon, and resets them with it', async () => {

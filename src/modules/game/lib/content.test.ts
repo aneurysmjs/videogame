@@ -23,7 +23,10 @@ import {
   TEST_CONTENT,
   TEST_GRENADE_LAUNCHER,
   TEST_GRENADES,
+  TEST_GUN,
   TEST_HEAT,
+  TEST_HITSCAN,
+  TEST_HITSCAN_GUN,
   TEST_HOT_LASER,
   TEST_LASER,
   TEST_LASER_FIRE,
@@ -119,6 +122,7 @@ const UNTUNED: RosterTuning = {
   enemies: {},
   weapons: {},
   fires: {},
+  hitscans: {},
   launchers: {},
   magazines: {},
   heats: {},
@@ -135,6 +139,7 @@ describe('tunedWeapon', () => {
       id: TEST_SALVO_LAUNCHER.id,
       tuning: TEST_SALVO_LAUNCHER.tuning,
       fire: TEST_SALVO_FIRE,
+      hitscan: null,
       magazine: TEST_MAGAZINE,
       heat: null,
       recoil: TEST_RECOIL,
@@ -145,6 +150,18 @@ describe('tunedWeapon', () => {
     // Its own numbers, not copies of them.
     expect(tuned.tuning).toBe(TEST_SALVO_LAUNCHER.tuning);
     expect(tuned.recoil).toBe(TEST_RECOIL);
+  });
+
+  it('gives a hitscan gun its range as tuned, or as its file has it, and none to a gun whose shots fly', () => {
+    const id = TEST_HITSCAN_GUN.id;
+
+    expect(tunedWeapon(TEST_HITSCAN_GUN, UNTUNED).hitscan).toBe(TEST_HITSCAN);
+    expect(
+      tunedWeapon(TEST_HITSCAN_GUN, { ...UNTUNED, hitscans: { [id]: { range: 50 } } }).hitscan,
+    ).toEqual({ range: 50 });
+    expect(
+      tunedWeapon(TEST_GUN, { ...UNTUNED, hitscans: { [TEST_GUN.id]: { range: 50 } } }).hitscan,
+    ).toBeNull();
   });
 
   it("takes each group the editor tuned for its id, and keeps its file's fire mode", () => {
@@ -523,6 +540,39 @@ describe('contentProblems', () => {
         `The weapon ${TEST_RIFLE.id} has a heat and fires "${TEST_RIFLE.fire.mode}"`,
       ),
     ]);
+  });
+
+  it('wants only shots to hit at once: not rockets, grenades nor a beam', () => {
+    const scanning = (id: string) =>
+      contentProblems(withWeapon(id, { hitscan: TEST_HITSCAN }), LIBRARY).filter((problem) =>
+        problem.includes('has a hitscan'),
+      );
+
+    expect(scanning(TEST_GUN.id)).toEqual([]);
+    expect(scanning(TEST_LAUNCHER.id)).toEqual([expect.stringContaining('a launcher')]);
+    expect(scanning(TEST_GRENADE_LAUNCHER.id)).toEqual([expect.stringContaining('a grenade')]);
+    expect(scanning(TEST_LASER.id)).toEqual([expect.stringContaining('fires a beam')]);
+  });
+
+  it('lets her gun hit at once, and no enemy: their shots are bolts that fly', () => {
+    const hers = {
+      ...TEST_CONTENT,
+      player: { ...TEST_CONTENT.player, weapon: TEST_HITSCAN_GUN.id },
+      weapons: [...TEST_CONTENT.weapons, TEST_HITSCAN_GUN],
+    };
+
+    expect(contentProblems(hers, LIBRARY)).toEqual([]);
+    expect(
+      contentProblems(
+        {
+          ...hers,
+          enemies: hers.enemies.map((each, index) =>
+            index === 0 ? { ...each, weapon: TEST_HITSCAN_GUN.id } : each,
+          ),
+        },
+        LIBRARY,
+      ),
+    ).toEqual([expect.stringContaining(`carries "${TEST_HITSCAN_GUN.id}", which hits at once`)]);
   });
 
   it('wants a beam to fire nothing else: no rockets, no grenades, no salvo, no rounds', () => {

@@ -15,7 +15,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **The weapon** (`lib/laser.ts`, pure): what its beam is doing (`LaserWeapon`, in
     `GameState.laser`: the beam, the stroke, the cuts queued; whether it is on is the weapon
     lifecycle's, as for every weapon of hers), `castBeam` (a ray from the muzzle to the first
-    block, the floor or `LASER.range`),
+    block, the floor or `LASER.range`: `castRay`, the rules' one ray, `lib/hitscan.ts`; the
+    beam is no shot, and does no damage a second: its damage is the cut),
     `sweepBeams` (a beam that swung is checked at the places in between, so a fast flick cannot
     jump over a robot) and `traceStroke`.
   - **What it cuts is a table of kinds, not a branch for each** (`lib/cuttables.ts`, phase 4
@@ -43,8 +44,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     stays on one solid for `burnTime` cuts through anyway: along the stroke so far, or, held
     still, on a slant (`restingSlant`, steeper than the pieces' grip, so the top slides off). A
     beam that only brushed past (less than `minSweep`) cuts nothing.
-  - **The beam** (`engine/laserBeam.ts`): `meet` finds where a ray first meets the meshes
-    themselves, not their boxes, and it is used twice: for the aim (the camera ray through the
+  - **The beam** (`engine/beamMeet.ts`, `engine/laserBeam.ts`): `meet` (`createBeamMeet`, with
+    `contactOf`; in `beamMeet.ts` since phase 7 of the weapon spec, as it draws nothing) finds
+    where a ray first meets the meshes themselves, not their boxes, and it is used twice: for the aim (the camera ray through the
     crosshair lands on the very surface under it, `aimLaser`) and for where the beam touches
     (`meetBeam`, whose ray starts behind the muzzle so a robot right against it is met from
     outside). Each mesh is met by `firstHit` (`engine/meshRay.ts`): what `THREE.Raycaster`
@@ -53,7 +55,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     met, no sort, and the branches of three's watertight test folded into one (a ray is about
     six times cheaper). A mesh it cannot read as it is (skinned, instanced, morphed, places
     packed or interleaved) goes to three's Raycaster. It only finds points; it cuts nothing.
-    `sync` draws the beam: a white
+    `laserBeam.ts` only draws: its `sync` draws the beam, a white
     core in a glow, a flare at each end, sparks and a light where it lands. It is drawn from
     the muzzle as it is drawn this frame (`CharacterView.muzzle()`), so it never leaves the
     weapon while the weapon comes up. The light stays in

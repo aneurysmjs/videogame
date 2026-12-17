@@ -104,7 +104,7 @@ export const DRONE = {
    * `speed / follow` = 0.75 units behind: enough to feel like it is flying, never left behind.
    */
   follow: 8,
-  /** As fast as the player's shots: a strafing enemy has moved less than its own width. */
+  /** Quick: a strafing enemy has moved less than its own width before one lands. */
   shotSpeed: 60,
   /** How far past its range a shot that misses flies before it is gone. */
   shotOverreach: 7,

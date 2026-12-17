@@ -172,6 +172,7 @@ describe('intakeDefinitions', () => {
       'cutFace',
       'tuning',
       'fire',
+      'hitscan',
       'magazine',
       'recoil',
     ]);

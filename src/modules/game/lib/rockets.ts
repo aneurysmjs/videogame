@@ -16,7 +16,7 @@ import { add, dot, length, sub, unit } from '@/modules/game/lib/vec3';
 /**
  * Rockets, as plain data plus pure functions: a launcher's shots, one of the projectile engine's
  * two motions (`lib/projectiles.ts`), the straight one. A rocket flies straight at its weapon's
- * speed, its nose swept against the level and the people as her shots are (`sweepProjectile`), not
+ * speed, its nose swept against the level and the people as the bolts are (`sweepProjectile`), not
  * moved by the physics engine, and bursts where it hits something (a block, the floor, someone) or
  * at its weapon's range: its blast is the explosions' (`lib/explosions.ts`). How one is made and
  * how one ends are the engine's (`lib/inFlight.ts`). The laser cuts a rocket in flight: then

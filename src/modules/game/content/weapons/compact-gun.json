@@ -1,7 +1,7 @@
 {
   "id": "compact-gun",
   "label": "Assault rifle",
-  "notes": "Her assault rifle, on key 1 (its id is still compact-gun: an id never changes once shipped, saved settings are kept by it). Automatic: 500 shots a minute (one every 0.12 s) while the trigger is held, its shots thin yellow tracers, far faster than any enemy's bolt. A magazine of 30, reloaded whole in 2.2 s, by R or by itself once it is empty; nothing fires meanwhile. Its recoil is only seen: a small kick each shot, settled before the next, so the weapon shakes as it fires; her aim never moves. Her own shots each take one hit off an enemy, whatever the weapon; its damage is what it would take off her in an enemy's hands (set to the light rifle's, for a light gun).",
+  "notes": "Her assault rifle, on key 1 (its id is still compact-gun: an id never changes once shipped, saved settings are kept by it). Automatic: 500 shots a minute (one every 0.12 s) while the trigger is held. Hitscan: each shot hits at once the first thing on its line from her muzzle toward the crosshair, up to its range (90 m), and is drawn as a thin yellow tracer running from the muzzle to the hit; nothing flies, so its speed is read by nothing. A magazine of 30, reloaded whole in 2.2 s, by R or by itself once it is empty; nothing fires meanwhile. Its recoil is only seen: a small kick each shot, settled before the next, so the weapon shakes as it fires; her aim never moves. Her own shots each take one hit off an enemy, whatever the weapon; its damage is what it would take off her in an enemy's hands (set to the light rifle's, for a light gun).",
   "look": {
     "body": "#596070",
     "accent": "#ffe066",
@@ -30,6 +30,9 @@
   "fire": {
     "mode": "automatic",
     "rate": 500
+  },
+  "hitscan": {
+    "range": 90
   },
   "magazine": {
     "rounds": 30,

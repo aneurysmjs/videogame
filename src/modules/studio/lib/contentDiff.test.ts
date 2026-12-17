@@ -4,7 +4,9 @@ import {
   TEST_CANNON,
   TEST_CONTENT,
   TEST_GRENADE_LAUNCHER,
+  TEST_GUN,
   TEST_HEAT,
+  TEST_HITSCAN_GUN,
   TEST_HOT_LASER,
   TEST_LASER,
   TEST_LEVEL_DEFINITION,
@@ -144,6 +146,23 @@ describe('contentChanges', () => {
         kind: 'weapons',
         id: laser,
         definition: { ...TEST_HOT_LASER, heat: { ...TEST_HEAT, cool: 2 } },
+      },
+    ]);
+  });
+
+  it('gives a hitscan gun its range as tuned, and none to a gun whose shots fly', () => {
+    const content = {
+      ...TEST_CONTENT,
+      player: { ...TEST_CONTENT.player, weapon: TEST_HITSCAN_GUN.id },
+      weapons: [...TEST_CONTENT.weapons, TEST_HITSCAN_GUN],
+    };
+    const hitscans = { [TEST_HITSCAN_GUN.id]: { range: 55 }, [TEST_GUN.id]: { range: 55 } };
+
+    expect(contentChanges(content, tunedContent(content, { ...TUNING, hitscans }))).toEqual([
+      {
+        kind: 'weapons',
+        id: TEST_HITSCAN_GUN.id,
+        definition: { ...TEST_HITSCAN_GUN, hitscan: { range: 55 } },
       },
     ]);
   });

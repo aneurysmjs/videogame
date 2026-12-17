@@ -13,7 +13,7 @@ import {
   type LevelDefinition,
   type WeaponDefinition,
 } from '@/modules/game/lib/content';
-import { type Enemy, offItsFeet } from '@/modules/game/lib/enemies';
+import { type Enemy, enemyBox, offItsFeet } from '@/modules/game/lib/enemies';
 import { EXPLOSION } from '@/modules/game/lib/explosions';
 import { intervalOf } from '@/modules/game/lib/fire';
 import {
@@ -26,6 +26,7 @@ import {
   TEST_GRENADE_LAUNCHER,
   TEST_GRENADES,
   TEST_HEAT,
+  TEST_HITSCAN_GUN,
   TEST_HOT_LASER,
   TEST_LASER,
   TEST_LASER_FIRE,
@@ -2671,6 +2672,86 @@ describe('her weapons\u2019 resources (phase 5 of the weapon spec)', () => {
       rounds: TEST_RESERVE.rounds,
       loading: null,
       spare: TEST_RESERVE.reserve,
+    });
+  });
+});
+
+describe('her hitscan gun (phase 7 of the weapon spec)', () => {
+  /** The fixtures with her gun hitting at once, on 1. */
+  const hitscanning: Content = {
+    ...TEST_CONTENT,
+    player: { ...TEST_CONTENT.player, weapon: TEST_HITSCAN_GUN.id },
+    weapons: [...TEST_CONTENT.weapons, TEST_HITSCAN_GUN],
+  };
+  /** A soldier standing still 6 m in front of her, at (0, 0), and her gun as `content` has it. */
+  const facing = (content: Content) =>
+    openGame({ patrol: [at(0, 0), at(0, -4)], mode: 'frozen', content });
+  /** One press on the soldier's chest, at the first step. */
+  const pressOnce = (n: number): GameInput => ({
+    ...IDLE,
+    trigger: { held: false, pressed: n === 0 },
+    aim: aimAt({ x: 0, y: 1, z: 0 }),
+  });
+
+  /** `steps` steps of `input` on `setup`: each step, as it left the game. */
+  function playSteps(setup: GameSetup, input: (n: number) => GameInput, steps: number) {
+    const stepped: GameStep[] = [];
+    let state = createGameState(setup);
+
+    for (let n = 0; n < steps; n++) {
+      const step = stepGame(state, { input: input(n), dt: STEP, setup, ports: { laser: port() } });
+      state = step.state;
+      stepped.push(step);
+    }
+
+    return stepped;
+  }
+
+  it('hits the enemy in the step she fires, one hit, where her flying shot lands steps later', () => {
+    const setup = facing(hitscanning);
+    const [first] = playSteps(setup, pressOnce, 1);
+    const [before] = createGameState(setup).enemies;
+    const [hit] = first.state.enemies;
+    const [tracer] = first.state.shots.tracers;
+
+    expect(hit.health).toBe(before.health - 1);
+    expect(first.state.shots.projectiles).toEqual([]);
+    // Its tracer from her muzzle to the soldier's front, where its flash is.
+    expect(tracer.to.z).toBeCloseTo(enemyBox(hit.position).max.z);
+    expect(first.state.shots.impacts.map(({ position }) => position)).toEqual([tracer.to]);
+    expect(first.events).toContainEqual({ kind: 'playerFired', recoil: null });
+    expect(
+      first.events.some((event) => event.kind === 'sound' && event.cue.name === 'playerShot'),
+    ).toBe(true);
+
+    const flying = playSteps(facing(TEST_CONTENT), pressOnce, 60);
+    const landed = flying.findIndex(({ state }) => state.enemies[0].health < before.health);
+    expect(landed).toBeGreaterThan(0);
+    expect(flying[landed].state.enemies[0].health).toBe(before.health - 1);
+  });
+
+  it('reads nothing of a tracer: a game whose tracers are taken away plays the same', () => {
+    const setup = facing(hitscanning);
+    const held = (n: number): GameInput => ({
+      ...IDLE,
+      trigger: { held: n < 90, pressed: n === 0 },
+      aim: aimAt({ x: 0, y: 1 + 0.3 * Math.sin(n / 5), z: 0 }),
+    });
+    let kept = createGameState(setup);
+    let bare = kept;
+    let drawn = 0;
+
+    for (let n = 0; n < 120; n++) {
+      kept = stepGame(kept, { input: held(n), dt: STEP, setup, ports: { laser: port() } }).state;
+      drawn += kept.shots.tracers.length;
+      bare = stepGame(bare, { input: held(n), dt: STEP, setup, ports: { laser: port() } }).state;
+      bare = { ...bare, shots: { ...bare.shots, tracers: [] } };
+    }
+
+    expect(drawn).toBeGreaterThan(0);
+    expect({ ...bare, shots: { ...bare.shots, tracers: [] } }).toEqual({
+      ...kept,
+      shots: { ...kept.shots, tracers: [] },
     });
   });
 });

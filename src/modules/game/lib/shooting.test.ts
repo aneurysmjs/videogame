@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Target } from '@/modules/game/lib/enemies';
 import { intervalOf, pullTrigger } from '@/modules/game/lib/fire';
-import { TEST_GUN, TEST_PLAYER_HOLD } from '@/modules/game/lib/fixtures';
+import { TEST_GUN, TEST_HITSCAN, TEST_PLAYER_HOLD } from '@/modules/game/lib/fixtures';
 import type { Level, Vec3 } from '@/modules/game/lib/level';
 import {
   aimPoint,
   EMPTY_FLIGHT,
-  type Flight,
+  EMPTY_SHOTS,
+  type Shots,
   muzzleFor,
   type Shot,
   SHOOTING,
@@ -49,12 +50,12 @@ const IN_HAND: WeaponContext = { magazine: null, interval: INTERVAL, held: true,
 
 /** What the game keeps of her gun's shooting: her shots in flight, and the gun's own record. */
 interface Shooting {
-  flight: Flight;
+  flight: Shots;
   gun: WeaponState;
 }
 
 /** Nothing in flight, and the gun ready. */
-const START: Shooting = { flight: EMPTY_FLIGHT, gun: READY_WEAPON };
+const START: Shooting = { flight: EMPTY_SHOTS, gun: READY_WEAPON };
 
 interface ShootParams {
   trigger: Trigger;
@@ -152,8 +153,8 @@ describe('firing', () => {
   });
 
   it('fires the shot it is given, and nothing without one: when is not its own', () => {
-    const fired = stepShooting(EMPTY_FLIGHT, { shot: forward, level: open, dt: DT, weapon: GUN });
-    const none = stepShooting(EMPTY_FLIGHT, { shot: null, level: open, dt: DT, weapon: GUN });
+    const fired = stepShooting(EMPTY_SHOTS, { shot: forward, level: open, dt: DT, weapon: GUN });
+    const none = stepShooting(EMPTY_SHOTS, { shot: null, level: open, dt: DT, weapon: GUN });
 
     expect(fired.fired).toEqual({ x: 0, y: 0, z: -1 });
     expect(fired.state.projectiles).toHaveLength(1);
@@ -163,7 +164,7 @@ describe('firing', () => {
 
   it('fires no shot that points nowhere', () => {
     const nowhere: Shot = { origin: forward.origin, target: forward.origin };
-    const step = stepShooting(EMPTY_FLIGHT, { shot: nowhere, level: open, dt: DT, weapon: GUN });
+    const step = stepShooting(EMPTY_SHOTS, { shot: nowhere, level: open, dt: DT, weapon: GUN });
 
     expect(step.fired).toBeNull();
     expect(step.state.projectiles).toHaveLength(0);
@@ -408,5 +409,101 @@ describe('targets', () => {
     });
 
     expect(point.z).toBeCloseTo(-4.5);
+  });
+});
+
+describe('her hitscan gun', () => {
+  /** Someone 1 m across, 10 m ahead down -z (`at` metres, if given). */
+  const someone = (id: number, at = 10): Target => ({
+    id,
+    min: { x: -0.5, y: 0, z: -at - 0.5 },
+    max: { x: 0.5, y: 2, z: -at + 0.5 },
+  });
+  /** Fire `shot` at once, from nothing fired before. */
+  const scan = (shot: Shot, { level = open, targets = [] as Target[] } = {}) =>
+    stepShooting(EMPTY_SHOTS, { shot, level, dt: DT, weapon: GUN, hitscan: TEST_HITSCAN, targets });
+
+  it('hits the first one on its line in the step it fires, and leaves a tracer from the muzzle to the hit', () => {
+    const step = scan(forward, { targets: [someone(8, 20), someone(7)] });
+    const hit = { x: 0, y: 1.25, z: -9.5 };
+
+    expect(step.fired).toEqual({ x: 0, y: 0, z: -1 });
+    expect(step.hits).toEqual([7]);
+    // Nothing flies.
+    expect(step.state.projectiles).toEqual([]);
+    expect(step.state.tracers).toEqual([{ id: 1, from: forward.origin, to: hit, age: 0 }]);
+    expect(step.state.impacts).toEqual([{ id: 2, position: hit, age: 0 }]);
+  });
+
+  it('is stopped by a block in front of them: it hits the block', () => {
+    const step = scan(forward, { level: walled, targets: [someone(7, 15)] });
+
+    expect(step.hits).toEqual([]);
+    expect(step.state.impacts.map(({ position }) => position)).toEqual([{ x: 0, y: 1.25, z: -9 }]);
+  });
+
+  it('reaches no further than its range: past it, it hits nothing, and its tracer ends there', () => {
+    const step = scan(forward, { targets: [someone(7, TEST_HITSCAN.range + 5)] });
+
+    expect(step.fired).not.toBeNull();
+    expect(step.hits).toEqual([]);
+    expect(step.state.impacts).toEqual([]);
+    expect(step.state.tracers[0].to).toEqual({ x: 0, y: 1.25, z: -TEST_HITSCAN.range });
+  });
+
+  it('hits the wall a muzzle is in, at the muzzle: she cannot fire through a wall she stands against', () => {
+    const inWall: Shot = { origin: { x: 0, y: 1.25, z: -9.5 }, target: forward.target };
+    const step = scan(inWall, { level: walled, targets: [someone(7, 15)] });
+
+    expect(step.hits).toEqual([]);
+    expect(step.state.impacts.map(({ position }) => position)).toEqual([inWall.origin]);
+  });
+
+  it('keeps its tracer to be drawn only: it ages, and is gone after `tracerLifetime`', () => {
+    let state = scan(forward, { targets: [someone(7)] }).state;
+    const kept: number[] = [];
+
+    for (let step = 1; step <= 10; step++) {
+      const next = stepShooting(state, {
+        shot: null,
+        level: open,
+        dt: DT,
+        weapon: GUN,
+        hitscan: TEST_HITSCAN,
+        targets: [someone(7)],
+      });
+      // Its hit was the step it was fired in, once.
+      expect(next.hits).toEqual([]);
+      state = next.state;
+      kept.push(state.tracers.length);
+    }
+
+    const steps = kept.filter((count) => count > 0).length;
+    expect(steps * DT).toBeLessThan(SHOOTING.tracerLifetime);
+    expect((steps + 1) * DT).toBeGreaterThanOrEqual(SHOOTING.tracerLifetime);
+    // Its impact is drawn as a flying shot's is, for as long.
+    expect(state.impacts).toHaveLength(1);
+  });
+
+  it('fires no shot that points nowhere', () => {
+    const step = scan({ origin: forward.origin, target: forward.origin });
+
+    expect(step.fired).toBeNull();
+    expect(step.state).toEqual(EMPTY_SHOTS);
+  });
+
+  it('is a gun whose shots fly without one, and leaves no tracer', () => {
+    const step = stepShooting(EMPTY_SHOTS, {
+      shot: forward,
+      level: open,
+      dt: DT,
+      weapon: GUN,
+      hitscan: null,
+      targets: [someone(7)],
+    });
+
+    expect(step.hits).toEqual([]);
+    expect(step.state.projectiles).toHaveLength(1);
+    expect(step.state.tracers).toEqual([]);
   });
 });

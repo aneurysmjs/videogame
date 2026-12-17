@@ -158,8 +158,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   take the `damage` of the weapon that fired them; health comes back after `regenDelay` without a hit. At 0 the player is
   down: input is ignored except looking around, enemies forget them, and after
   `respawnDelay` they come back at the spawn with a short `spawnShield`. Enemy bolts and the
-  player's shots are the same `Flight` data (`lib/shooting.ts`), drawn by two `createShotView`s
-  with different styles.
+  player's shots in flight are the same `Flight` data (`lib/shooting.ts`), drawn by two
+  `createShotView`s with different styles. Her assault rifle's shots hit at once instead (its
+  `hitscan`, see Weapons): their hits join the others in the same step, their tracers are drawn
+  by `createTracerView`; an enemy's never do (`contentProblems`).
 - **Drones** (`lib/drones.ts`): four fly round the player the whole time, each on its own route
   from `DRONE_ROUTES` (how far out, how high, how fast and which way round, how much it rises and
   falls). A drone eases toward its place on its route (`follow`), so they trail a little when the
