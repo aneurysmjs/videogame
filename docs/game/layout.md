@@ -188,15 +188,21 @@ src/modules/game/
                 #   retry or an Ending; RECONNECT, retryDelay, ticketEnding, offersOf),
                 #   roster.ts (rosterNews: who joined, dropped, came back or left; seatLabels),
                 #   roomLink.ts (typedRoomCode, roomLink), meter.ts (metered, rateAt: a
-                #   second's count and bytes, for the readout)
+                #   second's count and bytes, for the readout), prediction.ts (her own
+                #   character, stepped at once by each input as the server steps her and set
+                #   right by each state: predictInput, takeState, fadeGap, drawnPlayer,
+                #   predictStep, predictionSetup; PREDICTION; corrections by kind), lag.ts (a
+                #   slow link, Node-safe: LAG_PROFILES, the weather of its rough patches,
+                #   oneWay, releaseTime, seededRandom; the tests' and scripts/play-lag.mts's)
   engine/       # three.js + DOM, no React
     createGame.ts  # single-player: the loop (input → stepGame → events played → views
                    #   synced), the laser's port over the views, the shake and the kick of the
                    #   view; the Game handle
-    createOnlineGame.ts # a match online: no rules of its own, every seat drawn from the
-                   #   server's states through the interpolation buffer; the keys and angles
-                   #   sent 60 times a second; name tags over the others' heads; the OnlineGame
-                   #   handle (welcome, state, setLabels, setActive, play, bufferDepth, dispose)
+    createOnlineGame.ts # a match online: her own character predicted (prediction.ts), the
+                   #   others drawn from the server's states through the interpolation buffer;
+                   #   the keys and angles sent 60 times a second; name tags over the others'
+                   #   heads; the OnlineGame handle (welcome, state, setLabels, setActive, play,
+                   #   bufferDepth, predictionStats, dispose)
     stage.ts       # createStage: the renderer (no shadows on a low tier) and its canvas, the
                    #   scene with its sky, fog and the level (createWorld); fit (the canvas and a
                    #   camera's aspect to the container, as it resizes); dispose
@@ -316,7 +322,8 @@ src/modules/game/
                    #   level, and the game server to take it to
     playConnection.ts # createPlayConnection: a match's socket, from the ticket to its end: hello,
                    #   pings, every close code's rule (session.ts), reconnecting, leave on
-                   #   pagehide; NetStats for the readout. Its browser parts (the socket, the
+                   #   pagehide; send gives back each input as the server reads it; NetStats
+                   #   for the readout. Its browser parts (the socket, the
                    #   ticket, the clock, the page) come in as PlayConnectionDeps
     playVersions.ts # PLAY_VERSIONS: the rules and content hashes Vite writes into the bundle
     assetFacts.ts  # readAssetFacts: what each file in assets/ costs, read from disk (Node only:

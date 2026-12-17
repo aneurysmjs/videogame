@@ -112,6 +112,36 @@ it is open, and checks 5 and 7 use it.
 Single-player, on the home page, plays as it did. The same room's link opened in a second tab of
 the same account moves the match there, and the first tab says so.
 
+### A slow network
+
+On one machine the round trip is under a millisecond, so nothing shows what prediction is for.
+`pnpm server:lag` adds a network's delay: a relay that takes the site's connection on 4002 and
+passes it on to the game server, moved to 4012, holding the bytes each way for half the round
+trip and letting them go in order, as TCP does. Nothing else changes: the API's `PLAY_URL` and
+both `.env` files stay as they are.
+
+```bash
+# Instead of `pnpm server:start`: the game server on 4012, and the relay in front of it on 4002.
+PORT=4012 pnpm server:start
+pnpm server:lag                    # 150 ms of round trip added
+pnpm server:lag --profile phone    # 106 to 139 ms, with rough patches of 204 to 742 ms
+pnpm server:lag --delay 300 --jitter 50
+```
+
+The relay prints a line for each connection and each rough patch; the corner's "Round trip"
+shows what it adds. Then, in a match:
+
+- **Her own character answers at once.** Walk, jump and turn: she moves in the next frame, as in
+  single-player, however long the round trip. The other browser sees her that much later.
+- **Corrections.** An admin's readout shows "Ahead" (how far her character is ahead of the
+  server's answer, about the round trip) and the corrections the server made, counted apart:
+  "Corrected, rules" should stay at 0, or under a centimetre; "Corrected, network" counts the
+  inputs that came late, which the phone profile's rough patches make often, up to a metre or
+  so after a long one.
+
+Stop the relay and the server with Ctrl-C, and start the server again with `pnpm server:start`
+to play without the delay.
+
 ### When it goes wrong
 
 The game server's terminal prints a JSON line for each socket it closes (`close`), with the code

@@ -1,0 +1,358 @@
+import { describe, expect, it } from 'vitest';
+import { type Clock, START_CLOCK, STEP, tick } from '@/modules/game/lib/clock';
+import { TEST_TUNING } from '@/modules/game/lib/fixtures';
+import type { Block, Level, Vec3 } from '@/modules/game/lib/level';
+import {
+  encodeMessage,
+  readClientMessage,
+  readServerMessage,
+} from '@/modules/game/lib/online/protocol';
+import {
+  createRoom,
+  queueSeatInput,
+  type Room,
+  type RoomSetup,
+  stepRoom,
+  takeSeat,
+} from '@/modules/game/lib/online/room';
+import {
+  inputFor,
+  NOTHING_PRESSED,
+  type StepControls,
+} from '@/modules/game/lib/onlineClient/inputs';
+import {
+  LAG_PROFILES,
+  type LagProfile,
+  oneWay,
+  type Random,
+  releaseTime,
+  seededRandom,
+  startWeather,
+  weatherAt,
+} from '@/modules/game/lib/onlineClient/lag';
+import {
+  type Correction,
+  drawnPlayer,
+  fadeGap,
+  PREDICTION,
+  type Prediction,
+  predictInput,
+  predictionSetup,
+  START_PREDICTION,
+  takeState,
+} from '@/modules/game/lib/onlineClient/prediction';
+import type { PlayerState } from '@/modules/game/lib/physics';
+
+/**
+ * Whole matches over a slow link, in simulated time: the server's room, its queue and its step,
+ * 60 ticks a second, as `server/` runs them; the page's frames, its fixed steps, the inputs it
+ * sends and the prediction drawn from them; and between the two, the link the relay adds
+ * (`lag.ts`), each way. Every message goes as text and is read by the reader at the other end.
+ */
+
+const TICK_MS = 1000 / 60;
+
+/** An open floor 20 m across, spawning in the middle: nothing in the way unless a test adds it. */
+const FLOOR: Level = { halfExtent: 10, spawn: { x: 0, y: 0, z: 0 }, enemies: [], blocks: [] };
+
+function setupOn(level: Level): RoomSetup {
+  return predictionSetup({ level, seats: 2, speed: TEST_TUNING.character.speed });
+}
+
+/** What the page draws in one frame, and where the server has her at that moment. */
+interface Frame {
+  /** When, in ms. */
+  at: number;
+  /** Her position as drawn, or `null` before the first state. */
+  drawn: Vec3 | null;
+  /** Her position on the server, as its last tick left it. */
+  server: Vec3;
+  /** Whether she pressed anything this frame. */
+  pressing: boolean;
+}
+
+interface Played {
+  frames: Frame[];
+  corrections: Correction[];
+  prediction: Prediction;
+  /** Inputs not yet answered, frame by frame. */
+  ahead: number[];
+}
+
+interface PlayParams {
+  profile: LagProfile;
+  /** What she presses at each moment, in seconds from the start. */
+  keys: (seconds: number) => StepControls;
+  seconds: number;
+  /** What the server plays on. */
+  server: RoomSetup;
+  /** What the page predicts on: the server's unless a test makes them differ. */
+  client?: RoomSetup;
+  /** How long each frame is, in seconds: 1/60 unless given. */
+  frameTime?: (random: Random) => number;
+  seed?: number;
+}
+
+interface Delivery {
+  at: number;
+  text: string;
+}
+
+function anaOf(room: Room): PlayerState {
+  const seat = room.seats[0];
+  if (!seat) {
+    throw new Error('Ana left.');
+  }
+  return seat.player;
+}
+
+/** A match of one player, Ana, in seat 0, over `profile`. */
+function play({
+  profile,
+  keys,
+  seconds,
+  server,
+  client = server,
+  frameTime = () => STEP,
+  seed = 1,
+}: PlayParams): Played {
+  const random = seededRandom(seed);
+  const frameRandom = seededRandom(seed + 1000);
+  let weather = startWeather({ profile, at: 0, random });
+  const last = { up: 0, down: 0 };
+  const hold = (way: 'up' | 'down', at: number): number => {
+    weather = weatherAt(weather, { profile, at, random });
+    last[way] = releaseTime(last[way], { at, hold: oneWay(weather, { profile, random }) });
+    return last[way];
+  };
+
+  const taken = takeSeat(createRoom({ code: 'K7QF3M', level: 'floor', seats: 2 }), {
+    account: 'ana',
+    name: 'Ana',
+    setup: server,
+  });
+  let room = taken ? taken.room : createRoom({ code: 'K7QF3M', level: 'floor', seats: 2 });
+  const up: Delivery[] = [];
+  const down: Delivery[] = [];
+  let clock: Clock = START_CLOCK;
+  let prediction = START_PREDICTION;
+  let seq = 0;
+  const frames: Frame[] = [];
+  const corrections: Correction[] = [];
+  const ahead: number[] = [];
+  let nextTick = TICK_MS;
+  let length = frameTime(frameRandom);
+  let nextFrame = length * 1000;
+  const end = seconds * 1000;
+
+  while (Math.min(nextTick, nextFrame) <= end) {
+    if (nextTick <= nextFrame) {
+      while (up.length > 0 && up[0].at <= nextTick) {
+        const read = readClientMessage((up.shift() as Delivery).text);
+        if (read.ok && read.message.t === 'input') {
+          room = queueSeatInput(room, { seat: 0, input: read.message });
+        }
+      }
+      const stepped = stepRoom(room, server);
+      room = stepped.room;
+      down.push({ at: hold('down', nextTick), text: stepped.state });
+      nextTick += TICK_MS;
+      continue;
+    }
+
+    const at = nextFrame;
+    while (down.length > 0 && down[0].at <= at) {
+      const read = readServerMessage((down.shift() as Delivery).text);
+      const seat = read.ok && read.message.t === 'state' ? read.message.seats[0] : null;
+      if (read.ok && read.message.t === 'state' && seat) {
+        const result = takeState(prediction, {
+          seat,
+          tick: read.message.tick,
+          setup: client,
+          index: 0,
+        });
+        prediction = result.prediction;
+        if (result.correction) {
+          corrections.push(result.correction);
+        }
+      }
+    }
+    const ticked = tick(clock, { frameTime: length, scale: 1, paused: false });
+    clock = ticked.clock;
+    const controls = keys(at / 1000);
+    for (let count = 0; count < ticked.steps; count++) {
+      seq += 1;
+      const text = encodeMessage({ t: 'input', ...inputFor(seq, controls) });
+      const read = readClientMessage(text);
+      if (read.ok && read.message.t === 'input') {
+        prediction = predictInput(prediction, { input: read.message, setup: client, seat: 0 });
+      }
+      up.push({ at: hold('up', at), text });
+    }
+    prediction = fadeGap(prediction, ticked.real);
+    frames.push({
+      at,
+      drawn: drawnPlayer(prediction, ticked.alpha)?.position ?? null,
+      server: anaOf(room).position,
+      pressing: controls.intent.forward !== 0 || controls.intent.strafe !== 0,
+    });
+    ahead.push(prediction.pending.length);
+    length = frameTime(frameRandom);
+    nextFrame += length * 1000;
+  }
+
+  return { frames, corrections, prediction, ahead };
+}
+
+const FORWARD: StepControls = {
+  intent: { forward: 1, strafe: 0, turn: 0, jump: false },
+  yaw: 0,
+  pointing: null,
+};
+const STILL: StepControls = { intent: NOTHING_PRESSED, yaw: 0, pointing: null };
+
+/** Keys a player at random presses: a new set every 0.4 s, the camera turning, now and then a jump. */
+function wandering(seed: number): (seconds: number) => StepControls {
+  const random = seededRandom(seed);
+  const axes = [-1, 0, 1, 1] as const;
+  const sets = Array.from({ length: 1000 }, () => ({
+    forward: axes[Math.floor(random() * 4)],
+    strafe: axes[Math.floor(random() * 3)],
+    turn: axes[Math.floor(random() * 3)],
+  }));
+  const jumps = Array.from({ length: 60_000 }, () => random() < 0.02);
+  // Jumps are pressed on a step, not held: one press now and then, by the step it falls on.
+  return (seconds) => {
+    const keys = sets[Math.floor(seconds / 0.4) % sets.length];
+    return {
+      intent: { ...keys, jump: jumps[Math.floor(seconds * 60) % jumps.length] },
+      yaw: Math.sin(seconds * 0.7) * 3,
+      pointing: null,
+    };
+  };
+}
+
+function distance(a: Vec3, b: Vec3): number {
+  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+}
+
+/** A frame time as a browser's: 60 a second on average, each one late or early by up to 4 ms. */
+const browserFrames = (random: Random): number => STEP + (random() - 0.5) * 0.008;
+
+describe('a match over a slow link', () => {
+  it('corrects nothing at a steady 150 ms: the server answers each input as she was predicted', () => {
+    const played = play({
+      profile: LAG_PROFILES.steady,
+      keys: wandering(5),
+      seconds: 60,
+      server: setupOn(FLOOR),
+    });
+    expect(played.corrections).toEqual([]);
+    // Ahead by the round trip and the server's wait for its tick: 9 to 11 inputs.
+    const settled = played.ahead.slice(60);
+    expect(Math.min(...settled)).toBeGreaterThanOrEqual(9);
+    expect(Math.max(...settled)).toBeLessThanOrEqual(11);
+  });
+
+  it('answers her keys in the frame that reads them, 150 ms from the server', () => {
+    const played = play({
+      profile: LAG_PROFILES.steady,
+      keys: (seconds) => (seconds < 1 ? STILL : FORWARD),
+      seconds: 1.5,
+      server: setupOn(FLOOR),
+    });
+    const first = played.frames.findIndex((frame) => frame.at / 1000 >= 1);
+    const [before, reading, next] = played.frames.slice(first - 1, first + 2);
+    // The frame that reads the key steps her; the server has not heard of it yet.
+    expect(reading.server).toEqual(before.server);
+    const moved = (frame: Frame) => distance(frame.drawn as Vec3, before.drawn as Vec3);
+    // Drawn between her last two steps, as single-player draws: moved in that frame, or in the
+    // next when the frame falls right on a step.
+    expect(Math.max(moved(reading), moved(next))).toBeGreaterThan(0.01);
+  });
+
+  it.each([
+    ['frames as a browser’s', browserFrames],
+    ['frames at an even 60', () => STEP],
+  ])('never disagrees on the rules over a phone’s connection, %s', (_, frameTime) => {
+    const played = play({
+      profile: LAG_PROFILES.phone,
+      keys: wandering(9),
+      seconds: 120,
+      server: setupOn(FLOOR),
+      frameTime,
+    });
+    const rules = played.corrections.filter((each) => each.kind === 'rules');
+    expect(rules).toEqual([]);
+    expect(played.prediction.corrections.rules.count).toBe(0);
+  });
+});
+
+/** A wall across her way, 3 m ahead of the spawn as she walks (toward -z): 10 m wide, 3 m high. */
+const WALL: Block = {
+  kind: 'block',
+  color: '#888888',
+  min: { x: -5, y: 0, z: -3.5 },
+  max: { x: 5, y: 3, z: -3 },
+};
+
+/** She walks into it for `pushing` seconds, then lets go. */
+function intoTheWall(pushing: number): (seconds: number) => StepControls {
+  return (seconds) => (seconds < pushing ? FORWARD : STILL);
+}
+
+interface Settling {
+  /** The frames after she let go. */
+  after: Frame[];
+  /** The frames from a second after she let go. */
+  rest: Frame[];
+}
+
+function settling(played: Played, pushing: number): Settling {
+  const after = played.frames.filter((frame) => frame.at / 1000 >= pushing);
+  return { after, rest: after.filter((frame) => frame.at / 1000 >= pushing + 1) };
+}
+
+/** The most the drawn position went back along z, against the way it was going, in metres. */
+function mostReversed(frames: readonly Frame[]): number {
+  let most = 0;
+  let direction = 0;
+  for (let index = 1; index < frames.length; index++) {
+    const move = (frames[index].drawn as Vec3).z - (frames[index - 1].drawn as Vec3).z;
+    if (Math.abs(move) <= PREDICTION.tolerance) {
+      continue;
+    }
+    if (direction !== 0 && Math.sign(move) !== direction) {
+      most = Math.max(most, Math.abs(move));
+    }
+    direction = Math.sign(move);
+  }
+
+  return most;
+}
+
+describe('a page and a server that disagree on the walls', () => {
+  it.each([
+    ['a wall the page does not have', { ...FLOOR, blocks: [WALL] }, FLOOR],
+    ['a wall the server does not have', FLOOR, { ...FLOOR, blocks: [WALL] }],
+  ])('settle where the server has her, without shaking: %s', (_, serverLevel, clientLevel) => {
+    const pushing = 2;
+    const played = play({
+      profile: LAG_PROFILES.steady,
+      keys: intoTheWall(pushing),
+      seconds: pushing + 2,
+      server: setupOn(serverLevel),
+      client: setupOn(clientLevel),
+    });
+    // They disagreed, and the page saw it as the rules', not the network's.
+    expect(played.prediction.corrections.rules.count).toBeGreaterThan(0);
+    expect(played.prediction.corrections.network.count).toBe(0);
+    const { after, rest } = settling(played, pushing);
+    // From a second after she let go, she is drawn where the server has her, and stays.
+    for (const frame of rest) {
+      expect(distance(frame.drawn as Vec3, frame.server)).toBeLessThanOrEqual(PREDICTION.tolerance);
+    }
+    // Getting there, she never went back and forth.
+    expect(mostReversed(after)).toBeLessThanOrEqual(PREDICTION.tolerance);
+  });
+});

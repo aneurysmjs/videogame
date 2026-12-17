@@ -2,8 +2,9 @@
 
 The page's side of a match online, `routes/play.tsx`. The plan and its decisions are the API repo's
 `docs/engineering/two-player-online-multiplayer.md`. Two signed-in players are in a room on a game
-server (see [game-server.md](game-server.md)), each drawn from the server's states. Running it on
-one machine is [README.md](../README.md)'s "Playing online on this machine".
+server (see [game-server.md](game-server.md)), each drawn from the server's states: her own
+character predicted from them, the others a little in the past. Running it on one machine is
+[README.md](../README.md)'s "Playing online on this machine", with a slow network added or not.
 
 - **The entry**: "Play online", in the header beside Home, on every page, signed in or out,
   whenever the build has an API (`API_CONFIG.ok`; without one, `/play` sends to `/`). Signed
@@ -24,17 +25,44 @@ one machine is [README.md](../README.md)'s "Playing online on this machine".
   differs and the rest end the match with their own line and what can be done
   (`offersOf`). It sends `leave` on `pagehide`, so a reload joins again at a spawn.
 - **The view** (`engine/createOnlineGame.ts`, loaded with `import()` on the first `welcome`,
-  so the lobby never loads three.js) runs no rules: it sends her keys and angles each step
-  (`inputFor`, every angle wrapped to within a turn, since the server refuses one past it),
-  and draws each seat a little in the past from the interpolation buffer. Each `welcome`
-  starts a new buffer and a new view clock, so a return never slides from where she was.
-  Nothing pauses: the menu (Escape, or letting go of the mouse) and a hidden tab send one
-  still input, and the match goes on.
+  so the lobby never loads three.js) sends her keys and angles each step (`inputFor`, every
+  angle wrapped to within a turn, since the server refuses one past it). The connection's
+  `send` gives back each input as the server will read it, from the text it sent. The others
+  are drawn a little in the past from the interpolation buffer. Each `welcome` starts a new
+  buffer and a new view clock, so a return never slides from where she was. Nothing pauses:
+  while the menu is open (Escape, or letting go of the mouse) a still input goes each step,
+  a hidden tab sends one and then none, and the match goes on.
+- **Her own character is predicted** (`lib/onlineClient/prediction.ts`): each input she sends
+  steps her at once, with the server's own step (`applyControls`, `stepPlayer`, `isSound`,
+  called as `stepSeat` in `lib/online/room.ts` calls them), so she answers her keys in the
+  next frame, however far the server is. Each state is the server's answer: the inputs it
+  used (up to its `ack`) are dropped, and the rest are stepped again on top of where it put
+  her. What that moves her by is a correction:
+  - under 0.1 mm, the last digits: taken silently;
+  - up to 3 m, drawn away: a gap that fades, 95% of it in 0.1 s, and the camera follows her
+    as drawn;
+  - past 3 m, she is moved at once, and the camera cut.
+
+  At most 1 s of inputs (60) is predicted past the server's answer; past that she stands until
+  a state comes. Each `welcome` starts it again, since a new socket counts its inputs from 1.
+  Her aim, the heading each input carries, is worked out from where she is predicted.
+  Corrections come in two kinds, counted apart. **The rules'**: the server used each input in
+  time (`ack` went on as the tick did), so her step and the server's disagree, which a test
+  holds at zero (`prediction.test.ts`, digit for digit against `stepRoom`). **The network's**:
+  an input came late and the server stepped her again with the last one, held her still, or
+  dropped one of too many (`lib/online/inputQueue.ts`). Prediction cannot foresee those, so a
+  late input going up is corrected, by up to what she walked. A late state coming down is not:
+  the inputs reached the server in time. `predictionPlay.test.ts` plays whole matches through
+  a simulated slow link (`lib/onlineClient/lag.ts`), and the relay `pnpm server:lag` adds the
+  same to a browser's.
+
 - **What the players see** (`OnlineMatch`): the room's code, Copy link and the seats; a status
   line (connecting, reconnecting, "… joined", "… is reconnecting", "… is back", "… left");
   name tags over the others' heads, the account's handle or "Player N"; the round trip in a
-  corner (`NetReadout`), and for the admin the buffer's depth, states a second, KB/s received
-  and frames it could not read.
+  corner (`NetReadout`), and for the admin the buffer's depth, states a second, KB/s received,
+  frames it could not read, how far ahead of the server her character is ("Ahead", in ms),
+  and the corrections since the match began, each kind's count and its largest in cm
+  ("Corrected, rules", "Corrected, network").
 - **The two versions** a `hello` carries come from `PLAY_VERSIONS` (`infra/playVersions.ts`):
   `vite.config.mts` works them out with `config/vite/playVersions.ts`, as the server's build
   does, and writes them in as `__PLAY_VERSIONS__` (`playVersions.test.ts` checks them against

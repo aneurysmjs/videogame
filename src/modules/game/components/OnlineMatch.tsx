@@ -91,7 +91,7 @@ interface OnlineMatchProps {
   uid: string;
   /** Make a room, or join one by its code. */
   destination: PlayDestination;
-  /** The admin's readout: the buffer's depth, and what comes in a second. */
+  /** The admin's readout: the buffer's depth, what comes in a second, and the prediction. */
   detailed: boolean;
   /** Seated in room `code`: the page's address names it from now on. */
   onRoom: (code: string) => void;
@@ -276,6 +276,7 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
   const readout = useCallback((): Readout => {
     const stats = connectionRef.current?.stats();
     const depth = engineRef.current?.bufferDepth() ?? null;
+    const predicted = engineRef.current?.predictionStats() ?? null;
     return {
       roundTrip: stats?.roundTrip ?? null,
       quiet: (stats?.sinceState ?? 0) > RECONNECT.quiet,
@@ -283,6 +284,8 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
       states: stats?.states.count ?? 0,
       kilobytes: (stats?.received.bytes ?? 0) / 1000,
       unread: stats?.unread ?? 0,
+      ahead: predicted?.ahead ?? null,
+      corrections: predicted?.corrections ?? null,
     };
   }, []);
 

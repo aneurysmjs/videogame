@@ -60,6 +60,13 @@ vi.mock('@/modules/game/engine/createOnlineGame', () => ({
       setActive: game.setActive,
       play: game.play,
       bufferDepth: () => 3,
+      predictionStats: () => ({
+        ahead: 175,
+        corrections: {
+          rules: { count: 1, largest: 0.0003 },
+          network: { count: 3, largest: 0.1012 },
+        },
+      }),
       dispose: game.dispose,
     };
   },
@@ -268,6 +275,9 @@ describe('OnlineMatch', () => {
     expect(readout.getByText('50 ms')).toBeInTheDocument();
     expect(readout.getByText('60/s')).toBeInTheDocument();
     expect(readout.getByText('38.2 KB/s')).toBeInTheDocument();
+    expect(readout.getByText('175 ms')).toBeInTheDocument();
+    expect(readout.getByText('1, largest 0.03 cm')).toBeInTheDocument();
+    expect(readout.getByText('3, largest 10.12 cm')).toBeInTheDocument();
   });
 
   it('shows a player only the round trip', async () => {
@@ -275,6 +285,7 @@ describe('OnlineMatch', () => {
     await seat();
     expect(screen.getByText('42 ms')).toBeInTheDocument();
     expect(screen.queryByText('60/s')).not.toBeInTheDocument();
+    expect(screen.queryByText('175 ms')).not.toBeInTheDocument();
   });
 
   it('leaves, and lets go of the game, when it goes', async () => {
