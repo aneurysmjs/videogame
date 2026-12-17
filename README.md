@@ -136,8 +136,9 @@ shows what it adds. Then, in a match:
 - **Corrections.** An admin's readout shows "Ahead" (how far her character is ahead of the
   server's answer, about the round trip) and the corrections the server made, counted apart:
   "Corrected, rules" should stay at 0, or under a centimetre; "Corrected, network" counts the
-  inputs that came late, which the phone profile's rough patches make often, up to a metre or
-  so after a long one.
+  inputs that came late, held up by the network or by a page that stalled. The phone profile's
+  rough patches make them often, up to a metre or so after a long one; a frame that stalls
+  makes a few, of a step each (10 cm at a run).
 
 Stop the relay and the server with Ctrl-C, and start the server again with `pnpm server:start`
 to play without the delay.

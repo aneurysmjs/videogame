@@ -49,9 +49,10 @@ character predicted from them, the others a little in the past. Running it on on
   Corrections come in two kinds, counted apart. **The rules'**: the server used each input in
   time (`ack` went on as the tick did), so her step and the server's disagree, which a test
   holds at zero (`prediction.test.ts`, digit for digit against `stepRoom`). **The network's**:
-  an input came late and the server stepped her again with the last one, held her still, or
-  dropped one of too many (`lib/online/inputQueue.ts`). Prediction cannot foresee those, so a
-  late input going up is corrected, by up to what she walked. A late state coming down is not:
+  an input came late, held up by the network or by a frame of the page's that came late (a
+  stall of 120 ms empties the server's queue), and the server stepped her again with the last
+  one, held her still, or dropped one of too many (`lib/online/inputQueue.ts`). Prediction
+  cannot foresee those, so a late input going up is corrected, by up to what she walked. A late state coming down is not:
   the inputs reached the server in time. `predictionPlay.test.ts` plays whole matches through
   a simulated slow link (`lib/onlineClient/lag.ts`), and the relay `pnpm server:lag` adds the
   same to a browser's.

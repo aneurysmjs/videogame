@@ -24,9 +24,9 @@ import { createPlayerState, type PlayerState, stepPlayer } from '@/modules/game/
  *   silently; past `snapDistance` she is moved at once.
  * - **Two kinds are counted apart.** If `ack` went on exactly as the tick did, the server used
  *   each input once, in order, and a correction means the rules disagree: the client's step is
- *   not the server's, or its walls are not. Otherwise the network caused it: an input came late
- *   and the server stepped her again with the last one, or held her still, or too many waited and
- *   it dropped one. Prediction cannot foresee those.
+ *   not the server's, or its walls are not. Otherwise an input came late (the network held it, or
+ *   the page's frame came late) and the server stepped her again with the last one, or held her
+ *   still, or too many waited and it dropped one. Prediction cannot foresee those.
  *
  * The plan's decisions 37 to 42 (the API repo's `docs/engineering/two-player-online-multiplayer.md`)
  * set these rules and numbers.
