@@ -39,8 +39,11 @@ character predicted from them, the others a little in the past. Running it on on
   used (up to its `ack`) are dropped, and the rest are stepped again on top of where it put
   her. What that moves her by is a correction:
   - under 0.1 mm, the last digits: taken silently;
+  - up to 0.3 m (three steps at a run), drawn away slowly: a gap of its own that fades, 95% of
+    it in 0.3 s, so a late input's step shows less; it holds 0.3 m at most, and passes the rest
+    to the next;
   - up to 3 m, drawn away: a gap that fades, 95% of it in 0.1 s, and the camera follows her
-    as drawn;
+    as drawn (both gaps);
   - past 3 m, she is moved at once, and the camera cut.
 
   At most 1 s of inputs (60) is predicted past the server's answer; past that she stands until
@@ -52,9 +55,12 @@ character predicted from them, the others a little in the past. Running it on on
   holds at zero (`prediction.test.ts`, digit for digit against `stepRoom`). **The network's**:
   an input came late, held up by the network or by a frame of the page's that came late (a
   stall of 120 ms empties the server's queue), and the server stepped her again with the last
-  one, held her still, or dropped one of too many (`lib/online/inputQueue.ts`). Prediction
-  cannot foresee those, so a late input going up is corrected, by up to what she walked. A late state coming down is not:
-  the inputs reached the server in time. `predictionPlay.test.ts` plays whole matches through
+  one, held her still, dropped one of too many, or played a flood out two a tick after a stall
+  (`lib/online/inputQueue.ts`, whose cushion grows for an uneven link: "Ahead" shows that
+  wait too). Prediction cannot foresee those, so a late input going up is corrected, by up to
+  what she walked; after a stall of up to two seconds, little, since the server plays her
+  inputs out rather than dropping them. A late state coming down is not: the inputs reached the
+  server in time. `predictionPlay.test.ts` plays whole matches through
   a simulated slow link (`lib/onlineClient/lag.ts`), and the relay `pnpm server:lag` adds the
   same to a browser's.
 

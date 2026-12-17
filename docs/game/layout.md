@@ -201,7 +201,8 @@ src/modules/game/
                 #   protocol.ts (every message, read with zod: readClientMessage,
                 #   readServerMessage, encodeMessage, CLOSE_CODES), room.ts (a room's seats
                 #   and its step: takeSeat, dropSeat, returnToSeat, leaveSeat, queueSeatInput,
-                #   stepRoom, rosterOf, welcomeOf; TICK_RATE), inputQueue.ts, spawns.ts,
+                #   stepRoom, rosterOf, welcomeOf; TICK_RATE), inputQueue.ts (a seat's
+                #   inputs: its cushion, the drain, catching up after a stall), spawns.ts,
                 #   roomCodes.ts (freshRoomCode, isServerCharacter), versions.ts (the rules and
                 #   content hashes a hello carries: rulesFiles, rulesHash, contentHash,
                 #   isServerEntry), interpolation.ts (the site's alone: CLIENT_ONLY)
@@ -215,9 +216,11 @@ src/modules/game/
                 #   second's count and bytes, for the readout), prediction.ts (her own
                 #   character, stepped at once by each input as the server steps her and set
                 #   right by each state: predictInput, takeState, fadeGap, drawnPlayer,
-                #   predictStep, predictionSetup; PREDICTION; corrections by kind), lag.ts (a
+                #   predictStep, predictionSetup; PREDICTION; corrections by kind, the small
+                #   ones drawn away slowly), lag.ts (a
                 #   slow link, Node-safe: LAG_PROFILES, the weather of its rough patches,
-                #   oneWay, releaseTime, seededRandom; the tests' and scripts/play-lag.mts's)
+                #   oneWay, releaseTime, stallEnd, seededRandom; the tests' and
+                #   scripts/play-lag.mts's)
   engine/       # three.js + DOM, no React
     createGame.ts  # single-player: the loop (input → stepGame → events played → views
                    #   synced), the laser's port over the views, the shake and the kick of the

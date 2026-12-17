@@ -575,7 +575,7 @@ describe('what a client sends', () => {
     expect(refused).toEqual({ code: CLOSE_CODES.flooding, error: 'flooding' });
   });
 
-  it('inputs in bursts move her no faster, and the queue keeps the newest', async () => {
+  it('inputs in bursts move her no faster, and the newest is used', async () => {
     const server = await start();
     const { ana, ben } = await twoInARoom(server);
     const before = await newestState(ben);
@@ -587,8 +587,10 @@ describe('what a client sends', () => {
         ana.send(inputAt((seq += 1), { forward: 1 }));
       }
     }
-    await pause(300);
-    const after = await newestState(ben);
+    const after = (await ben.next(
+      (message) => isState(message) && message.seats[0]?.ack === 80,
+      3000,
+    )) as StateMessage;
     const from = before.seats[0]?.player.position;
     const to = after.seats[0]?.player.position;
     const seconds = (after.tick - before.tick) / 60;
@@ -597,8 +599,64 @@ describe('what a client sends', () => {
     expect(from && to && Math.hypot(to.x - from.x, to.z - from.z)).toBeLessThanOrEqual(
       SETUP.speed * seconds + 0.01,
     );
-    expect(after.seats[0]?.ack).toBe(80);
+    // More came than ticks ran, with no gap: none is made up, and the queue drained what was over.
+    expect(health.totals.inputsCaughtUp).toBe(0);
     expect(health.totals.inputsDropped).toBeGreaterThan(0);
+  });
+
+  it('reports each seat’s queue in its minute line', async () => {
+    const server = await start({ timing: { report: 2000 } });
+    const { ana, room } = await twoInARoom(server);
+    let seq = 0;
+    // Ana's page sends 15 inputs at once every 400 ms; Ben's sends nothing.
+    for (let burst = 0; burst < 3; burst++) {
+      await pause(400);
+      for (let sent = 0; sent < 15; sent++) {
+        ana.send(inputAt((seq += 1), { forward: 1 }));
+      }
+    }
+    let load: Record<string, unknown> | undefined;
+    for (let waited = 0; !load && waited < 3000; waited += 50) {
+      await pause(50);
+      load = server.lines.find((line) => line.event === 'load');
+    }
+
+    expect(load?.bySeat).toEqual([
+      {
+        room,
+        seat: 0,
+        connected: true,
+        dropped: expect.any(Number),
+        caughtUp: expect.any(Number),
+        repeated: expect.any(Number),
+        still: expect.any(Number),
+        longestGapMs: expect.any(Number),
+        cushion: expect.any(Number),
+        cushionMost: expect.any(Number),
+      },
+      {
+        room,
+        seat: 1,
+        connected: true,
+        dropped: 0,
+        caughtUp: 0,
+        repeated: 0,
+        still: expect.any(Number),
+        // No input has come from his page: the whole time is one gap.
+        longestGapMs: expect.any(Number),
+        cushion: 2,
+        cushionMost: 2,
+      },
+    ]);
+    const [anas] = (load?.bySeat ?? []) as {
+      caughtUp: number;
+      longestGapMs: number;
+      cushionMost: number;
+    }[];
+    // Her page sent nothing for about 150 ms after using each burst: a gap, and caught up after.
+    expect(anas.longestGapMs).toBeGreaterThan(100);
+    expect(anas.caughtUp).toBeGreaterThan(0);
+    expect(anas.cushionMost).toBeGreaterThan(2);
   });
 });
 

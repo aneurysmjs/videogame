@@ -6,14 +6,18 @@
 //
 //   PORT=4012 pnpm server:start
 //   pnpm server:lag [--profile steady|phone] [--delay <ms>] [--jitter <ms>] [--seed <n>]
+//                   [--stall <ms> --stall-every <s> [--stall-way up|both]]
 //                   [--listen <port>] [--to <port>]
 //
 // It listens on 4002, where the site and the API's PLAY_URL look for the game server, and passes
 // each connection on to 4012 on this machine. `--profile steady` (the default) adds 150 ms of round
 // trip; `--profile phone` 106 to 139 ms, with rough patches of 204 to 742 ms every 10 to 20 s, as
 // the second player's ping showed in the plan's Phase 5. `--delay` and `--jitter` set the round
-// trip and its spread in ms, over the profile's. The lag model is `lib/onlineClient/lag.ts`, the
-// one the prediction's tests play through, and `--seed` makes a run's randomness the same again.
+// trip and its spread in ms, over the profile's. `--stall` and `--stall-every` add a stall: every
+// so many seconds of each connection, nothing goes through for so many ms, then everything at
+// once, as the live matches showed after a lost packet. It holds the page's inputs alone, or with
+// `--stall-way both` the server's states too. The lag model is `lib/onlineClient/lag.ts`, the one
+// the prediction's tests play through, and `--seed` makes a run's randomness the same again.
 //
 // Each connection prints a line as it opens and as it closes; a rough patch prints as it begins
 // and as it ends. A side that closes, or breaks, closes the other once what it sent before has
@@ -29,6 +33,8 @@ import {
   type Random,
   releaseTime,
   seededRandom,
+  type Stalls,
+  stallEnd,
   startWeather,
   type Weather,
   weatherAt,
@@ -36,7 +42,7 @@ import {
 
 const USAGE =
   'Usage: pnpm server:lag [--profile steady|phone] [--delay <ms>] [--jitter <ms>] [--seed <n>] ' +
-  '[--listen <port>] [--to <port>]';
+  '[--stall <ms> --stall-every <s> [--stall-way up|both]] [--listen <port>] [--to <port>]';
 
 /** Where it listens: the game server's usual port, where the site and the API look for it. */
 const LISTEN = 4002;
@@ -55,6 +61,8 @@ interface Held {
 
 /** One direction of one connection. */
 interface Way {
+  /** Which way it goes: the page's inputs up, the server's states down. */
+  going: 'up' | 'down';
   to: Socket;
   queue: Held[];
   /** When the last bytes queued go: nothing queued after them goes before. */
@@ -62,10 +70,11 @@ interface Way {
   timer: ReturnType<typeof setTimeout> | null;
 }
 
-/** One connection's link: its weather, shared both ways, and its own randomness. */
+/** One connection's link: its weather, shared both ways, its own randomness, and when it opened. */
 interface Link {
   weather: Weather;
   random: Random;
+  opened: number;
 }
 
 function fail(message: string): never {
@@ -120,6 +129,7 @@ function pump(way: Way): void {
 interface HoldParams {
   link: Link;
   profile: LagProfile;
+  stalls: Stalls | null;
   /** The connection's number, for what it prints. */
   number: number;
 }
@@ -128,9 +138,11 @@ interface HoldParams {
 function hold(
   way: Way,
   bytes: Uint8Array | string | null,
-  { link, profile, number }: HoldParams,
+  { link, profile, stalls, number }: HoldParams,
 ): void {
-  const at = performance.now();
+  const now = performance.now();
+  const stalled = stalls !== null && (way.going === 'up' || stalls.both);
+  const at = stalled ? link.opened + stallEnd(now - link.opened, stalls) : now;
   const was = link.weather.rough;
   link.weather = weatherAt(link.weather, { profile, at, random: link.random });
   if (link.weather.rough !== was) {
@@ -147,8 +159,8 @@ function hold(
   pump(way);
 }
 
-function wayTo(to: Socket): Way {
-  return { to, queue: [], last: 0, timer: null };
+function wayTo(to: Socket, going: Way['going']): Way {
+  return { going, to, queue: [], last: 0, timer: null };
 }
 
 const OPTIONS = {
@@ -156,6 +168,9 @@ const OPTIONS = {
   delay: { type: 'string' },
   jitter: { type: 'string' },
   seed: { type: 'string' },
+  stall: { type: 'string' },
+  'stall-every': { type: 'string' },
+  'stall-way': { type: 'string' },
   listen: { type: 'string' },
   to: { type: 'string' },
 } as const;
@@ -181,6 +196,19 @@ const profile: LagProfile = {
   jitter: numberOf(values.jitter, 0) ?? base.jitter,
 };
 const seed = numberOf(values.seed, 0) ?? 1;
+const stallFor = numberOf(values.stall, 1);
+const stallEvery = numberOf(values['stall-every'], 1);
+const stallWay = values['stall-way'] ?? 'up';
+if ((stallFor === undefined) !== (stallEvery === undefined) || !['up', 'both'].includes(stallWay)) {
+  fail(USAGE);
+}
+const stalls: Stalls | null =
+  stallFor !== undefined && stallEvery !== undefined
+    ? { lasting: stallFor, every: stallEvery * 1_000, both: stallWay === 'both' }
+    : null;
+if (stalls && stalls.lasting >= stalls.every) {
+  fail('A stall must be shorter than the time between two.');
+}
 const listen = numberOf(values.listen, 1) ?? LISTEN;
 const to = numberOf(values.to, 1) ?? TO;
 let opened = 0;
@@ -189,11 +217,16 @@ const relay = createServer((page) => {
   opened += 1;
   const number = opened;
   const random = seededRandom(seed + number);
-  const link: Link = { weather: startWeather({ profile, at: performance.now(), random }), random };
+  const openedAt = performance.now();
+  const link: Link = {
+    weather: startWeather({ profile, at: openedAt, random }),
+    random,
+    opened: openedAt,
+  };
   const server = createConnection({ host: HOST, port: to });
-  const up = wayTo(server);
-  const down = wayTo(page);
-  const params = { link, profile, number };
+  const up = wayTo(server, 'up');
+  const down = wayTo(page, 'down');
+  const params = { link, profile, stalls, number };
   page.setNoDelay(true);
   server.setNoDelay(true);
   console.log(`connection ${number} opened`);
@@ -225,9 +258,13 @@ relay.listen(listen, HOST, () => {
   const rough = profile.rough
     ? `, rough patches of ${profile.rough.roundTrip.join(' to ')} ms`
     : '';
+  const stalling = stalls
+    ? `, a stall of ${stalls.lasting} ms every ${stalls.every / 1_000} s` +
+      ` (${stalls.both ? 'both ways' : 'inputs only'})`
+    : '';
   console.log(
     `${HOST}:${listen} → ${HOST}:${to}, ${profile.delay} ms of round trip added` +
-      ` (+ up to ${profile.jitter} ms)${rough}; seed ${seed}`,
+      ` (+ up to ${profile.jitter} ms)${rough}${stalling}; seed ${seed}`,
   );
 });
 

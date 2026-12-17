@@ -126,6 +126,7 @@ PORT=4012 pnpm server:start
 pnpm server:lag                    # 150 ms of round trip added
 pnpm server:lag --profile phone    # 106 to 139 ms, with rough patches of 204 to 742 ms
 pnpm server:lag --delay 300 --jitter 50
+pnpm server:lag --delay 100 --stall 1500 --stall-every 20  # nothing through for 1.5 s every 20 s
 ```
 
 The relay prints a line for each connection and each rough patch; the corner's "Round trip"
@@ -138,7 +139,14 @@ shows what it adds. Then, in a match:
   "Corrected, rules" should stay at 0, or under a centimetre; "Corrected, network" counts the
   inputs that came late, held up by the network or by a page that stalled. The phone profile's
   rough patches make them often, up to a metre or so after a long one; a frame that stalls
-  makes a few, of a step each (10 cm at a run).
+  makes a few, of a step each (10 cm at a run), drawn away over 0.3 s.
+- **A stall.** With `--stall`, every `--stall-every` seconds nothing goes through for that long,
+  then everything at once, as the live matches showed after a lost packet (`--stall-way both`
+  holds the server's states too). Her own page stands once she is a second ahead, and after a
+  stall of up to two seconds is not pulled back; the other browser sees her stand, then run at
+  twice her speed for as long as she stood, while the server plays her inputs out. The server's
+  `load` line each minute gives each seat's figures (`bySeat`): `longestGapMs` is the stall,
+  `caughtUp` the inputs played out.
 
 Stop the relay and the server with Ctrl-C, and start the server again with `pnpm server:start`
 to play without the delay.

@@ -27,6 +27,16 @@ socket to that server and sends the ticket in its `hello`.
   `compose.yml`, `nginx-play.sh` (nginx's `/play` on the droplet, below), `.env.example`, and
   `ticket-example.json`, a byte-for-byte copy of the API's `crates/play/ticket-example.json`:
   the API's test makes that token, and `tickets.test.ts` takes it.
+- **Each seat's inputs wait in a queue** (`lib/online/inputQueue.ts`), one used a tick. Its
+  cushion, the inputs it holds to absorb uneven arrivals, is each seat's own: 2 (33 ms), one
+  more for each run of ticks that found nothing waiting, up to 6 (100 ms), and one less after
+  each 10 s with none. Over the cushion for half a second, it drops the oldest, one a tick; it
+  holds two seconds at most (120), past the live matches' longest stall (1.7 s). After she
+  stood for want of inputs (6 empty ticks), a flood is played out two a tick, for as many ticks
+  as she stood, so from the moment her inputs stopped she never goes further than her speed
+  allows. What she is owed lasts until the queue has been back to its cushion for half a
+  second, since a stall's backlog can come in parts, a round trip apart. The plan's decisions
+  44 to 46.
 - **Its build** (`pnpm server:build`): two Vite SSR builds of `server/vite.config.mts` (the
   server, then `--mode client`), with `@` aliased to `src` and `ssr.noExternal: true`, so ws and
   zod go into the one file, which runs with no `node_modules`. It writes the `rules` and
@@ -45,6 +55,11 @@ socket to that server and sends the ticket in its `hello`.
   `server/.env.example` is committed.
 - **It logs one JSON object a line** (`open`, `seated`, `room-made`, `close` with its code and
   reason, `load` once a minute, …), never a ticket, a resume token, the secret or an address.
+  `load` gives the room's totals (`inputsDropped`, `inputsCaughtUp`, `repeated`, `still`, …) and
+  `bySeat`, a line for each seat with someone in it since the last report: its `room` and
+  `seat` (as `seated` names them), `connected`, `dropped`, `caughtUp`, `repeated`, `still`,
+  `longestGapMs` (the longest run of ticks with nothing from that page: a stall's length) and
+  its `cushion`, now and at most (`cushionMost`). So a live check can tell whose link stalled.
   `GET /health` on the same port says its load: rooms, sockets, whether it takes new rooms, its
   ticks, late ticks, states and bytes sent, its loop's delay, its garbage collection and its
   memory.
