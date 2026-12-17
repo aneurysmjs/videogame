@@ -33,8 +33,21 @@ import {
   bufferState,
   type ViewClock,
 } from '@/modules/game/lib/online/interpolation';
-import type { StateMessage, WelcomeMessage } from '@/modules/game/lib/online/protocol';
+import type { PlayerInput, StateMessage, WelcomeMessage } from '@/modules/game/lib/online/protocol';
+import type { RoomSetup } from '@/modules/game/lib/online/room';
 import { NOTHING_PRESSED, type StepControls } from '@/modules/game/lib/onlineClient/inputs';
+import {
+  type Corrections,
+  drawnPlayer,
+  fadeGap,
+  type Prediction,
+  predictInput,
+  predictionSetup,
+  restartPrediction,
+  START_PREDICTION,
+  takeState,
+} from '@/modules/game/lib/onlineClient/prediction';
+import type { PlayerState } from '@/modules/game/lib/physics';
 import { aimPoint } from '@/modules/game/lib/shooting';
 
 /** How far over her head a name tag sits, past her height, in metres. */
@@ -55,13 +68,25 @@ const TAG_STYLE: Partial<CSSStyleDeclaration> = {
   willChange: 'transform',
 };
 
+/** How her prediction is going, for the admin's readout. */
+export interface PredictionStats {
+  /** How far ahead of the server's answer she is: the inputs it has not used yet, in ms. */
+  ahead: number;
+  /** What the server's states set right, by kind, since the match began. */
+  corrections: Corrections;
+}
+
 export interface OnlineGame {
   /**
    * Seated, the first time or again (a return, a new join): a new buffer and view clock at the
-   * rates it gives, her seat, and the camera cut to her rather than glide there.
+   * rates it gives, her seat, her prediction started again, and the camera cut to her rather than
+   * glide there.
    */
   welcome(message: WelcomeMessage): void;
-  /** A state, put in the buffer at its tick: drawn a little later, between its neighbours. */
+  /**
+   * A state: put in the buffer at its tick, for the others, drawn a little later between its
+   * neighbours; and taken as the server's answer for her, which sets her prediction right.
+   */
   state(message: StateMessage): void;
   /**
    * The name tag over each seat's character, by seat; `null` for none (her own, a free seat).
@@ -69,8 +94,8 @@ export interface OnlineGame {
    */
   setLabels(labels: readonly (string | null)[]): void;
   /**
-   * Whether her keys and mouse play (not while a menu is open). Going from playing to not, one
-   * input with nothing pressed is sent, so she stops at once.
+   * Whether her keys and mouse play. While they don't (a menu is open), an input with nothing
+   * pressed is sent each step, so she stops at once, and her prediction goes on with the server.
    */
   setActive(active: boolean): void;
   /**
@@ -80,13 +105,17 @@ export interface OnlineGame {
   play(): void;
   /** Ticks between the newest state and the moment drawn, or `null` before any state. */
   bufferDepth(): number | null;
+  predictionStats(): PredictionStats;
   dispose(): void;
 }
 
 /** How the online game reports to the page. Called from the frame loop: keep them cheap. */
 export interface OnlineGameEvents {
-  /** One step's controls, 60 a second while she plays: for the connection to send. */
-  onInput?(controls: StepControls): void;
+  /**
+   * One step's controls, 60 a second: for the connection to send. It answers with the input it
+   * sent, as the server reads it, or `null` for none: she is predicted by what it gives back.
+   */
+  onInput?(controls: StepControls): PlayerInput | null;
   /** The pointer was locked to the game, or let go (Escape, another window). */
   onPointerLock?(locked: boolean): void;
   /** How far along the models' files are. */
@@ -106,16 +135,20 @@ export interface CreateOnlineGameParams {
 }
 
 /**
- * Start an online match's view inside `container`: the level, a character for each seat drawn
- * where the server's states put it, and the camera behind her own. It simulates nobody, not even
- * her: each step it reads her keys, the camera and what the crosshair is on, and hands them to the
- * page as an input to send (`events.onInput`). The states the page hands back are drawn a little
- * in the past, sliding between the two either side of the moment drawn (`lib/online/
- * interpolation.ts`). Browser-only (WebGL). Everything it creates is released by `dispose()`.
+ * Start an online match's view inside `container`: the level, a character for each seat, and the
+ * camera behind her own. Each step it reads her keys, the camera and what the crosshair is on,
+ * and hands them to the page as an input to send (`events.onInput`).
  *
- * Built from what single-player is built from (the stage, the following camera, the keyboard and
- * the mouse), with a frame of its own: no rules run here, so there are no enemies, drones, shots or
- * sounds to draw.
+ * - **Her own character is predicted** (`lib/onlineClient/prediction.ts`): each input the page
+ *   sends steps her at once, as the server will, and each state the page hands back sets her
+ *   right. A correction is drawn away over a tenth of a second, unless it is too far.
+ * - **The others are drawn a little in the past**, sliding between the two states either side of
+ *   the moment drawn (`lib/online/interpolation.ts`).
+ *
+ * Browser-only (WebGL). Everything it creates is released by `dispose()`. Built from what
+ * single-player is built from (the stage, the following camera, the keyboard and the mouse), with
+ * a frame of its own: only her steps run here, so there are no enemies, drones, shots or sounds to
+ * draw.
  */
 export function createOnlineGame(
   container: HTMLElement,
@@ -232,7 +265,13 @@ export function createOnlineGame(
   let rates: Rates = { tickRate: 60, sendRate: 60 };
   /** Her seat, as the last `welcome` said. */
   let you = 0;
-  /** Cut the camera to her at the next frame: the first, and after each `welcome`. */
+  /** The room as the server plays it, worked out at each `welcome`: what she is predicted on. */
+  let setup: RoomSetup | null = null;
+  let prediction: Prediction = START_PREDICTION;
+  /**
+   * Cut the camera to her at the next frame: the first, after each `welcome`, and after a
+   * correction too far to draw away.
+   */
   let snap = true;
   /** Seats seen in the last frame: a seat drawn for the first time is turned at once. */
   const seen: boolean[] = [];
@@ -240,25 +279,40 @@ export function createOnlineGame(
   /** The fixed steps owed: 60 inputs a second, whatever the screen's rate. */
   let steps: Clock = START_CLOCK;
 
+  /** Hand `controls` to the page to send, and step her by what it sent. */
+  function send(controls: StepControls) {
+    const sent = events.onInput?.(controls) ?? null;
+    if (sent !== null && setup !== null) {
+      prediction = predictInput(prediction, { input: sent, setup, seat: you });
+    }
+  }
+
   /** One input with nothing pressed: she stops at once, rather than when the server gives up. */
-  const still = () =>
-    events.onInput?.({ intent: NOTHING_PRESSED, yaw: mouse.orbit().yaw, pointing: null });
+  const still = () => send({ intent: NOTHING_PRESSED, yaw: mouse.orbit().yaw, pointing: null });
+  // A hidden tab draws no frames, so it sends no steps: one still input, and the server holds
+  // her there. Her prediction goes on from the states that still come.
   const onVisibility = () => {
-    if (document.hidden && active) {
+    if (document.hidden) {
       still();
     }
   };
   document.addEventListener('visibilitychange', onVisibility);
 
   /** One step's input: her keys, the camera's yaw, and the heading to what the crosshair is on. */
-  function step(at: Vec3 | null) {
+  function step() {
+    if (!active) {
+      still();
+      return;
+    }
     const orbit = mouse.orbit();
     const intent = input.read();
     const ray = follow.aimRay();
+    // Where she will be as the server takes this input: where she is predicted.
+    const at: Vec3 | null = prediction.player?.position ?? null;
     const pointedAt =
       at &&
       aimPoint({ origin: ray.origin, direction: ray.direction, level, minDistance: ray.near });
-    events.onInput?.({
+    send({
       intent,
       yaw: orbit.yaw,
       pointing: pointedAt ? headingToward(at, pointedAt) : null,
@@ -306,23 +360,27 @@ export function createOnlineGame(
     steps = ticked.clock;
     const { real } = ticked;
 
+    // Her steps first: what she pressed moves her in the frame drawn next.
+    for (let count = 0; count < ticked.steps; count++) {
+      step();
+    }
+    prediction = fadeGap(prediction, real);
+
     clock = advanceClock(clock, { buffer, elapsed: real, rates });
-    const drawnSeats =
+    const sampled =
       clock.tick === null
         ? []
         : sampleSeats(buffer, { tick: clock.tick, tickRate: rates.tickRate });
     if (clock.tick !== null) {
       buffer = pruneBuffer(buffer, clock.tick);
     }
+    const drawnSeats = withOwn(sampled, {
+      own: drawnPlayer(prediction, ticked.alpha),
+      seat: you,
+    });
     drawSeats(drawnSeats, real);
 
     const mine = drawnSeats[you] ? views[you] : undefined;
-    if (active) {
-      const at = mine ? mine.root.position : null;
-      for (let count = 0; count < ticked.steps; count++) {
-        step(at);
-      }
-    }
     follow.place({ character: mine?.root ?? standIn, frameTime: real, snap });
     snap = snap && !mine;
 
@@ -341,12 +399,25 @@ export function createOnlineGame(
       clock = START_VIEW_CLOCK;
       rates = { tickRate: message.tickRate, sendRate: message.sendRate };
       you = message.you;
+      setup = predictionSetup({
+        level,
+        seats: message.seats.length,
+        speed: content.player.tuning.speed,
+      });
+      // A new socket counts its inputs from 1 again: what was predicted on the last one is gone.
+      prediction = restartPrediction(prediction);
       snap = true;
       seen.length = 0;
     },
 
     state(message) {
       buffer = bufferState(buffer, message);
+      const seat = message.seats[you];
+      if (seat && setup !== null) {
+        const taken = takeState(prediction, { seat, tick: message.tick, setup, index: you });
+        prediction = taken.prediction;
+        snap = snap || (taken.correction?.snapped ?? false);
+      }
     },
 
     setLabels(next) {
@@ -354,9 +425,6 @@ export function createOnlineGame(
     },
 
     setActive(next) {
-      if (active && !next) {
-        still();
-      }
       active = next;
     },
 
@@ -369,6 +437,13 @@ export function createOnlineGame(
       return clock.tick === null || states.length === 0
         ? null
         : states[states.length - 1].tick - clock.tick;
+    },
+
+    predictionStats() {
+      return {
+        ahead: prediction.pending.length * STEP * 1000,
+        corrections: prediction.corrections,
+      };
     },
 
     dispose() {
@@ -389,6 +464,27 @@ export function createOnlineGame(
       }
     },
   };
+}
+
+/** Her own seat, to draw where her prediction has her. */
+interface OwnSeat {
+  /** Her state as drawn, or `null` before the first state: then the states draw her. */
+  own: PlayerState | null;
+  seat: number;
+}
+
+/** `seats` as the states draw them, with her own drawn where her prediction has her. */
+function withOwn(
+  seats: readonly (DrawnSeat | null)[],
+  { own, seat: you }: OwnSeat,
+): readonly (DrawnSeat | null)[] {
+  if (own === null) {
+    return seats;
+  }
+
+  return Array.from({ length: Math.max(seats.length, you + 1) }, (_, seat) =>
+    seat === you ? { connected: true, player: own } : (seats[seat] ?? null),
+  );
 }
 
 /** What a name tag is placed by: the character's root, and whether its player is connected. */

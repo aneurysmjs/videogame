@@ -1,6 +1,7 @@
 import { type FC, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import type { CorrectionCount, Corrections } from '@/modules/game/lib/onlineClient/prediction';
 
 /** What the readout shows, read every `READ_EVERY`. */
 export interface Readout {
@@ -16,6 +17,10 @@ export interface Readout {
   kilobytes: number;
   /** Frames the page could not read. */
   unread: number;
+  /** How far ahead of the server's answer her character is, in ms; `null` before the game. */
+  ahead: number | null;
+  /** What the server set right of her character since the match began; `null` before the game. */
+  corrections: Corrections | null;
 }
 
 /** How often the readout is read, in ms: often enough to see a stall, not every frame. */
@@ -24,7 +29,10 @@ export const READ_EVERY = 500;
 interface NetReadoutProps {
   /** Reads the connection and the game as they are now. */
   read: () => Readout;
-  /** The admin's: the buffer, and what comes in a second, besides the round trip. */
+  /**
+   * The admin's: the buffer, what comes in a second, and how her prediction goes, besides the
+   * round trip.
+   */
   detailed: boolean;
   className?: string;
 }
@@ -43,8 +51,11 @@ const Row: FC<RowProps> = ({ label, children }) => (
 
 /**
  * The connection, in a corner of an online match: every player sees the round trip, and a mark
- * when no state has come for a second; the admin also sees the buffer's depth and what comes in a
- * second. It reads what it shows itself, twice a second, so the page around it is not drawn again.
+ * when no state has come for a second; the admin also sees the buffer's depth, what comes in a
+ * second, how far ahead of the server her character is, and what the server set right of it, kept
+ * apart by why (`lib/onlineClient/prediction.ts`): the rules disagreed, or the network made an
+ * input late. It reads what it shows itself, twice a second, so the page around it is not drawn
+ * again.
  */
 export const NetReadout: FC<NetReadoutProps> = ({ read, detailed, className }) => {
   const { t } = useTranslation();
@@ -57,6 +68,16 @@ export const NetReadout: FC<NetReadoutProps> = ({ read, detailed, className }) =
 
   const ms = (value: number | null) =>
     value === null ? '–' : t('online.readout.milliseconds', { value: Math.round(value) });
+  // A count, and the largest in cm: to a tenth of a millimetre, the least one counted.
+  const corrected = (value: CorrectionCount | undefined) =>
+    value === undefined
+      ? '–'
+      : value.count === 0
+        ? '0'
+        : t('online.readout.corrections', {
+            times: value.count,
+            largest: (value.largest * 100).toFixed(2),
+          });
 
   return (
     <div
@@ -83,6 +104,13 @@ export const NetReadout: FC<NetReadoutProps> = ({ read, detailed, className }) =
               {t('online.readout.kilobytes_per_second', { value: now.kilobytes.toFixed(1) })}
             </Row>
             <Row label={t('online.readout.unread')}>{String(now.unread)}</Row>
+            <Row label={t('online.readout.ahead')}>{ms(now.ahead)}</Row>
+            <Row label={t('online.readout.corrected_rules')}>
+              {corrected(now.corrections?.rules)}
+            </Row>
+            <Row label={t('online.readout.corrected_network')}>
+              {corrected(now.corrections?.network)}
+            </Row>
           </>
         )}
       </dl>

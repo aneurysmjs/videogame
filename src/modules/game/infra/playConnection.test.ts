@@ -209,6 +209,23 @@ describe('in the room', () => {
     expect(inputs[1].pointing).toBeCloseTo(-7 + 2 * Math.PI);
   });
 
+  it('gives back what it sent, as the server reads it, and null for nothing sent', async () => {
+    const connection = connect({ room: null, level: 'yard' });
+    await vi.advanceTimersByTimeAsync(0);
+    last().handlers.onOpen();
+    const before = connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
+    serverSays(WELCOME);
+    const sent = connection.send({ intent: NOTHING_PRESSED, yaw: 0.1 + 0.2, pointing: 1 / 3 });
+    connection.leave();
+    const after = connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
+
+    const { t: _input, ...read } = last().sent.filter((message) => message.t === 'input')[0];
+    expect(before).toBeNull();
+    expect(sent).toStrictEqual(read);
+    expect(sent).toMatchObject({ seq: 1 });
+    expect(after).toBeNull();
+  });
+
   it('pings every 2 s, and the pong gives the round trip', async () => {
     const connection = await seated();
     await vi.advanceTimersByTimeAsync(2_000);

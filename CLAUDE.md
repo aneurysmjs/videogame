@@ -62,7 +62,7 @@ but not 23. On an older Node the `.mts` scripts fail with `ERR_UNKNOWN_FILE_EXTE
   them.
 - Assets (`pnpm asset:add`, `pnpm characters`, `pnpm assets`), the cut bench
   (`pnpm bench:cuts`) and the game server (`pnpm server:build`, `server:start`, `server:client`,
-  `server:load`): see [docs/commands.md](docs/commands.md).
+  `server:load`, `server:lag`): see [docs/commands.md](docs/commands.md).
 - **Deploying is a push to `main`**: AWS Amplify builds it (`amplify.yml`). See
   [docs/hosting.md](docs/hosting.md). The same push deploys the game server to the droplet when
   what it runs changed (`.github/workflows/play.yml`): see

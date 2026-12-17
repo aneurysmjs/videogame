@@ -71,6 +71,11 @@ Node first (below).
   the server's `PLAY_TICKET_SECRET` and `PLAY_SERVER_ID` in the environment: the cgroup read
   over SSH and the health through a tunnel. `.github/workflows/play-runs.yml` runs it (see "The
   game server")
+- `pnpm server:lag` — a slow network in front of the game server (`scripts/play-lag.mts`): a
+  relay on 4002 that passes each connection on to the server on 4012 (`PORT=4012 pnpm
+server:start`), holding the bytes each way and letting them go in order, as TCP does. 150 ms
+  of round trip by default; `--profile phone` is 106 to 139 ms with rough patches of 204 to
+  742 ms; `--delay`, `--jitter`, `--seed`, `--listen`, `--to` (see README.md's "A slow network")
 - `pnpm typecheck` — `tsc --noEmit`, then `tsc -p scripts` for the scripts (their own config:
   Node's module resolution, `strict`). **`vite build` transpiles but does not type-check**, so
   this is the only thing that catches type errors. Keep it green.

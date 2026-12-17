@@ -5,7 +5,9 @@ import {
   type CloseReason,
   encodeMessage,
   type HelloMessage,
+  type PlayerInput,
   PROTOCOL_VERSION,
+  readClientMessage,
   readServerMessage,
   type RosterSeat,
   type StateMessage,
@@ -145,8 +147,11 @@ export interface PlayConnectionParams {
 }
 
 export interface PlayConnection {
-  /** Send one step's input: dropped while the page is not in the room. */
-  send(controls: StepControls): void;
+  /**
+   * Send one step's input: dropped while the page is not in the room. What it sent, as the server
+   * reads it, or `null` for nothing sent: what the page predicts her by.
+   */
+  send(controls: StepControls): PlayerInput | null;
   /** Leave the room: the seat is freed at once, and the session ends as `left`. */
   leave(): void;
   stats(): NetStats;
@@ -374,10 +379,21 @@ export function createPlayConnection(
 
   return {
     send(controls) {
-      if (seated && !ended) {
-        seq += 1;
-        socket?.send(encodeMessage({ t: 'input', ...inputFor(seq, controls) }));
+      if (!seated || ended || socket === null) {
+        return null;
       }
+      seq += 1;
+      const text = encodeMessage({ t: 'input', ...inputFor(seq, controls) });
+      socket.send(text);
+      // Read back from the text, as the server reads it: the page predicts her from the very
+      // digits the server will step her with.
+      const read = readClientMessage(text);
+      if (!read.ok || read.message.t !== 'input') {
+        return null;
+      }
+      const { t: _input, ...sent } = read.message;
+
+      return sent;
     },
 
     leave,
