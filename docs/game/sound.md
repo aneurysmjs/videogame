@@ -2,9 +2,9 @@
 
 Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
 
-- **Sound** (`lib/sound.ts`, `engine/sound.ts`): seventeen sounds played once, one file each
+- **Sound** (`lib/sound.ts`, `engine/sound.ts`): eighteen sounds played once, one file each
   (the player's shot, a drone's shot, an enemy's bolt, an enemy going down, the player going
-  down, a jump, the laser coming on, going off and cutting, a rocket launched, a rocket or a
+  down, a jump, the laser coming on, going off, cutting and overheating, a rocket launched, a rocket or a
   grenade bursting, a piece knocking against something, a grenade launched and a grenade
   bouncing, a reload begun and done, and a trigger pulled on an empty magazine), two loops,
   the laser's hum and its sizzle, and the enemies' sounds, which the editor gives from any
@@ -68,7 +68,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `laser-hum`, `laser-sizzle`, `piece-clank`, and `weapon-reload`, `weapon-reloaded`,
     `weapon-dry-fire`) from sine waves and seeded noise (the same bytes every run), so nobody
     else's sound is in them and there is nothing to license. The reload's three are stand-ins
-    (clicks of metal): the owner will give recordings.
+    (clicks of metal): the owner will give recordings. The laser overheating is not made: it is
+    a recording the owner gave (`laser-overheat.mp3`, see the sounds' README).
     Change a sound by changing the numbers there. They are meant to recall the hum of a film's
     energy sword without being it: never replace them with a clip taken from a film or a game,
     whatever license the upload claims.

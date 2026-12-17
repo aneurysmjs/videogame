@@ -28,6 +28,7 @@ import {
   type Box,
   type Vec3,
 } from '@/modules/game/lib/level';
+import type { MagazineTuning } from '@/modules/game/lib/magazine';
 import { type PropFit, PROP_FITS } from '@/modules/game/lib/propFit';
 import { LOOP_NAMES, type LoopName, SOUND_NAMES, type SoundName } from '@/modules/game/lib/sound';
 import { type TuningField, TUNING_FIELDS } from '@/modules/game/lib/tuning';
@@ -132,6 +133,18 @@ export const launcherTuningSchema = groupSchema(TUNING_FIELDS.launchers);
 
 /** A weapon's magazine: the editor's rows (`TUNING_FIELDS.magazines`). */
 export const magazineTuningSchema = groupSchema(TUNING_FIELDS.magazines);
+
+/**
+ * A weapon's magazine in its file: the editor's rows, and the spare rounds it reloads from, if it
+ * has a reserve (its file's alone, as a fire's burst is).
+ */
+export const magazineSchema = z.strictObject({
+  ...groupShape(TUNING_FIELDS.magazines),
+  reserve: z.number().int().min(0).max(999).optional(),
+}) satisfies z.ZodType<MagazineTuning>;
+
+/** A beam's heat: the editor's rows (`TUNING_FIELDS.heats`). */
+export const heatTuningSchema = groupSchema(TUNING_FIELDS.heats);
 
 /** How a weapon kicks: the editor's rows (`TUNING_FIELDS.recoils`). */
 export const recoilTuningSchema = groupSchema(TUNING_FIELDS.recoils);
@@ -276,7 +289,8 @@ export const weaponDefinitionSchema = z.strictObject({
   cutFace: cutFaceSchema,
   tuning: weaponTuningSchema,
   fire: fireSchema,
-  magazine: strictGroupSchema(TUNING_FIELDS.magazines).optional(),
+  magazine: magazineSchema.optional(),
+  heat: strictGroupSchema(TUNING_FIELDS.heats).optional(),
   recoil: strictGroupSchema(TUNING_FIELDS.recoils).optional(),
   launcher: strictGroupSchema(TUNING_FIELDS.launchers).optional(),
   grenade: grenadeSchema.optional(),

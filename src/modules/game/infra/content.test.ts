@@ -339,6 +339,27 @@ describe('holds and weapons', () => {
     expect(parsed.recoil).toBeUndefined();
   });
 
+  it("takes a magazine's spare rounds, a whole number, and a beam's heat within its rows", () => {
+    const lobber = CONTENT.weapons.find(({ magazine }) => magazine)!;
+    const laser = CONTENT.weapons.find(({ heat }) => heat)!;
+    const withFile = (weapon: unknown, id: string) =>
+      readContent(files({ weapons: { ...files().weapons, [`weapons/${id}.json`]: weapon } }));
+    const reserving = (reserve: number) =>
+      withFile({ ...lobber, magazine: { ...lobber.magazine, reserve } }, lobber.id);
+    const heating = (heat: unknown) => withFile({ ...laser, heat }, laser.id);
+    const [beam] = TUNING_FIELDS.heats;
+
+    expect(reserving(12).weapons.find(({ id }) => id === lobber.id)!.magazine).toEqual({
+      ...lobber.magazine,
+      reserve: 12,
+    });
+    expect(() => reserving(-1)).toThrow(/reserve/);
+    expect(() => reserving(2.5)).toThrow(/reserve/);
+    expect(heating(laser.heat).weapons.find(({ id }) => id === laser.id)!.heat).toEqual(laser.heat);
+    expect(() => heating({ ...laser.heat, beam: beam.max * 2 })).toThrow(/beam/);
+    expect(() => heating({ ...laser.heat, vent: 1 })).toThrow(/vent/);
+  });
+
   it('takes a weapon from a file named for its id, and refuses one named otherwise', () => {
     const [weapon] = CONTENT.weapons;
     const other = { ...weapon, id: 'other-gun' };

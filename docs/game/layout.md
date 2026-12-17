@@ -76,14 +76,22 @@ src/modules/game/
                 #   wants to fire, what stays asked), intervalOf (the seconds a rate leaves
                 #   between two shots), fireSettingsOf
     magazine.ts # a weapon's magazine, the weapon's behaviour apart from what it fires
-                #   (MagazineTuning, Magazine): magazineOf (as tuned now), loadMagazine (a
-                #   reload going on), reloadShare
+                #   (MagazineTuning: rounds, reload, and a file's reserve of spare rounds;
+                #   Magazine: rounds, loading, spare): magazineOf (as tuned now), canRefill,
+                #   loadMagazine (a reload going on, from the spare rounds if any), reloadShare,
+                #   magazineSettingsOf (what the editor changes)
+    heat.ts     # a beam's heat (HeatTuning: beam, cool; Heat: level, overheated): warm (a step
+                #   on or off: up to overheated, down to cold), isOverheated
+    heatLook.ts # how a heat is seen (HEAT_LOOK, drawing only): heatGlow (the muzzle glowing as
+                #   it heats), smokeDue (a burst as it overheats, then as many puffs a second as
+                #   it is hot), heatPuff (a puff growing, rising its own way, curling, fading)
     weaponState.ts # her weapons as they are now, a record each by id (WeaponState: cooldown,
-                #   pending, magazine; GameState.weapons; setWeapon), and their lifecycle
+                #   pending, magazine, heat; GameState.weapons; setWeapon), and their lifecycle
                 #   (WeaponPhase, read off a record and a WeaponContext by weaponPhase):
-                #   update (every cooldown by countDown, every reload under way), loaded,
-                #   outOfRounds, canFire / fire, ask, canReload / reload, unequip, unequipAll (she
-                #   went down), refill (she came back); equip is game.ts's
+                #   update (every cooldown by countDown, every reload under way, every heat by
+                #   the beam on through the last step), loaded, outOfRounds, canFire / fire, ask,
+                #   canReload / reload, unequip, unequipAll (she went down), refill (she came
+                #   back: full and cold); equip is game.ts's
     rockets.ts  # a launcher's rockets (LauncherTuning): fireRocket, stepRockets (nose first,
                 #   bursting where they hit or at their range), motorBurns (a cut rocket's
                 #   halves: duds, the motor's burning on a moment)
@@ -147,8 +155,8 @@ src/modules/game/
     vitals.ts   # the player's health: damage, regen, going down, respawning
     hud.ts      # folds health reports into what the HUD shows (and counts hits for the flash);
                 #   weaponHud (which weapon is in her hand, how far her launcher has reloaded,
-                #   her magazines: magazineHud), sameWeaponHud, and weaponSlots (her weapons
-                #   on their keys)
+                #   her magazines: magazineHud, her laser's heat: heatHud), sameWeaponHud, and
+                #   weaponSlots (her weapons on their keys)
     sound.ts    # hear(): how loud and on which side a sound is for the player; per-sound volumes;
                 #   hum(): the laser's loop, louder and higher as the beam swings; sizzle(): its
                 #   other loop, where it lands; clankLoudness, paceClatter: the pieces' knocks
@@ -254,6 +262,8 @@ src/modules/game/
     laserBeam.ts   # createLaserBeam: where a ray meets the actual meshes (firstHit), the beam
                    #   drawn (beamStyleOf: as its weapon's shot says), and a cut's burst (burst:
                    #   sparks and a bright line along its edge)
+    heatView.ts    # createHeatView: her weapon's heat at its muzzle (lib/heatLook.ts), the glow
+                   #   and the smoke, two draw calls; only the weapon in her hand, not while down
     meshRay.ts     # firstHit: where a ray first meets a mesh, as THREE.Raycaster says, in a plain
                    #   loop over its arrays
     geometrySlicer.ts # sliceGeometry: one BufferGeometry and a plane → two closed geometries,

@@ -76,6 +76,8 @@
   "game.hud.enemies_down": "Enemigos abatidos",
   "game.hud.health": "Salud",
   "game.hud.health_max": "de {{max}}",
+  "game.hud.heat": "Calor",
+  "game.hud.overheated": "Sobrecalentado",
   "game.hud.reload": "Recarga",
   "game.hud.rounds": "Munición: {{rounds}} de {{of}}",
   "game.hud.weapons": "Armas",

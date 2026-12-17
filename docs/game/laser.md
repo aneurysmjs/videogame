@@ -5,7 +5,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 - **Laser** (the player's only, for now): a weapon on key 4 (`content/weapons/laser.json`, her
   definition's `laser`; phase 4 of the weapon spec, see Weapons). 4 takes it up, and the left
   button fires it in the `continuous` mode: its beam is on while the button is held, and off
-  as it is let go, as another weapon is taken up, or as she goes down. F and the right button
+  as it is let go, as another weapon is taken up, or as she goes down. Held 4 s on end (its
+  `heat.beam`) it overheats: the beam goes off, and comes on again only once it has cooled, 2 s
+  later (`heat.cool`; it cools whenever the beam is off, in her hand or not; phase 5 of the
+  weapon spec, see Weapons). F and the right button
   did it before (a toggle, and fire while held); they do nothing now. It does not damage:
   **it cuts the actual mesh along the line the beam drew**, and the pieces become rigid
   bodies. Four parts, each knowing nothing of the others' insides:
@@ -226,14 +229,25 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     its own `castBeam` from its own muzzle, and another `createLaserBeam` with another
     `BeamStyle`. `sweepLaser`, the table of kinds, the slicer and the pieces are shared as
     they are.
+  - **Its heat is seen** (`lib/heatLook.ts`, `engine/heatView.ts`; drawing only, no rule reads
+    it): its muzzle glows orange as it heats past `HEAT_LOOK.glow.from` (0.45), brightest at
+    full, so the heat building shows before it locks, and flickers while it is overheated. As
+    it overheats it vents a burst of smoke, then smokes on as much as it is still hot, thick at
+    first and thinning out as it cools, none once it fires again: each puff leaves the muzzle
+    small and pale, grows, rises its own way, curls aside and greys as it fades. Only the
+    weapon in her hand smokes and glows (put away, its puffs stay where they are and fade), not
+    while she is down, and taken up again still overheated it smokes on with no second burst.
+    Its time is the game's: slowed with it, still while paused. Seen in a browser on the yard
+    (2026-12-17): the glow as it locked, a plume of smoke, a softer cloud cooling, then wisps.
   - **It is heard** (see Sound): `laserOn` and `laserOff` when the beam appears and goes, the
     `laserHum` loop in between (`hum(beamSwing(…))`: louder and higher the faster the beam
-    swings), and `laserCut` at the place of every cut. A robot cut down still makes the usual
+    swings), `laserCut` at the place of every cut, and `laserOverheat` as it overheats. A robot cut down still makes the usual
     `enemyDown` as well. The `laserSizzle` loop is where it lands (`sizzle`: none in the air,
     low on a block or the floor, louder and a little higher cutting into something), and
     `clank` is the pieces' knocks: louder the harder and the heavier (`clankLoudness`), at most
     five a second and three at once, the loudest first (`paceClatter`, `GameState.clatter`).
-  - Nothing of it is in the editor but the beat of slow motion (see Slow motion): `LASER`,
+  - Nothing of it is in the editor but how often its beam may come on (its Firing), its heat
+    (its Heat, `Tuning.heats`) and the beat of slow motion (see Slow motion): `LASER`,
     `FRAGMENTS`, `CUT_LOOK` and `BURST` are constants, the cut faces content.
   - **What it costs is measured, and its faults are pinned** (phase 0 of the slicer's plan).
     `pnpm bench:cuts` and the workbench's Cuts tab run one bench (`engine/cutBench.ts`) on the

@@ -62,6 +62,18 @@ second lap kept, so it closes whatever its numbers (its slow swells fit its 1.6 
 number of times: keep them so). The clank is a plate ringing: a few tones that are no multiples
 of one another, over a knock and a thud.
 
+## The laser overheating
+
+| File                 | Plays when                                                            |
+| -------------------- | --------------------------------------------------------------------- |
+| `laser-overheat.mp3` | the laser overheats (`laserOverheat`), with its beam going off (once) |
+
+A recording added by the project's owner, as it came: mono MP3 at 44.1 kHz, 1.54 s, its sound
+starting about 15 ms in. Its peak is about -19 dB, far under the -1 dB of the others, so its
+volume in `content/sounds.json` is full (1, the most there is) and it is still heard about 12 dB
+under what the made stand-in it replaced was: brought up to about -1 dB, its volume could go back
+down. Where it came from and under what license: to be filled in.
+
 ## The rocket launcher's sounds
 
 | File                            | Plays when                                      |

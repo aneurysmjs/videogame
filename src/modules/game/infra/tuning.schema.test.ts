@@ -194,6 +194,9 @@ describe('parseSavedTuning', () => {
           { ...magazine, rounds: 4, reload: 1.2 },
         ]),
       ),
+      heats: Object.fromEntries(
+        Object.entries(DEFAULT_TUNING.heats).map(([id, heat]) => [id, { ...heat, beam: 6 }]),
+      ),
       recoils: Object.fromEntries(
         Object.entries(DEFAULT_TUNING.recoils).map(([id, recoil]) => [id, { ...recoil, view: 3 }]),
       ),
@@ -224,6 +227,18 @@ describe('parseSavedTuning', () => {
     expect(read.recoils).toEqual(DEFAULT_TUNING.recoils);
     expect(read.salvos).toEqual(DEFAULT_TUNING.salvos);
     expect(read.grenades).toEqual(DEFAULT_TUNING.grenades);
+    expect(read.character.speed).toBe(4);
+  });
+
+  it('reads a draft saved before her laser had a heat: its heat is its default, the rest as saved', () => {
+    const { heats: _h, ...before } = DEFAULT_TUNING;
+    const read = parseSavedTuning(
+      saved({ ...before, magazines: { ...before.magazines }, character: { speed: 4 } }),
+    );
+
+    expect(Object.keys(DEFAULT_TUNING.heats).length).toBeGreaterThan(0);
+    expect(read.heats).toEqual(DEFAULT_TUNING.heats);
+    expect(read.magazines).toEqual(DEFAULT_TUNING.magazines);
     expect(read.character.speed).toBe(4);
   });
 

@@ -13,7 +13,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   launcher or her laser in her hand (`readWeaponKey`; see Rocket launcher, Grenade launcher,
   Laser). The right button and F do nothing (the laser's, before it was on 4; the right
   button still opens no menu over the game). R reloads the
-  weapon in her hand, if it has a magazine that is not full (`readReloadKey`, once a press, key
+  weapon in her hand, if it has a magazine that is not full and rounds to fill it from (a
+  magazine with a `reserve` reloads only while spare rounds are left: see Weapons;
+  `readReloadKey`, once a press, key
   repeat ignored; with Cmd or Ctrl it is the browser's). Q and E are not the game's.
   - **She faces what the crosshair is on, walking or standing**: turn the camera and she turns
     with it. Each step, the step takes the point under the crosshair (`aimPoint` along the aim

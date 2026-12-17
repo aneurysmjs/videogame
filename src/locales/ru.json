@@ -79,6 +79,8 @@
   "game.hud.enemies_down": "Врагов повержено",
   "game.hud.health": "Здоровье",
   "game.hud.health_max": "из {{max}}",
+  "game.hud.heat": "Нагрев",
+  "game.hud.overheated": "Перегрев",
   "game.hud.reload": "Перезарядка",
   "game.hud.rounds": "Заряды: {{rounds}} из {{of}}",
   "game.hud.weapons": "Оружие",

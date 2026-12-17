@@ -86,6 +86,7 @@ import {
   lobShot,
   NO_GRENADES,
 } from '@/modules/game/lib/grenades';
+import type { Heat, HeatTunings } from '@/modules/game/lib/heat';
 import {
   beamEnd,
   beamSwing,
@@ -628,6 +629,17 @@ function magazinesOf(setup: GameSetup): MagazineTunings {
   );
 }
 
+/** Every weapon's heat as tuned now, by its id: those that have one (`update` reads them). */
+function heatsOf(setup: GameSetup): HeatTunings {
+  return Object.fromEntries(
+    setup.content.weapons.flatMap(({ id }) => {
+      const { heat } = tunedWeaponOf(setup, id);
+
+      return heat ? [[id, heat]] : [];
+    }),
+  );
+}
+
 /**
  * Whether a weapon is in her hand with her up, and whether it fires over time: a salvo of it on
  * its way out, or its beam on.
@@ -703,6 +715,21 @@ export function reloadingInHand(setup: GameSetup, { armed, weapons }: GameState)
   const tuning = tunedWeaponOf(setup, id).magazine;
 
   return tuning && reloadShare(magazineOf(weaponStateOf(weapons, id).magazine, tuning), tuning);
+}
+
+/** Her weapons' heat, by the key each is on: those of her weapons that have one. */
+export type HerHeats = Partial<Record<WeaponKey, Heat | null>>;
+
+/** Her weapons' heat as it is now, by the key of each of hers that has one (the HUD's). */
+export function herHeats(setup: GameSetup, { weapons }: GameState): HerHeats {
+  return Object.fromEntries(
+    WEAPON_KEYS.flatMap((key) => {
+      const { id } = inHand(setup, key).weapon;
+      const tuned = carries(setup, key) && tunedWeaponOf(setup, id).heat;
+
+      return tuned ? [[key, weaponStateOf(weapons, id).heat]] : [];
+    }),
+  );
 }
 
 /** Seconds before her launcher, on key 2, can fire again (0 without one): the HUD's reload. */
@@ -832,7 +859,8 @@ export interface StepGameParams<S, P extends CutPiece> {
  * 4. her weapon (`stepShooting`), her launcher, her grenade launcher (a grenade is made only
  *    once the physics engine is in: `ports.bodies`) or her laser, as its fire mode reads the
  *    trigger (`pullTrigger`, `lib/fire.ts`) and its lifecycle allows (`lib/weaponState.ts`): time
- *    passes for every one of hers (`update`: cooldowns, and a reload under way), the shots the
+ *    passes for every one of hers (`update`: cooldowns, a reload under way, and heat: the beam on
+ *    through the last step heats her laser, and at full it overheats), the shots the
  *    trigger asks of the one in her hand are kept (`ask`), it fires if it may (`canFire`, then
  *    `fire`: a round spent), and a reload begins (`reload`). A launcher with a salvo charges it
  *    while the trigger is held, and sends it once let go of (`lib/salvo.ts`), a grenade a step at
@@ -981,11 +1009,21 @@ export function stepGame<S, P extends CutPiece>(
   // says it may (`canFire`), and is told when it did (`fire`); then it reloads, on the key or by
   // itself once empty (`reload`). What a shot is is each weapon's own. Her gun's shots in flight
   // fly on whichever she holds.
-  const updated = update(weapons, { magazines: magazinesOf(setup), dt });
+  const updated = update(weapons, {
+    magazines: magazinesOf(setup),
+    heats: heatsOf(setup),
+    // Her laser's beam as the last step left it: on through that step, it heated the laser.
+    beam: laser.beam !== null && setup.laser ? setup.laser.weapon.id : null,
+    dt,
+  });
   weapons = updated.weapons;
   // A magazine full again in this step fires in it.
   if (updated.reloaded) {
     heard(hear('reloaded', null, ears));
+  }
+  // Her laser too hot to go on: its beam goes off in this step, and it stays off until it is cold.
+  if (updated.overheated) {
+    heard(hear('laserOverheat', null, ears));
   }
   const released = { held: false, pressed: false };
   /** The weapon in her hand as tuned now. */

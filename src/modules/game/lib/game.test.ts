@@ -25,12 +25,15 @@ import {
   TEST_GUN_FIRE,
   TEST_GRENADE_LAUNCHER,
   TEST_GRENADES,
+  TEST_HEAT,
+  TEST_HOT_LASER,
   TEST_LASER,
   TEST_LASER_FIRE,
   TEST_LAUNCHER,
   TEST_LEVEL_DEFINITION,
   TEST_MAGAZINE,
   TEST_RECOIL,
+  TEST_RESERVE,
   TEST_ROCKET_FIRE,
   TEST_ROCKETS,
   TEST_SALVO,
@@ -55,6 +58,7 @@ import {
   gameSetup,
   type GameState,
   type GameStep,
+  herHeats,
   herMagazines,
   reloadingInHand,
   stepGame,
@@ -2264,7 +2268,7 @@ describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
     const busy: Arms = {
       armed: 3,
       weapons: {
-        [lobber]: { cooldown: 0.3, pending: 1, magazine: { rounds: 1, loading: 0.2 } },
+        [lobber]: { cooldown: 0.3, pending: 1, magazine: { rounds: 1, loading: 0.2 }, heat: null },
       },
       salvo: { phase: 'charging', elapsed: 0.2, center: at(0, 0) },
     };
@@ -2273,7 +2277,12 @@ describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
       expect(equip(busy, { setup: alone(), key: 1, alive: true })).toEqual({
         armed: 1,
         weapons: {
-          [lobber]: { cooldown: 0.3, pending: 0, magazine: { rounds: 1, loading: null } },
+          [lobber]: {
+            cooldown: 0.3,
+            pending: 0,
+            magazine: { rounds: 1, loading: null },
+            heat: null,
+          },
         },
         salvo: NO_SALVO,
       });
@@ -2487,5 +2496,183 @@ describe('her laser on 4, and the firing modes (phase 4 of the weapon spec)', ()
     expect(fired * STEP).toBeLessThan(cooldown + STEP);
     expect(firedAt(steps)).toEqual([fired]);
     expect(weaponStateOf(steps[fired].state.weapons, lobber).pending).toBe(0);
+  });
+});
+
+describe('her weapons\u2019 resources (phase 5 of the weapon spec)', () => {
+  const laser = TEST_LASER.id;
+  const gun = TEST_GUN.id;
+  /** One soldier far off and still, out of the way, on `content` (the fixtures unless given). */
+  const alone = (content?: Content) =>
+    openGame({ patrol: [at(8, -12), at(8, -16)], mode: 'frozen', content });
+  /** The fixtures with her laser hot after a second of beam (`TEST_HOT_LASER`), on 4. */
+  const hot: Content = {
+    ...TEST_CONTENT,
+    weapons: TEST_CONTENT.weapons.map((weapon) => (weapon.id === laser ? TEST_HOT_LASER : weapon)),
+  };
+  /** The fixtures with her gun given a magazine with spare rounds (`TEST_RESERVE`). */
+  const spare: Content = {
+    ...TEST_CONTENT,
+    weapons: TEST_CONTENT.weapons.map((weapon) =>
+      weapon.id === gun ? { ...weapon, magazine: TEST_RESERVE } : weapon,
+    ),
+  };
+  const beamSteps = TEST_HEAT.beam / STEP;
+  const coolSteps = TEST_HEAT.cool / STEP;
+
+  interface PlayFromParams {
+    setup: GameSetup;
+    input: (n: number) => GameInput;
+    steps: number;
+    /** Where it starts: a new game of `setup` unless given. */
+    from?: GameState;
+  }
+
+  /** `steps` steps of `input`, with no physics engine: each step, as it left the game. */
+  function playFrom({ setup, input, steps, from }: PlayFromParams): GameStep[] {
+    const stepped: GameStep[] = [];
+    let state = from ?? createGameState(setup);
+
+    for (let n = 0; n < steps; n++) {
+      const step = stepGame(state, { input: input(n), dt: STEP, setup, ports: { laser: port() } });
+      state = step.state;
+      stepped.push(step);
+    }
+
+    return stepped;
+  }
+
+  /** The steps a sound named `name` was heard in, by their number. */
+  const heardAt = (steps: readonly GameStep[], name: string) =>
+    steps.flatMap(({ events }, n) =>
+      events.some((event) => event.kind === 'sound' && event.cue.name === name) ? [n] : [],
+    );
+
+  it('keeps her laser held on for its beam time, off and silent while it cools, then on again while held', () => {
+    const steps = playFrom({
+      setup: alone(hot),
+      input: () => ({ ...IDLE, ...LASING }),
+      steps: 2 * (beamSteps + coolSteps),
+    });
+    const on = steps.map(({ state }) => state.laser.beam !== null);
+
+    expect(on.slice(0, beamSteps).every(Boolean)).toBe(true);
+    expect(on.slice(beamSteps, beamSteps + coolSteps).some(Boolean)).toBe(false);
+    expect(on.slice(beamSteps + coolSteps, 2 * beamSteps + coolSteps).every(Boolean)).toBe(true);
+    // It overheats, and goes off, in the step after its last of beam, and is heard to.
+    expect(heardAt(steps, 'laserOverheat')).toEqual([beamSteps, 2 * beamSteps + coolSteps]);
+    expect(heardAt(steps, 'laserOff')).toEqual(heardAt(steps, 'laserOverheat'));
+    expect(heardAt(steps, 'laserOn')).toEqual([0, beamSteps + coolSteps]);
+    // Overheated, its phase says so, and the HUD's report.
+    const cooling = steps[beamSteps + 1].state;
+    expect(weaponStateOf(cooling.weapons, laser).heat?.overheated).toBe(true);
+    expect(herHeats(alone(hot), cooling)[4]).toEqual(weaponStateOf(cooling.weapons, laser).heat);
+    // A step of cooling still to go in its last step off; cold in the step it comes back on.
+    expect(
+      weaponStateOf(steps[beamSteps + coolSteps - 1].state.weapons, laser).heat?.level,
+    ).toBeCloseTo(STEP / TEST_HEAT.cool);
+    expect(weaponStateOf(steps[beamSteps + coolSteps].state.weapons, laser).heat).toBeNull();
+  });
+
+  it('does nothing for a press while it is overheated: no beam, no click', () => {
+    const setup = alone(hot);
+    const pressAt = beamSteps + 5;
+    // Held until it overheats, let go, pressed again while it cools.
+    const input = (n: number): GameInput =>
+      n <= beamSteps
+        ? { ...IDLE, ...LASING }
+        : n === pressAt
+          ? { ...IDLE, trigger: { held: true, pressed: true } }
+          : IDLE;
+    const steps = playFrom({ setup, input, steps: beamSteps + 10 });
+
+    expect(steps[pressAt].state.laser.beam).toBeNull();
+    expect(steps[pressAt].events.filter(({ kind }) => kind === 'sound')).toEqual([]);
+  });
+
+  it('cools put away, and comes back cold from going down', () => {
+    const setup = alone(hot);
+    const held = playFrom({ setup, input: () => ({ ...IDLE, ...LASING }), steps: beamSteps + 1 });
+    const overheated = held.at(-1)!.state;
+    const away = playFrom({
+      setup,
+      input: (n) => (n === 0 ? { ...IDLE, pick: 1 } : IDLE),
+      steps: coolSteps,
+      from: overheated,
+    });
+    const down: GameState = {
+      ...overheated,
+      vitals: { ...overheated.vitals, health: 0, downFor: VITALS.respawnDelay - STEP / 2 },
+    };
+    const [back] = playFrom({ setup, input: () => IDLE, steps: 1, from: down });
+
+    expect(weaponStateOf(overheated.weapons, laser).heat?.overheated).toBe(true);
+    expect(away.at(-1)!.state.armed).toBe(1);
+    expect(weaponStateOf(away.at(-1)!.state.weapons, laser).heat).toBeNull();
+    expect(back.events).toContainEqual({ kind: 'respawned' });
+    expect(weaponStateOf(back.state.weapons, laser).heat).toBeNull();
+  });
+
+  it('never heats a laser without one: held on, its beam stays on', () => {
+    const steps = playFrom({ setup: alone(), input: () => ({ ...IDLE, ...LASING }), steps: 300 });
+
+    expect(steps.every(({ state }) => state.laser.beam !== null)).toBe(true);
+    expect(heardAt(steps, 'laserOverheat')).toEqual([]);
+    expect(weaponStateOf(steps.at(-1)!.state.weapons, laser).heat).toBeNull();
+  });
+
+  it('fires her magazine and its spare rounds, reloading as it empties, then clicks: R reloads no more', () => {
+    const setup = alone(spare);
+    const held = playFrom({
+      setup,
+      input: (n) => ({ ...IDLE, trigger: { held: true, pressed: n === 0 } }),
+      steps: 400,
+    });
+    const dry = held.at(-1)!.state;
+    const [reloadKey] = playFrom({
+      setup,
+      input: () => ({ ...IDLE, reload: true }),
+      steps: 1,
+      from: dry,
+    });
+    const [press] = playFrom({
+      setup,
+      input: () => ({ ...IDLE, trigger: { held: true, pressed: true } }),
+      steps: 1,
+      from: reloadKey.state,
+    });
+
+    expect(
+      held.filter(({ events }) => events.some(({ kind }) => kind === 'playerFired')),
+    ).toHaveLength(TEST_RESERVE.rounds + (TEST_RESERVE.reserve ?? 0));
+    // Two reloads: three spare rounds, then the last one.
+    expect(heardAt(held, 'reload')).toHaveLength(2);
+    expect(heardAt(held, 'reloaded')).toHaveLength(2);
+    expect(magazineIn(dry, gun)).toEqual({ rounds: 0, loading: null, spare: 0 });
+    expect(heardAt([reloadKey], 'reload')).toEqual([]);
+    expect(magazineIn(reloadKey.state, gun)).toEqual(magazineIn(dry, gun));
+    expect(heardAt([press], 'dryFire')).toEqual([0]);
+    expect(herMagazines(setup, press.state)[1]?.magazine).toEqual({
+      rounds: 0,
+      loading: null,
+      spare: 0,
+    });
+  });
+
+  it('comes back from going down with its spare rounds whole', () => {
+    const setup = alone(spare);
+    const dry: GameState = {
+      ...createGameState(setup),
+      weapons: { [gun]: { ...READY_WEAPON, magazine: { rounds: 0, loading: null, spare: 0 } } },
+      vitals: { ...FRESH_VITALS, health: 0, downFor: VITALS.respawnDelay - STEP / 2 },
+    };
+    const [back] = playFrom({ setup, input: () => IDLE, steps: 1, from: dry });
+
+    expect(back.events).toContainEqual({ kind: 'respawned' });
+    expect(herMagazines(setup, back.state)[1]?.magazine).toEqual({
+      rounds: TEST_RESERVE.rounds,
+      loading: null,
+      spare: TEST_RESERVE.reserve,
+    });
   });
 });

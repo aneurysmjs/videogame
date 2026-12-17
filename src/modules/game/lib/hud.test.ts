@@ -7,6 +7,7 @@ import {
   TEST_MAGAZINE,
 } from '@/modules/game/lib/fixtures';
 import {
+  heatHud,
   INITIAL_HUD,
   INITIAL_WEAPON_HUD,
   magazineHud,
@@ -43,11 +44,13 @@ describe('weaponHud', () => {
       armed: 1,
       ready: 1,
       magazines: {},
+      heats: {},
     });
     expect(weaponHud({ armed: 2, reload: 0, cooldown: 3 })).toEqual({
       armed: 2,
       ready: 1,
       magazines: {},
+      heats: {},
     });
   });
 
@@ -110,6 +113,43 @@ describe('weaponHud with magazines', () => {
   });
 });
 
+describe('heatHud', () => {
+  it('is cold for no heat', () => {
+    expect(heatHud(null)).toEqual({ level: 0, overheated: false });
+  });
+
+  it('heating, rounds down: full only once it has overheated', () => {
+    expect(heatHud({ level: 0.99, overheated: false })).toEqual({
+      level: 1 - 1 / READY_STEPS,
+      overheated: false,
+    });
+    expect(heatHud({ level: 1, overheated: true })).toEqual({ level: 1, overheated: true });
+  });
+
+  it('overheated, rounds up: empty only once it is cold', () => {
+    expect(heatHud({ level: 0.01, overheated: true })).toEqual({
+      level: 1 / READY_STEPS,
+      overheated: true,
+    });
+  });
+});
+
+describe('weaponHud with heats', () => {
+  it('reports each heat by the key its weapon is on', () => {
+    const hud = weaponHud({
+      armed: 4,
+      reload: 0,
+      cooldown: 0,
+      heats: { 4: { level: 0.5, overheated: false } },
+    });
+
+    expect(hud.heats).toEqual({ 4: { level: 0.5, overheated: false } });
+    expect(weaponHud({ armed: 4, reload: 0, cooldown: 0, heats: { 4: null } }).heats).toEqual({
+      4: { level: 0, overheated: false },
+    });
+  });
+});
+
 describe('sameWeaponHud', () => {
   const with3 = (rounds: number, loading: number | null = null) => ({
     ...INITIAL_WEAPON_HUD,
@@ -128,6 +168,18 @@ describe('sameWeaponHud', () => {
     expect(sameWeaponHud(with3(2), { ...with3(2), armed: 1 })).toBe(false);
     expect(sameWeaponHud(with3(2), { ...with3(2), ready: 0.5 })).toBe(false);
     expect(sameWeaponHud(INITIAL_WEAPON_HUD, with3(3))).toBe(false);
+  });
+
+  it('differs on a step of heat, or on overheating', () => {
+    const hot = (level: number, overheated = false) => ({
+      ...INITIAL_WEAPON_HUD,
+      heats: { 4: { level, overheated } },
+    });
+
+    expect(sameWeaponHud(hot(0.5), hot(0.5))).toBe(true);
+    expect(sameWeaponHud(hot(0.5), hot(0.55))).toBe(false);
+    expect(sameWeaponHud(hot(1), hot(1, true))).toBe(false);
+    expect(sameWeaponHud(INITIAL_WEAPON_HUD, hot(0))).toBe(false);
   });
 });
 
