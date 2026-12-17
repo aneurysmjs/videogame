@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Target } from '@/modules/game/lib/enemies';
-import { intervalOf } from '@/modules/game/lib/fire';
+import { intervalOf, pullTrigger } from '@/modules/game/lib/fire';
 import { TEST_GUN, TEST_PLAYER_HOLD } from '@/modules/game/lib/fixtures';
 import type { Level, Vec3 } from '@/modules/game/lib/level';
 import {
@@ -16,6 +16,7 @@ import {
 } from '@/modules/game/lib/shooting';
 import type { WeaponTuning } from '@/modules/game/lib/weapon';
 import {
+  ask,
   canFire,
   fire,
   READY_WEAPON,
@@ -71,26 +72,26 @@ interface ShootingStepped {
 }
 
 /**
- * One step of her gun as the game's step takes it: time passes for it (`update`), its lifecycle
- * says whether it may fire (`canFire`), `stepShooting` fires it or keeps the click, and its
- * lifecycle is told when it fired (`fire`).
+ * One step of her gun as the game's step takes it: time passes for it (`update`), the trigger is
+ * read through its mode and what it asks is kept (`pullTrigger`, `ask`), its lifecycle says
+ * whether it may fire (`canFire`), `stepShooting` fires the shot it is given, and its lifecycle is
+ * told when it fired (`fire`).
  */
 function shoot(
   { flight, gun }: Shooting,
   { trigger, level, shot = forward, weapon = GUN, targets = [] }: ShootParams,
 ): ShootingStepped {
   const was = update({ gun }, { magazines: {}, dt: DT }).weapons.gun;
+  const pulled = pullTrigger({ fire: TEST_GUN.fire, trigger, pending: was.pending });
+  const kept = ask(was, pulled.pending, IN_HAND);
   const step = stepShooting(flight, {
-    gun: was,
-    ready: canFire(was, IN_HAND),
-    trigger,
-    shot,
+    shot: pulled.wants && canFire(kept, IN_HAND) ? shot : null,
     level,
     dt: DT,
     weapon,
     targets,
   });
-  const after = step.fired ? fire(step.gun, IN_HAND) : step.gun;
+  const after = step.fired ? fire(kept, IN_HAND) : kept;
 
   return { state: { flight: step.state, gun: after }, fired: step.fired, hits: step.hits };
 }
@@ -136,7 +137,7 @@ describe('firing', () => {
     const second = shoot(first, { trigger: CLICK, level: open });
 
     expect(second.fired).toBeNull();
-    expect(second.state.gun.pending).toBe(true);
+    expect(second.state.gun.pending).toBe(1);
 
     const { fired } = run(second.state, {
       trigger: RELEASED,
@@ -150,56 +151,33 @@ describe('firing', () => {
     expect(shoot(START, { trigger: CLICK, shot: null, level: open }).fired).toBeNull();
   });
 
-  it('fires only when its lifecycle says it may, and keeps the click till then', () => {
-    const notYet = stepShooting(EMPTY_FLIGHT, {
-      gun: READY_WEAPON,
-      ready: false,
-      trigger: CLICK,
-      shot: forward,
-      level: open,
-      dt: DT,
-      weapon: GUN,
-    });
+  it('fires the shot it is given, and nothing without one: when is not its own', () => {
+    const fired = stepShooting(EMPTY_FLIGHT, { shot: forward, level: open, dt: DT, weapon: GUN });
+    const none = stepShooting(EMPTY_FLIGHT, { shot: null, level: open, dt: DT, weapon: GUN });
 
-    expect(notYet.fired).toBeNull();
-    expect(notYet.gun).toEqual({ ...READY_WEAPON, pending: true });
+    expect(fired.fired).toEqual({ x: 0, y: 0, z: -1 });
+    expect(fired.state.projectiles).toHaveLength(1);
+    expect(none.fired).toBeNull();
+    expect(none.state.projectiles).toHaveLength(0);
   });
 
-  it('leaves the very record it was given when it neither fires nor keeps a click', () => {
-    const cooling: WeaponState = { ...READY_WEAPON, cooldown: DT / 2 };
-    const step = stepShooting(EMPTY_FLIGHT, {
-      gun: cooling,
-      ready: false,
-      trigger: HELD,
-      shot: forward,
-      level: open,
-      dt: DT,
-      weapon: GUN,
-    });
+  it('fires no shot that points nowhere', () => {
+    const nowhere: Shot = { origin: forward.origin, target: forward.origin };
+    const step = stepShooting(EMPTY_FLIGHT, { shot: nowhere, level: open, dt: DT, weapon: GUN });
 
     expect(step.fired).toBeNull();
-    // Nothing allocated for a gun that did nothing.
-    expect(step.gun).toBe(cooling);
+    expect(step.state.projectiles).toHaveLength(0);
   });
 
-  it("changes only the click kept of the gun's record: its cooldown and magazine are its lifecycle's", () => {
-    const loaded: WeaponState = {
-      cooldown: 0,
-      pending: true,
-      magazine: { rounds: 2, loading: null },
-    };
-    const step = stepShooting(EMPTY_FLIGHT, {
-      gun: loaded,
-      ready: true,
-      trigger: RELEASED,
-      shot: forward,
-      level: open,
-      dt: DT,
-      weapon: GUN,
-    });
+  it('keeps a click till its lifecycle says it may fire: reloading, say', () => {
+    const reloading: WeaponState = { ...READY_WEAPON, magazine: { rounds: 0, loading: 0 } };
+    const context: WeaponContext = { ...IN_HAND, magazine: { rounds: 3, reload: 1 } };
+    const pulled = pullTrigger({ fire: TEST_GUN.fire, trigger: CLICK, pending: 0 });
+    const kept = ask(reloading, pulled.pending, context);
 
-    expect(step.fired).not.toBeNull();
-    expect(step.gun).toEqual({ ...loaded, pending: false });
+    expect(pulled.wants).toBe(true);
+    expect(canFire(kept, context)).toBe(false);
+    expect(kept).toEqual({ ...reloading, pending: 1 });
   });
 });
 

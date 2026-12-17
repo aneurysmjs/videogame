@@ -20,7 +20,7 @@ import {
 import type { FrameView, GameFrame, MakeOverlay } from '@/modules/game/engine/frame';
 import { createGrenadeView } from '@/modules/game/engine/grenades';
 import { createKeyboardInput } from '@/modules/game/engine/input';
-import { contactOf, createLaserBeam } from '@/modules/game/engine/laserBeam';
+import { beamStyleOf, contactOf, createLaserBeam, CUTTER } from '@/modules/game/engine/laserBeam';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
 import {
   createPhysicsWorld,
@@ -381,8 +381,11 @@ export function createGame(
   const droneView = createDroneView(scene);
   const droneShotView = createShotView(scene, content.drones.shot);
 
-  // The player's laser, and the pieces of what it has cut up.
-  const laserView = createLaserBeam(scene);
+  // The player's laser, its beam as its weapon's shot says, and the pieces of what it has cut up.
+  const laserView = createLaserBeam(
+    scene,
+    setup.laser ? beamStyleOf(setup.laser.weapon.shot) : CUTTER,
+  );
   const fragmentView = createFragmentView(scene);
   // Rockets in flight, drawn as the launcher that fired each says.
   const rocketView = createRocketView(scene, { weapons: content.weapons });
@@ -777,7 +780,6 @@ export function createGame(
           intent: input.read(),
           cameraYaw: orbit.yaw,
           trigger: mouse.readTrigger(),
-          laser: { toggled: input.readLaserKey(), held: mouse.laserHeld() },
           aim: follow.aimRay(),
           pick: input.readWeaponKey(),
           reload: input.readReloadKey(),

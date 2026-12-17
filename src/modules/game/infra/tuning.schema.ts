@@ -40,8 +40,10 @@ import type { WeaponTuning, WeaponTunings } from '@/modules/game/lib/weapon';
 
 /** The ids of the types of enemy, in order. */
 const TYPES = Object.keys(DEFAULT_TUNING.enemies);
-/** The ids of the weapons. */
+/** The ids of the weapons that fire shots (a beam fires none: what its shots do is not tuned). */
 const WEAPONS = Object.keys(DEFAULT_TUNING.weapons);
+/** The ids of every weapon: each has a fire rate. */
+const FIRES = Object.keys(DEFAULT_TUNING.fires);
 /** The ids of the weapons that are launchers. */
 const LAUNCHERS = Object.keys(DEFAULT_TUNING.launchers);
 /** The ids of the weapons with a magazine. */
@@ -59,7 +61,10 @@ const SALVOS = Object.keys(DEFAULT_TUNING.salvos);
  */
 export interface TuningIds {
   types: readonly string[];
+  /** The weapons that fire shots. */
   weapons: readonly string[];
+  /** Every weapon, each with a fire rate: the weapons that fire shots, unless given. */
+  fires?: readonly string[];
   /** The weapons that are launchers. */
   launchers: readonly string[];
   /** The weapons with a magazine: none, unless given. */
@@ -84,6 +89,7 @@ function byId<S extends z.ZodType>(ids: readonly string[], schema: S) {
 export function tuningSchemaFor({
   types,
   weapons,
+  fires = weapons,
   launchers,
   magazines = [],
   recoils = [],
@@ -96,9 +102,9 @@ export function tuningSchemaFor({
     // Every type of enemy, each with the same settings.
     enemies: z.object(Object.fromEntries(types.map((type) => [type, enemyTuningSchema]))),
     enemySounds: z.object(Object.fromEntries(types.map((type) => [type, enemyTypeSoundsSchema]))),
-    // Every weapon, likewise, and how often each fires.
+    // Every weapon that fires shots, likewise, and how often each weapon fires.
     weapons: z.object(Object.fromEntries(weapons.map((weapon) => [weapon, weaponTuningSchema]))),
-    fires: byId(weapons, fireSettingsSchema),
+    fires: byId(fires, fireSettingsSchema),
     // Every launcher, likewise.
     launchers: z.object(
       Object.fromEntries(launchers.map((launcher) => [launcher, launcherTuningSchema])),
@@ -115,6 +121,7 @@ export function tuningSchemaFor({
 export const tuningSchema = tuningSchemaFor({
   types: TYPES,
   weapons: WEAPONS,
+  fires: FIRES,
   launchers: LAUNCHERS,
   magazines: MAGAZINES,
   recoils: RECOILS,
@@ -235,7 +242,7 @@ function readFires({ values, launchers, grenades }: ReadFiresParams): FireSettin
   };
 
   return Object.fromEntries(
-    WEAPONS.map((weapon) => [
+    FIRES.map((weapon) => [
       weapon,
       readGroup<FireSettings>(TUNING_FIELDS.fires, {
         values: {

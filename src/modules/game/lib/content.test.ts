@@ -18,10 +18,13 @@ import {
 } from '@/modules/game/lib/content';
 import {
   TEST_BRUTE,
+  TEST_BURST_FIRE,
   TEST_CANNON,
   TEST_CONTENT,
   TEST_GRENADE_LAUNCHER,
   TEST_GRENADES,
+  TEST_LASER,
+  TEST_LASER_FIRE,
   TEST_LAUNCHER,
   TEST_MAGAZINE,
   TEST_PROP,
@@ -71,9 +74,17 @@ describe('defaultTuning', () => {
     expect(tuning.enemySounds.enemyType2).toEqual(TEST_TUNING.enemySounds.enemyType2);
     expect(tuning.character).toBe(TEST_CONTENT.player.tuning);
     expect(tuning.drones).toBe(TEST_CONTENT.drones.tuning);
-    // What each weapon's shots do, by its id.
+    // What each weapon's shots do, by its id: every weapon's but the laser's, whose beam cuts.
     expect(tuning.weapons.cannon).toBe(TEST_CANNON.tuning);
     expect(Object.keys(tuning.weapons).sort()).toEqual(
+      TEST_CONTENT.weapons
+        .filter(({ id }) => id !== TEST_LASER.id)
+        .map(({ id }) => id)
+        .sort(),
+    );
+    // How fast each fires: every weapon, the laser too.
+    expect(tuning.fires[TEST_LASER.id]).toEqual({ rate: TEST_LASER_FIRE.rate });
+    expect(Object.keys(tuning.fires).sort()).toEqual(
       TEST_CONTENT.weapons.map(({ id }) => id).sort(),
     );
   });
@@ -438,6 +449,68 @@ describe('contentProblems', () => {
     ).toEqual([expect.stringContaining(`The weapon ${id} has a salvo and fires "automatic"`)]);
     expect(contentProblems(withWeapon(TEST_RIFLE.id, { fire: TEST_SALVO_FIRE }), LIBRARY)).toEqual([
       expect.stringContaining(`The weapon ${TEST_RIFLE.id} fires on a charge and has no salvo`),
+    ]);
+  });
+
+  it('wants a burst to say how many shots it is, and only a burst to say so', () => {
+    const { id, fire } = TEST_RIFLE;
+
+    expect(contentProblems(withWeapon(id, { fire: TEST_BURST_FIRE }), LIBRARY)).toEqual([]);
+    expect(
+      contentProblems(
+        withWeapon(id, { fire: { mode: 'burst', rate: TEST_BURST_FIRE.rate } }),
+        LIBRARY,
+      ),
+    ).toEqual([
+      expect.stringContaining(`The weapon ${id} fires in bursts and does not say how many shots`),
+    ]);
+    expect(contentProblems(withWeapon(id, { fire: { ...fire, burst: 3 } }), LIBRARY)).toEqual([
+      expect.stringContaining(`The weapon ${id} has a burst of 3 and fires "${fire.mode}"`),
+    ]);
+  });
+
+  it('wants a beam to fire nothing else: no rockets, no grenades, no salvo, no rounds', () => {
+    const { id } = TEST_LASER;
+    const beamWith = (changes: Partial<Content['weapons'][number]>) =>
+      contentProblems(withWeapon(id, changes), LIBRARY).filter((problem) =>
+        problem.includes('fires a beam ("continuous")'),
+      );
+
+    expect(contentProblems(TEST_CONTENT, LIBRARY)).toEqual([]);
+    expect(beamWith({ launcher: TEST_ROCKETS })).toEqual([expect.stringContaining('a launcher')]);
+    expect(beamWith({ grenade: TEST_GRENADES })).toEqual([expect.stringContaining('a grenade')]);
+    expect(beamWith({ salvo: TEST_SALVO })).toEqual([expect.stringContaining('a salvo')]);
+    expect(beamWith({ magazine: TEST_MAGAZINE })).toEqual([expect.stringContaining('a magazine')]);
+  });
+
+  it('wants her laser to be a weapon there is, that fires a beam', () => {
+    const her = (changes: Partial<Content['player']>) =>
+      contentProblems({ ...TEST_CONTENT, player: { ...TEST_CONTENT.player, ...changes } }, LIBRARY);
+    const { laser: _, ...without } = TEST_CONTENT.player;
+
+    expect(her({ laser: 'phaser' })).toEqual([
+      expect.stringContaining(`The player's laser is "phaser", which is no weapon`),
+    ]);
+    expect(her({ laser: TEST_RIFLE.id })).toEqual([
+      expect.stringContaining(
+        `The player's laser is "${TEST_RIFLE.id}", a weapon that fires "${TEST_RIFLE.fire.mode}"`,
+      ),
+    ]);
+    // None: 4 does nothing, and the content is whole without it.
+    expect(contentProblems({ ...TEST_CONTENT, player: without }, LIBRARY)).toEqual([]);
+  });
+
+  it('fires a beam from her laser\u2019s key alone, and never from an enemy', () => {
+    const her = (changes: Partial<Content['player']>) =>
+      contentProblems({ ...TEST_CONTENT, player: { ...TEST_CONTENT.player, ...changes } }, LIBRARY);
+
+    expect(her({ weapon: TEST_LASER.id })).toEqual([
+      expect.stringContaining(
+        `The player's weapon is "${TEST_LASER.id}", a weapon that fires a beam`,
+      ),
+    ]);
+    expect(contentProblems(withFirst({ weapon: TEST_LASER.id }), LIBRARY)).toEqual([
+      expect.stringContaining(`carries "${TEST_LASER.id}", which fires a beam`),
     ]);
   });
 

@@ -9,8 +9,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 - **Controls are third-person shooter style: the crosshair in the middle of the view is the
   aim.** A click on the game locks the pointer to it (see Camera); the mouse then turns the
   camera and tilts it, and ←/→ turn it too. She walks relative to the camera: W forward, S back
-  (slower), A/D sideways (↑/↓ as W/S). 1, 2 and 3 put her gun, her launcher or her grenade
-  launcher in her hand (`readWeaponKey`; see Rocket launcher, Grenade launcher). R reloads the
+  (slower), A/D sideways (↑/↓ as W/S). 1, 2, 3 and 4 put her gun, her launcher, her grenade
+  launcher or her laser in her hand (`readWeaponKey`; see Rocket launcher, Grenade launcher,
+  Laser). The right button and F do nothing (the laser's, before it was on 4; the right
+  button still opens no menu over the game). R reloads the
   weapon in her hand, if it has a magazine that is not full (`readReloadKey`, once a press, key
   repeat ignored; with Cmd or Ctrl it is the browser's). Q and E are not the game's.
   - **She faces what the crosshair is on, walking or standing**: turn the camera and she turns
@@ -123,8 +125,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   projectile leaves the muzzle of her weapon (`muzzleFor`, see Weapons) toward that point, at
   her weapon's `speed`, and flies `SHOOTING.reach` whatever that is (`shotLifetime`). Holding fires every
   60 over her weapon's fire `rate` seconds (see Weapons); a click during the cooldown is kept
-  (her gun's record's `pending`) so a quick tap is never lost, and dropped as she puts it away
-  or goes down.
+  (the record's `pending`, by the firing engine, `pullTrigger`, for every automatic weapon) so
+  a quick tap is never lost, and dropped as she puts it away or goes down. With her laser in
+  hand the same button holds its beam on.
   Projectiles are swept along their whole step against blocks and the floor (they are far too
   fast for the player's no-sweep collision) and leave a short-lived impact. She already faces
   the shot: she faces what the crosshair is on (see Controls). The click that locks the pointer

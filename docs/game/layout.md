@@ -8,12 +8,13 @@ src/modules/game/
     enemies/    #   a type of enemy a file (soldier.json, runner.json, rocketeer.json): drop one
                 #   in, a new type
     player.json #   the player: model folder, tuning defaults, hold, the weapon she carries,
-                #   her launcher (on key 2), held on her shoulder (launcherHold), and her
-                #   grenade launcher (on key 3)
+                #   her launcher (on key 2), held on her shoulder (launcherHold), her
+                #   grenade launcher (on key 3) and her laser (on key 4)
     weapons/    #   a weapon a file (rifle.json, light-rifle.json, compact-gun.json,
-                #   iron-reaper.json, rocket-launcher.json, grenade-launcher.json), named for
-                #   its id: its look (and model, if it has one), its three points, its shots'
-                #   look and what they do; a launcher's rockets (`launcher`), a grenade
+                #   iron-reaper.json, rocket-launcher.json, grenade-launcher.json,
+                #   laser.json), named for its id: its look (and model, if it has one), its
+                #   three points, its shots' look and what they do (a beam's look, for the
+                #   laser), how it fires (`fire`); a launcher's rockets (`launcher`), a grenade
                 #   launcher's grenades (`grenade`)
     drones.json #   the drones: tuning defaults, shot look
     camera.json #   the camera behind the player: where it sits and looks, over her shoulder,
@@ -25,7 +26,8 @@ src/modules/game/
     props/      #   a prop a file: its model in assets/props/ and how it fits a box (wall.json)
   lib/          # pure game logic: no three.js, no DOM, no React — unit-tested
     content.ts  # the definitions' types (EnemyDefinition, WeaponDefinition, Content…), carriedBy
-                #   (a character's weapon as it carries it; carriedLauncher, her launcher),
+                #   (a character's weapon as it carries it; carriedLauncher, her launcher;
+                #   carriedLaser, her laser), firesBeam (a weapon in the continuous mode),
                 #   tunedWeapon (a weapon's configuration, TunedWeapon: its definition with the
                 #   tuning over it, what the step, rosterOf and the editor's export all read),
                 #   rosterOf, defaultTuning,
@@ -46,8 +48,8 @@ src/modules/game/
     game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
                 #   { state, events, cameraYaw }; GameState (the whole game as plain data),
                 #   GameSetup (what it is played on), GameInput, GameEvent; ENEMY_CUTTABLE,
-                #   ROCKET_CUTTABLE; inHand (the weapon on the key she picked), equip (taking
-                #   up the weapon on a key: Arms, her weapon put away)
+                #   ROCKET_CUTTABLE; inHand (the weapon on the key she picked, 1 to 4), equip
+                #   (taking up the weapon on a key: Arms, her weapon put away)
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state; a jump, and one more in
                 #   the air (risingOnAirJump); knock (a blast throws her)
     controls.ts # intent + camera + pointer → camera yaw, heading (to the pointer) and MoveInput
@@ -55,21 +57,24 @@ src/modules/game/
     camera.ts   # the camera's settings (CameraSettings) and their rows (CAMERA_FIELDS), which
                 #   the workbench's sliders and the content's schema are built from; orbitOf (the
                 #   normal view), catchUp (how it follows), droneOpacity, cameraProblems
-    keyboard.ts # keyboard state + pure transitions (keyDown, keyUp, readIntent; readLaserKey,
-                #   readWeaponKey: 1 her gun, 2 her launcher, 3 her grenade launcher;
-                #   readReloadKey: R)
+    keyboard.ts # keyboard state + pure transitions (keyDown, keyUp, readIntent;
+                #   readWeaponKey: 1 her gun, 2 her launcher, 3 her grenade launcher, 4 her
+                #   laser; readReloadKey: R)
     mouse.ts    # mouse aiming with a locked pointer: movement → turn and tilt (pointerMove, at
                 #   the camera's mouseSpeed, between its tilts), the buttons; retuneMouse (new
-                #   settings under a game), lookFrom (put it at a view)
+                #   settings under a game), lookFrom (put it at a view); the left button is
+                #   the trigger, the right does nothing
     cameraCollision.ts # keeps the camera in front of blocks and over the floor, and over her
                 #   shoulder short of a block (clearShoulder); fades the character up close
     ray.ts      # ray vs box (slab test) and clear lines of sight, shared by camera collision,
                 #   shooting, enemies and drones
     shooting.ts # aim, projectiles in flight (stepFlight, launch, sweepProjectile) and her gun
-                #   firing (stepShooting: told whether it may, it fires or keeps the click)
-    fire.ts     # how a weapon fires (FireTuning: mode, rate in shots a minute): FIRE_MODES
-                #   (single, automatic, charge), readTrigger (the trigger as a mode reads it),
-                #   intervalOf (the seconds a rate leaves between two shots), fireSettingsOf
+                #   firing (stepShooting: handed a shot once her gun may fire, it fires it)
+    fire.ts     # how a weapon fires (FireTuning: mode, rate in shots a minute, burst): FIRE_MODES
+                #   (single, automatic, burst, charge, continuous), pullTrigger (the firing
+                #   engine: the trigger and the shots asked, as a mode reads them → whether it
+                #   wants to fire, what stays asked), intervalOf (the seconds a rate leaves
+                #   between two shots), fireSettingsOf
     magazine.ts # a weapon's magazine, the weapon's behaviour apart from what it fires
                 #   (MagazineTuning, Magazine): magazineOf (as tuned now), loadMagazine (a
                 #   reload going on), reloadShare
@@ -77,7 +82,7 @@ src/modules/game/
                 #   pending, magazine; GameState.weapons; setWeapon), and their lifecycle
                 #   (WeaponPhase, read off a record and a WeaponContext by weaponPhase):
                 #   update (every cooldown by countDown, every reload under way), loaded,
-                #   outOfRounds, canFire / fire, canReload / reload, unequip, unequipAll (she
+                #   outOfRounds, canFire / fire, ask, canReload / reload, unequip, unequipAll (she
                 #   went down), refill (she came back); equip is game.ts's
     rockets.ts  # a launcher's rockets (LauncherTuning): fireRocket, stepRockets (nose first,
                 #   bursting where they hit or at their range), motorBurns (a cut rocket's
@@ -109,7 +114,7 @@ src/modules/game/
                 #   definitions' schemas are built from; POINT_MARKS, the points' colours;
                 #   reloadPose (a reload as it is drawn: the weapon let down, the hand back)
     arm.ts      # an arm as two bones: where the elbow goes for a hand to be somewhere (bendArm)
-    laser.ts    # the laser: on/off and the cuts waiting their turn (LaserWeapon), the beam
+    laser.ts    # the laser: its beam, its stroke and the cuts waiting their turn (LaserWeapon), the beam
                 #   (castBeam, sweepBeams), the cut a stroke of the beam across a solid makes
                 #   (traceStroke), and which of the faces it makes the cut goes through
                 #   (facesCut); ShownBeam, the beam to draw
@@ -241,7 +246,8 @@ src/modules/game/
     particles.ts   # createParticles: a layer of particles in one draw call (an instanced quad,
                    #   shaped in its shader), facing the camera or lying flat, added or mixed
     laserBeam.ts   # createLaserBeam: where a ray meets the actual meshes (firstHit), the beam
-                   #   drawn, and a cut's burst (burst: sparks and a bright line along its edge)
+                   #   drawn (beamStyleOf: as its weapon's shot says), and a cut's burst (burst:
+                   #   sparks and a bright line along its edge)
     meshRay.ts     # firstHit: where a ray first meets a mesh, as THREE.Raycaster says, in a plain
                    #   loop over its arrays
     geometrySlicer.ts # sliceGeometry: one BufferGeometry and a plane → two closed geometries,

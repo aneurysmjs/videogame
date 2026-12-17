@@ -121,6 +121,18 @@ export const TEST_GRENADE_FIRE: FireTuning = Object.freeze({ mode: 'automatic', 
 export const TEST_SALVO_FIRE: FireTuning = Object.freeze({ mode: 'charge', rate: 75 });
 
 /**
+ * Her laser: its beam on while the trigger is held, and as many beams a minute as 1200 can come
+ * on (0.05 s, 3 steps, from one coming on to the next).
+ */
+export const TEST_LASER_FIRE: FireTuning = Object.freeze({ mode: 'continuous', rate: 1200 });
+
+/**
+ * A burst: three shots a press, 600 a minute (0.1 s, 6 steps, apart). No shipped weapon fires so:
+ * `TEST_BURST_RIFLE` does.
+ */
+export const TEST_BURST_FIRE: FireTuning = Object.freeze({ mode: 'burst', rate: 600, burst: 3 });
+
+/**
  * What the grenade launcher's grenades do: bursting on the first thing they
  * touch or after 3 s, a blast 6 m across its radius taking 100 at its centre and nothing at its
  * edge, throwing her 12 m/s and pushing what moves freely with 400 N·s; a ball 12 cm across its
@@ -215,6 +227,7 @@ export const TEST_TUNING: Tuning = {
     'compact-gun': fireSettingsOf(TEST_GUN_FIRE),
     'rocket-launcher': fireSettingsOf(TEST_ROCKET_FIRE),
     'grenade-launcher': fireSettingsOf(TEST_GRENADE_FIRE),
+    laser: fireSettingsOf(TEST_LASER_FIRE),
   },
   launchers: { 'rocket-launcher': TEST_ROCKETS },
   magazines: { 'grenade-launcher': TEST_MAGAZINE },
@@ -341,6 +354,33 @@ export const TEST_SALVO_LAUNCHER: WeaponDefinition = {
   ...TEST_GRENADE_LAUNCHER,
   fire: TEST_SALVO_FIRE,
   salvo: TEST_SALVO,
+};
+
+/**
+ * Her laser, on key 4: held as her gun is, its muzzle where her gun's is, its shot its beam's look
+ * (violet). It fires no shots: what they would do (`tuning`) is not read.
+ */
+export const TEST_LASER: WeaponDefinition = {
+  id: 'laser',
+  label: 'Laser',
+  notes: '',
+  look: { body: '#3a3346', accent: '#c45cff', bulk: 1.1 },
+  points: { grip: 0.13, support: 0.28, muzzle: 0.5 },
+  shot: { color: '#c45cff', impactColor: '#ffd9a8', width: 0.035, length: 1, impactSize: 0.3 },
+  cutFace: { color: '#34303c', glow: '#e2a8ff' },
+  tuning: { speed: 5, damage: 0 },
+  fire: TEST_LASER_FIRE,
+};
+
+/**
+ * A gun that fires in bursts (`TEST_BURST_FIRE`), made only of fixture data: her gun's tracers,
+ * three a press. Not in `TEST_CONTENT`: the tests of bursts give it to her on key 1.
+ */
+export const TEST_BURST_RIFLE: WeaponDefinition = {
+  ...TEST_GUN,
+  id: 'burst-rifle',
+  label: 'Burst rifle',
+  fire: TEST_BURST_FIRE,
 };
 
 /** A missile, as a test flies one: how long and wide, and how fast it goes. */
@@ -548,12 +588,14 @@ export const TEST_CONTENT: Content = {
     launcher: TEST_LAUNCHER.id,
     launcherHold: PLAYER_SHOULDER,
     grenadeLauncher: TEST_GRENADE_LAUNCHER.id,
+    laser: TEST_LASER.id,
   },
   // By id, as `readContent` sorts them.
   weapons: [
     TEST_CANNON,
     TEST_GUN,
     TEST_GRENADE_LAUNCHER,
+    TEST_LASER,
     TEST_LIGHT_RIFLE,
     TEST_RIFLE,
     TEST_LAUNCHER,
@@ -584,6 +626,8 @@ export const TEST_WIELDERS: Record<string, CarriedWeapon> = {
   player: carriedBy(TEST_CONTENT.player, TEST_CONTENT.weapons),
   /** Her launcher, on key 2, on her shoulder. */
   launcher: carriedBy({ hold: PLAYER_SHOULDER, weapon: TEST_LAUNCHER.id }, TEST_CONTENT.weapons),
+  /** Her laser, on key 4, where she holds her gun. */
+  laser: carriedBy({ hold: PLAYER_PLACE, weapon: TEST_LASER.id }, TEST_CONTENT.weapons),
   ...Object.fromEntries(
     TEST_CONTENT.enemies.map((definition) => [
       definition.id,

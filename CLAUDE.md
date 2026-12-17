@@ -310,14 +310,17 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   carrying `TEST_CANNON`, a weapon made only of fixture data), the weapons `TEST_RIFLE`,
   `TEST_LIGHT_RIFLE` and `TEST_GUN`, `TEST_HOLD`, `TEST_PLAYER_HOLD`, `TEST_SOUNDS`,
   `TEST_WIELDERS` (each character's `carriedBy`: hold and design; `launcher`, hers on key 2, on
-  her shoulder),
+  her shoulder; `laser`, hers on key 4),
   `TEST_LEVEL` (a small level that passes every check, to break one at a time), `TEST_PROP`,
   `TEST_MISSILE` (a rod for the cuttables' tests), `TEST_LAUNCHER` (a launcher, hers in
   `TEST_CONTENT`) with `TEST_ROCKETS` (its rockets as tuned), and `TEST_GRENADE_LAUNCHER` (hers
   on key 3) with `TEST_GRENADES` (its grenades), `TEST_MAGAZINE` and `TEST_RECOIL` (its
-  magazine, of 3 rounds, and its recoil), and `TEST_SALVO_LAUNCHER`, the same with a salvo
-  (`TEST_SALVO`), each weapon firing as its `fire` says (`TEST_GUN_FIRE`, automatic;
-  `TEST_ROCKET_FIRE`, single; `TEST_GRENADE_FIRE`, automatic; `TEST_SALVO_FIRE`, charged). The
+  magazine, of 3 rounds, and its recoil), `TEST_SALVO_LAUNCHER`, the same with a salvo
+  (`TEST_SALVO`), and `TEST_LASER` (hers on key 4), each weapon firing as its `fire` says
+  (`TEST_GUN_FIRE`, automatic; `TEST_ROCKET_FIRE`, single; `TEST_GRENADE_FIRE`, automatic;
+  `TEST_SALVO_FIRE`, charged; `TEST_LASER_FIRE`, continuous), and `TEST_BURST_RIFLE`, her gun
+  firing in bursts (`TEST_BURST_FIRE`, 3 shots a press), in no content until a test puts it
+  in. The
   step's tests play on them
   with `createBoxLaserPort` (`lib/testLaserPort.ts`) for the laser, and the grenades' on a real
   Rapier world (`createPhysicsWorld`, Rapier's WASM running in Node). Tests of the

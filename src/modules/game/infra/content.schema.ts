@@ -142,10 +142,14 @@ export const salvoTuningSchema = groupSchema(TUNING_FIELDS.salvos);
 /** How fast a weapon fires, as the editor changes it: its rows (`TUNING_FIELDS.fires`). */
 export const fireSettingsSchema = groupSchema(TUNING_FIELDS.fires);
 
-/** How a weapon fires: what the editor changes held to its rows, and what its trigger does. */
+/**
+ * How a weapon fires: what the editor changes held to its rows, what its trigger does, and on a
+ * burst how many shots a press asks for (`fireProblems` holds the burst to its mode).
+ */
 export const fireSchema = z.strictObject({
   ...groupShape(TUNING_FIELDS.fires),
   mode: z.enum(FIRE_MODES),
+  burst: z.number().int().min(2).max(10).optional(),
 }) satisfies z.ZodType<FireTuning>;
 
 /** What the editor changes of a grenade launcher's grenades: its rows (`TUNING_FIELDS.grenades`). */
@@ -212,6 +216,7 @@ export const playerDefinitionSchema = z.strictObject({
   launcher: nameSchema.optional(),
   launcherHold: holdSchema.optional(),
   grenadeLauncher: nameSchema.optional(),
+  laser: nameSchema.optional(),
 }) satisfies z.ZodType<PlayerDefinition>;
 
 export const dronesDefinitionSchema = z.strictObject({
@@ -473,6 +478,9 @@ export function readContent({
   }
   if (her.grenadeLauncher !== undefined) {
     carriesKnown({ path: 'player.json', weapon: her.grenadeLauncher, weapons: armoury });
+  }
+  if (her.laser !== undefined) {
+    carriesKnown({ path: 'player.json', weapon: her.laser, weapons: armoury });
   }
 
   return {

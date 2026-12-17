@@ -232,57 +232,34 @@ describe('the trigger (left button)', () => {
   });
 });
 
-describe('the laser (right button)', () => {
+describe('the right button', () => {
   const LEFT = 0;
   const RIGHT = 2;
   /** `MouseEvent.buttons`: a bit for each button that is down. */
   const LEFT_DOWN = 1;
   const RIGHT_DOWN = 2;
 
-  it('fires for as long as the button is held', () => {
-    const held = buttonDown(INITIAL_MOUSE, RIGHT, LOCKED);
+  it('does nothing: the laser is a weapon on a key, fired by the trigger', () => {
+    const shooting = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, LOCKED)).state;
 
-    expect(held.laser).toBe(true);
-    expect(buttonUp(held, RIGHT).laser).toBe(false);
+    expect(buttonDown(INITIAL_MOUSE, RIGHT, LOCKED)).toBe(INITIAL_MOUSE);
+    expect(buttonUp(INITIAL_MOUSE, RIGHT)).toBe(INITIAL_MOUSE);
+    expect(buttonUp(shooting, RIGHT)).toBe(shooting);
   });
 
-  it('does not fire for the click that locks the pointer', () => {
-    expect(buttonDown(INITIAL_MOUSE, RIGHT, UNLOCKED)).toBe(INITIAL_MOUSE);
-  });
-
-  it('leaves the trigger alone, and the trigger leaves it alone', () => {
-    const both = buttonDown(buttonDown(INITIAL_MOUSE, RIGHT, LOCKED), LEFT, LOCKED);
-
-    expect(buttonUp(both, LEFT).laser).toBe(true);
-    expect(buttonUp(both, RIGHT).trigger.held).toBe(true);
-  });
-
-  it('lets go on a cancelled pointer, and when the lock or the focus is lost', () => {
-    const held = buttonDown(INITIAL_MOUSE, RIGHT, LOCKED);
-
-    expect(releaseTrigger(held).laser).toBe(false);
-    expect(blurMouse(held).laser).toBe(false);
-  });
-
-  it('never moves the camera', () => {
-    expect(buttonDown(INITIAL_MOUSE, RIGHT, LOCKED).orbit).toBe(INITIAL_MOUSE.orbit);
-  });
-
-  it('follows a second button pressed or let go while the first is down', () => {
+  it('follows the trigger pressed or let go while the right button is down', () => {
     const shooting = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, LOCKED)).state;
     const both = buttonChanged(shooting, {
       button: RIGHT,
       buttons: LEFT_DOWN | RIGHT_DOWN,
       locked: LOCKED,
     });
-    const laserOnly = buttonChanged(both, { button: LEFT, buttons: RIGHT_DOWN, locked: LOCKED });
+    const rightOnly = buttonChanged(both, { button: LEFT, buttons: RIGHT_DOWN, locked: LOCKED });
 
-    expect(both.laser).toBe(true);
-    expect(both.trigger.held).toBe(true);
-    expect(laserOnly.laser).toBe(true);
-    expect(laserOnly.trigger.held).toBe(false);
+    expect(both).toBe(shooting);
+    expect(rightOnly.trigger.held).toBe(false);
     expect(
-      buttonChanged(laserOnly, { button: LEFT, buttons: LEFT_DOWN | RIGHT_DOWN, locked: LOCKED })
+      buttonChanged(rightOnly, { button: LEFT, buttons: LEFT_DOWN | RIGHT_DOWN, locked: LOCKED })
         .trigger,
     ).toEqual({
       held: true,

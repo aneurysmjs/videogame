@@ -3,7 +3,6 @@ import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 import { rayEntersBox } from '@/modules/game/lib/ray';
 import { add, unit } from '@/modules/game/lib/vec3';
 import { aimWeapon, type Hold, muzzleOf, type WeaponTuning } from '@/modules/game/lib/weapon';
-import type { WeaponState } from '@/modules/game/lib/weaponState';
 
 /**
  * Shooting as plain data plus pure functions: aiming, firing, projectiles flying and hitting.
@@ -285,14 +284,12 @@ export function launch<S extends Flight>(state: S, shot: Shot, speed: number): L
 }
 
 export interface StepShootingParams {
-  /** Her gun as it is now (`lib/weaponState.ts`): the press kept for when it may fire. */
-  gun: WeaponState;
   /**
-   * It may fire in this step (`canFire`: in her hand, she is up, its cooldown over, a round in it).
-   * Its lifecycle says so, and is told when it fired (`fire`).
+   * The shot to fire in this step, or `null`. Given only when the trigger asks for one and her gun
+   * may fire: when, and what firing does to its cooldown, its shots kept and its magazine, are the
+   * firing engine's and its lifecycle's (`pullTrigger`, `lib/fire.ts`; `canFire`, `fire`,
+   * `lib/weaponState.ts`), not this.
    */
-  ready: boolean;
-  trigger: Trigger;
   shot: Shot | null;
   level: Colliders;
   dt: number;
@@ -306,48 +303,24 @@ export function shotLifetime(weapon: WeaponTuning): number {
   return SHOOTING.reach / weapon.speed;
 }
 
-/**
- * The shooting after a step: her shots in flight, her gun as it left it, the shot's direction if it
- * fired, and the ids of the targets hit.
- */
+/** The shooting after a step: her shots in flight, the shot's direction if it fired, the hits. */
 export interface ShootingStep extends FlightStep<Flight> {
-  /** Her gun after it: a press kept for later, or spent on the shot. */
-  gun: WeaponState;
   fired: Vec3 | null;
 }
 
 /**
- * One fixed step of her gun's own firing: what is in flight moves (`stepFlight`), then it fires
- * if the trigger asks and it is `ready`, its shot at the `weapon`'s speed. Holding the button
- * fires whenever it is ready; a click is never lost, even one shorter than a step or one made
- * while it could not fire: it is kept, and fired once it can. When it may fire, and what firing
- * does to its cooldown and its magazine, is its lifecycle's (`canFire`, `fire`,
- * `lib/weaponState.ts`), not this. Returns the shot's direction when it fired, and the ids of the
- * targets hit.
+ * One fixed step of her gun's own firing: what is in flight moves (`stepFlight`), then `shot` is
+ * fired, if there is one, at the `weapon`'s speed. Returns the shot's direction when it fired (a
+ * shot that points nowhere is not), and the ids of the targets hit.
  */
 export function stepShooting(
   flight: Flight,
-  { gun, ready, trigger, shot, level, dt, weapon, targets = [] }: StepShootingParams,
+  { shot, level, dt, weapon, targets = [] }: StepShootingParams,
 ): ShootingStep {
   const flown = stepFlight(flight, { level, dt, targets, lifetime: shotLifetime(weapon) });
-  let next = flown.state;
-  let pending = gun.pending || trigger.pressed;
-  let fired: Vec3 | null = null;
+  const launched = shot ? launch(flown.state, shot, weapon.speed) : null;
 
-  if ((trigger.held || pending) && ready && shot) {
-    const launched = launch(next, shot, weapon.speed);
-
-    if (launched.direction) {
-      next = launched.state;
-      pending = false;
-      fired = launched.direction;
-    }
-  }
-
-  return {
-    state: next,
-    gun: pending === gun.pending ? gun : { ...gun, pending },
-    fired,
-    hits: flown.hits,
-  };
+  return launched?.direction
+    ? { state: launched.state, fired: launched.direction, hits: flown.hits }
+    : { state: flown.state, fired: null, hits: flown.hits };
 }

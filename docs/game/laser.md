@@ -2,12 +2,17 @@
 
 Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
 
-- **Laser** (the player's only, for now): F switches it on and off (`readLaserKey`, a toggle that
-  ignores key repeat), the right button fires it while held (`MouseState.laser`). It does not
-  damage: **it cuts the actual mesh along the line the beam drew**, and the pieces become rigid
+- **Laser** (the player's only, for now): a weapon on key 4 (`content/weapons/laser.json`, her
+  definition's `laser`; phase 4 of the weapon spec, see Weapons). 4 takes it up, and the left
+  button fires it in the `continuous` mode: its beam is on while the button is held, and off
+  as it is let go, as another weapon is taken up, or as she goes down. F and the right button
+  did it before (a toggle, and fire while held); they do nothing now. It does not damage:
+  **it cuts the actual mesh along the line the beam drew**, and the pieces become rigid
   bodies. Four parts, each knowing nothing of the others' insides:
-  - **The weapon** (`lib/laser.ts`, pure): `switchLaser` (on or off; off when its holder is
-    down), `castBeam` (a ray from the muzzle to the first block, the floor or `LASER.range`),
+  - **The weapon** (`lib/laser.ts`, pure): what its beam is doing (`LaserWeapon`, in
+    `GameState.laser`: the beam, the stroke, the cuts queued; whether it is on is the weapon
+    lifecycle's, as for every weapon of hers), `castBeam` (a ray from the muzzle to the first
+    block, the floor or `LASER.range`),
     `sweepBeams` (a beam that swung is checked at the places in between, so a fast flick cannot
     jump over a robot) and `traceStroke`.
   - **What it cuts is a table of kinds, not a branch for each** (`lib/cuttables.ts`, phase 4
@@ -214,6 +219,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **A piece cut again is replaced by what the cut leaves** (`removeFragment`, then as
     above). One under `scrapVolume` (12 L) that the beam only grazes burns away under it
     (`burnFragment`): otherwise it would shield whatever is behind it.
+  - **How the beam looks is its weapon's `shot`** (`beamStyleOf`): `color` the glow and the
+    light, `impactColor` the sparks where it lands, `width` the core; `CUTTER` is the same
+    violet, for a beam with no laser to say.
   - **Giving the laser to someone else** (a drone, later): another `LaserWeapon` in the state,
     its own `castBeam` from its own muzzle, and another `createLaserBeam` with another
     `BeamStyle`. `sweepLaser`, the table of kinds, the slicer and the pieces are shared as

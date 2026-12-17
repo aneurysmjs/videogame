@@ -71,6 +71,7 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
             <Key>1</Key>
             <Key>2</Key>
             <Key>3</Key>
+            <Key>4</Key>
           </>
         }
       >
@@ -90,8 +91,8 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
       <Row
         keys={
           <>
-            <Key>F</Key>
-            <Key>{t('game.controls.key_right_click')}</Key>
+            <Key>4</Key>
+            <Key>{t('game.controls.key_click')}</Key>
           </>
         }
       >

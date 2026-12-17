@@ -6,7 +6,7 @@ import { getI18n } from '@/lib/i18n';
 import type { Locale } from '@/lib/locale';
 import type { CharacterModel, EnemyModels } from '@/modules/game/infra/characterModels';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
-import { carriersOf, weaponOf } from '@/modules/game/lib/content';
+import { carriersOf, firesBeam, weaponOf } from '@/modules/game/lib/content';
 import { type Tuning, TUNING_FIELDS, WEAPON_GROUPS } from '@/modules/game/lib/tuning';
 import type { SaveContent } from '@/modules/studio/components/ContentActions';
 import { EditorSidebar } from '@/modules/studio/components/EditorSidebar';
@@ -344,6 +344,35 @@ describe('EditorSidebar', () => {
     await user.click(screen.getByRole('button', { name: `Reset all ${weapon.label} settings` }));
     await vi.waitFor(() => expect(latest(onTuningChange).weapons).toEqual(DEFAULT_TUNING.weapons));
     expect(screen.getByRole('button', { name: 'Reset all Weapons settings' })).toBeDisabled();
+  });
+
+  it('tunes only how often a beam may come on: it fires no shots, so it has no speed nor damage', async () => {
+    const user = userEvent.setup();
+    const { onTuningChange } = renderSidebar();
+    const section = screen.getByRole('region', { name: 'Weapons' });
+    // Her laser as shipped: the weapon that fires a beam.
+    const laser = CONTENT.weapons.find(firesBeam)!;
+    const [rate] = TUNING_FIELDS.fires;
+
+    await choose(user, { name: 'Weapon', option: laser.label, where: section });
+    expect(within(section).queryByText('Shot speed')).toBeNull();
+    expect(within(section).queryByText('Damage')).toBeNull();
+    const firing = within(section).getByRole('region', { name: 'Firing' });
+    expect(within(firing).getAllByRole('slider', { hidden: true })).toHaveLength(
+      TUNING_FIELDS.fires.length,
+    );
+    (await findSlider('Fire rate', 'Firing')).focus();
+    await user.keyboard('{ArrowLeft}');
+
+    await vi.waitFor(() =>
+      expect(latest(onTuningChange).fires[laser.id].rate).toBe(
+        DEFAULT_TUNING.fires[laser.id].rate - rate.step,
+      ),
+    );
+    expect(latest(onTuningChange).weapons).toEqual(DEFAULT_TUNING.weapons);
+    expect(
+      screen.getByText(`Differs from the project’s weapons/${laser.id}.json.`),
+    ).toBeInTheDocument();
   });
 
   it('tunes a launcher’s rockets under its weapon, and resets them with it', async () => {

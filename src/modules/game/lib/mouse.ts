@@ -15,8 +15,7 @@ import type { Trigger } from '@/modules/game/lib/shooting';
  * - **The left button is the trigger**, and never moves the camera. A press is remembered until a
  *   physics step reads it, so even a click shorter than a frame fires. The click that locks the
  *   pointer doesn't fire.
- * - **The right button fires the laser** for as long as it is held, and doesn't move the camera
- *   either.
+ * - **The right button does nothing**: the laser is a weapon on a key (4), fired by the trigger.
  * - Nothing of it happens while the pointer is not locked: the engine feeds movement and buttons
  *   in only while it is, and lets go of both when the lock is lost.
  *
@@ -31,8 +30,6 @@ import type { Trigger } from '@/modules/game/lib/shooting';
 export interface MouseState {
   orbit: Orbit;
   trigger: Trigger;
-  /** The right button is down: the laser fires while it is. */
-  laser: boolean;
 }
 
 /** How far the mouse moved in one event, in pixels: right and down are positive. */
@@ -53,13 +50,12 @@ const RELEASED: Trigger = { held: false, pressed: false };
 
 /** The mouse as a game starts: the camera at its normal view, nothing held. */
 export function initialMouse(camera: CameraView): MouseState {
-  return { orbit: orbitOf(camera), trigger: RELEASED, laser: false };
+  return { orbit: orbitOf(camera), trigger: RELEASED };
 }
 
 const LEFT_BUTTON = 0;
-const RIGHT_BUTTON = 2;
-/** Each button's bit in `MouseEvent.buttons`, which says what is held down right now. */
-const BUTTON_BITS: Record<number, number> = { [LEFT_BUTTON]: 1, [RIGHT_BUTTON]: 2 };
+/** The left button's bit in `MouseEvent.buttons`, which says what is held down right now. */
+const LEFT_BIT = 1;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -127,30 +123,20 @@ export function lookFrom(state: MouseState, view: CameraView): MouseState {
 }
 
 /**
- * A mouse button went down. The left button pulls the trigger and the right one fires the laser,
- * but only while the pointer is locked: the click that locks it is just that.
+ * A mouse button went down. The left button pulls the trigger, but only while the pointer is
+ * locked: the click that locks it is just that. The others do nothing.
  */
 export function buttonDown(state: MouseState, button: number, locked: boolean): MouseState {
-  if (!locked) {
-    return state;
-  }
-
-  if (button === LEFT_BUTTON) {
-    return { ...state, trigger: { held: true, pressed: true } };
-  }
-
-  return button === RIGHT_BUTTON && !state.laser ? { ...state, laser: true } : state;
+  return locked && button === LEFT_BUTTON
+    ? { ...state, trigger: { held: true, pressed: true } }
+    : state;
 }
 
 /** A mouse button came up. A click not yet read still fires. */
 export function buttonUp(state: MouseState, button: number): MouseState {
-  if (button === LEFT_BUTTON) {
-    return state.trigger.held
-      ? { ...state, trigger: { ...state.trigger, held: false, released: true } }
-      : state;
-  }
-
-  return button === RIGHT_BUTTON && state.laser ? { ...state, laser: false } : state;
+  return button === LEFT_BUTTON && state.trigger.held
+    ? { ...state, trigger: { ...state.trigger, held: false, released: true } }
+    : state;
 }
 
 export interface ButtonChangedParams {
@@ -168,16 +154,13 @@ export function buttonChanged(
   state: MouseState,
   { button, buttons, locked }: ButtonChangedParams,
 ): MouseState {
-  const bit = BUTTON_BITS[button];
-
-  if (bit === undefined) {
+  if (button !== LEFT_BUTTON) {
     return state;
   }
 
-  const down = (buttons & bit) !== 0;
-  const was = button === LEFT_BUTTON ? state.trigger.held : state.laser;
+  const down = (buttons & LEFT_BIT) !== 0;
 
-  if (down === was) {
+  if (down === state.trigger.held) {
     return state;
   }
 
@@ -185,16 +168,13 @@ export function buttonChanged(
 }
 
 /**
- * Let go of every button: for a cancelled pointer, which reports no button. A click not yet read
+ * Let go of the trigger: for a cancelled pointer, which reports no button. A click not yet read
  * still fires, but the player did not let go of anything (`Trigger.released`).
  */
 export function releaseTrigger(state: MouseState): MouseState {
   const { trigger } = state;
 
-  return buttonUp(
-    trigger.held ? { ...state, trigger: { ...trigger, held: false } } : state,
-    RIGHT_BUTTON,
-  );
+  return trigger.held ? { ...state, trigger: { ...trigger, held: false } } : state;
 }
 
 export interface TriggerRead {
@@ -215,11 +195,7 @@ export function readTrigger(state: MouseState): TriggerRead {
   };
 }
 
-/** The pointer was let go, or the game lost focus: let go of the trigger and the laser. */
+/** The pointer was let go, or the game lost focus: let go of the trigger. */
 export function blurMouse(state: MouseState): MouseState {
-  if (state.trigger === RELEASED && !state.laser) {
-    return state;
-  }
-
-  return { ...state, trigger: RELEASED, laser: false };
+  return state.trigger === RELEASED ? state : { ...state, trigger: RELEASED };
 }

@@ -308,7 +308,6 @@ describe('createGrenadeView', () => {
       intent: { forward: 0, strafe: 0, turn: 0, jump: false },
       cameraYaw: Math.PI,
       trigger: { held: true, pressed: true },
-      laser: { toggled: false, held: false },
       aim: { origin: eye, direction: unit(sub(spot, eye))!, near: 3 },
       pick: 3,
     };

@@ -96,20 +96,18 @@ describe('createMouseLook', () => {
     expect(mouse.orbit()).toEqual(expected.orbit);
   });
 
-  it('fires and burns while locked, and lets go of both when the lock is lost', () => {
+  it('fires while locked, whatever the right button does, and lets go when the lock is lost', () => {
     mouse.lock();
     press({ button: 0 });
     press({ button: 2, buttons: 3 });
 
     expect(mouse.readTrigger()).toEqual({ held: true, pressed: true });
-    expect(mouse.laserHeld()).toBe(true);
 
     // Escape, or another window: the browser lets go of the pointer.
     setLock(null);
 
     expect(lockChanged).toHaveBeenLastCalledWith(false);
     expect(mouse.readTrigger()).toEqual({ held: false, pressed: false });
-    expect(mouse.laserHeld()).toBe(false);
   });
 
   it('is not told of a lock on another element', () => {

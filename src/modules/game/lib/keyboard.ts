@@ -21,19 +21,20 @@ export const KEY_BINDINGS = {
   strafeLeft: ['KeyA'],
   strafeRight: ['KeyD'],
   jump: ['Space'],
-  /** Switches the laser on, and off again. */
-  laser: ['KeyF'],
   /** Reloads the weapon in her hand, if it has a magazine that is not full. */
   reload: ['KeyR'],
-  /** What the left button fires: her gun (1), her launcher (2) or her grenade launcher (3). */
+  /**
+   * What the left button fires: her gun (1), her launcher (2), her grenade launcher (3) or her
+   * laser (4).
+   */
   gun: ['Digit1'],
   launcher: ['Digit2'],
   grenadeLauncher: ['Digit3'],
+  laser: ['Digit4'],
 } as const;
 
 const BOUND_CODES: ReadonlySet<string> = new Set(Object.values(KEY_BINDINGS).flat());
 const JUMP_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.jump);
-const LASER_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.laser);
 const RELOAD_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.reload);
 
 /** The weapon each key picks. */
@@ -41,14 +42,13 @@ const PICKS: ReadonlyMap<string, WeaponKey> = new Map([
   ...KEY_BINDINGS.gun.map((code) => [code, 1] as const),
   ...KEY_BINDINGS.launcher.map((code) => [code, 2] as const),
   ...KEY_BINDINGS.grenadeLauncher.map((code) => [code, 3] as const),
+  ...KEY_BINDINGS.laser.map((code) => [code, 4] as const),
 ]);
 
 export interface KeyboardState {
   pressed: ReadonlySet<string>;
   /** A jump press waits here until a physics step reads it, so a frame with no step can't drop it. */
   jumpQueued: boolean;
-  /** Whether the laser key has been pressed an odd number of times since a step last read it. */
-  laserQueued: boolean;
   /** The weapon last picked since a step last read it: the later of two presses wins. */
   pickQueued: WeaponKey | null;
   /** Whether the reload key has been pressed since a step last read it: two presses are one. */
@@ -67,7 +67,6 @@ export interface KeyPress {
 export const INITIAL_KEYBOARD: KeyboardState = {
   pressed: new Set(),
   jumpQueued: false,
-  laserQueued: false,
   pickQueued: null,
   reloadQueued: false,
 };
@@ -90,9 +89,6 @@ export function keyDown(state: KeyboardState, press: KeyPress): KeyboardState {
     pressed: new Set(state.pressed).add(press.code),
     // Auto-repeat of a held Space is not a new jump.
     jumpQueued: state.jumpQueued || (JUMP_CODES.has(press.code) && !press.repeat),
-    // Nor is a held laser key a second press. Two presses before a step reads them cancel out:
-    // on and straight off again.
-    laserQueued: state.laserQueued !== (LASER_CODES.has(press.code) && !press.repeat),
     pickQueued: PICKS.get(press.code) ?? state.pickQueued,
     // A held reload key is not pressed again and again.
     reloadQueued: state.reloadQueued || (RELOAD_CODES.has(press.code) && !press.repeat),
@@ -132,29 +128,13 @@ export function readIntent(state: KeyboardState): IntentRead {
   };
 }
 
-export interface LaserKeyRead {
-  toggled: boolean;
-  state: KeyboardState;
-}
-
-/**
- * Whether the laser key was pressed since the last step, and the state after it (the press is
- * consumed). The weapon decides what a press means (`switchLaser`, `lib/laser.ts`).
- */
-export function readLaserKey(state: KeyboardState): LaserKeyRead {
-  return {
-    toggled: state.laserQueued,
-    state: state.laserQueued ? { ...state, laserQueued: false } : state,
-  };
-}
-
 export interface WeaponKeyRead {
   pick: WeaponKey | null;
   state: KeyboardState;
 }
 
 /**
- * The weapon picked since the last step (1, 2 or 3), or null, and the state after it (the pick is
+ * The weapon picked since the last step (1 to 4), or null, and the state after it (the pick is
  * consumed). The step decides whether she can take it up (`stepGame`).
  */
 export function readWeaponKey(state: KeyboardState): WeaponKeyRead {

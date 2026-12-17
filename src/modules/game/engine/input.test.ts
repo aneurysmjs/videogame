@@ -33,11 +33,11 @@ describe('createKeyboardInput', () => {
     expect(input.read().jump).toBe(false);
   });
 
-  it('reads a press of the laser key once', () => {
-    expect(press('KeyF').defaultPrevented).toBe(true);
+  it('leaves F to the browser: the laser is on 4', () => {
+    expect(press('KeyF').defaultPrevented).toBe(false);
+    expect(press('Digit4').defaultPrevented).toBe(true);
 
-    expect(input.readLaserKey()).toBe(true);
-    expect(input.readLaserKey()).toBe(false);
+    expect(input.readWeaponKey()).toBe(4);
   });
 
   it('reads a press of the reload key once', () => {

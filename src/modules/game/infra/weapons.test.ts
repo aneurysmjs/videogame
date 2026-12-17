@@ -220,18 +220,19 @@ function fight(arms: Arms): Fight {
       held: alive,
       sending: false,
     };
+    const pulled = alive && aim !== undefined && step % 2 === 0;
     const shot = stepShooting(shots, {
-      gun: was,
-      ready: canFire(was, inHand),
-      trigger: { held: alive && aim !== undefined && step % 2 === 0, pressed: false },
-      shot: aim ? { origin: muzzleFor(position, aim, arms.hold), target: aim } : null,
+      shot:
+        aim && pulled && canFire(was, inHand)
+          ? { origin: muzzleFor(position, aim, arms.hold), target: aim }
+          : null,
       level,
       dt: STEP,
       targets: enemyTargets(enemies),
       weapon: arms.gun,
     });
     shots = shot.state;
-    gun = shot.fired ? fire(shot.gun, inHand) : shot.gun;
+    gun = shot.fired ? fire(was, inHand) : was;
     const hit = hitEnemies(enemies, shot.hits, position);
     enemies = hit.enemies;
     downed += hit.downed;
