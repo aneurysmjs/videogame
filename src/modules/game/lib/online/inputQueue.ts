@@ -15,31 +15,32 @@ import type { PlayerInput } from '@/modules/game/lib/online/protocol';
  *   the queue one longer for the rest of the match, and every input that much later. So once it
  *   has held more than the cushion for half a second (`drainAfter`), the oldest is dropped, one a
  *   tick, until it is back.
- * - **It never holds more than a second** (`most`, 60 inputs, the most the page predicts ahead):
- *   a burst past that loses its oldest at once.
+ * - **It never holds more than two seconds** (`most`, 120 inputs): a burst past that loses its
+ *   oldest at once. The live matches' stalls lasted up to 1.7 s, and what is dropped from one
+ *   pulls her page back: a snap, if she turned meanwhile.
  * - **After she stood still for want of inputs, it catches up**: two inputs a tick (`catchUp`),
  *   and no drain, until it has been back to its cushion for half a second (`drainAfter`). A
- *   connection that stalls for a second and then sends everything at once is played out a little
- *   fast, rather than thrown away and her page pulled back. What a stall held back can come in
- *   parts, a round trip apart, so one tick back to the cushion does not end it. Only the ticks she
- *   stood (`owed`) are made up, so from the moment her inputs stopped she never goes further than
- *   her speed allows.
+ *   connection that stalls for up to two seconds and then sends everything at once is played out
+ *   a little fast, rather than thrown away and her page pulled back. What a stall held back can
+ *   come in parts, a round trip apart, so one tick back to the cushion does not end it. Only the
+ *   ticks she stood (`owed`) are made up, so from the moment her inputs stopped she never goes
+ *   further than her speed allows.
  * - **A jump on a dropped input moves to the next one**, so no jump is lost that way.
  * - **Empty for a tick**, the last input is used again, without its jump (true only on the step
  *   the key went down). **Empty for 6 ticks** (`stillAfter`, 100 ms), she stands still: a tab in
  *   the background stops sending, and she would otherwise run into a wall for ever.
  * - **A `seq` that goes backwards**, or comes again, is ignored and counted.
  *
- * The plan's decisions 44 to 46 (the API repo's `docs/engineering/two-player-online-multiplayer.md`)
- * set these rules and numbers.
+ * The plan's decisions 44 to 46 (the API repo's
+ * `docs/engineering/two-player-online-multiplayer.md`) set these rules and numbers.
  */
 export const INPUT_QUEUE = {
   /** The least cushion, and every seat's first: two inputs, 33 ms. */
   floor: 2,
   /** The most it grows to: six inputs, 100 ms. */
   ceiling: 6,
-  /** The most inputs waiting: a second. */
-  most: 60,
+  /** The most inputs waiting: two seconds. */
+  most: 120,
   /** Ticks over the cushion, in a row, before the oldest is dropped: half a second. */
   drainAfter: 30,
   /** Ticks with nothing waiting, in a row, after which she stands still: 100 ms. */
@@ -65,7 +66,7 @@ export interface InputQueue {
   crowded: number;
   /** Ticks in a row that found nothing waiting. */
   empty: number;
-  /** Ticks in a row that found something waiting: when it reaches `calmFor`, the cushion shrinks. */
+  /** Ticks in a row that found something waiting: at `calmFor`, the cushion shrinks. */
   calm: number;
   /** Ticks she stood still for want of an input, not made up yet: what catching up may use. */
   owed: number;

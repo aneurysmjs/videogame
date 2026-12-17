@@ -142,11 +142,11 @@ shows what it adds. Then, in a match:
   makes a few, of a step each (10 cm at a run), drawn away over 0.3 s.
 - **A stall.** With `--stall`, every `--stall-every` seconds nothing goes through for that long,
   then everything at once, as the live matches showed after a lost packet (`--stall-way both`
-  holds the server's states too). Her own page stands once she is a second ahead, and is not
-  pulled back after it; the other browser sees her stand, then run at twice her speed for up to
-  a second while the server plays her inputs out. The server's `load` line each minute gives
-  each seat's figures (`bySeat`): `longestGapMs` is the stall, `caughtUp` the inputs played
-  out.
+  holds the server's states too). Her own page stands once she is a second ahead, and after a
+  stall of up to two seconds is not pulled back; the other browser sees her stand, then run at
+  twice her speed for as long as she stood, while the server plays her inputs out. The server's
+  `load` line each minute gives each seat's figures (`bySeat`): `longestGapMs` is the stall,
+  `caughtUp` the inputs played out.
 
 Stop the relay and the server with Ctrl-C, and start the server again with `pnpm server:start`
 to play without the delay.

@@ -315,6 +315,32 @@ describe('a match through a link that stalls', () => {
     expect(network.largest).toBeLessThan(0.5);
     expect(rules.count).toBe(0);
   });
+
+  it.each([
+    ['her inputs', false],
+    ['both ways', true],
+  ])(
+    'after 1.7 s with nothing through (%s), turning meanwhile, she is not pulled back',
+    (_, both) => {
+      // The longest stall the live matches had, while she zigzags: right, then left, each 0.7 s.
+      // Had the server dropped the oldest of the stall's inputs, the page would snap her back.
+      const played = play({
+        profile: { delay: 100, jitter: 10, rough: null },
+        keys: (seconds) => ({
+          ...FORWARD,
+          intent: { ...FORWARD.intent, strafe: Math.floor(seconds / 0.7) % 2 === 0 ? 1 : -1 },
+        }),
+        seconds: 40,
+        server: setupOn({ ...FLOOR, halfExtent: 100 }),
+        frameTime: browserFrames,
+        stalls: { lasting: 1700, every: 10_000, both },
+      });
+      const { network, rules } = played.prediction.corrections;
+      expect(played.corrections.filter((each) => each.snapped)).toEqual([]);
+      expect(network.largest).toBeLessThan(0.5);
+      expect(rules.count).toBe(0);
+    },
+  );
 });
 
 /** A wall across her way, 3 m ahead of the spawn as she walks (toward -z): 10 m wide, 3 m high. */

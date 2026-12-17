@@ -108,10 +108,11 @@ describe('the input queue', () => {
     expect(queue.dropped).toBe(2);
   });
 
-  it('keeps the newest 60 of a burst, and with no stall before it, uses one a tick', () => {
+  it('keeps the newest of a burst, and with no stall before it, uses one a tick', () => {
     // More inputs than ticks, as a page sending ahead would send them: nothing is owed to her.
-    const arrivals = Array.from({ length: 120 }, (_, at) =>
-      at === 0 ? inputs(1, 70) : [input(at + 70)],
+    const burst = INPUT_QUEUE.most + 10;
+    const arrivals = Array.from({ length: 300 }, (_, at) =>
+      at === 0 ? inputs(1, burst) : [input(at + burst)],
     );
     const { ticks, queue } = run({ arrivals });
     const back = ticks.findIndex((tick) => tick.waiting <= INPUT_QUEUE.floor);
@@ -119,17 +120,17 @@ describe('the input queue', () => {
     expect(ticks[0].seq).toBe(11);
     expect(ticks.every((tick) => tick.used === 1)).toBe(true);
     expect(queue.caughtUp).toBe(0);
-    // Drained one a tick once it has been crowded half a second: back in about a second and a half.
-    expect(back).toBe(INPUT_QUEUE.drainAfter + 58 - INPUT_QUEUE.floor);
-    expect(queue.dropped).toBe(10 + 59 - INPUT_QUEUE.floor);
+    // Drained one a tick once it has been crowded half a second.
+    expect(back).toBe(INPUT_QUEUE.drainAfter + INPUT_QUEUE.most - 2 - INPUT_QUEUE.floor);
+    expect(queue.dropped).toBe(10 + INPUT_QUEUE.most - 1 - INPUT_QUEUE.floor);
   });
 
-  it('never holds more than a second', () => {
+  it('never holds more than two seconds', () => {
     const queue = arrive(EMPTY_QUEUE, inputs(1, 1000));
 
-    expect(queue.waiting.map((each) => each.seq)).toEqual(inputs(941, 60).map((each) => each.seq));
-    expect(INPUT_QUEUE.most / 60).toBe(1);
-    expect(queue.dropped).toBe(940);
+    expect(queue.waiting.map((each) => each.seq)).toEqual(inputs(881, 120).map((each) => each.seq));
+    expect(INPUT_QUEUE.most / 60).toBe(2);
+    expect(queue.dropped).toBe(880);
   });
 
   it('does not let a hiccup every few seconds add delay for the rest of the match', () => {
@@ -345,9 +346,9 @@ describe('the input queue after a stall', () => {
     expect(ticks.at(-1)?.seq).toBe(400 + 2 - INPUT_QUEUE.floor - 1);
   });
 
-  it('owes her a second at most', () => {
+  it('owes her two seconds at most', () => {
     let queue = arrive(EMPTY_QUEUE, inputs(1, 3));
-    for (let tick = 0; tick < 200; tick++) {
+    for (let tick = 0; tick < 300; tick++) {
       queue = takeInput(queue).queue;
     }
 

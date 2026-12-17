@@ -58,9 +58,9 @@ character predicted from them, the others a little in the past. Running it on on
   one, held her still, dropped one of too many, or played a flood out two a tick after a stall
   (`lib/online/inputQueue.ts`, whose cushion grows for an uneven link: "Ahead" shows that
   wait too). Prediction cannot foresee those, so a late input going up is corrected, by up to
-  what she walked; after a stall of a second, little, since the server plays her inputs out
-  rather than dropping them. A late state coming down is not:
-  the inputs reached the server in time. `predictionPlay.test.ts` plays whole matches through
+  what she walked; after a stall of up to two seconds, little, since the server plays her
+  inputs out rather than dropping them. A late state coming down is not: the inputs reached the
+  server in time. `predictionPlay.test.ts` plays whole matches through
   a simulated slow link (`lib/onlineClient/lag.ts`), and the relay `pnpm server:lag` adds the
   same to a browser's.
 
