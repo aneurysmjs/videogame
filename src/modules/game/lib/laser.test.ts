@@ -10,10 +10,8 @@ import {
   type CutTarget,
   facesCut,
   LASER,
-  LASER_OFF,
   type Stroke,
   sweepBeams,
-  switchLaser,
   traceStroke,
 } from '@/modules/game/lib/laser';
 import type { Colliders, Vec3 } from '@/modules/game/lib/level';
@@ -27,42 +25,6 @@ const walled: Colliders = {
   blocks: [{ min: vec(-1, 0, -6), max: vec(1, 3, -5) }],
 };
 const chest = vec(0, 1.25, 0);
-const idle = { toggled: false, held: false };
-
-describe('switchLaser', () => {
-  it('is off until asked', () => {
-    expect(switchLaser(LASER_OFF, idle, true)).toEqual({ weapon: LASER_OFF, firing: false });
-  });
-
-  it('fires while the button is held, and stops when it is let go', () => {
-    const held = switchLaser(LASER_OFF, { toggled: false, held: true }, true);
-
-    expect(held.firing).toBe(true);
-    expect(switchLaser(held.weapon, idle, true).firing).toBe(false);
-  });
-
-  it('stays on after the key, until the key is pressed again', () => {
-    const on = switchLaser(LASER_OFF, { toggled: true, held: false }, true);
-    const still = switchLaser(on.weapon, idle, true);
-    const off = switchLaser(still.weapon, { toggled: true, held: false }, true);
-
-    expect(on.firing).toBe(true);
-    expect(still.firing).toBe(true);
-    expect(off.firing).toBe(false);
-  });
-
-  it('switches off for a holder who is not ready, and stays off afterwards', () => {
-    const on = switchLaser(LASER_OFF, { toggled: true, held: false }, true);
-    const down = switchLaser(on.weapon, { toggled: false, held: true }, false);
-
-    expect(down.firing).toBe(false);
-    expect(switchLaser(down.weapon, idle, true).firing).toBe(false);
-  });
-
-  it('returns the same weapon when nothing changes', () => {
-    expect(switchLaser(LASER_OFF, { toggled: false, held: true }, true).weapon).toBe(LASER_OFF);
-  });
-});
 
 describe('castBeam', () => {
   it('reaches as far as its range over open ground', () => {

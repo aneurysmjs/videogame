@@ -120,9 +120,10 @@ export interface WeaponSlot {
 }
 
 /**
- * Her weapons on their keys: her gun on 1, her launcher on 2 and her grenade launcher on 3 when
- * she carries them. The reload shown with `reloads` is a launcher's cooldown; a magazine's rounds
- * and reload come in the reports (`WeaponHud.magazines`), as the tuning has them.
+ * Her weapons on their keys: her gun on 1, her launcher on 2, her grenade launcher on 3 and her
+ * laser on 4 when she carries them. The reload shown with `reloads` is a launcher's cooldown; a
+ * magazine's rounds and reload come in the reports (`WeaponHud.magazines`), as the tuning has
+ * them.
  */
 export function weaponSlots({
   player,
@@ -132,10 +133,12 @@ export function weaponSlots({
   const launcher = player.launcher === undefined ? null : weaponOf(weapons, player.launcher);
   const lobber =
     player.grenadeLauncher === undefined ? null : weaponOf(weapons, player.grenadeLauncher);
+  const laser = player.laser === undefined ? null : weaponOf(weapons, player.laser);
 
   return [
     { key: 1, label: gun.label, reloads: gun.launcher !== undefined },
     ...(launcher ? [{ key: 2 as const, label: launcher.label, reloads: true }] : []),
     ...(lobber ? [{ key: 3 as const, label: lobber.label, reloads: false }] : []),
+    ...(laser ? [{ key: 4 as const, label: laser.label, reloads: false }] : []),
   ];
 }

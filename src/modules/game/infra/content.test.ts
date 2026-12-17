@@ -235,6 +235,12 @@ describe('holds and weapons', () => {
     ).toThrow('player.json carries the weapon "no-such-weapon"');
   });
 
+  it('refuses her carrying a laser there is not, naming her file', () => {
+    expect(() => readContent(files({ player: { ...player, laser: 'no-such-weapon' } }))).toThrow(
+      'player.json carries the weapon "no-such-weapon"',
+    );
+  });
+
   it('refuses a grenade that goes off in no way it knows, or is a ball of no size', () => {
     const lobber = CONTENT.weapons.find(({ grenade }) => grenade)!;
     const path = `weapons/${lobber.id}.json`;
@@ -304,12 +310,20 @@ describe('holds and weapons', () => {
     expect(() => readContent(files({ weapons: { ...files().weapons, [path]: unsaid } }))).toThrow(
       /fire/,
     );
-    expect(() => firing({ ...weapon.fire, mode: 'burst' })).toThrow(/mode/);
+    expect(() => firing({ ...weapon.fire, mode: 'spray' })).toThrow(/mode/);
+    expect(() => firing({ mode: 'burst', rate: row.min, burst: 1 })).toThrow(/burst/);
+    expect(() => firing({ mode: 'burst', rate: row.min, burst: 3.5 })).toThrow(/burst/);
     expect(() => firing({ ...weapon.fire, rate: row.max * 2 })).toThrow(/rate/);
     expect(() => firing({ ...weapon.fire, interval: 0.1 })).toThrow(/interval/);
     expect(firing({ mode: 'single', rate: row.min }).weapons[0].fire).toEqual({
       mode: 'single',
       rate: row.min,
+    });
+    // Three shots a press: the schema takes it, and the content's checks ask the rest.
+    expect(firing({ mode: 'burst', rate: row.min, burst: 3 }).weapons[0].fire).toEqual({
+      mode: 'burst',
+      rate: row.min,
+      burst: 3,
     });
   });
 

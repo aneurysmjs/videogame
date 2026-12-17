@@ -4,8 +4,10 @@ import {
   type CarriedWeapon,
   carriedBy,
   carriedGrenadeLauncher,
+  carriedLaser,
   carriedLauncher,
   type Content,
+  firesBeam,
   type LevelDefinition,
   levelEnemies,
   levelOf,
@@ -67,7 +69,7 @@ import {
   type Heft,
   NO_EXPLOSIONS,
 } from '@/modules/game/lib/explosions';
-import { intervalOf, readTrigger } from '@/modules/game/lib/fire';
+import { intervalOf, pullTrigger } from '@/modules/game/lib/fire';
 import {
   type CutPiece,
   type Fragments,
@@ -89,10 +91,8 @@ import {
   beamSwing,
   castBeam,
   LASER_OFF,
-  type LaserControl,
   type LaserWeapon,
   type ShownBeam,
-  switchLaser,
 } from '@/modules/game/lib/laser';
 import type { Level, Vec3 } from '@/modules/game/lib/level';
 import {
@@ -159,6 +159,7 @@ import { add, facingAlong, UNTURNED, unit, ZERO } from '@/modules/game/lib/vec3'
 import { damage, FRESH_VITALS, isAlive, stepVitals, type Vitals } from '@/modules/game/lib/vitals';
 import type { Hold, WeaponTuning } from '@/modules/game/lib/weapon';
 import {
+  ask,
   canFire,
   fire,
   loaded,
@@ -190,6 +191,8 @@ export interface GameSetup {
   launcher: CarriedWeapon | null;
   /** Her grenade launcher on key 3 (`PlayerDefinition.grenadeLauncher`), or `null`. */
   grenadeLauncher: CarriedWeapon | null;
+  /** Her laser on key 4 (`PlayerDefinition.laser`), or `null`. */
+  laser: CarriedWeapon | null;
   /** The enemies' world: the level, its walkable grid, the roster the tuning makes, the seed. */
   world: EnemyWorld;
   tuning: Tuning;
@@ -232,6 +235,7 @@ export function gameSetup({
     hers: carriedBy(content.player, content.weapons),
     launcher: carriedLauncher(content.player, content.weapons),
     grenadeLauncher: carriedGrenadeLauncher(content.player, content.weapons),
+    laser: carriedLaser(content.player, content.weapons),
     world: createEnemyWorld(level, rosterOf(armouryOf(content, level), tuning), seed),
     tuning,
     mode,
@@ -261,7 +265,7 @@ export interface GameBefore {
 }
 
 /** Which of her weapons is in her hand: the key it is on. */
-export type WeaponKey = 1 | 2 | 3;
+export type WeaponKey = 1 | 2 | 3 | 4;
 
 /** A whole game, as plain data: what the step changes. */
 export interface GameState {
@@ -269,11 +273,14 @@ export interface GameState {
   /** Where the character points: at what the crosshair is on (`applyControls`). */
   heading: number;
   vitals: Vitals;
-  /** Which of her weapons she holds: 1, her weapon; 2, her launcher; 3, her grenade launcher. */
+  /**
+   * Which of her weapons she holds: 1, her weapon; 2, her launcher; 3, her grenade launcher; 4, her
+   * laser.
+   */
   armed: WeaponKey;
   /**
    * Her weapons as they are now, each its own record by weapon id (`lib/weaponState.ts`): its
-   * cooldown, counted down in her hand or not, a press kept for it, and its magazine (the rounds
+   * cooldown, counted down in her hand or not, the shots asked of it, and its magazine (the rounds
    * left, and the reload of the one in her hand). A weapon not in it is ready and full. What each
    * weapon is stays its configuration's (`tunedWeaponOf`), which no step changes.
    */
@@ -286,6 +293,7 @@ export interface GameState {
   targeting: Targeting | null;
   /** What her weapon was fired at in the last step (a shot or the beam), or `null`. */
   aim: Vec3 | null;
+  /** What her laser's beam is doing: the beam, what it cuts into, the cuts waiting their turn. */
   laser: LaserWeapon;
   /** The beam as the last step left it, for drawing: `null` while the laser is off. */
   beam: ShownBeam | null;
@@ -409,12 +417,10 @@ export interface GameInput {
   intent: ControlIntent;
   /** The camera's yaw, as the mouse has left it. */
   cameraYaw: number;
-  /** The left button: her weapon. */
+  /** The left button: the weapon in her hand, her laser's beam too. */
   trigger: Trigger;
-  /** The laser's key and its button. */
-  laser: LaserControl;
   aim: AimRay;
-  /** The weapon key pressed since the last step (1, 2 or 3), if any: what she switches to. */
+  /** The weapon key pressed since the last step (1 to 4), if any: what she switches to. */
   pick?: WeaponKey | null;
   /** The reload key was pressed since the last step: the weapon in her hand reloads. */
   reload?: boolean;
@@ -585,24 +591,31 @@ function launchersOf(setup: GameSetup): LauncherTunings {
   );
 }
 
+/** What she carries on `key`, or `null`: her gun on 1 always, the others if she has them. */
+function onKey(setup: GameSetup, key: WeaponKey): CarriedWeapon | null {
+  switch (key) {
+    case 1:
+      return setup.hers;
+    case 2:
+      return setup.launcher;
+    case 3:
+      return setup.grenadeLauncher;
+    case 4:
+      return setup.laser;
+  }
+}
+
 /** The weapon in her hand: the one on the key she last picked (her gun without one there). */
 export function inHand(setup: GameSetup, armed: WeaponKey): CarriedWeapon {
-  if (armed === 2 && setup.launcher) {
-    return setup.launcher;
-  }
-  if (armed === 3 && setup.grenadeLauncher) {
-    return setup.grenadeLauncher;
-  }
-
-  return setup.hers;
+  return onKey(setup, armed) ?? setup.hers;
 }
 
 /** Whether she carries a weapon on `key`: her gun always, the others if her definition names one. */
 function carries(setup: GameSetup, key: WeaponKey): boolean {
-  return key === 1 || (key === 2 ? setup.launcher : setup.grenadeLauncher) !== null;
+  return onKey(setup, key) !== null;
 }
 
-const WEAPON_KEYS: readonly WeaponKey[] = [1, 2, 3];
+const WEAPON_KEYS: readonly WeaponKey[] = [1, 2, 3, 4];
 
 /** Every weapon's magazine as tuned now, by its id: those that have one (`update` reads them). */
 function magazinesOf(setup: GameSetup): MagazineTunings {
@@ -615,7 +628,10 @@ function magazinesOf(setup: GameSetup): MagazineTunings {
   );
 }
 
-/** Whether a weapon is in her hand with her up, and whether a salvo of it is on its way out. */
+/**
+ * Whether a weapon is in her hand with her up, and whether it fires over time: a salvo of it on
+ * its way out, or its beam on.
+ */
 interface Handling {
   held: boolean;
   sending: boolean;
@@ -808,17 +824,19 @@ export interface StepGameParams<S, P extends CutPiece> {
 /**
  * One fixed step of the whole game, in this order (each part reads what the ones before it did):
  *
- * 1. the controls: the weapon in her hand (1, 2 or 3, `equip`), the camera's yaw, her heading
+ * 1. the controls: the weapon in her hand (1 to 4, `equip`), the camera's yaw, her heading
  *    (to what the crosshair is on) and her move;
  * 2. the enemies (`stepEnemies`), hearing the last step's noises; their bolts and rockets are
  *    launched;
  * 3. the player (`stepPlayer`), against the blocks and the enemies where they now stand;
- * 4. her weapon (`stepShooting`), her launcher, or her grenade launcher (a grenade is made
- *    only once the physics engine is in: `ports.bodies`), as its lifecycle allows
- *    (`lib/weaponState.ts`): time passes for every one of hers (`update`: cooldowns, and a
- *    reload under way), the one in her hand fires if it may (`canFire`, then `fire`: a round
- *    spent), and a reload begins (`reload`). A launcher with a salvo charges it while the
- *    trigger is held, and sends it once let go of (`lib/salvo.ts`), a grenade a step at most;
+ * 4. her weapon (`stepShooting`), her launcher, her grenade launcher (a grenade is made only
+ *    once the physics engine is in: `ports.bodies`) or her laser, as its fire mode reads the
+ *    trigger (`pullTrigger`, `lib/fire.ts`) and its lifecycle allows (`lib/weaponState.ts`): time
+ *    passes for every one of hers (`update`: cooldowns, and a reload under way), the shots the
+ *    trigger asks of the one in her hand are kept (`ask`), it fires if it may (`canFire`, then
+ *    `fire`: a round spent), and a reload begins (`reload`). A launcher with a salvo charges it
+ *    while the trigger is held, and sends it once let go of (`lib/salvo.ts`), a grenade a step at
+ *    most; her laser's beam is on while the trigger is held, from a step it may come on in;
  * 5. the drones: their shots in flight, then `stepDrones`, round her as part 3 left her (on a
  *    jump made in the air, two go under her feet in the step she makes it);
  * 6. hits (`hitEnemies`), the player's and the drones';
@@ -827,8 +845,9 @@ export interface StepGameParams<S, P extends CutPiece> {
  *    each grenade as it is set to go off, and every burst is an explosion (`lib/explosions.ts`):
  *    it hurts and throws whoever it sees in it, and pushes the pieces and the grenades;
  * 8. the pieces of what was cut (`stepFragments`);
- * 9. the laser: switched, cast, swept, traced, and each cut made at once (of an enemy, a rocket
- *    in flight or a piece), so the rest of the step's beam meets the pieces;
+ * 9. the laser: its beam, on as part 4 found it, cast, swept, traced, and each cut made at once
+ *    (of an enemy, a rocket in flight or a piece), so the rest of the step's beam meets the
+ *    pieces;
  * 10. the enemies' bolts, her health (`stepVitals`: the blasts' too), and her respawn;
  * 11. the enemies' own sounds (`stepEnemySounds`), now that who moved, fought and fell is settled.
  *
@@ -863,7 +882,7 @@ export function stepGame<S, P extends CutPiece>(
     }
   };
 
-  // 1. 1, 2 and 3 put a weapon in her hand, while she is up and has one on that key. ←/→ turn the
+  // 1. 1 to 4 put a weapon in her hand, while she is up and has one on that key. ←/→ turn the
   // camera like the mouse does, and she turns to what the crosshair is on (an enemy where it
   // stood, else a block or the floor), or to the circle of a salvo she charges or sends, walking
   // or standing. While down, you can still look around, but not move or turn.
@@ -954,13 +973,14 @@ export function stepGame<S, P extends CutPiece>(
     heard(hear('jump', null, ears));
   }
 
-  // 4. Her weapon: the one in her hand fires as its mode reads the trigger, as fast as its fire
-  // rate allows, and as its magazine allows (one without fires as it will). Each of her weapons
-  // keeps its own record (`weapons`) and goes through one lifecycle (`lib/weaponState.ts`): time
-  // passes for every one first, in her hand or not (`update`); the one in her hand fires only if
-  // its lifecycle says it may (`canFire`), and is told when it did (`fire`); then it reloads, on
-  // the key or by itself once empty (`reload`). What a shot is, and when the trigger asks for one,
-  // is each weapon's own. Her gun's shots in flight fly on whichever she holds.
+  // 4. Her weapon: the one in her hand fires as its mode reads the trigger (`pullTrigger`), as fast
+  // as its fire rate allows, and as its magazine allows (one without fires as it will). Each of
+  // her weapons keeps its own record (`weapons`) and goes through one lifecycle
+  // (`lib/weaponState.ts`): time passes for every one first, in her hand or not (`update`); the
+  // shots the trigger asks of the one in her hand are kept (`ask`); it fires only if its lifecycle
+  // says it may (`canFire`), and is told when it did (`fire`); then it reloads, on the key or by
+  // itself once empty (`reload`). What a shot is is each weapon's own. Her gun's shots in flight
+  // fly on whichever she holds.
   const updated = update(weapons, { magazines: magazinesOf(setup), dt });
   weapons = updated.weapons;
   // A magazine full again in this step fires in it.
@@ -968,44 +988,51 @@ export function stepGame<S, P extends CutPiece>(
     heard(hear('reloaded', null, ears));
   }
   const released = { held: false, pressed: false };
-  /** The weapon in her hand as tuned now, and its record as this step finds it. */
+  /** The weapon in her hand as tuned now. */
   const tuned = tunedWeaponOf(setup, held.weapon.id);
-  const kept = weaponStateOf(weapons, held.weapon.id);
   const firing = tuned.fire;
-  const trigger = alive ? readTrigger(firing.mode, input.trigger) : released;
+  const trigger = alive ? input.trigger : released;
   const rocketry = tuned.launcher;
   const lobbing = tuned.grenade;
-  const gun = !rocketry && !lobbing;
-  /** How its lifecycle reads it: in her hand while she is up, and a salvo of it on its way or not. */
-  const using = contextOf(tuned, { held: alive, sending: salvo.phase === 'firing' });
+  const beaming = firesBeam(tuned);
+  const gun = !rocketry && !lobbing && !beaming;
+  /**
+   * How its lifecycle reads it: in her hand while she is up, and firing over time or not (a salvo
+   * of it on its way out, its beam on).
+   */
+  const using = contextOf(tuned, {
+    held: alive,
+    sending: beaming ? laser.beam !== null : salvo.phase === 'firing',
+  });
+  // What the trigger asks of it, read through its mode, and its record with the shots asked kept
+  // until it may fire them (a press while it cools down, the rest of a burst).
+  const was = weaponStateOf(weapons, held.weapon.id);
+  const pulled = pullTrigger({ fire: firing, trigger, pending: was.pending });
+  const kept = ask(was, pulled.pending, using);
+  weapons = setWeapon(weapons, held.weapon.id, kept);
   // Empty or reloading, it does not fire, nor come up at what the crosshair is on.
   const ready = loaded(kept, using);
-  // It may fire now: its cooldown is over, or a salvo of it is on its way out.
+  // It may fire now: its cooldown is over, or it fires over time (a salvo, a beam).
   const mayFire = canFire(kept, using);
   // A launcher with a salvo is fired by it, not by the trigger: the crosshair gives it its way, and
-  // how long the trigger is held its range.
+  // how long the trigger is held its range. A beam is aimed in part 9, at the meshes themselves.
   const salvoing = alive && lobbing ? tuned.salvo : null;
-  const wantsToFire =
-    ready && !salvoing && (trigger.held || trigger.pressed || (gun && kept.pending));
+  const wantsToFire = ready && !salvoing && !beaming && pulled.wants;
   const aimed = wantsToFire
     ? aimShot({ aim: input.aim, level, feet: player.position, hold: held.hold, targets })
     : null;
   // Her gun: its shots fly, and it fires if it is in her hand, the trigger asks and it may.
-  const herGun = tunedWeaponOf(setup, hers.weapon.id);
-  const gunWas = weaponStateOf(weapons, hers.weapon.id);
-  const gunUse = contextOf(herGun, { held: alive && gun, sending: false });
   const shot = stepShooting(shots, {
-    gun: gunWas,
-    ready: canFire(gunWas, gunUse),
-    trigger: gun ? trigger : released,
-    shot: gun ? aimed : null,
+    shot: gun && mayFire ? aimed : null,
     level,
     dt,
-    weapon: herGun.tuning,
+    weapon: tunedWeaponOf(setup, hers.weapon.id).tuning,
     targets,
   });
   shots = shot.state;
-  weapons = setWeapon(weapons, hers.weapon.id, shot.fired ? fire(shot.gun, gunUse) : shot.gun);
+  if (shot.fired) {
+    weapons = setWeapon(weapons, held.weapon.id, fire(kept, using));
+  }
   const launched = rocketry !== null && aimed !== null && mayFire;
   if (launched) {
     rockets = fireRocket(rockets, {
@@ -1088,6 +1115,12 @@ export function stepGame<S, P extends CutPiece>(
               : null,
         }
       : null;
+  // Her laser: its beam is on while the trigger is held and it may fire: from a step it may come on
+  // in (its fire rate between two beams), for as long as the trigger is held. Coming on is a shot.
+  const beamOn = beaming && pulled.wants && mayFire;
+  if (beamOn && laser.beam === null) {
+    weapons = setWeapon(weapons, held.weapon.id, fire(kept, using));
+  }
   // The weapon is on whatever the trigger is held on, between shots too: up the arc, for grenades.
   let aim = lob?.aim ?? aimed?.target ?? null;
   const fired = shot.fired !== null || launched || lobbed;
@@ -1104,7 +1137,10 @@ export function stepGame<S, P extends CutPiece>(
   // last round gone, or taken up empty). A salvo on its way out is not cut short by it; one
   // charging is called off by it (it can no longer fire).
   const spent = weaponStateOf(weapons, held.weapon.id);
-  const after = contextOf(tuned, { held: alive, sending: salvo.phase === 'firing' });
+  const after = contextOf(tuned, {
+    held: alive,
+    sending: beaming ? beamOn : salvo.phase === 'firing',
+  });
   const reloading = input.reload || outOfRounds(spent, after) ? reload(spent, after) : spent;
   if (reloading !== spent) {
     weapons = setWeapon(weapons, held.weapon.id, reloading);
@@ -1265,14 +1301,14 @@ export function stepGame<S, P extends CutPiece>(
     heard(quieter(hear('clank', knock.at, ears), clankLoudness(knock)));
   }
 
-  // 9. The laser: on or off, where its beam goes, and what the beam cuts through this step.
-  const switched = switchLaser(laser, input.laser, alive);
+  // 9. The laser: its beam, on as part 4 found it, where it goes, and what it cuts through this
+  // step.
   const scene: GameCutWorld = { enemies, fragments, rockets, before };
   const solids =
-    switched.firing || laser.stroke || laser.queued.length > 0
+    beamOn || laser.stroke || laser.queued.length > 0
       ? solidsOf(scene, { kinds: GAME_CUTTABLES, port, dt })
       : [];
-  const lasered = switched.firing
+  const lasered = beamOn
     ? aimLaser({ aim: input.aim, level, feet: player.position, hold: held.hold, port, solids })
     : null;
   const beam = lasered && castBeam(lasered, level);
@@ -1314,7 +1350,7 @@ export function stepGame<S, P extends CutPiece>(
     tone: beam && hum(beamSwing(laser.beam, beam, dt)),
   });
 
-  laser = { ...switched.weapon, beam, stroke: swept.stroke, queued: swept.queued };
+  laser = { beam, stroke: swept.stroke, queued: swept.queued };
   const shownBeam: ShownBeam | null = beam && {
     origin: beam.origin,
     end: beamEnd(beam, swept.landed ?? beam.length),

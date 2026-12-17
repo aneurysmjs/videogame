@@ -1,41 +1,108 @@
 import { describe, expect, it } from 'vitest';
-import { FIRE_MODES, fireSettingsOf, intervalOf, readTrigger } from '@/modules/game/lib/fire';
+import {
+  FIRE_MODES,
+  type FireTuning,
+  fireSettingsOf,
+  intervalOf,
+  pullTrigger,
+} from '@/modules/game/lib/fire';
 
-describe('readTrigger', () => {
+describe('pullTrigger', () => {
+  const idle = { held: false, pressed: false };
   const held = { held: true, pressed: false };
   const pressed = { held: true, pressed: true };
+  const single: FireTuning = { mode: 'single', rate: 20 };
+  const automatic: FireTuning = { mode: 'automatic', rate: 500 };
+  const burst: FireTuning = { mode: 'burst', rate: 600, burst: 3 };
+  const charge: FireTuning = { mode: 'charge', rate: 75 };
+  const continuous: FireTuning = { mode: 'continuous', rate: 1200 };
 
-  it('asks a single-shot weapon for a shot only on a press, never for one held', () => {
-    expect(readTrigger('single', pressed)).toEqual({ held: false, pressed: true });
-    expect(readTrigger('single', held)).toEqual({ held: false, pressed: false });
-  });
-
-  it('gives an automatic weapon the trigger as it is: held, it keeps asking', () => {
-    expect(readTrigger('automatic', held)).toBe(held);
-    expect(readTrigger('automatic', pressed)).toBe(pressed);
-  });
-
-  it('gives a charged weapon the trigger as it is, let go of included', () => {
-    const released = { held: false, pressed: false, released: true };
-
-    expect(readTrigger('charge', held)).toBe(held);
-    expect(readTrigger('charge', released)).toBe(released);
-  });
-
-  it('keeps a let go of the button whatever the mode', () => {
-    expect(readTrigger('single', { held: false, pressed: false, released: true })).toEqual({
-      held: false,
-      pressed: false,
-      released: true,
+  it('asks a single-shot weapon for a shot only on a press, never for one held, and keeps none', () => {
+    expect(pullTrigger({ fire: single, trigger: pressed, pending: 0 })).toEqual({
+      wants: true,
+      pending: 0,
+    });
+    expect(pullTrigger({ fire: single, trigger: held, pending: 0 })).toEqual({
+      wants: false,
+      pending: 0,
     });
   });
 
-  it('has a reading for every mode', () => {
-    for (const mode of FIRE_MODES) {
-      expect(readTrigger(mode, { held: false, pressed: false })).toEqual({
-        held: false,
-        pressed: false,
+  it('asks an automatic weapon for shots while held, and keeps one press for when it can fire', () => {
+    expect(pullTrigger({ fire: automatic, trigger: held, pending: 0 })).toEqual({
+      wants: true,
+      pending: 0,
+    });
+    // A press is kept, whether or not it is still held; two before it fires are one.
+    expect(pullTrigger({ fire: automatic, trigger: pressed, pending: 0 })).toEqual({
+      wants: true,
+      pending: 1,
+    });
+    expect(
+      pullTrigger({ fire: automatic, trigger: { held: false, pressed: true }, pending: 1 }),
+    ).toEqual({ wants: true, pending: 1 });
+    // Let go, the kept press still asks.
+    expect(pullTrigger({ fire: automatic, trigger: idle, pending: 1 })).toEqual({
+      wants: true,
+      pending: 1,
+    });
+    expect(pullTrigger({ fire: automatic, trigger: idle, pending: 0 })).toEqual({
+      wants: false,
+      pending: 0,
+    });
+  });
+
+  it('asks a burst weapon for its burst on a press, and for nothing more held', () => {
+    expect(pullTrigger({ fire: burst, trigger: pressed, pending: 0 })).toEqual({
+      wants: true,
+      pending: 3,
+    });
+    expect(pullTrigger({ fire: burst, trigger: held, pending: 0 })).toEqual({
+      wants: false,
+      pending: 0,
+    });
+  });
+
+  it('runs a burst on its way whatever the trigger does, a press during it lost', () => {
+    expect(pullTrigger({ fire: burst, trigger: idle, pending: 2 })).toEqual({
+      wants: true,
+      pending: 2,
+    });
+    expect(pullTrigger({ fire: burst, trigger: pressed, pending: 1 })).toEqual({
+      wants: true,
+      pending: 1,
+    });
+  });
+
+  it('asks a beam to be on while the trigger is held, and keeps nothing', () => {
+    expect(pullTrigger({ fire: continuous, trigger: pressed, pending: 0 })).toEqual({
+      wants: true,
+      pending: 0,
+    });
+    expect(pullTrigger({ fire: continuous, trigger: held, pending: 0 })).toEqual({
+      wants: true,
+      pending: 0,
+    });
+    expect(pullTrigger({ fire: continuous, trigger: idle, pending: 0 })).toEqual({
+      wants: false,
+      pending: 0,
+    });
+  });
+
+  it('asks a charged weapon for nothing: its salvo reads the trigger itself', () => {
+    for (const trigger of [idle, held, pressed, { ...idle, released: true }]) {
+      expect(pullTrigger({ fire: charge, trigger, pending: 0 })).toEqual({
+        wants: false,
+        pending: 0,
       });
+    }
+  });
+
+  it('asks for nothing, and keeps nothing, of a trigger left alone, whatever the mode', () => {
+    for (const mode of FIRE_MODES) {
+      expect(
+        pullTrigger({ fire: { mode, rate: 600, burst: 3 }, trigger: idle, pending: 0 }),
+      ).toEqual({ wants: false, pending: 0 });
     }
   });
 });

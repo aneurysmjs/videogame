@@ -7,7 +7,6 @@ import {
   type KeyboardState,
   keyUp,
   readIntent,
-  readLaserKey,
   readReloadKey,
   readWeaponKey,
 } from '@/modules/game/lib/keyboard';
@@ -15,8 +14,6 @@ import {
 export interface KeyboardInput {
   /** The intent for one physics step. Consumes a queued jump. */
   read(): ControlIntent;
-  /** Whether the laser key was pressed since the last step. Consumes the press. */
-  readLaserKey(): boolean;
   /** The weapon picked (1, 2 or 3) since the last step, or null. Consumes the pick. */
   readWeaponKey(): WeaponKey | null;
   /** Whether the reload key was pressed since the last step. Consumes the press. */
@@ -60,13 +57,6 @@ export function createKeyboardInput(target: HTMLElement): KeyboardInput {
       state = result.state;
 
       return result.intent;
-    },
-
-    readLaserKey() {
-      const result = readLaserKey(state);
-      state = result.state;
-
-      return result.toggled;
     },
 
     readWeaponKey() {

@@ -23,9 +23,11 @@ import {
  * disagree. Its operations each take a record and what it is read with (`WeaponContext`) and give
  * the record after: `update` (time passes), `canFire` / `fire`, `canReload` / `reload`, and
  * `unequip` (`equip` is the game's, `lib/game.ts`: which key is in her hand is). A transition its
- * phase does not allow gives back the very record it was given. What a shot is, and when the
- * trigger asks for one, is each weapon's own (`stepShooting`, `fireRocket`, `launchGrenade`,
- * `stepSalvo`): they ask the lifecycle whether the weapon may fire, and tell it when it did.
+ * phase does not allow gives back the very record it was given. When the trigger asks for a shot
+ * is the firing engine's, by the weapon's mode (`pullTrigger`, `lib/fire.ts`: what it asks is kept
+ * here, `ask`); what a shot is, each weapon's own (`stepShooting`, `fireRocket`, `launchGrenade`,
+ * `stepSalvo`, the laser's beam): they ask the lifecycle whether the weapon may fire, and tell it
+ * when it did.
  */
 
 /** One of her weapons as it is now. */
@@ -35,8 +37,12 @@ export interface WeaponState {
    * leaves between two (`intervalOf`). Counted down whether it is in her hand or not (`update`).
    */
   cooldown: number;
-  /** A press that came while it could not fire, fired once it can: her gun's (`stepShooting`). */
-  pending: boolean;
+  /**
+   * The shots asked of it and not fired yet, each fired as soon as it may (`pullTrigger`,
+   * `lib/fire.ts`): a press kept while it could not fire (an automatic weapon's: one at most), or
+   * what is left of a burst. 0 for every other.
+   */
+  pending: number;
   /**
    * Its magazine as it is now (`lib/magazine.ts`): `null` while it is full, however many rounds it
    * holds now (`magazineOf`), and for a weapon without one.
@@ -48,7 +54,7 @@ export interface WeaponState {
 export type WeaponStates = Readonly<Record<string, WeaponState>>;
 
 /** A weapon that has never fired: ready, and its magazine full. */
-export const READY_WEAPON: WeaponState = { cooldown: 0, pending: false, magazine: null };
+export const READY_WEAPON: WeaponState = { cooldown: 0, pending: 0, magazine: null };
 
 /** Every weapon ready and full: as a game starts. */
 export const READY_WEAPONS: WeaponStates = {};
@@ -72,14 +78,16 @@ export function setWeapon(weapons: WeaponStates, id: string, weapon: WeaponState
  * - `unequipped`: not in her hand, or she is down. It neither fires nor reloads; its cooldown
  *   runs on.
  * - `ready`: in her hand, free to fire (with a round in it) or to reload.
- * - `firing`: a salvo of it is on its way out: its grenades leave at the salvo's own pace, its
- *   cooldown aside, and nothing cuts it short.
+ * - `firing`: it fires over time: a salvo of it is on its way out (its grenades leave at the
+ *   salvo's own pace, its cooldown aside, and nothing cuts it short), or its beam is on (it stays
+ *   on while the trigger is held, its cooldown aside).
  * - `reloading`: its magazine fills: it does not fire.
  * - `coolingDown`: it fired, and its fire rate keeps it from firing again yet. It may reload.
  *
  * There is no equipping nor unequipping: taking a weapon up is instant in the rules, and its
  * raising and lowering are drawn only (`WEAPON.raise`, `WEAPON.lower`). One shot, rocket or
- * grenade is a step: the weapon goes from `ready` to `coolingDown` in it.
+ * grenade is a step: the weapon goes from `ready` to `coolingDown` in it. A beam coming on is a
+ * shot too: from `ready` to `firing`, and `coolingDown` once it goes off, if its rate says so.
  */
 export type WeaponPhase = 'unequipped' | 'ready' | 'firing' | 'reloading' | 'coolingDown';
 
@@ -91,7 +99,10 @@ export interface WeaponContext {
   interval: number;
   /** It is in her hand, and she is up. */
   held: boolean;
-  /** A salvo of it is on its way out (`GameState.salvo`). */
+  /**
+   * It fires over time: a salvo of it is on its way out (`GameState.salvo`), or its beam is on
+   * (`GameState.laser`).
+   */
   sending: boolean;
 }
 
@@ -132,8 +143,9 @@ export function outOfRounds(weapon: WeaponState, context: WeaponContext): boolea
 }
 
 /**
- * It may fire now: ready, or sending a salvo (whose grenades keep their own pace), with a round
- * in it. Not put away, not while she is down, not cooling down, reloading or empty.
+ * It may fire now: ready, or firing over time (a salvo's grenades keep their own pace, a beam
+ * stays on), with a round in it. Not put away, not while she is down, not cooling down, reloading
+ * or empty.
  */
 export function canFire(weapon: WeaponState, context: WeaponContext): boolean {
   const phase = weaponPhase(weapon, context);
@@ -142,8 +154,9 @@ export function canFire(weapon: WeaponState, context: WeaponContext): boolean {
 }
 
 /**
- * It fired a shot, a rocket or a grenade: it waits its interval, the press kept for it is spent,
- * and a round has left its magazine. Refused (the same record) when it may not fire.
+ * It fired a shot, a rocket or a grenade, or its beam came on: it waits its interval, one of the
+ * shots asked of it is spent, and a round has left its magazine. Refused (the same record) when
+ * it may not fire.
  */
 export function fire(weapon: WeaponState, context: WeaponContext): WeaponState {
   if (!canFire(weapon, context)) {
@@ -155,11 +168,22 @@ export function fire(weapon: WeaponState, context: WeaponContext): WeaponState {
   return {
     ...weapon,
     cooldown: context.interval,
-    pending: false,
+    pending: Math.max(0, weapon.pending - 1),
     magazine: magazine
       ? { rounds: magazineOf(weapon.magazine, magazine).rounds - 1, loading: null }
       : weapon.magazine,
   };
+}
+
+/**
+ * The trigger asked `pending` shots of it that it has not fired yet (`pullTrigger`): kept for when
+ * it may fire. Refused (the same record) when it is not in her hand, and the same record when it
+ * kept as many already.
+ */
+export function ask(weapon: WeaponState, pending: number, context: WeaponContext): WeaponState {
+  return weaponPhase(weapon, context) === 'unequipped' || pending === weapon.pending
+    ? weapon
+    : { ...weapon, pending };
 }
 
 /**
@@ -190,20 +214,21 @@ export function reload(weapon: WeaponState, context: WeaponContext): WeaponState
 }
 
 /**
- * `weapon` let go of: a reload it was in called off (its rounds stay as they were), and a press
- * kept for it dropped, so it does not fire as it comes back. Its cooldown runs on.
+ * `weapon` let go of: a reload it was in called off (its rounds stay as they were), and the shots
+ * asked of it dropped (a press kept, the rest of a burst), so it does not fire as it comes back.
+ * Its cooldown runs on.
  */
 function letGo(weapon: WeaponState): WeaponState {
   const { magazine, pending } = weapon;
   const reloading = magazine !== null && magazine.loading !== null;
 
-  if (!reloading && !pending) {
+  if (!reloading && pending === 0) {
     return weapon;
   }
 
   return {
     ...weapon,
-    pending: false,
+    pending: 0,
     magazine: reloading ? { ...magazine, loading: null } : magazine,
   };
 }

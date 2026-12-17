@@ -6,6 +6,7 @@ import {
   tuningSchema,
   tuningSchemaFor,
 } from '@/modules/game/infra/tuning.schema';
+import { firesBeam } from '@/modules/game/lib/content';
 import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import {
   formatSetting,
@@ -24,6 +25,9 @@ const TYPES = CONTENT.enemies.map(({ id }) => id);
 /** Every weapon the content has. */
 const WEAPONS = CONTENT.weapons.map(({ id }) => id);
 
+/** The weapons that fire shots: all but those firing a beam, whose damage is the cut. */
+const SHOOTING = CONTENT.weapons.filter((weapon) => !firesBeam(weapon)).map(({ id }) => id);
+
 describe('tuningSchema', () => {
   it('accepts the defaults', () => {
     expect(tuningSchema.parse(DEFAULT_TUNING)).toEqual(DEFAULT_TUNING);
@@ -33,6 +37,7 @@ describe('tuningSchema', () => {
     const schema = tuningSchemaFor({
       types: Object.keys(TEST_TUNING.enemies),
       weapons: Object.keys(TEST_TUNING.weapons),
+      fires: Object.keys(TEST_TUNING.fires),
       launchers: Object.keys(TEST_TUNING.launchers),
       magazines: Object.keys(TEST_TUNING.magazines),
       recoils: Object.keys(TEST_TUNING.recoils),
@@ -56,11 +61,17 @@ describe('tuningSchema', () => {
         `enemies.${type}`,
         DEFAULT_TUNING.enemies[type],
       ]),
-      // Every weapon has every weapon setting.
-      ...WEAPONS.map((weapon): [TuningGroup, string, unknown] => [
+      // Every weapon that fires shots has every weapon setting.
+      ...SHOOTING.map((weapon): [TuningGroup, string, unknown] => [
         'weapons',
         `weapons.${weapon}`,
         DEFAULT_TUNING.weapons[weapon],
+      ]),
+      // Every weapon, its beam too, has every firing setting.
+      ...WEAPONS.map((weapon): [TuningGroup, string, unknown] => [
+        'fires',
+        `fires.${weapon}`,
+        DEFAULT_TUNING.fires[weapon],
       ]),
       // And every weapon with a part (rockets, a magazine, a recoil, grenades, a salvo) has all of it.
       ...(['launchers', 'magazines', 'recoils', 'grenades', 'salvos'] as const).flatMap((group) =>
@@ -74,7 +85,8 @@ describe('tuningSchema', () => {
       ),
     ];
     expect(Object.keys(DEFAULT_TUNING.enemies)).toEqual(TYPES);
-    expect(Object.keys(DEFAULT_TUNING.weapons).sort()).toEqual([...WEAPONS].sort());
+    expect(Object.keys(DEFAULT_TUNING.weapons).sort()).toEqual([...SHOOTING].sort());
+    expect(Object.keys(DEFAULT_TUNING.fires).sort()).toEqual([...WEAPONS].sort());
     expect(Object.keys(DEFAULT_TUNING.enemySounds)).toEqual(TYPES);
 
     for (const [group, path, values] of tables) {

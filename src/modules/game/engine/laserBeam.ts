@@ -3,6 +3,7 @@ import type { Sliceable } from '@/modules/game/engine/fragments';
 import { firstHit, type RayReach } from '@/modules/game/engine/meshRay';
 import type { BeamContact, CutTarget, ShownBeam } from '@/modules/game/lib/laser';
 import type { Vec3 } from '@/modules/game/lib/level';
+import type { ShotStyle } from '@/modules/game/lib/shooting';
 import type { Quat } from '@/modules/game/lib/vec3';
 
 /**
@@ -34,8 +35,20 @@ export interface BeamStyle {
   width: number;
 }
 
-/** The player's cutting beam: violet, so it is told apart from every shot in the game. */
+/**
+ * A cutting beam with no laser to say how it looks (`beamStyleOf` gives one from its weapon's
+ * shot): violet, so it is told apart from every shot in the game.
+ */
 export const CUTTER: BeamStyle = { color: '#c45cff', sparkColor: '#ffd9a8', width: 0.035 };
+
+/**
+ * How a laser's beam looks, from its weapon's `shot`: its `color` the glow and the light, its
+ * `impactColor` the sparks where it lands, its `width` the core. A beam has no length nor impact
+ * of its own: its weapon's `length` and `impactSize` are not read.
+ */
+export function beamStyleOf({ color, impactColor, width }: ShotStyle): BeamStyle {
+  return { color, sparkColor: impactColor, width };
+}
 
 export interface LaserBeamMeetParams {
   origin: Vec3;

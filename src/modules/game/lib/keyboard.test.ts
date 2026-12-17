@@ -7,7 +7,6 @@ import {
   type KeyPress,
   keyUp,
   readIntent,
-  readLaserKey,
   readReloadKey,
   readWeaponKey,
 } from '@/modules/game/lib/keyboard';
@@ -96,43 +95,23 @@ describe('keyDown', () => {
   });
 });
 
-describe('readLaserKey', () => {
-  it('reports a press of F once, then consumes it', () => {
-    const first = readLaserKey(down('KeyF'));
-
-    expect(first.toggled).toBe(true);
-    expect(readLaserKey(first.state).toggled).toBe(false);
-  });
-
-  it('does not count a held key as more presses', () => {
-    const held = readLaserKey(down('KeyF')).state;
-
-    expect(readLaserKey(keyDown(held, press('KeyF', { repeat: true }))).toggled).toBe(false);
-  });
-
-  it('cancels two presses made before a step could read them: on and off again', () => {
-    const twice = keyDown(keyUp(down('KeyF'), 'KeyF'), press('KeyF'));
-
-    expect(readLaserKey(twice).toggled).toBe(false);
-  });
-
-  it('leaves the rest of the keyboard as it was', () => {
-    const state = down('KeyW', 'KeyF');
-    const read = readLaserKey(state);
-
-    expect(readIntent(read.state).intent.forward).toBe(1);
-    expect(readLaserKey(down('KeyW')).state).toEqual(down('KeyW'));
+describe('the laser', () => {
+  it('is no longer switched by F: F is not the game\u2019s, and 4 takes the laser up', () => {
+    expect(isGameKey(press('KeyF'))).toBe(false);
+    expect(keyDown(INITIAL_KEYBOARD, press('KeyF'))).toBe(INITIAL_KEYBOARD);
+    expect(readWeaponKey(down('Digit4')).pick).toBe(4);
   });
 });
 
 describe('readWeaponKey', () => {
-  it('picks the gun with 1, the launcher with 2 and the grenade launcher with 3, once a press', () => {
+  it('picks the gun with 1, the launcher with 2, the grenade launcher with 3 and the laser with 4, once a press', () => {
     const first = readWeaponKey(down('Digit2'));
 
     expect(first.pick).toBe(2);
     expect(readWeaponKey(first.state).pick).toBeNull();
     expect(readWeaponKey(down('Digit1')).pick).toBe(1);
     expect(readWeaponKey(down('Digit3')).pick).toBe(3);
+    expect(readWeaponKey(down('Digit4')).pick).toBe(4);
   });
 
   it('keeps the later of two picks made before a step could read them', () => {
@@ -141,17 +120,17 @@ describe('readWeaponKey', () => {
   });
 
   it('picks nothing with other keys, nor with a modifier held', () => {
-    expect(readWeaponKey(down('KeyW', 'Digit4')).pick).toBeNull();
+    expect(readWeaponKey(down('KeyW', 'Digit5')).pick).toBeNull();
     expect(
       readWeaponKey(keyDown(INITIAL_KEYBOARD, press('Digit2', { ctrlKey: true }))).pick,
     ).toBeNull();
   });
 
   it('leaves the rest of the keyboard as it was', () => {
-    const read = readWeaponKey(down('KeyW', 'KeyF', 'Digit2'));
+    const read = readWeaponKey(down('KeyW', 'KeyR', 'Digit2'));
 
     expect(readIntent(read.state).intent.forward).toBe(1);
-    expect(readLaserKey(read.state).toggled).toBe(true);
+    expect(readReloadKey(read.state).reload).toBe(true);
     expect(readWeaponKey(down('KeyW')).state).toEqual(down('KeyW'));
   });
 });
@@ -181,10 +160,10 @@ describe('readReloadKey', () => {
   });
 
   it('leaves the rest of the keyboard as it was', () => {
-    const read = readReloadKey(down('KeyW', 'KeyF', 'KeyR'));
+    const read = readReloadKey(down('KeyW', 'Digit3', 'KeyR'));
 
     expect(readIntent(read.state).intent.forward).toBe(1);
-    expect(readLaserKey(read.state).toggled).toBe(true);
+    expect(readWeaponKey(read.state).pick).toBe(3);
     expect(readReloadKey(down('KeyW')).state).toEqual(down('KeyW'));
   });
 });
@@ -207,7 +186,9 @@ describe('isGameKey', () => {
     expect(isGameKey(press('Digit1'))).toBe(true);
     expect(isGameKey(press('Digit2'))).toBe(true);
     expect(isGameKey(press('Digit3'))).toBe(true);
-    expect(isGameKey(press('Digit4'))).toBe(false);
+    expect(isGameKey(press('Digit4'))).toBe(true);
+    expect(isGameKey(press('Digit5'))).toBe(false);
+    expect(isGameKey(press('KeyF'))).toBe(false);
     expect(isGameKey(press('Tab'))).toBe(false);
     expect(isGameKey(press('KeyW', { ctrlKey: true }))).toBe(false);
   });

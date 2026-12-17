@@ -43,21 +43,31 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     behaviour too, kept apart from what it fires (`lib/magazine.ts`: her weapons' lifecycle
     reads it to say whether the weapon may fire, and spends a round as it does; see below), and
     so is its recoil (`lib/recoil.ts`), which no rule reads.
-  - **How it fires** (`lib/fire.ts`, `WeaponDefinition.fire`, a `FireTuning`; phase 1 of the
-    owner's weapon spec): every weapon says what its trigger does, its `mode`, and how many
-    shots (a tracer, a rocket or a grenade) a minute it fires at most, its `rate`: higher is
-    faster (the rifles 600, her assault rifle 500, the grenade launcher 75, the rocket launcher
-    20). The rules wait `intervalOf` it between two shots (60 over the rate: 0.1 s, 0.12 s,
-    0.8 s, 3 s, to the last bit what the files said as seconds before). `single`: one shot a
-    press, held or not (the rocket launcher). `automatic`: shots at its rate while held, a click
-    in between kept for when it is ready (her assault rifle, the enemies' rifles). `charge`:
+  - **How it fires** (`lib/fire.ts`, `WeaponDefinition.fire`, a `FireTuning`; phases 1 and 4
+    of the owner's weapon spec): every weapon says what its trigger does, its `mode`, and how
+    many shots (a tracer, a rocket, a grenade, or its beam coming on) a minute it fires at most,
+    its `rate`: higher is faster (the rifles 600, her assault rifle 500, the grenade launcher 75,
+    the rocket launcher 20, her laser 1200). The rules wait `intervalOf` it between two shots
+    (60 over the rate: 0.1 s, 0.12 s, 0.8 s, 3 s, 0.05 s; the first four to the last bit what
+    the files said as seconds before). `single`: one shot a press, held or not (the rocket
+    launcher). `automatic`: shots at its rate while held, a click in between kept for when it
+    is ready (her assault rifle, the enemies' rifles). `burst`: a press asks for `fire.burst`
+    shots (2 to 10), fired at its rate whether the trigger stays held or not, and a press on its
+    way asks nothing more (no shipped weapon yet: `TEST_BURST_RIFLE` in the tests). `charge`:
     held, it charges, and let go it fires (a grenade launcher's salvo, the one thing charged).
-    The step reads the trigger through the mode (`readTrigger`) for whatever is in her hand,
-    and waits after each shot. In an enemy's hands the mode means nothing: its AI says when it
-    fires. `contentProblems` (`fireProblems`) wants a weapon to fire on a charge exactly when it
-    has a salvo. The rate is the editor's Fire rate (the Firing part of a weapon,
-    `Tuning.fires`, in shots a minute, so turning it up fires faster); the mode is its file's
-    alone. It replaced three numbers that said the same thing as seconds between shots: her
+    `continuous`: a beam, on for as long as the trigger is held (her laser, see below); its rate
+    is how often it may come on, so let go and held again it comes back once its interval is
+    out (3 steps), and held on it spends nothing more. **One firing engine for every weapon**:
+    `pullTrigger` (pure) takes the mode, the trigger and the shots asked of the weapon and not
+    yet fired (its record's `pending`), and says whether it wants to fire this step and what
+    stays asked: a kept click (`automatic`, at most one) or a burst's rest. The step calls it
+    for whatever is in her hand, asks her record to keep that (`ask`), and waits after each
+    shot. In an enemy's hands the mode means nothing: its AI says when it fires.
+    `contentProblems` (`fireProblems`) wants a weapon to fire on a charge exactly when it has a
+    salvo, in bursts exactly when it says how many shots, and a beam with no launcher, grenade,
+    salvo nor magazine. The rate is the editor's Fire rate (the Firing part of a weapon,
+    `Tuning.fires`, in shots a minute, so turning it up fires faster); the mode and the burst
+    are its file's alone. It replaced three numbers that said the same thing as seconds between shots: her
     gun's `SHOOTING.fireInterval`, a launcher's `cooldown` and a grenade launcher's `cooldown`.
     A draft saved before reads either cooldown as its weapon's rate, 60 over it to the nearest
     (`readFires`).
@@ -72,8 +82,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     together, and the export had left out the fire rate. **Her weapons' runtime state** is a
     record each, by weapon id (`GameState.weapons`, a `WeaponState`, `lib/weaponState.ts`): its
     `cooldown` (seconds until it may fire again, its interval after each shot, rocket or
-    grenade), the press kept for it (`pending`, her gun's) and its `magazine` (`null` while
-    full). A weapon with no record is ready and full. Only the step changes a record, by
+    grenade), the shots asked of it and not yet fired (`pending`: a kept press, or the rest of a
+    burst) and its `magazine` (`null` while full). A weapon with no record is ready and full. Only the step changes a record, by
     returning a new one, and firing one weapon changes no other's. Every cooldown is counted
     down once a step, before anything fires, in her hand or not (`update`), by one rule
     (`countDown`: under a millionth of a second left is none). So an interval of a whole number
@@ -83,8 +93,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     same to every one; coming back fills the magazines and leaves the cooldowns running. Which weapon
     is in her hand is the game's (`armed`), not a flag on each. Time is the step's: seconds
     counted down, never a clock. An enemy's weapon has no record: its holder keeps when it
-    fires (`Enemy.cooldown`, its own pace held to its weapon's rate) and never reloads. The
-    laser keeps its own (`GameState.laser`), its numbers `LASER`, until it is a weapon on key 4.
+    fires (`Enemy.cooldown`, its own pace held to its weapon's rate) and never reloads. Her
+    laser has a record like the others since phase 4; what its beam is doing (`GameState.laser`:
+    the beam, the stroke it draws, the cuts queued) is the laser's, not its record's.
     Spare rounds, energy, heat and accuracy come with the phases that use them. Tested in
     `weaponState.test.ts`, and in `game.test.ts`: each record changes only as its weapon fires,
     her gun at 600 and 1200 a minute fires every 6 and 3 steps, and a fight with every weapon
@@ -96,7 +107,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     her hand with her up, whether a salvo of it is on its way out), never kept beside them, so
     the two cannot disagree: `unequipped` (not in her hand, or she is down: its cooldown runs
     on, nothing else), `ready`, `firing` (a salvo on its way out: its grenades leave at the
-    salvo's own pace, the cooldown aside, and nothing cuts it short), `reloading` and
+    salvo's own pace, the cooldown aside, and nothing cuts it short; or its beam on),
+    `reloading` and
     `coolingDown`. A shot, rocket or grenade is a step: the weapon goes from `ready` to
     `coolingDown` in it. There is no equipping nor unequipping: taking a weapon up is instant
     in the rules, its raising and lowering drawn only (`WEAPON.raise`, `WEAPON.lower`); a
@@ -105,18 +117,20 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     transition its phase does not allow gives back the very record it was given (a test says
     so of each): `update` (time passes for every one of hers, in her hand or not: cooldowns by
     `countDown`, a reload under way by `loadMagazine`), `canFire` / `fire` (ready, or sending a
-    salvo, with a round in it: it waits its interval, the press kept for it is spent, and a
-    round leaves), `canReload` / `reload` (in her hand, a magazine not full, not reloading,
+    salvo, with a round in it: it waits its interval, a shot asked of it is spent, and a
+    round leaves), `ask` (the shots the trigger asks of it, kept: refused while it is put away
+    or she is down), `canReload` / `reload` (in her hand, a magazine not full, not reloading,
     not sending a salvo), `loaded` (it would fire but for its cooldown: only so does it come up
     at what the trigger is held on, and a salvo go on), `outOfRounds` (a press clicks dry),
-    `unequip` (put away: its reload called off, its kept press dropped), `unequipAll` (she
+    `unequip` (put away: its reload called off, the shots asked of it dropped), `unequipAll` (she
     went down: the same for every one) and `refill` (she came back). `equip` is the game's
     (`lib/game.ts`), as which key is in her hand is: it takes up the weapon on a key (`Arms`:
     `armed`, `weapons`, `salvo`), the one in her hand unequipped and a salvo of it dropped,
     and is refused while she is down, for the key in her hand, and for a key with nothing on
     it. **The orchestration is the step's, the firing each weapon's**: in parts 1 and 4 the
     step only calls these, and each kind of weapon only says whether it fired: her gun's
-    `stepShooting` is told whether it may (`ready`) and keeps a click until then, a rocket
+    `stepShooting` is handed a shot only once its weapon may fire (phase 4; it had kept the
+    click itself before), a rocket
     goes as `fireRocket` and a grenade as `launchGrenade` once their weapon may, and a salvo
     (`stepSalvo`) charges only when it may and sends its grenades through `fire`. Then a
     reload begins on R, or by itself as the weapon in her hand is out of rounds (the last one
@@ -128,8 +142,32 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     included, replayed 2,500 steps each the same before and after, step for step, the bug's
     fix aside. Left out on purpose: the laser (its own record, `switchLaser`, until it is a
     weapon on key 4), the enemies (no record: their AI says when they fire), a click kept for
-    every automatic weapon (only her gun keeps one; fire modes are phase 4), and spare rounds,
-    energy and heat (phase 5).
+    every automatic weapon (only her gun kept one), and spare rounds, energy and heat (phase
+    5). The laser and the kept click came in phase 4 (below).
+  - **Every firing mode, and her laser a weapon on 4** (phase 4 of the owner's weapon spec).
+    Her laser is a weapon file of its own (`content/weapons/laser.json`, `continuous`, rate
+    1200), named by her definition's `laser` and held where her gun is (`carriedLaser`,
+    `GameSetup.laser`): 4 takes it up as 1 to 3 take up the others (`equip`), and the left
+    button fires it, its beam on while held (`firesBeam` says a weapon fires one). F and the
+    right button no longer do anything: the beam no longer stays on by itself (the old toggle,
+    `switchLaser` and its `latched`, are gone), and it is never on with another weapon in her
+    hand. It joined the lifecycle: its beam coming on is it firing (its interval waited, as a
+    shot's), its phase is `firing` while the beam is on, putting it away or going down turns
+    the beam off, and it never reloads. Its file keeps the fields every weapon has: its `shot`
+    is how its beam looks (`beamStyleOf`, `engine/laserBeam.ts`: `color` the glow and the light,
+    `impactColor` the sparks, `width` the core; `CUTTER` was those numbers), and its `tuning`
+    is there but read by nothing, as a beam fires no shots: `Tuning.weapons` leaves it out, the
+    editor shows only its Firing, and `Tuning.fires` has every weapon (`FIRES`,
+    `tuning.schema.ts`). Its model is drawn from primitives in the rifles' form (its `look`:
+    violet); a model of its own would go in with `pnpm asset:add --kind weapon`. Its damage is
+    the cut, as before (see Laser). `contentProblems` wants her laser to fire a beam, no other
+    key of hers to, and no enemy to carry one. The kept click is now the engine's, for every
+    automatic weapon (an automatic grenade launcher keeps one too, as the tests' does); a burst
+    keeps its rest in the same `pending`. Otherwise the game plays as before: the phase 3
+    replay (every weapon, 2,500 steps each, on the fixtures, a salvo, the yard and the arena)
+    gave every step's state and events the same before and after, the laser's key and the
+    fixtures' automatic grenade launcher keeping a press aside, and the same again with that
+    press patched out.
   - **Carried, ready or aimed** (`Stance`, `holdWeapon`): lowered across the body with nothing
     going on, up while firing. The player's stays on what it was last fired at for
     `WEAPON.aimHold`. An enemy's goes by its mood (`enemyStance`: patrol lowered, search
@@ -283,8 +321,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     view. `rocketLaunch` and `explosion` are recordings the owner gave
     (`rocket-launcher.mp3`, `rocket-launcher-explosion.mp3`), used as they came: see the sounds'
     README. The HUD's `WeaponBar` shows her weapons on their keys, the one in her hand, the
-    reload and her magazines (`weaponHud`, `weaponSlots`), and `ControlsHint` says what 1, 2, 3
-    and R do.
+    reload and her magazines (`weaponHud`, `weaponSlots`; her laser on 4 since phase 4 of the
+    weapon spec), and `ControlsHint` says what 1 to 4 and R do.
   - **Tuned in the editor** (Weapons, the launcher: Firing, `Tuning.fires`, and Rockets,
     `Tuning.launchers`), its defaults in its weapon's file.
   - **Done when it held**, in a browser: 2 put the launcher in her hands, a click sent a rocket

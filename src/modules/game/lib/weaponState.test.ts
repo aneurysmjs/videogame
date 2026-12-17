@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TEST_MAGAZINE } from '@/modules/game/lib/fixtures';
 import {
+  ask,
   canFire,
   canReload,
   countDown,
@@ -49,8 +50,8 @@ function weapon(changes: Partial<WeaponState> = {}): WeaponState {
 
 /** Two weapons part-way through a fight: one cooling down and reloading, one with a click kept. */
 const MID_FIGHT: WeaponStates = frozen({
-  a: { cooldown: 0.5, pending: false, magazine: { rounds: 1, loading: 0.7 } },
-  b: { cooldown: 0, pending: true, magazine: null },
+  a: { cooldown: 0.5, pending: 0, magazine: { rounds: 1, loading: 0.7 } },
+  b: { cooldown: 0, pending: 1, magazine: null },
 });
 
 /** Every state a weapon can be in, as a record and what it is read with. */
@@ -67,7 +68,7 @@ describe('weaponStateOf', () => {
   it('is ready and full for a weapon that has never fired', () => {
     expect(weaponStateOf(READY_WEAPONS, 'a')).toEqual({
       cooldown: 0,
-      pending: false,
+      pending: 0,
       magazine: null,
     });
     expect(weaponStateOf(MID_FIGHT, 'c')).toBe(READY_WEAPON);
@@ -161,11 +162,25 @@ describe('fire', () => {
   });
 
   it('waits its interval, spends the press kept for it and a round', () => {
-    expect(fire(weapon({ pending: true }), inHand())).toEqual({
+    expect(fire(weapon({ pending: 1 }), inHand())).toEqual({
       cooldown: 0.5,
-      pending: false,
+      pending: 0,
       magazine: { rounds: FULL - 1, loading: null },
     });
+  });
+
+  it('spends one shot of a burst at a time, and none when none was asked', () => {
+    expect(fire(weapon({ pending: 3 }), inHand()).pending).toBe(2);
+    expect(fire(weapon({ pending: 1 }), inHand()).pending).toBe(0);
+    expect(fire(weapon(), inHand()).pending).toBe(0);
+  });
+
+  it('may fire with its beam on whatever its cooldown, as with a salvo going out', () => {
+    const beaming = weapon({ cooldown: 0.03 });
+
+    expect(weaponPhase(beaming, inHand({ magazine: null, sending: true }))).toBe('firing');
+    expect(canFire(beaming, inHand({ magazine: null, sending: true }))).toBe(true);
+    expect(canFire(beaming, inHand({ magazine: null }))).toBe(false);
   });
 
   it('spends no round of a weapon without a magazine', () => {
@@ -191,9 +206,37 @@ describe('fire', () => {
   });
 
   it('is refused while she is down, with a click kept for it', () => {
-    const kept = weapon({ pending: true });
+    const kept = weapon({ pending: 1 });
 
     expect(fire(kept, inHand({ held: false }))).toBe(kept);
+  });
+});
+
+describe('ask', () => {
+  it('keeps the shots the trigger asked of it, for when it may fire', () => {
+    expect(ask(weapon(), 1, inHand())).toEqual({ ...READY_WEAPON, pending: 1 });
+    expect(ask(weapon({ pending: 3 }), 2, inHand({ sending: true }))).toEqual({
+      ...READY_WEAPON,
+      pending: 2,
+    });
+    // Reloading or cooling down too: that is what it is kept for.
+    for (const kind of ['coolingDown', 'reloading', 'empty']) {
+      const [record, context] = ALL_KINDS[kind];
+
+      expect(ask(record, 1, context).pending).toBe(1);
+    }
+  });
+
+  it('is the very same record when it keeps as many already', () => {
+    const kept = weapon({ pending: 1 });
+
+    expect(ask(kept, 1, inHand())).toBe(kept);
+  });
+
+  it('is refused, the very same record, for one put away or with her down', () => {
+    const [record, context] = ALL_KINDS.putAway;
+
+    expect(ask(record, 1, context)).toBe(record);
   });
 });
 
@@ -255,7 +298,7 @@ describe('unequip', () => {
   });
 
   it('drops a press kept for it, so it does not fire as it comes back', () => {
-    expect(unequip(MID_FIGHT.b, inHand())).toEqual({ ...MID_FIGHT.b, pending: false });
+    expect(unequip(MID_FIGHT.b, inHand())).toEqual({ ...MID_FIGHT.b, pending: 0 });
   });
 
   it('is the very same record with nothing to let go of', () => {
@@ -274,7 +317,7 @@ describe('unequipAll', () => {
     const down = unequipAll(MID_FIGHT);
 
     expect(down.a).toEqual({ ...MID_FIGHT.a, magazine: { rounds: 1, loading: null } });
-    expect(down.b).toEqual({ ...MID_FIGHT.b, pending: false });
+    expect(down.b).toEqual({ ...MID_FIGHT.b, pending: 0 });
   });
 });
 

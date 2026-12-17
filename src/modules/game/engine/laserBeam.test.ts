@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { sliceSolid } from '@/modules/game/engine/fragments';
-import { type BeamSolid, contactOf, createLaserBeam } from '@/modules/game/engine/laserBeam';
+import {
+  type BeamSolid,
+  beamStyleOf,
+  contactOf,
+  createLaserBeam,
+} from '@/modules/game/engine/laserBeam';
+import { TEST_LASER } from '@/modules/game/lib/fixtures';
 import type { Vec3 } from '@/modules/game/lib/level';
 
 const vec = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
@@ -95,6 +101,14 @@ describe('contactOf', () => {
     expect(contact.direction.x).toBeCloseTo(1);
     expect(contact.direction.z).toBeCloseTo(0);
     expect(contact.up).toMatchObject({ y: 1 });
+  });
+});
+
+describe('beamStyleOf', () => {
+  it("is drawn as its laser's shot says: its colour, its sparks, its width", () => {
+    const { color, impactColor, width } = TEST_LASER.shot;
+
+    expect(beamStyleOf(TEST_LASER.shot)).toEqual({ color, sparkColor: impactColor, width });
   });
 });
 

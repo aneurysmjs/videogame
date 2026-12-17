@@ -103,11 +103,12 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     Remove), added with "Add a sound" up to the limit (`useFieldArray`).
   - **One Weapons section for every weapon** (`WeaponsSection`), after the enemies, as theirs:
     a "Weapon" picker, a line saying who carries it ("Carried by you and Runner."), and its
-    sliders (`TUNING_FIELDS.weapons`: how fast its shots fly, what they take off the player).
+    sliders (`TUNING_FIELDS.weapons`: how fast its shots fly, what they take off the player),
+    none for a weapon that fires a beam (her laser: it fires no shots, so only its Firing).
     Its reset puts back the picked weapon; the header's, every weapon. Under its sliders, a
     part for each of the weapon's other groups it has (`WEAPON_GROUPS`, `TuningPanel group=…`):
     Magazine, Recoil, Rockets (a launcher), Salvo and Grenades (a grenade launcher), put back by the
-    same resets. "Carried by" counts her launcher and grenade launcher as hers (`carriersOf`).
+    same resets. "Carried by" counts her launcher, grenade launcher and laser as hers (`carriersOf`).
     A weapon tuned is a `weapons/<id>.json` changed, in Export and Save to project: each weapon
     as the game plays it (`tunedWeapon`), its fire rate included (until phase 2 of the weapon
     spec a tuned rate was played and kept in the draft, but never exported).

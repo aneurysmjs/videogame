@@ -8,8 +8,10 @@ import { add, cross, dot, length, lerp, scale, sub, unit } from '@/modules/game/
  * beam meets the actual meshes (`engine/laserBeam.ts`) and does the cutting
  * (`engine/geometrySlicer.ts`); everything decided about the weapon is decided here.
  *
- * - **The weapon** (`LaserWeapon`, `switchLaser`) is on or off: a key leaves it on, a button fires
- *   it while held. Nothing here knows who holds it, so a drone can carry one too.
+ * - **The weapon** is one of her weapons, on a key (`content/weapons/laser.json`): it fires in the
+ *   `continuous` mode, its beam on while the trigger is held and its lifecycle allows
+ *   (`lib/fire.ts`, `lib/weaponState.ts`). What its beam is doing is kept here (`LaserWeapon`).
+ *   Nothing here knows who holds it, so a drone can carry one too.
  * - **The beam** (`Beam`, `castBeam`) is a ray from the muzzle: it stops at the first block, at the
  *   floor, or at the end of its range. A beam that swings fast is checked at the places in between
  *   as well (`sweepBeams`), so it can't jump over something thin.
@@ -39,14 +41,6 @@ export const LASER = {
    */
   restingSlant: 0.5,
 } as const;
-
-/** What the holder asks of the weapon this step. */
-export interface LaserControl {
-  /** The on/off key was pressed since the last step. */
-  toggled: boolean;
-  /** The fire button is down. */
-  held: boolean;
-}
 
 /** A ray of light: from `origin` along `direction` (a unit vector) for `length`. */
 export interface Beam {
@@ -106,9 +100,12 @@ export interface Cut {
   from: Vec3;
 }
 
+/**
+ * What a laser's beam is doing: its runtime state besides its weapon's record (`WeaponState`, its
+ * cooldown). Whether the beam is on is not kept: it is on while the trigger is held and the
+ * lifecycle allows, and a step decides it afresh.
+ */
 export interface LaserWeapon {
-  /** Left switched on by the on/off key. */
-  latched: boolean;
   /** The beam as of the last step, or `null` while the weapon is off. */
   beam: Beam | null;
   /** What the beam is cutting into, if anything. */
@@ -120,7 +117,7 @@ export interface LaserWeapon {
   queued: readonly Cut[];
 }
 
-export const LASER_OFF: LaserWeapon = { latched: false, beam: null, stroke: null, queued: [] };
+export const LASER_OFF: LaserWeapon = { beam: null, stroke: null, queued: [] };
 
 /** The beam to draw: from `origin` to `end`. */
 export interface ShownBeam {
@@ -128,33 +125,6 @@ export interface ShownBeam {
   end: Vec3;
   /** It ends on something (a solid, a block, the floor), rather than in thin air. */
   striking: boolean;
-}
-
-/** The weapon as switched for this step, and whether its beam is out. */
-export interface LaserSwitch {
-  weapon: LaserWeapon;
-  firing: boolean;
-}
-
-/**
- * Switch the weapon for this step: the key turns it on or off and leaves it so, the button fires
- * it for as long as it is held. A holder that isn't `ready` (down, say) has it switched off.
- */
-export function switchLaser(
-  weapon: LaserWeapon,
-  control: LaserControl,
-  ready: boolean,
-): LaserSwitch {
-  if (!ready) {
-    return { weapon: weapon.latched ? { ...weapon, latched: false } : weapon, firing: false };
-  }
-
-  const latched = control.toggled ? !weapon.latched : weapon.latched;
-
-  return {
-    weapon: latched === weapon.latched ? weapon : { ...weapon, latched },
-    firing: latched || control.held,
-  };
 }
 
 /** The point `distance` along a beam: by default its far end. */

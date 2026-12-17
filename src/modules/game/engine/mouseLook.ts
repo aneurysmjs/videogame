@@ -30,8 +30,6 @@ export interface MouseLook {
   lock(): void;
   /** The trigger for one physics step. Consumes a click, so it is reported once. */
   readTrigger(): Trigger;
-  /** Whether the laser's button (the right one) is down. */
-  laserHeld(): boolean;
   dispose(): void;
 }
 
@@ -55,7 +53,7 @@ export interface MouseLookParams {
  * while it is, and both are let go of when the lock is lost.
  *
  * No pointer capture: a locked pointer already sends every event here, and capturing it throws.
- * The right button fires the laser, so the game's element shows no context menu.
+ * The right button does nothing in the game, and the game's element shows no context menu.
  */
 export function createMouseLook(
   target: HTMLElement,
@@ -124,7 +122,7 @@ export function createMouseLook(
     state = blurMouse(state);
   };
 
-  // The right button is the laser's: no menu over the game.
+  // The right button does nothing in the game, and opens no menu over it either.
   const onContextMenu = (event: Event) => {
     event.preventDefault();
   };
@@ -169,8 +167,6 @@ export function createMouseLook(
 
       return result.trigger;
     },
-
-    laserHeld: () => state.laser,
 
     dispose() {
       target.removeEventListener('pointermove', onPointerMove);

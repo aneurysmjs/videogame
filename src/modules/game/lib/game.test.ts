@@ -17,12 +17,16 @@ import { type Enemy, offItsFeet } from '@/modules/game/lib/enemies';
 import { EXPLOSION } from '@/modules/game/lib/explosions';
 import { intervalOf } from '@/modules/game/lib/fire';
 import {
+  TEST_BURST_FIRE,
+  TEST_BURST_RIFLE,
   TEST_CONTENT,
   TEST_GRENADE_FIRE,
   TEST_GUN,
   TEST_GUN_FIRE,
   TEST_GRENADE_LAUNCHER,
   TEST_GRENADES,
+  TEST_LASER,
+  TEST_LASER_FIRE,
   TEST_LAUNCHER,
   TEST_LEVEL_DEFINITION,
   TEST_MAGAZINE,
@@ -106,8 +110,13 @@ const IDLE: GameInput = {
   intent: { forward: 0, strafe: 0, turn: 0, jump: false },
   cameraYaw: Math.PI,
   trigger: { held: false, pressed: false },
-  laser: { toggled: false, held: false },
   aim: aimAt(at(0, -10)),
+};
+
+/** Her laser taken up (key 4) and its trigger held: the beam on, for as long as it is held. */
+const LASING: Pick<GameInput, 'pick' | 'trigger'> = {
+  pick: 4,
+  trigger: { held: true, pressed: false },
 };
 
 interface OpenGameParams {
@@ -157,8 +166,9 @@ interface ScriptParams {
 
 /**
  * The player of a scripted game: she walks, backs up, strafes, jumps and turns, fires in bursts,
- * and sweeps the laser, aimed from behind her at the nearest enemy up (or, now and then, at a
- * piece of one). The same state gives the same input, so a game replays.
+ * and takes up her laser (key 4) to sweep it, her gun (key 1) again after, aimed from behind her
+ * at the nearest enemy up (or, now and then, at a piece of one). The same state gives the same
+ * input, so a game replays.
  */
 function scripted({ n, state, yaw }: ScriptParams): GameInput {
   const feet = state.player.position;
@@ -169,6 +179,8 @@ function scripted({ n, state, yaw }: ScriptParams): GameInput {
   const [piece] = state.fragments.bodies;
   const during = (from: number, to: number) => n >= from && n < to;
   const cycle = n % 1200;
+  const lasing =
+    (cycle >= 180 && cycle < 420) || during(600, 660) || (cycle >= 1000 && cycle < 1150);
   const onPiece = cycle >= 1000 && cycle < 1150 && piece;
   const target = onPiece
     ? piece.position
@@ -186,11 +198,11 @@ function scripted({ n, state, yaw }: ScriptParams): GameInput {
       jump: n === 30 || n === 31 || n === 720,
     },
     cameraYaw: yaw,
-    trigger: { held: during(20, 110) || during(760, 820), pressed: n === 15 || n === 761 },
-    laser: {
-      toggled: n === 600 || n === 660,
-      held: (cycle >= 180 && cycle < 420) || (cycle >= 1000 && cycle < 1150),
+    trigger: {
+      held: during(20, 110) || during(760, 820) || lasing,
+      pressed: n === 15 || n === 761,
     },
+    pick: lasing ? 4 : 1,
     aim: aimAt(target, camera),
   };
 }
@@ -379,7 +391,7 @@ describe('the order of a step, by its effects', () => {
     const setup = openGame({ patrol: [at(0, 0), at(0, -4)], mode: 'frozen' });
     const lasing: GameInput = {
       ...IDLE,
-      laser: { toggled: false, held: true },
+      ...LASING,
       aim: aimAt({ x: -1.5, y: 1, z: 0 }),
     };
     const left = stepGame(createGameState(setup), {
@@ -420,7 +432,7 @@ describe('the order of a step, by its effects', () => {
     const setup = openGame({ patrol: [at(0, 0), at(0, -4)], mode: 'frozen' });
     const lasing: GameInput = {
       ...IDLE,
-      laser: { toggled: false, held: true },
+      ...LASING,
       aim: aimAt({ x: -1.5, y: 1, z: 0 }),
     };
     const left = stepGame(createGameState(setup), {
@@ -477,7 +489,7 @@ describe('the laser, a cut a step (phase 6)', () => {
     });
     const lasing: GameInput = {
       ...IDLE,
-      laser: { toggled: false, held: true },
+      ...LASING,
       aim: aimAt({ x: -3, y: 1, z: 0 }),
     };
     let { state } = stepGame(createGameState(setup), {
@@ -971,7 +983,7 @@ describe('her launcher, and its rockets', () => {
     const setup = alone();
     const lasing: GameInput = {
       ...IDLE,
-      laser: { toggled: false, held: true },
+      ...LASING,
       aim: aimAt({ x: 4, y: 1.3, z: 2 }),
     };
     // Where her beam, held still off to her side, is 3 m out.
@@ -2230,7 +2242,7 @@ describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
     expect(steps[1].events).toContainEqual(
       expect.objectContaining({ kind: 'sound', cue: expect.objectContaining({ name: 'dryFire' }) }),
     );
-    expect(weaponStateOf(states[1].weapons, gun).pending).toBe(true);
+    expect(weaponStateOf(states[1].weapons, gun).pending).toBe(1);
     expect(down).toBeGreaterThan(1);
     expect(back).toBeGreaterThan(down);
     // Going down let go of it: its reload called off, the click dropped.
@@ -2252,7 +2264,7 @@ describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
     const busy: Arms = {
       armed: 3,
       weapons: {
-        [lobber]: { cooldown: 0.3, pending: true, magazine: { rounds: 1, loading: 0.2 } },
+        [lobber]: { cooldown: 0.3, pending: 1, magazine: { rounds: 1, loading: 0.2 } },
       },
       salvo: { phase: 'charging', elapsed: 0.2, center: at(0, 0) },
     };
@@ -2261,7 +2273,7 @@ describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
       expect(equip(busy, { setup: alone(), key: 1, alive: true })).toEqual({
         armed: 1,
         weapons: {
-          [lobber]: { cooldown: 0.3, pending: false, magazine: { rounds: 1, loading: null } },
+          [lobber]: { cooldown: 0.3, pending: 0, magazine: { rounds: 1, loading: null } },
         },
         salvo: NO_SALVO,
       });
@@ -2275,5 +2287,205 @@ describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
       expect(equip(busy, { setup: alone(), key: 3, alive: true })).toBe(busy);
       expect(equip(busy, { setup: unarmed, key: 2, alive: true })).toBe(busy);
     });
+  });
+});
+
+describe('her laser on 4, and the firing modes (phase 4 of the weapon spec)', () => {
+  let rapier: RapierModule;
+
+  beforeAll(async () => {
+    rapier = await loadPhysics();
+  });
+
+  const laser = TEST_LASER.id;
+  const lobber = TEST_GRENADE_LAUNCHER.id;
+  /** One soldier far off and still, out of the way. */
+  const alone = (content?: Content) =>
+    openGame({ patrol: [at(8, -12), at(8, -16)], mode: 'frozen', content });
+  /** The fixtures with the burst rifle as her gun, on 1. */
+  const bursting: Content = {
+    ...TEST_CONTENT,
+    player: { ...TEST_CONTENT.player, weapon: TEST_BURST_RIFLE.id },
+    weapons: [...TEST_CONTENT.weapons, TEST_BURST_RIFLE],
+  };
+
+  interface PlayFromParams {
+    setup: GameSetup;
+    input: (n: number) => GameInput;
+    steps: number;
+    /** Where it starts: a new game of `setup` unless given. */
+    from?: GameState;
+  }
+
+  /** `steps` steps of `input` on a real physics world: each step, as it left the game. */
+  function playFrom({ setup, input, steps, from }: PlayFromParams): GameStep[] {
+    const world = createPhysicsWorld(rapier, { level: setup.level });
+    onTestFinished(() => world.dispose());
+    const stepped: GameStep[] = [];
+    let state = from ?? createGameState(setup);
+
+    for (let n = 0; n < steps; n++) {
+      const step = stepGame(state, {
+        input: input(n),
+        dt: STEP,
+        setup,
+        ports: { laser: port(), bodies: world },
+      });
+      state = step.state;
+      stepped.push(step);
+    }
+
+    return stepped;
+  }
+
+  /** The steps that fired a shot, a rocket or a grenade, by their number. */
+  const firedAt = (steps: readonly GameStep[]) =>
+    steps.flatMap(({ events }, n) =>
+      events.some(({ kind }) => kind === 'playerFired') ? [n] : [],
+    );
+
+  it('keeps the beam on for as long as the trigger is held with her laser in hand, and only then', () => {
+    // Her laser up and held, let go, held again; then her gun taken up, its trigger held.
+    const input = (n: number): GameInput =>
+      n < 10 || (n >= 20 && n < 30)
+        ? { ...IDLE, ...LASING }
+        : n >= 30
+          ? { ...IDLE, pick: 1, trigger: { held: true, pressed: n === 30 } }
+          : IDLE;
+    const steps = playFrom({ setup: alone(), input, steps: 40 });
+    const on = steps.map(({ state }) => state.laser.beam !== null);
+
+    expect(steps[0].events).toContainEqual({ kind: 'armed', key: 4 });
+    expect(on.slice(0, 10).every(Boolean)).toBe(true);
+    expect(on.slice(10, 20).some(Boolean)).toBe(false);
+    expect(on.slice(20, 30).every(Boolean)).toBe(true);
+    // The gun in her hand: the trigger fires it, and the beam is off.
+    expect(on.slice(30).some(Boolean)).toBe(false);
+    expect(steps[30].state.armed).toBe(1);
+    expect(firedAt(steps)[0]).toBe(30);
+    // The beam fires no shots: nothing left her before the gun.
+    expect(steps.slice(0, 30).every(({ state }) => state.shots.projectiles.length === 0)).toBe(
+      true,
+    );
+  });
+
+  it('spends a cooldown as its beam comes on: let go and held again, it comes back once that is out', () => {
+    const setup = alone();
+    const interval = intervalOf(TEST_LASER_FIRE);
+    // Held one step, let go one, then held on.
+    const input = (n: number): GameInput =>
+      n === 1 ? { ...IDLE, pick: 4 } : { ...IDLE, ...LASING };
+    const steps = playFrom({ setup, input, steps: 12 });
+    const on = steps.map(({ state }) => state.laser.beam !== null);
+    const back = on.indexOf(true, 1);
+
+    expect(weaponStateOf(steps[0].state.weapons, laser).cooldown).toBe(interval);
+    expect(on.slice(0, 2)).toEqual([true, false]);
+    // Not before the cooldown is out, and at once when it is.
+    expect(back * STEP).toBeGreaterThanOrEqual(interval - 1e-9);
+    expect((back - 1) * STEP).toBeLessThan(interval);
+    // Held on, the beam stays on and spends no more: its cooldown runs out under it.
+    expect(on.slice(back).every(Boolean)).toBe(true);
+    expect(weaponStateOf(steps.at(-1)!.state.weapons, laser).cooldown).toBe(0);
+  });
+
+  it('turns the beam off as she goes down, and does not take her laser up while she is down', () => {
+    const setup = alone();
+    const [lasing] = playFrom({ setup, input: () => ({ ...IDLE, ...LASING }), steps: 1 });
+    const down: GameState = {
+      ...lasing.state,
+      vitals: { ...lasing.state.vitals, health: 0, downFor: 0 },
+    };
+    const [after] = playFrom({
+      setup,
+      input: () => ({ ...IDLE, ...LASING }),
+      steps: 1,
+      from: down,
+    });
+    const gunDown: GameState = { ...createGameState(setup), vitals: down.vitals };
+    const [picked] = playFrom({
+      setup,
+      input: () => ({ ...IDLE, ...LASING }),
+      steps: 1,
+      from: gunDown,
+    });
+
+    expect(lasing.state.laser.beam).not.toBeNull();
+    expect(after.state.laser.beam).toBeNull();
+    expect(picked.state.armed).toBe(1);
+    expect(picked.state.laser.beam).toBeNull();
+  });
+
+  it('fires a burst of as many shots as it says from one press, however long the trigger is held', () => {
+    const setup = alone(bursting);
+    const interval = intervalOf(TEST_BURST_FIRE);
+    const burst = TEST_BURST_FIRE.burst!;
+    // Pressed and held a second; then pressed once and let go at once.
+    const held = (n: number): GameInput => ({
+      ...IDLE,
+      trigger: { held: n < 60 || n === 90, pressed: n === 0 || n === 90 },
+    });
+    const fired = firedAt(playFrom({ setup, input: held, steps: 150 }));
+    const first = fired.filter((n) => n < 90);
+    const second = fired.filter((n) => n >= 90);
+
+    expect(first).toHaveLength(burst);
+    expect(first[0]).toBe(0);
+    // A shot each interval, the trigger held or not.
+    for (const shots of [first, second]) {
+      expect(shots).toHaveLength(burst);
+      for (let at = 1; at < shots.length; at++) {
+        expect((shots[at] - shots[at - 1]) * STEP).toBeGreaterThanOrEqual(interval - 1e-9);
+        expect((shots[at] - shots[at - 1] - 1) * STEP).toBeLessThan(interval);
+      }
+    }
+  });
+
+  it('asks nothing more of a burst pressed again on its way, and drops its rest as it is put away', () => {
+    const setup = alone(bursting);
+    const burst = TEST_BURST_FIRE.burst!;
+    // Pressed, and pressed again two steps on: one burst.
+    const twice = (n: number): GameInput => ({
+      ...IDLE,
+      trigger: { held: false, pressed: n === 0 || n === 2 },
+    });
+    // Pressed, then her launcher taken up, then her gun again.
+    const away = (n: number): GameInput => ({
+      ...IDLE,
+      pick: n === 2 ? 2 : n === 4 ? 1 : null,
+      trigger: { held: false, pressed: n === 0 },
+    });
+    const awaySteps = playFrom({ setup, input: away, steps: 60 });
+
+    expect(firedAt(playFrom({ setup, input: twice, steps: 60 }))).toHaveLength(burst);
+    expect(weaponStateOf(awaySteps[0].state.weapons, TEST_BURST_RIFLE.id).pending).toBe(burst - 1);
+    expect(firedAt(awaySteps)).toEqual([0]);
+    expect(weaponStateOf(awaySteps[2].state.weapons, TEST_BURST_RIFLE.id).pending).toBe(0);
+  });
+
+  it('keeps a click on her automatic grenade launcher, cooling down, for when it can fire', () => {
+    const setup = alone();
+    const cooldown = 0.3;
+    const from: GameState = {
+      ...createGameState(setup),
+      armed: 3,
+      weapons: {
+        [lobber]: { ...READY_WEAPON, cooldown, magazine: { rounds: 2, loading: null } },
+      },
+    };
+    const input = (n: number): GameInput => ({
+      ...IDLE,
+      trigger: { held: false, pressed: n === 0 },
+      aim: aimAt(at(0, -4)),
+    });
+    const steps = playFrom({ setup, input, steps: 40, from });
+    const [fired] = firedAt(steps);
+
+    expect(TEST_GRENADE_FIRE.mode).toBe('automatic');
+    expect(weaponStateOf(steps[0].state.weapons, lobber).pending).toBe(1);
+    expect(fired * STEP).toBeGreaterThanOrEqual(cooldown - STEP - 1e-9);
+    expect(fired * STEP).toBeLessThan(cooldown + STEP);
+    expect(firedAt(steps)).toEqual([fired]);
+    expect(weaponStateOf(steps[fired].state.weapons, lobber).pending).toBe(0);
   });
 });

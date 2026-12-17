@@ -534,8 +534,11 @@ const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
             : t('editor.weapons.carried_by_none')}
         </p>
       </Field>
-      {/* Keyed by the weapon: its sliders are another weapon's settings, not these ones moving. */}
-      <TuningPanel key={weapon} group="weapons" type={weapon} control={control} />
+      {/* Keyed by the weapon: its sliders are another weapon's settings, not these ones moving.
+          None for a beam: it fires no shots, so there is nothing of its shots to tune. */}
+      {DEFAULT_TUNING.weapons[weapon] !== undefined && (
+        <TuningPanel key={weapon} group="weapons" type={weapon} control={control} />
+      )}
       {PARTS.filter(({ group }) => DEFAULT_TUNING[group][weapon] !== undefined).map(
         ({ group, title }) => (
           <WeaponPart

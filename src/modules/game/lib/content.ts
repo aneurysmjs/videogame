@@ -115,6 +115,11 @@ export interface PlayerDefinition {
    * where she holds her gun. None, and 3 does nothing.
    */
   grenadeLauncher?: string;
+  /**
+   * The laser she switches to with key 4, by its id: a weapon that fires in the `continuous` mode
+   * (its beam), held where she holds her gun. None, and 4 does nothing.
+   */
+  laser?: string;
 }
 
 /**
@@ -357,6 +362,27 @@ export function carriedGrenadeLauncher(
     : carriedBy({ hold: player.hold, weapon: player.grenadeLauncher }, weapons);
 }
 
+/**
+ * The laser `player` switches to with key 4, of `weapons`, held where she holds her gun. `null`:
+ * she has none.
+ */
+export function carriedLaser(
+  player: PlayerDefinition,
+  weapons: readonly WeaponDefinition[],
+): CarriedWeapon | null {
+  return player.laser === undefined
+    ? null
+    : carriedBy({ hold: player.hold, weapon: player.laser }, weapons);
+}
+
+/**
+ * Whether `weapon` fires a beam (the `continuous` mode): it fires no shots, so what its shots do
+ * (`tuning`: speed, damage) is not read, and not in the editor (`Tuning.weapons` leaves it out).
+ */
+export function firesBeam(weapon: Pick<WeaponDefinition, 'fire'>): boolean {
+  return weapon.fire.mode === 'continuous';
+}
+
 /** The groups of `Tuning` that say what a weapon does, each by the weapon's id. */
 export type WeaponTuningGroups = Pick<
   Tuning,
@@ -445,7 +471,10 @@ export function defaultTuning({ enemies, player, drones, weapons }: Content): Tu
     drones: drones.tuning,
     enemies: Object.fromEntries(enemies.map(({ id, tuning }) => [id, tuning])),
     enemySounds: Object.fromEntries(enemies.map(({ id, sounds }) => [id, sounds])),
-    weapons: Object.fromEntries(weapons.map(({ id, tuning }) => [id, tuning])),
+    // What a beam's shots do is nothing: it fires none.
+    weapons: Object.fromEntries(
+      weapons.flatMap((weapon) => (firesBeam(weapon) ? [] : [[weapon.id, weapon.tuning]])),
+    ),
     fires: Object.fromEntries(weapons.map(({ id, fire }) => [id, fireSettingsOf(fire)])),
     launchers: Object.fromEntries(
       weapons.flatMap(({ id, launcher }) => (launcher ? [[id, launcher]] : [])),
@@ -463,14 +492,17 @@ export function defaultTuning({ enemies, player, drones, weapons }: Content): Tu
   };
 }
 
+/** The weapons `player` carries, by their ids: on keys 1 to 4, those she has. */
+function herWeapons(player: PlayerDefinition): string[] {
+  return [player.weapon, player.launcher, player.grenadeLauncher, player.laser].filter(
+    (id) => id !== undefined,
+  );
+}
+
 /** Who carries the weapon `id` in `content`: the player and the types of enemy, in order. */
 export function carriersOf(content: Pick<Content, 'player' | 'enemies'>, id: string): string[] {
   return [
-    ...([content.player.weapon, content.player.launcher, content.player.grenadeLauncher].includes(
-      id,
-    )
-      ? ['player']
-      : []),
+    ...(herWeapons(content.player).includes(id) ? ['player'] : []),
     ...content.enemies.filter(({ weapon }) => weapon === id).map((each) => each.id),
   ];
 }
@@ -506,19 +538,44 @@ function filesNamed({ enemies, sounds }: Content): [string, string][] {
 
 /**
  * What is wrong with how a weapon fires: what is charged is a salvo, so a weapon fires on a charge
- * exactly when it has one.
+ * exactly when it has one; a burst says how many shots a press asks for, and only a burst does;
+ * and a beam (`continuous`) fires no rockets, grenades or salvo, and has no magazine to empty.
  */
-function fireProblems({ id, fire, salvo }: WeaponDefinition): string[] {
+function fireProblems({
+  id,
+  fire,
+  salvo,
+  launcher,
+  grenade,
+  magazine,
+}: WeaponDefinition): string[] {
+  const problems: string[] = [];
+
   if (fire.mode === 'charge' && !salvo) {
-    return [`The weapon ${id} fires on a charge and has no salvo: it has nothing to charge.`];
+    problems.push(`The weapon ${id} fires on a charge and has no salvo: it has nothing to charge.`);
   }
   if (fire.mode !== 'charge' && salvo) {
-    return [
+    problems.push(
       `The weapon ${id} has a salvo and fires "${fire.mode}": a salvo is charged, so its fire's mode is "charge".`,
-    ];
+    );
+  }
+  if (fire.mode === 'burst' && fire.burst === undefined) {
+    problems.push(
+      `The weapon ${id} fires in bursts and does not say how many shots a burst is: give its fire a "burst".`,
+    );
+  }
+  if (fire.mode !== 'burst' && fire.burst !== undefined) {
+    problems.push(
+      `The weapon ${id} has a burst of ${fire.burst} and fires "${fire.mode}": only a weapon that fires in bursts has one.`,
+    );
+  }
+  if (fire.mode === 'continuous' && (launcher || grenade || salvo || magazine)) {
+    problems.push(
+      `The weapon ${id} fires a beam ("continuous") and has a ${launcher ? 'launcher' : grenade ? 'grenade' : salvo ? 'salvo' : 'magazine'}: a beam fires no rockets nor grenades, and has no rounds.`,
+    );
   }
 
-  return [];
+  return problems;
 }
 
 /**
@@ -565,8 +622,9 @@ function salvoProblems({ id, salvo, grenade, magazine, tuning }: WeaponDefinitio
  * assume: an enemy chasing is slower than the player (or nobody gets away), every weapon is held
  * over a barricade (or "low enough to shoot over" stops being true), an enemy's at its eye and
  * within its shoulders (where the rules check its line of fire), every weapon gripped before it
- * is steadied and both short of its muzzle, a weapon fires on a charge exactly when it has a salvo
- * (`fireProblems`), every salvo within its launcher's reach and magazine (`salvoProblems`), and the laser's hum never drowns an enemy firing.
+ * is steadied and both short of its muzzle, a weapon fires on a charge exactly when it has a salvo,
+ * in bursts exactly when it says how many shots, and a beam with nothing else (`fireProblems`),
+ * only her laser fires a beam, every salvo within its launcher's reach and magazine (`salvoProblems`), and the laser's hum never drowns an enemy firing.
  * The camera's normal view is between how far the mouse tilts it up and down (`cameraProblems`).
  * Each level names only types of enemy and props there are, and its decor is lower than a
  * barricade, so nothing that looks like cover lets shots through.
@@ -618,6 +676,31 @@ export function contentProblems(content: Content, library: readonly string[]): s
     }
   }
 
+  if (player.laser !== undefined) {
+    const laser = weapons.find(({ id }) => id === player.laser);
+    if (!laser) {
+      problems.push(
+        `The player's laser is "${player.laser}", which is no weapon in content/weapons/.`,
+      );
+    } else if (!firesBeam(laser)) {
+      problems.push(
+        `The player's laser is "${player.laser}", a weapon that fires "${laser.fire.mode}": a laser fires its beam, "continuous".`,
+      );
+    }
+  }
+  // A beam is fired from her laser's key alone: the step fires her other keys' weapons as shots.
+  for (const [key, id] of [
+    ['weapon', player.weapon],
+    ['launcher', player.launcher],
+    ['grenade launcher', player.grenadeLauncher],
+  ] as const) {
+    if (weapons.some((each) => each.id === id && firesBeam(each))) {
+      problems.push(
+        `The player's ${key} is "${id}", a weapon that fires a beam: a beam is fired from her laser's key (4) alone.`,
+      );
+    }
+  }
+
   for (const { id, launcher, grenade } of weapons) {
     if (launcher && grenade) {
       problems.push(
@@ -635,6 +718,11 @@ export function contentProblems(content: Content, library: readonly string[]): s
     if (weapons.some((each) => each.id === weapon && each.grenade)) {
       problems.push(
         `${id} carries "${weapon}", a grenade launcher: only the player fires grenades.`,
+      );
+    }
+    if (weapons.some((each) => each.id === weapon && firesBeam(each))) {
+      problems.push(
+        `${id} carries "${weapon}", which fires a beam: an enemy fires bolts, and only the player fires a beam.`,
       );
     }
     if (weapons.some((each) => each.id === weapon && each.magazine)) {

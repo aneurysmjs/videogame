@@ -22,30 +22,30 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   `stepGame(state, { input, dt, setup, ports })` → `{ state, events, cameraYaw }`. Every rule
   of the step is in it; `createGame` holds none.
   - **The game is one plain object** (`GameState`): the player, her heading, vitals and aim,
-    which of her weapons is in her hand (`armed`, 1, 2 or 3), her weapons as they are now
-    (`weapons`, a record each by weapon id: its cooldown, a press kept for it and its magazine,
-    see Weapons), her gun's shots in flight (`shots`), her `salvo` and what is drawn of it
-    (`targeting`), the laser and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
+    which of her weapons is in her hand (`armed`, 1 to 4), her weapons as they are now
+    (`weapons`, a record each by weapon id: its cooldown, the shots asked of it and its
+    magazine, see Weapons), her gun's shots in flight (`shots`), her `salvo` and what is drawn of it
+    (`targeting`), what her laser's beam is doing (`laser`) and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
     (`rockets`), the grenades (`grenades`), the explosions going off (`explosions`), the drones
     and their shots, the pieces, the step's `noises`, the score (`enemiesDown`), and `before` (what the step began
     from, drawn between; set again on a respawn so nothing glides). `createGameState(setup)`
     starts one.
   - **What it is played on is not state** (`GameSetup`: the level, the content, her carried
-    weapon, launcher and grenade launcher, the enemies' world with its roster and seed, the tuning, the mode,
+    weapon, launcher, grenade launcher and laser, the enemies' world with its roster and seed, the tuning, the mode,
     untouchable),
     made by `gameSetup({ content, level, tuning, seed })`. The handle's setters change one or
     the other: `retuneSetup` and `retuneGame` for new tuning, `respawnEnemies(state, world)`.
-  - **What she asks of it** (`GameInput`): the keys' intent, the camera's yaw, the trigger, the
-    laser's key and button, the weapon picked (`pick`: 1, 2 or 3, or none), the reload key
+  - **What she asks of it** (`GameInput`): the keys' intent, the camera's yaw, the trigger (of
+    the weapon in her hand, her laser's beam too), the weapon picked (`pick`: 1 to 4, or none), the reload key
     (`reload`: R), and the aim ray from the camera through the crosshair, the middle of the
     view (`AimRay`), all read once per step before it.
   - **Its order is fixed** (its doc comment lists the eleven parts): controls, the weapon picked
     first, the weapon put away no longer reloading; enemies, hearing the last step's noises;
-    the player; her weapon, launcher or grenade launcher, as its lifecycle allows (see Weapons:
+    the player; her weapon, launcher, grenade launcher or laser, as its lifecycle allows (see Weapons:
     time passes for every one of hers first, in her hand or not, its reload too; the one in her
     hand fires if it may, a round spent, then a reload begins; a launcher with a salvo charges
     and sends it here, a grenade a step at most); the drones; hits; the rockets, then the grenades (the physics engine's
-    world, stepped once, there), and every burst an explosion; the pieces; the laser, a cut a step at most;
+    world, stepped once, there), and every burst an explosion; the pieces; the laser's beam, on while its trigger is held, a cut a step at most;
     bolts, health and respawn; the enemies' own sounds. **Tests pin it by its
     effects** (`game.test.ts`): enemies see her where the step found her (they move first), a
     noise is heard in the step after it was made, and a cut's pieces are what the rest of the
