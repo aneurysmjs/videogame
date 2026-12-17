@@ -12,7 +12,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     level as fixed cuboids (`levelSolids`: a floor whose top is y = 0, a wall past each edge,
     each block), with `PHYSICS.gravity` (the game's own 25, so everything falls alike, not
     9.81) and `PHYSICS.timestep` (`STEP`). `stepGame` steps it once a step, in part 7 after the
-    rockets (`flyGrenades` does, with or without grenades), so slow motion and single steps
+    rockets (`flyGrenades` does, through the projectile engine's `stepProjectiles`, with or
+    without grenades), so slow motion and single steps
     stay the clock's. `createGame` holds no rule of it.
   - **The people in it are movers** (`Mover`, `BodiesPort.place`): her (while up) and every
     enemy up, each as the box it is hit as, placed where the step has them before the world

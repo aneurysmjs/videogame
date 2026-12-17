@@ -46,7 +46,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (a laser at full heat overheats there, its beam off that step); the one in her
     hand fires if it may, a round spent, then a reload begins; a launcher with a salvo charges
     and sends it here, a grenade a step at most); the drones; hits; the rockets, then the grenades (the physics engine's
-    world, stepped once, there), and every burst an explosion; the pieces; the laser's beam, on while its trigger is held, a cut a step at most;
+    world, stepped once, there), in one call (`stepProjectiles`, see Weapons), and every burst an
+    explosion; the pieces; the laser's beam, on while its trigger is held, a cut a step at most;
     bolts, health and respawn; the enemies' own sounds. **Tests pin it by its
     effects** (`game.test.ts`): enemies see her where the step found her (they move first), a
     noise is heard in the step after it was made, and a cut's pieces are what the rest of the

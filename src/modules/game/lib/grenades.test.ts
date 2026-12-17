@@ -26,6 +26,8 @@ import {
   type Detonation,
   flyGrenades,
   GRENADE,
+  type GrenadeDefinition,
+  type GrenadeDefinitions,
   type GrenadeKnock,
   type Grenades,
   type GrenadeTuning,
@@ -43,9 +45,19 @@ const vec = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 
 const WEAPON = TEST_GRENADE_LAUNCHER.id;
 
+/** What the test launcher fires, as its fixture is. */
+const THE_GRENADE: GrenadeDefinition = {
+  weapon: WEAPON,
+  speed: TEST_GRENADE_LAUNCHER.tuning.speed,
+  grenade: TEST_GRENADES,
+};
+
 /** The test launcher's grenades, set to go off as `detonation` says. */
-const tunedAs = (detonation: Detonation, more: Partial<GrenadeTuning> = {}) => ({
-  [WEAPON]: { ...TEST_GRENADES, detonation, ...more },
+const tunedAs = (
+  detonation: Detonation,
+  more: Partial<GrenadeTuning> = {},
+): GrenadeDefinitions => ({
+  [WEAPON]: { ...THE_GRENADE, grenade: { ...TEST_GRENADES, detonation, ...more } },
 });
 
 /** Where a grenade sent from `from` at `velocity` is after `t` seconds, under `gravity`. */
@@ -187,9 +199,8 @@ describe('launchGrenade', () => {
       launchGrenade(state, {
         from: vec(0, 1.5, 0),
         velocity: vec(0, 0, -10),
-        weapon: WEAPON,
+        grenade: THE_GRENADE,
         by: ROCKET.player,
-        fuse: 3,
       });
     const twice = launched(launched(NO_GRENADES));
 
@@ -316,9 +327,8 @@ function fakeWorld(): FakeWorld {
 const ONE = launchGrenade(NO_GRENADES, {
   from: vec(0, 1.5, 0),
   velocity: vec(0, 4, -12),
-  weapon: WEAPON,
+  grenade: THE_GRENADE,
   by: ROCKET.player,
-  fuse: TEST_GRENADES.fuse,
 });
 
 const SOMEONE: Mover = {
@@ -340,8 +350,13 @@ describe('flyGrenades', () => {
   it('puts a grenade in once, places the movers, then steps the world once', () => {
     const world = fakeWorld();
     const tunings = tunedAs('impact');
-    const first = flyGrenades(ONE, { port: world.port, dt: STEP, tunings, movers: [SOMEONE] });
-    flyGrenades(first.state, { port: world.port, dt: STEP, tunings, movers: [] });
+    const first = flyGrenades(ONE, {
+      port: world.port,
+      dt: STEP,
+      definitions: tunings,
+      movers: [SOMEONE],
+    });
+    flyGrenades(first.state, { port: world.port, dt: STEP, definitions: tunings, movers: [] });
 
     expect(world.calls).toEqual(['add 1', 'place 3', 'step', 'place ', 'step']);
     expect(first.state.flying.map(({ phase }) => phase)).toEqual(['active']);
@@ -354,7 +369,7 @@ describe('flyGrenades', () => {
     const { state } = flyGrenades(ONE, {
       port: world.port,
       dt: STEP,
-      tunings: tunedAs('impact'),
+      definitions: tunedAs('impact'),
       movers: [],
     });
 
@@ -366,7 +381,7 @@ describe('flyGrenades', () => {
     const first = flyGrenades(ONE, {
       port: world.port,
       dt: STEP,
-      tunings: tunedAs(detonation),
+      definitions: tunedAs(detonation),
       movers: [SOMEONE],
     });
     world.touch(touches);
@@ -374,7 +389,7 @@ describe('flyGrenades', () => {
     return flyGrenades(first.state, {
       port: world.port,
       dt: STEP,
-      tunings: tunedAs(detonation),
+      definitions: tunedAs(detonation),
       movers: [SOMEONE],
     });
   }
@@ -390,7 +405,7 @@ describe('flyGrenades', () => {
     const after = flyGrenades(stepped.state, {
       port: world.port,
       dt: STEP,
-      tunings: tunedAs('impact'),
+      definitions: tunedAs('impact'),
       movers: [],
     });
 
@@ -436,7 +451,12 @@ describe('flyGrenades', () => {
     const burstAt: number[] = [];
     for (let n = 1; n <= 6; n++) {
       world.touch([touching({ kind: 'mover', id: 3 })]);
-      const stepped = flyGrenades(state, { port: world.port, dt: STEP, tunings, movers: [] });
+      const stepped = flyGrenades(state, {
+        port: world.port,
+        dt: STEP,
+        definitions: tunings,
+        movers: [],
+      });
       state = stepped.state;
       if (stepped.bursts.length > 0) {
         burstAt.push(n);
@@ -453,7 +473,7 @@ describe('flyGrenades', () => {
     const { bursts } = flyGrenades(short, {
       port: world.port,
       dt: STEP,
-      tunings: tunedAs('impact'),
+      definitions: tunedAs('impact'),
       movers: [],
     });
 
@@ -466,11 +486,11 @@ describe('flyGrenades', () => {
     const fallen = flyGrenades(ONE, {
       port: under.port,
       dt: STEP,
-      tunings: tunedAs('impact'),
+      definitions: tunedAs('impact'),
       movers: [],
     });
     const unarmed = fakeWorld();
-    const orphan = flyGrenades(ONE, { port: unarmed.port, dt: STEP, tunings: {}, movers: [] });
+    const orphan = flyGrenades(ONE, { port: unarmed.port, dt: STEP, definitions: {}, movers: [] });
 
     expect(fallen.state.flying).toEqual([]);
     expect(fallen.bursts).toEqual([]);
@@ -487,7 +507,7 @@ describe('flyGrenades', () => {
     const { state, bursts } = flyGrenades(ONE, {
       port: world.port,
       dt: STEP,
-      tunings: tunedAs('impact'),
+      definitions: tunedAs('impact'),
       movers: [],
     });
 
@@ -518,7 +538,7 @@ describe('grenades in the physics engine’s world', () => {
 
   interface ThrowParams {
     to: Vec3;
-    tunings?: Record<string, GrenadeTuning>;
+    tunings?: GrenadeDefinitions;
     movers?: readonly Mover[];
     /** Steps at most. */
     steps?: number;
@@ -528,20 +548,18 @@ describe('grenades in the physics engine’s world', () => {
   function lob({ to, tunings = tunedAs('impact'), movers = [], steps = 400 }: ThrowParams) {
     const world = worldOn();
     const from = vec(0, 1.5, 4);
-    const tuning = tunings[WEAPON];
     let state = launchGrenade(NO_GRENADES, {
       from,
       velocity: lobVelocity({ from, to, speed: 25, gravity: PHYSICS.gravity }),
-      weapon: WEAPON,
+      grenade: tunings[WEAPON],
       by: ROCKET.player,
-      fuse: tuning.fuse,
     });
     const bursts: Burst[] = [];
     const knocks: GrenadeKnock[] = [];
     const path: Vec3[] = [];
     let burstStep = -1;
     for (let n = 0; n < steps && state.flying.length > 0; n++) {
-      const stepped = flyGrenades(state, { port: world, dt: STEP, tunings, movers });
+      const stepped = flyGrenades(state, { port: world, dt: STEP, definitions: tunings, movers });
       state = stepped.state;
       bursts.push(...stepped.bursts);
       knocks.push(...stepped.knocks);

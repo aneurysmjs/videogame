@@ -32,7 +32,7 @@ section listed below).
 - [docs/game/sound.md](docs/game/sound.md): Sound
 - [docs/game/models.md](docs/game/models.md): the character's model, the enemies' models, the
   manifest
-- [docs/game/weapons.md](docs/game/weapons.md): Weapons, Rocket launcher
+- [docs/game/weapons.md](docs/game/weapons.md): Weapons, the projectile engine, Rocket launcher
 - [docs/game/grenades-and-explosions.md](docs/game/grenades-and-explosions.md): Explosions,
   Grenade launcher, its salvo
 - [docs/game/content.md](docs/game/content.md): Content, Levels, Props, Tuning
