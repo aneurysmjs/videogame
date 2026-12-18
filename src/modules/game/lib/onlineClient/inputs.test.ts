@@ -30,7 +30,7 @@ describe('an input as sent', () => {
     });
 
     expect(input).toMatchObject({ seq: 7, forward: 1, strafe: -1, turn: 1, jump: true });
-    const read = readClientMessage(JSON.stringify({ t: 'input', ...input }));
+    const read = readClientMessage(JSON.stringify({ t: 'input', ...input, at: 0 }));
     expect(read.ok).toBe(true);
   });
 

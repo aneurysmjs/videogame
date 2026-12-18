@@ -146,3 +146,46 @@ export const LOOP_RESOLUTION = 10;
  */
 export const loopDelayMs = (nanoseconds: number): number =>
   Math.max(0, nanoseconds / 1e6 - LOOP_RESOLUTION);
+
+/** How many reports a connection may send: about one a second, with a few in hand. */
+export interface ReportRule {
+  /** Ms for one more report to be allowed… */
+  every: number;
+  /** …up to this many at once: reports a stalled link let go together. */
+  burst: number;
+}
+
+/**
+ * A page reports every 5 s and at each change of visibility, never twice in a second
+ * (`lib/onlineClient/report.ts`); the server takes one a second, and three in hand for those a
+ * stall bunched. The rest are dropped and counted, and close nothing (the plan's decision 54).
+ */
+export const REPORTS: ReportRule = { every: 1000, burst: 3 };
+
+/** The reports a connection may still send, as of `at`. */
+export interface ReportAllowance {
+  left: number;
+  at: number;
+}
+
+/** What a report's coming does: whether it is taken, and what the connection may send after. */
+export interface ReportTake {
+  taken: boolean;
+  allowance: ReportAllowance;
+}
+
+/** One more report, at `now`, from a connection allowed `allowance` (`null`: none sent yet). */
+export function takeReport(
+  allowance: ReportAllowance | null,
+  now: number,
+  rule: ReportRule,
+): ReportTake {
+  const grown =
+    allowance === null
+      ? rule.burst
+      : Math.min(rule.burst, allowance.left + (now - allowance.at) / rule.every);
+
+  return grown >= 1
+    ? { taken: true, allowance: { left: grown - 1, at: now } }
+    : { taken: false, allowance: { left: grown, at: now } };
+}

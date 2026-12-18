@@ -3,17 +3,21 @@ import { ROOM_CODE_SHAPE } from '@/modules/game/lib/online/roomCodes';
 import type { PlayerState } from '@/modules/game/lib/physics';
 
 /**
- * The online game's protocol, version 1: JSON text frames over one WebSocket, with full names.
+ * The online game's protocol, version 2: JSON text frames over one WebSocket, with full names.
  * What each side sends, and the readers that check every message that arrives. The server
  * (Phase 3) reads what clients send with `readClientMessage`; the site (Phase 4) reads what the
  * server sends with `readServerMessage`. The plan is `docs/engineering/two-player-online-
  * multiplayer.md` in videogame-api ("The protocol").
  *
  * Nothing in it assumes two players: seats are a list, and the room says how many it has.
+ *
+ * Version 2 (the plan's Phase 8) adds what the server learns of each page: every `input` says when
+ * the page sent it, on the page's own clock (`at`), and every few seconds the page sends a `report`
+ * of what it drew and what it saw. No rule reads either: they are for the server's log.
  */
 
 /** The protocol's version: `hello`'s and `welcome`'s `v`. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /**
  * The most a client's frame may hold, in bytes. The server closes a socket that sends a longer
@@ -115,6 +119,12 @@ export type HelloMessage = MakeRoomHello | JoinRoomHello | ResumeHello;
 /** One step's input, sent once per step of the client's 60 a second. */
 export interface InputMessage extends PlayerInput {
   t: 'input';
+  /**
+   * When the page sent it, in whole ms on the page's own clock (`performance.now()`): only told
+   * apart from the page's other inputs, never from the server's clock. The server reads, from the
+   * gaps between them, a page that stopped sending from a network that held its inputs back.
+   */
+  at: number;
 }
 
 /** Every 2 s, to show the delay: `at` comes back in a `pong`. */
@@ -128,7 +138,53 @@ export interface LeaveMessage {
   t: 'leave';
 }
 
-export type ClientMessage = HelloMessage | InputMessage | PingMessage | LeaveMessage;
+/** The corrections of one kind in a report: how many, and the largest, in cm. */
+export type CorrectionTally = [count: number, largestCm: number];
+
+/**
+ * What a page saw since its last report, every few seconds (`lib/onlineClient/report.ts`): for the
+ * server's log, never for a rule. Every number is in `REPORT_BOUNDS`, which the page keeps to.
+ */
+export interface ReportMessage {
+  t: 'report';
+  /** The last input the page sent before it: the report covers the inputs since the last one's. */
+  seq: number;
+  /** How long it covers, in ms of the page's clock. */
+  ms: number;
+  /** Frames drawn, and the longest pause between two while the page was shown, in ms. */
+  frames: number;
+  frameMostMs: number;
+  /** Steps the page's clock skipped after a pause past its most (0.25 s): inputs never made. */
+  stepsLost: number;
+  /** How long the page was hidden, in ms, and how many times it was hidden. */
+  hiddenMs: number;
+  hides: number;
+  /** Inputs sent; of them, those that asked to move (as the server's idle rule reads them)… */
+  inputs: number;
+  moving: number;
+  /** …and those sent still because a menu was open. */
+  menu: number;
+  /** What the server's states set right of her, by why (`lib/onlineClient/prediction.ts`). */
+  rules: CorrectionTally;
+  network: CorrectionTally;
+  /** Corrections too far to draw away: she was moved at once. */
+  snaps: number;
+  /** How far ahead of the server's answer she was, in ms, now and at most; `null` before the game. */
+  aheadMs: number | null;
+  aheadMostMs: number | null;
+  /** The page's own round trip (`ping`), last and largest, in ms; `null` before a `pong`. */
+  rttMs: number | null;
+  rttMostMs: number | null;
+  /** The longest wait between two states the page read, in ms. */
+  stateGapMostMs: number;
+}
+
+export type ClientMessage =
+  | HelloMessage
+  | InputMessage
+  | PingMessage
+  | LeaveMessage
+  | ReportMessage;
 
 /** A seat as the roster shows it: who sits in it, and whether they are connected. */
 export interface RosterSeat {
@@ -215,6 +271,30 @@ export interface ReadRefusal {
   reason: 'bad_message' | 'version_mismatch';
 }
 
+/**
+ * A `report` the reader refused, and the fields that broke it (only names, never what they held).
+ * Unlike every other bad message, it closes nothing: a report never moves her, so the server drops
+ * it, counts it, and the match goes on.
+ */
+export interface ReportRefusal {
+  ok: false;
+  reason: 'bad_report';
+  fields: string[];
+}
+
+/** A client's message as the server reads it. */
+export type ClientRead = ReadMessage<ClientMessage> | ReadRefusal | ReportRefusal;
+
+/** The most each kind of number in a `report` may be. */
+export const REPORT_BOUNDS = {
+  /** A count: frames, inputs, corrections, steps. */
+  count: 100_000,
+  /** A time, in ms: an hour. */
+  ms: 3_600_000,
+  /** A correction's length, in cm: a kilometre. */
+  cm: 100_000,
+} as const;
+
 const axis = z.union([z.literal(-1), z.literal(0), z.literal(1)]);
 const angle = z.number().min(-ANGLE_LIMIT).max(ANGLE_LIMIT);
 /** A hash as a build makes it: compared, not parsed, so another length is a mismatch, not a bug. */
@@ -242,10 +322,37 @@ const clientMessage: z.ZodType<ClientMessage> = z.union([
     jump: z.boolean(),
     yaw: angle,
     pointing: angle.nullable(),
+    at: z.number().min(0).max(MAX_PING_AT),
   }),
   z.strictObject({ t: z.literal('ping'), at: z.number().min(0).max(MAX_PING_AT) }),
   z.strictObject({ t: z.literal('leave') }),
 ]);
+
+const count = z.int().min(0).max(REPORT_BOUNDS.count);
+const ms = z.int().min(0).max(REPORT_BOUNDS.ms);
+const tally = z.tuple([count, z.number().min(0).max(REPORT_BOUNDS.cm)]);
+
+const reportMessage: z.ZodType<ReportMessage> = z.strictObject({
+  t: z.literal('report'),
+  seq: z.int().min(0),
+  ms,
+  frames: count,
+  frameMostMs: ms,
+  stepsLost: count,
+  hiddenMs: ms,
+  hides: count,
+  inputs: count,
+  moving: count,
+  menu: count,
+  rules: tally,
+  network: tally,
+  snaps: count,
+  aheadMs: ms.nullable(),
+  aheadMostMs: ms.nullable(),
+  rttMs: ms.nullable(),
+  rttMostMs: ms.nullable(),
+  stateGapMostMs: ms,
+});
 
 const vec3 = z.object({ x: z.number(), y: z.number(), z: z.number() });
 const playerState = z.object({
@@ -297,6 +404,10 @@ const serverMessage: z.ZodType<ServerMessage> = z.discriminatedUnion('t', [
 const BAD_MESSAGE: ReadRefusal = { ok: false, reason: 'bad_message' };
 const VERSION_MISMATCH: ReadRefusal = { ok: false, reason: 'version_mismatch' };
 
+/** How many of a refused report's fields are named, and the shape a name must have to be. */
+const NAMED_FIELDS = 8;
+const FIELD_NAME = /^[A-Za-z]{1,32}$/;
+
 /** `text` as JSON, or `undefined` when it is not JSON. */
 function parseJson(text: string): unknown {
   try {
@@ -324,8 +435,8 @@ interface ReadParams<M> {
   schema: z.ZodType<M>;
 }
 
-function read<M>(text: string, { first, schema }: ReadParams<M>): Read<M> {
-  const value = parseJson(text);
+/** `value`, parsed from a frame's JSON, read as one of `schema`'s messages. */
+function readValue<M>(value: unknown, { first, schema }: ReadParams<M>): Read<M> {
   if (otherVersion(value, first)) {
     return VERSION_MISMATCH;
   }
@@ -334,18 +445,54 @@ function read<M>(text: string, { first, schema }: ReadParams<M>): Read<M> {
   return parsed.success ? { ok: true, message: parsed.data } : BAD_MESSAGE;
 }
 
+function read<M>(text: string, params: ReadParams<M>): Read<M> {
+  return readValue(parseJson(text), params);
+}
+
+/** Whether `value` is an object that says it is a `t` message. */
+function isKind(value: unknown, t: string): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    (value as Record<string, unknown>).t === t
+  );
+}
+
+/** The fields a refused report broke: its own keys, those of the protocol's that are wrong. */
+function brokenFields(issues: readonly z.core.$ZodIssue[]): string[] {
+  const names = issues.flatMap((issue) =>
+    issue.code === 'unrecognized_keys' ? issue.keys : [String(issue.path[0] ?? 'report')],
+  );
+
+  return [...new Set(names.map((name) => (FIELD_NAME.test(name) ? name : '?')))].slice(
+    0,
+    NAMED_FIELDS,
+  );
+}
+
 /**
- * A client's message, as the server reads it: one of the four, exactly as the protocol has it,
+ * A client's message, as the server reads it: one of the five, exactly as the protocol has it,
  * or `bad_message`. A `hello` of another protocol version is `version_mismatch`, whatever else
  * it holds. Every number must be finite and in its range: JSON's `1e999` is `Infinity`, and is
- * refused. Comparing `rules` and `content` with the server's is `sameVersions`.
+ * refused. A `report` that is not exactly as the protocol has it is `bad_report`, with the fields
+ * that broke it, and closes nothing. Comparing `rules` and `content` with the server's is
+ * `sameVersions`.
  */
-export function readClientMessage(text: string): Read<ClientMessage> {
+export function readClientMessage(text: string): ClientRead {
   if (text.length > MAX_CLIENT_FRAME) {
     return BAD_MESSAGE;
   }
+  const value = parseJson(text);
+  if (isKind(value, 'report')) {
+    const parsed = reportMessage.safeParse(value);
 
-  return read(text, { first: 'hello', schema: clientMessage });
+    return parsed.success
+      ? { ok: true, message: parsed.data }
+      : { ok: false, reason: 'bad_report', fields: brokenFields(parsed.error.issues) };
+  }
+
+  return readValue(value, { first: 'hello', schema: clientMessage });
 }
 
 /**

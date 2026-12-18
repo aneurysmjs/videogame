@@ -6,6 +6,7 @@ import {
   createPlayConnection,
   type PlayConnectionDeps,
   type PlayConnectionEvents,
+  type PageVisibility,
   type SocketHandlers,
 } from '@/modules/game/infra/playConnection';
 import type { PlayDestination } from '@/modules/game/infra/playTickets';
@@ -13,6 +14,8 @@ import {
   CLOSE_CODES,
   type ClientMessage,
   encodeMessage,
+  type InputMessage,
+  type ReportMessage,
   RESTARTING,
   type RosterSeat,
   type ServerMessage,
@@ -34,7 +37,7 @@ const URL_A = 'ws://localhost:4802/play';
 
 const WELCOME: WelcomeMessage = {
   t: 'welcome',
-  v: 1,
+  v: 2,
   room: 'L2345A',
   level: 'yard',
   seats: [{ name: 'ana', connected: true }, null],
@@ -73,6 +76,10 @@ let answer: () => Promise<PlayTicket>;
 let statuses: ConnectionStatus['kind'][];
 let endings: string[];
 let page: EventTarget;
+/** Whether the page is shown: a test hides it, then says so. */
+let shown: EventTarget & { hidden: boolean };
+/** When the test began, on the faked clock: the page's clock counts from it, as its own does. */
+let clockStart: number;
 
 function deps(): PlayConnectionDeps {
   return {
@@ -91,9 +98,10 @@ function deps(): PlayConnectionDeps {
       return answer();
     },
     versions: VERSIONS,
-    now: () => Date.now(),
+    now: () => Date.now() - clockStart,
     random: () => 0.5,
     page,
+    document: shown as PageVisibility,
   };
 }
 
@@ -135,11 +143,13 @@ async function seated(destination: PlayDestination = { room: null, level: 'yard'
 
 beforeEach(() => {
   vi.useFakeTimers();
+  clockStart = Date.now();
   sockets = [];
   tickets = [];
   statuses = [];
   endings = [];
   page = new EventTarget();
+  shown = Object.assign(new EventTarget(), { hidden: false });
   answer = async () => ({ ticket: 'the-ticket', expires_at: '', url: URL_A });
 });
 
@@ -159,7 +169,7 @@ describe('joining', () => {
     expect(last().sent).toEqual([]);
     last().handlers.onOpen();
     expect(last().sent).toEqual([
-      { t: 'hello', v: 1, ...VERSIONS, ticket: 'the-ticket', room: null, level: 'yard' },
+      { t: 'hello', v: 2, ...VERSIONS, ticket: 'the-ticket', room: null, level: 'yard' },
     ]);
 
     serverSays(WELCOME);
@@ -171,7 +181,7 @@ describe('joining', () => {
     await seated({ room: 'L2345A' });
     expect(last().sent[0]).toEqual({
       t: 'hello',
-      v: 1,
+      v: 2,
       ...VERSIONS,
       ticket: 'the-ticket',
       room: 'L2345A',
@@ -219,7 +229,13 @@ describe('in the room', () => {
     connection.leave();
     const after = connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
 
-    const { t: _input, ...read } = last().sent.filter((message) => message.t === 'input')[0];
+    const {
+      t: _input,
+      at: _at,
+      ...read
+    } = last().sent.find(
+      (message): message is InputMessage => message.t === 'input',
+    ) as InputMessage;
     expect(before).toBeNull();
     expect(sent).toStrictEqual(read);
     expect(sent).toMatchObject({ seq: 1 });
@@ -262,7 +278,7 @@ describe('in the room', () => {
   it('ends at a welcome of another protocol version, offering a reload', async () => {
     connect({ room: null, level: 'yard' });
     await vi.advanceTimersByTimeAsync(0);
-    last().handlers.onText(JSON.stringify({ ...WELCOME, v: 2 }));
+    last().handlers.onText(JSON.stringify({ ...WELCOME, v: 1 }));
 
     expect(endings).toEqual(['new_version']);
     expect(last().closed).toBe(true);
@@ -281,7 +297,7 @@ describe('a drop', () => {
     last().handlers.onOpen();
     expect(last()).toMatchObject({ url: URL_A });
     expect(last().sent).toEqual([
-      { t: 'hello', v: 1, ...VERSIONS, resume: 'resume-token', room: 'L2345A' },
+      { t: 'hello', v: 2, ...VERSIONS, resume: 'resume-token', room: 'L2345A' },
     ]);
     serverSays({ ...WELCOME, returning: true, resume: 'next-token' });
     connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
@@ -356,6 +372,135 @@ describe('a close the server gave a reason for', () => {
 
     expect(tickets).toHaveLength(2);
     expect(endings).toEqual(['sign_in']);
+  });
+});
+
+describe('the report', () => {
+  const reports = (): ReportMessage[] =>
+    last().sent.filter((message): message is ReportMessage => message.t === 'report');
+
+  /** The page hidden, or shown again, as the browser tells it. */
+  function hide(hidden: boolean) {
+    shown.hidden = hidden;
+    shown.dispatchEvent(new Event('visibilitychange'));
+  }
+
+  it('goes every 5 s once seated, and not before', async () => {
+    connect({ room: null, level: 'yard' });
+    await vi.advanceTimersByTimeAsync(0);
+    last().handlers.onOpen();
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(reports()).toEqual([]);
+
+    serverSays(WELCOME);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    // Each says the last input it covers: none yet.
+    expect(reports().map((report) => [report.seq, report.ms])).toEqual([
+      [0, 10_000],
+      [0, 5_000],
+    ]);
+  });
+
+  it('says the inputs it sent, those asking to move, and those with the menu open', async () => {
+    const connection = await seated();
+    await vi.advanceTimersByTimeAsync(1_234);
+    connection.send({ intent: { ...NOTHING_PRESSED, forward: 1 }, yaw: 0, pointing: null });
+    connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null, menu: true });
+    connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
+    await vi.advanceTimersByTimeAsync(5_000 - 1_234);
+
+    // Each input says when it went, on the page's clock.
+    expect(
+      last()
+        .sent.filter((message): message is InputMessage => message.t === 'input')
+        .map((input) => input.at),
+    ).toEqual([1_234, 1_234, 1_234]);
+    expect(reports()[0]).toMatchObject({ inputs: 3, moving: 1, menu: 1 });
+  });
+
+  it('says the frames, corrections and round trip the page noted', async () => {
+    const connection = await seated();
+    connection.noteFrame({ at: 100, ahead: 50 });
+    connection.noteFrame({ at: 117, ahead: 60 });
+    connection.noteFrame({ at: 717, ahead: 40 });
+    connection.noteCorrection({ kind: 'network', size: 0.25, snapped: false });
+    connection.noteCorrection({ kind: 'rules', size: 3, snapped: true });
+    await vi.advanceTimersByTimeAsync(2_000);
+    const ping = last().sent.find((message) => message.t === 'ping') as { at: number };
+    await vi.advanceTimersByTimeAsync(40);
+    serverSays({ t: 'pong', at: ping.at });
+    await vi.advanceTimersByTimeAsync(5_000 - 2_040);
+
+    expect(reports()[0]).toMatchObject({
+      frames: 3,
+      frameMostMs: 600,
+      stepsLost: 21,
+      aheadMs: 40,
+      aheadMostMs: 60,
+      network: [1, 25],
+      rules: [1, 300],
+      snaps: 1,
+      rttMs: 40,
+      rttMostMs: 40,
+    });
+  });
+
+  it('goes as the page is hidden or shown, but not twice within a second', async () => {
+    await seated();
+    await vi.advanceTimersByTimeAsync(2_000);
+    hide(true);
+    await vi.advanceTimersByTimeAsync(500);
+    hide(false);
+
+    expect(reports()).toMatchObject([{ ms: 2_000, hides: 1, hiddenMs: 0 }]);
+
+    await vi.advanceTimersByTimeAsync(2_500);
+
+    // The interval's, with the half second hidden the floor kept back.
+    expect(reports()).toMatchObject([
+      { ms: 2_000, hides: 1 },
+      { ms: 3_000, hides: 0, hiddenMs: 500 },
+    ]);
+  });
+
+  it('goes as she leaves, before the leave, even right after another', async () => {
+    const connection = await seated();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(200);
+    connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
+    connection.leave();
+
+    expect(last().sent.slice(-2)).toEqual([
+      expect.objectContaining({ t: 'report', seq: 1, ms: 200, inputs: 1 }),
+      { t: 'leave' },
+    ]);
+  });
+
+  it('names the last input of its own socket, and stops with the connection', async () => {
+    const connection = await seated();
+    connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
+    connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(reports().map((report) => report.seq)).toEqual([2]);
+
+    last().handlers.onClose(1006);
+    await vi.advanceTimersByTimeAsync(5_000);
+    last().handlers.onOpen();
+    serverSays({ ...WELCOME, returning: true });
+    connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    // The new socket's inputs count from 1 again, and so does what its report names.
+    expect(reports().map((report) => report.seq)).toEqual([1]);
+
+    connection.dispose();
+    const sent = last().sent.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(last().sent).toHaveLength(sent);
   });
 });
 

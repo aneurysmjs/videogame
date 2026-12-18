@@ -10,7 +10,7 @@ import {
 } from '@/modules/game/lib/online/protocol';
 import { type RoomSetup, stepRoom } from '@/modules/game/lib/online/room';
 import { spawnsOf } from '@/modules/game/lib/online/spawns';
-import { connect, helloWith, inputAt, type ScriptedClient, ticketFor } from './client';
+import { connect, helloWith, inputAt, reportAt, type ScriptedClient, ticketFor } from './client';
 import type { PlayConfig } from './config';
 import {
   createPlayServer,
@@ -193,6 +193,24 @@ async function newestState(client: ScriptedClient): Promise<StateMessage> {
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+type Line = Record<string, unknown>;
+
+/** The first line of `server`'s log that `matches`, waited for. */
+async function lineOf(server: Started, matches: (line: Line) => boolean, ms = 2000): Promise<Line> {
+  for (let waited = 0; waited <= ms; waited += 20) {
+    const line = server.lines.find(matches);
+    if (line) {
+      return line;
+    }
+    await pause(20);
+  }
+  throw new Error(`no such line in ${ms} ms`);
+}
+
+/** Every `seat-ended` line `server` has logged. */
+const seatsEnded = (server: Started): Line[] =>
+  server.lines.filter((line) => line.event === 'seat-ended');
+
 describe('two players', () => {
   it('meet by a room code, each welcomed with the roster, a resume token and the rates', async () => {
     const server = await start();
@@ -200,7 +218,7 @@ describe('two players', () => {
 
     expect(room).toMatch(/^T[2-9A-HJ-NP-Z]{5}$/);
     expect(anaWelcome).toMatchObject({
-      v: 1,
+      v: 2,
       level: LEVEL,
       you: 0,
       seats: [{ name: 'Ana_G', connected: true }, null],
@@ -308,7 +326,7 @@ describe('dropping and returning', () => {
     expect((await newestState(ana)).seats[1]).toMatchObject({ connected: false });
 
     const back = await open(server, { address: '198.51.100.2' });
-    back.send({ t: 'hello', v: 1, ...VERSIONS, resume: benWelcome.resume, room });
+    back.send({ t: 'hello', v: 2, ...VERSIONS, resume: benWelcome.resume, room });
     const welcome = (await back.next(isWelcome)) as WelcomeMessage;
 
     expect(welcome).toMatchObject({ you: 1, returning: true });
@@ -325,7 +343,7 @@ describe('dropping and returning', () => {
     ben.socket.terminate();
     await ana.next((message) => message.t === 'roster' && message.seats[1] === null, 2000);
     const late = await open(server);
-    late.send({ t: 'hello', v: 1, ...VERSIONS, resume: benWelcome.resume, room });
+    late.send({ t: 'hello', v: 2, ...VERSIONS, resume: benWelcome.resume, room });
 
     expect(await refusedAs(late)).toEqual({
       code: CLOSE_CODES.unauthorized,
@@ -490,9 +508,16 @@ describe('tickets', () => {
 });
 
 describe('what a client sends', () => {
-  it('a message that is not JSON, or not one of the four, is bad_message', async () => {
+  it('a message that is not JSON, or not one of the five, is bad_message, and so is any before hello', async () => {
     const server = await start();
-    for (const text of ['not json', '{"t":"shout"}', JSON.stringify(inputAt(1))]) {
+    const texts = [
+      'not json',
+      '{"t":"shout"}',
+      JSON.stringify(inputAt(1)),
+      JSON.stringify(reportAt(1)),
+      JSON.stringify({ ...reportAt(1), frames: -1 }),
+    ];
+    for (const text of texts) {
       const client = await open(server);
       client.sendText(text);
       expect(await refusedAs(client), text).toEqual({
@@ -514,7 +539,7 @@ describe('what a client sends', () => {
     const server = await start();
     const ticket = ticketFor({ secret: SECRET, server: SERVER, account: 'ana', room: null });
     const hellos = [
-      { t: 'hello', v: 2, anything: true },
+      { t: 'hello', v: 1, anything: true },
       { ...helloWith({ versions: VERSIONS, ticket, room: null, level: LEVEL }), rules: 'aaaa' },
       { ...helloWith({ versions: VERSIONS, ticket, room: null, level: LEVEL }), content: 'bbbb' },
     ];
@@ -622,7 +647,7 @@ describe('what a client sends', () => {
     }
 
     expect(load?.bySeat).toEqual([
-      {
+      expect.objectContaining({
         room,
         seat: 0,
         connected: true,
@@ -633,8 +658,10 @@ describe('what a client sends', () => {
         longestGapMs: expect.any(Number),
         cushion: expect.any(Number),
         cushionMost: expect.any(Number),
-      },
-      {
+        upHeldMostMs: expect.any(Number),
+        sendGapMostMs: expect.any(Number),
+      }),
+      expect.objectContaining({
         room,
         seat: 1,
         connected: true,
@@ -646,8 +673,50 @@ describe('what a client sends', () => {
         longestGapMs: expect.any(Number),
         cushion: 2,
         cushionMost: 2,
-      },
+        // His socket answered the server's pings, as a browser's does by itself.
+        rttLeastMs: expect.any(Number),
+        rttMedianMs: expect.any(Number),
+        // Nor any report.
+        frameMostMs: 0,
+        hiddenMs: 0,
+        network: [0, 0],
+        rules: [0, 0],
+        snaps: 0,
+        reports: 0,
+        reportsDropped: 0,
+        reportsRefused: 0,
+      }),
     ]);
+    // Each seat's entry has the queue's figures, the server's round trip and the page's headline.
+    for (const entry of (load?.bySeat ?? []) as Record<string, unknown>[]) {
+      expect(Object.keys(entry).sort()).toEqual(
+        [
+          'room',
+          'seat',
+          'connected',
+          'dropped',
+          'caughtUp',
+          'repeated',
+          'still',
+          'longestGapMs',
+          'cushion',
+          'cushionMost',
+          'rttLeastMs',
+          'rttMedianMs',
+          'rttMostMs',
+          'upHeldMostMs',
+          'sendGapMostMs',
+          'frameMostMs',
+          'hiddenMs',
+          'network',
+          'rules',
+          'snaps',
+          'reports',
+          'reportsDropped',
+          'reportsRefused',
+        ].sort(),
+      );
+    }
     const [anas] = (load?.bySeat ?? []) as {
       caughtUp: number;
       longestGapMs: number;
@@ -657,6 +726,310 @@ describe('what a client sends', () => {
     expect(anas.longestGapMs).toBeGreaterThan(100);
     expect(anas.caughtUp).toBeGreaterThan(0);
     expect(anas.cushionMost).toBeGreaterThan(2);
+  });
+});
+
+describe('what a page reports', () => {
+  it('is a line, beside the server’s own figures for the inputs it covers and its round trip', async () => {
+    const server = await start({ timing: { ping: 20 } });
+    const { ana, room } = await twoInARoom(server);
+    for (let seq = 1; seq <= 10; seq++) {
+      ana.send(inputAt(seq, { forward: seq <= 6 ? 1 : 0 }));
+      await pause(1000 / 60);
+    }
+    await pause(100);
+    ana.send(reportAt(1, { inputs: 10, moving: 6, aheadMs: 50, rttMs: 3 }));
+    const line = await lineOf(server, (each) => each.event === 'report');
+
+    expect(line).toEqual({
+      event: 'report',
+      room,
+      seat: 0,
+      ...Object.fromEntries(
+        Object.entries(reportAt(1, { inputs: 10, moving: 6, aheadMs: 50, rttMs: 3 })).filter(
+          ([key]) => key !== 't',
+        ),
+      ),
+      received: 10,
+      receivedMoving: 6,
+      upHeldMostMs: expect.any(Number),
+      sendGapMostMs: expect.any(Number),
+      arrivalGapMostMs: expect.any(Number),
+      serverRttMostMs: expect.any(Number),
+      serverRttMs: expect.any(Number),
+    });
+
+    // The next report covers only what came after this one.
+    ana.send(inputAt(11));
+    await pause(50);
+    ana.send(reportAt(2, { inputs: 1 }));
+
+    expect(await lineOf(server, (each) => each.event === 'report' && each.seq === 2)).toMatchObject(
+      { received: 1, receivedMoving: 0 },
+    );
+  });
+
+  it('times a stall as one long round trip, not as many short ones', async () => {
+    const server = await start({ timing: { ping: 20 } });
+    const { ana } = await twoInARoom(server);
+    await pause(100);
+    const socket = (ana.socket as unknown as { _socket: { pause: () => void; resume: () => void } })
+      ._socket;
+    // Her socket reads nothing for 300 ms: the pings wait, and are answered when it reads again.
+    socket.pause();
+    await pause(300);
+    socket.resume();
+    await pause(100);
+    ana.send(reportAt(1));
+    const line = await lineOf(server, (each) => each.event === 'report');
+
+    expect(line.serverRttMostMs).toBeGreaterThanOrEqual(250);
+    expect(line.serverRttMs).toBeLessThan(250);
+  });
+
+  it('takes about one a second: of five at once, three, the rest dropped and counted', async () => {
+    const server = await start({ timing: { report: 300 } });
+    const { ana, room } = await twoInARoom(server);
+    for (let seq = 1; seq <= 5; seq++) {
+      ana.send(reportAt(seq));
+    }
+    const load = await lineOf(
+      server,
+      (each) => each.event === 'load' && (each.bySeat as Line[])[0]?.reportsDropped === 2,
+    );
+
+    expect(server.lines.filter((each) => each.event === 'report').map((each) => each.seq)).toEqual([
+      1, 2, 3,
+    ]);
+    expect((load.bySeat as Line[])[0]).toMatchObject({
+      room,
+      seat: 0,
+      reports: 3,
+      reportsDropped: 2,
+    });
+    expect((await server.health()).totals).toMatchObject({ reports: 3, reportsDropped: 2 });
+    expect(ana.socket.readyState).toBe(ana.socket.OPEN);
+  });
+
+  it('of the wrong shape, is dropped and counted, said once with the fields that broke it, and the match goes on', async () => {
+    const server = await start();
+    const { ana, room } = await twoInARoom(server);
+    ana.sendText(JSON.stringify({ ...reportAt(1), frames: -1, userAgent: 'Secret Browser 9' }));
+    ana.sendText(JSON.stringify({ ...reportAt(2), hiddenMs: 'long' }));
+    ana.send(reportAt(3));
+
+    expect((await lineOf(server, (each) => each.event === 'report')).seq).toBe(3);
+    const refused = server.lines.filter((each) => each.event === 'report-refused');
+    expect(refused).toEqual([
+      {
+        event: 'report-refused',
+        conn: expect.any(Number),
+        room,
+        seat: 0,
+        fields: expect.any(Array),
+      },
+    ]);
+    expect([...(refused[0].fields as string[])].sort()).toEqual(['frames', 'userAgent']);
+    expect(JSON.stringify(server.lines)).not.toContain('Secret Browser');
+    expect((await server.health()).totals).toMatchObject({ reports: 1, reportsRefused: 2 });
+    expect(ana.socket.readyState).toBe(ana.socket.OPEN);
+    expect(await newestState(ana)).toBeTruthy();
+  });
+
+  it('names no account, handle, address or token in any line', async () => {
+    const server = await start({ timing: { ping: 20, report: 200 } });
+    const { ana, ben, anaWelcome, benWelcome } = await twoInARoom(server, '-acct-7f3a');
+    for (let seq = 1; seq <= 10; seq++) {
+      ana.send(inputAt(seq, { forward: 1 }));
+      ben.send(inputAt(seq));
+      await pause(1000 / 60);
+    }
+    ana.send(reportAt(1, { inputs: 10, moving: 10 }));
+    ben.sendText(JSON.stringify({ ...reportAt(1), handle: 'Ana_G' }));
+    await lineOf(server, (each) => each.event === 'load');
+    ben.send({ t: 'leave' });
+    await ben.closed;
+    await server.stop();
+    const log = JSON.stringify(server.lines);
+
+    expect(server.lines.map((line) => line.event)).toEqual(
+      expect.arrayContaining(['report', 'report-refused', 'load', 'seat-ended']),
+    );
+    expect(log).not.toContain('acct-7f3a');
+    expect(log).not.toContain('Ana_G');
+    expect(log).not.toContain('198.51.100.');
+    expect(log).not.toContain(anaWelcome.resume);
+    expect(log).not.toContain(benWelcome.resume);
+    expect(log).not.toContain('eyJ');
+    expect(log).not.toContain(SECRET);
+  });
+});
+
+describe('each seat’s end', () => {
+  /** Every figure a seat's end line has, but the ten minutes an idle one adds. */
+  const ENDED_FIELDS = [
+    'event',
+    'room',
+    'seat',
+    'why',
+    'seatedS',
+    'connections',
+    'dropped',
+    'caughtUp',
+    'repeated',
+    'still',
+    'longestGapMs',
+    'cushionMost',
+    'sinceMoveS',
+    'rttLeastMs',
+    'rttMedianMs',
+    'rttMostMs',
+    'upHeldMostMs',
+    'sendGapMostMs',
+    'frameMostMs',
+    'hiddenMs',
+    'network',
+    'rules',
+    'snaps',
+    'reports',
+    'reportsDropped',
+    'reportsRefused',
+    'received',
+    'moving',
+    'arrivalGapMostMs',
+    'pageInputs',
+    'pageMoving',
+    'menu',
+    'stepsLost',
+    'hides',
+    'aheadMostMs',
+    'pageRttMostMs',
+    'stateGapMostMs',
+  ].sort();
+
+  it('is one line of its whole stay, as its player leaves', async () => {
+    const server = await start({ timing: { ping: 20 } });
+    const { ben, room } = await twoInARoom(server);
+    for (let seq = 1; seq <= 10; seq++) {
+      ben.send(inputAt(seq, { forward: 1 }));
+      await pause(1000 / 60);
+    }
+    ben.send(reportAt(1, { inputs: 10, moving: 10, frameMostMs: 34, network: [2, 5.5] }));
+    await lineOf(server, (each) => each.event === 'report');
+    ben.send(reportAt(2, { frameMostMs: 21, network: [1, 9] }));
+    await lineOf(server, (each) => each.event === 'report' && each.seq === 2);
+    ben.send({ t: 'leave' });
+    await ben.closed;
+    const ended = await lineOf(server, (each) => each.event === 'seat-ended');
+
+    expect(ended).toMatchObject({
+      room,
+      seat: 1,
+      why: 'left',
+      seatedS: expect.any(Number),
+      connections: 1,
+      received: 10,
+      moving: 10,
+      pageInputs: 10,
+      pageMoving: 10,
+      reports: 2,
+      frameMostMs: 34,
+      network: [3, 9],
+      rttLeastMs: expect.any(Number),
+    });
+    expect(Object.keys(ended).sort()).toEqual(ENDED_FIELDS);
+    // Ana plays on: hers has no line yet.
+    expect(seatsEnded(server)).toHaveLength(1);
+  });
+
+  it('closed as idle, says what its page reported of the keys in the ten minutes before', async () => {
+    const server = await start({ timing: { idleAlone: 400, idleTogether: 400 } });
+    const { ana, ben } = await twoInARoom(server);
+    let seq = 0;
+    const moving = setInterval(() => ben.send(inputAt((seq += 1), { turn: 1 })), 1000 / 60);
+    // Her page sent inputs, none asking to move, with the menu open for some.
+    ana.send(reportAt(1, { inputs: 20, moving: 0, menu: 12, hiddenMs: 0 }));
+    const refused = await refusedAs(ana);
+    clearInterval(moving);
+    const ended = await lineOf(server, (each) => each.event === 'seat-ended');
+
+    expect(refused.error).toBe('idle');
+    expect(ended).toMatchObject({
+      seat: 0,
+      why: 'idle',
+      lastTenMinutes: { reports: 1, inputs: 20, moving: 0, menu: 12, hiddenMs: 0 },
+    });
+    expect(Object.keys(ended).sort()).toEqual([...ENDED_FIELDS, 'lastTenMinutes'].sort());
+  });
+
+  it('not returned to in time, is lost', async () => {
+    const server = await start({ timing: { seatHold: 150 } });
+    const { ben, room } = await twoInARoom(server);
+    ben.socket.terminate();
+
+    expect(await lineOf(server, (each) => each.event === 'seat-ended')).toMatchObject({
+      room,
+      seat: 1,
+      why: 'lost',
+      connections: 1,
+    });
+  });
+
+  it('taken back by a second tab, goes on as one stay; given up for a room elsewhere, is replaced', async () => {
+    const server = await start();
+    const { ana, ben, room } = await twoInARoom(server);
+    const tab = await open(server, { address: '198.51.100.9' });
+    await seated(tab, { account: 'ana', room, handle: 'Ana_G' });
+    await refusedAs(ana);
+
+    expect(seatsEnded(server)).toEqual([]);
+
+    const elsewhere = await open(server);
+    await seated(elsewhere, { account: 'ben', room: null });
+    await refusedAs(ben);
+    tab.send({ t: 'leave' });
+    await tab.closed;
+    await lineOf(server, (each) => each.event === 'seat-ended' && each.seat === 0);
+
+    expect(seatsEnded(server)).toEqual([
+      expect.objectContaining({ room, seat: 1, why: 'replaced', connections: 1 }),
+      expect.objectContaining({ room, seat: 0, why: 'left', connections: 2 }),
+    ]);
+  });
+
+  it('as its room closes, ends with it: room_closed, or the room gone with nobody connected', async () => {
+    const closing = await start({ timing: { roomLife: 200 } });
+    const closed = await twoInARoom(closing);
+    await Promise.all([closed.ana.closed, closed.ben.closed]);
+
+    expect(seatsEnded(closing)).toEqual([
+      expect.objectContaining({ room: closed.room, seat: 0, why: 'room_closed' }),
+      expect.objectContaining({ room: closed.room, seat: 1, why: 'room_closed' }),
+    ]);
+
+    const emptying = await start({ timing: { emptyRoom: 150 } });
+    const emptied = await twoInARoom(emptying);
+    emptied.ana.socket.terminate();
+    emptied.ben.socket.terminate();
+    await lineOf(emptying, (each) => each.event === 'room-gone');
+
+    expect(seatsEnded(emptying)).toEqual([
+      expect.objectContaining({ room: emptied.room, seat: 0, why: 'room_empty' }),
+      expect.objectContaining({ room: emptied.room, seat: 1, why: 'room_empty' }),
+    ]);
+  });
+
+  it('as the server stops, ends before it does: restarting', async () => {
+    const server = await start();
+    const { room } = await twoInARoom(server);
+    await server.stop();
+    const events = server.lines.map((line) => line.event);
+
+    expect(seatsEnded(server)).toEqual([
+      expect.objectContaining({ room, seat: 0, why: 'restarting' }),
+      expect.objectContaining({ room, seat: 1, why: 'restarting' }),
+    ]);
+    expect(events.indexOf('seat-ended')).toBeLessThan(events.indexOf('stopped'));
   });
 });
 

@@ -20,7 +20,10 @@ socket to that server and sends the ticket in its `hello`.
   settings, checked: `readConfig`), `server.ts` (`createPlayServer`: the sockets, the checks,
   the rooms, the one tick loop for all of them, the limits, the health route, the logs),
   `tickets.ts` (`checkTicket`, HS256 with `node:crypto`), `rates.ts` (flooding, joins per
-  address, late ticks and shedding, as pure functions), `loop.ts` (`startTickLoop`: 60 ticks a
+  address, late ticks and shedding, the reports a connection may send, as pure functions),
+  `arrivals.ts` (`inputArrived`: how each input's arrival compares with when its page sent it),
+  `figures.ts` (what the log says of a seat: its round trips, its inputs' arrivals and its page's
+  reports, added up for a report, a minute and a stay), `loop.ts` (`startTickLoop`: 60 ticks a
   second on `performance.now`, catching up at most 5 and dropping the rest), `setups.ts` (each
   level's spawns and speed), `log.ts` (one JSON object a line), `client.ts` and `clientMain.ts`
   (the scripted client: `try`, `load` and `slow`), `vite.config.mts`, `Dockerfile`,
@@ -53,19 +56,15 @@ socket to that server and sends the ticket in its `hello`.
   ceiling, unless set) and `CLIENT_IP_HEADER` (as the API's: `X-Real-IP` behind nginx). Locally
   they come from `server/.env` (`--env-file-if-exists`), which git ignores; only
   `server/.env.example` is committed.
-- **It logs one JSON object a line** (`open`, `seated`, `room-made`, `close` with its code and
-  reason, `load` once a minute, …), never a ticket, a resume token, the secret or an address.
-  `load` gives the room's totals (`inputsDropped`, `inputsCaughtUp`, `repeated`, `still`, …) and
-  `bySeat`, a line for each seat with someone in it since the last report: its `room` and
-  `seat` (as `seated` names them), `connected`, `dropped`, `caughtUp`, `repeated`, `still`,
-  `longestGapMs` (the longest run of ticks with nothing from that page: a stall's length) and
-  its `cushion`, now and at most (`cushionMost`). So a live check can tell whose link stalled.
+- **It logs one JSON object a line**, never a ticket, a resume token, the secret, an account, a
+  handle or an address: what each line says, and how to read it, is "Its log", below.
   `GET /health` on the same port says its load: rooms, sockets, whether it takes new rooms, its
-  ticks, late ticks, states and bytes sent, its loop's delay, its garbage collection and its
-  memory.
+  ticks, late ticks, states and bytes sent, the reports taken, dropped and refused, its loop's
+  delay, its garbage collection and its memory.
 - **Its tests** run in Node, not jsdom (`// @vitest-environment node` at the top of each), with
   real sockets on a port the system picks: `server.test.ts` plays every rule end to end (seats,
-  resume, every close code, the limits, a room whose step throws, stopping), and
+  resume, every close code, the limits, a room whose step throws, stopping, the reports and each
+  seat's end line), and
   `bundle.test.ts` builds both bundles into a temp folder and runs them as `node` would.
 - **Locally**: [README.md](../README.md)'s "Playing online on this machine": the API with
   `PLAY_URL=ws://localhost:4002/play` and the same secret and id, `server/.env` from
@@ -73,7 +72,83 @@ socket to that server and sends the ticket in its `hello`.
   `pnpm server:client` tries the server alone, with no API and no browser.
 - **Its container** is `server/Dockerfile` (`node:26-slim` and the one file) and
   `server/compose.yml`: 128 MB with no swap, Node's heap 64 MB, port 4002 on loopback, nginx in
-  front, its log kept to 50 MB. It runs on the droplet: "Deploying", below.
+  front, its log in the system's journal. It runs on the droplet: "Deploying", below.
+
+## Its log
+
+One JSON object a line, on stdout. Docker sends it to the droplet's journal, tagged
+`videogame-play` (`compose.yml`), and not to a file of the container's: every deploy makes a new
+container, and a file went with the old one, so a match before a deploy could not be read after
+it. The journal keeps every container's lines, across deploys and restarts, on disk, the oldest
+dropped first once it holds a tenth of the disk (journald's own limit, shared with the system's
+logs).
+
+- **Reading it**, over SSH: `docker logs --since <UTC time> videogame-play-play-1` reads the
+  running container's lines, as before. Every container's, across deploys:
+  `journalctl -t videogame-play -o cat --since '<UTC time>'`, one JSON line each, for `jq`. A
+  line past 16 KB (a `load` line with more than about a dozen rooms in it) Docker keeps in
+  pieces: `docker logs` joins them again, `journalctl` prints each on a line of its own. That
+  needs the deploy user in the `systemd-journal` group, once, by someone with sudo:
+  `sudo usermod -aG systemd-journal drone`, then a new SSH login. Docker Desktop has no journal:
+  on a Mac, `PLAY_LOG_DRIVER=json-file` before `docker compose -f server/compose.yml up`.
+- **The lines**: `listening`; `open`, `seated`, `close` (with its code and reason) for each
+  socket; `room-made`, `room-gone`, `room-failed`, `reset`; `ticket-refused`; `ticks-dropped`;
+  `stopping`, `stopped`. A socket is named by a number (`conn`), a seat by its `room` and `seat`.
+- **`report`**, about every 5 s for each seated page, also when it is hidden or shown and as she
+  leaves: what the page says of itself (`lib/onlineClient/report.ts`; the plan's decision 51),
+  and beside it what the server measured over the same inputs. From the page: `seq` (its last
+  input, so the line can be set beside the inputs), `ms` (how long it covers), `frames` and
+  `frameMostMs` (the longest pause between two frames drawn while shown), `stepsLost` (steps a
+  pause past 250 ms cost the page's clock), `hiddenMs` and `hides`, `inputs`, `moving` (those
+  asking to move) and `menu` (sent with the menu open), the corrections by kind as
+  `[count, largest in cm]` (`rules`, `network`) and `snaps`, `aheadMs` and `aheadMostMs`,
+  `rttMs` and `rttMostMs` (the readout's round trip: the page's own `ping`, its `pong` read on
+  the page's thread), and `stateGapMostMs` (the longest wait between two states). From the server:
+  `received` and `receivedMoving`, `sendGapMostMs` (the longest wait between two inputs as the
+  page sent them, by the `at` each carries), `arrivalGapMostMs` (the same as they came),
+  `upHeldMostMs` (how much longer an input took than the quickest of the last minute: the
+  network holding it), and `serverRttMs` and `serverRttMostMs`, the socket's own round trip.
+- **Network or page.** The server pings each socket every second (`TIMING.ping`), a ping of the
+  WebSocket itself, which the browser answers in its network code, not on the page's thread:
+  Chromium answered within a millisecond through a 1.5 s busy loop and a 3 s frozen page
+  (measured; other browsers were not). A ping not yet answered is not sent again, so a stall is
+  one long round trip. So a gap reads:
+  - `arrivalGapMostMs` long, `sendGapMostMs` short, `upHeldMostMs` long: the page sent in time
+    and the network held the inputs on the way up. `serverRttMostMs` is longer too, by some of
+    the stall: a ping a second meets it at any point, and only what is left of it shows (about
+    330 ms of an 800 ms stall in a local run, where `upHeldMostMs` said 800).
+  - `sendGapMostMs` as long as `arrivalGapMostMs`: the page did not send. `frameMostMs` (and
+    `stepsLost`) says it froze; `hiddenMs` says it was hidden. `serverRttMostMs` stays short.
+    (The page's own `rttMostMs` is long only if one of its pings, every 2 s, fell in the
+    freeze.)
+  - `stateGapMostMs` long, the inputs on time: the states were held on the way down, or the page
+    did not read them (its frames say which).
+  - A report goes up behind the inputs it covers, so a stall that holds a report splits around
+    it: the inputs before it show the arrival gap, those after it, in the next line, only how
+    long they were held. Read neighbouring lines together, or the minute's `bySeat`.
+  - The page's `at` and the server's clock are never compared: only the differences within each
+    (a send gap, an arrival gap, how much longer than the least) mean anything.
+- **`report-refused`**, once a connection: a report of the wrong shape (the protocol's bounds,
+  `REPORT_BOUNDS`), with the names of the `fields` that broke it, never what they held. The
+  report is dropped and counted, and the match goes on. The server takes about one report a
+  second from a connection, three at once after a stall (`REPORTS` in `rates.ts`), and drops and
+  counts the rest.
+- **`load`**, once a minute: the server's totals since the last (`inputsDropped`,
+  `inputsCaughtUp`, `repeated`, `still`, `reports`, `reportsDropped`, `reportsRefused`, …) and
+  `bySeat`, one entry for each seat with someone in it: `connected`; the queue's `dropped`,
+  `caughtUp`, `repeated`, `still`, `longestGapMs` (the longest run of ticks with nothing from
+  that page) and `cushion`, now and at most; the round trip's `rttLeastMs`, `rttMedianMs` and
+  `rttMostMs`; `upHeldMostMs` and `sendGapMostMs`; and from the page's reports, `frameMostMs`,
+  `hiddenMs`, `network`, `rules`, `snaps`, and the reports taken, dropped and refused.
+- **`seat-ended`**, as a seat is freed or its room goes: the seat's whole stay, from its first
+  `welcome` to its end, across every return. `why` is `left`, `idle`, `lost` (not returned to in
+  time), `replaced` (the account took a seat elsewhere), `room_closed`, `room_failed`,
+  `room_empty`, `restarting` (the server stopped: a deploy), or the reason a close gave
+  (`flooding`, `bad_message`). Then `seatedS`, `connections`, the queue's counts, `sinceMoveS`,
+  and every figure above over the stay (`received`, `moving`, `pageInputs`, `pageMoving`, …). A
+  seat closed as `idle` adds `lastTenMinutes`: what its page's reports said in the ten minutes
+  before (`reports`, `inputs`, `moving`, `menu`, `hiddenMs`), so a player closed while she
+  thought she was moving shows it.
 
 ## Deploying
 
@@ -96,8 +171,9 @@ Deploying one never restarts the other.
   - `publish` builds the image for `linux/amd64` from that bundle and pushes `latest` and the
     commit's short sha, labelled with the fingerprint.
   - `deploy` (the `production` environment) checks the settings (of the secret, only its length
-    is printed), copies `compose.yml` and `nginx-play.sh` to `~/videogame-play/`, pulls and
-    starts the image (`up -d --no-build`), and prunes the old one. The droplet logs in to GHCR
+    is printed), copies `compose.yml` and `nginx-play.sh` to `~/videogame-play/`, pulls the
+    image, checks that Docker there can log to the journal (a container that runs `true` and is
+    removed), starts it (`up -d --no-build`), and prunes the old one. The droplet logs in to GHCR
     with the run's own token, in a Docker config of its own (`~/videogame-play/.docker`, never
     `~/.docker`, which the API's deploy uses), and logs out after the pull. Then the smoke test:
     health on `127.0.0.1:4002` within a minute, the container's label is this build's, and it is
@@ -153,9 +229,8 @@ Deploying one never restarts the other.
   its block and changes nothing. A `/play` block it did not write stops it. It prints the command
   that undoes it: the backup copied back, `nginx -t` and a reload.
 
-- **On the droplet**, over SSH: `curl -s 127.0.0.1:4002/health | jq` and
-  `docker logs videogame-play-play-1`. Each socket's `open` and `close` is a line, and the load
-  is a line each minute. Docker keeps the newest 50 MB.
+- **On the droplet**, over SSH: `curl -s 127.0.0.1:4002/health | jq`, and its log ("Its log",
+  above).
 
 ## Runs against the droplet
 

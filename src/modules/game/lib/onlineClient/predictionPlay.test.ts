@@ -188,7 +188,7 @@ function play({
     const controls = keys(at / 1000);
     for (let count = 0; count < ticked.steps; count++) {
       seq += 1;
-      const text = encodeMessage({ t: 'input', ...inputFor(seq, controls) });
+      const text = encodeMessage({ t: 'input', ...inputFor(seq, controls), at: Math.round(at) });
       const read = readClientMessage(text);
       if (read.ok && read.message.t === 'input') {
         prediction = predictInput(prediction, { input: read.message, setup: client, seat: 0 });

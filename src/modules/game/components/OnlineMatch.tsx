@@ -211,6 +211,8 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
               onInput: (controls) => connection.send(controls),
               onPointerLock,
               onLoading: loading.set,
+              onFrame: (frame) => connection.noteFrame(frame),
+              onCorrection: (correction) => connection.noteCorrection(correction),
             },
           });
           engineRef.current = engine;

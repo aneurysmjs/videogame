@@ -16,6 +16,8 @@ export interface StepControls {
   yaw: number;
   /** The heading toward what the crosshair is on, or `null` for none. */
   pointing: number | null;
+  /** Sent still because a menu is open: counted in the page's report, never sent. */
+  menu?: boolean;
 }
 
 /** An axis as the protocol has it: its sign, so a key held half way is still a whole step. */

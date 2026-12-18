@@ -42,11 +42,12 @@ function input(seq: number, change: Partial<PlayerInput> = {}): PlayerInput {
 
 /** `input` as the server reads it: sent as text, and read back with the server's reader. */
 function asRead(sent: PlayerInput): PlayerInput {
-  const read = readClientMessage(encodeMessage({ t: 'input', ...sent }));
+  const read = readClientMessage(encodeMessage({ t: 'input', ...sent, at: 0 }));
   if (!read.ok || read.message.t !== 'input') {
     throw new Error('The server would refuse this input.');
   }
-  return read.message;
+  const { t: _input, at: _at, ...input } = read.message;
+  return input;
 }
 
 const AXES = [-1, 0, 1] as const;

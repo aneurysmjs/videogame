@@ -14,7 +14,10 @@ import {
   NO_MESSAGES,
   type RateWindow,
   recordTick,
+  type ReportAllowance,
+  REPORTS,
   SHED,
+  takeReport,
   ticksDue,
 } from './rates';
 
@@ -127,5 +130,40 @@ describe('loopDelayMs', () => {
     expect(loopDelayMs(LOOP_RESOLUTION * ms)).toBe(0);
     expect(loopDelayMs((LOOP_RESOLUTION - 1) * ms)).toBe(0);
     expect(loopDelayMs((LOOP_RESOLUTION + 4.5) * ms)).toBeCloseTo(4.5);
+  });
+});
+
+describe('reports from one connection', () => {
+  /** Which of reports sent at `times` are taken. */
+  function taken(times: readonly number[]): boolean[] {
+    let allowance: ReportAllowance | null = null;
+    return times.map((at) => {
+      const take = takeReport(allowance, at, REPORTS);
+      allowance = take.allowance;
+      return take.taken;
+    });
+  }
+
+  it('takes one every 5 s, as a page sends them', () => {
+    expect(taken([0, 5000, 10_000, 15_000]).every(Boolean)).toBe(true);
+  });
+
+  it('takes three a stall let go together, and drops the rest', () => {
+    expect(taken([0, 5000, 14_000, 14_001, 14_002, 14_003])).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  it('takes about one a second from a page that sends more', () => {
+    const times = Array.from({ length: 100 }, (_, n) => n * 100);
+    const count = taken(times).filter(Boolean).length;
+
+    // Three in hand, then one a second over the 9.9 s.
+    expect(count).toBe(3 + 9);
   });
 });

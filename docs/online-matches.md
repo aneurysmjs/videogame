@@ -16,7 +16,7 @@ character predicted from them, the others a little in the past. Running it on on
   once; once welcomed, the address names the room (`replace`), and back in the lobby it does
   not.
 - **The connection** (`infra/playConnection.ts`) asks the API for a ticket, opens the socket
-  the ticket names, sends `hello` and pings every 2 s once seated. What a close means is
+  the ticket names, sends `hello` (protocol version 2) and pings every 2 s once seated. What a close means is
   `lib/onlineClient/session.ts`'s, by the reason the server gave: a drop returns to the seat
   with the resume token (0.5 s, doubling to 8 s, a quarter either way) while the seat's 30 s
   last, then joins once more with a new ticket, then says "Lost the connection" (Rejoin, Back
@@ -64,6 +64,18 @@ character predicted from them, the others a little in the past. Running it on on
   a simulated slow link (`lib/onlineClient/lag.ts`), and the relay `pnpm server:lag` adds the
   same to a browser's.
 
+- **What the page tells the server** (`lib/onlineClient/report.ts`, the plan's decisions 51 to
+  54), for the game server's log, never shown to the players: each input carries `at`, when the
+  page sent it on its own clock (ms), and a `report` goes every 5 s once seated, when the page is
+  hidden or shown (not twice within a second), and as she leaves, just before `leave`. A report
+  says what the page saw since the last: frames and the longest pause between two while shown,
+  the steps a pause past 250 ms cost, the time hidden, the inputs sent (asking to move, with the
+  menu open), the corrections by kind (as the readout counts them) and snaps, "Ahead" now and at
+  most, the round trip now and at most, and the longest wait between two states. Each figure is
+  held within the protocol's bounds (`REPORT_BOUNDS`) before it goes, so the server never refuses
+  one. The view hands the connection each frame and each correction (`onFrame`,
+  `onCorrection`). With the server's own timings, it tells a network that held the inputs from a
+  page that stopped sending ([game-server.md](game-server.md), "Its log").
 - **What the players see** (`OnlineMatch`): the room's code, Copy link and the seats; a status
   line (connecting, reconnecting, "… joined", "… is reconnecting", "… is back", "… left");
   name tags over the others' heads, the account's handle or "Player N"; the round trip in a

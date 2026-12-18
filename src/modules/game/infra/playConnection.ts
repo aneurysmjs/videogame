@@ -14,6 +14,7 @@ import {
   type Versions,
   type WelcomeMessage,
 } from '@/modules/game/lib/online/protocol';
+import { asksToMove } from '@/modules/game/lib/online/room';
 import { inputFor, type StepControls } from '@/modules/game/lib/onlineClient/inputs';
 import {
   EMPTY_METER,
@@ -22,6 +23,22 @@ import {
   type Rate,
   rateAt,
 } from '@/modules/game/lib/onlineClient/meter';
+import type { Correction } from '@/modules/game/lib/onlineClient/prediction';
+import {
+  corrected,
+  type FrameNote,
+  frameDrawn,
+  inputSent,
+  pongHeard,
+  REPORT_EVERY,
+  REPORT_FLOOR,
+  type ReportWindow,
+  reportOf,
+  socketOpened,
+  startReport,
+  stateRead,
+  visibilityChanged,
+} from '@/modules/game/lib/onlineClient/report';
 import {
   afterClose,
   type Ending,
@@ -39,6 +56,10 @@ import {
  * the close means (`afterClose`, `lib/onlineClient/session.ts`): back to the seat with its token,
  * a new join with a new ticket, or an end the page shows. The ticket and the token go only in the
  * `hello`: never in the socket's address, nor in a log.
+ *
+ * It also tells the server what the page saw (`lib/onlineClient/report.ts`): each input says when it
+ * was sent, and every 5 s, at each change of visibility and as it leaves, a `report` gives the
+ * frames, the time hidden, the inputs, the corrections, "Ahead" and the round trip since the last.
  */
 
 /** How often the page pings, to show the round trip: every 2 s. */
@@ -117,6 +138,11 @@ export interface NetStats {
   unread: number;
 }
 
+/** Whether the page is shown, and where it says when that changes (`visibilitychange`). */
+export interface PageVisibility extends EventTarget {
+  readonly hidden: boolean;
+}
+
 /** What the connection is made with: the browser's own, unless a test gives others. */
 export interface PlayConnectionDeps {
   openSocket: OpenSocket;
@@ -127,6 +153,8 @@ export interface PlayConnectionDeps {
   random: () => number;
   /** Where `pagehide` is heard, to leave as the page goes; `null` for nowhere. */
   page: EventTarget | null;
+  /** Whether the page is hidden, for the report; `null` for a page always shown. */
+  document: PageVisibility | null;
 }
 
 export const BROWSER_DEPS: PlayConnectionDeps = {
@@ -136,6 +164,7 @@ export const BROWSER_DEPS: PlayConnectionDeps = {
   now: () => performance.now(),
   random: Math.random,
   page: typeof window === 'undefined' ? null : window,
+  document: typeof document === 'undefined' ? null : document,
 };
 
 export interface PlayConnectionParams {
@@ -155,6 +184,10 @@ export interface PlayConnection {
   /** Leave the room: the seat is freed at once, and the session ends as `left`. */
   leave(): void;
   stats(): NetStats;
+  /** A frame the page drew, and how far ahead her prediction was in it: for the report. */
+  noteFrame(frame: FrameNote): void;
+  /** A correction a state made of her: for the report. */
+  noteCorrection(correction: Correction): void;
   /** Leave, quietly: nothing is told to the page after it. */
   dispose(): void;
 }
@@ -197,6 +230,10 @@ export function createPlayConnection(
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let silenceTimer: ReturnType<typeof setTimeout> | undefined;
   let pingTimer: ReturnType<typeof setInterval> | undefined;
+  let reportTimer: ReturnType<typeof setInterval> | undefined;
+  let report: ReportWindow = startReport({ at: now(), hidden: deps.document?.hidden ?? false });
+  /** When the last report went, on the page's clock, or `null` before the first. */
+  let reportedAt: number | null = null;
   let roundTrip: number | null = null;
   let lastStateAt: number | null = null;
   let states: Meter = EMPTY_METER;
@@ -211,6 +248,7 @@ export function createPlayConnection(
     clearTimeout(retryTimer);
     clearTimeout(silenceTimer);
     clearInterval(pingTimer);
+    clearInterval(reportTimer);
     asking?.abort();
     asking = null;
     socket?.close();
@@ -223,7 +261,30 @@ export function createPlayConnection(
     drop();
     ended = true;
     deps.page?.removeEventListener('pagehide', leave);
+    deps.document?.removeEventListener('visibilitychange', onVisibility);
     tell({ kind: 'ended', ending });
+  }
+
+  /**
+   * Tell the server what the page saw since the last report: not twice within `REPORT_FLOOR`, so a
+   * page shown and hidden over and over sends no more, unless it is the `last`, as she leaves.
+   */
+  function sendReport(last = false) {
+    const at = now();
+    const soon = reportedAt !== null && at - reportedAt < REPORT_FLOOR;
+    if (!seated || socket === null || (soon && !last)) {
+      return;
+    }
+    const made = reportOf(report, at);
+    report = made.window;
+    reportedAt = at;
+    socket.send(encodeMessage(made.message));
+  }
+
+  /** Hidden or shown: a report then, so the time hidden starts or ends one. */
+  function onVisibility() {
+    report = visibilityChanged(report, { at: now(), hidden: deps.document?.hidden ?? false });
+    sendReport();
   }
 
   /** The socket closed with `code`: what the session does next. */
@@ -270,6 +331,7 @@ export function createPlayConnection(
     switch (message.t) {
       case 'welcome':
         session = welcomed(session, { room: message.room, resume: message.resume });
+        report = socketOpened(report);
         seated = true;
         watch(generation);
         tell({ kind: 'playing' });
@@ -277,6 +339,7 @@ export function createPlayConnection(
         break;
       case 'state':
         lastStateAt = at;
+        report = stateRead(report, at);
         states = metered(states, { at, bytes });
         watch(generation);
         heard.onState?.(message);
@@ -286,6 +349,7 @@ export function createPlayConnection(
         break;
       case 'pong':
         roundTrip = Math.max(0, at - message.at);
+        report = pongHeard(report, roundTrip);
         break;
       case 'error':
         error = message.code;
@@ -320,6 +384,11 @@ export function createPlayConnection(
         socket?.send(encodeMessage({ t: 'ping', at: Math.round(now()) }));
       }
     }, PING_EVERY);
+    reportTimer = setInterval(() => {
+      if (mine === generation) {
+        sendReport();
+      }
+    }, REPORT_EVERY);
   }
 
   /** A new socket that says `kind` first: with a new ticket, or the seat's token. */
@@ -368,12 +437,14 @@ export function createPlayConnection(
     }
     leaving = true;
     if (seated) {
+      sendReport(true);
       socket?.send(encodeMessage({ t: 'leave' }));
     }
     end('left');
   }
 
   deps.page?.addEventListener('pagehide', leave);
+  deps.document?.addEventListener('visibilitychange', onVisibility);
   tell({ kind: 'connecting' });
   connect('ticket');
 
@@ -383,7 +454,7 @@ export function createPlayConnection(
         return null;
       }
       seq += 1;
-      const text = encodeMessage({ t: 'input', ...inputFor(seq, controls) });
+      const text = encodeMessage({ t: 'input', ...inputFor(seq, controls), at: Math.round(now()) });
       socket.send(text);
       // Read back from the text, as the server reads it: the page predicts her from the very
       // digits the server will step her with.
@@ -391,7 +462,12 @@ export function createPlayConnection(
       if (!read.ok || read.message.t !== 'input') {
         return null;
       }
-      const { t: _input, ...sent } = read.message;
+      const { t: _input, at: _at, ...sent } = read.message;
+      report = inputSent(report, {
+        seq,
+        moving: asksToMove(sent),
+        menu: controls.menu === true,
+      });
 
       return sent;
     },
@@ -407,6 +483,14 @@ export function createPlayConnection(
         sinceState: lastStateAt === null ? null : at - lastStateAt,
         unread,
       };
+    },
+
+    noteFrame(frame) {
+      report = frameDrawn(report, frame);
+    },
+
+    noteCorrection(correction) {
+      report = corrected(report, correction);
     },
 
     dispose() {

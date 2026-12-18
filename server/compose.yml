@@ -3,7 +3,9 @@
 # wss://videogame-api.jero.dev/play to it (docs/game-server.md, "Deploying").
 #
 #   export PLAY_TICKET_SECRET=… PLAY_SERVER_ID=… PLAY_SERVER_CHARACTER=… PLAY_ALLOWED_ORIGINS=…
-#   docker compose -f server/compose.yml up -d
+#   PLAY_LOG_DRIVER=json-file docker compose -f server/compose.yml up -d
+#
+# (Docker Desktop has no journal to log to, so on a Mac the log goes to a file of the container's.)
 #
 # Here, `build` makes the image from the bundle first (`pnpm server:build`). On the droplet the
 # deploy (.github/workflows/play.yml) copies this file alone, with no bundle beside it, then pulls
@@ -50,11 +52,14 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
-    # A line when a socket opens and closes, and the load once a minute. Docker keeps a container's
-    # log until the container is replaced, with no limit by default; this keeps the newest 50 MB,
-    # as the API's stack does.
+    # A line when a socket opens and closes, each page's report every 5 s, each seat's end, and the
+    # load once a minute (docs/game-server.md, "Its log"). To the system's journal, not to a file of
+    # the container's: every deploy makes a new container, and a file went with the old one. The
+    # journal keeps the lines of every container under this tag, across deploys and restarts,
+    # within its own limits (on the droplet, kept on disk, at most a tenth of it). `docker logs`
+    # still reads the container's own; `journalctl -t videogame-play` reads them all. The deploy
+    # checks the droplet can log there before it replaces anything.
     logging:
-      driver: json-file
+      driver: ${PLAY_LOG_DRIVER:-journald}
       options:
-        max-size: 10m
-        max-file: '5'
+        tag: videogame-play

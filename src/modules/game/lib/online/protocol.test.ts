@@ -8,14 +8,16 @@ import {
   PROTOCOL_VERSION,
   readClientMessage,
   readServerMessage,
+  REPORT_BOUNDS,
+  type ReportMessage,
   sameVersions,
   type ServerMessage,
 } from '@/modules/game/lib/online/protocol';
 
 const VERSIONS = { rules: '0123456789abcdef', content: 'fedcba9876543210' };
-const MAKE = { t: 'hello', v: 1, ...VERSIONS, ticket: 'a.b.c', room: null, level: 'yard' };
-const JOIN = { t: 'hello', v: 1, ...VERSIONS, ticket: 'a.b.c', room: 'K7QF3M' };
-const RESUME = { t: 'hello', v: 1, ...VERSIONS, resume: 'r3sume-token', room: 'K7QF3M' };
+const MAKE = { t: 'hello', v: 2, ...VERSIONS, ticket: 'a.b.c', room: null, level: 'yard' };
+const JOIN = { t: 'hello', v: 2, ...VERSIONS, ticket: 'a.b.c', room: 'K7QF3M' };
+const RESUME = { t: 'hello', v: 2, ...VERSIONS, resume: 'r3sume-token', room: 'K7QF3M' };
 const INPUT = {
   t: 'input',
   seq: 1042,
@@ -25,6 +27,30 @@ const INPUT = {
   jump: false,
   yaw: 1.5708,
   pointing: 0.42,
+  at: 88213,
+};
+
+/** A report as a page in a match sends one: five seconds of play. */
+const REPORT: ReportMessage = {
+  t: 'report',
+  seq: 1042,
+  ms: 5003,
+  frames: 300,
+  frameMostMs: 34,
+  stepsLost: 0,
+  hiddenMs: 0,
+  hides: 0,
+  inputs: 300,
+  moving: 241,
+  menu: 0,
+  rules: [0, 0],
+  network: [4, 12.34],
+  snaps: 0,
+  aheadMs: 183,
+  aheadMostMs: 250,
+  rttMs: 121,
+  rttMostMs: 188,
+  stateGapMostMs: 67,
 };
 
 const PLAYER = {
@@ -38,7 +64,7 @@ const PLAYER = {
 };
 const WELCOME = {
   t: 'welcome',
-  v: 1,
+  v: 2,
   room: 'K7QF3M',
   level: 'yard',
   seats: [{ name: 'Ana_G', connected: true }, null],
@@ -71,9 +97,9 @@ const MISMATCH = { ok: false, reason: 'version_mismatch' };
 describe('readClientMessage', () => {
   it('reads the plan’s own examples of each message', () => {
     const examples = [
-      '{"t":"hello","v":1,"ticket":"…","rules":"3fa9c2d1","content":"5b0e19a4c2f7d6e8","room":"K7QF3M"}',
-      '{"t":"hello","v":1,"ticket":"…","rules":"3fa9c2d1","content":"5b0e19a4c2f7d6e8","room":null,"level":"yard"}',
-      '{"t":"input","seq":1042,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":1.5708,"pointing":0.42}',
+      '{"t":"hello","v":2,"ticket":"…","rules":"3fa9c2d1","content":"5b0e19a4c2f7d6e8","room":"K7QF3M"}',
+      '{"t":"hello","v":2,"ticket":"…","rules":"3fa9c2d1","content":"5b0e19a4c2f7d6e8","room":null,"level":"yard"}',
+      '{"t":"input","seq":1042,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":1.5708,"pointing":0.42,"at":88213}',
       '{"t":"ping","at":88213.5}',
       '{"t":"leave"}',
     ];
@@ -106,14 +132,14 @@ describe('readClientMessage', () => {
   });
 
   it('refuses a hello of another protocol version as a mismatch, whatever else it holds', () => {
-    expect(readClient({ ...JOIN, v: 2 })).toEqual(MISMATCH);
-    expect(readClient({ t: 'hello', v: 2, anything: ['else'] })).toEqual(MISMATCH);
+    expect(readClient({ ...JOIN, v: 1 })).toEqual(MISMATCH);
+    expect(readClient({ t: 'hello', v: 1, anything: ['else'] })).toEqual(MISMATCH);
     expect(readClient({ t: 'hello', v: 0 })).toEqual(MISMATCH);
     // Not a version at all: a broken message.
     expect(readClient({ ...JOIN, v: '1' })).toEqual(BAD);
     expect(readClient({ ...JOIN, v: undefined })).toEqual(BAD);
     // Only a hello is read for its version.
-    expect(readClient({ ...INPUT, v: 2 })).toEqual(BAD);
+    expect(readClient({ ...INPUT, v: 1 })).toEqual(BAD);
   });
 
   it('takes a room’s code and a level by the API’s shape alone', () => {
@@ -170,6 +196,10 @@ describe('readClientMessage', () => {
       { ...INPUT, pointing: -ANGLE_LIMIT - 0.001 },
       { ...INPUT, pointing: undefined },
       { ...INPUT, position: { x: 0, y: 0, z: 0 } },
+      { ...INPUT, at: undefined },
+      { ...INPUT, at: -1 },
+      { ...INPUT, at: 1e13 },
+      { ...INPUT, at: '88213' },
     ];
     for (const input of inputs) {
       expect(readClient(input), JSON.stringify(input)).toEqual(BAD);
@@ -178,9 +208,10 @@ describe('readClientMessage', () => {
 
   it('refuses numbers that are not finite, written as JSON can write them', () => {
     const texts = [
-      '{"t":"input","seq":1,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":1e999,"pointing":null}',
-      '{"t":"input","seq":1,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":0,"pointing":-1e999}',
-      '{"t":"input","seq":1e999,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":0,"pointing":null}',
+      '{"t":"input","seq":1,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":1e999,"pointing":null,"at":1}',
+      '{"t":"input","seq":1,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":0,"pointing":-1e999,"at":1}',
+      '{"t":"input","seq":1e999,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":0,"pointing":null,"at":1}',
+      '{"t":"input","seq":1,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":0,"pointing":null,"at":1e999}',
       '{"t":"ping","at":1e999}',
     ];
     for (const text of texts) {
@@ -221,10 +252,75 @@ describe('readClientMessage', () => {
       INPUT as ClientMessage,
       { t: 'ping', at: 5 },
       { t: 'leave' },
+      REPORT,
     ];
     for (const message of messages) {
       expect(readClientMessage(encodeMessage(message))).toEqual({ ok: true, message });
     }
+  });
+});
+
+describe('a report', () => {
+  const REFUSED = (fields: string[]) => ({ ok: false, reason: 'bad_report', fields });
+
+  it('is read as a page sends one, with nothing yet where the page has nothing', () => {
+    expect(readClient(REPORT)).toEqual({ ok: true, message: REPORT });
+    const early = { ...REPORT, aheadMs: null, aheadMostMs: null, rttMs: null, rttMostMs: null };
+    expect(readClient(early)).toEqual({ ok: true, message: early });
+  });
+
+  it('takes every figure up to its bound, and none past it', () => {
+    const { count, ms, cm } = REPORT_BOUNDS;
+    const most = {
+      ...REPORT,
+      ms,
+      frames: count,
+      frameMostMs: ms,
+      hiddenMs: ms,
+      rules: [count, cm],
+      network: [count, cm],
+      rttMostMs: ms,
+    };
+    expect(readClient(most).ok).toBe(true);
+    expect(encodeMessage(most as ReportMessage).length).toBeLessThan(MAX_CLIENT_FRAME);
+
+    expect(readClient({ ...REPORT, frames: count + 1 })).toEqual(REFUSED(['frames']));
+    expect(readClient({ ...REPORT, hiddenMs: ms + 1 })).toEqual(REFUSED(['hiddenMs']));
+    expect(readClient({ ...REPORT, network: [1, cm + 1] })).toEqual(REFUSED(['network']));
+  });
+
+  it('is refused, closing nothing, for any figure that is not one, naming the fields that broke', () => {
+    const broken: [Record<string, unknown>, string[]][] = [
+      [{ ...REPORT, inputs: -1 }, ['inputs']],
+      [{ ...REPORT, inputs: 1.5 }, ['inputs']],
+      [{ ...REPORT, moving: '3' }, ['moving']],
+      [{ ...REPORT, frameMostMs: null }, ['frameMostMs']],
+      [{ ...REPORT, rules: [1] }, ['rules']],
+      [{ ...REPORT, rules: [1, 2, 3] }, ['rules']],
+      [{ ...REPORT, seq: undefined, ms: undefined }, ['seq', 'ms']],
+      [{ ...REPORT, browser: 'Firefox' }, ['browser']],
+      [{ ...REPORT, 'a key with spaces': 1 }, ['?']],
+    ];
+    for (const [report, fields] of broken) {
+      expect(readClient(report), JSON.stringify(report)).toEqual(REFUSED(fields));
+    }
+    // A number JSON writes past the finite: a broken figure too.
+    const text = encodeMessage(REPORT).replace('"frameMostMs":34', '"frameMostMs":1e999');
+    expect(readClientMessage(text)).toEqual(REFUSED(['frameMostMs']));
+  });
+
+  it('names at most eight of the fields that broke it', () => {
+    const many = Object.fromEntries(Array.from({ length: 20 }, (_, n) => [`x${'y'.repeat(n)}`, 1]));
+    const read = readClient({ ...REPORT, ...many });
+
+    expect(read.ok === false && read.reason === 'bad_report' && read.fields).toHaveLength(8);
+  });
+
+  it('is still bad_message when the frame is not one at all', () => {
+    expect(readClientMessage(`{"t":"report","pad":"${'x'.repeat(MAX_CLIENT_FRAME)}"}`)).toEqual(
+      BAD,
+    );
+    expect(readClientMessage('{"t":"report",')).toEqual(BAD);
   });
 });
 
@@ -259,8 +355,8 @@ describe('readServerMessage', () => {
   });
 
   it('refuses a welcome of another protocol version as a mismatch', () => {
-    expect(readServer({ ...WELCOME, v: 2 })).toEqual(MISMATCH);
-    expect(readServer({ t: 'welcome', v: 2 })).toEqual(MISMATCH);
+    expect(readServer({ ...WELCOME, v: 1 })).toEqual(MISMATCH);
+    expect(readServer({ t: 'welcome', v: 1 })).toEqual(MISMATCH);
   });
 
   it('refuses what is not one of its messages', () => {
@@ -291,8 +387,8 @@ describe('readServerMessage', () => {
 });
 
 describe('the protocol', () => {
-  it('is version 1', () => {
-    expect(PROTOCOL_VERSION).toBe(1);
+  it('is version 2', () => {
+    expect(PROTOCOL_VERSION).toBe(2);
   });
 
   it('closes with the plan’s codes, one each, from 4000', () => {
