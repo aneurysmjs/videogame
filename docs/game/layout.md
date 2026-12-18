@@ -69,8 +69,14 @@ src/modules/game/
                 #   shoulder short of a block (clearShoulder); fades the character up close
     ray.ts      # ray vs box (slab test) and clear lines of sight, shared by camera collision,
                 #   shooting, enemies and drones
+    hitscan.ts  # the hitscan engine: castRay, the rules' one ray (the nearest of the blocks,
+                #   the targets and the floor between near and far, and which target);
+                #   HitscanTuning (range)
     shooting.ts # aim, projectiles in flight (stepFlight, launch, sweepProjectile) and her gun
-                #   firing (stepShooting: handed a shot once her gun may fire, it fires it)
+                #   firing (stepShooting: handed a shot once her gun may fire, it fires it,
+                #   flying or at once: fireHitscan, a Tracer kept to be drawn, in Shots)
+    tracerLook.ts # how a tracer is drawn (tracerStreak: the streak from the muzzle to the hit
+                #   at an age; TRACER_LOOK)
     fire.ts     # how a weapon fires (FireTuning: mode, rate in shots a minute, burst): FIRE_MODES
                 #   (single, automatic, burst, charge, continuous), pullTrigger (the firing
                 #   engine: the trigger and the shots asked, as a mode reads them → whether it
@@ -261,6 +267,8 @@ src/modules/game/
     mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger); a click
                    #   locks the pointer to the game (Pointer Lock), Escape lets go
     shots.ts       # createShotView: draws projectiles (tracers) and impacts
+    tracers.ts     # createTracerView: her hitscan shots' tracers, a streak each from the muzzle
+                   #   to the hit (lib/tracerLook.ts)
     rockets.ts     # createRocketView: rockets (closed solids, the laser cuts them: solid) with
                    #   a flame
     explosions.ts  # createExplosionView: a grenade's blast as blastLook says, in three layers
@@ -273,9 +281,10 @@ src/modules/game/
                    #   the blocks it reaches, and the arc to it, as dots
     particles.ts   # createParticles: a layer of particles in one draw call (an instanced quad,
                    #   shaped in its shader), facing the camera or lying flat, added or mixed
-    laserBeam.ts   # createLaserBeam: where a ray meets the actual meshes (firstHit), the beam
-                   #   drawn (beamStyleOf: as its weapon's shot says), and a cut's burst (burst:
-                   #   sparks and a bright line along its edge)
+    beamMeet.ts    # createBeamMeet: where a ray meets the actual meshes (firstHit); contactOf,
+                   #   the contact in the solid's frame
+    laserBeam.ts   # createLaserBeam: the beam drawn (beamStyleOf: as its weapon's shot says),
+                   #   and a cut's burst (burst: sparks and a bright line along its edge)
     heatView.ts    # createHeatView: her weapon's heat at its muzzle (lib/heatLook.ts), the glow
                    #   and the smoke, two draw calls; only the weapon in her hand, not while down
     meshRay.ts     # firstHit: where a ray first meets a mesh, as THREE.Raycaster says, in a plain

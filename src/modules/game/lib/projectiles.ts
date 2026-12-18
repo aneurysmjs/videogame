@@ -27,7 +27,7 @@ import {
  *   (`lib/inFlight.ts`), and nothing else.
  * - **How it moves is one of two motions**, each its own kind's: a rocket flies straight, its nose
  *   swept against the level and the people (`stepRockets`, `lib/rockets.ts`, exact on boxes as
- *   her shots are); a grenade is a body in the physics engine's world, falling, bouncing and
+ *   the bolts are); a grenade is a body in the physics engine's world, falling, bouncing and
  *   rolling (`flyGrenades`, `lib/grenades.ts`, through `BodiesPort`). A straight shot with no
  *   gravity and no bounce gains nothing from the world, and the step never asks the world about
  *   the level: each question has one owner.

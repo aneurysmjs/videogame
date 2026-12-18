@@ -5,6 +5,7 @@ import type { EnemySounds } from '@/modules/game/lib/enemySounds';
 import type { FireSettings, FireSettingTunings } from '@/modules/game/lib/fire';
 import type { GrenadeSettings, GrenadeSettingTunings } from '@/modules/game/lib/grenades';
 import type { HeatTuning, HeatTunings } from '@/modules/game/lib/heat';
+import type { HitscanTuning, HitscanTunings } from '@/modules/game/lib/hitscan';
 import type { MagazineSettings, MagazineSettingTunings } from '@/modules/game/lib/magazine';
 import type { RecoilTuning, RecoilTunings } from '@/modules/game/lib/recoil';
 import type { LauncherTuning, LauncherTunings } from '@/modules/game/lib/rockets';
@@ -37,6 +38,11 @@ export interface Tuning {
    * its file's): every weapon has one.
    */
   fires: FireSettingTunings;
+  /**
+   * How far each hitscan weapon's shot reaches, by its id: only the weapons that hit at once
+   * (`WeaponDefinition.hitscan`: her assault rifle).
+   */
+  hitscans: HitscanTunings;
   /**
    * What each launcher's rockets do, by its weapon's id: only the weapons that are launchers
    * (`WeaponDefinition.launcher`) have settings here.
@@ -82,6 +88,7 @@ export type TuningGroup =
   | 'enemies'
   | 'weapons'
   | 'fires'
+  | 'hitscans'
   | 'launchers'
   | 'magazines'
   | 'heats'
@@ -93,6 +100,7 @@ export type TuningGroup =
 export const WEAPON_GROUPS = [
   'weapons',
   'fires',
+  'hitscans',
   'magazines',
   'heats',
   'recoils',
@@ -279,7 +287,8 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
 
 /**
  * The settings of one weapon's shots: every weapon has the same. The speed reaches the player's
- * tracers (60), which the enemies' bolts (the old "Bolt speed", 5 to 60) stay well under.
+ * flying tracers (60), which the enemies' bolts (the old "Bolt speed", 5 to 60) stay well under; a
+ * hitscan weapon's shots do not fly, and the editor shows it no speed.
  */
 const WEAPON_TUNING_FIELDS: Fields<WeaponTuning> = [
   {
@@ -398,6 +407,22 @@ const MAGAZINE_FIELDS: Fields<MagazineSettings> = [
     max: 8,
     step: 0.1,
     unit: 's',
+  },
+];
+
+/**
+ * How far a hitscan weapon's shot reaches: from the length of a fight at close quarters to past
+ * where the crosshair finds anything (`SHOOTING.maxRange`, 120 m).
+ */
+const HITSCAN_FIELDS: Fields<HitscanTuning> = [
+  {
+    key: 'range',
+    label: 'tuning.hitscans.range.label',
+    hint: 'tuning.hitscans.range.hint',
+    min: 10,
+    max: 120,
+    step: 1,
+    unit: 'm',
   },
 ];
 
@@ -569,6 +594,7 @@ export interface TuningFields {
   enemies: Fields<EnemyTuning>;
   weapons: Fields<WeaponTuning>;
   fires: Fields<FireSettings>;
+  hitscans: Fields<HitscanTuning>;
   launchers: Fields<LauncherTuning>;
   magazines: Fields<MagazineSettings>;
   heats: Fields<HeatTuning>;
@@ -580,8 +606,8 @@ export interface TuningFields {
 /**
  * The rows of each group. The enemies' are those of one type: each type has them all, so their
  * values are at `enemies.<type>.<key>`; the weapons' likewise, at `weapons.<weapon>.<key>`, and
- * the other weapons' groups (`WEAPON_GROUPS`: fires, launchers, magazines, heats, recoils, grenades,
- * salvos) at `<group>.<weapon>.<key>`, for the weapons that have one.
+ * the other weapons' groups (`WEAPON_GROUPS`: fires, hitscans, launchers, magazines, heats,
+ * recoils, grenades, salvos) at `<group>.<weapon>.<key>`, for the weapons that have one.
  */
 export const TUNING_FIELDS: TuningFields = {
   character: [
@@ -726,6 +752,7 @@ export const TUNING_FIELDS: TuningFields = {
   enemies: ENEMY_FIELDS,
   weapons: WEAPON_TUNING_FIELDS,
   fires: FIRE_FIELDS,
+  hitscans: HITSCAN_FIELDS,
   launchers: LAUNCHER_FIELDS,
   magazines: MAGAZINE_FIELDS,
   heats: HEAT_FIELDS,

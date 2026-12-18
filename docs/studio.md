@@ -108,7 +108,9 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     its Heat).
     Its reset puts back the picked weapon; the header's, every weapon. Under its sliders, a
     part for each of the weapon's other groups it has (`WEAPON_GROUPS`, `TuningPanel group=…`):
-    Magazine (its rounds and reload; a `reserve` is its file's alone, and Export keeps it), Heat
+    Hitscan (a gun whose shots hit at once, her assault rifle: Range, 10 to 120 m; its Speed
+    slider is then hidden, as its shots do not fly: its file keeps it, read by nothing), Magazine
+    (its rounds and reload; a `reserve` is its file's alone, and Export keeps it), Heat
     (a beam that heats: Beam time, Cooling time), Recoil, Rockets (a launcher), Salvo and
     Grenades (a grenade launcher), put back by the
     same resets. "Carried by" counts her launcher, grenade launcher and laser as hers (`carriersOf`).

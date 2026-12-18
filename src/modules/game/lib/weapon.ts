@@ -87,7 +87,10 @@ export interface WeaponFit extends WeaponPoints {
  * editor changes these (`Tuning.weapons`); their defaults are each definition's `tuning`.
  */
 export interface WeaponTuning {
-  /** Metres a second. An enemy's slow enough to sidestep; the player's tracers far faster. */
+  /**
+   * Metres a second. An enemy's slow enough to sidestep; a gun of hers whose shots fly far faster.
+   * Read by nothing for a hitscan gun (`WeaponDefinition.hitscan`): its shots do not fly.
+   */
   speed: number;
   /** Health one shot takes off the player (out of 100). */
   damage: number;

@@ -26,7 +26,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `BallSpec.rollingDrag` is its linear damping from its first touch on (none before, so its
     flight stays a true arc, and a lob lands within a few centimetres of where it was aimed).
   - **The step never asks the world about the level**: rays, sight, shots and blasts stay
-    `lib/ray.ts`'s, exact on boxes and in 64 bits. The world answers only for the bodies it
+    `lib/ray.ts`'s (and `castRay`'s, `lib/hitscan.ts`, built on it), exact on boxes and in 64
+    bits. The world answers only for the bodies it
     moves: one owner for each question.
   - **Loaded apart, never waited for**: `loadPhysics()` imports Rapier with `import()` and
     starts it once a page. The `-compat` build carries its WASM inside its script, so Vite needs

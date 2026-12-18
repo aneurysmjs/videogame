@@ -29,6 +29,7 @@ import type { Vec3 } from '@/modules/game/lib/level';
 import { playerBox } from '@/modules/game/lib/physics';
 import {
   EMPTY_FLIGHT,
+  EMPTY_SHOTS,
   type Flight,
   launch,
   muzzleFor,
@@ -176,7 +177,7 @@ function fight(arms: Arms): Fight {
   let enemies: Enemy[] = createEnemies(world);
   let bolts: Record<string, Flight> = Object.fromEntries(types.map((type) => [type, EMPTY_FLIGHT]));
   let vitals = FRESH_VITALS;
-  let shots = EMPTY_FLIGHT;
+  let shots = EMPTY_SHOTS;
   let gun = READY_WEAPON;
   let position: Vec3 = level.spawn;
   const steps: unknown[] = [];

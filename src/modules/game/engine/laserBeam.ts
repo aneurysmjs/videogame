@@ -1,31 +1,17 @@
 import * as THREE from 'three';
-import type { Sliceable } from '@/modules/game/engine/fragments';
-import { firstHit, type RayReach } from '@/modules/game/engine/meshRay';
-import type { BeamContact, CutTarget, ShownBeam } from '@/modules/game/lib/laser';
+import type { ShownBeam } from '@/modules/game/lib/laser';
 import type { Vec3 } from '@/modules/game/lib/level';
 import type { ShotStyle } from '@/modules/game/lib/shooting';
 import type { Quat } from '@/modules/game/lib/vec3';
 
 /**
- * The three.js side of a laser beam: finding where a ray meets the actual meshes (not their
- * boxes), and drawing the beam. What the beam is, how far it goes and what it cuts are decided in
- * `lib/laser.ts`; this knows nothing about who fires it, so a drone's beam would be another
- * `createLaserBeam` with another style.
+ * Drawing a laser's beam, and nothing else: the beam the step gives (`GameState.beam`, a
+ * `ShownBeam`), its sparks and its light, and the burst along a cut. What the beam is, how far it
+ * goes and what it cuts are decided in `lib/laser.ts`, and where a ray meets the meshes the rules
+ * ask through the `LaserPort` (`engine/beamMeet.ts`): nothing drawn here is read by a rule. This
+ * knows nothing about who fires it, so a drone's beam would be another `createLaserBeam` with
+ * another style.
  */
-
-/** Something the beam can meet: a solid on screen, and what it is to the game. */
-export interface BeamSolid {
-  target: CutTarget;
-  solid: Sliceable;
-}
-
-/** Where a ray first meets a solid's surface, in the world. */
-export interface BeamHit {
-  target: CutTarget;
-  solid: Sliceable;
-  distance: number;
-  point: Vec3;
-}
 
 export interface BeamStyle {
   /** The colour of the glow round the white-hot core, and of the light it throws. */
@@ -50,14 +36,6 @@ export function beamStyleOf({ color, impactColor, width }: ShotStyle): BeamStyle
   return { color, sparkColor: impactColor, width };
 }
 
-export interface LaserBeamMeetParams {
-  origin: Vec3;
-  direction: Vec3;
-  near: number;
-  far: number;
-  solids: readonly BeamSolid[];
-}
-
 /** A cut as the burst along it is drawn: its outline, in the frame it was made in (`SlicedSolid`). */
 export interface CutBurst {
   /** A ring each, three numbers a point, closing on its first. */
@@ -67,12 +45,6 @@ export interface CutBurst {
 }
 
 export interface LaserBeamView {
-  /**
-   * Where a ray (unit `direction`) first meets the surface of one of `solids`, between `near` and
-   * `far` along it. The solids must be in place (their world matrices current). `null` when it
-   * meets none.
-   */
-  meet(ray: LaserBeamMeetParams): BeamHit | null;
   /** Draw the beam, or nothing for `null`. `frameTime` moves the sparks and the flicker. */
   sync(beam: ShownBeam | null, frameTime: number): void;
   /**
@@ -81,29 +53,6 @@ export interface LaserBeamView {
    */
   burst(cut: CutBurst): void;
   dispose(): void;
-}
-
-/**
- * A hit as the weapon wants it: in the solid's own frame (where its root is and how it is turned,
- * the same frame `sliceSolid` cuts in), so a solid that moves under the beam is traced properly.
- */
-export function contactOf(hit: BeamHit, direction: Vec3): BeamContact {
-  const position = new THREE.Vector3();
-  const orientation = new THREE.Quaternion();
-  hit.solid.root.matrixWorld.decompose(position, orientation, new THREE.Vector3());
-  const toFrame = orientation.invert();
-  const point = new THREE.Vector3(hit.point.x, hit.point.y, hit.point.z)
-    .sub(position)
-    .applyQuaternion(toFrame);
-  const along = new THREE.Vector3(direction.x, direction.y, direction.z).applyQuaternion(toFrame);
-  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(toFrame);
-
-  return {
-    target: hit.target,
-    point: { x: point.x, y: point.y, z: point.z },
-    direction: { x: along.x, y: along.y, z: along.z },
-    up: { x: up.x, y: up.y, z: up.z },
-  };
 }
 
 /** The burst along a cut (R5). */
@@ -155,8 +104,6 @@ interface Chord {
  * and a light where it lands. Everything is made once and kept; with the beam off it is hidden.
  */
 export function createLaserBeam(scene: THREE.Scene, style: BeamStyle = CUTTER): LaserBeamView {
-  const reach: RayReach = { ray: new THREE.Ray(), near: 0, far: 0 };
-
   // A bar along +y, one unit long: scaled to the beam's length and turned along it.
   const barGeometry = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
   const flareGeometry = new THREE.SphereGeometry(1, 12, 8);
@@ -323,41 +270,6 @@ export function createLaserBeam(scene: THREE.Scene, style: BeamStyle = CUTTER): 
   }
 
   return {
-    meet({ origin, direction, near, far, solids }) {
-      if (solids.length === 0 || far <= near) {
-        return null;
-      }
-
-      reach.ray.origin.set(origin.x, origin.y, origin.z);
-      reach.ray.direction.set(direction.x, direction.y, direction.z);
-      reach.near = near;
-      reach.far = far;
-
-      let nearest: BeamHit | null = null;
-
-      for (const { target, solid } of solids) {
-        if (solid.bounds && !reach.ray.intersectsBox(solid.bounds)) {
-          continue;
-        }
-
-        solid.prepare?.();
-        for (const { mesh } of solid.parts) {
-          const hit = firstHit(mesh, reach);
-
-          if (hit && (!nearest || hit.distance < nearest.distance)) {
-            nearest = {
-              target,
-              solid,
-              distance: hit.distance,
-              point: { x: hit.point.x, y: hit.point.y, z: hit.point.z },
-            };
-          }
-        }
-      }
-
-      return nearest;
-    },
-
     sync(beam, frameTime) {
       time += frameTime;
       drawn.visible = beam !== null;

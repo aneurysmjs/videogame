@@ -32,7 +32,8 @@ section listed below).
 - [docs/game/sound.md](docs/game/sound.md): Sound
 - [docs/game/models.md](docs/game/models.md): the character's model, the enemies' models, the
   manifest
-- [docs/game/weapons.md](docs/game/weapons.md): Weapons, the projectile engine, Rocket launcher
+- [docs/game/weapons.md](docs/game/weapons.md): Weapons, the projectile engine, the hitscan
+  engine, Rocket launcher
 - [docs/game/grenades-and-explosions.md](docs/game/grenades-and-explosions.md): Explosions,
   Grenade launcher, its salvo
 - [docs/game/content.md](docs/game/content.md): Content, Levels, Props, Tuning
@@ -321,7 +322,8 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   `TEST_SALVO_FIRE`, charged; `TEST_LASER_FIRE`, continuous), and, in no content until a test
   puts them in, `TEST_BURST_RIFLE`, her gun firing in bursts (`TEST_BURST_FIRE`, 3 shots a
   press), `TEST_HOT_LASER`, her laser with a heat (`TEST_HEAT`: a second of beam, half a second
-  to cool), and `TEST_RESERVE`, the grenade launcher's magazine with 4 spare rounds. The
+  to cool), `TEST_RESERVE`, the grenade launcher's magazine with 4 spare rounds, and
+  `TEST_HITSCAN_GUN`, her gun with shots that hit at once (`TEST_HITSCAN`: out to 30 m). The
   step's tests play on them
   with `createBoxLaserPort` (`lib/testLaserPort.ts`) for the laser, and the grenades' on a real
   Rapier world (`createPhysicsWorld`, Rapier's WASM running in Node). Tests of the

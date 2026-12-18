@@ -38,6 +38,7 @@ export function tunedContent(content: Content, tuning: Tuning): Content {
       const {
         tuning: shots,
         fire,
+        hitscan,
         magazine,
         heat,
         recoil,
@@ -50,6 +51,7 @@ export function tunedContent(content: Content, tuning: Tuning): Content {
         ...definition,
         tuning: shots,
         fire,
+        ...(hitscan ? { hitscan } : {}),
         ...(magazine ? { magazine } : {}),
         ...(heat ? { heat } : {}),
         ...(recoil ? { recoil } : {}),

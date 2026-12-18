@@ -1,5 +1,5 @@
+import { castRay } from '@/modules/game/lib/hitscan';
 import type { Colliders, Vec3 } from '@/modules/game/lib/level';
-import { rayEntersBox } from '@/modules/game/lib/ray';
 import type { Shot } from '@/modules/game/lib/shooting';
 import { add, cross, dot, length, lerp, scale, sub, unit } from '@/modules/game/lib/vec3';
 
@@ -134,7 +134,9 @@ export function beamEnd(beam: Beam, distance: number = beam.length): Vec3 {
 
 /**
  * The beam for a shot: from its origin toward its target, as far as the first block, the floor or
- * `range`. `null` for a shot that points nowhere.
+ * `range` (`castRay`, the hitscan engine's, given no one: what the beam meets of the enemies, the
+ * pieces and the rockets is found on their meshes, through the `LaserPort`). `null` for a shot that
+ * points nowhere.
  */
 export function castBeam(shot: Shot, level: Colliders, range: number = LASER.range): Beam | null {
   const direction = unit(sub(shot.target, shot.origin));
@@ -143,23 +145,8 @@ export function castBeam(shot: Shot, level: Colliders, range: number = LASER.ran
     return null;
   }
 
-  let reach = range;
-
-  for (const block of level.blocks) {
-    const hit = rayEntersBox(shot.origin, direction, block);
-
-    if (hit !== null && hit < reach) {
-      reach = hit;
-    }
-  }
-
-  if (direction.y < 0) {
-    const floor = Math.max(0, -shot.origin.y / direction.y);
-
-    if (floor < reach) {
-      reach = floor;
-    }
-  }
+  const hit = castRay({ origin: shot.origin, direction, far: range, blocks: level.blocks });
+  const reach = hit ? hit.distance : range;
 
   return { origin: shot.origin, direction, length: reach, blocked: reach < range };
 }

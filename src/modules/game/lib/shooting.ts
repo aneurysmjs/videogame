@@ -1,13 +1,15 @@
 import type { Target } from '@/modules/game/lib/enemies';
+import { castRay, type HitscanTuning } from '@/modules/game/lib/hitscan';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
-import { rayEntersBox } from '@/modules/game/lib/ray';
-import { add, unit } from '@/modules/game/lib/vec3';
+import { add, sub, unit } from '@/modules/game/lib/vec3';
 import { aimWeapon, type Hold, muzzleOf, type WeaponTuning } from '@/modules/game/lib/weapon';
 
 /**
- * Shooting as plain data plus pure functions: aiming, firing, projectiles flying and hitting.
- * No three.js: the engine works out the camera ray through the crosshair, calls these at the fixed
- * physics step, and draws whatever `Flight` her shots are in.
+ * Shooting as plain data plus pure functions: aiming, firing, projectiles flying and hitting, and
+ * a hitscan gun's shot hitting at once. No three.js: the engine works out the camera ray through
+ * the crosshair, calls these at the fixed physics step, and draws her `Shots` (what is in flight,
+ * the impacts, the tracers) and the enemies' and drones' `Flight`s. Every line through the level
+ * is the hitscan engine's (`castRay`, `lib/hitscan.ts`).
  */
 
 export interface Projectile {
@@ -32,6 +34,27 @@ export interface Flight {
   nextId: number;
 }
 
+/**
+ * A shot that hit at once (a hitscan gun's), as it is drawn for a moment: from the muzzle it left
+ * to what it hit, or as far as it reaches. Its hit was the step's when it was fired: this is only
+ * looked at (`engine/tracers.ts`), and no rule reads it.
+ */
+export interface Tracer {
+  id: number;
+  from: Vec3;
+  to: Vec3;
+  /** Seconds since it was fired. */
+  age: number;
+}
+
+/**
+ * Her shots: those in flight (a gun with no hitscan's), the impacts every one of them left, and
+ * the tracers of those that hit at once.
+ */
+export interface Shots extends Flight {
+  tracers: readonly Tracer[];
+}
+
 /** The trigger for one step: is the button held, and was it pressed since the last step? */
 export interface Trigger {
   held: boolean;
@@ -51,18 +74,29 @@ export interface Shot {
 }
 
 /**
- * The player's shooting: how far her shots go is hers; how fast they fly is her weapon's
- * (`WeaponTuning.speed`), and how fast it fires its `fire.rate`, whichever she carries.
+ * The player's shooting: how far her flying shots go is hers; how fast they fly is her weapon's
+ * (`WeaponTuning.speed`), how far a hitscan gun's shot reaches its own (`HitscanTuning.range`),
+ * and how fast it fires its `fire.rate`, whichever she carries.
  */
 export const SHOOTING = {
-  /** How far one of her shots that hits nothing flies before it is gone: past the map's edge. */
+  /**
+   * How far one of her shots that hits nothing flies before it is gone, from a gun with no
+   * hitscan (a hitscan gun's reaches its `range`): past the map's edge.
+   */
   reach: 90,
   impactLifetime: 0.3,
+  /**
+   * Seconds a hitscan shot's tracer is kept to be drawn: it runs from the muzzle to what the shot
+   * hit within it (`engine/tracers.ts`).
+   */
+  tracerLifetime: 0.08,
   /** How far away the aim can find a target when the crosshair is on open sky. */
   maxRange: 120,
 } as const;
 
 export const EMPTY_FLIGHT: Flight = { projectiles: [], impacts: [], nextId: 1 };
+
+export const EMPTY_SHOTS: Shots = { ...EMPTY_FLIGHT, tracers: [] };
 
 export interface AimPointParams {
   origin: Vec3;
@@ -87,25 +121,16 @@ export function aimPoint({
   minDistance,
   targets = [],
 }: AimPointParams): Vec3 {
-  let nearest: number = SHOOTING.maxRange;
+  const hit = castRay({
+    origin,
+    direction,
+    near: minDistance,
+    far: SHOOTING.maxRange,
+    // Aiming hits no one: an enemy is only something the crosshair is on, as a block is.
+    blocks: [...level.blocks, ...targets],
+  });
 
-  for (const block of [...level.blocks, ...targets]) {
-    const hit = rayEntersBox(origin, direction, block);
-
-    if (hit !== null && hit >= minDistance && hit < nearest) {
-      nearest = hit;
-    }
-  }
-
-  if (direction.y < 0) {
-    const floor = -origin.y / direction.y;
-
-    if (floor >= minDistance && floor < nearest) {
-      nearest = floor;
-    }
-  }
-
-  return add(origin, direction, nearest);
+  return hit ? hit.point : add(origin, direction, SHOOTING.maxRange);
 }
 
 /**
@@ -163,38 +188,16 @@ export function sweepProjectile(
 
   const travel =
     Math.hypot(projectile.velocity.x, projectile.velocity.y, projectile.velocity.z) * dt;
-  let nearest = Infinity;
-  let hitTarget: number | null = null;
+  // What it would hit if it were there at once: its step's travel is its range.
+  const hit = castRay({
+    origin: projectile.position,
+    direction,
+    far: travel,
+    blocks: level.blocks,
+    targets,
+  });
 
-  for (const block of level.blocks) {
-    const hit = rayEntersBox(projectile.position, direction, block);
-
-    if (hit !== null && hit <= travel && hit < nearest) {
-      nearest = hit;
-    }
-  }
-
-  for (const target of targets) {
-    const hit = rayEntersBox(projectile.position, direction, target);
-
-    if (hit !== null && hit <= travel && hit < nearest) {
-      nearest = hit;
-      hitTarget = target.id;
-    }
-  }
-
-  if (direction.y < 0) {
-    const floor = -projectile.position.y / direction.y;
-
-    if (floor <= travel && floor < nearest) {
-      nearest = Math.max(0, floor);
-      hitTarget = null;
-    }
-  }
-
-  return nearest === Infinity
-    ? null
-    : { position: add(projectile.position, direction, nearest), target: hitTarget };
+  return hit && { position: hit.point, target: hit.target };
 }
 
 export interface StepFlightParams {
@@ -283,6 +286,66 @@ export function launch<S extends Flight>(state: S, shot: Shot, speed: number): L
   };
 }
 
+export interface FireHitscanParams {
+  /** How far it reaches. */
+  hitscan: HitscanTuning;
+  level: Colliders;
+  /** Who it can hit: the enemies up. */
+  targets: readonly Target[];
+}
+
+/** Her shots with a hitscan shot fired, its direction (`null`: none was), and who it hit. */
+export interface Scanned {
+  state: Shots;
+  direction: Vec3 | null;
+  hits: number[];
+}
+
+/**
+ * Fire a hitscan shot: from `shot.origin` toward `shot.target`, it hits the first block, target or
+ * floor on its way within its `range`, at once (`castRay`). It leaves a tracer from the muzzle to
+ * what it hit (or to its range: nothing hit) and, on something, an impact. Returns the target hit,
+ * if one was. A shot that points nowhere is not fired.
+ */
+export function fireHitscan(
+  state: Shots,
+  shot: Shot,
+  { hitscan, level, targets }: FireHitscanParams,
+): Scanned {
+  const direction = unit(sub(shot.target, shot.origin));
+
+  if (!direction) {
+    return { state, direction: null, hits: [] };
+  }
+
+  const hit = castRay({
+    origin: shot.origin,
+    direction,
+    far: hitscan.range,
+    blocks: level.blocks,
+    targets,
+  });
+  const tracer: Tracer = {
+    id: state.nextId,
+    from: shot.origin,
+    to: hit ? hit.point : add(shot.origin, direction, hitscan.range),
+    age: 0,
+  };
+
+  return {
+    state: {
+      ...state,
+      tracers: [...state.tracers, tracer],
+      impacts: hit
+        ? [...state.impacts, { id: state.nextId + 1, position: hit.point, age: 0 }]
+        : state.impacts,
+      nextId: state.nextId + (hit ? 2 : 1),
+    },
+    direction,
+    hits: hit && hit.target !== null ? [hit.target] : [],
+  };
+}
+
 export interface StepShootingParams {
   /**
    * The shot to fire in this step, or `null`. Given only when the trigger asks for one and her gun
@@ -293,8 +356,13 @@ export interface StepShootingParams {
   shot: Shot | null;
   level: Colliders;
   dt: number;
-  /** What her weapon's shots do: how fast they fly. */
+  /** What her gun's shots do: how fast those that fly fly. */
   weapon: WeaponTuning;
+  /**
+   * How far the shot fired reaches if it hits at once (the gun in her hand has a hitscan); `null`:
+   * it flies, at the weapon's speed.
+   */
+  hitscan?: HitscanTuning | null;
   targets?: readonly Target[];
 }
 
@@ -303,24 +371,42 @@ export function shotLifetime(weapon: WeaponTuning): number {
   return SHOOTING.reach / weapon.speed;
 }
 
-/** The shooting after a step: her shots in flight, the shot's direction if it fired, the hits. */
-export interface ShootingStep extends FlightStep<Flight> {
+/** The shooting after a step: her shots, the shot's direction if it fired, the hits. */
+export interface ShootingStep extends FlightStep<Shots> {
   fired: Vec3 | null;
 }
 
 /**
- * One fixed step of her gun's own firing: what is in flight moves (`stepFlight`), then `shot` is
- * fired, if there is one, at the `weapon`'s speed. Returns the shot's direction when it fired (a
- * shot that points nowhere is not), and the ids of the targets hit.
+ * One fixed step of her gun's own firing: what is in flight moves (`stepFlight`), the tracers age,
+ * then `shot` is fired, if there is one: at once with a `hitscan` (`fireHitscan`), else flying at
+ * the `weapon`'s speed. Returns the shot's direction when it fired (a shot that points nowhere is
+ * not), and the ids of the targets hit: those in flight first, then the shot's own.
  */
 export function stepShooting(
-  flight: Flight,
-  { shot, level, dt, weapon, targets = [] }: StepShootingParams,
+  shots: Shots,
+  { shot, level, dt, weapon, hitscan = null, targets = [] }: StepShootingParams,
 ): ShootingStep {
-  const flown = stepFlight(flight, { level, dt, targets, lifetime: shotLifetime(weapon) });
-  const launched = shot ? launch(flown.state, shot, weapon.speed) : null;
+  const flown = stepFlight(shots, { level, dt, targets, lifetime: shotLifetime(weapon) });
+  const aged: Shots = {
+    ...flown.state,
+    tracers: flown.state.tracers
+      .map((tracer) => ({ ...tracer, age: tracer.age + dt }))
+      .filter((tracer) => tracer.age < SHOOTING.tracerLifetime),
+  };
+
+  if (shot && hitscan) {
+    const scanned = fireHitscan(aged, shot, { hitscan, level, targets });
+
+    return {
+      state: scanned.state,
+      fired: scanned.direction,
+      hits: [...flown.hits, ...scanned.hits],
+    };
+  }
+
+  const launched = shot ? launch(aged, shot, weapon.speed) : null;
 
   return launched?.direction
     ? { state: launched.state, fired: launched.direction, hits: flown.hits }
-    : { state: flown.state, fired: null, hits: flown.hits };
+    : { state: aged, fired: null, hits: flown.hits };
 }

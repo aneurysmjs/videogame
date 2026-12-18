@@ -182,6 +182,9 @@ describe('parseSavedTuning', () => {
         [FIRST.weapon]: { ...DEFAULT_TUNING.weapons[FIRST.weapon], damage: 25 },
       },
       fires: Object.fromEntries(Object.keys(DEFAULT_TUNING.fires).map((id) => [id, { rate: 40 }])),
+      hitscans: Object.fromEntries(
+        Object.keys(DEFAULT_TUNING.hitscans).map((id) => [id, { range: 45 }]),
+      ),
       launchers: Object.fromEntries(
         Object.entries(DEFAULT_TUNING.launchers).map(([id, launcher]) => [
           id,
@@ -240,6 +243,22 @@ describe('parseSavedTuning', () => {
     expect(read.heats).toEqual(DEFAULT_TUNING.heats);
     expect(read.magazines).toEqual(DEFAULT_TUNING.magazines);
     expect(read.character.speed).toBe(4);
+  });
+
+  it('reads a draft saved before her gun hit at once: its range is its default, its speed as saved', () => {
+    const { hitscans: _h, ...before } = DEFAULT_TUNING;
+    const [id] = Object.keys(DEFAULT_TUNING.hitscans);
+    const read = parseSavedTuning(
+      saved({
+        ...before,
+        weapons: { ...before.weapons, [id]: { ...before.weapons[id], speed: 30 } },
+      }),
+    );
+
+    expect(id).toBeDefined();
+    expect(read.hitscans).toEqual(DEFAULT_TUNING.hitscans);
+    // What its shots' speed was tuned to is kept, though nothing reads it: Export writes it back.
+    expect(read.weapons[id].speed).toBe(30);
   });
 
   it("reads a launcher's or a grenade launcher's cooldown saved before every weapon had a fire as its rate", () => {

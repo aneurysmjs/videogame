@@ -124,14 +124,18 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 - **Shooting** (`lib/shooting.ts`): the left button is a trigger (`held` + a `pressed` edge,
   `lib/mouse.ts`), read once per physics step. Shots aim at the crosshair: a camera ray through
   the middle of the view finds the first block or the floor beyond the character (`aimPoint`), and the
-  projectile leaves the muzzle of her weapon (`muzzleFor`, see Weapons) toward that point, at
-  her weapon's `speed`, and flies `SHOOTING.reach` whatever that is (`shotLifetime`). Holding fires every
+  shot leaves the muzzle of her weapon (`muzzleFor`, see Weapons) toward that point. A weapon
+  with a `hitscan` (her assault rifle) hits at once the first thing on that line, out to its
+  `range`, and leaves a tracer drawn from the muzzle to the hit (`fireHitscan`, see Weapons);
+  one without flies a projectile at its `speed`, `SHOOTING.reach` whatever that is
+  (`shotLifetime`). Holding fires every
   60 over her weapon's fire `rate` seconds (see Weapons); a click during the cooldown is kept
   (the record's `pending`, by the firing engine, `pullTrigger`, for every automatic weapon) so
   a quick tap is never lost, and dropped as she puts it away or goes down. With her laser in
   hand the same button holds its beam on.
   Projectiles are swept along their whole step against blocks and the floor (they are far too
-  fast for the player's no-sweep collision) and leave a short-lived impact. She already faces
+  fast for the player's no-sweep collision); both leave a short-lived impact. Every ray of the
+  rules (the aim, a shot, a sweep, the laser's beam) is one `castRay` (`lib/hitscan.ts`). She already faces
   the shot: she faces what the crosshair is on (see Controls). The click that locks the pointer
   does not fire, and the trigger is released on pointer cancel, the lock lost and blur, so it
   can never stay held.

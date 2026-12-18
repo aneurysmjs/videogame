@@ -24,7 +24,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **The game is one plain object** (`GameState`): the player, her heading, vitals and aim,
     which of her weapons is in her hand (`armed`, 1 to 4), her weapons as they are now
     (`weapons`, a record each by weapon id: its cooldown, the shots asked of it, its
-    magazine and spare rounds, and its heat, see Weapons), her gun's shots in flight (`shots`), her `salvo` and what is drawn of it
+    magazine and spare rounds, and its heat, see Weapons), her gun's shots (`shots`, `Shots`: those in flight, and the tracers of those that hit at once, drawn only), her `salvo` and what is drawn of it
     (`targeting`), what her laser's beam is doing (`laser`) and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
     (`rockets`), the grenades (`grenades`), the explosions going off (`explosions`), the drones
     and their shots, the pieces, the step's `noises`, the score (`enemiesDown`), and `before` (what the step began
@@ -44,7 +44,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     the player; her weapon, launcher, grenade launcher or laser, as its lifecycle allows (see Weapons:
     time passes for every one of hers first, in her hand or not, its reload and its heat too
     (a laser at full heat overheats there, its beam off that step); the one in her
-    hand fires if it may, a round spent, then a reload begins; a launcher with a salvo charges
+    hand fires if it may, a round spent, then a reload begins; a gun with a `hitscan` finds
+    what its shot hits there, hit with the others in the hits; a launcher with a salvo charges
     and sends it here, a grenade a step at most); the drones; hits; the rockets, then the grenades (the physics engine's
     world, stepped once, there), in one call (`stepProjectiles`, see Weapons), and every burst an
     explosion; the pieces; the laser's beam, on while its trigger is held, a cut a step at most;

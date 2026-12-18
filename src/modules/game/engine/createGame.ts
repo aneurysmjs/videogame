@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { contactOf, createBeamMeet } from '@/modules/game/engine/beamMeet';
 import {
   createCharacterView,
   setCharacterCondition,
@@ -21,7 +22,7 @@ import type { FrameView, GameFrame, MakeOverlay } from '@/modules/game/engine/fr
 import { createGrenadeView } from '@/modules/game/engine/grenades';
 import { createHeatView } from '@/modules/game/engine/heatView';
 import { createKeyboardInput } from '@/modules/game/engine/input';
-import { beamStyleOf, contactOf, createLaserBeam, CUTTER } from '@/modules/game/engine/laserBeam';
+import { beamStyleOf, createLaserBeam, CUTTER } from '@/modules/game/engine/laserBeam';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
 import {
   createPhysicsWorld,
@@ -33,6 +34,7 @@ import { createShotView, type ShotView } from '@/modules/game/engine/shots';
 import { createSoundPlayer } from '@/modules/game/engine/sound';
 import { createStage } from '@/modules/game/engine/stage';
 import { createTargetingView } from '@/modules/game/engine/targeting';
+import { createTracerView } from '@/modules/game/engine/tracers';
 import {
   type AssetProgress,
   type AssetStore,
@@ -362,6 +364,8 @@ export function createGame(
   // The library: any recording the editor gives an enemy can be played by its file name.
   const sound = createSoundPlayer(container, { sounds: content.sounds, library: SOUND_FILES });
   const shots = createShotView(scene, hers.weapon.shot);
+  // Her hitscan gun's shots, drawn running from her muzzle to what they hit.
+  const tracers = createTracerView(scene, hers.weapon.shot);
   const enemyView = createEnemyView(scene, {
     definitions: content.enemies,
     weapons: content.weapons,
@@ -422,11 +426,13 @@ export function createGame(
     [PIECE_KIND]: fragmentView,
   };
 
+  /** Where the rules' rays meet the meshes on screen: apart from drawing the beam. */
+  const meeting = createBeamMeet();
   /** The laser's work on the meshes on screen. */
   const laser: LaserPort<Sliceable, SolidPiece> = {
     // Each kind of thing the laser cuts, by the view that draws it.
     solid: (target, at) => cuttableViews[target.kind]?.solid(target.id, at) ?? null,
-    meet: (ray) => laserView.meet(ray),
+    meet: (ray) => meeting.meet(ray),
     contact: (hit, direction) => contactOf(hit, direction),
     // As far as the beam went: the faces of the plane it did not go across hold together. A cut
     // made bursts along its edge.
@@ -561,6 +567,10 @@ export function createGame(
     {
       sync: ({ state: now, owed }) => shots.sync(now.shots, owed),
       dispose: () => shots.dispose(),
+    },
+    {
+      sync: ({ state: now, owed }) => tracers.sync(now.shots.tracers, owed),
+      dispose: () => tracers.dispose(),
     },
     ...types.map((type): FrameView => ({
       sync: ({ state: now, owed }) => boltViews[type].sync(now.bolts[type], owed),

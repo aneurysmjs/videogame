@@ -9,6 +9,7 @@ import {
   grenadeSettingsSchema,
   groupSchema,
   heatTuningSchema,
+  hitscanTuningSchema,
   launcherTuningSchema,
   magazineTuningSchema,
   recoilTuningSchema,
@@ -45,6 +46,8 @@ const TYPES = Object.keys(DEFAULT_TUNING.enemies);
 const WEAPONS = Object.keys(DEFAULT_TUNING.weapons);
 /** The ids of every weapon: each has a fire rate. */
 const FIRES = Object.keys(DEFAULT_TUNING.fires);
+/** The ids of the weapons that hit at once. */
+const HITSCANS = Object.keys(DEFAULT_TUNING.hitscans);
 /** The ids of the weapons that are launchers. */
 const LAUNCHERS = Object.keys(DEFAULT_TUNING.launchers);
 /** The ids of the weapons with a magazine. */
@@ -60,7 +63,7 @@ const SALVOS = Object.keys(DEFAULT_TUNING.salvos);
 
 /**
  * The ids a tuning has settings for: the types of enemy, the weapons, and those of the weapons
- * that are launchers, have a magazine, a recoil, fire grenades, or charge a salvo.
+ * that hit at once, are launchers, have a magazine, a recoil, fire grenades, or charge a salvo.
  */
 export interface TuningIds {
   types: readonly string[];
@@ -68,6 +71,8 @@ export interface TuningIds {
   weapons: readonly string[];
   /** Every weapon, each with a fire rate: the weapons that fire shots, unless given. */
   fires?: readonly string[];
+  /** The weapons that hit at once: none, unless given. */
+  hitscans?: readonly string[];
   /** The weapons that are launchers. */
   launchers: readonly string[];
   /** The weapons with a magazine: none, unless given. */
@@ -95,6 +100,7 @@ export function tuningSchemaFor({
   types,
   weapons,
   fires = weapons,
+  hitscans = [],
   launchers,
   magazines = [],
   heats = [],
@@ -111,6 +117,7 @@ export function tuningSchemaFor({
     // Every weapon that fires shots, likewise, and how often each weapon fires.
     weapons: z.object(Object.fromEntries(weapons.map((weapon) => [weapon, weaponTuningSchema]))),
     fires: byId(fires, fireSettingsSchema),
+    hitscans: byId(hitscans, hitscanTuningSchema),
     // Every launcher, likewise.
     launchers: z.object(
       Object.fromEntries(launchers.map((launcher) => [launcher, launcherTuningSchema])),
@@ -129,6 +136,7 @@ export const tuningSchema = tuningSchemaFor({
   types: TYPES,
   weapons: WEAPONS,
   fires: FIRES,
+  hitscans: HITSCANS,
   launchers: LAUNCHERS,
   magazines: MAGAZINES,
   heats: HEATS,
@@ -266,6 +274,7 @@ function readFires({ values, launchers, grenades }: ReadFiresParams): FireSettin
 
 /** The ids that have settings in each of the weapons' groups past the weapons' and the fires'. */
 const IDS_OF: Record<Exclude<WeaponGroup, 'weapons' | 'fires'>, readonly string[]> = {
+  hitscans: HITSCANS,
   launchers: LAUNCHERS,
   magazines: MAGAZINES,
   heats: HEATS,
@@ -374,6 +383,7 @@ export function readSavedTuning(saved: unknown): Tuning {
       launchers: groupOf('launchers'),
       grenades: groupOf('grenades'),
     }),
+    hitscans: readByWeapon('hitscans', groupOf('hitscans')),
     launchers: readByWeapon('launchers', groupOf('launchers')),
     magazines: readByWeapon('magazines', groupOf('magazines')),
     heats: readByWeapon('heats', groupOf('heats')),

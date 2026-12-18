@@ -10,7 +10,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `bulk`), its three `points` along it from the held end (`grip`, `support`, `muzzle`),
     its `shot` (the look of what it fires), its `cutFace` (what a cut through it shows), its
     `tuning` (`speed`, `damage`: what its shots do, the editor's Weapons section), its `fire`
-    (`mode`, `rate`: how it fires, see below), and, if it has them, its `magazine` (`rounds`, `reload`, and a `reserve` of spare rounds if it keeps one: her weapons only), its `heat` (`beam`, `cool`: a beam only) and its `recoil` (`kick`,
+    (`mode`, `rate`: how it fires, see below), and, if it has them, its `magazine` (`rounds`, `reload`, and a `reserve` of spare rounds if it keeps one: her weapons only), its `hitscan` (`range`: shots that hit at once, hers only), its `heat` (`beam`, `cool`: a beam only) and its `recoil` (`kick`,
     `climb`, `view`, `settle`: only seen). A character's definition says
     `"weapon": "rifle"`, so **changing a character's weapon is one line** (`weapons.test.ts`
     shows it with the runner carrying the soldier's rifle). `carriedBy(character, weapons)` gives what
@@ -301,9 +301,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   once shipped: saved settings are kept by it); its label is "Assault rifle". Automatic, 500
   shots a minute held (0.12 s apart); a magazine of 30, reloaded whole in 2.2 s (R, or by itself once
   empty), so slot 1 shows its rounds as slot 3 does; a recoil, only seen (2 cm back, 2° up, the
-  view 0.3°, settled in 0.1 s, before the next shot). Its shots are still swept tracers, one hit
-  each on an enemy: hitscan and spread are later phases of the spec, and it keeps no spare
-  rounds (a `reserve` would give it some, phase 5).
+  view 0.3°, settled in 0.1 s, before the next shot). Its shots hit at once, out to 90 m (its
+  `hitscan`, phase 7, below), one hit each on an enemy: spread is a later phase of the spec,
+  and it keeps no spare rounds (a `reserve` would give it some, phase 5).
 - **What the launchers fire: one projectile engine** (`lib/projectiles.ts`, `lib/inFlight.ts`;
   phase 6 of the owner's weapon spec): rockets and grenades, from the shot to the burst,
   whoever fires them.
@@ -340,8 +340,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `impact` that touches the floor and someone in one step takes whichever touch the world
     lists first, so a square hit can be missed (left to phase 8, the damage). Projectiles never
     meet one another.
-  - **Not this engine's**: her gun's shots, the enemies' bolts and the drones' shots, `Flight`s
-    of tracers (`lib/shooting.ts`) that hit and are gone; phase 7 makes her shots hitscan.
+  - **Not this engine's**: her gun's shots (since phase 7 they hit at once, below), and the
+    enemies' bolts and the drones' shots, `Flight`s of tracers (`lib/shooting.ts`) that hit
+    and are gone.
   - **Played the same**: no content file, tuning or part of the state changed shape. A scripted
     fight with every weapon (the fixtures, a salvo launcher, grenades set to `timed`, a hot
     laser, and the yard and the arena as shipped, rocketeers included), replayed 2,500 steps
@@ -351,6 +352,54 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (the definitions from the fixtures, rockets flying with no world, the world stepped once a
     step, a rocket and a grenade bursting in one step on a real Rapier world, each once, and
     the world empty after) and the motions' own tests.
+- **Her shots hit at once: one hitscan engine** (`lib/hitscan.ts`, `lib/shooting.ts`; phase 7
+  of the owner's weapon spec).
+  - **One ray for every ray of the rules** (`castRay`): from an origin along a direction,
+    between `near` and `far` (both counted), it finds the nearest of the blocks it is given,
+    the targets it is given (each with an id) and the floor, and says where, how far and which
+    target (`RayHit`; `null` for none). At the same distance a block comes first, then the
+    targets in their order, then the floor; a ray that starts in a block or under the floor
+    meets it at once. The crosshair's point (`aimPoint`), the laser's beam (`castBeam`) and a
+    flying shot's sweep (`sweepProjectile`) go through it, each as it was: `lib/ray.ts` is
+    unchanged.
+  - **Her gun's shot** (`fireHitscan`, called by `stepShooting` when her weapon has a
+    `hitscan`): a ray from her muzzle toward the crosshair's point (`aimShot`, as before), out
+    to the weapon's `range`. It meets the blocks, the floor and the enemies still up after part
+    2, and nothing else (not the drones, the pieces, the rockets nor her), and goes through
+    nothing. What it meets is hit in part 6 of the same step, one hit on an enemy as a flying
+    shot's was (the damage resolver is phase 8), with an impact where it hit; no new event. A
+    muzzle cannot be past a wall (it reaches about 0.3 m past her 0.8 m box, and the thinnest
+    block is 0.6 m), and one in a wall hits it at the muzzle (`shooting.test.ts`). A gun of
+    hers without a `hitscan` still fires shots that fly.
+  - **Its tracer is drawn only**: each shot leaves a `Tracer` (`id`, `from` the muzzle, `to`
+    what it hit or the end of its range, `age`) in `GameState.shots.tracers` (`Shots`: the
+    `Flight` and its tracers), aged by the step and gone after `SHOOTING.tracerLifetime`
+    (0.08 s). The rules read nothing of one: a game with its tracers stripped plays the same
+    (`game.test.ts`). `createTracerView` (`engine/tracers.ts`) draws each as a streak in the
+    weapon's `shot` look, running from the muzzle to the hit in 0.05 s (`tracerStreak`,
+    `TRACER_LOOK`, `lib/tracerLook.ts`), a third of the line long (at least the shot's
+    `length`); its impact is drawn with the others (`createShotView`).
+  - **Content and the editor**: a weapon's file says `"hitscan": { "range": 90 }` (her assault
+    rifle's alone; `HitscanTuning`). The editor tunes it (its Hitscan part, `Tuning.hitscans`:
+    Range, 10 to 120 m) and hides its Speed, which stays in its file, read by nothing; Export
+    and Save to project write it, and a draft saved before it takes the file's range.
+    `contentProblems` wants a hitscan only on a weapon that fires shots (no launcher, grenade,
+    salvo nor beam), and no enemy to carry one: their shots stay bolts that fly.
+  - **The laser stays a beam**: no damage a second and no energy (its damage is the cut), its
+    `castBeam` through `castRay`. Where the beam meets the meshes (`createBeamMeet`,
+    `contactOf`) moved from `engine/laserBeam.ts` to `engine/beamMeet.ts`; `laserBeam.ts`
+    only draws.
+  - **It changed how the game plays in what was agreed alone**: her shots hit at once. A
+    scripted fight replayed 2,500 steps each (the fixtures, the fixtures with her gun hitting
+    at once out to 90 m, a salvo, grenades set to `timed`, a hot laser, and the yard and the
+    arena as shipped) gave every step's state, events, physics world and laser calls the same
+    before and after on the fixtures, the salvo, `timed` and the hot laser; on the fixtures
+    with her gun hitting at once, the yard and the arena, the first difference is at step 15,
+    her first press. With `hitscan` taken out of every weapon, all seven were the same as before
+    at every step; and the code before, with each of her shots swept 90 m at once, was the
+    same as after at every step. The levels' content versions changed (leaderboard bests start
+    again), and so did the game server's content hash and bundle (a merge redeploys it); its
+    rules hash did not.
 - **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
   `content/weapons/rocket-launcher.json`): a weapon with a `launcher` (a `LauncherTuning`) fires
   rockets, not shots.

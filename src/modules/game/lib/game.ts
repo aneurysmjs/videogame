@@ -129,10 +129,12 @@ import {
 import {
   aimPoint,
   EMPTY_FLIGHT,
+  EMPTY_SHOTS,
   type Flight,
   launch,
   muzzleFor,
   type Shot,
+  type Shots,
   stepFlight,
   stepShooting,
   type Trigger,
@@ -284,8 +286,11 @@ export interface GameState {
    * weapon is stays its configuration's (`tunedWeaponOf`), which no step changes.
    */
   weapons: WeaponStates;
-  /** Her gun's shots in flight (key 1's): they fly on whichever weapon she holds. */
-  shots: Flight;
+  /**
+   * Her gun's shots (key 1's): those in flight, which fly on whichever weapon she holds, the
+   * impacts, and the tracers of those that hit at once (a hitscan gun's), drawn only.
+   */
+  shots: Shots;
   /** The salvo the launcher in her hand charges or sends (`lib/salvo.ts`). */
   salvo: Salvo;
   /** The salvo's circle and arc as the last step left them, for drawing: `null` with none. */
@@ -333,7 +338,7 @@ export function createGameState({ level, content, world, tuning }: GameSetup): G
     vitals: FRESH_VITALS,
     armed: 1,
     weapons: READY_WEAPONS,
-    shots: EMPTY_FLIGHT,
+    shots: EMPTY_SHOTS,
     salvo: NO_SALVO,
     targeting: null,
     aim: null,
@@ -1046,12 +1051,16 @@ export function stepGame<S, P extends CutPiece>(
   const aimed = wantsToFire
     ? aimShot({ aim: input.aim, level, feet: player.position, hold: held.hold, targets })
     : null;
-  // Her gun: its shots fly, and it fires if it is in her hand, the trigger asks and it may.
+  // Her gun: its shots in flight fly, and it fires if it is in her hand, the trigger asks and it
+  // may: with a hitscan, its shot hits at once the first thing on its way from her muzzle to what
+  // the crosshair is on and beyond, up to its range, among the enemies as they stand now; without,
+  // it flies.
   const shot = stepShooting(shots, {
     shot: gun && mayFire ? aimed : null,
     level,
     dt,
     weapon: tunedWeaponOf(setup, hers.weapon.id).tuning,
+    hitscan: tuned.hitscan,
     targets,
   });
   shots = shot.state;

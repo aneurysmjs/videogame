@@ -119,7 +119,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   at `tuning.launchers.<id>` (`TUNING_FIELDS.launchers`: range, blast radius, blast
   damage, damage at the edge, blast push, knockback). So are the weapons with a `magazine`
   (`tuning.magazines.<id>`: rounds, reload; its spare rounds, `reserve`, are its file's alone),
-  a `heat` (`tuning.heats.<id>`: beam time, cooling time; her laser), a `recoil`
+  a `hitscan` (`tuning.hitscans.<id>`: range; her assault rifle), a `heat` (`tuning.heats.<id>`: beam time, cooling time; her laser), a `recoil`
   (`tuning.recoils.<id>`: kick, climb,
   view, settle), a `salvo` (`tuning.salvos.<id>`: nearest, furthest, charge time, radius, count,
   interval) and a `grenade` (`tuning.grenades.<id>`, `GRENADE_SETTINGS`: fuse,

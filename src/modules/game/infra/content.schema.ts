@@ -143,6 +143,9 @@ export const magazineSchema = z.strictObject({
   reserve: z.number().int().min(0).max(999).optional(),
 }) satisfies z.ZodType<MagazineTuning>;
 
+/** How far a hitscan weapon's shot reaches: the editor's rows (`TUNING_FIELDS.hitscans`). */
+export const hitscanTuningSchema = groupSchema(TUNING_FIELDS.hitscans);
+
 /** A beam's heat: the editor's rows (`TUNING_FIELDS.heats`). */
 export const heatTuningSchema = groupSchema(TUNING_FIELDS.heats);
 
@@ -289,6 +292,7 @@ export const weaponDefinitionSchema = z.strictObject({
   cutFace: cutFaceSchema,
   tuning: weaponTuningSchema,
   fire: fireSchema,
+  hitscan: strictGroupSchema(TUNING_FIELDS.hitscans).optional(),
   magazine: magazineSchema.optional(),
   heat: strictGroupSchema(TUNING_FIELDS.heats).optional(),
   recoil: strictGroupSchema(TUNING_FIELDS.recoils).optional(),

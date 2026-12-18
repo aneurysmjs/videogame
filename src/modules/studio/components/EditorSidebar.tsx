@@ -535,9 +535,16 @@ const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
         </p>
       </Field>
       {/* Keyed by the weapon: its sliders are another weapon's settings, not these ones moving.
-          None for a beam: it fires no shots, so there is nothing of its shots to tune. */}
+          None for a beam: it fires no shots, so there is nothing of its shots to tune. No speed
+          for a hitscan weapon: its shots hit at once, and nothing flies. */}
       {DEFAULT_TUNING.weapons[weapon] !== undefined && (
-        <TuningPanel key={weapon} group="weapons" type={weapon} control={control} />
+        <TuningPanel
+          key={weapon}
+          group="weapons"
+          type={weapon}
+          control={control}
+          omit={DEFAULT_TUNING.hitscans[weapon] !== undefined ? HITSCAN_OMITS : undefined}
+        />
       )}
       {PARTS.filter(({ group }) => DEFAULT_TUNING[group][weapon] !== undefined).map(
         ({ group, title }) => (
@@ -554,6 +561,9 @@ const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
   );
 };
 
+/** What a hitscan weapon's shots do of what every weapon's may: no speed, as none flies. */
+const HITSCAN_OMITS: readonly string[] = ['speed'];
+
 /** A part a weapon may have under its own sliders, and its heading. */
 interface WeaponPartRow {
   group: Exclude<WeaponGroup, 'weapons'>;
@@ -563,6 +573,7 @@ interface WeaponPartRow {
 /** The parts a weapon may have under its own sliders, in order. */
 const PARTS: readonly WeaponPartRow[] = [
   { group: 'fires', title: 'editor.weapons.fire' },
+  { group: 'hitscans', title: 'editor.weapons.hitscan' },
   { group: 'magazines', title: 'editor.weapons.magazine' },
   { group: 'heats', title: 'editor.weapons.heat' },
   { group: 'recoils', title: 'editor.weapons.recoil' },

@@ -7,6 +7,7 @@ import { ANIMATION_PARTS, type EnemyTypeSounds } from '@/modules/game/lib/enemyS
 import { type FireTuning, fireSettingsOf } from '@/modules/game/lib/fire';
 import { type GrenadeTuning, grenadeSettingsOf } from '@/modules/game/lib/grenades';
 import type { HeatTuning } from '@/modules/game/lib/heat';
+import type { HitscanTuning } from '@/modules/game/lib/hitscan';
 import { type Box, COVER, type Level } from '@/modules/game/lib/level';
 import { type MagazineTuning, magazineSettingsOf } from '@/modules/game/lib/magazine';
 import type { PropFit } from '@/modules/game/lib/propFit';
@@ -161,6 +162,14 @@ export interface WeaponDefinition {
    * shot: a launcher fires no faster than its rate.
    */
   fire: FireTuning;
+  /**
+   * What makes its shots hit at once (the defaults of `Tuning.hitscans[id]`): in her hands, a shot
+   * hits the first thing on its line within `range` in the step it is fired (`lib/hitscan.ts`),
+   * drawn as a tracer from the muzzle to the hit, and its `tuning.speed` is read by nothing. Only
+   * on a weapon that fires shots, and only hers: an enemy's shots are bolts that fly. None: its
+   * shots fly at its speed.
+   */
+  hitscan?: HitscanTuning;
   /**
    * Its magazine (the defaults of `Tuning.magazines[id]`): it fires `rounds` and then reloads, for
    * `reload` seconds, the whole magazine at once (`lib/magazine.ts`), from its `reserve` of spare
@@ -395,7 +404,15 @@ export function firesBeam(weapon: Pick<WeaponDefinition, 'fire'>): boolean {
 /** The groups of `Tuning` that say what a weapon does, each by the weapon's id. */
 export type WeaponTuningGroups = Pick<
   Tuning,
-  'weapons' | 'fires' | 'magazines' | 'heats' | 'recoils' | 'launchers' | 'grenades' | 'salvos'
+  | 'weapons'
+  | 'fires'
+  | 'hitscans'
+  | 'magazines'
+  | 'heats'
+  | 'recoils'
+  | 'launchers'
+  | 'grenades'
+  | 'salvos'
 >;
 
 /**
@@ -412,6 +429,8 @@ export interface TunedWeapon {
   tuning: WeaponTuning;
   /** How it fires: its file's mode, at the tuning's rate (`Tuning.fires`). */
   fire: FireTuning;
+  /** How far its shot reaches, hitting at once (`Tuning.hitscans`); `null`: its shots fly. */
+  hitscan: HitscanTuning | null;
   /** Its magazine: its file's reserve, at the tuning's rounds and reload (`Tuning.magazines`); `null`: it has none. */
   magazine: MagazineTuning | null;
   /** Its heat (`Tuning.heats`); `null`: it never heats. */
@@ -439,6 +458,7 @@ export function tunedWeapon(definition: WeaponDefinition, tuning: WeaponTuningGr
     id,
     tuning: tuning.weapons[id] ?? definition.tuning,
     fire: { ...definition.fire, ...tuning.fires[id] },
+    hitscan: definition.hitscan ? (tuning.hitscans[id] ?? definition.hitscan) : null,
     // The editor changes a magazine's rounds and reload: its reserve stays as the file has it.
     magazine: definition.magazine ? { ...definition.magazine, ...tuning.magazines[id] } : null,
     heat: definition.heat ? (tuning.heats[id] ?? definition.heat) : null,
@@ -489,6 +509,9 @@ export function defaultTuning({ enemies, player, drones, weapons }: Content): Tu
       weapons.flatMap((weapon) => (firesBeam(weapon) ? [] : [[weapon.id, weapon.tuning]])),
     ),
     fires: Object.fromEntries(weapons.map(({ id, fire }) => [id, fireSettingsOf(fire)])),
+    hitscans: Object.fromEntries(
+      weapons.flatMap(({ id, hitscan }) => (hitscan ? [[id, hitscan]] : [])),
+    ),
     launchers: Object.fromEntries(
       weapons.flatMap(({ id, launcher }) => (launcher ? [[id, launcher]] : [])),
     ),
@@ -553,8 +576,8 @@ function filesNamed({ enemies, sounds }: Content): [string, string][] {
 /**
  * What is wrong with how a weapon fires: what is charged is a salvo, so a weapon fires on a charge
  * exactly when it has one; a burst says how many shots a press asks for, and only a burst does;
- * a beam (`continuous`) fires no rockets, grenades or salvo, and has no magazine to empty; and only
- * a beam heats.
+ * a beam (`continuous`) fires no rockets, grenades or salvo, and has no magazine to empty; only
+ * a beam heats; and only shots hit at once, not rockets, grenades nor a beam.
  */
 function fireProblems({
   id,
@@ -564,6 +587,7 @@ function fireProblems({
   grenade,
   magazine,
   heat,
+  hitscan,
 }: WeaponDefinition): string[] {
   const problems: string[] = [];
 
@@ -593,6 +617,11 @@ function fireProblems({
   if (fire.mode !== 'continuous' && heat) {
     problems.push(
       `The weapon ${id} has a heat and fires "${fire.mode}": only a beam ("continuous") heats.`,
+    );
+  }
+  if (hitscan && (launcher || grenade || salvo || fire.mode === 'continuous')) {
+    problems.push(
+      `The weapon ${id} has a hitscan and ${launcher ? 'a launcher' : grenade ? 'a grenade' : salvo ? 'a salvo' : 'fires a beam ("continuous")'}: only shots hit at once, not rockets, grenades nor a beam.`,
     );
   }
 
@@ -734,7 +763,8 @@ export function contentProblems(content: Content, library: readonly string[]): s
   problems.push(...weapons.flatMap(salvoProblems));
 
   // An enemy fires what its weapon fires: shots or rockets. Grenades are the player's alone, and
-  // so is reloading: an enemy's weapon with a magazine would fire on without one.
+  // so are shots that hit at once and reloading: an enemy's weapon with a magazine would fire on
+  // without one.
   for (const { id, weapon } of enemies) {
     if (weapons.some((each) => each.id === weapon && each.grenade)) {
       problems.push(
@@ -744,6 +774,11 @@ export function contentProblems(content: Content, library: readonly string[]): s
     if (weapons.some((each) => each.id === weapon && firesBeam(each))) {
       problems.push(
         `${id} carries "${weapon}", which fires a beam: an enemy fires bolts, and only the player fires a beam.`,
+      );
+    }
+    if (weapons.some((each) => each.id === weapon && each.hitscan)) {
+      problems.push(
+        `${id} carries "${weapon}", which hits at once (a hitscan): an enemy's shots are bolts that fly, and only the player's hit at once.`,
       );
     }
     if (weapons.some((each) => each.id === weapon && each.magazine)) {

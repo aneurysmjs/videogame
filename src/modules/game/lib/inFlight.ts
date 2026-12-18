@@ -10,7 +10,8 @@ import type { Vec3 } from '@/modules/game/lib/level';
  * motion's; how one is made and how one ends are this, the same for both.
  *
  * Not her gun's shots, the enemies' bolts nor the drones' shots: they are `Flight`s of tracers
- * (`lib/shooting.ts`), which hit and are gone, and burst into nothing.
+ * (`lib/shooting.ts`), which hit and are gone, and burst into nothing, or, from her hitscan gun,
+ * hit at once and never fly (`lib/hitscan.ts`).
  */
 
 /** What every projectile in flight is, whatever moves it. */
