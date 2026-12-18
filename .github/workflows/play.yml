@@ -330,6 +330,14 @@ jobs:
           if [ "$FORCE" = "true" ]; then
             up+=(--force-recreate)
           fi
+          # The container logs to the system's journal (compose.yml): a Docker that cannot would
+          # stop the old container and fail to start the new one. Asked of a container that runs
+          # nothing and is removed at once, before anything restarts.
+          if ! docker run --rm --log-driver journald --log-opt tag=videogame-play-check \
+              --entrypoint true "${IMAGE}:latest"; then
+            echo "::error::the droplet's Docker cannot log to the journal. Nothing was restarted."
+            exit 1
+          fi
           docker compose up "${up[@]}"
           docker image prune -f
           REMOTE
