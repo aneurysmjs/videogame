@@ -643,12 +643,12 @@ export function createEnemyView(
     }
 
     // The health bar shows once it has been hurt, while it is up.
-    bar.visible = up && enemy.health < tuning.maxHealth;
+    bar.visible = up && enemy.health < tuning.health;
     if (bar.visible) {
       const height = figure ? tuning.height + MARKER.above + MARKER.size : ENEMY.height;
       bar.position.set(root.position.x, root.position.y + height + BAR.above, root.position.z);
       bar.quaternion.copy(camera.quaternion);
-      fill.scale.x = enemy.health / tuning.maxHealth;
+      fill.scale.x = enemy.health / tuning.health;
     }
   }
 

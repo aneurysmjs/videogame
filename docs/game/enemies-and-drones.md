@@ -110,8 +110,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     line is clear. They go straight when the line is clear and re-plan every
     `repathInterval`.
   - Each step they move first, then the player (who collides with them like blocks), then the
-    shots (`Target`s, reporting the ids hit), then `hitEnemies`: a type's `maxHealth` hits to
-    go down (3 for type 1), then a respawn at the patrol start its `respawnDelay` later. Enemies **never move into the player** or closer
+    shots (`Target`s, reporting the ids hit), whose damage the damage resolver takes off
+    (`resolveDamage`, `lib/damage.ts`, see Weapons): a type's `health` is in points (75 for
+    type 1, three of her assault rifle's 25), and one goes down at none, then a respawn at the
+    patrol start its `respawnDelay` later. One badly hurt (`ENEMY.badlyHurt`: 25 points or
+    fewer left, of a type with more) takes its places further back. Enemies **never move into
+    the player** or closer
     into each other, so nobody is shoved and nobody gets stuck. The aim (`aimPoint`) counts
     them too.
   - **How much they do is a mode** (`EnemyMode`, `stepEnemies({ mode })`, `Game.setEnemyMode`):
@@ -126,9 +130,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     The fight tests tune every type the same (`everyKind`), so the types rolled change nothing.
   - **Types of enemy are content, not code** (see Content): each is a definition in
     `content/enemies/` (`soldier.json`: `enemyType1`, the armoured soldier; `runner.json`:
-    `enemyType2`, the runner, quicker to move and to fire but down in two hits, and hurting half
-    as much; `rocketeer.json`: `rocketeer`, the soldier with a rocket launcher, see Rocket
-    launcher). **No file in `lib/` names one.** The rules get them as `EnemyWorld.roster`, a
+    `enemyType2`, the runner, quicker to move and to fire but down with 50 health (two of her
+    shots), and hurting half as much; `rocketeer.json`: `rocketeer`, the soldier with a rocket
+    launcher, see Rocket launcher). **No file in `lib/` names one.** The rules get them as `EnemyWorld.roster`, a
     `Roster` of `EnemyKind`s (`{ id, tuning, hold }`: what the rules need, nothing of the look),
     in `order`; `rosterOf(definitions, tuning)` builds it (each type's weapon as `tunedWeapon`
     has it, see Weapons), and `Game.setTuning` builds it again. They fight by the same rules; every rule reads the enemy's own kind (`kindOf`;
@@ -155,7 +159,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       saved settings keep: never change a shipped one (`label` is the name people see).
 
 - **Player health** (`lib/vitals.ts`): bolts (`stepFlight` with the player as the only target)
-  take the `damage` of the weapon that fired them; health comes back after `regenDelay` without a hit. At 0 the player is
+  take the `damage` of the weapon that fired them, through the damage resolver as every hurt
+  is (`resolveDamage`: her 100 points and an enemy's are the same points); health comes back after `regenDelay` without a hit. At 0 the player is
   down: input is ignored except looking around, enemies forget them, and after
   `respawnDelay` they come back at the spawn with a short `spawnShield`. Enemy bolts and the
   player's shots in flight are the same `Flight` data (`lib/shooting.ts`), drawn by two
@@ -177,7 +182,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     the player is down the drones hold fire and sink to the floor; they come back with the
     player at the spawn.
   - Each step, after the player's weapon: drone shots in flight move, `stepDrones` runs and its
-    shots are launched, and their hits go to `hitEnemies` together with the player's. Drone shots
+    shots are launched, and their hits go to the damage resolver together with the player's,
+    `DRONE.shotDamage` (25) each, a constant (no file, no row in the editor). Drone shots
     are a third `Flight`, drawn by a third `createShotView`.
   - Drones can't be hit and block nothing: enemies, bolts and the player's aim ignore them.
   - **Two of them lift her on a jump made in the air** (`DroneOwner.lifted`, from

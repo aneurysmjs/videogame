@@ -135,7 +135,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   (one type's settings right in `enemies`), they are read as the first type's
   (`parseSavedTuning`); saved before weapons were content (a type's `boltSpeed` and
   `boltDamage`), they are read as the weapon that type carries, setting by setting, and a
-  weapon's own saved setting wins.
+  weapon's own saved setting wins; saved while an enemy's health was in hits (a type's
+  `maxHealth`), it is read in points, 25 to a hit, and a weapon no enemy carries keeps its
+  file's `damage` (see Weapons' damage resolver).
   - **To make a value tunable**: move it into the tuning interface and every definition's
     `tuning` (the schema refuses one without it), read it from
     the tuning where it is used, and add a row to `TUNING_FIELDS` (label, hint, min, max, step,
@@ -143,7 +145,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     table, and a test checks every setting has a row with its default in range.
   - Prefer state that stays right when the tuning changes under it: a drone keeps `sinceShot`
     (not a cooldown), so a new fire rate applies at once; `retuneEnemies` shifts the health of
-    enemies of that type already up when its "hits to take down" changes; bolt and drone shot lifetimes are
+    enemies of that type already up when its Health changes (never under a point); bolt and
+    drone shot lifetimes are
     derived from their speed and range (`boltLifetime`, `droneShotLifetime`).
   - **Drone count**: there are four routes; drone `id` flies `routeOf(id)`, and drones sharing a
     route are spread evenly round it (`resizeDrones`, which also adds new ones over the player's

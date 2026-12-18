@@ -10,8 +10,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   thing that bursts needs only a `Burst` and a `BlastTuning`.
   - **Damage falls off evenly** (`blastShare`): all of `blastDamage` at the centre, down to
     `edgeDamage` of it at `blastRadius`, measured to the nearest point of someone's box, and
-    nothing past it. The player takes health; an enemy takes it in hits, one for every
-    `EXPLOSION.hitWorth` (25), so its health can be part of a hit (`woundEnemies`).
+    nothing past it, in points of health for everyone: off her 100, and off an enemy's own
+    `health` (a soldier's 75), through the damage resolver (`resolveDamage`, see Weapons: one
+    call a burst, its square hit with it). Before phase 8 of the weapon spec an enemy took it
+    in hits, one for every 25.
   - **It takes as much as it sees** (`exposureOf`): three lines from the burst up the middle of
     each box, to the legs, the middle and the head (`EXPLOSION.sightLines`); the damage and the
     throw are the share no block crosses. A wall hides all of someone, a barricade (1 m) the
@@ -158,7 +160,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     meets the level and the enemies, never her nor another grenade (`grenadeMembership`).
   - **When it bursts** (`detonation`, `burstsOn`): `impact`, on the first thing it touches;
     `bounce`, on an enemy it touches, bouncing off the level; `timed`, bouncing off everything;
-    and any of them when its `fuse` runs out. Under `GRENADE.lost` it is lost and nothing
+    and any of them when its `fuse` runs out. One that touches the level and an enemy in the
+    same step and bursts on both hits the enemy square (`Burst.struck`), whichever touch the
+    world lists first (phase 8 of the weapon spec: before, the first touch won, and a square hit
+    could be missed). A square hit adds its weapon's `damage` (25) to the blast, on that enemy. Under `GRENADE.lost` it is lost and nothing
     bursts. A knock it does not burst on, harder than `GRENADE.knockSpeed`, is heard
     (`grenadeBounce`, as loud as `clankLoudness` says).
   - **Its blast is an explosion, as a rocket's is** (see Explosions), its radius, damage,

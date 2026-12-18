@@ -120,7 +120,7 @@ describe('tuningSchema', () => {
       ...DEFAULT_TUNING,
       enemies: {
         ...DEFAULT_TUNING.enemies,
-        [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], maxHealth: 2.5 },
+        [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], health: 62.5 },
       },
     };
 
@@ -175,7 +175,7 @@ describe('parseSavedTuning', () => {
       drones: { ...DEFAULT_TUNING.drones, count: 9, orbitSpeed: 2.5 },
       enemies: {
         ...DEFAULT_TUNING.enemies,
-        [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], share: 3, maxHealth: 8 },
+        [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], share: 3, health: 200 },
       },
       weapons: {
         ...DEFAULT_TUNING.weapons,
@@ -261,6 +261,47 @@ describe('parseSavedTuning', () => {
     expect(read.weapons[id].speed).toBe(30);
   });
 
+  it("reads a draft saved while enemies' health was in hits: in points, her weapons' damage as their defaults", () => {
+    const inHits = Object.fromEntries(
+      TYPES.map((id) => {
+        const { health: _health, ...rest } = DEFAULT_TUNING.enemies[id];
+        return [id, { ...rest, maxHealth: 4 }];
+      }),
+    );
+    const weapons = Object.fromEntries(
+      SHOOTING.map((id) => [id, { ...DEFAULT_TUNING.weapons[id], damage: 15 }]),
+    );
+    const carried = (id: string) => CONTENT.enemies.some(({ weapon }) => weapon === id);
+    const hers = SHOOTING.filter((id) => !carried(id));
+    const read = parseSavedTuning(saved({ ...DEFAULT_TUNING, enemies: inHits, weapons }));
+
+    // Four hits, at 25 a hit.
+    for (const id of TYPES) {
+      expect(read.enemies[id]).toEqual({ ...DEFAULT_TUNING.enemies[id], health: 100 });
+    }
+    // Her shots took a hit off an enemy then, whatever their damage: it did nothing, and is not kept.
+    expect(hers.length).toBeGreaterThan(0);
+    for (const id of hers) {
+      expect(read.weapons[id].damage).toBe(DEFAULT_TUNING.weapons[id].damage);
+    }
+    // A weapon an enemy carries hurt her then as now: its damage is kept.
+    expect(read.weapons[FIRST.weapon].damage).toBe(15);
+    expect(tuningSchema.safeParse(read).success).toBe(true);
+
+    // Saved since, in points: a health saved wins over one left in hits, and every damage is kept.
+    const since = parseSavedTuning(
+      saved({
+        ...DEFAULT_TUNING,
+        enemies: { [FIRST.id]: { ...DEFAULT_TUNING.enemies[FIRST.id], health: 120, maxHealth: 4 } },
+        weapons,
+      }),
+    );
+    expect(since.enemies[FIRST.id].health).toBe(120);
+    for (const id of hers) {
+      expect(since.weapons[id].damage).toBe(15);
+    }
+  });
+
   it("reads a launcher's or a grenade launcher's cooldown saved before every weapon had a fire as its rate", () => {
     const [rocketId, launcher] = Object.entries(DEFAULT_TUNING.launchers)[0];
     const [grenadeId, grenade] = Object.entries(DEFAULT_TUNING.grenades)[0];
@@ -338,7 +379,7 @@ describe('parseSavedTuning', () => {
     const raw = saved({
       drones: { ...DEFAULT_TUNING.drones, count: 99, range: 20, orbitSize: 'big' },
       enemies: {
-        [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], maxHealth: 2.5, chaseSpeed: 5 },
+        [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], health: 62.5, chaseSpeed: 5 },
       },
     });
     const tuning = parseSavedTuning(raw);
@@ -365,12 +406,13 @@ describe('parseSavedTuning', () => {
   });
 
   it('reads enemies saved before there were types as the first type, the others as defaults', () => {
-    const { share: _share, ...older } = DEFAULT_TUNING.enemies[FIRST.id];
+    const { share: _share, health: _health, ...older } = DEFAULT_TUNING.enemies[FIRST.id];
     const tuning = parseSavedTuning(saved({ enemies: { ...older, maxHealth: 6, sightRange: 30 } }));
 
+    // Its health was in hits then: six hits' worth.
     expect(tuning.enemies[FIRST.id]).toEqual({
       ...DEFAULT_TUNING.enemies[FIRST.id],
-      maxHealth: 6,
+      health: 150,
       sightRange: 30,
     });
     expect(tuning.enemies[SECOND.id]).toEqual(DEFAULT_TUNING.enemies[SECOND.id]);

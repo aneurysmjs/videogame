@@ -54,6 +54,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     noise is heard in the step after it was made, and a cut's pieces are what the rest of the
     step's beam meets. Each of them fails with its part moved. Move a part only with a test
     that says why.
+  - **Every hurt goes through the damage resolver** (`resolveDamage`, `lib/damage.ts`, see
+    Weapons) in the part that caused it: the hits (her shots and the drones', one call), each
+    burst (its blast and square hit on her and the enemies, one call a burst: before phase 8 of
+    the weapon spec her share of every blast waited for the bolts' part), the laser's cuts, and
+    the bolts (one call a type). Summed in a call and taken off once, so someone hit twice at
+    once goes down once.
   - **What it causes outside itself is a list of events** (`GameEvent`, in the order they
     happened): `sound` (a named sound, already heard from where she stood), `file` (an enemy's
     own sound), `loop` (the laser's hum and its sizzle, each every step, `null` to stop),

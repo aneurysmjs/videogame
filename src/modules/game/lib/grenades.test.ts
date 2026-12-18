@@ -397,7 +397,7 @@ describe('flyGrenades', () => {
   it('bursts one set to `impact` on the first thing it touches, once, and takes it out', () => {
     const world = fakeWorld();
     world.put(1, vec(0, 0.12, -6));
-    // Two touches in one step: one burst.
+    // Two touches in one step: one burst, on someone square though the floor was listed first.
     const stepped = stepOne(world, 'impact', [
       touching({ kind: 'level' }),
       touching({ kind: 'mover', id: 3 }),
@@ -410,7 +410,7 @@ describe('flyGrenades', () => {
     });
 
     expect(stepped.bursts).toEqual<Burst[]>([
-      { at: vec(0, 0.12, -6), weapon: WEAPON, by: ROCKET.player, struck: null },
+      { at: vec(0, 0.12, -6), weapon: WEAPON, by: ROCKET.player, struck: 3 },
     ]);
     expect(stepped.state.flying).toEqual([]);
     expect(world.calls.filter((call) => call.startsWith('remove'))).toEqual(['remove 1']);
@@ -421,6 +421,18 @@ describe('flyGrenades', () => {
     const { bursts } = stepOne(fakeWorld(), 'impact', [touching({ kind: 'mover', id: 3 })]);
 
     expect(bursts.map(({ struck }) => struck)).toEqual([3]);
+  });
+
+  it('strikes someone it touched in the step whichever touch the world listed first', () => {
+    const struck = (touches: Touch[]) =>
+      stepOne(fakeWorld(), 'impact', touches).bursts.map((burst) => burst.struck);
+    const floor = touching({ kind: 'level' });
+    const someone = touching({ kind: 'mover', id: 3 });
+
+    expect(struck([floor, someone])).toEqual([3]);
+    expect(struck([someone, floor])).toEqual([3]);
+    // The floor alone: nobody struck.
+    expect(struck([floor])).toEqual([null]);
   });
 
   it('bounces one set to `bounce` off the level, heard, and bursts it on someone', () => {

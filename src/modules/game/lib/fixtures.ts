@@ -38,7 +38,7 @@ import type { Hold, HoldPlace, WeaponTuning } from '@/modules/game/lib/weapon';
 /** The first type, the soldier. */
 const SOLDIER: EnemyTuning = {
   share: 1,
-  maxHealth: 3,
+  health: 75,
   respawnDelay: 5,
   patrolSpeed: 2.2,
   chaseSpeed: 3.6,
@@ -58,7 +58,7 @@ const SOLDIER: EnemyTuning = {
 /** The second type, the runner: quicker, frailer, hurting half as much. */
 const RUNNER: EnemyTuning = {
   share: 1,
-  maxHealth: 2,
+  health: 50,
   respawnDelay: 4,
   patrolSpeed: 2.6,
   chaseSpeed: 4.4,
@@ -81,8 +81,8 @@ const RIFLE_SHOTS: WeaponTuning = { speed: 18, damage: 10 };
 /** The runner's light rifle's: faster, hurting half as much. */
 const LIGHT_RIFLE_SHOTS: WeaponTuning = { speed: 22, damage: 5 };
 
-/** The player's compact gun's: her tracers. */
-const GUN_SHOTS: WeaponTuning = { speed: 60, damage: 5 };
+/** The player's compact gun's: her tracers, each taking 25 off the enemy it hits. */
+const GUN_SHOTS: WeaponTuning = { speed: 60, damage: 25 };
 
 /** Her gun fires as long as the trigger is held, 500 shots a minute (0.12 s apart). */
 export const TEST_GUN_FIRE: FireTuning = Object.freeze({ mode: 'automatic', rate: 500 });
@@ -110,8 +110,8 @@ export const TEST_ROCKETS: LauncherTuning = Object.freeze({
   knockback: 9,
 });
 
-/** The grenade launcher's shells as they leave it: in a visible arc, nothing more on a square hit. */
-const GRENADE_SHOTS: WeaponTuning = { speed: 25, damage: 0 };
+/** The grenade launcher's shells as they leave it: in a visible arc, 25 more on a square hit. */
+const GRENADE_SHOTS: WeaponTuning = { speed: 25, damage: 25 };
 
 /**
  * The grenade launcher without a salvo: 75 grenades a minute (0.8 s apart) while the trigger is
@@ -530,7 +530,7 @@ export const TEST_BRUTE = testEnemy({
   label: 'Brute',
   order: 3,
   model: 'brute',
-  tuning: { ...SOLDIER, maxHealth: 6, chaseSpeed: 2.8, height: 2 },
+  tuning: { ...SOLDIER, health: 150, chaseSpeed: 2.8, height: 2 },
   // Broader than the others: its weapon is held further out (and the cannon is longer).
   hold: { side: 0.2, height: 1.2, forward: 0.05 },
   weapon: TEST_CANNON.id,

@@ -14,19 +14,20 @@ import {
   rosterOf,
   type Wielder,
 } from '@/modules/game/lib/content';
+import { resolveDamage } from '@/modules/game/lib/damage';
 import {
   boltLifetime,
   createEnemies,
   createEnemyWorld,
   type Enemy,
   enemyTargets,
-  hitEnemies,
   type Roster,
   stepEnemies,
 } from '@/modules/game/lib/enemies';
 import { intervalOf } from '@/modules/game/lib/fire';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { playerBox } from '@/modules/game/lib/physics';
+import { ROCKET } from '@/modules/game/lib/rockets';
 import {
   EMPTY_FLIGHT,
   EMPTY_SHOTS,
@@ -37,7 +38,7 @@ import {
   stepFlight,
   stepShooting,
 } from '@/modules/game/lib/shooting';
-import { damage, FRESH_VITALS, isAlive, stepVitals } from '@/modules/game/lib/vitals';
+import { FRESH_VITALS, isAlive, stepVitals } from '@/modules/game/lib/vitals';
 import type { Hold, WeaponDesign, WeaponTuning } from '@/modules/game/lib/weapon';
 import {
   canFire,
@@ -63,7 +64,7 @@ interface CarriedAsItWas {
   shot: ShotStyle;
   /** Its `boltSpeed` (the player's: `SHOOTING.projectileSpeed`). */
   speed: number;
-  /** Its `boltDamage`; none for the player, whose shots took one hit off an enemy. */
+  /** Its `boltDamage`; none for the player, whose shots took one hit off an enemy (`A_HIT`). */
   damage?: number;
 }
 
@@ -95,6 +96,12 @@ const AS_THEY_WERE: Record<string, CarriedAsItWas> = {
   },
 };
 
+/**
+ * What one of her shots took off an enemy then, one hit, in points (health was counted in hits
+ * until phase 8 of the weapon spec, a hit worth 25 of a blast's damage).
+ */
+const A_HIT = 25;
+
 /** A character of the shipped content by who it is: `player`, or a type of enemy's id. */
 function wielderOf(who: string): Wielder {
   return who === 'player'
@@ -111,7 +118,7 @@ interface Arms {
   hold: Hold;
   /** The fewest seconds between her shots: what her gun's fire rate leaves. */
   interval: number;
-  /** How fast her shots fly. */
+  /** How fast her shots fly, and what each takes off the enemy it hits. */
   gun: WeaponTuning;
 }
 
@@ -136,7 +143,7 @@ function armsAsTheyWere(enemies: readonly EnemyDefinition[]): Arms {
     hold: AS_THEY_WERE.player.hold,
     // `SHOOTING.fireInterval`, hers whatever she carried, before every weapon had a `fire`.
     interval: 0.12,
-    gun: was(AS_THEY_WERE.player),
+    gun: { ...was(AS_THEY_WERE.player), damage: A_HIT },
   };
 }
 
@@ -234,9 +241,21 @@ function fight(arms: Arms): Fight {
     });
     shots = shot.state;
     gun = shot.fired ? fire(was, inHand) : was;
-    const hit = hitEnemies(enemies, shot.hits, position);
+    // What they hit, and what hit her, taken off as the game's step does (`resolveDamage`).
+    const hit = resolveDamage(
+      { enemies, vitals },
+      {
+        damages: shot.hits.map((id) => ({
+          to: id,
+          amount: arms.gun.damage,
+          kind: 'shot',
+          from: position,
+        })),
+        untouchable: false,
+      },
+    );
     enemies = hit.enemies;
-    downed += hit.downed;
+    downed += hit.downed.length;
 
     let struck = vitals;
     for (const type of types) {
@@ -247,7 +266,18 @@ function fight(arms: Arms): Fight {
         lifetime: boltLifetime(arms.bolts[type]),
       });
       bolts = { ...bolts, [type]: flown.state };
-      struck = damage(struck, flown.hits.length, arms.bolts[type].damage);
+      struck = resolveDamage(
+        { enemies, vitals: struck },
+        {
+          damages: flown.hits.map(() => ({
+            to: ROCKET.player,
+            amount: arms.bolts[type].damage,
+            kind: 'shot',
+            from: null,
+          })),
+          untouchable: false,
+        },
+      ).vitals;
     }
     const ticked = stepVitals(struck, STEP);
     vitals = ticked.vitals;

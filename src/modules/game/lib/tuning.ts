@@ -149,12 +149,12 @@ const ENEMY_FIELDS: Fields<EnemyTuning> = [
     unit: '',
   },
   {
-    key: 'maxHealth',
-    label: 'tuning.enemies.maxHealth.label',
-    hint: 'tuning.enemies.maxHealth.hint',
-    min: 1,
-    max: 10,
-    step: 1,
+    key: 'health',
+    label: 'tuning.enemies.health.label',
+    hint: 'tuning.enemies.health.hint',
+    min: 5,
+    max: 250,
+    step: 5,
     unit: '',
   },
   {

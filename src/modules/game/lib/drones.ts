@@ -106,6 +106,8 @@ export const DRONE = {
   follow: 8,
   /** Quick: a strafing enemy has moved less than its own width before one lands. */
   shotSpeed: 60,
+  /** Points of health one of its shots takes off the enemy it hits (`lib/damage.ts`). */
+  shotDamage: 25,
   /** How far past its range a shot that misses flies before it is gone. */
   shotOverreach: 7,
   /** Room kept between its body and a block. */

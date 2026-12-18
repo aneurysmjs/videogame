@@ -116,6 +116,9 @@ src/modules/game/
                 #   blastShare (linear falloff), exposureOf (how much of someone it sees),
                 #   blastWounds (hurt and thrown), blastShoves (an impulse over each thing's
                 #   mass), blastSafe; the explosions drawn (addExplosion, ageExplosions)
+    damage.ts   # the damage resolver (see Weapons): Damage (to whom, how many points, what
+                #   kind, from where), resolveDamage (on the enemies and her, summed a call,
+                #   taken off once), damageEnemies (the enemies' part, the laser's cut too)
     salvo.ts    # a grenade launcher's salvo (SalvoTuning): stepSalvo (idle, charging, firing),
                 #   rangeAt (how far it has charged), targetAhead (the circle's middle),
                 #   impactPoints (a point in it for each grenade); Targeting, what is drawn of it
@@ -160,8 +163,8 @@ src/modules/game/
                 #   easily one turns, from its mesh (Inertia, invInertiaOf)
     vec3.ts     # vector and quaternion helpers on plain { x, y, z } data
     enemies.ts  # enemy types (EnemyKind, Roster, rollType), moods, perception, fighting, searching,
-                #   hearing, hits (woundEnemies: parts of one, from a blast), throws
-                #   (throwEnemies, offItsFeet: a blast's), respawning: stepEnemies, hitEnemies
+                #   hearing, being hurt (wounded, felled: the damage resolver's), throws
+                #   (throwEnemies, offItsFeet: a blast's), respawning: stepEnemies
     tactics.ts  # the thinking behind a fight, as geometry: leadAim (aim ahead of a mover),
                 #   pickSpot (where to shoot from), isHidden and pickShelter (where to get out
                 #   of sight), pickBound and wayInShadow (the hidden place on the way somewhere,
