@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type CameraSettings, orbitOf, radians } from '@/modules/game/lib/camera';
 import { TEST_CAMERA } from '@/modules/game/lib/fixtures';
 import {
+  aimingAt,
   blurMouse,
   buttonChanged,
   buttonDown,
@@ -9,6 +10,7 @@ import {
   initialMouse,
   lookFrom,
   MOUSE,
+  type MouseSettings,
   type MouseState,
   pointerMove,
   readTrigger,
@@ -277,5 +279,19 @@ describe('the right button', () => {
     expect(buttonChanged(shooting, { button: 1, buttons: LEFT_DOWN | 4, locked: LOCKED })).toBe(
       shooting,
     );
+  });
+});
+
+describe('aimingAt', () => {
+  it('turns the camera at a share of its own speed: a heavy weapon aims slower', () => {
+    const slow = aimingAt(TEST_CAMERA, 0.5);
+    const move = { movementX: 40, movementY: 0 };
+    const turned = (settings: MouseSettings) =>
+      pointerMove(INITIAL_MOUSE, move, settings).orbit.yaw - DEFAULT_ORBIT.yaw;
+
+    expect(slow.mouseSpeed).toBe(TEST_CAMERA.mouseSpeed * 0.5);
+    expect(turned(slow)).toBeCloseTo(turned(TEST_CAMERA) * 0.5);
+    // At 1, the camera's own settings, as they were.
+    expect(aimingAt(TEST_CAMERA, 1)).toBe(TEST_CAMERA);
   });
 });

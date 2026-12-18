@@ -68,6 +68,24 @@ function clamp(value: number, min: number, max: number): number {
 export type MouseSettings = Pick<CameraSettings, 'mouseSpeed' | 'tiltAtTop' | 'tiltAtBottom'>;
 
 /**
+ * How fast the mouse aims with a weapon in her hand (phase 9 of the owner's weapon spec): `speed`
+ * times the camera's `mouseSpeed`, so a heavy weapon turns slower. Her weapon's `aim`; a weapon
+ * without one aims at the camera's own speed. The mouse's alone: the arrow keys turn as they do.
+ */
+export interface AimTuning {
+  /** A share of the camera's `mouseSpeed`: 1 is the camera's own, less is slower. */
+  speed: number;
+}
+
+/** Every weapon's aim, by its id: only the weapons that have one. */
+export type AimTunings = Record<string, AimTuning>;
+
+/** `settings` with the mouse turning at `speed` of their own (`AimTuning`): the same at 1. */
+export function aimingAt(settings: MouseSettings, speed: number): MouseSettings {
+  return speed === 1 ? settings : { ...settings, mouseSpeed: settings.mouseSpeed * speed };
+}
+
+/**
  * The mouse moved over the game while the pointer is locked: the camera turns with it and tilts,
  * `mouseSpeed` degrees for 100 pixels, never further up than `tiltAtTop` nor further down than
  * `tiltAtBottom`.

@@ -26,6 +26,8 @@ import {
   TEST_GUN,
   TEST_HEAT,
   TEST_HITSCAN,
+  TEST_HANDLING,
+  TEST_HANDLING_GUN,
   TEST_HITSCAN_GUN,
   TEST_HOT_LASER,
   TEST_LASER,
@@ -123,6 +125,8 @@ const UNTUNED: RosterTuning = {
   weapons: {},
   fires: {},
   hitscans: {},
+  handlings: {},
+  aims: {},
   launchers: {},
   magazines: {},
   heats: {},
@@ -143,6 +147,8 @@ describe('tunedWeapon', () => {
       magazine: TEST_MAGAZINE,
       heat: null,
       recoil: TEST_RECOIL,
+      handling: null,
+      aim: null,
       launcher: null,
       grenade: TEST_GRENADES,
       salvo: TEST_SALVO,
@@ -150,6 +156,29 @@ describe('tunedWeapon', () => {
     // Its own numbers, not copies of them.
     expect(tuned.tuning).toBe(TEST_SALVO_LAUNCHER.tuning);
     expect(tuned.recoil).toBe(TEST_RECOIL);
+  });
+
+  it('gives a gun its handling and a weapon its aim as tuned, or as its file has them, and none to one without', () => {
+    const id = TEST_HANDLING_GUN.id;
+    const aiming = { ...TEST_HANDLING_GUN, aim: { speed: 0.5 } };
+
+    expect(tunedWeapon(TEST_HANDLING_GUN, UNTUNED).handling).toBe(TEST_HANDLING);
+    expect(
+      tunedWeapon(TEST_HANDLING_GUN, {
+        ...UNTUNED,
+        handlings: { [id]: { ...TEST_HANDLING, spread: 3 } },
+      }).handling,
+    ).toEqual({ ...TEST_HANDLING, spread: 3 });
+    expect(
+      tunedWeapon(TEST_GUN, { ...UNTUNED, handlings: { [TEST_GUN.id]: TEST_HANDLING } }).handling,
+    ).toBeNull();
+    expect(tunedWeapon(aiming, UNTUNED).aim).toEqual({ speed: 0.5 });
+    expect(tunedWeapon(aiming, { ...UNTUNED, aims: { [id]: { speed: 1.5 } } }).aim).toEqual({
+      speed: 1.5,
+    });
+    expect(
+      tunedWeapon(TEST_GUN, { ...UNTUNED, aims: { [TEST_GUN.id]: { speed: 2 } } }).aim,
+    ).toBeNull();
   });
 
   it('gives a hitscan gun its range as tuned, or as its file has it, and none to a gun whose shots fly', () => {
@@ -573,6 +602,39 @@ describe('contentProblems', () => {
         LIBRARY,
       ),
     ).toEqual([expect.stringContaining(`carries "${TEST_HITSCAN_GUN.id}", which hits at once`)]);
+  });
+
+  it('wants only shots to handle: not rockets, grenades nor a beam', () => {
+    const handling = (id: string) =>
+      contentProblems(withWeapon(id, { handling: TEST_HANDLING }), LIBRARY).filter((problem) =>
+        problem.includes('has a handling'),
+      );
+
+    expect(handling(TEST_GUN.id)).toEqual([]);
+    expect(handling(TEST_LAUNCHER.id)).toEqual([expect.stringContaining('a launcher')]);
+    expect(handling(TEST_GRENADE_LAUNCHER.id)).toEqual([expect.stringContaining('a grenade')]);
+    expect(handling(TEST_LASER.id)).toEqual([expect.stringContaining('fires a beam')]);
+  });
+
+  it('lets her gun handle, and no enemy’s: their AI aims its own shots', () => {
+    const hers = {
+      ...TEST_CONTENT,
+      player: { ...TEST_CONTENT.player, weapon: TEST_HANDLING_GUN.id },
+      weapons: [...TEST_CONTENT.weapons, TEST_HANDLING_GUN],
+    };
+
+    expect(contentProblems(hers, LIBRARY)).toEqual([]);
+    expect(
+      contentProblems(
+        {
+          ...hers,
+          enemies: hers.enemies.map((each, index) =>
+            index === 0 ? { ...each, weapon: TEST_HANDLING_GUN.id } : each,
+          ),
+        },
+        LIBRARY,
+      ),
+    ).toEqual([expect.stringContaining(`carries "${TEST_HANDLING_GUN.id}", which has a handling`)]);
   });
 
   it('wants a beam to fire nothing else: no rockets, no grenades, no salvo, no rounds', () => {

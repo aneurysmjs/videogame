@@ -4,9 +4,11 @@ import type { EnemyTuning, EnemyTunings } from '@/modules/game/lib/enemies';
 import type { EnemySounds } from '@/modules/game/lib/enemySounds';
 import type { FireSettings, FireSettingTunings } from '@/modules/game/lib/fire';
 import type { GrenadeSettings, GrenadeSettingTunings } from '@/modules/game/lib/grenades';
+import type { HandlingTuning, HandlingTunings } from '@/modules/game/lib/handling';
 import type { HeatTuning, HeatTunings } from '@/modules/game/lib/heat';
 import type { HitscanTuning, HitscanTunings } from '@/modules/game/lib/hitscan';
 import type { MagazineSettings, MagazineSettingTunings } from '@/modules/game/lib/magazine';
+import type { AimTuning, AimTunings } from '@/modules/game/lib/mouse';
 import type { RecoilTuning, RecoilTunings } from '@/modules/game/lib/recoil';
 import type { LauncherTuning, LauncherTunings } from '@/modules/game/lib/rockets';
 import type { SalvoTuning, SalvoTunings } from '@/modules/game/lib/salvo';
@@ -65,6 +67,16 @@ export interface Tuning {
    */
   recoils: RecoilTunings;
   /**
+   * How each weapon with a handling handles as she fires it, by its id: its recoil and spread, in
+   * the rules (`WeaponDefinition.handling`: her assault rifle).
+   */
+  handlings: HandlingTunings;
+  /**
+   * How fast the mouse aims with each weapon with an aim in her hand, by its id: a share of the
+   * camera's mouse speed (`WeaponDefinition.aim`: her weapons).
+   */
+  aims: AimTunings;
+  /**
    * What each grenade launcher's grenades do, of what the editor changes (`GrenadeSettings`), by
    * its weapon's id: only the weapons that fire grenades (`WeaponDefinition.grenade`).
    */
@@ -93,6 +105,8 @@ export type TuningGroup =
   | 'magazines'
   | 'heats'
   | 'recoils'
+  | 'handlings'
+  | 'aims'
   | 'grenades'
   | 'salvos';
 
@@ -104,6 +118,8 @@ export const WEAPON_GROUPS = [
   'magazines',
   'heats',
   'recoils',
+  'handlings',
+  'aims',
   'launchers',
   'grenades',
   'salvos',
@@ -115,7 +131,7 @@ export type WeaponGroup = (typeof WEAPON_GROUPS)[number];
  * What a setting is counted in: `s` for seconds, `×` for a multiple, `N·s` for an impulse… Empty
  * for a plain count.
  */
-export type Unit = '' | 'm' | 'm/s' | 'N·s' | 's' | '°' | '×' | '/min';
+export type Unit = '' | 'm' | 'm/s' | 'N·s' | 's' | '°' | '°/s' | '×' | '/min';
 
 /**
  * One setting, as the editor shows it. Its label and hint are keys of the studio's text
@@ -488,6 +504,100 @@ const RECOIL_FIELDS: Fields<RecoilTuning> = [
   },
 ];
 
+/**
+ * How a weapon handles as she fires it, in the rules (`lib/handling.ts`): each row turned up does
+ * more of what it says (a wider spread, a stronger kick, a quicker recovery). Its spread at rest
+ * is a fraction of a degree; its spread from firing, moving and jumping a few degrees; its kick a
+ * fraction of a degree a shot.
+ */
+const HANDLING_FIELDS: Fields<HandlingTuning> = [
+  {
+    key: 'spread',
+    label: 'tuning.handlings.spread.label',
+    hint: 'tuning.handlings.spread.hint',
+    min: 0,
+    max: 5,
+    step: 0.05,
+    unit: '°',
+  },
+  {
+    key: 'bloom',
+    label: 'tuning.handlings.bloom.label',
+    hint: 'tuning.handlings.bloom.hint',
+    min: 0,
+    max: 1,
+    step: 0.01,
+    unit: '°',
+  },
+  {
+    key: 'maxBloom',
+    label: 'tuning.handlings.maxBloom.label',
+    hint: 'tuning.handlings.maxBloom.hint',
+    min: 0,
+    max: 10,
+    step: 0.1,
+    unit: '°',
+  },
+  {
+    key: 'moving',
+    label: 'tuning.handlings.moving.label',
+    hint: 'tuning.handlings.moving.hint',
+    min: 0,
+    max: 5,
+    step: 0.1,
+    unit: '°',
+  },
+  {
+    key: 'jumping',
+    label: 'tuning.handlings.jumping.label',
+    hint: 'tuning.handlings.jumping.hint',
+    min: 0,
+    max: 10,
+    step: 0.1,
+    unit: '°',
+  },
+  {
+    key: 'vertical',
+    label: 'tuning.handlings.vertical.label',
+    hint: 'tuning.handlings.vertical.hint',
+    min: 0,
+    max: 2,
+    step: 0.01,
+    unit: '°',
+  },
+  {
+    key: 'horizontal',
+    label: 'tuning.handlings.horizontal.label',
+    hint: 'tuning.handlings.horizontal.hint',
+    min: 0,
+    max: 2,
+    step: 0.01,
+    unit: '°',
+  },
+  {
+    key: 'recovery',
+    label: 'tuning.handlings.recovery.label',
+    hint: 'tuning.handlings.recovery.hint',
+    min: 1,
+    max: 40,
+    step: 0.5,
+    unit: '°/s',
+  },
+];
+
+/** How fast the mouse aims with a weapon in her hand: from a quarter of the camera's to twice it. */
+const AIM_FIELDS: Fields<AimTuning> = [
+  {
+    key: 'speed',
+    label: 'tuning.aims.speed.label',
+    hint: 'tuning.aims.speed.hint',
+    min: 0.25,
+    max: 2,
+    step: 0.05,
+    unit: '×',
+  },
+];
+
 /** The launchers' row for `key`: a grenade's blast is a rocket's, held to the same ranges. */
 function blastRow<
   K extends 'blastRadius' | 'blastDamage' | 'edgeDamage' | 'blastPush' | 'knockback',
@@ -599,6 +709,8 @@ export interface TuningFields {
   magazines: Fields<MagazineSettings>;
   heats: Fields<HeatTuning>;
   recoils: Fields<RecoilTuning>;
+  handlings: Fields<HandlingTuning>;
+  aims: Fields<AimTuning>;
   grenades: Fields<GrenadeSettings>;
   salvos: Fields<SalvoTuning>;
 }
@@ -607,7 +719,8 @@ export interface TuningFields {
  * The rows of each group. The enemies' are those of one type: each type has them all, so their
  * values are at `enemies.<type>.<key>`; the weapons' likewise, at `weapons.<weapon>.<key>`, and
  * the other weapons' groups (`WEAPON_GROUPS`: fires, hitscans, launchers, magazines, heats,
- * recoils, grenades, salvos) at `<group>.<weapon>.<key>`, for the weapons that have one.
+ * recoils, handlings, aims, grenades, salvos) at `<group>.<weapon>.<key>`, for the weapons that
+ * have one.
  */
 export const TUNING_FIELDS: TuningFields = {
   character: [
@@ -757,6 +870,8 @@ export const TUNING_FIELDS: TuningFields = {
   magazines: MAGAZINE_FIELDS,
   heats: HEAT_FIELDS,
   recoils: RECOIL_FIELDS,
+  handlings: HANDLING_FIELDS,
+  aims: AIM_FIELDS,
   grenades: GRENADE_FIELDS,
   salvos: SALVO_FIELDS,
 };

@@ -322,9 +322,10 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   `TEST_SALVO_FIRE`, charged; `TEST_LASER_FIRE`, continuous), and, in no content until a test
   puts them in, `TEST_BURST_RIFLE`, her gun firing in bursts (`TEST_BURST_FIRE`, 3 shots a
   press), `TEST_HOT_LASER`, her laser with a heat (`TEST_HEAT`: a second of beam, half a second
-  to cool), `TEST_RESERVE`, the grenade launcher's magazine with 4 spare rounds, and
-  `TEST_HITSCAN_GUN`, her gun with shots that hit at once (`TEST_HITSCAN`: out to 30 m). The
-  step's tests play on them
+  to cool), `TEST_RESERVE`, the grenade launcher's magazine with 4 spare rounds,
+  `TEST_HITSCAN_GUN`, her gun with shots that hit at once (`TEST_HITSCAN`: out to 30 m), and
+  `TEST_HANDLING_GUN`, her gun climbing and spreading as it fires (`TEST_HANDLING`: a 1° cone,
+  a degree up a shot, back at 10° a second). The step's tests play on them
   with `createBoxLaserPort` (`lib/testLaserPort.ts`) for the laser, and the grenades' on a real
   Rapier world (`createPhysicsWorld`, Rapier's WASM running in Node). Tests of the
   editor, the schema and saved settings read the shipped definitions (`CONTENT`) and

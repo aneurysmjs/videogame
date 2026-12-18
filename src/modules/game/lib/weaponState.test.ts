@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TEST_HEAT, TEST_MAGAZINE, TEST_RESERVE } from '@/modules/game/lib/fixtures';
+import { TEST_HANDLING, TEST_HEAT, TEST_MAGAZINE, TEST_RESERVE } from '@/modules/game/lib/fixtures';
 import {
   ask,
   canFire,
@@ -10,6 +10,7 @@ import {
   outOfRounds,
   READY_WEAPON,
   READY_WEAPONS,
+  recoil,
   refill,
   reload,
   setWeapon,
@@ -50,8 +51,14 @@ function weapon(changes: Partial<WeaponState> = {}): WeaponState {
 
 /** Two weapons part-way through a fight: one cooling down and reloading, one with a click kept. */
 const MID_FIGHT: WeaponStates = frozen({
-  a: { cooldown: 0.5, pending: 0, magazine: { rounds: 1, loading: 0.7 }, heat: null },
-  b: { cooldown: 0, pending: 1, magazine: null, heat: null },
+  a: {
+    cooldown: 0.5,
+    pending: 0,
+    magazine: { rounds: 1, loading: 0.7 },
+    heat: null,
+    handling: null,
+  },
+  b: { cooldown: 0, pending: 1, magazine: null, heat: null, handling: null },
 });
 
 /** Every state a weapon can be in, as a record and what it is read with. */
@@ -80,6 +87,7 @@ describe('weaponStateOf', () => {
       pending: 0,
       magazine: null,
       heat: null,
+      handling: null,
     });
     expect(weaponStateOf(MID_FIGHT, 'c')).toBe(READY_WEAPON);
   });
@@ -188,6 +196,7 @@ describe('fire', () => {
       pending: 0,
       magazine: { rounds: FULL - 1, loading: null },
       heat: null,
+      handling: null,
     });
   });
 
@@ -364,6 +373,73 @@ describe('refill', () => {
   });
 });
 
+describe('a gun that handles (phase 9 of the weapon spec)', () => {
+  const handlings = { a: TEST_HANDLING };
+  /** Time passes for `weapons`, a step. */
+  const later = (weapons: WeaponStates) =>
+    update(weapons, { magazines: {}, heats: {}, handlings, beam: null, dt: STEP }).weapons;
+
+  it('kicks as it fires: her aim up, and its spread grown, and a settled one kicked from none', () => {
+    const kicked = recoil(frozen(weapon()), { tuning: TEST_HANDLING, roll: [1, 2, 0] });
+
+    expect(kicked.handling?.up).toBe(TEST_HANDLING.vertical);
+    expect(kicked.handling?.bloom).toBe(TEST_HANDLING.bloom);
+    expect(recoil(kicked, { tuning: TEST_HANDLING, roll: [1, 3, 0] }).handling?.up).toBe(
+      2 * TEST_HANDLING.vertical,
+    );
+  });
+
+  it('gives back the very record when a shot leaves it settled', () => {
+    const still = { ...TEST_HANDLING, vertical: 0, horizontal: 0, bloom: 0 };
+    const ready = frozen(weapon());
+
+    expect(recoil(ready, { tuning: still, roll: [1] })).toBe(ready);
+  });
+
+  it('comes back only once it has stopped firing: never while its cooldown runs', () => {
+    const thrown = { up: 1, right: 0, bloom: 1 };
+    const firing = frozen({ a: weapon({ cooldown: 2 * STEP, handling: thrown }) });
+
+    // Its cooldown runs out in this step: it may fire in it, so nothing comes back yet.
+    const ready = later(later(firing));
+    expect(ready.a.cooldown).toBe(0);
+    expect(ready.a.handling).toBe(thrown);
+
+    // A step begun with it out, and not fired in: it comes back.
+    const back = later(ready).a.handling;
+    expect(back?.up).toBeCloseTo(1 - TEST_HANDLING.recovery * STEP);
+    expect(back?.bloom).toBeCloseTo(1 - TEST_HANDLING.recovery * STEP);
+  });
+
+  it('comes back in her hand or not, and is settled once back: then the very same weapons', () => {
+    let weapons: WeaponStates = frozen({
+      a: weapon({ handling: { up: 0.5, right: 0, bloom: 0 } }),
+    });
+    for (let n = 0; n < 4; n++) {
+      weapons = later(weapons);
+    }
+
+    // 0.5° at 10° a second: 3 steps.
+    expect(weapons.a.handling).toBeNull();
+    expect(later(weapons)).toBe(weapons);
+  });
+
+  it('settles a record whose weapon no longer handles', () => {
+    const weapons = frozen({ a: weapon({ handling: { up: 1, right: 1, bloom: 1 } }) });
+
+    expect(
+      update(weapons, { magazines: {}, heats: {}, handlings: {}, beam: null, dt: STEP }).weapons.a
+        .handling,
+    ).toBeNull();
+  });
+
+  it('is settled as she comes back', () => {
+    const back = refill(frozen({ a: weapon({ handling: { up: 2, right: -1, bloom: 1 } }) }));
+
+    expect(back.a.handling).toBeNull();
+  });
+});
+
 describe('spare rounds', () => {
   const reserve = inHand({ magazine: TEST_RESERVE });
 
@@ -400,10 +476,12 @@ describe('spare rounds', () => {
     const magazines = { a: TEST_RESERVE };
 
     expect(
-      update(ending(4), { magazines, heats: {}, beam: null, dt: STEP }).weapons.a.magazine,
+      update(ending(4), { magazines, heats: {}, handlings: {}, beam: null, dt: STEP }).weapons.a
+        .magazine,
     ).toEqual({ rounds: FULL, loading: null, spare: 2 });
     expect(
-      update(ending(1), { magazines, heats: {}, beam: null, dt: STEP }).weapons.a.magazine,
+      update(ending(1), { magazines, heats: {}, handlings: {}, beam: null, dt: STEP }).weapons.a
+        .magazine,
     ).toEqual({ rounds: 2, loading: null, spare: 0 });
   });
 
@@ -413,7 +491,13 @@ describe('spare rounds', () => {
     let fired = 0;
 
     for (let n = 0; n < 600; n++) {
-      weapons = update(weapons, { magazines, heats: {}, beam: null, dt: STEP }).weapons;
+      weapons = update(weapons, {
+        magazines,
+        heats: {},
+        handlings: {},
+        beam: null,
+        dt: STEP,
+      }).weapons;
       const now = weaponStateOf(weapons, 'a');
       const after = canFire(now, reserve) ? fire(now, reserve) : now;
       fired += after === now ? 0 : 1;
@@ -461,7 +545,13 @@ describe('update', () => {
   const magazines = { a: TEST_MAGAZINE };
 
   it("counts every weapon's cooldown down, in her hand or not, and carries a reload on", () => {
-    const { weapons, reloaded } = update(MID_FIGHT, { magazines, heats: {}, beam: null, dt: 0.2 });
+    const { weapons, reloaded } = update(MID_FIGHT, {
+      magazines,
+      heats: {},
+      handlings: {},
+      beam: null,
+      dt: 0.2,
+    });
 
     expect(weapons.a.cooldown).toBeCloseTo(0.3);
     expect(weapons.a.magazine?.rounds).toBe(1);
@@ -474,7 +564,13 @@ describe('update', () => {
     const almost = frozen({
       a: weapon({ magazine: { rounds: 1, loading: TEST_MAGAZINE.reload - STEP } }),
     });
-    const { weapons, reloaded } = update(almost, { magazines, heats: {}, beam: null, dt: STEP });
+    const { weapons, reloaded } = update(almost, {
+      magazines,
+      heats: {},
+      handlings: {},
+      beam: null,
+      dt: STEP,
+    });
 
     expect(weapons.a.magazine).toEqual({ rounds: FULL, loading: null });
     expect(reloaded).toBe(true);
@@ -483,10 +579,12 @@ describe('update', () => {
   it('is the same weapons when nothing is cooling down or reloading', () => {
     const ready = frozen({ b: MID_FIGHT.b });
 
-    expect(update(ready, { magazines, heats: {}, beam: null, dt: STEP }).weapons).toBe(ready);
-    expect(update(READY_WEAPONS, { magazines, heats: {}, beam: null, dt: STEP }).weapons).toBe(
-      READY_WEAPONS,
-    );
+    expect(
+      update(ready, { magazines, heats: {}, handlings: {}, beam: null, dt: STEP }).weapons,
+    ).toBe(ready);
+    expect(
+      update(READY_WEAPONS, { magazines, heats: {}, handlings: {}, beam: null, dt: STEP }).weapons,
+    ).toBe(READY_WEAPONS);
   });
 
   it('heats the weapon whose beam was on through the last step, and cools every other', () => {
@@ -496,11 +594,17 @@ describe('update', () => {
     });
     const heats = { laser: TEST_HEAT, other: TEST_HEAT };
 
-    const on = update(hot, { magazines: {}, heats, beam: 'laser', dt: STEP }).weapons;
+    const on = update(hot, {
+      magazines: {},
+      heats,
+      handlings: {},
+      beam: 'laser',
+      dt: STEP,
+    }).weapons;
     expect(on.laser.heat?.level).toBeCloseTo(0.5 + STEP / TEST_HEAT.beam);
     expect(on.other.heat?.level).toBeCloseTo(0.5 - STEP / TEST_HEAT.cool);
 
-    const off = update(hot, { magazines: {}, heats, beam: null, dt: STEP }).weapons;
+    const off = update(hot, { magazines: {}, heats, handlings: {}, beam: null, dt: STEP }).weapons;
     expect(off.laser.heat?.level).toBeCloseTo(0.5 - STEP / TEST_HEAT.cool);
   });
 
@@ -508,7 +612,13 @@ describe('update', () => {
     const almost = frozen({
       laser: weapon({ heat: { level: 1 - STEP / TEST_HEAT.beam, overheated: false } }),
     });
-    const params = { magazines: {}, heats: { laser: TEST_HEAT }, beam: 'laser', dt: STEP };
+    const params = {
+      magazines: {},
+      heats: { laser: TEST_HEAT },
+      handlings: {},
+      beam: 'laser',
+      dt: STEP,
+    };
     const once = update(almost, params);
 
     expect(once.overheated).toBe(true);
@@ -520,9 +630,17 @@ describe('update', () => {
     const cold = frozen({ laser: weapon(), b: MID_FIGHT.b });
 
     expect(
-      update(cold, { magazines: {}, heats: { laser: TEST_HEAT }, beam: null, dt: STEP }).weapons,
+      update(cold, {
+        magazines: {},
+        heats: { laser: TEST_HEAT },
+        handlings: {},
+        beam: null,
+        dt: STEP,
+      }).weapons,
     ).toBe(cold);
-    expect(update(cold, { magazines: {}, heats: {}, beam: 'laser', dt: STEP }).weapons).toBe(cold);
+    expect(
+      update(cold, { magazines: {}, heats: {}, handlings: {}, beam: 'laser', dt: STEP }).weapons,
+    ).toBe(cold);
   });
 });
 
@@ -537,6 +655,7 @@ describe('a beam that heats', () => {
       weapons = update(weapons, {
         magazines: {},
         heats,
+        handlings: {},
         beam: on ? 'laser' : null,
         dt: STEP,
       }).weapons;
@@ -572,7 +691,13 @@ describe('a lifecycle', () => {
     let weapons: WeaponStates = READY_WEAPONS;
     const phases: string[] = [];
     const step = (each: (record: WeaponState) => WeaponState) => {
-      weapons = update(weapons, { magazines, heats: {}, beam: null, dt: STEP }).weapons;
+      weapons = update(weapons, {
+        magazines,
+        heats: {},
+        handlings: {},
+        beam: null,
+        dt: STEP,
+      }).weapons;
       weapons = setWeapon(weapons, 'a', each(weaponStateOf(weapons, 'a')));
       phases.push(weaponPhase(weaponStateOf(weapons, 'a'), context));
     };

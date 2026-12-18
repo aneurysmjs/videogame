@@ -1,31 +1,75 @@
 import type { FC } from 'react';
+import { useLatest } from '@/hooks/useLatest';
+import type { Latest } from '@/lib/createLatest';
 import { cn } from '@/lib/utils';
 
 interface CrosshairProps {
+  /**
+   * How far from the middle her next shot may land, in pixels (`GameEvents.onSpread`): the ticks
+   * open to it. Without one, they stay where they rest.
+   */
+  spread?: Latest<number>;
   className?: string;
 }
+
+/** Pixels from the middle to a tick's inner end at rest: as close as they come. */
+const REST = 4;
+/** Pixels each tick is long. */
+const TICK = 6;
 
 /**
  * The aim, in the middle of the game's view: what is under it is what her shots and the laser go
  * to and what she faces (the camera's ray through the middle, `aimRay` in
- * `engine/createGame.ts`). Put it over the game's element, in the box it fills. Only a mark: it
- * takes no pointer and says nothing to a screen reader.
+ * `engine/createGame.ts`). With a weapon that spreads, its four ticks open to the edge of where
+ * the next shot may land, as she fires, moves and jumps. Put it over the game's element, in the
+ * box it fills. Only a mark: it takes no pointer and says nothing to a screen reader.
  */
-export const Crosshair: FC<CrosshairProps> = ({ className }) => (
-  <svg
-    aria-hidden
-    viewBox="0 0 24 24"
-    className={cn(
-      'pointer-events-none absolute top-1/2 left-1/2 size-6 -translate-x-1/2 -translate-y-1/2 text-white drop-shadow-[0_0_1.5px_rgb(0_0_0/0.9)]',
-      className,
-    )}
-  >
-    <g stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <line x1="12" y1="2" x2="12" y2="8" />
-      <line x1="12" y1="16" x2="12" y2="22" />
-      <line x1="2" y1="12" x2="8" y2="12" />
-      <line x1="16" y1="12" x2="22" y2="12" />
-    </g>
-    <circle cx="12" cy="12" r="1.25" fill="currentColor" />
-  </svg>
+export const Crosshair: FC<CrosshairProps> = ({ spread, className }) =>
+  spread ? (
+    <OpeningCrosshair spread={spread} className={className} />
+  ) : (
+    <CrosshairMark gap={REST} className={className} />
+  );
+
+interface OpeningCrosshairProps {
+  spread: Latest<number>;
+  className?: string;
+}
+
+/** The crosshair opened to the spread the game reports: only this is drawn again as it changes. */
+const OpeningCrosshair: FC<OpeningCrosshairProps> = ({ spread, className }) => (
+  <CrosshairMark gap={Math.max(REST, useLatest(spread))} className={className} />
 );
+
+interface CrosshairMarkProps {
+  /** Pixels from the middle to each tick's inner end. */
+  gap: number;
+  className?: string;
+}
+
+/** Four ticks `gap` pixels out from a dot in the middle of the box it fills. */
+const CrosshairMark: FC<CrosshairMarkProps> = ({ gap, className }) => {
+  const reach = gap + TICK;
+
+  return (
+    <svg
+      aria-hidden
+      data-gap={gap}
+      viewBox={`${-reach - 1} ${-reach - 1} ${2 * reach + 2} ${2 * reach + 2}`}
+      width={2 * reach + 2}
+      height={2 * reach + 2}
+      className={cn(
+        'pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-white drop-shadow-[0_0_1.5px_rgb(0_0_0/0.9)]',
+        className,
+      )}
+    >
+      <g stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+        <line x1="0" y1={-reach} x2="0" y2={-gap} />
+        <line x1="0" y1={gap} x2="0" y2={reach} />
+        <line x1={-reach} y1="0" x2={-gap} y2="0" />
+        <line x1={gap} y1="0" x2={reach} y2="0" />
+      </g>
+      <circle cx="0" cy="0" r="1.25" fill="currentColor" />
+    </svg>
+  );
+};

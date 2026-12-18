@@ -6,10 +6,12 @@ import { ENEMY, type EnemyTuning, type EnemyType, type Roster } from '@/modules/
 import { ANIMATION_PARTS, type EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
 import { type FireTuning, fireSettingsOf } from '@/modules/game/lib/fire';
 import { type GrenadeTuning, grenadeSettingsOf } from '@/modules/game/lib/grenades';
+import type { HandlingTuning } from '@/modules/game/lib/handling';
 import type { HeatTuning } from '@/modules/game/lib/heat';
 import type { HitscanTuning } from '@/modules/game/lib/hitscan';
 import { type Box, COVER, type Level } from '@/modules/game/lib/level';
 import { type MagazineTuning, magazineSettingsOf } from '@/modules/game/lib/magazine';
+import type { AimTuning } from '@/modules/game/lib/mouse';
 import type { PropFit } from '@/modules/game/lib/propFit';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import type { LauncherTuning } from '@/modules/game/lib/rockets';
@@ -189,6 +191,19 @@ export interface WeaponDefinition {
    * aim (`lib/recoil.ts`). None: it does not.
    */
   recoil?: RecoilTuning;
+  /**
+   * How it handles as she fires it (the defaults of `Tuning.handlings[id]`): where her shots go
+   * of what the crosshair asks, its recoil turning her aim and its spread round it, growing as she
+   * fires, moves and jumps (`lib/handling.ts`). Only on a weapon that fires shots, and only hers:
+   * an enemy's AI aims its own. None: every shot goes to the crosshair.
+   */
+  handling?: HandlingTuning;
+  /**
+   * How fast the mouse aims with it in her hand (the defaults of `Tuning.aims[id]`): a share of the
+   * camera's mouse speed (`lib/mouse.ts`). Drawn and felt only: the rules take the aim as it comes.
+   * None: the camera's own speed.
+   */
+  aim?: AimTuning;
   /**
    * What makes it a launcher: it fires rockets, not shots, and they burst (the defaults of `Tuning.launchers[id]`). Its `shot` is then its rocket: `width` and
    * `length` its size, `color` its exhaust, `impactColor` its blast. None: a gun.
@@ -410,6 +425,8 @@ export type WeaponTuningGroups = Pick<
   | 'magazines'
   | 'heats'
   | 'recoils'
+  | 'handlings'
+  | 'aims'
   | 'launchers'
   | 'grenades'
   | 'salvos'
@@ -437,6 +454,10 @@ export interface TunedWeapon {
   heat: HeatTuning | null;
   /** How it kicks, drawn only (`Tuning.recoils`); `null`: it does not. */
   recoil: RecoilTuning | null;
+  /** How it handles: its recoil and spread, in the rules (`Tuning.handlings`); `null`: every shot to the crosshair. */
+  handling: HandlingTuning | null;
+  /** How fast the mouse aims with it in her hand (`Tuning.aims`); `null`: the camera's own speed. */
+  aim: AimTuning | null;
   /** Its rockets, when it is a launcher (`Tuning.launchers`); `null`: it is not. */
   launcher: LauncherTuning | null;
   /** Its grenades: what the tuning changes of them over its own (`Tuning.grenades`); `null`: none. */
@@ -463,6 +484,8 @@ export function tunedWeapon(definition: WeaponDefinition, tuning: WeaponTuningGr
     magazine: definition.magazine ? { ...definition.magazine, ...tuning.magazines[id] } : null,
     heat: definition.heat ? (tuning.heats[id] ?? definition.heat) : null,
     recoil: definition.recoil ? (tuning.recoils[id] ?? definition.recoil) : null,
+    handling: definition.handling ? (tuning.handlings[id] ?? definition.handling) : null,
+    aim: definition.aim ? (tuning.aims[id] ?? definition.aim) : null,
     launcher: definition.launcher ? (tuning.launchers[id] ?? definition.launcher) : null,
     // The editor changes some of a grenade's settings: the rest stay as the file has them.
     grenade: definition.grenade ? { ...definition.grenade, ...tuning.grenades[id] } : null,
@@ -522,6 +545,10 @@ export function defaultTuning({ enemies, player, drones, weapons }: Content): Tu
     recoils: Object.fromEntries(
       weapons.flatMap(({ id, recoil }) => (recoil ? [[id, recoil]] : [])),
     ),
+    handlings: Object.fromEntries(
+      weapons.flatMap(({ id, handling }) => (handling ? [[id, handling]] : [])),
+    ),
+    aims: Object.fromEntries(weapons.flatMap(({ id, aim }) => (aim ? [[id, aim]] : []))),
     grenades: Object.fromEntries(
       weapons.flatMap(({ id, grenade }) => (grenade ? [[id, grenadeSettingsOf(grenade)]] : [])),
     ),
@@ -577,7 +604,8 @@ function filesNamed({ enemies, sounds }: Content): [string, string][] {
  * What is wrong with how a weapon fires: what is charged is a salvo, so a weapon fires on a charge
  * exactly when it has one; a burst says how many shots a press asks for, and only a burst does;
  * a beam (`continuous`) fires no rockets, grenades or salvo, and has no magazine to empty; only
- * a beam heats; and only shots hit at once, not rockets, grenades nor a beam.
+ * a beam heats; and only shots hit at once, and handle (recoil and spread), not rockets, grenades
+ * nor a beam.
  */
 function fireProblems({
   id,
@@ -588,6 +616,7 @@ function fireProblems({
   magazine,
   heat,
   hitscan,
+  handling,
 }: WeaponDefinition): string[] {
   const problems: string[] = [];
 
@@ -622,6 +651,11 @@ function fireProblems({
   if (hitscan && (launcher || grenade || salvo || fire.mode === 'continuous')) {
     problems.push(
       `The weapon ${id} has a hitscan and ${launcher ? 'a launcher' : grenade ? 'a grenade' : salvo ? 'a salvo' : 'fires a beam ("continuous")'}: only shots hit at once, not rockets, grenades nor a beam.`,
+    );
+  }
+  if (handling && (launcher || grenade || salvo || fire.mode === 'continuous')) {
+    problems.push(
+      `The weapon ${id} has a handling and ${launcher ? 'a launcher' : grenade ? 'a grenade' : salvo ? 'a salvo' : 'fires a beam ("continuous")'}: only shots spread and kick her aim, not rockets, grenades nor a beam.`,
     );
   }
 
@@ -763,8 +797,8 @@ export function contentProblems(content: Content, library: readonly string[]): s
   problems.push(...weapons.flatMap(salvoProblems));
 
   // An enemy fires what its weapon fires: shots or rockets. Grenades are the player's alone, and
-  // so are shots that hit at once and reloading: an enemy's weapon with a magazine would fire on
-  // without one.
+  // so are shots that hit at once, a handling (its AI aims its own) and reloading: an enemy's
+  // weapon with a magazine would fire on without one.
   for (const { id, weapon } of enemies) {
     if (weapons.some((each) => each.id === weapon && each.grenade)) {
       problems.push(
@@ -779,6 +813,11 @@ export function contentProblems(content: Content, library: readonly string[]): s
     if (weapons.some((each) => each.id === weapon && each.hitscan)) {
       problems.push(
         `${id} carries "${weapon}", which hits at once (a hitscan): an enemy's shots are bolts that fly, and only the player's hit at once.`,
+      );
+    }
+    if (weapons.some((each) => each.id === weapon && each.handling)) {
+      problems.push(
+        `${id} carries "${weapon}", which has a handling (recoil and spread): an enemy's AI aims its own shots, and only the player's spread and kick.`,
       );
     }
     if (weapons.some((each) => each.id === weapon && each.magazine)) {

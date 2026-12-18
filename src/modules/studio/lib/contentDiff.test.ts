@@ -5,6 +5,8 @@ import {
   TEST_CONTENT,
   TEST_GRENADE_LAUNCHER,
   TEST_GUN,
+  TEST_HANDLING,
+  TEST_HANDLING_GUN,
   TEST_HEAT,
   TEST_HITSCAN_GUN,
   TEST_HOT_LASER,
@@ -163,6 +165,31 @@ describe('contentChanges', () => {
         kind: 'weapons',
         id: TEST_HITSCAN_GUN.id,
         definition: { ...TEST_HITSCAN_GUN, hitscan: { range: 55 } },
+      },
+    ]);
+  });
+
+  it('gives a gun its handling and a weapon its aim as tuned, and none to one without', () => {
+    const content = {
+      ...TEST_CONTENT,
+      player: { ...TEST_CONTENT.player, weapon: TEST_HANDLING_GUN.id },
+      weapons: [...TEST_CONTENT.weapons, { ...TEST_HANDLING_GUN, aim: { speed: 1 } }],
+    };
+    const handlings = {
+      [TEST_HANDLING_GUN.id]: { ...TEST_HANDLING, spread: 2 },
+      [TEST_GUN.id]: { ...TEST_HANDLING, spread: 2 },
+    };
+    const aims = { [TEST_HANDLING_GUN.id]: { speed: 0.5 }, [TEST_GUN.id]: { speed: 0.5 } };
+
+    expect(contentChanges(content, tunedContent(content, { ...TUNING, handlings, aims }))).toEqual([
+      {
+        kind: 'weapons',
+        id: TEST_HANDLING_GUN.id,
+        definition: {
+          ...TEST_HANDLING_GUN,
+          handling: { ...TEST_HANDLING, spread: 2 },
+          aim: { speed: 0.5 },
+        },
       },
     ]);
   });

@@ -86,7 +86,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     at the floor). **She can look up**: `tiltAtTop` is −50°, below her head (`ORBIT_LIMITS`
     allow −71°), so the camera drops behind her and looks up, and she aims at what is above
     her; the floor brings it in (below). With `tiltAtTop` at 3° the crosshair never rose above
-    the horizon. Each event's movement is capped (`MOUSE.maxMovement`) against
+    the horizon. The weapon in her hand scales it (its `aim.speed`, `aimingAt`: her rocket
+    launcher 0.8, her grenade launcher 0.9, the others 1; `MouseLook.setAimSpeed`, set from
+    `aimSpeedOf` after each step; the mouse only, and not online; see Weapons, "How her weapons
+    handle"). Each event's movement is capped (`MOUSE.maxMovement`) against
     browser glitches. Before the lock, with a free cursor, the tilt followed where the cursor
     was and the edges kept turning, because a free cursor is boxed in; a locked one is not, so
     neither has a place under the lock.
@@ -120,11 +123,21 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     its `view` (1.5° for the grenade launcher), easing back over its `settle` (0.25 s) of real
     time, on top of any shake. Measured in a browser: the drawn view tipped up 1.31° in the
     first frame after a grenade left, and was level again 263 ms later, with the game at a
-    tenth of its speed (it goes by real time).
+    tenth of its speed (it goes by real time). Her rocket launcher has one too since phase 9
+    of the weapon spec (the view 1°, back in 0.4 s).
+  - **A weapon's handling turns the view with where its next shot goes** (`aimTurnOf`,
+    `aimTurnAt`; see Weapons, "How her weapons handle"): the drawn view is turned up and aside
+    by what her assault rifle's firing has thrown her aim off, in game time, between the last
+    two steps, so the crosshair stays on where its next shot goes; it comes back as she stops
+    firing. The aim camera is not moved. The crosshair's ticks open to the spread
+    (`GameEvents.onSpread`, in pixels, read by `Crosshair` through a `createLatest` store).
 - **Shooting** (`lib/shooting.ts`): the left button is a trigger (`held` + a `pressed` edge,
   `lib/mouse.ts`), read once per physics step. Shots aim at the crosshair: a camera ray through
   the middle of the view finds the first block or the floor beyond the character (`aimPoint`), and the
   shot leaves the muzzle of her weapon (`muzzleFor`, see Weapons) toward that point. A weapon
+  with a `handling` (her assault rifle, since phase 9) turns that ray by its recoil first, and
+  sends each shot somewhere in its spread round the point (`turnAim`, `spreadShot`, see
+  Weapons). A weapon
   with a `hitscan` (her assault rifle) hits at once the first thing on that line, out to its
   `range`, and leaves a tracer drawn from the muzzle to the hit (`fireHitscan`, see Weapons);
   one without flies a projectile at its `speed`, `SHOOTING.reach` whatever that is

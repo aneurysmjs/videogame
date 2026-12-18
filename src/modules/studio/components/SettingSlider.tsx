@@ -18,6 +18,7 @@ const UNIT_KEYS: Record<Exclude<Unit, ''>, StudioMessageKey> = {
   N·s: 'units.newton_seconds',
   s: 'units.s',
   '°': 'units.degrees',
+  '°/s': 'units.degrees_per_s',
   '×': 'units.times',
   '/min': 'units.per_minute',
 };

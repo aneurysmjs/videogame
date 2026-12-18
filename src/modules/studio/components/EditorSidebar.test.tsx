@@ -419,6 +419,43 @@ describe('EditorSidebar', () => {
     expect(await findSlider('Shot speed', 'Weapons')).toBeInTheDocument();
   });
 
+  it('tunes how a weapon handles and how fast she aims with it, under its weapon', async () => {
+    const user = userEvent.setup();
+    const { onTuningChange } = renderSidebar();
+    const section = screen.getByRole('region', { name: 'Weapons' });
+    // Her assault rifle as shipped: the weapon that handles.
+    const gun = CONTENT.weapons.find((weapon) => weapon.handling)!;
+    const [spread] = TUNING_FIELDS.handlings;
+    const [speed] = TUNING_FIELDS.aims;
+
+    await choose(user, { name: 'Weapon', option: gun.label, where: section });
+    const handling = within(section).getByRole('region', { name: 'Handling' });
+    expect(within(handling).getAllByRole('slider', { hidden: true })).toHaveLength(
+      TUNING_FIELDS.handlings.length,
+    );
+    (await findSlider('Spread', 'Handling')).focus();
+    await user.keyboard('{ArrowRight}');
+    (await findSlider('Aim speed', 'Aim')).focus();
+    await user.keyboard('{ArrowLeft}');
+
+    await vi.waitFor(() => {
+      expect(latest(onTuningChange).handlings[gun.id].spread).toBeCloseTo(
+        DEFAULT_TUNING.handlings[gun.id].spread + spread.step,
+      );
+      expect(latest(onTuningChange).aims[gun.id].speed).toBeCloseTo(
+        DEFAULT_TUNING.aims[gun.id].speed - speed.step,
+      );
+    });
+    expect(
+      screen.getByText(`Differs from the project’s weapons/${gun.id}.json.`),
+    ).toBeInTheDocument();
+
+    // A weapon with no handling has no such part.
+    const steady = CONTENT.weapons.find((weapon) => !weapon.handling)!;
+    await choose(user, { name: 'Weapon', option: steady.label, where: section });
+    expect(within(section).queryByRole('region', { name: 'Handling' })).toBeNull();
+  });
+
   it('tunes a launcher’s rockets under its weapon, and resets them with it', async () => {
     const user = userEvent.setup();
     const { onTuningChange } = renderSidebar();

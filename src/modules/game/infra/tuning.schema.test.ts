@@ -73,8 +73,11 @@ describe('tuningSchema', () => {
         `fires.${weapon}`,
         DEFAULT_TUNING.fires[weapon],
       ]),
-      // And every weapon with a part (rockets, a magazine, a recoil, grenades, a salvo) has all of it.
-      ...(['launchers', 'magazines', 'recoils', 'grenades', 'salvos'] as const).flatMap((group) =>
+      // And every weapon with a part (rockets, a magazine, a recoil, a handling, an aim, grenades,
+      // a salvo) has all of it.
+      ...(
+        ['launchers', 'magazines', 'recoils', 'handlings', 'aims', 'grenades', 'salvos'] as const
+      ).flatMap((group) =>
         Object.entries(DEFAULT_TUNING[group]).map(
           ([weapon, values]): [TuningGroup, string, unknown] => [
             group,
@@ -203,6 +206,15 @@ describe('parseSavedTuning', () => {
       recoils: Object.fromEntries(
         Object.entries(DEFAULT_TUNING.recoils).map(([id, recoil]) => [id, { ...recoil, view: 3 }]),
       ),
+      handlings: Object.fromEntries(
+        Object.entries(DEFAULT_TUNING.handlings).map(([id, handling]) => [
+          id,
+          { ...handling, spread: 1.5, recovery: 12 },
+        ]),
+      ),
+      aims: Object.fromEntries(
+        Object.entries(DEFAULT_TUNING.aims).map(([id, aim]) => [id, { ...aim, speed: 0.5 }]),
+      ),
       grenades: Object.fromEntries(
         Object.entries(DEFAULT_TUNING.grenades).map(([id, grenade]) => [
           id,
@@ -259,6 +271,30 @@ describe('parseSavedTuning', () => {
     expect(read.hitscans).toEqual(DEFAULT_TUNING.hitscans);
     // What its shots' speed was tuned to is kept, though nothing reads it: Export writes it back.
     expect(read.weapons[id].speed).toBe(30);
+  });
+
+  it('reads a draft saved before weapons handled: their handling and aim are the defaults', () => {
+    const { handlings: _h, aims: _a, ...before } = DEFAULT_TUNING;
+    const read = parseSavedTuning(saved(before));
+
+    expect(Object.keys(DEFAULT_TUNING.handlings)).not.toEqual([]);
+    expect(Object.keys(DEFAULT_TUNING.aims)).not.toEqual([]);
+    expect(read.handlings).toEqual(DEFAULT_TUNING.handlings);
+    expect(read.aims).toEqual(DEFAULT_TUNING.aims);
+  });
+
+  it("reads a weapon's handling and aim one by one: a bad one is its default alone", () => {
+    const [id, handling] = Object.entries(DEFAULT_TUNING.handlings)[0];
+    const [aimed, aim] = Object.entries(DEFAULT_TUNING.aims)[0];
+    const read = parseSavedTuning(
+      saved({
+        handlings: { [id]: { ...handling, spread: 99, recovery: 12 } },
+        aims: { [aimed]: { ...aim, speed: 'fast' } },
+      }),
+    );
+
+    expect(read.handlings[id]).toEqual({ ...handling, recovery: 12 });
+    expect(read.aims[aimed]).toEqual(aim);
   });
 
   it("reads a draft saved while enemies' health was in hits: in points, her weapons' damage as their defaults", () => {
