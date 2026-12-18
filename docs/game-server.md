@@ -94,12 +94,13 @@ logs).
 - **The lines**: `listening`; `open`, `seated`, `close` (with its code and reason) for each
   socket; `room-made`, `room-gone`, `room-failed`, `reset`; `ticket-refused`; `ticks-dropped`;
   `stopping`, `stopped`. A socket is named by a number (`conn`), a seat by its `room` and `seat`.
-- **`report`**, about every 5 s for each seated page, also when it is hidden or shown and as she
-  leaves: what the page says of itself (`lib/onlineClient/report.ts`; the plan's decision 51),
+- **`report`**, about every 5 s for each seated page, also when it is hidden or shown (within a
+  second of another, when that second is up) and as she leaves: what the page says of itself (`lib/onlineClient/report.ts`; the plan's decision 51),
   and beside it what the server measured over the same inputs. From the page: `seq` (its last
   input, so the line can be set beside the inputs), `ms` (how long it covers), `frames` and
-  `frameMostMs` (the longest pause between two frames drawn while shown), `stepsLost` (steps a
-  pause past 250 ms cost the page's clock), `hiddenMs` and `hides`, `inputs`, `moving` (those
+  `frameMostMs` (the longest pause between two frames drawn while shown: some browsers still run a
+  hidden tab's frames, a second apart and then twice as far each time, and those are not counted),
+  `stepsLost` (steps a pause past 250 ms cost the page's clock), `hiddenMs` and `hides`, `inputs`, `moving` (those
   asking to move) and `menu` (sent with the menu open), the corrections by kind as
   `[count, largest in cm]` (`rules`, `network`) and `snaps`, `aheadMs` and `aheadMostMs`,
   `rttMs` and `rttMostMs` (the readout's round trip: the page's own `ping`, its `pong` read on
@@ -116,7 +117,8 @@ logs).
   - `arrivalGapMostMs` long, `sendGapMostMs` short, `upHeldMostMs` long: the page sent in time
     and the network held the inputs on the way up. `serverRttMostMs` is longer too, by some of
     the stall: a ping a second meets it at any point, and only what is left of it shows (about
-    330 ms of an 800 ms stall in a local run, where `upHeldMostMs` said 800).
+    330 ms of an 800 ms stall in a local run, where `upHeldMostMs` said 800). A pong held past
+    the next report shows in that report's line instead.
   - `sendGapMostMs` as long as `arrivalGapMostMs`: the page did not send. `frameMostMs` (and
     `stepsLost`) says it froze; `hiddenMs` says it was hidden. `serverRttMostMs` stays short.
     (The page's own `rttMostMs` is long only if one of its pings, every 2 s, fell in the
@@ -126,6 +128,10 @@ logs).
   - A report goes up behind the inputs it covers, so a stall that holds a report splits around
     it: the inputs before it show the arrival gap, those after it, in the next line, only how
     long they were held. Read neighbouring lines together, or the minute's `bySeat`.
+  - A hidden tab's timers are held back by its browser, so its reports come late: in a live run,
+    22 s apart and then about one a minute. A minute's `hiddenMs` holds only what the reports
+    have said so far, and the next brings the rest. A long gap between inputs with few reports in
+    it is a hidden page. Its socket still answers the server's ping.
   - The page's `at` and the server's clock are never compared: only the differences within each
     (a send gap, an arrival gap, how much longer than the least) mean anything.
 - **`report-refused`**, once a connection: a report of the wrong shape (the protocol's bounds,
