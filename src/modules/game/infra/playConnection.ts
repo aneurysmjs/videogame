@@ -231,6 +231,8 @@ export function createPlayConnection(
   let silenceTimer: ReturnType<typeof setTimeout> | undefined;
   let pingTimer: ReturnType<typeof setInterval> | undefined;
   let reportTimer: ReturnType<typeof setInterval> | undefined;
+  /** A report at a change of visibility, waiting for the floor to pass. */
+  let soonTimer: ReturnType<typeof setTimeout> | undefined;
   let report: ReportWindow = startReport({ at: now(), hidden: deps.document?.hidden ?? false });
   /** When the last report went, on the page's clock, or `null` before the first. */
   let reportedAt: number | null = null;
@@ -249,6 +251,8 @@ export function createPlayConnection(
     clearTimeout(silenceTimer);
     clearInterval(pingTimer);
     clearInterval(reportTimer);
+    clearTimeout(soonTimer);
+    soonTimer = undefined;
     asking?.abort();
     asking = null;
     socket?.close();
@@ -266,8 +270,8 @@ export function createPlayConnection(
   }
 
   /**
-   * Tell the server what the page saw since the last report: not twice within `REPORT_FLOOR`, so a
-   * page shown and hidden over and over sends no more, unless it is the `last`, as she leaves.
+   * Tell the server what the page saw since the last report: not twice within `REPORT_FLOOR`
+   * (`onVisibility` waits it out), unless it is the `last`, as she leaves.
    */
   function sendReport(last = false) {
     const at = now();
@@ -281,10 +285,30 @@ export function createPlayConnection(
     socket.send(encodeMessage(made.message));
   }
 
-  /** Hidden or shown: a report then, so the time hidden starts or ends one. */
+  /**
+   * Hidden or shown: a report then, so the time hidden starts or ends one. Within `REPORT_FLOOR`
+   * of the last, it goes when the floor is up, with every change made meanwhile: the server hears
+   * of a hide within a second, and never gets more than one report a second to drop.
+   */
   function onVisibility() {
-    report = visibilityChanged(report, { at: now(), hidden: deps.document?.hidden ?? false });
-    sendReport();
+    const at = now();
+    report = visibilityChanged(report, { at, hidden: deps.document?.hidden ?? false });
+    if (reportedAt === null || at - reportedAt >= REPORT_FLOOR) {
+      sendReport();
+      return;
+    }
+    if (soonTimer === undefined) {
+      const mine = generation;
+      soonTimer = setTimeout(
+        () => {
+          soonTimer = undefined;
+          if (mine === generation) {
+            sendReport();
+          }
+        },
+        reportedAt + REPORT_FLOOR - at,
+      );
+    }
   }
 
   /** The socket closed with `code`: what the session does next. */

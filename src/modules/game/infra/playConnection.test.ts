@@ -447,7 +447,7 @@ describe('the report', () => {
     });
   });
 
-  it('goes as the page is hidden or shown, but not twice within a second', async () => {
+  it('goes as the page is hidden or shown, and within a second of another, when the second is up', async () => {
     await seated();
     await vi.advanceTimersByTimeAsync(2_000);
     hide(true);
@@ -456,12 +456,52 @@ describe('the report', () => {
 
     expect(reports()).toMatchObject([{ ms: 2_000, hides: 1, hiddenMs: 0 }]);
 
-    await vi.advanceTimersByTimeAsync(2_500);
+    await vi.advanceTimersByTimeAsync(499);
 
-    // The interval's, with the half second hidden the floor kept back.
+    expect(reports()).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+
+    // The page shown again, a second after the hide's report.
     expect(reports()).toMatchObject([
       { ms: 2_000, hides: 1 },
-      { ms: 3_000, hides: 0, hiddenMs: 500 },
+      { ms: 1_000, hides: 0, hiddenMs: 500 },
+    ]);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(reports().at(-1)).toMatchObject({ ms: 2_000, hiddenMs: 0 });
+  });
+
+  it('sends the changes within a second as one report, and never two within a second', async () => {
+    await seated();
+    await vi.advanceTimersByTimeAsync(2_000);
+    hide(true);
+    for (const hidden of [false, true, false]) {
+      await vi.advanceTimersByTimeAsync(200);
+      hide(hidden);
+    }
+    await vi.advanceTimersByTimeAsync(400);
+
+    // Shown at 2.2 s, hidden at 2.4 s, shown at 2.6 s: 0.4 s hidden after the first report.
+    expect(reports()).toMatchObject([
+      { ms: 2_000, hides: 1, hiddenMs: 0 },
+      { ms: 1_000, hides: 1, hiddenMs: 400 },
+    ]);
+  });
+
+  it('does not keep a report at a change of visibility from the interval’s, nor send it twice', async () => {
+    await seated();
+    await vi.advanceTimersByTimeAsync(4_500);
+    hide(true);
+    await vi.advanceTimersByTimeAsync(200);
+    hide(false);
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    // The hide's at 4.5 s; the interval's at 5 s waits, and goes with the show's at 5.5 s.
+    expect(reports()).toMatchObject([
+      { ms: 4_500, hides: 1 },
+      { ms: 1_000, hides: 0, hiddenMs: 200 },
     ]);
   });
 
