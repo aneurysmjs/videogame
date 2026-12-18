@@ -6,6 +6,7 @@ import {
   recover,
 } from '@/modules/game/lib/handling';
 import { type Heat, type HeatTunings, isOverheated, warm } from '@/modules/game/lib/heat';
+import type { SwitchPhase } from '@/modules/game/lib/inventory';
 import {
   canRefill,
   loadMagazine,
@@ -33,8 +34,10 @@ import {
  * **The lifecycle** (`WeaponPhase`) is read off a record, never kept beside it, so the two cannot
  * disagree. Its operations each take a record and what it is read with (`WeaponContext`) and give
  * the record after: `update` (time passes), `canFire` / `fire`, `canReload` / `reload`, and
- * `unequip` (`equip` is the game's, `lib/game.ts`: which key is in her hand is). A transition its
- * phase does not allow gives back the very record it was given. When the trigger asks for a shot
+ * `unequip`. Which key she has picked, and how far a switch to it has gone, are her inventory's
+ * (`lib/inventory.ts`, phase 10): a weapon reads its part in a switch off it (`equipping`,
+ * `unequipping`), and keeps none of it. A transition its phase does not allow gives back the very
+ * record it was given. When the trigger asks for a shot
  * is the firing engine's, by the weapon's mode (`pullTrigger`, `lib/fire.ts`: what it asks is kept
  * here, `ask`); what a shot is, each weapon's own (`stepShooting`, `fireRocket`, `launchGrenade`,
  * `stepSalvo`, the laser's beam): they ask the lifecycle whether the weapon may fire, and tell it
@@ -113,14 +116,21 @@ export function setWeapon(weapons: WeaponStates, id: string, weapon: WeaponState
  * - `overheated`: its beam was on until it was too hot, and it does not fire until it has cooled
  *   right down (`lib/heat.ts`). It cools on in her hand or not.
  * - `coolingDown`: it fired, and its fire rate keeps it from firing again yet. It may reload.
+ * - `equipping`: she picked it, and it is not up yet (the weapon in her hands still going away, or
+ *   it coming up: `lib/inventory.ts`). It neither fires nor reloads, and a press on it is lost.
+ * - `unequipping`: it is in her hands going away, another picked. It neither fires nor reloads: it
+ *   was let go of as she picked the other (`unequip`).
  *
- * There is no equipping nor unequipping: taking a weapon up is instant in the rules, and its
- * raising and lowering are drawn only (`WEAPON.raise`, `WEAPON.lower`). One shot, rocket or
- * grenade is a step: the weapon goes from `ready` to `coolingDown` in it. A beam coming on is a
- * shot too: from `ready` to `firing`, and `coolingDown` once it goes off, if its rate says so.
+ * A switch takes time in the rules since phase 10 (each weapon's `switch`); its raising and lowering
+ * between stances (lowered, ready, aimed) are still drawn only (`WEAPON.raise`, `WEAPON.lower`). One
+ * shot, rocket or grenade is a step: the weapon goes from `ready` to `coolingDown` in it. A beam
+ * coming on is a shot too: from `ready` to `firing`, and `coolingDown` once it goes off, if its rate
+ * says so.
  */
 export type WeaponPhase =
   | 'unequipped'
+  | 'equipping'
+  | 'unequipping'
   | 'ready'
   | 'firing'
   | 'reloading'
@@ -140,12 +150,23 @@ export interface WeaponContext {
    * (`GameState.laser`).
    */
   sending: boolean;
+  /**
+   * Its part in the switch under way (`switchPhaseOf`, `lib/inventory.ts`): picked and coming up,
+   * or going away; `null` with none, or none of its own.
+   */
+  switching: SwitchPhase | null;
 }
 
 /** Where `weapon` is in its lifecycle now. */
-export function weaponPhase(weapon: WeaponState, { held, sending }: WeaponContext): WeaponPhase {
+export function weaponPhase(
+  weapon: WeaponState,
+  { held, sending, switching }: WeaponContext,
+): WeaponPhase {
   if (!held) {
     return 'unequipped';
+  }
+  if (switching !== null) {
+    return switching;
   }
   if (weapon.magazine !== null && weapon.magazine.loading !== null) {
     return 'reloading';
@@ -166,25 +187,27 @@ function roundsOf(weapon: WeaponState, { magazine }: WeaponContext): number | nu
   return magazine && magazineOf(weapon.magazine, magazine).rounds;
 }
 
+/** The phases in which a weapon is up in her hand: ready, firing or cooling down. */
+const UP: readonly WeaponPhase[] = ['ready', 'firing', 'coolingDown'];
+
+/** The phases in which a weapon is not hers to use: put away, or in a switch. */
+const AWAY: readonly WeaponPhase[] = ['unequipped', 'equipping', 'unequipping'];
+
 /**
- * It is in her hand, not reloading nor overheated, with a round in it (or no magazine): all it
+ * It is up in her hand, not reloading nor overheated, with a round in it (or no magazine): all it
  * needs to fire but the end of its cooldown. Only so does it come up at what the trigger is held
  * on, and a salvo go on.
  */
 export function loaded(weapon: WeaponState, context: WeaponContext): boolean {
-  const phase = weaponPhase(weapon, context);
-
-  return (
-    phase !== 'unequipped' &&
-    phase !== 'reloading' &&
-    phase !== 'overheated' &&
-    roundsOf(weapon, context) !== 0
-  );
+  return UP.includes(weaponPhase(weapon, context)) && roundsOf(weapon, context) !== 0;
 }
 
-/** It is in her hand with its magazine out of rounds, reloading or not: a press clicks. */
+/**
+ * It is in her hand, and not in a switch, with its magazine out of rounds, reloading or not: a
+ * press clicks.
+ */
 export function outOfRounds(weapon: WeaponState, context: WeaponContext): boolean {
-  return weaponPhase(weapon, context) !== 'unequipped' && roundsOf(weapon, context) === 0;
+  return !AWAY.includes(weaponPhase(weapon, context)) && roundsOf(weapon, context) === 0;
 }
 
 /**
@@ -237,19 +260,19 @@ export function recoil(weapon: WeaponState, { tuning, roll }: RecoilParams): Wea
 
 /**
  * The trigger asked `pending` shots of it that it has not fired yet (`pullTrigger`): kept for when
- * it may fire. Refused (the same record) when it is not in her hand, and the same record when it
- * kept as many already.
+ * it may fire. Refused (the same record) when it is not in her hand or in a switch (a press then is
+ * lost), and the same record when it kept as many already.
  */
 export function ask(weapon: WeaponState, pending: number, context: WeaponContext): WeaponState {
-  return weaponPhase(weapon, context) === 'unequipped' || pending === weapon.pending
+  return AWAY.includes(weaponPhase(weapon, context)) || pending === weapon.pending
     ? weapon
     : { ...weapon, pending };
 }
 
 /**
  * It may begin a reload: it has a magazine that is not full, with spare rounds to fill it from (or
- * no reserve), in her hand, and is neither reloading already nor sending a salvo (which a reload
- * never cuts short).
+ * no reserve), up in her hand (not in a switch), and is neither reloading already nor sending a
+ * salvo (which a reload never cuts short).
  */
 export function canReload(weapon: WeaponState, context: WeaponContext): boolean {
   const phase = weaponPhase(weapon, context);
@@ -295,8 +318,8 @@ function letGo(weapon: WeaponState): WeaponState {
 }
 
 /**
- * It is put away, another taken up in its place: let go of (`letGo`). Refused (the same record)
- * when it is not in her hand.
+ * It is put away, another picked in its place: let go of (`letGo`), at once, as the switch begins.
+ * Refused (the same record) when it is not in her hand.
  */
 export function unequip(weapon: WeaponState, context: WeaponContext): WeaponState {
   return weaponPhase(weapon, context) === 'unequipped' ? weapon : letGo(weapon);

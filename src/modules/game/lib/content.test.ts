@@ -42,6 +42,8 @@ import {
   TEST_SALVO,
   TEST_SALVO_FIRE,
   TEST_SALVO_LAUNCHER,
+  TEST_SWITCH,
+  TEST_SWITCHING_CONTENT,
   TEST_TUNING,
 } from '@/modules/game/lib/fixtures';
 import { grenadeSettingsOf } from '@/modules/game/lib/grenades';
@@ -126,6 +128,7 @@ const UNTUNED: RosterTuning = {
   fires: {},
   hitscans: {},
   handlings: {},
+  switches: {},
   aims: {},
   launchers: {},
   magazines: {},
@@ -149,6 +152,7 @@ describe('tunedWeapon', () => {
       recoil: TEST_RECOIL,
       handling: null,
       aim: null,
+      switch: null,
       launcher: null,
       grenade: TEST_GRENADES,
       salvo: TEST_SALVO,
@@ -179,6 +183,36 @@ describe('tunedWeapon', () => {
     expect(
       tunedWeapon(TEST_GUN, { ...UNTUNED, aims: { [TEST_GUN.id]: { speed: 2 } } }).aim,
     ).toBeNull();
+  });
+
+  it('gives a weapon its switch as tuned, or as its file has it, and none to one without', () => {
+    const switching = { ...TEST_GUN, switch: TEST_SWITCH };
+
+    expect(tunedWeapon(switching, UNTUNED).switch).toBe(TEST_SWITCH);
+    expect(
+      tunedWeapon(switching, {
+        ...UNTUNED,
+        switches: { [TEST_GUN.id]: { ...TEST_SWITCH, equip: 10 } },
+      }).switch,
+    ).toEqual({ ...TEST_SWITCH, equip: 10 });
+    expect(
+      tunedWeapon(TEST_LASER, { ...UNTUNED, switches: { [TEST_LASER.id]: TEST_SWITCH } }).switch,
+    ).toBeNull();
+  });
+
+  it('lets a weapon an enemy carries have a switch: she may carry it too, and an enemy never switches', () => {
+    expect(contentProblems(TEST_SWITCHING_CONTENT, LIBRARY)).toEqual([]);
+    expect(
+      contentProblems(
+        {
+          ...TEST_SWITCHING_CONTENT,
+          weapons: TEST_SWITCHING_CONTENT.weapons.map((each) =>
+            each.id === TEST_RIFLE.id ? { ...each, switch: TEST_SWITCH } : each,
+          ),
+        },
+        LIBRARY,
+      ),
+    ).toEqual([]);
   });
 
   it('gives a hitscan gun its range as tuned, or as its file has it, and none to a gun whose shots fly', () => {

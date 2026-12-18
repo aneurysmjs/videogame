@@ -12,8 +12,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `tuning` (`speed`, `damage`: what its shots do, the editor's Weapons section), its `fire`
     (`mode`, `rate`: how it fires, see below), and, if it has them, its `magazine` (`rounds`, `reload`, and a `reserve` of spare rounds if it keeps one: her weapons only), its `hitscan` (`range`: shots that hit at once, hers only), its `heat` (`beam`, `cool`: a beam only), its `recoil` (`kick`,
     `climb`, `view`, `settle`: only seen), its `handling` (its recoil in the rules and its
-    spread: a gun of hers only, see "How her weapons handle") and its `aim` (`speed`: how fast the
-    mouse aims with it). A character's definition says
+    spread: a gun of hers only, see "How her weapons handle"), its `aim` (`speed`: how fast the
+    mouse aims with it) and its `switch` (`equip`, `unequip`: how fast she takes it up and puts it
+    away, see "Switching her weapons"). A character's definition says
     `"weapon": "rifle"`, so **changing a character's weapon is one line** (`weapons.test.ts`
     shows it with the runner carrying the soldier's rifle). `carriedBy(character, weapons)` gives what
     the rules and the views take: the weapon, its `Hold` and its `WeaponDesign`. Two
@@ -119,10 +120,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     on, nothing else), `ready`, `firing` (a salvo on its way out: its grenades leave at the
     salvo's own pace, the cooldown aside, and nothing cuts it short; or its beam on),
     `reloading`, `overheated` (its heat at full: it fires again only once fully cold, phase 5)
-    and `coolingDown`. A shot, rocket or grenade is a step: the weapon goes from `ready` to
-    `coolingDown` in it. There is no equipping nor unequipping: taking a weapon up is instant
-    in the rules, its raising and lowering drawn only (`WEAPON.raise`, `WEAPON.lower`); a
-    switch that takes time would play differently, and the owner kept it instant. **Its
+    and `coolingDown`; since phase 10, `equipping` (picked, and not up yet) and `unequipping`
+    (going away), read off the game's `switching` (see "Switching her weapons"). A shot, rocket
+    or grenade is a step: the weapon goes from `ready` to `coolingDown` in it. Raising it to
+    fire and lowering it after are drawn only (`WEAPON.raise`, `WEAPON.lower`); a switch was
+    instant in the rules until phase 10 made it take time. **Its
     operations** each take a record and its context and give the record after, and a
     transition its phase does not allow gives back the very record it was given (a test says
     so of each): `update` (time passes for every one of hers, in her hand or not: cooldowns by
@@ -134,12 +136,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     at what the trigger is held on, and a salvo go on), `outOfRounds` (a press clicks dry),
     `unequip` (put away: its reload called off, the shots asked of it dropped), `unequipAll` (she
     went down: the same for every one) and `refill` (she came back: full, spare rounds too, and
-    cold). `equip` is the game's
-    (`lib/game.ts`), as which key is in her hand is: it takes up the weapon on a key (`Arms`:
-    `armed`, `weapons`, `salvo`), the one in her hand unequipped and a salvo of it dropped,
-    and is refused while she is down, for the key in her hand, and for a key with nothing on
-    it. **The orchestration is the step's, the firing each weapon's**: in parts 1 and 4 the
-    step only calls these, and each kind of weapon only says whether it fired: her gun's
+    cold). Picking a weapon is the inventory's (`pick`, `lib/inventory.ts`, since phase 10; it
+    was `equip`, in `lib/game.ts`), refused while she is down, for the key she has picked, and
+    for a key with nothing on it; the step then puts the one in her hand away (`unequip`) and
+    drops a salvo of it. **The orchestration is the step's, the firing each weapon's**: in
+    parts 1 and 4 the step only calls these, and each kind of weapon only says whether it fired: her gun's
     `stepShooting` is handed a shot only once its weapon may fire (phase 4; it had kept the
     click itself before), a rocket
     goes as `fireRocket` and a grenade as `launchGrenade` once their weapon may, and a salvo
@@ -158,7 +159,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **Every firing mode, and her laser a weapon on 4** (phase 4 of the owner's weapon spec).
     Her laser is a weapon file of its own (`content/weapons/laser.json`, `continuous`, rate
     1200), named by her definition's `laser` and held where her gun is (`carriedLaser`,
-    `GameSetup.laser`): 4 takes it up as 1 to 3 take up the others (`equip`), and the left
+    `GameSetup.laser`): 4 takes it up as 1 to 3 take up the others (`pick`), and the left
     button fires it, its beam on while held (`firesBeam` says a weapon fires one). F and the
     right button no longer do anything: the beam no longer stays on by itself (the old toggle,
     `switchLaser` and its `latched`, are gone), and it is never on with another weapon in her
@@ -526,6 +527,71 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     of mouse tilted the view 3.40° with her assault rifle, 3.06° with her grenade launcher and 2.72°
     with her rocket launcher, whose rocket pushed it back over her shoulder and tipped the view up
     0.92°, level again in 0.36 s.
+- **Switching her weapons: an inventory, and a switch that takes time** (`lib/inventory.ts`;
+  phase 10 of the owner's weapon spec): the weapon she picks is hers at once, and fires only once
+  the one in her hands has gone away and it has come up.
+  - **Her keys are slots** (`Slots`; `GameSetup` is one): `hers` on 1, `launcher` on 2,
+    `grenadeLauncher` on 3, `laser` on 4 (`onKey`, `inHand`, `carries`, `WEAPON_KEYS`, which left
+    `lib/game.ts` for it). The inventory knows no content: a slot is a weapon by its id, and its
+    switch is the tuning's by that id. No list of slots, no wheel, no key for the last weapon: a
+    registry of weapons is phase 11.
+  - **A pick changes `armed` at once** (`pick`): refused while she is down, for the key she has
+    picked and for a key she carries nothing on. The step then lets go of the weapon in her hand as
+    before (`unequip`: its reload called off, its kept press dropped, a salvo of it dropped, its
+    beam off) and says so (the `armed` event). A switch begins (`GameState.switching`: `drawn`, the
+    key of the weapon in her hands, and `up`, how far up it is, 1 up and 0 away), counted in part 1
+    right after the pick (`stepSwitch`), in the step's seconds: the weapon in her hands goes away in
+    1 / its `unequip` seconds, then the one picked comes up in 1 / its `equip`, what is left of a
+    step once the first is away carried to the second; the switch is over (`null`) once it is up.
+    Another key half way needs no rule of its own: what is in her hands goes down from where it is,
+    then the third comes up, or, when it is the one in her hands, it comes back up from there. Going
+    down ends a switch on the weapon picked (`settleSwitch`). A weapon with no `switch` comes and
+    goes at once, and a switch of no time ends in the step it began in: the game as it was.
+  - **Nothing fires during it** (`equipping` for the one picked until it is up, `unequipping` for
+    the one going away: `switchPhaseOf`, read off `switching`, never kept): both refuse a shot, the
+    beam, a salvo's charge, a kept press, a reload and a dry click, as `unequipped` does, and the
+    weapon is not aimed at the crosshair. Its cooldown, heat and recovery run on (`update`). A press
+    during it is lost; a trigger still held as it comes up works as at the end of a cooldown: an
+    automatic weapon fires, the beam comes on, a salvo charges, and a single shot wants a new press.
+    R does nothing, and an empty magazine reloads by itself once it is up.
+  - **Drawn from the rules, and nothing drawn is read** (`drawnSwitch`, `stowPose`,
+    `WEAPON.stowed`): the view draws the weapon in her hands (ahead of the last step by what the
+    frame owes, as the rest is drawn) eased from where it is held down to her right side, muzzle
+    down, by its `up`; they swap at the bottom (`CharacterView.wield`), and the launcher comes up
+    onto her shoulder from there. Its heat's smoke follows the weapon in her hands. **The HUD**
+    marks the slot picked at once, faintly, with a thin bar for how far the switch has gone
+    (`WeaponHud.switching`, `switchShare`: the first half going away, the second coming up;
+    "Switching" to a screen reader, and `aria-busy`), and the crosshair is dim until it is up. No
+    sound: there is no recording of one.
+  - **Content and the editor**: a weapon's file says `"switch": { "equip": 3, "unequip": 5 }` (in
+    times a second: higher is faster; `SwitchTuning`). Her assault rifle 3 and 5 (0.33 s up, 0.2 s
+    away), her laser 2.5 and 5 (0.4 s and 0.2 s), her grenade launcher 2 and 4 (0.5 s and 0.25 s),
+    her rocket launcher 1.5 and 3 (0.67 s and 0.33 s). The editor tunes it under the weapon (its
+    Switch part, `Tuning.switches`: Equip speed and Unequip speed, 1 to 20 /s by halves); Export
+    and Save to project write it, and a draft saved before it takes the files'. The rocketeer
+    carries her rocket launcher, its switch with it: an enemy never switches, so only hers is read.
+  - **Left out**: anything online (`server/` and `lib/online/` as they were: an online match has
+    no firing and no switching yet), the enemies, a sound, a wheel or a key for the last weapon,
+    and a registry of weapons (phase 11).
+  - **It changed how the game plays in what was agreed alone**: her weapons take time to switch.
+    A scripted fight replayed 2,500 steps each (the fixtures, hitscan, a salvo, `timed`, a hot
+    laser, the handling gun, the yard and the arena as shipped, and the fixtures with switches of
+    their own) gave every step's state, events and laser calls the same before and after on the
+    six without a switch; on the yard, the arena and the fixtures with switches the first
+    difference is at step 300, her first switch (on the yard, her rifle away in 12 steps and her
+    laser up in 24, its beam on at step 335). With every weapon's `switch` taken out of its file,
+    all nine were the same as before at every step, and each was the same played twice. Tests:
+    `inventory.test.ts` (the steps a switch takes, a key half way, a switch of no time) and
+    `game.test.ts` (what fires during one, 30 and 144 frames a second through switches). The
+    levels' content versions changed (leaderboard bests start again), and so did the game server's
+    content hash and bundle (a merge redeploys it); its rules hash did not.
+  - **Seen in a browser** (the yard, the enemies frozen, a step at a time, drawn from her side):
+    each pair of her weapons switched in the steps its two speeds give (her rifle to her rocket
+    launcher 12 away and 40 up, her rocket launcher to her grenade launcher 20 and 30, her grenade
+    launcher to her laser 15 and 24), the weapon in her hands swinging down to her side and the
+    next coming up from there; the slot picked was marked from the press, its bar filling, and the
+    crosshair dim until the weapon was up. A click while one went away and another while the next
+    came up fired nothing, to each of her four weapons; a click once it was up fired.
 - **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
   `content/weapons/rocket-launcher.json`): a weapon with a `launcher` (a `LauncherTuning`) fires
   rockets, not shots.
@@ -533,9 +599,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `weapon`), and the rocketeer (`content/enemies/rocketeer.json`: the soldier's model, `share`
     1 like the others, so about a third of the yard's enemies). The left button fires the weapon
     in her hand (`inHand`): the launcher fires once a press (`single`), held or not, and a press
-    sooner than its `rate` allows (20 a minute, one every 3 s) is lost; a pick changes it while she is up and has one on that key (the
-    `armed` event: her view takes it up, `CharacterView.wield`). Her gun's shots in flight fly
-    on, and her launcher reloads whichever she holds.
+    sooner than its `rate` allows (20 a minute, one every 3 s) is lost; a pick changes it while
+    she is up and has one on that key, once the switch is over (see "Switching her weapons":
+    her view draws the weapon in her hands from the rules' `switching`, `CharacterView.wield`).
+    Her gun's shots in flight fly on, and her launcher reloads whichever she holds.
   - **She holds it on her right shoulder**, not in front of her chest as her gun
     (`PlayerDefinition.launcherHold`, `carriedLauncher`: 0.2 m to her right, 1.52 m up, the
     tube over the shoulder beside her head, its flare behind it). Her arms are short: the

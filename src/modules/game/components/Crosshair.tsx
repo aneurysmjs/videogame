@@ -2,6 +2,7 @@ import type { FC } from 'react';
 import { useLatest } from '@/hooks/useLatest';
 import type { Latest } from '@/lib/createLatest';
 import { cn } from '@/lib/utils';
+import type { WeaponHud } from '@/modules/game/lib/hud';
 
 interface CrosshairProps {
   /**
@@ -9,6 +10,11 @@ interface CrosshairProps {
    * open to it. Without one, they stay where they rest.
    */
   spread?: Latest<number>;
+  /**
+   * Her weapons as the game reports them (`GameEvents.onWeapon`): it dims while a switch is under
+   * way, until the weapon picked is up and can fire. Without them, it never dims.
+   */
+  weapon?: Latest<WeaponHud>;
   className?: string;
 }
 
@@ -21,10 +27,29 @@ const TICK = 6;
  * The aim, in the middle of the game's view: what is under it is what her shots and the laser go
  * to and what she faces (the camera's ray through the middle, `aimRay` in
  * `engine/createGame.ts`). With a weapon that spreads, its four ticks open to the edge of where
- * the next shot may land, as she fires, moves and jumps. Put it over the game's element, in the
- * box it fills. Only a mark: it takes no pointer and says nothing to a screen reader.
+ * the next shot may land, as she fires, moves and jumps; while she switches weapons it is dimmed,
+ * as nothing fires. Put it over the game's element, in the box it fills. Only a mark: it takes no
+ * pointer and says nothing to a screen reader.
  */
-export const Crosshair: FC<CrosshairProps> = ({ spread, className }) =>
+export const Crosshair: FC<CrosshairProps> = ({ weapon, ...props }) =>
+  weapon ? <SwitchingCrosshair weapon={weapon} {...props} /> : <Ticks {...props} />;
+
+interface SwitchingCrosshairProps extends Omit<CrosshairProps, 'weapon'> {
+  weapon: Latest<WeaponHud>;
+}
+
+/** The crosshair, dimmed while a switch is under way: only this reads the weapons' reports. */
+const SwitchingCrosshair: FC<SwitchingCrosshairProps> = ({ weapon, className, ...props }) => (
+  <Ticks
+    {...props}
+    className={cn(useLatest(weapon).switching !== null && 'opacity-40', className)}
+  />
+);
+
+type TicksProps = Omit<CrosshairProps, 'weapon'>;
+
+/** The ticks, opened to the spread when there is one. */
+const Ticks: FC<TicksProps> = ({ spread, className }) =>
   spread ? (
     <OpeningCrosshair spread={spread} className={className} />
   ) : (

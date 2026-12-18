@@ -73,10 +73,19 @@ describe('tuningSchema', () => {
         `fires.${weapon}`,
         DEFAULT_TUNING.fires[weapon],
       ]),
-      // And every weapon with a part (rockets, a magazine, a recoil, a handling, an aim, grenades,
-      // a salvo) has all of it.
+      // And every weapon with a part (rockets, a magazine, a recoil, a handling, an aim, a switch,
+      // grenades, a salvo) has all of it.
       ...(
-        ['launchers', 'magazines', 'recoils', 'handlings', 'aims', 'grenades', 'salvos'] as const
+        [
+          'launchers',
+          'magazines',
+          'recoils',
+          'handlings',
+          'aims',
+          'switches',
+          'grenades',
+          'salvos',
+        ] as const
       ).flatMap((group) =>
         Object.entries(DEFAULT_TUNING[group]).map(
           ([weapon, values]): [TuningGroup, string, unknown] => [
@@ -215,6 +224,9 @@ describe('parseSavedTuning', () => {
       aims: Object.fromEntries(
         Object.entries(DEFAULT_TUNING.aims).map(([id, aim]) => [id, { ...aim, speed: 0.5 }]),
       ),
+      switches: Object.fromEntries(
+        Object.entries(DEFAULT_TUNING.switches).map(([id, each]) => [id, { ...each, equip: 8 }]),
+      ),
       grenades: Object.fromEntries(
         Object.entries(DEFAULT_TUNING.grenades).map(([id, grenade]) => [
           id,
@@ -281,6 +293,23 @@ describe('parseSavedTuning', () => {
     expect(Object.keys(DEFAULT_TUNING.aims)).not.toEqual([]);
     expect(read.handlings).toEqual(DEFAULT_TUNING.handlings);
     expect(read.aims).toEqual(DEFAULT_TUNING.aims);
+  });
+
+  it('reads a draft saved before switching took time: every switch is its file’s', () => {
+    const { switches: _s, ...before } = DEFAULT_TUNING;
+    const read = parseSavedTuning(saved(before));
+
+    expect(Object.keys(DEFAULT_TUNING.switches)).not.toEqual([]);
+    expect(read.switches).toEqual(DEFAULT_TUNING.switches);
+  });
+
+  it("reads a weapon's switch one by one: a bad one is its default alone", () => {
+    const [id, each] = Object.entries(DEFAULT_TUNING.switches)[0];
+    const read = parseSavedTuning(
+      saved({ switches: { [id]: { ...each, equip: 0, unequip: 12 } } }),
+    );
+
+    expect(read.switches[id]).toEqual({ ...each, unequip: 12 });
   });
 
   it("reads a weapon's handling and aim one by one: a bad one is its default alone", () => {

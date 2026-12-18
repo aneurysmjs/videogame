@@ -7,6 +7,7 @@ import {
   enemyTypeSoundsSchema,
   fireSettingsSchema,
   aimTuningSchema,
+  switchTuningSchema,
   grenadeSettingsSchema,
   groupSchema,
   handlingTuningSchema,
@@ -62,6 +63,8 @@ const RECOILS = Object.keys(DEFAULT_TUNING.recoils);
 const HANDLINGS = Object.keys(DEFAULT_TUNING.handlings);
 /** The ids of the weapons with an aim. */
 const AIMS = Object.keys(DEFAULT_TUNING.aims);
+/** The ids of the weapons with a switch. */
+const SWITCHES = Object.keys(DEFAULT_TUNING.switches);
 /** The ids of the weapons that fire grenades. */
 const GRENADES = Object.keys(DEFAULT_TUNING.grenades);
 /** The ids of the weapons that charge a salvo. */
@@ -69,8 +72,8 @@ const SALVOS = Object.keys(DEFAULT_TUNING.salvos);
 
 /**
  * The ids a tuning has settings for: the types of enemy, the weapons, and those of the weapons
- * that hit at once, are launchers, have a magazine, a recoil, a handling, an aim, fire grenades, or
- * charge a salvo.
+ * that hit at once, are launchers, have a magazine, a recoil, a handling, an aim, a switch, fire
+ * grenades, or charge a salvo.
  */
 export interface TuningIds {
   types: readonly string[];
@@ -92,6 +95,8 @@ export interface TuningIds {
   handlings?: readonly string[];
   /** The weapons with an aim: none, unless given. */
   aims?: readonly string[];
+  /** The weapons with a switch: none, unless given. */
+  switches?: readonly string[];
   /** The weapons that fire grenades: none, unless given. */
   grenades?: readonly string[];
   /** The weapons that charge a salvo: none, unless given. */
@@ -118,6 +123,7 @@ export function tuningSchemaFor({
   recoils = [],
   handlings = [],
   aims = [],
+  switches = [],
   grenades = [],
   salvos = [],
 }: TuningIds) {
@@ -135,12 +141,14 @@ export function tuningSchemaFor({
     launchers: z.object(
       Object.fromEntries(launchers.map((launcher) => [launcher, launcherTuningSchema])),
     ),
-    // And the weapons with a magazine, a heat, a recoil, a handling, an aim, grenades, or a salvo.
+    // And the weapons with a magazine, a heat, a recoil, a handling, an aim, a switch, grenades, or
+    // a salvo.
     magazines: byId(magazines, magazineTuningSchema),
     heats: byId(heats, heatTuningSchema),
     recoils: byId(recoils, recoilTuningSchema),
     handlings: byId(handlings, handlingTuningSchema),
     aims: byId(aims, aimTuningSchema),
+    switches: byId(switches, switchTuningSchema),
     grenades: byId(grenades, grenadeSettingsSchema),
     salvos: byId(salvos, salvoTuningSchema),
   }) satisfies z.ZodType<Tuning>;
@@ -158,6 +166,7 @@ export const tuningSchema = tuningSchemaFor({
   recoils: RECOILS,
   handlings: HANDLINGS,
   aims: AIMS,
+  switches: SWITCHES,
   grenades: GRENADES,
   salvos: SALVOS,
 });
@@ -344,6 +353,7 @@ const IDS_OF: Record<Exclude<WeaponGroup, 'weapons' | 'fires'>, readonly string[
   recoils: RECOILS,
   handlings: HANDLINGS,
   aims: AIMS,
+  switches: SWITCHES,
   grenades: GRENADES,
   salvos: SALVOS,
 };
@@ -457,6 +467,7 @@ export function readSavedTuning(saved: unknown): Tuning {
     recoils: readByWeapon('recoils', groupOf('recoils')),
     handlings: readByWeapon('handlings', groupOf('handlings')),
     aims: readByWeapon('aims', groupOf('aims')),
+    switches: readByWeapon('switches', groupOf('switches')),
     grenades: readByWeapon('grenades', groupOf('grenades')),
     salvos: readByWeapon('salvos', groupOf('salvos')),
   };

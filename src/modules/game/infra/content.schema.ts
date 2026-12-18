@@ -158,6 +158,9 @@ export const handlingTuningSchema = groupSchema(TUNING_FIELDS.handlings);
 /** How fast the mouse aims with a weapon: the editor's rows (`TUNING_FIELDS.aims`). */
 export const aimTuningSchema = groupSchema(TUNING_FIELDS.aims);
 
+/** How fast she switches to a weapon and from it: the editor's rows (`TUNING_FIELDS.switches`). */
+export const switchTuningSchema = groupSchema(TUNING_FIELDS.switches);
+
 /** The salvo a grenade launcher charges: the editor's rows (`TUNING_FIELDS.salvos`). */
 export const salvoTuningSchema = groupSchema(TUNING_FIELDS.salvos);
 
@@ -304,6 +307,7 @@ export const weaponDefinitionSchema = z.strictObject({
   recoil: strictGroupSchema(TUNING_FIELDS.recoils).optional(),
   handling: strictGroupSchema(TUNING_FIELDS.handlings).optional(),
   aim: strictGroupSchema(TUNING_FIELDS.aims).optional(),
+  switch: strictGroupSchema(TUNING_FIELDS.switches).optional(),
   launcher: strictGroupSchema(TUNING_FIELDS.launchers).optional(),
   grenade: grenadeSchema.optional(),
   salvo: strictGroupSchema(TUNING_FIELDS.salvos).optional(),

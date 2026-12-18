@@ -365,7 +365,7 @@ export const GameView: FC<GameViewProps> = ({
 
         {playing && (
           <>
-            <Crosshair spread={spread} />
+            <Crosshair spread={spread} weapon={weapon} />
             <PlayerHud hud={hud} enemiesDown={enemiesDown} />
             <WeaponBar slots={HER_WEAPONS} weapon={weapon} className="absolute right-4 bottom-4" />
             <LoadingBar

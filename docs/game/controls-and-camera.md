@@ -11,8 +11,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   camera and tilts it, and ←/→ turn it too. She walks relative to the camera: W forward, S back
   (slower), A/D sideways (↑/↓ as W/S). 1, 2, 3 and 4 put her gun, her launcher, her grenade
   launcher or her laser in her hand (`readWeaponKey`; see Rocket launcher, Grenade launcher,
-  Laser). The right button and F do nothing (the laser's, before it was on 4; the right
-  button still opens no menu over the game). R reloads the
+  Laser), once the one in her hands has gone away and it has come up, each at its own speed
+  (see Weapons, "Switching her weapons"): nothing fires until then. The right button and F do
+  nothing (the laser's, before it was on 4; the right button still opens no menu over the
+  game). R reloads the
   weapon in her hand, if it has a magazine that is not full and rounds to fill it from (a
   magazine with a `reserve` reloads only while spare rounds are left: see Weapons;
   `readReloadKey`, once a press, key

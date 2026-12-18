@@ -77,6 +77,7 @@
   "game.hud.overheated": "Overheated",
   "game.hud.reload": "Reloading",
   "game.hud.rounds": "Rounds: {{rounds}} of {{of}}",
+  "game.hud.switching": "Switching",
   "game.hud.weapons": "Weapons",
   "game.loading.models": "Loading the models…",
   "game.loading.models_label": "Loading the models",

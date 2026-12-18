@@ -1,6 +1,7 @@
 import { type Content, weaponOf } from '@/modules/game/lib/content';
-import type { HerHeats, HerMagazines, WeaponKey } from '@/modules/game/lib/game';
+import type { HerHeats, HerMagazines } from '@/modules/game/lib/game';
 import type { Heat } from '@/modules/game/lib/heat';
+import type { WeaponKey } from '@/modules/game/lib/inventory';
 import { type MagazineReport, reloadShare } from '@/modules/game/lib/magazine';
 import { VITALS } from '@/modules/game/lib/vitals';
 
@@ -48,8 +49,13 @@ export interface HeatHud {
 
 /** What the HUD shows of her weapons, folded from the game's `onWeapon` reports. */
 export interface WeaponHud {
-  /** The key of the weapon in her hand. */
+  /** The key of the weapon she has picked: in her hand, or coming up. */
   armed: WeaponKey;
+  /**
+   * How far the switch to it has gone (`switchShare`, `lib/inventory.ts`: the weapon in her hands
+   * going away, then it coming up), 0 to 1 in steps of `READY_STEPS`; `null` once it is up.
+   */
+  switching: number | null;
   /** How far her launcher has reloaded: 0 just fired, 1 ready, in steps of `READY_STEPS`. */
   ready: number;
   /** The magazines of her weapons that have one, by the key each is on. */
@@ -58,13 +64,21 @@ export interface WeaponHud {
   heats: Partial<Record<WeaponKey, HeatHud>>;
 }
 
-export const INITIAL_WEAPON_HUD: WeaponHud = { armed: 1, ready: 1, magazines: {}, heats: {} };
+export const INITIAL_WEAPON_HUD: WeaponHud = {
+  armed: 1,
+  switching: null,
+  ready: 1,
+  magazines: {},
+  heats: {},
+};
 
 /** Into how many steps the reload is shown: a report each, not one a frame. */
 export const READY_STEPS = 20;
 
 export interface WeaponHudParams {
   armed: WeaponKey;
+  /** How far the switch to it has gone, 0 to 1 (`switchShare`); `null`, or none given: it is up. */
+  switching?: number | null;
   /** Seconds before her launcher can fire again (its record's cooldown: `launcherWait`). */
   reload: number;
   /** The seconds it had to wait from its last rocket (`ReloadingEvent`); 0 before the first. */
@@ -110,6 +124,7 @@ export function heatHud(heat: Heat | null): HeatHud {
  */
 export function weaponHud({
   armed,
+  switching = null,
   reload,
   cooldown,
   magazines = {},
@@ -117,6 +132,7 @@ export function weaponHud({
 }: WeaponHudParams): WeaponHud {
   return {
     armed,
+    switching: switching === null ? null : stepped(switching),
     ready: stepped(cooldown > 0 ? 1 - reload / cooldown : 1),
     magazines: Object.fromEntries(
       Object.entries(magazines).map(([key, report]) => [key, magazineHud(report)]),
@@ -150,6 +166,7 @@ function sameByKey<T>(
 export function sameWeaponHud(a: WeaponHud, b: WeaponHud): boolean {
   return (
     a.armed === b.armed &&
+    a.switching === b.switching &&
     a.ready === b.ready &&
     sameByKey(a.magazines, b.magazines, sameMagazine) &&
     sameByKey(a.heats, b.heats, sameHeat)

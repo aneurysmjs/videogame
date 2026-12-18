@@ -19,26 +19,33 @@ describe('WeaponBar', () => {
     expect(gun).toHaveAttribute('aria-current', 'true');
     expect(launcher).not.toHaveAttribute('aria-current');
 
-    act(() => weapon.set({ armed: 2, ready: 1, magazines: {}, heats: {} }));
+    act(() => weapon.set({ armed: 2, switching: null, ready: 1, magazines: {}, heats: {} }));
     expect(launcher).toHaveAttribute('aria-current', 'true');
     expect(gun).not.toHaveAttribute('aria-current');
   });
 
   it('shows how far her launcher has reloaded', () => {
-    const weapon = createLatest<WeaponHud>({ armed: 2, ready: 0.25, magazines: {}, heats: {} });
+    const weapon = createLatest<WeaponHud>({
+      armed: 2,
+      switching: null,
+      ready: 0.25,
+      magazines: {},
+      heats: {},
+    });
     render(<WeaponBar slots={SLOTS} weapon={weapon} />);
 
     const reload = () =>
       screen.getByRole<HTMLProgressElement>('progressbar', { name: 'Reloading' });
 
     expect(reload().value).toBe(0.25);
-    act(() => weapon.set({ armed: 2, ready: 1, magazines: {}, heats: {} }));
+    act(() => weapon.set({ armed: 2, switching: null, ready: 1, magazines: {}, heats: {} }));
     expect(reload().value).toBe(1);
   });
 
   it('shows the rounds left in her grenade launcher, then its reload once it is empty', () => {
     const weapon = createLatest<WeaponHud>({
       armed: 3,
+      switching: null,
       ready: 1,
       magazines: { 3: { rounds: 2, of: 3, loading: null } },
       heats: {},
@@ -57,6 +64,7 @@ describe('WeaponBar', () => {
     act(() =>
       weapon.set({
         armed: 3,
+        switching: null,
         ready: 1,
         magazines: { 3: { rounds: 0, of: 3, loading: 0.4 } },
         heats: {},
@@ -70,6 +78,7 @@ describe('WeaponBar', () => {
     act(() =>
       weapon.set({
         armed: 3,
+        switching: null,
         ready: 1,
         magazines: { 3: { rounds: 3, of: 3, loading: null } },
         heats: {},
@@ -77,6 +86,29 @@ describe('WeaponBar', () => {
     );
     expect(lobber).toHaveTextContent('3/3');
     expect(within(lobber).queryByRole('progressbar')).toBeNull();
+  });
+
+  it('marks the weapon picked faintly while it comes up, with how far the switch has gone', () => {
+    const weapon = createLatest<WeaponHud>({ ...INITIAL_WEAPON_HUD, armed: 2, switching: 0.25 });
+    render(<WeaponBar slots={SLOTS} weapon={weapon} />);
+    const [gun, launcher] = within(screen.getByRole('list', { name: 'Weapons' })).getAllByRole(
+      'listitem',
+    );
+    const switchBar = () =>
+      within(launcher).queryByRole<HTMLProgressElement>('progressbar', {
+        name: 'Switching',
+      });
+
+    // Picked at once: it is the one marked, busy until it is up.
+    expect(launcher).toHaveAttribute('aria-current', 'true');
+    expect(launcher).toHaveAttribute('aria-busy', 'true');
+    expect(gun).not.toHaveAttribute('aria-current');
+    expect(switchBar()?.value).toBe(0.25);
+    expect(within(gun).queryByRole('progressbar', { name: 'Switching' })).toBeNull();
+
+    act(() => weapon.set({ ...INITIAL_WEAPON_HUD, armed: 2, switching: null }));
+    expect(launcher).not.toHaveAttribute('aria-busy');
+    expect(switchBar()).toBeNull();
   });
 
   it('shows nothing with only one weapon: there is nothing to switch to', () => {

@@ -59,6 +59,11 @@ export interface CharacterSyncParams {
    * down at once and reloaded (`reloadPose`), unless it is being aimed this frame (the laser).
    */
   reloading?: number | null;
+  /**
+   * How far up the weapon in her hands is in a switch (`drawnSwitch`, `lib/inventory.ts`): 1 up, 0
+   * away, its muzzle down at her side. Drawing only.
+   */
+  up?: number;
 }
 
 export interface CharacterView {
@@ -76,7 +81,10 @@ export interface CharacterView {
   fire(recoil?: RecoilTuning | null): void;
   /** Where the weapon's muzzle is drawn, in the scene. */
   muzzle(): Vec3;
-  /** Take up another weapon (her launcher, her gun again): it comes up from lowered. */
+  /**
+   * Hold another weapon (her launcher, her gun again): at the bottom of a switch, where it comes up
+   * from (`CharacterSyncParams.up`).
+   */
   wield(look: WeaponLook): void;
   /** Whether going down plays a death clip, so the game needn't squash and fade the body. */
   hasDeath(): boolean;
@@ -365,7 +373,16 @@ export function createCharacterView(
   return {
     root,
 
-    sync({ player, alive, frameTime, tuning, aim = null, lifted = false, reloading = null }) {
+    sync({
+      player,
+      alive,
+      frameTime,
+      tuning,
+      aim = null,
+      lifted = false,
+      reloading = null,
+      up = 1,
+    }) {
       sinceAim = aim ? 0 : sinceAim + frameTime;
       // A reload lets the weapon down at once: it is not kept up after the last shot.
       aimedAt = aim ?? (sinceAim < WEAPON.aimHold && alive && reloading === null ? aimedAt : null);
@@ -390,6 +407,7 @@ export function createCharacterView(
         alive,
         frameTime,
         reloading,
+        up,
       });
     },
 

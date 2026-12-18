@@ -39,9 +39,16 @@ function frozen<T>(value: T): T {
   return value;
 }
 
-/** A weapon with a magazine, in her hand, no salvo of it on its way: as `changes` say. */
+/** A weapon with a magazine, up in her hand, no salvo of it on its way: as `changes` say. */
 function inHand(changes: Partial<WeaponContext> = {}): WeaponContext {
-  return { magazine: TEST_MAGAZINE, interval: 0.5, held: true, sending: false, ...changes };
+  return {
+    magazine: TEST_MAGAZINE,
+    interval: 0.5,
+    held: true,
+    sending: false,
+    switching: null,
+    ...changes,
+  };
 }
 
 /** One of her weapons as `changes` say: ready and full unless told. */
@@ -78,6 +85,13 @@ const ALL_KINDS: Record<string, [WeaponState, WeaponContext]> = {
     inHand({ magazine: null, sending: true }),
   ],
   putAway: [weapon(), inHand({ held: false })],
+  // Picked and coming up, half reloaded when it was put away before (its rounds kept): or going
+  // away, another picked.
+  equipping: [
+    weapon({ magazine: { rounds: 1, loading: null } }),
+    inHand({ switching: 'equipping' }),
+  ],
+  unequipping: [weapon({ cooldown: 0.2 }), inHand({ switching: 'unequipping' })],
 };
 
 describe('weaponStateOf', () => {
@@ -132,7 +146,21 @@ describe('weaponPhase', () => {
       hot: 'firing',
       overheated: 'overheated',
       putAway: 'unequipped',
+      equipping: 'equipping',
+      unequipping: 'unequipping',
     });
+  });
+
+  it('is in its switch whatever else its record says, and unequipped with her down', () => {
+    const busy = weapon({
+      cooldown: 0.3,
+      magazine: { rounds: 0, loading: 0.2 },
+      heat: { level: 1, overheated: true },
+    });
+
+    expect(weaponPhase(busy, inHand({ switching: 'equipping', sending: true }))).toBe('equipping');
+    expect(weaponPhase(busy, inHand({ switching: 'unequipping' }))).toBe('unequipping');
+    expect(weaponPhase(busy, inHand({ switching: 'equipping', held: false }))).toBe('unequipped');
   });
 
   it('is overheated until it is cold, its beam off or not, and once cold is ready again', () => {
@@ -229,11 +257,31 @@ describe('fire', () => {
   });
 
   it('is refused, the very same record, in every state it may not fire in', () => {
-    for (const kind of ['coolingDown', 'reloading', 'empty', 'overheated', 'putAway']) {
+    for (const kind of [
+      'coolingDown',
+      'reloading',
+      'empty',
+      'overheated',
+      'putAway',
+      'equipping',
+      'unequipping',
+    ]) {
       const [record, context] = ALL_KINDS[kind];
 
+      expect(canFire(record, context)).toBe(false);
       expect(fire(record, context)).toBe(record);
     }
+  });
+
+  it('is never loaded in a switch, so it comes up at nothing, and never clicks dry', () => {
+    const empty = weapon({ magazine: { rounds: 0, loading: null } });
+
+    for (const switching of ['equipping', 'unequipping'] as const) {
+      expect(loaded(weapon(), inHand({ switching }))).toBe(false);
+      expect(outOfRounds(empty, inHand({ switching }))).toBe(false);
+    }
+    // Up again, it clicks dry, and reloads by itself.
+    expect(outOfRounds(empty, inHand())).toBe(true);
   });
 
   it('is refused while she is down, with a click kept for it', () => {
@@ -269,6 +317,14 @@ describe('ask', () => {
 
     expect(ask(record, 1, context)).toBe(record);
   });
+
+  it('is refused, the very same record, in a switch: a press then is lost', () => {
+    for (const kind of ['equipping', 'unequipping']) {
+      const [record, context] = ALL_KINDS[kind];
+
+      expect(ask(record, 1, context)).toBe(record);
+    }
+  });
 });
 
 describe('reload', () => {
@@ -287,7 +343,7 @@ describe('reload', () => {
     });
   });
 
-  it('is refused full, reloading already, sending a salvo, put away, or without a magazine', () => {
+  it('is refused full, reloading already, sending a salvo, put away, in a switch, or without a magazine', () => {
     const half = { rounds: 1, loading: null };
     const refused: [WeaponState, WeaponContext][] = [
       [weapon(), inHand()],
@@ -295,6 +351,8 @@ describe('reload', () => {
       [weapon({ magazine: half }), inHand({ sending: true })],
       [weapon({ magazine: half }), inHand({ held: false })],
       [weapon({ magazine: half }), inHand({ magazine: null })],
+      [weapon({ magazine: half }), inHand({ switching: 'equipping' })],
+      [weapon({ magazine: half }), inHand({ switching: 'unequipping' })],
     ];
 
     for (const [record, context] of refused) {

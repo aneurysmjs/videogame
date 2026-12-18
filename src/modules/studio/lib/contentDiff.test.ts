@@ -15,6 +15,8 @@ import {
   TEST_RESERVE,
   TEST_SALVO,
   TEST_SALVO_LAUNCHER,
+  TEST_SWITCH,
+  TEST_SWITCHING_CONTENT,
 } from '@/modules/game/lib/fixtures';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { contentChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
@@ -190,6 +192,24 @@ describe('contentChanges', () => {
           handling: { ...TEST_HANDLING, spread: 2 },
           aim: { speed: 0.5 },
         },
+      },
+    ]);
+  });
+
+  it('gives a weapon its switch as tuned, and none to one without', () => {
+    const content = TEST_SWITCHING_CONTENT;
+    const switches = {
+      [TEST_GUN.id]: { ...TEST_SWITCH, equip: 8 },
+      // Her rifle has none: a switch tuned for it is written nowhere.
+      [TEST_CANNON.id]: TEST_SWITCH,
+    };
+    const gun = content.weapons.find(({ id }) => id === TEST_GUN.id)!;
+
+    expect(contentChanges(content, tunedContent(content, { ...TUNING, switches }))).toEqual([
+      {
+        kind: 'weapons',
+        id: TEST_GUN.id,
+        definition: { ...gun, switch: { ...TEST_SWITCH, equip: 8 } },
       },
     ]);
   });

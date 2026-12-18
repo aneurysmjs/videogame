@@ -456,6 +456,43 @@ describe('EditorSidebar', () => {
     expect(within(section).queryByRole('region', { name: 'Handling' })).toBeNull();
   });
 
+  it('tunes how fast she switches to a weapon and from it, under its weapon', async () => {
+    const user = userEvent.setup();
+    const { onTuningChange } = renderSidebar();
+    const section = screen.getByRole('region', { name: 'Weapons' });
+    // Her slowest weapon to take up: the one switched to slowest.
+    const [heavy] = CONTENT.weapons
+      .filter((weapon) => weapon.switch)
+      .sort((a, b) => a.switch!.equip - b.switch!.equip);
+    const [equip, unequip] = TUNING_FIELDS.switches;
+
+    await choose(user, { name: 'Weapon', option: heavy.label, where: section });
+    const part = within(section).getByRole('region', { name: 'Switch' });
+    expect(within(part).getAllByRole('slider', { hidden: true })).toHaveLength(
+      TUNING_FIELDS.switches.length,
+    );
+    (await findSlider('Equip speed', 'Switch')).focus();
+    await user.keyboard('{ArrowRight}');
+    (await findSlider('Unequip speed', 'Switch')).focus();
+    await user.keyboard('{ArrowRight}');
+
+    await vi.waitFor(() => {
+      // Turned up, faster.
+      expect(latest(onTuningChange).switches[heavy.id]).toEqual({
+        equip: DEFAULT_TUNING.switches[heavy.id].equip + equip.step,
+        unequip: DEFAULT_TUNING.switches[heavy.id].unequip + unequip.step,
+      });
+    });
+    expect(
+      screen.getByText(`Differs from the project’s weapons/${heavy.id}.json.`),
+    ).toBeInTheDocument();
+
+    // A weapon no one switches to (an enemy's) has no such part.
+    const theirs = CONTENT.weapons.find((weapon) => !weapon.switch)!;
+    await choose(user, { name: 'Weapon', option: theirs.label, where: section });
+    expect(within(section).queryByRole('region', { name: 'Switch' })).toBeNull();
+  });
+
   it('tunes a launcher’s rockets under its weapon, and resets them with it', async () => {
     const user = userEvent.setup();
     const { onTuningChange } = renderSidebar();

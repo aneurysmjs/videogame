@@ -227,6 +227,7 @@ function fight(arms: Arms): Fight {
       interval: arms.interval,
       held: alive,
       sending: false,
+      switching: null,
     };
     const pulled = alive && aim !== undefined && step % 2 === 0;
     const shot = stepShooting(shots, {

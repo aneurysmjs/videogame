@@ -41,6 +41,32 @@ const ReloadBar: FC<ReloadBarProps> = ({ value }) => {
   );
 };
 
+interface SwitchBarProps {
+  /** How far the switch has gone: 0 to 1. */
+  value: number;
+}
+
+/**
+ * How far the switch to the weapon picked has gone: the one in her hands going away, then it coming
+ * up. A thin bar, never lit: the weapon fires once it is gone.
+ */
+const SwitchBar: FC<SwitchBarProps> = ({ value }) => {
+  const { t } = useTranslation();
+
+  return (
+    <progress
+      aria-label={t('game.hud.switching')}
+      value={value}
+      max={1}
+      className={cn(
+        'h-1 w-full appearance-none overflow-hidden rounded-full bg-muted',
+        '[&::-webkit-progress-bar]:bg-muted',
+        '[&::-moz-progress-bar]:bg-muted-foreground [&::-webkit-progress-value]:bg-muted-foreground',
+      )}
+    />
+  );
+};
+
 interface HeatBarProps {
   heat: HeatHud;
 }
@@ -88,14 +114,14 @@ const Rounds: FC<RoundsProps> = ({ magazine: { rounds, of, loading } }) =>
   );
 
 /**
- * Her weapons, each on its key, the one in her hand marked, how far a launcher has reloaded, a
- * magazine's rounds left, and how hot her laser is. It reads the reports itself, so switching,
- * firing, reloading or heating draws this alone. With one weapon there is nothing to switch to,
- * and nothing is shown.
+ * Her weapons, each on its key, the one she picked marked (faintly, with how far the switch to it
+ * has gone, until it is up), how far a launcher has reloaded, a magazine's rounds left, and how hot
+ * her laser is. It reads the reports itself, so switching, firing, reloading or heating draws this
+ * alone. With one weapon there is nothing to switch to, and nothing is shown.
  */
 export const WeaponBar: FC<WeaponBarProps> = ({ slots, weapon, className }) => {
   const { t } = useTranslation();
-  const { armed, ready, magazines, heats } = useLatest(weapon);
+  const { armed, switching, ready, magazines, heats } = useLatest(weapon);
 
   if (slots.length < 2) {
     return null;
@@ -109,14 +135,18 @@ export const WeaponBar: FC<WeaponBarProps> = ({ slots, weapon, className }) => {
       {slots.map(({ key, label, reloads }) => {
         const magazine = magazines[key];
         const heat = heats[key];
+        const picked = key === armed;
+        const coming = picked && switching !== null;
 
         return (
           <li
             key={key}
-            aria-current={key === armed ? 'true' : undefined}
+            aria-current={picked ? 'true' : undefined}
+            aria-busy={coming ? 'true' : undefined}
             className={cn(
               'flex w-56 flex-col gap-1 rounded-lg bg-background/85 px-3 py-1.5 text-sm shadow-md backdrop-blur',
-              key === armed ? 'text-foreground ring-2 ring-primary' : 'text-muted-foreground',
+              picked ? 'text-foreground ring-2' : 'text-muted-foreground',
+              picked && (coming ? 'ring-primary/40' : 'ring-primary'),
             )}
           >
             <span className="flex items-center gap-2">
@@ -138,6 +168,7 @@ export const WeaponBar: FC<WeaponBarProps> = ({ slots, weapon, className }) => {
                 <span className="ml-auto text-xs text-destructive">{t('game.hud.overheated')}</span>
               )}
             </span>
+            {coming && <SwitchBar value={switching} />}
             {reloads && <ReloadBar value={ready} />}
             {magazine && <Rounds magazine={magazine} />}
             {heat && <HeatBar heat={heat} />}

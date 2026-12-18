@@ -33,7 +33,7 @@ section listed below).
 - [docs/game/models.md](docs/game/models.md): the character's model, the enemies' models, the
   manifest
 - [docs/game/weapons.md](docs/game/weapons.md): Weapons, the projectile engine, the hitscan
-  engine, the damage resolver, Rocket launcher
+  engine, the damage resolver, switching her weapons, Rocket launcher
 - [docs/game/grenades-and-explosions.md](docs/game/grenades-and-explosions.md): Explosions,
   Grenade launcher, its salvo
 - [docs/game/content.md](docs/game/content.md): Content, Levels, Props, Tuning
@@ -323,9 +323,11 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   puts them in, `TEST_BURST_RIFLE`, her gun firing in bursts (`TEST_BURST_FIRE`, 3 shots a
   press), `TEST_HOT_LASER`, her laser with a heat (`TEST_HEAT`: a second of beam, half a second
   to cool), `TEST_RESERVE`, the grenade launcher's magazine with 4 spare rounds,
-  `TEST_HITSCAN_GUN`, her gun with shots that hit at once (`TEST_HITSCAN`: out to 30 m), and
+  `TEST_HITSCAN_GUN`, her gun with shots that hit at once (`TEST_HITSCAN`: out to 30 m),
   `TEST_HANDLING_GUN`, her gun climbing and spreading as it fires (`TEST_HANDLING`: a 1° cone,
-  a degree up a shot, back at 10° a second). The step's tests play on them
+  a degree up a shot, back at 10° a second), and `TEST_SWITCHING_CONTENT`, `TEST_CONTENT` with
+  her weapons taking time to switch (`TEST_SWITCH`: up in 15 steps, away in 10; her launcher
+  `TEST_HEAVY_SWITCH`: 30 and 20). The step's tests play on them
   with `createBoxLaserPort` (`lib/testLaserPort.ts`) for the laser, and the grenades' on a real
   Rapier world (`createPhysicsWorld`, Rapier's WASM running in Node). Tests of the
   editor, the schema and saved settings read the shipped definitions (`CONTENT`) and

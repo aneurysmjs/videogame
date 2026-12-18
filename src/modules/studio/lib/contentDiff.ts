@@ -20,8 +20,8 @@ import type { Tuning } from '@/modules/game/lib/tuning';
 
 /**
  * `content` with `tuning` in it: each definition's own settings (an enemy's sounds, a weapon's
- * shots, fire rate, magazine, recoil, handling and aim, a launcher's rockets, a grenade launcher's
- * grenades and its salvo).
+ * shots, fire rate, magazine, recoil, handling, aim and switch, a launcher's rockets, a grenade
+ * launcher's grenades and its salvo).
  */
 export function tunedContent(content: Content, tuning: Tuning): Content {
   return {
@@ -44,6 +44,7 @@ export function tunedContent(content: Content, tuning: Tuning): Content {
         recoil,
         handling,
         aim,
+        switch: switching,
         launcher,
         grenade,
         salvo,
@@ -59,6 +60,7 @@ export function tunedContent(content: Content, tuning: Tuning): Content {
         ...(recoil ? { recoil } : {}),
         ...(handling ? { handling } : {}),
         ...(aim ? { aim } : {}),
+        ...(switching ? { switch: switching } : {}),
         ...(launcher ? { launcher } : {}),
         ...(grenade ? { grenade } : {}),
         ...(salvo ? { salvo } : {}),
