@@ -15,6 +15,7 @@ import {
   MAX_CLIENT_FRAME,
   type PlayerInput,
   readClientMessage,
+  type ReportMessage,
   RESTARTING,
   type ResumeHello,
   sameVersions,
@@ -22,6 +23,7 @@ import {
   type Versions,
 } from '@/modules/game/lib/online/protocol';
 import {
+  asksToMove,
   createRoom,
   dropSeat,
   leaveSeat,
@@ -38,7 +40,23 @@ import {
   welcomeOf,
 } from '@/modules/game/lib/online/room';
 import { freshRoomCode } from '@/modules/game/lib/online/roomCodes';
+import { type Arrivals, inputArrived, NO_ARRIVALS } from './arrivals';
 import type { PlayConfig } from './config';
+import {
+  EMPTY_FOLD,
+  type Fold,
+  inputRead,
+  keptRecent,
+  type MinuteFields,
+  minuteFields,
+  type RecentReport,
+  recentFields,
+  reportSkipped,
+  reportTaken,
+  rttTaken,
+  stayFields,
+  windowFields,
+} from './figures';
 import type { Log } from './log';
 import { startTickLoop } from './loop';
 import {
@@ -58,7 +76,11 @@ import {
   type RateRule,
   type RateWindow,
   recordTick,
+  type ReportAllowance,
+  type ReportRule,
+  REPORTS,
   SHED,
+  takeReport,
 } from './rates';
 import { ROOM_SEATS } from './setups';
 import { checkTicket, type TicketClaims } from './tickets';
@@ -78,6 +100,10 @@ import { checkTicket, type TicketClaims } from './tickets';
  * - **Every buffer per connection has a ceiling**: a frame (2 KB), the input queue (8), what waits
  *   to be sent (256 KB: past it, states are skipped, and after 5 s of that, `too_slow`).
  * - **It stops cleanly**: `stop()` takes no new sockets and closes every one with 1012.
+ * - **It writes what each seat's page saw** (the plan's Phase 8): a line for each `report` the page
+ *   sends, beside the server's own figures for the same inputs (`arrivals.ts`, `figures.ts`); each
+ *   seat's round trip, timed by the server's pings, in the minute's line; and a line for each seat
+ *   as it ends. No line holds an account id, a handle, an address, a ticket, a token or the secret.
  *
  * The plan is `docs/engineering/two-player-online-multiplayer.md` in videogame-api.
  */
@@ -99,7 +125,10 @@ export interface Timing {
   idleAlone: number;
   /** A room's longest life: then it closes (`room_closed`). */
   roomLife: number;
-  /** How often the server pings every socket. */
+  /**
+   * How often the server pings every socket: whether it is still there, and its round trip. The
+   * browser answers a ping itself, so the round trip is the network's, never the page's.
+   */
   ping: number;
   /** A socket silent this long (no message, no pong) has dropped. */
   silence: number;
@@ -120,7 +149,7 @@ export const TIMING: Timing = {
   idleTogether: 10 * 60_000,
   idleAlone: 30 * 60_000,
   roomLife: 4 * 60 * 60_000,
-  ping: 5_000,
+  ping: 1_000,
   silence: 15_000,
   slow: 5_000,
   closeGrace: 1_000,
@@ -141,6 +170,7 @@ export interface Limits {
   flood: RateRule;
   joins: JoinRule;
   shed: LateRule;
+  reports: ReportRule;
 }
 
 export const LIMITS: Limits = {
@@ -151,6 +181,7 @@ export const LIMITS: Limits = {
   flood: FLOOD,
   joins: JOINS,
   shed: SHED,
+  reports: REPORTS,
 };
 
 /** The path the WebSocket is opened at: what nginx's `location = /play` forwards. */
@@ -214,6 +245,10 @@ export interface Totals {
   /** Garbage collections, and the milliseconds they stopped the program for. */
   gcs: number;
   gcMs: number;
+  /** Pages' reports taken, dropped for coming too often, and refused for their shape. */
+  reports: number;
+  reportsDropped: number;
+  reportsRefused: number;
 }
 
 export interface Health {
@@ -283,6 +318,16 @@ interface Conn {
   closingSince: number | null;
   /** Why it was closed: the server's reason, `left`, or what went wrong under it. */
   closedAs: string | null;
+  /** When the ping not yet answered was sent, or `null`. */
+  pingSentAt: number | null;
+  /** The last round trip its pings measured, in ms, or `null` before the first. */
+  rtt: number | null;
+  /** How its inputs came: its page's clock against the server's. */
+  arrivals: Arrivals;
+  /** The reports it may still send, or `null` before its first. */
+  reports: ReportAllowance | null;
+  /** Whether a report of its was refused already: the line says so once a connection. */
+  refusedReport: boolean;
 }
 
 /** A room, and what the server keeps beside it for each seat. */
@@ -298,6 +343,10 @@ interface LiveRoom {
   counted: QueueCounts[];
   /** What each seat's queue did since the last minute's report. */
   minutes: SeatMinute[];
+  /** What each seat's inputs and round trips did since its page's last report. */
+  windows: Fold[];
+  /** Each seat's stay so far, or `null` once it is free. */
+  stays: (SeatStay | null)[];
   madeAt: number;
   /** Since when nobody has been connected, or `null`. */
   emptySince: number | null;
@@ -326,6 +375,8 @@ interface SeatMinute {
   longestGap: number;
   /** The largest her cushion was. */
   cushionMost: number;
+  /** Her page's reports, and how her inputs and the server's pings came. */
+  fold: Fold;
 }
 
 const QUIET_MINUTE: SeatMinute = {
@@ -335,10 +386,28 @@ const QUIET_MINUTE: SeatMinute = {
   still: 0,
   longestGap: 0,
   cushionMost: 0,
+  fold: EMPTY_FOLD,
 };
 
+/**
+ * One seat's stay, from its player taking it to it ending, for its end line (the plan's decision
+ * 56): the same figures as a minute's, over the whole stay.
+ */
+interface SeatStay {
+  /** When it was taken. */
+  since: number;
+  /** Sockets it was played on: one, and one more for each return. */
+  connections: number;
+  counts: SeatMinute;
+  /** What the page's reports of the last ten minutes said, for an idle close. */
+  recent: RecentReport[];
+}
+
+/** Why a seat ended: a close's reason, `left`, `lost`, or what ended its room. */
+type SeatEnd = string;
+
 /** A seat as the minute's report gives it. */
-export interface SeatReport {
+export interface SeatReport extends MinuteFields {
   room: string;
   seat: number;
   connected: boolean;
@@ -365,7 +434,7 @@ function freshToken(): string {
   return randomBytes(24).toString('base64url');
 }
 
-/** The input an `input` message carries, without its kind. */
+/** The input an `input` message carries, without its kind or when it was sent. */
 function inputOf({ seq, forward, strafe, turn, jump, yaw, pointing }: InputMessage): PlayerInput {
   return { seq, forward, strafe, turn, jump, yaw, pointing };
 }
@@ -401,7 +470,41 @@ function emptyTotals(): Totals {
     resets: 0,
     gcs: 0,
     gcMs: 0,
+    reports: 0,
+    reportsDropped: 0,
+    reportsRefused: 0,
   };
+}
+
+/** A minute's or a stay's counts with what the seat's queue counted since `settle` last did. */
+interface QueueSince {
+  dropped: number;
+  caughtUp: number;
+}
+
+function withQueue(counts: SeatMinute, { dropped, caughtUp }: QueueSince): SeatMinute {
+  return { ...counts, dropped: counts.dropped + dropped, caughtUp: counts.caughtUp + caughtUp };
+}
+
+/** What a tick did to one seat: the input it used, and its queue after. */
+interface SeatTick {
+  use: InputUse | null;
+  queue: { empty: number; cushion: number };
+}
+
+function withTick(counts: SeatMinute, { use, queue }: SeatTick): SeatMinute {
+  return {
+    ...counts,
+    repeated: counts.repeated + (use === 'repeat' ? 1 : 0),
+    still: counts.still + (use === 'still' ? 1 : 0),
+    longestGap: Math.max(counts.longestGap, queue.empty),
+    cushionMost: Math.max(counts.cushionMost, queue.cushion),
+  };
+}
+
+/** A report's own figures for its line: everything but its kind. */
+function reportFields({ t: _report, ...fields }: ReportMessage): Omit<ReportMessage, 't'> {
+  return fields;
 }
 
 /** The game server, not yet listening. */
@@ -487,12 +590,7 @@ export function createPlayServer({
     totals.inputsDropped += dropped;
     totals.inputsStale += since(queue.stale, counted.stale);
     totals.inputsCaughtUp += caughtUp;
-    const minute = live.minutes[index];
-    live.minutes[index] = {
-      ...minute,
-      dropped: minute.dropped + dropped,
-      caughtUp: minute.caughtUp + caughtUp,
-    };
+    countSeat(live, index, (counts) => withQueue(counts, { dropped, caughtUp }));
     live.counted[index] = {
       dropped: queue.dropped,
       stale: queue.stale,
@@ -500,15 +598,73 @@ export function createPlayServer({
     };
   };
 
-  /** Free seat `index`, as its player left or did not come back in time. */
-  const freeSeat = (live: LiveRoom, index: number): void => {
+  /** Change seat `index`'s counts, the minute's and the stay's alike. */
+  const countSeat = (
+    live: LiveRoom,
+    index: number,
+    change: (counts: SeatMinute) => SeatMinute,
+  ): void => {
+    live.minutes[index] = change(live.minutes[index]);
+    const stay = live.stays[index];
+    if (stay) {
+      live.stays[index] = { ...stay, counts: change(stay.counts) };
+    }
+  };
+
+  /** Change seat `index`'s figures, in its page's report in progress, its minute and its stay. */
+  const foldSeat = (live: LiveRoom, index: number, change: (fold: Fold) => Fold): void => {
+    live.windows[index] = change(live.windows[index]);
+    countSeat(live, index, (counts) => ({ ...counts, fold: change(counts.fold) }));
+  };
+
+  /** Seat `index`'s line as it ends, `why`: its whole stay (the plan's decision 56). */
+  const endSeat = (live: LiveRoom, index: number, why: SeatEnd): void => {
     settle(live, index);
+    const stay = live.stays[index];
+    if (!stay) {
+      return;
+    }
+    const at = now();
+    const held = live.room.seats[index];
+    const { counts } = stay;
+    log('seat-ended', {
+      room: live.room.code,
+      seat: index,
+      why,
+      seatedS: Math.round((at - stay.since) / 1000),
+      connections: stay.connections,
+      dropped: counts.dropped,
+      caughtUp: counts.caughtUp,
+      repeated: counts.repeated,
+      still: counts.still,
+      longestGapMs: Math.round((counts.longestGap * 1000) / TICK_RATE),
+      cushionMost: counts.cushionMost,
+      sinceMoveS: held ? Math.round((live.room.tick - held.movedAt) / TICK_RATE) : null,
+      ...stayFields(counts.fold),
+      ...(why === 'idle' ? { lastTenMinutes: recentFields(stay.recent, at) } : {}),
+    });
+    live.stays[index] = null;
+  };
+
+  /** The line of every seat of `live` still held, as its room ends. */
+  const endSeats = (live: LiveRoom, why: SeatEnd): void => {
+    live.room.seats.forEach((held, index) => {
+      if (held) {
+        endSeat(live, index, why);
+      }
+    });
+  };
+
+  /** Free seat `index`, as its player left or did not come back in time: `why`, in its line. */
+  const freeSeat = (live: LiveRoom, index: number, why: SeatEnd): void => {
+    endSeat(live, index, why);
     live.room = leaveSeat(live.room, index);
     live.conns[index] = null;
     live.resumes[index] = null;
     live.droppedAt[index] = null;
     live.counted[index] = NOTHING_COUNTED;
     live.minutes[index] = QUIET_MINUTE;
+    live.windows[index] = EMPTY_FOLD;
   };
 
   /** Take `conn` out of its seat, which then goes as `fate` says. */
@@ -524,7 +680,7 @@ export function createPlayServer({
       return;
     }
     if (fate === 'leave') {
-      freeSeat(live, index);
+      freeSeat(live, index, conn.closedAs ?? 'left');
     } else {
       settle(live, index);
       live.room = dropSeat(live.room, index);
@@ -565,6 +721,7 @@ export function createPlayServer({
         refuse(conn, reason, 'keep');
       }
     }
+    endSeats(live, reason);
     log('room-gone', { room: live.room.code, why: reason });
   };
 
@@ -590,7 +747,7 @@ export function createPlayServer({
     if (old) {
       refuse(old, 'replaced', 'keep');
     }
-    freeSeat(held.live, held.index);
+    freeSeat(held.live, held.index, 'replaced');
     sendRoster(held.live);
   };
 
@@ -601,6 +758,12 @@ export function createPlayServer({
     live.resumes[index] = resume;
     live.droppedAt[index] = null;
     live.counted[index] = NOTHING_COUNTED;
+    live.windows[index] = EMPTY_FOLD;
+    const stay = live.stays[index];
+    live.stays[index] =
+      returning && stay
+        ? { ...stay, connections: stay.connections + 1 }
+        : { since: now(), connections: 1, counts: QUIET_MINUTE, recent: [] };
     conn.seat = { live, index };
     send(conn, welcomeOf(live.room, { seat: index, returning, resume }));
     sendRoster(live, conn);
@@ -658,6 +821,8 @@ export function createPlayServer({
       droppedAt: Array.from({ length: ROOM_SEATS }, () => null),
       counted: Array.from({ length: ROOM_SEATS }, () => NOTHING_COUNTED),
       minutes: Array.from({ length: ROOM_SEATS }, () => QUIET_MINUTE),
+      windows: Array.from({ length: ROOM_SEATS }, () => EMPTY_FOLD),
+      stays: Array.from({ length: ROOM_SEATS }, () => null),
       madeAt: now(),
       emptySince: null,
     };
@@ -762,13 +927,78 @@ export function createPlayServer({
     if (message.t === 'input') {
       if (conn.seat) {
         const { live, index } = conn.seat;
-        live.room = queueSeatInput(live.room, { seat: index, input: inputOf(message) });
+        const input = inputOf(message);
+        const arrival = inputArrived(conn.arrivals, { sent: message.at, read: conn.heardAt });
+        conn.arrivals = arrival.arrivals;
+        foldSeat(live, index, (fold) => inputRead(fold, { arrival, moving: asksToMove(input) }));
+        live.room = queueSeatInput(live.room, { seat: index, input });
       }
+    } else if (message.t === 'report') {
+      takeReportOf(conn, message);
     } else if (message.t === 'ping') {
       send(conn, { t: 'pong', at: message.at });
     } else {
       conn.closedAs = 'left';
       closeConn(conn, { code: 1000, reason: 'left', fate: 'leave' });
+    }
+  };
+
+  /**
+   * A report from `conn`'s page: its line, with the server's own figures for the inputs it covers,
+   * and added to its seat's minute and stay. Too soon after others, it is dropped and counted; from
+   * a connection with no seat, ignored.
+   */
+  const takeReportOf = (conn: Conn, report: ReportMessage): void => {
+    if (!conn.seat) {
+      return;
+    }
+    const { live, index } = conn.seat;
+    const take = takeReport(conn.reports, conn.heardAt, limits.reports);
+    conn.reports = take.allowance;
+    if (!take.taken) {
+      totals.reportsDropped += 1;
+      foldSeat(live, index, (fold) => reportSkipped(fold, 'dropped'));
+      return;
+    }
+    totals.reports += 1;
+    log('report', {
+      room: live.room.code,
+      seat: index,
+      ...reportFields(report),
+      ...windowFields(live.windows[index]),
+      serverRttMs: conn.rtt === null ? null : Math.round(conn.rtt),
+    });
+    foldSeat(live, index, (fold) => reportTaken(fold, report));
+    live.windows[index] = EMPTY_FOLD;
+    const stay = live.stays[index];
+    if (stay) {
+      live.stays[index] = {
+        ...stay,
+        recent: keptRecent(stay.recent, {
+          at: conn.heardAt,
+          inputs: report.inputs,
+          moving: report.moving,
+          menu: report.menu,
+          hidden: report.hiddenMs,
+        }),
+      };
+    }
+  };
+
+  /**
+   * A report from `conn`'s page whose shape was wrong: counted, said once a connection with the
+   * fields that broke it (never what they held), and the match goes on.
+   */
+  const refuseReport = (conn: Conn, fields: readonly string[]): void => {
+    if (!conn.seat) {
+      return;
+    }
+    const { live, index } = conn.seat;
+    totals.reportsRefused += 1;
+    foldSeat(live, index, (fold) => reportSkipped(fold, 'refused'));
+    if (!conn.refusedReport) {
+      conn.refusedReport = true;
+      log('report-refused', { conn: conn.id, room: live.room.code, seat: index, fields });
     }
   };
 
@@ -786,6 +1016,11 @@ export function createPlayServer({
       slowSince: null,
       closingSince: null,
       closedAs: null,
+      pingSentAt: null,
+      rtt: null,
+      arrivals: NO_ARRIVALS,
+      reports: null,
+      refusedReport: false,
     };
     conns.add(conn);
     perAddress.set(address, (perAddress.get(address) ?? 0) + 1);
@@ -802,14 +1037,29 @@ export function createPlayServer({
         return;
       }
       const message = isBinary ? null : readClientMessage(textOf(data));
+      if (message?.ok === false && message.reason === 'bad_report' && conn.greeted) {
+        refuseReport(conn, message.fields);
+        return;
+      }
       if (!message?.ok) {
-        refuse(conn, message?.reason ?? 'bad_message', conn.greeted ? 'leave' : 'keep');
+        const reason = message?.reason === 'version_mismatch' ? 'version_mismatch' : 'bad_message';
+        refuse(conn, reason, conn.greeted ? 'leave' : 'keep');
         return;
       }
       read(conn, message.message);
     });
     socket.on('pong', () => {
       conn.heardAt = now();
+      if (conn.pingSentAt === null) {
+        return;
+      }
+      const rtt = conn.heardAt - conn.pingSentAt;
+      conn.pingSentAt = null;
+      conn.rtt = rtt;
+      if (conn.seat) {
+        const { live, index } = conn.seat;
+        foldSeat(live, index, (fold) => rttTaken(fold, rtt));
+      }
     });
     socket.on('error', (error: Error & { code?: string }) => {
       // A frame past 2 KB, or one that breaks the protocol: ws closes the socket (1009, 1002).
@@ -940,18 +1190,11 @@ export function createPlayServer({
     }
     live.room = stepped.room;
     stepped.uses.forEach(count);
-    live.minutes = live.minutes.map((minute, index) => {
-      const queue = live.room.seats[index]?.queue;
-      const use = stepped.uses[index];
-      return queue
-        ? {
-            ...minute,
-            repeated: minute.repeated + (use === 'repeat' ? 1 : 0),
-            still: minute.still + (use === 'still' ? 1 : 0),
-            longestGap: Math.max(minute.longestGap, queue.empty),
-            cushionMost: Math.max(minute.cushionMost, queue.cushion),
-          }
-        : minute;
+    live.room.seats.forEach((held, index) => {
+      if (held) {
+        const use = stepped.uses[index] ?? null;
+        countSeat(live, index, (counts) => withTick(counts, { use, queue: held.queue }));
+      }
     });
     for (const event of stepped.events) {
       totals.resets += 1;
@@ -1016,6 +1259,7 @@ export function createPlayServer({
       live.emptySince = connected ? null : (live.emptySince ?? at);
       if (live.emptySince !== null && at - live.emptySince >= timing.emptyRoom) {
         rooms.delete(live.room.code);
+        endSeats(live, 'room_empty');
         log('room-gone', { room: live.room.code, why: 'empty' });
       }
     }
@@ -1037,7 +1281,7 @@ export function createPlayServer({
     let freed = false;
     live.droppedAt.forEach((dropped, index) => {
       if (dropped !== null && at - dropped >= timing.seatHold) {
-        freeSeat(live, index);
+        freeSeat(live, index, 'lost');
         freed = true;
       }
     });
@@ -1057,9 +1301,14 @@ export function createPlayServer({
     });
   };
 
+  /**
+   * Ping every socket that has answered its last ping: one not yet answered is timed from when it
+   * went, so a stall shows as one long round trip, not as many.
+   */
   const pingAll = (): void => {
     for (const conn of conns) {
-      if (conn.closingSince === null) {
+      if (conn.closingSince === null && conn.pingSentAt === null) {
+        conn.pingSentAt = now();
         conn.socket.ping();
       }
     }
@@ -1072,7 +1321,7 @@ export function createPlayServer({
         if (!seat) {
           return [];
         }
-        const { longestGap, cushionMost, ...counts } = live.minutes[index];
+        const { longestGap, cushionMost, fold, ...counts } = live.minutes[index];
         return [
           {
             room: live.room.code,
@@ -1082,6 +1331,7 @@ export function createPlayServer({
             longestGapMs: Math.round((longestGap * 1000) / TICK_RATE),
             cushion: seat.queue.cushion,
             cushionMost: Math.max(cushionMost, seat.queue.cushion),
+            ...minuteFields(fold),
           },
         ];
       }),
@@ -1170,6 +1420,9 @@ export function createPlayServer({
       log('stopping', { rooms: rooms.size, sockets: conns.size });
       for (const conn of conns) {
         closeConn(conn, { code: RESTARTING, reason: 'restarting', fate: 'keep' });
+      }
+      for (const live of rooms.values()) {
+        endSeats(live, 'restarting');
       }
       rooms.clear();
       const finish = (): void => {

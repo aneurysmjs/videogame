@@ -37,6 +37,7 @@ import type { PlayerInput, StateMessage, WelcomeMessage } from '@/modules/game/l
 import type { RoomSetup } from '@/modules/game/lib/online/room';
 import { NOTHING_PRESSED, type StepControls } from '@/modules/game/lib/onlineClient/inputs';
 import {
+  type Correction,
   type Corrections,
   drawnPlayer,
   fadeGap,
@@ -47,6 +48,7 @@ import {
   START_PREDICTION,
   takeState,
 } from '@/modules/game/lib/onlineClient/prediction';
+import type { FrameNote } from '@/modules/game/lib/onlineClient/report';
 import type { PlayerState } from '@/modules/game/lib/physics';
 import { aimPoint } from '@/modules/game/lib/shooting';
 
@@ -120,6 +122,10 @@ export interface OnlineGameEvents {
   onPointerLock?(locked: boolean): void;
   /** How far along the models' files are. */
   onLoading?(progress: AssetProgress): void;
+  /** A frame drawn, at its time, with how far ahead she was: for the page's report. */
+  onFrame?(frame: FrameNote): void;
+  /** A state set her right: for the page's report. */
+  onCorrection?(correction: Correction): void;
 }
 
 export interface CreateOnlineGameParams {
@@ -279,6 +285,10 @@ export function createOnlineGame(
   /** The fixed steps owed: 60 inputs a second, whatever the screen's rate. */
   let steps: Clock = START_CLOCK;
 
+  /** How far ahead of the server's answer she is, in ms, or `null` before its first. */
+  const ahead = (): number | null =>
+    prediction.answer === null ? null : prediction.pending.length * STEP * 1000;
+
   /** Hand `controls` to the page to send, and step her by what it sent. */
   function send(controls: StepControls) {
     const sent = events.onInput?.(controls) ?? null;
@@ -287,13 +297,17 @@ export function createOnlineGame(
     }
   }
 
-  /** One input with nothing pressed: she stops at once, rather than when the server gives up. */
-  const still = () => send({ intent: NOTHING_PRESSED, yaw: mouse.orbit().yaw, pointing: null });
+  /**
+   * One input with nothing pressed: she stops at once, rather than when the server gives up. `menu`
+   * says it is sent because a menu is open, for the page's report.
+   */
+  const still = (menu: boolean) =>
+    send({ intent: NOTHING_PRESSED, yaw: mouse.orbit().yaw, pointing: null, menu });
   // A hidden tab draws no frames, so it sends no steps: one still input, and the server holds
   // her there. Her prediction goes on from the states that still come.
   const onVisibility = () => {
     if (document.hidden) {
-      still();
+      still(false);
     }
   };
   document.addEventListener('visibilitychange', onVisibility);
@@ -301,7 +315,7 @@ export function createOnlineGame(
   /** One step's input: her keys, the camera's yaw, and the heading to what the crosshair is on. */
   function step() {
     if (!active) {
-      still();
+      still(true);
       return;
     }
     const orbit = mouse.orbit();
@@ -355,6 +369,7 @@ export function createOnlineGame(
   timer.connect(document);
 
   renderer.setAnimationLoop((timestamp) => {
+    events.onFrame?.({ at: timestamp, ahead: ahead() });
     timer.update(timestamp);
     const ticked = tick(steps, { frameTime: timer.getDelta(), scale: 1, paused: false });
     steps = ticked.clock;
@@ -417,6 +432,9 @@ export function createOnlineGame(
         const taken = takeState(prediction, { seat, tick: message.tick, setup, index: you });
         prediction = taken.prediction;
         snap = snap || (taken.correction?.snapped ?? false);
+        if (taken.correction) {
+          events.onCorrection?.(taken.correction);
+        }
       }
     },
 

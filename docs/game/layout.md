@@ -226,7 +226,10 @@ src/modules/game/
                 #   character, stepped at once by each input as the server steps her and set
                 #   right by each state: predictInput, takeState, fadeGap, drawnPlayer,
                 #   predictStep, predictionSetup; PREDICTION; corrections by kind, the small
-                #   ones drawn away slowly), lag.ts (a
+                #   ones drawn away slowly), report.ts (what the page tells the server
+                #   for its log: startReport, frameDrawn, inputSent, visibilityChanged,
+                #   corrected, pongHeard, stateRead, socketOpened, reportOf; REPORT_EVERY,
+                #   REPORT_FLOOR), lag.ts (a
                 #   slow link, Node-safe: LAG_PROFILES, the weather of its rough patches,
                 #   oneWay, releaseTime, stallEnd, seededRandom; the tests' and
                 #   scripts/play-lag.mts's)
@@ -237,8 +240,9 @@ src/modules/game/
     createOnlineGame.ts # a match online: her own character predicted (prediction.ts), the
                    #   others drawn from the server's states through the interpolation buffer;
                    #   the keys and angles sent 60 times a second; name tags over the others'
-                   #   heads; the OnlineGame handle (welcome, state, setLabels, setActive, play,
-                   #   bufferDepth, predictionStats, dispose)
+                   #   heads; each frame and correction handed on for the report (onFrame,
+                   #   onCorrection); the OnlineGame handle (welcome, state, setLabels,
+                   #   setActive, play, bufferDepth, predictionStats, dispose)
     stage.ts       # createStage: the renderer (no shadows on a low tier) and its canvas, the
                    #   scene with its sky, fog and the level (createWorld); fit (the canvas and a
                    #   camera's aspect to the container, as it resizes); dispose
@@ -365,8 +369,10 @@ src/modules/game/
     playConnection.ts # createPlayConnection: a match's socket, from the ticket to its end: hello,
                    #   pings, every close code's rule (session.ts), reconnecting, leave on
                    #   pagehide; send gives back each input as the server reads it; NetStats
-                   #   for the readout. Its browser parts (the socket, the
-                   #   ticket, the clock, the page) come in as PlayConnectionDeps
+                   #   for the readout; the report every 5 s and at each change of visibility
+                   #   (noteFrame, noteCorrection). Its browser parts (the socket, the
+                   #   ticket, the clock, the page and its visibility) come in as
+                   #   PlayConnectionDeps
     playVersions.ts # PLAY_VERSIONS: the rules and content hashes Vite writes into the bundle
     assetFacts.ts  # readAssetFacts: what each file in assets/ costs, read from disk (Node only:
                    #   the budgets' test and `pnpm assets`, never the bundle); inspectModel (what

@@ -77,7 +77,7 @@ const BEN: RosterSeat = { name: 'ben', connected: true };
 
 const WELCOME: WelcomeMessage = {
   t: 'welcome',
-  v: 1,
+  v: 2,
   room: 'L2345A',
   level: 'yard',
   seats: [ANA, null],

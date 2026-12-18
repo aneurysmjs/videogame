@@ -123,7 +123,16 @@ describe('the bundles', () => {
     expect(await server.exited).toBe(0);
     expect(performance.now() - told).toBeLessThan(10_000);
     expect(server.lines.map((line) => line.event)).toEqual(
-      expect.arrayContaining(['signal', 'stopping', 'stopped']),
+      expect.arrayContaining(['signal', 'stopping', 'seat-ended', 'stopped']),
+    );
+    // Her seat's line, as the server went: its whole stay, on the way out.
+    expect(server.lines).toContainEqual(
+      expect.objectContaining({
+        event: 'seat-ended',
+        room: welcome.room,
+        seat: 0,
+        why: 'restarting',
+      }),
     );
   }, 30_000);
 

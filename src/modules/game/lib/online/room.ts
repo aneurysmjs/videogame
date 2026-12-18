@@ -217,7 +217,7 @@ export interface RoomStep {
 const STILL: ControlIntent = { forward: 0, strafe: 0, turn: 0, jump: false };
 
 /** Whether `input` asks for anything: a move, a turn or a jump. */
-function asksToMove(input: PlayerInput): boolean {
+export function asksToMove(input: PlayerInput): boolean {
   return input.forward !== 0 || input.strafe !== 0 || input.turn !== 0 || input.jump;
 }
 

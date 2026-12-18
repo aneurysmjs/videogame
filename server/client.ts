@@ -2,8 +2,11 @@ import WebSocket from 'ws';
 import {
   type ClientMessage,
   encodeMessage,
+  type InputMessage,
   type PlayerInput,
+  PROTOCOL_VERSION,
   readServerMessage,
+  type ReportMessage,
   type ServerMessage,
   type Versions,
 } from '@/modules/game/lib/online/protocol';
@@ -239,12 +242,18 @@ export interface HelloParams {
 /** The `hello` that makes a room (with `room: null`) or joins one. */
 export function helloWith({ versions, ticket, room, level = 'yard' }: HelloParams): ClientMessage {
   return room === null
-    ? { t: 'hello', v: 1, ...versions, ticket, room: null, level }
-    : { t: 'hello', v: 1, ...versions, ticket, room };
+    ? { t: 'hello', v: PROTOCOL_VERSION, ...versions, ticket, room: null, level }
+    : { t: 'hello', v: PROTOCOL_VERSION, ...versions, ticket, room };
 }
 
-/** Input `seq`, standing still unless `change` says otherwise. */
-export function inputAt(seq: number, change: Partial<PlayerInput> = {}): ClientMessage {
+/**
+ * Input `seq`, standing still unless `change` says otherwise, sent now on this process's clock
+ * unless `change` gives its `at`.
+ */
+export function inputAt(
+  seq: number,
+  change: Partial<Omit<InputMessage, 't' | 'seq'>> = {},
+): ClientMessage {
   return {
     t: 'input',
     seq,
@@ -254,6 +263,39 @@ export function inputAt(seq: number, change: Partial<PlayerInput> = {}): ClientM
     jump: false,
     yaw: 0,
     pointing: null,
+    at: Math.round(performance.now()),
+    ...change,
+  };
+}
+
+/**
+ * Report `seq` of a page: 5 s of a steady, visible page that sent no input and has heard nothing
+ * yet, unless `change` says otherwise.
+ */
+export function reportAt(
+  seq: number,
+  change: Partial<Omit<ReportMessage, 't' | 'seq'>> = {},
+): ClientMessage {
+  return {
+    t: 'report',
+    seq,
+    ms: 5000,
+    frames: 300,
+    frameMostMs: 17,
+    stepsLost: 0,
+    hiddenMs: 0,
+    hides: 0,
+    inputs: 0,
+    moving: 0,
+    menu: 0,
+    rules: [0, 0],
+    network: [0, 0],
+    snaps: 0,
+    aheadMs: null,
+    aheadMostMs: null,
+    rttMs: null,
+    rttMostMs: null,
+    stateGapMostMs: 0,
     ...change,
   };
 }
@@ -348,7 +390,7 @@ export function drive({ rate = 60, pingEvery = 2000 }: DriveParams = {}): Driver
         }
         const due = Math.floor(((at - each.since) * rate) / 1000) - each.sent;
         for (let sent = 0; sent < Math.min(due, 8); sent++) {
-          each.client.send({ t: 'input', ...each.walk() });
+          each.client.send({ t: 'input', ...each.walk(), at: Math.round(at) });
         }
         each.sent += due;
         if (at - each.pinged >= pingEvery) {
