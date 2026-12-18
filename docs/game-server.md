@@ -85,7 +85,9 @@ logs).
 
 - **Reading it**, over SSH: `docker logs --since <UTC time> videogame-play-play-1` reads the
   running container's lines, as before. Every container's, across deploys:
-  `journalctl -t videogame-play -o cat --since '<UTC time>'`, one JSON line each, for `jq`. That
+  `journalctl -t videogame-play -o cat --since '<UTC time>'`, one JSON line each, for `jq`. A
+  line past 16 KB (a `load` line with more than about a dozen rooms in it) Docker keeps in
+  pieces: `docker logs` joins them again, `journalctl` prints each on a line of its own. That
   needs the deploy user in the `systemd-journal` group, once, by someone with sudo:
   `sudo usermod -aG systemd-journal drone`, then a new SSH login. Docker Desktop has no journal:
   on a Mac, `PLAY_LOG_DRIVER=json-file` before `docker compose -f server/compose.yml up`.
@@ -112,10 +114,13 @@ logs).
   (measured; other browsers were not). A ping not yet answered is not sent again, so a stall is
   one long round trip. So a gap reads:
   - `arrivalGapMostMs` long, `sendGapMostMs` short, `upHeldMostMs` long: the page sent in time
-    and the network held the inputs on the way up. `serverRttMostMs` long too.
+    and the network held the inputs on the way up. `serverRttMostMs` is longer too, by some of
+    the stall: a ping a second meets it at any point, and only what is left of it shows (about
+    330 ms of an 800 ms stall in a local run, where `upHeldMostMs` said 800).
   - `sendGapMostMs` as long as `arrivalGapMostMs`: the page did not send. `frameMostMs` (and
-    `stepsLost`) says it froze; `hiddenMs` says it was hidden. Its `rttMostMs` is long while
-    `serverRttMostMs` is not.
+    `stepsLost`) says it froze; `hiddenMs` says it was hidden. `serverRttMostMs` stays short.
+    (The page's own `rttMostMs` is long only if one of its pings, every 2 s, fell in the
+    freeze.)
   - `stateGapMostMs` long, the inputs on time: the states were held on the way down, or the page
     did not read them (its frames say which).
     The page's `at` and the server's clock are never compared: only the differences within each

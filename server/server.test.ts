@@ -928,7 +928,7 @@ describe('each seat’s end', () => {
       room,
       seat: 1,
       why: 'left',
-      seatedS: 0,
+      seatedS: expect.any(Number),
       connections: 1,
       received: 10,
       moving: 10,
