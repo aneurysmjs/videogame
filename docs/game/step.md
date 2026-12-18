@@ -44,7 +44,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     the player; her weapon, launcher, grenade launcher or laser, as its lifecycle allows (see Weapons:
     time passes for every one of hers first, in her hand or not, its reload and its heat too
     (a laser at full heat overheats there, its beam off that step); the one in her
-    hand fires if it may, a round spent, then a reload begins; a gun with a `hitscan` finds
+    hand fires if it may, a round spent, then a reload begins; a gun with a `handling` aims
+    its shot along the crosshair's ray turned by its recoil and rolls it within its spread,
+    then climbs (`turnAim`, `spreadShot`, `recoil`: phase 9); a gun with a `hitscan` finds
     what its shot hits there, hit with the others in the hits; a launcher with a salvo charges
     and sends it here, a grenade a step at most); the drones; hits; the rockets, then the grenades (the physics engine's
     world, stepped once, there), in one call (`stepProjectiles`, see Weapons), and every burst an
@@ -108,7 +110,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   the LoadingBar, `onPointerLock(locked)` Click to play and the pause on letting go,
   `onWeapon(weapon)` the WeaponBar: a `WeaponHud`, when the weapon in her hand, the reload,
   a magazine (rounds, of how many, and its reload, in twentieths) or a heat (in twentieths,
-  and whether it is overheated) changes, `sameWeaponHud`).
+  and whether it is overheated) changes, `sameWeaponHud`; `onSpread(pixels)` the `Crosshair`:
+  how far from the middle the next shot of the weapon in her hand may land, in half pixels,
+  when it changes, read off the state after each step with `spreadOf`).
   When the
   HUD needs more
   game state, add a callback there; React never touches three.js objects. The score and health

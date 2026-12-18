@@ -175,6 +175,8 @@ describe('intakeDefinitions', () => {
       'hitscan',
       'magazine',
       'recoil',
+      'handling',
+      'aim',
     ]);
     // Brought in again, it is already there: nothing to write.
     expect(

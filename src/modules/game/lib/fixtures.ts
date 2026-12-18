@@ -12,6 +12,7 @@ import type { EnemyKind, EnemyTuning, Roster } from '@/modules/game/lib/enemies'
 import type { AnimationSound, EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
 import { type FireTuning, fireSettingsOf } from '@/modules/game/lib/fire';
 import { type GrenadeTuning, grenadeSettingsOf } from '@/modules/game/lib/grenades';
+import type { HandlingTuning } from '@/modules/game/lib/handling';
 import type { HeatTuning } from '@/modules/game/lib/heat';
 import type { HitscanTuning } from '@/modules/game/lib/hitscan';
 import { at, block, cover, type Level, pillar } from '@/modules/game/lib/level';
@@ -196,6 +197,23 @@ export const TEST_SALVO: SalvoTuning = Object.freeze({
   interval: 0.2,
 });
 
+/**
+ * How a gun handles, in the rules (`lib/handling.ts`): its first shot within 1° of its line
+ * standing, each shot 0.5° wider to 2° more, 2° more at her full speed and 4° more in the air; each
+ * shot kicks her aim 1° up and up to 0.5° aside, all back at 10° a second once it stops firing.
+ * Coarser than the shipped rifle's, so a test sees each part. What makes `TEST_HANDLING_GUN`.
+ */
+export const TEST_HANDLING: HandlingTuning = Object.freeze({
+  spread: 1,
+  bloom: 0.5,
+  maxBloom: 2,
+  moving: 2,
+  jumping: 4,
+  vertical: 1,
+  horizontal: 0.5,
+  recovery: 10,
+});
+
 /** How the grenade launcher kicks: 8 cm back, 8° up, the view 1.5°, all back in a quarter second. */
 export const TEST_RECOIL: RecoilTuning = Object.freeze({
   kick: 0.08,
@@ -257,6 +275,10 @@ export const TEST_TUNING: Tuning = {
   // Her laser as it was, never hot: the tests of heat give her `TEST_HOT_LASER`.
   heats: {},
   recoils: { 'grenade-launcher': TEST_RECOIL },
+  // Her gun as it was, every shot to the crosshair: the tests of handling give her
+  // `TEST_HANDLING_GUN`. And every weapon aims at the camera's own speed.
+  handlings: {},
+  aims: {},
   grenades: { 'grenade-launcher': grenadeSettingsOf(TEST_GRENADES) },
   // The test launcher fires a grenade at a time: a salvo's tests give it one (`TEST_SALVO`).
   salvos: {},
@@ -417,6 +439,17 @@ export const TEST_HITSCAN_GUN: WeaponDefinition = {
   id: 'hitscan-gun',
   label: 'Hitscan gun',
   hitscan: TEST_HITSCAN,
+};
+
+/**
+ * Her gun with a handling (`TEST_HANDLING`), made only of fixture data: its shots spread round the
+ * crosshair and kick her aim. Not in `TEST_CONTENT`: the tests of handling give it to her on key 1.
+ */
+export const TEST_HANDLING_GUN: WeaponDefinition = {
+  ...TEST_GUN,
+  id: 'handling-gun',
+  label: 'Handling gun',
+  handling: TEST_HANDLING,
 };
 
 /**

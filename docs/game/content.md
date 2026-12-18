@@ -121,7 +121,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   (`tuning.magazines.<id>`: rounds, reload; its spare rounds, `reserve`, are its file's alone),
   a `hitscan` (`tuning.hitscans.<id>`: range; her assault rifle), a `heat` (`tuning.heats.<id>`: beam time, cooling time; her laser), a `recoil`
   (`tuning.recoils.<id>`: kick, climb,
-  view, settle), a `salvo` (`tuning.salvos.<id>`: nearest, furthest, charge time, radius, count,
+  view, settle), a `handling` (`tuning.handlings.<id>`: spread, bloom, maxBloom, moving,
+  jumping, vertical, horizontal, recovery; her assault rifle), an `aim` (`tuning.aims.<id>`:
+  speed; her weapons), a `salvo` (`tuning.salvos.<id>`: nearest, furthest, charge time, radius, count,
   interval) and a `grenade` (`tuning.grenades.<id>`, `GRENADE_SETTINGS`: fuse,
   restitution, and the blast's rows as a launcher's), each group with its rows in
   `TUNING_FIELDS` (`WEAPON_GROUPS` lists them), read setting by setting like the rest: a draft

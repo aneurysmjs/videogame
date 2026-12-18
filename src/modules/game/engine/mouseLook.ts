@@ -1,5 +1,6 @@
 import type { CameraSettings, CameraView } from '@/modules/game/lib/camera';
 import {
+  aimingAt,
   blurMouse,
   buttonChanged,
   buttonDown,
@@ -23,6 +24,11 @@ export interface MouseLook {
   setCamera(camera: CameraSettings): void;
   /** Put the camera at a tilt and a distance, facing as it does (`lookFrom`, `lib/mouse.ts`). */
   lookFrom(view: CameraView): void;
+  /**
+   * How fast the mouse aims from now on: `speed` times the camera's `mouseSpeed` (the weapon in
+   * her hand's `aim`, `aimingAt`). 1 until told.
+   */
+  setAimSpeed(speed: number): void;
   /**
    * Take the mouse: focus the game and lock the pointer to it. Browsers lock it only from a
    * click or a key (not Escape), so call it from one.
@@ -62,6 +68,8 @@ export function createMouseLook(
   let camera = settings;
   let state: MouseState = initialMouse(camera);
   let locked = false;
+  /** The share of the camera's mouse speed the mouse aims at now. */
+  let aimSpeed = 1;
 
   const lock = () => {
     target.focus({ preventScroll: true });
@@ -96,7 +104,11 @@ export function createMouseLook(
       state = buttonChanged(state, { button: event.button, buttons: event.buttons, locked });
     }
 
-    state = pointerMove(state, { movementX: event.movementX, movementY: event.movementY }, camera);
+    state = pointerMove(
+      state,
+      { movementX: event.movementX, movementY: event.movementY },
+      aimingAt(camera, aimSpeed),
+    );
   };
 
   const onPointerDown = (event: PointerEvent) => {
@@ -157,6 +169,10 @@ export function createMouseLook(
 
     lookFrom(view) {
       state = lookFrom(state, view);
+    },
+
+    setAimSpeed(speed) {
+      aimSpeed = speed;
     },
 
     lock,

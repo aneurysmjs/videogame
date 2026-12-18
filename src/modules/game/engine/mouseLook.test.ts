@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vite
 import { createMouseLook, type MouseLook } from '@/modules/game/engine/mouseLook';
 import { orbitOf } from '@/modules/game/lib/camera';
 import { TEST_CAMERA } from '@/modules/game/lib/fixtures';
-import { initialMouse, type Movement, pointerMove } from '@/modules/game/lib/mouse';
+import { aimingAt, initialMouse, type Movement, pointerMove } from '@/modules/game/lib/mouse';
 
 /** What a pointer event says: its button, which are down, and how far it moved. */
 interface PointerInit {
@@ -92,6 +92,19 @@ describe('createMouseLook', () => {
       initialMouse(TEST_CAMERA),
       { movementX: 40, movementY: 10 },
       TEST_CAMERA,
+    );
+    expect(mouse.orbit()).toEqual(expected.orbit);
+  });
+
+  it('turns at the speed of the weapon in her hand, once told it', () => {
+    mouse.lock();
+    mouse.setAimSpeed(0.5);
+    move({ movementX: 40, movementY: 10 });
+
+    const expected = pointerMove(
+      initialMouse(TEST_CAMERA),
+      { movementX: 40, movementY: 10 },
+      aimingAt(TEST_CAMERA, 0.5),
     );
     expect(mouse.orbit()).toEqual(expected.orbit);
   });

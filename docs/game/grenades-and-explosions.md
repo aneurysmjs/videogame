@@ -197,7 +197,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     a grenade bursting 3.8 m ahead takes 44 of her health, 5.3 m ahead 18, 8.6 m ahead none. The
     6 m radius is kept.
   - **Tuned in the editor** (phase 5; Weapons, the grenade launcher picked): its Magazine
-    (rounds, reload time), its Recoil (kick, muzzle climb, view kick, settles in), its Salvo
+    (rounds, reload time), its Recoil (kick, muzzle climb, view kick, settles in), its Aim
+    (aim speed, 0.9 of the mouse's since phase 9 of the weapon spec, `Tuning.aims`), its Salvo
     (nearest, furthest, charge time, circle radius, grenades, gap) and its
     Firing (its fire rate, `Tuning.fires`), Grenades (fuse, bounce, and the blast's five, as a
     launcher's rows:

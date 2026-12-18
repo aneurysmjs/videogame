@@ -50,7 +50,9 @@ src/modules/game/
                 #   GameSetup (what it is played on), GameInput, GameEvent; ENEMY_CUTTABLE,
                 #   ROCKET_CUTTABLE; inHand (the weapon on the key she picked, 1 to 4), equip
                 #   (taking up the weapon on a key: Arms, her weapon put away); projectilesOf
-                #   (what each launcher fires, as tuned now), blastOf
+                #   (what each launcher fires, as tuned now), blastOf; aimTurnOf, spreadOf
+                #   and aimSpeedOf (what the weapon in her hand's handling and aim mean for
+                #   the view, the crosshair and the mouse)
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state; a jump, and one more in
                 #   the air (risingOnAirJump); knock (a blast throws her)
     controls.ts # intent + camera + pointer → camera yaw, heading (to the pointer) and MoveInput
@@ -64,7 +66,8 @@ src/modules/game/
     mouse.ts    # mouse aiming with a locked pointer: movement → turn and tilt (pointerMove, at
                 #   the camera's mouseSpeed, between its tilts), the buttons; retuneMouse (new
                 #   settings under a game), lookFrom (put it at a view); the left button is
-                #   the trigger, the right does nothing
+                #   the trigger, the right does nothing; AimTuning (a weapon's aim speed) and
+                #   aimingAt (the settings at that share of the mouse speed)
     cameraCollision.ts # keeps the camera in front of blocks and over the floor, and over her
                 #   shoulder short of a block (clearShoulder); fades the character up close
     ray.ts      # ray vs box (slab test) and clear lines of sight, shared by camera collision,
@@ -93,12 +96,14 @@ src/modules/game/
                 #   it heats), smokeDue (a burst as it overheats, then as many puffs a second as
                 #   it is hot), heatPuff (a puff growing, rising its own way, curling, fading)
     weaponState.ts # her weapons as they are now, a record each by id (WeaponState: cooldown,
-                #   pending, magazine, heat; GameState.weapons; setWeapon), and their lifecycle
+                #   pending, magazine, heat, handling; GameState.weapons; setWeapon), and their
+                #   lifecycle
                 #   (WeaponPhase, read off a record and a WeaponContext by weaponPhase):
                 #   update (every cooldown by countDown, every reload under way, every heat by
                 #   the beam on through the last step), loaded, outOfRounds, canFire / fire, ask,
                 #   canReload / reload, unequip, unequipAll (she went down), refill (she came
-                #   back: full and cold); equip is game.ts's
+                #   back: full, cold and settled), recoil (a shot's kick, in the rules); equip
+                #   is game.ts's
     inFlight.ts # what a launcher fires, in flight, whatever moves it (the projectile engine's
                 #   core): ProjectileInFlight (id, weapon, by, position, velocity: Rocket and
                 #   Grenade extend it), InFlight (a kind's list and its next id), launchProjectile
@@ -133,6 +138,11 @@ src/modules/game/
     trail.ts    # a grenade's smoke trail: dropsAlong (a puff every so far), trails (only
                 #   flying fast), trailPuff (a puff as it ages, and as its grenade goes)
     shake.ts    # the camera shaken by a blast, on real time: feltAt, jolt, settle, shakeTurn
+    handling.ts # how her weapons handle (HandlingTuning; Handling: up, right, bloom, kept in a
+                #   weapon's record): climb (a shot's kick, rolled), recover (back once it stops
+                #   firing), coneOf and movingShare (the spread now), turnAim (the aim ray turned
+                #   by the recoil), spreadShot (a shot rolled within the cone), aimTurnAt (the
+                #   view's turn between two steps), spreadPixels (the cone on screen)
     recoil.ts   # a weapon's recoil, only seen (RecoilTuning): kickOf (the weapon back and its
                 #   muzzle up, on game time), viewKickOf (the view up, on real time), kickedPose
     weapon.ts   # the weapon each character holds: where (HoldPlace; Hold, with the weapon's
@@ -233,7 +243,8 @@ src/modules/game/
   engine/       # three.js + DOM, no React
     createGame.ts  # single-player: the loop (input → stepGame → events played → views
                    #   synced), the laser's port over the views, the shake and the kick of the
-                   #   view; the Game handle
+                   #   view, the view turned by her weapon's handling (aimTurnOf), the
+                   #   crosshair's spread (onSpread) and the mouse's aim speed; the Game handle
     createOnlineGame.ts # a match online: her own character predicted (prediction.ts), the
                    #   others drawn from the server's states through the interpolation buffer;
                    #   the keys and angles sent 60 times a second; name tags over the others'
@@ -268,7 +279,8 @@ src/modules/game/
     dequantize.ts  # dequantize: a loaded model's mesh back in 32-bit metres, as before shrinking
     input.ts       # createKeyboardInput: DOM key events → lib/keyboard
     mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger); a click
-                   #   locks the pointer to the game (Pointer Lock), Escape lets go
+                   #   locks the pointer to the game (Pointer Lock), Escape lets go; setAimSpeed
+                   #   (the weapon in her hand's share of the mouse speed)
     shots.ts       # createShotView: draws projectiles (tracers) and impacts
     tracers.ts     # createTracerView: her hitscan shots' tracers, a streak each from the muzzle
                    #   to the hit (lib/tracerLook.ts)
@@ -384,7 +396,8 @@ src/modules/game/
                 #   useLeaderboard (the board, as the signed-in player sees it)
   components/   # React: GameView mounts the engine (and has places for the studio's tools:
                 #   GameTools); PlayerHud (HealthBar, Scoreboard, DamageFlash), WeaponBar (her
-                #   weapons, the reload), Crosshair, MouseHint and ControlsHint are HUD;
+                #   weapons, the reload), Crosshair (its ticks open to the spread), MouseHint
+                #   and ControlsHint are HUD;
                 #   GameToolbar is the menu's button (after any tools); PauseMenu is the menu over
                 #   a paused game; LoadingBar shows the models coming; LeaderboardPage is
                 #   /leaderboard; online (see docs/online-matches.md): OnlinePage is /play,

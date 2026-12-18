@@ -10,8 +10,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `bulk`), its three `points` along it from the held end (`grip`, `support`, `muzzle`),
     its `shot` (the look of what it fires), its `cutFace` (what a cut through it shows), its
     `tuning` (`speed`, `damage`: what its shots do, the editor's Weapons section), its `fire`
-    (`mode`, `rate`: how it fires, see below), and, if it has them, its `magazine` (`rounds`, `reload`, and a `reserve` of spare rounds if it keeps one: her weapons only), its `hitscan` (`range`: shots that hit at once, hers only), its `heat` (`beam`, `cool`: a beam only) and its `recoil` (`kick`,
-    `climb`, `view`, `settle`: only seen). A character's definition says
+    (`mode`, `rate`: how it fires, see below), and, if it has them, its `magazine` (`rounds`, `reload`, and a `reserve` of spare rounds if it keeps one: her weapons only), its `hitscan` (`range`: shots that hit at once, hers only), its `heat` (`beam`, `cool`: a beam only), its `recoil` (`kick`,
+    `climb`, `view`, `settle`: only seen), its `handling` (its recoil in the rules and its
+    spread: a gun of hers only, see "How her weapons handle") and its `aim` (`speed`: how fast the
+    mouse aims with it). A character's definition says
     `"weapon": "rifle"`, so **changing a character's weapon is one line** (`weapons.test.ts`
     shows it with the runner carrying the soldier's rifle). `carriedBy(character, weapons)` gives what
     the rules and the views take: the weapon, its `Hold` and its `WeaponDesign`. Two
@@ -43,7 +45,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     one hit, whatever its `damage` said). A magazine is the weapon's
     behaviour too, kept apart from what it fires (`lib/magazine.ts`: her weapons' lifecycle
     reads it to say whether the weapon may fire, and spends a round as it does; see below), and
-    so is its recoil (`lib/recoil.ts`), which no rule reads.
+    so is its recoil (`lib/recoil.ts`), which no rule reads, and its handling
+    (`lib/handling.ts`, phase 9, below), which the rules read.
   - **How it fires** (`lib/fire.ts`, `WeaponDefinition.fire`, a `FireTuning`; phases 1 and 4
     of the owner's weapon spec): every weapon says what its trigger does, its `mode`, and how
     many shots (a tracer, a rocket, a grenade, or its beam coming on) a minute it fires at most,
@@ -76,9 +79,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     weapon spec). **Its configuration** is the same for whoever holds it and however many do,
     and nothing in a game changes it: its definition with the editor's tuning over it,
     `tunedWeapon(definition, tuning)` (`lib/content.ts`), a `TunedWeapon` (what its shots do,
-    how it fires, its magazine, heat, recoil, rockets, grenades and salvo, each `null` that it
-    lacks; the magazine is its file's with the editor's rounds and reload over it, so a
-    `reserve` stays).
+    how it fires, its magazine, heat, recoil, handling, aim, rockets, grenades and salvo, each
+    `null` that it lacks; the magazine is its file's with the editor's rounds and reload over
+    it, so a `reserve` stays).
     It is the one place a file and the tuning are put together: the step reads it
     (`tunedWeaponOf`), and so do the roster (`rosterOf`) and the editor's Export and Save to
     project (`tunedContent`), so what is played is what is saved. Before, they each put the two
@@ -102,8 +105,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     fires (`Enemy.cooldown`, its own pace held to its weapon's rate) and never reloads. Her
     laser has a record like the others since phase 4; what its beam is doing (`GameState.laser`:
     the beam, the stroke it draws, the cuts queued) is the laser's, not its record's.
-    Spare rounds and heat came in phase 5 (below); energy and accuracy come with the phases
-    that use them. Tested in
+    Spare rounds and heat came in phase 5 (below), and what its firing has thrown her aim off
+    (`handling`) in phase 9 (below); energy comes with the phase that uses it. Tested in
     `weaponState.test.ts`, and in `game.test.ts`: each record changes only as its weapon fires,
     her gun at 600 and 1200 a minute fires every 6 and 3 steps, and a fight with every weapon
     fired, emptied and reloaded leaves the content, the tuning and the setup, deep-frozen, as
@@ -222,7 +225,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`WEAPON.reloading`, `reloadPose`), her left hand going back from the handguard to the
     breech and pushing twice; never while it is aimed (the laser's aim wins), and a reload
     drops the aim held after a shot, so it shows. Nothing moves where a shot leaves from:
-    nothing fires while a magazine reloads.
+    nothing fires while a magazine reloads. Her assault rifle's, her grenade launcher's and,
+    since phase 9, her rocket launcher's (8 cm back, 5° up, the view 1°, settled in 0.4 s). What
+    a weapon's `handling` throws her aim off is the rules' and is not this (see "How her weapons
+    handle").
   - **Drawn from primitives** (`createWeapon`, from a `WeaponDesign`: the weapon's look and
     its grip and support, `designOf`; `createArmament({ root, hold, design, … })` takes both
     as values): a stock, receiver, grip,
@@ -304,8 +310,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   empty), so slot 1 shows its rounds as slot 3 does; a recoil, only seen (2 cm back, 2° up, the
   view 0.3°, settled in 0.1 s, before the next shot). Its shots hit at once, out to 90 m (its
   `hitscan`, phase 7, below), each taking its `damage`, 25, off an enemy (a soldier's 75 is
-  three; phase 8, below): spread is a later phase of the spec,
-  and it keeps no spare rounds (a `reserve` would give it some, phase 5).
+  three; phase 8, below). It climbs and spreads as it fires (its `handling`, phase 9, below:
+  0.15° up a shot and up to 0.1° aside, a 0.3° cone at rest opening 0.15° a shot to 1.5° more,
+  1° more at a run and 2.5° in the air, back at 8° a second), and it keeps no spare rounds (a
+  `reserve` would give it some, phase 5).
 - **What the launchers fire: one projectile engine** (`lib/projectiles.ts`, `lib/inFlight.ts`;
   phase 6 of the owner's weapon spec): rockets and grenades, from the shot to the burst,
   whoever fires them.
@@ -449,6 +457,75 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     share of a hit differ in the last digit), the laser called the same: the grenades' rule
     never came up. The levels' content versions changed (leaderboard bests start again), and
     so did the game server's content hash and bundle; its rules hash did not.
+- **How her weapons handle: recoil in the rules, spread, and an aim of their own**
+  (`lib/handling.ts`; phase 9 of the owner's weapon spec): her assault rifle climbs and spreads as
+  she fires it, wider as she moves and in the air, and each of her weapons aims at a speed of its
+  own.
+  - **Its recoil turns where the next shot goes, never the camera**: each shot of a weapon with a
+    `handling` adds `vertical` degrees up and up to `horizontal` left or right (rolled) to what its
+    firing has thrown her aim off (`climb`, `recoil` in `lib/weaponState.ts`), kept in its record
+    (`WeaponState.handling`: `up`, `right` and `bloom`, in degrees; `null` while settled). The next
+    shot's aim ray is the crosshair's turned by it (`turnAim`: up about her right, then aside about
+    the turned up) before its point is found (`aimPoint`), so a burst held climbs, and pulling the
+    mouse down by as much keeps every shot on the crosshair's point (`game.test.ts`). The camera,
+    the ray the engine casts, what she faces and the laser are never moved by it.
+  - **It comes back once she stops firing** (`recover`, in `update`): at `recovery` degrees a
+    second, straight back, and the firing spread with it; only in a step that begins with that
+    weapon's cooldown already out, so never between two shots of a burst held; in her hand or not.
+    Coming back from down clears it (`refill`). A weapon with no `handling` has none.
+  - **Its spread is a cone round where it is aimed** (`coneOf`, `spreadShot`): `spread` at rest,
+    `bloom` more a shot fired (up to `maxBloom` more, and back with the recoil), up to `moving` more
+    at her full speed over the floor (`movingShare`: her speed as a share of the character's), and
+    `jumping` more while she is off the ground. A shot goes anywhere in it alike (uniform over the
+    disc it makes where it was aimed), rolled from the game's seed and the shot's id (`chance`,
+    `lib/hash.ts`), never `Math.random()`: a game replays the same, and another seed sends its shots
+    elsewhere. Shots that hit at once and shots that fly spread alike.
+  - **What is drawn follows the rules, and nothing drawn is read** (`engine/createGame.ts`): the
+    view is turned by the offset of the weapon in her hand (`aimTurnOf`, between the last two steps
+    as the rest is drawn, `aimTurnAt`), so the crosshair, in the middle, is where its next shot goes
+    before its spread; its ticks open to the cone's edge (`spreadOf` → `spreadPixels`, in half
+    pixels, `GameEvents.onSpread`, `Crosshair`; at rest, 4 px, as before). The drawn recoil
+    (`recoil`) stays on top of it, only seen, and her weapon points at where each shot went (`aim`).
+    Tests: a game with the drawn recoil at none and at its most plays the same; one replayed plays
+    the same; three.js turning a camera as the view is turned gives `turnAim`'s direction
+    (`handling.test.ts`); 30 and 144 frames a second play the same 120 steps.
+  - **Each weapon aims at a speed of its own** (`aim.speed`, an `AimTuning`, `aimingAt` in
+    `lib/mouse.ts`): the camera's `mouseSpeed` times it while that weapon is in her hand
+    (`aimSpeedOf`, `MouseLook.setAimSpeed`), the mouse only (the arrow keys turn as before): her
+    assault rifle and her laser 1, her grenade launcher 0.9, her rocket launcher 0.8. The rules take
+    the aim ray as it comes. Online, the mouse turns as before (`createOnlineGame` sets none).
+  - **Content and the editor**: a weapon's file says
+    `"handling": { "spread": 0.3, "bloom": 0.15, "maxBloom": 1.5, "moving": 1, "jumping": 2.5, "vertical": 0.15, "horizontal": 0.1, "recovery": 8 }`
+    (her assault rifle's alone; `HandlingTuning`) and `"aim": { "speed": 1 }` (each of hers). The
+    editor tunes them under the weapon (its Handling part, `Tuning.handlings`: spreads 0 to 5° or
+    10°, recoil 0 to 2° a shot, recovery 1 to 40°/s; and Aim, `Tuning.aims`: 0.25 to 2 ×); Export
+    and Save to project write them, and a draft saved before them takes the files'.
+    `contentProblems` wants a handling only on a weapon that fires shots (no launcher, grenade,
+    salvo nor beam), and no enemy to carry one: an enemy's AI aims its own shots. There is no
+    Accuracy setting: the spread is it.
+  - **Feedback by weapon**: her assault rifle's crosshair opens and its view climbs; her rocket
+    launcher has a drawn recoil (above); no new shakes; her laser as it was.
+  - **Left out**: the enemies (their AI aims their shots, as before), a spread or kick for rockets,
+    grenades or the beam, anything online (`server/` and `lib/online/` as they were), and switching
+    weapons (phase 10).
+  - **It changed how the game plays in what was agreed alone**: her assault rifle's shots climb and
+    spread. A scripted fight replayed 2,500 steps each (the fixtures, hitscan, a salvo, `timed`, a
+    hot laser, the yard and the arena as shipped, and the fixtures' gun hitting at once with
+    `TEST_HANDLING`) gave every step's state, events and laser calls the same before and after on
+    the fixtures, hitscan, the salvo, `timed` and the hot laser; on the yard, the arena and the
+    handling gun the first difference is at step 15, her first press. With her assault rifle's
+    `handling` and her rocket launcher's `recoil` taken out of their files, all seven shipped and
+    fixture fights were the same as before at every step, and each of the eight was the same played
+    twice. The levels' content versions changed (leaderboard bests start again), and so did the game
+    server's content hash and bundle (a merge redeploys it); its rules hash did not.
+  - **Seen in a browser** (the yard, the enemies frozen, at 1280 × 800): held 1.2 s standing, her
+    assault rifle climbed the view 0.15° a shot and the crosshair's ticks opened from 4 to 20 px,
+    the impacts inside them; let go, both were back in about 0.2 s. Walking, the ticks opened to
+    15.5 px before a shot and 2 px more a shot, and closed by 12 px as she stopped against a wall;
+    in the air, 34 px from the step she left the ground, closed again as she landed. Twenty pixels
+    of mouse tilted the view 3.40° with her assault rifle, 3.06° with her grenade launcher and 2.72°
+    with her rocket launcher, whose rocket pushed it back over her shoulder and tipped the view up
+    0.92°, level again in 0.36 s.
 - **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
   `content/weapons/rocket-launcher.json`): a weapon with a `launcher` (a `LauncherTuning`) fires
   rockets, not shots.

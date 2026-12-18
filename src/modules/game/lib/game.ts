@@ -76,6 +76,16 @@ import {
   stepFragments,
 } from '@/modules/game/lib/fragments';
 import { type Grenades, launchGrenade, lobShot, NO_GRENADES } from '@/modules/game/lib/grenades';
+import {
+  type AimTurn,
+  coneOf,
+  type Handling,
+  type HandlingTuning,
+  type HandlingTunings,
+  movingShare,
+  spreadShot,
+  turnAim,
+} from '@/modules/game/lib/handling';
 import type { Heat, HeatTunings } from '@/modules/game/lib/heat';
 import { withoutProjectile } from '@/modules/game/lib/inFlight';
 import {
@@ -163,6 +173,7 @@ import {
   loaded,
   outOfRounds,
   READY_WEAPONS,
+  recoil,
   refill,
   reload,
   setWeapon,
@@ -635,17 +646,85 @@ function heatsOf(setup: GameSetup): HeatTunings {
   );
 }
 
+/** Every weapon's handling as tuned now, by its id: those that have one (`update` reads them). */
+function handlingsOf(setup: GameSetup): HandlingTunings {
+  return Object.fromEntries(
+    setup.content.weapons.flatMap(({ id }) => {
+      const { handling } = tunedWeaponOf(setup, id);
+
+      return handling ? [[id, handling]] : [];
+    }),
+  );
+}
+
+interface ConeNowParams {
+  /** How the weapon handles, as tuned now. */
+  tuning: HandlingTuning;
+  /** What its firing has thrown off, as its record has it. */
+  handling: Handling | null;
+  /** Her, as she goes now: how fast over the floor, and whether on it. */
+  player: PlayerState;
+}
+
+/**
+ * Degrees a shot fired now may go off its line (`coneOf`): the weapon's spread, what its firing
+ * added, and more as she goes (her speed over the floor, as a share of her full speed) and while
+ * she is off the ground. The one cone for the shot and for what the crosshair opens to.
+ */
+function coneNow(setup: GameSetup, { tuning, handling, player }: ConeNowParams): number {
+  return coneOf({
+    tuning,
+    handling,
+    moving: movingShare(player.velocity, setup.tuning.character.speed),
+    airborne: !player.grounded,
+  });
+}
+
+/**
+ * How far the weapon in her hand has turned her aim from the crosshair (`lib/handling.ts`): what
+ * the view is turned by, so that the middle of what is drawn is where its next shot goes. `null`
+ * while it is settled, and for a weapon that does not handle.
+ */
+export function aimTurnOf(setup: GameSetup, { armed, weapons }: GameState): AimTurn | null {
+  const { id } = inHand(setup, armed).weapon;
+  const handling = tunedWeaponOf(setup, id).handling && weaponStateOf(weapons, id).handling;
+
+  return handling ? { up: handling.up, right: handling.right } : null;
+}
+
+/**
+ * Degrees the next shot of the weapon in her hand may go off where it is aimed, as she is now
+ * (`coneNow`): what the crosshair opens to. 0 for a weapon with no spread.
+ */
+export function spreadOf(setup: GameSetup, { armed, weapons, player }: GameState): number {
+  const { id } = inHand(setup, armed).weapon;
+  const tuning = tunedWeaponOf(setup, id).handling;
+
+  return tuning
+    ? coneNow(setup, { tuning, handling: weaponStateOf(weapons, id).handling, player })
+    : 0;
+}
+
+/**
+ * How fast the mouse aims with the weapon on `armed` in her hand: a share of the camera's mouse
+ * speed (its `aim`; 1, the camera's own, without one). The engine's: the rules take the aim ray as
+ * it comes.
+ */
+export function aimSpeedOf(setup: GameSetup, armed: WeaponKey): number {
+  return tunedWeaponOf(setup, inHand(setup, armed).weapon.id).aim?.speed ?? 1;
+}
+
 /**
  * Whether a weapon is in her hand with her up, and whether it fires over time: a salvo of it on
  * its way out, or its beam on.
  */
-interface Handling {
+interface Holding {
   held: boolean;
   sending: boolean;
 }
 
-/** What `tuned`'s lifecycle is read with (`lib/weaponState.ts`), handled as said. */
-function contextOf(tuned: TunedWeapon, { held, sending }: Handling): WeaponContext {
+/** What `tuned`'s lifecycle is read with (`lib/weaponState.ts`), held as said. */
+function contextOf(tuned: TunedWeapon, { held, sending }: Holding): WeaponContext {
   return { magazine: tuned.magazine, interval: intervalOf(tuned.fire), held, sending };
 }
 
@@ -1008,6 +1087,7 @@ export function stepGame<S, P extends CutPiece>(
   const updated = update(weapons, {
     magazines: magazinesOf(setup),
     heats: heatsOf(setup),
+    handlings: handlingsOf(setup),
     // Her laser's beam as the last step left it: on through that step, it heated the laser.
     beam: laser.beam !== null && setup.laser ? setup.laser.weapon.id : null,
     dt,
@@ -1053,8 +1133,15 @@ export function stepGame<S, P extends CutPiece>(
   // how long the trigger is held its range. A beam is aimed in part 9, at the meshes themselves.
   const salvoing = alive && lobbing ? tuned.salvo : null;
   const wantsToFire = ready && !salvoing && !beaming && pulled.wants;
+  // How her gun handles (`lib/handling.ts`): its recoil has turned her aim from the crosshair, so
+  // its shot goes where the turned ray points (the first, settled, to the crosshair).
+  const handling = gun ? tuned.handling : null;
+  const sight =
+    handling && kept.handling
+      ? { ...input.aim, direction: turnAim(input.aim.direction, kept.handling) }
+      : input.aim;
   const aimed = wantsToFire
-    ? aimShot({ aim: input.aim, level, feet: player.position, hold: held.hold, targets })
+    ? aimShot({ aim: sight, level, feet: player.position, hold: held.hold, targets })
     : null;
   // Her gun: its shots in flight fly, and it fires if it is in her hand, the trigger asks and it
   // may: with a hitscan, its shot hits at once the first thing on its way from her muzzle to what
@@ -1062,8 +1149,21 @@ export function stepGame<S, P extends CutPiece>(
   // it flies.
   /** What her gun's shots do: how fast those that fly go, and what each takes off whom it hits. */
   const gunShots = tunedWeaponOf(setup, hers.weapon.id).tuning;
+  /** What her shot's place in its spread and its sideways kick are rolled from: a game replays. */
+  const rolled = [world.seed, shots.nextId];
+  // It goes somewhere within its spread round that line, as wide as her firing, her going and
+  // being in the air make it.
+  const sent =
+    gun && mayFire && aimed
+      ? handling
+        ? spreadShot(aimed, {
+            cone: coneNow(setup, { tuning: handling, handling: kept.handling, player }),
+            roll: rolled,
+          })
+        : aimed
+      : null;
   const shot = stepShooting(shots, {
-    shot: gun && mayFire ? aimed : null,
+    shot: sent,
     level,
     dt,
     weapon: gunShots,
@@ -1072,7 +1172,13 @@ export function stepGame<S, P extends CutPiece>(
   });
   shots = shot.state;
   if (shot.fired) {
-    weapons = setWeapon(weapons, held.weapon.id, fire(kept, using));
+    // It kicks: her aim climbs and wanders, and its spread grows, for the next shot.
+    const gone = fire(kept, using);
+    weapons = setWeapon(
+      weapons,
+      held.weapon.id,
+      handling ? recoil(gone, { tuning: handling, roll: [...rolled, 0] }) : gone,
+    );
   }
   const launched = rocketry !== null && aimed !== null && mayFire;
   if (launched) {
@@ -1160,7 +1266,7 @@ export function stepGame<S, P extends CutPiece>(
     weapons = setWeapon(weapons, held.weapon.id, fire(kept, using));
   }
   // The weapon is on whatever the trigger is held on, between shots too: up the arc, for grenades.
-  let aim = lob?.aim ?? aimed?.target ?? null;
+  let aim = lob?.aim ?? sent?.target ?? aimed?.target ?? null;
   const fired = shot.fired !== null || launched || lobbed;
   if (fired) {
     heard(hear(launched ? 'rocketLaunch' : lobbed ? 'grenadeLaunch' : 'playerShot', null, ears));

@@ -81,6 +81,8 @@ import {
   type GamePorts,
   gameSetup,
   type GameState,
+  aimSpeedOf,
+  aimTurnOf,
   herHeats,
   herMagazines,
   launcherWait,
@@ -90,8 +92,10 @@ import {
   retuneGame,
   retuneSetup,
   ROCKET_CUTTABLE,
+  spreadOf,
   stepGame,
 } from '@/modules/game/lib/game';
+import { type AimTurn, aimTurnAt, spreadPixels } from '@/modules/game/lib/handling';
 import {
   INITIAL_WEAPON_HUD,
   sameWeaponHud,
@@ -205,6 +209,12 @@ export interface GameEvents {
    * either changes. A new game starts as `INITIAL_WEAPON_HUD`, and says nothing of it.
    */
   onWeapon?(weapon: WeaponHud): void;
+  /**
+   * How far from the middle of the view the next shot of the weapon in her hand may land, in
+   * pixels (its spread, `spreadOf`: what the crosshair opens to), when that changes by half a
+   * pixel. 0 for a weapon that does not spread; a new game starts at 0, and says nothing of it.
+   */
+  onSpread?(pixels: number): void;
 }
 
 /** Bytes of models (.glb) the page has fetched, from the browser's own record of what it loaded. */
@@ -348,6 +358,13 @@ export function createGame(
   /** How her last shot kicks the view (`null`: it does not), and real seconds since it. */
   let viewKick: RecoilTuning | null = null;
   let sinceKick = 0;
+  /**
+   * How far the weapon in her hand has turned her aim (`aimTurnOf`), as the last step began and
+   * as it left it: the view is turned by it, between the two, so the middle of what is drawn is
+   * where its next shot goes. Only seen: the aim ray is the camera's.
+   */
+  let turnFrom: AimTurn | null = null;
+  let turnTo: AimTurn | null = null;
 
   const input = createKeyboardInput(container);
   const mouse = createMouseLook(container, {
@@ -668,6 +685,8 @@ export function createGame(
   /** Seconds her launcher waited from its last rocket, and her weapons as last reported. */
   let cooldown = 0;
   let weaponShown: WeaponHud = INITIAL_WEAPON_HUD;
+  /** Pixels the crosshair was last told to open to (`events.onSpread`). */
+  let spreadShown = 0;
   /** The last second of frames, when the page wants stats (`events.onStats`). */
   let frames: FrameSample[] = [];
   let lastFrameAt: number | null = null;
@@ -693,6 +712,29 @@ export function createGame(
     if (!sameWeaponHud(now, weaponShown)) {
       weaponShown = now;
       events.onWeapon?.(now);
+    }
+  }
+
+  /**
+   * Report how far the crosshair opens (her weapon's spread, in pixels of the view as tall as it is
+   * drawn), to the nearest half pixel, when that changes; and aim the mouse at the speed of the
+   * weapon in her hand.
+   */
+  function reportAim() {
+    mouse.setAimSpeed(aimSpeedOf(setup, state.armed));
+    const pixels =
+      Math.round(
+        2 *
+          spreadPixels({
+            cone: spreadOf(setup, state),
+            fieldOfView: camera.fov,
+            height: container.clientHeight,
+          }),
+      ) / 2;
+
+    if (pixels !== spreadShown) {
+      spreadShown = pixels;
+      events.onSpread?.(pixels);
     }
   }
 
@@ -803,6 +845,7 @@ export function createGame(
     for (let step = 0; step < ticked.steps; step++) {
       const orbit = mouse.orbit();
       stepRays = NO_RAYS;
+      turnFrom = aimTurnOf(setup, state);
       const stepped = stepGame(state, {
         input: {
           intent: input.read(),
@@ -819,6 +862,7 @@ export function createGame(
       // The arrow keys turn the camera as the mouse does.
       mouse.setOrbit({ ...orbit, yaw: stepped.cameraYaw });
       state = stepped.state;
+      turnTo = aimTurnOf(setup, state);
       worstRays = costlier(worstRays, stepRays);
       play(stepped.events);
       tally = tallyAfter(tally, stepped.events);
@@ -826,6 +870,7 @@ export function createGame(
       stepsRun += 1;
     }
     reportWeapon();
+    reportAim();
 
     // What answers the player (the camera) goes by real time; what the game does (the bodies,
     // the beam, the pieces) by game time, so it slows and stops with the game.
@@ -844,14 +889,18 @@ export function createGame(
     }
     overlay?.sync(frame);
     respawned = false;
-    // The frame is drawn from the camera turned by the shake and her last shot's kick; the camera
-    // itself stays still, so neither moves her aim.
+    // The frame is drawn from the camera turned by the shake, her last shot's kick and how far her
+    // weapon's recoil has turned her aim (up, then right, as `turnAim` turns the shot's ray); the
+    // camera itself stays still, so none of them moves the aim ray.
     shake = settle(shake, real);
     sinceKick += real;
     const turn = shakeTurn(shake, follow.lens().shake);
+    const aimed = aimTurnAt(turnFrom, turnTo, alpha);
     seen.copy(camera, false);
-    seen.rotateX(turn.pitch + (viewKick ? viewKickOf(viewKick, sinceKick) : 0));
-    seen.rotateY(turn.yaw);
+    seen.rotateX(
+      turn.pitch + (viewKick ? viewKickOf(viewKick, sinceKick) : 0) + (aimed.up * Math.PI) / 180,
+    );
+    seen.rotateY(turn.yaw - (aimed.right * Math.PI) / 180);
     seen.rotateZ(turn.roll);
     seen.updateMatrixWorld();
     renderer.render(scene, seen);

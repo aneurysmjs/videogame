@@ -6,7 +6,7 @@ import {
   type RapierModule,
 } from '@/modules/game/engine/physicsWorld';
 import type { BodiesPort, Touch } from '@/modules/game/lib/bodies';
-import { STEP } from '@/modules/game/lib/clock';
+import { START_CLOCK, STEP, tick } from '@/modules/game/lib/clock';
 import {
   type Content,
   defaultTuning,
@@ -25,7 +25,10 @@ import {
   TEST_GUN_FIRE,
   TEST_GRENADE_LAUNCHER,
   TEST_GRENADES,
+  TEST_HANDLING,
+  TEST_HANDLING_GUN,
   TEST_HEAT,
+  TEST_HITSCAN,
   TEST_HITSCAN_GUN,
   TEST_HOT_LASER,
   TEST_LASER,
@@ -50,6 +53,8 @@ import {
 } from '@/modules/game/lib/fragments';
 import {
   type AimRay,
+  aimSpeedOf,
+  aimTurnOf,
   type Arms,
   createGameState,
   equip,
@@ -63,6 +68,7 @@ import {
   herMagazines,
   projectilesOf,
   reloadingInHand,
+  spreadOf,
   stepGame,
 } from '@/modules/game/lib/game';
 import {
@@ -71,10 +77,13 @@ import {
   launchGrenade,
   NO_GRENADES,
 } from '@/modules/game/lib/grenades';
+import { type HandlingTuning, turnAim } from '@/modules/game/lib/handling';
 import { at, type Block, type Vec3 } from '@/modules/game/lib/level';
 import type { Magazine } from '@/modules/game/lib/magazine';
+import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import { fireRocket, NO_ROCKETS, ROCKET } from '@/modules/game/lib/rockets';
 import { NO_SALVO, type SalvoTuning } from '@/modules/game/lib/salvo';
+import { aimPoint, type Tracer } from '@/modules/game/lib/shooting';
 import { CLATTER, LOOP_NAMES, SIZZLE } from '@/modules/game/lib/sound';
 import {
   type BoxLaserPort,
@@ -135,6 +144,8 @@ interface OpenGameParams {
   tuning?: Tuning;
   /** What it is made of: the fixtures' unless given. */
   content?: Content;
+  /** What its enemies and rolls are rolled from: 1 unless given. */
+  seed?: number;
 }
 
 /** A game on an open floor, the spawn at (0, 6), with one soldier on `patrol` and no drones. */
@@ -144,6 +155,7 @@ function openGame({
   mode,
   tuning = ALONE,
   content = TEST_CONTENT,
+  seed = 1,
 }: OpenGameParams): GameSetup {
   const level: LevelDefinition = {
     ...TEST_LEVEL_DEFINITION,
@@ -157,7 +169,7 @@ function openGame({
     content: { ...content, levels: [level] },
     level: 'open',
     tuning,
-    seed: 1,
+    seed,
     mode,
   });
 }
@@ -2294,7 +2306,13 @@ describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
     const busy: Arms = {
       armed: 3,
       weapons: {
-        [lobber]: { cooldown: 0.3, pending: 1, magazine: { rounds: 1, loading: 0.2 }, heat: null },
+        [lobber]: {
+          cooldown: 0.3,
+          pending: 1,
+          magazine: { rounds: 1, loading: 0.2 },
+          heat: null,
+          handling: null,
+        },
       },
       salvo: { phase: 'charging', elapsed: 0.2, center: at(0, 0) },
     };
@@ -2308,6 +2326,7 @@ describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
             pending: 0,
             magazine: { rounds: 1, loading: null },
             heat: null,
+            handling: null,
           },
         },
         salvo: NO_SALVO,
@@ -2780,5 +2799,274 @@ describe('her hitscan gun (phase 7 of the weapon spec)', () => {
       ...kept,
       shots: { ...kept.shots, tracers: [] },
     });
+  });
+});
+
+describe('her gun as it handles (phase 9 of the weapon spec)', () => {
+  /** Her gun hitting at once (out to 30 m), and handling as the fixtures' `TEST_HANDLING`. */
+  const HANDLED: WeaponDefinition = { ...TEST_HANDLING_GUN, hitscan: TEST_HITSCAN };
+  /** Her gun as `changes` make its handling. */
+  const handling = (changes: Partial<HandlingTuning>): WeaponDefinition => ({
+    ...HANDLED,
+    handling: { ...TEST_HANDLING, ...changes },
+  });
+  /** Kicking straight up, a degree a shot, and never spreading: where each shot goes is exact. */
+  const CLIMBING = handling({ spread: 0, bloom: 0, moving: 0, jumping: 0, horizontal: 0 });
+  /** The crosshair's point: the floor 16 m ahead of her. */
+  const FLOOR = at(0, -10);
+
+  interface HandledGameParams {
+    weapon?: WeaponDefinition;
+    seed?: number;
+    tuning?: Tuning;
+  }
+
+  /** An open floor, a soldier standing far off to the side, and `weapon` in her hand on 1. */
+  function handledGame({ weapon = HANDLED, seed, tuning }: HandledGameParams = {}): GameSetup {
+    return openGame({
+      patrol: [at(25, -25), at(25, -30)],
+      mode: 'frozen',
+      seed,
+      tuning,
+      content: {
+        ...TEST_CONTENT,
+        player: { ...TEST_CONTENT.player, weapon: weapon.id },
+        weapons: [...TEST_CONTENT.weapons, weapon],
+      },
+    });
+  }
+
+  /** The trigger held at the crosshair's point from the first step, for `steps` steps. */
+  const holding =
+    (steps: number) =>
+    (n: number): GameInput => ({
+      ...IDLE,
+      trigger: { held: n < steps, pressed: n === 0 },
+      aim: aimAt(FLOOR),
+    });
+
+  /** `steps` steps of `input` on `setup`: each step, as it left the game. */
+  function playSteps(setup: GameSetup, input: (n: number) => GameInput, steps: number) {
+    const stepped: GameStep[] = [];
+    let state = createGameState(setup);
+
+    for (let n = 0; n < steps; n++) {
+      const step = stepGame(state, { input: input(n), dt: STEP, setup, ports: { laser: port() } });
+      state = step.state;
+      stepped.push(step);
+    }
+
+    return stepped;
+  }
+
+  /** Every shot fired, in order: the tracers each step began. */
+  const shotsIn = (steps: readonly GameStep[]): Tracer[] =>
+    steps.flatMap(({ state }) => state.shots.tracers.filter(({ age }) => age === 0));
+
+  /** Degrees between two directions. */
+  const degreesBetween = (a: Vec3, b: Vec3) =>
+    (Math.acos(Math.min(1, dot(unit(a) ?? a, unit(b) ?? b))) * 180) / Math.PI;
+
+  /** Her handling now, as her gun's record has it. */
+  const thrownOff = (state: GameState) => weaponStateOf(state.weapons, HANDLED.id).handling;
+
+  it('sends her first shot within its spread at rest round the crosshair’s point, and kicks her aim', () => {
+    const [first] = playSteps(handledGame(), holding(1), 1);
+    const [tracer] = first.state.shots.tracers;
+
+    expect(degreesBetween(sub(tracer.to, tracer.from), sub(FLOOR, tracer.from))).toBeLessThan(
+      TEST_HANDLING.spread + 1e-9,
+    );
+    expect(thrownOff(first.state)?.up).toBe(TEST_HANDLING.vertical);
+    expect(thrownOff(first.state)?.bloom).toBe(TEST_HANDLING.bloom);
+
+    // With no spread, right on it, as a gun that does not handle.
+    const [exact] = playSteps(handledGame({ weapon: CLIMBING }), holding(1), 1);
+    expect(exact.state.shots.tracers[0].to.x).toBeCloseTo(FLOOR.x, 9);
+    expect(exact.state.shots.tracers[0].to.z).toBeCloseTo(FLOOR.z, 9);
+  });
+
+  it('climbs as a burst is held: each shot up the aim turned by the kicks before it', () => {
+    const setup = handledGame({ weapon: CLIMBING });
+    const sent = shotsIn(playSteps(setup, holding(60), 60));
+    const ray = aimAt(FLOOR);
+
+    // 500 a minute: a shot every 8 steps.
+    expect(sent).toHaveLength(8);
+    sent.forEach(({ from, to }, shot) => {
+      const aimedAt = aimPoint({
+        origin: ray.origin,
+        direction: turnAim(ray.direction, { up: shot * CLIMBING.handling!.vertical, right: 0 }),
+        level: setup.level,
+        minDistance: ray.near,
+      });
+
+      // To a ten-thousandth of a degree: what the arc cosine of two near directions keeps.
+      expect(degreesBetween(sub(to, from), sub(aimedAt, from))).toBeLessThan(1e-4);
+    });
+    // Up and up: past the horizon by the end, where the floor no longer stops it.
+    expect(sent.at(-1)!.to.y).toBeGreaterThan(sent[0].to.y);
+  });
+
+  it('keeps her shots on the crosshair’s point as she pulls the mouse down against the climb', () => {
+    const setup = handledGame({ weapon: CLIMBING });
+    let state = createGameState(setup);
+    const sent: Tracer[] = [];
+
+    for (let n = 0; n < 60; n++) {
+      const ray = aimAt(FLOOR);
+      // She pulls down as far as it has kicked her up.
+      const down = -(thrownOff(state)?.up ?? 0);
+      const input: GameInput = {
+        ...IDLE,
+        trigger: { held: true, pressed: n === 0 },
+        aim: { ...ray, direction: turnAim(ray.direction, { up: down, right: 0 }) },
+      };
+      state = stepGame(state, { input, dt: STEP, setup, ports: { laser: port() } }).state;
+      sent.push(...state.shots.tracers.filter(({ age }) => age === 0));
+    }
+
+    expect(sent).toHaveLength(8);
+    for (const { to } of sent) {
+      expect(to.x).toBeCloseTo(FLOOR.x, 6);
+      expect(to.z).toBeCloseTo(FLOOR.z, 6);
+    }
+  });
+
+  it('comes back once she lets go, never while she holds on', () => {
+    const steps = playSteps(handledGame({ weapon: CLIMBING }), holding(40), 120);
+    const ups = steps.map(({ state }) => thrownOff(state)?.up ?? 0);
+
+    // Held: shots at steps 0, 8, … 32, each a degree up, and nothing comes back between them.
+    for (let n = 1; n < 40; n++) {
+      expect(ups[n]).toBeGreaterThanOrEqual(ups[n - 1]);
+    }
+    expect(ups[39]).toBe(5);
+    // Let go at 40, as its last cooldown runs out: from 41 on, 5° back at 10° a second, 30 steps.
+    expect(ups[40]).toBe(5);
+    expect(ups[41]).toBeLessThan(5);
+    expect(ups.findIndex((up, n) => n > 40 && up === 0)).toBe(70);
+    expect(thrownOff(steps[70].state)).toBeNull();
+    // And the view, turned by it, is level again.
+    expect(aimTurnOf(handledGame({ weapon: CLIMBING }), steps[39].state)).toEqual({
+      up: 5,
+      right: 0,
+    });
+    expect(aimTurnOf(handledGame({ weapon: CLIMBING }), steps[70].state)).toBeNull();
+  });
+
+  it('opens wider as she walks, and wider still in the air: what the crosshair shows', () => {
+    const setup = handledGame();
+    const [standing] = playSteps(setup, () => IDLE, 1);
+    const walking = playSteps(
+      setup,
+      () => ({ ...IDLE, intent: { ...IDLE.intent, forward: 1 } }),
+      30,
+    ).at(-1)!;
+    const jumping = playSteps(
+      setup,
+      (n) => ({ ...IDLE, intent: { ...IDLE.intent, jump: n === 0 } }),
+      10,
+    ).at(-1)!;
+
+    expect(spreadOf(setup, standing.state)).toBe(TEST_HANDLING.spread);
+    expect(spreadOf(setup, walking.state)).toBeCloseTo(TEST_HANDLING.spread + TEST_HANDLING.moving);
+    expect(jumping.state.player.grounded).toBe(false);
+    expect(spreadOf(setup, jumping.state)).toBe(TEST_HANDLING.spread + TEST_HANDLING.jumping);
+    // Her launcher in her hand: no spread, and nothing to turn the view by.
+    expect(spreadOf(setup, { ...standing.state, armed: 2 })).toBe(0);
+    expect(aimTurnOf(setup, { ...standing.state, armed: 2 })).toBeNull();
+  });
+
+  it('sends a shot in the air within its wider cone, and none of a held burst wider than its most', () => {
+    const setup = handledGame({ weapon: handling({ vertical: 0, horizontal: 0 }) });
+    const most = TEST_HANDLING.spread + TEST_HANDLING.maxBloom + TEST_HANDLING.jumping;
+    const leaping = (n: number): GameInput => ({
+      ...holding(90)(n),
+      intent: { ...IDLE.intent, jump: n === 0 },
+    });
+    const sent = shotsIn(playSteps(setup, leaping, 90));
+
+    expect(sent.length).toBeGreaterThan(8);
+    for (const { from, to } of sent) {
+      expect(degreesBetween(sub(to, from), sub(FLOOR, from))).toBeLessThan(most + 1e-6);
+    }
+    // Some leave wider than it would standing still and settled.
+    expect(
+      sent.some(
+        ({ from, to }) => degreesBetween(sub(to, from), sub(FLOOR, from)) > TEST_HANDLING.spread,
+      ),
+    ).toBe(true);
+  });
+
+  it('replays the same, and another seed sends her shots elsewhere', () => {
+    const sentOn = (setup: GameSetup) =>
+      shotsIn(playSteps(setup, holding(60), 60)).map(({ to }) => to);
+
+    expect(sentOn(handledGame())).toEqual(sentOn(handledGame()));
+    expect(sentOn(handledGame({ seed: 2 }))).not.toEqual(sentOn(handledGame()));
+  });
+
+  /** She walks, jumps and fires in bursts at the crosshair's point. */
+  const busy = (n: number): GameInput => ({
+    ...IDLE,
+    intent: { forward: n % 60 < 30 ? 1 : 0, strafe: 0, turn: 0, jump: n % 90 === 10 },
+    trigger: { held: n % 50 < 35, pressed: n % 50 === 0 },
+    aim: aimAt(FLOOR),
+  });
+
+  it('plays the same whatever is drawn of its recoil: its kick and the view’s none, or the most', () => {
+    const drawn: WeaponDefinition = { ...HANDLED, recoil: TEST_RECOIL };
+    const kicking = (recoil: RecoilTuning) =>
+      handledGame({
+        weapon: drawn,
+        tuning: { ...ALONE, recoils: { ...ALONE.recoils, [drawn.id]: recoil } },
+      });
+    const none = playSteps(kicking({ kick: 0, climb: 0, view: 0, settle: 0.05 }), busy, 300);
+    const most = playSteps(kicking({ kick: 0.3, climb: 30, view: 5, settle: 1 }), busy, 300);
+    /** A step, but for the recoil its shots carry out to be drawn. */
+    const played = ({ state, events, cameraYaw }: GameStep) => ({
+      state,
+      cameraYaw,
+      events: events.map((event) =>
+        event.kind === 'playerFired' ? { ...event, recoil: null } : event,
+      ),
+    });
+
+    expect(most.map(played)).toEqual(none.map(played));
+    expect(
+      none.flatMap(({ events }) => events).filter(({ kind }) => kind === 'playerFired').length,
+    ).toBeGreaterThan(10);
+  });
+
+  it('plays the same at 30 and at 144 frames a second: only its steps count', () => {
+    const setup = handledGame();
+    /** The game's first 120 steps, run as the frames at `fps` ask for them. */
+    function framedAt(fps: number): GameState[] {
+      let clock = START_CLOCK;
+      let state = createGameState(setup);
+      const states: GameState[] = [];
+
+      while (states.length < 120) {
+        const ticked = tick(clock, { frameTime: 1 / fps, scale: 1, paused: false });
+        clock = ticked.clock;
+        for (let s = 0; s < ticked.steps && states.length < 120; s++) {
+          const input = busy(states.length);
+          state = stepGame(state, { input, dt: STEP, setup, ports: { laser: port() } }).state;
+          states.push(state);
+        }
+      }
+
+      return states;
+    }
+
+    expect(framedAt(144)).toEqual(framedAt(30));
+  });
+
+  it('aims the mouse at the speed of the weapon in her hand: its aim, or the camera’s own', () => {
+    const setup = handledGame({ weapon: { ...HANDLED, aim: { speed: 0.6 } } });
+
+    expect(aimSpeedOf(setup, 1)).toBe(0.6);
+    expect(aimSpeedOf(setup, 2)).toBe(1);
   });
 });
