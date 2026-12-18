@@ -93,6 +93,23 @@ describe('the page’s report', () => {
     expect(message).toMatchObject({ inputs: 121, moving: 120 });
   });
 
+  it('does not count the frames a browser still runs while the page is hidden', () => {
+    let window = startReport({ at: 0, hidden: false });
+    window = play(window, { from: 0, frames: 60 });
+    window = visibilityChanged(window, { at: 1000, hidden: true });
+    // A second apart, then twice as far each time, as one browser ran them; the last comes as the
+    // page is shown, before the page hears that it is.
+    for (const at of [2000, 3000, 5000, 8999]) {
+      window = frameDrawn(window, { at, ahead: 0 });
+    }
+    window = visibilityChanged(window, { at: 9000, hidden: false });
+    window = play(window, { from: 9010, frames: 60 });
+    const { message } = reportOf(window, 10_000);
+
+    expect(message).toMatchObject({ hiddenMs: 8000, hides: 1, frames: 120, stepsLost: 0 });
+    expect(message.frameMostMs).toBeLessThan(20);
+  });
+
   it('carries a page still hidden into the next report', () => {
     let window = startReport({ at: 0, hidden: false });
     window = visibilityChanged(window, { at: 2000, hidden: true });
