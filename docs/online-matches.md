@@ -67,8 +67,10 @@ character predicted from them, the others a little in the past. Running it on on
 - **What the page tells the server** (`lib/onlineClient/report.ts`, the plan's decisions 51 to
   54), for the game server's log, never shown to the players: each input carries `at`, when the
   page sent it on its own clock (ms), and a `report` goes every 5 s once seated, when the page is
-  hidden or shown (not twice within a second), and as she leaves, just before `leave`. A report
-  says what the page saw since the last: frames and the longest pause between two while shown,
+  hidden or shown (within a second of another, when that second is up, with every change
+  meanwhile), and as she leaves, just before `leave`. A report says what the page saw since the
+  last: frames and the longest pause between two while shown (not those a browser still runs in a
+  hidden tab),
   the steps a pause past 250 ms cost, the time hidden, the inputs sent (asking to move, with the
   menu open), the corrections by kind (as the readout counts them) and snaps, "Ahead" now and at
   most, the round trip now and at most, and the longest wait between two states. Each figure is

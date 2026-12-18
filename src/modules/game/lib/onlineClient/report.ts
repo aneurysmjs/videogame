@@ -22,7 +22,7 @@ export const REPORT_EVERY = 5_000;
 
 /**
  * The least time between two reports, in ms: one at a change of visibility so soon after another
- * waits for the next. The server takes about one a second (`server/rates.ts`).
+ * goes when that second is up. The server takes about one a second (`server/rates.ts`).
  */
 export const REPORT_FLOOR = 1_000;
 
@@ -120,8 +120,16 @@ const SKIP_AFTER = MAX_FRAME_TIME * 1000;
 /**
  * A frame drawn at `at`. A pause between two frames past the clock's most (0.25 s) loses the steps
  * past it: the clock skips ahead, and those inputs are never made.
+ *
+ * A frame while the page is hidden is not counted: some browsers still run a hidden page's
+ * animation frames, a second apart and then twice as far each time, and the pauses between them
+ * are the browser's, not a frozen page's. The first frame after the page is shown starts the
+ * count again.
  */
 export function frameDrawn(window: ReportWindow, { at, ahead }: FrameNote): ReportWindow {
+  if (window.hiddenSince !== null) {
+    return window;
+  }
   const pause = window.lastFrame === null ? 0 : Math.max(0, at - window.lastFrame);
   const lost = pause > SKIP_AFTER ? Math.floor((pause - SKIP_AFTER) / (STEP * 1000)) : 0;
 
