@@ -25,8 +25,8 @@ export interface BlastTuning {
   /** Metres from the burst the blast reaches. */
   blastRadius: number;
   /**
-   * Health the blast takes at its centre, of the player's 100. An enemy takes it in hits: one
-   * for every `EXPLOSION.hitWorth`.
+   * Points of health the blast takes at its centre, off her (of her 100) and an enemy alike
+   * (`lib/damage.ts`).
    */
   blastDamage: number;
   /** The share of it left at the blast's edge: it falls off evenly from the centre to there. */
@@ -51,8 +51,6 @@ export const EXPLOSION = {
    * smoke, `BLAST_LOOK.lingers`). Nothing in the rules reads it.
    */
   shown: 2.5,
-  /** A hit on an enemy is worth this much of a blast's damage (a soldier's three: 75). */
-  hitWorth: 25,
   /**
    * Where a blast looks for each one it can reach, as shares of their height up the middle of
    * their box: their legs, middle and head. It takes as much of its damage off them as it sees

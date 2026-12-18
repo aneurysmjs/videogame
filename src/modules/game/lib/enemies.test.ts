@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { carriedBy } from '@/modules/game/lib/content';
+import { damageEnemies, type EnemiesHarmed } from '@/modules/game/lib/damage';
 import {
   boltLifetime,
   chestOf,
@@ -16,7 +17,6 @@ import {
   type EnemyWorld,
   type EnemyMode,
   enemyTargets,
-  hitEnemies,
   newlyDown,
   type Noise,
   offItsFeet,
@@ -24,12 +24,10 @@ import {
   retuneEnemies,
   rollType,
   spawningTypes,
-  sliceEnemies,
   spawnPercents,
   stepEnemies,
   type StepEnemiesResult,
   throwEnemies,
-  woundEnemies,
 } from '@/modules/game/lib/enemies';
 import { intervalOf } from '@/modules/game/lib/fire';
 import {
@@ -37,6 +35,7 @@ import {
   TEST_BRUTE,
   TEST_CANNON,
   TEST_CONTENT,
+  TEST_GUN,
   TEST_HOLD,
   TEST_LAUNCHER,
   TEST_RIFLE,
@@ -233,9 +232,28 @@ function skirmish({
   return { enemies: next, fired, hits };
 }
 
+/** What one of her shots takes off an enemy: her test gun's damage. */
+const SHOT = TEST_GUN.tuning.damage;
+
+/** How many of her shots it takes to down a soldier (`SOLDIER`). */
+const SHOTS_TO_DOWN = Math.ceil(SOLDIER.health / SHOT);
+
+/** One of her shots on the enemy of each id in `ids` (an id twice: two shots), from `from`. */
+function shoot(enemies: Enemy[], ids: readonly number[], from: Vec3): EnemiesHarmed {
+  return damageEnemies(
+    enemies,
+    ids.map((id) => ({ to: id, amount: SHOT, kind: 'shot', from })),
+  );
+}
+
+/** The laser's cut through enemy `id`, as the step makes it. */
+function cut(enemies: Enemy[], id: number): Enemy[] {
+  return damageEnemies(enemies, [{ to: id, amount: Infinity, kind: 'cut', from: null }]).enemies;
+}
+
 function down(enemies: Enemy[]): Enemy[] {
-  const hits = Array.from({ length: SOLDIER.maxHealth }, () => 0);
-  return hitEnemies(enemies, hits, at(0, 0)).enemies;
+  const hits = Array.from({ length: SHOTS_TO_DOWN }, () => 0);
+  return shoot(enemies, hits, at(0, 0)).enemies;
 }
 
 const start = () => createEnemies(open);
@@ -246,7 +264,7 @@ describe('createEnemies', () => {
 
     expect(enemy).toMatchObject({
       id: 0,
-      health: SOLDIER.maxHealth,
+      health: SOLDIER.health,
       mood: 'patrol',
       downFor: null,
     });
@@ -450,7 +468,7 @@ describe('fighting', () => {
 
     const stood = enemies[0].position;
     const [unhurt] = run(enemies, { steps: 45, player, where: patient }).enemies;
-    const [hit] = run(hitEnemies(enemies, [0], at(10, 0)).enemies, {
+    const [hit] = run(shoot(enemies, [0], at(10, 0)).enemies, {
       steps: 45,
       player,
       where: patient,
@@ -977,7 +995,7 @@ describe('taking cover', () => {
     expect(inView(enemies[0], walled)).toBe(true);
 
     const unhurt = watch({ where: walled, seconds: 1.4, enemies });
-    const struck = hitEnemies(enemies, [0], player.position).enemies;
+    const struck = shoot(enemies, [0], player.position).enemies;
     const hit = watch({ where: walled, seconds: 1.4, enemies: struck });
 
     expect(unhurt.fired.length).toBe(1);
@@ -993,7 +1011,7 @@ describe('taking cover', () => {
       enemies = run(enemies, { steps: 1, player, where: walled }).enemies;
     }
 
-    const struck = hitEnemies(enemies, [0], player.position).enemies;
+    const struck = shoot(enemies, [0], player.position).enemies;
 
     expect(struck[0].cooldown).toBe(enemies[0].cooldown);
     expect(watch({ where: walled, seconds: 0.6, enemies: struck }).fired.length).toBe(1);
@@ -1686,73 +1704,24 @@ describe('aiming', () => {
   });
 });
 
-describe('sliceEnemies', () => {
-  it('brings an enemy down at once, whatever its health, and marks it as cut', () => {
-    const { enemies, downed } = sliceEnemies(start(), [0]);
-
-    expect(enemies[0]).toMatchObject({ health: 0, downFor: 0, sliced: true, windup: null });
-    expect(downed).toBe(1);
-  });
-
-  it('leaves alone an enemy that is already down, and returns the same list then', () => {
-    const shot = down(start());
-    const again = sliceEnemies(shot, [0]);
-
-    expect(again.downed).toBe(0);
-    expect(again.enemies).toBe(shot);
-    expect(shot[0].sliced).toBe(false);
-  });
-
-  it('counts as going down, like being shot does', () => {
-    const before = start();
-
-    expect(newlyDown(before, sliceEnemies(before, [0]).enemies)).toHaveLength(1);
-  });
-
-  it('brings the enemy back whole after the respawn delay', () => {
-    const cut = sliceEnemies(start(), [0]).enemies;
-    const back = run(cut, { steps: Math.ceil(SOLDIER.respawnDelay / DT) + 2, player: farAway })
+describe('going down and coming back', () => {
+  it('comes back whole after being cut, at its full health, after the respawn delay', () => {
+    const sliced = cut(start(), 0);
+    const back = run(sliced, { steps: Math.ceil(SOLDIER.respawnDelay / DT) + 2, player: farAway })
       .enemies[0];
 
+    expect(sliced[0].sliced).toBe(true);
     expect(back.downFor).toBeNull();
     expect(back.sliced).toBe(false);
-    expect(back.health).toBe(SOLDIER.maxHealth);
-  });
-});
-
-describe('hitEnemies', () => {
-  it('costs one health per hit, flashes the enemy, and sends it looking for the shooter', () => {
-    const { enemies, downed } = hitEnemies(start(), [0], at(-15, 5));
-
-    expect(enemies[0].health).toBe(SOLDIER.maxHealth - 1);
-    expect(enemies[0].hurt).toBe(ENEMY.hurtFlash);
-    expect(enemies[0].mood).toBe('search');
-    expect(enemies[0].lastSeen).toEqual(at(-15, 5));
-    expect(downed).toBe(0);
+    expect(back.health).toBe(SOLDIER.health);
   });
 
-  it('brings the enemy down on its last health, counting it once', () => {
-    const { enemies, downed } = hitEnemies(
-      start(),
-      Array.from({ length: SOLDIER.maxHealth + 2 }, () => 0),
-      at(0, 0),
-    );
+  it('counts being cut as going down, like being shot does', () => {
+    const before = start();
 
-    expect(enemies[0].health).toBe(0);
-    expect(enemies[0].downFor).toBe(0);
-    expect(downed).toBe(1);
-    expect(hitEnemies(enemies, [0], at(0, 0)).downed, 'a down enemy cannot go down again').toBe(0);
+    expect(newlyDown(before, cut(before, 0))).toHaveLength(1);
   });
 
-  it('ignores hits on other ids and returns the same list without hits', () => {
-    const enemies = start();
-
-    expect(hitEnemies(enemies, [], at(0, 0)).enemies).toBe(enemies);
-    expect(hitEnemies(enemies, [7], at(0, 0)).enemies[0]).toBe(enemies[0]);
-  });
-});
-
-describe('going down and coming back', () => {
   it('stops moving and stops being a target once down', () => {
     const downed = down(start());
     const later = run(downed, { steps: 30 }).enemies;
@@ -1770,7 +1739,7 @@ describe('going down and coming back', () => {
     const [back] = run(before, { steps: 3 }).enemies;
     expect(back).toMatchObject({
       downFor: null,
-      health: SOLDIER.maxHealth,
+      health: SOLDIER.health,
       mood: 'patrol',
       age: 0,
     });
@@ -1940,7 +1909,7 @@ describe('newlyDown', () => {
 
   it('names the enemy that went down this step, once', () => {
     const before = two();
-    const after = hitEnemies(before, [1, 1, 1], at(0, 0)).enemies;
+    const after = shoot(before, [1, 1, 1], at(0, 0)).enemies;
 
     expect(newlyDown(before, after).map((enemy) => enemy.id)).toEqual([1]);
     // A step later it is still down, but no longer news.
@@ -1950,7 +1919,7 @@ describe('newlyDown', () => {
   it('names nobody when an enemy is only hurt, or nothing happened', () => {
     const before = two();
 
-    expect(newlyDown(before, hitEnemies(before, [0], at(0, 0)).enemies)).toEqual([]);
+    expect(newlyDown(before, shoot(before, [0], at(0, 0)).enemies)).toEqual([]);
     expect(newlyDown(before, before)).toEqual([]);
   });
 });
@@ -1963,9 +1932,9 @@ describe('tuning', () => {
   });
 
   it('starts enemies with the health the tuning gives them', () => {
-    const [enemy] = createEnemies(retuned({ maxHealth: 7 }));
+    const [enemy] = createEnemies(retuned({ health: 175 }));
 
-    expect(enemy.health).toBe(7);
+    expect(enemy.health).toBe(175);
   });
 
   it('patrols at the tuned speed', () => {
@@ -2003,14 +1972,14 @@ describe('tuning', () => {
   });
 
   it('respawns with the tuned health', () => {
-    const tough = retuned({ maxHealth: 6 });
+    const tough = retuned({ health: 150 });
     const back = run(down(start()), {
       steps: Math.ceil(SOLDIER.respawnDelay / DT) + 2,
       player: farAway,
       where: tough,
     });
 
-    expect(back.enemies[0].health).toBe(6);
+    expect(back.enemies[0].health).toBe(150);
   });
 
   it('lets a bolt fly as far whatever its speed', () => {
@@ -2029,21 +1998,21 @@ describe('retuneEnemies', () => {
     enemyType2: tuning,
   });
   const three = everyType(SOLDIER);
-  const five = everyType({ ...SOLDIER, maxHealth: 5 });
-  const one = everyType({ ...SOLDIER, maxHealth: 1 });
+  const five = everyType({ ...SOLDIER, health: 125 });
+  const one = everyType({ ...SOLDIER, health: 25 });
 
   it('gives enemies that are up the health they gain or lose', () => {
-    const enemies = hitEnemies(start(), [0], at(0, 0)).enemies;
+    const enemies = shoot(start(), [0], at(0, 0)).enemies;
 
-    expect(retuneEnemies(enemies, three, five)[0].health).toBe(4);
-    expect(retuneEnemies(start(), three, five)[0].health).toBe(5);
+    expect(retuneEnemies(enemies, three, five)[0].health).toBe(100);
+    expect(retuneEnemies(start(), three, five)[0].health).toBe(125);
   });
 
   it('never leaves an enemy at 0 or over the new maximum', () => {
-    const hurt = hitEnemies(start(), [0, 0], at(0, 0)).enemies;
+    const hurt = shoot(start(), [0, 0], at(0, 0)).enemies;
 
     expect(retuneEnemies(hurt, three, one)[0].health).toBe(1);
-    expect(retuneEnemies(start(), five, three)[0].health).toBeLessThanOrEqual(3);
+    expect(retuneEnemies(start(), five, three)[0].health).toBeLessThanOrEqual(75);
   });
 
   it('leaves enemies that are down alone, and changes nothing when health is not retuned', () => {
@@ -2103,8 +2072,8 @@ describe('types of enemy', () => {
 
     expect(enemy.type).toBe('enemyType2');
     expect(enemy.lives).toBe(0);
-    expect(enemy.health).toBe(TUNINGS.enemyType2.maxHealth);
-    expect(createEnemies(tunedAs(shared(1, 0)))[0].health).toBe(TUNINGS.enemyType1.maxHealth);
+    expect(enemy.health).toBe(TUNINGS.enemyType2.health);
+    expect(createEnemies(tunedAs(shared(1, 0)))[0].health).toBe(TUNINGS.enemyType1.health);
   });
 
   it('moves as its own type is tuned', () => {
@@ -2119,9 +2088,9 @@ describe('types of enemy', () => {
     const changes = [1, 2, 3, 4, 5, 6, 7, 8].filter((seed) => {
       const where = tunedAs(TEST_ROSTER, seed);
       const [first] = createEnemies(where);
-      const felled = hitEnemies(
+      const felled = shoot(
         [first],
-        Array.from({ length: first.health }, () => 0),
+        Array.from({ length: Math.ceil(first.health / SHOT) }, () => 0),
         at(0, 0),
       ).enemies;
       const respawn = TUNINGS[first.type].respawnDelay;
@@ -2132,7 +2101,7 @@ describe('types of enemy', () => {
       expect(back.downFor).toBeNull();
       expect(back.lives).toBe(1);
       expect(back.type).toBe(rollType({ seed, id: 0, lives: 1 }, TEST_ROSTER));
-      expect(back.health).toBe(TUNINGS[back.type].maxHealth);
+      expect(back.health).toBe(TUNINGS[back.type].health);
 
       return back.type !== first.type;
     });
@@ -2223,7 +2192,7 @@ describe('types of enemy', () => {
     const where = tunedAs(roster);
     const [enemy] = createEnemies(where);
     expect(enemy.type).toBe('brute');
-    expect(enemy.health).toBe(TEST_BRUTE.tuning.maxHealth);
+    expect(enemy.health).toBe(TEST_BRUTE.tuning.health);
 
     const { enemies, shots } = run([enemy], { steps: 60 * 4, player: standing(9, 0), where });
     expect(enemies[0].mood).toBe('chase');
@@ -2231,8 +2200,9 @@ describe('types of enemy', () => {
     expect(shots.every((shot) => shot.type === 'brute')).toBe(true);
     // It goes down when its own tuning says, and not before.
     const hits = (count: number) => Array.from({ length: count }, () => 0);
-    expect(hitEnemies(enemies, hits(5), at(9, 0)).enemies[0].health).toBe(1);
-    expect(hitEnemies(enemies, hits(6), at(9, 0)).enemies[0].downFor).toBe(0);
+    const toDown = TEST_BRUTE.tuning.health / SHOT;
+    expect(shoot(enemies, hits(toDown - 1), at(9, 0)).enemies[0].health).toBe(SHOT);
+    expect(shoot(enemies, hits(toDown), at(9, 0)).enemies[0].downFor).toBe(0);
   });
 
   it('refuses a type that is not in the roster, and a level with enemies and no types', () => {
@@ -2254,10 +2224,10 @@ describe('types of enemy', () => {
 
     const tougher = {
       ...TUNINGS,
-      enemyType2: { ...TUNINGS.enemyType2, maxHealth: 8 },
+      enemyType2: { ...TUNINGS.enemyType2, health: 200 },
     };
     for (const enemy of retuneEnemies(enemies, TUNINGS, tougher)) {
-      expect(enemy.health).toBe(enemy.type === 'enemyType2' ? 8 : SOLDIER.maxHealth);
+      expect(enemy.health).toBe(enemy.type === 'enemyType2' ? 200 : SOLDIER.health);
     }
   });
 });
@@ -2320,7 +2290,7 @@ describe('modes', () => {
     }).enemies;
     expect(heard[0].mood).toBe('patrol');
 
-    const hit = hitEnemies(start(), [0], at(9, 2)).enemies;
+    const hit = shoot(start(), [0], at(9, 2)).enemies;
     expect(hit[0].mood).toBe('search');
     expect(run(hit, { steps: 1, player: inView, mode: 'patrolling' }).enemies[0].mood).toBe(
       'patrol',
@@ -2333,7 +2303,7 @@ describe('modes', () => {
     expect(still.shots).toEqual([]);
     expect(still.enemies[0].position).toEqual(start()[0].position);
 
-    const down = sliceEnemies(still.enemies, [0]).enemies;
+    const down = cut(still.enemies, 0);
     const back = run(down, {
       steps: seconds(SOLDIER.respawnDelay) + 2,
       player: inView,
@@ -2450,39 +2420,5 @@ describe('a type with a launcher', () => {
     expect(rifles.unsafe).toBeGreaterThan(0);
     expect(rockets.shots).toBeGreaterThan(0);
     expect(rockets.unsafe).toBe(0);
-  });
-});
-
-describe('woundEnemies', () => {
-  it('takes parts of a hit off, and downs an enemy once they add up to its health', () => {
-    const [enemy] = start();
-    const half = (times: number) =>
-      woundEnemies(
-        [enemy],
-        Array.from({ length: times }, () => ({ id: enemy.id, hits: 0.5 })),
-        at(0, 5),
-      );
-
-    expect(half(1).enemies[0].health).toBeCloseTo(SOLDIER.maxHealth - 0.5, 9);
-    expect(half(1).downed).toBe(0);
-    expect(half(SOLDIER.maxHealth * 2).downed).toBe(1);
-    expect(half(SOLDIER.maxHealth * 2).enemies[0].health).toBe(0);
-  });
-
-  it('sends a wounded enemy that was not fighting to look where it came from', () => {
-    const [enemy] = start();
-    const [wounded] = woundEnemies([enemy], [{ id: enemy.id, hits: 0.3 }], at(0, 5)).enemies;
-
-    expect(wounded.mood).not.toBe('patrol');
-    expect(wounded.hurt).toBeGreaterThan(0);
-  });
-
-  it('is what a hit is: one hit each', () => {
-    const enemies = start();
-    const id = enemies[0].id;
-
-    expect(woundEnemies(enemies, [{ id, hits: 1 }], at(0, 5))).toEqual(
-      hitEnemies(enemies, [id], at(0, 5)),
-    );
   });
 });

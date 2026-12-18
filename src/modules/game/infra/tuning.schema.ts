@@ -179,7 +179,30 @@ function savedTypes(values: Values): Record<string, Values> {
   );
 }
 
-/** The enemies' settings as saved: each type's own. */
+/**
+ * Points of health a hit on an enemy was worth while their health was counted in hits (until phase
+ * 8 of the weapon spec): what a type's `maxHealth` saved then is read with.
+ */
+const POINTS_A_HIT = 25;
+
+/**
+ * One type's settings as saved, its health in points: saved while health was counted in hits, as
+ * `maxHealth`, it is read as that many hits' worth (`POINTS_A_HIT`). A `health` saved wins.
+ */
+function inPoints(values: Values): Values {
+  return values === undefined || 'health' in values || typeof values.maxHealth !== 'number'
+    ? values
+    : { ...values, health: values.maxHealth * POINTS_A_HIT };
+}
+
+/** Whether `enemies` (the group as saved) was saved while their health was counted in hits. */
+function savedInHits(enemies: Values): boolean {
+  return Object.values(savedTypes(enemies)).some(
+    (values) => values !== undefined && !('health' in values) && 'maxHealth' in values,
+  );
+}
+
+/** The enemies' settings as saved: each type's own, its health in points. */
 function readEnemies(values: Values): EnemyTunings {
   const saved = savedTypes(values);
 
@@ -187,7 +210,7 @@ function readEnemies(values: Values): EnemyTunings {
     TYPES.map((type) => [
       type,
       readGroup(TUNING_FIELDS.enemies, {
-        values: saved[type],
+        values: inPoints(saved[type]),
         defaults: DEFAULT_TUNING.enemies[type],
       }),
     ]),
@@ -214,15 +237,38 @@ interface ReadWeaponsParams {
   enemies: Values;
 }
 
+interface IdleDamageParams {
+  weapon: string;
+  /** The enemies' group as saved. */
+  enemies: Values;
+}
+
+/**
+ * A weapon's settings as saved, without the damage of one no enemy carries when it was saved while
+ * the enemies' health was counted in hits: her shots took a hit off an enemy then, and a
+ * grenade's square hit another, whatever their damage was set to, so it did nothing.
+ */
+function withoutIdleDamage(saved: Values, { weapon, enemies }: IdleDamageParams): Values {
+  const carried = CONTENT.enemies.some((type) => type.weapon === weapon);
+  if (saved === undefined || carried || !savedInHits(enemies)) {
+    return saved;
+  }
+
+  const { damage: _unread, ...rest } = saved;
+
+  return rest;
+}
+
 /**
  * The weapons' settings as saved, setting by setting: each where it is saved now
  * (`weapons.<id>.<key>`), else where it was saved before weapons were content (an enemy's bolt),
- * else its default.
+ * else its default. The damage of a weapon of hers saved before the enemies' health was in points
+ * is its default (`withoutIdleDamage`).
  */
 function readWeapons({ values, enemies }: ReadWeaponsParams): WeaponTunings {
   return Object.fromEntries(
     WEAPONS.map((weapon) => {
-      const now = values?.[weapon] as Values;
+      const now = withoutIdleDamage(values?.[weapon] as Values, { weapon, enemies });
       const before = savedBolt(enemies, weapon);
       const read = readGroup<WeaponTuning>(TUNING_FIELDS.weapons, {
         values: { ...before, ...now },
@@ -339,8 +385,10 @@ function readEnemySounds(values: Values): EnemySounds {
  * default. So text that isn't a tuning at all gives the defaults, a tuning saved before a setting
  * (or a type of enemy, or a weapon) existed, or after one changed its range, keeps everything
  * that is still valid, the enemies' settings saved before there were types are the first type's,
- * a bolt's speed and damage saved before weapons were content are its weapon's, and a launcher's
- * cooldown saved before every weapon had a `fire` is that weapon's rate (60 over it).
+ * a bolt's speed and damage saved before weapons were content are its weapon's, a launcher's
+ * cooldown saved before every weapon had a `fire` is that weapon's rate (60 over it), and an
+ * enemy's health saved in hits (`maxHealth`) is read in points, her weapons' damage saved then
+ * being their defaults.
  */
 export function parseSavedTuning(raw: string | undefined): Tuning {
   let saved: unknown;

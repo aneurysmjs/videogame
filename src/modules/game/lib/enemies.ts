@@ -98,7 +98,7 @@ export interface Enemy {
   thrown: Vec3;
   /** Which way it looks, as a yaw (0 = +z), like the player's `facing`. */
   facing: number;
-  /** Hits left before it goes down: a part of one, after a blast. */
+  /** Points of health it has left: it goes down at none (`lib/damage.ts`). */
   health: number;
   mood: EnemyMood;
   /** The patrol point it is walking to. */
@@ -234,8 +234,11 @@ export interface EnemyTuning {
    * never. With every type at 0, they all spawn as the first type.
    */
   share: number;
-  /** Hits to take one down. */
-  maxHealth: number;
+  /**
+   * Points of health one has as it (re)spawns: what it takes to bring it down. Each shot takes its
+   * weapon's damage off it, a blast its own (`lib/damage.ts`).
+   */
+  health: number;
   /** Seconds down before it comes back at the start of its patrol. */
   respawnDelay: number;
   patrolSpeed: number;
@@ -276,6 +279,11 @@ export const ENEMY = {
   glance: 0.9,
   hurtFlash: 0.15,
   downDuration: 0.6,
+  /**
+   * Badly hurt: this much health left or less (about one shot's worth), it fights from further
+   * off, unless it never had more.
+   */
+  badlyHurt: 25,
 
   /** How wide it can see: half the cone, in radians (about 57° either side). */
   fieldOfView: 1,
@@ -454,7 +462,8 @@ export function enemyBox(position: Vec3): Box {
   };
 }
 
-function isUp(enemy: Enemy): boolean {
+/** Whether it is up: not down, waiting to come back. */
+export function isUp(enemy: Enemy): boolean {
   return enemy.downFor === null;
 }
 
@@ -503,7 +512,7 @@ function spawnEnemy(world: EnemyWorld, { id, lives }: SpawnEnemyParams): Enemy {
     position: { ...start },
     thrown: ZERO,
     facing: yawToward(start, next, 0),
-    health: kindOf(world.roster, type).tuning.maxHealth,
+    health: kindOf(world.roster, type).tuning.health,
     mood: 'patrol',
     waypoint: 1 % spawn.patrol.length,
     wait: 0,
@@ -568,9 +577,9 @@ export function createEnemies(world: EnemyWorld): Enemy[] {
 }
 
 /**
- * Bring enemies in line with new tuning (`before` → `after`). Changing the hits a type takes to
- * go down changes the health of those of that type already up by the same amount, so a fresh
- * enemy stays fresh and a hurt one stays hurt, but never leaves one at 0 or over the new maximum.
+ * Bring enemies in line with new tuning (`before` → `after`). Changing the health a type has
+ * changes the health of those of that type already up by the same amount, so a fresh enemy stays
+ * fresh and a hurt one stays hurt, but never leaves one under a point or over its new health.
  * Everything else in the tuning is read afresh each step and needs nothing here; a new `share`
  * shows at the next respawns.
  */
@@ -580,7 +589,7 @@ export function retuneEnemies(
   after: EnemyTunings,
 ): Enemy[] {
   const changeOf = (type: EnemyType) =>
-    before[type] && after[type] ? after[type].maxHealth - before[type].maxHealth : 0;
+    before[type] && after[type] ? after[type].health - before[type].health : 0;
 
   if (Object.keys(after).every((type) => changeOf(type) === 0)) {
     return enemies;
@@ -588,7 +597,7 @@ export function retuneEnemies(
 
   return enemies.map((enemy) => {
     const change = changeOf(enemy.type);
-    const most = after[enemy.type]?.maxHealth ?? enemy.health;
+    const most = after[enemy.type]?.health ?? enemy.health;
 
     return isUp(enemy) && change !== 0
       ? { ...enemy, health: Math.max(1, Math.min(most, enemy.health + change)) }
@@ -1073,7 +1082,7 @@ function fight(before: Enemy, { index, enemies, world, player, dt }: FightParams
       // Out of sight is moved on enough: it comes back out the short way, where it was.
       shift = false;
     } else if (!stays) {
-      const hurt = enemy.health <= 1 && tuning.maxHealth > 1;
+      const hurt = enemy.health <= ENEMY.badlyHurt && tuning.health > ENEMY.badlyHurt;
       const picked = pickSpot({
         from: enemy.position,
         field,
@@ -1666,86 +1675,42 @@ export function stepEnemies(
   return { enemies: splitUp(next), shots };
 }
 
-/** The enemies after some were hit or cut, and how many of them went down. */
-export interface EnemiesDowned {
-  enemies: Enemy[];
-  downed: number;
+export interface WoundedParams {
+  /** The health it has left: more than none. */
+  health: number;
+  /** Where what hurt it came from, or `null` for nowhere in particular. */
+  from: Vec3 | null;
 }
 
 /**
- * Apply this step's hits (target ids, one per projectile that hit) to the enemies. Each hit costs
- * one health and flashes the enemy; the hit that takes the last health brings it down. A hit
- * enemy that wasn't fighting comes looking for the player (`shooter`, where the shot came from);
- * one that was moves to another place to shoot from. Hits on an enemy already down are ignored.
- * Returns how many went down, for the score.
+ * Enemy `enemy`, up, after a wound that leaves it `health` (`lib/damage.ts` works out how much):
+ * it flashes. Hit while fighting, it does not stand there to be hit again: it gets out of the way
+ * (behind something, if it can), and its next shot waits for that; one winding up shoots first.
+ * One not fighting comes looking where the wound came `from`.
  */
-export function hitEnemies(
-  enemies: Enemy[],
-  hits: readonly number[],
-  shooter: Vec3,
-): EnemiesDowned {
-  return woundEnemies(
-    enemies,
-    hits.map((id) => ({ id, hits: 1 })),
-    shooter,
-  );
-}
-
-/** What something took off an enemy: its id, and how many hits' worth (a blast's: a part of one). */
-export interface EnemyWound {
-  id: number;
-  hits: number;
-}
-
-/**
- * Apply wounds to the enemies, as `hitEnemies` applies hits: each takes off as many hits as it
- * is worth, a part of one too (a blast's), and an enemy whose health runs out goes down. A
- * wounded enemy reacts as a hit one does: one not fighting comes looking where `from` is.
- */
-export function woundEnemies(
-  enemies: Enemy[],
-  wounds: readonly EnemyWound[],
-  from: Vec3,
-): EnemiesDowned {
-  if (wounds.length === 0) {
-    return { enemies, downed: 0 };
+export function wounded(enemy: Enemy, { health, from }: WoundedParams): Enemy {
+  if (enemy.mood === 'chase') {
+    return {
+      ...enemy,
+      health,
+      hurt: ENEMY.hurtFlash,
+      shift: true,
+      rethink: 0,
+      cooldown: enemy.windup === null ? Math.max(enemy.cooldown, ENEMY.flinch) : enemy.cooldown,
+    };
   }
 
-  let downed = 0;
-  const next = enemies.map((enemy) => {
-    let health = enemy.health;
+  return { ...(from ? alert(enemy, from) : enemy), health, hurt: ENEMY.hurtFlash };
+}
 
-    for (const { id, hits } of wounds) {
-      if (id === enemy.id && health > 0 && hits > 0) {
-        // What is left of a health under a millionth is none: parts of hits add up unevenly.
-        health = health - hits < 1e-6 ? 0 : health - hits;
-      }
-    }
-
-    if (health === enemy.health || !isUp(enemy)) {
-      return enemy;
-    }
-
-    if (health === 0) {
-      downed += 1;
-      return { ...enemy, health, hurt: ENEMY.hurtFlash, downFor: 0, windup: null };
-    }
-
-    // Hit while fighting, it does not stand there to be hit again: it gets out of the way (behind
-    // something, if it can), and its next shot waits for that. One winding up shoots first.
-    return enemy.mood === 'chase'
-      ? {
-          ...enemy,
-          health,
-          hurt: ENEMY.hurtFlash,
-          shift: true,
-          rethink: 0,
-          cooldown: enemy.windup === null ? Math.max(enemy.cooldown, ENEMY.flinch) : enemy.cooldown,
-        }
-      : { ...alert(enemy, from), health, hurt: ENEMY.hurtFlash };
-  });
-
-  return { enemies: next, downed };
+/**
+ * Enemy `enemy`, up, brought down: no health left and its wind-up lost. A wound makes it flash; a
+ * cut (the laser's) marks it `sliced`, so the engine draws its pieces rather than a body.
+ */
+export function felled(enemy: Enemy, cut: boolean): Enemy {
+  return cut
+    ? { ...enemy, health: 0, downFor: 0, windup: null, sliced: true }
+    : { ...enemy, health: 0, hurt: ENEMY.hurtFlash, downFor: 0, windup: null };
 }
 
 /** A blast's push on an enemy: its id, and metres a second (only those over the floor count). */
@@ -1779,25 +1744,6 @@ export function throwEnemies(enemies: Enemy[], throws: readonly EnemyThrow[]): E
           ),
         };
   });
-}
-
-/**
- * Cut these enemies down (by id): a laser went through them. Whatever health they had, they are
- * down at once, and marked `sliced`, so the engine draws their pieces rather than a body. Those
- * already down are left alone. Returns how many went down, for the score.
- */
-export function sliceEnemies(enemies: Enemy[], ids: readonly number[]): EnemiesDowned {
-  let downed = 0;
-  const next = enemies.map((enemy) => {
-    if (!isUp(enemy) || !ids.includes(enemy.id)) {
-      return enemy;
-    }
-
-    downed += 1;
-    return { ...enemy, health: 0, downFor: 0, windup: null, sliced: true };
-  });
-
-  return downed === 0 ? { enemies, downed } : { enemies: next, downed };
 }
 
 /** The enemies that went down between `before` and `after`: the same enemies, a step apart. */

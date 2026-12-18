@@ -426,7 +426,10 @@ function flyBody(
 
   // Counted down a step at a time, it would stop a hair over 0.
   const fuse = grenade.fuse - dt < 1e-6 ? 0 : grenade.fuse - dt;
-  const hit = touches.find(({ touched }) => burstsOn(tuning.detonation, touched));
+  // Someone it touches comes first: touching the floor too in the same step, it still hit them
+  // square (its weapon's `damage`, `Burst.struck`), whichever the world listed first.
+  const bursting = touches.filter(({ touched }) => burstsOn(tuning.detonation, touched));
+  const hit = bursting.find(({ touched }) => touched.kind === 'mover') ?? bursting[0];
 
   if (hit || fuse === 0) {
     return {
@@ -463,7 +466,7 @@ function flyBody(
  * put where the step has them, and the world is stepped (once, here, for the whole game). Then
  * each grenade, as the world left it, has its fuse counted down, and bursts where it is when its
  * fuse runs out or it touched what it bursts on (`burstsOn`), the one it touched if a mover
- * (`Burst.struck`). One that bursts, is lost under the floor, or whose weapon fires no grenades
+ * (`Burst.struck`: a mover it touched in the step comes before the level). One that bursts, is lost under the floor, or whose weapon fires no grenades
  * ends (`endFlight`) and is taken out of the world at once: it bursts once at most.
  */
 export function flyGrenades(

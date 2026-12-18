@@ -23,30 +23,30 @@ function run(vitals: Vitals, seconds: number): VitalsStep {
 }
 
 describe('damage', () => {
-  it('takes bolt damage per hit and flashes', () => {
-    const hit = damage(exposed, 2);
+  it('takes the points it is given and flashes', () => {
+    const hit = damage(exposed, 20);
 
-    expect(hit.health).toBe(VITALS.maxHealth - 2 * VITALS.boltDamage);
+    expect(hit.health).toBe(VITALS.maxHealth - 20);
     expect(hit.hurt).toBe(VITALS.hurtFlash);
     expect(isAlive(hit)).toBe(true);
   });
 
   it('goes down on losing the last health, and takes nothing more while down', () => {
-    const down = damage({ ...exposed, health: 5 }, 1);
+    const down = damage({ ...exposed, health: 5 }, 10);
 
     expect(down.health).toBe(0);
     expect(isAlive(down)).toBe(false);
-    expect(damage(down, 3)).toBe(down);
+    expect(damage(down, 30)).toBe(down);
   });
 
   it('takes nothing while shielded, right after coming back', () => {
-    expect(damage(FRESH_VITALS, 3)).toBe(FRESH_VITALS);
+    expect(damage(FRESH_VITALS, 30)).toBe(FRESH_VITALS);
   });
 });
 
 describe('stepVitals', () => {
   it('heals back after a quiet spell, up to full', () => {
-    const hurt = damage(exposed, 3);
+    const hurt = damage(exposed, 30);
     const soon = run(hurt, VITALS.regenDelay - 0.5).vitals;
 
     expect(soon.health).toBe(hurt.health);
@@ -56,7 +56,7 @@ describe('stepVitals', () => {
   });
 
   it('comes back fresh and shielded after the respawn delay', () => {
-    const down = damage({ ...exposed, health: 1 }, 1);
+    const down = damage({ ...exposed, health: 1 }, 10);
 
     expect(run(down, VITALS.respawnDelay - 0.1).respawned).toBe(false);
 
@@ -68,14 +68,10 @@ describe('stepVitals', () => {
   });
 });
 
-describe('damage per hit', () => {
+describe('damage of nothing', () => {
   const exposed = { ...FRESH_VITALS, shield: 0 };
 
-  it('takes the given health per bolt', () => {
-    expect(damage(exposed, 2, 25).health).toBe(VITALS.maxHealth - 50);
-  });
-
   it('does nothing at 0 damage: no flash, and the healing clock keeps running', () => {
-    expect(damage(exposed, 3, 0)).toBe(exposed);
+    expect(damage(exposed, 0)).toBe(exposed);
   });
 });

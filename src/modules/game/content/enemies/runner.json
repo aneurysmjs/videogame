@@ -2,7 +2,7 @@
   "id": "enemyType2",
   "label": "Runner",
   "order": 2,
-  "notes": "Lean and unarmoured, so it goes down in two hits, but it is quicker on its feet (still slower than the player) and to fire, with a shorter warning. It carries the light rifle, whose bolts are faster than the soldier's and hurt half as much. It is drawn a little taller; what can be hit is the same box as the soldier's. Its hold is the soldier's until its model is settled (this one has a cannon for a right forearm). It says something now and then: rarely, so a voice is an event, not chatter.",
+  "notes": "Lean and unarmoured, so it has 50 health to the soldier's 75 (two of her shots), but it is quicker on its feet (still slower than the player) and to fire, with a shorter warning. It carries the light rifle, whose bolts are faster than the soldier's and hurt half as much. It is drawn a little taller; what can be hit is the same box as the soldier's. Its hold is the soldier's until its model is settled (this one has a cannon for a right forearm). It says something now and then: rarely, so a voice is an event, not chatter.",
   "model": "enemy-type-2",
   "clips": {
     "idle": "Idle_7",
@@ -14,7 +14,7 @@
   },
   "tuning": {
     "share": 1,
-    "maxHealth": 2,
+    "health": 50,
     "respawnDelay": 4,
     "patrolSpeed": 2.6,
     "chaseSpeed": 4.4,

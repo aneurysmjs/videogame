@@ -218,9 +218,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     wait in `LaserWeapon.queued`, each in the frame of what it cuts, and are made first in the
     steps after, the laser let go or not (the step gathers solids while any wait); one whose
     thing is gone meanwhile (shot down, a piece cut again) is dropped. A sweep across three
-    enemies cuts them a step apart. An enemy cut is marked by `sliceEnemies`
-    (`ENEMY_CUTTABLE`'s `cut`: down at once, `sliced`, so the view hides the body in favour of
-    its pieces, and back whole at the respawn). They count for the score like any other.
+    enemies cuts them a step apart. An enemy cut goes through the damage resolver as a `cut`
+    (`damageEnemies`, from `ENEMY_CUTTABLE`'s `cut`; see Weapons): down at once, all its health
+    taken with no flash, `sliced`, so the view hides the body in favour of its pieces, and back
+    whole at the respawn). They count for the score like any other.
   - **A piece cut again is replaced by what the cut leaves** (`removeFragment`, then as
     above). One under `scrapVolume` (12 L) that the beam only grazes burns away under it
     (`burnFragment`): otherwise it would shield whatever is behind it.

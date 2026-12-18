@@ -250,16 +250,14 @@ describe('EditorSidebar', () => {
         ...DEFAULT_TUNING,
         enemies: {
           ...DEFAULT_TUNING.enemies,
-          [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], maxHealth: 7 },
+          [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], health: 175 },
         },
       },
     });
 
-    expect(await findSlider('Hits to take down')).toHaveValue(
-      String(DEFAULT_TUNING.enemies[FIRST.id].maxHealth),
-    );
+    expect(await findSlider('Health')).toHaveValue(String(DEFAULT_TUNING.enemies[FIRST.id].health));
     await pickType(user, `${SECOND.label}`);
-    expect(await findSlider('Hits to take down')).toHaveValue('7');
+    expect(await findSlider('Health')).toHaveValue('175');
   });
 
   it('tunes the picked type of enemy, and only that one', async () => {
@@ -267,13 +265,13 @@ describe('EditorSidebar', () => {
     const { onTuningChange } = renderSidebar();
 
     await pickType(user, `${SECOND.label}`);
-    const health = await findSlider('Hits to take down');
+    const health = await findSlider('Health');
     health.focus();
     await user.keyboard('{ArrowRight}');
 
     await vi.waitFor(() =>
-      expect(latest(onTuningChange).enemies[SECOND.id].maxHealth).toBe(
-        DEFAULT_TUNING.enemies[SECOND.id].maxHealth + 1,
+      expect(latest(onTuningChange).enemies[SECOND.id].health).toBe(
+        DEFAULT_TUNING.enemies[SECOND.id].health + 5,
       ),
     );
     expect(latest(onTuningChange).enemies[FIRST.id]).toEqual(DEFAULT_TUNING.enemies[FIRST.id]);

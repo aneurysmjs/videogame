@@ -27,6 +27,7 @@ import {
   solidsOf,
   sweepLaser,
 } from '@/modules/game/lib/cuttables';
+import { type Damage, damageEnemies, resolveDamage } from '@/modules/game/lib/damage';
 import {
   createDrones,
   DRONE,
@@ -46,15 +47,12 @@ import {
   enemyTargets,
   type EnemyType,
   type EnemyWorld,
-  hitEnemies,
   newlyDown,
   type Noise,
   retuneEnemies,
-  sliceEnemies,
   stepEnemies,
   type Target,
   throwEnemies,
-  woundEnemies,
 } from '@/modules/game/lib/enemies';
 import { type EnemySoundTrack, stepEnemySounds } from '@/modules/game/lib/enemySounds';
 import {
@@ -64,7 +62,6 @@ import {
   blastShoves,
   blastWounds,
   type Burst,
-  EXPLOSION,
   type Explosions,
   type Heft,
   NO_EXPLOSIONS,
@@ -157,7 +154,7 @@ import {
 } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { add, facingAlong, UNTURNED, unit, ZERO } from '@/modules/game/lib/vec3';
-import { damage, FRESH_VITALS, isAlive, stepVitals, type Vitals } from '@/modules/game/lib/vitals';
+import { FRESH_VITALS, isAlive, stepVitals, type Vitals } from '@/modules/game/lib/vitals';
 import type { Hold, WeaponTuning } from '@/modules/game/lib/weapon';
 import {
   ask,
@@ -449,7 +446,8 @@ export interface GameCutWorld extends CutWorld {
 /**
  * The enemies as a kind of thing the laser cuts: those up, each where the step has it and where
  * it was as the step began (one that has just come back did not walk there), turning as it is
- * drawn. Any cut downs it at once (`sliceEnemies`), whatever it took off.
+ * drawn. Any cut downs it at once, whatever it took off: a `cut` (`lib/damage.ts`) takes all its
+ * health.
  */
 export const ENEMY_CUTTABLE: Cuttable<GameCutWorld> = {
   kind: 'enemy',
@@ -474,7 +472,11 @@ export const ENEMY_CUTTABLE: Cuttable<GameCutWorld> = {
         };
       });
   },
-  cut: (world, id) => ({ ...world, enemies: sliceEnemies(world.enemies, [id]).enemies }),
+  cut: (world, id) => ({
+    ...world,
+    enemies: damageEnemies(world.enemies, [{ to: id, amount: Infinity, kind: 'cut', from: null }])
+      .enemies,
+  }),
 };
 
 /**
@@ -860,17 +862,20 @@ export interface StepGameParams<S, P extends CutPiece> {
  *    most; her laser's beam is on while the trigger is held, from a step it may come on in;
  * 5. the drones: their shots in flight, then `stepDrones`, round her as part 3 left her (on a
  *    jump made in the air, two go under her feet in the step she makes it);
- * 6. hits (`hitEnemies`), the player's and the drones';
+ * 6. what the player's and the drones' shots hit: their damage, taken off the enemies at once by
+ *    the one damage resolver (`resolveDamage`, `lib/damage.ts`), as every damage of the step is;
  * 7. what the launchers fired (`stepProjectiles`, `lib/projectiles.ts`): the rockets
  *    (`stepRockets`), then the grenades (`flyGrenades`: the physics engine's world is stepped
  *    there, once a step); each rocket that hits something or runs out of range bursts, each
  *    grenade as it is set to go off, and every burst is an explosion (`lib/explosions.ts`): it
- *    hurts and throws whoever it sees in it, and pushes the pieces and the grenades;
+ *    hurts whoever it sees in it, her and the enemies at once, with what it struck square, and
+ *    throws them, and pushes the pieces and the grenades;
  * 8. the pieces of what was cut (`stepFragments`);
  * 9. the laser: its beam, on as part 4 found it, cast, swept, traced, and each cut made at once
- *    (of an enemy, a rocket in flight or a piece), so the rest of the step's beam meets the
- *    pieces;
- * 10. the enemies' bolts, her health (`stepVitals`: the blasts' too), and her respawn;
+ *    (of an enemy, which takes all its health, a rocket in flight or a piece), so the rest of the
+ *    step's beam meets the pieces;
+ * 10. the enemies' bolts, each type's damage taken off her, her health (`stepVitals`), and her
+ *    respawn;
  * 11. the enemies' own sounds (`stepEnemySounds`), now that who moved, fought and fell is settled.
  *
  * Returns the game after it, what it caused outside itself (sounds, muzzle flashes, the score,
@@ -1055,11 +1060,13 @@ export function stepGame<S, P extends CutPiece>(
   // may: with a hitscan, its shot hits at once the first thing on its way from her muzzle to what
   // the crosshair is on and beyond, up to its range, among the enemies as they stand now; without,
   // it flies.
+  /** What her gun's shots do: how fast those that fly go, and what each takes off whom it hits. */
+  const gunShots = tunedWeaponOf(setup, hers.weapon.id).tuning;
   const shot = stepShooting(shots, {
     shot: gun && mayFire ? aimed : null,
     level,
     dt,
-    weapon: tunedWeaponOf(setup, hers.weapon.id).tuning,
+    weapon: gunShots,
     hitscan: tuned.hitscan,
     targets,
   });
@@ -1203,15 +1210,31 @@ export function stepGame<S, P extends CutPiece>(
     heard(hear('droneShot', droneShot.origin, ears));
   }
 
-  // 6. What the player's and the drones' shots hit.
-  const hit = hitEnemies(enemies, [...shot.hits, ...droneFlight.hits], player.position);
-  for (const enemy of newlyDown(enemies, hit.enemies)) {
+  // 6. What the player's and the drones' shots hit: each takes its damage off the enemy it hit, all
+  // at once (`lib/damage.ts`). Those hit come looking where she is.
+  const shotOn = (id: number, amount: number): Damage => ({
+    to: id,
+    amount,
+    kind: 'shot',
+    from: player.position,
+  });
+  const hit = resolveDamage(
+    { enemies, vitals },
+    {
+      damages: [
+        ...shot.hits.map((id) => shotOn(id, gunShots.damage)),
+        ...droneFlight.hits.map((id) => shotOn(id, DRONE.shotDamage)),
+      ],
+      untouchable,
+    },
+  );
+  for (const enemy of hit.downed) {
     heard(hear('enemyDown', enemy.position, ears));
     noises.push({ kind: 'cry', at: enemy.position });
   }
-  enemies = hit.enemies;
-  if (hit.downed > 0) {
-    enemiesDown += hit.downed;
+  ({ enemies, vitals } = hit);
+  if (hit.downed.length > 0) {
+    enemiesDown += hit.downed.length;
     happened.push({ kind: 'enemiesDown', total: enemiesDown });
   }
 
@@ -1234,11 +1257,10 @@ export function stepGame<S, P extends CutPiece>(
     heard(quieter(hear('grenadeBounce', knocked.at, ears), clankLoudness(knocked)));
   }
   const { bursts } = flown;
-  // Every burst is an explosion: it hurts everyone it sees in it, the one who set it off too, and
-  // throws them; it pushes the pieces and the grenades, the lighter the further.
+  // Every burst is an explosion: it hurts everyone it sees in it, the one who set it off too, her
+  // as the enemies, and throws them; it pushes the pieces and the grenades, the lighter the
+  // further.
   explosions = ageExplosions(explosions, dt);
-  /** What the blasts took off her this step, and the rockets that hit her square. */
-  let blasted = 0;
   /** How the blasts threw her this step, all together. */
   let thrown = ZERO;
   for (const burst of bursts) {
@@ -1262,33 +1284,37 @@ export function stepGame<S, P extends CutPiece>(
       weapon: burst.weapon,
     });
 
+    // Its damage and the square hit's (its weapon's `damage`, on whoever it struck) are taken off
+    // everyone at once (`lib/damage.ts`). Enemies come looking where she is when it was hers, and
+    // where it went off when it was an enemy's.
     const wounds = blastWounds({ at: burst.at, blast, targets: among, blocks: level.blocks });
-    const strike = tunedWeaponOf(setup, burst.weapon).tuning.damage;
-    const onHer = wounds.filter(({ id }) => id === ROCKET.player);
-    blasted += onHer.reduce(
-      (sum, wound) => sum + wound.damage,
-      burst.struck === ROCKET.player ? strike : 0,
-    );
-    thrown = onHer.reduce((sum, wound) => add(sum, wound.knock), thrown);
-    // An enemy takes a blast in hits, and a square hit as one more, as one of her shots.
-    const onThem = wounds.filter(({ id }) => id !== ROCKET.player);
-    const hits = onThem.map(({ id, damage: taken }) => ({ id, hits: taken / EXPLOSION.hitWorth }));
-    if (burst.struck !== null && burst.struck !== ROCKET.player) {
-      hits.push({ id: burst.struck, hits: 1 });
+    const from = burst.by === ROCKET.player ? player.position : burst.at;
+    const damages: Damage[] = wounds.map(({ id, damage }) => ({
+      to: id,
+      amount: damage,
+      kind: 'blast',
+      from,
+    }));
+    if (burst.struck !== null) {
+      const strike = tunedWeaponOf(setup, burst.weapon).tuning.damage;
+      damages.push({ to: burst.struck, amount: strike, kind: 'strike', from });
     }
-    const wounded = woundEnemies(
-      enemies,
-      hits,
-      burst.by === ROCKET.player ? player.position : burst.at,
-    );
-    for (const enemy of newlyDown(enemies, wounded.enemies)) {
+    const blasted = resolveDamage({ enemies, vitals }, { damages, untouchable });
+    vitals = blasted.vitals;
+    for (const enemy of blasted.downed) {
       heard(hear('enemyDown', enemy.position, ears));
       noises.push({ kind: 'cry', at: enemy.position });
     }
+    thrown = wounds
+      .filter(({ id }) => id === ROCKET.player)
+      .reduce((sum, wound) => add(sum, wound.knock), thrown);
     // Those it felled are thrown with the rest: they slide from the next step on.
-    enemies = throwEnemies(wounded.enemies, onThem);
-    if (wounded.downed > 0) {
-      enemiesDown += wounded.downed;
+    enemies = throwEnemies(
+      blasted.enemies,
+      wounds.filter(({ id }) => id !== ROCKET.player),
+    );
+    if (blasted.downed.length > 0) {
+      enemiesDown += blasted.downed.length;
       happened.push({ kind: 'enemiesDown', total: enemiesDown });
     }
     fragments = shoveFragments(
@@ -1403,8 +1429,8 @@ export function stepGame<S, P extends CutPiece>(
     happened.push({ kind: 'cutDown' });
   }
 
-  // 10. Enemy bolts fly, and hurt the player when they land; so do the blasts she was in.
-  let struck = damage(vitals, untouchable ? 0 : 1, blasted);
+  // 10. Enemy bolts fly, and hurt the player when they land: each type's take its weapon's damage
+  // off her, all together (`lib/damage.ts`).
   for (const { id: type } of content.enemies) {
     const flown = stepFlight(bolts[type], {
       level,
@@ -1413,10 +1439,22 @@ export function stepGame<S, P extends CutPiece>(
       lifetime: boltLifetime(boltOf(setup, type)),
     });
     bolts = { ...bolts, [type]: flown.state };
+    const { damage } = boltOf(setup, type);
     // Untouchable, a bolt still lands on the player, and hurts nothing.
-    struck = damage(struck, untouchable ? 0 : flown.hits.length, boltOf(setup, type).damage);
+    vitals = resolveDamage(
+      { enemies, vitals },
+      {
+        damages: flown.hits.map(() => ({
+          to: ROCKET.player,
+          amount: damage,
+          kind: 'shot',
+          from: null,
+        })),
+        untouchable,
+      },
+    ).vitals;
   }
-  const ticked = stepVitals(struck, dt);
+  const ticked = stepVitals(vitals, dt);
   vitals = ticked.vitals;
   if (alive && !isAlive(vitals)) {
     heard(hear('playerDown', null, ears));

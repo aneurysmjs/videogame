@@ -14,7 +14,7 @@
   },
   "tuning": {
     "share": 1,
-    "maxHealth": 3,
+    "health": 75,
     "respawnDelay": 5,
     "patrolSpeed": 2.2,
     "chaseSpeed": 3.6,

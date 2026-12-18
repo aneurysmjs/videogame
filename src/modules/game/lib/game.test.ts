@@ -867,14 +867,41 @@ describe('her launcher, and its rockets', () => {
     });
 
     expect(sounds(once.events)).toContain('explosion');
-    // A square hit (one), and a blast at its very edge: more than two parts of three, under three.
+    // A square hit (its weapon's damage), and its blast, more than half of it: in points, as hers.
+    const full = setup.world.roster.find(({ id }) => id === hurt.type)?.tuning.health ?? 0;
     expect(hurt.health).toBeGreaterThan(0);
-    expect(hurt.health).toBeLessThan(3 - 1 - TEST_ROCKETS.blastDamage / EXPLOSION.hitWorth / 2);
+    expect(hurt.health).toBeLessThan(
+      full - TEST_LAUNCHER.tuning.damage - TEST_ROCKETS.blastDamage / 2,
+    );
     // She is out of it.
     expect(once.state.vitals.health).toBe(100);
     // The second goes through what is left of it.
     expect(twice.state.enemies[0].downFor).not.toBeNull();
     expect(twice.events).toContainEqual({ kind: 'enemiesDown', total: 1 });
+  });
+
+  it("takes its weapon's damage off an enemy it hits square, as off her, on top of its blast", () => {
+    const setup = facing();
+    const { weapons } = ALONE;
+    const harmless = openGame({
+      patrol: [at(0, 0), at(0, -4)],
+      mode: 'frozen',
+      tuning: {
+        ...ALONE,
+        weapons: { ...weapons, [TEST_LAUNCHER.id]: { ...weapons[TEST_LAUNCHER.id], damage: 0 } },
+      },
+    });
+    const firing = (n: number): GameInput =>
+      launcherIn({
+        ...IDLE,
+        trigger: { held: false, pressed: n === 0 },
+        aim: aimAt({ x: 0, y: 1, z: 0 }),
+      });
+    const left = (played: GameSetup) =>
+      playOut({ setup: played, input: firing, steps: Math.round(1 / STEP) }).state.enemies[0];
+
+    expect(left(setup).downFor).toBeNull();
+    expect(left(harmless).health - left(setup).health).toBeCloseTo(TEST_LAUNCHER.tuning.damage, 9);
   });
 
   it('hurts her with her own blast, as anyone in it; untouchable, it hurts her not', () => {
@@ -2707,14 +2734,14 @@ describe('her hitscan gun (phase 7 of the weapon spec)', () => {
     return stepped;
   }
 
-  it('hits the enemy in the step she fires, one hit, where her flying shot lands steps later', () => {
+  it('hits the enemy in the step she fires, its damage taken off, where her flying shot lands steps later', () => {
     const setup = facing(hitscanning);
     const [first] = playSteps(setup, pressOnce, 1);
     const [before] = createGameState(setup).enemies;
     const [hit] = first.state.enemies;
     const [tracer] = first.state.shots.tracers;
 
-    expect(hit.health).toBe(before.health - 1);
+    expect(hit.health).toBe(before.health - TEST_GUN.tuning.damage);
     expect(first.state.shots.projectiles).toEqual([]);
     // Its tracer from her muzzle to the soldier's front, where its flash is.
     expect(tracer.to.z).toBeCloseTo(enemyBox(hit.position).max.z);
@@ -2727,7 +2754,7 @@ describe('her hitscan gun (phase 7 of the weapon spec)', () => {
     const flying = playSteps(facing(TEST_CONTENT), pressOnce, 60);
     const landed = flying.findIndex(({ state }) => state.enemies[0].health < before.health);
     expect(landed).toBeGreaterThan(0);
-    expect(flying[landed].state.enemies[0].health).toBe(before.health - 1);
+    expect(flying[landed].state.enemies[0].health).toBe(before.health - TEST_GUN.tuning.damage);
   });
 
   it('reads nothing of a tracer: a game whose tracers are taken away plays the same', () => {

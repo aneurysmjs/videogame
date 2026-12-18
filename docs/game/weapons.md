@@ -31,15 +31,16 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     carries a weapon there is, and every weapon's grip comes before its support, both short
     of its muzzle.
   - **What a weapon does and what its holder does stay apart**: how fast its shots fly and
-    what they take off the player are the weapon's (`Tuning.weapons`, `EnemyKind.weapon`);
+    what they take off whoever they hit are the weapon's (`Tuning.weapons`, `EnemyKind.weapon`);
     how often its holder fires, winds up and waits its turn are the character's
     (`fireInterval`, `windup`, `volleyGap`), and so is how far a bolt reaches
     (`ENEMY.boltReach`, `SHOOTING.reach`: a slower weapon's shots live longer, not shorter).
     How fast a weapon can fire at most is the weapon's (`fire.rate`): her gun's rate, a
     launcher's wait between rockets, and the soonest an enemy fires again (`fireIntervalOf`
     takes the longer of its own pace and the wait its weapon's rate leaves).
-    The player's shots fly at her weapon's `speed`; they take one hit off an enemy, whatever
-    its `damage` says, which counts only in an enemy's hands. A magazine is the weapon's
+    The player's shots fly at her weapon's `speed` (one with no `hitscan`), and take its
+    `damage` off the enemy they hit, as an enemy's take theirs off her (since phase 8: before,
+    one hit, whatever its `damage` said). A magazine is the weapon's
     behaviour too, kept apart from what it fires (`lib/magazine.ts`: her weapons' lifecycle
     reads it to say whether the weapon may fire, and spends a round as it does; see below), and
     so is its recoil (`lib/recoil.ts`), which no rule reads.
@@ -302,7 +303,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   shots a minute held (0.12 s apart); a magazine of 30, reloaded whole in 2.2 s (R, or by itself once
   empty), so slot 1 shows its rounds as slot 3 does; a recoil, only seen (2 cm back, 2° up, the
   view 0.3°, settled in 0.1 s, before the next shot). Its shots hit at once, out to 90 m (its
-  `hitscan`, phase 7, below), one hit each on an enemy: spread is a later phase of the spec,
+  `hitscan`, phase 7, below), each taking its `damage`, 25, off an enemy (a soldier's 75 is
+  three; phase 8, below): spread is a later phase of the spec,
   and it keeps no spare rounds (a `reserve` would give it some, phase 5).
 - **What the launchers fire: one projectile engine** (`lib/projectiles.ts`, `lib/inFlight.ts`;
   phase 6 of the owner's weapon spec): rockets and grenades, from the shot to the burst,
@@ -336,10 +338,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **What ends one**: a rocket at the first thing it meets (the nearest, in a step) or at its
     `range` (100 m at most in the editor); a grenade as its `detonation` and its fuse say, or
     lost under `GRENADE.lost`. The map's edge holds the grenades (the world's walls, unseen); a
-    rocket that misses over it bursts at its range, out past the floor. A grenade set to
-    `impact` that touches the floor and someone in one step takes whichever touch the world
-    lists first, so a square hit can be missed (left to phase 8, the damage). Projectiles never
-    meet one another.
+    rocket that misses over it bursts at its range, out past the floor. A grenade that touches
+    the floor and someone in one step, and bursts on both, hits the one square, whichever touch
+    the world lists first (since phase 8: before, the first listed won, and a square hit could
+    be missed). Projectiles never meet one another.
   - **Not this engine's**: her gun's shots (since phase 7 they hit at once, below), and the
     enemies' bolts and the drones' shots, `Flight`s of tracers (`lib/shooting.ts`) that hit
     and are gone.
@@ -366,8 +368,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `hitscan`): a ray from her muzzle toward the crosshair's point (`aimShot`, as before), out
     to the weapon's `range`. It meets the blocks, the floor and the enemies still up after part
     2, and nothing else (not the drones, the pieces, the rockets nor her), and goes through
-    nothing. What it meets is hit in part 6 of the same step, one hit on an enemy as a flying
-    shot's was (the damage resolver is phase 8), with an impact where it hit; no new event. A
+    nothing. What it meets is hit in part 6 of the same step, as a flying shot's is (its
+    weapon's damage, through the damage resolver since phase 8), with an impact where it hit;
+    no new event. A
     muzzle cannot be past a wall (it reaches about 0.3 m past her 0.8 m box, and the thinnest
     block is 0.6 m), and one in a wall hits it at the muzzle (`shooting.test.ts`). A gun of
     hers without a `hitscan` still fires shots that fly.
@@ -400,6 +403,52 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     same as after at every step. The levels' content versions changed (leaderboard bests start
     again), and so did the game server's content hash and bundle (a merge redeploys it); its
     rules hash did not.
+- **Every hurt through one damage resolver** (`lib/damage.ts`; phase 8 of the owner's weapon
+  spec): weapons say what they do as damage, and one function takes it off.
+  - **What a hurt is** (`Damage`): who it is on (`to`: an enemy's id, or `ROCKET.player` for
+    her), how many points (`amount`), what it is (`kind`: `shot`, `strike` for a square hit,
+    `blast`, `cut`) and where it came from (`from`: an enemy wounded turns to it; `null` for
+    nowhere). It is not an event and is kept nowhere: the step makes the list and hands it on.
+  - **Who a weapon reaches is decided where it was**: the shots' sweep and the hitscan's ray
+    (ids hit), a blast's share and its sight lines (`blastWounds`), the laser's cut, the
+    bolts' flight. The resolver only takes it off: `resolveDamage` is given the enemies, her
+    vitals, the damages and whether she is untouchable, and gives the enemies and her vitals
+    after them, and who went down.
+  - **One call is one moment, so nothing counts twice**: what one target takes in a call is
+    summed and taken off at once (a burst's blast and its square hit together), so someone goes
+    down once, and with a burst's cry once. Two bursts are two calls, each taking its own.
+    Nothing is taken off anyone already down, and nothing off her while shielded or
+    untouchable (`damage` in `lib/vitals.ts`). An enemy left with some flashes, and flinches
+    or turns to where it came from (`wounded`); one left with none goes down (`felled`). A cut
+    takes all and slices it, with no flash (`damageEnemies`, the laser's `cut`).
+  - **Health is in points for everyone**: her 100, the soldier's and the rocketeer's 75, the
+    runner's 50 (a type's `health`, the editor's Health: 5 to 250, in 5s). Her assault rifle
+    takes 25, a drone's shot 25 (`DRONE.shotDamage`, a constant), a grenade's square hit 25 and
+    a rocket's 10 (on her or an enemy alike), a blast its `blastDamage` at its centre (40 a
+    rocket's, 100 a grenade's), and an enemy's bolt its weapon's `damage` off her, as before.
+    `EXPLOSION.hitWorth`, `VITALS.boltDamage`, `hitEnemies`, `woundEnemies` and `sliceEnemies`
+    are gone; `GameState` kept its shape (`Enemy.health` is in points).
+  - **The step's parts keep their places**: 6 (her shots and the drones', one call), 7 (one
+    call a burst, on her and the enemies alike: her blasts were taken off in part 10 before),
+    9 (the laser's cuts) and 10 (the bolts, one call a type).
+  - **Left out, as the game has none of them**: hit locations, critical hits, armour and
+    resistances, damage over time, and falloff for shots (a blast's stays). Who may hurt whom is
+    as it was: a blast hurts everyone in it, whoever fired it; shots hit the other side only.
+    Kill credit too: the score counts every enemy down, whoever downed it.
+  - **A draft saved in hits** (an enemy type's `maxHealth`) is read in points, 25 to a hit
+    (`parseSavedTuning`), and keeps no `damage` of a weapon no enemy carries (her assault
+    rifle and her grenade launcher take their files' 25). The API is untouched: it keeps a draft
+    as it is given.
+  - **It changed how the game plays in what was agreed alone**: a rocket's square hit takes 10
+    off an enemy (25 before), and a grenade's hits the one it touched. A scripted fight
+    replayed 2,500 steps each (the fixtures, hitscan, a salvo, `timed`, a hot laser, the yard
+    and the arena as shipped) was the same before and after at every step on the fixtures, the
+    salvo and `timed`; the others first differ at steps 542 to 1,794, each a rocket's square
+    hit. With those two put back as they were, all seven were the same at every step (her
+    health exactly, an enemy's to a millionth of a point: a share of 25 points and 25 times a
+    share of a hit differ in the last digit), the laser called the same: the grenades' rule
+    never came up. The levels' content versions changed (leaderboard bests start again), and
+    so did the game server's content hash and bundle; its rules hash did not.
 - **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
   `content/weapons/rocket-launcher.json`): a weapon with a `launcher` (a `LauncherTuning`) fires
   rockets, not shots.
@@ -424,8 +473,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `FRAGMENTS.minVolume`: thinner, a cut off its middle was a graze and it flew on.
   - **Its blast is an explosion** (see Explosions): it hurts everyone in its radius, whoever
     fired it and their side included, as much as it sees of them, and pushes the pieces. A
-    square hit adds the weapon's `damage` (one hit more to an enemy). Untouchable, she takes
-    none of it.
+    square hit adds the weapon's `damage` (10), on her or an enemy alike (before phase 8, an
+    enemy took a hit, 25 points). Untouchable, she takes none of it.
   - **It throws her too** (`Wound.knock`, `knock` in `lib/physics.ts`): away from it over the
     floor at the launcher's `knockback` (9 m/s) times the same share as its damage, and off her
     feet, so her feet do not brake the throw at once. The lift is `MOVEMENT.knockLift` (2 m/s)
