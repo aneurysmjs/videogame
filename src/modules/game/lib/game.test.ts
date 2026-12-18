@@ -26,6 +26,7 @@ import {
   TEST_GRENADE_LAUNCHER,
   TEST_GRENADES,
   TEST_HANDLING,
+  TEST_HEAVY_SWITCH,
   TEST_HANDLING_GUN,
   TEST_HEAT,
   TEST_HITSCAN,
@@ -42,6 +43,8 @@ import {
   TEST_ROCKETS,
   TEST_SALVO,
   TEST_SALVO_LAUNCHER,
+  TEST_SWITCH,
+  TEST_SWITCHING_CONTENT,
   TEST_WIELDERS,
 } from '@/modules/game/lib/fixtures';
 import {
@@ -55,9 +58,7 @@ import {
   type AimRay,
   aimSpeedOf,
   aimTurnOf,
-  type Arms,
   createGameState,
-  equip,
   type GameEvent,
   type GameInput,
   type GameSetup,
@@ -78,6 +79,7 @@ import {
   NO_GRENADES,
 } from '@/modules/game/lib/grenades';
 import { type HandlingTuning, turnAim } from '@/modules/game/lib/handling';
+import { switchPhaseOf } from '@/modules/game/lib/inventory';
 import { at, type Block, type Vec3 } from '@/modules/game/lib/level';
 import type { Magazine } from '@/modules/game/lib/magazine';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
@@ -2301,9 +2303,10 @@ describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
     expect(states.slice(down).every(({ shots }) => shots.projectiles.length === 0)).toBe(true);
   });
 
-  describe('equip', () => {
-    /** Her grenade launcher in her hand, cooling down, reloading, and charging a salvo. */
-    const busy: Arms = {
+  describe('a pick', () => {
+    /** Her grenade launcher in her hand, cooling down, reloading, a press kept, a salvo charging. */
+    const busy = (setup: GameSetup): GameState => ({
+      ...createGameState(setup),
       armed: 3,
       weapons: {
         [lobber]: {
@@ -2315,31 +2318,49 @@ describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
         },
       },
       salvo: { phase: 'charging', elapsed: 0.2, center: at(0, 0) },
-    };
+    });
+    const pickOnce = (setup: GameSetup, state: GameState, key: GameInput['pick']) =>
+      stepGame(state, { input: { ...IDLE, pick: key }, dt: STEP, setup, ports: { laser: port() } });
 
-    it('takes up the weapon on the key, and puts the one in her hand away: let go of, its salvo dropped', () => {
-      expect(equip(busy, { setup: alone(), key: 1, alive: true })).toEqual({
-        armed: 1,
-        weapons: {
-          [lobber]: {
-            cooldown: 0.3,
-            pending: 0,
-            magazine: { rounds: 1, loading: null },
-            heat: null,
-            handling: null,
-          },
-        },
-        salvo: NO_SALVO,
+    it('picks the weapon on the key, and puts the one in her hand away at once: let go of, its salvo dropped', () => {
+      const setup = alone();
+      const { state, events } = pickOnce(setup, busy(setup), 1);
+
+      expect(state.armed).toBe(1);
+      // The fixtures switch at once: it is up in the step it was picked.
+      expect(state.switching).toBeNull();
+      expect(state.weapons[lobber]).toEqual({
+        cooldown: expect.closeTo(0.3 - STEP, 9),
+        pending: 0,
+        magazine: { rounds: 1, loading: null },
+        heat: null,
+        handling: null,
       });
+      expect(state.salvo).toEqual(NO_SALVO);
+      expect(events).toContainEqual({ kind: 'armed', key: 1 });
     });
 
-    it('is refused, the very same arms, while she is down, for the key in her hand, and for a key with nothing on it', () => {
+    it('is refused while she is down, for the key in her hand, and for a key with nothing on it', () => {
       const { launcher: _, ...without } = TEST_CONTENT.player;
       const unarmed = alone({ ...TEST_CONTENT, player: without });
+      const down = (setup: GameSetup): GameState => ({
+        ...busy(setup),
+        vitals: { ...FRESH_VITALS, health: 0, downFor: 0.5 },
+      });
+      const refused = [
+        pickOnce(alone(), down(alone()), 1),
+        pickOnce(alone(), busy(alone()), 3),
+        pickOnce(unarmed, busy(unarmed), 2),
+      ];
 
-      expect(equip(busy, { setup: alone(), key: 1, alive: false })).toBe(busy);
-      expect(equip(busy, { setup: alone(), key: 3, alive: true })).toBe(busy);
-      expect(equip(busy, { setup: unarmed, key: 2, alive: true })).toBe(busy);
+      for (const { state, events } of refused) {
+        expect(state.armed).toBe(3);
+        expect(state.switching).toBeNull();
+        expect(events.filter(({ kind }) => kind === 'armed')).toEqual([]);
+      }
+      // Up, its kept press is kept: only a pick lets go of it.
+      expect(refused[1].state.weapons[lobber].pending).toBe(1);
+      expect(refused[2].state.weapons[lobber].pending).toBe(1);
     });
   });
 });
@@ -3068,5 +3089,272 @@ describe('her gun as it handles (phase 9 of the weapon spec)', () => {
 
     expect(aimSpeedOf(setup, 1)).toBe(0.6);
     expect(aimSpeedOf(setup, 2)).toBe(1);
+  });
+});
+
+describe('switching her weapons (phase 10 of the weapon spec)', () => {
+  let rapier: RapierModule;
+
+  beforeAll(async () => {
+    rapier = await loadPhysics();
+  });
+
+  const gun = TEST_GUN.id;
+  const lobber = TEST_GRENADE_LAUNCHER.id;
+  /**
+   * One soldier far off and still, and her weapons switching in time (`TEST_SWITCHING_CONTENT`):
+   * her gun, grenade launcher and laser up in 15 steps and away in 10, her launcher up in 30.
+   */
+  const switching = () =>
+    openGame({ patrol: [at(8, -12), at(8, -16)], mode: 'frozen', content: TEST_SWITCHING_CONTENT });
+
+  interface PlayFromParams {
+    setup: GameSetup;
+    input: (n: number) => GameInput;
+    steps: number;
+    /** The game it starts from: a new one unless given. */
+    from?: GameState;
+  }
+
+  /** `steps` steps of `input` on a real physics world: each step, as it left the game. */
+  function playFrom({ setup, input, steps, from = createGameState(setup) }: PlayFromParams) {
+    const world = createPhysicsWorld(rapier, { level: setup.level });
+    onTestFinished(() => world.dispose());
+    const stepped: GameStep[] = [];
+    let state = from;
+
+    for (let n = 0; n < steps; n++) {
+      const step = stepGame(state, {
+        input: input(n),
+        dt: STEP,
+        setup,
+        ports: { laser: port(), bodies: world },
+      });
+      state = step.state;
+      stepped.push(step);
+    }
+
+    return stepped;
+  }
+
+  /** The steps a kind of event came in. */
+  const stepsWith = (steps: readonly GameStep[], kind: GameEvent['kind']) =>
+    steps.flatMap(({ events }, n) => (events.some((event) => event.kind === kind) ? [n] : []));
+  /** The steps a sound was heard in. */
+  const heard = (steps: readonly GameStep[], name: string) =>
+    steps.flatMap(({ events }, n) =>
+      events.some((event) => event.kind === 'sound' && event.cue.name === name) ? [n] : [],
+    );
+
+  it('makes the pick hers at once, and fires it only once it is up: her laser’s beam, held from the press', () => {
+    const steps = playFrom({
+      setup: switching(),
+      input: (n) => ({
+        ...IDLE,
+        pick: n === 0 ? 4 : null,
+        trigger: { held: true, pressed: n === 0 },
+      }),
+      steps: 40,
+    });
+    const states = steps.map(({ state }) => state);
+    const beamFrom = states.findIndex(({ beam }) => beam !== null);
+
+    expect(stepsWith(steps, 'armed')).toEqual([0]);
+    expect(states.every(({ armed }) => armed === 4)).toBe(true);
+    // Her gun goes away in 10 steps, then her laser comes up in 15: 25 steps, 0 to 24.
+    expect(states.slice(0, 9).map(({ switching: drawn }) => drawn?.drawn)).toEqual(
+      Array(9).fill(1),
+    );
+    expect(states[9].switching?.drawn).toBe(4);
+    expect(states.findIndex(({ switching: drawn }) => drawn === null)).toBe(24);
+    expect(beamFrom).toBe(24);
+    // Each is in its part of the switch, read off it.
+    expect(switchPhaseOf(states[3], 1)).toBe('unequipping');
+    expect(switchPhaseOf(states[3], 4)).toBe('equipping');
+    expect(switchPhaseOf(states[20], 4)).toBe('equipping');
+    expect(switchPhaseOf(states[24], 4)).toBeNull();
+  });
+
+  it('fires a weapon whose trigger is held as it comes up as its mode reads it: her gun at once', () => {
+    const setup = switching();
+    const steps = playFrom({
+      setup,
+      from: { ...createGameState(setup), armed: 4 },
+      input: (n) => ({
+        ...IDLE,
+        pick: n === 0 ? 1 : null,
+        trigger: { held: true, pressed: n === 0 },
+      }),
+      steps: 40,
+    });
+
+    // Her laser away in 10, her gun up in 15: its first shot in the step it is up.
+    expect(stepsWith(steps, 'playerFired')[0]).toBe(24);
+  });
+
+  it('loses a press in a switch: her launcher fires only on a press once it is up', () => {
+    const steps = playFrom({
+      setup: switching(),
+      input: (n) => ({
+        ...IDLE,
+        pick: n === 0 ? 2 : null,
+        trigger: { held: n >= 5, pressed: n === 5 || n === 20 || n === 45 },
+      }),
+      steps: 60,
+    });
+
+    // Her gun away in 10, her launcher up in 30: up from step 39; held on, it waits for a press.
+    expect(steps[38].state.switching).not.toBeNull();
+    expect(steps[39].state.switching).toBeNull();
+    expect(heard(steps, 'rocketLaunch')).toEqual([45]);
+    expect(heard(steps, 'dryFire')).toEqual([]);
+  });
+
+  it('does nothing on R in a switch, and a weapon picked empty reloads by itself once it is up', () => {
+    const setup = switching();
+    const steps = playFrom({
+      setup,
+      from: {
+        ...createGameState(setup),
+        weapons: { [lobber]: { ...READY_WEAPON, magazine: { rounds: 0, loading: null } } },
+      },
+      input: (n) => ({
+        ...IDLE,
+        pick: n === 0 ? 3 : null,
+        reload: n === 5,
+        trigger: { held: false, pressed: n === 6 },
+      }),
+      steps: 40,
+    });
+
+    // Her gun away in 10, her grenade launcher up in 15: up from step 24, empty, so it reloads.
+    expect(
+      steps.slice(0, 24).every(({ state }) => magazineIn(state, lobber)?.loading === null),
+    ).toBe(true);
+    expect(magazineIn(steps[24].state, lobber)).toEqual({ rounds: 0, loading: 0 });
+    expect(heard(steps, 'reload')).toEqual([24]);
+    // A press on it while it came up did not click.
+    expect(heard(steps, 'dryFire')).toEqual([]);
+  });
+
+  it('keeps what is put away as it was, its cooldown running on, and gives it back so', () => {
+    const setup = switching();
+    const steps = playFrom({
+      setup,
+      from: {
+        ...createGameState(setup),
+        armed: 3,
+        weapons: {
+          [lobber]: { ...READY_WEAPON, cooldown: 0.4, magazine: { rounds: 1, loading: 0.3 } },
+        },
+      },
+      input: (n) => ({ ...IDLE, pick: n === 0 ? 1 : n === 40 ? 3 : null }),
+      steps: 70,
+    });
+
+    // Its reload called off as it went, its round kept, its cooldown counted down meanwhile.
+    expect(magazineIn(steps[39].state, lobber)).toEqual({ rounds: 1, loading: null });
+    expect(cooldownIn(steps[39].state, lobber)).toBe(0);
+    expect(steps[64].state.switching).toBeNull();
+    expect(magazineIn(steps[64].state, lobber)).toEqual({ rounds: 1, loading: null });
+    // Her gun, put away in turn, as it was.
+    expect(weaponStateOf(steps[64].state.weapons, gun)).toEqual(READY_WEAPON);
+  });
+
+  it('ends a switch she goes down in on the weapon picked: she comes back with it up', () => {
+    const setup = switching();
+    // Nearly down, and a rocket coming straight at her from in front.
+    const from: GameState = {
+      ...createGameState(setup),
+      vitals: { ...FRESH_VITALS, health: 1, shield: 0 },
+      rockets: fireRocket(NO_ROCKETS, {
+        shot: { origin: { x: 0, y: 1, z: 0 }, target: { x: 0, y: 1, z: 12 } },
+        rocket: projectilesOf(setup).rockets[TEST_LAUNCHER.id],
+        by: 0,
+      }),
+    };
+    const back = Math.ceil(VITALS.respawnDelay / STEP) + 40;
+    const steps = playFrom({
+      setup,
+      from,
+      input: (n) => ({
+        ...IDLE,
+        pick: n === 0 ? 2 : null,
+        trigger: { held: false, pressed: n === back },
+      }),
+      steps: back + 1,
+    });
+    const states = steps.map(({ state }) => state);
+    const down = states.findIndex(({ vitals }) => vitals.downFor !== null);
+    const respawned = stepsWith(steps, 'respawned')[0];
+
+    // Down before her launcher was up (30 steps after her gun was away, at step 39).
+    expect(down).toBeGreaterThan(0);
+    expect(down).toBeLessThan(39);
+    expect(states[down - 1].switching).not.toBeNull();
+    expect(states[down]).toMatchObject({ armed: 2, switching: null });
+    expect(respawned).toBeLessThan(back);
+    expect(states[respawned]).toMatchObject({ armed: 2, switching: null });
+    // Back, it is up: a press fires it at once.
+    expect(heard(steps, 'rocketLaunch')).toEqual([back]);
+  });
+
+  it('plays the same at 30 and at 144 frames a second through its switches: only its steps count', () => {
+    const setup = switching();
+    /** Fires, and picks another weapon every 40 steps, now and then half way through a switch. */
+    const busy = (n: number): GameInput => ({
+      ...IDLE,
+      pick:
+        n % 40 === 0
+          ? (([1, 4, 2, 1, 3, 4] as const)[(n / 40) % 6] ?? null)
+          : n % 40 === 7
+            ? 1
+            : null,
+      trigger: { held: n % 25 < 15, pressed: n % 25 === 0 },
+      reload: n % 50 === 30,
+    });
+    /** The game's first 240 steps, run as the frames at `fps` ask for them. */
+    function framedAt(fps: number): GameState[] {
+      let clock = START_CLOCK;
+      let state = createGameState(setup);
+      const states: GameState[] = [];
+
+      while (states.length < 240) {
+        const ticked = tick(clock, { frameTime: 1 / fps, scale: 1, paused: false });
+        clock = ticked.clock;
+        for (let s = 0; s < ticked.steps && states.length < 240; s++) {
+          const input = busy(states.length);
+          state = stepGame(state, { input, dt: STEP, setup, ports: { laser: port() } }).state;
+          states.push(state);
+        }
+      }
+
+      return states;
+    }
+    const at30 = framedAt(30);
+
+    expect(framedAt(144)).toEqual(at30);
+    expect(at30.filter(({ switching: drawn }) => drawn !== null).length).toBeGreaterThan(60);
+  });
+
+  it('switches as fast as each weapon’s switch is tuned', () => {
+    const setup = openGame({
+      patrol: [at(8, -12), at(8, -16)],
+      mode: 'frozen',
+      content: TEST_SWITCHING_CONTENT,
+      tuning: {
+        ...ALONE,
+        switches: { [gun]: { ...TEST_SWITCH, unequip: 2 }, [TEST_LAUNCHER.id]: TEST_HEAVY_SWITCH },
+      },
+    });
+    const steps = playFrom({
+      setup,
+      input: (n) => ({ ...IDLE, pick: n === 0 ? 2 : null }),
+      steps: 70,
+    });
+
+    // Her gun away in 30 steps as tuned, not 10 as its file says, then her launcher up in 30.
+    expect(steps[29].state.switching?.drawn).toBe(2);
+    expect(steps.findIndex(({ state }) => state.switching === null)).toBe(59);
   });
 });

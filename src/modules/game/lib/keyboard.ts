@@ -1,5 +1,5 @@
 import type { ControlIntent } from '@/modules/game/lib/controls';
-import type { WeaponKey } from '@/modules/game/lib/game';
+import type { WeaponKey } from '@/modules/game/lib/inventory';
 
 /**
  * Keyboard state as plain data plus pure transitions. No DOM: `engine/input.ts` feeds real events

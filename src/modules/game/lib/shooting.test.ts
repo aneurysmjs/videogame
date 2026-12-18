@@ -46,7 +46,13 @@ const walled: Level = {
 const forward: Shot = { origin: { x: 0, y: 1.25, z: 0 }, target: { x: 0, y: 1.25, z: -50 } };
 
 /** Her gun as its lifecycle reads it: in her hand, no magazine, waiting its interval. */
-const IN_HAND: WeaponContext = { magazine: null, interval: INTERVAL, held: true, sending: false };
+const IN_HAND: WeaponContext = {
+  magazine: null,
+  interval: INTERVAL,
+  held: true,
+  sending: false,
+  switching: null,
+};
 
 /** What the game keeps of her gun's shooting: her shots in flight, and the gun's own record. */
 interface Shooting {

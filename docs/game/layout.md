@@ -48,11 +48,17 @@ src/modules/game/
     game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
                 #   { state, events, cameraYaw }; GameState (the whole game as plain data),
                 #   GameSetup (what it is played on), GameInput, GameEvent; ENEMY_CUTTABLE,
-                #   ROCKET_CUTTABLE; inHand (the weapon on the key she picked, 1 to 4), equip
-                #   (taking up the weapon on a key: Arms, her weapon put away); projectilesOf
+                #   ROCKET_CUTTABLE; switchesOf (her weapons' switches, as tuned now);
+                #   projectilesOf
                 #   (what each launcher fires, as tuned now), blastOf; aimTurnOf, spreadOf
                 #   and aimSpeedOf (what the weapon in her hand's handling and aim mean for
                 #   the view, the crosshair and the mouse)
+    inventory.ts # her weapons on their keys and the switch between them (phase 10): Slots
+                #   (GameSetup is one), WeaponKey, WEAPON_KEYS, onKey, inHand, carries; pick (a
+                #   key pressed: armed at once), stepSwitch (what is in her hands going away,
+                #   then the one picked coming up, in the step's seconds), switchPhaseOf
+                #   (equipping, unequipping), settleSwitch (she went down); drawnSwitch and
+                #   switchShare (what the view and the HUD draw of it, read never)
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state; a jump, and one more in
                 #   the air (risingOnAirJump); knock (a blast throws her)
     controls.ts # intent + camera + pointer → camera yaw, heading (to the pointer) and MoveInput
@@ -102,8 +108,8 @@ src/modules/game/
                 #   update (every cooldown by countDown, every reload under way, every heat by
                 #   the beam on through the last step), loaded, outOfRounds, canFire / fire, ask,
                 #   canReload / reload, unequip, unequipAll (she went down), refill (she came
-                #   back: full, cold and settled), recoil (a shot's kick, in the rules); equip
-                #   is game.ts's
+                #   back: full, cold and settled), recoil (a shot's kick, in the rules); a pick
+                #   is inventory.ts's
     inFlight.ts # what a launcher fires, in flight, whatever moves it (the projectile engine's
                 #   core): ProjectileInFlight (id, weapon, by, position, velocity: Rocket and
                 #   Grenade extend it), InFlight (a kind's list and its next id), launchProjectile
@@ -150,7 +156,8 @@ src/modules/game/
                 #   its muzzle (muzzleOf), where every shot leaves; HOLD_FIELDS, BULK_FIELDS and
                 #   POINT_FIELDS (WEAPON_FIELDS), the rows the workbench's sliders and the
                 #   definitions' schemas are built from; POINT_MARKS, the points' colours;
-                #   reloadPose (a reload as it is drawn: the weapon let down, the hand back)
+                #   reloadPose (a reload as it is drawn: the weapon let down, the hand back);
+                #   stowPose (a switch as it is drawn: down at her side, WEAPON.stowed)
     arm.ts      # an arm as two bones: where the elbow goes for a hand to be somewhere (bendArm)
     laser.ts    # the laser: its beam, its stroke and the cuts waiting their turn (LaserWeapon), the beam
                 #   (castBeam, sweepBeams), the cut a stroke of the beam across a solid makes
@@ -185,7 +192,8 @@ src/modules/game/
     vitals.ts   # the player's health: damage, regen, going down, respawning
     hud.ts      # folds health reports into what the HUD shows (and counts hits for the flash);
                 #   weaponHud (which weapon is in her hand, how far her launcher has reloaded,
-                #   her magazines: magazineHud, her laser's heat: heatHud), sameWeaponHud, and
+                #   her magazines: magazineHud, her laser's heat: heatHud, how far a switch
+                #   has gone), sameWeaponHud, and
                 #   weaponSlots (her weapons on their keys)
     sound.ts    # hear(): how loud and on which side a sound is for the player; per-sound volumes;
                 #   hum(): the laser's loop, louder and higher as the beam swings; sizzle(): its
@@ -277,8 +285,8 @@ src/modules/game/
                    #   view draws, each loaded once; createMuzzleFlash
     hold.ts        # createArmament: a character's weapon and its arms on it (findArms, the bones
                    #   bent each frame after the clips), its muzzle and its three points drawn,
-                   #   its kick (fire(recoil)) and its reload drawn; closeHands: the fingers,
-                   #   closed at load
+                   #   its kick (fire(recoil)), its reload and a switch drawn; closeHands: the
+                   #   fingers, closed at load
     pose.ts        # createPosedMesh: a skinned mesh as a plain one, in the pose it is drawn in
     dequantize.ts  # dequantize: a loaded model's mesh back in 32-bit metres, as before shrinking
     input.ts       # createKeyboardInput: DOM key events → lib/keyboard
@@ -402,7 +410,8 @@ src/modules/game/
                 #   useLeaderboard (the board, as the signed-in player sees it)
   components/   # React: GameView mounts the engine (and has places for the studio's tools:
                 #   GameTools); PlayerHud (HealthBar, Scoreboard, DamageFlash), WeaponBar (her
-                #   weapons, the reload), Crosshair (its ticks open to the spread), MouseHint
+                #   weapons, the reload, a switch), Crosshair (its ticks open to the spread, dim
+                #   during a switch), MouseHint
                 #   and ControlsHint are HUD;
                 #   GameToolbar is the menu's button (after any tools); PauseMenu is the menu over
                 #   a paused game; LoadingBar shows the models coming; LeaderboardPage is

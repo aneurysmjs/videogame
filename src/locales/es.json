@@ -80,6 +80,7 @@
   "game.hud.overheated": "Sobrecalentado",
   "game.hud.reload": "Recarga",
   "game.hud.rounds": "Munición: {{rounds}} de {{of}}",
+  "game.hud.switching": "Cambiando",
   "game.hud.weapons": "Armas",
   "game.loading.models": "Cargando los modelos…",
   "game.loading.models_label": "Cargando los modelos",

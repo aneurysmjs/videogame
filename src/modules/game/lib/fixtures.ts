@@ -15,6 +15,7 @@ import { type GrenadeTuning, grenadeSettingsOf } from '@/modules/game/lib/grenad
 import type { HandlingTuning } from '@/modules/game/lib/handling';
 import type { HeatTuning } from '@/modules/game/lib/heat';
 import type { HitscanTuning } from '@/modules/game/lib/hitscan';
+import type { SwitchTuning } from '@/modules/game/lib/inventory';
 import { at, block, cover, type Level, pillar } from '@/modules/game/lib/level';
 import type { MagazineTuning } from '@/modules/game/lib/magazine';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
@@ -214,6 +215,18 @@ export const TEST_HANDLING: HandlingTuning = Object.freeze({
   recovery: 10,
 });
 
+/**
+ * How fast a weapon of hers is switched to and from: up in a quarter second (15 steps), away in a
+ * sixth (10). No fixture weapon has it: `TEST_SWITCHING_CONTENT` gives it to hers.
+ */
+export const TEST_SWITCH: SwitchTuning = Object.freeze({ equip: 4, unequip: 6 });
+
+/**
+ * A slower switch, her launcher's in `TEST_SWITCHING_CONTENT`: up in half a second (30 steps), away
+ * in a third (20).
+ */
+export const TEST_HEAVY_SWITCH: SwitchTuning = Object.freeze({ equip: 2, unequip: 3 });
+
 /** How the grenade launcher kicks: 8 cm back, 8° up, the view 1.5°, all back in a quarter second. */
 export const TEST_RECOIL: RecoilTuning = Object.freeze({
   kick: 0.08,
@@ -279,6 +292,9 @@ export const TEST_TUNING: Tuning = {
   // `TEST_HANDLING_GUN`. And every weapon aims at the camera's own speed.
   handlings: {},
   aims: {},
+  // Every weapon of hers comes and goes at once, as before switching took time: the tests of
+  // switching give hers `TEST_SWITCH` (`TEST_SWITCHING_CONTENT`), and read it from their files.
+  switches: {},
   grenades: { 'grenade-launcher': grenadeSettingsOf(TEST_GRENADES) },
   // The test launcher fires a grenade at a time: a salvo's tests give it one (`TEST_SALVO`).
   salvos: {},
@@ -692,6 +708,22 @@ export const TEST_CONTENT: Content = {
   },
   props: [TEST_PROP],
   levels: [TEST_LEVEL_DEFINITION],
+};
+
+/**
+ * `TEST_CONTENT` with switches that take time: her gun, grenade launcher and laser `TEST_SWITCH`
+ * (up in 15 steps, away in 10), her launcher `TEST_HEAVY_SWITCH` (up in 30, away in 20). Read from
+ * the files: `TEST_TUNING` has no switches of its own.
+ */
+export const TEST_SWITCHING_CONTENT: Content = {
+  ...TEST_CONTENT,
+  weapons: TEST_CONTENT.weapons.map((weapon) =>
+    weapon.id === TEST_LAUNCHER.id
+      ? { ...weapon, switch: TEST_HEAVY_SWITCH }
+      : [TEST_GUN.id, TEST_GRENADE_LAUNCHER.id, TEST_LASER.id].includes(weapon.id)
+        ? { ...weapon, switch: TEST_SWITCH }
+        : weapon,
+  ),
 };
 
 /**

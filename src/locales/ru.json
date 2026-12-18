@@ -83,6 +83,7 @@
   "game.hud.overheated": "Перегрев",
   "game.hud.reload": "Перезарядка",
   "game.hud.rounds": "Заряды: {{rounds}} из {{of}}",
+  "game.hud.switching": "Переключение",
   "game.hud.weapons": "Оружие",
   "game.loading.models": "Загрузка моделей…",
   "game.loading.models_label": "Загрузка моделей",

@@ -1,5 +1,5 @@
 import type { ControlIntent } from '@/modules/game/lib/controls';
-import type { WeaponKey } from '@/modules/game/lib/game';
+import type { WeaponKey } from '@/modules/game/lib/inventory';
 import {
   INITIAL_KEYBOARD,
   isGameKey,

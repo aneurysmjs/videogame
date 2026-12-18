@@ -290,6 +290,11 @@ export const WEAPON = {
   flash: 0.06,
   /** Reloading: the muzzle well down and turned right in across the body, the breech up to her. */
   reloading: { drop: 0.8, across: 0.75 },
+  /**
+   * Away, in a switch (`stowPose`): the muzzle straight down at her side, where one weapon is let go
+   * of and the next taken up.
+   */
+  stowed: { drop: 1.3, across: -0.2 },
 } as const satisfies Record<string, Carry | number>;
 
 /** 0 below `from`, 1 above `to`, easing in and out between. */
@@ -312,6 +317,22 @@ export interface ReloadPose {
 }
 
 export const NOT_RELOADING: ReloadPose = { lowered: 0, loading: 0 };
+
+export interface StowPoseParams {
+  hold: Hold;
+  /** How far up the weapon is in a switch (`lib/inventory.ts`): 1 up, 0 away. */
+  up: number;
+}
+
+/**
+ * A weapon held like `pose`, drawn `up` of the way up in a switch: eased from its stowed carry
+ * (`WEAPON.stowed`, muzzle down at her side) at 0 to `pose` at 1. Drawing only, over the pose and
+ * never kept in it: up, it is where the rules have it. Nothing fires in a switch, so nothing leaves
+ * from where it is drawn then.
+ */
+export function stowPose(pose: WeaponPose, { hold, up }: StowPoseParams): WeaponPose {
+  return up >= 1 ? pose : easePose(pose, carryWeapon(hold, WEAPON.stowed), smooth(1 - up, 0, 1));
+}
 
 /**
  * How a reload `share` of the way through is drawn: the weapon let down over its first sixth and

@@ -11,6 +11,7 @@ import {
   holdWeapon,
   reloadPose,
   type Stance,
+  stowPose,
   WEAPON,
   type WeaponDesign,
   type WeaponPoints,
@@ -452,6 +453,11 @@ export interface ArmamentSyncParams {
    * down, and the left hand goes back to load it (`reloadPose`). Never while aimed.
    */
   reloading?: number | null;
+  /**
+   * How far up it is in a switch (`lib/inventory.ts`): 1 up, 0 away, its muzzle down at the side
+   * (`stowPose`). Drawn over the pose, never kept in it.
+   */
+  up?: number;
 }
 
 /** A character's weapon, and its arms on it. */
@@ -571,7 +577,7 @@ export function createArmament({
     drawn: weapon.drawn,
     surfaces: weapon.surfaces,
 
-    sync({ stance, target, alive, frameTime, reloading = null }) {
+    sync({ stance, target, alive, frameTime, reloading = null, up = 1 }) {
       poser.begin();
       const aim = target && root.worldToLocal(vector(target));
       const reload = reloadPose(stance === 'aimed' ? null : reloading);
@@ -584,9 +590,12 @@ export function createArmament({
       pose = pose ? easePose(pose, wanted, 1 - Math.exp(-frameTime / seconds)) : wanted;
       grasp += ((alive ? 1 : 0) - grasp) * (1 - Math.exp(-frameTime / WEAPON.release));
       sinceShot += frameTime;
-      // The kick is drawn over the pose, never kept in it: once it has settled, the weapon is
-      // where the rules have it.
-      const shown = kickedPose(pose, recoil ? kickOf(recoil, sinceShot) : NO_KICK);
+      // A switch and the kick are drawn over the pose, never kept in it: once both have settled,
+      // the weapon is where the rules have it.
+      const shown = kickedPose(
+        stowPose(pose, { hold, up }),
+        recoil ? kickOf(recoil, sinceShot) : NO_KICK,
+      );
 
       if (right && left) {
         const turn = turnOf(shown.direction);

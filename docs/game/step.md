@@ -22,7 +22,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   `stepGame(state, { input, dt, setup, ports })` → `{ state, events, cameraYaw }`. Every rule
   of the step is in it; `createGame` holds none.
   - **The game is one plain object** (`GameState`): the player, her heading, vitals and aim,
-    which of her weapons is in her hand (`armed`, 1 to 4), her weapons as they are now
+    which of her weapons she picked (`armed`, 1 to 4) and the switch to it while it is not up
+    (`switching`: the weapon in her hands and how far up it is, `null` once it is up; see
+    Weapons, "Switching her weapons"), her weapons as they are now
     (`weapons`, a record each by weapon id: its cooldown, the shots asked of it, its
     magazine and spare rounds, and its heat, see Weapons), her gun's shots (`shots`, `Shots`: those in flight, and the tracers of those that hit at once, drawn only), her `salvo` and what is drawn of it
     (`targeting`), what her laser's beam is doing (`laser`) and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
@@ -40,7 +42,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`reload`: R), and the aim ray from the camera through the crosshair, the middle of the
     view (`AimRay`), all read once per step before it.
   - **Its order is fixed** (its doc comment lists the eleven parts): controls, the weapon picked
-    first, the weapon put away no longer reloading; enemies, hearing the last step's noises;
+    first (`pick`, `lib/inventory.ts`), the weapon put away no longer reloading, then the switch
+    counted on by the step's time (`stepSwitch`: what is in her hands neither fires nor reloads
+    until the one picked is up); enemies, hearing the last step's noises;
     the player; her weapon, launcher, grenade launcher or laser, as its lifecycle allows (see Weapons:
     time passes for every one of hers first, in her hand or not, its reload and its heat too
     (a laser at full heat overheats there, its beam off that step); the one in her
@@ -51,7 +55,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     and sends it here, a grenade a step at most); the drones; hits; the rockets, then the grenades (the physics engine's
     world, stepped once, there), in one call (`stepProjectiles`, see Weapons), and every burst an
     explosion; the pieces; the laser's beam, on while its trigger is held, a cut a step at most;
-    bolts, health and respawn; the enemies' own sounds. **Tests pin it by its
+    bolts, health and respawn (going down ends a switch on the weapon picked); the enemies' own
+    sounds. **Tests pin it by its
     effects** (`game.test.ts`): enemies see her where the step found her (they move first), a
     noise is heard in the step after it was made, and a cut's pieces are what the rest of the
     step's beam meets. Each of them fails with its part moved. Move a part only with a test
@@ -68,7 +73,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `playerFired` (a muzzle flash, and the weapon's `recoil` to draw, or `null`) and
     `enemyFired` (muzzle flashes), `enemiesDown` (the score), `cutDown` (the
     laser killed: a beat of slow motion), `health` (whole points, when they change),
-    `respawned`, `armed` (she took up the weapon on a key), `reloading` (her launcher fired:
+    `respawned`, `armed` (she picked the weapon on a key: a switch to it begins; her view draws
+    the switch from `switching`), `reloading` (her launcher fired:
     it is ready in `seconds`) and `exploded` (a blast went off: where, how far it reaches,
     whose; the camera shakes). `createGame` plays them and decides nothing.
   - **The laser's work on meshes is a port** (`LaserPort<S, P>`, `lib/cuttables.ts`, in

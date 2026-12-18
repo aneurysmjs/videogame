@@ -89,6 +89,20 @@ import {
 import type { Heat, HeatTunings } from '@/modules/game/lib/heat';
 import { withoutProjectile } from '@/modules/game/lib/inFlight';
 import {
+  carries,
+  inHand,
+  pick,
+  settleSwitch,
+  type Slots,
+  stepSwitch,
+  switchPhaseOf,
+  type SwitchPhase,
+  type SwitchTunings,
+  WEAPON_KEYS,
+  type WeaponKey,
+  type WeaponSwitch,
+} from '@/modules/game/lib/inventory';
+import {
   beamEnd,
   beamSwing,
   castBeam,
@@ -190,18 +204,13 @@ import {
  * causes outside itself (events, which the engine plays).
  */
 
-/** What a game is played on, and with: the step reads it and never changes it. */
-export interface GameSetup {
+/**
+ * What a game is played on, and with: the step reads it and never changes it. Her slots (`Slots`,
+ * `lib/inventory.ts`) are the weapons she carries on her keys, each as she carries it.
+ */
+export interface GameSetup extends Slots<CarriedWeapon> {
   level: LevelDefinition;
   content: Content;
-  /** Her weapon on key 1, as she carries it: where she holds it, its muzzle, its shots. */
-  hers: CarriedWeapon;
-  /** Her launcher on key 2, as she carries it (`PlayerDefinition.launcher`), or `null`. */
-  launcher: CarriedWeapon | null;
-  /** Her grenade launcher on key 3 (`PlayerDefinition.grenadeLauncher`), or `null`. */
-  grenadeLauncher: CarriedWeapon | null;
-  /** Her laser on key 4 (`PlayerDefinition.laser`), or `null`. */
-  laser: CarriedWeapon | null;
   /** The enemies' world: the level, its walkable grid, the roster the tuning makes, the seed. */
   world: EnemyWorld;
   tuning: Tuning;
@@ -273,9 +282,6 @@ export interface GameBefore {
   targeting: Targeting | null;
 }
 
-/** Which of her weapons is in her hand: the key it is on. */
-export type WeaponKey = 1 | 2 | 3 | 4;
-
 /** A whole game, as plain data: what the step changes. */
 export interface GameState {
   player: PlayerState;
@@ -283,10 +289,15 @@ export interface GameState {
   heading: number;
   vitals: Vitals;
   /**
-   * Which of her weapons she holds: 1, her weapon; 2, her launcher; 3, her grenade launcher; 4, her
-   * laser.
+   * Which of her weapons she has picked: 1, her weapon; 2, her launcher; 3, her grenade launcher;
+   * 4, her laser. It is the one she holds once a switch to it is over (`switching`).
    */
   armed: WeaponKey;
+  /**
+   * The switch to the weapon picked while it is not up yet (`lib/inventory.ts`): the weapon in her
+   * hands, going away or coming up, and how far up it is. `null`: the one picked is up.
+   */
+  switching: WeaponSwitch | null;
   /**
    * Her weapons as they are now, each its own record by weapon id (`lib/weaponState.ts`): its
    * cooldown, counted down in her hand or not, the shots asked of it, and its magazine (the rounds
@@ -345,6 +356,7 @@ export function createGameState({ level, content, world, tuning }: GameSetup): G
     heading: player.facing,
     vitals: FRESH_VITALS,
     armed: 1,
+    switching: null,
     weapons: READY_WEAPONS,
     shots: EMPTY_SHOTS,
     salvo: NO_SALVO,
@@ -598,32 +610,6 @@ export function blastOf(setup: GameSetup, id: string): BlastTuning | null {
   return blastIn(projectilesOf(setup), id);
 }
 
-/** What she carries on `key`, or `null`: her gun on 1 always, the others if she has them. */
-function onKey(setup: GameSetup, key: WeaponKey): CarriedWeapon | null {
-  switch (key) {
-    case 1:
-      return setup.hers;
-    case 2:
-      return setup.launcher;
-    case 3:
-      return setup.grenadeLauncher;
-    case 4:
-      return setup.laser;
-  }
-}
-
-/** The weapon in her hand: the one on the key she last picked (her gun without one there). */
-export function inHand(setup: GameSetup, armed: WeaponKey): CarriedWeapon {
-  return onKey(setup, armed) ?? setup.hers;
-}
-
-/** Whether she carries a weapon on `key`: her gun always, the others if her definition names one. */
-function carries(setup: GameSetup, key: WeaponKey): boolean {
-  return onKey(setup, key) !== null;
-}
-
-const WEAPON_KEYS: readonly WeaponKey[] = [1, 2, 3, 4];
-
 /** Every weapon's magazine as tuned now, by its id: those that have one (`update` reads them). */
 function magazinesOf(setup: GameSetup): MagazineTunings {
   return Object.fromEntries(
@@ -642,6 +628,20 @@ function heatsOf(setup: GameSetup): HeatTunings {
       const { heat } = tunedWeaponOf(setup, id);
 
       return heat ? [[id, heat]] : [];
+    }),
+  );
+}
+
+/**
+ * Every weapon's switch as tuned now, by its id: those that have one (`stepSwitch` and what is drawn
+ * of it read them).
+ */
+export function switchesOf(setup: GameSetup): SwitchTunings {
+  return Object.fromEntries(
+    setup.content.weapons.flatMap(({ id }) => {
+      const { switch: tuned } = tunedWeaponOf(setup, id);
+
+      return tuned ? [[id, tuned]] : [];
     }),
   );
 }
@@ -715,53 +715,18 @@ export function aimSpeedOf(setup: GameSetup, armed: WeaponKey): number {
 }
 
 /**
- * Whether a weapon is in her hand with her up, and whether it fires over time: a salvo of it on
- * its way out, or its beam on.
+ * Whether a weapon is in her hand with her up, whether it fires over time (a salvo of it on its way
+ * out, or its beam on), and its part in a switch under way.
  */
 interface Holding {
   held: boolean;
   sending: boolean;
+  switching: SwitchPhase | null;
 }
 
 /** What `tuned`'s lifecycle is read with (`lib/weaponState.ts`), held as said. */
-function contextOf(tuned: TunedWeapon, { held, sending }: Holding): WeaponContext {
-  return { magazine: tuned.magazine, interval: intervalOf(tuned.fire), held, sending };
-}
-
-/** Her arms: which of her weapons is in her hand, each one's record, and its salvo. */
-export interface Arms {
-  armed: WeaponKey;
-  weapons: WeaponStates;
-  salvo: Salvo;
-}
-
-export interface EquipParams {
-  setup: GameSetup;
-  /** The key pressed: what she takes up. */
-  key: WeaponKey;
-  /** She is up. */
-  alive: boolean;
-}
-
-/**
- * She takes up the weapon on `key`, at once (the rules never wait for it to come up), and the one
- * in her hand is put away (`unequip`: its reload called off, a press kept for it dropped), a
- * salvo of it going no further. Refused (the very same arms) while she is down, for the key
- * already in her hand, and for a key she carries nothing on. What she takes up is as its record
- * left it: still cooling down, say; taken up empty, it reloads by itself as it would in her hand.
- */
-export function equip(arms: Arms, { setup, key, alive }: EquipParams): Arms {
-  if (!alive || key === arms.armed || !carries(setup, key)) {
-    return arms;
-  }
-
-  const away = tunedWeaponOf(setup, inHand(setup, arms.armed).weapon.id);
-  const putAway = unequip(
-    weaponStateOf(arms.weapons, away.id),
-    contextOf(away, { held: true, sending: arms.salvo.phase === 'firing' }),
-  );
-
-  return { armed: key, weapons: setWeapon(arms.weapons, away.id, putAway), salvo: NO_SALVO };
+function contextOf(tuned: TunedWeapon, { held, sending, switching }: Holding): WeaponContext {
+  return { magazine: tuned.magazine, interval: intervalOf(tuned.fire), held, sending, switching };
 }
 
 /** Her weapons' magazines, by the key each is on: those of her weapons that have one. */
@@ -925,8 +890,10 @@ export interface StepGameParams<S, P extends CutPiece> {
 /**
  * One fixed step of the whole game, in this order (each part reads what the ones before it did):
  *
- * 1. the controls: the weapon in her hand (1 to 4, `equip`), the camera's yaw, her heading
- *    (to what the crosshair is on) and her move;
+ * 1. the controls: the weapon picked (1 to 4, `pick`, the one put away let go of, `unequip`) and
+ *    the switch to it (`stepSwitch`,
+ *    `lib/inventory.ts`: the one in her hands going away, then the one picked coming up), the
+ *    camera's yaw, her heading (to what the crosshair is on) and her move;
  * 2. the enemies (`stepEnemies`), hearing the last step's noises; their bolts and rockets are
  *    launched;
  * 3. the player (`stepPlayer`), against the blocks and the enemies where they now stand;
@@ -970,7 +937,7 @@ export function stepGame<S, P extends CutPiece>(
   const { laser: port } = ports;
   let { player, heading, vitals, shots, laser, enemies, bolts, drones, droneShots, fragments } =
     state;
-  let { enemiesDown, armed, weapons, rockets, grenades, explosions, salvo } = state;
+  let { enemiesDown, armed, switching, weapons, rockets, grenades, explosions, salvo } = state;
   /** What each launcher fires, as tuned now: the same for whoever fires it. */
   const projectiles = projectilesOf(setup);
   let before: GameBefore = {
@@ -990,21 +957,41 @@ export function stepGame<S, P extends CutPiece>(
     }
   };
 
-  // 1. 1 to 4 put a weapon in her hand, while she is up and has one on that key. ←/→ turn the
-  // camera like the mouse does, and she turns to what the crosshair is on (an enemy where it
-  // stood, else a block or the floor), or to the circle of a salvo she charges or sends, walking
-  // or standing. While down, you can still look around, but not move or turn.
+  // 1. 1 to 4 pick a weapon, while she is up and has one on that key, and the switch to it goes on:
+  // the one in her hands goes away, then the one picked comes up, each at its own speed; it fires
+  // only once it is up. ←/→ turn the camera like the mouse does, and she turns to what the
+  // crosshair is on (an enemy where it stood, else a block or the floor), or to the circle of a
+  // salvo she charges or sends, walking or standing. While down, you can still look around, but not
+  // move or turn.
   const alive = isAlive(vitals);
-  const { pick = null } = input;
-  if (pick !== null) {
-    // The weapon put away stops reloading (its rounds stay as they were), a click kept for it is
-    // not fired when it comes back, and a salvo goes no further.
-    const arms = equip({ armed, weapons, salvo }, { setup, key: pick, alive });
-    if (arms.armed !== armed) {
-      ({ armed, weapons, salvo } = arms);
-      happened.push({ kind: 'armed', key: armed });
-    }
+  const { pick: key = null } = input;
+  // Refused while she is down, for the key already picked, and for a key she carries nothing on.
+  const picked = key === null ? null : pick({ armed, switching }, { slots: setup, key, alive });
+  if (picked && picked.armed !== armed) {
+    // The weapon she had picked is put away at once, as the switch begins (`unequip`): it stops
+    // reloading (its rounds stay as they were), a click kept for it is not fired when it comes
+    // back, and a salvo of it goes no further. What she picks is as its record left it.
+    const away = tunedWeaponOf(setup, inHand(setup, armed).weapon.id);
+    const putAway = unequip(
+      weaponStateOf(weapons, away.id),
+      contextOf(away, {
+        held: true,
+        sending: salvo.phase === 'firing',
+        switching: switchPhaseOf({ armed, switching }, armed),
+      }),
+    );
+    weapons = setWeapon(weapons, away.id, putAway);
+    salvo = NO_SALVO;
+    ({ armed, switching } = picked);
+    happened.push({ kind: 'armed', key: armed });
   }
+  // The switch counts this step's time, so one that takes none is over in the step it was picked.
+  ({ armed, switching } = stepSwitch(
+    { armed, switching },
+    { slots: setup, switches: switchesOf(setup), dt },
+  ));
+  /** The weapon picked's part in the switch: `equipping` until it is up. */
+  const coming = switchPhaseOf({ armed, switching }, armed);
   const held = inHand(setup, armed);
   const { intent, aim: pointer } = input;
   const crosshairOn = () =>
@@ -1118,6 +1105,7 @@ export function stepGame<S, P extends CutPiece>(
   const using = contextOf(tuned, {
     held: alive,
     sending: beaming ? laser.beam !== null : salvo.phase === 'firing',
+    switching: coming,
   });
   // What the trigger asks of it, read through its mode, and its record with the shots asked kept
   // until it may fire them (a press while it cools down, the rest of a burst).
@@ -1284,6 +1272,7 @@ export function stepGame<S, P extends CutPiece>(
   const after = contextOf(tuned, {
     held: alive,
     sending: beaming ? beamOn : salvo.phase === 'firing',
+    switching: coming,
   });
   const reloading = input.reload || outOfRounds(spent, after) ? reload(spent, after) : spent;
   if (reloading !== spent) {
@@ -1565,8 +1554,10 @@ export function stepGame<S, P extends CutPiece>(
   if (alive && !isAlive(vitals)) {
     heard(hear('playerDown', null, ears));
     // Going down lets go of every weapon: a reload is called off, and a click kept is never
-    // fired, down or back up. She comes back with every magazine full.
+    // fired, down or back up. She comes back with every magazine full, the weapon she picked up
+    // in her hands: a switch under way is over.
     weapons = unequipAll(weapons);
+    ({ armed, switching } = settleSwitch({ armed, switching }));
   }
 
   if (ticked.respawned) {
@@ -1609,6 +1600,7 @@ export function stepGame<S, P extends CutPiece>(
       heading,
       vitals,
       armed,
+      switching,
       weapons,
       shots,
       salvo,
@@ -1687,7 +1679,7 @@ export interface RespawnedEvent {
   kind: 'respawned';
 }
 
-/** She put another weapon in her hand: the one on `key`. */
+/** She picked another weapon: the one on `key`. A switch to it begins (`GameState.switching`). */
 export interface ArmedEvent {
   kind: 'armed';
   key: WeaponKey;

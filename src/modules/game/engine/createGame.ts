@@ -86,7 +86,6 @@ import {
   herHeats,
   herMagazines,
   launcherWait,
-  inHand,
   reloadingInHand,
   respawnEnemies,
   retuneGame,
@@ -94,6 +93,7 @@ import {
   ROCKET_CUTTABLE,
   spreadOf,
   stepGame,
+  switchesOf,
 } from '@/modules/game/lib/game';
 import { type AimTurn, aimTurnAt, spreadPixels } from '@/modules/game/lib/handling';
 import {
@@ -102,6 +102,13 @@ import {
   type WeaponHud,
   weaponHud,
 } from '@/modules/game/lib/hud';
+import {
+  type Drawn,
+  drawnSwitch,
+  inHand,
+  switchShare,
+  type WeaponKey,
+} from '@/modules/game/lib/inventory';
 import { facesCut } from '@/modules/game/lib/laser';
 import { type RecoilTuning, viewKickOf } from '@/modules/game/lib/recoil';
 import { NO_TALLY, type PlayedGame, tallyAfter } from '@/modules/game/lib/run';
@@ -347,6 +354,12 @@ export function createGame(
   );
   const character = characterView.root;
   scene.add(character);
+  /**
+   * The weapon in her hands as drawn, and how far up (`drawnSwitch`: the rules' switch, run on as
+   * far as the frame is ahead of them), and the key of the one her view holds now.
+   */
+  let drawn: Drawn = { key: state.armed, up: 1 };
+  let wielded: WeaponKey = 1;
 
   /**
    * What the frame is drawn from: the camera, turned by the shake of a blast (`lib/shake.ts`).
@@ -524,8 +537,15 @@ export function createGame(
    */
   const playerView: FrameView = {
     sync(frame) {
-      const { state: now, tuning, elapsed, real, respawned: cut } = frame;
+      const { state: now, tuning, elapsed, real, owed, respawned: cut } = frame;
       const { player, vitals } = now;
+      // A switch: the weapon in her hands goes down, and at the bottom the one picked takes its
+      // place and comes up. Drawn from the rules' switch, which never reads this.
+      drawn = drawnSwitch(now, { slots: setup, switches: switchesOf(setup), ahead: owed });
+      if (drawn.key !== wielded) {
+        wielded = drawn.key;
+        characterView.wield(lookOf(inHand(setup, wielded)));
+      }
       placeCharacter(frame);
       characterView.sync({
         player,
@@ -536,6 +556,7 @@ export function createGame(
         // Two drones under her feet: she stands on them while they push her up.
         lifted: now.drones.some((drone) => drone.lifting),
         reloading: reloadingInHand(setup, now),
+        up: drawn.up,
       });
       follow.place({ character, frameTime: real, snap: cut });
       // Down, the model's death clip shows it; without one, the body squashes and fades.
@@ -649,7 +670,8 @@ export function createGame(
       sync: ({ state: now, elapsed, camera: eye }) =>
         heatView.sync({
           heats: herHeats(setup, now),
-          armed: now.armed,
+          // The weapon in her hands: the one going away, while a switch has it there.
+          armed: drawn.key,
           drawn: isAlive(now.vitals),
           muzzle: characterView.muzzle(),
           elapsed,
@@ -707,6 +729,7 @@ export function createGame(
       cooldown,
       magazines: herMagazines(setup, state),
       heats: herHeats(setup, state),
+      switching: switchShare(state),
     });
 
     if (!sameWeaponHud(now, weaponShown)) {
@@ -770,9 +793,7 @@ export function createGame(
         case 'respawned':
           respawned = true;
           break;
-        case 'armed':
-          characterView.wield(lookOf(inHand(setup, event.key)));
-          break;
+        // A pick ('armed') is drawn from the switch it begins (`playerView`), not here.
         case 'reloading':
           cooldown = event.seconds;
           break;

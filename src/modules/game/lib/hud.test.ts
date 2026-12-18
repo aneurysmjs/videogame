@@ -42,12 +42,14 @@ describe('weaponHud', () => {
   it('reads ready before her launcher has fired, and once it has reloaded', () => {
     expect(weaponHud({ armed: 1, reload: 0, cooldown: 0 })).toEqual({
       armed: 1,
+      switching: null,
       ready: 1,
       magazines: {},
       heats: {},
     });
     expect(weaponHud({ armed: 2, reload: 0, cooldown: 3 })).toEqual({
       armed: 2,
+      switching: null,
       ready: 1,
       magazines: {},
       heats: {},
@@ -68,6 +70,26 @@ describe('weaponHud', () => {
     }
 
     expect(shown.size).toBeLessThanOrEqual(READY_STEPS + 1);
+  });
+});
+
+describe('weaponHud with a switch', () => {
+  it('shows how far the switch has gone in steps, rounded down, and none once it is up', () => {
+    const at = (switching: number | null) =>
+      weaponHud({ armed: 2, switching, reload: 0, cooldown: 0 }).switching;
+
+    expect(at(null)).toBeNull();
+    expect(at(0)).toBe(0);
+    expect(at(0.52)).toBe(10 / READY_STEPS);
+    expect(at(0.999)).toBe(1 - 1 / READY_STEPS);
+  });
+
+  it('is due a report as the switch goes on, and once it is over', () => {
+    const going = weaponHud({ armed: 2, switching: 0.25, reload: 0, cooldown: 0 });
+
+    expect(sameWeaponHud(going, { ...going, switching: 0.3 })).toBe(false);
+    expect(sameWeaponHud(going, { ...going, switching: null })).toBe(false);
+    expect(sameWeaponHud(going, { ...going })).toBe(true);
   });
 });
 

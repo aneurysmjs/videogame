@@ -9,6 +9,7 @@ import { type GrenadeTuning, grenadeSettingsOf } from '@/modules/game/lib/grenad
 import type { HandlingTuning } from '@/modules/game/lib/handling';
 import type { HeatTuning } from '@/modules/game/lib/heat';
 import type { HitscanTuning } from '@/modules/game/lib/hitscan';
+import type { SwitchTuning } from '@/modules/game/lib/inventory';
 import { type Box, COVER, type Level } from '@/modules/game/lib/level';
 import { type MagazineTuning, magazineSettingsOf } from '@/modules/game/lib/magazine';
 import type { AimTuning } from '@/modules/game/lib/mouse';
@@ -204,6 +205,13 @@ export interface WeaponDefinition {
    * None: the camera's own speed.
    */
   aim?: AimTuning;
+  /**
+   * How fast she switches to it and from it (the defaults of `Tuning.switches[id]`): it comes up in
+   * 1 / `equip` seconds and goes away in 1 / `unequip` (`lib/inventory.ts`), and fires only once it
+   * is up. An enemy carrying it never switches, so only hers reads it (the rocketeer carries her
+   * launcher). None: it comes and goes at once.
+   */
+  switch?: SwitchTuning;
   /**
    * What makes it a launcher: it fires rockets, not shots, and they burst (the defaults of `Tuning.launchers[id]`). Its `shot` is then its rocket: `width` and
    * `length` its size, `color` its exhaust, `impactColor` its blast. None: a gun.
@@ -427,6 +435,7 @@ export type WeaponTuningGroups = Pick<
   | 'recoils'
   | 'handlings'
   | 'aims'
+  | 'switches'
   | 'launchers'
   | 'grenades'
   | 'salvos'
@@ -458,6 +467,8 @@ export interface TunedWeapon {
   handling: HandlingTuning | null;
   /** How fast the mouse aims with it in her hand (`Tuning.aims`); `null`: the camera's own speed. */
   aim: AimTuning | null;
+  /** How fast she switches to it and from it (`Tuning.switches`); `null`: at once. */
+  switch: SwitchTuning | null;
   /** Its rockets, when it is a launcher (`Tuning.launchers`); `null`: it is not. */
   launcher: LauncherTuning | null;
   /** Its grenades: what the tuning changes of them over its own (`Tuning.grenades`); `null`: none. */
@@ -486,6 +497,7 @@ export function tunedWeapon(definition: WeaponDefinition, tuning: WeaponTuningGr
     recoil: definition.recoil ? (tuning.recoils[id] ?? definition.recoil) : null,
     handling: definition.handling ? (tuning.handlings[id] ?? definition.handling) : null,
     aim: definition.aim ? (tuning.aims[id] ?? definition.aim) : null,
+    switch: definition.switch ? (tuning.switches[id] ?? definition.switch) : null,
     launcher: definition.launcher ? (tuning.launchers[id] ?? definition.launcher) : null,
     // The editor changes some of a grenade's settings: the rest stay as the file has them.
     grenade: definition.grenade ? { ...definition.grenade, ...tuning.grenades[id] } : null,
@@ -549,6 +561,9 @@ export function defaultTuning({ enemies, player, drones, weapons }: Content): Tu
       weapons.flatMap(({ id, handling }) => (handling ? [[id, handling]] : [])),
     ),
     aims: Object.fromEntries(weapons.flatMap(({ id, aim }) => (aim ? [[id, aim]] : []))),
+    switches: Object.fromEntries(
+      weapons.flatMap((weapon) => (weapon.switch ? [[weapon.id, weapon.switch]] : [])),
+    ),
     grenades: Object.fromEntries(
       weapons.flatMap(({ id, grenade }) => (grenade ? [[id, grenadeSettingsOf(grenade)]] : [])),
     ),

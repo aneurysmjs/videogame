@@ -7,6 +7,7 @@ import type { GrenadeSettings, GrenadeSettingTunings } from '@/modules/game/lib/
 import type { HandlingTuning, HandlingTunings } from '@/modules/game/lib/handling';
 import type { HeatTuning, HeatTunings } from '@/modules/game/lib/heat';
 import type { HitscanTuning, HitscanTunings } from '@/modules/game/lib/hitscan';
+import type { SwitchTuning, SwitchTunings } from '@/modules/game/lib/inventory';
 import type { MagazineSettings, MagazineSettingTunings } from '@/modules/game/lib/magazine';
 import type { AimTuning, AimTunings } from '@/modules/game/lib/mouse';
 import type { RecoilTuning, RecoilTunings } from '@/modules/game/lib/recoil';
@@ -77,6 +78,11 @@ export interface Tuning {
    */
   aims: AimTunings;
   /**
+   * How fast she switches to and from each weapon with a switch, by its id: how many times a second
+   * it could come up, and go away (`WeaponDefinition.switch`: her weapons).
+   */
+  switches: SwitchTunings;
+  /**
    * What each grenade launcher's grenades do, of what the editor changes (`GrenadeSettings`), by
    * its weapon's id: only the weapons that fire grenades (`WeaponDefinition.grenade`).
    */
@@ -107,6 +113,7 @@ export type TuningGroup =
   | 'recoils'
   | 'handlings'
   | 'aims'
+  | 'switches'
   | 'grenades'
   | 'salvos';
 
@@ -120,6 +127,7 @@ export const WEAPON_GROUPS = [
   'recoils',
   'handlings',
   'aims',
+  'switches',
   'launchers',
   'grenades',
   'salvos',
@@ -131,7 +139,7 @@ export type WeaponGroup = (typeof WEAPON_GROUPS)[number];
  * What a setting is counted in: `s` for seconds, `×` for a multiple, `N·s` for an impulse… Empty
  * for a plain count.
  */
-export type Unit = '' | 'm' | 'm/s' | 'N·s' | 's' | '°' | '°/s' | '×' | '/min';
+export type Unit = '' | 'm' | 'm/s' | 'N·s' | 's' | '°' | '°/s' | '×' | '/min' | '/s';
 
 /**
  * One setting, as the editor shows it. Its label and hint are keys of the studio's text
@@ -585,6 +593,31 @@ const HANDLING_FIELDS: Fields<HandlingTuning> = [
   },
 ];
 
+/**
+ * How fast she switches to a weapon and from it, in times a second (turned up, faster): from a
+ * second to a twentieth of one, each way.
+ */
+const SWITCH_FIELDS: Fields<SwitchTuning> = [
+  {
+    key: 'equip',
+    label: 'tuning.switches.equip.label',
+    hint: 'tuning.switches.equip.hint',
+    min: 1,
+    max: 20,
+    step: 0.5,
+    unit: '/s',
+  },
+  {
+    key: 'unequip',
+    label: 'tuning.switches.unequip.label',
+    hint: 'tuning.switches.unequip.hint',
+    min: 1,
+    max: 20,
+    step: 0.5,
+    unit: '/s',
+  },
+];
+
 /** How fast the mouse aims with a weapon in her hand: from a quarter of the camera's to twice it. */
 const AIM_FIELDS: Fields<AimTuning> = [
   {
@@ -711,6 +744,7 @@ export interface TuningFields {
   recoils: Fields<RecoilTuning>;
   handlings: Fields<HandlingTuning>;
   aims: Fields<AimTuning>;
+  switches: Fields<SwitchTuning>;
   grenades: Fields<GrenadeSettings>;
   salvos: Fields<SalvoTuning>;
 }
@@ -719,7 +753,7 @@ export interface TuningFields {
  * The rows of each group. The enemies' are those of one type: each type has them all, so their
  * values are at `enemies.<type>.<key>`; the weapons' likewise, at `weapons.<weapon>.<key>`, and
  * the other weapons' groups (`WEAPON_GROUPS`: fires, hitscans, launchers, magazines, heats,
- * recoils, handlings, aims, grenades, salvos) at `<group>.<weapon>.<key>`, for the weapons that
+ * recoils, handlings, aims, switches, grenades, salvos) at `<group>.<weapon>.<key>`, for the weapons that
  * have one.
  */
 export const TUNING_FIELDS: TuningFields = {
@@ -872,6 +906,7 @@ export const TUNING_FIELDS: TuningFields = {
   recoils: RECOIL_FIELDS,
   handlings: HANDLING_FIELDS,
   aims: AIM_FIELDS,
+  switches: SWITCH_FIELDS,
   grenades: GRENADE_FIELDS,
   salvos: SALVO_FIELDS,
 };
