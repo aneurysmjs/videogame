@@ -123,7 +123,10 @@ logs).
     freeze.)
   - `stateGapMostMs` long, the inputs on time: the states were held on the way down, or the page
     did not read them (its frames say which).
-    The page's `at` and the server's clock are never compared: only the differences within each
+  - A report goes up behind the inputs it covers, so a stall that holds a report splits around
+    it: the inputs before it show the arrival gap, those after it, in the next line, only how
+    long they were held. Read neighbouring lines together, or the minute's `bySeat`.
+  - The page's `at` and the server's clock are never compared: only the differences within each
     (a send gap, an arrival gap, how much longer than the least) mean anything.
 - **`report-refused`**, once a connection: a report of the wrong shape (the protocol's bounds,
   `REPORT_BOUNDS`), with the names of the `fields` that broke it, never what they held. The

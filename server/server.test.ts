@@ -795,9 +795,7 @@ describe('what a page reports', () => {
     }
     const load = await lineOf(
       server,
-      (each) =>
-        each.event === 'load' &&
-        ((each.bySeat as Line[])[0]?.reportsDropped as number | undefined) !== 0,
+      (each) => each.event === 'load' && (each.bySeat as Line[])[0]?.reportsDropped === 2,
     );
 
     expect(server.lines.filter((each) => each.event === 'report').map((each) => each.seq)).toEqual([
