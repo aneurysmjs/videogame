@@ -60,10 +60,10 @@ import {
 import type { Log } from './log';
 import { startTickLoop } from './loop';
 import {
-  countMessage,
+  type Allowance,
+  type BucketRule,
   createLateTicks,
   FLOOD,
-  isFlooding,
   isLate,
   isShedding,
   join,
@@ -72,15 +72,10 @@ import {
   type LateRule,
   LOOP_RESOLUTION,
   loopDelayMs,
-  NO_MESSAGES,
-  type RateRule,
-  type RateWindow,
   recordTick,
-  type ReportAllowance,
-  type ReportRule,
   REPORTS,
   SHED,
-  takeReport,
+  take,
 } from './rates';
 import { ROOM_SEATS } from './setups';
 import { checkTicket, type TicketClaims } from './tickets';
@@ -167,10 +162,10 @@ export interface Limits {
   backlog: number;
   /** The most ticks run at once to catch up. */
   catchUp: number;
-  flood: RateRule;
+  flood: BucketRule;
   joins: JoinRule;
   shed: LateRule;
-  reports: ReportRule;
+  reports: BucketRule;
 }
 
 export const LIMITS: Limits = {
@@ -308,7 +303,8 @@ interface Conn {
   openedAt: number;
   /** When it last sent a message or answered a ping. */
   heardAt: number;
-  flood: RateWindow;
+  /** The messages it may still send, or `null` before its first. */
+  flood: Allowance | null;
   /** Whether its `hello` has been read: a second one is a broken client. */
   greeted: boolean;
   seat: SeatRef | null;
@@ -325,7 +321,7 @@ interface Conn {
   /** How its inputs came: its page's clock against the server's. */
   arrivals: Arrivals;
   /** The reports it may still send, or `null` before its first. */
-  reports: ReportAllowance | null;
+  reports: Allowance | null;
   /** Whether a report of its was refused already: the line says so once a connection. */
   refusedReport: boolean;
 }
@@ -953,9 +949,9 @@ export function createPlayServer({
       return;
     }
     const { live, index } = conn.seat;
-    const take = takeReport(conn.reports, conn.heardAt, limits.reports);
-    conn.reports = take.allowance;
-    if (!take.taken) {
+    const allowed = take(conn.reports, conn.heardAt, limits.reports);
+    conn.reports = allowed.allowance;
+    if (!allowed.taken) {
       totals.reportsDropped += 1;
       foldSeat(live, index, (fold) => reportSkipped(fold, 'dropped'));
       return;
@@ -1010,7 +1006,7 @@ export function createPlayServer({
       address,
       openedAt: at,
       heardAt: at,
-      flood: NO_MESSAGES,
+      flood: null,
       greeted: false,
       seat: null,
       slowSince: null,
@@ -1031,8 +1027,9 @@ export function createPlayServer({
         return;
       }
       conn.heardAt = now();
-      conn.flood = countMessage(conn.flood, conn.heardAt, limits.flood);
-      if (isFlooding(conn.flood, limits.flood)) {
+      const sent = take(conn.flood, conn.heardAt, limits.flood);
+      conn.flood = sent.allowance;
+      if (!sent.taken) {
         refuse(conn, 'flooding', 'leave');
         return;
       }
