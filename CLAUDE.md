@@ -325,7 +325,9 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   to cool), `TEST_RESERVE`, the grenade launcher's magazine with 4 spare rounds,
   `TEST_HITSCAN_GUN`, her gun with shots that hit at once (`TEST_HITSCAN`: out to 30 m),
   `TEST_HANDLING_GUN`, her gun climbing and spreading as it fires (`TEST_HANDLING`: a 1° cone,
-  a degree up a shot, back at 10° a second), and `TEST_SWITCHING_CONTENT`, `TEST_CONTENT` with
+  a degree up a shot, back at 10° a second), `TEST_ASSAULT_RIFLE`, her gun with all three and
+  `TEST_MAGAZINE` (every part of the shipped assault rifle but its switch), and
+  `TEST_SWITCHING_CONTENT`, `TEST_CONTENT` with
   her weapons taking time to switch (`TEST_SWITCH`: up in 15 steps, away in 10; her launcher
   `TEST_HEAVY_SWITCH`: 30 and 20). The step's tests play on them
   with `createBoxLaserPort` (`lib/testLaserPort.ts`) for the laser, and the grenades' on a real

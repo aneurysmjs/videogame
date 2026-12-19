@@ -11,6 +11,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     is still `STEP` long, so nothing in `lib/` knows. The animations, the shots and the pieces
     are drawn on the game's time (`elapsed`), the camera and the mouse on the real one (`real`),
     so looking round stays quick in slow motion. A step asked for while running is dropped.
+  - **Any frame rate plays the same game** (tested in phase 12 of the weapon spec): from 4 to
+    2,000 frames a second the clock runs 60 steps for each second, none lost; below 4, a frame
+    runs at most 15 steps (`MAX_FRAME_TIME`), so the game slows rather than leap. A press, a
+    release or a key is read once, by the first step after it (`readTrigger`, `readReloadKey`,
+    `readWeaponKey`), so one fight played at 4, 60 and 1,000 frames a second is the same game,
+    step for step (`lib/game.test.ts`).
   - **A kill by the laser is a beat of slow motion** (R7 of the slicer's plan): the step says
     `cutDown`, and `createGame` runs the clock at `beatSpeed` of the speed it is set to (the
     arena's quarter included) for 40% of `beatLength`, then eases back to full by its end

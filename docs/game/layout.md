@@ -91,9 +91,10 @@ src/modules/game/
     hitscan.ts  # the hitscan engine: castRay, the rules' one ray (the nearest of the blocks,
                 #   the targets and the floor between near and far, and which target);
                 #   HitscanTuning (range)
-    shooting.ts # aim, projectiles in flight (stepFlight, launch, sweepProjectile) and her gun
-                #   firing (stepShooting: handed a shot once her gun may fire, it fires it,
-                #   flying or at once: fireHitscan, a Tracer kept to be drawn, in Shots)
+    shooting.ts # aim (aimPoint; weaponPoseFor and muzzleFor: her weapon pointed at a point,
+                #   and its muzzle), projectiles in flight (stepFlight, launch, sweepProjectile)
+                #   and her gun firing (stepShooting: handed a shot once her gun may fire, it
+                #   fires it, flying or at once: fireHitscan, a Tracer kept to be drawn, in Shots)
     tracerLook.ts # how a tracer is drawn (tracerStreak: the streak from the muzzle to the hit
                 #   at an age; TRACER_LOOK)
     fire.ts     # how a weapon fires (FireTuning: mode, rate in shots a minute, burst): FIRE_MODES

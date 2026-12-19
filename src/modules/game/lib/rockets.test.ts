@@ -192,6 +192,62 @@ describe('stepRockets', () => {
     expect(bursts).toHaveLength(1);
   });
 
+  it('bursts once, at the nearest of all it meets in one step: whatever is in what order', () => {
+    // So fast that one step sweeps it 10 m: past everything at once.
+    const fast: RocketDefinition = { ...ROCKET_OF, weapon: 'fast', speed: 600 };
+    const wall = (x: number) => ({ min: vec(x, 0, -2), max: vec(x + 0.5, 3, 2) });
+    /** One step of a fast rocket along +x from (0, 1, 0), among `blocks` and `targets`. */
+    const oneStep = (blocks: Box[], targets: Target[]) =>
+      stepRockets(
+        fireRocket(NO_ROCKETS, {
+          shot: { origin: vec(0, 1, 0), target: vec(10, 1, 0) },
+          rocket: fast,
+          by: 7,
+        }),
+        { level: { ...OPEN, blocks }, dt: DT, targets, definitions: { fast } },
+      );
+
+    // Someone before a wall, a wall before someone, and the nearer of two, the further listed first.
+    const before = oneStep([wall(6)], [targetAt(3, vec(4, 1, 0))]);
+    const behind = oneStep([wall(3)], [targetAt(3, vec(6, 1, 0))]);
+    const nearer = oneStep([], [targetAt(4, vec(7, 1, 0)), targetAt(3, vec(4, 1, 0))]);
+
+    for (const flown of [before, behind, nearer]) {
+      expect(flown.bursts).toHaveLength(1);
+      expect(flown.ended).toEqual([1]);
+      expect(flown.state.flying).toEqual([]);
+    }
+    expect(before.bursts[0]).toMatchObject({ struck: 3, at: { x: 3.5 - ROCKET.standOff } });
+    expect(behind.bursts[0]).toMatchObject({ struck: null, at: { x: 3 - ROCKET.standOff } });
+    expect(nearer.bursts[0]).toMatchObject({ struck: 3, at: { x: 3.5 - ROCKET.standOff } });
+  });
+
+  it('flies on over the edge of the map, and bursts where its range runs out beyond it', () => {
+    const small: Colliders = { halfExtent: 5, blocks: [] };
+    const steps = Math.ceil(TEST_ROCKETS.range / SPEED / DT) + 2;
+    let rockets = fired();
+    let beyond = 0;
+    const bursts = [];
+
+    for (let step = 0; step < steps; step++) {
+      const flown = stepRockets(rockets, {
+        level: small,
+        dt: DT,
+        targets: [],
+        definitions: DEFINITIONS,
+      });
+      rockets = flown.state;
+      bursts.push(...flown.bursts);
+      beyond = Math.max(beyond, ...rockets.flying.map(({ position }) => position.x));
+    }
+
+    // The edge bounds the people; a rocket goes as far as its range, nothing at the edge to meet.
+    expect(beyond).toBeGreaterThan(small.halfExtent + 10);
+    expect(bursts).toHaveLength(1);
+    expect(bursts[0].at.x).toBeCloseTo(TEST_ROCKETS.range, 6);
+    expect(bursts[0].struck).toBeNull();
+  });
+
   it('loses one whose weapon fires no rockets, and nothing bursts', () => {
     const flown = stepRockets(fired(), { level: OPEN, dt: DT, targets: [], definitions: {} });
 

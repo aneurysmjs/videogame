@@ -426,6 +426,54 @@ describe('parseSavedTuning', () => {
     expect(read.launchers[id]).toEqual({ ...launcher, range: 40 });
   });
 
+  it("reads a weapon's fire rate, heat, range, recoil and salvo one by one: a bad one is its default alone", () => {
+    /** A value a draft may change `key` of `group` to: its row's least. */
+    const least = (group: TuningGroup, key: string) =>
+      (TUNING_FIELDS[group] as readonly TuningField[]).find((row) => row.key === key)!.min;
+    const [[badFire, fire], [goodFire, other]] = Object.entries(DEFAULT_TUNING.fires);
+    const [heatId, heat] = Object.entries(DEFAULT_TUNING.heats)[0];
+    const [rangeId] = Object.keys(DEFAULT_TUNING.hitscans);
+    const [recoilId, recoil] = Object.entries(DEFAULT_TUNING.recoils)[0];
+    const [salvoId, salvo] = Object.entries(DEFAULT_TUNING.salvos)[0];
+    const read = parseSavedTuning(
+      saved({
+        fires: { [badFire]: { rate: 'fast' }, [goodFire]: { rate: least('fires', 'rate') } },
+        heats: { [heatId]: { beam: -1, cool: least('heats', 'cool') } },
+        hitscans: { [rangeId]: { range: 1e6 } },
+        recoils: { [recoilId]: { ...recoil, climb: 999, settle: least('recoils', 'settle') } },
+        salvos: { [salvoId]: { ...salvo, count: -3, radius: least('salvos', 'radius') } },
+      }),
+    );
+
+    // Each value kept is one its default is not.
+    expect(least('fires', 'rate')).not.toBe(other.rate);
+    expect(least('heats', 'cool')).not.toBe(heat.cool);
+    expect(least('recoils', 'settle')).not.toBe(recoil.settle);
+    expect(least('salvos', 'radius')).not.toBe(salvo.radius);
+    expect(read.fires[badFire]).toEqual(fire);
+    expect(read.fires[goodFire]).toEqual({ rate: least('fires', 'rate') });
+    expect(read.heats[heatId]).toEqual({ ...heat, cool: least('heats', 'cool') });
+    expect(read.hitscans[rangeId]).toEqual(DEFAULT_TUNING.hitscans[rangeId]);
+    expect(read.recoils[recoilId]).toEqual({ ...recoil, settle: least('recoils', 'settle') });
+    expect(read.salvos[salvoId]).toEqual({ ...salvo, radius: least('salvos', 'radius') });
+  });
+
+  it('reads a cooldown of 0 saved before every weapon had a fire as no rate: the default', () => {
+    const [rocketId, launcher] = Object.entries(DEFAULT_TUNING.launchers)[0];
+    const [grenadeId, grenade] = Object.entries(DEFAULT_TUNING.grenades)[0];
+    const { fires: _f, ...before } = DEFAULT_TUNING;
+    const read = parseSavedTuning(
+      saved({
+        ...before,
+        launchers: { [rocketId]: { ...launcher, cooldown: 0 } },
+        grenades: { [grenadeId]: { ...grenade, cooldown: 0 } },
+      }),
+    );
+
+    expect(read.fires[rocketId]).toEqual(DEFAULT_TUNING.fires[rocketId]);
+    expect(read.fires[grenadeId]).toEqual(DEFAULT_TUNING.fires[grenadeId]);
+  });
+
   it('gives the defaults with nothing saved, or something that is not a tuning', () => {
     for (const raw of [
       undefined,

@@ -658,6 +658,67 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     client's bundle. The game server's bundle changed in layout only (`firesBeam` in the
     registry's module, two modules in another order): the same code, but a new fingerprint, so a
     merge redeploys it once.
+- **Every weapon behaviour tested** (phase 12 of the owner's weapon spec, its last): the plan's
+  27 items checked against the tests the phases had written, and a test for each gap, on the
+  fixtures alone (one new: `TEST_ASSAULT_RIFLE`, her gun with every part the shipped assault
+  rifle has but its switch). Tests only, but for one bug they found, fixed by agreement (below).
+  - **Where each item is tested** (under `src/modules/game/`; "new" is phase 12's):
+
+    | The plan's item                | Tested in                                                                                                                                                                              |
+    | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | Ammunition consumption         | `lib/magazine.test.ts`, `lib/weaponState.test.ts`; `lib/game.test.ts` ("its magazine": a round a grenade)                                                                              |
+    | Reload lifecycle               | `lib/magazine.test.ts`, `lib/weaponState.test.ts`; `lib/game.test.ts` (by itself, on R, called off); new: the assault rifle through its magazine, firing as it is in                   |
+    | Fire-rate restrictions         | `lib/fire.test.ts`; `lib/game.test.ts` (a press sooner than its rate is lost; shots a whole number of steps apart)                                                                     |
+    | Weapon switching               | `lib/inventory.test.ts`, `lib/weaponState.test.ts`                                                                                                                                     |
+    | Cooldown                       | `lib/weaponState.test.ts`; `lib/game.test.ts` (fires again only once its cooldown is over)                                                                                             |
+    | Energy consumption             | none: no weapon uses energy (phase 5). The laser's heat runs the other way: `lib/heat.test.ts`, and through the step ("her weapons' resources")                                        |
+    | Firing modes                   | `lib/fire.test.ts`, `lib/salvo.test.ts`; `lib/game.test.ts` (phase 4: single, automatic, burst, continuous; the salvo)                                                                 |
+    | Damage calculations            | `lib/damage.test.ts`                                                                                                                                                                   |
+    | Explosion falloff              | `lib/explosions.test.ts`                                                                                                                                                               |
+    | Projectile lifetime            | `lib/rockets.test.ts` (its range), `lib/grenades.test.ts` (its fuse), `lib/inFlight.test.ts`                                                                                           |
+    | Recoil and spread calculations | `lib/handling.test.ts`; `lib/recoil.test.ts` (the kick drawn)                                                                                                                          |
+    | Assault rifle firing           | `lib/hitscan.test.ts`, `lib/shooting.test.ts`; `lib/game.test.ts` (phases 7 and 9); new: `TEST_ASSAULT_RIFLE` held through its magazine, each shot a hit                               |
+    | Rocket projectile collision    | `lib/rockets.test.ts`, `lib/projectiles.test.ts`; `lib/game.test.ts`; new: a rocket fired at a wall she stands against, and at a soldier pressed against her                           |
+    | Grenade trajectory, explosion  | `lib/grenades.test.ts`, on a real Rapier world; `lib/game.test.ts` (lobbed onto the crosshair, burst once)                                                                             |
+    | Laser continuous damage        | `lib/laser.test.ts`; `lib/game.test.ts` (a cut a step); new: held still on a soldier, it cuts it down once `LASER.burnTime` is out; on the floor, nothing                              |
+    | Weapon switching, in play      | `lib/game.test.ts` (phase 10); new: the fight at three frame rates                                                                                                                     |
+    | Resource management            | `lib/magazine.test.ts` (spare rounds), `lib/heat.test.ts`; `lib/game.test.ts` (phase 5); new: the fight at three frame rates                                                           |
+    | Physics and damage systems     | `lib/game.test.ts` (the grenades on Rapier, every hurt through `resolveDamage`); new: a grenade lobbed on the run carries `inherit` of her going                                       |
+    | Empty ammunition               | `lib/weaponState.test.ts`; `lib/game.test.ts` (a dry click, and a reload taken up empty)                                                                                               |
+    | Simultaneous reload and firing | `lib/game.test.ts` (nothing fires while reloading on R); new: R and a press in one step, the round then the reload, from full too                                                      |
+    | Switching during reload        | `lib/weaponState.test.ts` (its reload called off); `lib/game.test.ts` (put away, and in a switch)                                                                                      |
+    | Hitting several things         | `lib/grenades.test.ts` (whichever touch the world listed first); new: in `lib/rockets.test.ts`, the nearest of several met in one step                                                 |
+    | Leaving the playable area      | `lib/grenades.test.ts` (lost under the floor); new: a rocket flies on over the edge to its range, a grenade bursts against the edge's wall                                             |
+    | Duplicate impact processing    | `lib/inFlight.test.ts`, `lib/projectiles.test.ts`, `lib/rockets.test.ts` (none bursts twice)                                                                                           |
+    | Extreme frame rates            | new: `lib/clock.test.ts` (4 to 2,000 frames a second, and below 4); `lib/game.test.ts`, one fight at 4, 60 and 1,000 through the real input readers; 30 against 144 (phases 9 and 10)  |
+    | Invalid configuration          | `infra/content.test.ts`, `infra/tuning.schema.test.ts`, `lib/weaponRegistry.test.ts`; new: every part of a weapon's file held to its rows, and a draft's bad setting its default alone |
+    | Movement while firing          | `lib/handling.test.ts` (wider on the move); new: her shot leaves from where the step moved her, and firing changes nothing of how she moves                                            |
+
+  - **Frame rates**: no bug. See the step's "Any frame rate plays the same game".
+  - **The bug, fixed by agreement: a rocket at point-blank** (`rocketShot`, `lib/game.ts`). Her
+    launcher's muzzle is 1.05 m from her shoulder. Up against a wall, the crosshair's point is
+    nearer her shoulder than that, so the muzzle is in the wall or past it. Fired at 15 points on a
+    wall 0.6 m thick, a rocket burst inside it 9 times (where its blast reached no one, her
+    included), flew back over her shoulder 4 times (to burst at its range, 60 m behind her) and
+    burst on the floor behind her twice; at a soldier pressed against her, it flew back past her.
+    Now hers leaves along her launcher, never back past it, and from no further out than the first
+    thing between her shoulder and its nose (a block, the floor or an enemy): it bursts there, her
+    in its blast. Her gun and her grenade launcher had no such bug: a shot whose muzzle is in a
+    wall hits it at once (phase 7), and a grenade bursts on the face. Rockets stay swept, not
+    bodies in the physics engine's world: Rapier pushes a ball made 0.4 m or more inside a 0.6 m
+    wall out of its far side, which is worse.
+  - **Seen in a browser** (a wall 0.6 m thick, its face 0.4 m in front of her spawn, the shot
+    paused on its blast's sound): before the fix, the rocket went back over her and burst in the
+    air past the map's edge behind her; with it, the fireball is on the wall's face, her in it.
+  - **The game plays the same but for that**: the nine scripted fights of phase 10, replayed
+    2,500 steps each. Six are the same at every step (their rockets go off in the open). Three
+    (her gun hitting at once, her hot laser, her gun handling) are the same up to step 1,950,
+    where she fires her launcher standing behind a pillar, its tube in it: its rocket bursts on
+    the pillar's face, not inside it, and the fights go their own ways from there. The levels'
+    content versions, the content hash, the rules hash and both bundles of the game server did not
+    change (`lib/game.ts` and `lib/shooting.ts` are not in them).
+  - **Left out**: energy (no weapon uses it); the editor's Save to project still does not run
+    `contentProblems`; anything online.
 - **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
   `content/weapons/rocket-launcher.json`): a weapon with a `launcher` (a `LauncherTuning`) fires
   rockets, not shots.
@@ -677,7 +738,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     lowered and aimed). `contentProblems` holds it over a barricade, as her gun's.
   - **A rocket** flies straight at its weapon's `speed`, its nose swept (`stepRockets`, the
     projectile engine's straight motion: it never goes half its length into a wall), never hitting who fired it, and bursts at the first
-    block, floor or body it meets (put back `ROCKET.standOff`), or at its `range`. The weapon's
+    block, floor or body it meets (put back `ROCKET.standOff`), or at its `range`; it flies on
+    over the map's edge (that bounds the people, not the rockets). Hers leaves along her
+    launcher, out from her shoulder through its muzzle and never back past it, and from no
+    further out than the first thing between her shoulder and its nose (`rocketShot`, since
+    phase 12): against a wall, or behind a pillar with the tube in it, it bursts on the near face,
+    her in its blast. The weapon's
     `shot` is its look: `width` and `length` its size, `color` its flame, `impactColor` its
     blast. It is 20 cm by 1 m so that a cut anywhere along its body leaves two pieces over
     `FRAGMENTS.minVolume`: thinner, a cut off its middle was a graze and it flew on.

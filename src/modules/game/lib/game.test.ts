@@ -17,8 +17,10 @@ import { type Enemy, enemyBox, offItsFeet } from '@/modules/game/lib/enemies';
 import { EXPLOSION } from '@/modules/game/lib/explosions';
 import { intervalOf } from '@/modules/game/lib/fire';
 import {
+  TEST_ASSAULT_RIFLE,
   TEST_BURST_FIRE,
   TEST_BURST_RIFLE,
+  TEST_CAMERA,
   TEST_CONTENT,
   TEST_GRENADE_FIRE,
   TEST_GUN,
@@ -80,12 +82,29 @@ import {
 } from '@/modules/game/lib/grenades';
 import { type HandlingTuning, turnAim } from '@/modules/game/lib/handling';
 import { switchPhaseOf } from '@/modules/game/lib/inventory';
+import {
+  INITIAL_KEYBOARD,
+  type KeyPress,
+  keyDown,
+  keyUp,
+  readIntent,
+  readReloadKey,
+  readWeaponKey,
+} from '@/modules/game/lib/keyboard';
+import { LASER } from '@/modules/game/lib/laser';
 import { at, type Block, type Vec3 } from '@/modules/game/lib/level';
 import type { Magazine } from '@/modules/game/lib/magazine';
+import {
+  buttonDown,
+  buttonUp,
+  initialMouse,
+  type MouseState,
+  readTrigger,
+} from '@/modules/game/lib/mouse';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import { fireRocket, NO_ROCKETS, ROCKET } from '@/modules/game/lib/rockets';
 import { NO_SALVO, type SalvoTuning } from '@/modules/game/lib/salvo';
-import { aimPoint, type Tracer } from '@/modules/game/lib/shooting';
+import { aimPoint, muzzleFor, type Tracer } from '@/modules/game/lib/shooting';
 import { CLATTER, LOOP_NAMES, SIZZLE } from '@/modules/game/lib/sound';
 import {
   type BoxLaserPort,
@@ -532,6 +551,48 @@ describe('the laser, a cut a step (phase 6)', () => {
     expect(sliced.map((ids) => ids.length)).toEqual([1, 2, 3, 3]);
     expect(queued).toEqual([2, 1, 0, 0]);
     expect(laserPort.calls.filter(({ kind }) => kind === 'slice')).toHaveLength(3);
+  });
+
+  it('burns through a soldier it is held still on once its burn time is out, and through no floor', () => {
+    // A soldier standing still 6 m in front of her.
+    const setup = openGame({ patrol: [at(0, 0), at(0, -4)], mode: 'frozen' });
+    const [standing] = createGameState(setup).enemies;
+
+    /** 30 steps of the beam held still on `point`: each state, and what was asked of the port. */
+    function holdOn(point: Vec3) {
+      const laserPort = port();
+      const states: GameState[] = [];
+      let state = createGameState(setup);
+
+      for (let n = 0; n < 30; n++) {
+        const input = { ...IDLE, ...LASING, aim: aimAt(point) };
+        ({ state } = stepGame(state, { input, dt: STEP, setup, ports: { laser: laserPort } }));
+        states.push(state);
+      }
+
+      return { states, slices: laserPort.calls.filter(({ kind }) => kind === 'slice') };
+    }
+    const chest = holdOn({ x: 0, y: 1, z: 0 });
+    const cut = chest.states.findIndex(({ enemies }) => enemies[0].sliced);
+
+    // Whole until the beam has been on it its burn time, then cut down at once, all its health.
+    expect(chest.states.every(({ laser }) => laser.beam !== null)).toBe(true);
+    expect((cut + 1) * STEP).toBeGreaterThanOrEqual(LASER.burnTime - 1e-9);
+    expect((cut + 1) * STEP).toBeLessThan(LASER.burnTime + 3 * STEP);
+    expect(
+      chest.states.slice(0, cut).every(({ enemies }) => enemies[0].health === standing.health),
+    ).toBe(true);
+    expect(chest.states[cut].enemies[0]).toMatchObject({ health: 0, sliced: true });
+    // Once: what is left of it is pieces, and the beam held on cuts it no more.
+    expect(chest.slices).toHaveLength(1);
+    // On the floor a step beside it, the beam does nothing however long it is held.
+    const floor = holdOn(at(1.5, 0));
+    expect(floor.slices).toEqual([]);
+    expect(floor.states.at(-1)!.enemies[0]).toMatchObject({
+      health: standing.health,
+      sliced: false,
+      downFor: null,
+    });
   });
 });
 
@@ -1026,6 +1087,96 @@ describe('her launcher, and its rockets', () => {
     expect(away(felled.state.enemies[0])).toBeGreaterThan(away(soldier) + 0.6);
   });
 
+  it('bursts a rocket fired at a wall she stands against on its face, her in the blast: never in it, nor behind her', () => {
+    // She stands at the spawn, (0, 6), against a wall 0.6 m thick: its face at z 5.6, its back at 5.
+    const level: LevelDefinition = {
+      ...TEST_LEVEL_DEFINITION,
+      id: 'against-a-wall',
+      blocks: [
+        {
+          min: { x: -4, y: 0, z: 5 },
+          max: { x: 4, y: 2.6, z: 5.6 },
+          kind: 'wall',
+          color: '#888888',
+        },
+      ],
+      enemies: [{ patrol: [at(8, -12), at(8, -16)] }],
+      enemyTypes: ['enemyType1'],
+    };
+    const setup = gameSetup({
+      content: { ...TEST_CONTENT, levels: [level] },
+      level: level.id,
+      tuning: ALONE,
+      seed: 1,
+      mode: 'frozen',
+    });
+    const face = 5.6;
+    // Past the shield she comes into a game with.
+    const from = { ...createGameState(setup), vitals: { ...FRESH_VITALS, shield: 0 } };
+    // Behind her and to the right, as the camera follows her: aimed across her, at the wall's face
+    // in front of her and to each side of her, low and high.
+    const camera = { x: 0.6, y: 2.2, z: 9 };
+
+    const outcomes = [-0.6, -0.2, 0, 0.2, 0.6].flatMap((x) =>
+      [1.1, 1.5, 1.9].map((y) => {
+        const { state, events } = playOut({
+          setup,
+          from,
+          input: (n) =>
+            launcherIn({
+              ...IDLE,
+              trigger: { held: false, pressed: n === 0 },
+              aim: aimAt({ x, y, z: face }, camera),
+            }),
+          steps: 60,
+        });
+        const bursts = events.flatMap((event) => (event.kind === 'exploded' ? [event.at] : []));
+        const feet = state.player.position;
+
+        return {
+          aim: [x, y],
+          bursts: bursts.length,
+          // On the face, between her and the wall: not in the wall, nor behind her.
+          onTheFace: bursts.every(({ z }) => z >= face - 1e-6 && z < feet.z),
+          // And she is in its blast, as anyone it can see.
+          hurt: state.vitals.health < FRESH_VITALS.health,
+        };
+      }),
+    );
+
+    expect(outcomes).toEqual(
+      outcomes.map(({ aim }) => ({ aim, bursts: 1, onTheFace: true, hurt: true })),
+    );
+  });
+
+  it('strikes a soldier pressed against her square, its burst between them', () => {
+    // A soldier standing still 0.75 m in front of her: her launcher's muzzle is through it.
+    const setup = openGame({ patrol: [at(0, 5.25), at(0, 1)], mode: 'frozen' });
+    const from = { ...createGameState(setup), vitals: { ...FRESH_VITALS, shield: 0 } };
+    const [standing] = from.enemies;
+    const { state, events } = playOut({
+      setup,
+      from,
+      input: (n) =>
+        launcherIn({
+          ...IDLE,
+          trigger: { held: false, pressed: n === 0 },
+          aim: aimAt({ x: 0, y: 1, z: 5.25 }),
+        }),
+      steps: 10,
+    });
+    const bursts = events.flatMap((event) => (event.kind === 'exploded' ? [event.at] : []));
+
+    expect(bursts).toHaveLength(1);
+    expect(bursts[0].z).toBeGreaterThan(enemyBox(standing.position).max.z - 1e-6);
+    expect(bursts[0].z).toBeLessThan(state.player.position.z);
+    // Its square hit, and most of its blast (less across the soldier's box).
+    expect(standing.health - state.enemies[0].health).toBeGreaterThan(
+      TEST_LAUNCHER.tuning.damage + TEST_ROCKETS.blastDamage / 2,
+    );
+    expect(state.vitals.health).toBeLessThan(FRESH_VITALS.health);
+  });
+
   it('lets the laser cut a rocket in flight: nothing bursts, and its motor half burns on', () => {
     const setup = alone();
     const lasing: GameInput = {
@@ -1268,6 +1419,54 @@ describe('her grenade launcher, and its grenades', () => {
     for (let n = 1; n < states.length; n++) {
       expect(states[n].before.grenades).toEqual(states[n - 1].grenades);
     }
+  });
+
+  it('sends one lobbed on the run off with as much of her going over the floor as it carries', () => {
+    /** The fixtures with her grenades carrying `inherit` of her going. */
+    const carrying = (inherit: number): Content => ({
+      ...TEST_CONTENT,
+      weapons: TEST_CONTENT.weapons.map((weapon) =>
+        weapon.id === TEST_GRENADE_LAUNCHER.id
+          ? { ...weapon, grenade: { ...TEST_GRENADES, inherit } }
+          : weapon,
+      ),
+    });
+    const lobStep = 20;
+    /** Running ahead and to the side (or standing), one lob at `lobStep` at the floor ahead. */
+    const lobbing = (running: boolean) => (n: number) =>
+      lobberIn({
+        ...IDLE,
+        intent: { ...IDLE.intent, forward: running ? 1 : 0, strafe: running ? 1 : 0 },
+        trigger: { held: false, pressed: n === lobStep },
+        aim: aimAt(at(-6, -6)),
+      });
+    /** The grenade's way at the end of the step it was lobbed in, and her going in that step. */
+    function lobbed(inherit: number, running = true) {
+      const { states } = playOut({
+        setup: alone(carrying(inherit)),
+        input: lobbing(running),
+        steps: lobStep + 1,
+      });
+      const [grenade] = states[lobStep].grenades.flying;
+
+      return { velocity: grenade.velocity, going: states[lobStep].player.velocity };
+    }
+    const none = lobbed(0);
+
+    expect(Math.hypot(none.going.x, none.going.z)).toBeGreaterThan(1);
+    for (const inherit of [0.5, 1]) {
+      const carried = lobbed(inherit);
+      const more = sub(carried.velocity, none.velocity);
+
+      // Her going is the same whatever her grenades carry, and they carry that much more of it.
+      expect(carried.going).toEqual(none.going);
+      // To the physics engine's 32-bit floats.
+      expect(more.x).toBeCloseTo(inherit * none.going.x, 5);
+      expect(more.y).toBeCloseTo(0, 5);
+      expect(more.z).toBeCloseTo(inherit * none.going.z, 5);
+    }
+    // Standing still, there is nothing to carry.
+    expect(lobbed(1, false).velocity).toEqual(lobbed(0, false).velocity);
   });
 
   it('fires again only once its cooldown is over, held or not', () => {
@@ -1676,6 +1875,28 @@ describe('her grenade launcher, and its grenades', () => {
 
       // R, then the trigger held from the next step: it waits the reload out.
       expect(lobbedAt(states, from)).toEqual([reloadSteps]);
+    });
+
+    it('fires the round of a press that comes with R, then reloads, from full too: nothing more till it is in', () => {
+      const setup = alone();
+      // R and a press in the first step, then the trigger held on.
+      const both = (n: number): GameInput =>
+        n === 0 ? { ...held(), trigger: { held: true, pressed: true }, reload: true } : held();
+
+      for (const rounds of [2, TEST_MAGAZINE.rounds]) {
+        const from = holding(setup, rounds);
+        const { states, events } = playOut({ setup, from, input: both, steps: reloadSteps + 1 });
+
+        // The round goes, then the reload begins in the same step, heard once.
+        expect(magazineIn(states[0], id)).toEqual({ rounds: rounds - 1, loading: 0 });
+        expect(sounds(events).filter((name) => name === 'reload')).toHaveLength(1);
+        // Held all the while, nothing leaves it till the reload is in, and the next goes at once.
+        expect(lobbedAt(states, from)).toEqual([0, reloadSteps]);
+        expect(magazineIn(states[reloadSteps], id)).toEqual({
+          rounds: TEST_MAGAZINE.rounds - 1,
+          loading: null,
+        });
+      }
     });
 
     it('calls a reload off as she puts it away, rounds kept, and starts it again taken up empty', () => {
@@ -2821,6 +3042,47 @@ describe('her hitscan gun (phase 7 of the weapon spec)', () => {
       shots: { ...kept.shots, tracers: [] },
     });
   });
+
+  it('fires from her muzzle where the step moved her as she runs, and moves her the same firing or not', () => {
+    const setup = openGame({
+      patrol: [at(8, -12), at(8, -16)],
+      mode: 'frozen',
+      content: hitscanning,
+    });
+    const floor = at(-4, -10);
+    /** Running ahead and to the side, the trigger held on the floor ahead or not. */
+    const running = (firing: boolean) => (n: number) => ({
+      ...IDLE,
+      intent: { ...IDLE.intent, forward: 1, strafe: 1 },
+      trigger: { held: firing, pressed: firing && n === 0 },
+      aim: aimAt(floor),
+    });
+    const fired = playSteps(setup, running(true), 40);
+    const still = playSteps(setup, running(false), 40);
+    const aim = aimAt(floor);
+    const target = aimPoint({
+      origin: aim.origin,
+      direction: aim.direction,
+      level: setup.level,
+      minDistance: aim.near,
+    });
+    const shots = fired.flatMap(({ state }, n) =>
+      state.shots.tracers.filter(({ age }) => age === 0).map((tracer) => ({ n, tracer })),
+    );
+
+    expect(shots.length).toBeGreaterThan(3);
+    for (const { n, tracer } of shots) {
+      const feet = fired[n].state.player.position;
+      const startedAt =
+        n === 0 ? createGameState(setup).player.position : fired[n - 1].state.player.position;
+
+      // From the muzzle where she is at the end of her move, not where the step found her.
+      expect(tracer.from).toEqual(muzzleFor(feet, target, setup.hers.hold));
+      expect(Math.hypot(feet.x - startedAt.x, feet.z - startedAt.z)).toBeGreaterThan(0.01);
+    }
+    // Firing moves her not at all: she runs exactly as she does with the trigger let go.
+    expect(fired.map(({ state }) => state.player)).toEqual(still.map(({ state }) => state.player));
+  });
 });
 
 describe('her gun as it handles (phase 9 of the weapon spec)', () => {
@@ -3356,5 +3618,276 @@ describe('switching her weapons (phase 10 of the weapon spec)', () => {
     // Her gun away in 30 steps as tuned, not 10 as its file says, then her launcher up in 30.
     expect(steps[29].state.switching?.drawn).toBe(2);
     expect(steps.findIndex(({ state }) => state.switching === null)).toBe(59);
+  });
+});
+
+describe('her weapons in a fight, whatever the frame rate (phase 12 of the weapon spec)', () => {
+  let rapier: RapierModule;
+
+  beforeAll(async () => {
+    rapier = await loadPhysics();
+  });
+
+  const rifle = TEST_ASSAULT_RIFLE.id;
+
+  it('fires the assault rifle held through its magazine, reloads it by itself, fires as it is in: each shot a hit', () => {
+    // A soldier standing still 6 m in front of her, tough enough to take every shot.
+    const setup = openGame({
+      patrol: [at(0, 0), at(0, -4)],
+      mode: 'frozen',
+      tuning: {
+        ...ALONE,
+        enemies: { ...ALONE.enemies, enemyType1: { ...ALONE.enemies.enemyType1, health: 1000 } },
+      },
+      content: {
+        ...TEST_CONTENT,
+        player: { ...TEST_CONTENT.player, weapon: rifle },
+        weapons: [...TEST_CONTENT.weapons, TEST_ASSAULT_RIFLE],
+      },
+    });
+    const reloadSteps = Math.ceil(TEST_MAGAZINE.reload / STEP);
+    const steps: GameStep[] = [];
+    let state = createGameState(setup);
+
+    for (let n = 0; n < reloadSteps + 30; n++) {
+      const input: GameInput = {
+        ...IDLE,
+        trigger: { held: true, pressed: n === 0 },
+        aim: aimAt({ x: 0, y: 1, z: 0 }),
+      };
+      const step = stepGame(state, { input, dt: STEP, setup, ports: { laser: port() } });
+      state = step.state;
+      steps.push(step);
+    }
+    const firedAt = steps.flatMap(({ events }, n) =>
+      events.some(({ kind }) => kind === 'playerFired') ? [n] : [],
+    );
+    const emptied = firedAt[TEST_MAGAZINE.rounds - 1];
+    const health = [createGameState(setup), ...steps.map((step) => step.state)].map(
+      ({ enemies }) => enemies[0].health,
+    );
+    const hurtAt = health.slice(1).flatMap((now, n) => (now < health[n] ? [n] : []));
+
+    // Its magazine, a cooldown apart (the first step it is out), then empty and reloading by itself.
+    const cooldownSteps = Math.ceil(intervalOf(TEST_GUN_FIRE) / STEP);
+    expect(firedAt.slice(0, TEST_MAGAZINE.rounds)).toEqual(
+      Array.from({ length: TEST_MAGAZINE.rounds }, (_, n) => n * cooldownSteps),
+    );
+    expect(magazineIn(steps[emptied].state, rifle)).toEqual({ rounds: 0, loading: 0 });
+    // Nothing while it reloads, held all the while; full again after its reload time, and the
+    // next shot goes in that very step.
+    expect(firedAt[TEST_MAGAZINE.rounds]).toBe(emptied + reloadSteps);
+    expect(magazineIn(steps[emptied + reloadSteps].state, rifle)).toEqual({
+      rounds: TEST_MAGAZINE.rounds - 1,
+      loading: null,
+    });
+    // Each shot hits at once, climbing as it goes, its damage taken off.
+    expect(hurtAt).toEqual(firedAt);
+    expect(health[0] - health.at(-1)!).toBe(firedAt.length * TEST_GUN.tuning.damage);
+    expect(weaponStateOf(steps[emptied].state.weapons, rifle).handling?.up).toBeGreaterThan(0);
+  });
+
+  /**
+   * A key or the left button going down or up, at a moment between frames: `at` seconds into the
+   * fight.
+   */
+  interface Happening {
+    at: number;
+    /** The key's code, or `null` for the left button. */
+    key: string | null;
+    down: boolean;
+  }
+
+  /**
+   * Somewhere in the `quarter`th quarter of a second of the fight, and in its first step: what
+   * every rate from 4 frames a second to 1,000 reads in the same step (at 4, the frame at the end
+   * of the quarter reads it before its first step; faster, the first step after it).
+   */
+  const inQuarter = (quarter: number, later = 0) => quarter / 4 + 0.005 + later;
+  /** A key pressed and let go at once, or held from one quarter to another. */
+  const tap = (key: string | null, quarter: number): Happening[] => [
+    { at: inQuarter(quarter), key, down: true },
+    { at: inQuarter(quarter, 0.003), key, down: false },
+  ];
+  const hold = (key: string | null, from: number, to: number): Happening[] => [
+    { at: inQuarter(from), key, down: true },
+    { at: inQuarter(to), key, down: false },
+  ];
+  /**
+   * The fight, quarter by quarter (a quarter is 15 steps): she runs at two soldiers and fires two
+   * shots of her assault rifle, reloads it on R, presses it while it reloads (nothing), and fires as
+   * it is in; lobs grenades; holds her hot laser past its heat; fires a rocket; takes her rifle up
+   * again strafing, presses R with the trigger (the shot, then the reload), jumps, and holds on.
+   */
+  const FIGHT: readonly Happening[] = [
+    ...hold('KeyW', 0, 6),
+    ...hold(null, 2, 3),
+    ...tap('KeyR', 4),
+    ...tap(null, 5),
+    ...tap(null, 10),
+    ...tap('Digit3', 11),
+    ...hold(null, 13, 15),
+    ...tap('Digit4', 16),
+    ...hold(null, 18, 25),
+    ...tap('Digit2', 26),
+    ...tap(null, 29),
+    ...tap('Digit1', 30),
+    ...hold('KeyA', 30, 36),
+    ...tap('KeyR', 33),
+    ...tap(null, 33),
+    ...tap('Space', 34),
+    ...hold(null, 37, 40),
+  ].sort((a, b) => a.at - b.at);
+  const FIGHT_STEPS = 40 * 15;
+
+  /** Her assault rifle on 1 and her hot laser on 4, every weapon of hers switching in time. */
+  const fightContent: Content = {
+    ...TEST_SWITCHING_CONTENT,
+    player: { ...TEST_SWITCHING_CONTENT.player, weapon: rifle },
+    weapons: [
+      ...TEST_SWITCHING_CONTENT.weapons.map((weapon) =>
+        weapon.id === TEST_LASER.id ? { ...TEST_HOT_LASER, switch: TEST_SWITCH } : weapon,
+      ),
+      { ...TEST_ASSAULT_RIFLE, switch: TEST_SWITCH },
+    ],
+  };
+  /** Two soldiers ahead of her, patrolling, who see her and fight back. */
+  const fight = () =>
+    openGame({
+      patrol: [at(-3, -4), at(3, -4)],
+      others: [[at(4, -8), at(-4, -8)]],
+      content: fightContent,
+    });
+
+  /** The crosshair on the nearest soldier up, from a camera behind her as `yaw` turns it. */
+  function aimFrom(state: GameState, yaw: number): AimRay {
+    const feet = state.player.position;
+    const away = (point: Vec3) => Math.hypot(point.x - feet.x, point.z - feet.z);
+    const [nearest] = state.enemies
+      .filter((enemy) => enemy.downFor === null)
+      .sort((a, b) => away(a.position) - away(b.position));
+    const camera = {
+      x: feet.x + Math.sin(yaw) * 3,
+      y: feet.y + 2.2,
+      z: feet.z + Math.cos(yaw) * 3,
+    };
+
+    return aimAt(
+      nearest ? { ...nearest.position, y: nearest.position.y + 1 } : at(feet.x, feet.z - 10),
+      camera,
+    );
+  }
+
+  /** A key as the browser reports it: never a repeat, nothing held with it. */
+  const keyPress = (code: string): KeyPress => ({
+    code,
+    repeat: false,
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+  });
+
+  /** What a fight did: every step, and what the laser asked of its port. */
+  interface Fought {
+    steps: GameStep[];
+    calls: PortCall[];
+  }
+
+  /**
+   * The fight as a game running at `fps` plays it: what happens between two frames goes into the
+   * mouse and the keyboard as it comes, and each step reads them through their own readers, as
+   * `createGame` does, which take a press as they read it.
+   */
+  function fightAt(fps: number): Fought {
+    const setup = fight();
+    const world = createPhysicsWorld(rapier, { level: setup.level });
+    onTestFinished(() => world.dispose());
+    const laserPort = port();
+    const steps: GameStep[] = [];
+    let clock = START_CLOCK;
+    let mouse: MouseState = initialMouse(TEST_CAMERA);
+    let keys = INITIAL_KEYBOARD;
+    let state = createGameState(setup);
+    let yaw = Math.PI;
+    let next = 0;
+
+    for (let frame = 1; steps.length < FIGHT_STEPS; frame++) {
+      for (; next < FIGHT.length && FIGHT[next].at <= frame / fps; next++) {
+        const { key, down } = FIGHT[next];
+        if (key === null) {
+          mouse = down ? buttonDown(mouse, 0, true) : buttonUp(mouse, 0);
+        } else {
+          keys = down ? keyDown(keys, keyPress(key)) : keyUp(keys, key);
+        }
+      }
+      const ticked = tick(clock, { frameTime: 1 / fps, scale: 1, paused: false });
+      clock = ticked.clock;
+
+      for (let s = 0; s < ticked.steps && steps.length < FIGHT_STEPS; s++) {
+        const intent = readIntent(keys);
+        const pick = readWeaponKey(intent.state);
+        const reload = readReloadKey(pick.state);
+        const trigger = readTrigger(mouse);
+        keys = reload.state;
+        mouse = trigger.state;
+        const stepped = stepGame(state, {
+          input: {
+            intent: intent.intent,
+            cameraYaw: yaw,
+            trigger: trigger.trigger,
+            aim: aimFrom(state, yaw),
+            pick: pick.pick,
+            reload: reload.reload,
+          },
+          dt: STEP,
+          setup,
+          ports: { laser: laserPort, bodies: world },
+        });
+        state = stepped.state;
+        yaw = stepped.cameraYaw;
+        steps.push(stepped);
+      }
+    }
+
+    return { steps, calls: laserPort.calls };
+  }
+
+  /** The steps a sound named `name` was heard in, by their number. */
+  const heardAt = (steps: readonly GameStep[], name: string) =>
+    steps.flatMap(({ events }, n) =>
+      events.some((event) => event.kind === 'sound' && event.cue.name === name) ? [n] : [],
+    );
+
+  it('plays one fight the same at 4, 60 and 1,000 frames a second, each press acted on once', () => {
+    const at60 = fightAt(60);
+    const { steps } = at60;
+    const beamOn = steps.flatMap(({ state }, n) => (state.laser.beam !== null ? [n] : []));
+    const from = (first: number, last: number) =>
+      Array.from({ length: last - first + 1 }, (_, n) => first + n);
+
+    expect(fightAt(4)).toEqual(at60);
+    expect(fightAt(1000)).toEqual(at60);
+    // Each pick once, in its step, a quarter after the last.
+    expect(
+      steps.flatMap(({ events }, n) =>
+        events.flatMap((event) => (event.kind === 'armed' ? [[n, event.key]] : [])),
+      ),
+    ).toEqual([
+      [165, 3],
+      [240, 4],
+      [390, 2],
+      [450, 1],
+    ]);
+    // Her rifle: two shots held; R reloads it from its last round (60), and a press while it
+    // reloads (75) is lost; a press as it is in fires (150). R with the trigger (495): the shot,
+    // then the reload; held on, it fires as that is in (585), and again a cooldown later.
+    expect(heardAt(steps, 'playerShot')).toEqual([30, 38, 150, 495, 585, 593]);
+    expect(heardAt(steps, 'reload')).toEqual([60, 495]);
+    expect(heardAt(steps, 'reloaded')).toEqual([150, 585]);
+    expect(heardAt(steps, 'dryFire')).toEqual([]);
+    // One grenade, one rocket; her hot laser on for its beam time, off as it cools, on again.
+    expect(heardAt(steps, 'grenadeLaunch')).toEqual([195]);
+    expect(heardAt(steps, 'rocketLaunch')).toEqual([435]);
+    expect(beamOn).toEqual([...from(270, 329), ...from(360, 374)]);
   });
 });
