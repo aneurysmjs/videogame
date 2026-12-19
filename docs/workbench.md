@@ -43,8 +43,8 @@ editor.
   her hold stays without a place of its own, as it was. An enemy has no hold height (it is its
   eye, `contentProblems` says so), no launcher, and walks back at its walk's stride. Every valid
   change becomes the definition (`fitDefinition`: what the form does not hold is kept) and is shown
-  at once; `contentProblems` and `clipProblems` over the workbench's definitions are listed above
-  the form. A test holds what the form gives to the definitions' own schemas (the weapon's too), at
+  at once; `contentProblems`, `clipProblems` and `weaponModelProblems` (a weapon drawn as a model
+  not in `assets/weapons/`) over the workbench's definitions are listed above the form. A test holds what the form gives to the definitions' own schemas (the weapon's too), at
   both ends of every row. Each slider resets itself (a weapon's to the project's of that weapon);
   **Reset all**, beside the character picker (which stays in view while the sliders scroll), puts
   the whole character back as the project's files have it, and the weapons it carries and carried

@@ -1,7 +1,5 @@
 import type { CameraSettings } from '@/modules/game/lib/camera';
 import {
-  type CarriedWeapon,
-  carriedBy,
   type Content,
   type EnemyDefinition,
   type LevelDefinition,
@@ -24,6 +22,7 @@ import type { SalvoTuning } from '@/modules/game/lib/salvo';
 import type { NamedSounds } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import type { Hold, HoldPlace, WeaponTuning } from '@/modules/game/lib/weapon';
+import { type CarriedWeapon, carriedBy } from '@/modules/game/lib/weaponRegistry';
 
 /**
  * The numbers rule tests play with: the game's tuning as it was when they were written, frozen.

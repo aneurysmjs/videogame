@@ -16,7 +16,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     mouse aims with it) and its `switch` (`equip`, `unequip`: how fast she takes it up and puts it
     away, see "Switching her weapons"). A character's definition says
     `"weapon": "rifle"`, so **changing a character's weapon is one line** (`weapons.test.ts`
-    shows it with the runner carrying the soldier's rifle). `carriedBy(character, weapons)` gives what
+    shows it with the runner carrying the soldier's rifle). `carriedBy(character, weapons)` (the
+    registry's, `lib/weaponRegistry.ts`) gives what
     the rules and the views take: the weapon, its `Hold` and its `WeaponDesign`. Two
     characters may carry one weapon: a change to it changes it for both.
   - **A weapon is held at a place and turns about it**: the place is the character's (its
@@ -79,7 +80,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **What a weapon is, and what one has been through, stay apart** (phase 2 of the owner's
     weapon spec). **Its configuration** is the same for whoever holds it and however many do,
     and nothing in a game changes it: its definition with the editor's tuning over it,
-    `tunedWeapon(definition, tuning)` (`lib/content.ts`), a `TunedWeapon` (what its shots do,
+    `tunedWeapon(definition, tuning)` (`lib/weaponRegistry.ts`), a `TunedWeapon` (what its shots do,
     how it fires, its magazine, heat, recoil, handling, aim, rockets, grenades and salvo, each
     `null` that it lacks; the magazine is its file's with the editor's rounds and reload over
     it, so a `reserve` stays).
@@ -158,7 +159,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     5). The laser and the kept click came in phase 4, spare rounds and heat in phase 5 (below).
   - **Every firing mode, and her laser a weapon on 4** (phase 4 of the owner's weapon spec).
     Her laser is a weapon file of its own (`content/weapons/laser.json`, `continuous`, rate
-    1200), named by her definition's `laser` and held where her gun is (`carriedLaser`,
+    1200), named by her definition's `laser` and held where her gun is (`slotsOf`,
     `GameSetup.laser`): 4 takes it up as 1 to 3 take up the others (`pick`), and the left
     button fires it, its beam on while held (`firesBeam` says a weapon fires one). F and the
     right button no longer do anything: the beam no longer stays on by itself (the old toggle,
@@ -533,8 +534,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **Her keys are slots** (`Slots`; `GameSetup` is one): `hers` on 1, `launcher` on 2,
     `grenadeLauncher` on 3, `laser` on 4 (`onKey`, `inHand`, `carries`, `WEAPON_KEYS`, which left
     `lib/game.ts` for it). The inventory knows no content: a slot is a weapon by its id, and its
-    switch is the tuning's by that id. No list of slots, no wheel, no key for the last weapon: a
-    registry of weapons is phase 11.
+    switch is the tuning's by that id. No wheel, no key for the last weapon. Since phase 11 her
+    keys are one table (`HER_SLOTS`, the registry's; `SLOT_ON_KEY` gives a key's slot).
   - **A pick changes `armed` at once** (`pick`): refused while she is down, for the key she has
     picked and for a key she carries nothing on. The step then lets go of the weapon in her hand as
     before (`unequip`: its reload called off, its kept press dropped, a salvo of it dropped, its
@@ -592,6 +593,71 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     next coming up from there; the slot picked was marked from the press, its bar filling, and the
     crosshair dim until the weapon was up. A click while one went away and another while the next
     came up fired nothing, to each of her four weapons; a click once it was up fired.
+- **One registry of weapons** (`lib/weaponRegistry.ts`; phase 11 of the owner's weapon spec): the
+  weapons are their files and nothing else. `content/weapons/<id>.json` is the one copy of each,
+  found by `infra/content.ts`'s glob and read by `readContent` against `weaponDefinitionSchema`;
+  one pure module is the door to them, and no other file keeps a list, a table or a copy.
+  - **What the door holds**: `findWeapon` and `weaponOf` (one weapon by its id; `weaponOf` throws,
+    naming the ids there are), `weaponCategory` (below), `tunedWeapon` (moved from
+    `lib/content.ts`), `tunedWeapons` (every weapon as tuned, by id, made once a step) and
+    `tunedParts` (one part of each weapon that has it: the magazines, heats, handlings and switches
+    the step reads), `tunedDefinition` (a weapon's file with the editor's tuning written in: what
+    Export and Save to project write), `carriedBy`, `HER_SLOTS` (her four keys: the field of her
+    definition that names each one's weapon, where she holds it, what it must fire), `slotsOf`
+    (her weapons on them), `herWeapons`, `carriersOf`, `weaponProblems` (every check of the weapons
+    and of who carries them, run by `contentProblems`) and `weaponModelProblems`.
+    `WeaponDefinition` stays in `lib/content.ts` with the other definitions.
+  - **What a weapon fires is worked out, never written** (`weaponCategory`): `beam` (it fires
+    `continuous`), `rockets` (a `launcher`), `grenades` (a `grenade`), `hitscan` (a `hitscan`),
+    else `shots`. A file cannot say one thing and have the parts of another. The step reads it
+    (what part 4 fires), so do the HUD (a key shows a launcher's reload) and the editor (a hitscan's
+    shots have no speed). The checks read the parts themselves, so a file with two is refused for
+    each, as before.
+  - **The copies it took the place of**: about 25 lookups by id (`weapons.find(…)`, the editor's
+    own map of the weapons, the Fit tab's), now `findWeapon` or `weaponOf`. Her four keys, written
+    out in five places (`gameSetup`, the HUD's slots, `herWeapons`, the checks, the Fit tab), now
+    `HER_SLOTS`. The step's four tables of parts, each building every weapon's tuning again, now
+    `tunedParts` of one `tunedWeapons`. The editor's export, which listed each part by hand, now
+    writes every part the tuning has (`tunedDefinition`), so a new part cannot be left out of it.
+  - **The schema and the type are one**: `WeaponSchemaIsItsDefinition`
+    (`infra/content.schema.ts`) fails the type check when a field is in `weaponDefinitionSchema`
+    and not in `WeaponDefinition`, or the other way, or optional in one only.
+    `TunedPartsAreTheFiles` does the same for `TunedWeapon` against the file's parts.
+  - **Three new checks** in `contentProblems`: a weapon on two of her keys (its state is kept by its
+    id, so the two keys would share a cooldown and a magazine), two weapons with one id, and a
+    weapon drawn as a model not in `assets/weapons/` (`weaponModelProblems`: the Fit tab shows it,
+    and a test holds the shipped manifest to it). Left out: the editor's Save to project still
+    does not run `contentProblems`.
+  - **A new weapon is a file**: `pnpm asset:add` writes one from what every weapon has of the
+    first (`look`, `points`, `shot`, `cutFace`, `tuning`, `fire`) and none of its parts, which are
+    added to the file. `weaponRegistry.test.ts` shows it with a carbine written in the test as its
+    file would be: `readContent` reads it, `contentProblems` passes it, it is on her key 1, and
+    `stepGame` fires it as its file says: bursts of 3 shots 6 steps apart, each hitting at once,
+    6 rounds, then 30 steps of reload, her aim kicked and back.
+  - **The plan's names, and the fields that are them** (the files keep their names):
+
+    | The plan            | The weapon's file                                          |
+    | ------------------- | ---------------------------------------------------------- |
+    | `category`          | none: `weaponCategory`, from its parts                     |
+    | `fireMode`          | `fire.mode`                                                |
+    | `fireRate`          | `fire.rate` (rounds a minute)                              |
+    | `damage`            | `tuning.damage`                                            |
+    | `magazineSize`      | `magazine.rounds`                                          |
+    | `reloadTime`        | `magazine.reload` (seconds)                                |
+    | `effectiveRange`    | `hitscan.range` in metres (a launcher's: `launcher.range`) |
+    | `recoil.vertical`   | `handling.vertical`                                        |
+    | `recoil.horizontal` | `handling.horizontal`                                      |
+
+  - **Left as they are**: the drones' shots (constants in `DRONE`: no file, nobody tunes them), the
+    beam's reach (`LASER.range`, a constant of `lib/laser.ts`, though it is a characteristic of a
+    weapon), `readContent`, the groups of `TUNING_FIELDS`, the fixtures, and anything online
+    (`server/` and `lib/online/` as they were).
+  - **The game plays the same**: the nine scripted fights of phase 10 replayed 2,500 steps each,
+    and every step's state, events and laser calls were the same before and after. The levels'
+    content versions, the content hash and the rules hash did not change, nor did the scripted
+    client's bundle. The game server's bundle changed in layout only (`firesBeam` in the
+    registry's module, two modules in another order): the same code, but a new fingerprint, so a
+    merge redeploys it once.
 - **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
   `content/weapons/rocket-launcher.json`): a weapon with a `launcher` (a `LauncherTuning`) fires
   rockets, not shots.
@@ -604,7 +670,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     her view draws the weapon in her hands from the rules' `switching`, `CharacterView.wield`).
     Her gun's shots in flight fly on, and her launcher reloads whichever she holds.
   - **She holds it on her right shoulder**, not in front of her chest as her gun
-    (`PlayerDefinition.launcherHold`, `carriedLauncher`: 0.2 m to her right, 1.52 m up, the
+    (`PlayerDefinition.launcherHold`, `slotsOf`: 0.2 m to her right, 1.52 m up, the
     tube over the shoulder beside her head, its flare behind it). Her arms are short: the
     grip, 0.3 m along, is what her right hand reaches from there, so the tube is drawn where
     the rules have it (measured in a browser: its held end within a millimetre of the hold,

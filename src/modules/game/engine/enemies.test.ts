@@ -5,7 +5,7 @@ import { type SolidPiece, sliceSolid } from '@/modules/game/engine/fragments';
 import { createWeapon } from '@/modules/game/engine/weapon';
 import { type AssetStore, createAssetStore } from '@/modules/game/infra/assetStore';
 import { shippedTestWeapon } from '@/modules/game/infra/testModel';
-import { carriedBy, type EnemyDefinition } from '@/modules/game/lib/content';
+import { type EnemyDefinition } from '@/modules/game/lib/content';
 import type { Pose } from '@/modules/game/lib/cuttables';
 import {
   chestOf,
@@ -18,6 +18,7 @@ import { everyKind, TEST_CONTENT, TEST_TUNING, TEST_WIELDERS } from '@/modules/g
 import type { Vec3 } from '@/modules/game/lib/level';
 import { add, UNTURNED } from '@/modules/game/lib/vec3';
 import { aimWeapon, muzzleOf } from '@/modules/game/lib/weapon';
+import { carriedBy } from '@/modules/game/lib/weaponRegistry';
 
 const SOLDIER = TEST_TUNING.enemies.enemyType1;
 /** The types it draws: the two, and the brute, which no table in the code has heard of. */

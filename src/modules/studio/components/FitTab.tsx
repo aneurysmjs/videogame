@@ -38,9 +38,6 @@ import {
   mapClips,
 } from '@/modules/game/lib/character';
 import {
-  carriedBy,
-  carriedLauncher,
-  carriersOf,
   clipProblems,
   type Content,
   contentProblems,
@@ -51,6 +48,13 @@ import { ENEMY } from '@/modules/game/lib/enemies';
 import { sameData } from '@/modules/game/lib/stableJson';
 import type { TuningField } from '@/modules/game/lib/tuning';
 import { POINT_MARKS, POINT_FIELDS, type Stance } from '@/modules/game/lib/weapon';
+import {
+  carriedBy,
+  carriersOf,
+  findWeapon,
+  slotsOf,
+  weaponModelProblems,
+} from '@/modules/game/lib/weaponRegistry';
 import { FitPreview } from '@/modules/studio/components/FitPreview';
 import { SettingSlider } from '@/modules/studio/components/SettingSlider';
 import type { FitMotion, PreviewFit } from '@/modules/studio/engine/modelPreview';
@@ -59,7 +63,7 @@ import {
   useStudioTranslation,
 } from '@/modules/studio/hooks/useStudioTranslation';
 import { fitSchemaFor } from '@/modules/studio/infra/fit.schema';
-import { modelClips } from '@/modules/studio/lib/assets';
+import { modelClips, weaponModels } from '@/modules/studio/lib/assets';
 import {
   type CharacterDefinition,
   definitionOf,
@@ -144,7 +148,7 @@ function previewFitOf({ definition, kind, weapons, inHand }: PreviewFitParams): 
     kind === 'player' ? (definition as PlayerDefinition).tuning.backStride : stride;
   const launcher =
     kind === 'player' && inHand === 'launcher'
-      ? carriedLauncher(definition as PlayerDefinition, weapons)
+      ? slotsOf(definition as PlayerDefinition, weapons).launcher
       : null;
   const { weapon, hold, design } = launcher ?? carriedBy(definition, weapons);
 
@@ -161,11 +165,6 @@ function previewFitOf({ definition, kind, weapons, inHand }: PreviewFitParams): 
 interface Fitted {
   definition: CharacterDefinition;
   weapon: WeaponDefinition;
-}
-
-/** The weapon with `id` of `weapons`, or `null` when there is none (a weapon added since). */
-function weaponWith(weapons: readonly WeaponDefinition[], id: string): WeaponDefinition | null {
-  return weapons.find((weapon) => weapon.id === id) ?? null;
 }
 
 interface FitTabProps {
@@ -213,7 +212,7 @@ export const FitTab: FC<FitTabProps> = ({
   /** Her launcher, the player's: nobody else switches to one. */
   const launcherId =
     subject.kind === 'player' ? (definition as PlayerDefinition).launcher : undefined;
-  const launcher = launcherId === undefined ? null : weaponWith(content.weapons, launcherId);
+  const launcher = launcherId === undefined ? null : findWeapon(content.weapons, launcherId);
   const shows: InHand = launcher ? inHand : 'weapon';
 
   const folder = definition.model;
@@ -228,6 +227,7 @@ export const FitTab: FC<FitTabProps> = ({
     () => [
       ...contentProblems(content, Object.keys(sounds)),
       ...clipProblems(content, modelClips(manifest)),
+      ...weaponModelProblems(content, weaponModels(manifest)),
     ],
     [content, sounds, manifest],
   );
@@ -242,12 +242,12 @@ export const FitTab: FC<FitTabProps> = ({
 
   /** The weapons this character carries now and in the project's files, as the project has them. */
   const projectWeapons = [definition.weapon, project.weapon].flatMap(
-    (id) => weaponWith(CONTENT.weapons, id) ?? [],
+    (id) => findWeapon(CONTENT.weapons, id) ?? [],
   );
   /** Nothing of this character or its weapon differs from the project's files: nothing to reset. */
   const pristine =
     sameData(definition, project) &&
-    projectWeapons.every((weapon) => sameData(weaponWith(content.weapons, weapon.id), weapon));
+    projectWeapons.every((weapon) => sameData(findWeapon(content.weapons, weapon.id), weapon));
   const resetAll = () => {
     onChange(
       projectWeapons.reduce(withWeapon, withDefinition(content, { subject, definition: project })),
@@ -405,7 +405,7 @@ export const FitTab: FC<FitTabProps> = ({
               >
                 {/* The weapons as their files name them (content: not translated). */}
                 <ToggleGroupItem value="weapon">
-                  {weaponWith(content.weapons, definition.weapon)?.label ?? definition.weapon}
+                  {findWeapon(content.weapons, definition.weapon)?.label ?? definition.weapon}
                 </ToggleGroupItem>
                 <ToggleGroupItem value="launcher">{launcher.label}</ToggleGroupItem>
               </ToggleGroup>
@@ -491,14 +491,14 @@ const FitForm: FC<FitFormProps> = ({
   // What each slider's reset puts back: the project's, the weapon's as the project has it.
   const defaults = useMemo(() => {
     const values = fitValuesOf(project, kind, CONTENT.weapons);
-    const carried = weaponWith(CONTENT.weapons, weapon) ?? weaponWith(weapons, weapon);
+    const carried = findWeapon(CONTENT.weapons, weapon) ?? findWeapon(weapons, weapon);
 
     return carried ? { ...values, weapon: weaponChoiceOf(carried) } : values;
   }, [project, kind, weapon, weapons]);
 
   const report = useEffectEvent((values: unknown) => {
     const parsed = schema.safeParse(values);
-    const carried = parsed.success && weaponWith(weapons, parsed.data.weapon.id);
+    const carried = parsed.success && findWeapon(weapons, parsed.data.weapon.id);
 
     if (parsed.success && carried) {
       const shows = shownBy({ before: last.current, after: parsed.data });
@@ -515,7 +515,7 @@ const FitForm: FC<FitFormProps> = ({
 
   /** Carry another weapon: its id, and its size and points as the workbench has them, at once. */
   const carry = (id: string) => {
-    const next = weaponWith(weapons, id);
+    const next = findWeapon(weapons, id);
 
     if (next) {
       setValue('weapon', weaponChoiceOf(next), SET);
@@ -682,7 +682,7 @@ const WeaponPicker: FC<WeaponPickerProps> = ({ weapons, value, onPick, carriers 
   const labelId = useId();
   const { t } = useStudioTranslation();
   /** A weapon as its file names it (content: not translated). */
-  const labelOf = (id: string | null) => weaponWith(weapons, id ?? '')?.label ?? id ?? '';
+  const labelOf = (id: string | null) => findWeapon(weapons, id ?? '')?.label ?? id ?? '';
 
   return (
     <Field className="gap-1.5">

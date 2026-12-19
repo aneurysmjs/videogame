@@ -41,6 +41,7 @@ import {
   type WeaponLook,
   type WeaponPoints,
 } from '@/modules/game/lib/weapon';
+import type { Holds } from '@/modules/game/lib/weaponRegistry';
 
 /**
  * What valid content is (`lib/content.ts`): a schema per kind of definition, built where it can be
@@ -312,6 +313,31 @@ export const weaponDefinitionSchema = z.strictObject({
   grenade: grenadeSchema.optional(),
   salvo: strictGroupSchema(TUNING_FIELDS.salvos).optional(),
 }) satisfies z.ZodType<WeaponDefinition>;
+
+/** The keys `T` may lack. */
+type OptionalKeys<T> = {
+  [K in keyof T]-?: Partial<Pick<T, K>> extends Pick<T, K> ? K : never;
+}[keyof T];
+
+/** `true` when `A` and `B` have the same keys, and the same of them optional. */
+type SameShape<A, B> = [
+  | Exclude<keyof A, keyof B>
+  | Exclude<keyof B, keyof A>
+  | Exclude<OptionalKeys<A>, OptionalKeys<B>>
+  | Exclude<OptionalKeys<B>, OptionalKeys<A>>,
+] extends [never]
+  ? true
+  : false;
+
+/**
+ * Checked by the typecheck: a weapon is described twice, as `WeaponDefinition` (`lib/` imports no
+ * zod schema) and as this schema (built from the editor's rows), and `satisfies` holds them
+ * together one way only. This holds the other: a part in one and not the other, or optional in
+ * one and not the other, fails `pnpm typecheck`.
+ */
+export type WeaponSchemaIsItsDefinition = Holds<
+  SameShape<z.output<typeof weaponDefinitionSchema>, WeaponDefinition>
+>;
 
 export const propDefinitionSchema = z.strictObject({
   id: fileIdSchema,

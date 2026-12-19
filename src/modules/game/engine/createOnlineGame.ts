@@ -18,7 +18,7 @@ import { characterModel } from '@/modules/game/infra/characterModels';
 import { CONTENT } from '@/modules/game/infra/content';
 import { modelFileSize, propModelsOf, weaponModelsOf } from '@/modules/game/infra/propModels';
 import { type Clock, START_CLOCK, STEP, tick } from '@/modules/game/lib/clock';
-import { carriedBy, type Content, defaultTuning, levelOf } from '@/modules/game/lib/content';
+import { type Content, defaultTuning, levelOf } from '@/modules/game/lib/content';
 import { applyControls, headingToward } from '@/modules/game/lib/controls';
 import type { Vec3 } from '@/modules/game/lib/level';
 import {
@@ -51,6 +51,7 @@ import {
 import type { FrameNote } from '@/modules/game/lib/onlineClient/report';
 import type { PlayerState } from '@/modules/game/lib/physics';
 import { aimPoint } from '@/modules/game/lib/shooting';
+import { carriedBy } from '@/modules/game/lib/weaponRegistry';
 
 /** How far over her head a name tag sits, past her height, in metres. */
 const TAG_ABOVE = 0.35;

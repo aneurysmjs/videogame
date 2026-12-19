@@ -6,13 +6,11 @@ import { type ContentFiles, readContent } from '@/modules/game/infra/content.sch
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import { STEP } from '@/modules/game/lib/clock';
 import {
-  carriedBy,
   contentProblems,
   type EnemyDefinition,
   levelEnemies,
   levelOf,
   rosterOf,
-  type Wielder,
 } from '@/modules/game/lib/content';
 import { resolveDamage } from '@/modules/game/lib/damage';
 import {
@@ -40,6 +38,7 @@ import {
 } from '@/modules/game/lib/shooting';
 import { FRESH_VITALS, isAlive, stepVitals } from '@/modules/game/lib/vitals';
 import type { Hold, WeaponDesign, WeaponTuning } from '@/modules/game/lib/weapon';
+import { carriedBy, type Wielder } from '@/modules/game/lib/weaponRegistry';
 import {
   canFire,
   countDown,

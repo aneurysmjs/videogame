@@ -4,9 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MANIFEST } from '@/modules/game/infra/assetManifest';
 import { CONTENT } from '@/modules/game/infra/content';
 import { mapClips } from '@/modules/game/lib/character';
-import { carriedBy, carriedLauncher, weaponOf } from '@/modules/game/lib/content';
 import { TUNING_FIELDS, type TuningField } from '@/modules/game/lib/tuning';
 import { HOLD_FIELDS, POINT_FIELDS } from '@/modules/game/lib/weapon';
+import { carriedBy, weaponOf, slotsOf } from '@/modules/game/lib/weaponRegistry';
 import { Workbench } from '@/modules/studio/components/Workbench';
 import type { PreviewFit } from '@/modules/studio/engine/modelPreview';
 import { type StudioMessageKey, studioT } from '@/modules/studio/hooks/useStudioTranslation';
@@ -48,7 +48,7 @@ const MUZZLE_LABEL = labelOf(MUZZLE);
 /** The player's weapon as the project's files have her carry it. */
 const HERS = carriedBy(CONTENT.player, CONTENT.weapons);
 /** Her launcher, on her shoulder, as the project's files have it. */
-const LAUNCHER = carriedLauncher(CONTENT.player, CONTENT.weapons);
+const LAUNCHER = slotsOf(CONTENT.player, CONTENT.weapons).launcher;
 const HEIGHT_LABEL = labelOf(HOLD_FIELDS.find(({ key }) => key === 'height'));
 const STRIDE_LABEL = labelOf(TUNING_FIELDS.character.find(({ key }) => key === 'stride'));
 

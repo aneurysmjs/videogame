@@ -4,6 +4,7 @@ import type { WeaponDefinition } from '@/modules/game/lib/content';
 import { blastLook, groundBelow } from '@/modules/game/lib/explosionLook';
 import type { Explosion, Explosions } from '@/modules/game/lib/explosions';
 import type { Box } from '@/modules/game/lib/level';
+import { findWeapon } from '@/modules/game/lib/weaponRegistry';
 
 /** How a rocket's explosion is drawn: it swells to its radius quickly, then fades as it lasts. */
 const FIREBALL = {
@@ -309,7 +310,7 @@ export function createExplosionView(
       // never a blast just gone off.
       const youngestFirst = [...explosions.going].sort((a, b) => a.age - b.age);
       for (const explosion of youngestFirst) {
-        const weapon = weapons.find(({ id }) => id === explosion.weapon);
+        const weapon = findWeapon(weapons, explosion.weapon);
         if (!weapon) {
           continue;
         }

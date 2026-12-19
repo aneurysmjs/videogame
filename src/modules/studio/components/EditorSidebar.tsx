@@ -43,9 +43,10 @@ import {
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import { tuningSchema } from '@/modules/game/infra/tuning.schema';
-import { carriersOf, rosterOf } from '@/modules/game/lib/content';
+import { rosterOf } from '@/modules/game/lib/content';
 import { type EnemyType, spawnPercents } from '@/modules/game/lib/enemies';
 import { type Tuning, WEAPON_GROUPS, type WeaponGroup } from '@/modules/game/lib/tuning';
+import { carriersOf, findWeapon, weaponCategory } from '@/modules/game/lib/weaponRegistry';
 import { ContentActions, type SaveContent } from '@/modules/studio/components/ContentActions';
 import { DraftStatus } from '@/modules/studio/components/DraftStatus';
 import { EnemySoundsPanel } from '@/modules/studio/components/EnemySoundsPanel';
@@ -121,14 +122,9 @@ function enemyTypeLabel(type: EnemyType): string {
   return ENEMY_DEFINITIONS.get(type)?.label ?? type;
 }
 
-/** Every weapon, by its id. */
-const WEAPON_DEFINITIONS = new Map(
-  CONTENT.weapons.map((definition) => [definition.id, definition]),
-);
-
 /** How a weapon is named in the editor: its definition's `label` (data: never translated). */
 function weaponLabel(id: string): string {
-  return WEAPON_DEFINITIONS.get(id)?.label ?? id;
+  return findWeapon(CONTENT.weapons, id)?.label ?? id;
 }
 
 /** Whether every setting in `values` is its default, however deep the group, lists included. */
@@ -481,6 +477,9 @@ const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
   /** Each of the weapons' groups as the form has it now. */
   const parts = WEAPON_GROUPS.map((group, index) => ({ group, values: groups[index] }));
   const label = weaponLabel(weapon);
+  /** What the picked weapon fires (the registry's): a hitscan weapon's shots have no speed. */
+  const picked = findWeapon(CONTENT.weapons, weapon);
+  const category = picked && weaponCategory(picked);
   const carriers = carriersOf(CONTENT, weapon).map((id) =>
     id === 'player' ? t('editor.weapons.you') : enemyTypeLabel(id),
   );
@@ -543,7 +542,7 @@ const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
           group="weapons"
           type={weapon}
           control={control}
-          omit={DEFAULT_TUNING.hitscans[weapon] !== undefined ? HITSCAN_OMITS : undefined}
+          omit={category === 'hitscan' ? HITSCAN_OMITS : undefined}
         />
       )}
       {PARTS.filter(({ group }) => DEFAULT_TUNING[group][weapon] !== undefined).map(

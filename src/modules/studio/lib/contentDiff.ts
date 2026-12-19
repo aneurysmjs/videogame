@@ -5,12 +5,12 @@ import {
   type EnemyDefinition,
   type LevelDefinition,
   type PlayerDefinition,
-  tunedWeapon,
   type WeaponDefinition,
 } from '@/modules/game/lib/content';
 import type { EnemyType } from '@/modules/game/lib/enemies';
 import { sameData } from '@/modules/game/lib/stableJson';
 import type { Tuning } from '@/modules/game/lib/tuning';
+import { findWeapon, tunedDefinition } from '@/modules/game/lib/weaponRegistry';
 
 /**
  * What the editor has changed, as content: the definitions with its tuning in them, and which of
@@ -19,9 +19,10 @@ import type { Tuning } from '@/modules/game/lib/tuning';
  */
 
 /**
- * `content` with `tuning` in it: each definition's own settings (an enemy's sounds, a weapon's
- * shots, fire rate, magazine, recoil, handling, aim and switch, a launcher's rockets, a grenade
- * launcher's grenades and its salvo).
+ * `content` with `tuning` in it: each definition's own settings (an enemy's sounds; a weapon's
+ * every part as the game plays it, `tunedDefinition`: its shots, fire rate, hitscan, magazine,
+ * heat, recoil, handling, aim and switch, a launcher's rockets, a grenade launcher's grenades and
+ * its salvo).
  */
 export function tunedContent(content: Content, tuning: Tuning): Content {
   return {
@@ -33,39 +34,9 @@ export function tunedContent(content: Content, tuning: Tuning): Content {
       tuning: tuning.enemies[definition.id] ?? definition.tuning,
       sounds: tuning.enemySounds[definition.id] ?? definition.sounds,
     })),
-    // Each weapon as the game plays it (`tunedWeapon`), its fire rate included.
-    weapons: content.weapons.map((definition) => {
-      const {
-        tuning: shots,
-        fire,
-        hitscan,
-        magazine,
-        heat,
-        recoil,
-        handling,
-        aim,
-        switch: switching,
-        launcher,
-        grenade,
-        salvo,
-      } = tunedWeapon(definition, tuning);
-
-      return {
-        ...definition,
-        tuning: shots,
-        fire,
-        ...(hitscan ? { hitscan } : {}),
-        ...(magazine ? { magazine } : {}),
-        ...(heat ? { heat } : {}),
-        ...(recoil ? { recoil } : {}),
-        ...(handling ? { handling } : {}),
-        ...(aim ? { aim } : {}),
-        ...(switching ? { switch: switching } : {}),
-        ...(launcher ? { launcher } : {}),
-        ...(grenade ? { grenade } : {}),
-        ...(salvo ? { salvo } : {}),
-      };
-    }),
+    // Each weapon as the game plays it, every part `tunedWeapon` gives written (`tunedDefinition`):
+    // a part added to it cannot be left out of what is saved, as the fire rate once was.
+    weapons: content.weapons.map((definition) => tunedDefinition(definition, tuning)),
   };
 }
 
@@ -143,7 +114,7 @@ export function contentChanges(before: Content, after: Content): ContentChange[]
     }
   }
   for (const definition of after.weapons) {
-    const was = before.weapons.find((each) => each.id === definition.id);
+    const was = findWeapon(before.weapons, definition.id);
     if (was && !sameData(was, definition)) {
       changes.push({ kind: 'weapons', id: definition.id, definition });
     }

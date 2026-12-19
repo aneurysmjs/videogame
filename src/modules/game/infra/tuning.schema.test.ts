@@ -6,7 +6,6 @@ import {
   tuningSchema,
   tuningSchemaFor,
 } from '@/modules/game/infra/tuning.schema';
-import { firesBeam } from '@/modules/game/lib/content';
 import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import {
   formatSetting,
@@ -15,6 +14,7 @@ import {
   type TuningGroup,
   type Unit,
 } from '@/modules/game/lib/tuning';
+import { firesBeam } from '@/modules/game/lib/weaponRegistry';
 
 /** The shipped types of enemy: the tests read their ids rather than repeat them. */
 const [FIRST, SECOND] = CONTENT.enemies;

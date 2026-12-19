@@ -18,6 +18,8 @@ import { checkModel, hasErrors } from '@/modules/game/lib/assetChecks';
 import { BUDGETS } from '@/modules/game/lib/budgets';
 import { clipProblems } from '@/modules/game/lib/content';
 import { tidyData } from '@/modules/game/lib/stableJson';
+import { weaponModelProblems } from '@/modules/game/lib/weaponRegistry';
+import { weaponModels } from '@/modules/studio/lib/assets';
 
 const ENTRY: ManifestEntry = {
   kind: 'enemy',
@@ -149,6 +151,10 @@ describe('the shipped manifest', () => {
 
   it("has every clip a definition names in that definition's model", () => {
     expect(clipProblems(CONTENT, clipsByFolder(MANIFEST))).toEqual([]);
+  });
+
+  it('has the model of every weapon drawn as one', () => {
+    expect(weaponModelProblems(CONTENT, weaponModels(MANIFEST))).toEqual([]);
   });
 });
 

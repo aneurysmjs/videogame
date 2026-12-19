@@ -4,6 +4,7 @@ import type { CutFace, WeaponDefinition } from '@/modules/game/lib/content';
 import type { Pose } from '@/modules/game/lib/cuttables';
 import type { Rocket, Rockets } from '@/modules/game/lib/rockets';
 import { facingAlong, unit } from '@/modules/game/lib/vec3';
+import { findWeapon } from '@/modules/game/lib/weaponRegistry';
 
 /** How a rocket is laid out along its length, from its tail (0) to its nose (1), and how wide. */
 const SHAPE = {
@@ -175,7 +176,7 @@ export function createRocketView(scene: THREE.Scene, { weapons }: RocketViewPara
       return made;
     }
 
-    const definition = weapons.find(({ id }) => id === weapon);
+    const definition = findWeapon(weapons, weapon);
     if (!definition) {
       return null;
     }
