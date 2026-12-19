@@ -6,6 +6,7 @@ import type { Grenade, Grenades } from '@/modules/game/lib/grenades';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { dropsAlong, trailPuff, trails } from '@/modules/game/lib/trail';
 import { length, lerp, sub } from '@/modules/game/lib/vec3';
+import { findWeapon } from '@/modules/game/lib/weaponRegistry';
 
 /** How a grenade is drawn, of its radius: a shell, a band round it, and a light that blinks. */
 const SHELL = {
@@ -234,7 +235,7 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
 
   function kit(weapon: string): Kit | null {
     if (!kits.has(weapon)) {
-      const definition = weapons.find(({ id }) => id === weapon);
+      const definition = findWeapon(weapons, weapon);
       kits.set(weapon, definition ? kitOf(definition) : null);
     }
 

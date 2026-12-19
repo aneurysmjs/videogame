@@ -154,6 +154,14 @@ export function modelClips(manifest: Manifest): Record<string, string[]> {
   );
 }
 
+/**
+ * The weapon models there are, by name, as the manifest has them (each `weapons/<name>.glb`): for
+ * `weaponModelProblems`.
+ */
+export function weaponModels(manifest: Manifest): string[] {
+  return Object.keys(manifest).flatMap((path) => /^weapons\/([^/]+)\.glb$/.exec(path)?.[1] ?? []);
+}
+
 /** What a new player downloads of `assets/`, against what they should. */
 export interface FirstDownload {
   /** The characters' files, from the manifest. */

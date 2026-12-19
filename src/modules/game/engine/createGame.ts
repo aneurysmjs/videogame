@@ -66,12 +66,7 @@ import {
   stepOnce as askForStep,
   tick,
 } from '@/modules/game/lib/clock';
-import {
-  type CarriedWeapon,
-  carriedBy,
-  type Content,
-  defaultTuning,
-} from '@/modules/game/lib/content';
+import { type Content, defaultTuning } from '@/modules/game/lib/content';
 import { type LaserPort, PIECE_KIND } from '@/modules/game/lib/cuttables';
 import { type EnemyMode, type EnemyType, spawningTypes } from '@/modules/game/lib/enemies';
 import {
@@ -127,6 +122,7 @@ import {
 } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { isAlive, VITALS } from '@/modules/game/lib/vitals';
+import { type CarriedWeapon, carriedBy } from '@/modules/game/lib/weaponRegistry';
 
 /** Seconds the character takes to collapse when going down. */
 const PLAYER_COLLAPSE = 0.6;

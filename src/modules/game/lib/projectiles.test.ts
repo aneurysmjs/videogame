@@ -7,7 +7,6 @@ import {
 } from '@/modules/game/engine/physicsWorld';
 import type { BodiesPort } from '@/modules/game/lib/bodies';
 import { STEP } from '@/modules/game/lib/clock';
-import { tunedWeapon } from '@/modules/game/lib/content';
 import type { Burst } from '@/modules/game/lib/explosions';
 import {
   TEST_CONTENT,
@@ -29,6 +28,7 @@ import {
 } from '@/modules/game/lib/projectiles';
 import { fireRocket, NO_ROCKETS, ROCKET, type Rockets } from '@/modules/game/lib/rockets';
 import type { Tuning } from '@/modules/game/lib/tuning';
+import { tunedWeapon } from '@/modules/game/lib/weaponRegistry';
 
 const vec = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 

@@ -141,8 +141,9 @@ describe('intakeDefinitions', () => {
     expect(refitted.text).toBe(made.text.replace('"tile"', '"stretch"'));
   });
 
-  it('makes a new weapon from the first, with its own id, name and model', () => {
+  it('makes a new weapon from what every weapon has of the first, with its own id, name and model', () => {
     const [first] = CONTENT.weapons;
+    const { look, points, shot, cutFace, tuning, fire } = first;
     const [made, ...more] = intakeDefinitions({
       id: 'long-rifle',
       kind: 'weapon',
@@ -153,12 +154,18 @@ describe('intakeDefinitions', () => {
 
     expect(more).toEqual([]);
     expect(made.path).toBe(`${WEAPONS_FOLDER}/long-rifle.json`);
+    // None of the first one's own parts: not a second assault rifle, which no enemy may carry.
     expect(weapon).toEqual({
-      ...first,
       id: 'long-rifle',
       label: 'Long rifle',
       notes: expect.stringContaining(first.label),
+      look,
       model: 'long-rifle',
+      points,
+      shot,
+      cutFace,
+      tuning,
+      fire,
     });
     // In the order the weapons' files have: its model after its look.
     expect(Object.keys(JSON.parse(made.text))).toEqual([
@@ -172,12 +179,6 @@ describe('intakeDefinitions', () => {
       'cutFace',
       'tuning',
       'fire',
-      'hitscan',
-      'magazine',
-      'recoil',
-      'handling',
-      'aim',
-      'switch',
     ]);
     // Brought in again, it is already there: nothing to write.
     expect(

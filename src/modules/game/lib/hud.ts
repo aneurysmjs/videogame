@@ -1,9 +1,15 @@
-import { type Content, weaponOf } from '@/modules/game/lib/content';
+import { type Content } from '@/modules/game/lib/content';
 import type { HerHeats, HerMagazines } from '@/modules/game/lib/game';
 import type { Heat } from '@/modules/game/lib/heat';
 import type { WeaponKey } from '@/modules/game/lib/inventory';
 import { type MagazineReport, reloadShare } from '@/modules/game/lib/magazine';
 import { VITALS } from '@/modules/game/lib/vitals';
+import {
+  HER_SLOTS,
+  weaponCategory,
+  weaponOf,
+  weaponOnSlot,
+} from '@/modules/game/lib/weaponRegistry';
 
 /** What the HUD shows of the player, folded from the game's `onPlayerHealth` reports. */
 export interface HudState {
@@ -183,25 +189,22 @@ export interface WeaponSlot {
 }
 
 /**
- * Her weapons on their keys: her gun on 1, her launcher on 2, her grenade launcher on 3 and her
- * laser on 4 when she carries them. The reload shown with `reloads` is a launcher's cooldown; a
- * magazine's rounds and reload come in the reports (`WeaponHud.magazines`), as the tuning has
- * them.
+ * Her weapons on their keys (the registry's `HER_SLOTS`): her gun on 1, her launcher on 2, her
+ * grenade launcher on 3 and her laser on 4 when she carries them. The reload shown with `reloads`
+ * is a launcher's cooldown (a weapon that fires rockets); a magazine's rounds and reload come in the
+ * reports (`WeaponHud.magazines`), as the tuning has them.
  */
 export function weaponSlots({
   player,
   weapons,
 }: Pick<Content, 'player' | 'weapons'>): WeaponSlot[] {
-  const gun = weaponOf(weapons, player.weapon);
-  const launcher = player.launcher === undefined ? null : weaponOf(weapons, player.launcher);
-  const lobber =
-    player.grenadeLauncher === undefined ? null : weaponOf(weapons, player.grenadeLauncher);
-  const laser = player.laser === undefined ? null : weaponOf(weapons, player.laser);
+  return HER_SLOTS.flatMap((slot) => {
+    const id = weaponOnSlot(player, slot);
+    if (id === undefined) {
+      return [];
+    }
+    const weapon = weaponOf(weapons, id);
 
-  return [
-    { key: 1, label: gun.label, reloads: gun.launcher !== undefined },
-    ...(launcher ? [{ key: 2 as const, label: launcher.label, reloads: true }] : []),
-    ...(lobber ? [{ key: 3 as const, label: lobber.label, reloads: false }] : []),
-    ...(laser ? [{ key: 4 as const, label: laser.label, reloads: false }] : []),
-  ];
+    return [{ key: slot.key, label: weapon.label, reloads: weaponCategory(weapon) === 'rockets' }];
+  });
 }

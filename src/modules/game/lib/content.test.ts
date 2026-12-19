@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cameraProblems } from '@/modules/game/lib/camera';
 import {
-  carriedBy,
-  carriedGrenadeLauncher,
-  carriedLauncher,
-  carriersOf,
   type Content,
   contentProblems,
   defaultTuning,
@@ -13,8 +9,6 @@ import {
   levelOf,
   rosterOf,
   type RosterTuning,
-  tunedWeapon,
-  weaponOf,
 } from '@/modules/game/lib/content';
 import {
   TEST_BRUTE,
@@ -35,18 +29,14 @@ import {
   TEST_LAUNCHER,
   TEST_MAGAZINE,
   TEST_PROP,
-  TEST_RECOIL,
   TEST_RESERVE,
   TEST_RIFLE,
   TEST_ROCKETS,
   TEST_SALVO,
   TEST_SALVO_FIRE,
   TEST_SALVO_LAUNCHER,
-  TEST_SWITCH,
-  TEST_SWITCHING_CONTENT,
   TEST_TUNING,
 } from '@/modules/game/lib/fixtures';
-import { grenadeSettingsOf } from '@/modules/game/lib/grenades';
 import { at, COVER } from '@/modules/game/lib/level';
 
 /** Every file the test content names. */
@@ -138,166 +128,6 @@ const UNTUNED: RosterTuning = {
   salvos: {},
 };
 
-describe('tunedWeapon', () => {
-  it('is the weapon as its file has it, where the tuning has nothing for it', () => {
-    const tuned = tunedWeapon(TEST_SALVO_LAUNCHER, UNTUNED);
-
-    expect(tuned).toEqual({
-      id: TEST_SALVO_LAUNCHER.id,
-      tuning: TEST_SALVO_LAUNCHER.tuning,
-      fire: TEST_SALVO_FIRE,
-      hitscan: null,
-      magazine: TEST_MAGAZINE,
-      heat: null,
-      recoil: TEST_RECOIL,
-      handling: null,
-      aim: null,
-      switch: null,
-      launcher: null,
-      grenade: TEST_GRENADES,
-      salvo: TEST_SALVO,
-    });
-    // Its own numbers, not copies of them.
-    expect(tuned.tuning).toBe(TEST_SALVO_LAUNCHER.tuning);
-    expect(tuned.recoil).toBe(TEST_RECOIL);
-  });
-
-  it('gives a gun its handling and a weapon its aim as tuned, or as its file has them, and none to one without', () => {
-    const id = TEST_HANDLING_GUN.id;
-    const aiming = { ...TEST_HANDLING_GUN, aim: { speed: 0.5 } };
-
-    expect(tunedWeapon(TEST_HANDLING_GUN, UNTUNED).handling).toBe(TEST_HANDLING);
-    expect(
-      tunedWeapon(TEST_HANDLING_GUN, {
-        ...UNTUNED,
-        handlings: { [id]: { ...TEST_HANDLING, spread: 3 } },
-      }).handling,
-    ).toEqual({ ...TEST_HANDLING, spread: 3 });
-    expect(
-      tunedWeapon(TEST_GUN, { ...UNTUNED, handlings: { [TEST_GUN.id]: TEST_HANDLING } }).handling,
-    ).toBeNull();
-    expect(tunedWeapon(aiming, UNTUNED).aim).toEqual({ speed: 0.5 });
-    expect(tunedWeapon(aiming, { ...UNTUNED, aims: { [id]: { speed: 1.5 } } }).aim).toEqual({
-      speed: 1.5,
-    });
-    expect(
-      tunedWeapon(TEST_GUN, { ...UNTUNED, aims: { [TEST_GUN.id]: { speed: 2 } } }).aim,
-    ).toBeNull();
-  });
-
-  it('gives a weapon its switch as tuned, or as its file has it, and none to one without', () => {
-    const switching = { ...TEST_GUN, switch: TEST_SWITCH };
-
-    expect(tunedWeapon(switching, UNTUNED).switch).toBe(TEST_SWITCH);
-    expect(
-      tunedWeapon(switching, {
-        ...UNTUNED,
-        switches: { [TEST_GUN.id]: { ...TEST_SWITCH, equip: 10 } },
-      }).switch,
-    ).toEqual({ ...TEST_SWITCH, equip: 10 });
-    expect(
-      tunedWeapon(TEST_LASER, { ...UNTUNED, switches: { [TEST_LASER.id]: TEST_SWITCH } }).switch,
-    ).toBeNull();
-  });
-
-  it('lets a weapon an enemy carries have a switch: she may carry it too, and an enemy never switches', () => {
-    expect(contentProblems(TEST_SWITCHING_CONTENT, LIBRARY)).toEqual([]);
-    expect(
-      contentProblems(
-        {
-          ...TEST_SWITCHING_CONTENT,
-          weapons: TEST_SWITCHING_CONTENT.weapons.map((each) =>
-            each.id === TEST_RIFLE.id ? { ...each, switch: TEST_SWITCH } : each,
-          ),
-        },
-        LIBRARY,
-      ),
-    ).toEqual([]);
-  });
-
-  it('gives a hitscan gun its range as tuned, or as its file has it, and none to a gun whose shots fly', () => {
-    const id = TEST_HITSCAN_GUN.id;
-
-    expect(tunedWeapon(TEST_HITSCAN_GUN, UNTUNED).hitscan).toBe(TEST_HITSCAN);
-    expect(
-      tunedWeapon(TEST_HITSCAN_GUN, { ...UNTUNED, hitscans: { [id]: { range: 50 } } }).hitscan,
-    ).toEqual({ range: 50 });
-    expect(
-      tunedWeapon(TEST_GUN, { ...UNTUNED, hitscans: { [TEST_GUN.id]: { range: 50 } } }).hitscan,
-    ).toBeNull();
-  });
-
-  it("takes each group the editor tuned for its id, and keeps its file's fire mode", () => {
-    const id = TEST_SALVO_LAUNCHER.id;
-    const tuning: RosterTuning = {
-      ...UNTUNED,
-      weapons: { [id]: { speed: 9, damage: 1 } },
-      fires: { [id]: { rate: 30 } },
-      magazines: { [id]: { rounds: 8, reload: 1 } },
-      recoils: { [id]: { ...TEST_RECOIL, kick: 0.2 } },
-      grenades: { [id]: grenadeSettingsOf({ ...TEST_GRENADES, fuse: 4 }) },
-      salvos: { [id]: { ...TEST_SALVO, count: 2 } },
-    };
-    const tuned = tunedWeapon(TEST_SALVO_LAUNCHER, tuning);
-
-    expect(tuned.tuning).toBe(tuning.weapons[id]);
-    expect(tuned.fire).toEqual({ mode: TEST_SALVO_FIRE.mode, rate: 30 });
-    expect(tuned.magazine).toEqual(tuning.magazines[id]);
-    expect(tuned.recoil).toBe(tuning.recoils[id]);
-    expect(tuned.salvo).toBe(tuning.salvos[id]);
-    // What the editor changes of a grenade, over the rest of it as its file has it.
-    expect(tuned.grenade).toEqual({ ...TEST_GRENADES, fuse: 4 });
-  });
-
-  it("keeps a magazine's spare rounds, its file's alone, under the rounds and reload the editor tuned", () => {
-    const launcher = { ...TEST_SALVO_LAUNCHER, magazine: TEST_RESERVE };
-    const tuned = tunedWeapon(launcher, {
-      ...UNTUNED,
-      magazines: { [launcher.id]: { rounds: 8, reload: 1 } },
-    });
-
-    expect(tuned.magazine).toEqual({ rounds: 8, reload: 1, reserve: TEST_RESERVE.reserve });
-    expect(tunedWeapon(launcher, UNTUNED).magazine).toEqual(TEST_RESERVE);
-  });
-
-  it('takes a heat the editor tuned, or its own', () => {
-    const { id } = TEST_HOT_LASER;
-
-    expect(tunedWeapon(TEST_HOT_LASER, UNTUNED).heat).toBe(TEST_HEAT);
-    expect(
-      tunedWeapon(TEST_HOT_LASER, { ...UNTUNED, heats: { [id]: { beam: 3, cool: 1 } } }).heat,
-    ).toEqual({ beam: 3, cool: 1 });
-    expect(tunedWeapon(TEST_LASER, { ...UNTUNED, heats: { [id]: TEST_HEAT } }).heat).toBeNull();
-  });
-
-  it('has none of a group its weapon has none of, whatever the tuning says', () => {
-    const id = TEST_RIFLE.id;
-    const tuned = tunedWeapon(TEST_RIFLE, {
-      ...UNTUNED,
-      magazines: { [id]: TEST_MAGAZINE },
-      launchers: { [id]: TEST_ROCKETS },
-    });
-
-    expect(tuned.magazine).toBeNull();
-    expect(tuned.launcher).toBeNull();
-    expect(tuned.grenade).toBeNull();
-  });
-
-  it('never changes the definition nor the tuning it reads', () => {
-    const definition = structuredClone(TEST_SALVO_LAUNCHER);
-    const tuning = structuredClone({
-      ...UNTUNED,
-      fires: { [definition.id]: { rate: 30 } },
-      grenades: { [definition.id]: grenadeSettingsOf({ ...TEST_GRENADES, fuse: 4 }) },
-    });
-    const before = structuredClone({ definition, tuning });
-
-    tunedWeapon(definition, tuning).grenade!.fuse = 9;
-
-    expect({ definition, tuning }).toEqual(before);
-  });
-});
-
 describe('rosterOf', () => {
   it('is every type in order, with the tuning the editor gave it, and its weapon held', () => {
     const tougher = { ...TEST_BRUTE.tuning, maxHealth: 9 };
@@ -333,76 +163,6 @@ describe('rosterOf', () => {
     expect(
       rosterOf(content, { ...UNTUNED, launchers: { [TEST_LAUNCHER.id]: wider } })[0].launcher,
     ).toBe(wider);
-  });
-});
-
-describe("a character's weapon", () => {
-  it('is the weapon its definition names, held where it holds one, to its own muzzle', () => {
-    const carried = carriedBy(TEST_BRUTE, TEST_CONTENT.weapons);
-
-    expect(carried.weapon).toBe(TEST_CANNON);
-    expect(carried.hold).toEqual({ ...TEST_BRUTE.hold, length: TEST_CANNON.points.muzzle });
-    expect(carried.design).toEqual({
-      ...TEST_CANNON.look,
-      grip: TEST_CANNON.points.grip,
-      support: TEST_CANNON.points.support,
-    });
-  });
-
-  it('is another with one line changed: the same hold, the other weapon', () => {
-    const rifled = carriedBy({ ...TEST_BRUTE, weapon: TEST_RIFLE.id }, TEST_CONTENT.weapons);
-
-    expect(rifled.weapon).toBe(TEST_RIFLE);
-    expect(rifled.hold).toEqual({ ...TEST_BRUTE.hold, length: TEST_RIFLE.points.muzzle });
-    expect(rifled.design.body).toBe(TEST_RIFLE.look.body);
-  });
-
-  it("gives her launcher its own hold, on her shoulder, or her gun's without one", () => {
-    const { launcherHold, ...unplaced } = TEST_CONTENT.player;
-    const { launcher: _, ...gunOnly } = TEST_CONTENT.player;
-    const length = TEST_LAUNCHER.points.muzzle;
-
-    expect(launcherHold).toBeDefined();
-    expect(carriedLauncher(TEST_CONTENT.player, TEST_CONTENT.weapons)?.hold).toEqual({
-      ...launcherHold,
-      length,
-    });
-    expect(carriedLauncher(unplaced, TEST_CONTENT.weapons)?.hold).toEqual({
-      ...TEST_CONTENT.player.hold,
-      length,
-    });
-    expect(carriedLauncher(gunOnly, TEST_CONTENT.weapons)).toBeNull();
-  });
-
-  it('gives her grenade launcher her gun’s hold, and none without one', () => {
-    const { grenadeLauncher: _, ...without } = TEST_CONTENT.player;
-    const lobber = carriedGrenadeLauncher(TEST_CONTENT.player, TEST_CONTENT.weapons);
-
-    expect(lobber?.weapon).toBe(TEST_GRENADE_LAUNCHER);
-    expect(lobber?.hold).toEqual({
-      ...TEST_CONTENT.player.hold,
-      length: TEST_GRENADE_LAUNCHER.points.muzzle,
-    });
-    expect(carriedGrenadeLauncher(without, TEST_CONTENT.weapons)).toBeNull();
-  });
-
-  it('must be there: one that is not says which there are', () => {
-    expect(() => weaponOf(TEST_CONTENT.weapons, 'bow')).toThrow(/No weapon "bow".*cannon/);
-  });
-
-  it('is carried by whoever names it: the player first, then the types in order', () => {
-    const shared: Content = {
-      ...TEST_CONTENT,
-      player: { ...TEST_CONTENT.player, weapon: TEST_CANNON.id },
-    };
-
-    expect(carriersOf(shared, TEST_CANNON.id)).toEqual(['player', 'brute']);
-    expect(carriersOf(shared, 'bow')).toEqual([]);
-  });
-
-  it('is carried by her on whichever key it is: her launcher and her grenade launcher too', () => {
-    expect(carriersOf(TEST_CONTENT, TEST_LAUNCHER.id)).toEqual(['player']);
-    expect(carriersOf(TEST_CONTENT, TEST_GRENADE_LAUNCHER.id)).toEqual(['player']);
   });
 });
 
@@ -706,7 +466,8 @@ describe('contentProblems', () => {
     const her = (changes: Partial<Content['player']>) =>
       contentProblems({ ...TEST_CONTENT, player: { ...TEST_CONTENT.player, ...changes } }, LIBRARY);
 
-    expect(her({ weapon: TEST_LASER.id })).toEqual([
+    // Her laser off key 4, so it is on one key only.
+    expect(her({ weapon: TEST_LASER.id, laser: undefined })).toEqual([
       expect.stringContaining(
         `The player's weapon is "${TEST_LASER.id}", a weapon that fires a beam`,
       ),

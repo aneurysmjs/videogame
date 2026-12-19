@@ -14,6 +14,7 @@ import {
   WEAPON_FIELDS,
   type WeaponFit,
 } from '@/modules/game/lib/weapon';
+import { findWeapon } from '@/modules/game/lib/weaponRegistry';
 
 /**
  * What the workbench's Fit tab changes in a character's definition, and how: its look (height,
@@ -155,7 +156,7 @@ export function fitValuesOf(
 ): FitValues {
   const tuning = definition.tuning as unknown as Record<string, number>;
   const clips: ClipMap = definition.clips ?? {};
-  const weapon = weapons.find(({ id }) => id === definition.weapon) ?? weapons[0];
+  const weapon = findWeapon(weapons, definition.weapon) ?? weapons[0];
   const launcherHold =
     launcherOf(definition, kind) === undefined
       ? {}

@@ -9,6 +9,7 @@ import {
   type Targeting,
   targetingBetween,
 } from '@/modules/game/lib/salvo';
+import { findWeapon } from '@/modules/game/lib/weaponRegistry';
 
 /** How the circle on the ground is drawn. */
 const CIRCLE = {
@@ -215,7 +216,7 @@ export function createTargetingView(
 
   /** From its shot's colour to its blast's, by how far it has charged. */
   function tint({ weapon, charge }: Targeting) {
-    const shot = weapons.find(({ id }) => id === weapon)?.shot;
+    const shot = findWeapon(weapons, weapon)?.shot;
     colour.set(shot?.color ?? '#ffffff');
     colour.lerp(charged.set(shot?.impactColor ?? '#ffffff'), charge);
   }

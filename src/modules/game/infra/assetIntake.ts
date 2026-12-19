@@ -65,8 +65,9 @@ function labelOf(id: string): string {
  * - a prop's: a new prop in `props/<id>.json`, fitted as `fit` says (`stretch` unless told); a
  *   prop already there takes the new `fit`, if one is given;
  * - a weapon's: the weapon `weapons/<id>.json` takes it as its `model`; with none, a new weapon
- *   there, the first weapon's definition (by id) with its own id, name and model, to fit in the
- *   workbench and tune in the editor;
+ *   there with its own id, name and model, and what every weapon has (its look, points, shot, cut
+ *   face, tuning and fire) the first weapon's (by id), none of that one's own parts (a magazine,
+ *   a hitscan…), to fit in the workbench and tune in the editor;
  * - a player's: `player.json` takes the model and its clips;
  * - an enemy's: every type whose `model` is `id` takes its clips; with none, a new type in
  *   `enemies/<id>.json`, the first type's definition with its own id, name, place, model and
@@ -122,12 +123,20 @@ export function intakeDefinitions({
     if (!first) {
       throw new Error(`There is no weapon in content/${WEAPONS_FOLDER}/ to start a new one from.`);
     }
+    // Of the first, only what every weapon has: its parts of its own (a magazine, a hitscan, a
+    // handling, a launcher…) would make the new one a copy of it, one no enemy may carry.
+    const { look, points, shot, cutFace, tuning, fire } = first;
     const definition = weaponDefinitionSchema.parse({
-      ...first,
       id,
       label: labelOf(id),
-      notes: `Brought in by pnpm asset:add, with ${first.label}'s numbers to start from: fit its points in the workbench, tune its shots in the editor, and say here what it is.`,
+      notes: `Brought in by pnpm asset:add, with ${first.label}'s look, points, shots and fire to start from, and none of its own parts (a magazine, a hitscan…: add what it has to this file): fit its points in the workbench, tune it in the editor, and say here what it is.`,
+      look,
       model: id,
+      points,
+      shot,
+      cutFace,
+      tuning,
+      fire,
     });
     return write(path, definition, undefined);
   }

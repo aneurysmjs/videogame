@@ -15,12 +15,7 @@ import { createWeaponShapes } from '@/modules/game/engine/weapon';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { EnemyModels } from '@/modules/game/infra/characterModels';
 import type { WeaponModels } from '@/modules/game/infra/propModels';
-import {
-  type CarriedWeapon,
-  carriedBy,
-  type EnemyDefinition,
-  type WeaponDefinition,
-} from '@/modules/game/lib/content';
+import { type EnemyDefinition, type WeaponDefinition } from '@/modules/game/lib/content';
 import type { Pose } from '@/modules/game/lib/cuttables';
 import {
   chestOf,
@@ -33,6 +28,7 @@ import {
 } from '@/modules/game/lib/enemies';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { enemyStance, WEAPON } from '@/modules/game/lib/weapon';
+import { type CarriedWeapon, carriedBy } from '@/modules/game/lib/weaponRegistry';
 
 export interface EnemySyncParams {
   previous: readonly Enemy[];

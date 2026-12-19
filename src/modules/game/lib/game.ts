@@ -1,21 +1,12 @@
 import { type BodiesPort, type Mover, PHYSICS } from '@/modules/game/lib/bodies';
 import {
   type Armoury,
-  type CarriedWeapon,
-  carriedBy,
-  carriedGrenadeLauncher,
-  carriedLaser,
-  carriedLauncher,
   type Content,
-  firesBeam,
   type LevelDefinition,
   levelEnemies,
   levelOf,
   rosterOf,
-  type TunedWeapon,
-  tunedWeapon,
   type WeaponDefinition,
-  weaponOf,
 } from '@/modules/game/lib/content';
 import { applyControls, type ControlIntent, headingToward } from '@/modules/game/lib/controls';
 import {
@@ -81,12 +72,11 @@ import {
   coneOf,
   type Handling,
   type HandlingTuning,
-  type HandlingTunings,
   movingShare,
   spreadShot,
   turnAim,
 } from '@/modules/game/lib/handling';
-import type { Heat, HeatTunings } from '@/modules/game/lib/heat';
+import type { Heat } from '@/modules/game/lib/heat';
 import { withoutProjectile } from '@/modules/game/lib/inFlight';
 import {
   carries,
@@ -111,12 +101,7 @@ import {
   type ShownBeam,
 } from '@/modules/game/lib/laser';
 import type { Level, Vec3 } from '@/modules/game/lib/level';
-import {
-  type MagazineReport,
-  magazineOf,
-  type MagazineTunings,
-  reloadShare,
-} from '@/modules/game/lib/magazine';
+import { type MagazineReport, magazineOf, reloadShare } from '@/modules/game/lib/magazine';
 import {
   createPlayerState,
   jumped,
@@ -180,6 +165,18 @@ import type { Tuning } from '@/modules/game/lib/tuning';
 import { add, facingAlong, UNTURNED, unit, ZERO } from '@/modules/game/lib/vec3';
 import { FRESH_VITALS, isAlive, stepVitals, type Vitals } from '@/modules/game/lib/vitals';
 import type { Hold, WeaponTuning } from '@/modules/game/lib/weapon';
+import {
+  type CarriedWeapon,
+  firesShots,
+  slotsOf,
+  tunedParts,
+  type TunedWeapon,
+  tunedWeapon,
+  type TunedWeapons,
+  tunedWeapons,
+  weaponCategory,
+  weaponOf,
+} from '@/modules/game/lib/weaponRegistry';
 import {
   ask,
   canFire,
@@ -250,10 +247,7 @@ export function gameSetup({
   return {
     level,
     content,
-    hers: carriedBy(content.player, content.weapons),
-    launcher: carriedLauncher(content.player, content.weapons),
-    grenadeLauncher: carriedGrenadeLauncher(content.player, content.weapons),
-    laser: carriedLaser(content.player, content.weapons),
+    ...slotsOf(content.player, content.weapons),
     world: createEnemyWorld(level, rosterOf(armouryOf(content, level), tuning), seed),
     tuning,
     mode,
@@ -576,16 +570,34 @@ function boltOf(setup: GameSetup, type: EnemyType): WeaponTuning {
 }
 
 /**
- * What every weapon that fires projectiles fires, as tuned now, by its id (`lib/projectiles.ts`):
- * each launcher's rockets and each grenade launcher's grenades, whoever fires them.
+ * Every weapon as tuned now, by its id (`tunedWeapons`, the registry's): what the step reads of all
+ * of them at once, made once a step and never kept.
  */
-export function projectilesOf(setup: GameSetup): ProjectileDefinitions {
+export function tunedWeaponsOf({ tuning, content }: GameSetup): TunedWeapons {
+  return tunedWeapons(content.weapons, tuning);
+}
+
+/**
+ * What every weapon that fires projectiles fires, as tuned in `armoury`, by its id
+ * (`lib/projectiles.ts`): each launcher's rockets and each grenade launcher's grenades, whoever
+ * fires them.
+ */
+function projectilesIn(
+  weapons: readonly WeaponDefinition[],
+  armoury: TunedWeapons,
+): ProjectileDefinitions {
   return projectileDefinitions(
-    setup.content.weapons.map((definition) => ({
-      definition,
-      tuned: tunedWeaponOf(setup, definition.id),
-    })),
+    weapons.flatMap((definition) => {
+      const tuned = armoury.get(definition.id);
+
+      return tuned ? [{ definition, tuned }] : [];
+    }),
   );
+}
+
+/** What every weapon that fires projectiles fires, as tuned now, by its id (`projectilesIn`). */
+export function projectilesOf(setup: GameSetup): ProjectileDefinitions {
+  return projectilesIn(setup.content.weapons, tunedWeaponsOf(setup));
 }
 
 /**
@@ -610,51 +622,12 @@ export function blastOf(setup: GameSetup, id: string): BlastTuning | null {
   return blastIn(projectilesOf(setup), id);
 }
 
-/** Every weapon's magazine as tuned now, by its id: those that have one (`update` reads them). */
-function magazinesOf(setup: GameSetup): MagazineTunings {
-  return Object.fromEntries(
-    setup.content.weapons.flatMap(({ id }) => {
-      const { magazine } = tunedWeaponOf(setup, id);
-
-      return magazine ? [[id, magazine]] : [];
-    }),
-  );
-}
-
-/** Every weapon's heat as tuned now, by its id: those that have one (`update` reads them). */
-function heatsOf(setup: GameSetup): HeatTunings {
-  return Object.fromEntries(
-    setup.content.weapons.flatMap(({ id }) => {
-      const { heat } = tunedWeaponOf(setup, id);
-
-      return heat ? [[id, heat]] : [];
-    }),
-  );
-}
-
 /**
  * Every weapon's switch as tuned now, by its id: those that have one (`stepSwitch` and what is drawn
  * of it read them).
  */
 export function switchesOf(setup: GameSetup): SwitchTunings {
-  return Object.fromEntries(
-    setup.content.weapons.flatMap(({ id }) => {
-      const { switch: tuned } = tunedWeaponOf(setup, id);
-
-      return tuned ? [[id, tuned]] : [];
-    }),
-  );
-}
-
-/** Every weapon's handling as tuned now, by its id: those that have one (`update` reads them). */
-function handlingsOf(setup: GameSetup): HandlingTunings {
-  return Object.fromEntries(
-    setup.content.weapons.flatMap(({ id }) => {
-      const { handling } = tunedWeaponOf(setup, id);
-
-      return handling ? [[id, handling]] : [];
-    }),
-  );
+  return tunedParts(tunedWeaponsOf(setup), 'switch');
 }
 
 interface ConeNowParams {
@@ -938,8 +911,10 @@ export function stepGame<S, P extends CutPiece>(
   let { player, heading, vitals, shots, laser, enemies, bolts, drones, droneShots, fragments } =
     state;
   let { enemiesDown, armed, switching, weapons, rockets, grenades, explosions, salvo } = state;
+  /** Every weapon as tuned now, by its id: the same for whoever holds it, made once a step. */
+  const armoury = tunedWeaponsOf(setup);
   /** What each launcher fires, as tuned now: the same for whoever fires it. */
-  const projectiles = projectilesOf(setup);
+  const projectiles = projectilesIn(content.weapons, armoury);
   let before: GameBefore = {
     player: player.position,
     enemies,
@@ -988,7 +963,7 @@ export function stepGame<S, P extends CutPiece>(
   // The switch counts this step's time, so one that takes none is over in the step it was picked.
   ({ armed, switching } = stepSwitch(
     { armed, switching },
-    { slots: setup, switches: switchesOf(setup), dt },
+    { slots: setup, switches: tunedParts(armoury, 'switch'), dt },
   ));
   /** The weapon picked's part in the switch: `equipping` until it is up. */
   const coming = switchPhaseOf({ armed, switching }, armed);
@@ -1072,9 +1047,9 @@ export function stepGame<S, P extends CutPiece>(
   // itself once empty (`reload`). What a shot is is each weapon's own. Her gun's shots in flight
   // fly on whichever she holds.
   const updated = update(weapons, {
-    magazines: magazinesOf(setup),
-    heats: heatsOf(setup),
-    handlings: handlingsOf(setup),
+    magazines: tunedParts(armoury, 'magazine'),
+    heats: tunedParts(armoury, 'heat'),
+    handlings: tunedParts(armoury, 'handling'),
     // Her laser's beam as the last step left it: on through that step, it heated the laser.
     beam: laser.beam !== null && setup.laser ? setup.laser.weapon.id : null,
     dt,
@@ -1096,8 +1071,10 @@ export function stepGame<S, P extends CutPiece>(
   /** What it fires, if it is a launcher: its rockets, or its grenades. */
   const rocketry = projectiles.rockets[held.weapon.id] ?? null;
   const lobbing = projectiles.grenades[held.weapon.id] ?? null;
-  const beaming = firesBeam(tuned);
-  const gun = !rocketry && !lobbing && !beaming;
+  /** What it fires (the registry's `weaponCategory`): its beam, rockets, grenades or shots. */
+  const category = weaponCategory(tuned);
+  const beaming = category === 'beam';
+  const gun = firesShots(category);
   /**
    * How its lifecycle reads it: in her hand while she is up, and firing over time or not (a salvo
    * of it on its way out, its beam on).

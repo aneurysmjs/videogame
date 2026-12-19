@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { carriedBy } from '@/modules/game/lib/content';
 import { damageEnemies, type EnemiesHarmed } from '@/modules/game/lib/damage';
 import {
   boltLifetime,
@@ -52,6 +51,7 @@ import { EMPTY_FLIGHT, launch, type Shot, stepFlight } from '@/modules/game/lib/
 import { leadAim } from '@/modules/game/lib/tactics';
 import { length, sub } from '@/modules/game/lib/vec3';
 import { aimWeapon, muzzleOf } from '@/modules/game/lib/weapon';
+import { carriedBy } from '@/modules/game/lib/weaponRegistry';
 
 /** Every type's numbers, frozen (`lib/fixtures.ts`): retuning the game changes no test here. */
 const TUNINGS = TEST_TUNING.enemies;

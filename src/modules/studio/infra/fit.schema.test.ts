@@ -4,9 +4,9 @@ import {
   playerDefinitionSchema,
   weaponDefinitionSchema,
 } from '@/modules/game/infra/content.schema';
-import { weaponOf } from '@/modules/game/lib/content';
 import { TEST_CONTENT } from '@/modules/game/lib/fixtures';
 import type { TuningField } from '@/modules/game/lib/tuning';
+import { weaponOf } from '@/modules/game/lib/weaponRegistry';
 import { fitSchemaFor } from '@/modules/studio/infra/fit.schema';
 import {
   type CharacterDefinition,

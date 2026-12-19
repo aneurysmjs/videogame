@@ -36,7 +36,8 @@ Node first (below).
   type of enemy gets a definition). A prop (`--fit stretch|contain|tile`) goes to
   `assets/props/<id>.glb` with a definition in `content/props/`; a weapon, laid along its
   barrel first, to `assets/weapons/<id>.glb`, its definition in `content/weapons/` given the
-  model (a new one copied from the first weapon's). `--dry` writes nothing; see "The
+  model (a new one from what every weapon has of the first: its look, points, shots, cut face,
+  tuning and fire, none of its parts). `--dry` writes nothing; see "The
   character's model", "Props" and "Weapons".
 - `pnpm characters` — make the characters' files small enough to ship
   (`scripts/pack-characters.mts`), and write `assets/manifest.json` again from them and the

@@ -25,13 +25,22 @@ src/modules/game/
                 #   workbench's), named for its id: floor, spawn, blocks, patrols, decor
     props/      #   a prop a file: its model in assets/props/ and how it fits a box (wall.json)
   lib/          # pure game logic: no three.js, no DOM, no React — unit-tested
-    content.ts  # the definitions' types (EnemyDefinition, WeaponDefinition, Content…), carriedBy
-                #   (a character's weapon as it carries it; carriedLauncher, her launcher;
-                #   carriedLaser, her laser), firesBeam (a weapon in the continuous mode),
-                #   tunedWeapon (a weapon's configuration, TunedWeapon: its definition with the
-                #   tuning over it, what the step, rosterOf and the editor's export all read),
+    content.ts  # the definitions' types (EnemyDefinition, WeaponDefinition, Content…),
                 #   rosterOf, defaultTuning,
-                #   contentProblems (what the schema can't see: sounds exist, numbers fit the rules)
+                #   contentProblems (what the schema can't see: sounds exist, numbers fit the rules;
+                #   its weapons' part is weaponRegistry.ts's weaponProblems)
+    weaponRegistry.ts # the one door to the weapons (phase 11): findWeapon / weaponOf (one by id),
+                #   weaponCategory (what one fires, from its parts: beam, rockets, grenades,
+                #   hitscan, shots; never stored), firesBeam, tunedWeapon (a weapon's
+                #   configuration, TunedWeapon: its definition with the tuning over it, what the
+                #   step, rosterOf and the editor's export all read), tunedWeapons (all of them by
+                #   id, once a step) and tunedParts (one part of each that has it), tunedDefinition
+                #   (a weapon's file with the tuning written in: the editor's export), carriedBy (a
+                #   character's weapon as it carries it), HER_SLOTS (her four keys: the field of
+                #   her definition naming each, where she holds it, what it fires), slotsOf (her
+                #   weapons on them), herWeapons, carriersOf, weaponProblems (every check of the
+                #   weapons and who carries them) and weaponModelProblems (a model not in
+                #   assets/weapons/)
     level.ts    # what a level is to the rules (Level, Block and its BlockKind, EnemySpawn), and
                 #   COVER: the sizes of a wall, a pillar and a barricade
     levelChecks.ts # validateLevel(level): the rules every level is held to, as LevelProblems
@@ -54,7 +63,8 @@ src/modules/game/
                 #   and aimSpeedOf (what the weapon in her hand's handling and aim mean for
                 #   the view, the crosshair and the mouse)
     inventory.ts # her weapons on their keys and the switch between them (phase 10): Slots
-                #   (GameSetup is one), WeaponKey, WEAPON_KEYS, onKey, inHand, carries; pick (a
+                #   (GameSetup is one), WeaponKey, WEAPON_KEYS, SLOT_ON_KEY, onKey, inHand,
+                #   carries; pick (a
                 #   key pressed: armed at once), stepSwitch (what is in her hands going away,
                 #   then the one picked coming up, in the step's seconds), switchPhaseOf
                 #   (equipping, unequipping), settleSwitch (she went down); drawnSwitch and
@@ -420,12 +430,13 @@ src/modules/game/
 
 src/modules/studio/             # the admin's tools, never in a player's page (see "The studio")
   lib/          # pure: contentDiff.ts (tunedContent: the definitions with the editor's tuning in
-                #   them, each weapon as tunedWeapon has it; contentChanges: those that differ
+                #   them, each weapon as tunedDefinition writes it; contentChanges: those that differ
                 #   from the project's), tuningDraft.ts
                 #   (who wins between the editor's draft here and the admin's account's:
                 #   settleDraft, DraftMark: synced, unsent, closing; markAnswered), editorWidth.ts
                 #   (the editor sidebar's width limits: EDITOR_WIDTH, clampEditorWidth);
-                #   the workbench's: assets.ts (assetRows: each manifest file and its checks; firstDownload),
+                #   the workbench's: assets.ts (assetRows: each manifest file and its checks; firstDownload;
+                #   weaponModels, the weapon models there are),
                 #   fit.ts (fitFields, fitValuesOf, fitDefinition: a definition to and from the
                 #   Fit tab's form; shownBy: which weapon a change is seen on), arena.ts
                 #   (arenaContent: a roster of one on a level; arenaTuning), levelEditor.ts (the

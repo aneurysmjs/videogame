@@ -1,5 +1,5 @@
 import type { BodiesPort, Mover } from '@/modules/game/lib/bodies';
-import type { TunedWeapon, WeaponDefinition } from '@/modules/game/lib/content';
+import type { WeaponDefinition } from '@/modules/game/lib/content';
 import type { Target } from '@/modules/game/lib/enemies';
 import type { BlastTuning, Burst } from '@/modules/game/lib/explosions';
 import {
@@ -16,6 +16,7 @@ import {
   type Rockets,
   stepRockets,
 } from '@/modules/game/lib/rockets';
+import type { TunedWeapon } from '@/modules/game/lib/weaponRegistry';
 
 /**
  * The projectile engine: what the launchers fire, from the shot to the burst, whoever fires it.

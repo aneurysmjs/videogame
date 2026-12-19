@@ -41,18 +41,20 @@ export interface Slots<W extends Slotted = Slotted> {
   laser: W | null;
 }
 
+/**
+ * The slot each key is: the one place a key is tied to a slot (her definition's field for each is
+ * the registry's, `HER_SLOTS` in `lib/weaponRegistry.ts`).
+ */
+export const SLOT_ON_KEY: Readonly<Record<WeaponKey, keyof Slots>> = {
+  1: 'hers',
+  2: 'launcher',
+  3: 'grenadeLauncher',
+  4: 'laser',
+};
+
 /** What she carries on `key`, or `null`: her gun on 1 always, the others if she has them. */
 export function onKey<W extends Slotted>(slots: Slots<W>, key: WeaponKey): W | null {
-  switch (key) {
-    case 1:
-      return slots.hers;
-    case 2:
-      return slots.launcher;
-    case 3:
-      return slots.grenadeLauncher;
-    case 4:
-      return slots.laser;
-  }
+  return slots[SLOT_ON_KEY[key]];
 }
 
 /** The weapon on `key`: her gun when she carries nothing there. */

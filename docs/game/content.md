@@ -25,10 +25,13 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     carrying a weapon there is) and `contentProblems` (every
     sound named is a recording, chase speed under the player's, holds over a barricade and at
     the eye, grip before support, a grenade launcher hers only and firing grenades, a salvo
-    within its launcher's reach and magazine, a magazine only on her weapons, a heat only on a beam, the laser's hum under an enemy's shot, a level names only
+    within its launcher's reach and magazine, a magazine only on her weapons, a heat only on a beam,
+    a weapon on one of her keys only and one weapon to an id (the weapons' part is
+    `weaponProblems`, `lib/weaponRegistry.ts`), the laser's hum under an enemy's shot, a level names only
     types and props there are, decor under a barricade, a camera whose normal view is between
     its tilts: `cameraProblems`) are what the tests, the import script
-    and the editor call. `infra/content.test.ts` runs them over the shipped files.
+    and the editor call. A weapon's model is checked against the manifest apart
+    (`weaponModelProblems`: the Fit tab, and a test of the shipped manifest). `infra/content.test.ts` runs them over the shipped files.
   - **The editor writes what the game reads**: the same shape, the same schema, the same file
     (Export and Save to project, see Editor).
 
