@@ -1,68 +1,75 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
-  countMessage,
+  type Allowance,
+  type BucketRule,
   createLateTicks,
   FLOOD,
-  isFlooding,
   isLate,
   isShedding,
   join,
   JOINS,
   LOOP_RESOLUTION,
   loopDelayMs,
-  NO_MESSAGES,
-  type RateWindow,
   recordTick,
-  type ReportAllowance,
   REPORTS,
   SHED,
-  takeReport,
+  take,
   ticksDue,
 } from './rates';
 
-/** `perSecond` messages a second for `seconds`, from `from`, evenly. */
-function sending(perSecond: number, seconds: number, from = 0): RateWindow[] {
-  const windows: RateWindow[] = [];
-  let windowed = NO_MESSAGES;
-  for (let sent = 0; sent < perSecond * seconds; sent++) {
-    windowed = countMessage(windowed, from + (sent * 1000) / perSecond, FLOOD);
-    windows.push(windowed);
-  }
-
-  return windows;
+/** Which of messages sent at `times`, by a new connection, `rule` takes. */
+function taken(times: readonly number[], rule: BucketRule): boolean[] {
+  let allowance: Allowance | null = null;
+  return times.map((at) => {
+    const one = take(allowance, at, rule);
+    allowance = one.allowance;
+    return one.taken;
+  });
 }
 
+/** The times of `perSecond` messages a second for `seconds`, from `from`, evenly. */
+function evenly(perSecond: number, seconds: number, from = 0): number[] {
+  return Array.from({ length: perSecond * seconds }, (_, sent) => from + (sent * 1000) / perSecond);
+}
+
+/** The times of `count` messages sent at once, at `at`. */
+const atOnce = (count: number, at: number): number[] => Array.from({ length: count }, () => at);
+
 describe('flooding', () => {
-  it('is more than twice the input rate, 120 a second, held for 2 s', () => {
-    expect(FLOOD).toEqual({ window: 1000, rate: 120, held: 2 });
+  it('is 120 messages a second, twice the input rate, with 600 saved for a burst', () => {
+    expect(FLOOD).toEqual({ every: 1000 / 120, burst: 600 });
   });
 
   it('never comes at the input rate, nor at double it', () => {
-    expect(sending(60, 30).some((each) => isFlooding(each, FLOOD))).toBe(false);
-    expect(sending(120, 30).some((each) => isFlooding(each, FLOOD))).toBe(false);
+    expect(taken(evenly(60, 60), FLOOD).every(Boolean)).toBe(true);
+    expect(taken(evenly(120, 60), FLOOD).every(Boolean)).toBe(true);
   });
 
-  it('comes in the second second past double the rate, not the first', () => {
-    const windows = sending(150, 3);
-    const first = windows.findIndex((each) => isFlooding(each, FLOOD));
+  it('does not come of a stall’s backlog, let go at once or over two seconds', () => {
+    // Inputs for 20 s, then nothing for 9.5 s, then its 570 at once and the inputs again.
+    const atOnceAfter = [...evenly(60, 20), ...atOnce(570, 29_500), ...evenly(60, 10, 29_500)];
+    // A live match's: 2.85 s held, then the 171 and the inputs sent meanwhile, over 2 s (the
+    // plan's run B again, closed by the rule before this one).
+    const overTwoSeconds = [
+      ...evenly(60, 20),
+      ...evenly(146, 2, 22_850),
+      ...evenly(60, 10, 24_850),
+    ];
 
-    expect(first).toBeGreaterThan(150);
-    expect(first).toBeLessThan(300);
+    expect(taken(atOnceAfter, FLOOD).every(Boolean)).toBe(true);
+    expect(taken(overTwoSeconds, FLOOD).every(Boolean)).toBe(true);
   });
 
-  it('does not come of one burst, nor of bursts with a quiet second between them', () => {
-    // A stall's backlog, sent at once: 200 in a moment, then the rate again.
-    let windowed = NO_MESSAGES;
-    for (let sent = 0; sent < 200; sent++) {
-      windowed = countMessage(windowed, 5000, FLOOD);
-    }
-    const after = sending(60, 2, 5500).map((each) => ({ ...each }));
-    windowed = after.reduce((last, each) => countMessage(last, each.start, FLOOD), windowed);
+  it('comes of more than 10 s of inputs at once, at the 601st', () => {
+    expect(taken(atOnce(700, 0), FLOOD).indexOf(false)).toBe(600);
+  });
 
-    expect(isFlooding(windowed, FLOOD)).toBe(false);
-    const apart = [...sending(200, 1, 0), ...sending(200, 1, 2500)];
-    expect(apart.some((each) => isFlooding(each, FLOOD))).toBe(false);
+  it('comes of 240 messages a second within 5 s', () => {
+    const first = taken(evenly(240, 10), FLOOD).indexOf(false);
+
+    expect(first / 240).toBeGreaterThan(4.9);
+    expect(first / 240).toBeLessThan(5.1);
   });
 });
 
@@ -134,22 +141,12 @@ describe('loopDelayMs', () => {
 });
 
 describe('reports from one connection', () => {
-  /** Which of reports sent at `times` are taken. */
-  function taken(times: readonly number[]): boolean[] {
-    let allowance: ReportAllowance | null = null;
-    return times.map((at) => {
-      const take = takeReport(allowance, at, REPORTS);
-      allowance = take.allowance;
-      return take.taken;
-    });
-  }
-
   it('takes one every 5 s, as a page sends them', () => {
-    expect(taken([0, 5000, 10_000, 15_000]).every(Boolean)).toBe(true);
+    expect(taken([0, 5000, 10_000, 15_000], REPORTS).every(Boolean)).toBe(true);
   });
 
   it('takes three a stall let go together, and drops the rest', () => {
-    expect(taken([0, 5000, 14_000, 14_001, 14_002, 14_003])).toEqual([
+    expect(taken([0, 5000, 14_000, 14_001, 14_002, 14_003], REPORTS)).toEqual([
       true,
       true,
       true,
@@ -161,7 +158,7 @@ describe('reports from one connection', () => {
 
   it('takes about one a second from a page that sends more', () => {
     const times = Array.from({ length: 100 }, (_, n) => n * 100);
-    const count = taken(times).filter(Boolean).length;
+    const count = taken(times, REPORTS).filter(Boolean).length;
 
     // Three in hand, then one a second over the 9.9 s.
     expect(count).toBe(3 + 9);

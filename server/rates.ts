@@ -1,54 +1,29 @@
 /**
- * The game server's counting rules, pure: how fast a client sends, how often an address says
- * `hello`, which ticks ran late, and how many ticks the loop owes. The server holds their state and
- * calls them with the time; the tests call them with made-up times.
+ * The game server's counting rules, pure: how fast a client sends and how often it reports, how
+ * often an address says `hello`, which ticks ran late, and how many ticks the loop owes. The
+ * server holds their state and calls them with the time; the tests call them with made-up times.
  */
 
-/** A client's messages, counted in windows of a fixed length. */
-export interface RateWindow {
-  /** When the window began, in milliseconds. */
-  start: number;
-  /** Messages in it so far. */
-  count: number;
-  /** Windows in a row, ending just before this one, that went past the rate. */
-  over: number;
-}
-
-/** No message yet. */
-export const NO_MESSAGES: RateWindow = { start: Number.NEGATIVE_INFINITY, count: 0, over: 0 };
-
-export interface RateRule {
-  /** A window's length, in milliseconds. */
-  window: number;
-  /** The most messages a window may hold before it counts as past the rate. */
-  rate: number;
-  /** Windows in a row past the rate, this one included, that make a flood. */
-  held: number;
+/**
+ * How many of something a connection may send, as a token bucket: one more every `every` ms, for as
+ * long as it likes, and up to `burst` saved for when a stall lets them go together.
+ */
+export interface BucketRule {
+  /** Ms for one more to be allowed… */
+  every: number;
+  /** …up to this many at once. */
+  burst: number;
 }
 
 /**
- * The client's messages and the plan's `flooding`: more than twice the input rate (120 a second)
- * for 2 s. A message sent before or after a quiet window starts the count again, so a burst after
- * a stall is not a flood.
+ * The client's messages and the plan's `flooding`: 120 a second, twice the input rate, for as long
+ * as it likes, and 600 saved, 10 s of inputs. The bucket starts full, and a page sending its 60
+ * inputs a second (and a pong a second, and a report every 5) keeps it so; a stall of about 10 s,
+ * whose backlog then comes at once, spends what it saved and is no flood. A real one empties it
+ * within seconds, at 240 a second in 5 (the plan's decision 59). Each message takes one, whatever
+ * it is. A page sends at most 15 inputs at once, after a frame of 0.25 s (`MAX_FRAME_TIME`).
  */
-export const FLOOD: RateRule = { window: 1000, rate: 120, held: 2 };
-
-/** `windowed` with one more message, sent at `now`. */
-export function countMessage(windowed: RateWindow, now: number, rule: RateRule): RateWindow {
-  if (now < windowed.start + rule.window) {
-    return { ...windowed, count: windowed.count + 1 };
-  }
-  // The window before this one counts only if it ended where this one begins.
-  const adjacent = now < windowed.start + 2 * rule.window;
-  const over = adjacent && windowed.count > rule.rate ? windowed.over + 1 : 0;
-
-  return { start: now, count: 1, over };
-}
-
-/** Whether the client is flooding: past the rate in this window and the `held - 1` before it. */
-export function isFlooding(windowed: RateWindow, rule: RateRule): boolean {
-  return windowed.count > rule.rate && windowed.over >= rule.held - 1;
-}
+export const FLOOD: BucketRule = { every: 1000 / 120, burst: 600 };
 
 export interface JoinRule {
   /** How far back joins count, in milliseconds. */
@@ -147,39 +122,27 @@ export const LOOP_RESOLUTION = 10;
 export const loopDelayMs = (nanoseconds: number): number =>
   Math.max(0, nanoseconds / 1e6 - LOOP_RESOLUTION);
 
-/** How many reports a connection may send: about one a second, with a few in hand. */
-export interface ReportRule {
-  /** Ms for one more report to be allowed… */
-  every: number;
-  /** …up to this many at once: reports a stalled link let go together. */
-  burst: number;
-}
-
 /**
  * A page reports every 5 s and at each change of visibility, never twice in a second
  * (`lib/onlineClient/report.ts`); the server takes one a second, and three in hand for those a
  * stall bunched. The rest are dropped and counted, and close nothing (the plan's decision 54).
  */
-export const REPORTS: ReportRule = { every: 1000, burst: 3 };
+export const REPORTS: BucketRule = { every: 1000, burst: 3 };
 
-/** The reports a connection may still send, as of `at`. */
-export interface ReportAllowance {
+/** What a connection may still send of one bucket's, as of `at`. */
+export interface Allowance {
   left: number;
   at: number;
 }
 
-/** What a report's coming does: whether it is taken, and what the connection may send after. */
-export interface ReportTake {
+/** What one more's coming does: whether it is taken, and what the connection may send after. */
+export interface Take {
   taken: boolean;
-  allowance: ReportAllowance;
+  allowance: Allowance;
 }
 
-/** One more report, at `now`, from a connection allowed `allowance` (`null`: none sent yet). */
-export function takeReport(
-  allowance: ReportAllowance | null,
-  now: number,
-  rule: ReportRule,
-): ReportTake {
+/** One more, at `now`, from a connection allowed `allowance` (`null`: none yet, a full bucket). */
+export function take(allowance: Allowance | null, now: number, rule: BucketRule): Take {
   const grown =
     allowance === null
       ? rule.burst

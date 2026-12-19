@@ -585,8 +585,8 @@ describe('what a client sends', () => {
     expect((await ana.closed).code).toBe(1009);
   });
 
-  it('a flood is flooding: past twice the input rate, held', async () => {
-    const server = await start({ limits: { flood: { window: 200, rate: 24, held: 2 } } });
+  it('a flood is flooding: past twice the input rate, once what was saved is spent', async () => {
+    const server = await start({ limits: { flood: { every: 5, burst: 20 } } });
     const { ana } = await twoInARoom(server);
     let seq = 0;
     const flood = setInterval(() => {
@@ -599,6 +599,27 @@ describe('what a client sends', () => {
 
     expect(refused).toEqual({ code: CLOSE_CODES.flooding, error: 'flooding' });
   });
+
+  it('a stall’s backlog is not flooding, let go in two parts a second apart', async () => {
+    const server = await start();
+    const { ana, ben } = await twoInARoom(server);
+    let seq = 0;
+    // Over 120 in each of two seconds in a row, which the rule before this one closed.
+    for (let part = 0; part < 2; part++) {
+      if (part > 0) {
+        await pause(1000);
+      }
+      for (let sent = 0; sent < 200; sent++) {
+        ana.send(inputAt((seq += 1), { forward: 1 }));
+      }
+    }
+    const used = await ben.next(
+      (message) => isState(message) && message.seats[0]?.ack === 400,
+      4000,
+    );
+
+    expect(used).toBeDefined();
+  }, 10_000);
 
   it('inputs in bursts move her no faster, and the newest is used', async () => {
     const server = await start();
