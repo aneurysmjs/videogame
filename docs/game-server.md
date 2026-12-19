@@ -19,8 +19,10 @@ socket to that server and sends the ticket in its `hello`.
 - **Its files**: `main.ts` (reads the settings, starts, stops on SIGTERM), `config.ts` (the
   settings, checked: `readConfig`), `server.ts` (`createPlayServer`: the sockets, the checks,
   the rooms, the one tick loop for all of them, the limits, the health route, the logs),
-  `tickets.ts` (`checkTicket`, HS256 with `node:crypto`), `rates.ts` (flooding, joins per
-  address, late ticks and shedding, the reports a connection may send, as pure functions),
+  `tickets.ts` (`checkTicket`, HS256 with `node:crypto`), `rates.ts` (as pure functions:
+  flooding, a token bucket of 120 messages a second with 600 saved, so the backlog of a stall of
+  about 10 s is no flood; joins per address; late ticks and shedding; the reports a connection
+  may send, a bucket too),
   `arrivals.ts` (`inputArrived`: how each input's arrival compares with when its page sent it),
   `figures.ts` (what the log says of a seat: its round trips, its inputs' arrivals and its page's
   reports, added up for a report, a minute and a stay), `loop.ts` (`startTickLoop`: 60 ticks a
