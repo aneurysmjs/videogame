@@ -77,6 +77,7 @@ import {
   turnAim,
 } from '@/modules/game/lib/handling';
 import type { Heat } from '@/modules/game/lib/heat';
+import { castRay } from '@/modules/game/lib/hitscan';
 import { withoutProjectile } from '@/modules/game/lib/inFlight';
 import {
   carries,
@@ -144,6 +145,7 @@ import {
   stepFlight,
   stepShooting,
   type Trigger,
+  weaponPoseFor,
 } from '@/modules/game/lib/shooting';
 import {
   CLATTER,
@@ -162,7 +164,7 @@ import {
   sizzle,
 } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
-import { add, facingAlong, UNTURNED, unit, ZERO } from '@/modules/game/lib/vec3';
+import { add, dot, facingAlong, sub, UNTURNED, unit, ZERO } from '@/modules/game/lib/vec3';
 import { FRESH_VITALS, isAlive, stepVitals, type Vitals } from '@/modules/game/lib/vitals';
 import type { Hold, WeaponTuning } from '@/modules/game/lib/weapon';
 import {
@@ -817,6 +819,47 @@ function aimShot({ aim, level, feet, hold, targets }: AimShotParams): Shot {
   return { origin: muzzleFor(feet, target, hold), target };
 }
 
+export interface RocketShotParams {
+  /** The shot the crosshair asks of her launcher (`aimShot`): from its muzzle to the point. */
+  shot: Shot;
+  level: Level;
+  /** Where she stands now, and how she holds her launcher. */
+  feet: Vec3;
+  hold: Hold;
+  /** The enemies, as they stand now. */
+  targets: readonly Target[];
+  /** Half a rocket's length: its nose is that far ahead of it. */
+  reach: number;
+}
+
+/**
+ * Her rocket's shot, along her launcher: out from her shoulder through its muzzle, never back the
+ * other way, and from no further out than the first thing between her shoulder and the rocket's
+ * nose. Her launcher is long: up against a wall, the crosshair's point is nearer her shoulder than
+ * its muzzle, which is in the wall or past it. A shot from there to the point went back past her,
+ * and a rocket made there burst inside the wall, where its blast reached no one, or flew on from
+ * its far side. Its nose put on what is in the way, it bursts there, her in its blast.
+ */
+function rocketShot({ shot, level, feet, hold, targets, reach }: RocketShotParams): Shot {
+  const { pivot, direction } = weaponPoseFor(feet, shot.target, hold);
+  const inTheWay = castRay({
+    origin: pivot,
+    direction,
+    far: hold.length + reach,
+    blocks: level.blocks,
+    targets,
+  });
+
+  if (!inTheWay && dot(sub(shot.target, shot.origin), direction) > 0) {
+    return shot;
+  }
+
+  // Its nose on what is in the way (or, with nothing, at the muzzle), on along her launcher.
+  const from = inTheWay ? add(pivot, direction, inTheWay.distance - reach) : shot.origin;
+
+  return { origin: from, target: add(from, direction, 1) };
+}
+
 export interface AimLaserParams<S, P extends CutPiece> extends Omit<AimShotParams, 'targets'> {
   port: LaserPort<S, P>;
   solids: readonly CuttableSolid<S>[];
@@ -1147,7 +1190,15 @@ export function stepGame<S, P extends CutPiece>(
   }
   const launched = rocketry !== null && aimed !== null && mayFire;
   if (launched) {
-    rockets = fireRocket(rockets, { shot: aimed, rocket: rocketry, by: ROCKET.player });
+    const shotOff = rocketShot({
+      shot: aimed,
+      level,
+      feet: player.position,
+      hold: held.hold,
+      targets,
+      reach: rocketry.reach,
+    });
+    rockets = fireRocket(rockets, { shot: shotOff, rocket: rocketry, by: ROCKET.player });
     weapons = setWeapon(weapons, held.weapon.id, fire(kept, using));
   }
   // A grenade is sent up the arc that lands it on the crosshair, or where its salvo says, the

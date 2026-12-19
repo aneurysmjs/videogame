@@ -10,7 +10,13 @@ import { type ContentFiles, readContent } from '@/modules/game/infra/content.sch
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import { tuningSchema } from '@/modules/game/infra/tuning.schema';
 import { CAMERA_FIELDS } from '@/modules/game/lib/camera';
-import { contentProblems, defaultTuning } from '@/modules/game/lib/content';
+import { contentProblems, defaultTuning, type WeaponDefinition } from '@/modules/game/lib/content';
+import {
+  TEST_ASSAULT_RIFLE,
+  TEST_HOT_LASER,
+  TEST_LAUNCHER,
+  TEST_SWITCH,
+} from '@/modules/game/lib/fixtures';
 import { TUNING_FIELDS } from '@/modules/game/lib/tuning';
 import { HOLD_FIELDS, WEAPON_FIELDS } from '@/modules/game/lib/weapon';
 
@@ -358,6 +364,62 @@ describe('holds and weapons', () => {
     expect(heating(laser.heat).weapons.find(({ id }) => id === laser.id)!.heat).toEqual(laser.heat);
     expect(() => heating({ ...laser.heat, beam: beam.max * 2 })).toThrow(/beam/);
     expect(() => heating({ ...laser.heat, vent: 1 })).toThrow(/vent/);
+  });
+
+  /**
+   * Fixture weapons as files of their own, beside the shipped ones: a launcher, a rifle with
+   * every part of a gun (its hitscan, handling, aim and switch), and a laser with a heat.
+   */
+  const EXTRA: Record<string, WeaponDefinition> = {
+    launcher: { ...TEST_LAUNCHER, id: 'test-launcher' },
+    rifle: { ...TEST_ASSAULT_RIFLE, id: 'test-rifle', aim: { speed: 0.8 }, switch: TEST_SWITCH },
+    laser: { ...TEST_HOT_LASER, id: 'test-laser' },
+  };
+  type ExtraPart = 'launcher' | 'hitscan' | 'heat' | 'handling' | 'aim' | 'switch' | 'fire';
+
+  /** The shipped files and the extra weapons, `extra`'s `part` changed by `changes`. */
+  const extraWith = (extra: string, part: ExtraPart, changes: Record<string, unknown>) => {
+    const weapons = Object.values(EXTRA).map((weapon) =>
+      weapon === EXTRA[extra] ? { ...weapon, [part]: { ...weapon[part], ...changes } } : weapon,
+    );
+
+    return files({ weapons: { ...files().weapons, ...byId('weapons', weapons) } });
+  };
+
+  it('takes the extra weapons as they are', () => {
+    const read = readContent(extraWith('rifle', 'aim', {}));
+
+    for (const weapon of Object.values(EXTRA)) {
+      expect(read.weapons.find(({ id }) => id === weapon.id)).toEqual(weapon);
+    }
+  });
+
+  it.each([
+    ...TUNING_FIELDS.launchers.map((row) => ['launcher', 'launcher', row] as const),
+    ...TUNING_FIELDS.hitscans.map((row) => ['rifle', 'hitscan', row] as const),
+    ...TUNING_FIELDS.handlings.map((row) => ['rifle', 'handling', row] as const),
+    ...TUNING_FIELDS.aims.map((row) => ['rifle', 'aim', row] as const),
+    ...TUNING_FIELDS.switches.map((row) => ['rifle', 'switch', row] as const),
+    ...TUNING_FIELDS.heats.map((row) => ['laser', 'heat', row] as const),
+  ])('hold a %s’s %s, its %o, to its row', (extra, part, { key, min, max, step }) => {
+    expect(() => readContent(extraWith(extra, part, { [key]: min }))).not.toThrow();
+    expect(() => readContent(extraWith(extra, part, { [key]: max }))).not.toThrow();
+    expect(() => readContent(extraWith(extra, part, { [key]: max + step }))).toThrow(
+      new RegExp(`weapons/test-${extra}\\.json[\\s\\S]*${key}`),
+    );
+    expect(() => readContent(extraWith(extra, part, { [key]: min - step }))).toThrow(
+      new RegExp(key),
+    );
+  });
+
+  it('refuses a fire rate under its row, as over it', () => {
+    const [row] = TUNING_FIELDS.fires;
+
+    expect(row.key).toBe('rate');
+    expect(() => readContent(extraWith('rifle', 'fire', { rate: row.min }))).not.toThrow();
+    expect(() => readContent(extraWith('rifle', 'fire', { rate: row.min - row.step }))).toThrow(
+      /rate/,
+    );
   });
 
   it('takes a weapon from a file named for its id, and refuses one named otherwise', () => {

@@ -2,7 +2,13 @@ import type { Target } from '@/modules/game/lib/enemies';
 import { castRay, type HitscanTuning } from '@/modules/game/lib/hitscan';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 import { add, sub, unit } from '@/modules/game/lib/vec3';
-import { aimWeapon, type Hold, muzzleOf, type WeaponTuning } from '@/modules/game/lib/weapon';
+import {
+  aimWeapon,
+  type Hold,
+  muzzleOf,
+  type WeaponPose,
+  type WeaponTuning,
+} from '@/modules/game/lib/weapon';
 
 /**
  * Shooting as plain data plus pure functions: aiming, firing, projectiles flying and hitting, and
@@ -147,16 +153,24 @@ export interface ShotStyle {
 }
 
 /**
- * The muzzle for the player standing at `feet` and shooting at `target`: the end of their weapon
- * (their `hold`, from `content/player.json`), held in front of wherever they aim (they turn to
- * face the shot) and pointed straight at the target.
+ * How the player standing at `feet` and shooting at `target` holds their weapon (their `hold`):
+ * from where it turns, held in front of wherever they aim (they turn to face the shot), pointed
+ * straight at the target.
  */
-export function muzzleFor(feet: Vec3, target: Vec3, hold: Hold): Vec3 {
+export function weaponPoseFor(feet: Vec3, target: Vec3, hold: Hold): WeaponPose {
   const dx = target.x - feet.x;
   const dz = target.z - feet.z;
   const facing = Math.hypot(dx, dz) > 1e-6 ? Math.atan2(dx, dz) : 0;
 
-  return muzzleOf(aimWeapon({ feet, facing, target, hold }), hold);
+  return aimWeapon({ feet, facing, target, hold });
+}
+
+/**
+ * The muzzle for the player standing at `feet` and shooting at `target`: the end of their weapon
+ * (their `hold`, from `content/player.json`), held as `weaponPoseFor` says.
+ */
+export function muzzleFor(feet: Vec3, target: Vec3, hold: Hold): Vec3 {
+  return muzzleOf(weaponPoseFor(feet, target, hold), hold);
 }
 
 export interface SweepParams {

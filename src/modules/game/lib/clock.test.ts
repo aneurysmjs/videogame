@@ -41,6 +41,26 @@ describe('tick', () => {
     );
   });
 
+  it('runs 60 steps for every second of frames at any rate from 4 to 2,000 a second, none lost', () => {
+    for (const fps of [
+      4, 7, 24, 25, 30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 240, 1000, 2000,
+    ]) {
+      const ten = run(START_CLOCK, {
+        frames: fps * 10,
+        tick: { ...FULL_SPEED, frameTime: 1 / fps },
+      });
+
+      expect({ fps, steps: ten.steps }).toEqual({ fps, steps: 600 });
+    }
+  });
+
+  it('runs 15 steps a frame below 4 frames a second: the game slows rather than leap', () => {
+    const two = run(START_CLOCK, { frames: 20, tick: { ...FULL_SPEED, frameTime: 1 / 2 } });
+
+    expect(two.steps).toBe(20 * 15);
+    expect(MAX_FRAME_TIME / STEP).toBeCloseTo(15);
+  });
+
   it('keeps what is left of a step for the next frame, and draws that far between steps', () => {
     const ticked = tick(START_CLOCK, { ...FULL_SPEED, frameTime: STEP * 1.5 });
 

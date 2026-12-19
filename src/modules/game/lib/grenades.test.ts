@@ -554,11 +554,13 @@ describe('grenades in the physics engine’s world', () => {
     movers?: readonly Mover[];
     /** Steps at most. */
     steps?: number;
+    /** Where: `LEVEL` unless given. */
+    level?: Colliders;
   }
 
   /** A grenade lobbed from (0, 1.5, 4) to land on `to`, flown until it bursts. */
-  function lob({ to, tunings = tunedAs('impact'), movers = [], steps = 400 }: ThrowParams) {
-    const world = worldOn();
+  function lob({ to, tunings = tunedAs('impact'), movers = [], steps = 400, level }: ThrowParams) {
+    const world = worldOn(level);
     const from = vec(0, 1.5, 4);
     let state = launchGrenade(NO_GRENADES, {
       from,
@@ -596,6 +598,23 @@ describe('grenades in the physics engine’s world', () => {
       expect(state.flying).toEqual([]);
       expect(world.bodyCount()).toBe(0);
     }
+  });
+
+  it('bursts one lobbed past the edge of the map against it, inside the map, once', () => {
+    // Out to 20 m along +x, on a map whose edge is 12 m out.
+    const small: Colliders = { halfExtent: 12, blocks: [] };
+    const { world, bursts, path, state } = lob({ to: vec(20, 0, 4), level: small });
+    const [burst] = bursts;
+
+    expect(bursts).toHaveLength(1);
+    expect(burst.struck).toBeNull();
+    // Against the wall at the edge, in the air: not on the floor past it.
+    expect(burst.at.x).toBeLessThanOrEqual(small.halfExtent);
+    expect(burst.at.x).toBeGreaterThan(small.halfExtent - 2 * TEST_GRENADES.radius);
+    expect(burst.at.y).toBeGreaterThan(1);
+    expect(path.every(({ x }) => x <= small.halfExtent)).toBe(true);
+    expect(state.flying).toEqual([]);
+    expect(world.bodyCount()).toBe(0);
   });
 
   it('bursts on someone in its way, saying whom', () => {

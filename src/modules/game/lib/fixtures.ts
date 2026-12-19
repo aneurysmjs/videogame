@@ -468,6 +468,21 @@ export const TEST_HANDLING_GUN: WeaponDefinition = {
 };
 
 /**
+ * Her gun with every part the shipped assault rifle has but its switch, made only of fixture data:
+ * automatic (`TEST_GUN_FIRE`), a magazine of 3 rounds (`TEST_MAGAZINE`), shots that hit at once
+ * out to 30 m (`TEST_HITSCAN`), climbing and spreading as it fires (`TEST_HANDLING`). Not in
+ * `TEST_CONTENT`: the tests of an assault rifle give it to her on key 1.
+ */
+export const TEST_ASSAULT_RIFLE: WeaponDefinition = {
+  ...TEST_GUN,
+  id: 'assault-rifle',
+  label: 'Assault rifle',
+  magazine: TEST_MAGAZINE,
+  hitscan: TEST_HITSCAN,
+  handling: TEST_HANDLING,
+};
+
+/**
  * Her laser with a heat (`TEST_HEAT`): its beam overheats after a second on, and is off for half a
  * second while it cools. Not in `TEST_CONTENT`: the tests of heat put it in, under the laser's id.
  */
