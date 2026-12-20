@@ -35,13 +35,18 @@ socket to that server and sends the ticket in its `hello`.
 - **Each seat's inputs wait in a queue** (`lib/online/inputQueue.ts`), one used a tick. Its
   cushion, the inputs it holds to absorb uneven arrivals, is each seat's own: 2 (33 ms), one
   more for each run of ticks that found nothing waiting, up to 6 (100 ms), and one less after
-  each 10 s with none. Over the cushion for half a second, it drops the oldest, one a tick; it
-  holds two seconds at most (120), past the live matches' longest stall (1.7 s). After she
-  stood for want of inputs (6 empty ticks), a flood is played out two a tick, for as many ticks
-  as she stood, so from the moment her inputs stopped she never goes further than her speed
-  allows. What she is owed lasts until the queue has been back to its cushion for half a
-  second, since a stall's backlog can come in parts, a round trip apart. The plan's decisions
-  44 to 46.
+  each 10 s with none. A tick that finds nothing waiting does not step her at all: she waits
+  for her own inputs, up to two seconds (120 ticks), and only past that stands still. Stepped
+  with anything else, her last input again or none, she would go where her page never put her,
+  and her page would pull her back, metres at a corner, a ledge or a jump. Each tick she waited
+  is owed: as her inputs come, they are played out two a tick, for as many ticks as she waited,
+  so she takes the path her inputs make, a little late, and from the moment they stopped she
+  never goes further than her speed allows. What she is owed lasts until the queue has been
+  back to its cushion for half a second, since a stall's backlog can come in parts, a round
+  trip apart; what is left then is banked, six ticks at most, and paid instead of a drop. Over
+  the cushion for half a second, it drops the oldest, one a tick, once nothing is banked; it
+  holds two seconds at most (120), past the live matches' longest stall (1.8 s). The plan's
+  decisions 44 to 46 and 63.
 - **Its build** (`pnpm server:build`): two Vite SSR builds of `server/vite.config.mts` (the
   server, then `--mode client`), with `@` aliased to `src` and `ssr.noExternal: true`, so ws and
   zod go into the one file, which runs with no `node_modules`. It writes the `rules` and
@@ -106,7 +111,12 @@ logs).
   asking to move) and `menu` (sent with the menu open), the corrections by kind as
   `[count, largest in cm]` (`rules`, `network`) and `snaps`, `aheadMs` and `aheadMostMs`,
   `rttMs` and `rttMostMs` (the readout's round trip: the page's own `ping`, its `pong` read on
-  the page's thread), and `stateGapMostMs` (the longest wait between two states). From the server:
+  the page's thread), and `stateGapMostMs` (the longest wait between two states). Only when there
+  was one, `networkAt`: where and when the network's largest correction came, `ms` into the
+  report, where she was predicted before it (`x`, `y`, `z`, to a tenth of a metre) and the
+  inputs still `pending`, stepped again on top of the state (the plan's decision 61). Only
+  when the player pressed G, `marks` and `markMs`: the glitches marked, and the first's time
+  into the report (decision 62). From the server:
   `received` and `receivedMoving`, `sendGapMostMs` (the longest wait between two inputs as the
   page sent them, by the `at` each carries), `arrivalGapMostMs` (the same as they came),
   `upHeldMostMs` (how much longer an input took than the quickest of the last minute: the
@@ -142,12 +152,12 @@ logs).
   second from a connection, three at once after a stall (`REPORTS` in `rates.ts`), and drops and
   counts the rest.
 - **`load`**, once a minute: the server's totals since the last (`inputsDropped`,
-  `inputsCaughtUp`, `repeated`, `still`, `reports`, `reportsDropped`, `reportsRefused`, …) and
+  `inputsCaughtUp`, `waited`, `still`, `reports`, `reportsDropped`, `reportsRefused`, …) and
   `bySeat`, one entry for each seat with someone in it: `connected`; the queue's `dropped`,
-  `caughtUp`, `repeated`, `still`, `longestGapMs` (the longest run of ticks with nothing from
+  `caughtUp`, `waited` (ticks she waited for her inputs), `still`, `longestGapMs` (the longest run of ticks with nothing from
   that page) and `cushion`, now and at most; the round trip's `rttLeastMs`, `rttMedianMs` and
   `rttMostMs`; `upHeldMostMs` and `sendGapMostMs`; and from the page's reports, `frameMostMs`,
-  `hiddenMs`, `network`, `rules`, `snaps`, and the reports taken, dropped and refused.
+  `hiddenMs`, `network`, `rules`, `snaps`, `marks`, and the reports taken, dropped and refused.
 - **`seat-ended`**, as a seat is freed or its room goes: the seat's whole stay, from its first
   `welcome` to its end, across every return. `why` is `left`, `idle`, `lost` (not returned to in
   time), `replaced` (the account took a seat elsewhere), `room_closed`, `room_failed`,

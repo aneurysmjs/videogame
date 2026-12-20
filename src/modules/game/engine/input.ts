@@ -7,6 +7,7 @@ import {
   type KeyboardState,
   keyUp,
   readIntent,
+  readMarkKey,
   readReloadKey,
   readWeaponKey,
 } from '@/modules/game/lib/keyboard';
@@ -18,6 +19,8 @@ export interface KeyboardInput {
   readWeaponKey(): WeaponKey | null;
   /** Whether the reload key was pressed since the last step. Consumes the press. */
   readReloadKey(): boolean;
+  /** How many times the mark key was pressed since the last step. Consumes the presses. */
+  readMarkKey(): number;
   dispose(): void;
 }
 
@@ -71,6 +74,13 @@ export function createKeyboardInput(target: HTMLElement): KeyboardInput {
       state = result.state;
 
       return result.reload;
+    },
+
+    readMarkKey() {
+      const result = readMarkKey(state);
+      state = result.state;
+
+      return result.marks;
     },
 
     dispose() {

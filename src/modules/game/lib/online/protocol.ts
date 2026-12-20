@@ -3,7 +3,7 @@ import { ROOM_CODE_SHAPE } from '@/modules/game/lib/online/roomCodes';
 import type { PlayerState } from '@/modules/game/lib/physics';
 
 /**
- * The online game's protocol, version 2: JSON text frames over one WebSocket, with full names.
+ * The online game's protocol, version 3: JSON text frames over one WebSocket, with full names.
  * What each side sends, and the readers that check every message that arrives. The server
  * (Phase 3) reads what clients send with `readClientMessage`; the site (Phase 4) reads what the
  * server sends with `readServerMessage`. The plan is `docs/engineering/two-player-online-
@@ -14,10 +14,13 @@ import type { PlayerState } from '@/modules/game/lib/physics';
  * Version 2 (the plan's Phase 8) adds what the server learns of each page: every `input` says when
  * the page sent it, on the page's own clock (`at`), and every few seconds the page sends a `report`
  * of what it drew and what it saw. No rule reads either: they are for the server's log.
+ *
+ * Version 3 (the plan's Phase 9) adds to each `report` where and when its largest network
+ * correction came, and how many times the player marked a glitch (key G), from when.
  */
 
 /** The protocol's version: `hello`'s and `welcome`'s `v`. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /**
  * The most a client's frame may hold, in bytes. The server closes a socket that sends a longer
@@ -141,6 +144,18 @@ export interface LeaveMessage {
 /** The corrections of one kind in a report: how many, and the largest, in cm. */
 export type CorrectionTally = [count: number, largestCm: number];
 
+/** Where and when a correction came: to find what she ran into, in the level. */
+export interface CorrectionMoment {
+  /** When, in ms since the report began. */
+  ms: number;
+  /** Where she was predicted before it, in metres, to a tenth. */
+  x: number;
+  y: number;
+  z: number;
+  /** The inputs sent that the state had not used yet: how far ahead of the server she was. */
+  pending: number;
+}
+
 /**
  * What a page saw since its last report, every few seconds (`lib/onlineClient/report.ts`): for the
  * server's log, never for a rule. Every number is in `REPORT_BOUNDS`, which the page keeps to.
@@ -167,6 +182,8 @@ export interface ReportMessage {
   /** What the server's states set right of her, by why (`lib/onlineClient/prediction.ts`). */
   rules: CorrectionTally;
   network: CorrectionTally;
+  /** Where and when the largest of the network's corrections came, or `null` for none. */
+  networkAt: CorrectionMoment | null;
   /** Corrections too far to draw away: she was moved at once. */
   snaps: number;
   /** How far ahead of the server's answer she was, in ms, now and at most; `null` before the game. */
@@ -177,6 +194,9 @@ export interface ReportMessage {
   rttMostMs: number | null;
   /** The longest wait between two states the page read, in ms. */
   stateGapMostMs: number;
+  /** How many times the player marked a glitch (key G), and the first mark, in ms since it began. */
+  marks: number;
+  markMs: number | null;
 }
 
 export type ClientMessage =
@@ -293,6 +313,8 @@ export const REPORT_BOUNDS = {
   ms: 3_600_000,
   /** A correction's length, in cm: a kilometre. */
   cm: 100_000,
+  /** A place, in metres either way: a kilometre. */
+  metres: 1_000,
 } as const;
 
 const axis = z.union([z.literal(-1), z.literal(0), z.literal(1)]);
@@ -331,6 +353,8 @@ const clientMessage: z.ZodType<ClientMessage> = z.union([
 const count = z.int().min(0).max(REPORT_BOUNDS.count);
 const ms = z.int().min(0).max(REPORT_BOUNDS.ms);
 const tally = z.tuple([count, z.number().min(0).max(REPORT_BOUNDS.cm)]);
+const metres = z.number().min(-REPORT_BOUNDS.metres).max(REPORT_BOUNDS.metres);
+const moment = z.strictObject({ ms, x: metres, y: metres, z: metres, pending: count });
 
 const reportMessage: z.ZodType<ReportMessage> = z.strictObject({
   t: z.literal('report'),
@@ -346,12 +370,15 @@ const reportMessage: z.ZodType<ReportMessage> = z.strictObject({
   menu: count,
   rules: tally,
   network: tally,
+  networkAt: moment.nullable(),
   snaps: count,
   aheadMs: ms.nullable(),
   aheadMostMs: ms.nullable(),
   rttMs: ms.nullable(),
   rttMostMs: ms.nullable(),
   stateGapMostMs: ms,
+  marks: count,
+  markMs: ms.nullable(),
 });
 
 const vec3 = z.object({ x: z.number(), y: z.number(), z: z.number() });
@@ -459,10 +486,15 @@ function isKind(value: unknown, t: string): boolean {
   );
 }
 
-/** The fields a refused report broke: its own keys, those of the protocol's that are wrong. */
+/**
+ * The fields a refused report broke: its own keys, and those of the protocol's that are wrong (a
+ * key of its own inside one of them breaks that one).
+ */
 function brokenFields(issues: readonly z.core.$ZodIssue[]): string[] {
   const names = issues.flatMap((issue) =>
-    issue.code === 'unrecognized_keys' ? issue.keys : [String(issue.path[0] ?? 'report')],
+    issue.code === 'unrecognized_keys' && issue.path.length === 0
+      ? issue.keys
+      : [String(issue.path[0] ?? 'report')],
   );
 
   return [...new Set(names.map((name) => (FIELD_NAME.test(name) ? name : '?')))].slice(

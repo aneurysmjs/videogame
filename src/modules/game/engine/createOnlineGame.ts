@@ -127,6 +127,8 @@ export interface OnlineGameEvents {
   onFrame?(frame: FrameNote): void;
   /** A state set her right: for the page's report. */
   onCorrection?(correction: Correction): void;
+  /** The player marked a glitch (key G), once a press: for the page's report. */
+  onMark?(): void;
 }
 
 export interface CreateOnlineGameParams {
@@ -315,6 +317,9 @@ export function createOnlineGame(
 
   /** One step's input: her keys, the camera's yaw, and the heading to what the crosshair is on. */
   function step() {
+    for (let mark = input.readMarkKey(); mark > 0; mark--) {
+      events.onMark?.();
+    }
     if (!active) {
       still(true);
       return;

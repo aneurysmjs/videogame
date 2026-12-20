@@ -189,36 +189,30 @@ describe('the input queue', () => {
     expect(takeInput(drained.queue).inputs).toMatchObject([{ seq: 3, jump: true }]);
   });
 
-  it('uses the last input again for a tick with none, without its jump', () => {
-    const { ticks } = run({ arrivals: [[input(1, { jump: true })], [], []] });
+  it('waits for her inputs on a tick with none: nothing to step her by, and the tick owed', () => {
+    const { ticks, queue } = run({ arrivals: [[input(1, { jump: true })], [], []] });
 
-    expect(ticks.map((tick) => [tick.seq, tick.jump, tick.use])).toEqual([
-      [1, true, 'fresh'],
-      [1, false, 'repeat'],
-      [1, false, 'repeat'],
+    expect(ticks.map((tick) => [tick.seq, tick.use, tick.used])).toEqual([
+      [1, 'fresh', 1],
+      [null, 'wait', 0],
+      [null, 'wait', 0],
     ]);
+    expect(takeInput(queue).inputs).toEqual([]);
+    expect(queue.owed).toBe(2);
   });
 
-  it('stands her still after 100 ms with no input, where she looks', () => {
-    const quiet = Array.from({ length: 10 }, (_, at) =>
+  it('waits two seconds, as long as it holds, then stands her still, where she looks', () => {
+    const quiet = Array.from({ length: INPUT_QUEUE.waitFor + 4 }, (_, at) =>
       at === 0 ? [input(1, { strafe: -1, turn: 1, yaw: 2 })] : [],
     );
     const ran = run({ arrivals: quiet });
     const still = takeInput(ran.queue);
+    const uses = ran.ticks.map((tick) => tick.use);
 
-    expect(ran.ticks.map((tick) => tick.use)).toEqual([
-      'fresh',
-      'repeat',
-      'repeat',
-      'repeat',
-      'repeat',
-      'repeat',
-      'still',
-      'still',
-      'still',
-      'still',
-    ]);
-    expect(INPUT_QUEUE.stillAfter / 60).toBeCloseTo(0.1);
+    expect(uses.slice(1, INPUT_QUEUE.waitFor + 1).every((use) => use === 'wait')).toBe(true);
+    expect(uses.slice(INPUT_QUEUE.waitFor + 1)).toEqual(['still', 'still', 'still']);
+    expect(INPUT_QUEUE.waitFor).toBe(INPUT_QUEUE.most);
+    expect(INPUT_QUEUE.waitFor / 60).toBe(2);
     expect(still.inputs).toEqual([{ ...input(1), forward: 0, strafe: 0, turn: 0, yaw: 2 }]);
 
     // And walks on as soon as inputs come again.
@@ -288,11 +282,13 @@ describe('the input queue’s cushion', () => {
     };
     const { ticks, queue } = run({ arrivals: linked({ ticks: 600, late }) });
 
-    expect(ticks.filter((tick) => tick.use === 'repeat')).toHaveLength(4);
+    expect(ticks.filter((tick) => tick.use === 'wait')).toHaveLength(4);
     expect([150, 250, 350, 450].map((at) => ticks[at].cushion)).toEqual([3, 4, 5, 6]);
-    // What each hiccup left waiting is kept: it is the cushion now, and none is drained.
+    // What each hiccup left waiting is kept: it is the cushion now, and none is drained. The tick
+    // she waited for each is kept owed, in the bank.
     expect(ticks.at(-1)?.waiting).toBe(4);
     expect(queue.dropped).toBe(0);
+    expect(queue.banked).toBe(4);
   });
 
   it('never grows past 6', () => {
@@ -324,25 +320,22 @@ describe('the input queue after a stall', () => {
   // 50 ticks with nothing through, then 50 inputs at once, on a queue of two.
   const stalled = () => run({ arrivals: linked({ ticks: 400, lead: 2, late: stallAt(120, 50) }) });
 
-  it('makes up each tick she stood, two inputs a tick, and drains nothing meanwhile', () => {
+  it('makes up each tick she waited, two inputs a tick, and drops none of hers', () => {
     const { ticks, queue } = stalled();
-    const stood = ticks.filter((tick) => tick.use === 'still').length;
-    const repeated = ticks.filter((tick) => tick.use === 'repeat').length;
+    const waited = ticks.filter((tick) => tick.use === 'wait').length;
     const catching = ticks.filter((tick) => tick.used === 2);
 
-    expect(repeated).toBe(INPUT_QUEUE.stillAfter - 1);
-    expect(stood).toBe(50 - 2 - repeated);
-    expect(queue.caughtUp).toBe(stood);
-    expect(catching).toHaveLength(stood);
+    // The cushion's two went first; then she waited, unstepped, as long as the stall.
+    expect(waited).toBe(50 - 2);
+    expect(ticks.some((tick) => tick.use === 'still')).toBe(false);
+    // Every tick she waited made up, but the one the cushion grew by: kept in it, and banked.
+    expect(queue.caughtUp).toBe(waited - 1);
+    expect(catching).toHaveLength(waited - 1);
+    expect(queue.banked).toBe(1);
     expect(Math.max(...ticks.map((tick) => tick.used))).toBe(INPUT_QUEUE.catchUp);
-    // Nothing dropped until she is made up: then only the inputs the repeats already stepped
-    // her by, less the one the cushion grew to keep.
-    const lastCatch = ticks.length - 1 - [...ticks].reverse().findIndex((tick) => tick.used === 2);
-    expect(ticks[lastCatch].dropped).toBe(0);
-    expect(ticks.findIndex((tick) => tick.dropped > 0)).toBe(lastCatch + INPUT_QUEUE.drainAfter);
-    expect(queue.dropped).toBe(repeated - 1);
+    expect(queue.dropped).toBe(0);
     expect(ticks.at(-1)?.waiting).toBe(INPUT_QUEUE.floor + 1);
-    // Every input sent was used or dropped, in order.
+    // Every input sent was used, in order, or is waiting.
     expect(ticks.at(-1)?.seq).toBe(400 + 2 - INPUT_QUEUE.floor - 1);
   });
 
@@ -355,27 +348,43 @@ describe('the input queue after a stall', () => {
     expect(queue.owed).toBe(INPUT_QUEUE.most);
   });
 
-  it('forgets what she stood once inputs come back without a flood', () => {
+  it('banks six ticks at most of what she waited, once inputs come back without a flood', () => {
     // A tab hidden for 2 s: it sends nothing, then one a tick again.
     let queue = arrive(EMPTY_QUEUE, inputs(1, 1));
     for (let tick = 0; tick < 120; tick++) {
       queue = takeInput(queue).queue;
     }
     const owed = queue.owed;
-    expect(owed).toBeGreaterThan(0);
+    expect(owed).toBeGreaterThan(INPUT_QUEUE.bankMost);
     // Half a second of inputs one a tick, the queue never past its cushion.
     for (let seq = 2; seq < 2 + INPUT_QUEUE.drainAfter; seq++) {
       expect(queue.owed).toBe(owed);
       queue = takeInput(arrive(queue, inputs(seq, 1))).queue;
     }
     expect(queue.owed).toBe(0);
+    expect(queue.banked).toBe(INPUT_QUEUE.bankMost);
 
-    // A burst later is not caught up: nothing is owed.
-    const { ticks } = run({
-      arrivals: [inputs(2 + INPUT_QUEUE.drainAfter, 20), ...linked({ ticks: 60 }).map(() => [])],
-      queue,
+    // A burst later is not caught up, but half a second crowded, the bank makes up six ticks
+    // with inputs the drain would drop; then the drain drops the rest, one a tick.
+    let seq = 2 + INPUT_QUEUE.drainAfter;
+    const arrivals = Array.from({ length: 120 }, (_, at) => {
+      const count = at === 0 ? 21 : 1;
+      const arrived = inputs(seq, count);
+      seq += count;
+      return arrived;
     });
-    expect(ticks.every((tick) => tick.used <= 1)).toBe(true);
+    const { ticks, queue: after } = run({ arrivals, queue });
+    const paid = ticks.findIndex((tick) => tick.used === 2);
+
+    expect(paid).toBe(INPUT_QUEUE.drainAfter);
+    expect(ticks.filter((tick) => tick.used === 2)).toHaveLength(INPUT_QUEUE.bankMost);
+    expect(ticks.slice(0, paid + INPUT_QUEUE.bankMost).every((tick) => tick.dropped === 0)).toBe(
+      true,
+    );
+    expect(after.banked).toBe(0);
+    // Of the 20 over the flow, the cushion keeps its own, the bank made up six, and the rest went.
+    expect(after.waiting).toHaveLength(after.cushion);
+    expect(after.dropped).toBe(20 - after.cushion - INPUT_QUEUE.bankMost);
   });
 
   it('makes up the stall when what it held back comes in parts, a round trip apart', () => {
@@ -394,15 +403,14 @@ describe('the input queue after a stall', () => {
     );
     const together = run({ arrivals: whole });
     const { ticks, queue } = run({ arrivals: parts });
-    const stood = ticks.filter((tick) => tick.use === 'still').length;
+    const waited = ticks.filter((tick) => tick.use === 'wait').length;
 
-    expect(stood).toBeGreaterThan(0);
-    expect(queue.caughtUp).toBe(stood);
-    expect(queue.caughtUp).toBe(together.queue.caughtUp);
-    // Dropped later, by the drain: only the inputs the repeats already stepped her by, less one
-    // for each run of empty ticks, which grew the cushion to keep it.
-    const repeated = ticks.filter((tick) => tick.use === 'repeat').length;
+    expect(waited).toBeGreaterThan(together.ticks.filter((tick) => tick.use === 'wait').length);
+    // Made up, but one tick for each run of empty ticks, which grew the cushion to keep it: those
+    // are banked. None of her inputs is dropped.
     expect(queue.cushion).toBe(INPUT_QUEUE.floor + 2);
-    expect(queue.dropped).toBe(repeated - 2);
+    expect(queue.caughtUp).toBe(waited - 2);
+    expect(queue.banked).toBe(2);
+    expect(queue.dropped).toBe(0);
   });
 });

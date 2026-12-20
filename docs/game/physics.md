@@ -98,3 +98,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 - **Collision** is axis-aligned boxes resolved one axis at a time (x, z, then y). There is no swept
   test: it relies on one step's travel (≤ 0.67 units at max fall speed) being smaller than the
   player. Raise `maxFallSpeed` or speeds a lot and that stops holding.
+  - **Touching is not overlapping** (`overlaps`): standing on a block is not being inside it, and
+    nor is running into one by less than a nanometre (`OVERLAP_TOLERANCE`). Pushed out of a face,
+    she is put half her width from it, and her box's side half her width from that, which can
+    round a hair inside the block (`16 + 0.4 − 0.4` is `15.999999999999998`). Counted as inside,
+    the next axis pushed her out of another face, or up onto the block's top: 7 of the yard's
+    172 faces did it to her at the right step, alone or online
+    (`physics.test.ts`, "stays at a face where pushing her out lands a hair inside the block").

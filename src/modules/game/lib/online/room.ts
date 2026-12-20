@@ -26,11 +26,11 @@ import { createPlayerState, type PlayerState, stepPlayer } from '@/modules/game/
  * to another process. The server keeps rooms and their sockets; every rule of a room is here.
  *
  * **One tick** (`stepRoom`), 60 times a second: each seat's next input from its queue (two while
- * it catches up after a stall, `lib/online/inputQueue.ts`), and for each, `applyControls` and
- * `stepPlayer` against the level's blocks, with the shipped tuning's speed: the calls
- * single-player makes, with the same arguments. Every number that comes out must be finite and
- * inside the level, or that player goes back to her spawn. Then the tick is counted and the
- * room's state encoded once: the same bytes for every seat.
+ * it catches up after a stall, none while it waits for hers, `lib/online/inputQueue.ts`), and for
+ * each, `applyControls` and `stepPlayer` against the level's blocks, with the shipped tuning's
+ * speed: the calls single-player makes, with the same arguments. Every number that comes out must
+ * be finite and inside the level, or that player goes back to her spawn. Then the tick is counted
+ * and the room's state encoded once: the same bytes for every seat.
  *
  * - **Seats are a list**, as many as the room has. Nothing assumes two.
  * - **Players pass through each other**, in this milestone (the plan's decision 6): each seat
@@ -276,12 +276,14 @@ function moved(player: PlayerState, { input, setup }: MoveParams): PlayerState {
 /**
  * One tick of a seat: a step for each input its queue gives (two while it catches up, one
  * otherwise, and a step standing still when none has ever come), each checked as it comes out.
+ * While she waits for her inputs she is not stepped at all: her page steps her by them, and the
+ * server, taking them later, keeps to the same path.
  */
 function stepSeat(seat: Seat, { index, setup, tick }: StepSeatParams): SeatStep {
   const taken: TakenInput = seat.connected
     ? takeInput(seat.queue)
     : { queue: seat.queue, inputs: [], use: 'still' };
-  const steps = taken.inputs.length > 0 ? taken.inputs : [null];
+  const steps = taken.use === 'wait' ? [] : taken.inputs.length > 0 ? taken.inputs : [null];
   const resets: PlayerReset[] = [];
   const player = steps.reduce((from, input) => {
     const next = moved(from, { input, setup });

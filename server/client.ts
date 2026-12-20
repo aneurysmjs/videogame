@@ -290,12 +290,15 @@ export function reportAt(
     menu: 0,
     rules: [0, 0],
     network: [0, 0],
+    networkAt: null,
     snaps: 0,
     aheadMs: null,
     aheadMostMs: null,
     rttMs: null,
     rttMostMs: null,
     stateGapMostMs: 0,
+    marks: 0,
+    markMs: null,
     ...change,
   };
 }

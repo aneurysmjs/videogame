@@ -49,6 +49,9 @@ type EngineStatus = 'waiting' | 'loading' | 'running' | 'error';
 /** How long a line about who came or went stays, in ms. */
 const NEWS_FOR = 4_000;
 
+/** How long "Marked" stays after the player marks a glitch (key G), in ms. */
+const MARK_FOR = 1_000;
+
 const NEWS_KEYS: Record<SeatChange, MessageKey> = {
   joined: 'online.news.joined',
   dropped: 'online.news.dropped',
@@ -130,6 +133,8 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
   /** The seats as last shown, for what changed in the next roster. */
   const seatsRef = useRef(seats);
   const [news, setNews] = useState<SeatNews | null>(null);
+  /** The player's glitch marks (key G) so far, while the last is still shown; `null` after. */
+  const [marks, setMarks] = useState<number | null>(null);
   /** The pointer is locked to the game: she looks around with the mouse. */
   const [locked, setLocked] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -213,6 +218,10 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
               onLoading: loading.set,
               onFrame: (frame) => connection.noteFrame(frame),
               onCorrection: (correction) => connection.noteCorrection(correction),
+              onMark: () => {
+                connection.noteMark();
+                setMarks((shown) => (shown ?? 0) + 1);
+              },
             },
           });
           engineRef.current = engine;
@@ -274,6 +283,15 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
     const timer = setTimeout(() => setNews(null), NEWS_FOR);
     return () => clearTimeout(timer);
   }, [news]);
+
+  // A mark shows for a second after the last press.
+  useEffect(() => {
+    if (marks === null) {
+      return;
+    }
+    const timer = setTimeout(() => setMarks(null), MARK_FOR);
+    return () => clearTimeout(timer);
+  }, [marks]);
 
   const readout = useCallback((): Readout => {
     const stats = connectionRef.current?.stats();
@@ -441,7 +459,12 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
             )
           )}
           <LoadingBar progress={loading} className="absolute right-4 bottom-4" />
-          <NetReadout read={readout} detailed={detailed} className="absolute bottom-4 left-4" />
+          <NetReadout
+            read={readout}
+            detailed={detailed}
+            marked={marks !== null}
+            className="absolute bottom-4 left-4"
+          />
         </>
       )}
 

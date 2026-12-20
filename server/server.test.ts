@@ -218,7 +218,7 @@ describe('two players', () => {
 
     expect(room).toMatch(/^T[2-9A-HJ-NP-Z]{5}$/);
     expect(anaWelcome).toMatchObject({
-      v: 2,
+      v: 3,
       level: LEVEL,
       you: 0,
       seats: [{ name: 'Ana_G', connected: true }, null],
@@ -310,12 +310,14 @@ describe('dropping and returning', () => {
       await pause(1000 / 60);
     }
     await pause(200);
-    const where = (await newestState(ana)).seats[1]?.player.position;
     ben.socket.terminate();
 
     const dropped = await ana.next(
       (message) => message.t === 'roster' && message.seats[1]?.connected === false,
     );
+    // Waiting for his inputs, the server held him mid-stride; dropped, he slows to a stop.
+    await pause(200);
+    const where = (await newestState(ana)).seats[1]?.player.position;
     expect(dropped).toEqual({
       t: 'roster',
       seats: [
@@ -326,7 +328,7 @@ describe('dropping and returning', () => {
     expect((await newestState(ana)).seats[1]).toMatchObject({ connected: false });
 
     const back = await open(server, { address: '198.51.100.2' });
-    back.send({ t: 'hello', v: 2, ...VERSIONS, resume: benWelcome.resume, room });
+    back.send({ t: 'hello', v: 3, ...VERSIONS, resume: benWelcome.resume, room });
     const welcome = (await back.next(isWelcome)) as WelcomeMessage;
 
     expect(welcome).toMatchObject({ you: 1, returning: true });
@@ -343,7 +345,7 @@ describe('dropping and returning', () => {
     ben.socket.terminate();
     await ana.next((message) => message.t === 'roster' && message.seats[1] === null, 2000);
     const late = await open(server);
-    late.send({ t: 'hello', v: 2, ...VERSIONS, resume: benWelcome.resume, room });
+    late.send({ t: 'hello', v: 3, ...VERSIONS, resume: benWelcome.resume, room });
 
     expect(await refusedAs(late)).toEqual({
       code: CLOSE_CODES.unauthorized,
@@ -674,7 +676,7 @@ describe('what a client sends', () => {
         connected: true,
         dropped: expect.any(Number),
         caughtUp: expect.any(Number),
-        repeated: expect.any(Number),
+        waited: expect.any(Number),
         still: expect.any(Number),
         longestGapMs: expect.any(Number),
         cushion: expect.any(Number),
@@ -688,7 +690,7 @@ describe('what a client sends', () => {
         connected: true,
         dropped: 0,
         caughtUp: 0,
-        repeated: 0,
+        waited: 0,
         still: expect.any(Number),
         // No input has come from his page: the whole time is one gap.
         longestGapMs: expect.any(Number),
@@ -717,7 +719,7 @@ describe('what a client sends', () => {
           'connected',
           'dropped',
           'caughtUp',
-          'repeated',
+          'waited',
           'still',
           'longestGapMs',
           'cushion',
@@ -732,6 +734,7 @@ describe('what a client sends', () => {
           'network',
           'rules',
           'snaps',
+          'marks',
           'reports',
           'reportsDropped',
           'reportsRefused',
@@ -766,9 +769,10 @@ describe('what a page reports', () => {
       event: 'report',
       room,
       seat: 0,
+      // No correction of the network's to place, and no mark: neither is written.
       ...Object.fromEntries(
         Object.entries(reportAt(1, { inputs: 10, moving: 6, aheadMs: 50, rttMs: 3 })).filter(
-          ([key]) => key !== 't',
+          ([key]) => !['t', 'networkAt', 'marks', 'markMs'].includes(key),
         ),
       ),
       received: 10,
@@ -787,6 +791,15 @@ describe('what a page reports', () => {
 
     expect(await lineOf(server, (each) => each.event === 'report' && each.seq === 2)).toMatchObject(
       { received: 1, receivedMoving: 0 },
+    );
+
+    // Where the largest of the network's corrections came, and a glitch marked: both written.
+    const networkAt = { ms: 2310, x: -13.3, y: 0, z: -13.4, pending: 21 };
+    await pause(1000);
+    ana.send(reportAt(3, { network: [1, 40], networkAt, marks: 2, markMs: 1200 }));
+
+    expect(await lineOf(server, (each) => each.event === 'report' && each.seq === 3)).toMatchObject(
+      { network: [1, 40], networkAt, marks: 2, markMs: 1200 },
     );
   });
 
@@ -897,7 +910,7 @@ describe('each seat’s end', () => {
     'connections',
     'dropped',
     'caughtUp',
-    'repeated',
+    'waited',
     'still',
     'longestGapMs',
     'cushionMost',
@@ -912,6 +925,7 @@ describe('each seat’s end', () => {
     'network',
     'rules',
     'snaps',
+    'marks',
     'reports',
     'reportsDropped',
     'reportsRefused',

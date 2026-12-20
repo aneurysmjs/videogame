@@ -15,9 +15,9 @@ import {
 } from '@/modules/game/lib/online/protocol';
 
 const VERSIONS = { rules: '0123456789abcdef', content: 'fedcba9876543210' };
-const MAKE = { t: 'hello', v: 2, ...VERSIONS, ticket: 'a.b.c', room: null, level: 'yard' };
-const JOIN = { t: 'hello', v: 2, ...VERSIONS, ticket: 'a.b.c', room: 'K7QF3M' };
-const RESUME = { t: 'hello', v: 2, ...VERSIONS, resume: 'r3sume-token', room: 'K7QF3M' };
+const MAKE = { t: 'hello', v: 3, ...VERSIONS, ticket: 'a.b.c', room: null, level: 'yard' };
+const JOIN = { t: 'hello', v: 3, ...VERSIONS, ticket: 'a.b.c', room: 'K7QF3M' };
+const RESUME = { t: 'hello', v: 3, ...VERSIONS, resume: 'r3sume-token', room: 'K7QF3M' };
 const INPUT = {
   t: 'input',
   seq: 1042,
@@ -45,12 +45,15 @@ const REPORT: ReportMessage = {
   menu: 0,
   rules: [0, 0],
   network: [4, 12.34],
+  networkAt: { ms: 2310, x: -13.3, y: 0, z: -13.4, pending: 21 },
   snaps: 0,
   aheadMs: 183,
   aheadMostMs: 250,
   rttMs: 121,
   rttMostMs: 188,
   stateGapMostMs: 67,
+  marks: 1,
+  markMs: 2600,
 };
 
 const PLAYER = {
@@ -64,7 +67,7 @@ const PLAYER = {
 };
 const WELCOME = {
   t: 'welcome',
-  v: 2,
+  v: 3,
   room: 'K7QF3M',
   level: 'yard',
   seats: [{ name: 'Ana_G', connected: true }, null],
@@ -97,8 +100,8 @@ const MISMATCH = { ok: false, reason: 'version_mismatch' };
 describe('readClientMessage', () => {
   it('reads the plan’s own examples of each message', () => {
     const examples = [
-      '{"t":"hello","v":2,"ticket":"…","rules":"3fa9c2d1","content":"5b0e19a4c2f7d6e8","room":"K7QF3M"}',
-      '{"t":"hello","v":2,"ticket":"…","rules":"3fa9c2d1","content":"5b0e19a4c2f7d6e8","room":null,"level":"yard"}',
+      '{"t":"hello","v":3,"ticket":"…","rules":"3fa9c2d1","content":"5b0e19a4c2f7d6e8","room":"K7QF3M"}',
+      '{"t":"hello","v":3,"ticket":"…","rules":"3fa9c2d1","content":"5b0e19a4c2f7d6e8","room":null,"level":"yard"}',
       '{"t":"input","seq":1042,"forward":1,"strafe":0,"turn":0,"jump":false,"yaw":1.5708,"pointing":0.42,"at":88213}',
       '{"t":"ping","at":88213.5}',
       '{"t":"leave"}',
@@ -265,12 +268,22 @@ describe('a report', () => {
 
   it('is read as a page sends one, with nothing yet where the page has nothing', () => {
     expect(readClient(REPORT)).toEqual({ ok: true, message: REPORT });
-    const early = { ...REPORT, aheadMs: null, aheadMostMs: null, rttMs: null, rttMostMs: null };
+    const early = {
+      ...REPORT,
+      network: [0, 0],
+      networkAt: null,
+      aheadMs: null,
+      aheadMostMs: null,
+      rttMs: null,
+      rttMostMs: null,
+      marks: 0,
+      markMs: null,
+    };
     expect(readClient(early)).toEqual({ ok: true, message: early });
   });
 
   it('takes every figure up to its bound, and none past it', () => {
-    const { count, ms, cm } = REPORT_BOUNDS;
+    const { count, ms, cm, metres } = REPORT_BOUNDS;
     const most = {
       ...REPORT,
       ms,
@@ -279,7 +292,10 @@ describe('a report', () => {
       hiddenMs: ms,
       rules: [count, cm],
       network: [count, cm],
+      networkAt: { ms, x: -metres, y: metres, z: -metres, pending: count },
       rttMostMs: ms,
+      marks: count,
+      markMs: ms,
     };
     expect(readClient(most).ok).toBe(true);
     expect(encodeMessage(most as ReportMessage).length).toBeLessThan(MAX_CLIENT_FRAME);
@@ -287,6 +303,9 @@ describe('a report', () => {
     expect(readClient({ ...REPORT, frames: count + 1 })).toEqual(REFUSED(['frames']));
     expect(readClient({ ...REPORT, hiddenMs: ms + 1 })).toEqual(REFUSED(['hiddenMs']));
     expect(readClient({ ...REPORT, network: [1, cm + 1] })).toEqual(REFUSED(['network']));
+    const far = { ...REPORT.networkAt, x: metres + 1 };
+    expect(readClient({ ...REPORT, networkAt: far })).toEqual(REFUSED(['networkAt']));
+    expect(readClient({ ...REPORT, marks: count + 1 })).toEqual(REFUSED(['marks']));
   });
 
   it('is refused, closing nothing, for any figure that is not one, naming the fields that broke', () => {
@@ -299,6 +318,9 @@ describe('a report', () => {
       [{ ...REPORT, rules: [1, 2, 3] }, ['rules']],
       [{ ...REPORT, seq: undefined, ms: undefined }, ['seq', 'ms']],
       [{ ...REPORT, browser: 'Firefox' }, ['browser']],
+      [{ ...REPORT, networkAt: { ...REPORT.networkAt, account: 'a' } }, ['networkAt']],
+      [{ ...REPORT, networkAt: undefined }, ['networkAt']],
+      [{ ...REPORT, markMs: -1 }, ['markMs']],
       [{ ...REPORT, 'a key with spaces': 1 }, ['?']],
     ];
     for (const [report, fields] of broken) {
@@ -387,8 +409,8 @@ describe('readServerMessage', () => {
 });
 
 describe('the protocol', () => {
-  it('is version 2', () => {
-    expect(PROTOCOL_VERSION).toBe(2);
+  it('is version 3', () => {
+    expect(PROTOCOL_VERSION).toBe(3);
   });
 
   it('closes with the plan’s codes, one each, from 4000', () => {

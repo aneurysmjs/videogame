@@ -7,6 +7,7 @@ import {
   type KeyPress,
   keyUp,
   readIntent,
+  readMarkKey,
   readReloadKey,
   readWeaponKey,
 } from '@/modules/game/lib/keyboard';
@@ -191,5 +192,31 @@ describe('isGameKey', () => {
     expect(isGameKey(press('KeyF'))).toBe(false);
     expect(isGameKey(press('Tab'))).toBe(false);
     expect(isGameKey(press('KeyW', { ctrlKey: true }))).toBe(false);
+  });
+});
+
+describe('readMarkKey', () => {
+  it('counts each press of G once, then consumes them', () => {
+    const twice = keyDown(keyUp(down('KeyG'), 'KeyG'), press('KeyG'));
+    const read = readMarkKey(twice);
+
+    expect(read.marks).toBe(2);
+    expect(readMarkKey(read.state).marks).toBe(0);
+  });
+
+  it('does not count a held key as more presses, nor a press with a modifier', () => {
+    const held = keyDown(readMarkKey(down('KeyG')).state, press('KeyG', { repeat: true }));
+
+    expect(readMarkKey(held).marks).toBe(0);
+    expect(isGameKey(press('KeyG', { metaKey: true }))).toBe(false);
+    expect(readMarkKey(keyDown(INITIAL_KEYBOARD, press('KeyG', { ctrlKey: true }))).marks).toBe(0);
+  });
+
+  it('leaves the rest of the keyboard as it was', () => {
+    const read = readMarkKey(down('KeyW', 'KeyR', 'KeyG'));
+
+    expect(readIntent(read.state).intent.forward).toBe(1);
+    expect(readReloadKey(read.state).reload).toBe(true);
+    expect(readMarkKey(down('KeyW')).state).toEqual(down('KeyW'));
   });
 });

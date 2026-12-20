@@ -92,15 +92,28 @@ export function playerBox(p: Vec3): Box {
   };
 }
 
-/** Strict on purpose: touching faces don't overlap, so standing *on* a block isn't inside it. */
+/**
+ * How far two boxes may run into each other, in metres, and not overlap: a nanometre. Pushed out
+ * of a face, she is put at `face ± half`, and her box's side at that `± half` again, which can
+ * round a hair inside the block (`16 + 0.4 − 0.4` is `15.999999999999998`). Counted as inside, the
+ * next pass would push her out of another face, or up onto the block's top.
+ */
+export const OVERLAP_TOLERANCE = 1e-9;
+
+/**
+ * Strict on purpose: touching faces don't overlap, so standing *on* a block isn't inside it; nor
+ * does running in by less than `OVERLAP_TOLERANCE`.
+ */
 export function overlaps(a: Box, b: Box): boolean {
+  const e = OVERLAP_TOLERANCE;
+
   return (
-    a.min.x < b.max.x &&
-    a.max.x > b.min.x &&
-    a.min.y < b.max.y &&
-    a.max.y > b.min.y &&
-    a.min.z < b.max.z &&
-    a.max.z > b.min.z
+    a.min.x < b.max.x - e &&
+    a.max.x > b.min.x + e &&
+    a.min.y < b.max.y - e &&
+    a.max.y > b.min.y + e &&
+    a.min.z < b.max.z - e &&
+    a.max.z > b.min.z + e
   );
 }
 
