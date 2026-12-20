@@ -7,9 +7,11 @@ src/modules/game/
   content/      # what the game is made of, as JSON (see "Content" below): checked, never code
     enemies/    #   a type of enemy a file (soldier.json, runner.json, rocketeer.json): drop one
                 #   in, a new type
-    player.json #   the player: model folder, tuning defaults, hold, holds (a place of its own
-                #   by a weapon's id: her launcher's shoulder), arsenal (every weapon she may
-                #   carry) and loadout (those she carries, on keys 1 to 4 in order)
+    player.json #   the player: her id (what a loadout names her by), model folder, tuning
+                #   defaults, hold, holds (a place of its own by a weapon's id: her launcher's
+                #   shoulder), arsenal (every weapon she may carry), carries (a pick's caps:
+                #   2 weapons) and loadout (those she carries when none is picked, on keys 1
+                #   to 4 in order: all four, until there is a screen to pick)
     weapons/    #   a weapon a file (rifle.json, light-rifle.json, compact-gun.json,
                 #   iron-reaper.json, rocket-launcher.json, grenade-launcher.json,
                 #   laser.json), named for its id: its look (and model, if it has one), its
@@ -25,7 +27,9 @@ src/modules/game/
                 #   workbench's), named for its id: floor, spawn, blocks, patrols, decor
     props/      #   a prop a file: its model in assets/props/ and how it fits a box (wall.json)
   lib/          # pure game logic: no three.js, no DOM, no React — unit-tested
-    content.ts  # the definitions' types (EnemyDefinition, WeaponDefinition, Content…),
+    content.ts  # the definitions' types (EnemyDefinition, WeaponDefinition, Content…; Loadout,
+                #   { character, weapons }, and DefaultLoadout, her file's, without the
+                #   character; CarryCaps),
                 #   rosterOf, defaultTuning,
                 #   contentProblems (what the schema can't see: sounds exist, numbers fit the rules;
                 #   its weapons' part is weaponRegistry.ts's weaponProblems)
@@ -37,7 +41,7 @@ src/modules/game/
                 #   id, once a step) and tunedParts (one part of each that has it), tunedDefinition
                 #   (a weapon's file with the tuning written in: the editor's export), carriedBy (a
                 #   character's weapon as it carries it), heldAt (where she holds a weapon),
-                #   carriedOf (the weapons a loadout carries, on her keys), laserOf and
+                #   carriedOf (the weapons of a loadout, on her keys), laserOf and
                 #   launcherOf (the first that fires a beam, rockets), carriersOf,
                 #   weaponProblems (every check of the
                 #   weapons and who carries them) and weaponModelProblems (a model not in
@@ -72,6 +76,16 @@ src/modules/game/
                 #   then the one picked coming up, in the step's seconds), switchPhaseOf
                 #   (equipping, unequipping), settleSwitch (she went down); drawnSwitch and
                 #   switchShare (what the view and the HUD draw of it, read never)
+    slots.ts    # slots filled from a pool of items by id, knowing nothing of what they are
+                #   (her weapons on her keys; a drone's bays later): SlotRules (min, max,
+                #   distinct, ordered), slotProblems, and the edits a screen makes: putInSlot
+                #   (one already in another slot changes places), removeFromSlot, swapSlots
+    loadout.ts  # a loadout's rules (phase 2 of the loadout), for the screen and the server
+                #   alike: findCharacter / characterOf (one by id), defaultLoadout (her file's,
+                #   as hers), loadoutRulesOf (her caps as SlotRules), loadoutProblems (a loadout
+                #   against her arsenal and caps, one beam at most: LoadoutProblem, part, check,
+                #   items, message) and defaultLoadoutProblems (her file's, held to her keys
+                #   until there is a screen, for contentProblems)
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state; a jump, and one more in
                 #   the air (risingOnAirJump); knock (a blast throws her)
     controls.ts # intent + camera + pointer → camera yaw, heading (to the pointer) and MoveInput
@@ -221,7 +235,7 @@ src/modules/game/
                 #   weaponHud (which weapon is in her hand, how far her launcher has reloaded,
                 #   her magazines: magazineHud, her laser's heat: heatHud, how far a switch
                 #   has gone), sameWeaponHud, and
-                #   weaponSlots (her loadout's weapons on their keys)
+                #   weaponSlots (a loadout's weapons on their keys)
     sound.ts    # hear(): how loud and on which side a sound is for the player; per-sound volumes;
                 #   hum(): the laser's loop, louder and higher as the beam swings; sizzle(): its
                 #   other loop, where it lands; clankLoudness, paceClatter: the pieces' knocks

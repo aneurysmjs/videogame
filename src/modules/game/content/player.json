@@ -1,5 +1,6 @@
 {
-  "notes": "Her hold is what her arms reach (they are short). Her arsenal is the weapons she may carry, and her loadout the ones she carries when no other is given, in the order of her keys: the compact gun on key 1, the rocket launcher on 2, the grenade launcher on 3 and the laser on 4. She holds the rocket launcher on her right shoulder (its hold of its own, in `holds`): the tube over it, beside her head, her right hand on its grip. Every other weapon of hers is held where her gun is. She walks at 3 m/s, under the 3.5 m/s her run plays from, and runs at 6 m/s while Shift is held.",
+  "id": "player",
+  "notes": "Her hold is what her arms reach (they are short). Her arsenal is the weapons she may carry; she carries 2 of them at most in a loadout picked for her (carries), and her own loadout the ones she carries when none is picked, in the order of her keys: the compact gun on key 1, the rocket launcher on 2, the grenade launcher on 3 and the laser on 4. Her own loadout keeps all four until there is a screen to pick one. She holds the rocket launcher on her right shoulder (its hold of its own, in `holds`): the tube over it, beside her head, her right hand on its grip. Every other weapon of hers is held where her gun is. She walks at 3 m/s, under the 3.5 m/s her run plays from, and runs at 6 m/s while Shift is held.",
   "model": "player",
   "clips": {
     "idle": "Idle_11",
@@ -34,6 +35,9 @@
     }
   },
   "arsenal": ["compact-gun", "rocket-launcher", "grenade-launcher", "laser"],
+  "carries": {
+    "weapons": 2
+  },
   "loadout": {
     "weapons": ["compact-gun", "rocket-launcher", "grenade-launcher", "laser"]
   }

@@ -308,8 +308,9 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   see them), `everyKind(tuning)` (every type tuned alike, and armed alike: the first kind's
   weapon unless given one), `TEST_CONTENT` (definitions, with
   `TEST_BRUTE`, a third type made only of fixture data, to show a new type needs no table, and
-  carrying `TEST_CANNON`, a weapon made only of fixture data; her `arsenal` and `loadout` are
-  her four weapons, on keys 1 to 4), the weapons `TEST_RIFLE`,
+  carrying `TEST_CANNON`, a weapon made only of fixture data; her `id` is `test-player`, her
+  `arsenal` and `loadout` are her four weapons, on keys 1 to 4, and she `carries` 2 in a pick,
+  her own loadout of four held to her keys as the shipped one is), the weapons `TEST_RIFLE`,
   `TEST_LIGHT_RIFLE` and `TEST_GUN`, `TEST_HOLD`, `TEST_PLAYER_HOLD`, `TEST_SOUNDS`,
   `TEST_WIELDERS` (each character's `carriedBy`: hold and design; `launcher`, hers on key 2, on
   her shoulder; `laser`, hers on key 4),

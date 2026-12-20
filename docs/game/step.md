@@ -42,8 +42,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **What it is played on is not state** (`GameSetup`: the level, the content, the weapons
     her loadout carries on her keys (`carried`; see Weapons, "Her loadout"), the enemies' world
     with its roster and seed, the tuning, the mode, untouchable),
-    made by `gameSetup({ content, level, tuning, seed, loadout })` (her file's loadout unless one
-    is given). The handle's setters change one or
+    made by `gameSetup({ content, level, tuning, seed, loadout })`: a whole loadout
+    (`{ character, weapons }`), her file's own unless one is given (`defaultLoadout`), whose
+    character must be the content's (`characterOf` throws on another). It plays any loadout of
+    her keys: her cap is a pick's, checked by `loadoutProblems` where a pick is made (see
+    Weapons, "Her loadout"). The handle's setters change one or
     the other: `retuneSetup` and `retuneGame` for new tuning, `respawnEnemies(state, world)`.
   - **What she asks of it** (`GameInput`): the keys' intent, the camera's yaw, the trigger (of
     the weapon in her hand, her laser's beam too), the weapon picked (`pick`: 1 to 4, or none), the reload key

@@ -751,7 +751,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     file, or that is in it twice; a loadout of none or more than 4 weapons, with one not in her
     arsenal, one on two keys (its state is kept by its id), or two that fire a beam (her beam's
     state is one: one beam at most); a place of its own for a weapon not in her arsenal. Every
-    place of hers is held over a barricade, as before.
+    place of hers is held over a barricade, as before. Since phase 2 her loadout's part is the
+    loadout's rules' (`defaultLoadoutProblems`, below), and the registry keeps her arsenal and her
+    holds.
   - **The Fit tab** (see the workbench): her launcher's group is now "Hold of its own" (`ownHold`),
     for the first weapon of her arsenal that has one (`ownHeldOf`); the weapon she carries is the
     first of her loadout (`carriedWeaponOf`), and picking another puts it first.
@@ -763,7 +765,65 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     start again), and so did the game server's content hash and bundle (a merge redeploys it); its
     rules hash did not.
   - **Left for the phases after**: a screen to pick her weapons, a cap of 2 (her file carries 4 for
-    now), Q to swap, fetching only the models she carries, and keeping her pick.
+    now; phase 2 put the cap in her file, for a pick), Q to swap, fetching only the models she
+    carries, and keeping her pick.
+- **Her loadout's rules: who plays, her caps, and a pick checked** (`lib/loadout.ts`,
+  `lib/slots.ts`; phase 2 of the owner's loadout spec, 2026-12-20: the rules, no screen yet). Pure,
+  in `lib/`, so the screen that picks a loadout and the game server that is sent one check it with
+  the same rule.
+  - **A loadout is who plays and what she carries** (`Loadout`, `lib/content.ts`:
+    `{ character, weapons }`). Her drones will be one more field; whatever takes a loadout takes it
+    whole (`loadoutProblems`, `gameSetup`) or takes its weapons alone (`carriedOf` and
+    `weaponSlots`, a `Pick<Loadout, 'weapons'>`), so none of them changes for it. Her file's
+    `loadout` keeps its JSON (`{ "weapons": [...] }`) under its own type, `DefaultLoadout` (a
+    `Loadout` without its character, which is the file's), so it gains what a loadout gains.
+    `defaultLoadout(player)` makes it a whole loadout, hers.
+  - **Her file says who she is and what she may carry**: `"id": "player"` (a name, as a weapon's
+    id is: what a pick is kept under and checked against; her file will be named for it once the
+    characters are `content/characters/<id>.json`, as a weapon's is) and
+    `"carries": { "weapons": 2 }` (`CarryCaps`: 1 to 4, her keys, says the schema). Characters
+    are one, for now: `findCharacter` and `characterOf` find her by id (`characterOf` throws,
+    naming the one there is), and only they change when there are more.
+  - **Slots, knowing nothing of what fills them** (`lib/slots.ts`): `SlotRules` (`min`, `max`,
+    `distinct`, `ordered`) over ids, so a drone's bays (repeats allowed, places meaning nothing)
+    take the same rules. A pick is a list, filled from the first slot with no gaps (the first on
+    key 1). `slotProblems` finds fewer than `min`, more than `max`, an item not offered, and one
+    in two slots where each is in one (`distinct`). The edits a screen makes: `putInSlot` (in
+    place of what is there, or after the last filled; where each item is in one slot and it is in
+    another already, the two change places), `removeFromSlot` (those after it move up a slot; it
+    may leave fewer than `min`), and `swapSlots` (the first two unless told: what Q will do).
+    Where places mean nothing (`ordered: false`), moving an item does nothing. Each returns the
+    same list when nothing changes, and no edit fills more than `max` or puts an item in two
+    slots where each is in one.
+  - **Her rules and a pick's problems** (`lib/loadout.ts`): `loadoutRulesOf(character)` gives her
+    weapons' `SlotRules`: 1 at least (she always has one in her hand), as many as she `carries`
+    at most, each on one key, on her keys in order. `loadoutProblems(loadout, { content })` holds
+    a loadout to them: its character is one the content has (else that alone: there is no
+    arsenal to hold the rest to), and its weapons keep to her cap, her arsenal, one a key, and
+    one beam at most. Each `LoadoutProblem` says where (`part`: character or weapons), what
+    (`check`: a slot's, `unknown` or `beams`), the ids it is about, and a sentence (not
+    translated: a screen words what a player reads from the rest).
+  - **Her cap is a pick's, for now** (the owner's choice): her file's own loadout keeps her four
+    weapons, so the game plays as it did until the screen ships. `contentProblems` checks her
+    file's loadout with the same rule (`defaultLoadoutProblems`), held to her keys (1 to 4)
+    rather than her cap; once the screen ships (phase 5), her file's loadout comes within her cap
+    and is held to it as any pick. The messages are those of phase 1, worded by the loadout's
+    rules: "The player's loadout carries 0 weapons: "player" carries 1 to 4, one a key."
+  - **The setup takes a whole loadout** (`gameSetup({ …, loadout })`, her own unless given): its
+    character must be the content's (`characterOf` throws on another), and it plays any loadout
+    of her keys (`carriedOf` still throws on none or more than 4). Her cap is checked where a
+    pick is made, by the screen and later the server, not by the game.
+  - **The game plays the same**: her own loadout is her four weapons on the same keys. The yard as
+    shipped, replayed 3,200 steps for each of two seeds (moving, running, jumping, bursts, every
+    key, the beam, rockets, grenades, reloads; switches, cuts, blasts and a respawn among its
+    events), gave every step's state and events the same before (a worktree of `main`) and
+    after. `server/` and `lib/online/` are as they were, and the rules hash did not change (none
+    of its 12 files did). Her file changed, so the levels' content versions changed (leaderboard
+    bests start again), and so did the game server's content hash and bundle (a merge redeploys
+    it). The new rules are not in the server's bundle: it checks no loadout yet.
+  - **Left for the phases after**: storage and zod for a saved pick, categories, stat tables, any
+    screen, Q, fetching only the models she carries (phases 3 to 5), and holding her file's
+    loadout to her cap (phase 5).
 - **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
   `content/weapons/rocket-launcher.json`): a weapon with a `launcher` (a `LauncherTuning`) fires
   rockets, not shots.

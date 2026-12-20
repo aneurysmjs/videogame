@@ -184,11 +184,15 @@ export interface WeaponSlot {
 }
 
 /**
- * The weapons of `loadout` on their keys, in its order: its first on 1, and so on. The reload
+ * The weapons of `loadout` (a whole loadout or her file's own) on their keys, in its order: its
+ * first on 1, and so on. The reload
  * shown with `reloads` is a launcher's cooldown (a weapon that fires rockets); a magazine's rounds
  * and reload come in the reports (`WeaponHud.magazines`), as the tuning has them.
  */
-export function weaponSlots({ weapons }: Pick<Content, 'weapons'>, loadout: Loadout): WeaponSlot[] {
+export function weaponSlots(
+  { weapons }: Pick<Content, 'weapons'>,
+  loadout: Pick<Loadout, 'weapons'>,
+): WeaponSlot[] {
   return loadout.weapons.map((id, index) => {
     const weapon = weaponOf(weapons, id);
 
