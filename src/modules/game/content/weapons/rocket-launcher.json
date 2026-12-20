@@ -1,7 +1,7 @@
 {
   "id": "rocket-launcher",
   "label": "Rocket launcher",
-  "notes": "A tube held at the shoulder's height, firing one rocket a press of the trigger, and no faster than 20 a minute, one every 3 s (its fire rate, whoever holds it): holding the trigger sends no second one. Drawn as a tube (`form`), low-poly, with a sight on its left side. A rocket is slow enough to see coming and to sidestep (18 m/s, as slow as the rifle's bolts), bursts where it hits or 60 m out, and its blast takes 40 points of health at its centre (of the player's 100, a soldier's 75), a quarter of that at its 3.5 m edge, from everyone in it, the one who fired it too, as much as it sees of them (a barricade hides the legs, a wall all). It throws the player as hard as it hurts her: 9 m/s at its centre, away from it and off her feet. It pushes what moves freely with 400 N·s at its centre, less to its edge as its damage: a soldier cut at the chest (some 58 kg above, 45 below, at a body's density) at 7 and 9 m/s, a piece of 20 kg or less as fast as anything goes, 20 m/s. A square hit adds 10, on her or an enemy alike. Its shot is the rocket: its width and length are the rocket's, its colour the exhaust, its impact colour the blast. The laser cuts a rocket in flight: its halves fall as duds. It is 20 cm thick and a metre long so that a cut anywhere along its body leaves two pieces worth keeping (over 3 L each): thinner, a cut off its middle was a graze, and it flew on. Its recoil is only seen: the tube jumps 8 cm back on her shoulder and its muzzle tips up 5°, the view tips up 1°, all back in 0.4 s; her aim never moves. It is heavy: the mouse aims at 0.8 of the camera's speed with it. It is slow to switch: once the weapon in her hands is away, it comes up onto her shoulder in two thirds of a second (its switch: 1.5 times a second), and goes away in a third (3 a second); it fires only once it is up.",
+  "notes": "A tube held at the shoulder's height, firing one rocket a press of the trigger, and no faster than 20 a minute, one every 3 s (its fire rate, whoever holds it): holding the trigger sends no second one. Drawn as a tube (`form`), low-poly, with a sight on its left side. A rocket is a 2.6 kg rod in the physics engine's world, as real as it can be: it leaves the tube at 25 m/s (you see it go), its motor lights 0.15 s out (about 4 m) and pushes 160 N for 0.8 s, taking it to about 60 m/s 30 m out and 70 m/s at its most; the air drags on it (a drag coefficient of 0.4 on its 20 cm front), the Earth's gravity pulls it (0.3924 of the world's 25 is 9.81 m/s²), so it drops about 4 m over 30 m, and its fins keep its nose into its flight. It is still slow enough at the start to sidestep from afar. Its fuze arms 5 m out of the tube: anything it touches nearer, it bounces off as a dud, and the first person it strikes takes 10, a blow. Its sight allows for the drop: the tube tilts up, and the rocket comes down through the crosshair's point. It bursts where it hits or 60 m out, and its blast takes 40 points of health at its centre (of the player's 100, a soldier's 75), a quarter of that at its 3.5 m edge, from everyone in it, the one who fired it too, as much as it sees of them (a barricade hides the legs, a wall all). It throws the player as hard as it hurts her: 9 m/s at its centre, away from it and off her feet. It pushes what moves freely with 400 N·s at its centre, less to its edge as its damage: a soldier cut at the chest (some 58 kg above, 45 below, at a body's density) at 7 and 9 m/s, a piece of 20 kg or less as fast as anything goes, 20 m/s. A square hit adds 10, on her or an enemy alike. Its shot is the rocket: its width and length are the rocket's, its colour the exhaust, its impact colour the blast. Its backblast reaches 4 m behind the tube, 60° wide, as the rocket leaves: 30 points right behind it, nothing at its end, and a throw of 6 m/s, on anyone but the one who fires it (rocketeers hold their fire with an ally behind them). The laser cuts a rocket in flight: its halves fall as duds. It is 20 cm thick and a metre long so that a cut anywhere along its body leaves two pieces worth keeping (over 3 L each): thinner, a cut off its middle was a graze, and it flew on. Its recoil is only seen: the tube jumps 8 cm back on her shoulder and its muzzle tips up 5°, the view tips up 1°, all back in 0.4 s; her aim never moves. It is heavy: the mouse aims at 0.8 of the camera's speed with it. It is slow to switch: once the weapon in her hands is away, it comes up onto her shoulder in two thirds of a second (its switch: 1.5 times a second), and goes away in a third (3 a second); it fires only once it is up.",
   "look": {
     "body": "#4b5a3a",
     "accent": "#ff8a3d",
@@ -25,7 +25,7 @@
     "glow": "#ff8a2a"
   },
   "tuning": {
-    "speed": 18,
+    "speed": 25,
     "damage": 10
   },
   "fire": {
@@ -47,10 +47,21 @@
   },
   "launcher": {
     "range": 60,
+    "armDistance": 5,
     "blastRadius": 3.5,
     "blastDamage": 40,
     "edgeDamage": 0.25,
     "blastPush": 400,
-    "knockback": 9
+    "knockback": 9,
+    "thrust": 160,
+    "motorBurn": 0.8,
+    "motorDelay": 0.15,
+    "mass": 2.6,
+    "dragCoefficient": 0.4,
+    "gravityScale": 0.3924,
+    "backblastLength": 4,
+    "backblastAngle": 60,
+    "backblastDamage": 30,
+    "backblastThrow": 6
   }
 }

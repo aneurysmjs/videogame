@@ -306,6 +306,13 @@ function fakeWorld(): FakeWorld {
       push(id) {
         calls.push(`push ${id}`);
       },
+      addRod(spec) {
+        calls.push(`add rod ${spec.id}`);
+        held.set(spec.id, spec);
+      },
+      orient(id) {
+        calls.push(`orient ${id}`);
+      },
       place(movers) {
         calls.push(`place ${movers.map(({ id }) => id).join(',')}`);
       },

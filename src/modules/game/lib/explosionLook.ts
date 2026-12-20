@@ -1,9 +1,10 @@
 import { EXPLOSION } from '@/modules/game/lib/explosions';
 import { chance } from '@/modules/game/lib/hash';
 import type { Box, Vec3 } from '@/modules/game/lib/level';
+import { add, cross, dot, length, scale, unit } from '@/modules/game/lib/vec3';
 
 /**
- * How a grenade's blast looks, as pure functions of its id and its age: where each of its flames,
+ * How a blast looks, as pure functions of its id and its age: where each of its flames,
  * sparks and puffs of smoke is, how big and how solid, so the view only draws them and a test
  * replays them. Nothing here is random: what differs between two blasts is rolled from their ids
  * (`chance`).
@@ -12,8 +13,10 @@ import type { Box, Vec3 } from '@/modules/game/lib/level';
  * weapon's colours, sparks flying out and falling, and a shockwave running over the ground out to
  * the blast's radius, so it shows how far it reached. By `BLAST_LOOK.fire` (1 s) all of that is
  * over, the light under it too; its smoke rises, spreads and thins until `BLAST_LOOK.lingers`.
+ * A rocket's blast looks the same, at its own radius and in its own weapon's colours.
  *
- * A rocket's blast is still drawn as its fireball (`engine/explosions.ts`).
+ * It opens away from what it went off against (`facingAt`): up off the floor, out from a wall's
+ * face, so none of it is lost inside the wall. Its smoke still rises, and its sparks still fall.
  */
 
 /** A range a number is rolled in. */
@@ -84,7 +87,11 @@ export const BLAST_LOOK = {
   glow: { lasts: 0.45, size: 3.2 },
   /** How far over the ground what lies on it is drawn: on it, it fights the floor for pixels. */
   lift: 0.03,
+  /** Metres from a surface within which a blast went off against it, and opens away from it. */
+  against: 0.5,
 } as const;
+
+const UP: Vec3 = { x: 0, y: 1, z: 0 };
 
 /** A flame, the flash or a puff of smoke: a soft blob facing the camera. */
 export interface BlastPuff {
@@ -145,6 +152,8 @@ export interface BlastLookParams {
   radius: number;
   /** How high the ground under it is (`groundBelow`). */
   ground: number;
+  /** Which way it opens (`facingAt`): up, unless given. */
+  facing?: Vec3;
 }
 
 /** Which roll a number is: each part of a blast rolls its own. */
@@ -187,6 +196,22 @@ function outAndUp(up: number, round: number): Vec3 {
   return { x: flat * Math.cos(angle), y, z: flat * Math.sin(angle) };
 }
 
+/**
+ * `way`, a way out and up, turned so that up is `facing`: out and away from a wall's face, say.
+ * Turned about the level axis square to both, by the angle between them.
+ */
+function opened(way: Vec3, facing: Vec3): Vec3 {
+  const cos = facing.y;
+  if (cos > 1 - 1e-9) {
+    return way;
+  }
+
+  const axis = unit({ x: facing.z, y: 0, z: -facing.x }) ?? { x: 1, y: 0, z: 0 };
+  const sin = Math.sqrt(Math.max(0, 1 - cos * cos));
+
+  return add(add(scale(way, cos), cross(axis, way), sin), axis, dot(axis, way) * (1 - cos));
+}
+
 /** `at` moved by `by` times `along`. */
 function moved(at: Vec3, along: Vec3, by: number): Vec3 {
   return { x: at.x + along.x * by, y: at.y + along.y * by, z: at.z + along.z * by };
@@ -216,12 +241,43 @@ export function groundBelow(at: Vec3, blocks: readonly Box[]): number {
   return ground;
 }
 
+/** How far `value` is outside `low`..`high`, signed: 0 within. */
+function outside(value: number, low: number, high: number): number {
+  return value < low ? value - low : value > high ? value - high : 0;
+}
+
+/**
+ * Which way a blast at `at` opens: away from the floor, a block's top and the faces of blocks it
+ * went off within `BLAST_LOOK.against` of, all of them at once (in a corner, out of it). Up, when
+ * it went off against nothing (in the air, on someone).
+ */
+export function facingAt(at: Vec3, blocks: readonly Box[]): Vec3 {
+  const { against } = BLAST_LOOK;
+  // The floor is at 0; a block's top is one of the faces the loop finds.
+  let away = at.y <= against ? UP : { x: 0, y: 0, z: 0 };
+
+  for (const { min, max } of blocks) {
+    const off = {
+      x: outside(at.x, min.x, max.x),
+      y: outside(at.y, min.y, max.y),
+      z: outside(at.z, min.z, max.z),
+    };
+    const out = unit(off);
+    if (out && length(off) <= against) {
+      away = add(away, out);
+    }
+  }
+
+  return unit(away) ?? UP;
+}
+
 interface PartParams extends BlastLookParams {
   /** How far its fire reaches. */
   reach: number;
+  facing: Vec3;
 }
 
-function flashOf({ age, at, reach }: PartParams): BlastPuff | null {
+function flashOf({ age, at, reach, facing }: PartParams): BlastPuff | null {
   const { lasts, from, to } = BLAST_LOOK.flash;
 
   if (age >= lasts) {
@@ -231,14 +287,14 @@ function flashOf({ age, at, reach }: PartParams): BlastPuff | null {
   const t = age / lasts;
 
   return {
-    at: moved(at, { x: 0, y: 1, z: 0 }, reach * 0.2),
+    at: moved(at, facing, reach * 0.2),
     size: reach * (from + (to - from) * t),
     opacity: (1 - t) ** 2,
     heat: 1,
   };
 }
 
-function flamesOf({ id, age, at, reach }: PartParams): BlastPuff[] {
+function flamesOf({ id, age, at, reach, facing }: PartParams): BlastPuff[] {
   const { count, spread, out, lasts, size, rise } = BLAST_LOOK.flames;
   const flames: BlastPuff[] = [];
 
@@ -248,9 +304,9 @@ function flamesOf({ id, age, at, reach }: PartParams): BlastPuff[] {
       continue;
     }
 
-    const way = outAndUp(
-      0.15 + 0.85 * chance([id, n, ROLL.flameUp]),
-      chance([id, n, ROLL.flameRound]),
+    const way = opened(
+      outAndUp(0.15 + 0.85 * chance([id, n, ROLL.flameUp]), chance([id, n, ROLL.flameRound])),
+      facing,
     );
     const spreading = easeOut(age / spread);
     const t = age / life;
@@ -269,7 +325,7 @@ function flamesOf({ id, age, at, reach }: PartParams): BlastPuff[] {
   return flames;
 }
 
-function sparksOf({ id, age, at, ground }: PartParams): BlastSpark[] {
+function sparksOf({ id, age, at, ground, facing }: PartParams): BlastSpark[] {
   const { count, speed, lasts, gravity, drag, size, streak } = BLAST_LOOK.sparks;
   const sparks: BlastSpark[] = [];
   // Where gravity and the air leave it: v(t) = (v₀ + g/k ŷ)·e^(−kt) − g/k ŷ.
@@ -282,9 +338,9 @@ function sparksOf({ id, age, at, ground }: PartParams): BlastSpark[] {
       continue;
     }
 
-    const way = outAndUp(
-      0.25 + 0.75 * chance([id, n, ROLL.sparkUp]),
-      chance([id, n, ROLL.sparkRound]),
+    const way = opened(
+      outAndUp(0.25 + 0.75 * chance([id, n, ROLL.sparkUp]), chance([id, n, ROLL.sparkRound])),
+      facing,
     );
     const flung = within(speed, chance([id, n, ROLL.sparkSpeed]));
     const start = { x: way.x * flung, y: way.y * flung + settles, z: way.z * flung };
@@ -311,7 +367,7 @@ function sparksOf({ id, age, at, ground }: PartParams): BlastSpark[] {
   return sparks;
 }
 
-function smokeOf({ id, age, at, reach }: PartParams): BlastPuff[] {
+function smokeOf({ id, age, at, reach, facing }: PartParams): BlastPuff[] {
   const { count, after, early, out, spreads, rise, size, opacity, warm } = BLAST_LOOK.smoke;
   const puffs: BlastPuff[] = [];
 
@@ -323,9 +379,9 @@ function smokeOf({ id, age, at, reach }: PartParams): BlastPuff[] {
       continue;
     }
 
-    const way = outAndUp(
-      0.1 + 0.6 * chance([id, n, ROLL.smokeUp]),
-      chance([id, n, ROLL.smokeRound]),
+    const way = opened(
+      outAndUp(0.1 + 0.6 * chance([id, n, ROLL.smokeUp]), chance([id, n, ROLL.smokeRound])),
+      facing,
     );
     const t = own / life;
     puffs.push({
@@ -364,14 +420,14 @@ function shockwaveOf({ age, at, radius, ground }: PartParams, onGround: number):
 }
 
 /**
- * A grenade's blast `age` seconds after it went off at `at`: its flash, flames, sparks, smoke,
+ * A blast `age` seconds after it went off at `at`: its flash, flames, sparks, smoke,
  * shockwave, and how bright its light is. Each part is there while it lasts and gone after:
  * everything but the smoke by `BLAST_LOOK.fire`, the smoke by `BLAST_LOOK.lingers`.
  */
 export function blastLook(params: BlastLookParams): BlastLook {
-  const { age, at, radius, ground } = params;
+  const { age, at, radius, ground, facing = UP } = params;
   const reach = radius * BLAST_LOOK.fireball;
-  const part: PartParams = { ...params, reach };
+  const part: PartParams = { ...params, reach, facing };
   const onGround = radius > 0 ? Math.max(0, 1 - (at.y - ground) / radius) : 0;
   const { glow } = BLAST_LOOK;
   const fading = Math.max(0, 1 - age / glow.lasts);

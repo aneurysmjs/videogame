@@ -62,6 +62,7 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
       >
         {t('game.controls.strafe')}
       </Row>
+      <Row keys={<Key>Shift</Key>}>{t('game.controls.run')}</Row>
       <Row keys={<Key>{t('game.controls.key_mouse')}</Key>}>{t('game.controls.look')}</Row>
       <Row keys={<Key>Space</Key>}>{t('game.controls.jump')}</Row>
       <Row keys={<Key>{t('game.controls.key_click')}</Key>}>{t('game.controls.shoot')}</Row>

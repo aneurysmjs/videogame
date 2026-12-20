@@ -5,7 +5,7 @@ import {
   type PhysicsWorld,
   type RapierModule,
 } from '@/modules/game/engine/physicsWorld';
-import type { BodiesPort, Touch } from '@/modules/game/lib/bodies';
+import type { BodiesPort, RodSpec, Touch } from '@/modules/game/lib/bodies';
 import { START_CLOCK, STEP, tick } from '@/modules/game/lib/clock';
 import {
   type Content,
@@ -36,6 +36,8 @@ import {
   TEST_HOT_LASER,
   TEST_LASER,
   TEST_LASER_FIRE,
+  TEST_ARMED_ROCKETS,
+  TEST_BACKBLAST_ROCKETS,
   TEST_LAUNCHER,
   TEST_LEVEL_DEFINITION,
   TEST_MAGAZINE,
@@ -47,6 +49,7 @@ import {
   TEST_SALVO_LAUNCHER,
   TEST_SWITCH,
   TEST_SWITCHING_CONTENT,
+  TEST_TUNING,
   TEST_WIELDERS,
 } from '@/modules/game/lib/fixtures';
 import {
@@ -102,7 +105,7 @@ import {
   readTrigger,
 } from '@/modules/game/lib/mouse';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
-import { fireRocket, NO_ROCKETS, ROCKET } from '@/modules/game/lib/rockets';
+import { fireRocket, launcherSettingsOf, NO_ROCKETS, ROCKET } from '@/modules/game/lib/rockets';
 import { NO_SALVO, type SalvoTuning } from '@/modules/game/lib/salvo';
 import { aimPoint, muzzleFor, type Tracer } from '@/modules/game/lib/shooting';
 import { CLATTER, LOOP_NAMES, SIZZLE } from '@/modules/game/lib/sound';
@@ -113,7 +116,7 @@ import {
   type PortCall,
 } from '@/modules/game/lib/testLaserPort';
 import type { Tuning } from '@/modules/game/lib/tuning';
-import { add, dot, sub, unit, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
+import { add, dot, rotate, sub, unit, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
 import { FRESH_VITALS, VITALS } from '@/modules/game/lib/vitals';
 import { READY_WEAPON, weaponStateOf } from '@/modules/game/lib/weaponState';
 
@@ -643,6 +646,53 @@ describe('her heading', () => {
   });
 });
 
+describe('walking, and running while Shift is held', () => {
+  // Nothing in her way, the soldier far off and frozen.
+  const setup = openGame({ patrol: [at(0, -40), at(0, -44)], mode: 'frozen' });
+  const ahead =
+    (run: boolean) =>
+    (n: number): GameInput => ({
+      ...IDLE,
+      intent: { ...IDLE.intent, forward: 1 },
+      run: run && n < 30,
+    });
+  /** Her speed over the floor after each step of `input`. */
+  function speeds(input: (n: number) => GameInput, steps: number): number[] {
+    let state = createGameState(setup);
+
+    return Array.from({ length: steps }, (_, n) => {
+      state = stepGame(state, { input: input(n), dt: STEP, setup, ports: { laser: port() } }).state;
+
+      return Math.hypot(state.player.velocity.x, state.player.velocity.z);
+    });
+  }
+  const { speed, walkSpeed, runFrom } = TEST_TUNING.character;
+
+  it('walks at her walk speed without Shift, slow enough for her walk to play', () => {
+    const walked = speeds(ahead(false), 30);
+
+    expect(walked.at(-1)).toBeCloseTo(walkSpeed);
+    expect(Math.max(...walked)).toBeLessThan(runFrom);
+  });
+
+  it('runs at her run speed while Shift is held, and is back to walking soon after it is let go', () => {
+    // Shift held for the first 30 steps, then let go.
+    const ran = speeds(ahead(true), 45);
+
+    expect(ran[29]).toBeCloseTo(speed);
+    // Her ground acceleration slows her: in (6 − 3) / 60 of a second, 3 steps.
+    expect(ran[30]).toBeGreaterThan(walkSpeed);
+    expect(ran[33]).toBeCloseTo(walkSpeed);
+    expect(ran.at(-1)).toBeCloseTo(walkSpeed);
+  });
+
+  it('does not move her by itself: Shift alone leaves her standing', () => {
+    const still = speeds(() => ({ ...IDLE, run: true }), 30);
+
+    expect(Math.max(...still)).toBe(0);
+  });
+});
+
 describe('a jump made in the air', () => {
   /** The step of the first jump she jumps again on: a fifth of a second in, still rising. */
   const AGAIN = 12;
@@ -726,6 +776,12 @@ describe('a jump made in the air', () => {
 });
 
 describe('her launcher, and its rockets', () => {
+  let rapier: RapierModule;
+
+  beforeAll(async () => {
+    rapier = await loadPhysics();
+  });
+
   /** A soldier standing still 6 m in front of her, at (0, 0). */
   const facing = () => openGame({ patrol: [at(0, 0), at(0, -4)], mode: 'frozen' });
   /** One standing far off, out of the way. */
@@ -733,15 +789,31 @@ describe('her launcher, and its rockets', () => {
   /** Her launcher in her hand. */
   const launcherIn = (input: GameInput): GameInput => ({ ...input, pick: 2 });
 
+  /** The physics engine's world for a game on `setup`: its rockets fly in it. */
+  function worldOf(setup: GameSetup): PhysicsWorld {
+    const world = createPhysicsWorld(rapier, { level: setup.level });
+    onTestFinished(() => world.dispose());
+
+    return world;
+  }
+
   interface StepsParams {
     setup: GameSetup;
     from?: GameState;
     input: (n: number) => GameInput;
     steps: number;
+    /** The world it is played in: a new one unless given (the one `from` was played in). */
+    world?: BodiesPort;
   }
 
-  /** `steps` steps of `input`: the game after them, and everything they caused. */
-  function playOut({ setup, from = createGameState(setup), input, steps }: StepsParams) {
+  /** `steps` steps of `input`: the game after them, everything they caused, and its world. */
+  function playOut({
+    setup,
+    from = createGameState(setup),
+    input,
+    steps,
+    world = worldOf(setup),
+  }: StepsParams) {
     let state = from;
     const events: GameEvent[] = [];
 
@@ -750,13 +822,13 @@ describe('her launcher, and its rockets', () => {
         input: input(n),
         dt: STEP,
         setup,
-        ports: { laser: port() },
+        ports: { laser: port(), bodies: world },
       });
       state = stepped.state;
       events.push(...stepped.events);
     }
 
-    return { state, events };
+    return { state, events, world };
   }
 
   /** The names of the sounds among `events`. */
@@ -903,15 +975,28 @@ describe('her launcher, and its rockets', () => {
       trigger: { held: true, pressed: true },
       aim: aimAt(at(-8, -9)),
     });
-    const { state } = playOut({ setup, input: () => firing, steps: 1 });
-    const [rocket] = state.rockets.flying;
+    // The rod as it goes into the world: where it left, its nose the way it left.
+    const world = worldOf(setup);
+    const sent: RodSpec[] = [];
+    const watched: BodiesPort = {
+      ...world,
+      addRod(spec) {
+        sent.push(spec);
+        world.addRod(spec);
+      },
+    };
+    const { state } = playOut({ setup, input: () => firing, steps: 1, world: watched });
+    const [rod] = sent;
     const shoulder = TEST_WIELDERS.launcher.hold;
-    // Where it left, a step back along its way, and where the launcher turns, its length behind.
-    const { x, y, z } = rocket.velocity;
-    const left = add(rocket.position, rocket.velocity, -STEP);
-    const pivot = add(left, rocket.velocity, -shoulder.length / Math.hypot(x, y, z));
+    // Where the launcher turns: its length behind where it left.
+    const pivot = add(
+      rod.position,
+      rotate(rod.orientation, { x: 0, y: 0, z: 1 }),
+      -shoulder.length,
+    );
     const feet = state.player.position;
 
+    expect(sent).toHaveLength(1);
     expect(setup.launcher).toEqual(TEST_WIELDERS.launcher);
     expect(shoulder.height).toBeGreaterThan(setup.hers.hold.height);
     expect(pivot.y - feet.y).toBeCloseTo(shoulder.height, 6);
@@ -937,6 +1022,7 @@ describe('her launcher, and its rockets', () => {
     const twice = playOut({
       setup,
       from: once.state,
+      world: once.world,
       input: (n) => firing(n + Math.round(1 / STEP)),
       steps: Math.round(intervalOf(TEST_ROCKET_FIRE) / STEP),
     });
@@ -1037,10 +1123,11 @@ describe('her launcher, and its rockets', () => {
 
     /** 30 steps from `from` on `setup`: where she ends up, and whether she ever left the floor. */
     function thrownOn(setup: GameSetup) {
+      const world = worldOf(setup);
       let state = from;
       let flew = false;
       for (let n = 0; n < 30; n++) {
-        state = playOut({ setup, from: state, input: () => atHerFeet, steps: 1 }).state;
+        state = playOut({ setup, from: state, input: () => atHerFeet, steps: 1, world }).state;
         flew ||= !state.player.grounded;
       }
       return { state, flew };
@@ -1149,6 +1236,69 @@ describe('her launcher, and its rockets', () => {
     );
   });
 
+  it('allows for the drop: her rocket comes down through the crosshair’s point 30 m off, her launcher pointed over it', () => {
+    // A wall 30 m in front of her, on a map wide enough for it.
+    const level: LevelDefinition = {
+      ...TEST_LEVEL_DEFINITION,
+      id: 'far-wall',
+      halfExtent: 40,
+      blocks: [
+        {
+          min: { x: -6, y: 0, z: -25 },
+          max: { x: 6, y: 6, z: -24 },
+          kind: 'wall',
+          color: '#888888',
+        },
+      ],
+      enemies: [{ patrol: [at(30, 30), at(30, 34)] }],
+      enemyTypes: ['enemyType1'],
+    };
+    const setup = gameSetup({
+      content: { ...TEST_CONTENT, levels: [level] },
+      level: level.id,
+      tuning: ALONE,
+      seed: 1,
+      mode: 'frozen',
+    });
+    const point = { x: 0, y: 1.2, z: -24 };
+    const firing = (n: number) =>
+      launcherIn({ ...IDLE, trigger: { held: false, pressed: n === 0 }, aim: aimAt(point) });
+    const { state: fired } = playOut({ setup, input: firing, steps: 1 });
+    const { events } = playOut({ setup, input: firing, steps: 120 });
+    const bursts = events.flatMap((event) => (event.kind === 'exploded' ? [event.at] : []));
+
+    // Her launcher, as drawn, is pointed metres over it: what the rocket falls on the way.
+    expect(fired.aim?.y).toBeGreaterThan(point.y + 1);
+    // It bursts on the wall's face, put back off it, near the height she aimed at.
+    expect(bursts).toHaveLength(1);
+    expect(bursts[0].z).toBeGreaterThan(-24);
+    expect(bursts[0].z).toBeLessThan(-23.5);
+    expect(bursts[0].y).toBeCloseTo(point.y, 0);
+  });
+
+  it('lets a rocketeer allow for the drop as she does: its rocket comes down on her, not the floor before her', () => {
+    const rocketeers = {
+      ...TEST_CONTENT,
+      enemies: TEST_CONTENT.enemies.map((enemy) => ({ ...enemy, weapon: TEST_LAUNCHER.id })),
+    };
+    // One 14 m in front of her, fighting; she stands still, unshielded.
+    const setup = openGame({
+      patrol: [at(0, -8), at(0, -9)],
+      mode: 'fighting',
+      content: rocketeers,
+    });
+    const from = { ...createGameState(setup), vitals: { ...FRESH_VITALS, shield: 0 } };
+    const { events } = playOut({ setup, from, input: () => IDLE, steps: 60 * 6 });
+    const [burst] = events.flatMap((event) => (event.kind === 'exploded' ? [event.at] : []));
+    const feet = from.player.position;
+
+    expect(events.some(({ kind }) => kind === 'enemyFired')).toBe(true);
+    expect(burst).toBeDefined();
+    // On her: over the floor, within reach of her middle.
+    expect(Math.hypot(burst.x - feet.x, burst.z - feet.z)).toBeLessThan(1);
+    expect(burst.y).toBeGreaterThan(0.4);
+  });
+
   it('strikes a soldier pressed against her square, its burst between them', () => {
     // A soldier standing still 0.75 m in front of her: her launcher's muzzle is through it.
     const setup = openGame({ patrol: [at(0, 5.25), at(0, 1)], mode: 'frozen' });
@@ -1177,6 +1327,119 @@ describe('her launcher, and its rockets', () => {
     expect(state.vitals.health).toBeLessThan(FRESH_VITALS.health);
   });
 
+  describe('with a fuze that arms 5 m out of the tube', () => {
+    /** The test tuning, her launcher's rockets arming as `TEST_ARMED_ROCKETS`'s do. */
+    const ARMED: Tuning = {
+      ...ALONE,
+      launchers: { [TEST_LAUNCHER.id]: launcherSettingsOf(TEST_ARMED_ROCKETS) },
+    };
+
+    it('fires a dud at a wall she stands against: it bounces off and never bursts, and she is out of harm', () => {
+      // She stands at the spawn, (0, 6), against a wall 0.6 m thick: its face at z 5.6.
+      const level: LevelDefinition = {
+        ...TEST_LEVEL_DEFINITION,
+        id: 'against-a-wall',
+        blocks: [
+          {
+            min: { x: -4, y: 0, z: 5 },
+            max: { x: 4, y: 2.6, z: 5.6 },
+            kind: 'wall',
+            color: '#888888',
+          },
+        ],
+        enemies: [{ patrol: [at(8, -12), at(8, -16)] }],
+        enemyTypes: ['enemyType1'],
+      };
+      const setup = gameSetup({
+        content: { ...TEST_CONTENT, levels: [level] },
+        level: level.id,
+        tuning: ARMED,
+        seed: 1,
+        mode: 'frozen',
+      });
+      const from = { ...createGameState(setup), vitals: { ...FRESH_VITALS, shield: 0 } };
+      const { state, events } = playOut({
+        setup,
+        from,
+        input: (n) =>
+          launcherIn({
+            ...IDLE,
+            trigger: { held: false, pressed: n === 0 },
+            aim: aimAt({ x: 0, y: 1.5, z: 5.6 }, { x: 0.6, y: 2.2, z: 9 }),
+          }),
+        steps: 60 * (ROCKET.dudLife + 1),
+      });
+
+      expect(events.filter(({ kind }) => kind === 'playerFired')).toHaveLength(1);
+      expect(events.filter(({ kind }) => kind === 'exploded')).toEqual([]);
+      // It knocks against the wall, and is gone once its time is up.
+      expect(sounds(events)).toContain('grenadeBounce');
+      expect(state.rockets.flying).toEqual([]);
+      expect(state.vitals.health).toBe(FRESH_VITALS.health);
+    });
+
+    it('strikes a soldier pressed against her with the blow alone: no blast', () => {
+      // A soldier standing still 0.75 m in front of her: her launcher's muzzle is through it.
+      const setup = openGame({ patrol: [at(0, 5.25), at(0, 1)], mode: 'frozen', tuning: ARMED });
+      const from = { ...createGameState(setup), vitals: { ...FRESH_VITALS, shield: 0 } };
+      const [standing] = from.enemies;
+      const { state, events } = playOut({
+        setup,
+        from,
+        input: (n) =>
+          launcherIn({
+            ...IDLE,
+            trigger: { held: false, pressed: n === 0 },
+            aim: aimAt({ x: 0, y: 1, z: 5.25 }),
+          }),
+        steps: 30,
+      });
+
+      expect(events.filter(({ kind }) => kind === 'exploded')).toEqual([]);
+      expect(standing.health - state.enemies[0].health).toBeCloseTo(ROCKET.dudDamage, 9);
+      expect(state.vitals.health).toBe(FRESH_VITALS.health);
+    });
+  });
+
+  it('hurts and throws a soldier right behind her as her rocket leaves, with its backblast, and never her', () => {
+    const content: Content = {
+      ...TEST_CONTENT,
+      weapons: TEST_CONTENT.weapons.map((weapon) =>
+        weapon.id === TEST_LAUNCHER.id ? { ...weapon, launcher: TEST_BACKBLAST_ROCKETS } : weapon,
+      ),
+    };
+    const tuning: Tuning = {
+      ...ALONE,
+      launchers: { [TEST_LAUNCHER.id]: launcherSettingsOf(TEST_BACKBLAST_ROCKETS) },
+    };
+    // A soldier standing still 1.5 m behind her; she fires the other way.
+    const setup = openGame({ patrol: [at(0, 7.5), at(0, 9)], mode: 'frozen', tuning, content });
+    const from = { ...createGameState(setup), vitals: { ...FRESH_VITALS, shield: 0 } };
+    const [standing] = from.enemies;
+    const firing = (n: number) =>
+      launcherIn({
+        ...IDLE,
+        trigger: { held: false, pressed: n === 0 },
+        aim: aimAt({ x: 0, y: 1, z: -8 }),
+      });
+    const once = playOut({ setup, from, input: firing, steps: 1 });
+    const { state } = playOut({ setup, from, input: firing, steps: 30 });
+    const [after] = state.enemies;
+    const [puff] = once.state.backblasts.going;
+
+    expect(standing.health - after.health).toBeGreaterThan(0);
+    expect(standing.health - after.health).toBeLessThanOrEqual(
+      TEST_BACKBLAST_ROCKETS.backblastDamage,
+    );
+    // Thrown back, away from her.
+    expect(after.position.z).toBeGreaterThan(standing.position.z + 0.3);
+    expect(state.vitals.health).toBe(FRESH_VITALS.health);
+    // Its puff is drawn behind her tube, going back.
+    expect(once.state.backblasts.going).toHaveLength(1);
+    expect(puff).toMatchObject({ weapon: TEST_LAUNCHER.id, by: ROCKET.player, age: 0 });
+    expect(puff.way.z).toBeGreaterThan(0.9);
+  });
+
   it('lets the laser cut a rocket in flight: nothing bursts, and its motor half burns on', () => {
     const setup = alone();
     const lasing: GameInput = {
@@ -1193,12 +1456,13 @@ describe('her launcher, and its rockets', () => {
     }).state;
     const along = beam && unit(sub(beam.end, beam.origin));
     const crossing = beam && along && add(beam.origin, along, 3);
-    // A rocket coming along +z, across her beam there.
+    // A rocket coming along +z, across her beam there: from close by, so it has not fallen
+    // under it by then.
     const coming = {
       ...createGameState(setup),
       rockets: fireRocket(NO_ROCKETS, {
         shot: {
-          origin: { ...crossing!, z: crossing!.z - 6 },
+          origin: { ...crossing!, z: crossing!.z - 1.5 },
           target: { ...crossing!, z: crossing!.z + 6 },
         },
         rocket: projectilesOf(setup).rockets[TEST_LAUNCHER.id],
@@ -1210,10 +1474,16 @@ describe('her launcher, and its rockets', () => {
       max: { x: 0.07, y: 0.07, z: 0.4 },
     };
     const boxes = createBoxLaserPort({ boxes: { rocket: rocketBox } });
+    const world = worldOf(setup);
     let state = coming;
     const events: GameEvent[] = [];
     for (let n = 0; n < 60; n++) {
-      const stepped = stepGame(state, { input: lasing, dt: STEP, setup, ports: { laser: boxes } });
+      const stepped = stepGame(state, {
+        input: lasing,
+        dt: STEP,
+        setup,
+        ports: { laser: boxes, bodies: world },
+      });
       state = stepped.state;
       events.push(...stepped.events);
     }
@@ -1221,6 +1491,8 @@ describe('her launcher, and its rockets', () => {
 
     expect(cut).toEqual([{ kind: 'slice', targets: ['rocket 1'] }]);
     expect(state.rockets.flying).toEqual([]);
+    // Its body is out of the world: nothing of it flies on, nor bursts later.
+    expect(world.bodyCount()).toBe(0);
     expect(sounds(events)).not.toContain('explosion');
     expect(sounds(events)).toContain('laserCut');
     // Its two halves: the one behind (lower z, the way it flew) has its motor.
@@ -1243,8 +1515,10 @@ describe('the physics engine’s world', () => {
     let stepped = 0;
     const bodies: BodiesPort = {
       add() {},
+      addRod() {},
       remove() {},
       push() {},
+      orient() {},
       place() {},
       step() {
         stepped += 1;
@@ -3246,6 +3520,12 @@ describe('her gun as it handles (phase 9 of the weapon spec)', () => {
       () => ({ ...IDLE, intent: { ...IDLE.intent, forward: 1 } }),
       30,
     ).at(-1)!;
+    // Shift held: she runs, at her full speed.
+    const running = playSteps(
+      setup,
+      () => ({ ...IDLE, intent: { ...IDLE.intent, forward: 1 }, run: true }),
+      30,
+    ).at(-1)!;
     const jumping = playSteps(
       setup,
       (n) => ({ ...IDLE, intent: { ...IDLE.intent, jump: n === 0 } }),
@@ -3253,7 +3533,12 @@ describe('her gun as it handles (phase 9 of the weapon spec)', () => {
     ).at(-1)!;
 
     expect(spreadOf(setup, standing.state)).toBe(TEST_HANDLING.spread);
-    expect(spreadOf(setup, walking.state)).toBeCloseTo(TEST_HANDLING.spread + TEST_HANDLING.moving);
+    // As a share of her full speed: walking, half of it.
+    const { speed, walkSpeed } = TEST_TUNING.character;
+    expect(spreadOf(setup, walking.state)).toBeCloseTo(
+      TEST_HANDLING.spread + (TEST_HANDLING.moving * walkSpeed) / speed,
+    );
+    expect(spreadOf(setup, running.state)).toBeCloseTo(TEST_HANDLING.spread + TEST_HANDLING.moving);
     expect(jumping.state.player.grounded).toBe(false);
     expect(spreadOf(setup, jumping.state)).toBe(TEST_HANDLING.spread + TEST_HANDLING.jumping);
     // Her launcher in her hand: no spread, and nothing to turn the view by.

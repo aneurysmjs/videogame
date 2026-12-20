@@ -3,8 +3,8 @@ import type { Vec3 } from '@/modules/game/lib/level';
 
 /**
  * What a launcher fires, in flight, whatever moves it: the core of the projectile engine
- * (`lib/projectiles.ts`). A rocket (`lib/rockets.ts`, flown straight) and a grenade
- * (`lib/grenades.ts`, a body in the physics engine's world) are each a `ProjectileInFlight`, kept
+ * (`lib/projectiles.ts`). A rocket (`lib/rockets.ts`, a rod) and a grenade (`lib/grenades.ts`, a
+ * ball), each a body in the physics engine's world, are each a `ProjectileInFlight`, kept
  * in an `InFlight` of their own; each is made with an id (`launchProjectile`), and each step every
  * one of them flies on, bursts or is gone, exactly once (`endFlight`). How each moves is its own
  * motion's; how one is made and how one ends are this, the same for both.

@@ -11,7 +11,7 @@ import type { SwitchTuning, SwitchTunings } from '@/modules/game/lib/inventory';
 import type { MagazineSettings, MagazineSettingTunings } from '@/modules/game/lib/magazine';
 import type { AimTuning, AimTunings } from '@/modules/game/lib/mouse';
 import type { RecoilTuning, RecoilTunings } from '@/modules/game/lib/recoil';
-import type { LauncherTuning, LauncherTunings } from '@/modules/game/lib/rockets';
+import type { LauncherSettings, LauncherSettingTunings } from '@/modules/game/lib/rockets';
 import type { SalvoTuning, SalvoTunings } from '@/modules/game/lib/salvo';
 import type { WeaponTuning, WeaponTunings } from '@/modules/game/lib/weapon';
 
@@ -48,9 +48,10 @@ export interface Tuning {
   hitscans: HitscanTunings;
   /**
    * What each launcher's rockets do, by its weapon's id: only the weapons that are launchers
-   * (`WeaponDefinition.launcher`) have settings here.
+   * (`WeaponDefinition.launcher`) have settings here. The body each rocket is in the world (its
+   * weight, drag and gravity) and when its motor lights are its file's alone.
    */
-  launchers: LauncherTunings;
+  launchers: LauncherSettingTunings;
   /**
    * How many rounds each weapon with a magazine fires before it reloads, and how long that takes,
    * by its id: only the weapons with one (`WeaponDefinition.magazine`), in her hands only. Its
@@ -136,10 +137,10 @@ export const WEAPON_GROUPS = [
 export type WeaponGroup = (typeof WEAPON_GROUPS)[number];
 
 /**
- * What a setting is counted in: `s` for seconds, `×` for a multiple, `N·s` for an impulse… Empty
+ * What a setting is counted in: `s` for seconds, `×` for a multiple, `N` for a force, `N·s` for an impulse… Empty
  * for a plain count.
  */
-export type Unit = '' | 'm' | 'm/s' | 'N·s' | 's' | '°' | '°/s' | '×' | '/min' | '/s';
+export type Unit = '' | 'm' | 'm/s' | 'N' | 'N·s' | 's' | '°' | '°/s' | '×' | '/min' | '/s';
 
 /**
  * One setting, as the editor shows it. Its label and hint are keys of the studio's text
@@ -352,10 +353,10 @@ const FIRE_FIELDS: Fields<FireSettings> = [
 ];
 
 /**
- * The settings of one launcher's rockets: every launcher has the same. A rocket flies at its
- * weapon's speed, and its weapon's damage is what a square hit adds to the blast.
+ * The settings of one launcher's rockets: every launcher has the same. A rocket leaves the tube at
+ * its weapon's speed, and its weapon's damage is what a square hit adds to the blast.
  */
-const LAUNCHER_FIELDS: Fields<LauncherTuning> = [
+const LAUNCHER_FIELDS: Fields<LauncherSettings> = [
   {
     key: 'range',
     label: 'tuning.launchers.range.label',
@@ -364,6 +365,33 @@ const LAUNCHER_FIELDS: Fields<LauncherTuning> = [
     max: 100,
     step: 1,
     unit: 'm',
+  },
+  {
+    key: 'armDistance',
+    label: 'tuning.launchers.armDistance.label',
+    hint: 'tuning.launchers.armDistance.hint',
+    min: 0,
+    max: 30,
+    step: 0.5,
+    unit: 'm',
+  },
+  {
+    key: 'backblastLength',
+    label: 'tuning.launchers.backblastLength.label',
+    hint: 'tuning.launchers.backblastLength.hint',
+    min: 0,
+    max: 10,
+    step: 0.5,
+    unit: 'm',
+  },
+  {
+    key: 'backblastDamage',
+    label: 'tuning.launchers.backblastDamage.label',
+    hint: 'tuning.launchers.backblastDamage.hint',
+    min: 0,
+    max: 100,
+    step: 5,
+    unit: '',
   },
   {
     key: 'blastRadius',
@@ -409,6 +437,24 @@ const LAUNCHER_FIELDS: Fields<LauncherTuning> = [
     max: 20,
     step: 0.5,
     unit: 'm/s',
+  },
+  {
+    key: 'thrust',
+    label: 'tuning.launchers.thrust.label',
+    hint: 'tuning.launchers.thrust.hint',
+    min: 0,
+    max: 1000,
+    step: 10,
+    unit: 'N',
+  },
+  {
+    key: 'motorBurn',
+    label: 'tuning.launchers.motorBurn.label',
+    hint: 'tuning.launchers.motorBurn.hint',
+    min: 0,
+    max: 3,
+    step: 0.05,
+    unit: 's',
   },
 ];
 
@@ -738,7 +784,7 @@ export interface TuningFields {
   weapons: Fields<WeaponTuning>;
   fires: Fields<FireSettings>;
   hitscans: Fields<HitscanTuning>;
-  launchers: Fields<LauncherTuning>;
+  launchers: Fields<LauncherSettings>;
   magazines: Fields<MagazineSettings>;
   heats: Fields<HeatTuning>;
   recoils: Fields<RecoilTuning>;
@@ -764,6 +810,15 @@ export const TUNING_FIELDS: TuningFields = {
       hint: 'tuning.character.speed.hint',
       min: 2,
       max: 12,
+      step: 0.5,
+      unit: 'm/s',
+    },
+    {
+      key: 'walkSpeed',
+      label: 'tuning.character.walkSpeed.label',
+      hint: 'tuning.character.walkSpeed.hint',
+      min: 1,
+      max: 8,
       step: 0.5,
       unit: 'm/s',
     },

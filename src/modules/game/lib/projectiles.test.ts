@@ -60,13 +60,7 @@ function grenadeFrom(state: Grenades, from: Vec3, velocity: Vec3): Grenades {
   return launchGrenade(state, { from, velocity, grenade: GRENADE_OF, by: ROCKET.player });
 }
 
-const STEP_PARAMS: StepProjectilesParams = {
-  level: LEVEL,
-  dt: STEP,
-  targets: [],
-  movers: [],
-  definitions: DEFINITIONS,
-};
+const STEP_PARAMS: StepProjectilesParams = { dt: STEP, movers: [], definitions: DEFINITIONS };
 
 describe('projectileDefinitions', () => {
   it('says what each launcher fires, as tuned, and nothing for the rest', () => {
@@ -76,6 +70,7 @@ describe('projectileDefinitions', () => {
       weapon: TEST_LAUNCHER.id,
       speed: TEST_LAUNCHER.tuning.speed,
       reach: TEST_LAUNCHER.shot.length / 2,
+      radius: TEST_LAUNCHER.shot.width / 2,
       launcher: TEST_ROCKETS,
     });
     expect(GRENADE_OF).toEqual({
@@ -103,7 +98,7 @@ describe('projectileDefinitions', () => {
   });
 
   it('gives each blast its weapon’s, and none to a weapon that fires no projectile', () => {
-    expect(blastIn(DEFINITIONS, TEST_LAUNCHER.id)).toBe(TEST_ROCKETS);
+    expect(blastIn(DEFINITIONS, TEST_LAUNCHER.id)).toEqual(TEST_ROCKETS);
     expect(blastIn(DEFINITIONS, TEST_GRENADE_LAUNCHER.id)).toEqual(TEST_GRENADES);
     const others = TEST_CONTENT.weapons.filter(
       ({ id }) => id !== TEST_LAUNCHER.id && id !== TEST_GRENADE_LAUNCHER.id,
@@ -120,11 +115,12 @@ describe('stepProjectiles', () => {
     grenades: grenadeFrom(NO_GRENADES, vec(6, 1, 0), vec(0, 0, -5)),
   };
 
-  it('flies the rockets with no world, and leaves the grenades waiting for one', () => {
+  it('moves nothing without a world: every one waits for it where it was made', () => {
     const flown = stepProjectiles(BOTH, STEP_PARAMS);
 
-    expect(flown.rockets.flying[0].position.z).toBeCloseTo(-TEST_LAUNCHER.tuning.speed * STEP, 9);
+    expect(flown.rockets).toBe(BOTH.rockets);
     expect(flown.grenades).toBe(BOTH.grenades);
+    expect(flown.bursts).toEqual([]);
     expect(flown.knocks).toEqual([]);
   });
 
@@ -132,8 +128,10 @@ describe('stepProjectiles', () => {
     const calls: string[] = [];
     const port: BodiesPort = {
       add: ({ id }) => calls.push(`add ${id}`),
+      addRod: ({ id }) => calls.push(`add rod ${id}`),
       remove: (id) => calls.push(`remove ${id}`),
       push: () => {},
+      orient: () => {},
       place: () => calls.push('place'),
       step: () => {
         calls.push('step');
@@ -145,8 +143,18 @@ describe('stepProjectiles', () => {
     stepProjectiles(none, { ...STEP_PARAMS, port });
     stepProjectiles(BOTH, { ...STEP_PARAMS, port });
 
-    // The world no longer had the grenade: it is let go of, and nothing bursts.
-    expect(calls).toEqual(['place', 'step', 'add 1', 'place', 'step', 'remove 1']);
+    // Both go in, the rocket first; the world no longer had either: each is let go of, and
+    // nothing bursts.
+    expect(calls).toEqual([
+      'place',
+      'step',
+      'add rod -1',
+      'add 1',
+      'place',
+      'step',
+      'remove -1',
+      'remove 1',
+    ]);
   });
 
   describe('on a real world', () => {
@@ -187,17 +195,21 @@ describe('stepProjectiles', () => {
 
     it('bursts a rocket and a grenade in one step, the rocket’s first, each once', () => {
       const world = worldOn(LEVEL);
-      // Its nose 0.2 m from the wall: it meets it in the first step.
+      // Its nose 0.2 m from the wall: the world's sweep stops it there in the first step, and
+      // tells of the touch in the second.
       const nose = WALL.max.z + 0.2 + ROCKET_OF.reach;
       const lobbed = grenadeFrom(NO_GRENADES, vec(4, 1, 0), vec(0, 0, -5));
       const both: Projectiles = {
         rockets: rocketFrom(NO_ROCKETS, vec(0, 1, nose), vec(0, 1, -20)),
-        // On a fuse of one step: it bursts in its first.
-        grenades: { ...lobbed, flying: lobbed.flying.map((each) => ({ ...each, fuse: STEP })) },
+        // On a fuse of two steps: it bursts in its second.
+        grenades: {
+          ...lobbed,
+          flying: lobbed.flying.map((each) => ({ ...each, fuse: 2 * STEP })),
+        },
       };
       const { bursts, steps, after } = flyOn(world, both, 30);
 
-      expect(steps).toEqual([0, 0]);
+      expect(steps).toEqual([1, 1]);
       expect(bursts.map(({ weapon }) => weapon)).toEqual([
         TEST_LAUNCHER.id,
         TEST_GRENADE_LAUNCHER.id,

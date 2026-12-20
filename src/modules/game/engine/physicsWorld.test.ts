@@ -5,9 +5,16 @@ import {
   type PhysicsWorld,
   type RapierModule,
 } from '@/modules/game/engine/physicsWorld';
-import type { BallSpec, BodiesStep, BodyState, Membership } from '@/modules/game/lib/bodies';
+import type {
+  BallSpec,
+  BodiesStep,
+  BodyState,
+  Membership,
+  RodSpec,
+} from '@/modules/game/lib/bodies';
 import { PHYSICS } from '@/modules/game/lib/bodies';
 import { type Colliders, type Vec3 } from '@/modules/game/lib/level';
+import { facingAlong, length, rotate } from '@/modules/game/lib/vec3';
 
 /** A point: `x` and `z` on the floor, `y` up. */
 const at = (x: number, z: number, y = 0): Vec3 => ({ x, y, z });
@@ -181,13 +188,24 @@ describe('createPhysicsWorld', () => {
     expect(touch.speed).toBeCloseTo(120, 0);
   });
 
-  it('holds a body inside the edge of the map', () => {
+  it('holds a body that meets the edge inside the map, and lets one that meets the level alone over it', () => {
     const world = worldOn();
-    world.add({ ...BALL, position: { x: 15, y: 0.5, z: 0 }, velocity: { x: 40, y: 2, z: 0 } });
+    const fast = { position: { x: 15, y: 0.5, z: 0 }, velocity: { x: 40, y: 2, z: 0 } };
+    world.add({
+      ...BALL,
+      ...fast,
+      id: 1,
+      membership: { is: ['projectiles'], meets: ['level', 'edge'] },
+    });
+    world.add({ ...BALL, ...fast, id: 2, position: { x: 15, y: 0.5, z: 3 } });
 
-    for (const step of run(world, 120)) {
-      expect(bodyIn(step).position.x).toBeLessThanOrEqual(LEVEL.halfExtent);
+    const steps = run(world, 120);
+    for (const step of steps) {
+      expect(bodyIn(step, 1).position.x).toBeLessThanOrEqual(LEVEL.halfExtent);
     }
+    expect(bodyIn(steps.at(-1)!, 2).position.x).toBeGreaterThan(
+      LEVEL.halfExtent + PHYSICS.edgeThickness,
+    );
   });
 
   it('lets a body meet only what its membership says', () => {
@@ -349,6 +367,69 @@ describe('createPhysicsWorld', () => {
       steps.flatMap((step) => step.touches).filter(({ touched }) => touched.kind === 'mover'),
     ).toEqual([]);
     expect(bodyIn(steps[29]).position.x).toBeGreaterThan(3);
+  });
+
+  /** A rocket's size, flying along +x at 1 m up, its nose first: no gravity on it. */
+  const ROD: RodSpec = {
+    ...BALL,
+    id: -1,
+    position: { x: 0, y: 1, z: 0 },
+    velocity: { x: 12, y: 0, z: 0 },
+    gravityScale: 0,
+    membership: { is: ['projectiles'], meets: ['level', 'player', 'enemies'] },
+    halfLength: 0.5,
+    orientation: facingAlong({ x: 1, y: 0, z: 0 }),
+    ignores: null,
+  };
+
+  it('holds a rod as long as it is, along its nose: it stops with its nose at what it meets', () => {
+    const world = worldOn();
+    // An enemy's box across its way, its near face at x 2.
+    world.place([{ id: 7, box: { min: at(2, -1), max: at(2.6, 1, 2) }, layer: 'enemies' }]);
+    world.addRod(ROD);
+
+    const steps = run(world, 30);
+    const [touch] = steps.flatMap((step) => step.touches);
+
+    expect(touch).toMatchObject({ id: -1, touched: { kind: 'mover', id: 7 } });
+    expect(touch.normal.x).toBeCloseTo(1, 3);
+    // Its middle never came nearer than half its length to the face.
+    expect(Math.max(...steps.map((step) => bodyIn(step, -1).position.x))).toBeLessThan(
+      2 - ROD.halfLength + 0.01,
+    );
+  });
+
+  it('never lets a rod touch the mover it ignores, its shooter, but lets it touch the others on their side', () => {
+    const world = worldOn();
+    // Its shooter's box round where it starts, and an ally of theirs further on.
+    world.place([
+      { id: 3, box: { min: at(-0.4, -0.4), max: at(0.4, 0.4, 1.8) }, layer: 'enemies' },
+      { id: 4, box: { min: at(4, -1), max: at(4.6, 1, 2) }, layer: 'enemies' },
+    ]);
+    world.addRod({ ...ROD, ignores: 3 });
+
+    const touched = run(world, 30)
+      .flatMap((step) => step.touches)
+      .map(({ touched }) => touched);
+
+    const movers = touched.flatMap((each) => (each.kind === 'mover' ? [each.id] : []));
+    // Its ally, once or more as it settles against it; its shooter, never.
+    expect(movers).toContain(4);
+    expect(movers).not.toContain(3);
+  });
+
+  it('holds a body pointing where it is told, its spin stopped, and ignores an id not there', () => {
+    const world = worldOn();
+    world.addRod({ ...ROD, position: { x: 0, y: 3, z: 0 } });
+    world.push(-1, { x: 0, y: 0, z: 0 });
+    const up = facingAlong({ x: 0, y: 1, z: 0 });
+    world.orient(-1, up);
+    world.orient(99, up);
+
+    const body = bodyIn(world.step(), -1);
+
+    expect(rotate(body.orientation, { x: 0, y: 0, z: 1 }).y).toBeCloseTo(1, 5);
+    expect(length(body.spin)).toBe(0);
   });
 
   it('moves a mover where it is placed, a jump of more than a metre at once', () => {

@@ -328,27 +328,31 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     grenade's fuse and body), in a list of its kind's (`GameState.rockets`, `grenades`). The
     tables the step had built twice over (`launchersOf`, `grenadeTuningsOf`) and the two places
     a rocket's length was halved went into it.
-  - **Two motions, each its kind's**: a rocket flies straight, its nose swept against the level
-    and the people (`stepRockets`, exact on boxes, as her shots are); a grenade is a body in the
-    physics engine's world (`flyGrenades`). Rockets stay out of Rapier (the owner's call): a
-    straight shot with no gravity and no bounce gains nothing from it, and in it their paths
-    would drift (Rapier works in 32-bit floats), "never its shooter" would need a contact hook
-    (its layers go by side), none would fly before Rapier has loaded, and the laser's cut would
-    have to reach into the world.
+  - **Both are bodies in the physics engine's world** (since 2026-12-20, the owner's call: "as
+    real as possible"): a rocket a capsule rod pushed by its motor, dragged by the air and
+    pulled by gravity, its fins holding its nose into its flight (`sendRockets`,
+    `settleRockets`); a grenade a ball (`flyGrenades`). One world step moves both: the rockets
+    are sent into it, the grenades, then it steps once, and each kind reads what it touched
+    (see Rocket launcher). Before, a rocket flew straight, swept exact on boxes, and stayed out
+    of Rapier: a straight shot with no gravity gained nothing from it. A contact hook now keeps
+    "never its shooter" (`BodiesPort.addRod`'s `ignoring`), and the laser's cut takes a cut
+    rocket's body out of the world.
   - **Made and ended alike** (`lib/inFlight.ts`): each is made with its kind's next id
     (`launchProjectile`), from its definition (`fireRocket`, `launchGrenade`). Each step its
     motion gives each a fate (it flies on, it bursts, or it is gone) and `endFlight` keeps
     those flying and ends the rest, once: what ended is in flight no more, so nothing bursts
     twice, and the world takes out each grenade that ended. One whose weapon fires no projectile
     is gone, nothing bursting: a rocket burst on the spot before (it cannot happen in a game).
-  - **One call in the step** (part 7, `stepProjectiles`): the rockets, then the grenades (the
-    world stepped there, with or without any; without a world they wait and the rockets fly
-    on), every burst of the step returned, the rockets' first. The step makes each an explosion,
-    as before (`blastIn`).
-  - **What ends one**: a rocket at the first thing it meets (the nearest, in a step) or at its
-    `range` (100 m at most in the editor); a grenade as its `detonation` and its fuse say, or
-    lost under `GRENADE.lost`. The map's edge holds the grenades (the world's walls, unseen); a
-    rocket that misses over it bursts at its range, out past the floor. A grenade that touches
+  - **One call in the step** (part 7, `stepProjectiles`): the rockets sent, then the grenades,
+    the world stepped once, then what each touched read (without a world nothing moves: they
+    wait), every burst of the step returned, the rockets' first, and the hits of a dud rocket
+    (see Rocket launcher). The step makes each burst an explosion, as before (`blastIn`).
+  - **What ends one**: a rocket at the first thing it touches once its fuze has armed, or at
+    its `range` (100 m at most in the editor), or lost under `ROCKET.lost`; a grenade as its
+    `detonation` and its fuse say, or lost under `GRENADE.lost`. The map's edge (the world's
+    walls, unseen) holds the grenades; a rocket flies over it (it bounds the people, not the
+    rockets: the edge is a layer of its own, which rockets do not meet) and bursts at its range,
+    out past the floor. A grenade that touches
     the floor and someone in one step, and bursts on both, hits the one square, whichever touch
     the world lists first (since phase 8: before, the first listed won, and a square hit could
     be missed). Projectiles never meet one another.
@@ -736,14 +740,48 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     grip, 0.3 m along, is what her right hand reaches from there, so the tube is drawn where
     the rules have it (measured in a browser: its held end within a millimetre of the hold,
     lowered and aimed). `contentProblems` holds it over a barricade, as her gun's.
-  - **A rocket** flies straight at its weapon's `speed`, its nose swept (`stepRockets`, the
-    projectile engine's straight motion: it never goes half its length into a wall), never hitting who fired it, and bursts at the first
-    block, floor or body it meets (put back `ROCKET.standOff`), or at its `range`; it flies on
-    over the map's edge (that bounds the people, not the rockets). Hers leaves along her
-    launcher, out from her shoulder through its muzzle and never back past it, and from no
-    further out than the first thing between her shoulder and its nose (`rocketShot`, since
-    phase 12): against a wall, or behind a pillar with the tube in it, it bursts on the near face,
-    her in its blast. The weapon's
+  - **A rocket is a body in the physics engine's world** (since 2026-12-20): a capsule rod of
+    its `shot`'s width and length and the launcher's `mass` (2.6 kg), with continuous collision
+    detection, so it never goes through a wall between two steps. It leaves the tube at the
+    weapon's `speed` (25 m/s: it is seen going), its motor lights `motorDelay` out (0.15 s,
+    about 4 m) and pushes `thrust` (160 N) along its nose for `motorBurn` (0.8 s), and it
+    coasts after (`rocketImpulse`, `motorBurning`: boost, then sustain, to about 60 m/s 30 m out
+    and 70 m/s at its most). The air drags on it, ½ρC_dA v² (`dragCoefficient` 0.4 on its
+    front, `ROCKET.airDensity`), and gravity pulls it (`gravityScale` 0.3924 of the world's
+    25 is the Earth's 9.81 m/s²): it drops about 4 m over 30 m, 12 m over 60. Its fins turn its
+    nose into its flight and keep it from spinning (`finsHold`, from `ROCKET.finSpeed`). A
+    contact hook keeps it from touching who fired it (`BodiesPort.addRod`'s `ignoring`).
+  - **Where it bursts**: on the first block, floor or body it touches (`settleRockets`),
+    at its nose as the step began, put back `ROCKET.standOff` along its way: the world stops a
+    fast body at the surface and reports the touch a step later, and the point it gives lies
+    behind the nose, so the nose is what counts. At its `range` (60 m flown) it bursts in the
+    air; under `ROCKET.lost` it is gone, nothing bursting. Hers leaves along her launcher, out
+    from her shoulder through its muzzle and never back past it, and from no further out than
+    the first thing between her shoulder and its nose (`rocketShot`, since phase 12): against a
+    wall, or behind a pillar with the tube in it, it bursts on the near face, her in its blast.
+  - **Its fuze arms `armDistance` out of the tube** (5 m): a rocket that touches anything
+    nearer bursts on nothing. It is a dud (`Rocket.dud`): its fins let go, its motor burns on,
+    it bounces and tumbles (`ROCKET.restitution`, `friction`) and is gone after
+    `ROCKET.dudLife` (3 s); the first person it strikes takes `ROCKET.dudDamage` (10, a blow,
+    `DudHit`), once, and its knocks are heard as a grenade's bounce. Point-blank against a
+    wall she stands against, nothing goes off. Rocketeers fire at no one nearer.
+  - **The sight allows for the drop** (`lib/rocketSight.ts`): `predictFlight` flies a rocket as
+    the world would, step for step (its motor, drag and gravity, the solver's substeps), to
+    within a millimetre over a second; `sightedTarget` raises the aim until the predicted
+    flight passes through the point aimed at (6 tries at most, to a centimetre), so her rocket
+    comes down through the crosshair's point, 30 m off as at 5. The tube tilts up with it
+    (`sightedShot` in `lib/game.ts`: the muzzle pointed at the raised point). A target past its
+    range is aimed at as far as it flies.
+  - **Its backblast** (`lib/backblast.ts`): as the rocket leaves, the motor's gas comes out of
+    the back of the tube, a cone `backblastLength` long (4 m) and `backblastAngle` wide (60°)
+    behind the launcher's pivot (`backblastOf`: its hold's `length` back from the muzzle). It
+    hurts and throws whoever is in it but the one who fired, as a blast does (`blastWounds`):
+    `backblastDamage` (30) right behind the tube, nothing at its end, and a throw of
+    `backblastThrow` (6 m/s) there; a block between shields. Rocketeers hold their fire with
+    an ally behind them (`clearBehind`, at the wind-up and as they fire). Each is kept
+    `BACKBLAST.shown` (1.2 s) in the state, `GameState.backblasts`, to be drawn. Her untouchable
+    shield spares her the damage of another's, as of any blast.
+  - The weapon's
     `shot` is its look: `width` and `length` its size, `color` its flame, `impactColor` its
     blast. It is 20 cm by 1 m so that a cut anywhere along its body leaves two pieces over
     `FRAGMENTS.minVolume`: thinner, a cut off its middle was a graze and it flew on.
@@ -770,22 +808,38 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     slides, through anyone, as it falls. Frozen (the workbench's arena), it is thrown all the
     same.
   - **Enemies with one** fire no faster than its fire's `rate` (`fireIntervalOf`), wind
-    up only within its `range`, and never where the blast would take in themselves or an ally
-    (`clearOfBlast`, at the wind-up and again as it fires).
+    up only within its `range` and no nearer than its `armDistance`, and never where the blast
+    would take in themselves or an ally (`clearOfBlast`), nor with an ally in its backblast
+    (`clearBehind`), at the wind-up and again as it fires. They lead her by how long the rocket
+    takes to get there (`averageSpeed`, `flightTime`: its motor and drag, not its tube's speed),
+    and their sight allows for the drop as hers does (`EnemyKind.rocket`, a `RocketBallistics`:
+    its speed, radius and launcher; `null` for a kind with no launcher).
   - **The laser cuts a rocket in flight** (`ROCKET_CUTTABLE`): its pieces are duds, so nothing
     bursts; the motor's half (the hindmost) burns on for `ROCKET.burn`, pushing at
     `ROCKET.thrust` (`motorBurns`, `Thrust`), and no piece hurts anyone.
   - **Seen and heard**: the launcher is drawn as a tube (its look's `form`, see Weapons).
     `createRocketView` draws a rocket as closed solids (body, nose, nozzle,
-    fins) in its launcher's look, with an unlit flame; its blast is drawn by the explosions'
-    view. `rocketLaunch` and `explosion` are recordings the owner gave
+    fins) in its launcher's look, turned as the world turns it. While its motor burns, an unlit
+    flame shows behind it, a light flickers at its nozzle in its `shot` colour (one at a time,
+    the youngest rocket's, from a pool made with the game: none on a low tier), and it leaves
+    smoke (`ROCKET_TRAIL` in `lib/trail.ts`: a puff every 35 cm, lasting 1.8 s, from a pool of
+    400 in one draw call), which lingers where it was left after the motor is out or the rocket
+    gone. Its blast is drawn by the explosions' view, as a grenade's is (see Explosions), and
+    shakes the view. Its backblast is a flash at the back of
+    the tube, then fire cooling to smoke and dust thrown back along its cone
+    (`backblastLook` in `lib/backblastLook.ts`, `createBackblastView` in
+    `engine/backblasts.ts`: two draw calls). `rocketLaunch` and `explosion` are recordings the owner gave
     (`rocket-launcher.mp3`, `rocket-launcher-explosion.mp3`), used as they came: see the sounds'
     README. The HUD's `WeaponBar` shows her weapons on their keys, the one in her hand, the
     reload, her magazines and her laser's heat (`weaponHud`, `weaponSlots`; her laser on 4
     since phase 4 of the weapon spec, its heat since phase 5), and `ControlsHint` says what 1
     to 4 and R do.
   - **Tuned in the editor** (Weapons, the launcher: Firing, `Tuning.fires`, and Rockets,
-    `Tuning.launchers`), its defaults in its weapon's file.
+    `Tuning.launchers`: its range, blast, motor thrust and burn, arming distance, and its
+    backblast's reach and damage), its defaults in its weapon's file. Its `motorDelay`, `mass`,
+    `dragCoefficient`, `gravityScale`, `backblastAngle` and `backblastThrow` are the file's
+    alone (`LAUNCHER_SETTINGS` says which the editor sets). A draft saved before they existed
+    takes the file's.
   - **Done when it held**, in a browser: 2 put the launcher in her hands, a click sent a rocket
     off with its flame and it burst in a fireball, both sounds played; the HUD's reload went
     from empty to ready in twentieths over the 3 s cooldown, and 1 put her gun back. Three

@@ -5,11 +5,13 @@ import {
   type BodiesStep,
   type BodyState,
   cuboidOf,
+  EDGE_MEMBERSHIP,
   interactionGroups,
   LEVEL_MEMBERSHIP,
   levelSolids,
   type Mover,
   PHYSICS,
+  type RodSpec,
   type Touch,
   type Touched,
 } from '@/modules/game/lib/bodies';
@@ -132,16 +134,19 @@ export function createPhysicsWorld(
   const events = new rapier.EventQueue(true);
 
   const ground = world.createRigidBody(rapier.RigidBodyDesc.fixed());
-  const levelGroups = interactionGroups(LEVEL_MEMBERSHIP);
-  /** Every collider of the level's, by its handle. */
+  const groupsOf = {
+    level: interactionGroups(LEVEL_MEMBERSHIP),
+    edge: interactionGroups(EDGE_MEMBERSHIP),
+  };
+  /** Every collider of the level's, its edge's too, by its handle. */
   const levelColliders = new Set<number>();
-  for (const { centre, half } of levelSolids(level)) {
+  for (const { centre, half, layer } of levelSolids(level)) {
     const collider = world.createCollider(
       rapier.ColliderDesc.cuboid(half.x, half.y, half.z)
         .setTranslation(centre.x, centre.y, centre.z)
         .setFriction(PHYSICS.levelFriction)
         .setRestitution(PHYSICS.levelRestitution)
-        .setCollisionGroups(levelGroups),
+        .setCollisionGroups(groupsOf[layer]),
       ground,
     );
     levelColliders.add(collider.handle);
@@ -154,6 +159,26 @@ export function createPhysicsWorld(
   /** The movers, by the rules' id, and each one's id by its collider's handle. */
   const movers = new Map<number, HeldMover>();
   const moverByCollider = new Map<number, number>();
+  /** The mover each rod never touches (its shooter), by the rod's collider's handle. */
+  const ignoring = new Map<number, number>();
+  /**
+   * The contact hook: a rod and the mover it ignores never touch (no contact, no event); every
+   * other pair touches as its layers say. Asked only of pairs with a rod that ignores someone.
+   */
+  const hooks: Rapier.PhysicsHooks = {
+    filterContactPair(first, second) {
+      const ignored = (rod: number, other: number) => {
+        const mover = ignoring.get(rod);
+
+        return mover !== undefined && moverByCollider.get(other) === mover;
+      };
+
+      return ignored(first, second) || ignored(second, first)
+        ? null
+        : rapier.SolverFlags.COMPUTE_IMPULSE;
+    },
+    filterIntersectionPair: () => true,
+  };
   const watchers = new Set<StepWatcher>();
   let disposed = false;
 
@@ -244,35 +269,64 @@ export function createPhysicsWorld(
     };
   }
 
+  interface AddBodyParams {
+    spec: BallSpec;
+    /** Its collider's shape, at its body's middle. */
+    shape: Rapier.ColliderDesc;
+    orientation?: Quat;
+  }
+
+  /** A dynamic body made from `spec`, its one collider `shape`, put into the world. */
+  function addBody({ spec, shape, orientation }: AddBodyParams): Held {
+    alive();
+    if (bodies.has(spec.id)) {
+      throw new Error(`A body with id ${spec.id} is already in the physics world.`);
+    }
+    const { id, position, velocity, mass, restitution, friction } = spec;
+    const made = rapier.RigidBodyDesc.dynamic()
+      .setTranslation(position.x, position.y, position.z)
+      .setLinvel(velocity.x, velocity.y, velocity.z)
+      .setGravityScale(spec.gravityScale)
+      .setAngularDamping(spec.angularDamping)
+      .setCcdEnabled(spec.ccd);
+    const body = world.createRigidBody(orientation ? made.setRotation(orientation) : made);
+    const collider = world.createCollider(
+      shape
+        .setMass(mass)
+        .setRestitution(restitution)
+        .setFriction(friction)
+        // Its own bounce and grip decide (`PHYSICS.levelFriction`, `levelRestitution`).
+        .setRestitutionCombineRule(rapier.CoefficientCombineRule.Max)
+        .setFrictionCombineRule(rapier.CoefficientCombineRule.Multiply)
+        .setCollisionGroups(interactionGroups(spec.membership))
+        .setActiveEvents(rapier.ActiveEvents.COLLISION_EVENTS),
+      body,
+    );
+    bodies.set(id, { body, collider, rollingDrag: spec.rollingDrag, touched: false });
+    idByCollider.set(collider.handle, id);
+
+    return { body, collider };
+  }
+
   return {
     add(spec: BallSpec) {
-      alive();
-      if (bodies.has(spec.id)) {
-        throw new Error(`A body with id ${spec.id} is already in the physics world.`);
+      addBody({ spec, shape: rapier.ColliderDesc.ball(spec.radius) });
+    },
+
+    addRod(spec: RodSpec) {
+      const { radius, halfLength, orientation, ignores } = spec;
+      // Rapier's capsule lies along its own y: turned a quarter about x, it lies along z.
+      const shape = rapier.ColliderDesc.capsule(
+        Math.max(0, halfLength - radius),
+        radius,
+      ).setRotation({ x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 });
+      if (ignores !== null) {
+        shape.setActiveHooks(rapier.ActiveHooks.FILTER_CONTACT_PAIRS);
       }
-      const { id, position, velocity, radius, mass, restitution, friction } = spec;
-      const body = world.createRigidBody(
-        rapier.RigidBodyDesc.dynamic()
-          .setTranslation(position.x, position.y, position.z)
-          .setLinvel(velocity.x, velocity.y, velocity.z)
-          .setGravityScale(spec.gravityScale)
-          .setAngularDamping(spec.angularDamping)
-          .setCcdEnabled(spec.ccd),
-      );
-      const collider = world.createCollider(
-        rapier.ColliderDesc.ball(radius)
-          .setMass(mass)
-          .setRestitution(restitution)
-          .setFriction(friction)
-          // Its own bounce and grip decide (`PHYSICS.levelFriction`, `levelRestitution`).
-          .setRestitutionCombineRule(rapier.CoefficientCombineRule.Max)
-          .setFrictionCombineRule(rapier.CoefficientCombineRule.Multiply)
-          .setCollisionGroups(interactionGroups(spec.membership))
-          .setActiveEvents(rapier.ActiveEvents.COLLISION_EVENTS),
-        body,
-      );
-      bodies.set(id, { body, collider, rollingDrag: spec.rollingDrag, touched: false });
-      idByCollider.set(collider.handle, id);
+      const { collider } = addBody({ spec, shape, orientation });
+      if (ignores !== null) {
+        ignoring.set(collider.handle, ignores);
+      }
     },
 
     remove(id) {
@@ -282,9 +336,19 @@ export function createPhysicsWorld(
         return;
       }
       idByCollider.delete(held.collider.handle);
+      ignoring.delete(held.collider.handle);
       bodies.delete(id);
       // Its collider goes with it.
       world.removeRigidBody(held.body);
+    },
+
+    orient(id, orientation) {
+      alive();
+      const held = bodies.get(id);
+      if (held) {
+        held.body.setRotation(orientation, true);
+        held.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      }
     },
 
     push(id, impulse) {
@@ -327,7 +391,8 @@ export function createPhysicsWorld(
       for (const [id, { body }] of bodies) {
         was.set(id, plain(body.linvel()));
       }
-      world.step(events);
+      // The hook is asked only about rods that ignore someone: with none, the plain step.
+      world.step(events, ignoring.size > 0 ? hooks : undefined);
 
       const touches: Touch[] = [];
       events.drainCollisionEvents((first, second, started) => {
@@ -400,6 +465,7 @@ export function createPhysicsWorld(
       watchers.clear();
       bodies.clear();
       idByCollider.clear();
+      ignoring.clear();
       movers.clear();
       moverByCollider.clear();
       events.free();

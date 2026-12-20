@@ -314,8 +314,11 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   her shoulder; `laser`, hers on key 4),
   `TEST_LEVEL` (a small level that passes every check, to break one at a time), `TEST_PROP`,
   `TEST_MISSILE` (a rod for the cuttables' tests), `TEST_LAUNCHER` (a launcher, hers in
-  `TEST_CONTENT`) with `TEST_ROCKETS` (its rockets as tuned), and `TEST_GRENADE_LAUNCHER` (hers
-  on key 3) with `TEST_GRENADES` (its grenades), `TEST_MAGAZINE` and `TEST_RECOIL` (its
+  `TEST_CONTENT`) with `TEST_ROCKETS` (its rockets as tuned: a fuze armed at once, a backblast
+  that hurts no one) and, for the tests of those, `TEST_ARMED_ROCKETS` (a fuze that arms 5 m
+  out) and `TEST_BACKBLAST_ROCKETS` (a backblast of 30, throwing at 6 m/s); the rules see a
+  launcher's rockets as `EnemyKind.rocket` (`null` in `TEST_ROSTER`).
+  `TEST_GRENADE_LAUNCHER` (hers on key 3) with `TEST_GRENADES` (its grenades), `TEST_MAGAZINE` and `TEST_RECOIL` (its
   magazine, of 3 rounds, and its recoil), `TEST_SALVO_LAUNCHER`, the same with a salvo
   (`TEST_SALVO`), and `TEST_LASER` (hers on key 4), each weapon firing as its `fire` says
   (`TEST_GUN_FIRE`, automatic; `TEST_ROCKET_FIRE`, single; `TEST_GRENADE_FIRE`, automatic;

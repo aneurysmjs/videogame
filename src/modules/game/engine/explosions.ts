@@ -1,23 +1,12 @@
 import * as THREE from 'three';
 import { createParticles } from '@/modules/game/engine/particles';
 import type { WeaponDefinition } from '@/modules/game/lib/content';
-import { blastLook, groundBelow } from '@/modules/game/lib/explosionLook';
+import { blastLook, facingAt, groundBelow } from '@/modules/game/lib/explosionLook';
 import type { Explosion, Explosions } from '@/modules/game/lib/explosions';
-import type { Box } from '@/modules/game/lib/level';
+import type { Box, Vec3 } from '@/modules/game/lib/level';
 import { findWeapon } from '@/modules/game/lib/weaponRegistry';
 
-/** How a rocket's explosion is drawn: it swells to its radius quickly, then fades as it lasts. */
-const FIREBALL = {
-  /** Seconds it is drawn for. */
-  lasts: 0.7,
-  /** Its size as it starts, of the radius, and the share of its life it takes to swell. */
-  start: 0.3,
-  swell: 0.2,
-  /** Its core, brighter and smaller, and gone sooner. */
-  core: 0.55,
-} as const;
-
-/** How a grenade's blast is drawn, beyond its look (`lib/explosionLook.ts`). */
+/** How a blast is drawn, beyond its look (`lib/explosionLook.ts`). */
 const BLAST = {
   /**
    * The most of each drawn at once. A grenade's blast is 21 bright (its flash and sparks), 28
@@ -68,7 +57,7 @@ export interface ExplosionViewParams {
   lights?: number;
 }
 
-/** The colours a grenade's blast is drawn in: its weapon's. */
+/** The colours a blast is drawn in: its weapon's. */
 interface Palette {
   white: THREE.Color;
   core: THREE.Color;
@@ -107,14 +96,10 @@ function colourAt(palette: Palette, heat: number): THREE.Color {
   return heated.copy(palette.ember).lerp(palette.fire, heat / 0.25);
 }
 
-/** A glow: its own material, since each fireball fades on its own. */
-function glow(color: string): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({
-    color,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
+/** Where a blast went off: how high the ground under it is, and which way it opens. */
+interface Place {
+  ground: number;
+  facing: Vec3;
 }
 
 /** A blast throwing light this frame, and how much (1 as it goes off). */
@@ -124,98 +109,13 @@ interface Lit {
   light: number;
 }
 
-interface Fireball {
-  fireball: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
-  core: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
-}
-
-interface Fireballs {
-  /** Draw `explosion`, `ahead` seconds on, until it has faded (it is then let go). */
-  draw(explosion: Explosion, weapon: WeaponDefinition, ahead: number): void;
-  /** Let go of every one not drawn since the last `keep`. */
-  keep(): void;
-  dispose(): void;
-}
-
 /**
- * A rocket's explosions, drawn as they were before the grenade's blast had a look of its own: a
- * fireball in its weapon's `impactColor` swelling to the blast's radius and fading, a core in its
- * `shot` colour inside it, gone sooner. A pair of meshes a fireball, on one sphere.
- */
-function createFireballs(scene: THREE.Scene): Fireballs {
-  const drawn = new Map<number, Fireball>();
-  const seen = new Set<number>();
-  const sphere = new THREE.SphereGeometry(1, 20, 12);
-
-  function remove(id: number) {
-    const going = drawn.get(id);
-
-    if (going) {
-      scene.remove(going.fireball, going.core);
-      going.fireball.material.dispose();
-      going.core.material.dispose();
-      drawn.delete(id);
-    }
-  }
-
-  return {
-    draw(explosion, weapon, ahead) {
-      const life = (explosion.age + ahead) / FIREBALL.lasts;
-      if (life >= 1) {
-        return;
-      }
-
-      seen.add(explosion.id);
-      let own = drawn.get(explosion.id);
-      if (!own) {
-        own = {
-          fireball: new THREE.Mesh(sphere, glow(weapon.shot.impactColor)),
-          core: new THREE.Mesh(sphere, glow(weapon.shot.color)),
-        };
-        for (const mesh of [own.fireball, own.core]) {
-          mesh.position.set(explosion.at.x, explosion.at.y, explosion.at.z);
-          scene.add(mesh);
-        }
-        drawn.set(explosion.id, own);
-      }
-
-      const swollen = Math.min(1, life / FIREBALL.swell);
-      const size = explosion.radius * (FIREBALL.start + (1 - FIREBALL.start) * swollen);
-      own.fireball.scale.setScalar(size);
-      own.fireball.material.opacity = 0.75 * (1 - life) ** 2;
-      own.core.scale.setScalar(size * FIREBALL.core);
-      own.core.material.opacity = Math.max(0, 1 - life * 2);
-    },
-
-    keep() {
-      for (const id of drawn.keys()) {
-        if (!seen.has(id)) {
-          remove(id);
-        }
-      }
-      seen.clear();
-    },
-
-    dispose() {
-      for (const id of drawn.keys()) {
-        remove(id);
-      }
-      sphere.dispose();
-    },
-  };
-}
-
-/**
- * Draws the explosions going off (`lib/explosions.ts`), whatever set them off, in the colours of
- * the weapon whose they are.
- *
- * A grenade's blast (its weapon fires grenades) is drawn as `blastLook` says: its flash and sparks
- * in one layer of particles added up, its flames and smoke in one mixed in, its shockwave and the
- * glow under it in one lying on the ground. Three draw calls, however many go off, and nothing
- * made per blast. The youngest throw the pool's lights (`lights`), which stand dark otherwise.
- *
- * A rocket's is drawn as before, as its fireball. The state is the only truth: what is drawn is
- * worked out from each explosion's id and age, every frame.
+ * Draws the explosions going off (`lib/explosions.ts`), a rocket's or a grenade's, in the colours
+ * of the weapon whose they are, as `blastLook` says: its flash and sparks in one layer of
+ * particles added up, its flames and smoke in one mixed in, its shockwave and the glow under it
+ * in one lying on the ground. Three draw calls, however many go off, and nothing made per blast.
+ * The youngest throw the pool's lights (`lights`), which stand dark otherwise. The state is the
+ * only truth: what is drawn is worked out from each explosion's id and age, every frame.
  */
 export function createExplosionView(
   scene: THREE.Scene,
@@ -237,39 +137,40 @@ export function createExplosionView(
 
     return light;
   });
-  const fireballs = createFireballs(scene);
-  /** Each grenade weapon's colours, by its id; `null` for a weapon that fires none. */
-  const palettes = new Map<string, Palette | null>();
-  /** How high the ground is under each blast going off, worked out once. */
-  const grounds = new Map<number, number>();
+  /** Each weapon's colours, by its id. */
+  const palettes = new Map<string, Palette>();
+  /** Where each blast going off went off, worked out once. */
+  const places = new Map<number, Place>();
   const smokeColour = new THREE.Color();
 
-  function paletteFor(weapon: WeaponDefinition): Palette | null {
-    if (!palettes.has(weapon.id)) {
-      palettes.set(weapon.id, weapon.grenade ? paletteOf(weapon) : null);
+  function paletteFor(weapon: WeaponDefinition): Palette {
+    let palette = palettes.get(weapon.id);
+    if (!palette) {
+      palette = paletteOf(weapon);
+      palettes.set(weapon.id, palette);
     }
 
-    return palettes.get(weapon.id) ?? null;
+    return palette;
   }
 
-  function groundUnder({ id, at }: Explosion): number {
-    let under = grounds.get(id);
-    if (under === undefined) {
-      under = groundBelow(at, blocks);
-      grounds.set(id, under);
+  function placeOf({ id, at }: Explosion): Place {
+    let place = places.get(id);
+    if (!place) {
+      place = { ground: groundBelow(at, blocks), facing: facingAt(at, blocks) };
+      places.set(id, place);
     }
 
-    return under;
+    return place;
   }
 
-  /** Draw a grenade's blast: what it throws of light is returned, to be given a light. */
+  /** Draw a blast: what it throws of light is returned, to be given a light. */
   function drawBlast(explosion: Explosion, palette: Palette, age: number): number {
     const look = blastLook({
       id: explosion.id,
       age,
       at: explosion.at,
       radius: explosion.radius,
-      ground: groundUnder(explosion),
+      ...placeOf(explosion),
     });
 
     if (look.flash) {
@@ -316,11 +217,6 @@ export function createExplosionView(
         }
 
         const palette = paletteFor(weapon);
-        if (!palette) {
-          fireballs.draw(explosion, weapon, ahead);
-          continue;
-        }
-
         live.add(explosion.id);
         const light = drawBlast(explosion, palette, explosion.age + ahead);
         if (light > 0) {
@@ -328,13 +224,12 @@ export function createExplosionView(
         }
       }
 
-      fireballs.keep();
       bright.show(camera);
       clouds.show(camera);
       ground.show(camera);
-      for (const id of grounds.keys()) {
+      for (const id of places.keys()) {
         if (!live.has(id)) {
-          grounds.delete(id);
+          places.delete(id);
         }
       }
 
@@ -361,12 +256,11 @@ export function createExplosionView(
       bright.dispose();
       clouds.dispose();
       ground.dispose();
-      fireballs.dispose();
       for (const light of pool) {
         scene.remove(light);
         light.dispose();
       }
-      grounds.clear();
+      places.clear();
     },
   };
 }

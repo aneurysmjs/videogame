@@ -6,6 +6,7 @@ import {
   keyDown,
   type KeyboardState,
   keyUp,
+  isRunning,
   readIntent,
   readReloadKey,
   readWeaponKey,
@@ -18,6 +19,8 @@ export interface KeyboardInput {
   readWeaponKey(): WeaponKey | null;
   /** Whether the reload key was pressed since the last step. Consumes the press. */
   readReloadKey(): boolean;
+  /** Whether the run key (Shift) is held now. Consumes nothing. */
+  running(): boolean;
   dispose(): void;
 }
 
@@ -72,6 +75,8 @@ export function createKeyboardInput(target: HTMLElement): KeyboardInput {
 
       return result.reload;
     },
+
+    running: () => isRunning(state),
 
     dispose() {
       target.removeEventListener('keydown', onKeyDown);

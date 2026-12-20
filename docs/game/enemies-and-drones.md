@@ -56,7 +56,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **They take turns to shoot**: only one winds up at a time, with `volleyGap` after each
     bolt, so a crowd stays fair, and **never with an ally in the way**, nor, with a launcher,
     with itself or an ally where its rocket would burst (`clearOfBlast`: the blast's radius
-    round where the player will be). Keep those rules if you add enemies or weapons.
+    round where the player will be), nor with an ally behind its tube (`clearBehind`: in its
+    backblast), nor at a player nearer than its rockets arm (`armDistance`). Keep those rules
+    if you add enemies or weapons.
   - **They take cover between shots, and wait their turn out of sight** (`Enemy.shelter`;
     `pickShelter`, `isHidden` in `lib/tactics.ts`). An enemy has nothing to do in the open
     while it cannot shoot yet (more than `peek` left of its cooldown) or others are ahead of

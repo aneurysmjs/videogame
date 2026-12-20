@@ -38,6 +38,7 @@ import {
   TEST_TUNING,
 } from '@/modules/game/lib/fixtures';
 import { at, COVER } from '@/modules/game/lib/level';
+import { launcherSettingsOf } from '@/modules/game/lib/rockets';
 
 /** Every file the test content names. */
 const LIBRARY = [
@@ -145,7 +146,7 @@ describe('rosterOf', () => {
       hold: { ...TEST_BRUTE.hold, length: TEST_CANNON.points.muzzle },
       weapon: quicker,
       fire: TEST_CANNON.fire,
-      launcher: null,
+      rocket: null,
     });
     // A type or a weapon the tuning has nothing for keeps its own numbers.
     expect(roster[0].tuning).toBe(TEST_CONTENT.enemies[0].tuning);
@@ -158,11 +159,21 @@ describe('rosterOf', () => {
       enemies: [{ ...TEST_BRUTE, weapon: TEST_LAUNCHER.id }],
     };
     const wider = { ...TEST_ROCKETS, blastRadius: 5 };
+    // The editor tunes its settings; its body (its weight, its drag) is its file's.
+    const tuned = { [TEST_LAUNCHER.id]: launcherSettingsOf(wider) };
 
-    expect(rosterOf(content, UNTUNED)[0].launcher).toBe(TEST_ROCKETS);
-    expect(
-      rosterOf(content, { ...UNTUNED, launchers: { [TEST_LAUNCHER.id]: wider } })[0].launcher,
-    ).toBe(wider);
+    // Its rockets as they leave the tube, as wide as its shot.
+    const rocket = {
+      speed: TEST_LAUNCHER.tuning.speed,
+      radius: TEST_LAUNCHER.shot.width / 2,
+      launcher: TEST_ROCKETS,
+    };
+
+    expect(rosterOf(content, UNTUNED)[0].rocket).toEqual(rocket);
+    expect(rosterOf(content, { ...UNTUNED, launchers: tuned })[0].rocket).toEqual({
+      ...rocket,
+      launcher: wider,
+    });
   });
 });
 

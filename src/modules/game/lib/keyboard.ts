@@ -21,6 +21,8 @@ export const KEY_BINDINGS = {
   strafeLeft: ['KeyA'],
   strafeRight: ['KeyD'],
   jump: ['Space'],
+  /** Held: she runs (her run speed); let go, she walks. */
+  run: ['ShiftLeft', 'ShiftRight'],
   /** Reloads the weapon in her hand, if it has a magazine that is not full. */
   reload: ['KeyR'],
   /**
@@ -36,6 +38,7 @@ export const KEY_BINDINGS = {
 const BOUND_CODES: ReadonlySet<string> = new Set(Object.values(KEY_BINDINGS).flat());
 const JUMP_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.jump);
 const RELOAD_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.reload);
+const RUN_CODES: readonly string[] = KEY_BINDINGS.run;
 
 /** The weapon each key picks. */
 const PICKS: ReadonlyMap<string, WeaponKey> = new Map([
@@ -158,4 +161,12 @@ export function readReloadKey(state: KeyboardState): ReloadKeyRead {
     reload: state.reloadQueued,
     state: state.reloadQueued ? { ...state, reloadQueued: false } : state,
   };
+}
+
+/**
+ * Whether the run key is held: she runs while it is, and walks once it is let go. Read every
+ * step and never consumed, as the movement keys are; a blur forgets it with the rest.
+ */
+export function isRunning(state: KeyboardState): boolean {
+  return RUN_CODES.some((code) => state.pressed.has(code));
 }

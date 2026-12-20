@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   INITIAL_KEYBOARD,
   isGameKey,
+  isRunning,
   keyDown,
   type KeyboardState,
   type KeyPress,
@@ -165,6 +166,23 @@ describe('readReloadKey', () => {
     expect(readIntent(read.state).intent.forward).toBe(1);
     expect(readWeaponKey(read.state).pick).toBe(3);
     expect(readReloadKey(down('KeyW')).state).toEqual(down('KeyW'));
+  });
+});
+
+describe('isRunning', () => {
+  it('runs while either Shift is held, with the keys that move her, and walks once it is let go', () => {
+    expect(isRunning(down('KeyW'))).toBe(false);
+    expect(isRunning(down('ShiftLeft', 'KeyW'))).toBe(true);
+    expect(isRunning(down('KeyW', 'ShiftRight'))).toBe(true);
+    expect(isRunning(keyUp(down('ShiftLeft', 'KeyW'), 'ShiftLeft'))).toBe(false);
+  });
+
+  it('is read every step and never consumed, and takes nothing from what moves her', () => {
+    const held = down('ShiftLeft', 'KeyW');
+    const read = readIntent(held);
+
+    expect(isRunning(read.state)).toBe(true);
+    expect(read.intent).toEqual({ forward: 1, turn: 0, strafe: 0, jump: false });
   });
 });
 

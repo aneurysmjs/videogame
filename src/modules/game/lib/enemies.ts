@@ -1,3 +1,4 @@
+import { backblastHurts, backblastOf, inBackblast } from '@/modules/game/lib/backblast';
 import { blastSafe } from '@/modules/game/lib/explosions';
 import { type FireTuning, intervalOf } from '@/modules/game/lib/fire';
 import { chance } from '@/modules/game/lib/hash';
@@ -5,7 +6,8 @@ import type { Box, EnemySpawn, Level, Vec3 } from '@/modules/game/lib/level';
 import { createNavGrid, findPath, lineWalkable, type NavGrid } from '@/modules/game/lib/navigation';
 import { overlaps, PLAYER_SIZE, playerBox } from '@/modules/game/lib/physics';
 import { clearLine } from '@/modules/game/lib/ray';
-import type { LauncherTuning } from '@/modules/game/lib/rockets';
+import type { RocketBallistics } from '@/modules/game/lib/rockets';
+import { averageSpeed } from '@/modules/game/lib/rocketSight';
 import type { Shot } from '@/modules/game/lib/shooting';
 import {
   type Ally,
@@ -72,10 +74,11 @@ export interface EnemyKind {
   /** How its weapon fires: no faster than its `rate` (its mode is a player's only). */
   fire: FireTuning;
   /**
-   * Its weapon's rockets, when it is a launcher: then it fires from no further than their `range`,
-   * and never where an ally would be in the blast. `null`: a gun.
+   * Its weapon's rockets, when it is a launcher: then it fires from no further than their `range`
+   * and no nearer than where they arm, never where an ally would be in the blast, and leads by how
+   * long they take to get there (`lib/rocketSight.ts`). `null`: a gun.
    */
-  launcher: LauncherTuning | null;
+  rocket: RocketBallistics | null;
 }
 
 /** The types of enemy in a game, in order: the order types are rolled in, and the editor's. */
@@ -822,14 +825,36 @@ function someoneElseShooting(enemies: readonly Enemy[], index: number, roster: R
 export interface ClearOfBlastParams {
   /** Where its rocket would burst. */
   at: Vec3;
-  launcher: LauncherTuning | null;
+  rocket: RocketBallistics | null;
   /** Itself, and every ally up. */
   own: readonly Box[];
 }
 
 /** Whether its shot leaves its own side out of harm: always, from a gun. */
-function clearOfBlast({ at, launcher, own }: ClearOfBlastParams): boolean {
-  return launcher === null || blastSafe({ at, launcher, friends: own });
+function clearOfBlast({ at, rocket, own }: ClearOfBlastParams): boolean {
+  return rocket === null || blastSafe({ at, launcher: rocket.launcher, friends: own });
+}
+
+export interface ClearBehindParams {
+  /** Its shot: from its muzzle to what it aims at. */
+  shot: Shot;
+  rocket: RocketBallistics | null;
+  hold: Hold;
+  /** Every ally up, itself not among them. */
+  friends: readonly Box[];
+}
+
+/**
+ * Whether its rocket's backblast leaves its allies out (`lib/backblast.ts`): always, from a gun,
+ * or from a launcher whose backblast hurts no one.
+ */
+function clearBehind({ shot, rocket, hold, friends }: ClearBehindParams): boolean {
+  if (rocket === null || !backblastHurts(rocket.launcher)) {
+    return true;
+  }
+  const cone = backblastOf({ shot, back: hold.length });
+
+  return !cone || friends.every((box) => !inBackblast(box, { cone, tuning: rocket.launcher }));
 }
 
 /** Back to patrolling: forget the player. */
@@ -1461,10 +1486,13 @@ function think(enemy: Enemy, { index, enemies, world, player, dt }: ThinkParams)
   let windup = thrown ? null : next.windup;
   const eye = eyeOf(next.position);
   const chest = chestOf(player.position);
-  // A launcher's rockets go no further than its range.
+  // A launcher's rockets go no further than its range, and burst on nothing nearer than where
+  // their fuzes arm.
+  const apart = length(sub(chest, eye));
   const inRange =
     flatDistance(next.position, player.position) <= ENEMY.attackRange &&
-    (kind.launcher === null || length(sub(chest, eye)) <= kind.launcher.range);
+    (kind.rocket === null ||
+      (apart <= kind.rocket.launcher.range && apart >= kind.rocket.launcher.armDistance));
   // Its own side, itself included: what a rocket's blast must leave out.
   const side = [enemyBox(next.position), ...friends];
   // The muzzle of its weapon, held where its type holds it and pointed at the player: where the
@@ -1483,17 +1511,23 @@ function think(enemy: Enemy, { index, enemies, world, player, dt }: ThinkParams)
     if (!lineOfFire) {
       windup = null;
     } else if (windup >= tuning.windup) {
-      // Where the player will be when the bolt gets there, unless a block is on the way to it.
+      // Where the player will be when the bolt gets there, unless a block is on the way to it. A
+      // rocket gets there as fast as it goes on average that far: coasting, then pushed.
+      const { rocket } = kind;
       const ahead = leadAim({
         origin,
         target: chest,
         velocity: player.velocity ?? { x: 0, y: 0, z: 0 },
-        speed: kind.weapon.speed,
+        speed: rocket ? averageSpeed(rocket, length(sub(chest, origin))) : kind.weapon.speed,
         lead: tuning.aimLead * (ENEMY.zeroIn[next.aimed] ?? 1),
       });
       const target = clearLine(origin, ahead, level.blocks) ? ahead : chest;
-      // A rocket that would burst among its own is not sent: it waits for a better moment.
-      const safe = clearOfBlast({ at: target, launcher: kind.launcher, own: side });
+      // A rocket that would burst among its own, or whose backblast would catch one behind it, is
+      // not sent: it waits for a better moment.
+      const safe =
+        clearOfBlast({ at: target, rocket, own: side }) &&
+        clearBehind({ shot: { origin, target }, rocket, hold, friends });
+      // What it aims at: its launcher's sight allows for the drop as it fires (`stepGame`).
       shot = safe ? { origin, target, type: next.type, by: next.id } : null;
       windup = null;
       cooldown = safe ? fireIntervalOf(enemy.id, kind) : cooldown;
@@ -1510,9 +1544,10 @@ function think(enemy: Enemy, { index, enemies, world, player, dt }: ThinkParams)
     inRange &&
     cooldown === 0 &&
     !someoneElseShooting(enemies, index, world.roster) &&
-    // Never with a friend in the way, nor near where its rocket would burst.
+    // Never with a friend in the way, near where its rocket would burst, nor behind its tube.
     clearLine(eye, chest, friends) &&
-    clearOfBlast({ at: chest, launcher: kind.launcher, own: side })
+    clearOfBlast({ at: chest, rocket: kind.rocket, own: side }) &&
+    clearBehind({ shot: { origin, target: chest }, rocket: kind.rocket, hold, friends })
   ) {
     windup = 0;
   }

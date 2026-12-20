@@ -8,15 +8,6 @@ import type { Vec3 } from '@/modules/game/lib/level';
 
 const vec = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 
-type Glow = THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
-
-/** The fireballs in the scene: meshes on a sphere. */
-const fireballsIn = (scene: THREE.Scene) =>
-  scene.children.filter(
-    (object): object is Glow =>
-      object instanceof THREE.Mesh && object.geometry instanceof THREE.SphereGeometry,
-  );
-
 /** The layers of particles in the scene: meshes on an instanced quad, by how many each draws. */
 const layersIn = (scene: THREE.Scene) =>
   scene.children
@@ -68,35 +59,24 @@ const view = (params: Partial<ExplosionViewParams> = {}) => {
 };
 
 describe('createExplosionView', () => {
-  it('draws a rocket’s as its fireball, swelling to its radius and fading, then lets it go', () => {
-    const { scene, explosions, sync } = view();
-    const at = (age: number) => {
-      sync({ ...ROCKET_BLAST, age });
-      const [fireball] = fireballsIn(scene);
+  it('draws a rocket’s as a grenade’s is, at its own radius, lit in its own fire’s colour', () => {
+    const { scene, explosions, sync } = view({ lights: 1 });
+    const before = scene.children.length;
 
-      return { size: fireball.scale.x, opacity: fireball.material.opacity };
-    };
+    sync({ ...ROCKET_BLAST, age: 0.1 });
+    const [bright, clouds, ground] = layersIn(scene);
+    const [light] = explosions.lights();
 
-    const start = at(0);
-    const swollen = at(0.35);
-    expect(start.size).toBeLessThan(swollen.size);
-    expect(swollen.size).toBeCloseTo(3.5, 6);
-    expect(swollen.opacity).toBeLessThan(start.opacity);
-    expect(fireballsIn(scene).map(({ material }) => `#${material.color.getHexString()}`)).toEqual([
-      TEST_LAUNCHER.shot.impactColor,
-      TEST_LAUNCHER.shot.color,
-    ]);
-
-    // Kept longer than it is drawn (a grenade's smoke lingers): gone once it has faded.
-    sync({ ...ROCKET_BLAST, age: 0.8 });
-    expect(fireballsIn(scene)).toHaveLength(0);
-    sync({ ...ROCKET_BLAST, age: 0.2 });
-    sync();
-    expect(fireballsIn(scene)).toHaveLength(0);
+    expect(scene.children).toHaveLength(before);
+    expect(bright).toBeGreaterThan(10);
+    expect(clouds).toBeGreaterThan(10);
+    expect(ground).toBe(2);
+    expect(light.intensity).toBeGreaterThan(0);
+    expect(`#${light.color.getHexString()}`).toBe(TEST_LAUNCHER.shot.impactColor);
     explosions.dispose();
   });
 
-  it('draws a grenade’s in three layers, however many go off, and no fireball', () => {
+  it('draws a grenade’s in three layers, however many go off', () => {
     const { scene, explosions, sync } = view();
     const before = scene.children.length;
 
@@ -113,7 +93,6 @@ describe('createExplosionView', () => {
     const five = layersIn(scene);
 
     expect(scene.children).toHaveLength(before);
-    expect(fireballsIn(scene)).toHaveLength(0);
     expect(one).toHaveLength(3);
     // Its flash and sparks; its flames (its smoke comes after); on the ground, its shockwave and glow.
     expect(one[0]).toBeGreaterThan(10);
@@ -182,7 +161,7 @@ describe('createExplosionView', () => {
       { ...GRENADE_BLAST, id: 1, age: 0.3, at: vec(10, 0.1, 0) },
       { ...GRENADE_BLAST, id: 2, age: 0, at: vec(20, 0.1, 0) },
       { ...GRENADE_BLAST, id: 3, age: 0.1, at: vec(30, 0.1, 0) },
-      ROCKET_BLAST,
+      { ...ROCKET_BLAST, id: 5, age: 0.2 },
     );
     expect(lights.map(({ position }) => position.x)).toEqual([20, 30]);
     expect(lights[0].intensity).toBeGreaterThan(lights[1].intensity);
@@ -220,11 +199,10 @@ describe('createExplosionView', () => {
   it('draws nothing of a weapon there is not, and lets everything go on dispose', () => {
     const { scene, explosions, sync } = view({ lights: 2 });
     sync({ ...ROCKET_BLAST, weapon: 'nothing' });
-    expect(fireballsIn(scene)).toHaveLength(0);
     expect(layersIn(scene)).toEqual([0, 0, 0]);
 
     sync(ROCKET_BLAST, GRENADE_BLAST);
-    expect(fireballsIn(scene)).toHaveLength(2);
+    expect(layersIn(scene)[0]).toBeGreaterThan(0);
     explosions.dispose();
     expect(scene.children).toEqual([]);
   });

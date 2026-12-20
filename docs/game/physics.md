@@ -7,14 +7,19 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   in, take a body out, push one, step; a step tells where every body is, `BodyState`, and what
   came against what, `Touch`, with how fast). `engine/physicsWorld.ts` is that port over a Rapier
   world. It moves the grenades (see Grenade launcher): balls that fly, bounce, roll and come to
-  rest. The pieces of a cut keep their own solver (`lib/fragments.ts`).
+  rest; and since 2026-12-20 the rockets (see Rocket launcher): capsule rods (`RodSpec`,
+  `BodiesPort.addRod`) with continuous collision detection, pushed by their motors and turned by
+  their fins (`BodiesPort.orient`), never touching who fired them (a contact hook, `ignoring`:
+  the layers go by side, not by shooter). The pieces of a cut keep their own solver
+  (`lib/fragments.ts`).
   - **One world a game, stepped by the step**: `createPhysicsWorld(rapier, { level })` lays the
     level as fixed cuboids (`levelSolids`: a floor whose top is y = 0, a wall past each edge,
     each block), with `PHYSICS.gravity` (the game's own 25, so everything falls alike, not
-    9.81) and `PHYSICS.timestep` (`STEP`). `stepGame` steps it once a step, in part 7 after the
-    rockets (`flyGrenades` does, through the projectile engine's `stepProjectiles`, with or
-    without grenades), so slow motion and single steps
-    stay the clock's. `createGame` holds no rule of it.
+    9.81) and `PHYSICS.timestep` (`STEP`). `stepGame` steps it once a step, in part 7 (the
+    projectile engine's `stepProjectiles`: the rockets and the grenades sent into it, then one
+    step, with or without any), so slow motion and single steps
+    stay the clock's. A body that should fall as on the Earth scales its gravity
+    (`gravityScale`: a rocket's 0.3924 is 9.81 m/s²). `createGame` holds no rule of it.
   - **The people in it are movers** (`Mover`, `BodiesPort.place`): her (while up) and every
     enemy up, each as the box it is hit as, placed where the step has them before the world
     steps: a kinematic body each, moved there (or set there, for a jump over
@@ -36,7 +41,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     disposed meanwhile builds none; one that fails to load is a warning, and the game plays on.
     `dispose()` frees the world and its event queue (WebAssembly's memory is freed by hand).
   - **Collision layers** (`LAYERS`, `interactionGroups`, `interacts`): what a collider is and
-    what it meets, as Rapier's 32 bits; two touch only if each meets the other. A body's own
+    what it meets, as Rapier's 32 bits; two touch only if each meets the other. The map's edge
+    is a layer of its own (`edge`, `LevelSolid.layer`): the people and the grenades meet it, the
+    rockets fly over it. A body's own
     `restitution` and `friction` decide how it bounces and grips on the level, whose are 0 and
     1 (combined by Max and Multiply).
   - **Tested on the real world**: Rapier's WASM runs in Node, so `physicsWorld.test.ts` steps

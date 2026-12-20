@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { backblastOf, inBackblast } from '@/modules/game/lib/backblast';
 import { damageEnemies, type EnemiesHarmed } from '@/modules/game/lib/damage';
 import {
   boltLifetime,
@@ -38,6 +39,7 @@ import {
   TEST_HOLD,
   TEST_LAUNCHER,
   TEST_RIFLE,
+  TEST_BACKBLAST_ROCKETS,
   TEST_ROCKETS,
   TEST_ROSTER,
   TEST_TUNING,
@@ -47,6 +49,7 @@ import { wrapAngle } from '@/modules/game/lib/orbit';
 import { overlaps, playerBox } from '@/modules/game/lib/physics';
 import { clearLine } from '@/modules/game/lib/ray';
 import type { LauncherTuning } from '@/modules/game/lib/rockets';
+import { averageSpeed } from '@/modules/game/lib/rocketSight';
 import { EMPTY_FLIGHT, launch, type Shot, stepFlight } from '@/modules/game/lib/shooting';
 import { leadAim } from '@/modules/game/lib/tactics';
 import { length, sub } from '@/modules/game/lib/vec3';
@@ -1618,6 +1621,32 @@ describe('aiming', () => {
     }
   });
 
+  it('leads by how long its rocket takes to get there, when it fires rockets: coasting, then pushed', () => {
+    const rocket = {
+      speed: TEST_LAUNCHER.tuning.speed,
+      radius: TEST_LAUNCHER.shot.width / 2,
+      launcher: TEST_ROCKETS,
+    };
+    const rocketeers: EnemyWorld = {
+      ...quick,
+      roster: quick.roster.map((kind) => ({ ...kind, weapon: TEST_LAUNCHER.tuning, rocket })),
+    };
+    const { fired } = skirmish({ ...crossing, where: rocketeers });
+
+    expect(fired.length).toBeGreaterThanOrEqual(4);
+    for (const [k, { shot, player, velocity }] of fired.slice(0, 4).entries()) {
+      const chest = chestOf(player);
+      const meetingAt = (speed: number) =>
+        leadAim({ origin: shot.origin, target: chest, velocity, speed }).z - chest.z;
+      const flown = averageSpeed(rocket, length(sub(chest, shot.origin)));
+      const share = quick.roster[0].tuning.aimLead * (ENEMY.zeroIn[k] ?? 1);
+
+      expect(shot.target.z - chest.z, `rocket ${k}`).toBeCloseTo(meetingAt(flown) * share);
+      // Not as far ahead as for a bolt as slow as it leaves the tube: its motor speeds it up.
+      expect(meetingAt(flown)).toBeLessThan(meetingAt(rocket.speed));
+    }
+  });
+
   it('misses with its first bolts, then hits a player who keeps running the same way', () => {
     const { fired, hits } = skirmish({ ...crossing, where: quick });
 
@@ -2186,7 +2215,7 @@ describe('types of enemy', () => {
       hold: carriedBy(TEST_BRUTE, TEST_CONTENT.weapons).hold,
       weapon: TEST_CANNON.tuning,
       fire: TEST_CANNON.fire,
-      launcher: null,
+      rocket: null,
     };
     const roster = [...shared(0, 0), brute];
     const where = tunedAs(roster);
@@ -2320,7 +2349,11 @@ describe('a type with a launcher', () => {
     return everyKind(SOLDIER, { weapon: TEST_LAUNCHER.tuning }).map((kind) => ({
       ...kind,
       fire: TEST_LAUNCHER.fire,
-      launcher,
+      rocket: {
+        speed: TEST_LAUNCHER.tuning.speed,
+        radius: TEST_LAUNCHER.shot.width / 2,
+        launcher,
+      },
     }));
   }
 
@@ -2371,6 +2404,54 @@ describe('a type with a launcher', () => {
     for (const shot of shots) {
       expect(length(sub(shot.target, shot.origin))).toBeLessThanOrEqual(short.range + 1);
     }
+  });
+
+  it('fires at no one nearer than its rockets arm', () => {
+    // Its rockets arm further out than it stands from the player: they would only bounce off.
+    const late = { ...TEST_ROCKETS, armDistance: 30 };
+    const { shots } = run(start(), {
+      steps: 60 * 8,
+      player: standing(9, 0),
+      where: armed(open, late),
+    });
+
+    expect(
+      run(start(), { steps: 60 * 8, player: standing(9, 0), where: armed(open) }).shots.length,
+    ).toBeGreaterThan(0);
+    expect(shots).toEqual([]);
+  });
+
+  it('holds its fire with one of its own in its backblast, behind its tube', () => {
+    // It, winding up at her 9 m off along +x, and an ally 1.5 m behind it.
+    const pair = world(
+      [],
+      [
+        [at(0, 0), at(0, 0.5)],
+        [at(-1.5, 0), at(-1.5, 0.5)],
+      ],
+    );
+    const player = standing(9, 0);
+    const [it, ally] = createEnemies(pair);
+    const aiming: Enemy = {
+      ...it,
+      facing: Math.PI / 2,
+      mood: 'chase',
+      windup: SOLDIER.windup - DT / 2,
+      cooldown: 0,
+      lastSeen: player.position,
+    };
+    /** What it sends in the step its wind-up ends, its rockets' backblast `launcher`'s. */
+    const sent = (launcher: LauncherTuning) =>
+      stepEnemies([aiming, ally], { world: armed(pair, launcher), player, dt: DT }).shots;
+    const [shot] = sent(TEST_ROCKETS);
+    const cone = backblastOf({ shot, back: TEST_HOLD.length });
+
+    // With no backblast to fear, it fires, its ally behind its tube.
+    expect(shot.by).toBe(aiming.id);
+    expect(
+      cone && inBackblast(enemyBox(ally.position), { cone, tuning: TEST_BACKBLAST_ROCKETS }),
+    ).toBe(true);
+    expect(sent(TEST_BACKBLAST_ROCKETS)).toEqual([]);
   });
 
   it('never sends a rocket to burst where it or one of its own would be in the blast', () => {

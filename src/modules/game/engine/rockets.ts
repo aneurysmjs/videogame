@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import type { Sliceable, SolidPart, SolidSource } from '@/modules/game/engine/fragments';
+import { createParticles } from '@/modules/game/engine/particles';
 import type { CutFace, WeaponDefinition } from '@/modules/game/lib/content';
 import type { Pose } from '@/modules/game/lib/cuttables';
+import type { Vec3 } from '@/modules/game/lib/level';
 import type { Rocket, Rockets } from '@/modules/game/lib/rockets';
-import { facingAlong, unit } from '@/modules/game/lib/vec3';
+import { dropsAlong, ROCKET_TRAIL, trailPuff } from '@/modules/game/lib/trail';
+import { add, length, lerp, rotate, spun, sub } from '@/modules/game/lib/vec3';
 import { findWeapon } from '@/modules/game/lib/weaponRegistry';
 
 /** How a rocket is laid out along its length, from its tail (0) to its nose (1), and how wide. */
@@ -20,23 +23,46 @@ const SHAPE = {
   sides: 12,
 } as const;
 
+/** Its motor's smoke (`lib/trail.ts`, `ROCKET_TRAIL`) and the light its flame throws. */
+const EXHAUST = {
+  /** Some 130 a rocket while its motor burns: past it, the oldest puff is taken for the next. */
+  puffs: 400,
+  color: '#d9d5ce',
+  /** Candela, flickering by this much, and how far it reaches, metres. */
+  light: { peak: 30, flickerBy: 0.25, reach: 7 },
+  /** How fast its flame flickers. */
+  flicker: 41,
+} as const;
+
 export interface RocketSyncParams {
   rockets: Rockets;
   /** Seconds since the last step: a rocket is drawn that far along its way, as shots are. */
   ahead: number;
-  /** The game's time, for the flame's flicker. */
+  /** Game time since the last frame: its smoke goes by it, and its flame flickers. */
   elapsed: number;
+  /** The camera it is seen from: the smoke's puffs are drawn back to front. */
+  camera: THREE.Camera;
 }
 
 export interface RocketView extends SolidSource {
-  /** Draw the rockets in flight. */
+  /** Draw the rockets in flight, and the smoke their motors leave. */
   sync(params: RocketSyncParams): void;
+  /** How many puffs of their smoke are drawn. */
+  puffs(): number;
+  /** The lights their flames throw: a pool made with the view, dark when unused. */
+  lights(): readonly THREE.PointLight[];
   dispose(): void;
 }
 
 export interface RocketViewParams {
   /** The weapons there are: a rocket is drawn as the launcher that fired it says (`shot`). */
   weapons: readonly WeaponDefinition[];
+  /**
+   * How many lights their flames throw at once (the youngest burning have them). Made with the
+   * view and kept, dark when unused: adding or removing a light recompiles every material. None
+   * on a low tier.
+   */
+  lights?: number;
 }
 
 /** What every rocket of one launcher is drawn with: made once, shared by its rockets. */
@@ -47,6 +73,10 @@ interface Kit {
   face: CutFace;
   flame: THREE.BufferGeometry;
   flameMaterial: THREE.MeshBasicMaterial;
+  /** Metres from its middle back to its nozzle: where its smoke and light come from. */
+  tail: number;
+  /** The colour its flame lights things with. */
+  glow: THREE.Color;
 }
 
 interface KitPart {
@@ -58,6 +88,26 @@ interface Drawn {
   root: THREE.Group;
   parts: SolidPart[];
   flame: THREE.Mesh;
+  glow: THREE.Color;
+  tail: number;
+  /** Where its nozzle was drawn last frame while its motor burned, and metres since a puff. */
+  last: Vec3 | null;
+  carry: number;
+}
+
+/** A puff of smoke a rocket's motor left: it lingers where it was left after the rocket. */
+interface LeftPuff {
+  at: Vec3;
+  /** The game's time it was left at. */
+  born: number;
+  seed: number;
+}
+
+/** A rocket burning this frame: where its flame's light goes, and its colour. */
+interface Burning {
+  rocket: Rocket;
+  at: Vec3;
+  glow: THREE.Color;
 }
 
 /** A stretch of the rocket, from its tail (0) to its nose (1). */
@@ -143,6 +193,8 @@ function kitOf({ look, shot, cutFace }: WeaponDefinition): Kit {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     }),
+    tail: length / 2,
+    glow: new THREE.Color(shot.color),
   };
 }
 
@@ -152,12 +204,17 @@ function place(root: THREE.Object3D, { position, orientation }: Pose) {
   root.quaternion.set(orientation.x, orientation.y, orientation.z, orientation.w);
 }
 
-/** Where a rocket is drawn, `ahead` seconds along its way, nose first. */
-function poseOf({ position: p, velocity: v }: Rocket, ahead: number): Pose {
+/** Where a rocket is drawn, `ahead` seconds along its way, its nose as the world turns it. */
+function poseOf({ position: p, velocity: v, orientation, spin }: Rocket, ahead: number): Pose {
   return {
     position: { x: p.x + v.x * ahead, y: p.y + v.y * ahead, z: p.z + v.z * ahead },
-    orientation: facingAlong(unit(v) ?? { x: 0, y: 0, z: 1 }),
+    orientation: spun(orientation, spin, ahead),
   };
+}
+
+/** Where the nozzle of a rocket drawn at `pose` is, `tail` behind its middle. */
+function nozzleAt({ position, orientation }: Pose, tail: number): Vec3 {
+  return add(position, rotate(orientation, { x: 0, y: 0, z: -1 }), tail);
 }
 
 /**
@@ -165,10 +222,98 @@ function poseOf({ position: p, velocity: v }: Rocket, ahead: number): Pose {
  * nozzle and fins, all closed solids, so the laser cuts one as it cuts anything else
  * (`solid`), and a flame behind it. Its blast is the explosions' (`engine/explosions.ts`). Holds
  * one group per rocket, by id; the state is the only truth.
+ *
+ * While its motor burns, its flame shows and throws a light (the youngest burning have the
+ * pool's), and it leaves smoke behind its nozzle (`ROCKET_TRAIL`): a puff every few tens of
+ * centimetres it is drawn going, from a pool of `EXHAUST.puffs`, all drawn in one draw call. The
+ * smoke lingers where it was left once the motor is out, or the rocket gone.
  */
-export function createRocketView(scene: THREE.Scene, { weapons }: RocketViewParams): RocketView {
+export function createRocketView(
+  scene: THREE.Scene,
+  { weapons, lights = 0 }: RocketViewParams,
+): RocketView {
   const kits = new Map<string, Kit>();
   const rockets = new Map<number, Drawn>();
+  const smoke = createParticles(scene, { capacity: EXHAUST.puffs, blend: 'mix', order: 1 });
+  const smokeColour = new THREE.Color(EXHAUST.color);
+  /** The puffs left, the pool's: `null` where one has faded out. */
+  const puffs: (LeftPuff | null)[] = Array.from({ length: EXHAUST.puffs }, () => null);
+  const pool = Array.from({ length: lights }, () => {
+    const light = new THREE.PointLight('#ffffff', 0, EXHAUST.light.reach, 2);
+    scene.add(light);
+
+    return light;
+  });
+  let time = 0;
+  let nextSeed = 0;
+
+  /** A puff left at `at`, at game time `born`: in a free place, or the oldest's. */
+  function leave(at: Vec3, born: number) {
+    let slot = puffs.indexOf(null);
+    if (slot < 0) {
+      slot = 0;
+      puffs.forEach((puff, n) => {
+        if (puff && puff.born < (puffs[slot]?.born ?? Infinity)) {
+          slot = n;
+        }
+      });
+    }
+    puffs[slot] = { at, born, seed: nextSeed++ };
+  }
+
+  /** The smoke its motor leaves going from its nozzle's last place to `here`, `elapsed` after. */
+  function exhaust(drawn: Drawn, here: Vec3, elapsed: number) {
+    const travelled = drawn.last ? length(sub(here, drawn.last)) : 0;
+    if (drawn.last && travelled > 0) {
+      const drops = dropsAlong(travelled, drawn.carry, ROCKET_TRAIL);
+      for (const along of drops.at) {
+        const share = along / travelled;
+        // Left on the way: the ones further back, a little earlier.
+        leave(lerp(drawn.last, here, share), time - elapsed * (1 - share));
+      }
+      drawn.carry = drops.carry;
+    }
+    drawn.last = here;
+  }
+
+  /** Draw the smoke's puffs, letting go of those faded out. */
+  function drawSmoke(camera: THREE.Camera) {
+    smoke.clear();
+    puffs.forEach((puff, n) => {
+      const look =
+        puff &&
+        trailPuff({ age: time - puff.born, seed: puff.seed, goneFor: null, style: ROCKET_TRAIL });
+      if (!look) {
+        puffs[n] = null;
+        return;
+      }
+      smoke.add({
+        at: { ...puff.at, y: puff.at.y + look.rise },
+        size: look.size,
+        opacity: look.opacity,
+        color: smokeColour,
+      });
+    });
+    smoke.show(camera);
+  }
+
+  /** The youngest burning throw the pool's lights, flickering; the rest stand dark. */
+  function light(burning: Burning[]) {
+    burning.sort((a, b) => a.rocket.age - b.rocket.age);
+    pool.forEach((one, n) => {
+      const lit = burning[n];
+      if (!lit) {
+        one.intensity = 0;
+        return;
+      }
+
+      const { peak, flickerBy } = EXHAUST.light;
+      const flicker = Math.abs(Math.sin(time * EXHAUST.flicker + lit.rocket.id));
+      one.position.set(lit.at.x, lit.at.y, lit.at.z);
+      one.color.copy(lit.glow);
+      one.intensity = peak * (1 - flickerBy + flickerBy * flicker);
+    });
+  }
 
   function kit(weapon: string): Kit | null {
     const made = kits.get(weapon);
@@ -209,7 +354,15 @@ export function createRocketView(scene: THREE.Scene, { weapons }: RocketViewPara
     const flame = new THREE.Mesh(own.flame, own.flameMaterial);
     root.add(flame);
     scene.add(root);
-    const next = { root, parts, flame };
+    const next: Drawn = {
+      root,
+      parts,
+      flame,
+      glow: own.glow,
+      tail: own.tail,
+      last: null,
+      carry: 0,
+    };
     rockets.set(rocket.id, next);
 
     return next;
@@ -240,8 +393,10 @@ export function createRocketView(scene: THREE.Scene, { weapons }: RocketViewPara
       return solid;
     },
 
-    sync({ rockets: now, ahead, elapsed }) {
+    sync({ rockets: now, ahead, elapsed, camera }) {
+      time += elapsed;
       const live = new Set<number>();
+      const burning: Burning[] = [];
 
       for (const rocket of now.flying) {
         const drawn = draw(rocket);
@@ -251,9 +406,23 @@ export function createRocketView(scene: THREE.Scene, { weapons }: RocketViewPara
         }
 
         live.add(rocket.id);
-        place(drawn.root, poseOf(rocket, ahead));
-        // The flame flickers, each rocket's on its own.
-        drawn.flame.scale.set(1, 1, 0.8 + 0.35 * Math.abs(Math.sin(elapsed * 41 + rocket.id)));
+        const pose = poseOf(rocket, ahead);
+        place(drawn.root, pose);
+        // The flame shows while its motor burns, and flickers, each rocket's on its own.
+        drawn.flame.visible = rocket.burning;
+        drawn.flame.scale.set(
+          1,
+          1,
+          0.8 + 0.35 * Math.abs(Math.sin(time * EXHAUST.flicker + rocket.id)),
+        );
+        if (rocket.burning) {
+          const nozzle = nozzleAt(pose, drawn.tail);
+          exhaust(drawn, nozzle, elapsed);
+          burning.push({ rocket, at: nozzle, glow: drawn.glow });
+        } else {
+          drawn.last = null;
+          drawn.carry = 0;
+        }
       }
 
       for (const id of rockets.keys()) {
@@ -261,7 +430,13 @@ export function createRocketView(scene: THREE.Scene, { weapons }: RocketViewPara
           removeRocket(id);
         }
       }
+      drawSmoke(camera);
+      light(burning);
     },
+
+    puffs: () => smoke.count(),
+
+    lights: () => pool,
 
     dispose() {
       for (const id of rockets.keys()) {
@@ -276,6 +451,11 @@ export function createRocketView(scene: THREE.Scene, { weapons }: RocketViewPara
         own.flameMaterial.dispose();
       }
       kits.clear();
+      smoke.dispose();
+      for (const one of pool) {
+        scene.remove(one);
+        one.dispose();
+      }
     },
   };
 }

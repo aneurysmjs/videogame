@@ -4,11 +4,12 @@ import {
   type BlastLook,
   type BlastLookParams,
   blastLook,
+  facingAt,
   groundBelow,
 } from '@/modules/game/lib/explosionLook';
 import { EXPLOSION } from '@/modules/game/lib/explosions';
 import type { Box, Vec3 } from '@/modules/game/lib/level';
-import { length, sub } from '@/modules/game/lib/vec3';
+import { dot, length, sub } from '@/modules/game/lib/vec3';
 
 const vec = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 
@@ -140,6 +141,35 @@ describe('blastLook', () => {
     expect(biggest(1.5)).toBeGreaterThan(biggest(0.4));
     expect(solidest(2.2)).toBeLessThan(solidest(0.6));
     expect(solidest(0.6)).toBeLessThanOrEqual(BLAST_LOOK.smoke.opacity);
+  });
+});
+
+describe('a blast against a wall', () => {
+  /** A wall whose face looks along +z, at z = 0, from x −4 to 4 and 3 m high. */
+  const WALL: Box = { min: vec(-4, 0, -0.6), max: vec(4, 3, 0) };
+  const FACE = vec(0, 0, 1);
+
+  it('opens up off the floor, out from a wall’s face, out of a corner, up in the air', () => {
+    expect(facingAt(vec(9, 0.1, 9), [WALL])).toEqual(vec(0, 1, 0));
+    expect(facingAt(vec(0, 1.8, 0.15), [WALL])).toEqual(FACE);
+    const corner = facingAt(vec(0, 0.2, 0.2), [WALL]);
+    expect(corner.y).toBeCloseTo(Math.SQRT1_2, 9);
+    expect(corner.z).toBeCloseTo(Math.SQRT1_2, 9);
+    expect(facingAt(vec(0, 1.8, 2), [WALL])).toEqual(vec(0, 1, 0));
+  });
+
+  it('throws its fire, sparks and smoke out from the wall, none of them into it', () => {
+    const burst = vec(0, 1.8, 0.15);
+    const off = (point: Vec3) => dot(sub(point, burst), FACE);
+    for (const age of [0.05, 0.2, 0.5, 1.2]) {
+      const look = at(age, { at: burst, radius: 3.5, ground: 0, facing: FACE });
+      for (const puff of [...look.flames, ...look.smoke, ...look.sparks]) {
+        expect(off(puff.at)).toBeGreaterThanOrEqual(0);
+      }
+      expect(look.flames.length + look.smoke.length).toBeGreaterThan(0);
+    }
+    // Opened up, it is the blast on the floor it always was.
+    expect(at(0.3, { facing: vec(0, 1, 0) })).toEqual(at(0.3));
   });
 });
 
