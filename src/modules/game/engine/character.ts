@@ -293,6 +293,11 @@ export interface WeaponLook {
 export interface PlayerLook extends WeaponLook {
   /** Her definition's `clips`. */
   clips?: ClipMap;
+  /**
+   * The models of every weapon she carries (`null`: one with none), fetched as she is made, so
+   * the first time she takes one up it is drawn with its model at once. Her first's alone without.
+   */
+  carriedModels?: readonly (string | null)[];
 }
 
 /**
@@ -304,7 +309,7 @@ export interface PlayerLook extends WeaponLook {
  */
 export function createCharacterView(
   playerModel: CharacterModel | null,
-  { clips, ...first }: PlayerLook,
+  { clips, carriedModels = [], ...first }: PlayerLook,
   store: AssetStore,
 ): CharacterView {
   /** The weapon in her hands: the first, until she takes up another (`wield`). */
@@ -335,8 +340,20 @@ export function createCharacterView(
       swings: true,
     });
   };
-  const shapes = createWeaponShapes({ store, onLoad: arm });
+  // A model that comes in arms her again only when it is the weapon in her hands: the others wait
+  // for her to take them up (`wield`).
+  const shapes = createWeaponShapes({
+    store,
+    onLoad: (url) => {
+      if (url === weaponModel) {
+        arm();
+      }
+    },
+  });
   shapes.want(weaponModel);
+  for (const url of carriedModels) {
+    shapes.want(url);
+  }
   /** What the weapon was last fired at, and seconds since: it stays on it for a moment. */
   let aimedAt: Vec3 | null = null;
   let sinceAim = 0;

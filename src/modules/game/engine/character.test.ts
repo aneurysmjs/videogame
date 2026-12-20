@@ -533,6 +533,25 @@ describe('createCharacterView', () => {
     view.dispose();
   });
 
+  it('fetches the model of every weapon she carries as she is made, each once, and no other', async () => {
+    // None of them is served: each is drawn from its look, and says so.
+    const said = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    served.asked = [];
+    const view = createCharacterView(
+      null,
+      { ...HERS, weaponModel: '/gun.glb', carriedModels: ['/gun.glb', null, '/laser.glb'] },
+      fakeStore(),
+    );
+
+    await vi.waitFor(() => expect(served.asked).toEqual(['/gun.glb', '/laser.glb']));
+    view.wield({ ...TEST_WIELDERS.laser, weaponModel: '/laser.glb' });
+    view.wield({ ...HERS, weaponModel: '/gun.glb' });
+    await Promise.resolve();
+    expect(served.asked).toEqual(['/gun.glb', '/laser.glb']);
+    view.dispose();
+    said.mockRestore();
+  });
+
   it('lowers the weapon at once when she goes down', () => {
     const view = createCharacterView(null, HERS, fakeStore());
     const frame = {

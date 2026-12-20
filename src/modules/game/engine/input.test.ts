@@ -48,6 +48,14 @@ describe('createKeyboardInput', () => {
     expect(input.readReloadKey()).toBe(false);
   });
 
+  it('reads a press of Q once, and claims it from the page', () => {
+    expect(press('KeyQ').defaultPrevented).toBe(true);
+    press('KeyQ', { repeat: true });
+
+    expect(input.readSwapKey()).toBe(true);
+    expect(input.readSwapKey()).toBe(false);
+  });
+
   it('reads each press of the mark key once', () => {
     expect(press('KeyG').defaultPrevented).toBe(true);
     press('KeyG', { repeat: true });

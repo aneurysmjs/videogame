@@ -67,7 +67,7 @@ import {
   stepOnce as askForStep,
   tick,
 } from '@/modules/game/lib/clock';
-import { type Content, defaultTuning } from '@/modules/game/lib/content';
+import { type Content, defaultTuning, type Loadout } from '@/modules/game/lib/content';
 import { type LaserPort, PIECE_KIND } from '@/modules/game/lib/cuttables';
 import { type EnemyMode, type EnemyType, spawningTypes } from '@/modules/game/lib/enemies';
 import {
@@ -253,6 +253,13 @@ export interface CreateGameParams {
    */
   content?: Content;
   /**
+   * Who plays and the weapons she carries, on her keys in its order (`gameSetup`): her own
+   * (`defaultLoadout`) unless given. The game plays any loadout of her keys; her cap is the
+   * picker's to keep (`loadoutProblems`). Only the models of the weapons it carries are fetched,
+   * as the game starts, besides those of the enemies that can spawn.
+   */
+  loadout?: Loadout;
+  /**
    * The player's and the enemies' models: `null` draws the capsule and the robots. Defaults to
    * those `content` names (each definition's `model` folder).
    */
@@ -306,6 +313,7 @@ export function createGame(
   {
     level: levelId,
     content = CONTENT,
+    loadout,
     events = {},
     tuning: initialTuning = defaultTuning(content),
     playerModel = characterModel(content.player.model),
@@ -322,6 +330,7 @@ export function createGame(
   /** What the game is played on and with: changed only by the handle (tuning, mode…). */
   let setup = gameSetup({
     content,
+    loadout,
     level: levelId,
     tuning: initialTuning,
     seed,
@@ -357,6 +366,9 @@ export function createGame(
       hold: first.hold,
       design: first.design,
       weaponModel: weaponModels[first.weapon.id] ?? null,
+      // Every weapon she carries is fetched now, so none is drawn without its model as she first
+      // takes it up; those she does not carry never are.
+      carriedModels: carried.map(({ weapon }) => weaponModels[weapon.id] ?? null),
       clips: content.player.clips,
     },
     store,
@@ -887,6 +899,7 @@ export function createGame(
           trigger: mouse.readTrigger(),
           aim: follow.aimRay(),
           pick: input.readWeaponKey(),
+          swap: input.readSwapKey(),
           reload: input.readReloadKey(),
           run: input.running(),
         },

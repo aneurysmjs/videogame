@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffectEvent,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -30,6 +31,7 @@ import {
 } from '@/modules/game/infra/assetStore';
 import { CONTENT, DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/content';
 import { modelFileSize } from '@/modules/game/infra/propModels';
+import type { Loadout } from '@/modules/game/lib/content';
 import {
   type HudState,
   INITIAL_HUD,
@@ -38,6 +40,7 @@ import {
   type WeaponHud,
   weaponSlots,
 } from '@/modules/game/lib/hud';
+import { defaultLoadout } from '@/modules/game/lib/loadout';
 import { clockTime, type RunEnding } from '@/modules/game/lib/run';
 import { sameData } from '@/modules/game/lib/stableJson';
 import type { GameStats } from '@/modules/game/lib/stats';
@@ -46,8 +49,8 @@ import { VITALS } from '@/modules/game/lib/vitals';
 
 type Status = 'loading' | 'running' | 'error';
 
-/** Her weapons on their keys, as the HUD names them: those of her own loadout. */
-const HER_WEAPONS = weaponSlots(CONTENT, CONTENT.player.loadout);
+/** Her own loadout (her file's), played when the page gives none. */
+const HER_LOADOUT = defaultLoadout(CONTENT.player);
 
 /**
  * What a game is shown with: the admin's tools, which the studio puts in (`EditableGame`). The
@@ -78,6 +81,13 @@ interface GameViewProps {
   /** The level to play, by its id (`content/levels/<id>.json`): the game's own by default. */
   level?: string;
   /**
+   * Who plays and the weapons she carries, on her keys in its order: her own by default. The HUD
+   * lists what the game plays; Restart and Play again keep it, and a change starts a new game with
+   * it, as a change of level does. The picker keeps her to her cap (`loadoutProblems`): the game
+   * plays any loadout of her keys.
+   */
+  loadout?: Loadout;
+  /**
    * The settings the game plays with: a change goes to the game running, and a new game (Restart,
    * Play again) starts with the latest. The content's by default.
    */
@@ -107,6 +117,7 @@ interface GameViewProps {
  */
 export const GameView: FC<GameViewProps> = ({
   level = GAME_LEVEL,
+  loadout = HER_LOADOUT,
   tuning = DEFAULT_TUNING,
   runs = NO_RUNS,
   assets,
@@ -114,6 +125,13 @@ export const GameView: FC<GameViewProps> = ({
   tools,
 }) => {
   const { t } = useTranslation();
+  /**
+   * What the loadout is, as a word: a new game starts when it changes, not when the page hands over
+   * another object of the same weapons.
+   */
+  const loadoutKey = `${loadout.character}:${loadout.weapons.join(',')}`;
+  /** Her weapons on their keys, as the HUD names them: those of the loadout the game plays. */
+  const slots = useMemo(() => weaponSlots(CONTENT, loadout), [loadout]);
   const containerRef = useRef<HTMLDivElement>(null);
   const playAgainRef = useRef<HTMLButtonElement>(null);
   const gameRef = useRef<Game | null>(null);
@@ -195,6 +213,7 @@ export const GameView: FC<GameViewProps> = ({
     ) => {
       const game = createGame(container, {
         level,
+        loadout,
         events: {
           onEnemiesDown: enemiesDown.set,
           onPlayerHealth,
@@ -259,7 +278,7 @@ export const GameView: FC<GameViewProps> = ({
       // A game disposed says nothing: the next one starts with the mouse free.
       setLocked(false);
     };
-  }, [session, exited, level]);
+  }, [session, exited, level, loadoutKey]);
 
   // The game stands still while the menu is open, and until the mouse is first taken. Said again
   // once a game is running, which starts it waiting.
@@ -367,13 +386,18 @@ export const GameView: FC<GameViewProps> = ({
           <>
             <Crosshair spread={spread} weapon={weapon} />
             <PlayerHud hud={hud} enemiesDown={enemiesDown} />
-            <WeaponBar slots={HER_WEAPONS} weapon={weapon} className="absolute right-4 bottom-4" />
+            <WeaponBar slots={slots} weapon={weapon} className="absolute right-4 bottom-4" />
             <LoadingBar
               progress={loading}
               className="absolute bottom-4 left-1/2 -translate-x-1/2"
             />
             {tools?.overlay}
-            <ControlsHint playing={locked} onPlay={play} className="absolute bottom-4 left-4" />
+            <ControlsHint
+              playing={locked}
+              slots={slots}
+              onPlay={play}
+              className="absolute bottom-4 left-4"
+            />
           </>
         )}
 

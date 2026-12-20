@@ -16,7 +16,13 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   hand, in its order (`weapon1` to `weapon4`, `readWeaponKey`; as shipped her gun, her launcher,
   her grenade launcher and her laser; see Weapons, "Her loadout", Rocket launcher, Grenade
   launcher, Laser), once the one in her hands has gone away and it has come up, each at its own speed
-  (see Weapons, "Switching her weapons"): nothing fires until then. The right button and F do
+  (see Weapons, "Switching her weapons"): nothing fires until then. A key she carries nothing on
+  does nothing. Q takes up her other weapon (`swap`, `readSwapKey`, `GameInput.swap`; since
+  phase 3 of the loadout): with two, the one not in her hand; with more, the one she had before
+  (`otherKey`); before her first switch, key 2; with one, nothing. It goes through the same switch
+  (see Weapons, "The game plays her loadout"). A number key and Q pressed before one step: the
+  later is the one read; each is once a press (a held key's repeat picks nothing again). The wheel
+  switches nothing. The right button and F do
   nothing (the laser's, before it was on 4; the right button still opens no menu over the
   game). R reloads the
   weapon in her hand, if it has a magazine that is not full and rounds to fill it from (a
@@ -25,8 +31,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   repeat ignored; with Cmd or Ctrl it is the browser's). G marks a glitch the player saw, in an
   online match only (`readMarkKey`, once a press, key repeat ignored): the page's next report
   tells the game server's log, and "Marked" shows in the corner for a second (see
-  [online-matches.md](../online-matches.md)); a game on its own reads nothing from it. Q and E
-  are not the game's.
+  [online-matches.md](../online-matches.md)); a game on its own reads nothing from it. E is not
+  the game's. **The controls hint** (`ControlsHint`, bottom left) lists the keys of the loadout
+  the game plays (its `slots`, `weaponSlots`): one number key a weapon, Q with two or more, and
+  the salvo's and the laser's rows on the keys of the weapons that have them, none for one she
+  does not carry.
   - **She faces what the crosshair is on, walking or standing**: turn the camera and she turns
     with it. Each step, the step takes the point under the crosshair (`aimPoint` along the aim
     ray through the middle of the view: an enemy where it stood, else a block or the floor) and

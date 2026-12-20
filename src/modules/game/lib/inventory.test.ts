@@ -8,6 +8,7 @@ import {
   type Carried,
   type Inventory,
   onKey,
+  otherKey,
   pick,
   settleSwitch,
   stepSwitch,
@@ -111,6 +112,56 @@ describe('pick', () => {
       armed: 3,
       switching: { drawn: 1, up: 0.4 },
     });
+  });
+});
+
+describe('otherKey (Q)', () => {
+  /** Her gun and laser alone, on keys 1 and 2: a pick of two. */
+  const TWO: Carried = [CARRIED[0], CARRIED[2]];
+
+  it('is the other of two: key 2 before her first switch, then the one not in her hand', () => {
+    expect(otherKey(1, { carried: TWO, previous: null })).toBe(2);
+    expect(otherKey(2, { carried: TWO, previous: 1 })).toBe(1);
+    expect(otherKey(1, { carried: TWO, previous: 2 })).toBe(2);
+  });
+
+  it('is none with one weapon: there is no other', () => {
+    expect(otherKey(1, { carried: [CARRIED[0]], previous: null })).toBeNull();
+  });
+
+  it('is the one she had before with more than two, whatever key it is on', () => {
+    expect(otherKey(3, { carried: CARRIED, previous: 1 })).toBe(1);
+    expect(otherKey(1, { carried: CARRIED, previous: 3 })).toBe(3);
+  });
+
+  it('is the next key she carries a weapon on with none before, back round to 1 past her last', () => {
+    expect(otherKey(1, { carried: CARRIED, previous: null })).toBe(2);
+    expect(otherKey(3, { carried: CARRIED, previous: null })).toBe(1);
+    // Nothing on 4: the one before is no weapon, so the next is taken.
+    expect(otherKey(3, { carried: CARRIED, previous: 4 })).toBe(1);
+    expect(otherKey(2, { carried: CARRIED, previous: 2 })).toBe(3);
+  });
+
+  it('takes her back through the switch under way: the one going away comes back up from there', () => {
+    const going: Inventory = { armed: 2, switching: { drawn: 1, up: 0.4 } };
+    const key = otherKey(going.armed, { carried: CARRIED, previous: 1 });
+    expect(key).toBe(1);
+    const back = pick(going, { carried: CARRIED, key: key as WeaponKey, alive: true });
+
+    expect(back).toEqual({ armed: 1, switching: { drawn: 1, up: 0.4 } });
+    // Up in 15 steps from away: 60% of it is 9 steps.
+    const steps = Array.from({ length: 9 }).reduce<Inventory>(
+      (inventory) => stepSwitch(inventory, { carried: CARRIED, switches: SWITCHES, dt: STEP }),
+      back,
+    );
+    expect(steps).toEqual({ armed: 1, switching: null });
+  });
+
+  it('is refused as a key pressed is while she is down', () => {
+    const key = otherKey(UP.armed, { carried: CARRIED, previous: null });
+    expect(key).toBe(2);
+
+    expect(pick(UP, { carried: CARRIED, key: key as WeaponKey, alive: false })).toBe(UP);
   });
 });
 

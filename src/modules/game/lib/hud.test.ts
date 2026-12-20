@@ -6,6 +6,7 @@ import {
   TEST_LASER,
   TEST_LAUNCHER,
   TEST_MAGAZINE,
+  TEST_SALVO_LAUNCHER,
 } from '@/modules/game/lib/fixtures';
 import {
   heatHud,
@@ -209,17 +210,33 @@ describe('sameWeaponHud', () => {
 describe('weaponSlots', () => {
   it('puts the weapons of her loadout on her keys in its order, named as their definitions name them', () => {
     expect(weaponSlots(TEST_CONTENT, TEST_CONTENT.player.loadout)).toEqual([
-      { key: 1, label: TEST_GUN.label, reloads: false },
-      { key: 2, label: TEST_LAUNCHER.label, reloads: true },
-      { key: 3, label: TEST_GRENADE_LAUNCHER.label, reloads: false },
-      { key: 4, label: TEST_LASER.label, reloads: false },
+      { key: 1, label: TEST_GUN.label, reloads: false, fires: 'shots', salvo: false },
+      { key: 2, label: TEST_LAUNCHER.label, reloads: true, fires: 'rockets', salvo: false },
+      {
+        key: 3,
+        label: TEST_GRENADE_LAUNCHER.label,
+        reloads: false,
+        fires: 'grenades',
+        salvo: false,
+      },
+      { key: 4, label: TEST_LASER.label, reloads: false, fires: 'beam', salvo: false },
+    ]);
+  });
+
+  it('says which charges a salvo, for the controls to name its key', () => {
+    // The grenade launcher with a salvo (it keeps its id): in place of the one without.
+    const content = { weapons: [TEST_GUN, TEST_SALVO_LAUNCHER] };
+
+    expect(weaponSlots(content, { weapons: [TEST_GUN.id, TEST_SALVO_LAUNCHER.id] })).toEqual([
+      expect.objectContaining({ key: 1, salvo: false }),
+      expect.objectContaining({ key: 2, fires: 'grenades', salvo: true }),
     ]);
   });
 
   it('puts any weapon on any key: two carried are on 1 and 2, a launcher first reloading on 1', () => {
     expect(weaponSlots(TEST_CONTENT, { weapons: [TEST_LAUNCHER.id, TEST_LASER.id] })).toEqual([
-      { key: 1, label: TEST_LAUNCHER.label, reloads: true },
-      { key: 2, label: TEST_LASER.label, reloads: false },
+      { key: 1, label: TEST_LAUNCHER.label, reloads: true, fires: 'rockets', salvo: false },
+      { key: 2, label: TEST_LASER.label, reloads: false, fires: 'beam', salvo: false },
     ]);
   });
 });

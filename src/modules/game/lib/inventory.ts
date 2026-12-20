@@ -13,6 +13,9 @@
  * hands goes down from where it is, unless it is the one picked, which comes back up from there. A
  * weapon with no switch goes and comes at once, and a switch of no time ends in the step it was
  * picked in. What is drawn of it reads it and is never read (`drawnSwitch`).
+ *
+ * **Q takes up her other weapon** (`otherKey`): the key it gives is picked as a key pressed is, so
+ * the same switch, at the same speeds, takes her there.
  */
 
 /** Which of her weapons: the key it is on (her loadout's first on 1, and so on). */
@@ -114,6 +117,35 @@ export function pick(inventory: Inventory, { carried, key, alive }: PickParams):
   }
 
   return { armed: key, switching: inventory.switching ?? { drawn: inventory.armed, up: 1 } };
+}
+
+export interface OtherKeyParams {
+  carried: Carried;
+  /**
+   * The key she had picked before `armed` (`GameState.previousArmed`): `null` until her first
+   * switch.
+   */
+  previous: WeaponKey | null;
+}
+
+/**
+ * The key Q takes up, her other weapon: the one she had picked before `armed` (with two, the one
+ * not in her hand), or, before her first switch, the next key after `armed` she carries a weapon
+ * on (back round to 1 past her last). `null` when she carries one weapon. It goes through `pick`
+ * as a key pressed does, so it is refused while she is down, and a switch under way goes on
+ * toward it: the one in her hands, picked again, comes back up from where it is.
+ */
+export function otherKey(
+  armed: WeaponKey,
+  { carried, previous }: OtherKeyParams,
+): WeaponKey | null {
+  if (previous !== null && previous !== armed && carries(carried, previous)) {
+    return previous;
+  }
+  const after = WEAPON_KEYS.indexOf(armed) + 1;
+  const round = [...WEAPON_KEYS.slice(after), ...WEAPON_KEYS.slice(0, after - 1)];
+
+  return round.find((key) => carries(carried, key)) ?? null;
 }
 
 /** Under a millionth of a second left is none (as `countDown`, `lib/weaponState.ts`). */

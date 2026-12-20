@@ -72,7 +72,8 @@ src/modules/game/
                 #   (her loadout's weapons in key order: GameSetup.carried), WeaponKey,
                 #   WEAPON_KEYS, onKey, inHand,
                 #   carries; pick (a
-                #   key pressed: armed at once), stepSwitch (what is in her hands going away,
+                #   key pressed: armed at once), otherKey (the key Q takes up: the one she had
+                #   before, phase 3 of the loadout), stepSwitch (what is in her hands going away,
                 #   then the one picked coming up, in the step's seconds), switchPhaseOf
                 #   (equipping, unequipping), settleSwitch (she went down); drawnSwitch and
                 #   switchShare (what the view and the HUD draw of it, read never)
@@ -80,6 +81,7 @@ src/modules/game/
                 #   (her weapons on her keys; a drone's bays later): SlotRules (min, max,
                 #   distinct, ordered), slotProblems, and the edits a screen makes: putInSlot
                 #   (one already in another slot changes places), removeFromSlot, swapSlots
+                #   (the picker's; Q in a game moves no key)
     loadout.ts  # a loadout's rules (phase 2 of the loadout), for the screen and the server
                 #   alike: findCharacter / characterOf (one by id), defaultLoadout (her file's,
                 #   as hers), loadoutRulesOf (her caps as SlotRules), loadoutProblems (a loadout
@@ -94,8 +96,9 @@ src/modules/game/
                 #   the workbench's sliders and the content's schema are built from; orbitOf (the
                 #   normal view), catchUp (how it follows), droneOpacity, cameraProblems
     keyboard.ts # keyboard state + pure transitions (keyDown, keyUp, readIntent;
-                #   readWeaponKey: 1 her gun, 2 her launcher, 3 her grenade launcher, 4 her
-                #   laser; readReloadKey: R; isRunning: Shift held, she runs)
+                #   readWeaponKey: 1 to 4, the weapons of her loadout in order, once a press;
+                #   readSwapKey: Q, her other weapon, the later of it and a key kept;
+                #   readReloadKey: R; isRunning: Shift held, she runs)
     mouse.ts    # mouse aiming with a locked pointer: movement → turn and tilt (pointerMove, at
                 #   the camera's mouseSpeed, between its tilts), the buttons; retuneMouse (new
                 #   settings under a game), lookFrom (put it at a view); the left button is
@@ -235,7 +238,8 @@ src/modules/game/
                 #   weaponHud (which weapon is in her hand, how far her launcher has reloaded,
                 #   her magazines: magazineHud, her laser's heat: heatHud, how far a switch
                 #   has gone), sameWeaponHud, and
-                #   weaponSlots (a loadout's weapons on their keys)
+                #   weaponSlots (a loadout's weapons on their keys: what each fires, a salvo;
+                #   the weapon bar's and the controls hint's)
     sound.ts    # hear(): how loud and on which side a sound is for the player; per-sound volumes;
                 #   hum(): the laser's loop, louder and higher as the beam swings; sizzle(): its
                 #   other loop, where it lands; clankLoudness, paceClatter: the pieces' knocks
@@ -317,7 +321,8 @@ src/modules/game/
     props.ts       # propShape (a prop's model, its meshes merged), createPropMeshes
                    #   (one InstancedMesh a part for every box sharing it), loadPropShape
     character.ts   # createCharacterView: the player's model (a .glb) and its walk/idle, or the
-                   #   capsule stand-in, weapon in hand (wield: another one); fitModel sizes and
+                   #   capsule stand-in, weapon in hand (wield: another one; every carried
+                   #   weapon's model fetched as she is made); fitModel sizes and
                    #   places a loaded model; createAnimator plays its clips (on the player, or
                    #   on each enemy's cloneBody)
     weapon.ts      # createWeapon: a weapon drawn from boxes and a barrel (a WeaponDesign) as
@@ -454,10 +459,11 @@ src/modules/game/
   hooks/        # React Query: gameKeys; useGameRuns + useRunOwner (each game's run: see Runs);
                 #   useLeaderboard (the board, as the signed-in player sees it)
   components/   # React: GameView mounts the engine (and has places for the studio's tools:
-                #   GameTools); PlayerHud (HealthBar, Scoreboard, DamageFlash), WeaponBar (her
+                #   GameTools; plays the loadout it is given, her own by default, its HUD with
+                #   it); PlayerHud (HealthBar, Scoreboard, DamageFlash), WeaponBar (her
                 #   weapons, the reload, a switch), Crosshair (its ticks open to the spread, dim
                 #   during a switch), MouseHint
-                #   and ControlsHint are HUD;
+                #   and ControlsHint (the keys of the loadout played, Q) are HUD;
                 #   GameToolbar is the menu's button (after any tools); PauseMenu is the menu over
                 #   a paused game; LoadingBar shows the models coming; LeaderboardPage is
                 #   /leaderboard; online (see docs/online-matches.md): OnlinePage is /play,

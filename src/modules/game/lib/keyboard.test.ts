@@ -10,6 +10,7 @@ import {
   readIntent,
   readMarkKey,
   readReloadKey,
+  readSwapKey,
   readWeaponKey,
 } from '@/modules/game/lib/keyboard';
 
@@ -56,9 +57,9 @@ describe('readIntent', () => {
     });
   });
 
-  it('leaves Q and E to the page', () => {
-    expect(isGameKey(press('KeyQ'))).toBe(false);
+  it('leaves E to the page, and takes Q (her other weapon)', () => {
     expect(isGameKey(press('KeyE'))).toBe(false);
+    expect(isGameKey(press('KeyQ'))).toBe(true);
   });
 
   it('cancels out opposite keys', () => {
@@ -134,6 +135,57 @@ describe('readWeaponKey', () => {
     expect(readIntent(read.state).intent.forward).toBe(1);
     expect(readReloadKey(read.state).reload).toBe(true);
     expect(readWeaponKey(down('KeyW')).state).toEqual(down('KeyW'));
+  });
+});
+
+describe('readWeaponKey and readSwapKey', () => {
+  it('picks nothing again on a held key repeating: once a press', () => {
+    const held = keyDown(readWeaponKey(down('Digit2')).state, press('Digit2', { repeat: true }));
+
+    expect(readWeaponKey(held).pick).toBeNull();
+  });
+
+  it('keeps the later of a key and Q pressed before a step could read them', () => {
+    const keyThenQ = down('Digit2', 'KeyQ');
+    const qThenKey = down('KeyQ', 'Digit2');
+
+    expect(readWeaponKey(keyThenQ).pick).toBeNull();
+    expect(readSwapKey(keyThenQ).swap).toBe(true);
+    expect(readWeaponKey(qThenKey).pick).toBe(2);
+    expect(readSwapKey(qThenKey).swap).toBe(false);
+  });
+
+  it('keeps Q pressed when a held key repeats after it', () => {
+    const held = keyDown(down('Digit2', 'KeyQ'), press('Digit2', { repeat: true }));
+
+    expect(readSwapKey(held).swap).toBe(true);
+  });
+});
+
+describe('readSwapKey', () => {
+  it('says Q was pressed once a press, then consumes it', () => {
+    const first = readSwapKey(down('KeyQ'));
+
+    expect(first.swap).toBe(true);
+    expect(readSwapKey(first.state).swap).toBe(false);
+    expect(readSwapKey(down('KeyQ', 'KeyQ')).swap).toBe(true);
+  });
+
+  it('is not pressed again by a held Q repeating, nor with a modifier held', () => {
+    const read = readSwapKey(down('KeyQ'));
+
+    expect(readSwapKey(keyDown(read.state, press('KeyQ', { repeat: true }))).swap).toBe(false);
+    expect(readSwapKey(keyDown(INITIAL_KEYBOARD, press('KeyQ', { ctrlKey: true }))).swap).toBe(
+      false,
+    );
+  });
+
+  it('leaves the rest of the keyboard as it was', () => {
+    const read = readSwapKey(down('KeyW', 'KeyR', 'KeyQ'));
+
+    expect(readIntent(read.state).intent.forward).toBe(1);
+    expect(readReloadKey(read.state).reload).toBe(true);
+    expect(readSwapKey(down('KeyW')).state).toEqual(down('KeyW'));
   });
 });
 

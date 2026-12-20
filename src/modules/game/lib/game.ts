@@ -95,6 +95,7 @@ import {
   type Carried,
   carries,
   inHand,
+  otherKey,
   pick,
   settleSwitch,
   stepSwitch,
@@ -338,6 +339,11 @@ export interface GameState {
    */
   armed: WeaponKey;
   /**
+   * The key she had picked before `armed`, `null` until her first switch: what Q takes up
+   * (`otherKey`, `lib/inventory.ts`).
+   */
+  previousArmed: WeaponKey | null;
+  /**
    * The switch to the weapon picked while it is not up yet (`lib/inventory.ts`): the weapon in her
    * hands, going away or coming up, and how far up it is. `null`: the one picked is up.
    */
@@ -400,6 +406,7 @@ export function createGameState(setup: GameSetup): GameState {
     heading: player.facing,
     vitals: FRESH_VITALS,
     armed: 1,
+    previousArmed: null,
     switching: null,
     weapons: READY_WEAPONS,
     shots: Object.fromEntries(gunsOf(setup).map((id) => [id, EMPTY_SHOTS])),
@@ -491,6 +498,11 @@ export interface GameInput {
   aim: AimRay;
   /** The weapon key pressed since the last step (1 to 4), if any: what she switches to. */
   pick?: WeaponKey | null;
+  /**
+   * Q was pressed since the last step: she switches to her other weapon (`otherKey`). A key in
+   * `pick` comes first: the keyboard sends only the later of the two.
+   */
+  swap?: boolean;
   /** The reload key was pressed since the last step: the weapon in her hand reloads. */
   reload?: boolean;
   /** The run key (Shift) is held: she runs at her run speed. Without it she walks. */
@@ -1010,7 +1022,8 @@ export interface StepGameParams<S, P extends CutPiece> {
 /**
  * One fixed step of the whole game, in this order (each part reads what the ones before it did):
  *
- * 1. the controls: the weapon picked (1 to 4, `pick`, the one put away let go of, `unequip`) and
+ * 1. the controls: the weapon picked (1 to 4, or Q for her other one, `otherKey`; `pick`, the one
+ *    put away let go of, `unequip`) and
  *    the switch to it (`stepSwitch`,
  *    `lib/inventory.ts`: the one in her hands going away, then the one picked coming up), the
  *    camera's yaw, her heading (to what the crosshair is on) and her move;
@@ -1059,7 +1072,8 @@ export function stepGame<S, P extends CutPiece>(
   const { laser: port } = ports;
   let { player, heading, vitals, shots, laser, enemies, bolts, drones, droneShots, fragments } =
     state;
-  let { enemiesDown, armed, switching, weapons, rockets, grenades, explosions, salvo } = state;
+  let { enemiesDown, armed, previousArmed, switching, weapons, rockets, grenades } = state;
+  let { explosions, salvo } = state;
   let { backblasts } = state;
   /** The backblasts of the rockets fired this step: what they do is part 7's. */
   const behindTubes: FiredBackblast[] = [];
@@ -1084,14 +1098,16 @@ export function stepGame<S, P extends CutPiece>(
     }
   };
 
-  // 1. 1 to 4 pick a weapon, while she is up and has one on that key, and the switch to it goes on:
-  // the one in her hands goes away, then the one picked comes up, each at its own speed; it fires
-  // only once it is up. ←/→ turn the camera like the mouse does, and she turns to what the
+  // 1. 1 to 4 pick a weapon, and Q her other one, while she is up and has one on that key, and the
+  // switch to it goes on: the one in her hands goes away, then the one picked comes up, each at its
+  // own speed; it fires only once it is up. ←/→ turn the camera like the mouse does, and she turns to what the
   // crosshair is on (an enemy where it stood, else a block or the floor), or to the circle of a
   // salvo she charges or sends, walking or standing. While down, you can still look around, but not
   // move or turn.
   const alive = isAlive(vitals);
-  const { pick: key = null } = input;
+  const { pick: pressed = null, swap = false } = input;
+  const key =
+    pressed ?? (swap ? otherKey(armed, { carried: setup.carried, previous: previousArmed }) : null);
   // Refused while she is down, for the key already picked, and for a key she carries nothing on.
   const picked =
     key === null ? null : pick({ armed, switching }, { carried: setup.carried, key, alive });
@@ -1110,6 +1126,7 @@ export function stepGame<S, P extends CutPiece>(
     );
     weapons = setWeapon(weapons, away.id, putAway);
     salvo = NO_SALVO;
+    previousArmed = armed;
     ({ armed, switching } = picked);
     happened.push({ kind: 'armed', key: armed });
   }
@@ -1816,6 +1833,7 @@ export function stepGame<S, P extends CutPiece>(
       heading,
       vitals,
       armed,
+      previousArmed,
       switching,
       weapons,
       shots,

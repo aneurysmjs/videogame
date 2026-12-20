@@ -5,12 +5,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GameView } from '@/modules/game/components/GameView';
 import type { CreateGameParams, GameEvents } from '@/modules/game/engine/createGame';
 import type { BeginRunParams, GameRun, GameRuns } from '@/modules/game/hooks/useGameRuns';
-import { DEFAULT_TUNING } from '@/modules/game/infra/content';
+import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import type { PersonalBest } from '@/modules/game/infra/runs.types';
 import type { FinishedRun } from '@/modules/game/infra/runsRepository';
+import type { Loadout } from '@/modules/game/lib/content';
+import { defaultLoadout } from '@/modules/game/lib/loadout';
 import type { PlayedGame, RunEnding } from '@/modules/game/lib/run';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { VITALS } from '@/modules/game/lib/vitals';
+import { weaponOf } from '@/modules/game/lib/weaponRegistry';
 
 /** The game stands in (jsdom has no WebGL): the test reports to the page as the game would. */
 const game = vi.hoisted(() => ({
@@ -22,6 +25,8 @@ const game = vi.hoisted(() => ({
   made: 0,
   /** The tuning each game was made with, in the order they were made. */
   startedWith: [] as (Tuning | undefined)[],
+  /** The loadout each game was made with, in the order they were made. */
+  loadouts: [] as (Loadout | undefined)[],
   /** What the game says it has come to (`Game.played`). */
   played: { enemiesDown: 0, deaths: 0, gameSeconds: 0 } as PlayedGame,
 }));
@@ -30,6 +35,7 @@ vi.mock('@/modules/game/engine/createGame', () => ({
     game.events = options.events ?? null;
     game.made += 1;
     game.startedWith.push(options.tuning);
+    game.loadouts.push(options.loadout);
     return {
       setTuning: game.setTuning,
       setPaused: game.setPaused,
@@ -53,6 +59,7 @@ beforeEach(() => {
   game.events = null;
   game.made = 0;
   game.startedWith = [];
+  game.loadouts = [];
   game.played = { enemiesDown: 0, deaths: 0, gameSeconds: 0 };
   game.play.mockClear();
   game.setPaused.mockClear();
@@ -408,5 +415,64 @@ describe('GameView', () => {
 
     act(() => game.events?.onPlayerHealth?.(VITALS.maxHealth));
     expect(screen.queryByText('You’re down. Back in a moment…')).not.toBeInTheDocument();
+  });
+});
+
+describe('GameView, given a loadout', () => {
+  // Her first and last weapons, the other way round: a pick of two, as the screen will make.
+  const [first, , , last] = CONTENT.player.arsenal;
+  const TWO: Loadout = { character: CONTENT.player.id, weapons: [last, first] };
+  const labelOf = (id: string) => weaponOf(CONTENT.weapons, id).label;
+  /** What the weapon bar lists, a key and a name each. */
+  const bar = () =>
+    within(screen.getByRole('list', { name: 'Weapons' }))
+      .getAllByRole('listitem')
+      .map((item) => item.textContent);
+
+  it('plays her own loadout with none given, and lists its weapons on her keys', async () => {
+    render(<GameView />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+
+    expect(game.loadouts).toEqual([defaultLoadout(CONTENT.player)]);
+    expect(bar()).toEqual(CONTENT.player.loadout.weapons.map((id, n) => `${n + 1}${labelOf(id)}`));
+  });
+
+  it('plays the loadout it is given, and lists what it plays: two weapons on keys 1 and 2', async () => {
+    render(<GameView loadout={TWO} />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+
+    expect(game.loadouts).toEqual([TWO]);
+    expect(bar()).toEqual([`1${labelOf(last)}`, `2${labelOf(first)}`]);
+  });
+
+  it('keeps the loadout through Restart and Play again', async () => {
+    const view = render(<GameView loadout={TWO} />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+    act(() => game.events?.onPointerLock?.(true));
+
+    await fromTheMenu('Restart');
+    await vi.waitFor(() => expect(game.made).toBe(2));
+    act(() => game.events?.onPointerLock?.(true));
+    await fromTheMenu('Exit game');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Play again' }));
+    await vi.waitFor(() => expect(game.made).toBe(3));
+
+    expect(game.loadouts).toEqual([TWO, TWO, TWO]);
+    expect(bar()).toEqual([`1${labelOf(last)}`, `2${labelOf(first)}`]);
+    view.unmount();
+  });
+
+  it('starts a new game with a loadout changed, not with the same weapons handed over again', async () => {
+    const view = render(<GameView loadout={TWO} />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+
+    view.rerender(<GameView loadout={{ ...TWO, weapons: [...TWO.weapons] }} />);
+    expect(game.made).toBe(1);
+
+    const other: Loadout = { ...TWO, weapons: [first, last] };
+    view.rerender(<GameView loadout={other} />);
+    await vi.waitFor(() => expect(game.made).toBe(2));
+    expect(game.loadouts).toEqual([TWO, other]);
+    expect(bar()).toEqual([`1${labelOf(first)}`, `2${labelOf(last)}`]);
   });
 });

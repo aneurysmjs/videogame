@@ -261,8 +261,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`createWeapon(design, length, shape)`). The hands go where the model is at `grip` and
     `support` (`handPlaces`: a slice of it at each; shortcut: a magazine or a scope in a slice
     pulls a hand toward it). Each view loads the models its holders carry once (`createWeaponShapes`, from the page's
-    store: `CreateGameParams.weaponModels`, `weaponModelsOf`) and arms them again when one is
-    in; until then, without one and when it fails to load, the drawn weapon stands in. Its
+    store: `CreateGameParams.weaponModels`, `weaponModelsOf`; `weaponModelsOf` is the files' urls,
+    nothing fetched) and arms them again when one is in: hers every weapon her loadout carries as
+    the game starts (`PlayerLook.carriedModels`, since phase 3 of the loadout), the enemies' the
+    weapon of each type that can spawn; until then, without one and when it fails to load, the drawn weapon stands in. Its
     meshes share the shape's geometry with their own copies of its materials (to fade and
     flash); a cut piece keeps the shape's own, opaque (`Armament.surfaces`). The look's `bulk`
     then only sizes the flash. Done when it held: Meshy's Iron reaper, an 11 MB GLB, came in as
@@ -540,8 +542,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **Her keys are a list** (`Carried`; `GameSetup.carried`): the weapons her loadout carries,
     the first on 1 (`onKey`: the weapon at `key - 1`, none past the list's end; `inHand`,
     `carries`, `WEAPON_KEYS`, which left `lib/game.ts` for it). The inventory knows no content: a
-    key's weapon is known by its id, and its switch is the tuning's by that id. No wheel, no key
-    for the last weapon. Phase 10 gave her four slots (`hers`, `launcher`, `grenadeLauncher`,
+    key's weapon is known by its id, and its switch is the tuning's by that id. No wheel; since
+    phase 3 of the loadout, Q takes up her other weapon (`otherKey`: see "The game plays her
+    loadout"). Phase 10 gave her four slots (`hers`, `launcher`, `grenadeLauncher`,
     `laser`), phase 11 one table of them (`HER_SLOTS`), and phase 1 of the loadout the list (see
     "Her loadout").
   - **A pick changes `armed` at once** (`pick`): refused while she is down, for the key she has
@@ -580,7 +583,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     and Save to project write it, and a draft saved before it takes the files'. The rocketeer
     carries her rocket launcher, its switch with it: an enemy never switches, so only hers is read.
   - **Left out**: anything online (`server/` and `lib/online/` as they were: an online match has
-    no firing and no switching yet), the enemies, a sound, a wheel or a key for the last weapon,
+    no firing and no switching yet), the enemies, a sound, a wheel or a key for the last weapon
+    (Q came with phase 3 of the loadout),
     and a registry of weapons (phase 11).
   - **It changed how the game plays in what was agreed alone**: her weapons take time to switch.
     A scripted fight replayed 2,500 steps each (the fixtures, hitscan, a salvo, `timed`, a hot
@@ -791,7 +795,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     in two slots where each is in one (`distinct`). The edits a screen makes: `putInSlot` (in
     place of what is there, or after the last filled; where each item is in one slot and it is in
     another already, the two change places), `removeFromSlot` (those after it move up a slot; it
-    may leave fewer than `min`), and `swapSlots` (the first two unless told: what Q will do).
+    may leave fewer than `min`), and `swapSlots` (the first two unless told: the picker's edit;
+    Q in a game moves no key, see "The game plays her loadout").
     Where places mean nothing (`ordered: false`), moving an item does nothing. Each returns the
     same list when nothing changes, and no edit fills more than `max` or puts an item in two
     slots where each is in one.
@@ -824,6 +829,82 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **Left for the phases after**: storage and zod for a saved pick, categories, stat tables, any
     screen, Q, fetching only the models she carries (phases 3 to 5), and holding her file's
     loadout to her cap (phase 5).
+- **The game plays her loadout: the HUD follows it, Q takes up her other weapon, and only what
+  she carries is fetched** (phase 3 of the owner's loadout spec, 2026-12-20: still no screen).
+  - **Given to the game** (`GameView`'s `loadout`, `CreateGameParams.loadout`; her own,
+    `defaultLoadout`, unless given): `createGame` hands it to `gameSetup`, and `GameView` reads it
+    as a game starts, as it reads the level. Restart and Play again keep it; a change starts a new
+    game with it, as a change of level does, and the same weapons in a new object do not
+    (`loadoutKey`). Nothing passes one yet (phase 5 does): Home and the studio's `EditableGame`
+    show her own, and the arena and the Camera tab call `createGame` with her own, so the live game
+    is as it was. Until the screen, a loadout of two is played in tests and a scratch page only
+    (the owner's choice: an admin control would be a second picker, and admins get the same
+    screen and cap).
+  - **The HUD lists what the game plays** (`weaponSlots(CONTENT, loadout)` in `GameView`, from
+    the one loadout it hands the game): a pick of two is two slots, on 1 and 2 (the bar shows
+    none with one weapon, as before). A slot says what its weapon fires (`WeaponSlot.fires`,
+    `weaponCategory`) and whether it charges a salvo (`salvo`), so the controls hint
+    (`ControlsHint`'s `slots`; the arena passes her own) lists one number key a weapon, Q with two
+    or more, and the salvo's and the laser's rows on the keys of the weapons that have them, none
+    for one she does not carry. Its words: `game.controls.switch` no longer names her four
+    weapons ("take up the weapon on that key: the bar at the bottom right names them (a launcher's
+    blast hurts you too)"), `game.controls.swap` is Q's ("take up your other weapon: the one you
+    held before"), and the game's description for a screen reader (`game.view.label`) says "The
+    number keys switch weapons and Q takes up your other one; a laser keeps its beam on …" in
+    place of "1 to 4 switch weapons; 4 is the laser …".
+  - **Q takes up her other weapon** (the owner's choice, over swapping what is on keys 1 and 2):
+    `swap` in `KEY_BINDINGS` (`KeyQ`), `readSwapKey`, `GameInput.swap`. Part 1 of the step turns
+    it into a key (`otherKey`, `lib/inventory.ts`) and picks that key as a key pressed is picked
+    (`pick`, then `stepSwitch`): the same switch at the same speeds, the same `armed` event, the
+    weapon put away let go of as before. The key is the one she had picked before
+    (`GameState.previousArmed`, set by every pick that changes her weapon, `null` until her
+    first): with two, the one not in her hand; with four (her file's, until phase 5), the one she
+    held last. Before her first switch, the next key after hers she carries a weapon on (key 2);
+    with one weapon, none. During a switch it goes on toward it: the weapon still in her hands,
+    picked again, comes back up from where it is. While she is down it is refused, as a key is.
+    A number key and Q before one step: the keyboard keeps the later; a `GameInput` with both plays
+    the key. A number key's auto-repeat no longer picks again (a pick is once a press, as Q is),
+    which changed nothing a player sees (a key picked again was refused). Keys never move:
+    `swapSlots` is the picker's edit. The wheel switches nothing.
+  - **Only the models of what she carries are fetched, as the game starts** (the owner's choice,
+    over the first time she takes one up): her view asks for every weapon she carries as it is
+    made (`PlayerLook.carriedModels`), so the loading bar counts them and her first switch to one
+    draws it at once; a weapon she does not carry is never fetched. A model that comes in arms her
+    again only when it is the weapon in her hands. The enemies' view already asked for the weapons
+    of the types that can spawn at the start. Measured before (a scratch page on the yard, every
+    `.glb` the page fetched): none of her weapons nor of the yard's enemies has a model, so the
+    shipped game fetches no weapon's (the wall, her model and death clip and the two enemy
+    models, 7.7 MB) and players see no difference. With a stand-in model (`iron-reaper`, 352 KB)
+    on her grenade launcher: before, fetched as her rocket launcher reached the bottom of a
+    switch to it, there before the launcher was up on a fast line, 1.4 s after it at about 1.6
+    Mbps (drawn from its look until then); now fetched with her model as the game starts, and not
+    at all for a loadout without it.
+  - **The game plays the same with her own loadout**: the yard as shipped, replayed 3,200 steps
+    for each of two seeds (moving, running, jumping, bursts, every key, the beam and three cuts,
+    rockets, grenades, reloads, 18 switches, her going down and coming back), gave every step's
+    state (but `previousArmed`, which `main` has not) and events the same before (a worktree of
+    `main`) and after. The rules hash (`b0560499eb5143e6`), the content hash and the levels'
+    content versions did not change (leaderboard bests stand), and the game server's bundle is
+    the same code (none of this is in it), so a merge does not redeploy it. `server/`,
+    `lib/online/` and `createOnlineGame` are as they were.
+  - **Tests**: `keyboard.test.ts` (Q once a press, the later of a key and Q), `inventory.test.ts`
+    (`otherKey` with one, two and three weapons, before a switch and during one), `game.test.ts`
+    ("Q: her other weapon": step for step as its key, back and forth, the one held before with
+    four, back up from where it is, refused while down and with one, a key first), `hud.test.ts`,
+    `ControlsHint.test.tsx`, `GameView.test.tsx` ("given a loadout": the game and the bar get it,
+    Restart and Play again keep it, a change starts a new game), `character.test.ts` (every
+    carried model asked for as she is made, each once), `input.test.ts`.
+  - **Seen in a browser** (the real `GameView` in a scratch page, the enemies frozen, a stand-in
+    model on her grenade launcher; headless Chrome refuses pointer lock, so the page said the mouse
+    was taken): with her own four, Q took up 2, then 1, then after 4, 1 and 4 again; the
+    grenade launcher's model was fetched at the start and nothing after. With the laser and her
+    rifle, the bar showed two slots (Laser on 1, Assault rifle on 2), the hint 1 and 2, Q, and the
+    laser on 1 + Click with no salvo's row; Q went 2, 1, 2, and 3 and 4 did nothing; no weapon
+    model was fetched.
+  - **Left for the phases after**: the `loadout` module and its picker, storage, categories and
+    stat tables (phase 4), the flow at `/` and her file's default moving to 2 (phase 5), and
+    anything online. Still one beam a loadout, and the HUD shows the first rockets weapon's
+    reload.
 - **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
   `content/weapons/rocket-launcher.json`): a weapon with a `launcher` (a `LauncherTuning`) fires
   rockets, not shots.
