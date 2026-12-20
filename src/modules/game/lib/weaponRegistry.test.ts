@@ -37,18 +37,19 @@ import {
 } from '@/modules/game/lib/fixtures';
 import { createGameState, type GameInput, gameSetup, stepGame } from '@/modules/game/lib/game';
 import { grenadeSettingsOf } from '@/modules/game/lib/grenades';
-import { onKey, SLOT_ON_KEY, WEAPON_KEYS } from '@/modules/game/lib/inventory';
+import { onKey } from '@/modules/game/lib/inventory';
 import { at } from '@/modules/game/lib/level';
 import { createBoxLaserPort } from '@/modules/game/lib/testLaserPort';
 import { unit, sub } from '@/modules/game/lib/vec3';
 import {
   carriedBy,
+  carriedOf,
   carriersOf,
   findWeapon,
   firesShots,
-  HER_SLOTS,
-  herWeapons,
-  slotsOf,
+  heldAt,
+  laserOf,
+  launcherOf,
   tunedDefinition,
   tunedParts,
   tunedWeapon,
@@ -295,52 +296,33 @@ describe("a character's weapon", () => {
     expect(rifled.design.body).toBe(TEST_RIFLE.look.body);
   });
 
-  it("gives her launcher its own hold, on her shoulder, or her gun's without one", () => {
-    const { launcherHold, ...unplaced } = TEST_CONTENT.player;
-    const { launcher: _, ...gunOnly } = TEST_CONTENT.player;
-    const length = TEST_LAUNCHER.points.muzzle;
+  it('gives a weapon of hers its hold of its own, her launcher on her shoulder, or her hold without one', () => {
+    const { player } = TEST_CONTENT;
+    const { holds, ...unplaced } = player;
 
-    expect(launcherHold).toBeDefined();
-    expect(slotsOf(TEST_CONTENT.player, TEST_CONTENT.weapons).launcher?.hold).toEqual({
-      ...launcherHold,
-      length,
-    });
-    expect(slotsOf(unplaced, TEST_CONTENT.weapons).launcher?.hold).toEqual({
-      ...TEST_CONTENT.player.hold,
-      length,
-    });
-    expect(slotsOf(gunOnly, TEST_CONTENT.weapons).launcher).toBeNull();
-  });
-
-  it('gives her grenade launcher her gun’s hold, and none without one', () => {
-    const { grenadeLauncher: _, ...without } = TEST_CONTENT.player;
-    const lobber = slotsOf(TEST_CONTENT.player, TEST_CONTENT.weapons).grenadeLauncher;
-
-    expect(lobber?.weapon).toBe(TEST_GRENADE_LAUNCHER);
-    expect(lobber?.hold).toEqual({
-      ...TEST_CONTENT.player.hold,
-      length: TEST_GRENADE_LAUNCHER.points.muzzle,
-    });
-    expect(slotsOf(without, TEST_CONTENT.weapons).grenadeLauncher).toBeNull();
+    expect(holds?.[TEST_LAUNCHER.id]).toBeDefined();
+    expect(heldAt(player, TEST_LAUNCHER.id)).toBe(holds?.[TEST_LAUNCHER.id]);
+    expect(heldAt(player, TEST_GRENADE_LAUNCHER.id)).toBe(player.hold);
+    expect(heldAt(unplaced, TEST_LAUNCHER.id)).toBe(player.hold);
   });
 
   it('must be there: one that is not says which there are', () => {
     expect(() => weaponOf(TEST_CONTENT.weapons, 'bow')).toThrow(/No weapon "bow".*cannon/);
   });
 
-  it('is carried by whoever names it: the player first, then the types in order', () => {
-    const shared: Content = {
-      ...TEST_CONTENT,
-      player: { ...TEST_CONTENT.player, weapon: TEST_CANNON.id },
-    };
+  it('is carried by whoever names it: the player first (it is in her arsenal), then the types in order', () => {
+    const shared = withHer({ arsenal: [...TEST_CONTENT.player.arsenal, TEST_CANNON.id] });
 
     expect(carriersOf(shared, TEST_CANNON.id)).toEqual(['player', 'brute']);
     expect(carriersOf(shared, 'bow')).toEqual([]);
   });
 
-  it('is carried by her on whichever key it is: her launcher and her grenade launcher too', () => {
+  it('is carried by her whatever it fires, in her loadout or only in her arsenal', () => {
+    const gunOnly = withHer({ loadout: { weapons: [TEST_GUN.id] } });
+
     expect(carriersOf(TEST_CONTENT, TEST_LAUNCHER.id)).toEqual(['player']);
     expect(carriersOf(TEST_CONTENT, TEST_GRENADE_LAUNCHER.id)).toEqual(['player']);
+    expect(carriersOf(gunOnly, TEST_LASER.id)).toEqual(['player']);
   });
 });
 
@@ -413,43 +395,47 @@ describe('tunedDefinition', () => {
   });
 });
 
-describe('her slots', () => {
-  it('are her four keys in order, each the slot its key is', () => {
-    expect(HER_SLOTS.map(({ key }) => key)).toEqual(WEAPON_KEYS);
-    expect(HER_SLOTS.map(({ field }) => field)).toEqual([
-      'weapon',
-      'launcher',
-      'grenadeLauncher',
-      'laser',
-    ]);
-    expect(Object.keys(SLOT_ON_KEY).map(Number)).toEqual(WEAPON_KEYS);
+describe('what she carries', () => {
+  const { player, weapons } = TEST_CONTENT;
+
+  it('is her loadout on her keys in its order, each held where she holds it', () => {
+    const carried = carriedOf(player, weapons);
+
+    expect(carried.map(({ weapon }) => weapon.id)).toEqual(player.loadout.weapons);
+    expect(carried[0]).toEqual(carriedBy({ hold: player.hold, weapon: TEST_GUN.id }, weapons));
+    expect(carried[1]).toEqual(
+      carriedBy({ hold: heldAt(player, TEST_LAUNCHER.id), weapon: TEST_LAUNCHER.id }, weapons),
+    );
+    expect(carried[3]).toEqual(carriedBy({ hold: player.hold, weapon: TEST_LASER.id }, weapons));
   });
 
-  it('carry on each key the weapon her definition names there, held where she holds it', () => {
-    const slots = slotsOf(TEST_CONTENT.player, TEST_CONTENT.weapons);
-    const { player, weapons } = TEST_CONTENT;
+  it('is another loadout when given one: any weapon of hers on any key, held where she holds it', () => {
+    const carried = carriedOf(player, weapons, { weapons: [TEST_LAUNCHER.id, TEST_LASER.id] });
 
-    expect(slots.hers).toEqual(carriedBy(player, weapons));
-    expect(slots.launcher).toEqual(
-      carriedBy({ hold: player.launcherHold ?? player.hold, weapon: TEST_LAUNCHER.id }, weapons),
-    );
-    expect(slots.grenadeLauncher).toEqual(
-      carriedBy({ hold: player.hold, weapon: TEST_GRENADE_LAUNCHER.id }, weapons),
-    );
-    expect(slots.laser).toEqual(carriedBy({ hold: player.hold, weapon: TEST_LASER.id }, weapons));
-    expect(WEAPON_KEYS.map((key) => onKey(slots, key)?.weapon.id)).toEqual(
-      herWeapons(TEST_CONTENT.player),
-    );
+    expect(onKey(carried, 1)?.weapon).toBe(TEST_LAUNCHER);
+    expect(onKey(carried, 1)?.hold).toEqual({
+      ...heldAt(player, TEST_LAUNCHER.id),
+      length: TEST_LAUNCHER.points.muzzle,
+    });
+    expect(onKey(carried, 2)?.weapon).toBe(TEST_LASER);
+    expect(onKey(carried, 3)).toBeNull();
   });
 
-  it('leave a key she names nothing on empty, and leave it out of what she carries', () => {
-    const { grenadeLauncher: _, laser: __, ...without } = TEST_CONTENT.player;
-    const slots = slotsOf(without, TEST_CONTENT.weapons);
+  it('is a loadout of one to four weapons: none, or more than her keys, is a mistake', () => {
+    expect(() => carriedOf(player, weapons, { weapons: [] })).toThrow(/carries 1 to 4.*carries 0/);
+    expect(() =>
+      carriedOf(player, weapons, { weapons: [...player.loadout.weapons, TEST_RIFLE.id] }),
+    ).toThrow(/carries 5/);
+  });
 
-    expect(slots.grenadeLauncher).toBeNull();
-    expect(slots.laser).toBeNull();
-    expect(herWeapons(without)).toEqual([TEST_GUN.id, TEST_LAUNCHER.id]);
-    expect(carriersOf({ ...TEST_CONTENT, player: without }, TEST_LASER.id)).toEqual([]);
+  it('has her laser and her launcher among them, on whichever keys, or none', () => {
+    const carried = carriedOf(player, weapons);
+    const gunOnly = carriedOf(player, weapons, { weapons: [TEST_GUN.id] });
+
+    expect(laserOf(carried)?.weapon).toBe(TEST_LASER);
+    expect(launcherOf(carried)?.weapon).toBe(TEST_LAUNCHER);
+    expect(laserOf(gunOnly)).toBeNull();
+    expect(launcherOf(gunOnly)).toBeNull();
   });
 });
 
@@ -461,7 +447,7 @@ describe('weaponProblems', () => {
 
   it('is what the content checks say of its weapons, in their order', () => {
     const broken = {
-      ...withHer({ weapon: TEST_LASER.id }),
+      ...withHer({ loadout: { weapons: [TEST_LASER.id, TEST_LASER.id] } }),
       weapons: TEST_CONTENT.weapons.map((each) =>
         each.id === TEST_RIFLE.id ? { ...each, magazine: TEST_MAGAZINE } : each,
       ),
@@ -477,9 +463,12 @@ describe('weaponProblems', () => {
   });
 
   it('wants a weapon on one of her keys only: its state is kept by its id', () => {
-    expect(weaponProblems(withHer({ grenadeLauncher: TEST_LAUNCHER.id }))).toEqual([
-      expect.stringContaining(`"${TEST_LAUNCHER.id}", a weapon that fires no grenades`),
-      `The player carries "${TEST_LAUNCHER.id}" on keys 2 and 3: a weapon is on one key only (what it has been through is kept by its id, so the two would share one cooldown and one magazine).`,
+    const twice = withHer({
+      loadout: { weapons: [TEST_GUN.id, TEST_LAUNCHER.id, TEST_LAUNCHER.id] },
+    });
+
+    expect(weaponProblems(twice)).toEqual([
+      `The player's loadout carries "${TEST_LAUNCHER.id}" on more than one key: a weapon is on one key only (what it has been through is kept by its id, so the keys would share one cooldown and one magazine).`,
     ]);
   });
 
@@ -568,7 +557,16 @@ describe('a weapon made only of data (phase 11 of the weapon spec)', () => {
     enemyTypes: ['enemyType1'],
   };
   const content = readContent(
-    filesOf({ ...withHer({ weapon: 'carbine' }), levels: [OPEN] }, [CARBINE]),
+    filesOf(
+      {
+        ...withHer({
+          arsenal: [...TEST_CONTENT.player.arsenal, 'carbine'],
+          loadout: { weapons: ['carbine', ...TEST_CONTENT.player.loadout.weapons.slice(1)] },
+        }),
+        levels: [OPEN],
+      },
+      [CARBINE],
+    ),
   );
   const library = [
     ...Object.values(content.sounds.named).map(({ file }) => file),
@@ -581,7 +579,7 @@ describe('a weapon made only of data (phase 11 of the weapon spec)', () => {
 
     expect(contentProblems(content, library)).toEqual([]);
     expect(weaponCategory(carbine)).toBe('hitscan');
-    expect(slotsOf(content.player, content.weapons).hers.weapon).toBe(carbine);
+    expect(carriedOf(content.player, content.weapons)[0].weapon).toBe(carbine);
     expect(defaultTuning(content).fires.carbine).toEqual({ rate: 600 });
   });
 

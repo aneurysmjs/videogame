@@ -46,8 +46,8 @@ import { VITALS } from '@/modules/game/lib/vitals';
 
 type Status = 'loading' | 'running' | 'error';
 
-/** Her weapons on their keys, as the HUD names them. */
-const HER_WEAPONS = weaponSlots(CONTENT);
+/** Her weapons on their keys, as the HUD names them: those of her own loadout. */
+const HER_WEAPONS = weaponSlots(CONTENT, CONTENT.player.loadout);
 
 /**
  * What a game is shown with: the admin's tools, which the studio puts in (`EditableGame`). The

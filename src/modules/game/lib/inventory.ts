@@ -15,56 +15,37 @@
  * picked in. What is drawn of it reads it and is never read (`drawnSwitch`).
  */
 
-/** Which of her weapons: the key it is on. */
+/** Which of her weapons: the key it is on (her loadout's first on 1, and so on). */
 export type WeaponKey = 1 | 2 | 3 | 4;
 
 /** Her keys, in order. */
 export const WEAPON_KEYS: readonly WeaponKey[] = [1, 2, 3, 4];
 
-/** What a slot holds, as far as the inventory reads it: a weapon, by its id. */
+/** What a key holds, as far as the inventory reads it: a weapon, by its id. */
 export interface Slotted {
   weapon: { id: string };
 }
 
 /**
- * Her slots: the weapon on each key, as she carries it (`PlayerDefinition`'s `weapon`, `launcher`,
- * `grenadeLauncher` and `laser`). Key 1 always holds one; a key she carries nothing on is `null`.
+ * Her weapons, each on a key, as she carries them (her loadout, `GameSetup.carried`): the first on
+ * key 1, the next on 2, and so on. Key 1 always holds one; a key past the last holds none. What a
+ * weapon fires is its own: any may be on any key.
  */
-export interface Slots<W extends Slotted = Slotted> {
-  /** Her weapon on key 1, as she carries it: where she holds it, its muzzle, its shots. */
-  hers: W;
-  /** Her launcher on key 2, as she carries it (`PlayerDefinition.launcher`), or `null`. */
-  launcher: W | null;
-  /** Her grenade launcher on key 3 (`PlayerDefinition.grenadeLauncher`), or `null`. */
-  grenadeLauncher: W | null;
-  /** Her laser on key 4 (`PlayerDefinition.laser`), or `null`. */
-  laser: W | null;
+export type Carried<W extends Slotted = Slotted> = readonly W[];
+
+/** What she carries on `key`, or `null`: a key past her last weapon holds none. */
+export function onKey<W extends Slotted>(carried: Carried<W>, key: WeaponKey): W | null {
+  return carried[key - 1] ?? null;
 }
 
-/**
- * The slot each key is: the one place a key is tied to a slot (her definition's field for each is
- * the registry's, `HER_SLOTS` in `lib/weaponRegistry.ts`).
- */
-export const SLOT_ON_KEY: Readonly<Record<WeaponKey, keyof Slots>> = {
-  1: 'hers',
-  2: 'launcher',
-  3: 'grenadeLauncher',
-  4: 'laser',
-};
-
-/** What she carries on `key`, or `null`: her gun on 1 always, the others if she has them. */
-export function onKey<W extends Slotted>(slots: Slots<W>, key: WeaponKey): W | null {
-  return slots[SLOT_ON_KEY[key]];
+/** The weapon on `key`: her first when she carries nothing there. */
+export function inHand<W extends Slotted>(carried: Carried<W>, key: WeaponKey): W {
+  return onKey(carried, key) ?? carried[0];
 }
 
-/** The weapon on `key`: her gun when she carries nothing there. */
-export function inHand<W extends Slotted>(slots: Slots<W>, key: WeaponKey): W {
-  return onKey(slots, key) ?? slots.hers;
-}
-
-/** Whether she carries a weapon on `key`: her gun always, the others if her definition names one. */
-export function carries(slots: Slots, key: WeaponKey): boolean {
-  return onKey(slots, key) !== null;
+/** Whether she carries a weapon on `key`: on key 1 always, on the others as far as she has them. */
+export function carries(carried: Carried, key: WeaponKey): boolean {
+  return onKey(carried, key) !== null;
 }
 
 /**
@@ -114,7 +95,7 @@ export interface Inventory {
 }
 
 export interface PickParams {
-  slots: Slots;
+  carried: Carried;
   /** The key pressed. */
   key: WeaponKey;
   /** She is up. */
@@ -127,8 +108,8 @@ export interface PickParams {
  * is, or, when it is the one picked, comes back up from there. Refused (the very same inventory)
  * while she is down, for the key already picked, and for a key she carries nothing on.
  */
-export function pick(inventory: Inventory, { slots, key, alive }: PickParams): Inventory {
-  if (!alive || key === inventory.armed || !carries(slots, key)) {
+export function pick(inventory: Inventory, { carried, key, alive }: PickParams): Inventory {
+  if (!alive || key === inventory.armed || !carries(carried, key)) {
     return inventory;
   }
 
@@ -139,7 +120,7 @@ export function pick(inventory: Inventory, { slots, key, alive }: PickParams): I
 const NONE_LEFT = 1e-6;
 
 export interface StepSwitchParams {
-  slots: Slots;
+  carried: Carried;
   /** Every weapon's switch as tuned now, by its id: those that have one. */
   switches: SwitchTunings;
   dt: number;
@@ -153,14 +134,14 @@ export interface StepSwitchParams {
  */
 export function stepSwitch(
   inventory: Inventory,
-  { slots, switches, dt }: StepSwitchParams,
+  { carried, switches, dt }: StepSwitchParams,
 ): Inventory {
   const { armed, switching } = inventory;
   if (switching === null) {
     return inventory;
   }
 
-  const timesOf = (key: WeaponKey) => switchTimes(switches[inHand(slots, key).weapon.id]);
+  const timesOf = (key: WeaponKey) => switchTimes(switches[inHand(carried, key).weapon.id]);
   let { drawn, up } = switching;
   let left = dt;
 
@@ -226,9 +207,9 @@ export interface DrawnSwitchParams extends Omit<StepSwitchParams, 'dt'> {
  */
 export function drawnSwitch(
   inventory: Inventory,
-  { slots, switches, ahead }: DrawnSwitchParams,
+  { carried, switches, ahead }: DrawnSwitchParams,
 ): Drawn {
-  const { armed, switching } = stepSwitch(inventory, { slots, switches, dt: ahead });
+  const { armed, switching } = stepSwitch(inventory, { carried, switches, dt: ahead });
 
   return switching ? { key: switching.drawn, up: switching.up } : { key: armed, up: 1 };
 }

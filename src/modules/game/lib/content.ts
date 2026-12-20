@@ -103,30 +103,37 @@ export interface PlayerDefinition {
   clips?: ClipMap;
   /** The defaults of `Tuning.character`. */
   tuning: CharacterTuning;
-  /** Where she holds her weapon (see `EnemyDefinition.hold`). */
+  /**
+   * Where she holds a weapon (see `EnemyDefinition.hold`): every one of hers, unless `holds` gives
+   * it a place of its own.
+   */
   hold: HoldPlace;
-  /** The weapon she carries, by its id: on key 1, and in her hand as a game starts. */
-  weapon: string;
   /**
-   * The launcher she switches to with key 2, by its id: a weapon with a `launcher`. None, and 2
-   * does nothing.
+   * Where she holds a weapon with a place of its own, by its id: her rocket launcher on her
+   * shoulder, the tube over it, not in front of her chest as her gun. A weapon not in it is held at
+   * `hold`. Each is a weapon of her `arsenal` (`weaponProblems`).
    */
-  launcher?: string;
+  holds?: Record<string, HoldPlace>;
   /**
-   * Where she holds her launcher: on her shoulder, the tube over it, not in front of her chest as
-   * her gun. None, and it is held at `hold`.
+   * Every weapon she may carry, by its id: what a loadout of hers is picked from. Any weapon may be
+   * one of them, whatever it fires.
    */
-  launcherHold?: HoldPlace;
+  arsenal: string[];
+  /** What she carries into a game when no other loadout is given (`gameSetup`). */
+  loadout: Loadout;
+}
+
+/**
+ * What a character carries into a game: her weapons, picked from her `arsenal`. A rule for the
+ * game, which takes it as it is given: what a loadout may be is `weaponProblems`'.
+ */
+export interface Loadout {
   /**
-   * The grenade launcher she switches to with key 3, by its id: a weapon with a `grenade`, held
-   * where she holds her gun. None, and 3 does nothing.
+   * Her weapons, by their ids, in the order of her keys: the first on key 1 (in her hand as a game
+   * starts), the next on 2, and so on. Each once, one beam at most, as many as she has keys at
+   * most (`WEAPON_KEYS`).
    */
-  grenadeLauncher?: string;
-  /**
-   * The laser she switches to with key 4, by its id: a weapon that fires in the `continuous` mode
-   * (its beam), held where she holds her gun. None, and 4 does nothing.
-   */
-  laser?: string;
+  weapons: string[];
 }
 
 /**
@@ -504,10 +511,12 @@ export function contentProblems(content: Content, library: readonly string[]): s
       `The player holds her weapon ${player.hold.height} m up, too low to shoot over a ${COVER.barricade.height} m barricade.`,
     );
   }
-  if (player.launcherHold && player.launcherHold.height < COVER.barricade.height + OVER_BARRICADE) {
-    problems.push(
-      `The player holds her launcher ${player.launcherHold.height} m up, too low to shoot over a ${COVER.barricade.height} m barricade.`,
-    );
+  for (const [id, { height }] of Object.entries(player.holds ?? {})) {
+    if (height < COVER.barricade.height + OVER_BARRICADE) {
+      problems.push(
+        `The player holds "${id}" ${height} m up, too low to shoot over a ${COVER.barricade.height} m barricade.`,
+      );
+    }
   }
 
   return [...problems, ...cameraProblems(content.camera.settings), ...levelProblems(content)];

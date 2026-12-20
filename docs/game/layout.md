@@ -7,9 +7,9 @@ src/modules/game/
   content/      # what the game is made of, as JSON (see "Content" below): checked, never code
     enemies/    #   a type of enemy a file (soldier.json, runner.json, rocketeer.json): drop one
                 #   in, a new type
-    player.json #   the player: model folder, tuning defaults, hold, the weapon she carries,
-                #   her launcher (on key 2), held on her shoulder (launcherHold), her
-                #   grenade launcher (on key 3) and her laser (on key 4)
+    player.json #   the player: model folder, tuning defaults, hold, holds (a place of its own
+                #   by a weapon's id: her launcher's shoulder), arsenal (every weapon she may
+                #   carry) and loadout (those she carries, on keys 1 to 4 in order)
     weapons/    #   a weapon a file (rifle.json, light-rifle.json, compact-gun.json,
                 #   iron-reaper.json, rocket-launcher.json, grenade-launcher.json,
                 #   laser.json), named for its id: its look (and model, if it has one), its
@@ -36,9 +36,10 @@ src/modules/game/
                 #   step, rosterOf and the editor's export all read), tunedWeapons (all of them by
                 #   id, once a step) and tunedParts (one part of each that has it), tunedDefinition
                 #   (a weapon's file with the tuning written in: the editor's export), carriedBy (a
-                #   character's weapon as it carries it), HER_SLOTS (her four keys: the field of
-                #   her definition naming each, where she holds it, what it fires), slotsOf (her
-                #   weapons on them), herWeapons, carriersOf, weaponProblems (every check of the
+                #   character's weapon as it carries it), heldAt (where she holds a weapon),
+                #   carriedOf (the weapons a loadout carries, on her keys), laserOf and
+                #   launcherOf (the first that fires a beam, rockets), carriersOf,
+                #   weaponProblems (every check of the
                 #   weapons and who carries them) and weaponModelProblems (a model not in
                 #   assets/weapons/)
     level.ts    # what a level is to the rules (Level, Block and its BlockKind, EnemySpawn), and
@@ -56,14 +57,16 @@ src/modules/game/
                 #   beat of slow motion after a kill, on real time
     game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
                 #   { state, events, cameraYaw }; GameState (the whole game as plain data),
-                #   GameSetup (what it is played on), GameInput, GameEvent; ENEMY_CUTTABLE,
+                #   GameSetup (what it is played on), GameInput, GameEvent; HerShots and gunsOf
+                #   (the shots of each gun she carries, by its id); ENEMY_CUTTABLE,
                 #   ROCKET_CUTTABLE; switchesOf (her weapons' switches, as tuned now);
                 #   projectilesOf
                 #   (what each launcher fires, as tuned now), blastOf; aimTurnOf, spreadOf
                 #   and aimSpeedOf (what the weapon in her hand's handling and aim mean for
                 #   the view, the crosshair and the mouse)
-    inventory.ts # her weapons on their keys and the switch between them (phase 10): Slots
-                #   (GameSetup is one), WeaponKey, WEAPON_KEYS, SLOT_ON_KEY, onKey, inHand,
+    inventory.ts # her weapons on their keys and the switch between them (phase 10): Carried
+                #   (her loadout's weapons in key order: GameSetup.carried), WeaponKey,
+                #   WEAPON_KEYS, onKey, inHand,
                 #   carries; pick (a
                 #   key pressed: armed at once), stepSwitch (what is in her hands going away,
                 #   then the one picked coming up, in the step's seconds), switchPhaseOf
@@ -218,7 +221,7 @@ src/modules/game/
                 #   weaponHud (which weapon is in her hand, how far her launcher has reloaded,
                 #   her magazines: magazineHud, her laser's heat: heatHud, how far a switch
                 #   has gone), sameWeaponHud, and
-                #   weaponSlots (her weapons on their keys)
+                #   weaponSlots (her loadout's weapons on their keys)
     sound.ts    # hear(): how loud and on which side a sound is for the player; per-sound volumes;
                 #   hum(): the laser's loop, louder and higher as the beam swings; sizzle(): its
                 #   other loop, where it lands; clankLoudness, paceClatter: the pieces' knocks

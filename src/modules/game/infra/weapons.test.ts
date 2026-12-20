@@ -38,7 +38,7 @@ import {
 } from '@/modules/game/lib/shooting';
 import { FRESH_VITALS, isAlive, stepVitals } from '@/modules/game/lib/vitals';
 import type { Hold, WeaponDesign, WeaponTuning } from '@/modules/game/lib/weapon';
-import { carriedBy, type Wielder } from '@/modules/game/lib/weaponRegistry';
+import { carriedBy, heldAt, type Wielder } from '@/modules/game/lib/weaponRegistry';
 import {
   canFire,
   countDown,
@@ -101,11 +101,17 @@ const AS_THEY_WERE: Record<string, CarriedAsItWas> = {
  */
 const A_HIT = 25;
 
-/** A character of the shipped content by who it is: `player`, or a type of enemy's id. */
+/**
+ * A character of the shipped content by who it is: `player` (with the first weapon of her own
+ * loadout, on key 1), or a type of enemy's id.
+ */
 function wielderOf(who: string): Wielder {
-  return who === 'player'
-    ? CONTENT.player
-    : (CONTENT.enemies.find(({ id }) => id === who) as EnemyDefinition);
+  if (who !== 'player') {
+    return CONTENT.enemies.find(({ id }) => id === who) as EnemyDefinition;
+  }
+  const [weapon] = CONTENT.player.loadout.weapons;
+
+  return { hold: heldAt(CONTENT.player, weapon), weapon };
 }
 
 /** What a fight is fought with: who carries what, and how their shots fly and hurt. */
@@ -154,11 +160,11 @@ function armsNow(enemies: readonly EnemyDefinition[]): Arms {
   return {
     roster: rosterOf({ enemies, weapons: CONTENT.weapons }, DEFAULT_TUNING),
     bolts: Object.fromEntries(enemies.map((each) => [each.id, weaponOf(each)])),
-    hold: carriedBy(CONTENT.player, CONTENT.weapons).hold,
+    hold: carriedBy(wielderOf('player'), CONTENT.weapons).hold,
     interval: intervalOf(
-      DEFAULT_TUNING.fires[carriedBy(CONTENT.player, CONTENT.weapons).weapon.id],
+      DEFAULT_TUNING.fires[carriedBy(wielderOf('player'), CONTENT.weapons).weapon.id],
     ),
-    gun: weaponOf(CONTENT.player),
+    gun: weaponOf(wielderOf('player')),
   };
 }
 

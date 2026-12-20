@@ -77,6 +77,7 @@ import {
   type GamePorts,
   gameSetup,
   type GameState,
+  gunsOf,
   aimSpeedOf,
   aimTurnOf,
   herHeats,
@@ -109,6 +110,7 @@ import { facesCut } from '@/modules/game/lib/laser';
 import { type RecoilTuning, viewKickOf } from '@/modules/game/lib/recoil';
 import { NO_TALLY, type PlayedGame, tallyAfter } from '@/modules/game/lib/run';
 import { jolt, type Shake, settle, shakeTurn, STILL } from '@/modules/game/lib/shake';
+import { EMPTY_SHOTS } from '@/modules/game/lib/shooting';
 import {
   addRay,
   costlier,
@@ -123,7 +125,12 @@ import {
 } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { isAlive, VITALS } from '@/modules/game/lib/vitals';
-import { type CarriedWeapon, carriedBy } from '@/modules/game/lib/weaponRegistry';
+import {
+  type CarriedWeapon,
+  carriedBy,
+  laserOf,
+  weaponOf,
+} from '@/modules/game/lib/weaponRegistry';
 
 /** Seconds the character takes to collapse when going down. */
 const PLAYER_COLLAPSE = 0.6;
@@ -323,7 +330,9 @@ export function createGame(
   });
   /** The whole game, as the last step left it. */
   let state: GameState = createGameState(setup);
-  const { level, hers } = setup;
+  const { level, carried } = setup;
+  /** The weapon in her hands as a game starts: the first she carries. */
+  const [first] = carried;
   // The page's store, shared with the editor's preview; without one, a store of its own.
   const store = assets ?? createAssetStore({ sizeOf: modelFileSize });
   const stopLoading = store.subscribe(() => events.onLoading?.(store.progress()));
@@ -345,9 +354,9 @@ export function createGame(
   const characterView = createCharacterView(
     playerModel,
     {
-      hold: hers.hold,
-      design: hers.design,
-      weaponModel: weaponModels[hers.weapon.id] ?? null,
+      hold: first.hold,
+      design: first.design,
+      weaponModel: weaponModels[first.weapon.id] ?? null,
       clips: content.player.clips,
     },
     store,
@@ -393,9 +402,15 @@ export function createGame(
   const { camera } = follow;
   // The library: any recording the editor gives an enemy can be played by its file name.
   const sound = createSoundPlayer(container, { sounds: content.sounds, library: SOUND_FILES });
-  const shots = createShotView(scene, hers.weapon.shot);
-  // Her hitscan gun's shots, drawn running from her muzzle to what they hit.
-  const tracers = createTracerView(scene, hers.weapon.shot);
+  /** Her guns, each drawing its shots as its own look: those in flight, and its tracers. */
+  const guns = gunsOf(setup);
+  const shotViews: Record<string, ShotView> = Object.fromEntries(
+    guns.map((id) => [id, createShotView(scene, weaponOf(content.weapons, id).shot)]),
+  );
+  // A hitscan gun's shots, drawn running from her muzzle to what they hit.
+  const tracerViews = Object.fromEntries(
+    guns.map((id) => [id, createTracerView(scene, weaponOf(content.weapons, id).shot)]),
+  );
   const enemyView = createEnemyView(scene, {
     definitions: content.enemies,
     weapons: content.weapons,
@@ -418,10 +433,8 @@ export function createGame(
   const droneShotView = createShotView(scene, content.drones.shot);
 
   // The player's laser, its beam as its weapon's shot says, and the pieces of what it has cut up.
-  const laserView = createLaserBeam(
-    scene,
-    setup.laser ? beamStyleOf(setup.laser.weapon.shot) : CUTTER,
-  );
+  const herLaser = laserOf(carried);
+  const laserView = createLaserBeam(scene, herLaser ? beamStyleOf(herLaser.weapon.shot) : CUTTER);
   const fragmentView = createFragmentView(scene);
   // Rockets in flight, drawn as the launcher that fired each says.
   const rocketView = createRocketView(scene, {
@@ -541,10 +554,10 @@ export function createGame(
       const { player, vitals } = now;
       // A switch: the weapon in her hands goes down, and at the bottom the one picked takes its
       // place and comes up. Drawn from the rules' switch, which never reads this.
-      drawn = drawnSwitch(now, { slots: setup, switches: switchesOf(setup), ahead: owed });
+      drawn = drawnSwitch(now, { carried, switches: switchesOf(setup), ahead: owed });
       if (drawn.key !== wielded) {
         wielded = drawn.key;
-        characterView.wield(lookOf(inHand(setup, wielded)));
+        characterView.wield(lookOf(inHand(carried, wielded)));
       }
       placeCharacter(frame);
       characterView.sync({
@@ -602,14 +615,15 @@ export function createGame(
         }),
       dispose: () => droneView.dispose(),
     },
-    {
-      sync: ({ state: now, owed }) => shots.sync(now.shots, owed),
-      dispose: () => shots.dispose(),
-    },
-    {
-      sync: ({ state: now, owed }) => tracers.sync(now.shots.tracers, owed),
-      dispose: () => tracers.dispose(),
-    },
+    ...guns.map((id): FrameView => ({
+      sync: ({ state: now, owed }) => shotViews[id].sync(now.shots[id] ?? EMPTY_SHOTS, owed),
+      dispose: () => shotViews[id].dispose(),
+    })),
+    ...guns.map((id): FrameView => ({
+      sync: ({ state: now, owed }) =>
+        tracerViews[id].sync((now.shots[id] ?? EMPTY_SHOTS).tracers, owed),
+      dispose: () => tracerViews[id].dispose(),
+    })),
     ...types.map((type): FrameView => ({
       sync: ({ state: now, owed }) => boltViews[type].sync(now.bolts[type], owed),
       dispose: () => boltViews[type].dispose(),

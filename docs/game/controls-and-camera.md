@@ -12,9 +12,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   (slower), A/D sideways (↑/↓ as W/S). She walks at her `walkSpeed` (3 m/s), and runs at her
   `speed` (6) while Shift is held (either; `isRunning` in `lib/keyboard.ts`, `GameInput.run`,
   read every step, since 2026-12-20: before, she always ran). Her model plays its walk under
-  `runFrom` (3.5) and its run from it, so keep `walkSpeed` under it. 1, 2, 3 and 4 put her gun, her launcher, her grenade
-  launcher or her laser in her hand (`readWeaponKey`; see Rocket launcher, Grenade launcher,
-  Laser), once the one in her hands has gone away and it has come up, each at its own speed
+  `runFrom` (3.5) and its run from it, so keep `walkSpeed` under it. 1, 2, 3 and 4 put the weapons of her loadout in her
+  hand, in its order (`weapon1` to `weapon4`, `readWeaponKey`; as shipped her gun, her launcher,
+  her grenade launcher and her laser; see Weapons, "Her loadout", Rocket launcher, Grenade
+  launcher, Laser), once the one in her hands has gone away and it has come up, each at its own speed
   (see Weapons, "Switching her weapons"): nothing fires until then. The right button and F do
   nothing (the laser's, before it was on 4; the right button still opens no menu over the
   game). R reloads the

@@ -1,16 +1,16 @@
 import { PHYSICS } from '@/modules/game/lib/bodies';
-import type { Content, PlayerDefinition, WeaponDefinition } from '@/modules/game/lib/content';
+import type {
+  Content,
+  Loadout,
+  PlayerDefinition,
+  WeaponDefinition,
+} from '@/modules/game/lib/content';
 import type { FireTuning } from '@/modules/game/lib/fire';
 import type { GrenadeTuning } from '@/modules/game/lib/grenades';
 import type { HandlingTuning } from '@/modules/game/lib/handling';
 import type { HeatTuning } from '@/modules/game/lib/heat';
 import type { HitscanTuning } from '@/modules/game/lib/hitscan';
-import {
-  SLOT_ON_KEY,
-  type Slots,
-  type SwitchTuning,
-  type WeaponKey,
-} from '@/modules/game/lib/inventory';
+import { type Carried, type SwitchTuning, WEAPON_KEYS } from '@/modules/game/lib/inventory';
 import type { MagazineTuning } from '@/modules/game/lib/magazine';
 import type { AimTuning } from '@/modules/game/lib/mouse';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
@@ -20,6 +20,7 @@ import type { Tuning } from '@/modules/game/lib/tuning';
 import {
   designOf,
   type Hold,
+  type HoldPlace,
   type WeaponDesign,
   weaponHold,
   type WeaponTuning,
@@ -38,8 +39,8 @@ import {
  * - **As it is played now**: `tunedWeapon` (its file with the editor's tuning over it),
  *   `tunedWeapons` (every one, by id), `tunedParts` (one part of every one that has it) and
  *   `tunedDefinition` (its file as tuned: what the editor saves).
- * - **Who carries it**: `carriedBy` (as a character holds it), her keys (`HER_SLOTS`,
- *   `slotsOf`, `herWeapons`) and `carriersOf`.
+ * - **Who carries it**: `carriedBy` (as a character holds it), hers (`heldAt`, `carriedOf`, and
+ *   among them `laserOf` and `launcherOf`) and `carriersOf`.
  * - **What is wrong with them**: `weaponProblems`, `weaponModelProblems`.
  */
 
@@ -276,7 +277,11 @@ export function tunedDefinition(
 }
 
 /** Someone who carries a weapon: where they hold it, and which. */
-export type Wielder = Pick<PlayerDefinition, 'hold' | 'weapon'>;
+export interface Wielder {
+  hold: HoldPlace;
+  /** The weapon, by its id. */
+  weapon: string;
+}
 
 /** A character's weapon as the views draw it and the rules fire it. */
 export interface CarriedWeapon {
@@ -302,100 +307,57 @@ export function carriedBy(wielder: Wielder, weapons: readonly WeaponDefinition[]
   };
 }
 
-/** The fields of her definition that name a weapon, one a key. */
-export type SlotField = 'weapon' | 'launcher' | 'grenadeLauncher' | 'laser';
-
-/** One of her keys, as her definition names the weapon on it. */
-export interface HerSlot {
-  key: WeaponKey;
-  /** The field of her definition that names its weapon by id (`SLOT_ON_KEY` gives its slot). */
-  field: SlotField;
-  /** Where she holds it: a place of its own (`launcherHold`, on her shoulder), else her `hold`. */
-  hold: 'hold' | 'launcherHold';
-  /** What the content's checks call it: "The player's grenade launcher". */
-  name: string;
-  /**
-   * What the weapon on it must fire (`weaponProblems`); `null`: anything but a beam, which is
-   * fired from key 4 alone (the step fires her other keys' weapons as shots, rockets or grenades).
-   */
-  fires: SlotFires | null;
-}
-
-/** What a key of hers other than her own weapon's is for: her launcher's, grenade launcher's, laser's. */
-export type SlotFires = Extract<WeaponCategory, 'beam' | 'rockets' | 'grenades'>;
-
-/**
- * Whether `weapon` has what fires `fires`: a launcher for rockets, a grenade for grenades, the
- * `continuous` mode for a beam. A part, not its category: a file with two (refused by
- * `weaponProblems`) still has each.
- */
-function hasWhatFires(weapon: WeaponDefinition, fires: SlotFires): boolean {
-  switch (fires) {
-    case 'rockets':
-      return weapon.launcher !== undefined;
-    case 'grenades':
-      return weapon.grenade !== undefined;
-    case 'beam':
-      return firesBeam(weapon);
-  }
+/** Where `player` holds the weapon `id`: at its place of her own (`holds`), else at her `hold`. */
+export function heldAt(player: Pick<PlayerDefinition, 'hold' | 'holds'>, id: string): HoldPlace {
+  return player.holds?.[id] ?? player.hold;
 }
 
 /**
- * Her keys, in order, as her definition names their weapons (`PlayerDefinition`): the one list of
- * them, read by her slots (`slotsOf`), the HUD (`weaponSlots`), who carries what (`herWeapons`) and
- * the checks. Key 1 always has one (her definition's `weapon`); the others are hers if it names
- * one.
+ * Her weapons as she carries them (`Carried`, `lib/inventory.ts`): those of `loadout`, her
+ * definition's own unless another is given, in the order of her keys, each held where she holds it
+ * (`heldAt`). A loadout with none, or with more than she has keys, is a mistake, and says so; what
+ * else a loadout may be is `weaponProblems`'.
  */
-export const HER_SLOTS: readonly HerSlot[] = [
-  { key: 1, field: 'weapon', hold: 'hold', name: 'weapon', fires: null },
-  { key: 2, field: 'launcher', hold: 'launcherHold', name: 'launcher', fires: 'rockets' },
-  {
-    key: 3,
-    field: 'grenadeLauncher',
-    hold: 'hold',
-    name: 'grenade launcher',
-    fires: 'grenades',
-  },
-  { key: 4, field: 'laser', hold: 'hold', name: 'laser', fires: 'beam' },
-];
-
-/** The weapon `player` names on `slot`, by its id, or `undefined`: she has none there. */
-export function weaponOnSlot(player: PlayerDefinition, { field }: HerSlot): string | undefined {
-  return player[field];
-}
-
-/**
- * Her slots (`Slots`, `lib/inventory.ts`): the weapon on each of her keys as she carries it, held
- * where she holds it (her launcher on her shoulder, `launcherHold`, or where she holds her gun
- * without one), or `null` on a key she has nothing on.
- */
-export function slotsOf(
+export function carriedOf(
   player: PlayerDefinition,
   weapons: readonly WeaponDefinition[],
-): Slots<CarriedWeapon> {
-  const filled = HER_SLOTS.map((slot) => {
-    const id = weaponOnSlot(player, slot);
-    const carried =
-      id === undefined
-        ? null
-        : carriedBy({ hold: player[slot.hold] ?? player.hold, weapon: id }, weapons);
+  loadout: Loadout = player.loadout,
+): Carried<CarriedWeapon> {
+  const ids = loadout.weapons;
+  if (ids.length === 0 || ids.length > WEAPON_KEYS.length) {
+    throw new Error(
+      `A loadout carries 1 to ${WEAPON_KEYS.length} weapons, one a key: this one carries ${ids.length}.`,
+    );
+  }
 
-    return [SLOT_ON_KEY[slot.key], carried];
-  });
-
-  // Her definition always names her `weapon` (its schema wants one), so key 1 is never `null`.
-  return Object.fromEntries(filled) as unknown as Slots<CarriedWeapon>;
+  return ids.map((id) => carriedBy({ hold: heldAt(player, id), weapon: id }, weapons));
 }
 
-/** The weapons `player` carries, by their ids: on keys 1 to 4, those she has. */
-export function herWeapons(player: PlayerDefinition): string[] {
-  return HER_SLOTS.flatMap((slot) => weaponOnSlot(player, slot) ?? []);
+/** A weapon she carries, as far as what it fires is read. */
+interface CarriedParts {
+  weapon: CategoryParts;
 }
 
-/** Who carries the weapon `id` in `content`: the player and the types of enemy, in order. */
+/** Her laser: the weapon of `carried` that fires a beam, or `null`. She carries one at most. */
+export function laserOf<W extends CarriedParts>(carried: readonly W[]): W | null {
+  return carried.find(({ weapon }) => firesBeam(weapon)) ?? null;
+}
+
+/**
+ * Her launcher: the first weapon of `carried` that fires rockets (what the HUD shows the reload
+ * of), or `null`.
+ */
+export function launcherOf<W extends CarriedParts>(carried: readonly W[]): W | null {
+  return carried.find(({ weapon }) => weaponCategory(weapon) === 'rockets') ?? null;
+}
+
+/**
+ * Who carries the weapon `id` in `content`: the player (it is in her arsenal) and the types of
+ * enemy, in order.
+ */
 export function carriersOf(content: Pick<Content, 'player' | 'enemies'>, id: string): string[] {
   return [
-    ...(herWeapons(content.player).includes(id) ? ['player'] : []),
+    ...(content.player.arsenal.includes(id) ? ['player'] : []),
     ...content.enemies.filter(({ weapon }) => weapon === id).map((each) => each.id),
   ];
 }
@@ -501,62 +463,59 @@ function salvoProblems({ id, salvo, grenade, magazine, tuning }: WeaponDefinitio
   return problems;
 }
 
+/** Each value of `values` that comes again after its first, once, in order. */
+function repeatedIn(values: readonly string[]): string[] {
+  return [...new Set(values.filter((value, index) => values.indexOf(value) !== index))];
+}
+
 /**
- * What is wrong with her keys: each names a weapon there is, that fires what its key is for (her
- * launcher rockets, her grenade launcher grenades, her laser its beam), a beam on her laser's key
- * alone, and a weapon on one key only (what a weapon has been through is kept by its id, so two
- * keys of one weapon would share one cooldown, one magazine and one heat).
+ * What is wrong with what she carries: her arsenal names weapons there are, each once; her loadout
+ * carries weapons of her arsenal, one to as many as she has keys, each on one key only (what a
+ * weapon has been through is kept by its id, so two keys of one weapon would share one cooldown,
+ * one magazine and one heat) and one beam at most (her laser's beam is one: `GameState.laser`);
+ * and a hold of her own is for a weapon of her arsenal.
  */
-function slotProblems({ player, weapons }: Pick<Content, 'player' | 'weapons'>): string[] {
+function herWeaponProblems({ player, weapons }: Pick<Content, 'player' | 'weapons'>): string[] {
+  const { arsenal, loadout, holds = {} } = player;
   const problems: string[] = [];
 
-  // Her weapon on key 1 is checked with the enemies' weapons: every character carries one there is.
-  for (const slot of HER_SLOTS) {
-    const { fires, name } = slot;
-    const id = weaponOnSlot(player, slot);
-    if (fires === null || id === undefined) {
-      continue;
-    }
+  for (const id of arsenal.filter((each) => !findWeapon(weapons, each))) {
+    problems.push(`The player's arsenal has "${id}", which is no weapon in content/weapons/.`);
+  }
+  for (const id of repeatedIn(arsenal)) {
+    problems.push(`The player's arsenal has "${id}" more than once: each weapon is in it once.`);
+  }
+
+  const carried = loadout.weapons;
+  if (carried.length === 0 || carried.length > WEAPON_KEYS.length) {
+    problems.push(
+      `The player's loadout carries ${carried.length} weapons: she carries 1 to ${WEAPON_KEYS.length}, one a key.`,
+    );
+  }
+  for (const id of carried.filter((each) => !arsenal.includes(each))) {
+    problems.push(`The player's loadout carries "${id}", which is not in her arsenal.`);
+  }
+  for (const id of repeatedIn(carried)) {
+    problems.push(
+      `The player's loadout carries "${id}" on more than one key: a weapon is on one key only (what it has been through is kept by its id, so the keys would share one cooldown and one magazine).`,
+    );
+  }
+  const beams = carried.filter((id) => {
     const weapon = findWeapon(weapons, id);
-    if (!weapon) {
-      problems.push(`The player's ${name} is "${id}", which is no weapon in content/weapons/.`);
-    } else if (!hasWhatFires(weapon, fires)) {
-      problems.push(`The player's ${name} is "${id}", ${misfit(fires, weapon)}`);
-    }
+
+    return weapon !== null && firesBeam(weapon);
+  });
+  if (beams.length > 1) {
+    problems.push(
+      `The player's loadout carries ${beams.length} weapons that fire a beam (${beams.join(', ')}): she has one beam, so one of them at most.`,
+    );
   }
-  // A beam is fired from her laser's key alone: the step fires her other keys' weapons as shots.
-  for (const slot of HER_SLOTS.filter(({ fires }) => fires !== 'beam')) {
-    const id = weaponOnSlot(player, slot);
-    const weapon = id === undefined ? null : findWeapon(weapons, id);
-    if (weapon && firesBeam(weapon)) {
-      problems.push(
-        `The player's ${slot.name} is "${id}", a weapon that fires a beam: a beam is fired from her laser's key (4) alone.`,
-      );
-    }
-  }
-  for (const [index, slot] of HER_SLOTS.entries()) {
-    const id = weaponOnSlot(player, slot);
-    const again = HER_SLOTS.slice(index + 1).find((later) => weaponOnSlot(player, later) === id);
-    if (id !== undefined && again) {
-      problems.push(
-        `The player carries "${id}" on keys ${slot.key} and ${again.key}: a weapon is on one key only (what it has been through is kept by its id, so the two would share one cooldown and one magazine).`,
-      );
-    }
+
+  for (const id of Object.keys(holds).filter((each) => !arsenal.includes(each))) {
+    problems.push(`The player has a hold of its own for "${id}", which is not in her arsenal.`);
   }
 
   return problems;
-}
-
-/** Why `weapon` cannot be on a key for what `fires`, as the end of a sentence. */
-function misfit(fires: SlotFires, weapon: WeaponDefinition): string {
-  switch (fires) {
-    case 'rockets':
-      return 'a weapon that fires no rockets: it has no launcher.';
-    case 'grenades':
-      return 'a weapon that fires no grenades: it has no grenade.';
-    case 'beam':
-      return `a weapon that fires "${weapon.fire.mode}": a laser fires its beam, "continuous".`;
-  }
 }
 
 /**
@@ -601,14 +560,14 @@ function enemyWeaponProblems({ enemies, weapons }: Pick<Content, 'enemies' | 'we
 /**
  * What is wrong with the weapons of `content`, and with who carries which, each as a sentence that
  * says what to fix (`contentProblems` gives them with the rest): one weapon to an id; every
- * character carries one there is; her keys each carry what they are for, a weapon on one key only
- * (`slotProblems`); a weapon fires rockets or grenades, not both, how it fires holds together
- * (`fireProblems`), and so does its salvo (`salvoProblems`); an enemy carries nothing only she may
+ * enemy carries one there is; her arsenal and her loadout hold together (`herWeaponProblems`); a
+ * weapon fires rockets or grenades, not both, how it fires holds together (`fireProblems`), and
+ * so does its salvo (`salvoProblems`); an enemy carries nothing only she may
  * (`enemyWeaponProblems`); and every weapon is gripped before it is steadied, both short of its
  * muzzle.
  */
 export function weaponProblems(content: Pick<Content, 'player' | 'enemies' | 'weapons'>): string[] {
-  const { enemies, player, weapons } = content;
+  const { enemies, weapons } = content;
   const problems: string[] = [];
   const known = weapons.map(({ id }) => id);
 
@@ -618,13 +577,13 @@ export function weaponProblems(content: Pick<Content, 'player' | 'enemies' | 'we
     }
   }
 
-  for (const { id, weapon } of [{ id: 'The player', ...player }, ...enemies]) {
+  for (const { id, weapon } of enemies) {
     if (!known.includes(weapon)) {
       problems.push(`${id} carries "${weapon}", which is no weapon in content/weapons/.`);
     }
   }
 
-  problems.push(...slotProblems(content));
+  problems.push(...herWeaponProblems(content));
 
   for (const { id, launcher, grenade } of weapons) {
     if (launcher && grenade) {

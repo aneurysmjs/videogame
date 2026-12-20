@@ -27,8 +27,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `length` long. `aimWeapon` gives that pose and `muzzleOf` its far end: the origin of the
     player's shots (`muzzleFor`, the laser's beam too) and of the enemies' bolts. The player's
     comes round with her aim (`swings`: she turns to face a shot over a few frames, the
-    weapon is on it at once), an enemy's stays on its right as it faces. Her launcher has a
-    place of its own, on her shoulder (`launcherHold`; without one, her `hold`). Move a muzzle
+    weapon is on it at once), an enemy's stays on its right as it faces. A weapon of hers may
+    have a place of its own (her definition's `holds`, by the weapon's id: her launcher's is on
+    her shoulder; without one, her `hold`: `heldAt`). Move a muzzle
     by changing the character's `hold` or the weapon's `points`, nowhere else.
     `contentProblems` checks that every hold is over a barricade (something "low enough to
     shoot over" must be), an enemy's at its eye and within its shoulders, every character
@@ -160,7 +161,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **Every firing mode, and her laser a weapon on 4** (phase 4 of the owner's weapon spec).
     Her laser is a weapon file of its own (`content/weapons/laser.json`, `continuous`, rate
     1200), named by her definition's `laser` and held where her gun is (`slotsOf`,
-    `GameSetup.laser`): 4 takes it up as 1 to 3 take up the others (`pick`), and the left
+    `GameSetup.laser`; since phase 1 of the loadout, on the key her `loadout` puts it on: see
+    "Her loadout"): 4 takes it up as 1 to 3 take up the others (`pick`), and the left
     button fires it, its beam on while held (`firesBeam` says a weapon fires one). F and the
     right button no longer do anything: the beam no longer stays on by itself (the old toggle,
     `switchLaser` and its `latched`, are gone), and it is never on with another weapon in her
@@ -535,11 +537,13 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 - **Switching her weapons: an inventory, and a switch that takes time** (`lib/inventory.ts`;
   phase 10 of the owner's weapon spec): the weapon she picks is hers at once, and fires only once
   the one in her hands has gone away and it has come up.
-  - **Her keys are slots** (`Slots`; `GameSetup` is one): `hers` on 1, `launcher` on 2,
-    `grenadeLauncher` on 3, `laser` on 4 (`onKey`, `inHand`, `carries`, `WEAPON_KEYS`, which left
-    `lib/game.ts` for it). The inventory knows no content: a slot is a weapon by its id, and its
-    switch is the tuning's by that id. No wheel, no key for the last weapon. Since phase 11 her
-    keys are one table (`HER_SLOTS`, the registry's; `SLOT_ON_KEY` gives a key's slot).
+  - **Her keys are a list** (`Carried`; `GameSetup.carried`): the weapons her loadout carries,
+    the first on 1 (`onKey`: the weapon at `key - 1`, none past the list's end; `inHand`,
+    `carries`, `WEAPON_KEYS`, which left `lib/game.ts` for it). The inventory knows no content: a
+    key's weapon is known by its id, and its switch is the tuning's by that id. No wheel, no key
+    for the last weapon. Phase 10 gave her four slots (`hers`, `launcher`, `grenadeLauncher`,
+    `laser`), phase 11 one table of them (`HER_SLOTS`), and phase 1 of the loadout the list (see
+    "Her loadout").
   - **A pick changes `armed` at once** (`pick`): refused while she is down, for the key she has
     picked and for a key she carries nothing on. The step then lets go of the weapon in her hand as
     before (`unequip`: its reload called off, its kept press dropped, a salvo of it dropped, its
@@ -606,10 +610,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `lib/content.ts`), `tunedWeapons` (every weapon as tuned, by id, made once a step) and
     `tunedParts` (one part of each weapon that has it: the magazines, heats, handlings and switches
     the step reads), `tunedDefinition` (a weapon's file with the editor's tuning written in: what
-    Export and Save to project write), `carriedBy`, `HER_SLOTS` (her four keys: the field of her
-    definition that names each one's weapon, where she holds it, what it must fire), `slotsOf`
-    (her weapons on them), `herWeapons`, `carriersOf`, `weaponProblems` (every check of the weapons
-    and of who carries them, run by `contentProblems`) and `weaponModelProblems`.
+    Export and Save to project write), `carriedBy`, `heldAt` (where she holds a weapon),
+    `carriedOf` (the weapons a loadout carries, on her keys), `laserOf` and `launcherOf` (the
+    first of them that fires a beam, rockets), `carriersOf`, `weaponProblems` (every check of the
+    weapons and of who carries them, run by `contentProblems`) and `weaponModelProblems`. Until
+    phase 1 of the loadout it held `HER_SLOTS`, `slotsOf` and `herWeapons` (see "Her loadout").
     `WeaponDefinition` stays in `lib/content.ts` with the other definitions.
   - **What a weapon fires is worked out, never written** (`weaponCategory`): `beam` (it fires
     `continuous`), `rockets` (a `launcher`), `grenades` (a `grenade`), `hitscan` (a `hitscan`),
@@ -620,7 +625,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **The copies it took the place of**: about 25 lookups by id (`weapons.find(…)`, the editor's
     own map of the weapons, the Fit tab's), now `findWeapon` or `weaponOf`. Her four keys, written
     out in five places (`gameSetup`, the HUD's slots, `herWeapons`, the checks, the Fit tab), now
-    `HER_SLOTS`. The step's four tables of parts, each building every weapon's tuning again, now
+    `HER_SLOTS` (since phase 1 of the loadout, her `loadout`'s list: see "Her loadout"). The step's four tables of parts, each building every weapon's tuning again, now
     `tunedParts` of one `tunedWeapons`. The editor's export, which listed each part by hand, now
     writes every part the tuning has (`tunedDefinition`), so a new part cannot be left out of it.
   - **The schema and the type are one**: `WeaponSchemaIsItsDefinition`
@@ -723,11 +728,47 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     change (`lib/game.ts` and `lib/shooting.ts` are not in them).
   - **Left out**: energy (no weapon uses it); the editor's Save to project still does not run
     `contentProblems`; anything online.
+- **Her loadout: the weapons she carries are a list** (`PlayerDefinition.arsenal` and `loadout`,
+  `carriedOf`; phase 1 of the owner's loadout spec, 2026-12-20: the rules, no screen yet): her keys
+  are no longer four fields of her definition, each naming a weapon, but a list of weapons.
+  - **Her file says what she may carry and what she carries**: `arsenal`, every weapon she may take
+    into a game, each once (her assault rifle, rocket launcher, grenade launcher and laser), and
+    `loadout.weapons`, those she carries, in the order of her keys, the first on 1. `holds` gives a
+    weapon a place of its own, by its id (her rocket launcher's shoulder); any other is held at
+    her `hold` (`heldAt`). Her old fields (`weapon`, `launcher`, `launcherHold`, `grenadeLauncher`,
+    `laser`) are gone, and the schema refuses them.
+  - **The setup carries it** (`gameSetup({ …, loadout })`, by default her file's;
+    `GameSetup.carried`, a `Carried<CarriedWeapon>`): `carriedOf` makes each weapon as she holds
+    it, and throws on a loadout of none or of more weapons than she has keys. The inventory reads
+    her keys off it, the step finds her laser and her launcher in it (`laserOf`, `launcherOf`: the
+    first that fires a beam, rockets), and the HUD lists it (`weaponSlots(content, loadout)`). Her
+    keys' bindings are `weapon1` to `weapon4` (`lib/keyboard.ts`), named for no weapon.
+  - **Every gun she carries has its shots** (`GameState.shots`, a `HerShots`: a `Shots` by the
+    weapon's id, one for each that fires shots, `gunsOf`): shots in flight fly on with their gun's
+    tuning, and hit for its damage, once another weapon is in her hand. With one gun, as shipped,
+    it is the game as it was. The view draws each gun's shots and tracers in its own look.
+  - **The checks** (`herWeaponProblems`, in `weaponProblems`): a weapon of her arsenal that is no
+    file, or that is in it twice; a loadout of none or more than 4 weapons, with one not in her
+    arsenal, one on two keys (its state is kept by its id), or two that fire a beam (her beam's
+    state is one: one beam at most); a place of its own for a weapon not in her arsenal. Every
+    place of hers is held over a barricade, as before.
+  - **The Fit tab** (see the workbench): her launcher's group is now "Hold of its own" (`ownHold`),
+    for the first weapon of her arsenal that has one (`ownHeldOf`); the weapon she carries is the
+    first of her loadout (`carriedWeaponOf`), and picking another puts it first.
+  - **The game plays the same**: her loadout as shipped is her four weapons on the same keys. The
+    yard as shipped, replayed 3,200 steps for each of two seeds (moving, aiming, bursts, every key,
+    reloads, running) gave every step's state and events the same before and after.
+    `createOnlineGame` takes her first weapon through `carriedOf`; `server/` and `lib/online/` are
+    as they were. Her file changed, so the levels' content versions changed (leaderboard bests
+    start again), and so did the game server's content hash and bundle (a merge redeploys it); its
+    rules hash did not.
+  - **Left for the phases after**: a screen to pick her weapons, a cap of 2 (her file carries 4 for
+    now), Q to swap, fetching only the models she carries, and keeping her pick.
 - **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
   `content/weapons/rocket-launcher.json`): a weapon with a `launcher` (a `LauncherTuning`) fires
   rockets, not shots.
-  - **Who carries one**: the player, on key 2 (`PlayerDefinition.launcher`; 1 is her gun,
-    `weapon`), and the rocketeer (`content/enemies/rocketeer.json`: the soldier's model, `share`
+  - **Who carries one**: the player, on key 2 (the second weapon of her `loadout`; 1 is her
+    gun), and the rocketeer (`content/enemies/rocketeer.json`: the soldier's model, `share`
     1 like the others, so about a third of the yard's enemies). The left button fires the weapon
     in her hand (`inHand`): the launcher fires once a press (`single`), held or not, and a press
     sooner than its `rate` allows (20 a minute, one every 3 s) is lost; a pick changes it while
@@ -735,7 +776,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     her view draws the weapon in her hands from the rules' `switching`, `CharacterView.wield`).
     Her gun's shots in flight fly on, and her launcher reloads whichever she holds.
   - **She holds it on her right shoulder**, not in front of her chest as her gun
-    (`PlayerDefinition.launcherHold`, `slotsOf`: 0.2 m to her right, 1.52 m up, the
+    (her definition's `holds`, under the launcher's id, `heldAt`: 0.2 m to her right, 1.52 m up, the
     tube over the shoulder beside her head, its flare behind it). Her arms are short: the
     grip, 0.3 m along, is what her right hand reaches from there, so the tube is drawn where
     the rules have it (measured in a browser: its held end within a millimetre of the hold,
@@ -831,7 +872,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `engine/backblasts.ts`: two draw calls). `rocketLaunch` and `explosion` are recordings the owner gave
     (`rocket-launcher.mp3`, `rocket-launcher-explosion.mp3`), used as they came: see the sounds'
     README. The HUD's `WeaponBar` shows her weapons on their keys, the one in her hand, the
-    reload, her magazines and her laser's heat (`weaponHud`, `weaponSlots`; her laser on 4
+    reload, her magazines and her laser's heat (`weaponHud`, `weaponSlots`, which lists her
+    loadout; her laser on 4
     since phase 4 of the weapon spec, its heat since phase 5), and `ControlsHint` says what 1
     to 4 and R do.
   - **Tuned in the editor** (Weapons, the launcher: Firing, `Tuning.fires`, and Rockets,

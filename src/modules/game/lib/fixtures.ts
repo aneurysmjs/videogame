@@ -700,6 +700,9 @@ export const TEST_CAMERA: CameraSettings = Object.freeze({
   shake: 1.5,
 });
 
+/** Her weapons in `TEST_CONTENT`, by id, in the order of her keys. */
+const HER_FOUR = [TEST_GUN.id, TEST_LAUNCHER.id, TEST_GRENADE_LAUNCHER.id, TEST_LASER.id];
+
 /** Content for tests of the views and the game: the two types as they were, and the brute. */
 export const TEST_CONTENT: Content = {
   enemies: [
@@ -729,11 +732,11 @@ export const TEST_CONTENT: Content = {
     model: 'player',
     tuning: TEST_TUNING.character,
     hold: PLAYER_PLACE,
-    weapon: TEST_GUN.id,
-    launcher: TEST_LAUNCHER.id,
-    launcherHold: PLAYER_SHOULDER,
-    grenadeLauncher: TEST_GRENADE_LAUNCHER.id,
-    laser: TEST_LASER.id,
+    holds: { [TEST_LAUNCHER.id]: PLAYER_SHOULDER },
+    // Her four weapons, on keys 1 to 4 in this order: her gun, her launcher, her grenade launcher
+    // and her laser.
+    arsenal: HER_FOUR,
+    loadout: { weapons: HER_FOUR },
   },
   // By id, as `readContent` sorts them.
   weapons: [
@@ -784,7 +787,8 @@ export const TEST_SWITCHING_CONTENT: Content = {
  * hold it, what it looks like.
  */
 export const TEST_WIELDERS: Record<string, CarriedWeapon> = {
-  player: carriedBy(TEST_CONTENT.player, TEST_CONTENT.weapons),
+  /** Her gun, on key 1, where she holds it. */
+  player: carriedBy({ hold: PLAYER_PLACE, weapon: TEST_GUN.id }, TEST_CONTENT.weapons),
   /** Her launcher, on key 2, on her shoulder. */
   launcher: carriedBy({ hold: PLAYER_SHOULDER, weapon: TEST_LAUNCHER.id }, TEST_CONTENT.weapons),
   /** Her laser, on key 4, where she holds her gun. */

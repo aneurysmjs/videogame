@@ -31,17 +31,19 @@ editor.
   `fitSchemaFor(kind, { clips, weapons })`, sliders (`SettingSlider`) from the game's own rows
   (`fitFields`: the look from `TUNING_FIELDS`, `HOLD_FIELDS`, `WEAPON_FIELDS`), and a picker per
   slot of `CLIP_FILES` from the model's clips (a slot with a file in `animations/` says the file
-  wins). **Its Weapon group is the weapon the character carries**: a "Carries" picker (the
-  definition's one line, `weapon`), and that weapon's bulk and three points, which go into the
+  wins). **Its Weapon group is the weapon the character carries**: a "Carries" picker (an enemy's one
+  line, `weapon`; the player's first weapon of her `loadout`, `carriedWeaponOf`, and picking
+  another puts it first, adding it to her `arsenal` when it is not there), and that weapon's bulk and three points, which go into the
   weapon's own definition (`fitWeapon`, `withWeapon`); picking another brings its numbers in
   at once (`weaponChoiceOf`, one `setValue`), and a weapon others carry says so ("Carried by
   Soldier and Runner: a change here changes it for each."). **The player's launcher has a hold
-  of its own** (its Launcher hold group: `launcherHold`, `HOLD_FIELDS`' rows, reset to the
-  project's), and the preview's "In her hands" picks her weapon or her launcher. A change is
-  seen on the weapon it is about (`shownBy`, pure): moving the launcher's hold puts it in her
-  hands, and her hold, her weapon or its points put her weapon back. A launcher never moved off
-  her hold stays without a place of its own, as it was. An enemy has no hold height (it is its
-  eye, `contentProblems` says so), no launcher, and walks back at its walk's stride. Every valid
+  of its own** (its "Hold of its own" group: `ownHold`, `HOLD_FIELDS`' rows, reset to the
+  project's, for the first weapon of her `arsenal` with a place in her `holds`, `ownHeldOf`),
+  and the preview's "In her hands" picks her weapon or that one. A change is seen on the weapon
+  it is about (`shownBy`, pure): moving its hold puts it in her hands, and her hold, her weapon
+  or its points put her weapon back. A weapon never moved off her hold stays without a place of
+  its own, as it was. An enemy has no hold height (it is its eye, `contentProblems` says so), no
+  hold of its own, and walks back at its walk's stride. Every valid
   change becomes the definition (`fitDefinition`: what the form does not hold is kept) and is shown
   at once; `contentProblems`, `clipProblems` and `weaponModelProblems` (a weapon drawn as a model
   not in `assets/weapons/`) over the workbench's definitions are listed above the form. A test holds what the form gives to the definitions' own schemas (the weapon's too), at

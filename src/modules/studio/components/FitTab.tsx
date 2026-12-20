@@ -41,7 +41,6 @@ import {
   clipProblems,
   type Content,
   contentProblems,
-  type PlayerDefinition,
   type WeaponDefinition,
 } from '@/modules/game/lib/content';
 import { ENEMY } from '@/modules/game/lib/enemies';
@@ -52,7 +51,7 @@ import {
   carriedBy,
   carriersOf,
   findWeapon,
-  slotsOf,
+  heldAt,
   weaponModelProblems,
 } from '@/modules/game/lib/weaponRegistry';
 import { FitPreview } from '@/modules/studio/components/FitPreview';
@@ -65,6 +64,7 @@ import {
 import { fitSchemaFor } from '@/modules/studio/infra/fit.schema';
 import { modelClips, weaponModels } from '@/modules/studio/lib/assets';
 import {
+  carriedWeaponOf,
   type CharacterDefinition,
   definitionOf,
   fitDefinition,
@@ -75,6 +75,8 @@ import {
   fitValuesOf,
   fitWeapon,
   type InHand,
+  isPlayer,
+  ownHeldOf,
   shownBy,
   subjectKey,
   weaponChoiceOf,
@@ -130,27 +132,27 @@ function subjectsOf(content: Content): SubjectOption[] {
 
 interface PreviewFitParams {
   definition: CharacterDefinition;
-  kind: FitKind;
   /** The weapons there are. */
   weapons: readonly WeaponDefinition[];
-  /** Which of her weapons is in her hands: the player's launcher, or the weapon it carries. */
+  /**
+   * Which of her weapons is in her hands: the player's weapon with a hold of its own, or the weapon
+   * it carries.
+   */
   inHand: InHand;
 }
 
 /**
  * A definition as the preview draws it, with the weapon it carries, one of `weapons`, or the
- * player's launcher, held where she holds it. An enemy walks back at its walk's stride, as in the
- * game.
+ * player's weapon with a hold of its own, held where she holds it (as the game does: `heldAt`). An
+ * enemy walks back at its walk's stride, as in the game.
  */
-function previewFitOf({ definition, kind, weapons, inHand }: PreviewFitParams): PreviewFit {
+function previewFitOf({ definition, weapons, inHand }: PreviewFitParams): PreviewFit {
   const { height, turn, runFrom, stride, runStride } = definition.tuning;
-  const backStride =
-    kind === 'player' ? (definition as PlayerDefinition).tuning.backStride : stride;
-  const launcher =
-    kind === 'player' && inHand === 'launcher'
-      ? slotsOf(definition as PlayerDefinition, weapons).launcher
-      : null;
-  const { weapon, hold, design } = launcher ?? carriedBy(definition, weapons);
+  const backStride = isPlayer(definition) ? definition.tuning.backStride : stride;
+  const id =
+    (inHand === 'ownHeld' ? ownHeldOf(definition) : undefined) ?? carriedWeaponOf(definition);
+  const held = isPlayer(definition) ? heldAt(definition, id) : definition.hold;
+  const { weapon, hold, design } = carriedBy({ hold: held, weapon: id }, weapons);
 
   return {
     hold,
@@ -209,19 +211,18 @@ export const FitTab: FC<FitTabProps> = ({
   // Every subject listed is in `content`.
   const definition = definitionOf(content, subject) as CharacterDefinition;
   const project = definitionOf(CONTENT, subject) ?? definition;
-  /** Her launcher, the player's: nobody else switches to one. */
-  const launcherId =
-    subject.kind === 'player' ? (definition as PlayerDefinition).launcher : undefined;
-  const launcher = launcherId === undefined ? null : findWeapon(content.weapons, launcherId);
-  const shows: InHand = launcher ? inHand : 'weapon';
+  /** Her weapon with a hold of its own, the player's: nobody else holds one at a place of its own. */
+  const ownId = ownHeldOf(definition);
+  const ownHeld = ownId === undefined ? null : findWeapon(content.weapons, ownId);
+  const shows: InHand = ownHeld ? inHand : 'weapon';
 
   const folder = definition.model;
   const model = useMemo(() => characterModel(folder), [folder]);
   const clips = useMemo(() => modelClips(manifest)[folder] ?? [], [manifest, folder]);
   const files = useMemo(() => Object.keys(model?.animations ?? {}), [model]);
   const fit = useMemo(
-    () => previewFitOf({ definition, kind: subject.kind, weapons: content.weapons, inHand: shows }),
-    [definition, subject.kind, content.weapons, shows],
+    () => previewFitOf({ definition, weapons: content.weapons, inHand: shows }),
+    [definition, content.weapons, shows],
   );
   const problems = useMemo(
     () => [
@@ -241,7 +242,7 @@ export const FitTab: FC<FitTabProps> = ({
   );
 
   /** The weapons this character carries now and in the project's files, as the project has them. */
-  const projectWeapons = [definition.weapon, project.weapon].flatMap(
+  const projectWeapons = [carriedWeaponOf(definition), carriedWeaponOf(project)].flatMap(
     (id) => findWeapon(CONTENT.weapons, id) ?? [],
   );
   /** Nothing of this character or its weapon differs from the project's files: nothing to reset. */
@@ -257,13 +258,13 @@ export const FitTab: FC<FitTabProps> = ({
 
   /** Who carries its weapon, in the workbench's definitions, as one list in the player's language. */
   const carriers = new Intl.ListFormat(i18n.language, { type: 'conjunction' }).format(
-    carriersOf(content, definition.weapon).map((id) =>
+    carriersOf(content, carriedWeaponOf(definition)).map((id) =>
       id === 'player'
         ? t('workbench.fit.weapon.player')
         : (content.enemies.find((each) => each.id === id)?.label ?? id),
     ),
   );
-  const shared = carriersOf(content, definition.weapon).length > 1;
+  const shared = carriersOf(content, carriedWeaponOf(definition)).length > 1;
 
   /** A character as the picker names it: the player in the player's language, a type by its label. */
   const nameOf = (option: SubjectOption | undefined): string =>
@@ -340,7 +341,7 @@ export const FitTab: FC<FitTabProps> = ({
           project={project}
           weapons={content.weapons}
           carriers={shared ? carriers : null}
-          launcher={launcher?.label ?? null}
+          ownHeld={ownHeld?.label ?? null}
           clips={clips}
           files={files}
           onFit={onFit}
@@ -390,7 +391,7 @@ export const FitTab: FC<FitTabProps> = ({
               ))}
             </ToggleGroup>
           </div>
-          {launcher && (
+          {ownHeld && (
             <div className="flex items-center gap-2">
               <span id={handId} className="text-sm font-medium">
                 {t('workbench.fit.in_hand')}
@@ -405,9 +406,10 @@ export const FitTab: FC<FitTabProps> = ({
               >
                 {/* The weapons as their files name them (content: not translated). */}
                 <ToggleGroupItem value="weapon">
-                  {findWeapon(content.weapons, definition.weapon)?.label ?? definition.weapon}
+                  {findWeapon(content.weapons, carriedWeaponOf(definition))?.label ??
+                    carriedWeaponOf(definition)}
                 </ToggleGroupItem>
-                <ToggleGroupItem value="launcher">{launcher.label}</ToggleGroupItem>
+                <ToggleGroupItem value="ownHeld">{ownHeld.label}</ToggleGroupItem>
               </ToggleGroup>
             </div>
           )}
@@ -443,21 +445,25 @@ interface FitFormProps {
   weapons: readonly WeaponDefinition[];
   /** Who carries its weapon, when others do too; `null` when it is the only one. */
   carriers: string | null;
-  /** The player's launcher, by its label: `null` for anyone without one. */
-  launcher: string | null;
+  /** The player's weapon with a hold of its own, by its label: `null` for anyone without one. */
+  ownHeld: string | null;
   /** Its model's own clips. */
   clips: readonly string[];
   /** Its animations in files of their own, by name. */
   files: readonly string[];
   onFit: (fitted: Fitted) => void;
-  /** A change is to be seen on this weapon (`shownBy`): her launcher, or the one she carries. */
+  /**
+   * A change is to be seen on this weapon (`shownBy`): her weapon with a hold of its own, or the
+   * one she carries.
+   */
   onShow: (inHand: InHand) => void;
 }
 
 const SET = { shouldDirty: true, shouldValidate: true } as const;
 
 /**
- * The form for one character: its look, hold, weapon and clips, and the player's launcher's hold.
+ * The form for one character: its look, hold, weapon and clips, and the player's own-held weapon's
+ * hold.
  * Its weapon group is the weapon it carries (another is picked in it), and that weapon's size and
  * points, which go into the weapon's own definition.
  */
@@ -467,7 +473,7 @@ const FitForm: FC<FitFormProps> = ({
   project,
   weapons,
   carriers,
-  launcher,
+  ownHeld,
   clips,
   files,
   onFit,
@@ -570,15 +576,15 @@ const FitForm: FC<FitFormProps> = ({
           />
         ))}
       </Group>
-      {launcher && (
+      {ownHeld && (
         <Group
-          title={t('workbench.fit.launcher.title')}
-          line={t('workbench.fit.launcher.line', { launcher })}
+          title={t('workbench.fit.own_hold.title')}
+          line={t('workbench.fit.own_hold.line', { weapon: ownHeld })}
         >
-          {fields.launcherHold.map((field) => (
+          {fields.ownHold.map((field) => (
             <Slider
               key={field.key}
-              group="launcherHold"
+              group="ownHold"
               field={field}
               defaults={defaults}
               control={control}
@@ -647,15 +653,15 @@ const Group: FC<GroupProps> = ({ title, line, action, children }) => {
 };
 
 interface SliderProps {
-  group: 'look' | 'hold' | 'weapon' | 'launcherHold';
+  group: 'look' | 'hold' | 'weapon' | 'ownHold';
   field: TuningField;
   defaults: FitValues;
   control: Control<FitValues>;
 }
 
 /**
- * One number of the form, from its row. Her launcher's hold resets to the project's, or to where
- * she holds her weapon when the project gives it no place of its own.
+ * One number of the form, from its row. Her own-held weapon's hold resets to the project's, or to
+ * where she holds her weapon when the project gives it no place of its own.
  */
 const Slider: FC<SliderProps> = ({ group, field, defaults, control }) => (
   <SettingSlider<FitValues>

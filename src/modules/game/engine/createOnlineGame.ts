@@ -51,7 +51,7 @@ import {
 import type { FrameNote } from '@/modules/game/lib/onlineClient/report';
 import type { PlayerState } from '@/modules/game/lib/physics';
 import { aimPoint } from '@/modules/game/lib/shooting';
-import { carriedBy } from '@/modules/game/lib/weaponRegistry';
+import { carriedOf } from '@/modules/game/lib/weaponRegistry';
 
 /** How far over her head a name tag sits, past her height, in metres. */
 const TAG_ABOVE = 0.35;
@@ -196,9 +196,9 @@ export function createOnlineGame(
   const { camera } = follow;
   stage.fit(camera);
 
-  // Every seat is drawn as the player is: her model, her gun.
+  // Every seat is drawn as the player is: her model, the first weapon of her own loadout.
   const model = characterModel(content.player.model);
-  const hers = carriedBy(content.player, content.weapons);
+  const [hers] = carriedOf(content.player, content.weapons);
   const look: PlayerLook = {
     hold: hers.hold,
     design: hers.design,

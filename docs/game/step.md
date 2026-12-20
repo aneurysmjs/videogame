@@ -32,17 +32,18 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`switching`: the weapon in her hands and how far up it is, `null` once it is up; see
     Weapons, "Switching her weapons"), her weapons as they are now
     (`weapons`, a record each by weapon id: its cooldown, the shots asked of it, its
-    magazine and spare rounds, and its heat, see Weapons), her gun's shots (`shots`, `Shots`: those in flight, and the tracers of those that hit at once, drawn only), her `salvo` and what is drawn of it
+    magazine and spare rounds, and its heat, see Weapons), the shots of each gun she carries (`shots`, a `HerShots`: a `Shots` by the gun's id, `gunsOf`: those in flight, and the tracers of those that hit at once, drawn only), her `salvo` and what is drawn of it
     (`targeting`), what her laser's beam is doing (`laser`) and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
     (`rockets`), the grenades (`grenades`), the explosions going off (`explosions`), the
     backblasts behind the tubes (`backblasts`, drawn only), the drones
     and their shots, the pieces, the step's `noises`, the score (`enemiesDown`), and `before` (what the step began
     from, drawn between; set again on a respawn so nothing glides). `createGameState(setup)`
     starts one.
-  - **What it is played on is not state** (`GameSetup`: the level, the content, her carried
-    weapon, launcher, grenade launcher and laser, the enemies' world with its roster and seed, the tuning, the mode,
-    untouchable),
-    made by `gameSetup({ content, level, tuning, seed })`. The handle's setters change one or
+  - **What it is played on is not state** (`GameSetup`: the level, the content, the weapons
+    her loadout carries on her keys (`carried`; see Weapons, "Her loadout"), the enemies' world
+    with its roster and seed, the tuning, the mode, untouchable),
+    made by `gameSetup({ content, level, tuning, seed, loadout })` (her file's loadout unless one
+    is given). The handle's setters change one or
     the other: `retuneSetup` and `retuneGame` for new tuning, `respawnEnemies(state, world)`.
   - **What she asks of it** (`GameInput`): the keys' intent, the camera's yaw, the trigger (of
     the weapon in her hand, her laser's beam too), the weapon picked (`pick`: 1 to 4, or none), the reload key

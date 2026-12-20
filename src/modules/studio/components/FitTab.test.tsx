@@ -6,7 +6,7 @@ import { CONTENT } from '@/modules/game/infra/content';
 import { mapClips } from '@/modules/game/lib/character';
 import { TUNING_FIELDS, type TuningField } from '@/modules/game/lib/tuning';
 import { HOLD_FIELDS, POINT_FIELDS } from '@/modules/game/lib/weapon';
-import { carriedBy, weaponOf, slotsOf } from '@/modules/game/lib/weaponRegistry';
+import { carriedBy, carriedOf, weaponOf } from '@/modules/game/lib/weaponRegistry';
 import { Workbench } from '@/modules/studio/components/Workbench';
 import type { PreviewFit } from '@/modules/studio/engine/modelPreview';
 import { type StudioMessageKey, studioT } from '@/modules/studio/hooks/useStudioTranslation';
@@ -45,10 +45,12 @@ function labelOf(row: TuningField | undefined): string {
 const SIDE_LABEL = labelOf(SIDE);
 const MUZZLE = POINT_FIELDS.find(({ key }) => key === 'muzzle');
 const MUZZLE_LABEL = labelOf(MUZZLE);
-/** The player's weapon as the project's files have her carry it. */
-const HERS = carriedBy(CONTENT.player, CONTENT.weapons);
-/** Her launcher, on her shoulder, as the project's files have it. */
-const LAUNCHER = slotsOf(CONTENT.player, CONTENT.weapons).launcher;
+/** The player's weapons as the project's files have her carry them. */
+const CARRIED = carriedOf(CONTENT.player, CONTENT.weapons);
+/** Her first weapon, on key 1, as the project's files have her carry it. */
+const HERS = CARRIED[0];
+/** Her launcher, on her shoulder (its hold of its own), as the project's files have it. */
+const LAUNCHER = CARRIED.find(({ weapon }) => CONTENT.player.holds?.[weapon.id] !== undefined);
 const HEIGHT_LABEL = labelOf(HOLD_FIELDS.find(({ key }) => key === 'height'));
 const STRIDE_LABEL = labelOf(TUNING_FIELDS.character.find(({ key }) => key === 'stride'));
 
@@ -187,12 +189,12 @@ describe('the Fit tab', () => {
     expect(await findSlider(MUZZLE_LABEL, 'Weapon')).toHaveValue(String(theirs.hold.length));
   });
 
-  it('fits where she holds her launcher, showing it in her hands as it moves', async () => {
+  it('fits where she holds her launcher, at its hold of its own, showing it in her hands as it moves', async () => {
     const user = userEvent.setup();
     await renderFit();
     const shoulder = LAUNCHER?.hold;
 
-    (await findSlider(SIDE_LABEL, 'Launcher hold')).focus();
+    (await findSlider(SIDE_LABEL, 'Hold of its own')).focus();
     await user.keyboard('{ArrowRight}');
 
     await vi.waitFor(() => expect(shown()?.design).toEqual(LAUNCHER?.design));
@@ -265,7 +267,7 @@ describe('the Fit tab', () => {
     expect(hold.queryByText(HEIGHT_LABEL, { selector: '[data-slot=field-label]' })).toBeNull();
     expect(hold.getByText(SIDE_LABEL, { selector: '[data-slot=field-label]' })).toBeVisible();
     // No launcher to switch to, nor a place to hold one.
-    expect(screen.queryByRole('region', { name: 'Launcher hold' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Hold of its own' })).toBeNull();
     expect(screen.queryByText('In her hands')).toBeNull();
   });
 });
