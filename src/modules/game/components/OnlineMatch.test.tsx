@@ -26,6 +26,7 @@ const net = vi.hoisted(() => ({
   send: vi.fn<(controls: StepControls) => void>(),
   leave: vi.fn<() => void>(),
   dispose: vi.fn<() => void>(),
+  noteMark: vi.fn<() => void>(),
   stats: null as NetStats | null,
 }));
 vi.mock('@/modules/game/infra/playConnection', () => ({
@@ -35,6 +36,7 @@ vi.mock('@/modules/game/infra/playConnection', () => ({
       send: net.send,
       leave: net.leave,
       dispose: net.dispose,
+      noteMark: net.noteMark,
       stats: () => net.stats,
     };
   },
@@ -77,7 +79,7 @@ const BEN: RosterSeat = { name: 'ben', connected: true };
 
 const WELCOME: WelcomeMessage = {
   t: 'welcome',
-  v: 2,
+  v: 3,
   room: 'L2345A',
   level: 'yard',
   seats: [ANA, null],
@@ -93,7 +95,7 @@ beforeEach(() => {
   net.params = null;
   net.stats = NO_STATS;
   game.params = null;
-  for (const mock of [net.send, net.leave, net.dispose, ...Object.values(game)]) {
+  for (const mock of [net.send, net.leave, net.dispose, net.noteMark, ...Object.values(game)]) {
     if (typeof mock === 'function' && 'mockClear' in mock) {
       mock.mockClear();
     }
@@ -286,6 +288,27 @@ describe('OnlineMatch', () => {
     expect(screen.getByText('42 ms')).toBeInTheDocument();
     expect(screen.queryByText('60/s')).not.toBeInTheDocument();
     expect(screen.queryByText('175 ms')).not.toBeInTheDocument();
+  });
+
+  it('tells the server of each glitch marked, and says "Marked" for a second', async () => {
+    match();
+    await seat();
+    vi.useFakeTimers();
+    try {
+      act(() => game.params?.events?.onMark?.());
+      act(() => vi.advanceTimersByTime(600));
+      act(() => game.params?.events?.onMark?.());
+
+      expect(net.noteMark).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('Marked')).toBeInTheDocument();
+      // A second from the last mark, not the first.
+      act(() => vi.advanceTimersByTime(999));
+      expect(screen.getByText('Marked')).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(1));
+      expect(screen.queryByText('Marked')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('leaves, and lets go of the game, when it goes', async () => {

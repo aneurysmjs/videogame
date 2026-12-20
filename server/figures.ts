@@ -74,6 +74,8 @@ export interface Fold {
   rules: CorrectionTally;
   network: CorrectionTally;
   snaps: number;
+  /** Times the player marked a glitch (key G). */
+  marks: number;
   aheadMost: number | null;
   pageRttMost: number | null;
   stateGapMost: number;
@@ -101,6 +103,7 @@ export const EMPTY_FOLD: Fold = {
   rules: [0, 0],
   network: [0, 0],
   snaps: 0,
+  marks: 0,
   aheadMost: null,
   pageRttMost: null,
   stateGapMost: 0,
@@ -139,6 +142,7 @@ export function reportTaken(fold: Fold, report: ReportMessage): Fold {
     rules: addTally(fold.rules, report.rules),
     network: addTally(fold.network, report.network),
     snaps: fold.snaps + report.snaps,
+    marks: fold.marks + report.marks,
     aheadMost: mostOf(fold.aheadMost, report.aheadMostMs),
     pageRttMost: mostOf(fold.pageRttMost, report.rttMostMs),
     stateGapMost: Math.max(fold.stateGapMost, report.stateGapMostMs),
@@ -205,6 +209,7 @@ export interface MinuteFields extends RttFields {
   network: CorrectionTally;
   rules: CorrectionTally;
   snaps: number;
+  marks: number;
   reports: number;
   reportsDropped: number;
   reportsRefused: number;
@@ -220,6 +225,7 @@ export function minuteFields(fold: Fold): MinuteFields {
     network: fold.network,
     rules: fold.rules,
     snaps: fold.snaps,
+    marks: fold.marks,
     reports: fold.reports,
     reportsDropped: fold.reportsDropped,
     reportsRefused: fold.reportsRefused,

@@ -193,6 +193,38 @@ describe('stepPlayer', () => {
     expect(after.velocity.x).toBe(0);
   });
 
+  it('stays at a face where pushing her out lands a hair inside the block', () => {
+    // A pillar of the yard's. Out of its x = 16 face, 16 + 0.4 − 0.4 is 15.999999999999998: the
+    // next pass found her inside it, and pushed her out of another face, or up onto its top.
+    const pillar: Level = {
+      ...emptyLevel,
+      blocks: [
+        { min: { x: 14, y: 0, z: -8 }, max: { x: 16, y: 3, z: -6 }, kind: 'block', color: '#000' },
+        {
+          min: { x: -16, y: 0, z: 14 },
+          max: { x: -14, y: 3, z: 16 },
+          kind: 'block',
+          color: '#000',
+        },
+      ],
+    };
+    const half = PLAYER_SIZE.width / 2;
+    const intoX = run(createPlayerState({ x: 18, y: 0, z: -7 }), {
+      input: { x: -1, z: 0, jump: false },
+      level: pillar,
+      steps: 60,
+    });
+    const intoZ = run(createPlayerState({ x: -15, y: 0, z: 18 }), {
+      input: { x: 0, z: -1, jump: false },
+      level: pillar,
+      steps: 60,
+    });
+
+    expect(intoX.position).toEqual({ x: expect.closeTo(16 + half), y: 0, z: -7 });
+    expect(intoZ.position).toEqual({ x: -15, y: 0, z: expect.closeTo(16 + half) });
+    expect([intoX.grounded, intoZ.grounded]).toEqual([true, true]);
+  });
+
   it('slides along a wall when moving diagonally into it', () => {
     const wall: Level = {
       ...emptyLevel,

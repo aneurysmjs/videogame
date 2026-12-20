@@ -57,6 +57,9 @@ const TICK_MS = 1000 / 60;
 /** An open floor 20 m across, spawning in the middle: nothing in the way unless a test adds it. */
 const FLOOR: Level = { halfExtent: 10, spawn: { x: 0, y: 0, z: 0 }, enemies: [], blocks: [] };
 
+/** Two steps at a run, a little over: what a state lets in while the server catches up. */
+const TWO_STEPS = (2 * TEST_TUNING.character.speed) / 60 + 1e-9;
+
 function setupOn(level: Level): RoomSetup {
   return predictionSetup({ level, seats: 2, speed: TEST_TUNING.character.speed });
 }
@@ -310,9 +313,10 @@ describe('a match through a link that stalls', () => {
     });
     const { network, rules } = played.prediction.corrections;
     // The server played her late inputs out: no snap, and nothing like the 4.6 m that dropping
-    // them cost her before.
+    // them cost her before. It waited for them, so what is left is her page's own: past a second
+    // ahead it stands her, and each state then lets in the two steps a tick catches up.
     expect(played.corrections.filter((each) => each.snapped)).toEqual([]);
-    expect(network.largest).toBeLessThan(0.5);
+    expect(network.largest).toBeLessThanOrEqual(TWO_STEPS);
     expect(rules.count).toBe(0);
   });
 
@@ -337,10 +341,36 @@ describe('a match through a link that stalls', () => {
       });
       const { network, rules } = played.prediction.corrections;
       expect(played.corrections.filter((each) => each.snapped)).toEqual([]);
-      expect(network.largest).toBeLessThan(0.5);
+      expect(network.largest).toBeLessThanOrEqual(TWO_STEPS);
       expect(rules.count).toBe(0);
     },
   );
+
+  it('with her inputs held a third of a second every 3 s, never corrects her at a wall', () => {
+    // Phase 8's run C: her inputs held 365 ms every 3 s, while she runs into a wall and along it,
+    // up to its ends and back, jumping now and then. A step either way decides whether she clears
+    // its end or lands a jump, and a correction there was metres, not centimetres. The server
+    // waits for her inputs and takes each as her page did, so there is none.
+    const played = play({
+      profile: { delay: 128, jitter: 20, rough: null },
+      keys: (seconds) => ({
+        ...FORWARD,
+        intent: {
+          ...FORWARD.intent,
+          strafe: Math.floor(seconds / 1.2) % 2 === 0 ? 1 : -1,
+          jump: Math.round(seconds * 60) % 54 === 0,
+        },
+      }),
+      seconds: 60,
+      server: setupOn({ ...FLOOR, blocks: [WALL] }),
+      frameTime: browserFrames,
+      stalls: { lasting: 365, every: 3_000, both: false },
+    });
+    const touching = played.frames.filter((frame) => frame.server.z <= WALL.max.z + 0.41);
+
+    expect(touching.length).toBeGreaterThan(played.frames.length / 2);
+    expect(played.prediction.corrections).toEqual(START_PREDICTION.corrections);
+  });
 });
 
 /** A wall across her way, 3 m ahead of the spawn as she walks (toward -z): 10 m wide, 3 m high. */

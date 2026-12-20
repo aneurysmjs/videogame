@@ -27,10 +27,11 @@ import { createPlayerState, type PlayerState, stepPlayer } from '@/modules/game/
  * - **Two kinds are counted apart.** If `ack` went on exactly as the tick did, the server used
  *   each input once, in order, and a correction means the rules disagree: the client's step is
  *   not the server's, or its walls are not. Otherwise an input came late (the network held it, or
- *   the page's frame came late) and the server stepped her again with the last one, or held her
- *   still, or too many waited and it dropped one. Prediction cannot foresee those. An answer more
- *   than `PREDICTION.ahead` inputs late is the network's too, however the server used them: she
- *   was predicted without the newest, and each state lets one more in, moving her by its step.
+ *   the page's frame came late). The server waits for a late input, so her path stays the one
+ *   predicted; only a wait past two seconds, after which she stands still, or an input dropped
+ *   from a full queue, moves her, and prediction cannot foresee those. An answer more than
+ *   `PREDICTION.ahead` inputs late is the network's too, however the server used them: she was
+ *   predicted without the newest, and each state lets one more in, moving her by its step.
  *
  * The plan's decisions 37 to 42 and 49 (the API repo's
  * `docs/engineering/two-player-online-multiplayer.md`) set these rules and numbers.
@@ -50,7 +51,7 @@ export const PREDICTION = {
   ahead: 60,
 } as const;
 
-/** Why a correction came: the rules disagreed, or an input was late, repeated or dropped. */
+/** Why a correction came: the rules disagreed, or an input was late, or dropped. */
 export type CorrectionKind = 'rules' | 'network';
 
 /** The corrections of one kind: how many, and the largest, in metres. */
@@ -71,6 +72,10 @@ export interface Correction {
   size: number;
   /** Whether it was too far to draw away: she is moved at once, and the camera cut. */
   snapped: boolean;
+  /** Where she was predicted before it: for the page's report, to find what she ran into. */
+  position: Vec3;
+  /** The inputs sent that the state had not used yet, stepped again on top of it. */
+  pending: number;
 }
 
 /** What the newest state said of her seat: where its answer is in the server's count. */
@@ -334,6 +339,8 @@ export function takeState(
     kind: late ? 'network' : kindOf(answer, { tick, ack }),
     size,
     snapped,
+    position: was.position,
+    pending: pending.length,
   };
   const gaps = snapped ? { gap: ZERO, smallGap: ZERO } : withShift(prediction, shift);
 

@@ -37,7 +37,7 @@ const URL_A = 'ws://localhost:4802/play';
 
 const WELCOME: WelcomeMessage = {
   t: 'welcome',
-  v: 2,
+  v: 3,
   room: 'L2345A',
   level: 'yard',
   seats: [{ name: 'ana', connected: true }, null],
@@ -169,7 +169,7 @@ describe('joining', () => {
     expect(last().sent).toEqual([]);
     last().handlers.onOpen();
     expect(last().sent).toEqual([
-      { t: 'hello', v: 2, ...VERSIONS, ticket: 'the-ticket', room: null, level: 'yard' },
+      { t: 'hello', v: 3, ...VERSIONS, ticket: 'the-ticket', room: null, level: 'yard' },
     ]);
 
     serverSays(WELCOME);
@@ -181,7 +181,7 @@ describe('joining', () => {
     await seated({ room: 'L2345A' });
     expect(last().sent[0]).toEqual({
       t: 'hello',
-      v: 2,
+      v: 3,
       ...VERSIONS,
       ticket: 'the-ticket',
       room: 'L2345A',
@@ -297,7 +297,7 @@ describe('a drop', () => {
     last().handlers.onOpen();
     expect(last()).toMatchObject({ url: URL_A });
     expect(last().sent).toEqual([
-      { t: 'hello', v: 2, ...VERSIONS, resume: 'resume-token', room: 'L2345A' },
+      { t: 'hello', v: 3, ...VERSIONS, resume: 'resume-token', room: 'L2345A' },
     ]);
     serverSays({ ...WELCOME, returning: true, resume: 'next-token' });
     connection.send({ intent: NOTHING_PRESSED, yaw: 0, pointing: null });
@@ -420,14 +420,26 @@ describe('the report', () => {
     expect(reports()[0]).toMatchObject({ inputs: 3, moving: 1, menu: 1 });
   });
 
-  it('says the frames, corrections and round trip the page noted', async () => {
+  it('says the frames, corrections, marks and round trip the page noted', async () => {
     const connection = await seated();
     connection.noteFrame({ at: 100, ahead: 50 });
     connection.noteFrame({ at: 117, ahead: 60 });
     connection.noteFrame({ at: 717, ahead: 40 });
-    connection.noteCorrection({ kind: 'network', size: 0.25, snapped: false });
-    connection.noteCorrection({ kind: 'rules', size: 3, snapped: true });
-    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(300);
+    const position = { x: 13.6, y: 0, z: -8.44 };
+    connection.noteCorrection({
+      kind: 'network',
+      size: 0.25,
+      snapped: false,
+      position,
+      pending: 7,
+    });
+    connection.noteCorrection({ kind: 'rules', size: 3, snapped: true, position, pending: 0 });
+    await vi.advanceTimersByTimeAsync(900);
+    connection.noteMark();
+    await vi.advanceTimersByTimeAsync(400);
+    connection.noteMark();
+    await vi.advanceTimersByTimeAsync(2_000 - 1_600);
     const ping = last().sent.find((message) => message.t === 'ping') as { at: number };
     await vi.advanceTimersByTimeAsync(40);
     serverSays({ t: 'pong', at: ping.at });
@@ -440,10 +452,13 @@ describe('the report', () => {
       aheadMs: 40,
       aheadMostMs: 60,
       network: [1, 25],
+      networkAt: { ms: 300, x: 13.6, y: 0, z: -8.4, pending: 7 },
       rules: [1, 300],
       snaps: 1,
       rttMs: 40,
       rttMostMs: 40,
+      marks: 2,
+      markMs: 1_200,
     });
   });
 

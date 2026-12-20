@@ -232,8 +232,11 @@ export interface Totals {
   inputsStale: number;
   /** Inputs used past one a tick, as a queue caught up after its player stood for want of them. */
   inputsCaughtUp: number;
-  /** Ticks a seat used its last input again, and ticks it stood still for want of one. */
-  repeated: number;
+  /**
+   * Ticks a seat waited for its inputs, not stepped, and ticks it stood still for want of them,
+   * past waiting (`lib/online/inputQueue.ts`).
+   */
+  waited: number;
   still: number;
   /** Players put back on their spawn by the step. */
   resets: number;
@@ -364,8 +367,8 @@ interface SeatMinute {
   /** Inputs dropped, and used past one a tick. */
   dropped: number;
   caughtUp: number;
-  /** Ticks she was stepped with her last input again, and ticks she stood for want of one. */
-  repeated: number;
+  /** Ticks she waited for her inputs, not stepped, and ticks she stood for want of them. */
+  waited: number;
   still: number;
   /** The longest run of ticks that found nothing waiting. */
   longestGap: number;
@@ -378,7 +381,7 @@ interface SeatMinute {
 const QUIET_MINUTE: SeatMinute = {
   dropped: 0,
   caughtUp: 0,
-  repeated: 0,
+  waited: 0,
   still: 0,
   longestGap: 0,
   cushionMost: 0,
@@ -409,7 +412,7 @@ export interface SeatReport extends MinuteFields {
   connected: boolean;
   dropped: number;
   caughtUp: number;
-  repeated: number;
+  waited: number;
   still: number;
   longestGapMs: number;
   /** Her cushion now, and the largest it was in the minute, in inputs. */
@@ -461,7 +464,7 @@ function emptyTotals(): Totals {
     inputsDropped: 0,
     inputsStale: 0,
     inputsCaughtUp: 0,
-    repeated: 0,
+    waited: 0,
     still: 0,
     resets: 0,
     gcs: 0,
@@ -491,7 +494,7 @@ interface SeatTick {
 function withTick(counts: SeatMinute, { use, queue }: SeatTick): SeatMinute {
   return {
     ...counts,
-    repeated: counts.repeated + (use === 'repeat' ? 1 : 0),
+    waited: counts.waited + (use === 'wait' ? 1 : 0),
     still: counts.still + (use === 'still' ? 1 : 0),
     longestGap: Math.max(counts.longestGap, queue.empty),
     cushionMost: Math.max(counts.cushionMost, queue.cushion),
@@ -499,8 +502,22 @@ function withTick(counts: SeatMinute, { use, queue }: SeatTick): SeatMinute {
 }
 
 /** A report's own figures for its line: everything but its kind. */
-function reportFields({ t: _report, ...fields }: ReportMessage): Omit<ReportMessage, 't'> {
-  return fields;
+/** A report's own figures in its line: where a correction came, and the marks, only if any. */
+type ReportFields = Omit<ReportMessage, 't' | 'networkAt' | 'marks' | 'markMs'> &
+  Partial<Pick<ReportMessage, 'networkAt' | 'marks' | 'markMs'>>;
+
+function reportFields({
+  t: _report,
+  networkAt,
+  marks,
+  markMs,
+  ...fields
+}: ReportMessage): ReportFields {
+  return {
+    ...fields,
+    ...(networkAt === null ? {} : { networkAt }),
+    ...(marks === 0 ? {} : { marks, markMs }),
+  };
 }
 
 /** The game server, not yet listening. */
@@ -631,7 +648,7 @@ export function createPlayServer({
       connections: stay.connections,
       dropped: counts.dropped,
       caughtUp: counts.caughtUp,
-      repeated: counts.repeated,
+      waited: counts.waited,
       still: counts.still,
       longestGapMs: Math.round((counts.longestGap * 1000) / TICK_RATE),
       cushionMost: counts.cushionMost,
@@ -1164,8 +1181,8 @@ export function createPlayServer({
   });
 
   const count = (use: InputUse | null): void => {
-    if (use === 'repeat') {
-      totals.repeated += 1;
+    if (use === 'wait') {
+      totals.waited += 1;
     } else if (use === 'still') {
       totals.still += 1;
     }

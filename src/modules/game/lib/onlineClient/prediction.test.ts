@@ -299,10 +299,13 @@ describe('a correction', () => {
 
   it('is drawn away: the drawn position does not jump, and the gap fades 95% in 0.1 s', () => {
     const { waiting, taken } = disagree({ by: 0.5, tick: 3 });
+    // Where she was predicted, and the one input the answer had not used yet: for the report.
     expect(taken.correction).toEqual({
       kind: 'rules',
       size: expect.closeTo(0.5, 9),
       snapped: false,
+      position: waiting.player?.position,
+      pending: 1,
     });
     const before = drawnPlayer(waiting, 1)?.position;
     const after = drawnPlayer(taken.prediction, 1)?.position;
@@ -366,14 +369,15 @@ describe('a correction', () => {
       setup: SETUP,
       index: 0,
     }).prediction;
-    // Tick 3: the server ran out of inputs and stepped her with 1 again, so `ack` stayed at 1.
-    const repeated = takeState(one, {
-      seat: seatAt(step(afterOne, { ...sent[0], jump: false }), 1),
+    // Tick 3: no input came, and the server stood her still (as it does after waiting two
+    // seconds), so `ack` stayed at 1.
+    const stood = takeState(one, {
+      seat: seatAt(step(afterOne, { ...sent[0], forward: 0, jump: false }), 1),
       tick: 3,
       setup: SETUP,
       index: 0,
     });
-    expect(repeated.correction?.kind).toBe('network');
+    expect(stood.correction?.kind).toBe('network');
     // Tick 4 used 3: 2 was dropped, so `ack` went on by two in one tick.
     const dropped = takeState(one, {
       seat: seatAt(step(afterOne, sent[2]), 3),

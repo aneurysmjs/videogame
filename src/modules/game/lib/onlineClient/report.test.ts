@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import type { Vec3 } from '@/modules/game/lib/level';
 import { encodeMessage, readClientMessage } from '@/modules/game/lib/online/protocol';
+import type { Correction } from '@/modules/game/lib/onlineClient/prediction';
 import {
+  type CorrectionNote,
   corrected,
   frameDrawn,
   inputSent,
+  marked,
   pongHeard,
   type ReportWindow,
   reportOf,
@@ -22,6 +26,15 @@ interface PlayParams {
   /** Each frame's input asks to move. */
   moving?: boolean;
   ahead?: number;
+}
+
+const ORIGIN: Vec3 = { x: 0, y: 0, z: 0 };
+
+type Fix = Pick<Correction, 'kind' | 'size' | 'snapped'> & Partial<Correction>;
+
+/** A correction at `at`, of her at the origin with no input pending unless `fix` says. */
+function note(fix: Fix, at = 0): CorrectionNote {
+  return { correction: { position: ORIGIN, pending: 0, ...fix }, at };
 }
 
 /** `frames` frames from `from`, each sending an input after the window's last. */
@@ -57,12 +70,15 @@ describe('the page’s report', () => {
       menu: 0,
       rules: [0, 0],
       network: [0, 0],
+      networkAt: null,
       snaps: 0,
       aheadMs: 183,
       aheadMostMs: 183,
       rttMs: 121,
       rttMostMs: 121,
       stateGapMostMs: 67,
+      marks: 0,
+      markMs: null,
     });
     expect(readClientMessage(encodeMessage(message))).toEqual({ ok: true, message });
   });
@@ -140,10 +156,10 @@ describe('the page’s report', () => {
 
   it('counts corrections by why, the largest in cm, and the snaps', () => {
     let window = startReport({ at: 0, hidden: false });
-    window = corrected(window, { kind: 'network', size: 0.1234, snapped: false });
-    window = corrected(window, { kind: 'network', size: 0.05, snapped: false });
-    window = corrected(window, { kind: 'network', size: 3.5, snapped: true });
-    window = corrected(window, { kind: 'rules', size: 0.00012, snapped: false });
+    window = corrected(window, note({ kind: 'network', size: 0.1234, snapped: false }));
+    window = corrected(window, note({ kind: 'network', size: 0.05, snapped: false }));
+    window = corrected(window, note({ kind: 'network', size: 3.5, snapped: true }));
+    window = corrected(window, note({ kind: 'rules', size: 0.00012, snapped: false }));
 
     expect(reportOf(window, 1000).message).toMatchObject({
       network: [3, 350],
@@ -152,11 +168,47 @@ describe('the page’s report', () => {
     });
   });
 
+  it('says where and when the network’s largest correction came, to a tenth of a metre', () => {
+    let window = startReport({ at: 1000, hidden: false });
+    const first = { x: 1, y: 0, z: 2 };
+    window = corrected(
+      window,
+      note({ kind: 'network', size: 0.3, snapped: false, position: first, pending: 4 }, 1200),
+    );
+    const beside = { x: -13.254, y: -0.04, z: -13.396 };
+    window = corrected(
+      window,
+      note({ kind: 'network', size: 3.57, snapped: true, position: beside, pending: 83 }, 3400),
+    );
+    // Smaller, or the rules': neither is the one asked about.
+    window = corrected(
+      window,
+      note({ kind: 'network', size: 1, snapped: false, pending: 9 }, 3500),
+    );
+    window = corrected(window, note({ kind: 'rules', size: 9, snapped: true, pending: 1 }, 3600));
+    const { message } = reportOf(window, 6000);
+
+    expect(message).toMatchObject({
+      network: [3, 357],
+      networkAt: { ms: 2400, x: -13.3, y: 0, z: -13.4, pending: 83 },
+    });
+    expect(readClientMessage(encodeMessage(message))).toEqual({ ok: true, message });
+  });
+
+  it('counts the glitches the player marked, and when the first was', () => {
+    let window = startReport({ at: 1000, hidden: false });
+    window = marked(window, 2600);
+    window = marked(window, 4100);
+
+    expect(reportOf(window, 6000).message).toMatchObject({ marks: 2, markMs: 1600 });
+  });
+
   it('starts each report afresh, keeping what goes on across two', () => {
     let window = startReport({ at: 0, hidden: false });
     window = play(window, { from: 0, frames: 30, ahead: 100 });
     window = pongHeard(window, 90);
-    window = corrected(window, { kind: 'network', size: 0.2, snapped: false });
+    window = corrected(window, note({ kind: 'network', size: 0.2, snapped: false }, 300));
+    window = marked(window, 350);
     window = stateRead(window, 400);
     const first = reportOf(window, 500);
     window = frameDrawn(first.window, { at: 600, ahead: 80 });
@@ -171,6 +223,9 @@ describe('the page’s report', () => {
       frameMostMs: Math.round(600 - 29 * FRAME),
       inputs: 0,
       network: [0, 0],
+      networkAt: null,
+      marks: 0,
+      markMs: null,
       aheadMs: 80,
       aheadMostMs: 80,
       // The last round trip stays; none was measured in this one.
@@ -207,8 +262,13 @@ describe('the page’s report', () => {
         window = inputSent(window, { seq: Math.abs(other), moving: true, menu: true });
         window = visibilityChanged(window, { at: value, hidden: true });
         window = visibilityChanged(window, { at: other, hidden: false });
-        window = corrected(window, { kind: 'network', size: value, snapped: true });
-        window = corrected(window, { kind: 'rules', size: other, snapped: false });
+        const position = { x: value, y: other, z: -value };
+        window = corrected(
+          window,
+          note({ kind: 'network', size: value, snapped: true, position, pending: other }, value),
+        );
+        window = corrected(window, note({ kind: 'rules', size: other, snapped: false }, other));
+        window = marked(window, value);
         window = pongHeard(window, value);
         window = stateRead(window, value);
         window = stateRead(window, other);

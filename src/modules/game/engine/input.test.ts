@@ -48,6 +48,16 @@ describe('createKeyboardInput', () => {
     expect(input.readReloadKey()).toBe(false);
   });
 
+  it('reads each press of the mark key once', () => {
+    expect(press('KeyG').defaultPrevented).toBe(true);
+    press('KeyG', { repeat: true });
+    target.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyG', bubbles: true }));
+    press('KeyG');
+
+    expect(input.readMarkKey()).toBe(2);
+    expect(input.readMarkKey()).toBe(0);
+  });
+
   it('releases keys on keyup', () => {
     press('KeyW');
     target.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', bubbles: true }));

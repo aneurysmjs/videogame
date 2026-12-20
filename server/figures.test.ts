@@ -31,12 +31,15 @@ const REPORT: ReportMessage = {
   menu: 7,
   rules: [0, 0],
   network: [4, 12.34],
+  networkAt: { ms: 2310, x: -13.3, y: 0, z: -13.4, pending: 21 },
   snaps: 1,
   aheadMs: 183,
   aheadMostMs: 250,
   rttMs: 121,
   rttMostMs: 188,
   stateGapMostMs: 67,
+  marks: 1,
+  markMs: 2600,
 };
 
 describe('a seat’s figures', () => {
@@ -71,6 +74,7 @@ describe('a seat’s figures', () => {
       network: [5, 50],
       rules: [0, 0],
       snaps: 2,
+      marks: 2,
       reports: 2,
     });
     expect(stayFields(fold)).toMatchObject({
