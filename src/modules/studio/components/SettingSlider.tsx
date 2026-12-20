@@ -15,6 +15,7 @@ import {
 const UNIT_KEYS: Record<Exclude<Unit, ''>, StudioMessageKey> = {
   m: 'units.m',
   'm/s': 'units.m_per_s',
+  N: 'units.newtons',
   N·s: 'units.newton_seconds',
   s: 'units.s',
   '°': 'units.degrees',

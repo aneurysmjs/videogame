@@ -1,6 +1,7 @@
 import type {
   BallSpec,
   BodiesPort,
+  BodiesStep,
   BodyState,
   Membership,
   Mover,
@@ -328,13 +329,13 @@ export function launchGrenade(
 }
 
 /**
- * What a grenade meets in the world: the level, and the other side. Never its own side, so it
+ * What a grenade meets in the world: the level and the map's edge, and the other side. Never its own side, so it
  * never meets who fired it as it leaves the muzzle; nor the other grenades.
  */
 export function grenadeMembership(by: Shooter): Membership {
   return {
     is: ['projectiles'],
-    meets: ['level', by === ROCKET.player ? 'enemies' : 'player'],
+    meets: ['level', 'edge', by === ROCKET.player ? 'enemies' : 'player'],
   };
 }
 
@@ -461,27 +462,41 @@ function flyBody(
   };
 }
 
-/**
- * One fixed step of the grenades: those made since the last go into the world, the movers are
- * put where the step has them, and the world is stepped (once, here, for the whole game). Then
- * each grenade, as the world left it, has its fuse counted down, and bursts where it is when its
- * fuse runs out or it touched what it bursts on (`burstsOn`), the one it touched if a mover
- * (`Burst.struck`: a mover it touched in the step comes before the level). One that bursts, is lost under the floor, or whose weapon fires no grenades
- * ends (`endFlight`) and is taken out of the world at once: it bursts once at most.
- */
-export function flyGrenades(
-  state: Grenades,
-  { port, dt, definitions, movers }: FlyGrenadesParams,
-): GrenadesStep {
-  const tuningOf = (grenade: Grenade) => definitions[grenade.weapon]?.grenade;
+export interface SendGrenadesParams {
+  /** The physics engine's world. */
+  port: BodiesPort;
+  /** What each grenade launcher fires, by its weapon's id. */
+  definitions: GrenadeDefinitions;
+}
+
+/** Before the world steps: the grenades made since the last go into it. */
+export function sendGrenades(state: Grenades, { port, definitions }: SendGrenadesParams): void {
   for (const grenade of state.flying) {
-    const tuning = tuningOf(grenade);
+    const tuning = definitions[grenade.weapon]?.grenade;
     if (grenade.phase === 'created' && tuning) {
       port.add(ballOf(grenade, tuning));
     }
   }
-  port.place(movers);
-  const stepped = port.step();
+}
+
+export interface SettleGrenadesParams extends SendGrenadesParams {
+  /** What the world's step did. */
+  stepped: BodiesStep;
+  dt: number;
+}
+
+/**
+ * After the world steps: each grenade, as the world left it, has its fuse counted down, and
+ * bursts where it is when its fuse runs out or it touched what it bursts on (`burstsOn`), the one
+ * it touched if a mover (`Burst.struck`: a mover it touched in the step comes before the level).
+ * One that bursts, is lost under the floor, or whose weapon fires no grenades ends (`endFlight`)
+ * and is taken out of the world at once: it bursts once at most.
+ */
+export function settleGrenades(
+  state: Grenades,
+  { port, definitions, stepped, dt }: SettleGrenadesParams,
+): GrenadesStep {
+  const tuningOf = (grenade: Grenade) => definitions[grenade.weapon]?.grenade;
   const bodies = new Map<number, BodyState>(stepped.bodies.map((body) => [body.id, body]));
   const touches = touchesById(stepped.touches);
 
@@ -507,4 +522,20 @@ export function flyGrenades(
   }
 
   return { ...ended, knocks };
+}
+
+/**
+ * One fixed step of the grenades alone, the world stepped here (`lib/projectiles.ts` steps it once
+ * for the rockets and the grenades together): those made since the last go into the world, the
+ * movers are put where the step has them, the world is stepped, and each is settled
+ * (`settleGrenades`).
+ */
+export function flyGrenades(
+  state: Grenades,
+  { port, dt, definitions, movers }: FlyGrenadesParams,
+): GrenadesStep {
+  sendGrenades(state, { port, definitions });
+  port.place(movers);
+
+  return settleGrenades(state, { port, definitions, stepped: port.step(), dt });
 }

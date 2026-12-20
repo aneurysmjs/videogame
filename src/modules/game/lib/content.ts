@@ -14,7 +14,7 @@ import { type MagazineTuning, magazineSettingsOf } from '@/modules/game/lib/maga
 import type { AimTuning } from '@/modules/game/lib/mouse';
 import type { PropFit } from '@/modules/game/lib/propFit';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
-import type { LauncherTuning } from '@/modules/game/lib/rockets';
+import { type LauncherTuning, launcherSettingsOf } from '@/modules/game/lib/rockets';
 import type { SalvoTuning } from '@/modules/game/lib/salvo';
 import type { ShotStyle } from '@/modules/game/lib/shooting';
 import { HUM, hum, type LoopSounds, type NamedSounds } from '@/modules/game/lib/sound';
@@ -362,7 +362,11 @@ export function rosterOf({ enemies, weapons }: Armoury, tuning: RosterTuning): R
       hold,
       weapon: tuned.tuning,
       fire: tuned.fire,
-      launcher: tuned.launcher,
+      rocket: tuned.launcher && {
+        speed: tuned.tuning.speed,
+        radius: weapon.shot.width / 2,
+        launcher: tuned.launcher,
+      },
     };
   });
 }
@@ -383,7 +387,7 @@ export function defaultTuning({ enemies, player, drones, weapons }: Content): Tu
       weapons.flatMap(({ id, hitscan }) => (hitscan ? [[id, hitscan]] : [])),
     ),
     launchers: Object.fromEntries(
-      weapons.flatMap(({ id, launcher }) => (launcher ? [[id, launcher]] : [])),
+      weapons.flatMap(({ id, launcher }) => (launcher ? [[id, launcherSettingsOf(launcher)]] : [])),
     ),
     magazines: Object.fromEntries(
       weapons.flatMap(({ id, magazine }) => (magazine ? [[id, magazineSettingsOf(magazine)]] : [])),

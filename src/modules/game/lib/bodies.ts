@@ -51,14 +51,19 @@ export const PHYSICS = {
  * each (`interactionGroups`): two colliders touch only if each is something the other meets.
  */
 export const LAYERS = {
-  /** The floor, the map's edge and the blocks. */
+  /** The floor and the blocks. */
   level: 1 << 0,
   /** The player, as a box that moves with her. */
   player: 1 << 1,
   /** The enemies up, each a box that moves with it. */
   enemies: 1 << 2,
-  /** What is thrown or fired and flies by physics: grenades. */
+  /** What is thrown or fired and flies by physics: grenades and rockets. */
   projectiles: 1 << 3,
+  /**
+   * The walls past the map's edge, unseen: they hold the people and the grenades in, and a
+   * rocket flies over them (they bound the people, not the rockets).
+   */
+  edge: 1 << 4,
 } as const;
 
 export type Layer = keyof typeof LAYERS;
@@ -92,10 +97,21 @@ export const LEVEL_MEMBERSHIP: Membership = {
   meets: ['player', 'enemies', 'projectiles'],
 };
 
+/** The map's edge as the world holds it: it is the edge, and meets everything that moves. */
+export const EDGE_MEMBERSHIP: Membership = {
+  is: ['edge'],
+  meets: ['player', 'enemies', 'projectiles'],
+};
+
 /** A box as a physics engine takes one: its middle and half its size on each axis. */
 export interface Cuboid {
   centre: Vec3;
   half: Vec3;
+}
+
+/** One of the level's solids, and which it is: the floor or a block (`level`), or the edge. */
+export interface LevelSolid extends Cuboid {
+  layer: Extract<Layer, 'level' | 'edge'>;
 }
 
 /** `box` as a cuboid. */
@@ -109,34 +125,29 @@ export function cuboidOf({ min, max }: Box): Cuboid {
 /**
  * The level as solid boxes, as the player and the pieces of a cut already know it: a floor whose
  * top is y = 0, a wall past each edge of it (the player is held inside them, the pieces bounce
- * off them), then each block. The floor runs under the walls, so nothing slips between them.
+ * off them: the `edge`), then each block. The floor runs under the walls, so nothing slips
+ * between them.
  */
-export function levelSolids({ halfExtent, blocks }: Colliders): Cuboid[] {
+export function levelSolids({ halfExtent, blocks }: Colliders): LevelSolid[] {
   const { floorDepth, edgeThickness, edgeHeight } = PHYSICS;
   const outer = halfExtent + edgeThickness;
   const wallY = (edgeHeight - floorDepth) / 2;
   const wallHalfY = (edgeHeight + floorDepth) / 2;
   const across = halfExtent + edgeThickness / 2;
 
+  const edge = (centre: Vec3, half: Vec3): LevelSolid => ({ centre, half, layer: 'edge' });
+
   return [
-    { centre: { x: 0, y: -floorDepth / 2, z: 0 }, half: { x: outer, y: floorDepth / 2, z: outer } },
     {
-      centre: { x: across, y: wallY, z: 0 },
-      half: { x: edgeThickness / 2, y: wallHalfY, z: outer },
+      centre: { x: 0, y: -floorDepth / 2, z: 0 },
+      half: { x: outer, y: floorDepth / 2, z: outer },
+      layer: 'level',
     },
-    {
-      centre: { x: -across, y: wallY, z: 0 },
-      half: { x: edgeThickness / 2, y: wallHalfY, z: outer },
-    },
-    {
-      centre: { x: 0, y: wallY, z: across },
-      half: { x: outer, y: wallHalfY, z: edgeThickness / 2 },
-    },
-    {
-      centre: { x: 0, y: wallY, z: -across },
-      half: { x: outer, y: wallHalfY, z: edgeThickness / 2 },
-    },
-    ...blocks.map(cuboidOf),
+    edge({ x: across, y: wallY, z: 0 }, { x: edgeThickness / 2, y: wallHalfY, z: outer }),
+    edge({ x: -across, y: wallY, z: 0 }, { x: edgeThickness / 2, y: wallHalfY, z: outer }),
+    edge({ x: 0, y: wallY, z: across }, { x: outer, y: wallHalfY, z: edgeThickness / 2 }),
+    edge({ x: 0, y: wallY, z: -across }, { x: outer, y: wallHalfY, z: edgeThickness / 2 }),
+    ...blocks.map((block): LevelSolid => ({ ...cuboidOf(block), layer: 'level' })),
   ];
 }
 
@@ -178,6 +189,20 @@ export interface BallSpec {
    * at 1,500 m/s without it too, so it is there for what Rapier's own contacts may miss.
    */
   ccd: boolean;
+}
+
+/**
+ * A rod the world moves (a rocket): a capsule along its own z, its nose at +z, with what a ball
+ * has besides (its `radius` the rod's). It never touches the mover it `ignores` (who fired it):
+ * the world filters that pair out (a contact hook), whatever their layers.
+ */
+export interface RodSpec extends BallSpec {
+  /** Half its whole length, ends included: nothing of it is further than this from its middle. */
+  halfLength: number;
+  /** Which way it points: its own +z turned this way. */
+  orientation: Quat;
+  /** The id of the mover it never touches (its shooter), or `null`: it touches every one it meets. */
+  ignores: number | null;
 }
 
 /** A body as the world left it after a step. */
@@ -241,6 +266,8 @@ export interface BodiesStep {
 export interface BodiesPort {
   /** Put a ball into the world. An id already in it is an error. */
   add(spec: BallSpec): void;
+  /** Put a rod into the world. An id already in it is an error. */
+  addRod(spec: RodSpec): void;
   /** Take a body out of the world. An id not in it is ignored. */
   remove(id: number): void;
   /**
@@ -248,6 +275,11 @@ export interface BodiesPort {
    * its mass, from the next step. An id not in the world is ignored.
    */
   push(id: number, impulse: Vec3): void;
+  /**
+   * Hold a body pointing `orientation`, its spin stopped: what a rocket's fins do, keeping its nose
+   * into its flight. An id not in the world is ignored.
+   */
+  orient(id: number, orientation: Quat): void;
   /**
    * Where the movers are for the next step: each moves there over the step (one that jumped
    * further than `PHYSICS.teleport` is put there at once), one new is added, one not given is

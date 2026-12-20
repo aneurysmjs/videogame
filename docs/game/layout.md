@@ -78,7 +78,7 @@ src/modules/game/
                 #   normal view), catchUp (how it follows), droneOpacity, cameraProblems
     keyboard.ts # keyboard state + pure transitions (keyDown, keyUp, readIntent;
                 #   readWeaponKey: 1 her gun, 2 her launcher, 3 her grenade launcher, 4 her
-                #   laser; readReloadKey: R)
+                #   laser; readReloadKey: R; isRunning: Shift held, she runs)
     mouse.ts    # mouse aiming with a locked pointer: movement → turn and tilt (pointerMove, at
                 #   the camera's mouseSpeed, between its tilts), the buttons; retuneMouse (new
                 #   settings under a game), lookFrom (put it at a view); the left button is
@@ -128,12 +128,23 @@ src/modules/game/
                 #   endFlight (each ends once: its bursts, and the ids that ended)
     projectiles.ts # the projectile engine: what each launcher fires, as tuned
                 #   (rocketDefinition, grenadeDefinition, projectileDefinitions →
-                #   ProjectileDefinitions; blastIn), and stepProjectiles (the rockets straight,
-                #   then the grenades in the physics engine's world, every burst for the step)
-    rockets.ts  # a launcher's rockets (LauncherTuning; RocketDefinition, made from it as tuned):
-                #   fireRocket, stepRockets (the straight motion: nose first, bursting where
-                #   they hit or at their range), motorBurns (a cut rocket's halves: duds, the
-                #   motor's burning on a moment)
+                #   ProjectileDefinitions; blastIn), and stepProjectiles (the rockets and the
+                #   grenades sent into the physics engine's world, one step of it, then what
+                #   each touched read: every burst for the step, and a dud's hits)
+    rockets.ts  # a launcher's rockets (LauncherTuning, LAUNCHER_SETTINGS; RocketDefinition,
+                #   made from it as tuned; RocketBallistics): fireRocket, rodOf, motorBurning,
+                #   rocketImpulse (motor and drag), finsHold, sendRockets and settleRockets (the
+                #   body motion: into the world, then burst at the nose, a dud before its fuze
+                #   arms, or at their range; DudHit), motorBurns (a cut rocket's
+                #   halves: duds, the motor's burning on a moment)
+    rocketSight.ts # a sight that allows for the drop: predictFlight (a rocket flown as the
+                #   world flies it), sightedTarget (the aim raised until it comes down on the
+                #   point), flightTime and averageSpeed (how the rocketeers lead)
+    backblast.ts # a launcher's backblast (BackblastTuning): backblastOf (its cone behind the
+                #   tube), inBackblast, backblastHurts, backblastWounds (a blast on whoever is in
+                #   it, never the shooter); the backblasts drawn (addBackblast, ageBackblasts)
+    backblastLook.ts # how a backblast looks, from its id and age (backblastLook: a flash and
+                #   puffs of fire, smoke and dust along its cone; BACKBLAST_LOOK)
     explosions.ts # what a blast does, whatever burst (see Explosions): BlastTuning, Burst,
                 #   blastShare (linear falloff), exposureOf (how much of someone it sees),
                 #   blastWounds (hurt and thrown), blastShoves (an impulse over each thing's
@@ -150,10 +161,12 @@ src/modules/game/
                 #   into the physics engine's world, stepped there, burst as their detonation
                 #   says, taken out once), burstsOn, grenadeMembership; GRENADE_SETTINGS (what
                 #   of them the editor tunes: grenadeSettingsOf)
-    explosionLook.ts # how a grenade's blast looks, from its id and age (blastLook: flash,
-                #   flames, sparks, smoke, shockwave, light; BLAST_LOOK), groundBelow
-    trail.ts    # a grenade's smoke trail: dropsAlong (a puff every so far), trails (only
-                #   flying fast), trailPuff (a puff as it ages, and as its grenade goes)
+    explosionLook.ts # how a blast looks, from its id and age (blastLook: flash, flames,
+                #   sparks, smoke, shockwave, light; BLAST_LOOK), groundBelow, facingAt (which
+                #   way it opens: away from the floor or a wall it went off against)
+    trail.ts    # a smoke trail, a grenade's (TRAIL) or a rocket's motor's (ROCKET_TRAIL,
+                #   TrailStyle): dropsAlong (a puff every so far), trails (a grenade only flying
+                #   fast), trailPuff (a puff as it ages, and as its grenade goes)
     shake.ts    # the camera shaken by a blast, on real time: feltAt, jolt, settle, shakeTurn
     handling.ts # how her weapons handle (HandlingTuning; Handling: up, right, bloom, kept in a
                 #   weapon's record): climb (a shot's kick, rolled), recover (back once it stops
@@ -179,10 +192,10 @@ src/modules/game/
                 #   cutting whatever is cut: solidsOf, sweepLaser (in each thing's frame, a cut
                 #   a step, the rest queued), makeCut
     bodies.ts   # the physics engine as the step sees it (see The physics engine): BodiesPort
-                #   (push: an impulse), BallSpec, Mover (who a body can hit, placed each step),
-                #   BodyState, Touch;
+                #   (push: an impulse; addRod and orient: a rocket), BallSpec, RodSpec, Mover
+                #   (who a body can hit, placed each step), BodyState, Touch;
                 #   PHYSICS (gravity, timestep, the edge); LAYERS and interactionGroups;
-                #   levelSolids (the level as cuboids)
+                #   levelSolids (the level as cuboids, LevelSolid: the level or the edge)
     fragments.ts # rigid bodies for the pieces of what was cut: stepFragments (in parts while a
                 #   piece is fast; the step's knocks, Knock), bodiesAfterCut, addFragments
                 #   (crumbs burn, lasting ones count against the limit and the triangles held);
@@ -307,10 +320,13 @@ src/modules/game/
     shots.ts       # createShotView: draws projectiles (tracers) and impacts
     tracers.ts     # createTracerView: her hitscan shots' tracers, a streak each from the muzzle
                    #   to the hit (lib/tracerLook.ts)
-    rockets.ts     # createRocketView: rockets (closed solids, the laser cuts them: solid) with
-                   #   a flame
+    rockets.ts     # createRocketView: rockets (closed solids, the laser cuts them: solid) turned
+                   #   as the world turns them; while the motor burns, a flame, a light (a pool)
+                   #   and its smoke (ROCKET_TRAIL), which lingers
+    backblasts.ts  # createBackblastView: the backblasts behind the tubes, as backblastLook
+                   #   says, in two layers of particles
     explosions.ts  # createExplosionView: a grenade's blast as blastLook says, in three layers
-                   #   of particles and a pool of lights; a rocket's as its fireball, as before
+                   #   of particles and a pool of lights, a rocket's as a grenade's
     grenades.ts    # createGrenadeView: grenades where the physics engine's world has them,
                    #   between its last two steps, a light blinking quicker as the fuse runs out,
                    #   and their smoke trails; a launcher's grenades are copies of three
@@ -334,7 +350,8 @@ src/modules/game/
                    #   piecesOf (lumps that touch), gather
     physicsWorld.ts # loadPhysics (Rapier, loaded and started once a page), createPhysicsWorld:
                    #   a world a game on its level, the BodiesPort the step moves bodies by
-                   #   (balls, and the people they can hit as kinematic boxes: place); its
+                   #   (balls, rods with a hook that ignores their shooter, and the people they
+                   #   can hit as kinematic boxes: place); its
                    #   colliders as Rapier draws them (debugLines) and its steps heard (watch)
     fragments.ts   # sliceSolid: cut what is on screen into its pieces, one mesh each (and the
                    #   outline of the faces cut, for the burst); createFragmentView draws them

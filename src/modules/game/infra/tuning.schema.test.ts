@@ -426,6 +426,14 @@ describe('parseSavedTuning', () => {
     expect(read.launchers[id]).toEqual({ ...launcher, range: 40 });
   });
 
+  it('reads a launcher saved before its rockets had a motor and a fuze: those its file’s, the rest as saved', () => {
+    const [id, launcher] = Object.entries(DEFAULT_TUNING.launchers)[0];
+    const { thrust: _thrust, motorBurn: _burn, armDistance: _arming, ...older } = launcher;
+    const read = parseSavedTuning(saved({ launchers: { [id]: { ...older, range: 40 } } }));
+
+    expect(read.launchers[id]).toEqual({ ...launcher, range: 40 });
+  });
+
   it("reads a weapon's fire rate, heat, range, recoil and salvo one by one: a bad one is its default alone", () => {
     /** A value a draft may change `key` of `group` to: its row's least. */
     const least = (group: TuningGroup, key: string) =>
@@ -516,6 +524,13 @@ describe('parseSavedTuning', () => {
     // Saved before the character had settings at all.
     expect(tuning.character).toEqual(DEFAULT_TUNING.character);
     expect(tuningSchema.safeParse(tuning).success).toBe(true);
+  });
+
+  it('reads a draft saved before she walked: her walk speed is its default, her run speed as saved', () => {
+    const { walkSpeed: _walk, ...older } = DEFAULT_TUNING.character;
+    const tuning = parseSavedTuning(saved({ character: { ...older, speed: 7 } }));
+
+    expect(tuning.character).toEqual({ ...DEFAULT_TUNING.character, speed: 7 });
   });
 
   it('reads enemies saved before there were types as the first type, the others as defaults', () => {

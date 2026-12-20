@@ -30,6 +30,7 @@ import {
 } from '@/modules/game/lib/level';
 import type { MagazineTuning } from '@/modules/game/lib/magazine';
 import { type PropFit, PROP_FITS } from '@/modules/game/lib/propFit';
+import type { LauncherTuning } from '@/modules/game/lib/rockets';
 import { LOOP_NAMES, type LoopName, SOUND_NAMES, type SoundName } from '@/modules/game/lib/sound';
 import { type TuningField, TUNING_FIELDS } from '@/modules/game/lib/tuning';
 import {
@@ -197,6 +198,20 @@ export const grenadeSchema = z.strictObject({
   inherit: z.number().min(0).max(1),
 }) satisfies z.ZodType<GrenadeTuning>;
 
+/**
+ * What a launcher's rockets do: what the editor changes held to its rows, the rest to what makes
+ * sense for a rod the physics engine moves and a motor that lights after it leaves the tube.
+ */
+export const launcherSchema = z.strictObject({
+  ...groupShape(TUNING_FIELDS.launchers),
+  motorDelay: z.number().min(0).max(2),
+  mass: z.number().min(0.1).max(50),
+  dragCoefficient: z.number().min(0).max(2),
+  gravityScale: z.number().min(0).max(2),
+  backblastAngle: z.number().min(0).max(180),
+  backblastThrow: z.number().min(0).max(20),
+}) satisfies z.ZodType<LauncherTuning>;
+
 const shotSchema = z.strictObject({
   color: colourSchema,
   impactColor: colourSchema,
@@ -309,7 +324,7 @@ export const weaponDefinitionSchema = z.strictObject({
   handling: strictGroupSchema(TUNING_FIELDS.handlings).optional(),
   aim: strictGroupSchema(TUNING_FIELDS.aims).optional(),
   switch: strictGroupSchema(TUNING_FIELDS.switches).optional(),
-  launcher: strictGroupSchema(TUNING_FIELDS.launchers).optional(),
+  launcher: launcherSchema.optional(),
   grenade: grenadeSchema.optional(),
   salvo: strictGroupSchema(TUNING_FIELDS.salvos).optional(),
 }) satisfies z.ZodType<WeaponDefinition>;

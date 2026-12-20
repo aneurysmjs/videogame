@@ -9,7 +9,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 - **Controls are third-person shooter style: the crosshair in the middle of the view is the
   aim.** A click on the game locks the pointer to it (see Camera); the mouse then turns the
   camera and tilts it, and ←/→ turn it too. She walks relative to the camera: W forward, S back
-  (slower), A/D sideways (↑/↓ as W/S). 1, 2, 3 and 4 put her gun, her launcher, her grenade
+  (slower), A/D sideways (↑/↓ as W/S). She walks at her `walkSpeed` (3 m/s), and runs at her
+  `speed` (6) while Shift is held (either; `isRunning` in `lib/keyboard.ts`, `GameInput.run`,
+  read every step, since 2026-12-20: before, she always ran). Her model plays its walk under
+  `runFrom` (3.5) and its run from it, so keep `walkSpeed` under it. 1, 2, 3 and 4 put her gun, her launcher, her grenade
   launcher or her laser in her hand (`readWeaponKey`; see Rocket launcher, Grenade launcher,
   Laser), once the one in her hands has gone away and it has come up, each at its own speed
   (see Weapons, "Switching her weapons"): nothing fires until then. The right button and F do
@@ -121,9 +124,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     its collision kept it out of. **Only what is drawn turns**: the frame is rendered from a
     second camera (`seen`), copied from the camera each frame and turned; the aim ray, the views
     and the camera's own rules read the camera. Measured in a browser: the drawn view shook up
-    to 0.89° for 0.45 s while the aim camera moved 0.000002° (float noise). A rocket's blast
-    shakes nothing yet: the owner keeps the rockets as they were for now (`shaking` in
-    `createGame`, the weapons that fire grenades).
+    to 0.89° for 0.45 s while the aim camera moved 0.000002° (float noise). Every blast shakes it,
+    a rocket's too since 2026-12-20 (before, only the grenades' did).
   - **A weapon's recoil tips the view up, never the aim** (`viewKickOf`, `lib/recoil.ts`; see
     Grenade launcher): `playerFired` carries the weapon's `recoil`, and `seen` is tipped up by
     its `view` (1.5° for the grenade launcher), easing back over its `settle` (0.25 s) of real

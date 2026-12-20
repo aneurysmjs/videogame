@@ -17,7 +17,7 @@ import type { SwitchTuning } from '@/modules/game/lib/inventory';
 import { at, block, cover, type Level, pillar } from '@/modules/game/lib/level';
 import type { MagazineTuning } from '@/modules/game/lib/magazine';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
-import type { LauncherTuning } from '@/modules/game/lib/rockets';
+import { type LauncherTuning, launcherSettingsOf } from '@/modules/game/lib/rockets';
 import type { SalvoTuning } from '@/modules/game/lib/salvo';
 import type { NamedSounds } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
@@ -100,15 +100,53 @@ export const TEST_ROCKET_FIRE: FireTuning = Object.freeze({ mode: 'single', rate
 /**
  * What the rocket launcher's rockets do: bursting 60 m out at the latest,
  * a blast 3.5 m across its radius taking 40 at its centre and a quarter of that at its edge,
- * throwing her 9 m/s at its centre and pushing the pieces with 200 N·s.
+ * throwing her 9 m/s at its centre and pushing the pieces with 200 N·s. Each leaves the tube at
+ * its weapon's 18 m/s and flies in the physics engine's world as a 2 kg rod, its motor lit 0.2 s
+ * out and pushing 120 N for a second.
  */
 export const TEST_ROCKETS: LauncherTuning = Object.freeze({
   range: 60,
+  // Armed out of the tube, as before its fuze took a distance to arm: the tests of arming give it
+  // `TEST_ARMED_ROCKETS`.
+  armDistance: 0,
   blastRadius: 3.5,
   blastDamage: 40,
   edgeDamage: 0.25,
   blastPush: 200,
   knockback: 9,
+  // Its motor: lit a fifth of a second out of the tube, pushing 120 N for a second.
+  thrust: 120,
+  motorBurn: 1,
+  motorDelay: 0.2,
+  // Its body: 2 kg, dragged as a rocket is, under the Earth's gravity (of the world's 25).
+  mass: 2,
+  dragCoefficient: 0.4,
+  gravityScale: 0.4,
+  // A backblast 4 m long and 60° across that hurts and throws no one, as before it had one: the
+  // tests of it give it `TEST_BACKBLAST_ROCKETS`.
+  backblastLength: 4,
+  backblastAngle: 60,
+  backblastDamage: 0,
+  backblastThrow: 0,
+});
+
+/**
+ * The rocket launcher's rockets with a fuze that arms 5 m out of the tube: nearer than that, what a
+ * rocket touches it does not burst on (a dud). In no content until a test puts it in.
+ */
+export const TEST_ARMED_ROCKETS: LauncherTuning = Object.freeze({
+  ...TEST_ROCKETS,
+  armDistance: 5,
+});
+
+/**
+ * The rocket launcher's rockets with a backblast that takes 30 off whoever is right behind the tube
+ * and throws them back at 6 m/s, nothing 4 m back. In no content until a test puts it in.
+ */
+export const TEST_BACKBLAST_ROCKETS: LauncherTuning = Object.freeze({
+  ...TEST_ROCKETS,
+  backblastDamage: 30,
+  backblastThrow: 6,
 });
 
 /** The grenade launcher's shells as they leave it: in a visible arc, 25 more on a square hit. */
@@ -247,6 +285,7 @@ const NO_ANIMATION_SOUNDS: EnemyTypeSounds['animations'] = {
 export const TEST_TUNING: Tuning = {
   character: {
     speed: 6,
+    walkSpeed: 3,
     height: 1.8,
     runFrom: 3.5,
     stride: 1.4,
@@ -280,7 +319,7 @@ export const TEST_TUNING: Tuning = {
     'grenade-launcher': fireSettingsOf(TEST_GRENADE_FIRE),
     laser: fireSettingsOf(TEST_LASER_FIRE),
   },
-  launchers: { 'rocket-launcher': TEST_ROCKETS },
+  launchers: { 'rocket-launcher': launcherSettingsOf(TEST_ROCKETS) },
   magazines: { 'grenade-launcher': TEST_MAGAZINE },
   // Her gun as it was, its shots flying: the tests of hitscan give her `TEST_HITSCAN_GUN`.
   hitscans: {},
@@ -510,7 +549,7 @@ export const TEST_ROSTER: Roster = [
     hold: TEST_HOLD,
     weapon: RIFLE_SHOTS,
     fire: RIFLE_FIRE,
-    launcher: null,
+    rocket: null,
   },
   {
     id: 'enemyType2',
@@ -518,7 +557,7 @@ export const TEST_ROSTER: Roster = [
     hold: TEST_HOLD,
     weapon: LIGHT_RIFLE_SHOTS,
     fire: RIFLE_FIRE,
-    launcher: null,
+    rocket: null,
   },
 ];
 

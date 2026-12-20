@@ -34,7 +34,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`weapons`, a record each by weapon id: its cooldown, the shots asked of it, its
     magazine and spare rounds, and its heat, see Weapons), her gun's shots (`shots`, `Shots`: those in flight, and the tracers of those that hit at once, drawn only), her `salvo` and what is drawn of it
     (`targeting`), what her laser's beam is doing (`laser`) and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
-    (`rockets`), the grenades (`grenades`), the explosions going off (`explosions`), the drones
+    (`rockets`), the grenades (`grenades`), the explosions going off (`explosions`), the
+    backblasts behind the tubes (`backblasts`, drawn only), the drones
     and their shots, the pieces, the step's `noises`, the score (`enemiesDown`), and `before` (what the step began
     from, drawn between; set again on a respawn so nothing glides). `createGameState(setup)`
     starts one.
@@ -58,9 +59,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     its shot along the crosshair's ray turned by its recoil and rolls it within its spread,
     then climbs (`turnAim`, `spreadShot`, `recoil`: phase 9); a gun with a `hitscan` finds
     what its shot hits there, hit with the others in the hits; a launcher with a salvo charges
-    and sends it here, a grenade a step at most); the drones; hits; the rockets, then the grenades (the physics engine's
-    world, stepped once, there), in one call (`stepProjectiles`, see Weapons), and every burst an
-    explosion; the pieces; the laser's beam, on while its trigger is held, a cut a step at most;
+    and sends it here, a grenade a step at most); the drones; hits; the rockets and the grenades (sent into the physics engine's
+    world, stepped once, there, then read), in one call (`stepProjectiles`, see Weapons), every
+    burst an explosion and a dud rocket's hit a blow; the backblasts of the rockets fired this
+    step, whoever is behind a tube hurt and thrown; the pieces; the laser's beam, on while its trigger is held, a cut a step at most;
     bolts, health and respawn (going down ends a switch on the weapon picked); the enemies' own
     sounds. **Tests pin it by its
     effects** (`game.test.ts`): enemies see her where the step found her (they move first), a

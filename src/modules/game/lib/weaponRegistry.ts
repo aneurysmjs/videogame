@@ -196,7 +196,9 @@ export function tunedWeapon(definition: WeaponDefinition, tuning: WeaponTuningGr
     handling: definition.handling ? (tuning.handlings[id] ?? definition.handling) : null,
     aim: definition.aim ? (tuning.aims[id] ?? definition.aim) : null,
     switch: definition.switch ? (tuning.switches[id] ?? definition.switch) : null,
-    launcher: definition.launcher ? (tuning.launchers[id] ?? definition.launcher) : null,
+    // The editor changes some of a launcher's settings: its rocket's body and when its motor
+    // lights stay as the file has them.
+    launcher: definition.launcher ? { ...definition.launcher, ...tuning.launchers[id] } : null,
     // The editor changes some of a grenade's settings: the rest stay as the file has them.
     grenade: definition.grenade ? { ...definition.grenade, ...tuning.grenades[id] } : null,
     salvo: definition.salvo ? (tuning.salvos[id] ?? definition.salvo) : null,

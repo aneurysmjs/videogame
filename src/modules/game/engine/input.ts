@@ -6,6 +6,7 @@ import {
   keyDown,
   type KeyboardState,
   keyUp,
+  isRunning,
   readIntent,
   readMarkKey,
   readReloadKey,
@@ -19,6 +20,8 @@ export interface KeyboardInput {
   readWeaponKey(): WeaponKey | null;
   /** Whether the reload key was pressed since the last step. Consumes the press. */
   readReloadKey(): boolean;
+  /** Whether the run key (Shift) is held now. Consumes nothing. */
+  running(): boolean;
   /** How many times the mark key was pressed since the last step. Consumes the presses. */
   readMarkKey(): number;
   dispose(): void;
@@ -75,6 +78,8 @@ export function createKeyboardInput(target: HTMLElement): KeyboardInput {
 
       return result.reload;
     },
+
+    running: () => isRunning(state),
 
     readMarkKey() {
       const result = readMarkKey(state);

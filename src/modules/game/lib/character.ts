@@ -7,8 +7,10 @@ import type { Vec3 } from '@/modules/game/lib/level';
  */
 
 export interface CharacterTuning {
-  /** How fast she runs, in m/s. The physics reads it every step. */
+  /** How fast she runs, in m/s, while the run key (Shift) is held. The physics reads it every step. */
   speed: number;
+  /** How fast she walks, in m/s: without the run key. Below `runFrom`, so her walk plays. */
+  walkSpeed: number;
   /** How tall the model is drawn, in metres. Only the look: her collider stays `PLAYER_SIZE`. */
   height: number;
   /** From this speed (m/s) she runs; below it she walks. */

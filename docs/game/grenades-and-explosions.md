@@ -68,11 +68,18 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     in their fire's colour, fading in 0.45 s. **None on a low tier** (`lowTier`): each point light
     is worked out for every pixel of every lit surface, even at intensity 0, and the glow on the
     ground stands in for it there.
-  - **A rocket's is drawn as before** (the owner keeps the rockets as they were for now): a
-    fireball in its weapon's `impactColor` and a core in its `shot` colour, swelling to the
-    radius and fading over 0.7 s (`FIREBALL`), a pair of meshes each; no light, no trail, no
-    shake. Giving it the grenade's look is the weapon check in `createExplosionView`
-    (`paletteFor`) and `shaking` in `createGame`.
+  - **A rocket's looks the same** (since 2026-12-20, the owner's "make the explosion real"): its
+    flash, fire, sparks, smoke, shockwave, glow and light, at its own radius (3.5 m) and in its
+    own weapon's colours, and it shakes the view as a grenade's does. Before, it was a fireball
+    in its `impactColor` and a core in its `shot` colour, swelling and fading over 0.7 s, with
+    no light and no shake; that code (`createFireballs`) is gone.
+  - **A blast opens away from what it went off against** (`facingAt`, worked out once a blast
+    by the view, beside `groundBelow`): up off the floor or a block's top, out from a wall's
+    face it went off within `BLAST_LOOK.against` (0.5 m) of, out of a corner, up in the air.
+    Its fire, sparks and smoke are thrown out on that side (`opened`), its smoke still rises
+    and its sparks still fall. Before, every blast opened up, so one on a wall lost half its
+    fire and smoke inside it (a rocket's, since they burst at the nose). On the floor it is
+    the blast it always was (a test holds it).
   - **Tested** (`explosions.test.ts`): the falloff, the sight lines through a wall and over a
     barricade, wounds and throws as much as is seen, impulses over the mass, the cap, up at the
     centre, nothing behind a block. In the step (`game.test.ts`): a grenade lying in a blast is

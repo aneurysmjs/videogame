@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createBackblastView } from '@/modules/game/engine/backblasts';
 import { contactOf, createBeamMeet } from '@/modules/game/engine/beamMeet';
 import {
   createCharacterView,
@@ -133,6 +134,9 @@ const PLAYER_COLLAPSE = 0.6;
  * pixel of every lit surface: a glow on the ground stands in for it there.
  */
 const BLAST_LIGHTS = 2;
+
+/** How many lights the rockets' flames throw at once, made with the game as the blasts' are. */
+const FLAME_LIGHTS = 1;
 
 export interface Game {
   /** Change how the character, drones and enemies behave. Takes effect from the next step. */
@@ -420,7 +424,10 @@ export function createGame(
   );
   const fragmentView = createFragmentView(scene);
   // Rockets in flight, drawn as the launcher that fired each says.
-  const rocketView = createRocketView(scene, { weapons: content.weapons });
+  const rocketView = createRocketView(scene, {
+    weapons: content.weapons,
+    lights: lowTier ? 0 : FLAME_LIGHTS,
+  });
   // Grenades, where the physics engine's world has them.
   const grenadeView = createGrenadeView(scene, { weapons: content.weapons });
   // Her weapon's heat at its muzzle: a glow as it heats, smoke once it overheats.
@@ -433,11 +440,8 @@ export function createGame(
     blocks: level.blocks,
     lights: lowTier ? 0 : BLAST_LIGHTS,
   });
-  /**
-   * The weapons whose blasts shake the camera: the grenade launchers'. A rocket's blast is as it
-   * was until the owner says otherwise.
-   */
-  const shaking = new Set(content.weapons.filter(({ grenade }) => grenade).map(({ id }) => id));
+  // The backblasts behind the tubes that fire rockets: a flash, then fire, smoke and dust.
+  const backblastView = createBackblastView(scene, { blocks: level.blocks });
 
   /** The laser's rays in the step running, and in the costliest step since the last report. */
   let stepRays: RayCost = NO_RAYS;
@@ -615,8 +619,8 @@ export function createGame(
       dispose: () => droneShotView.dispose(),
     },
     {
-      sync: ({ state: now, owed, elapsed }) =>
-        rocketView.sync({ rockets: now.rockets, ahead: owed, elapsed }),
+      sync: ({ state: now, owed, elapsed, camera: eye }) =>
+        rocketView.sync({ rockets: now.rockets, ahead: owed, elapsed, camera: eye }),
       dispose: () => rocketView.dispose(),
     },
     {
@@ -645,6 +649,11 @@ export function createGame(
       sync: ({ state: now, owed, camera: eye }) =>
         explosionView.sync({ explosions: now.explosions, ahead: owed, camera: eye }),
       dispose: () => explosionView.dispose(),
+    },
+    {
+      sync: ({ state: now, owed, camera: eye }) =>
+        backblastView.sync({ backblasts: now.backblasts, ahead: owed, camera: eye }),
+      dispose: () => backblastView.dispose(),
     },
     {
       sync: ({ state: now, alpha, elapsed }) => {
@@ -798,13 +807,7 @@ export function createGame(
           beat = 0;
           break;
         case 'exploded':
-          if (shaking.has(event.weapon)) {
-            shake = jolt(shake, {
-              at: event.at,
-              radius: event.radius,
-              from: state.player.position,
-            });
-          }
+          shake = jolt(shake, { at: event.at, radius: event.radius, from: state.player.position });
           break;
       }
     }
@@ -871,6 +874,7 @@ export function createGame(
           aim: follow.aimRay(),
           pick: input.readWeaponKey(),
           reload: input.readReloadKey(),
+          run: input.running(),
         },
         dt: STEP,
         setup,

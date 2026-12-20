@@ -1,5 +1,5 @@
 {
-  "notes": "Her hold is what her arms reach (they are short). She carries the compact gun, on key 1, and switches to the rocket launcher with key 2, which she holds on her right shoulder (`launcherHold`): the tube over it, beside her head, her right hand on its grip. Key 3 is her grenade launcher, held where her gun is, and key 4 her laser, held there too.",
+  "notes": "Her hold is what her arms reach (they are short). She carries the compact gun, on key 1, and switches to the rocket launcher with key 2, which she holds on her right shoulder (`launcherHold`): the tube over it, beside her head, her right hand on its grip. Key 3 is her grenade launcher, held where her gun is, and key 4 her laser, held there too. She walks at 3 m/s, under the 3.5 m/s her run plays from, and runs at 6 m/s while Shift is held.",
   "model": "player",
   "clips": {
     "idle": "Idle_11",
@@ -11,6 +11,7 @@
   },
   "tuning": {
     "speed": 6,
+    "walkSpeed": 3,
     "height": 1.8,
     "runFrom": 3.5,
     "stride": 1.4,

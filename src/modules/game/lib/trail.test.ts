@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dropsAlong, TRAIL, trailPuff, trails } from '@/modules/game/lib/trail';
+import { dropsAlong, ROCKET_TRAIL, TRAIL, trailPuff, trails } from '@/modules/game/lib/trail';
 
 describe('dropsAlong', () => {
   it('leaves a puff every spacing it goes, carrying what is left to the next frame', () => {
@@ -63,5 +63,22 @@ describe('trailPuff', () => {
     const sizes = [1, 2, 3, 4, 5].map((seed) => trailPuff({ age: 0.2, seed, goneFor: null })!.size);
 
     expect(new Set(sizes).size).toBe(sizes.length);
+  });
+});
+
+describe("a rocket's trail", () => {
+  it('leaves its puffs as its style spaces them, thicker, and lingering longer', () => {
+    const drops = dropsAlong(3.5 * ROCKET_TRAIL.spacing, 0, ROCKET_TRAIL).at;
+    expect(drops).toHaveLength(3);
+    expect(drops[2]).toBeCloseTo(3 * ROCKET_TRAIL.spacing, 9);
+    expect(dropsAlong(100, 0, ROCKET_TRAIL).at).toHaveLength(ROCKET_TRAIL.most);
+
+    const rocket = trailPuff({ age: 1, seed: 3, goneFor: null, style: ROCKET_TRAIL })!;
+    expect(rocket.opacity).toBeGreaterThan(0);
+    expect(rocket.size).toBeGreaterThan(TRAIL.size.to);
+    expect(trailPuff({ age: 1, seed: 3, goneFor: null })).toBeNull();
+    expect(
+      trailPuff({ age: ROCKET_TRAIL.lasts, seed: 3, goneFor: null, style: ROCKET_TRAIL }),
+    ).toBeNull();
   });
 });

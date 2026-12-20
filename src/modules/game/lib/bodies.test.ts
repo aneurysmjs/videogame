@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   cuboidOf,
+  EDGE_MEMBERSHIP,
   interactionGroups,
   interacts,
   LAYERS,
@@ -38,6 +39,16 @@ describe('interacts', () => {
     expect(interacts(grenade, level)).toBe(true);
     expect(interacts(grenade, enemy)).toBe(true);
     expect(interacts(level, grenade)).toBe(true);
+  });
+
+  it('holds what meets the edge in, and lets what meets the level alone over it', () => {
+    const edge = interactionGroups(EDGE_MEMBERSHIP);
+    const rocket = interactionGroups({ is: ['projectiles'], meets: ['level', 'enemies'] });
+    const grenade = interactionGroups({ is: ['projectiles'], meets: ['level', 'edge'] });
+
+    expect(interacts(grenade, edge)).toBe(true);
+    expect(interacts(rocket, edge)).toBe(false);
+    expect(interacts(rocket, level)).toBe(true);
   });
 
   it('keeps them apart when either does not meet the other', () => {
@@ -92,6 +103,17 @@ describe('levelSolids', () => {
 
   it('then each block as it is', () => {
     expect(solids).toHaveLength(5 + 1);
-    expect(solids[5]).toEqual(cuboidOf(block));
+    expect(solids[5]).toEqual({ ...cuboidOf(block), layer: 'level' });
+  });
+
+  it('makes the walls the edge, and the floor and the blocks the level', () => {
+    expect(solids.map(({ layer }) => layer)).toEqual([
+      'level',
+      'edge',
+      'edge',
+      'edge',
+      'edge',
+      'level',
+    ]);
   });
 });

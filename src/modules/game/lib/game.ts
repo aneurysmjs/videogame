@@ -1,3 +1,13 @@
+import {
+  addBackblast,
+  ageBackblasts,
+  type BackblastCone,
+  backblastOf,
+  type Backblasts,
+  type BackblastTuning,
+  backblastWounds,
+  NO_BACKBLASTS,
+} from '@/modules/game/lib/backblast';
 import { type BodiesPort, type Mover, PHYSICS } from '@/modules/game/lib/bodies';
 import {
   type Armoury,
@@ -56,6 +66,7 @@ import {
   type Explosions,
   type Heft,
   NO_EXPLOSIONS,
+  type Wound,
 } from '@/modules/game/lib/explosions';
 import { intervalOf, pullTrigger } from '@/modules/game/lib/fire';
 import {
@@ -124,8 +135,11 @@ import {
   motorBurns,
   NO_ROCKETS,
   ROCKET,
+  rocketBody,
+  type RocketBallistics,
   type Rockets,
 } from '@/modules/game/lib/rockets';
+import { sightedTarget } from '@/modules/game/lib/rocketSight';
 import {
   chargeShare,
   NO_SALVO,
@@ -164,7 +178,7 @@ import {
   sizzle,
 } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
-import { add, dot, facingAlong, sub, UNTURNED, unit, ZERO } from '@/modules/game/lib/vec3';
+import { add, dot, rotate, sub, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
 import { FRESH_VITALS, isAlive, stepVitals, type Vitals } from '@/modules/game/lib/vitals';
 import type { Hold, WeaponTuning } from '@/modules/game/lib/weapon';
 import {
@@ -325,6 +339,8 @@ export interface GameState {
   grenades: Grenades;
   /** The blasts going off, a rocket's or a grenade's, kept a moment to be drawn. */
   explosions: Explosions;
+  /** The backblasts of the rockets fired, kept a moment to be drawn. */
+  backblasts: Backblasts;
   /** Where each enemy is in its sounds (`lib/enemySounds.ts`). */
   enemySounds: EnemySoundTrack[];
   drones: Drone[];
@@ -365,6 +381,7 @@ export function createGameState({ level, content, world, tuning }: GameSetup): G
     rockets: NO_ROCKETS,
     grenades: NO_GRENADES,
     explosions: NO_EXPLOSIONS,
+    backblasts: NO_BACKBLASTS,
     enemySounds: [],
     drones,
     droneShots: EMPTY_FLIGHT,
@@ -444,6 +461,8 @@ export interface GameInput {
   pick?: WeaponKey | null;
   /** The reload key was pressed since the last step: the weapon in her hand reloads. */
   reload?: boolean;
+  /** The run key (Shift) is held: she runs at her run speed. Without it she walks. */
+  run?: boolean;
 }
 
 /** The enemies, the rockets and the pieces as the step began: where each was. */
@@ -509,13 +528,16 @@ export const ROCKET_CUTTABLE: Cuttable<GameCutWorld> = {
   things({ rockets, before }) {
     return rockets.flying.map((rocket) => {
       const was = before.rockets.flying.find(({ id }) => id === rocket.id);
-      const orientation = facingAlong(unit(rocket.velocity) ?? { x: 0, y: 0, z: 1 });
 
       return {
         id: rocket.id,
-        now: { position: rocket.position, orientation },
-        was: { position: was?.position ?? rocket.position, orientation },
-        motion: { velocity: rocket.velocity, spin: ZERO, cuts: [] },
+        // Its nose where its fins (or a tumble) left it, as the world has it.
+        now: { position: rocket.position, orientation: rocket.orientation },
+        was: {
+          position: was?.position ?? rocket.position,
+          orientation: was?.orientation ?? rocket.orientation,
+        },
+        motion: { velocity: rocket.velocity, spin: rocket.spin, cuts: [] },
         reach: rocket.reach,
       };
     });
@@ -523,7 +545,8 @@ export const ROCKET_CUTTABLE: Cuttable<GameCutWorld> = {
   cut: (world, id) => ({ ...world, rockets: withoutProjectile(world.rockets, id) }),
   pieces({ rockets }, id, specs) {
     const rocket = rockets.flying.find((each) => each.id === id);
-    const direction = rocket && unit(rocket.velocity);
+    // The way its nose points: its motor is at the other end.
+    const direction = rocket && rotate(rocket.orientation, { x: 0, y: 0, z: 1 });
 
     return direction ? motorBurns(specs, direction) : [...specs];
   },
@@ -616,6 +639,18 @@ function grenadeHefts(
     const its = steady && weapon === burst.weapon && by === burst.by;
 
     return grenade && !its ? [{ id, at: position, mass: grenade.mass }] : [];
+  });
+}
+
+/**
+ * The rockets in flight a blast can push, each by its body's id in the world (`rocketBody`): how
+ * heavy each is, its launcher's.
+ */
+function rocketHefts({ rockets: launchers }: ProjectileDefinitions, { flying }: Rockets): Heft[] {
+  return flying.flatMap(({ id, weapon, position }) => {
+    const launcher = launchers[weapon]?.launcher;
+
+    return launcher ? [{ id: rocketBody(id), at: position, mass: launcher.mass }] : [];
   });
 }
 
@@ -860,6 +895,38 @@ function rocketShot({ shot, level, feet, hold, targets, reach }: RocketShotParam
   return { origin: from, target: add(from, direction, 1) };
 }
 
+/** A rocket's backblast as it was fired, for part 7 to do what it does. */
+interface FiredBackblast {
+  cone: BackblastCone;
+  tuning: BackblastTuning;
+  weapon: string;
+  by: number;
+}
+
+export interface SightedShotParams {
+  /** The shot the crosshair asks of her launcher (`aimShot`): from its muzzle to the point. */
+  shot: Shot;
+  rocket: RocketBallistics;
+  /** Where she stands now, and how she holds her launcher. */
+  feet: Vec3;
+  hold: Hold;
+}
+
+/**
+ * Her launcher's shot, allowing for the drop as a rocketeer does: the tube pointed over the
+ * crosshair's point by what the rocket falls on the way there (`sightedTarget`), so its path
+ * comes down through it, and the rocket sent from the muzzle as the tube, so pointed, puts it.
+ * The tube is drawn pointed there too (the step's `aim`).
+ */
+function sightedShot({ shot, rocket, feet, hold }: SightedShotParams): Shot {
+  // From the muzzle pointed at the point, then again from where the raised tube puts it: it
+  // leaves along the tube, pointed at what that says.
+  const raised = muzzleFor(feet, sightedTarget(rocket, shot), hold);
+  const target = sightedTarget(rocket, { origin: raised, target: shot.target });
+
+  return { origin: muzzleFor(feet, target, hold), target };
+}
+
 export interface AimLaserParams<S, P extends CutPiece> extends Omit<AimShotParams, 'targets'> {
   port: LaserPort<S, P>;
   solids: readonly CuttableSolid<S>[];
@@ -926,9 +993,11 @@ export interface StepGameParams<S, P extends CutPiece> {
  *    jump made in the air, two go under her feet in the step she makes it);
  * 6. what the player's and the drones' shots hit: their damage, taken off the enemies at once by
  *    the one damage resolver (`resolveDamage`, `lib/damage.ts`), as every damage of the step is;
- * 7. what the launchers fired (`stepProjectiles`, `lib/projectiles.ts`): the rockets
- *    (`stepRockets`), then the grenades (`flyGrenades`: the physics engine's world is stepped
- *    there, once a step); each rocket that hits something or runs out of range bursts, each
+ * 7. what the launchers fired (`stepProjectiles`, `lib/projectiles.ts`): the rockets and the
+ *    grenades made since the last go into the physics engine's world, the rockets are pushed by
+ *    their motors and the air and pointed by their fins (`sendRockets`), the world is stepped
+ *    once, and each is settled as it left it (`settleRockets`, `settleGrenades`); without the
+ *    world nothing moves. Each rocket that hits something or runs out of range bursts, each
  *    grenade as it is set to go off, and every burst is an explosion (`lib/explosions.ts`): it
  *    hurts whoever it sees in it, her and the enemies at once, with what it struck square, and
  *    throws them, and pushes the pieces and the grenades;
@@ -954,6 +1023,9 @@ export function stepGame<S, P extends CutPiece>(
   let { player, heading, vitals, shots, laser, enemies, bolts, drones, droneShots, fragments } =
     state;
   let { enemiesDown, armed, switching, weapons, rockets, grenades, explosions, salvo } = state;
+  let { backblasts } = state;
+  /** The backblasts of the rockets fired this step: what they do is part 7's. */
+  const behindTubes: FiredBackblast[] = [];
   /** Every weapon as tuned now, by its id: the same for whoever holds it, made once a step. */
   const armoury = tunedWeaponsOf(setup);
   /** What each launcher fires, as tuned now: the same for whoever fires it. */
@@ -1055,8 +1127,15 @@ export function stepGame<S, P extends CutPiece>(
     const rocket = projectiles.rockets[weapon.id];
 
     if (rocket) {
-      // A launcher's shot is a rocket.
-      rockets = fireRocket(rockets, { shot: bolt, rocket, by: bolt.by });
+      // A launcher's shot is a rocket, its tube pointed over what it aims at by what the rocket
+      // falls on the way: it allows for the drop, as she does. Its backblast goes off behind it.
+      const sighted = { ...bolt, target: sightedTarget(rocket, bolt) };
+      rockets = fireRocket(rockets, { shot: sighted, rocket, by: bolt.by });
+      const back = world.roster.find(({ id }) => id === bolt.type)?.hold.length ?? 0;
+      const cone = backblastOf({ shot: sighted, back });
+      if (cone) {
+        behindTubes.push({ cone, tuning: rocket.launcher, weapon: rocket.weapon, by: bolt.by });
+      }
       heard(hear('rocketLaunch', bolt.origin, ears));
     } else {
       bolts = {
@@ -1075,7 +1154,8 @@ export function stepGame<S, P extends CutPiece>(
     input: controlled.move,
     level: { halfExtent: level.halfExtent, blocks: [...level.blocks, ...targets] },
     dt,
-    speed: tuning.character.speed,
+    // Shift held, she runs; let go, she walks (her acceleration takes her from one to the other).
+    speed: input.run ? tuning.character.speed : tuning.character.walkSpeed,
   });
   if (jumped(standing, player)) {
     heard(hear('jump', null, ears));
@@ -1188,10 +1268,16 @@ export function stepGame<S, P extends CutPiece>(
       handling ? recoil(gone, { tuning: handling, roll: [...rolled, 0] }) : gone,
     );
   }
-  const launched = rocketry !== null && aimed !== null && mayFire;
+  // A rocket goes into the physics engine's world, so none is made before that has loaded.
+  // Her launcher allows for the drop: its tube pointed over the crosshair's point.
+  const sighted =
+    rocketry && aimed
+      ? sightedShot({ shot: aimed, rocket: rocketry, feet: player.position, hold: held.hold })
+      : null;
+  const launched = rocketry !== null && sighted !== null && mayFire && !!ports.bodies;
   if (launched) {
     const shotOff = rocketShot({
-      shot: aimed,
+      shot: sighted,
       level,
       feet: player.position,
       hold: held.hold,
@@ -1199,6 +1285,16 @@ export function stepGame<S, P extends CutPiece>(
       reach: rocketry.reach,
     });
     rockets = fireRocket(rockets, { shot: shotOff, rocket: rocketry, by: ROCKET.player });
+    // Out of the back of her tube, pointed as it is.
+    const cone = backblastOf({ shot: sighted, back: held.hold.length });
+    if (cone) {
+      behindTubes.push({
+        cone,
+        tuning: rocketry.launcher,
+        weapon: rocketry.weapon,
+        by: ROCKET.player,
+      });
+    }
     weapons = setWeapon(weapons, held.weapon.id, fire(kept, using));
   }
   // A grenade is sent up the arc that lands it on the crosshair, or where its salvo says, the
@@ -1282,7 +1378,7 @@ export function stepGame<S, P extends CutPiece>(
     weapons = setWeapon(weapons, held.weapon.id, fire(kept, using));
   }
   // The weapon is on whatever the trigger is held on, between shots too: up the arc, for grenades.
-  let aim = lob?.aim ?? sent?.target ?? aimed?.target ?? null;
+  let aim = lob?.aim ?? sighted?.target ?? sent?.target ?? aimed?.target ?? null;
   const fired = shot.fired !== null || launched || lobbed;
   if (fired) {
     heard(hear(launched ? 'rocketLaunch' : lobbed ? 'grenadeLaunch' : 'playerShot', null, ears));
@@ -1333,43 +1429,54 @@ export function stepGame<S, P extends CutPiece>(
     heard(hear('droneShot', droneShot.origin, ears));
   }
 
+  /** How the blasts threw her this step, all together: she is thrown once, after part 7. */
+  let thrown = ZERO;
+  /**
+   * Takes `damages` off everyone at once (`lib/damage.ts`) and throws whom `wounds` throw: her
+   * by `thrown`, the enemies at once. Those it fells cry out and are counted.
+   */
+  const hurt = (damages: Damage[], wounds: readonly Wound[] = []) => {
+    const struck = resolveDamage({ enemies, vitals }, { damages, untouchable });
+    vitals = struck.vitals;
+    for (const enemy of struck.downed) {
+      heard(hear('enemyDown', enemy.position, ears));
+      noises.push({ kind: 'cry', at: enemy.position });
+    }
+    thrown = wounds
+      .filter(({ id }) => id === ROCKET.player)
+      .reduce((sum, wound) => add(sum, wound.knock), thrown);
+    // Those it felled are thrown with the rest: they slide from the next step on.
+    enemies = throwEnemies(
+      struck.enemies,
+      wounds.filter(({ id }) => id !== ROCKET.player),
+    );
+    if (struck.downed.length > 0) {
+      enemiesDown += struck.downed.length;
+      happened.push({ kind: 'enemiesDown', total: enemiesDown });
+    }
+  };
+
   // 6. What the player's and the drones' shots hit: each takes its damage off the enemy it hit, all
-  // at once (`lib/damage.ts`). Those hit come looking where she is.
+  // at once. Those hit come looking where she is.
   const shotOn = (id: number, amount: number): Damage => ({
     to: id,
     amount,
     kind: 'shot',
     from: player.position,
   });
-  const hit = resolveDamage(
-    { enemies, vitals },
-    {
-      damages: [
-        ...shot.hits.map((id) => shotOn(id, gunShots.damage)),
-        ...droneFlight.hits.map((id) => shotOn(id, DRONE.shotDamage)),
-      ],
-      untouchable,
-    },
-  );
-  for (const enemy of hit.downed) {
-    heard(hear('enemyDown', enemy.position, ears));
-    noises.push({ kind: 'cry', at: enemy.position });
-  }
-  ({ enemies, vitals } = hit);
-  if (hit.downed.length > 0) {
-    enemiesDown += hit.downed.length;
-    happened.push({ kind: 'enemiesDown', total: enemiesDown });
-  }
+  hurt([
+    ...shot.hits.map((id) => shotOn(id, gunShots.damage)),
+    ...droneFlight.hits.map((id) => shotOn(id, DRONE.shotDamage)),
+  ]);
 
-  // 7. What the launchers fired flies (`lib/projectiles.ts`): the rockets straight, bursting on
-  // what they meet or at their range; then the grenades in the physics engine's world, stepped
-  // here, once a step, bursting as they are set to. The knocks of those that bounce are heard.
+  // 7. What the launchers fired flies in the physics engine's world (`lib/projectiles.ts`),
+  // stepped here, once a step: the rockets pushed by their motors and the air, bursting on what
+  // their noses meet once their fuzes have armed, or at their range; the grenades bursting as they
+  // are set to. The knocks of those that bounce, the duds' too, are heard.
   const flown = stepProjectiles(
     { rockets, grenades },
     {
-      level,
       dt,
-      targets: rocketTargets(player, alive, enemies),
       movers: moversOf(player, alive, enemies),
       definitions: projectiles,
       port: ports.bodies,
@@ -1379,13 +1486,20 @@ export function stepGame<S, P extends CutPiece>(
   for (const knocked of flown.knocks) {
     heard(quieter(hear('grenadeBounce', knocked.at, ears), clankLoudness(knocked)));
   }
+  // A rocket that hit someone before its fuze armed hurts them with the blow alone: no blast.
+  hurt(
+    flown.hits.map(({ struck: to, by, at }) => ({
+      to,
+      amount: ROCKET.dudDamage,
+      kind: 'strike',
+      from: by === ROCKET.player ? player.position : at,
+    })),
+  );
   const { bursts } = flown;
   // Every burst is an explosion: it hurts everyone it sees in it, the one who set it off too, her
   // as the enemies, and throws them; it pushes the pieces and the grenades, the lighter the
   // further.
   explosions = ageExplosions(explosions, dt);
-  /** How the blasts threw her this step, all together. */
-  let thrown = ZERO;
   for (const burst of bursts) {
     const blast = blastIn(projectiles, burst.weapon);
     heard(hear('explosion', burst.at, ears));
@@ -1422,24 +1536,7 @@ export function stepGame<S, P extends CutPiece>(
       const strike = tunedWeaponOf(setup, burst.weapon).tuning.damage;
       damages.push({ to: burst.struck, amount: strike, kind: 'strike', from });
     }
-    const blasted = resolveDamage({ enemies, vitals }, { damages, untouchable });
-    vitals = blasted.vitals;
-    for (const enemy of blasted.downed) {
-      heard(hear('enemyDown', enemy.position, ears));
-      noises.push({ kind: 'cry', at: enemy.position });
-    }
-    thrown = wounds
-      .filter(({ id }) => id === ROCKET.player)
-      .reduce((sum, wound) => add(sum, wound.knock), thrown);
-    // Those it felled are thrown with the rest: they slide from the next step on.
-    enemies = throwEnemies(
-      blasted.enemies,
-      wounds.filter(({ id }) => id !== ROCKET.player),
-    );
-    if (blasted.downed.length > 0) {
-      enemiesDown += blasted.downed.length;
-      happened.push({ kind: 'enemiesDown', total: enemiesDown });
-    }
+    hurt(damages, wounds);
     fragments = shoveFragments(
       fragments,
       blastShoves({
@@ -1449,17 +1546,46 @@ export function stepGame<S, P extends CutPiece>(
         blocks: level.blocks,
       }),
     );
-    // The grenades still in the world are pushed there: they move from its next step on.
+    // The grenades and the rockets still in the world are pushed there: they move from its next
+    // step on.
     if (ports.bodies) {
       for (const shove of blastShoves({
         at: burst.at,
         blast,
-        things: grenadeHefts(projectiles, grenades, burst),
+        things: [
+          ...grenadeHefts(projectiles, grenades, burst),
+          ...rocketHefts(projectiles, rockets),
+        ],
         blocks: level.blocks,
       })) {
         ports.bodies.push(shove.id, shove.impulse);
       }
     }
+  }
+
+  // Every backblast of the step hurts and throws whoever is behind the tube but the one who fired
+  // it, as a blast does, and is kept a moment to be drawn.
+  backblasts = ageBackblasts(backblasts, dt);
+  for (const { cone, tuning: backblast, weapon, by } of behindTubes) {
+    const wounds = backblastWounds({
+      cone,
+      tuning: backblast,
+      by,
+      targets: rocketTargets(player, alive, enemies),
+      blocks: level.blocks,
+    });
+    const from = by === ROCKET.player ? player.position : cone.from;
+    hurt(
+      wounds.map(({ id, damage }) => ({ to: id, amount: damage, kind: 'blast', from })),
+      wounds,
+    );
+    backblasts = addBackblast(backblasts, {
+      cone,
+      weapon,
+      by,
+      reach: backblast.backblastLength,
+      angle: backblast.backblastAngle,
+    });
   }
 
   // Untouchable, she is not thrown either. Her velocity is all it changes: the next step moves her.
@@ -1507,6 +1633,15 @@ export function stepGame<S, P extends CutPiece>(
     dt,
   });
   fragments = swept.world.fragments;
+  // A rocket the laser cut is gone from the world too: its pieces fall as pieces.
+  if (ports.bodies) {
+    const left = new Set(swept.world.rockets.flying.map(({ id }) => id));
+    for (const { id } of rockets.flying) {
+      if (!left.has(id)) {
+        ports.bodies.remove(rocketBody(id));
+      }
+    }
+  }
   rockets = swept.world.rockets;
   for (const made of swept.cuts) {
     heard(hear('laserCut', made.at, ears));
@@ -1641,6 +1776,7 @@ export function stepGame<S, P extends CutPiece>(
       rockets,
       grenades,
       explosions,
+      backblasts,
       enemySounds: sounded.tracks,
       drones,
       droneShots,

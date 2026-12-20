@@ -136,7 +136,7 @@ function armsAsTheyWere(enemies: readonly EnemyDefinition[]): Arms {
       weapon: was(AS_THEY_WERE[id]),
       // Nothing held a gun back then but its holder's own rhythm: no wait of its own.
       fire: { mode: 'automatic', rate: Number.POSITIVE_INFINITY },
-      launcher: null,
+      rocket: null,
     })),
     bolts: Object.fromEntries(enemies.map(({ id }) => [id, was(AS_THEY_WERE[id])])),
     hold: AS_THEY_WERE.player.hold,
