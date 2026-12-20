@@ -1,5 +1,7 @@
 import { MAX_FRAME_TIME, STEP } from '@/modules/game/lib/clock';
+import type { Vec3 } from '@/modules/game/lib/level';
 import {
+  type CorrectionMoment,
   type CorrectionTally,
   REPORT_BOUNDS,
   type ReportMessage,
@@ -8,13 +10,14 @@ import type { Correction, CorrectionKind } from '@/modules/game/lib/onlineClient
 
 /**
  * What a page saw of its match, gathered between two reports to the game server: the frames it
- * drew, the time it was hidden, the inputs it sent, what the server's states set right of her, how
- * far ahead she was, the round trip, and the waits between states. Pure: the connection
+ * drew, the time it was hidden, the inputs it sent, what the server's states set right of her (and
+ * where the largest of the network's came), how far ahead she was, the round trip, the waits
+ * between states, and the glitches the player marked (key G). Pure: the connection
  * (`infra/playConnection.ts`) and the game (`engine/createOnlineGame.ts`) feed it what happens,
  * with when it happened on the page's own clock, and `reportOf` makes the `report` it sends.
  *
  * Every figure is the page's own, for the server's log: no rule reads it (the plan's decisions 51
- * to 54, in the API repo's `docs/engineering/two-player-online-multiplayer.md`).
+ * to 54, 61 and 62, in the API repo's `docs/engineering/two-player-online-multiplayer.md`).
  */
 
 /** How often the page reports, in ms. */
@@ -33,6 +36,14 @@ interface Tally {
 }
 
 const NO_TALLY: Tally = { count: 0, largest: 0 };
+
+/** Where and when a correction came, on the page's clock. */
+interface Moment {
+  /** When, on the page's clock (ms). */
+  at: number;
+  position: Vec3;
+  pending: number;
+}
 
 /** What a page saw since its last report. */
 export interface ReportWindow {
@@ -55,6 +66,8 @@ export interface ReportWindow {
   menu: number;
   rules: Tally;
   network: Tally;
+  /** Where and when the largest of `network` came, or `null` for none. */
+  networkAt: Moment | null;
   snaps: number;
   /** How far ahead she was last seen, and at most, in ms; `null` before the game. */
   ahead: number | null;
@@ -65,6 +78,9 @@ export interface ReportWindow {
   /** When the last state came, on this socket, or `null`. */
   lastState: number | null;
   stateGapMost: number;
+  /** Glitches the player marked, and when the first was, on the page's clock (ms), or `null`. */
+  marks: number;
+  markAt: number | null;
 }
 
 export interface StartReportParams {
@@ -91,6 +107,7 @@ export function startReport({ at, hidden }: StartReportParams): ReportWindow {
     menu: 0,
     rules: NO_TALLY,
     network: NO_TALLY,
+    networkAt: null,
     snaps: 0,
     ahead: null,
     aheadMost: null,
@@ -98,6 +115,8 @@ export function startReport({ at, hidden }: StartReportParams): ReportWindow {
     rttMost: null,
     lastState: null,
     stateGapMost: 0,
+    marks: 0,
+    markAt: null,
   };
 }
 
@@ -190,13 +209,34 @@ export function visibilityChanged(
   };
 }
 
-/** A correction a state made of her: counted by its kind, and its length kept if the largest. */
-export function corrected(window: ReportWindow, { kind, size, snapped }: Correction): ReportWindow {
+/** A correction a state made of her, at `at` on the page's clock. */
+export interface CorrectionNote {
+  correction: Correction;
+  at: number;
+}
+
+/**
+ * A correction a state made of her: counted by its kind, and its length kept if the largest; for
+ * the network's largest, where and when it came too.
+ */
+export function corrected(window: ReportWindow, { correction, at }: CorrectionNote): ReportWindow {
+  const { kind, size, snapped, position, pending } = correction;
   const was = window[kind];
   const tally: Record<CorrectionKind, Tally> = { rules: window.rules, network: window.network };
   tally[kind] = { count: was.count + 1, largest: Math.max(was.largest, size) };
+  const largest = kind === 'network' && (window.networkAt === null || size > was.largest);
 
-  return { ...window, ...tally, snaps: window.snaps + Number(snapped) };
+  return {
+    ...window,
+    ...tally,
+    networkAt: largest ? { at, position, pending } : window.networkAt,
+    snaps: window.snaps + Number(snapped),
+  };
+}
+
+/** The player marked a glitch (key G), at `at` on the page's clock. */
+export function marked(window: ReportWindow, at: number): ReportWindow {
+  return { ...window, marks: window.marks + 1, markAt: window.markAt ?? at };
 }
 
 /** A `pong`: the round trip it measured, in ms. */
@@ -227,6 +267,26 @@ function bounded(value: number, bound: number): number {
 /** A time within its bound, or `null` for none (or for what is not a number). */
 function boundedMs(value: number | null): number | null {
   return value === null || !Number.isFinite(value) ? null : bounded(value, REPORT_BOUNDS.ms);
+}
+
+/** A place as the report sends it: in metres, to a tenth, within its bound. */
+function sentMetres(value: number): number {
+  const { metres } = REPORT_BOUNDS;
+  // A hair below zero rounds to -0: sent as 0.
+  const tenths = Math.round(value * 10) / 10 || 0;
+
+  return Number.isFinite(value) ? Math.min(metres, Math.max(-metres, tenths)) : 0;
+}
+
+/** Where and when a correction came, as the report sends it: its time since the report began. */
+function sentMoment({ at, position, pending }: Moment, since: number): CorrectionMoment {
+  return {
+    ms: bounded(at - since, REPORT_BOUNDS.ms),
+    x: sentMetres(position.x),
+    y: sentMetres(position.y),
+    z: sentMetres(position.z),
+    pending: bounded(pending, REPORT_BOUNDS.count),
+  };
 }
 
 /** A tally as the report sends it: the count, and the largest in cm to a hundredth. */
@@ -263,12 +323,15 @@ export function reportOf(window: ReportWindow, at: number): ReportMade {
     menu: bounded(window.menu, REPORT_BOUNDS.count),
     rules: sentTally(window.rules),
     network: sentTally(window.network),
+    networkAt: window.networkAt === null ? null : sentMoment(window.networkAt, window.since),
     snaps: bounded(window.snaps, REPORT_BOUNDS.count),
     aheadMs: boundedMs(window.ahead),
     aheadMostMs: boundedMs(window.aheadMost),
     rttMs: boundedMs(window.rtt),
     rttMostMs: boundedMs(window.rttMost),
     stateGapMostMs: bounded(window.stateGapMost, REPORT_BOUNDS.ms),
+    marks: bounded(window.marks, REPORT_BOUNDS.count),
+    markMs: window.markAt === null ? null : bounded(window.markAt - window.since, REPORT_BOUNDS.ms),
   };
   const next: ReportWindow = {
     ...startReport({ at, hidden: window.hiddenSince !== null }),

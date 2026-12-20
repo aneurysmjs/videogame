@@ -26,6 +26,11 @@ export const KEY_BINDINGS = {
   /** Reloads the weapon in her hand, if it has a magazine that is not full. */
   reload: ['KeyR'],
   /**
+   * Online only: marks a glitch the player saw, for the game server's log (the page's report). A
+   * game on its own reads nothing from it.
+   */
+  mark: ['KeyG'],
+  /**
    * What the left button fires: her gun (1), her launcher (2), her grenade launcher (3) or her
    * laser (4).
    */
@@ -39,6 +44,7 @@ const BOUND_CODES: ReadonlySet<string> = new Set(Object.values(KEY_BINDINGS).fla
 const JUMP_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.jump);
 const RELOAD_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.reload);
 const RUN_CODES: readonly string[] = KEY_BINDINGS.run;
+const MARK_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.mark);
 
 /** The weapon each key picks. */
 const PICKS: ReadonlyMap<string, WeaponKey> = new Map([
@@ -56,6 +62,8 @@ export interface KeyboardState {
   pickQueued: WeaponKey | null;
   /** Whether the reload key has been pressed since a step last read it: two presses are one. */
   reloadQueued: boolean;
+  /** The mark key's presses since a step last read them: each press is a mark. */
+  marksQueued: number;
 }
 
 /** The parts of a `KeyboardEvent` the game looks at. */
@@ -72,6 +80,7 @@ export const INITIAL_KEYBOARD: KeyboardState = {
   jumpQueued: false,
   pickQueued: null,
   reloadQueued: false,
+  marksQueued: 0,
 };
 
 /**
@@ -95,6 +104,8 @@ export function keyDown(state: KeyboardState, press: KeyPress): KeyboardState {
     pickQueued: PICKS.get(press.code) ?? state.pickQueued,
     // A held reload key is not pressed again and again.
     reloadQueued: state.reloadQueued || (RELOAD_CODES.has(press.code) && !press.repeat),
+    // Nor is a held mark key.
+    marksQueued: state.marksQueued + Number(MARK_CODES.has(press.code) && !press.repeat),
   };
 }
 
@@ -169,4 +180,17 @@ export function readReloadKey(state: KeyboardState): ReloadKeyRead {
  */
 export function isRunning(state: KeyboardState): boolean {
   return RUN_CODES.some((code) => state.pressed.has(code));
+}
+
+export interface MarkKeyRead {
+  marks: number;
+  state: KeyboardState;
+}
+
+/** How many times the mark key was pressed since the last step, and the state after it (consumed). */
+export function readMarkKey(state: KeyboardState): MarkKeyRead {
+  return {
+    marks: state.marksQueued,
+    state: state.marksQueued === 0 ? state : { ...state, marksQueued: 0 },
+  };
 }

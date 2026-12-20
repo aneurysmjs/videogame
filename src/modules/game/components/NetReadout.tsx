@@ -34,6 +34,8 @@ interface NetReadoutProps {
    * round trip.
    */
   detailed: boolean;
+  /** The player has just marked a glitch (key G): the corner says so, for a moment. */
+  marked?: boolean;
   className?: string;
 }
 
@@ -54,10 +56,10 @@ const Row: FC<RowProps> = ({ label, children }) => (
  * when no state has come for a second; the admin also sees the buffer's depth, what comes in a
  * second, how far ahead of the server her character is, and what the server set right of it, kept
  * apart by why (`lib/onlineClient/prediction.ts`): the rules disagreed, or the network made an
- * input late. It reads what it shows itself, twice a second, so the page around it is not drawn
+ * input late. Every player sees "Marked" for a moment after pressing G to mark a glitch. It reads what it shows itself, twice a second, so the page around it is not drawn
  * again.
  */
-export const NetReadout: FC<NetReadoutProps> = ({ read, detailed, className }) => {
+export const NetReadout: FC<NetReadoutProps> = ({ read, detailed, marked = false, className }) => {
   const { t } = useTranslation();
   const [now, setNow] = useState<Readout>(read);
 
@@ -92,6 +94,7 @@ export const NetReadout: FC<NetReadoutProps> = ({ read, detailed, className }) =
           {t('online.readout.waiting')}
         </output>
       )}
+      {marked && <output className="font-medium">{t('online.readout.marked')}</output>}
       <dl aria-label={t('online.readout.label')} className="flex flex-col gap-0.5">
         <Row label={t('online.readout.round_trip')}>{ms(now.roundTrip)}</Row>
         {detailed && (

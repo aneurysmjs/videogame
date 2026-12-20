@@ -21,7 +21,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   weapon in her hand, if it has a magazine that is not full and rounds to fill it from (a
   magazine with a `reserve` reloads only while spare rounds are left: see Weapons;
   `readReloadKey`, once a press, key
-  repeat ignored; with Cmd or Ctrl it is the browser's). Q and E are not the game's.
+  repeat ignored; with Cmd or Ctrl it is the browser's). G marks a glitch the player saw, in an
+  online match only (`readMarkKey`, once a press, key repeat ignored): the page's next report
+  tells the game server's log, and "Marked" shows in the corner for a second (see
+  [online-matches.md](../online-matches.md)); a game on its own reads nothing from it. Q and E
+  are not the game's.
   - **She faces what the crosshair is on, walking or standing**: turn the camera and she turns
     with it. Each step, the step takes the point under the crosshair (`aimPoint` along the aim
     ray through the middle of the view: an enemy where it stood, else a block or the floor) and

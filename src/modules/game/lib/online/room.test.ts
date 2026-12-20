@@ -143,6 +143,20 @@ function playerOf(room: Room, index: number): PlayerState {
   return seat.player;
 }
 
+/** Seat 0's player in each of `rooms`. */
+function pathOf(rooms: readonly Room[]): PlayerState[] {
+  return rooms.map((room) => playerOf(room, 0));
+}
+
+/** Seat 0's player in `steady`, at each of `rooms`' last input used: where those inputs put her. */
+function steadyAlong(rooms: readonly Room[], steady: readonly Room[]): (PlayerState | undefined)[] {
+  const byInput = new Map(
+    steady.map((room) => [room.seats[0]?.queue.last?.seq, playerOf(room, 0)]),
+  );
+
+  return rooms.map((room) => byInput.get(room.seats[0]?.queue.last?.seq));
+}
+
 /** Whether `player` stands inside one of `level`'s blocks. */
 function inABlock(player: PlayerState, level: Level): boolean {
   return level.blocks.some((block) => overlaps(playerBox(player.position), block));
@@ -329,9 +343,34 @@ describe('a room', () => {
     // Catching up, two steps a tick; and no input of hers was thrown away for the stall.
     expect(Math.max(...moves)).toBeGreaterThan((1.9 * SPEED) / 60);
     expect(stalled.room.seats[0]?.queue.caughtUp).toBeGreaterThan(40);
-    // She ends close to where the same keys put her with no stall: the repeats moved her on a
-    // few steps, which the drain then takes back.
-    expect(Math.abs(from(stalled.room) - from(steady.room))).toBeLessThan(0.5);
+    // She waited for her inputs, unstepped: at every tick she is where the same inputs put her
+    // with no stall, as her page had her.
+    expect(pathOf(stalled.rooms)).toEqual(steadyAlong(stalled.rooms, steady.rooms));
+  });
+
+  it('keeps her to the path her own inputs make, however late they come', () => {
+    // Her wander among the test level's blocks (turns, strafes, jumps), held by the link for a
+    // second and a half in every 200 ticks, then let go together: no tick steps her with an input
+    // she did not send, so no state has her anywhere her page did not.
+    const held = (tick: number) => tick % 200 > 100 && tick % 200 <= 190;
+    const stalled = play(seated(), {
+      ticks: 1200,
+      inputs: (tick, seat) =>
+        seat !== 0 || held(tick)
+          ? []
+          : tick % 200 === 191
+            ? Array.from({ length: 91 }, (_, at) => wander(tick - 90 + at, 0)).flat()
+            : wander(tick, 0),
+    });
+    const steady = play(seated(), {
+      ticks: 1200,
+      inputs: (tick, seat) => (seat === 0 ? wander(tick, 0) : []),
+    });
+
+    expect(pathOf(stalled.rooms)).toEqual(steadyAlong(stalled.rooms, steady.rooms));
+    // Made up after each stall, and none of her inputs dropped.
+    expect(stalled.room.seats[0]?.queue.caughtUp).toBeGreaterThan(0);
+    expect(stalled.room.seats[0]?.queue.dropped).toBe(0);
   });
 
   it('lets players pass through each other', () => {

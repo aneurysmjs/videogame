@@ -16,7 +16,7 @@ character predicted from them, the others a little in the past. Running it on on
   once; once welcomed, the address names the room (`replace`), and back in the lobby it does
   not.
 - **The connection** (`infra/playConnection.ts`) asks the API for a ticket, opens the socket
-  the ticket names, sends `hello` (protocol version 2) and pings every 2 s once seated. What a close means is
+  the ticket names, sends `hello` (protocol version 3) and pings every 2 s once seated. What a close means is
   `lib/onlineClient/session.ts`'s, by the reason the server gave: a drop returns to the seat
   with the resume token (0.5 s, doubling to 8 s, a quarter either way) while the seat's 30 s
   last, then joins once more with a new ticket, then says "Lost the connection" (Rejoin, Back
@@ -54,13 +54,17 @@ character predicted from them, the others a little in the past. Running it on on
   time (`ack` went on as the tick did), so her step and the server's disagree, which a test
   holds at zero (`prediction.test.ts`, digit for digit against `stepRoom`). **The network's**:
   an input came late, held up by the network or by a frame of the page's that came late (a
-  stall of 120 ms empties the server's queue), and the server stepped her again with the last
-  one, held her still, dropped one of too many, or played a flood out two a tick after a stall
+  stall of 120 ms empties the server's queue). The server waits for her inputs rather than step
+  her with anything else, and plays them out two a tick when they come
   (`lib/online/inputQueue.ts`, whose cushion grows for an uneven link: "Ahead" shows that
-  wait too). Prediction cannot foresee those, so a late input going up is corrected, by up to
-  what she walked; after a stall of up to two seconds, little, since the server plays her
-  inputs out rather than dropping them. A late state coming down is not: the inputs reached the
-  server in time. `predictionPlay.test.ts` plays whole matches through
+  wait too), so a stall of up to two seconds leaves her where her page put her. What is left is
+  the page's own limit: past 1 s ahead she stands, and each state then lets one more input in
+  and moves her by its step, a correction of a step or two: 0.2 m at a run, up to 0.37 m for
+  a player hopping on and off blocks (the live stalls of 1.3 and 1.8 s, replayed through the
+  relay). Past two seconds the server
+  stands her still, as before, and a burst too large for the queue loses its oldest: either can
+  still pull her page back. A late state coming down is not corrected: the inputs
+  reached the server in time. `predictionPlay.test.ts` plays whole matches through
   a simulated slow link (`lib/onlineClient/lag.ts`), and the relay `pnpm server:lag` adds the
   same to a browser's.
 
@@ -73,10 +77,13 @@ character predicted from them, the others a little in the past. Running it on on
   hidden tab),
   the steps a pause past 250 ms cost, the time hidden, the inputs sent (asking to move, with the
   menu open), the corrections by kind (as the readout counts them) and snaps, "Ahead" now and at
-  most, the round trip now and at most, and the longest wait between two states. Each figure is
-  held within the protocol's bounds (`REPORT_BOUNDS`) before it goes, so the server never refuses
-  one. The view hands the connection each frame and each correction (`onFrame`,
-  `onCorrection`). With the server's own timings, it tells a network that held the inputs from a
+  most, the round trip now and at most, and the longest wait between two states; where and when
+  the network's largest correction came (`networkAt`: its time into the report, where she was
+  predicted before it, to a tenth of a metre, and the inputs it stepped again), to find what she
+  ran into; and the glitches the player marked with G (`marks`, and the first's time). Each
+  figure is held within the protocol's bounds (`REPORT_BOUNDS`) before it goes, so the server
+  never refuses one. The view hands the connection each frame, each correction and each mark
+  (`onFrame`, `onCorrection`, `onMark`). With the server's own timings, it tells a network that held the inputs from a
   page that stopped sending ([game-server.md](game-server.md), "Its log").
 - **What the players see** (`OnlineMatch`): the room's code, Copy link and the seats; a status
   line (connecting, reconnecting, "… joined", "… is reconnecting", "… is back", "… left");
@@ -84,7 +91,9 @@ character predicted from them, the others a little in the past. Running it on on
   corner (`NetReadout`), and for the admin the buffer's depth, states a second, KB/s received,
   frames it could not read, how far ahead of the server her character is ("Ahead", in ms),
   and the corrections since the match began, each kind's count and its largest in cm
-  ("Corrected, rules", "Corrected, network").
+  ("Corrected, rules", "Corrected, network"). Any player can press G to mark a glitch they saw:
+  the corner says "Marked" for a second, and the next report tells the server's log when, so a
+  live check can be read beside what the players saw.
 - **The two versions** a `hello` carries come from `PLAY_VERSIONS` (`infra/playVersions.ts`):
   `vite.config.mts` works them out with `config/vite/playVersions.ts`, as the server's build
   does, and writes them in as `__PLAY_VERSIONS__` (`playVersions.test.ts` checks them against

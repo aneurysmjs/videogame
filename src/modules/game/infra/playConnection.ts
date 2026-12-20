@@ -29,6 +29,7 @@ import {
   type FrameNote,
   frameDrawn,
   inputSent,
+  marked,
   pongHeard,
   REPORT_EVERY,
   REPORT_FLOOR,
@@ -186,8 +187,10 @@ export interface PlayConnection {
   stats(): NetStats;
   /** A frame the page drew, and how far ahead her prediction was in it: for the report. */
   noteFrame(frame: FrameNote): void;
-  /** A correction a state made of her: for the report. */
+  /** A correction a state made of her: for the report, with when it came. */
   noteCorrection(correction: Correction): void;
+  /** The player marked a glitch (key G): for the report, with when. */
+  noteMark(): void;
   /** Leave, quietly: nothing is told to the page after it. */
   dispose(): void;
 }
@@ -514,7 +517,11 @@ export function createPlayConnection(
     },
 
     noteCorrection(correction) {
-      report = corrected(report, correction);
+      report = corrected(report, { correction, at: now() });
+    },
+
+    noteMark() {
+      report = marked(report, now());
     },
 
     dispose() {

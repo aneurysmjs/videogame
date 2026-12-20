@@ -8,6 +8,7 @@ import {
   keyUp,
   isRunning,
   readIntent,
+  readMarkKey,
   readReloadKey,
   readWeaponKey,
 } from '@/modules/game/lib/keyboard';
@@ -21,6 +22,8 @@ export interface KeyboardInput {
   readReloadKey(): boolean;
   /** Whether the run key (Shift) is held now. Consumes nothing. */
   running(): boolean;
+  /** How many times the mark key was pressed since the last step. Consumes the presses. */
+  readMarkKey(): number;
   dispose(): void;
 }
 
@@ -77,6 +80,13 @@ export function createKeyboardInput(target: HTMLElement): KeyboardInput {
     },
 
     running: () => isRunning(state),
+
+    readMarkKey() {
+      const result = readMarkKey(state);
+      state = result.state;
+
+      return result.marks;
+    },
 
     dispose() {
       target.removeEventListener('keydown', onKeyDown);
