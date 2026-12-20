@@ -114,6 +114,7 @@ import {
   type ShownBeam,
 } from '@/modules/game/lib/laser';
 import type { Level, Vec3 } from '@/modules/game/lib/level';
+import { characterOf, defaultLoadout } from '@/modules/game/lib/loadout';
 import { type MagazineReport, magazineOf, reloadShare } from '@/modules/game/lib/magazine';
 import {
   createPlayerState,
@@ -247,7 +248,12 @@ export interface GameSetupParams {
   seed: number;
   mode?: EnemyMode;
   untouchable?: boolean;
-  /** What she carries: her definition's own loadout unless another is given. */
+  /**
+   * Who plays and what she carries: her file's own loadout (`defaultLoadout`) unless another is
+   * given. Its character must be the content's (`characterOf`). What a pick may be is
+   * `loadoutProblems`', which the screen and the server check: the game plays any loadout of her
+   * keys.
+   */
   loadout?: Loadout;
 }
 
@@ -264,14 +270,15 @@ export function gameSetup({
   seed,
   mode = 'fighting',
   untouchable = false,
-  loadout = content.player.loadout,
+  loadout = defaultLoadout(content.player),
 }: GameSetupParams): GameSetup {
   const level = levelOf(content, id);
+  const character = characterOf(content, loadout.character);
 
   return {
     level,
     content,
-    carried: carriedOf(content.player, content.weapons, loadout),
+    carried: carriedOf(character, content.weapons, loadout),
     world: createEnemyWorld(level, rosterOf(armouryOf(content, level), tuning), seed),
     tuning,
     mode,

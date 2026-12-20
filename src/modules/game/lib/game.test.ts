@@ -11,6 +11,7 @@ import {
   type Content,
   defaultTuning,
   type LevelDefinition,
+  type Loadout,
   type PlayerDefinition,
   type WeaponDefinition,
 } from '@/modules/game/lib/content';
@@ -97,6 +98,7 @@ import {
 } from '@/modules/game/lib/keyboard';
 import { LASER } from '@/modules/game/lib/laser';
 import { at, type Block, type Vec3 } from '@/modules/game/lib/level';
+import { defaultLoadout } from '@/modules/game/lib/loadout';
 import type { Magazine } from '@/modules/game/lib/magazine';
 import {
   buttonDown,
@@ -4223,5 +4225,37 @@ describe('her weapons in a fight, whatever the frame rate (phase 12 of the weapo
     expect(heardAt(steps, 'grenadeLaunch')).toEqual([195]);
     expect(heardAt(steps, 'rocketLaunch')).toEqual([435]);
     expect(beamOn).toEqual([...from(270, 329), ...from(360, 374)]);
+  });
+});
+
+describe('gameSetup, given a loadout', () => {
+  const { player } = TEST_CONTENT;
+  const setupWith = (loadout?: Loadout) =>
+    gameSetup({ content: TEST_CONTENT, level: 'test-level', tuning: TUNING, seed: 1, loadout });
+  const carriedIds = (setup: GameSetup) => setup.carried.map(({ weapon }) => weapon.id);
+
+  it('plays her own loadout when none is given: her file’s, on her keys in its order', () => {
+    expect(carriedIds(setupWith())).toEqual(player.loadout.weapons);
+    expect(setupWith().carried).toEqual(setupWith(defaultLoadout(player)).carried);
+  });
+
+  it('plays the loadout it is given, whole, its first weapon on key 1', () => {
+    const setup = setupWith({ character: player.id, weapons: [TEST_LASER.id, TEST_GUN.id] });
+
+    expect(carriedIds(setup)).toEqual([TEST_LASER.id, TEST_GUN.id]);
+    expect(createGameState(setup).armed).toBe(1);
+  });
+
+  it('plays any loadout of her keys, over her cap too: the cap is a pick’s', () => {
+    const three = [TEST_GUN.id, TEST_LAUNCHER.id, TEST_LASER.id];
+
+    expect(three.length).toBeGreaterThan(player.carries.weapons);
+    expect(carriedIds(setupWith({ character: player.id, weapons: three }))).toEqual(three);
+  });
+
+  it('refuses a loadout for a character the content does not have', () => {
+    expect(() => setupWith({ character: 'someone', weapons: [TEST_GUN.id] })).toThrow(
+      `No character "someone" (there is "${player.id}").`,
+    );
   });
 });

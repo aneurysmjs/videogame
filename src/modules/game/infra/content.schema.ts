@@ -249,6 +249,7 @@ export const enemyDefinitionSchema = z.strictObject({
 }) satisfies z.ZodType<EnemyDefinition>;
 
 export const playerDefinitionSchema = z.strictObject({
+  id: nameSchema,
   notes: z.string(),
   model: nameSchema,
   clips: clipMapSchema.optional(),
@@ -256,6 +257,7 @@ export const playerDefinitionSchema = z.strictObject({
   hold: holdSchema,
   holds: z.record(nameSchema, holdSchema).optional(),
   arsenal: z.array(nameSchema).min(1),
+  carries: z.strictObject({ weapons: z.number().int().min(1).max(WEAPON_KEYS.length) }),
   loadout: z.strictObject({ weapons: z.array(nameSchema).min(1).max(WEAPON_KEYS.length) }),
 }) satisfies z.ZodType<PlayerDefinition>;
 

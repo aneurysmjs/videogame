@@ -313,15 +313,15 @@ export function heldAt(player: Pick<PlayerDefinition, 'hold' | 'holds'>, id: str
 }
 
 /**
- * Her weapons as she carries them (`Carried`, `lib/inventory.ts`): those of `loadout`, her
- * definition's own unless another is given, in the order of her keys, each held where she holds it
- * (`heldAt`). A loadout with none, or with more than she has keys, is a mistake, and says so; what
- * else a loadout may be is `weaponProblems`'.
+ * Her weapons as she carries them (`Carried`, `lib/inventory.ts`): those of `loadout` (a whole
+ * loadout or her file's own, which it is unless another is given), in the order of her keys, each
+ * held where she holds it (`heldAt`). A loadout with none, or with more than she has keys, is a
+ * mistake, and says so; what else a loadout may be is `loadoutProblems`' (`lib/loadout.ts`).
  */
 export function carriedOf(
   player: PlayerDefinition,
   weapons: readonly WeaponDefinition[],
-  loadout: Loadout = player.loadout,
+  loadout: Pick<Loadout, 'weapons'> = player.loadout,
 ): Carried<CarriedWeapon> {
   const ids = loadout.weapons;
   if (ids.length === 0 || ids.length > WEAPON_KEYS.length) {
@@ -469,14 +469,12 @@ function repeatedIn(values: readonly string[]): string[] {
 }
 
 /**
- * What is wrong with what she carries: her arsenal names weapons there are, each once; her loadout
- * carries weapons of her arsenal, one to as many as she has keys, each on one key only (what a
- * weapon has been through is kept by its id, so two keys of one weapon would share one cooldown,
- * one magazine and one heat) and one beam at most (her laser's beam is one: `GameState.laser`);
- * and a hold of her own is for a weapon of her arsenal.
+ * What is wrong with what she may carry: her arsenal names weapons there are, each once, and a
+ * hold of her own is for a weapon of her arsenal. What she carries (her loadout) is held to her
+ * arsenal by `defaultLoadoutProblems` (`lib/loadout.ts`), as a pick is.
  */
 function herWeaponProblems({ player, weapons }: Pick<Content, 'player' | 'weapons'>): string[] {
-  const { arsenal, loadout, holds = {} } = player;
+  const { arsenal, holds = {} } = player;
   const problems: string[] = [];
 
   for (const id of arsenal.filter((each) => !findWeapon(weapons, each))) {
@@ -484,31 +482,6 @@ function herWeaponProblems({ player, weapons }: Pick<Content, 'player' | 'weapon
   }
   for (const id of repeatedIn(arsenal)) {
     problems.push(`The player's arsenal has "${id}" more than once: each weapon is in it once.`);
-  }
-
-  const carried = loadout.weapons;
-  if (carried.length === 0 || carried.length > WEAPON_KEYS.length) {
-    problems.push(
-      `The player's loadout carries ${carried.length} weapons: she carries 1 to ${WEAPON_KEYS.length}, one a key.`,
-    );
-  }
-  for (const id of carried.filter((each) => !arsenal.includes(each))) {
-    problems.push(`The player's loadout carries "${id}", which is not in her arsenal.`);
-  }
-  for (const id of repeatedIn(carried)) {
-    problems.push(
-      `The player's loadout carries "${id}" on more than one key: a weapon is on one key only (what it has been through is kept by its id, so the keys would share one cooldown and one magazine).`,
-    );
-  }
-  const beams = carried.filter((id) => {
-    const weapon = findWeapon(weapons, id);
-
-    return weapon !== null && firesBeam(weapon);
-  });
-  if (beams.length > 1) {
-    problems.push(
-      `The player's loadout carries ${beams.length} weapons that fire a beam (${beams.join(', ')}): she has one beam, so one of them at most.`,
-    );
   }
 
   for (const id of Object.keys(holds).filter((each) => !arsenal.includes(each))) {
@@ -560,7 +533,8 @@ function enemyWeaponProblems({ enemies, weapons }: Pick<Content, 'enemies' | 'we
 /**
  * What is wrong with the weapons of `content`, and with who carries which, each as a sentence that
  * says what to fix (`contentProblems` gives them with the rest): one weapon to an id; every
- * enemy carries one there is; her arsenal and her loadout hold together (`herWeaponProblems`); a
+ * enemy carries one there is; her arsenal names weapons there are (`herWeaponProblems`; her
+ * loadout is `defaultLoadoutProblems`', in `lib/loadout.ts`); a
  * weapon fires rockets or grenades, not both, how it fires holds together (`fireProblems`), and
  * so does its salvo (`salvoProblems`); an enemy carries nothing only she may
  * (`enemyWeaponProblems`); and every weapon is gripped before it is steadied, both short of its

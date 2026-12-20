@@ -243,6 +243,24 @@ describe('holds and weapons', () => {
     );
   });
 
+  it('wants her file to say who she is and how many weapons a pick of hers carries', () => {
+    const { id: _id, ...nameless } = player;
+    const carrying = (weapons: number) => files({ player: { ...player, carries: { weapons } } });
+
+    expect(readContent(files()).player.id).toBe(player.id);
+    expect(readContent(files()).player.carries).toEqual(player.carries);
+    expect(() => readContent(files({ player: nameless }))).toThrow(/player\.json.*id/s);
+    expect(() => readContent(files({ player: { ...player, id: 'her name' } }))).toThrow(
+      /player\.json.*id/s,
+    );
+    // One at least, and no more than she has keys.
+    expect(() => readContent(carrying(1))).not.toThrow();
+    expect(() => readContent(carrying(4))).not.toThrow();
+    for (const wrong of [0, 5, 1.5]) {
+      expect(() => readContent(carrying(wrong))).toThrow(/player\.json.*carries/s);
+    }
+  });
+
   it('refuses her file with a weapon on a field of its own, as her keys once were', () => {
     const old = { ...player, weapon: player.loadout.weapons[0] };
 

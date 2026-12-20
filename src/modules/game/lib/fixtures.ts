@@ -728,6 +728,7 @@ export const TEST_CONTENT: Content = {
     TEST_BRUTE,
   ],
   player: {
+    id: 'test-player',
     notes: '',
     model: 'player',
     tuning: TEST_TUNING.character,
@@ -736,6 +737,9 @@ export const TEST_CONTENT: Content = {
     // Her four weapons, on keys 1 to 4 in this order: her gun, her launcher, her grenade launcher
     // and her laser.
     arsenal: HER_FOUR,
+    // A pick carries 2 at most; her own loadout carries all four, as the shipped one does until
+    // there is a screen to pick one (`defaultLoadoutProblems`).
+    carries: { weapons: 2 },
     loadout: { weapons: HER_FOUR },
   },
   // By id, as `readContent` sorts them.

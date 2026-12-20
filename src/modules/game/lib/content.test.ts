@@ -278,21 +278,22 @@ describe('contentProblems', () => {
     ]);
   });
 
-  it('wants her loadout to be weapons of her arsenal, one to four, each on one key', () => {
-    const { arsenal } = TEST_CONTENT.player;
+  it('wants her loadout to be weapons of her arsenal, one to four (her keys, not her cap), each on one key', () => {
+    const { arsenal, id } = TEST_CONTENT.player;
     const carrying = (weapons: string[]) =>
       her({ arsenal: [...arsenal, TEST_RIFLE.id], loadout: { weapons } });
 
     expect(contentProblems(carrying([]), LIBRARY)).toEqual([
-      expect.stringContaining(`The player's loadout carries 0 weapons: she carries 1 to 4`),
+      `The player's loadout carries 0 weapons: "${id}" carries 1 to 4, one a key.`,
     ]);
     expect(contentProblems(carrying([...arsenal, TEST_RIFLE.id]), LIBRARY)).toEqual([
       expect.stringContaining(`The player's loadout carries 5 weapons`),
     ]);
+    // Over her cap of 2 (a pick's), within her keys: her own loadout until there is a screen.
+    expect(TEST_CONTENT.player.carries.weapons).toBeLessThan(arsenal.length);
+    expect(contentProblems(carrying(arsenal), LIBRARY)).toEqual([]);
     expect(contentProblems(her({ loadout: { weapons: [TEST_RIFLE.id] } }), LIBRARY)).toEqual([
-      expect.stringContaining(
-        `The player's loadout carries "${TEST_RIFLE.id}", which is not in her arsenal`,
-      ),
+      `The player's loadout carries "${TEST_RIFLE.id}", which is not in the arsenal of "${id}".`,
     ]);
     expect(contentProblems(carrying([TEST_GUN.id, TEST_GUN.id]), LIBRARY)).toEqual([
       expect.stringContaining(`carries "${TEST_GUN.id}" on more than one key`),

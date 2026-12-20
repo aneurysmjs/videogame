@@ -10,6 +10,7 @@ import type { HeatTuning } from '@/modules/game/lib/heat';
 import type { HitscanTuning } from '@/modules/game/lib/hitscan';
 import type { SwitchTuning } from '@/modules/game/lib/inventory';
 import { type Box, COVER, type Level } from '@/modules/game/lib/level';
+import { defaultLoadoutProblems } from '@/modules/game/lib/loadout';
 import { type MagazineTuning, magazineSettingsOf } from '@/modules/game/lib/magazine';
 import type { AimTuning } from '@/modules/game/lib/mouse';
 import type { PropFit } from '@/modules/game/lib/propFit';
@@ -96,6 +97,12 @@ export interface EnemyDefinition {
 
 /** The player: `content/player.json`. */
 export interface PlayerDefinition {
+  /**
+   * Who she is, as a loadout names her (`Loadout.character`): what a pick of hers is kept under
+   * and checked against (`characterOf`). Her file will be named for it once the characters are a
+   * folder of their own (`content/characters/<id>.json`), as a weapon's is.
+   */
+  id: string;
   notes: string;
   /** Her folder in `assets/characters/`. */
   model: string;
@@ -119,22 +126,43 @@ export interface PlayerDefinition {
    * one of them, whatever it fires.
    */
   arsenal: string[];
-  /** What she carries into a game when no other loadout is given (`gameSetup`). */
-  loadout: Loadout;
+  /** How many of each kind of thing she may carry into a game: a pick's caps (`loadoutRulesOf`). */
+  carries: CarryCaps;
+  /**
+   * What she carries into a game when none is picked (`defaultLoadout`, `gameSetup`). Until there
+   * is a screen to pick one, it is held to her keys, not to her cap (`defaultLoadoutProblems`).
+   */
+  loadout: DefaultLoadout;
+}
+
+/** How many of each kind of thing a character may carry into a game: her weapons, for now. */
+export interface CarryCaps {
+  /** Weapons at most, on her keys: 1 to as many as she has keys (`WEAPON_KEYS`). */
+  weapons: number;
 }
 
 /**
- * What a character carries into a game: her weapons, picked from her `arsenal`. A rule for the
- * game, which takes it as it is given: what a loadout may be is `weaponProblems`'.
+ * What a game is played with: who plays, and what she carries, picked from her `arsenal`. The game
+ * takes it as it is given, so long as it is the content's character (`gameSetup`); what a pick may
+ * be is `loadoutProblems`'. What a loadout gains (her drones) is one more field: whatever takes
+ * one takes it whole.
  */
 export interface Loadout {
+  /** Who plays, by her id (`PlayerDefinition.id`). */
+  character: string;
   /**
    * Her weapons, by their ids, in the order of her keys: the first on key 1 (in her hand as a game
    * starts), the next on 2, and so on. Each once, one beam at most, as many as she has keys at
-   * most (`WEAPON_KEYS`).
+   * most (`WEAPON_KEYS`), and as many as she `carries` in a pick.
    */
-  weapons: string[];
+  weapons: readonly string[];
 }
+
+/**
+ * A character's own loadout, as her file says it: a `Loadout` but for who plays, which is the
+ * file's. Whatever a loadout gains, it gains.
+ */
+export type DefaultLoadout = Omit<Loadout, 'character'>;
 
 /**
  * A weapon: `content/weapons/<id>.json`. What it looks like, the three places on it its holder
@@ -450,9 +478,10 @@ function filesNamed({ enemies, sounds }: Content): [string, string][] {
  * What is wrong with `content` that its schema can't see, each as a sentence that says what to
  * fix; none, and it is fit to ship. Every sound it names is a recording in `library` (file
  * names); its weapons, and who carries which, are as the registry wants them (`weaponProblems`,
- * `lib/weaponRegistry.ts`: one weapon to an id, every one a character names there, her keys each
- * carrying what they are for and a weapon on one key only, how each fires, its salvo, what no enemy
- * may carry, its points in order); and its numbers keep what the rules assume: an enemy chasing is
+ * `lib/weaponRegistry.ts`: one weapon to an id, every one a character names there, how each
+ * fires, its salvo, what no enemy may carry, its points in order); her own loadout keeps to her
+ * arsenal, a weapon on one key only and one beam at most (`defaultLoadoutProblems`,
+ * `lib/loadout.ts`); and its numbers keep what the rules assume: an enemy chasing is
  * slower than the player (or nobody gets away), every weapon is held over a barricade (or "low
  * enough to shoot over" stops being true), an enemy's at its eye and within its shoulders (where
  * the rules check its line of fire), and the laser's hum never drowns an enemy firing.
@@ -475,6 +504,7 @@ export function contentProblems(content: Content, library: readonly string[]): s
   }
 
   problems.push(...weaponProblems(content));
+  problems.push(...defaultLoadoutProblems(content));
 
   for (const { id, tuning, hold } of enemies) {
     if (hold.height !== ENEMY.eyeHeight) {

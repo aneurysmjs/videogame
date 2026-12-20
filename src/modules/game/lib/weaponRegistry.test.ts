@@ -39,6 +39,7 @@ import { createGameState, type GameInput, gameSetup, stepGame } from '@/modules/
 import { grenadeSettingsOf } from '@/modules/game/lib/grenades';
 import { onKey } from '@/modules/game/lib/inventory';
 import { at } from '@/modules/game/lib/level';
+import { defaultLoadoutProblems } from '@/modules/game/lib/loadout';
 import { createBoxLaserPort } from '@/modules/game/lib/testLaserPort';
 import { unit, sub } from '@/modules/game/lib/vec3';
 import {
@@ -447,7 +448,7 @@ describe('weaponProblems', () => {
 
   it('is what the content checks say of its weapons, in their order', () => {
     const broken = {
-      ...withHer({ loadout: { weapons: [TEST_LASER.id, TEST_LASER.id] } }),
+      ...withHer({ arsenal: [...TEST_CONTENT.player.arsenal, TEST_GUN.id] }),
       weapons: TEST_CONTENT.weapons.map((each) =>
         each.id === TEST_RIFLE.id ? { ...each, magazine: TEST_MAGAZINE } : each,
       ),
@@ -462,12 +463,13 @@ describe('weaponProblems', () => {
     expect(contentProblems(broken, library)).toEqual(weaponProblems(broken));
   });
 
-  it('wants a weapon on one of her keys only: its state is kept by its id', () => {
+  it('leaves what she carries to the loadout’s rules: a weapon on two of her keys is theirs', () => {
     const twice = withHer({
       loadout: { weapons: [TEST_GUN.id, TEST_LAUNCHER.id, TEST_LAUNCHER.id] },
     });
 
-    expect(weaponProblems(twice)).toEqual([
+    expect(weaponProblems(twice)).toEqual([]);
+    expect(defaultLoadoutProblems(twice)).toEqual([
       `The player's loadout carries "${TEST_LAUNCHER.id}" on more than one key: a weapon is on one key only (what it has been through is kept by its id, so the keys would share one cooldown and one magazine).`,
     ]);
   });
