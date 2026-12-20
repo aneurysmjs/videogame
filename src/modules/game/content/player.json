@@ -1,5 +1,5 @@
 {
-  "notes": "Her hold is what her arms reach (they are short). She carries the compact gun, on key 1, and switches to the rocket launcher with key 2, which she holds on her right shoulder (`launcherHold`): the tube over it, beside her head, her right hand on its grip. Key 3 is her grenade launcher, held where her gun is, and key 4 her laser, held there too. She walks at 3 m/s, under the 3.5 m/s her run plays from, and runs at 6 m/s while Shift is held.",
+  "notes": "Her hold is what her arms reach (they are short). Her arsenal is the weapons she may carry, and her loadout the ones she carries when no other is given, in the order of her keys: the compact gun on key 1, the rocket launcher on 2, the grenade launcher on 3 and the laser on 4. She holds the rocket launcher on her right shoulder (its hold of its own, in `holds`): the tube over it, beside her head, her right hand on its grip. Every other weapon of hers is held where her gun is. She walks at 3 m/s, under the 3.5 m/s her run plays from, and runs at 6 m/s while Shift is held.",
   "model": "player",
   "clips": {
     "idle": "Idle_11",
@@ -26,13 +26,15 @@
     "height": 1.3,
     "forward": 0.06
   },
-  "weapon": "compact-gun",
-  "launcher": "rocket-launcher",
-  "launcherHold": {
-    "side": 0.2,
-    "height": 1.52,
-    "forward": 0
+  "holds": {
+    "rocket-launcher": {
+      "side": 0.2,
+      "height": 1.52,
+      "forward": 0
+    }
   },
-  "grenadeLauncher": "grenade-launcher",
-  "laser": "laser"
+  "arsenal": ["compact-gun", "rocket-launcher", "grenade-launcher", "laser"],
+  "loadout": {
+    "weapons": ["compact-gun", "rocket-launcher", "grenade-launcher", "laser"]
+  }
 }

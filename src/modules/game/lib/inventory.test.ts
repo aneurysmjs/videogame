@@ -5,11 +5,11 @@ import {
   carries,
   drawnSwitch,
   inHand,
+  type Carried,
   type Inventory,
   onKey,
   pick,
   settleSwitch,
-  type Slots,
   stepSwitch,
   switchPhaseOf,
   switchShare,
@@ -18,13 +18,12 @@ import {
   type WeaponKey,
 } from '@/modules/game/lib/inventory';
 
-/** Her gun, launcher and laser by id; nothing on 3. */
-const SLOTS: Slots = {
-  hers: { weapon: { id: 'gun' } },
-  launcher: { weapon: { id: 'launcher' } },
-  grenadeLauncher: null,
-  laser: { weapon: { id: 'laser' } },
-};
+/** Her gun, launcher and laser by id, on keys 1 to 3; nothing on 4. */
+const CARRIED: Carried = [
+  { weapon: { id: 'gun' } },
+  { weapon: { id: 'launcher' } },
+  { weapon: { id: 'laser' } },
+];
 
 /** Her gun and laser switch as `TEST_SWITCH` (up in 15 steps, away in 10), her launcher slower. */
 const SWITCHES: SwitchTunings = {
@@ -51,9 +50,9 @@ function run({ picks = {}, switches = SWITCHES, steps }: RunParams): Inventory[]
   for (let n = 0; n < steps; n++) {
     const key = picks[n];
     if (key !== undefined) {
-      inventory = pick(inventory, { slots: SLOTS, key, alive: true });
+      inventory = pick(inventory, { carried: CARRIED, key, alive: true });
     }
-    inventory = stepSwitch(inventory, { slots: SLOTS, switches, dt: STEP });
+    inventory = stepSwitch(inventory, { carried: CARRIED, switches, dt: STEP });
     after.push(inventory);
   }
 
@@ -64,14 +63,23 @@ function run({ picks = {}, switches = SWITCHES, steps }: RunParams): Inventory[]
 const overAt = (inventories: readonly Inventory[]) =>
   inventories.findIndex(({ switching }) => switching === null);
 
-describe('her slots', () => {
-  it('holds a weapon on each key she carries one on, her gun on 1 always', () => {
-    expect(onKey(SLOTS, 2)).toBe(SLOTS.launcher);
-    expect(onKey(SLOTS, 3)).toBeNull();
-    expect(carries(SLOTS, 4)).toBe(true);
-    expect(carries(SLOTS, 3)).toBe(false);
-    // A key with nothing on it is her gun in her hand.
-    expect(inHand(SLOTS, 3)).toBe(SLOTS.hers);
+describe('her keys', () => {
+  it('holds her weapons on her keys in the order she carries them, her first on 1 always', () => {
+    expect(onKey(CARRIED, 1)).toBe(CARRIED[0]);
+    expect(onKey(CARRIED, 3)).toBe(CARRIED[2]);
+    expect(onKey(CARRIED, 4)).toBeNull();
+    expect(carries(CARRIED, 3)).toBe(true);
+    expect(carries(CARRIED, 4)).toBe(false);
+    // A key past her last weapon is her first in her hand.
+    expect(inHand(CARRIED, 4)).toBe(CARRIED[0]);
+  });
+
+  it('puts any weapon on any key: one carried alone is on key 1, and the rest hold none', () => {
+    const laserAlone: Carried = [{ weapon: { id: 'laser' } }];
+
+    expect(onKey(laserAlone, 1)).toBe(laserAlone[0]);
+    expect(carries(laserAlone, 2)).toBe(false);
+    expect(pick(UP, { carried: laserAlone, key: 2, alive: true })).toBe(UP);
   });
 });
 
@@ -84,23 +92,23 @@ describe('switchTimes', () => {
 
 describe('pick', () => {
   it('picks the weapon on the key at once, and begins the switch with the one in her hands up', () => {
-    expect(pick(UP, { slots: SLOTS, key: 2, alive: true })).toEqual({
+    expect(pick(UP, { carried: CARRIED, key: 2, alive: true })).toEqual({
       armed: 2,
       switching: { drawn: 1, up: 1 },
     });
   });
 
   it('is refused, the very same inventory, while she is down, for the key picked, and for one with nothing on it', () => {
-    expect(pick(UP, { slots: SLOTS, key: 2, alive: false })).toBe(UP);
-    expect(pick(UP, { slots: SLOTS, key: 1, alive: true })).toBe(UP);
-    expect(pick(UP, { slots: SLOTS, key: 3, alive: true })).toBe(UP);
+    expect(pick(UP, { carried: CARRIED, key: 2, alive: false })).toBe(UP);
+    expect(pick(UP, { carried: CARRIED, key: 1, alive: true })).toBe(UP);
+    expect(pick(UP, { carried: CARRIED, key: 4, alive: true })).toBe(UP);
   });
 
   it('goes on with the switch under way: the weapon in her hands stays where it is', () => {
     const going: Inventory = { armed: 2, switching: { drawn: 1, up: 0.4 } };
 
-    expect(pick(going, { slots: SLOTS, key: 4, alive: true })).toEqual({
-      armed: 4,
+    expect(pick(going, { carried: CARRIED, key: 3, alive: true })).toEqual({
+      armed: 3,
       switching: { drawn: 1, up: 0.4 },
     });
   });
@@ -134,7 +142,7 @@ describe('stepSwitch', () => {
   });
 
   it('is the very same inventory with no switch under way', () => {
-    expect(stepSwitch(UP, { slots: SLOTS, switches: SWITCHES, dt: STEP })).toBe(UP);
+    expect(stepSwitch(UP, { carried: CARRIED, switches: SWITCHES, dt: STEP })).toBe(UP);
   });
 
   it('brings the one going away back up from where it is, picked again', () => {
@@ -149,27 +157,27 @@ describe('stepSwitch', () => {
 
   it('takes the one going away all the way down before a third comes up', () => {
     // Her gun away in 10, her laser up in 15: 25 steps, picked on the way.
-    const steps = run({ picks: { 0: 2, 5: 4 }, steps: 30 });
+    const steps = run({ picks: { 0: 2, 5: 3 }, steps: 30 });
 
     expect(steps[8].switching?.drawn).toBe(1);
-    expect(steps[9].switching?.drawn).toBe(4);
+    expect(steps[9].switching?.drawn).toBe(3);
     expect(overAt(steps)).toBe(24);
   });
 
   it('takes the one coming up back down from where it is before another comes up', () => {
     // Her launcher 15 steps up of 30 (half), then her laser picked: the launcher away from half
     // way in 10 of its 20, then her laser up in 15.
-    const steps = run({ picks: { 0: 2, 25: 4 }, steps: 60 });
+    const steps = run({ picks: { 0: 2, 25: 3 }, steps: 60 });
 
     expect(steps[24].switching).toEqual({ drawn: 2, up: expect.closeTo(0.5, 9) });
     expect(steps[25].switching).toEqual({ drawn: 2, up: expect.closeTo(0.5 - 1 / 20, 9) });
     expect(steps[33].switching?.drawn).toBe(2);
-    expect(steps[34].switching?.drawn).toBe(4);
+    expect(steps[34].switching?.drawn).toBe(3);
     expect(overAt(steps)).toBe(49);
   });
 
   it('counts in steps alone: the same whatever else happens between them', () => {
-    expect(run({ picks: { 0: 4 }, steps: 40 })).toEqual(run({ picks: { 0: 4 }, steps: 40 }));
+    expect(run({ picks: { 0: 3 }, steps: 40 })).toEqual(run({ picks: { 0: 3 }, steps: 40 }));
   });
 });
 
@@ -180,7 +188,7 @@ describe('switchPhaseOf', () => {
 
     expect(switchPhaseOf(going, 1)).toBe('unequipping');
     expect(switchPhaseOf(going, 2)).toBe('equipping');
-    expect(switchPhaseOf(going, 4)).toBeNull();
+    expect(switchPhaseOf(going, 3)).toBeNull();
     expect(switchPhaseOf(coming, 1)).toBeNull();
     expect(switchPhaseOf(coming, 2)).toBe('equipping');
     expect(switchPhaseOf(UP, 1)).toBeNull();
@@ -201,15 +209,15 @@ describe('drawnSwitch', () => {
   it('is the weapon in her hands and how far up, run on by what the drawing is ahead', () => {
     const going: Inventory = { armed: 2, switching: { drawn: 1, up: 0.5 } };
 
-    expect(drawnSwitch(going, { slots: SLOTS, switches: SWITCHES, ahead: 0 })).toEqual({
+    expect(drawnSwitch(going, { carried: CARRIED, switches: SWITCHES, ahead: 0 })).toEqual({
       key: 1,
       up: 0.5,
     });
-    expect(drawnSwitch(going, { slots: SLOTS, switches: SWITCHES, ahead: STEP / 2 })).toEqual({
+    expect(drawnSwitch(going, { carried: CARRIED, switches: SWITCHES, ahead: STEP / 2 })).toEqual({
       key: 1,
       up: expect.closeTo(0.45, 9),
     });
-    expect(drawnSwitch(UP, { slots: SLOTS, switches: SWITCHES, ahead: STEP })).toEqual({
+    expect(drawnSwitch(UP, { carried: CARRIED, switches: SWITCHES, ahead: STEP })).toEqual({
       key: 1,
       up: 1,
     });
@@ -221,7 +229,7 @@ describe('drawnSwitch', () => {
       switching: Object.freeze({ drawn: 1, up: 0.5 }),
     });
 
-    drawnSwitch(going, { slots: SLOTS, switches: SWITCHES, ahead: 1 });
+    drawnSwitch(going, { carried: CARRIED, switches: SWITCHES, ahead: 1 });
     expect(going.switching).toEqual({ drawn: 1, up: 0.5 });
   });
 });

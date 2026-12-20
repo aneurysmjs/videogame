@@ -31,13 +31,13 @@ export const KEY_BINDINGS = {
    */
   mark: ['KeyG'],
   /**
-   * What the left button fires: her gun (1), her launcher (2), her grenade launcher (3) or her
-   * laser (4).
+   * What the left button fires: the weapon on key 1, 2, 3 or 4, in the order she carries them (her
+   * loadout's first on 1). A key she carries nothing on does nothing.
    */
-  gun: ['Digit1'],
-  launcher: ['Digit2'],
-  grenadeLauncher: ['Digit3'],
-  laser: ['Digit4'],
+  weapon1: ['Digit1'],
+  weapon2: ['Digit2'],
+  weapon3: ['Digit3'],
+  weapon4: ['Digit4'],
 } as const;
 
 const BOUND_CODES: ReadonlySet<string> = new Set(Object.values(KEY_BINDINGS).flat());
@@ -48,10 +48,10 @@ const MARK_CODES: ReadonlySet<string> = new Set(KEY_BINDINGS.mark);
 
 /** The weapon each key picks. */
 const PICKS: ReadonlyMap<string, WeaponKey> = new Map([
-  ...KEY_BINDINGS.gun.map((code) => [code, 1] as const),
-  ...KEY_BINDINGS.launcher.map((code) => [code, 2] as const),
-  ...KEY_BINDINGS.grenadeLauncher.map((code) => [code, 3] as const),
-  ...KEY_BINDINGS.laser.map((code) => [code, 4] as const),
+  ...KEY_BINDINGS.weapon1.map((code) => [code, 1] as const),
+  ...KEY_BINDINGS.weapon2.map((code) => [code, 2] as const),
+  ...KEY_BINDINGS.weapon3.map((code) => [code, 3] as const),
+  ...KEY_BINDINGS.weapon4.map((code) => [code, 4] as const),
 ]);
 
 export interface KeyboardState {

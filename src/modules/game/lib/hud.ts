@@ -1,15 +1,10 @@
-import { type Content } from '@/modules/game/lib/content';
+import type { Content, Loadout } from '@/modules/game/lib/content';
 import type { HerHeats, HerMagazines } from '@/modules/game/lib/game';
 import type { Heat } from '@/modules/game/lib/heat';
 import type { WeaponKey } from '@/modules/game/lib/inventory';
 import { type MagazineReport, reloadShare } from '@/modules/game/lib/magazine';
 import { VITALS } from '@/modules/game/lib/vitals';
-import {
-  HER_SLOTS,
-  weaponCategory,
-  weaponOf,
-  weaponOnSlot,
-} from '@/modules/game/lib/weaponRegistry';
+import { weaponCategory, weaponOf } from '@/modules/game/lib/weaponRegistry';
 
 /** What the HUD shows of the player, folded from the game's `onPlayerHealth` reports. */
 export interface HudState {
@@ -189,22 +184,18 @@ export interface WeaponSlot {
 }
 
 /**
- * Her weapons on their keys (the registry's `HER_SLOTS`): her gun on 1, her launcher on 2, her
- * grenade launcher on 3 and her laser on 4 when she carries them. The reload shown with `reloads`
- * is a launcher's cooldown (a weapon that fires rockets); a magazine's rounds and reload come in the
- * reports (`WeaponHud.magazines`), as the tuning has them.
+ * The weapons of `loadout` on their keys, in its order: its first on 1, and so on. The reload
+ * shown with `reloads` is a launcher's cooldown (a weapon that fires rockets); a magazine's rounds
+ * and reload come in the reports (`WeaponHud.magazines`), as the tuning has them.
  */
-export function weaponSlots({
-  player,
-  weapons,
-}: Pick<Content, 'player' | 'weapons'>): WeaponSlot[] {
-  return HER_SLOTS.flatMap((slot) => {
-    const id = weaponOnSlot(player, slot);
-    if (id === undefined) {
-      return [];
-    }
+export function weaponSlots({ weapons }: Pick<Content, 'weapons'>, loadout: Loadout): WeaponSlot[] {
+  return loadout.weapons.map((id, index) => {
     const weapon = weaponOf(weapons, id);
 
-    return [{ key: slot.key, label: weapon.label, reloads: weaponCategory(weapon) === 'rockets' }];
+    return {
+      key: (index + 1) as WeaponKey,
+      label: weapon.label,
+      reloads: weaponCategory(weapon) === 'rockets',
+    };
   });
 }

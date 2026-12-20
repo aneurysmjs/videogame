@@ -5,7 +5,7 @@ import { WeaponBar } from '@/modules/game/components/WeaponBar';
 import { TEST_CONTENT } from '@/modules/game/lib/fixtures';
 import { INITIAL_WEAPON_HUD, type WeaponHud, weaponSlots } from '@/modules/game/lib/hud';
 
-const SLOTS = weaponSlots(TEST_CONTENT);
+const SLOTS = weaponSlots(TEST_CONTENT, TEST_CONTENT.player.loadout);
 
 describe('WeaponBar', () => {
   it('shows her weapons on their keys, the one in her hand marked, and follows a switch', () => {

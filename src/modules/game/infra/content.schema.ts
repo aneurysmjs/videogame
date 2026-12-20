@@ -21,6 +21,7 @@ import {
 } from '@/modules/game/lib/enemySounds';
 import { FIRE_MODES, type FireTuning } from '@/modules/game/lib/fire';
 import { type Detonation, DETONATIONS, type GrenadeTuning } from '@/modules/game/lib/grenades';
+import { WEAPON_KEYS } from '@/modules/game/lib/inventory';
 import {
   type Block,
   BLOCK_KINDS,
@@ -253,11 +254,9 @@ export const playerDefinitionSchema = z.strictObject({
   clips: clipMapSchema.optional(),
   tuning: groupSchema(TUNING_FIELDS.character),
   hold: holdSchema,
-  weapon: nameSchema,
-  launcher: nameSchema.optional(),
-  launcherHold: holdSchema.optional(),
-  grenadeLauncher: nameSchema.optional(),
-  laser: nameSchema.optional(),
+  holds: z.record(nameSchema, holdSchema).optional(),
+  arsenal: z.array(nameSchema).min(1),
+  loadout: z.strictObject({ weapons: z.array(nameSchema).min(1).max(WEAPON_KEYS.length) }),
 }) satisfies z.ZodType<PlayerDefinition>;
 
 export const dronesDefinitionSchema = z.strictObject({
@@ -543,15 +542,8 @@ export function readContent({
   }
 
   const her = parseFile({ schema: playerDefinitionSchema, path: 'player.json', data: player });
-  carriesKnown({ path: 'player.json', weapon: her.weapon, weapons: armoury });
-  if (her.launcher !== undefined) {
-    carriesKnown({ path: 'player.json', weapon: her.launcher, weapons: armoury });
-  }
-  if (her.grenadeLauncher !== undefined) {
-    carriesKnown({ path: 'player.json', weapon: her.grenadeLauncher, weapons: armoury });
-  }
-  if (her.laser !== undefined) {
-    carriesKnown({ path: 'player.json', weapon: her.laser, weapons: armoury });
+  for (const weapon of new Set([...her.arsenal, ...her.loadout.weapons])) {
+    carriesKnown({ path: 'player.json', weapon, weapons: armoury });
   }
 
   return {

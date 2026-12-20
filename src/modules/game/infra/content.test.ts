@@ -227,24 +227,26 @@ describe('holds and weapons', () => {
     },
   );
 
-  it('refuses a character carrying a weapon there is not, naming its file', () => {
-    const unarmed = { ...player, weapon: 'no-such-weapon' };
+  it('refuses her arsenal naming a weapon there is not, naming her file', () => {
+    const lost = { ...player, arsenal: [...player.arsenal, 'no-such-weapon'] };
 
-    expect(() => readContent(files({ player: unarmed }))).toThrow(
+    expect(() => readContent(files({ player: lost }))).toThrow(
       'player.json carries the weapon "no-such-weapon"',
     );
   });
 
-  it('refuses her carrying a grenade launcher there is not, naming her file', () => {
-    expect(() =>
-      readContent(files({ player: { ...player, grenadeLauncher: 'no-such-weapon' } })),
-    ).toThrow('player.json carries the weapon "no-such-weapon"');
-  });
+  it('refuses her loadout naming a weapon there is not, naming her file', () => {
+    const lost = { ...player, loadout: { weapons: ['no-such-weapon'] } };
 
-  it('refuses her carrying a laser there is not, naming her file', () => {
-    expect(() => readContent(files({ player: { ...player, laser: 'no-such-weapon' } }))).toThrow(
+    expect(() => readContent(files({ player: lost }))).toThrow(
       'player.json carries the weapon "no-such-weapon"',
     );
+  });
+
+  it('refuses her file with a weapon on a field of its own, as her keys once were', () => {
+    const old = { ...player, weapon: player.loadout.weapons[0] };
+
+    expect(() => readContent(files({ player: old }))).toThrow(/player\.json.*weapon/s);
   });
 
   it('refuses a grenade that goes off in no way it knows, or is a ball of no size', () => {

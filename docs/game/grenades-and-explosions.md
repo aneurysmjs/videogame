@@ -133,10 +133,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     - `contentProblems` (`salvoProblems`) refuses one on a weapon with no grenades, its nearest
       past its furthest, a circle whose far side is out of the grenades' reach, and more grenades
       than the magazine holds.
-  - **Who carries one**: the player only, on key 3 (`PlayerDefinition.grenadeLauncher`), held
-    where she holds her gun (`slotsOf`). `contentProblems` refuses one that is no
-    weapon or fires no grenades, a weapon with both a `launcher` and a `grenade`, and an enemy
-    carrying one.
+  - **Who carries one**: the player only, on key 3 (the third weapon of her `loadout`: see
+    Weapons, "Her loadout"), held where she holds her gun (her `hold`, `heldAt`).
+    `contentProblems` refuses a weapon of her loadout that is no weapon, a weapon with both a
+    `launcher` and a `grenade`, and an enemy carrying one. Until phase 1 of the loadout key 3 was
+    a field of her own (`grenadeLauncher`), refused when it fired no grenades.
   - **It lands where it is aimed** (its salvo's point; without a salvo, the crosshair):
     `lobShot` sends it from her weapon's muzzle on the low arc of the two that reach that point
     at its weapon's `speed` (`lobVelocity`, under `PHYSICS.gravity` times its `gravityScale`), the

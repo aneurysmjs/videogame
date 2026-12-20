@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import type { PlayerDefinition } from '@/modules/game/lib/content';
-import { TEST_CANNON, TEST_CONTENT, TEST_GUN, TEST_RIFLE } from '@/modules/game/lib/fixtures';
+import {
+  TEST_CANNON,
+  TEST_CONTENT,
+  TEST_GRENADE_LAUNCHER,
+  TEST_GUN,
+  TEST_LASER,
+  TEST_LAUNCHER,
+  TEST_RIFLE,
+} from '@/modules/game/lib/fixtures';
 import { type TuningField, TUNING_FIELDS } from '@/modules/game/lib/tuning';
 import { HOLD_FIELDS, WEAPON_FIELDS } from '@/modules/game/lib/weapon';
 import {
+  carriedWeaponOf,
   type CharacterDefinition,
   definitionOf,
   fitDefinition,
@@ -12,6 +20,7 @@ import {
   type FitSubject,
   fitValuesOf,
   fitWeapon,
+  ownHeldOf,
   shownBy,
   subjectKey,
   weaponChoiceOf,
@@ -45,7 +54,7 @@ describe('fitFields', () => {
     ).toBe(true);
     expect(hold).toEqual(HOLD_FIELDS);
     expect(weapon).toEqual(WEAPON_FIELDS);
-    expect(fitFields('player').launcherHold).toEqual(HOLD_FIELDS);
+    expect(fitFields('player').ownHold).toEqual(HOLD_FIELDS);
   });
 
   it('gives an enemy no walk backward of its own, and no say in how high it holds its weapon', () => {
@@ -56,7 +65,7 @@ describe('fitFields', () => {
       look.every((field) => (TUNING_FIELDS.enemies as readonly TuningField[]).includes(field)),
     ).toBe(true);
     expect(keys(hold)).toEqual(['side', 'forward']);
-    expect(fitFields('enemy').launcherHold).toEqual([]);
+    expect(fitFields('enemy').ownHold).toEqual([]);
   });
 });
 
@@ -65,7 +74,7 @@ describe('fitValuesOf and fitDefinition', () => {
     const values = fitValuesOf(definition, kind, WEAPONS);
     expect(fitDefinition(definition, values)).toEqual(definition);
     // And the weapon it carries.
-    const weapon = WEAPONS.find(({ id }) => id === definition.weapon);
+    const weapon = WEAPONS.find(({ id }) => id === carriedWeaponOf(definition));
     expect(weapon && fitWeapon(weapon, values.weapon)).toEqual(weapon);
 
     const clipped = { ...definition, clips: { idle: 'Idle', 'aim-run': 'Run_and_Shoot' } };
@@ -85,7 +94,8 @@ describe('fitValuesOf and fitDefinition', () => {
 
     expect(fitted.tuning).toEqual({ ...player.tuning, height: 1.9 });
     expect(fitted.hold).toEqual({ ...player.hold, side: 0.2 });
-    expect(fitted.weapon).toBe(player.weapon);
+    expect(fitted.arsenal).toBe(player.arsenal);
+    expect(fitted.loadout).toEqual(player.loadout);
     expect(fitted.clips).toEqual({ walk: 'Walking', 'aim-run': 'Run_and_Shoot' });
     expect(fitted.model).toBe(player.model);
     // The weapon's points go into the weapon, its colours, shots and tuning kept.
@@ -96,44 +106,53 @@ describe('fitValuesOf and fitDefinition', () => {
     expect(weapon.tuning).toBe(TEST_GUN.tuning);
   });
 
-  it('carries another weapon by its id: one line of the definition, the weapon untouched', () => {
-    const { player } = TEST_CONTENT;
-    const values = fitValuesOf(player, 'player', WEAPONS);
-    const fitted = fitDefinition(player, { ...values, weapon: weaponChoiceOf(TEST_RIFLE) });
+  it('carries another weapon by its id: one line of an enemy, the weapon untouched', () => {
+    const [soldier] = TEST_CONTENT.enemies;
+    const values = fitValuesOf(soldier, 'enemy', WEAPONS);
+    const fitted = fitDefinition(soldier, { ...values, weapon: weaponChoiceOf(TEST_RIFLE) });
 
-    expect(fitted).toEqual({ ...player, weapon: TEST_RIFLE.id });
+    expect(fitted).toEqual({ ...soldier, weapon: TEST_RIFLE.id });
     expect(fitWeapon(TEST_RIFLE, weaponChoiceOf(TEST_RIFLE))).toEqual(TEST_RIFLE);
   });
 
-  it('fits where she holds her launcher, apart from her weapon', () => {
+  it('gives her another weapon first, on key 1: one of her loadout trades places, another takes the first’s', () => {
+    const { player } = TEST_CONTENT;
+    const values = fitValuesOf(player, 'player', WEAPONS);
+    const swapped = fitDefinition(player, { ...values, weapon: weaponChoiceOf(TEST_LASER) });
+    const rifled = fitDefinition(player, { ...values, weapon: weaponChoiceOf(TEST_RIFLE) });
+
+    expect(swapped.loadout.weapons).toEqual([
+      TEST_LASER.id,
+      TEST_LAUNCHER.id,
+      TEST_GRENADE_LAUNCHER.id,
+      TEST_GUN.id,
+    ]);
+    expect(swapped.arsenal).toBe(player.arsenal);
+    // One not in her arsenal joins it.
+    expect(rifled.loadout.weapons).toEqual([TEST_RIFLE.id, ...player.loadout.weapons.slice(1)]);
+    expect(rifled.arsenal).toEqual([...player.arsenal, TEST_RIFLE.id]);
+  });
+
+  it('fits where she holds her weapon with a hold of its own, apart from her hold', () => {
     const { player } = TEST_CONTENT;
     const values = fitValuesOf(player, 'player', WEAPONS);
     const shoulder = { side: 0.22, height: 1.6, forward: -0.02 };
-    const fitted = fitDefinition(player, { ...values, launcherHold: shoulder });
+    const fitted = fitDefinition(player, { ...values, ownHold: shoulder });
 
-    expect(values.launcherHold).toEqual(player.launcherHold);
-    expect(fitted.launcherHold).toEqual(shoulder);
+    expect(ownHeldOf(player)).toBe(TEST_LAUNCHER.id);
+    expect(values.ownHold).toEqual(player.holds?.[TEST_LAUNCHER.id]);
+    expect(fitted.holds).toEqual({ [TEST_LAUNCHER.id]: shoulder });
     expect(fitted.hold).toEqual(player.hold);
-    // Nobody else has one.
-    expect(fitValuesOf(TEST_CONTENT.enemies[0], 'enemy', WEAPONS).launcherHold).toBeUndefined();
-    const { launcher: _, ...gunOnly } = player;
-    expect(fitValuesOf(gunOnly, 'player', WEAPONS).launcherHold).toBeUndefined();
-  });
-
-  it('starts a launcher with no place of its own at her hold, and gives it one once moved', () => {
-    const { launcherHold: _, ...rest } = TEST_CONTENT.player;
-    const unplaced: PlayerDefinition = rest;
-    const values = fitValuesOf(unplaced, 'player', WEAPONS);
-
-    expect(values.launcherHold).toEqual(unplaced.hold);
-    // Not moved: the definition stays without, as it was.
-    expect(fitDefinition(unplaced, values)).toEqual(unplaced);
-    const moved = { ...unplaced.hold, side: 0.25 };
-    expect(fitDefinition(unplaced, { ...values, launcherHold: moved }).launcherHold).toEqual(moved);
+    // Nobody else has one, nor does she when she holds every weapon at her hold.
+    expect(fitValuesOf(TEST_CONTENT.enemies[0], 'enemy', WEAPONS).ownHold).toBeUndefined();
+    const { holds: _, ...unplaced } = player;
+    expect(fitValuesOf(unplaced, 'player', WEAPONS).ownHold).toBeUndefined();
+    expect(fitDefinition(unplaced, fitValuesOf(unplaced, 'player', WEAPONS))).toEqual(unplaced);
   });
 
   it('starts a definition naming a weapon there is not with the first there is', () => {
-    const values = fitValuesOf({ ...TEST_CONTENT.player, weapon: 'bow' }, 'player', WEAPONS);
+    const lost = { ...TEST_CONTENT.player, loadout: { weapons: ['bow'] } };
+    const values = fitValuesOf(lost, 'player', WEAPONS);
 
     expect(values.weapon).toEqual(weaponChoiceOf(WEAPONS[0]));
   });
@@ -154,10 +173,10 @@ describe('shownBy', () => {
   const before = fitValuesOf(TEST_CONTENT.player, 'player', WEAPONS);
   const after = (changes: Partial<typeof before>) => ({ ...before, ...changes });
 
-  it('shows her launcher when where she holds it moves', () => {
-    const launcherHold = { ...TEST_CONTENT.player.hold, height: 1.6 };
+  it('shows her weapon with a hold of its own when where she holds it moves', () => {
+    const ownHold = { ...TEST_CONTENT.player.hold, height: 1.6 };
 
-    expect(shownBy({ before, after: after({ launcherHold }) })).toBe('launcher');
+    expect(shownBy({ before, after: after({ ownHold }) })).toBe('ownHeld');
   });
 
   it('shows the weapon she carries when its hold, its pick or its points move', () => {

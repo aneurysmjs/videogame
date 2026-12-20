@@ -53,6 +53,11 @@ function withFirst(changes: Partial<Content['enemies'][number]>): Content {
   return { ...TEST_CONTENT, enemies: [{ ...first, ...changes }, ...rest] };
 }
 
+/** `TEST_CONTENT` with her definition changed as `changes` say. */
+function her(changes: Partial<Content['player']>): Content {
+  return { ...TEST_CONTENT, player: { ...TEST_CONTENT.player, ...changes } };
+}
+
 /** The test content with `changes` made to one of its weapons, the one with `id`. */
 function withWeapon(id: string, changes: Partial<Content['weapons'][number]>): Content {
   return {
@@ -227,10 +232,13 @@ describe('contentProblems', () => {
     ]);
     const slung = {
       ...TEST_CONTENT,
-      player: { ...TEST_CONTENT.player, launcherHold: { ...TEST_CONTENT.player.hold, height: 1 } },
+      player: {
+        ...TEST_CONTENT.player,
+        holds: { [TEST_LAUNCHER.id]: { ...TEST_CONTENT.player.hold, height: 1 } },
+      },
     };
     expect(contentProblems(slung, LIBRARY)).toEqual([
-      expect.stringContaining('The player holds her launcher 1 m up, too low'),
+      expect.stringContaining(`The player holds "${TEST_LAUNCHER.id}" 1 m up, too low`),
     ]);
   });
 
@@ -258,18 +266,43 @@ describe('contentProblems', () => {
     ]);
   });
 
-  it('wants her grenade launcher to be a weapon there is, that fires grenades', () => {
-    const lost = { ...TEST_CONTENT, player: { ...TEST_CONTENT.player, grenadeLauncher: 'mortar' } };
-    const rifle = {
-      ...TEST_CONTENT,
-      player: { ...TEST_CONTENT.player, grenadeLauncher: TEST_RIFLE.id },
-    };
+  it('wants her arsenal to be weapons there are, each once', () => {
+    const lost = her({ arsenal: [...TEST_CONTENT.player.arsenal, 'mortar'] });
+    const twice = her({ arsenal: [...TEST_CONTENT.player.arsenal, TEST_GUN.id] });
 
     expect(contentProblems(lost, LIBRARY)).toEqual([
-      expect.stringContaining('"mortar", which is no weapon'),
+      expect.stringContaining(`The player's arsenal has "mortar", which is no weapon`),
     ]);
-    expect(contentProblems(rifle, LIBRARY)).toEqual([
-      expect.stringContaining(`"${TEST_RIFLE.id}", a weapon that fires no grenades`),
+    expect(contentProblems(twice, LIBRARY)).toEqual([
+      expect.stringContaining(`The player's arsenal has "${TEST_GUN.id}" more than once`),
+    ]);
+  });
+
+  it('wants her loadout to be weapons of her arsenal, one to four, each on one key', () => {
+    const { arsenal } = TEST_CONTENT.player;
+    const carrying = (weapons: string[]) =>
+      her({ arsenal: [...arsenal, TEST_RIFLE.id], loadout: { weapons } });
+
+    expect(contentProblems(carrying([]), LIBRARY)).toEqual([
+      expect.stringContaining(`The player's loadout carries 0 weapons: she carries 1 to 4`),
+    ]);
+    expect(contentProblems(carrying([...arsenal, TEST_RIFLE.id]), LIBRARY)).toEqual([
+      expect.stringContaining(`The player's loadout carries 5 weapons`),
+    ]);
+    expect(contentProblems(her({ loadout: { weapons: [TEST_RIFLE.id] } }), LIBRARY)).toEqual([
+      expect.stringContaining(
+        `The player's loadout carries "${TEST_RIFLE.id}", which is not in her arsenal`,
+      ),
+    ]);
+    expect(contentProblems(carrying([TEST_GUN.id, TEST_GUN.id]), LIBRARY)).toEqual([
+      expect.stringContaining(`carries "${TEST_GUN.id}" on more than one key`),
+    ]);
+    expect(
+      contentProblems(her({ holds: { [TEST_RIFLE.id]: TEST_CONTENT.player.hold } }), LIBRARY),
+    ).toEqual([
+      expect.stringContaining(
+        `a hold of its own for "${TEST_RIFLE.id}", which is not in her arsenal`,
+      ),
     ]);
   });
 
@@ -456,33 +489,39 @@ describe('contentProblems', () => {
     expect(beamWith({ magazine: TEST_MAGAZINE })).toEqual([expect.stringContaining('a magazine')]);
   });
 
-  it('wants her laser to be a weapon there is, that fires a beam', () => {
-    const her = (changes: Partial<Content['player']>) =>
-      contentProblems({ ...TEST_CONTENT, player: { ...TEST_CONTENT.player, ...changes } }, LIBRARY);
-    const { laser: _, ...without } = TEST_CONTENT.player;
+  it('lets her carry any weapon of her arsenal on any key, whatever it fires', () => {
+    // Her laser on key 1 and her grenade launcher on 2, or her launcher alone: each is whole.
+    const laserFirst = her({ loadout: { weapons: [TEST_LASER.id, TEST_GRENADE_LAUNCHER.id] } });
+    const launcherAlone = her({ loadout: { weapons: [TEST_LAUNCHER.id] } });
 
-    expect(her({ laser: 'phaser' })).toEqual([
-      expect.stringContaining(`The player's laser is "phaser", which is no weapon`),
-    ]);
-    expect(her({ laser: TEST_RIFLE.id })).toEqual([
-      expect.stringContaining(
-        `The player's laser is "${TEST_RIFLE.id}", a weapon that fires "${TEST_RIFLE.fire.mode}"`,
-      ),
-    ]);
-    // None: 4 does nothing, and the content is whole without it.
-    expect(contentProblems({ ...TEST_CONTENT, player: without }, LIBRARY)).toEqual([]);
+    expect(contentProblems(laserFirst, LIBRARY)).toEqual([]);
+    expect(contentProblems(launcherAlone, LIBRARY)).toEqual([]);
   });
 
-  it('fires a beam from her laser\u2019s key alone, and never from an enemy', () => {
-    const her = (changes: Partial<Content['player']>) =>
-      contentProblems({ ...TEST_CONTENT, player: { ...TEST_CONTENT.player, ...changes } }, LIBRARY);
+  it('gives her one beam at most, and never one to an enemy', () => {
+    const second = { ...TEST_LASER, id: 'second-laser' };
+    const twoBeams = {
+      ...TEST_CONTENT,
+      weapons: [...TEST_CONTENT.weapons, second],
+      player: {
+        ...TEST_CONTENT.player,
+        arsenal: [...TEST_CONTENT.player.arsenal, second.id],
+        loadout: { weapons: [TEST_LASER.id, second.id] },
+      },
+    };
 
-    // Her laser off key 4, so it is on one key only.
-    expect(her({ weapon: TEST_LASER.id, laser: undefined })).toEqual([
+    expect(contentProblems(twoBeams, LIBRARY)).toEqual([
       expect.stringContaining(
-        `The player's weapon is "${TEST_LASER.id}", a weapon that fires a beam`,
+        `carries 2 weapons that fire a beam (${TEST_LASER.id}, ${second.id})`,
       ),
     ]);
+    // In her arsenal, picked into one loadout at a time, the two are whole.
+    expect(
+      contentProblems(
+        { ...twoBeams, player: { ...twoBeams.player, loadout: TEST_CONTENT.player.loadout } },
+        LIBRARY,
+      ),
+    ).toEqual([]);
     expect(contentProblems(withFirst({ weapon: TEST_LASER.id }), LIBRARY)).toEqual([
       expect.stringContaining(`carries "${TEST_LASER.id}", which fires a beam`),
     ]);

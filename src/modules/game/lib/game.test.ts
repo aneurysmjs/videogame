@@ -11,6 +11,7 @@ import {
   type Content,
   defaultTuning,
   type LevelDefinition,
+  type PlayerDefinition,
   type WeaponDefinition,
 } from '@/modules/game/lib/content';
 import { type Enemy, enemyBox, offItsFeet } from '@/modules/game/lib/enemies';
@@ -84,7 +85,7 @@ import {
   NO_GRENADES,
 } from '@/modules/game/lib/grenades';
 import { type HandlingTuning, turnAim } from '@/modules/game/lib/handling';
-import { switchPhaseOf } from '@/modules/game/lib/inventory';
+import { onKey, switchPhaseOf } from '@/modules/game/lib/inventory';
 import {
   INITIAL_KEYBOARD,
   type KeyPress,
@@ -107,7 +108,13 @@ import {
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import { fireRocket, launcherSettingsOf, NO_ROCKETS, ROCKET } from '@/modules/game/lib/rockets';
 import { NO_SALVO, type SalvoTuning } from '@/modules/game/lib/salvo';
-import { aimPoint, muzzleFor, type Tracer } from '@/modules/game/lib/shooting';
+import {
+  aimPoint,
+  type Impact,
+  muzzleFor,
+  type Projectile,
+  type Tracer,
+} from '@/modules/game/lib/shooting';
 import { CLATTER, LOOP_NAMES, SIZZLE } from '@/modules/game/lib/sound';
 import {
   type BoxLaserPort,
@@ -131,6 +138,47 @@ function magazineIn(state: GameState, id: string): Magazine | null {
 /** Seconds before her weapon `id` may fire again. */
 function cooldownIn(state: GameState, id: string): number {
   return weaponStateOf(state.weapons, id).cooldown;
+}
+
+/** Her shots, every gun's together: those in flight, the impacts, the tracers. */
+interface AllShots {
+  projectiles: Projectile[];
+  impacts: Impact[];
+  tracers: Tracer[];
+}
+
+/** Every gun's shots of hers in `state`, together, in the order of her keys. */
+function allShots({ shots }: Pick<GameState, 'shots'>): AllShots {
+  const flights = Object.values(shots);
+
+  return {
+    projectiles: flights.flatMap(({ projectiles }) => projectiles),
+    impacts: flights.flatMap(({ impacts }) => impacts),
+    tracers: flights.flatMap(({ tracers }) => tracers),
+  };
+}
+
+/** `state` with every tracer of hers taken away. */
+function withoutTracers(state: GameState): GameState {
+  const shots = Object.entries(state.shots).map(([id, flight]) => [id, { ...flight, tracers: [] }]);
+
+  return { ...state, shots: Object.fromEntries(shots) };
+}
+
+/** Her definition with `id` her gun, on key 1, in place of `TEST_GUN`: in her arsenal and loadout. */
+function armedWith(player: PlayerDefinition, id: string): PlayerDefinition {
+  const swap = (ids: readonly string[]) => ids.map((each) => (each === TEST_GUN.id ? id : each));
+
+  return {
+    ...player,
+    arsenal: swap(player.arsenal),
+    loadout: { weapons: swap(player.loadout.weapons) },
+  };
+}
+
+/** `content` with her carrying `weapons` of her arsenal, on her keys in that order. */
+function carrying(content: Content, weapons: string[]): Content {
+  return { ...content, player: { ...content.player, loadout: { weapons } } };
 }
 
 /** No drones: in the tests of one step's order, nothing but her and the enemy acts. */
@@ -863,10 +911,9 @@ describe('her launcher, and its rockets', () => {
     expect(one.events).toContainEqual({ kind: 'armed', key: 1 });
   });
 
-  it('does nothing on 2 when she has no launcher', () => {
-    const { launcher: _, ...gunOnly } = TEST_CONTENT.player;
+  it('does nothing on 2 when she carries nothing there', () => {
     const setup = gameSetup({
-      content: { ...TEST_CONTENT, player: gunOnly },
+      content: carrying(TEST_CONTENT, [TEST_GUN.id]),
       level: 'test-level',
       tuning: ALONE,
       seed: 1,
@@ -874,7 +921,7 @@ describe('her launcher, and its rockets', () => {
     });
     const { state, events } = playOut({ setup, input: () => launcherIn(IDLE), steps: 2 });
 
-    expect(setup.launcher).toBeNull();
+    expect(onKey(setup.carried, 2)).toBeNull();
     expect(state.armed).toBe(1);
     expect(events.filter(({ kind }) => kind === 'armed')).toEqual([]);
   });
@@ -898,7 +945,7 @@ describe('her launcher, and its rockets', () => {
     expect(events.filter(({ kind }) => kind === 'reloading')).toEqual([
       { kind: 'reloading', seconds: intervalOf(TEST_ROCKET_FIRE) },
     ]);
-    expect(state.shots.projectiles).toEqual([]);
+    expect(allShots(state).projectiles).toEqual([]);
   });
 
   it('fires the next rocket only on a press once its fire rate allows: one sooner is lost', () => {
@@ -997,8 +1044,8 @@ describe('her launcher, and its rockets', () => {
     const feet = state.player.position;
 
     expect(sent).toHaveLength(1);
-    expect(setup.launcher).toEqual(TEST_WIELDERS.launcher);
-    expect(shoulder.height).toBeGreaterThan(setup.hers.hold.height);
+    expect(onKey(setup.carried, 2)).toEqual(TEST_WIELDERS.launcher);
+    expect(shoulder.height).toBeGreaterThan(setup.carried[0].hold.height);
     expect(pivot.y - feet.y).toBeCloseTo(shoulder.height, 6);
     expect(Math.hypot(pivot.x - feet.x, pivot.z - feet.z)).toBeCloseTo(
       Math.hypot(shoulder.side, shoulder.forward),
@@ -1605,15 +1652,14 @@ describe('her grenade launcher, and its grenades', () => {
     events.flatMap((event) => (event.kind === 'sound' ? [event.cue.name] : []));
 
   it('puts it in her hand with 3, and does nothing on 3 without one', () => {
-    const { grenadeLauncher: _, ...without } = TEST_CONTENT.player;
     const armed = playOut({ setup: alone(), input: () => lobberIn(IDLE), steps: 2 });
     const bare = playOut({
-      setup: alone({ ...TEST_CONTENT, player: without }),
+      setup: alone(carrying(TEST_CONTENT, [TEST_GUN.id, TEST_LAUNCHER.id])),
       input: () => lobberIn(IDLE),
       steps: 2,
     });
 
-    expect(alone().grenadeLauncher?.weapon.id).toBe(TEST_GRENADE_LAUNCHER.id);
+    expect(onKey(alone().carried, 3)?.weapon.id).toBe(TEST_GRENADE_LAUNCHER.id);
     expect(armed.state.armed).toBe(3);
     expect(armed.events.filter(({ kind }) => kind === 'armed')).toEqual([
       { kind: 'armed', key: 3 },
@@ -2795,7 +2841,9 @@ describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
         events.some(({ kind }) => kind === 'playerFired') ? [n] : [],
       ),
     ).toEqual([0]);
-    expect(states.slice(down).every(({ shots }) => shots.projectiles.length === 0)).toBe(true);
+    expect(states.slice(down).every((state) => allShots(state).projectiles.length === 0)).toBe(
+      true,
+    );
   });
 
   describe('a pick', () => {
@@ -2836,8 +2884,10 @@ describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
     });
 
     it('is refused while she is down, for the key in her hand, and for a key with nothing on it', () => {
-      const { launcher: _, ...without } = TEST_CONTENT.player;
-      const unarmed = alone({ ...TEST_CONTENT, player: without });
+      // Her gun, launcher and grenade launcher: nothing on 4.
+      const unarmed = alone(
+        carrying(TEST_CONTENT, [TEST_GUN.id, TEST_LAUNCHER.id, TEST_GRENADE_LAUNCHER.id]),
+      );
       const down = (setup: GameSetup): GameState => ({
         ...busy(setup),
         vitals: { ...FRESH_VITALS, health: 0, downFor: 0.5 },
@@ -2845,7 +2895,7 @@ describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
       const refused = [
         pickOnce(alone(), down(alone()), 1),
         pickOnce(alone(), busy(alone()), 3),
-        pickOnce(unarmed, busy(unarmed), 2),
+        pickOnce(unarmed, busy(unarmed), 4),
       ];
 
       for (const { state, events } of refused) {
@@ -2875,7 +2925,7 @@ describe('her laser on 4, and the firing modes (phase 4 of the weapon spec)', ()
   /** The fixtures with the burst rifle as her gun, on 1. */
   const bursting: Content = {
     ...TEST_CONTENT,
-    player: { ...TEST_CONTENT.player, weapon: TEST_BURST_RIFLE.id },
+    player: armedWith(TEST_CONTENT.player, TEST_BURST_RIFLE.id),
     weapons: [...TEST_CONTENT.weapons, TEST_BURST_RIFLE],
   };
 
@@ -2934,7 +2984,7 @@ describe('her laser on 4, and the firing modes (phase 4 of the weapon spec)', ()
     expect(steps[30].state.armed).toBe(1);
     expect(firedAt(steps)[0]).toBe(30);
     // The beam fires no shots: nothing left her before the gun.
-    expect(steps.slice(0, 30).every(({ state }) => state.shots.projectiles.length === 0)).toBe(
+    expect(steps.slice(0, 30).every(({ state }) => allShots(state).projectiles.length === 0)).toBe(
       true,
     );
   });
@@ -3242,7 +3292,7 @@ describe('her hitscan gun (phase 7 of the weapon spec)', () => {
   /** The fixtures with her gun hitting at once, on 1. */
   const hitscanning: Content = {
     ...TEST_CONTENT,
-    player: { ...TEST_CONTENT.player, weapon: TEST_HITSCAN_GUN.id },
+    player: armedWith(TEST_CONTENT.player, TEST_HITSCAN_GUN.id),
     weapons: [...TEST_CONTENT.weapons, TEST_HITSCAN_GUN],
   };
   /** A soldier standing still 6 m in front of her, at (0, 0), and her gun as `content` has it. */
@@ -3274,13 +3324,13 @@ describe('her hitscan gun (phase 7 of the weapon spec)', () => {
     const [first] = playSteps(setup, pressOnce, 1);
     const [before] = createGameState(setup).enemies;
     const [hit] = first.state.enemies;
-    const [tracer] = first.state.shots.tracers;
+    const [tracer] = allShots(first.state).tracers;
 
     expect(hit.health).toBe(before.health - TEST_GUN.tuning.damage);
-    expect(first.state.shots.projectiles).toEqual([]);
+    expect(allShots(first.state).projectiles).toEqual([]);
     // Its tracer from her muzzle to the soldier's front, where its flash is.
     expect(tracer.to.z).toBeCloseTo(enemyBox(hit.position).max.z);
-    expect(first.state.shots.impacts.map(({ position }) => position)).toEqual([tracer.to]);
+    expect(allShots(first.state).impacts.map(({ position }) => position)).toEqual([tracer.to]);
     expect(first.events).toContainEqual({ kind: 'playerFired', recoil: null });
     expect(
       first.events.some((event) => event.kind === 'sound' && event.cue.name === 'playerShot'),
@@ -3305,16 +3355,13 @@ describe('her hitscan gun (phase 7 of the weapon spec)', () => {
 
     for (let n = 0; n < 120; n++) {
       kept = stepGame(kept, { input: held(n), dt: STEP, setup, ports: { laser: port() } }).state;
-      drawn += kept.shots.tracers.length;
+      drawn += allShots(kept).tracers.length;
       bare = stepGame(bare, { input: held(n), dt: STEP, setup, ports: { laser: port() } }).state;
-      bare = { ...bare, shots: { ...bare.shots, tracers: [] } };
+      bare = withoutTracers(bare);
     }
 
     expect(drawn).toBeGreaterThan(0);
-    expect({ ...bare, shots: { ...bare.shots, tracers: [] } }).toEqual({
-      ...kept,
-      shots: { ...kept.shots, tracers: [] },
-    });
+    expect(withoutTracers(bare)).toEqual(withoutTracers(kept));
   });
 
   it('fires from her muzzle where the step moved her as she runs, and moves her the same firing or not', () => {
@@ -3341,7 +3388,9 @@ describe('her hitscan gun (phase 7 of the weapon spec)', () => {
       minDistance: aim.near,
     });
     const shots = fired.flatMap(({ state }, n) =>
-      state.shots.tracers.filter(({ age }) => age === 0).map((tracer) => ({ n, tracer })),
+      allShots(state)
+        .tracers.filter(({ age }) => age === 0)
+        .map((tracer) => ({ n, tracer })),
     );
 
     expect(shots.length).toBeGreaterThan(3);
@@ -3351,7 +3400,7 @@ describe('her hitscan gun (phase 7 of the weapon spec)', () => {
         n === 0 ? createGameState(setup).player.position : fired[n - 1].state.player.position;
 
       // From the muzzle where she is at the end of her move, not where the step found her.
-      expect(tracer.from).toEqual(muzzleFor(feet, target, setup.hers.hold));
+      expect(tracer.from).toEqual(muzzleFor(feet, target, setup.carried[0].hold));
       expect(Math.hypot(feet.x - startedAt.x, feet.z - startedAt.z)).toBeGreaterThan(0.01);
     }
     // Firing moves her not at all: she runs exactly as she does with the trigger let go.
@@ -3387,7 +3436,7 @@ describe('her gun as it handles (phase 9 of the weapon spec)', () => {
       tuning,
       content: {
         ...TEST_CONTENT,
-        player: { ...TEST_CONTENT.player, weapon: weapon.id },
+        player: armedWith(TEST_CONTENT.player, weapon.id),
         weapons: [...TEST_CONTENT.weapons, weapon],
       },
     });
@@ -3418,7 +3467,7 @@ describe('her gun as it handles (phase 9 of the weapon spec)', () => {
 
   /** Every shot fired, in order: the tracers each step began. */
   const shotsIn = (steps: readonly GameStep[]): Tracer[] =>
-    steps.flatMap(({ state }) => state.shots.tracers.filter(({ age }) => age === 0));
+    steps.flatMap(({ state }) => allShots(state).tracers.filter(({ age }) => age === 0));
 
   /** Degrees between two directions. */
   const degreesBetween = (a: Vec3, b: Vec3) =>
@@ -3429,7 +3478,7 @@ describe('her gun as it handles (phase 9 of the weapon spec)', () => {
 
   it('sends her first shot within its spread at rest round the crosshair’s point, and kicks her aim', () => {
     const [first] = playSteps(handledGame(), holding(1), 1);
-    const [tracer] = first.state.shots.tracers;
+    const [tracer] = allShots(first.state).tracers;
 
     expect(degreesBetween(sub(tracer.to, tracer.from), sub(FLOOR, tracer.from))).toBeLessThan(
       TEST_HANDLING.spread + 1e-9,
@@ -3439,8 +3488,8 @@ describe('her gun as it handles (phase 9 of the weapon spec)', () => {
 
     // With no spread, right on it, as a gun that does not handle.
     const [exact] = playSteps(handledGame({ weapon: CLIMBING }), holding(1), 1);
-    expect(exact.state.shots.tracers[0].to.x).toBeCloseTo(FLOOR.x, 9);
-    expect(exact.state.shots.tracers[0].to.z).toBeCloseTo(FLOOR.z, 9);
+    expect(allShots(exact.state).tracers[0].to.x).toBeCloseTo(FLOOR.x, 9);
+    expect(allShots(exact.state).tracers[0].to.z).toBeCloseTo(FLOOR.z, 9);
   });
 
   it('climbs as a burst is held: each shot up the aim turned by the kicks before it', () => {
@@ -3480,7 +3529,7 @@ describe('her gun as it handles (phase 9 of the weapon spec)', () => {
         aim: { ...ray, direction: turnAim(ray.direction, { up: down, right: 0 }) },
       };
       state = stepGame(state, { input, dt: STEP, setup, ports: { laser: port() } }).state;
-      sent.push(...state.shots.tracers.filter(({ age }) => age === 0));
+      sent.push(...allShots(state).tracers.filter(({ age }) => age === 0));
     }
 
     expect(sent).toHaveLength(8);
@@ -3926,7 +3975,7 @@ describe('her weapons in a fight, whatever the frame rate (phase 12 of the weapo
       },
       content: {
         ...TEST_CONTENT,
-        player: { ...TEST_CONTENT.player, weapon: rifle },
+        player: armedWith(TEST_CONTENT.player, rifle),
         weapons: [...TEST_CONTENT.weapons, TEST_ASSAULT_RIFLE],
       },
     });
@@ -4028,7 +4077,7 @@ describe('her weapons in a fight, whatever the frame rate (phase 12 of the weapo
   /** Her assault rifle on 1 and her hot laser on 4, every weapon of hers switching in time. */
   const fightContent: Content = {
     ...TEST_SWITCHING_CONTENT,
-    player: { ...TEST_SWITCHING_CONTENT.player, weapon: rifle },
+    player: armedWith(TEST_SWITCHING_CONTENT.player, rifle),
     weapons: [
       ...TEST_SWITCHING_CONTENT.weapons.map((weapon) =>
         weapon.id === TEST_LASER.id ? { ...TEST_HOT_LASER, switch: TEST_SWITCH } : weapon,

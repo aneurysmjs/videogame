@@ -16,6 +16,8 @@ import {
   type FitValues,
   fitValuesOf,
   fitWeapon,
+  isPlayer,
+  ownHeldOf,
 } from '@/modules/studio/lib/fit';
 
 const CLIPS = ['Idle', 'Walking', 'Running'];
@@ -30,7 +32,7 @@ const SUBJECTS: [FitKind, CharacterDefinition][] = [
 
 const wire = { player: playerDefinitionSchema, enemy: enemyDefinitionSchema };
 
-type Group = 'look' | 'hold' | 'weapon' | 'launcherHold';
+type Group = 'look' | 'hold' | 'weapon' | 'ownHold';
 
 /** `values` with every row of every group at one end of its range. */
 function atEnds(values: FitValues, kind: FitKind, end: 'min' | 'max'): FitValues {
@@ -43,8 +45,8 @@ function atEnds(values: FitValues, kind: FitKind, end: 'min' | 'max'): FitValues
     look: { ...values.look, ...ends('look') },
     hold: { ...values.hold, ...ends('hold') },
     weapon: { ...values.weapon, ...ends('weapon') },
-    ...(values.launcherHold && {
-      launcherHold: { ...values.launcherHold, ...ends('launcherHold') },
+    ...(values.ownHold && {
+      ownHold: { ...values.ownHold, ...ends('ownHold') },
     }),
   };
 }
@@ -64,9 +66,10 @@ describe('fitSchemaFor', () => {
 
         expect(() => wire[kind].parse(fitted)).not.toThrow();
         expect(fitted.clips).toEqual({ walk: 'Walking' });
-        // Her launcher's hold too, at the end of its rows.
-        expect('launcherHold' in fitted && fitted.launcherHold?.side).toBe(
-          kind === 'player' && fitFields(kind).launcherHold[0][end],
+        // Her own-held weapon's hold too, at the end of its rows.
+        const own = ownHeldOf(definition);
+        expect(isPlayer(fitted) && own !== undefined && fitted.holds?.[own]?.side).toBe(
+          kind === 'player' && fitFields(kind).ownHold[0][end],
         );
         // And the weapon's, by its own schema.
         expect(() => weaponDefinitionSchema.parse(fitWeapon(weapon, parsed.weapon))).not.toThrow();
@@ -88,15 +91,14 @@ describe('fitSchemaFor', () => {
     ).toBe(false);
   });
 
-  it('takes a place for a launcher from the player only', () => {
+  it('takes a hold of its own for a weapon from the player only', () => {
     const player = fitValuesOf(TEST_CONTENT.player, 'player', WEAPONS);
     const enemy = fitValuesOf(TEST_CONTENT.enemies[0], 'enemy', WEAPONS);
 
-    expect(player.launcherHold).toBeDefined();
+    expect(player.ownHold).toBeDefined();
     expect(fitSchemaFor('player', CHOICES).safeParse(player).success).toBe(true);
     expect(
-      fitSchemaFor('enemy', CHOICES).safeParse({ ...enemy, launcherHold: player.launcherHold })
-        .success,
+      fitSchemaFor('enemy', CHOICES).safeParse({ ...enemy, ownHold: player.ownHold }).success,
     ).toBe(false);
   });
 
