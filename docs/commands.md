@@ -97,13 +97,24 @@ server:start`), holding the bytes each way and letting them go in order, as TCP 
   `.nvmrc`'s when it is not; the range is written in the hook too, and
   `scripts/install-hooks.test.mts` (the hook run with a fake `node`) holds the two together. A
   change to the hook reaches `.git/hooks/` with `pnpm hooks`.
-- **CI** (`.github/workflows/ci.yml`) would run typecheck, lint, `fmt:check` and the tests on
-  every push and pull request, but its job is **disabled** for now (`if: false`): the pre-push
-  hook is the gate. Deleting that line is enough to turn it on. The job runs those four one by
-  one, not `pnpm check`, so it does not need the API: it leaves out `api:types:check`, which reads
-  the API's specs, and which the pre-push hook still runs. On 2026-12-21 the job as it is, with only
-  that line taken out, passed on GitHub's runner, with 2,941 tests in 115 s. The game server's
-  workflows are apart from it: `play.yml` runs the same four before it deploys a new build (not
-  for settings only), and `play-runs.yml` runs only by hand.
+- **CI** (`.github/workflows/ci.yml`, its job `check`) runs typecheck, lint, `fmt:check` and the
+  tests on every pull request, and on `main` after each merge. A pull request's run checks its
+  merge with `main` as `main` stood at its last push, and a newer push cancels it. The run on
+  `main` checks the commit the merge made, and is never cancelled. A branch with no pull request
+  runs nothing: the hook covers it.
+  - **Not `pnpm check`**: the job runs those four one by one. It leaves out `api:types:check`,
+    which reads the API's specs, from a private repository the runner cannot check out. The
+    pre-push hook still runs it. Lint's warnings pass, as they do here.
+  - **The runner's CPU decides most of its time.** A public repository's runner has 4 vCPUs, so
+    Vitest runs 3 workers, and the whole suite takes from about 100 s to 165 s, by the CPU model
+    the job draws. The job's first step, Runner, names it. Each test's time and outcome is kept
+    for a week, as the artifact `test-times-<attempt>` (Vitest's JSON report), so a test that
+    ran near its limit, or failed, is read against the CPU it ran on. Running the job again
+    deletes the earlier attempt's: download it first to keep it.
+  - **What a failed check stops** is a setting of the repository, not of this file: a ruleset on
+    `main` that requires `check` keeps a pull request from merging until it passes.
+  - **The game server's workflows are apart from it.** `play.yml` runs the same four again before
+    it deploys a new build (not for settings only), so a deploy proves its own build.
+    `play-runs.yml` runs only by hand.
 - **So a push needs the API too**: `../videogame-api`, on a branch whose specs match the committed
   types, and the registry (or pnpm's cache) for `pnpm dlx openapi-typescript`.

@@ -57,8 +57,9 @@ but not 23. On an older Node the `.mts` scripts fail with `ERR_UNKNOWN_FILE_EXTE
 - `pnpm test:unit run`: Vitest once (watch mode without `run`); add a file to run one, or
   `-t "name"`.
 - `pnpm check`: `api:types:check`, typecheck, lint, `fmt:check` and the tests: **the gate**. A
-  pre-push hook runs it (CI is disabled), so a push needs `../videogame-api` beside this repo, on
-  a branch whose specs match the committed types.
+  pre-push hook runs it, so a push needs `../videogame-api` beside this repo, on a branch whose
+  specs match the committed types. CI runs the same but `api:types:check` on every pull request
+  and on `main` after each merge ([docs/commands.md](docs/commands.md)).
 - `pnpm api:types`: write the API's types again from its specs after the API changes, and commit
   them.
 - Assets (`pnpm asset:add`, `pnpm characters`, `pnpm assets`), the cut bench
@@ -302,6 +303,9 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   the computed style of every candidate and of its ancestors, which jsdom works out again after
   every change. A test that asks the whole sidebar again and again runs past Vitest's 5 s on a slow
   runner, and fails the game server's deploy. `EditorSidebar.test.tsx` shows how.
+- **Keep a first import out of a wait.** `findBy*`, `waitFor` and `vi.waitFor` give up after 1 s.
+  A component loaded with `lazy()` imports its modules at its first render, which can take most
+  of that second on a slow runner. Load it in a `beforeAll`, as `Home.test.tsx` does.
 - **Rule tests never read the shipped tuning.** They take their numbers from `TEST_TUNING`
   (`lib/fixtures.ts`): the game's tuning as it was, frozen. The editor exists to change the
   shipped defaults, and a test about how enemies take cover must not fail because the game was

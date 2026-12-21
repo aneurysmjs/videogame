@@ -1,25 +1,40 @@
-# The gate every change goes through: types, lint, format and the tests, the budgets on the
-# game's files (src/modules/game/infra/assetFacts.test.ts) among them (`pnpm check`).
+# The checks on every pull request, and on main after each merge: types, lint, format and the
+# tests, the budgets on the game's files (src/modules/game/infra/assetFacts.test.ts) among them.
 #
-# Disabled for now (`if: false` below): the same checks run before every push instead, in the
-# pre-push git hook (scripts/install-hooks.mts). Delete that line to run them here as well.
+# The pre-push hook runs the same before every push (`pnpm check`, scripts/install-hooks.mts), and
+# one more this job leaves out: `api:types:check`, which reads the API's specs from
+# ../videogame-api, a private repository this runner cannot check out.
+#
+# A pull request's run checks its merge with main as main stood at its last push; the run on main
+# checks the commit the merge made. The game server's deploy (play.yml) runs the same checks again
+# before it builds a new image, so a deploy proves its own build. docs/commands.md says more.
 name: CI
 
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
 
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels its older run. A run on main is never cancelled: each
+# merge keeps its own.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
-    # Disabled: the pre-push hook runs these checks for now. Delete this line to turn CI on.
-    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # The runner's CPU decides most of the tests' time: the whole suite took 97 s on one model
+      # and up to 163 s on another (the multiplayer plan's Phase 11). Named first, so a slow or
+      # failed run is read against it.
+      - name: Runner
+        run: |
+          echo "$(nproc) CPUs, $(lscpu | sed -n 's/^Model name: *//p')"
       - uses: actions/checkout@v4
       # The pnpm version is the one in package.json's `packageManager`.
       - uses: pnpm/action-setup@v4
@@ -32,4 +47,18 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm fmt:check
-      - run: pnpm test:unit run
+      # github-actions marks a failed test on its line; json keeps each test's time and outcome.
+      - name: Tests
+        run: >-
+          pnpm test:unit run --reporter=default --reporter=github-actions --reporter=json
+          --outputFile.json=test-times.json
+      # Kept a week: how near its limit each test ran, on this CPU. Running the job again deletes
+      # the earlier attempt's, so the name says which attempt it is.
+      - name: Keep the tests' times
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-times-${{ github.run_attempt }}
+          path: test-times.json
+          retention-days: 7
+          if-no-files-found: ignore
