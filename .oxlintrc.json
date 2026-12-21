@@ -166,6 +166,26 @@
       }
     },
     {
+      "files": ["src/modules/game/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@/modules/studio/**"],
+                "message": "The game never imports the studio (the admin's tools): it would ship to every player."
+              },
+              {
+                "group": ["@/modules/loadout/**"],
+                "message": "The game never imports the loadout screen: it is given a loadout (GameView's loadout), and the page that holds both passes the pick."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["src/modules/game/engine/**"],
       "rules": {
         "no-restricted-imports": [
@@ -175,6 +195,10 @@
               {
                 "group": ["@/modules/studio/**"],
                 "message": "The game never imports the studio (the admin's tools): it would ship to every player."
+              },
+              {
+                "group": ["@/modules/loadout/**"],
+                "message": "The game never imports the loadout screen: it is given a loadout (GameView's loadout), and the page that holds both passes the pick."
               },
               {
                 "group": [

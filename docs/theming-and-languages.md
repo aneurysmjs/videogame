@@ -79,7 +79,8 @@ around them follows.
   - In `src/locales/`: `common.*` (generic words: `common.close`, `common.loading`,
     `common.none`), `app.*` (header, 404, theme toggle), `menu.*` (account menu), `auth.*`
     (sign-in), `home.*` (landing), `game.*` (HUD, pause menu, controls, loading, exit screen),
-    `board.*` (the leaderboard), `settings.*` (the settings pages)
+    `board.*` (the leaderboard), `settings.*` (the settings pages), `loadout.*` (the loadout
+    screen: its words, its groups, its stats and their units, a pick's problems)
   - In the studio's files: `editor.*` (the editor's sidebar, sounds, Export / Save to project),
     `workbench.*` (`workbench.assets.*`, `workbench.fit.*`, `workbench.camera.*`,
     `workbench.arena.*`), `game.stats.*` and `game.toolbar.editor` (the admin's game), `units.*`

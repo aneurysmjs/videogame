@@ -18,6 +18,8 @@ section listed below).
   `/play`), Runs against the droplet
 - [docs/online-matches.md](docs/online-matches.md): online matches at `/play`: the entry, the
   lobby, the connection, the view, what the players see, the two versions
+- [docs/loadout.md](docs/loadout.md): the loadout screen (`src/modules/loadout/`): the generic
+  picker, her weapons' catalog and numbers, the pick kept in the browser
 - [docs/game/layout.md](docs/game/layout.md): every file of the game and the studio, and what it
   holds
 - [docs/game/step.md](docs/game/step.md): the clock, slow motion, the step, Pause menu,
@@ -145,8 +147,10 @@ src/
 
 Modules so far: `game` (below), `auth` (Google sign-in, above), `settings` (a player's theme and
 language, kept on their account, above), `home` (`/`: the landing page, or the game once signed
-in) and `studio` (the admin's tools: the editor beside the game, and the `/workbench` page, see
-"The studio" and "The workbench").
+in), `loadout` (the screen a player picks her weapons on before a game, built and not shown yet:
+see [docs/loadout.md](docs/loadout.md); `game` never imports it, and the lint holds that line) and
+`studio` (the admin's tools: the editor beside the game, and the `/workbench` page, see "The
+studio" and "The workbench").
 
 Feature code goes into a module, not into `components/` or `hooks/` at the top level. Keep pure
 logic in `lib/` so it can be tested without rendering.
