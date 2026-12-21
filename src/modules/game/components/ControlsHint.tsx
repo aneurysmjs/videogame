@@ -2,10 +2,16 @@ import type { FC, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import type { WeaponSlot } from '@/modules/game/lib/hud';
 
 interface ControlsHintProps {
   /** Whether the game has the mouse (the pointer locked to it). Without it, nothing aims. */
   playing: boolean;
+  /**
+   * Her weapons on their keys, as the game plays them (`weaponSlots`): the keys listed are hers,
+   * Q only with two or more, and the salvo and the beam only on the key of a weapon she carries.
+   */
+  slots: readonly WeaponSlot[];
   onPlay: () => void;
   className?: string;
 }
@@ -32,8 +38,10 @@ const Row: FC<RowProps> = ({ keys, children }) => (
   </div>
 );
 
-export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className }) => {
+export const ControlsHint: FC<ControlsHintProps> = ({ playing, slots, onPlay, className }) => {
   const { t } = useTranslation();
+  const salvo = slots.find((slot) => slot.salvo);
+  const beam = slots.find((slot) => slot.fires === 'beam');
 
   return (
     <div
@@ -67,38 +75,38 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, onPlay, className
       <Row keys={<Key>Space</Key>}>{t('game.controls.jump')}</Row>
       <Row keys={<Key>{t('game.controls.key_click')}</Key>}>{t('game.controls.shoot')}</Row>
       <Row
-        keys={
-          <>
-            <Key>1</Key>
-            <Key>2</Key>
-            <Key>3</Key>
-            <Key>4</Key>
-          </>
-        }
+        keys={slots.map(({ key }) => (
+          <Key key={key}>{String(key)}</Key>
+        ))}
       >
         {t('game.controls.switch')}
       </Row>
-      <Row
-        keys={
-          <>
-            <Key>3</Key>
-            <Key>{t('game.controls.key_click')}</Key>
-          </>
-        }
-      >
-        {t('game.controls.salvo')}
-      </Row>
+      {slots.length > 1 && <Row keys={<Key>Q</Key>}>{t('game.controls.swap')}</Row>}
+      {salvo && (
+        <Row
+          keys={
+            <>
+              <Key>{String(salvo.key)}</Key>
+              <Key>{t('game.controls.key_click')}</Key>
+            </>
+          }
+        >
+          {t('game.controls.salvo')}
+        </Row>
+      )}
       <Row keys={<Key>R</Key>}>{t('game.controls.reload')}</Row>
-      <Row
-        keys={
-          <>
-            <Key>4</Key>
-            <Key>{t('game.controls.key_click')}</Key>
-          </>
-        }
-      >
-        {t('game.controls.laser')}
-      </Row>
+      {beam && (
+        <Row
+          keys={
+            <>
+              <Key>{String(beam.key)}</Key>
+              <Key>{t('game.controls.key_click')}</Key>
+            </>
+          }
+        >
+          {t('game.controls.laser')}
+        </Row>
+      )}
       <Row
         keys={
           <>

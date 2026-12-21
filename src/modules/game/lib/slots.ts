@@ -153,8 +153,9 @@ export interface SwapSlotsParams {
 
 /**
  * `picked` with the items of two slots changing places: the first two unless others are given
- * (what Q does to her two weapons). Unless both are filled and places mean something (`ordered`),
- * nothing changes: the same list.
+ * (the picker putting her second weapon on key 1). A pick's edit, never the game's: Q in a game
+ * takes up her other weapon and moves none (`otherKey`, `lib/inventory.ts`). Unless both are filled
+ * and places mean something (`ordered`), nothing changes: the same list.
  */
 export function swapSlots(
   picked: readonly string[],

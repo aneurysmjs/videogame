@@ -28,7 +28,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   `stepGame(state, { input, dt, setup, ports })` → `{ state, events, cameraYaw }`. Every rule
   of the step is in it; `createGame` holds none.
   - **The game is one plain object** (`GameState`): the player, her heading, vitals and aim,
-    which of her weapons she picked (`armed`, 1 to 4) and the switch to it while it is not up
+    which of her weapons she picked (`armed`, 1 to 4), the one she had before it (`previousArmed`,
+    `null` until her first switch: what Q takes up) and the switch to it while it is not up
     (`switching`: the weapon in her hands and how far up it is, `null` once it is up; see
     Weapons, "Switching her weapons"), her weapons as they are now
     (`weapons`, a record each by weapon id: its cooldown, the shots asked of it, its
@@ -49,11 +50,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     Weapons, "Her loadout"). The handle's setters change one or
     the other: `retuneSetup` and `retuneGame` for new tuning, `respawnEnemies(state, world)`.
   - **What she asks of it** (`GameInput`): the keys' intent, the camera's yaw, the trigger (of
-    the weapon in her hand, her laser's beam too), the weapon picked (`pick`: 1 to 4, or none), the reload key
+    the weapon in her hand, her laser's beam too), the weapon picked (`pick`: 1 to 4, or none), Q
+    (`swap`: her other weapon, `otherKey`; a key in `pick` comes first), the reload key
     (`reload`: R), and the aim ray from the camera through the crosshair, the middle of the
     view (`AimRay`), all read once per step before it.
   - **Its order is fixed** (its doc comment lists the eleven parts): controls, the weapon picked
-    first (`pick`, `lib/inventory.ts`), the weapon put away no longer reloading, then the switch
+    first (`pick`, `lib/inventory.ts`; Q's key worked out just before, `otherKey`), the weapon put away no longer reloading, then the switch
     counted on by the step's time (`stepSwitch`: what is in her hands neither fires nor reloads
     until the one picked is up); enemies, hearing the last step's noises;
     the player; her weapon, launcher, grenade launcher or laser, as its lifecycle allows (see Weapons:
@@ -117,7 +119,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   on the game around it: its dimmed backdrop lets the click through to the game, which locks
   the pointer, and the page closes the menu on the lock. Escape does nothing in it (it cannot
   take the mouse back). Restart starts a new game; Exit disposes it and shows a "Play again"
-  screen, with the player's best once the API has answered (see Runs).
+  screen, with the player's best once the API has answered (see Runs). Both keep the loadout
+  `GameView` was given (see Weapons, "The game plays her loadout").
 - **Engine → React**: the `Game` handle (`setTuning()`, `setPaused()`, `play()`, `played()` (what
   the game has come to, for its run), `dispose()`; for the
   workbench's Arena, `setTimeScale()`, `stepOnce()`, `setEnemyMode()`, `setUntouchable()`,

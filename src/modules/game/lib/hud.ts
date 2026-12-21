@@ -4,7 +4,7 @@ import type { Heat } from '@/modules/game/lib/heat';
 import type { WeaponKey } from '@/modules/game/lib/inventory';
 import { type MagazineReport, reloadShare } from '@/modules/game/lib/magazine';
 import { VITALS } from '@/modules/game/lib/vitals';
-import { weaponCategory, weaponOf } from '@/modules/game/lib/weaponRegistry';
+import { type WeaponCategory, weaponCategory, weaponOf } from '@/modules/game/lib/weaponRegistry';
 
 /** What the HUD shows of the player, folded from the game's `onPlayerHealth` reports. */
 export interface HudState {
@@ -181,11 +181,16 @@ export interface WeaponSlot {
   label: string;
   /** It reloads between shots (a launcher): the HUD shows how far. */
   reloads: boolean;
+  /** What it fires (`weaponCategory`): the controls name the key of a beam. */
+  fires: WeaponCategory;
+  /** It charges a salvo while the trigger is held (`salvo`): the controls name its key. */
+  salvo: boolean;
 }
 
 /**
  * The weapons of `loadout` (a whole loadout or her file's own) on their keys, in its order: its
- * first on 1, and so on. The reload
+ * first on 1, and so on: what the weapon bar and the controls list, for the loadout the game
+ * plays. The reload
  * shown with `reloads` is a launcher's cooldown (a weapon that fires rockets); a magazine's rounds
  * and reload come in the reports (`WeaponHud.magazines`), as the tuning has them.
  */
@@ -195,11 +200,14 @@ export function weaponSlots(
 ): WeaponSlot[] {
   return loadout.weapons.map((id, index) => {
     const weapon = weaponOf(weapons, id);
+    const fires = weaponCategory(weapon);
 
     return {
       key: (index + 1) as WeaponKey,
       label: weapon.label,
-      reloads: weaponCategory(weapon) === 'rockets',
+      reloads: fires === 'rockets',
+      fires,
+      salvo: weapon.salvo !== undefined,
     };
   });
 }

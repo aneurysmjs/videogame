@@ -10,14 +10,17 @@ import {
   readIntent,
   readMarkKey,
   readReloadKey,
+  readSwapKey,
   readWeaponKey,
 } from '@/modules/game/lib/keyboard';
 
 export interface KeyboardInput {
   /** The intent for one physics step. Consumes a queued jump. */
   read(): ControlIntent;
-  /** The weapon picked (1, 2 or 3) since the last step, or null. Consumes the pick. */
+  /** The weapon picked (1 to 4) since the last step, or null. Consumes the pick. */
   readWeaponKey(): WeaponKey | null;
+  /** Whether Q (her other weapon) was pressed since the last step. Consumes the press. */
+  readSwapKey(): boolean;
   /** Whether the reload key was pressed since the last step. Consumes the press. */
   readReloadKey(): boolean;
   /** Whether the run key (Shift) is held now. Consumes nothing. */
@@ -70,6 +73,13 @@ export function createKeyboardInput(target: HTMLElement): KeyboardInput {
       state = result.state;
 
       return result.pick;
+    },
+
+    readSwapKey() {
+      const result = readSwapKey(state);
+      state = result.state;
+
+      return result.swap;
     },
 
     readReloadKey() {

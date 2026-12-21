@@ -4259,3 +4259,140 @@ describe('gameSetup, given a loadout', () => {
     );
   });
 });
+
+describe('Q: her other weapon (phase 3 of the loadout)', () => {
+  const gun = TEST_GUN.id;
+  const laser = TEST_LASER.id;
+  /** One soldier far off and still, and her weapons switching in time, up in 15 steps, away in 10. */
+  const withContent = (content: Content) =>
+    openGame({ patrol: [at(8, -12), at(8, -16)], mode: 'frozen', content });
+  /** Her gun and laser alone, on keys 1 and 2: a pick of two. */
+  const two = () => withContent(carrying(TEST_SWITCHING_CONTENT, [gun, laser]));
+
+  interface PlayParams {
+    setup: GameSetup;
+    /** What is asked of step `n`, over standing still. */
+    input: (n: number) => Partial<GameInput>;
+    steps: number;
+    /** The game it starts from: a new one unless given. */
+    from?: GameState;
+  }
+
+  /** `steps` steps of `input`: each step, as it left the game. */
+  function play({ setup, input, steps, from = createGameState(setup) }: PlayParams): GameStep[] {
+    const stepped: GameStep[] = [];
+    let state = from;
+
+    for (let n = 0; n < steps; n++) {
+      const step = stepGame(state, {
+        input: { ...IDLE, ...input(n) },
+        dt: STEP,
+        setup,
+        ports: { laser: port() },
+      });
+      state = step.state;
+      stepped.push(step);
+    }
+
+    return stepped;
+  }
+
+  /** The steps she picked a weapon in, and the key. */
+  const picks = (steps: readonly GameStep[]) =>
+    steps.flatMap(({ events }, n) =>
+      events.flatMap((event) => (event.kind === 'armed' ? [[n, event.key]] : [])),
+    );
+  /** The first step after which the switch is over. */
+  const upAt = (steps: readonly GameStep[]) =>
+    steps.findIndex(({ state }) => state.switching === null);
+
+  it('takes up the other of two as its key does, step for step, through the same switch', () => {
+    const setup = two();
+    const byQ = play({ setup, input: (n) => ({ swap: n === 0 }), steps: 40 });
+    const byKey = play({ setup, input: (n) => ({ pick: n === 0 ? 2 : null }), steps: 40 });
+
+    expect(byQ).toEqual(byKey);
+    expect(picks(byQ)).toEqual([[0, 2]]);
+    expect(byQ[0].state.previousArmed).toBe(1);
+    // Her gun away in 10 steps, then her laser up in 15: 25 steps, 0 to 24.
+    expect(upAt(byQ)).toBe(24);
+  });
+
+  it('goes back and forth between the two, a press each', () => {
+    const steps = play({
+      setup: two(),
+      input: (n) => ({ swap: n === 0 || n === 30 || n === 60 }),
+      steps: 90,
+    });
+
+    expect(picks(steps)).toEqual([
+      [0, 2],
+      [30, 1],
+      [60, 2],
+    ]);
+    expect(steps[89].state).toMatchObject({ armed: 2, previousArmed: 1, switching: null });
+  });
+
+  it('takes up the one she held before with four, and key 2 before her first switch', () => {
+    const steps = play({
+      setup: withContent(TEST_SWITCHING_CONTENT),
+      input: (n) => ({ swap: n === 0 || n === 80 || n === 120, pick: n === 40 ? 4 : null }),
+      steps: 160,
+    });
+
+    expect(picks(steps)).toEqual([
+      [0, 2],
+      [40, 4],
+      [80, 2],
+      [120, 4],
+    ]);
+  });
+
+  it('brings the weapon going away back up from where it is: a switch under way goes on toward it', () => {
+    const steps = play({
+      setup: two(),
+      input: (n) => ({ pick: n === 0 ? 2 : null, swap: n === 4 }),
+      steps: 30,
+    });
+
+    expect(picks(steps)).toEqual([
+      [0, 2],
+      [4, 1],
+    ]);
+    // Her laser never came up: her gun, 0.6 up after 4 steps away, comes back in 6 more.
+    expect(steps.every(({ state }) => (state.switching?.drawn ?? 1) === 1)).toBe(true);
+    expect(upAt(steps)).toBe(9);
+    expect(steps[9].state).toMatchObject({ armed: 1, previousArmed: 2 });
+  });
+
+  it('does nothing while she is down, nor with one weapon', () => {
+    const setup = two();
+    const down: GameState = {
+      ...createGameState(setup),
+      vitals: { ...FRESH_VITALS, health: 0, downFor: 0.5 },
+    };
+    const refused = [
+      play({ setup, from: down, input: () => ({ swap: true }), steps: 1 }),
+      play({
+        setup: withContent(carrying(TEST_SWITCHING_CONTENT, [gun])),
+        input: () => ({ swap: true }),
+        steps: 1,
+      }),
+    ];
+
+    for (const [step] of refused) {
+      expect(step.state).toMatchObject({ armed: 1, previousArmed: null, switching: null });
+      expect(picks([step])).toEqual([]);
+    }
+  });
+
+  it('gives way to a key pressed in the same step', () => {
+    const [step] = play({
+      setup: withContent(TEST_SWITCHING_CONTENT),
+      input: () => ({ pick: 3, swap: true }),
+      steps: 1,
+    });
+
+    expect(step.state.armed).toBe(3);
+  });
+});

@@ -15,6 +15,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -42,7 +43,7 @@ import type { AssetProgress, AssetStore } from '@/modules/game/infra/assetStore'
 import { ARENA_LEVEL } from '@/modules/game/infra/content';
 import type { Content } from '@/modules/game/lib/content';
 import { type EnemyMode, ENEMY_MODES } from '@/modules/game/lib/enemies';
-import { type HudState, INITIAL_HUD, reportHealth } from '@/modules/game/lib/hud';
+import { type HudState, INITIAL_HUD, reportHealth, weaponSlots } from '@/modules/game/lib/hud';
 import { VITALS } from '@/modules/game/lib/vitals';
 import { PhysicsDebugLegend } from '@/modules/studio/components/PhysicsDebugLegend';
 import { usePhysicsDebug } from '@/modules/studio/hooks/usePhysicsDebug';
@@ -135,6 +136,8 @@ export const ArenaTab: FC<ArenaTabProps> = ({
   initialCount = COUNT,
 }) => {
   const { t } = useStudioTranslation();
+  /** Her weapons on their keys, as the controls list them: the arena plays her own loadout. */
+  const slots = useMemo(() => weaponSlots(content, content.player.loadout), [content]);
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Game | null>(null);
   const [status, setStatus] = useState<Status>('loading');
@@ -571,6 +574,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({
             />
             <ControlsHint
               playing={locked}
+              slots={slots}
               onPlay={() => gameRef.current?.play()}
               className="absolute bottom-4 left-4"
             />
