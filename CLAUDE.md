@@ -297,6 +297,11 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   and a fix for Node's own `localStorage` shadowing jsdom's).
 - Tests live next to the code: `Foo.tsx` → `Foo.test.tsx`.
 - Test behaviour through the DOM (`@testing-library/user-event`), not implementation details.
+- **In a large component (the editor's sidebar, a workbench tab), look inside the section a test
+  acts on, and keep an element while it stays.** A query by role and name over the whole page reads
+  the computed style of every candidate and of its ancestors, which jsdom works out again after
+  every change. A test that asks the whole sidebar again and again runs past Vitest's 5 s on a slow
+  runner, and fails the game server's deploy. `EditorSidebar.test.tsx` shows how.
 - **Rule tests never read the shipped tuning.** They take their numbers from `TEST_TUNING`
   (`lib/fixtures.ts`): the game's tuning as it was, frozen. The editor exists to change the
   shipped defaults, and a test about how enemies take cover must not fail because the game was
