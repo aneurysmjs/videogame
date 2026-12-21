@@ -184,13 +184,15 @@ Deploying one never restarts the other.
     It is compared over SSH with the label `videogame.play.fingerprint` on the running container.
     Equal (a change to the site alone, most pushes) and the run stops there, unless it was run
     by hand with `force`: then it deploys **settings only** (below). Different, it runs
-    typecheck, lint, `fmt:check` and the tests. Not `api:types:check`: the API's repository is
-    private, so the runner cannot check it out, and the pre-push hook still runs it. The tests are
-    the whole repo's, the site's among them, on GitHub's runner (4 vCPU for a public repository,
-    so 3 workers), where a test can take two to four times as long as on a recent Mac. A check that
-    fails deploys nothing, but Amplify deploys the site anyway: until the run is tried again
-    (re-run its failed jobs) or the next push deploys a new build, the site is ahead of the
-    server, and an online match is refused with `version_mismatch`.
+    typecheck, lint, `fmt:check` and the tests: CI's checks (`ci.yml`), which ran on the pull
+    request and run on `main` beside this, run again here, so a deploy proves its own build. Not
+    `api:types:check`: the API's repository is private, so the runner cannot check it out, and the
+    pre-push hook still runs it. The tests are the whole repo's, the site's among them, on
+    GitHub's runner (4 vCPU for a public repository, so 3 workers), where a test can take two to
+    four times as long as on a recent Mac. A check that fails deploys nothing, but Amplify deploys
+    the site anyway: until the run is tried again (re-run its failed jobs) or the next push
+    deploys a new build, the site is ahead of the server, and an online match is refused with
+    `version_mismatch`. CI's run on the pull request is where such a test should fail first.
   - `publish` builds the image for `linux/amd64` from that bundle and pushes `latest` and the
     commit's short sha, labelled with the fingerprint.
   - `deploy` (the `production` environment) checks the settings (of the secret, only its length

@@ -17,8 +17,9 @@ only (see Auth).
   https://videogame.jero.dev and https://main.d24byiwzgxjifk.amplifyapp.com. Another branch is
   built once it is connected to the app, then on each push, at
   `https://<branch>.d24byiwzgxjifk.amplifyapp.com` (a `/` written `-`: `chore/amplify` is
-  `chore-amplify`). There is no deploy script, and the pre-push hook stays the gate: Amplify only
-  builds. To connect a branch, and to build one again:
+  `chore-amplify`). There is no deploy script. Amplify only builds, and it publishes whatever
+  `main` holds: the checks come before the merge, in the pre-push hook and in CI on the pull
+  request ([commands.md](commands.md)). To connect a branch, and to build one again:
 
   ```sh
   aws amplify create-branch --app-id d24byiwzgxjifk --branch-name <branch> --stage DEVELOPMENT --enable-auto-build
