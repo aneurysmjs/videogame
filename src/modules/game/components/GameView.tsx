@@ -352,14 +352,12 @@ export const GameView: FC<GameViewProps> = ({
   };
 
   /** Out of the game to change her weapons: it ends as Exit ends it, and the page shows its screen. */
-  const changeWeapons =
-    onChangeWeapons &&
-    (() => {
-      if (!exited) {
-        exit();
-      }
-      onChangeWeapons();
-    });
+  const changeWeapons = () => {
+    if (!exited) {
+      exit();
+    }
+    onChangeWeapons?.();
+  };
 
   // With the pointer locked, Escape is the browser's: it lets go, and that pauses (above). Enter on
   // the game with the mouse free takes it, as a click does: a keyboard alone starts a game.
@@ -483,7 +481,7 @@ export const GameView: FC<GameViewProps> = ({
                 <Button ref={playAgainRef} onClick={startOver}>
                   {t('game.exit.play_again')}
                 </Button>
-                {changeWeapons && (
+                {onChangeWeapons && (
                   <Button variant="outline" onClick={changeWeapons}>
                     {t('game.exit.change_weapons')}
                   </Button>
@@ -497,7 +495,7 @@ export const GameView: FC<GameViewProps> = ({
           open={menuOpen}
           onResume={resume}
           onRestart={startOver}
-          onChangeWeapons={changeWeapons}
+          onChangeWeapons={onChangeWeapons && changeWeapons}
           onExit={exit}
         />
       </div>
