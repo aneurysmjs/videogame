@@ -97,13 +97,13 @@ server:start`), holding the bytes each way and letting them go in order, as TCP 
   `.nvmrc`'s when it is not; the range is written in the hook too, and
   `scripts/install-hooks.test.mts` (the hook run with a fake `node`) holds the two together. A
   change to the hook reaches `.git/hooks/` with `pnpm hooks`.
-- **CI** (`.github/workflows/ci.yml`) would run the same checks on every push and pull request,
-  but its job is **disabled** for now (`if: false`): the pre-push hook is the gate. The game
-  server's workflows are apart from it: `play.yml` runs typecheck, lint, `fmt:check` and the
-  tests before it deploys a new build (not for settings only), and `play-runs.yml` runs only by
-  hand. Deleting
-  that line is not enough to turn it on any more. `pnpm check` begins with `api:types:check`,
-  which needs the API's specs, so the job must first check out `videogame-api` beside this repo
-  (or point `VIDEOGAME_API_SPECS` at its `openapi/`).
+- **CI** (`.github/workflows/ci.yml`) would run typecheck, lint, `fmt:check` and the tests on
+  every push and pull request, but its job is **disabled** for now (`if: false`): the pre-push
+  hook is the gate. Deleting that line is enough to turn it on. The job runs those four one by
+  one, not `pnpm check`, so it does not need the API: it leaves out `api:types:check`, which reads
+  the API's specs, and which the pre-push hook still runs. On 2026-12-21 the job as it is, with only
+  that line taken out, passed on GitHub's runner, with 2,941 tests in 115 s. The game server's
+  workflows are apart from it: `play.yml` runs the same four before it deploys a new build (not
+  for settings only), and `play-runs.yml` runs only by hand.
 - **So a push needs the API too**: `../videogame-api`, on a branch whose specs match the committed
   types, and the registry (or pnpm's cache) for `pnpm dlx openapi-typescript`.
