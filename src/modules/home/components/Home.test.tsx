@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiError } from '@/lib/apiClient';
 import { AuthProvider } from '@/modules/auth/components/AuthProvider';
 import { authKeys } from '@/modules/auth/hooks/authKeys';
@@ -113,6 +113,13 @@ const accountOf = (user: AuthUser, role: AccountRole): Account => ({
 });
 
 let queryClient: QueryClient;
+
+// Home loads the admin's game lazily, and with it the studio's modules. The first admin test to
+// render it would pay for that import inside its 1 s wait for the game, which a slow runner can
+// run past: so it is loaded once here, where a hook has 10 s, and every wait times only the game.
+beforeAll(async () => {
+  await import('@/modules/studio/components/AdminGame');
+});
 
 beforeEach(() => {
   firebase.report = undefined;
