@@ -11,11 +11,13 @@ import {
   type FC,
   memo,
   type ReactNode,
+  useCallback,
   useEffect,
   useEffectEvent,
   useId,
   useMemo,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { type Control, useForm, useWatch } from 'react-hook-form';
 import { Trans } from 'react-i18next';
@@ -29,6 +31,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { createLatest, type Latest } from '@/lib/createLatest';
 import { cn } from '@/lib/utils';
 import { type AssetStore, createAssetStore } from '@/modules/game/infra/assetStore';
 import {
@@ -75,7 +78,10 @@ interface EditorSidebarProps {
   assets?: AssetStore;
   /** The recordings an enemy can be given (file name → url): those in `assets/sounds/`. */
   soundFiles?: Record<string, string>;
-  /** Where the sliders start. */
+  /**
+   * Where the sliders start: read once, as the sidebar mounts. A new one after that draws nothing
+   * (the game's view hands it the game's tuning, new after every change the sidebar reports).
+   */
   initialTuning?: Tuning;
   /** Called with every valid change, as the sliders move. */
   onTuningChange: (tuning: Tuning) => void;
@@ -150,6 +156,11 @@ function atDefaults(values: unknown, defaults: unknown): boolean {
  * Memoized, and given stable props by the game view: what happens in the game (a hit, a robot
  * down, the HUD) never draws it again, so nothing in it (a model preview, an open list, a drag)
  * is disturbed by play. Keep its props stable: a callback made in render undoes this.
+ *
+ * A change draws only what reads it: the slider moved, its section's header (whether it can be
+ * reset), and what differs from the project's files. The sidebar itself keeps no state a
+ * change sets, and its sections and panels are memoized too, given stable props: a section added
+ * without `memo`, or given an object made in render, is drawn again on every change.
  */
 export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
   id,
@@ -173,15 +184,17 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
     mode: 'onChange',
   });
 
-  /** The latest valid settings: what Export and Save take to the project's files. */
-  const [tuning, setTuning] = useState(initialTuning);
-  const changes = useMemo(() => contentChanges(CONTENT, tunedContent(CONTENT, tuning)), [tuning]);
+  /**
+   * The latest valid settings: what Export and Save take to the project's files. Kept outside
+   * React's state, so a change draws only `TuningChanges`, which reads it, and not the sidebar.
+   */
+  const [valid] = useState(() => createLatest(initialTuning));
 
   const report = useEffectEvent((values: unknown) => {
     const parsed = tuningSchema.safeParse(values);
 
     if (parsed.success) {
-      setTuning(parsed.data);
+      valid.set(parsed.data);
       onTuningChange(parsed.data);
     }
   });
@@ -194,31 +207,34 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
   // The enemies' resets put back their sounds too: every type's, or the picked type's. The
   // weapons', every part of a weapon (its magazine, recoil, rockets, grenades): every weapon's, or
   // the picked one's.
-  const reset: Reset = (path) => {
-    const [group, type] = path.split('.') as [
-      'character' | 'drones' | 'enemies' | 'weapons',
-      string?,
-    ];
-    const options = { shouldDirty: true, shouldValidate: true };
+  const reset = useCallback<Reset>(
+    (path) => {
+      const [group, type] = path.split('.') as [
+        'character' | 'drones' | 'enemies' | 'weapons',
+        string?,
+      ];
+      const options = { shouldDirty: true, shouldValidate: true };
 
-    if (group === 'weapons') {
-      for (const part of WEAPON_GROUPS) {
-        if (type === undefined) {
-          setValue(part, DEFAULT_TUNING[part] as never, options);
-        } else if (DEFAULT_TUNING[part][type]) {
-          setValue(`${part}.${type}`, DEFAULT_TUNING[part][type] as never, options);
+      if (group === 'weapons') {
+        for (const part of WEAPON_GROUPS) {
+          if (type === undefined) {
+            setValue(part, DEFAULT_TUNING[part] as never, options);
+          } else if (DEFAULT_TUNING[part][type]) {
+            setValue(`${part}.${type}`, DEFAULT_TUNING[part][type] as never, options);
+          }
         }
+      } else if (group !== 'enemies') {
+        setValue(group, DEFAULT_TUNING[group] as never, options);
+      } else if (type === undefined) {
+        setValue('enemies', DEFAULT_TUNING.enemies, options);
+        setValue('enemySounds', DEFAULT_TUNING.enemySounds, options);
+      } else {
+        setValue(`enemies.${type}`, DEFAULT_TUNING.enemies[type], options);
+        setValue(`enemySounds.${type}`, DEFAULT_TUNING.enemySounds[type], options);
       }
-    } else if (group !== 'enemies') {
-      setValue(group, DEFAULT_TUNING[group] as never, options);
-    } else if (type === undefined) {
-      setValue('enemies', DEFAULT_TUNING.enemies, options);
-      setValue('enemySounds', DEFAULT_TUNING.enemySounds, options);
-    } else {
-      setValue(`enemies.${type}`, DEFAULT_TUNING.enemies[type], options);
-      setValue(`enemySounds.${type}`, DEFAULT_TUNING.enemySounds[type], options);
-    }
-  };
+    },
+    [setValue],
+  );
 
   return (
     <aside
@@ -242,7 +258,7 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
         </Button>
       </header>
       <div className="border-b px-4 py-3">
-        <ContentActions changes={changes} onSave={onSave} />
+        <TuningChanges valid={valid} onSave={onSave} />
         <DraftStatus status={draftStatus} className="mt-2" />
       </div>
       {/* One section after another, in one scroll: each header stays in view over its settings. */}
@@ -251,7 +267,7 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
           group="character"
           title={t('editor.character.title')}
           description={t('editor.character.description')}
-          icon={<PersonStandingIcon />}
+          icon={CHARACTER_ICON}
           control={control}
           onReset={reset}
         >
@@ -268,7 +284,7 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
           group="drones"
           title={t('editor.drones.title')}
           description={t('editor.drones.description')}
-          icon={<DroneIcon />}
+          icon={DRONES_ICON}
           control={control}
           onReset={reset}
         />
@@ -283,7 +299,34 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
       </div>
     </aside>
   );
-});
+}, samePropsButWhereItStarts);
+
+/**
+ * `memo`'s own comparison, but for `initialTuning`: it is read only as the sidebar mounts, so a
+ * new one (after every change, from the game's view) is no reason to draw it again.
+ */
+function samePropsButWhereItStarts(prev: EditorSidebarProps, next: EditorSidebarProps): boolean {
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)]) as Set<
+    keyof EditorSidebarProps
+  >;
+  keys.delete('initialTuning');
+
+  return [...keys].every((key) => Object.is(prev[key], next[key]));
+}
+
+// Made once, so a memoized section is given the same element every time.
+const CHARACTER_ICON = <PersonStandingIcon />;
+const DRONES_ICON = <DroneIcon />;
+const ENEMIES_ICON = <BotIcon />;
+const WEAPONS_ICON = <CrosshairIcon />;
+
+/** What differs from the project's files, and Export and Save: the one part that reads `valid`. */
+const TuningChanges: FC<{ valid: Latest<Tuning>; onSave?: SaveContent }> = ({ valid, onSave }) => {
+  const tuning = useSyncExternalStore(valid.subscribe, valid.get);
+  const changes = useMemo(() => contentChanges(CONTENT, tunedContent(CONTENT, tuning)), [tuning]);
+
+  return <ContentActions changes={changes} onSave={onSave} />;
+};
 
 /** A reset button with a tooltip that says what it resets; greyed while there is nothing to. */
 const ResetButton: FC<{ label: string; disabled: boolean; onClick: () => void }> = ({
@@ -356,7 +399,7 @@ const Section: FC<{
 };
 
 /** The character's or the drones' settings: one group, one slider each. */
-const GroupSection: FC<{
+const GroupSection = memo<{
   group: 'character' | 'drones';
   title: string;
   description: string;
@@ -364,7 +407,7 @@ const GroupSection: FC<{
   control: Control<Tuning>;
   onReset: Reset;
   children?: ReactNode;
-}> = ({ group, title, description, icon, control, onReset, children }) => {
+}>(function GroupSection({ group, title, description, icon, control, onReset, children }) {
   const values = useWatch({ control, name: group });
 
   return (
@@ -379,20 +422,20 @@ const GroupSection: FC<{
       <TuningPanel group={group} control={control} />
     </Section>
   );
-};
+});
 
 /**
  * Every type of enemy in one section, however many there are: pick a type (each with the share
  * of enemies that spawn as it), and its model and settings show below. The header's reset puts
  * back every type; the one beside the picker, the picked type only.
  */
-const EnemiesSection: FC<{
+const EnemiesSection = memo<{
   control: Control<Tuning>;
   models: Partial<EnemyModels>;
   assets: AssetStore;
   soundFiles: Record<string, string>;
   onReset: Reset;
-}> = ({ control, models, assets, soundFiles, onReset }) => {
+}>(function EnemiesSection({ control, models, assets, soundFiles, onReset }) {
   const { t } = useStudioTranslation();
   const [type, setType] = useState<EnemyType>(CONTENT.enemies[0].id);
   const pickerId = useId();
@@ -405,7 +448,7 @@ const EnemiesSection: FC<{
     <Section
       title={t('editor.enemies.title')}
       description={t('editor.enemies.description')}
-      icon={<BotIcon />}
+      icon={ENEMIES_ICON}
       pristine={
         atDefaults(enemies, DEFAULT_TUNING.enemies) &&
         atDefaults(sounds, DEFAULT_TUNING.enemySounds)
@@ -456,7 +499,7 @@ const EnemiesSection: FC<{
       <EnemySoundsPanel key={`${type}-sounds`} type={type} control={control} files={soundFiles} />
     </Section>
   );
-};
+});
 
 interface WeaponsSectionProps {
   control: Control<Tuning>;
@@ -469,7 +512,7 @@ interface WeaponsSectionProps {
  * beside the picker, the picked weapon only. Which weapon a character carries is a line of its
  * file, not a setting.
  */
-const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
+const WeaponsSection = memo<WeaponsSectionProps>(function WeaponsSection({ control, onReset }) {
   const { t, i18n } = useStudioTranslation();
   const [weapon, setWeapon] = useState(CONTENT.weapons[0]?.id ?? '');
   const pickerId = useId();
@@ -492,7 +535,7 @@ const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
     <Section
       title={t('editor.weapons.title')}
       description={t('editor.weapons.description')}
-      icon={<CrosshairIcon />}
+      icon={WEAPONS_ICON}
       pristine={parts.every(({ group, values }) => atDefaults(values, DEFAULT_TUNING[group]))}
       onReset={() => onReset('weapons')}
     >
@@ -558,7 +601,7 @@ const WeaponsSection: FC<WeaponsSectionProps> = ({ control, onReset }) => {
       )}
     </Section>
   );
-};
+});
 
 /** What a hitscan weapon's shots do of what every weapon's may: no speed, as none flies. */
 const HITSCAN_OMITS: readonly string[] = ['speed'];
@@ -592,7 +635,7 @@ interface WeaponPartProps {
 }
 
 /** One part of a weapon's settings (its magazine, its recoil, its rockets…), under a heading. */
-const WeaponPart: FC<WeaponPartProps> = ({ group, weapon, title, control }) => {
+const WeaponPart = memo<WeaponPartProps>(function WeaponPart({ group, weapon, title, control }) {
   const headingId = useId();
 
   return (
@@ -603,20 +646,20 @@ const WeaponPart: FC<WeaponPartProps> = ({ group, weapon, title, control }) => {
       <TuningPanel group={group} type={weapon} control={control} />
     </section>
   );
-};
+});
 
 /**
  * A character's model, in 3D, turned as its "Turn the model" setting (`turn`) turns it, and where
  * its file is. Without one: where a model goes (`name`), and what is drawn instead (`without`).
  */
-const ModelNote: FC<{
+const ModelNote = memo<{
   model: CharacterModel | null;
   assets: AssetStore;
   name: string;
   turn: 'character.turn' | `enemies.${EnemyType}.turn`;
   without: string;
   control: Control<Tuning>;
-}> = ({ model, assets, name, turn, without, control }) => {
+}>(function ModelNote({ model, assets, name, turn, without, control }) {
   const degrees = useWatch({ control, name: turn });
 
   return (
@@ -645,4 +688,4 @@ const ModelNote: FC<{
       </p>
     </>
   );
-};
+});

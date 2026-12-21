@@ -1,5 +1,5 @@
 import { PlayIcon, PlusIcon, Trash2Icon } from 'lucide-react';
-import { type FC, useEffect, useId, useRef } from 'react';
+import { type FC, memo, useCallback, useEffect, useId, useRef } from 'react';
 import { type Control, Controller, type Path, useFieldArray, useWatch } from 'react-hook-form';
 import { Button } from '@/components/ui/button';
 import { FieldTitle } from '@/components/ui/field';
@@ -53,19 +53,22 @@ function usePreview(files: Record<string, string>) {
 
   useEffect(() => () => playing.current?.pause(), []);
 
-  return (file: string, volume: number) => {
-    const url = files[file];
-    if (!url) {
-      return;
-    }
+  return useCallback(
+    (file: string, volume: number) => {
+      const url = files[file];
+      if (!url) {
+        return;
+      }
 
-    playing.current?.pause();
-    const audio = new Audio(url);
-    audio.volume = volume;
-    playing.current = audio;
-    // Refused (no audio device, a browser's rules): the editor goes on, silent.
-    void audio.play()?.catch(() => {});
-  };
+      playing.current?.pause();
+      const audio = new Audio(url);
+      audio.volume = volume;
+      playing.current = audio;
+      // Refused (no audio device, a browser's rules): the editor goes on, silent.
+      void audio.play()?.catch(() => {});
+    },
+    [files],
+  );
 }
 
 /** Picks a recording from the sounds folder, or none. */
@@ -185,17 +188,20 @@ const LabelledSlider: FC<{
 const percent = ([volume]: number[]) => `${Math.round(volume * 100)}%`;
 
 /** One animation's sound: which recording, a button to hear it, and (with one) how loud. */
-const AnimationRow: FC<{
+const AnimationRow = memo<{
   type: EnemyType;
   part: AnimationPart;
   control: Control<Tuning>;
   files: Record<string, string>;
   preview: (file: string, volume: number) => void;
-}> = ({ type, part, control, files, preview }) => {
+}>(function AnimationRow({ type, part, control, files, preview }) {
   const { t } = useStudioTranslation();
   const labelId = useId();
   const path = `enemySounds.${type}.animations.${part}` as const;
-  const [file, volume] = useWatch({ control, name: [`${path}.file`, `${path}.volume`] });
+  // One watch a field: a watch of a list returns a new array on every change under it, which
+  // would draw the row again for any change to the type's sounds.
+  const file = useWatch({ control, name: `${path}.file` });
+  const volume = useWatch({ control, name: `${path}.volume` });
   const label = t(ANIMATION_LABELS[part]);
 
   return (
@@ -226,22 +232,25 @@ const AnimationRow: FC<{
       )}
     </fieldset>
   );
-};
+});
 
 /** One behaviour sound: the recording, when it plays, how often, how loud, and a way to remove it. */
-const BehaviourCard: FC<{
+const BehaviourCard = memo<{
   type: EnemyType;
   index: number;
   control: Control<Tuning>;
   files: Record<string, string>;
   preview: (file: string, volume: number) => void;
-  onRemove: () => void;
-}> = ({ type, index, control, files, preview, onRemove }) => {
+  onRemove: (index: number) => void;
+}>(function BehaviourCard({ type, index, control, files, preview, onRemove }) {
   const { t } = useStudioTranslation();
   const soundId = useId();
   const whenId = useId();
   const path = `enemySounds.${type}.behaviours.${index}` as const;
-  const [file, volume] = useWatch({ control, name: [`${path}.file`, `${path}.volume`] });
+  // One watch a field: a watch of a list returns a new array on every change under it, which
+  // would draw the row again for any change to the type's sounds.
+  const file = useWatch({ control, name: `${path}.file` });
+  const volume = useWatch({ control, name: `${path}.volume` });
   const name = t('editor.sounds.behaviour', { number: index + 1 });
 
   return (
@@ -264,7 +273,7 @@ const BehaviourCard: FC<{
           variant="ghost"
           size="icon-sm"
           aria-label={t('editor.sounds.remove', { name })}
-          onClick={onRemove}
+          onClick={() => onRemove(index)}
         >
           <Trash2Icon />
         </Button>
@@ -310,18 +319,18 @@ const BehaviourCard: FC<{
       />
     </fieldset>
   );
-};
+});
 
 /**
  * The picked type of enemy's sounds (`lib/enemySounds.ts`): one for each animation it plays, and
  * behaviour sounds it makes now and then, as many as `SOUND_LIMITS.behaviours`. Any recording in
  * `assets/sounds/` can be given (`files`), and heard first with its play button.
  */
-export const EnemySoundsPanel: FC<{
+export const EnemySoundsPanel = memo<{
   type: EnemyType;
   control: Control<Tuning>;
   files?: Record<string, string>;
-}> = ({ type, control, files = SOUND_FILES }) => {
+}>(function EnemySoundsPanel({ type, control, files = SOUND_FILES }) {
   const { t } = useStudioTranslation();
   const headingId = useId();
   const preview = usePreview(files);
@@ -359,7 +368,7 @@ export const EnemySoundsPanel: FC<{
             control={control}
             files={files}
             preview={preview}
-            onRemove={() => remove(index)}
+            onRemove={remove}
           />
         ))}
         <Button
@@ -376,4 +385,4 @@ export const EnemySoundsPanel: FC<{
       </div>
     </section>
   );
-};
+});

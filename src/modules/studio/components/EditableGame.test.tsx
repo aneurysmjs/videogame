@@ -1,5 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { type ComponentProps, memo } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type { CreateGameParams, GameEvents } from '@/modules/game/engine/createGame';
@@ -44,15 +45,15 @@ vi.mock('@/modules/studio/engine/modelPreview', () => ({
   },
 }));
 
-// Each slider panel counts the times it is drawn: how often the editor is.
+// Each slider panel counts the times it is drawn: memoized as the panel is, so drawn when it is.
 const panels = vi.hoisted(() => ({ drawn: vi.fn<() => void>() }));
 vi.mock('@/modules/studio/components/TuningPanel', async (load) => {
   const { TuningPanel } = await load<typeof import('@/modules/studio/components/TuningPanel')>();
   return {
-    TuningPanel: (props: Parameters<typeof TuningPanel>[0]) => {
+    TuningPanel: memo(function CountedPanel(props: ComponentProps<typeof TuningPanel>) {
       panels.drawn();
-      return TuningPanel(props);
-    },
+      return <TuningPanel {...props} />;
+    }),
   };
 });
 
@@ -170,6 +171,21 @@ describe('EditableGame', () => {
     const changed = DEFAULT_TUNING.drones.count + 1;
     await vi.waitFor(() => expect(game.setTuning.mock.lastCall?.[0].drones.count).toBe(changed));
     expect(vi.mocked(draft.keep).mock.lastCall?.[0].drones.count).toBe(changed);
+  });
+
+  it('draws no panel of the editor again as a slider moves: only what reads the change', async () => {
+    const { previewsStarted, panelsDrawn } = await openEditor();
+    const user = userEvent.setup();
+
+    (await findSlider('Drones')).focus();
+    await user.keyboard('{ArrowRight}{ArrowRight}');
+
+    // Played on the game, which hands the editor its new tuning each time: the editor reads it
+    // only as it opens.
+    const changed = DEFAULT_TUNING.drones.count + 2;
+    await vi.waitFor(() => expect(game.setTuning.mock.lastCall?.[0].drones.count).toBe(changed));
+    expect(panels.drawn).toHaveBeenCalledTimes(panelsDrawn);
+    expect(previews.created).toHaveBeenCalledTimes(previewsStarted);
   });
 
   it('shows each hit, the healing after it and the score, without drawing the editor again', async () => {

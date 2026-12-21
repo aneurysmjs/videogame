@@ -63,6 +63,19 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     `Game.setTuning`, so you watch the change happen. The game keeps running while you edit.
     `GameView` starts each game with the latest tuning it is given, so Restart, Play again and
     reopening the sidebar all start with it.
+  - **A change draws only what reads it**: the slider moved, its section's header (its Changed
+    mark, its reset) and the line of what differs from the files. The sidebar keeps no state a
+    change sets: the latest valid settings are a `createLatest` store that only that line reads
+    (`TuningChanges`). Its sections, a weapon's parts, the panels (`TuningPanel`,
+    `EnemySoundsPanel`) and a sound's rows are `memo`ized, given stable props (`useCallback`,
+    icons made once), and a row watches its fields one name at a time: `useWatch` with a list
+    returns a new array on every change under it. `EditableGame` hands the sidebar its tuning,
+    new after every change, as `initialTuning`, which the sidebar reads only as it mounts and its
+    `memo` leaves out. A slider's step drew the whole sidebar, 1,472 components, in about 11 ms
+    of the page's work (46 ms on a CPU four times slower); it draws 47 to 71, in about 4 ms
+    (16 ms), in a production build.
+    `EditableGame.test.tsx` fails if a step draws a panel again. A new section, part or panel
+    is `memo`ized and given stable props, or it draws on every change.
   - **What ships is the project's files, not the editor's settings.** The settings are a draft,
     kept in the admin's browser (see Saved tuning); what differs from the files is shown, and
     taken to them, at the top of the sidebar (`ContentActions`):
@@ -89,7 +102,8 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
       (run by `pnpm build`) fails if `/__content` is in any built file. The button's label is
       left in the bundle, never rendered without `onSave`.
   - **A new group of settings is a new section**: a group in `Tuning` with its `TUNING_FIELDS`
-    rows (see Tuning), and a `GroupSection` in the sidebar (title, line, icon).
+    rows (see Tuning), and a `GroupSection` in the sidebar (title, line, and an icon made once,
+    as the others are).
   - **One Enemies section for every type** (`EnemiesSection`), however many there are: a
     "Type of enemy" picker (`Select`, each option with the share of enemies that spawn as it,
     `spawnPercents`), then the picked type's line ("50% of enemies spawn as Type 2"), model

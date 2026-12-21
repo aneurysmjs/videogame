@@ -1,4 +1,4 @@
-import type { FC } from 'react';
+import { memo } from 'react';
 import type { Control, Path } from 'react-hook-form';
 import { FieldGroup } from '@/components/ui/field';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
@@ -35,7 +35,12 @@ const NONE: readonly string[] = [];
  * weapon, its magazine, its recoil, a launcher's rockets, a grenade launcher's grenades), each
  * with its own reset.
  */
-export const TuningPanel: FC<TuningPanelProps> = ({ group, type, control, omit = NONE }) => {
+export const TuningPanel = memo<TuningPanelProps>(function TuningPanel({
+  group,
+  type,
+  control,
+  omit = NONE,
+}) {
   const path = type === undefined ? group : `${group}.${type}`;
   const defaults = (type === undefined
     ? DEFAULT_TUNING[group]
@@ -56,4 +61,4 @@ export const TuningPanel: FC<TuningPanelProps> = ({ group, type, control, omit =
         ))}
     </FieldGroup>
   );
-};
+});
