@@ -828,7 +828,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     it). The new rules are not in the server's bundle: it checks no loadout yet.
   - **Left for the phases after**: storage and zod for a saved pick, categories, stat tables, any
     screen, Q, fetching only the models she carries (phases 3 to 5), and holding her file's
-    loadout to her cap (phase 5).
+    loadout to her cap (phase 5). Phase 4's screen words these problems for a player
+    (`weaponPickProblems`) and keeps what of a saved pick still passes them (`keptLoadout`): see
+    [docs/loadout.md](../loadout.md).
 - **The game plays her loadout: the HUD follows it, Q takes up her other weapon, and only what
   she carries is fetched** (phase 3 of the owner's loadout spec, 2026-12-20: still no screen).
   - **Given to the game** (`GameView`'s `loadout`, `CreateGameParams.loadout`; her own,
@@ -902,9 +904,17 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     laser on 1 + Click with no salvo's row; Q went 2, 1, 2, and 3 and 4 did nothing; no weapon
     model was fetched.
   - **Left for the phases after**: the `loadout` module and its picker, storage, categories and
-    stat tables (phase 4), the flow at `/` and her file's default moving to 2 (phase 5), and
-    anything online. Still one beam a loadout, and the HUD shows the first rockets weapon's
+    stat tables (phase 4, below), the flow at `/` and her file's default moving to 2 (phase 5),
+    and anything online. Still one beam a loadout, and the HUD shows the first rockets weapon's
     reload.
+- **The screen that picks her loadout** (`src/modules/loadout/`; phase 4 of the owner's loadout
+  spec, 2026-12-21: built and tested, shown nowhere until phase 5): a generic picker over a
+  catalog (slots under `SlotRules`), her arsenal as one (`weaponCatalog`: Rifles, Launchers and
+  Energy from `weaponCategory`), her weapons' numbers from the parts the rules play
+  (`WEAPON_STATS`, `weaponStats` over `tunedWeapon`), and her pick kept per character, versioned,
+  in this browser. The game never imports it: it is given a loadout (`GameView`'s `loadout`).
+  Nothing of the game changed: the rules hash, the content hash and the levels' content versions
+  are as they were. All of it: [docs/loadout.md](../loadout.md).
 - **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
   `content/weapons/rocket-launcher.json`): a weapon with a `launcher` (a `LauncherTuning`) fires
   rockets, not shots.
