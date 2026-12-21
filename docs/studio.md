@@ -74,8 +74,9 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     `memo` leaves out. A slider's step drew the whole sidebar, 1,472 components, in about 11 ms
     of the page's work (46 ms on a CPU four times slower); it draws 47 to 71, in about 4 ms
     (16 ms), in a production build.
-    `EditableGame.test.tsx` fails if a step draws a panel again. A new section, part or panel
-    is `memo`ized and given stable props, or it draws on every change.
+    `EditableGame.test.tsx` fails if a step draws the sidebar's top, another section or a panel
+    again. A new section, part or panel is `memo`ized and given stable props, or it draws on
+    every change.
   - **What ships is the project's files, not the editor's settings.** The settings are a draft,
     kept in the admin's browser (see Saved tuning); what differs from the files is shown, and
     taken to them, at the top of the sidebar (`ContentActions`):

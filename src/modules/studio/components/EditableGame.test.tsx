@@ -45,17 +45,46 @@ vi.mock('@/modules/studio/engine/modelPreview', () => ({
   },
 }));
 
-// Each slider panel counts the times it is drawn: memoized as the panel is, so drawn when it is.
-const panels = vi.hoisted(() => ({ drawn: vi.fn<() => void>() }));
-vi.mock('@/modules/studio/components/TuningPanel', async (load) => {
-  const { TuningPanel } = await load<typeof import('@/modules/studio/components/TuningPanel')>();
+// What the editor draws, counted three ways: its own top (through `DraftStatus`, which the top
+// draws itself); each place a slider panel is held, by the panel's group (drawn with the section
+// round it); and each panel itself (memoized, as the panel is: drawn only when its props change).
+const draws = vi.hoisted(() => ({
+  top: vi.fn<() => void>(),
+  held: vi.fn<(group: string) => void>(),
+  panel: vi.fn<() => void>(),
+}));
+vi.mock('@/modules/studio/components/DraftStatus', async (load) => {
+  const { DraftStatus } = await load<typeof import('@/modules/studio/components/DraftStatus')>();
   return {
-    TuningPanel: memo(function CountedPanel(props: ComponentProps<typeof TuningPanel>) {
-      panels.drawn();
-      return <TuningPanel {...props} />;
-    }),
+    DraftStatus: (props: ComponentProps<typeof DraftStatus>) => {
+      draws.top();
+      return <DraftStatus {...props} />;
+    },
   };
 });
+vi.mock('@/modules/studio/components/TuningPanel', async (load) => {
+  const { TuningPanel } = await load<typeof import('@/modules/studio/components/TuningPanel')>();
+  type Props = ComponentProps<typeof TuningPanel>;
+  const Panel = memo(function CountedPanel(props: Props) {
+    draws.panel();
+    return <TuningPanel {...props} />;
+  });
+  return {
+    TuningPanel: (props: Props) => {
+      draws.held(props.group);
+      return <Panel {...props} />;
+    },
+  };
+});
+
+/** What the editor has drawn so far, as the stand-ins above count it. */
+function drawn() {
+  const held: Record<string, number> = {};
+  for (const [group] of draws.held.mock.calls) {
+    held[group] = (held[group] ?? 0) + 1;
+  }
+  return { top: draws.top.mock.calls.length, held, panels: draws.panel.mock.calls.length };
+}
 
 /** A report of what frames cost, as the game makes one. */
 const STATS: GameStats = {
@@ -81,12 +110,14 @@ beforeEach(() => {
   game.setTuning.mockClear();
   game.setOverlay.mockClear();
   previews.created.mockClear();
-  panels.drawn.mockClear();
+  draws.top.mockClear();
+  draws.held.mockClear();
+  draws.panel.mockClear();
 });
 
 interface OpenEditor {
   previewsStarted: number;
-  panelsDrawn: number;
+  drawn: ReturnType<typeof drawn>;
 }
 
 /** The admin's game, running, with the editor open and its previews started. */
@@ -104,7 +135,7 @@ async function openEditor(draft?: TuningDraftSaver): Promise<OpenEditor> {
   await act(() => new Promise((done) => setTimeout(done, 50)));
   return {
     previewsStarted: previews.created.mock.calls.length,
-    panelsDrawn: panels.drawn.mock.calls.length,
+    drawn: drawn(),
   };
 }
 
@@ -173,23 +204,28 @@ describe('EditableGame', () => {
     expect(vi.mocked(draft.keep).mock.lastCall?.[0].drones.count).toBe(changed);
   });
 
-  it('draws no panel of the editor again as a slider moves: only what reads the change', async () => {
-    const { previewsStarted, panelsDrawn } = await openEditor();
+  it('draws only the moved slider’s section as a slider moves, and no panel again', async () => {
+    const { previewsStarted, drawn: before } = await openEditor();
     const user = userEvent.setup();
 
     (await findSlider('Drones')).focus();
     await user.keyboard('{ArrowRight}{ArrowRight}');
 
     // Played on the game, which hands the editor its new tuning each time: the editor reads it
-    // only as it opens.
+    // only as it opens, so its top is not drawn again.
     const changed = DEFAULT_TUNING.drones.count + 2;
     await vi.waitFor(() => expect(game.setTuning.mock.lastCall?.[0].drones.count).toBe(changed));
-    expect(panels.drawn).toHaveBeenCalledTimes(panelsDrawn);
+    const after = drawn();
+    expect(after.top).toBe(before.top);
+    // The Drones section draws its header again (whether it can be reset), and no other section
+    // does. No panel is drawn: the slider moved draws itself.
+    expect({ ...after.held, drones: 0 }).toEqual({ ...before.held, drones: 0 });
+    expect(after.panels).toBe(before.panels);
     expect(previews.created).toHaveBeenCalledTimes(previewsStarted);
   });
 
   it('shows each hit, the healing after it and the score, without drawing the editor again', async () => {
-    const { previewsStarted, panelsDrawn } = await openEditor();
+    const { previewsStarted, drawn: before } = await openEditor();
 
     act(() => game.events?.onPlayerHealth?.(VITALS.maxHealth - 20));
     expect(screen.getByText(String(VITALS.maxHealth - 20))).toBeInTheDocument();
@@ -201,18 +237,18 @@ describe('EditableGame', () => {
 
     expect(screen.getByText(String(VITALS.maxHealth))).toBeInTheDocument();
     expect(screen.getByText('Enemies down').parentElement).toHaveTextContent('Enemies down3');
-    expect(panels.drawn).toHaveBeenCalledTimes(panelsDrawn);
+    expect(drawn()).toEqual(before);
     expect(previews.created).toHaveBeenCalledTimes(previewsStarted);
   });
 
   it('does not draw the editor again for what the game view itself changes', async () => {
-    const { previewsStarted, panelsDrawn } = await openEditor();
+    const { previewsStarted, drawn: before } = await openEditor();
 
     // The mouse taken and let go of: the game view shows or hides its controls hint.
     act(() => game.events?.onPointerLock?.(true));
     act(() => game.events?.onPointerLock?.(false));
 
-    expect(panels.drawn).toHaveBeenCalledTimes(panelsDrawn);
+    expect(drawn()).toEqual(before);
     expect(previews.created).toHaveBeenCalledTimes(previewsStarted);
   });
 
