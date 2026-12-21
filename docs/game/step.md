@@ -156,8 +156,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **The editor is shielded from play**: `EditorSidebar` is `memo`ized, and every prop
     `EditableGame` gives it is stable (`useCallback`, module constants; its default models are
     found once, `PLAYER_MODEL`, `ENEMY_MODELS`, never in a default parameter, which is a new
-    object each render). A new prop made in render undoes this. What `GameView` changes in
-    itself (the mouse taken, the menu) never draws it again either: the sidebar is an element
-    `EditableGame` made, the same one each time `GameView` draws. `EditableGame.test.tsx` counts
-    the editor's draws through hits, healing, a robot down and the mouse taken and let go of, and
-    fails on one.
+    object each render), but `initialTuning`: the game's tuning, new after every change, which
+    the sidebar reads only as it mounts and its `memo` leaves out. A new prop made in render
+    undoes this. What `GameView` changes in itself (the mouse taken, the menu) never draws it
+    again either: the sidebar is an element `EditableGame` made, the same one each time
+    `GameView` draws. `EditableGame.test.tsx` counts the editor's draws through hits, healing, a
+    robot down, the mouse taken and let go of, and a slider's step, and fails on one (see the
+    studio's Editor, "A change draws only what reads it").

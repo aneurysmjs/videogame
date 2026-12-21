@@ -308,7 +308,9 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   acts on, and keep an element while it stays.** A query by role and name over the whole page reads
   the computed style of every candidate and of its ancestors, which jsdom works out again after
   every change. A test that asks the whole sidebar again and again runs past Vitest's 5 s on a slow
-  runner, and fails the game server's deploy. `EditorSidebar.test.tsx` shows how.
+  runner, and fails the game server's deploy. `EditorSidebar.test.tsx` shows how. It also takes
+  sonner's stylesheet out of its page: jsdom matched its 97 rules against every element a query
+  read, and no test there looks at a toast.
 - **Keep a first import out of a wait.** `findBy*`, `waitFor` and `vi.waitFor` give up after 1 s.
   A component loaded with `lazy()` imports its modules at its first render, which can take most
   of that second on a slow runner. Load it in a `beforeAll`, as `Home.test.tsx` does.

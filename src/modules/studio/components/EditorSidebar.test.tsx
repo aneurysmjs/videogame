@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { getI18n } from '@/lib/i18n';
 import type { Locale } from '@/lib/locale';
 import type { CharacterModel, EnemyModels } from '@/modules/game/infra/characterModels';
@@ -22,6 +22,17 @@ vi.mock('@/modules/studio/engine/modelPreview', () => ({
     return { play() {}, setTurn() {}, dispose() {} };
   },
 }));
+
+// sonner's stylesheet (97 rules, put in the page as it is imported) leaves this file's page: each
+// query reads the computed style of every element it looks at, which matches every rule, and no
+// test here looks at a toast. It is about a quarter of the file’s time on one CPU.
+beforeAll(() => {
+  for (const style of document.querySelectorAll('style')) {
+    if (style.textContent?.includes('[data-sonner-toaster]')) {
+      style.remove();
+    }
+  }
+});
 
 /** The sounds folder, as the editor is given it: file name → url. */
 /** The shipped types of enemy, as the editor names and finds them. */

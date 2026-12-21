@@ -68,7 +68,8 @@ interface EditableGameProps {
  *
  * Play never draws the editor again: the game's reports never reach this component (only
  * `StatsReadout` reads what frames cost), and what `GameView` changes in itself leaves the sidebar
- * the same element. `EditorSidebar` is memoised, and its callbacks and stores are stable.
+ * the same element. `EditorSidebar` is memoised, and its callbacks and stores are stable. Nor does
+ * the editor's own change: the sidebar reads `tuning` (its `initialTuning`) only as it opens.
  */
 export const EditableGame: FC<EditableGameProps> = ({
   level,
