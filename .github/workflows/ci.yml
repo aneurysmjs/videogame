@@ -52,7 +52,8 @@ jobs:
         run: >-
           pnpm test:unit run --reporter=default --reporter=github-actions --reporter=json
           --outputFile.json=test-times.json
-      # Kept a week, one for each attempt: how near its limit each test ran, on this CPU.
+      # Kept a week: how near its limit each test ran, on this CPU. Running the job again deletes
+      # the earlier attempt's, so the name says which attempt it is.
       - name: Keep the tests' times
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

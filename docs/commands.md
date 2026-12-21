@@ -108,8 +108,9 @@ server:start`), holding the bytes each way and letting them go in order, as TCP 
   - **The runner's CPU decides most of its time.** A public repository's runner has 4 vCPUs, so
     Vitest runs 3 workers, and the whole suite takes from about 100 s to 165 s, by the CPU model
     the job draws. The job's first step, Runner, names it. Each test's time and outcome is kept
-    for a week, as the artifact `test-times-<attempt>` (Vitest's JSON report). So a test that
-    ran near its limit, or failed, is read against the CPU it ran on.
+    for a week, as the artifact `test-times-<attempt>` (Vitest's JSON report), so a test that
+    ran near its limit, or failed, is read against the CPU it ran on. Running the job again
+    deletes the earlier attempt's: download it first to keep it.
   - **What a failed check stops** is a setting of the repository, not of this file: a ruleset on
     `main` that requires `check` keeps a pull request from merging until it passes.
   - **The game server's workflows are apart from it.** `play.yml` runs the same four again before
