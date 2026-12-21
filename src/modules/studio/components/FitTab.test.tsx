@@ -119,6 +119,9 @@ describe('the Fit tab', () => {
   it('puts every setting back at once with Reset all', async () => {
     const user = userEvent.setup();
     await renderFit();
+    // Found once, and kept: a query by role over the whole tab is slow in jsdom (see
+    // EditorSidebar.test).
+    const resetAll = screen.getByRole('button', { name: 'Reset all' });
 
     (await findSlider(SIDE_LABEL, 'Hold')).focus();
     await user.keyboard('{ArrowRight}');
@@ -129,13 +132,13 @@ describe('the Fit tab', () => {
     await user.click(await screen.findByRole('option', { name: 'None' }));
     await vi.waitFor(() => expect(shown()?.clips?.walk).toBeUndefined());
 
-    await user.click(screen.getByRole('button', { name: 'Reset all' }));
+    await user.click(resetAll);
 
     await vi.waitFor(() => expect(shown()?.hold).toEqual(HERS.hold));
     expect(shown()?.look.stride).toBe(CONTENT.player.tuning.stride);
     expect(shown()?.clips).toEqual(CONTENT.player.clips);
     expect(screen.getByText('Same as the project’s files.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reset all' })).toBeDisabled();
+    expect(resetAll).toBeDisabled();
     // The sliders show the project's values again.
     expect(await findSlider(SIDE_LABEL, 'Hold')).toHaveValue(String(CONTENT.player.hold.side));
     // The same preview, shown the project's character: nothing is loaded again.
