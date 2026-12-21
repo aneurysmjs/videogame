@@ -1,5 +1,4 @@
 import type { Content, Loadout, PlayerDefinition } from '@/modules/game/lib/content';
-import { WEAPON_KEYS } from '@/modules/game/lib/inventory';
 import {
   type SlotCheck,
   type SlotProblem,
@@ -84,12 +83,7 @@ export interface LoadoutProblem {
 
 export interface LoadoutProblemsParams {
   content: LoadoutContent;
-  /**
-   * What it is held to: its character's rules (`loadoutRulesOf`) unless given. Only her file's own
-   * loadout is held to others, for now (`defaultLoadoutProblems`).
-   */
-  rules?: LoadoutRules;
-  /** What the sentences call it: "The loadout" unless given. */
+  /** What the sentences call it: "The loadout" unless given (`contentProblems`: her own). */
   named?: string;
 }
 
@@ -129,7 +123,7 @@ function weaponProblem({
  */
 export function loadoutProblems(
   loadout: Loadout,
-  { content, rules, named = 'The loadout' }: LoadoutProblemsParams,
+  { content, named = 'The loadout' }: LoadoutProblemsParams,
 ): LoadoutProblem[] {
   const character = findCharacter(content, loadout.character);
   if (!character) {
@@ -142,7 +136,7 @@ export function loadoutProblems(
       },
     ];
   }
-  const { weapons: slots } = rules ?? loadoutRulesOf(character);
+  const { weapons: slots } = loadoutRulesOf(character);
   const { weapons } = loadout;
   const problems = slotProblems(weapons, { rules: slots, offered: character.arsenal }).map(
     (problem) =>
@@ -170,23 +164,4 @@ export function loadoutProblems(
   }
 
   return problems;
-}
-
-/**
- * What is wrong with her file's own loadout (`defaultLoadout`), as `loadoutProblems` says it, for
- * `contentProblems`. Until there is a screen to pick one, it is held to her keys (1 to 4), not to
- * her cap: her file carries her four weapons, and the game plays as it did, while a pick is held
- * to what she `carries`. Once the screen ships, her file's loadout comes within her cap and is
- * held to it as any pick.
- */
-export function defaultLoadoutProblems(content: LoadoutContent): string[] {
-  const { player } = content;
-  const { weapons } = loadoutRulesOf(player);
-  const keys: LoadoutRules = { weapons: { ...weapons, max: WEAPON_KEYS.length } };
-
-  return loadoutProblems(defaultLoadout(player), {
-    content,
-    rules: keys,
-    named: "The player's loadout",
-  }).map(({ message }) => message);
 }

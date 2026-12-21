@@ -133,7 +133,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     - `contentProblems` (`salvoProblems`) refuses one on a weapon with no grenades, its nearest
       past its furthest, a circle whose far side is out of the grenades' reach, and more grenades
       than the magazine holds.
-  - **Who carries one**: the player only, on key 3 (the third weapon of her `loadout`: see
+  - **Who carries one**: the player only, when her loadout has it (the third weapon of her
+    `arsenal`, on the key her pick puts it on; key 3 in the arena, which plays all four: see
     Weapons, "Her loadout"), held where she holds her gun (her `hold`, `heldAt`).
     `contentProblems` refuses a weapon of her loadout that is no weapon, a weapon with both a
     `launcher` and a `grenade`, and an enemy carrying one. Until phase 1 of the loadout key 3 was

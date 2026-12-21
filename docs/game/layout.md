@@ -11,7 +11,8 @@ src/modules/game/
                 #   defaults, hold, holds (a place of its own by a weapon's id: her launcher's
                 #   shoulder), arsenal (every weapon she may carry), carries (a pick's caps:
                 #   2 weapons) and loadout (those she carries when none is picked, on keys 1
-                #   to 4 in order: all four, until there is a screen to pick)
+                #   and 2 in order: the assault rifle and the rocket launcher, held to her caps
+                #   as any pick)
     weapons/    #   a weapon a file (rifle.json, light-rifle.json, compact-gun.json,
                 #   iron-reaper.json, rocket-launcher.json, grenade-launcher.json,
                 #   laser.json), named for its id: its look (and model, if it has one), its
@@ -86,8 +87,7 @@ src/modules/game/
                 #   alike: findCharacter / characterOf (one by id), defaultLoadout (her file's,
                 #   as hers), loadoutRulesOf (her caps as SlotRules), loadoutProblems (a loadout
                 #   against her arsenal and caps, one beam at most: LoadoutProblem, part, check,
-                #   items, message) and defaultLoadoutProblems (her file's, held to her keys
-                #   until there is a screen, for contentProblems)
+                #   items, message; contentProblems checks her file's with it, as a pick)
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state; a jump, and one more in
                 #   the air (risingOnAirJump); knock (a blast throws her)
     controls.ts # intent + camera + pointer → camera yaw, heading (to the pointer) and MoveInput
@@ -413,6 +413,9 @@ src/modules/game/
   infra/
     content.ts     # CONTENT: every file in content/, parsed (enemies, props and levels by a
                    #   glob); DEFAULT_TUNING; GAME_LEVEL ('yard'), ARENA_LEVEL ('arena')
+    loadEngine.ts  # loadEngine (the engine's import(), GameView's one way to it) and
+                   #   preloadEngine (the same once the browser is idle, while a page that
+                   #   opens a game shows something else first: the loadout screen)
     content.schema.ts # zod schemas for each definition, built from the slider table; readContent
     characterModels.ts # characterModel(name), enemyModelsOf(definitions): find each character's
                    #   model.glb and its animations/ by its folder (a glob, so none is fine)
@@ -460,12 +463,13 @@ src/modules/game/
                 #   useLeaderboard (the board, as the signed-in player sees it)
   components/   # React: GameView mounts the engine (and has places for the studio's tools:
                 #   GameTools; plays the loadout it is given, her own by default, its HUD with
-                #   it); PlayerHud (HealthBar, Scoreboard, DamageFlash), WeaponBar (her
+                #   it; Change weapons on its exit screen and in its menu when the page gives
+                #   onChangeWeapons); PlayerHud (HealthBar, Scoreboard, DamageFlash), WeaponBar (her
                 #   weapons, the reload, a switch), Crosshair (its ticks open to the spread, dim
                 #   during a switch), MouseHint
                 #   and ControlsHint (the keys of the loadout played, Q) are HUD;
                 #   GameToolbar is the menu's button (after any tools); PauseMenu is the menu over
-                #   a paused game; LoadingBar shows the models coming; LeaderboardPage is
+                #   a paused game (Resume, Restart, Change weapons when given, Exit game); LoadingBar shows the models coming; LeaderboardPage is
                 #   /leaderboard; online (see docs/online-matches.md): OnlinePage is /play,
                 #   Lobby makes or joins a room, OnlineMatch runs one (OnlineMenu, NetReadout)
 
@@ -480,7 +484,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   weaponModels, the weapon models there are),
                 #   fit.ts (fitFields, fitValuesOf, fitDefinition: a definition to and from the
                 #   Fit tab's form; shownBy: which weapon a change is seen on), arena.ts
-                #   (arenaContent: a roster of one on a level; arenaTuning), levelEditor.ts (the
+                #   (arenaContent: a roster of one on a level; arenaTuning; arenaLoadout: her
+                #   whole arsenal, on keys 1 to 4), levelEditor.ts (the
                 #   Level tab's edits: moveBlock, resizeBlock,
                 #   addBlock, addPatrol…, snapped to SNAP; floorPointOf), camera.ts (the Camera
                 #   tab: CAMERA_GROUPS, withCamera, shownView: where a change is seen from);
@@ -515,7 +520,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
   locales/      # en.json, es.json, ru.json: the studio's own text (namespace `studio`), in its
                 #   chunks only
   components/   # AdminGame (the admin's game as `/` shows it: their draft read, then
-                #   EditableGame), EditableGame (GameView with the tools in their places),
+                #   EditableGame), EditableGame (GameView with the tools in their places, or
+                #   the page's setup, the loadout screen, given the editor's tuning),
                 #   EditorButton (in the game's toolbar); EditorSidebar + TuningPanel
                 #   (+ ResizeHandle, its draggable edge, EnemySoundsPanel) are the editor,
                 #   ModelPreview shows the model in it; ContentActions are its Export and Save to

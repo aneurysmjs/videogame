@@ -14,12 +14,15 @@ import type { TuningDraftSaver } from '@/modules/studio/hooks/useTuningDraftSave
 /** The game stands in (jsdom has no WebGL): the test reports to the page as the game would. */
 const game = vi.hoisted(() => ({
   events: null as GameEvents | null,
+  /** What each game was made with, in the order they were made. */
+  made: [] as CreateGameParams[],
   setTuning: vi.fn<(tuning: Tuning) => void>(),
   setOverlay: vi.fn<(make: MakeOverlay | null) => void>(),
 }));
 vi.mock('@/modules/game/engine/createGame', () => ({
   createGame: (_container: HTMLElement, options: CreateGameParams) => {
     game.events = options.events ?? null;
+    game.made.push(options);
     return {
       setTuning: game.setTuning,
       setOverlay: game.setOverlay,
@@ -77,6 +80,7 @@ const STATS: GameStats = {
 
 beforeEach(() => {
   game.events = null;
+  game.made = [];
   game.setTuning.mockClear();
   game.setOverlay.mockClear();
   previews.created.mockClear();
@@ -208,6 +212,45 @@ describe('EditableGame', () => {
 
     expect(screen.queryByRole('dialog', { name: 'Paused' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Click to play' })).toBeInTheDocument();
+  });
+
+  it('shows the page’s screen in the game’s place with the editor’s latest, and plays its pick after', async () => {
+    const user = userEvent.setup();
+    const draft: TuningDraftSaver = {
+      keep: vi.fn<(tuning: Tuning) => void>(),
+      discard: vi.fn<() => void>(),
+      status: undefined,
+    };
+    const screenOf = (tuning: Tuning) => <p>screen: {tuning.drones.count} drones</p>;
+    const view = render(
+      <TooltipProvider>
+        <EditableGame draft={draft} />
+      </TooltipProvider>,
+    );
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+    await user.click(await screen.findByRole('button', { name: 'Editor' }));
+    (await findSlider('Drones')).focus();
+    await user.keyboard('{ArrowRight}');
+    const changed = DEFAULT_TUNING.drones.count + 1;
+    await vi.waitFor(() => expect(game.setTuning.mock.lastCall?.[0].drones.count).toBe(changed));
+
+    view.rerender(
+      <TooltipProvider>
+        <EditableGame draft={draft} setup={screenOf} />
+      </TooltipProvider>,
+    );
+    expect(screen.getByText(`screen: ${changed} drones`)).toBeInTheDocument();
+    expect(screen.queryByRole('application')).not.toBeInTheDocument();
+
+    const picked = { character: 'player', weapons: ['laser'] };
+    view.rerender(
+      <TooltipProvider>
+        <EditableGame draft={draft} loadout={picked} onChangeWeapons={() => {}} />
+      </TooltipProvider>,
+    );
+    await vi.waitFor(() => expect(game.made).toHaveLength(2));
+    expect(game.made[1].loadout).toBe(picked);
+    expect(game.made[1].tuning?.drones.count).toBe(changed);
   });
 
   it('measures what frames cost, and shows it over the game', async () => {

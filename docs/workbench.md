@@ -102,7 +102,9 @@ editor.
   level of the workbench's definitions (`ARENA_LEVEL` unless another is picked, or the one
   Play here gave), with `arenaContent(content, { type, level, count })` (a roster of one: every
   enemy is that type, on the first `count` of the level's patrols, `arenaCount`) and
-  `arenaTuning` (drones off unless switched on). The level, the type, how many and the seed
+  `arenaTuning` (drones off unless switched on). She carries her whole arsenal there, on keys 1
+  to 4 (`arenaLoadout`, since phase 5 of the loadout: her own is two), so every weapon is tried
+  without the loadout screen; the bar and the controls hint list all four. The level, the type, how many and the seed
   start a new game (the seed only when asked: Restart, Enter,
   New); what the enemies do, the player untouchable, the drones and the speed (1, ½, ¼, ⅒) go
   to the game running through the handle. Pause, then One step (or Escape on the game). **The

@@ -58,7 +58,7 @@ import {
   MAX_SEED,
   MIN_SEED,
 } from '@/modules/studio/infra/arena.schema';
-import { ARENA_SPEEDS, arenaContent, arenaTuning } from '@/modules/studio/lib/arena';
+import { ARENA_SPEEDS, arenaContent, arenaLoadout, arenaTuning } from '@/modules/studio/lib/arena';
 
 type Status = 'loading' | 'running' | 'error';
 
@@ -136,8 +136,10 @@ export const ArenaTab: FC<ArenaTabProps> = ({
   initialCount = COUNT,
 }) => {
   const { t } = useStudioTranslation();
-  /** Her weapons on their keys, as the controls list them: the arena plays her own loadout. */
-  const slots = useMemo(() => weaponSlots(content, content.player.loadout), [content]);
+  /** What she carries: her whole arsenal on her keys, so every weapon of hers can be tried. */
+  const loadout = useMemo(() => arenaLoadout(content), [content]);
+  /** Her weapons on their keys, as the controls list them. */
+  const slots = useMemo(() => weaponSlots(content, loadout), [content, loadout]);
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Game | null>(null);
   const [status, setStatus] = useState<Status>('loading');
@@ -267,6 +269,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({
       const game = createGame(container, {
         level: run.level,
         content: played,
+        loadout,
         tuning: arenaTuning(played, drones),
         seed: run.seed,
         assets: store,

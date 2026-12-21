@@ -9,6 +9,7 @@ import {
   TEST_CONTENT,
   TEST_GRENADE_LAUNCHER,
   TEST_GRENADES,
+  TEST_HER_FOUR,
   TEST_LEVEL_DEFINITION,
   TEST_RIFLE,
 } from '@/modules/game/lib/fixtures';
@@ -292,6 +293,8 @@ describe('createGrenadeView', () => {
       seed: 1,
       mode: 'frozen',
       untouchable: true,
+      // Her grenade launcher is on her key 3, in a game of her four.
+      loadout: TEST_HER_FOUR,
     });
     const world = createPhysicsWorld(await loadPhysics(), { level: setup.level });
     onTestFinished(() => world.dispose());

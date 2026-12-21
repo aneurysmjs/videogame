@@ -3,6 +3,7 @@ import {
   type Content,
   type EnemyDefinition,
   type LevelDefinition,
+  type Loadout,
   type PropDefinition,
   type WeaponDefinition,
 } from '@/modules/game/lib/content';
@@ -703,6 +704,17 @@ export const TEST_CAMERA: CameraSettings = Object.freeze({
 /** Her weapons in `TEST_CONTENT`, by id, in the order of her keys. */
 const HER_FOUR = [TEST_GUN.id, TEST_LAUNCHER.id, TEST_GRENADE_LAUNCHER.id, TEST_LASER.id];
 
+/**
+ * Her four weapons on keys 1 to 4 (her gun, her launcher, her grenade launcher, her laser), as a
+ * loadout of `TEST_CONTENT`'s player: over her cap of two, which `gameSetup` does not hold a game
+ * to. What the tests that take up her grenade launcher (3) or her laser (4) play with: her own
+ * loadout carries two.
+ */
+export const TEST_HER_FOUR: Loadout = Object.freeze({
+  character: 'test-player',
+  weapons: HER_FOUR,
+});
+
 /** Content for tests of the views and the game: the two types as they were, and the brute. */
 export const TEST_CONTENT: Content = {
   enemies: [
@@ -734,13 +746,12 @@ export const TEST_CONTENT: Content = {
     tuning: TEST_TUNING.character,
     hold: PLAYER_PLACE,
     holds: { [TEST_LAUNCHER.id]: PLAYER_SHOULDER },
-    // Her four weapons, on keys 1 to 4 in this order: her gun, her launcher, her grenade launcher
-    // and her laser.
+    // Her four weapons, in this order: her gun, her launcher, her grenade launcher and her laser.
     arsenal: HER_FOUR,
-    // A pick carries 2 at most; her own loadout carries all four, as the shipped one does until
-    // there is a screen to pick one (`defaultLoadoutProblems`).
+    // She carries 2 at most, and her own loadout the first two, on keys 1 and 2, as the shipped
+    // one does. A game of all four is `TEST_HER_FOUR`.
     carries: { weapons: 2 },
-    loadout: { weapons: HER_FOUR },
+    loadout: { weapons: [TEST_GUN.id, TEST_LAUNCHER.id] },
   },
   // By id, as `readContent` sorts them.
   weapons: [

@@ -2,9 +2,10 @@
 
 Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
 
-- **Laser** (the player's only, for now): a weapon on key 4 (`content/weapons/laser.json`, the
-  fourth weapon of her `loadout`; phase 4 of the weapon spec, and phase 1 of the loadout, see
-  Weapons). Her loadout carries one beam at most: her beam's state is one. 4 takes it up, and the left
+- **Laser** (the player's only, for now): a weapon of her `arsenal`, on the key her loadout puts
+  it on (`content/weapons/laser.json`; key 4 in the arena, which plays all four; phase 4 of the
+  weapon spec, and phases 1 and 5 of the loadout, see Weapons). Her loadout carries one beam at
+  most: her beam's state is one. Its key takes it up, and the left
   button fires it in the `continuous` mode: its beam is on while the button is held, and off
   as it is let go, as another weapon is taken up, or as she goes down. Held 4 s on end (its
   `heat.beam`) it overheats: the beam goes off, and comes on again only once it has cooled, 2 s

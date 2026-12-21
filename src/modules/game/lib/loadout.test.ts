@@ -11,7 +11,6 @@ import {
 import {
   characterOf,
   defaultLoadout,
-  defaultLoadoutProblems,
   findCharacter,
   loadoutProblems,
   loadoutRulesOf,
@@ -74,8 +73,10 @@ describe('loadoutProblems', () => {
     expect(check(picking([TEST_LASER.id, TEST_GRENADE_LAUNCHER.id]))).toEqual([]);
   });
 
-  it('holds a pick to her cap, from her file: her own loadout of four is over it', () => {
-    expect(check(defaultLoadout(player))).toEqual([
+  it('holds a pick to her cap, from her file: four of hers are over it, and her own keeps to it', () => {
+    const four = picking([TEST_GUN.id, TEST_LAUNCHER.id, TEST_GRENADE_LAUNCHER.id, TEST_LASER.id]);
+
+    expect(check(four)).toEqual([
       {
         part: 'weapons',
         check: 'tooMany',
@@ -83,8 +84,9 @@ describe('loadoutProblems', () => {
         message: `The loadout carries 4 weapons: "${player.id}" carries 1 to 2, one a key.`,
       },
     ]);
-    // A cap of four is her keys: her own loadout keeps to it.
-    expect(check(defaultLoadout(player), withHer({ carries: { weapons: 4 } }))).toEqual([]);
+    // A cap of four is her keys: the four keep to it.
+    expect(check(four, withHer({ carries: { weapons: 4 } }))).toEqual([]);
+    expect(check(defaultLoadout(player))).toEqual([]);
   });
 
   it('wants one weapon at least: she always has one in her hand', () => {
@@ -146,7 +148,7 @@ describe('loadoutProblems', () => {
     ]);
   });
 
-  it('gives every problem, worded as asked, and holds to the rules it is given', () => {
+  it('gives every problem, worded as asked', () => {
     const problems = loadoutProblems(picking([TEST_RIFLE.id, TEST_RIFLE.id, TEST_GUN.id]), {
       content: TEST_CONTENT,
       named: 'Her pick',
@@ -154,12 +156,6 @@ describe('loadoutProblems', () => {
 
     expect(problems.map(({ check: each }) => each)).toEqual(['tooMany', 'notOffered', 'repeated']);
     expect(problems.every(({ message }) => message.startsWith('Her pick carries'))).toBe(true);
-    expect(
-      loadoutProblems(picking([TEST_GUN.id, TEST_LAUNCHER.id, TEST_LASER.id]), {
-        content: TEST_CONTENT,
-        rules: loadoutRulesOf({ carries: { weapons: 3 } }),
-      }),
-    ).toEqual([]);
   });
 
   it('takes a loadout whole: a field it does not read yet (her drones) changes nothing', () => {
@@ -197,25 +193,4 @@ describe('a pick made with the slots’ edits, under her rules', () => {
   function check(loadout: Loadout) {
     return loadoutProblems(loadout, { content: TEST_CONTENT });
   }
-});
-
-describe('defaultLoadoutProblems', () => {
-  it('finds nothing wrong with the fixtures: her own four keep to her keys, though over her cap', () => {
-    expect(player.loadout.weapons.length).toBeGreaterThan(player.carries.weapons);
-    expect(defaultLoadoutProblems(TEST_CONTENT)).toEqual([]);
-  });
-
-  it('holds her own loadout to her keys and her arsenal, naming it as hers', () => {
-    const five = withHer({
-      arsenal: [...player.arsenal, TEST_RIFLE.id],
-      loadout: { weapons: [...player.arsenal, TEST_RIFLE.id] },
-    });
-
-    expect(defaultLoadoutProblems(five)).toEqual([
-      `The player's loadout carries 5 weapons: "${player.id}" carries 1 to 4, one a key.`,
-    ]);
-    expect(defaultLoadoutProblems(withHer({ loadout: { weapons: [TEST_RIFLE.id] } }))).toEqual([
-      `The player's loadout carries "${TEST_RIFLE.id}", which is not in the arsenal of "${player.id}".`,
-    ]);
-  });
 });

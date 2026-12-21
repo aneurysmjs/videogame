@@ -756,8 +756,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     arsenal, one on two keys (its state is kept by its id), or two that fire a beam (her beam's
     state is one: one beam at most); a place of its own for a weapon not in her arsenal. Every
     place of hers is held over a barricade, as before. Since phase 2 her loadout's part is the
-    loadout's rules' (`defaultLoadoutProblems`, below), and the registry keeps her arsenal and her
-    holds.
+    loadout's rules' (`loadoutProblems`, held to her keys until phase 5, below), and the registry
+    keeps her arsenal and her holds.
   - **The Fit tab** (see the workbench): her launcher's group is now "Hold of its own" (`ownHold`),
     for the first weapon of her arsenal that has one (`ownHeldOf`); the weapon she carries is the
     first of her loadout (`carriedWeaponOf`), and picking another puts it first.
@@ -808,12 +808,13 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     one beam at most. Each `LoadoutProblem` says where (`part`: character or weapons), what
     (`check`: a slot's, `unknown` or `beams`), the ids it is about, and a sentence (not
     translated: a screen words what a player reads from the rest).
-  - **Her cap is a pick's, for now** (the owner's choice): her file's own loadout keeps her four
-    weapons, so the game plays as it did until the screen ships. `contentProblems` checks her
-    file's loadout with the same rule (`defaultLoadoutProblems`), held to her keys (1 to 4)
-    rather than her cap; once the screen ships (phase 5), her file's loadout comes within her cap
-    and is held to it as any pick. The messages are those of phase 1, worded by the loadout's
-    rules: "The player's loadout carries 0 weapons: "player" carries 1 to 4, one a key."
+  - **Her cap was a pick's only, until phase 5** (the owner's choice): her file's own loadout kept
+    her four weapons, so the game played as it did until the screen shipped, and `contentProblems`
+    held it to her keys (1 to 4, `defaultLoadoutProblems`) rather than her cap. Phase 5 brought it
+    within her cap and took that exception away: `contentProblems` checks it with
+    `loadoutProblems`, as any pick (see "The flow at `/`", below). The messages are those of
+    phase 1, worded by the loadout's rules: "The player's loadout carries 0 weapons: "player"
+    carries 1 to 2, one a key."
   - **The setup takes a whole loadout** (`gameSetup({ …, loadout })`, her own unless given): its
     character must be the content's (`characterOf` throws on another), and it plays any loadout
     of her keys (`carriedOf` still throws on none or more than 4). Her cap is checked where a
@@ -837,16 +838,17 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `defaultLoadout`, unless given): `createGame` hands it to `gameSetup`, and `GameView` reads it
     as a game starts, as it reads the level. Restart and Play again keep it; a change starts a new
     game with it, as a change of level does, and the same weapons in a new object do not
-    (`loadoutKey`). Nothing passes one yet (phase 5 does): Home and the studio's `EditableGame`
-    show her own, and the arena and the Camera tab call `createGame` with her own, so the live game
-    is as it was. Until the screen, a loadout of two is played in tests and a scratch page only
-    (the owner's choice: an admin control would be a second picker, and admins get the same
-    screen and cap).
+    (`loadoutKey`). Nothing passed one until phase 5: Home and the studio's `EditableGame` showed
+    her own, and the arena and the Camera tab called `createGame` with her own, so the live game
+    was as it was, and a loadout of two was played in tests and a scratch page only (the owner's
+    choice: an admin control would be a second picker, and admins get the same screen and cap).
+    Since phase 5 Home passes the pick made on the screen (the admin's game too), the arena plays
+    her whole arsenal (`arenaLoadout`) and the Camera tab her own.
   - **The HUD lists what the game plays** (`weaponSlots(CONTENT, loadout)` in `GameView`, from
     the one loadout it hands the game): a pick of two is two slots, on 1 and 2 (the bar shows
     none with one weapon, as before). A slot says what its weapon fires (`WeaponSlot.fires`,
     `weaponCategory`) and whether it charges a salvo (`salvo`), so the controls hint
-    (`ControlsHint`'s `slots`; the arena passes her own) lists one number key a weapon, Q with two
+    (`ControlsHint`'s `slots`; the arena passes those it plays) lists one number key a weapon, Q with two
     or more, and the salvo's and the laser's rows on the keys of the weapons that have them, none
     for one she does not carry. Its words: `game.controls.switch` no longer names her four
     weapons ("take up the weapon on that key: the bar at the bottom right names them (a launcher's
@@ -860,8 +862,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`pick`, then `stepSwitch`): the same switch at the same speeds, the same `armed` event, the
     weapon put away let go of as before. The key is the one she had picked before
     (`GameState.previousArmed`, set by every pick that changes her weapon, `null` until her
-    first): with two, the one not in her hand; with four (her file's, until phase 5), the one she
-    held last. Before her first switch, the next key after hers she carries a weapon on (key 2);
+    first): with two, the one not in her hand; with four (the arena's; her file's until phase 5),
+    the one she held last. Before her first switch, the next key after hers she carries a weapon on (key 2);
     with one weapon, none. During a switch it goes on toward it: the weapon still in her hands,
     picked again, comes back up from where it is. While she is down it is refused, as a key is.
     A number key and Q before one step: the keyboard keeps the later; a `GameInput` with both plays
@@ -908,13 +910,44 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     and anything online. Still one beam a loadout, and the HUD shows the first rockets weapon's
     reload.
 - **The screen that picks her loadout** (`src/modules/loadout/`; phase 4 of the owner's loadout
-  spec, 2026-12-21: built and tested, shown nowhere until phase 5): a generic picker over a
+  spec, 2026-12-21: built and tested; shown at `/` since phase 5, below): a generic picker over a
   catalog (slots under `SlotRules`), her arsenal as one (`weaponCatalog`: Rifles, Launchers and
   Energy from `weaponCategory`), her weapons' numbers from the parts the rules play
   (`WEAPON_STATS`, `weaponStats` over `tunedWeapon`), and her pick kept per character, versioned,
   in this browser. The game never imports it: it is given a loadout (`GameView`'s `loadout`).
   Nothing of the game changed: the rules hash, the content hash and the levels' content versions
   are as they were. All of it: [docs/loadout.md](../loadout.md).
+- **The flow at `/`: the screen before her game, and her own two** (phase 5 of the owner's
+  loadout spec, 2026-12-21; the last).
+  - **The screen comes first**: once signed in, `/` shows the loadout screen before the first
+    game of a visit (a page load), her last pick on it and Start focused, so Enter starts. The
+    game plays the pick (`GameView`'s `loadout`); Restart and Play again keep it; Change weapons,
+    on the exit screen and in the pause menu (`GameView`'s `onChangeWeapons`), shows the screen
+    again, and from the menu ends the run as Exit does (`exit`). Start always begins a new game
+    and a new run. The admin gets the same screen, read with their draft's tuning, the studio's
+    tools in the game after it. The game imports nothing of the loadout: Home holds the pick. All
+    of it: [docs/loadout.md](../loadout.md)'s "The flow at `/`".
+  - **Her own is two, held to her cap as any pick**: her file's `loadout` is the assault rifle
+    (`compact-gun`) on 1 and the rocket launcher on 2, what the screen opens with for a player
+    who has picked none. `defaultLoadoutProblems` is gone, and `loadoutProblems` its `rules`
+    option with it: `contentProblems` checks her file's with `loadoutProblems`, named "The
+    player's loadout", so four weapons there are now a problem.
+  - **The fixtures follow** (`lib/fixtures.ts`): `TEST_CONTENT`'s own loadout is her first two
+    (`TEST_GUN` on 1, `TEST_LAUNCHER` on 2), within her cap of 2, as the shipped one is;
+    `TEST_HER_FOUR` is her four on keys 1 to 4, for the tests that press 3 and 4 (the step's, the
+    HUD's, the bar's, the grenades', the registry's).
+  - **The arena plays her whole arsenal** (`arenaLoadout`, the studio's `lib/arena.ts`: on keys 1
+    to 4), so an admin tries every weapon there without the screen; the Camera tab plays her own.
+  - **What it changed**: the rules hash (`b0560499eb5143e6`) did not change. Her file did, so the
+    content hash went from `a22e7cb37eb6012c` to `6ff79fff8810a326` and the levels' content
+    versions with it (arena `1c49ce00e4b6b9c2` to `102353c2fbfb6b28`, courtyard
+    `8f7603ada6b46b4e` to `8c9f9f7bc58a479a`, yard `0ab27adf429e6107` to `f382899a56f5effe`):
+    leaderboard bests start again, and the game server's bundle, which holds the content, changed,
+    so a merge redeploys it. Online, a seat still takes up the first weapon of her own loadout
+    (`createOnlineGame`, through `carriedOf`): the assault rifle, as before. `lib/online/`,
+    `server/`, `createOnlineGame` and the step (`lib/game.ts`, `lib/inventory.ts`, `createGame`)
+    are as they were, so no replay was run: only her default changed, and a game of her four
+    plays in the step's tests as it did (`TEST_HER_FOUR`).
 - **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
   `content/weapons/rocket-launcher.json`): a weapon with a `launcher` (a `LauncherTuning`) fires
   rockets, not shots.
@@ -1024,9 +1057,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`rocket-launcher.mp3`, `rocket-launcher-explosion.mp3`), used as they came: see the sounds'
     README. The HUD's `WeaponBar` shows her weapons on their keys, the one in her hand, the
     reload, her magazines and her laser's heat (`weaponHud`, `weaponSlots`, which lists her
-    loadout; her laser on 4
-    since phase 4 of the weapon spec, its heat since phase 5), and `ControlsHint` says what 1
-    to 4 and R do.
+    loadout; her laser since phase 4 of the weapon spec, its heat since phase 5), and
+    `ControlsHint` says what the number keys of her loadout, Q and R do.
   - **Tuned in the editor** (Weapons, the launcher: Firing, `Tuning.fires`, and Rockets,
     `Tuning.launchers`: its range, blast, motor thrust and burn, arming distance, and its
     backblast's reach and damage), its defaults in its weapon's file. Its `motorDelay`, `mass`,

@@ -82,17 +82,23 @@ describe('the loadout the screen opens with', () => {
     expect(startingLoadout({ content, character: player, saved })).toEqual(hers(TEST_LAUNCHER.id));
   });
 
-  it('is her own held to her cap, with no pick or none of it left: her first two of four', () => {
-    const firstTwo = hers(...player.loadout.weapons.slice(0, player.carries.weapons));
+  it('is her own, whole, with no pick or none of it left', () => {
+    const own = hers(...player.loadout.weapons);
 
-    expect(player.loadout.weapons).toHaveLength(4);
-    expect(startingLoadout({ content, character: player, saved: null })).toEqual(firstTwo);
+    expect(startingLoadout({ content, character: player, saved: null })).toEqual(own);
     expect(
       startingLoadout({ content, character: player, saved: { weapons: ['old-gun'] } }),
-    ).toEqual(firstTwo);
-    expect(startingLoadout({ content, character: player, saved: { weapons: [] } })).toEqual(
-      firstTwo,
-    );
+    ).toEqual(own);
+    expect(startingLoadout({ content, character: player, saved: { weapons: [] } })).toEqual(own);
+  });
+
+  it('is her own held to her cap when it is over it: her first two of four', () => {
+    const four = [TEST_GUN.id, TEST_LAUNCHER.id, TEST_GRENADE_LAUNCHER.id, TEST_LASER.id];
+    const over = { ...player, loadout: { weapons: four } };
+
+    expect(
+      startingLoadout({ content: { ...content, player: over }, character: over, saved: null }),
+    ).toEqual(hers(TEST_GUN.id, TEST_LAUNCHER.id));
   });
 
   it('is none at all when nothing of hers passes either: the screen says it is too few', () => {

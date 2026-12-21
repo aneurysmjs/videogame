@@ -1,4 +1,4 @@
-import { LogOutIcon, PlayIcon, RotateCcwIcon } from 'lucide-react';
+import { CrosshairIcon, LogOutIcon, PlayIcon, RotateCcwIcon } from 'lucide-react';
 import { type FC, useEffect, useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,8 @@ interface PauseMenuProps {
   open: boolean;
   onResume: () => void;
   onRestart: () => void;
+  /** Back to the screen her loadout is picked on: the game ends as Exit ends it. Not shown without. */
+  onChangeWeapons?: () => void;
   onExit: () => void;
   className?: string;
 }
@@ -20,9 +22,17 @@ interface PauseMenuProps {
  * Resume carries on and takes the mouse again (from its click or its key: browsers lock the
  * pointer only then, never from Escape). So does a click on the game around it: the dimmed
  * backdrop lets the click through to the game, which locks the pointer, and the page closes the
- * menu when it is locked.
+ * menu when it is locked. Change weapons, where the page has a screen to pick them on, ends the
+ * game as Exit does and opens that screen.
  */
-export const PauseMenu: FC<PauseMenuProps> = ({ open, onResume, onRestart, onExit, className }) => {
+export const PauseMenu: FC<PauseMenuProps> = ({
+  open,
+  onResume,
+  onRestart,
+  onChangeWeapons,
+  onExit,
+  className,
+}) => {
   const { t } = useTranslation();
   const titleId = useId();
   const descriptionId = useId();
@@ -69,6 +79,12 @@ export const PauseMenu: FC<PauseMenuProps> = ({ open, onResume, onRestart, onExi
             <RotateCcwIcon />
             {t('game.pause.restart')}
           </Button>
+          {onChangeWeapons && (
+            <Button variant="outline" onClick={onChangeWeapons}>
+              <CrosshairIcon />
+              {t('game.pause.change_weapons')}
+            </Button>
+          )}
           <Button variant="destructive" onClick={onExit}>
             <LogOutIcon />
             {t('game.pause.exit')}
