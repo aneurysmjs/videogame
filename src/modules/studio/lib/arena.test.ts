@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { defaultTuning, levelOf } from '@/modules/game/lib/content';
-import { TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
-import { arenaContent, arenaCount, arenaTuning } from '@/modules/studio/lib/arena';
+import {
+  TEST_CONTENT,
+  TEST_HER_FOUR,
+  TEST_LEVEL_DEFINITION,
+  TEST_RIFLE,
+} from '@/modules/game/lib/fixtures';
+import { arenaContent, arenaCount, arenaLoadout, arenaTuning } from '@/modules/studio/lib/arena';
 
 /** The test content with the runner never spawning. */
 const NO_RUNNERS = {
@@ -61,6 +66,20 @@ describe('arenaCount', () => {
     expect(arenaCount(1.4, TEST_LEVEL_DEFINITION)).toBe(1);
     expect(arenaCount(Number.NaN, TEST_LEVEL_DEFINITION)).toBe(1);
     expect(arenaCount(3, { enemies: [] })).toBe(0);
+  });
+});
+
+describe('arenaLoadout', () => {
+  it('is her whole arsenal on her keys in its order, over her cap of two', () => {
+    expect(TEST_CONTENT.player.loadout.weapons).toHaveLength(2);
+    expect(arenaLoadout(TEST_CONTENT)).toEqual(TEST_HER_FOUR);
+  });
+
+  it('is as many as she has keys, of an arsenal of more', () => {
+    const { player } = TEST_CONTENT;
+    const five = { player: { ...player, arsenal: [...player.arsenal, TEST_RIFLE.id] } };
+
+    expect(arenaLoadout(five).weapons).toEqual(TEST_HER_FOUR.weapons);
   });
 });
 

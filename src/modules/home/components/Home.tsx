@@ -1,9 +1,21 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/modules/auth/components/AuthProvider';
 import { useAdminStatus } from '@/modules/auth/hooks/useAdminStatus';
 import { GameView } from '@/modules/game/components/GameView';
-import { useGameRuns, useRunOwner } from '@/modules/game/hooks/useGameRuns';
+import { type GameRuns, useGameRuns, useRunOwner } from '@/modules/game/hooks/useGameRuns';
+import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
+import { preloadEngine } from '@/modules/game/infra/loadEngine';
+import type { Loadout } from '@/modules/game/lib/content';
+import type { WeaponTuningGroups } from '@/modules/game/lib/weaponRegistry';
+import {
+  changeWeapons,
+  NEW_VISIT,
+  playedLoadout,
+  startGame,
+  type Visit,
+} from '@/modules/home/lib/visit';
+import { LoadoutScreen } from '@/modules/loadout/components/LoadoutScreen';
 import { Landing } from './Landing';
 
 /**
@@ -26,13 +38,11 @@ function Loading() {
 }
 
 /**
- * `/`: the game for a signed-in player, the landing page for everyone else. Only the admin gets
- * the editor and their saved settings (`AdminGame`, which reads their draft first); other players
- * always start from the defaults.
+ * `/`: the setup screen then the game for a signed-in player (`PlayerVisit`), the landing page for
+ * everyone else.
  */
 export function Home() {
   const { state } = useAuth();
-  const { isAdmin } = useAdminStatus();
   // Kept here, not in the game, so a game's result is sent as the game is left, and the next
   // game's start waits for it.
   const runs = useGameRuns(useRunOwner());
@@ -43,20 +53,63 @@ export function Home() {
   }
 
   if (state.status === 'signed-in') {
-    // A different player gets a new game, not the last one's. So does an admin whose role arrives
-    // after the game started (the account's sync is still on its way when it mounts): the game
-    // takes its settings and its editor when it starts. A player's game is never held for the
-    // account, and never starts again for it.
-    const key = `${state.user.uid}:${isAdmin ? 'admin' : 'player'}`;
-
-    return isAdmin ? (
-      <Suspense fallback={<Loading />}>
-        <AdminGame key={key} runs={runs} />
-      </Suspense>
-    ) : (
-      <GameView key={key} runs={runs} />
-    );
+    // A different player starts a visit of their own: the screen first, with their pick.
+    return <PlayerVisit key={state.user.uid} runs={runs} />;
   }
 
   return <Landing />;
+}
+
+interface PlayerVisitProps {
+  runs: GameRuns;
+}
+
+/**
+ * A signed-in player's visit (`lib/visit.ts`): the setup screen before the first game, with her
+ * last pick on it and Start focused; then the game with the pick, which Restart and Play again
+ * keep; and the screen again from "Change weapons". The same for an admin, whose game gets the
+ * editor and their saved settings (`AdminGame`, which reads their draft first, and shows the screen
+ * with the draft's numbers); other players always play the defaults.
+ *
+ * The engine's code is fetched while the screen shows (`preloadEngine`), so Start is followed by
+ * no wait for it.
+ */
+function PlayerVisit({ runs }: PlayerVisitProps) {
+  const { isAdmin } = useAdminStatus();
+  const [visit, setVisit] = useState<Visit>(NEW_VISIT);
+  const onSetup = visit.screen === 'setup';
+  const loadout = playedLoadout(visit);
+
+  const start = useCallback((picked: Loadout) => setVisit((now) => startGame(now, picked)), []);
+  const backToSetup = useCallback(() => setVisit(changeWeapons), []);
+  const screen = useCallback(
+    (tuning: WeaponTuningGroups) => (
+      <LoadoutScreen content={CONTENT} character={CONTENT.player} tuning={tuning} onStart={start} />
+    ),
+    [start],
+  );
+
+  useEffect(() => (onSetup ? preloadEngine() : undefined), [onSetup]);
+
+  // An admin whose role arrives after the game started (the account's sync is still on its way as
+  // it mounts) gets a new game, as theirs: the game takes its settings and its editor when it
+  // starts. A player's game is never held for the account, and never starts again for it.
+  if (isAdmin) {
+    return (
+      <Suspense fallback={<Loading />}>
+        <AdminGame
+          runs={runs}
+          loadout={loadout}
+          onChangeWeapons={backToSetup}
+          setup={onSetup ? screen : undefined}
+        />
+      </Suspense>
+    );
+  }
+
+  return onSetup ? (
+    screen(DEFAULT_TUNING)
+  ) : (
+    <GameView runs={runs} loadout={loadout} onChangeWeapons={backToSetup} />
+  );
 }

@@ -105,7 +105,7 @@ async function playing(runs: GameRuns, tuning?: Tuning) {
 }
 
 /** Opens the pause menu (the mouse let go of) and picks `item`. */
-async function fromTheMenu(item: 'Restart' | 'Exit game') {
+async function fromTheMenu(item: 'Restart' | 'Change weapons' | 'Exit game') {
   const user = userEvent.setup();
   act(() => game.events?.onPointerLock?.(false));
   await user.click(await screen.findByRole('button', { name: item }));
@@ -341,6 +341,24 @@ describe('GameView', () => {
     expect(game.setPaused).toHaveBeenLastCalledWith(false);
   });
 
+  it('has the game focused as it opens, before it has loaded, and Enter on it takes the mouse', async () => {
+    const user = userEvent.setup();
+    render(<GameView />);
+    const view = screen.getByRole('application');
+
+    expect(view).toHaveFocus();
+    expect(game.events).toBeNull();
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+
+    await user.keyboard('{Enter}');
+    expect(game.play).toHaveBeenCalledTimes(1);
+
+    // Taken, Enter is the game's no more: nothing to take.
+    act(() => game.events?.onPointerLock?.(true));
+    await user.keyboard('{Enter}');
+    expect(game.play).toHaveBeenCalledTimes(1);
+  });
+
   it('takes the mouse from Click to play, and offers it only while the mouse is free', async () => {
     const user = userEvent.setup();
     render(<GameView />);
@@ -415,6 +433,48 @@ describe('GameView', () => {
 
     act(() => game.events?.onPlayerHealth?.(VITALS.maxHealth));
     expect(screen.queryByText('You’re down. Back in a moment…')).not.toBeInTheDocument();
+  });
+});
+
+describe('GameView, changing weapons', () => {
+  it('offers no Change weapons where the page has no screen to pick them on', async () => {
+    await playing(testRuns().runs);
+    act(() => game.events?.onPointerLock?.(false));
+
+    expect(await screen.findByRole('button', { name: 'Exit game' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change weapons' })).not.toBeInTheDocument();
+  });
+
+  it('ends the game from the pause menu as Exit does, then goes to the screen', async () => {
+    const test = testRuns();
+    const onChangeWeapons = vi.fn<() => void>();
+    const view = render(<GameView runs={test.runs} onChangeWeapons={onChangeWeapons} />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+    act(() => game.events?.onPointerLock?.(true));
+
+    await fromTheMenu('Change weapons');
+
+    expect(onChangeWeapons).toHaveBeenCalledTimes(1);
+    expect(test.ended).toEqual(['exit']);
+    // The page shows its screen in the game's place: nothing more is ended as it goes.
+    view.unmount();
+    expect(test.ended).toEqual(['exit']);
+  });
+
+  it('goes to the screen from the exit screen too, the game already ended', async () => {
+    const user = userEvent.setup();
+    const test = testRuns();
+    const onChangeWeapons = vi.fn<() => void>();
+    render(<GameView runs={test.runs} onChangeWeapons={onChangeWeapons} />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+    act(() => game.events?.onPointerLock?.(true));
+    await fromTheMenu('Exit game');
+
+    expect(screen.getByRole('button', { name: 'Play again' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Change weapons' }));
+
+    expect(onChangeWeapons).toHaveBeenCalledTimes(1);
+    expect(test.ended).toEqual(['exit']);
   });
 });
 

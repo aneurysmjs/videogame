@@ -30,6 +30,7 @@ import {
   createAssetStore,
 } from '@/modules/game/infra/assetStore';
 import { CONTENT, DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/content';
+import { loadEngine } from '@/modules/game/infra/loadEngine';
 import { modelFileSize } from '@/modules/game/infra/propModels';
 import type { Loadout } from '@/modules/game/lib/content';
 import {
@@ -107,6 +108,13 @@ interface GameViewProps {
   onStats?: (stats: GameStats) => void;
   /** The admin's tools, in their places round the game. None by default. */
   tools?: GameTools;
+  /**
+   * Back to the screen the loadout is picked on, from the exit screen and the pause menu ("Change
+   * weapons"): the page that holds the loadout shows it, and starts a new game with the pick. From
+   * the pause menu the game ends as Exit ends it (its run ends `exit`). Without it, neither shows
+   * the button: the game never imports the screen.
+   */
+  onChangeWeapons?: () => void;
 }
 
 /**
@@ -123,6 +131,7 @@ export const GameView: FC<GameViewProps> = ({
   assets,
   onStats,
   tools,
+  onChangeWeapons,
 }) => {
   const { t } = useTranslation();
   /**
@@ -243,13 +252,16 @@ export const GameView: FC<GameViewProps> = ({
     if (!container || exited) {
       return;
     }
+    // The game has the focus as it opens, while it loads too: whatever started it (Start, Play
+    // again, Restart) is gone, and its keys (Enter, to take the mouse) go to it.
+    container.focus({ preventScroll: true });
 
     let game: Game | undefined;
     let cancelled = false;
 
     // Loaded here, not imported at the top: three.js is client-only work, so it stays out of the
-    // SSR render and out of the initial bundle.
-    import('@/modules/game/engine/createGame')
+    // SSR render and out of the initial bundle. Fetched once: the page may have asked already.
+    loadEngine()
       .then(({ createGame }) => {
         if (cancelled) {
           return;
@@ -258,7 +270,6 @@ export const GameView: FC<GameViewProps> = ({
         game = startGame(createGame, container);
         gameRef.current = game;
         setStatus('running');
-        container.focus();
       })
       .catch((error: unknown) => {
         console.error(error);
@@ -323,7 +334,7 @@ export const GameView: FC<GameViewProps> = ({
     setSession((count) => count + 1);
   };
 
-  /** Take the mouse again (from a click: browsers lock the pointer only then). */
+  /** Take the mouse again (from a click or a key: browsers lock the pointer only then). */
   const play = () => gameRef.current?.play();
 
   /** Back to the game from the menu, the mouse taken again when Resume was clicked. */
@@ -332,11 +343,36 @@ export const GameView: FC<GameViewProps> = ({
     play();
   };
 
-  // With the pointer locked, Escape is the browser's: it lets go, and that pauses (above).
+  /** The game ends as Exit ends it: its run `exit`, and the exit screen, its best with it. */
+  const exit = () => {
+    endingRef.current = 'exit';
+    setExitedRun(runRef.current);
+    setMenuOpen(false);
+    setExited(true);
+  };
+
+  /** Out of the game to change her weapons: it ends as Exit ends it, and the page shows its screen. */
+  const changeWeapons =
+    onChangeWeapons &&
+    (() => {
+      if (!exited) {
+        exit();
+      }
+      onChangeWeapons();
+    });
+
+  // With the pointer locked, Escape is the browser's: it lets go, and that pauses (above). Enter on
+  // the game with the mouse free takes it, as a click does: a keyboard alone starts a game.
   const onGameKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && !event.repeat && playing) {
+    if (event.repeat || !playing) {
+      return;
+    }
+    if (event.key === 'Escape') {
       event.preventDefault();
       setMenuOpen(true);
+    } else if (event.key === 'Enter' && !locked) {
+      event.preventDefault();
+      play();
     }
   };
 
@@ -443,9 +479,16 @@ export const GameView: FC<GameViewProps> = ({
                   </Link>
                 </p>
               )}
-              <Button ref={playAgainRef} onClick={startOver}>
-                {t('game.exit.play_again')}
-              </Button>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button ref={playAgainRef} onClick={startOver}>
+                  {t('game.exit.play_again')}
+                </Button>
+                {changeWeapons && (
+                  <Button variant="outline" onClick={changeWeapons}>
+                    {t('game.exit.change_weapons')}
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -454,12 +497,8 @@ export const GameView: FC<GameViewProps> = ({
           open={menuOpen}
           onResume={resume}
           onRestart={startOver}
-          onExit={() => {
-            endingRef.current = 'exit';
-            setExitedRun(runRef.current);
-            setMenuOpen(false);
-            setExited(true);
-          }}
+          onChangeWeapons={changeWeapons}
+          onExit={exit}
         />
       </div>
 

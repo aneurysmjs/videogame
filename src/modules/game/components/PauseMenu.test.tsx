@@ -14,6 +14,25 @@ function renderMenu(open = true) {
 }
 
 describe('PauseMenu', () => {
+  it('offers Change weapons, between Restart and Exit, where the page has a screen for them', async () => {
+    const user = userEvent.setup();
+    const onChangeWeapons = vi.fn<() => void>();
+    render(
+      <PauseMenu
+        open
+        onResume={() => {}}
+        onRestart={() => {}}
+        onChangeWeapons={onChangeWeapons}
+        onExit={() => {}}
+      />,
+    );
+
+    const buttons = (await screen.findAllByRole('button')).map((each) => each.textContent);
+    expect(buttons).toEqual(['Resume', 'Restart', 'Change weapons', 'Exit game']);
+    await user.click(screen.getByRole('button', { name: 'Change weapons' }));
+    expect(onChangeWeapons).toHaveBeenCalledTimes(1);
+  });
+
   it('shows nothing while closed', () => {
     renderMenu(false);
 
@@ -29,6 +48,7 @@ describe('PauseMenu', () => {
     expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Restart' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Exit game' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change weapons' })).not.toBeInTheDocument();
   });
 
   it('starts on Resume, so Enter carries on', async () => {

@@ -2,10 +2,11 @@ import { act, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { createLatest } from '@/lib/createLatest';
 import { WeaponBar } from '@/modules/game/components/WeaponBar';
-import { TEST_CONTENT } from '@/modules/game/lib/fixtures';
+import { TEST_CONTENT, TEST_HER_FOUR } from '@/modules/game/lib/fixtures';
 import { INITIAL_WEAPON_HUD, type WeaponHud, weaponSlots } from '@/modules/game/lib/hud';
 
-const SLOTS = weaponSlots(TEST_CONTENT, TEST_CONTENT.player.loadout);
+/** Her four weapons on keys 1 to 4: the bar's tests read a grenade launcher's and a laser's. */
+const SLOTS = weaponSlots(TEST_CONTENT, TEST_HER_FOUR);
 
 describe('WeaponBar', () => {
   it('shows her weapons on their keys, the one in her hand marked, and follows a switch', () => {

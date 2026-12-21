@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import type { CreateGameParams, Game } from '@/modules/game/engine/createGame';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
 import { type Content, defaultTuning, levelOf } from '@/modules/game/lib/content';
-import { TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
+import { TEST_CONTENT, TEST_HER_FOUR, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
 import { at } from '@/modules/game/lib/level';
 import { ArenaTab, type ArenaTabProps } from '@/modules/studio/components/ArenaTab';
 import { MAX_SEED, MIN_SEED } from '@/modules/studio/infra/arena.schema';
@@ -103,6 +103,8 @@ describe('the Arena tab', () => {
     expect(params.untouchable).toBe(true);
     expect(params.tuning?.drones.count).toBe(0);
     expect(params.assets).toBe(STORE);
+    // Her whole arsenal, on keys 1 to 4: every weapon of hers can be tried, over her cap of two.
+    expect(params.loadout).toEqual(TEST_HER_FOUR);
     // Every arena opens on the same short seed.
     expect(params.seed).toBe(MIN_SEED);
     expect(screen.getByLabelText('Seed')).toHaveValue(String(MIN_SEED));

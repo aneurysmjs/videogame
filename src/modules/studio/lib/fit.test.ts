@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   TEST_CANNON,
   TEST_CONTENT,
-  TEST_GRENADE_LAUNCHER,
   TEST_GUN,
   TEST_LASER,
   TEST_LAUNCHER,
@@ -118,16 +117,16 @@ describe('fitValuesOf and fitDefinition', () => {
   it('gives her another weapon first, on key 1: one of her loadout trades places, another takes the first’s', () => {
     const { player } = TEST_CONTENT;
     const values = fitValuesOf(player, 'player', WEAPONS);
-    const swapped = fitDefinition(player, { ...values, weapon: weaponChoiceOf(TEST_LASER) });
+    const swapped = fitDefinition(player, { ...values, weapon: weaponChoiceOf(TEST_LAUNCHER) });
+    const lasered = fitDefinition(player, { ...values, weapon: weaponChoiceOf(TEST_LASER) });
     const rifled = fitDefinition(player, { ...values, weapon: weaponChoiceOf(TEST_RIFLE) });
 
-    expect(swapped.loadout.weapons).toEqual([
-      TEST_LASER.id,
-      TEST_LAUNCHER.id,
-      TEST_GRENADE_LAUNCHER.id,
-      TEST_GUN.id,
-    ]);
+    expect(player.loadout.weapons).toEqual([TEST_GUN.id, TEST_LAUNCHER.id]);
+    expect(swapped.loadout.weapons).toEqual([TEST_LAUNCHER.id, TEST_GUN.id]);
     expect(swapped.arsenal).toBe(player.arsenal);
+    // One of her arsenal she does not carry takes the first's place.
+    expect(lasered.loadout.weapons).toEqual([TEST_LASER.id, TEST_LAUNCHER.id]);
+    expect(lasered.arsenal).toBe(player.arsenal);
     // One not in her arsenal joins it.
     expect(rifled.loadout.weapons).toEqual([TEST_RIFLE.id, ...player.loadout.weapons.slice(1)]);
     expect(rifled.arsenal).toEqual([...player.arsenal, TEST_RIFLE.id]);

@@ -50,6 +50,7 @@ import {
   TEST_SALVO,
   TEST_SALVO_LAUNCHER,
   TEST_SWITCH,
+  TEST_HER_FOUR,
   TEST_SWITCHING_CONTENT,
   TEST_TUNING,
   TEST_WIELDERS,
@@ -178,9 +179,20 @@ function armedWith(player: PlayerDefinition, id: string): PlayerDefinition {
   };
 }
 
-/** `content` with her carrying `weapons` of her arsenal, on her keys in that order. */
+/**
+ * `content` with her carrying `weapons`, on her keys in that order: her loadout, and her arsenal,
+ * which the step's tests play whole (`everyWeaponOf`) unless they say what she carries.
+ */
 function carrying(content: Content, weapons: string[]): Content {
-  return { ...content, player: { ...content.player, loadout: { weapons } } };
+  return { ...content, player: { ...content.player, arsenal: weapons, loadout: { weapons } } };
+}
+
+/**
+ * Her whole arsenal on her keys in its order: what the step's tests play her with (her four on
+ * keys 1 to 4 in the fixtures, `TEST_HER_FOUR`), not her own loadout of two.
+ */
+function everyWeaponOf({ player }: Pick<Content, 'player'>): Loadout {
+  return { character: player.id, weapons: player.arsenal };
 }
 
 /** No drones: in the tests of one step's order, nothing but her and the enemy acts. */
@@ -222,7 +234,10 @@ interface OpenGameParams {
   seed?: number;
 }
 
-/** A game on an open floor, the spawn at (0, 6), with one soldier on `patrol` and no drones. */
+/**
+ * A game on an open floor, the spawn at (0, 6), with one soldier on `patrol` and no drones, her
+ * whole arsenal on her keys (`everyWeaponOf`).
+ */
 function openGame({
   patrol,
   others = [],
@@ -245,6 +260,7 @@ function openGame({
     tuning,
     seed,
     mode,
+    loadout: everyWeaponOf(content),
   });
 }
 
@@ -312,9 +328,18 @@ interface PlayParams {
   steps: number;
 }
 
-/** A game on the fixtures' level, `steps` long, played by `scripted`, with no WebGL anywhere. */
+/**
+ * A game on the fixtures' level, `steps` long, played by `scripted` with her four weapons
+ * (`TEST_HER_FOUR`), with no WebGL anywhere.
+ */
 function play({ seed, steps }: PlayParams): Played {
-  const setup = gameSetup({ content: TEST_CONTENT, level: 'test-level', tuning: TUNING, seed });
+  const setup = gameSetup({
+    content: TEST_CONTENT,
+    level: 'test-level',
+    tuning: TUNING,
+    seed,
+    loadout: TEST_HER_FOUR,
+  });
   const port = createBoxLaserPort();
   const events: GameEvent[][] = [];
   let state = createGameState(setup);
@@ -2341,6 +2366,7 @@ describe('her grenade launcher, and its grenades', () => {
         },
         seed: 1,
         mode: 'frozen',
+        loadout: everyWeaponOf(content),
       });
     /** The trigger pulled at step 0 and let go of at step `until`. */
     const charge =

@@ -146,9 +146,11 @@ src/
 ```
 
 Modules so far: `game` (below), `auth` (Google sign-in, above), `settings` (a player's theme and
-language, kept on their account, above), `home` (`/`: the landing page, or the game once signed
-in), `loadout` (the screen a player picks her weapons on before a game, built and not shown yet:
-see [docs/loadout.md](docs/loadout.md); `game` never imports it, and the lint holds that line) and
+language, kept on their account, above), `home` (`/`: the landing page, or once signed in the
+loadout screen and then the game, a visit a page load: `lib/visit.ts`), `loadout` (the screen a
+player picks her weapons on before a game, shown by `home`: see [docs/loadout.md](docs/loadout.md);
+`game` never imports it, and the lint holds that line: `GameView` is given the pick and
+`onChangeWeapons`) and
 `studio` (the admin's tools: the editor beside the game, and the `/workbench` page, see "The
 studio" and "The workbench").
 
@@ -322,20 +324,21 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   weapon unless given one), `TEST_CONTENT` (definitions, with
   `TEST_BRUTE`, a third type made only of fixture data, to show a new type needs no table, and
   carrying `TEST_CANNON`, a weapon made only of fixture data; her `id` is `test-player`, her
-  `arsenal` and `loadout` are her four weapons, on keys 1 to 4, and she `carries` 2 in a pick,
-  her own loadout of four held to her keys as the shipped one is), the weapons `TEST_RIFLE`,
+  `arsenal` is her four weapons, she `carries` 2, and her own `loadout` is her first two,
+  `TEST_GUN` on 1 and `TEST_LAUNCHER` on 2, held to her cap as the shipped one is; `TEST_HER_FOUR`
+  is a loadout of all four on keys 1 to 4, for the tests that press 3 and 4), the weapons `TEST_RIFLE`,
   `TEST_LIGHT_RIFLE` and `TEST_GUN`, `TEST_HOLD`, `TEST_PLAYER_HOLD`, `TEST_SOUNDS`,
   `TEST_WIELDERS` (each character's `carriedBy`: hold and design; `launcher`, hers on key 2, on
-  her shoulder; `laser`, hers on key 4),
+  her shoulder; `laser`, hers on key 4 in `TEST_HER_FOUR`),
   `TEST_LEVEL` (a small level that passes every check, to break one at a time), `TEST_PROP`,
   `TEST_MISSILE` (a rod for the cuttables' tests), `TEST_LAUNCHER` (a launcher, hers in
   `TEST_CONTENT`) with `TEST_ROCKETS` (its rockets as tuned: a fuze armed at once, a backblast
   that hurts no one) and, for the tests of those, `TEST_ARMED_ROCKETS` (a fuze that arms 5 m
   out) and `TEST_BACKBLAST_ROCKETS` (a backblast of 30, throwing at 6 m/s); the rules see a
   launcher's rockets as `EnemyKind.rocket` (`null` in `TEST_ROSTER`).
-  `TEST_GRENADE_LAUNCHER` (hers on key 3) with `TEST_GRENADES` (its grenades), `TEST_MAGAZINE` and `TEST_RECOIL` (its
+  `TEST_GRENADE_LAUNCHER` (hers on key 3 in `TEST_HER_FOUR`) with `TEST_GRENADES` (its grenades), `TEST_MAGAZINE` and `TEST_RECOIL` (its
   magazine, of 3 rounds, and its recoil), `TEST_SALVO_LAUNCHER`, the same with a salvo
-  (`TEST_SALVO`), and `TEST_LASER` (hers on key 4), each weapon firing as its `fire` says
+  (`TEST_SALVO`), and `TEST_LASER` (hers on key 4 there), each weapon firing as its `fire` says
   (`TEST_GUN_FIRE`, automatic; `TEST_ROCKET_FIRE`, single; `TEST_GRENADE_FIRE`, automatic;
   `TEST_SALVO_FIRE`, charged; `TEST_LASER_FIRE`, continuous), and, in no content until a test
   puts them in, `TEST_BURST_RIFLE`, her gun firing in bursts (`TEST_BURST_FIRE`, 3 shots a

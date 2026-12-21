@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiError } from '@/lib/apiClient';
 import { AuthProvider } from '@/modules/auth/components/AuthProvider';
@@ -9,10 +10,11 @@ import type { Account, AccountRole } from '@/modules/auth/infra/users.types';
 import type { AuthUser } from '@/modules/auth/lib/user';
 import type { GameView } from '@/modules/game/components/GameView';
 import type { GameRuns } from '@/modules/game/hooks/useGameRuns';
-import { DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/content';
+import { CONTENT, DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/content';
 import type { StartedRun, StartRunParams } from '@/modules/game/infra/runsRepository';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { Home } from '@/modules/home/components/Home';
+import { PICKS_STORAGE_KEY } from '@/modules/loadout/infra/loadout.storage';
 import {
   loadDraftMark,
   loadTuning,
@@ -64,29 +66,63 @@ vi.mock('@/modules/game/infra/runsRepository', async (importOriginal) => ({
   startRun: api.startRun,
 }));
 
-// The game itself (three.js) stays out: what matters is whether it is shown, and how, and how many
-// times a game was started (`mounts`).
+// The game itself (three.js) stays out: what matters is whether it is shown, and how, with what
+// loadout, and how many times a game was started (`mounts`). Its "Change weapons" is the real one's
+// callback, from either place it is in.
 const games = vi.hoisted(() => ({ mounts: 0, runs: undefined as GameRuns | undefined }));
 
 vi.mock('@/modules/game/components/GameView', async () => {
   const { useState } = await import('react');
 
   return {
-    GameView: ({ tuning = DEFAULT_TUNING, tools, runs }: Parameters<typeof GameView>[0]) => {
+    GameView: ({
+      tuning = DEFAULT_TUNING,
+      tools,
+      runs,
+      loadout,
+      onChangeWeapons,
+    }: Parameters<typeof GameView>[0]) => {
       const [game] = useState(() => ++games.mounts);
       games.runs = runs;
 
       return (
         <div role="application" aria-label="Game">
-          game {game}: {tools ? 'editor' : 'no editor'}, {tuning.drones.count} drones
+          <p>
+            game {game}: {tools ? 'editor' : 'no editor'}, {tuning.drones.count} drones
+          </p>
+          <p>carrying {loadout?.weapons.join(', ')}</p>
+          {onChangeWeapons && (
+            <button type="button" onClick={onChangeWeapons}>
+              Change weapons
+            </button>
+          )}
         </div>
       );
     },
   };
 });
 
-/** The draft this browser holds: an admin's game starts from it. */
-const saved: Tuning = { ...DEFAULT_TUNING, drones: { ...DEFAULT_TUNING.drones, count: 9 } };
+// The engine's code is fetched while the screen shows: counted here, never fetched in jsdom.
+const engine = vi.hoisted(() => ({ preloads: 0 }));
+vi.mock('@/modules/game/infra/loadEngine', () => ({
+  preloadEngine: () => {
+    engine.preloads += 1;
+    return () => {};
+  },
+}));
+
+/** Her assault rifle, which she carries on key 1 as shipped. */
+const RIFLE = CONTENT.player.loadout.weapons[0];
+
+/**
+ * The draft this browser holds: an admin's game starts from it. Their assault rifle does 31
+ * damage (its file says 25), which their screen shows.
+ */
+const saved: Tuning = {
+  ...DEFAULT_TUNING,
+  drones: { ...DEFAULT_TUNING.drones, count: 9 },
+  weapons: { ...DEFAULT_TUNING.weapons, [RIFLE]: { speed: 60, damage: 31 } },
+};
 
 /** The admin's account's copy, with `count` drones. */
 const onTheAccount = (count: number): AccountDraft => ({
@@ -125,6 +161,7 @@ beforeEach(() => {
   firebase.report = undefined;
   games.mounts = 0;
   games.runs = undefined;
+  engine.preloads = 0;
   Object.assign(api.config, { ok: false, baseUrl: undefined, reason: 'unset' });
   api.syncAccount.mockReset();
   api.getTuningDraft.mockReset().mockResolvedValue({ tuning: null, updatedAt: null });
@@ -157,9 +194,36 @@ function page() {
 }
 
 async function renderHome(user: AuthUser | null) {
-  render(page());
+  const view = render(page());
   await vi.waitFor(() => expect(firebase.report).toBeDefined());
   act(() => firebase.report?.(user));
+
+  return view;
+}
+
+/** The setup screen's Start, once it shows. */
+const findStart = () => screen.findByRole('button', { name: 'Start' });
+
+/** Start pressed on the setup screen, as the player would first: Enter, Start having the focus. */
+async function startFromTheScreen() {
+  expect(await findStart()).toHaveFocus();
+  await userEvent.setup().keyboard('{Enter}');
+}
+
+/**
+ * Start pressed on the admin's screen: theirs once their role and draft are in (their rifle's
+ * damage the draft's), not the player's screen shown while the account's sync is on its way.
+ */
+async function startAsAdmin() {
+  await vi.waitFor(() => expect(statOf('Assault rifle', 'Damage')).toBe('31'));
+  await startFromTheScreen();
+}
+
+/** The number a weapon's card shows for `row`, on the setup screen. */
+function statOf(label: string, row: string) {
+  const card = screen.getByRole('button', { name: new RegExp(`^${label}( |$)`) }).closest('li');
+
+  return within(card!).getByText(row).nextSibling?.textContent;
 }
 
 describe('Home', () => {
@@ -179,18 +243,77 @@ describe('Home', () => {
     expect(screen.queryByRole('application')).not.toBeInTheDocument();
   });
 
-  it('lets a signed-in player play, with the default settings and no editor', async () => {
+  it('shows a signed-in player the setup screen first, her own pick on it and Start focused', async () => {
     await renderHome(player('ada@gmail.com'));
 
-    expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent(
-      `no editor, ${DEFAULT_TUNING.drones.count} drones`,
-    );
+    expect(await screen.findByRole('heading', { level: 1, name: 'Loadout' })).toBeInTheDocument();
+    expect(await findStart()).toHaveFocus();
+    expect(screen.getByRole('radio', { name: /^Key 1 Assault rifle$/ })).toBeInTheDocument();
+    expect(screen.queryByRole('application')).not.toBeInTheDocument();
+    // The game's code is fetched while she picks.
+    expect(engine.preloads).toBe(1);
+  });
+
+  it('starts the game on Enter with the pick, the default settings and no editor', async () => {
+    await renderHome(player('ada@gmail.com'));
+
+    await startFromTheScreen();
+
+    const game = screen.getByRole('application', { name: 'Game' });
+    expect(game).toHaveTextContent(`game 1: no editor, ${DEFAULT_TUNING.drones.count} drones`);
+    expect(game).toHaveTextContent(`carrying ${CONTENT.player.loadout.weapons.join(', ')}`);
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+  });
+
+  it('shows the screen again on Change weapons, and plays the new pick from it', async () => {
+    const user = userEvent.setup();
+    await renderHome(player('ada@gmail.com'));
+    await startFromTheScreen();
+
+    await user.click(screen.getByRole('button', { name: 'Change weapons' }));
+
+    expect(await findStart()).toHaveFocus();
+    expect(screen.queryByRole('application')).not.toBeInTheDocument();
+    expect(engine.preloads).toBe(2);
+    await user.click(screen.getByRole('button', { name: /^Laser( |$)/ }));
+    await user.click(await findStart());
+
+    expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent(
+      `game 2: no editor`,
+    );
+    expect(screen.getByText(`carrying ${RIFLE}, laser`)).toBeInTheDocument();
+  });
+
+  it('shows the screen again on a reload, the last pick on it', async () => {
+    const user = userEvent.setup();
+    const first = await renderHome(player('ada@gmail.com'));
+    await user.click(await screen.findByRole('button', { name: /^Laser( |$)/ }));
+    first.unmount();
+    firebase.report = undefined;
+
+    await renderHome(player('ada@gmail.com'));
+
+    expect(await findStart()).toHaveFocus();
+    expect(screen.getByRole('radio', { name: 'Key 2 Laser' })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(PICKS_STORAGE_KEY) ?? '{}').picks.player).toEqual({
+      weapons: [RIFLE, 'laser'],
+    });
+  });
+
+  it('shows another player signing in the screen, not the last one’s game', async () => {
+    await renderHome(player('ada@gmail.com'));
+    await startFromTheScreen();
+
+    act(() => firebase.report?.(player('bea@gmail.com')));
+
+    expect(await findStart()).toBeInTheDocument();
+    expect(screen.queryByRole('application')).not.toBeInTheDocument();
   });
 
   it('gives nobody the editor in a build with no API, whatever the build’s env says', async () => {
     vi.stubEnv('VITE_ADMIN_EMAIL', 'boss@example.com');
     await renderHome(player('boss@example.com'));
+    await startFromTheScreen();
 
     expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent(
       `no editor, ${DEFAULT_TUNING.drones.count} drones`,
@@ -212,7 +335,7 @@ describe('Home', () => {
       await vi.waitFor(() =>
         expect(queryClient.getQueryData(authKeys.account('ada@example.com'))).toBeDefined(),
       );
-      await screen.findByRole('application', { name: 'Game' });
+      await startFromTheScreen();
 
       beginAGame();
 
@@ -226,7 +349,7 @@ describe('Home', () => {
     it('keeps no run of a game begun before the account is synced', async () => {
       withApi(() => new Promise<Account>(() => {}));
       await renderHome(player('ada@example.com'));
-      await screen.findByRole('application', { name: 'Game' });
+      await startFromTheScreen();
 
       beginAGame();
       await act(() => new Promise((done) => setTimeout(done, 0)));
@@ -237,8 +360,26 @@ describe('Home', () => {
     it('gives the admin the editor and their saved settings, from the account’s role', async () => {
       withApi(async () => accountOf(player('ada@gmail.com'), 'admin'));
       await renderHome(player('ada@gmail.com'));
+      await startAsAdmin();
 
       expect(await screen.findByText(/: editor, 9 drones/)).toBeInTheDocument();
+    });
+
+    it('shows the admin the same screen, its numbers their draft’s, and keeps the draft through Change weapons', async () => {
+      const user = userEvent.setup();
+      withApi(async () => accountOf(player('ada@gmail.com'), 'admin'));
+      await renderHome(player('ada@gmail.com'));
+
+      await startAsAdmin();
+      expect(await screen.findByText('game 1: editor, 9 drones')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Change weapons' }));
+
+      expect(await findStart()).toHaveFocus();
+      expect(statOf('Assault rifle', 'Damage')).toBe('31');
+      // The studio stayed as the screen showed: the draft was read once.
+      expect(api.getTuningDraft).toHaveBeenCalledTimes(1);
+      await user.click(await findStart());
+      expect(await screen.findByText('game 2: editor, 9 drones')).toBeInTheDocument();
     });
 
     it('keeps the editor from someone whose account is a player’s', async () => {
@@ -246,6 +387,7 @@ describe('Home', () => {
       await renderHome(player('boss@example.com'));
 
       await vi.waitFor(() => expect(api.syncAccount).toHaveBeenCalled());
+      await startFromTheScreen();
       expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent(
         `game 1: no editor, ${DEFAULT_TUNING.drones.count} drones`,
       );
@@ -262,11 +404,12 @@ describe('Home', () => {
       await renderHome(player('ada@example.com'));
 
       await vi.waitFor(() => expect(api.getTuningDraft).toHaveBeenCalled());
-      // Nothing to change before the read: the admin's game, and its editor, are not there yet.
-      expect(screen.queryByRole('application')).not.toBeInTheDocument();
+      // Nothing to change before the read: the admin's screen, and its numbers, are not there yet.
+      expect(screen.queryByRole('button', { name: 'Start' })).not.toBeInTheDocument();
       expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
 
       act(() => answer(onTheAccount(4)));
+      await startFromTheScreen();
 
       expect(await screen.findByText(/^game \d+: editor, 4 drones$/)).toBeInTheDocument();
       expect(loadTuning().drones.count).toBe(4);
@@ -276,6 +419,7 @@ describe('Home', () => {
     it('sends this browser’s draft up to an account that has none, and plays it', async () => {
       withApi(async () => accountOf(player('ada@example.com'), 'admin'));
       await renderHome(player('ada@example.com'));
+      await startAsAdmin();
 
       expect(await screen.findByText(/: editor, 9 drones/)).toBeInTheDocument();
       await vi.waitFor(() =>
@@ -291,6 +435,7 @@ describe('Home', () => {
       api.getTuningDraft.mockRejectedValue(apiError(403, { error: 'only an admin may do this' }));
       withApi(async () => accountOf(player('ada@example.com'), 'admin'));
       await renderHome(player('ada@example.com'));
+      await startAsAdmin();
 
       expect(await screen.findByText(/: editor, 9 drones/)).toBeInTheDocument();
       // Refused, so not tried again, and the draft is left as it was, never synced.
@@ -300,9 +445,10 @@ describe('Home', () => {
       expect(api.sendTuningDraft).not.toHaveBeenCalled();
     });
 
-    it('never holds a player’s game for the account', async () => {
+    it('never holds a player’s screen or game for the account', async () => {
       withApi(() => new Promise<Account>(() => {}));
       await renderHome(player('ada@gmail.com'));
+      await startFromTheScreen();
 
       expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent(
         `game 1: no editor, ${DEFAULT_TUNING.drones.count} drones`,
@@ -313,13 +459,18 @@ describe('Home', () => {
       let answer: (account: Account) => void = () => {};
       withApi(() => new Promise<Account>((resolve) => (answer = resolve)));
       await renderHome(player('ada@gmail.com'));
+      await startFromTheScreen();
       expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent(
         'game 1: no editor',
       );
 
       act(() => answer(accountOf(player('ada@gmail.com'), 'admin')));
 
+      // With the pick she started with.
       expect(await screen.findByText('game 2: editor, 9 drones')).toBeInTheDocument();
+      expect(
+        screen.getByText(`carrying ${CONTENT.player.loadout.weapons.join(', ')}`),
+      ).toBeInTheDocument();
     });
   });
 

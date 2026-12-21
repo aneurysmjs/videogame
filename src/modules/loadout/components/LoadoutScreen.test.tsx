@@ -1,8 +1,9 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getI18n } from '@/lib/i18n';
+import type { Loadout } from '@/modules/game/lib/content';
 import {
   TEST_CONTENT,
   TEST_GRENADE_LAUNCHER,
@@ -17,8 +18,21 @@ import { LoadoutScreen } from './LoadoutScreen';
 
 const { player } = TEST_CONTENT;
 
-const showScreen = () =>
-  render(<LoadoutScreen content={TEST_CONTENT} character={player} tuning={TEST_TUNING} />);
+/** The screen, and what its Start was pressed with: a game started with each loadout. */
+function showScreen() {
+  const onStart = vi.fn<(loadout: Loadout) => void>();
+  render(
+    <LoadoutScreen
+      content={TEST_CONTENT}
+      character={player}
+      tuning={TEST_TUNING}
+      onStart={onStart}
+    />,
+  );
+
+  return onStart;
+}
+const start = () => screen.getByRole('button', { name: 'Start' });
 const key = (number: number) => screen.getByRole('radio', { name: new RegExp(`^Key ${number} `) });
 const weapon = (label: string) =>
   screen.getByRole('button', { name: new RegExp(`^${label}( |$)`) });
@@ -33,6 +47,60 @@ afterEach(() => {
 });
 
 describe('the loadout screen', () => {
+  it('opens on Start, saying what she carries: Enter starts a game with it', async () => {
+    const user = userEvent.setup();
+    const onStart = showScreen();
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Loadout' })).toBeInTheDocument();
+    expect(start()).toHaveFocus();
+    expect(start()).toHaveAccessibleDescription(
+      `You carry ${TEST_GUN.label} and ${TEST_LAUNCHER.label}.`,
+    );
+    expect(start()).not.toHaveAttribute('aria-disabled');
+
+    await user.keyboard('{Enter}');
+
+    expect(onStart).toHaveBeenCalledExactlyOnceWith({
+      character: player.id,
+      weapons: [TEST_GUN.id, TEST_LAUNCHER.id],
+    });
+  });
+
+  it('starts a game with the pick as it is changed', async () => {
+    const user = userEvent.setup();
+    const onStart = showScreen();
+
+    await user.click(weapon(TEST_LASER.label));
+    expect(start()).toHaveAccessibleDescription(
+      `You carry ${TEST_GUN.label} and ${TEST_LASER.label}.`,
+    );
+    await user.click(start());
+
+    expect(onStart).toHaveBeenCalledExactlyOnceWith({
+      character: player.id,
+      weapons: [TEST_GUN.id, TEST_LASER.id],
+    });
+  });
+
+  it('starts nothing with a pick of none: Start stays in reach, and takes the player to key 1', async () => {
+    const user = userEvent.setup();
+    const onStart = showScreen();
+
+    await user.click(weapon(TEST_GUN.label));
+    await user.click(weapon(TEST_LAUNCHER.label));
+    expect(start()).toHaveAttribute('aria-disabled', 'true');
+    expect(start()).toHaveAccessibleDescription('Pick a weapon: you need at least one to play.');
+
+    await user.click(start());
+
+    expect(onStart).not.toHaveBeenCalled();
+    expect(key(1)).toHaveFocus();
+    // In the keys' group, which the status line describes: a screen reader says it on the way in.
+    expect(screen.getByRole('group', { name: 'Your keys' })).toHaveAccessibleDescription(
+      'Pick a weapon: you need at least one to play.',
+    );
+  });
+
   it('says what she picks, up to her cap', () => {
     showScreen();
 
@@ -69,10 +137,10 @@ describe('the loadout screen', () => {
     expect(launcher.queryByText('Damage')).toBeNull();
   });
 
-  it('opens with her own held to her cap when nothing is kept: her first two', () => {
+  it('opens with her own when nothing is kept: her first two', () => {
     showScreen();
 
-    expect(player.loadout.weapons.slice(0, 2)).toEqual([TEST_GUN.id, TEST_LAUNCHER.id]);
+    expect(player.loadout.weapons).toEqual([TEST_GUN.id, TEST_LAUNCHER.id]);
     expect(key(1)).toHaveAccessibleName(`Key 1 ${TEST_GUN.label}`);
     expect(key(2)).toHaveAccessibleName(`Key 2 ${TEST_LAUNCHER.label}`);
     expect(weapon(TEST_LASER.label)).toHaveAttribute('aria-pressed', 'false');
@@ -149,7 +217,12 @@ describe('the loadout screen', () => {
   it('speaks the player’s language; the weapons keep their names', () => {
     render(
       <I18nextProvider i18n={getI18n('es')}>
-        <LoadoutScreen content={TEST_CONTENT} character={player} tuning={TEST_TUNING} />
+        <LoadoutScreen
+          content={TEST_CONTENT}
+          character={player}
+          tuning={TEST_TUNING}
+          onStart={() => {}}
+        />
       </I18nextProvider>,
     );
 

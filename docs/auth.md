@@ -43,9 +43,11 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
   `lady-drones.web.app` is the old Firebase Hosting site. The list can be read without signing
   in: Google's `getProjectConfig`, with the bundle's API key, answers `authorizedDomains`.
 - **Only signed-in players play.** `/` renders `Home` (`src/modules/home/`): a spinner while
-  `loading` (so a signed-in player never sees the landing page flash past), the game once
-  signed in (keyed by `uid` and role: another player gets a new game, and so does an admin whose
-  role arrives once the game has started), and `Landing` otherwise. Signing out unmounts the game.
+  `loading` (so a signed-in player never sees the landing page flash past), once signed in the
+  loadout screen and then the game (a visit, keyed by `uid`: another player gets a new one, on
+  the screen; see [docs/loadout.md](loadout.md)'s "The flow at `/`"; an admin whose role arrives
+  once the game has started gets a new game), and `Landing` otherwise. Signing out unmounts the
+  visit.
 - **Admins: the account's role**, read with `useAdminStatus()` → `{ isAdmin, pending }`
   (`adminStatus` in `lib/user.ts`, pure and tested). An admin gets the editor and their saved
   settings (`AdminGame`, which `Home` loads with `import()` for an admin only: see "The studio"),
@@ -55,9 +57,10 @@ console (Authentication → Sign-in method: only Google enabled), not the code.
     holds every admin's route to it, so the page agrees with what the API allows. Until the
     account's sync answers it is `pending`; a failed sync leaves nobody an admin, and so does one
     held while the account is deleted, before it was read.
-  - **A player's game is never held for the account.** `Home` keys the game by uid _and_ role, so
-    the admin's game, started as a player's while the sync is on its way, starts again as theirs
-    when it answers (`GameView` takes its tuning and its editor when it starts). With an API,
+  - **A player's game is never held for the account.** `Home` keeps the visit by uid, and shows a
+    player's game (`GameView`) or an admin's (`AdminGame`), so the admin's game, started as a
+    player's while the sync is on its way, starts again as theirs when it answers (a component of
+    another type: `GameView` takes its tuning and its editor when it starts), with the same pick. With an API,
     the admin's game then waits (a spinner) for their draft to be read from their account (see
     Saved tuning), so it still starts once, from it. The workbench shows a spinner while it is
     `pending`.

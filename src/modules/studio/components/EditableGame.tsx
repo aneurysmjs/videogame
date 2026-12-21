@@ -1,10 +1,11 @@
-import { type FC, useCallback, useId, useMemo, useState } from 'react';
+import { type FC, type ReactNode, useCallback, useId, useMemo, useState } from 'react';
 import { createLatest } from '@/lib/createLatest';
 import { GameView } from '@/modules/game/components/GameView';
 import type { GameRuns } from '@/modules/game/hooks/useGameRuns';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { modelFileSize } from '@/modules/game/infra/propModels';
+import type { Loadout } from '@/modules/game/lib/content';
 import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { EditorButton } from '@/modules/studio/components/EditorButton';
@@ -47,6 +48,16 @@ interface EditableGameProps {
   draft?: TuningDraftSaver;
   /** Where each game's run is kept (see `GameView`). None by default. */
   runs?: GameRuns;
+  /** Who plays and what she carries (see `GameView`): her own by default. */
+  loadout?: Loadout;
+  /** Back to the screen her loadout is picked on (see `GameView`). Not offered without. */
+  onChangeWeapons?: () => void;
+  /**
+   * The screen shown in place of the game while her loadout is picked, given the editor's latest
+   * tuning, which the game will play: the page's (`Home`), so the studio knows nothing of it.
+   * While it shows, no game runs, and the editor's tuning and the page's fetched files are kept.
+   */
+  setup?: (tuning: Tuning) => ReactNode;
 }
 
 /**
@@ -64,6 +75,9 @@ export const EditableGame: FC<EditableGameProps> = ({
   savedTuning = DEFAULT_TUNING,
   draft = LOCAL_DRAFT,
   runs,
+  loadout,
+  onChangeWeapons,
+  setup,
 }) => {
   /** The editor's latest tuning: the game plays with it, and a new game starts with it. */
   const [tuning, setTuning] = useState<Tuning>(savedTuning);
@@ -108,11 +122,17 @@ export const EditableGame: FC<EditableGameProps> = ({
   const toggleEditor = useCallback(() => setEditorOpen((open) => !open), []);
   const toggleDebug = useCallback(() => setDebugOn((on) => !on), []);
 
+  if (setup) {
+    return setup(tuning);
+  }
+
   return (
     <GameView
       level={level}
+      loadout={loadout}
       tuning={tuning}
       runs={runs}
+      onChangeWeapons={onChangeWeapons}
       assets={assets}
       onStats={stats.set}
       tools={{

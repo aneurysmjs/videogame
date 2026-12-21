@@ -10,7 +10,7 @@ import type { HeatTuning } from '@/modules/game/lib/heat';
 import type { HitscanTuning } from '@/modules/game/lib/hitscan';
 import type { SwitchTuning } from '@/modules/game/lib/inventory';
 import { type Box, COVER, type Level } from '@/modules/game/lib/level';
-import { defaultLoadoutProblems } from '@/modules/game/lib/loadout';
+import { defaultLoadout, loadoutProblems } from '@/modules/game/lib/loadout';
 import { type MagazineTuning, magazineSettingsOf } from '@/modules/game/lib/magazine';
 import type { AimTuning } from '@/modules/game/lib/mouse';
 import type { PropFit } from '@/modules/game/lib/propFit';
@@ -129,8 +129,9 @@ export interface PlayerDefinition {
   /** How many of each kind of thing she may carry into a game: a pick's caps (`loadoutRulesOf`). */
   carries: CarryCaps;
   /**
-   * What she carries into a game when none is picked (`defaultLoadout`, `gameSetup`). Until there
-   * is a screen to pick one, it is held to her keys, not to her cap (`defaultLoadoutProblems`).
+   * What she carries into a game when none is picked (`defaultLoadout`, `gameSetup`), and what the
+   * loadout screen opens with when she has no pick kept: held to her rules as any pick is
+   * (`contentProblems`).
    */
   loadout: DefaultLoadout;
 }
@@ -480,8 +481,8 @@ function filesNamed({ enemies, sounds }: Content): [string, string][] {
  * names); its weapons, and who carries which, are as the registry wants them (`weaponProblems`,
  * `lib/weaponRegistry.ts`: one weapon to an id, every one a character names there, how each
  * fires, its salvo, what no enemy may carry, its points in order); her own loadout keeps to her
- * arsenal, a weapon on one key only and one beam at most (`defaultLoadoutProblems`,
- * `lib/loadout.ts`); and its numbers keep what the rules assume: an enemy chasing is
+ * rules as any pick is (`loadoutProblems`, `lib/loadout.ts`: her cap, her arsenal, a weapon on one
+ * key only and one beam at most); and its numbers keep what the rules assume: an enemy chasing is
  * slower than the player (or nobody gets away), every weapon is held over a barricade (or "low
  * enough to shoot over" stops being true), an enemy's at its eye and within its shoulders (where
  * the rules check its line of fire), and the laser's hum never drowns an enemy firing.
@@ -504,7 +505,11 @@ export function contentProblems(content: Content, library: readonly string[]): s
   }
 
   problems.push(...weaponProblems(content));
-  problems.push(...defaultLoadoutProblems(content));
+  problems.push(
+    ...loadoutProblems(defaultLoadout(player), { content, named: "The player's loadout" }).map(
+      ({ message }) => message,
+    ),
+  );
 
   for (const { id, tuning, hold } of enemies) {
     if (hold.height !== ENEMY.eyeHeight) {

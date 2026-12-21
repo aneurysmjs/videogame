@@ -14,6 +14,7 @@ import {
   TEST_GRENADE_LAUNCHER,
   TEST_GRENADES,
   TEST_GUN,
+  TEST_HER_FOUR,
   TEST_HANDLING,
   TEST_HANDLING_GUN,
   TEST_HEAT,
@@ -39,7 +40,6 @@ import { createGameState, type GameInput, gameSetup, stepGame } from '@/modules/
 import { grenadeSettingsOf } from '@/modules/game/lib/grenades';
 import { onKey } from '@/modules/game/lib/inventory';
 import { at } from '@/modules/game/lib/level';
-import { defaultLoadoutProblems } from '@/modules/game/lib/loadout';
 import { createBoxLaserPort } from '@/modules/game/lib/testLaserPort';
 import { unit, sub } from '@/modules/game/lib/vec3';
 import {
@@ -407,7 +407,9 @@ describe('what she carries', () => {
     expect(carried[1]).toEqual(
       carriedBy({ hold: heldAt(player, TEST_LAUNCHER.id), weapon: TEST_LAUNCHER.id }, weapons),
     );
-    expect(carried[3]).toEqual(carriedBy({ hold: player.hold, weapon: TEST_LASER.id }, weapons));
+    expect(carriedOf(player, weapons, TEST_HER_FOUR)[3]).toEqual(
+      carriedBy({ hold: player.hold, weapon: TEST_LASER.id }, weapons),
+    );
   });
 
   it('is another loadout when given one: any weapon of hers on any key, held where she holds it', () => {
@@ -425,12 +427,12 @@ describe('what she carries', () => {
   it('is a loadout of one to four weapons: none, or more than her keys, is a mistake', () => {
     expect(() => carriedOf(player, weapons, { weapons: [] })).toThrow(/carries 1 to 4.*carries 0/);
     expect(() =>
-      carriedOf(player, weapons, { weapons: [...player.loadout.weapons, TEST_RIFLE.id] }),
+      carriedOf(player, weapons, { weapons: [...TEST_HER_FOUR.weapons, TEST_RIFLE.id] }),
     ).toThrow(/carries 5/);
   });
 
   it('has her laser and her launcher among them, on whichever keys, or none', () => {
-    const carried = carriedOf(player, weapons);
+    const carried = carriedOf(player, weapons, TEST_HER_FOUR);
     const gunOnly = carriedOf(player, weapons, { weapons: [TEST_GUN.id] });
 
     expect(laserOf(carried)?.weapon).toBe(TEST_LASER);
@@ -441,6 +443,13 @@ describe('what she carries', () => {
 });
 
 describe('weaponProblems', () => {
+  /** Every recording the fixtures name: the content checks find no sound missing. */
+  const LIBRARY = [
+    ...Object.values(TEST_CONTENT.sounds.named).map(({ file }) => file),
+    ...Object.values(TEST_CONTENT.sounds.loops).map(({ file }) => file),
+    'enemy-type-2_voice-1.mp3',
+  ];
+
   it('finds nothing wrong with the fixtures, nor with her weapons taking time to switch', () => {
     expect(weaponProblems(TEST_CONTENT)).toEqual([]);
     expect(weaponProblems(TEST_SWITCHING_CONTENT)).toEqual([]);
@@ -453,23 +462,16 @@ describe('weaponProblems', () => {
         each.id === TEST_RIFLE.id ? { ...each, magazine: TEST_MAGAZINE } : each,
       ),
     };
-    const library = [
-      ...Object.values(TEST_CONTENT.sounds.named).map(({ file }) => file),
-      ...Object.values(TEST_CONTENT.sounds.loops).map(({ file }) => file),
-      'enemy-type-2_voice-1.mp3',
-    ];
 
     expect(weaponProblems(broken).length).toBeGreaterThan(1);
-    expect(contentProblems(broken, library)).toEqual(weaponProblems(broken));
+    expect(contentProblems(broken, LIBRARY)).toEqual(weaponProblems(broken));
   });
 
   it('leaves what she carries to the loadout’s rules: a weapon on two of her keys is theirs', () => {
-    const twice = withHer({
-      loadout: { weapons: [TEST_GUN.id, TEST_LAUNCHER.id, TEST_LAUNCHER.id] },
-    });
+    const twice = withHer({ loadout: { weapons: [TEST_LAUNCHER.id, TEST_LAUNCHER.id] } });
 
     expect(weaponProblems(twice)).toEqual([]);
-    expect(defaultLoadoutProblems(twice)).toEqual([
+    expect(contentProblems(twice, LIBRARY)).toEqual([
       `The player's loadout carries "${TEST_LAUNCHER.id}" on more than one key: a weapon is on one key only (what it has been through is kept by its id, so the keys would share one cooldown and one magazine).`,
     ]);
   });

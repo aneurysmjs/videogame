@@ -471,7 +471,7 @@ function repeatedIn(values: readonly string[]): string[] {
 /**
  * What is wrong with what she may carry: her arsenal names weapons there are, each once, and a
  * hold of her own is for a weapon of her arsenal. What she carries (her loadout) is held to her
- * arsenal by `defaultLoadoutProblems` (`lib/loadout.ts`), as a pick is.
+ * rules by `loadoutProblems` (`lib/loadout.ts`, from `contentProblems`), as a pick is.
  */
 function herWeaponProblems({ player, weapons }: Pick<Content, 'player' | 'weapons'>): string[] {
   const { arsenal, holds = {} } = player;
@@ -534,7 +534,7 @@ function enemyWeaponProblems({ enemies, weapons }: Pick<Content, 'enemies' | 'we
  * What is wrong with the weapons of `content`, and with who carries which, each as a sentence that
  * says what to fix (`contentProblems` gives them with the rest): one weapon to an id; every
  * enemy carries one there is; her arsenal names weapons there are (`herWeaponProblems`; her
- * loadout is `defaultLoadoutProblems`', in `lib/loadout.ts`); a
+ * loadout is `loadoutProblems`', in `lib/loadout.ts`, from `contentProblems`); a
  * weapon fires rockets or grenades, not both, how it fires holds together (`fireProblems`), and
  * so does its salvo (`salvoProblems`); an enemy carries nothing only she may
  * (`enemyWeaponProblems`); and every weapon is gripped before it is steadied, both short of its
