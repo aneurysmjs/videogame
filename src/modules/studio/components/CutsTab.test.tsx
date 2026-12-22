@@ -6,7 +6,7 @@ import { getI18n } from '@/lib/i18n';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
 import { CutsTab, type RunCuts } from '@/modules/studio/components/CutsTab';
 
-const REPORT = ['Cut bench: enemy-type-1', '  A cut: 13.05 ms average'];
+const REPORT = ['Cut bench: vlad', '  A cut: 13.05 ms average'];
 
 /** A bench that runs only when told to finish. */
 interface HeldBench {
@@ -45,7 +45,7 @@ describe('CutsTab', () => {
     bench.finish(REPORT);
 
     expect(await screen.findByLabelText('Report')).toHaveTextContent(
-      'Cut bench: enemy-type-1 A cut: 13.05 ms average',
+      'Cut bench: vlad A cut: 13.05 ms average',
     );
     expect(screen.getByRole('status')).toHaveTextContent('');
     expect(screen.getByRole('button', { name: 'Run the bench' })).toBeEnabled();
@@ -57,12 +57,10 @@ describe('CutsTab', () => {
     render(<CutsTab store={createAssetStore()} run={bench.run} />);
 
     await user.click(screen.getByRole('button', { name: 'Run the bench' }));
-    bench.fail(new Error('No enemy-type-1/model.glb: nothing to time the cuts on.'));
+    bench.fail(new Error('No vlad/model.glb: nothing to time the cuts on.'));
 
     expect(
-      await screen.findByText(
-        'The bench failed: No enemy-type-1/model.glb: nothing to time the cuts on.',
-      ),
+      await screen.findByText('The bench failed: No vlad/model.glb: nothing to time the cuts on.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Run the bench' })).toBeEnabled();
   });
@@ -79,6 +77,6 @@ describe('CutsTab', () => {
     await user.click(screen.getByRole('button', { name: 'Запустить замер' }));
     bench.finish(REPORT);
 
-    expect(await screen.findByLabelText('Отчёт')).toHaveTextContent('Cut bench: enemy-type-1');
+    expect(await screen.findByLabelText('Отчёт')).toHaveTextContent('Cut bench: vlad');
   });
 });

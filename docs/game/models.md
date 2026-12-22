@@ -156,10 +156,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     its place.
   - **Playing the clips is `createAnimator(model, body)`**, apart from the view, so the enemies
     play theirs the same way (below).
-- **The enemies' models** (`engine/enemies.ts`, `enemy-type-1/`, `enemy-type-2/`): one per
-  type, with the same rig, clip names and folder as the player's, each loaded once by
-  `createEnemyView` and fitted by `fitModel`; each enemy gets its type's `cloneBody` (its own
-  bones and materials, shared geometry and textures) and its own `createAnimator`. Robots
+- **The enemies' models** (`engine/enemies.ts`, `vlad/` for the soldier and the rocketeer,
+  `enemy-type-2/` for the runner): one per type, with the same rig, clip names and folder as the
+  player's, each loaded once by `createEnemyView` and fitted by `fitModel`; each enemy gets its
+  type's `cloneBody` (its own bones and materials, shared geometry and textures) and its own
+  `createAnimator`. Robots
   (built from primitives, in their definition's `standIn` colours) stand in while a type's model loads
   and without one. An enemy that comes back as another type gets a new body (`EnemyMesh.type`),
   while it is popping in, so the swap never shows. The body it had is let go of whole, its

@@ -1,95 +1,4 @@
 {
-  "characters/enemy-type-1/model.glb": {
-    "kind": "enemy",
-    "bytes": 2385820,
-    "triangles": 10000,
-    "textureSide": 2048,
-    "clips": [
-      "Running",
-      "Walking",
-      "Fall_Dead_from_Abdominal_Injury",
-      "Hit_Reaction",
-      "Idle",
-      "Regular_Jump",
-      "Run_and_Shoot"
-    ],
-    "source": "Meshy.ai: rigged and animated in Meshy, downloaded with its animations (\"All Added\")",
-    "licence": null,
-    "inspection": {
-      "bytes": 2385820,
-      "triangles": 10000,
-      "vertices": 9913,
-      "openEdges": 0,
-      "quantized": false,
-      "textureSides": [2048, 2048, 2048],
-      "extensions": ["EXT_texture_webp", "KHR_mesh_quantization"],
-      "skinRoots": [["mixamorig:Hips"]],
-      "bones": [
-        "mixamorig:Hips",
-        "mixamorig:Spine",
-        "mixamorig:Spine1",
-        "mixamorig:Spine2",
-        "mixamorig:Neck",
-        "mixamorig:Head",
-        "mixamorig:HeadTop_End",
-        "headfront",
-        "mixamorig:LeftShoulder",
-        "mixamorig:LeftArm",
-        "mixamorig:LeftForeArm",
-        "mixamorig:LeftHand",
-        "mixamorig:RightShoulder",
-        "mixamorig:RightArm",
-        "mixamorig:RightForeArm",
-        "mixamorig:RightHand",
-        "mixamorig:LeftUpLeg",
-        "mixamorig:LeftLeg",
-        "mixamorig:LeftFoot",
-        "mixamorig:LeftToeBase",
-        "mixamorig:RightUpLeg",
-        "mixamorig:RightLeg",
-        "mixamorig:RightFoot",
-        "mixamorig:RightToeBase"
-      ],
-      "clips": [
-        {
-          "name": "Running",
-          "duration": 0.633333325386,
-          "travel": 2.34184785015e-8
-        },
-        {
-          "name": "Walking",
-          "duration": 1.03333330154,
-          "travel": 1.73948091397e-8
-        },
-        {
-          "name": "Fall_Dead_from_Abdominal_Injury",
-          "duration": 3.5,
-          "travel": 1.0890004349
-        },
-        {
-          "name": "Hit_Reaction",
-          "duration": 1.63333296776,
-          "travel": 1.02780697714
-        },
-        {
-          "name": "Idle",
-          "duration": 4,
-          "travel": 1.66029226109e-7
-        },
-        {
-          "name": "Regular_Jump",
-          "duration": 1.86666703224,
-          "travel": 0.000346806716415
-        },
-        {
-          "name": "Run_and_Shoot",
-          "duration": 0.666666984558,
-          "travel": 1.44469385744
-        }
-      ],
-      "unusedBytes": 0
-    }
-  },
   "characters/enemy-type-2/model.glb": {
     "kind": "enemy",
     "bytes": 2882752,
@@ -283,6 +192,97 @@
           "name": "Walking_Woman",
           "duration": 0.966666996479,
           "travel": 3.11860128935e-8
+        }
+      ],
+      "unusedBytes": 0
+    }
+  },
+  "characters/vlad/model.glb": {
+    "kind": "enemy",
+    "bytes": 2385820,
+    "triangles": 10000,
+    "textureSide": 2048,
+    "clips": [
+      "Running",
+      "Walking",
+      "Fall_Dead_from_Abdominal_Injury",
+      "Hit_Reaction",
+      "Idle",
+      "Regular_Jump",
+      "Run_and_Shoot"
+    ],
+    "source": "Meshy.ai: rigged and animated in Meshy, downloaded with its animations (\"All Added\")",
+    "licence": null,
+    "inspection": {
+      "bytes": 2385820,
+      "triangles": 10000,
+      "vertices": 9913,
+      "openEdges": 0,
+      "quantized": false,
+      "textureSides": [2048, 2048, 2048],
+      "extensions": ["EXT_texture_webp", "KHR_mesh_quantization"],
+      "skinRoots": [["mixamorig:Hips"]],
+      "bones": [
+        "mixamorig:Hips",
+        "mixamorig:Spine",
+        "mixamorig:Spine1",
+        "mixamorig:Spine2",
+        "mixamorig:Neck",
+        "mixamorig:Head",
+        "mixamorig:HeadTop_End",
+        "headfront",
+        "mixamorig:LeftShoulder",
+        "mixamorig:LeftArm",
+        "mixamorig:LeftForeArm",
+        "mixamorig:LeftHand",
+        "mixamorig:RightShoulder",
+        "mixamorig:RightArm",
+        "mixamorig:RightForeArm",
+        "mixamorig:RightHand",
+        "mixamorig:LeftUpLeg",
+        "mixamorig:LeftLeg",
+        "mixamorig:LeftFoot",
+        "mixamorig:LeftToeBase",
+        "mixamorig:RightUpLeg",
+        "mixamorig:RightLeg",
+        "mixamorig:RightFoot",
+        "mixamorig:RightToeBase"
+      ],
+      "clips": [
+        {
+          "name": "Running",
+          "duration": 0.633333325386,
+          "travel": 2.34184785015e-8
+        },
+        {
+          "name": "Walking",
+          "duration": 1.03333330154,
+          "travel": 1.73948091397e-8
+        },
+        {
+          "name": "Fall_Dead_from_Abdominal_Injury",
+          "duration": 3.5,
+          "travel": 1.0890004349
+        },
+        {
+          "name": "Hit_Reaction",
+          "duration": 1.63333296776,
+          "travel": 1.02780697714
+        },
+        {
+          "name": "Idle",
+          "duration": 4,
+          "travel": 1.66029226109e-7
+        },
+        {
+          "name": "Regular_Jump",
+          "duration": 1.86666703224,
+          "travel": 0.000346806716415
+        },
+        {
+          "name": "Run_and_Shoot",
+          "duration": 0.666666984558,
+          "travel": 1.44469385744
         }
       ],
       "unusedBytes": 0

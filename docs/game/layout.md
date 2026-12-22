@@ -399,7 +399,7 @@ src/modules/game/
     sounds/        # the recordings (.wav, .mp3), with a README saying where each came from, and
                    #   the laser's sounds, the pieces' clank and a weapon's reload, made by
                    #   scripts/make-laser-sounds.mts
-    characters/    # a folder a character (player/, enemy-type-1/, enemy-type-2/), from
+    characters/    # a folder a character (player/, vlad/, enemy-type-2/), from
                    #   Meshy.ai: model.glb (the rigged mesh, with or without clips) and
                    #   animations/<part>.glb (a clip a file, named for what it plays); README:
                    #   how to export
