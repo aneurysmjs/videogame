@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MANIFEST } from '@/modules/game/infra/assetManifest';
 import { CONTENT } from '@/modules/game/infra/content';
 import { mapClips } from '@/modules/game/lib/character';
@@ -34,6 +34,18 @@ vi.mock('@/modules/studio/engine/modelPreview', () => ({
   },
   createModelPreview: () => ({ play() {}, setTurn() {}, dispose() {} }),
 }));
+
+// sonner's stylesheet (97 rules, put in the page as the workbench imports it) leaves this file's
+// page, as in EditorSidebar.test: each query by role reads the computed style of every element it
+// looks at, which matches every rule, and no test here looks at a toast. It is a fifth to a quarter
+// of the file's time, on the Mac and on one CPU.
+beforeAll(() => {
+  for (const style of document.querySelectorAll('style')) {
+    if (style.textContent?.includes('[data-sonner-toaster]')) {
+      style.remove();
+    }
+  }
+});
 
 const SIDE = HOLD_FIELDS.find(({ key }) => key === 'side');
 
