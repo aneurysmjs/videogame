@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CONTENT } from '@/modules/game/infra/content';
 import { TEST_LEVEL, TEST_TUNING } from '@/modules/game/lib/fixtures';
 import type { Level, Vec3 } from '@/modules/game/lib/level';
+import { defaultCharacter } from '@/modules/game/lib/loadout';
 import {
   encodeMessage,
   type PlayerInput,
@@ -33,7 +34,11 @@ import {
 import { createPlayerState, type PlayerState } from '@/modules/game/lib/physics';
 import { roomSetups } from '../../../../../server/setups';
 
-const SETUP = predictionSetup({ level: TEST_LEVEL, seats: 2, speed: TEST_TUNING.character.speed });
+const SETUP = predictionSetup({
+  level: TEST_LEVEL,
+  seats: 2,
+  speed: TEST_TUNING.characters['test-player'].speed,
+});
 
 /** Input `seq`, standing still unless `change` says otherwise. */
 function input(seq: number, change: Partial<PlayerInput> = {}): PlayerInput {
@@ -127,7 +132,7 @@ describe("her step, as the server's", () => {
       predictionSetup({
         level: CONTENT.levels.find((level) => level.id === 'yard') as Level,
         seats: 2,
-        speed: CONTENT.player.tuning.speed,
+        speed: defaultCharacter(CONTENT).tuning.speed,
       }),
     ],
   ])('is the room’s step to the last digit, on %s', (_, setup) => {
@@ -146,7 +151,11 @@ describe("her step, as the server's", () => {
     for (const [id, setup] of roomSetups(CONTENT)) {
       const level = CONTENT.levels.find((each) => each.id === id) as Level;
       expect(
-        predictionSetup({ level, seats: setup.spawns.length, speed: CONTENT.player.tuning.speed }),
+        predictionSetup({
+          level,
+          seats: setup.spawns.length,
+          speed: defaultCharacter(CONTENT).tuning.speed,
+        }),
       ).toStrictEqual(setup);
     }
   });
@@ -397,7 +406,7 @@ describe('a correction', () => {
     const open = predictionSetup({
       level: { ...TEST_LEVEL, halfExtent: 50, blocks: [] },
       seats: 2,
-      speed: TEST_TUNING.character.speed,
+      speed: TEST_TUNING.characters['test-player'].speed,
     });
     const start = createPlayerState(open.spawns[0]);
     const sent = Array.from({ length: PREDICTION.ahead + 10 }, (_, index) =>

@@ -12,6 +12,7 @@ import type { GameView } from '@/modules/game/components/GameView';
 import type { GameRuns } from '@/modules/game/hooks/useGameRuns';
 import { CONTENT, DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/content';
 import type { StartedRun, StartRunParams } from '@/modules/game/infra/runsRepository';
+import { defaultCharacter } from '@/modules/game/lib/loadout';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { Home } from '@/modules/home/components/Home';
 import { PICKS_STORAGE_KEY } from '@/modules/loadout/infra/loadout.storage';
@@ -112,7 +113,7 @@ vi.mock('@/modules/game/infra/loadEngine', () => ({
 }));
 
 /** Her assault rifle, which she carries on key 1 as shipped. */
-const RIFLE = CONTENT.player.loadout.weapons[0];
+const RIFLE = defaultCharacter(CONTENT).loadout.weapons[0];
 
 /**
  * The draft this browser holds: an admin's game starts from it. Their assault rifle does 31
@@ -261,7 +262,9 @@ describe('Home', () => {
 
     const game = screen.getByRole('application', { name: 'Game' });
     expect(game).toHaveTextContent(`game 1: no editor, ${DEFAULT_TUNING.drones.count} drones`);
-    expect(game).toHaveTextContent(`carrying ${CONTENT.player.loadout.weapons.join(', ')}`);
+    expect(game).toHaveTextContent(
+      `carrying ${defaultCharacter(CONTENT).loadout.weapons.join(', ')}`,
+    );
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
   });
 
@@ -469,7 +472,7 @@ describe('Home', () => {
       // With the pick she started with.
       expect(await screen.findByText('game 2: editor, 9 drones')).toBeInTheDocument();
       expect(
-        screen.getByText(`carrying ${CONTENT.player.loadout.weapons.join(', ')}`),
+        screen.getByText(`carrying ${defaultCharacter(CONTENT).loadout.weapons.join(', ')}`),
       ).toBeInTheDocument();
     });
   });

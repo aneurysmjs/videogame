@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  characterDefinitionSchema,
   enemyDefinitionSchema,
-  playerDefinitionSchema,
   weaponDefinitionSchema,
 } from '@/modules/game/infra/content.schema';
 import { TEST_CONTENT } from '@/modules/game/lib/fixtures';
@@ -9,14 +9,14 @@ import type { TuningField } from '@/modules/game/lib/tuning';
 import { weaponOf } from '@/modules/game/lib/weaponRegistry';
 import { fitSchemaFor } from '@/modules/studio/infra/fit.schema';
 import {
-  type CharacterDefinition,
   fitDefinition,
+  type FitDefinition,
   fitFields,
   type FitKind,
   type FitValues,
   fitValuesOf,
   fitWeapon,
-  isPlayer,
+  isCharacter,
   ownHeldOf,
 } from '@/modules/studio/lib/fit';
 
@@ -25,12 +25,14 @@ const WEAPONS = TEST_CONTENT.weapons;
 /** What the form is checked against: the model's clips, and the weapons there are. */
 const CHOICES = { clips: CLIPS, weapons: WEAPONS.map(({ id }) => id) };
 
-const SUBJECTS: [FitKind, CharacterDefinition][] = [
-  ['player', TEST_CONTENT.player],
+const [HER] = TEST_CONTENT.characters;
+
+const SUBJECTS: [FitKind, FitDefinition][] = [
+  ['character', HER],
   ['enemy', TEST_CONTENT.enemies[0]],
 ];
 
-const wire = { player: playerDefinitionSchema, enemy: enemyDefinitionSchema };
+const wire = { character: characterDefinitionSchema, enemy: enemyDefinitionSchema };
 
 type Group = 'look' | 'hold' | 'weapon' | 'ownHold';
 
@@ -68,8 +70,8 @@ describe('fitSchemaFor', () => {
         expect(fitted.clips).toEqual({ walk: 'Walking' });
         // Her own-held weapon's hold too, at the end of its rows.
         const own = ownHeldOf(definition);
-        expect(isPlayer(fitted) && own !== undefined && fitted.holds?.[own]?.side).toBe(
-          kind === 'player' && fitFields(kind).ownHold[0][end],
+        expect(isCharacter(fitted) && own !== undefined && fitted.holds?.[own]?.side).toBe(
+          kind === 'character' && fitFields(kind).ownHold[0][end],
         );
         // And the weapon's, by its own schema.
         expect(() => weaponDefinitionSchema.parse(fitWeapon(weapon, parsed.weapon))).not.toThrow();
@@ -78,9 +80,9 @@ describe('fitSchemaFor', () => {
   );
 
   it('refuses a number beyond its row', () => {
-    const schema = fitSchemaFor('player', CHOICES);
-    const values = fitValuesOf(TEST_CONTENT.player, 'player', WEAPONS);
-    const [muzzle] = fitFields('player').weapon.filter(({ key }) => key === 'muzzle');
+    const schema = fitSchemaFor('character', CHOICES);
+    const values = fitValuesOf(HER, 'character', WEAPONS);
+    const [muzzle] = fitFields('character').weapon.filter(({ key }) => key === 'muzzle');
 
     expect(schema.safeParse(values).success).toBe(true);
     expect(
@@ -91,12 +93,12 @@ describe('fitSchemaFor', () => {
     ).toBe(false);
   });
 
-  it('takes a hold of its own for a weapon from the player only', () => {
-    const player = fitValuesOf(TEST_CONTENT.player, 'player', WEAPONS);
+  it('takes a hold of its own for a weapon from a character only', () => {
+    const player = fitValuesOf(HER, 'character', WEAPONS);
     const enemy = fitValuesOf(TEST_CONTENT.enemies[0], 'enemy', WEAPONS);
 
     expect(player.ownHold).toBeDefined();
-    expect(fitSchemaFor('player', CHOICES).safeParse(player).success).toBe(true);
+    expect(fitSchemaFor('character', CHOICES).safeParse(player).success).toBe(true);
     expect(
       fitSchemaFor('enemy', CHOICES).safeParse({ ...enemy, ownHold: player.ownHold }).success,
     ).toBe(false);

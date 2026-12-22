@@ -32,7 +32,7 @@ describe('withCamera', () => {
     const content = withCamera(TEST_CONTENT, settings);
 
     expect(content.camera).toEqual({ ...TEST_CONTENT.camera, settings });
-    expect(content.player).toBe(TEST_CONTENT.player);
+    expect(content.characters).toBe(TEST_CONTENT.characters);
     expect(content.levels).toBe(TEST_CONTENT.levels);
     expect(TEST_CONTENT.camera.settings).toBe(TEST_CAMERA);
   });

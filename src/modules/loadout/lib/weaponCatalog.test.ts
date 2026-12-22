@@ -19,16 +19,16 @@ import {
 } from '@/modules/loadout/lib/weaponCatalog';
 import { weaponStats } from '@/modules/loadout/lib/weaponStats';
 
-const { player } = TEST_CONTENT;
+const [player] = TEST_CONTENT.characters;
 const catalogOf = (content: Content) =>
-  weaponCatalog({ content, character: content.player, tuning: TEST_TUNING });
+  weaponCatalog({ content, character: content.characters[0], tuning: TEST_TUNING });
 
 /** A second beam, made of fixture data, in her arsenal beside her laser. */
 const CUTTER = { ...TEST_LASER, id: 'cutter', label: 'Cutter' };
 const TWO_BEAMS: Content = {
   ...TEST_CONTENT,
   weapons: [...TEST_CONTENT.weapons, CUTTER],
-  player: { ...player, arsenal: [...player.arsenal, CUTTER.id] },
+  characters: [{ ...player, arsenal: [...player.arsenal, CUTTER.id] }],
 };
 
 describe('her weapons as a catalog', () => {
@@ -74,7 +74,10 @@ describe('her weapons as a catalog', () => {
   });
 
   it('leave out a weapon of her arsenal with no file', () => {
-    const content = { ...TEST_CONTENT, player: { ...player, arsenal: ['gone', TEST_LASER.id] } };
+    const content = {
+      ...TEST_CONTENT,
+      characters: [{ ...player, arsenal: ['gone', TEST_LASER.id] }],
+    };
 
     expect(catalogOf(content).items.map(({ id }) => id)).toEqual([TEST_LASER.id]);
   });

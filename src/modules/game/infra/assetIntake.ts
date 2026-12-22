@@ -1,14 +1,14 @@
 import {
+  characterDefinitionSchema,
   enemyDefinitionSchema,
-  playerDefinitionSchema,
   propDefinitionSchema,
   weaponDefinitionSchema,
 } from '@/modules/game/infra/content.schema';
 import type { ModelKind } from '@/modules/game/lib/budgets';
 import type { ClipMap } from '@/modules/game/lib/character';
 import type {
+  CharacterDefinition,
   EnemyDefinition,
-  PlayerDefinition,
   PropDefinition,
   WeaponDefinition,
 } from '@/modules/game/lib/content';
@@ -20,8 +20,8 @@ import { stableJson } from '@/modules/game/lib/stableJson';
  * without files. The script reads the definitions, calls this, and writes what it gives.
  */
 
-/** The player's definition, under `content/`. */
-export const PLAYER_FILE = 'player.json';
+/** Where the characters are, under `content/`. */
+export const CHARACTERS_FOLDER = 'characters';
 
 /** Where the types of enemy are, under `content/`. */
 export const ENEMIES_FOLDER = 'enemies';
@@ -35,10 +35,24 @@ export const WEAPONS_FOLDER = 'weapons';
 /** A model's folder in `assets/characters/`, and a new type's file name: what may be a path. */
 export const ASSET_ID = /^[a-z0-9][a-z0-9-]*$/;
 
+/**
+ * What a model is brought in as (`pnpm asset:add --kind`): a character a player plays, a type of
+ * enemy, a prop or a weapon.
+ */
+export type IntakeKind = 'character' | 'enemy' | 'prop' | 'weapon';
+
+/**
+ * The budgets a model brought in as `kind` is held to, and its manifest entry's kind: a
+ * character's are the player's (`ModelKind`, which the budgets name by the model's path).
+ */
+export function modelKindOf(kind: IntakeKind): ModelKind {
+  return kind === 'character' ? 'player' : kind;
+}
+
 export interface IntakeDefinitionsParams {
   /** The model's folder in `assets/characters/`, or its name in `assets/props/` or `weapons/`. */
   id: string;
-  kind: ModelKind;
+  kind: IntakeKind;
   /** Which of its clips plays what (a prop plays none). */
   clips: ClipMap;
   /** A prop's fit to its box (`lib/propFit.ts`): a new prop's, or the new one for a prop there. */
@@ -68,7 +82,9 @@ function labelOf(id: string): string {
  *   there with its own id, name and model, and what every weapon has (its look, points, shot, cut
  *   face, tuning and fire) the first weapon's (by id), none of that one's own parts (a magazine,
  *   a hitscan…), to fit in the workbench and tune in the editor;
- * - a player's: `player.json` takes the model and its clips;
+ * - a character's: every character whose `model` is `id` takes its clips; with none, a new
+ *   character in `characters/<id>.json`, the first character's definition (by `order`) with her
+ *   own id, name, place, model and clips, to tune in the editor;
  * - an enemy's: every type whose `model` is `id` takes its clips; with none, a new type in
  *   `enemies/<id>.json`, the first type's definition with its own id, name, place, model and
  *   clips, to tune in the editor.
@@ -141,10 +157,8 @@ export function intakeDefinitions({
     return write(path, definition, undefined);
   }
 
-  if (kind === 'player') {
-    const current = JSON.parse(files[PLAYER_FILE]) as PlayerDefinition;
-    const next = playerDefinitionSchema.parse({ ...current, model: id, clips });
-    return write(PLAYER_FILE, next, current);
+  if (kind === 'character') {
+    return characterDefinitions({ id, clips, files, write });
   }
 
   const enemies = Object.entries(files)
@@ -176,6 +190,63 @@ export function intakeDefinitions({
     label: labelOf(id),
     order: Math.max(...enemies.map(({ definition: each }) => each.order)) + 1,
     notes: `Brought in by pnpm asset:add, with ${first.definition.label}'s numbers, weapon and sounds to start from: tune it in the editor, and say here what makes it itself.`,
+    model: id,
+    clips,
+  });
+
+  return write(path, definition, first.definition);
+}
+
+/** Writes a definition at a path, in the key order of `like`: what changed only. */
+type Write = (path: string, value: unknown, like: unknown) => DefinitionWrite[];
+
+interface CharacterDefinitionsParams {
+  id: string;
+  clips: ClipMap;
+  files: Readonly<Record<string, string>>;
+  write: Write;
+}
+
+/**
+ * A character model's definitions (`intakeDefinitions`): every character whose `model` is `id`
+ * takes its clips; with none, a new character in `characters/<id>.json`, the first character's (by
+ * `order`) with her own id, name, place, model and clips.
+ */
+function characterDefinitions({
+  id,
+  clips,
+  files,
+  write,
+}: CharacterDefinitionsParams): DefinitionWrite[] {
+  const characters = Object.entries(files)
+    .filter(([path]) => path.startsWith(`${CHARACTERS_FOLDER}/`))
+    .map(([path, text]) => ({ path, definition: JSON.parse(text) as CharacterDefinition }))
+    .sort((a, b) => a.definition.order - b.definition.order);
+  const users = characters.filter(({ definition }) => definition.model === id);
+
+  if (users.length > 0) {
+    return users.flatMap(({ path, definition }) =>
+      write(path, characterDefinitionSchema.parse({ ...definition, clips }), definition),
+    );
+  }
+
+  const [first] = characters;
+  if (!first) {
+    throw new Error(
+      `There is no character in content/${CHARACTERS_FOLDER}/ to start a new one from.`,
+    );
+  }
+  const path = `${CHARACTERS_FOLDER}/${id}.json`;
+  if (files[path] !== undefined || characters.some(({ definition }) => definition.id === id)) {
+    throw new Error(`A character is already called "${id}", with another model.`);
+  }
+
+  const definition = characterDefinitionSchema.parse({
+    ...first.definition,
+    id,
+    label: labelOf(id),
+    order: Math.max(...characters.map(({ definition: each }) => each.order)) + 1,
+    notes: `Brought in by pnpm asset:add, with ${first.definition.label}'s numbers, holds and weapons to start from: fit her in the workbench, tune her in the editor, and say here what makes her herself.`,
     model: id,
     clips,
   });

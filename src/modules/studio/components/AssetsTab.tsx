@@ -251,7 +251,7 @@ const FileDetail: FC<FileDetailProps> = ({ row, store }) => {
   /** A whole number as the player's language writes it: "8,000". */
   const whole = (value: number) => value.toLocaleString(i18n.language);
   const userName = (user: AssetUser) =>
-    user.kind === 'player' ? t('workbench.the_player') : user.label;
+    user.kind === 'character' ? (user.label ?? t('workbench.the_player')) : user.label;
 
   return (
     <div className="grid gap-6 p-4 lg:grid-cols-2">

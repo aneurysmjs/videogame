@@ -23,6 +23,12 @@ import { contentChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
 
 const TUNING = defaultTuning(TEST_CONTENT);
 const [FIRST, SECOND, THIRD] = TEST_CONTENT.enemies;
+const [HER] = TEST_CONTENT.characters;
+/** `TUNING` with her running at `speed`. */
+const running = (speed: number): Tuning => ({
+  ...TUNING,
+  characters: { ...TUNING.characters, [HER.id]: { ...TUNING.characters[HER.id], speed } },
+});
 
 describe('tunedContent', () => {
   it('gives the content back as it is with its own defaults', () => {
@@ -31,8 +37,7 @@ describe('tunedContent', () => {
 
   it('puts each group of settings in its own definition, an enemy’s sounds included', () => {
     const tuning: Tuning = {
-      ...TUNING,
-      character: { ...TUNING.character, speed: 9 },
+      ...running(9),
       enemySounds: {
         ...TUNING.enemySounds,
         [SECOND.id]: { ...TUNING.enemySounds[SECOND.id], behaviours: [] },
@@ -40,7 +45,7 @@ describe('tunedContent', () => {
     };
     const tuned = tunedContent(TEST_CONTENT, tuning);
 
-    expect(tuned.player.tuning.speed).toBe(9);
+    expect(tuned.characters[0].tuning.speed).toBe(9);
     expect(tuned.enemies[1].sounds.behaviours).toEqual([]);
     expect(tuned.enemies[0]).toEqual(FIRST);
   });
@@ -60,6 +65,24 @@ describe('contentChanges', () => {
 
     expect(changes).toEqual([
       { kind: 'enemies', id: THIRD.id, definition: { ...THIRD, tuning: tuning.enemies[THIRD.id] } },
+    ]);
+  });
+
+  it('gives only the character tuned, by id, when there are two', () => {
+    const other = { ...HER, id: 'other', label: 'Other', order: 2 };
+    const content = { ...TEST_CONTENT, characters: [HER, other] };
+    const base = defaultTuning(content);
+    const tuning: Tuning = {
+      ...base,
+      characters: { ...base.characters, other: { ...base.characters.other, speed: 9 } },
+    };
+
+    expect(contentChanges(content, tunedContent(content, tuning))).toEqual([
+      {
+        kind: 'characters',
+        id: 'other',
+        definition: { ...other, tuning: { ...other.tuning, speed: 9 } },
+      },
     ]);
   });
 
@@ -157,7 +180,6 @@ describe('contentChanges', () => {
   it('gives a hitscan gun its range as tuned, and none to a gun whose shots fly', () => {
     const content = {
       ...TEST_CONTENT,
-      player: { ...TEST_CONTENT.player, weapon: TEST_HITSCAN_GUN.id },
       weapons: [...TEST_CONTENT.weapons, TEST_HITSCAN_GUN],
     };
     const hitscans = { [TEST_HITSCAN_GUN.id]: { range: 55 }, [TEST_GUN.id]: { range: 55 } };
@@ -174,7 +196,6 @@ describe('contentChanges', () => {
   it('gives a gun its handling and a weapon its aim as tuned, and none to one without', () => {
     const content = {
       ...TEST_CONTENT,
-      player: { ...TEST_CONTENT.player, weapon: TEST_HANDLING_GUN.id },
       weapons: [...TEST_CONTENT.weapons, { ...TEST_HANDLING_GUN, aim: { speed: 1 } }],
     };
     const handlings = {
@@ -235,10 +256,9 @@ describe('contentChanges', () => {
     );
   });
 
-  it('gives the player, the drones, the enemies and the weapons, in the editor’s order', () => {
+  it('gives the characters, the drones, the enemies and the weapons, in the editor’s order', () => {
     const tuning: Tuning = {
-      ...TUNING,
-      character: { ...TUNING.character, speed: 9 },
+      ...running(9),
       drones: { ...TUNING.drones, count: 1 },
       enemies: { ...TUNING.enemies, [FIRST.id]: { ...TUNING.enemies[FIRST.id], share: 0 } },
       weapons: { ...TUNING.weapons, [TEST_CANNON.id]: { ...TEST_CANNON.tuning, damage: 0 } },
@@ -246,7 +266,7 @@ describe('contentChanges', () => {
 
     expect(
       contentChanges(TEST_CONTENT, tunedContent(TEST_CONTENT, tuning)).map(({ kind }) => kind),
-    ).toEqual(['player', 'drones', 'enemies', 'weapons']);
+    ).toEqual(['characters', 'drones', 'enemies', 'weapons']);
   });
 
   it('gives the camera when it is set up another way, after the drones', () => {
@@ -273,10 +293,7 @@ describe('contentChanges', () => {
   });
 
   it('takes a slider’s arithmetic noise for no change', () => {
-    const tuning: Tuning = {
-      ...TUNING,
-      character: { ...TUNING.character, speed: TUNING.character.speed + 1e-15 },
-    };
+    const tuning = running(TUNING.characters[HER.id].speed + 1e-15);
 
     expect(contentChanges(TEST_CONTENT, tunedContent(TEST_CONTENT, tuning))).toEqual([]);
   });
@@ -285,12 +302,12 @@ describe('contentChanges', () => {
     const moved = { ...TEST_LEVEL_DEFINITION, spawn: { x: 1, y: 0, z: 6 } };
     const drawn = { ...TEST_LEVEL_DEFINITION, id: 'drawn', name: 'Drawn' };
     const after = {
-      ...tunedContent(TEST_CONTENT, { ...TUNING, character: { ...TUNING.character, speed: 9 } }),
+      ...tunedContent(TEST_CONTENT, running(9)),
       levels: [moved, drawn],
     };
 
     expect(contentChanges(TEST_CONTENT, after)).toEqual([
-      { kind: 'player', definition: after.player },
+      { kind: 'characters', id: HER.id, definition: after.characters[0] },
       { kind: 'levels', id: TEST_LEVEL_DEFINITION.id, definition: moved },
       { kind: 'levels', id: 'drawn', definition: drawn },
     ]);

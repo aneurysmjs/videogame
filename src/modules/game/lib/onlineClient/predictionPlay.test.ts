@@ -58,10 +58,10 @@ const TICK_MS = 1000 / 60;
 const FLOOR: Level = { halfExtent: 10, spawn: { x: 0, y: 0, z: 0 }, enemies: [], blocks: [] };
 
 /** Two steps at a run, a little over: what a state lets in while the server catches up. */
-const TWO_STEPS = (2 * TEST_TUNING.character.speed) / 60 + 1e-9;
+const TWO_STEPS = (2 * TEST_TUNING.characters['test-player'].speed) / 60 + 1e-9;
 
 function setupOn(level: Level): RoomSetup {
-  return predictionSetup({ level, seats: 2, speed: TEST_TUNING.character.speed });
+  return predictionSetup({ level, seats: 2, speed: TEST_TUNING.characters['test-player'].speed });
 }
 
 /** What the page draws in one frame, and where the server has her at that moment. */

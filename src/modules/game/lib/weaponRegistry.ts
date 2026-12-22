@@ -1,8 +1,8 @@
 import { PHYSICS } from '@/modules/game/lib/bodies';
 import type {
+  CharacterDefinition,
   Content,
   Loadout,
-  PlayerDefinition,
   WeaponDefinition,
 } from '@/modules/game/lib/content';
 import type { FireTuning } from '@/modules/game/lib/fire';
@@ -307,9 +307,14 @@ export function carriedBy(wielder: Wielder, weapons: readonly WeaponDefinition[]
   };
 }
 
-/** Where `player` holds the weapon `id`: at its place of her own (`holds`), else at her `hold`. */
-export function heldAt(player: Pick<PlayerDefinition, 'hold' | 'holds'>, id: string): HoldPlace {
-  return player.holds?.[id] ?? player.hold;
+/**
+ * Where `character` holds the weapon `id`: at its place of her own (`holds`), else at her `hold`.
+ */
+export function heldAt(
+  character: Pick<CharacterDefinition, 'hold' | 'holds'>,
+  id: string,
+): HoldPlace {
+  return character.holds?.[id] ?? character.hold;
 }
 
 /**
@@ -319,9 +324,9 @@ export function heldAt(player: Pick<PlayerDefinition, 'hold' | 'holds'>, id: str
  * mistake, and says so; what else a loadout may be is `loadoutProblems`' (`lib/loadout.ts`).
  */
 export function carriedOf(
-  player: PlayerDefinition,
+  character: CharacterDefinition,
   weapons: readonly WeaponDefinition[],
-  loadout: Pick<Loadout, 'weapons'> = player.loadout,
+  loadout: Pick<Loadout, 'weapons'> = character.loadout,
 ): Carried<CarriedWeapon> {
   const ids = loadout.weapons;
   if (ids.length === 0 || ids.length > WEAPON_KEYS.length) {
@@ -330,7 +335,7 @@ export function carriedOf(
     );
   }
 
-  return ids.map((id) => carriedBy({ hold: heldAt(player, id), weapon: id }, weapons));
+  return ids.map((id) => carriedBy({ hold: heldAt(character, id), weapon: id }, weapons));
 }
 
 /** A weapon she carries, as far as what it fires is read. */
@@ -352,12 +357,12 @@ export function launcherOf<W extends CarriedParts>(carried: readonly W[]): W | n
 }
 
 /**
- * Who carries the weapon `id` in `content`: the player (it is in her arsenal) and the types of
- * enemy, in order.
+ * Who carries the weapon `id` in `content`, by their ids: the characters it is in the arsenal of,
+ * then the types of enemy, each in order.
  */
-export function carriersOf(content: Pick<Content, 'player' | 'enemies'>, id: string): string[] {
+export function carriersOf(content: Pick<Content, 'characters' | 'enemies'>, id: string): string[] {
   return [
-    ...(content.player.arsenal.includes(id) ? ['player'] : []),
+    ...content.characters.filter(({ arsenal }) => arsenal.includes(id)).map((each) => each.id),
     ...content.enemies.filter(({ weapon }) => weapon === id).map((each) => each.id),
   ];
 }
@@ -469,31 +474,30 @@ function repeatedIn(values: readonly string[]): string[] {
 }
 
 /**
- * What is wrong with what she may carry: her arsenal names weapons there are, each once, and a
- * hold of her own is for a weapon of her arsenal. What she carries (her loadout) is held to her
- * rules by `loadoutProblems` (`lib/loadout.ts`, from `contentProblems`), as a pick is.
+ * What is wrong with what each character may carry: her arsenal names weapons there are, each
+ * once, and a hold of her own is for a weapon of her arsenal. What she carries (her loadout) is
+ * held to her rules by `loadoutProblems` (`lib/loadout.ts`, from `contentProblems`), as a pick is.
  */
-function herWeaponProblems({ player, weapons }: Pick<Content, 'player' | 'weapons'>): string[] {
-  const { arsenal, holds = {} } = player;
-  const problems: string[] = [];
-
-  for (const id of arsenal.filter((each) => !findWeapon(weapons, each))) {
-    problems.push(`The player's arsenal has "${id}", which is no weapon in content/weapons/.`);
-  }
-  for (const id of repeatedIn(arsenal)) {
-    problems.push(`The player's arsenal has "${id}" more than once: each weapon is in it once.`);
-  }
-
-  for (const id of Object.keys(holds).filter((each) => !arsenal.includes(each))) {
-    problems.push(`The player has a hold of its own for "${id}", which is not in her arsenal.`);
-  }
-
-  return problems;
+function characterWeaponProblems({
+  characters,
+  weapons,
+}: Pick<Content, 'characters' | 'weapons'>): string[] {
+  return characters.flatMap(({ label, arsenal, holds = {} }) => [
+    ...arsenal
+      .filter((each) => !findWeapon(weapons, each))
+      .map((id) => `${label}'s arsenal has "${id}", which is no weapon in content/weapons/.`),
+    ...repeatedIn(arsenal).map(
+      (id) => `${label}'s arsenal has "${id}" more than once: each weapon is in it once.`,
+    ),
+    ...Object.keys(holds)
+      .filter((each) => !arsenal.includes(each))
+      .map((id) => `${label} has a hold of its own for "${id}", which is not in the arsenal.`),
+  ]);
 }
 
 /**
  * What is wrong with what an enemy carries: an enemy fires what its weapon fires, shots or rockets.
- * Grenades are the player's alone, and so are a beam, shots that hit at once, a handling (its AI
+ * Grenades are a character's alone, and so are a beam, shots that hit at once, a handling (its AI
  * aims its own) and reloading: an enemy's weapon with a magazine would fire on without one.
  */
 function enemyWeaponProblems({ enemies, weapons }: Pick<Content, 'enemies' | 'weapons'>): string[] {
@@ -504,26 +508,26 @@ function enemyWeaponProblems({ enemies, weapons }: Pick<Content, 'enemies' | 'we
     }
     return [
       ...(weapon.grenade
-        ? [`${id} carries "${named}", a grenade launcher: only the player fires grenades.`]
+        ? [`${id} carries "${named}", a grenade launcher: only a character fires grenades.`]
         : []),
       ...(firesBeam(weapon)
         ? [
-            `${id} carries "${named}", which fires a beam: an enemy fires bolts, and only the player fires a beam.`,
+            `${id} carries "${named}", which fires a beam: an enemy fires bolts, and only a character fires a beam.`,
           ]
         : []),
       ...(weapon.hitscan
         ? [
-            `${id} carries "${named}", which hits at once (a hitscan): an enemy's shots are bolts that fly, and only the player's hit at once.`,
+            `${id} carries "${named}", which hits at once (a hitscan): an enemy's shots are bolts that fly, and only a character's hit at once.`,
           ]
         : []),
       ...(weapon.handling
         ? [
-            `${id} carries "${named}", which has a handling (recoil and spread): an enemy's AI aims its own shots, and only the player's spread and kick.`,
+            `${id} carries "${named}", which has a handling (recoil and spread): an enemy's AI aims its own shots, and only a character's spread and kick.`,
           ]
         : []),
       ...(weapon.magazine
         ? [
-            `${id} carries "${named}", which has a magazine: only the player reloads, so it would fire on without one.`,
+            `${id} carries "${named}", which has a magazine: only a character reloads, so it would fire on without one.`,
           ]
         : []),
     ];
@@ -533,14 +537,17 @@ function enemyWeaponProblems({ enemies, weapons }: Pick<Content, 'enemies' | 'we
 /**
  * What is wrong with the weapons of `content`, and with who carries which, each as a sentence that
  * says what to fix (`contentProblems` gives them with the rest): one weapon to an id; every
- * enemy carries one there is; her arsenal names weapons there are (`herWeaponProblems`; her
- * loadout is `loadoutProblems`', in `lib/loadout.ts`, from `contentProblems`); a
+ * enemy carries one there is; each character's arsenal names weapons there are
+ * (`characterWeaponProblems`; her loadout is `loadoutProblems`', in `lib/loadout.ts`, from
+ * `contentProblems`); a
  * weapon fires rockets or grenades, not both, how it fires holds together (`fireProblems`), and
- * so does its salvo (`salvoProblems`); an enemy carries nothing only she may
+ * so does its salvo (`salvoProblems`); an enemy carries nothing only a character may
  * (`enemyWeaponProblems`); and every weapon is gripped before it is steadied, both short of its
  * muzzle.
  */
-export function weaponProblems(content: Pick<Content, 'player' | 'enemies' | 'weapons'>): string[] {
+export function weaponProblems(
+  content: Pick<Content, 'characters' | 'enemies' | 'weapons'>,
+): string[] {
   const { enemies, weapons } = content;
   const problems: string[] = [];
   const known = weapons.map(({ id }) => id);
@@ -557,7 +564,7 @@ export function weaponProblems(content: Pick<Content, 'player' | 'enemies' | 'we
     }
   }
 
-  problems.push(...herWeaponProblems(content));
+  problems.push(...characterWeaponProblems(content));
 
   for (const { id, launcher, grenade } of weapons) {
     if (launcher && grenade) {

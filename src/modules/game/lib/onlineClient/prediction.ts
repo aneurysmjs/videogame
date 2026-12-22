@@ -127,7 +127,7 @@ export interface PredictionSetupParams {
   level: SpawnLevel;
   /** How many seats the room has: its `welcome`'s list. */
   seats: number;
-  /** How fast she runs: the shipped tuning's (`content.player.tuning.speed`). */
+  /** How fast she runs: the first character's shipped tuning's (`defaultCharacter`). */
   speed: number;
 }
 

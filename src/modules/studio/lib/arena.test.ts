@@ -27,7 +27,7 @@ describe('arenaContent', () => {
 
     expect(content?.enemies.map(({ id }) => id)).toEqual(['enemyType2']);
     expect(content?.enemies[0].tuning.share).toBe(1);
-    expect(content?.player).toBe(TEST_CONTENT.player);
+    expect(content?.characters).toBe(TEST_CONTENT.characters);
     expect(content?.sounds).toBe(TEST_CONTENT.sounds);
   });
 
@@ -70,14 +70,14 @@ describe('arenaCount', () => {
 });
 
 describe('arenaLoadout', () => {
-  it('is her whole arsenal on her keys in its order, over her cap of two', () => {
-    expect(TEST_CONTENT.player.loadout.weapons).toHaveLength(2);
+  it('is the first character’s whole arsenal on her keys in its order, over her cap of two', () => {
+    expect(TEST_CONTENT.characters[0].loadout.weapons).toHaveLength(2);
     expect(arenaLoadout(TEST_CONTENT)).toEqual(TEST_HER_FOUR);
   });
 
   it('is as many as she has keys, of an arsenal of more', () => {
-    const { player } = TEST_CONTENT;
-    const five = { player: { ...player, arsenal: [...player.arsenal, TEST_RIFLE.id] } };
+    const [player] = TEST_CONTENT.characters;
+    const five = { characters: [{ ...player, arsenal: [...player.arsenal, TEST_RIFLE.id] }] };
 
     expect(arenaLoadout(five).weapons).toEqual(TEST_HER_FOUR.weapons);
   });

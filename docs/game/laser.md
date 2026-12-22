@@ -2,7 +2,7 @@
 
 Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
 
-- **Laser** (the player's only, for now): a weapon of her `arsenal`, on the key her loadout puts
+- **Laser** (a character's only: Alice's, for now): a weapon of her `arsenal`, on the key her loadout puts
   it on (`content/weapons/laser.json`; key 4 in the arena, which plays all four; phase 4 of the
   weapon spec, and phases 1 and 5 of the loadout, see Weapons). Her loadout carries one beam at
   most: her beam's state is one. Its key takes it up, and the left

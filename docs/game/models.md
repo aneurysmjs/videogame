@@ -17,8 +17,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `url`, and `animations`, file name → url), so the game builds and runs with no model, and
     anyone without the file plays as the capsule. Which folder is whose is each definition's
     `model` (`characterModel(name)`, `enemyModelsOf(definitions)`). `createGame` takes
-    `playerModel` and `enemyModels` (defaults: those its `content` names), so a test page can
-    pass its own.
+    `playerModel` (default: the played character's) and `enemyModels` (defaults: those its
+    `content` names), so a test page can pass its own; the editor's sidebar takes
+    `characterModels`, each character's by its id.
   - **Loaded together** (`loadModel(model, { store })`): the model and the animation files the
     game plays, at once; from an animation's file only the first clip is kept, called by the
     file's name, and any mesh in it is thrown away. A file that fails to load, or has no

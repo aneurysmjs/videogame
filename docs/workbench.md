@@ -21,7 +21,10 @@ editor.
   yet, as the intake does). Picking one shows its model (`ModelPreview`), its facts and clips,
   and every check. A bar on top: the first download, the characters from the manifest and the
   sounds measured through the store, against `BUDGETS.content` (the total `pnpm assets` gives).
-- **Fit** (`FitTab`, `FitPreview`, `lib/fit.ts`, `infra/fit.schema.ts`): the character as the
+- **Fit** (`FitTab`, `FitPreview`, `lib/fit.ts`, `infra/fit.schema.ts`): a character or a type of
+  enemy, picked by its subject (`{ kind: 'character', id }` or `{ kind: 'enemy', id }`; Alice is
+  picked first, `defaultCharacter`; the tab's work is the page's state only, so nothing saved
+  under the old `player` subject is left to read), as the
   game draws it (`createFitPreview`: `loadModel`, `fitModel` with the definition's clips,
   `closeHands`, `createAnimator`, `createArmament`, moved by `stepPlayer` on an open floor drawn
   under it), standing, walking, running, backing up, jumping or going down; the weapon lowered,
@@ -121,7 +124,7 @@ editor.
   Open on a phone, it times the phone. The heap is not measured in a browser. Its engine is
   loaded on the first run. On a narrow screen the tabs scroll sideways.
 - **Done when it held**: in a browser, the player's hold was moved with a slider and the header
-  said `player.json` differed; the runner was watched at a quarter speed walking up, winding up
+  said `player.json` (now `characters/player.json`) differed; the runner was watched at a quarter speed walking up, winding up
   and firing, cut in two by the laser, and shot down, its fall stepped through a step at a time.
   Levels: a pillar of the yard was dragged across the map, the header said `levels/yard.json`
   differed and the problems it made were listed and marked; Play here opened the arena on it

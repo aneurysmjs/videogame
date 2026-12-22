@@ -1,4 +1,4 @@
-import type { Content, Loadout, PlayerDefinition } from '@/modules/game/lib/content';
+import type { CharacterDefinition, Content, Loadout } from '@/modules/game/lib/content';
 import {
   type SlotCheck,
   type SlotProblem,
@@ -15,28 +15,48 @@ import { findWeapon, firesBeam } from '@/modules/game/lib/weaponRegistry';
  */
 
 /** What a loadout is checked against: who may play, and every weapon there is. */
-export type LoadoutContent = Pick<Content, 'player' | 'weapons'>;
+export type LoadoutContent = Pick<Content, 'characters' | 'weapons'>;
 
-/** The character `id` of `content`, or `null`: the player is the one there is, for now. */
+/** Who the characters of `content` are, as a sentence says it: `there is "player"`. */
+function whoThereIs({ characters }: Pick<Content, 'characters'>): string {
+  const ids = characters.map(({ id }) => `"${id}"`);
+
+  return ids.length === 1 ? `there is ${ids[0]}` : `there are ${ids.join(', ') || 'none'}`;
+}
+
+/** The character `id` of `content`, or `null`. */
 export function findCharacter(
-  { player }: Pick<Content, 'player'>,
+  { characters }: Pick<Content, 'characters'>,
   id: string,
-): PlayerDefinition | null {
-  return player.id === id ? player : null;
+): CharacterDefinition | null {
+  return characters.find((character) => character.id === id) ?? null;
 }
 
 /** The character `id` of `content`. One that isn't there is a mistake, and says so. */
-export function characterOf(content: Pick<Content, 'player'>, id: string): PlayerDefinition {
+export function characterOf(content: Pick<Content, 'characters'>, id: string): CharacterDefinition {
   const character = findCharacter(content, id);
   if (!character) {
-    throw new Error(`No character "${id}" (there is "${content.player.id}").`);
+    throw new Error(`No character "${id}" (${whoThereIs(content)}).`);
   }
 
   return character;
 }
 
+/**
+ * The character played when none is picked: the first by `order` (the content's are sorted by it,
+ * so its first). Content with none is a mistake, and says so (`readContent` refuses it first).
+ */
+export function defaultCharacter({ characters }: Pick<Content, 'characters'>): CharacterDefinition {
+  const [first] = [...characters].sort((a, b) => a.order - b.order);
+  if (!first) {
+    throw new Error('There is no character: content/characters/ needs at least one.');
+  }
+
+  return first;
+}
+
 /** What `character` plays with when none is picked: her file's own loadout, as hers. */
-export function defaultLoadout(character: Pick<PlayerDefinition, 'id' | 'loadout'>): Loadout {
+export function defaultLoadout(character: Pick<CharacterDefinition, 'id' | 'loadout'>): Loadout {
   return { ...character.loadout, character: character.id };
 }
 
@@ -53,7 +73,7 @@ export interface LoadoutRules {
  * she `carries` at most, each on one key (what one has been through is kept by its id), and on her
  * keys in the order picked.
  */
-export function loadoutRulesOf(character: Pick<PlayerDefinition, 'carries'>): LoadoutRules {
+export function loadoutRulesOf(character: Pick<CharacterDefinition, 'carries'>): LoadoutRules {
   return {
     weapons: { min: 1, max: character.carries.weapons, distinct: true, ordered: true },
   };
@@ -132,7 +152,7 @@ export function loadoutProblems(
         part: 'character',
         check: 'unknown',
         items: [loadout.character],
-        message: `${named} is for "${loadout.character}", who is no character (there is "${content.player.id}").`,
+        message: `${named} is for "${loadout.character}", who is no character (${whoThereIs(content)}).`,
       },
     ];
   }

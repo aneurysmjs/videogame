@@ -34,6 +34,12 @@ export interface CharacterTuning {
   beatLength: number;
 }
 
+/**
+ * Every character's settings, by her id (`CharacterDefinition.id`), all with the same rows
+ * (`TUNING_FIELDS.characters`): a new character needs no new group.
+ */
+export type CharacterTunings = Record<string, CharacterTuning>;
+
 export const GAIT = {
   /** Slower than this over the ground (m/s) and she is standing, not walking. */
   walkingSpeed: 0.5,

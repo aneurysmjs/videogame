@@ -3,12 +3,12 @@ import { CAMERA_FIELDS, type CameraSettings } from '@/modules/game/lib/camera';
 import { CLIP_FILES } from '@/modules/game/lib/character';
 import type {
   CameraDefinition,
+  CharacterDefinition,
   Content,
   Decor,
   DronesDefinition,
   EnemyDefinition,
   LevelDefinition,
-  PlayerDefinition,
   PropDefinition,
   SoundsDefinition,
   WeaponDefinition,
@@ -248,18 +248,22 @@ export const enemyDefinitionSchema = z.strictObject({
   sounds: enemyTypeSoundsSchema,
 }) satisfies z.ZodType<EnemyDefinition>;
 
-export const playerDefinitionSchema = z.strictObject({
+export const characterDefinitionSchema = z.strictObject({
   id: nameSchema,
+  label: z.string().min(1).max(40),
+  order: z.number().int(),
   notes: z.string(),
   model: nameSchema,
   clips: clipMapSchema.optional(),
-  tuning: groupSchema(TUNING_FIELDS.character),
+  tuning: groupSchema(TUNING_FIELDS.characters),
   hold: holdSchema,
   holds: z.record(nameSchema, holdSchema).optional(),
   arsenal: z.array(nameSchema).min(1),
   carries: z.strictObject({ weapons: z.number().int().min(1).max(WEAPON_KEYS.length) }),
   loadout: z.strictObject({ weapons: z.array(nameSchema).min(1).max(WEAPON_KEYS.length) }),
-}) satisfies z.ZodType<PlayerDefinition>;
+  // A slot for what a character has for good. None exist yet: an entry is refused.
+  specials: z.array(nameSchema).max(0, 'There are no specials yet: the list stays empty.'),
+}) satisfies z.ZodType<CharacterDefinition>;
 
 export const dronesDefinitionSchema = z.strictObject({
   notes: z.string(),
@@ -422,7 +426,8 @@ export const levelDefinitionSchema = z
 export interface ContentFiles {
   /** Every file in `content/enemies/`: path → its JSON. */
   enemies: Record<string, unknown>;
-  player: unknown;
+  /** Every file in `content/characters/`: path → its JSON. */
+  characters: Record<string, unknown>;
   drones: unknown;
   camera: unknown;
   sounds: unknown;
@@ -507,15 +512,39 @@ function carriesKnown({ path, weapon, weapons }: CarriesKnownParams): void {
   }
 }
 
+/** A definition with a place among its kind: a type of enemy, a character. */
+interface Ordered {
+  id: string;
+  order: number;
+}
+
+interface CheckUniqueParams {
+  /** What two of them are called in a message: `types of enemy`. */
+  what: string;
+}
+
+/** Throws when two of `definitions` have one id, or one place (`order`). */
+function checkUnique(definitions: readonly Ordered[], { what }: CheckUniqueParams): void {
+  const id = repeated(definitions.map((each) => each.id));
+  if (id !== undefined) {
+    throw new Error(`Two ${what} have the id "${id}": each needs its own.`);
+  }
+
+  const order = repeated(definitions.map((each) => each.order));
+  if (order !== undefined) {
+    throw new Error(`Two ${what} have the order ${order}: each needs its own place.`);
+  }
+}
+
 /**
- * The content in `files`, checked: every file parses, and the types of enemy have one id and one
- * place each (`order`), sorted by it; weapons, props and levels are each in a file named for its
- * id, and sorted by it; every weapon a character carries is one of them. Throws on the first
- * file that is wrong, saying which and why.
+ * The content in `files`, checked: every file parses, the types of enemy and the characters have
+ * one id and one place each (`order`), sorted by it, and there is a character at least; weapons,
+ * props and levels are each in a file named for its id, and sorted by it; every weapon a character
+ * or an enemy carries is one of them. Throws on the first file that is wrong, saying which and why.
  */
 export function readContent({
   enemies,
-  player,
+  characters,
   drones,
   camera,
   sounds,
@@ -532,25 +561,26 @@ export function readContent({
     carriesKnown({ path, weapon: definition.weapon, weapons: armoury });
   }
   const types = read.map(({ definition }) => definition).sort((a, b) => a.order - b.order);
+  checkUnique(types, { what: 'types of enemy' });
 
-  const id = repeated(types.map((type) => type.id));
-  if (id !== undefined) {
-    throw new Error(`Two types of enemy have the id "${id}": each needs its own.`);
+  const cast = Object.entries(characters).map(([path, data]) => ({
+    path,
+    definition: parseFile({ schema: characterDefinitionSchema, path, data }),
+  }));
+  for (const { path, definition } of cast) {
+    for (const weapon of new Set([...definition.arsenal, ...definition.loadout.weapons])) {
+      carriesKnown({ path, weapon, weapons: armoury });
+    }
   }
-
-  const order = repeated(types.map((type) => type.order));
-  if (order !== undefined) {
-    throw new Error(`Two types of enemy have the order ${order}: each needs its own place.`);
-  }
-
-  const her = parseFile({ schema: playerDefinitionSchema, path: 'player.json', data: player });
-  for (const weapon of new Set([...her.arsenal, ...her.loadout.weapons])) {
-    carriesKnown({ path: 'player.json', weapon, weapons: armoury });
+  const playable = cast.map(({ definition }) => definition).sort((a, b) => a.order - b.order);
+  checkUnique(playable, { what: 'characters' });
+  if (playable.length === 0) {
+    throw new Error('There is no character: content/characters/ needs at least one definition.');
   }
 
   return {
     enemies: types,
-    player: her,
+    characters: playable,
     weapons: armoury,
     drones: parseFile({ schema: dronesDefinitionSchema, path: 'drones.json', data: drones }),
     camera: parseFile({ schema: cameraDefinitionSchema, path: 'camera.json', data: camera }),

@@ -7,6 +7,7 @@ import {
   tuningSchemaFor,
 } from '@/modules/game/infra/tuning.schema';
 import { TEST_TUNING } from '@/modules/game/lib/fixtures';
+import { defaultCharacter } from '@/modules/game/lib/loadout';
 import {
   formatSetting,
   TUNING_FIELDS,
@@ -18,6 +19,12 @@ import { firesBeam } from '@/modules/game/lib/weaponRegistry';
 
 /** The shipped types of enemy: the tests read their ids rather than repeat them. */
 const [FIRST, SECOND] = CONTENT.enemies;
+
+/** The first character (Alice): an old draft's one `character` group is hers. */
+const HER = defaultCharacter(CONTENT).id;
+
+/** Every character the content has, in order. */
+const CHARACTERS = CONTENT.characters.map(({ id }) => id);
 
 /** Every type of enemy the content has, in order. */
 const TYPES = CONTENT.enemies.map(({ id }) => id);
@@ -35,6 +42,7 @@ describe('tuningSchema', () => {
 
   it("accepts the tests' frozen tuning: rule tests play with settings the game could have", () => {
     const schema = tuningSchemaFor({
+      characters: Object.keys(TEST_TUNING.characters),
       types: Object.keys(TEST_TUNING.enemies),
       weapons: Object.keys(TEST_TUNING.weapons),
       fires: Object.keys(TEST_TUNING.fires),
@@ -53,8 +61,13 @@ describe('tuningSchema', () => {
     const { enemySounds: _sounds, ...sliders } = DEFAULT_TUNING;
     expect(Object.keys(sliders).sort()).toEqual(Object.keys(TUNING_FIELDS).sort());
     // Every type of enemy has every enemy setting.
+    // Every character has every character setting.
     const tables: [TuningGroup, string, unknown][] = [
-      ['character', 'character', DEFAULT_TUNING.character],
+      ...CHARACTERS.map((id): [TuningGroup, string, unknown] => [
+        'characters',
+        `characters.${id}`,
+        DEFAULT_TUNING.characters[id],
+      ]),
       ['drones', 'drones', DEFAULT_TUNING.drones],
       ...TYPES.map((type): [TuningGroup, string, unknown] => [
         'enemies',
@@ -96,6 +109,7 @@ describe('tuningSchema', () => {
         ),
       ),
     ];
+    expect(Object.keys(DEFAULT_TUNING.characters)).toEqual(CHARACTERS);
     expect(Object.keys(DEFAULT_TUNING.enemies)).toEqual(TYPES);
     expect(Object.keys(DEFAULT_TUNING.weapons).sort()).toEqual([...SHOOTING].sort());
     expect(Object.keys(DEFAULT_TUNING.fires).sort()).toEqual([...WEAPONS].sort());
@@ -183,7 +197,10 @@ describe('parseSavedTuning', () => {
           behaviours: [{ file: 'growl.mp3', when: 'chase' as const, min: 5, max: 9, volume: 1 }],
         },
       },
-      character: { ...DEFAULT_TUNING.character, speed: 3.5, turn: 180 },
+      characters: {
+        ...DEFAULT_TUNING.characters,
+        [HER]: { ...DEFAULT_TUNING.characters[HER], speed: 3.5, turn: 180 },
+      },
       drones: { ...DEFAULT_TUNING.drones, count: 9, orbitSpeed: 2.5 },
       enemies: {
         ...DEFAULT_TUNING.enemies,
@@ -247,26 +264,26 @@ describe('parseSavedTuning', () => {
   it('reads a draft saved before weapons had magazines, recoils, grenade rows and salvos: theirs are the defaults', () => {
     const { magazines: _m, recoils: _r, grenades: _g, salvos: _s, ...before } = DEFAULT_TUNING;
     const read = parseSavedTuning(
-      saved({ ...before, weapons: { ...before.weapons }, character: { speed: 4 } }),
+      saved({ ...before, weapons: { ...before.weapons }, characters: { [HER]: { speed: 4 } } }),
     );
 
     expect(read.magazines).toEqual(DEFAULT_TUNING.magazines);
     expect(read.recoils).toEqual(DEFAULT_TUNING.recoils);
     expect(read.salvos).toEqual(DEFAULT_TUNING.salvos);
     expect(read.grenades).toEqual(DEFAULT_TUNING.grenades);
-    expect(read.character.speed).toBe(4);
+    expect(read.characters[HER].speed).toBe(4);
   });
 
   it('reads a draft saved before her laser had a heat: its heat is its default, the rest as saved', () => {
     const { heats: _h, ...before } = DEFAULT_TUNING;
     const read = parseSavedTuning(
-      saved({ ...before, magazines: { ...before.magazines }, character: { speed: 4 } }),
+      saved({ ...before, magazines: { ...before.magazines }, characters: { [HER]: { speed: 4 } } }),
     );
 
     expect(Object.keys(DEFAULT_TUNING.heats).length).toBeGreaterThan(0);
     expect(read.heats).toEqual(DEFAULT_TUNING.heats);
     expect(read.magazines).toEqual(DEFAULT_TUNING.magazines);
-    expect(read.character.speed).toBe(4);
+    expect(read.characters[HER].speed).toBe(4);
   });
 
   it('reads a draft saved before her gun hit at once: its range is its default, its speed as saved', () => {
@@ -522,15 +539,40 @@ describe('parseSavedTuning', () => {
 
     expect(tuning.drones).toEqual({ ...DEFAULT_TUNING.drones, count: 6 });
     // Saved before the character had settings at all.
-    expect(tuning.character).toEqual(DEFAULT_TUNING.character);
+    expect(tuning.characters).toEqual(DEFAULT_TUNING.characters);
     expect(tuningSchema.safeParse(tuning).success).toBe(true);
   });
 
   it('reads a draft saved before she walked: her walk speed is its default, her run speed as saved', () => {
-    const { walkSpeed: _walk, ...older } = DEFAULT_TUNING.character;
+    const { walkSpeed: _walk, ...older } = DEFAULT_TUNING.characters[HER];
     const tuning = parseSavedTuning(saved({ character: { ...older, speed: 7 } }));
 
-    expect(tuning.character).toEqual({ ...DEFAULT_TUNING.character, speed: 7 });
+    expect(tuning.characters[HER]).toEqual({ ...DEFAULT_TUNING.characters[HER], speed: 7 });
+  });
+
+  it('reads a draft saved before characters were a folder: its one `character` group is Alice’s', () => {
+    const { characters: _characters, ...rest } = DEFAULT_TUNING;
+    const theirs = { ...DEFAULT_TUNING.characters[HER], speed: 7, turn: 200 };
+    const tuning = parseSavedTuning(saved({ ...rest, character: theirs }));
+
+    expect(CONTENT.characters.find(({ id }) => id === HER)?.label).toBe('Alice');
+    expect(tuning.characters[HER]).toEqual(theirs);
+    expect(tuning).toEqual({
+      ...DEFAULT_TUNING,
+      characters: { ...DEFAULT_TUNING.characters, [HER]: theirs },
+    });
+    // What it reads is a tuning of now: no `character` group left over.
+    expect(tuning).not.toHaveProperty('character');
+    expect(tuningSchema.parse(tuning)).toEqual(tuning);
+  });
+
+  it('reads a draft saved since by each character’s id, over an old `character` group', () => {
+    const theirs = { ...DEFAULT_TUNING.characters[HER], speed: 7 };
+    const tuning = parseSavedTuning(
+      saved({ characters: { [HER]: theirs }, character: { speed: 4 } }),
+    );
+
+    expect(tuning.characters[HER]).toEqual(theirs);
   });
 
   it('reads enemies saved before there were types as the first type, the others as defaults', () => {

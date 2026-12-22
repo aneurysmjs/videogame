@@ -10,7 +10,7 @@ import {
 import { startable } from '@/modules/loadout/lib/start';
 
 const content = TEST_CONTENT;
-const { player } = content;
+const [player] = content.characters;
 
 /** A pick of hers carrying `weapons`, in key order. */
 function hers(...weapons: string[]): Loadout {

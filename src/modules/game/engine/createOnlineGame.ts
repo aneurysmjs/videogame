@@ -21,6 +21,7 @@ import { type Clock, START_CLOCK, STEP, tick } from '@/modules/game/lib/clock';
 import { type Content, defaultTuning, levelOf } from '@/modules/game/lib/content';
 import { applyControls, headingToward } from '@/modules/game/lib/controls';
 import type { Vec3 } from '@/modules/game/lib/level';
+import { defaultCharacter } from '@/modules/game/lib/loadout';
 import {
   advanceClock,
   type DrawnSeat,
@@ -170,8 +171,10 @@ export function createOnlineGame(
   }: CreateOnlineGameParams,
 ): OnlineGame {
   const level = levelOf(content, levelId);
-  /** The shipped tuning: what the server moves everyone with, and what she is drawn at. */
-  const { character: drawn } = defaultTuning(content);
+  /** Who every seat plays online: the first character (`defaultCharacter`), as the server has it. */
+  const hero = defaultCharacter(content);
+  /** Her shipped tuning: what the server moves everyone with, and what she is drawn at. */
+  const drawn = defaultTuning(content).characters[hero.id];
   const store = assets ?? createAssetStore({ sizeOf: modelFileSize });
   const stopLoading = store.subscribe(() => events.onLoading?.(store.progress()));
   const stage = createStage(container, {
@@ -196,14 +199,14 @@ export function createOnlineGame(
   const { camera } = follow;
   stage.fit(camera);
 
-  // Every seat is drawn as the player is: her model, the first weapon of her own loadout.
-  const model = characterModel(content.player.model);
-  const [hers] = carriedOf(content.player, content.weapons);
+  // Every seat is drawn as she is: her model, the first weapon of her own loadout.
+  const model = characterModel(hero.model);
+  const [hers] = carriedOf(hero, content.weapons);
   const look: PlayerLook = {
     hold: hers.hold,
     design: hers.design,
     weaponModel: weaponModelsOf(content.weapons)[hers.weapon.id] ?? null,
-    clips: content.player.clips,
+    clips: hero.clips,
   };
   /** Each seat's character, made as the seat is first drawn. */
   const views: (CharacterView | undefined)[] = [];
@@ -423,7 +426,7 @@ export function createOnlineGame(
       setup = predictionSetup({
         level,
         seats: message.seats.length,
-        speed: content.player.tuning.speed,
+        speed: hero.tuning.speed,
       });
       // A new socket counts its inputs from 1 again: what was predicted on the last one is gone.
       prediction = restartPrediction(prediction);

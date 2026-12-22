@@ -12,7 +12,7 @@ import {
   defaultTuning,
   type LevelDefinition,
   type Loadout,
-  type PlayerDefinition,
+  type CharacterDefinition,
   type WeaponDefinition,
 } from '@/modules/game/lib/content';
 import { type Enemy, enemyBox, offItsFeet } from '@/modules/game/lib/enemies';
@@ -66,6 +66,7 @@ import {
   type AimRay,
   aimSpeedOf,
   aimTurnOf,
+  characterTuningOf,
   createGameState,
   type GameEvent,
   type GameInput,
@@ -169,7 +170,7 @@ function withoutTracers(state: GameState): GameState {
 }
 
 /** Her definition with `id` her gun, on key 1, in place of `TEST_GUN`: in her arsenal and loadout. */
-function armedWith(player: PlayerDefinition, id: string): PlayerDefinition {
+function armedWith(player: CharacterDefinition, id: string): CharacterDefinition {
   const swap = (ids: readonly string[]) => ids.map((each) => (each === TEST_GUN.id ? id : each));
 
   return {
@@ -184,14 +185,21 @@ function armedWith(player: PlayerDefinition, id: string): PlayerDefinition {
  * which the step's tests play whole (`everyWeaponOf`) unless they say what she carries.
  */
 function carrying(content: Content, weapons: string[]): Content {
-  return { ...content, player: { ...content.player, arsenal: weapons, loadout: { weapons } } };
+  return {
+    ...content,
+    characters: content.characters.map((each) => ({
+      ...each,
+      arsenal: weapons,
+      loadout: { weapons },
+    })),
+  };
 }
 
 /**
  * Her whole arsenal on her keys in its order: what the step's tests play her with (her four on
  * keys 1 to 4 in the fixtures, `TEST_HER_FOUR`), not her own loadout of two.
  */
-function everyWeaponOf({ player }: Pick<Content, 'player'>): Loadout {
+function everyWeaponOf({ characters: [player] }: Pick<Content, 'characters'>): Loadout {
   return { character: player.id, weapons: player.arsenal };
 }
 
@@ -232,6 +240,8 @@ interface OpenGameParams {
   content?: Content;
   /** What its enemies and rolls are rolled from: 1 unless given. */
   seed?: number;
+  /** Who plays, with what: the first character's whole arsenal unless given (`everyWeaponOf`). */
+  loadout?: Loadout;
 }
 
 /**
@@ -245,6 +255,7 @@ function openGame({
   tuning = ALONE,
   content = TEST_CONTENT,
   seed = 1,
+  loadout = everyWeaponOf(content),
 }: OpenGameParams): GameSetup {
   const level: LevelDefinition = {
     ...TEST_LEVEL_DEFINITION,
@@ -260,7 +271,7 @@ function openGame({
     tuning,
     seed,
     mode,
-    loadout: everyWeaponOf(content),
+    loadout,
   });
 }
 
@@ -741,7 +752,7 @@ describe('walking, and running while Shift is held', () => {
       return Math.hypot(state.player.velocity.x, state.player.velocity.z);
     });
   }
-  const { speed, walkSpeed, runFrom } = TEST_TUNING.character;
+  const { speed, walkSpeed, runFrom } = TEST_TUNING.characters['test-player'];
 
   it('walks at her walk speed without Shift, slow enough for her walk to play', () => {
     const walked = speeds(ahead(false), 30);
@@ -765,6 +776,36 @@ describe('walking, and running while Shift is held', () => {
     const still = speeds(() => ({ ...IDLE, run: true }), 30);
 
     expect(Math.max(...still)).toBe(0);
+  });
+
+  it('walks and runs at the speeds of the character played, from that character’s own tuning', () => {
+    const [her] = TEST_CONTENT.characters;
+    const quick = { ...her, id: 'quick', label: 'Quick', order: 2 };
+    const content = { ...TEST_CONTENT, characters: [her, quick] };
+    const quickTuning = { ...her.tuning, speed: 9, walkSpeed: 4 };
+    const tuning = { ...ALONE, characters: { ...ALONE.characters, quick: quickTuning } };
+    const played = openGame({
+      patrol: [at(0, -40), at(0, -44)],
+      mode: 'frozen',
+      content,
+      tuning,
+      loadout: { character: quick.id, weapons: quick.arsenal },
+    });
+    const speedsOf = (input: (n: number) => GameInput) => {
+      let state = createGameState(played);
+
+      return Array.from({ length: 30 }, (_, n) => {
+        const ports = { laser: port() };
+        state = stepGame(state, { input: input(n), dt: STEP, setup: played, ports }).state;
+
+        return Math.hypot(state.player.velocity.x, state.player.velocity.z);
+      });
+    };
+
+    expect(played.character).toBe(quick);
+    // At step 20, before 9 m/s takes her to the floor's edge.
+    expect(speedsOf(ahead(true))[20]).toBeCloseTo(9);
+    expect(speedsOf(ahead(false))[20]).toBeCloseTo(4);
   });
 });
 
@@ -2953,7 +2994,7 @@ describe('her laser on 4, and the firing modes (phase 4 of the weapon spec)', ()
   /** The fixtures with the burst rifle as her gun, on 1. */
   const bursting: Content = {
     ...TEST_CONTENT,
-    player: armedWith(TEST_CONTENT.player, TEST_BURST_RIFLE.id),
+    characters: [armedWith(TEST_CONTENT.characters[0], TEST_BURST_RIFLE.id)],
     weapons: [...TEST_CONTENT.weapons, TEST_BURST_RIFLE],
   };
 
@@ -3320,7 +3361,7 @@ describe('her hitscan gun (phase 7 of the weapon spec)', () => {
   /** The fixtures with her gun hitting at once, on 1. */
   const hitscanning: Content = {
     ...TEST_CONTENT,
-    player: armedWith(TEST_CONTENT.player, TEST_HITSCAN_GUN.id),
+    characters: [armedWith(TEST_CONTENT.characters[0], TEST_HITSCAN_GUN.id)],
     weapons: [...TEST_CONTENT.weapons, TEST_HITSCAN_GUN],
   };
   /** A soldier standing still 6 m in front of her, at (0, 0), and her gun as `content` has it. */
@@ -3464,7 +3505,7 @@ describe('her gun as it handles (phase 9 of the weapon spec)', () => {
       tuning,
       content: {
         ...TEST_CONTENT,
-        player: armedWith(TEST_CONTENT.player, weapon.id),
+        characters: [armedWith(TEST_CONTENT.characters[0], weapon.id)],
         weapons: [...TEST_CONTENT.weapons, weapon],
       },
     });
@@ -3611,7 +3652,7 @@ describe('her gun as it handles (phase 9 of the weapon spec)', () => {
 
     expect(spreadOf(setup, standing.state)).toBe(TEST_HANDLING.spread);
     // As a share of her full speed: walking, half of it.
-    const { speed, walkSpeed } = TEST_TUNING.character;
+    const { speed, walkSpeed } = TEST_TUNING.characters['test-player'];
     expect(spreadOf(setup, walking.state)).toBeCloseTo(
       TEST_HANDLING.spread + (TEST_HANDLING.moving * walkSpeed) / speed,
     );
@@ -4003,7 +4044,7 @@ describe('her weapons in a fight, whatever the frame rate (phase 12 of the weapo
       },
       content: {
         ...TEST_CONTENT,
-        player: armedWith(TEST_CONTENT.player, rifle),
+        characters: [armedWith(TEST_CONTENT.characters[0], rifle)],
         weapons: [...TEST_CONTENT.weapons, TEST_ASSAULT_RIFLE],
       },
     });
@@ -4105,7 +4146,7 @@ describe('her weapons in a fight, whatever the frame rate (phase 12 of the weapo
   /** Her assault rifle on 1 and her hot laser on 4, every weapon of hers switching in time. */
   const fightContent: Content = {
     ...TEST_SWITCHING_CONTENT,
-    player: armedWith(TEST_SWITCHING_CONTENT.player, rifle),
+    characters: [armedWith(TEST_SWITCHING_CONTENT.characters[0], rifle)],
     weapons: [
       ...TEST_SWITCHING_CONTENT.weapons.map((weapon) =>
         weapon.id === TEST_LASER.id ? { ...TEST_HOT_LASER, switch: TEST_SWITCH } : weapon,
@@ -4255,7 +4296,7 @@ describe('her weapons in a fight, whatever the frame rate (phase 12 of the weapo
 });
 
 describe('gameSetup, given a loadout', () => {
-  const { player } = TEST_CONTENT;
+  const [player] = TEST_CONTENT.characters;
   const setupWith = (loadout?: Loadout) =>
     gameSetup({ content: TEST_CONTENT, level: 'test-level', tuning: TUNING, seed: 1, loadout });
   const carriedIds = (setup: GameSetup) => setup.carried.map(({ weapon }) => weapon.id);
@@ -4277,6 +4318,35 @@ describe('gameSetup, given a loadout', () => {
 
     expect(three.length).toBeGreaterThan(player.carries.weapons);
     expect(carriedIds(setupWith({ character: player.id, weapons: three }))).toEqual(three);
+  });
+
+  it('plays the character its loadout names, or the first by order when none is given', () => {
+    const second = { ...player, id: 'second', label: 'Second', order: 2 };
+    // Listed out of order: the first is the first by `order`, not by place.
+    const content = { ...TEST_CONTENT, characters: [second, player] };
+    const tuning = { ...TUNING, characters: { ...TUNING.characters, second: second.tuning } };
+    const named = gameSetup({
+      content,
+      level: 'test-level',
+      tuning,
+      seed: 1,
+      loadout: { character: second.id, weapons: [TEST_GUN.id] },
+    });
+
+    expect(named.character).toBe(second);
+    expect(gameSetup({ content, level: 'test-level', tuning, seed: 1 }).character).toBe(player);
+    expect(setupWith().character).toBe(player);
+  });
+
+  it('reads the character’s tuning from the game’s, or from its file when the game has none', () => {
+    const fast = { ...TUNING.characters[player.id], speed: 9 };
+    const tuning = { ...TUNING, characters: { [player.id]: fast } };
+    const setup = gameSetup({ content: TEST_CONTENT, level: 'test-level', tuning, seed: 1 });
+
+    expect(characterTuningOf(setup)).toBe(fast);
+    expect(characterTuningOf({ ...setup, tuning: { ...tuning, characters: {} } })).toBe(
+      player.tuning,
+    );
   });
 
   it('refuses a loadout for a character the content does not have', () => {

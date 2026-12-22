@@ -3,11 +3,10 @@
 Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
 
 - **Content** (`content/`, `lib/content.ts`, `infra/content.ts`, `infra/content.schema.ts`): what
-  the game is made of, as JSON files: a type of enemy a file in `content/enemies/`, a weapon a
-  file in `content/weapons/`, a level a file in `content/levels/`, a prop a file in
-  `content/props/`, and `player.json`, `drones.json`, `camera.json`, `sounds.json`. A definition
-  holds
-  everything that makes the thing itself: its label, its `model` folder, its tuning defaults,
+  the game is made of, as JSON files: a character a file in `content/characters/`, a type of
+  enemy a file in `content/enemies/`, a weapon a file in `content/weapons/`, a level a file in
+  `content/levels/`, a prop a file in `content/props/`, and `drones.json`, `camera.json`,
+  `sounds.json`. A definition holds everything that makes the thing itself: its label, its `model` folder, its tuning defaults,
   its hold and the weapon it carries (by id), the look of its shots, its cut face, its
   stand-in's colours, its sounds, and `notes` (the reasoning a comment would carry). Five
   rules:
@@ -20,13 +19,16 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `createSoundPlayer(target, { sounds, library })`).
   - **Kinds are code, instances are data.** The code knows what an enemy, a named sound, a
     weapon is; the files say which there are. A new way of fighting is still code.
-  - **One check, three users.** The schemas (`readContent`: every file parses, ids and orders
-    unique, sorted by `order`, a level, a prop or a weapon named for its id, every character
-    carrying a weapon there is) and `contentProblems` (every
-    sound named is a recording, chase speed under the player's, holds over a barricade and at
-    the eye, grip before support, a grenade launcher hers only and firing grenades, a salvo
-    within its launcher's reach and magazine, a magazine only on her weapons, a heat only on a beam,
-    a weapon on one of her keys only and one weapon to an id (the weapons' part is
+  - **One check, three users.** The schemas (`readContent`: every file parses, one character at
+    least, ids and orders unique (the characters' and the enemies'), sorted by `order`, a level,
+    a prop or a weapon named for its id, every character carrying a weapon there is, no specials
+    yet) and `contentProblems` (every
+    sound named is a recording, every enemy's chase speed under every character's run, every
+    character's holds and every enemy's over a barricade and at the eye, grip before support, a
+    grenade launcher a character's only and firing grenades, a salvo within its launcher's reach
+    and magazine, a magazine, a hitscan, a handling and a beam only on a character's weapons, a
+    heat only on a beam, a character's specials none yet,
+    a weapon on one of a character's keys only and one weapon to an id (the weapons' part is
     `weaponProblems`, `lib/weaponRegistry.ts`), the laser's hum under an enemy's shot, a level names only
     types and props there are, decor under a barricade, a camera whose normal view is between
     its tilts: `cameraProblems`) are what the tests, the import script
@@ -39,6 +41,23 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   `createGame(container, { level, content = CONTENT, … })` takes it, so a test page passes its
   own. **Done when it held**: copying `soldier.json` to `brute.json` with a new `id` and
   `order` put a third type in the editor and the game, with no other file changed.
+
+- **A new character is a new file** (`content/characters/<id>.json`, `CharacterDefinition` in
+  `lib/content.ts`, `characterDefinitionSchema`): her `id` (what a loadout and the editor's
+  draft name her by), `label`, `order`, model folder and clips, `tuning`, `hold` and `holds`,
+  `arsenal`, `carries`, her own `loadout`, and `specials` (none yet: the schema and
+  `contentProblems` refuse one). `Content.characters` is every file of the folder sorted by
+  `order`; the first is the one played when no loadout names one (`defaultCharacter`), the one
+  the game server and online matches play, and the one the loadout screen shows until there is
+  a picker. Alice is the only one (`player.json`: her id stays `player`, the picks kept in
+  browsers and the drafts are keyed by it). `gameSetup` carries the character its loadout names
+  (`GameSetup.character`), and the step reads her numbers from `tuning.characters.<id>`
+  (`characterTuningOf`). Every check runs over every character.
+  `pnpm asset:add --kind character` gives every character drawn with that model folder its
+  clips, or makes a new character from the first one's numbers. **Done when it held**: copying `player.json` to
+  `zed.json` with a new `id`, `label` and `order` put a second character in the editor's picker
+  (shown from two), her own tuning, her file for Save to project, and `gameSetup`, with no other
+  file changed.
 
 - **Levels** (`content/levels/<id>.json`, `LevelDefinition` in `lib/content.ts`,
   `levelDefinitionSchema`): a level is a file named for its `id`, with a `name` and `notes`,
@@ -109,8 +128,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     drawn as worn slabs, one a wall, the file fetched once, and the fights on the yard step for
     step as before (`infra/levels.test.ts`).
 
-- **Tuning** (`lib/tuning.ts`): what the editor can change while the game runs, `CharacterTuning`
-  (`lib/character.ts`; `stepPlayer` takes its `speed`), `DroneTuning` (`lib/drones.ts`) and
+- **Tuning** (`lib/tuning.ts`): what the editor can change while the game runs, the characters'
+  `CharacterTunings` (`lib/character.ts`): one `CharacterTuning` per character, at
+  `tuning.characters.<id>`, all with the same rows (`TUNING_FIELDS.characters`; `stepPlayer`
+  takes the played one's `speed`), `DroneTuning` (`lib/drones.ts`) and
   the enemies' `EnemyTunings` (`lib/enemies.ts`): one `EnemyTuning` per type, at
   `tuning.enemies.<type>`, all with the same rows (`TUNING_FIELDS.enemies`): how often it
   spawns, `share`, its aim ahead of a moving player, `aimLead`, and its model's look:
@@ -133,11 +154,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   `TUNING_FIELDS` (`WEAPON_GROUPS` lists them), read setting by setting like the rest: a draft
   saved before a group was there reads its defaults. **Their defaults are content**: each
   definition's `tuning`
-  (`player.json`, `drones.json`, `enemies/*.json`, `weapons/*.json`), gathered into `DEFAULT_TUNING` by
+  (`characters/*.json`, `drones.json`, `enemies/*.json`, `weapons/*.json`), gathered into `DEFAULT_TUNING` by
   `infra/content.ts` (`defaultTuning`). Those values live **only** there, not in
   `DRONE`/`ENEMY`, which keep what stays fixed. The step functions read them from what they
   are given (`stepDrones(drones, { …, tuning })`, `EnemyWorld.roster`), so a change applies on
-  the next step. Saved before there were types
+  the next step. Saved while there was one character (one group, `character`), they are read as
+  the first character's, and one saved since under her id wins. Saved before there were types
   (one type's settings right in `enemies`), they are read as the first type's
   (`parseSavedTuning`); saved before weapons were content (a type's `boltSpeed` and
   `boltDamage`), they are read as the weapon that type carries, setting by setting, and a

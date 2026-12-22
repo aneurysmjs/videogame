@@ -1,4 +1,4 @@
-import type { DefaultLoadout, Loadout, PlayerDefinition } from '@/modules/game/lib/content';
+import type { DefaultLoadout, Loadout, CharacterDefinition } from '@/modules/game/lib/content';
 import {
   defaultLoadout,
   findCharacter,
@@ -40,7 +40,7 @@ export function keptLoadout(loadout: Loadout, { content }: KeptLoadoutParams): L
 export interface StartingLoadoutParams {
   content: LoadoutContent;
   /** Who picks. */
-  character: Pick<PlayerDefinition, 'id' | 'loadout'>;
+  character: Pick<CharacterDefinition, 'id' | 'loadout'>;
   /** Her pick kept from before (`readPick`), or `null`. */
   saved: DefaultLoadout | null;
 }

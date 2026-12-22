@@ -95,11 +95,28 @@ describe('assetRows', () => {
   });
 
   it('says who is drawn with each', () => {
-    expect(row('characters/player/model.glb')?.usedBy).toEqual([{ kind: 'player' }]);
+    // The one character there is, unnamed: the tab calls her the player.
+    expect(row('characters/player/model.glb')?.usedBy).toEqual([
+      { kind: 'character', label: null },
+    ]);
     expect(row('characters/enemy-type-1/model.glb')?.usedBy).toEqual([
       { kind: 'enemy', label: 'Soldier' },
     ]);
     expect(row('characters/brute/model.glb')?.usedBy).toEqual([{ kind: 'enemy', label: 'Brute' }]);
+  });
+
+  it('names each character drawn with a model once there are two', () => {
+    const [her] = CONTENT.characters;
+    const twin = { ...her, id: 'twin', label: 'Twin', order: her.order + 1 };
+    const two = assetRows(MANIFEST, {
+      content: { ...CONTENT, characters: [her, twin] },
+      budgets: BUDGETS,
+    });
+
+    expect(two.find(({ path }) => path === 'characters/player/model.glb')?.usedBy).toEqual([
+      { kind: 'character', label: her.label },
+      { kind: 'character', label: 'Twin' },
+    ]);
   });
 
   it('checks a model with the clips its definition names, as they are now', () => {

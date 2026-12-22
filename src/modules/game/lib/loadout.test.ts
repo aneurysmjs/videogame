@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Content, Loadout } from '@/modules/game/lib/content';
+import type { CharacterDefinition, Content, Loadout } from '@/modules/game/lib/content';
 import {
   TEST_CONTENT,
   TEST_GRENADE_LAUNCHER,
@@ -10,6 +10,7 @@ import {
 } from '@/modules/game/lib/fixtures';
 import {
   characterOf,
+  defaultCharacter,
   defaultLoadout,
   findCharacter,
   loadoutProblems,
@@ -17,7 +18,7 @@ import {
 } from '@/modules/game/lib/loadout';
 import { putInSlot, removeFromSlot, swapSlots } from '@/modules/game/lib/slots';
 
-const { player } = TEST_CONTENT;
+const [player] = TEST_CONTENT.characters;
 
 /** A loadout of hers carrying `weapons`, in key order. */
 function picking(weapons: string[]): Loadout {
@@ -25,8 +26,8 @@ function picking(weapons: string[]): Loadout {
 }
 
 /** `TEST_CONTENT` with her definition changed. */
-function withHer(changes: Partial<Content['player']>): Content {
-  return { ...TEST_CONTENT, player: { ...player, ...changes } };
+function withHer(changes: Partial<CharacterDefinition>): Content {
+  return { ...TEST_CONTENT, characters: [{ ...player, ...changes }] };
 }
 
 describe('findCharacter and characterOf', () => {
@@ -40,6 +41,30 @@ describe('findCharacter and characterOf', () => {
     expect(() => characterOf(TEST_CONTENT, 'someone')).toThrow(
       `No character "someone" (there is "${player.id}").`,
     );
+  });
+
+  it('find each of several characters, and name them all when the one asked for is none', () => {
+    const second = { ...player, id: 'second', label: 'Second', order: player.order + 1 };
+    const two = { characters: [player, second] };
+
+    expect(findCharacter(two, second.id)).toBe(second);
+    expect(characterOf(two, player.id)).toBe(player);
+    expect(() => characterOf(two, 'someone')).toThrow(
+      `No character "someone" (there are "${player.id}", "second").`,
+    );
+  });
+});
+
+describe('defaultCharacter', () => {
+  it('is the first by order, whatever the order of the list', () => {
+    const before = { ...player, id: 'before', order: player.order - 1 };
+
+    expect(defaultCharacter(TEST_CONTENT)).toBe(player);
+    expect(defaultCharacter({ characters: [player, before] })).toBe(before);
+  });
+
+  it('is a mistake with no character at all, and says so', () => {
+    expect(() => defaultCharacter({ characters: [] })).toThrow('There is no character');
   });
 });
 

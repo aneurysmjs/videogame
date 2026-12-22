@@ -31,6 +31,8 @@
   "editor.changed_hint": "Difiere de los archivos del proyecto",
   "editor.character.description": "Tú: qué tan rápido corres, y cómo se dibuja y camina tu modelo.",
   "editor.character.no_model": "Aún no hay modelo, así que juegas como la cápsula.",
+  "editor.character.pick": "Personaje",
+  "editor.character.reset_picked": "Restablecer todos los ajustes de {{character}}",
   "editor.character.title": "Personaje",
   "editor.close": "Cerrar el editor",
   "editor.content.copied": "Copiado como JSON: {{files}}.",

@@ -15,8 +15,8 @@ export interface FitChoices {
 /**
  * What the Fit tab's form may hold for a kind of character: each look, hold and weapon number
  * within its row (the same rows the definitions' schemas are built from), one of the `weapons`
- * there are, and for each slot, one of its model's `clips` or none (`''`); and the player's, where
- * she holds her weapon with a hold of its own, if she has one. What it makes of a character's
+ * there are, and for each slot, one of its model's `clips` or none (`''`); and a character's,
+ * where she holds her weapon with a hold of its own, if she has one. What it makes of a character's
  * definition (`fitDefinition`) and of its weapon's (`fitWeapon`) is then checked by those
  * definitions' own schemas, which a test holds to.
  */
@@ -31,7 +31,7 @@ export function fitSchemaFor(kind: FitKind, { clips, weapons }: FitChoices) {
       ...strictGroupSchema(WEAPON_FIELDS).shape,
     }),
     clips: z.strictObject(Object.fromEntries(CLIP_FILES.map((slot) => [slot, clip]))),
-    // Nobody else holds a weapon at a place of its own: an enemy's form with one is refused.
-    ownHold: (kind === 'player' ? holdSchema : z.never()).optional(),
+    // Only a character holds a weapon at a place of its own: an enemy's form with one is refused.
+    ownHold: (kind === 'character' ? holdSchema : z.never()).optional(),
   }) satisfies z.ZodType<FitValues>;
 }

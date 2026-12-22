@@ -1,4 +1,4 @@
-import { ENEMY_FILES } from '@/modules/game/infra/content';
+import { CHARACTER_FILES, ENEMY_FILES } from '@/modules/game/infra/content';
 import {
   type ContentAddress,
   CONTENT_ROUTE,
@@ -15,6 +15,8 @@ import type { ContentChange } from '@/modules/studio/lib/contentDiff';
 /** Which file a changed definition goes back to. */
 export function changeAddress(change: ContentChange): ContentAddress {
   switch (change.kind) {
+    case 'characters':
+      return { kind: 'characters', name: CHARACTER_FILES[change.id] ?? change.id };
     case 'enemies':
       return { kind: 'enemies', name: ENEMY_FILES[change.id] ?? change.id };
     case 'levels':

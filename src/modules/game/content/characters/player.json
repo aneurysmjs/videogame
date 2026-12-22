@@ -1,0 +1,47 @@
+{
+  "id": "player",
+  "label": "Alice",
+  "order": 1,
+  "notes": "Her hold is what her arms reach (they are short). Her arsenal is the weapons she may carry; she carries 2 of them at most in a loadout picked for her on the screen before a game (carries), and her own loadout the ones she carries when none is picked, in the order of her keys: the compact gun (the assault rifle) on key 1 and the rocket launcher on 2. It is held to her cap as any pick is, and the screen opens with it for a player who has picked none. She holds the rocket launcher on her right shoulder (its hold of its own, in `holds`): the tube over it, beside her head, her right hand on its grip. Every other weapon of hers is held where her gun is. She walks at 3 m/s, under the 3.5 m/s her run plays from, and runs at 6 m/s while Shift is held. Her name is Alice, and her id stays \"player\": the picks kept in browsers and the editor's drafts are keyed by it. She is the first character (order 1), the one played when none is picked. Her specials are none: there are none yet.",
+  "model": "player",
+  "clips": {
+    "idle": "Idle_11",
+    "walk": "Walking",
+    "run": "Running",
+    "jump": "Regular_Jump",
+    "aim-run": "Run_and_Shoot",
+    "aim-back": "Walk_Backward_While_Shooting_inplace"
+  },
+  "tuning": {
+    "speed": 6,
+    "walkSpeed": 3,
+    "height": 1.8,
+    "runFrom": 3.5,
+    "stride": 1.4,
+    "runStride": 2.8,
+    "backStride": 1.2,
+    "turn": 0,
+    "beatSpeed": 0.35,
+    "beatLength": 0.5
+  },
+  "hold": {
+    "side": 0.17,
+    "height": 1.3,
+    "forward": 0.06
+  },
+  "holds": {
+    "rocket-launcher": {
+      "side": 0.2,
+      "height": 1.52,
+      "forward": 0
+    }
+  },
+  "arsenal": ["compact-gun", "rocket-launcher", "grenade-launcher", "laser"],
+  "carries": {
+    "weapons": 2
+  },
+  "loadout": {
+    "weapons": ["compact-gun", "rocket-launcher"]
+  },
+  "specials": []
+}

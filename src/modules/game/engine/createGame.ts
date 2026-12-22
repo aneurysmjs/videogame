@@ -75,6 +75,7 @@ import {
   ENEMY_CUTTABLE,
   type GameEvent,
   type GamePorts,
+  characterTuningOf,
   gameSetup,
   type GameState,
   gunsOf,
@@ -253,15 +254,16 @@ export interface CreateGameParams {
    */
   content?: Content;
   /**
-   * Who plays and the weapons she carries, on her keys in its order (`gameSetup`): her own
-   * (`defaultLoadout`) unless given. The game plays any loadout of her keys; her cap is the
+   * Who plays and the weapons she carries, on her keys in its order (`gameSetup`): the first
+   * character's own (`defaultCharacter`, `defaultLoadout`) unless given. The game plays any loadout of her keys; her cap is the
    * picker's to keep (`loadoutProblems`). Only the models of the weapons it carries are fetched,
    * as the game starts, besides those of the enemies that can spawn.
    */
   loadout?: Loadout;
   /**
    * The player's and the enemies' models: `null` draws the capsule and the robots. Defaults to
-   * those `content` names (each definition's `model` folder).
+   * those `content` names (each definition's `model` folder: the player's is the character's the
+   * loadout names).
    */
   playerModel?: CharacterModel | null;
   enemyModels?: Partial<EnemyModels>;
@@ -296,7 +298,7 @@ interface MeasureParams {
 /**
  * Start the game inside `container`: the canvas is appended to it, and keyboard and mouse input
  * are read from it. `level` is the id of what is played, one of `content.levels`; `content`
- * what it is played with (the types of enemy, the player, the drones, the sounds, the props), `events` how the game reports to the page, and
+ * what it is played with (the types of enemy, the characters, the drones, the sounds, the props), `events` how the game reports to the page, and
  * `tuning` how the character, drones and enemies behave at the start (the content's own by
  * default), `playerModel` what the player is drawn as (the capsule with `null`) and
  * `enemyModels` each type of enemy (a robot without one), `propModels` each prop (its blocks'
@@ -316,7 +318,7 @@ export function createGame(
     loadout,
     events = {},
     tuning: initialTuning = defaultTuning(content),
-    playerModel = characterModel(content.player.model),
+    playerModel,
     enemyModels = enemyModelsOf(content.enemies),
     propModels = propModelsOf(content.props),
     weaponModels = weaponModelsOf(content.weapons),
@@ -339,7 +341,7 @@ export function createGame(
   });
   /** The whole game, as the last step left it. */
   let state: GameState = createGameState(setup);
-  const { level, carried } = setup;
+  const { level, carried, character: playerCharacter } = setup;
   /** The weapon in her hands as a game starts: the first she carries. */
   const [first] = carried;
   // The page's store, shared with the editor's preview; without one, a store of its own.
@@ -361,7 +363,8 @@ export function createGame(
   const { renderer, scene } = stage;
 
   const characterView = createCharacterView(
-    playerModel,
+    // Unless given, the model of the character the loadout names.
+    playerModel === undefined ? characterModel(playerCharacter.model) : playerModel,
     {
       hold: first.hold,
       design: first.design,
@@ -369,7 +372,7 @@ export function createGame(
       // Every weapon she carries is fetched now, so none is drawn without its model as she first
       // takes it up; those she does not carry never are.
       carriedModels: carried.map(({ weapon }) => weaponModels[weapon.id] ?? null),
-      clips: content.player.clips,
+      clips: playerCharacter.clips,
     },
     store,
   );
@@ -576,7 +579,7 @@ export function createGame(
         player,
         alive: isAlive(vitals),
         frameTime: elapsed,
-        tuning: tuning.character,
+        tuning: characterTuningOf({ tuning, character: playerCharacter }),
         aim: now.aim,
         // Two drones under her feet: she stands on them while they push her up.
         lifted: now.drones.some((drone) => drone.lifting),
@@ -878,10 +881,9 @@ export function createGame(
     // Paused, no time passes: nothing steps but what was asked for one at a time, and nothing is
     // saved up to step on resuming. Slowed, the steps come less often, and so does the animation:
     // by the speed it is set to, and the beat of slow motion after a kill, on real time.
-    const { character } = setup.tuning;
     const ticked = tick(clock, {
       frameTime: timer.getDelta(),
-      scale: timeScale * beatScale(beat, character),
+      scale: timeScale * beatScale(beat, characterTuningOf(setup)),
       paused,
     });
     clock = ticked.clock;

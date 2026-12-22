@@ -3,6 +3,7 @@ import { type AssetProblem, checkModel } from '@/modules/game/lib/assetChecks';
 import type { Budgets } from '@/modules/game/lib/budgets';
 import { type ClipMap, mapClips } from '@/modules/game/lib/character';
 import type { Content } from '@/modules/game/lib/content';
+import { characterLabel } from '@/modules/studio/lib/characterLabel';
 
 /**
  * What the workbench's Assets tab shows: every character file in the manifest, with what it costs
@@ -12,9 +13,13 @@ import type { Content } from '@/modules/game/lib/content';
  * now.
  */
 
-/** The player, named in the player's language where it is shown. */
-export interface PlayerUser {
-  kind: 'player';
+/**
+ * A character: by her label, or, while she is the only one, `null`, named "the player" in the
+ * admin's language where it is shown (`characterLabel`).
+ */
+export interface CharacterUser {
+  kind: 'character';
+  label: string | null;
 }
 
 /** A type of enemy, by its definition's label (content: shown as the file has it). */
@@ -36,7 +41,7 @@ export interface WeaponUser {
 }
 
 /** Who is drawn with a model's file. */
-export type AssetUser = PlayerUser | EnemyUser | PropUser | WeaponUser;
+export type AssetUser = CharacterUser | EnemyUser | PropUser | WeaponUser;
 
 /** One character file, as the Assets tab lists it. */
 export interface AssetRow {
@@ -47,7 +52,7 @@ export interface AssetRow {
   /** How it is named in the list: the folder, and the clip's file for a clip of its own. */
   name: string;
   entry: ManifestEntry;
-  /** Who is drawn with it: the player, each type of enemy. */
+  /** Who is drawn with it: each character, each type of enemy, a prop, a weapon. */
   usedBy: AssetUser[];
   /** What the checks say of a model (most serious first); none for a clip. */
   problems: AssetProblem[];
@@ -89,7 +94,11 @@ function nameOf(path: string): string {
  */
 export function assetRows(manifest: Manifest, { content, budgets }: AssetRowsParams): AssetRow[] {
   const users: ModelUser[] = [
-    { user: { kind: 'player' }, model: content.player.model, clips: content.player.clips },
+    ...content.characters.map(({ id, model, clips }): ModelUser => ({
+      user: { kind: 'character', label: characterLabel(content, id) },
+      model,
+      clips,
+    })),
     ...content.enemies.map(({ label, model, clips }): ModelUser => ({
       user: { kind: 'enemy', label },
       model,

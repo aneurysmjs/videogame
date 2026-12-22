@@ -197,8 +197,9 @@ src/modules/game/infra/loadEngine.ts # loadEngine, preloadEngine: the engine fet
 
 - **Characters**: a `characters` catalog (`id`, label, health, speed as its stats) in a slot of
   `{ min: 1, max: 1, distinct: true, ordered: false }`, with its own `StatFields`; the screen
-  holds the whole `Loadout` and gains a step. `findCharacter` is the one place that changes when
-  there are more.
+  holds the whole `Loadout` and gains a step. The characters are a list already
+  (`Content.characters`, a file each in `content/characters/`): `Home` hands the screen the first,
+  `defaultCharacter(CONTENT)`, until that step picks one.
 - **Drones**: a catalog per drone type, its bays as `{ min, max, distinct: false, ordered: false }`
   (the picker's tests already play on 40 made-up drones in bays: repeats, no toggle, no moves). A
   loadout gains `drones`, and `loadoutProblems` its checks, which the screen words as it does her

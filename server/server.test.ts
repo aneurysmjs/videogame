@@ -34,7 +34,7 @@ const LEVEL = 'test-level';
 const SETUP: RoomSetup = {
   level: TEST_LEVEL,
   spawns: spawnsOf(TEST_LEVEL, 2),
-  speed: TEST_TUNING.character.speed,
+  speed: TEST_TUNING.characters['test-player'].speed,
 };
 
 const CONFIG: PlayConfig = {

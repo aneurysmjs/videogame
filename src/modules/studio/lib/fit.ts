@@ -1,8 +1,8 @@
 import { CLIP_FILES, type ClipMap } from '@/modules/game/lib/character';
 import type {
+  CharacterDefinition,
   Content,
   EnemyDefinition,
-  PlayerDefinition,
   WeaponDefinition,
 } from '@/modules/game/lib/content';
 import type { EnemyType } from '@/modules/game/lib/enemies';
@@ -17,17 +17,18 @@ import {
 import { findWeapon, heldAt } from '@/modules/game/lib/weaponRegistry';
 
 /**
- * What the workbench's Fit tab changes in a character's definition, and how: its look (height,
- * turn, strides), its hold, which weapon it carries (the player's: the first she carries, on key
- * 1), and which clip plays what (and the player's, where she holds her weapon with a hold of its
- * own); and in the weapon it carries (a definition of its own, which
+ * What the workbench's Fit tab changes in a character's or an enemy's definition, and how: its look
+ * (height, turn, strides), its hold, which weapon it carries (a character's: the first she
+ * carries, on key 1), and which clip plays what (and a character's, where she holds her weapon
+ * with a hold of its own); and in the weapon it carries (a definition of its own, which
  * others may carry too), its size and its three points: the grip, the support and the muzzle. Every number has its row in a table the game already has (`TUNING_FIELDS`, `HOLD_FIELDS`,
  * `WEAPON_FIELDS`): the sliders are drawn from those rows, and the schemas are built from them.
  */
 
-/** The player. */
-export interface PlayerSubject {
-  kind: 'player';
+/** A character a player plays, by her id. */
+export interface CharacterSubject {
+  kind: 'character';
+  id: string;
 }
 
 /** A type of enemy, by its id. */
@@ -36,13 +37,13 @@ export interface EnemySubject {
   id: EnemyType;
 }
 
-/** A character the workbench fits. */
-export type FitSubject = PlayerSubject | EnemySubject;
+/** Whoever the workbench fits: a character, or a type of enemy. */
+export type FitSubject = CharacterSubject | EnemySubject;
 
 export type FitKind = FitSubject['kind'];
 
-/** A character's definition: the player's, or a type of enemy's. */
-export type CharacterDefinition = PlayerDefinition | EnemyDefinition;
+/** A definition the Fit tab fits: a character's, or a type of enemy's. */
+export type FitDefinition = CharacterDefinition | EnemyDefinition;
 
 /** What of a character's tuning is its look: how its model is drawn, and how its clips keep pace. */
 const LOOK_KEYS: readonly string[] = ['height', 'turn', 'stride', 'runStride', 'backStride'];
@@ -52,7 +53,7 @@ export interface FitFields {
   look: readonly TuningField[];
   hold: readonly TuningField[];
   weapon: readonly TuningField[];
-  /** Where the player holds her weapon with a hold of its own, when she has one. */
+  /** Where a character holds her weapon with a hold of its own, when she has one. */
   ownHold: readonly TuningField[];
 }
 
@@ -63,13 +64,14 @@ export interface FitFields {
  */
 export function fitFields(kind: FitKind): FitFields {
   const tuning: readonly TuningField[] =
-    kind === 'player' ? TUNING_FIELDS.character : TUNING_FIELDS.enemies;
+    kind === 'character' ? TUNING_FIELDS.characters : TUNING_FIELDS.enemies;
 
   return {
     look: tuning.filter((field) => LOOK_KEYS.includes(field.key)),
-    hold: kind === 'player' ? HOLD_FIELDS : HOLD_FIELDS.filter((field) => field.key !== 'height'),
+    hold:
+      kind === 'character' ? HOLD_FIELDS : HOLD_FIELDS.filter((field) => field.key !== 'height'),
     weapon: WEAPON_FIELDS,
-    ownHold: kind === 'player' ? HOLD_FIELDS : [],
+    ownHold: kind === 'character' ? HOLD_FIELDS : [],
   };
 }
 
@@ -89,28 +91,29 @@ export interface FitValues {
   weapon: WeaponChoice;
   clips: ClipChoices;
   /**
-   * Where she holds her weapon with a hold of its own (`ownHeldOf`, in `PlayerDefinition.holds`):
-   * the player's, with one.
+   * Where she holds her weapon with a hold of its own (`ownHeldOf`, in
+   * `CharacterDefinition.holds`): a character's, with one.
    */
   ownHold?: HoldPlace;
 }
 
 /** The key the definition a subject names is kept under, for lists and keys. */
 export function subjectKey(subject: FitSubject): string {
-  return subject.kind === 'player' ? 'player' : `enemies/${subject.id}`;
+  return `${subject.kind === 'character' ? 'characters' : 'enemies'}/${subject.id}`;
 }
 
-/** The definition `subject` names in `content`, or `null` when there is no such type. */
-export function definitionOf(content: Content, subject: FitSubject): CharacterDefinition | null {
-  return subject.kind === 'player'
-    ? content.player
-    : (content.enemies.find(({ id }) => id === subject.id) ?? null);
+/** The definition `subject` names in `content`, or `null` when there is no such one. */
+export function definitionOf(content: Content, subject: FitSubject): FitDefinition | null {
+  const definitions: readonly FitDefinition[] =
+    subject.kind === 'character' ? content.characters : content.enemies;
+
+  return definitions.find(({ id }) => id === subject.id) ?? null;
 }
 
 /** A subject and a definition for it. */
 export interface SubjectDefinition {
   subject: FitSubject;
-  definition: CharacterDefinition;
+  definition: FitDefinition;
 }
 
 /** `content` with `subject`'s definition replaced by `definition`. */
@@ -118,8 +121,13 @@ export function withDefinition(
   content: Content,
   { subject, definition }: SubjectDefinition,
 ): Content {
-  if (subject.kind === 'player') {
-    return { ...content, player: definition as PlayerDefinition };
+  if (subject.kind === 'character') {
+    return {
+      ...content,
+      characters: content.characters.map((each) =>
+        each.id === subject.id ? (definition as CharacterDefinition) : each,
+      ),
+    };
   }
 
   return {
@@ -143,37 +151,37 @@ export function weaponChoiceOf({ id, look, points }: WeaponDefinition): WeaponCh
   return { id, bulk: look.bulk, grip: points.grip, support: points.support, muzzle: points.muzzle };
 }
 
-/** Whether `definition` is the player's: hers carries an arsenal, an enemy's one weapon. */
-export function isPlayer(definition: CharacterDefinition): definition is PlayerDefinition {
+/** Whether `definition` is a character's: hers carries an arsenal, an enemy's one weapon. */
+export function isCharacter(definition: FitDefinition): definition is CharacterDefinition {
   return 'arsenal' in definition;
 }
 
 /**
- * The weapon a character carries, by its id: an enemy's one, the player's first (on key 1, in her
- * hands as a game starts).
+ * The weapon a definition carries, by its id: an enemy's one, a character's first (on key 1, in
+ * her hands as a game starts).
  */
-export function carriedWeaponOf(definition: CharacterDefinition): string {
-  return isPlayer(definition) ? definition.loadout.weapons[0] : definition.weapon;
+export function carriedWeaponOf(definition: FitDefinition): string {
+  return isCharacter(definition) ? definition.loadout.weapons[0] : definition.weapon;
 }
 
 /**
  * The weapon of hers the Fit tab fits with a hold of its own (her rocket launcher, on her
  * shoulder): the first of her arsenal that has one in `holds`. `undefined` for an enemy, and for a
- * player who holds every weapon at her `hold`.
+ * character who holds every weapon at her `hold`.
  */
-export function ownHeldOf(definition: CharacterDefinition): string | undefined {
-  return isPlayer(definition)
+export function ownHeldOf(definition: FitDefinition): string | undefined {
+  return isCharacter(definition)
     ? definition.arsenal.find((id) => definition.holds?.[id] !== undefined)
     : undefined;
 }
 
 /**
- * `definition` carrying the weapon `id`: an enemy's one weapon, or the player's first (on key 1).
+ * `definition` carrying the weapon `id`: an enemy's one weapon, or a character's first (on key 1).
  * Already in her loadout, it trades places with her first; else it takes the first's place, and
  * joins her arsenal if it was not in it.
  */
-function carrying<D extends CharacterDefinition>(definition: D, id: string): D {
-  if (!isPlayer(definition)) {
+function carrying<D extends FitDefinition>(definition: D, id: string): D {
+  if (!isCharacter(definition)) {
     return { ...definition, weapon: id };
   }
 
@@ -191,11 +199,11 @@ function carrying<D extends CharacterDefinition>(definition: D, id: string): D {
 
 /**
  * A definition as the Fit tab's form starts with it, with the weapon it carries, one of
- * `weapons` (one it names that is not there starts as the first). A player with a weapon held at
- * a place of its own starts with that place.
+ * `weapons` (one it names that is not there starts as the first). A character with a weapon held
+ * at a place of its own starts with that place.
  */
 export function fitValuesOf(
-  definition: CharacterDefinition,
+  definition: FitDefinition,
   kind: FitKind,
   weapons: readonly WeaponDefinition[],
 ): FitValues {
@@ -204,7 +212,9 @@ export function fitValuesOf(
   const weapon = findWeapon(weapons, carriedWeaponOf(definition)) ?? weapons[0];
   const own = ownHeldOf(definition);
   const ownHold =
-    own === undefined || !isPlayer(definition) ? {} : { ownHold: { ...heldAt(definition, own) } };
+    own === undefined || !isCharacter(definition)
+      ? {}
+      : { ownHold: { ...heldAt(definition, own) } };
 
   return {
     look: Object.fromEntries(fitFields(kind).look.map(({ key }) => [key, tuning[key]])),
@@ -221,7 +231,7 @@ export function fitValuesOf(
  * is what it carries (`carrying`); her own-held weapon's hold goes into her `holds`. What the form
  * does not hold (colours, sounds, the rest of the tuning) is the definition's as it was.
  */
-export function fitDefinition<D extends CharacterDefinition>(definition: D, values: FitValues): D {
+export function fitDefinition<D extends FitDefinition>(definition: D, values: FitValues): D {
   const picked: ClipMap = Object.fromEntries(
     CLIP_FILES.flatMap((slot) => (values.clips[slot] ? [[slot, values.clips[slot]]] : [])),
   );
@@ -235,7 +245,7 @@ export function fitDefinition<D extends CharacterDefinition>(definition: D, valu
     delete fitted.clips;
   }
   const own = ownHeldOf(definition);
-  if (values.ownHold && own !== undefined && isPlayer(fitted)) {
+  if (values.ownHold && own !== undefined && isCharacter(fitted)) {
     fitted.holds = { ...fitted.holds, [own]: { ...values.ownHold } };
   }
 
@@ -243,8 +253,8 @@ export function fitDefinition<D extends CharacterDefinition>(definition: D, valu
 }
 
 /**
- * Which of the player's weapons the preview shows: the one she carries first, or her weapon with a
- * hold of its own.
+ * Which of a character's weapons the preview shows: the one she carries first, or her weapon with
+ * a hold of its own.
  */
 export type InHand = 'weapon' | 'ownHeld';
 

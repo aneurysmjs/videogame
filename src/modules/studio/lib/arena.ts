@@ -6,6 +6,7 @@ import {
 } from '@/modules/game/lib/content';
 import type { EnemyType } from '@/modules/game/lib/enemies';
 import { WEAPON_KEYS } from '@/modules/game/lib/inventory';
+import { defaultCharacter } from '@/modules/game/lib/loadout';
 import type { Tuning } from '@/modules/game/lib/tuning';
 
 /**
@@ -68,12 +69,15 @@ export function arenaTuning(content: Content, drones: boolean): Tuning {
 }
 
 /**
- * What she carries in the arena: her whole arsenal, on her keys in its order (as many as she has
- * keys), so every weapon of hers can be tried there. Over her cap of two, which only a pick is held
- * to: the game plays any loadout of her keys (`gameSetup`).
+ * What she carries in the arena: the first character (`defaultCharacter`), with her whole
+ * arsenal, on her keys in its order (as many as she has keys), so every weapon of hers can be
+ * tried there. Over her cap of two, which only a pick is held to: the game plays any loadout of
+ * her keys (`gameSetup`).
  */
-export function arenaLoadout({ player }: Pick<Content, 'player'>): Loadout {
-  return { character: player.id, weapons: player.arsenal.slice(0, WEAPON_KEYS.length) };
+export function arenaLoadout(content: Pick<Content, 'characters'>): Loadout {
+  const { id, arsenal } = defaultCharacter(content);
+
+  return { character: id, weapons: arsenal.slice(0, WEAPON_KEYS.length) };
 }
 
 /** How fast the arena can run: full speed down to a tenth. */
