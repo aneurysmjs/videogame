@@ -10,6 +10,7 @@ import {
 } from '@/modules/studio/infra/arena.schema';
 
 const FORM: ArenaForm = {
+  character: 'player',
   type: 'enemyType1',
   level: 'arena',
   count: 3,
@@ -50,7 +51,7 @@ describe('arenaSchema', () => {
     expect(arenaSchema.parse(FORM)).toEqual({ ...FORM, seed: 42 });
   });
 
-  it('refuses a count, a speed or a mode the arena does not have', () => {
+  it('refuses a count, a speed or a mode the arena does not have, and no character', () => {
     for (const changed of [
       { count: 0 },
       { count: 2.5 },
@@ -58,6 +59,7 @@ describe('arenaSchema', () => {
       { speed: 0.3 },
       { mode: 'sleeping' },
       { type: '' },
+      { character: '' },
     ]) {
       expect({ changed, ok: arenaSchema.safeParse({ ...FORM, ...changed }).success }).toEqual({
         changed,

@@ -202,7 +202,8 @@ describe('the Fit tab', () => {
     ).toBeInTheDocument();
     expect(
       weapon.getByText(
-        `Carried by the player and ${first.label}: a change here changes it for each.`,
+        // Named by her label: there is more than one character.
+        `Carried by ${HER.label} and ${first.label}: a change here changes it for each.`,
       ),
     ).toBeInTheDocument();
     // Its sliders are that weapon's now.

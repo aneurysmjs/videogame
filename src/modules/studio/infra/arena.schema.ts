@@ -23,6 +23,8 @@ const SPEED_MESSAGE: StudioMessageKey = 'workbench.arena.speed_invalid';
  * picked. `arenaSchema` checks them and gives what the arena runs with (`ArenaSettings`).
  */
 export interface ArenaForm {
+  /** The id of the character played: the first unless another is picked. */
+  character: string;
   type: string;
   /** The id of the level played. */
   level: string;
@@ -47,6 +49,7 @@ export const seedSchema = z
 
 /** What the arena runs with: `ArenaForm`, checked, the seed a number. */
 export const arenaSchema = z.strictObject({
+  character: z.string().min(1),
   type: z.string().min(1),
   level: z.string().min(1),
   count: z.int().min(1),

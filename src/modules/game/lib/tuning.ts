@@ -823,7 +823,7 @@ export const TUNING_FIELDS: TuningFields = {
       hint: 'tuning.character.speed.hint',
       min: 2,
       max: 12,
-      step: 0.5,
+      step: 0.1,
       unit: 'm/s',
     },
     {
@@ -832,7 +832,7 @@ export const TUNING_FIELDS: TuningFields = {
       hint: 'tuning.character.walkSpeed.hint',
       min: 1,
       max: 8,
-      step: 0.5,
+      step: 0.1,
       unit: 'm/s',
     },
     {

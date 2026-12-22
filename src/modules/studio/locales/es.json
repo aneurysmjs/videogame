@@ -242,7 +242,7 @@
   "tuning.launchers.backblastDamage.label": "Daño del chorro trasero",
   "tuning.launchers.backblastLength.hint": "Hasta dónde llega, detrás del tubo, el chorro de gas caliente al salir el cohete. Quien esté dentro resulta herido y lanzado hacia atrás; nunca quien dispara. Los cohetistas no disparan si hay un aliado dentro.",
   "tuning.launchers.backblastLength.label": "Alcance del chorro trasero",
-  "tuning.launchers.blastDamage.hint": "Salud que quita la explosión en su centro, a ti (de 100) y a un enemigo por igual.",
+  "tuning.launchers.blastDamage.hint": "Salud que quita la explosión en su centro, a ti y a un enemigo por igual.",
   "tuning.launchers.blastDamage.label": "Daño de la explosión",
   "tuning.launchers.blastPush.hint": "El impulso que da la explosión en su centro a los pedazos de lo cortado y a las granadas, menor hacia el borde: un pedazo el doble de pesado sale con la mitad de velocidad.",
   "tuning.launchers.blastPush.label": "Empuje de la explosión",

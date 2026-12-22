@@ -65,6 +65,19 @@ const CONTENT: Content = {
   ],
 };
 
+const [HER] = TEST_CONTENT.characters;
+/** A second character: her weapons the other way round, and more health than hers. */
+const HIM = {
+  ...HER,
+  id: 'him',
+  label: 'Him',
+  order: HER.order + 1,
+  arsenal: [...HER.arsenal].reverse(),
+  tuning: { ...HER.tuning, health: HER.tuning.health + 25 },
+};
+/** The arena's content with the two of them. */
+const TWO: Content = { ...CONTENT, characters: [HER, HIM] };
+
 /** How many patrols the level the game was started on has: its enemies. */
 function patrolsPlayed(params: CreateGameParams): number {
   return params.content ? levelOf(params.content, params.level).enemies.length : 0;
@@ -109,6 +122,37 @@ describe('the Arena tab', () => {
     expect(params.seed).toBe(MIN_SEED);
     expect(screen.getByLabelText('Seed')).toHaveValue(String(MIN_SEED));
     expect(handle.setTimeScale).toHaveBeenCalledWith(1);
+  });
+
+  it('has no character to pick while there is one', async () => {
+    await renderArena();
+
+    expect(screen.queryByRole('combobox', { name: 'Character' })).not.toBeInTheDocument();
+  });
+
+  it('plays the character picked, of two, in a new game: his whole arsenal, all of his health', async () => {
+    const user = userEvent.setup();
+    await renderArena({ content: TWO });
+    const first = current();
+    const picker = screen.getByRole('combobox', { name: 'Character' });
+
+    // The first until another is picked.
+    expect(picker).toHaveTextContent(HER.label);
+    expect(first.params.loadout).toEqual(TEST_HER_FOUR);
+    expect(await screen.findByText(`of ${HER.tuning.health}`)).toBeInTheDocument();
+
+    await user.click(picker);
+    await user.click(await screen.findByRole('option', { name: HIM.label }));
+
+    await vi.waitFor(() => expect(games.started).toHaveLength(2));
+    expect(first.handle.dispose).toHaveBeenCalled();
+    expect(current().params.loadout).toEqual({ character: HIM.id, weapons: HIM.arsenal });
+    expect(current().params.tuning?.characters[HIM.id].health).toBe(HIM.tuning.health);
+    expect(current().params.seed).toBe(first.params.seed);
+    // All of it, out of his.
+    expect((await screen.findByText(`of ${HIM.tuning.health}`)).parentElement).toHaveTextContent(
+      `${HIM.tuning.health} of ${HIM.tuning.health}`,
+    );
   });
 
   it('changes what the enemies do, the speed, the drones and the player in the game running', async () => {

@@ -1,7 +1,8 @@
 # The characters' models
 
 Each character has a folder here: **`player/`** is the main character, **`vlad/`** is Vlad (the
-soldier's and the rocketeer's model; the folder was `enemy-type-1/` until December 2026) and
+soldier's and the rocketeer's model, and the second character's, `content/characters/vlad.json`,
+played only in the workbench's Arena for now; the folder was `enemy-type-1/` until December 2026) and
 **`enemy-type-2/`** the runner's. Which folder is whose is said by the character's definition in
 `content/` (its `model`): `content/enemies/soldier.json` names `vlad`, so a new type of enemy can
 reuse a folder or name a new one.

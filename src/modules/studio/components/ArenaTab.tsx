@@ -45,7 +45,7 @@ import { loadEngine } from '@/modules/game/infra/loadEngine';
 import type { Content } from '@/modules/game/lib/content';
 import { type EnemyMode, ENEMY_MODES } from '@/modules/game/lib/enemies';
 import { type HudState, initialHud, reportHealth, weaponSlots } from '@/modules/game/lib/hud';
-import { characterOf } from '@/modules/game/lib/loadout';
+import { characterOf, defaultCharacter } from '@/modules/game/lib/loadout';
 import { PhysicsDebugLegend } from '@/modules/studio/components/PhysicsDebugLegend';
 import { usePhysicsDebug } from '@/modules/studio/hooks/usePhysicsDebug';
 import {
@@ -68,6 +68,8 @@ type ArenaControl = Control<ArenaForm, unknown, ArenaSettings>;
 
 /** What a game in the arena was started with: a new one is started when any of it changes. */
 interface Run {
+  /** The id of the character played. */
+  character: string;
   type: string;
   level: string;
   count: number;
@@ -78,6 +80,14 @@ interface Run {
 
 /** How many enemies it starts with, when nothing says otherwise. */
 const COUNT = 3;
+
+/**
+ * All of the health of the character `id` of `content`: her file's, as the arena plays her numbers
+ * (`arenaTuning`).
+ */
+function healthOf(content: Content, id: string): number {
+  return characterOf(content, id).tuning.health;
+}
 
 /** How many patrols the level `id` of `content` has: 0 for one it lacks. */
 function patrolsOf(content: Content, id: string): number {
@@ -125,9 +135,9 @@ export interface ArenaTabProps {
 
 /**
  * The workbench's Arena tab: the real game (`createGame`) in a small level (`arenaLevel`) with a
- * roster of one type, to watch it walk, fire, be cut and fall. How many there are, the type and
- * the seed start a new game; what the enemies do, whether the player can be hurt, the drones and
- * the speed change the game running. Paused, it goes a step at a time. A seed replays a fight:
+ * roster of one type, to watch it walk, fire, be cut and fall. The character played (picked from
+ * two), how many there are, the type and the seed start a new game; what the enemies do, whether
+ * the player can be hurt, the drones and the speed change the game running. Paused, it goes a step at a time. A seed replays a fight:
  * the same seed, the same moves, the same game.
  */
 export const ArenaTab: FC<ArenaTabProps> = ({
@@ -137,12 +147,6 @@ export const ArenaTab: FC<ArenaTabProps> = ({
   initialCount = COUNT,
 }) => {
   const { t } = useStudioTranslation();
-  /** What she carries: her whole arsenal on her keys, so every weapon of hers can be tried. */
-  const loadout = useMemo(() => arenaLoadout(content), [content]);
-  /** Her weapons on their keys, as the controls list them. */
-  const slots = useMemo(() => weaponSlots(content, loadout), [content, loadout]);
-  /** All of her health: her file's, as the arena plays her numbers (`arenaTuning`). */
-  const maxHealth = characterOf(content, loadout.character).tuning.health;
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Game | null>(null);
   const [status, setStatus] = useState<Status>('loading');
@@ -154,6 +158,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({
     const level = openingLevel(content, initialLevel);
 
     return {
+      character: defaultCharacter(content).id,
       type: content.enemies[0]?.id ?? '',
       level,
       count: Math.max(1, Math.min(initialCount, patrolsOf(content, level))),
@@ -169,12 +174,19 @@ export const ArenaTab: FC<ArenaTabProps> = ({
   /** The latest valid settings: what a new game starts with, and what is applied as it runs. */
   const settings = useRef(initial);
   const [run, setRun] = useState<Run>({
+    character: initial.character,
     type: initial.type,
     level: initial.level,
     count: initial.count,
     seed: initial.seed,
     session: 0,
   });
+  /** What she carries: her whole arsenal on her keys, so every weapon of hers can be tried. */
+  const loadout = useMemo(() => arenaLoadout(content, run.character), [content, run.character]);
+  /** Her weapons on their keys, as the controls list them. */
+  const slots = useMemo(() => weaponSlots(content, loadout), [content, loadout]);
+  /** All of her health, the HUD's max. */
+  const maxHealth = healthOf(content, run.character);
 
   // What the game reports goes into stores: only what shows it is drawn again.
   const [hud] = useState(() => createLatest<HudState>(initialHud(maxHealth)));
@@ -201,12 +213,14 @@ export const ArenaTab: FC<ArenaTabProps> = ({
   /** The physics debug view, once switched on and loaded: drawn over every game it starts. */
   const debug = usePhysicsDebug(useWatch({ control, name: 'debug' }));
 
-  /** A new game with `next`'s type, count and seed. */
+  /** A new game with `next`'s character, type, count and seed. */
   const restart = (next: ArenaSettings) => {
     setStatus('loading');
     enemiesDown.set(0);
-    onPlayerHealth(maxHealth);
+    // All of the health of who plays it: a new game, not a hit.
+    hud.set(initialHud(healthOf(content, next.character)));
     setRun(({ session }) => ({
+      character: next.character,
       type: next.type,
       level: next.level,
       count: next.count,
@@ -215,8 +229,9 @@ export const ArenaTab: FC<ArenaTabProps> = ({
     }));
   };
 
-  // What changes the game running is applied to it; the type or how many start a new one. The
-  // seed starts one only when asked (Restart, Enter, New seed), not at every digit typed.
+  // What changes the game running is applied to it; the character, the type or how many start a
+  // new one. The seed starts one only when asked (Restart, Enter, New seed), not at every digit
+  // typed.
   const report = useEffectEvent((values: unknown) => {
     const parsed = arenaSchema.safeParse(values);
     if (!parsed.success) {
@@ -247,7 +262,12 @@ export const ArenaTab: FC<ArenaTabProps> = ({
       setValue('count', most);
       return;
     }
-    if (next.type !== run.type || next.count !== run.count || next.level !== run.level) {
+    if (
+      next.character !== run.character ||
+      next.type !== run.type ||
+      next.count !== run.count ||
+      next.level !== run.level
+    ) {
       restart(next);
     }
   });
@@ -450,6 +470,38 @@ export const ArenaTab: FC<ArenaTabProps> = ({
         </Group>
 
         <Group title={t('workbench.arena.player')}>
+          {/* A character is picked from two, as in the editor. */}
+          {content.characters.length > 1 && (
+            <Controller
+              name="character"
+              control={control}
+              render={({ field }) => (
+                <Labelled label={t('editor.character.pick')}>
+                  {(labelId) => (
+                    <Select
+                      value={field.value}
+                      onValueChange={(next) => next && field.onChange(next)}
+                    >
+                      <SelectTrigger aria-labelledby={labelId} className="w-full">
+                        <SelectValue>
+                          {(value: string | null) =>
+                            content.characters.find(({ id }) => id === value)?.label ?? ''
+                          }
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {content.characters.map(({ id, label }) => (
+                          <SelectItem key={id} value={id}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </Labelled>
+              )}
+            />
+          )}
           <Toggle
             name="untouchable"
             label={t('workbench.arena.untouchable')}
