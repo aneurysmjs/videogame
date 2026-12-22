@@ -3,9 +3,11 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   characterAnimationsPath,
+  characterModel,
   characterModelPath,
   findCharacterModel,
 } from '@/modules/game/infra/characterModels';
+import { CONTENT } from '@/modules/game/infra/content';
 
 const dir = '../assets/characters';
 
@@ -104,5 +106,13 @@ describe('the animation files in assets/characters', () => {
     const empty = files.filter((path) => (contentsOf(path).animations ?? []).length === 0);
 
     expect(empty.map((path) => path.slice(root.length + 1))).toEqual([]);
+  });
+});
+
+describe('the shipped definitions', () => {
+  it('each name a folder with its model: one missing is drawn as a stand-in, and no check says so', () => {
+    const named = [CONTENT.player.model, ...CONTENT.enemies.map(({ model }) => model)];
+
+    expect(named.filter((name) => characterModel(name) === null)).toEqual([]);
   });
 });

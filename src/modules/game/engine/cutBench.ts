@@ -90,10 +90,10 @@ export const CUT_BENCH: CutBenchPlan = {
 export const BENCH_SEED = 1;
 
 /**
- * The character whose cuts are timed: the soldier, 10,000 triangles as every shipped character,
- * on which the review's numbers were taken.
+ * The character whose cuts are timed: Vlad, the soldier's model, 10,000 triangles as every shipped
+ * character, on which the review's numbers were taken.
  */
-export const BENCH_BODY = 'enemy-type-1';
+export const BENCH_BODY = 'vlad';
 
 /** How the bench's cuts mark their pieces, as the game's do: at one time, the plain face. */
 const BENCH_MARKS: CutMarks = { now: 0, faceOf: () => 0 };
