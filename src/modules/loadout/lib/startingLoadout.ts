@@ -1,5 +1,11 @@
-import type { DefaultLoadout, Loadout, CharacterDefinition } from '@/modules/game/lib/content';
+import type {
+  CharacterDefinition,
+  Content,
+  DefaultLoadout,
+  Loadout,
+} from '@/modules/game/lib/content';
 import {
+  defaultCharacter,
   defaultLoadout,
   findCharacter,
   type LoadoutContent,
@@ -8,7 +14,7 @@ import {
 
 /**
  * The loadout the screen opens with: the player's last pick, or what of it still passes, else her
- * own. A pick kept from before may no longer pass (a weapon gone from her arsenal, a lower cap, a
+ * own; and the character it opens on: the one picked last, else the first. A pick kept from before may no longer pass (a weapon gone from her arsenal, a lower cap, a
  * second beam): what still passes is kept rather than all of it lost, by the one rule
  * (`loadoutProblems`), never a second copy of it.
  */
@@ -57,4 +63,22 @@ export function startingLoadout({ content, character, saved }: StartingLoadoutPa
     fromSaved ??
     keptLoadout(defaultLoadout(character), { content }) ?? { character: character.id, weapons: [] }
   );
+}
+
+export interface StartingCharacterParams {
+  /** Who may play. */
+  content: Pick<Content, 'characters'>;
+  /** The character picked last, by her id (`readLastCharacter`), or `null`. */
+  saved: string | null;
+}
+
+/**
+ * Who the screen opens on: the character picked last while the content still has her, else the
+ * first (`defaultCharacter`).
+ */
+export function startingCharacter({
+  content,
+  saved,
+}: StartingCharacterParams): CharacterDefinition {
+  return (saved === null ? null : findCharacter(content, saved)) ?? defaultCharacter(content);
 }

@@ -19,7 +19,7 @@ import {
 import { LoadoutScreen } from '@/modules/loadout/components/LoadoutScreen';
 import { Landing } from './Landing';
 
-/** Who the loadout screen picks for: the first character, until there is a picker (phase 5). */
+/** Who the loadout screen picks for: the first character, until it shows the picker (phase 6). */
 const DEFAULT_CHARACTER = defaultCharacter(CONTENT);
 
 /**

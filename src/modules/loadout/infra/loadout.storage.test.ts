@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as z from 'zod';
 import { savedPicksSchema } from '@/modules/loadout/infra/loadout.schema';
 import {
   parsePicks,
   PICKS_STORAGE_KEY,
+  readLastCharacter,
   readPick,
+  saveLastCharacter,
   savePick,
 } from '@/modules/loadout/infra/loadout.storage';
 
@@ -108,5 +111,101 @@ describe('saving a pick', () => {
 
     expect(() => savePick({ character: 'player', weapons: ['laser'] })).not.toThrow();
     expect(localStorage.getItem(PICKS_STORAGE_KEY)).toBeNull();
+  });
+});
+
+describe('the character picked last', () => {
+  it('is none with nothing kept, and in a value of the shape before it (no character)', () => {
+    expect(readLastCharacter()).toBeNull();
+
+    keep({ version: 1, picks: { player: { weapons: ['laser'] } } });
+
+    expect(readLastCharacter()).toBeNull();
+    expect(readPick('player')).toEqual({ weapons: ['laser'] });
+  });
+
+  it('is kept as it is picked, beside the picks, which it leaves alone', () => {
+    keep({ version: 1, picks: { player: { weapons: ['laser'] }, vlad: { weapons: ['rifle'] } } });
+
+    saveLastCharacter('vlad');
+
+    expect(readLastCharacter()).toBe('vlad');
+    expect(kept()).toEqual({
+      version: 1,
+      character: 'vlad',
+      picks: { player: { weapons: ['laser'] }, vlad: { weapons: ['rifle'] } },
+    });
+    expect(savedPicksSchema.safeParse(kept()).success).toBe(true);
+  });
+
+  it('stays as a pick is saved: saving a pick drops neither field', () => {
+    saveLastCharacter('vlad');
+
+    savePick({ character: 'vlad', weapons: ['laser'] });
+    savePick({ character: 'player', weapons: ['rifle'] });
+
+    expect(kept()).toEqual({
+      version: 1,
+      character: 'vlad',
+      picks: { vlad: { weapons: ['laser'] }, player: { weapons: ['rifle'] } },
+    });
+  });
+
+  it('is none for a bad value, which loses itself alone: the picks still read', () => {
+    for (const character of ['', 'x'.repeat(65), 7, null, ['vlad']]) {
+      keep({ version: 1, character, picks: { player: { weapons: ['laser'] } } });
+
+      expect(readLastCharacter()).toBeNull();
+      expect(readPick('player')).toEqual({ weapons: ['laser'] });
+    }
+
+    savePick({ character: 'player', weapons: ['rifle'] });
+
+    expect(kept()).toEqual({ version: 1, picks: { player: { weapons: ['rifle'] } } });
+  });
+
+  it('is none in a version this code does not know, which saving it writes over', () => {
+    keep({ version: 2, character: 'vlad', picks: { vlad: { weapons: ['rifle'] } } });
+
+    expect(readLastCharacter()).toBeNull();
+
+    saveLastCharacter('player');
+
+    expect(kept()).toEqual({ version: 1, character: 'player', picks: {} });
+  });
+
+  it('is none, and throws nothing, without storage', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full');
+    });
+
+    expect(() => saveLastCharacter('vlad')).not.toThrow();
+    expect(readLastCharacter()).toBeNull();
+  });
+});
+
+describe('a value with the character picked last, read by the code deployed before it', () => {
+  /**
+   * The schemas that code reads with (main at dc22ba7, before phase 5 of the character system),
+   * copied rather than imported, so a change here cannot change them.
+   */
+  const DEPLOYED_ENVELOPE = z.object({
+    version: z.literal(1),
+    picks: z.record(z.string(), z.unknown()),
+  });
+  const DEPLOYED_PICK = z.object({ weapons: z.array(z.string().min(1).max(64)).max(16) });
+
+  it('reads as the same version, every pick as it was: its envelope ignores the field', () => {
+    savePick({ character: 'player', weapons: ['laser'] });
+    saveLastCharacter('vlad');
+    savePick({ character: 'vlad', weapons: ['rifle', 'launcher'] });
+
+    const envelope = DEPLOYED_ENVELOPE.parse(kept());
+
+    expect(DEPLOYED_PICK.parse(envelope.picks.player)).toEqual({ weapons: ['laser'] });
+    expect(DEPLOYED_PICK.parse(envelope.picks.vlad)).toEqual({ weapons: ['rifle', 'launcher'] });
   });
 });

@@ -2,8 +2,9 @@ import type { MessageKey } from '@/lib/i18n';
 
 /**
  * What a picker offers: things to pick, each in a group, each with its numbers. Nothing here knows
- * what the things are: her weapons are one catalog (`weaponCatalog`); her characters and a drone's
- * bays will be others, shown by the same picker under their own slot rules (`SlotRules`).
+ * what the things are: her weapons are one catalog (`weaponCatalog`); a drone's bays will be
+ * another, shown by the same picker under their own slot rules (`SlotRules`). The characters
+ * share its items' shape (`characterCatalog`), as radio cards rather than slots.
  */
 
 /**

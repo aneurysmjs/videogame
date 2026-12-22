@@ -1,0 +1,103 @@
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  TEST_CONTENT,
+  TEST_GRENADE_LAUNCHER,
+  TEST_GUN,
+  TEST_LASER,
+  TEST_LAUNCHER,
+} from '@/modules/game/lib/fixtures';
+import {
+  PICKS_STORAGE_KEY,
+  readLastCharacter,
+  readPick,
+  saveLastCharacter,
+} from '@/modules/loadout/infra/loadout.storage';
+import { TEST_HIM, TEST_TWO_CHARACTERS } from '@/modules/loadout/lib/testCharacters';
+import { useLoadoutPick } from './useLoadoutPick';
+
+const [HER] = TEST_CONTENT.characters;
+const content = TEST_TWO_CHARACTERS;
+
+afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
+});
+
+const opened = () => renderHook(() => useLoadoutPick({ content, character: HER }));
+
+describe('the pick on the screen', () => {
+  it('opens on the character it is given, whoever was picked last', () => {
+    saveLastCharacter(TEST_HIM.id);
+
+    const { result } = opened();
+
+    expect(result.current.loadout).toEqual({ character: HER.id, weapons: HER.loadout.weapons });
+  });
+
+  it('becomes his own weapons as he is picked, never hers carried over', () => {
+    const { result } = opened();
+
+    act(() => result.current.pickWeapons([TEST_LASER.id]));
+    act(() => result.current.pickCharacter(TEST_HIM.id));
+
+    expect(result.current.loadout).toEqual({
+      character: TEST_HIM.id,
+      weapons: [TEST_GUN.id, TEST_GRENADE_LAUNCHER.id],
+    });
+    expect(readLastCharacter()).toBe(TEST_HIM.id);
+  });
+
+  it('brings each character his own weapons back, switching back and forth, and keeps both', () => {
+    const { result } = opened();
+
+    act(() => result.current.pickWeapons([TEST_LASER.id, TEST_GUN.id]));
+    act(() => result.current.pickCharacter(TEST_HIM.id));
+    act(() => result.current.pickWeapons([TEST_GRENADE_LAUNCHER.id, TEST_LAUNCHER.id]));
+    act(() => result.current.pickCharacter(HER.id));
+
+    expect(result.current.loadout).toEqual({
+      character: HER.id,
+      weapons: [TEST_LASER.id, TEST_GUN.id],
+    });
+
+    act(() => result.current.pickCharacter(TEST_HIM.id));
+
+    expect(result.current.loadout).toEqual({
+      character: TEST_HIM.id,
+      weapons: [TEST_GRENADE_LAUNCHER.id, TEST_LAUNCHER.id],
+    });
+    expect(readPick(HER.id)).toEqual({ weapons: [TEST_LASER.id, TEST_GUN.id] });
+    expect(readPick(TEST_HIM.id)).toEqual({
+      weapons: [TEST_GRENADE_LAUNCHER.id, TEST_LAUNCHER.id],
+    });
+    expect(readLastCharacter()).toBe(TEST_HIM.id);
+  });
+
+  it('opens a character on what of his kept pick still passes', () => {
+    localStorage.setItem(
+      PICKS_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        picks: { [TEST_HIM.id]: { weapons: ['gone', TEST_LASER.id] } },
+      }),
+    );
+    const { result } = opened();
+
+    act(() => result.current.pickCharacter(TEST_HIM.id));
+
+    expect(result.current.loadout).toEqual({ character: TEST_HIM.id, weapons: [TEST_LASER.id] });
+  });
+
+  it('changes nothing, and keeps nothing, as the one already picked is picked again', () => {
+    const { result } = opened();
+    const before = result.current.loadout;
+    const save = vi.spyOn(Storage.prototype, 'setItem');
+
+    act(() => result.current.pickCharacter(HER.id));
+
+    expect(result.current.loadout).toBe(before);
+    expect(save).not.toHaveBeenCalled();
+    expect(readLastCharacter()).toBeNull();
+  });
+});

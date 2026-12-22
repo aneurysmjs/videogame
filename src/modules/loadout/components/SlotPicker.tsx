@@ -54,7 +54,7 @@ export interface SlotPickerProps<C extends string> {
 
 /**
  * Slots filled from a catalog, knowing nothing of what its items are: her weapons on her keys now,
- * a character or a drone's bays later, each under its own rules.
+ * a drone's bays later, each under its own rules (a character is one of several: `CharacterPicker`).
  *
  * - **The slots** are a radio group: the one checked is where the next item pressed goes
  *   (`targetSlot`: the one chosen, else the first empty, else the last). A click, a tap or the

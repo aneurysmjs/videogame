@@ -5,7 +5,9 @@ The screen a player picks her loadout on before a game: phase 4 of the owner's l
 before the first game of a visit, Enter starts a game with the pick, and "Change weapons" on the
 exit screen and in the pause menu brings it back (see "The flow at `/`"). The rules it follows
 are the game's (`lib/loadout.ts`, `lib/slots.ts`: see [docs/game/weapons.md](game/weapons.md)'s
-"Her loadout's rules").
+"Her loadout's rules"). The characters' picker is phase 5 of the owner's character system
+(2026-12-22): built and tested, but not on the screen until phase 6 (see "The characters'
+picker").
 
 ## What it holds
 
@@ -15,15 +17,21 @@ src/modules/loadout/
   lib/picker.ts                # targetSlot, chooseSlot, pressItem, slotsOf, PickProblem: picking, pure
   lib/weaponCatalog.ts         # her weapons as a catalog (weaponCatalog), its groups, problems worded
   lib/weaponStats.ts           # WeaponStats, WEAPON_STATS, weaponStats, sustainedDamage
-  lib/startingLoadout.ts       # keptLoadout, startingLoadout: what the screen opens with
+  lib/characterCatalog.ts      # CharacterStats, CHARACTER_STATS, characterStats, characterCatalog
+  lib/startingLoadout.ts       # keptLoadout, startingLoadout, startingCharacter: what the screen
+                               #   opens with, and on whom
   lib/start.ts                 # startable: the pick Start plays, or none while it has a problem
   lib/testCatalog.ts           # tests only: 40 made-up drones in groups, and three shapes of slots
+  lib/testCharacters.ts        # tests only: TEST_HIM, a second character, and TEST_TWO_CHARACTERS
   infra/loadout.schema.ts      # the saved picks' zod schemas, versioned
-  infra/loadout.storage.ts     # readPick, savePick, parsePicks (localStorage)
-  hooks/useLoadoutPick.ts      # the pick on the screen: read once as it opens, kept on each change
+  infra/loadout.storage.ts     # readPick, savePick, readLastCharacter, saveLastCharacter,
+                               #   parsePicks (localStorage)
+  hooks/useLoadoutPick.ts      # the pick on the screen: read once as it opens, kept on each change,
+                               #   pickWeapons and pickCharacter
   components/SlotPicker.tsx    # the generic picker: slots, a status line, the catalog's cards
   components/StatTable.tsx     # an item's numbers by its kind's rows
   components/WeaponStep.tsx    # the Weapons step: her arsenal in the picker
+  components/CharacterPicker.tsx # the characters as radio cards, each with its numbers
   components/LoadoutScreen.tsx # the screen: its bar (title, what she carries, Start) over the
                                #   Weapons step on her kept pick
 ```
@@ -44,11 +52,17 @@ src/modules/loadout/
   content hash (`a22e7cb37eb6012c`) and the levels' content versions stayed as they were. Phase 5
   changed her file's own loadout, so the content hash and the levels' content versions changed
   (leaderboard bests start again, and a merge redeploys the game server): see
-  [docs/game/weapons.md](game/weapons.md)'s "The flow at `/`".
+  [docs/game/weapons.md](game/weapons.md)'s "The flow at `/`". The characters' picker (phase 5
+  of the character system) changed nothing of the game either: its numbers come from
+  `characterTuningOf`; the content hash (`e1b2f82e49957f56`), the rules hash and the levels'
+  content versions stayed as they were.
 
 ## The generic picker: slots filled from a catalog
 
-It knows nothing of weapons, so a character picker and a drone's bays use it as it is.
+It knows nothing of weapons, so a drone's bays will use it as it is. The characters do not: one
+of several is picked, which is a radio choice, and slots would only add clutter (a slot to
+target, its × and ← buttons, a line on where the next one goes) around one radio group. They are
+radio cards (see "The characters' picker"), reusing its items' shape and its `StatTable`.
 
 - **A catalog** (`Catalog`) is its items (`CatalogItem`: `id`, `label`, `category`, `stats`) and
   its groups in order (`categories`); `groupsOf` shows them by group, leaving out an empty one. A
@@ -125,12 +139,57 @@ launcher 40 blast and 10 direct over 3.5 m, 20 a minute, 60 m; her grenade launc
 6 a salvo out to 20 m; her laser 4 s before it overheats, 2 s to cool. A weapon retuned in the
 editor shows its new numbers: the screen is given the tuning.
 
+## The characters' picker
+
+Phase 5 of the owner's character system (2026-12-22): built in this module, seen only in its
+tests and a scratch page. The screen at `/` still shows her weapons alone and plays the first
+character (`Home` hands it `defaultCharacter(CONTENT)`); phase 6 puts the picker on it.
+
+- **Their numbers** (`CHARACTER_STATS`, a `StatFields<CharacterStats>` built as `WEAPON_STATS`
+  is): Health (no unit, 0 digits), Run speed and Walk speed (m/s, 1 digit), from
+  `characterTuningOf({ tuning, character })`, never from a second reading of the file, so a
+  character retuned (an admin's draft) shows his new numbers. As shipped: Alice 100, 6 and 3;
+  Vlad 125, 5.4 and 2.7 (5,4 in Spanish and Russian: `StatTable` writes the player's digits).
+- **The catalog** (`characterCatalog({ content, tuning })`): every character of
+  `content.characters`, in order, each by its id, its label (content, not translated) and its
+  numbers. Its items are a `CatalogItem` without a `category` (`CharacterItem`): a single group
+  would only be noise, so there is no `Catalog`.
+- **`CharacterPicker`** (`content`, `tuning`, `value`, `onPick(id)`; controlled, a choice
+  applies as it is made, no react-hook-form, as with her weapons):
+  - native radios in a group named "Character" (`loadout.character.title`): a `fieldset` with
+    the radiogroup role, its legend the name;
+  - each card is a `<label>` round its radio, so a click or a tap anywhere on it picks it, the
+    numbers included; it shows the name, then the `StatTable`. The radio is named by the name
+    alone and described by the numbers;
+  - Tab reaches the checked one, and the arrow keys move between them and pick, as radios do;
+  - the picked card has a check in a filled circle (an empty circle on the others), not only
+    its colour; every card has a focus ring and is at least 44 px tall;
+  - the cards sit in a row (the weapons' grid: two columns from `sm`, three from `lg`), one
+    under the other on a phone. No portrait and no letter tile: phase 7.
+  - It shows whatever it is given; the screen will show it only from two characters (phase 6).
+- **Each character keeps his own weapons**: `useLoadoutPick` gains `pickCharacter(id)`. A switch
+  opens on the new one's kept pick, or what of it still passes, else his own
+  (`startingLoadout` with `readPick(id)`), never the weapons of the one before; the one already
+  picked changes nothing. `pickWeapons` saves under the character on screen. The hook still
+  opens on the character it is given: `startingCharacter({ content, saved })` (the one picked
+  last while the content has him, else `defaultCharacter`) is for what holds the screen, from
+  phase 6.
+
 ## The pick, kept
 
 - **In this browser now, on the account later, in the same shape** (`infra/loadout.schema.ts`):
-  `{ version: 1, picks: { <character id>: { weapons: [...] } } }` under `loadout-picks`. A pick is
-  her `DefaultLoadout` (the character is its key; the typecheck holds the two together). Ids are
-  1 to 64 characters, 16 weapons at most.
+  `{ version: 1, character?: <id>, picks: { <character id>: { weapons: [...] } } }` under
+  `loadout-picks`. A pick is her `DefaultLoadout` (the character is its key; the typecheck holds
+  the two together). Ids are 1 to 64 characters, 16 weapons at most.
+- **The character picked last** (`character`, phase 5 of the character system) is a field a
+  value may leave out, in version 1: a new version would have thrown away every player's saved
+  weapons. `readLastCharacter` parses it apart from the picks, so a bad one (not 1 to 64
+  characters) is no character and loses nothing else; a value without it is no character. It is
+  written only as a character is picked (`saveLastCharacter`), and `savePick` keeps it as it
+  writes. Both versions of the code read both shapes: the code before it reads a value with it
+  (its envelope is a `z.object`, which ignores a field it does not know: a test holds that with
+  a copy of its schemas), and its `savePick` writes one without it, which only means opening on
+  the first character. Until phase 6, nothing a player does writes it.
 - **Read and parsed, never trusted** (`readPick`): nothing kept, no JSON, another version (older
   or newer) or a pick that does not parse is no pick; one character's bad pick loses that pick
   alone (`storedPicksSchema` leaves each unread until asked). Reading never writes.
@@ -143,7 +202,8 @@ editor shows its new numbers: the screen is given the tuning.
   Her file's own is two since phase 5 (the assault rifle on 1, the rocket launcher on 2), within
   her cap, so a player with no pick opens with it whole; until then it was her four, and this
   repair kept her first two. A character there is not has no pick. With none of her own passing
-  either, the screen opens empty and says so.
+  either, the screen opens empty and says so. The character it opens on (`startingCharacter`,
+  from phase 6): the one picked last while the content still has him, else the first.
 
 ## The flow at `/`
 
@@ -195,11 +255,10 @@ src/modules/game/infra/loadEngine.ts # loadEngine, preloadEngine: the engine fet
 
 ## How it grows
 
-- **Characters**: a `characters` catalog (`id`, label, health, speed as its stats) in a slot of
-  `{ min: 1, max: 1, distinct: true, ordered: false }`, with its own `StatFields`; the screen
-  holds the whole `Loadout` and gains a step. The characters are a list already
-  (`Content.characters`, a file each in `content/characters/`): `Home` hands the screen the first,
-  `defaultCharacter(CONTENT)`, until that step picks one.
+- **Characters**: built (phase 5 of the character system: radio cards, not a slot, see "The
+  characters' picker"), not on the screen until phase 6. There it goes above Weapons, from two
+  characters; `Home` opens on `startingCharacter` instead of `defaultCharacter(CONTENT)`, and
+  the bar names who plays. Portraits come in phase 7.
 - **Drones**: a catalog per drone type, its bays as `{ min, max, distinct: false, ordered: false }`
   (the picker's tests already play on 40 made-up drones in bays: repeats, no toggle, no moves). A
   loadout gains `drones`, and `loadoutProblems` its checks, which the screen words as it does her
@@ -220,6 +279,13 @@ page, and the i18n chunk grew by 0.2 KB. The engine's chunks are not in it: they
 while the screen shows. No dependency was added. (Phase 4's throwaway build, `Home` rendering the
 screen as phase 5 would, measured 4.2 KB more, on another count of the same files.)
 
+Phase 5 of the character system, `main` before and after, measured the same way: the JS a
+player's first page loads grew by 222 bytes gzipped, from 317.1 KB to 317.3 KB (22 files each),
+all of the build's JS from 2,333.3 KB to 2,333.5 KB. The picker and its stat table are in no
+chunk (nothing imports them until phase 6); what grew is the i18n chunk (97 bytes: the four
+new keys, in the three languages it holds) and the routes' chunk (132 bytes: the screen's hook
+and storage, with `pickCharacter` and the last character).
+
 ## Tests
 
 - `lib/picker.test.ts`: the made-up catalog of 40 (groups, `itemOf`), the target slot, pressing
@@ -232,11 +298,21 @@ screen as phase 5 would, measured 4.2 KB more, on another count of the same file
 - `lib/weaponCatalog.test.ts`: her arsenal as a catalog, its groups, its numbers as tuned, a
   missing file; every problem worded.
 - `lib/startingLoadout.test.ts`: what is kept of a pick, and what the screen opens with (her own
-  whole; one over her cap held to it).
+  whole; one over her cap held to it); the character it opens on (kept, gone, none).
+- `lib/characterCatalog.test.ts`: the characters' rows (each once, named in every language),
+  their numbers on the fixtures, a character retuned, the catalog in order.
 - `lib/start.test.ts`: the pick Start plays, and none for each kind of problem.
 - `home/lib/visit.test.ts`: a visit's screens, and the loadout played.
 - `infra/loadout.storage.test.ts`: parsing, reading per character, saving beside the others,
-  another version, no storage.
+  another version, no storage; the character picked last read and saved, the picks left alone,
+  a value in the old shape, a bad value, another version, and a value with it read by a copy of
+  the schemas of the code deployed before it.
+- `hooks/useLoadoutPick.test.ts` (`TEST_TWO_CHARACTERS`): the character given first whoever was
+  picked last; switching back and forth brings each his own weapons, never the other's, and
+  keeps both; the one picked again changes and keeps nothing.
+- `components/CharacterPicker.test.tsx`: through the DOM with `user-event`: the group and which
+  radio is checked, the numbers describing it, the check, a click on a name, a tap on the
+  numbers, Tab and the arrow keys, her alone, a character retuned, Spanish and Russian digits.
 - `components/SlotPicker.test.tsx` (the made-up kind with words of its own) and
   `components/LoadoutScreen.test.tsx` (`TEST_CONTENT`): through the DOM with `user-event`,
   mouse and keyboard (Tab, Enter, Space, the arrows), the kept pick, Spanish; Start focused,
@@ -274,3 +350,15 @@ showed the draft's numbers (the assault rifle's damage 31), Start opened the gam
 and Physics debug buttons, and Change weapons from the menu ended the run as `exit` and showed
 the screen without reading the draft again. At 390 × 844 in Russian, the bar put Start under the
 line.
+
+The characters' picker (phase 5 of the character system): a scratch page mounting the real
+`CharacterPicker` with `useLoadoutPick` and `WeaponStep` below it, on `CONTENT`, then on a
+retuned tuning, in headless Chrome, muted; at 1280 × 900 light, at 390 × 844 with touch, and in
+Russian in the dark theme. With nothing kept it opened on Alice (100, 6 m/s, 3 m/s) with the
+assault rifle and the rocket launcher. Tab reached her radio, its card ringed; the arrows
+switched to Vlad and back, each picked as the focus moved, Vlad bringing his own (the assault
+rifle and the grenade launcher). A click on the laser put it on his key 2; a click on Alice's
+card brought hers back, a click on Vlad's run speed brought his with the laser still on 2. A
+reload opened on Vlad (`startingCharacter`). The retuned draft showed his 150, 4.8 and 2.4
+m/s. On the phone the cards stacked, and a tap on Alice's health picked her. In Russian his
+speeds read 5,4 м/с and 2,7 м/с.
