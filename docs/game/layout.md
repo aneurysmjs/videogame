@@ -471,7 +471,9 @@ src/modules/game/
                 #   GameToolbar is the menu's button (after any tools); PauseMenu is the menu over
                 #   a paused game (Resume, Restart, Change weapons when given, Exit game); LoadingBar shows the models coming; LeaderboardPage is
                 #   /leaderboard; online (see docs/online-matches.md): OnlinePage is /play,
-                #   Lobby makes or joins a room, OnlineMatch runs one (OnlineMenu, NetReadout)
+                #   Lobby makes or joins a room, OnlineMatch runs one (OnlineMenu, NetReadout);
+                #   GameMenu is PauseMenu's and OnlineMenu's card over the game (its title and
+                #   description, Resume first and focused, then their buttons)
 
 src/modules/studio/             # the admin's tools, never in a player's page (see "The studio")
   lib/          # pure: contentDiff.ts (tunedContent: the definitions with the editor's tuning in

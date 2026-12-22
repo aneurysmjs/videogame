@@ -1,8 +1,8 @@
-import { CrosshairIcon, LogOutIcon, PlayIcon, RotateCcwIcon } from 'lucide-react';
-import { type FC, useEffect, useId, useRef } from 'react';
+import { CrosshairIcon, LogOutIcon, RotateCcwIcon } from 'lucide-react';
+import type { FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
+import { GameMenu } from '@/modules/game/components/GameMenu';
 
 interface PauseMenuProps {
   open: boolean;
@@ -11,7 +11,6 @@ interface PauseMenuProps {
   /** Back to the screen her loadout is picked on: the game ends as Exit ends it. Not shown without. */
   onChangeWeapons?: () => void;
   onExit: () => void;
-  className?: string;
 }
 
 /**
@@ -31,66 +30,31 @@ export const PauseMenu: FC<PauseMenuProps> = ({
   onRestart,
   onChangeWeapons,
   onExit,
-  className,
 }) => {
   const { t } = useTranslation();
-  const titleId = useId();
-  const descriptionId = useId();
-  const resumeRef = useRef<HTMLButtonElement>(null);
-
-  // Starts on Resume, so Enter carries on.
-  useEffect(() => {
-    if (open) {
-      resumeRef.current?.focus();
-    }
-  }, [open]);
-
-  if (!open) {
-    return null;
-  }
 
   return (
-    <div
-      className={cn(
-        'pointer-events-none absolute inset-0 grid place-items-center bg-black/35 p-6',
-        className,
-      )}
+    <GameMenu
+      open={open}
+      title={t('game.pause.title')}
+      description={t('game.pause.description')}
+      resumeLabel={t('game.pause.resume')}
+      onResume={onResume}
     >
-      <section
-        role="dialog"
-        aria-labelledby={titleId}
-        aria-describedby={descriptionId}
-        className="pointer-events-auto flex w-full max-w-xs flex-col gap-4 rounded-xl bg-background p-5 text-foreground shadow-lg ring-1 ring-foreground/10"
-      >
-        <div className="flex flex-col gap-1">
-          <h2 id={titleId} className="text-base font-medium">
-            {t('game.pause.title')}
-          </h2>
-          <p id={descriptionId} className="text-sm text-muted-foreground">
-            {t('game.pause.description')}
-          </p>
-        </div>
-        <div className="flex flex-col gap-2">
-          <Button ref={resumeRef} onClick={onResume}>
-            <PlayIcon />
-            {t('game.pause.resume')}
-          </Button>
-          <Button variant="outline" onClick={onRestart}>
-            <RotateCcwIcon />
-            {t('game.pause.restart')}
-          </Button>
-          {onChangeWeapons && (
-            <Button variant="outline" onClick={onChangeWeapons}>
-              <CrosshairIcon />
-              {t('game.pause.change_weapons')}
-            </Button>
-          )}
-          <Button variant="destructive" onClick={onExit}>
-            <LogOutIcon />
-            {t('game.pause.exit')}
-          </Button>
-        </div>
-      </section>
-    </div>
+      <Button variant="outline" onClick={onRestart}>
+        <RotateCcwIcon />
+        {t('game.pause.restart')}
+      </Button>
+      {onChangeWeapons && (
+        <Button variant="outline" onClick={onChangeWeapons}>
+          <CrosshairIcon />
+          {t('game.pause.change_weapons')}
+        </Button>
+      )}
+      <Button variant="destructive" onClick={onExit}>
+        <LogOutIcon />
+        {t('game.pause.exit')}
+      </Button>
+    </GameMenu>
   );
 };
