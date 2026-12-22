@@ -38,6 +38,3 @@ export function useMediaQuery(query: string): boolean {
     () => false,
   );
 }
-
-/** Below Tailwind's `sm` (640px): a phone held upright. */
-export const PHONE_QUERY = '(max-width: 639.98px)';

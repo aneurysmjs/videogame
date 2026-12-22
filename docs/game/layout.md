@@ -495,8 +495,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
   infra/        # tuning.storage.ts (loadTuning / saveTuning / clearTuning: the editor's draft in
                 #   localStorage, and its mark: loadDraftMark, keepSettled, see Saved tuning);
                 #   workbench.generated.ts (the API's workbench module's types: pnpm api:types,
-                #   never edited), workbench.api.ts (its client), workbench.types.ts
-                #   (SavedTuningDraft); tuningDraftRepository.ts (the admin's draft on their
+                #   never edited), workbench.api.ts (its client); tuningDraftRepository.ts
+                #   (the admin's draft on their
                 #   account: getTuningDraft, sendTuningDraft, PUT or DELETE for none,
                 #   sendTuningDraftOnClose with keepalive); contentRoute.ts (CONTENT_ROUTE,
                 #   /__content, dev only, what is sent to it; filesWithRoute); contentWrite.ts

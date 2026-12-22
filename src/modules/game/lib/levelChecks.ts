@@ -29,15 +29,6 @@ export type LevelCheck =
   /** There is room to walk round every block: between two of them, and along the edge. */
   | 'room';
 
-export const LEVEL_CHECKS: readonly LevelCheck[] = [
-  'patrol',
-  'start',
-  'cover',
-  'hiding',
-  'reach',
-  'room',
-];
-
 /** A rule a level breaks, and where: what an editor marks. */
 export interface LevelProblem {
   check: LevelCheck;
@@ -400,8 +391,8 @@ function roomProblems(level: Level, grid: NavGrid): LevelProblem[] {
 }
 
 /**
- * Everything that keeps `level` from being played as the game's rules expect, in the order of
- * `LEVEL_CHECKS`: an empty list for a level that keeps them all.
+ * Everything that keeps `level` from being played as the game's rules expect, in the order
+ * `LevelCheck` lists them: an empty list for a level that keeps them all.
  */
 export function validateLevel(level: Level): LevelProblem[] {
   const grid = walkersGrid(level);
