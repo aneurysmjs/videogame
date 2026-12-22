@@ -8,7 +8,12 @@ import {
   TEST_LAUNCHER,
 } from '@/modules/game/lib/fixtures';
 import { loadoutProblems } from '@/modules/game/lib/loadout';
-import { keptLoadout, startingLoadout } from '@/modules/loadout/lib/startingLoadout';
+import {
+  keptLoadout,
+  startingCharacter,
+  startingLoadout,
+} from '@/modules/loadout/lib/startingLoadout';
+import { TEST_HIM, TEST_TWO_CHARACTERS } from '@/modules/loadout/lib/testCharacters';
 
 const [player] = TEST_CONTENT.characters;
 const content = TEST_CONTENT;
@@ -115,5 +120,22 @@ describe('the loadout the screen opens with', () => {
         saved: null,
       }),
     ).toEqual(hers());
+  });
+});
+
+describe('the character the screen opens on', () => {
+  const content = TEST_TWO_CHARACTERS;
+
+  it('is the one picked last, kept', () => {
+    expect(startingCharacter({ content, saved: TEST_HIM.id })).toBe(TEST_HIM);
+  });
+
+  it('is the first when the one picked last is gone from the content', () => {
+    expect(startingCharacter({ content, saved: 'gone' })).toBe(player);
+    expect(startingCharacter({ content: TEST_CONTENT, saved: TEST_HIM.id })).toBe(player);
+  });
+
+  it('is the first with none picked', () => {
+    expect(startingCharacter({ content, saved: null })).toBe(player);
   });
 });

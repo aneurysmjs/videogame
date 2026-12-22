@@ -360,7 +360,11 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   Rapier world (`createPhysicsWorld`, Rapier's WASM running in Node). Tests of the
   editor, the schema and saved settings read the shipped definitions (`CONTENT`) and
   `DEFAULT_TUNING`, ids and labels included, rather than repeat them; they still pass with a
-  third file in `content/enemies/`.
+  third file in `content/enemies/`. Outside the game's fixtures, `loadout/lib/testCharacters.ts`
+  holds `TEST_HIM`, a second character made of fixture data (125 health, 5.4 and 2.7 m/s, his
+  own loadout her gun and her grenade launcher), and `TEST_TWO_CHARACTERS` (`TEST_CONTENT` with
+  both): the character picker, its catalog, `startingCharacter` and `useLoadoutPick` each need
+  two, while the game's fixtures stay as they are (`TEST_CONTENT` keeps one).
 - **Budgets** (`lib/budgets.ts`): every model's size, triangles and texture side, and all of
   `assets/` together (what a new player downloads besides the code). `infra/assetFacts.test.ts`
   reads the files on disk and fails on any budget gone over; `pnpm assets` prints the same

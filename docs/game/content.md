@@ -48,8 +48,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   `arsenal`, `carries`, her own `loadout`, and `specials` (none yet: the schema and
   `contentProblems` refuse one). `Content.characters` is every file of the folder sorted by
   `order`; the first is the one played when no loadout names one (`defaultCharacter`), the one
-  the game server and online matches play, and the one the loadout screen shows until there is
-  a picker. Two ship: Alice, the first (`player.json`: her id stays `player`, the picks kept in
+  the game server and online matches play, and the one the loadout screen shows until it shows
+  the characters' picker (built, phase 6 puts it there: [docs/loadout.md](../loadout.md)). Two ship: Alice, the first (`player.json`: her id stays `player`, the picks kept in
   browsers and the drafts are keyed by it), and Vlad, the second (`vlad.json`: the soldier's
   body made playable, 125 health and nine tenths of her speed), whom only the studio plays for
   now (the workbench's Arena): every player plays Alice. `gameSetup` carries the character its loadout names
