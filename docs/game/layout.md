@@ -413,7 +413,8 @@ src/modules/game/
   infra/
     content.ts     # CONTENT: every file in content/, parsed (enemies, props and levels by a
                    #   glob); DEFAULT_TUNING; GAME_LEVEL ('yard'), ARENA_LEVEL ('arena')
-    loadEngine.ts  # loadEngine (the engine's import(), GameView's one way to it) and
+    loadEngine.ts  # loadEngine (the engine's import(), the one way to it of GameView and the
+                   #   workbench's Arena and Camera tabs) and
                    #   preloadEngine (the same once the browser is idle, while a page that
                    #   opens a game shows something else first: the loadout screen)
     content.schema.ts # zod schemas for each definition, built from the slider table; readContent
