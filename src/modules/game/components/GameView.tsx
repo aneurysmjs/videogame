@@ -32,21 +32,22 @@ import {
 import { CONTENT, DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/content';
 import { loadEngine } from '@/modules/game/infra/loadEngine';
 import { modelFileSize } from '@/modules/game/infra/propModels';
+import { characterTuningOf } from '@/modules/game/lib/character';
 import type { Loadout } from '@/modules/game/lib/content';
 import {
   type HudState,
-  INITIAL_HUD,
+  initialHud,
   INITIAL_WEAPON_HUD,
   reportHealth,
+  retuneHealth,
   type WeaponHud,
   weaponSlots,
 } from '@/modules/game/lib/hud';
-import { defaultCharacter, defaultLoadout } from '@/modules/game/lib/loadout';
+import { characterOf, defaultCharacter, defaultLoadout } from '@/modules/game/lib/loadout';
 import { clockTime, type RunEnding } from '@/modules/game/lib/run';
 import { sameData } from '@/modules/game/lib/stableJson';
 import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
-import { VITALS } from '@/modules/game/lib/vitals';
 
 type Status = 'loading' | 'running' | 'error';
 
@@ -141,6 +142,11 @@ export const GameView: FC<GameViewProps> = ({
   const loadoutKey = `${loadout.character}:${loadout.weapons.join(',')}`;
   /** Her weapons on their keys, as the HUD names them: those of the loadout the game plays. */
   const slots = useMemo(() => weaponSlots(CONTENT, loadout), [loadout]);
+  /** All of her health, as the HUD shows it: her character's, as tuned now. */
+  const maxHealth = characterTuningOf({
+    tuning,
+    character: characterOf(CONTENT, loadout.character),
+  }).health;
   const containerRef = useRef<HTMLDivElement>(null);
   const playAgainRef = useRef<HTMLButtonElement>(null);
   const gameRef = useRef<Game | null>(null);
@@ -171,7 +177,7 @@ export const GameView: FC<GameViewProps> = ({
    * while it comes back, and each report drawing this view would draw it again, and with it
    * whatever it holds.
    */
-  const [hud] = useState(() => createLatest<HudState>(INITIAL_HUD));
+  const [hud] = useState(() => createLatest<HudState>(initialHud(maxHealth)));
   const [enemiesDown] = useState(() => createLatest(0));
   const [weapon] = useState(() => createLatest<WeaponHud>(INITIAL_WEAPON_HUD));
   /** How far the crosshair opens: her weapon's spread, in pixels. */
@@ -184,6 +190,10 @@ export const GameView: FC<GameViewProps> = ({
   const [assetStore] = useState(() => assets ?? createAssetStore({ sizeOf: modelFileSize }));
   const onPlayerHealth = useCallback(
     (health: number) => hud.set(reportHealth(hud.get(), health)),
+    [hud],
+  );
+  const onHealthRetuned = useCallback(
+    (health: number) => hud.set(retuneHealth(hud.get(), health)),
     [hud],
   );
 
@@ -226,6 +236,7 @@ export const GameView: FC<GameViewProps> = ({
         events: {
           onEnemiesDown: enemiesDown.set,
           onPlayerHealth,
+          onHealthRetuned,
           onWeapon: weapon.set,
           onSpread: spread.set,
           // Only the admin's tools show what frames cost; for everyone else nothing is measured.
@@ -329,7 +340,7 @@ export const GameView: FC<GameViewProps> = ({
     setExited(false);
     setStatus('loading');
     enemiesDown.set(0);
-    onPlayerHealth(VITALS.maxHealth);
+    onPlayerHealth(maxHealth);
     weapon.set(INITIAL_WEAPON_HUD);
     setSession((count) => count + 1);
   };
@@ -419,7 +430,7 @@ export const GameView: FC<GameViewProps> = ({
         {playing && (
           <>
             <Crosshair spread={spread} weapon={weapon} />
-            <PlayerHud hud={hud} enemiesDown={enemiesDown} />
+            <PlayerHud hud={hud} maxHealth={maxHealth} enemiesDown={enemiesDown} />
             <WeaponBar slots={slots} weapon={weapon} className="absolute right-4 bottom-4" />
             <LoadingBar
               progress={loading}

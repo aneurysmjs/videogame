@@ -66,7 +66,8 @@ src/modules/game/
     game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
                 #   { state, events, cameraYaw }; GameState (the whole game as plain data),
                 #   GameSetup (what it is played on, the character played included),
-                #   characterTuningOf (hers, as tuned now), GameInput, GameEvent; HerShots and gunsOf
+                #   retuneGame (her health and the enemies' under new tuning), GameInput,
+                #   GameEvent; HerShots and gunsOf
                 #   (the shots of each gun she carries, by its id); ENEMY_CUTTABLE,
                 #   ROCKET_CUTTABLE; switchesOf (her weapons' switches, as tuned now);
                 #   projectilesOf
@@ -238,8 +239,11 @@ src/modules/game/
     navigation.ts # walkable grid + A* + path smoothing, for enemies finding their way
     drones.ts   # the player's drones: routes round the player, targeting, taking turns to fire,
                 #   and two under her feet while she rises on a jump made in the air
-    vitals.ts   # the player's health: damage, regen, going down, respawning
-    hud.ts      # folds health reports into what the HUD shows (and counts hits for the flash);
+    vitals.ts   # the player's health, out of her character's (maxHealth): freshVitals, damage,
+                #   regen and respawning (stepVitals), retuneVitals (her health under a new
+                #   max); VITALS: what is the same for everyone
+    hud.ts      # initialHud (full at her character's health); folds health reports into what
+                #   the HUD shows (and counts hits for the flash), retuneHealth (no hit);
                 #   weaponHud (which weapon is in her hand, how far her launcher has reloaded,
                 #   her magazines: magazineHud, her laser's heat: heatHud, how far a switch
                 #   has gone), sameWeaponHud, and
@@ -270,9 +274,10 @@ src/modules/game/
     run.ts      # a game as the API keeps it (see Runs): tallyAfter (enemies down, deaths as she
                 #   falls), PlayedGame, runResult, startsTooLate, clockTime
     contentVersion.ts # contentVersion(content, level): the hash a run's bests are kept by
-    character.ts # the main character's tuning (speed, height, strides, turn, the beat of slow
-                #   motion); gaitOf(): walk, run, back up, stand or jump, and how fast to play
-                #   it; the jump's timing;
+    character.ts # the main character's tuning (health, speed, height, strides, turn, the beat
+                #   of slow motion), characterTuningOf (the played one's, as tuned now: the step
+                #   and the HUD read it); gaitOf(): walk, run, back up, stand or jump, and how
+                #   fast to play it; the jump's timing;
                 #   liftedAir(): how far through the jump she is shown while drones lift her
     online/     # a match online, the rules the site and the game server share (`server/`):
                 #   protocol.ts (every message, read with zod: readClientMessage,
@@ -472,7 +477,8 @@ src/modules/game/
   components/   # React: GameView mounts the engine (and has places for the studio's tools:
                 #   GameTools; plays the loadout it is given, her own by default, its HUD with
                 #   it; Change weapons on its exit screen and in its menu when the page gives
-                #   onChangeWeapons); PlayerHud (HealthBar, Scoreboard, DamageFlash), WeaponBar (her
+                #   onChangeWeapons); PlayerHud (HealthBar: her health out of her character's,
+                #   Scoreboard, DamageFlash), WeaponBar (her
                 #   weapons, the reload, a switch), Crosshair (its ticks open to the spread, dim
                 #   during a switch), MouseHint
                 #   and ControlsHint (the keys of the loadout played, Q) are HUD;

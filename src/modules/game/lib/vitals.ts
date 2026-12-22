@@ -1,6 +1,8 @@
 /**
  * The player's health as plain data plus pure functions: taking hits, healing back, going down
- * and coming back. Kept apart from `physics.ts`, which only knows how the body moves.
+ * and coming back. Kept apart from `physics.ts`, which only knows how the body moves. How much
+ * health she has is her character's (`CharacterTuning.health`), given as `maxHealth`; the rest
+ * (`VITALS`) is the same for everyone.
  */
 
 export interface Vitals {
@@ -16,7 +18,6 @@ export interface Vitals {
 }
 
 export const VITALS = {
-  maxHealth: 100,
   hurtFlash: 0.3,
   /** Health comes back after this long without a hit... */
   regenDelay: 5,
@@ -28,13 +29,19 @@ export const VITALS = {
   spawnShield: 2,
 } as const;
 
-export const FRESH_VITALS: Vitals = {
-  health: VITALS.maxHealth,
-  hurt: 0,
-  sinceHit: VITALS.regenDelay,
-  downFor: null,
-  shield: VITALS.spawnShield,
-};
+/**
+ * Her vitals as she starts and as she comes back: all of her health (`maxHealth`, her
+ * character's), unhurt, and shielded a moment.
+ */
+export function freshVitals(maxHealth: number): Vitals {
+  return {
+    health: maxHealth,
+    hurt: 0,
+    sinceHit: VITALS.regenDelay,
+    downFor: null,
+    shield: VITALS.spawnShield,
+  };
+}
 
 export function isAlive(vitals: Vitals): boolean {
   return vitals.downFor === null;
@@ -65,17 +72,24 @@ export interface VitalsStep {
   respawned: boolean;
 }
 
+export interface StepVitalsParams {
+  /** Seconds: the fixed step. */
+  dt: number;
+  /** Her character's health as tuned now: she heals up to it, and comes back with it. */
+  maxHealth: number;
+}
+
 /**
- * One fixed step: timers run down, health comes back after a quiet spell, and a player who has
- * been down for `respawnDelay` comes back with full health (`respawned` says when, so the engine
- * can put the body back at the spawn).
+ * One fixed step: timers run down, health comes back after a quiet spell, up to `maxHealth` and
+ * never past it, and a player who has been down for `respawnDelay` comes back with all of it
+ * (`respawned` says when, so the engine can put the body back at the spawn).
  */
-export function stepVitals(vitals: Vitals, dt: number): VitalsStep {
+export function stepVitals(vitals: Vitals, { dt, maxHealth }: StepVitalsParams): VitalsStep {
   if (vitals.downFor !== null) {
     const downFor = vitals.downFor + dt;
 
     return downFor >= VITALS.respawnDelay
-      ? { vitals: FRESH_VITALS, respawned: true }
+      ? { vitals: freshVitals(maxHealth), respawned: true }
       : { vitals: { ...vitals, downFor, hurt: Math.max(0, vitals.hurt - dt) }, respawned: false };
   }
 
@@ -85,11 +99,33 @@ export function stepVitals(vitals: Vitals, dt: number): VitalsStep {
   return {
     vitals: {
       ...vitals,
-      health: Math.min(VITALS.maxHealth, vitals.health + healing),
+      health: Math.min(maxHealth, vitals.health + healing),
       hurt: Math.max(0, vitals.hurt - dt),
       sinceHit,
       shield: Math.max(0, vitals.shield - dt),
     },
     respawned: false,
   };
+}
+
+export interface RetuneVitalsParams {
+  /** Her character's health before the tuning changed. */
+  from: number;
+  /** And after. */
+  to: number;
+}
+
+/**
+ * Her vitals under a new health for her character (`from` → `to`), as an enemy's under its type's
+ * (`retuneEnemies`): while she is up, her health moves by as much, so full stays full and hurt
+ * stays hurt, but never under a point (nor under what she has, if she has less) or over `to`.
+ * Down, nothing changes: she comes back with `to` (`stepVitals`).
+ */
+export function retuneVitals(vitals: Vitals, { from, to }: RetuneVitalsParams): Vitals {
+  if (from === to || !isAlive(vitals)) {
+    return vitals;
+  }
+  const health = Math.max(Math.min(1, vitals.health), Math.min(to, vitals.health + to - from));
+
+  return health === vitals.health ? vitals : { ...vitals, health };
 }

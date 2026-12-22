@@ -9,7 +9,7 @@ import {
   NO_BACKBLASTS,
 } from '@/modules/game/lib/backblast';
 import { type BodiesPort, type Mover, PHYSICS } from '@/modules/game/lib/bodies';
-import type { CharacterTuning } from '@/modules/game/lib/character';
+import { characterTuningOf } from '@/modules/game/lib/character';
 import {
   type Armoury,
   type CharacterDefinition,
@@ -184,7 +184,13 @@ import {
 } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { add, dot, rotate, sub, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
-import { FRESH_VITALS, isAlive, stepVitals, type Vitals } from '@/modules/game/lib/vitals';
+import {
+  freshVitals,
+  isAlive,
+  retuneVitals,
+  stepVitals,
+  type Vitals,
+} from '@/modules/game/lib/vitals';
 import type { Hold, WeaponTuning } from '@/modules/game/lib/weapon';
 import {
   type CarriedWeapon,
@@ -296,17 +302,6 @@ export function gameSetup({
   };
 }
 
-/**
- * The settings of the character played, as tuned now (`Tuning.characters`): her file's own where
- * the tuning has none for her.
- */
-export function characterTuningOf({
-  tuning,
-  character,
-}: Pick<GameSetup, 'tuning' | 'character'>): CharacterTuning {
-  return tuning.characters[character.id] ?? character.tuning;
-}
-
 /** The setup with new tuning, and the roster it makes. */
 export function retuneSetup(setup: GameSetup, tuning: Tuning): GameSetup {
   return {
@@ -414,7 +409,7 @@ export interface GameState {
   before: GameBefore;
 }
 
-/** A game as it starts: everyone at their spawn, nothing in flight. */
+/** A game as it starts: everyone at their spawn, with all their health, nothing in flight. */
 export function createGameState(setup: GameSetup): GameState {
   const { level, content, world, tuning } = setup;
   const player = createPlayerState(level.spawn);
@@ -424,7 +419,7 @@ export function createGameState(setup: GameSetup): GameState {
   return {
     player,
     heading: player.facing,
-    vitals: FRESH_VITALS,
+    vitals: freshVitals(characterTuningOf(setup).health),
     armed: 1,
     previousArmed: null,
     switching: null,
@@ -468,15 +463,22 @@ export function droneOwnerOf({ player, vitals }: GameState): DroneOwner {
 export interface RetuneGameParams {
   from: Tuning;
   to: Tuning;
+  /** Who is played (`GameSetup.character`): her health follows her own settings, nobody else's. */
+  character: CharacterDefinition;
 }
 
 /**
- * The game going on under new tuning: enemies up keep how hurt they are against their type's new
- * health (`retuneEnemies`), and the drones are as many as it says.
+ * The game going on under new tuning: she and the enemies up keep how hurt they are against
+ * their new health (hers, `retuneVitals`: her character's; theirs, `retuneEnemies`: their type's),
+ * and the drones are as many as it says.
  */
-export function retuneGame(state: GameState, { from, to }: RetuneGameParams): GameState {
+export function retuneGame(state: GameState, { from, to, character }: RetuneGameParams): GameState {
   return {
     ...state,
+    vitals: retuneVitals(state.vitals, {
+      from: characterTuningOf({ tuning: from, character }).health,
+      to: characterTuningOf({ tuning: to, character }).health,
+    }),
     enemies: retuneEnemies(state.enemies, from.enemies, to.enemies),
     drones: resizeDrones(state.drones, to.drones.count, droneOwnerOf(state)),
     before: {
@@ -1802,7 +1804,7 @@ export function stepGame<S, P extends CutPiece>(
       },
     ).vitals;
   }
-  const ticked = stepVitals(vitals, dt);
+  const ticked = stepVitals(vitals, { dt, maxHealth: characterTuningOf(setup).health });
   vitals = ticked.vitals;
   if (alive && !isAlive(vitals)) {
     heard(hear('playerDown', null, ears));

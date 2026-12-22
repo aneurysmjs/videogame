@@ -59,6 +59,42 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   (shown from two), her own tuning, her file for Save to project, and `gameSetup`, with no other
   file changed.
 
+- **A new character property**, file by file, as `health` was added:
+  1. **The interface**: `CharacterTuning` (`lib/character.ts`) gains it, saying what it is and
+     in what unit.
+  2. **Every character's file**: `content/characters/*.json` gains it in `tuning`. A
+     character's `tuning` is checked against the rows (`characterDefinitionSchema`), so a file
+     without it stops the game, naming the file. A shipped character gets the number the game
+     had, so nothing plays differently, and a sentence in her `notes`.
+  3. **The row**: `TUNING_FIELDS.characters` (`lib/tuning.ts`): key, label, hint, min, max,
+     step, unit. Its place in the table is its place in the editor's Character section. Its
+     label and hint are studio keys (`tuning.character.<key>.label` and `.hint`), written by the
+     `i18n-text` skill (admin only).
+  4. **Where the step reads it**: `characterTuningOf(setup)`, the played character's settings
+     as tuned now (her file's where the tuning has none), handed to the rule as an argument
+     (`stepVitals(vitals, { dt, maxHealth })`): `lib/` names no content. If the state keeps
+     something that hangs on it (her health on her max), `retuneGame` moves it when it changes;
+     it is told who is played, so another character's change moves nothing.
+  5. **What reads it outside the step**: `characterTuningOf` is in `lib/character.ts`, with
+     type imports only, so a component reads it without loading the rules: the HUD's max
+     (`GameView`, from its `tuning` and its loadout's character; the workbench's Arena, from
+     her file, as it plays her). What a retune changes in the game reaches React as a `Game`
+     event (`onHealthRetuned`).
+  6. **The fixtures**: `TEST_TUNING.characters['test-player']` gains it at the number the game
+     has, and keeps it: rule tests read it there, and a test of another value tunes its own.
+  7. **The saved-draft test** (`infra/tuning.schema.test.ts`): a draft saved before the row
+     existed reads it from her file (drafts are read setting by setting, `readCharacters`), in
+     the `characters` form and in the older `character` one.
+
+  **A tuning row, or a field of the definition?** A row is a number the editor changes while
+  the game runs (her speed, her health): every character has every row, the step reads it
+  where it is used, and a change applies at once. A field of the definition (`label`, `model`,
+  `arsenal`, `carries`, `specials`) is what the character is, not how she is tuned: no slider,
+  changed in her file, checked by the schema and `contentProblems`, and read as the game is set
+  up (`gameSetup`, the views), not each step. **Done when it held**: her file's `health` at 125,
+  with no other change, put her editor slider at 125 and the HUD at "of 125", and left her up
+  after a hit of 100 in `stepGame`.
+
 - **Levels** (`content/levels/<id>.json`, `LevelDefinition` in `lib/content.ts`,
   `levelDefinitionSchema`): a level is a file named for its `id`, with a `name` and `notes`,
   and what the rules play on (`Level`): `halfExtent` (the floor, from the middle to each edge),
@@ -131,7 +167,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 - **Tuning** (`lib/tuning.ts`): what the editor can change while the game runs, the characters'
   `CharacterTunings` (`lib/character.ts`): one `CharacterTuning` per character, at
   `tuning.characters.<id>`, all with the same rows (`TUNING_FIELDS.characters`; `stepPlayer`
-  takes the played one's `speed`), `DroneTuning` (`lib/drones.ts`) and
+  takes the played one's `speed`, `stepVitals` her `health`), `DroneTuning` (`lib/drones.ts`) and
   the enemies' `EnemyTunings` (`lib/enemies.ts`): one `EnemyTuning` per type, at
   `tuning.enemies.<type>`, all with the same rows (`TUNING_FIELDS.enemies`): how often it
   spawns, `share`, its aim ahead of a moving player, `aimLead`, and its model's look:
@@ -173,7 +209,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     table, and a test checks every setting has a row with its default in range.
   - Prefer state that stays right when the tuning changes under it: a drone keeps `sinceShot`
     (not a cooldown), so a new fire rate applies at once; `retuneEnemies` shifts the health of
-    enemies of that type already up when its Health changes (never under a point); bolt and
+    enemies of that type already up when its Health changes (never under a point), and
+    `retuneVitals` hers when her character's does (the same way; down, she comes back with the
+    new one); bolt and
     drone shot lifetimes are
     derived from their speed and range (`boltLifetime`, `droneShotLifetime`).
   - **Drone count**: there are four routes; drone `id` flies `routeOf(id)`, and drones sharing a

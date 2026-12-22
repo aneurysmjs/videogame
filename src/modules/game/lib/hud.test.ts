@@ -8,23 +8,35 @@ import {
   TEST_LAUNCHER,
   TEST_MAGAZINE,
   TEST_SALVO_LAUNCHER,
+  TEST_TUNING,
 } from '@/modules/game/lib/fixtures';
 import {
   heatHud,
-  INITIAL_HUD,
+  initialHud,
   INITIAL_WEAPON_HUD,
   magazineHud,
   READY_STEPS,
   reportHealth,
+  retuneHealth,
   sameWeaponHud,
   weaponHud,
   weaponSlots,
 } from '@/modules/game/lib/hud';
 import type { Magazine } from '@/modules/game/lib/magazine';
 
+/** The HUD as a game starts with her health in the fixtures. */
+const FULL_HUD = initialHud(TEST_TUNING.characters['test-player'].health);
+
+describe('initialHud', () => {
+  it('starts full at her character’s health, no hit taken', () => {
+    expect(FULL_HUD).toEqual({ health: 100, hits: 0 });
+    expect(initialHud(125)).toEqual({ health: 125, hits: 0 });
+  });
+});
+
 describe('reportHealth', () => {
   it('counts a drop in health as a hit', () => {
-    const hit = reportHealth(INITIAL_HUD, 88);
+    const hit = reportHealth(FULL_HUD, 88);
 
     expect(hit).toEqual({ health: 88, hits: 1 });
     expect(reportHealth(hit, 76).hits).toBe(2);
@@ -37,7 +49,17 @@ describe('reportHealth', () => {
   });
 
   it('keeps the same state for the same health', () => {
-    expect(reportHealth(INITIAL_HUD, INITIAL_HUD.health)).toBe(INITIAL_HUD);
+    expect(reportHealth(FULL_HUD, FULL_HUD.health)).toBe(FULL_HUD);
+  });
+});
+
+describe('retuneHealth', () => {
+  it('shows her health moved by new tuning, and counts no hit either way', () => {
+    const hurt = { health: 60, hits: 2 };
+
+    expect(retuneHealth(hurt, 85)).toEqual({ health: 85, hits: 2 });
+    expect(retuneHealth(hurt, 35)).toEqual({ health: 35, hits: 2 });
+    expect(retuneHealth(hurt, 60)).toBe(hurt);
   });
 });
 

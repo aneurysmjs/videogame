@@ -92,7 +92,7 @@ export interface WeaponTuning {
    * Read by nothing for a hitscan gun (`WeaponDefinition.hitscan`): its shots do not fly.
    */
   speed: number;
-  /** Health one shot takes off the player (out of 100). */
+  /** Health one shot takes off the player (out of her character's `health`). */
   damage: number;
 }
 

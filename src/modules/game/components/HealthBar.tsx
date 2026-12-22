@@ -1,17 +1,18 @@
 import type { FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
-import { VITALS } from '@/modules/game/lib/vitals';
 
 interface HealthBarProps {
   health: number;
+  /** All of her health: her character's, as tuned now. The bar is full at it. */
+  max: number;
   className?: string;
 }
 
 /** The player's health as a bar and a number. It turns to the warning color below a third. */
-export const HealthBar: FC<HealthBarProps> = ({ health, className }) => {
+export const HealthBar: FC<HealthBarProps> = ({ health, max, className }) => {
   const { t } = useTranslation();
-  const fraction = Math.max(0, Math.min(1, health / VITALS.maxHealth));
+  const fraction = Math.max(0, Math.min(1, health / max));
   const low = fraction <= 1 / 3;
 
   return (
@@ -25,7 +26,7 @@ export const HealthBar: FC<HealthBarProps> = ({ health, className }) => {
         <span className="text-muted-foreground">{t('game.hud.health')}</span>
         <span className="font-semibold tabular-nums">
           {health}
-          <span className="sr-only"> {t('game.hud.health_max', { max: VITALS.maxHealth })}</span>
+          <span className="sr-only"> {t('game.hud.health_max', { max })}</span>
         </span>
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden>

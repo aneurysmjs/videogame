@@ -300,9 +300,12 @@ describe('EditorSidebar', () => {
       },
     });
 
-    expect(await findSlider('Health')).toHaveValue(String(DEFAULT_TUNING.enemies[FIRST.id].health));
+    // The enemies' Health: the character has one too.
+    expect(await findSlider('Health', 'Enemies')).toHaveValue(
+      String(DEFAULT_TUNING.enemies[FIRST.id].health),
+    );
     await pickType(user, `${SECOND.label}`);
-    expect(await findSlider('Health')).toHaveValue('175');
+    expect(await findSlider('Health', 'Enemies')).toHaveValue('175');
   });
 
   it('tunes the picked type of enemy, and only that one', async () => {
@@ -310,7 +313,7 @@ describe('EditorSidebar', () => {
     const { onTuningChange } = renderSidebar();
 
     await pickType(user, `${SECOND.label}`);
-    const health = await findSlider('Health');
+    const health = await findSlider('Health', 'Enemies');
     health.focus();
     await user.keyboard('{ArrowRight}');
 

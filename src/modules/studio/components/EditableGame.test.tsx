@@ -6,9 +6,9 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import type { CreateGameParams, GameEvents } from '@/modules/game/engine/createGame';
 import type { MakeOverlay } from '@/modules/game/engine/frame';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
+import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
-import { VITALS } from '@/modules/game/lib/vitals';
 import { EditableGame } from '@/modules/studio/components/EditableGame';
 import type { TuningDraftSaver } from '@/modules/studio/hooks/useTuningDraftSaver';
 
@@ -157,6 +157,9 @@ async function findSlider(name: string): Promise<HTMLInputElement> {
   return slider;
 }
 
+/** A health to report: hers in the fixtures, full. */
+const FULL = TEST_TUNING.characters['test-player'].health;
+
 describe('EditableGame', () => {
   it('draws the physics debug view over the game from its toolbar, and stops', async () => {
     const user = userEvent.setup();
@@ -231,15 +234,17 @@ describe('EditableGame', () => {
   it('shows each hit, the healing after it and the score, without drawing the editor again', async () => {
     const { previewsStarted, drawn: before } = await openEditor();
 
-    act(() => game.events?.onPlayerHealth?.(VITALS.maxHealth - 20));
-    expect(screen.getByText(String(VITALS.maxHealth - 20))).toBeInTheDocument();
+    // Read off the HUD: the editor's Health slider shows a number too.
+    const shown = () => screen.getByText(`of ${FULL}`).parentElement;
+    act(() => game.events?.onPlayerHealth?.(FULL - 20));
+    expect(shown()).toHaveTextContent(`${FULL - 20} of ${FULL}`);
     // Coming back a point at a time, as the game reports it.
-    for (let health = VITALS.maxHealth - 19; health <= VITALS.maxHealth; health += 1) {
+    for (let health = FULL - 19; health <= FULL; health += 1) {
       act(() => game.events?.onPlayerHealth?.(health));
     }
     act(() => game.events?.onEnemiesDown?.(3));
 
-    expect(screen.getByText(String(VITALS.maxHealth))).toBeInTheDocument();
+    expect(shown()).toHaveTextContent(`${FULL} of ${FULL}`);
     expect(screen.getByText('Enemies down').parentElement).toHaveTextContent('Enemies down3');
     expect(drawn()).toEqual(before);
     expect(previews.created).toHaveBeenCalledTimes(previewsStarted);

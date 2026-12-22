@@ -566,6 +566,18 @@ describe('parseSavedTuning', () => {
     expect(tuningSchema.parse(tuning)).toEqual(tuning);
   });
 
+  it('reads a draft saved before she had a health: hers is her file’s, the rest as saved', () => {
+    const file = defaultCharacter(CONTENT).tuning;
+    const { health: _health, ...older } = { ...DEFAULT_TUNING.characters[HER], speed: 7 };
+
+    for (const draft of [{ characters: { [HER]: older } }, { character: older }]) {
+      const tuning = parseSavedTuning(saved(draft));
+
+      expect(tuning.characters[HER]).toEqual({ ...older, health: file.health });
+      expect(tuningSchema.parse(tuning)).toEqual(tuning);
+    }
+  });
+
   it('reads a draft saved since by each character’s id, over an old `character` group', () => {
     const theirs = { ...DEFAULT_TUNING.characters[HER], speed: 7 };
     const tuning = parseSavedTuning(

@@ -44,8 +44,8 @@ import { ARENA_LEVEL } from '@/modules/game/infra/content';
 import { loadEngine } from '@/modules/game/infra/loadEngine';
 import type { Content } from '@/modules/game/lib/content';
 import { type EnemyMode, ENEMY_MODES } from '@/modules/game/lib/enemies';
-import { type HudState, INITIAL_HUD, reportHealth, weaponSlots } from '@/modules/game/lib/hud';
-import { VITALS } from '@/modules/game/lib/vitals';
+import { type HudState, initialHud, reportHealth, weaponSlots } from '@/modules/game/lib/hud';
+import { characterOf } from '@/modules/game/lib/loadout';
 import { PhysicsDebugLegend } from '@/modules/studio/components/PhysicsDebugLegend';
 import { usePhysicsDebug } from '@/modules/studio/hooks/usePhysicsDebug';
 import {
@@ -141,6 +141,8 @@ export const ArenaTab: FC<ArenaTabProps> = ({
   const loadout = useMemo(() => arenaLoadout(content), [content]);
   /** Her weapons on their keys, as the controls list them. */
   const slots = useMemo(() => weaponSlots(content, loadout), [content, loadout]);
+  /** All of her health: her file's, as the arena plays her numbers (`arenaTuning`). */
+  const maxHealth = characterOf(content, loadout.character).tuning.health;
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Game | null>(null);
   const [status, setStatus] = useState<Status>('loading');
@@ -175,7 +177,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({
   });
 
   // What the game reports goes into stores: only what shows it is drawn again.
-  const [hud] = useState(() => createLatest<HudState>(INITIAL_HUD));
+  const [hud] = useState(() => createLatest<HudState>(initialHud(maxHealth)));
   const [enemiesDown] = useState(() => createLatest(0));
   const [loading] = useState(() => createLatest<AssetProgress>({ loaded: 0, total: 0 }));
   const onPlayerHealth = useCallback(
@@ -203,7 +205,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({
   const restart = (next: ArenaSettings) => {
     setStatus('loading');
     enemiesDown.set(0);
-    onPlayerHealth(VITALS.maxHealth);
+    onPlayerHealth(maxHealth);
     setRun(({ session }) => ({
       type: next.type,
       level: next.level,
@@ -571,7 +573,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({
         {status === 'running' && (
           <>
             <Crosshair />
-            <PlayerHud hud={hud} enemiesDown={enemiesDown} />
+            <PlayerHud hud={hud} maxHealth={maxHealth} enemiesDown={enemiesDown} />
             <LoadingBar
               progress={loading}
               className="absolute bottom-4 left-1/2 -translate-x-1/2"

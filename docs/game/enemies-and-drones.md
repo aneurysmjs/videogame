@@ -160,15 +160,24 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       `assets/characters/` (another type's, or a new one; none: the robot). An `id` is what
       saved settings keep: never change a shipped one (`label` is the name people see).
 
-- **Player health** (`lib/vitals.ts`): bolts (`stepFlight` with the player as the only target)
-  take the `damage` of the weapon that fired them, through the damage resolver as every hurt
-  is (`resolveDamage`: her 100 points and an enemy's are the same points); health comes back after `regenDelay` without a hit. At 0 the player is
-  down: input is ignored except looking around, enemies forget them, and after
-  `respawnDelay` they come back at the spawn with a short `spawnShield`. Enemy bolts and the
-  player's shots in flight are the same `Flight` data (`lib/shooting.ts`), drawn by two
-  `createShotView`s with different styles. Her assault rifle's shots hit at once instead (its
-  `hitscan`, see Weapons): their hits join the others in the same step, their tracers are drawn
-  by `createTracerView`; an enemy's never do (`contentProblems`).
+- **Player health** (`lib/vitals.ts`): how much she has is her character's (`health` in her
+  file's `tuning`, a row of the editor's Character section: Alice's is 100), read in the step
+  through `characterTuningOf`; the rest (`VITALS`: the hurt flash, `regenDelay`, `regenRate`,
+  `respawnDelay`, `spawnShield`) is the same for everyone. Bolts (`stepFlight` with the player
+  as the only target) take the `damage` of the weapon that fired them, through the damage
+  resolver as every hurt is (`resolveDamage`: her points and an enemy's are the same points);
+  health comes back after `regenDelay` without a hit, up to her character's and never past it
+  (`stepVitals(vitals, { dt, maxHealth })`). She starts with all of it (`freshVitals`). At 0
+  the player is down: input is ignored except looking around, enemies forget them, and after
+  `respawnDelay` they come back at the spawn with all of it again and a short `spawnShield`.
+  Changed in the editor while she is up, her health moves by as much (`retuneVitals`, through
+  `retuneGame`, as `retuneEnemies` does an enemy's): never under a point, nor over the new
+  health; down, she comes back with the new one. The HUD shows it out of her character's, as
+  tuned now (`HealthBar`'s `max`); a retune reaches it as `onHealthRetuned`, which is no hit.
+  Enemy bolts and the player's shots in flight are the same `Flight` data (`lib/shooting.ts`),
+  drawn by two `createShotView`s with different styles. Her assault rifle's shots hit at once
+  instead (its `hitscan`, see Weapons): their hits join the others in the same step, their
+  tracers are drawn by `createTracerView`; an enemy's never do (`contentProblems`).
 - **Drones** (`lib/drones.ts`): four fly round the player the whole time, each on its own route
   from `DRONE_ROUTES` (how far out, how high, how fast and which way round, how much it rises and
   falls). A drone eases toward its place on its route (`follow`), so they trail a little when the

@@ -58,6 +58,7 @@ import {
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import type { CameraSettings, CameraView } from '@/modules/game/lib/camera';
 import { characterOpacity } from '@/modules/game/lib/cameraCollision';
+import { characterTuningOf } from '@/modules/game/lib/character';
 import {
   beatScale,
   clampScale,
@@ -75,7 +76,6 @@ import {
   ENEMY_CUTTABLE,
   type GameEvent,
   type GamePorts,
-  characterTuningOf,
   gameSetup,
   type GameState,
   gunsOf,
@@ -202,8 +202,16 @@ export interface Game {
 export interface GameEvents {
   /** An enemy went down; `total` is how many have gone down since the game started. */
   onEnemiesDown?(total: number): void;
-  /** The player's health changed (whole points, 0 = down; `VITALS.maxHealth` is full). */
+  /**
+   * The player's health changed in a step (whole points, 0 = down; her character's `health` is
+   * full): a drop is a hit.
+   */
   onPlayerHealth?(health: number): void;
+  /**
+   * Her health moved because her character's health was tuned while she is up (`retuneVitals`,
+   * whole points): no hit, whichever way it went.
+   */
+  onHealthRetuned?(health: number): void;
   /**
    * What frames cost, every `STATS.every` seconds (the admin's readout). Without it, nothing is
    * measured.
@@ -959,7 +967,12 @@ export function createGame(
 
   return {
     setTuning(next) {
-      state = retuneGame(state, { from: setup.tuning, to: next });
+      // In whole points, as the step reports it.
+      const shown = Math.ceil(state.vitals.health);
+      state = retuneGame(state, { from: setup.tuning, to: next, character: setup.character });
+      if (Math.ceil(state.vitals.health) !== shown) {
+        events.onHealthRetuned?.(Math.ceil(state.vitals.health));
+      }
       setup = retuneSetup(setup, next);
       // A type given a share loads now, before the first of it spawns.
       enemyView.want(spawningTypes(setup.world.roster));
