@@ -1,6 +1,6 @@
 import { type FC, useId, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { PlayerDefinition } from '@/modules/game/lib/content';
+import type { CharacterDefinition } from '@/modules/game/lib/content';
 import { type LoadoutContent, loadoutRulesOf } from '@/modules/game/lib/loadout';
 import type { WeaponTuningGroups } from '@/modules/game/lib/weaponRegistry';
 import {
@@ -29,7 +29,7 @@ interface WeaponStepProps {
   /** Every weapon there is, and who may play. */
   content: LoadoutContent;
   /** Who picks: her arsenal is offered, up to her cap. */
-  character: PlayerDefinition;
+  character: CharacterDefinition;
   /** What the weapons' numbers are read through. */
   tuning: WeaponTuningGroups;
   /** Her weapons picked now, by id, in the order of her keys. */

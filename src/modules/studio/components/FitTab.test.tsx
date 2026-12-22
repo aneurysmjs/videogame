@@ -58,13 +58,14 @@ const SIDE_LABEL = labelOf(SIDE);
 const MUZZLE = POINT_FIELDS.find(({ key }) => key === 'muzzle');
 const MUZZLE_LABEL = labelOf(MUZZLE);
 /** The player's weapons as the project's files have her carry them. */
-const CARRIED = carriedOf(CONTENT.player, CONTENT.weapons);
+const [HER] = CONTENT.characters;
+const CARRIED = carriedOf(HER, CONTENT.weapons);
 /** Her first weapon, on key 1, as the project's files have her carry it. */
 const HERS = CARRIED[0];
 /** Her launcher, on her shoulder (its hold of its own), as the project's files have it. */
-const LAUNCHER = CARRIED.find(({ weapon }) => CONTENT.player.holds?.[weapon.id] !== undefined);
+const LAUNCHER = CARRIED.find(({ weapon }) => HER.holds?.[weapon.id] !== undefined);
 const HEIGHT_LABEL = labelOf(HOLD_FIELDS.find(({ key }) => key === 'height'));
-const STRIDE_LABEL = labelOf(TUNING_FIELDS.character.find(({ key }) => key === 'stride'));
+const STRIDE_LABEL = labelOf(TUNING_FIELDS.characters.find(({ key }) => key === 'stride'));
 
 /** The fit the preview was last given. */
 function shown(): PreviewFit | undefined {
@@ -102,8 +103,8 @@ describe('the Fit tab', () => {
 
     expect(fit.hold).toEqual(HERS.hold);
     expect(fit.design).toEqual(HERS.design);
-    expect(fit.clips).toEqual(CONTENT.player.clips);
-    expect(fit.look.height).toBe(CONTENT.player.tuning.height);
+    expect(fit.clips).toEqual(HER.clips);
+    expect(fit.look.height).toBe(HER.tuning.height);
     expect([motion, stance]).toEqual(['stand', 'aimed']);
     expect(screen.getByText('Same as the project’s files.')).toBeInTheDocument();
   });
@@ -118,10 +119,12 @@ describe('the Fit tab', () => {
     await user.keyboard('{ArrowRight}');
 
     await vi.waitFor(() =>
-      expect(shown()?.hold.side).toBeCloseTo(CONTENT.player.hold.side + (SIDE?.step ?? 0)),
+      expect(shown()?.hold.side).toBeCloseTo(HER.hold.side + (SIDE?.step ?? 0)),
     );
     expect(shown()?.hold.length).toBe(HERS.hold.length);
-    expect(screen.getByText('Differs from the project’s player.json.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Differs from the project’s characters/player.json.'),
+    ).toBeInTheDocument();
     // The same preview, shown the change: it never starts again for a slider.
     expect(engine.started).toHaveLength(1);
 
@@ -147,12 +150,12 @@ describe('the Fit tab', () => {
     await user.click(resetAll);
 
     await vi.waitFor(() => expect(shown()?.hold).toEqual(HERS.hold));
-    expect(shown()?.look.stride).toBe(CONTENT.player.tuning.stride);
-    expect(shown()?.clips).toEqual(CONTENT.player.clips);
+    expect(shown()?.look.stride).toBe(HER.tuning.stride);
+    expect(shown()?.clips).toEqual(HER.clips);
     expect(screen.getByText('Same as the project’s files.')).toBeInTheDocument();
     expect(resetAll).toBeDisabled();
     // The sliders show the project's values again.
-    expect(await findSlider(SIDE_LABEL, 'Hold')).toHaveValue(String(CONTENT.player.hold.side));
+    expect(await findSlider(SIDE_LABEL, 'Hold')).toHaveValue(String(HER.hold.side));
     // The same preview, shown the project's character: nothing is loaded again.
     expect(engine.started).toHaveLength(1);
   });
@@ -194,7 +197,9 @@ describe('the Fit tab', () => {
     await vi.waitFor(() => expect(shown()?.design).toEqual(theirs.design));
     // Held where she holds a weapon, to that weapon's muzzle.
     expect(shown()?.hold).toEqual({ ...HERS.hold, length: theirs.hold.length });
-    expect(screen.getByText('Differs from the project’s player.json.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Differs from the project’s characters/player.json.'),
+    ).toBeInTheDocument();
     expect(
       weapon.getByText(
         `Carried by the player and ${first.label}: a change here changes it for each.`,
@@ -217,7 +222,9 @@ describe('the Fit tab', () => {
       ...shoulder,
       side: expect.closeTo((shoulder?.side ?? 0) + (SIDE?.step ?? 0)),
     });
-    expect(screen.getByText('Differs from the project’s player.json.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Differs from the project’s characters/player.json.'),
+    ).toBeInTheDocument();
 
     // Her own hold is her weapon's: moving it puts that back in her hands, held where it was.
     (await findSlider(SIDE_LABEL, 'Hold')).focus();
@@ -247,13 +254,13 @@ describe('the Fit tab', () => {
     await user.click(clips.getByRole('combobox', { name: 'Walk' }));
     await user.click(await screen.findByRole('option', { name: 'None' }));
 
-    const { walk: _, ...withoutWalk } = CONTENT.player.clips ?? {};
+    const { walk: _, ...withoutWalk } = HER.clips ?? {};
     await vi.waitFor(() => expect(shown()?.clips).toEqual(withoutWalk));
 
     await user.click(clips.getByRole('button', { name: 'Guess from the names' }));
 
     await vi.waitFor(() =>
-      expect(shown()?.clips).toEqual(mapClips(modelClips(MANIFEST)[CONTENT.player.model])),
+      expect(shown()?.clips).toEqual(mapClips(modelClips(MANIFEST)[HER.model])),
     );
   });
 

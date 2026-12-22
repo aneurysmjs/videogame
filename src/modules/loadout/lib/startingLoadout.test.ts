@@ -10,7 +10,7 @@ import {
 import { loadoutProblems } from '@/modules/game/lib/loadout';
 import { keptLoadout, startingLoadout } from '@/modules/loadout/lib/startingLoadout';
 
-const { player } = TEST_CONTENT;
+const [player] = TEST_CONTENT.characters;
 const content = TEST_CONTENT;
 const hers = (...weapons: string[]) => ({ character: player.id, weapons });
 
@@ -19,7 +19,7 @@ const CUTTER = { ...TEST_LASER, id: 'cutter', label: 'Cutter' };
 const TWO_BEAMS: Content = {
   ...TEST_CONTENT,
   weapons: [...TEST_CONTENT.weapons, CUTTER],
-  player: { ...player, arsenal: [...player.arsenal, CUTTER.id] },
+  characters: [{ ...player, arsenal: [...player.arsenal, CUTTER.id] }],
 };
 
 describe('what of a pick still passes', () => {
@@ -97,7 +97,11 @@ describe('the loadout the screen opens with', () => {
     const over = { ...player, loadout: { weapons: four } };
 
     expect(
-      startingLoadout({ content: { ...content, player: over }, character: over, saved: null }),
+      startingLoadout({
+        content: { ...content, characters: [over] },
+        character: over,
+        saved: null,
+      }),
     ).toEqual(hers(TEST_GUN.id, TEST_LAUNCHER.id));
   });
 
@@ -105,7 +109,11 @@ describe('the loadout the screen opens with', () => {
     const lost = { ...player, loadout: { weapons: ['gone'] } };
 
     expect(
-      startingLoadout({ content: { ...content, player: lost }, character: lost, saved: null }),
+      startingLoadout({
+        content: { ...content, characters: [lost] },
+        character: lost,
+        saved: null,
+      }),
     ).toEqual(hers());
   });
 });

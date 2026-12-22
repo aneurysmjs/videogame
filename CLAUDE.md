@@ -316,7 +316,8 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   A component loaded with `lazy()` imports its modules at its first render, which can take most
   of that second on a slow runner. Load it in a `beforeAll`, as `Home.test.tsx` does.
 - **Rule tests never read the shipped tuning.** They take their numbers from `TEST_TUNING`
-  (`lib/fixtures.ts`): the game's tuning as it was, frozen. The editor exists to change the
+  (`lib/fixtures.ts`): the game's tuning as it was, frozen (her numbers at
+  `TEST_TUNING.characters['test-player']`). The editor exists to change the
   shipped defaults, and a test about how enemies take cover must not fail because the game was
   retuned. Only tests about the defaults themselves (the schema, saved settings, the editor)
   read `DEFAULT_TUNING`, and they read it rather than repeat its numbers. The lib functions take
@@ -326,7 +327,8 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   see them), `everyKind(tuning)` (every type tuned alike, and armed alike: the first kind's
   weapon unless given one), `TEST_CONTENT` (definitions, with
   `TEST_BRUTE`, a third type made only of fixture data, to show a new type needs no table, and
-  carrying `TEST_CANNON`, a weapon made only of fixture data; her `id` is `test-player`, her
+  carrying `TEST_CANNON`, a weapon made only of fixture data; its `characters` are one, the
+  test player: her `id` is `test-player`, her
   `arsenal` is her four weapons, she `carries` 2, and her own `loadout` is her first two,
   `TEST_GUN` on 1 and `TEST_LAUNCHER` on 2, held to her cap as the shipped one is; `TEST_HER_FOUR`
   is a loadout of all four on keys 1 to 4, for the tests that press 3 and 4), the weapons `TEST_RIFLE`,

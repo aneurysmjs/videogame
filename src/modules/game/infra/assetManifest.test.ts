@@ -17,9 +17,13 @@ import { testModel } from '@/modules/game/infra/testModel';
 import { checkModel, hasErrors } from '@/modules/game/lib/assetChecks';
 import { BUDGETS } from '@/modules/game/lib/budgets';
 import { clipProblems } from '@/modules/game/lib/content';
+import { defaultCharacter } from '@/modules/game/lib/loadout';
 import { tidyData } from '@/modules/game/lib/stableJson';
 import { weaponModelProblems } from '@/modules/game/lib/weaponRegistry';
 import { weaponModels } from '@/modules/studio/lib/assets';
+
+/** The first character, as shipped. */
+const HER = defaultCharacter(CONTENT);
 
 const ENTRY: ManifestEntry = {
   kind: 'enemy',
@@ -131,7 +135,7 @@ describe('the shipped manifest', () => {
   });
 
   it('has every model the game can use, by the checks `pnpm asset:add` runs', async () => {
-    const definitions = [CONTENT.player, ...CONTENT.enemies];
+    const definitions = [...CONTENT.characters, ...CONTENT.enemies];
 
     for (const [path, entry] of Object.entries(MANIFEST)) {
       if (entry.kind === 'clip') {
@@ -159,16 +163,28 @@ describe('the shipped manifest', () => {
 });
 
 describe('clipProblems', () => {
-  it('names a clip a definition gives that its model does not have', () => {
-    const content = { ...CONTENT, player: { ...CONTENT.player, clips: { run: 'Sprint' } } };
+  it('names a clip a definition gives that its model does not have, a character’s too', () => {
+    const content = { ...CONTENT, characters: [{ ...HER, clips: { run: 'Sprint' } }] };
 
-    expect(clipProblems(content, { [CONTENT.player.model]: ['Running', 'Walking'] })).toEqual([
-      `The player's run is the clip "Sprint", which is not in ${CONTENT.player.model}/model.glb (it has Running, Walking).`,
+    expect(clipProblems(content, { [HER.model]: ['Running', 'Walking'] })).toEqual([
+      `${HER.label}'s run is the clip "Sprint", which is not in ${HER.model}/model.glb (it has Running, Walking).`,
+    ]);
+  });
+
+  it('checks every character, each with her own model', () => {
+    const other = { ...HER, id: 'other', label: 'Other', order: HER.order + 1, model: 'other' };
+    const content = { ...CONTENT, characters: [HER, { ...other, clips: { run: 'Sprint' } }] };
+
+    // Her model has every clip of hers; the other's has no Sprint.
+    const hers = Object.values(HER.clips ?? {}).filter((clip) => clip !== undefined);
+
+    expect(clipProblems(content, { [HER.model]: hers, other: ['Running'] })).toEqual([
+      `Other's run is the clip "Sprint", which is not in other/model.glb (it has Running).`,
     ]);
   });
 
   it('leaves alone a definition whose model is not there: its stand-in plays no clip', () => {
-    const content = { ...CONTENT, player: { ...CONTENT.player, clips: { run: 'Sprint' } } };
+    const content = { ...CONTENT, characters: [{ ...HER, clips: { run: 'Sprint' } }] };
 
     expect(clipProblems(content, {})).toEqual([]);
   });

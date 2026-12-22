@@ -36,7 +36,7 @@ import {
   stepPlayer,
 } from '@/modules/game/lib/physics';
 
-const SPEED = TEST_TUNING.character.speed;
+const SPEED = TEST_TUNING.characters['test-player'].speed;
 
 /** A room's setup on `level`, for `seats` seats, at the tests' speed. */
 function setupOn(level: Level, seats = 2): RoomSetup {

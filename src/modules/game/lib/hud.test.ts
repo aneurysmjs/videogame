@@ -210,7 +210,7 @@ describe('sameWeaponHud', () => {
 
 describe('weaponSlots', () => {
   it('puts the weapons of her loadout on her keys in its order, named as their definitions name them', () => {
-    expect(weaponSlots(TEST_CONTENT, TEST_CONTENT.player.loadout)).toEqual([
+    expect(weaponSlots(TEST_CONTENT, TEST_CONTENT.characters[0].loadout)).toEqual([
       { key: 1, label: TEST_GUN.label, reloads: false, fires: 'shots', salvo: false },
       { key: 2, label: TEST_LAUNCHER.label, reloads: true, fires: 'rockets', salvo: false },
     ]);

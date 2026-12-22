@@ -1,6 +1,6 @@
 // Brings a model from Meshy.ai into the game, in one command:
 //
-//   pnpm asset:add <download.glb> --as <id> --kind enemy|player|prop|weapon [--dry] [--replace]
+//   pnpm asset:add <download.glb> --as <id> --kind character|enemy|prop|weapon [--dry] [--replace]
 //                  [--clip <slot>=<clip name>]… [--fit stretch|contain|tile]
 //                  [--source <text>] [--licence <text>]
 //
@@ -13,7 +13,8 @@
 //   infra/weaponModel.ts): the shrunk model;
 // - its entry in src/modules/game/assets/manifest.json, with --source and --licence;
 // - its definition's `clips` in content/ (an enemy with no definition yet gets one, copied from
-//   the first type's, to tune in the editor; a player becomes the player's model); a prop's
+//   the first type's, to tune in the editor; a character likewise, content/characters/<id>.json
+//   copied from the first character's, and every character drawn with it takes its clips); a prop's
 //   definition, content/props/<id>.json, fitted to its blocks as --fit says (stretch unless told).
 //   A level's block then names it (`"prop": "<id>"`), in the file or the workbench's Level tab.
 //   A weapon's definition, content/weapons/<id>.json (a new one copied from the first weapon's,
@@ -50,7 +51,7 @@ const ASSETS = join(ROOT, 'src/modules/game/assets');
 const CONTENT = join(ROOT, 'src/modules/game/content');
 const RAW = join(ROOT, 'assets-raw');
 const USAGE =
-  'Usage: pnpm asset:add <download.glb> --as <id> --kind enemy|player|prop|weapon [--dry] [--replace] [--clip <slot>=<name>]… [--fit stretch|contain|tile] [--source <text>] [--licence <text>]';
+  'Usage: pnpm asset:add <download.glb> --as <id> --kind character|enemy|prop|weapon [--dry] [--replace] [--clip <slot>=<name>]… [--fit stretch|contain|tile] [--source <text>] [--licence <text>]';
 
 function fail(message: string): never {
   console.error(message);
@@ -76,7 +77,7 @@ const kind = values.kind;
 if (
   !download ||
   !id ||
-  (kind !== 'enemy' && kind !== 'player' && kind !== 'prop' && kind !== 'weapon') ||
+  (kind !== 'character' && kind !== 'enemy' && kind !== 'prop' && kind !== 'weapon') ||
   positionals.length > 1
 ) {
   fail(USAGE);
@@ -99,9 +100,11 @@ const load = <Module,>(path: string) => vite.ssrLoadModule(path) as Promise<Modu
 const facts = await load<typeof Facts>('/src/modules/game/infra/assetFacts.ts');
 const { shrinkModel } = await load<typeof Shrink>('/src/modules/game/infra/assetShrink.ts');
 const { layWeapon } = await load<typeof WeaponModel>('/src/modules/game/infra/weaponModel.ts');
-const { intakeDefinitions, ASSET_ID } = await load<typeof Intake>(
+const { intakeDefinitions, ASSET_ID, modelKindOf } = await load<typeof Intake>(
   '/src/modules/game/infra/assetIntake.ts',
 );
+// What the budgets and the manifest call it: a character's model is the player's kind.
+const modelKind = modelKindOf(kind);
 const { checkModel, hasErrors } = await load<typeof Checks>('/src/modules/game/lib/assetChecks.ts');
 const { BUDGETS, MB } = await load<typeof BudgetsModule>('/src/modules/game/lib/budgets.ts');
 const { mapClips, CLIP_FILES } = await load<typeof Character>('/src/modules/game/lib/character.ts');
@@ -174,7 +177,7 @@ try {
   };
   const downloadFails = report(
     'The download',
-    checkModel(before, { kind, clips, budgets: unlimited }),
+    checkModel(before, { kind: modelKind, clips, budgets: unlimited }),
   );
 
   // A weapon is laid in its own frame first: its butt at the origin, its barrel along +z.
@@ -191,14 +194,16 @@ try {
     }
   }
 
-  const shrunk = await shrinkModel(laid, { textureSide: BUDGETS.textureSide[kind] });
+  const shrunk = await shrinkModel(laid, { textureSide: BUDGETS.textureSide[modelKind] });
   const after = await facts.inspectModel(shrunk.bytes);
   console.log(
     `\nShrunk: ${megabytes(raw.length)} → ${megabytes(shrunk.bytes.length)}${shrunk.steps.length ? ` (${shrunk.steps.join(', ')})` : ''}`,
   );
   const shrunkFails = report(
     'As shipped',
-    checkModel(after, { kind, clips, budgets: BUDGETS }).filter(({ level }) => level === 'error'),
+    checkModel(after, { kind: modelKind, clips, budgets: BUDGETS }).filter(
+      ({ level }) => level === 'error',
+    ),
   );
 
   const shipped = (await facts.readAssetFacts(ASSETS)).filter(({ path }) => path !== target);
@@ -219,10 +224,9 @@ try {
           .map((file) => `${folder}/${file}`)
       : [];
   const files = Object.fromEntries(
-    ['player.json', ...jsonIn('enemies'), ...jsonIn('props'), ...jsonIn('weapons')].map((path) => [
-      path,
-      readFileSync(join(CONTENT, path), 'utf8'),
-    ]),
+    [...jsonIn('characters'), ...jsonIn('enemies'), ...jsonIn('props'), ...jsonIn('weapons')].map(
+      (path) => [path, readFileSync(join(CONTENT, path), 'utf8')],
+    ),
   );
   const writes = intakeDefinitions({ id, kind, clips, files, fit });
 
@@ -249,7 +253,7 @@ try {
       console.log(`content/${path}: written`);
     }
     await facts.refreshManifest(ASSETS, {
-      [target]: { kind, source: values.source, licence: values.licence ?? null },
+      [target]: { kind: modelKind, source: values.source, licence: values.licence ?? null },
     });
     console.log(`${target}: written, with its manifest entry. The game has it at the next reload.`);
     if (kind === 'weapon') {

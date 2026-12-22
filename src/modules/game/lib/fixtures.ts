@@ -284,17 +284,19 @@ const NO_ANIMATION_SOUNDS: EnemyTypeSounds['animations'] = {
 };
 
 export const TEST_TUNING: Tuning = {
-  character: {
-    speed: 6,
-    walkSpeed: 3,
-    height: 1.8,
-    runFrom: 3.5,
-    stride: 1.4,
-    runStride: 2.8,
-    backStride: 1.2,
-    turn: 0,
-    beatSpeed: 0.35,
-    beatLength: 0.5,
+  characters: {
+    'test-player': {
+      speed: 6,
+      walkSpeed: 3,
+      height: 1.8,
+      runFrom: 3.5,
+      stride: 1.4,
+      runStride: 2.8,
+      backStride: 1.2,
+      turn: 0,
+      beatSpeed: 0.35,
+      beatLength: 0.5,
+    },
   },
   drones: {
     count: 4,
@@ -739,20 +741,25 @@ export const TEST_CONTENT: Content = {
     },
     TEST_BRUTE,
   ],
-  player: {
-    id: 'test-player',
-    notes: '',
-    model: 'player',
-    tuning: TEST_TUNING.character,
-    hold: PLAYER_PLACE,
-    holds: { [TEST_LAUNCHER.id]: PLAYER_SHOULDER },
-    // Her four weapons, in this order: her gun, her launcher, her grenade launcher and her laser.
-    arsenal: HER_FOUR,
-    // She carries 2 at most, and her own loadout the first two, on keys 1 and 2, as the shipped
-    // one does. A game of all four is `TEST_HER_FOUR`.
-    carries: { weapons: 2 },
-    loadout: { weapons: [TEST_GUN.id, TEST_LAUNCHER.id] },
-  },
+  characters: [
+    {
+      id: 'test-player',
+      label: 'Test player',
+      order: 1,
+      notes: '',
+      model: 'player',
+      tuning: TEST_TUNING.characters['test-player'],
+      hold: PLAYER_PLACE,
+      holds: { [TEST_LAUNCHER.id]: PLAYER_SHOULDER },
+      // Her four weapons, in this order: her gun, her launcher, her grenade launcher and her laser.
+      arsenal: HER_FOUR,
+      // She carries 2 at most, and her own loadout the first two, on keys 1 and 2, as the shipped
+      // one does. A game of all four is `TEST_HER_FOUR`.
+      carries: { weapons: 2 },
+      loadout: { weapons: [TEST_GUN.id, TEST_LAUNCHER.id] },
+      specials: [],
+    },
+  ],
   // By id, as `readContent` sorts them.
   weapons: [
     TEST_CANNON,

@@ -20,6 +20,7 @@ import {
   settingSchema,
   weaponTuningSchema,
 } from '@/modules/game/infra/content.schema';
+import type { CharacterTunings } from '@/modules/game/lib/character';
 import type { EnemyTunings } from '@/modules/game/lib/enemies';
 import {
   ANIMATION_PARTS,
@@ -28,6 +29,7 @@ import {
   SOUND_LIMITS,
 } from '@/modules/game/lib/enemySounds';
 import type { FireSettings, FireSettingTunings } from '@/modules/game/lib/fire';
+import { defaultCharacter } from '@/modules/game/lib/loadout';
 import {
   type Tuning,
   type TuningField,
@@ -43,6 +45,8 @@ import type { WeaponTuning, WeaponTunings } from '@/modules/game/lib/weapon';
  * it; anything else that accepts a tuning (saving it, a server route) must parse the same schema.
  */
 
+/** The ids of the characters, in order. */
+const CHARACTERS = Object.keys(DEFAULT_TUNING.characters);
 /** The ids of the types of enemy, in order. */
 const TYPES = Object.keys(DEFAULT_TUNING.enemies);
 /** The ids of the weapons that fire shots (a beam fires none: what its shots do is not tuned). */
@@ -71,11 +75,12 @@ const GRENADES = Object.keys(DEFAULT_TUNING.grenades);
 const SALVOS = Object.keys(DEFAULT_TUNING.salvos);
 
 /**
- * The ids a tuning has settings for: the types of enemy, the weapons, and those of the weapons
- * that hit at once, are launchers, have a magazine, a recoil, a handling, an aim, a switch, fire
- * grenades, or charge a salvo.
+ * The ids a tuning has settings for: the characters, the types of enemy, the weapons, and those of
+ * the weapons that hit at once, are launchers, have a magazine, a recoil, a handling, an aim, a
+ * switch, fire grenades, or charge a salvo.
  */
 export interface TuningIds {
+  characters: readonly string[];
   types: readonly string[];
   /** The weapons that fire shots. */
   weapons: readonly string[];
@@ -109,10 +114,11 @@ function byId<S extends z.ZodType>(ids: readonly string[], schema: S) {
 }
 
 /**
- * A tuning for these types of enemy, weapons and launchers (ids): each with every setting, a type
- * its sounds.
+ * A tuning for these characters, types of enemy, weapons and launchers (ids): each with every
+ * setting, a type its sounds.
  */
 export function tuningSchemaFor({
+  characters,
   types,
   weapons,
   fires = weapons,
@@ -128,7 +134,8 @@ export function tuningSchemaFor({
   salvos = [],
 }: TuningIds) {
   return z.object({
-    character: groupSchema(TUNING_FIELDS.character),
+    // Every character, each with the same settings.
+    characters: byId(characters, groupSchema(TUNING_FIELDS.characters)),
     drones: groupSchema(TUNING_FIELDS.drones),
     // Every type of enemy, each with the same settings.
     enemies: z.object(Object.fromEntries(types.map((type) => [type, enemyTuningSchema]))),
@@ -154,8 +161,9 @@ export function tuningSchemaFor({
   }) satisfies z.ZodType<Tuning>;
 }
 
-/** A tuning for the types of enemy, the weapons and the launchers the game ships with. */
+/** A tuning for the characters, the types of enemy, the weapons and the launchers the game ships with. */
 export const tuningSchema = tuningSchemaFor({
+  characters: CHARACTERS,
   types: TYPES,
   weapons: WEAPONS,
   fires: FIRES,
@@ -188,6 +196,32 @@ function readGroup<T>(fields: readonly TuningField[], { values, defaults }: Read
       return [field.key, parsed.success ? parsed.data : fallback[field.key]];
     }),
   ) as T;
+}
+
+interface ReadCharactersParams {
+  /** The characters' group as saved. */
+  values: Values;
+  /** The one character's group (`character`), as saved while there was one. */
+  before: Values;
+}
+
+/**
+ * Each character's settings as saved, by her id, setting by setting. Saved while there was one
+ * character, they were one group (`character`), and those are the first character's
+ * (`defaultCharacter`): a setting saved for her since wins.
+ */
+function readCharacters({ values, before }: ReadCharactersParams): CharacterTunings {
+  const first = defaultCharacter(CONTENT).id;
+
+  return Object.fromEntries(
+    CHARACTERS.map((id) => [
+      id,
+      readGroup(TUNING_FIELDS.characters, {
+        values: { ...(id === first ? before : undefined), ...(values?.[id] as Values) },
+        defaults: DEFAULT_TUNING.characters[id],
+      }),
+    ]),
+  );
 }
 
 /**
@@ -415,9 +449,10 @@ function readEnemySounds(values: Values): EnemySounds {
  * (or a type of enemy, or a weapon) existed, or after one changed its range, keeps everything
  * that is still valid, the enemies' settings saved before there were types are the first type's,
  * a bolt's speed and damage saved before weapons were content are its weapon's, a launcher's
- * cooldown saved before every weapon had a `fire` is that weapon's rate (60 over it), and an
+ * cooldown saved before every weapon had a `fire` is that weapon's rate (60 over it), an
  * enemy's health saved in hits (`maxHealth`) is read in points, her weapons' damage saved then
- * being their defaults.
+ * being their defaults, and the one character's settings saved before there were characters
+ * (`character`) are the first character's.
  */
 export function parseSavedTuning(raw: string | undefined): Tuning {
   let saved: unknown;
@@ -436,7 +471,8 @@ export function parseSavedTuning(raw: string | undefined): Tuning {
  * game can use, read as `parseSavedTuning` reads one: setting by setting, never trusted.
  */
 export function readSavedTuning(saved: unknown): Tuning {
-  const groupOf = (name: keyof Tuning): Values => {
+  /** A group as saved: one of a tuning's, or the one character's, saved before there were more. */
+  const groupOf = (name: keyof Tuning | 'character'): Values => {
     const value = (saved as Record<string, unknown> | null | undefined)?.[name];
     return typeof value === 'object' && value !== null
       ? (value as Record<string, unknown>)
@@ -444,10 +480,7 @@ export function readSavedTuning(saved: unknown): Tuning {
   };
 
   return {
-    character: readGroup(TUNING_FIELDS.character, {
-      values: groupOf('character'),
-      defaults: DEFAULT_TUNING.character,
-    }),
+    characters: readCharacters({ values: groupOf('characters'), before: groupOf('character') }),
     drones: readGroup(TUNING_FIELDS.drones, {
       values: groupOf('drones'),
       defaults: DEFAULT_TUNING.drones,

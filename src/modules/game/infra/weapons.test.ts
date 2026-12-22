@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import drones from '@/modules/game/content/drones.json';
 import sounds from '@/modules/game/content/sounds.json';
-import { CONTENT, DEFAULT_TUNING, ENEMY_FILES, GAME_LEVEL } from '@/modules/game/infra/content';
+import {
+  CHARACTER_FILES,
+  CONTENT,
+  DEFAULT_TUNING,
+  ENEMY_FILES,
+  GAME_LEVEL,
+} from '@/modules/game/infra/content';
 import { type ContentFiles, readContent } from '@/modules/game/infra/content.schema';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import { STEP } from '@/modules/game/lib/clock';
@@ -24,6 +30,7 @@ import {
 } from '@/modules/game/lib/enemies';
 import { intervalOf } from '@/modules/game/lib/fire';
 import type { Vec3 } from '@/modules/game/lib/level';
+import { defaultCharacter } from '@/modules/game/lib/loadout';
 import { playerBox } from '@/modules/game/lib/physics';
 import { ROCKET } from '@/modules/game/lib/rockets';
 import {
@@ -109,9 +116,10 @@ function wielderOf(who: string): Wielder {
   if (who !== 'player') {
     return CONTENT.enemies.find(({ id }) => id === who) as EnemyDefinition;
   }
-  const [weapon] = CONTENT.player.loadout.weapons;
+  const her = defaultCharacter(CONTENT);
+  const [weapon] = her.loadout.weapons;
 
-  return { hold: heldAt(CONTENT.player, weapon), weapon };
+  return { hold: heldAt(her, weapon), weapon };
 }
 
 /** What a fight is fought with: who carries what, and how their shots fly and hurt. */
@@ -313,7 +321,9 @@ function files(changes: Partial<ContentFiles> = {}): ContentFiles {
     enemies: Object.fromEntries(
       CONTENT.enemies.map((each) => [`enemies/${ENEMY_FILES[each.id]}.json`, each]),
     ),
-    player: CONTENT.player,
+    characters: Object.fromEntries(
+      CONTENT.characters.map((each) => [`characters/${CHARACTER_FILES[each.id]}.json`, each]),
+    ),
     drones,
     camera: CONTENT.camera,
     sounds,

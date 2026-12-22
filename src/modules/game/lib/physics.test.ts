@@ -14,7 +14,7 @@ import {
 } from '@/modules/game/lib/physics';
 
 const DT = 1 / 60;
-const SPEED = TEST_TUNING.character.speed;
+const SPEED = TEST_TUNING.characters['test-player'].speed;
 const idle: MoveInput = { x: 0, z: 0, jump: false };
 
 const emptyLevel: Level = {

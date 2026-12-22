@@ -155,7 +155,8 @@ describe('flying round the owner', () => {
   });
 
   it('keeps up with an owner running at full speed', () => {
-    const running = (step: number) => owner(-20 + step * TEST_TUNING.character.speed * DT, 0);
+    const running = (step: number) =>
+      owner(-20 + step * TEST_TUNING.characters['test-player'].speed * DT, 0);
     const { history } = run(createDrones(at(-20, 0), 0, DRONES), {
       steps: 6 * SECOND,
       who: running,
@@ -435,7 +436,7 @@ describe('lifting the owner on a jump made in the air', () => {
         input: { x: 0, z: 0, jump: step === 0 || step === again, facing },
         level,
         dt: DT,
-        speed: TEST_TUNING.character.speed,
+        speed: TEST_TUNING.characters['test-player'].speed,
       });
       owners.push({
         position: player.position,

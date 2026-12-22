@@ -8,7 +8,7 @@ import {
   type Visit,
 } from '@/modules/home/lib/visit';
 
-const picked = { character: TEST_CONTENT.player.id, weapons: [TEST_LASER.id, TEST_GUN.id] };
+const picked = { character: TEST_CONTENT.characters[0].id, weapons: [TEST_LASER.id, TEST_GUN.id] };
 
 describe('a visit to /', () => {
   it('opens on the setup screen, with no game', () => {

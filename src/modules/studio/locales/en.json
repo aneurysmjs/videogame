@@ -31,6 +31,8 @@
   "editor.changed_hint": "Differs from the project’s files",
   "editor.character.description": "You: how fast you run, and how your model is drawn and walks.",
   "editor.character.no_model": "No model yet, so you play as the capsule.",
+  "editor.character.pick": "Character",
+  "editor.character.reset_picked": "Reset all {{character}} settings",
   "editor.character.title": "Character",
   "editor.close": "Close the editor",
   "editor.content.copied": "Copied {{files}} as JSON.",

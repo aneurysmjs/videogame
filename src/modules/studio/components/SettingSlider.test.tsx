@@ -14,7 +14,7 @@ import {
 } from '@/modules/studio/hooks/useStudioTranslation';
 
 const TABLES: [string, readonly TuningField[]][] = [
-  ['TUNING_FIELDS.character', TUNING_FIELDS.character],
+  ['TUNING_FIELDS.characters', TUNING_FIELDS.characters],
   ['TUNING_FIELDS.drones', TUNING_FIELDS.drones],
   ['TUNING_FIELDS.enemies', TUNING_FIELDS.enemies],
   ['HOLD_FIELDS', HOLD_FIELDS],
@@ -39,7 +39,7 @@ interface SpeedFormProps {
   value: number;
 }
 
-const speed = TUNING_FIELDS.character.find(({ key }) => key === 'speed') as TuningField;
+const speed = TUNING_FIELDS.characters.find(({ key }) => key === 'speed') as TuningField;
 
 function SpeedForm({ value }: SpeedFormProps) {
   const { control } = useForm({ defaultValues: { speed: value } });

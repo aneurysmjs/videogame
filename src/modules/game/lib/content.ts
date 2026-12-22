@@ -35,8 +35,8 @@ import {
 } from '@/modules/game/lib/weaponRegistry';
 
 /**
- * What the game is made of, as data: the types of enemy, the player, the weapons they carry, the
- * drones and the named sounds. Each is a JSON file under `content/`, checked by `infra/content.schema.ts` and gathered
+ * What the game is made of, as data: the types of enemy, the characters a player plays, the
+ * weapons they carry, the drones and the named sounds. Each is a JSON file under `content/`, checked by `infra/content.schema.ts` and gathered
  * by `infra/content.ts` (`CONTENT`). The rules and the views take what they need of it as
  * arguments, and no file in `lib/` names any of it: a new type of enemy is a new file, with no
  * code changed.
@@ -95,20 +95,27 @@ export interface EnemyDefinition {
   sounds: EnemyTypeSounds;
 }
 
-/** The player: `content/player.json`. */
-export interface PlayerDefinition {
+/**
+ * A character a player plays: `content/characters/<name>.json`. Everything that makes her herself,
+ * in one place: a new character is a new file, with no code changed.
+ */
+export interface CharacterDefinition {
   /**
    * Who she is, as a loadout names her (`Loadout.character`): what a pick of hers is kept under
-   * and checked against (`characterOf`). Her file will be named for it once the characters are a
-   * folder of their own (`content/characters/<id>.json`), as a weapon's is.
+   * and checked against (`characterOf`), and her settings' key (`Tuning.characters`). Never
+   * changes once shipped.
    */
   id: string;
+  /** Her name, as the editor shows it. */
+  label: string;
+  /** Her place among the characters: unique, lowest first. The first is played by default. */
+  order: number;
   notes: string;
   /** Her folder in `assets/characters/`. */
   model: string;
   /** Which of her model's own clips plays what (see `EnemyDefinition.clips`). */
   clips?: ClipMap;
-  /** The defaults of `Tuning.character`. */
+  /** The defaults of `Tuning.characters[id]`. */
   tuning: CharacterTuning;
   /**
    * Where she holds a weapon (see `EnemyDefinition.hold`): every one of hers, unless `holds` gives
@@ -134,6 +141,11 @@ export interface PlayerDefinition {
    * (`contentProblems`).
    */
   loadout: DefaultLoadout;
+  /**
+   * Her specials, by their ids: hers for good, never picked. None exist yet, so the list is empty
+   * in every file, and the schema and `contentProblems` refuse an entry.
+   */
+  specials: readonly string[];
 }
 
 /** How many of each kind of thing a character may carry into a game: her weapons, for now. */
@@ -149,7 +161,7 @@ export interface CarryCaps {
  * one takes it whole.
  */
 export interface Loadout {
-  /** Who plays, by her id (`PlayerDefinition.id`). */
+  /** Who plays, by her id (`CharacterDefinition.id`). */
   character: string;
   /**
    * Her weapons, by their ids, in the order of her keys: the first on key 1 (in her hand as a game
@@ -335,7 +347,8 @@ export interface LevelDefinition extends Level {
 export interface Content {
   /** Every type of enemy, in `order`. */
   enemies: readonly EnemyDefinition[];
-  player: PlayerDefinition;
+  /** Every character a player may play, in `order`: one at least, the first played by default. */
+  characters: readonly CharacterDefinition[];
   /** Every weapon, by id. */
   weapons: readonly WeaponDefinition[];
   drones: DronesDefinition;
@@ -408,9 +421,9 @@ export function rosterOf({ enemies, weapons }: Armoury, tuning: RosterTuning): R
 }
 
 /** The tuning the definitions give: what the editor starts from, and every reset goes back to. */
-export function defaultTuning({ enemies, player, drones, weapons }: Content): Tuning {
+export function defaultTuning({ enemies, characters, drones, weapons }: Content): Tuning {
   return {
-    character: player.tuning,
+    characters: Object.fromEntries(characters.map(({ id, tuning }) => [id, tuning])),
     drones: drones.tuning,
     enemies: Object.fromEntries(enemies.map(({ id, tuning }) => [id, tuning])),
     enemySounds: Object.fromEntries(enemies.map(({ id, sounds }) => [id, sounds])),
@@ -480,19 +493,20 @@ function filesNamed({ enemies, sounds }: Content): [string, string][] {
  * fix; none, and it is fit to ship. Every sound it names is a recording in `library` (file
  * names); its weapons, and who carries which, are as the registry wants them (`weaponProblems`,
  * `lib/weaponRegistry.ts`: one weapon to an id, every one a character names there, how each
- * fires, its salvo, what no enemy may carry, its points in order); her own loadout keeps to her
- * rules as any pick is (`loadoutProblems`, `lib/loadout.ts`: her cap, her arsenal, a weapon on one
- * key only and one beam at most); and its numbers keep what the rules assume: an enemy chasing is
- * slower than the player (or nobody gets away), every weapon is held over a barricade (or "low
- * enough to shoot over" stops being true), an enemy's at its eye and within its shoulders (where
- * the rules check its line of fire), and the laser's hum never drowns an enemy firing.
+ * fires, its salvo, what no enemy may carry, its points in order); each character's own loadout
+ * keeps to her rules as any pick is (`loadoutProblems`, `lib/loadout.ts`: her cap, her arsenal, a
+ * weapon on one key only and one beam at most), and she has no special (there are none yet); and
+ * its numbers keep what the rules assume: an enemy chasing is slower than every character runs
+ * (or somebody never gets away), every weapon is held over a barricade (or "low enough to shoot
+ * over" stops being true), an enemy's at its eye and within its shoulders (where the rules check
+ * its line of fire), and the laser's hum never drowns an enemy firing.
  * The camera's normal view is between how far the mouse tilts it up and down (`cameraProblems`).
  * Each level names only types of enemy and props there are, and its decor is lower than a
  * barricade, so nothing that looks like cover lets shots through.
  */
 export function contentProblems(content: Content, library: readonly string[]): string[] {
   const problems: string[] = [];
-  const { enemies, player } = content;
+  const { enemies, characters } = content;
 
   for (const [what, file] of filesNamed(content)) {
     if (!library.includes(file)) {
@@ -505,11 +519,19 @@ export function contentProblems(content: Content, library: readonly string[]): s
   }
 
   problems.push(...weaponProblems(content));
-  problems.push(
-    ...loadoutProblems(defaultLoadout(player), { content, named: "The player's loadout" }).map(
-      ({ message }) => message,
-    ),
-  );
+  for (const character of characters) {
+    problems.push(
+      ...loadoutProblems(defaultLoadout(character), {
+        content,
+        named: `${character.label}'s loadout`,
+      }).map(({ message }) => message),
+    );
+    for (const special of character.specials) {
+      problems.push(
+        `${character.label} has the special "${special}", and there are no specials yet: the list stays empty.`,
+      );
+    }
+  }
 
   for (const { id, tuning, hold } of enemies) {
     if (hold.height !== ENEMY.eyeHeight) {
@@ -522,10 +544,12 @@ export function contentProblems(content: Content, library: readonly string[]): s
         `${id} holds its weapon ${hold.side} m to its side, outside its shoulders (${ENEMY.width / 2} m): it would fire from where it has no line of fire.`,
       );
     }
-    if (tuning.chaseSpeed >= player.tuning.speed) {
-      problems.push(
-        `${id} chases at ${tuning.chaseSpeed} m/s, not under the player's ${player.tuning.speed}: nobody could get away.`,
-      );
+    for (const character of characters) {
+      if (tuning.chaseSpeed >= character.tuning.speed) {
+        problems.push(
+          `${id} chases at ${tuning.chaseSpeed} m/s, not under ${character.label}'s run of ${character.tuning.speed}: nobody playing ${character.label} could get away.`,
+        );
+      }
     }
     if (hold.height < COVER.barricade.height + OVER_BARRICADE) {
       problems.push(
@@ -541,16 +565,18 @@ export function contentProblems(content: Content, library: readonly string[]): s
     );
   }
 
-  if (player.hold.height < COVER.barricade.height + OVER_BARRICADE) {
-    problems.push(
-      `The player holds her weapon ${player.hold.height} m up, too low to shoot over a ${COVER.barricade.height} m barricade.`,
-    );
-  }
-  for (const [id, { height }] of Object.entries(player.holds ?? {})) {
-    if (height < COVER.barricade.height + OVER_BARRICADE) {
+  for (const { label, hold, holds = {} } of characters) {
+    if (hold.height < COVER.barricade.height + OVER_BARRICADE) {
       problems.push(
-        `The player holds "${id}" ${height} m up, too low to shoot over a ${COVER.barricade.height} m barricade.`,
+        `${label} holds weapons ${hold.height} m up, too low to shoot over a ${COVER.barricade.height} m barricade.`,
       );
+    }
+    for (const [id, { height }] of Object.entries(holds)) {
+      if (height < COVER.barricade.height + OVER_BARRICADE) {
+        problems.push(
+          `${label} holds "${id}" ${height} m up, too low to shoot over a ${COVER.barricade.height} m barricade.`,
+        );
+      }
     }
   }
 
@@ -604,10 +630,11 @@ export function clipProblems(
   content: Content,
   models: Readonly<Record<string, readonly string[]>>,
 ): string[] {
-  const named = [
-    { what: 'The player', model: content.player.model, clips: content.player.clips },
-    ...content.enemies.map(({ label, model, clips }) => ({ what: label, model, clips })),
-  ];
+  const named = [...content.characters, ...content.enemies].map(({ label, model, clips }) => ({
+    what: label,
+    model,
+    clips,
+  }));
 
   return named.flatMap(({ what, model, clips = {} }) => {
     const there = models[model];

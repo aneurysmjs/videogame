@@ -37,11 +37,14 @@ beforeAll(() => {
 /** The sounds folder, as the editor is given it: file name → url. */
 /** The shipped types of enemy, as the editor names and finds them. */
 const [FIRST, SECOND] = CONTENT.enemies;
+/** The one character there is (Alice): the Character section shows hers, with no picker. */
+const [HER] = CONTENT.characters;
 const SOUNDS = { 'enemy-type-2_voice-1.mp3': '/voice.mp3', 'step.wav': '/step.wav' };
 
 interface RenderSidebarParams {
   initialTuning?: Tuning;
-  playerModel?: CharacterModel | null;
+  /** Each character's model, by its id: none unless given. */
+  characterModels?: Record<string, CharacterModel | null>;
   enemyModels?: Partial<EnemyModels>;
   width?: number;
   soundFiles?: Record<string, string>;
@@ -52,7 +55,7 @@ interface RenderSidebarParams {
 
 function renderSidebar({
   initialTuning = DEFAULT_TUNING,
-  playerModel = null,
+  characterModels = {},
   enemyModels = {},
   width = EDITOR_WIDTH.initial,
   soundFiles = SOUNDS,
@@ -65,7 +68,7 @@ function renderSidebar({
   render(
     <I18nextProvider i18n={getI18n(locale)}>
       <EditorSidebar
-        playerModel={playerModel}
+        characterModels={characterModels}
         enemyModels={enemyModels}
         initialTuning={initialTuning}
         onTuningChange={onTuningChange}
@@ -183,7 +186,7 @@ describe('EditorSidebar', () => {
       ) - (first.hitscan ? 1 : 0);
 
     for (const [name, count] of [
-      ['Character', TUNING_FIELDS.character.length],
+      ['Character', TUNING_FIELDS.characters.length],
       ['Drones', TUNING_FIELDS.drones.length],
       ['Enemies', TUNING_FIELDS.enemies.length],
       ['Weapons', itsSettings],
@@ -193,6 +196,16 @@ describe('EditorSidebar', () => {
     }
     expect(await findSlider('Run speed')).toBeInTheDocument();
     expect(await findSlider('Damage')).toBeInTheDocument();
+  });
+
+  it('edits the one character there is with no picker: a picker is for two or more', () => {
+    renderSidebar();
+
+    expect(CONTENT.characters).toHaveLength(1);
+    expect(within(region('Character')).queryByRole('combobox')).toBeNull();
+    expect(
+      within(region('Character')).getByRole('button', { name: 'Reset all Character settings' }),
+    ).toBeInTheDocument();
   });
 
   it('says where each model goes while there is none', async () => {
@@ -217,7 +230,7 @@ describe('EditorSidebar', () => {
   it('shows each model in its own section, and the picked type of enemy’s', async () => {
     const user = userEvent.setup();
     renderSidebar({
-      playerModel: { url: '/player.glb', animations: {} },
+      characterModels: { [HER.id]: { url: '/player.glb', animations: {} } },
       enemyModels: {
         [FIRST.id]: { url: '/enemy-type-1.glb', animations: {} },
         [SECOND.id]: { url: '/enemy-type-2.glb', animations: {} },
@@ -702,17 +715,20 @@ describe('EditorSidebar', () => {
     const { onTuningChange } = renderSidebar({
       initialTuning: {
         ...DEFAULT_TUNING,
-        character: { ...DEFAULT_TUNING.character, speed: 3, height: 2 },
+        characters: {
+          ...DEFAULT_TUNING.characters,
+          [HER.id]: { ...DEFAULT_TUNING.characters[HER.id], speed: 3, height: 2 },
+        },
       },
     });
 
-    const speed = DEFAULT_TUNING.character.speed;
+    const speed = DEFAULT_TUNING.characters[HER.id].speed;
     await user.click(
       within(region('Character')).getByRole('button', { name: /^Reset Run speed to / }),
     );
 
-    await vi.waitFor(() => expect(latest(onTuningChange).character.speed).toBe(speed));
-    expect(latest(onTuningChange).character.height).toBe(2);
+    await vi.waitFor(() => expect(latest(onTuningChange).characters[HER.id].speed).toBe(speed));
+    expect(latest(onTuningChange).characters[HER.id].height).toBe(2);
     expect(await findSlider('Run speed')).toHaveValue(String(speed));
   });
 
@@ -720,7 +736,7 @@ describe('EditorSidebar', () => {
     renderSidebar();
 
     // The default, with as many decimals as the slider's step (0.5).
-    const speed = DEFAULT_TUNING.character.speed.toFixed(1);
+    const speed = DEFAULT_TUNING.characters[HER.id].speed.toFixed(1);
 
     expect(
       within(region('Character')).getByRole('button', { name: `Reset Run speed to ${speed} m/s` }),
@@ -732,7 +748,10 @@ describe('EditorSidebar', () => {
     const { onTuningChange } = renderSidebar({
       initialTuning: {
         ...DEFAULT_TUNING,
-        character: { ...DEFAULT_TUNING.character, speed: 3 },
+        characters: {
+          ...DEFAULT_TUNING.characters,
+          [HER.id]: { ...DEFAULT_TUNING.characters[HER.id], speed: 3 },
+        },
         drones: { ...DEFAULT_TUNING.drones, count: 9, range: 20 },
         enemies: {
           ...DEFAULT_TUNING.enemies,
@@ -748,7 +767,7 @@ describe('EditorSidebar', () => {
 
     await vi.waitFor(() => expect(latest(onTuningChange).drones).toEqual(DEFAULT_TUNING.drones));
     expect(latest(onTuningChange).enemies[FIRST.id].sightRange).toBe(40);
-    expect(latest(onTuningChange).character.speed).toBe(3);
+    expect(latest(onTuningChange).characters[HER.id].speed).toBe(3);
     expect(resetDrones).toBeDisabled();
   });
 

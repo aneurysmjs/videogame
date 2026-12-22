@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CONTENT, DEFAULT_TUNING, ENEMY_FILES } from '@/modules/game/infra/content';
+import {
+  CHARACTER_FILES,
+  CONTENT,
+  DEFAULT_TUNING,
+  ENEMY_FILES,
+} from '@/modules/game/infra/content';
 import { readContent } from '@/modules/game/infra/content.schema';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import {
@@ -11,14 +16,20 @@ import {
 import { contentChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
 
 const [FIRST, SECOND] = CONTENT.enemies;
+const [HER] = CONTENT.characters;
+/** Her file, from `content/`. */
+const HER_FILE = `characters/${CHARACTER_FILES[HER.id]}.json`;
 
 /**
- * The shipped settings with a value changed in the player's, in the second type's, and in the
- * weapon it carries.
+ * The shipped settings with a value changed in the first character's, in the second type's, and in
+ * the weapon it carries.
  */
 const TUNING: Tuning = {
   ...DEFAULT_TUNING,
-  character: { ...DEFAULT_TUNING.character, speed: DEFAULT_TUNING.character.speed + 1 },
+  characters: {
+    ...DEFAULT_TUNING.characters,
+    [HER.id]: { ...DEFAULT_TUNING.characters[HER.id], speed: HER.tuning.speed + 1 },
+  },
   enemies: {
     ...DEFAULT_TUNING.enemies,
     [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], share: 0 },
@@ -34,6 +45,13 @@ const TUNING: Tuning = {
 const CHANGES = contentChanges(CONTENT, tunedContent(CONTENT, TUNING));
 
 describe('exporting and saving content', () => {
+  it('knows the file each character is in, and puts her there', () => {
+    expect(Object.keys(CHARACTER_FILES).sort()).toEqual(
+      CONTENT.characters.map(({ id }) => id).sort(),
+    );
+    expect(changeFile({ kind: 'characters', id: HER.id, definition: HER })).toBe(HER_FILE);
+  });
+
   it('knows the file each type of enemy is in', () => {
     expect(Object.keys(ENEMY_FILES).sort()).toEqual(CONTENT.enemies.map(({ id }) => id).sort());
     expect(changeFile({ kind: 'enemies', id: FIRST.id, definition: FIRST })).toBe(
@@ -61,7 +79,7 @@ describe('exporting and saving content', () => {
     const exported = JSON.parse(exportChanges(CHANGES)) as Record<string, unknown>;
 
     expect(Object.keys(exported)).toEqual([
-      'player.json',
+      HER_FILE,
       `enemies/${ENEMY_FILES[SECOND.id]}.json`,
       `weapons/${SECOND.weapon}.json`,
     ]);
@@ -75,7 +93,12 @@ describe('exporting and saving content', () => {
     expect(
       readContent({
         enemies,
-        player: exported['player.json'],
+        characters: Object.fromEntries(
+          CONTENT.characters.map((definition) => {
+            const file = `characters/${CHARACTER_FILES[definition.id]}.json`;
+            return [file, exported[file] ?? definition];
+          }),
+        ),
         drones: CONTENT.drones,
         camera: CONTENT.camera,
         sounds: CONTENT.sounds,
@@ -105,7 +128,10 @@ describe('exporting and saving content', () => {
     const [url, init] = post.mock.calls[0];
     expect(url).toBe('/__content');
     expect(JSON.parse(init.body as string)).toEqual([
-      { address: { kind: 'player', name: null }, definition: CHANGES[0].definition },
+      {
+        address: { kind: 'characters', name: CHARACTER_FILES[HER.id] },
+        definition: CHANGES[0].definition,
+      },
       {
         address: { kind: 'enemies', name: ENEMY_FILES[SECOND.id] },
         definition: CHANGES[1].definition,

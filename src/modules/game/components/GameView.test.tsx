@@ -9,7 +9,7 @@ import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import type { PersonalBest } from '@/modules/game/infra/runs.types';
 import type { FinishedRun } from '@/modules/game/infra/runsRepository';
 import type { Loadout } from '@/modules/game/lib/content';
-import { defaultLoadout } from '@/modules/game/lib/loadout';
+import { defaultCharacter, defaultLoadout } from '@/modules/game/lib/loadout';
 import type { PlayedGame, RunEnding } from '@/modules/game/lib/run';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { VITALS } from '@/modules/game/lib/vitals';
@@ -479,9 +479,11 @@ describe('GameView, changing weapons', () => {
 });
 
 describe('GameView, given a loadout', () => {
+  /** The character played when none is picked: the first. */
+  const HER = defaultCharacter(CONTENT);
   // Her first and last weapons, the other way round: a pick of two, as the screen will make.
-  const [first, , , last] = CONTENT.player.arsenal;
-  const TWO: Loadout = { character: CONTENT.player.id, weapons: [last, first] };
+  const [first, , , last] = HER.arsenal;
+  const TWO: Loadout = { character: HER.id, weapons: [last, first] };
   const labelOf = (id: string) => weaponOf(CONTENT.weapons, id).label;
   /** What the weapon bar lists, a key and a name each. */
   const bar = () =>
@@ -489,12 +491,12 @@ describe('GameView, given a loadout', () => {
       .getAllByRole('listitem')
       .map((item) => item.textContent);
 
-  it('plays her own loadout with none given, and lists its weapons on her keys', async () => {
+  it('plays the first character’s own loadout with none given, and lists its weapons on her keys', async () => {
     render(<GameView />);
     await vi.waitFor(() => expect(game.events).not.toBeNull());
 
-    expect(game.loadouts).toEqual([defaultLoadout(CONTENT.player)]);
-    expect(bar()).toEqual(CONTENT.player.loadout.weapons.map((id, n) => `${n + 1}${labelOf(id)}`));
+    expect(game.loadouts).toEqual([defaultLoadout(HER)]);
+    expect(bar()).toEqual(HER.loadout.weapons.map((id, n) => `${n + 1}${labelOf(id)}`));
   });
 
   it('plays the loadout it is given, and lists what it plays: two weapons on keys 1 and 2', async () => {

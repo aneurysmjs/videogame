@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import camera from '@/modules/game/content/camera.json';
+import player from '@/modules/game/content/characters/player.json';
 import drones from '@/modules/game/content/drones.json';
 import runner from '@/modules/game/content/enemies/runner.json';
 import soldier from '@/modules/game/content/enemies/soldier.json';
-import player from '@/modules/game/content/player.json';
 import sounds from '@/modules/game/content/sounds.json';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { type ContentFiles, readContent } from '@/modules/game/infra/content.schema';
@@ -30,11 +30,16 @@ interface Named {
   id: string;
 }
 
+/** The shipped files with `definition` as her file, `characters/player.json`. */
+function withHer(definition: unknown): ContentFiles {
+  return files({ characters: { 'characters/player.json': definition } });
+}
+
 /** The shipped files, as the registry finds them, with `changes` made. */
 function files(changes: Partial<ContentFiles> = {}): ContentFiles {
   return {
     enemies: { 'enemies/soldier.json': soldier, 'enemies/runner.json': runner },
-    player,
+    characters: { 'characters/player.json': player },
     drones,
     camera,
     sounds,
@@ -177,11 +182,62 @@ describe('readContent', () => {
   });
 });
 
+describe('the characters', () => {
+  /** Her file copied as another character's, `id` at `order`. */
+  const another = (id: string, order: number) => ({ ...player, id, label: id, order });
+
+  it('are every file of content/characters/, first by order, whatever the files’ order', () => {
+    const read = readContent(
+      files({
+        characters: {
+          'characters/vlad.json': another('vlad', 2),
+          'characters/player.json': player,
+        },
+      }),
+    );
+
+    expect(read.characters.map(({ id }) => id)).toEqual([player.id, 'vlad']);
+    expect(defaultTuning(read).characters.vlad).toEqual(player.tuning);
+  });
+
+  it('are one at least', () => {
+    expect(() => readContent(files({ characters: {} }))).toThrow(
+      'There is no character: content/characters/ needs at least one definition.',
+    );
+  });
+
+  it('each have an id and an order of their own', () => {
+    const twice = (second: unknown) =>
+      files({
+        characters: { 'characters/player.json': player, 'characters/other.json': second },
+      });
+
+    expect(() => readContent(twice(another(player.id, 2)))).toThrow(
+      `Two characters have the id "${player.id}": each needs its own.`,
+    );
+    expect(() => readContent(twice(another('other', player.order)))).toThrow(
+      `Two characters have the order ${player.order}: each needs its own place.`,
+    );
+  });
+
+  it('have a name, and no specials yet: the list is there, and empty', () => {
+    const { label: _label, ...unnamed } = player;
+    const { specials: _specials, ...without } = player;
+
+    expect(player.label).toBe('Alice');
+    expect(readContent(files()).characters[0].specials).toEqual([]);
+    expect(() => readContent(withHer(unnamed))).toThrow(/characters\/player\.json.*label/s);
+    expect(() => readContent(withHer(without))).toThrow(/characters\/player\.json.*specials/s);
+    expect(() => readContent(withHer({ ...player, specials: ['dash'] }))).toThrow(
+      /There are no specials yet/,
+    );
+  });
+});
+
 describe('holds and weapons', () => {
   // The rows the workbench draws its sliders from: the files are held to the same ranges.
   it.each(HOLD_FIELDS)('hold the hold’s $key to its row', ({ key, min, max, step }) => {
-    const at = (value: number) =>
-      files({ player: { ...player, hold: { ...player.hold, [key]: value } } });
+    const at = (value: number) => withHer({ ...player, hold: { ...player.hold, [key]: value } });
 
     expect(() => readContent(at(min))).not.toThrow();
     expect(() => readContent(at(max))).not.toThrow();
@@ -230,41 +286,41 @@ describe('holds and weapons', () => {
   it('refuses her arsenal naming a weapon there is not, naming her file', () => {
     const lost = { ...player, arsenal: [...player.arsenal, 'no-such-weapon'] };
 
-    expect(() => readContent(files({ player: lost }))).toThrow(
-      'player.json carries the weapon "no-such-weapon"',
+    expect(() => readContent(withHer(lost))).toThrow(
+      'characters/player.json carries the weapon "no-such-weapon"',
     );
   });
 
   it('refuses her loadout naming a weapon there is not, naming her file', () => {
     const lost = { ...player, loadout: { weapons: ['no-such-weapon'] } };
 
-    expect(() => readContent(files({ player: lost }))).toThrow(
-      'player.json carries the weapon "no-such-weapon"',
+    expect(() => readContent(withHer(lost))).toThrow(
+      'characters/player.json carries the weapon "no-such-weapon"',
     );
   });
 
   it('wants her file to say who she is and how many weapons a pick of hers carries', () => {
     const { id: _id, ...nameless } = player;
-    const carrying = (weapons: number) => files({ player: { ...player, carries: { weapons } } });
+    const carrying = (weapons: number) => withHer({ ...player, carries: { weapons } });
 
-    expect(readContent(files()).player.id).toBe(player.id);
-    expect(readContent(files()).player.carries).toEqual(player.carries);
-    expect(() => readContent(files({ player: nameless }))).toThrow(/player\.json.*id/s);
-    expect(() => readContent(files({ player: { ...player, id: 'her name' } }))).toThrow(
-      /player\.json.*id/s,
+    expect(readContent(files()).characters[0].id).toBe(player.id);
+    expect(readContent(files()).characters[0].carries).toEqual(player.carries);
+    expect(() => readContent(withHer(nameless))).toThrow(/characters\/player\.json.*id/s);
+    expect(() => readContent(withHer({ ...player, id: 'her name' }))).toThrow(
+      /characters\/player\.json.*id/s,
     );
     // One at least, and no more than she has keys.
     expect(() => readContent(carrying(1))).not.toThrow();
     expect(() => readContent(carrying(4))).not.toThrow();
     for (const wrong of [0, 5, 1.5]) {
-      expect(() => readContent(carrying(wrong))).toThrow(/player\.json.*carries/s);
+      expect(() => readContent(carrying(wrong))).toThrow(/characters\/player\.json.*carries/s);
     }
   });
 
   it('refuses her file with a weapon on a field of its own, as her keys once were', () => {
     const old = { ...player, weapon: player.loadout.weapons[0] };
 
-    expect(() => readContent(files({ player: old }))).toThrow(/player\.json.*weapon/s);
+    expect(() => readContent(withHer(old))).toThrow(/characters\/player\.json.*weapon/s);
   });
 
   it('refuses a grenade that goes off in no way it knows, or is a ball of no size', () => {

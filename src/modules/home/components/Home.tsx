@@ -7,6 +7,7 @@ import { type GameRuns, useGameRuns, useRunOwner } from '@/modules/game/hooks/us
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { preloadEngine } from '@/modules/game/infra/loadEngine';
 import type { Loadout } from '@/modules/game/lib/content';
+import { defaultCharacter } from '@/modules/game/lib/loadout';
 import type { WeaponTuningGroups } from '@/modules/game/lib/weaponRegistry';
 import {
   changeWeapons,
@@ -17,6 +18,9 @@ import {
 } from '@/modules/home/lib/visit';
 import { LoadoutScreen } from '@/modules/loadout/components/LoadoutScreen';
 import { Landing } from './Landing';
+
+/** Who the loadout screen picks for: the first character, until there is a picker (phase 5). */
+const DEFAULT_CHARACTER = defaultCharacter(CONTENT);
 
 /**
  * The admin's game, with the studio's tools (the editor, its draft, Save to project). Fetched only
@@ -84,7 +88,12 @@ function PlayerVisit({ runs }: PlayerVisitProps) {
   const backToSetup = useCallback(() => setVisit(changeWeapons), []);
   const screen = useCallback(
     (tuning: WeaponTuningGroups) => (
-      <LoadoutScreen content={CONTENT} character={CONTENT.player} tuning={tuning} onStart={start} />
+      <LoadoutScreen
+        content={CONTENT}
+        character={DEFAULT_CHARACTER}
+        tuning={tuning}
+        onStart={start}
+      />
     ),
     [start],
   );

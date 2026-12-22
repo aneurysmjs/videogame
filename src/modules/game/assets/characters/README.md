@@ -37,8 +37,8 @@ Everything below holds for every character; the enemies' own notes are at the en
 1. Rig the character in Meshy (Animate), add its animations, and download it as **GLB** with
    **Animation: All Added**: one file with the mesh and every clip. Don't pick any compression
    (Draco): the game can't read it.
-2. Bring it in (next section): `pnpm asset:add ~/Downloads/the-download.glb --as <folder>
---kind enemy` (or `--kind player`).
+2. Bring it in (next section): `pnpm asset:add ~/Downloads/the-download.glb --as <folder> --kind enemy`
+   (or `--kind character`).
 3. Animations in files of their own, if you want any: download a motion by itself (GLB), name
    the file for what it plays (the table below), put it in the character's `animations/`, and
    run `pnpm characters`.
@@ -64,8 +64,10 @@ checks it against what the game needs, and works out which clip plays what. Then
   browser;
 - writes the definition: **for an enemy**, every type whose `model` is `brute` gets the clips; if
   none, a new type, `content/enemies/brute.json`, with the first type's numbers, hold, weapon
-  (it names the same one, from `content/weapons/`) and sounds to start from (tune it in the editor, then Save to project). **For the player**,
-  `content/player.json` takes the model and its clips.
+  (it names the same one, from `content/weapons/`) and sounds to start from (tune it in the editor, then Save to project). **For a
+  character**, likewise: every character whose `model` is `brute` gets the clips (Alice's is
+  `player`, in `content/characters/player.json`); if none, a new character,
+  `content/characters/brute.json`, with the first character's numbers, holds and weapons.
 
 The game has it at the next reload. A model already there is replaced only with `--replace`.
 
@@ -186,7 +188,7 @@ file yet) and makes the model hold it, and every shot leaves its muzzle:
   The type 2 model as it is now has a cannon for a right forearm, and holds its weapon with it
   until it is replaced.
 - **Where a weapon is held** is the character's `hold` in its definition
-  (`content/player.json`, `content/enemies/<name>.json`); **how long it is, and where the
+  (`content/characters/<id>.json`, `content/enemies/<name>.json`); **how long it is, and where the
   hands go on it**, are the weapon's `points` (grip, support, muzzle) in its own file
   (`content/weapons/<id>.json`), shared by everyone who carries it.
   If a new model is much broader or shorter, the weapon may sit inside its chest or off its

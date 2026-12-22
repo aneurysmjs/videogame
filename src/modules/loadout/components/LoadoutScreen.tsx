@@ -2,7 +2,7 @@ import { PlayIcon } from 'lucide-react';
 import { type FC, useEffect, useId, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
-import type { Loadout, PlayerDefinition } from '@/modules/game/lib/content';
+import type { Loadout, CharacterDefinition } from '@/modules/game/lib/content';
 import type { LoadoutContent } from '@/modules/game/lib/loadout';
 import { findWeapon, type WeaponTuningGroups } from '@/modules/game/lib/weaponRegistry';
 import { useLoadoutPick } from '@/modules/loadout/hooks/useLoadoutPick';
@@ -14,7 +14,7 @@ interface LoadoutScreenProps {
   /** Every weapon there is, and who may play: the shipped content, or a test's. */
   content: LoadoutContent;
   /** Who picks. */
-  character: PlayerDefinition;
+  character: CharacterDefinition;
   /** What the weapons' numbers are read through: the tuning the game will play with. */
   tuning: WeaponTuningGroups;
   /** Start: a game with the pick, which keeps to her rules (`startable`). */

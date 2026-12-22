@@ -15,7 +15,7 @@ import { createPlayerState, MOVEMENT } from '@/modules/game/lib/physics';
 import { muzzleFor } from '@/modules/game/lib/shooting';
 import { WEAPON } from '@/modules/game/lib/weapon';
 
-const CHARACTER = TEST_TUNING.character;
+const CHARACTER = TEST_TUNING.characters['test-player'];
 
 interface SkinnedModelParams {
   height: number;

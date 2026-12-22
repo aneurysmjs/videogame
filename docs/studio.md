@@ -37,7 +37,7 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
   its pages share.
 
 - **Editor** (`studio/components/EditorSidebar.tsx`): a sidebar on the right with the game's
-  settings, one section per `TuningGroup` (character, drones, enemies), **for the admin only**:
+  settings, one section per `TuningGroup` (characters, drones, enemies), **for the admin only**:
   it is the studio's (see "The studio"), put beside the game by `EditableGame`. Its button
   (`EditorButton`), in the game's toolbar at the top centre (`GameToolbar`), opens and closes it
   (it starts closed); other players see just the toolbar's Menu button.
@@ -48,6 +48,10 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
   - **Reset buttons**: every setting has one at the right of its row (`TuningPanel`), and every
     section one in its header (all its settings). Each says what it resets in its tooltip and is
     disabled, and greyed, while there is nothing to reset.
+  - **The Character section edits one character's tuning** (`CharactersSection`), as the Enemies
+    section does one type's: a "Character" picker, with a reset for the one picked, shows only
+    from two characters. With one (Alice, today) there is no picker, and the studio names her as
+    it always did ("you", "the player"): `characterLabel` gives a name only from two.
   - **Resizable like an editor's panel**: `ResizeHandle` is its left edge (a focusable window
     splitter, `role="separator"`): drag it, or ← / → in `EDITOR_WIDTH.step`s, double-click for
     the initial width. Widths are clamped by `clampEditorWidth` (`studio/lib/editorWidth.ts`:
@@ -84,14 +88,17 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
       and each section that differs is marked **Changed** in its header. Every reset goes back
       to the project's values (`DEFAULT_TUNING` is the files), so a reset clears its mark;
     - **Export** copies the changed definitions as one JSON text, by file
-      (`{ "enemies/runner.json": { … } }`, `exportChanges`). It works anywhere, the deployed
+      (`{ "enemies/runner.json": { … } }`, `{ "characters/player.json": { … } }`,
+      `exportChanges`; a character's and an enemy's file named by `CHARACTER_FILES` and
+      `ENEMY_FILES`). It works anywhere, the deployed
       site included: paste each into its file;
     - **Save to project**, only under `pnpm dev` (`GameView` passes `onSave` behind
       `import.meta.env.DEV`), sends them all in one `POST /__content` to the dev server's
       `contentSave` plugin (`config/vite/contentSave.ts`, `apply: 'serve'`). Everything it
       decides is `contentWrites` (`studio/infra/contentWrite.ts`, pure, tested): every definition
-      checked by its kind's schema, a path only inside `content/` (an enemy or a level by its
-      file's name, lowercase letters, digits and dashes; a level's `id` must be that name), all
+      checked by its kind's schema, a path only inside `content/` (a character, an enemy or a
+      level by its file's name, lowercase letters, digits and dashes; a level's `id` must be that
+      name), all
       written or none. The text keeps the file's key order, tidies a slider's float noise and
       is laid out as oxfmt lays it out (`stableJson`), so moving one slider and saving shows
       one changed number in one file in `git diff`, a file saved unchanged is written back
@@ -138,7 +145,8 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     registry's), its fire rate included (until phase 2 of the weapon
     spec a tuned rate was played and kept in the draft, but never exported).
   - **The Character and Enemies sections show their model** (`ModelNote` → `ModelPreview`,
-    when there is a `player/model.glb` / `enemy-type-<n>/model.glb`; the note under it says
+    when there is a `player/model.glb` / `enemy-type-<n>/model.glb`, the picked character's and
+    type's; the note under it says
     where the model is and where its animations go):
     `studio/engine/modelPreview.ts` (loaded with `import()`, like the game) draws it in a WebGL
     context of its own, through the same `loadModel` / `fitModel` as the game and from its

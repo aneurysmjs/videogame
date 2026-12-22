@@ -732,7 +732,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     change (`lib/game.ts` and `lib/shooting.ts` are not in them).
   - **Left out**: energy (no weapon uses it); the editor's Save to project still does not run
     `contentProblems`; anything online.
-- **Her loadout: the weapons she carries are a list** (`PlayerDefinition.arsenal` and `loadout`,
+- **Her loadout: the weapons she carries are a list** (`CharacterDefinition.arsenal` and `loadout`,
   `carriedOf`; phase 1 of the owner's loadout spec, 2026-12-20: the rules, no screen yet): her keys
   are no longer four fields of her definition, each naming a weapon, but a list of weapons.
   - **Her file says what she may carry and what she carries**: `arsenal`, every weapon she may take
@@ -751,7 +751,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     weapon's id, one for each that fires shots, `gunsOf`): shots in flight fly on with their gun's
     tuning, and hit for its damage, once another weapon is in her hand. With one gun, as shipped,
     it is the game as it was. The view draws each gun's shots and tracers in its own look.
-  - **The checks** (`herWeaponProblems`, in `weaponProblems`): a weapon of her arsenal that is no
+  - **The checks** (`characterWeaponProblems`, every character's, in `weaponProblems`): a weapon of her arsenal that is no
     file, or that is in it twice; a loadout of none or more than 4 weapons, with one not in her
     arsenal, one on two keys (its state is kept by its id), or two that fire a beam (her beam's
     state is one: one beam at most); a place of its own for a weapon not in her arsenal. Every
@@ -783,11 +783,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `Loadout` without its character, which is the file's), so it gains what a loadout gains.
     `defaultLoadout(player)` makes it a whole loadout, hers.
   - **Her file says who she is and what she may carry**: `"id": "player"` (a name, as a weapon's
-    id is: what a pick is kept under and checked against; her file will be named for it once the
-    characters are `content/characters/<id>.json`, as a weapon's is) and
+    id is: what a pick is kept under and checked against; her file is named for it,
+    `content/characters/player.json`, as a weapon's is) and
     `"carries": { "weapons": 2 }` (`CarryCaps`: 1 to 4, her keys, says the schema). Characters
-    are one, for now: `findCharacter` and `characterOf` find her by id (`characterOf` throws,
-    naming the one there is), and only they change when there are more.
+    were one then; since phase 2 of the character system they are a list (`Content.characters`,
+    see Content), which `findCharacter`, `characterOf` (it throws, naming those there are) and
+    `defaultCharacter` (the first by order) search.
   - **Slots, knowing nothing of what fills them** (`lib/slots.ts`): `SlotRules` (`min`, `max`,
     `distinct`, `ordered`) over ids, so a drone's bays (repeats allowed, places meaning nothing)
     take the same rules. A pick is a list, filled from the first slot with no gaps (the first on

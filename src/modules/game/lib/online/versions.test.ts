@@ -68,10 +68,10 @@ describe('contentHash', () => {
   it('changes when a definition the rules read changes, and not for a name or a note', () => {
     const quicker: Content = {
       ...CONTENT,
-      player: {
-        ...CONTENT.player,
-        tuning: { ...CONTENT.player.tuning, speed: CONTENT.player.tuning.speed + 0.1 },
-      },
+      characters: CONTENT.characters.map((character) => ({
+        ...character,
+        tuning: { ...character.tuning, speed: character.tuning.speed + 0.1 },
+      })),
     };
     const renamed: Content = {
       ...CONTENT,

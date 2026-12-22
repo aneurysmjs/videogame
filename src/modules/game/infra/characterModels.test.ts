@@ -111,7 +111,7 @@ describe('the animation files in assets/characters', () => {
 
 describe('the shipped definitions', () => {
   it('each name a folder with its model: one missing is drawn as a stand-in, and no check says so', () => {
-    const named = [CONTENT.player.model, ...CONTENT.enemies.map(({ model }) => model)];
+    const named = [...CONTENT.characters, ...CONTENT.enemies].map(({ model }) => model);
 
     expect(named.filter((name) => characterModel(name) === null)).toEqual([]);
   });

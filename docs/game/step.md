@@ -22,8 +22,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     arena's quarter included) for 40% of `beatLength`, then eases back to full by its end
     (`beatScale`, `lib/clock.ts`). The beat goes by real seconds (`createGame` adds the clock's
     `real`), and not at all while paused; another kill starts it again, never deeper. Both
-    numbers are the character's tuning (the editor's Character section, saved in
-    `player.json`); `beatLength` 0 turns it off. A kill by a shot or a rocket is no beat.
+    numbers are the played character's tuning (the editor's Character section, saved in
+    `characters/<id>.json`); `beatLength` 0 turns it off. A kill by a shot or a rocket is no beat.
 - **The step** (`lib/game.ts`): one step of the whole game is one pure function,
   `stepGame(state, { input, dt, setup, ports })` → `{ state, events, cameraYaw }`. Every rule
   of the step is in it; `createGame` holds none.
@@ -44,8 +44,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     her loadout carries on her keys (`carried`; see Weapons, "Her loadout"), the enemies' world
     with its roster and seed, the tuning, the mode, untouchable),
     made by `gameSetup({ content, level, tuning, seed, loadout })`: a whole loadout
-    (`{ character, weapons }`), her file's own unless one is given (`defaultLoadout`), whose
-    character must be the content's (`characterOf` throws on another). It plays any loadout of
+    (`{ character, weapons }`), the first character's own unless one is given
+    (`defaultLoadout(defaultCharacter(content))`), whose character must be the content's
+    (`characterOf` throws on another) and is the one played (`GameSetup.character`: the step
+    reads her numbers from `tuning.characters.<id>`, `characterTuningOf`). It plays any loadout of
     her keys: her cap is a pick's, checked by `loadoutProblems` where a pick is made (see
     Weapons, "Her loadout"). The handle's setters change one or
     the other: `retuneSetup` and `retuneGame` for new tuning, `respawnEnemies(state, world)`.

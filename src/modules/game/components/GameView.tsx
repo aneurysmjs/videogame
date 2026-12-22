@@ -41,7 +41,7 @@ import {
   type WeaponHud,
   weaponSlots,
 } from '@/modules/game/lib/hud';
-import { defaultLoadout } from '@/modules/game/lib/loadout';
+import { defaultCharacter, defaultLoadout } from '@/modules/game/lib/loadout';
 import { clockTime, type RunEnding } from '@/modules/game/lib/run';
 import { sameData } from '@/modules/game/lib/stableJson';
 import type { GameStats } from '@/modules/game/lib/stats';
@@ -50,8 +50,8 @@ import { VITALS } from '@/modules/game/lib/vitals';
 
 type Status = 'loading' | 'running' | 'error';
 
-/** Her own loadout (her file's), played when the page gives none. */
-const HER_LOADOUT = defaultLoadout(CONTENT.player);
+/** The first character's own loadout (her file's), played when the page gives none. */
+const HER_LOADOUT = defaultLoadout(defaultCharacter(CONTENT));
 
 /**
  * What a game is shown with: the admin's tools, which the studio puts in (`EditableGame`). The

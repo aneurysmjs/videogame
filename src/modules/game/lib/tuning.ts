@@ -1,4 +1,4 @@
-import type { CharacterTuning } from '@/modules/game/lib/character';
+import type { CharacterTuning, CharacterTunings } from '@/modules/game/lib/character';
 import type { DroneTuning } from '@/modules/game/lib/drones';
 import type { EnemyTuning, EnemyTunings } from '@/modules/game/lib/enemies';
 import type { EnemySounds } from '@/modules/game/lib/enemySounds';
@@ -18,20 +18,23 @@ import type { WeaponTuning, WeaponTunings } from '@/modules/game/lib/weapon';
 /**
  * Everything the editor can change while the game runs, and the one table that says how: each
  * setting's label, its range and step, and a line on what it does (the label and the line as keys
- * of the studio's text, `tuning.<group>.<key>.label` and `.hint`). The sliders are drawn from
+ * of the studio's text, `tuning.<group>.<key>.label` and `.hint`; the characters' keep
+ * `tuning.character.…`, from when there was one). The sliders are drawn from
  * this table and the schema that checks a tuning (`infra/tuning.schema.ts`) is built from it, so
  * the two can't disagree about what a valid value is.
  */
 
 /**
- * The character, the drones, the enemies and the weapons. The enemies' group holds every type's
+ * The characters, the drones, the enemies and the weapons. The enemies' group holds every type's
  * settings (`EnemyTunings`, one `EnemyTuning` per type of enemy, by its id), all with the same
- * rows (`TUNING_FIELDS.enemies`): a new type of enemy needs no new group. The weapons' group is
- * the same, by weapon (`WeaponTunings`). Their defaults are the definitions' (`defaultTuning`,
- * `lib/content.ts`; the shipped ones are `DEFAULT_TUNING`, `infra/content.ts`).
+ * rows (`TUNING_FIELDS.enemies`): a new type of enemy needs no new group. The characters' group
+ * is the same, by character (`CharacterTunings`), and so is the weapons', by weapon
+ * (`WeaponTunings`). Their defaults are the definitions' (`defaultTuning`, `lib/content.ts`; the
+ * shipped ones are `DEFAULT_TUNING`, `infra/content.ts`).
  */
 export interface Tuning {
-  character: CharacterTuning;
+  /** Each character's settings, by her id: the game reads those of the one played. */
+  characters: CharacterTunings;
   drones: DroneTuning;
   enemies: EnemyTunings;
   /** What each weapon's shots do, by its id: whoever carries it fires them so. */
@@ -102,7 +105,7 @@ export interface Tuning {
 
 /** The groups of sliders, each with its rows in `TUNING_FIELDS`. */
 export type TuningGroup =
-  | 'character'
+  | 'characters'
   | 'drones'
   | 'enemies'
   | 'weapons'
@@ -778,7 +781,7 @@ const SALVO_FIELDS: Fields<SalvoTuning> = [
 
 /** The rows of every group. */
 export interface TuningFields {
-  character: Fields<CharacterTuning>;
+  characters: Fields<CharacterTuning>;
   drones: Fields<DroneTuning>;
   enemies: Fields<EnemyTuning>;
   weapons: Fields<WeaponTuning>;
@@ -797,13 +800,14 @@ export interface TuningFields {
 
 /**
  * The rows of each group. The enemies' are those of one type: each type has them all, so their
- * values are at `enemies.<type>.<key>`; the weapons' likewise, at `weapons.<weapon>.<key>`, and
+ * values are at `enemies.<type>.<key>`; the characters' likewise, at
+ * `characters.<character>.<key>`; the weapons' at `weapons.<weapon>.<key>`, and
  * the other weapons' groups (`WEAPON_GROUPS`: fires, hitscans, launchers, magazines, heats,
  * recoils, handlings, aims, switches, grenades, salvos) at `<group>.<weapon>.<key>`, for the weapons that
  * have one.
  */
 export const TUNING_FIELDS: TuningFields = {
-  character: [
+  characters: [
     {
       key: 'speed',
       label: 'tuning.character.speed.label',

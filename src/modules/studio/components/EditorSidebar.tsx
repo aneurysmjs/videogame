@@ -62,13 +62,17 @@ import {
   useStudioTranslation,
 } from '@/modules/studio/hooks/useStudioTranslation';
 import type { DraftSaveStatus } from '@/modules/studio/hooks/useTuningDraftSaver';
+import { characterLabel } from '@/modules/studio/lib/characterLabel';
 import { contentChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
 import { EDITOR_WIDTH } from '@/modules/studio/lib/editorWidth';
 
 interface EditorSidebarProps {
   id?: string;
-  /** The main character's model, shown in its section; `null` while there is none (the capsule). */
-  playerModel?: CharacterModel | null;
+  /**
+   * Each character's model, by her id, shown in their section when she is picked; `null` or none
+   * while there is none (the capsule).
+   */
+  characterModels?: Readonly<Record<string, CharacterModel | null>>;
   /** Each type of enemy's model, shown when that type is picked; none: it is a robot. */
   enemyModels?: Partial<EnemyModels>;
   /**
@@ -99,7 +103,8 @@ interface EditorSidebarProps {
 
 type Reset = (
   path:
-    | 'character'
+    | 'characters'
+    | `characters.${string}`
     | 'drones'
     | 'enemies'
     | `enemies.${EnemyType}`
@@ -109,13 +114,19 @@ type Reset = (
 
 /** Every type of enemy, in order, by its id: the editor shows what the definitions say. */
 const ENEMY_DEFINITIONS = new Map(CONTENT.enemies.map((definition) => [definition.id, definition]));
+/** Every character, in order, by her id: likewise. */
+const CHARACTER_DEFINITIONS = new Map(
+  CONTENT.characters.map((definition) => [definition.id, definition]),
+);
 
 /**
  * The shipped models, found once. Never in a default parameter: that would be a new object on
  * every render, and a preview given a new model starts again (each hit the player takes draws
  * the game view, and this, again: the preview flickered and restarted).
  */
-const PLAYER_MODEL = characterModel(CONTENT.player.model);
+const CHARACTER_MODELS = Object.fromEntries(
+  CONTENT.characters.map(({ id, model }) => [id, characterModel(model)]),
+);
 const ENEMY_MODELS = enemyModelsOf(CONTENT.enemies);
 /** A store of its own, for an editor shown with no game (the game view gives its). */
 const OWN_ASSETS = createAssetStore({ sizeOf: characterFileSize });
@@ -126,6 +137,11 @@ const PATH = <code className="break-all text-foreground" />;
 /** How a type of enemy is named in the editor: its definition's `label` (data: never translated). */
 function enemyTypeLabel(type: EnemyType): string {
   return ENEMY_DEFINITIONS.get(type)?.label ?? type;
+}
+
+/** How a character is named in the editor: her definition's `label` (data: never translated). */
+function characterName(id: string): string {
+  return CHARACTER_DEFINITIONS.get(id)?.label ?? id;
 }
 
 /** How a weapon is named in the editor: its definition's `label` (data: never translated). */
@@ -164,7 +180,7 @@ function atDefaults(values: unknown, defaults: unknown): boolean {
  */
 export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
   id,
-  playerModel = PLAYER_MODEL,
+  characterModels = CHARACTER_MODELS,
   enemyModels = ENEMY_MODELS,
   assets = OWN_ASSETS,
   soundFiles = SOUND_FILES,
@@ -210,7 +226,7 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
   const reset = useCallback<Reset>(
     (path) => {
       const [group, type] = path.split('.') as [
-        'character' | 'drones' | 'enemies' | 'weapons',
+        'characters' | 'drones' | 'enemies' | 'weapons',
         string?,
       ];
       const options = { shouldDirty: true, shouldValidate: true };
@@ -223,6 +239,8 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
             setValue(`${part}.${type}`, DEFAULT_TUNING[part][type] as never, options);
           }
         }
+      } else if (group === 'characters' && type !== undefined) {
+        setValue(`characters.${type}`, DEFAULT_TUNING.characters[type], options);
       } else if (group !== 'enemies') {
         setValue(group, DEFAULT_TUNING[group] as never, options);
       } else if (type === undefined) {
@@ -263,23 +281,12 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
       </div>
       {/* One section after another, in one scroll: each header stays in view over its settings. */}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <GroupSection
-          group="character"
-          title={t('editor.character.title')}
-          description={t('editor.character.description')}
-          icon={CHARACTER_ICON}
+        <CharactersSection
           control={control}
+          models={characterModels}
+          assets={assets}
           onReset={reset}
-        >
-          <ModelNote
-            model={playerModel}
-            assets={assets}
-            name={CONTENT.player.model}
-            turn="character.turn"
-            without={t('editor.character.no_model')}
-            control={control}
-          />
-        </GroupSection>
+        />
         <GroupSection
           group="drones"
           title={t('editor.drones.title')}
@@ -398,9 +405,9 @@ const Section: FC<{
   );
 };
 
-/** The character's or the drones' settings: one group, one slider each. */
+/** The drones' settings: one group, one slider each. */
 const GroupSection = memo<{
-  group: 'character' | 'drones';
+  group: 'drones';
   title: string;
   description: string;
   icon: ReactNode;
@@ -420,6 +427,78 @@ const GroupSection = memo<{
     >
       {children}
       <TuningPanel group={group} control={control} />
+    </Section>
+  );
+});
+
+interface CharactersSectionProps {
+  control: Control<Tuning>;
+  models: Readonly<Record<string, CharacterModel | null>>;
+  assets: AssetStore;
+  onReset: Reset;
+}
+
+/**
+ * Every character in one section, as the types of enemy are: pick a character, and her model and
+ * settings show below. With one character there is nothing to pick, and no picker. The header's
+ * reset puts back every character; the one beside the picker, the picked character only.
+ */
+const CharactersSection = memo<CharactersSectionProps>(function CharactersSection({
+  control,
+  models,
+  assets,
+  onReset,
+}) {
+  const { t } = useStudioTranslation();
+  const [id, setId] = useState(CONTENT.characters[0].id);
+  const pickerId = useId();
+  const characters = useWatch({ control, name: 'characters' });
+  const name = characterName(id);
+
+  return (
+    <Section
+      title={t('editor.character.title')}
+      description={t('editor.character.description')}
+      icon={CHARACTER_ICON}
+      pristine={atDefaults(characters, DEFAULT_TUNING.characters)}
+      onReset={() => onReset('characters')}
+    >
+      {CONTENT.characters.length > 1 && (
+        <Field className="gap-1.5">
+          <FieldLabel id={pickerId}>{t('editor.character.pick')}</FieldLabel>
+          <div className="flex items-center gap-1">
+            <Select value={id} onValueChange={(next) => next && setId(next)}>
+              <SelectTrigger aria-labelledby={pickerId} className="w-full">
+                <SelectValue>
+                  {(value: string | null) => (value ? characterName(value) : '')}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {CONTENT.characters.map(({ id: each }) => (
+                  <SelectItem key={each} value={each}>
+                    {characterName(each)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <ResetButton
+              label={t('editor.character.reset_picked', { character: name })}
+              disabled={atDefaults(characters[id], DEFAULT_TUNING.characters[id])}
+              onClick={() => onReset(`characters.${id}`)}
+            />
+          </div>
+        </Field>
+      )}
+      <ModelNote
+        model={models[id] ?? null}
+        assets={assets}
+        name={CHARACTER_DEFINITIONS.get(id)?.model ?? id}
+        turn={`characters.${id}.turn`}
+        without={t('editor.character.no_model')}
+        control={control}
+      />
+      {/* Keyed by the character: her sliders are another's settings, not these ones moving. */}
+      <TuningPanel key={id} group="characters" type={id} control={control} />
     </Section>
   );
 });
@@ -524,7 +603,9 @@ const WeaponsSection = memo<WeaponsSectionProps>(function WeaponsSection({ contr
   const picked = findWeapon(CONTENT.weapons, weapon);
   const category = picked && weaponCategory(picked);
   const carriers = carriersOf(CONTENT, weapon).map((id) =>
-    id === 'player' ? t('editor.weapons.you') : enemyTypeLabel(id),
+    CHARACTER_DEFINITIONS.has(id)
+      ? (characterLabel(CONTENT, id) ?? t('editor.weapons.you'))
+      : enemyTypeLabel(id),
   );
 
   if (CONTENT.weapons.length === 0) {
@@ -656,7 +737,7 @@ const ModelNote = memo<{
   model: CharacterModel | null;
   assets: AssetStore;
   name: string;
-  turn: 'character.turn' | `enemies.${EnemyType}.turn`;
+  turn: `characters.${string}.turn` | `enemies.${EnemyType}.turn`;
   without: string;
   control: Control<Tuning>;
 }>(function ModelNote({ model, assets, name, turn, without, control }) {

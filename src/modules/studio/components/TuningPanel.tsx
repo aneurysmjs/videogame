@@ -17,7 +17,9 @@ type TuningPanelProps = {
   /** Rows of the group not shown, by key: settings nothing reads for this one (none, unless given). */
   omit?: readonly string[];
 } & (
-  | { group: Exclude<TuningGroup, 'enemies' | WeaponGroup>; type?: never }
+  | { group: Exclude<TuningGroup, 'characters' | 'enemies' | WeaponGroup>; type?: never }
+  /** The characters' group holds every character's settings: these are `type`'s (her id). */
+  | { group: 'characters'; type: string }
   /** The enemies' group holds every type's settings: these are `type`'s. */
   | { group: 'enemies'; type: EnemyType }
   /**
@@ -31,7 +33,7 @@ type TuningPanelProps = {
 const NONE: readonly string[] = [];
 
 /**
- * The sliders for one group of settings (the character, the drones, one type of enemy, one
+ * The sliders for one group of settings (one character, the drones, one type of enemy, one
  * weapon, its magazine, its recoil, a launcher's rockets, a grenade launcher's grenades), each
  * with its own reset.
  */

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { type ContentFiles, readContent } from '@/modules/game/infra/content.schema';
 import { STEP } from '@/modules/game/lib/clock';
 import {
+  type CharacterDefinition,
   type Content,
   contentProblems,
   defaultTuning,
@@ -80,9 +81,11 @@ const UNTUNED: WeaponTuningGroups = {
   salvos: {},
 };
 
+const [HER] = TEST_CONTENT.characters;
+
 /** The test content with her definition changed. */
-function withHer(changes: Partial<Content['player']>): Content {
-  return { ...TEST_CONTENT, player: { ...TEST_CONTENT.player, ...changes } };
+function withHer(changes: Partial<CharacterDefinition>): Content {
+  return { ...TEST_CONTENT, characters: [{ ...HER, ...changes }] };
 }
 
 describe('findWeapon and weaponOf', () => {
@@ -298,7 +301,7 @@ describe("a character's weapon", () => {
   });
 
   it('gives a weapon of hers its hold of its own, her launcher on her shoulder, or her hold without one', () => {
-    const { player } = TEST_CONTENT;
+    const player = HER;
     const { holds, ...unplaced } = player;
 
     expect(holds?.[TEST_LAUNCHER.id]).toBeDefined();
@@ -311,19 +314,19 @@ describe("a character's weapon", () => {
     expect(() => weaponOf(TEST_CONTENT.weapons, 'bow')).toThrow(/No weapon "bow".*cannon/);
   });
 
-  it('is carried by whoever names it: the player first (it is in her arsenal), then the types in order', () => {
-    const shared = withHer({ arsenal: [...TEST_CONTENT.player.arsenal, TEST_CANNON.id] });
+  it('is carried by whoever names it: the characters first (it is in her arsenal), then the types in order', () => {
+    const shared = withHer({ arsenal: [...HER.arsenal, TEST_CANNON.id] });
 
-    expect(carriersOf(shared, TEST_CANNON.id)).toEqual(['player', 'brute']);
+    expect(carriersOf(shared, TEST_CANNON.id)).toEqual([HER.id, 'brute']);
     expect(carriersOf(shared, 'bow')).toEqual([]);
   });
 
   it('is carried by her whatever it fires, in her loadout or only in her arsenal', () => {
     const gunOnly = withHer({ loadout: { weapons: [TEST_GUN.id] } });
 
-    expect(carriersOf(TEST_CONTENT, TEST_LAUNCHER.id)).toEqual(['player']);
-    expect(carriersOf(TEST_CONTENT, TEST_GRENADE_LAUNCHER.id)).toEqual(['player']);
-    expect(carriersOf(gunOnly, TEST_LASER.id)).toEqual(['player']);
+    expect(carriersOf(TEST_CONTENT, TEST_LAUNCHER.id)).toEqual([HER.id]);
+    expect(carriersOf(TEST_CONTENT, TEST_GRENADE_LAUNCHER.id)).toEqual([HER.id]);
+    expect(carriersOf(gunOnly, TEST_LASER.id)).toEqual([HER.id]);
   });
 });
 
@@ -397,7 +400,8 @@ describe('tunedDefinition', () => {
 });
 
 describe('what she carries', () => {
-  const { player, weapons } = TEST_CONTENT;
+  const { weapons } = TEST_CONTENT;
+  const player = HER;
 
   it('is her loadout on her keys in its order, each held where she holds it', () => {
     const carried = carriedOf(player, weapons);
@@ -457,7 +461,7 @@ describe('weaponProblems', () => {
 
   it('is what the content checks say of its weapons, in their order', () => {
     const broken = {
-      ...withHer({ arsenal: [...TEST_CONTENT.player.arsenal, TEST_GUN.id] }),
+      ...withHer({ arsenal: [...HER.arsenal, TEST_GUN.id] }),
       weapons: TEST_CONTENT.weapons.map((each) =>
         each.id === TEST_RIFLE.id ? { ...each, magazine: TEST_MAGAZINE } : each,
       ),
@@ -472,7 +476,7 @@ describe('weaponProblems', () => {
 
     expect(weaponProblems(twice)).toEqual([]);
     expect(contentProblems(twice, LIBRARY)).toEqual([
-      `The player's loadout carries "${TEST_LAUNCHER.id}" on more than one key: a weapon is on one key only (what it has been through is kept by its id, so the keys would share one cooldown and one magazine).`,
+      `${HER.label}'s loadout carries "${TEST_LAUNCHER.id}" on more than one key: a weapon is on one key only (what it has been through is kept by its id, so the keys would share one cooldown and one magazine).`,
     ]);
   });
 
@@ -539,7 +543,7 @@ describe('a weapon made only of data (phase 11 of the weapon spec)', () => {
 
     return {
       enemies: byId('enemies', content.enemies),
-      player: content.player,
+      characters: byId('characters', content.characters),
       drones: content.drones,
       camera: content.camera,
       sounds: content.sounds,
@@ -564,8 +568,8 @@ describe('a weapon made only of data (phase 11 of the weapon spec)', () => {
     filesOf(
       {
         ...withHer({
-          arsenal: [...TEST_CONTENT.player.arsenal, 'carbine'],
-          loadout: { weapons: ['carbine', ...TEST_CONTENT.player.loadout.weapons.slice(1)] },
+          arsenal: [...HER.arsenal, 'carbine'],
+          loadout: { weapons: ['carbine', ...HER.loadout.weapons.slice(1)] },
         }),
         levels: [OPEN],
       },
@@ -583,7 +587,7 @@ describe('a weapon made only of data (phase 11 of the weapon spec)', () => {
 
     expect(contentProblems(content, library)).toEqual([]);
     expect(weaponCategory(carbine)).toBe('hitscan');
-    expect(carriedOf(content.player, content.weapons)[0].weapon).toBe(carbine);
+    expect(carriedOf(content.characters[0], content.weapons)[0].weapon).toBe(carbine);
     expect(defaultTuning(content).fires.carbine).toEqual({ rate: 600 });
   });
 

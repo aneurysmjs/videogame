@@ -5,14 +5,16 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 ```
 src/modules/game/
   content/      # what the game is made of, as JSON (see "Content" below): checked, never code
+    characters/ #   a character a file, named for its id (player.json: Alice, the only one, her
+                #   id "player"): drop one in, a new character. Her id (what a loadout names her
+                #   by), label, order (the first is played when none is picked), model folder,
+                #   tuning defaults, hold, holds (a place of its own by a weapon's id: her
+                #   launcher's shoulder), arsenal (every weapon she may carry), carries (a
+                #   pick's caps: 2 weapons), loadout (those she carries when none is picked, on
+                #   keys 1 and 2 in order: the assault rifle and the rocket launcher, held to
+                #   her caps as any pick) and specials (none yet)
     enemies/    #   a type of enemy a file (soldier.json, runner.json, rocketeer.json): drop one
                 #   in, a new type
-    player.json #   the player: her id (what a loadout names her by), model folder, tuning
-                #   defaults, hold, holds (a place of its own by a weapon's id: her launcher's
-                #   shoulder), arsenal (every weapon she may carry), carries (a pick's caps:
-                #   2 weapons) and loadout (those she carries when none is picked, on keys 1
-                #   and 2 in order: the assault rifle and the rocket launcher, held to her caps
-                #   as any pick)
     weapons/    #   a weapon a file (rifle.json, light-rifle.json, compact-gun.json,
                 #   iron-reaper.json, rocket-launcher.json, grenade-launcher.json,
                 #   laser.json), named for its id: its look (and model, if it has one), its
@@ -28,7 +30,8 @@ src/modules/game/
                 #   workbench's), named for its id: floor, spawn, blocks, patrols, decor
     props/      #   a prop a file: its model in assets/props/ and how it fits a box (wall.json)
   lib/          # pure game logic: no three.js, no DOM, no React — unit-tested
-    content.ts  # the definitions' types (EnemyDefinition, WeaponDefinition, Content…; Loadout,
+    content.ts  # the definitions' types (CharacterDefinition, EnemyDefinition, WeaponDefinition,
+                #   Content…; Loadout,
                 #   { character, weapons }, and DefaultLoadout, her file's, without the
                 #   character; CarryCaps),
                 #   rosterOf, defaultTuning,
@@ -43,8 +46,8 @@ src/modules/game/
                 #   (a weapon's file with the tuning written in: the editor's export), carriedBy (a
                 #   character's weapon as it carries it), heldAt (where she holds a weapon),
                 #   carriedOf (the weapons of a loadout, on her keys), laserOf and
-                #   launcherOf (the first that fires a beam, rockets), carriersOf,
-                #   weaponProblems (every check of the
+                #   launcherOf (the first that fires a beam, rockets), carriersOf (who carries
+                #   one: the characters, then the types of enemy), weaponProblems (every check of the
                 #   weapons and who carries them) and weaponModelProblems (a model not in
                 #   assets/weapons/)
     level.ts    # what a level is to the rules (Level, Block and its BlockKind, EnemySpawn), and
@@ -62,7 +65,8 @@ src/modules/game/
                 #   beat of slow motion after a kill, on real time
     game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
                 #   { state, events, cameraYaw }; GameState (the whole game as plain data),
-                #   GameSetup (what it is played on), GameInput, GameEvent; HerShots and gunsOf
+                #   GameSetup (what it is played on, the character played included),
+                #   characterTuningOf (hers, as tuned now), GameInput, GameEvent; HerShots and gunsOf
                 #   (the shots of each gun she carries, by its id); ENEMY_CUTTABLE,
                 #   ROCKET_CUTTABLE; switchesOf (her weapons' switches, as tuned now);
                 #   projectilesOf
@@ -84,7 +88,8 @@ src/modules/game/
                 #   (one already in another slot changes places), removeFromSlot, swapSlots
                 #   (the picker's; Q in a game moves no key)
     loadout.ts  # a loadout's rules (phase 2 of the loadout), for the screen and the server
-                #   alike: findCharacter / characterOf (one by id), defaultLoadout (her file's,
+                #   alike: findCharacter / characterOf (one by id), defaultCharacter (the first
+                #   by order: who plays when none is picked), defaultLoadout (her file's,
                 #   as hers), loadoutRulesOf (her caps as SlotRules), loadoutProblems (a loadout
                 #   against her arsenal and caps, one beam at most: LoadoutProblem, part, check,
                 #   items, message; contentProblems checks her file's with it, as a pick)
@@ -411,8 +416,9 @@ src/modules/game/
                    #   source, licence (written by `pnpm characters` and `pnpm asset:add`, never
                    #   by hand)
   infra/
-    content.ts     # CONTENT: every file in content/, parsed (enemies, props and levels by a
-                   #   glob); DEFAULT_TUNING; GAME_LEVEL ('yard'), ARENA_LEVEL ('arena')
+    content.ts     # CONTENT: every file in content/, parsed (characters, enemies, props and
+                   #   levels by a glob); DEFAULT_TUNING; CHARACTER_FILES and ENEMY_FILES (each
+                   #   id's file name); GAME_LEVEL ('yard'), ARENA_LEVEL ('arena')
     loadEngine.ts  # loadEngine (the engine's import(), the one way to it of GameView and the
                    #   workbench's Arena and Camera tabs) and
                    #   preloadEngine (the same once the browser is idle, while a page that
@@ -430,7 +436,8 @@ src/modules/game/
     levels.test.ts # every level file passes validateLevel; the yard as it was as code, and its
                    #   fights replayed with and without props
     soundFiles.ts  # SOUND_FILES: every recording in assets/sounds/ by file name (a glob)
-    tuning.schema.ts # zod schema for a Tuning, for the content's types of enemy; parseSavedTuning
+    tuning.schema.ts # zod schema for a Tuning, for the content's characters and types of enemy;
+                   #   parseSavedTuning
     runs.generated.ts # the API's runs module's types (pnpm api:types; never edited); runs.api.ts
                    #   (its client), runs.types.ts (Run, PersonalBest, FinishedRunAnswer,
                    #   BoardPlace, Leaderboard, LeaderboardEntry)
@@ -486,7 +493,9 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   the workbench's: assets.ts (assetRows: each manifest file and its checks; firstDownload;
                 #   weaponModels, the weapon models there are),
                 #   fit.ts (fitFields, fitValuesOf, fitDefinition: a definition to and from the
-                #   Fit tab's form; shownBy: which weapon a change is seen on), arena.ts
+                #   Fit tab's form, its subject a character or a type of enemy by id; shownBy:
+                #   which weapon a change is seen on), characterLabel.ts (a character as the
+                #   studio names her: no name while there is one, her label from two), arena.ts
                 #   (arenaContent: a roster of one on a level; arenaTuning; arenaLoadout: her
                 #   whole arsenal, on keys 1 to 4), levelEditor.ts (the
                 #   Level tab's edits: moveBlock, resizeBlock,
@@ -505,8 +514,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   /__content, dev only, what is sent to it; filesWithRoute); contentWrite.ts
                 #   (contentWrites: what Save writes, and where; pure, the dev server's handler);
                 #   contentSave.ts (the editor's Export, exportChanges, and Save to project,
-                #   saveChanges; ENEMY_FILES, in the game's content.ts, says which file each type
-                #   of enemy is in); editorWidth.storage.ts (loadEditorWidth / saveEditorWidth:
+                #   saveChanges; CHARACTER_FILES and ENEMY_FILES, in the game's content.ts, say
+                #   which file each character and type of enemy is in); editorWidth.storage.ts (loadEditorWidth / saveEditorWidth:
                 #   how wide the admin left it); the workbench's: fit.schema.ts (fitSchemaFor),
                 #   arena.schema.ts (arenaSchema, the seed), level.schema.ts (the Level tab's
                 #   forms: LEVEL_FIELDS, blockFormSchema, newLevelSchemaFor)

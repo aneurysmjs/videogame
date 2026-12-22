@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cameraProblems } from '@/modules/game/lib/camera';
 import {
+  type CharacterDefinition,
   type Content,
   contentProblems,
   defaultTuning,
@@ -53,9 +54,11 @@ function withFirst(changes: Partial<Content['enemies'][number]>): Content {
   return { ...TEST_CONTENT, enemies: [{ ...first, ...changes }, ...rest] };
 }
 
+const [HER] = TEST_CONTENT.characters;
+
 /** `TEST_CONTENT` with her definition changed as `changes` say. */
-function her(changes: Partial<Content['player']>): Content {
-  return { ...TEST_CONTENT, player: { ...TEST_CONTENT.player, ...changes } };
+function her(changes: Partial<CharacterDefinition>): Content {
+  return { ...TEST_CONTENT, characters: [{ ...HER, ...changes }] };
 }
 
 /** The test content with `changes` made to one of its weapons, the one with `id`. */
@@ -99,7 +102,8 @@ describe('defaultTuning', () => {
     expect(Object.keys(tuning.enemies)).toEqual(['enemyType1', 'enemyType2', 'brute']);
     expect(tuning.enemies.brute).toBe(TEST_BRUTE.tuning);
     expect(tuning.enemySounds.enemyType2).toEqual(TEST_TUNING.enemySounds.enemyType2);
-    expect(tuning.character).toBe(TEST_CONTENT.player.tuning);
+    expect(tuning.characters).toEqual({ [HER.id]: HER.tuning });
+    expect(tuning.characters[HER.id]).toBe(HER.tuning);
     expect(tuning.drones).toBe(TEST_CONTENT.drones.tuning);
     // What each weapon's shots do, by its id: every weapon's but the laser's, whose beam cuts.
     expect(tuning.weapons.cannon).toBe(TEST_CANNON.tuning);
@@ -213,6 +217,32 @@ describe('contentProblems', () => {
     expect(contentProblems(fast, LIBRARY)).toEqual([expect.stringContaining('chases at 6 m/s')]);
   });
 
+  it('wants every enemy slower than every character, not only the first', () => {
+    // A second character who runs only as fast as the fastest enemy chases.
+    const [fastest] = [...TEST_CONTENT.enemies].sort(
+      (a, b) => b.tuning.chaseSpeed - a.tuning.chaseSpeed,
+    );
+    const { chaseSpeed } = fastest.tuning;
+    const slow: CharacterDefinition = {
+      ...HER,
+      id: 'slow',
+      label: 'Slow',
+      order: 2,
+      tuning: { ...HER.tuning, speed: chaseSpeed },
+    };
+    const two = { ...TEST_CONTENT, characters: [HER, slow] };
+
+    expect(contentProblems(two, LIBRARY)).toEqual([
+      `${fastest.id} chases at ${chaseSpeed} m/s, not under Slow's run of ${chaseSpeed}: nobody playing Slow could get away.`,
+    ]);
+  });
+
+  it('wants no specials yet: a character with one is refused, by name', () => {
+    expect(contentProblems(her({ specials: ['dash'] }), LIBRARY)).toEqual([
+      `${HER.label} has the special "dash", and there are no specials yet: the list stays empty.`,
+    ]);
+  });
+
   it('wants every weapon held over a barricade, at the eye and within the shoulders', () => {
     const hold = TEST_CONTENT.enemies[0].hold;
     const low = withFirst({ hold: { ...hold, height: COVER.barricade.height } });
@@ -223,22 +253,22 @@ describe('contentProblems', () => {
     expect(contentProblems(wide, LIBRARY)).toEqual([
       expect.stringContaining('outside its shoulders'),
     ]);
-    const crouching = {
-      ...TEST_CONTENT,
-      player: { ...TEST_CONTENT.player, hold: { ...TEST_CONTENT.player.hold, height: 1 } },
-    };
+    const crouching = her({ hold: { ...HER.hold, height: 1 } });
     expect(contentProblems(crouching, LIBRARY)).toEqual([
-      expect.stringContaining('The player holds her weapon'),
+      expect.stringContaining(`${HER.label} holds weapons 1 m up, too low`),
     ]);
-    const slung = {
-      ...TEST_CONTENT,
-      player: {
-        ...TEST_CONTENT.player,
-        holds: { [TEST_LAUNCHER.id]: { ...TEST_CONTENT.player.hold, height: 1 } },
-      },
-    };
+    const slung = her({ holds: { [TEST_LAUNCHER.id]: { ...HER.hold, height: 1 } } });
     expect(contentProblems(slung, LIBRARY)).toEqual([
-      expect.stringContaining(`The player holds "${TEST_LAUNCHER.id}" 1 m up, too low`),
+      expect.stringContaining(`${HER.label} holds "${TEST_LAUNCHER.id}" 1 m up, too low`),
+    ]);
+    // Every character's, not only the first's.
+    const second = { ...HER, id: 'second', label: 'Second', order: 2 };
+    const twoCrouching = {
+      ...TEST_CONTENT,
+      characters: [HER, { ...second, hold: { ...HER.hold, height: 1 } }],
+    };
+    expect(contentProblems(twoCrouching, LIBRARY)).toEqual([
+      expect.stringContaining('Second holds weapons 1 m up, too low'),
     ]);
   });
 
@@ -267,41 +297,39 @@ describe('contentProblems', () => {
   });
 
   it('wants her arsenal to be weapons there are, each once', () => {
-    const lost = her({ arsenal: [...TEST_CONTENT.player.arsenal, 'mortar'] });
-    const twice = her({ arsenal: [...TEST_CONTENT.player.arsenal, TEST_GUN.id] });
+    const lost = her({ arsenal: [...HER.arsenal, 'mortar'] });
+    const twice = her({ arsenal: [...HER.arsenal, TEST_GUN.id] });
 
     expect(contentProblems(lost, LIBRARY)).toEqual([
-      expect.stringContaining(`The player's arsenal has "mortar", which is no weapon`),
+      expect.stringContaining(`${HER.label}'s arsenal has "mortar", which is no weapon`),
     ]);
     expect(contentProblems(twice, LIBRARY)).toEqual([
-      expect.stringContaining(`The player's arsenal has "${TEST_GUN.id}" more than once`),
+      expect.stringContaining(`${HER.label}'s arsenal has "${TEST_GUN.id}" more than once`),
     ]);
   });
 
   it('wants her loadout to be weapons of her arsenal, one to her cap, each on one key, as a pick', () => {
-    const { arsenal, id } = TEST_CONTENT.player;
+    const { arsenal, id } = HER;
     const carrying = (weapons: string[]) =>
       her({ arsenal: [...arsenal, TEST_RIFLE.id], loadout: { weapons } });
 
     expect(contentProblems(carrying([]), LIBRARY)).toEqual([
-      `The player's loadout carries 0 weapons: "${id}" carries 1 to 2, one a key.`,
+      `${HER.label}'s loadout carries 0 weapons: "${id}" carries 1 to 2, one a key.`,
     ]);
     // Her cap of 2 holds her own as it holds a pick: her four keys are not enough.
     expect(contentProblems(carrying(arsenal), LIBRARY)).toEqual([
-      `The player's loadout carries 4 weapons: "${id}" carries 1 to 2, one a key.`,
+      `${HER.label}'s loadout carries 4 weapons: "${id}" carries 1 to 2, one a key.`,
     ]);
     expect(contentProblems(carrying([TEST_RIFLE.id, TEST_LASER.id]), LIBRARY)).toEqual([]);
     expect(contentProblems(her({ loadout: { weapons: [TEST_RIFLE.id] } }), LIBRARY)).toEqual([
-      `The player's loadout carries "${TEST_RIFLE.id}", which is not in the arsenal of "${id}".`,
+      `${HER.label}'s loadout carries "${TEST_RIFLE.id}", which is not in the arsenal of "${id}".`,
     ]);
     expect(contentProblems(carrying([TEST_GUN.id, TEST_GUN.id]), LIBRARY)).toEqual([
       expect.stringContaining(`carries "${TEST_GUN.id}" on more than one key`),
     ]);
-    expect(
-      contentProblems(her({ holds: { [TEST_RIFLE.id]: TEST_CONTENT.player.hold } }), LIBRARY),
-    ).toEqual([
+    expect(contentProblems(her({ holds: { [TEST_RIFLE.id]: HER.hold } }), LIBRARY)).toEqual([
       expect.stringContaining(
-        `a hold of its own for "${TEST_RIFLE.id}", which is not in her arsenal`,
+        `${HER.label} has a hold of its own for "${TEST_RIFLE.id}", which is not in the arsenal`,
       ),
     ]);
   });
@@ -314,13 +342,13 @@ describe('contentProblems', () => {
     ]);
   });
 
-  it('gives grenades to the player only', () => {
+  it('gives grenades to the characters only', () => {
     const lobbing = withFirst({ weapon: TEST_GRENADE_LAUNCHER.id });
 
     expect(contentProblems(lobbing, LIBRARY)).toEqual([
-      expect.stringContaining('a grenade launcher: only the player fires grenades'),
+      expect.stringContaining('a grenade launcher: only a character fires grenades'),
       // Its magazine is hers alone too.
-      expect.stringContaining('which has a magazine: only the player reloads'),
+      expect.stringContaining('which has a magazine: only a character reloads'),
     ]);
   });
 
@@ -334,7 +362,9 @@ describe('contentProblems', () => {
     };
 
     expect(contentProblems(loaded, LIBRARY)).toEqual([
-      expect.stringContaining(`carries "${weapon}", which has a magazine: only the player reloads`),
+      expect.stringContaining(
+        `carries "${weapon}", which has a magazine: only a character reloads`,
+      ),
     ]);
   });
 
@@ -424,7 +454,6 @@ describe('contentProblems', () => {
   it('lets her gun hit at once, and no enemy: their shots are bolts that fly', () => {
     const hers = {
       ...TEST_CONTENT,
-      player: { ...TEST_CONTENT.player, weapon: TEST_HITSCAN_GUN.id },
       weapons: [...TEST_CONTENT.weapons, TEST_HITSCAN_GUN],
     };
 
@@ -457,7 +486,6 @@ describe('contentProblems', () => {
   it('lets her gun handle, and no enemy’s: their AI aims its own shots', () => {
     const hers = {
       ...TEST_CONTENT,
-      player: { ...TEST_CONTENT.player, weapon: TEST_HANDLING_GUN.id },
       weapons: [...TEST_CONTENT.weapons, TEST_HANDLING_GUN],
     };
 
@@ -503,11 +531,13 @@ describe('contentProblems', () => {
     const twoBeams = {
       ...TEST_CONTENT,
       weapons: [...TEST_CONTENT.weapons, second],
-      player: {
-        ...TEST_CONTENT.player,
-        arsenal: [...TEST_CONTENT.player.arsenal, second.id],
-        loadout: { weapons: [TEST_LASER.id, second.id] },
-      },
+      characters: [
+        {
+          ...HER,
+          arsenal: [...HER.arsenal, second.id],
+          loadout: { weapons: [TEST_LASER.id, second.id] },
+        },
+      ],
     };
 
     expect(contentProblems(twoBeams, LIBRARY)).toEqual([
@@ -518,7 +548,10 @@ describe('contentProblems', () => {
     // In her arsenal, picked into one loadout at a time, the two are whole.
     expect(
       contentProblems(
-        { ...twoBeams, player: { ...twoBeams.player, loadout: TEST_CONTENT.player.loadout } },
+        {
+          ...twoBeams,
+          characters: twoBeams.characters.map((each) => ({ ...each, loadout: HER.loadout })),
+        },
         LIBRARY,
       ),
     ).toEqual([]);

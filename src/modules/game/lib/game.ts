@@ -9,8 +9,10 @@ import {
   NO_BACKBLASTS,
 } from '@/modules/game/lib/backblast';
 import { type BodiesPort, type Mover, PHYSICS } from '@/modules/game/lib/bodies';
+import type { CharacterTuning } from '@/modules/game/lib/character';
 import {
   type Armoury,
+  type CharacterDefinition,
   type Content,
   type LevelDefinition,
   levelEnemies,
@@ -115,7 +117,7 @@ import {
   type ShownBeam,
 } from '@/modules/game/lib/laser';
 import type { Level, Vec3 } from '@/modules/game/lib/level';
-import { characterOf, defaultLoadout } from '@/modules/game/lib/loadout';
+import { characterOf, defaultCharacter, defaultLoadout } from '@/modules/game/lib/loadout';
 import { type MagazineReport, magazineOf, reloadShare } from '@/modules/game/lib/magazine';
 import {
   createPlayerState,
@@ -227,6 +229,11 @@ export interface GameSetup {
   level: LevelDefinition;
   content: Content;
   /**
+   * Who plays: the character her loadout names (`characterOf`). Her numbers are her settings in
+   * the tuning (`characterTuningOf`), never one group for everyone.
+   */
+  character: CharacterDefinition;
+  /**
    * The weapons she carries, on her keys in order (`Carried`, `lib/inventory.ts`): her loadout,
    * each as she carries it.
    */
@@ -250,8 +257,9 @@ export interface GameSetupParams {
   mode?: EnemyMode;
   untouchable?: boolean;
   /**
-   * Who plays and what she carries: her file's own loadout (`defaultLoadout`) unless another is
-   * given. Its character must be the content's (`characterOf`). What a pick may be is
+   * Who plays and what she carries: the first character's own loadout (`defaultCharacter`,
+   * `defaultLoadout`) unless another is given. Its character must be one of the content's
+   * (`characterOf`). What a pick may be is
    * `loadoutProblems`', which the screen and the server check: the game plays any loadout of her
    * keys.
    */
@@ -271,7 +279,7 @@ export function gameSetup({
   seed,
   mode = 'fighting',
   untouchable = false,
-  loadout = defaultLoadout(content.player),
+  loadout = defaultLoadout(defaultCharacter(content)),
 }: GameSetupParams): GameSetup {
   const level = levelOf(content, id);
   const character = characterOf(content, loadout.character);
@@ -279,12 +287,24 @@ export function gameSetup({
   return {
     level,
     content,
+    character,
     carried: carriedOf(character, content.weapons, loadout),
     world: createEnemyWorld(level, rosterOf(armouryOf(content, level), tuning), seed),
     tuning,
     mode,
     untouchable,
   };
+}
+
+/**
+ * The settings of the character played, as tuned now (`Tuning.characters`): her file's own where
+ * the tuning has none for her.
+ */
+export function characterTuningOf({
+  tuning,
+  character,
+}: Pick<GameSetup, 'tuning' | 'character'>): CharacterTuning {
+  return tuning.characters[character.id] ?? character.tuning;
 }
 
 /** The setup with new tuning, and the roster it makes. */
@@ -729,7 +749,7 @@ function coneNow(setup: GameSetup, { tuning, handling, player }: ConeNowParams):
   return coneOf({
     tuning,
     handling,
-    moving: movingShare(player.velocity, setup.tuning.character.speed),
+    moving: movingShare(player.velocity, characterTuningOf(setup).speed),
     airborne: !player.grounded,
   });
 }
@@ -1210,7 +1230,7 @@ export function stepGame<S, P extends CutPiece>(
     level: { halfExtent: level.halfExtent, blocks: [...level.blocks, ...targets] },
     dt,
     // Shift held, she runs; let go, she walks (her acceleration takes her from one to the other).
-    speed: input.run ? tuning.character.speed : tuning.character.walkSpeed,
+    speed: input.run ? characterTuningOf(setup).speed : characterTuningOf(setup).walkSpeed,
   });
   if (jumped(standing, player)) {
     heard(hear('jump', null, ears));

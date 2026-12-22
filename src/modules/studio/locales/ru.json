@@ -31,6 +31,8 @@
   "editor.changed_hint": "Отличается от файлов проекта",
   "editor.character.description": "Вы: как быстро бегаете и как рисуется и ходит ваша модель.",
   "editor.character.no_model": "Модели пока нет, поэтому вы играете капсулой.",
+  "editor.character.pick": "Персонаж",
+  "editor.character.reset_picked": "Сбросить все настройки персонажа «{{character}}»",
   "editor.character.title": "Персонаж",
   "editor.close": "Закрыть редактор",
   "editor.content.copied": "Скопировано как JSON: {{files}}.",

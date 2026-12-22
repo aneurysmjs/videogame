@@ -11,9 +11,9 @@ import { type TuningField, TUNING_FIELDS } from '@/modules/game/lib/tuning';
 import { HOLD_FIELDS, WEAPON_FIELDS } from '@/modules/game/lib/weapon';
 import {
   carriedWeaponOf,
-  type CharacterDefinition,
   definitionOf,
   fitDefinition,
+  type FitDefinition,
   fitFields,
   type FitKind,
   type FitSubject,
@@ -29,15 +29,15 @@ import {
 
 const WEAPONS = TEST_CONTENT.weapons;
 
-const PLAYER: FitSubject = { kind: 'player' };
+const [HER] = TEST_CONTENT.characters;
+const PLAYER: FitSubject = { kind: 'character', id: HER.id };
 const RUNNER: FitSubject = { kind: 'enemy', id: 'enemyType2' };
 
 /** Every character of the test content, with its kind. */
-const CHARACTERS: [string, CharacterDefinition, FitKind][] = [
-  ['the player', TEST_CONTENT.player, 'player'],
+const CHARACTERS: [string, FitDefinition, FitKind][] = [
+  ['the player', HER, 'character'],
   ...TEST_CONTENT.enemies.map(
-    (definition) =>
-      [definition.label, definition, 'enemy'] as [string, CharacterDefinition, FitKind],
+    (definition) => [definition.label, definition, 'enemy'] as [string, FitDefinition, FitKind],
   ),
 ];
 
@@ -45,15 +45,15 @@ const keys = (fields: readonly { key: string }[]) => fields.map(({ key }) => key
 
 describe('fitFields', () => {
   it('takes the player’s look from her own rows, the walk backward’s stride included', () => {
-    const { look, hold, weapon } = fitFields('player');
+    const { look, hold, weapon } = fitFields('character');
 
     expect(keys(look)).toEqual(['height', 'stride', 'runStride', 'backStride', 'turn']);
     expect(
-      look.every((field) => (TUNING_FIELDS.character as readonly TuningField[]).includes(field)),
+      look.every((field) => (TUNING_FIELDS.characters as readonly TuningField[]).includes(field)),
     ).toBe(true);
     expect(hold).toEqual(HOLD_FIELDS);
     expect(weapon).toEqual(WEAPON_FIELDS);
-    expect(fitFields('player').ownHold).toEqual(HOLD_FIELDS);
+    expect(fitFields('character').ownHold).toEqual(HOLD_FIELDS);
   });
 
   it('gives an enemy no walk backward of its own, and no say in how high it holds its weapon', () => {
@@ -81,8 +81,8 @@ describe('fitValuesOf and fitDefinition', () => {
   });
 
   it('puts what the form holds into the definition, and keeps the rest as it was', () => {
-    const { player } = TEST_CONTENT;
-    const values = fitValuesOf(player, 'player', WEAPONS);
+    const player = HER;
+    const values = fitValuesOf(player, 'character', WEAPONS);
     const form = {
       look: { ...values.look, height: 1.9 },
       hold: { ...values.hold, side: 0.2 },
@@ -115,8 +115,8 @@ describe('fitValuesOf and fitDefinition', () => {
   });
 
   it('gives her another weapon first, on key 1: one of her loadout trades places, another takes the first’s', () => {
-    const { player } = TEST_CONTENT;
-    const values = fitValuesOf(player, 'player', WEAPONS);
+    const player = HER;
+    const values = fitValuesOf(player, 'character', WEAPONS);
     const swapped = fitDefinition(player, { ...values, weapon: weaponChoiceOf(TEST_LAUNCHER) });
     const lasered = fitDefinition(player, { ...values, weapon: weaponChoiceOf(TEST_LASER) });
     const rifled = fitDefinition(player, { ...values, weapon: weaponChoiceOf(TEST_RIFLE) });
@@ -133,8 +133,8 @@ describe('fitValuesOf and fitDefinition', () => {
   });
 
   it('fits where she holds her weapon with a hold of its own, apart from her hold', () => {
-    const { player } = TEST_CONTENT;
-    const values = fitValuesOf(player, 'player', WEAPONS);
+    const player = HER;
+    const values = fitValuesOf(player, 'character', WEAPONS);
     const shoulder = { side: 0.22, height: 1.6, forward: -0.02 };
     const fitted = fitDefinition(player, { ...values, ownHold: shoulder });
 
@@ -145,20 +145,20 @@ describe('fitValuesOf and fitDefinition', () => {
     // Nobody else has one, nor does she when she holds every weapon at her hold.
     expect(fitValuesOf(TEST_CONTENT.enemies[0], 'enemy', WEAPONS).ownHold).toBeUndefined();
     const { holds: _, ...unplaced } = player;
-    expect(fitValuesOf(unplaced, 'player', WEAPONS).ownHold).toBeUndefined();
-    expect(fitDefinition(unplaced, fitValuesOf(unplaced, 'player', WEAPONS))).toEqual(unplaced);
+    expect(fitValuesOf(unplaced, 'character', WEAPONS).ownHold).toBeUndefined();
+    expect(fitDefinition(unplaced, fitValuesOf(unplaced, 'character', WEAPONS))).toEqual(unplaced);
   });
 
   it('starts a definition naming a weapon there is not with the first there is', () => {
-    const lost = { ...TEST_CONTENT.player, loadout: { weapons: ['bow'] } };
-    const values = fitValuesOf(lost, 'player', WEAPONS);
+    const lost = { ...HER, loadout: { weapons: ['bow'] } };
+    const values = fitValuesOf(lost, 'character', WEAPONS);
 
     expect(values.weapon).toEqual(weaponChoiceOf(WEAPONS[0]));
   });
 
   it('leaves out the clips when none is picked, so the game guesses from the names', () => {
-    const definition = { ...TEST_CONTENT.player, clips: { walk: 'Walking' } };
-    const values = fitValuesOf(definition, 'player', WEAPONS);
+    const definition = { ...HER, clips: { walk: 'Walking' } };
+    const values = fitValuesOf(definition, 'character', WEAPONS);
 
     expect(values.clips.walk).toBe('Walking');
     expect(values.clips.run).toBe('');
@@ -169,11 +169,11 @@ describe('fitValuesOf and fitDefinition', () => {
 });
 
 describe('shownBy', () => {
-  const before = fitValuesOf(TEST_CONTENT.player, 'player', WEAPONS);
+  const before = fitValuesOf(HER, 'character', WEAPONS);
   const after = (changes: Partial<typeof before>) => ({ ...before, ...changes });
 
   it('shows her weapon with a hold of its own when where she holds it moves', () => {
-    const ownHold = { ...TEST_CONTENT.player.hold, height: 1.6 };
+    const ownHold = { ...HER.hold, height: 1.6 };
 
     expect(shownBy({ before, after: after({ ownHold }) })).toBe('ownHeld');
   });
@@ -201,13 +201,14 @@ describe('shownBy', () => {
 
 describe('the subject', () => {
   it('finds each character’s definition, and nothing for a type there is not', () => {
-    expect(definitionOf(TEST_CONTENT, PLAYER)).toBe(TEST_CONTENT.player);
+    expect(definitionOf(TEST_CONTENT, PLAYER)).toBe(HER);
     expect(definitionOf(TEST_CONTENT, RUNNER)).toBe(TEST_CONTENT.enemies[1]);
     expect(definitionOf(TEST_CONTENT, { kind: 'enemy', id: 'ghost' })).toBeNull();
+    expect(definitionOf(TEST_CONTENT, { kind: 'character', id: 'ghost' })).toBeNull();
   });
 
   it('is kept under a key of its own', () => {
-    expect(subjectKey(PLAYER)).toBe('player');
+    expect(subjectKey(PLAYER)).toBe('characters/test-player');
     expect(subjectKey(RUNNER)).toBe('enemies/enemyType2');
   });
 
@@ -221,10 +222,10 @@ describe('the subject', () => {
   });
 
   it('replaces only the definition fitted', () => {
-    const player = { ...TEST_CONTENT.player, notes: 'fitted' };
+    const player = { ...HER, notes: 'fitted' };
     const withPlayer = withDefinition(TEST_CONTENT, { subject: PLAYER, definition: player });
 
-    expect(withPlayer.player).toBe(player);
+    expect(withPlayer.characters).toEqual([player]);
     expect(withPlayer.enemies).toBe(TEST_CONTENT.enemies);
 
     const runner = { ...TEST_CONTENT.enemies[1], notes: 'fitted' };
@@ -232,6 +233,6 @@ describe('the subject', () => {
 
     expect(withRunner.enemies.map(({ notes }) => notes)).toEqual(['', 'fitted', '']);
     expect(withRunner.enemies[0]).toBe(TEST_CONTENT.enemies[0]);
-    expect(withRunner.player).toBe(TEST_CONTENT.player);
+    expect(withRunner.characters).toBe(TEST_CONTENT.characters);
   });
 });

@@ -1,5 +1,5 @@
 import type { MessageKey } from '@/lib/i18n';
-import type { PlayerDefinition } from '@/modules/game/lib/content';
+import type { CharacterDefinition } from '@/modules/game/lib/content';
 import {
   findCharacter,
   type LoadoutCheck,
@@ -43,7 +43,7 @@ export interface WeaponCatalogParams {
   /** Every weapon there is. */
   content: Pick<LoadoutContent, 'weapons'>;
   /** Who picks: her arsenal is what is offered. */
-  character: Pick<PlayerDefinition, 'arsenal'>;
+  character: Pick<CharacterDefinition, 'arsenal'>;
   /** What the weapons' numbers are read through (`tunedWeapon`). */
   tuning: WeaponTuningGroups;
 }

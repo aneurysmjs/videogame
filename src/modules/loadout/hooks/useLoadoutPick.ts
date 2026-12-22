@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import type { Loadout, PlayerDefinition } from '@/modules/game/lib/content';
+import type { Loadout, CharacterDefinition } from '@/modules/game/lib/content';
 import type { LoadoutContent } from '@/modules/game/lib/loadout';
 import { readPick, savePick } from '@/modules/loadout/infra/loadout.storage';
 import { startingLoadout } from '@/modules/loadout/lib/startingLoadout';
@@ -7,7 +7,7 @@ import { startingLoadout } from '@/modules/loadout/lib/startingLoadout';
 export interface UseLoadoutPickParams {
   content: LoadoutContent;
   /** Who picks. */
-  character: Pick<PlayerDefinition, 'id' | 'loadout'>;
+  character: Pick<CharacterDefinition, 'id' | 'loadout'>;
 }
 
 /** The pick on the screen, and the one way to change it. */

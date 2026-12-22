@@ -1,10 +1,10 @@
 import {
   type CameraDefinition,
+  type CharacterDefinition,
   type Content,
   type DronesDefinition,
   type EnemyDefinition,
   type LevelDefinition,
-  type PlayerDefinition,
   type WeaponDefinition,
 } from '@/modules/game/lib/content';
 import type { EnemyType } from '@/modules/game/lib/enemies';
@@ -19,7 +19,8 @@ import { findWeapon, tunedDefinition } from '@/modules/game/lib/weaponRegistry';
  */
 
 /**
- * `content` with `tuning` in it: each definition's own settings (an enemy's sounds; a weapon's
+ * `content` with `tuning` in it: each definition's own settings (a character's, an enemy's and its
+ * sounds; a weapon's
  * every part as the game plays it, `tunedDefinition`: its shots, fire rate, hitscan, magazine,
  * heat, recoil, handling, aim and switch, a launcher's rockets, a grenade launcher's grenades and
  * its salvo).
@@ -27,7 +28,10 @@ import { findWeapon, tunedDefinition } from '@/modules/game/lib/weaponRegistry';
 export function tunedContent(content: Content, tuning: Tuning): Content {
   return {
     ...content,
-    player: { ...content.player, tuning: tuning.character },
+    characters: content.characters.map((definition) => ({
+      ...definition,
+      tuning: tuning.characters[definition.id] ?? definition.tuning,
+    })),
     drones: { ...content.drones, tuning: tuning.drones },
     enemies: content.enemies.map((definition) => ({
       ...definition,
@@ -47,10 +51,11 @@ export interface EnemyChange {
   definition: EnemyDefinition;
 }
 
-/** The player's definition, changed. */
-export interface PlayerChange {
-  kind: 'player';
-  definition: PlayerDefinition;
+/** A character whose definition changed: its file is `CHARACTER_FILES`'. */
+export interface CharacterChange {
+  kind: 'characters';
+  id: string;
+  definition: CharacterDefinition;
 }
 
 /** The drones' definition, changed. */
@@ -82,7 +87,7 @@ export interface LevelChange {
 /** A definition that differs from the project's, as it is now. */
 export type ContentChange =
   | EnemyChange
-  | PlayerChange
+  | CharacterChange
   | DronesChange
   | CameraChange
   | WeaponChange
@@ -90,16 +95,19 @@ export type ContentChange =
 
 /**
  * The definitions in `after` that differ from the same ones in `before` (the project's), in the
- * order the editor shows them: the player, the drones, the camera, each type of enemy, each
- * weapon, then each level. A type or a weapon `before` does not have is left out: the editor only changes what
- * exists. A level is not: the workbench's level editor draws new ones, and a new level is a new
+ * order the editor shows them: each character, the drones, the camera, each type of enemy, each
+ * weapon, then each level. A character, a type or a weapon `before` does not have is left out:
+ * the editor only changes what exists. A level is not: the workbench's level editor draws new ones, and a new level is a new
  * file.
  */
 export function contentChanges(before: Content, after: Content): ContentChange[] {
   const changes: ContentChange[] = [];
 
-  if (!sameData(before.player, after.player)) {
-    changes.push({ kind: 'player', definition: after.player });
+  for (const definition of after.characters) {
+    const was = before.characters.find((each) => each.id === definition.id);
+    if (was && !sameData(was, definition)) {
+      changes.push({ kind: 'characters', id: definition.id, definition });
+    }
   }
   if (!sameData(before.drones, after.drones)) {
     changes.push({ kind: 'drones', definition: after.drones });

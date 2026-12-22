@@ -12,12 +12,11 @@ import { tunedContent } from '@/modules/studio/lib/contentDiff';
 
 /** Every shipped content file, its address and its text as it is on disk. */
 const FILES = [
-  ...['enemies', 'levels', 'weapons'].flatMap((kind) =>
+  ...['enemies', 'levels', 'weapons', 'characters'].flatMap((kind) =>
     readdirSync(`${CONTENT_DIR}/${kind}`)
       .filter((file) => file.endsWith('.json'))
       .map((file) => ({ kind, name: file.replace(/\.json$/, '') })),
   ),
-  { kind: 'player', name: null },
   { kind: 'drones', name: null },
   { kind: 'camera', name: null },
   { kind: 'sounds', name: null },
@@ -30,7 +29,7 @@ const FILES = [
 });
 
 const [SOLDIER] = FILES;
-const [PLAYER] = FILES.filter(({ address }) => address.kind === 'player');
+const [PLAYER] = FILES.filter(({ address }) => address.kind === 'characters');
 const [LEVEL] = FILES.filter(({ address }) => address.kind === 'levels');
 const [CAMERA] = FILES.filter(({ address }) => address.kind === 'camera');
 
@@ -142,7 +141,9 @@ describe('contentWrite', () => {
       { kind: 'enemies', name: '../../../../package' },
       { kind: 'enemies', name: '.hidden' },
       { kind: 'enemies', name: 'Soldier' },
-      { kind: 'player', name: 'soldier' },
+      { kind: 'player', name: null },
+      { kind: 'characters', name: null },
+      { kind: 'characters', name: '../enemies/soldier' },
     ]) {
       expect(contentPath(address)).toBeNull();
       expect(contentWrite({ address, body: {}, current: null })).toMatchObject({

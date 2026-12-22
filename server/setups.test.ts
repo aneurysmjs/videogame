@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import type { Content } from '@/modules/game/lib/content';
 import { TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
+import { defaultCharacter } from '@/modules/game/lib/loadout';
 import { spawnsOf } from '@/modules/game/lib/online/spawns';
 import { ROOM_SEATS, roomSetups } from './setups';
 
 describe('roomSetups', () => {
-  it('gives every shipped level a room of two, at single-player’s speed', () => {
+  it('gives every shipped level a room of two, at the first character’s single-player speed', () => {
     const setups = roomSetups(CONTENT);
 
     expect(ROOM_SEATS).toBe(2);
@@ -16,7 +17,8 @@ describe('roomSetups', () => {
       const level = CONTENT.levels.find((each) => each.id === id);
       expect(setup.level, id).toBe(level);
       expect(setup.spawns, id).toEqual(spawnsOf(level!, 2));
-      expect(setup.speed, id).toBe(DEFAULT_TUNING.character.speed);
+      // Everyone plays the first character online (`defaultCharacter`), as she is shipped.
+      expect(setup.speed, id).toBe(DEFAULT_TUNING.characters[defaultCharacter(CONTENT).id].speed);
     }
   });
 

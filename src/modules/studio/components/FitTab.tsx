@@ -44,6 +44,7 @@ import {
   type WeaponDefinition,
 } from '@/modules/game/lib/content';
 import { ENEMY } from '@/modules/game/lib/enemies';
+import { defaultCharacter, findCharacter } from '@/modules/game/lib/loadout';
 import { sameData } from '@/modules/game/lib/stableJson';
 import type { TuningField } from '@/modules/game/lib/tuning';
 import { POINT_MARKS, POINT_FIELDS, type Stance } from '@/modules/game/lib/weapon';
@@ -63,10 +64,11 @@ import {
 } from '@/modules/studio/hooks/useStudioTranslation';
 import { fitSchemaFor } from '@/modules/studio/infra/fit.schema';
 import { modelClips, weaponModels } from '@/modules/studio/lib/assets';
+import { characterLabel } from '@/modules/studio/lib/characterLabel';
 import {
   carriedWeaponOf,
-  type CharacterDefinition,
   definitionOf,
+  type FitDefinition,
   fitDefinition,
   fitFields,
   type FitKind,
@@ -75,7 +77,7 @@ import {
   fitValuesOf,
   fitWeapon,
   type InHand,
-  isPlayer,
+  isCharacter,
   ownHeldOf,
   shownBy,
   subjectKey,
@@ -114,28 +116,32 @@ const PARTS: Record<ClipPart, StudioMessageKey> = {
 const NO_CLIP = '(none)';
 
 /**
- * A character the workbench fits, and its name: a type of enemy's label (content, shown as its
- * file has it), or `null` for the player, named in the player's language where it is shown.
+ * A character or a type of enemy the workbench fits, and its name: its label (content, shown as its
+ * file has it), or `null` for the one character there is, named "the player" in the admin's
+ * language where it is shown (`characterLabel`).
  */
 interface SubjectOption {
   subject: FitSubject;
   label: string | null;
 }
 
-/** The player, then each type of enemy, in order. */
+/** Each character, then each type of enemy, in order. */
 function subjectsOf(content: Content): SubjectOption[] {
   return [
-    { subject: { kind: 'player' }, label: null },
+    ...content.characters.map(({ id }) => ({
+      subject: { kind: 'character' as const, id },
+      label: characterLabel(content, id),
+    })),
     ...content.enemies.map(({ id, label }) => ({ subject: { kind: 'enemy' as const, id }, label })),
   ];
 }
 
 interface PreviewFitParams {
-  definition: CharacterDefinition;
+  definition: FitDefinition;
   /** The weapons there are. */
   weapons: readonly WeaponDefinition[];
   /**
-   * Which of her weapons is in her hands: the player's weapon with a hold of its own, or the weapon
+   * Which of her weapons is in her hands: a character's weapon with a hold of its own, or the weapon
    * it carries.
    */
   inHand: InHand;
@@ -143,15 +149,15 @@ interface PreviewFitParams {
 
 /**
  * A definition as the preview draws it, with the weapon it carries, one of `weapons`, or the
- * player's weapon with a hold of its own, held where she holds it (as the game does: `heldAt`). An
+ * character's weapon with a hold of its own, held where she holds it (as the game does: `heldAt`). An
  * enemy walks back at its walk's stride, as in the game.
  */
 function previewFitOf({ definition, weapons, inHand }: PreviewFitParams): PreviewFit {
   const { height, turn, runFrom, stride, runStride } = definition.tuning;
-  const backStride = isPlayer(definition) ? definition.tuning.backStride : stride;
+  const backStride = isCharacter(definition) ? definition.tuning.backStride : stride;
   const id =
     (inHand === 'ownHeld' ? ownHeldOf(definition) : undefined) ?? carriedWeaponOf(definition);
-  const held = isPlayer(definition) ? heldAt(definition, id) : definition.hold;
+  const held = isCharacter(definition) ? heldAt(definition, id) : definition.hold;
   const { weapon, hold, design } = carriedBy({ hold: held, weapon: id }, weapons);
 
   return {
@@ -165,7 +171,7 @@ function previewFitOf({ definition, weapons, inHand }: PreviewFitParams): Previe
 
 /** What the Fit tab's form makes: the character's definition, and the weapon's it carries. */
 interface Fitted {
-  definition: CharacterDefinition;
+  definition: FitDefinition;
   weapon: WeaponDefinition;
 }
 
@@ -194,7 +200,9 @@ export const FitTab: FC<FitTabProps> = ({
   sounds = SOUND_FILES,
 }) => {
   const { t, i18n } = useStudioTranslation();
-  const [key, setKey] = useState('player');
+  const [key, setKey] = useState(() =>
+    subjectKey({ kind: 'character', id: defaultCharacter(content).id }),
+  );
   const [motion, setMotion] = useState<FitMotion>('stand');
   const [stance, setStance] = useState<Stance>('aimed');
   const [inHand, setInHand] = useState<InHand>('weapon');
@@ -209,9 +217,9 @@ export const FitTab: FC<FitTabProps> = ({
   const { subject, label } =
     subjects.find((each) => subjectKey(each.subject) === key) ?? subjects[0];
   // Every subject listed is in `content`.
-  const definition = definitionOf(content, subject) as CharacterDefinition;
+  const definition = definitionOf(content, subject) as FitDefinition;
   const project = definitionOf(CONTENT, subject) ?? definition;
-  /** Her weapon with a hold of its own, the player's: nobody else holds one at a place of its own. */
+  /** Her weapon with a hold of its own, a character's: no enemy holds one at a place of its own. */
   const ownId = ownHeldOf(definition);
   const ownHeld = ownId === undefined ? null : findWeapon(content.weapons, ownId);
   const shows: InHand = ownHeld ? inHand : 'weapon';
@@ -259,14 +267,17 @@ export const FitTab: FC<FitTabProps> = ({
   /** Who carries its weapon, in the workbench's definitions, as one list in the player's language. */
   const carriers = new Intl.ListFormat(i18n.language, { type: 'conjunction' }).format(
     carriersOf(content, carriedWeaponOf(definition)).map((id) =>
-      id === 'player'
-        ? t('workbench.fit.weapon.player')
+      findCharacter(content, id)
+        ? (characterLabel(content, id) ?? t('workbench.fit.weapon.player'))
         : (content.enemies.find((each) => each.id === id)?.label ?? id),
     ),
   );
   const shared = carriersOf(content, carriedWeaponOf(definition)).length > 1;
 
-  /** A character as the picker names it: the player in the player's language, a type by its label. */
+  /**
+   * Whoever the picker names: the one character as the player in the admin's language, anyone else
+   * by its label.
+   */
   const nameOf = (option: SubjectOption | undefined): string =>
     option ? (option.label ?? t('workbench.the_player')) : '';
 
@@ -438,14 +449,14 @@ export const FitTab: FC<FitTabProps> = ({
 interface FitFormProps {
   kind: FitKind;
   /** The definition as the workbench has it: where the form starts. */
-  definition: CharacterDefinition;
+  definition: FitDefinition;
   /** The definition in the project's files: what each reset puts back. */
-  project: CharacterDefinition;
+  project: FitDefinition;
   /** The weapons as the workbench has them: what it may carry. */
   weapons: readonly WeaponDefinition[];
   /** Who carries its weapon, when others do too; `null` when it is the only one. */
   carriers: string | null;
-  /** The player's weapon with a hold of its own, by its label: `null` for anyone without one. */
+  /** A character's weapon with a hold of its own, by its label: `null` for anyone without one. */
   ownHeld: string | null;
   /** Its model's own clips. */
   clips: readonly string[];
@@ -462,7 +473,7 @@ interface FitFormProps {
 const SET = { shouldDirty: true, shouldValidate: true } as const;
 
 /**
- * The form for one character: its look, hold, weapon and clips, and the player's own-held weapon's
+ * The form for one character or enemy: its look, hold, weapon and clips, and a character's own-held weapon's
  * hold.
  * Its weapon group is the weapon it carries (another is picked in it), and that weapon's size and
  * points, which go into the weapon's own definition.
@@ -549,7 +560,7 @@ const FitForm: FC<FitFormProps> = ({
       <Group
         title={t('workbench.fit.hold.title')}
         line={
-          kind === 'player'
+          kind === 'character'
             ? t('workbench.fit.hold.line_player')
             : t('workbench.fit.hold.line_enemy', { height: ENEMY.eyeHeight })
         }

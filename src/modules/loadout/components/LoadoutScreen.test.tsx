@@ -16,7 +16,7 @@ import { tunedWeapon } from '@/modules/game/lib/weaponRegistry';
 import { PICKS_STORAGE_KEY, readPick } from '@/modules/loadout/infra/loadout.storage';
 import { LoadoutScreen } from './LoadoutScreen';
 
-const { player } = TEST_CONTENT;
+const [player] = TEST_CONTENT.characters;
 
 /** The screen, and what its Start was pressed with: a game started with each loadout. */
 function showScreen() {

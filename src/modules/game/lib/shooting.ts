@@ -167,7 +167,7 @@ export function weaponPoseFor(feet: Vec3, target: Vec3, hold: Hold): WeaponPose 
 
 /**
  * The muzzle for the player standing at `feet` and shooting at `target`: the end of their weapon
- * (their `hold`, from `content/player.json`), held as `weaponPoseFor` says.
+ * (their `hold`, from `content/characters/<id>.json`), held as `weaponPoseFor` says.
  */
 export function muzzleFor(feet: Vec3, target: Vec3, hold: Hold): Vec3 {
   return muzzleOf(weaponPoseFor(feet, target, hold), hold);
