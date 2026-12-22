@@ -319,8 +319,6 @@ export interface PreviewFit {
 /** What the fitted character is shown doing. */
 export type FitMotion = 'stand' | 'walk' | 'run' | 'back' | 'jump' | 'down';
 
-export const FIT_MOTIONS: readonly FitMotion[] = ['stand', 'walk', 'run', 'back', 'jump', 'down'];
-
 /** The character as the game draws it, to fit: see `createFitPreview`. */
 export interface FitPreview {
   /** Show the definition as it is now: a new hold or look at once, new clips once reloaded. */
