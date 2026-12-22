@@ -1,5 +1,7 @@
-# How AWS Amplify Hosting builds the site: the `videogame` app, connected to this repository, which
-# builds `main` on every push. This file wins over the build settings in the Amplify console.
+# How AWS Amplify Hosting builds the site: the `videogame` app, connected to this repository. Its
+# `main` is built by the last job of the Game server run (.github/workflows/play.yml), from the
+# merge's commit, after the server's deploy, with Amplify's own auto-build off (docs/hosting.md).
+# This file wins over the build settings in the Amplify console.
 #
 # A static site: `pnpm build` writes dist/client, and that folder is what is served. No server of
 # ours runs. The rewrite rule that serves the shell for every page lives on the app, not here

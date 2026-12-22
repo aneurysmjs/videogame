@@ -181,26 +181,30 @@ image `ghcr.io/aneurysmjs/videogame-play`, port 4002 on loopback. nginx forwards
 Deploying one never restarts the other.
 
 - **`.github/workflows/play.yml`** ("Game server") runs on every push to `main`, and by hand
-  (`force` deploys even when nothing changed). Three jobs:
+  (`force` deploys even when nothing changed). Four jobs, the site last:
   - `build` runs `pnpm server:build` and takes the **fingerprint**: one sha256 of
     `dist/play/server.mjs`, `server/Dockerfile` and `server/compose.yml`. The bundle is the same
     bytes from the same source, so the fingerprint changes only when what the server runs does.
-    It is compared over SSH with the label `videogame.play.fingerprint` on the running container.
-    Equal (a change to the site alone, most pushes) and the run stops there, unless it was run
-    by hand with `force`: then it deploys **settings only** (below). Different, it runs
+    First it asks GitHub for `main`'s newest commit: a run whose commit `main` has moved past
+    deploys nothing and builds no site, since the newer commit's run, queued behind it, does both
+    with this one's changes in them. So running an old failed run again never deploys an older
+    server. `deploy` and `site` ask again. Then the fingerprint is compared over SSH with the label
+    `videogame.play.fingerprint` on the running container. Equal (a change to the site alone, most
+    pushes) and the run goes on to the site, unless it was run by hand with `force`: then it
+    deploys **settings only** (below). Different, it runs
     typecheck, lint, `fmt:check` and the tests: CI's checks (`ci.yml`), which ran on the pull
     request and run on `main` beside this, run again here, so a deploy proves its own build. Not
     `api:types:check`: the API's repository is private, so the runner cannot check it out, and the
     pre-push hook still runs it. The tests are the whole repo's, the site's among them, on
     GitHub's runner (4 vCPU for a public repository, so 3 workers), where a test can take two to
-    four times as long as on a recent Mac. A check that fails deploys nothing, but Amplify deploys
-    the site anyway: until the run is tried again (re-run its failed jobs) or the next push
-    deploys a new build, the site is ahead of the server, and an online match is refused with
-    `version_mismatch`. CI's run on the pull request is where such a test should fail first.
+    four times as long as on a recent Mac. A check that fails deploys nothing and builds no site:
+    both stay as they were until the run is tried again (re-run its failed jobs) or the next push
+    deploys a new build. CI's run on the pull request is where such a test should fail first.
   - `publish` builds the image for `linux/amd64` from that bundle and pushes `latest` and the
     commit's short sha (`sha-` and 7 characters), labelled with the fingerprint, the commit and
     the repository. The job writes the tags and labels itself, with no call to GitHub's API, which
-    once failed this step and left the site ahead of the server.
+    once failed this step and left the site ahead of the server, when Amplify still built every
+    push on its own.
   - `deploy` (the `production` environment) checks the settings (of the secret, only its length
     is printed), copies `compose.yml` and `nginx-play.sh` to `~/videogame-play/`, pulls the
     image, checks that Docker there can log to the journal (a container that runs `true` and is
@@ -209,6 +213,14 @@ Deploying one never restarts the other.
     `~/.docker`, which the API's deploy uses), and logs out after the pull. Then the smoke test:
     health on `127.0.0.1:4002` within a minute, the container's label is this build's, and it is
     published on `127.0.0.1:4002` alone.
+  - `site` has Amplify build the site from the run's commit ([hosting.md](hosting.md)), once the
+    droplet runs that commit's server: after `build` when nothing was deployed, after the smoke
+    test when it was, and never after a failed check, push or deploy, nor for settings only. It
+    signs in to AWS with GitHub's OIDC as the role `AWS_SITE_ROLE_ARN` names (below; no AWS key is
+    stored), starts a `RELEASE` job of the commit on the app's `main`, and waits for it: about two
+    minutes, at most 15. It fails when Amplify's job fails, or when Amplify's log shows it checked
+    out another commit; run again, it builds the site again. Without `AWS_SITE_ROLE_ARN` it says
+    so and stops, and Amplify's auto-build builds `main` instead.
 
   **Settings only**: the server reads its settings when it starts, and a push deploys only when
   the build changed. So a changed variable or secret (`PLAY_MAX_ROOMS`, say) reaches it when the
@@ -219,7 +231,14 @@ Deploying one never restarts the other.
 
   A deploy restarts the server, so it ends every match in progress: both players are told
   ("The game server restarted, and the room went with it."). One deploy or run at a time
-  (`play-droplet`). Without `DROPLET_IP` the workflow builds, says it deploys nothing, and stops.
+  (`play-droplet`). Without `DROPLET_IP` the workflow builds, says it deploys nothing, and goes on
+  to the site.
+
+  The site and the server still differ for a while at each deploy, the other way from when the
+  site came first: from the server's restart until Amplify publishes, about two minutes, an open
+  page of the old site that starts a match is refused with `version_mismatch` ("A new version of
+  the game is out. Reload the page to play."), and a reload helps once the site is out. A deploy
+  that fails leaves both as they were.
 
 - **What it needs**, in the repository's settings (Settings → Secrets and variables → Actions),
   never in a file:
@@ -234,6 +253,51 @@ Deploying one never restarts the other.
   | `PLAY_SERVER_CHARACTER` | variable           | `N`                                                                                                                                         |
   | `PLAY_ALLOWED_ORIGINS`  | variable           | `https://videogame.jero.dev,https://www.videogame.jero.dev`                                                                                 |
   | `PLAY_MAX_ROOMS`        | variable, optional | The room limit, when it is not the build's `ROOM_LIMIT`.                                                                                    |
+  | `AWS_SITE_ROLE_ARN`     | variable           | The ARN of the AWS role the site's job signs in as (below). A variable: the ARN alone grants nothing.                                       |
+
+- **The site's AWS role**, created once in IAM (Amplify's app is in us-east-1):
+  - GitHub as an identity provider of the account: `https://token.actions.githubusercontent.com`,
+    audience `sts.amazonaws.com`.
+  - A role that trusts it for this repository's `main` alone. This repository's tokens carry
+    GitHub's immutable subject, with its owner's and its own ids
+    (`gh api repos/aneurysmjs/videogame/actions/oidc/customization/sub`). Not the `production`
+    environment's subject: that environment takes any branch, so a branch's job could name it.
+
+    ```json
+    {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": {
+            "Federated": "arn:aws:iam::<account>:oidc-provider/token.actions.githubusercontent.com"
+          },
+          "Action": "sts:AssumeRoleWithWebIdentity",
+          "Condition": {
+            "StringEquals": {
+              "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+              "token.actions.githubusercontent.com:sub": "repo:aneurysmjs@4050205/videogame@1490232747:ref:refs/heads/main"
+            }
+          }
+        }
+      ]
+    }
+    ```
+
+  - Its one permission: to start and read the jobs of the app's `main`.
+
+    ```json
+    {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Action": ["amplify:StartJob", "amplify:GetJob"],
+          "Resource": "arn:aws:amplify:us-east-1:<account>:apps/d24byiwzgxjifk/branches/main/jobs/*"
+        }
+      ]
+    }
+    ```
 
 - **Switching it on** goes in this order, each step checked before the next. First, the settings
   above, then a merge to `main` (or the workflow by hand): the server starts on loopback, and
@@ -241,7 +305,10 @@ Deploying one never restarts the other.
   `sudo bash ~/videogame-play/nginx-play.sh`. Third, the API's three settings, all three or
   none: `PLAY_TICKET_SECRET` (a secret, the same text), `PLAY_URL`
   (`wss://videogame-api.jero.dev/play`) and `PLAY_SERVER_ID` (`nyc1`). Until the API has them, it
-  gives no tickets, and nobody plays online.
+  gives no tickets, and nobody plays online. The site's build comes apart from these: the role and
+  `AWS_SITE_ROLE_ARN`, then a merge, whose `site` job builds the site while Amplify's auto-build
+  builds it too; once that job has passed, Amplify's auto-build off for `main`
+  ([hosting.md](hosting.md)).
 - **`server/nginx-play.sh`** adds `location = /play` to the API's site
   (`/etc/nginx/sites-available/videogame-api`), beside its `location /`. Run it as root.
   `--dry-run` shows the change and makes none. Before it changes anything, it checks:
