@@ -241,7 +241,7 @@
   "tuning.launchers.backblastDamage.label": "Backblast damage",
   "tuning.launchers.backblastLength.hint": "How far behind the tube the blast of hot gas reaches as a rocket leaves it. Whoever is in it is hurt and thrown back; never the one who fires. Rocketeers hold their fire with an ally in it.",
   "tuning.launchers.backblastLength.label": "Backblast reach",
-  "tuning.launchers.blastDamage.hint": "Points of health the blast takes at its centre, off you (out of 100) and off an enemy alike.",
+  "tuning.launchers.blastDamage.hint": "Points of health the blast takes at its centre, off you and off an enemy alike.",
   "tuning.launchers.blastDamage.label": "Blast damage",
   "tuning.launchers.blastPush.hint": "The impulse the blast gives the pieces of what was cut and the grenades at its centre, less toward its edge: a piece twice as heavy flies half as fast.",
   "tuning.launchers.blastPush.label": "Blast push",

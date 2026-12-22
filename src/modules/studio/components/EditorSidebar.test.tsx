@@ -37,8 +37,8 @@ beforeAll(() => {
 /** The sounds folder, as the editor is given it: file name → url. */
 /** The shipped types of enemy, as the editor names and finds them. */
 const [FIRST, SECOND] = CONTENT.enemies;
-/** The one character there is (Alice): the Character section shows hers, with no picker. */
-const [HER] = CONTENT.characters;
+/** The characters, as shipped: Alice, first, whom the Character section opens on, and Vlad. */
+const [HER, HIM] = CONTENT.characters;
 const SOUNDS = { 'enemy-type-2_voice-1.mp3': '/voice.mp3', 'step.wav': '/step.wav' };
 
 interface RenderSidebarParams {
@@ -198,14 +198,50 @@ describe('EditorSidebar', () => {
     expect(await findSlider('Damage')).toBeInTheDocument();
   });
 
-  it('edits the one character there is with no picker: a picker is for two or more', () => {
-    renderSidebar();
+  it('edits the character picked by her label, her settings alone, reset and saved to her file', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn<SaveContent>(async () => {});
+    const { onTuningChange } = renderSidebar({ onSave });
+    const character = region('Character');
 
-    expect(CONTENT.characters).toHaveLength(1);
-    expect(within(region('Character')).queryByRole('combobox')).toBeNull();
-    expect(
-      within(region('Character')).getByRole('button', { name: 'Reset all Character settings' }),
-    ).toBeInTheDocument();
+    // Two characters: a picker, on the first.
+    expect(within(character).getByRole('combobox', { name: 'Character' })).toHaveTextContent(
+      HER.label,
+    );
+    await choose(user, { name: 'Character', option: HIM.label, where: character });
+
+    // His own sliders, at his file's numbers.
+    const health = await findSlider('Health', character);
+    expect(health).toHaveValue(String(HIM.tuning.health));
+    health.focus();
+    await user.keyboard('{ArrowRight}');
+
+    await vi.waitFor(() =>
+      expect(latest(onTuningChange).characters[HIM.id].health).toBe(HIM.tuning.health + 5),
+    );
+    expect(latest(onTuningChange).characters[HER.id]).toEqual(DEFAULT_TUNING.characters[HER.id]);
+    expect(screen.getByText(`Differs from the project’s characters/${HIM.id}.json.`)).toBeVisible();
+
+    // Save to project writes his file alone.
+    await user.click(screen.getByRole('button', { name: 'Save to project' }));
+    expect(onSave).toHaveBeenCalledWith([
+      expect.objectContaining({
+        kind: 'characters',
+        id: HIM.id,
+        definition: expect.objectContaining({
+          tuning: { ...HIM.tuning, health: HIM.tuning.health + 5 },
+        }),
+      }),
+    ]);
+
+    // His reset, named for him, puts him back.
+    await user.click(
+      within(character).getByRole('button', { name: `Reset all ${HIM.label} settings` }),
+    );
+    await vi.waitFor(() =>
+      expect(latest(onTuningChange).characters[HIM.id]).toEqual(DEFAULT_TUNING.characters[HIM.id]),
+    );
+    expect(health).toHaveValue(String(HIM.tuning.health));
   });
 
   it('says where each model goes while there is none', async () => {
@@ -738,7 +774,7 @@ describe('EditorSidebar', () => {
   it('has nothing to reset for a setting already at its default', () => {
     renderSidebar();
 
-    // The default, with as many decimals as the slider's step (0.5).
+    // The default, with as many decimals as the slider's step (0.1).
     const speed = DEFAULT_TUNING.characters[HER.id].speed.toFixed(1);
 
     expect(

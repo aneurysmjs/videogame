@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import camera from '@/modules/game/content/camera.json';
 import player from '@/modules/game/content/characters/player.json';
+import vlad from '@/modules/game/content/characters/vlad.json';
 import drones from '@/modules/game/content/drones.json';
 import runner from '@/modules/game/content/enemies/runner.json';
 import soldier from '@/modules/game/content/enemies/soldier.json';
@@ -30,7 +31,7 @@ interface Named {
   id: string;
 }
 
-/** The shipped files with `definition` as her file, `characters/player.json`. */
+/** The shipped files with `definition` as her file, `characters/player.json`, the only one. */
 function withHer(definition: unknown): ContentFiles {
   return files({ characters: { 'characters/player.json': definition } });
 }
@@ -39,7 +40,7 @@ function withHer(definition: unknown): ContentFiles {
 function files(changes: Partial<ContentFiles> = {}): ContentFiles {
   return {
     enemies: { 'enemies/soldier.json': soldier, 'enemies/runner.json': runner },
-    characters: { 'characters/player.json': player },
+    characters: { 'characters/player.json': player, 'characters/vlad.json': vlad },
     drones,
     camera,
     sounds,
@@ -58,6 +59,15 @@ describe('the shipped content', () => {
 
   it('has nothing wrong with it the schema cannot see', () => {
     expect(contentProblems(CONTENT, Object.keys(SOUND_FILES))).toEqual([]);
+  });
+
+  it('reads every character’s file, Vlad’s after Alice’s, and finds nothing wrong with his', () => {
+    const read = readContent(files());
+
+    // These files are every character there is: what the game reads, read here too.
+    expect(read.characters).toEqual(CONTENT.characters);
+    expect(read.characters.map(({ id }) => id)).toEqual([player.id, vlad.id]);
+    expect(contentProblems(read, Object.keys(SOUND_FILES))).toEqual([]);
   });
 
   it('gives a tuning the editor accepts', () => {

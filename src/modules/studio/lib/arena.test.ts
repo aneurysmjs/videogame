@@ -70,16 +70,27 @@ describe('arenaCount', () => {
 });
 
 describe('arenaLoadout', () => {
-  it('is the first character’s whole arsenal on her keys in its order, over her cap of two', () => {
-    expect(TEST_CONTENT.characters[0].loadout.weapons).toHaveLength(2);
-    expect(arenaLoadout(TEST_CONTENT)).toEqual(TEST_HER_FOUR);
+  const [player] = TEST_CONTENT.characters;
+
+  it('is the character’s whole arsenal on her keys in its order, over her cap of two', () => {
+    expect(player.loadout.weapons).toHaveLength(2);
+    expect(arenaLoadout(TEST_CONTENT, player.id)).toEqual(TEST_HER_FOUR);
+  });
+
+  it('is the picked character’s own, of two', () => {
+    const arsenal = [...player.arsenal].reverse();
+    const him = { ...player, id: 'him', label: 'Him', order: player.order + 1, arsenal };
+    const two = { characters: [player, him] };
+
+    expect(arenaLoadout(two, 'him')).toEqual({ character: 'him', weapons: arsenal });
+    expect(arenaLoadout(two, player.id)).toEqual(TEST_HER_FOUR);
+    expect(() => arenaLoadout(two, 'ghost')).toThrow('No character "ghost"');
   });
 
   it('is as many as she has keys, of an arsenal of more', () => {
-    const [player] = TEST_CONTENT.characters;
     const five = { characters: [{ ...player, arsenal: [...player.arsenal, TEST_RIFLE.id] }] };
 
-    expect(arenaLoadout(five).weapons).toEqual(TEST_HER_FOUR.weapons);
+    expect(arenaLoadout(five, player.id).weapons).toEqual(TEST_HER_FOUR.weapons);
   });
 });
 

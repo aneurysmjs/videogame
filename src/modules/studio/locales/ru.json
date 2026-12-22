@@ -243,7 +243,7 @@
   "tuning.launchers.backblastDamage.label": "Урон от струи назад",
   "tuning.launchers.backblastLength.hint": "Как далеко позади трубы достаёт струя горячего газа при вылете ракеты. Попавший в неё ранен и отброшен назад; стрелок никогда. Ракетчики не стреляют, если в струе союзник.",
   "tuning.launchers.backblastLength.label": "Дальность струи назад",
-  "tuning.launchers.blastDamage.hint": "Сколько очков здоровья снимает взрыв в центре — у вас (из 100) и у врага одинаково.",
+  "tuning.launchers.blastDamage.hint": "Сколько очков здоровья снимает взрыв в центре — у вас и у врага одинаково.",
   "tuning.launchers.blastDamage.label": "Урон взрыва",
   "tuning.launchers.blastPush.hint": "Импульс, который взрыв в центре передаёт кускам разрезанного и гранатам, к краю слабее: вдвое более тяжёлый кусок летит вдвое медленнее.",
   "tuning.launchers.blastPush.label": "Сила взрыва",

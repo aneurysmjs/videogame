@@ -105,10 +105,13 @@ editor.
   level of the workbench's definitions (`ARENA_LEVEL` unless another is picked, or the one
   Play here gave), with `arenaContent(content, { type, level, count })` (a roster of one: every
   enemy is that type, on the first `count` of the level's patrols, `arenaCount`) and
-  `arenaTuning` (drones off unless switched on). She carries her whole arsenal there, on keys 1
-  to 4 (`arenaLoadout`, since phase 5 of the loadout: her own is two), so every weapon is tried
-  without the loadout screen; the bar and the controls hint list all four. The level, the type, how many and the seed
-  start a new game (the seed only when asked: Restart, Enter,
+  `arenaTuning` (drones off unless switched on). Its **Character** field (`ArenaForm.character`,
+  under Player, shown only from two characters) picks who is played: the first (Alice) as it
+  opens, or Vlad, whom only the Arena plays for now. The one picked carries her whole arsenal
+  there, on keys 1 to 4 (`arenaLoadout(content, character)`, since phase 5 of the loadout: her
+  own is two), so every weapon is tried without the loadout screen; the bar and the controls
+  hint list all four, and the HUD's max is her file's health (Vlad's "of 125"). The character,
+  the level, the type, how many and the seed start a new game (the seed only when asked: Restart, Enter,
   New); what the enemies do, the player untouchable, the drones and the speed (1, ½, ¼, ⅒) go
   to the game running through the handle. Pause, then One step (or Escape on the game). **The
   seed is short** (`MIN_SEED` to `MAX_SEED`, 1 to 999; every arena opens on 1, New picks
@@ -138,4 +141,7 @@ editor.
   the focused game left the view exactly as it was, and the page where it was. The locked
   pointer, in headless Chrome: Click to play locked it, the mouse turned and tilted the camera
   over her shoulder, looking down she faced the floor under the crosshair, real clicks in the
-  Arena fired at what it was on, and letting go brought Click to play back with nothing paused.
+  Arena fired at what it was on, and letting go brought Click to play back with nothing paused. Vlad
+  picked in the Arena's Character field started a new game with his four weapons on keys 1 to 4
+  (the rocket launcher on his right shoulder, as on hers) and the HUD at "125 of 125"; Alice
+  picked again played her as before.
