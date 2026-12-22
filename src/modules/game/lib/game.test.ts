@@ -6,6 +6,7 @@ import {
   type RapierModule,
 } from '@/modules/game/engine/physicsWorld';
 import type { BodiesPort, RodSpec, Touch } from '@/modules/game/lib/bodies';
+import { characterTuningOf } from '@/modules/game/lib/character';
 import { START_CLOCK, STEP, tick } from '@/modules/game/lib/clock';
 import {
   type Content,
@@ -38,6 +39,7 @@ import {
   TEST_HOT_LASER,
   TEST_LASER,
   TEST_LASER_FIRE,
+  TEST_RIFLE,
   TEST_ARMED_ROCKETS,
   TEST_BACKBLAST_ROCKETS,
   TEST_LAUNCHER,
@@ -66,7 +68,6 @@ import {
   type AimRay,
   aimSpeedOf,
   aimTurnOf,
-  characterTuningOf,
   createGameState,
   type GameEvent,
   type GameInput,
@@ -78,6 +79,7 @@ import {
   herMagazines,
   projectilesOf,
   reloadingInHand,
+  retuneGame,
   spreadOf,
   stepGame,
 } from '@/modules/game/lib/game';
@@ -114,7 +116,9 @@ import { fireRocket, launcherSettingsOf, NO_ROCKETS, ROCKET } from '@/modules/ga
 import { NO_SALVO, type SalvoTuning } from '@/modules/game/lib/salvo';
 import {
   aimPoint,
+  EMPTY_FLIGHT,
   type Impact,
+  launch,
   muzzleFor,
   type Projectile,
   type Tracer,
@@ -128,11 +132,13 @@ import {
 } from '@/modules/game/lib/testLaserPort';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { add, dot, rotate, sub, unit, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
-import { FRESH_VITALS, VITALS } from '@/modules/game/lib/vitals';
+import { freshVitals, VITALS } from '@/modules/game/lib/vitals';
 import { READY_WEAPON, weaponStateOf } from '@/modules/game/lib/weaponState';
 
 /** The fixtures' content as tuned by its own definitions (the brute included). */
 const TUNING = defaultTuning(TEST_CONTENT);
+/** Her as she starts and comes back, with all her health: hers in the fixtures. */
+const FRESH = freshVitals(TEST_TUNING.characters['test-player'].health);
 
 /** Weapon `id`'s magazine as the game keeps it: `null` while it is full and untouched. */
 function magazineIn(state: GameState, id: string): Magazine | null {
@@ -1188,7 +1194,7 @@ describe('her launcher, and its rockets', () => {
       aim: aimAt({ x: 0, y: 0, z: 4.6 }),
     });
     // Past the shield she comes into a game with.
-    const from = { ...createGameState(alone()), vitals: { ...FRESH_VITALS, shield: 0 } };
+    const from = { ...createGameState(alone()), vitals: { ...FRESH, shield: 0 } };
     const blown = playOut({ setup: alone(), from, input: () => atHerFeet, steps: 20 });
     const spared = playOut({
       setup: { ...alone(), untouchable: true },
@@ -1234,7 +1240,7 @@ describe('her launcher, and its rockets', () => {
       trigger: { held: false, pressed: true },
       aim: aimAt({ x: 0, y: 0, z: 4.6 }),
     });
-    const from = { ...createGameState(alone()), vitals: { ...FRESH_VITALS, shield: 0 } };
+    const from = { ...createGameState(alone()), vitals: { ...FRESH, shield: 0 } };
 
     /** 30 steps from `from` on `setup`: where she ends up, and whether she ever left the floor. */
     function thrownOn(setup: GameSetup) {
@@ -1314,7 +1320,7 @@ describe('her launcher, and its rockets', () => {
     });
     const face = 5.6;
     // Past the shield she comes into a game with.
-    const from = { ...createGameState(setup), vitals: { ...FRESH_VITALS, shield: 0 } };
+    const from = { ...createGameState(setup), vitals: { ...FRESH, shield: 0 } };
     // Behind her and to the right, as the camera follows her: aimed across her, at the wall's face
     // in front of her and to each side of her, low and high.
     const camera = { x: 0.6, y: 2.2, z: 9 };
@@ -1341,7 +1347,7 @@ describe('her launcher, and its rockets', () => {
           // On the face, between her and the wall: not in the wall, nor behind her.
           onTheFace: bursts.every(({ z }) => z >= face - 1e-6 && z < feet.z),
           // And she is in its blast, as anyone it can see.
-          hurt: state.vitals.health < FRESH_VITALS.health,
+          hurt: state.vitals.health < FRESH.health,
         };
       }),
     );
@@ -1402,7 +1408,7 @@ describe('her launcher, and its rockets', () => {
       mode: 'fighting',
       content: rocketeers,
     });
-    const from = { ...createGameState(setup), vitals: { ...FRESH_VITALS, shield: 0 } };
+    const from = { ...createGameState(setup), vitals: { ...FRESH, shield: 0 } };
     const { events } = playOut({ setup, from, input: () => IDLE, steps: 60 * 6 });
     const [burst] = events.flatMap((event) => (event.kind === 'exploded' ? [event.at] : []));
     const feet = from.player.position;
@@ -1417,7 +1423,7 @@ describe('her launcher, and its rockets', () => {
   it('strikes a soldier pressed against her square, its burst between them', () => {
     // A soldier standing still 0.75 m in front of her: her launcher's muzzle is through it.
     const setup = openGame({ patrol: [at(0, 5.25), at(0, 1)], mode: 'frozen' });
-    const from = { ...createGameState(setup), vitals: { ...FRESH_VITALS, shield: 0 } };
+    const from = { ...createGameState(setup), vitals: { ...FRESH, shield: 0 } };
     const [standing] = from.enemies;
     const { state, events } = playOut({
       setup,
@@ -1439,7 +1445,7 @@ describe('her launcher, and its rockets', () => {
     expect(standing.health - state.enemies[0].health).toBeGreaterThan(
       TEST_LAUNCHER.tuning.damage + TEST_ROCKETS.blastDamage / 2,
     );
-    expect(state.vitals.health).toBeLessThan(FRESH_VITALS.health);
+    expect(state.vitals.health).toBeLessThan(FRESH.health);
   });
 
   describe('with a fuze that arms 5 m out of the tube', () => {
@@ -1472,7 +1478,7 @@ describe('her launcher, and its rockets', () => {
         seed: 1,
         mode: 'frozen',
       });
-      const from = { ...createGameState(setup), vitals: { ...FRESH_VITALS, shield: 0 } };
+      const from = { ...createGameState(setup), vitals: { ...FRESH, shield: 0 } };
       const { state, events } = playOut({
         setup,
         from,
@@ -1490,13 +1496,13 @@ describe('her launcher, and its rockets', () => {
       // It knocks against the wall, and is gone once its time is up.
       expect(sounds(events)).toContain('grenadeBounce');
       expect(state.rockets.flying).toEqual([]);
-      expect(state.vitals.health).toBe(FRESH_VITALS.health);
+      expect(state.vitals.health).toBe(FRESH.health);
     });
 
     it('strikes a soldier pressed against her with the blow alone: no blast', () => {
       // A soldier standing still 0.75 m in front of her: her launcher's muzzle is through it.
       const setup = openGame({ patrol: [at(0, 5.25), at(0, 1)], mode: 'frozen', tuning: ARMED });
-      const from = { ...createGameState(setup), vitals: { ...FRESH_VITALS, shield: 0 } };
+      const from = { ...createGameState(setup), vitals: { ...FRESH, shield: 0 } };
       const [standing] = from.enemies;
       const { state, events } = playOut({
         setup,
@@ -1512,7 +1518,7 @@ describe('her launcher, and its rockets', () => {
 
       expect(events.filter(({ kind }) => kind === 'exploded')).toEqual([]);
       expect(standing.health - state.enemies[0].health).toBeCloseTo(ROCKET.dudDamage, 9);
-      expect(state.vitals.health).toBe(FRESH_VITALS.health);
+      expect(state.vitals.health).toBe(FRESH.health);
     });
   });
 
@@ -1529,7 +1535,7 @@ describe('her launcher, and its rockets', () => {
     };
     // A soldier standing still 1.5 m behind her; she fires the other way.
     const setup = openGame({ patrol: [at(0, 7.5), at(0, 9)], mode: 'frozen', tuning, content });
-    const from = { ...createGameState(setup), vitals: { ...FRESH_VITALS, shield: 0 } };
+    const from = { ...createGameState(setup), vitals: { ...FRESH, shield: 0 } };
     const [standing] = from.enemies;
     const firing = (n: number) =>
       launcherIn({
@@ -1548,7 +1554,7 @@ describe('her launcher, and its rockets', () => {
     );
     // Thrown back, away from her.
     expect(after.position.z).toBeGreaterThan(standing.position.z + 0.3);
-    expect(state.vitals.health).toBe(FRESH_VITALS.health);
+    expect(state.vitals.health).toBe(FRESH.health);
     // Its puff is drawn behind her tube, going back.
     expect(once.state.backblasts.going).toHaveLength(1);
     expect(puff).toMatchObject({ weapon: TEST_LAUNCHER.id, by: ROCKET.player, age: 0 });
@@ -1885,7 +1891,7 @@ describe('her grenade launcher, and its grenades', () => {
 
   it('hurts her and throws her with her own, at her feet; untouchable, neither', () => {
     // Past the shield she comes into a game with.
-    const from = { ...createGameState(alone()), vitals: { ...FRESH_VITALS, shield: 0 } };
+    const from = { ...createGameState(alone()), vitals: { ...FRESH, shield: 0 } };
     const atHerFeet = lobAt(at(0, 4));
     const blown = playOut({ setup: alone(), from, input: atHerFeet, steps: 60 });
     const spared = playOut({
@@ -2313,7 +2319,7 @@ describe('her grenade launcher, and its grenades', () => {
     it('calls a reload off as she goes down, and is full as she comes back', () => {
       const setup = alone();
       // Her last round, at her feet, with little health left: it reloads as she goes down.
-      const from = { ...holding(setup, 1), vitals: { ...FRESH_VITALS, health: 10, shield: 0 } };
+      const from = { ...holding(setup, 1), vitals: { ...FRESH, health: 10, shield: 0 } };
       const steps = 60 + Math.ceil(VITALS.respawnDelay / STEP);
       const { states, events } = playOut({ setup, from, input: lobAt(at(0, 4)), steps });
       const down = states.findIndex(({ vitals }) => vitals.downFor !== null);
@@ -2864,7 +2870,7 @@ describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
     let state: GameState = {
       ...createGameState(setup),
       armed: 3,
-      vitals: { ...FRESH_VITALS, health: 10, shield: 0 },
+      vitals: { ...FRESH, health: 10, shield: 0 },
       weapons: {
         [lobber]: { ...READY_WEAPON, magazine: { rounds: 1, loading: null } },
         [gun]: { ...READY_WEAPON, magazine: { rounds: 0, loading: 0 } },
@@ -2959,7 +2965,7 @@ describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
       );
       const down = (setup: GameSetup): GameState => ({
         ...busy(setup),
-        vitals: { ...FRESH_VITALS, health: 0, downFor: 0.5 },
+        vitals: { ...FRESH, health: 0, downFor: 0.5 },
       });
       const refused = [
         pickOnce(alone(), down(alone()), 1),
@@ -3344,7 +3350,7 @@ describe('her weapons\u2019 resources (phase 5 of the weapon spec)', () => {
     const dry: GameState = {
       ...createGameState(setup),
       weapons: { [gun]: { ...READY_WEAPON, magazine: { rounds: 0, loading: null, spare: 0 } } },
-      vitals: { ...FRESH_VITALS, health: 0, downFor: VITALS.respawnDelay - STEP / 2 },
+      vitals: { ...FRESH, health: 0, downFor: VITALS.respawnDelay - STEP / 2 },
     };
     const [back] = playFrom({ setup, input: () => IDLE, steps: 1, from: dry });
 
@@ -3931,7 +3937,7 @@ describe('switching her weapons (phase 10 of the weapon spec)', () => {
     // Nearly down, and a rocket coming straight at her from in front.
     const from: GameState = {
       ...createGameState(setup),
-      vitals: { ...FRESH_VITALS, health: 1, shield: 0 },
+      vitals: { ...FRESH, health: 1, shield: 0 },
       rockets: fireRocket(NO_ROCKETS, {
         shot: { origin: { x: 0, y: 1, z: 0 }, target: { x: 0, y: 1, z: 12 } },
         rocket: projectilesOf(setup).rockets[TEST_LAUNCHER.id],
@@ -4465,7 +4471,7 @@ describe('Q: her other weapon (phase 3 of the loadout)', () => {
     const setup = two();
     const down: GameState = {
       ...createGameState(setup),
-      vitals: { ...FRESH_VITALS, health: 0, downFor: 0.5 },
+      vitals: { ...FRESH, health: 0, downFor: 0.5 },
     };
     const refused = [
       play({ setup, from: down, input: () => ({ swap: true }), steps: 1 }),
@@ -4490,5 +4496,181 @@ describe('Q: her other weapon (phase 3 of the loadout)', () => {
     });
 
     expect(step.state.armed).toBe(3);
+  });
+});
+
+describe('her health, her character’s (phase 3 of the characters)', () => {
+  const [her] = TEST_CONTENT.characters;
+  /** A soldier far off, standing still: it fires at nobody. */
+  const FAR = [at(8, -12), at(8, -16)];
+  /** The soldiers' rifle, as a bolt of it takes 100 points off her and lands at once. */
+  const ONE_HUNDRED = { speed: 120, damage: 100 };
+
+  interface TunedParams {
+    /** Her character's health. */
+    health: number;
+    /** Another character's settings beside hers, if any. */
+    other?: string;
+  }
+
+  /** The step's tuning with her health at `health`, and the soldiers' bolts taking 100 points. */
+  function tuned({ health, other }: TunedParams): Tuning {
+    const hers = { ...ALONE.characters[her.id], health };
+
+    return {
+      ...ALONE,
+      characters: {
+        [her.id]: hers,
+        ...(other === undefined ? {} : { [other]: ALONE.characters[her.id] }),
+      },
+      weapons: { ...ALONE.weapons, [TEST_RIFLE.id]: ONE_HUNDRED },
+    };
+  }
+
+  /** Up, unshielded, and a soldier's bolt a metre and a half from her chest, flying at it. */
+  function struck(setup: GameSetup, health: number): GameState {
+    const start = createGameState(setup);
+    const { position } = start.player;
+    const chest = { ...position, y: position.y + 1.1 };
+    const bolt = launch(
+      EMPTY_FLIGHT,
+      { origin: { ...chest, z: chest.z - 1.5 }, target: chest },
+      ONE_HUNDRED.speed,
+    ).state;
+
+    return {
+      ...start,
+      vitals: { ...freshVitals(health), shield: 0 },
+      bolts: { ...start.bolts, enemyType1: bolt },
+    };
+  }
+
+  interface RunParams {
+    setup: GameSetup;
+    from: GameState;
+    seconds: number;
+  }
+
+  /** `seconds` of standing still: the game after them, and everything they caused. */
+  function run({ setup, from, seconds }: RunParams): GameStep {
+    let state = from;
+    const events: GameEvent[] = [];
+    for (let n = 0; n < Math.round(seconds / STEP); n++) {
+      const stepped = stepGame(state, { input: IDLE, dt: STEP, setup, ports: { laser: port() } });
+      state = stepped.state;
+      events.push(...stepped.events);
+    }
+
+    return { state, events, cameraYaw: IDLE.cameraYaw };
+  }
+
+  it('starts her with all of it', () => {
+    const setup = openGame({ patrol: FAR, mode: 'frozen', tuning: tuned({ health: 125 }) });
+
+    expect(createGameState(setup).vitals).toEqual(freshVitals(125));
+  });
+
+  it('leaves a character with 125 health up after a hit of 100, which downs one with 100', () => {
+    const tough = openGame({ patrol: FAR, mode: 'frozen', tuning: tuned({ health: 125 }) });
+    const plain = openGame({ patrol: FAR, mode: 'frozen', tuning: tuned({ health: 100 }) });
+    const { state, events } = run({ setup: tough, from: struck(tough, 125), seconds: 0.5 });
+
+    expect(state.vitals.health).toBe(25);
+    expect(state.vitals.downFor).toBeNull();
+    expect(eventsOf([events], 'health').map(({ health }) => health)).toEqual([25]);
+    expect(
+      run({ setup: plain, from: struck(plain, 100), seconds: 0.5 }).state.vitals.downFor,
+    ).not.toBeNull();
+  });
+
+  it('heals a character with 125 health to 125, and no further', () => {
+    const setup = openGame({ patrol: FAR, mode: 'frozen', tuning: tuned({ health: 125 }) });
+    const hit = run({ setup, from: struck(setup, 125), seconds: 0.5 }).state;
+    const healed = run({ setup, from: hit, seconds: VITALS.regenDelay + 100 / VITALS.regenRate });
+
+    expect(healed.state.vitals.health).toBe(125);
+    expect(run({ setup, from: healed.state, seconds: 5 }).state.vitals.health).toBe(125);
+    expect(eventsOf([healed.events], 'health').at(-1)?.health).toBe(125);
+  });
+
+  it('brings a character with 125 health back with 125', () => {
+    const setup = openGame({ patrol: FAR, mode: 'frozen', tuning: tuned({ health: 125 }) });
+    const from = {
+      ...createGameState(setup),
+      vitals: { ...freshVitals(100), health: 0, downFor: 0 },
+    };
+    const { state, events } = run({ setup, from, seconds: VITALS.respawnDelay + 0.1 });
+
+    expect(events.filter(({ kind }) => kind === 'respawned')).toHaveLength(1);
+    expect(state.vitals.health).toBe(125);
+    expect(state.vitals.downFor).toBeNull();
+  });
+
+  describe('retuneGame', () => {
+    const setup = openGame({ patrol: FAR, mode: 'frozen', tuning: tuned({ health: 100 }) });
+    const up = (health: number): GameState => ({
+      ...createGameState(setup),
+      vitals: { ...freshVitals(100), health, shield: 0 },
+    });
+    const retuned = (from: GameState, health: number): GameState =>
+      retuneGame(from, {
+        from: setup.tuning,
+        to: tuned({ health }),
+        character: setup.character,
+      });
+
+    it('moves her health by as much as her character’s is raised or lowered', () => {
+      expect(retuned(up(60), 125).vitals.health).toBe(85);
+      expect(retuned(up(60), 80).vitals.health).toBe(40);
+    });
+
+    it('takes her full to the new health, raised or lowered', () => {
+      expect(retuned(up(100), 125).vitals.health).toBe(125);
+      expect(retuned(up(100), 50).vitals.health).toBe(50);
+    });
+
+    it('never takes her under a point', () => {
+      expect(retuned(up(20), 50).vitals.health).toBe(1);
+      expect(retuned(up(20), 5).vitals.health).toBe(1);
+    });
+
+    it('changes nothing while she is down, and she comes back with the new health', () => {
+      const down = { ...up(0), vitals: { ...up(0).vitals, health: 0, downFor: 0 } };
+      const after = retuned(down, 125);
+      const back = run({
+        setup: { ...setup, tuning: tuned({ health: 125 }) },
+        from: after,
+        seconds: VITALS.respawnDelay + 0.1,
+      });
+
+      expect(after.vitals).toBe(down.vitals);
+      expect(back.state.vitals.health).toBe(125);
+    });
+
+    it('ignores another character’s health changing', () => {
+      const other = 'other';
+      const content: Content = {
+        ...TEST_CONTENT,
+        characters: [...TEST_CONTENT.characters, { ...her, id: other, label: 'Other', order: 2 }],
+      };
+      const two = openGame({
+        patrol: FAR,
+        mode: 'frozen',
+        content,
+        tuning: tuned({ health: 100, other }),
+      });
+      const from = { ...createGameState(two), vitals: { ...freshVitals(100), health: 60 } };
+      const to: Tuning = {
+        ...two.tuning,
+        characters: {
+          ...two.tuning.characters,
+          [other]: { ...two.tuning.characters[other], health: 150 },
+        },
+      };
+
+      expect(retuneGame(from, { from: two.tuning, to, character: two.character }).vitals).toBe(
+        from.vitals,
+      );
+    });
   });
 });

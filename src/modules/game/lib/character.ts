@@ -1,4 +1,6 @@
+import type { CharacterDefinition } from '@/modules/game/lib/content';
 import type { Vec3 } from '@/modules/game/lib/level';
+import type { Tuning } from '@/modules/game/lib/tuning';
 
 /**
  * The main character as the editor tunes it, and how her model is animated: walking, running or
@@ -7,6 +9,11 @@ import type { Vec3 } from '@/modules/game/lib/level';
  */
 
 export interface CharacterTuning {
+  /**
+   * Her health, in points: what she has at the start and each time she comes back, and what she
+   * heals up to (`lib/vitals.ts`). The same points as an enemy's and a weapon's damage.
+   */
+  health: number;
   /** How fast she runs, in m/s, while the run key (Shift) is held. The physics reads it every step. */
   speed: number;
   /** How fast she walks, in m/s: without the run key. Below `runFrom`, so her walk plays. */
@@ -39,6 +46,20 @@ export interface CharacterTuning {
  * (`TUNING_FIELDS.characters`): a new character needs no new group.
  */
 export type CharacterTunings = Record<string, CharacterTuning>;
+
+/** The character played, and the tuning she is played with (a `GameSetup` is one). */
+export interface CharacterTuningOfParams {
+  tuning: Pick<Tuning, 'characters'>;
+  character: Pick<CharacterDefinition, 'id' | 'tuning'>;
+}
+
+/**
+ * The settings of the character played, as tuned now (`Tuning.characters`): her file's own where
+ * the tuning has none for her. What the step reads her numbers from, and the HUD her health.
+ */
+export function characterTuningOf({ tuning, character }: CharacterTuningOfParams): CharacterTuning {
+  return tuning.characters[character.id] ?? character.tuning;
+}
 
 export const GAIT = {
   /** Slower than this over the ground (m/s) and she is standing, not walking. */

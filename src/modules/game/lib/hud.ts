@@ -3,7 +3,6 @@ import type { HerHeats, HerMagazines } from '@/modules/game/lib/game';
 import type { Heat } from '@/modules/game/lib/heat';
 import type { WeaponKey } from '@/modules/game/lib/inventory';
 import { type MagazineReport, reloadShare } from '@/modules/game/lib/magazine';
-import { VITALS } from '@/modules/game/lib/vitals';
 import { type WeaponCategory, weaponCategory, weaponOf } from '@/modules/game/lib/weaponRegistry';
 
 /** What the HUD shows of the player, folded from the game's `onPlayerHealth` reports. */
@@ -13,7 +12,10 @@ export interface HudState {
   hits: number;
 }
 
-export const INITIAL_HUD: HudState = { health: VITALS.maxHealth, hits: 0 };
+/** The HUD as a game starts, and starts again: all of her health (`maxHealth`), no hit taken. */
+export function initialHud(maxHealth: number): HudState {
+  return { health: maxHealth, hits: 0 };
+}
 
 /** A new health report: a drop is a hit; a rise (healing, coming back) is not. */
 export function reportHealth(state: HudState, health: number): HudState {
@@ -22,6 +24,14 @@ export function reportHealth(state: HudState, health: number): HudState {
   }
 
   return { health, hits: health < state.health ? state.hits + 1 : state.hits };
+}
+
+/**
+ * Her health moved by new tuning (`retuneVitals`): shown as it is, and no hit, whichever way it
+ * went.
+ */
+export function retuneHealth(state: HudState, health: number): HudState {
+  return health === state.health ? state : { ...state, health };
 }
 
 /** What the HUD shows of a weapon's magazine. */

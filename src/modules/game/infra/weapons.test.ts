@@ -10,6 +10,7 @@ import {
 } from '@/modules/game/infra/content';
 import { type ContentFiles, readContent } from '@/modules/game/infra/content.schema';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
+import { characterTuningOf } from '@/modules/game/lib/character';
 import { STEP } from '@/modules/game/lib/clock';
 import {
   contentProblems,
@@ -43,7 +44,7 @@ import {
   stepFlight,
   stepShooting,
 } from '@/modules/game/lib/shooting';
-import { FRESH_VITALS, isAlive, stepVitals } from '@/modules/game/lib/vitals';
+import { freshVitals, isAlive, stepVitals } from '@/modules/game/lib/vitals';
 import type { Hold, WeaponDesign, WeaponTuning } from '@/modules/game/lib/weapon';
 import { carriedBy, heldAt, type Wielder } from '@/modules/game/lib/weaponRegistry';
 import {
@@ -133,6 +134,8 @@ interface Arms {
   interval: number;
   /** How fast her shots fly, and what each takes off the enemy it hits. */
   gun: WeaponTuning;
+  /** All of her health: what she starts with, heals up to and comes back with. */
+  health: number;
 }
 
 /** Arms as they were: the roster and numbers of `AS_THEY_WERE`. */
@@ -157,6 +160,8 @@ function armsAsTheyWere(enemies: readonly EnemyDefinition[]): Arms {
     // `SHOOTING.fireInterval`, hers whatever she carried, before every weapon had a `fire`.
     interval: 0.12,
     gun: { ...was(AS_THEY_WERE.player), damage: A_HIT },
+    // `VITALS.maxHealth`, the same for every character before her tuning held it.
+    health: 100,
   };
 }
 
@@ -173,6 +178,8 @@ function armsNow(enemies: readonly EnemyDefinition[]): Arms {
       DEFAULT_TUNING.fires[carriedBy(wielderOf('player'), CONTENT.weapons).weapon.id],
     ),
     gun: weaponOf(wielderOf('player')),
+    health: characterTuningOf({ tuning: DEFAULT_TUNING, character: defaultCharacter(CONTENT) })
+      .health,
   };
 }
 
@@ -196,7 +203,7 @@ function fight(arms: Arms): Fight {
   const types = Object.keys(arms.bolts);
   let enemies: Enemy[] = createEnemies(world);
   let bolts: Record<string, Flight> = Object.fromEntries(types.map((type) => [type, EMPTY_FLIGHT]));
-  let vitals = FRESH_VITALS;
+  let vitals = freshVitals(arms.health);
   let shots = EMPTY_SHOTS;
   let gun = READY_WEAPON;
   let position: Vec3 = level.spawn;
@@ -293,9 +300,9 @@ function fight(arms: Arms): Fight {
         },
       ).vitals;
     }
-    const ticked = stepVitals(struck, STEP);
+    const ticked = stepVitals(struck, { dt: STEP, maxHealth: arms.health });
     vitals = ticked.vitals;
-    hurt ||= vitals.health < FRESH_VITALS.health;
+    hurt ||= vitals.health < arms.health;
     if (ticked.respawned) {
       position = level.spawn;
     }

@@ -148,6 +148,8 @@
   "tuning.character.beatLength.label": "Duración de la cámara lenta",
   "tuning.character.beatSpeed.hint": "Qué tan rápido va el juego por un momento cuando tu láser abate a un enemigo. En 1, no se frena.",
   "tuning.character.beatSpeed.label": "Cámara lenta al abatir",
+  "tuning.character.health.hint": "Puntos que tiene el personaje al empezar y cada vez que reaparece. Un disparo le quita el daño de su arma, y una explosión, el suyo. Se aplica al momento, también a la salud que tiene ahora.",
+  "tuning.character.health.label": "Salud",
   "tuning.character.height.hint": "Qué tan alto se dibuja el modelo. Lo que puede alcanzarte no cambia.",
   "tuning.character.height.label": "Altura",
   "tuning.character.runFrom.hint": "A esta velocidad o más, ella corre; más lento, camina. Por encima de tu velocidad de carrera, solo camina.",

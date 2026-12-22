@@ -10,6 +10,8 @@ import type { HudState } from '@/modules/game/lib/hud';
 interface PlayerHudProps {
   /** The player's health and hits, as the game reports them. */
   hud: Latest<HudState>;
+  /** All of her health: her character's, as tuned now. */
+  maxHealth: number;
   /** How many enemies have gone down. */
   enemiesDown: Latest<number>;
 }
@@ -20,7 +22,7 @@ interface PlayerHudProps {
  * back or a robot going down draws this again and nothing else: not the game view, not the
  * editor beside it.
  */
-export const PlayerHud: FC<PlayerHudProps> = ({ hud, enemiesDown }) => {
+export const PlayerHud: FC<PlayerHudProps> = ({ hud, maxHealth, enemiesDown }) => {
   const { t } = useTranslation();
   const { health, hits } = useLatest(hud);
 
@@ -28,7 +30,7 @@ export const PlayerHud: FC<PlayerHudProps> = ({ hud, enemiesDown }) => {
     <>
       <DamageFlash hits={hits} />
       <div className="absolute top-4 left-4 flex flex-col items-start gap-2">
-        <HealthBar health={health} />
+        <HealthBar health={health} max={maxHealth} />
         <EnemiesDown count={enemiesDown} />
       </div>
       {health === 0 && (

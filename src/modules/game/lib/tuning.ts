@@ -809,6 +809,15 @@ export interface TuningFields {
 export const TUNING_FIELDS: TuningFields = {
   characters: [
     {
+      key: 'health',
+      label: 'tuning.character.health.label',
+      hint: 'tuning.character.health.hint',
+      min: 5,
+      max: 250,
+      step: 5,
+      unit: '',
+    },
+    {
       key: 'speed',
       label: 'tuning.character.speed.label',
       hint: 'tuning.character.speed.hint',

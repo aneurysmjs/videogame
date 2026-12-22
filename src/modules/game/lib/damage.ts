@@ -6,7 +6,7 @@ import { damage, type Vitals } from '@/modules/game/lib/vitals';
 /**
  * Damage, as plain data plus one pure function: whatever hurts someone says so as a `Damage` (who,
  * how much, what did it, from where), and `resolveDamage` takes it off them, once. Health is in
- * points for everyone: hers out of 100, an enemy's out of its type's `health`.
+ * points for everyone: hers out of her character's `health`, an enemy's out of its type's.
  *
  * What a weapon hurts is not decided here: who a shot, a bolt, a blast or the laser can reach is
  * settled where it flies, bursts or cuts (her shots and the drones' reach the enemies, the bolts

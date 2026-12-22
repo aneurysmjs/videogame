@@ -286,6 +286,7 @@ const NO_ANIMATION_SOUNDS: EnemyTypeSounds['animations'] = {
 export const TEST_TUNING: Tuning = {
   characters: {
     'test-player': {
+      health: 100,
       speed: 6,
       walkSpeed: 3,
       height: 1.8,

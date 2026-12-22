@@ -4,9 +4,11 @@ import { createEnemies, createEnemyWorld, ENEMY, type Enemy } from '@/modules/ga
 import { everyKind, TEST_GUN, TEST_LEVEL, TEST_TUNING } from '@/modules/game/lib/fixtures';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { ROCKET } from '@/modules/game/lib/rockets';
-import { FRESH_VITALS, isAlive, VITALS } from '@/modules/game/lib/vitals';
+import { freshVitals, isAlive, VITALS } from '@/modules/game/lib/vitals';
 
 const SOLDIER = TEST_TUNING.enemies.enemyType1;
+/** Her health in the fixtures. */
+const FULL = TEST_TUNING.characters['test-player'].health;
 /** What one of her shots takes off an enemy: her test gun's damage. */
 const SHOT = TEST_GUN.tuning.damage;
 const HER = ROCKET.player;
@@ -16,7 +18,7 @@ const at = (x: number, z: number): Vec3 => ({ x, y: 0, z });
 const start = (): Enemy[] =>
   createEnemies(createEnemyWorld(TEST_LEVEL, everyKind(SOLDIER), 1)).slice(0, 2);
 /** Her, up and no longer shielded. */
-const exposed = { ...FRESH_VITALS, shield: 0 };
+const exposed = { ...freshVitals(FULL), shield: 0 };
 
 interface DamageOfParams {
   to: number;
@@ -120,7 +122,7 @@ describe('resolveDamage', () => {
       },
     );
 
-    expect(resolved.vitals.health).toBe(VITALS.maxHealth - 40);
+    expect(resolved.vitals.health).toBe(FULL - 40);
     expect(resolved.vitals.hurt).toBe(VITALS.hurtFlash);
     expect(resolved.enemies[0].health).toBe(SOLDIER.health - 30);
   });
@@ -129,11 +131,11 @@ describe('resolveDamage', () => {
     const damages = [damageOf({ to: HER, amount: 30 }), damageOf({ to: 0, amount: SHOT })];
     const down = resolveDamage(
       { enemies: start(), vitals: exposed },
-      { damages: [damageOf({ to: HER, amount: VITALS.maxHealth })], untouchable: false },
+      { damages: [damageOf({ to: HER, amount: FULL })], untouchable: false },
     ).vitals;
 
     expect(isAlive(down)).toBe(false);
-    for (const vitals of [FRESH_VITALS, down]) {
+    for (const vitals of [freshVitals(FULL), down]) {
       expect(
         resolveDamage({ enemies: start(), vitals }, { damages, untouchable: false }).vitals,
       ).toBe(vitals);
@@ -157,7 +159,7 @@ describe('resolveDamage', () => {
     );
     const second = resolveDamage(first, { damages: blast, untouchable: false });
 
-    expect(second.vitals.health).toBe(VITALS.maxHealth - 60);
+    expect(second.vitals.health).toBe(FULL - 60);
     expect(second.enemies[0].health).toBe(SOLDIER.health - 60);
     expect(second.downed).toEqual([]);
   });

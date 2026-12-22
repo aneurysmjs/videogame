@@ -9,10 +9,10 @@ import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import type { PersonalBest } from '@/modules/game/infra/runs.types';
 import type { FinishedRun } from '@/modules/game/infra/runsRepository';
 import type { Loadout } from '@/modules/game/lib/content';
+import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import { defaultCharacter, defaultLoadout } from '@/modules/game/lib/loadout';
 import type { PlayedGame, RunEnding } from '@/modules/game/lib/run';
 import type { Tuning } from '@/modules/game/lib/tuning';
-import { VITALS } from '@/modules/game/lib/vitals';
 import { weaponOf } from '@/modules/game/lib/weaponRegistry';
 
 /** The game stands in (jsdom has no WebGL): the test reports to the page as the game would. */
@@ -120,6 +120,9 @@ const BEST: PersonalBest = {
   game_seconds: 184.25,
   achieved_at: '2026-12-18T12:03:10+00:00',
 };
+
+/** A health to report: hers in the fixtures, full. */
+const FULL = TEST_TUNING.characters['test-player'].health;
 
 describe('GameView runs', () => {
   it('begins the game’s run as the mouse is first taken, once, reading what the game says', async () => {
@@ -272,15 +275,15 @@ describe('GameView', () => {
     render(<GameView />);
     await vi.waitFor(() => expect(game.events).not.toBeNull());
 
-    act(() => game.events?.onPlayerHealth?.(VITALS.maxHealth - 20));
-    expect(screen.getByText(String(VITALS.maxHealth - 20))).toBeInTheDocument();
+    act(() => game.events?.onPlayerHealth?.(FULL - 20));
+    expect(screen.getByText(String(FULL - 20))).toBeInTheDocument();
     // Coming back a point at a time, as the game reports it.
-    for (let health = VITALS.maxHealth - 19; health <= VITALS.maxHealth; health += 1) {
+    for (let health = FULL - 19; health <= FULL; health += 1) {
       act(() => game.events?.onPlayerHealth?.(health));
     }
     act(() => game.events?.onEnemiesDown?.(3));
 
-    expect(screen.getByText(String(VITALS.maxHealth))).toBeInTheDocument();
+    expect(screen.getByText(String(FULL))).toBeInTheDocument();
     expect(screen.getByText('Enemies down').parentElement).toHaveTextContent('Enemies down3');
   });
 
@@ -431,8 +434,61 @@ describe('GameView', () => {
     act(() => game.events?.onPlayerHealth?.(0));
     expect(screen.getByText('You’re down. Back in a moment…')).toBeInTheDocument();
 
-    act(() => game.events?.onPlayerHealth?.(VITALS.maxHealth));
+    act(() => game.events?.onPlayerHealth?.(FULL));
     expect(screen.queryByText('You’re down. Back in a moment…')).not.toBeInTheDocument();
+  });
+});
+
+describe('GameView, her health', () => {
+  const her = defaultCharacter(CONTENT);
+  /** The shipped tuning with the played character's health at `health`. */
+  const withHealth = (health: number): Tuning => ({
+    ...DEFAULT_TUNING,
+    characters: {
+      ...DEFAULT_TUNING.characters,
+      [her.id]: { ...DEFAULT_TUNING.characters[her.id], health },
+    },
+  });
+  /** The red glow of a hit, drawn while there has been one. */
+  const flash = () => document.querySelector('.animate-damage-flash');
+
+  it('starts full at the played character’s health, out of it, and goes back to it on a restart', async () => {
+    await playing(testRuns().runs, withHealth(125));
+
+    expect(screen.getByText('125')).toBeInTheDocument();
+    expect(screen.getByText('of 125')).toBeInTheDocument();
+
+    act(() => game.events?.onPlayerHealth?.(100));
+    expect(screen.getByText('100')).toBeInTheDocument();
+    expect(screen.getByText('of 125')).toBeInTheDocument();
+
+    await fromTheMenu('Restart');
+    await vi.waitFor(() => expect(game.made).toBe(2));
+    expect(screen.getByText('125')).toBeInTheDocument();
+  });
+
+  it('shows her health as tuned while she plays, moved without a hit', async () => {
+    const view = await playing(testRuns().runs);
+    expect(screen.getByText(`of ${FULL}`)).toBeInTheDocument();
+
+    const tougher = withHealth(125);
+    view.rerender(<GameView runs={testRuns().runs} tuning={tougher} />);
+    expect(game.setTuning).toHaveBeenLastCalledWith(tougher);
+    act(() => game.events?.onHealthRetuned?.(125));
+
+    expect(screen.getByText('125')).toBeInTheDocument();
+    expect(screen.getByText('of 125')).toBeInTheDocument();
+
+    view.rerender(<GameView runs={testRuns().runs} tuning={withHealth(50)} />);
+    act(() => game.events?.onHealthRetuned?.(50));
+
+    expect(screen.getByText('50')).toBeInTheDocument();
+    expect(screen.getByText('of 50')).toBeInTheDocument();
+    expect(flash()).toBeNull();
+
+    // A step's drop is still a hit.
+    act(() => game.events?.onPlayerHealth?.(30));
+    expect(flash()).not.toBeNull();
   });
 });
 
