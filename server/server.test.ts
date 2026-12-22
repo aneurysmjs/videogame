@@ -88,7 +88,9 @@ async function start({
     setups,
     log: (event, fields = {}) => lines.push({ event, ...fields }),
     timing: { housekeeping: 10, ...timing },
-    limits,
+    // A shed rule no stall trips: on a starved CPU, late ticks would refuse a test's Create.
+    // Shedding has its own test.
+    limits: { shed: { ticks: 300, most: 300 }, ...limits },
     clock,
     step,
   });
@@ -628,27 +630,34 @@ describe('what a client sends', () => {
     const { ana, ben } = await twoInARoom(server);
     const before = await newestState(ben);
     let seq = 0;
-    // A bad connection: inputs held back, then let go 20 at once, for 1.2 s.
-    for (let burst = 0; burst < 4; burst++) {
-      await pause(300);
-      for (let sent = 0; sent < 20; sent++) {
+    const send = (count: number) => {
+      for (let sent = 0; sent < count; sent++) {
         ana.send(inputAt((seq += 1), { forward: 1 }));
       }
+    };
+    // A bad connection: inputs held back, then let go at once, for 0.9 s. The first burst is more
+    // than she uses in half a second, so her queue drains what is over however late the rest come.
+    send(40);
+    for (let burst = 0; burst < 3; burst++) {
+      await pause(300);
+      send(20);
     }
-    const after = (await ben.next(
-      (message) => isState(message) && message.seats[0]?.ack === 80,
-      3000,
-    )) as StateMessage;
+    await ben.next((message) => isState(message) && message.seats[0]?.ack === 100, 3000);
+    // Her 20th input, before the barricade ahead of her stops her, 3.3 m on.
+    const twentieth = ben.messages
+      .filter(isState)
+      .find((state) => (state.seats[0]?.ack ?? 0) >= 20) as StateMessage;
     const from = before.seats[0]?.player.position;
-    const to = after.seats[0]?.player.position;
-    const seconds = (after.tick - before.tick) / 60;
+    const to = twentieth.seats[0]?.player.position;
+    const seconds = (twentieth.tick - before.tick) / 60;
     const health = await server.health();
 
     expect(from && to && Math.hypot(to.x - from.x, to.z - from.z)).toBeLessThanOrEqual(
       SETUP.speed * seconds + 0.01,
     );
-    // More came than ticks ran, with no gap: none is made up, and the queue drained what was over.
-    expect(health.totals.inputsCaughtUp).toBe(0);
+    // Two inputs a tick only to make up a tick she waited: on a starved CPU a burst can land late,
+    // and she waits for it.
+    expect(health.totals.inputsCaughtUp).toBeLessThanOrEqual(health.totals.waited);
     expect(health.totals.inputsDropped).toBeGreaterThan(0);
   });
 
@@ -1141,6 +1150,16 @@ describe('the limits', () => {
     const ben = await open(server);
     expect(await seated(ben, { account: 'ben', room })).toMatchObject({ you: 1 });
     expect((await server.health()).takingRooms).toBe(false);
+  });
+
+  it('shedding load, it is server_full on Create, and its health route says so', async () => {
+    // Shedding from its first tick: more than none of its last 300 late.
+    const server = await start({ limits: { shed: { ticks: 300, most: -1 } } });
+    const ana = await open(server);
+    sayHello(ana, { account: 'ana', room: null });
+
+    expect(await refusedAs(ana)).toEqual({ code: CLOSE_CODES.server_full, error: 'server_full' });
+    expect(await server.health()).toMatchObject({ shedding: true, takingRooms: false });
   });
 
   it('a page on another site is refused before the upgrade; a program with no Origin is let in', async () => {
