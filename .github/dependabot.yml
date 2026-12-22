@@ -1,0 +1,22 @@
+# New releases of the actions the workflows use, proposed once a month in one pull request. Each
+# action is pinned to a full commit with its release beside it (`# v7.0.1`), and Dependabot moves
+# both. A release is proposed only once it is a week old, so a bad one has time to be found and
+# withdrawn (the multiplayer plan's decision 88).
+#
+# CI runs on its pull request. The game server's image actions (play.yml's `publish`) run only when
+# the server changes, so a new release of one of them first runs at the next merge that does.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    # The workflows, and the composite actions in .github/actions.
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns:
+          - '*'

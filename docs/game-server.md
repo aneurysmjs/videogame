@@ -198,7 +198,9 @@ Deploying one never restarts the other.
     deploys a new build, the site is ahead of the server, and an online match is refused with
     `version_mismatch`. CI's run on the pull request is where such a test should fail first.
   - `publish` builds the image for `linux/amd64` from that bundle and pushes `latest` and the
-    commit's short sha, labelled with the fingerprint.
+    commit's short sha (`sha-` and 7 characters), labelled with the fingerprint, the commit and
+    the repository. The job writes the tags and labels itself, with no call to GitHub's API, which
+    once failed this step and left the site ahead of the server.
   - `deploy` (the `production` environment) checks the settings (of the secret, only its length
     is printed), copies `compose.yml` and `nginx-play.sh` to `~/videogame-play/`, pulls the
     image, checks that Docker there can log to the journal (a container that runs `true` and is

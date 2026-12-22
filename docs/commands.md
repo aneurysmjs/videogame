@@ -117,5 +117,10 @@ server:start`), holding the bytes each way and letting them go in order, as TCP 
   - **The game server's workflows are apart from it.** `play.yml` runs the same four again before
     it deploys a new build (not for settings only), so a deploy proves its own build.
     `play-runs.yml` runs only by hand.
+  - **Every action is pinned** to a full commit, with its release in a comment beside it.
+    Dependabot (`.github/dependabot.yml`) proposes newer releases once a month, a week after they
+    come out, in one pull request that this job checks like any other. `play.yml`'s image actions
+    run only when the server changes, so a new release of one first runs at the next merge that
+    changes it.
 - **So a push needs the API too**: `../videogame-api`, on a branch whose specs match the committed
   types, and the registry (or pnpm's cache) for `pnpm dlx openapi-typescript`.
