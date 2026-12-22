@@ -188,7 +188,9 @@ Deploying one never restarts the other.
     First it asks GitHub for `main`'s newest commit: a run whose commit `main` has moved past
     deploys nothing and builds no site, since the newer commit's run, queued behind it, does both
     with this one's changes in them. So running an old failed run again never deploys an older
-    server. `deploy` and `site` ask again. Then the fingerprint is compared over SSH with the label
+    server. `publish`, `deploy` and `site` ask again. That takes every push to `main` starting a
+    run: a commit whose message holds `[skip ci]` starts none, so never merge one. Then the
+    fingerprint is compared over SSH with the label
     `videogame.play.fingerprint` on the running container. Equal (a change to the site alone, most
     pushes) and the run goes on to the site, unless it was run by hand with `force`: then it
     deploys **settings only** (below). Different, it runs
@@ -220,7 +222,12 @@ Deploying one never restarts the other.
     stored), starts a `RELEASE` job of the commit on the app's `main`, and waits for it: about two
     minutes, at most 15. It fails when Amplify's job fails, or when Amplify's log shows it checked
     out another commit; run again, it builds the site again. Without `AWS_SITE_ROLE_ARN` it says
-    so and stops, and Amplify's auto-build builds `main` instead.
+    so and stops, and Amplify's auto-build builds `main` instead. With auto-build off, the site
+    is out only when the run gets this far, so it hangs on what the site never needed before:
+    GitHub's runner, the install, `pnpm server:build`, GitHub's answer on `main`'s newest commit,
+    and SSH to the droplet. When one fails, run the failed jobs again; to build the site by hand,
+    `aws amplify start-job --app-id d24byiwzgxjifk --branch-name main --job-type RELEASE`; and
+    the way back is Amplify's auto-build on again ([hosting.md](hosting.md)).
 
   **Settings only**: the server reads its settings when it starts, and a push deploys only when
   the build changed. So a changed variable or secret (`PLAY_MAX_ROOMS`, say) reaches it when the

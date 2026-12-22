@@ -24,9 +24,11 @@
 # bundle is the same byte for byte from any checkout. Comparing with what runs, not with the last
 # commit, means a deploy that failed is tried again by the next push.
 #
-# Only main's newest commit deploys. A run whose commit main has moved past deploys nothing and
-# builds no site: the newer commit's run, queued behind it, does both, with this commit's changes
-# in it. So running an old failed run again never puts an older server or site over a newer one.
+# Only main's newest commit deploys. A run whose commit main has moved past pushes no image,
+# deploys nothing and builds no site: the newer commit's run, queued behind it, does all three, with
+# this commit's changes in them. So running an old failed run again never puts an older server or
+# site over a newer one. That takes every push to main starting a run: a commit whose message
+# holds `[skip ci]` starts none, so never merge one.
 #
 # Only on a push to main or by hand, never on a pull request: this repo is public, and a fork's
 # code must never run where the deploy's secrets are. The server's deploy is skipped (not failed)
@@ -214,15 +216,36 @@ jobs:
       contents: read
       packages: write
     steps:
+      # As `deploy` and `site` ask too: a run main has moved past moves no tag of the image either.
+      - name: Still main's newest
+        id: newest
+        run: |
+          set -euo pipefail
+          newest=$(for _ in 1 2 3; do git ls-remote "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" refs/heads/main && break; sleep 5; done | cut -f1)
+          if [ -z "$newest" ]; then
+            echo "::error::could not read main's newest commit from GitHub. Nothing was deployed: run the failed jobs again."
+            exit 1
+          fi
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "::notice title=Not deployed::main has moved on to ${newest::7}, whose run deploys the server and builds the site, with this commit's changes in them."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ steps.newest.outputs.go == 'true' }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ steps.newest.outputs.go == 'true' }}
         with:
           name: play-bundle
           path: dist/play
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: ${{ steps.newest.outputs.go == 'true' }}
         with:
           cleanup: false
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: ${{ steps.newest.outputs.go == 'true' }}
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -232,6 +255,7 @@ jobs:
       # `source` links the package to this repository on GHCR.
       - name: Tags and labels
         id: meta
+        if: ${{ steps.newest.outputs.go == 'true' }}
         env:
           FINGERPRINT: ${{ needs.build.outputs.fingerprint }}
         run: |
@@ -249,6 +273,7 @@ jobs:
             echo 'END'
           } | tee -a "$GITHUB_OUTPUT"
       - name: Build and push
+        if: ${{ steps.newest.outputs.go == 'true' }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: dist/play
@@ -521,9 +546,22 @@ jobs:
         run: |
           set -euo pipefail
           message=${COMMIT_MESSAGE%%$'\n'*}
-          job=$(aws amplify start-job --app-id "$APP_ID" --branch-name "$BRANCH" --job-type RELEASE \
-            --commit-id "$GITHUB_SHA" --commit-message "${message:-Game server run ${GITHUB_RUN_ID}}" \
-            --query jobSummary.jobId --output text)
+          # Ten tries, 30 s apart, each saying why it failed: Amplify may refuse a job while another
+          # of the branch's runs, such as its own auto-build's of this push while that is still on.
+          job=""
+          for _ in $(seq 1 10); do
+            if job=$(aws amplify start-job --app-id "$APP_ID" --branch-name "$BRANCH" --job-type RELEASE \
+              --commit-id "$GITHUB_SHA" --commit-message "${message:-Game server run ${GITHUB_RUN_ID}}" \
+              --query jobSummary.jobId --output text); then
+              break
+            fi
+            job=""
+            sleep 30
+          done
+          if [ -z "$job" ]; then
+            echo "::error title=The site was not built::Amplify refused to start a job of ${GITHUB_SHA::7} ten times. Run this job again."
+            exit 1
+          fi
           echo "Amplify's job ${job} builds ${GITHUB_SHA}"
           echo "job=${job}" >> "$GITHUB_OUTPUT"
 

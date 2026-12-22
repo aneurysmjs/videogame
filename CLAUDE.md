@@ -69,7 +69,8 @@ but not 23. On an older Node the `.mts` scripts fail with `ERR_UNKNOWN_FILE_EXTE
   `server:load`, `server:lag`): see [docs/commands.md](docs/commands.md).
 - **Deploying is a push to `main`**: `.github/workflows/play.yml` deploys the game server to the
   droplet when what it runs changed, then has AWS Amplify build the site from the same commit
-  (`amplify.yml`), and builds no site when the server's deploy fails. See
+  (`amplify.yml`), and builds no site when the server's deploy fails. Until that job can sign in
+  to AWS and Amplify's auto-build is off for `main`, Amplify also builds every push itself. See
   [docs/game-server.md](docs/game-server.md)'s "Deploying" and [docs/hosting.md](docs/hosting.md).
 
 ## Architecture

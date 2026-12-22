@@ -24,7 +24,9 @@ Node first (below).
   bundle, `Dockerfile` or `compose.yml` changed (see "The game server"), then has the `videogame`
   app on AWS Amplify Hosting build the site from the same commit (`amplify.yml`), served at
   https://main.d24byiwzgxjifk.amplifyapp.com. The site comes after the server, and not at all when
-  the server's deploy fails. There is no deploy script. See "Hosting"
+  the server's deploy fails, once that job can sign in to AWS and Amplify's auto-build is off for
+  `main`; until then Amplify also builds every push itself. There is no deploy script. See
+  "Hosting"
 - `pnpm lint` / `pnpm lint:fix` — lint with **oxlint** (Rust-based; config in `.oxlintrc.json`, not ESLint)
 - `pnpm fmt` / `pnpm fmt:check` — format with **oxfmt** (Rust-based; config in `.oxfmtrc.json`, not Prettier)
 - `pnpm test:unit` — run Vitest (watch mode by default)
