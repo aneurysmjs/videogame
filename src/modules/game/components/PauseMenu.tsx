@@ -9,7 +9,7 @@ interface PauseMenuProps {
   onResume: () => void;
   onRestart: () => void;
   /** Back to the screen her loadout is picked on: the game ends as Exit ends it. Not shown without. */
-  onChangeWeapons?: () => void;
+  onChangeLoadout?: () => void;
   onExit: () => void;
 }
 
@@ -21,14 +21,14 @@ interface PauseMenuProps {
  * Resume carries on and takes the mouse again (from its click or its key: browsers lock the
  * pointer only then, never from Escape). So does a click on the game around it: the dimmed
  * backdrop lets the click through to the game, which locks the pointer, and the page closes the
- * menu when it is locked. Change weapons, where the page has a screen to pick them on, ends the
+ * menu when it is locked. Change loadout, where the page has a screen to pick it on, ends the
  * game as Exit does and opens that screen.
  */
 export const PauseMenu: FC<PauseMenuProps> = ({
   open,
   onResume,
   onRestart,
-  onChangeWeapons,
+  onChangeLoadout,
   onExit,
 }) => {
   const { t } = useTranslation();
@@ -45,10 +45,10 @@ export const PauseMenu: FC<PauseMenuProps> = ({
         <RotateCcwIcon />
         {t('game.pause.restart')}
       </Button>
-      {onChangeWeapons && (
-        <Button variant="outline" onClick={onChangeWeapons}>
+      {onChangeLoadout && (
+        <Button variant="outline" onClick={onChangeLoadout}>
           <CrosshairIcon />
-          {t('game.pause.change_weapons')}
+          {t('game.pause.change_loadout')}
         </Button>
       )}
       <Button variant="destructive" onClick={onExit}>

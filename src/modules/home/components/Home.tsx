@@ -7,20 +7,18 @@ import { type GameRuns, useGameRuns, useRunOwner } from '@/modules/game/hooks/us
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { preloadEngine } from '@/modules/game/infra/loadEngine';
 import type { Loadout } from '@/modules/game/lib/content';
-import { defaultCharacter } from '@/modules/game/lib/loadout';
-import type { WeaponTuningGroups } from '@/modules/game/lib/weaponRegistry';
+import type { Tuning } from '@/modules/game/lib/tuning';
 import {
-  changeWeapons,
+  changeLoadout,
   NEW_VISIT,
   playedLoadout,
   startGame,
   type Visit,
 } from '@/modules/home/lib/visit';
 import { LoadoutScreen } from '@/modules/loadout/components/LoadoutScreen';
+import { readLastCharacter } from '@/modules/loadout/infra/loadout.storage';
+import { startingCharacter } from '@/modules/loadout/lib/startingLoadout';
 import { Landing } from './Landing';
-
-/** Who the loadout screen picks for: the first character, until it shows the picker (phase 6). */
-const DEFAULT_CHARACTER = defaultCharacter(CONTENT);
 
 /**
  * The admin's game, with the studio's tools (the editor, its draft, Save to project). Fetched only
@@ -69,11 +67,11 @@ interface PlayerVisitProps {
 }
 
 /**
- * A signed-in player's visit (`lib/visit.ts`): the setup screen before the first game, with her
- * last pick on it and Start focused; then the game with the pick, which Restart and Play again
- * keep; and the screen again from "Change weapons". The same for an admin, whose game gets the
- * editor and their saved settings (`AdminGame`, which reads their draft first, and shows the screen
- * with the draft's numbers); other players always play the defaults.
+ * A signed-in player's visit (`lib/visit.ts`): the setup screen before the first game, on the
+ * character picked last with his last pick, and Start focused; then the game with the pick, which
+ * Restart and Play again keep; and the screen again from "Change loadout". The same for an admin,
+ * whose game gets the editor and their saved settings (`AdminGame`, which reads their draft first,
+ * and shows the screen with the draft's numbers); other players always play the defaults.
  *
  * The engine's code is fetched while the screen shows (`preloadEngine`), so Start is followed by
  * no wait for it.
@@ -85,12 +83,15 @@ function PlayerVisit({ runs }: PlayerVisitProps) {
   const loadout = playedLoadout(visit);
 
   const start = useCallback((picked: Loadout) => setVisit((now) => startGame(now, picked)), []);
-  const backToSetup = useCallback(() => setVisit(changeWeapons), []);
+  const backToSetup = useCallback(() => setVisit(changeLoadout), []);
+  // Each time it shows, the screen opens on the character picked last (`startingCharacter`), read
+  // as it opens: the first time in a visit, after Change loadout, and as an admin's screen takes
+  // the player's place.
   const screen = useCallback(
-    (tuning: WeaponTuningGroups) => (
+    (tuning: Tuning) => (
       <LoadoutScreen
         content={CONTENT}
-        character={DEFAULT_CHARACTER}
+        character={startingCharacter({ content: CONTENT, saved: readLastCharacter() })}
         tuning={tuning}
         onStart={start}
       />
@@ -109,7 +110,7 @@ function PlayerVisit({ runs }: PlayerVisitProps) {
         <AdminGame
           runs={runs}
           loadout={loadout}
-          onChangeWeapons={backToSetup}
+          onChangeLoadout={backToSetup}
           setup={onSetup ? screen : undefined}
         />
       </Suspense>
@@ -119,6 +120,6 @@ function PlayerVisit({ runs }: PlayerVisitProps) {
   return onSetup ? (
     screen(DEFAULT_TUNING)
   ) : (
-    <GameView runs={runs} loadout={loadout} onChangeWeapons={backToSetup} />
+    <GameView runs={runs} loadout={loadout} onChangeLoadout={backToSetup} />
   );
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TEST_CONTENT, TEST_GUN, TEST_LASER } from '@/modules/game/lib/fixtures';
 import {
-  changeWeapons,
+  changeLoadout,
   NEW_VISIT,
   playedLoadout,
   startGame,
@@ -16,12 +16,12 @@ describe('a visit to /', () => {
     expect(playedLoadout(NEW_VISIT)).toBeUndefined();
   });
 
-  it('plays the loadout Start was pressed with, until the weapons are changed', () => {
+  it('plays the loadout Start was pressed with, until the loadout is changed', () => {
     const playing = startGame(NEW_VISIT, picked);
 
     expect(playing).toEqual({ screen: 'game', loadout: picked });
     expect(playedLoadout(playing)).toBe(picked);
-    expect(changeWeapons(playing)).toEqual(NEW_VISIT);
+    expect(changeLoadout(playing)).toEqual(NEW_VISIT);
   });
 
   it('goes back to the screen from wherever it is, and starts any game from there', () => {
@@ -29,8 +29,8 @@ describe('a visit to /', () => {
     const other = { ...picked, weapons: [TEST_GUN.id] };
 
     for (const visit of visits) {
-      expect(changeWeapons(visit).screen).toBe('setup');
-      expect(playedLoadout(startGame(changeWeapons(visit), other))).toBe(other);
+      expect(changeLoadout(visit).screen).toBe('setup');
+      expect(playedLoadout(startGame(changeLoadout(visit), other))).toBe(other);
     }
   });
 });

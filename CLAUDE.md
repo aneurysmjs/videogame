@@ -148,9 +148,9 @@ src/
 Modules so far: `game` (below), `auth` (Google sign-in, above), `settings` (a player's theme and
 language, kept on their account, above), `home` (`/`: the landing page, or once signed in the
 loadout screen and then the game, a visit a page load: `lib/visit.ts`), `loadout` (the screen a
-player picks her weapons on before a game, shown by `home`: see [docs/loadout.md](docs/loadout.md);
-`game` never imports it, and the lint holds that line: `GameView` is given the pick and
-`onChangeWeapons`) and
+player picks her character and weapons on before a game, shown by `home`: see
+[docs/loadout.md](docs/loadout.md); `game` never imports it, and the lint holds that line:
+`GameView` is given the pick and `onChangeLoadout`) and
 `studio` (the admin's tools: the editor beside the game, and the `/workbench` page, see "The
 studio" and "The workbench").
 

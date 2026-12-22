@@ -48,6 +48,24 @@ describe('the character picker', () => {
     expect(radio(TEST_HIM.label)).not.toBeChecked();
   });
 
+  it('is named by the heading over it when given one, in place of its legend', () => {
+    render(
+      <>
+        <h2 id="over-it">Who plays</h2>
+        <CharacterPicker
+          content={TEST_TWO_CHARACTERS}
+          tuning={TEST_TUNING}
+          value={HER.id}
+          onPick={() => {}}
+          labelledBy="over-it"
+        />
+      </>,
+    );
+
+    expect(screen.getByRole('radiogroup', { name: 'Who plays' })).toBeInTheDocument();
+    expect(screen.queryByText('Character')).not.toBeInTheDocument();
+  });
+
   it('shows each character’s numbers on his card, which describe his radio', () => {
     render(<Picking />);
 

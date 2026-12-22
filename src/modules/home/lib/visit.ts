@@ -2,7 +2,7 @@ import type { Loadout } from '@/modules/game/lib/content';
 
 /**
  * A signed-in player's visit to `/`: the setup screen before the first game, then games with the
- * loadout picked there, until "Change weapons" shows the screen again. A visit is one page load
+ * loadout picked there, until "Change loadout" shows the screen again. A visit is one page load
  * (`Home`'s state, the owner's choice), so a reload starts one; another player signing in starts
  * their own. Pure: `Home` holds it.
  */
@@ -28,8 +28,8 @@ export function startGame(_visit: Visit, loadout: Loadout): Visit {
   return { screen: 'game', loadout };
 }
 
-/** "Change weapons", from the exit screen or the pause menu: the screen again, the game ended. */
-export function changeWeapons(_visit: Visit): Visit {
+/** "Change loadout", from the exit screen or the pause menu: the screen again, the game ended. */
+export function changeLoadout(_visit: Visit): Visit {
   return NEW_VISIT;
 }
 

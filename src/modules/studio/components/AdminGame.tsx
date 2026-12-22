@@ -13,7 +13,7 @@ interface AdminGameProps {
   /** Who plays and what she carries: the pick (see `EditableGame`). */
   loadout?: Loadout;
   /** Back to the screen her loadout is picked on (see `EditableGame`). */
-  onChangeWeapons?: () => void;
+  onChangeLoadout?: () => void;
   /** The screen shown in place of the game, given the draft's tuning (see `EditableGame`). */
   setup?: (tuning: Tuning) => ReactNode;
 }
@@ -27,7 +27,7 @@ interface AdminGameProps {
  *
  * `Home` loads it with `import()`, for an admin only: no player's page holds the studio.
  */
-export function AdminGame({ runs, loadout, onChangeWeapons, setup }: AdminGameProps) {
+export function AdminGame({ runs, loadout, onChangeLoadout, setup }: AdminGameProps) {
   const start = useStartingTuning();
   // Kept here, not in the game, so a change still waiting is sent as the game is left.
   const draft = useTuningDraftSaver(!start.pending);
@@ -46,7 +46,7 @@ export function AdminGame({ runs, loadout, onChangeWeapons, setup }: AdminGamePr
       draft={draft}
       runs={runs}
       loadout={loadout}
-      onChangeWeapons={onChangeWeapons}
+      onChangeLoadout={onChangeLoadout}
       setup={setup}
     />
   );
