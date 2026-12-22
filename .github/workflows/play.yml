@@ -1,8 +1,10 @@
-# The game server's deploy (server/, docs/game-server.md): build it, and when what it runs has
-# changed, check the repo, push its image to GHCR and start it on the droplet. The site deploys
-# apart from this, on Amplify (docs/hosting.md).
+# The deploy of what a merge builds: the game server (server/, docs/game-server.md), then the site
+# (docs/hosting.md). Build the server, and when what it runs has changed, check the repo, push its
+# image to GHCR and start it on the droplet. Then have Amplify build the site from the same commit.
+# The site comes last, so a deploy that fails leaves the site with the server it was built for:
+# never ahead of it, which is what Amplify building every push on its own did.
 #
-#   push to main:   build ──→ (only if the droplet runs another build) publish ──→ deploy
+#   push to main:   build ──→ (only if the droplet runs another build) publish ──→ deploy ──→ site
 #   run by hand:    the same, and with `force`, deploys even when nothing changed
 #   forced, and the droplet runs this build already:   build ──→ deploy
 #
@@ -22,9 +24,14 @@
 # bundle is the same byte for byte from any checkout. Comparing with what runs, not with the last
 # commit, means a deploy that failed is tried again by the next push.
 #
+# Only main's newest commit deploys. A run whose commit main has moved past deploys nothing and
+# builds no site: the newer commit's run, queued behind it, does both, with this commit's changes
+# in it. So running an old failed run again never puts an older server or site over a newer one.
+#
 # Only on a push to main or by hand, never on a pull request: this repo is public, and a fork's
-# code must never run where the deploy's secrets are. Skipped (not failed) until the DROPLET_IP
-# secret is set. What to set: docs/game-server.md, "Deploying".
+# code must never run where the deploy's secrets are. The server's deploy is skipped (not failed)
+# until the DROPLET_IP secret is set, and the site's build until the AWS_SITE_ROLE_ARN variable is:
+# Amplify then builds every push to main itself. What to set: docs/game-server.md, "Deploying".
 #
 # Every action is pinned to a full commit, with its release beside it: a tag can be moved to other
 # code, and these jobs hold the droplet's key and push the image it runs. Dependabot
@@ -71,6 +78,9 @@ jobs:
       deploy: ${{ steps.compare.outputs.deploy }}
       # Whether the deploy needs a new image (and so the checks): false for settings only.
       publish: ${{ steps.compare.outputs.publish }}
+      # Whether the site is built after the deploy, or after this job when there is none to do:
+      # false for settings only, and when this run deploys nothing because it is not main's newest.
+      site: ${{ steps.compare.outputs.site }}
     env:
       HAS_DROPLET: ${{ secrets.DROPLET_IP != '' }}
     steps:
@@ -120,14 +130,35 @@ jobs:
           FORCE: ${{ inputs.force == true }}
         run: |
           set -euo pipefail
-          if [ "$HAS_DROPLET" != "true" ]; then
-            echo "::notice title=The game server's deploy is off::the DROPLET_IP secret is unset. See docs/game-server.md, Deploying."
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           if [ "$GITHUB_REF" != "refs/heads/main" ]; then
             echo "::notice title=Not deployed::only main deploys; this run built ${GITHUB_REF}."
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "deploy=false"
+              echo "site=false"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # main's newest commit, from GitHub's git server, three tries: one failed call must not
+          # fail the deploy. Asked again before the deploy and before the site's build.
+          newest=$(for _ in 1 2 3; do git ls-remote "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" refs/heads/main && break; sleep 5; done | cut -f1)
+          if [ -z "$newest" ]; then
+            echo "::error::could not read main's newest commit from GitHub. Nothing was deployed: run the failed jobs again."
+            exit 1
+          fi
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "::notice title=Not deployed::main has moved on to ${newest::7}, whose run deploys the server and builds the site, with this commit's changes in them."
+            {
+              echo "deploy=false"
+              echo "site=false"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$HAS_DROPLET" != "true" ]; then
+            echo "::notice title=The game server's deploy is off::the DROPLET_IP secret is unset. See docs/game-server.md, Deploying."
+            {
+              echo "deploy=false"
+              echo "site=true"
+            } >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Empty when no game server runs yet.
@@ -137,15 +168,20 @@ jobs:
             {
               echo "deploy=true"
               echo "publish=false"
+              echo "site=false"
             } >> "$GITHUB_OUTPUT"
             echo "::notice title=Settings only::forced, and the droplet runs this build already: no checks, no new image. It starts again with the settings as they are now, and every live match ends."
           elif [ "$running" = "$FINGERPRINT" ]; then
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "deploy=false"
+              echo "site=true"
+            } >> "$GITHUB_OUTPUT"
             echo "::notice title=Nothing to deploy::the droplet runs this build already. A changed setting reaches it by running this workflow by hand with force."
           else
             {
               echo "deploy=true"
               echo "publish=true"
+              echo "site=true"
             } >> "$GITHUB_OUTPUT"
             if [ "$FORCE" = "true" ]; then
               echo "::notice title=Deploying by hand::forced: every live match ends, and its players are told."
@@ -250,9 +286,28 @@ jobs:
       PLAY_ALLOWED_ORIGINS: ${{ vars.PLAY_ALLOWED_ORIGINS }}
       PLAY_MAX_ROOMS: ${{ vars.PLAY_MAX_ROOMS }}
     steps:
+      # The build found this run main's newest; the checks and the push took minutes since. Asked
+      # again here, so a merge in the meantime deploys once, in its own run, not twice.
+      - name: Still main's newest
+        id: newest
+        run: |
+          set -euo pipefail
+          newest=$(for _ in 1 2 3; do git ls-remote "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" refs/heads/main && break; sleep 5; done | cut -f1)
+          if [ -z "$newest" ]; then
+            echo "::error::could not read main's newest commit from GitHub. Nothing was deployed: run the failed jobs again."
+            exit 1
+          fi
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "::notice title=Not deployed::main has moved on to ${newest::7}, whose run deploys the server and builds the site, with this commit's changes in them."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # The server refuses to start on a setting that cannot work; say so here, before the running
       # one is replaced. Only lengths are printed, never the secret.
       - name: Check the settings
+        if: ${{ steps.newest.outputs.go == 'true' }}
         env:
           DROPLET_SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
           PLAY_TICKET_SECRET: ${{ secrets.PLAY_TICKET_SECRET }}
@@ -280,8 +335,10 @@ jobs:
 
       # First: the SSH action below is a file of this repository, there only once it is checked out.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ steps.newest.outputs.go == 'true' }}
 
       - uses: ./.github/actions/droplet-ssh
+        if: ${{ steps.newest.outputs.go == 'true' }}
         with:
           host: ${{ secrets.DROPLET_IP }}
           user: ${{ vars.DROPLET_USER }}
@@ -291,11 +348,13 @@ jobs:
       # apart from the API's stack in ~/videogame-api. The nginx script goes beside it, for the
       # droplet's owner to run once with sudo (docs/game-server.md, "Deploying").
       - name: Copy the compose file and the nginx script
+        if: ${{ steps.newest.outputs.go == 'true' }}
         run: |
           ssh droplet 'mkdir -p ~/videogame-play'
           scp server/compose.yml server/nginx-play.sh droplet:videogame-play/
 
       - name: Pull the image and start it
+        if: ${{ steps.newest.outputs.go == 'true' }}
         env:
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -362,6 +421,7 @@ jobs:
       # The container being up is not the server being up: it can stop on a setting it refuses.
       # Ask its health route from the droplet, and check it runs this build, on loopback alone.
       - name: Smoke test
+        if: ${{ steps.newest.outputs.go == 'true' }}
         env:
           FINGERPRINT: ${{ needs.build.outputs.fingerprint }}
         run: |
@@ -392,3 +452,123 @@ jobs:
           cd ~/videogame-play && docker compose ps && docker logs --tail 100 "$container"
           exit 1
           REMOTE
+
+  # The site: Amplify builds this run's commit (amplify.yml) and publishes it, once the server it
+  # talks to is the one this commit builds. After `build` when the droplet runs this build already
+  # (a change to the site alone, most pushes), after the smoke test when this run deployed it, and
+  # never when a check, the push or the deploy failed: the site then stays with the server that
+  # runs, until the run's failed jobs are run again (this one with them) or a newer push deploys.
+  # Not for settings only: the site of this commit is out already.
+  #
+  # It signs in to AWS with GitHub's OIDC as the role AWS_SITE_ROLE_ARN names, which only main's
+  # runs of this repository can take, and which may only start and read main's jobs on the app: no
+  # AWS key is stored here. Until the variable is set it says so and stops, and Amplify's auto-build
+  # builds main itself; it is turned off for main once this job has built it (docs/hosting.md).
+  site:
+    name: build the site
+    needs: [build, deploy]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.site == 'true' &&
+      (needs.build.outputs.deploy != 'true' || needs.deploy.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # the token GitHub signs, which AWS trades for the role's credentials
+    env:
+      ROLE: ${{ vars.AWS_SITE_ROLE_ARN }}
+      APP_ID: d24byiwzgxjifk
+      BRANCH: main
+    steps:
+      - name: Still main's newest
+        id: newest
+        run: |
+          set -euo pipefail
+          if [ -z "$ROLE" ]; then
+            echo "::notice title=The site builds on its own::the AWS_SITE_ROLE_ARN variable is unset, so Amplify's auto-build builds main. See docs/game-server.md, Deploying."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          newest=$(for _ in 1 2 3; do git ls-remote "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" refs/heads/main && break; sleep 5; done | cut -f1)
+          if [ -z "$newest" ]; then
+            echo "::error::could not read main's newest commit from GitHub. The site was not built: run this job again."
+            exit 1
+          fi
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "::notice title=Site not built::main has moved on to ${newest::7}, whose run builds the site after its own deploy."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Sign in to AWS
+        if: ${{ steps.newest.outputs.go == 'true' }}
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_SITE_ROLE_ARN }}
+          role-session-name: videogame-site-${{ github.run_id }}
+          role-duration-seconds: 1800
+          aws-region: us-east-1
+
+      # A RELEASE job of this commit. AWS's reference says such a job builds the branch's newest
+      # commit, and Amplify's team that it builds the one given; main's newest is this commit, asked
+      # just before, so either way it should be this one. The last step reads which it was.
+      - name: Start Amplify's build
+        id: start
+        if: ${{ steps.newest.outputs.go == 'true' }}
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          message=${COMMIT_MESSAGE%%$'\n'*}
+          job=$(aws amplify start-job --app-id "$APP_ID" --branch-name "$BRANCH" --job-type RELEASE \
+            --commit-id "$GITHUB_SHA" --commit-message "${message:-Game server run ${GITHUB_RUN_ID}}" \
+            --query jobSummary.jobId --output text)
+          echo "Amplify's job ${job} builds ${GITHUB_SHA}"
+          echo "job=${job}" >> "$GITHUB_OUTPUT"
+
+      # Until it publishes, or fails: about two minutes. Then the commit it checked out, from its
+      # build's log, whose address is signed and so never printed.
+      - name: Wait for it
+        if: ${{ steps.newest.outputs.go == 'true' }}
+        env:
+          JOB: ${{ steps.start.outputs.job }}
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 15 * 60))
+          last=""
+          while :; do
+            status=$(aws amplify get-job --app-id "$APP_ID" --branch-name "$BRANCH" --job-id "$JOB" --query job.summary.status --output text)
+            if [ "$status" != "$last" ]; then
+              echo "$(date -u +%H:%M:%S) ${status}"
+              last=$status
+            fi
+            case "$status" in
+              SUCCEED) break ;;
+              FAILED | CANCELLED)
+                echo "::error title=The site was not built::Amplify's job ${JOB} ended ${status}. The site stays as it was until this job is run again."
+                exit 1
+                ;;
+            esac
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error title=The site's build took too long::Amplify's job ${JOB} is still ${status} after 15 minutes. It may yet publish: see Amplify's console."
+              exit 1
+            fi
+            sleep 15
+          done
+          aws amplify get-job --app-id "$APP_ID" --branch-name "$BRANCH" --job-id "$JOB" \
+            --query 'job.summary.{commit: commitId, started: startTime, ended: endTime}' --output table
+          checked_out=""
+          for url in $(aws amplify get-job --app-id "$APP_ID" --branch-name "$BRANCH" --job-id "$JOB" --query 'job.steps[].logUrl' --output text); do
+            [ "$url" = "None" ] && continue
+            checked_out=$(curl -fsS --max-time 30 "$url" | grep -a -o -m1 -E 'Switching to commit: [0-9a-f]{7,40}' | awk '{print $NF}' || true)
+            [ -n "$checked_out" ] && break
+          done
+          if [ -z "$checked_out" ]; then
+            echo "::warning title=Which commit was built is unread::Amplify's log has no \"Switching to commit\" line."
+          elif [[ "$GITHUB_SHA" != "$checked_out"* ]]; then
+            echo "::error title=Amplify built another commit::it checked out ${checked_out::7}, not this run's ${GITHUB_SHA::7}."
+            exit 1
+          else
+            echo "Amplify checked out ${checked_out}: this run's commit."
+          fi
