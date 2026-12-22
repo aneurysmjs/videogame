@@ -25,6 +25,11 @@
 # Only on a push to main or by hand, never on a pull request: this repo is public, and a fork's
 # code must never run where the deploy's secrets are. Skipped (not failed) until the DROPLET_IP
 # secret is set. What to set: docs/game-server.md, "Deploying".
+#
+# Every action is pinned to a full commit, with its release beside it: a tag can be moved to other
+# code, and these jobs hold the droplet's key and push the image it runs. Dependabot
+# (.github/dependabot.yml) proposes new releases once a month. The image's actions run only when
+# the server changes, so a new release of one first runs at the next such merge.
 name: Game server
 
 on:
@@ -69,11 +74,11 @@ jobs:
     env:
       HAS_DROPLET: ${{ secrets.DROPLET_IP != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The pnpm version is the one in package.json's `packageManager`.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       # The Node version is the one in .nvmrc.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -93,7 +98,7 @@ jobs:
           echo "This build: ${fingerprint}"
 
       - name: Keep the bundle for the image
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: play-bundle
           path: dist/play/server.mjs
@@ -173,15 +178,15 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: play-bundle
           path: dist/play
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           cleanup: false
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -208,7 +213,7 @@ jobs:
             echo 'END'
           } | tee -a "$GITHUB_OUTPUT"
       - name: Build and push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: dist/play
           file: server/Dockerfile
@@ -274,7 +279,7 @@ jobs:
           fi
 
       # First: the SSH action below is a file of this repository, there only once it is checked out.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: ./.github/actions/droplet-ssh
         with:
