@@ -185,7 +185,8 @@ src/modules/game/infra/loadEngine.ts # loadEngine, preloadEngine: the engine fet
   nothing of the loadout: Home hands it the screen.
 - **The engine is fetched while she picks** (`preloadEngine`): once the screen shows and the
   browser is idle, `createGame`'s chunks (three.js, Rapier) are fetched, so the game starts sooner
-  after Start. They are not in the first page load. `loadEngine` is `GameView`'s one way to them.
+  after Start. They are not in the first page load. `loadEngine` is the one way to them, for
+  `GameView` and the workbench's Arena and Camera tabs.
 - **Accessibility**: Start is a button 44 px high, named "Start" and described by what she
   carries; `aria-disabled` rather than `disabled`, so a keyboard reaches it and hears why; the
   focus goes to Start as the screen opens, and to the game as it mounts. The game's description

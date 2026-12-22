@@ -1,8 +1,9 @@
 /**
  * The engine's code (`createGame`, three.js, Rapier), fetched with `import()`: never at the top of a
  * route or a component, so it stays out of the prerender and of the first page load. One fetch
- * whoever asks first: `GameView` as a game starts, and the page while the player picks her
- * loadout (`preloadEngine`), so Start is not followed by a wait for it.
+ * whoever asks first: `GameView` as a game starts (and the workbench's Arena and Camera tabs as
+ * theirs do), and the page while the player picks her loadout (`preloadEngine`), so Start is not
+ * followed by a wait for it.
  */
 export function loadEngine(): Promise<typeof import('@/modules/game/engine/createGame')> {
   return import('@/modules/game/engine/createGame');

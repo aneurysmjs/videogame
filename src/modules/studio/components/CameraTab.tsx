@@ -22,6 +22,7 @@ import type { Game } from '@/modules/game/engine/createGame';
 import type { AssetProgress, AssetStore } from '@/modules/game/infra/assetStore';
 import { CONTENT, GAME_LEVEL } from '@/modules/game/infra/content';
 import { cameraSettingsSchema } from '@/modules/game/infra/content.schema';
+import { loadEngine } from '@/modules/game/infra/loadEngine';
 import { cameraProblems, type CameraSettings } from '@/modules/game/lib/camera';
 import { type Content, defaultTuning } from '@/modules/game/lib/content';
 import { sameData } from '@/modules/game/lib/stableJson';
@@ -156,7 +157,7 @@ export const CameraTab: FC<CameraTabProps> = ({ content, onChange, store }) => {
     let cancelled = false;
 
     // Loaded here, as the game page does: three.js stays out of the page until it is needed.
-    import('@/modules/game/engine/createGame')
+    loadEngine()
       .then(({ createGame }) => {
         if (cancelled) {
           return;

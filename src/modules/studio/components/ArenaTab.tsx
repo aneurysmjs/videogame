@@ -41,6 +41,7 @@ import { PlayerHud } from '@/modules/game/components/PlayerHud';
 import type { Game } from '@/modules/game/engine/createGame';
 import type { AssetProgress, AssetStore } from '@/modules/game/infra/assetStore';
 import { ARENA_LEVEL } from '@/modules/game/infra/content';
+import { loadEngine } from '@/modules/game/infra/loadEngine';
 import type { Content } from '@/modules/game/lib/content';
 import { type EnemyMode, ENEMY_MODES } from '@/modules/game/lib/enemies';
 import { type HudState, INITIAL_HUD, reportHealth, weaponSlots } from '@/modules/game/lib/hud';
@@ -302,7 +303,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({
     let cancelled = false;
 
     // Loaded here, as the game page does: three.js stays out of the page until it is needed.
-    import('@/modules/game/engine/createGame')
+    loadEngine()
       .then(({ createGame }) => {
         if (cancelled) {
           return;
