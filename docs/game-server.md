@@ -73,6 +73,10 @@ socket to that server and sends the ticket in its `hello`.
   resume, every close code, the limits, a room whose step throws, stopping, the reports and each
   seat's end line), and
   `bundle.test.ts` builds both bundles into a temp folder and runs them as `node` would.
+  `server.test.ts`'s timers are real, and on a starved CPU they fire late, so it asserts what holds
+  however late they fire: a burst of inputs that lands late leaves her waiting, and only the ticks
+  she waited are made up. Its servers shed no load, since late ticks would refuse a Create, but in
+  the one test that sheds on purpose.
 - **Locally**: [README.md](../README.md)'s "Playing online on this machine": the API with
   `PLAY_URL=ws://localhost:4002/play` and the same secret and id, `server/.env` from
   `server/.env.example`, `pnpm server:build`, `pnpm server:start` and `pnpm dev:local`.
