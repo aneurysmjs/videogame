@@ -107,7 +107,7 @@ editor.
   enemy is that type, on the first `count` of the level's patrols, `arenaCount`) and
   `arenaTuning` (drones off unless switched on). Its **Character** field (`ArenaForm.character`,
   under Player, shown only from two characters) picks who is played: the first (Alice) as it
-  opens, or Vlad, whom only the Arena plays for now. The one picked carries her whole arsenal
+  opens, or Vlad, whom players also pick at `/`. The one picked carries her whole arsenal
   there, on keys 1 to 4 (`arenaLoadout(content, character)`, since phase 5 of the loadout: her
   own is two), so every weapon is tried without the loadout screen; the bar and the controls
   hint list all four, and the HUD's max is her file's health (Vlad's "of 125"). The character,

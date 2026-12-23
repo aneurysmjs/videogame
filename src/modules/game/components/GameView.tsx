@@ -111,11 +111,11 @@ interface GameViewProps {
   tools?: GameTools;
   /**
    * Back to the screen the loadout is picked on, from the exit screen and the pause menu ("Change
-   * weapons"): the page that holds the loadout shows it, and starts a new game with the pick. From
+   * loadout"): the page that holds the loadout shows it, and starts a new game with the pick. From
    * the pause menu the game ends as Exit ends it (its run ends `exit`). Without it, neither shows
    * the button: the game never imports the screen.
    */
-  onChangeWeapons?: () => void;
+  onChangeLoadout?: () => void;
 }
 
 /**
@@ -132,7 +132,7 @@ export const GameView: FC<GameViewProps> = ({
   assets,
   onStats,
   tools,
-  onChangeWeapons,
+  onChangeLoadout,
 }) => {
   const { t } = useTranslation();
   /**
@@ -362,12 +362,12 @@ export const GameView: FC<GameViewProps> = ({
     setExited(true);
   };
 
-  /** Out of the game to change her weapons: it ends as Exit ends it, and the page shows its screen. */
-  const changeWeapons = () => {
+  /** Out of the game to change her loadout: it ends as Exit ends it, and the page shows its screen. */
+  const changeLoadout = () => {
     if (!exited) {
       exit();
     }
-    onChangeWeapons?.();
+    onChangeLoadout?.();
   };
 
   // With the pointer locked, Escape is the browser's: it lets go, and that pauses (above). Enter on
@@ -492,9 +492,9 @@ export const GameView: FC<GameViewProps> = ({
                 <Button ref={playAgainRef} onClick={startOver}>
                   {t('game.exit.play_again')}
                 </Button>
-                {onChangeWeapons && (
-                  <Button variant="outline" onClick={changeWeapons}>
-                    {t('game.exit.change_weapons')}
+                {onChangeLoadout && (
+                  <Button variant="outline" onClick={changeLoadout}>
+                    {t('game.exit.change_loadout')}
                   </Button>
                 )}
               </div>
@@ -506,7 +506,7 @@ export const GameView: FC<GameViewProps> = ({
           open={menuOpen}
           onResume={resume}
           onRestart={startOver}
-          onChangeWeapons={onChangeWeapons && changeWeapons}
+          onChangeLoadout={onChangeLoadout && changeLoadout}
           onExit={exit}
         />
       </div>

@@ -1,13 +1,13 @@
 # The loadout screen (`src/modules/loadout/`)
 
-The screen a player picks her loadout on before a game: phase 4 of the owner's loadout spec
-(2026-12-21), shown at `/` since phase 5 (2026-12-21, the last): once signed in, the screen comes
-before the first game of a visit, Enter starts a game with the pick, and "Change weapons" on the
-exit screen and in the pause menu brings it back (see "The flow at `/`"). The rules it follows
-are the game's (`lib/loadout.ts`, `lib/slots.ts`: see [docs/game/weapons.md](game/weapons.md)'s
-"Her loadout's rules"). The characters' picker is phase 5 of the owner's character system
-(2026-12-22): built and tested, but not on the screen until phase 6 (see "The characters'
-picker").
+The screen a player picks her loadout on before a game, her character then her weapons: phase 4
+of the owner's loadout spec (2026-12-21), shown at `/` since phase 5 (2026-12-21, the last): once
+signed in, the screen comes before the first game of a visit, Enter starts a game with the pick,
+and "Change loadout" on the exit screen and in the pause menu brings it back (see "The flow at
+`/`"). The rules it follows are the game's (`lib/loadout.ts`, `lib/slots.ts`: see
+[docs/game/weapons.md](game/weapons.md)'s "Her loadout's rules"). The characters' picker is
+phase 5 of the owner's character system (2026-12-22), on the screen since phase 6 (2026-12-22):
+from two characters, a Character section above the weapons (see "The characters' picker").
 
 ## What it holds
 
@@ -30,10 +30,11 @@ src/modules/loadout/
                                #   pickWeapons and pickCharacter
   components/SlotPicker.tsx    # the generic picker: slots, a status line, the catalog's cards
   components/StatTable.tsx     # an item's numbers by its kind's rows
-  components/WeaponStep.tsx    # the Weapons step: her arsenal in the picker
+  components/WeaponStep.tsx    # the Weapons section: her arsenal in the picker
   components/CharacterPicker.tsx # the characters as radio cards, each with its numbers
-  components/LoadoutScreen.tsx # the screen: its bar (title, what she carries, Start) over the
-                               #   Weapons step on her kept pick
+  components/LoadoutScreen.tsx # the screen: its bar (title, who plays and what, Start) over the
+                               #   Character section (from two characters) and the Weapons
+                               #   section, on his kept pick
 ```
 
 ## The lines it keeps
@@ -55,7 +56,9 @@ src/modules/loadout/
   [docs/game/weapons.md](game/weapons.md)'s "The flow at `/`". The characters' picker (phase 5
   of the character system) changed nothing of the game either: its numbers come from
   `characterTuningOf`; the content hash (`e1b2f82e49957f56`), the rules hash and the levels'
-  content versions stayed as they were.
+  content versions stayed as they were. Nor did phase 6 (the picker on the screen, Change
+  loadout): those hashes, and a hash of every file of `game/lib`, stayed as they were; in `game/`
+  only `GameView`'s and `PauseMenu`'s names and words changed (`onChangeLoadout`).
 
 ## The generic picker: slots filled from a catalog
 
@@ -141,9 +144,9 @@ editor shows its new numbers: the screen is given the tuning.
 
 ## The characters' picker
 
-Phase 5 of the owner's character system (2026-12-22): built in this module, seen only in its
-tests and a scratch page. The screen at `/` still shows her weapons alone and plays the first
-character (`Home` hands it `defaultCharacter(CONTENT)`); phase 6 puts the picker on it.
+Phase 5 of the owner's character system (2026-12-22) built it in this module; phase 6
+(2026-12-22) put it on the screen at `/`, above the weapons, from two characters (see "The flow
+at `/`").
 
 - **Their numbers** (`CHARACTER_STATS`, a `StatFields<CharacterStats>` built as `WEAPON_STATS`
   is): Health (no unit, 0 digits), Run speed and Walk speed (m/s, 1 digit), from
@@ -154,10 +157,12 @@ character (`Home` hands it `defaultCharacter(CONTENT)`); phase 6 puts the picker
   `content.characters`, in order, each by its id, its label (content, not translated) and its
   numbers. Its items are a `CatalogItem` without a `category` (`CharacterItem`): a single group
   would only be noise, so there is no `Catalog`.
-- **`CharacterPicker`** (`content`, `tuning`, `value`, `onPick(id)`; controlled, a choice
-  applies as it is made, no react-hook-form, as with her weapons):
+- **`CharacterPicker`** (`content`, `tuning`, `value`, `onPick(id)`, `labelledBy`; controlled,
+  a choice applies as it is made, no react-hook-form, as with her weapons):
   - native radios in a group named "Character" (`loadout.character.title`): a `fieldset` with
-    the radiogroup role, its legend the name;
+    the radiogroup role, its legend the name; given `labelledBy` (the id of a heading over it,
+    as the settings' `ChoiceGroup` takes one), the heading names it and there is no legend, so
+    the screen says "Character" once;
   - each card is a `<label>` round its radio, so a click or a tap anywhere on it picks it, the
     numbers included; it shows the name, then the `StatTable`. The radio is named by the name
     alone and described by the numbers;
@@ -166,14 +171,13 @@ character (`Home` hands it `defaultCharacter(CONTENT)`); phase 6 puts the picker
     its colour; every card has a focus ring and is at least 44 px tall;
   - the cards sit in a row (the weapons' grid: two columns from `sm`, three from `lg`), one
     under the other on a phone. No portrait and no letter tile: phase 7.
-  - It shows whatever it is given; the screen will show it only from two characters (phase 6).
+  - It shows whatever it is given; the screen shows it only from two characters.
 - **Each character keeps his own weapons**: `useLoadoutPick` gains `pickCharacter(id)`. A switch
   opens on the new one's kept pick, or what of it still passes, else his own
   (`startingLoadout` with `readPick(id)`), never the weapons of the one before; the one already
-  picked changes nothing. `pickWeapons` saves under the character on screen. The hook still
-  opens on the character it is given: `startingCharacter({ content, saved })` (the one picked
-  last while the content has him, else `defaultCharacter`) is for what holds the screen, from
-  phase 6.
+  picked changes nothing. `pickWeapons` saves under the character on screen. The hook opens
+  on the character it is given: `Home` gives the screen `startingCharacter({ content, saved })`
+  (the one picked last while the content has him, else `defaultCharacter`) each time it shows.
 
 ## The pick, kept
 
@@ -189,7 +193,7 @@ character (`Home` hands it `defaultCharacter(CONTENT)`); phase 6 puts the picker
   writes. Both versions of the code read both shapes: the code before it reads a value with it
   (its envelope is a `z.object`, which ignores a field it does not know: a test holds that with
   a copy of its schemas), and its `savePick` writes one without it, which only means opening on
-  the first character. Until phase 6, nothing a player does writes it.
+  the first character. A player writes it by picking a character on the screen.
 - **Read and parsed, never trusted** (`readPick`): nothing kept, no JSON, another version (older
   or newer) or a pick that does not parse is no pick; one character's bad pick loses that pick
   alone (`storedPicksSchema` leaves each unread until asked). Reading never writes.
@@ -202,70 +206,102 @@ character (`Home` hands it `defaultCharacter(CONTENT)`); phase 6 puts the picker
   Her file's own is two since phase 5 (the assault rifle on 1, the rocket launcher on 2), within
   her cap, so a player with no pick opens with it whole; until then it was her four, and this
   repair kept her first two. A character there is not has no pick. With none of her own passing
-  either, the screen opens empty and says so. The character it opens on (`startingCharacter`,
-  from phase 6): the one picked last while the content still has him, else the first.
+  either, the screen opens empty and says so. The character it opens on (`startingCharacter`):
+  the one picked last while the content still has him, else the first.
 
 ## The flow at `/`
 
 Phase 5 (the owner's choices: a visit is a page load; Start focused; Change weapons from the menu
-ends the run; the admin's screen reads their draft).
+ends the run; the admin's screen reads their draft). Phase 6 of the character system (2026-12-22;
+the owner's choices: one screen, Character above Weapons, no steps; the picker and "You play …"
+only from two characters; the arrows are the radio group's; "Change loadout") put the characters
+on it.
 
 ```
 src/modules/home/
   lib/visit.ts                 # Visit (the setup screen, or a game with its loadout): NEW_VISIT,
-                               #   startGame, changeWeapons, playedLoadout
+                               #   startGame, changeLoadout, playedLoadout
   components/Home.tsx          # Home: loading, the landing page, or PlayerVisit (one a player)
 src/modules/game/infra/loadEngine.ts # loadEngine, preloadEngine: the engine fetched while she picks
 ```
 
 - **A visit is a page load** (`lib/visit.ts`, pure): `Home` keeps one for the signed-in player
   (`PlayerVisit`, keyed by their uid), and it starts on the screen. A reload, or another player
-  signing in, shows the screen again, on the last pick kept in this browser.
+  signing in, shows the screen again, on the character picked last and his last pick, kept in
+  this browser.
+- **One screen, no steps**: the bar at its top; under it, from two characters, the **Character**
+  section (an h2 "Character", the line "Each character keeps the weapons you picked for them.",
+  then `CharacterPicker`, which the h2 names: `labelledBy`, so the word shows once); then the
+  **Weapons** section (`WeaponStep`). With one character the screen is as it was before phase 6.
+  There is no step bar.
 - **The screen's bar** (`LoadoutScreen`, given `onStart`): at its top, kept in view over a long
-  catalog and wrapping on a phone, its title ("Loadout"), what she carries ("You carry Assault
-  rifle and Rocket launcher.", joined by `Intl.ListFormat`) or, in red, what is wrong with the
-  pick, and **Start**. The step bar stays hidden: there is one step.
+  catalog and wrapping on a phone, its title ("Loadout"), who plays and what he carries ("You
+  play Vlad with Assault rifle and Grenade launcher.", `loadout.setup.playing`: the name is
+  content, not translated, and the weapons are joined by `Intl.ListFormat`; with one character,
+  "You carry Assault rifle and Rocket launcher.") or, in red, what is wrong with the pick, and
+  **Start**.
+- **A switch applies at once** (`useLoadoutPick`'s `pickCharacter`): the Weapons section shows
+  the new character's arsenal and cap, with his kept pick (or what of it still passes, else his
+  own). It is keyed by the character, so the slot chosen in it is let go of. The arrow keys
+  switch inside the Character group, as radios do, and the Weapons section follows: there is no
+  key handler over the screen (her keys' slots are radios too, and their arrows are theirs).
+- **The character played last**: each time the screen shows (the first time in a visit, after
+  Change loadout, and as an admin's screen takes a player's place when their role arrives),
+  `Home` hands it `startingCharacter({ content: CONTENT, saved: readLastCharacter() })`, read as
+  it opens: the one picked last while the content has him, else the first. A reload opens on
+  him. Nothing is a constant there any more (the first character was, until phase 6).
 - **Start, focused**: it takes the focus as the screen opens, so Enter starts. Enter on a focused
   card or slot still does what it does there: there is no key handler over the screen. Start
   plays the pick while `loadoutProblems` finds nothing wrong with it (`startable`, `lib/start.ts`);
   otherwise it is `aria-disabled` (still in the tab order, still described by the line that says
-  why), and pressing it moves the focus to key 1's slot.
+  why), and pressing it moves the focus to key 1's slot: the Weapons section's first radio,
+  reached through its `ref` (until phase 6 it was the screen's first radio, which from two
+  characters is a character's).
 - **The game plays the pick** (`GameView`'s `loadout`), and takes the focus as it mounts, before
   the engine has loaded; Enter on it takes the mouse as a click does, so Enter on the screen, then
-  Enter in the game, plays without the mouse. Restart and Play again keep the pick.
-- **Change weapons** (`GameView`'s `onChangeWeapons`, which Home gives; the game imports nothing
-  of the loadout): on the exit screen beside Play again, and in the pause menu between Restart and
-  Exit game. It shows the screen again, Start focused. From the menu it ends the run as Exit game
+  Enter in the game, plays without the mouse. The game plays the pick's character: his model,
+  his numbers (the HUD's max is his health, "of 125" for Vlad) and his weapons (phase 4 of the
+  character system). Restart and Play again keep the pick.
+- **Change loadout** (`GameView`'s `onChangeLoadout`, which Home gives; the game imports nothing
+  of the loadout; "Change weapons" and `onChangeWeapons` until phase 6, its keys now
+  `game.exit.change_loadout` and `game.pause.change_loadout`): on the exit screen beside Play
+  again, and in the pause menu between Restart and Exit game. It shows the screen again, on the
+  character picked last, Start focused. From the menu it ends the run as Exit game
   does (`exit`: the API's ranking reads no ending). Start then always begins a new game and a new
   run, whether the pick changed or not.
-- **The admin's game**: the same screen and the same cap. `AdminGame` stays mounted while the
-  screen shows, so their draft is read once a visit, and `EditableGame` is handed the screen as a
-  render function (`setup`), which it calls with the editor's tuning: the screen's numbers are
-  their draft's. After Start, the game with the studio's tools, as before. The studio imports
-  nothing of the loadout: Home hands it the screen.
+- **The admin's game**: the same screen and the same cap. `AdminGame` stays mounted while the screen
+  shows, so their draft is read once a visit, and `EditableGame` is handed the screen as a render
+  function (`setup`), which it calls with the editor's tuning: the screen's numbers, the characters'
+  and the weapons', are their draft's (`Home`'s screen takes the whole `Tuning`). After Start, the
+  game with the studio's tools, as before. The studio imports nothing of the loadout: Home hands it
+  the screen.
+- **Online and the leaderboard don't change**: `/play` never reads the loadout (online plays
+  Alice, the first character), and the leaderboard keeps one board per level, no character
+  recorded.
 - **The engine is fetched while she picks** (`preloadEngine`): once the screen shows and the
   browser is idle, `createGame`'s chunks (three.js, Rapier) are fetched, so the game starts sooner
   after Start. They are not in the first page load. `loadEngine` is the one way to them, for
   `GameView` and the workbench's Arena and Camera tabs.
-- **Accessibility**: Start is a button 44 px high, named "Start" and described by what she
-  carries; `aria-disabled` rather than `disabled`, so a keyboard reaches it and hears why; the
-  focus goes to Start as the screen opens, and to the game as it mounts. The game's description
+- **Accessibility**: Start is a button 44 px high, named "Start" and described by the bar's line
+  (who plays and what, or what is wrong); the Character section's h2 names its radio group;
+  `aria-disabled` rather than `disabled`, so a keyboard reaches it and hears why; the focus goes to
+  Start as the screen opens, and to the game as it mounts. The game's description
   (`game.view.label`) begins "Game. Click it or press Enter to take the mouse: …", and the pointer
   is locked only on a click or Enter on the game.
 
 ## How it grows
 
-- **Characters**: built (phase 5 of the character system: radio cards, not a slot, see "The
-  characters' picker"), not on the screen until phase 6. There it goes above Weapons, from two
-  characters; `Home` opens on `startingCharacter` instead of `defaultCharacter(CONTENT)`, and
-  the bar names who plays. Portraits come in phase 7.
+- **Characters**: on the screen since phase 6 of the character system (radio cards, not a
+  slot, see "The characters' picker"), above Weapons, from two characters. A new character is a
+  new file ([docs/game/content.md](game/content.md)): his card, his numbers and his own weapons
+  come with it, with no change here. Portraits come in phase 7.
 - **Drones**: a catalog per drone type, its bays as `{ min, max, distinct: false, ordered: false }`
   (the picker's tests already play on 40 made-up drones in bays: repeats, no toggle, no moves). A
   loadout gains `drones`, and `loadoutProblems` its checks, which the screen words as it does her
   weapons'.
 - **Bigger catalogs**: the cards are not virtualized; past about 50 items, they should be.
-- **More steps**: the step bar shows once there are two (her character, her drones), each a step
-  of the same screen, and Start stays in the bar above them.
+- **More steps**: none so far. The characters went on the same screen as a section, not a step
+  (the owner's choice, phase 6 of the character system), Start staying in the bar above them.
 - **The pick on the account**: the same shape (`infra/loadout.schema.ts`), sent where the
   settings are; `useLoadoutPick` is the one place that reads and keeps it.
 
@@ -285,6 +321,21 @@ all of the build's JS from 2,333.3 KB to 2,333.5 KB. The picker and its stat tab
 chunk (nothing imports them until phase 6); what grew is the i18n chunk (97 bytes: the four
 new keys, in the three languages it holds) and the routes' chunk (132 bytes: the screen's hook
 and storage, with `pickCharacter` and the last character).
+
+Phase 6 of the character system, `main` before and after, measured the same way: the JS a
+player's first page loads grew by 676 bytes gzipped, from 317.3 KB to 317.9 KB (22 files each),
+all of the build's JS from 2,333.5 KB to 2,334.2 KB. Three chunks grew, all on the first page:
+
+- the routes' chunk, by 515 bytes (9,452 to 9,967): the picker enters it (`CharacterPicker`,
+  `characterCatalog` and `CHARACTER_STATS`), with the Character section, the bar's sentence and
+  `startingCharacter` in `Home`;
+- the i18n chunk, by 90 bytes: the two new keys in the three languages it holds, less lucide's
+  check icon, which left it;
+- `index`, by 71 bytes: that icon. It was on the first page already, in the i18n chunk; now
+  that the routes' chunk uses it too (the picked card's check), the bundler puts it in the chunk
+  both read.
+
+No dependency was added.
 
 ## Tests
 
@@ -311,20 +362,29 @@ and storage, with `pickCharacter` and the last character).
   picked last; switching back and forth brings each his own weapons, never the other's, and
   keeps both; the one picked again changes and keeps nothing.
 - `components/CharacterPicker.test.tsx`: through the DOM with `user-event`: the group and which
-  radio is checked, the numbers describing it, the check, a click on a name, a tap on the
-  numbers, Tab and the arrow keys, her alone, a character retuned, Spanish and Russian digits.
+  radio is checked, the group named by `labelledBy` (no legend then), the numbers describing it, the
+  check, a click on a name, a tap on the numbers, Tab and the arrow keys, her alone, a character
+  retuned, Spanish and Russian digits.
 - `components/SlotPicker.test.tsx` (the made-up kind with words of its own) and
   `components/LoadoutScreen.test.tsx` (`TEST_CONTENT`): through the DOM with `user-event`,
   mouse and keyboard (Tab, Enter, Space, the arrows), the kept pick, Spanish; Start focused,
   described by what she carries, Enter starting with the pick, and with none `aria-disabled`, its
-  press focusing key 1.
-- `home/components/Home.test.tsx`: the screen first (Start focused, the engine preloaded), Enter
-  starting the game with the pick, Change weapons back to the screen and a new pick played, a
-  reload on the last pick, another player's own screen, the admin's screen on their draft's
-  numbers and the draft read once through Change weapons.
+  press focusing key 1. On `TEST_TWO_CHARACTERS` (phase 6): no Character section with one
+  character; with two, the section above her weapons and its group named once, by its heading;
+  a switch bringing his own weapons, then hers back, each kept; the key chosen let go of on a
+  switch; the arrow keys switching, the weapons following; the bar's "You play …"; Start playing
+  the character picked; the character it is given opened on; and Start with nothing picked
+  focusing key 1's slot, not a character's radio.
+- `home/components/Home.test.tsx` (the shipped `CONTENT`: Alice and Vlad): the screen first
+  (Start focused, the engine preloaded), Enter starting the game with the pick, Change loadout
+  back to the screen and a new pick played, a reload on the last pick, another player's own
+  screen, the admin's screen on their draft's numbers and the draft read once through Change
+  loadout. Since phase 6: Vlad picked, then Start, playing his own loadout; Change loadout
+  opening on him; a reload opening on the last character picked; the admin's screen showing
+  their draft's numbers for Vlad (150 health). Its stand-in `GameView` shows who plays.
 - `game/components/GameView.test.tsx` (the focus as it mounts, Enter taking the mouse but not
-  once taken; Change weapons from the menu ending the run as `exit`, and from the exit screen;
-  none without `onChangeWeapons`), `PauseMenu.test.tsx`, the studio's `EditableGame.test.tsx`
+  once taken; Change loadout from the menu ending the run as `exit`, and from the exit screen;
+  none without `onChangeLoadout`), `PauseMenu.test.tsx`, the studio's `EditableGame.test.tsx`
   (the screen in the game's place with the editor's tuning, its pick played after) and
   `lib/arena.test.ts` (`arenaLoadout`).
 
@@ -337,19 +397,19 @@ put it on key 2, ← put it on key 1, a reload kept it; Tab reached the slots' b
 cards with a ring on each, Enter emptied a key; emptied, it said "Pick a weapon: you need at
 least one to play."; a tap on the grenade launcher's numbers (not its name) picked it.
 
-Phase 5's flow: a scratch page mounting the real `Home`, with a stand-in Firebase user (and, for
-the admin, a stand-in API with their account, a draft and runs), the real game with its enemies
-frozen; headless Chrome, muted. As a player: the screen opened with Start focused and "You carry
-Assault rifle and Rocket launcher."; Enter started a game of those two (the bar's two slots), the
-focus on the game, and Enter on it took the mouse. The pause menu read Resume, Restart, Change
-weapons, Exit game; Restart and Play again kept the pick. Change weapons from the exit screen
-brought the screen back, Start focused; the laser picked onto key 2 was played; Change weapons
-from the menu did the same. A reload opened the screen on the last pick. With none picked, Start
-was dimmed, the line said why in red, and pressing it focused key 1. As the admin: the screen
-showed the draft's numbers (the assault rifle's damage 31), Start opened the game with the Editor
-and Physics debug buttons, and Change weapons from the menu ended the run as `exit` and showed
-the screen without reading the draft again. At 390 × 844 in Russian, the bar put Start under the
-line.
+Phase 5's flow: a scratch page mounting the real `Home`, with a stand-in Firebase user (and, for the
+admin, a stand-in API with their account, a draft and runs), the real game with its enemies frozen;
+headless Chrome, muted. As a player: the screen opened with Start focused and "You carry Assault
+rifle and Rocket launcher."; Enter started a game of those two (the bar's two slots), the focus on
+the game, and Enter on it took the mouse. The pause menu read Resume, Restart, Change weapons
+(Change loadout since phase 6 of the character system), Exit game; Restart and Play again kept the
+pick. Change weapons from the exit screen brought the screen back, Start focused; the laser picked
+onto key 2 was played; Change weapons from the menu did the same. A reload opened the screen on the
+last pick. With none picked, Start was dimmed, the line said why in red, and pressing it focused
+key 1. As the admin: the screen showed the draft's numbers (the assault rifle's damage 31), Start
+opened the game with the Editor and Physics debug buttons, and Change weapons from the menu ended
+the run as `exit` and showed the screen without reading the draft again. At 390 × 844 in Russian,
+the bar put Start under the line.
 
 The characters' picker (phase 5 of the character system): a scratch page mounting the real
 `CharacterPicker` with `useLoadoutPick` and `WeaponStep` below it, on `CONTENT`, then on a
@@ -362,3 +422,28 @@ card brought hers back, a click on Vlad's run speed brought his with the laser s
 reload opened on Vlad (`startingCharacter`). The retuned draft showed his 150, 4.8 and 2.4
 m/s. On the phone the cards stacked, and a tap on Alice's health picked her. In Russian his
 speeds read 5,4 м/с and 2,7 м/с.
+
+Phase 6 of the character system: the same scratch page (the real `Home`, a stand-in Firebase
+user, for the admin a stand-in API with their account and a draft retuning Vlad to 150 health,
+4.8 and 2.4 m/s; the real game, its enemies frozen), headless Chrome, muted; at 1280 × 900
+light, at 390 × 844 with touch, and in Russian in the dark theme. As a player, with nothing
+kept: the screen opened with Start focused, "Character" then "Your weapons", the radio group
+named by the h2 and no legend, Alice picked, and "You play Alice with Assault rifle and Rocket
+launcher.". A click on Vlad's card brought his assault rifle and grenade launcher and "You play
+Vlad with Assault rifle and Grenade launcher."; from Alice's radio, the right arrow picked him
+the same way and the left arrow brought hers back. Start with him: his exosuit body, the HUD at
+"of 125", his two weapons on keys 1 and 2; he walked at 2.69 m/s and ran at 5.39 (measured from
+the camera's place each frame). Restart and Play again kept him. Change loadout from the exit
+screen and from the pause menu (Resume, Restart, Change loadout, Exit game) brought the screen
+back on him, Start focused. Alice picked, then Start: her body, "of 100", the assault rifle and
+the rocket launcher, walking at 3.0 m/s. After Vlad was picked, a reload opened on him. With
+his two keys emptied, Start was dimmed (`aria-disabled`, half opacity), the line said "Pick a
+weapon: you need at least one to play." in red, and pressing Start focused key 1's slot ("Key 1
+Empty"), not his radio. As the admin: Vlad's card showed the draft's 150, 4.8 m/s and 2.4 m/s
+(and the assault rifle the draft's 31), and his game was made with them: "of 150", 4.8 m/s
+running, 2.4 walking after a Restart; the draft was read only as the screen first showed (twice,
+React's StrictMode in dev), never after Change loadout. On the phone the cards stacked, full
+width, Start under the line, and a tap on Vlad's run speed picked him. In Russian: «Персонаж»
+over «Каждый персонаж хранит оружие, которое вы для него выбрали.», "Вы играете за Vlad с
+оружием: Assault rifle и Grenade launcher.", his speeds 5,4 м/с and 2,7 м/с, and «Сменить
+снаряжение» in the pause menu and on the exit screen.

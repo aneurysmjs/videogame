@@ -1,4 +1,4 @@
-import { type FC, useId, useMemo } from 'react';
+import { type FC, type Ref, useId, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CharacterDefinition } from '@/modules/game/lib/content';
 import { type LoadoutContent, loadoutRulesOf } from '@/modules/game/lib/loadout';
@@ -35,6 +35,8 @@ interface WeaponStepProps {
   /** Her weapons picked now, by id, in the order of her keys. */
   weapons: readonly string[];
   onPick: (weapons: readonly string[]) => void;
+  /** The step's section: key 1's slot is its first radio. */
+  ref?: Ref<HTMLElement>;
 }
 
 /**
@@ -48,6 +50,7 @@ export const WeaponStep: FC<WeaponStepProps> = ({
   tuning,
   weapons,
   onPick,
+  ref,
 }) => {
   const { t } = useTranslation();
   const titleId = useId();
@@ -59,7 +62,7 @@ export const WeaponStep: FC<WeaponStepProps> = ({
   const problems = weaponPickProblems(weapons, { content, character: character.id });
 
   return (
-    <section aria-labelledby={titleId} className="flex flex-col gap-6">
+    <section ref={ref} aria-labelledby={titleId} className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
         <h2 id={titleId} className="text-lg font-medium">
           {t('loadout.weapons.title')}

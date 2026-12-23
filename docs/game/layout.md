@@ -6,8 +6,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 src/modules/game/
   content/      # what the game is made of, as JSON (see "Content" below): checked, never code
     characters/ #   a character a file, named for its id (player.json: Alice, the first, her id
-                #   "player"; vlad.json: Vlad, the second, the soldier's body, played only in
-                #   the workbench's Arena for now): drop one in, a new character. Her id
+                #   "player"; vlad.json: Vlad, the second, the soldier's body, picked at / and
+                #   in the workbench's Arena): drop one in, a new character. Her id
                 #   (what a loadout names her by), label, order (the first is played when none
                 #   is picked), model folder, tuning defaults, hold, holds (a place of its own
                 #   by a weapon's id: the launcher's shoulder), arsenal (every weapon she may
@@ -479,14 +479,14 @@ src/modules/game/
                 #   useLeaderboard (the board, as the signed-in player sees it)
   components/   # React: GameView mounts the engine (and has places for the studio's tools:
                 #   GameTools; plays the loadout it is given, her own by default, its HUD with
-                #   it; Change weapons on its exit screen and in its menu when the page gives
-                #   onChangeWeapons); PlayerHud (HealthBar: her health out of her character's,
+                #   it; Change loadout on its exit screen and in its menu when the page gives
+                #   onChangeLoadout); PlayerHud (HealthBar: her health out of her character's,
                 #   Scoreboard, DamageFlash), WeaponBar (her
                 #   weapons, the reload, a switch), Crosshair (its ticks open to the spread, dim
                 #   during a switch), MouseHint
                 #   and ControlsHint (the keys of the loadout played, Q) are HUD;
                 #   GameToolbar is the menu's button (after any tools); PauseMenu is the menu over
-                #   a paused game (Resume, Restart, Change weapons when given, Exit game); LoadingBar shows the models coming; LeaderboardPage is
+                #   a paused game (Resume, Restart, Change loadout when given, Exit game); LoadingBar shows the models coming; LeaderboardPage is
                 #   /leaderboard; online (see docs/online-matches.md): OnlinePage is /play,
                 #   Lobby makes or joins a room, OnlineMatch runs one (OnlineMenu, NetReadout);
                 #   GameMenu is PauseMenu's and OnlineMenu's card over the game (its title and

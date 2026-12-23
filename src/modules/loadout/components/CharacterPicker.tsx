@@ -16,6 +16,11 @@ interface CharacterPickerProps {
   value: string;
   /** Another character picked: it keeps no pick of its own, what holds it does. */
   onPick: (id: string) => void;
+  /**
+   * The id of the element that names the group (a heading over it), in place of its own legend,
+   * so its name is shown once. Its legend, "Character", by default.
+   */
+  labelledBy?: string;
 }
 
 /**
@@ -25,14 +30,26 @@ interface CharacterPickerProps {
  * move between them and pick, as radios do. The picked card has a check, not only a colour. A
  * choice applies as it is made.
  */
-export const CharacterPicker: FC<CharacterPickerProps> = ({ content, tuning, value, onPick }) => {
+export const CharacterPicker: FC<CharacterPickerProps> = ({
+  content,
+  tuning,
+  value,
+  onPick,
+  labelledBy,
+}) => {
   const { t } = useTranslation();
   const name = useId();
   const characters = useMemo(() => characterCatalog({ content, tuning }), [content, tuning]);
 
   return (
-    <fieldset role="radiogroup" className="flex touch-manipulation flex-col gap-3">
-      <legend className="mb-3 text-sm font-medium">{t('loadout.character.title')}</legend>
+    <fieldset
+      role="radiogroup"
+      aria-labelledby={labelledBy}
+      className="flex touch-manipulation flex-col gap-3"
+    >
+      {!labelledBy && (
+        <legend className="mb-3 text-sm font-medium">{t('loadout.character.title')}</legend>
+      )}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {characters.map(({ id, label, stats }) => {
           const checked = id === value;

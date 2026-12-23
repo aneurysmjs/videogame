@@ -922,12 +922,13 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   loadout spec, 2026-12-21; the last).
   - **The screen comes first**: once signed in, `/` shows the loadout screen before the first
     game of a visit (a page load), her last pick on it and Start focused, so Enter starts. The
-    game plays the pick (`GameView`'s `loadout`); Restart and Play again keep it; Change weapons,
-    on the exit screen and in the pause menu (`GameView`'s `onChangeWeapons`), shows the screen
-    again, and from the menu ends the run as Exit does (`exit`). Start always begins a new game
-    and a new run. The admin gets the same screen, read with their draft's tuning, the studio's
-    tools in the game after it. The game imports nothing of the loadout: Home holds the pick. All
-    of it: [docs/loadout.md](../loadout.md)'s "The flow at `/`".
+    game plays the pick (`GameView`'s `loadout`); Restart and Play again keep it; Change loadout
+    (Change weapons until phase 6 of the character system), on the exit screen and in the pause
+    menu (`GameView`'s `onChangeLoadout`), shows the screen again, and from the menu ends the run
+    as Exit does (`exit`). Start always begins a new game and a new run. The admin gets the same
+    screen, read with their draft's tuning, the studio's tools in the game after it. The game
+    imports nothing of the loadout: Home holds the pick. All of it:
+    [docs/loadout.md](../loadout.md)'s "The flow at `/`".
   - **Her own is two, held to her cap as any pick**: her file's `loadout` is the assault rifle
     (`compact-gun`) on 1 and the rocket launcher on 2, what the screen opens with for a player
     who has picked none. `defaultLoadoutProblems` is gone, and `loadoutProblems` its `rules`

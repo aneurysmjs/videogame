@@ -14,6 +14,7 @@ import { CONTENT, DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/conten
 import type { StartedRun, StartRunParams } from '@/modules/game/infra/runsRepository';
 import { defaultCharacter } from '@/modules/game/lib/loadout';
 import type { Tuning } from '@/modules/game/lib/tuning';
+import { findWeapon } from '@/modules/game/lib/weaponRegistry';
 import { Home } from '@/modules/home/components/Home';
 import { PICKS_STORAGE_KEY } from '@/modules/loadout/infra/loadout.storage';
 import {
@@ -68,8 +69,8 @@ vi.mock('@/modules/game/infra/runsRepository', async (importOriginal) => ({
 }));
 
 // The game itself (three.js) stays out: what matters is whether it is shown, and how, with what
-// loadout, and how many times a game was started (`mounts`). Its "Change weapons" is the real one's
-// callback, from either place it is in.
+// loadout (who plays, and what), and how many times a game was started (`mounts`). Its "Change
+// loadout" is the real one's callback, from either place it is in.
 const games = vi.hoisted(() => ({ mounts: 0, runs: undefined as GameRuns | undefined }));
 
 vi.mock('@/modules/game/components/GameView', async () => {
@@ -81,7 +82,7 @@ vi.mock('@/modules/game/components/GameView', async () => {
       tools,
       runs,
       loadout,
-      onChangeWeapons,
+      onChangeLoadout,
     }: Parameters<typeof GameView>[0]) => {
       const [game] = useState(() => ++games.mounts);
       games.runs = runs;
@@ -91,10 +92,11 @@ vi.mock('@/modules/game/components/GameView', async () => {
           <p>
             game {game}: {tools ? 'editor' : 'no editor'}, {tuning.drones.count} drones
           </p>
+          <p>playing {loadout?.character}</p>
           <p>carrying {loadout?.weapons.join(', ')}</p>
-          {onChangeWeapons && (
-            <button type="button" onClick={onChangeWeapons}>
-              Change weapons
+          {onChangeLoadout && (
+            <button type="button" onClick={onChangeLoadout}>
+              Change loadout
             </button>
           )}
         </div>
@@ -115,14 +117,22 @@ vi.mock('@/modules/game/infra/loadEngine', () => ({
 /** Her assault rifle, which she carries on key 1 as shipped. */
 const RIFLE = defaultCharacter(CONTENT).loadout.weapons[0];
 
+/** The two characters shipped, in their order: Alice, then Vlad. */
+const [ALICE, VLAD] = CONTENT.characters;
+
 /**
  * The draft this browser holds: an admin's game starts from it. Their assault rifle does 31
- * damage (its file says 25), which their screen shows.
+ * damage (its file says 25), and Vlad has 150 health (his file says 125), which their screen
+ * shows.
  */
 const saved: Tuning = {
   ...DEFAULT_TUNING,
   drones: { ...DEFAULT_TUNING.drones, count: 9 },
   weapons: { ...DEFAULT_TUNING.weapons, [RIFLE]: { speed: 60, damage: 31 } },
+  characters: {
+    ...DEFAULT_TUNING.characters,
+    [VLAD.id]: { ...DEFAULT_TUNING.characters[VLAD.id], health: 150 },
+  },
 };
 
 /** The admin's account's copy, with `count` drones. */
@@ -227,6 +237,15 @@ function statOf(label: string, row: string) {
   return within(card!).getByText(row).nextSibling?.textContent;
 }
 
+/** A character's radio on the setup screen, by his name. */
+const characterRadio = (label: string) => screen.getByRole('radio', { name: label });
+
+/** The health a character's card shows, on the setup screen. */
+function healthOf(label: string) {
+  return within(characterRadio(label).closest('label')!).getByText('Health').nextSibling
+    ?.textContent;
+}
+
 describe('Home', () => {
   it('shows neither the landing page nor the game until Firebase knows who it is', () => {
     render(page());
@@ -268,12 +287,12 @@ describe('Home', () => {
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
   });
 
-  it('shows the screen again on Change weapons, and plays the new pick from it', async () => {
+  it('shows the screen again on Change loadout, and plays the new pick from it', async () => {
     const user = userEvent.setup();
     await renderHome(player('ada@gmail.com'));
     await startFromTheScreen();
 
-    await user.click(screen.getByRole('button', { name: 'Change weapons' }));
+    await user.click(screen.getByRole('button', { name: 'Change loadout' }));
 
     expect(await findStart()).toHaveFocus();
     expect(screen.queryByRole('application')).not.toBeInTheDocument();
@@ -285,6 +304,53 @@ describe('Home', () => {
       `game 2: no editor`,
     );
     expect(screen.getByText(`carrying ${RIFLE}, laser`)).toBeInTheDocument();
+  });
+
+  it('plays Vlad’s own loadout once he is picked, then Start', async () => {
+    const user = userEvent.setup();
+    await renderHome(player('ada@gmail.com'));
+    expect(await findStart()).toHaveFocus();
+    expect(characterRadio(ALICE.label)).toBeChecked();
+    expect(healthOf(VLAD.label)).toBe(String(DEFAULT_TUNING.characters[VLAD.id].health));
+
+    await user.click(characterRadio(VLAD.label));
+    await user.click(await findStart());
+
+    const game = screen.getByRole('application', { name: 'Game' });
+    expect(game).toHaveTextContent(`playing ${VLAD.id}`);
+    expect(game).toHaveTextContent(`carrying ${VLAD.loadout.weapons.join(', ')}`);
+  });
+
+  it('opens the screen on him again on Change loadout, Start focused', async () => {
+    const user = userEvent.setup();
+    await renderHome(player('ada@gmail.com'));
+    await user.click(await screen.findByRole('radio', { name: VLAD.label }));
+    await user.click(await findStart());
+
+    await user.click(screen.getByRole('button', { name: 'Change loadout' }));
+
+    expect(await findStart()).toHaveFocus();
+    expect(characterRadio(VLAD.label)).toBeChecked();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent(
+      `playing ${VLAD.id}`,
+    );
+  });
+
+  it('opens on the last character picked on a reload', async () => {
+    const user = userEvent.setup();
+    const first = await renderHome(player('ada@gmail.com'));
+    await user.click(await screen.findByRole('radio', { name: VLAD.label }));
+    first.unmount();
+    firebase.report = undefined;
+
+    await renderHome(player('ada@gmail.com'));
+
+    const start = await findStart();
+    expect(start).toHaveFocus();
+    expect(characterRadio(VLAD.label)).toBeChecked();
+    const [one, two] = VLAD.loadout.weapons.map((id) => findWeapon(CONTENT.weapons, id)?.label);
+    expect(start).toHaveAccessibleDescription(`You play ${VLAD.label} with ${one} and ${two}.`);
   });
 
   it('shows the screen again on a reload, the last pick on it', async () => {
@@ -368,14 +434,14 @@ describe('Home', () => {
       expect(await screen.findByText(/: editor, 9 drones/)).toBeInTheDocument();
     });
 
-    it('shows the admin the same screen, its numbers their draft’s, and keeps the draft through Change weapons', async () => {
+    it('shows the admin the same screen, its numbers their draft’s, and keeps the draft through Change loadout', async () => {
       const user = userEvent.setup();
       withApi(async () => accountOf(player('ada@gmail.com'), 'admin'));
       await renderHome(player('ada@gmail.com'));
 
       await startAsAdmin();
       expect(await screen.findByText('game 1: editor, 9 drones')).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: 'Change weapons' }));
+      await user.click(screen.getByRole('button', { name: 'Change loadout' }));
 
       expect(await findStart()).toHaveFocus();
       expect(statOf('Assault rifle', 'Damage')).toBe('31');
@@ -383,6 +449,14 @@ describe('Home', () => {
       expect(api.getTuningDraft).toHaveBeenCalledTimes(1);
       await user.click(await findStart());
       expect(await screen.findByText('game 2: editor, 9 drones')).toBeInTheDocument();
+    });
+
+    it('shows the admin’s draft’s numbers for a character retuned in it', async () => {
+      withApi(async () => accountOf(player('ada@gmail.com'), 'admin'));
+      await renderHome(player('ada@gmail.com'));
+
+      await vi.waitFor(() => expect(healthOf(VLAD.label)).toBe('150'));
+      expect(healthOf(ALICE.label)).toBe(String(DEFAULT_TUNING.characters[ALICE.id].health));
     });
 
     it('keeps the editor from someone whose account is a player’s', async () => {

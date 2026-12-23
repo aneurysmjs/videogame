@@ -51,7 +51,7 @@ interface EditableGameProps {
   /** Who plays and what she carries (see `GameView`): her own by default. */
   loadout?: Loadout;
   /** Back to the screen her loadout is picked on (see `GameView`). Not offered without. */
-  onChangeWeapons?: () => void;
+  onChangeLoadout?: () => void;
   /**
    * The screen shown in place of the game while her loadout is picked, given the editor's latest
    * tuning, which the game will play: the page's (`Home`), so the studio knows nothing of it.
@@ -77,7 +77,7 @@ export const EditableGame: FC<EditableGameProps> = ({
   draft = LOCAL_DRAFT,
   runs,
   loadout,
-  onChangeWeapons,
+  onChangeLoadout,
   setup,
 }) => {
   /** The editor's latest tuning: the game plays with it, and a new game starts with it. */
@@ -133,7 +133,7 @@ export const EditableGame: FC<EditableGameProps> = ({
       loadout={loadout}
       tuning={tuning}
       runs={runs}
-      onChangeWeapons={onChangeWeapons}
+      onChangeLoadout={onChangeLoadout}
       assets={assets}
       onStats={stats.set}
       tools={{

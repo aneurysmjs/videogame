@@ -302,7 +302,7 @@ describe('EditableGame', () => {
     const picked = { character: 'player', weapons: ['laser'] };
     view.rerender(
       <TooltipProvider>
-        <EditableGame draft={draft} loadout={picked} onChangeWeapons={() => {}} />
+        <EditableGame draft={draft} loadout={picked} onChangeLoadout={() => {}} />
       </TooltipProvider>,
     );
     await vi.waitFor(() => expect(game.made).toHaveLength(2));

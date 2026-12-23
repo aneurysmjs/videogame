@@ -123,11 +123,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   the pointer, and the page closes the menu on the lock. Escape does nothing in it (it cannot
   take the mouse back). Restart starts a new game; Exit disposes it and shows a "Play again"
   screen, with the player's best once the API has answered (see Runs). Both keep the loadout
-  `GameView` was given (see Weapons, "The game plays her loadout"). **Change weapons**, between
-  Restart and Exit, is there when the page gives `GameView` an `onChangeWeapons` (Home does: see
+  `GameView` was given (see Weapons, "The game plays her loadout"). **Change loadout**, between
+  Restart and Exit, is there when the page gives `GameView` an `onChangeLoadout` (Home does: see
   [docs/loadout.md](../loadout.md)'s "The flow at `/`"): it ends the game as Exit does (its run
-  ends as `exit`) and hands the page back the choice of weapons; the exit screen has it too,
-  beside Play again. Without it (the workbench), the menu is as it was.
+  ends as `exit`) and hands the page back the choice of character and weapons; the exit screen
+  has it too, beside Play again. Without it (the workbench), the menu is as it was.
 - **The game takes the focus as it mounts** (`GameView`, before the engine has loaded), and
   Enter on it takes the mouse as a click does (not while the mouse is taken, nor on a key's
   repeat), so a player who started from the loadout screen with Enter plays with Enter again.
