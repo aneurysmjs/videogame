@@ -49,6 +49,8 @@
   "editor.draft.saved": "Guardado en tu cuenta",
   "editor.draft.saving": "Guardando en tu cuenta…",
   "editor.drones.description": "Cómo vuelan y disparan tus drones.",
+  "editor.drones.pick": "Tipo de dron",
+  "editor.drones.reset_picked": "Restablecer todos los ajustes de {{drone}}",
   "editor.drones.title": "Drones",
   "editor.enemies.description": "Cada enemigo sortea su tipo al aparecer, según la Frecuencia de cada tipo. Elige un tipo para ver su modelo y cambiar sus ajustes.",
   "editor.enemies.no_model": "Aún no hay modelo, así que {{type}} se dibuja como un robot.",

@@ -1,7 +1,7 @@
 import { cameraProblems, type CameraSettings } from '@/modules/game/lib/camera';
 import type { CharacterTuning, ClipMap } from '@/modules/game/lib/character';
 import { type ChargeTuning, chargeSettingsOf } from '@/modules/game/lib/charge';
-import type { DroneTuning } from '@/modules/game/lib/drones';
+import type { DroneRole, DroneTuning, SquadTuning } from '@/modules/game/lib/drones';
 import { ENEMY, type EnemyTuning, type EnemyType, type Roster } from '@/modules/game/lib/enemies';
 import { ANIMATION_PARTS, type EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
 import { type FireTuning, fireSettingsOf } from '@/modules/game/lib/fire';
@@ -37,7 +37,7 @@ import {
 
 /**
  * What the game is made of, as data: the types of enemy, the characters a player plays, the
- * weapons they carry, the drones and the named sounds. Each is a JSON file under `content/`, checked by `infra/content.schema.ts` and gathered
+ * weapons they carry, the types of drone and their squad, and the named sounds. Each is a JSON file under `content/`, checked by `infra/content.schema.ts` and gathered
  * by `infra/content.ts` (`CONTENT`). The rules and the views take what they need of it as
  * arguments, and no file in `lib/` names any of it: a new type of enemy is a new file, with no
  * code changed.
@@ -291,13 +291,49 @@ export interface WeaponDefinition {
   charge?: ChargeTuning;
 }
 
-/** The drones: `content/drones.json`. */
-export interface DronesDefinition {
+/**
+ * How a drone of a type is drawn while it has no model (`engine/drones.ts`): its body's colour, and
+ * its lights' (its eye and its band), which tell what it is doing.
+ */
+export interface DroneLook {
+  body: string;
+  /** Nothing to shoot at. */
+  idle: string;
+  /** Locked on to an enemy. */
+  locked: string;
+  /** Firing, and lifting its owner: what its lights flare to. */
+  firing: string;
+  /** Its owner is down: no power. */
+  off: string;
+}
+
+/**
+ * A type of drone: `content/drones/<id>.json`, named for its id. Everything that makes it itself,
+ * in one place: a new type of drone is a new file, with no code changed.
+ */
+export interface DroneDefinition {
+  /** Its file's name, and how a squad and saved settings name it. Never changes once shipped. */
+  id: string;
+  /** Its name, as the editor shows it. */
+  label: string;
+  /** Its place among the types of drone: unique, lowest first. The first is the squad's. */
+  order: number;
   notes: string;
-  /** The defaults of `Tuning.drones`. */
+  /** Its main part in a fight: names it for the people who pick drones; no rule reads it. */
+  role: DroneRole;
+  /** The defaults of `Tuning.drones[id]`. */
   tuning: DroneTuning;
-  /** What their shots look like. */
+  /** What its shots look like. */
   shot: ShotStyle;
+  /** How it is drawn while it has no model. */
+  look: DroneLook;
+}
+
+/** What every drone of a squad shares, whatever its type: `content/squad.json`. */
+export interface SquadDefinition {
+  notes: string;
+  /** The defaults of `Tuning.squad`. */
+  tuning: SquadTuning;
 }
 
 /** The camera: `content/camera.json`. */
@@ -361,7 +397,10 @@ export interface Content {
   characters: readonly CharacterDefinition[];
   /** Every weapon, by id. */
   weapons: readonly WeaponDefinition[];
-  drones: DronesDefinition;
+  /** Every type of drone, in `order`: one at least, the first the squad's. */
+  drones: readonly DroneDefinition[];
+  /** What a squad of drones shares. */
+  squad: SquadDefinition;
   camera: CameraDefinition;
   sounds: SoundsDefinition;
   /** Every prop, by id. */
@@ -431,10 +470,11 @@ export function rosterOf({ enemies, weapons }: Armoury, tuning: RosterTuning): R
 }
 
 /** The tuning the definitions give: what the editor starts from, and every reset goes back to. */
-export function defaultTuning({ enemies, characters, drones, weapons }: Content): Tuning {
+export function defaultTuning({ enemies, characters, drones, squad, weapons }: Content): Tuning {
   return {
     characters: Object.fromEntries(characters.map(({ id, tuning }) => [id, tuning])),
-    drones: drones.tuning,
+    drones: Object.fromEntries(drones.map(({ id, tuning }) => [id, tuning])),
+    squad: squad.tuning,
     enemies: Object.fromEntries(enemies.map(({ id, tuning }) => [id, tuning])),
     enemySounds: Object.fromEntries(enemies.map(({ id, sounds }) => [id, sounds])),
     // What a beam's shots do is nothing: it fires none.

@@ -1,6 +1,6 @@
 import camera from '@/modules/game/content/camera.json';
-import drones from '@/modules/game/content/drones.json';
 import sounds from '@/modules/game/content/sounds.json';
+import squad from '@/modules/game/content/squad.json';
 import { readContent } from '@/modules/game/infra/content.schema';
 import {
   type CharacterDefinition,
@@ -13,9 +13,10 @@ import type { Tuning } from '@/modules/game/lib/tuning';
 
 /**
  * The game's content, as shipped: every file under `content/`, parsed (`readContent`). The types
- * of enemy and the characters (and the weapons, props and levels) are found with a glob, so a new
- * definition dropped in `content/enemies/` is a new type in the editor and the game, and one in
- * `content/characters/` a new character, with no code changed. A file that is not valid content
+ * of enemy, the characters and the types of drone (and the weapons, props and levels) are found
+ * with a glob, so a new definition dropped in `content/enemies/` is a new type in the editor and
+ * the game, one in `content/characters/` a new character, and one in `content/drones/` a new type
+ * of drone, with no code changed. A file that is not valid content
  * stops the game from loading, saying which file and why, and fails the content tests first.
  */
 const enemies = import.meta.glob<unknown>('../content/enemies/*.json', {
@@ -23,6 +24,10 @@ const enemies = import.meta.glob<unknown>('../content/enemies/*.json', {
   eager: true,
 });
 const characters = import.meta.glob<unknown>('../content/characters/*.json', {
+  import: 'default',
+  eager: true,
+});
+const drones = import.meta.glob<unknown>('../content/drones/*.json', {
   import: 'default',
   eager: true,
 });
@@ -49,7 +54,8 @@ function underContent(files: Record<string, unknown>): Record<string, unknown> {
 export const CONTENT: Content = readContent({
   enemies: underContent(enemies),
   characters: underContent(characters),
-  drones,
+  drones: underContent(drones),
+  squad,
   camera,
   sounds,
   weapons: underContent(weapons),

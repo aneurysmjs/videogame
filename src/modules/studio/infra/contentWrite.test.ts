@@ -12,12 +12,12 @@ import { tunedContent } from '@/modules/studio/lib/contentDiff';
 
 /** Every shipped content file, its address and its text as it is on disk. */
 const FILES = [
-  ...['enemies', 'levels', 'weapons', 'characters'].flatMap((kind) =>
+  ...['enemies', 'levels', 'weapons', 'characters', 'drones'].flatMap((kind) =>
     readdirSync(`${CONTENT_DIR}/${kind}`)
       .filter((file) => file.endsWith('.json'))
       .map((file) => ({ kind, name: file.replace(/\.json$/, '') })),
   ),
-  { kind: 'drones', name: null },
+  { kind: 'squad', name: null },
   { kind: 'camera', name: null },
   { kind: 'sounds', name: null },
 ].map((address) => {
@@ -144,6 +144,8 @@ describe('contentWrite', () => {
       { kind: 'player', name: null },
       { kind: 'characters', name: null },
       { kind: 'characters', name: '../enemies/soldier' },
+      // The drones were one file, `drones.json`: now a folder of a file a type.
+      { kind: 'drones', name: null },
     ]) {
       expect(contentPath(address)).toBeNull();
       expect(contentWrite({ address, body: {}, current: null })).toMatchObject({

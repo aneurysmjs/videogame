@@ -106,6 +106,7 @@ type Reset = (
     | 'characters'
     | `characters.${string}`
     | 'drones'
+    | `drones.${string}`
     | 'enemies'
     | `enemies.${EnemyType}`
     | 'weapons'
@@ -137,6 +138,11 @@ const PATH = <code className="break-all text-foreground" />;
 /** How a type of enemy is named in the editor: its definition's `label` (data: never translated). */
 function enemyTypeLabel(type: EnemyType): string {
   return ENEMY_DEFINITIONS.get(type)?.label ?? type;
+}
+
+/** How a type of drone is named in the editor: its definition's `label` (data: never translated). */
+function droneName(id: string): string {
+  return CONTENT.drones.find((definition) => definition.id === id)?.label ?? id;
 }
 
 /** How a character is named in the editor: her definition's `label` (data: never translated). */
@@ -222,7 +228,7 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
 
   // The enemies' resets put back their sounds too: every type's, or the picked type's. The
   // weapons', every part of a weapon (its magazine, recoil, rockets, grenades): every weapon's, or
-  // the picked one's.
+  // the picked one's. The drones', the squad too, or the picked type only.
   const reset = useCallback<Reset>(
     (path) => {
       const [group, type] = path.split('.') as [
@@ -241,6 +247,11 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
         }
       } else if (group === 'characters' && type !== undefined) {
         setValue(`characters.${type}`, DEFAULT_TUNING.characters[type], options);
+      } else if (group === 'drones' && type !== undefined) {
+        setValue(`drones.${type}`, DEFAULT_TUNING.drones[type], options);
+      } else if (group === 'drones') {
+        setValue('drones', DEFAULT_TUNING.drones, options);
+        setValue('squad', DEFAULT_TUNING.squad, options);
       } else if (group !== 'enemies') {
         setValue(group, DEFAULT_TUNING[group] as never, options);
       } else if (type === undefined) {
@@ -287,14 +298,7 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
           assets={assets}
           onReset={reset}
         />
-        <GroupSection
-          group="drones"
-          title={t('editor.drones.title')}
-          description={t('editor.drones.description')}
-          icon={DRONES_ICON}
-          control={control}
-          onReset={reset}
-        />
+        <DronesSection control={control} onReset={reset} />
         <EnemiesSection
           control={control}
           models={enemyModels}
@@ -405,28 +409,63 @@ const Section: FC<{
   );
 };
 
-/** The drones' settings: one group, one slider each. */
-const GroupSection = memo<{
-  group: 'drones';
-  title: string;
-  description: string;
-  icon: ReactNode;
+interface DronesSectionProps {
   control: Control<Tuning>;
   onReset: Reset;
-  children?: ReactNode;
-}>(function GroupSection({ group, title, description, icon, control, onReset, children }) {
-  const values = useWatch({ control, name: group });
+}
+
+/**
+ * The drones: first what the whole squad shares (how many fly, the gap between turns), then each
+ * type of drone, picked as a character is. With one type there is nothing to pick, and no picker.
+ * The header's reset puts back the squad and every type; the one beside the picker, the picked
+ * type only.
+ */
+const DronesSection = memo<DronesSectionProps>(function DronesSection({ control, onReset }) {
+  const { t } = useStudioTranslation();
+  const [id, setId] = useState(CONTENT.drones[0].id);
+  const pickerId = useId();
+  const drones = useWatch({ control, name: 'drones' });
+  const squad = useWatch({ control, name: 'squad' });
 
   return (
     <Section
-      title={title}
-      description={description}
-      icon={icon}
-      pristine={atDefaults(values, DEFAULT_TUNING[group])}
-      onReset={() => onReset(group)}
+      title={t('editor.drones.title')}
+      description={t('editor.drones.description')}
+      icon={DRONES_ICON}
+      pristine={
+        atDefaults(squad, DEFAULT_TUNING.squad) && atDefaults(drones, DEFAULT_TUNING.drones)
+      }
+      onReset={() => onReset('drones')}
     >
-      {children}
-      <TuningPanel group={group} control={control} />
+      <TuningPanel group="squad" control={control} />
+      {CONTENT.drones.length > 1 && (
+        <Field className="gap-1.5">
+          <FieldLabel id={pickerId}>{t('editor.drones.pick')}</FieldLabel>
+          <div className="flex items-center gap-1">
+            <Select value={id} onValueChange={(next) => next && setId(next)}>
+              <SelectTrigger aria-labelledby={pickerId} className="w-full">
+                <SelectValue>
+                  {(value: string | null) => (value ? droneName(value) : '')}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {CONTENT.drones.map(({ id: each }) => (
+                  <SelectItem key={each} value={each}>
+                    {droneName(each)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <ResetButton
+              label={t('editor.drones.reset_picked', { drone: droneName(id) })}
+              disabled={atDefaults(drones[id], DEFAULT_TUNING.drones[id])}
+              onClick={() => onReset(`drones.${id}`)}
+            />
+          </div>
+        </Field>
+      )}
+      {/* Keyed by the type: its sliders are another type's settings, not these ones moving. */}
+      <TuningPanel key={id} group="drones" type={id} control={control} />
     </Section>
   );
 });

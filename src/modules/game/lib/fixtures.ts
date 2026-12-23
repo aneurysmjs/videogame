@@ -2,12 +2,14 @@ import type { CameraSettings } from '@/modules/game/lib/camera';
 import type { ChargeTuning } from '@/modules/game/lib/charge';
 import {
   type Content,
+  type DroneDefinition,
   type EnemyDefinition,
   type LevelDefinition,
   type Loadout,
   type PropDefinition,
   type WeaponDefinition,
 } from '@/modules/game/lib/content';
+import type { DroneTuning, SquadPlan, SquadTuning } from '@/modules/game/lib/drones';
 import type { EnemyKind, EnemyTuning, Roster } from '@/modules/game/lib/enemies';
 import type { AnimationSound, EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
 import { type FireTuning, fireSettingsOf } from '@/modules/game/lib/fire';
@@ -300,6 +302,17 @@ const NO_ANIMATION_SOUNDS: EnemyTypeSounds['animations'] = {
   death: SILENT,
 };
 
+/** The drone's numbers as they were when it was the only one: a lap in about 6 s, a shot every 2.4 s out to 11 m. */
+const TEST_DRONE_TUNING: DroneTuning = {
+  orbitSpeed: 1,
+  orbitSize: 1,
+  range: 11,
+  fireInterval: 2.4,
+};
+
+/** Four drones, taking turns 0.6 s apart. */
+const TEST_SQUAD_TUNING: SquadTuning = { count: 4, volleyGap: 0.6 };
+
 export const TEST_TUNING: Tuning = {
   characters: {
     'test-player': {
@@ -316,14 +329,8 @@ export const TEST_TUNING: Tuning = {
       beatLength: 0.5,
     },
   },
-  drones: {
-    count: 4,
-    orbitSpeed: 1,
-    orbitSize: 1,
-    range: 11,
-    fireInterval: 2.4,
-    volleyGap: 0.6,
-  },
+  drones: { 'test-drone': TEST_DRONE_TUNING },
+  squad: TEST_SQUAD_TUNING,
   enemies: { enemyType1: SOLDIER, enemyType2: RUNNER },
   weapons: {
     rifle: RIFLE_SHOTS,
@@ -758,6 +765,24 @@ export const TEST_HER_FOUR: Loadout = Object.freeze({
   weapons: HER_FOUR,
 });
 
+/** The one type of drone in `TEST_CONTENT`: the shipped drone as it was, made of fixture data. */
+export const TEST_DRONE: DroneDefinition = {
+  id: 'test-drone',
+  label: 'Test drone',
+  order: 1,
+  notes: '',
+  role: 'assault',
+  tuning: TEST_DRONE_TUNING,
+  shot: { color: '#7df9ff', impactColor: '#d6fdff', width: 0.05, length: 0.7, impactSize: 0.18 },
+  look: { body: '#3b4a5a', idle: '#2fc4e0', locked: '#b5f4ff', firing: '#ffffff', off: '#22404a' },
+};
+
+/** The squad `TEST_TUNING` flies: four `TEST_DRONE`s, tuned as `TEST_TUNING` tunes them. */
+export const TEST_SQUAD: SquadPlan = {
+  types: [TEST_DRONE.id, TEST_DRONE.id, TEST_DRONE.id, TEST_DRONE.id],
+  tunings: TEST_TUNING.drones,
+};
+
 /** Content for tests of the views and the game: the two types as they were, and the brute. */
 export const TEST_CONTENT: Content = {
   enemies: [
@@ -811,11 +836,8 @@ export const TEST_CONTENT: Content = {
     TEST_RIFLE,
     TEST_LAUNCHER,
   ],
-  drones: {
-    notes: '',
-    tuning: TEST_TUNING.drones,
-    shot: { color: '#7df9ff', impactColor: '#d6fdff', width: 0.05, length: 0.7, impactSize: 0.18 },
-  },
+  drones: [TEST_DRONE],
+  squad: { notes: '', tuning: TEST_SQUAD_TUNING },
   camera: { notes: '', settings: TEST_CAMERA },
   sounds: {
     notes: '',

@@ -39,7 +39,9 @@ import {
   type Drone,
   type DroneOwner,
   droneShotLifetime,
+  droneTuningOf,
   resizeDrones,
+  type SquadPlan,
   stepDrones,
 } from '@/modules/game/lib/drones';
 import {
@@ -365,6 +367,30 @@ export interface Charging {
   locked: number | null;
 }
 
+/**
+ * The drones' shots in flight, by the type of drone that fired them: each type's fly as its own
+ * settings say (how far: its range), as each type of enemy's bolts do.
+ */
+export type DroneShots = Readonly<Record<string, Flight>>;
+
+/**
+ * Who flies with her: as many drones as the squad's `count`, each of the first type of drone (the
+ * content's, in order), and how each type flies, as tuned.
+ */
+export interface SquadPlanParams {
+  content: Pick<Content, 'drones'>;
+  tuning: Pick<Tuning, 'drones' | 'squad'>;
+}
+
+export function squadPlanOf({ content, tuning }: SquadPlanParams): SquadPlan {
+  const [first] = content.drones;
+
+  return {
+    types: Array.from({ length: tuning.squad.count }, () => first.id),
+    tunings: tuning.drones,
+  };
+}
+
 /** A whole game, as plain data: what the step changes. */
 export interface GameState {
   player: PlayerState;
@@ -425,7 +451,8 @@ export interface GameState {
   /** Where each enemy is in its sounds (`lib/enemySounds.ts`). */
   enemySounds: EnemySoundTrack[];
   drones: Drone[];
-  droneShots: Flight;
+  /** Each type of drone's shots in flight, by type: every type in the content, flying or not. */
+  droneShots: DroneShots;
   /** The pieces of what the laser has cut up. */
   fragments: Fragments;
   /** How many of the pieces' knocks may be heard from now on (`paceClatter`). */
@@ -440,10 +467,10 @@ export interface GameState {
 
 /** A game as it starts: everyone at their spawn, with all their health, nothing in flight. */
 export function createGameState(setup: GameSetup): GameState {
-  const { level, content, world, tuning } = setup;
+  const { level, content, world } = setup;
   const player = createPlayerState(level.spawn);
   const enemies = createEnemies(world);
-  const drones = createDrones(player.position, player.facing, tuning.drones);
+  const drones = createDrones(player.position, player.facing, squadPlanOf(setup));
 
   return {
     player,
@@ -468,7 +495,7 @@ export function createGameState(setup: GameSetup): GameState {
     backblasts: NO_BACKBLASTS,
     enemySounds: [],
     drones,
-    droneShots: EMPTY_FLIGHT,
+    droneShots: Object.fromEntries(content.drones.map(({ id }) => [id, EMPTY_FLIGHT])),
     fragments: NO_FRAGMENTS,
     clatter: CLATTER.together,
     noises: [],
@@ -512,6 +539,8 @@ export interface RetuneGameParams {
   to: Tuning;
   /** Who is played (`GameSetup.character`): her health follows her own settings, nobody else's. */
   character: CharacterDefinition;
+  /** What the game is made of (`GameSetup.content`): the types of drone her squad is of. */
+  content: Pick<Content, 'drones'>;
 }
 
 /**
@@ -519,7 +548,10 @@ export interface RetuneGameParams {
  * their new health (hers, `retuneVitals`: her character's; theirs, `retuneEnemies`: their type's),
  * and the drones are as many as it says.
  */
-export function retuneGame(state: GameState, { from, to, character }: RetuneGameParams): GameState {
+export function retuneGame(
+  state: GameState,
+  { from, to, character, content }: RetuneGameParams,
+): GameState {
   return {
     ...state,
     vitals: retuneVitals(state.vitals, {
@@ -527,7 +559,11 @@ export function retuneGame(state: GameState, { from, to, character }: RetuneGame
       to: characterTuningOf({ tuning: to, character }).health,
     }),
     enemies: retuneEnemies(state.enemies, from.enemies, to.enemies),
-    drones: resizeDrones(state.drones, to.drones.count, droneOwnerOf(state)),
+    drones: resizeDrones(
+      state.drones,
+      squadPlanOf({ content, tuning: to }).types,
+      droneOwnerOf(state),
+    ),
     before: {
       ...state.before,
       enemies: retuneEnemies(state.before.enemies, from.enemies, to.enemies),
@@ -1619,23 +1655,35 @@ export function stepGame<S, P extends CutPiece>(
 
   // 5. The drones keep up with the player and shoot whatever comes close. Their shots already
   // in flight move first, like the player's.
-  const droneFlight = stepFlight(droneShots, {
-    level,
-    dt,
-    targets,
-    lifetime: droneShotLifetime(tuning.drones),
-  });
-  droneShots = droneFlight.state;
+  // Each type's fly as far as its range says.
+  const droneHits: number[] = [];
+  droneShots = Object.fromEntries(
+    Object.entries(droneShots).map(([type, flight]) => {
+      const flown = stepFlight(flight, {
+        level,
+        dt,
+        targets,
+        lifetime: droneShotLifetime(droneTuningOf(tuning.drones, type)),
+      });
+      droneHits.push(...flown.hits);
+
+      return [type, flown.state];
+    }),
+  );
   const squad = stepDrones(drones, {
     owner: ownerOf(player, vitals),
     targets,
     level,
     dt,
-    tuning: tuning.drones,
+    types: tuning.drones,
+    squad: tuning.squad,
   });
   drones = squad.drones;
   for (const droneShot of squad.shots) {
-    droneShots = launch(droneShots, droneShot, DRONE.shotSpeed).state;
+    droneShots = {
+      ...droneShots,
+      [droneShot.type]: launch(droneShots[droneShot.type], droneShot, DRONE.shotSpeed).state,
+    };
     heard(hear('droneShot', droneShot.origin, ears));
   }
 
@@ -1676,7 +1724,7 @@ export function stepGame<S, P extends CutPiece>(
   });
   hurt([
     ...gunHits.map(({ target, damage }) => shotOn(target, damage)),
-    ...droneFlight.hits.map((id) => shotOn(id, DRONE.shotDamage)),
+    ...droneHits.map((id) => shotOn(id, DRONE.shotDamage)),
   ]);
 
   // 7. What the launchers fired flies in the physics engine's world (`lib/projectiles.ts`),
@@ -1939,7 +1987,7 @@ export function stepGame<S, P extends CutPiece>(
     player = createPlayerState(level.spawn);
     heading = player.facing;
     // The drones come back with the player, rather than streak across the map to catch up.
-    drones = createDrones(player.position, player.facing, tuning.drones);
+    drones = createDrones(player.position, player.facing, squadPlanOf(setup));
     // Her magazines full again; her weapons' cooldowns run on as they were.
     weapons = refill(weapons);
     // Drawn where they are now, not swept there from where the step began.

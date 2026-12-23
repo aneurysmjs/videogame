@@ -1,0 +1,7 @@
+{
+  "notes": "What every drone that flies with the player shares, whatever its type: how many fly (each of the first type, in content/drones/), and the gap between their turns. They take turns so that an enemy walking into range meets a steady patter rather than a volley.",
+  "tuning": {
+    "count": 4,
+    "volleyGap": 0.6
+  }
+}

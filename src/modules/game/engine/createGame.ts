@@ -468,8 +468,12 @@ export function createGame(
     ]),
   );
 
-  const droneView = createDroneView(scene);
-  const droneShotView = createShotView(scene, content.drones.shot);
+  const droneView = createDroneView(scene, { definitions: content.drones });
+  /** Each type of drone's shots, drawn as its file says. */
+  const droneTypes = content.drones.map(({ id }) => id);
+  const droneShotViews: Record<string, ShotView> = Object.fromEntries(
+    content.drones.map((definition) => [definition.id, createShotView(scene, definition.shot)]),
+  );
 
   // The player's laser, its beam as its weapon's shot says, and the pieces of what it has cut up.
   const herLaser = laserOf(carried);
@@ -669,10 +673,10 @@ export function createGame(
       sync: ({ state: now, owed }) => boltViews[type].sync(now.bolts[type], owed),
       dispose: () => boltViews[type].dispose(),
     })),
-    {
-      sync: ({ state: now, owed }) => droneShotView.sync(now.droneShots, owed),
-      dispose: () => droneShotView.dispose(),
-    },
+    ...droneTypes.map((type): FrameView => ({
+      sync: ({ state: now, owed }) => droneShotViews[type].sync(now.droneShots[type], owed),
+      dispose: () => droneShotViews[type].dispose(),
+    })),
     {
       sync: ({ state: now, owed, elapsed, camera: eye }) =>
         rocketView.sync({ rockets: now.rockets, ahead: owed, elapsed, camera: eye }),
@@ -1022,7 +1026,12 @@ export function createGame(
     setTuning(next) {
       // In whole points, as the step reports it.
       const shown = Math.ceil(state.vitals.health);
-      state = retuneGame(state, { from: setup.tuning, to: next, character: setup.character });
+      state = retuneGame(state, {
+        from: setup.tuning,
+        to: next,
+        character: setup.character,
+        content: setup.content,
+      });
       if (Math.ceil(state.vitals.health) !== shown) {
         events.onHealthRetuned?.(Math.ceil(state.vitals.health));
       }

@@ -2,9 +2,10 @@ import {
   type CameraDefinition,
   type CharacterDefinition,
   type Content,
-  type DronesDefinition,
+  type DroneDefinition,
   type EnemyDefinition,
   type LevelDefinition,
+  type SquadDefinition,
   type WeaponDefinition,
 } from '@/modules/game/lib/content';
 import type { EnemyType } from '@/modules/game/lib/enemies';
@@ -19,8 +20,8 @@ import { findWeapon, tunedDefinition } from '@/modules/game/lib/weaponRegistry';
  */
 
 /**
- * `content` with `tuning` in it: each definition's own settings (a character's, an enemy's and its
- * sounds; a weapon's
+ * `content` with `tuning` in it: each definition's own settings (a character's, a drone's, the
+ * squad's, an enemy's and its sounds; a weapon's
  * every part as the game plays it, `tunedDefinition`: its shots, fire rate, hitscan, magazine,
  * heat, recoil, handling, aim and switch, a launcher's rockets, a grenade launcher's grenades and
  * its salvo).
@@ -32,7 +33,11 @@ export function tunedContent(content: Content, tuning: Tuning): Content {
       ...definition,
       tuning: tuning.characters[definition.id] ?? definition.tuning,
     })),
-    drones: { ...content.drones, tuning: tuning.drones },
+    drones: content.drones.map((definition) => ({
+      ...definition,
+      tuning: tuning.drones[definition.id] ?? definition.tuning,
+    })),
+    squad: { ...content.squad, tuning: tuning.squad },
     enemies: content.enemies.map((definition) => ({
       ...definition,
       tuning: tuning.enemies[definition.id] ?? definition.tuning,
@@ -58,10 +63,17 @@ export interface CharacterChange {
   definition: CharacterDefinition;
 }
 
-/** The drones' definition, changed. */
-export interface DronesChange {
+/** What the squad shares, changed. */
+export interface SquadChange {
+  kind: 'squad';
+  definition: SquadDefinition;
+}
+
+/** A type of drone whose definition changed: its file is named for its id. */
+export interface DroneChange {
   kind: 'drones';
-  definition: DronesDefinition;
+  id: string;
+  definition: DroneDefinition;
 }
 
 /** The camera's definition, changed. */
@@ -88,15 +100,17 @@ export interface LevelChange {
 export type ContentChange =
   | EnemyChange
   | CharacterChange
-  | DronesChange
+  | SquadChange
+  | DroneChange
   | CameraChange
   | WeaponChange
   | LevelChange;
 
 /**
  * The definitions in `after` that differ from the same ones in `before` (the project's), in the
- * order the editor shows them: each character, the drones, the camera, each type of enemy, each
- * weapon, then each level. A character, a type or a weapon `before` does not have is left out:
+ * order the editor shows them: each character, the squad, each type of drone, the camera, each
+ * type of enemy, each weapon, then each level. A character, a type or a weapon `before` does not
+ * have is left out:
  * the editor only changes what exists. A level is not: the workbench's level editor draws new ones, and a new level is a new
  * file.
  */
@@ -109,8 +123,14 @@ export function contentChanges(before: Content, after: Content): ContentChange[]
       changes.push({ kind: 'characters', id: definition.id, definition });
     }
   }
-  if (!sameData(before.drones, after.drones)) {
-    changes.push({ kind: 'drones', definition: after.drones });
+  if (!sameData(before.squad, after.squad)) {
+    changes.push({ kind: 'squad', definition: after.squad });
+  }
+  for (const definition of after.drones) {
+    const was = before.drones.find((each) => each.id === definition.id);
+    if (was && !sameData(was, definition)) {
+      changes.push({ kind: 'drones', id: definition.id, definition });
+    }
   }
   if (!sameData(before.camera, after.camera)) {
     changes.push({ kind: 'camera', definition: after.camera });

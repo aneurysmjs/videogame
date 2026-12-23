@@ -206,9 +206,9 @@ describe('EditableGame', () => {
     (await findSlider('Drones')).focus();
     await user.keyboard('{ArrowRight}');
 
-    const changed = DEFAULT_TUNING.drones.count + 1;
-    await vi.waitFor(() => expect(game.setTuning.mock.lastCall?.[0].drones.count).toBe(changed));
-    expect(vi.mocked(draft.keep).mock.lastCall?.[0].drones.count).toBe(changed);
+    const changed = DEFAULT_TUNING.squad.count + 1;
+    await vi.waitFor(() => expect(game.setTuning.mock.lastCall?.[0].squad.count).toBe(changed));
+    expect(vi.mocked(draft.keep).mock.lastCall?.[0].squad.count).toBe(changed);
   });
 
   it('draws only the moved slider’s section as a slider moves, and no panel again', async () => {
@@ -220,13 +220,14 @@ describe('EditableGame', () => {
 
     // Played on the game, which hands the editor its new tuning each time: the editor reads it
     // only as it opens, so its top is not drawn again.
-    const changed = DEFAULT_TUNING.drones.count + 2;
-    await vi.waitFor(() => expect(game.setTuning.mock.lastCall?.[0].drones.count).toBe(changed));
+    const changed = DEFAULT_TUNING.squad.count + 2;
+    await vi.waitFor(() => expect(game.setTuning.mock.lastCall?.[0].squad.count).toBe(changed));
     const after = drawn();
     expect(after.top).toBe(before.top);
-    // The Drones section draws its header again (whether it can be reset), and no other section
-    // does. No panel is drawn: the slider moved draws itself.
-    expect({ ...after.held, drones: 0 }).toEqual({ ...before.held, drones: 0 });
+    // The Drones section draws its header again (whether it can be reset), and with it the places
+    // of its two panels (the squad's and the type's), and no other section does. No panel is
+    // drawn: the slider moved draws itself.
+    expect({ ...after.held, drones: 0, squad: 0 }).toEqual({ ...before.held, drones: 0, squad: 0 });
     expect(after.panels).toBe(before.panels);
     expect(previews.created).toHaveBeenCalledTimes(previewsStarted);
   });
@@ -278,7 +279,7 @@ describe('EditableGame', () => {
       discard: vi.fn<() => void>(),
       status: undefined,
     };
-    const screenOf = (tuning: Tuning) => <p>screen: {tuning.drones.count} drones</p>;
+    const screenOf = (tuning: Tuning) => <p>screen: {tuning.squad.count} drones</p>;
     const view = render(
       <TooltipProvider>
         <EditableGame draft={draft} />
@@ -288,8 +289,8 @@ describe('EditableGame', () => {
     await user.click(await screen.findByRole('button', { name: 'Editor' }));
     (await findSlider('Drones')).focus();
     await user.keyboard('{ArrowRight}');
-    const changed = DEFAULT_TUNING.drones.count + 1;
-    await vi.waitFor(() => expect(game.setTuning.mock.lastCall?.[0].drones.count).toBe(changed));
+    const changed = DEFAULT_TUNING.squad.count + 1;
+    await vi.waitFor(() => expect(game.setTuning.mock.lastCall?.[0].squad.count).toBe(changed));
 
     view.rerender(
       <TooltipProvider>
@@ -307,7 +308,7 @@ describe('EditableGame', () => {
     );
     await vi.waitFor(() => expect(game.made).toHaveLength(2));
     expect(game.made[1].loadout).toBe(picked);
-    expect(game.made[1].tuning?.drones.count).toBe(changed);
+    expect(game.made[1].tuning?.squad.count).toBe(changed);
   });
 
   it('measures what frames cost, and shows it over the game', async () => {

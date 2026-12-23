@@ -12,7 +12,7 @@ import {
 /** A draft, told apart by how many drones it has. */
 const drones = (count: number): Tuning => ({
   ...DEFAULT_TUNING,
-  drones: { ...DEFAULT_TUNING.drones, count },
+  squad: { ...DEFAULT_TUNING.squad, count },
 });
 
 const MINE = drones(3);
@@ -162,7 +162,7 @@ describe('sameDraft', () => {
     expect(
       sameDraft(MINE, {
         ...MINE,
-        drones: { ...MINE.drones, range: MINE.drones.range + 1e-12 },
+        squad: { ...MINE.squad, count: MINE.squad.count + 1e-12 },
       }),
     ).toBe(true);
   });

@@ -54,6 +54,11 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     her label (the Fit tab's "Carried by Alice and Soldier"); with one there would be no picker,
     and the studio would name her as it did ("you", "the player"): `characterLabel` gives a name
     only from two.
+  - **The Drones section** (`DronesSection`) shows the squad's settings first (`count`,
+    `volleyGap`), then one type of drone's, picked as a character is: a "Type of drone" picker,
+    with a reset for the one picked, shows only from two types (one ships, the Sentinel, so it
+    does not). The header's reset puts back the squad and every type. A squad's change is saved
+    to `squad.json`, a type's to `drones/<id>.json`.
   - **Resizable like an editor's panel**: `ResizeHandle` is its left edge (a focusable window
     splitter, `role="separator"`): drag it, or ← / → in `EDITOR_WIDTH.step`s, double-click for
     the initial width. Widths are clamped by `clampEditorWidth` (`studio/lib/editorWidth.ts`:

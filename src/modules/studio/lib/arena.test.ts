@@ -103,8 +103,8 @@ describe('arenaTuning', () => {
     }
 
     expect(arenaTuning(content, true)).toEqual(defaultTuning(content));
-    expect(arenaTuning(content, false).drones).toEqual({
-      ...defaultTuning(content).drones,
+    expect(arenaTuning(content, false).squad).toEqual({
+      ...defaultTuning(content).squad,
       count: 0,
     });
     expect(Object.keys(arenaTuning(content, false).enemies)).toEqual(['enemyType1']);

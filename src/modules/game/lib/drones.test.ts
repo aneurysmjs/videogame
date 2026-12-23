@@ -6,13 +6,17 @@ import {
   droneShotLifetime,
   type Drone,
   type DroneOwner,
+  type DroneShot,
   type DroneTuning,
+  droneTuningOf,
   resizeDrones,
   routeOf,
+  type SquadPlan,
+  type SquadTuning,
   stepDrones,
 } from '@/modules/game/lib/drones';
 import { enemyBox, type Target } from '@/modules/game/lib/enemies';
-import { TEST_TUNING } from '@/modules/game/lib/fixtures';
+import { TEST_DRONE, TEST_TUNING } from '@/modules/game/lib/fixtures';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 import {
   createPlayerState,
@@ -20,10 +24,27 @@ import {
   risingOnAirJump,
   stepPlayer,
 } from '@/modules/game/lib/physics';
-import { EMPTY_FLIGHT, launch, type Shot, stepFlight } from '@/modules/game/lib/shooting';
+import { EMPTY_FLIGHT, launch, stepFlight } from '@/modules/game/lib/shooting';
 
 const DT = 1 / 60;
-const DRONES = TEST_TUNING.drones;
+/**
+ * One type of drone's settings and the squad's, as one: what the drones' tuning was before there
+ * were types, so a test changes either with one spread (`{ ...DRONES, count: 1 }`).
+ */
+type Tuned = DroneTuning & SquadTuning;
+
+const TYPE = TEST_DRONE.id;
+const DRONES: Tuned = { ...TEST_TUNING.drones[TYPE], ...TEST_TUNING.squad };
+
+/** `count` drones, all of the one type, in lane order. */
+function typesOf(count: number): string[] {
+  return Array.from({ length: count }, () => TYPE);
+}
+
+/** The squad `tuning` flies: `count` drones of the one type, each tuned as it says. */
+function squadOf(tuning: Tuned): SquadPlan {
+  return { types: typesOf(tuning.count), tunings: { [TYPE]: tuning } };
+}
 const SECOND = 60;
 const open: Colliders = { halfExtent: 30, blocks: [] };
 
@@ -67,17 +88,25 @@ interface RunParams {
   who?: DroneOwner | ((step: number) => DroneOwner);
   targets?: readonly Target[];
   level?: Colliders;
-  tuning?: DroneTuning;
+  tuning?: Tuned;
+  /** Each type's settings, when the squad is of more than the one type (`tuning` the squad's). */
+  types?: Readonly<Record<string, DroneTuning>>;
+}
+
+/** A shot and the step it left on. */
+interface ShotAt {
+  step: number;
+  shot: DroneShot;
 }
 
 /** Step the drones `steps` times, keeping every state along the way and when each shot left. */
 function run(
   drones: Drone[],
-  { steps, who = owner(), targets = [], level = open, tuning = DRONES }: RunParams,
+  { steps, who = owner(), targets = [], level = open, tuning = DRONES, types }: RunParams,
 ) {
   let next = drones;
   const history: Drone[][] = [];
-  const shots: { step: number; shot: Shot }[] = [];
+  const shots: ShotAt[] = [];
 
   for (let step = 0; step < steps; step++) {
     const result = stepDrones(next, {
@@ -85,7 +114,8 @@ function run(
       targets,
       level,
       dt: DT,
-      tuning,
+      types: types ?? { [TYPE]: tuning },
+      squad: tuning,
     });
     next = result.drones;
     history.push(next);
@@ -97,7 +127,7 @@ function run(
 
 describe('createDrones', () => {
   it('gives the owner four drones, one per route, spread round them', () => {
-    const drones = createDrones(at(3, -2), 0, DRONES);
+    const drones = createDrones(at(3, -2), 0, squadOf(DRONES));
 
     expect(drones.map((drone) => drone.id)).toEqual([0, 1, 2, 3]);
     expect(new Set(drones.map((drone) => drone.angle)).size).toBe(4);
@@ -113,7 +143,7 @@ describe('createDrones', () => {
 
 describe('flying round the owner', () => {
   it('keeps each drone on its own lap round an owner standing still', () => {
-    const { history } = run(createDrones(at(0, 0), 0, DRONES), { steps: 20 * SECOND });
+    const { history } = run(createDrones(at(0, 0), 0, squadOf(DRONES)), { steps: 20 * SECOND });
 
     for (const drones of history) {
       for (const drone of drones) {
@@ -129,7 +159,7 @@ describe('flying round the owner', () => {
   });
 
   it('flies each drone its own way: two one way round, two the other, none at the same pace', () => {
-    const start = createDrones(at(0, 0), 0, DRONES);
+    const start = createDrones(at(0, 0), 0, squadOf(DRONES));
     const { drones } = run(start, { steps: SECOND / 2 });
     const turned = drones.map((drone, i) => {
       const before = Math.atan2(start[i].position.x, start[i].position.z);
@@ -143,7 +173,7 @@ describe('flying round the owner', () => {
   });
 
   it('never lets two drones touch', () => {
-    const { history } = run(createDrones(at(0, 0), 0, DRONES), { steps: 60 * SECOND });
+    const { history } = run(createDrones(at(0, 0), 0, squadOf(DRONES)), { steps: 60 * SECOND });
 
     for (const drones of history) {
       for (const [i, a] of drones.entries()) {
@@ -157,7 +187,7 @@ describe('flying round the owner', () => {
   it('keeps up with an owner running at full speed', () => {
     const running = (step: number) =>
       owner(-20 + step * TEST_TUNING.characters['test-player'].speed * DT, 0);
-    const { history } = run(createDrones(at(-20, 0), 0, DRONES), {
+    const { history } = run(createDrones(at(-20, 0), 0, squadOf(DRONES)), {
       steps: 6 * SECOND,
       who: running,
     });
@@ -177,7 +207,10 @@ describe('flying round the owner', () => {
 
   it('follows the owner up when they jump or climb', () => {
     const up: DroneOwner = { ...owner(), position: { x: 0, y: 4, z: 0 } };
-    const { drones } = run(createDrones(at(0, 0), 0, DRONES), { steps: 2 * SECOND, who: up });
+    const { drones } = run(createDrones(at(0, 0), 0, squadOf(DRONES)), {
+      steps: 2 * SECOND,
+      who: up,
+    });
 
     for (const drone of drones) {
       const route = DRONE_ROUTES[drone.id];
@@ -187,7 +220,7 @@ describe('flying round the owner', () => {
   });
 
   it('does not change the drones it was given', () => {
-    const drones = createDrones(at(0, 0), 0, DRONES);
+    const drones = createDrones(at(0, 0), 0, squadOf(DRONES));
     const before = structuredClone(drones);
 
     stepDrones(drones, {
@@ -195,7 +228,8 @@ describe('flying round the owner', () => {
       targets: [enemyAt(0, 0, -5)],
       level: open,
       dt: DT,
-      tuning: DRONES,
+      types: { [TYPE]: DRONES },
+      squad: DRONES,
     });
 
     expect(drones).toEqual(before);
@@ -209,7 +243,7 @@ describe('near blocks', () => {
   const beside = owner(0.6, 0);
 
   it('tucks in rather than fly through a wall beside the owner', () => {
-    const { history } = run(createDrones(beside.position, 0, DRONES), {
+    const { history } = run(createDrones(beside.position, 0, squadOf(DRONES)), {
       steps: 20 * SECOND,
       who: beside,
       targets: [],
@@ -224,7 +258,7 @@ describe('near blocks', () => {
   });
 
   it('still flies its whole lap on the open side', () => {
-    const { history } = run(createDrones(beside.position, 0, DRONES), {
+    const { history } = run(createDrones(beside.position, 0, squadOf(DRONES)), {
       steps: 20 * SECOND,
       who: beside,
       targets: [],
@@ -236,7 +270,7 @@ describe('near blocks', () => {
   });
 
   it('stays clear of the owner’s body when tucked in', () => {
-    const { history } = run(createDrones(beside.position, 0, DRONES), {
+    const { history } = run(createDrones(beside.position, 0, squadOf(DRONES)), {
       steps: 20 * SECOND,
       who: beside,
       targets: [],
@@ -255,7 +289,7 @@ describe('near blocks', () => {
 describe('shooting', () => {
   it('shoots an enemy that comes close, from the drone toward the enemy’s middle', () => {
     const enemy = enemyAt(7, 0, -6);
-    const { drones, shots } = run(createDrones(at(0, 0), 0, DRONES), {
+    const { drones, shots } = run(createDrones(at(0, 0), 0, squadOf(DRONES)), {
       steps: 1,
       who: owner(),
       targets: [enemy],
@@ -271,7 +305,7 @@ describe('shooting', () => {
   });
 
   it('leaves an enemy out of range alone', () => {
-    const { drones, shots } = run(createDrones(at(0, 0), 0, DRONES), {
+    const { drones, shots } = run(createDrones(at(0, 0), 0, squadOf(DRONES)), {
       steps: 5 * SECOND,
       who: owner(),
       targets: [enemyAt(0, 0, -20)],
@@ -286,7 +320,7 @@ describe('shooting', () => {
       halfExtent: 30,
       blocks: [{ min: { x: -20, y: 0, z: -5 }, max: { x: 20, y: 10, z: -4 } }],
     };
-    const { shots } = run(createDrones(at(0, 0), 0, DRONES), {
+    const { shots } = run(createDrones(at(0, 0), 0, squadOf(DRONES)), {
       steps: 5 * SECOND,
       who: owner(),
       targets: [enemyAt(0, 0, -8)],
@@ -297,7 +331,7 @@ describe('shooting', () => {
   });
 
   it('takes turns: one shot at a time, a volley gap apart', () => {
-    const { shots } = run(createDrones(at(0, 0), 0, DRONES), {
+    const { shots } = run(createDrones(at(0, 0), 0, squadOf(DRONES)), {
       steps: 6 * SECOND,
       who: owner(),
       targets: [enemyAt(0, 0, -6)],
@@ -311,7 +345,7 @@ describe('shooting', () => {
   });
 
   it('makes each drone wait out its own fire interval', () => {
-    const { history, shots } = run(createDrones(at(0, 0), 0, DRONES), {
+    const { history, shots } = run(createDrones(at(0, 0), 0, squadOf(DRONES)), {
       steps: 6 * SECOND,
       who: owner(),
       targets: [enemyAt(0, 0, -6)],
@@ -339,7 +373,7 @@ describe('shooting', () => {
   it('picks the nearest enemy in reach', () => {
     const near = enemyAt(1, 0, -5);
     const far = enemyAt(2, 0, 9);
-    const { shots } = run(createDrones(at(0, 0), 0, DRONES), {
+    const { shots } = run(createDrones(at(0, 0), 0, squadOf(DRONES)), {
       steps: 4 * SECOND,
       who: owner(),
       targets: [far, near],
@@ -357,7 +391,7 @@ describe('shooting', () => {
 
   it('lands its shot on the enemy it aimed at, even at the edge of its range', () => {
     const enemy = enemyAt(4, 0, -(DRONE_ROUTES[0].radius + DRONES.range - 1));
-    const { shots } = run(createDrones(at(0, 0), 0, DRONES), {
+    const { shots } = run(createDrones(at(0, 0), 0, squadOf(DRONES)), {
       steps: 30 * SECOND,
       who: owner(),
       targets: [enemy],
@@ -384,13 +418,13 @@ describe('shooting', () => {
 
   it('turns to face its target, and looks where the owner looks without one', () => {
     const looking: DroneOwner = { ...owner(), facing: 1.2 };
-    const idle = run(createDrones(at(0, 0), 0, DRONES), { steps: 1, who: looking });
+    const idle = run(createDrones(at(0, 0), 0, squadOf(DRONES)), { steps: 1, who: looking });
 
     expect(idle.drones.every((drone) => drone.facing === 1.2)).toBe(true);
 
     // Off along -z, in reach of all four: every drone looks (about) that way, whatever the
     // owner faces.
-    const engaged = run(createDrones(at(0, 0), 0, DRONES), {
+    const engaged = run(createDrones(at(0, 0), 0, squadOf(DRONES)), {
       steps: 1,
       who: looking,
       targets: [enemyAt(0, 0, -6)],
@@ -451,7 +485,7 @@ describe('lifting the owner on a jump made in the air', () => {
   }
 
   interface LiftParams extends JumpingParams {
-    tuning?: DroneTuning;
+    tuning?: Tuned;
     targets?: readonly Target[];
     /** Steps the drones fly round her standing before she jumps: where on their laps it finds them. */
     warmUp?: number;
@@ -461,7 +495,7 @@ describe('lifting the owner on a jump made in the air', () => {
   function lift({ tuning = DRONES, targets = [], warmUp = WARM_UP, ...jump }: LiftParams = {}) {
     const { from = at(0, 0), facing = 0, level = open } = jump;
     const standing: DroneOwner = { ...owner(), position: from, facing };
-    const flying = run(createDrones(from, facing, tuning), {
+    const flying = run(createDrones(from, facing, squadOf(tuning)), {
       steps: warmUp,
       who: standing,
       level,
@@ -718,7 +752,7 @@ describe('an owner who is down', () => {
   const down = owner(0, 0, false);
 
   it('holds fire', () => {
-    const { drones, shots } = run(createDrones(at(0, 0), 0, DRONES), {
+    const { drones, shots } = run(createDrones(at(0, 0), 0, squadOf(DRONES)), {
       steps: 5 * SECOND,
       who: down,
       targets: [enemyAt(0, 0, -5)],
@@ -729,7 +763,7 @@ describe('an owner who is down', () => {
   });
 
   it('stops circling and sinks to wait beside the body', () => {
-    const start = createDrones(at(0, 0), 0, DRONES);
+    const start = createDrones(at(0, 0), 0, squadOf(DRONES));
     const { drones } = run(start, { steps: 3 * SECOND, who: down });
 
     for (const [i, drone] of drones.entries()) {
@@ -744,7 +778,7 @@ describe('an owner who is down', () => {
 });
 
 describe('tuning', () => {
-  const tuned = (changes: Partial<DroneTuning>): DroneTuning => ({ ...DRONES, ...changes });
+  const tuned = (changes: Partial<Tuned>): Tuned => ({ ...DRONES, ...changes });
 
   function closestPair(drones: readonly Drone[]): number {
     let closest = Infinity;
@@ -757,16 +791,16 @@ describe('tuning', () => {
   }
 
   it('starts with as many drones as the tuning asks', () => {
-    expect(createDrones(at(0, 0), 0, tuned({ count: 0 }))).toEqual([]);
-    expect(createDrones(at(0, 0), 0, tuned({ count: 9 })).map((drone) => drone.id)).toEqual([
-      0, 1, 2, 3, 4, 5, 6, 7, 8,
-    ]);
+    expect(createDrones(at(0, 0), 0, squadOf(tuned({ count: 0 })))).toEqual([]);
+    expect(
+      createDrones(at(0, 0), 0, squadOf(tuned({ count: 9 }))).map((drone) => drone.id),
+    ).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
   });
 
   it('never lets two drones touch, even twelve of them sharing the four routes', () => {
     for (const count of [5, 8, 12]) {
       const tuning = tuned({ count });
-      const { history } = run(createDrones(at(0, 0), 0, tuning), {
+      const { history } = run(createDrones(at(0, 0), 0, squadOf(tuning)), {
         steps: 20 * SECOND,
         who: owner(),
         targets: [],
@@ -781,7 +815,7 @@ describe('tuning', () => {
   });
 
   it('spreads the drones on one route evenly round it', () => {
-    const drones = createDrones(at(0, 0), 0, tuned({ count: 12 }));
+    const drones = createDrones(at(0, 0), 0, squadOf(tuned({ count: 12 })));
     // Route 0 flies drones 0, 4 and 8: a third of a lap apart.
     const angles = [0, 4, 8].map((id) => drones[id].angle);
     const gap = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
@@ -794,7 +828,7 @@ describe('tuning', () => {
   it('circles faster or slower with the orbit speed, and holds still at 0', () => {
     const turned = (orbitSpeed: number) => {
       const tuning = tuned({ orbitSpeed });
-      const start = createDrones(at(0, 0), 0, tuning);
+      const start = createDrones(at(0, 0), 0, squadOf(tuning));
       const { drones } = run(start, {
         steps: SECOND / 4,
         who: owner(),
@@ -811,7 +845,7 @@ describe('tuning', () => {
 
   it('flies further out with a bigger orbit', () => {
     const tuning = tuned({ orbitSize: 1.6 });
-    const { drones } = run(createDrones(at(0, 0), 0, tuning), {
+    const { drones } = run(createDrones(at(0, 0), 0, squadOf(tuning)), {
       steps: 3 * SECOND,
       who: owner(),
       targets: [],
@@ -831,12 +865,15 @@ describe('tuning', () => {
     const enemy = [enemyAt(0, 0, -16)];
 
     expect(
-      run(createDrones(at(0, 0), 0, DRONES), { steps: 5 * SECOND, who: owner(), targets: enemy })
-        .shots,
+      run(createDrones(at(0, 0), 0, squadOf(DRONES)), {
+        steps: 5 * SECOND,
+        who: owner(),
+        targets: enemy,
+      }).shots,
     ).toHaveLength(0);
 
     const far = tuned({ range: 20 });
-    const { shots } = run(createDrones(at(0, 0), 0, far), {
+    const { shots } = run(createDrones(at(0, 0), 0, squadOf(far)), {
       steps: 5 * SECOND,
       who: owner(),
       targets: enemy,
@@ -850,7 +887,7 @@ describe('tuning', () => {
   it('flies a shot all the way to an enemy at the longest range there is', () => {
     const far = tuned({ range: 25 });
     const enemy = enemyAt(1, 0, -(DRONE_ROUTES[0].radius + 24));
-    const { shots } = run(createDrones(at(0, 0), 0, far), {
+    const { shots } = run(createDrones(at(0, 0), 0, squadOf(far)), {
       steps: 30 * SECOND,
       who: owner(),
       targets: [enemy],
@@ -878,7 +915,7 @@ describe('tuning', () => {
 
   it('fires together, not in turns, with no gap between turns', () => {
     const tuning = tuned({ volleyGap: 0 });
-    const { shots } = run(createDrones(at(0, 0), 0, tuning), {
+    const { shots } = run(createDrones(at(0, 0), 0, squadOf(tuning)), {
       steps: 1,
       who: owner(),
       targets: [enemyAt(0, 0, -6)],
@@ -893,7 +930,7 @@ describe('tuning', () => {
     const slow = tuned({ fireInterval: 6, volleyGap: 0 });
     const fast = tuned({ fireInterval: 0.5, volleyGap: 0 });
     const enemy = [enemyAt(0, 0, -6)];
-    const fired = run(createDrones(at(0, 0), 0, slow), {
+    const fired = run(createDrones(at(0, 0), 0, squadOf(slow)), {
       steps: 1,
       who: owner(),
       targets: enemy,
@@ -917,7 +954,7 @@ describe('tuning', () => {
 
 describe('resizeDrones', () => {
   const flying = () =>
-    run(createDrones(at(0, 0), 0, DRONES), {
+    run(createDrones(at(0, 0), 0, squadOf(DRONES)), {
       steps: SECOND,
       who: owner(),
       targets: [enemyAt(0, 0, -6)],
@@ -926,12 +963,12 @@ describe('resizeDrones', () => {
   it('returns the same squad when the count is already right', () => {
     const drones = flying();
 
-    expect(resizeDrones(drones, 4, owner())).toBe(drones);
+    expect(resizeDrones(drones, typesOf(4), owner())).toBe(drones);
   });
 
   it('adds new drones over the owner’s head, ready to fire, and keeps the others as they were', () => {
     const drones = flying();
-    const grown = resizeDrones(drones, 6, owner(3, 1));
+    const grown = resizeDrones(drones, typesOf(6), owner(3, 1));
 
     expect(grown.map((drone) => drone.id)).toEqual([0, 1, 2, 3, 4, 5]);
     for (const drone of grown.slice(0, 4)) {
@@ -946,7 +983,7 @@ describe('resizeDrones', () => {
 
   it('spreads a route’s drones evenly again when one joins it', () => {
     const drones = flying();
-    const grown = resizeDrones(drones, 5, owner());
+    const grown = resizeDrones(drones, typesOf(5), owner());
     // Drone 4 shares route 0 with drone 0: half a lap round from it.
     const gap = Math.atan2(
       Math.sin(grown[4].angle - grown[0].angle),
@@ -958,19 +995,58 @@ describe('resizeDrones', () => {
   });
 
   it('drops the last drones when the squad shrinks', () => {
-    const shrunk = resizeDrones(flying(), 2, owner());
+    const shrunk = resizeDrones(flying(), typesOf(2), owner());
 
     expect(shrunk.map((drone) => drone.id)).toEqual([0, 1]);
-    expect(resizeDrones(shrunk, 0, owner())).toEqual([]);
+    expect(resizeDrones(shrunk, typesOf(0), owner())).toEqual([]);
   });
 
   it('does not change the squad it was given', () => {
     const drones = flying();
     const before = structuredClone(drones);
 
-    resizeDrones(drones, 7, owner());
-    resizeDrones(drones, 1, owner());
+    resizeDrones(drones, typesOf(7), owner());
+    resizeDrones(drones, typesOf(1), owner());
 
     expect(drones).toEqual(before);
+  });
+
+  it('gives a drone kept in its lane the new type, where it was', () => {
+    const drones = flying();
+    const changed = resizeDrones(drones, [TYPE, 'other', TYPE, TYPE], owner());
+
+    expect(changed).not.toBe(drones);
+    expect(changed.map((drone) => drone.type)).toEqual([TYPE, 'other', TYPE, TYPE]);
+    expect(changed[1]).toMatchObject({
+      position: drones[1].position,
+      sinceShot: drones[1].sinceShot,
+    });
+  });
+});
+
+describe('types of drone', () => {
+  const FAR = 'far';
+  /** Two types alike but for how far they reach: the near one 11 m, the far one 20. */
+  const TYPES = { [TYPE]: DRONES, [FAR]: { ...DRONES, range: 20 } };
+  const MIXED: SquadPlan = { types: [TYPE, FAR, TYPE, FAR], tunings: TYPES };
+
+  it('makes each drone the type its lane is', () => {
+    expect(createDrones(at(0, 0), 0, MIXED).map((drone) => drone.type)).toEqual(MIXED.types);
+  });
+
+  it('flies and fires each drone by its own type’s settings', () => {
+    // Out of the near type's reach, in the far type's.
+    const { shots } = run(createDrones(at(0, 0), 0, MIXED), {
+      steps: 5 * SECOND,
+      targets: [enemyAt(0, 0, -16)],
+      types: TYPES,
+    });
+
+    expect(shots.length).toBeGreaterThan(0);
+    expect(new Set(shots.map(({ shot }) => shot.type))).toEqual(new Set([FAR]));
+  });
+
+  it('refuses a type it has no settings for', () => {
+    expect(() => droneTuningOf({ [TYPE]: DRONES }, 'nobody')).toThrow(/nobody/);
   });
 });

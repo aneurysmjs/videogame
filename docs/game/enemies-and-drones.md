@@ -184,7 +184,18 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 - **Drones** (`lib/drones.ts`): four fly round the player the whole time, each on its own route
   from `DRONE_ROUTES` (how far out, how high, how fast and which way round, how much it rises and
   falls). A drone eases toward its place on its route (`follow`), so they trail a little when the
-  player runs and never move in step. Add or change a drone by editing a route.
+  player runs and never move in step. Add or change a drone's route by editing a route.
+  - **Types of drone are content**: a type a file in `content/drones/`, named for its id
+    (`sentinel.json`: the one there is), with its label, `order`, `role` (a label only, one of
+    `DRONE_ROLES`), `notes`, `tuning` (how fast and how far out it laps, its `range`, its
+    `fireInterval`), its shots' look (`shot`) and its own colours (`look`: its body and its
+    lights idle, locked, firing and off). What the whole squad shares is `content/squad.json`:
+    how many fly (`count`) and the gap between turns (`volleyGap`). Each `Drone` has a `type`, and
+    flies, aims and fires by its own type's settings (`droneTuningOf`); the squad's lanes are a
+    `SquadPlan` (a type a lane, `squadPlanOf` in `lib/game.ts`: for now `count` drones of the
+    first type). A new type is a file alone: the editor shows it and Save writes it, with no
+    code. Each type's shots fly as a `Flight` of their own (`GameState.droneShots`, by type, as
+    the enemies' bolts are), as far as its own `range` takes them.
   - **Route radii stay at least half a unit apart**, more than a drone is wide, so two drones can
     cross paths without touching. A test checks that they never do.
   - **They shoot the nearest enemy within `range`** that they have a clear line to (`clearLine`,
@@ -197,8 +208,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     player at the spawn.
   - Each step, after the player's weapon: drone shots in flight move, `stepDrones` runs and its
     shots are launched, and their hits go to the damage resolver together with the player's,
-    `DRONE.shotDamage` (25) each, a constant (no file, no row in the editor). Drone shots
-    are a third `Flight`, drawn by a third `createShotView`.
+    `DRONE.shotDamage` (25) each, a constant (no file, no row in the editor). Each type's
+    shots are a `Flight` of their own, drawn by a `createShotView` of their own in its `shot`
+    look; `createDroneView(scene, { definitions })` draws each drone in its type's colours, and
+    draws one again when its type changes.
   - Drones can't be hit and block nothing: enemies, bolts and the player's aim ignore them.
   - **Two of them lift her on a jump made in the air** (`DroneOwner.lifted`, from
     `risingOnAirJump`; `Drone.lifting`). It is a look: the jump is the physics', made on the

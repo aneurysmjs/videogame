@@ -25,7 +25,7 @@ vi.mock('@/modules/studio/infra/tuningDraftRepository', async (importOriginal) =
 
 const drones = (count: number): Tuning => ({
   ...DEFAULT_TUNING,
-  drones: { ...DEFAULT_TUNING.drones, count },
+  squad: { ...DEFAULT_TUNING.squad, count },
 });
 
 const LATER = '2026-12-17T12:05:00+00:00';

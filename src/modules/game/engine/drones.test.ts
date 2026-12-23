@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createDroneView } from '@/modules/game/engine/drones';
+import type { DroneDefinition } from '@/modules/game/lib/content';
 import { createDrones, DRONE, type Drone } from '@/modules/game/lib/drones';
-import { TEST_TUNING } from '@/modules/game/lib/fixtures';
+import { TEST_DRONE, TEST_SQUAD } from '@/modules/game/lib/fixtures';
 
 const FRAME = 1 / 60;
 /** Far enough off that no drone fades, and one that would not fade one anyway. */
@@ -14,14 +15,16 @@ interface Stage {
   draw(current: readonly Drone[], frames?: number, powered?: boolean): void;
   /** Each drone's jet, in the order the drones were first drawn. */
   jets(): THREE.Mesh[];
+  /** Each drone's body colour (`#rrggbb`), in the order they are in the scene. */
+  bodies(): string[];
   dispose(): void;
 }
 
-function stage(): Stage {
+function stage(definitions: readonly DroneDefinition[] = [TEST_DRONE]): Stage {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera();
   camera.position.set(0, 2, 20);
-  const view = createDroneView(scene);
+  const view = createDroneView(scene, { definitions });
 
   return {
     scene,
@@ -48,12 +51,22 @@ function stage(): Stage {
 
       return found;
     },
+    bodies() {
+      const found: string[] = [];
+      scene.traverse((object) => {
+        if (object instanceof THREE.Mesh && object.material instanceof THREE.MeshStandardMaterial) {
+          found.push(`#${object.material.color.getHexString()}`);
+        }
+      });
+
+      return found;
+    },
     dispose: () => view.dispose(),
   };
 }
 
 describe('createDroneView', () => {
-  const drones = createDrones({ x: 0, y: 0, z: 0 }, 0, TEST_TUNING.drones);
+  const drones = createDrones({ x: 0, y: 0, z: 0 }, 0, TEST_SQUAD);
   const lifting = drones.map((drone) => ({ ...drone, lifting: drone.id < 2 }));
 
   it('burns a jet under a drone that is lifting its owner, and under no other', () => {
@@ -95,6 +108,23 @@ describe('createDroneView', () => {
 
     draw(lifting, 10, false);
     expect(jets().every((jet) => !jet.visible)).toBe(true);
+    dispose();
+  });
+
+  it('draws each drone in its own type’s colours, and again when its type changes', () => {
+    const red: DroneDefinition = {
+      ...TEST_DRONE,
+      id: 'red',
+      look: { ...TEST_DRONE.look, body: '#aa2020' },
+    };
+    const { draw, bodies, dispose } = stage([TEST_DRONE, red]);
+    const two = drones.slice(0, 2);
+
+    draw(two);
+    expect(bodies()).toEqual([TEST_DRONE.look.body, TEST_DRONE.look.body]);
+
+    draw([two[0], { ...two[1], type: red.id }]);
+    expect([...bodies()].sort()).toEqual([red.look.body, TEST_DRONE.look.body].sort());
     dispose();
   });
 

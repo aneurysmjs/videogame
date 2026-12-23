@@ -11,12 +11,12 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn<(message: string) => void>(), error: vi.fn<(message: string) => void>() },
 }));
 
-/** The shipped content with the drones' count changed: one file differs. */
+/** The shipped content with the squad's count changed: one file differs, the squad's. */
 const CHANGES = contentChanges(
   CONTENT,
   tunedContent(CONTENT, {
     ...DEFAULT_TUNING,
-    drones: { ...DEFAULT_TUNING.drones, count: DEFAULT_TUNING.drones.count + 1 },
+    squad: { ...DEFAULT_TUNING.squad, count: DEFAULT_TUNING.squad.count + 1 },
   }),
 );
 
@@ -33,11 +33,11 @@ describe('ContentActions', () => {
     const user = userEvent.setup();
     render(<ContentActions changes={CHANGES} />);
 
-    expect(screen.getByText('Differs from the project’s drones.json.')).toBeInTheDocument();
+    expect(screen.getByText('Differs from the project’s squad.json.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Export' }));
 
     expect(await navigator.clipboard.readText()).toBe(exportChanges(CHANGES));
-    expect(toast.success).toHaveBeenCalledWith('Copied drones.json as JSON.');
+    expect(toast.success).toHaveBeenCalledWith('Copied squad.json as JSON.');
   });
 
   it('has no Save to project without the dev server', () => {
@@ -54,19 +54,19 @@ describe('ContentActions', () => {
     await user.click(screen.getByRole('button', { name: 'Save to project' }));
 
     expect(onSave).toHaveBeenCalledWith(CHANGES);
-    expect(toast.success).toHaveBeenCalledWith('Saved drones.json.');
+    expect(toast.success).toHaveBeenCalledWith('Saved squad.json.');
   });
 
   it('says why a save failed', async () => {
     const user = userEvent.setup();
     const onSave = vi.fn<SaveContent>(async () => {
-      throw new Error('drones.json was not saved: Not a valid definition');
+      throw new Error('squad.json was not saved: Not a valid definition');
     });
     render(<ContentActions changes={CHANGES} onSave={onSave} />);
 
     await user.click(screen.getByRole('button', { name: 'Save to project' }));
 
-    expect(toast.error).toHaveBeenCalledWith('drones.json was not saved: Not a valid definition');
+    expect(toast.error).toHaveBeenCalledWith('squad.json was not saved: Not a valid definition');
     expect(screen.getByRole('button', { name: 'Save to project' })).toBeEnabled();
   });
 });

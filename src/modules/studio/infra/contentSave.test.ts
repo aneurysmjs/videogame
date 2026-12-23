@@ -100,7 +100,13 @@ describe('exporting and saving content', () => {
             return [file, exported[file] ?? definition];
           }),
         ),
-        drones: CONTENT.drones,
+        drones: Object.fromEntries(
+          CONTENT.drones.map((drone) => {
+            const file = `drones/${drone.id}.json`;
+            return [file, exported[file] ?? drone];
+          }),
+        ),
+        squad: exported['squad.json'] ?? CONTENT.squad,
         camera: CONTENT.camera,
         sounds: CONTENT.sounds,
         weapons: Object.fromEntries(

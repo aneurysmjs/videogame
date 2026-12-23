@@ -25,7 +25,7 @@ describe('tuning storage', () => {
   it('gives back what was saved', () => {
     const tuning = {
       ...DEFAULT_TUNING,
-      drones: { ...DEFAULT_TUNING.drones, count: 7 },
+      squad: { ...DEFAULT_TUNING.squad, count: 7 },
       enemies: {
         ...DEFAULT_TUNING.enemies,
         [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], respawnDelay: 9 },
@@ -45,7 +45,7 @@ describe('tuning storage', () => {
 
 describe('clearTuning', () => {
   it('throws the draft away: the project’s settings again', () => {
-    saveTuning({ ...DEFAULT_TUNING, drones: { ...DEFAULT_TUNING.drones, count: 7 } });
+    saveTuning({ ...DEFAULT_TUNING, squad: { ...DEFAULT_TUNING.squad, count: 7 } });
     clearTuning();
 
     expect(localStorage.getItem(TUNING_STORAGE_KEY)).toBeNull();
@@ -54,7 +54,7 @@ describe('clearTuning', () => {
 });
 
 describe('the draft’s mark', () => {
-  const CHANGED = { ...DEFAULT_TUNING, drones: { ...DEFAULT_TUNING.drones, count: 7 } };
+  const CHANGED = { ...DEFAULT_TUNING, squad: { ...DEFAULT_TUNING.squad, count: 7 } };
 
   it('is none until something is marked, and none for one that is not a mark', () => {
     expect(loadDraftMark()).toBeNull();

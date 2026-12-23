@@ -146,7 +146,7 @@ describe('GameView runs', () => {
     const test = testRuns();
     const changed: Tuning = {
       ...DEFAULT_TUNING,
-      drones: { ...DEFAULT_TUNING.drones, count: DEFAULT_TUNING.drones.count + 1 },
+      squad: { ...DEFAULT_TUNING.squad, count: DEFAULT_TUNING.squad.count + 1 },
     };
 
     await playing(test.runs, changed);
@@ -290,7 +290,7 @@ describe('GameView', () => {
   it('plays a change of tuning on the game running, and starts the next game with it', async () => {
     const changed: Tuning = {
       ...DEFAULT_TUNING,
-      drones: { ...DEFAULT_TUNING.drones, count: DEFAULT_TUNING.drones.count + 1 },
+      squad: { ...DEFAULT_TUNING.squad, count: DEFAULT_TUNING.squad.count + 1 },
     };
     const view = render(<GameView />);
     await vi.waitFor(() => expect(game.events).not.toBeNull());
