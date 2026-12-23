@@ -284,6 +284,8 @@ describe('flying round the owner', () => {
     expect(new Set(turned.map((angle) => Math.abs(angle).toFixed(2))).size).toBe(4);
   });
 
+  // A minute of four squads, every pair of drones every step: about 1.4 s here, but 3.4 s to
+  // 5.2 s on CI's runners, past Vitest's 5 s once (PR #83's first run). 20 s leaves room.
   it('never lets two drones touch, Medics among them or not', () => {
     for (const squad of [squadOf(DRONES), ...MIXED]) {
       const { history } = run(createDrones(at(0, 0), 0, squad), {
@@ -301,7 +303,7 @@ describe('flying round the owner', () => {
         }
       }
     }
-  });
+  }, 20_000);
 
   it('keeps up with an owner running at full speed', () => {
     const running = (step: number) =>
