@@ -256,13 +256,26 @@ describe('parseSavedTuning', () => {
           { ...salvo, count: 4, maxRange: 15 },
         ]),
       ),
+      charges: Object.fromEntries(
+        Object.entries(DEFAULT_TUNING.charges).map(([id, charge]) => [
+          id,
+          { ...charge, duration: 2 },
+        ]),
+      ),
     };
 
     expect(parseSavedTuning(saved(tuning))).toEqual(tuning);
   });
 
-  it('reads a draft saved before weapons had magazines, recoils, grenade rows and salvos: theirs are the defaults', () => {
-    const { magazines: _m, recoils: _r, grenades: _g, salvos: _s, ...before } = DEFAULT_TUNING;
+  it('reads a draft saved before weapons had magazines, recoils, grenade rows, salvos and charges: theirs are the defaults', () => {
+    const {
+      magazines: _m,
+      recoils: _r,
+      grenades: _g,
+      salvos: _s,
+      charges: _c,
+      ...before
+    } = DEFAULT_TUNING;
     const read = parseSavedTuning(
       saved({ ...before, weapons: { ...before.weapons }, characters: { [HER]: { speed: 4 } } }),
     );
@@ -270,6 +283,7 @@ describe('parseSavedTuning', () => {
     expect(read.magazines).toEqual(DEFAULT_TUNING.magazines);
     expect(read.recoils).toEqual(DEFAULT_TUNING.recoils);
     expect(read.salvos).toEqual(DEFAULT_TUNING.salvos);
+    expect(read.charges).toEqual(DEFAULT_TUNING.charges);
     expect(read.grenades).toEqual(DEFAULT_TUNING.grenades);
     expect(read.characters[HER].speed).toBe(4);
   });

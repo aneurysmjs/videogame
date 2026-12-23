@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { ControlsHint } from '@/modules/game/components/ControlsHint';
 import {
+  TEST_CHARGED_RIFLE,
   TEST_GUN,
   TEST_LASER,
   TEST_LAUNCHER,
@@ -24,6 +25,7 @@ const SWITCH = /weapon on that key/;
 const SWAP = /your other weapon/;
 const SALVO = /grenade launcher:/;
 const LASER = /laser:/;
+const CHARGE = /charged shot:/;
 
 describe('ControlsHint', () => {
   it('lists her four keys, Q, and the salvo and the beam on the keys of the weapons that have them', () => {
@@ -39,6 +41,25 @@ describe('ControlsHint', () => {
     expect(keysOf(SWAP)).toEqual(['Q']);
     expect(keysOf(SALVO)).toEqual(['3', 'Click']);
     expect(keysOf(LASER)).toEqual(['4', 'Click']);
+    expect(keysOf(CHARGE)).toBeNull();
+  });
+
+  it('names the key of a weapon fired on a charge, when she carries one', () => {
+    render(
+      <ControlsHint
+        playing
+        slots={weaponSlots(
+          { weapons: [TEST_GUN, TEST_CHARGED_RIFLE] },
+          {
+            weapons: [TEST_GUN.id, TEST_CHARGED_RIFLE.id],
+          },
+        )}
+        onPlay={() => {}}
+      />,
+    );
+
+    expect(keysOf(CHARGE)).toEqual(['2', 'Click']);
+    expect(keysOf(SALVO)).toBeNull();
   });
 
   it('follows a loadout of two: its keys, Q, her laser on 2, and no salvo she does not carry', () => {

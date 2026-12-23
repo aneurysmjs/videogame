@@ -30,6 +30,7 @@ export const SOUND_NAMES = [
   'reload',
   'reloaded',
   'dryFire',
+  'chargedShot',
 ] as const;
 
 export type SoundName = (typeof SOUND_NAMES)[number];

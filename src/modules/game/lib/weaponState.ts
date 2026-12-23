@@ -33,9 +33,10 @@ import {
  *
  * **The lifecycle** (`WeaponPhase`) is read off a record, never kept beside it, so the two cannot
  * disagree. Its operations each take a record and what it is read with (`WeaponContext`) and give
- * the record after: `update` (time passes), `canFire` / `fire`, `canReload` / `reload`, and
- * `unequip`. Which key she has picked, and how far a switch to it has gone, are her inventory's
- * (`lib/inventory.ts`, phase 10): a weapon reads its part in a switch off it (`equipping`,
+ * the record after: `update` (time passes), `canFire` / `fire`, `canReload` / `reload`,
+ * `unequip`, and `holdCharge` (a charge kept: `lib/charge.ts`). Which key she has picked, and how
+ * far a switch to it has gone, are her inventory's (`lib/inventory.ts`, phase 10): a weapon reads
+ * its part in a switch off it (`equipping`,
  * `unequipping`), and keeps none of it. A transition its phase does not allow gives back the very
  * record it was given. When the trigger asks for a shot
  * is the firing engine's, by the weapon's mode (`pullTrigger`, `lib/fire.ts`: what it asks is kept
@@ -73,6 +74,13 @@ export interface WeaponState {
    * handling. A shot adds to it (`recoil`); it comes back once the weapon stops firing (`update`).
    */
   handling: Handling | null;
+  /**
+   * Seconds its trigger has been held charging it (`lib/charge.ts`): a weapon that fires on a
+   * charge of its own fires by itself once it is full. `null` while it is not charging, and for
+   * every other weapon. Counted by the step (`stepCharge`), kept here (`holdCharge`), and dropped
+   * when it is let go of or fires.
+   */
+  charge: number | null;
 }
 
 /** Her weapons as they are now, by weapon id: one not in it is ready, its magazine full. */
@@ -85,6 +93,7 @@ export const READY_WEAPON: WeaponState = {
   magazine: null,
   heat: null,
   handling: null,
+  charge: null,
 };
 
 /** Every weapon ready, full and cold: as a game starts. */
@@ -112,6 +121,8 @@ export function setWeapon(weapons: WeaponStates, id: string, weapon: WeaponState
  * - `firing`: it fires over time: a salvo of it is on its way out (its grenades leave at the
  *   salvo's own pace, its cooldown aside, and nothing cuts it short), or its beam is on (it stays
  *   on while the trigger is held, its cooldown aside).
+ * - `charging`: its trigger is held on a charge (`lib/charge.ts`): it fires by itself once full,
+ *   and let go of first, it is `ready` again, nothing fired.
  * - `reloading`: its magazine fills: it does not fire.
  * - `overheated`: its beam was on until it was too hot, and it does not fire until it has cooled
  *   right down (`lib/heat.ts`). It cools on in her hand or not.
@@ -125,7 +136,8 @@ export function setWeapon(weapons: WeaponStates, id: string, weapon: WeaponState
  * between stances (lowered, ready, aimed) are still drawn only (`WEAPON.raise`, `WEAPON.lower`). One
  * shot, rocket or grenade is a step: the weapon goes from `ready` to `coolingDown` in it. A beam
  * coming on is a shot too: from `ready` to `firing`, and `coolingDown` once it goes off, if its rate
- * says so.
+ * says so. A charged shot goes from `ready` to `charging` on a press, and from `charging` to
+ * `coolingDown` (or `reloading`, its last round gone) in the step it comes to full.
  */
 export type WeaponPhase =
   | 'unequipped'
@@ -133,6 +145,7 @@ export type WeaponPhase =
   | 'unequipping'
   | 'ready'
   | 'firing'
+  | 'charging'
   | 'reloading'
   | 'overheated'
   | 'coolingDown';
@@ -178,6 +191,9 @@ export function weaponPhase(
   if (sending) {
     return 'firing';
   }
+  if (weapon.charge !== null) {
+    return 'charging';
+  }
 
   return weapon.cooldown > 0 ? 'coolingDown' : 'ready';
 }
@@ -187,8 +203,8 @@ function roundsOf(weapon: WeaponState, { magazine }: WeaponContext): number | nu
   return magazine && magazineOf(weapon.magazine, magazine).rounds;
 }
 
-/** The phases in which a weapon is up in her hand: ready, firing or cooling down. */
-const UP: readonly WeaponPhase[] = ['ready', 'firing', 'coolingDown'];
+/** The phases in which a weapon is up in her hand: ready, firing, charging or cooling down. */
+const UP: readonly WeaponPhase[] = ['ready', 'firing', 'charging', 'coolingDown'];
 
 /** The phases in which a weapon is not hers to use: put away, or in a switch. */
 const AWAY: readonly WeaponPhase[] = ['unequipped', 'equipping', 'unequipping'];
@@ -212,19 +228,21 @@ export function outOfRounds(weapon: WeaponState, context: WeaponContext): boolea
 
 /**
  * It may fire now: ready, or firing over time (a salvo's grenades keep their own pace, a beam
- * stays on), with a round in it. Not put away, not while she is down, not cooling down, reloading,
- * overheated or empty.
+ * stays on), or charging (it fires once full), with a round in it. Not put away, not while she is
+ * down, not cooling down, reloading, overheated or empty.
  */
 export function canFire(weapon: WeaponState, context: WeaponContext): boolean {
   const phase = weaponPhase(weapon, context);
 
-  return (phase === 'ready' || phase === 'firing') && loaded(weapon, context);
+  return (
+    (phase === 'ready' || phase === 'firing' || phase === 'charging') && loaded(weapon, context)
+  );
 }
 
 /**
  * It fired a shot, a rocket or a grenade, or its beam came on: it waits its interval, one of the
- * shots asked of it is spent, and a round has left its magazine. Refused (the same record) when
- * it may not fire.
+ * shots asked of it is spent, a round has left its magazine, and a charge it was in is spent.
+ * Refused (the same record) when it may not fire.
  */
 export function fire(weapon: WeaponState, context: WeaponContext): WeaponState {
   if (!canFire(weapon, context)) {
@@ -238,6 +256,7 @@ export function fire(weapon: WeaponState, context: WeaponContext): WeaponState {
     cooldown: context.interval,
     pending: Math.max(0, weapon.pending - 1),
     magazine: now ? { ...now, rounds: now.rounds - 1, loading: null } : weapon.magazine,
+    charge: null,
   };
 }
 
@@ -270,6 +289,21 @@ export function ask(weapon: WeaponState, pending: number, context: WeaponContext
 }
 
 /**
+ * Its charge is now `charged` seconds (`stepCharge`, `lib/charge.ts`; `null`: none, let go of or
+ * fired). Refused (the same record) when it is not in her hand or in a switch, where nothing
+ * charges, and the same record when it is charged as much already.
+ */
+export function holdCharge(
+  weapon: WeaponState,
+  charged: number | null,
+  context: WeaponContext,
+): WeaponState {
+  return AWAY.includes(weaponPhase(weapon, context)) || charged === weapon.charge
+    ? weapon
+    : { ...weapon, charge: charged };
+}
+
+/**
  * It may begin a reload: it has a magazine that is not full, with spare rounds to fill it from (or
  * no reserve), up in her hand (not in a switch), and is neither reloading already nor sending a
  * salvo (which a reload never cuts short).
@@ -298,15 +332,15 @@ export function reload(weapon: WeaponState, context: WeaponContext): WeaponState
 }
 
 /**
- * `weapon` let go of: a reload it was in called off (its rounds stay as they were), and the shots
- * asked of it dropped (a press kept, the rest of a burst), so it does not fire as it comes back.
- * Its cooldown runs on.
+ * `weapon` let go of: a reload it was in called off (its rounds stay as they were), the shots
+ * asked of it dropped (a press kept, the rest of a burst), so it does not fire as it comes back,
+ * and a charge it was in called off, nothing fired. Its cooldown runs on.
  */
 function letGo(weapon: WeaponState): WeaponState {
-  const { magazine, pending } = weapon;
+  const { magazine, pending, charge } = weapon;
   const reloading = magazine !== null && magazine.loading !== null;
 
-  if (!reloading && pending === 0) {
+  if (!reloading && pending === 0 && charge === null) {
     return weapon;
   }
 
@@ -314,6 +348,7 @@ function letGo(weapon: WeaponState): WeaponState {
     ...weapon,
     pending: 0,
     magazine: reloading ? { ...magazine, loading: null } : magazine,
+    charge: null,
   };
 }
 
@@ -331,14 +366,14 @@ export function unequipAll(weapons: WeaponStates): WeaponStates {
 }
 
 /**
- * Every magazine full again, its spare rounds too, every weapon cold, and her aim settled (she came
- * back), each cooldown running on as it was.
+ * Every magazine full again, its spare rounds too, every weapon cold, her aim settled and nothing
+ * charging (she came back), each cooldown running on as it was.
  */
 export function refill(weapons: WeaponStates): WeaponStates {
   return Object.fromEntries(
     Object.entries(weapons).map(([id, weapon]) => [
       id,
-      { ...weapon, magazine: null, heat: null, handling: null },
+      { ...weapon, magazine: null, heat: null, handling: null, charge: null },
     ]),
   );
 }

@@ -104,6 +104,16 @@ A recording added by the project's owner, as it came: mono MP3 at 44.1 kHz, 0.34
 filled in. A grenade's blast is the rocket's (`rocket-launcher-explosion.mp3`), and its bounce the
 pieces' clank (`piece-clank.wav`), until it has recordings of its own.
 
+## The PTR41's shot
+
+| File              | Plays when                                               |
+| ----------------- | -------------------------------------------------------- |
+| `ptr-41-shot.mp3` | the PTR41 fires, once its charge is full (`chargedShot`) |
+
+A recording added by the project's owner, as it came: stereo MP3 at 24 kHz, 2.62 s, peak 0 dB,
+its sound starting about 43 ms in. Where it came from and under what license: to be filled in.
+Its charge makes no sound.
+
 ## A weapon's reload
 
 | File                  | Plays when                                                         |

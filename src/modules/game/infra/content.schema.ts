@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CAMERA_FIELDS, type CameraSettings } from '@/modules/game/lib/camera';
 import { CLIP_FILES } from '@/modules/game/lib/character';
+import type { ChargeTuning } from '@/modules/game/lib/charge';
 import type {
   CameraDefinition,
   CharacterDefinition,
@@ -167,6 +168,19 @@ export const switchTuningSchema = groupSchema(TUNING_FIELDS.switches);
 /** The salvo a grenade launcher charges: the editor's rows (`TUNING_FIELDS.salvos`). */
 export const salvoTuningSchema = groupSchema(TUNING_FIELDS.salvos);
 
+/** How long a weapon's charge takes, as the editor changes it: its rows (`TUNING_FIELDS.charges`). */
+export const chargeTuningSchema = groupSchema(TUNING_FIELDS.charges);
+
+/**
+ * A weapon's charge in its file: the editor's rows, and the look of the laser it shows while it
+ * charges, if it shows one (its file's alone, as a magazine's reserve is): a colour, and a core
+ * from 2 mm to 10 cm thick.
+ */
+export const chargeSchema = z.strictObject({
+  ...groupShape(TUNING_FIELDS.charges),
+  laser: z.strictObject({ color: colourSchema, width: z.number().min(0.002).max(0.1) }).optional(),
+}) satisfies z.ZodType<ChargeTuning>;
+
 /** How fast a weapon fires, as the editor changes it: its rows (`TUNING_FIELDS.fires`). */
 export const fireSettingsSchema = groupSchema(TUNING_FIELDS.fires);
 
@@ -332,6 +346,7 @@ export const weaponDefinitionSchema = z.strictObject({
   launcher: launcherSchema.optional(),
   grenade: grenadeSchema.optional(),
   salvo: strictGroupSchema(TUNING_FIELDS.salvos).optional(),
+  charge: chargeSchema.optional(),
 }) satisfies z.ZodType<WeaponDefinition>;
 
 /** The keys `T` may lack. */

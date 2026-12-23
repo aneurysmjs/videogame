@@ -183,8 +183,10 @@ export interface PlayerView {
   /** How the player is moving, for aiming ahead of them. Standing still when left out. */
   velocity?: Vec3;
   /**
-   * The player's laser while its beam is on, from the muzzle to where it ends. It cuts whatever
-   * it sweeps across, so those fighting get out of its way.
+   * The player's laser while its beam is on, or the warning laser of a weapon she charges (her
+   * PTR41: `GameState.charging`), from the muzzle to where it ends. A beam cuts whatever it sweeps
+   * across, and a warning laser says where a shot is about to go, so those fighting get out of the
+   * way of either.
    */
   beam?: { from: Vec3; to: Vec3 } | null;
 }
@@ -340,8 +342,9 @@ export const ENEMY = {
   /** A hit puts off its next shot by at least this long: time it spends getting out of the way. */
   flinch: 1.2,
   /**
-   * The player's laser beam passing this close makes it do the same, and give up a shot it was
-   * winding up: it goes behind something if it can, and straight away from the beam if not.
+   * The player's laser beam (or a charging weapon's warning laser) passing this close makes it do
+   * the same, and give up a shot it was winding up: it goes behind something if it can, and
+   * straight away from the beam if not.
    */
   beamRoom: 2.5,
   /**

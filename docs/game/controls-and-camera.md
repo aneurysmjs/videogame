@@ -163,7 +163,13 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   60 over her weapon's fire `rate` seconds (see Weapons); a click during the cooldown is kept
   (the record's `pending`, by the firing engine, `pullTrigger`, for every automatic weapon) so
   a quick tap is never lost, and dropped as she puts it away or goes down. With her laser in
-  hand the same button holds its beam on.
+  hand the same button holds its beam on. With the PTR41 it charges: held, its warning laser runs
+  along the line from the muzzle to the crosshair's point and the border of the circle round
+  the crosshair fills (the `AimAreaRing`, `GameEvents.onCharge`); full, it fires by itself along
+  the crosshair as it is then, or at the enemy its aim area has locked onto (an enemy in sight
+  within 3° of the crosshair, inside that circle: the laser and the shot go to it, the camera
+  does not); let go of first, nothing fires (see Weapons, "A shot fired on a charge"). The button
+  taken away (the lock lost, blur) calls a charge off as letting go does.
   Projectiles are swept along their whole step against blocks and the floor (they are far too
   fast for the player's no-sweep collision); both leave a short-lived impact. Every ray of the
   rules (the aim, a shot, a sweep, the laser's beam) is one `castRay` (`lib/hitscan.ts`). She already faces

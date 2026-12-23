@@ -1,4 +1,5 @@
 import { PHYSICS } from '@/modules/game/lib/bodies';
+import type { ChargeTuning } from '@/modules/game/lib/charge';
 import type {
   CharacterDefinition,
   Content,
@@ -137,6 +138,7 @@ export type WeaponTuningGroups = Pick<
   | 'launchers'
   | 'grenades'
   | 'salvos'
+  | 'charges'
 >;
 
 /**
@@ -174,6 +176,11 @@ export interface TunedWeapon {
   grenade: GrenadeTuning | null;
   /** The salvo it charges (`Tuning.salvos`); `null`: it fires as the trigger says. */
   salvo: SalvoTuning | null;
+  /**
+   * The charge it fires on (its file's laser, at the tuning's duration: `Tuning.charges`); `null`:
+   * it fires as the trigger says.
+   */
+  charge: ChargeTuning | null;
 }
 
 /**
@@ -203,6 +210,8 @@ export function tunedWeapon(definition: WeaponDefinition, tuning: WeaponTuningGr
     // The editor changes some of a grenade's settings: the rest stay as the file has them.
     grenade: definition.grenade ? { ...definition.grenade, ...tuning.grenades[id] } : null,
     salvo: definition.salvo ? (tuning.salvos[id] ?? definition.salvo) : null,
+    // The editor changes how long a charge takes: its laser stays as the file has it.
+    charge: definition.charge ? { ...definition.charge, ...tuning.charges[id] } : null,
   };
 }
 
@@ -368,14 +377,14 @@ export function carriersOf(content: Pick<Content, 'characters' | 'enemies'>, id:
 }
 
 /**
- * What is wrong with how a weapon fires: what is charged is a salvo, so a weapon fires on a charge
- * exactly when it has one; a burst says how many shots a press asks for, and only a burst does;
- * a beam (`continuous`) fires no rockets, grenades or salvo, and has no magazine to empty; only
- * a beam heats; and only shots hit at once, and handle (recoil and spread), not rockets, grenades
- * nor a beam.
+ * What is wrong with how a weapon fires: what is charged is a salvo or a charge of its own, so a
+ * weapon fires on a charge exactly when it has one of them, never both; a burst says how many shots
+ * a press asks for, and only a burst does; a beam (`continuous`) fires no rockets, grenades or
+ * salvo, and has no magazine to empty; only a beam heats; and only shots hit at once, handle
+ * (recoil and spread) and are charged, not rockets, grenades nor a beam.
  */
 function fireProblems(weapon: WeaponDefinition): string[] {
-  const { id, fire, salvo, launcher, grenade, magazine, heat, hitscan, handling } = weapon;
+  const { id, fire, salvo, launcher, grenade, magazine, heat, hitscan, handling, charge } = weapon;
   const beam = firesBeam(weapon);
   const problems: string[] = [];
   /** Whether it has what fires something other than shots (a salvo too, refused without grenades). */
@@ -389,12 +398,24 @@ function fireProblems(weapon: WeaponDefinition): string[] {
         ? 'a salvo'
         : 'fires a beam ("continuous")';
 
-  if (fire.mode === 'charge' && !salvo) {
-    problems.push(`The weapon ${id} fires on a charge and has no salvo: it has nothing to charge.`);
+  if (fire.mode === 'charge' && !salvo && !charge) {
+    problems.push(
+      `The weapon ${id} fires on a charge and has neither a salvo nor a charge: it has nothing to charge.`,
+    );
   }
   if (fire.mode !== 'charge' && salvo) {
     problems.push(
       `The weapon ${id} has a salvo and fires "${fire.mode}": a salvo is charged, so its fire's mode is "charge".`,
+    );
+  }
+  if (fire.mode !== 'charge' && charge) {
+    problems.push(
+      `The weapon ${id} has a charge and fires "${fire.mode}": it fires once charged, so its fire's mode is "charge".`,
+    );
+  }
+  if (salvo && charge) {
+    problems.push(
+      `The weapon ${id} has both a salvo and a charge: what it charges is one or the other.`,
     );
   }
   if (fire.mode === 'burst' && fire.burst === undefined) {
@@ -425,6 +446,11 @@ function fireProblems(weapon: WeaponDefinition): string[] {
   if (handling && firesNoShots) {
     problems.push(
       `The weapon ${id} has a handling and ${notShots}: only shots spread and kick her aim, not rockets, grenades nor a beam.`,
+    );
+  }
+  if (charge && firesNoShots && !salvo) {
+    problems.push(
+      `The weapon ${id} has a charge and ${notShots}: only shots are charged, not rockets, grenades nor a beam.`,
     );
   }
 
@@ -498,7 +524,8 @@ function characterWeaponProblems({
 /**
  * What is wrong with what an enemy carries: an enemy fires what its weapon fires, shots or rockets.
  * Grenades are a character's alone, and so are a beam, shots that hit at once, a handling (its AI
- * aims its own) and reloading: an enemy's weapon with a magazine would fire on without one.
+ * aims its own), a charge (its AI says when it fires) and reloading: an enemy's weapon with a
+ * magazine would fire on without one.
  */
 function enemyWeaponProblems({ enemies, weapons }: Pick<Content, 'enemies' | 'weapons'>): string[] {
   return enemies.flatMap(({ id, weapon: named }) => {
@@ -528,6 +555,11 @@ function enemyWeaponProblems({ enemies, weapons }: Pick<Content, 'enemies' | 'we
       ...(weapon.magazine
         ? [
             `${id} carries "${named}", which has a magazine: only a character reloads, so it would fire on without one.`,
+          ]
+        : []),
+      ...(weapon.charge
+        ? [
+            `${id} carries "${named}", which fires on a charge: an enemy's AI says when it fires, and only a character charges a shot.`,
           ]
         : []),
     ];

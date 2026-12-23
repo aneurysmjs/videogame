@@ -1,4 +1,5 @@
 import type { CameraSettings } from '@/modules/game/lib/camera';
+import type { ChargeTuning } from '@/modules/game/lib/charge';
 import {
   type Content,
   type EnemyDefinition,
@@ -181,6 +182,22 @@ export const TEST_BURST_FIRE: FireTuning = Object.freeze({ mode: 'burst', rate: 
 export const TEST_HITSCAN: HitscanTuning = Object.freeze({ range: 30 });
 
 /**
+ * A charge of half a second (30 steps) with a red warning laser: what makes `TEST_CHARGED_RIFLE`
+ * fire on a charge.
+ */
+export const TEST_CHARGE: ChargeTuning = Object.freeze({
+  duration: 0.5,
+  aimArea: 0,
+  laser: Object.freeze({ color: '#ff3030', width: 0.02 }),
+});
+
+/** Fired on a charge (`TEST_CHARGE`), at most once a second. */
+export const TEST_CHARGE_FIRE: FireTuning = Object.freeze({ mode: 'charge', rate: 60 });
+
+/** A magazine of one round, reloaded in a second (60 steps): a charged shot, then a reload. */
+export const TEST_ONE_ROUND: MagazineTuning = Object.freeze({ rounds: 1, reload: 1 });
+
+/**
  * What the grenade launcher's grenades do: bursting on the first thing they
  * touch or after 3 s, a blast 6 m across its radius taking 100 at its centre and nothing at its
  * edge, throwing her 12 m/s and pushing what moves freely with 400 N·s; a ball 12 cm across its
@@ -340,6 +357,9 @@ export const TEST_TUNING: Tuning = {
   grenades: { 'grenade-launcher': grenadeSettingsOf(TEST_GRENADES) },
   // The test launcher fires a grenade at a time: a salvo's tests give it one (`TEST_SALVO`).
   salvos: {},
+  // No weapon of the fixtures' content charges: the tests of charging give her
+  // `TEST_CHARGED_RIFLE`, and read its charge from its file.
+  charges: {},
   enemySounds: {
     enemyType1: { animations: NO_ANIMATION_SOUNDS, behaviours: [] },
     enemyType2: {
@@ -526,6 +546,25 @@ export const TEST_ASSAULT_RIFLE: WeaponDefinition = {
 };
 
 /**
+ * Her gun fired on a charge, made only of fixture data: held from a press for half a second
+ * (`TEST_CHARGE`, `TEST_CHARGE_FIRE`), it fires by itself one shot that hits at once out to 30 m
+ * (`TEST_HITSCAN`) and takes 100 off whom it hits, then reloads its one round for a second
+ * (`TEST_ONE_ROUND`); its red laser shows along her aim while it charges. Every part the shipped
+ * PTR41 plays with, but its recoil, aim and switch. Not in `TEST_CONTENT`: the tests of charging
+ * give it to her on key 1.
+ */
+export const TEST_CHARGED_RIFLE: WeaponDefinition = {
+  ...TEST_GUN,
+  id: 'charged-rifle',
+  label: 'Charged rifle',
+  tuning: { speed: 60, damage: 100 },
+  fire: TEST_CHARGE_FIRE,
+  hitscan: TEST_HITSCAN,
+  magazine: TEST_ONE_ROUND,
+  charge: TEST_CHARGE,
+};
+
+/**
  * Her laser with a heat (`TEST_HEAT`): its beam overheats after a second on, and is off for half a
  * second while it cools. Not in `TEST_CONTENT`: the tests of heat put it in, under the laser's id.
  */
@@ -603,6 +642,7 @@ export const TEST_SOUNDS: NamedSounds = {
   reload: { file: 'reload.wav', volume: 0.5, variation: 0.04 },
   reloaded: { file: 'reloaded.wav', volume: 0.5, variation: 0.04 },
   dryFire: { file: 'dry-fire.wav', volume: 0.4, variation: 0.08 },
+  chargedShot: { file: 'charged-shot.wav', volume: 0.7, variation: 0.02 },
 };
 
 /** What a test says of a type of enemy: who it is, and anything that differs from the soldier. */

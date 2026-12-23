@@ -129,6 +129,7 @@ gives each number a weapon's parts have, so the rows differ by what it fires:
 | Direct hit bonus                | `tuning.damage`                                     | rockets, grenades        |
 | Grenades per salvo              | `salvo.count`                                       | a salvo                  |
 | Fire rate (/min)                | `fire.rate`                                         | single, automatic, burst |
+| Charge time (s)                 | `charge.duration`                                   | a charge of its own      |
 | Damage per second, with reloads | `sustainedDamage`                                   | shots, hitscan           |
 | Shot speed (m/s)                | `tuning.speed`                                      | shots that fly           |
 | Range (m)                       | `hitscan.range`, `launcher.range`, `salvo.maxRange` | those                    |
@@ -141,8 +142,10 @@ rounds a fire interval apart (`intervalOf`), then its reload, which begins as th
 leaves; the next shot waits for both its reload and its interval. Without a magazine, a shot
 every interval. As shipped: her assault rifle 132 (25 × 30 over 29 × 0.12 s + 2.2 s), her rocket
 launcher 40 blast and 10 direct over 3.5 m, 20 a minute, 60 m; her grenade launcher 100 over 6 m,
-6 a salvo out to 20 m; her laser 4 s before it overheats, 2 s to cool. A weapon retuned in the
-editor shows its new numbers: the screen is given the tuning.
+6 a salvo out to 20 m; her laser 4 s before it overheats, 2 s to cool; the PTR41 100, a 1.2 s
+charge, 120 m, a magazine of 1 reloaded in 1.5 s (no fire rate nor damage a second: it fires
+once its charge is full, not at a rate). A weapon retuned in the editor shows its new numbers:
+the screen is given the tuning.
 
 ## The characters' picker
 

@@ -33,7 +33,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`switching`: the weapon in her hands and how far up it is, `null` once it is up; see
     Weapons, "Switching her weapons"), her weapons as they are now
     (`weapons`, a record each by weapon id: its cooldown, the shots asked of it, its
-    magazine and spare rounds, and its heat, see Weapons), the shots of each gun she carries (`shots`, a `HerShots`: a `Shots` by the gun's id, `gunsOf`: those in flight, and the tracers of those that hit at once, drawn only), her `salvo` and what is drawn of it
+    magazine and spare rounds, its heat, and the seconds its charge has filled, see Weapons), the
+    charge of the weapon in her hand and its warning laser (`charging`, a `Charging`: how full,
+    0 to 1, whole in the step it fires; the laser's line, `null` that step; the enemy it is
+    locked onto, `locked`; `null` while nothing charges; see Weapons, "A shot fired on a charge"), the shots of each gun she carries (`shots`, a `HerShots`: a `Shots` by the gun's id, `gunsOf`: those in flight, and the tracers of those that hit at once, drawn only), her `salvo` and what is drawn of it
     (`targeting`), what her laser's beam is doing (`laser`) and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
     (`rockets`), the grenades (`grenades`), the explosions going off (`explosions`), the
     backblasts behind the tubes (`backblasts`, drawn only), the drones
@@ -67,8 +70,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     hand fires if it may, a round spent, then a reload begins; a gun with a `handling` aims
     its shot along the crosshair's ray turned by its recoil and rolls it within its spread,
     then climbs (`turnAim`, `spreadShot`, `recoil`: phase 9); a gun with a `hitscan` finds
-    what its shot hits there, hit with the others in the hits; a launcher with a salvo charges
-    and sends it here, a grenade a step at most); the drones; hits; the rockets and the grenades (sent into the physics engine's
+    what its shot hits there, hit with the others in the hits; a weapon with a charge of its own
+    fills it while its trigger is held, shows its warning laser along the line its shot would
+    take (`scanLine`), and fires by itself the step it is full (`stepCharge`); a launcher with a
+    salvo charges and sends it here, a grenade a step at most); the drones; hits; the rockets and the grenades (sent into the physics engine's
     world, stepped once, there, then read), in one call (`stepProjectiles`, see Weapons), every
     burst an explosion and a dud rocket's hit a blow; the backblasts of the rockets fired this
     step, whoever is behind a tube hurt and thrown; the pieces; the laser's beam, on while its trigger is held, a cut a step at most;
@@ -144,7 +149,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   a magazine (rounds, of how many, and its reload, in twentieths) or a heat (in twentieths,
   and whether it is overheated) changes, `sameWeaponHud`; `onSpread(pixels)` the `Crosshair`:
   how far from the middle the next shot of the weapon in her hand may land, in half pixels,
-  when it changes, read off the state after each step with `spreadOf`).
+  when it changes, read off the state after each step with `spreadOf`; `onCharge(share)` the
+  `AimAreaRing`'s border (the `ChargeIndicator` for a weapon with no aim area): how full the charge of the weapon in her hand is, to the hundredth, when it
+  changes, read off the state after each step with `chargeOf`; `onAimArea(pixels)` the
+  `AimAreaRing` and whether the `ChargeIndicator` gives way to it: how far round the crosshair the aim area of
+  the weapon in her hand reaches, in half pixels, 0 for none, when it changes and on a new
+  game's first frame, read with `aimAreaOf`).
   When the
   HUD needs more
   game state, add a callback there; React never touches three.js objects. The score and health

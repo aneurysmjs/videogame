@@ -353,7 +353,10 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   `TEST_HITSCAN_GUN`, her gun with shots that hit at once (`TEST_HITSCAN`: out to 30 m),
   `TEST_HANDLING_GUN`, her gun climbing and spreading as it fires (`TEST_HANDLING`: a 1° cone,
   a degree up a shot, back at 10° a second), `TEST_ASSAULT_RIFLE`, her gun with all three and
-  `TEST_MAGAZINE` (every part of the shipped assault rifle but its switch), and
+  `TEST_MAGAZINE` (every part of the shipped assault rifle but its switch),
+  `TEST_CHARGED_RIFLE`, her gun fired on a charge as the PTR41 is (`TEST_CHARGE_FIRE`; its
+  charge `TEST_CHARGE`: half a second, no aim area, a red laser; hitscan as `TEST_HITSCAN`; a magazine of one,
+  `TEST_ONE_ROUND`, reloaded in a second; 100 damage), and
   `TEST_SWITCHING_CONTENT`, `TEST_CONTENT` with
   her weapons taking time to switch (`TEST_SWITCH`: up in 15 steps, away in 10; her launcher
   `TEST_HEAVY_SWITCH`: 30 and 20). The step's tests play on them

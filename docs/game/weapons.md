@@ -61,7 +61,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     is ready (her assault rifle, the enemies' rifles). `burst`: a press asks for `fire.burst`
     shots (2 to 10), fired at its rate whether the trigger stays held or not, and a press on its
     way asks nothing more (no shipped weapon yet: `TEST_BURST_RIFLE` in the tests). `charge`:
-    held, it charges, and let go it fires (a grenade launcher's salvo, the one thing charged).
+    held, it charges: a grenade launcher's salvo fires as it is let go of, and a weapon's own
+    `charge` (the PTR41's) fires by itself once full and is called off by letting go (see "A
+    shot fired on a charge").
     `continuous`: a beam, on for as long as the trigger is held (her laser, see below); its rate
     is how often it may come on, so let go and held again it comes back once its interval is
     out (3 steps), and held on it spends nothing more. **One firing engine for every weapon**:
@@ -71,7 +73,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     for whatever is in her hand, asks her record to keep that (`ask`), and waits after each
     shot. In an enemy's hands the mode means nothing: its AI says when it fires.
     `contentProblems` (`fireProblems`) wants a weapon to fire on a charge exactly when it has a
-    salvo, in bursts exactly when it says how many shots, and a beam with no launcher, grenade,
+    salvo or a `charge` (never both, and a charge on shots only), in bursts exactly when it says
+    how many shots, and a beam with no launcher, grenade,
     salvo nor magazine, and a `heat` only on a beam. The rate is the editor's Fire rate (the Firing part of a weapon,
     `Tuning.fires`, in shots a minute, so turning it up fires faster); the mode and the burst
     are its file's alone. It replaced three numbers that said the same thing as seconds between shots: her
@@ -121,8 +124,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     the two cannot disagree: `unequipped` (not in her hand, or she is down: its cooldown runs
     on, nothing else), `ready`, `firing` (a salvo on its way out: its grenades leave at the
     salvo's own pace, the cooldown aside, and nothing cuts it short; or its beam on),
-    `reloading`, `overheated` (its heat at full: it fires again only once fully cold, phase 5)
-    and `coolingDown`; since phase 10, `equipping` (picked, and not up yet) and `unequipping`
+    `reloading`, `overheated` (its heat at full: it fires again only once fully cold, phase 5),
+    `charging` (its own charge filling, the PTR41's: it may fire, and does once full) and
+    `coolingDown`; since phase 10, `equipping` (picked, and not up yet) and `unequipping`
     (going away), read off the game's `switching` (see "Switching her weapons"). A shot, rocket
     or grenade is a step: the weapon goes from `ready` to `coolingDown` in it. Raising it to
     fire and lowering it after are drawn only (`WEAPON.raise`, `WEAPON.lower`); a switch was
@@ -136,7 +140,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     kept: refused while it is put away or she is down), `canReload` / `reload` (in her hand, a
     magazine not full with rounds to fill it from, not reloading, not sending a salvo), `loaded` (it would fire but for its cooldown: only so does it come up
     at what the trigger is held on, and a salvo go on), `outOfRounds` (a press clicks dry),
-    `unequip` (put away: its reload called off, the shots asked of it dropped), `unequipAll` (she
+    `holdCharge` (how far its charge has filled: refused put away or in a switch),
+    `unequip` (put away: its reload called off, the shots asked of it and its charge dropped), `unequipAll` (she
     went down: the same for every one) and `refill` (she came back: full, spare rounds too, and
     cold). Picking a weapon is the inventory's (`pick`, `lib/inventory.ts`, since phase 10; it
     was `equip`, in `lib/game.ts`), refused while she is down, for the key she has picked, and
@@ -950,6 +955,114 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `server/`, `createOnlineGame` and the step (`lib/game.ts`, `lib/inventory.ts`, `createGame`)
     are as they were, so no replay was run: only her default changed, and a game of her four
     plays in the step's tests as it did (`TEST_HER_FOUR`).
+- **A shot fired on a charge: the PTR41** (`lib/charge.ts`, `content/weapons/ptr41.json`;
+  the owner's request of 2026-12-23). A precision weapon: held, it charges; full, it fires by
+  itself, once. In her arsenal after the laser, and in Moltar's (his arsenal is hers); nobody's
+  own loadout, so it is played from a pick.
+  - **One more part of a weapon, not a new engine**: its file says `"fire": { "mode": "charge" }`
+    and has a `charge` (`ChargeTuning`: its `duration`, 1.2 s, its `aimArea`, 3°, and the look of
+    its warning `laser`, `color` and `width`; no laser, it charges unseen). Everything else is a part the
+    game had: a `hitscan` (120 m), a `magazine` of 1 round reloaded in 1.5 s (its recovery: the
+    reload's sounds, the HUD's bar and R as for any magazine), a `recoil` (only seen: the kick
+    and the view's turn), a `switch`, its `shot` (a thick red tracer) and its `tuning`'s damage,
+    100, so one shot downs every enemy (75, 75, 50). Its fire rate, 60 a minute, is a floor
+    inside the reload. It has no `handling`: the charge changes neither its spread nor its aim.
+  - **The rule** (`stepCharge`, pure, of the seconds charged, the trigger, whether the weapon may
+    fire and the step's time): a press begins it, while the weapon may fire (`canFire`); it fills
+    by each step while the trigger is held; in the step it reaches its duration it fires, that
+    step's trigger unread (let go of in the very step it fills, it fires: the full charge wins);
+    let go of before, or the weapon no longer able to fire (put away, she went down, it emptied),
+    it is called off: nothing fires, no round is spent. A trigger held through the reload begins
+    nothing: the next shot wants a new press. The seconds charged are the weapon's record's
+    (`WeaponState.charge`, kept by `holdCharge`, dropped by `unequip`, `unequipAll`, `fire` and
+    `refill`), counted by the step, never a clock; its phase is `charging`. A charge of a whole
+    number of steps fires on its last (`FULL_WITHIN`, as `countDown` has).
+  - **It locks onto an enemy: its aim area** (`lockOn`, `lib/charge.ts`; the owner's ask of
+    2026-12-23, after the rest). Its `aimArea` is degrees round the crosshair: an enemy up whose
+    body's middle is within it, seen from the camera, and in sight of the muzzle within its range
+    (a ray to it meets it before any block, enemy or the floor), is locked onto, the nearest the
+    crosshair if there are more. The laser then ends on it, and the shot, when it fires, goes
+    from the muzzle to its middle: `aimed` is that shot in place of the crosshair's. Once locked,
+    the lock holds out to `LOCK_HOLD` (1.5) times the area, before any other, so it neither
+    flickers at its edge nor jumps to one passing nearer; past that, behind cover or out of
+    reach, it lets go. An angle, so the area is a circle round the crosshair on the screen,
+    the same at any distance (3° is about 1.6 m across at 30 m), and the HUD draws it: the
+    `AimAreaRing`, a thin white circle round the crosshair while the weapon is in her hand
+    (`aimAreaOf`, `GameEvents.onAimArea`: pixels of the view worked out as the crosshair's
+    spread is, `spreadPixels`; about 36 px at 800 px tall), dim during a switch; its border is
+    the charge, filling as it does (see "Seen and heard"; the owner's asks of 2026-12-23, with
+    the sound below). Higher locks from further off;
+    0, never. Only the laser and the shot go to it: the camera, her aim and how she turns stay
+    hers. The lock is kept in `Charging.locked` (the enemy's id) from step to step, so it holds
+    and the shot in the step it fires goes where the laser was locked. Tested in
+    `lib/charge.test.ts` ("lockOn") and `lib/game.test.ts` (an aim 7° off a soldier misses it
+    without an area and hits it with one of 8°, her moves the same).
+  - **In the step** (part 4): the weapon's charge steps before it fires; `charged.fires` stands
+    in for `pullTrigger`'s `wants`, so the shot is fired as any hitscan shot is (`stepShooting`,
+    `fireHitscan`), aimed by `aimShot` at the crosshair as it is in that step, and hit in part 6
+    through the damage resolver. While it charges the step aims too, and the warning laser is the
+    line the shot would take: `scanLine` (`lib/shooting.ts`), which `fireHitscan` itself uses, so
+    the laser ends where the shot would land and the shot goes where the laser pointed then.
+    `GameState.charging` (`Charging`) holds what is shown: the weapon, how full (`chargeFilled`;
+    1 in the step it fires), the laser (`origin`, `end`, `striking`; `null` that step) and whom
+    it is locked onto (`locked`);
+    `null` while nothing charges, and as she goes down (part 10). `chargeOf(state)` reads how
+    full. The laser hits nothing and the rules read it once: the enemies' `PlayerView.beam`,
+    when her laser's beam is off (see Enemies).
+  - **Seen and heard**: `createChargeLaserView` (`engine/chargeLaser.ts`) draws the laser from
+    her muzzle where the weapon is drawn (`CharacterView.muzzle`, after her, as the laser's beam)
+    to the step's end: a thin core in a faint glow, a line a pixel wide so it shows at any
+    distance, and a spot where it lands, in its file's colour and width, brighter and pulsing
+    quicker as it fills. Made once, hidden while nothing charges, its geometries and materials
+    disposed with the game; nothing allocated a frame. `onCharge(share)` (`GameEvents`, to the
+    hundredth) fills the border of the `AimAreaRing`, the circle of its aim area round the
+    crosshair, in red, clockwise from twelve, drawn from the reported share alone: it follows the
+    game filling and eases only when emptying (a charge called off, or after the shot;
+    `useEmptying`, `motion-reduce` honoured). A charged weapon with no aim area, so no circle,
+    shows the same as the `ChargeIndicator`, a pie below and right of the crosshair, which fades
+    once empty; the PTR41 has an area, so its pie is never seen. Its charge is
+    silent; its shot is the named sound `chargedShot`, the owner's recording `ptr-41-shot.mp3`
+    as it came (peak 0 dB, at 0.7, twice the rifle's volume). The muzzle flash, recoil and view
+    kick are the `playerFired` event's, as every gun's.
+  - **The editor and the screen**: its Charge part tunes the duration and the aim area
+    (`Tuning.charges`, `CHARGE_FIELDS`: 0.2 to 5 s, 0 to 15°); the laser's colour and width are its file's alone
+    (`CHARGE_SETTINGS`). A draft saved before takes its file's. The loadout screen shows its
+    Charge time (`loadout.stat.charge_time`) and no fire rate nor damage a second (it does not
+    fire at a rate). The controls hint names its key (`WeaponSlot.charges`,
+    `game.controls.charge`). `contentProblems` refuses a charge beside a salvo, on a weapon not
+    fired on a charge, on rockets, grenades or a beam, and on an enemy's weapon (their AI says
+    when they fire).
+  - **Limits, as agreed with the request's own rules**: shots are found by the hitscan engine
+    (`castRay`, exact on the boxes the rules play), not by Rapier, which holds only the rockets
+    and the grenades; the laser and the shot share it, and nothing is ray-cast in three.js.
+    There is no falloff, hit location or armour for shots (see the damage resolver's "Left
+    out"): a `falloff` in `HitscanTuning` read in `fireHitscan` would be the smallest change.
+    Online, nothing fires yet (`createOnlineGame`), so there is nothing to replicate:
+    `lib/online/`, `server/` and the protocol are untouched, and the step being pure and
+    input-driven, a server stepping it would show the same charge and laser. The workbench's
+    Arena plays the first four of her arsenal (her keys are 1 to 4), so the PTR41 is played from
+    a pick on the screen.
+  - **What it changed**: the rules hash (`b0560499eb5143e6`) did not change. The content did (a
+    weapon and both arsenals), so the content hash went from `01933d02d65e2655` to
+    `c049de12fb9b95e6` (its aim area and its shot's sound included) and the levels' content versions with it: leaderboard bests start again,
+    and the game server's bundle, which holds the content, changed, so a merge redeploys it. A
+    game played without the PTR41 plays as before: the step's tests on the fixtures pass with no
+    number changed, but for the new `charge: null` in a weapon's record they spell out.
+  - **Tested**: `lib/charge.test.ts` (it fills, fires once in the step it is full, is called off
+    by letting go or by the weapon put away, a release in the filling step fires, a whole number
+    of steps fires on time), `lib/weaponState.test.ts` (`charging`, `holdCharge`, dropped by
+    `unequip`, `unequipAll` and `fire`), `lib/game.test.ts` ("her weapon fired on a charge": once,
+    in step 30 of a half-second charge, the soldier hit; its round spent and its reload begun,
+    held on it fires no more; a press while it reloads is lost; let go of early, nothing; let go
+    of as it fills, it fires; its laser follows her aim and the shot lands where it pointed in
+    that step; a switch or going down drops it; it charges in silence, its shot its one sound;
+    its aim area, as tuned, for the HUD; a soldier fighting gets out of its line),
+    `lib/content.test.ts`, `lib/hud.test.ts`, `engine/chargeLaser.test.ts`,
+    `components/AimAreaRing.test.tsx` (its border filled to the charge),
+    `components/ChargeIndicator.test.tsx` (it gives way to the circle), `hooks/useEmptying.test.ts`,
+    `components/ControlsHint.test.tsx`, `infra/tuning.schema.test.ts` and the loadout's
+    `weaponStats.test.ts`, on the fixtures `TEST_CHARGE`, `TEST_CHARGE_FIRE`, `TEST_ONE_ROUND` and
+    `TEST_CHARGED_RIFLE` (in no content until a test puts it in).
 - **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
   `content/weapons/rocket-launcher.json`): a weapon with a `launcher` (a `LauncherTuning`) fires
   rockets, not shots.

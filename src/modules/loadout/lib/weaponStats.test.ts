@@ -4,6 +4,8 @@ import type { WeaponDefinition } from '@/modules/game/lib/content';
 import {
   TEST_ASSAULT_RIFLE,
   TEST_BURST_RIFLE,
+  TEST_CHARGE,
+  TEST_CHARGED_RIFLE,
   TEST_GRENADE_LAUNCHER,
   TEST_GRENADES,
   TEST_GUN,
@@ -13,6 +15,7 @@ import {
   TEST_LASER,
   TEST_LAUNCHER,
   TEST_MAGAZINE,
+  TEST_ONE_ROUND,
   TEST_ROCKETS,
   TEST_SALVO,
   TEST_SALVO_LAUNCHER,
@@ -100,6 +103,18 @@ describe('a weapon’s numbers', () => {
     });
   });
 
+  it('are a charged shot’s damage, its charge’s seconds and its reach, and no rate: it fires itself once charged', () => {
+    const rifle = tuned(TEST_CHARGED_RIFLE);
+
+    expect(weaponStats(rifle)).toEqual({
+      damage: rifle.tuning.damage,
+      chargeTime: TEST_CHARGE.duration,
+      range: TEST_HITSCAN.range,
+      magazine: TEST_ONE_ROUND.rounds,
+      reload: TEST_ONE_ROUND.reload,
+    });
+  });
+
   it('give the seconds a weapon with a switch takes to come up', () => {
     const stats = weaponStats(tuned({ ...TEST_GUN, switch: TEST_SWITCH }));
 
@@ -151,6 +166,7 @@ describe('damage a second, reloads included', () => {
     expect(sustainedDamage(tuned(TEST_LAUNCHER))).toBeNull();
     expect(sustainedDamage(tuned(TEST_SALVO_LAUNCHER))).toBeNull();
     expect(sustainedDamage(tuned(TEST_LASER))).toBeNull();
+    expect(sustainedDamage(tuned(TEST_CHARGED_RIFLE))).toBeNull();
   });
 });
 
@@ -163,6 +179,7 @@ describe('the weapons’ stat table', () => {
       TEST_LAUNCHER,
       TEST_SALVO_LAUNCHER,
       TEST_HOT_LASER,
+      TEST_CHARGED_RIFLE,
       { ...TEST_GUN, switch: TEST_SWITCH },
     ].flatMap((weapon) => Object.keys(weaponStats(tuned(weapon))) as WeaponStat[]),
   );

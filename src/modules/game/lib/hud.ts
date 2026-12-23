@@ -195,6 +195,11 @@ export interface WeaponSlot {
   fires: WeaponCategory;
   /** It charges a salvo while the trigger is held (`salvo`): the controls name its key. */
   salvo: boolean;
+  /**
+   * It fires on a charge of its own (`charge`): held, it fires by itself once full. The controls
+   * name its key.
+   */
+  charges: boolean;
 }
 
 /**
@@ -218,6 +223,7 @@ export function weaponSlots(
       reloads: fires === 'rockets',
       fires,
       salvo: weapon.salvo !== undefined,
+      charges: weapon.charge !== undefined,
     };
   });
 }

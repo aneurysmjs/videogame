@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  TEST_CHARGED_RIFLE,
   TEST_CONTENT,
   TEST_GRENADE_LAUNCHER,
   TEST_GUN,
@@ -233,20 +234,56 @@ describe('sameWeaponHud', () => {
 describe('weaponSlots', () => {
   it('puts the weapons of her loadout on her keys in its order, named as their definitions name them', () => {
     expect(weaponSlots(TEST_CONTENT, TEST_CONTENT.characters[0].loadout)).toEqual([
-      { key: 1, label: TEST_GUN.label, reloads: false, fires: 'shots', salvo: false },
-      { key: 2, label: TEST_LAUNCHER.label, reloads: true, fires: 'rockets', salvo: false },
+      {
+        key: 1,
+        label: TEST_GUN.label,
+        reloads: false,
+        fires: 'shots',
+        salvo: false,
+        charges: false,
+      },
+      {
+        key: 2,
+        label: TEST_LAUNCHER.label,
+        reloads: true,
+        fires: 'rockets',
+        salvo: false,
+        charges: false,
+      },
     ]);
     expect(weaponSlots(TEST_CONTENT, TEST_HER_FOUR)).toEqual([
-      { key: 1, label: TEST_GUN.label, reloads: false, fires: 'shots', salvo: false },
-      { key: 2, label: TEST_LAUNCHER.label, reloads: true, fires: 'rockets', salvo: false },
+      {
+        key: 1,
+        label: TEST_GUN.label,
+        reloads: false,
+        fires: 'shots',
+        salvo: false,
+        charges: false,
+      },
+      {
+        key: 2,
+        label: TEST_LAUNCHER.label,
+        reloads: true,
+        fires: 'rockets',
+        salvo: false,
+        charges: false,
+      },
       {
         key: 3,
         label: TEST_GRENADE_LAUNCHER.label,
         reloads: false,
         fires: 'grenades',
         salvo: false,
+        charges: false,
       },
-      { key: 4, label: TEST_LASER.label, reloads: false, fires: 'beam', salvo: false },
+      {
+        key: 4,
+        label: TEST_LASER.label,
+        reloads: false,
+        fires: 'beam',
+        salvo: false,
+        charges: false,
+      },
     ]);
   });
 
@@ -255,15 +292,38 @@ describe('weaponSlots', () => {
     const content = { weapons: [TEST_GUN, TEST_SALVO_LAUNCHER] };
 
     expect(weaponSlots(content, { weapons: [TEST_GUN.id, TEST_SALVO_LAUNCHER.id] })).toEqual([
-      expect.objectContaining({ key: 1, salvo: false }),
+      expect.objectContaining({ key: 1, salvo: false, charges: false }),
       expect.objectContaining({ key: 2, fires: 'grenades', salvo: true }),
+    ]);
+  });
+
+  it('says which fires itself on a charge, for the controls to name its key', () => {
+    const content = { weapons: [TEST_GUN, TEST_CHARGED_RIFLE] };
+
+    expect(weaponSlots(content, { weapons: [TEST_GUN.id, TEST_CHARGED_RIFLE.id] })).toEqual([
+      expect.objectContaining({ key: 1, charges: false }),
+      expect.objectContaining({ key: 2, fires: 'hitscan', salvo: false, charges: true }),
     ]);
   });
 
   it('puts any weapon on any key: two carried are on 1 and 2, a launcher first reloading on 1', () => {
     expect(weaponSlots(TEST_CONTENT, { weapons: [TEST_LAUNCHER.id, TEST_LASER.id] })).toEqual([
-      { key: 1, label: TEST_LAUNCHER.label, reloads: true, fires: 'rockets', salvo: false },
-      { key: 2, label: TEST_LASER.label, reloads: false, fires: 'beam', salvo: false },
+      {
+        key: 1,
+        label: TEST_LAUNCHER.label,
+        reloads: true,
+        fires: 'rockets',
+        salvo: false,
+        charges: false,
+      },
+      {
+        key: 2,
+        label: TEST_LASER.label,
+        reloads: false,
+        fires: 'beam',
+        salvo: false,
+        charges: false,
+      },
     ]);
   });
 });
