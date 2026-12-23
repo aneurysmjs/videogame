@@ -20,6 +20,7 @@ import { CutsTab } from '@/modules/studio/components/CutsTab';
 import { FitTab } from '@/modules/studio/components/FitTab';
 import { type LevelPlay, LevelTab } from '@/modules/studio/components/LevelTab';
 import { useStudioTranslation } from '@/modules/studio/hooks/useStudioTranslation';
+import type { SavePortrait } from '@/modules/studio/infra/contentSave';
 import { contentChanges } from '@/modules/studio/lib/contentDiff';
 
 type Tab = 'assets' | 'fit' | 'camera' | 'level' | 'arena' | 'cuts';
@@ -27,6 +28,8 @@ type Tab = 'assets' | 'fit' | 'camera' | 'level' | 'arena' | 'cuts';
 interface WorkbenchProps {
   /** Writes what differs from the project's files into them: given only under `pnpm dev`. */
   onSave?: SaveContent;
+  /** Writes a character's portrait (the Fit tab's) into the project: only under `pnpm dev`. */
+  onSavePortrait?: SavePortrait;
   /** The tab it opens on. */
   initialTab?: Tab;
 }
@@ -45,7 +48,11 @@ interface WorkbenchProps {
  * takes to the files, as the editor's do. Only one tab is drawn at a time (the others are unmounted), so only
  * one WebGL context is alive; the files they load come from one store, each fetched once.
  */
-export const Workbench: FC<WorkbenchProps> = ({ onSave, initialTab = 'assets' }) => {
+export const Workbench: FC<WorkbenchProps> = ({
+  onSave,
+  onSavePortrait,
+  initialTab = 'assets',
+}) => {
   const { t } = useStudioTranslation();
   const [tab, setTab] = useState<Tab>(initialTab);
   /** The definitions as the workbench has made them: the project's until something is fitted. */
@@ -99,7 +106,12 @@ export const Workbench: FC<WorkbenchProps> = ({ onSave, initialTab = 'assets' })
         <AssetsTab content={content} store={store} />
       </TabsContent>
       <TabsContent value="fit" className="min-h-0">
-        <FitTab content={content} onChange={setContent} store={store} />
+        <FitTab
+          content={content}
+          onChange={setContent}
+          store={store}
+          onSavePortrait={onSavePortrait}
+        />
       </TabsContent>
       <TabsContent value="camera" className="min-h-0">
         <CameraTab content={content} onChange={setContent} store={store} />

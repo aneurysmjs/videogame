@@ -371,8 +371,8 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   report with every file's cost. A file over budget is shrunk (`pnpm characters`), or the budget
   is changed on purpose, in that file. A model may be 3.5 MB (the largest, shrunk and
   quantized, is 2.88 MB); a prop or a weapon 0.5 MB, 5,000 triangles and a 1,024 px texture;
-  `assets/` is about 8.7 MB of 12. `PIECE_BUDGET` is what the pieces of cuts may cost a frame
-  (see Laser).
+  a character's portrait (`portraits/<id>.webp`) 32 KB; `assets/` is about 8.7 MB of 12.
+  `PIECE_BUDGET` is what the pieces of cuts may cost a frame (see Laser).
 
 ## Skills
 

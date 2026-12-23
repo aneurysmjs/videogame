@@ -27,7 +27,7 @@ export const ASSETS_DIR = 'src/modules/game/assets';
 /**
  * Which budgets a file comes under, from its path under `assets/` (with `/`, whatever the
  * system), the way the game finds it (`infra/characterModels.ts`, `infra/propModels.ts`,
- * `infra/soundFiles.ts`);
+ * `infra/soundFiles.ts`, `infra/portraits.ts`);
  * `null` for one that is not shipped, as a README.
  */
 export function assetKind(path: string): AssetKind | null {
@@ -48,6 +48,9 @@ export function assetKind(path: string): AssetKind | null {
   }
   if (/^sounds\/[^/]+\.(wav|mp3|ogg)$/.test(path)) {
     return 'sound';
+  }
+  if (/^portraits\/[^/]+\.webp$/.test(path)) {
+    return 'portrait';
   }
 
   return null;

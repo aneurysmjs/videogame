@@ -3,6 +3,7 @@ import {
   type ContentAddress,
   CONTENT_ROUTE,
   type ContentSave,
+  PORTRAIT_ROUTE,
 } from '@/modules/studio/infra/contentRoute';
 import type { ContentChange } from '@/modules/studio/lib/contentDiff';
 
@@ -71,4 +72,31 @@ export async function saveChanges(
     const { error } = (await response.json().catch(() => ({}))) as { error?: string };
     throw new Error(`Nothing was saved: ${error ?? response.statusText}`);
   }
+}
+
+/** Writes a character's portrait into the project (the dev server's), resolving with its file. */
+export type SavePortrait = (id: string, picture: Blob) => Promise<string>;
+
+/**
+ * Save `picture` as character `id`'s portrait through the dev server, its bytes as the body,
+ * resolving with the file it wrote (from the project's root). Throws with what it said when it
+ * refuses: a `PortraitProblem` (`not_webp`…), or why it failed.
+ */
+export async function savePortrait(
+  id: string,
+  picture: Blob,
+  post: Post = (url, init) => fetch(url, init),
+): Promise<string> {
+  const response = await post(`${PORTRAIT_ROUTE}?character=${encodeURIComponent(id)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'image/webp' },
+    body: picture,
+  });
+  const answer = (await response.json().catch(() => ({}))) as { path?: string; error?: string };
+
+  if (!response.ok || answer.path === undefined) {
+    throw new Error(answer.error ?? response.statusText);
+  }
+
+  return answer.path;
 }

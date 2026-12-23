@@ -20,6 +20,7 @@ const BUDGETS: Budgets = {
   bytes: { player: 3 * MB, enemy: 3 * MB, prop: 0.5 * MB, weapon: 0.5 * MB },
   triangles: { player: 20_000, enemy: 10_000, prop: 5000, weapon: 5000 },
   textureSide: { player: 2048, enemy: 2048, prop: 1024, weapon: 1024 },
+  portrait: 30_000,
 };
 
 const ARMS = ['Arm', 'ForeArm', 'Hand'].flatMap((bone) => [

@@ -32,6 +32,7 @@ import {
   type WeaponDesign,
   type WeaponPoints,
 } from '@/modules/game/lib/weapon';
+import { PORTRAIT_HEIGHT, PORTRAIT_WIDTH, portraitView } from '@/modules/studio/lib/portrait';
 
 /** Seconds one animation takes to blend into the next. */
 const BLEND = 0.25;
@@ -47,7 +48,21 @@ interface Stage {
   timer: THREE.Timer;
   /** Draw `frame` every frame while the canvas is on screen. */
   run(frame: () => void): void;
+  /**
+   * Draw the scene once as `view` sees it, on the canvas made `width` by `height` pixels for it,
+   * and give that as an image: the canvas is put back to its size before anything shows it.
+   */
+  picture(params: PictureParams): Promise<Blob | null>;
   dispose(): void;
+}
+
+/** What `Stage.picture` draws, and how it is encoded (`HTMLCanvasElement.toBlob`). */
+interface PictureParams {
+  view: THREE.Camera;
+  width: number;
+  height: number;
+  type: string;
+  quality: number;
 }
 
 interface StageParams {
@@ -129,6 +144,22 @@ function createStage(container: HTMLElement, { eye, target }: StageParams): Stag
 
     run(next) {
       frame = next;
+    },
+
+    picture({ view, width, height, type, quality }) {
+      const ratio = renderer.getPixelRatio();
+      const size = renderer.getSize(new THREE.Vector2());
+      renderer.setPixelRatio(1);
+      renderer.setSize(width, height, false);
+      renderer.render(scene, view);
+      // The canvas is copied as it is now, and encoded after.
+      const picture = new Promise<Blob | null>((done) => {
+        renderer.domElement.toBlob(done, type, quality);
+      });
+      renderer.setPixelRatio(ratio);
+      renderer.setSize(size.x, size.y, false);
+
+      return picture;
     },
 
     dispose() {
@@ -328,6 +359,14 @@ export interface FitPreview {
   setStance(stance: Stance): void;
   /** Put the target back in front of the character. */
   resetTarget(): void;
+  /**
+   * His portrait for the loadout screen, his whole body, as a WebP `PORTRAIT_WIDTH` by
+   * `PORTRAIT_HEIGHT` pixels on a clear background (`portraitView`): standing at the start of his
+   * standing clip, `fit`'s weapon lowered, the floor, the target and the marks left out. The same character gives the same
+   * picture each time, whatever the preview is showing. `null` before the model is in, or when the
+   * browser could not make it (Safari makes a PNG when asked for a WebP: check what it is).
+   */
+  portrait(fit: PreviewFit): Promise<Blob | null>;
   dispose(): void;
 }
 
@@ -356,6 +395,10 @@ const OPEN_FLOOR: Colliders = { halfExtent: 1e6, blocks: [] };
 const FLOOR_CELL = 0.5;
 /** Where the target starts: in front, at chest height, a little to the character's right. */
 const TARGET_START = new THREE.Vector3(-0.15, 1.35, 1.8);
+/** How finely a portrait is encoded, 0 to 1: about 15 to 25 KB for his whole body. */
+const PORTRAIT_QUALITY = 0.85;
+/** Standing still on the floor, facing +z: how a portrait is posed. */
+const STANDING: PlayerState = { ...createPlayerState({ x: 0, y: 0, z: 0 }), facing: 0 };
 
 /**
  * A character as the game draws it, weapon in hand, to fit its definition by eye: its model
@@ -387,7 +430,8 @@ export function createFitPreview(
     target: { x: 0, y: 1, z: 0.9 },
   });
   const { scene, camera, controls, renderer, timer } = stage;
-  scene.add(createGroundPatch());
+  const ground = createGroundPatch();
+  scene.add(ground);
   const floor = new THREE.GridHelper(8, 8 / FLOOR_CELL, '#7d8791', '#a9b2ba');
   scene.add(floor);
 
@@ -629,6 +673,61 @@ export function createFitPreview(
 
     resetTarget() {
       target.position.copy(TARGET_START);
+    },
+
+    portrait(pictured) {
+      if (!fitted) {
+        return Promise.resolve(null);
+      }
+
+      // Only the character: what the fitting needs is left out, his weapon in his hands too.
+      const left = [floor, ground, target, aimLine, ...Object.values(marks), ...armament.drawn];
+      const shown = left.map((object) => object.visible);
+      for (const object of left) {
+        object.visible = false;
+      }
+      const { body } = fitted;
+      const height = root.position.y;
+      root.position.y = 0;
+      body.scale.setScalar(pictured.look.height / fitted.height);
+      body.rotation.y = THREE.MathUtils.degToRad(pictured.look.turn);
+
+      // Posed afresh, so nothing the preview was doing shows: the start of the standing clip,
+      // then the weapon lowered, each settled at once (nothing eases from a pose before).
+      const pose = createAnimator(fitted, body);
+      pose.sync({ motion: STANDING, alive: true, frameTime: 0, tuning: pictured.look });
+      const lowered = createArmament({
+        root,
+        hold: pictured.hold,
+        design: pictured.design,
+        shape: shapes.shapeOf(pictured.weaponModel ?? null),
+        body,
+        arms: fitted.arms,
+      });
+      lowered.sync({ stance: 'lowered', target: null, alive: true, frameTime: 0 });
+
+      const { eye, target: at, fov } = portraitView(pictured.look.height);
+      const view = new THREE.PerspectiveCamera(fov, PORTRAIT_WIDTH / PORTRAIT_HEIGHT, 0.1, 50);
+      view.position.set(eye.x, eye.y, eye.z);
+      view.lookAt(at.x, at.y, at.z);
+      const picture = stage.picture({
+        view,
+        width: PORTRAIT_WIDTH,
+        height: PORTRAIT_HEIGHT,
+        type: 'image/webp',
+        quality: PORTRAIT_QUALITY,
+      });
+
+      // As it was: its bones go back to the preview's pose as the fresh one lets them go.
+      lowered.dispose();
+      pose.dispose();
+      root.position.y = height;
+      left.forEach((object, at) => {
+        object.visible = shown[at];
+      });
+      renderer.render(scene, camera);
+
+      return picture;
     },
 
     dispose() {

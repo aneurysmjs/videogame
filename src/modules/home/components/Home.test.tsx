@@ -11,6 +11,7 @@ import type { AuthUser } from '@/modules/auth/lib/user';
 import type { GameView } from '@/modules/game/components/GameView';
 import type { GameRuns } from '@/modules/game/hooks/useGameRuns';
 import { CONTENT, DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/content';
+import { PORTRAITS } from '@/modules/game/infra/portraits';
 import type { StartedRun, StartRunParams } from '@/modules/game/infra/runsRepository';
 import { defaultCharacter } from '@/modules/game/lib/loadout';
 import type { Tuning } from '@/modules/game/lib/tuning';
@@ -304,6 +305,23 @@ describe('Home', () => {
       `game 2: no editor`,
     );
     expect(screen.getByText(`carrying ${RIFLE}, laser`)).toBeInTheDocument();
+  });
+
+  it('shows each shipped character’s portrait on his card, and the one picked large', async () => {
+    await renderHome(player('ada@gmail.com'));
+    expect(await findStart()).toHaveFocus();
+
+    for (const { id, label } of [ALICE, VLAD]) {
+      expect(PORTRAITS[id]).toBeDefined();
+      expect(characterRadio(label).closest('label')!.querySelector('img')).toHaveAttribute(
+        'src',
+        PORTRAITS[id],
+      );
+    }
+    expect(screen.getByRole('figure', { name: ALICE.label }).querySelector('img')).toHaveAttribute(
+      'src',
+      PORTRAITS[ALICE.id],
+    );
   });
 
   it('plays Vlad’s own loadout once he is picked, then Start', async () => {

@@ -420,6 +420,9 @@ src/modules/game/
                    #   made from a photo (scripts/make-wall.mts); README
     weapons/       # a weapon's model a file (<id>.glb), from `pnpm asset:add --kind weapon`,
                    #   laid along its barrel: iron-reaper.glb, from Meshy.ai; README
+    portraits/     # a character's portrait a file (<id>.webp, 512 × 768, his whole body, made by
+                   #   the workbench's Portrait button): his card and showcase on the loadout
+                   #   screen; not content, and not in the manifest: player.webp (Alice), vlad.webp
     manifest.json  # every character, prop and weapon file: kind, bytes, triangles, texture, clips,
                    #   source, licence (written by `pnpm characters` and `pnpm asset:add`, never
                    #   by hand)
@@ -444,6 +447,8 @@ src/modules/game/
     levels.test.ts # every level file passes validateLevel; the yard as it was as code, and its
                    #   fights replayed with and without props
     soundFiles.ts  # SOUND_FILES: every recording in assets/sounds/ by file name (a glob)
+    portraits.ts   # PORTRAITS: every assets/portraits/<id>.webp by its id (a glob, so none is
+                   #   fine), which Home hands to the loadout screen's cards
     tuning.schema.ts # zod schema for a Tuning, for the content's characters and types of enemy;
                    #   parseSavedTuning
     runs.generated.ts # the API's runs module's types (pnpm api:types; never edited); runs.api.ts
@@ -511,6 +516,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   Level tab's edits: moveBlock, resizeBlock,
                 #   addBlock, addPatrol…, snapped to SNAP; floorPointOf), camera.ts (the Camera
                 #   tab: CAMERA_GROUPS, withCamera, shownView: where a change is seen from);
+                #   portrait.ts (a portrait's framing, from his height: portraitView,
+                #   PORTRAIT_SIDE);
                 #   physicsDebug.ts (the physics debug view as segments: trackPaths,
                 #   markContacts, grenadesAt, blastSegments, debugSegments;
                 #   DEBUG_INKS, COLLIDER_INKS)
@@ -521,22 +528,27 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   (the admin's draft on their
                 #   account: getTuningDraft, sendTuningDraft, PUT or DELETE for none,
                 #   sendTuningDraftOnClose with keepalive); contentRoute.ts (CONTENT_ROUTE,
-                #   /__content, dev only, what is sent to it; filesWithRoute); contentWrite.ts
+                #   /__content, dev only, what is sent to it; PORTRAIT_ROUTE under it;
+                #   filesWithRoute); contentWrite.ts
                 #   (contentWrites: what Save writes, and where; pure, the dev server's handler);
-                #   contentSave.ts (the editor's Export, exportChanges, and Save to project,
-                #   saveChanges; CHARACTER_FILES and ENEMY_FILES, in the game's content.ts, say
+                #   portraitWrite.ts (portraitWrite: whether a portrait may be written, and
+                #   where; pure, the dev server's handler); contentSave.ts (the editor's
+                #   Export, exportChanges, and Save to project, saveChanges; the Portrait
+                #   button's savePortrait; CHARACTER_FILES and ENEMY_FILES, in the game's content.ts, say
                 #   which file each character and type of enemy is in); editorWidth.storage.ts (loadEditorWidth / saveEditorWidth:
                 #   how wide the admin left it); the workbench's: fit.schema.ts (fitSchemaFor),
                 #   arena.schema.ts (arenaSchema, the seed), level.schema.ts (the Level tab's
                 #   forms: LEVEL_FIELDS, blockFormSchema, newLevelSchemaFor)
   engine/       # modelPreview.ts: createModelPreview (the model on its own, turning, for the
                 #   editor), createFitPreview (the character as the game draws it, weapon in hand,
-                #   moving and aiming at a target to drag, for the workbench's Fit tab);
+                #   moving and aiming at a target to drag, for the workbench's Fit tab, and
+                #   his portrait, drawn by it);
                 #   physicsDebug.ts: createPhysicsDebug (a MakeOverlay: the debug view's lines)
   hooks/        # React Query: studioKeys; useTuningDraftOwner (the admin whose account keeps the
                 #   draft); useStartingTuning (read and settled as their game opens);
                 #   useSaveTuningDraft (one send at a time); useTuningDraftSaver (debounced, and
                 #   sent as the page closes); usePhysicsDebug (the debug view, loaded when on);
+                #   usePortraitShot (the Fit tab's portrait: checked, then saved or downloaded);
                 #   useStudioTranslation (the studio's own text, added as it loads; studioT,
                 #   the same outside a component)
   locales/      # en.json, es.json, ru.json: the studio's own text (namespace `studio`), in its
@@ -556,4 +568,4 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
 ```
 
 The editor's Save to project has one piece outside `src/`: `config/vite/contentSave.ts`, a Vite
-plugin for the dev server only (see Editor).
+plugin for the dev server only (see Editor). The workbench's Portrait button saves through it too.

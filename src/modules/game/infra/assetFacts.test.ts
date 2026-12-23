@@ -1,6 +1,7 @@
 import { Document, NodeIO } from '@gltf-transform/core';
 import { describe, expect, it } from 'vitest';
 import { assetKind, readAssetFacts, readModel } from '@/modules/game/infra/assetFacts';
+import { PORTRAITS } from '@/modules/game/infra/portraits';
 import { overBudget } from '@/modules/game/lib/budgets';
 
 /** The start of a PNG `width` by `height`: all that is read of an image is its size. */
@@ -54,12 +55,14 @@ describe('assetKind', () => {
     expect(assetKind('sounds/enemy-shot.wav')).toBe('sound');
     expect(assetKind('sounds/voice.mp3')).toBe('sound');
     expect(assetKind('props/stone-wall.glb')).toBe('prop');
+    expect(assetKind('portraits/vlad.webp')).toBe('portrait');
   });
 
   it('skips what is not shipped', () => {
     expect(assetKind('characters/README.md')).toBeNull();
     expect(assetKind('characters/player/animations/.gitkeep')).toBeNull();
     expect(assetKind('sounds/README.md')).toBeNull();
+    expect(assetKind('portraits/vlad.png')).toBeNull();
   });
 });
 
@@ -76,6 +79,12 @@ describe('the files in assets/', () => {
     const facts = await readAssetFacts();
 
     expect(facts.map((asset) => asset.path)).toContain('sounds/enemy-shot.wav');
+    // The portraits are counted, each against its budget and in the total.
+    expect(facts.filter((asset) => asset.kind === 'portrait').map((asset) => asset.path)).toEqual(
+      Object.keys(PORTRAITS)
+        .map((id) => `portraits/${id}.webp`)
+        .sort(),
+    );
     expect(overBudget(facts)).toEqual([]);
   });
 });

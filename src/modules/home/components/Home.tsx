@@ -6,6 +6,7 @@ import { GameView } from '@/modules/game/components/GameView';
 import { type GameRuns, useGameRuns, useRunOwner } from '@/modules/game/hooks/useGameRuns';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { preloadEngine } from '@/modules/game/infra/loadEngine';
+import { PORTRAITS } from '@/modules/game/infra/portraits';
 import type { Loadout } from '@/modules/game/lib/content';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import {
@@ -92,6 +93,7 @@ function PlayerVisit({ runs }: PlayerVisitProps) {
       <LoadoutScreen
         content={CONTENT}
         character={startingCharacter({ content: CONTENT, saved: readLastCharacter() })}
+        portraits={PORTRAITS}
         tuning={tuning}
         onStart={start}
       />

@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/select';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 import { MANIFEST } from '@/modules/game/infra/assetManifest';
 import type { Manifest } from '@/modules/game/infra/assetManifest.schema';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
@@ -30,6 +31,7 @@ import { characterModel, characterModelPath } from '@/modules/game/infra/charact
 import { CONTENT } from '@/modules/game/infra/content';
 import { weaponModelUrl } from '@/modules/game/infra/propModels';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
+import { BUDGETS, KB } from '@/modules/game/lib/budgets';
 import {
   CLIP_FILES,
   clipFileUse,
@@ -58,10 +60,12 @@ import {
 import { FitPreview } from '@/modules/studio/components/FitPreview';
 import { SettingSlider } from '@/modules/studio/components/SettingSlider';
 import type { FitMotion, PreviewFit } from '@/modules/studio/engine/modelPreview';
+import { type PortraitShot, usePortraitShot } from '@/modules/studio/hooks/usePortraitShot';
 import {
   type StudioMessageKey,
   useStudioTranslation,
 } from '@/modules/studio/hooks/useStudioTranslation';
+import type { SavePortrait } from '@/modules/studio/infra/contentSave';
 import { fitSchemaFor } from '@/modules/studio/infra/fit.schema';
 import { modelClips, weaponModels } from '@/modules/studio/lib/assets';
 import { characterLabel } from '@/modules/studio/lib/characterLabel';
@@ -85,6 +89,7 @@ import {
   withDefinition,
   withWeapon,
 } from '@/modules/studio/lib/fit';
+import { PORTRAIT_HEIGHT, PORTRAIT_WIDTH } from '@/modules/studio/lib/portrait';
 
 /** What the character is shown doing, as the buttons name it (keys of the locale files). */
 const MOTIONS: Record<FitMotion, StudioMessageKey> = {
@@ -184,6 +189,11 @@ interface FitTabProps {
   manifest?: Manifest;
   /** The recordings, by file name: for the content's checks. */
   sounds?: Record<string, string>;
+  /**
+   * Writes a character's portrait into the project: given only under `pnpm dev`. Without it, the
+   * Portrait button downloads the picture.
+   */
+  onSavePortrait?: SavePortrait;
 }
 
 /**
@@ -198,6 +208,7 @@ export const FitTab: FC<FitTabProps> = ({
   store,
   manifest = MANIFEST,
   sounds = SOUND_FILES,
+  onSavePortrait,
 }) => {
   const { t, i18n } = useStudioTranslation();
   const [key, setKey] = useState(() =>
@@ -232,6 +243,18 @@ export const FitTab: FC<FitTabProps> = ({
     () => previewFitOf({ definition, weapons: content.weapons, inHand: shows }),
     [definition, content.weapons, shows],
   );
+  /** A character's portrait is taken holding the weapon he carries, whatever is in his hands now. */
+  const portraitFit = useMemo(
+    () =>
+      isCharacter(definition)
+        ? previewFitOf({ definition, weapons: content.weapons, inHand: 'weapon' })
+        : undefined,
+    [definition, content.weapons],
+  );
+  const portraits = usePortraitShot({
+    characters: content.characters.map(({ id }) => id),
+    onSave: onSavePortrait,
+  });
   const problems = useMemo(
     () => [
       ...contentProblems(content, Object.keys(sounds)),
@@ -435,13 +458,83 @@ export const FitTab: FC<FitTabProps> = ({
             fit={fit}
             motion={motion}
             stance={stance}
+            portraitFit={portraitFit}
+            onPortrait={(picture) => portraits.take(subject.id, picture)}
           />
         ) : (
           <p className="grid flex-1 place-items-center rounded-md border bg-muted/50 p-6 text-center text-sm text-muted-foreground">
             {t('workbench.fit.no_model')}
           </p>
         )}
+        {portraits.shot && portraitFit && portraits.shot.id === subject.id && (
+          <PortraitResult shot={portraits.shot} name={`${label ?? t('workbench.the_player')}`} />
+        )}
       </section>
+    </div>
+  );
+};
+
+interface PortraitResultProps {
+  shot: PortraitShot;
+  /** Whose it is, as the admin reads it. */
+  name: string;
+}
+
+/** A portrait just taken: the picture, its size, and whether it was saved or why not. */
+const PortraitResult: FC<PortraitResultProps> = ({ shot, name }) => {
+  const { t, i18n } = useStudioTranslation();
+  const kilobytes = (bytes: number) =>
+    (bytes / KB).toLocaleString(i18n.language, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
+  const messages: Record<PortraitShot['status'], string> = {
+    saving: t('workbench.fit.portrait.saving', { path: shot.detail ?? '' }),
+    saved: t('workbench.fit.portrait.saved', { path: shot.detail ?? '' }),
+    downloaded: t('workbench.fit.portrait.downloaded', {
+      file: `${shot.id}.webp`,
+      folder: shot.detail ?? '',
+    }),
+    not_taken: t('workbench.fit.portrait.not_taken'),
+    save_failed: t('workbench.fit.portrait.save_failed', { reason: shot.detail ?? '' }),
+    not_character: t('workbench.fit.portrait.not_character'),
+    not_webp: t('workbench.fit.portrait.not_webp', { type: shot.type || '?' }),
+    over_budget: t('workbench.fit.portrait.over_budget', {
+      budget: kilobytes(BUDGETS.portrait),
+    }),
+  };
+  const wrong = !['saving', 'saved', 'downloaded'].includes(shot.status);
+
+  return (
+    <div className="flex items-center gap-3 rounded-md border p-3">
+      {shot.url && (
+        // Four times as sharp as shown: 512 by 768 px drawn at 128 by 192.
+        <img
+          src={shot.url}
+          alt={t('workbench.fit.portrait.alt', { name })}
+          width={PORTRAIT_WIDTH / 4}
+          height={PORTRAIT_HEIGHT / 4}
+          className="h-48 w-32 shrink-0 rounded-lg bg-muted"
+        />
+      )}
+      <div className="flex min-w-0 flex-col gap-1 text-sm">
+        <p className="font-medium">
+          {t('workbench.fit.portrait.alt', { name })}
+          {shot.url && (
+            <span className="ml-2 font-normal text-muted-foreground">
+              {t('workbench.fit.portrait.size', { size: kilobytes(shot.bytes) })}
+            </span>
+          )}
+        </p>
+        <output
+          className={cn(
+            'block text-xs break-words',
+            wrong ? 'text-destructive' : 'text-muted-foreground',
+          )}
+        >
+          {messages[shot.status]}
+        </output>
+      </div>
     </div>
   );
 };

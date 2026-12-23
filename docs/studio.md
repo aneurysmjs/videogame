@@ -111,6 +111,14 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     - The build has no trace of it: the plugin is not in it, and `scripts/check-build.mts`
       (run by `pnpm build`) fails if `/__content` is in any built file. The button's label is
       left in the bundle, never rendered without `onSave`.
+    - The workbench's Portrait button (see [docs/workbench.md](workbench.md)'s Fit) uses the same
+      plugin, on a route of its own under the same prefix, so the same check covers it
+      (`contentRoute.test.ts` holds it there): `POST /__content/portrait?character=<id>`
+      (`PORTRAIT_ROUTE`), its body the picture's bytes as they are, not base64. What it writes is
+      decided by `portraitWrite` (`studio/infra/portraitWrite.ts`, pure, tested): the id one of the
+      project's characters, the bytes a WebP within `BUDGETS.portrait`, and the one path
+      `src/modules/game/assets/portraits/<id>.webp`; anything else is a 404 or a 400 with what was
+      wrong, and nothing is written.
   - **A new group of settings is a new section**: a group in `Tuning` with its `TUNING_FIELDS`
     rows (see Tuning), and a `GroupSection` in the sidebar (title, line, and an icon made once,
     as the others are).

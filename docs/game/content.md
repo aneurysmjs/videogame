@@ -57,7 +57,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   system) and an admin in the workbench's Arena; online, every player plays Alice. `gameSetup`
   carries the character its loadout names
   (`GameSetup.character`), and the step reads her numbers from `tuning.characters.<id>`
-  (`characterTuningOf`). Every check runs over every character.
+  (`characterTuningOf`). Every check runs over every character. His portrait on the loadout
+  screen (his whole body) is not content and his file does not name it: a file named by his id,
+  `assets/portraits/<id>.webp`, made by the workbench's Portrait button (Alice's is
+  `player.webp`); without one, his card shows his letter ([docs/loadout.md](../loadout.md)).
   `pnpm asset:add --kind character` gives every character drawn with that model folder its
   clips, or makes a new character from the first one's numbers. **Done when it held**: copying `player.json` to
   `zed.json` with a new `id`, `label` and `order` put a second character in the editor's picker

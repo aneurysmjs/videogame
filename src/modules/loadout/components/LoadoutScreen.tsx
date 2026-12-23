@@ -17,6 +17,8 @@ interface LoadoutScreenProps {
   content: LoadoutContent;
   /** Who the screen opens on: read once, as it opens; the player may pick another on it. */
   character: CharacterDefinition;
+  /** The characters' portraits' urls, by id, for their cards: the shipped ones, or a test's. */
+  portraits?: Readonly<Record<string, string>>;
   /**
    * What the characters' and the weapons' numbers are read through: the tuning the game will play
    * with.
@@ -42,7 +44,13 @@ interface LoadoutScreenProps {
  *   still in reach: pressed, it takes the player to key 1's slot, whose status line says what is
  *   missing.
  */
-export const LoadoutScreen: FC<LoadoutScreenProps> = ({ content, character, tuning, onStart }) => {
+export const LoadoutScreen: FC<LoadoutScreenProps> = ({
+  content,
+  character,
+  portraits,
+  tuning,
+  onStart,
+}) => {
   const { t, i18n } = useTranslation();
   const { loadout, pickWeapons, pickCharacter } = useLoadoutPick({ content, character });
   const playing = characterOf(content, loadout.character);
@@ -126,6 +134,7 @@ export const LoadoutScreen: FC<LoadoutScreenProps> = ({ content, character, tuni
           <CharacterPicker
             content={content}
             tuning={tuning}
+            portraits={portraits}
             value={playing.id}
             onPick={pickCharacter}
             labelledBy={characterTitleId}
