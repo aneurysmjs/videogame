@@ -286,7 +286,7 @@ describe('createGrenadeView', () => {
       level: TEST_LEVEL_DEFINITION.id,
       tuning: {
         ...tuning,
-        drones: { ...tuning.drones, count: 0 },
+        squad: { ...tuning.squad, count: 0 },
         fires: { ...tuning.fires, [id]: { rate: 600 } },
         magazines: { [id]: { rounds: 30, reload: 0.2 } },
       },

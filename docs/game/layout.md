@@ -23,7 +23,9 @@ src/modules/game/
                 #   one), its three points, its shots' look and what they do (a beam's look,
                 #   for the laser), how it fires (`fire`); a launcher's rockets (`launcher`), a
                 #   grenade launcher's grenades (`grenade`), a charged shot's charge (`charge`)
-    drones.json #   the drones: tuning defaults, shot look
+    drones/     #   a type of drone a file (sentinel.json), named for its id: label, order,
+                #   role, tuning defaults, shot look, its colours (look)
+    squad.json  #   what every drone flying with her shares: how many (count), volleyGap
     camera.json #   the camera behind the player: where it sits and looks, over her shoulder,
                 #   how fast the mouse turns it and how far it tilts, how it follows, when a
                 #   drone in its way fades
@@ -246,7 +248,8 @@ src/modules/game/
                 #   and how to come at it unseen), searchPoints (where to look for someone)
     navigation.ts # walkable grid + A* + path smoothing, for enemies finding their way
     drones.ts   # the player's drones: routes round the player, targeting, taking turns to fire,
-                #   and two under her feet while she rises on a jump made in the air
+                #   and two under her feet while she rises on a jump made in the air; each of a
+                #   type (DroneTunings, droneTuningOf), the squad's lanes a SquadPlan, DRONE_ROLES
     vitals.ts   # the player's health, out of her character's (maxHealth): freshVitals, damage,
                 #   regen and respawning (stepVitals), retuneVitals (her health under a new
                 #   max); VITALS: what is the same for everyone
@@ -413,8 +416,8 @@ src/modules/game/
     cutBenchPage.ts # benchInPage: the bench on the soldier from the page's store (the Cuts tab)
     enemies.ts     # createEnemyView: enemies (their type's model, or robots), mood light,
                    #   wind-up flare, health bars
-    drones.ts      # createDroneView: drones, with an eye and a band lit by what they are doing,
-                   #   and a jet under one that lifts her
+    drones.ts      # createDroneView: drones in their type's colours, with an eye and a band lit
+                   #   by what they are doing, and a jet under one that lifts her
     sound.ts       # createSoundPlayer: loads the recordings, plays cues (by name, or any file
                    #   of the folder with playFile) and keeps loops going with Web Audio
   assets/

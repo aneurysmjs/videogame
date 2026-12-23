@@ -7,13 +7,15 @@ import type {
   CharacterDefinition,
   Content,
   Decor,
-  DronesDefinition,
+  DroneDefinition,
   EnemyDefinition,
   LevelDefinition,
   PropDefinition,
   SoundsDefinition,
+  SquadDefinition,
   WeaponDefinition,
 } from '@/modules/game/lib/content';
+import { DRONE_ROLES } from '@/modules/game/lib/drones';
 import {
   ANIMATION_PARTS,
   type AnimationPart,
@@ -279,11 +281,27 @@ export const characterDefinitionSchema = z.strictObject({
   specials: z.array(nameSchema).max(0, 'There are no specials yet: the list stays empty.'),
 }) satisfies z.ZodType<CharacterDefinition>;
 
-export const dronesDefinitionSchema = z.strictObject({
+export const droneDefinitionSchema = z.strictObject({
+  id: nameSchema,
+  label: z.string().min(1).max(40),
+  order: z.number().int(),
   notes: z.string(),
+  role: z.enum(DRONE_ROLES),
   tuning: groupSchema(TUNING_FIELDS.drones),
   shot: shotSchema,
-}) satisfies z.ZodType<DronesDefinition>;
+  look: z.strictObject({
+    body: colourSchema,
+    idle: colourSchema,
+    locked: colourSchema,
+    firing: colourSchema,
+    off: colourSchema,
+  }),
+}) satisfies z.ZodType<DroneDefinition>;
+
+export const squadDefinitionSchema = z.strictObject({
+  notes: z.string(),
+  tuning: groupSchema(TUNING_FIELDS.squad),
+}) satisfies z.ZodType<SquadDefinition>;
 
 /** The camera's settings: the workbench's rows (`CAMERA_FIELDS`), so its sliders and this agree. */
 export const cameraSettingsSchema = strictGroupSchema(
@@ -443,7 +461,9 @@ export interface ContentFiles {
   enemies: Record<string, unknown>;
   /** Every file in `content/characters/`: path → its JSON. */
   characters: Record<string, unknown>;
-  drones: unknown;
+  /** Every file in `content/drones/`: path → its JSON. */
+  drones: Record<string, unknown>;
+  squad: unknown;
   camera: unknown;
   sounds: unknown;
   /** Every file in `content/weapons/`: path → its JSON. */
@@ -493,7 +513,7 @@ interface ReadNamedParams<T extends Named> {
 }
 
 /**
- * Every file of a folder where a definition's id is its file's name (`levels/`, `props/`),
+ * Every file of a folder where a definition's id is its file's name (`levels/`, `props/`, `drones/`),
  * parsed and sorted by id. Throws on a file that is not valid, or not named for its id.
  */
 function readNamed<T extends Named>({ schema, files, what }: ReadNamedParams<T>): T[] {
@@ -552,15 +572,17 @@ function checkUnique(definitions: readonly Ordered[], { what }: CheckUniqueParam
 }
 
 /**
- * The content in `files`, checked: every file parses, the types of enemy and the characters have
- * one id and one place each (`order`), sorted by it, and there is a character at least; weapons,
- * props and levels are each in a file named for its id, and sorted by it; every weapon a character
- * or an enemy carries is one of them. Throws on the first file that is wrong, saying which and why.
+ * The content in `files`, checked: every file parses, the types of enemy, the characters and the
+ * types of drone have one id and one place each (`order`), sorted by it, and there is a character
+ * and a type of drone at least; weapons, props, levels and types of drone are each in a file named
+ * for its id; weapons, props and levels are sorted by it; every weapon a character or an enemy
+ * carries is one of them. Throws on the first file that is wrong, saying which and why.
  */
 export function readContent({
   enemies,
   characters,
   drones,
+  squad,
   camera,
   sounds,
   weapons,
@@ -593,11 +615,20 @@ export function readContent({
     throw new Error('There is no character: content/characters/ needs at least one definition.');
   }
 
+  const fleet = readNamed({ schema: droneDefinitionSchema, files: drones, what: 'drone' }).sort(
+    (a, b) => a.order - b.order,
+  );
+  checkUnique(fleet, { what: 'types of drone' });
+  if (fleet.length === 0) {
+    throw new Error('There is no type of drone: content/drones/ needs at least one definition.');
+  }
+
   return {
     enemies: types,
     characters: playable,
     weapons: armoury,
-    drones: parseFile({ schema: dronesDefinitionSchema, path: 'drones.json', data: drones }),
+    drones: fleet,
+    squad: parseFile({ schema: squadDefinitionSchema, path: 'squad.json', data: squad }),
     camera: parseFile({ schema: cameraDefinitionSchema, path: 'camera.json', data: camera }),
     sounds: parseFile({ schema: soundsDefinitionSchema, path: 'sounds.json', data: sounds }),
     props: readNamed({ schema: propDefinitionSchema, files: props, what: 'prop' }),

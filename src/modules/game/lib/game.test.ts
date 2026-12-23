@@ -217,7 +217,7 @@ function everyWeaponOf({ characters: [player] }: Pick<Content, 'characters'>): L
 }
 
 /** No drones: in the tests of one step's order, nothing but her and the enemy acts. */
-const ALONE: Tuning = { ...TUNING, drones: { ...TUNING.drones, count: 0 } };
+const ALONE: Tuning = { ...TUNING, squad: { ...TUNING.squad, count: 0 } };
 
 /** Where the camera is, in the tests of one step: behind her at the spawn, a little up. */
 const CAMERA: Vec3 = { x: 0, y: 2, z: 9 };
@@ -4932,6 +4932,7 @@ describe('her health, her character’s (phase 3 of the characters)', () => {
         from: setup.tuning,
         to: tuned({ health }),
         character: setup.character,
+        content: setup.content,
       });
 
     it('moves her health by as much as her character’s is raised or lowered', () => {
@@ -4983,9 +4984,14 @@ describe('her health, her character’s (phase 3 of the characters)', () => {
         },
       };
 
-      expect(retuneGame(from, { from: two.tuning, to, character: two.character }).vitals).toBe(
-        from.vitals,
-      );
+      expect(
+        retuneGame(from, {
+          from: two.tuning,
+          to,
+          character: two.character,
+          content: two.content,
+        }).vitals,
+      ).toBe(from.vitals);
     });
   });
 });

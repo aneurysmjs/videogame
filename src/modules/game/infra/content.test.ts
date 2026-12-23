@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import camera from '@/modules/game/content/camera.json';
 import moltar from '@/modules/game/content/characters/moltar.json';
 import player from '@/modules/game/content/characters/player.json';
-import drones from '@/modules/game/content/drones.json';
+import sentinel from '@/modules/game/content/drones/sentinel.json';
 import runner from '@/modules/game/content/enemies/runner.json';
 import soldier from '@/modules/game/content/enemies/soldier.json';
 import sounds from '@/modules/game/content/sounds.json';
+import squad from '@/modules/game/content/squad.json';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { type ContentFiles, readContent } from '@/modules/game/infra/content.schema';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
@@ -41,7 +42,8 @@ function files(changes: Partial<ContentFiles> = {}): ContentFiles {
   return {
     enemies: { 'enemies/soldier.json': soldier, 'enemies/runner.json': runner },
     characters: { 'characters/player.json': player, 'characters/moltar.json': moltar },
-    drones,
+    drones: { 'drones/sentinel.json': sentinel },
+    squad,
     camera,
     sounds,
     weapons: byId('weapons', CONTENT.weapons),
@@ -240,6 +242,53 @@ describe('the characters', () => {
     expect(() => readContent(withHer(without))).toThrow(/characters\/player\.json.*specials/s);
     expect(() => readContent(withHer({ ...player, specials: ['dash'] }))).toThrow(
       /There are no specials yet/,
+    );
+  });
+});
+
+describe('the types of drone', () => {
+  /** The Sentinel's file copied as another type's, `id` at `order`. */
+  const another = (id: string, order: number) => ({ ...sentinel, id, label: id, order });
+
+  it('are every file of content/drones/, first by order, whatever the files’ order', () => {
+    const read = readContent(
+      files({
+        drones: { 'drones/medic.json': another('medic', 0), 'drones/sentinel.json': sentinel },
+      }),
+    );
+
+    expect(read.drones.map(({ id }) => id)).toEqual(['medic', sentinel.id]);
+    expect(defaultTuning(read).drones.medic).toEqual(sentinel.tuning);
+  });
+
+  it('are one at least', () => {
+    expect(() => readContent(files({ drones: {} }))).toThrow(
+      'There is no type of drone: content/drones/ needs at least one definition.',
+    );
+  });
+
+  it('each have a file named for their id, and a place of their own', () => {
+    expect(() =>
+      readContent(files({ drones: { 'drones/misnamed.json': another('other', 2) } })),
+    ).toThrow(/drones\/misnamed\.json holds the drone "other"/);
+    expect(() =>
+      readContent(
+        files({
+          drones: {
+            'drones/sentinel.json': sentinel,
+            'drones/other.json': another('other', sentinel.order),
+          },
+        }),
+      ),
+    ).toThrow(`Two types of drone have the order ${sentinel.order}: each needs its own place.`);
+  });
+
+  it('refuses a role it does not know, and a squad with a setting missing', () => {
+    expect(() =>
+      readContent(files({ drones: { 'drones/sentinel.json': { ...sentinel, role: 'tank' } } })),
+    ).toThrow(/drones\/sentinel\.json/);
+    expect(() => readContent(files({ squad: { ...squad, tuning: { count: 4 } } }))).toThrow(
+      /squad\.json/,
     );
   });
 });

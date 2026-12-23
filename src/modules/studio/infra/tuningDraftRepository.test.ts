@@ -44,7 +44,7 @@ function signedIn(uid: string): SignedIn {
   return { uid, getIdToken: vi.fn<() => Promise<string>>(async () => `token-of-${uid}`) };
 }
 
-const DRAFT: Tuning = { ...DEFAULT_TUNING, drones: { ...DEFAULT_TUNING.drones, count: 9 } };
+const DRAFT: Tuning = { ...DEFAULT_TUNING, squad: { ...DEFAULT_TUNING.squad, count: 9 } };
 const UPDATED = '2026-12-17T12:00:00+00:00';
 
 function answers(status: number, body: unknown) {

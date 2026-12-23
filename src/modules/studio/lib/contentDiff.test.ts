@@ -3,6 +3,7 @@ import { defaultTuning } from '@/modules/game/lib/content';
 import {
   TEST_CANNON,
   TEST_CONTENT,
+  TEST_DRONE,
   TEST_GRENADE_LAUNCHER,
   TEST_GUN,
   TEST_HANDLING,
@@ -256,31 +257,32 @@ describe('contentChanges', () => {
     );
   });
 
-  it('gives the characters, the drones, the enemies and the weapons, in the editor’s order', () => {
+  it('gives the characters, the squad, each type of drone, the enemies and the weapons, in the editor’s order', () => {
     const tuning: Tuning = {
       ...running(9),
-      drones: { ...TUNING.drones, count: 1 },
+      squad: { ...TUNING.squad, count: 1 },
+      drones: { [TEST_DRONE.id]: { ...TEST_DRONE.tuning, range: 20 } },
       enemies: { ...TUNING.enemies, [FIRST.id]: { ...TUNING.enemies[FIRST.id], share: 0 } },
       weapons: { ...TUNING.weapons, [TEST_CANNON.id]: { ...TEST_CANNON.tuning, damage: 0 } },
     };
 
     expect(
       contentChanges(TEST_CONTENT, tunedContent(TEST_CONTENT, tuning)).map(({ kind }) => kind),
-    ).toEqual(['characters', 'drones', 'enemies', 'weapons']);
+    ).toEqual(['characters', 'squad', 'drones', 'enemies', 'weapons']);
   });
 
-  it('gives the camera when it is set up another way, after the drones', () => {
+  it('gives the camera when it is set up another way, after the squad', () => {
     const camera = {
       ...TEST_CONTENT.camera,
       settings: { ...TEST_CONTENT.camera.settings, distance: 5 },
     };
     const after = {
-      ...tunedContent(TEST_CONTENT, { ...TUNING, drones: { ...TUNING.drones, count: 1 } }),
+      ...tunedContent(TEST_CONTENT, { ...TUNING, squad: { ...TUNING.squad, count: 1 } }),
       camera,
     };
 
     expect(contentChanges(TEST_CONTENT, after)).toEqual([
-      { kind: 'drones', definition: after.drones },
+      { kind: 'squad', definition: after.squad },
       { kind: 'camera', definition: camera },
     ]);
     // The same settings in another object are no change.
@@ -290,6 +292,21 @@ describe('contentChanges', () => {
         camera: { ...TEST_CONTENT.camera, settings: { ...TEST_CONTENT.camera.settings } },
       }),
     ).toEqual([]);
+  });
+
+  it('gives a type of drone tuned another way, by its id, with its new settings', () => {
+    const tuning: Tuning = {
+      ...TUNING,
+      drones: { [TEST_DRONE.id]: { ...TEST_DRONE.tuning, orbitSize: 1.5 } },
+    };
+
+    expect(contentChanges(TEST_CONTENT, tunedContent(TEST_CONTENT, tuning))).toEqual([
+      {
+        kind: 'drones',
+        id: TEST_DRONE.id,
+        definition: { ...TEST_DRONE, tuning: tuning.drones[TEST_DRONE.id] },
+      },
+    ]);
   });
 
   it('takes a slider’s arithmetic noise for no change', () => {

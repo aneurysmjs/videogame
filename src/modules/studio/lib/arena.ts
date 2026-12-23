@@ -65,7 +65,7 @@ export function arenaContent(content: Content, { type, level, count }: ArenaPlay
 export function arenaTuning(content: Content, drones: boolean): Tuning {
   const tuning = defaultTuning(content);
 
-  return drones ? tuning : { ...tuning, drones: { ...tuning.drones, count: 0 } };
+  return drones ? tuning : { ...tuning, squad: { ...tuning.squad, count: 0 } };
 }
 
 /**

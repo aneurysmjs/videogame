@@ -49,6 +49,8 @@
   "editor.draft.saved": "Saved to your account",
   "editor.draft.saving": "Saving to your account…",
   "editor.drones.description": "How your drones fly and shoot.",
+  "editor.drones.pick": "Type of drone",
+  "editor.drones.reset_picked": "Reset all {{drone}} settings",
   "editor.drones.title": "Drones",
   "editor.enemies.description": "Each enemy rolls its type as it spawns, as often as each type’s How often says. Pick a type to see its model and change its settings.",
   "editor.enemies.no_model": "No model yet, so {{type}} is drawn as a robot.",

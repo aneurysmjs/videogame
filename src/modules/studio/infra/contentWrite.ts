@@ -2,10 +2,11 @@ import { z } from 'zod';
 import {
   cameraDefinitionSchema,
   characterDefinitionSchema,
-  dronesDefinitionSchema,
+  droneDefinitionSchema,
   enemyDefinitionSchema,
   levelDefinitionSchema,
   soundsDefinitionSchema,
+  squadDefinitionSchema,
   weaponDefinitionSchema,
 } from '@/modules/game/infra/content.schema';
 import { stableJson } from '@/modules/game/lib/stableJson';
@@ -22,8 +23,8 @@ export const CONTENT_DIR = 'src/modules/game/content';
 
 /**
  * A kind of definition: the schema it must pass, whether there are many (a file each, by name),
- * and whether each file is named for the definition's `id` (a level's or a weapon's is; an
- * enemy's and a character's are not).
+ * and whether each file is named for the definition's `id` (a level's, a weapon's or a drone's
+ * is; an enemy's and a character's are not).
  */
 interface ContentKind {
   schema: z.ZodType;
@@ -37,7 +38,8 @@ const KINDS: Record<string, ContentKind> = {
   characters: { schema: characterDefinitionSchema, many: true },
   levels: { schema: levelDefinitionSchema, many: true, namedById: true },
   weapons: { schema: weaponDefinitionSchema, many: true, namedById: true },
-  drones: { schema: dronesDefinitionSchema, many: false },
+  drones: { schema: droneDefinitionSchema, many: true, namedById: true },
+  squad: { schema: squadDefinitionSchema, many: false },
   camera: { schema: cameraDefinitionSchema, many: false },
   sounds: { schema: soundsDefinitionSchema, many: false },
 };

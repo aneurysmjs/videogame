@@ -546,7 +546,8 @@ describe('a weapon made only of data (phase 11 of the weapon spec)', () => {
     return {
       enemies: byId('enemies', content.enemies),
       characters: byId('characters', content.characters),
-      drones: content.drones,
+      drones: byId('drones', content.drones),
+      squad: content.squad,
       camera: content.camera,
       sounds: content.sounds,
       weapons: {
@@ -597,7 +598,7 @@ describe('a weapon made only of data (phase 11 of the weapon spec)', () => {
     const setup = gameSetup({
       content,
       level: 'open',
-      tuning: { ...defaultTuning(content), drones: { ...TEST_TUNING.drones, count: 0 } },
+      tuning: { ...defaultTuning(content), squad: { ...TEST_TUNING.squad, count: 0 } },
       seed: 1,
       mode: 'frozen',
     });

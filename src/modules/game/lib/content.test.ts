@@ -19,6 +19,7 @@ import {
   TEST_CHARGE_FIRE,
   TEST_CHARGED_RIFLE,
   TEST_CONTENT,
+  TEST_DRONE,
   TEST_GRENADE_LAUNCHER,
   TEST_GRENADES,
   TEST_GUN,
@@ -107,7 +108,9 @@ describe('defaultTuning', () => {
     expect(tuning.enemySounds.enemyType2).toEqual(TEST_TUNING.enemySounds.enemyType2);
     expect(tuning.characters).toEqual({ [HER.id]: HER.tuning });
     expect(tuning.characters[HER.id]).toBe(HER.tuning);
-    expect(tuning.drones).toBe(TEST_CONTENT.drones.tuning);
+    expect(tuning.drones).toEqual({ [TEST_DRONE.id]: TEST_DRONE.tuning });
+    expect(tuning.drones[TEST_DRONE.id]).toBe(TEST_DRONE.tuning);
+    expect(tuning.squad).toBe(TEST_CONTENT.squad.tuning);
     // What each weapon's shots do, by its id: every weapon's but the laser's, whose beam cuts.
     expect(tuning.weapons.cannon).toBe(TEST_CANNON.tuning);
     expect(Object.keys(tuning.weapons).sort()).toEqual(

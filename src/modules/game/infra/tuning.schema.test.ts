@@ -23,8 +23,17 @@ const [FIRST, SECOND] = CONTENT.enemies;
 /** The first character (Alice): an old draft's one `character` group is hers. */
 const HER = defaultCharacter(CONTENT).id;
 
+/** The first type of drone (the Sentinel): an old draft's one `drones` group is its, and the squad's. */
+const DRONE = CONTENT.drones[0].id;
+
+/** The drones' settings as a draft saved them before there were types of drone: one flat group. */
+const FLAT_DRONES = { ...DEFAULT_TUNING.drones[DRONE], ...DEFAULT_TUNING.squad };
+
 /** Every character the content has, in order. */
 const CHARACTERS = CONTENT.characters.map(({ id }) => id);
+
+/** Every type of drone the content has, in order. */
+const DRONES = CONTENT.drones.map(({ id }) => id);
 
 /** Every type of enemy the content has, in order. */
 const TYPES = CONTENT.enemies.map(({ id }) => id);
@@ -43,6 +52,7 @@ describe('tuningSchema', () => {
   it("accepts the tests' frozen tuning: rule tests play with settings the game could have", () => {
     const schema = tuningSchemaFor({
       characters: Object.keys(TEST_TUNING.characters),
+      drones: Object.keys(TEST_TUNING.drones),
       types: Object.keys(TEST_TUNING.enemies),
       weapons: Object.keys(TEST_TUNING.weapons),
       fires: Object.keys(TEST_TUNING.fires),
@@ -68,7 +78,13 @@ describe('tuningSchema', () => {
         `characters.${id}`,
         DEFAULT_TUNING.characters[id],
       ]),
-      ['drones', 'drones', DEFAULT_TUNING.drones],
+      // Every type of drone has every drone setting, and the squad every squad setting.
+      ...DRONES.map((id): [TuningGroup, string, unknown] => [
+        'drones',
+        `drones.${id}`,
+        DEFAULT_TUNING.drones[id],
+      ]),
+      ['squad', 'squad', DEFAULT_TUNING.squad],
       ...TYPES.map((type): [TuningGroup, string, unknown] => [
         'enemies',
         `enemies.${type}`,
@@ -110,6 +126,7 @@ describe('tuningSchema', () => {
       ),
     ];
     expect(Object.keys(DEFAULT_TUNING.characters)).toEqual(CHARACTERS);
+    expect(Object.keys(DEFAULT_TUNING.drones)).toEqual(DRONES);
     expect(Object.keys(DEFAULT_TUNING.enemies)).toEqual(TYPES);
     expect(Object.keys(DEFAULT_TUNING.weapons).sort()).toEqual([...SHOOTING].sort());
     expect(Object.keys(DEFAULT_TUNING.fires).sort()).toEqual([...WEAPONS].sort());
@@ -134,8 +151,11 @@ describe('tuningSchema', () => {
   });
 
   it('rejects a value outside its range', () => {
-    const tooMany = { ...DEFAULT_TUNING, drones: { ...DEFAULT_TUNING.drones, count: 13 } };
-    const tooSmall = { ...DEFAULT_TUNING, drones: { ...DEFAULT_TUNING.drones, orbitSize: 0.5 } };
+    const tooMany = { ...DEFAULT_TUNING, squad: { ...DEFAULT_TUNING.squad, count: 13 } };
+    const tooSmall = {
+      ...DEFAULT_TUNING,
+      drones: { [DRONE]: { ...DEFAULT_TUNING.drones[DRONE], orbitSize: 0.5 } },
+    };
 
     expect(tuningSchema.safeParse(tooMany).success).toBe(false);
     expect(tuningSchema.safeParse(tooSmall).success).toBe(false);
@@ -154,9 +174,13 @@ describe('tuningSchema', () => {
   });
 
   it('rejects a tuning with a setting missing', () => {
-    const { range: _range, ...drones } = DEFAULT_TUNING.drones;
+    const { range: _range, ...drone } = DEFAULT_TUNING.drones[DRONE];
 
-    expect(tuningSchema.safeParse({ ...DEFAULT_TUNING, drones }).success).toBe(false);
+    expect(tuningSchema.safeParse({ ...DEFAULT_TUNING, drones: { [DRONE]: drone } }).success).toBe(
+      false,
+    );
+    // Nor one with a type of drone missing.
+    expect(tuningSchema.safeParse({ ...DEFAULT_TUNING, drones: {} }).success).toBe(false);
   });
 });
 
@@ -201,7 +225,11 @@ describe('parseSavedTuning', () => {
         ...DEFAULT_TUNING.characters,
         [HER]: { ...DEFAULT_TUNING.characters[HER], speed: 3.5, turn: 180 },
       },
-      drones: { ...DEFAULT_TUNING.drones, count: 9, orbitSpeed: 2.5 },
+      drones: {
+        ...DEFAULT_TUNING.drones,
+        [DRONE]: { ...DEFAULT_TUNING.drones[DRONE], orbitSpeed: 2.5 },
+      },
+      squad: { ...DEFAULT_TUNING.squad, count: 9 },
       enemies: {
         ...DEFAULT_TUNING.enemies,
         [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], share: 3, health: 200 },
@@ -529,14 +557,19 @@ describe('parseSavedTuning', () => {
 
   it('keeps every valid setting and puts only a bad one back to its default', () => {
     const raw = saved({
-      drones: { ...DEFAULT_TUNING.drones, count: 99, range: 20, orbitSize: 'big' },
+      drones: { [DRONE]: { ...DEFAULT_TUNING.drones[DRONE], range: 20, orbitSize: 'big' } },
+      squad: { ...DEFAULT_TUNING.squad, count: 99 },
       enemies: {
         [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], health: 62.5, chaseSpeed: 5 },
       },
     });
     const tuning = parseSavedTuning(raw);
 
-    expect(tuning.drones).toEqual({ ...DEFAULT_TUNING.drones, range: 20 });
+    expect(tuning.drones).toEqual({
+      ...DEFAULT_TUNING.drones,
+      [DRONE]: { ...DEFAULT_TUNING.drones[DRONE], range: 20 },
+    });
+    expect(tuning.squad).toEqual(DEFAULT_TUNING.squad);
     expect(tuning.enemies[SECOND.id]).toEqual({
       ...DEFAULT_TUNING.enemies[SECOND.id],
       chaseSpeed: 5,
@@ -546,14 +579,27 @@ describe('parseSavedTuning', () => {
   });
 
   it('fills in a setting saved before it existed, and drops one that no longer does', () => {
-    const { volleyGap: _gap, ...older } = DEFAULT_TUNING.drones;
+    const { volleyGap: _gap, ...older } = DEFAULT_TUNING.squad;
     const tuning = parseSavedTuning(
-      saved({ drones: { ...older, count: 6, retired: 3 }, enemies: DEFAULT_TUNING.enemies }),
+      saved({ squad: { ...older, count: 6, retired: 3 }, enemies: DEFAULT_TUNING.enemies }),
     );
 
-    expect(tuning.drones).toEqual({ ...DEFAULT_TUNING.drones, count: 6 });
+    expect(tuning.squad).toEqual({ ...DEFAULT_TUNING.squad, count: 6 });
     // Saved before the character had settings at all.
     expect(tuning.characters).toEqual(DEFAULT_TUNING.characters);
+    expect(tuningSchema.safeParse(tuning).success).toBe(true);
+  });
+
+  it('reads a draft saved before there were types of drone: the first type’s, and the squad’s', () => {
+    const tuning = parseSavedTuning(
+      saved({ drones: { ...FLAT_DRONES, count: 6, volleyGap: 1.2, range: 15 } }),
+    );
+
+    expect(tuning.drones).toEqual({
+      ...DEFAULT_TUNING.drones,
+      [DRONE]: { ...DEFAULT_TUNING.drones[DRONE], range: 15 },
+    });
+    expect(tuning.squad).toEqual({ count: 6, volleyGap: 1.2 });
     expect(tuningSchema.safeParse(tuning).success).toBe(true);
   });
 
@@ -688,12 +734,12 @@ describe('parseSavedTuning', () => {
 describe('readSavedTuning', () => {
   it('reads a draft already parsed, as the API answers it, as the text of it is read', () => {
     const draft = {
-      drones: { ...DEFAULT_TUNING.drones, count: 9, range: 99 },
+      drones: { ...FLAT_DRONES, count: 9, range: 99 },
       unknown: { setting: 1 },
     };
 
     expect(readSavedTuning(draft)).toEqual(parseSavedTuning(JSON.stringify(draft)));
-    expect(readSavedTuning(draft).drones.count).toBe(9);
+    expect(readSavedTuning(draft).squad.count).toBe(9);
   });
 
   it('gives the defaults for what is not a tuning', () => {

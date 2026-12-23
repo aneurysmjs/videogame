@@ -22,6 +22,7 @@ import {
   weaponTuningSchema,
 } from '@/modules/game/infra/content.schema';
 import type { CharacterTunings } from '@/modules/game/lib/character';
+import type { DroneTunings, SquadTuning } from '@/modules/game/lib/drones';
 import type { EnemyTunings } from '@/modules/game/lib/enemies';
 import {
   ANIMATION_PARTS,
@@ -48,6 +49,8 @@ import type { WeaponTuning, WeaponTunings } from '@/modules/game/lib/weapon';
 
 /** The ids of the characters, in order. */
 const CHARACTERS = Object.keys(DEFAULT_TUNING.characters);
+/** The ids of the types of drone, in order. */
+const DRONES = Object.keys(DEFAULT_TUNING.drones);
 /** The ids of the types of enemy, in order. */
 const TYPES = Object.keys(DEFAULT_TUNING.enemies);
 /** The ids of the weapons that fire shots (a beam fires none: what its shots do is not tuned). */
@@ -84,6 +87,8 @@ const CHARGES = Object.keys(DEFAULT_TUNING.charges);
  */
 export interface TuningIds {
   characters: readonly string[];
+  /** The types of drone. */
+  drones: readonly string[];
   types: readonly string[];
   /** The weapons that fire shots. */
   weapons: readonly string[];
@@ -124,6 +129,7 @@ function byId<S extends z.ZodType>(ids: readonly string[], schema: S) {
  */
 export function tuningSchemaFor({
   characters,
+  drones,
   types,
   weapons,
   fires = weapons,
@@ -142,7 +148,9 @@ export function tuningSchemaFor({
   return z.object({
     // Every character, each with the same settings.
     characters: byId(characters, groupSchema(TUNING_FIELDS.characters)),
-    drones: groupSchema(TUNING_FIELDS.drones),
+    // Every type of drone, each with the same settings, and what their squad shares.
+    drones: byId(drones, groupSchema(TUNING_FIELDS.drones)),
+    squad: groupSchema(TUNING_FIELDS.squad),
     // Every type of enemy, each with the same settings.
     enemies: z.object(Object.fromEntries(types.map((type) => [type, enemyTuningSchema]))),
     enemySounds: z.object(Object.fromEntries(types.map((type) => [type, enemyTypeSoundsSchema]))),
@@ -171,6 +179,7 @@ export function tuningSchemaFor({
 /** A tuning for the characters, the types of enemy, the weapons and the launchers the game ships with. */
 export const tuningSchema = tuningSchemaFor({
   characters: CHARACTERS,
+  drones: DRONES,
   types: TYPES,
   weapons: WEAPONS,
   fires: FIRES,
@@ -230,6 +239,53 @@ function readCharacters({ values, before }: ReadCharactersParams): CharacterTuni
       }),
     ]),
   );
+}
+
+/**
+ * Whether the drones' group (as saved) is from before there were types of drone: one group of
+ * every drone's settings, the squad's (`count`, `volleyGap`) among them, right in `drones`.
+ */
+function savedBeforeDroneTypes(values: Values): boolean {
+  return (
+    values !== undefined &&
+    [...TUNING_FIELDS.drones, ...TUNING_FIELDS.squad].some((field) => field.key in values)
+  );
+}
+
+/**
+ * Each type of drone's settings as saved, by its id, setting by setting. Saved before there were
+ * types, they were one group (`drones`, with the squad's in it), and those are the first type's.
+ */
+function readDrones(values: Values): DroneTunings {
+  const before = savedBeforeDroneTypes(values);
+
+  return Object.fromEntries(
+    DRONES.map((id, index) => [
+      id,
+      readGroup(TUNING_FIELDS.drones, {
+        values: before ? (index === 0 ? values : undefined) : (values?.[id] as Values),
+        defaults: DEFAULT_TUNING.drones[id],
+      }),
+    ]),
+  );
+}
+
+interface ReadSquadParams {
+  /** The squad's group as saved. */
+  values: Values;
+  /** The drones' group as saved: where the squad's settings were before there were types. */
+  drones: Values;
+}
+
+/**
+ * The squad's settings as saved, setting by setting: where they are saved now (`squad`), else in
+ * the drones' one group, saved before there were types of drone, else their defaults.
+ */
+function readSquad({ values, drones }: ReadSquadParams): SquadTuning {
+  return readGroup(TUNING_FIELDS.squad, {
+    values: { ...(savedBeforeDroneTypes(drones) ? drones : undefined), ...values },
+    defaults: DEFAULT_TUNING.squad,
+  });
 }
 
 /**
@@ -460,8 +516,9 @@ function readEnemySounds(values: Values): EnemySounds {
  * a bolt's speed and damage saved before weapons were content are its weapon's, a launcher's
  * cooldown saved before every weapon had a `fire` is that weapon's rate (60 over it), an
  * enemy's health saved in hits (`maxHealth`) is read in points, her weapons' damage saved then
- * being their defaults, and the one character's settings saved before there were characters
- * (`character`) are the first character's.
+ * being their defaults, the one character's settings saved before there were characters
+ * (`character`) are the first character's, and the drones' one group saved before there were
+ * types of drone is the first type's, its count and gap between turns the squad's.
  */
 export function parseSavedTuning(raw: string | undefined): Tuning {
   let saved: unknown;
@@ -490,10 +547,8 @@ export function readSavedTuning(saved: unknown): Tuning {
 
   return {
     characters: readCharacters({ values: groupOf('characters'), before: groupOf('character') }),
-    drones: readGroup(TUNING_FIELDS.drones, {
-      values: groupOf('drones'),
-      defaults: DEFAULT_TUNING.drones,
-    }),
+    drones: readDrones(groupOf('drones')),
+    squad: readSquad({ values: groupOf('squad'), drones: groupOf('drones') }),
     enemies: readEnemies(groupOf('enemies')),
     enemySounds: readEnemySounds(groupOf('enemySounds')),
     weapons: readWeapons({ values: groupOf('weapons'), enemies: groupOf('enemies') }),

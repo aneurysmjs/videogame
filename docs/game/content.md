@@ -5,8 +5,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 - **Content** (`content/`, `lib/content.ts`, `infra/content.ts`, `infra/content.schema.ts`): what
   the game is made of, as JSON files: a character a file in `content/characters/`, a type of
   enemy a file in `content/enemies/`, a weapon a file in `content/weapons/`, a level a file in
-  `content/levels/`, a prop a file in `content/props/`, and `drones.json`, `camera.json`,
-  `sounds.json`. A definition holds everything that makes the thing itself: its label, its `model` folder, its tuning defaults,
+  `content/levels/`, a prop a file in `content/props/`, a type of drone a file in
+  `content/drones/`, and `squad.json`, `camera.json`, `sounds.json`. A definition holds everything that makes the thing itself: its label, its `model` folder, its tuning defaults,
   its hold and the weapon it carries (by id), the look of its shots, its cut face, its
   stand-in's colours, its sounds, and `notes` (the reasoning a comment would carry). Five
   rules:
@@ -183,7 +183,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 - **Tuning** (`lib/tuning.ts`): what the editor can change while the game runs, the characters'
   `CharacterTunings` (`lib/character.ts`): one `CharacterTuning` per character, at
   `tuning.characters.<id>`, all with the same rows (`TUNING_FIELDS.characters`; `stepPlayer`
-  takes the played one's `speed`, `stepVitals` her `health`), `DroneTuning` (`lib/drones.ts`) and
+  takes the played one's `speed`, `stepVitals` her `health`), the drones' `DroneTunings`
+  (`lib/drones.ts`): one `DroneTuning` per type of drone, at `tuning.drones.<id>`, all with the
+  same rows (`TUNING_FIELDS.drones`), the squad's `SquadTuning` at `tuning.squad` (`count`,
+  `volleyGap`: `TUNING_FIELDS.squad`, whose rows keep their `tuning.drones.…` text), and
   the enemies' `EnemyTunings` (`lib/enemies.ts`): one `EnemyTuning` per type, at
   `tuning.enemies.<type>`, all with the same rows (`TUNING_FIELDS.enemies`): how often it
   spawns, `share`, its aim ahead of a moving player, `aimLead`, and its model's look:
@@ -206,12 +209,16 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   `TUNING_FIELDS` (`WEAPON_GROUPS` lists them), read setting by setting like the rest: a draft
   saved before a group was there reads its defaults. **Their defaults are content**: each
   definition's `tuning`
-  (`characters/*.json`, `drones.json`, `enemies/*.json`, `weapons/*.json`), gathered into `DEFAULT_TUNING` by
+  (`characters/*.json`, `drones/*.json`, `squad.json`, `enemies/*.json`, `weapons/*.json`),
+  gathered into `DEFAULT_TUNING` by
   `infra/content.ts` (`defaultTuning`). Those values live **only** there, not in
   `DRONE`/`ENEMY`, which keep what stays fixed. The step functions read them from what they
-  are given (`stepDrones(drones, { …, tuning })`, `EnemyWorld.roster`), so a change applies on
+  are given (`stepDrones(drones, { …, types, squad })`, `EnemyWorld.roster`), so a change applies on
   the next step. Saved while there was one character (one group, `character`), they are read as
   the first character's, and one saved since under her id wins. Saved before there were types
+  of drone (one group, `drones`, with `count` and `volleyGap` in it), the drones' settings are
+  read as the first type's and those two as the squad's, and a `squad` saved since wins. Saved
+  before there were types
   (one type's settings right in `enemies`), they are read as the first type's
   (`parseSavedTuning`); saved before weapons were content (a type's `boltSpeed` and
   `boltDamage`), they are read as the weapon that type carries, setting by setting, and a
@@ -232,4 +239,4 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     derived from their speed and range (`boltLifetime`, `droneShotLifetime`).
   - **Drone count**: there are four routes; drone `id` flies `routeOf(id)`, and drones sharing a
     route are spread evenly round it (`resizeDrones`, which also adds new ones over the player's
-    head). A test checks that up to 12 never touch.
+    head, and gives a drone kept in its lane the type its lane now has). A test checks that up to 12 never touch.

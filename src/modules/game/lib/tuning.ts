@@ -1,6 +1,6 @@
 import type { CharacterTuning, CharacterTunings } from '@/modules/game/lib/character';
 import type { ChargeSettings, ChargeSettingTunings } from '@/modules/game/lib/charge';
-import type { DroneTuning } from '@/modules/game/lib/drones';
+import type { DroneTuning, DroneTunings, SquadTuning } from '@/modules/game/lib/drones';
 import type { EnemyTuning, EnemyTunings } from '@/modules/game/lib/enemies';
 import type { EnemySounds } from '@/modules/game/lib/enemySounds';
 import type { FireSettings, FireSettingTunings } from '@/modules/game/lib/fire';
@@ -26,17 +26,20 @@ import type { WeaponTuning, WeaponTunings } from '@/modules/game/lib/weapon';
  */
 
 /**
- * The characters, the drones, the enemies and the weapons. The enemies' group holds every type's
- * settings (`EnemyTunings`, one `EnemyTuning` per type of enemy, by its id), all with the same
- * rows (`TUNING_FIELDS.enemies`): a new type of enemy needs no new group. The characters' group
- * is the same, by character (`CharacterTunings`), and so is the weapons', by weapon
- * (`WeaponTunings`). Their defaults are the definitions' (`defaultTuning`, `lib/content.ts`; the
+ * The characters, the drones and their squad, the enemies and the weapons. The enemies' group
+ * holds every type's settings (`EnemyTunings`, one `EnemyTuning` per type of enemy, by its id),
+ * all with the same rows (`TUNING_FIELDS.enemies`): a new type of enemy needs no new group. The
+ * characters' group is the same, by character (`CharacterTunings`), the drones', by type of drone
+ * (`DroneTunings`), and the weapons', by weapon (`WeaponTunings`). Their defaults are the definitions' (`defaultTuning`, `lib/content.ts`; the
  * shipped ones are `DEFAULT_TUNING`, `infra/content.ts`).
  */
 export interface Tuning {
   /** Each character's settings, by her id: the game reads those of the one played. */
   characters: CharacterTunings;
-  drones: DroneTuning;
+  /** Each type of drone's settings, by its id: every drone flies and shoots as its type's say. */
+  drones: DroneTunings;
+  /** What the squad of drones shares: how many fly, and the gap between their turns. */
+  squad: SquadTuning;
   enemies: EnemyTunings;
   /** What each weapon's shots do, by its id: whoever carries it fires them so. */
   weapons: WeaponTunings;
@@ -113,6 +116,7 @@ export interface Tuning {
 export type TuningGroup =
   | 'characters'
   | 'drones'
+  | 'squad'
   | 'enemies'
   | 'weapons'
   | 'fires'
@@ -818,6 +822,7 @@ const CHARGE_FIELDS: Fields<ChargeSettings> = [
 export interface TuningFields {
   characters: Fields<CharacterTuning>;
   drones: Fields<DroneTuning>;
+  squad: Fields<SquadTuning>;
   enemies: Fields<EnemyTuning>;
   weapons: Fields<WeaponTuning>;
   fires: Fields<FireSettings>;
@@ -837,7 +842,8 @@ export interface TuningFields {
 /**
  * The rows of each group. The enemies' are those of one type: each type has them all, so their
  * values are at `enemies.<type>.<key>`; the characters' likewise, at
- * `characters.<character>.<key>`; the weapons' at `weapons.<weapon>.<key>`, and
+ * `characters.<character>.<key>`; the drones' at `drones.<type of drone>.<key>`; the weapons' at
+ * `weapons.<weapon>.<key>`, and
  * the other weapons' groups (`WEAPON_GROUPS`: fires, hitscans, launchers, magazines, heats,
  * recoils, handlings, aims, switches, grenades, salvos, charges) at `<group>.<weapon>.<key>`, for the
  * weapons that have one.
@@ -946,15 +952,6 @@ export const TUNING_FIELDS: TuningFields = {
   ],
   drones: [
     {
-      key: 'count',
-      label: 'tuning.drones.count.label',
-      hint: 'tuning.drones.count.hint',
-      min: 0,
-      max: 12,
-      step: 1,
-      unit: '',
-    },
-    {
       key: 'orbitSpeed',
       label: 'tuning.drones.orbitSpeed.label',
       hint: 'tuning.drones.orbitSpeed.hint',
@@ -989,6 +986,18 @@ export const TUNING_FIELDS: TuningFields = {
       max: 6,
       step: 0.1,
       unit: 's',
+    },
+  ],
+  // The squad's rows keep the text they had while they were the drones' (`tuning.drones.…`).
+  squad: [
+    {
+      key: 'count',
+      label: 'tuning.drones.count.label',
+      hint: 'tuning.drones.count.hint',
+      min: 0,
+      max: 12,
+      step: 1,
+      unit: '',
     },
     {
       key: 'volleyGap',

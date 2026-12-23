@@ -114,7 +114,7 @@ describe('the Arena tab', () => {
     expect(params.content?.enemies.map(({ id }) => id)).toEqual([SOLDIER.id]);
     expect(params.enemyMode).toBe('fighting');
     expect(params.untouchable).toBe(true);
-    expect(params.tuning?.drones.count).toBe(0);
+    expect(params.tuning?.squad.count).toBe(0);
     expect(params.assets).toBe(STORE);
     // Her whole arsenal, on keys 1 to 4: every weapon of hers can be tried, over her cap of two.
     expect(params.loadout).toEqual(TEST_HER_FOUR);

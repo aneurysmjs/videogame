@@ -38,7 +38,7 @@ vi.mock('@/lib/apiClient', async (importOriginal) => ({
 /** A draft, told apart by how many drones it has. */
 const drones = (count: number): Tuning => ({
   ...DEFAULT_TUNING,
-  drones: { ...DEFAULT_TUNING.drones, count },
+  squad: { ...DEFAULT_TUNING.squad, count },
 });
 
 const EARLIER = '2026-12-17T12:00:00+00:00';

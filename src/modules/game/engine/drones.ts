@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { type DroneFade, droneOpacity } from '@/modules/game/lib/camera';
+import type { DroneDefinition } from '@/modules/game/lib/content';
 import { DRONE, type Drone } from '@/modules/game/lib/drones';
 
 export interface DroneSyncParams {
@@ -29,16 +30,35 @@ const TURN_FOLLOW = 0.9999;
 /** Seconds the eye stays flared after a shot. */
 const FLASH = 0.15;
 /**
- * Its lights tell you what it is doing: idle, locked on to an enemy, firing, or switched off. The
- * eye shows which way it looks; the band shows the same color from every side, because the camera
- * mostly sees the drones from behind. Lifting its owner, it flares as when it fires.
+ * Its lights tell you what it is doing: idle, locked on to an enemy, firing, or switched off, in
+ * its type's colours (`DroneDefinition.look`). The eye shows which way it looks; the band shows
+ * the same color from every side, because the camera mostly sees the drones from behind. Lifting
+ * its owner, it flares as when it fires.
  */
-const LIGHT_COLORS = {
-  idle: new THREE.Color('#2fc4e0'),
-  locked: new THREE.Color('#b5f4ff'),
-  firing: new THREE.Color('#ffffff'),
-  off: new THREE.Color('#22404a'),
-};
+interface LightColors {
+  idle: THREE.Color;
+  locked: THREE.Color;
+  firing: THREE.Color;
+  off: THREE.Color;
+}
+
+/** A type's look, made into three.js colours once. */
+interface TypeLook {
+  body: THREE.Color;
+  lights: LightColors;
+}
+
+function typeLook({ look }: DroneDefinition): TypeLook {
+  return {
+    body: new THREE.Color(look.body),
+    lights: {
+      idle: new THREE.Color(look.idle),
+      locked: new THREE.Color(look.locked),
+      firing: new THREE.Color(look.firing),
+      off: new THREE.Color(look.off),
+    },
+  };
+}
 /**
  * The jet under a drone that is lifting its owner (`Drone.lifting`): what makes it look as if it
  * pushes. A cone of light pointing down, unlit and additive like a muzzle flash: never a light,
@@ -83,6 +103,9 @@ function jetShape(): THREE.BufferGeometry {
 }
 
 interface DroneMesh {
+  /** Its type, and its colours. */
+  type: string;
+  look: TypeLook;
   root: THREE.Group;
   /** Its own materials, because each drone fades and flares on its own. */
   body: THREE.MeshStandardMaterial;
@@ -107,12 +130,23 @@ interface DrawParams {
   powered: boolean;
 }
 
+export interface DroneViewParams {
+  /**
+   * The types of drone (`Content.drones`): each drone is drawn in its type's look, and one of a
+   * type not among them in the first's.
+   */
+  definitions: readonly DroneDefinition[];
+}
+
 /**
- * Draws drones as dark spheres with a glowing eye and band, built from primitives (no models yet),
- * and a jet under one that is lifting its owner. One mesh per drone, kept for the whole game. The state (`lib/drones.ts`) is the only truth; this
- * just reads it.
+ * Draws drones as spheres with a glowing eye and band, built from primitives (no models yet), each
+ * in its type's colours, and a jet under one that is lifting its owner. One mesh per drone, kept
+ * for the whole game. The state (`lib/drones.ts`) is the only truth; this just reads it.
  */
-export function createDroneView(scene: THREE.Scene): DroneView {
+export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewParams): DroneView {
+  const looks = new Map(definitions.map((definition) => [definition.id, typeLook(definition)]));
+  const firstLook = typeLook(definitions[0]);
+
   const bodyGeometry = new THREE.SphereGeometry(DRONE.radius, 20, 14);
   const eyeGeometry = new THREE.BoxGeometry(DRONE.radius * 1.1, DRONE.radius * 0.5, 0.1);
   // A flat ring round its middle.
@@ -125,13 +159,14 @@ export function createDroneView(scene: THREE.Scene): DroneView {
   const meshes = new Map<number, DroneMesh>();
 
   function create(drone: Drone): DroneMesh {
+    const look = looks.get(drone.type) ?? firstLook;
     const body = new THREE.MeshStandardMaterial({
-      color: '#3b4a5a',
+      color: look.body,
       roughness: 0.4,
       metalness: 0.3,
       transparent: true,
     });
-    const light = new THREE.MeshBasicMaterial({ color: LIGHT_COLORS.idle, transparent: true });
+    const light = new THREE.MeshBasicMaterial({ color: look.lights.idle, transparent: true });
     const root = new THREE.Group();
     const shell = new THREE.Mesh(bodyGeometry, body);
     shell.castShadow = true;
@@ -156,7 +191,7 @@ export function createDroneView(scene: THREE.Scene): DroneView {
     root.rotation.y = drone.facing;
     scene.add(root);
 
-    return { root, body, light, eye, band, jet, flame, thrust: 0 };
+    return { type: drone.type, look, root, body, light, eye, band, jet, flame, thrust: 0 };
   }
 
   function draw(
@@ -164,6 +199,7 @@ export function createDroneView(scene: THREE.Scene): DroneView {
     { from, drone, alpha, frameTime, camera, fade, powered }: DrawParams,
   ) {
     const { root, body, light, eye, band } = mesh;
+    const colors = mesh.look.lights;
     root.position.set(
       from.position.x + (drone.position.x - from.position.x) * alpha,
       from.position.y + (drone.position.y - from.position.y) * alpha,
@@ -184,12 +220,8 @@ export function createDroneView(scene: THREE.Scene): DroneView {
     // A shot flares its lights for a moment, and so does lifting.
     const shot = Math.max(0, 1 - drone.sinceShot / FLASH);
     const flash = Math.max(mesh.thrust, shot);
-    const resting = !powered
-      ? LIGHT_COLORS.off
-      : drone.target === null
-        ? LIGHT_COLORS.idle
-        : LIGHT_COLORS.locked;
-    light.color.copy(resting).lerp(LIGHT_COLORS.firing, flash);
+    const resting = !powered ? colors.off : drone.target === null ? colors.idle : colors.locked;
+    light.color.copy(resting).lerp(colors.firing, flash);
     eye.scale.set(1 + flash * 0.5, 1 + flash * 1.2, 1);
     // The band swells for a shot only: two drones side by side under her feet have no room.
     band.scale.setScalar(1 + shot * 0.3);
@@ -207,15 +239,22 @@ export function createDroneView(scene: THREE.Scene): DroneView {
     mesh.flame.opacity = JET.opacity * mesh.thrust * opacity;
   }
 
+  /** Takes a drone's mesh out of the scene, and lets go of its own materials. */
+  function remove({ root, body, light, flame }: DroneMesh) {
+    scene.remove(root);
+    body.dispose();
+    light.dispose();
+    flame.dispose();
+  }
+
   return {
     sync({ previous, current, alpha, frameTime, camera, fade, powered }) {
-      // The squad can shrink (the editor): let go of drones that are gone.
-      for (const [id, { root, body, light, flame }] of meshes) {
-        if (!current.some((drone) => drone.id === id)) {
-          scene.remove(root);
-          body.dispose();
-          light.dispose();
-          flame.dispose();
+      // The squad can shrink (the editor), or a place in it change type: let go of drones that are
+      // gone, and of those drawn as another type than theirs now.
+      for (const [id, mesh] of meshes) {
+        const now = current.find((drone) => drone.id === id);
+        if (!now || now.type !== mesh.type) {
+          remove(mesh);
           meshes.delete(id);
         }
       }
@@ -234,11 +273,8 @@ export function createDroneView(scene: THREE.Scene): DroneView {
     },
 
     dispose() {
-      for (const { root, body, light, flame } of meshes.values()) {
-        scene.remove(root);
-        body.dispose();
-        light.dispose();
-        flame.dispose();
+      for (const mesh of meshes.values()) {
+        remove(mesh);
       }
       meshes.clear();
 

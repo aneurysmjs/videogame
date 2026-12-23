@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import drones from '@/modules/game/content/drones.json';
 import sounds from '@/modules/game/content/sounds.json';
 import {
   CHARACTER_FILES,
@@ -331,7 +330,8 @@ function files(changes: Partial<ContentFiles> = {}): ContentFiles {
     characters: Object.fromEntries(
       CONTENT.characters.map((each) => [`characters/${CHARACTER_FILES[each.id]}.json`, each]),
     ),
-    drones,
+    drones: named('drones', CONTENT.drones),
+    squad: CONTENT.squad,
     camera: CONTENT.camera,
     sounds,
     weapons: named('weapons', CONTENT.weapons),

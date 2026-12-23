@@ -91,7 +91,7 @@ vi.mock('@/modules/game/components/GameView', async () => {
       return (
         <div role="application" aria-label="Game">
           <p>
-            game {game}: {tools ? 'editor' : 'no editor'}, {tuning.drones.count} drones
+            game {game}: {tools ? 'editor' : 'no editor'}, {tuning.squad.count} drones
           </p>
           <p>playing {loadout?.character}</p>
           <p>carrying {loadout?.weapons.join(', ')}</p>
@@ -128,7 +128,7 @@ const [ALICE, MOLTAR] = CONTENT.characters;
  */
 const saved: Tuning = {
   ...DEFAULT_TUNING,
-  drones: { ...DEFAULT_TUNING.drones, count: 9 },
+  squad: { ...DEFAULT_TUNING.squad, count: 9 },
   weapons: { ...DEFAULT_TUNING.weapons, [RIFLE]: { speed: 60, damage: 31 } },
   characters: {
     ...DEFAULT_TUNING.characters,
@@ -138,7 +138,7 @@ const saved: Tuning = {
 
 /** The admin's account's copy, with `count` drones. */
 const onTheAccount = (count: number): AccountDraft => ({
-  tuning: { ...DEFAULT_TUNING, drones: { ...DEFAULT_TUNING.drones, count } },
+  tuning: { ...DEFAULT_TUNING, squad: { ...DEFAULT_TUNING.squad, count } },
   updatedAt: '2026-12-17T12:00:00+00:00',
 });
 
@@ -281,7 +281,7 @@ describe('Home', () => {
     await startFromTheScreen();
 
     const game = screen.getByRole('application', { name: 'Game' });
-    expect(game).toHaveTextContent(`game 1: no editor, ${DEFAULT_TUNING.drones.count} drones`);
+    expect(game).toHaveTextContent(`game 1: no editor, ${DEFAULT_TUNING.squad.count} drones`);
     expect(game).toHaveTextContent(
       `carrying ${defaultCharacter(CONTENT).loadout.weapons.join(', ')}`,
     );
@@ -403,7 +403,7 @@ describe('Home', () => {
     await startFromTheScreen();
 
     expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent(
-      `no editor, ${DEFAULT_TUNING.drones.count} drones`,
+      `no editor, ${DEFAULT_TUNING.squad.count} drones`,
     );
   });
 
@@ -484,7 +484,7 @@ describe('Home', () => {
       await vi.waitFor(() => expect(api.syncAccount).toHaveBeenCalled());
       await startFromTheScreen();
       expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent(
-        `game 1: no editor, ${DEFAULT_TUNING.drones.count} drones`,
+        `game 1: no editor, ${DEFAULT_TUNING.squad.count} drones`,
       );
       // A player's game never asks for the admin's draft.
       expect(api.getTuningDraft).not.toHaveBeenCalled();
@@ -507,7 +507,7 @@ describe('Home', () => {
       await startFromTheScreen();
 
       expect(await screen.findByText(/^game \d+: editor, 4 drones$/)).toBeInTheDocument();
-      expect(loadTuning().drones.count).toBe(4);
+      expect(loadTuning().squad.count).toBe(4);
       expect(api.sendTuningDraft).not.toHaveBeenCalled();
     });
 
@@ -546,7 +546,7 @@ describe('Home', () => {
       await startFromTheScreen();
 
       expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent(
-        `game 1: no editor, ${DEFAULT_TUNING.drones.count} drones`,
+        `game 1: no editor, ${DEFAULT_TUNING.squad.count} drones`,
       );
     });
 

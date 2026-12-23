@@ -39,6 +39,8 @@ beforeAll(() => {
 const [FIRST, SECOND] = CONTENT.enemies;
 /** The characters, as shipped: Alice, first, whom the Character section opens on, and Moltar. */
 const [HER, HIM] = CONTENT.characters;
+/** The first type of drone, as shipped: the one the Drones section opens on. */
+const [DRONE] = CONTENT.drones;
 const SOUNDS = { 'enemy-type-2_voice-1.mp3': '/voice.mp3', 'step.wav': '/step.wav' };
 
 interface RenderSidebarParams {
@@ -187,7 +189,8 @@ describe('EditorSidebar', () => {
 
     for (const [name, count] of [
       ['Character', TUNING_FIELDS.characters.length],
-      ['Drones', TUNING_FIELDS.drones.length],
+      // The squad's settings, then the first type's.
+      ['Drones', TUNING_FIELDS.squad.length + TUNING_FIELDS.drones.length],
       ['Enemies', TUNING_FIELDS.enemies.length],
       ['Weapons', itsSettings],
     ] as const) {
@@ -319,7 +322,7 @@ describe('EditorSidebar', () => {
     await user.keyboard('{ArrowRight}{ArrowRight}');
 
     await vi.waitFor(() =>
-      expect(latest(onTuningChange).drones.count).toBe(DEFAULT_TUNING.drones.count + 2),
+      expect(latest(onTuningChange).squad.count).toBe(DEFAULT_TUNING.squad.count + 2),
     );
     expect(latest(onTuningChange).enemies).toEqual(DEFAULT_TUNING.enemies);
   });
@@ -791,7 +794,11 @@ describe('EditorSidebar', () => {
           ...DEFAULT_TUNING.characters,
           [HER.id]: { ...DEFAULT_TUNING.characters[HER.id], speed: 3 },
         },
-        drones: { ...DEFAULT_TUNING.drones, count: 9, range: 20 },
+        drones: {
+          ...DEFAULT_TUNING.drones,
+          [DRONE.id]: { ...DEFAULT_TUNING.drones[DRONE.id], range: 20 },
+        },
+        squad: { ...DEFAULT_TUNING.squad, count: 9 },
         enemies: {
           ...DEFAULT_TUNING.enemies,
           [FIRST.id]: { ...DEFAULT_TUNING.enemies[FIRST.id], sightRange: 40 },
@@ -805,6 +812,7 @@ describe('EditorSidebar', () => {
     await user.click(resetDrones);
 
     await vi.waitFor(() => expect(latest(onTuningChange).drones).toEqual(DEFAULT_TUNING.drones));
+    expect(latest(onTuningChange).squad).toEqual(DEFAULT_TUNING.squad);
     expect(latest(onTuningChange).enemies[FIRST.id].sightRange).toBe(40);
     expect(latest(onTuningChange).characters[HER.id].speed).toBe(3);
     expect(resetDrones).toBeDisabled();
@@ -832,13 +840,21 @@ describe('EditorSidebar', () => {
     await user.keyboard('{ArrowRight}');
 
     expect(await within(drones).findByText('Changed')).toBeInTheDocument();
-    expect(screen.getByText('Differs from the project’s drones.json.')).toBeInTheDocument();
+    expect(screen.getByText('Differs from the project’s squad.json.')).toBeInTheDocument();
     expect(within(region('Enemies')).queryByText('Changed')).not.toBeInTheDocument();
 
     await user.click(within(drones).getByRole('button', { name: 'Reset all Drones settings' }));
 
     expect(within(drones).queryByText('Changed')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled();
+
+    // A type's own setting is its own file's.
+    (await findSlider('Range', drones)).focus();
+    await user.keyboard('{ArrowRight}');
+
+    expect(
+      await screen.findByText(`Differs from the project’s drones/${DRONE.id}.json.`),
+    ).toBeInTheDocument();
   });
 
   it('saves to the project only when it is given a way to', async () => {
@@ -856,9 +872,9 @@ describe('EditorSidebar', () => {
 
     expect(onSave).toHaveBeenCalledWith([
       expect.objectContaining({
-        kind: 'drones',
+        kind: 'squad',
         definition: expect.objectContaining({
-          tuning: { ...DEFAULT_TUNING.drones, count: DEFAULT_TUNING.drones.count + 1 },
+          tuning: { ...DEFAULT_TUNING.squad, count: DEFAULT_TUNING.squad.count + 1 },
         }),
       }),
     ]);
