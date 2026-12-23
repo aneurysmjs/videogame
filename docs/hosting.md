@@ -13,13 +13,30 @@ only (see Auth).
   from `aws amplify get-domain-association --app-id d24byiwzgxjifk --domain-name <domain>`.
   It was verified on 2026-12-15. Until a domain is, it serves CloudFront's own certificate,
   which browsers refuse.
-- **A push deploys.** A push to `main` builds the site and serves it at
-  https://videogame.jero.dev and https://main.d24byiwzgxjifk.amplifyapp.com. Another branch is
-  built once it is connected to the app, then on each push, at
+- **A merge deploys, the server first.** `main`'s site is built by the last job of the Game
+  server run (`.github/workflows/play.yml`, [game-server.md](game-server.md)'s "Deploying"), from
+  the merge's commit, once the droplet runs the server that commit builds: right after the
+  comparison when the server did not change (most merges), after its deploy when it did, and not
+  at all when a check, the image's push or the deploy failed. So the site is never ahead of the
+  server, as it was whenever a deploy failed while Amplify built every push on its own. The job
+  starts a `RELEASE` job of that commit, waits for it (about two minutes), and reads in its log
+  which commit Amplify checked out. A run whose commit `main` has moved past builds nothing: the
+  newer commit's run does. Amplify's auto-build is off for `main` once that job has built it: off
+  is the last step of switching the job on, and on again the way back. With it on, Amplify also
+  builds every push itself.
+
+  ```sh
+  aws amplify update-branch --app-id d24byiwzgxjifk --branch-name main --no-enable-auto-build
+  aws amplify update-branch --app-id d24byiwzgxjifk --branch-name main --enable-auto-build
+  ```
+
+  The site is served at https://videogame.jero.dev and https://main.d24byiwzgxjifk.amplifyapp.com.
+  Another branch is built once it is connected to the app, then on each push, at
   `https://<branch>.d24byiwzgxjifk.amplifyapp.com` (a `/` written `-`: `chore/amplify` is
-  `chore-amplify`). There is no deploy script. Amplify only builds, and it publishes whatever
-  `main` holds: the checks come before the merge, in the pre-push hook and in CI on the pull
-  request ([commands.md](commands.md)). To connect a branch, and to build one again:
+  `chore-amplify`). There is no deploy script. Amplify only builds, and it publishes the commit it
+  is given: the checks come before the merge, in the pre-push hook and in CI on the pull request
+  ([commands.md](commands.md)), and when the server changed, in the Game server run before its
+  deploy. To connect a branch, and to build one again:
 
   ```sh
   aws amplify create-branch --app-id d24byiwzgxjifk --branch-name <branch> --stage DEVELOPMENT --enable-auto-build

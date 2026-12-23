@@ -19,11 +19,14 @@ Node first (below).
   at build time, then a prerender of the SPA shell; config/CSS issues often surface only in the
   server pass), then `scripts/check-build.mts`, which fails the build if the dev server's
   `/__content` route (the editor's Save to project) is anywhere in `dist/client`
-- **Deploying is a push to `main`**: the `videogame` app on AWS Amplify Hosting builds it
-  (`amplify.yml`) and serves it at https://main.d24byiwzgxjifk.amplifyapp.com. There is no deploy
-  script. See "Hosting". The same push runs the game server's workflow
-  (`.github/workflows/play.yml`), which deploys it to the droplet only when the server's bundle,
-  `Dockerfile` or `compose.yml` changed (see "The game server")
+- **Deploying is a push to `main`**: it runs the game server's workflow
+  (`.github/workflows/play.yml`), which deploys the server to the droplet only when the server's
+  bundle, `Dockerfile` or `compose.yml` changed (see "The game server"), then has the `videogame`
+  app on AWS Amplify Hosting build the site from the same commit (`amplify.yml`), served at
+  https://main.d24byiwzgxjifk.amplifyapp.com. The site comes after the server, and not at all when
+  the server's deploy fails, once that job can sign in to AWS and Amplify's auto-build is off for
+  `main`; until then Amplify also builds every push itself. There is no deploy script. See
+  "Hosting"
 - `pnpm lint` / `pnpm lint:fix` — lint with **oxlint** (Rust-based; config in `.oxlintrc.json`, not ESLint)
 - `pnpm fmt` / `pnpm fmt:check` — format with **oxfmt** (Rust-based; config in `.oxfmtrc.json`, not Prettier)
 - `pnpm test:unit` — run Vitest (watch mode by default)
