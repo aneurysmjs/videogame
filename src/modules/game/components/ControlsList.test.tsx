@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { ControlsHint } from '@/modules/game/components/ControlsHint';
+import { ControlsList } from '@/modules/game/components/ControlsList';
 import {
   TEST_CHARGED_RIFLE,
   TEST_GUN,
@@ -27,13 +27,11 @@ const SALVO = /grenade launcher:/;
 const LASER = /laser:/;
 const CHARGE = /charged shot:/;
 
-describe('ControlsHint', () => {
+describe('ControlsList', () => {
   it('lists her four keys, Q, and the salvo and the beam on the keys of the weapons that have them', () => {
     render(
-      <ControlsHint
-        playing
+      <ControlsList
         slots={slotsOf(TEST_GUN.id, TEST_LAUNCHER.id, TEST_SALVO_LAUNCHER.id, TEST_LASER.id)}
-        onPlay={() => {}}
       />,
     );
 
@@ -46,15 +44,13 @@ describe('ControlsHint', () => {
 
   it('names the key of a weapon fired on a charge, when she carries one', () => {
     render(
-      <ControlsHint
-        playing
+      <ControlsList
         slots={weaponSlots(
           { weapons: [TEST_GUN, TEST_CHARGED_RIFLE] },
           {
             weapons: [TEST_GUN.id, TEST_CHARGED_RIFLE.id],
           },
         )}
-        onPlay={() => {}}
       />,
     );
 
@@ -63,7 +59,7 @@ describe('ControlsHint', () => {
   });
 
   it('follows a loadout of two: its keys, Q, her laser on 2, and no salvo she does not carry', () => {
-    render(<ControlsHint playing slots={slotsOf(TEST_GUN.id, TEST_LASER.id)} onPlay={() => {}} />);
+    render(<ControlsList slots={slotsOf(TEST_GUN.id, TEST_LASER.id)} />);
 
     expect(keysOf(SWITCH)).toEqual(['1', '2']);
     expect(keysOf(SWAP)).toEqual(['Q']);
@@ -71,8 +67,16 @@ describe('ControlsHint', () => {
     expect(keysOf(SALVO)).toBeNull();
   });
 
+  it('pairs each key with what it does, as the terms of a list and their meanings', () => {
+    render(<ControlsList slots={slotsOf(TEST_GUN.id, TEST_LASER.id)} />);
+
+    expect(screen.getAllByRole('term')).toHaveLength(screen.getAllByRole('definition').length);
+    expect(screen.getAllByRole('term')[0]).toHaveTextContent('WS');
+    expect(screen.getAllByRole('definition')[0]).toHaveTextContent('walk forward / back');
+  });
+
   it('has no Q with one weapon: there is no other', () => {
-    render(<ControlsHint playing slots={slotsOf(TEST_SALVO_LAUNCHER.id)} onPlay={() => {}} />);
+    render(<ControlsList slots={slotsOf(TEST_SALVO_LAUNCHER.id)} />);
 
     expect(keysOf(SWITCH)).toEqual(['1']);
     expect(keysOf(SWAP)).toBeNull();

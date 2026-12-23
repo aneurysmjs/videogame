@@ -140,6 +140,15 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   [docs/loadout.md](../loadout.md)'s "The flow at `/`"): it ends the game as Exit does (its run
   ends as `exit`) and hands the page back the choice of character and weapons; the exit screen
   has it too, beside Play again. Without it (the workbench), the menu is as it was.
+- **Help** (`components/HelpMenu.tsx`): the keys of the loadout played and what each does
+  (`ControlsList`), in a panel over the game as the pause menu is (`GameMenu`, wider, and
+  scrolling when it is taller than the game). The toolbar's Help opens it (with the mouse free,
+  before a game's first click too), and so does Help in the pause menu, after Resume. The game
+  stays paused while it is open (`GameView`'s one `OpenMenu`: the pause menu or Help, either
+  pauses it). Resume carries on as the menu's does, Back to menu opens the pause menu, and a
+  click on the game takes the mouse and closes it. The keys used to be listed over the game,
+  bottom left, all the time, over much of the view. Only Click to play stays there, while the
+  mouse is free and no menu is open.
 - **The game takes the focus as it mounts** (`GameView`, before the engine has loaded), and
   Enter on it takes the mouse as a click does (not while the mouse is taken, nor on a key's
   repeat), so a player who started from the loadout screen with Enter plays with Enter again.

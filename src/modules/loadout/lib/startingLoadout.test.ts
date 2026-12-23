@@ -224,7 +224,7 @@ describe('the drones the screen opens with', () => {
     });
   });
 
-  it('always pass, whatever was kept: the screen picks none yet, so it could say nothing of them', () => {
+  it('always pass, whatever was kept: she never opens on a problem with them she did not make', () => {
     const kept = [undefined, [], ['gone'], drones(3), drones(9), ['gone', ...drones(4)]];
 
     for (const saved of kept) {

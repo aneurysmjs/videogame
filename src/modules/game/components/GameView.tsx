@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router';
+import { MousePointerClickIcon } from 'lucide-react';
 import {
   type FC,
   type KeyboardEvent,
@@ -15,9 +16,9 @@ import { Button } from '@/components/ui/button';
 import { createLatest } from '@/lib/createLatest';
 import { AimAreaRing } from '@/modules/game/components/AimAreaRing';
 import { ChargeIndicator } from '@/modules/game/components/ChargeIndicator';
-import { ControlsHint } from '@/modules/game/components/ControlsHint';
 import { Crosshair } from '@/modules/game/components/Crosshair';
 import { GameToolbar } from '@/modules/game/components/GameToolbar';
+import { HelpMenu } from '@/modules/game/components/HelpMenu';
 import { LoadingBar } from '@/modules/game/components/LoadingBar';
 import { MouseHint } from '@/modules/game/components/MouseHint';
 import { PauseMenu } from '@/modules/game/components/PauseMenu';
@@ -52,6 +53,9 @@ import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
 
 type Status = 'loading' | 'running' | 'error';
+
+/** The menu over the game, if one is open: the pause menu, or the Help panel. Either pauses it. */
+type OpenMenu = 'pause' | 'help' | null;
 
 /** The first character's own loadout (her file's), played when the page gives none. */
 const HER_LOADOUT = defaultLoadout(defaultCharacter(CONTENT));
@@ -155,7 +159,7 @@ export const GameView: FC<GameViewProps> = ({
   const [status, setStatus] = useState<Status>('loading');
   /** The pointer is locked to the game: she aims with the mouse. */
   const [locked, setLocked] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menu, setMenu] = useState<OpenMenu>(null);
   /**
    * A new game waits, standing still, until the mouse is first taken: until then she cannot aim,
    * and enemies would shoot her where she stands.
@@ -223,10 +227,10 @@ export const GameView: FC<GameViewProps> = ({
     }
 
     if (now) {
-      setMenuOpen(false);
+      setMenu(null);
       setWaiting(false);
     } else if (!tools?.inUse) {
-      setMenuOpen(true);
+      setMenu('pause');
     }
   });
 
@@ -310,11 +314,11 @@ export const GameView: FC<GameViewProps> = ({
     };
   }, [session, exited, level, loadoutKey]);
 
-  // The game stands still while the menu is open, and until the mouse is first taken. Said again
-  // once a game is running, which starts it waiting.
+  // The game stands still while a menu is open (pause or Help), and until the mouse is first
+  // taken. Said again once a game is running, which starts it waiting.
   useEffect(() => {
-    gameRef.current?.setPaused(menuOpen || waiting);
-  }, [menuOpen, waiting, status]);
+    gameRef.current?.setPaused(menu !== null || waiting);
+  }, [menu, waiting, status]);
 
   // Out of the game, the way back in has the focus.
   useEffect(() => {
@@ -343,7 +347,7 @@ export const GameView: FC<GameViewProps> = ({
   /** A fresh game: health, score and the level start over; the tuning stays. */
   const startOver = () => {
     endingRef.current = 'restart';
-    setMenuOpen(false);
+    setMenu(null);
     setWaiting(true);
     setExited(false);
     setStatus('loading');
@@ -359,7 +363,7 @@ export const GameView: FC<GameViewProps> = ({
 
   /** Back to the game from the menu, the mouse taken again when Resume was clicked. */
   const resume = () => {
-    setMenuOpen(false);
+    setMenu(null);
     play();
   };
 
@@ -367,7 +371,7 @@ export const GameView: FC<GameViewProps> = ({
   const exit = () => {
     endingRef.current = 'exit';
     setExitedRun(runRef.current);
-    setMenuOpen(false);
+    setMenu(null);
     setExited(true);
   };
 
@@ -387,7 +391,7 @@ export const GameView: FC<GameViewProps> = ({
     }
     if (event.key === 'Escape') {
       event.preventDefault();
-      setMenuOpen(true);
+      setMenu('pause');
     } else if (event.key === 'Enter' && !locked) {
       event.preventDefault();
       play();
@@ -430,7 +434,8 @@ export const GameView: FC<GameViewProps> = ({
         {on && locked && <MouseHint className="absolute top-4 left-1/2 -translate-x-1/2" />}
         {on && !locked && (
           <GameToolbar
-            onOpenMenu={() => setMenuOpen(true)}
+            onOpenMenu={() => setMenu('pause')}
+            onOpenHelp={() => setMenu('help')}
             tools={tools?.toolbar}
             className="absolute top-4 left-1/2 -translate-x-1/2"
           />
@@ -448,12 +453,13 @@ export const GameView: FC<GameViewProps> = ({
               className="absolute bottom-4 left-1/2 -translate-x-1/2"
             />
             {tools?.overlay}
-            <ControlsHint
-              playing={locked}
-              slots={slots}
-              onPlay={play}
-              className="absolute bottom-4 left-4"
-            />
+            {/* The keys are in Help (the toolbar's, the menu's): the corner keeps only the way in. */}
+            {!locked && menu === null && (
+              <Button onClick={play} className="absolute bottom-4 left-4 shadow-md">
+                <MousePointerClickIcon />
+                {t('game.controls.play')}
+              </Button>
+            )}
           </>
         )}
 
@@ -514,11 +520,18 @@ export const GameView: FC<GameViewProps> = ({
         )}
 
         <PauseMenu
-          open={menuOpen}
+          open={menu === 'pause'}
           onResume={resume}
+          onHelp={() => setMenu('help')}
           onRestart={startOver}
           onChangeLoadout={onChangeLoadout && changeLoadout}
           onExit={exit}
+        />
+        <HelpMenu
+          open={menu === 'help'}
+          slots={slots}
+          onResume={resume}
+          onBack={() => setMenu('pause')}
         />
       </div>
 

@@ -111,8 +111,8 @@ export function weaponPickProblems(
     tooMany: rules?.max,
   };
 
-  // Her drones are no part of this sentence (the screen picks none yet): checked as none, and
-  // what is found of them left out.
+  // Her drones are no part of this sentence (their own section words them: `dronePickProblems`):
+  // checked as none, and what is found of them left out.
   return loadoutProblems({ character, weapons, drones: [] }, { content })
     .filter(({ part }) => part !== 'drones')
     .map(({ check, items }) => ({

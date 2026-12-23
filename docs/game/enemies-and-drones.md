@@ -205,7 +205,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     by id, one more than once, in no order that means anything. Each character carries a number
     of drones (`carries.drones`: her slots, 2 for Alice and Moltar) and a loadout of his own
     (two Sentinels each), which a player's pick keeps to (`loadoutProblems`: as many as her
-    slots, no fewer, each a type there is; see [docs/loadout.md](../loadout.md)). The game plays
+    slots, no fewer, each a type there is). **A player picks them** on the loadout screen since
+    phase 6 of the drone plan: from two types of drone, a Drones section under her weapons fills
+    her slots with any types, a type in as many as she likes, each character keeping his own; a
+    player who changes nothing flies his own two Sentinels (see [docs/loadout.md](../loadout.md)'s
+    "Her drones"). Nothing of the game changed for it. The game plays
     as many as it is given, none included, and gives out the lanes in the types' `order`, drones
     of one type together as given (`squadOf`, a stable sort: `["b", "a", "b"]`, with `a` first
     in order, flies `[a, b, b]`); `gameSetup` keeps them (`GameSetup.drones`), refusing a type
@@ -242,7 +246,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       what they take off are its weapon's (below). What stays fixed stays in `DRONE`,
       `DRONE_ROUTES`, `FOLLOW` and `FOLLOW_SPOTS`.
     - **The rules take a type as a `DroneKind`** (its id, its tuning, its capabilities and its
-      weapon, by id: `DroneKinds`), never its file: `droneKindsOf` in `lib/game.ts` builds them
+      weapon, by id: `DroneKinds`), never its file: `droneKindsOf` in `lib/droneKinds.ts`
+      builds them
       from the content and the tuning (a type the tuning has nothing for flies on its file's own,
       and carries its weapon as tuned, as the enemies' roster does). `createDrones`, `stepDrones`
       and the step's drone shots (how far each type's fly, how fast, what they take off) read
@@ -251,8 +256,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       the followers' spots (`FOLLOW_SPOTS`, by rank), the turns (`volleyGap`), who lifts
       (`liftersOf`), and that no two touch.
   - **The Medic** (`medic.json`, phase 5 of the drone plan): it follows her, aims at nothing and
-    repairs her. No character's own loadout has one, so no player flies it yet: an admin flies it
-    in the workbench's Arena (see [docs/workbench.md](../workbench.md)), and the tests do.
+    repairs her. No character's own loadout has one; a player flies it by picking it on the
+    loadout screen (phase 6 of the drone plan, see [docs/loadout.md](../loadout.md)'s "Her
+    drones"), an admin also in the workbench's Arena (see [docs/workbench.md](../workbench.md)),
+    and the tests do.
     - **`follow`: a spot over her, turned with her facing.** The spots are a constant list,
       `FOLLOW_SPOTS`, as `DRONE_ROUTES` is: twelve, on one ring 1.6 m out and 2.9 m up
       (`RING_RADIUS`, `RING_HEIGHT`), 30° apart, ahead of each shoulder first (±60°, then ±120°,
@@ -303,7 +310,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       out from over her head. Only a look, and only in the Arena: drones block nothing.
     - **Seen**: its lights show its look's `repairing` colour while it repairs her, worked out from
       the game's state by the rules' own `repairsOwner` (`engine/drones.ts`); nothing is added to
-      `Drone` or `GameState`. No beam, no sound.
+      `Drone` or `GameState`. A thin beam in that colour runs from it to her chest as drawn
+      (0.62 of her height, from her model as the player's view placed it that frame), breathing,
+      with three motes running down it to her: it comes on in 0.12 s as the repair begins and
+      dies away in 0.3 s once it ends (she is whole, out of reach, or down). It is unlit, and
+      laid over what is behind it rather than added: added, its pale green came out white over
+      a sunlit ground and read as a tether. Only a look: no rule reads it, and no sound.
     - **Shots**: `GameState.droneShots` has a flight for each type that carries a weapon, none for
       the Medic, so a game with no Medic is the same state as before it.
   - **What a type fires is a weapon of `content/weapons/`** (phase 3 of the drone plan), which its

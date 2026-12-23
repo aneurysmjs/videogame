@@ -9,6 +9,7 @@ import {
   type CharacterItem,
   characterCatalog,
 } from '@/modules/loadout/lib/characterCatalog';
+import { LetterTile } from './LetterTile';
 import { StatTable } from './StatTable';
 
 interface CharacterPickerProps {
@@ -187,14 +188,5 @@ const Figure: FC<FigureProps> = ({ label, src, className }) =>
       className={cn('aspect-2/3 w-auto', className)}
     />
   ) : (
-    <span
-      aria-hidden
-      className={cn(
-        'grid aspect-2/3 place-items-center bg-muted font-semibold text-muted-foreground',
-        className,
-      )}
-    >
-      {/* His first letter (his label is content: not translated). */}
-      {Array.from(label)[0]?.toLocaleUpperCase()}
-    </span>
+    <LetterTile label={label} className={className} />
   );

@@ -6,6 +6,7 @@ import { PauseMenu } from '@/modules/game/components/PauseMenu';
 function renderMenu(open = true) {
   const handlers = {
     onResume: vi.fn<() => void>(),
+    onHelp: vi.fn<() => void>(),
     onRestart: vi.fn<() => void>(),
     onExit: vi.fn<() => void>(),
   };
@@ -21,6 +22,7 @@ describe('PauseMenu', () => {
       <PauseMenu
         open
         onResume={() => {}}
+        onHelp={() => {}}
         onRestart={() => {}}
         onChangeLoadout={onChangeLoadout}
         onExit={() => {}}
@@ -28,7 +30,7 @@ describe('PauseMenu', () => {
     );
 
     const buttons = (await screen.findAllByRole('button')).map((each) => each.textContent);
-    expect(buttons).toEqual(['Resume', 'Restart', 'Change loadout', 'Exit game']);
+    expect(buttons).toEqual(['Resume', 'Help', 'Restart', 'Change loadout', 'Exit game']);
     await user.click(screen.getByRole('button', { name: 'Change loadout' }));
     expect(onChangeLoadout).toHaveBeenCalledTimes(1);
   });
@@ -82,6 +84,18 @@ describe('PauseMenu', () => {
 
     expect(onResume).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'Paused' })).toBeInTheDocument();
+  });
+
+  it('opens Help after Resume, and nothing else', async () => {
+    const user = userEvent.setup();
+    const { onHelp, onResume, onRestart, onExit } = renderMenu();
+
+    const buttons = (await screen.findAllByRole('button')).map((each) => each.textContent);
+    expect(buttons).toEqual(['Resume', 'Help', 'Restart', 'Exit game']);
+    await user.click(screen.getByRole('button', { name: 'Help' }));
+
+    expect(onHelp).toHaveBeenCalledTimes(1);
+    expect([onResume, onRestart, onExit].flatMap((handler) => handler.mock.calls)).toEqual([]);
   });
 
   it('restarts or exits when asked', async () => {

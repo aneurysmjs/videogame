@@ -81,7 +81,8 @@ export interface StartingLoadoutParams {
  * two, are her first two until her file's comes within it); else none, which the screen says is too
  * few. Her drones: what of her saved pick's still passes, trimmed to her slots; else, too few (more
  * slots now, a type gone, or a pick kept before drones were), her own: so they always pass while
- * her file's do (`contentProblems`), as the screen picks none yet and says nothing of them.
+ * her file's do (`contentProblems`), and a problem with them is one made on the screen (a slot
+ * emptied), which the Drones section says, never one she opens on.
  */
 export function startingLoadout({ content, character, saved }: StartingLoadoutParams): Loadout {
   const own = defaultLoadout(character);

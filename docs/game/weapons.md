@@ -861,8 +861,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **The HUD lists what the game plays** (`weaponSlots(CONTENT, loadout)` in `GameView`, from
     the one loadout it hands the game): a pick of two is two slots, on 1 and 2 (the bar shows
     none with one weapon, as before). A slot says what its weapon fires (`WeaponSlot.fires`,
-    `weaponCategory`) and whether it charges a salvo (`salvo`), so the controls hint
-    (`ControlsHint`'s `slots`; the arena passes those it plays) lists one number key a weapon, Q with two
+    `weaponCategory`) and whether it charges a salvo (`salvo`), so the keys in Help
+    (`ControlsList`'s `slots`; the arena passes those it plays) list one number key a weapon, Q with two
     or more, and the salvo's and the laser's rows on the keys of the weapons that have them, none
     for one she does not carry. Its words: `game.controls.switch` no longer names her four
     weapons ("take up the weapon on that key: the bar at the bottom right names them (a launcher's
@@ -909,7 +909,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`otherKey` with one, two and three weapons, before a switch and during one), `game.test.ts`
     ("Q: her other weapon": step for step as its key, back and forth, the one held before with
     four, back up from where it is, refused while down and with one, a key first), `hud.test.ts`,
-    `ControlsHint.test.tsx`, `GameView.test.tsx` ("given a loadout": the game and the bar get it,
+    `ControlsList.test.tsx`, `GameView.test.tsx` ("given a loadout": the game and the bar get it,
     Restart and Play again keep it, a change starts a new game), `character.test.ts` (every
     carried model asked for as she is made, each once), `input.test.ts`.
   - **Seen in a browser** (the real `GameView` in a scratch page, the enemies frozen, a stand-in
@@ -1068,7 +1068,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `lib/content.test.ts`, `lib/hud.test.ts`, `engine/chargeLaser.test.ts`,
     `components/AimAreaRing.test.tsx` (its border filled to the charge),
     `components/ChargeIndicator.test.tsx` (it gives way to the circle), `hooks/useEmptying.test.ts`,
-    `components/ControlsHint.test.tsx`, `infra/tuning.schema.test.ts` and the loadout's
+    `components/ControlsList.test.tsx`, `infra/tuning.schema.test.ts` and the loadout's
     `weaponStats.test.ts`, on the fixtures `TEST_CHARGE`, `TEST_CHARGE_FIRE`, `TEST_ONE_ROUND` and
     `TEST_CHARGED_RIFLE` (in no content until a test puts it in).
 - **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
@@ -1181,7 +1181,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     README. The HUD's `WeaponBar` shows her weapons on their keys, the one in her hand, the
     reload, her magazines and her laser's heat (`weaponHud`, `weaponSlots`, which lists her
     loadout; her laser since phase 4 of the weapon spec, its heat since phase 5), and
-    `ControlsHint` says what the number keys of her loadout, Q and R do.
+    Help (`ControlsList`) says what the number keys of her loadout, Q and R do.
   - **Tuned in the editor** (Weapons, the launcher: Firing, `Tuning.fires`, and Rockets,
     `Tuning.launchers`: its range, blast, motor thrust and burn, arming distance, and its
     backblast's reach and damage), its defaults in its weapon's file. Its `motorDelay`, `mass`,

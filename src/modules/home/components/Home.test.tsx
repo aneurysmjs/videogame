@@ -373,7 +373,13 @@ describe('Home', () => {
     expect(start).toHaveFocus();
     expect(characterRadio(MOLTAR.label)).toBeChecked();
     const [one, two] = MOLTAR.loadout.weapons.map((id) => findWeapon(CONTENT.weapons, id)?.label);
-    expect(start).toHaveAccessibleDescription(`You play ${MOLTAR.label} with ${one} and ${two}.`);
+    // His own drones, two of one type (the content has two, so the bar says them): "Sentinel ×2".
+    const [drone, ...others] = new Set(MOLTAR.loadout.drones);
+    expect(others).toEqual([]);
+    const squad = `${CONTENT.drones.find(({ id }) => id === drone)?.label}\u00a0×${MOLTAR.loadout.drones.length}`;
+    expect(start).toHaveAccessibleDescription(
+      `You play ${MOLTAR.label} with ${one} and ${two}. Drones: ${squad}.`,
+    );
   });
 
   it('shows the screen again on a reload, the last pick on it', async () => {
@@ -387,7 +393,7 @@ describe('Home', () => {
 
     expect(await findStart()).toHaveFocus();
     expect(screen.getByRole('radio', { name: 'Key 2 Laser' })).toBeInTheDocument();
-    // Kept with her own drones: the screen picks none yet.
+    // Kept with her own drones, as no drone was picked.
     expect(JSON.parse(localStorage.getItem(PICKS_STORAGE_KEY) ?? '{}').picks.player).toEqual({
       weapons: [RIFLE, 'laser'],
       drones: ALICE.loadout.drones,

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { getI18n, type MessageKey } from '@/lib/i18n';
 import type { SlotRules } from '@/modules/game/lib/slots';
+import type { Catalog } from '@/modules/loadout/lib/catalog';
 import type { PickProblem } from '@/modules/loadout/lib/picker';
 import {
   TEST_BAY_RULES,
@@ -33,6 +34,8 @@ const WORDS: Record<string, string> = {
   'test.jammers_text': 'They blind.',
   'test.medics': 'Medics',
   'test.medics_text': 'None yet.',
+  'test.looks': 'Looks ahead',
+  'test.hides': 'Hides from view',
 };
 
 const key = (name: string) => name as MessageKey;
@@ -63,21 +66,32 @@ interface PickingProps {
   rules: SlotRules;
   initial?: readonly string[];
   problems?: readonly PickProblem[];
+  catalog?: Catalog<TestCategory>;
+  text?: PickerText<TestCategory>;
+  letterTiles?: boolean;
 }
 
 /** The picker as a screen holds it: the pick kept outside, changed by what it reports. */
-function Picking({ rules, initial = [], problems = [] }: PickingProps) {
+function Picking({
+  rules,
+  initial = [],
+  problems = [],
+  catalog = TEST_CATALOG,
+  text = TEXT,
+  letterTiles,
+}: PickingProps) {
   const [picked, setPicked] = useState(initial);
 
   return (
     <SlotPicker
-      catalog={TEST_CATALOG}
+      catalog={catalog}
       rules={rules}
       picked={picked}
       onPick={setPicked}
       stats={TEST_STATS}
-      text={TEXT}
+      text={text}
       problems={problems}
+      letterTiles={letterTiles}
     />
   );
 }
@@ -249,6 +263,65 @@ describe('picking into slots where an item may be in many (a drone’s bays)', (
 
     expect(screen.queryByRole('button', { name: /^Move / })).toBeNull();
     expect(screen.getByRole('button', { name: 'Empty bay 2 of Guard 2' })).toBeInTheDocument();
+  });
+
+  it('needs no words for a move, as it draws none', () => {
+    const { move: _, ...noMove } = TEXT;
+    render(<Picking rules={TEST_BAY_RULES} initial={['scouts-1', 'guards-2']} text={noMove} />);
+
+    expect(within(bay(2).closest('li')!).getAllByRole('button')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Empty bay 2 of Guard 2' })).toBeInTheDocument();
+  });
+});
+
+describe('a card’s letter and lines, for a kind that gives them', () => {
+  /** The made-up catalog, its first scout saying what it does in two lines. */
+  const WITH_LINES: Catalog<TestCategory> = {
+    ...TEST_CATALOG,
+    items: TEST_CATALOG.items.map((item) =>
+      item.id === 'scouts-1' ? { ...item, lines: [key('test.looks'), key('test.hides')] } : item,
+    ),
+  };
+
+  it('shows what an item does under its numbers, a line each', () => {
+    render(<Picking rules={TEST_BAY_RULES} catalog={WITH_LINES} />);
+
+    const scout = card('Scout 1').closest('li')!;
+    const lines = within(scout).getByRole('list');
+    expect(
+      within(lines)
+        .getAllByRole('listitem')
+        .map((each) => each.textContent),
+    ).toEqual(['Looks ahead', 'Hides from view']);
+    // Under its numbers.
+    expect(scout.querySelector('dl')?.compareDocumentPosition(lines)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(within(card('Scout 2').closest('li')!).queryByRole('list')).toBeNull();
+  });
+
+  it('shows each item’s first letter beside it, hidden from a screen reader, its button named as before', async () => {
+    const user = userEvent.setup();
+    render(<Picking rules={TEST_BAY_RULES} letterTiles />);
+
+    const scout = card('Scout 1').closest('li')!;
+    const tile = within(scout).getByText('S');
+    expect(tile).toHaveAttribute('aria-hidden', 'true');
+    expect(tile).toHaveClass('aspect-2/3');
+    await user.click(card('Scout 1'));
+    await user.click(card('Scout 1'));
+    expect(card('Scout 1')).toHaveAccessibleName('Scout 1 Bay 1 Bay 2');
+  });
+
+  it('shows no letter and no lines for a kind that gives none: the cards as they were', () => {
+    render(<Picking rules={TEST_KEY_RULES} />);
+
+    const scout = card('Scout 1').closest('li')!;
+    expect(within(scout).queryByText('S')).toBeNull();
+    expect(scout.querySelector('[aria-hidden="true"]')).toBeNull();
+    expect(within(scout).queryByRole('list')).toBeNull();
+    // Its button and its numbers, nothing else.
+    expect([...scout.children].map((each) => each.tagName)).toEqual(['BUTTON', 'DL']);
   });
 });
 

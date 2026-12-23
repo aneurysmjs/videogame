@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createDroneView } from '@/modules/game/engine/drones';
+import type { DrawnOwner } from '@/modules/game/engine/drones';
 import type { DroneDefinition } from '@/modules/game/lib/content';
 import {
   createDrones,
@@ -36,10 +37,25 @@ const UNHURT: Patient = {
   alive: true,
 };
 
-/** What a frame is drawn with besides the drones: power, and their owner as the state has her. */
+/** What each drone's repair beam is called in the scene. */
+const BEAM = 'drone-repair-beam';
+/** How tall their owner's model is drawn here, in metres. */
+const HEIGHT = 1.8;
+
+/**
+ * What a frame is drawn with besides the drones: power, their owner as the state has her, and as
+ * she is drawn (where the state has her, unless given).
+ */
 interface DrawWith {
   powered?: boolean;
   patient?: Patient;
+  owner?: DrawnOwner;
+}
+
+/** A drone's repair beam as drawn: whether it shows, and its glow. */
+interface DrawnBeam {
+  visible: boolean;
+  glow: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 }
 
 interface Stage {
@@ -54,6 +70,8 @@ interface Stage {
   jets(): THREE.Mesh[];
   /** Each drone's body colour (`#rrggbb`), in the order they are in the scene. */
   bodies(): string[];
+  /** Each drone's repair beam, in the order the drones were first drawn. */
+  beams(): DrawnBeam[];
   dispose(): void;
 }
 
@@ -62,7 +80,14 @@ function stage(definitions: readonly DroneDefinition[] = [TEST_DRONE]): Stage {
   const camera = new THREE.PerspectiveCamera();
   camera.position.set(0, 2, 20);
   const view = createDroneView(scene, { definitions });
-  const sync = (current: readonly Drone[], { powered = true, patient = UNHURT }: DrawWith) =>
+  const sync = (
+    current: readonly Drone[],
+    {
+      powered = true,
+      patient = UNHURT,
+      owner = { feet: new THREE.Vector3().copy(patient.position), height: HEIGHT },
+    }: DrawWith,
+  ) =>
     view.sync({
       previous: current,
       current,
@@ -73,6 +98,7 @@ function stage(definitions: readonly DroneDefinition[] = [TEST_DRONE]): Stage {
       powered,
       kinds: MEDIC_KINDS,
       patient,
+      owner,
     });
 
   return {
@@ -85,8 +111,10 @@ function stage(definitions: readonly DroneDefinition[] = [TEST_DRONE]): Stage {
     drawWith: sync,
     lights() {
       const found: Record<number, string> = {};
-      // Each drone's group in the scene, in the order they were made: their ids, here.
-      for (const [id, root] of scene.children.entries()) {
+      // Each drone's group in the scene, in the order they were made: their ids, here. Its
+      // repair beam is beside it, and no drone's.
+      const roots = scene.children.filter((child) => child.name !== BEAM);
+      for (const [id, root] of roots.entries()) {
         const eye = root.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
         found[id] = `#${eye.material.color.getHexString()}`;
       }
@@ -112,6 +140,14 @@ function stage(definitions: readonly DroneDefinition[] = [TEST_DRONE]): Stage {
       });
 
       return found;
+    },
+    beams() {
+      return scene.children
+        .filter((child) => child.name === BEAM)
+        .map((beam) => ({
+          visible: beam.visible,
+          glow: beam.children[0] as DrawnBeam['glow'],
+        }));
     },
     dispose: () => view.dispose(),
   };
@@ -205,8 +241,82 @@ describe('createDroneView', () => {
     const { scene, draw, dispose } = stage();
 
     draw(lifting, 2);
-    expect(scene.children.length).toBe(drones.length);
+    // A group for each drone, and its repair beam beside it.
+    expect(scene.children.filter((child) => child.name !== BEAM)).toHaveLength(drones.length);
+    expect(scene.children.filter((child) => child.name === BEAM)).toHaveLength(drones.length);
     dispose();
     expect(scene.children).toHaveLength(0);
+  });
+});
+
+describe('the repair beam', () => {
+  const [sentinel, medic] = createDrones({ x: 0, y: 0, z: 0 }, 0, {
+    types: [TEST_DRONE.id, TEST_MEDIC.id],
+    kinds: MEDIC_KINDS,
+  });
+  const hurt: Patient = { ...UNHURT, health: 40 };
+  /** Her chest, as the beam aims at it, standing on `feet`. */
+  const chestOf = (feet: THREE.Vector3) => feet.clone().setY(feet.y + HEIGHT * 0.62);
+  const placeOf = ({ position: { x, y, z } }: Drone) => new THREE.Vector3(x, y, z);
+
+  it('runs from a drone repairing her to her chest, in its type’s repairing colour', () => {
+    const { drawWith, beams, dispose } = stage([TEST_DRONE, TEST_MEDIC]);
+
+    drawWith([sentinel, medic], { patient: hurt });
+
+    const [sentinels, medics] = beams();
+    expect(sentinels.visible).toBe(false);
+    expect(medics.visible).toBe(true);
+    const from = placeOf(medic);
+    const to = chestOf(new THREE.Vector3());
+    expect(medics.glow.position.distanceTo(from.clone().lerp(to, 0.5))).toBeLessThan(1e-9);
+    expect(medics.glow.scale.y).toBeCloseTo(from.distanceTo(to), 9);
+    expect(`#${medics.glow.material.color.getHexString()}`).toBe(TEST_MEDIC.look.repairing);
+    dispose();
+  });
+
+  it('shows nothing while she is whole, out of its reach, or down', () => {
+    const { drawWith, beams, dispose } = stage([TEST_DRONE, TEST_MEDIC]);
+    const far = { ...hurt, position: { x: 30, y: 0, z: 0 } };
+
+    for (const drawn of [
+      { patient: UNHURT },
+      { patient: far },
+      { powered: false, patient: { ...hurt, alive: false } },
+    ]) {
+      drawWith([sentinel, medic], drawn);
+      expect(beams().map(({ visible }) => visible)).toEqual([false, false]);
+    }
+    dispose();
+  });
+
+  it('dies away once the repair ends, rather than going out at once', () => {
+    const { drawWith, beams, dispose } = stage([TEST_DRONE, TEST_MEDIC]);
+
+    for (let frame = 0; frame < 30; frame++) {
+      drawWith([sentinel, medic], { patient: hurt });
+    }
+    const on = beams()[1].glow.material.opacity;
+    drawWith([sentinel, medic], { patient: UNHURT });
+
+    expect(beams()[1].visible).toBe(true);
+    expect(beams()[1].glow.material.opacity).toBeLessThan(on);
+    // Gone within two seconds.
+    for (let frame = 0; frame < 120; frame++) {
+      drawWith([sentinel, medic], { patient: UNHURT });
+    }
+    expect(beams()[1].visible).toBe(false);
+    dispose();
+  });
+
+  it('ends on her as she is drawn, not where the last step left her', () => {
+    const { drawWith, beams, dispose } = stage([TEST_DRONE, TEST_MEDIC]);
+    const feet = new THREE.Vector3(0.3, 0.1, -0.2);
+
+    drawWith([sentinel, medic], { patient: hurt, owner: { feet, height: HEIGHT } });
+
+    const { glow } = beams()[1];
+    expect(glow.position.distanceTo(placeOf(medic).lerp(chestOf(feet), 0.5))).toBeLessThan(1e-9);
+    dispose();
   });
 });

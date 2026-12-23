@@ -33,11 +33,11 @@ import {
   sweepLaser,
 } from '@/modules/game/lib/cuttables';
 import { type Damage, damageEnemies, resolveDamage } from '@/modules/game/lib/damage';
+import { type DroneKindsParams, droneKindsOf } from '@/modules/game/lib/droneKinds';
 import {
   createDrones,
   type Drone,
   droneKindOf,
-  type DroneKinds,
   type DroneOwner,
   droneShotLifetime,
   resizeDrones,
@@ -214,7 +214,6 @@ import {
   tunedWeapons,
   weaponCategory,
   weaponOf,
-  type WeaponTuningGroups,
 } from '@/modules/game/lib/weaponRegistry';
 import {
   ask,
@@ -429,46 +428,7 @@ export interface Charging {
  */
 export type DroneShots = Readonly<Record<string, Flight>>;
 
-export interface DroneKindsParams {
-  /** The types of drone, and the weapons they carry. */
-  content: Pick<Content, 'drones' | 'weapons'>;
-  /** Each type's settings, and what each weapon does. */
-  tuning: Pick<Tuning, 'drones'> & WeaponTuningGroups;
-}
-
-/**
- * The types of drone as the rules take them (`DroneKind`), by id: each definition's capabilities
- * (`movement`, `targeting`, `abilities`), with its settings from `tuning` (what the editor has made
- * of them), or its own where `tuning` has none, and the weapon it carries as tuned (`tunedWeapon`:
- * what its shots do, how often it fires), as the enemies' roster has (`rosterOf`).
- */
-export function droneKindsOf({ content, tuning }: DroneKindsParams): DroneKinds {
-  return Object.fromEntries(
-    content.drones.map((definition) => {
-      const { id, tuning: own, movement, targeting, abilities } = definition;
-      const carried = droneWeaponOf(definition, content.weapons);
-      const tuned = carried && tunedWeapon(carried, tuning);
-
-      return [
-        id,
-        {
-          id,
-          tuning: tuning.drones[id] ?? own,
-          movement,
-          targeting,
-          abilities,
-          weapon: tuned && { tuning: tuned.tuning, fire: tuned.fire },
-        },
-      ];
-    }),
-  );
-}
-
-export interface SquadPlanParams {
-  /** The types of drone, and the weapons they carry. */
-  content: Pick<Content, 'drones' | 'weapons'>;
-  /** Each type's settings, and what each weapon does. */
-  tuning: Pick<Tuning, 'drones'> & WeaponTuningGroups;
+export interface SquadPlanParams extends DroneKindsParams {
   /** The drones that fly with her, by type, in lane order (`GameSetup.drones`). */
   drones: readonly string[];
 }

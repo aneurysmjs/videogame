@@ -71,6 +71,7 @@ import {
 } from '@/modules/game/lib/clock';
 import { type Content, defaultTuning, type Loadout } from '@/modules/game/lib/content';
 import { type LaserPort, PIECE_KIND } from '@/modules/game/lib/cuttables';
+import { droneKindsOf } from '@/modules/game/lib/droneKinds';
 import type { DroneKinds } from '@/modules/game/lib/drones';
 import { type EnemyMode, type EnemyType, spawningTypes } from '@/modules/game/lib/enemies';
 import {
@@ -85,7 +86,6 @@ import {
   aimAreaOf,
   aimTurnOf,
   chargeOf,
-  droneKindsOf,
   herHeats,
   herMagazines,
   launcherWait,
@@ -683,7 +683,8 @@ export function createGame(
       dispose: () => enemyView.dispose(),
     },
     {
-      sync: ({ state: now, alpha, elapsed, tuning }) =>
+      sync: ({ state: now, alpha, elapsed, tuning }) => {
+        const her = characterTuningOf({ tuning, character: playerCharacter });
         droneView.sync({
           previous: now.before.drones,
           current: now.drones,
@@ -696,10 +697,14 @@ export function createGame(
           patient: {
             position: now.player.position,
             health: now.vitals.health,
-            maxHealth: characterTuningOf({ tuning, character: playerCharacter }).health,
+            maxHealth: her.health,
             alive: isAlive(now.vitals),
           },
-        }),
+          // Her model as the player's view placed it this frame (it is drawn first): a repair
+          // beam ends on her, not where the last step left her.
+          owner: { feet: character.position, height: her.height },
+        });
+      },
       dispose: () => droneView.dispose(),
     },
     ...guns.map((id): FrameView => ({
