@@ -96,8 +96,8 @@ export interface WeaponPickProblemsParams {
 }
 
 /**
- * What is wrong with `weapons` as `character`'s pick, as `loadoutProblems` finds it (the one
- * rule), worded for a player: each problem's text, the number it counts (her least for too few,
+ * What is wrong with `weapons` as `character`'s pick (her drones aside), as `loadoutProblems`
+ * finds it (the one rule), worded for a player: each problem's text, the number it counts (her least for too few,
  * her cap for too many) and the labels of the weapons it is about. None for a pick she may play.
  */
 export function weaponPickProblems(
@@ -111,9 +111,13 @@ export function weaponPickProblems(
     tooMany: rules?.max,
   };
 
-  return loadoutProblems({ character, weapons }, { content }).map(({ check, items }) => ({
-    message: WEAPON_PROBLEM_KEYS[check],
-    count: counted[check],
-    items: items.map((id) => findWeapon(content.weapons, id)?.label ?? id),
-  }));
+  // Her drones are no part of this sentence (the screen picks none yet): checked as none, and
+  // what is found of them left out.
+  return loadoutProblems({ character, weapons, drones: [] }, { content })
+    .filter(({ part }) => part !== 'drones')
+    .map(({ check, items }) => ({
+      message: WEAPON_PROBLEM_KEYS[check],
+      count: counted[check],
+      items: items.map((id) => findWeapon(content.weapons, id)?.label ?? id),
+    }));
 }

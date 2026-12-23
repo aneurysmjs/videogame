@@ -87,9 +87,12 @@ import {
   herMagazines,
   projectilesOf,
   reloadingInHand,
+  resquadGame,
+  resquadSetup,
   retuneGame,
   retuneSetup,
   spreadOf,
+  squadOf,
   stepGame,
 } from '@/modules/game/lib/game';
 import {
@@ -111,7 +114,7 @@ import {
 } from '@/modules/game/lib/keyboard';
 import { LASER } from '@/modules/game/lib/laser';
 import { at, type Block, type Vec3 } from '@/modules/game/lib/level';
-import { defaultLoadout } from '@/modules/game/lib/loadout';
+import { defaultCharacter, defaultLoadout } from '@/modules/game/lib/loadout';
 import type { Magazine } from '@/modules/game/lib/magazine';
 import {
   buttonDown,
@@ -194,13 +197,14 @@ function armedWith(player: CharacterDefinition, id: string): CharacterDefinition
   return {
     ...player,
     arsenal: swap(player.arsenal),
-    loadout: { weapons: swap(player.loadout.weapons) },
+    loadout: { ...player.loadout, weapons: swap(player.loadout.weapons) },
   };
 }
 
 /**
- * `content` with her carrying `weapons`, on her keys in that order: her loadout, and her arsenal,
- * which the step's tests play whole (`everyWeaponOf`) unless they say what she carries.
+ * `content` with her carrying `weapons`, on her keys in that order, and no drones: her loadout,
+ * and her arsenal, which the step's tests play whole (`everyWeaponOf`) unless they say what she
+ * carries.
  */
 function carrying(content: Content, weapons: string[]): Content {
   return {
@@ -208,21 +212,27 @@ function carrying(content: Content, weapons: string[]): Content {
     characters: content.characters.map((each) => ({
       ...each,
       arsenal: weapons,
-      loadout: { weapons },
+      loadout: { weapons, drones: [] },
     })),
   };
 }
 
 /**
  * Her whole arsenal on her keys in its order: what the step's tests play her with (her four on
- * keys 1 to 4 in the fixtures, `TEST_HER_FOUR`), not her own loadout of two.
+ * keys 1 to 4 in the fixtures, `TEST_HER_FOUR`), not her own loadout of two. No drones fly: in the
+ * tests of one step's order, nothing but her and the enemy acts.
  */
 function everyWeaponOf({ characters: [player] }: Pick<Content, 'characters'>): Loadout {
-  return { character: player.id, weapons: player.arsenal };
+  return { character: player.id, weapons: player.arsenal, drones: [] };
 }
 
-/** No drones: in the tests of one step's order, nothing but her and the enemy acts. */
-const ALONE: Tuning = { ...TUNING, squad: { ...TUNING.squad, count: 0 } };
+/** The first character's own loadout, with no drones: nothing but her and the enemies acts. */
+function ownAlone(content: Pick<Content, 'characters'>): Loadout {
+  return { ...defaultLoadout(defaultCharacter(content)), drones: [] };
+}
+
+/** Her own drones: four of the test drone, as many as her slots. */
+const HER_DRONES = TEST_CONTENT.characters[0].loadout.drones;
 
 /** Where the camera is, in the tests of one step: behind her at the spawn, a little up. */
 const CAMERA: Vec3 = { x: 0, y: 2, z: 9 };
@@ -252,28 +262,34 @@ interface OpenGameParams {
   /** Other enemies' patrols, if there are more. */
   others?: Vec3[][];
   mode?: GameSetup['mode'];
-  /** The game's tuning: with no drones, unless given one with some. */
+  /** The game's tuning: the fixtures' unless given. */
   tuning?: Tuning;
   /** What it is made of: the fixtures' unless given. */
   content?: Content;
   /** What its enemies and rolls are rolled from: 1 unless given. */
   seed?: number;
-  /** Who plays, with what: the first character's whole arsenal unless given (`everyWeaponOf`). */
+  /** The drones that fly with her, unless `loadout` is given: none unless given. */
+  drones?: readonly string[];
+  /**
+   * Who plays, with what: the first character's whole arsenal unless given (`everyWeaponOf`), and
+   * `drones`.
+   */
   loadout?: Loadout;
 }
 
 /**
- * A game on an open floor, the spawn at (0, 6), with one soldier on `patrol` and no drones, her
- * whole arsenal on her keys (`everyWeaponOf`).
+ * A game on an open floor, the spawn at (0, 6), with one soldier on `patrol` and no drones unless
+ * given, her whole arsenal on her keys (`everyWeaponOf`).
  */
 function openGame({
   patrol,
   others = [],
   mode,
-  tuning = ALONE,
+  tuning = TUNING,
   content = TEST_CONTENT,
   seed = 1,
-  loadout = everyWeaponOf(content),
+  drones = [],
+  loadout = { ...everyWeaponOf(content), drones },
 }: OpenGameParams): GameSetup {
   const level: LevelDefinition = {
     ...TEST_LEVEL_DEFINITION,
@@ -801,13 +817,13 @@ describe('walking, and running while Shift is held', () => {
     const quick = { ...her, id: 'quick', label: 'Quick', order: 2 };
     const content = { ...TEST_CONTENT, characters: [her, quick] };
     const quickTuning = { ...her.tuning, speed: 9, walkSpeed: 4 };
-    const tuning = { ...ALONE, characters: { ...ALONE.characters, quick: quickTuning } };
+    const tuning = { ...TUNING, characters: { ...TUNING.characters, quick: quickTuning } };
     const played = openGame({
       patrol: [at(0, -40), at(0, -44)],
       mode: 'frozen',
       content,
       tuning,
-      loadout: { character: quick.id, weapons: quick.arsenal },
+      loadout: { character: quick.id, weapons: quick.arsenal, drones: [] },
     });
     const speedsOf = (input: (n: number) => GameInput) => {
       let state = createGameState(played);
@@ -856,7 +872,7 @@ describe('a jump made in the air', () => {
   }
 
   it('puts two drones under her feet in the step she makes it', () => {
-    const played = doubleJump(openGame({ patrol: far, mode: 'frozen', tuning: TUNING }));
+    const played = doubleJump(openGame({ patrol: far, mode: 'frozen', drones: HER_DRONES }));
     const lifting = (n: number) => played[n].state.drones.filter((drone) => drone.lifting);
     const feet = (n: number) => played[n].state.player.position;
 
@@ -885,7 +901,7 @@ describe('a jump made in the air', () => {
 
   it('is made the same with no drones', () => {
     const alone = doubleJump(openGame({ patrol: far, mode: 'frozen' }));
-    const withDrones = doubleJump(openGame({ patrol: far, mode: 'frozen', tuning: TUNING }));
+    const withDrones = doubleJump(openGame({ patrol: far, mode: 'frozen', drones: HER_DRONES }));
 
     expect(alone.flatMap(soundsOf)).toEqual(['jump', 'jump']);
     expect(alone[AGAIN].state.player.airJumps).toBe(1);
@@ -896,14 +912,14 @@ describe('a jump made in the air', () => {
 
   it('is made the same with drones of a type that cannot lift, none of them under her feet', () => {
     const grounded: Content = { ...TEST_CONTENT, drones: [{ ...TEST_DRONE, abilities: [] }] };
-    const lifted = doubleJump(openGame({ patrol: far, mode: 'frozen', tuning: TUNING }));
+    const lifted = doubleJump(openGame({ patrol: far, mode: 'frozen', drones: HER_DRONES }));
     const unlifted = doubleJump(
-      openGame({ patrol: far, mode: 'frozen', tuning: TUNING, content: grounded }),
+      openGame({ patrol: far, mode: 'frozen', drones: HER_DRONES, content: grounded }),
     );
 
     expect(lifted[AGAIN].state.drones.filter((drone) => drone.lifting)).toHaveLength(2);
     for (const { state } of unlifted) {
-      expect(state.drones).toHaveLength(TUNING.squad.count);
+      expect(state.drones).toHaveLength(HER_DRONES.length);
       expect(state.drones.some((drone) => drone.lifting)).toBe(false);
     }
     expect(unlifted.map(({ state }) => state.player)).toEqual(
@@ -912,7 +928,7 @@ describe('a jump made in the air', () => {
   });
 
   it('lets go of her drones when she goes down on the way up', () => {
-    const setup = openGame({ patrol: far, mode: 'frozen', tuning: TUNING });
+    const setup = openGame({ patrol: far, mode: 'frozen', drones: HER_DRONES });
     const rising = doubleJump(setup, AGAIN + 4).at(-1)?.state;
     const struck = rising && {
       ...rising,
@@ -988,11 +1004,14 @@ describe('her drones’ weapon', () => {
     rate: number;
   }
 
-  /** The fixtures' tuning with one drone, which never waits for a turn, its gun tuned as given. */
+  /** One drone flies: its turn never waits for another's. */
+  const ONE = [TEST_DRONE.id];
+
+  /** The fixtures' tuning with a drone that never waits for a turn, its gun tuned as given. */
   function armed({ gun, rate }: ArmedParams): Tuning {
     return {
       ...TUNING,
-      squad: { count: 1, volleyGap: 0 },
+      squad: { volleyGap: 0 },
       weapons: { ...TUNING.weapons, [GUN]: gun },
       fires: { ...TUNING.fires, [GUN]: { rate } },
     };
@@ -1028,7 +1047,12 @@ describe('her drones’ weapon', () => {
 
   it('fires its gun at its rate, its shots flying at its speed, each hit taking its damage', () => {
     const gun: WeaponTuning = { speed: 40, damage: 15 };
-    const setup = openGame({ patrol: near, mode: 'frozen', tuning: armed({ gun, rate: 60 }) });
+    const setup = openGame({
+      patrol: near,
+      mode: 'frozen',
+      tuning: armed({ gun, rate: 60 }),
+      drones: ONE,
+    });
     const [enemy] = createGameState(setup).enemies;
     const played = standing({ setup, steps: 3 * 60 });
     const fired = firedIn(played);
@@ -1055,7 +1079,12 @@ describe('her drones’ weapon', () => {
   it('goes by a fire rate retuned in the game at once, from the drone’s time since its last shot', () => {
     const gun = TUNING.weapons[GUN];
     // 10 a minute: a shot every 6 s.
-    const slow = openGame({ patrol: near, mode: 'frozen', tuning: armed({ gun, rate: 10 }) });
+    const slow = openGame({
+      patrol: near,
+      mode: 'frozen',
+      tuning: armed({ gun, rate: 10 }),
+      drones: ONE,
+    });
     const before = standing({ setup: slow, steps: 30 });
 
     expect(firedIn(before)).toEqual([0]);
@@ -1077,8 +1106,8 @@ describe('her drones’ weapon', () => {
       order: 2,
       tuning: { ...TEST_DRONE.tuning, range: 20 },
     };
-    // No drones fly (only the first type would, as many as the squad's count): the shots are put
-    // in flight by hand, one of each type, from one place, the way neither type's drones fire.
+    // No drones fly: the shots are put in flight by hand, one of each type, from one place, the
+    // way neither type's drones fire.
     const content: Content = { ...TEST_CONTENT, drones: [TEST_DRONE, far] };
     const setup = openGame({ patrol: away, mode: 'frozen', content });
     const start = createGameState(setup);
@@ -1199,7 +1228,7 @@ describe('her launcher, and its rockets', () => {
     const setup = gameSetup({
       content: carrying(TEST_CONTENT, [TEST_GUN.id]),
       level: 'test-level',
-      tuning: ALONE,
+      tuning: TUNING,
       seed: 1,
       mode: 'frozen',
     });
@@ -1374,12 +1403,12 @@ describe('her launcher, and its rockets', () => {
 
   it("takes its weapon's damage off an enemy it hits square, as off her, on top of its blast", () => {
     const setup = facing();
-    const { weapons } = ALONE;
+    const { weapons } = TUNING;
     const harmless = openGame({
       patrol: [at(0, 0), at(0, -4)],
       mode: 'frozen',
       tuning: {
-        ...ALONE,
+        ...TUNING,
         weapons: { ...weapons, [TEST_LAUNCHER.id]: { ...weapons[TEST_LAUNCHER.id], damage: 0 } },
       },
     });
@@ -1524,9 +1553,10 @@ describe('her launcher, and its rockets', () => {
     const setup = gameSetup({
       content: { ...TEST_CONTENT, levels: [level] },
       level: level.id,
-      tuning: ALONE,
+      tuning: TUNING,
       seed: 1,
       mode: 'frozen',
+      loadout: ownAlone(TEST_CONTENT),
     });
     const face = 5.6;
     // Past the shield she comes into a game with.
@@ -1587,9 +1617,10 @@ describe('her launcher, and its rockets', () => {
     const setup = gameSetup({
       content: { ...TEST_CONTENT, levels: [level] },
       level: level.id,
-      tuning: ALONE,
+      tuning: TUNING,
       seed: 1,
       mode: 'frozen',
+      loadout: ownAlone(TEST_CONTENT),
     });
     const point = { x: 0, y: 1.2, z: -24 };
     const firing = (n: number) =>
@@ -1661,7 +1692,7 @@ describe('her launcher, and its rockets', () => {
   describe('with a fuze that arms 5 m out of the tube', () => {
     /** The test tuning, her launcher's rockets arming as `TEST_ARMED_ROCKETS`'s do. */
     const ARMED: Tuning = {
-      ...ALONE,
+      ...TUNING,
       launchers: { [TEST_LAUNCHER.id]: launcherSettingsOf(TEST_ARMED_ROCKETS) },
     };
 
@@ -1687,6 +1718,7 @@ describe('her launcher, and its rockets', () => {
         tuning: ARMED,
         seed: 1,
         mode: 'frozen',
+        loadout: ownAlone(TEST_CONTENT),
       });
       const from = { ...createGameState(setup), vitals: { ...FRESH, shield: 0 } };
       const { state, events } = playOut({
@@ -1740,7 +1772,7 @@ describe('her launcher, and its rockets', () => {
       ),
     };
     const tuning: Tuning = {
-      ...ALONE,
+      ...TUNING,
       launchers: { [TEST_LAUNCHER.id]: launcherSettingsOf(TEST_BACKBLAST_ROCKETS) },
     };
     // A soldier standing still 1.5 m behind her; she fires the other way.
@@ -2617,7 +2649,7 @@ describe('her grenade launcher, and its grenades', () => {
         content: { ...content, levels: content.levels.map((level) => ({ ...level, blocks })) },
         level: 'wide',
         tuning: {
-          ...ALONE,
+          ...TUNING,
           magazines: { [id]: { rounds, reload: TEST_MAGAZINE.reload } },
           salvos: { [id]: { ...TEST_SALVO, ...salvo } },
         },
@@ -3030,7 +3062,7 @@ describe('her weapons, each its own record (phase 2 of the weapon spec)', () => 
       openGame({
         patrol: [at(0, 0), at(0, -4)],
         content,
-        tuning: deepFrozen(structuredClone(ALONE)),
+        tuning: deepFrozen(structuredClone(TUNING)),
       }),
     );
     const fight = (n: number): GameInput => ({
@@ -3707,7 +3739,7 @@ describe('her weapon fired on a charge (the PTR41)', () => {
   /** Where the soldier's chest is: it stands still 6 m in front of her. */
   const CHEST: Vec3 = { x: 0, y: 1, z: 0 };
   /** A soldier standing still 6 m in front of her, at (0, 0), on `tuning`. */
-  const facing = (tuning: Tuning = ALONE) =>
+  const facing = (tuning: Tuning = TUNING) =>
     openGame({ patrol: [at(0, 0), at(0, -4)], mode: 'frozen', content: charging, tuning });
 
   interface PullingParams {
@@ -3857,7 +3889,7 @@ describe('her weapon fired on a charge (the PTR41)', () => {
     // shows its laser, for the same aim from the same place.
     const longer = playSteps(
       facing({
-        ...ALONE,
+        ...TUNING,
         charges: { [id]: { duration: TEST_CHARGE.duration * 2, aimArea: TEST_CHARGE.aimArea } },
       }),
       { trigger: pulling({ held: FULL }), aim: swing, steps: FULL },
@@ -3894,7 +3926,7 @@ describe('her weapon fired on a charge (the PTR41)', () => {
     const aside = () => aimAt({ x: 1.1, y: 1, z: 0 });
     const play = (content: Content) =>
       playSteps(
-        openGame({ patrol: [at(0, 0), at(0, -4)], mode: 'frozen', content, tuning: ALONE }),
+        openGame({ patrol: [at(0, 0), at(0, -4)], mode: 'frozen', content, tuning: TUNING }),
         { trigger: pulling({ held: FULL }), aim: aside, steps: FULL },
       );
     const locked = play(lockingContent);
@@ -3922,7 +3954,7 @@ describe('her weapon fired on a charge (the PTR41)', () => {
 
   it('gives the HUD its aim area, as tuned, while it is in her hand, and none for her gun', () => {
     const setup = facing({
-      ...ALONE,
+      ...TUNING,
       charges: { [id]: { duration: TEST_CHARGE.duration, aimArea: 4.5 } },
     });
     const state = createGameState(setup);
@@ -3982,7 +4014,7 @@ describe('her weapon fired on a charge (the PTR41)', () => {
       patrol: [at(0, -2), at(1, -2)],
       mode: 'fighting',
       content: charging,
-      tuning: { ...ALONE, charges: { [id]: { duration: 5, aimArea: TEST_CHARGE.aimArea } } },
+      tuning: { ...TUNING, charges: { [id]: { duration: 5, aimArea: TEST_CHARGE.aimArea } } },
     });
     const chest = () => aimAt({ x: 0, y: 1, z: -2 });
     const warned = playSteps(setup, { trigger: pulling({ held: 180 }), aim: chest, steps: 120 });
@@ -4230,7 +4262,7 @@ describe('her gun as it handles (phase 9 of the weapon spec)', () => {
     const kicking = (recoil: RecoilTuning) =>
       handledGame({
         weapon: drawn,
-        tuning: { ...ALONE, recoils: { ...ALONE.recoils, [drawn.id]: recoil } },
+        tuning: { ...TUNING, recoils: { ...TUNING.recoils, [drawn.id]: recoil } },
       });
     const none = playSteps(kicking({ kick: 0, climb: 0, view: 0, settle: 0.05 }), busy, 300);
     const most = playSteps(kicking({ kick: 0.3, climb: 30, view: 5, settle: 1 }), busy, 300);
@@ -4532,7 +4564,7 @@ describe('switching her weapons (phase 10 of the weapon spec)', () => {
       mode: 'frozen',
       content: TEST_SWITCHING_CONTENT,
       tuning: {
-        ...ALONE,
+        ...TUNING,
         switches: { [gun]: { ...TEST_SWITCH, unequip: 2 }, [TEST_LAUNCHER.id]: TEST_HEAVY_SWITCH },
       },
     });
@@ -4563,8 +4595,8 @@ describe('her weapons in a fight, whatever the frame rate (phase 12 of the weapo
       patrol: [at(0, 0), at(0, -4)],
       mode: 'frozen',
       tuning: {
-        ...ALONE,
-        enemies: { ...ALONE.enemies, enemyType1: { ...ALONE.enemies.enemyType1, health: 1000 } },
+        ...TUNING,
+        enemies: { ...TUNING.enemies, enemyType1: { ...TUNING.enemies.enemyType1, health: 1000 } },
       },
       content: {
         ...TEST_CONTENT,
@@ -4831,7 +4863,11 @@ describe('gameSetup, given a loadout', () => {
   });
 
   it('plays the loadout it is given, whole, its first weapon on key 1', () => {
-    const setup = setupWith({ character: player.id, weapons: [TEST_LASER.id, TEST_GUN.id] });
+    const setup = setupWith({
+      character: player.id,
+      weapons: [TEST_LASER.id, TEST_GUN.id],
+      drones: [],
+    });
 
     expect(carriedIds(setup)).toEqual([TEST_LASER.id, TEST_GUN.id]);
     expect(createGameState(setup).armed).toBe(1);
@@ -4841,7 +4877,9 @@ describe('gameSetup, given a loadout', () => {
     const three = [TEST_GUN.id, TEST_LAUNCHER.id, TEST_LASER.id];
 
     expect(three.length).toBeGreaterThan(player.carries.weapons);
-    expect(carriedIds(setupWith({ character: player.id, weapons: three }))).toEqual(three);
+    expect(carriedIds(setupWith({ character: player.id, weapons: three, drones: [] }))).toEqual(
+      three,
+    );
   });
 
   it('plays the character its loadout names, or the first by order when none is given', () => {
@@ -4854,7 +4892,7 @@ describe('gameSetup, given a loadout', () => {
       level: 'test-level',
       tuning,
       seed: 1,
-      loadout: { character: second.id, weapons: [TEST_GUN.id] },
+      loadout: { character: second.id, weapons: [TEST_GUN.id], drones: [] },
     });
 
     expect(named.character).toBe(second);
@@ -4874,8 +4912,146 @@ describe('gameSetup, given a loadout', () => {
   });
 
   it('refuses a loadout for a character the content does not have', () => {
-    expect(() => setupWith({ character: 'someone', weapons: [TEST_GUN.id] })).toThrow(
+    expect(() => setupWith({ character: 'someone', weapons: [TEST_GUN.id], drones: [] })).toThrow(
       `No character "someone" (there is "${player.id}").`,
+    );
+  });
+
+  it('flies her own drones when no loadout is given', () => {
+    const setup = setupWith();
+
+    expect(setup.drones).toEqual(player.loadout.drones);
+    expect(createGameState(setup).drones.map(({ type }) => type)).toEqual(player.loadout.drones);
+  });
+
+  it('flies the loadout’s drones, as many as it names, over or under her slots, or none', () => {
+    const own = defaultLoadout(player);
+    const flown = (drones: readonly string[]) =>
+      createGameState(setupWith({ ...own, drones })).drones.map(({ type }) => type);
+    const two = [TEST_DRONE.id, TEST_DRONE.id];
+    const six = Array.from({ length: 6 }, () => TEST_DRONE.id);
+
+    expect(flown(two)).toEqual(two);
+    expect(flown(six)).toEqual(six);
+    expect(flown([])).toEqual([]);
+  });
+
+  it('gives out the lanes in the types’ order, drones of one type together as given', () => {
+    // A second type, of fixture data, listed first but second by its order.
+    const b = { ...TEST_DRONE, id: 'b', label: 'B', order: 2 };
+    const a = { ...TEST_DRONE, id: 'a', label: 'A', order: 1 };
+    const content: Content = { ...TEST_CONTENT, drones: [b, a] };
+    const setup = gameSetup({
+      content,
+      level: 'test-level',
+      tuning: TUNING,
+      seed: 1,
+      loadout: { ...defaultLoadout(player), drones: ['b', 'a', 'b'] },
+    });
+
+    expect(setup.drones).toEqual(['a', 'b', 'b']);
+    expect(createGameState(setup).drones.map(({ id, type }) => [id, type])).toEqual([
+      [0, 'a'],
+      [1, 'b'],
+      [2, 'b'],
+    ]);
+    expect(squadOf(content, ['b', 'a', 'b', 'a'])).toEqual(['a', 'a', 'b', 'b']);
+  });
+
+  it('refuses a loadout that flies a type of drone the content does not have, saying which', () => {
+    expect(() =>
+      setupWith({ ...defaultLoadout(player), drones: [TEST_DRONE.id, 'medic'] }),
+    ).toThrow(`No type of drone "medic" (there are "${TEST_DRONE.id}").`);
+  });
+});
+
+describe('her squad, changed during a game', () => {
+  /** One soldier far off, standing still. */
+  const far: Vec3[] = [at(20, -20), at(20, -24)];
+  const two = [TEST_DRONE.id, TEST_DRONE.id];
+  const typesOf = ({ drones }: GameState) => drones.map(({ type }) => type);
+  const placesOf = ({ drones }: GameState) => drones.map(({ position }) => position);
+  /** Long enough down to come back. */
+  const back = Math.ceil(VITALS.respawnDelay / STEP) + 2;
+
+  interface StoodParams {
+    setup: GameSetup;
+    from: GameState;
+    steps: number;
+  }
+
+  /** `steps` steps of her standing still on `setup`, from `from`: the game as they leave it. */
+  function stood({ setup, from, steps }: StoodParams): GameState {
+    let state = from;
+    for (let n = 0; n < steps; n++) {
+      state = stepGame(state, { input: IDLE, dt: STEP, setup, ports: { laser: port() } }).state;
+    }
+
+    return state;
+  }
+
+  /** `state` with her down this very step. */
+  const downed = (state: GameState): GameState => ({
+    ...state,
+    vitals: { ...state.vitals, health: 0, downFor: 0 },
+  });
+
+  it('brings back the loadout’s drones at a respawn', () => {
+    const setup = openGame({ patrol: far, mode: 'frozen', drones: two });
+    const lost = { ...downed(createGameState(setup)), drones: [] };
+
+    expect(typesOf(stood({ setup, from: lost, steps: back }))).toEqual(two);
+  });
+
+  it('keeps the drones that stay where they are, and flies out the new ones', () => {
+    const setup = openGame({ patrol: far, mode: 'frozen', drones: HER_DRONES });
+    const flying = stood({ setup, from: createGameState(setup), steps: 30 });
+    const six = resquadSetup(setup, [...HER_DRONES, ...two]);
+    const more = resquadGame(flying, six);
+
+    expect(six.drones).toEqual([...HER_DRONES, ...two]);
+    expect(typesOf(more)).toEqual(six.drones);
+    expect(placesOf(more).slice(0, HER_DRONES.length)).toEqual(placesOf(flying));
+    expect(typesOf(resquadGame(flying, resquadSetup(setup, two)))).toEqual(two);
+    expect(resquadGame(flying, resquadSetup(setup, [])).drones).toEqual([]);
+    // The same squad: the very same drones.
+    expect(resquadGame(flying, setup).drones).toBe(flying.drones);
+  });
+
+  it('brings the squad it was changed to back at a respawn', () => {
+    const setup = openGame({ patrol: far, mode: 'frozen', drones: HER_DRONES });
+    const changed = resquadSetup(setup, two);
+    const from = downed(resquadGame(createGameState(setup), changed));
+
+    expect(typesOf(stood({ setup: changed, from, steps: back }))).toEqual(two);
+  });
+
+  it('gives the new squad its lanes in the types’ order, and refuses a type there is not', () => {
+    const b = { ...TEST_DRONE, id: 'b', label: 'B', order: 2 };
+    const setup = openGame({
+      patrol: far,
+      mode: 'frozen',
+      content: { ...TEST_CONTENT, drones: [TEST_DRONE, b] },
+      drones: two,
+    });
+
+    expect(resquadSetup(setup, ['b', TEST_DRONE.id]).drones).toEqual([TEST_DRONE.id, 'b']);
+    expect(() => resquadSetup(setup, ['medic'])).toThrow(
+      `No type of drone "medic" (there are "${TEST_DRONE.id}", "b").`,
+    );
+  });
+
+  it('is not what retuning changes: how many fly is the loadout’s', () => {
+    const setup = openGame({ patrol: far, mode: 'frozen', drones: two });
+    const state = createGameState(setup);
+    const to: Tuning = {
+      ...setup.tuning,
+      drones: { [TEST_DRONE.id]: { ...setup.tuning.drones[TEST_DRONE.id], orbitSize: 2 } },
+      squad: { volleyGap: 1.5 },
+    };
+
+    expect(retuneGame(state, { from: setup.tuning, to, character: setup.character }).drones).toBe(
+      state.drones,
     );
   });
 });
@@ -5033,15 +5209,15 @@ describe('her health, her character’s (phase 3 of the characters)', () => {
 
   /** The step's tuning with her health at `health`, and the soldiers' bolts taking 100 points. */
   function tuned({ health, other }: TunedParams): Tuning {
-    const hers = { ...ALONE.characters[her.id], health };
+    const hers = { ...TUNING.characters[her.id], health };
 
     return {
-      ...ALONE,
+      ...TUNING,
       characters: {
         [her.id]: hers,
-        ...(other === undefined ? {} : { [other]: ALONE.characters[her.id] }),
+        ...(other === undefined ? {} : { [other]: TUNING.characters[her.id] }),
       },
-      weapons: { ...ALONE.weapons, [TEST_RIFLE.id]: ONE_HUNDRED },
+      weapons: { ...TUNING.weapons, [TEST_RIFLE.id]: ONE_HUNDRED },
     };
   }
 
@@ -5135,7 +5311,6 @@ describe('her health, her character’s (phase 3 of the characters)', () => {
         from: setup.tuning,
         to: tuned({ health }),
         character: setup.character,
-        content: setup.content,
       });
 
     it('moves her health by as much as her character’s is raised or lowered', () => {
@@ -5187,14 +5362,9 @@ describe('her health, her character’s (phase 3 of the characters)', () => {
         },
       };
 
-      expect(
-        retuneGame(from, {
-          from: two.tuning,
-          to,
-          character: two.character,
-          content: two.content,
-        }).vitals,
-      ).toBe(from.vitals);
+      expect(retuneGame(from, { from: two.tuning, to, character: two.character }).vitals).toBe(
+        from.vitals,
+      );
     });
   });
 });

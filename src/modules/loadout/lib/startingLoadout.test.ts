@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { Content } from '@/modules/game/lib/content';
+import type { Content, Loadout } from '@/modules/game/lib/content';
 import {
   TEST_CONTENT,
+  TEST_DRONE,
   TEST_GRENADE_LAUNCHER,
   TEST_GUN,
   TEST_LASER,
@@ -17,7 +18,16 @@ import { TEST_HIM, TEST_TWO_CHARACTERS } from '@/modules/loadout/lib/testCharact
 
 const [player] = TEST_CONTENT.characters;
 const content = TEST_CONTENT;
-const hers = (...weapons: string[]) => ({ character: player.id, weapons });
+/** Her own drones: four of the test drone, as many as her slots. */
+const OWN_DRONES = player.loadout.drones;
+/** A loadout of hers carrying `weapons`, and flying her own drones. */
+const hers = (...weapons: string[]): Loadout => ({
+  character: player.id,
+  weapons,
+  drones: OWN_DRONES,
+});
+/** `n` of the test drone. */
+const drones = (n: number) => Array.from({ length: n }, () => TEST_DRONE.id);
 
 /** A second beam, made of fixture data, in her arsenal beside her laser. */
 const CUTTER = { ...TEST_LASER, id: 'cutter', label: 'Cutter' };
@@ -56,7 +66,20 @@ describe('what of a pick still passes', () => {
   it('is none when nothing is left, or the character is none of the content’s', () => {
     expect(keptLoadout(hers('old-gun'), { content })).toBeNull();
     expect(keptLoadout(hers(), { content })).toBeNull();
-    expect(keptLoadout({ character: 'nobody', weapons: [TEST_GUN.id] }, { content })).toBeNull();
+    expect(
+      keptLoadout({ character: 'nobody', weapons: [TEST_GUN.id], drones: [] }, { content }),
+    ).toBeNull();
+  });
+
+  it('drops a type of drone gone, and trims her drones to her slots', () => {
+    const six = { ...hers(TEST_GUN.id), drones: ['gone', ...drones(5)] };
+
+    expect(keptLoadout(six, { content })).toEqual(hers(TEST_GUN.id));
+  });
+
+  it('is none when her drones are too few, whatever her weapons', () => {
+    expect(keptLoadout({ ...hers(TEST_GUN.id), drones: drones(3) }, { content })).toBeNull();
+    expect(keptLoadout({ ...hers(TEST_GUN.id), drones: ['gone'] }, { content })).toBeNull();
   });
 
   it('always passes the rules, whatever it was kept from', () => {
@@ -99,7 +122,7 @@ describe('the loadout the screen opens with', () => {
 
   it('is her own held to her cap when it is over it: her first two of four', () => {
     const four = [TEST_GUN.id, TEST_LAUNCHER.id, TEST_GRENADE_LAUNCHER.id, TEST_LASER.id];
-    const over = { ...player, loadout: { weapons: four } };
+    const over = { ...player, loadout: { ...player.loadout, weapons: four } };
 
     expect(
       startingLoadout({
@@ -111,7 +134,7 @@ describe('the loadout the screen opens with', () => {
   });
 
   it('is none at all when nothing of hers passes either: the screen says it is too few', () => {
-    const lost = { ...player, loadout: { weapons: ['gone'] } };
+    const lost = { ...player, loadout: { ...player.loadout, weapons: ['gone'] } };
 
     expect(
       startingLoadout({
@@ -120,6 +143,99 @@ describe('the loadout the screen opens with', () => {
         saved: null,
       }),
     ).toEqual(hers());
+  });
+});
+
+describe('the drones the screen opens with', () => {
+  /** Her, with `slots` drones' slots and her own drones as many. */
+  const withSlots = (slots: number) => {
+    const her = {
+      ...player,
+      carries: { ...player.carries, drones: slots },
+      loadout: { ...player.loadout, drones: drones(slots) },
+    };
+
+    return { her, content: { ...content, characters: [her] } };
+  };
+  const ownWeapons = player.loadout.weapons;
+
+  it('are her own for a pick kept before drones were picked, with its weapons kept', () => {
+    const saved = { weapons: [TEST_LASER.id] };
+
+    expect(startingLoadout({ content, character: player, saved })).toEqual(hers(TEST_LASER.id));
+  });
+
+  it('are her saved ones when they pass', () => {
+    const other = { ...TEST_DRONE, id: 'other', label: 'Other', order: 2 };
+    const two: Content = { ...content, drones: [TEST_DRONE, other] };
+    const picked = [other.id, TEST_DRONE.id, other.id, other.id];
+    const saved = { weapons: [TEST_GUN.id], drones: picked };
+
+    expect(startingLoadout({ content: two, character: player, saved }).drones).toEqual(picked);
+  });
+
+  it('are her saved ones trimmed to her slots, when she has fewer now', () => {
+    const { her, content: fewer } = withSlots(2);
+    const other = { ...TEST_DRONE, id: 'other', label: 'Other', order: 2 };
+    const two: Content = { ...fewer, drones: [TEST_DRONE, other] };
+    const saved = { weapons: [TEST_GUN.id], drones: [other.id, other.id, TEST_DRONE.id] };
+
+    expect(startingLoadout({ content: two, character: her, saved }).drones).toEqual([
+      other.id,
+      other.id,
+    ]);
+  });
+
+  it('are her own, her weapons kept, when the saved ones are too few or a type is gone', () => {
+    const { her, content: more } = withSlots(6);
+    const saved = { weapons: [TEST_LASER.id], drones: drones(4) };
+
+    // More slots now than she had: four are too few for six.
+    expect(startingLoadout({ content: more, character: her, saved })).toEqual({
+      character: her.id,
+      weapons: [TEST_LASER.id],
+      drones: her.loadout.drones,
+    });
+    // A type gone leaves three of four.
+    expect(
+      startingLoadout({
+        content,
+        character: player,
+        saved: { weapons: [TEST_LASER.id], drones: ['gone', ...drones(3)] },
+      }),
+    ).toEqual(hers(TEST_LASER.id));
+    expect(
+      startingLoadout({
+        content,
+        character: player,
+        saved: { weapons: [TEST_LASER.id], drones: [] },
+      }),
+    ).toEqual(hers(TEST_LASER.id));
+  });
+
+  it('are her saved ones, with her own weapons, when none of the saved weapons is left', () => {
+    const { her, content: fewer } = withSlots(2);
+    const saved = { weapons: ['old-gun'], drones: drones(2) };
+
+    expect(startingLoadout({ content: fewer, character: her, saved })).toEqual({
+      character: her.id,
+      weapons: ownWeapons,
+      drones: drones(2),
+    });
+  });
+
+  it('always pass, whatever was kept: the screen picks none yet, so it could say nothing of them', () => {
+    const kept = [undefined, [], ['gone'], drones(3), drones(9), ['gone', ...drones(4)]];
+
+    for (const saved of kept) {
+      const loadout = startingLoadout({
+        content,
+        character: player,
+        saved: { weapons: [TEST_GUN.id], drones: saved },
+      });
+
+      expect(loadoutProblems(loadout, { content })).toEqual([]);
+    }
   });
 });
 

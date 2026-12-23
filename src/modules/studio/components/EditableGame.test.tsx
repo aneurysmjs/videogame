@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ComponentProps, memo } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -143,9 +143,14 @@ async function openEditor(draft?: TuningDraftSaver): Promise<OpenEditor> {
   };
 }
 
-/** The slider labelled `name`, found through its label (Base UI hides its thumbs in jsdom). */
-async function findSlider(name: string): Promise<HTMLInputElement> {
-  const label = await screen.findByText(name, { selector: '[data-slot=field-label]' });
+/**
+ * The slider labelled `name`, in the section named `section` if given, found through its label
+ * (Base UI hides its thumbs in jsdom).
+ */
+async function findSlider(name: string, section?: string): Promise<HTMLInputElement> {
+  const where =
+    section === undefined ? screen : within(screen.getByRole('region', { name: section }));
+  const label = await where.findByText(name, { selector: '[data-slot=field-label]' });
   const slider = document.querySelector<HTMLInputElement>(
     `input[type=range][aria-labelledby="${label.id}"]`,
   );
@@ -156,6 +161,9 @@ async function findSlider(name: string): Promise<HTMLInputElement> {
 
   return slider;
 }
+
+/** The squad's slider in the Drones section (the enemies have one of that name too). */
+const GAP = 'Gap between turns';
 
 /** A health to report: hers in the fixtures, full. */
 const FULL = TEST_TUNING.characters['test-player'].health;
@@ -203,25 +211,29 @@ describe('EditableGame', () => {
     await openEditor(draft);
     const user = userEvent.setup();
 
-    (await findSlider('Drones')).focus();
+    (await findSlider(GAP, 'Drones')).focus();
     await user.keyboard('{ArrowRight}');
 
-    const changed = DEFAULT_TUNING.squad.count + 1;
-    await vi.waitFor(() => expect(game.setTuning.mock.lastCall?.[0].squad.count).toBe(changed));
-    expect(vi.mocked(draft.keep).mock.lastCall?.[0].squad.count).toBe(changed);
+    const changed = DEFAULT_TUNING.squad.volleyGap + 0.05;
+    await vi.waitFor(() =>
+      expect(game.setTuning.mock.lastCall?.[0].squad.volleyGap).toBeCloseTo(changed, 9),
+    );
+    expect(vi.mocked(draft.keep).mock.lastCall?.[0].squad.volleyGap).toBeCloseTo(changed, 9);
   });
 
   it('draws only the moved slider’s section as a slider moves, and no panel again', async () => {
     const { previewsStarted, drawn: before } = await openEditor();
     const user = userEvent.setup();
 
-    (await findSlider('Drones')).focus();
+    (await findSlider(GAP, 'Drones')).focus();
     await user.keyboard('{ArrowRight}{ArrowRight}');
 
     // Played on the game, which hands the editor its new tuning each time: the editor reads it
     // only as it opens, so its top is not drawn again.
-    const changed = DEFAULT_TUNING.squad.count + 2;
-    await vi.waitFor(() => expect(game.setTuning.mock.lastCall?.[0].squad.count).toBe(changed));
+    const changed = DEFAULT_TUNING.squad.volleyGap + 0.1;
+    await vi.waitFor(() =>
+      expect(game.setTuning.mock.lastCall?.[0].squad.volleyGap).toBeCloseTo(changed, 9),
+    );
     const after = drawn();
     expect(after.top).toBe(before.top);
     // The Drones section draws its header again (whether it can be reset), and with it the places
@@ -279,7 +291,7 @@ describe('EditableGame', () => {
       discard: vi.fn<() => void>(),
       status: undefined,
     };
-    const screenOf = (tuning: Tuning) => <p>screen: {tuning.squad.count} drones</p>;
+    const screenOf = (tuning: Tuning) => <p>screen: {tuning.squad.volleyGap.toFixed(2)} s</p>;
     const view = render(
       <TooltipProvider>
         <EditableGame draft={draft} />
@@ -287,20 +299,22 @@ describe('EditableGame', () => {
     );
     await vi.waitFor(() => expect(game.events).not.toBeNull());
     await user.click(await screen.findByRole('button', { name: 'Editor' }));
-    (await findSlider('Drones')).focus();
+    (await findSlider(GAP, 'Drones')).focus();
     await user.keyboard('{ArrowRight}');
-    const changed = DEFAULT_TUNING.squad.count + 1;
-    await vi.waitFor(() => expect(game.setTuning.mock.lastCall?.[0].squad.count).toBe(changed));
+    const changed = DEFAULT_TUNING.squad.volleyGap + 0.05;
+    await vi.waitFor(() =>
+      expect(game.setTuning.mock.lastCall?.[0].squad.volleyGap).toBeCloseTo(changed, 9),
+    );
 
     view.rerender(
       <TooltipProvider>
         <EditableGame draft={draft} setup={screenOf} />
       </TooltipProvider>,
     );
-    expect(screen.getByText(`screen: ${changed} drones`)).toBeInTheDocument();
+    expect(screen.getByText(`screen: ${changed.toFixed(2)} s`)).toBeInTheDocument();
     expect(screen.queryByRole('application')).not.toBeInTheDocument();
 
-    const picked = { character: 'player', weapons: ['laser'] };
+    const picked = { character: 'player', weapons: ['laser'], drones: ['sentinel', 'sentinel'] };
     view.rerender(
       <TooltipProvider>
         <EditableGame draft={draft} loadout={picked} onChangeLoadout={() => {}} />
@@ -308,7 +322,7 @@ describe('EditableGame', () => {
     );
     await vi.waitFor(() => expect(game.made).toHaveLength(2));
     expect(game.made[1].loadout).toBe(picked);
-    expect(game.made[1].tuning?.squad.count).toBe(changed);
+    expect(game.made[1].tuning?.squad.volleyGap).toBeCloseTo(changed, 9);
   });
 
   it('measures what frames cost, and shows it over the game', async () => {

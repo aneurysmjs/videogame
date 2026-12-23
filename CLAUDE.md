@@ -330,9 +330,11 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   `TEST_BRUTE`, a third type made only of fixture data, to show a new type needs no table, and
   carrying `TEST_CANNON`, a weapon made only of fixture data; its `characters` are one, the
   test player: her `id` is `test-player`, her
-  `arsenal` is her four weapons, she `carries` 2, and her own `loadout` is her first two,
-  `TEST_GUN` on 1 and `TEST_LAUNCHER` on 2, held to her cap as the shipped one is; `TEST_HER_FOUR`
-  is a loadout of all four on keys 1 to 4, for the tests that press 3 and 4), the weapons `TEST_RIFLE`,
+  `arsenal` is her four weapons, she `carries` 2 weapons and 4 drones, and her own `loadout` is
+  her first two, `TEST_GUN` on 1 and `TEST_LAUNCHER` on 2, held to her cap as the shipped one is,
+  and four `TEST_DRONE`, the squad the tests played on before drones were a loadout's;
+  `TEST_HER_FOUR` is a loadout of all four on keys 1 to 4 and the same four drones, for the tests
+  that press 3 and 4), the weapons `TEST_RIFLE`,
   `TEST_LIGHT_RIFLE` and `TEST_GUN`, `TEST_HOLD`, `TEST_PLAYER_HOLD`, `TEST_SOUNDS`,
   `TEST_WIELDERS` (each character's `carriedBy`: hold and design; `launcher`, hers on key 2, on
   her shoulder; `laser`, hers on key 4 in `TEST_HER_FOUR`),
@@ -369,8 +371,9 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   editor, the schema and saved settings read the shipped definitions (`CONTENT`) and
   `DEFAULT_TUNING`, ids and labels included, rather than repeat them; they still pass with a
   third file in `content/enemies/`. Outside the game's fixtures, `loadout/lib/testCharacters.ts`
-  holds `TEST_HIM`, a second character made of fixture data (125 health, 5.4 and 2.7 m/s, his
-  own loadout her gun and her grenade launcher), and `TEST_TWO_CHARACTERS` (`TEST_CONTENT` with
+  holds `TEST_HIM`, a second character made of fixture data (125 health, 5.4 and 2.7 m/s, 2
+  drones' slots, his own loadout her gun and her grenade launcher and two `TEST_DRONE`), and
+  `TEST_TWO_CHARACTERS` (`TEST_CONTENT` with
   both): the character picker, its catalog, `startingCharacter` and `useLoadoutPick` each need
   two, while the game's fixtures stay as they are (`TEST_CONTENT` keeps one).
 - **Budgets** (`lib/budgets.ts`): every model's size, triangles and texture side, and all of

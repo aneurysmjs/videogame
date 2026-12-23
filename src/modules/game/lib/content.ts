@@ -156,17 +156,22 @@ export interface CharacterDefinition {
   specials: readonly string[];
 }
 
-/** How many of each kind of thing a character may carry into a game: her weapons, for now. */
+/** How many of each kind of thing a character may carry into a game: her weapons and her drones. */
 export interface CarryCaps {
   /** Weapons at most, on her keys: 1 to as many as she has keys (`WEAPON_KEYS`). */
   weapons: number;
+  /**
+   * How many drones fly with her: her drones' slots, 0 to 12 (0: she flies none). A pick fills
+   * every one (`loadoutRulesOf`, which alone reads it: where a rank will give more).
+   */
+  drones: number;
 }
 
 /**
- * What a game is played with: who plays, and what she carries, picked from her `arsenal`. The game
- * takes it as it is given, so long as it is the content's character (`gameSetup`); what a pick may
- * be is `loadoutProblems`'. What a loadout gains (her drones) is one more field: whatever takes
- * one takes it whole.
+ * What a game is played with: who plays, and what she carries, picked from her `arsenal`, and the
+ * drones that fly with her. The game takes it as it is given, so long as it is the content's
+ * character and its drones types there are (`gameSetup`); what a pick may be is
+ * `loadoutProblems`'. Whatever takes one takes it whole.
  */
 export interface Loadout {
   /** Who plays, by her id (`CharacterDefinition.id`). */
@@ -177,6 +182,12 @@ export interface Loadout {
    * most (`WEAPON_KEYS`), and as many as she `carries` in a pick.
    */
   weapons: readonly string[];
+  /**
+   * The drones that fly with her, each by its type's id (`DroneDefinition.id`): a type may come
+   * more than once, and their order means nothing (a bag: the game gives out lanes in the types'
+   * `order`, `squadOf`). As many as she `carries` in a pick.
+   */
+  drones: readonly string[];
 }
 
 /**
@@ -323,7 +334,10 @@ export interface DroneDefinition {
   id: string;
   /** Its name, as the editor shows it. */
   label: string;
-  /** Its place among the types of drone: unique, lowest first. The first is the squad's. */
+  /**
+   * Its place among the types of drone: unique, lowest first. A squad's lanes go to its types in
+   * this order (`squadOf`).
+   */
   order: number;
   notes: string;
   /** Its main part in a fight: names it for the people who pick drones; no rule reads it. */
@@ -413,7 +427,7 @@ export interface Content {
   characters: readonly CharacterDefinition[];
   /** Every weapon, by id. */
   weapons: readonly WeaponDefinition[];
-  /** Every type of drone, in `order`: one at least, the first the squad's. */
+  /** Every type of drone, in `order`: one at least. */
   drones: readonly DroneDefinition[];
   /** What a squad of drones shares. */
   squad: SquadDefinition;

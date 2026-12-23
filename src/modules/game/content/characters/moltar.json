@@ -2,7 +2,7 @@
   "id": "moltar",
   "label": "Moltar",
   "order": 2,
-  "notes": "Moltar (Vlad until his rename) is the soldier's body made playable: the same model (moltar/), clips and look (height 1.6, runFrom 3, strides 1.4 and 2.8, no turn), so he is drawn as the soldier is; his collider is hers, as everyone's is. He is the heavier of the two: 125 health to Alice's 100 (what he starts with and comes back with, and heals up to), and slower for it, nine tenths of her: he runs at 5.4 m/s while Shift is held and walks at 2.7 m/s, so the hits he can take more are paid for in getting away. His run is still over every enemy's chase (the runner's 4.4 the fastest), and his walk under the 3 m/s his run plays from. His model has no walk backward: backing up, he walks, so his backStride (hers, 1.2) is never played. His beat of slow motion is hers. His hold is the soldier's, what his broad chest lets his arms reach; the rocket launcher has a hold of its own, on his right shoulder as on hers (in holds), fitted on his model in the workbench's Fit tab. His arsenal is hers, in her order; he carries 2 of them at most in a pick (carries), and his own loadout, the ones he carries when none is picked, is the compact gun (the assault rifle) on key 1 and the grenade launcher on 2. His specials are none: when there are some, they will be his for good, not picked. He is the second character (order 2): a player picks him on the loadout screen at /, an admin in the workbench's Arena too; online, every player plays Alice, the first.",
+  "notes": "Moltar (Vlad until his rename) is the soldier's body made playable: the same model (moltar/), clips and look (height 1.6, runFrom 3, strides 1.4 and 2.8, no turn), so he is drawn as the soldier is; his collider is hers, as everyone's is. He is the heavier of the two: 125 health to Alice's 100 (what he starts with and comes back with, and heals up to), and slower for it, nine tenths of her: he runs at 5.4 m/s while Shift is held and walks at 2.7 m/s, so the hits he can take more are paid for in getting away. His run is still over every enemy's chase (the runner's 4.4 the fastest), and his walk under the 3 m/s his run plays from. His model has no walk backward: backing up, he walks, so his backStride (hers, 1.2) is never played. His beat of slow motion is hers. His hold is the soldier's, what his broad chest lets his arms reach; the rocket launcher has a hold of its own, on his right shoulder as on hers (in holds), fitted on his model in the workbench's Fit tab. His arsenal is hers, in her order; he carries 2 of them at most in a pick (carries), and his own loadout, the ones he carries when none is picked, is the compact gun (the assault rifle) on key 1 and the grenade launcher on 2. His specials are none: when there are some, they will be his for good, not picked. He is the second character (order 2): a player picks him on the loadout screen at /, an admin in the workbench's Arena too; online, every player plays Alice, the first. Two drones fly with him (carries: his drones' slots, always all of them filled), and his own loadout's are two Sentinels, as hers are: what flies when he has picked none.",
   "model": "moltar",
   "clips": {
     "idle": "Idle",
@@ -39,10 +39,12 @@
   },
   "arsenal": ["compact-gun", "rocket-launcher", "grenade-launcher", "laser", "ptr41"],
   "carries": {
-    "weapons": 2
+    "weapons": 2,
+    "drones": 2
   },
   "loadout": {
-    "weapons": ["compact-gun", "grenade-launcher"]
+    "weapons": ["compact-gun", "grenade-launcher"],
+    "drones": ["sentinel", "sentinel"]
   },
   "specials": []
 }

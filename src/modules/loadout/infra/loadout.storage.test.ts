@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as z from 'zod';
-import { savedPicksSchema } from '@/modules/loadout/infra/loadout.schema';
+import { type SavedPicks, savedPicksSchema } from '@/modules/loadout/infra/loadout.schema';
 import {
   parsePicks,
   PICKS_STORAGE_KEY,
@@ -75,33 +75,40 @@ describe('reading a character’s pick', () => {
 
 describe('saving a pick', () => {
   it('keeps it under its character, in the shape written, versioned', () => {
-    savePick({ character: 'player', weapons: ['laser', 'compact-gun'] });
+    savePick({
+      character: 'player',
+      weapons: ['laser', 'compact-gun'],
+      drones: ['sentinel', 'sentinel'],
+    });
 
     expect(kept()).toEqual({
       version: 1,
-      picks: { player: { weapons: ['laser', 'compact-gun'] } },
+      picks: { player: { weapons: ['laser', 'compact-gun'], drones: ['sentinel', 'sentinel'] } },
     });
     expect(savedPicksSchema.safeParse(kept()).success).toBe(true);
-    expect(readPick('player')).toEqual({ weapons: ['laser', 'compact-gun'] });
+    expect(readPick('player')).toEqual({
+      weapons: ['laser', 'compact-gun'],
+      drones: ['sentinel', 'sentinel'],
+    });
   });
 
   it('keeps the other characters’ picks that parse, and drops one that does not', () => {
     keep({ version: 1, picks: { other: { weapons: ['rifle'] }, broken: { weapons: 3 } } });
 
-    savePick({ character: 'player', weapons: [] });
+    savePick({ character: 'player', weapons: [], drones: [] });
 
     expect(kept()).toEqual({
       version: 1,
-      picks: { other: { weapons: ['rifle'] }, player: { weapons: [] } },
+      picks: { other: { weapons: ['rifle'] }, player: { weapons: [], drones: [] } },
     });
   });
 
   it('writes over a version this code does not know', () => {
     keep({ version: 7, picks: { other: { weapons: ['rifle'] } } });
 
-    savePick({ character: 'player', weapons: ['laser'] });
+    savePick({ character: 'player', weapons: ['laser'], drones: [] });
 
-    expect(kept()).toEqual({ version: 1, picks: { player: { weapons: ['laser'] } } });
+    expect(kept()).toEqual({ version: 1, picks: { player: { weapons: ['laser'], drones: [] } } });
   });
 
   it('keeps nothing, and throws nothing, without storage', () => {
@@ -109,7 +116,7 @@ describe('saving a pick', () => {
       throw new Error('full');
     });
 
-    expect(() => savePick({ character: 'player', weapons: ['laser'] })).not.toThrow();
+    expect(() => savePick({ character: 'player', weapons: ['laser'], drones: [] })).not.toThrow();
     expect(localStorage.getItem(PICKS_STORAGE_KEY)).toBeNull();
   });
 });
@@ -141,13 +148,16 @@ describe('the character picked last', () => {
   it('stays as a pick is saved: saving a pick drops neither field', () => {
     saveLastCharacter('moltar');
 
-    savePick({ character: 'moltar', weapons: ['laser'] });
-    savePick({ character: 'player', weapons: ['rifle'] });
+    savePick({ character: 'moltar', weapons: ['laser'], drones: [] });
+    savePick({ character: 'player', weapons: ['rifle'], drones: [] });
 
     expect(kept()).toEqual({
       version: 1,
       character: 'moltar',
-      picks: { moltar: { weapons: ['laser'] }, player: { weapons: ['rifle'] } },
+      picks: {
+        moltar: { weapons: ['laser'], drones: [] },
+        player: { weapons: ['rifle'], drones: [] },
+      },
     });
   });
 
@@ -159,9 +169,9 @@ describe('the character picked last', () => {
       expect(readPick('player')).toEqual({ weapons: ['laser'] });
     }
 
-    savePick({ character: 'player', weapons: ['rifle'] });
+    savePick({ character: 'player', weapons: ['rifle'], drones: [] });
 
-    expect(kept()).toEqual({ version: 1, picks: { player: { weapons: ['rifle'] } } });
+    expect(kept()).toEqual({ version: 1, picks: { player: { weapons: ['rifle'], drones: [] } } });
   });
 
   it('is none in a version this code does not know, which saving it writes over', () => {
@@ -187,6 +197,46 @@ describe('the character picked last', () => {
   });
 });
 
+describe('her drones in a pick', () => {
+  it('are left out of a pick kept before drones were picked, which reads as it was', () => {
+    keep({ version: 1, picks: { player: { weapons: ['laser'] } } });
+
+    expect(readPick('player')).toEqual({ weapons: ['laser'] });
+  });
+
+  it('read as kept: a type more than once, up to 16, more than any character flies now', () => {
+    const sixteen = Array.from({ length: 16 }, () => 'sentinel');
+    keep({ version: 1, picks: { player: { weapons: ['laser'], drones: sixteen } } });
+
+    expect(readPick('player')).toEqual({ weapons: ['laser'], drones: sixteen });
+  });
+
+  it('read as none picked when they do not parse, her weapons still read', () => {
+    for (const drones of [Array.from({ length: 17 }, () => 'sentinel'), [''], 'sentinel', [7]]) {
+      keep({ version: 1, picks: { player: { weapons: ['laser'], drones } } });
+
+      expect(readPick('player')).toEqual({ weapons: ['laser'] });
+    }
+  });
+});
+
+describe('a pick with her drones, read by the code deployed before them', () => {
+  /** The pick's schema that code reads with (main at a70495c), copied rather than imported. */
+  const DEPLOYED_PICK = z.object({ weapons: z.array(z.string().min(1).max(64)).max(16) });
+
+  it('reads as the same version, her weapons as they were: the pick ignores the field', () => {
+    savePick({
+      character: 'player',
+      weapons: ['laser', 'rifle'],
+      drones: ['sentinel', 'sentinel'],
+    });
+    const { version, picks } = kept() as SavedPicks;
+
+    expect(version).toBe(1);
+    expect(DEPLOYED_PICK.parse(picks.player)).toEqual({ weapons: ['laser', 'rifle'] });
+  });
+});
+
 describe('a value with the character picked last, read by the code deployed before it', () => {
   /**
    * The schemas that code reads with (main at dc22ba7, before phase 5 of the character system),
@@ -199,9 +249,13 @@ describe('a value with the character picked last, read by the code deployed befo
   const DEPLOYED_PICK = z.object({ weapons: z.array(z.string().min(1).max(64)).max(16) });
 
   it('reads as the same version, every pick as it was: its envelope ignores the field', () => {
-    savePick({ character: 'player', weapons: ['laser'] });
+    savePick({ character: 'player', weapons: ['laser'], drones: ['sentinel', 'sentinel'] });
     saveLastCharacter('moltar');
-    savePick({ character: 'moltar', weapons: ['rifle', 'launcher'] });
+    savePick({
+      character: 'moltar',
+      weapons: ['rifle', 'launcher'],
+      drones: ['sentinel', 'sentinel'],
+    });
 
     const envelope = DEPLOYED_ENVELOPE.parse(kept());
 

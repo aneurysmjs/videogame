@@ -10,16 +10,25 @@ import * as z from 'zod';
  * The character picked last came in version 1 as a field a value may leave out: a new version
  * would have thrown away every player's saved weapons. The code before it reads a value with it
  * (its envelope, a `z.object`, ignores a field it does not know) and writes one without it, which
- * only means opening on the first character.
+ * only means opening on the first character. Her drones came in the same way, in each pick: the
+ * code before them reads a pick with them and writes one without, which only means flying her own.
  */
 
 /** The version of the shape written now. */
 export const PICKS_VERSION = 1;
 
-/** One character's pick: her weapons by id, in the order of her keys. */
+/**
+ * One character's pick: her weapons by id, in the order of her keys, and her drones by their types'
+ * ids, if she has picked them (up to more than any character flies now: a rank may give more
+ * slots). Drones that do not parse are read as none picked, so they never lose her weapons.
+ */
 export const savedPickSchema = z.object({
   weapons: z.array(z.string().min(1).max(64)).max(16),
+  drones: z.array(z.string().min(1).max(64)).max(16).optional().catch(undefined),
 });
+
+/** One character's pick as kept: her weapons, and her drones unless kept before there were any. */
+export type SavedPick = z.infer<typeof savedPickSchema>;
 
 /** The character picked last, by her id. */
 export const savedCharacterSchema = z.string().min(1).max(64);

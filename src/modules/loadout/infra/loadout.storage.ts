@@ -1,7 +1,8 @@
-import type { DefaultLoadout, Loadout } from '@/modules/game/lib/content';
+import type { Loadout } from '@/modules/game/lib/content';
 import {
   PICKS_VERSION,
   savedCharacterSchema,
+  type SavedPick,
   savedPickSchema,
   type SavedPicks,
   type StoredPicks,
@@ -49,8 +50,11 @@ function readStored(): StoredPicks {
   }
 }
 
-/** The pick kept for `character`, as kept (not checked against the content), or `null`. */
-export function readPick(character: string): DefaultLoadout | null {
+/**
+ * The pick kept for `character`, as kept (not checked against the content), or `null`. Kept
+ * before drones were picked, it has none (`drones` left out).
+ */
+export function readPick(character: string): SavedPick | null {
   const parsed = savedPickSchema.safeParse(readStored().picks[character]);
 
   return parsed.success ? parsed.data : null;
@@ -87,17 +91,15 @@ function write(saved: SavedPicks): void {
 }
 
 /**
- * Keeps `loadout` as its character's pick, beside the other characters' and the character picked
- * last, those that still parse (one that does not is dropped as this is written). A version this
- * code does not know is written over.
+ * Keeps `loadout` as its character's pick (her weapons and her drones), beside the other
+ * characters' and the character picked last, those that still parse (one that does not is dropped
+ * as this is written). A version this code does not know is written over.
  */
 export function savePick(loadout: Loadout): void {
   const kept = keptNow();
+  const pick: SavedPick = { weapons: [...loadout.weapons], drones: [...loadout.drones] };
 
-  write({
-    ...kept,
-    picks: { ...kept.picks, [loadout.character]: { weapons: [...loadout.weapons] } },
-  });
+  write({ ...kept, picks: { ...kept.picks, [loadout.character]: pick } });
 }
 
 /** Keeps `character` (her id) as the character picked last, beside the picks that still parse. */

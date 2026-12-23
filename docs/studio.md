@@ -54,11 +54,14 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     her label (the Fit tab's "Carried by Alice and Soldier"); with one there would be no picker,
     and the studio would name her as it did ("you", "the player"): `characterLabel` gives a name
     only from two.
-  - **The Drones section** (`DronesSection`) shows the squad's settings first (`count`,
-    `volleyGap`), then one type of drone's, picked as a character is: a "Type of drone" picker,
-    with a reset for the one picked, shows only from two types (one ships, the Sentinel, so it
-    does not). The header's reset puts back the squad and every type. A squad's change is saved
-    to `squad.json`, a type's to `drones/<id>.json`. A type's sliders are how it laps and its
+  - **The Drones section** (`DronesSection`) shows the squad's setting first (`volleyGap`, its
+    gap between turns), then one type of drone's, picked as a character is: a "Type of drone"
+    picker, with a reset for the one picked, shows only from two types (one ships, the
+    Sentinel, so it does not). The header's reset puts back the squad and every type. A squad's
+    change is saved to `squad.json`, a type's to `drones/<id>.json`. It has no "Drones" slider
+    since phase 4 of the drone plan: how many fly, and of which types, is her loadout's
+    (`carries.drones` and `loadout.drones` in her file), not a setting; a draft that tuned the
+    count still reads, and the count does nothing. A type's sliders are how it laps and its
     range; it has no "Time between shots" since phase 3 of the drone plan: how often it fires
     is its weapon's Fire rate, in the Weapons section (the Sentinel's is the Drone gun).
   - **Resizable like an editor's panel**: `ResizeHandle` is its left edge (a focusable window

@@ -26,6 +26,7 @@ vi.mock('@/modules/game/engine/createGame', () => ({
   createGame: (_container: HTMLElement, params: CreateGameParams) => {
     const handle: GameMock = {
       setTuning: vi.fn<Game['setTuning']>(),
+      setDrones: vi.fn<Game['setDrones']>(),
       setPaused: vi.fn<Game['setPaused']>(),
       setTimeScale: vi.fn<Game['setTimeScale']>(),
       stepOnce: vi.fn<Game['stepOnce']>(),
@@ -77,6 +78,8 @@ const HIM = {
 };
 /** The arena's content with the two of them. */
 const TWO: Content = { ...CONTENT, characters: [HER, HIM] };
+/** Her whole arsenal on keys 1 to 4 (`TEST_HER_FOUR`), and no drones: the arena as it opens. */
+const NO_DRONES = { ...TEST_HER_FOUR, drones: [] };
 
 /** How many patrols the level the game was started on has: its enemies. */
 function patrolsPlayed(params: CreateGameParams): number {
@@ -114,10 +117,12 @@ describe('the Arena tab', () => {
     expect(params.content?.enemies.map(({ id }) => id)).toEqual([SOLDIER.id]);
     expect(params.enemyMode).toBe('fighting');
     expect(params.untouchable).toBe(true);
-    expect(params.tuning?.squad.count).toBe(0);
+    const played = arenaContent(CONTENT, { type: SOLDIER.id, level: 'arena', count: 3 });
+    expect(params.tuning).toEqual(played && defaultTuning(played));
     expect(params.assets).toBe(STORE);
     // Her whole arsenal, on keys 1 to 4: every weapon of hers can be tried, over her cap of two.
-    expect(params.loadout).toEqual(TEST_HER_FOUR);
+    // No drones fly until the switch says so.
+    expect(params.loadout).toEqual(NO_DRONES);
     // Every arena opens on the same short seed.
     expect(params.seed).toBe(MIN_SEED);
     expect(screen.getByLabelText('Seed')).toHaveValue(String(MIN_SEED));
@@ -138,7 +143,7 @@ describe('the Arena tab', () => {
 
     // The first until another is picked.
     expect(picker).toHaveTextContent(HER.label);
-    expect(first.params.loadout).toEqual(TEST_HER_FOUR);
+    expect(first.params.loadout).toEqual(NO_DRONES);
     expect(await screen.findByText(`of ${HER.tuning.health}`)).toBeInTheDocument();
 
     await user.click(picker);
@@ -146,7 +151,11 @@ describe('the Arena tab', () => {
 
     await vi.waitFor(() => expect(games.started).toHaveLength(2));
     expect(first.handle.dispose).toHaveBeenCalled();
-    expect(current().params.loadout).toEqual({ character: HIM.id, weapons: HIM.arsenal });
+    expect(current().params.loadout).toEqual({
+      character: HIM.id,
+      weapons: HIM.arsenal,
+      drones: [],
+    });
     expect(current().params.tuning?.characters[HIM.id].health).toBe(HIM.tuning.health);
     expect(current().params.seed).toBe(first.params.seed);
     // All of it, out of his.
@@ -167,11 +176,31 @@ describe('the Arena tab', () => {
 
     expect(handle.setEnemyMode).toHaveBeenLastCalledWith('frozen');
     expect(handle.setTimeScale).toHaveBeenLastCalledWith(0.25);
-    const played = arenaContent(CONTENT, { type: SOLDIER.id, level: 'arena', count: 3 });
-    expect(handle.setTuning).toHaveBeenLastCalledWith(played && defaultTuning(played));
+    // Her own drones fly in the game running: the switch changes no setting.
+    expect(handle.setDrones).toHaveBeenLastCalledWith(HER.loadout.drones);
+    expect(handle.setTuning).not.toHaveBeenCalled();
     expect(handle.setUntouchable).toHaveBeenLastCalledWith(false);
     // The same game throughout.
     expect(games.started).toHaveLength(1);
+  });
+
+  it('flies her own drones while the switch is on, none while it is off, as a game starts too', async () => {
+    const user = userEvent.setup();
+    await renderArena();
+    const { handle } = current();
+    const drones = screen.getByRole('switch', { name: 'Drones' });
+
+    await user.click(drones);
+    expect(handle.setDrones).toHaveBeenLastCalledWith(HER.loadout.drones);
+
+    // A new game starts with them flying.
+    await user.click(screen.getByRole('button', { name: '5' }));
+    await vi.waitFor(() => expect(games.started).toHaveLength(2));
+    expect(current().params.loadout).toEqual(TEST_HER_FOUR);
+
+    await user.click(drones);
+    expect(current().handle.setDrones).toHaveBeenLastCalledWith([]);
+    expect(games.started).toHaveLength(2);
   });
 
   it('pauses, and goes a step at a time while paused', async () => {

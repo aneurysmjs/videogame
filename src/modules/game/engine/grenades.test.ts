@@ -286,15 +286,14 @@ describe('createGrenadeView', () => {
       level: TEST_LEVEL_DEFINITION.id,
       tuning: {
         ...tuning,
-        squad: { ...tuning.squad, count: 0 },
         fires: { ...tuning.fires, [id]: { rate: 600 } },
         magazines: { [id]: { rounds: 30, reload: 0.2 } },
       },
       seed: 1,
       mode: 'frozen',
       untouchable: true,
-      // Her grenade launcher is on her key 3, in a game of her four.
-      loadout: TEST_HER_FOUR,
+      // Her grenade launcher is on her key 3, in a game of her four, with no drones.
+      loadout: { ...TEST_HER_FOUR, drones: [] },
     });
     const world = createPhysicsWorld(await loadPhysics(), { level: setup.level });
     onTestFinished(() => world.dispose());

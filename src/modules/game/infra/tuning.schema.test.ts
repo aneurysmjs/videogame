@@ -152,7 +152,7 @@ describe('tuningSchema', () => {
   });
 
   it('rejects a value outside its range', () => {
-    const tooMany = { ...DEFAULT_TUNING, squad: { ...DEFAULT_TUNING.squad, count: 13 } };
+    const tooMany = { ...DEFAULT_TUNING, squad: { ...DEFAULT_TUNING.squad, volleyGap: 3 } };
     const tooSmall = {
       ...DEFAULT_TUNING,
       drones: { [DRONE]: { ...DEFAULT_TUNING.drones[DRONE], orbitSize: 0.5 } },
@@ -230,7 +230,7 @@ describe('parseSavedTuning', () => {
         ...DEFAULT_TUNING.drones,
         [DRONE]: { ...DEFAULT_TUNING.drones[DRONE], orbitSpeed: 2.5 },
       },
-      squad: { ...DEFAULT_TUNING.squad, count: 9 },
+      squad: { ...DEFAULT_TUNING.squad, volleyGap: 1.5 },
       enemies: {
         ...DEFAULT_TUNING.enemies,
         [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], share: 3, health: 200 },
@@ -559,7 +559,7 @@ describe('parseSavedTuning', () => {
   it('keeps every valid setting and puts only a bad one back to its default', () => {
     const raw = saved({
       drones: { [DRONE]: { ...DEFAULT_TUNING.drones[DRONE], range: 20, orbitSize: 'big' } },
-      squad: { ...DEFAULT_TUNING.squad, count: 99 },
+      squad: { ...DEFAULT_TUNING.squad, volleyGap: 99 },
       enemies: {
         [SECOND.id]: { ...DEFAULT_TUNING.enemies[SECOND.id], health: 62.5, chaseSpeed: 5 },
       },
@@ -582,10 +582,10 @@ describe('parseSavedTuning', () => {
   it('fills in a setting saved before it existed, and drops one that no longer does', () => {
     const { volleyGap: _gap, ...older } = DEFAULT_TUNING.squad;
     const tuning = parseSavedTuning(
-      saved({ squad: { ...older, count: 6, retired: 3 }, enemies: DEFAULT_TUNING.enemies }),
+      saved({ squad: { ...older, retired: 3 }, enemies: DEFAULT_TUNING.enemies }),
     );
 
-    expect(tuning.squad).toEqual({ ...DEFAULT_TUNING.squad, count: 6 });
+    expect(tuning.squad).toEqual(DEFAULT_TUNING.squad);
     // Saved before the character had settings at all.
     expect(tuning.characters).toEqual(DEFAULT_TUNING.characters);
     expect(tuningSchema.safeParse(tuning).success).toBe(true);
@@ -600,8 +600,25 @@ describe('parseSavedTuning', () => {
       ...DEFAULT_TUNING.drones,
       [DRONE]: { ...DEFAULT_TUNING.drones[DRONE], range: 15 },
     });
-    expect(tuning.squad).toEqual({ count: 6, volleyGap: 1.2 });
+    expect(tuning.squad).toEqual({ volleyGap: 1.2 });
     expect(tuningSchema.safeParse(tuning).success).toBe(true);
+  });
+
+  it('reads how many drones flew, saved before her loadout said it, as nothing', () => {
+    // The squad's count, a flat draft's from before types, and one with nothing else.
+    const drafts = [
+      { squad: { ...DEFAULT_TUNING.squad, count: 7 } },
+      { drones: { ...FLAT_DRONES, count: 7 } },
+      { drones: { count: 7 } },
+    ];
+
+    for (const draft of drafts) {
+      const tuning = parseSavedTuning(saved(draft));
+
+      expect(tuning).toEqual(DEFAULT_TUNING);
+      expect(tuning.squad).not.toHaveProperty('count');
+      expect(tuningSchema.safeParse(tuning).success).toBe(true);
+    }
   });
 
   it('reads a draft saved before she walked: her walk speed is its default, her run speed as saved', () => {
@@ -815,12 +832,12 @@ describe('a drone’s time between shots, saved before drones carried weapons', 
 describe('readSavedTuning', () => {
   it('reads a draft already parsed, as the API answers it, as the text of it is read', () => {
     const draft = {
-      drones: { ...FLAT_DRONES, count: 9, range: 99 },
+      drones: { ...FLAT_DRONES, volleyGap: 1.5, range: 99 },
       unknown: { setting: 1 },
     };
 
     expect(readSavedTuning(draft)).toEqual(parseSavedTuning(JSON.stringify(draft)));
-    expect(readSavedTuning(draft).squad.count).toBe(9);
+    expect(readSavedTuning(draft).squad.volleyGap).toBe(1.5);
   });
 
   it('gives the defaults for what is not a tuning', () => {

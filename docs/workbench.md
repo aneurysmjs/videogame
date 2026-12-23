@@ -136,13 +136,17 @@ editor.
 - **Arena** (`ArenaTab`, `lib/arena.ts`, `infra/arena.schema.ts`): the real `createGame` on a
   level of the workbench's definitions (`ARENA_LEVEL` unless another is picked, or the one
   Play here gave), with `arenaContent(content, { type, level, count })` (a roster of one: every
-  enemy is that type, on the first `count` of the level's patrols, `arenaCount`) and
-  `arenaTuning` (drones off unless switched on). Its **Character** field (`ArenaForm.character`,
+  enemy is that type, on the first `count` of the level's patrols, `arenaCount`) and the
+  content's own tuning. Its **Character** field (`ArenaForm.character`,
   under Player, shown only from two characters) picks who is played: the first (Alice) as it
   opens, or Moltar, whom players also pick at `/`. The one picked carries her whole arsenal
-  there, on keys 1 to 4 (`arenaLoadout(content, character)`, since phase 5 of the loadout: her
-  own is two), so every weapon is tried without the loadout screen; the bar and the controls
-  hint list all four, and the HUD's max is her file's health (Moltar's "of 125"). The character,
+  there, on keys 1 to 4 (`arenaLoadout(content, character, drones)`, since phase 5 of the
+  loadout: her own is two), so every weapon is tried without the loadout screen; the bar and the
+  controls hint list all four, and the HUD's max is her file's health (Moltar's "of 125"). **Its
+  Drones switch** (off as it opens) flies her own drones (her file's loadout's: two Sentinels)
+  or none: a game starts with them as it says, and flipping it changes the drones of the game
+  running (`Game.setDrones`, since phase 4 of the drone plan: how many fly is a loadout's, no
+  setting), never starting another. None is under her slots, which only a pick is held to. The character,
   the level, the type, how many and the seed start a new game (the seed only when asked: Restart, Enter,
   New); what the enemies do, the player untouchable, the drones and the speed (1, ½, ¼, ⅒) go
   to the game running through the handle. Pause, then One step (or Escape on the game). **The

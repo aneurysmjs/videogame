@@ -52,9 +52,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`characterOf` throws on another) and is the one played (`GameSetup.character`: the step
     reads her numbers from `tuning.characters.<id>`, `characterTuningOf`). It plays any loadout of
     her keys: her cap is a pick's, checked by `loadoutProblems` where a pick is made (see
-    Weapons, "Her loadout"). The handle's setters change one or
-    the other: `retuneSetup` and `retuneGame` for new tuning (told the character played, whose
-    health moves her own: `retuneVitals`), `respawnEnemies(state, world)`.
+    Weapons, "Her loadout"). Her loadout's drones are the setup's (`GameSetup.drones`, in lane
+    order: `squadOf`), as many as it names (a type there is not throws); a respawn brings them
+    back. The handle's setters change one or the other: `retuneSetup` and `retuneGame` for new
+    tuning (told the character played, whose health moves her own: `retuneVitals`; how many
+    drones fly is no setting), `resquadSetup` and `resquadGame` for other drones (the arena's
+    switch: those that stay keep where they are, `resizeDrones`), `respawnEnemies(state, world)`.
   - **What she asks of it** (`GameInput`): the keys' intent, the camera's yaw, the trigger (of
     the weapon in her hand, her laser's beam too), the weapon picked (`pick`: 1 to 4, or none), Q
     (`swap`: her other weapon, `otherKey`; a key in `pick` comes first), the reload key
@@ -139,7 +142,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 - **Engine → React**: the `Game` handle (`setTuning()`, `setPaused()`, `play()`, `played()` (what
   the game has come to, for its run), `dispose()`; for the
   workbench's Arena, `setTimeScale()`, `stepOnce()`, `setEnemyMode()`, `setUntouchable()`,
-  `respawnEnemies()`, and `CreateGameParams.enemyMode` and `untouchable`; for its Camera tab,
+  `respawnEnemies()`, `setDrones(drones)` (the drones that fly from now on, types by id: its
+  Drones switch; a player's change with a new game), and `CreateGameParams.enemyMode` and
+  `untouchable`; for its Camera tab,
   `setCamera()` and `lookFrom()`; for the physics debug view, `setOverlay()`) plus the
   `GameEvents` callbacks passed to `createGame` (`onEnemiesDown(total)` feeds the Scoreboard,
   `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`, `onHealthRetuned(health)`

@@ -91,10 +91,11 @@ vi.mock('@/modules/game/components/GameView', async () => {
       return (
         <div role="application" aria-label="Game">
           <p>
-            game {game}: {tools ? 'editor' : 'no editor'}, {tuning.squad.count} drones
+            game {game}: {tools ? 'editor' : 'no editor'}, {tuning.squad.volleyGap} s between turns
           </p>
           <p>playing {loadout?.character}</p>
           <p>carrying {loadout?.weapons.join(', ')}</p>
+          <p>flying {loadout?.drones.join(', ')}</p>
           {onChangeLoadout && (
             <button type="button" onClick={onChangeLoadout}>
               Change loadout
@@ -128,7 +129,7 @@ const [ALICE, MOLTAR] = CONTENT.characters;
  */
 const saved: Tuning = {
   ...DEFAULT_TUNING,
-  squad: { ...DEFAULT_TUNING.squad, count: 9 },
+  squad: { ...DEFAULT_TUNING.squad, volleyGap: 1.5 },
   weapons: { ...DEFAULT_TUNING.weapons, [RIFLE]: { speed: 60, damage: 31 } },
   characters: {
     ...DEFAULT_TUNING.characters,
@@ -136,9 +137,9 @@ const saved: Tuning = {
   },
 };
 
-/** The admin's account's copy, with `count` drones. */
-const onTheAccount = (count: number): AccountDraft => ({
-  tuning: { ...DEFAULT_TUNING, squad: { ...DEFAULT_TUNING.squad, count } },
+/** The admin's account's copy, its drones taking turns `volleyGap` apart. */
+const onTheAccount = (volleyGap: number): AccountDraft => ({
+  tuning: { ...DEFAULT_TUNING, squad: { ...DEFAULT_TUNING.squad, volleyGap } },
   updatedAt: '2026-12-17T12:00:00+00:00',
 });
 
@@ -177,7 +178,7 @@ beforeEach(() => {
   Object.assign(api.config, { ok: false, baseUrl: undefined, reason: 'unset' });
   api.syncAccount.mockReset();
   api.getTuningDraft.mockReset().mockResolvedValue({ tuning: null, updatedAt: null });
-  api.sendTuningDraft.mockReset().mockResolvedValue(onTheAccount(9));
+  api.sendTuningDraft.mockReset().mockResolvedValue(onTheAccount(1.5));
   api.startRun.mockReset().mockResolvedValue({ id: 'run-1' });
   queryClient = new QueryClient();
   saveTuning(saved);
@@ -281,10 +282,14 @@ describe('Home', () => {
     await startFromTheScreen();
 
     const game = screen.getByRole('application', { name: 'Game' });
-    expect(game).toHaveTextContent(`game 1: no editor, ${DEFAULT_TUNING.squad.count} drones`);
+    expect(game).toHaveTextContent(
+      `game 1: no editor, ${DEFAULT_TUNING.squad.volleyGap} s between turns`,
+    );
     expect(game).toHaveTextContent(
       `carrying ${defaultCharacter(CONTENT).loadout.weapons.join(', ')}`,
     );
+    // Her own drones: a pick kept before drones were picked has none.
+    expect(game).toHaveTextContent(`flying ${defaultCharacter(CONTENT).loadout.drones.join(', ')}`);
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
   });
 
@@ -382,8 +387,10 @@ describe('Home', () => {
 
     expect(await findStart()).toHaveFocus();
     expect(screen.getByRole('radio', { name: 'Key 2 Laser' })).toBeInTheDocument();
+    // Kept with her own drones: the screen picks none yet.
     expect(JSON.parse(localStorage.getItem(PICKS_STORAGE_KEY) ?? '{}').picks.player).toEqual({
       weapons: [RIFLE, 'laser'],
+      drones: ALICE.loadout.drones,
     });
   });
 
@@ -403,7 +410,7 @@ describe('Home', () => {
     await startFromTheScreen();
 
     expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent(
-      `no editor, ${DEFAULT_TUNING.squad.count} drones`,
+      `no editor, ${DEFAULT_TUNING.squad.volleyGap} s between turns`,
     );
   });
 
@@ -449,7 +456,7 @@ describe('Home', () => {
       await renderHome(player('ada@gmail.com'));
       await startAsAdmin();
 
-      expect(await screen.findByText(/: editor, 9 drones/)).toBeInTheDocument();
+      expect(await screen.findByText(/: editor, 1\.5 s between turns/)).toBeInTheDocument();
     });
 
     it('shows the admin the same screen, its numbers their draft’s, and keeps the draft through Change loadout', async () => {
@@ -458,7 +465,7 @@ describe('Home', () => {
       await renderHome(player('ada@gmail.com'));
 
       await startAsAdmin();
-      expect(await screen.findByText('game 1: editor, 9 drones')).toBeInTheDocument();
+      expect(await screen.findByText('game 1: editor, 1.5 s between turns')).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Change loadout' }));
 
       expect(await findStart()).toHaveFocus();
@@ -466,7 +473,7 @@ describe('Home', () => {
       // The studio stayed as the screen showed: the draft was read once.
       expect(api.getTuningDraft).toHaveBeenCalledTimes(1);
       await user.click(await findStart());
-      expect(await screen.findByText('game 2: editor, 9 drones')).toBeInTheDocument();
+      expect(await screen.findByText('game 2: editor, 1.5 s between turns')).toBeInTheDocument();
     });
 
     it('shows the admin’s draft’s numbers for a character retuned in it', async () => {
@@ -484,7 +491,7 @@ describe('Home', () => {
       await vi.waitFor(() => expect(api.syncAccount).toHaveBeenCalled());
       await startFromTheScreen();
       expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent(
-        `game 1: no editor, ${DEFAULT_TUNING.squad.count} drones`,
+        `game 1: no editor, ${DEFAULT_TUNING.squad.volleyGap} s between turns`,
       );
       // A player's game never asks for the admin's draft.
       expect(api.getTuningDraft).not.toHaveBeenCalled();
@@ -503,11 +510,13 @@ describe('Home', () => {
       expect(screen.queryByRole('button', { name: 'Start' })).not.toBeInTheDocument();
       expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
 
-      act(() => answer(onTheAccount(4)));
+      act(() => answer(onTheAccount(0.25)));
       await startFromTheScreen();
 
-      expect(await screen.findByText(/^game \d+: editor, 4 drones$/)).toBeInTheDocument();
-      expect(loadTuning().squad.count).toBe(4);
+      expect(
+        await screen.findByText(/^game \d+: editor, 0\.25 s between turns$/),
+      ).toBeInTheDocument();
+      expect(loadTuning().squad.volleyGap).toBe(0.25);
       expect(api.sendTuningDraft).not.toHaveBeenCalled();
     });
 
@@ -516,7 +525,7 @@ describe('Home', () => {
       await renderHome(player('ada@example.com'));
       await startAsAdmin();
 
-      expect(await screen.findByText(/: editor, 9 drones/)).toBeInTheDocument();
+      expect(await screen.findByText(/: editor, 1\.5 s between turns/)).toBeInTheDocument();
       await vi.waitFor(() =>
         expect(api.sendTuningDraft).toHaveBeenCalledExactlyOnceWith({
           uid: 'ada@example.com',
@@ -532,7 +541,7 @@ describe('Home', () => {
       await renderHome(player('ada@example.com'));
       await startAsAdmin();
 
-      expect(await screen.findByText(/: editor, 9 drones/)).toBeInTheDocument();
+      expect(await screen.findByText(/: editor, 1\.5 s between turns/)).toBeInTheDocument();
       // Refused, so not tried again, and the draft is left as it was, never synced.
       expect(api.getTuningDraft).toHaveBeenCalledTimes(1);
       expect(localStorage.getItem(TUNING_STORAGE_KEY)).not.toBeNull();
@@ -546,7 +555,7 @@ describe('Home', () => {
       await startFromTheScreen();
 
       expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent(
-        `game 1: no editor, ${DEFAULT_TUNING.squad.count} drones`,
+        `game 1: no editor, ${DEFAULT_TUNING.squad.volleyGap} s between turns`,
       );
     });
 
@@ -562,7 +571,7 @@ describe('Home', () => {
       act(() => answer(accountOf(player('ada@gmail.com'), 'admin')));
 
       // With the pick she started with.
-      expect(await screen.findByText('game 2: editor, 9 drones')).toBeInTheDocument();
+      expect(await screen.findByText('game 2: editor, 1.5 s between turns')).toBeInTheDocument();
       expect(
         screen.getByText(`carrying ${defaultCharacter(CONTENT).loadout.weapons.join(', ')}`),
       ).toBeInTheDocument();

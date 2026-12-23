@@ -25,6 +25,7 @@ vi.mock('@/modules/game/engine/createGame', () => ({
   createGame: (_container: HTMLElement, params: CreateGameParams) => {
     const handle: GameMock = {
       setTuning: vi.fn<Game['setTuning']>(),
+      setDrones: vi.fn<Game['setDrones']>(),
       setPaused: vi.fn<Game['setPaused']>(),
       setTimeScale: vi.fn<Game['setTimeScale']>(),
       stepOnce: vi.fn<Game['stepOnce']>(),

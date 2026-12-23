@@ -253,6 +253,11 @@ export interface GameSetup {
    * each as she carries it.
    */
   carried: Carried<CarriedWeapon>;
+  /**
+   * The drones that fly with her, each by its type's id, in lane order (`squadOf`): her loadout's,
+   * given lanes in their types' `order`. A respawn brings these back.
+   */
+  drones: readonly string[];
   /** The enemies' world: the level, its walkable grid, the roster the tuning makes, the seed. */
   world: EnemyWorld;
   tuning: Tuning;
@@ -272,13 +277,36 @@ export interface GameSetupParams {
   mode?: EnemyMode;
   untouchable?: boolean;
   /**
-   * Who plays and what she carries: the first character's own loadout (`defaultCharacter`,
-   * `defaultLoadout`) unless another is given. Its character must be one of the content's
-   * (`characterOf`). What a pick may be is
-   * `loadoutProblems`', which the screen and the server check: the game plays any loadout of her
-   * keys.
+   * Who plays, what she carries and what flies with her: the first character's own loadout
+   * (`defaultCharacter`, `defaultLoadout`) unless another is given. Its character must be one of
+   * the content's (`characterOf`), and its drones types of drone there are (`squadOf`). What a
+   * pick may be is `loadoutProblems`', which the screen and the server check: the game plays any
+   * loadout of her keys, and as many drones as it names.
    */
   loadout?: Loadout;
+}
+
+/** Each type of drone of `content` as a sentence says them: `there are "sentinel"`. */
+function droneTypesThereAre({ drones }: Pick<Content, 'drones'>): string {
+  return `there are ${drones.map(({ id }) => `"${id}"`).join(', ') || 'none'}`;
+}
+
+/**
+ * The squad that `drones` (types of drone by id, in any order, as a loadout has them) makes: each
+ * drone's type in lane order, by its type's `order`, drones of one type together in the order
+ * given (a stable sort). A type `content` has none of is a mistake, and says so.
+ */
+export function squadOf(content: Pick<Content, 'drones'>, drones: readonly string[]): string[] {
+  const placed = drones.map((id) => {
+    const type = content.drones.find((each) => each.id === id);
+    if (!type) {
+      throw new Error(`No type of drone "${id}" (${droneTypesThereAre(content)}).`);
+    }
+
+    return { id, order: type.order };
+  });
+
+  return placed.sort((a, b) => a.order - b.order).map(({ id }) => id);
 }
 
 /** The types `level` spawns, and the weapons they carry: what its roster is built from. */
@@ -304,6 +332,7 @@ export function gameSetup({
     content,
     character,
     carried: carriedOf(character, content.weapons, loadout),
+    drones: squadOf(content, loadout.drones),
     world: createEnemyWorld(level, rosterOf(armouryOf(content, level), tuning), seed),
     tuning,
     mode,
@@ -318,6 +347,24 @@ export function retuneSetup(setup: GameSetup, tuning: Tuning): GameSetup {
     tuning,
     world: { ...setup.world, roster: rosterOf(armouryOf(setup.content, setup.level), tuning) },
   };
+}
+
+/**
+ * The setup with `drones` flying with her (types of drone by id, as `Loadout.drones`), in lane
+ * order (`squadOf`): what a respawn brings back from now on. With `resquadGame`, what changes the
+ * squad of a game going on (the workbench's arena); a player's changes with a new game.
+ */
+export function resquadSetup(setup: GameSetup, drones: readonly string[]): GameSetup {
+  return { ...setup, drones: squadOf(setup.content, drones) };
+}
+
+/**
+ * The game going on with the drones `setup` flies (`resquadSetup`): those that stay keep where
+ * they are and how they are doing, those that share a route spread out again, and a new one flies
+ * out from over her head (`resizeDrones`).
+ */
+export function resquadGame(state: GameState, setup: Pick<GameSetup, 'drones'>): GameState {
+  return { ...state, drones: resizeDrones(state.drones, setup.drones, droneOwnerOf(state)) };
 }
 
 /** What the last step began from, kept to draw between it and the step's end. */
@@ -418,21 +465,15 @@ export function droneKindsOf({ content, tuning }: DroneKindsParams): DroneKinds 
 export interface SquadPlanParams {
   /** The types of drone, and the weapons they carry. */
   content: Pick<Content, 'drones' | 'weapons'>;
-  /** The squad's settings, each type's, and what each weapon does. */
-  tuning: Pick<Tuning, 'drones' | 'squad'> & WeaponTuningGroups;
+  /** Each type's settings, and what each weapon does. */
+  tuning: Pick<Tuning, 'drones'> & WeaponTuningGroups;
+  /** The drones that fly with her, by type, in lane order (`GameSetup.drones`). */
+  drones: readonly string[];
 }
 
-/**
- * Who flies with her: as many drones as the squad's `count`, each of the first type of drone (the
- * content's, in order), and every type as the rules take it, as tuned.
- */
-export function squadPlanOf({ content, tuning }: SquadPlanParams): SquadPlan {
-  const [first] = content.drones;
-
-  return {
-    types: Array.from({ length: tuning.squad.count }, () => first.id),
-    kinds: droneKindsOf({ content, tuning }),
-  };
+/** Who flies with her: the setup's drones, in lane order, and every type as the rules take it, as tuned. */
+export function squadPlanOf({ content, tuning, drones }: SquadPlanParams): SquadPlan {
+  return { types: drones, kinds: droneKindsOf({ content, tuning }) };
 }
 
 /** A whole game, as plain data: what the step changes. */
@@ -583,19 +624,15 @@ export interface RetuneGameParams {
   to: Tuning;
   /** Who is played (`GameSetup.character`): her health follows her own settings, nobody else's. */
   character: CharacterDefinition;
-  /** What the game is made of (`GameSetup.content`): the types of drone her squad is of. */
-  content: Pick<Content, 'drones' | 'weapons'>;
 }
 
 /**
  * The game going on under new tuning: she and the enemies up keep how hurt they are against
- * their new health (hers, `retuneVitals`: her character's; theirs, `retuneEnemies`: their type's),
- * and the drones are as many as it says.
+ * their new health (hers, `retuneVitals`: her character's; theirs, `retuneEnemies`: their type's).
+ * How many drones fly is her loadout's, not the tuning's (`resquadGame`); their types' settings
+ * follow the tuning from the next step.
  */
-export function retuneGame(
-  state: GameState,
-  { from, to, character, content }: RetuneGameParams,
-): GameState {
+export function retuneGame(state: GameState, { from, to, character }: RetuneGameParams): GameState {
   return {
     ...state,
     vitals: retuneVitals(state.vitals, {
@@ -603,11 +640,6 @@ export function retuneGame(
       to: characterTuningOf({ tuning: to, character }).health,
     }),
     enemies: retuneEnemies(state.enemies, from.enemies, to.enemies),
-    drones: resizeDrones(
-      state.drones,
-      squadPlanOf({ content, tuning: to }).types,
-      droneOwnerOf(state),
-    ),
     before: {
       ...state.before,
       enemies: retuneEnemies(state.before.enemies, from.enemies, to.enemies),

@@ -13,7 +13,10 @@ export interface UseLoadoutPickParams {
 /** The pick on the screen, and the ways to change it. */
 export interface LoadoutPick {
   loadout: Loadout;
-  /** Her weapons picked now, in the order of her keys: shown at once, and kept as hers. */
+  /**
+   * Her weapons picked now, in the order of her keys: shown at once, and kept as hers, with her
+   * drones as they are.
+   */
   pickWeapons: (weapons: readonly string[]) => void;
   /**
    * Another character, by id: the pick becomes his own, kept or not, and he is kept as the
@@ -38,11 +41,11 @@ export function useLoadoutPick({ content, character }: UseLoadoutPickParams): Lo
   const picked = loadout.character;
   const pickWeapons = useCallback(
     (weapons: readonly string[]) => {
-      const next: Loadout = { character: picked, weapons };
+      const next: Loadout = { ...loadout, weapons };
       setLoadout(next);
       savePick(next);
     },
-    [picked],
+    [loadout],
   );
   const pickCharacter = useCallback(
     (id: string) => {

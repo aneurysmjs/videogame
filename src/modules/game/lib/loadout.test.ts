@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CharacterDefinition, Content, Loadout } from '@/modules/game/lib/content';
 import {
   TEST_CONTENT,
+  TEST_DRONE,
   TEST_GRENADE_LAUNCHER,
   TEST_GUN,
   TEST_LASER,
@@ -20,9 +21,9 @@ import { putInSlot, removeFromSlot, swapSlots } from '@/modules/game/lib/slots';
 
 const [player] = TEST_CONTENT.characters;
 
-/** A loadout of hers carrying `weapons`, in key order. */
-function picking(weapons: string[]): Loadout {
-  return { character: player.id, weapons };
+/** A loadout of hers carrying `weapons`, in key order, and flying her own drones. */
+function picking(weapons: readonly string[]): Loadout {
+  return { character: player.id, weapons, drones: player.loadout.drones };
 }
 
 /** `TEST_CONTENT` with her definition changed. */
@@ -73,16 +74,40 @@ describe('defaultLoadout', () => {
     expect(defaultLoadout(player)).toEqual({
       character: player.id,
       weapons: player.loadout.weapons,
+      drones: player.loadout.drones,
     });
   });
 });
 
 describe('loadoutRulesOf', () => {
   it('lets her pick one weapon to as many as she carries, each on one key, on her keys in order', () => {
-    expect(loadoutRulesOf(player)).toEqual({
-      weapons: { min: 1, max: player.carries.weapons, distinct: true, ordered: true },
+    expect(loadoutRulesOf(player).weapons).toEqual({
+      min: 1,
+      max: player.carries.weapons,
+      distinct: true,
+      ordered: true,
     });
-    expect(loadoutRulesOf({ carries: { weapons: 3 } }).weapons.max).toBe(3);
+    expect(loadoutRulesOf({ carries: { weapons: 3, drones: 2 } }).weapons.max).toBe(3);
+  });
+
+  it('lets her fly as many drones as her slots, no fewer, a type in any of them, in no order', () => {
+    expect(player.carries.drones).toBe(4);
+    expect(loadoutRulesOf(player).drones).toEqual({
+      min: 4,
+      max: 4,
+      distinct: false,
+      ordered: false,
+    });
+    expect(loadoutRulesOf({ carries: { weapons: 2, drones: 2 } }).drones).toEqual({
+      min: 2,
+      max: 2,
+      distinct: false,
+      ordered: false,
+    });
+    expect(loadoutRulesOf({ carries: { weapons: 2, drones: 0 } }).drones).toMatchObject({
+      min: 0,
+      max: 0,
+    });
   });
 });
 
@@ -110,7 +135,7 @@ describe('loadoutProblems', () => {
       },
     ]);
     // A cap of four is her keys: the four keep to it.
-    expect(check(four, withHer({ carries: { weapons: 4 } }))).toEqual([]);
+    expect(check(four, withHer({ carries: { ...player.carries, weapons: 4 } }))).toEqual([]);
     expect(check(defaultLoadout(player))).toEqual([]);
   });
 
@@ -163,7 +188,9 @@ describe('loadoutProblems', () => {
   });
 
   it('says only who is not there for a character the content does not have', () => {
-    expect(check({ character: 'someone', weapons: [TEST_RIFLE.id, TEST_RIFLE.id] })).toEqual([
+    expect(
+      check({ character: 'someone', weapons: [TEST_RIFLE.id, TEST_RIFLE.id], drones: ['medic'] }),
+    ).toEqual([
       {
         part: 'character',
         check: 'unknown',
@@ -183,11 +210,69 @@ describe('loadoutProblems', () => {
     expect(problems.every(({ message }) => message.startsWith('Her pick carries'))).toBe(true);
   });
 
-  it('takes a loadout whole: a field it does not read yet (her drones) changes nothing', () => {
-    const pick = picking([TEST_GUN.id, TEST_LASER.id]);
-    const withDrones = { ...pick, drones: ['scout', 'scout'] };
+  describe('her drones', () => {
+    const one = TEST_DRONE.id;
+    const flying = (drones: string[]): Loadout => ({ ...picking([TEST_GUN.id]), drones });
+    const howMany = (count: number, check: 'tooFew' | 'tooMany', slots: number | 'none' = 4) => ({
+      part: 'drones',
+      check,
+      items: [],
+      message: `The loadout flies ${count} ${count === 1 ? 'drone' : 'drones'}: "${player.id}" flies ${slots}.`,
+    });
 
-    expect(check(withDrones)).toEqual(check(pick));
+    it('finds nothing wrong with as many as her slots, one type in all of them', () => {
+      expect(player.carries.drones).toBe(4);
+      expect(check(flying([one, one, one, one]))).toEqual([]);
+    });
+
+    it('wants as many as her slots, no fewer: she always flies a full squad', () => {
+      expect(check(flying([one, one, one]))).toEqual([howMany(3, 'tooFew')]);
+      expect(check(flying([]))).toEqual([howMany(0, 'tooFew')]);
+    });
+
+    it('and no more', () => {
+      expect(check(flying([one, one, one, one, one]))).toEqual([howMany(5, 'tooMany')]);
+    });
+
+    it('wants each a type of drone there is', () => {
+      expect(check(flying([one, one, one, 'medic']))).toEqual([
+        {
+          part: 'drones',
+          check: 'notOffered',
+          items: ['medic'],
+          message: 'The loadout flies "medic", which is no type of drone in content/drones/.',
+        },
+      ]);
+    });
+
+    it('lets a type come again, in any order: a bag', () => {
+      const other = { ...TEST_DRONE, id: 'other', label: 'Other', order: 2 };
+      const content = { ...TEST_CONTENT, drones: [TEST_DRONE, other] };
+
+      expect(check(flying([other.id, one, other.id, other.id]), content)).toEqual([]);
+      expect(check(flying([one, other.id, one, one]), content)).toEqual([]);
+    });
+
+    it('wants none of a character with no slots, and finds one too many', () => {
+      const none = withHer({ carries: { ...player.carries, drones: 0 } });
+
+      expect(check(flying([]), none)).toEqual([]);
+      expect(check(flying([one]), none)).toEqual([howMany(1, 'tooMany', 'none')]);
+    });
+
+    it('checks each part on its own, each problem naming its part', () => {
+      const problems = loadoutProblems(
+        { character: player.id, weapons: [TEST_GUN.id, TEST_GUN.id], drones: [one, 'medic'] },
+        { content: TEST_CONTENT, named: 'Her pick' },
+      );
+
+      expect(problems.map(({ part, check: each }) => [part, each])).toEqual([
+        ['weapons', 'repeated'],
+        ['drones', 'tooFew'],
+        ['drones', 'notOffered'],
+      ]);
+      expect(problems[1].message).toBe(`Her pick flies 2 drones: "${player.id}" flies 4.`);
+    });
   });
 });
 
@@ -210,7 +295,7 @@ describe('a pick made with the slots’ edits, under her rules', () => {
     for (const edit of edits) {
       weapons = edit(weapons);
 
-      expect(check({ character: player.id, weapons })).toEqual([]);
+      expect(check(picking(weapons))).toEqual([]);
     }
     expect(weapons).toEqual([TEST_GUN.id]);
   });

@@ -150,7 +150,7 @@ describe('fitValuesOf and fitDefinition', () => {
   });
 
   it('starts a definition naming a weapon there is not with the first there is', () => {
-    const lost = { ...HER, loadout: { weapons: ['bow'] } };
+    const lost = { ...HER, loadout: { ...HER.loadout, weapons: ['bow'] } };
     const values = fitValuesOf(lost, 'character', WEAPONS);
 
     expect(values.weapon).toEqual(weaponChoiceOf(WEAPONS[0]));

@@ -11,10 +11,11 @@ src/modules/game/
                 #   (what a loadout names her by), label, order (the first is played when none
                 #   is picked), model folder, tuning defaults, hold, holds (a place of its own
                 #   by a weapon's id: the launcher's shoulder), arsenal (every weapon she may
-                #   carry), carries (a pick's caps: 2 weapons), loadout (those she carries
-                #   when none is picked, on keys 1 and 2 in order: Alice's the assault rifle
-                #   and the rocket launcher, Moltar's the assault rifle and the grenade
-                #   launcher, held to her caps as any pick) and specials (none yet)
+                #   carry), carries (a pick's caps: 2 weapons, and 2 drones, her drones'
+                #   slots), loadout (those she carries when none is picked, on keys 1 and 2 in
+                #   order: Alice's the assault rifle and the rocket launcher, Moltar's the
+                #   assault rifle and the grenade launcher, and the drones that fly with her:
+                #   two Sentinels each, held to her caps as any pick) and specials (none yet)
     enemies/    #   a type of enemy a file (soldier.json, runner.json, rocketeer.json): drop one
                 #   in, a new type
     weapons/    #   a weapon a file (rifle.json, light-rifle.json, compact-gun.json,
@@ -28,7 +29,8 @@ src/modules/game/
                 #   role, its capabilities (movement, targeting, abilities: each a { kind }),
                 #   the weapon it carries (weapons: one id at most, of weapons/), tuning
                 #   defaults, its colours (look)
-    squad.json  #   what every drone flying with her shares: how many (count), volleyGap
+    squad.json  #   what every drone flying with her shares: volleyGap (how many fly, and of
+                #   which types, is each character's: carries.drones and her loadout's drones)
     camera.json #   the camera behind the player: where it sits and looks, over her shoulder,
                 #   how fast the mouse turns it and how far it tilts, how it follows, when a
                 #   drone in its way fades
@@ -39,8 +41,8 @@ src/modules/game/
   lib/          # pure game logic: no three.js, no DOM, no React — unit-tested
     content.ts  # the definitions' types (CharacterDefinition, EnemyDefinition, WeaponDefinition,
                 #   Content…; Loadout,
-                #   { character, weapons }, and DefaultLoadout, her file's, without the
-                #   character; CarryCaps),
+                #   { character, weapons, drones }, and DefaultLoadout, her file's, without the
+                #   character; CarryCaps: weapons and drones),
                 #   rosterOf, defaultTuning,
                 #   contentProblems (what the schema can't see: sounds exist, numbers fit the rules;
                 #   its weapons' part is weaponRegistry.ts's weaponProblems)
@@ -74,9 +76,11 @@ src/modules/game/
     game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
                 #   { state, events, cameraYaw }; GameState (the whole game as plain data),
                 #   GameSetup (what it is played on, the character played included),
-                #   retuneGame (her health and the enemies' under new tuning), squadPlanOf
-                #   and droneKindsOf (her drones' lanes, and each type of drone as the rules
-                #   take it: its capabilities and its weapon, as tuned), GameInput,
+                #   retuneGame (her health and the enemies' under new tuning), squadOf (her
+                #   loadout's drones in lane order, by their types' order), resquadSetup and
+                #   resquadGame (her squad changed in a game going on: the arena's switch),
+                #   squadPlanOf and droneKindsOf (her drones' lanes, and each type of drone as
+                #   the rules take it: its capabilities and its weapon, as tuned), GameInput,
                 #   GameEvent; HerShots and gunsOf
                 #   (the shots of each gun she carries, by its id); ENEMY_CUTTABLE,
                 #   ROCKET_CUTTABLE; switchesOf (her weapons' switches, as tuned now);
@@ -101,9 +105,11 @@ src/modules/game/
     loadout.ts  # a loadout's rules (phase 2 of the loadout), for the screen and the server
                 #   alike: findCharacter / characterOf (one by id), defaultCharacter (the first
                 #   by order: who plays when none is picked), defaultLoadout (her file's,
-                #   as hers), loadoutRulesOf (her caps as SlotRules), loadoutProblems (a loadout
-                #   against her arsenal and caps, one beam at most: LoadoutProblem, part, check,
-                #   items, message; contentProblems checks her file's with it, as a pick)
+                #   as hers), loadoutRulesOf (her caps as SlotRules: her weapons, and her drones'
+                #   slots, the one place carries.drones is read), loadoutProblems (a loadout
+                #   against her arsenal and caps, one beam at most, her drones filling her slots
+                #   with types there are: LoadoutProblem, part, check, items, message;
+                #   contentProblems checks her file's with it, as a pick)
     physics.ts  # stepPlayer(state, { input, level, dt }) → next state; a jump, and one more in
                 #   the air (risingOnAirJump); knock (a blast throws her)
     controls.ts # intent + camera + pointer → camera yaw, heading (to the pointer) and MoveInput
@@ -541,8 +547,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   which weapon a change is seen on), characterLabel.ts (a character as the
                 #   studio names her: no name while there is one, her label from two, as
                 #   Alice and Moltar are), arena.ts (arenaContent: a roster of one on a level;
-                #   arenaTuning; arenaLoadout(content, character): the picked character's
-                #   whole arsenal, on keys 1 to 4), levelEditor.ts (the
+                #   arenaLoadout(content, character, drones): the picked character's whole
+                #   arsenal, on keys 1 to 4, and her own drones or none), levelEditor.ts (the
                 #   Level tab's edits: moveBlock, resizeBlock,
                 #   addBlock, addPatrol…, snapped to SNAP; floorPointOf), camera.ts (the Camera
                 #   tab: CAMERA_GROUPS, withCamera, shownView: where a change is seen from);

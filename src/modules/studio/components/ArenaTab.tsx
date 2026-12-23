@@ -42,7 +42,7 @@ import type { Game } from '@/modules/game/engine/createGame';
 import type { AssetProgress, AssetStore } from '@/modules/game/infra/assetStore';
 import { ARENA_LEVEL } from '@/modules/game/infra/content';
 import { loadEngine } from '@/modules/game/infra/loadEngine';
-import type { Content } from '@/modules/game/lib/content';
+import { type Content, defaultTuning } from '@/modules/game/lib/content';
 import { type EnemyMode, ENEMY_MODES } from '@/modules/game/lib/enemies';
 import { type HudState, initialHud, reportHealth, weaponSlots } from '@/modules/game/lib/hud';
 import { characterOf, defaultCharacter } from '@/modules/game/lib/loadout';
@@ -59,7 +59,7 @@ import {
   MAX_SEED,
   MIN_SEED,
 } from '@/modules/studio/infra/arena.schema';
-import { ARENA_SPEEDS, arenaContent, arenaLoadout, arenaTuning } from '@/modules/studio/lib/arena';
+import { ARENA_SPEEDS, arenaContent, arenaLoadout } from '@/modules/studio/lib/arena';
 
 type Status = 'loading' | 'running' | 'error';
 
@@ -83,7 +83,7 @@ const COUNT = 3;
 
 /**
  * All of the health of the character `id` of `content`: her file's, as the arena plays her numbers
- * (`arenaTuning`).
+ * (`defaultTuning`).
  */
 function healthOf(content: Content, id: string): number {
   return characterOf(content, id).tuning.health;
@@ -181,10 +181,6 @@ export const ArenaTab: FC<ArenaTabProps> = ({
     seed: initial.seed,
     session: 0,
   });
-  /** What she carries: her whole arsenal on her keys, so every weapon of hers can be tried. */
-  const loadout = useMemo(() => arenaLoadout(content, run.character), [content, run.character]);
-  /** Her weapons on their keys, as the controls list them. */
-  const slots = useMemo(() => weaponSlots(content, loadout), [content, loadout]);
   /** All of her health, the HUD's max. */
   const maxHealth = healthOf(content, run.character);
 
@@ -212,6 +208,19 @@ export const ArenaTab: FC<ArenaTabProps> = ({
 
   /** The physics debug view, once switched on and loaded: drawn over every game it starts. */
   const debug = usePhysicsDebug(useWatch({ control, name: 'debug' }));
+  /** Whether her drones fly: the Drones switch, as it is. */
+  const flying = useWatch({ control, name: 'drones' });
+  /**
+   * What she carries: her whole arsenal on her keys, so every weapon of hers can be tried, and
+   * her own drones while they fly. A game starts with it; the switch changes the drones of the
+   * game running (`setDrones`), never starting another.
+   */
+  const loadout = useMemo(
+    () => arenaLoadout(content, run.character, flying),
+    [content, run.character, flying],
+  );
+  /** Her weapons on their keys, as the controls list them. */
+  const slots = useMemo(() => weaponSlots(content, loadout), [content, loadout]);
 
   /** A new game with `next`'s character, type, count and seed. */
   const restart = (next: ArenaSettings) => {
@@ -252,9 +261,8 @@ export const ArenaTab: FC<ArenaTabProps> = ({
     if (next.speed !== before.speed) {
       game?.setTimeScale(next.speed);
     }
-    const played = arenaContent(content, run);
-    if (next.drones !== before.drones && played) {
-      game?.setTuning(arenaTuning(played, next.drones));
+    if (next.drones !== before.drones) {
+      game?.setDrones(arenaLoadout(content, run.character, next.drones).drones);
     }
     // Another level may have fewer patrols than the count: the count follows it down.
     const most = patrolsOf(content, next.level);
@@ -288,12 +296,12 @@ export const ArenaTab: FC<ArenaTabProps> = ({
         return null;
       }
 
-      const { mode, untouchable, drones, speed } = settings.current;
+      const { mode, untouchable, speed } = settings.current;
       const game = createGame(container, {
         level: run.level,
         content: played,
         loadout,
-        tuning: arenaTuning(played, drones),
+        tuning: defaultTuning(played),
         seed: run.seed,
         assets: store,
         enemyMode: mode,

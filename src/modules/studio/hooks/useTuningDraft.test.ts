@@ -23,9 +23,10 @@ vi.mock('@/modules/studio/infra/tuningDraftRepository', async (importOriginal) =
   getTuningDraft: api.getTuningDraft,
 }));
 
-const drones = (count: number): Tuning => ({
+/** The default tuning, its drones taking turns `n` quarters of a second apart: a draft told by `n`. */
+const gapped = (n: number): Tuning => ({
   ...DEFAULT_TUNING,
-  squad: { ...DEFAULT_TUNING.squad, count },
+  squad: { ...DEFAULT_TUNING.squad, volleyGap: n / 4 },
 });
 
 const LATER = '2026-12-17T12:05:00+00:00';
@@ -60,23 +61,23 @@ function sendOnItsWay(): () => void {
 
 describe('tuningDraftQueryOptions', () => {
   it('reads the account’s copy, and keeps here what settling it decides', async () => {
-    saveTuning(drones(3));
+    saveTuning(gapped(3));
     saveDraftMark({ uid: 'u1', state: 'synced', base: null });
-    api.getTuningDraft.mockResolvedValue({ tuning: drones(7), updatedAt: LATER });
+    api.getTuningDraft.mockResolvedValue({ tuning: gapped(7), updatedAt: LATER });
 
     const settled = await queryClient.fetchQuery(tuningDraftQueryOptions('u1'));
 
     expect(settled).toEqual({
-      tuning: drones(7),
+      tuning: gapped(7),
       mark: { uid: 'u1', state: 'synced', base: LATER },
     });
-    expect(loadDraft()).toEqual(drones(7));
+    expect(loadDraft()).toEqual(gapped(7));
     expect(loadDraftMark()).toEqual({ uid: 'u1', state: 'synced', base: LATER });
     expect(api.getTuningDraft).toHaveBeenCalledWith({ uid: 'u1', signal: expect.any(AbortSignal) });
   });
 
   it('waits for a send on its way before it reads, so it never answers with the copy before it', async () => {
-    api.getTuningDraft.mockResolvedValue({ tuning: drones(7), updatedAt: LATER });
+    api.getTuningDraft.mockResolvedValue({ tuning: gapped(7), updatedAt: LATER });
     const sent = sendOnItsWay();
 
     const read = queryClient.fetchQuery(tuningDraftQueryOptions('u1'));
@@ -92,7 +93,7 @@ describe('tuningDraftQueryOptions', () => {
 
   it('gives up on a read that hangs, tries once more, then fails, leaving the draft as it was', async () => {
     vi.useFakeTimers();
-    saveTuning(drones(3));
+    saveTuning(gapped(3));
     api.getTuningDraft.mockImplementation(
       ({ signal }) =>
         new Promise<AccountDraft>((_resolve, reject) =>
@@ -111,7 +112,7 @@ describe('tuningDraftQueryOptions', () => {
 
     expect(await read).toMatchObject({ name: 'TimeoutError' });
     expect(api.getTuningDraft).toHaveBeenCalledTimes(2);
-    expect(loadDraft()).toEqual(drones(3));
+    expect(loadDraft()).toEqual(gapped(3));
     expect(loadDraftMark()).toBeNull();
   });
 

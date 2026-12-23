@@ -1,13 +1,7 @@
-import {
-  type Content,
-  defaultTuning,
-  type LevelDefinition,
-  type Loadout,
-} from '@/modules/game/lib/content';
+import type { Content, LevelDefinition, Loadout } from '@/modules/game/lib/content';
 import type { EnemyType } from '@/modules/game/lib/enemies';
 import { WEAPON_KEYS } from '@/modules/game/lib/inventory';
 import { characterOf } from '@/modules/game/lib/loadout';
-import type { Tuning } from '@/modules/game/lib/tuning';
 
 /**
  * What the workbench's arena plays: the real game (`createGame`) on a level of the workbench's
@@ -61,23 +55,25 @@ export function arenaContent(content: Content, { type, level, count }: ArenaPlay
   };
 }
 
-/** The arena's tuning: the content's own, with the drones flying or not. */
-export function arenaTuning(content: Content, drones: boolean): Tuning {
-  const tuning = defaultTuning(content);
-
-  return drones ? tuning : { ...tuning, squad: { ...tuning.squad, count: 0 } };
-}
-
 /**
  * What the character `character` (an id of `content`'s) carries in the arena: her whole arsenal,
- * on her keys in its order (as many as she has keys), so every weapon of hers can be tried there.
- * Over her cap of two, which only a pick is held to: the game plays any loadout of her keys
- * (`gameSetup`).
+ * on her keys in its order (as many as she has keys), so every weapon of hers can be tried there,
+ * and her own drones while `drones` (the arena's Drones switch) says they fly, else none. Over her
+ * cap of two, and short of her slots with none, which only a pick is held to: the game plays any
+ * loadout of her keys, and as many drones as it names (`gameSetup`).
  */
-export function arenaLoadout(content: Pick<Content, 'characters'>, character: string): Loadout {
-  const { id, arsenal } = characterOf(content, character);
+export function arenaLoadout(
+  content: Pick<Content, 'characters'>,
+  character: string,
+  drones: boolean,
+): Loadout {
+  const { id, arsenal, loadout } = characterOf(content, character);
 
-  return { character: id, weapons: arsenal.slice(0, WEAPON_KEYS.length) };
+  return {
+    character: id,
+    weapons: arsenal.slice(0, WEAPON_KEYS.length),
+    drones: drones ? loadout.drones : [],
+  };
 }
 
 /** How fast the arena can run: full speed down to a tenth. */

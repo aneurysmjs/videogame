@@ -51,8 +51,13 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 - **A new character is a new file** (`content/characters/<id>.json`, `CharacterDefinition` in
   `lib/content.ts`, `characterDefinitionSchema`): her `id` (what a loadout and the editor's
   draft name her by), `label`, `order`, model folder and clips, `tuning`, `hold` and `holds`,
-  `arsenal`, `carries`, her own `loadout`, and `specials` (none yet: the schema and
-  `contentProblems` refuse one). `Content.characters` is every file of the folder sorted by
+  `arsenal`, `carries` (`{ weapons, drones }`: how many weapons a pick of hers carries, 1 to her
+  keys, and how many drones fly with her, 0 to 12: her drones' slots, always all filled), her own
+  `loadout` (`{ weapons, drones }`: her weapons in key order, and her drones by their types' ids,
+  one more than once, 12 at most; `readContent` refuses a type of drone there is not, naming her
+  file, and `contentProblems` holds them to her slots as a pick), and `specials` (none yet: the
+  schema and `contentProblems` refuse one). Alice and Moltar each carry 2 drones, and their own
+  loadouts fly two Sentinels (since phase 4 of the drone plan; four flew before, a setting's). `Content.characters` is every file of the folder sorted by
   `order`; the first is the one played when no loadout names one (`defaultCharacter`), the one
   the game server and online matches play, and the one the loadout screen opens on until a
   player picks another (`startingCharacter`; the characters' picker is on the screen from two
@@ -192,8 +197,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   takes the played one's `speed`, `stepVitals` her `health`), the drones' `DroneTunings`
   (`lib/drones.ts`): one `DroneTuning` per type of drone, at `tuning.drones.<id>`, all with the
   same rows (`TUNING_FIELDS.drones`: how fast and how far out it laps, its range; how often it
-  fires is its weapon's rate, below), the squad's `SquadTuning` at `tuning.squad` (`count`,
-  `volleyGap`: `TUNING_FIELDS.squad`, whose rows keep their `tuning.drones.…` text), and
+  fires is its weapon's rate, below), the squad's `SquadTuning` at `tuning.squad` (`volleyGap`:
+  `TUNING_FIELDS.squad`, whose row keeps its `tuning.drones.…` text; how many fly is her
+  loadout's, not a setting, since phase 4 of the drone plan), and
   the enemies' `EnemyTunings` (`lib/enemies.ts`): one `EnemyTuning` per type, at
   `tuning.enemies.<type>`, all with the same rows (`TUNING_FIELDS.enemies`): how often it
   spawns, `share`, its aim ahead of a moving player, `aimLead`, and its model's look:
@@ -224,7 +230,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   the next step. Saved while there was one character (one group, `character`), they are read as
   the first character's, and one saved since under her id wins. Saved before there were types
   of drone (one group, `drones`, with `count` and `volleyGap` in it), the drones' settings are
-  read as the first type's and those two as the squad's, and a `squad` saved since wins. Saved
+  read as the first type's and its `volleyGap` as the squad's, and a `squad` saved since wins.
+  How many drones flew (`count`, in that group or in `squad`), saved before her loadout said it,
+  is read as nothing: no error, no setting (`FORMER_DRONE_KEYS` still tells such a group by it). Saved
   before drones carried weapons (a type's `fireInterval`, seconds between its shots, flat as the
   first type's in a draft from before types), it is read as the rate of the weapon that type
   carries, 60 over it to the nearest (2.4 reads 25, 2.7 reads 22; `savedDroneRate`): of two
@@ -249,6 +257,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     new one); bolt and
     drone shot lifetimes are
     derived from their weapon's speed and their range (`boltLifetime`, `droneShotLifetime`).
-  - **Drone count**: there are four routes; drone `id` flies `routeOf(id)`, and drones sharing a
+  - **Drone count**: how many fly is her loadout's (`Loadout.drones`, as many as it names), not
+    a setting. There are four routes; drone `id` flies `routeOf(id)`, and drones sharing a
     route are spread evenly round it (`resizeDrones`, which also adds new ones over the player's
-    head, and gives a drone kept in its lane the type its lane now has). A test checks that up to 12 never touch.
+    head, and gives a drone kept in its lane the type its lane now has: the arena's switch,
+    through `resquadGame`). A test checks that up to 12 never touch.

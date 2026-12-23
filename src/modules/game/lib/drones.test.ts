@@ -28,7 +28,7 @@ import {
 } from '@/modules/game/lib/drones';
 import { enemyBox, type Target } from '@/modules/game/lib/enemies';
 import { intervalOf } from '@/modules/game/lib/fire';
-import { TEST_DRONE, TEST_DRONE_GUN, TEST_TUNING } from '@/modules/game/lib/fixtures';
+import { TEST_DRONE, TEST_DRONE_GUN, TEST_SQUAD, TEST_TUNING } from '@/modules/game/lib/fixtures';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 import {
   createPlayerState,
@@ -42,7 +42,8 @@ const DT = 1 / 60;
 /**
  * One type of drone's settings, its gun's fire rate and the squad's, as one: what the drones'
  * tuning was before there were types (the rate was their `fireInterval` then, 60 over it), so a
- * test changes any of them with one spread (`{ ...DRONES, count: 1 }`).
+ * test changes any of them with one spread (`{ ...DRONES, volleyGap: 0 }`). How many fly is no
+ * setting: a squad's types (`squadOf`).
  */
 interface Tuned extends DroneTuning, SquadTuning {
   /** Its gun's shots a minute: `TEST_DRONE_GUN`'s, as `TEST_TUNING` tunes it, unless changed. */
@@ -92,9 +93,12 @@ function kindsOf(tunings: Readonly<Record<string, DroneTuning | Tuned>>): DroneK
   );
 }
 
-/** The squad `tuning` flies: `count` drones of the one type, each tuned as it says. */
-function squadOf(tuning: Tuned): SquadPlan {
-  return { types: typesOf(tuning.count), kinds: kindsOf({ [TYPE]: tuning }) };
+/**
+ * A squad of `types` (each drone's type, in lane order: four of the one type, as `TEST_SQUAD`,
+ * unless given), each tuned as `tuning` says.
+ */
+function squadOf(tuning: Tuned, types: readonly string[] = TEST_SQUAD.types): SquadPlan {
+  return { types, kinds: kindsOf({ [TYPE]: tuning }) };
 }
 const SECOND = 60;
 const open: Colliders = { halfExtent: 30, blocks: [] };
@@ -544,7 +548,7 @@ describe('lifting the owner on a jump made in the air', () => {
 
   interface LiftParams extends JumpingParams {
     tuning?: Tuned;
-    /** Who flies with her: by default, `tuning`'s count of the one type, which can lift. */
+    /** Who flies with her: by default, four of the one type (`squadOf`), which can lift. */
     squad?: SquadPlan;
     targets?: readonly Target[];
     /** Steps the drones fly round her standing before she jumps: where on their laps it finds them. */
@@ -717,7 +721,7 @@ describe('lifting the owner on a jump made in the air', () => {
   });
 
   it('sends a drone that is alone under the middle of her feet', () => {
-    const { owners, history } = lift({ tuning: { ...DRONES, count: 1 } });
+    const { owners, history } = lift({ squad: squadOf(DRONES, typesOf(1)) });
     const step = AGAIN + 12;
     const [drone] = history[step];
 
@@ -734,7 +738,7 @@ describe('lifting the owner on a jump made in the air', () => {
     for (const [step, who] of owners.entries()) {
       const fired = shots.filter((shot) => shot.step === step).length;
 
-      expect(fired).toBe(who.lifted ? eager.count - 2 : eager.count);
+      expect(fired).toBe(who.lifted ? TEST_SQUAD.types.length - 2 : TEST_SQUAD.types.length);
     }
   });
 
@@ -803,7 +807,7 @@ describe('lifting the owner on a jump made in the air', () => {
   it('never lets the two under her feet touch each other, however many share the laps', () => {
     for (const count of [2, 3, 8, 12]) {
       for (let warmUp = 0; warmUp < 20 * SECOND; warmUp += 97) {
-        const { history } = lift({ tuning: { ...DRONES, count }, warmUp, steps: 60 });
+        const { history } = lift({ squad: squadOf(DRONES, typesOf(count)), warmUp, steps: 60 });
         const lifting = new Set(
           history[AGAIN].filter((drone) => drone.lifting).map((drone) => drone.id),
         );
@@ -904,22 +908,21 @@ describe('tuning', () => {
     return closest;
   }
 
-  it('starts with as many drones as the tuning asks', () => {
-    expect(createDrones(at(0, 0), 0, squadOf(tuned({ count: 0 })))).toEqual([]);
-    expect(
-      createDrones(at(0, 0), 0, squadOf(tuned({ count: 9 }))).map((drone) => drone.id),
-    ).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  it('starts with as many drones as the squad has', () => {
+    expect(createDrones(at(0, 0), 0, squadOf(DRONES, typesOf(0)))).toEqual([]);
+    expect(createDrones(at(0, 0), 0, squadOf(DRONES, typesOf(9))).map((drone) => drone.id)).toEqual(
+      [0, 1, 2, 3, 4, 5, 6, 7, 8],
+    );
   });
 
   it('never lets two drones touch, even twelve of them sharing the four routes', () => {
     for (const count of [5, 8, 12]) {
-      const tuning = tuned({ count });
-      const { history } = run(createDrones(at(0, 0), 0, squadOf(tuning)), {
+      const { history } = run(createDrones(at(0, 0), 0, squadOf(DRONES, typesOf(count))), {
         steps: 20 * SECOND,
         who: owner(),
         targets: [],
         level: open,
-        tuning,
+        tuning: DRONES,
       });
 
       for (const drones of history) {
@@ -929,7 +932,7 @@ describe('tuning', () => {
   });
 
   it('spreads the drones on one route evenly round it', () => {
-    const drones = createDrones(at(0, 0), 0, squadOf(tuned({ count: 12 })));
+    const drones = createDrones(at(0, 0), 0, squadOf(DRONES, typesOf(12)));
     // Route 0 flies drones 0, 4 and 8: a third of a lap apart.
     const angles = [0, 4, 8].map((id) => drones[id].angle);
     const gap = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
@@ -1279,9 +1282,9 @@ describe('its weapon', () => {
 
   /** The shots one drone fires in `seconds` at that enemy, its gun firing `rate` a minute. */
   function shotsOfOne(rate: number, seconds: number): number {
-    const tuning = { ...DRONES, count: 1, volleyGap: 0, rate };
+    const tuning = { ...DRONES, volleyGap: 0, rate };
 
-    return run(createDrones(at(0, 0), 0, squadOf(tuning)), {
+    return run(createDrones(at(0, 0), 0, squadOf(tuning, typesOf(1))), {
       steps: seconds * SECOND,
       targets: enemy,
       tuning,
