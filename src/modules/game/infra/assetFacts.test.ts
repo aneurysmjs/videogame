@@ -55,14 +55,14 @@ describe('assetKind', () => {
     expect(assetKind('sounds/enemy-shot.wav')).toBe('sound');
     expect(assetKind('sounds/voice.mp3')).toBe('sound');
     expect(assetKind('props/stone-wall.glb')).toBe('prop');
-    expect(assetKind('portraits/vlad.webp')).toBe('portrait');
+    expect(assetKind('portraits/moltar.webp')).toBe('portrait');
   });
 
   it('skips what is not shipped', () => {
     expect(assetKind('characters/README.md')).toBeNull();
     expect(assetKind('characters/player/animations/.gitkeep')).toBeNull();
     expect(assetKind('sounds/README.md')).toBeNull();
-    expect(assetKind('portraits/vlad.png')).toBeNull();
+    expect(assetKind('portraits/moltar.png')).toBeNull();
   });
 });
 

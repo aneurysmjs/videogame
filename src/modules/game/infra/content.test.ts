@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import camera from '@/modules/game/content/camera.json';
+import moltar from '@/modules/game/content/characters/moltar.json';
 import player from '@/modules/game/content/characters/player.json';
-import vlad from '@/modules/game/content/characters/vlad.json';
 import drones from '@/modules/game/content/drones.json';
 import runner from '@/modules/game/content/enemies/runner.json';
 import soldier from '@/modules/game/content/enemies/soldier.json';
@@ -40,7 +40,7 @@ function withHer(definition: unknown): ContentFiles {
 function files(changes: Partial<ContentFiles> = {}): ContentFiles {
   return {
     enemies: { 'enemies/soldier.json': soldier, 'enemies/runner.json': runner },
-    characters: { 'characters/player.json': player, 'characters/vlad.json': vlad },
+    characters: { 'characters/player.json': player, 'characters/moltar.json': moltar },
     drones,
     camera,
     sounds,
@@ -61,12 +61,12 @@ describe('the shipped content', () => {
     expect(contentProblems(CONTENT, Object.keys(SOUND_FILES))).toEqual([]);
   });
 
-  it('reads every character’s file, Vlad’s after Alice’s, and finds nothing wrong with his', () => {
+  it('reads every character’s file, Moltar’s after Alice’s, and finds nothing wrong with his', () => {
     const read = readContent(files());
 
     // These files are every character there is: what the game reads, read here too.
     expect(read.characters).toEqual(CONTENT.characters);
-    expect(read.characters.map(({ id }) => id)).toEqual([player.id, vlad.id]);
+    expect(read.characters.map(({ id }) => id)).toEqual([player.id, moltar.id]);
     expect(contentProblems(read, Object.keys(SOUND_FILES))).toEqual([]);
   });
 
@@ -200,14 +200,14 @@ describe('the characters', () => {
     const read = readContent(
       files({
         characters: {
-          'characters/vlad.json': another('vlad', 2),
+          'characters/moltar.json': another('moltar', 2),
           'characters/player.json': player,
         },
       }),
     );
 
-    expect(read.characters.map(({ id }) => id)).toEqual([player.id, 'vlad']);
-    expect(defaultTuning(read).characters.vlad).toEqual(player.tuning);
+    expect(read.characters.map(({ id }) => id)).toEqual([player.id, 'moltar']);
+    expect(defaultTuning(read).characters.moltar).toEqual(player.tuning);
   });
 
   it('are one at least', () => {

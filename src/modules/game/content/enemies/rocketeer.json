@@ -3,7 +3,7 @@
   "label": "Rocketeer",
   "order": 3,
   "notes": "A soldier with a rocket launcher, and the soldier's model. It fires less often than the soldier (one rocket every 4 s at most, and never sooner than the launcher reloads), winds up for longer so a rocket can be seen coming, and aims ahead of a moving player only half as far: a rocket is slow. It never fires where its blast would reach one of its own, itself included, so it holds back from a player standing among them.",
-  "model": "vlad",
+  "model": "moltar",
   "clips": {
     "idle": "Idle",
     "walk": "Walking",

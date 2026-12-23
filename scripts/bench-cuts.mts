@@ -3,7 +3,7 @@
 //
 //   pnpm bench:cuts        (or: node scripts/bench-cuts.mts [--seed <n>])
 //
-// It cuts Vlad's body (vlad/), posed as the game poses one, at random but seeded places, and
+// It cuts Moltar's body (moltar/), posed as the game poses one, at random but seeded places, and
 // times a cut and each of its stages, cuts in a row, rays and posing, and the split alone on
 // spheres from 2,400 to 160,000 triangles. Then what cuts leave: pieces, crumbs and open pieces
 // in every shipped character, the test shapes cut again and again, and the stem and the sphere

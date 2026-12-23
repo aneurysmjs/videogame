@@ -1,10 +1,10 @@
 # The characters' models
 
-Each character has a folder here: **`player/`** is the main character, **`vlad/`** is Vlad (the
-soldier's and the rocketeer's model, and the second character's, `content/characters/vlad.json`,
+Each character has a folder here: **`player/`** is the main character, **`moltar/`** is Moltar (the
+soldier's and the rocketeer's model, and the second character's, `content/characters/moltar.json`,
 played only in the workbench's Arena for now; the folder was `enemy-type-1/` until December 2026) and
 **`enemy-type-2/`** the runner's. Which folder is whose is said by the character's definition in
-`content/` (its `model`): `content/enemies/soldier.json` names `vlad`, so a new type of enemy can
+`content/` (its `model`): `content/enemies/soldier.json` names `moltar`, so a new type of enemy can
 reuse a folder or name a new one.
 
 ```
@@ -16,7 +16,7 @@ characters/
       run.glb
       aim-run.glb    the run with the weapon up
       …
-  vlad/
+  moltar/
     model.glb
     animations/
   enemy-type-2/
@@ -240,12 +240,12 @@ editor:
 - **Turn the model**: if she walks sideways or backward, turn her by 90° steps.
 - **Height**: only how tall she looks. What can hit her stays the same (1.8 m).
 
-## The enemies (`vlad/`, `enemy-type-2/`)
+## The enemies (`moltar/`, `enemy-type-2/`)
 
 The types of enemy are each a file in `content/enemies/`: type 1, the armoured soldier
-(`soldier.json`, drawn with `vlad/`), type 2, the runner (`runner.json`, drawn with
+(`soldier.json`, drawn with `moltar/`), type 2, the runner (`runner.json`, drawn with
 `enemy-type-2/`; quicker to move and to fire, but down in two hits, and its bolts hurt half as
-much), and the rocketeer (`rocketeer.json`, a soldier with a rocket launcher, drawn with `vlad/`
+much), and the rocketeer (`rocketeer.json`, a soldier with a rocket launcher, drawn with `moltar/`
 too). Each enemy rolls its type every time it spawns, as
 often as each type's _How often_ says in the editor (1 and 1 to start: half and half), and is
 drawn with that type's model. In the editor, the Enemies section has a _Type of enemy_ picker:
@@ -257,7 +257,7 @@ the same clip names), and every enemy is drawn with its own copy. What each clip
 - **Walking** on patrol and side-stepping, **Running** when they chase you (from the editor's
   _Runs from_, with its type picked under Enemies). Backing off, they play the walk backward unless the file has a
   `Walk_Backward`.
-- **In a fight, the clips made with the weapon up** (as for the player): Vlad's model has
+- **In a fight, the clips made with the weapon up** (as for the player): Moltar's model has
   `Run_and_Shoot` (as of December 2026), so it runs with its weapon up while fighting, and with
   `Running` otherwise.
 - **Idle** while they stand at a patrol point.
@@ -321,7 +321,7 @@ each file where it is:
     so the script also writes down how to put it back, and the game does as it loads it: to
     0.013 mm of where each point was;
   - **its textures are WebP, at 2K at most** (`EXT_texture_webp`). Nearly all of a model's size
-    is its textures: Vlad's model went from 45 MB (two 4K PNGs) to 2.4 MB in all, and it
+    is its textures: Moltar's model went from 45 MB (two 4K PNGs) to 2.4 MB in all, and it
     looks the same in the game.
 
   Every clip stays, played or not: the editor's preview plays them, and they cost a few kB.

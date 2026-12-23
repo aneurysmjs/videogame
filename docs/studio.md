@@ -50,7 +50,7 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     disabled, and greyed, while there is nothing to reset.
   - **The Character section edits one character's tuning** (`CharactersSection`), as the Enemies
     section does one type's: a "Character" picker, with a reset for the one picked, shows only
-    from two characters. Two ship (Alice and Vlad), so it shows, and the studio names each by
+    from two characters. Two ship (Alice and Moltar), so it shows, and the studio names each by
     her label (the Fit tab's "Carried by Alice and Soldier"); with one there would be no picker,
     and the studio would name her as it did ("you", "the player"): `characterLabel` gives a name
     only from two.

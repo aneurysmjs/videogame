@@ -14,7 +14,7 @@ describe('the content route', () => {
   it('holds the portrait route under it, so a build holding that is found too', () => {
     expect(PORTRAIT_ROUTE.startsWith(`${CONTENT_ROUTE}/`)).toBe(true);
     expect(
-      filesWithRoute([{ path: 'c.js', text: `fetch(\`${PORTRAIT_ROUTE}?character=vlad\`)` }]),
+      filesWithRoute([{ path: 'c.js', text: `fetch(\`${PORTRAIT_ROUTE}?character=moltar\`)` }]),
     ).toEqual(['c.js']);
   });
 });

@@ -157,9 +157,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     its place.
   - **Playing the clips is `createAnimator(model, body)`**, apart from the view, so the enemies
     play theirs the same way (below).
-- **The enemies' models** (`engine/enemies.ts`, `vlad/` for the soldier and the rocketeer,
-  `enemy-type-2/` for the runner): `vlad/` draws Vlad too, the second character
-  (`characters/vlad.json`), as the character's model above, with the soldier's clips and look.
+- **The enemies' models** (`engine/enemies.ts`, `moltar/` for the soldier and the rocketeer,
+  `enemy-type-2/` for the runner): `moltar/` draws Moltar too, the second character
+  (`characters/moltar.json`), as the character's model above, with the soldier's clips and look.
   One per type, with the same rig, clip names and folder as the
   player's, each loaded once by `createEnemyView` and fitted by `fitModel`; each enemy gets its
   type's `cloneBody` (its own bones and materials, shared geometry and textures) and its own

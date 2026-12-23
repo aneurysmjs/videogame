@@ -118,12 +118,12 @@ vi.mock('@/modules/game/infra/loadEngine', () => ({
 /** Her assault rifle, which she carries on key 1 as shipped. */
 const RIFLE = defaultCharacter(CONTENT).loadout.weapons[0];
 
-/** The two characters shipped, in their order: Alice, then Vlad. */
-const [ALICE, VLAD] = CONTENT.characters;
+/** The two characters shipped, in their order: Alice, then Moltar. */
+const [ALICE, MOLTAR] = CONTENT.characters;
 
 /**
  * The draft this browser holds: an admin's game starts from it. Their assault rifle does 31
- * damage (its file says 25), and Vlad has 150 health (his file says 125), which their screen
+ * damage (its file says 25), and Moltar has 150 health (his file says 125), which their screen
  * shows.
  */
 const saved: Tuning = {
@@ -132,7 +132,7 @@ const saved: Tuning = {
   weapons: { ...DEFAULT_TUNING.weapons, [RIFLE]: { speed: 60, damage: 31 } },
   characters: {
     ...DEFAULT_TUNING.characters,
-    [VLAD.id]: { ...DEFAULT_TUNING.characters[VLAD.id], health: 150 },
+    [MOLTAR.id]: { ...DEFAULT_TUNING.characters[MOLTAR.id], health: 150 },
   },
 };
 
@@ -311,7 +311,7 @@ describe('Home', () => {
     await renderHome(player('ada@gmail.com'));
     expect(await findStart()).toHaveFocus();
 
-    for (const { id, label } of [ALICE, VLAD]) {
+    for (const { id, label } of [ALICE, MOLTAR]) {
       expect(PORTRAITS[id]).toBeDefined();
       expect(characterRadio(label).closest('label')!.querySelector('img')).toHaveAttribute(
         'src',
@@ -324,41 +324,41 @@ describe('Home', () => {
     );
   });
 
-  it('plays Vlad’s own loadout once he is picked, then Start', async () => {
+  it('plays Moltar’s own loadout once he is picked, then Start', async () => {
     const user = userEvent.setup();
     await renderHome(player('ada@gmail.com'));
     expect(await findStart()).toHaveFocus();
     expect(characterRadio(ALICE.label)).toBeChecked();
-    expect(healthOf(VLAD.label)).toBe(String(DEFAULT_TUNING.characters[VLAD.id].health));
+    expect(healthOf(MOLTAR.label)).toBe(String(DEFAULT_TUNING.characters[MOLTAR.id].health));
 
-    await user.click(characterRadio(VLAD.label));
+    await user.click(characterRadio(MOLTAR.label));
     await user.click(await findStart());
 
     const game = screen.getByRole('application', { name: 'Game' });
-    expect(game).toHaveTextContent(`playing ${VLAD.id}`);
-    expect(game).toHaveTextContent(`carrying ${VLAD.loadout.weapons.join(', ')}`);
+    expect(game).toHaveTextContent(`playing ${MOLTAR.id}`);
+    expect(game).toHaveTextContent(`carrying ${MOLTAR.loadout.weapons.join(', ')}`);
   });
 
   it('opens the screen on him again on Change loadout, Start focused', async () => {
     const user = userEvent.setup();
     await renderHome(player('ada@gmail.com'));
-    await user.click(await screen.findByRole('radio', { name: VLAD.label }));
+    await user.click(await screen.findByRole('radio', { name: MOLTAR.label }));
     await user.click(await findStart());
 
     await user.click(screen.getByRole('button', { name: 'Change loadout' }));
 
     expect(await findStart()).toHaveFocus();
-    expect(characterRadio(VLAD.label)).toBeChecked();
+    expect(characterRadio(MOLTAR.label)).toBeChecked();
     await user.keyboard('{Enter}');
     expect(screen.getByRole('application', { name: 'Game' })).toHaveTextContent(
-      `playing ${VLAD.id}`,
+      `playing ${MOLTAR.id}`,
     );
   });
 
   it('opens on the last character picked on a reload', async () => {
     const user = userEvent.setup();
     const first = await renderHome(player('ada@gmail.com'));
-    await user.click(await screen.findByRole('radio', { name: VLAD.label }));
+    await user.click(await screen.findByRole('radio', { name: MOLTAR.label }));
     first.unmount();
     firebase.report = undefined;
 
@@ -366,9 +366,9 @@ describe('Home', () => {
 
     const start = await findStart();
     expect(start).toHaveFocus();
-    expect(characterRadio(VLAD.label)).toBeChecked();
-    const [one, two] = VLAD.loadout.weapons.map((id) => findWeapon(CONTENT.weapons, id)?.label);
-    expect(start).toHaveAccessibleDescription(`You play ${VLAD.label} with ${one} and ${two}.`);
+    expect(characterRadio(MOLTAR.label)).toBeChecked();
+    const [one, two] = MOLTAR.loadout.weapons.map((id) => findWeapon(CONTENT.weapons, id)?.label);
+    expect(start).toHaveAccessibleDescription(`You play ${MOLTAR.label} with ${one} and ${two}.`);
   });
 
   it('shows the screen again on a reload, the last pick on it', async () => {
@@ -473,7 +473,7 @@ describe('Home', () => {
       withApi(async () => accountOf(player('ada@gmail.com'), 'admin'));
       await renderHome(player('ada@gmail.com'));
 
-      await vi.waitFor(() => expect(healthOf(VLAD.label)).toBe('150'));
+      await vi.waitFor(() => expect(healthOf(MOLTAR.label)).toBe('150'));
       expect(healthOf(ALICE.label)).toBe(String(DEFAULT_TUNING.characters[ALICE.id].health));
     });
 

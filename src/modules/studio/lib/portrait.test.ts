@@ -25,7 +25,7 @@ describe('portraitView', () => {
     expect(PORTRAIT_WIDTH / PORTRAIT_HEIGHT).toBeCloseTo(2 / 3);
   });
 
-  // Alice is drawn 1.8 m tall, Vlad 1.6 m.
+  // Alice is drawn 1.8 m tall, Moltar 1.6 m.
   it.each([1.8, 1.6])(
     'frames a character %s m tall whole, from under his feet to over his head',
     (height) => {
@@ -54,13 +54,13 @@ describe('portraitView', () => {
 
   it('frames everyone alike: a shorter character is framed the same, from nearer', () => {
     const alice = portraitView(1.8);
-    const vlad = portraitView(1.6);
+    const moltar = portraitView(1.6);
     const scale = 1.6 / 1.8;
 
-    expect(vlad.fov).toBe(alice.fov);
-    expect(vlad.eye.x).toBeCloseTo(alice.eye.x * scale);
-    expect(vlad.eye.y).toBeCloseTo(alice.eye.y * scale);
-    expect(vlad.eye.z).toBeCloseTo(alice.eye.z * scale);
-    expect(vlad.target.y).toBeCloseTo(alice.target.y * scale);
+    expect(moltar.fov).toBe(alice.fov);
+    expect(moltar.eye.x).toBeCloseTo(alice.eye.x * scale);
+    expect(moltar.eye.y).toBeCloseTo(alice.eye.y * scale);
+    expect(moltar.eye.z).toBeCloseTo(alice.eye.z * scale);
+    expect(moltar.target.y).toBeCloseTo(alice.target.y * scale);
   });
 });

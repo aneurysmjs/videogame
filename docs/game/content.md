@@ -51,10 +51,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   the game server and online matches play, and the one the loadout screen opens on until a
   player picks another (`startingCharacter`; the characters' picker is on the screen from two
   characters: [docs/loadout.md](../loadout.md)). Two ship: Alice, the first (`player.json`: her
-  id stays `player`, the picks kept in browsers and the drafts are keyed by it), and Vlad, the
-  second (`vlad.json`: the soldier's body made playable, 125 health and nine tenths of her
-  speed), whom a player picks on the loadout screen at `/` (since phase 6 of the character
-  system) and an admin in the workbench's Arena; online, every player plays Alice. `gameSetup`
+  id stays `player`, the picks kept in browsers and the drafts are keyed by it), and Moltar, the
+  second (`moltar.json`: the soldier's body made playable, 125 health and nine tenths of her
+  speed; Vlad until 2026-12-23, his id `vlad`: a pick or a draft kept under that id is no
+  longer read, and he opens on his own), whom a player picks on the loadout screen at `/` (since
+  phase 6 of the character system) and an admin in the workbench's Arena; online, every player
+  plays Alice. `gameSetup`
   carries the character its loadout names
   (`GameSetup.character`), and the step reads her numbers from `tuning.characters.<id>`
   (`characterTuningOf`). Every check runs over every character. His portrait on the loadout
@@ -65,8 +67,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   clips, or makes a new character from the first one's numbers. **Done when it held**: copying `player.json` to
   `zed.json` with a new `id`, `label` and `order` put a second character in the editor's picker
   (shown from two), her own tuning, her file for Save to project, and `gameSetup`, with no other
-  file changed. **Done when it held** for Vlad: his file alone put him in the editor's picker
-  (his sliders, his Reset, Save to project writing `characters/vlad.json` alone), in the
+  file changed. **Done when it held** for Moltar: his file alone put him in the editor's picker
+  (his sliders, his Reset, Save to project writing `characters/moltar.json` alone), in the
   Arena's Character field and in every check (`readContent`, `contentProblems`, the clips' and
   the weapon models' checks); the one code change was the speed rows' step, 0.5 to 0.1, for
   his 5.4 and 2.7 m/s. Played in the Arena, he walked at 2.7 m/s and ran at 5.4, his four

@@ -7,7 +7,7 @@ import { isWebp, portraitWrite } from '@/modules/studio/infra/portraitWrite';
 
 /** The characters shipped, by id: whose portraits may be written. */
 const CHARACTERS = CONTENT.characters.map(({ id }) => id);
-const [ALICE, VLAD] = CONTENT.characters;
+const [ALICE, MOLTAR] = CONTENT.characters;
 
 /** The letters of `text`, as bytes. */
 const ascii = (text: string) => [...text].map((letter) => letter.charCodeAt(0));
@@ -48,9 +48,9 @@ describe('portraitWrite', () => {
   it('writes a character’s portrait to the file named for his id, and nowhere else', () => {
     const bytes = webp();
 
-    expect(portraitWrite({ id: VLAD.id, bytes, characters: CHARACTERS })).toEqual({
+    expect(portraitWrite({ id: MOLTAR.id, bytes, characters: CHARACTERS })).toEqual({
       ok: true,
-      path: `src/modules/game/assets/portraits/${VLAD.id}.webp`,
+      path: `src/modules/game/assets/portraits/${MOLTAR.id}.webp`,
       bytes,
     });
     expect(portraitWrite({ id: ALICE.id, bytes, characters: CHARACTERS })).toMatchObject({
@@ -60,9 +60,9 @@ describe('portraitWrite', () => {
   });
 
   it('writes where the game finds the portraits', () => {
-    const written = portraitWrite({ id: VLAD.id, bytes: webp(), characters: CHARACTERS });
+    const written = portraitWrite({ id: MOLTAR.id, bytes: webp(), characters: CHARACTERS });
 
-    expect(PORTRAITS[VLAD.id]).toBeDefined();
+    expect(PORTRAITS[MOLTAR.id]).toBeDefined();
     expect(written.ok && existsSync(written.path)).toBe(true);
   });
 
@@ -72,10 +72,10 @@ describe('portraitWrite', () => {
     for (const id of [
       enemy.id,
       'nobody',
-      `../${VLAD.id}`,
-      `${VLAD.id}/../..`,
+      `../${MOLTAR.id}`,
+      `${MOLTAR.id}/../..`,
       '',
-      VLAD.id.toUpperCase(),
+      MOLTAR.id.toUpperCase(),
     ]) {
       expect(portraitWrite({ id, bytes: webp(), characters: CHARACTERS })).toEqual({
         ok: false,
@@ -86,7 +86,7 @@ describe('portraitWrite', () => {
   });
 
   it('refuses what is not a WebP: the PNG Safari makes', () => {
-    expect(portraitWrite({ id: VLAD.id, bytes: PNG, characters: CHARACTERS })).toEqual({
+    expect(portraitWrite({ id: MOLTAR.id, bytes: PNG, characters: CHARACTERS })).toEqual({
       ok: false,
       status: 400,
       problem: 'not_webp',
@@ -95,10 +95,10 @@ describe('portraitWrite', () => {
 
   it('refuses a picture over the portrait’s budget, and takes one at it', () => {
     expect(
-      portraitWrite({ id: VLAD.id, bytes: webp(BUDGETS.portrait + 1), characters: CHARACTERS }),
+      portraitWrite({ id: MOLTAR.id, bytes: webp(BUDGETS.portrait + 1), characters: CHARACTERS }),
     ).toEqual({ ok: false, status: 400, problem: 'over_budget' });
     expect(
-      portraitWrite({ id: VLAD.id, bytes: webp(BUDGETS.portrait), characters: CHARACTERS }).ok,
+      portraitWrite({ id: MOLTAR.id, bytes: webp(BUDGETS.portrait), characters: CHARACTERS }).ok,
     ).toBe(true);
   });
 });

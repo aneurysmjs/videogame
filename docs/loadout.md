@@ -155,7 +155,7 @@ small.
   is): Health (no unit, 0 digits), Run speed and Walk speed (m/s, 1 digit), from
   `characterTuningOf({ tuning, character })`, never from a second reading of the file, so a
   character retuned (an admin's draft) shows his new numbers. As shipped: Alice 100, 6 and 3;
-  Vlad 125, 5.4 and 2.7 (5,4 in Spanish and Russian: `StatTable` writes the player's digits).
+  Moltar 125, 5.4 and 2.7 (5,4 in Spanish and Russian: `StatTable` writes the player's digits).
 - **The catalog** (`characterCatalog({ content, tuning })`): every character of
   `content.characters`, in order, each by its id, its label (content, not translated) and its
   numbers. Its items are a `CatalogItem` without a `category` (`CharacterItem`): a single group
@@ -262,7 +262,7 @@ src/modules/game/infra/loadEngine.ts # loadEngine, preloadEngine: the engine fet
   There is no step bar.
 - **The screen's bar** (`LoadoutScreen`, given `onStart`): at its top, kept in view over a long
   catalog and wrapping on a phone, its title ("Loadout"), who plays and what he carries ("You
-  play Vlad with Assault rifle and Grenade launcher.", `loadout.setup.playing`: the name is
+  play Moltar with Assault rifle and Grenade launcher.", `loadout.setup.playing`: the name is
   content, not translated, and the weapons are joined by `Intl.ListFormat`; with one character,
   "You carry Assault rifle and Rocket launcher.") or, in red, what is wrong with the pick, and
   **Start**.
@@ -286,7 +286,7 @@ src/modules/game/infra/loadEngine.ts # loadEngine, preloadEngine: the engine fet
 - **The game plays the pick** (`GameView`'s `loadout`), and takes the focus as it mounts, before
   the engine has loaded; Enter on it takes the mouse as a click does, so Enter on the screen, then
   Enter in the game, plays without the mouse. The game plays the pick's character: his model,
-  his numbers (the HUD's max is his health, "of 125" for Vlad) and his weapons (phase 4 of the
+  his numbers (the HUD's max is his health, "of 125" for Moltar) and his weapons (phase 4 of the
   character system). Restart and Play again keep the pick.
 - **Change loadout** (`GameView`'s `onChangeLoadout`, which Home gives; the game imports nothing
   of the loadout; "Change weapons" and `onChangeWeapons` until phase 6, its keys now
@@ -378,7 +378,7 @@ all of the build's JS from 2,334.2 KB to 2,337.6 KB (57 files to 58). On the fir
 - the stylesheet, by 661 bytes (the showcase's and the cards' classes: its radial light, its fade,
   the column and the row).
 
-**The pictures** are files of their own, 16,190 bytes (Alice's) and 21,696 (Vlad's), 37.9 KB
+**The pictures** are files of their own, 16,190 bytes (Alice's) and 21,696 (Moltar's), 37.9 KB
 together (a WebP is not gzipped again), in `dist/client/assets/` with a hash in their names. The
 shell names neither: no preload. They are fetched when the screen shows, once a player is signed in,
 not on the landing page; each is fetched once, for his card and the showcase both, and the browser
@@ -436,19 +436,19 @@ size, which the tab and the preview both read). No dependency was added.
   the character picked; the character it is given opened on; and Start with nothing picked
   focusing key 1's slot, not a character's radio. Since phase 7: the portraits it is given
   handed to the cards, his letter for one without.
-- `home/components/Home.test.tsx` (the shipped `CONTENT`: Alice and Vlad): the screen first
+- `home/components/Home.test.tsx` (the shipped `CONTENT`: Alice and Moltar): the screen first
   (Start focused, the engine preloaded), Enter starting the game with the pick, Change loadout
   back to the screen and a new pick played, a reload on the last pick, another player's own
   screen, the admin's screen on their draft's numbers and the draft read once through Change
-  loadout. Since phase 6: Vlad picked, then Start, playing his own loadout; Change loadout
+  loadout. Since phase 6: Moltar picked, then Start, playing his own loadout; Change loadout
   opening on him; a reload opening on the last character picked; the admin's screen showing
-  their draft's numbers for Vlad (150 health). Its stand-in `GameView` shows who plays. Since
+  their draft's numbers for Moltar (150 health). Its stand-in `GameView` shows who plays. Since
   phase 7: each shipped character's card shows his portrait (`PORTRAITS`), and Alice's is shown
   large.
 - The portraits' own tests (phase 7), outside the module: `game/infra/portraits.test.ts` (each file
   named by a shipped character's id and nothing else in the folder; `PORTRAITS` has Alice's and
-  Vlad's), `game/infra/assetFacts.test.ts` (`portrait` the kind of `portraits/<id>.webp`; each under
-  its budget, all inside the content's), `game/lib/budgets.test.ts`; and the workbench's:
+  Moltar's), `game/infra/assetFacts.test.ts` (`portrait` the kind of `portraits/<id>.webp`; each
+  under its budget, all inside the content's), `game/lib/budgets.test.ts`; and the workbench's:
   `studio/lib/portrait.test.ts` (the framing, for 1.8 and 1.6 m),
   `studio/infra/portraitWrite.test.ts` (a character's id only, WebP only, the budget, the path),
   `contentRoute.test.ts` (the route under `/__content`), `contentSave.test.ts` (the request) and
@@ -488,55 +488,55 @@ The characters' picker (phase 5 of the character system): a scratch page mountin
 retuned tuning, in headless Chrome, muted; at 1280 × 900 light, at 390 × 844 with touch, and in
 Russian in the dark theme. With nothing kept it opened on Alice (100, 6 m/s, 3 m/s) with the
 assault rifle and the rocket launcher. Tab reached her radio, its card ringed; the arrows
-switched to Vlad and back, each picked as the focus moved, Vlad bringing his own (the assault
+switched to Moltar and back, each picked as the focus moved, Moltar bringing his own (the assault
 rifle and the grenade launcher). A click on the laser put it on his key 2; a click on Alice's
-card brought hers back, a click on Vlad's run speed brought his with the laser still on 2. A
-reload opened on Vlad (`startingCharacter`). The retuned draft showed his 150, 4.8 and 2.4
+card brought hers back, a click on Moltar's run speed brought his with the laser still on 2. A
+reload opened on Moltar (`startingCharacter`). The retuned draft showed his 150, 4.8 and 2.4
 m/s. On the phone the cards stacked, and a tap on Alice's health picked her. In Russian his
 speeds read 5,4 м/с and 2,7 м/с.
 
 Phase 6 of the character system: the same scratch page (the real `Home`, a stand-in Firebase
-user, for the admin a stand-in API with their account and a draft retuning Vlad to 150 health,
+user, for the admin a stand-in API with their account and a draft retuning Moltar to 150 health,
 4.8 and 2.4 m/s; the real game, its enemies frozen), headless Chrome, muted; at 1280 × 900
 light, at 390 × 844 with touch, and in Russian in the dark theme. As a player, with nothing
 kept: the screen opened with Start focused, "Character" then "Your weapons", the radio group
 named by the h2 and no legend, Alice picked, and "You play Alice with Assault rifle and Rocket
-launcher.". A click on Vlad's card brought his assault rifle and grenade launcher and "You play
-Vlad with Assault rifle and Grenade launcher."; from Alice's radio, the right arrow picked him
+launcher.". A click on Moltar's card brought his assault rifle and grenade launcher and "You play
+Moltar with Assault rifle and Grenade launcher."; from Alice's radio, the right arrow picked him
 the same way and the left arrow brought hers back. Start with him: his exosuit body, the HUD at
 "of 125", his two weapons on keys 1 and 2; he walked at 2.69 m/s and ran at 5.39 (measured from
 the camera's place each frame). Restart and Play again kept him. Change loadout from the exit
 screen and from the pause menu (Resume, Restart, Change loadout, Exit game) brought the screen
 back on him, Start focused. Alice picked, then Start: her body, "of 100", the assault rifle and
-the rocket launcher, walking at 3.0 m/s. After Vlad was picked, a reload opened on him. With
+the rocket launcher, walking at 3.0 m/s. After Moltar was picked, a reload opened on him. With
 his two keys emptied, Start was dimmed (`aria-disabled`, half opacity), the line said "Pick a
 weapon: you need at least one to play." in red, and pressing Start focused key 1's slot ("Key 1
-Empty"), not his radio. As the admin: Vlad's card showed the draft's 150, 4.8 m/s and 2.4 m/s
+Empty"), not his radio. As the admin: Moltar's card showed the draft's 150, 4.8 m/s and 2.4 m/s
 (and the assault rifle the draft's 31), and his game was made with them: "of 150", 4.8 m/s
 running, 2.4 walking after a Restart; the draft was read only as the screen first showed (twice,
 React's StrictMode in dev), never after Change loadout. On the phone the cards stacked, full
-width, Start under the line, and a tap on Vlad's run speed picked him. In Russian: «Персонаж»
-over «Каждый персонаж хранит оружие, которое вы для него выбрали.», "Вы играете за Vlad с
+width, Start under the line, and a tap on Moltar's run speed picked him. In Russian: «Персонаж»
+over «Каждый персонаж хранит оружие, которое вы для него выбрали.», "Вы играете за Moltar с
 оружием: Assault rifle и Grenade launcher.", his speeds 5,4 м/с and 2,7 м/с, and «Сменить
 снаряжение» in the pause menu and on the exit screen.
 
 Phase 7 of the character system (portraits): a scratch Vite config (its own cache, the repository
 its root, the project's save plugin) serving two scratch pages, the real `Workbench` and the real
 `Home` with a stand-in Firebase user; headless Chrome, muted. In the workbench's Fit tab: Portrait
-beside Target in front for Alice and for Vlad, none for the soldier. Each press showed the picture
-and its size (Alice 16.2 KB, Vlad 21.7 KB) and "Saved to
-src/modules/game/assets/portraits/player.webp." (and `vlad.webp`), written through the dev route;
+beside Target in front for Alice and for Moltar, none for the soldier. Each press showed the picture
+and its size (Alice 16.2 KB, Moltar 21.7 KB) and "Saved to
+src/modules/game/assets/portraits/player.webp." (and `moltar.webp`), written through the dev route;
 the page did not reload, and its own list of `PORTRAITS` gained the file. Taken again after walking
-with the weapon ready (Alice) and running (Vlad), each was the same bytes. These two are the shipped
-files. Before them, eight takes compared his weapon lowered or ready, the camera on his left or his
-right: lowered, from his right, showed the weapon clearest across the body of both.
+with the weapon ready (Alice) and running (Moltar), each was the same bytes. These two are the
+shipped files. Before them, eight takes compared his weapon lowered or ready, the camera on his left
+or his right: lowered, from his right, showed the weapon clearest across the body of both.
 
 At `/`, at 1280 × 900 light, at 390 × 844 with touch and in Russian in the dark theme: Alice shown
 large with her name over her and her numbers beside her (under her on the phone), the two cards in a
 column on her left (a row under her on the phone), each with the whole body, the name and the check.
 Measured with the pictures held back (their requests failed) and then let through, nothing moved:
 not the showcase, its picture, its name or its numbers, nor a card, its picture, its name or its
-check. A click (a tap on the phone) on Vlad's card picked him and showed him large; the left and
+check. A click (a tap on the phone) on Moltar's card picked him and showed him large; the left and
 right arrows moved the pick between them, the showcase following.
 
 A throwaway third character (a copy of Alice's file as Zara, order 3; never committed): her card

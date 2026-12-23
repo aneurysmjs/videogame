@@ -125,34 +125,34 @@ describe('the character picked last', () => {
   });
 
   it('is kept as it is picked, beside the picks, which it leaves alone', () => {
-    keep({ version: 1, picks: { player: { weapons: ['laser'] }, vlad: { weapons: ['rifle'] } } });
+    keep({ version: 1, picks: { player: { weapons: ['laser'] }, moltar: { weapons: ['rifle'] } } });
 
-    saveLastCharacter('vlad');
+    saveLastCharacter('moltar');
 
-    expect(readLastCharacter()).toBe('vlad');
+    expect(readLastCharacter()).toBe('moltar');
     expect(kept()).toEqual({
       version: 1,
-      character: 'vlad',
-      picks: { player: { weapons: ['laser'] }, vlad: { weapons: ['rifle'] } },
+      character: 'moltar',
+      picks: { player: { weapons: ['laser'] }, moltar: { weapons: ['rifle'] } },
     });
     expect(savedPicksSchema.safeParse(kept()).success).toBe(true);
   });
 
   it('stays as a pick is saved: saving a pick drops neither field', () => {
-    saveLastCharacter('vlad');
+    saveLastCharacter('moltar');
 
-    savePick({ character: 'vlad', weapons: ['laser'] });
+    savePick({ character: 'moltar', weapons: ['laser'] });
     savePick({ character: 'player', weapons: ['rifle'] });
 
     expect(kept()).toEqual({
       version: 1,
-      character: 'vlad',
-      picks: { vlad: { weapons: ['laser'] }, player: { weapons: ['rifle'] } },
+      character: 'moltar',
+      picks: { moltar: { weapons: ['laser'] }, player: { weapons: ['rifle'] } },
     });
   });
 
   it('is none for a bad value, which loses itself alone: the picks still read', () => {
-    for (const character of ['', 'x'.repeat(65), 7, null, ['vlad']]) {
+    for (const character of ['', 'x'.repeat(65), 7, null, ['moltar']]) {
       keep({ version: 1, character, picks: { player: { weapons: ['laser'] } } });
 
       expect(readLastCharacter()).toBeNull();
@@ -165,7 +165,7 @@ describe('the character picked last', () => {
   });
 
   it('is none in a version this code does not know, which saving it writes over', () => {
-    keep({ version: 2, character: 'vlad', picks: { vlad: { weapons: ['rifle'] } } });
+    keep({ version: 2, character: 'moltar', picks: { moltar: { weapons: ['rifle'] } } });
 
     expect(readLastCharacter()).toBeNull();
 
@@ -182,7 +182,7 @@ describe('the character picked last', () => {
       throw new Error('full');
     });
 
-    expect(() => saveLastCharacter('vlad')).not.toThrow();
+    expect(() => saveLastCharacter('moltar')).not.toThrow();
     expect(readLastCharacter()).toBeNull();
   });
 });
@@ -200,12 +200,12 @@ describe('a value with the character picked last, read by the code deployed befo
 
   it('reads as the same version, every pick as it was: its envelope ignores the field', () => {
     savePick({ character: 'player', weapons: ['laser'] });
-    saveLastCharacter('vlad');
-    savePick({ character: 'vlad', weapons: ['rifle', 'launcher'] });
+    saveLastCharacter('moltar');
+    savePick({ character: 'moltar', weapons: ['rifle', 'launcher'] });
 
     const envelope = DEPLOYED_ENVELOPE.parse(kept());
 
     expect(DEPLOYED_PICK.parse(envelope.picks.player)).toEqual({ weapons: ['laser'] });
-    expect(DEPLOYED_PICK.parse(envelope.picks.vlad)).toEqual({ weapons: ['rifle', 'launcher'] });
+    expect(DEPLOYED_PICK.parse(envelope.picks.moltar)).toEqual({ weapons: ['rifle', 'launcher'] });
   });
 });

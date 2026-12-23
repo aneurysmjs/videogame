@@ -5,24 +5,24 @@ import { ASSETS_DIR } from '@/modules/game/infra/assetFacts';
 import { CONTENT } from '@/modules/game/infra/content';
 import { PORTRAITS, portraitsByName } from '@/modules/game/infra/portraits';
 
-/** The two characters shipped, in their order: Alice, then Vlad. */
-const [ALICE, VLAD] = CONTENT.characters;
+/** The two characters shipped, in their order: Alice, then Moltar. */
+const [ALICE, MOLTAR] = CONTENT.characters;
 
 describe('portraitsByName', () => {
   it('names each portrait by the id its file is named for', () => {
     expect(
       portraitsByName({
         '../assets/portraits/player.webp': '/player-1.webp',
-        '../assets/portraits/vlad.webp': '/vlad-2.webp',
+        '../assets/portraits/moltar.webp': '/moltar-2.webp',
       }),
-    ).toEqual({ player: '/player-1.webp', vlad: '/vlad-2.webp' });
+    ).toEqual({ player: '/player-1.webp', moltar: '/moltar-2.webp' });
     expect(portraitsByName({})).toEqual({});
   });
 });
 
 describe('the portraits shipped', () => {
-  it('are Alice’s and Vlad’s', () => {
-    expect(Object.keys(PORTRAITS)).toEqual(expect.arrayContaining([ALICE.id, VLAD.id]));
+  it('are Alice’s and Moltar’s', () => {
+    expect(Object.keys(PORTRAITS)).toEqual(expect.arrayContaining([ALICE.id, MOLTAR.id]));
   });
 
   it('each name a shipped character, and nothing else is in their folder', () => {

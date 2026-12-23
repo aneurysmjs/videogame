@@ -6,14 +6,14 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 src/modules/game/
   content/      # what the game is made of, as JSON (see "Content" below): checked, never code
     characters/ #   a character a file, named for its id (player.json: Alice, the first, her id
-                #   "player"; vlad.json: Vlad, the second, the soldier's body, picked at / and
+                #   "player"; moltar.json: Moltar, the second, the soldier's body, picked at / and
                 #   in the workbench's Arena): drop one in, a new character. Her id
                 #   (what a loadout names her by), label, order (the first is played when none
                 #   is picked), model folder, tuning defaults, hold, holds (a place of its own
                 #   by a weapon's id: the launcher's shoulder), arsenal (every weapon she may
                 #   carry), carries (a pick's caps: 2 weapons), loadout (those she carries
                 #   when none is picked, on keys 1 and 2 in order: Alice's the assault rifle
-                #   and the rocket launcher, Vlad's the assault rifle and the grenade
+                #   and the rocket launcher, Moltar's the assault rifle and the grenade
                 #   launcher, held to her caps as any pick) and specials (none yet)
     enemies/    #   a type of enemy a file (soldier.json, runner.json, rocketeer.json): drop one
                 #   in, a new type
@@ -411,8 +411,8 @@ src/modules/game/
     sounds/        # the recordings (.wav, .mp3), with a README saying where each came from, and
                    #   the laser's sounds, the pieces' clank and a weapon's reload, made by
                    #   scripts/make-laser-sounds.mts
-    characters/    # a folder a model (player/: Alice; vlad/: the soldier, the rocketeer and
-                   #   Vlad; enemy-type-2/: the runner), from
+    characters/    # a folder a model (player/: Alice; moltar/: the soldier, the rocketeer and
+                   #   Moltar; enemy-type-2/: the runner), from
                    #   Meshy.ai: model.glb (the rigged mesh, with or without clips) and
                    #   animations/<part>.glb (a clip a file, named for what it plays); README:
                    #   how to export
@@ -422,7 +422,8 @@ src/modules/game/
                    #   laid along its barrel: iron-reaper.glb, from Meshy.ai; README
     portraits/     # a character's portrait a file (<id>.webp, 512 × 768, his whole body, made by
                    #   the workbench's Portrait button): his card and showcase on the loadout
-                   #   screen; not content, and not in the manifest: player.webp (Alice), vlad.webp
+                   #   screen; not content, and not in the manifest: player.webp (Alice),
+                   #   moltar.webp
     manifest.json  # every character, prop and weapon file: kind, bytes, triangles, texture, clips,
                    #   source, licence (written by `pnpm characters` and `pnpm asset:add`, never
                    #   by hand)
@@ -510,7 +511,7 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   Fit tab's form, its subject a character or a type of enemy by id; shownBy:
                 #   which weapon a change is seen on), characterLabel.ts (a character as the
                 #   studio names her: no name while there is one, her label from two, as
-                #   Alice and Vlad are), arena.ts (arenaContent: a roster of one on a level;
+                #   Alice and Moltar are), arena.ts (arenaContent: a roster of one on a level;
                 #   arenaTuning; arenaLoadout(content, character): the picked character's
                 #   whole arsenal, on keys 1 to 4), levelEditor.ts (the
                 #   Level tab's edits: moveBlock, resizeBlock,

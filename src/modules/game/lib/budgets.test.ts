@@ -63,11 +63,11 @@ describe('overBudget', () => {
   });
 
   it('holds a portrait to a portrait’s budget', () => {
-    const portrait = asset({ path: 'portraits/vlad.webp', kind: 'portrait', bytes: 30_000 });
+    const portrait = asset({ path: 'portraits/moltar.webp', kind: 'portrait', bytes: 30_000 });
 
     expect(overBudget([portrait], LIMITS)).toEqual([]);
     expect(overBudget([{ ...portrait, bytes: 31_000 }], LIMITS)).toEqual([
-      'portraits/vlad.webp: 31.0 KB, over the 30.0 KB for a portrait',
+      'portraits/moltar.webp: 31.0 KB, over the 30.0 KB for a portrait',
     ]);
   });
 
