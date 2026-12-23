@@ -1,5 +1,5 @@
 import type { Target } from '@/modules/game/lib/enemies';
-import { castRay, type HitscanTuning } from '@/modules/game/lib/hitscan';
+import { castRay, type HitscanTuning, type RayHit } from '@/modules/game/lib/hitscan';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 import { add, sub, unit } from '@/modules/game/lib/vec3';
 import {
@@ -315,21 +315,30 @@ export interface Scanned {
   hits: number[];
 }
 
+/** The line a hitscan shot takes: which way, what it meets first, and where it ends. */
+export interface ScanLine {
+  /** A unit vector, from the muzzle toward what was aimed at. */
+  direction: Vec3;
+  /** The first block, target or floor on it within its range; `null`: none. */
+  hit: RayHit | null;
+  /** Where it ends: what it met, or the end of its range. */
+  to: Vec3;
+}
+
 /**
- * Fire a hitscan shot: from `shot.origin` toward `shot.target`, it hits the first block, target or
- * floor on its way within its `range`, at once (`castRay`). It leaves a tracer from the muzzle to
- * what it hit (or to its range: nothing hit) and, on something, an impact. Returns the target hit,
- * if one was. A shot that points nowhere is not fired.
+ * The line a hitscan shot fired as `shot` takes (`castRay`): from its muzzle toward what it is aimed
+ * at, to the first block, target or floor within its `range`. `null` for a shot that points
+ * nowhere. Her shot is fired along it (`fireHitscan`), and a charging weapon's warning laser is
+ * shown along it (`GameState.charging`), so the laser is where the shot would go.
  */
-export function fireHitscan(
-  state: Shots,
+export function scanLine(
   shot: Shot,
   { hitscan, level, targets }: FireHitscanParams,
-): Scanned {
+): ScanLine | null {
   const direction = unit(sub(shot.target, shot.origin));
 
   if (!direction) {
-    return { state, direction: null, hits: [] };
+    return null;
   }
 
   const hit = castRay({
@@ -339,10 +348,32 @@ export function fireHitscan(
     blocks: level.blocks,
     targets,
   });
+
+  return { direction, hit, to: hit ? hit.point : add(shot.origin, direction, hitscan.range) };
+}
+
+/**
+ * Fire a hitscan shot: from `shot.origin` toward `shot.target`, it hits the first block, target or
+ * floor on its way within its `range`, at once (`scanLine`). It leaves a tracer from the muzzle to
+ * what it hit (or to its range: nothing hit) and, on something, an impact. Returns the target hit,
+ * if one was. A shot that points nowhere is not fired.
+ */
+export function fireHitscan(
+  state: Shots,
+  shot: Shot,
+  { hitscan, level, targets }: FireHitscanParams,
+): Scanned {
+  const line = scanLine(shot, { hitscan, level, targets });
+
+  if (!line) {
+    return { state, direction: null, hits: [] };
+  }
+
+  const { direction, hit } = line;
   const tracer: Tracer = {
     id: state.nextId,
     from: shot.origin,
-    to: hit ? hit.point : add(shot.origin, direction, hitscan.range),
+    to: line.to,
     age: 0,
   };
 

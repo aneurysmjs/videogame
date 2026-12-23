@@ -23,8 +23,9 @@ import type { Trigger } from '@/modules/game/lib/shooting';
  *   kept, and fired as soon as it can.
  * - `burst`: a press asks for its `burst` of shots, which leave as fast as its `rate`; held,
  *   nothing more, and a press while a burst is on its way is lost.
- * - `charge`: held, it charges, and let go of it fires: a grenade launcher's salvo
- *   (`lib/salvo.ts`), which reads the trigger itself.
+ * - `charge`: held, it charges, and what charges reads the trigger itself: a grenade launcher's
+ *   salvo goes as it is let go of (`lib/salvo.ts`); a weapon's own `charge` fires by itself once
+ *   full, and let go of before, it fires nothing (`lib/charge.ts`, her PTR41).
  * - `continuous`: a beam, on while the trigger is held (the laser); its `rate` is how many beams
  *   can come on a minute.
  */
@@ -90,8 +91,8 @@ export interface TriggerPull {
 /**
  * The trigger as a weapon fired in `fire.mode` reads it, with the shots kept for it: whether it
  * asks for a shot now, and what it keeps for later. Whether the weapon may fire is not this
- * function's (its lifecycle's `canFire`). A charge asks nothing here: its salvo reads the trigger
- * (`stepSalvo`), held and let go of.
+ * function's (its lifecycle's `canFire`). A charge asks nothing here: what it charges reads the
+ * trigger, held and let go of (a salvo, `stepSalvo`; a charge of its own, `stepCharge`).
  */
 export function pullTrigger({ fire, trigger, pending }: PullTriggerParams): TriggerPull {
   switch (fire.mode) {

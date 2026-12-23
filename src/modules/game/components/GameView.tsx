@@ -13,6 +13,8 @@ import {
 import { Trans, useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { createLatest } from '@/lib/createLatest';
+import { AimAreaRing } from '@/modules/game/components/AimAreaRing';
+import { ChargeIndicator } from '@/modules/game/components/ChargeIndicator';
 import { ControlsHint } from '@/modules/game/components/ControlsHint';
 import { Crosshair } from '@/modules/game/components/Crosshair';
 import { GameToolbar } from '@/modules/game/components/GameToolbar';
@@ -182,6 +184,10 @@ export const GameView: FC<GameViewProps> = ({
   const [weapon] = useState(() => createLatest<WeaponHud>(INITIAL_WEAPON_HUD));
   /** How far the crosshair opens: her weapon's spread, in pixels. */
   const [spread] = useState(() => createLatest(0));
+  /** How full the charge of the weapon in her hand is: what the charge indicator shows. */
+  const [charge] = useState(() => createLatest(0));
+  /** How far round the crosshair the aim area of the weapon in her hand reaches, in pixels. */
+  const [aimArea] = useState(() => createLatest(0));
   const [loading] = useState(() => createLatest<AssetProgress>({ loaded: 0, total: 0 }));
   /**
    * The page's files: each fetched once. Never disposed: each user lets go of what it holds, so
@@ -239,6 +245,8 @@ export const GameView: FC<GameViewProps> = ({
           onHealthRetuned,
           onWeapon: weapon.set,
           onSpread: spread.set,
+          onCharge: charge.set,
+          onAimArea: aimArea.set,
           // Only the admin's tools show what frames cost; for everyone else nothing is measured.
           onStats,
           onLoading: loading.set,
@@ -342,6 +350,7 @@ export const GameView: FC<GameViewProps> = ({
     enemiesDown.set(0);
     onPlayerHealth(maxHealth);
     weapon.set(INITIAL_WEAPON_HUD);
+    charge.set(0);
     setSession((count) => count + 1);
   };
 
@@ -429,7 +438,9 @@ export const GameView: FC<GameViewProps> = ({
 
         {playing && (
           <>
+            <AimAreaRing radius={aimArea} weapon={weapon} />
             <Crosshair spread={spread} weapon={weapon} />
+            <ChargeIndicator charge={charge} aimArea={aimArea} />
             <PlayerHud hud={hud} maxHealth={maxHealth} enemiesDown={enemiesDown} />
             <WeaponBar slots={slots} weapon={weapon} className="absolute right-4 bottom-4" />
             <LoadingBar

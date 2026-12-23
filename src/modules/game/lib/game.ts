@@ -10,6 +10,7 @@ import {
 } from '@/modules/game/lib/backblast';
 import { type BodiesPort, type Mover, PHYSICS } from '@/modules/game/lib/bodies';
 import { characterTuningOf } from '@/modules/game/lib/character';
+import { chargeFilled, lockOn, stepCharge } from '@/modules/game/lib/charge';
 import {
   type Armoury,
   type CharacterDefinition,
@@ -159,6 +160,8 @@ import {
   type Flight,
   launch,
   muzzleFor,
+  scanLine,
+  SHOOTING,
   type Shot,
   type Shots,
   stepFlight,
@@ -210,6 +213,7 @@ import {
   ask,
   canFire,
   fire,
+  holdCharge,
   loaded,
   outOfRounds,
   READY_WEAPONS,
@@ -342,6 +346,25 @@ export function gunsOf({ carried }: Pick<GameSetup, 'carried'>): string[] {
   return carried.flatMap(({ weapon }) => (firesShots(weaponCategory(weapon)) ? [weapon.id] : []));
 }
 
+/** The charge of the weapon in her hand, as a step left it (`GameState.charging`). */
+export interface Charging {
+  /** The weapon charging, by its id. */
+  weapon: string;
+  /** How full, 0 to 1: 1 in the step it fires, and only then. */
+  share: number;
+  /**
+   * Its warning laser, from her muzzle along her aim to the first block, enemy or floor there, as
+   * far as its shot reaches: the very line its shot would take now (`scanLine`). `null` for a
+   * weapon with no laser, and in the step it fires. Locked onto an enemy, it ends on that enemy.
+   */
+  laser: ShownBeam | null;
+  /**
+   * The enemy it is locked onto (`lockOn`: in sight, within its aim area round the crosshair), by
+   * id: its laser and its shot go to the middle of its body. `null`: none, it goes where she aims.
+   */
+  locked: number | null;
+}
+
 /** A whole game, as plain data: what the step changes. */
 export interface GameState {
   player: PlayerState;
@@ -382,6 +405,12 @@ export interface GameState {
   laser: LaserWeapon;
   /** The beam as the last step left it, for drawing: `null` while the laser is off. */
   beam: ShownBeam | null;
+  /**
+   * The charge of the weapon in her hand as the last step left it (`lib/charge.ts`), for drawing
+   * and for the enemies: how full, and its warning laser while it charges. Full and dark in the step
+   * it fires; `null` while nothing charges.
+   */
+  charging: Charging | null;
   enemies: Enemy[];
   /** Each type's bolts in flight, by type: every type in the content, spawning or not. */
   bolts: Record<EnemyType, Flight>;
@@ -430,6 +459,7 @@ export function createGameState(setup: GameSetup): GameState {
     aim: null,
     laser: LASER_OFF,
     beam: null,
+    charging: null,
     enemies,
     bolts: Object.fromEntries(content.enemies.map(({ id }) => [id, EMPTY_FLIGHT])),
     rockets: NO_ROCKETS,
@@ -453,6 +483,23 @@ export function createGameState(setup: GameSetup): GameState {
       targeting: null,
     },
   };
+}
+
+/**
+ * How full the weapon in her hand is charged, 0 to 1 (`GameState.charging`): what the HUD's ring
+ * shows, read off the very charge the step fires on and draws the laser of. 0 while nothing charges.
+ */
+export function chargeOf({ charging }: Pick<GameState, 'charging'>): number {
+  return charging?.share ?? 0;
+}
+
+/**
+ * Degrees round the crosshair the weapon on `armed` locks onto an enemy in (its charge's
+ * `aimArea`, as tuned: `lockOn`): what the HUD's circle round the crosshair shows. 0 for a weapon
+ * with none.
+ */
+export function aimAreaOf(setup: GameSetup, { armed }: Pick<GameState, 'armed'>): number {
+  return tunedWeaponOf(setup, inHand(setup.carried, armed).weapon.id).charge?.aimArea ?? 0;
 }
 
 /** Who the drones fly round: the player, and whether she is up. */
@@ -1060,7 +1107,11 @@ export interface StepGameParams<S, P extends CutPiece> {
  *    trigger asks of the one in her hand are kept (`ask`), it fires if it may (`canFire`, then
  *    `fire`: a round spent), and a reload begins (`reload`). A launcher with a salvo charges it
  *    while the trigger is held, and sends it once let go of (`lib/salvo.ts`), a grenade a step at
- *    most; her laser's beam is on while the trigger is held, from a step it may come on in;
+ *    most; a weapon with a charge of its own charges from a press while the trigger is held and
+ *    fires by itself once full, its warning laser cast meanwhile along the line its shot would take,
+ *    both locked onto an enemy in sight within its aim area (`lib/charge.ts`, `lockOn`,
+ *    `GameState.charging`); her laser's beam is on while the trigger is held,
+ *    from a step it may come on in;
  * 5. the drones: their shots in flight, then `stepDrones`, round her as part 3 left her (on a
  *    jump made in the air, two go under her feet in the step she makes it);
  * 6. what the player's and the drones' shots hit: their damage, taken off the enemies at once by
@@ -1190,8 +1241,13 @@ export function stepGame<S, P extends CutPiece>(
       position: player.position,
       alive,
       velocity: player.velocity,
-      // The beam as the last step left it: the laser is cast further down this one.
-      beam: laser.beam && { from: laser.beam.origin, to: beamEnd(laser.beam) },
+      // The beam as the last step left it (the laser is cast further down this one), or the
+      // warning laser of a weapon she charges: those fighting her get out of the way of either.
+      beam: laser.beam
+        ? { from: laser.beam.origin, to: beamEnd(laser.beam) }
+        : state.charging?.laser
+          ? { from: state.charging.laser.origin, to: state.charging.laser.end }
+          : null,
     },
     dt,
     noises: state.noises,
@@ -1288,8 +1344,17 @@ export function stepGame<S, P extends CutPiece>(
   // until it may fire them (a press while it cools down, the rest of a burst).
   const was = weaponStateOf(weapons, held.weapon.id);
   const pulled = pullTrigger({ fire: firing, trigger, pending: was.pending });
-  const kept = ask(was, pulled.pending, using);
+  const asked = ask(was, pulled.pending, using);
+  // A weapon fired on a charge of its own (`lib/charge.ts`) charges from a press while the trigger
+  // is held, and fires by itself once full, at what the crosshair is on then; let go of first, it
+  // fires nothing. Nothing charges while it may not fire.
+  const charged =
+    tuned.charge &&
+    stepCharge(asked.charge, { tuning: tuned.charge, trigger, able: canFire(asked, using), dt });
+  const kept = charged ? holdCharge(asked, charged.charged, using) : asked;
   weapons = setWeapon(weapons, held.weapon.id, kept);
+  /** It charges on through this step: its laser is shown along where its shot would go. */
+  const charging = charged !== null && charged.charged !== null;
   // Empty or reloading, it does not fire, nor come up at what the crosshair is on.
   const ready = loaded(kept, using);
   // It may fire now: its cooldown is over, or it fires over time (a salvo, a beam).
@@ -1297,7 +1362,7 @@ export function stepGame<S, P extends CutPiece>(
   // A launcher with a salvo is fired by it, not by the trigger: the crosshair gives it its way, and
   // how long the trigger is held its range. A beam is aimed in part 9, at the meshes themselves.
   const salvoing = alive && lobbing ? tuned.salvo : null;
-  const wantsToFire = ready && !salvoing && !beaming && pulled.wants;
+  const wantsToFire = ready && !salvoing && !beaming && (charged ? charged.fires : pulled.wants);
   // How her gun handles (`lib/handling.ts`): its recoil has turned her aim from the crosshair, so
   // its shot goes where the turned ray points (the first, settled, to the crosshair).
   const handling = gun ? tuned.handling : null;
@@ -1305,9 +1370,29 @@ export function stepGame<S, P extends CutPiece>(
     handling && kept.handling
       ? { ...input.aim, direction: turnAim(input.aim.direction, kept.handling) }
       : input.aim;
-  const aimed = wantsToFire
-    ? aimShot({ aim: sight, level, feet: player.position, hold: held.hold, targets })
-    : null;
+  // Charging, it is aimed as it would fire: its laser is cast along that shot.
+  const crosshair =
+    wantsToFire || charging
+      ? aimShot({ aim: sight, level, feet: player.position, hold: held.hold, targets })
+      : null;
+  // A charge locks onto an enemy in sight within its aim area (`lockOn`), the one it was locked
+  // onto last step first: its laser, and its shot as it fires, go to the middle of its body. Her
+  // aim stays where she put it.
+  const lock =
+    tuned.charge && crosshair
+      ? lockOn({
+          sight,
+          muzzle: crosshair.origin,
+          area: tuned.charge.aimArea,
+          range: (tuned.hitscan ?? { range: SHOOTING.reach }).range,
+          blocks: level.blocks,
+          targets,
+          kept: state.charging?.weapon === held.weapon.id ? state.charging.locked : null,
+        })
+      : null;
+  const aimed: Shot | null = lock
+    ? { origin: muzzleFor(player.position, lock.point, held.hold), target: lock.point }
+    : crosshair;
   // Her guns: the shots in flight of each fly, and the one in her hand fires if the trigger asks
   // and it may: with a hitscan, its shot hits at once the first thing on its way from her muzzle to
   // what the crosshair is on and beyond, up to its range, among the enemies as they stand now;
@@ -1322,7 +1407,7 @@ export function stepGame<S, P extends CutPiece>(
   // It goes somewhere within its spread round that line, as wide as her firing, her going and
   // being in the air make it.
   const sent =
-    gun && mayFire && aimed
+    gun && mayFire && wantsToFire && aimed
       ? handling
         ? spreadShot(aimed, {
             cone: coneNow(setup, { tuning: handling, handling: kept.handling, player }),
@@ -1359,6 +1444,27 @@ export function stepGame<S, P extends CutPiece>(
       held.weapon.id,
       handling ? recoil(gone, { tuning: handling, roll: [...rolled, 0] }) : gone,
     );
+  }
+  // A charge as it is drawn and as the enemies see it: its warning laser along the very line its
+  // shot would take now, from her muzzle (`scanLine`); full and dark in the step it fires.
+  let shownCharge: Charging | null = null;
+  if (tuned.charge && charged && charged.fires && gunFired) {
+    shownCharge = { weapon: held.weapon.id, share: 1, laser: null, locked: lock?.target ?? null };
+  } else if (tuned.charge && charged && charged.charged !== null) {
+    const line =
+      tuned.charge.laser && aimed
+        ? scanLine(aimed, {
+            hitscan: tuned.hitscan ?? { range: SHOOTING.reach },
+            level,
+            targets,
+          })
+        : null;
+    shownCharge = {
+      weapon: held.weapon.id,
+      share: chargeFilled(charged.charged, tuned.charge),
+      laser: line && aimed && { origin: aimed.origin, end: line.to, striking: line.hit !== null },
+      locked: lock?.target ?? null,
+    };
   }
   // A rocket goes into the physics engine's world, so none is made before that has loaded.
   // Her launcher allows for the drop: its tube pointed over the crosshair's point.
@@ -1473,7 +1579,19 @@ export function stepGame<S, P extends CutPiece>(
   let aim = lob?.aim ?? sighted?.target ?? sent?.target ?? aimed?.target ?? null;
   const fired = gunFired !== null || launched || lobbed;
   if (fired) {
-    heard(hear(launched ? 'rocketLaunch' : lobbed ? 'grenadeLaunch' : 'playerShot', null, ears));
+    heard(
+      hear(
+        launched
+          ? 'rocketLaunch'
+          : lobbed
+            ? 'grenadeLaunch'
+            : charged
+              ? 'chargedShot'
+              : 'playerShot',
+        null,
+        ears,
+      ),
+    );
     noises.push({ kind: 'gunfire', at: player.position });
     happened.push({ kind: 'playerFired', recoil: tuned.recoil });
   }
@@ -1813,6 +1931,8 @@ export function stepGame<S, P extends CutPiece>(
     // in her hands: a switch under way is over.
     weapons = unequipAll(weapons);
     ({ armed, switching } = settleSwitch({ armed, switching }));
+    // A charge she was in is gone with her: its laser goes off, and it never fires.
+    shownCharge = null;
   }
 
   if (ticked.respawned) {
@@ -1864,6 +1984,7 @@ export function stepGame<S, P extends CutPiece>(
       aim,
       laser,
       beam: shownBeam,
+      charging: shownCharge,
       enemies,
       bolts,
       rockets,

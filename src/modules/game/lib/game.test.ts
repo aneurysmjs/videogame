@@ -16,7 +16,7 @@ import {
   type CharacterDefinition,
   type WeaponDefinition,
 } from '@/modules/game/lib/content';
-import { type Enemy, enemyBox, offItsFeet } from '@/modules/game/lib/enemies';
+import { type Enemy, ENEMY, enemyBox, offItsFeet } from '@/modules/game/lib/enemies';
 import { EXPLOSION } from '@/modules/game/lib/explosions';
 import { intervalOf } from '@/modules/game/lib/fire';
 import {
@@ -24,6 +24,8 @@ import {
   TEST_BURST_FIRE,
   TEST_BURST_RIFLE,
   TEST_CAMERA,
+  TEST_CHARGE,
+  TEST_CHARGED_RIFLE,
   TEST_CONTENT,
   TEST_GRENADE_FIRE,
   TEST_GUN,
@@ -45,6 +47,7 @@ import {
   TEST_LAUNCHER,
   TEST_LEVEL_DEFINITION,
   TEST_MAGAZINE,
+  TEST_ONE_ROUND,
   TEST_RECOIL,
   TEST_RESERVE,
   TEST_ROCKET_FIRE,
@@ -66,8 +69,10 @@ import {
 } from '@/modules/game/lib/fragments';
 import {
   type AimRay,
+  aimAreaOf,
   aimSpeedOf,
   aimTurnOf,
+  chargeOf,
   createGameState,
   type GameEvent,
   type GameInput,
@@ -122,8 +127,10 @@ import {
   muzzleFor,
   type Projectile,
   type Tracer,
+  type Trigger,
 } from '@/modules/game/lib/shooting';
 import { CLATTER, LOOP_NAMES, SIZZLE } from '@/modules/game/lib/sound';
+import { distanceToLine } from '@/modules/game/lib/tactics';
 import {
   type BoxLaserPort,
   createBoxLaserPort,
@@ -2931,6 +2938,7 @@ describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
           cooldown: 0.3,
           pending: 1,
           magazine: { rounds: 1, loading: 0.2 },
+          charge: null,
           heat: null,
           handling: null,
         },
@@ -2953,6 +2961,7 @@ describe('her weapons\u2019 lifecycle (phase 3 of the weapon spec)', () => {
         magazine: { rounds: 1, loading: null },
         heat: null,
         handling: null,
+        charge: null,
       });
       expect(state.salvo).toEqual(NO_SALVO);
       expect(events).toContainEqual({ kind: 'armed', key: 1 });
@@ -3480,6 +3489,312 @@ describe('her hitscan gun (phase 7 of the weapon spec)', () => {
     }
     // Firing moves her not at all: she runs exactly as she does with the trigger let go.
     expect(fired.map(({ state }) => state.player)).toEqual(still.map(({ state }) => state.player));
+  });
+});
+
+describe('her weapon fired on a charge (the PTR41)', () => {
+  const { id } = TEST_CHARGED_RIFLE;
+  /** The fixtures with her charged rifle on 1 and her gun on 2. */
+  const charging: Content = carrying(
+    { ...TEST_CONTENT, weapons: [...TEST_CONTENT.weapons, TEST_CHARGED_RIFLE] },
+    [id, TEST_GUN.id],
+  );
+  /** Steps a charge takes to fill: 30, for its half a second. */
+  const FULL = Math.round(TEST_CHARGE.duration / STEP);
+  /** Where the soldier's chest is: it stands still 6 m in front of her. */
+  const CHEST: Vec3 = { x: 0, y: 1, z: 0 };
+  /** A soldier standing still 6 m in front of her, at (0, 0), on `tuning`. */
+  const facing = (tuning: Tuning = ALONE) =>
+    openGame({ patrol: [at(0, 0), at(0, -4)], mode: 'frozen', content: charging, tuning });
+
+  interface PullingParams {
+    /** The steps it is pressed in: the first unless given. */
+    presses?: number[];
+    /** Steps it is held from each press, the press counted. */
+    held: number;
+  }
+
+  /** The trigger pressed at the steps of `presses` and held for `held` steps from each. */
+  const pulling =
+    ({ presses = [0], held }: PullingParams) =>
+    (n: number): Trigger => {
+      // Steps since the last press (none yet: never).
+      const since = Math.min(...presses.filter((press) => press <= n).map((press) => n - press));
+
+      return { held: since < held, pressed: presses.includes(n), released: since === held };
+    };
+
+  interface PlayStepsParams {
+    trigger: (n: number) => Trigger;
+    /** Where she aims each step: the soldier's chest unless given. */
+    aim?: (n: number) => AimRay;
+    steps: number;
+    /** Where it starts: a new game of `setup` unless given. */
+    from?: GameState;
+  }
+
+  /** `steps` steps on `setup`, her charged rifle in her hand: each step, as it left the game. */
+  function playSteps(setup: GameSetup, { trigger, aim, steps, from }: PlayStepsParams): GameStep[] {
+    const stepped: GameStep[] = [];
+    let state = from ?? createGameState(setup);
+
+    for (let n = 0; n < steps; n++) {
+      const step = stepGame(state, {
+        input: { ...IDLE, trigger: trigger(n), aim: aim?.(n) ?? aimAt(CHEST), pick: 1 },
+        dt: STEP,
+        setup,
+        ports: { laser: port() },
+      });
+      state = step.state;
+      stepped.push(step);
+    }
+
+    return stepped;
+  }
+
+  /** The steps it fired in. */
+  const firedIn = (stepped: readonly GameStep[]) =>
+    stepped.flatMap(({ events }, n) =>
+      events.some(({ kind }) => kind === 'playerFired') ? [n] : [],
+    );
+
+  it('charges while it is held, and fires by itself, once, in the step it is full', () => {
+    const setup = facing();
+    const stepped = playSteps(setup, { trigger: pulling({ held: FULL * 4 }), steps: FULL * 4 });
+    const [before] = createGameState(setup).enemies;
+
+    expect(firedIn(stepped)).toEqual([FULL - 1]);
+    // Filling a step at a time, its laser on, until the step it fires.
+    for (let n = 0; n < FULL - 1; n++) {
+      expect(stepped[n].state.charging).toEqual({
+        weapon: id,
+        share: expect.closeTo((n + 1) / FULL, 9),
+        laser: expect.objectContaining({ striking: true }),
+        locked: null,
+      });
+      expect(chargeOf(stepped[n].state)).toBeCloseTo((n + 1) / FULL, 9);
+    }
+    // Whole in that step, its laser off; and nothing after.
+    expect(stepped[FULL - 1].state.charging).toEqual({
+      weapon: id,
+      share: 1,
+      laser: null,
+      locked: null,
+    });
+    expect(stepped.slice(FULL).every(({ state }) => state.charging === null)).toBe(true);
+    expect(chargeOf(stepped[FULL].state)).toBe(0);
+    // A hitscan shot: the soldier hit in that step, and down, its 100 more than the soldier has.
+    expect(TEST_CHARGED_RIFLE.tuning.damage).toBeGreaterThan(before.health);
+    expect(stepped[FULL - 2].state.enemies[0].health).toBe(before.health);
+    expect(stepped[FULL - 1].state.enemies[0].health).toBe(0);
+    expect(stepped[FULL - 1].events).toContainEqual(
+      expect.objectContaining({
+        kind: 'sound',
+        cue: expect.objectContaining({ name: 'chargedShot' }),
+      }),
+    );
+  });
+
+  it('spends its round as it fires, and recovers in its reload: held on, it fires no more', () => {
+    const setup = facing();
+    const stepped = playSteps(setup, { trigger: pulling({ held: 300 }), steps: 300 });
+    const reloadSteps = Math.round(TEST_ONE_ROUND.reload / STEP);
+
+    expect(firedIn(stepped)).toEqual([FULL - 1]);
+    expect(stepped[FULL - 1].state.weapons[id].magazine?.rounds).toBe(0);
+    expect(reloadingInHand(setup, stepped[FULL].state)).not.toBeNull();
+    // Ready again, the trigger still held: nothing charges until it is pressed again.
+    expect(reloadingInHand(setup, stepped[FULL + reloadSteps + 5].state)).toBeNull();
+    expect(stepped.slice(FULL).every(({ state }) => state.charging === null)).toBe(true);
+  });
+
+  it('charges again on a new press once it has recovered, and not on one while it reloads', () => {
+    const setup = facing();
+    const again = FULL + Math.round(TEST_ONE_ROUND.reload / STEP) + 10;
+    const stepped = playSteps(setup, {
+      trigger: pulling({ presses: [0, FULL + 10, again], held: FULL }),
+      steps: again + FULL + 5,
+    });
+
+    // The press while it reloads is lost; the one after fires a full charge later.
+    expect(firedIn(stepped)).toEqual([FULL - 1, again + FULL - 1]);
+  });
+
+  it('fires nothing let go of before it is full: no round spent, its charge gone, its laser off', () => {
+    const setup = facing();
+    const stepped = playSteps(setup, { trigger: pulling({ held: FULL - 5 }), steps: FULL * 3 });
+    const [before] = createGameState(setup).enemies;
+    const last = stepped.at(-1)!.state;
+
+    expect(firedIn(stepped)).toEqual([]);
+    expect(stepped[FULL - 6].state.charging).not.toBeNull();
+    expect(stepped[FULL - 5].state.charging).toBeNull();
+    expect(chargeOf(stepped[FULL - 5].state)).toBe(0);
+    expect(weaponStateOf(last.weapons, id)).toEqual(READY_WEAPON);
+    expect(last.enemies[0].health).toBe(before.health);
+    expect(allShots(last).tracers).toEqual([]);
+  });
+
+  it('fires when it is let go of in the very step it is full: the full charge wins', () => {
+    const stepped = playSteps(facing(), { trigger: pulling({ held: FULL - 1 }), steps: FULL * 2 });
+
+    expect(stepped[FULL - 1].state.charging?.share).toBe(1);
+    expect(firedIn(stepped)).toEqual([FULL - 1]);
+  });
+
+  it('shows its laser from her muzzle along her aim as it moves, and fires where it points then', () => {
+    // Swinging her aim across the soldier and off it as she charges.
+    const swing = (n: number) => aimAt({ x: 1.2 * Math.sin(n / 4), y: 1, z: 0 });
+    const stepped = playSteps(facing(), {
+      trigger: pulling({ held: FULL }),
+      aim: swing,
+      steps: FULL,
+    });
+    // The same game with a charge twice as long: in the step the first fires, the second still
+    // shows its laser, for the same aim from the same place.
+    const longer = playSteps(
+      facing({
+        ...ALONE,
+        charges: { [id]: { duration: TEST_CHARGE.duration * 2, aimArea: TEST_CHARGE.aimArea } },
+      }),
+      { trigger: pulling({ held: FULL }), aim: swing, steps: FULL },
+    );
+    const ends = stepped.slice(0, FULL - 1).map(({ state }) => state.charging!.laser!.end);
+    const [tracer] = allShots(stepped[FULL - 1].state).tracers;
+    const shown = longer[FULL - 1].state.charging!.laser!;
+
+    // It follows her aim: no two steps' ends alike, some on the soldier and some on the floor
+    // past it.
+    expect(new Set(ends.map(({ x, z }) => `${x.toFixed(4)} ${z.toFixed(4)}`)).size).toBe(
+      ends.length,
+    );
+    expect(ends.some(({ z }) => z > -1)).toBe(true);
+    expect(ends.some(({ z }) => z < -1)).toBe(true);
+    // The shot leaves from where the laser does, to where it pointed in that step.
+    expect(tracer.from).toEqual(shown.origin);
+    expect(tracer.to.x).toBeCloseTo(shown.end.x, 9);
+    expect(tracer.to.y).toBeCloseTo(shown.end.y, 9);
+    expect(tracer.to.z).toBeCloseTo(shown.end.z, 9);
+  });
+
+  it('locks its laser and its shot onto a soldier within its aim area, where without one they miss', () => {
+    /** Her charged rifle with an aim area of 8°. */
+    const locking: WeaponDefinition = {
+      ...TEST_CHARGED_RIFLE,
+      charge: { ...TEST_CHARGE, aimArea: 8 },
+    };
+    const lockingContent = carrying(
+      { ...TEST_CONTENT, weapons: [...TEST_CONTENT.weapons, locking] },
+      [id, TEST_GUN.id],
+    );
+    // Aimed 1.1 m to the side of the soldier's chest: about 7° off its middle, clear of its body.
+    const aside = () => aimAt({ x: 1.1, y: 1, z: 0 });
+    const play = (content: Content) =>
+      playSteps(
+        openGame({ patrol: [at(0, 0), at(0, -4)], mode: 'frozen', content, tuning: ALONE }),
+        { trigger: pulling({ held: FULL }), aim: aside, steps: FULL },
+      );
+    const locked = play(lockingContent);
+    const free = play(charging);
+    const [soldier] = locked[0].state.enemies;
+    const body = enemyBox(soldier.position);
+    const ends = locked.slice(0, FULL - 1).map(({ state }) => state.charging!);
+
+    // Locked onto it all the way, its laser ending on its body, and its shot hitting it.
+    expect(ends.every(({ locked: on }) => on === soldier.id)).toBe(true);
+    for (const { laser } of ends) {
+      expect(laser!.end.x).toBeGreaterThanOrEqual(body.min.x - 1e-9);
+      expect(laser!.end.x).toBeLessThanOrEqual(body.max.x + 1e-9);
+    }
+    expect(locked[FULL - 1].state.enemies[0].health).toBe(0);
+    // Without an aim area the same aim goes past it, to the floor beyond.
+    expect(free.slice(0, FULL - 1).every(({ state }) => state.charging!.locked === null)).toBe(
+      true,
+    );
+    expect(free[FULL - 2].state.charging!.laser!.end.z).toBeLessThan(body.min.z);
+    expect(free[FULL - 1].state.enemies[0].health).toBe(soldier.health);
+    // Her aim is hers: locked or not, she turns and moves the same.
+    expect(locked.map(({ state }) => state.player)).toEqual(free.map(({ state }) => state.player));
+  });
+
+  it('gives the HUD its aim area, as tuned, while it is in her hand, and none for her gun', () => {
+    const setup = facing({
+      ...ALONE,
+      charges: { [id]: { duration: TEST_CHARGE.duration, aimArea: 4.5 } },
+    });
+    const state = createGameState(setup);
+
+    expect(aimAreaOf(setup, state)).toBe(4.5);
+    expect(aimAreaOf(setup, { armed: 2 })).toBe(0);
+    // As it comes in its file without a tuning of its own: TEST_CHARGE has none.
+    expect(aimAreaOf(facing(), state)).toBe(TEST_CHARGE.aimArea);
+  });
+
+  it('drops its charge unfired as she switches away or goes down', () => {
+    const setup = facing();
+    const [, , mid] = playSteps(setup, { trigger: pulling({ held: FULL }), steps: 3 });
+    const switched = stepGame(mid.state, {
+      input: { ...IDLE, trigger: { held: true, pressed: false }, aim: aimAt(CHEST), pick: 2 },
+      dt: STEP,
+      setup,
+      ports: { laser: port() },
+    });
+    const down: GameState = {
+      ...mid.state,
+      vitals: { ...mid.state.vitals, health: 0, downFor: 0 },
+    };
+    const downed = playSteps(setup, {
+      trigger: () => ({ held: true, pressed: false }),
+      steps: FULL * 2,
+      from: down,
+    });
+
+    expect(mid.state.charging).not.toBeNull();
+    expect(switched.state.charging).toBeNull();
+    expect(weaponStateOf(switched.state.weapons, id).charge).toBeNull();
+    expect(downed[0].state.charging).toBeNull();
+    expect(firedIn(downed)).toEqual([]);
+  });
+
+  it('charges in silence: its shot is the one sound it makes', () => {
+    /** What each step played: its sounds by name, and the loops it kept sounding. */
+    const heard = (stepped: readonly GameStep[]) =>
+      stepped.map(({ events }) => [
+        ...events.flatMap((event) => (event.kind === 'sound' ? [event.cue.name] : [])),
+        ...events.flatMap((event) =>
+          event.kind === 'loop' && event.tone !== null ? [event.name] : [],
+        ),
+      ]);
+    const fired = heard(playSteps(facing(), { trigger: pulling({ held: FULL }), steps: FULL }));
+    const letGo = heard(playSteps(facing(), { trigger: pulling({ held: 10 }), steps: 13 }));
+
+    expect(fired.slice(0, FULL - 1).every((sounds) => sounds.length === 0)).toBe(true);
+    expect(fired[FULL - 1]).toContain('chargedShot');
+    expect(letGo.every((sounds) => sounds.length === 0)).toBe(true);
+  });
+
+  it('warns the enemies: a soldier fighting gets out of its laser’s line', () => {
+    // A soldier fighting 8 m in front of her, and a charge that lasts, so its laser stays on it.
+    const setup = openGame({
+      patrol: [at(0, -2), at(1, -2)],
+      mode: 'fighting',
+      content: charging,
+      tuning: { ...ALONE, charges: { [id]: { duration: 5, aimArea: TEST_CHARGE.aimArea } } },
+    });
+    const chest = () => aimAt({ x: 0, y: 1, z: -2 });
+    const warned = playSteps(setup, { trigger: pulling({ held: 180 }), aim: chest, steps: 120 });
+    const calm = playSteps(setup, {
+      trigger: () => ({ held: false, pressed: false }),
+      aim: chest,
+      steps: 120,
+    });
+    // Its line as it is at the end, and where the soldier is then, with it on or never.
+    const { origin, end } = warned.at(-1)!.state.charging!.laser!;
+    const fromLaser = (stepped: readonly GameStep[]) =>
+      distanceToLine(stepped.at(-1)!.state.enemies[0].position, origin, end);
+
+    expect(fromLaser(warned)).toBeGreaterThanOrEqual(ENEMY.beamRoom - 0.1);
+    expect(fromLaser(calm)).toBeLessThan(ENEMY.beamRoom);
   });
 });
 

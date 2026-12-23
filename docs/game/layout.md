@@ -19,10 +19,10 @@ src/modules/game/
                 #   in, a new type
     weapons/    #   a weapon a file (rifle.json, light-rifle.json, compact-gun.json,
                 #   iron-reaper.json, rocket-launcher.json, grenade-launcher.json,
-                #   laser.json), named for its id: its look (and model, if it has one), its
-                #   three points, its shots' look and what they do (a beam's look, for the
-                #   laser), how it fires (`fire`); a launcher's rockets (`launcher`), a grenade
-                #   launcher's grenades (`grenade`)
+                #   laser.json, ptr41.json), named for its id: its look (and model, if it has
+                #   one), its three points, its shots' look and what they do (a beam's look,
+                #   for the laser), how it fires (`fire`); a launcher's rockets (`launcher`), a
+                #   grenade launcher's grenades (`grenade`), a charged shot's charge (`charge`)
     drones.json #   the drones: tuning defaults, shot look
     camera.json #   the camera behind the player: where it sits and looks, over her shoulder,
                 #   how fast the mouse turns it and how far it tilts, how it follows, when a
@@ -122,7 +122,8 @@ src/modules/game/
     shooting.ts # aim (aimPoint; weaponPoseFor and muzzleFor: her weapon pointed at a point,
                 #   and its muzzle), projectiles in flight (stepFlight, launch, sweepProjectile)
                 #   and her gun firing (stepShooting: handed a shot once her gun may fire, it
-                #   fires it, flying or at once: fireHitscan, a Tracer kept to be drawn, in Shots)
+                #   fires it, flying or at once: fireHitscan, a Tracer kept to be drawn, in Shots);
+                #   scanLine, the line a hitscan shot takes (its shot, and a charge's warning laser)
     tracerLook.ts # how a tracer is drawn (tracerStreak: the streak from the muzzle to the hit
                 #   at an age; TRACER_LOOK)
     fire.ts     # how a weapon fires (FireTuning: mode, rate in shots a minute, burst): FIRE_MODES
@@ -180,6 +181,11 @@ src/modules/game/
     damage.ts   # the damage resolver (see Weapons): Damage (to whom, how many points, what
                 #   kind, from where), resolveDamage (on the enemies and her, summed a call,
                 #   taken off once), damageEnemies (the enemies' part, the laser's cut too)
+    charge.ts   # a shot charged (ChargeTuning: duration, aim area, and its warning laser's
+                #   look): stepCharge (a press begins it, held it fills, full it fires by itself
+                #   once, let go of it is called off), chargeFilled; lockOn (the enemy in sight
+                #   within its aim area round the crosshair its laser and shot go to; LOCK_HOLD);
+                #   CHARGE_SETTINGS (what the editor tunes: chargeSettingsOf)
     salvo.ts    # a grenade launcher's salvo (SalvoTuning): stepSalvo (idle, charging, firing),
                 #   rangeAt (how far it has charged), targetAhead (the circle's middle),
                 #   impactPoints (a point in it for each grenade); Targeting, what is drawn of it
@@ -249,7 +255,8 @@ src/modules/game/
                 #   weaponHud (which weapon is in her hand, how far her launcher has reloaded,
                 #   her magazines: magazineHud, her laser's heat: heatHud, how far a switch
                 #   has gone), sameWeaponHud, and
-                #   weaponSlots (a loadout's weapons on their keys: what each fires, a salvo;
+                #   weaponSlots (a loadout's weapons on their keys: what each fires, a salvo,
+                #   a charge of its own;
                 #   the weapon bar's and the controls hint's)
     sound.ts    # hear(): how loud and on which side a sound is for the player; per-sound volumes;
                 #   hum(): the laser's loop, louder and higher as the beam swings; sizzle(): its
@@ -375,6 +382,9 @@ src/modules/game/
                    #   and a cut's burst (burst: sparks and a bright line along its edge)
     heatView.ts    # createHeatView: her weapon's heat at its muzzle (lib/heatLook.ts), the glow
                    #   and the smoke, two draw calls; only the weapon in her hand, not while down
+    chargeLaser.ts # createChargeLaserView: a charging weapon's warning laser (GameState.charging),
+                   #   from her muzzle as drawn to the step's end: core, glow, a pixel line, a
+                   #   spot; brighter as it fills; made once, hidden while nothing charges
     meshRay.ts     # firstHit: where a ray first meets a mesh, as THREE.Raycaster says, in a plain
                    #   loop over its arrays
     geometrySlicer.ts # sliceGeometry: one BufferGeometry and a plane → two closed geometries,
@@ -489,8 +499,12 @@ src/modules/game/
                 #   onChangeLoadout); PlayerHud (HealthBar: her health out of her character's,
                 #   Scoreboard, DamageFlash), WeaponBar (her
                 #   weapons, the reload, a switch), Crosshair (its ticks open to the spread, dim
-                #   during a switch), MouseHint
-                #   and ControlsHint (the keys of the loadout played, Q) are HUD;
+                #   during a switch), AimAreaRing (a circle round it, as wide as the aim area
+                #   of the weapon in her hand, dim during a switch), ChargeIndicator (a pie by
+                #   it, out past that circle, filled as the charge of the weapon in her hand
+                #   is), MouseHint
+                #   and ControlsHint (the keys of the loadout played, Q, a salvo, a charge, the
+                #   laser) are HUD;
                 #   GameToolbar is the menu's button (after any tools); PauseMenu is the menu over
                 #   a paused game (Resume, Restart, Change loadout when given, Exit game); LoadingBar shows the models coming; LeaderboardPage is
                 #   /leaderboard; online (see docs/online-matches.md): OnlinePage is /play,

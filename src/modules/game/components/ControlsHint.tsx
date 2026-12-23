@@ -9,7 +9,8 @@ interface ControlsHintProps {
   playing: boolean;
   /**
    * Her weapons on their keys, as the game plays them (`weaponSlots`): the keys listed are hers,
-   * Q only with two or more, and the salvo and the beam only on the key of a weapon she carries.
+   * Q only with two or more, and the salvo, the charged shot and the beam only on the key of a
+   * weapon she carries.
    */
   slots: readonly WeaponSlot[];
   onPlay: () => void;
@@ -42,6 +43,7 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, slots, onPlay, cl
   const { t } = useTranslation();
   const salvo = slots.find((slot) => slot.salvo);
   const beam = slots.find((slot) => slot.fires === 'beam');
+  const charged = slots.find((slot) => slot.charges);
 
   return (
     <div
@@ -92,6 +94,18 @@ export const ControlsHint: FC<ControlsHintProps> = ({ playing, slots, onPlay, cl
           }
         >
           {t('game.controls.salvo')}
+        </Row>
+      )}
+      {charged && (
+        <Row
+          keys={
+            <>
+              <Key>{String(charged.key)}</Key>
+              <Key>{t('game.controls.key_click')}</Key>
+            </>
+          }
+        >
+          {t('game.controls.charge')}
         </Row>
       )}
       <Row keys={<Key>R</Key>}>{t('game.controls.reload')}</Row>

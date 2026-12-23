@@ -6,6 +6,7 @@ import {
   canReload,
   countDown,
   fire,
+  holdCharge,
   loaded,
   outOfRounds,
   READY_WEAPON,
@@ -64,13 +65,16 @@ const MID_FIGHT: WeaponStates = frozen({
     magazine: { rounds: 1, loading: 0.7 },
     heat: null,
     handling: null,
+    charge: null,
   },
-  b: { cooldown: 0, pending: 1, magazine: null, heat: null, handling: null },
+  b: { cooldown: 0, pending: 1, magazine: null, heat: null, handling: null, charge: null },
 });
 
 /** Every state a weapon can be in, as a record and what it is read with. */
 const ALL_KINDS: Record<string, [WeaponState, WeaponContext]> = {
   ready: [weapon(), inHand()],
+  // Its trigger held a fifth of a second on a weapon fired on a charge.
+  charging: [weapon({ charge: 0.2 }), inHand()],
   coolingDown: [weapon({ cooldown: 0.2 }), inHand()],
   reloading: [weapon({ magazine: { rounds: 1, loading: 0.1 } }), inHand()],
   empty: [weapon({ magazine: { rounds: 0, loading: null } }), inHand()],
@@ -102,6 +106,7 @@ describe('weaponStateOf', () => {
       magazine: null,
       heat: null,
       handling: null,
+      charge: null,
     });
     expect(weaponStateOf(MID_FIGHT, 'c')).toBe(READY_WEAPON);
   });
@@ -138,6 +143,7 @@ describe('weaponPhase', () => {
       ),
     ).toEqual({
       ready: 'ready',
+      charging: 'charging',
       coolingDown: 'coolingDown',
       reloading: 'reloading',
       // Empty and not yet reloading it is ready: the step begins its reload at once.
@@ -189,7 +195,7 @@ describe('loaded and outOfRounds', () => {
       Object.entries(ALL_KINDS).flatMap(([kind, [record, context]]) =>
         loaded(record, context) ? [kind] : [],
       ),
-    ).toEqual(['ready', 'coolingDown', 'sending', 'hot']);
+    ).toEqual(['ready', 'charging', 'coolingDown', 'sending', 'hot']);
   });
 
   it('is loaded without a magazine, while it is in her hand', () => {
@@ -210,12 +216,12 @@ describe('loaded and outOfRounds', () => {
 });
 
 describe('fire', () => {
-  it('may fire ready, or sending a salvo whatever its cooldown, and in no other state', () => {
+  it('may fire ready, charging, or sending a salvo whatever its cooldown, and in no other state', () => {
     expect(
       Object.entries(ALL_KINDS).flatMap(([kind, [record, context]]) =>
         canFire(record, context) ? [kind] : [],
       ),
-    ).toEqual(['ready', 'sending', 'hot']);
+    ).toEqual(['ready', 'charging', 'sending', 'hot']);
   });
 
   it('waits its interval, spends the press kept for it and a round', () => {
@@ -225,6 +231,7 @@ describe('fire', () => {
       magazine: { rounds: FULL - 1, loading: null },
       heat: null,
       handling: null,
+      charge: null,
     });
   });
 
@@ -284,6 +291,10 @@ describe('fire', () => {
     expect(outOfRounds(empty, inHand())).toBe(true);
   });
 
+  it('empties its charge as it fires: the next is begun by a new press', () => {
+    expect(fire(weapon({ charge: 0.49 }), inHand()).charge).toBeNull();
+  });
+
   it('is refused while she is down, with a click kept for it', () => {
     const kept = weapon({ pending: 1 });
 
@@ -323,6 +334,28 @@ describe('ask', () => {
       const [record, context] = ALL_KINDS[kind];
 
       expect(ask(record, 1, context)).toBe(record);
+    }
+  });
+});
+
+describe('holdCharge', () => {
+  it('keeps how far it is charged, and lets it go', () => {
+    expect(holdCharge(weapon(), 0.1, inHand())).toEqual({ ...READY_WEAPON, charge: 0.1 });
+    expect(holdCharge(weapon({ charge: 0.1 }), null, inHand())).toEqual(READY_WEAPON);
+  });
+
+  it('is the very same record when it is charged as much already', () => {
+    const charging = weapon({ charge: 0.1 });
+
+    expect(holdCharge(charging, 0.1, inHand())).toBe(charging);
+    expect(holdCharge(READY_WEAPON, null, inHand())).toBe(READY_WEAPON);
+  });
+
+  it('is refused, the very same record, put away or in a switch: nothing charges there', () => {
+    for (const kind of ['putAway', 'equipping', 'unequipping']) {
+      const [record, context] = ALL_KINDS[kind];
+
+      expect(holdCharge(record, 0.1, context)).toBe(record);
     }
   });
 });
@@ -390,6 +423,10 @@ describe('unequip', () => {
     expect(unequip(MID_FIGHT.b, inHand())).toEqual({ ...MID_FIGHT.b, pending: 0 });
   });
 
+  it('drops its charge unfired, so it comes back empty', () => {
+    expect(unequip(weapon({ charge: 0.3 }), inHand())).toEqual(READY_WEAPON);
+  });
+
   it('is the very same record with nothing to let go of', () => {
     const idle = weapon({ cooldown: 0.4, magazine: { rounds: 1, loading: null } });
 
@@ -407,6 +444,10 @@ describe('unequipAll', () => {
 
     expect(down.a).toEqual({ ...MID_FIGHT.a, magazine: { rounds: 1, loading: null } });
     expect(down.b).toEqual({ ...MID_FIGHT.b, pending: 0 });
+  });
+
+  it('drops a charge as she goes down: nothing fires', () => {
+    expect(unequipAll(frozen({ a: weapon({ charge: 0.3 }) })).a).toEqual(READY_WEAPON);
   });
 });
 

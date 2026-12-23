@@ -15,6 +15,9 @@ import {
   TEST_BRUTE,
   TEST_BURST_FIRE,
   TEST_CANNON,
+  TEST_CHARGE,
+  TEST_CHARGE_FIRE,
+  TEST_CHARGED_RIFLE,
   TEST_CONTENT,
   TEST_GRENADE_LAUNCHER,
   TEST_GRENADES,
@@ -124,6 +127,7 @@ describe('defaultTuning', () => {
 /** Tuning that changes nothing: every type and weapon as its file has it. */
 const UNTUNED: RosterTuning = {
   enemies: {},
+  charges: {},
   weapons: {},
   fires: {},
   hitscans: {},
@@ -396,7 +400,7 @@ describe('contentProblems', () => {
     ).toEqual([expect.stringContaining(`The weapon ${TEST_RIFLE.id} has a salvo and no grenade`)]);
   });
 
-  it('wants a weapon to fire on a charge exactly when it has a salvo to charge', () => {
+  it('wants a weapon to fire on a charge exactly when it has a salvo or a charge to charge', () => {
     const { id } = TEST_SALVO_LAUNCHER;
 
     expect(
@@ -409,8 +413,58 @@ describe('contentProblems', () => {
       ),
     ).toEqual([expect.stringContaining(`The weapon ${id} has a salvo and fires "automatic"`)]);
     expect(contentProblems(withWeapon(TEST_RIFLE.id, { fire: TEST_SALVO_FIRE }), LIBRARY)).toEqual([
-      expect.stringContaining(`The weapon ${TEST_RIFLE.id} fires on a charge and has no salvo`),
+      expect.stringContaining(
+        `The weapon ${TEST_RIFLE.id} fires on a charge and has neither a salvo nor a charge`,
+      ),
     ]);
+  });
+
+  it('wants a charge on shots fired on a charge, never beside a salvo', () => {
+    const { id } = TEST_CHARGED_RIFLE;
+    const hers = { ...TEST_CONTENT, weapons: [...TEST_CONTENT.weapons, TEST_CHARGED_RIFLE] };
+    const charged = (changes: Partial<Content['weapons'][number]>) =>
+      contentProblems(
+        {
+          ...hers,
+          weapons: hers.weapons.map((each) => (each.id === id ? { ...each, ...changes } : each)),
+        },
+        LIBRARY,
+      );
+
+    expect(contentProblems(hers, LIBRARY)).toEqual([]);
+    expect(charged({ fire: { ...TEST_CHARGE_FIRE, mode: 'single' } })).toEqual([
+      expect.stringContaining(`The weapon ${id} has a charge and fires "single"`),
+    ]);
+    expect(charged({ salvo: TEST_SALVO })).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(`The weapon ${id} has both a salvo and a charge`),
+      ]),
+    );
+    expect(contentProblems(withWeapon(TEST_LAUNCHER.id, { charge: TEST_CHARGE }), LIBRARY)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(`The weapon ${TEST_LAUNCHER.id} has a charge and`),
+      ]),
+    );
+  });
+
+  it('lets her charge a shot, and no enemy: their AI says when they fire', () => {
+    const hers = { ...TEST_CONTENT, weapons: [...TEST_CONTENT.weapons, TEST_CHARGED_RIFLE] };
+
+    expect(
+      contentProblems(
+        {
+          ...hers,
+          enemies: hers.enemies.map((each, index) =>
+            index === 0 ? { ...each, weapon: TEST_CHARGED_RIFLE.id } : each,
+          ),
+        },
+        LIBRARY,
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(`carries "${TEST_CHARGED_RIFLE.id}", which fires on a charge`),
+      ]),
+    );
   });
 
   it('wants a burst to say how many shots it is, and only a burst to say so', () => {

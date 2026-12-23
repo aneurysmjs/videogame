@@ -696,6 +696,7 @@ interface WeaponPartRow {
 /** The parts a weapon may have under its own sliders, in order. */
 const PARTS: readonly WeaponPartRow[] = [
   { group: 'fires', title: 'editor.weapons.fire' },
+  { group: 'charges', title: 'editor.weapons.charge' },
   { group: 'hitscans', title: 'editor.weapons.hitscan' },
   { group: 'magazines', title: 'editor.weapons.magazine' },
   { group: 'heats', title: 'editor.weapons.heat' },

@@ -1,5 +1,6 @@
 import { cameraProblems, type CameraSettings } from '@/modules/game/lib/camera';
 import type { CharacterTuning, ClipMap } from '@/modules/game/lib/character';
+import { type ChargeTuning, chargeSettingsOf } from '@/modules/game/lib/charge';
 import type { DroneTuning } from '@/modules/game/lib/drones';
 import { ENEMY, type EnemyTuning, type EnemyType, type Roster } from '@/modules/game/lib/enemies';
 import { ANIMATION_PARTS, type EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
@@ -279,6 +280,15 @@ export interface WeaponDefinition {
    * (`lib/salvo.ts`). Only with a `grenade`. None: it fires a grenade at a time, at the crosshair.
    */
   salvo?: SalvoTuning;
+  /**
+   * What makes it fire on a charge of its own (its `duration` the defaults of
+   * `Tuning.charges[id]`): its fire's mode is `charge`, the trigger held fills it, and full, it
+   * fires by itself, once; let go of first, nothing fires (`lib/charge.ts`). Its `laser` (its
+   * file's alone) is shown from its muzzle along her aim while it charges, and the enemies fighting
+   * her get out of its way. Only on a weapon that fires shots, never with a `salvo`, and only hers:
+   * an enemy's AI says when it fires. None: it fires as its mode says.
+   */
+  charge?: ChargeTuning;
 }
 
 /** The drones: `content/drones.json`. */
@@ -456,6 +466,9 @@ export function defaultTuning({ enemies, characters, drones, weapons }: Content)
       weapons.flatMap(({ id, grenade }) => (grenade ? [[id, grenadeSettingsOf(grenade)]] : [])),
     ),
     salvos: Object.fromEntries(weapons.flatMap(({ id, salvo }) => (salvo ? [[id, salvo]] : []))),
+    charges: Object.fromEntries(
+      weapons.flatMap(({ id, charge }) => (charge ? [[id, chargeSettingsOf(charge)]] : [])),
+    ),
   };
 }
 

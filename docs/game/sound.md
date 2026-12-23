@@ -2,13 +2,14 @@
 
 Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
 
-- **Sound** (`lib/sound.ts`, `engine/sound.ts`): eighteen sounds played once, one file each
+- **Sound** (`lib/sound.ts`, `engine/sound.ts`): nineteen sounds played once, one file each
   (the player's shot, a drone's shot, an enemy's bolt, an enemy going down, the player going
   down, a jump, the laser coming on, going off, cutting and overheating, a rocket launched, a rocket or a
   grenade bursting, a piece knocking against something, a grenade launched and a grenade
-  bouncing, a reload begun and done, and a trigger pulled on an empty magazine), two loops,
-  the laser's hum and its sizzle, and the enemies' sounds, which the editor gives from any
-  file in the folder.
+  bouncing, a reload begun and done, a trigger pulled on an empty magazine, and the PTR41's
+  charged shot, `chargedShot`, the owner's recording `ptr-41-shot.mp3`: its charge is silent),
+  two loops, the laser's hum and its sizzle, and the enemies' sounds, which the editor gives from
+  any file in the folder.
   - **The enemies' sounds** (`lib/enemySounds.ts`, `Tuning.enemySounds`, one `EnemyTypeSounds`
     per type) are of two kinds, both pure, both from the step:
     - **On an animation** (`animations`, one per `ANIMATION_PARTS`: idle, walk, run, walk

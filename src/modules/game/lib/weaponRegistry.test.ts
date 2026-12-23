@@ -67,6 +67,7 @@ import { weaponStateOf } from '@/modules/game/lib/weaponState';
 
 /** Tuning that changes nothing: every weapon as its file has it. */
 const UNTUNED: WeaponTuningGroups = {
+  charges: {},
   weapons: {},
   fires: {},
   hitscans: {},
@@ -140,6 +141,7 @@ describe('tunedWeapon', () => {
       launcher: null,
       grenade: TEST_GRENADES,
       salvo: TEST_SALVO,
+      charge: null,
     });
     // Its own numbers, not copies of them.
     expect(tuned.tuning).toBe(TEST_SALVO_LAUNCHER.tuning);

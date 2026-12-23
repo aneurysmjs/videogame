@@ -22,6 +22,8 @@ export interface WeaponStats {
   salvo: number;
   /** Shots a minute at most: for a weapon fired a press or a hold at a time (not a salvo, a beam). */
   fireRate: number;
+  /** Seconds its charge takes to fill, held, before it fires by itself (a weapon's own charge). */
+  chargeTime: number;
   /**
    * What its shots take off a second, held on a target, reloads included
    * (`sustainedDamage`): shots only.
@@ -56,6 +58,7 @@ export const WEAPON_STATS: StatFields<WeaponStats> = [
   { key: 'blastRadius', label: 'loadout.stat.blast_radius', unit: 'loadout.unit.m', digits: 1 },
   { key: 'salvo', label: 'loadout.stat.salvo', unit: null, digits: 0 },
   { key: 'fireRate', label: 'loadout.stat.fire_rate', unit: 'loadout.unit.per_minute', digits: 0 },
+  { key: 'chargeTime', label: 'loadout.stat.charge_time', unit: 'loadout.unit.s', digits: 1 },
   { key: 'sustainedDamage', label: 'loadout.stat.sustained_damage', unit: null, digits: 0 },
   { key: 'shotSpeed', label: 'loadout.stat.shot_speed', unit: 'loadout.unit.m_per_s', digits: 0 },
   { key: 'range', label: 'loadout.stat.range', unit: 'loadout.unit.m', digits: 0 },
@@ -79,7 +82,7 @@ const SHOT_MODES: ReadonlySet<string> = new Set(['single', 'automatic', 'burst']
  * time a magazine takes to empty and fill again (its rounds a fire interval apart, `intervalOf`,
  * then its reload, which begins as the last round leaves; the next shot waits for both its reload
  * and its interval). Without a magazine, a shot every interval. `null` for a weapon that fires no
- * shots, or not at a rate (a salvo, a beam).
+ * shots, or not at a rate (a salvo, a beam, a shot fired once its charge is full).
  */
 export function sustainedDamage(weapon: TunedWeapon): number | null {
   if (!firesShots(weaponCategory(weapon)) || !SHOT_MODES.has(weapon.fire.mode)) {
@@ -118,6 +121,7 @@ export function weaponStats(weapon: TunedWeapon): Partial<WeaponStats> {
     blastRadius: blast?.blastRadius,
     salvo: weapon.salvo?.count,
     fireRate: SHOT_MODES.has(weapon.fire.mode) ? weapon.fire.rate : null,
+    chargeTime: weapon.charge?.duration,
     sustainedDamage: sustainedDamage(weapon),
     shotSpeed: category === 'shots' ? weapon.tuning.speed : null,
     range: weapon.hitscan?.range ?? weapon.launcher?.range ?? weapon.salvo?.maxRange,

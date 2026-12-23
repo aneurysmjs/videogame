@@ -37,7 +37,7 @@
       "forward": 0
     }
   },
-  "arsenal": ["compact-gun", "rocket-launcher", "grenade-launcher", "laser"],
+  "arsenal": ["compact-gun", "rocket-launcher", "grenade-launcher", "laser", "ptr41"],
   "carries": {
     "weapons": 2
   },

@@ -8,6 +8,7 @@ import {
   turnCharacter,
   type WeaponLook,
 } from '@/modules/game/engine/character';
+import { createChargeLaserView } from '@/modules/game/engine/chargeLaser';
 import { createDroneView } from '@/modules/game/engine/drones';
 import { createEnemyView } from '@/modules/game/engine/enemies';
 import { createExplosionView } from '@/modules/game/engine/explosions';
@@ -80,7 +81,9 @@ import {
   type GameState,
   gunsOf,
   aimSpeedOf,
+  aimAreaOf,
   aimTurnOf,
+  chargeOf,
   herHeats,
   herMagazines,
   launcherWait,
@@ -238,6 +241,19 @@ export interface GameEvents {
    * pixel. 0 for a weapon that does not spread; a new game starts at 0, and says nothing of it.
    */
   onSpread?(pixels: number): void;
+  /**
+   * How full the charge of the weapon in her hand is, 0 to 1 (`chargeOf`: what the charge
+   * indicator shows), when that changes by a hundredth: 1 in the step it fires, 0 once it has
+   * fired, been let go of or dropped. A new game starts at 0, and says nothing of it.
+   */
+  onCharge?(share: number): void;
+  /**
+   * How far from the middle of the view the aim area of the weapon in her hand reaches, in pixels
+   * of the view as tall as it is drawn (`aimAreaOf`: where a charge locks onto an enemy, the circle
+   * round the crosshair), when that changes by half a pixel. 0 for a weapon with none. Said on a
+   * new game's first frame.
+   */
+  onAimArea?(pixels: number): void;
 }
 
 /** Bytes of models (.glb) the page has fetched, from the browser's own record of what it loaded. */
@@ -468,6 +484,8 @@ export function createGame(
   const grenadeView = createGrenadeView(scene, { weapons: content.weapons });
   // Her weapon's heat at its muzzle: a glow as it heats, smoke once it overheats.
   const heatView = createHeatView(scene);
+  // The warning laser of a weapon she charges, from her muzzle along her aim.
+  const chargeLaserView = createChargeLaserView(scene, { weapons: content.weapons });
   // The salvo she charges or sends: its circle on the ground, and the arc to it.
   const targetingView = createTargetingView(scene, { weapons: content.weapons, ground: level });
   // The explosions going off, a rocket's or a grenade's, in the colours of its weapon.
@@ -721,6 +739,17 @@ export function createGame(
         }),
       dispose: () => heatView.dispose(),
     },
+    {
+      // The warning laser leaves the muzzle where the weapon is drawn, as her laser's beam does:
+      // after her.
+      sync: ({ state: now, elapsed }) =>
+        chargeLaserView.sync({
+          charging: now.charging,
+          muzzle: characterView.muzzle(),
+          elapsed,
+        }),
+      dispose: () => chargeLaserView.dispose(),
+    },
   ];
 
   character.rotation.y = state.player.facing;
@@ -751,6 +780,10 @@ export function createGame(
   let weaponShown: WeaponHud = INITIAL_WEAPON_HUD;
   /** Pixels the crosshair was last told to open to (`events.onSpread`). */
   let spreadShown = 0;
+  /** How full her charge was last said to be (`events.onCharge`), to the hundredth. */
+  let chargeShown = 0;
+  /** Pixels the aim area was last said to reach (`events.onAimArea`); none yet, so said at once. */
+  let aimAreaShown = -1;
   /** The last second of frames, when the page wants stats (`events.onStats`). */
   let frames: FrameSample[] = [];
   let lastFrameAt: number | null = null;
@@ -781,25 +814,44 @@ export function createGame(
   }
 
   /**
-   * Report how far the crosshair opens (her weapon's spread, in pixels of the view as tall as it is
-   * drawn), to the nearest half pixel, when that changes; and aim the mouse at the speed of the
-   * weapon in her hand.
+   * How far from the middle of the view a cone of `degrees` round the aim reaches, in pixels of the
+   * view as tall as it is drawn, to the nearest half pixel: as wide on the screen at any distance.
+   */
+  function pixelsOf(degrees: number): number {
+    return (
+      Math.round(
+        2 *
+          spreadPixels({ cone: degrees, fieldOfView: camera.fov, height: container.clientHeight }),
+      ) / 2
+    );
+  }
+
+  /**
+   * Report how far the crosshair opens (her weapon's spread) and how far its aim area reaches,
+   * each in pixels when that changes; and aim the mouse at the speed of the weapon in her hand.
    */
   function reportAim() {
     mouse.setAimSpeed(aimSpeedOf(setup, state.armed));
-    const pixels =
-      Math.round(
-        2 *
-          spreadPixels({
-            cone: spreadOf(setup, state),
-            fieldOfView: camera.fov,
-            height: container.clientHeight,
-          }),
-      ) / 2;
+    const pixels = pixelsOf(spreadOf(setup, state));
+    const area = pixelsOf(aimAreaOf(setup, state));
 
     if (pixels !== spreadShown) {
       spreadShown = pixels;
       events.onSpread?.(pixels);
+    }
+    if (area !== aimAreaShown) {
+      aimAreaShown = area;
+      events.onAimArea?.(area);
+    }
+  }
+
+  /** Report how full her charge is, to the hundredth, when that changes. */
+  function reportCharge() {
+    const share = Math.round(chargeOf(state) * 100) / 100;
+
+    if (share !== chargeShown) {
+      chargeShown = share;
+      events.onCharge?.(share);
     }
   }
 
@@ -929,6 +981,7 @@ export function createGame(
     }
     reportWeapon();
     reportAim();
+    reportCharge();
 
     // What answers the player (the camera) goes by real time; what the game does (the bodies,
     // the beam, the pieces) by game time, so it slows and stops with the game.

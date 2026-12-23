@@ -106,7 +106,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **They get out of the laser's way**: `PlayerView.beam` is the beam as it was last step
     (`stepGame` passes it). Within `beamRoom` of it an enemy gives up a shot it was winding
     up, holds its fire, and goes behind something, or straight away from the beam when there
-    is nothing. One that stays put is still cut.
+    is nothing. One that stays put is still cut. A charging weapon's warning laser (the PTR41's,
+    `GameState.charging`, see Weapons) is a beam to them too, while her laser's is off: they get
+    out of its line as they do the cutter's, only while fighting (a patrol does not notice it),
+    and the shot, when it comes, hits whoever is still on it.
   - **They find their way** with `lib/navigation.ts`: a walkable grid built once from the
     level (`createEnemyWorld`), A* on it, and the route pulled straight wherever a straight
     line is clear. They go straight when the line is clear and re-plan every

@@ -1,4 +1,5 @@
 import type { CharacterTuning, CharacterTunings } from '@/modules/game/lib/character';
+import type { ChargeSettings, ChargeSettingTunings } from '@/modules/game/lib/charge';
 import type { DroneTuning } from '@/modules/game/lib/drones';
 import type { EnemyTuning, EnemyTunings } from '@/modules/game/lib/enemies';
 import type { EnemySounds } from '@/modules/game/lib/enemySounds';
@@ -97,6 +98,11 @@ export interface Tuning {
    */
   salvos: SalvoTunings;
   /**
+   * How long each weapon that fires on a charge of its own takes to fill it, by its weapon's id:
+   * only the weapons with one (`WeaponDefinition.charge`: her PTR41). Its laser is its file's alone.
+   */
+  charges: ChargeSettingTunings;
+  /**
    * What each type of enemy sounds like (`lib/enemySounds.ts`): picked in the editor, not
    * sliders, so it has no rows in `TUNING_FIELDS`.
    */
@@ -119,7 +125,8 @@ export type TuningGroup =
   | 'aims'
   | 'switches'
   | 'grenades'
-  | 'salvos';
+  | 'salvos'
+  | 'charges';
 
 /** The groups that hold a weapon's settings, by its id: the Weapons section's parts. */
 export const WEAPON_GROUPS = [
@@ -135,6 +142,7 @@ export const WEAPON_GROUPS = [
   'launchers',
   'grenades',
   'salvos',
+  'charges',
 ] as const;
 
 export type WeaponGroup = (typeof WEAPON_GROUPS)[number];
@@ -779,6 +787,33 @@ const SALVO_FIELDS: Fields<SalvoTuning> = [
   },
 ];
 
+/**
+ * A charge of a weapon's own: how long its trigger is held, from empty, before it fires by itself,
+ * and how far round the crosshair it locks onto an enemy (`lockOn`). Its laser's look is its
+ * file's alone; its shot's damage, reach and reload are the weapon's other
+ * groups' (`weapons`, `hitscans`, `magazines`).
+ */
+const CHARGE_FIELDS: Fields<ChargeSettings> = [
+  {
+    key: 'duration',
+    label: 'tuning.charges.duration.label',
+    hint: 'tuning.charges.duration.hint',
+    min: 0.2,
+    max: 5,
+    step: 0.05,
+    unit: 's',
+  },
+  {
+    key: 'aimArea',
+    label: 'tuning.charges.aimArea.label',
+    hint: 'tuning.charges.aimArea.hint',
+    min: 0,
+    max: 15,
+    step: 0.5,
+    unit: '°',
+  },
+];
+
 /** The rows of every group. */
 export interface TuningFields {
   characters: Fields<CharacterTuning>;
@@ -796,6 +831,7 @@ export interface TuningFields {
   switches: Fields<SwitchTuning>;
   grenades: Fields<GrenadeSettings>;
   salvos: Fields<SalvoTuning>;
+  charges: Fields<ChargeSettings>;
 }
 
 /**
@@ -803,8 +839,8 @@ export interface TuningFields {
  * values are at `enemies.<type>.<key>`; the characters' likewise, at
  * `characters.<character>.<key>`; the weapons' at `weapons.<weapon>.<key>`, and
  * the other weapons' groups (`WEAPON_GROUPS`: fires, hitscans, launchers, magazines, heats,
- * recoils, handlings, aims, switches, grenades, salvos) at `<group>.<weapon>.<key>`, for the weapons that
- * have one.
+ * recoils, handlings, aims, switches, grenades, salvos, charges) at `<group>.<weapon>.<key>`, for the
+ * weapons that have one.
  */
 export const TUNING_FIELDS: TuningFields = {
   characters: [
@@ -977,6 +1013,7 @@ export const TUNING_FIELDS: TuningFields = {
   switches: SWITCH_FIELDS,
   grenades: GRENADE_FIELDS,
   salvos: SALVO_FIELDS,
+  charges: CHARGE_FIELDS,
 };
 
 /**
