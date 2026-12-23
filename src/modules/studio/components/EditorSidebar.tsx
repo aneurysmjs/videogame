@@ -47,8 +47,14 @@ import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import { tuningSchema } from '@/modules/game/infra/tuning.schema';
 import { rosterOf } from '@/modules/game/lib/content';
+import { settingsReadBy } from '@/modules/game/lib/drones';
 import { type EnemyType, spawnPercents } from '@/modules/game/lib/enemies';
-import { type Tuning, WEAPON_GROUPS, type WeaponGroup } from '@/modules/game/lib/tuning';
+import {
+  type Tuning,
+  TUNING_FIELDS,
+  WEAPON_GROUPS,
+  type WeaponGroup,
+} from '@/modules/game/lib/tuning';
 import { carriersOf, findWeapon, weaponCategory } from '@/modules/game/lib/weaponRegistry';
 import { ContentActions, type SaveContent } from '@/modules/studio/components/ContentActions';
 import { DraftStatus } from '@/modules/studio/components/DraftStatus';
@@ -146,6 +152,22 @@ function enemyTypeLabel(type: EnemyType): string {
 function droneName(id: string): string {
   return DRONE_DEFINITIONS.get(id)?.label ?? id;
 }
+
+/**
+ * Each type of drone's settings that none of its capabilities read (`settingsReadBy`), by its id:
+ * the sliders its part of the Drones section leaves out. Made once, so a type's panel is given the
+ * same list each time.
+ */
+const DRONE_OMITS: ReadonlyMap<string, readonly string[]> = new Map(
+  CONTENT.drones.map((definition) => {
+    const read = settingsReadBy(definition);
+
+    return [
+      definition.id,
+      TUNING_FIELDS.drones.map(({ key }) => key).filter((key) => !read.has(key)),
+    ];
+  }),
+);
 
 /** How a character is named in the editor: her definition's `label` (data: never translated). */
 function characterName(id: string): string {
@@ -419,7 +441,8 @@ interface DronesSectionProps {
 /**
  * The drones: first what the whole squad shares (the gap between turns; how many fly, and of
  * which types, is her loadout's), then each type of drone, picked as a character is. With one type
- * there is nothing to pick, and no picker.
+ * there is nothing to pick, and no picker. A type shows the sliders its capabilities read
+ * (`settingsReadBy`): the Sentinel its lap and range, the Medic its repair.
  * The header's reset puts back the squad and every type; the one beside the picker, the picked
  * type only.
  */
@@ -467,8 +490,11 @@ const DronesSection = memo<DronesSectionProps>(function DronesSection({ control,
           </div>
         </Field>
       )}
-      {/* Keyed by the type: its sliders are another type's settings, not these ones moving. */}
-      <TuningPanel key={id} group="drones" type={id} control={control} />
+      {/*
+        Keyed by the type: its sliders are another type's settings, not these ones moving. Only
+        those its capabilities read: an orbiter's lap, a shooter's range, a Medic's repair.
+      */}
+      <TuningPanel key={id} group="drones" type={id} control={control} omit={DRONE_OMITS.get(id)} />
     </Section>
   );
 });

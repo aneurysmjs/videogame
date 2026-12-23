@@ -978,6 +978,24 @@ export const TUNING_FIELDS: TuningFields = {
       step: 1,
       unit: 'm',
     },
+    {
+      key: 'repairRate',
+      label: 'tuning.drones.repairRate.label',
+      hint: 'tuning.drones.repairRate.hint',
+      min: 0,
+      max: 20,
+      step: 0.5,
+      unit: '/s',
+    },
+    {
+      key: 'repairRange',
+      label: 'tuning.drones.repairRange.label',
+      hint: 'tuning.drones.repairRange.hint',
+      min: 1,
+      max: 15,
+      step: 0.5,
+      unit: 'm',
+    },
   ],
   // The squad's rows keep the text they had while they were the drones' (`tuning.drones.…`).
   squad: [

@@ -49,6 +49,8 @@ import {
   TEST_LAUNCHER,
   TEST_LEVEL_DEFINITION,
   TEST_MAGAZINE,
+  TEST_MEDIC,
+  TEST_MEDIC_CONTENT,
   TEST_ONE_ROUND,
   TEST_RECOIL,
   TEST_RESERVE,
@@ -123,6 +125,7 @@ import {
   type MouseState,
   readTrigger,
 } from '@/modules/game/lib/mouse';
+import { PLAYER_SIZE } from '@/modules/game/lib/physics';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import { fireRocket, launcherSettingsOf, NO_ROCKETS, ROCKET } from '@/modules/game/lib/rockets';
 import { NO_SALVO, type SalvoTuning } from '@/modules/game/lib/salvo';
@@ -146,7 +149,7 @@ import {
 } from '@/modules/game/lib/testLaserPort';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { add, dot, rotate, sub, unit, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
-import { freshVitals, VITALS } from '@/modules/game/lib/vitals';
+import { freshVitals, isAlive, VITALS } from '@/modules/game/lib/vitals';
 import type { WeaponTuning } from '@/modules/game/lib/weapon';
 import { READY_WEAPON, weaponStateOf } from '@/modules/game/lib/weaponState';
 
@@ -925,6 +928,41 @@ describe('a jump made in the air', () => {
     expect(unlifted.map(({ state }) => state.player)).toEqual(
       lifted.map(({ state }) => state.player),
     );
+  });
+
+  it('is made the same with only Medics, which never lift, as with Sentinels or none', () => {
+    const medics = [TEST_MEDIC.id, TEST_MEDIC.id];
+    const withMedics = doubleJump(
+      openGame({ patrol: far, mode: 'frozen', content: TEST_MEDIC_CONTENT, drones: medics }),
+    );
+    const withSentinels = doubleJump(
+      openGame({ patrol: far, mode: 'frozen', content: TEST_MEDIC_CONTENT, drones: HER_DRONES }),
+    );
+    const alone = doubleJump(
+      openGame({ patrol: far, mode: 'frozen', content: TEST_MEDIC_CONTENT }),
+    );
+
+    expect(withMedics.flatMap(soundsOf)).toEqual(['jump', 'jump']);
+    expect(withMedics.every(({ state }) => state.drones.every((drone) => !drone.lifting))).toBe(
+      true,
+    );
+    const herPath = (played: GameStep[]) => played.map(({ state }) => state.player);
+    expect(herPath(withMedics)).toEqual(herPath(alone));
+    expect(herPath(withMedics)).toEqual(herPath(withSentinels));
+  });
+
+  it('is lifted by the Sentinel alone, of a Sentinel and a Medic', () => {
+    const played = doubleJump(
+      openGame({
+        patrol: far,
+        mode: 'frozen',
+        content: TEST_MEDIC_CONTENT,
+        drones: [TEST_DRONE.id, TEST_MEDIC.id],
+      }),
+    );
+    const lifting = played[AGAIN].state.drones.filter((drone) => drone.lifting);
+
+    expect(lifting.map(({ type }) => type)).toEqual([TEST_DRONE.id]);
   });
 
   it('lets go of her drones when she goes down on the way up', () => {
@@ -5366,5 +5404,175 @@ describe('her health, her character’s (phase 3 of the characters)', () => {
         from.vitals,
       );
     });
+  });
+});
+
+describe('her Medics, which repair her (phase 5 of the drones)', () => {
+  const [her] = TEST_MEDIC_CONTENT.characters;
+  /** A soldier far off, standing still: it fires at nobody. */
+  const FAR = [at(8, -12), at(8, -16)];
+  /** The soldiers' rifle, as a bolt of it takes 30 points off her and lands at once. */
+  const THIRTY = { speed: 120, damage: 30 };
+  /** The fixtures with the Medic, its own numbers its file's, and the soldiers' bolts taking 30. */
+  const MEDIC_TUNING: Tuning = {
+    ...defaultTuning(TEST_MEDIC_CONTENT),
+    weapons: { ...defaultTuning(TEST_MEDIC_CONTENT).weapons, [TEST_RIFLE.id]: THIRTY },
+  };
+  const FULL = MEDIC_TUNING.characters[her.id].health;
+  const RATE = TEST_MEDIC.tuning.repairRate;
+  const MEDIC = TEST_MEDIC.id;
+
+  /** A game on the open floor, standing still, with `drones` flying with her. */
+  function withDrones(drones: readonly string[]): GameSetup {
+    return openGame({
+      patrol: FAR,
+      mode: 'frozen',
+      content: TEST_MEDIC_CONTENT,
+      tuning: MEDIC_TUNING,
+      drones,
+    });
+  }
+
+  /** Up, unshielded, at full health, and a soldier's bolt a metre and a half from her chest. */
+  function struck(setup: GameSetup): GameState {
+    const start = createGameState(setup);
+    const { position } = start.player;
+    const chest = { ...position, y: position.y + 1.1 };
+    const bolt = launch(
+      EMPTY_FLIGHT,
+      { origin: { ...chest, z: chest.z - 1.5 }, target: chest },
+      THIRTY.speed,
+    ).state;
+
+    return {
+      ...start,
+      vitals: { ...freshVitals(FULL), shield: 0 },
+      bolts: { ...start.bolts, enemyType1: bolt },
+    };
+  }
+
+  /** Each of `steps` steps standing still, from `from`. */
+  function play(setup: GameSetup, from: GameState, steps: number): GameStep[] {
+    const played: GameStep[] = [];
+    let state = from;
+    for (let n = 0; n < steps; n++) {
+      const stepped = stepGame(state, { input: IDLE, dt: STEP, setup, ports: { laser: port() } });
+      played.push(stepped);
+      state = stepped.state;
+    }
+
+    return played;
+  }
+
+  it('heals her on the step a hit lands in: after its damage, a Medic’s rate a second each', () => {
+    const health = (drones: readonly string[]) => {
+      const setup = withDrones(drones);
+      const [first] = play(setup, struck(setup), 1);
+
+      return first.state.vitals.health;
+    };
+
+    // At full health before the hit, a repair first would have given her nothing.
+    expect(health([])).toBe(FULL - THIRTY.damage);
+    expect(health([MEDIC])).toBeCloseTo(FULL - THIRTY.damage + RATE * STEP, 12);
+    expect(health([MEDIC, MEDIC])).toBeCloseTo(FULL - THIRTY.damage + 2 * RATE * STEP, 12);
+    // A Sentinel repairs nothing.
+    expect(health([TEST_DRONE.id, MEDIC])).toBeCloseTo(FULL - THIRTY.damage + RATE * STEP, 12);
+  });
+
+  it('repairs from where part 5 moved the drones this step, not from where it found them', () => {
+    const setup = withDrones([MEDIC]);
+    const start = createGameState(setup);
+    const middle = {
+      ...start.player.position,
+      y: start.player.position.y + PLAYER_SIZE.height / 2,
+    };
+    const [medic] = start.drones;
+    const out = unit(sub(medic.position, middle)) ?? { x: 0, y: 1, z: 0 };
+    const range = TEST_MEDIC.tuning.repairRange;
+    // Just out of its range, on the far side of its spot: this step it closes into range.
+    const away = add(middle, {
+      x: out.x * (range + 0.05),
+      y: out.y * (range + 0.05),
+      z: out.z * (range + 0.05),
+    });
+    const from: GameState = {
+      ...start,
+      // Hit a moment ago: her own healing waits.
+      vitals: { ...freshVitals(FULL), health: FULL - 30, shield: 0, sinceHit: 0 },
+      drones: [{ ...medic, position: away }],
+    };
+    const [first] = play(setup, from, 1);
+
+    expect(Math.hypot(...Object.values(sub(away, middle)))).toBeGreaterThan(range);
+    expect(Math.hypot(...Object.values(sub(first.state.drones[0].position, middle)))).toBeLessThan(
+      range,
+    );
+    expect(first.state.vitals.health).toBeCloseTo(FULL - 30 + RATE * STEP, 12);
+  });
+
+  it('gives nothing to her once a hit downs her, nor brings her back', () => {
+    const setup = withDrones([MEDIC, MEDIC]);
+    const nearly = { ...struck(setup), vitals: { ...freshVitals(FULL), health: 10, shield: 0 } };
+    const played = play(setup, nearly, Math.round((VITALS.respawnDelay - 0.5) / STEP));
+
+    for (const { state } of played) {
+      expect(state.vitals.health).toBe(0);
+      expect(isAlive(state.vitals)).toBe(false);
+    }
+  });
+
+  it('reports her health in whole points as it comes back, one at a time', () => {
+    const setup = withDrones([MEDIC, MEDIC]);
+    const played = play(setup, struck(setup), 2 * Math.round(1 / STEP));
+    const reported = eventsOf(
+      played.map(({ events }) => events),
+      'health',
+    ).map(({ health }) => health);
+    const healed = played[played.length - 1].state.vitals.health;
+
+    // The hit, then a point at a time up to what two seconds of two Medics give back.
+    expect(healed).toBeCloseTo(FULL - THIRTY.damage + 2 * RATE * 2, 9);
+    expect(reported[0]).toBe(FULL - THIRTY.damage + 1);
+    expect(reported.every(Number.isInteger)).toBe(true);
+    expect(reported.slice(1).every((health, n) => health === reported[n] + 1)).toBe(true);
+    expect(reported.at(-1)).toBe(Math.ceil(healed));
+  });
+
+  it('leaves her own healing to wait its delay after a hit, then adds to it', () => {
+    const setup = withDrones([MEDIC]);
+    const played = play(setup, struck(setup), Math.round((VITALS.regenDelay + 1) / STEP));
+    const at = (seconds: number) => played[Math.round(seconds / STEP) - 1].state.vitals;
+    const rate = (from: number, to: number) => (at(to).health - at(from).health) / (to - from);
+
+    expect(rate(1, VITALS.regenDelay - 1)).toBeCloseTo(RATE, 6);
+    expect(at(VITALS.regenDelay - 1).sinceHit).toBeCloseTo(VITALS.regenDelay - 1, 6);
+    // Before she is back to full, which two adding up have her at soon after.
+    expect(rate(VITALS.regenDelay + 0.1, VITALS.regenDelay + 0.4)).toBeCloseTo(
+      RATE + VITALS.regenRate,
+      6,
+    );
+  });
+
+  it('has her back to full sooner with Medics than her own healing does, and no further', () => {
+    const fullAfter = (drones: readonly string[]) => {
+      const setup = withDrones(drones);
+      const played = play(setup, struck(setup), Math.round((VITALS.regenDelay + 5) / STEP));
+
+      expect(played.at(-1)?.state.vitals.health).toBe(FULL);
+      return played.findIndex(({ state }) => state.vitals.health === FULL) * STEP;
+    };
+    const alone = fullAfter([]);
+    const two = fullAfter([MEDIC, MEDIC]);
+
+    expect(alone).toBeGreaterThan(VITALS.regenDelay);
+    expect(two).toBeLessThan(VITALS.regenDelay);
+    expect(two).toBeCloseTo(THIRTY.damage / (2 * RATE), 1);
+  });
+
+  it('keeps a flight of shots for each type of drone that carries a weapon, and none for the Medic', () => {
+    const state = createGameState(withDrones([MEDIC, TEST_DRONE.id]));
+
+    expect(Object.keys(state.droneShots)).toEqual([TEST_DRONE.id]);
   });
 });

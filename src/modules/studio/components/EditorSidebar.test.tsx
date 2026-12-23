@@ -6,6 +6,7 @@ import { getI18n } from '@/lib/i18n';
 import type { Locale } from '@/lib/locale';
 import type { CharacterModel, EnemyModels } from '@/modules/game/infra/characterModels';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
+import { settingsReadBy } from '@/modules/game/lib/drones';
 import { type Tuning, TUNING_FIELDS, WEAPON_GROUPS } from '@/modules/game/lib/tuning';
 import { carriersOf, firesBeam, weaponOf } from '@/modules/game/lib/weaponRegistry';
 import type { SaveContent } from '@/modules/studio/components/ContentActions';
@@ -39,8 +40,8 @@ beforeAll(() => {
 const [FIRST, SECOND] = CONTENT.enemies;
 /** The characters, as shipped: Alice, first, whom the Character section opens on, and Moltar. */
 const [HER, HIM] = CONTENT.characters;
-/** The first type of drone, as shipped: the one the Drones section opens on. */
-const [DRONE] = CONTENT.drones;
+/** The types of drone, as shipped: the Sentinel, first, whom the Drones section opens on, and the Medic. */
+const [DRONE, MEDIC] = CONTENT.drones;
 const SOUNDS = { 'enemy-type-2_voice-1.mp3': '/voice.mp3', 'step.wav': '/step.wav' };
 
 interface RenderSidebarParams {
@@ -189,8 +190,8 @@ describe('EditorSidebar', () => {
 
     for (const [name, count] of [
       ['Character', TUNING_FIELDS.characters.length],
-      // The squad's settings, then the first type's.
-      ['Drones', TUNING_FIELDS.squad.length + TUNING_FIELDS.drones.length],
+      // The squad's settings, then those of the first type's that its capabilities read.
+      ['Drones', TUNING_FIELDS.squad.length + settingsReadBy(DRONE).size],
       ['Enemies', TUNING_FIELDS.enemies.length],
       ['Weapons', itsSettings],
     ] as const) {
@@ -918,6 +919,58 @@ describe('EditorSidebar', () => {
         kind: 'squad',
         definition: expect.objectContaining({
           tuning: { volleyGap: expect.closeTo(DEFAULT_TUNING.squad.volleyGap + 0.05, 9) },
+        }),
+      }),
+    ]);
+  });
+
+  it('picks a type of drone, shows it the sliders its capabilities read alone, and saves its file', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn<SaveContent>(async () => {});
+    const { onTuningChange } = renderSidebar({ onSave });
+    const drones = region('Drones');
+    const shown = () =>
+      within(drones)
+        .queryAllByText(/./, { selector: '[data-slot=field-label]' })
+        .map((label) => label.textContent);
+
+    // Two types: a picker, on the Sentinel, its lap and range, and nothing of a repair.
+    expect(within(drones).getByRole('combobox', { name: 'Type of drone' })).toHaveTextContent(
+      DRONE.label,
+    );
+    expect(shown()).toEqual(
+      expect.arrayContaining(['Gap between turns', 'Orbit speed', 'Orbit size', 'Range']),
+    );
+    expect(shown()).not.toContain('Repair rate');
+    expect(shown()).not.toContain('Repair range');
+
+    // The Medic: its repair, and none of an orbiter's or a shooter's.
+    await choose(user, { name: 'Type of drone', option: MEDIC.label, where: drones });
+    const rate = await findSlider('Repair rate', drones);
+    expect(await findSlider('Repair range', drones)).toHaveValue(String(MEDIC.tuning.repairRange));
+    for (const unread of ['Orbit speed', 'Orbit size', 'Range']) {
+      expect(shown()).not.toContain(unread);
+    }
+    expect(rate).toHaveValue(String(MEDIC.tuning.repairRate));
+    rate.focus();
+    await user.keyboard('{ArrowRight}');
+
+    await vi.waitFor(() =>
+      expect(latest(onTuningChange).drones[MEDIC.id].repairRate).toBe(
+        MEDIC.tuning.repairRate + 0.5,
+      ),
+    );
+    expect(latest(onTuningChange).drones[DRONE.id]).toEqual(DEFAULT_TUNING.drones[DRONE.id]);
+    expect(screen.getByText(`Differs from the project’s drones/${MEDIC.id}.json.`)).toBeVisible();
+
+    // Save to project writes the Medic's file alone, every setting of it.
+    await user.click(screen.getByRole('button', { name: 'Save to project' }));
+    expect(onSave).toHaveBeenCalledWith([
+      expect.objectContaining({
+        kind: 'drones',
+        id: MEDIC.id,
+        definition: expect.objectContaining({
+          tuning: { ...MEDIC.tuning, repairRate: MEDIC.tuning.repairRate + 0.5 },
         }),
       }),
     ]);

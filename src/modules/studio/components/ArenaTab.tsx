@@ -59,7 +59,7 @@ import {
   MAX_SEED,
   MIN_SEED,
 } from '@/modules/studio/infra/arena.schema';
-import { ARENA_SPEEDS, arenaContent, arenaLoadout } from '@/modules/studio/lib/arena';
+import { ARENA_SPEEDS, arenaContent, arenaLoadout, arenaSquad } from '@/modules/studio/lib/arena';
 
 type Status = 'loading' | 'running' | 'error';
 
@@ -157,14 +157,17 @@ export const ArenaTab: FC<ArenaTabProps> = ({
   const [initial] = useState<ArenaSettings>(() => {
     const level = openingLevel(content, initialLevel);
 
+    const character = defaultCharacter(content).id;
+
     return {
-      character: defaultCharacter(content).id,
+      character,
       type: content.enemies[0]?.id ?? '',
       level,
       count: Math.max(1, Math.min(initialCount, patrolsOf(content, level))),
       mode: 'fighting',
       untouchable: true,
       drones: false,
+      squad: arenaSquad(content, character),
       speed: 1,
       // Every arena starts on the same seed: what it rolls is the same each time it opens.
       seed: MIN_SEED,
@@ -210,14 +213,16 @@ export const ArenaTab: FC<ArenaTabProps> = ({
   const debug = usePhysicsDebug(useWatch({ control, name: 'debug' }));
   /** Whether her drones fly: the Drones switch, as it is. */
   const flying = useWatch({ control, name: 'drones' });
+  /** The type of drone in each of her slots, as picked: what flies while the switch is on. */
+  const squad = useWatch({ control, name: 'squad' });
   /**
    * What she carries: her whole arsenal on her keys, so every weapon of hers can be tried, and
-   * her own drones while they fly. A game starts with it; the switch changes the drones of the
-   * game running (`setDrones`), never starting another.
+   * the drones in her slots while they fly. A game starts with it; the switch and the slots change
+   * the drones of the game running (`setDrones`), never starting another.
    */
   const loadout = useMemo(
-    () => arenaLoadout(content, run.character, flying),
-    [content, run.character, flying],
+    () => arenaLoadout(content, run.character, flying ? squad : []),
+    [content, run.character, flying, squad],
   );
   /** Her weapons on their keys, as the controls list them. */
   const slots = useMemo(() => weaponSlots(content, loadout), [content, loadout]);
@@ -247,8 +252,17 @@ export const ArenaTab: FC<ArenaTabProps> = ({
       return;
     }
 
-    const before = settings.current;
     const next = parsed.data;
+    // Another character has slots of her own: they open on her own drones, and her game starts with
+    // them (the report that follows, with them in, starts it).
+    if (next.character !== run.character) {
+      const own = arenaSquad(content, next.character);
+      if (!sameTypes(next.squad, own)) {
+        setValue('squad', own);
+        return;
+      }
+    }
+    const before = settings.current;
     settings.current = next;
     const game = gameRef.current;
 
@@ -261,8 +275,8 @@ export const ArenaTab: FC<ArenaTabProps> = ({
     if (next.speed !== before.speed) {
       game?.setTimeScale(next.speed);
     }
-    if (next.drones !== before.drones) {
-      game?.setDrones(arenaLoadout(content, run.character, next.drones).drones);
+    if (next.drones !== before.drones || !sameTypes(next.squad, before.squad)) {
+      game?.setDrones(next.drones ? next.squad : []);
     }
     // Another level may have fewer patrols than the count: the count follows it down.
     const most = patrolsOf(content, next.level);
@@ -522,6 +536,7 @@ export const ArenaTab: FC<ArenaTabProps> = ({
             description={t('workbench.arena.drones_line')}
             control={control}
           />
+          {flying && <DroneSlots content={content} control={control} slots={squad.length} />}
         </Group>
 
         <Group title={t('workbench.arena.time')}>
@@ -766,6 +781,61 @@ const CountChoice: FC<CountChoiceProps> = ({ content, control }) => {
       options={counts.map((count) => [count, String(count)])}
       description={counts.length === 0 ? t('workbench.arena.no_patrols') : undefined}
     />
+  );
+};
+
+/** Whether two lists of types of drone are the same, slot by slot. */
+function sameTypes(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((type, slot) => type === b[slot]);
+}
+
+interface DroneSlotsProps {
+  content: Content;
+  control: ArenaControl;
+  /** How many slots she has (`carries.drones`): one picker each. */
+  slots: number;
+}
+
+/**
+ * One picker a slot of hers while her drones fly, each listing every type of drone and opening on
+ * her own loadout's (`arenaSquad`). A change flies at once (`setDrones`, through the form's
+ * report), in slot order; the game gives out the lanes by the types' order. No slot is ever empty.
+ */
+const DroneSlots: FC<DroneSlotsProps> = ({ content, control, slots }) => {
+  const { t } = useStudioTranslation();
+
+  return (
+    <>
+      {Array.from({ length: slots }, (_, slot) => (
+        <Controller
+          key={slot}
+          name={`squad.${slot}`}
+          control={control}
+          render={({ field }) => (
+            <Labelled label={t('workbench.arena.drone_slot', { slot: slot + 1 })}>
+              {(labelId) => (
+                <Select value={field.value} onValueChange={(next) => next && field.onChange(next)}>
+                  <SelectTrigger aria-labelledby={labelId} className="w-full">
+                    <SelectValue>
+                      {(value: string | null) =>
+                        content.drones.find(({ id }) => id === value)?.label ?? ''
+                      }
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {content.drones.map(({ id, label }) => (
+                      <SelectItem key={id} value={id}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </Labelled>
+          )}
+        />
+      ))}
+    </>
   );
 };
 

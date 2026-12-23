@@ -25,10 +25,10 @@ src/modules/game/
                 #   one), its three points, its shots' look and what they do (a beam's look,
                 #   for the laser), how it fires (`fire`); a launcher's rockets (`launcher`), a
                 #   grenade launcher's grenades (`grenade`), a charged shot's charge (`charge`)
-    drones/     #   a type of drone a file (sentinel.json), named for its id: label, order,
-                #   role, its capabilities (movement, targeting, abilities: each a { kind }),
-                #   the weapon it carries (weapons: one id at most, of weapons/), tuning
-                #   defaults, its colours (look)
+    drones/     #   a type of drone a file (sentinel.json, medic.json), named for its id:
+                #   label, order, role, its capabilities (movement, targeting, abilities: each
+                #   a { kind }), the weapon it carries (weapons: one id at most, of weapons/),
+                #   tuning defaults (every setting, read or not), its colours (look)
     squad.json  #   what every drone flying with her shares: volleyGap (how many fly, and of
                 #   which types, is each character's: carries.drones and her loadout's drones)
     camera.json #   the camera behind the player: where it sits and looks, over her shoulder,
@@ -259,17 +259,20 @@ src/modules/game/
                 #   of sight), pickBound and wayInShadow (the hidden place on the way somewhere,
                 #   and how to come at it unseen), searchPoints (where to look for someone)
     navigation.ts # walkable grid + A* + path smoothing, for enemies finding their way
-    drones.ts   # the player's drones: routes round the player, targeting, taking turns to fire,
-                #   and two under her feet while she rises on a jump made in the air; each of a
-                #   type, as the rules take it a DroneKind (DroneKinds, droneKindOf); the
-                #   capabilities, each kind a pure function picked by an exhaustive switch
-                #   (courseOf: orbit; markOf: nearest; canLift: lift); what it fires its
-                #   weapon (DroneWeapon, weaponOfKind; droneShotLifetime); stepDrones in passes
-                #   (tasks, movement, targeting, firing at its weapon's rate); the squad's lanes
-                #   a SquadPlan, DRONE_ROLES
+    drones.ts   # the player's drones: routes round the player, followers' spots over her
+                #   (FOLLOW_SPOTS, FOLLOW), targeting, taking turns to fire, and two under her
+                #   feet while she rises on a jump made in the air; each of a type, as the rules
+                #   take it a DroneKind (DroneKinds, droneKindOf); the capabilities, each kind a
+                #   pure function picked by an exhaustive switch (courseOf: orbit, follow;
+                #   markOf: nearest, none; canLift: lift; canRepair, repairsOwner, squadRepair:
+                #   repair), and the settings each reads (DRONE_SETTINGS_READ, settingsReadBy);
+                #   what it fires its weapon (DroneWeapon, weaponOfKind; droneShotLifetime);
+                #   stepDrones in passes (tasks, movement, targeting, firing at its weapon's
+                #   rate); the squad's lanes a SquadPlan, DRONE_ROLES
     vitals.ts   # the player's health, out of her character's (maxHealth): freshVitals, damage,
-                #   regen and respawning (stepVitals), retuneVitals (her health under a new
-                #   max); VITALS: what is the same for everyone
+                #   regen and respawning (stepVitals), repair (what her drones give back, never
+                #   past it, sinceHit left alone), retuneVitals (her health under a new max);
+                #   VITALS: what is the same for everyone
     hud.ts      # initialHud (full at her character's health); folds health reports into what
                 #   the HUD shows (and counts hits for the flash), retuneHealth (no hit);
                 #   weaponHud (which weapon is in her hand, how far her launcher has reloaded,
@@ -434,7 +437,8 @@ src/modules/game/
     enemies.ts     # createEnemyView: enemies (their type's model, or robots), mood light,
                    #   wind-up flare, health bars
     drones.ts      # createDroneView: drones in their type's colours, with an eye and a band lit
-                   #   by what they are doing, and a jet under one that lifts her
+                   #   by what they are doing (repairing her: repairsOwner, the rules' own), and
+                   #   a jet under one that lifts her
     sound.ts       # createSoundPlayer: loads the recordings, plays cues (by name, or any file
                    #   of the folder with playFile) and keeps loops going with Web Audio
   assets/
@@ -548,7 +552,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   studio names her: no name while there is one, her label from two, as
                 #   Alice and Moltar are), arena.ts (arenaContent: a roster of one on a level;
                 #   arenaLoadout(content, character, drones): the picked character's whole
-                #   arsenal, on keys 1 to 4, and her own drones or none), levelEditor.ts (the
+                #   arsenal, on keys 1 to 4, and the drones it is given; arenaSquad: a type a
+                #   slot of hers, her own loadout's), levelEditor.ts (the
                 #   Level tab's edits: moveBlock, resizeBlock,
                 #   addBlock, addPatrol…, snapped to SNAP; floorPointOf), camera.ts (the Camera
                 #   tab: CAMERA_GROUPS, withCamera, shownView: where a change is seen from);
@@ -573,7 +578,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   button's savePortrait; CHARACTER_FILES and ENEMY_FILES, in the game's content.ts, say
                 #   which file each character and type of enemy is in); editorWidth.storage.ts (loadEditorWidth / saveEditorWidth:
                 #   how wide the admin left it); the workbench's: fit.schema.ts (fitSchemaFor),
-                #   arena.schema.ts (arenaSchema, the seed), level.schema.ts (the Level tab's
+                #   arena.schema.ts (arenaSchema, the seed, the squad: a type a slot),
+                #   level.schema.ts (the Level tab's
                 #   forms: LEVEL_FIELDS, blockFormSchema, newLevelSchemaFor)
   engine/       # modelPreview.ts: createModelPreview (the model on its own, turning, for the
                 #   editor), createFitPreview (the character as the game draws it, weapon in hand,

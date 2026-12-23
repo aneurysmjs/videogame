@@ -41,6 +41,7 @@ import {
   type DroneOwner,
   droneShotLifetime,
   resizeDrones,
+  squadRepair,
   type SquadPlan,
   stepDrones,
   weaponOfKind,
@@ -192,6 +193,7 @@ import type { Tuning } from '@/modules/game/lib/tuning';
 import { add, dot, rotate, sub, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
 import {
   freshVitals,
+  repair,
   isAlive,
   retuneVitals,
   stepVitals,
@@ -536,7 +538,10 @@ export interface GameState {
   /** Where each enemy is in its sounds (`lib/enemySounds.ts`). */
   enemySounds: EnemySoundTrack[];
   drones: Drone[];
-  /** Each type of drone's shots in flight, by type: every type in the content, flying or not. */
+  /**
+   * Each type of drone's shots in flight, by type: every type in the content that carries a weapon,
+   * flying or not. A type with none (the Medic) never fires, and has no flight.
+   */
   droneShots: DroneShots;
   /** The pieces of what the laser has cut up. */
   fragments: Fragments;
@@ -580,7 +585,11 @@ export function createGameState(setup: GameSetup): GameState {
     backblasts: NO_BACKBLASTS,
     enemySounds: [],
     drones,
-    droneShots: Object.fromEntries(content.drones.map(({ id }) => [id, EMPTY_FLIGHT])),
+    droneShots: Object.fromEntries(
+      content.drones
+        .filter((definition) => droneWeaponOf(definition, content.weapons) !== null)
+        .map(({ id }) => [id, EMPTY_FLIGHT]),
+    ),
     fragments: NO_FRAGMENTS,
     clatter: CLATTER.together,
     noises: [],
@@ -1240,8 +1249,9 @@ export interface StepGameParams<S, P extends CutPiece> {
  * 9. the laser: its beam, on as part 4 found it, cast, swept, traced, and each cut made at once
  *    (of an enemy, which takes all its health, a rocket in flight or a piece), so the rest of the
  *    step's beam meets the pieces;
- * 10. the enemies' bolts, each type's damage taken off her, her health (`stepVitals`), and her
- *    respawn;
+ * 10. the enemies' bolts, each type's damage taken off her, what her drones repair (`squadRepair`,
+ *    `repair`: after every hurt of the step, from the drones as part 5 moved them), her health
+ *    (`stepVitals`), and her respawn;
  * 11. the enemies' own sounds (`stepEnemySounds`), now that who moved, fought and fell is settled.
  *
  * Returns the game after it, what it caused outside itself (sounds, muzzle flashes, the score,
@@ -2029,7 +2039,7 @@ export function stepGame<S, P extends CutPiece>(
   }
 
   // 10. Enemy bolts fly, and hurt the player when they land: each type's take its weapon's damage
-  // off her, all together (`lib/damage.ts`).
+  // off her, all together (`lib/damage.ts`). Then what her drones repair, and her own healing.
   for (const { id: type } of content.enemies) {
     const flown = stepFlight(bolts[type], {
       level,
@@ -2053,7 +2063,26 @@ export function stepGame<S, P extends CutPiece>(
       },
     ).vitals;
   }
-  const ticked = stepVitals(vitals, { dt, maxHealth: characterTuningOf(setup).health });
+  // Her drones that repair her give back what they do (`squadRepair`): after this step's hurts, so
+  // a hit is healed from the step it lands, and from the drones as part 5 moved them. Her own
+  // regeneration waits on, a repair being no quiet spell (`repair` leaves `sinceHit` alone); the
+  // two add up, clamped at her health, so their order changes nothing, and a repair before
+  // `stepVitals` is never given to the fresh vitals of a respawn.
+  const maxHealth = characterTuningOf(setup).health;
+  vitals = repair(vitals, {
+    points: squadRepair(drones, {
+      kinds: droneKinds,
+      patient: {
+        position: player.position,
+        health: vitals.health,
+        maxHealth,
+        alive: isAlive(vitals),
+      },
+      dt,
+    }),
+    maxHealth,
+  });
+  const ticked = stepVitals(vitals, { dt, maxHealth });
   vitals = ticked.vitals;
   if (alive && !isAlive(vitals)) {
     heard(hear('playerDown', null, ears));

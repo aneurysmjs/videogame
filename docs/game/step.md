@@ -80,11 +80,15 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     world, stepped once, there, then read), in one call (`stepProjectiles`, see Weapons), every
     burst an explosion and a dud rocket's hit a blow; the backblasts of the rockets fired this
     step, whoever is behind a tube hurt and thrown; the pieces; the laser's beam, on while its trigger is held, a cut a step at most;
-    bolts, health and respawn (going down ends a switch on the weapon picked); the enemies' own
+    bolts, what her drones repair (`squadRepair`, from the drones as this step moved them, after
+    the bolts' damage so a hit is repaired from the step it lands, and never when it downs her),
+    health and respawn (going down ends a switch on the weapon picked); the enemies' own
     sounds. **Tests pin it by its
     effects** (`game.test.ts`): enemies see her where the step found her (they move first), a
-    noise is heard in the step after it was made, and a cut's pieces are what the rest of the
-    step's beam meets. Each of them fails with its part moved. Move a part only with a test
+    noise is heard in the step after it was made, a cut's pieces are what the rest of the
+    step's beam meets, a Medic repairs her on the step a hit lands in (at full health before
+    it, a repair first would give nothing), and from where this step moved it (one just out of
+    range as the step begins, in range after its move, repairs). Each of them fails with its part moved. Move a part only with a test
     that says why.
   - **Every hurt goes through the damage resolver** (`resolveDamage`, `lib/damage.ts`, see
     Weapons) in the part that caused it: the hits (her shots and the drones', one call), each

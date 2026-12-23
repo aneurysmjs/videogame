@@ -143,10 +143,17 @@ editor.
   there, on keys 1 to 4 (`arenaLoadout(content, character, drones)`, since phase 5 of the
   loadout: her own is two), so every weapon is tried without the loadout screen; the bar and the
   controls hint list all four, and the HUD's max is her file's health (Moltar's "of 125"). **Its
-  Drones switch** (off as it opens) flies her own drones (her file's loadout's: two Sentinels)
-  or none: a game starts with them as it says, and flipping it changes the drones of the game
-  running (`Game.setDrones`, since phase 4 of the drone plan: how many fly is a loadout's, no
-  setting), never starting another. None is under her slots, which only a pick is held to. The character,
+  Drones switch** (off as it opens) flies her drones or none: a game starts with them as it
+  says, and flipping it changes the drones of the game running (`Game.setDrones`, since phase 4
+  of the drone plan: how many fly is a loadout's, no setting), never starting another. **While
+  it is on, one picker a slot of hers** ("Drone 1", "Drone 2"…, as many as her
+  `carries.drones`; `ArenaForm.squad`, since phase 5 of the drone plan), each listing every type
+  of drone and opening on her own loadout's (`arenaSquad`: two Sentinels), so an admin flies a
+  Medic, which no player can yet. A change flies at once (`setDrones` with the types in slot
+  order), in the game running; no slot is ever empty. Picking another character opens the
+  slots on his own drones, and his game starts with them. A Medic kept through a change swings
+  round to its spot within a second (see [docs/game/enemies-and-drones.md](game/enemies-and-drones.md),
+  The Medic). The character,
   the level, the type, how many and the seed start a new game (the seed only when asked: Restart, Enter,
   New); what the enemies do, the player untouchable, the drones and the speed (1, ½, ¼, ⅒) go
   to the game running through the handle. Pause, then One step (or Escape on the game). **The

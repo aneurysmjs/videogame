@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { levelOf } from '@/modules/game/lib/content';
 import {
   TEST_CONTENT,
+  TEST_DRONE,
   TEST_HER_FOUR,
   TEST_LEVEL_DEFINITION,
+  TEST_MEDIC,
+  TEST_MEDIC_CONTENT,
   TEST_RIFLE,
 } from '@/modules/game/lib/fixtures';
-import { arenaContent, arenaCount, arenaLoadout } from '@/modules/studio/lib/arena';
+import { arenaContent, arenaCount, arenaLoadout, arenaSquad } from '@/modules/studio/lib/arena';
 
 /** The test content with the runner never spawning. */
 const NO_RUNNERS = {
@@ -72,17 +75,22 @@ describe('arenaCount', () => {
 describe('arenaLoadout', () => {
   const [player] = TEST_CONTENT.characters;
 
+  /** Her slots as the arena opens them: her own drones. */
+  const own = arenaSquad(TEST_CONTENT, player.id);
+
   it('is the character’s whole arsenal on her keys in its order, over her cap of two', () => {
     expect(player.loadout.weapons).toHaveLength(2);
-    expect(arenaLoadout(TEST_CONTENT, player.id, true)).toEqual(TEST_HER_FOUR);
+    expect(arenaLoadout(TEST_CONTENT, player.id, own)).toEqual(TEST_HER_FOUR);
   });
 
-  it('flies her own drones while they are switched on, and none while they are off', () => {
-    expect(arenaLoadout(TEST_CONTENT, player.id, true).drones).toEqual(player.loadout.drones);
-    expect(arenaLoadout(TEST_CONTENT, player.id, false)).toEqual({
+  it('flies the drones it is given: her slots’ while they are switched on, none while off', () => {
+    expect(arenaLoadout(TEST_CONTENT, player.id, own).drones).toEqual(player.loadout.drones);
+    expect(arenaLoadout(TEST_CONTENT, player.id, [])).toEqual({
       ...TEST_HER_FOUR,
       drones: [],
     });
+    const mixed = [TEST_MEDIC.id, TEST_DRONE.id, TEST_MEDIC.id, TEST_DRONE.id];
+    expect(arenaLoadout(TEST_MEDIC_CONTENT, player.id, mixed).drones).toEqual(mixed);
   });
 
   it('is the picked character’s own, of two', () => {
@@ -90,18 +98,56 @@ describe('arenaLoadout', () => {
     const him = { ...player, id: 'him', label: 'Him', order: player.order + 1, arsenal };
     const two = { characters: [player, him] };
 
-    expect(arenaLoadout(two, 'him', false)).toEqual({
+    expect(arenaLoadout(two, 'him', [])).toEqual({
       character: 'him',
       weapons: arsenal,
       drones: [],
     });
-    expect(arenaLoadout(two, player.id, true)).toEqual(TEST_HER_FOUR);
-    expect(() => arenaLoadout(two, 'ghost', true)).toThrow('No character "ghost"');
+    expect(arenaLoadout(two, player.id, own)).toEqual(TEST_HER_FOUR);
+    expect(() => arenaLoadout(two, 'ghost', own)).toThrow('No character "ghost"');
   });
 
   it('is as many as she has keys, of an arsenal of more', () => {
     const five = { characters: [{ ...player, arsenal: [...player.arsenal, TEST_RIFLE.id] }] };
 
-    expect(arenaLoadout(five, player.id, true).weapons).toEqual(TEST_HER_FOUR.weapons);
+    expect(arenaLoadout(five, player.id, own).weapons).toEqual(TEST_HER_FOUR.weapons);
+  });
+});
+
+describe('arenaSquad', () => {
+  const [player] = TEST_CONTENT.characters;
+
+  it('is one type a slot of hers, each her own loadout’s', () => {
+    expect(player.carries.drones).toBe(4);
+    expect(arenaSquad(TEST_CONTENT, player.id)).toEqual(player.loadout.drones);
+  });
+
+  it('fills every slot: one her own loadout leaves empty takes the first type there is', () => {
+    const short = {
+      ...TEST_MEDIC_CONTENT,
+      characters: [{ ...player, loadout: { ...player.loadout, drones: [TEST_MEDIC.id] } }],
+    };
+
+    expect(arenaSquad(short, player.id)).toEqual([
+      TEST_MEDIC.id,
+      TEST_DRONE.id,
+      TEST_DRONE.id,
+      TEST_DRONE.id,
+    ]);
+  });
+
+  it('is as many as her slots, none for a character who flies none', () => {
+    const none = {
+      ...TEST_CONTENT,
+      characters: [
+        {
+          ...player,
+          carries: { ...player.carries, drones: 0 },
+          loadout: { ...player.loadout, drones: [] },
+        },
+      ],
+    };
+
+    expect(arenaSquad(none, player.id)).toEqual([]);
   });
 });

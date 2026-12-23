@@ -1,6 +1,6 @@
 /**
- * The player's health as plain data plus pure functions: taking hits, healing back, going down
- * and coming back. Kept apart from `physics.ts`, which only knows how the body moves. How much
+ * The player's health as plain data plus pure functions: taking hits, healing back (by herself, and
+ * by her drones: `repair`), going down and coming back. Kept apart from `physics.ts`, which only knows how the body moves. How much
  * health she has is her character's (`CharacterTuning.health`), given as `maxHealth`; the rest
  * (`VITALS`) is the same for everyone.
  */
@@ -106,6 +106,28 @@ export function stepVitals(vitals: Vitals, { dt, maxHealth }: StepVitalsParams):
     },
     respawned: false,
   };
+}
+
+export interface RepairParams {
+  /** Points of health her drones give back this step (`squadRepair`, `lib/drones.ts`). */
+  points: number;
+  /** Her character's health as tuned now: a repair takes her up to it, never past it. */
+  maxHealth: number;
+}
+
+/**
+ * Her vitals with `points` of health given back by her drones (`squadRepair`): up to `maxHealth`,
+ * never past it, and never while she is down (no repair brings her back). It is no regeneration:
+ * the seconds since her last hit (`sinceHit`) stay as they are, so her own healing still waits
+ * `regenDelay` after a hit, and a repair adds to it once it starts. Nothing to give, or nobody to
+ * give it to, and she is as she was (the same object).
+ */
+export function repair(vitals: Vitals, { points, maxHealth }: RepairParams): Vitals {
+  if (points <= 0 || !isAlive(vitals) || vitals.health >= maxHealth) {
+    return vitals;
+  }
+
+  return { ...vitals, health: Math.min(maxHealth, vitals.health + points) };
 }
 
 export interface RetuneVitalsParams {

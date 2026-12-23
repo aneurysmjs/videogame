@@ -320,6 +320,8 @@ const TEST_DRONE_TUNING: DroneTuning = {
   orbitSpeed: 1,
   orbitSize: 1,
   range: 11,
+  repairRate: 0,
+  repairRange: 6,
 };
 
 /** Drones taking turns 0.6 s apart. */
@@ -797,7 +799,52 @@ export const TEST_DRONE: DroneDefinition = {
   abilities: [{ kind: 'lift' }],
   weapons: [TEST_DRONE_GUN.id],
   tuning: TEST_DRONE_TUNING,
-  look: { body: '#3b4a5a', idle: '#2fc4e0', locked: '#b5f4ff', firing: '#ffffff', off: '#22404a' },
+  look: {
+    body: '#3b4a5a',
+    idle: '#2fc4e0',
+    locked: '#b5f4ff',
+    firing: '#ffffff',
+    repairing: '#7dffb0',
+    off: '#22404a',
+  },
+};
+
+/**
+ * The test Medic's numbers: 4 points of her health a second, within 6 m. Its lap and its range are
+ * there as every type has every setting, and nothing reads them.
+ */
+const TEST_MEDIC_TUNING: DroneTuning = {
+  orbitSpeed: 1,
+  orbitSize: 1,
+  range: 11,
+  repairRate: 4,
+  repairRange: 6,
+};
+
+/**
+ * A second type of drone, made only of fixture data: it follows her (a spot of its own), aims at
+ * nothing, carries no weapon and repairs her, 4 points a second within 6 m (`TEST_MEDIC_TUNING`).
+ * In no content until a test puts it in (`TEST_MEDIC_CONTENT`), as `TEST_BURST_RIFLE`.
+ */
+export const TEST_MEDIC: DroneDefinition = {
+  id: 'test-medic',
+  label: 'Test medic',
+  order: 2,
+  notes: '',
+  role: 'support',
+  movement: { kind: 'follow' },
+  targeting: { kind: 'none' },
+  abilities: [{ kind: 'repair' }],
+  weapons: [],
+  tuning: TEST_MEDIC_TUNING,
+  look: {
+    body: '#3a4d42',
+    idle: '#2fbf74',
+    locked: '#b5ffd6',
+    firing: '#ffffff',
+    repairing: '#8cffbe',
+    off: '#1d3d2c',
+  },
 };
 
 const HER_FOUR = [TEST_GUN.id, TEST_LAUNCHER.id, TEST_GRENADE_LAUNCHER.id, TEST_LASER.id];
@@ -905,6 +952,12 @@ export const TEST_CONTENT: Content = {
   props: [TEST_PROP],
   levels: [TEST_LEVEL_DEFINITION],
 };
+
+/**
+ * `TEST_CONTENT` with `TEST_MEDIC` among its types of drone, after `TEST_DRONE` (its order is 2): a
+ * game on it can fly Medics. `TEST_CONTENT` keeps its one type.
+ */
+export const TEST_MEDIC_CONTENT: Content = { ...TEST_CONTENT, drones: [TEST_DRONE, TEST_MEDIC] };
 
 /**
  * `TEST_CONTENT` with switches that take time: her gun, grenade launcher and laser `TEST_SWITCH`

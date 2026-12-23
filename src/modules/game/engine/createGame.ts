@@ -71,6 +71,7 @@ import {
 } from '@/modules/game/lib/clock';
 import { type Content, defaultTuning, type Loadout } from '@/modules/game/lib/content';
 import { type LaserPort, PIECE_KIND } from '@/modules/game/lib/cuttables';
+import type { DroneKinds } from '@/modules/game/lib/drones';
 import { type EnemyMode, type EnemyType, spawningTypes } from '@/modules/game/lib/enemies';
 import {
   createGameState,
@@ -84,6 +85,7 @@ import {
   aimAreaOf,
   aimTurnOf,
   chargeOf,
+  droneKindsOf,
   herHeats,
   herMagazines,
   launcherWait,
@@ -324,6 +326,12 @@ export interface CreateGameParams {
   lowTier?: boolean;
 }
 
+/** Each type of drone as the rules take it, and the tuning it was made from. */
+interface TunedKinds {
+  tuning: Tuning;
+  kinds: DroneKinds;
+}
+
 interface MeasureParams {
   timestamp: number;
   started: number;
@@ -480,6 +488,15 @@ export function createGame(
   );
 
   const droneView = createDroneView(scene, { definitions: content.drones });
+  /** The types of drone as the drones' view asks them, made again only when the tuning changes. */
+  let tunedKinds: TunedKinds | null = null;
+  const droneKindsAt = (tuning: Tuning): DroneKinds => {
+    if (tunedKinds?.tuning !== tuning) {
+      tunedKinds = { tuning, kinds: droneKindsOf({ content, tuning }) };
+    }
+
+    return tunedKinds.kinds;
+  };
   /**
    * Each type of drone's shots, drawn as its weapon's shots: only the types that carry one (one
    * with none never fires).
@@ -666,7 +683,7 @@ export function createGame(
       dispose: () => enemyView.dispose(),
     },
     {
-      sync: ({ state: now, alpha, elapsed }) =>
+      sync: ({ state: now, alpha, elapsed, tuning }) =>
         droneView.sync({
           previous: now.before.drones,
           current: now.drones,
@@ -675,6 +692,13 @@ export function createGame(
           camera,
           fade: follow.lens(),
           powered: isAlive(now.vitals),
+          kinds: droneKindsAt(tuning),
+          patient: {
+            position: now.player.position,
+            health: now.vitals.health,
+            maxHealth: characterTuningOf({ tuning, character: playerCharacter }).health,
+            alive: isAlive(now.vitals),
+          },
         }),
       dispose: () => droneView.dispose(),
     },

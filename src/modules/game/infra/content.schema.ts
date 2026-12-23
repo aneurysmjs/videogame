@@ -298,16 +298,19 @@ export const characterDefinitionSchema = z.strictObject({
 /** How a type of drone flies: one of the kinds `lib/drones.ts` has a rule for. */
 const droneMovementSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('orbit') }),
+  z.strictObject({ kind: z.literal('follow') }),
 ]) satisfies z.ZodType<DroneMovement>;
 
 /** Whom a type of drone shoots: one of the kinds `lib/drones.ts` has a rule for. */
 const droneTargetingSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('nearest') }),
+  z.strictObject({ kind: z.literal('none') }),
 ]) satisfies z.ZodType<DroneTargeting>;
 
 /** What else a type of drone can do: one of the kinds `lib/drones.ts` has a rule for. */
 const droneAbilitySchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('lift') }),
+  z.strictObject({ kind: z.literal('repair') }),
 ]) satisfies z.ZodType<DroneAbility>;
 
 export const droneDefinitionSchema = z.strictObject({
@@ -327,6 +330,7 @@ export const droneDefinitionSchema = z.strictObject({
     idle: colourSchema,
     locked: colourSchema,
     firing: colourSchema,
+    repairing: colourSchema,
     off: colourSchema,
   }),
 }) satisfies z.ZodType<DroneDefinition>;

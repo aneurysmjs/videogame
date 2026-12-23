@@ -21,8 +21,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **Kinds are code, instances are data.** The code knows what an enemy, a named sound, a
     weapon is; the files say which there are. A new way of fighting is still code: a type of
     drone's capabilities (`movement`, `targeting`, `abilities`) each name a kind the code has a
-    rule for (`orbit`, `nearest`, `lift`), and a new kind is a rule in `lib/drones.ts` and a
-    `case` in its `switch`.
+    rule for (`orbit` or `follow`, `nearest` or `none`, `lift` and `repair`), and a new kind is a
+    rule in `lib/drones.ts`, a `case` in its `switch`, and a row of `DRONE_SETTINGS_READ` naming
+    the settings it reads.
   - **One check, three users.** The schemas (`readContent`: every file parses, one character at
     least, ids and orders unique (the characters' and the enemies'), sorted by `order`, a level,
     a prop or a weapon named for its id, every character, enemy and type of drone carrying a weapon
@@ -32,7 +33,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     character's holds and every enemy's over a barricade and at the eye, grip before support, a
     grenade launcher a character's only and firing grenades, a salvo within its launcher's reach
     and magazine, a magazine, a hitscan, a handling and a beam only on a character's weapons, a
-    type of drone's weapon one that fires shots that fly with no magazine, handling or charge, a
+    type of drone's weapon one that fires shots that fly with no magazine, handling or charge, and
+    none on a type that aims at nothing, a
     heat only on a beam, a character's specials none yet,
     a weapon on one of a character's keys only and one weapon to an id (the weapons' part is
     `weaponProblems`, `lib/weaponRegistry.ts`), the laser's hum under an enemy's shot, a level names only
@@ -196,8 +198,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   `tuning.characters.<id>`, all with the same rows (`TUNING_FIELDS.characters`; `stepPlayer`
   takes the played one's `speed`, `stepVitals` her `health`), the drones' `DroneTunings`
   (`lib/drones.ts`): one `DroneTuning` per type of drone, at `tuning.drones.<id>`, all with the
-  same rows (`TUNING_FIELDS.drones`: how fast and how far out it laps, its range; how often it
-  fires is its weapon's rate, below), the squad's `SquadTuning` at `tuning.squad` (`volleyGap`:
+  same rows (`TUNING_FIELDS.drones`: how fast and how far out it laps, its range, how much it
+  repairs a second and from how far, `repairRate` and `repairRange`; every type has every row,
+  the editor showing a type those its capabilities read, `settingsReadBy`; how often it fires is
+  its weapon's rate, below), the squad's `SquadTuning` at `tuning.squad` (`volleyGap`:
   `TUNING_FIELDS.squad`, whose row keeps its `tuning.drones.…` text; how many fly is her
   loadout's, not a setting, since phase 4 of the drone plan), and
   the enemies' `EnemyTunings` (`lib/enemies.ts`): one `EnemyTuning` per type, at

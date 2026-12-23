@@ -32,7 +32,13 @@ export interface ArenaForm {
   count: number;
   mode: EnemyMode;
   untouchable: boolean;
+  /** Whether her drones fly: the Drones switch. */
   drones: boolean;
+  /**
+   * The type of drone in each of her slots, in slot order (`arenaSquad` as it opens): what flies
+   * while `drones` is on. Every slot is filled.
+   */
+  squad: string[];
   speed: number;
   seed: string;
   /** The physics debug view drawn over the game. */
@@ -56,6 +62,7 @@ export const arenaSchema = z.strictObject({
   mode: z.enum(ENEMY_MODES as [EnemyMode, ...EnemyMode[]]),
   untouchable: z.boolean(),
   drones: z.boolean(),
+  squad: z.array(z.string().min(1)),
   speed: z.number().refine((speed) => ARENA_SPEEDS.includes(speed), SPEED_MESSAGE),
   seed: seedSchema,
   debug: z.boolean(),
