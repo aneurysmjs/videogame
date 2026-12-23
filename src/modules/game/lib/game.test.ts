@@ -16,6 +16,8 @@ import {
   type CharacterDefinition,
   type WeaponDefinition,
 } from '@/modules/game/lib/content';
+import { droneKindsOf } from '@/modules/game/lib/droneKinds';
+import { squadRepair } from '@/modules/game/lib/drones';
 import { type Enemy, ENEMY, enemyBox, offItsFeet } from '@/modules/game/lib/enemies';
 import { EXPLOSION } from '@/modules/game/lib/explosions';
 import { intervalOf } from '@/modules/game/lib/fire';
@@ -5525,5 +5527,140 @@ describe('her Medics, which repair her (phase 5 of the drones)', () => {
     const state = createGameState(withDrones([MEDIC, TEST_DRONE.id]));
 
     expect(Object.keys(state.droneShots)).toEqual([TEST_DRONE.id]);
+  });
+});
+
+describe('a game’s state through JSON', () => {
+  /** Two Sentinels and a Medic fly with her. */
+  const SQUAD = [TEST_DRONE.id, TEST_MEDIC.id, TEST_DRONE.id];
+  const MEDIC_TUNING = defaultTuning(TEST_MEDIC_CONTENT);
+  /** Her four weapons on keys 1 to 4, and her squad, on the fixtures' level, enemies fighting. */
+  const SETUP = gameSetup({
+    content: TEST_MEDIC_CONTENT,
+    level: 'test-level',
+    tuning: MEDIC_TUNING,
+    seed: 3,
+    loadout: { ...TEST_HER_FOUR, drones: SQUAD },
+  });
+  const KINDS = droneKindsOf({ content: TEST_MEDIC_CONTENT, tuning: MEDIC_TUNING });
+  /** How long the game is, and every how many steps its state is compared. */
+  const STEPS = 1800;
+  const EVERY = 3;
+  let rapier: RapierModule;
+
+  beforeAll(async () => {
+    rapier = await loadPhysics();
+  });
+
+  /**
+   * Her player here: each ten seconds she walks, backs up, strafes and jumps twice (the second in
+   * the air, the lift) without firing, for the enemies to fire at her, then takes up each of her
+   * weapons in turn (bursts of her gun, a rocket a half second, her grenade launcher held, then
+   * her laser swept, onto a piece at the end), aimed at the nearest enemy up.
+   */
+  function everything({ n, state, yaw }: ScriptParams): GameInput {
+    const feet = state.player.position;
+    const away = (point: Vec3) => Math.hypot(point.x - feet.x, point.z - feet.z);
+    const [nearest] = state.enemies
+      .filter((enemy) => enemy.downFor === null)
+      .sort((a, b) => away(a.position) - away(b.position));
+    const [piece] = state.fragments.bodies;
+    const cycle = n % 600;
+    const quiet = cycle < 180;
+    const key = cycle < 240 ? 1 : cycle < 320 ? 2 : cycle < 400 ? 3 : 4;
+    const onPiece = key === 4 && cycle >= 540 && piece;
+    const target = onPiece
+      ? piece.position
+      : nearest
+        ? { ...nearest.position, y: nearest.position.y + 0.9 + 0.3 * Math.sin(n / 7) }
+        : { x: feet.x, y: 0, z: feet.z - 10 };
+    const camera = {
+      x: feet.x + Math.sin(yaw) * 3,
+      y: feet.y + 2.2,
+      z: feet.z + Math.cos(yaw) * 3,
+    };
+    const pressed = key === 2 && cycle % 30 === 0;
+
+    return {
+      intent: {
+        forward: cycle < 60 ? 1 : cycle < 80 ? -1 : 0,
+        strafe: cycle >= 80 && cycle < 110 ? 1 : 0,
+        turn: key === 4 && cycle >= 460 ? (n % 40 < 20 ? 1 : -1) : 0,
+        jump: cycle === 30 || cycle === 38,
+      },
+      cameraYaw: yaw,
+      trigger: {
+        held: !quiet && (key === 1 ? cycle % 30 < 20 : key !== 2 || pressed),
+        pressed,
+      },
+      pick: key,
+      aim: aimAt(target, camera),
+    };
+  }
+
+  /** Whether a drone of hers repairs her in `state` (`squadRepair`, as the step asks it). */
+  function repairing({ drones, player, vitals }: GameState): boolean {
+    const maxHealth = characterTuningOf(SETUP).health;
+    const patient = { position: player.position, health: vitals.health, maxHealth, alive: true };
+
+    return isAlive(vitals) && squadRepair(drones, { kinds: KINDS, patient, dt: STEP }) > 0;
+  }
+
+  /** The Medics in `state`, as it is and as its step began. */
+  const medicsOf = ({ drones, before }: GameState) =>
+    [...drones, ...before.drones].filter(({ type }) => type === TEST_MEDIC.id);
+
+  it('goes through JSON and back unchanged, with every part of a game in it', () => {
+    const world = createPhysicsWorld(rapier, { level: SETUP.level });
+    onTestFinished(() => world.dispose());
+    const port = createBoxLaserPort();
+    const compared: GameState[] = [];
+    let state = createGameState(SETUP);
+    let yaw = Math.PI;
+
+    for (let n = 0; n < STEPS; n++) {
+      const input = everything({ n, state, yaw });
+      const stepped = stepGame(state, {
+        input,
+        dt: STEP,
+        setup: SETUP,
+        ports: { laser: port, bodies: world },
+      });
+      state = stepped.state;
+      yaw = stepped.cameraYaw;
+      if (n % EVERY === 0) {
+        compared.push(state);
+      }
+    }
+
+    // Each part of a game is in the states compared.
+    expect({
+      droneShot: compared.some(
+        ({ droneShots }) => droneShots[TEST_DRONE.id].projectiles.length > 0,
+      ),
+      rocket: compared.some(({ rockets }) => rockets.flying.length > 0),
+      grenade: compared.some(({ grenades }) => grenades.flying.length > 0),
+      piece: compared.some(({ fragments }) => fragments.bodies.length > 0),
+      repair: compared.some(repairing),
+      sentinelFired: compared.some(({ drones }) =>
+        drones.some(({ type, sinceShot }) => type === TEST_DRONE.id && sinceShot !== null),
+      ),
+      medicNeverFired: compared.every((each) =>
+        medicsOf(each).every(({ sinceShot }) => sinceShot === null),
+      ),
+    }).toEqual({
+      droneShot: true,
+      rocket: true,
+      grenade: true,
+      piece: true,
+      repair: true,
+      sentinelFired: true,
+      medicNeverFired: true,
+    });
+    expect(medicsOf(state)).toHaveLength(2);
+
+    for (const each of compared) {
+      expect(JSON.parse(JSON.stringify(each))).toStrictEqual(each);
+    }
   });
 });

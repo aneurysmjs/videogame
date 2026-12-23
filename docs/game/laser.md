@@ -193,8 +193,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     piece is, to the others, its box cut down by the planes that made it (`cuts`), so the two
     halves of a cut meet exactly on the cut. They last `lifetime` seconds, at most `limit` (40)
     of those not yet fading at once (`lasting`; a crumb is born fading), holding at most
-    `PIECE_BUDGET.triangles` (150,000) between them (`CutPiece.triangles`, from its mesh):
-    past either, the oldest go early, then the cut's own smallest.
+    `PIECE_BUDGET.triangles` (150,000) between them (`CutPiece.triangles`, from its mesh; a
+    piece given none, as the tests' box port's, counts none and has no `triangles` key, so the
+    state stays plain JSON): past either, the oldest go early, then the cut's own smallest.
     **A fast piece is not braked, nor lost through a block** (F8): nothing goes faster than
     `maxSpeed` (20 m/s) unless it was born faster (`Fragment.topSpeed`: a missile's halves fly
     on at its speed), and a step is taken in up to eight parts while a piece awake moves more

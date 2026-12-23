@@ -595,6 +595,18 @@ describe('bodiesAfterCut', () => {
     expect(crumb.burning).toBe(true);
   });
 
+  it('carries the triangles a piece is drawn with, and leaves the key out when it has none', () => {
+    const [counted, uncounted] = bodiesAfterCut(solid, level, [
+      { ...halves[0], triangles: 12 },
+      halves[1],
+    ]);
+
+    expect(counted.triangles).toBe(12);
+    // Not `triangles: undefined`, which JSON would drop: the state goes through JSON unchanged.
+    expect('triangles' in uncounted).toBe(false);
+    expect(JSON.parse(JSON.stringify(uncounted))).toStrictEqual(uncounted);
+  });
+
   it('turns everything with the solid', () => {
     // A quarter turn about y: the solid's x is the world's -z.
     const quarter = turned(vec(0, 1, 0), Math.PI / 2);

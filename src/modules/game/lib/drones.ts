@@ -74,8 +74,12 @@ export interface Drone {
   facing: number;
   /** The id of the enemy it is shooting at, or `null` with none in reach. */
   target: number | null;
-  /** Seconds since it last fired (`Infinity` if it never has). */
-  sinceShot: number;
+  /**
+   * Seconds since it last fired, or `null` until it first does (a drone just made, or flown in by
+   * a change of squad): one with no weapon keeps `null` for ever. Not `Infinity`, which JSON
+   * writes as `null`: the game's state goes through JSON and back unchanged.
+   */
+  sinceShot: number | null;
   /** Whether it is under its owner's feet, lifting them (`DroneOwner.lifted`), not on its lap. */
   lifting: boolean;
 }
@@ -955,9 +959,14 @@ function followerRanks(movements: readonly DroneMovement[]): number[] {
   return movements.map((movement) => (followsSpot(movement) ? followers++ : followers));
 }
 
-/** Whether another drone fired a moment ago: then it is not this one's turn. */
+/**
+ * Whether another drone fired a moment ago: then it is not this one's turn. One that has never
+ * fired (`sinceShot` `null`) never did.
+ */
 function someoneElseFired(drones: readonly Drone[], index: number, volleyGap: number): boolean {
-  return drones.some((other, i) => i !== index && other.sinceShot < volleyGap);
+  return drones.some(
+    ({ sinceShot }, i) => i !== index && sinceShot !== null && sinceShot < volleyGap,
+  );
 }
 
 /**
@@ -985,7 +994,7 @@ export function createDrones(owner: Vec3, facing: number, { types, kinds }: Squa
       angle,
       facing,
       target: null,
-      sinceShot: Infinity,
+      sinceShot: null,
       lifting: false,
     };
   });
@@ -1065,7 +1074,7 @@ export function resizeDrones(
           angle,
           facing: owner.facing,
           target: null,
-          sinceShot: Infinity,
+          sinceShot: null,
           lifting: false,
         };
   });
@@ -1119,9 +1128,10 @@ export interface DronesStep {
  * 3. **Targeting**: what each shoots at, from where it now is (`markOf`, its type's `targeting`).
  *    One lifting is busy: it holds fire, and looks the way the owner does.
  * 4. **Firing**: in lane order, each one whose type carries a weapon (`DroneKind.weapon`) and
- *    whose interval is up (its weapon's rate: `intervalOf`), when it is its turn. Each sees the
- *    drones before it as they are this step (one that fired has just fired) and those after it as
- *    they were, so two never fire at once. One with no weapon never fires, and aims all the same.
+ *    whose interval is up (its weapon's rate: `intervalOf`), or that has never fired (`sinceShot`
+ *    `null`), when it is its turn. Each sees the drones before it as they are this step (one that
+ *    fired has just fired) and those after it as they were, so two never fire at once. One with
+ *    no weapon never fires, and aims all the same.
  *
  * Returns the shots fired this step (at most one with any volley gap: they take turns), for the
  * engine to launch.
@@ -1181,12 +1191,13 @@ export function stepDrones(
     const mark = marks[index];
     const { weapon } = kindOfEach[index];
     const { position } = drone;
-    let sinceShot = drone.sinceShot + dt;
+    // Never fired, it stays so until it fires: ready, as soon as it has a mark and its turn.
+    let sinceShot = drone.sinceShot === null ? null : drone.sinceShot + dt;
 
     if (
       mark &&
       weapon &&
-      sinceShot >= intervalOf(weapon.fire) &&
+      (sinceShot === null || sinceShot >= intervalOf(weapon.fire)) &&
       !someoneElseFired(next, index, squad.volleyGap)
     ) {
       shots.push({ origin: position, target: mark.aim, type: drone.type });

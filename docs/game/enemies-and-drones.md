@@ -327,10 +327,16 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     - **`DroneKind.weapon`** is its weapon as tuned (`tunedWeapon`): its `WeaponTuning` and its
       `FireTuning` (`DroneWeapon`), or `null`. The firing pass fires a drone when its time since
       its last shot (`sinceShot`) has reached its weapon's interval (`intervalOf`, 60 over its
-      rate), and it is its turn. So a rate turned up in the editor applies at once. Its fire's mode
-      means nothing in a drone's hands, as in an enemy's: its rate and the squad's turns say when.
+      rate), or it has never fired, and it is its turn. `sinceShot` is `null` until a drone first
+      fires (one just made, or flown in by a change of squad): it stays `null` while the drone
+      does not fire, counts up from 0 once it has, and a `null` never holds up another's turn
+      (`someoneElseFired`). It was `Infinity`, which JSON writes as `null`; replays of whole
+      games were byte for byte the same after. The view shows no flash for a `null` (its eye
+      flares for `FLASH`, 0.15 s, after a shot). So a rate turned up in the editor applies at
+      once. Its fire's mode means nothing in a drone's hands, as in an enemy's: its rate and the
+      squad's turns say when.
     - **A type with none never fires**: it still picks a target as its `targeting` says and faces
-      it, and never holds up the turns (its `sinceShot` stays as it was). The step has nothing of
+      it, and never holds up the turns (its `sinceShot` stays `null`). The step has nothing of
       its to fly, and the engine draws no shots for it.
     - **Its shots** are launched at its weapon's speed, live its range and `DRONE.shotOverreach`
       over that speed (`droneShotLifetime(tuning, weapon)`: how far past its range one flies is the
@@ -396,3 +402,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     recompile every material) and its eye and band flare. She **stands on them** while they
     lift (`liftedAir`, see The character's model). The second jump sounds as the first does:
     the lift has no sound of its own.
+  - **Online**: no drones fly at `/play`, where the game server runs movement only (`applyControls`
+    and `stepPlayer`, every seat Alice with her first weapon: see
+    [online-matches.md](../online-matches.md)). What is ready for them: a game's state goes
+    through JSON and back unchanged (`sinceShot` is `null`, never `Infinity`), which the test "a
+    game's state through JSON" in `lib/game.test.ts` holds. At the online roadmap's step 2 (several
+    players in the rules, the server running `stepGame`), the server runs each seat's drones: her
+    own predicted, the others drawn a little in the past.

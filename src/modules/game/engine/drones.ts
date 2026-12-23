@@ -50,7 +50,7 @@ export interface DroneView {
 /** Fraction of a turn a drone closes per second, like the character's. */
 const TURN_FOLLOW = 0.9999;
 /** Seconds the eye stays flared after a shot. */
-const FLASH = 0.15;
+export const FLASH = 0.15;
 /**
  * Its lights tell you what it is doing: idle, locked on to an enemy, firing, repairing its owner,
  * or switched off, in its type's colours (`DroneDefinition.look`). The eye shows which way it
@@ -377,8 +377,8 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
     const seconds = wanted > mesh.thrust ? JET.rise : JET.fall;
     mesh.thrust = wanted + (mesh.thrust - wanted) * Math.exp(-frameTime / seconds);
 
-    // A shot flares its lights for a moment, and so does lifting.
-    const shot = Math.max(0, 1 - drone.sinceShot / FLASH);
+    // A shot flares its lights for a moment, and so does lifting. One that never fired shows none.
+    const shot = drone.sinceShot === null ? 0 : Math.max(0, 1 - drone.sinceShot / FLASH);
     const flash = Math.max(mesh.thrust, shot);
     const resting = !powered
       ? colors.off

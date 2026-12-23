@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { createDroneView } from '@/modules/game/engine/drones';
+import { createDroneView, FLASH } from '@/modules/game/engine/drones';
 import type { DrawnOwner } from '@/modules/game/engine/drones';
 import type { DroneDefinition } from '@/modules/game/lib/content';
 import {
@@ -234,6 +234,25 @@ describe('createDroneView', () => {
     expect(lights()[1]).toBe(TEST_MEDIC.look.idle);
     drawWith([sentinel, medic], { powered: false, patient: { ...hurt, alive: false } });
     expect(lights()[1]).toBe(TEST_MEDIC.look.off);
+    dispose();
+  });
+
+  it('flares a drone’s eye for a shot: none if it never fired, full as it fires, gone after FLASH', () => {
+    const { draw, lights, dispose } = stage();
+    const [drone] = drones;
+    const eyeAt = (sinceShot: number | null) => {
+      draw([{ ...drone, sinceShot }]);
+
+      return lights()[0];
+    };
+
+    expect(drone.sinceShot).toBeNull();
+    expect(eyeAt(null)).toBe(TEST_DRONE.look.idle);
+    expect(eyeAt(0)).toBe(TEST_DRONE.look.firing);
+    expect(eyeAt(FLASH / 2)).not.toBe(TEST_DRONE.look.idle);
+    expect(eyeAt(FLASH / 2)).not.toBe(TEST_DRONE.look.firing);
+    expect(eyeAt(FLASH)).toBe(TEST_DRONE.look.idle);
+    expect(eyeAt(5)).toBe(TEST_DRONE.look.idle);
     dispose();
   });
 
