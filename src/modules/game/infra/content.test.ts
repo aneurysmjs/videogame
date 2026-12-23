@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import camera from '@/modules/game/content/camera.json';
 import moltar from '@/modules/game/content/characters/moltar.json';
 import player from '@/modules/game/content/characters/player.json';
+import medic from '@/modules/game/content/drones/medic.json';
 import sentinel from '@/modules/game/content/drones/sentinel.json';
 import runner from '@/modules/game/content/enemies/runner.json';
 import soldier from '@/modules/game/content/enemies/soldier.json';
@@ -22,6 +23,7 @@ import {
   TEST_DRONE,
   TEST_HOT_LASER,
   TEST_LAUNCHER,
+  TEST_MEDIC,
   TEST_SWITCH,
 } from '@/modules/game/lib/fixtures';
 import { TUNING_FIELDS } from '@/modules/game/lib/tuning';
@@ -47,7 +49,7 @@ function files(changes: Partial<ContentFiles> = {}): ContentFiles {
   return {
     enemies: { 'enemies/soldier.json': soldier, 'enemies/runner.json': runner },
     characters: { 'characters/player.json': player, 'characters/moltar.json': moltar },
-    drones: { 'drones/sentinel.json': sentinel },
+    drones: { 'drones/sentinel.json': sentinel, 'drones/medic.json': medic },
     squad,
     camera,
     sounds,
@@ -258,12 +260,12 @@ describe('the types of drone', () => {
   it('are every file of content/drones/, first by order, whatever the files’ order', () => {
     const read = readContent(
       files({
-        drones: { 'drones/medic.json': another('medic', 0), 'drones/sentinel.json': sentinel },
+        drones: { 'drones/scout.json': another('scout', 0), 'drones/sentinel.json': sentinel },
       }),
     );
 
-    expect(read.drones.map(({ id }) => id)).toEqual(['medic', sentinel.id]);
-    expect(defaultTuning(read).drones.medic).toEqual(sentinel.tuning);
+    expect(read.drones.map(({ id }) => id)).toEqual(['scout', sentinel.id]);
+    expect(defaultTuning(read).drones.scout).toEqual(sentinel.tuning);
   });
 
   it('are one at least', () => {
@@ -317,6 +319,61 @@ describe('the types of drone', () => {
 
   it('takes the test drone, capabilities, weapon and all', () => {
     expect(droneDefinitionSchema.parse(TEST_DRONE)).toEqual(TEST_DRONE);
+  });
+
+  it('takes a type that follows her, aims at nothing and repairs her: the test Medic', () => {
+    expect(droneDefinitionSchema.parse(TEST_MEDIC)).toEqual(TEST_MEDIC);
+  });
+
+  it('reads the Medic’s own file, which passes every check', () => {
+    const read = readContent(files());
+    const file = read.drones.find(({ id }) => id === medic.id);
+
+    expect(read.drones.map(({ id }) => id)).toEqual([sentinel.id, medic.id]);
+    expect(file).toMatchObject({
+      movement: { kind: 'follow' },
+      targeting: { kind: 'none' },
+      abilities: [{ kind: 'repair' }],
+      weapons: [],
+    });
+    expect(contentProblems(read, Object.keys(SOUND_FILES))).toEqual([]);
+  });
+
+  it('refuses follow, none or repair with more than their kind, and a kind it has no rule for', () => {
+    const withMedic = (changes: object) =>
+      readContent(
+        files({
+          drones: {
+            'drones/sentinel.json': sentinel,
+            'drones/medic.json': { ...medic, ...changes },
+          },
+        }),
+      );
+
+    expect(() => withMedic({ movement: { kind: 'follow', spot: 1 } })).toThrow(
+      /drones\/medic\.json.*movement/s,
+    );
+    expect(() => withMedic({ targeting: { kind: 'none', range: 3 } })).toThrow(/targeting/);
+    expect(() => withMedic({ abilities: [{ kind: 'repair', rate: 4 }] })).toThrow(/abilities/);
+    expect(() => withMedic({ abilities: [{ kind: 'revive' }] })).toThrow(/abilities/);
+    expect(() => withMedic({ movement: { kind: 'lead' } })).toThrow(/movement/);
+  });
+
+  it('wants a look for every type with a repairing colour, though a Sentinel never shows it', () => {
+    const { repairing: _repairing, ...look } = sentinel.look;
+
+    expect(() =>
+      readContent(files({ drones: { 'drones/sentinel.json': { ...sentinel, look } } })),
+    ).toThrow(/drones\/sentinel\.json.*repairing/s);
+  });
+
+  it('wants every type’s file to give a repair rate and range, the Sentinel’s rate 0', () => {
+    const { repairRate: _rate, ...tuning } = sentinel.tuning;
+
+    expect(sentinel.tuning.repairRate).toBe(0);
+    expect(() =>
+      readContent(files({ drones: { 'drones/sentinel.json': { ...sentinel, tuning } } })),
+    ).toThrow(/drones\/sentinel\.json.*repairRate/s);
   });
 
   it('carries a weapon of content/weapons/ by its id, one at most, or none', () => {
@@ -466,10 +523,10 @@ describe('holds and weapons', () => {
   });
 
   it('refuses her own loadout flying a type of drone there is not, naming her file', () => {
-    const lost = { ...player, loadout: { ...player.loadout, drones: ['medic'] } };
+    const lost = { ...player, loadout: { ...player.loadout, drones: ['scout'] } };
 
     expect(() => readContent(withHer(lost))).toThrow(
-      `characters/player.json flies the drone "medic", which is not in content/drones/ (there are ${CONTENT.drones.map(({ id }) => id).join(', ')}).`,
+      `characters/player.json flies the drone "scout", which is not in content/drones/ (there are ${CONTENT.drones.map(({ id }) => id).join(', ')}).`,
     );
   });
 

@@ -556,6 +556,18 @@ describe('parseSavedTuning', () => {
     }
   });
 
+  it('reads a draft saved before drones repaired: each type’s rate and range its file’s, the rest as saved', () => {
+    const { repairRate: _rate, repairRange: _range, ...before } = DEFAULT_TUNING.drones[DRONE];
+    // Saved when the Sentinel was the one type of drone, and repaired nothing.
+    const read = parseSavedTuning(saved({ drones: { [DRONE]: { ...before, range: 20 } } }));
+
+    expect(DRONES.length).toBeGreaterThan(1);
+    expect(read.drones[DRONE]).toEqual({ ...DEFAULT_TUNING.drones[DRONE], range: 20 });
+    for (const id of DRONES.slice(1)) {
+      expect(read.drones[id]).toEqual(DEFAULT_TUNING.drones[id]);
+    }
+  });
+
   it('keeps every valid setting and puts only a bad one back to its default', () => {
     const raw = saved({
       drones: { [DRONE]: { ...DEFAULT_TUNING.drones[DRONE], range: 20, orbitSize: 'big' } },

@@ -170,7 +170,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   as the only target) take the `damage` of the weapon that fired them, through the damage
   resolver as every hurt is (`resolveDamage`: her points and an enemy's are the same points);
   health comes back after `regenDelay` without a hit, up to her character's and never past it
-  (`stepVitals(vitals, { dt, maxHealth })`). She starts with all of it (`freshVitals`). At 0
+  (`stepVitals(vitals, { dt, maxHealth })`). Drones that repair (the Medic) give it back sooner,
+  from the step she is hit, and add to it (`repair`, see The Medic below). She starts with all of
+  it (`freshVitals`). At 0
   the player is down: input is ignored except looking around, enemies forget them, and after
   `respawnDelay` they come back at the spawn with all of it again and a short `spawnShield`.
   Changed in the editor while she is up, her health moves by as much (`retuneVitals`, through
@@ -182,15 +184,17 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   instead (its `hitscan`, see Weapons): their hits join the others in the same step, their
   tracers are drawn by `createTracerView`; an enemy's never do (`contentProblems`).
 - **Drones** (`lib/drones.ts`): her loadout's fly round the player the whole time (two
-  Sentinels in each character's own; see "Who flies" below), each on its own route
-  from `DRONE_ROUTES` (how far out, how high, how fast and which way round, how much it rises and
-  falls). A drone eases toward its place on its route (`follow`), so they trail a little when the
-  player runs and never move in step. Add or change a drone's route by editing a route.
+  Sentinels in each character's own; see "Who flies" below). An orbiter (the Sentinel) laps on
+  its own route from `DRONE_ROUTES` (how far out, how high, how fast and which way round, how much
+  it rises and falls); a follower (the Medic) keeps to a spot of its own over her (`FOLLOW_SPOTS`,
+  see The Medic below). A drone eases toward its place (`DRONE.follow`), so they trail a little
+  when the player runs and never move in step. Add or change a drone's route by editing a route.
   - **Types of drone are content**: a type a file in `content/drones/`, named for its id
-    (`sentinel.json`: the one there is), with its label, `order`, `role` (a label only, one of
+    (`sentinel.json` and `medic.json`), with its label, `order`, `role` (a label only, one of
     `DRONE_ROLES`), `notes`, its capabilities (below), the weapon it carries (`weapons`, below),
-    `tuning` (how fast and how far out it laps, its `range`) and its own colours (`look`: its body
-    and its lights idle, locked, firing and off). What the whole squad shares is
+    `tuning` (how fast and how far out it laps, its `range`, how much it repairs and from how far)
+    and its own colours (`look`: its body and its lights idle, locked, firing, repairing and off;
+    every type has all of them, a colour its capabilities never show included). What the whole squad shares is
     `content/squad.json`: the gap between turns (`volleyGap`). Each `Drone` has a `type`; the
     squad's lanes are a `SquadPlan` (a type a lane, `squadPlanOf` in `lib/game.ts`: the setup's
     drones). A new type is a file alone: the
@@ -218,17 +222,25 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     resizing them differed from the first change.
   - **What a type does is its capabilities**, each a `{ kind }` in its file: how it flies
     (`movement`), whom it shoots (`targeting`) and what else it can do (`abilities`, a list,
-    empty or not). There is one kind of each so far, the Sentinel's: `orbit` (its lap on its
-    lane's route), `nearest` (the nearest enemy in reach with a clear line) and `lift` (under
-    her feet on a jump made in the air). Each kind is a pure function in `lib/drones.ts`
-    (`courseOf`, `markOf`, `canLift`), picked by a `switch` that covers every kind: its
-    `default` takes a `never` (`unknownKind`), so a kind added to a union without its `case`
+    empty or not). There are two kinds of each: the Sentinel's `orbit` (its lap on its lane's
+    route), `nearest` (the nearest enemy in reach with a clear line) and `lift` (under her feet on
+    a jump made in the air), and the Medic's `follow` (a spot over her, turned with her facing),
+    `none` (no target) and `repair` (her health back). Each kind is a pure function in
+    `lib/drones.ts` (`courseOf`, `markOf`, `canLift`, `canRepair`), picked by a `switch` that
+    covers every kind: its `default` takes a `never` (`unknownKind`, given the capability itself,
+    as a union of two narrows to `never` whole), so a kind added to a union without its `case`
     fails to type-check. The schema refuses a kind it has no rule for, and a capability with more
     than its `kind` (strict objects, a discriminated union on `kind`).
-    - **Their numbers stay in the type's `tuning`** (`tuning.drones.<id>`, the editor's rows):
-      `orbit` reads `orbitSpeed` and `orbitSize`, `nearest` reads `range`. How often it fires,
-      how fast its shots fly and what they take off are its weapon's (below). What stays fixed
-      stays in `DRONE` and `DRONE_ROUTES`.
+    - **Their numbers stay in the type's `tuning`** (`tuning.drones.<id>`, the editor's rows), one
+      shape for every type: `orbit` reads `orbitSpeed` and `orbitSize`, `nearest` reads `range`,
+      `repair` reads `repairRate` and `repairRange`; `follow`, `none` and `lift` read none. That is
+      one table, `DRONE_SETTINGS_READ`, and `settingsReadBy(type)` the settings a type's
+      capabilities read: the editor shows a type those sliders alone. Every file has every
+      setting (the Sentinel's `repairRate` is 0, and its notes say it never repairs; the Medic
+      keeps an orbit and a range it never reads), so a draft saved before a setting was there
+      reads it from the file (`parseSavedTuning`). How often it fires, how fast its shots fly and
+      what they take off are its weapon's (below). What stays fixed stays in `DRONE`,
+      `DRONE_ROUTES`, `FOLLOW` and `FOLLOW_SPOTS`.
     - **The rules take a type as a `DroneKind`** (its id, its tuning, its capabilities and its
       weapon, by id: `DroneKinds`), never its file: `droneKindsOf` in `lib/game.ts` builds them
       from the content and the tuning (a type the tuning has nothing for flies on its file's own,
@@ -236,7 +248,64 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       and the step's drone shots (how far each type's fly, how fast, what they take off) read
       them through `droneKindOf`, which says so of a type there is none of.
     - **What is the squad's, not a type's**: the lanes (`DRONE_ROUTES`, `routeOf`, `slotAngle`),
-      the turns (`volleyGap`), who lifts (`liftersOf`), and that no two touch.
+      the followers' spots (`FOLLOW_SPOTS`, by rank), the turns (`volleyGap`), who lifts
+      (`liftersOf`), and that no two touch.
+  - **The Medic** (`medic.json`, phase 5 of the drone plan): it follows her, aims at nothing and
+    repairs her. No character's own loadout has one, so no player flies it yet: an admin flies it
+    in the workbench's Arena (see [docs/workbench.md](../workbench.md)), and the tests do.
+    - **`follow`: a spot over her, turned with her facing.** The spots are a constant list,
+      `FOLLOW_SPOTS`, as `DRONE_ROUTES` is: twelve, on one ring 1.6 m out and 2.9 m up
+      (`RING_RADIUS`, `RING_HEIGHT`), 30° apart, ahead of each shoulder first (±60°, then ±120°,
+      0°, 180° and the rest between). The n-th follower of the squad, in lane order
+      (`followerRanks`), takes the n-th spot, whatever lane it is in. Its place is on the ring at
+      an angle (`Drone.angle`, which for a follower is that, not a lap's) that swings toward its
+      spot as she turns, easing in at `DRONE.follow` and never faster than `FOLLOW.swing` (4
+      radians a second); a half turn at once goes round the positive way, so every follower
+      goes round the same way and they keep their spacing. It closes on its place at
+      `DRONE.follow`, as an orbiter does, so it trails her a little when she runs. Next to a
+      block it tucks in over her head (`reachable`). While she is down it stops turning and sinks
+      to `FOLLOW.restHeight` (0.85 m, above the orbiters' 0.35), and goes back up to its spot when
+      she does.
+    - **Why there, and never at her shoulders**: no two drones may touch, Sentinels and Medics
+      mixed. The laps top out at 2.7 m, and a Sentinel diving from its lap to under her feet
+      passes through every point within 1.4 m of her below about 3.1 m. A spot by her shoulder
+      would be crossed by a lap or by a lift, and a spot that turns with her faces a half turn in
+      one step (the mouse): moved in a straight line, followers would cut across her middle. So
+      the spots are above every lap and outside every dive, and a follower comes round its ring
+      rather than across it. Measured at the default tuning, standing, running every way,
+      turning steadily or a half turn in one to ten steps, lifting at every point of the laps:
+      the closest two drones come is 0.49 m (4 + 4), 0.50 m (2 + 2 and 6 + 6, a Medic in the
+      pair), 0.74 m (twelve Medics), against the 0.4 m at which two touch. The trade: Medics
+      hover high over her, not at her side.
+    - **`none`: it aims at nothing.** `markOf` gives no mark, so it looks the way she does, never
+      fires and never holds up the turns of the drones that do. A type that aims at nothing and
+      carries a weapon is refused (`droneWeaponProblems`: it would never fire it).
+    - **`repair`: her health back.** Each Medic gives her its `repairRate` a second while she is
+      up, under her health, and its centre is within its `repairRange` of her middle (her feet
+      plus half her height); several add up, never past her health, and never from down
+      (`repairsOwner(drone, { kind, patient })` says whether one repairs her this step,
+      `squadRepair(drones, { kinds, patient, dt })` how much the squad gives, and `repair` in
+      `lib/vitals.ts` adds it). It starts at once after a hit; her own regeneration still waits
+      `VITALS.regenDelay`, as a repair leaves `sinceHit` alone. In the step it is part 10, after
+      the step's bolts and before `stepVitals`, from the drones as part 5 moved them (see
+      [step.md](step.md)). The defaults: 4 a second within 6 m, every spot well inside it.
+    - **It does not lift** (`canLift` is false): a squad of Medics alone lifts no one, and with a
+      Sentinel and a Medic the Sentinel goes under her feet alone. Her jump in the air is the
+      physics', and never reads the drones: a test plays it the same with Medics, Sentinels or
+      none.
+    - **Lanes**: a follower takes a lane id as every drone does (a type a lane, in the types'
+      order), and never flies `routeOf(id)`. Past four drones, an orbiter that shares a route
+      with a follower's id keeps the gap the follower would have flown in (`slotAngle` counts
+      every lane), so the orbiters of that route are spread for more drones than lap it.
+    - **Changed in the game running** (`resquadGame`, the Arena's slots): a Medic kept takes a
+      route's angle as every drone kept does (`resizeDrones` knows lanes, not kinds), and swings
+      round its ring to its spot within a second, perhaps past another follower; a new one flies
+      out from over her head. Only a look, and only in the Arena: drones block nothing.
+    - **Seen**: its lights show its look's `repairing` colour while it repairs her, worked out from
+      the game's state by the rules' own `repairsOwner` (`engine/drones.ts`); nothing is added to
+      `Drone` or `GameState`. No beam, no sound.
+    - **Shots**: `GameState.droneShots` has a flight for each type that carries a weapon, none for
+      the Medic, so a game with no Medic is the same state as before it.
   - **What a type fires is a weapon of `content/weapons/`** (phase 3 of the drone plan), which its
     file names by id (`weapons`: one at most, or none). The Sentinel carries the drone gun
     (`drone-gun.json`: 60 m/s, 25 damage, 25 shots a minute, which is a shot every 2.4 s to the
@@ -278,8 +347,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     back is only reached by the drones passing on its side, and all of them join in once the
     player closes in. At `farRange` or more the drones do most of the fighting by themselves.
   - Next to a block a drone tucks in over the player's head rather than fly through it. While
-    the player is down the drones hold fire and sink to the floor; they come back with the
-    player at the spawn.
+    the player is down the drones hold fire and sink (an orbiter to the floor, a follower a
+    little higher); they come back with the player at the spawn.
   - Each step, after the player's weapon: drone shots in flight move, `stepDrones` runs and its
     shots are launched, and their hits go to the damage resolver together with the player's,
     each its type's weapon's damage. Each type's shots are a `Flight` of their own, drawn by a
@@ -306,9 +375,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       were. One drone alone goes under the middle; with none she jumps the same.
     - Down, nobody is lifted (`liftersOf`).
     - **The limit**: with four (the fixtures' squad) no two ever touch, lifting or flying back,
-      and a test says so over many timings; nor do the pair with 2 (the game's), 3, 8 or 12. With more than four
-      (laps shared), one flying back can brush one on its lap for a frame. Only a look: drones
-      block nothing.
+      and a test says so over many timings; nor do the pair with 2 (the game's), 3, 8 or 12, nor
+      any two of a mixed squad (2 + 2, 1 + 1) or a Medic and anyone in 6 + 6. With more than four
+      Sentinels (laps shared), one flying back can brush one on its lap for a frame. Only a look:
+      drones block nothing.
   - **Seen, not heard**: a lifting drone burns a jet under it (`engine/drones.ts`: a cone,
     unlit and additive, fading to its point by vertex colours; never a light, which would
     recompile every material) and its eye and band flare. She **stands on them** while they

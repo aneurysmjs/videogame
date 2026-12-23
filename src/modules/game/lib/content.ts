@@ -321,6 +321,11 @@ export interface DroneLook {
   locked: string;
   /** Firing, and lifting its owner: what its lights flare to. */
   firing: string;
+  /**
+   * Repairing its owner (`repairsOwner`): what its lights show all the while. Every type has one; a
+   * type that cannot repair never shows it.
+   */
+  repairing: string;
   /** Its owner is down: no power. */
   off: string;
 }
@@ -342,18 +347,30 @@ export interface DroneDefinition {
   notes: string;
   /** Its main part in a fight: names it for the people who pick drones; no rule reads it. */
   role: DroneRole;
-  /** How it flies (`lib/drones.ts`): `orbit`, a lap round her on its lane's route. */
+  /**
+   * How it flies (`lib/drones.ts`): `orbit`, a lap round her on its lane's route, or `follow`, at a
+   * spot of its own fixed to where she faces (`FOLLOW_SPOTS`).
+   */
   movement: DroneMovement;
-  /** Whom it shoots: `nearest`, the nearest enemy within its `range` with a clear line. */
+  /**
+   * Whom it shoots: `nearest`, the nearest enemy within its `range` with a clear line, or `none`,
+   * nobody (then it carries no weapon: `contentProblems`).
+   */
   targeting: DroneTargeting;
-  /** What else it can do, none or more: `lift`, under her feet on a jump made in the air. */
+  /**
+   * What else it can do, none or more: `lift`, under her feet on a jump made in the air; `repair`,
+   * her health back at its `repairRate` while she is hurt and near it.
+   */
   abilities: readonly DroneAbility[];
   /**
    * The weapons it carries, by id (`content/weapons/`): one at most, or none (then it never
    * fires). Its shots fly, look and hit as that weapon's do, at its rate (`droneWeaponOf`).
    */
   weapons: readonly string[];
-  /** The defaults of `Tuning.drones[id]`: the numbers its capabilities read. */
+  /**
+   * The defaults of `Tuning.drones[id]`: every type has every setting, and its capabilities read
+   * those they need (`DRONE_SETTINGS_READ`).
+   */
   tuning: DroneTuning;
   /** How it is drawn while it has no model. */
   look: DroneLook;

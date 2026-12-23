@@ -600,13 +600,19 @@ const NOT_A_DRONES: Record<Exclude<WeaponCategory, 'shots'>, string> = {
  * its last shot, not one a weapon), one there is, that fires shots that fly: no beam, rockets,
  * grenades nor shots that hit at once. And nothing a drone has no use for: no magazine (it never
  * reloads, so it would fire on without one), no handling (it aims its own shots) and no charge (its
- * rate and the squad's turns say when it fires).
+ * rate and the squad's turns say when it fires). A type that aims at nothing (`none`) carries none:
+ * it would never fire it.
  */
 function droneWeaponProblems({ drones, weapons }: Pick<Content, 'drones' | 'weapons'>): string[] {
-  return drones.flatMap(({ id, weapons: carried }) => [
+  return drones.flatMap(({ id, weapons: carried, targeting }) => [
     ...(carried.length > 1
       ? [
           `The drone ${id} carries ${carried.length} weapons: a drone carries one at most, as it keeps one time since its last shot.`,
+        ]
+      : []),
+    ...(targeting.kind === 'none' && carried.length > 0
+      ? [
+          `The drone ${id} aims at nothing (its targeting is "none") and carries "${carried.join('", "')}": it would never fire it. Give it a targeting that picks a target, or no weapon.`,
         ]
       : []),
     ...carried.flatMap((named) => {
@@ -651,8 +657,8 @@ function droneWeaponProblems({ drones, weapons }: Pick<Content, 'drones' | 'weap
  * weapon fires rockets or grenades, not both, how it fires holds together (`fireProblems`), and
  * so does its salvo (`salvoProblems`); an enemy carries nothing only a character may
  * (`enemyWeaponProblems`); a type of drone carries one weapon there is at most, firing shots that
- * fly and nothing a drone has no use for (`droneWeaponProblems`); and every weapon is gripped
- * before it is steadied, both short of its muzzle.
+ * fly and nothing a drone has no use for, and none if it aims at nothing (`droneWeaponProblems`);
+ * and every weapon is gripped before it is steadied, both short of its muzzle.
  */
 export function weaponProblems(
   content: Pick<Content, 'characters' | 'enemies' | 'drones' | 'weapons'>,

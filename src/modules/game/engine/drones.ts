@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { type DroneFade, droneOpacity } from '@/modules/game/lib/camera';
 import type { DroneDefinition } from '@/modules/game/lib/content';
-import { DRONE, type Drone } from '@/modules/game/lib/drones';
+import {
+  DRONE,
+  type Drone,
+  type DroneKinds,
+  type Patient,
+  repairsOwner,
+} from '@/modules/game/lib/drones';
 
 export interface DroneSyncParams {
   previous: readonly Drone[];
@@ -12,6 +18,10 @@ export interface DroneSyncParams {
   /** When one near the camera fades (the camera's settings). */
   fade: DroneFade;
   powered: boolean;
+  /** Each type as the rules take it, as tuned now: what tells one repairing its owner. */
+  kinds: DroneKinds;
+  /** Their owner, as the state has them: whom one repairs (`repairsOwner`). */
+  patient: Patient;
 }
 
 export interface DroneView {
@@ -19,7 +29,9 @@ export interface DroneView {
    * Draw the drones between the last two physics steps (`alpha` 0 = `previous`, 1 = `current`).
    * `frameTime` eases their turning and their jets, `camera` fades one that flies between it and
    * the player (by `fade`), and `powered` is whether their owner is up: without power their eyes
-   * go dark. One that is lifting its owner (`Drone.lifting`) flares and burns a jet under it.
+   * go dark. One that is lifting its owner (`Drone.lifting`) flares and burns a jet under it. One
+   * repairing them (`repairsOwner`, from the state with `kinds` and `patient`, as the rules ask it)
+   * shows its type's repairing colour.
    */
   sync(frame: DroneSyncParams): void;
   dispose(): void;
@@ -30,15 +42,16 @@ const TURN_FOLLOW = 0.9999;
 /** Seconds the eye stays flared after a shot. */
 const FLASH = 0.15;
 /**
- * Its lights tell you what it is doing: idle, locked on to an enemy, firing, or switched off, in
- * its type's colours (`DroneDefinition.look`). The eye shows which way it looks; the band shows
- * the same color from every side, because the camera mostly sees the drones from behind. Lifting
- * its owner, it flares as when it fires.
+ * Its lights tell you what it is doing: idle, locked on to an enemy, firing, repairing its owner,
+ * or switched off, in its type's colours (`DroneDefinition.look`). The eye shows which way it
+ * looks; the band shows the same color from every side, because the camera mostly sees the drones
+ * from behind. Lifting its owner, it flares as when it fires.
  */
 interface LightColors {
   idle: THREE.Color;
   locked: THREE.Color;
   firing: THREE.Color;
+  repairing: THREE.Color;
   off: THREE.Color;
 }
 
@@ -55,6 +68,7 @@ function typeLook({ look }: DroneDefinition): TypeLook {
       idle: new THREE.Color(look.idle),
       locked: new THREE.Color(look.locked),
       firing: new THREE.Color(look.firing),
+      repairing: new THREE.Color(look.repairing),
       off: new THREE.Color(look.off),
     },
   };
@@ -128,6 +142,8 @@ interface DrawParams {
   camera: THREE.Camera;
   fade: DroneFade;
   powered: boolean;
+  /** Whether it is repairing its owner now (`repairsOwner`). */
+  repairing: boolean;
 }
 
 export interface DroneViewParams {
@@ -196,7 +212,7 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
 
   function draw(
     mesh: DroneMesh,
-    { from, drone, alpha, frameTime, camera, fade, powered }: DrawParams,
+    { from, drone, alpha, frameTime, camera, fade, powered, repairing }: DrawParams,
   ) {
     const { root, body, light, eye, band } = mesh;
     const colors = mesh.look.lights;
@@ -220,7 +236,13 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
     // A shot flares its lights for a moment, and so does lifting.
     const shot = Math.max(0, 1 - drone.sinceShot / FLASH);
     const flash = Math.max(mesh.thrust, shot);
-    const resting = !powered ? colors.off : drone.target === null ? colors.idle : colors.locked;
+    const resting = !powered
+      ? colors.off
+      : repairing
+        ? colors.repairing
+        : drone.target === null
+          ? colors.idle
+          : colors.locked;
     light.color.copy(resting).lerp(colors.firing, flash);
     eye.scale.set(1 + flash * 0.5, 1 + flash * 1.2, 1);
     // The band swells for a shot only: two drones side by side under her feet have no room.
@@ -248,7 +270,7 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
   }
 
   return {
-    sync({ previous, current, alpha, frameTime, camera, fade, powered }) {
+    sync({ previous, current, alpha, frameTime, camera, fade, powered, kinds, patient }) {
       // The squad can shrink (the editor), or a place in it change type: let go of drones that are
       // gone, and of those drawn as another type than theirs now.
       for (const [id, mesh] of meshes) {
@@ -268,7 +290,9 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
         }
 
         const from = previous.find((p) => p.id === drone.id) ?? drone;
-        draw(mesh, { from, drone, alpha, frameTime, camera, fade, powered });
+        const kind = kinds[drone.type];
+        const repairing = kind !== undefined && repairsOwner(drone, { kind, patient });
+        draw(mesh, { from, drone, alpha, frameTime, camera, fade, powered, repairing });
       }
     },
 

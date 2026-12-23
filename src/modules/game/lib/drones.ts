@@ -2,6 +2,7 @@ import type { Target } from '@/modules/game/lib/enemies';
 import { type FireTuning, intervalOf } from '@/modules/game/lib/fire';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 import { wrapAngle } from '@/modules/game/lib/orbit';
+import { PLAYER_SIZE } from '@/modules/game/lib/physics';
 import { clearLine, rayEntersBox } from '@/modules/game/lib/ray';
 import type { Shot } from '@/modules/game/lib/shooting';
 import { add, lerp, ZERO } from '@/modules/game/lib/vec3';
@@ -32,12 +33,18 @@ import type { WeaponTuning } from '@/modules/game/lib/weapon';
  * shoots (`targeting`) and what else it can do (`abilities`). Each is a `{ kind }`, and each kind
  * is a pure function here, picked by a `switch` that covers every kind. The rules take a type as a
  * `DroneKind` (its capabilities and its settings, by its id: `DroneKinds`), never its file. Each
- * kind reads the settings it needs from the type's `tuning`: `orbit` its `orbitSpeed` and
- * `orbitSize`, `nearest` its `range`. **What it fires is a weapon** of `content/weapons/`, which its
- * file names (`DroneKind.weapon`, as tuned): how often it fires is that weapon's rate, how fast its
- * shots fly and what they take off are that weapon's. A type with none never fires. What is the
- * squad's, not a type's: the lanes (`DRONE_ROUTES`, `routeOf`), the turns (`volleyGap`), and who
- * lifts.
+ * kind reads the settings it needs from the type's `tuning` (`DRONE_SETTINGS_READ`): `orbit` its
+ * `orbitSpeed` and `orbitSize`, `nearest` its `range`, `repair` its `repairRate` and
+ * `repairRange`. **What it fires is a weapon** of `content/weapons/`, which its file names
+ * (`DroneKind.weapon`, as tuned): how often it fires is that weapon's rate, how fast its shots fly
+ * and what they take off are that weapon's. A type with none never fires. What is the squad's, not
+ * a type's: the lanes (`DRONE_ROUTES`, `routeOf`), the followers' spots (`FOLLOW_SPOTS`), the
+ * turns (`volleyGap`), and who lifts.
+ *
+ * **Two kinds of flight**: an orbiter (`orbit`, the Sentinel) laps round its owner on its lane's
+ * route; a follower (`follow`, the Medic) keeps to a spot of its own fixed to where its owner faces,
+ * on a ring above the orbiters' laps. A follower takes a lane id like any drone (drone `i` is
+ * `types[i]`), and never flies `routeOf(i)`.
  */
 
 /**
@@ -49,13 +56,19 @@ export const DRONE_ROLES = ['assault', 'defense', 'support', 'recon', 'heavy', '
 export type DroneRole = (typeof DRONE_ROLES)[number];
 
 export interface Drone {
-  /** Its place in the squad, from 0. Its route is `DRONE_ROUTES[id % DRONE_ROUTES.length]`. */
+  /**
+   * Its place in the squad, from 0. An orbiter's route is `DRONE_ROUTES[id % DRONE_ROUTES.length]`;
+   * a follower flies no route (its spot is its place among the followers: `FOLLOW_SPOTS`).
+   */
   id: number;
   /** Its type, by its id (`DroneDefinition.id`): what it is stays its type's, never copied here. */
   type: string;
   /** Its center. */
   position: Vec3;
-  /** Where it is on its lap, as an angle round the owner (0 = the +z side). */
+  /**
+   * Where its place is, as an angle round the owner (0 = the +z side): an orbiter's on its lap, a
+   * follower's on its ring (which swings round to its spot as the owner turns, `FOLLOW.swing`).
+   */
   angle: number;
   /** Which way it looks, as a yaw (0 = +z): at its target, or wherever the owner looks. */
   facing: number;
@@ -114,6 +127,14 @@ export interface DroneTuning {
    * the drones always help, and the player's own weapon still matters.
    */
   range: number;
+  /**
+   * Points of health a second it gives back to its owner while it repairs them (`repair`): they
+   * are up, hurt and within its `repairRange`. Several add up. 0: it never repairs (a type without
+   * the ability never does, whatever this says).
+   */
+  repairRate: number;
+  /** It repairs its owner this close to their middle, in metres. */
+  repairRange: number;
 }
 
 /** Each type of drone's settings, by its id. */
@@ -127,16 +148,33 @@ export interface OrbitMovement {
   kind: 'orbit';
 }
 
+/**
+ * It keeps to a spot of its own near its owner (`FOLLOW_SPOTS`: the n-th follower of the squad the
+ * n-th spot), fixed to where they face, on a ring above the orbiters' laps, and eases toward it
+ * as an orbiter does toward its place (`DRONE.follow`). Its lane's route is never flown.
+ */
+export interface FollowMovement {
+  kind: 'follow';
+}
+
 /** How a type of drone flies. */
-export type DroneMovement = OrbitMovement;
+export type DroneMovement = OrbitMovement | FollowMovement;
 
 /** It shoots the nearest enemy within its `range` that it has a clear line to. */
 export interface NearestTargeting {
   kind: 'nearest';
 }
 
+/**
+ * It aims at nothing: no target, it looks the way its owner does, and never fires (a type that
+ * aims at nothing and carries a weapon is refused, `contentProblems`).
+ */
+export interface NoTargeting {
+  kind: 'none';
+}
+
 /** Whom a type of drone shoots. */
-export type DroneTargeting = NearestTargeting;
+export type DroneTargeting = NearestTargeting | NoTargeting;
 
 /**
  * On a jump made in the air (`DroneOwner.lifted`), it may be one of the two that go under its
@@ -146,8 +184,59 @@ export interface LiftAbility {
   kind: 'lift';
 }
 
+/**
+ * It repairs its owner, `repairRate` points of health a second, while they are up, hurt and within
+ * its `repairRange` (`repairsOwner`). Never past their health, never back from down, and never
+ * putting off their own regeneration: a repair is no hit, and no quiet spell either.
+ */
+export interface RepairAbility {
+  kind: 'repair';
+}
+
 /** What a type of drone can do besides fly and shoot. */
-export type DroneAbility = LiftAbility;
+export type DroneAbility = LiftAbility | RepairAbility;
+
+/** A kind of capability: of a movement, a targeting or an ability. */
+export type DroneCapabilityKind =
+  | DroneMovement['kind']
+  | DroneTargeting['kind']
+  | DroneAbility['kind'];
+
+/**
+ * Which of a type's settings each kind of capability reads: what the editor shows a type
+ * (`settingsReadBy`). A setting no capability of a type reads is still in its file and its tuning,
+ * one shape for every type, and changes nothing it does.
+ */
+export const DRONE_SETTINGS_READ: Readonly<
+  Record<DroneCapabilityKind, readonly (keyof DroneTuning)[]>
+> = {
+  orbit: ['orbitSpeed', 'orbitSize'],
+  follow: [],
+  nearest: ['range'],
+  none: [],
+  lift: [],
+  repair: ['repairRate', 'repairRange'],
+};
+
+/** A type's capabilities, as its file or its `DroneKind` has them. */
+export interface DroneCapabilities {
+  movement: DroneMovement;
+  targeting: DroneTargeting;
+  abilities: readonly DroneAbility[];
+}
+
+/** The settings a type with these capabilities reads (`DRONE_SETTINGS_READ`), each once. */
+export function settingsReadBy({
+  movement,
+  targeting,
+  abilities,
+}: DroneCapabilities): ReadonlySet<keyof DroneTuning> {
+  return new Set(
+    [movement.kind, targeting.kind, ...abilities.map(({ kind }) => kind)].flatMap(
+      (kind) => DRONE_SETTINGS_READ[kind],
+    ),
+  );
+}
 
 /**
  * The weapon a type of drone carries, as the rules take it: its weapon as tuned (`tunedWeapon`), as
@@ -228,13 +317,16 @@ export function weaponOfKind(kind: DroneKind): DroneWeapon {
   return kind.weapon;
 }
 
+/** A capability of a type of drone: its movement, its targeting or one of its abilities. */
+type DroneCapability = DroneMovement | DroneTargeting | DroneAbility;
+
 /**
  * A capability of a kind no rule knows: where a `switch` over a capability's `kind` ends up when
  * it covers them all. Typed `never`, so a kind added to a union without its `case` fails to
  * type-check. The schema refuses one in a file, so only code can get here.
  */
-function unknownKind(kind: never): never {
-  throw new Error(`No rule for the drone capability "${String(kind)}".`);
+function unknownKind(capability: never): never {
+  throw new Error(`No rule for the drone capability "${(capability as DroneCapability).kind}".`);
 }
 
 /**
@@ -301,6 +393,59 @@ export const DRONE_ROUTES: readonly DroneRoute[] = [
 export function routeOf(id: number): DroneRoute {
   return DRONE_ROUTES[id % DRONE_ROUTES.length];
 }
+
+/** Where one follower keeps to, round its owner: turned with where they face. */
+export interface FollowSpot {
+  /** Round the owner from where they face, in radians: 0 ahead, positive to their left. */
+  bearing: number;
+  /** How far out, over the floor. */
+  radius: number;
+  /** How high above the owner's feet. */
+  height: number;
+}
+
+/**
+ * How a follower keeps to its spot, whatever its type: what is fixed, not tuned.
+ */
+export const FOLLOW = {
+  /**
+   * The fastest its place swings round the owner as they turn, radians a second (a half turn in
+   * about 0.8 s); slower turns it follows as they come. Its place stays out on its ring, so a
+   * follower comes round its owner's side, never across them, and the followers keep their spacing
+   * whatever the turn: one sent straight to a spot that jumped to the far side would cut through
+   * the middle, where the laps and the lift are.
+   */
+  swing: 4,
+  /**
+   * How high above the owner's feet a follower waits while the owner is down: above where the
+   * orbiters wait (`DRONE.restHeight`) by more than a drone is wide, as its ring is above their
+   * laps, so the two sink side by side and never meet.
+   */
+  restHeight: 0.85,
+} as const;
+
+/** How high the followers' ring is: above the highest of the laps by more than a drone is wide. */
+const RING_HEIGHT = 2.9;
+/** How far out the followers' ring is: clear of the tight lap over her head and its dive. */
+const RING_RADIUS = 1.6;
+
+/** The spot at `degrees` round the owner from where they face (positive to their left). */
+function ringSpot(degrees: number): FollowSpot {
+  return { bearing: (degrees * Math.PI) / 180, radius: RING_RADIUS, height: RING_HEIGHT };
+}
+
+/**
+ * The followers' spots, as many as a squad may have drones (`MOST_DRONES`): the n-th follower in
+ * the squad (in lane order) keeps to the n-th. All on one ring, above every lap and every path a
+ * drone takes to lift its owner, and out of the lap over her head and its dive under her feet: the
+ * laps leave no room nearer her body that a lifting drone never crosses. Thirty degrees apart at
+ * least, so two are always further apart than a drone is wide, however the owner turns. The first
+ * ahead of her shoulders (a squad's first two are left and right), the camera's side behind her
+ * last.
+ */
+export const FOLLOW_SPOTS: readonly FollowSpot[] = [
+  60, -60, 120, 0, -120, 180, 30, -30, 90, -90, 150, -150,
+].map(ringSpot);
 
 /**
  * Seconds a shot of a drone tuned `tuning` flies, fired from a weapon tuned `weapon`: through its
@@ -475,9 +620,95 @@ function lifts(ability: DroneAbility): boolean {
   switch (ability.kind) {
     case 'lift':
       return true;
+    case 'repair':
+      return false;
     default:
-      return unknownKind(ability.kind);
+      return unknownKind(ability);
   }
+}
+
+/** Whether `ability` has its drone repair its owner. */
+function repairs(ability: DroneAbility): boolean {
+  switch (ability.kind) {
+    case 'repair':
+      return true;
+    case 'lift':
+      return false;
+    default:
+      return unknownKind(ability);
+  }
+}
+
+/** Whether a drone of the kind `kind` can repair its owner: one of its abilities is `repair`. */
+export function canRepair(kind: DroneKind): boolean {
+  return kind.abilities.some(repairs);
+}
+
+/** Who the drones repair: their owner, where they are and how they fare. */
+export interface Patient {
+  /** Feet. */
+  position: Vec3;
+  /** How much health they have now. */
+  health: number;
+  /** All of the health their character has, as tuned now: no repair goes past it. */
+  maxHealth: number;
+  /** Whether they are up: no repair brings them back from down. */
+  alive: boolean;
+}
+
+export interface RepairsOwnerParams {
+  /** The drone's type, as the rules take it. */
+  kind: DroneKind;
+  patient: Patient;
+}
+
+/** The middle of the owner's body, standing on `feet`: what a repair's range is measured to. */
+function middleOf(feet: Vec3): Vec3 {
+  return { x: feet.x, y: feet.y + PLAYER_SIZE.height / 2, z: feet.z };
+}
+
+/**
+ * Whether `drone` repairs its owner (`patient`) now: its type can (`canRepair`) at a rate over 0,
+ * and they are up, hurt (under their character's health) and within its `repairRange` of their
+ * middle. The rules ask it of the drones as this step moved them (`squadRepair`); the drones' view
+ * asks it of the state to light the ones at it (`DroneLook.repairing`).
+ */
+export function repairsOwner(drone: Drone, { kind, patient }: RepairsOwnerParams): boolean {
+  const { repairRate, repairRange } = kind.tuning;
+  const middle = middleOf(patient.position);
+  const { position } = drone;
+
+  return (
+    canRepair(kind) &&
+    repairRate > 0 &&
+    patient.alive &&
+    patient.health < patient.maxHealth &&
+    Math.hypot(position.x - middle.x, position.y - middle.y, position.z - middle.z) <= repairRange
+  );
+}
+
+export interface SquadRepairParams {
+  /** Each type, by its id: a drone repairs at its own type's rate. */
+  kinds: DroneKinds;
+  patient: Patient;
+  /** Seconds: the fixed step. */
+  dt: number;
+}
+
+/**
+ * How many points of health the squad gives back to its owner in a step of `dt`: each drone that
+ * repairs them (`repairsOwner`) its type's `repairRate` for it, all added up. 0 with none. What
+ * takes it to their health, and no further, is `repair` (`lib/vitals.ts`).
+ */
+export function squadRepair(
+  drones: readonly Drone[],
+  { kinds, patient, dt }: SquadRepairParams,
+): number {
+  return drones.reduce((points, drone) => {
+    const kind = droneKindOf(kinds, drone.type);
+
+    return repairsOwner(drone, { kind, patient }) ? points + kind.tuning.repairRate * dt : points;
+  }, 0);
 }
 
 /** Whether a drone of the kind `kind` can lift its owner: one of its abilities is `lift`. */
@@ -574,8 +805,10 @@ export function markOf(
   switch (targeting.kind) {
     case 'nearest':
       return nearestTarget({ from, targets, blocks, range: tuning.range });
+    case 'none':
+      return null;
     default:
-      return unknownKind(targeting.kind);
+      return unknownKind(targeting);
   }
 }
 
@@ -593,6 +826,11 @@ export interface CourseParams {
   dt: number;
   /** How much of the way to its place it closes this step (`DRONE.follow`). */
   closing: number;
+  /**
+   * Its place among the squad's followers, from 0 (`followerRanks`): `follow` keeps to that spot
+   * of `FOLLOW_SPOTS`. Nothing else reads it.
+   */
+  follower?: number;
 }
 
 /**
@@ -609,14 +847,112 @@ function orbit(drone: Drone, { owner, blocks, tuning, dt, closing }: CourseParam
   return { angle, position: lerp(drone.position, place, closing) };
 }
 
+/** The spot the follower ranked `follower` keeps to (`FOLLOW_SPOTS`). */
+function spotOf(follower: number): FollowSpot {
+  return FOLLOW_SPOTS[follower % FOLLOW_SPOTS.length];
+}
+
+interface SpotPlaceParams {
+  /** Where on its ring its place is now, as an angle round the owner. */
+  angle: number;
+  owner: DroneOwner;
+  blocks: readonly Box[];
+}
+
+/**
+ * Where a follower belongs, its place at `angle` on its spot's ring: out at the spot's radius, at
+ * its height. Next to a block it tucks in over the owner's head rather than fly through, as an
+ * orbiter does. Round an owner who is down it waits low, at `FOLLOW.restHeight`.
+ */
+function spotPlace(spot: FollowSpot, { angle, owner, blocks }: SpotPlaceParams): Vec3 {
+  const { x, y, z } = owner.position;
+
+  return reachable(
+    overheadOf(owner.position),
+    {
+      x: x + Math.sin(angle) * spot.radius,
+      y: y + (owner.alive ? spot.height : FOLLOW.restHeight),
+      z: z + Math.cos(angle) * spot.radius,
+    },
+    blocks,
+  );
+}
+
+/** Where on its ring a follower's spot is, round an owner facing `facing`. */
+function spotAngle(spot: FollowSpot, facing: number): number {
+  return wrapAngle(facing + spot.bearing);
+}
+
+/**
+ * How far round its ring a follower's place turns this step toward `target`: a `closing` share
+ * of the way, as anything closes on its place, but never faster than `FOLLOW.swing`. A half turn
+ * goes one way, the same for every follower, so they turn together and never cross.
+ */
+interface SwingParams {
+  dt: number;
+  /** How much of the way it closes this step (`DRONE.follow`). */
+  closing: number;
+}
+
+function swing(angle: number, target: number, { dt, closing }: SwingParams): number {
+  const left = wrapAngle(target - angle);
+  const way = Math.abs(left) > Math.PI - 1e-9 ? Math.PI : left;
+  const most = FOLLOW.swing * dt;
+
+  return wrapAngle(angle + Math.max(-most, Math.min(most, way * closing)));
+}
+
+/**
+ * `follow`: its place swings round toward its spot (`swing`) while its owner is up, and it closes
+ * a `closing` share of the way to it, as an orbiter does to its place on its lap: so it trails a
+ * runner as they do. Down, it stops turning and sinks.
+ */
+function follow(
+  drone: Drone,
+  { owner, blocks, dt, closing, follower = 0 }: CourseParams,
+): DroneCourse {
+  const spot = spotOf(follower);
+  const angle = owner.alive
+    ? swing(drone.angle, spotAngle(spot, owner.facing), { dt, closing })
+    : drone.angle;
+  const place = spotPlace(spot, { angle, owner, blocks });
+
+  return { angle, position: lerp(drone.position, place, closing) };
+}
+
 /** Where a drone flies in a step, as `movement` says. */
 export function courseOf(drone: Drone, movement: DroneMovement, params: CourseParams): DroneCourse {
   switch (movement.kind) {
     case 'orbit':
       return orbit(drone, params);
+    case 'follow':
+      return follow(drone, params);
     default:
-      return unknownKind(movement.kind);
+      return unknownKind(movement);
   }
+}
+
+/** Whether a drone that flies as `movement` says is a follower: it keeps to a spot, not a lap. */
+function followsSpot(movement: DroneMovement): boolean {
+  switch (movement.kind) {
+    case 'follow':
+      return true;
+    case 'orbit':
+      return false;
+    default:
+      return unknownKind(movement);
+  }
+}
+
+/**
+ * Each drone's place among the squad's followers, in lane order (the first follower 0, the next 1),
+ * from each one's movement: the spot it keeps to (`FOLLOW_SPOTS`). An orbiter's is how many
+ * followers are before it, and nothing reads it.
+ */
+function followerRanks(movements: readonly DroneMovement[]): number[] {
+  let followers = 0;
+
+  return movements.map((movement) => (followsSpot(movement) ? followers++ : followers));
 }
 
 /** Whether another drone fired a moment ago: then it is not this one's turn. */
@@ -631,15 +967,21 @@ function someoneElseFired(drones: readonly Drone[], index: number, volleyGap: nu
 export function createDrones(owner: Vec3, facing: number, { types, kinds }: SquadPlan): Drone[] {
   const alive: DroneOwner = { position: owner, facing, alive: true, velocity: ZERO, lifted: false };
   const count = types.length;
+  const kindOfEach = types.map((type) => droneKindOf(kinds, type));
+  const ranks = followerRanks(kindOfEach.map(({ movement }) => movement));
 
   return types.map((type, id) => {
-    const angle = slotAngle(id, count, startAngle(id));
-    const size = droneKindOf(kinds, type).tuning.orbitSize;
+    const { place, angle } = startOf(kindOfEach[id], {
+      id,
+      count,
+      owner: alive,
+      follower: ranks[id],
+    });
 
     return {
       id,
       type,
-      position: placeOn(routeOf(id), { angle, owner: alive, blocks: [], size }),
+      position: place,
       angle,
       facing,
       target: null,
@@ -647,6 +989,50 @@ export function createDrones(owner: Vec3, facing: number, { types, kinds }: Squa
       lifting: false,
     };
   });
+}
+
+interface StartOfParams {
+  /** Its place in the squad. */
+  id: number;
+  /** How many drones the squad has. */
+  count: number;
+  /** Its owner, up, where they stand. */
+  owner: DroneOwner;
+  /** Its place among the squad's followers (`followerRanks`). */
+  follower: number;
+}
+
+/** Where a drone starts, and the angle round its owner it starts at. */
+interface DroneStart {
+  place: Vec3;
+  angle: number;
+}
+
+/**
+ * Where a drone of the kind `kind` starts, as its `movement` says: an orbiter at its place on its
+ * lap (those sharing a route spread evenly round it), a follower at its spot.
+ */
+function startOf(kind: DroneKind, { id, count, owner, follower }: StartOfParams): DroneStart {
+  const { movement, tuning } = kind;
+
+  switch (movement.kind) {
+    case 'orbit': {
+      const angle = slotAngle(id, count, startAngle(id));
+
+      return {
+        place: placeOn(routeOf(id), { angle, owner, blocks: [], size: tuning.orbitSize }),
+        angle,
+      };
+    }
+    case 'follow': {
+      const spot = spotOf(follower);
+      const angle = spotAngle(spot, owner.facing);
+
+      return { place: spotPlace(spot, { angle, owner, blocks: [] }), angle };
+    }
+    default:
+      return unknownKind(movement);
+  }
 }
 
 /**
@@ -747,6 +1133,7 @@ export function stepDrones(
   const closing = 1 - Math.exp(-DRONE.follow * dt);
   const rushing = 1 - Math.exp(-DRONE.rush * dt);
   const kindOfEach = drones.map((drone) => droneKindOf(kinds, drone.type));
+  const ranks = followerRanks(kindOfEach.map(({ movement }) => movement));
 
   // 1. Tasks.
   const lifters = liftersOf(drones, { owner, kinds });
@@ -754,7 +1141,14 @@ export function stepDrones(
   // 2. Movement.
   const moved = drones.map((drone, index): Drone => {
     const { tuning, movement } = kindOfEach[index];
-    const course = courseOf(drone, movement, { owner, blocks: level.blocks, tuning, dt, closing });
+    const course = courseOf(drone, movement, {
+      owner,
+      blocks: level.blocks,
+      tuning,
+      dt,
+      closing,
+      follower: ranks[index],
+    });
     const lifting = lifters.includes(drone);
     const position = lifting
       ? rushUnder(drone, {

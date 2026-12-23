@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   canLift,
+  canRepair,
   type CourseParams,
   courseOf,
   createDrones,
   DRONE,
   DRONE_ROUTES,
+  DRONE_SETTINGS_READ,
   droneShotLifetime,
   type Drone,
   type DroneAbility,
@@ -18,20 +20,34 @@ import {
   type DroneTargeting,
   type DroneTuning,
   type DroneWeapon,
+  FOLLOW,
+  FOLLOW_SPOTS,
+  type FollowSpot,
   markOf,
+  type Patient,
+  repairsOwner,
   resizeDrones,
   routeOf,
+  settingsReadBy,
   type SquadPlan,
+  squadRepair,
   type SquadTuning,
   stepDrones,
   weaponOfKind,
 } from '@/modules/game/lib/drones';
 import { enemyBox, type Target } from '@/modules/game/lib/enemies';
 import { intervalOf } from '@/modules/game/lib/fire';
-import { TEST_DRONE, TEST_DRONE_GUN, TEST_SQUAD, TEST_TUNING } from '@/modules/game/lib/fixtures';
+import {
+  TEST_DRONE,
+  TEST_DRONE_GUN,
+  TEST_MEDIC,
+  TEST_SQUAD,
+  TEST_TUNING,
+} from '@/modules/game/lib/fixtures';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 import {
   createPlayerState,
+  PLAYER_SIZE,
   playerBox,
   risingOnAirJump,
   stepPlayer,
@@ -99,6 +115,40 @@ function kindsOf(tunings: Readonly<Record<string, DroneTuning | Tuned>>): DroneK
  */
 function squadOf(tuning: Tuned, types: readonly string[] = TEST_SQUAD.types): SquadPlan {
   return { types, kinds: kindsOf({ [TYPE]: tuning }) };
+}
+
+/** The test Medic's id: a type that follows her, aims at nothing and repairs her. */
+const MEDIC = TEST_MEDIC.id;
+
+/** The test Medic as the rules take it: its own capabilities and numbers, and no weapon. */
+const MEDIC_KIND: DroneKind = {
+  id: MEDIC,
+  tuning: TEST_MEDIC.tuning,
+  movement: TEST_MEDIC.movement,
+  targeting: TEST_MEDIC.targeting,
+  abilities: TEST_MEDIC.abilities,
+  weapon: null,
+};
+
+/**
+ * A squad of `sentinels` test drones and then `medics` test Medics, in lane order (as `squadOf`
+ * gives them out: the test drone's order is first), the test drones tuned as `tuning` says.
+ */
+function mixed(sentinels: number, medics: number, tuning: Tuned = DRONES): SquadPlan {
+  return {
+    types: [...typesOf(sentinels), ...Array.from({ length: medics }, () => MEDIC)],
+    kinds: { ...kindsOf({ [TYPE]: tuning }), [MEDIC]: MEDIC_KIND },
+  };
+}
+
+/** The mixed squads no two drones of which may ever touch: two and two, one and one, six and six. */
+const MIXED: readonly SquadPlan[] = [mixed(2, 2), mixed(1, 1), mixed(6, 6)];
+
+/** How a squad is named in a test's message: `2 + 2`. */
+function named({ types }: SquadPlan): string {
+  const medics = types.filter((type) => type === MEDIC).length;
+
+  return `${types.length - medics} + ${medics}`;
 }
 const SECOND = 60;
 const open: Colliders = { halfExtent: 30, blocks: [] };
@@ -234,13 +284,20 @@ describe('flying round the owner', () => {
     expect(new Set(turned.map((angle) => Math.abs(angle).toFixed(2))).size).toBe(4);
   });
 
-  it('never lets two drones touch', () => {
-    const { history } = run(createDrones(at(0, 0), 0, squadOf(DRONES)), { steps: 60 * SECOND });
+  it('never lets two drones touch, Medics among them or not', () => {
+    for (const squad of [squadOf(DRONES), ...MIXED]) {
+      const { history } = run(createDrones(at(0, 0), 0, squad), {
+        steps: 60 * SECOND,
+        kinds: squad.kinds,
+      });
 
-    for (const drones of history) {
-      for (const [i, a] of drones.entries()) {
-        for (const b of drones.slice(i + 1)) {
-          expect(distance(a.position, b.position)).toBeGreaterThan(DRONE.radius * 2);
+      for (const drones of history) {
+        for (const [i, a] of drones.entries()) {
+          for (const b of drones.slice(i + 1)) {
+            expect(distance(a.position, b.position), `${named(squad)}`).toBeGreaterThan(
+              DRONE.radius * 2,
+            );
+          }
         }
       }
     }
@@ -597,13 +654,25 @@ describe('lifting the owner on a jump made in the air', () => {
     return { x: Math.sin(angle) * radius, y: 0, z: Math.cos(angle) * radius };
   }
 
-  /** Every pair of drones at a step is further apart than a drone is wide. */
-  function expectApart(drones: readonly Drone[]) {
-    for (const [i, a] of drones.entries()) {
-      for (const b of drones.slice(i + 1)) {
-        expect(distance(a.position, b.position)).toBeGreaterThan(DRONE.radius * 2);
-      }
-    }
+  /** Which pairs of drones a check is about: every pair, unless it says otherwise. */
+  type Pairs = (a: Drone, b: Drone) => boolean;
+
+  /** How close the closest two drones at a step come, of the pairs `pairs` takes. */
+  function gapOf(drones: readonly Drone[], pairs: Pairs = () => true): number {
+    return Math.min(
+      Infinity,
+      ...drones.flatMap((a, i) =>
+        drones
+          .slice(i + 1)
+          .filter((b) => pairs(a, b))
+          .map((b) => distance(a.position, b.position)),
+      ),
+    );
+  }
+
+  /** How close the closest two drones come in all of `history`, of the pairs `pairs` takes. */
+  function closestIn(history: readonly (readonly Drone[])[], pairs?: Pairs): number {
+    return Math.min(...history.map((drones) => gapOf(drones, pairs)));
   }
 
   it('puts two drones under her feet within a tenth of a second, and holds them there', () => {
@@ -799,7 +868,7 @@ describe('lifting the owner on a jump made in the air', () => {
       for (const again of [4, AGAIN, 26, 38]) {
         const { history } = lift({ warmUp, again, steps: 90, facing: warmUp % 3 });
 
-        history.forEach(expectApart);
+        expect(closestIn(history)).toBeGreaterThan(DRONE.radius * 2);
       }
     }
   });
@@ -813,9 +882,9 @@ describe('lifting the owner on a jump made in the air', () => {
         );
 
         expect(lifting.size).toBe(2);
-        for (const drones of history) {
-          expectApart(drones.filter(({ id }) => lifting.has(id)));
-        }
+        expect(
+          closestIn(history, (a, b) => lifting.has(a.id) && lifting.has(b.id)),
+        ).toBeGreaterThan(DRONE.radius * 2);
       }
     }
   });
@@ -862,6 +931,56 @@ describe('lifting the owner on a jump made in the air', () => {
 
       expect(lifting.map((drone) => drone.id)).toEqual([2]);
       expect(distance(lifting[0].position, underFeet(owners[step]))).toBeLessThan(0.02);
+    });
+  });
+
+  describe('with Medics, which cannot lift', () => {
+    it('lifts no one with Medics alone: they keep to their spots as if she were not lifted', () => {
+      const medics = mixed(0, 2);
+      const { owners, history, before } = lift({ squad: medics });
+      const unlifted = run(before, {
+        steps: owners.length,
+        who: (step) => ({ ...owners[step], lifted: false }),
+        kinds: medics.kinds,
+      });
+
+      expect(canLift(MEDIC_KIND)).toBe(false);
+      expect(owners.some((who) => who.lifted)).toBe(true);
+      expect(history.flat().some((drone) => drone.lifting)).toBe(false);
+      expect(history).toEqual(unlifted.history);
+    });
+
+    it('sends the Sentinel alone, under the middle of her feet, of a Sentinel and a Medic', () => {
+      const { owners, history } = lift({ squad: mixed(1, 1) });
+      const step = AGAIN + 12;
+
+      for (const [at, drones] of history.entries()) {
+        const lifting = drones.filter((drone) => drone.lifting);
+
+        expect(lifting.map(({ type }) => type)).toEqual(owners[at].lifted ? [TYPE] : []);
+      }
+      const [lifter] = history[step].filter((drone) => drone.lifting);
+      expect(distance(lifter.position, underFeet(owners[step]))).toBeLessThan(0.02);
+    });
+
+    it('never lets two drones of a mixed squad touch, wherever on their laps the jump finds them', () => {
+      for (const squad of MIXED) {
+        // Past four of the test drone, laps are shared, and one of them flying back can brush one
+        // on its lap (the limit above): then only every pair with a Medic in it is held to it.
+        const sentinels = squad.types.filter((type) => type === TYPE).length;
+        for (let warmUp = 0; warmUp < 20 * SECOND; warmUp += 41) {
+          for (const again of [4, AGAIN, 26, 38]) {
+            const { history } = lift({ squad, warmUp, again, steps: 90, facing: warmUp % 3 });
+
+            const pairs: Pairs | undefined =
+              sentinels > DRONE_ROUTES.length
+                ? (a, b) => a.type === MEDIC || b.type === MEDIC
+                : undefined;
+
+            expect(closestIn(history, pairs), `${named(squad)}`).toBeGreaterThan(DRONE.radius * 2);
+          }
+        }
+      }
     });
   });
 });
@@ -927,6 +1046,19 @@ describe('tuning', () => {
 
       for (const drones of history) {
         expect(closestPair(drones), `${count} drones`).toBeGreaterThan(DRONE.radius * 2);
+      }
+    }
+  });
+
+  it('never lets two drones touch with Medics among them, twelve included', () => {
+    for (const squad of [...MIXED, mixed(3, 9), mixed(0, 12)]) {
+      const { history } = run(createDrones(at(0, 0), 0, squad), {
+        steps: 20 * SECOND,
+        kinds: squad.kinds,
+      });
+
+      for (const drones of history) {
+        expect(closestPair(drones), `${named(squad)}`).toBeGreaterThan(DRONE.radius * 2);
       }
     }
   });
@@ -1349,5 +1481,386 @@ describe('its weapon', () => {
   it('is given to the step by the type that fired, and refused for a type with none', () => {
     expect(weaponOfKind(kindOf(TYPE, DRONES))).toBe(GUN);
     expect(() => weaponOfKind(kindOf(UNARMED, DRONES, { weapon: null }))).toThrow(/unarmed/);
+  });
+});
+
+describe('a follower (follow)', () => {
+  /** Where `spot` is round an owner standing on `feet`, facing `facing`. */
+  function spotPoint(spot: FollowSpot, feet: Vec3, facing: number): Vec3 {
+    const angle = facing + spot.bearing;
+
+    return {
+      x: feet.x + Math.sin(angle) * spot.radius,
+      y: feet.y + spot.height,
+      z: feet.z + Math.cos(angle) * spot.radius,
+    };
+  }
+
+  /** How far a drone is from its owner's feet over the floor. */
+  function outFrom(drone: Drone, feet: Vec3): number {
+    return Math.hypot(drone.position.x - feet.x, drone.position.z - feet.z);
+  }
+
+  /** The owner standing at the origin, facing `facing`. */
+  const facingTo = (facing: number): DroneOwner => ({ ...owner(), facing });
+
+  it('keeps to its spot: the n-th follower of the squad the n-th, turned with where she faces', () => {
+    const squad = mixed(2, 3);
+    const facing = 0.7;
+    const start = createDrones(at(0, 0), facing, squad);
+    const { drones } = run(start, { steps: 5 * SECOND, who: facingTo(facing), kinds: squad.kinds });
+
+    for (const now of [start, drones]) {
+      // Drones 2, 3 and 4 are the first, second and third followers: spots 0, 1 and 2.
+      for (const [rank, drone] of now.slice(2).entries()) {
+        const spot = spotPoint(FOLLOW_SPOTS[rank], at(0, 0), facing);
+
+        expect(distance(drone.position, spot)).toBeLessThan(1e-9);
+      }
+    }
+  });
+
+  it('flies none of its lane’s route: a follower in a lane keeps its spot, an orbiter its lap', () => {
+    const { drones } = run(createDrones(at(0, 0), 0, mixed(1, 1)), {
+      steps: 5 * SECOND,
+      kinds: mixed(1, 1).kinds,
+    });
+    const [sentinel, medic] = drones;
+
+    expect(outFrom(sentinel, at(0, 0))).toBeCloseTo(routeOf(0).radius, 1);
+    expect(outFrom(medic, at(0, 0))).toBeCloseTo(FOLLOW_SPOTS[0].radius, 9);
+    expect(medic.position.y).toBeCloseTo(FOLLOW_SPOTS[0].height, 9);
+  });
+
+  it('closes a share of the way to its spot each step, as an orbiter does to its place', () => {
+    const [drone] = createDrones(at(0, 0), 0, mixed(0, 1));
+    const away = { ...drone, position: { x: 0, y: DRONE.overhead, z: 0 } };
+    const course = (closing: number) =>
+      courseOf(away, MEDIC_KIND.movement, {
+        owner: owner(),
+        blocks: [],
+        tuning: DRONES,
+        dt: DT,
+        closing,
+      });
+    const spot = spotPoint(FOLLOW_SPOTS[0], at(0, 0), 0);
+
+    expect(course(0).position).toEqual(away.position);
+    expect(distance(course(1).position, spot)).toBeLessThan(1e-9);
+    const half = course(0.5).position;
+    expect(half.x).toBeCloseTo((away.position.x + spot.x) / 2, 9);
+    expect(half.y).toBeCloseTo((away.position.y + spot.y) / 2, 9);
+    expect(half.z).toBeCloseTo((away.position.z + spot.z) / 2, 9);
+  });
+
+  it('trails her a little when she runs at full speed, and is never left behind', () => {
+    const speed = TEST_TUNING.characters['test-player'].speed;
+    const running = (step: number): DroneOwner => ({
+      ...owner(-20 + step * speed * DT, 0),
+      velocity: { x: speed, y: 0, z: 0 },
+    });
+    const squad = mixed(2, 2);
+    const { history } = run(createDrones(at(-20, 0), 0, squad), {
+      steps: 6 * SECOND,
+      who: running,
+      kinds: squad.kinds,
+    });
+
+    for (const [step, drones] of history.entries()) {
+      const feet = running(step).position;
+      for (const [rank, drone] of drones.slice(2).entries()) {
+        const spot = spotPoint(FOLLOW_SPOTS[rank], feet, 0);
+        // Behind its spot along her way, never further than a metre from it.
+        expect(drone.position.x).toBeLessThanOrEqual(spot.x + 1e-9);
+        expect(distance(drone.position, spot)).toBeLessThan(1);
+      }
+    }
+    // Once she has been running a while it trails by about her speed over how hard it closes.
+    const [, , first] = history.at(-1) ?? [];
+    const spot = spotPoint(FOLLOW_SPOTS[0], running(history.length - 1).position, 0);
+    expect(spot.x - first.position.x).toBeCloseTo(speed / DRONE.follow, 1);
+  });
+
+  it('swings round to its spot as she turns, out on its ring, no faster than FOLLOW.swing', () => {
+    const squad = mixed(0, 1);
+    const before = createDrones(at(0, 0), 0, squad);
+    // She turns her back at once.
+    const { history } = run(before, {
+      steps: 2 * SECOND,
+      who: facingTo(Math.PI),
+      kinds: squad.kinds,
+    });
+    const angles = [before, ...history].map(([drone]) => drone.angle);
+
+    for (const [step, angle] of angles.slice(1).entries()) {
+      const turned = Math.abs(
+        Math.atan2(Math.sin(angle - angles[step]), Math.cos(angle - angles[step])),
+      );
+      expect(turned).toBeLessThanOrEqual(FOLLOW.swing * DT + 1e-12);
+    }
+    for (const [drone] of history) {
+      // It comes round her side, never across her middle.
+      expect(outFrom(drone, at(0, 0))).toBeGreaterThan(FOLLOW_SPOTS[0].radius * 0.85);
+    }
+    // A half turn, at four radians a second then easing in, is done well inside two seconds.
+    const [settled] = history[history.length - 1];
+    expect(distance(settled.position, spotPoint(FOLLOW_SPOTS[0], at(0, 0), Math.PI))).toBeLessThan(
+      0.01,
+    );
+  });
+
+  it('turns the followers together, one way, so they keep apart on a half turn', () => {
+    const squad = mixed(0, 4);
+    const start = createDrones(at(0, 0), 0, squad);
+    const { history } = run(start, {
+      steps: 2 * SECOND,
+      who: facingTo(Math.PI),
+      kinds: squad.kinds,
+    });
+    const apart = (drones: readonly Drone[]) =>
+      Math.min(
+        ...drones.flatMap((a, i) =>
+          drones.slice(i + 1).map((b) => distance(a.position, b.position)),
+        ),
+      );
+
+    for (const drones of history) {
+      expect(apart(drones)).toBeGreaterThan(apart(start) * 0.85);
+    }
+  });
+
+  it('tucks in rather than fly through a wall where its spot is, and stays out of it', () => {
+    // Facing +z, her left is +x: the first spot is in the wall.
+    const wall: Box = { min: { x: 1, y: 0, z: -10 }, max: { x: 2, y: 6, z: 10 } };
+    const walled: Colliders = { halfExtent: 30, blocks: [wall] };
+    const beside = owner(0.6, 0);
+    const squad = mixed(0, 1);
+    const { history } = run(createDrones(beside.position, 0, squad), {
+      steps: 5 * SECOND,
+      who: beside,
+      level: walled,
+      kinds: squad.kinds,
+    });
+
+    expect(spotPoint(FOLLOW_SPOTS[0], beside.position, 0).x).toBeGreaterThan(wall.min.x);
+    for (const [drone] of history.slice(SECOND)) {
+      expect(gapTo(drone.position, wall)).toBeGreaterThan(DRONE.radius);
+    }
+  });
+
+  it('stops turning and sinks to wait while she is down, then comes back up to its spot', () => {
+    const squad = mixed(1, 2);
+    const start = createDrones(at(0, 0), 0, squad);
+    // Down, she can still look round: they do not follow her look.
+    const down = (step: number): DroneOwner => ({ ...owner(0, 0, false), facing: step / 30 });
+    const { drones } = run(start, { steps: 3 * SECOND, who: down, kinds: squad.kinds });
+
+    for (const [rank, drone] of drones.slice(1).entries()) {
+      expect(drone.angle).toBe(start[rank + 1].angle);
+      expect(drone.position.y).toBeCloseTo(FOLLOW.restHeight, 2);
+      expect(outFrom(drone, at(0, 0))).toBeCloseTo(FOLLOW_SPOTS[rank].radius, 2);
+    }
+    // Above where an orbiter waits, by more than a drone is wide.
+    expect(FOLLOW.restHeight - DRONE.restHeight).toBeGreaterThan(DRONE.radius * 2);
+
+    const back = run(drones, { steps: 3 * SECOND, kinds: squad.kinds });
+    expect(distance(back.drones[1].position, spotPoint(FOLLOW_SPOTS[0], at(0, 0), 0))).toBeLessThan(
+      0.01,
+    );
+  });
+
+  describe('never touching another drone, Medics and Sentinels mixed', () => {
+    /** The closest two drones of a squad come in its history. */
+    function closest(history: readonly (readonly Drone[])[]): number {
+      return Math.min(
+        ...history.map((drones) =>
+          Math.min(
+            Infinity,
+            ...drones.flatMap((a, i) =>
+              drones.slice(i + 1).map((b) => distance(a.position, b.position)),
+            ),
+          ),
+        ),
+      );
+    }
+
+    /** Each mixed squad after a warm-up standing still, as `who` moves her on from there. */
+    function play(who: (step: number) => DroneOwner, steps: number): Array<[string, number]> {
+      return MIXED.map((squad) => {
+        const warm = run(createDrones(at(0, 0), 0, squad), {
+          steps: 3 * SECOND,
+          kinds: squad.kinds,
+        });
+        const { history } = run(warm.drones, { steps, who, kinds: squad.kinds });
+
+        return [named(squad), closest(history)];
+      });
+    }
+
+    it('standing, and running every way at full speed', () => {
+      const speed = TEST_TUNING.characters['test-player'].speed;
+      for (const [squad, gap] of play(() => owner(), 10 * SECOND)) {
+        expect(gap, `${squad}, standing`).toBeGreaterThan(DRONE.radius * 2);
+      }
+      for (let way = 0; way < 8; way++) {
+        const heading = (way * Math.PI) / 4;
+        const velocity = { x: Math.sin(heading) * speed, y: 0, z: Math.cos(heading) * speed };
+        const running = (step: number): DroneOwner => ({
+          ...owner(velocity.x * step * DT, velocity.z * step * DT),
+          facing: heading,
+          velocity,
+        });
+
+        for (const [squad, gap] of play(running, 5 * SECOND)) {
+          expect(gap, `${squad}, running ${way}`).toBeGreaterThan(DRONE.radius * 2);
+        }
+      }
+    });
+
+    it('turning, steadily or a half turn at once, either way', () => {
+      const turns: Array<[string, (step: number) => number]> = [
+        ...[1, 3, 8, 20, -3, -20].map((rate): [string, (step: number) => number] => [
+          `${rate} rad/s`,
+          (step) => rate * step * DT,
+        ]),
+        // A half turn in 1, 3 or 10 steps, every second and a half.
+        ...[1, 3, 10].map((steps): [string, (step: number) => number] => [
+          `half turns in ${steps}`,
+          (step) => Math.PI * (Math.floor(step / 90) + Math.min(1, (step % 90) / steps)),
+        ]),
+      ];
+
+      for (const [turning, facing] of turns) {
+        for (const [squad, gap] of play(
+          (step) => ({ ...owner(), facing: facing(step) }),
+          10 * SECOND,
+        )) {
+          expect(gap, `${squad}, ${turning}`).toBeGreaterThan(DRONE.radius * 2);
+        }
+      }
+    });
+  });
+});
+
+describe('aiming at nothing (none)', () => {
+  const NONE: DroneTargeting = { kind: 'none' };
+
+  it('picks no target, whoever is in reach', () => {
+    expect(
+      markOf(NONE, { from: at(0, 0), targets: [enemyAt(1, 0, -2)], blocks: [], tuning: DRONES }),
+    ).toBeNull();
+  });
+
+  it('looks the way she does, never fires, and never holds up the turns of those that do', () => {
+    const enemy = enemyAt(1, 0, -5);
+    const facing = 0.4;
+    const who: DroneOwner = { ...owner(), facing };
+    const alone = mixed(1, 0);
+    const withMedics = mixed(1, 3);
+    const sentinel = run(createDrones(at(0, 0), facing, alone), {
+      steps: 10 * SECOND,
+      who,
+      targets: [enemy],
+      kinds: alone.kinds,
+    });
+    const together = run(createDrones(at(0, 0), facing, withMedics), {
+      steps: 10 * SECOND,
+      who,
+      targets: [enemy],
+      kinds: withMedics.kinds,
+    });
+
+    for (const drones of together.history) {
+      for (const medic of drones.slice(1)) {
+        expect(medic).toMatchObject({ target: null, facing, sinceShot: Infinity });
+      }
+    }
+    expect(together.shots.every(({ shot }) => shot.type === TYPE)).toBe(true);
+    // The Sentinel fires as it would alone, step for step.
+    expect(sentinel.shots.length).toBeGreaterThan(2);
+    expect(together.shots).toEqual(sentinel.shots);
+  });
+});
+
+describe('repairing her (repair)', () => {
+  /** Her at the origin, `health` of 100, up. */
+  function her(health: number, changes: Partial<Patient> = {}): Patient {
+    return { position: at(0, 0), health, maxHealth: 100, alive: true, ...changes };
+  }
+
+  /** Her middle, standing at the origin: what a repair's range is measured to. */
+  const MIDDLE: Vec3 = { x: 0, y: PLAYER_SIZE.height / 2, z: 0 };
+
+  /** A drone of the test Medic's at `position`. */
+  function medicAt(position: Vec3, id = 0): Drone {
+    const [drone] = createDrones(at(0, 0), 0, mixed(0, 1));
+
+    return { ...drone, id, position };
+  }
+
+  const KINDS = mixed(1, 1).kinds;
+  const RATE = TEST_MEDIC.tuning.repairRate;
+  const RANGE = TEST_MEDIC.tuning.repairRange;
+
+  it('repairs her while she is up, hurt and within its range of her middle', () => {
+    const near = medicAt({ x: 0, y: MIDDLE.y, z: RANGE });
+    const far = medicAt({ x: 0, y: MIDDLE.y, z: RANGE + 0.01 });
+
+    expect(canRepair(MEDIC_KIND)).toBe(true);
+    expect(repairsOwner(near, { kind: MEDIC_KIND, patient: her(50) })).toBe(true);
+    expect(repairsOwner(far, { kind: MEDIC_KIND, patient: her(50) })).toBe(false);
+    // At full health, or down, there is nothing to repair.
+    expect(repairsOwner(near, { kind: MEDIC_KIND, patient: her(100) })).toBe(false);
+    expect(repairsOwner(near, { kind: MEDIC_KIND, patient: her(0, { alive: false }) })).toBe(false);
+  });
+
+  it('never repairs with no repair, or at a rate of 0', () => {
+    const near = medicAt(MIDDLE);
+
+    expect(canRepair(KINDS[TYPE])).toBe(false);
+    expect(repairsOwner(near, { kind: KINDS[TYPE], patient: her(50) })).toBe(false);
+    const idle = { ...MEDIC_KIND, tuning: { ...MEDIC_KIND.tuning, repairRate: 0 } };
+    expect(repairsOwner(near, { kind: idle, patient: her(50) })).toBe(false);
+  });
+
+  it('gives her its rate a second, each Medic in range adding its own', () => {
+    const one = [medicAt(MIDDLE, 0)];
+    const two = [medicAt(MIDDLE, 0), medicAt({ ...MIDDLE, x: 1 }, 1)];
+    const oneOut = [medicAt(MIDDLE, 0), medicAt({ ...MIDDLE, x: RANGE + 1 }, 1)];
+    const repaired = (drones: readonly Drone[], patient = her(50)) =>
+      squadRepair(drones, { kinds: KINDS, patient, dt: DT });
+
+    expect(repaired(one)).toBeCloseTo(RATE * DT, 12);
+    expect(repaired(two)).toBeCloseTo(2 * RATE * DT, 12);
+    expect(repaired(oneOut)).toBeCloseTo(RATE * DT, 12);
+    expect(repaired(two, her(100))).toBe(0);
+    expect(repaired(two, her(0, { alive: false }))).toBe(0);
+    // A Sentinel beside her gives nothing.
+    expect(repaired(createDrones(at(0, 0), 0, squadOf(DRONES)))).toBe(0);
+  });
+
+  it('reaches her from her spot: every follower spot is within its range', () => {
+    for (const spot of FOLLOW_SPOTS) {
+      const at = {
+        x: Math.sin(spot.bearing) * spot.radius,
+        y: spot.height,
+        z: Math.cos(spot.bearing) * spot.radius,
+      };
+
+      expect(distance(at, MIDDLE)).toBeLessThan(RANGE);
+    }
+  });
+});
+
+describe('what each kind reads of its type’s settings', () => {
+  it('is its own: an orbit its lap, the nearest its range, a repair its rate and range', () => {
+    expect([...settingsReadBy(TEST_DRONE)].sort()).toEqual(['orbitSize', 'orbitSpeed', 'range']);
+    expect([...settingsReadBy(TEST_MEDIC)].sort()).toEqual(['repairRange', 'repairRate']);
+  });
+
+  it('reads every setting a type has, by some kind', () => {
+    const read = new Set(Object.values(DRONE_SETTINGS_READ).flat());
+
+    expect([...read].sort()).toEqual(Object.keys(TEST_DRONE.tuning).sort());
   });
 });

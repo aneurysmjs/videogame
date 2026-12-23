@@ -17,6 +17,7 @@ const FORM: ArenaForm = {
   mode: 'fighting',
   untouchable: true,
   drones: false,
+  squad: ['sentinel', 'sentinel'],
   speed: 0.25,
   seed: '42',
   debug: false,

@@ -58,22 +58,37 @@ export function arenaContent(content: Content, { type, level, count }: ArenaPlay
 /**
  * What the character `character` (an id of `content`'s) carries in the arena: her whole arsenal,
  * on her keys in its order (as many as she has keys), so every weapon of hers can be tried there,
- * and her own drones while `drones` (the arena's Drones switch) says they fly, else none. Over her
- * cap of two, and short of her slots with none, which only a pick is held to: the game plays any
- * loadout of her keys, and as many drones as it names (`gameSetup`).
+ * and the drones `drones` (types by id: the arena's slots while its Drones switch says they fly,
+ * `arenaSquad`, else none). Over her cap of two, and short of her slots with none, which only a
+ * pick is held to: the game plays any loadout of her keys, and as many drones as it names
+ * (`gameSetup`).
  */
 export function arenaLoadout(
   content: Pick<Content, 'characters'>,
   character: string,
-  drones: boolean,
+  drones: readonly string[],
 ): Loadout {
-  const { id, arsenal, loadout } = characterOf(content, character);
+  const { id, arsenal } = characterOf(content, character);
 
-  return {
-    character: id,
-    weapons: arsenal.slice(0, WEAPON_KEYS.length),
-    drones: drones ? loadout.drones : [],
-  };
+  return { character: id, weapons: arsenal.slice(0, WEAPON_KEYS.length), drones };
+}
+
+/**
+ * The types of drone the arena's slots open on for the character `character`: one a slot of hers
+ * (`carries.drones`), in order, each her own loadout's (two Sentinels for each shipped character).
+ * A slot her own loadout leaves empty, which `contentProblems` refuses, takes the first type there
+ * is: her slots are always all filled.
+ */
+export function arenaSquad(
+  content: Pick<Content, 'characters' | 'drones'>,
+  character: string,
+): string[] {
+  const { carries, loadout } = characterOf(content, character);
+
+  return Array.from(
+    { length: carries.drones },
+    (_, slot) => loadout.drones[slot] ?? content.drones[0].id,
+  );
 }
 
 /** How fast the arena can run: full speed down to a tenth. */

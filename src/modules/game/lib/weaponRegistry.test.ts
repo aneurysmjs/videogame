@@ -31,6 +31,8 @@ import {
   TEST_LAUNCHER,
   TEST_LEVEL_DEFINITION,
   TEST_MAGAZINE,
+  TEST_MEDIC,
+  TEST_MEDIC_CONTENT,
   TEST_RECOIL,
   TEST_RESERVE,
   TEST_RIFLE,
@@ -574,6 +576,19 @@ describe('what a type of drone carries', () => {
     ]);
     expect(weaponProblems(gunWith({ fire: TEST_CHARGE_FIRE, charge: TEST_CHARGE }))).toEqual([
       `${DRONE} "${GUN}", which fires on a charge: a drone fires at its weapon's rate when it is its turn, and only a character charges a shot.`,
+    ]);
+  });
+
+  it('is none on a type that aims at nothing, as it would never fire it', () => {
+    const blind = { ...TEST_DRONE, targeting: { kind: 'none' as const } };
+    const armedMedic = { ...TEST_MEDIC, weapons: [GUN] };
+
+    expect(weaponProblems(TEST_MEDIC_CONTENT)).toEqual([]);
+    expect(weaponProblems({ ...TEST_CONTENT, drones: [blind] })).toEqual([
+      `The drone ${TEST_DRONE.id} aims at nothing (its targeting is "none") and carries "${GUN}": it would never fire it. Give it a targeting that picks a target, or no weapon.`,
+    ]);
+    expect(weaponProblems({ ...TEST_MEDIC_CONTENT, drones: [TEST_DRONE, armedMedic] })).toEqual([
+      expect.stringContaining(`The drone ${TEST_MEDIC.id} aims at nothing`),
     ]);
   });
 

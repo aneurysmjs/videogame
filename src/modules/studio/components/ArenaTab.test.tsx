@@ -4,7 +4,13 @@ import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import type { CreateGameParams, Game } from '@/modules/game/engine/createGame';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
 import { type Content, defaultTuning, levelOf } from '@/modules/game/lib/content';
-import { TEST_CONTENT, TEST_HER_FOUR, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
+import {
+  TEST_CONTENT,
+  TEST_DRONE,
+  TEST_HER_FOUR,
+  TEST_LEVEL_DEFINITION,
+  TEST_MEDIC,
+} from '@/modules/game/lib/fixtures';
 import { at } from '@/modules/game/lib/level';
 import { ArenaTab, type ArenaTabProps } from '@/modules/studio/components/ArenaTab';
 import { MAX_SEED, MIN_SEED } from '@/modules/studio/infra/arena.schema';
@@ -78,6 +84,8 @@ const HIM = {
 };
 /** The arena's content with the two of them. */
 const TWO: Content = { ...CONTENT, characters: [HER, HIM] };
+/** The arena's content with a second type of drone, the Medic. */
+const WITH_MEDIC: Content = { ...CONTENT, drones: [TEST_DRONE, TEST_MEDIC] };
 /** Her whole arsenal on keys 1 to 4 (`TEST_HER_FOUR`), and no drones: the arena as it opens. */
 const NO_DRONES = { ...TEST_HER_FOUR, drones: [] };
 
@@ -201,6 +209,67 @@ describe('the Arena tab', () => {
     await user.click(drones);
     expect(current().handle.setDrones).toHaveBeenLastCalledWith([]);
     expect(games.started).toHaveLength(2);
+  });
+
+  it('picks the type in each of her slots while her drones fly, and flies them in slot order', async () => {
+    const user = userEvent.setup();
+    await renderArena({ content: WITH_MEDIC });
+    const { handle } = current();
+    const drones = screen.getByRole('switch', { name: 'Drones' });
+
+    // No slots to pick while none fly.
+    expect(screen.queryByRole('combobox', { name: 'Drone 1' })).not.toBeInTheDocument();
+    await user.click(drones);
+
+    // One a slot of hers, each opening on her own loadout's.
+    const pickers = screen.getAllByRole('combobox', { name: /^Drone \d+$/ });
+    expect(pickers).toHaveLength(HER.carries.drones);
+    for (const picker of pickers) {
+      expect(picker).toHaveTextContent(TEST_DRONE.label);
+    }
+
+    await user.click(screen.getByRole('combobox', { name: 'Drone 2' }));
+    await user.click(await screen.findByRole('option', { name: TEST_MEDIC.label }));
+
+    const squad = [TEST_DRONE.id, TEST_MEDIC.id, ...HER.loadout.drones.slice(2)];
+    expect(handle.setDrones).toHaveBeenLastCalledWith(squad);
+    // In the game running.
+    expect(games.started).toHaveLength(1);
+
+    // A new game starts with them.
+    await user.click(screen.getByRole('button', { name: '5' }));
+    await vi.waitFor(() => expect(games.started).toHaveLength(2));
+    expect(current().params.loadout).toEqual({ ...TEST_HER_FOUR, drones: squad });
+
+    // Off, none fly and the slots go; on again, they fly as they were picked.
+    await user.click(drones);
+    expect(current().handle.setDrones).toHaveBeenLastCalledWith([]);
+    expect(screen.queryByRole('combobox', { name: 'Drone 1' })).not.toBeInTheDocument();
+    await user.click(drones);
+    expect(current().handle.setDrones).toHaveBeenLastCalledWith(squad);
+  });
+
+  it('opens another character’s slots on his own drones, as many as he has', async () => {
+    const user = userEvent.setup();
+    const him = {
+      ...HIM,
+      carries: { ...HIM.carries, drones: 2 },
+      loadout: { ...HIM.loadout, drones: [TEST_MEDIC.id, TEST_DRONE.id] },
+    };
+    await renderArena({ content: { ...WITH_MEDIC, characters: [HER, him] } });
+
+    await user.click(screen.getByRole('switch', { name: 'Drones' }));
+    await user.click(screen.getByRole('combobox', { name: 'Drone 1' }));
+    await user.click(await screen.findByRole('option', { name: TEST_MEDIC.label }));
+    await user.click(screen.getByRole('combobox', { name: 'Character' }));
+    await user.click(await screen.findByRole('option', { name: him.label }));
+
+    await vi.waitFor(() => expect(games.started).toHaveLength(2));
+    expect(current().params.loadout?.drones).toEqual(him.loadout.drones);
+    const [first, second, ...more] = screen.getAllByRole('combobox', { name: /^Drone \d+$/ });
+    expect(first).toHaveTextContent(TEST_MEDIC.label);
+    expect(second).toHaveTextContent(TEST_DRONE.label);
+    expect(more).toEqual([]);
   });
 
   it('pauses, and goes a step at a time while paused', async () => {
