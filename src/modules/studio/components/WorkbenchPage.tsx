@@ -5,7 +5,7 @@ import { SignInButton } from '@/modules/auth/components/SignInButton';
 import { useAdminStatus } from '@/modules/auth/hooks/useAdminStatus';
 import { Workbench } from '@/modules/studio/components/Workbench';
 import { useStudioTranslation } from '@/modules/studio/hooks/useStudioTranslation';
-import { saveChanges } from '@/modules/studio/infra/contentSave';
+import { saveChanges, savePortrait } from '@/modules/studio/infra/contentSave';
 
 /**
  * Save to project: writes the changed definitions into their files through the dev server. Only
@@ -13,6 +13,8 @@ import { saveChanges } from '@/modules/studio/infra/contentSave';
  * bundle. The editor's draft is left alone: the workbench does not work on it.
  */
 const saveToProject = import.meta.env.DEV ? saveChanges : undefined;
+/** The Fit tab's portraits, the same way: outside `pnpm dev`, its Portrait button downloads. */
+const savePortraitToProject = import.meta.env.DEV ? savePortrait : undefined;
 
 /**
  * `/workbench`, for the admin only, as the editor is: a spinner while it is not yet known who
@@ -32,7 +34,7 @@ export const WorkbenchPage: FC = () => {
   }
 
   if (state.status === 'signed-in' && isAdmin) {
-    return <Workbench onSave={saveToProject} />;
+    return <Workbench onSave={saveToProject} onSavePortrait={savePortraitToProject} />;
   }
 
   return (

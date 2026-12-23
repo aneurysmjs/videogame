@@ -15,6 +15,7 @@ const BUDGETS: Budgets = {
   bytes: { player: 3 * MB, enemy: 3 * MB, prop: 0.4 * MB, weapon: 0.3 * MB },
   triangles: { player: 20_000, enemy: 10_000, prop: 2000, weapon: 1500 },
   textureSide: { player: 2048, enemy: 1024, prop: 512, weapon: 256 },
+  portrait: 30_000,
 };
 
 /** A prop with nothing wrong with it: no skin, no clips, open at the bottom. */

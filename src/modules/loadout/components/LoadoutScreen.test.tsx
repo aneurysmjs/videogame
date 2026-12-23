@@ -24,15 +24,22 @@ interface ShowScreenParams {
   content?: Content;
   /** Who it opens on: her by default. */
   character?: CharacterDefinition;
+  /** The characters' portraits, by id: none by default. */
+  portraits?: Readonly<Record<string, string>>;
 }
 
 /** The screen, and what its Start was pressed with: a game started with each loadout. */
-function showScreen({ content = TEST_CONTENT, character = player }: ShowScreenParams = {}) {
+function showScreen({
+  content = TEST_CONTENT,
+  character = player,
+  portraits,
+}: ShowScreenParams = {}) {
   const onStart = vi.fn<(loadout: Loadout) => void>();
   render(
     <LoadoutScreen
       content={content}
       character={character}
+      portraits={portraits}
       tuning={TEST_TUNING}
       onStart={onStart}
     />,
@@ -272,6 +279,22 @@ describe('the loadout screen, with two characters', () => {
     expect(character(player.label)).toBeChecked();
     // Start keeps the focus as the screen opens.
     expect(start()).toHaveFocus();
+  });
+
+  it('hands the portraits it is given to the characters’ cards, his first letter for one without', () => {
+    showScreen({
+      content: TEST_TWO_CHARACTERS,
+      portraits: { [TEST_HIM.id]: '/portraits/him.webp' },
+    });
+
+    const his = character(TEST_HIM.label).closest('label')!;
+    const hers = character(player.label).closest('label')!;
+    expect(his.querySelector('img')).toHaveAttribute('src', '/portraits/him.webp');
+    expect(hers.querySelector('img')).toBeNull();
+    expect(within(hers).getByText(player.label[0].toUpperCase())).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
   });
 
   it('brings his weapons on a switch, then hers back, each keeping his own pick', async () => {

@@ -55,6 +55,35 @@ editor.
   the whole character back as the project's files have it, and the weapons it carries and carried
   (`sameData`: disabled while nothing differs), by giving the workbench the project's definitions
   and starting the form again.
+- **A character's portrait** (Portrait, under the preview beside Target in front; a character's
+  only, none for an enemy; phase 7 of the owner's character system, 2026-12-23): his whole body as
+  the loadout screen shows him (see [docs/loadout.md](loadout.md)'s "The characters' picker"), taken
+  as the game draws him (`FitPreview`'s `portrait`): 512 × 768 (`PORTRAIT_WIDTH`,
+  `PORTRAIT_HEIGHT`), on a transparent background (the floor, the ground patch, the target, its line
+  and the points' marks hidden for that one render), standing at the first moment of his standing
+  clip, the weapon he carries lowered whatever "In her hands" shows. It poses him with an animator
+  and an armament of its own, which settle at once, so what the preview was doing changes nothing:
+  taken twice, it is the same bytes. Encoded by the canvas (`toBlob('image/webp', 0.85)`): Alice's
+  is 16.2 KB, Moltar's 21.7 KB, under `BUDGETS.portrait` (32 KB; at 0.9 they were 20.2 and 26.7, at
+  0.8 13.9 and 18.3). A browser that makes no WebP (Safari gives a PNG) is refused, and the tab says
+  so. The tab shows the picture and its size in KB as it is taken, then what became of it.
+  - **The framing** (`portraitView`, `lib/portrait.ts`, pure and tested): one for every character,
+    worked out from his drawn height (`look.height`) alone, so a shorter one is framed the same from
+    nearer: from just under his feet (-0.03 of his height) to just over his head (1.05), two wide to
+    three high, a 22° lens, level, the camera 30° round to his right, the side he holds his weapon
+    on, so it shows across his body. (A first take framed his head and chest, 256 px square, the
+    weapon out of frame; the owner asked for his whole body.)
+  - **Under `pnpm dev`, saved at once**: `savePortrait` posts the bytes as they are (not base64) to
+    `POST /__content/portrait?character=<id>` (`PORTRAIT_ROUTE`, under `CONTENT_ROUTE`, held there
+    by a test; `config/vite/contentSave.ts`, `apply: 'serve'`), which writes
+    `src/modules/game/assets/portraits/<id>.webp` when `portraitWrite` (`infra/portraitWrite.ts`,
+    pure and tested) lets it: the id one of the project's characters (404 otherwise, an enemy's too,
+    read from the files as they are now, so a new character's file is enough), the bytes a WebP
+    (`RIFF`, then `WEBP`; 400 otherwise), within the budget (400 otherwise), and that one path. The
+    tab says "Saved to src/modules/game/assets/portraits/moltar.webp."; the game's glob
+    (`PORTRAITS`) takes the new file in, and the page does not reload.
+  - **Elsewhere** (the deployed site, `pnpm preview`): nothing is saved; the button downloads
+    `<id>.webp`, and the tab says to put it in `src/modules/game/assets/portraits` and commit it.
 - **Camera** (`CameraTab`, `lib/camera.ts`): every setting of the camera (`CameraSettings`, see
   Camera) as a slider from its row (`CAMERA_FIELDS`), in five parts (`CAMERA_GROUPS`: the view,
   the mouse, how it follows, the drones, the shake: lob a grenade with 3 to feel it), beside
@@ -107,10 +136,10 @@ editor.
   enemy is that type, on the first `count` of the level's patrols, `arenaCount`) and
   `arenaTuning` (drones off unless switched on). Its **Character** field (`ArenaForm.character`,
   under Player, shown only from two characters) picks who is played: the first (Alice) as it
-  opens, or Vlad, whom players also pick at `/`. The one picked carries her whole arsenal
+  opens, or Moltar, whom players also pick at `/`. The one picked carries her whole arsenal
   there, on keys 1 to 4 (`arenaLoadout(content, character)`, since phase 5 of the loadout: her
   own is two), so every weapon is tried without the loadout screen; the bar and the controls
-  hint list all four, and the HUD's max is her file's health (Vlad's "of 125"). The character,
+  hint list all four, and the HUD's max is her file's health (Moltar's "of 125"). The character,
   the level, the type, how many and the seed start a new game (the seed only when asked: Restart, Enter,
   New); what the enemies do, the player untouchable, the drones and the speed (1, ½, ¼, ⅒) go
   to the game running through the handle. Pause, then One step (or Escape on the game). **The
@@ -126,22 +155,21 @@ editor.
   the page between cuts, and shows the report: the script's lines, in English like the checks'.
   Open on a phone, it times the phone. The heap is not measured in a browser. Its engine is
   loaded on the first run. On a narrow screen the tabs scroll sideways.
-- **Done when it held**: in a browser, the player's hold was moved with a slider and the header
-  said `player.json` (now `characters/player.json`) differed; the runner was watched at a quarter speed walking up, winding up
-  and firing, cut in two by the laser, and shot down, its fall stepped through a step at a time.
-  Levels: a pillar of the yard was dragged across the map, the header said `levels/yard.json`
-  differed and the problems it made were listed and marked; Play here opened the arena on it
-  as drawn. A new level was drawn (a wall, a pillar, a patrol), saved to the project through the
-  dev server's route (the file passed `oxfmt --check`, and the level tests refused it for its
-  problems, as they should), picked again and played. The camera: its distance moved with a
+- **Done when it held**: in a browser, the player's hold was moved with a slider and the header said
+  `player.json` (now `characters/player.json`) differed; the runner was watched at a quarter speed
+  walking up, winding up and firing, cut in two by the laser, and shot down, its fall stepped
+  through a step at a time. Levels: a pillar of the yard was dragged across the map, the header said
+  `levels/yard.json` differed and the problems it made were listed and marked; Play here opened the
+  arena on it as drawn. A new level was drawn (a wall, a pillar, a patrol), saved to the project
+  through the dev server's route (the file passed `oxfmt --check`, and the level tests refused it
+  for its problems, as they should), picked again and played. The camera: its distance moved with a
   slider drew the game from further off at once, the header said `camera.json` differed, the
-  cursor's tilts each took the camera to the limit being moved, a drone hidden from further
-  off than it fades from was listed as not right, Reset all put it all back, and the Arena
-  opened next played with the camera as fitted. A real wheel turned a long way each way over
-  the focused game left the view exactly as it was, and the page where it was. The locked
-  pointer, in headless Chrome: Click to play locked it, the mouse turned and tilted the camera
-  over her shoulder, looking down she faced the floor under the crosshair, real clicks in the
-  Arena fired at what it was on, and letting go brought Click to play back with nothing paused. Vlad
-  picked in the Arena's Character field started a new game with his four weapons on keys 1 to 4
-  (the rocket launcher on his right shoulder, as on hers) and the HUD at "125 of 125"; Alice
-  picked again played her as before.
+  cursor's tilts each took the camera to the limit being moved, a drone hidden from further off than
+  it fades from was listed as not right, Reset all put it all back, and the Arena opened next played
+  with the camera as fitted. A real wheel turned a long way each way over the focused game left the
+  view exactly as it was, and the page where it was. The locked pointer, in headless Chrome: Click
+  to play locked it, the mouse turned and tilted the camera over her shoulder, looking down she
+  faced the floor under the crosshair, real clicks in the Arena fired at what it was on, and letting
+  go brought Click to play back with nothing paused. Moltar picked in the Arena's Character field
+  started a new game with his four weapons on keys 1 to 4 (the rocket launcher on his right
+  shoulder, as on hers) and the HUD at "125 of 125"; Alice picked again played her as before.

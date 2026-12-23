@@ -7,6 +7,7 @@ const LIMITS: Budgets = {
   bytes: { player: 4 * MB, enemy: 3 * MB, prop: 0.5 * MB, weapon: 0.5 * MB },
   triangles: { player: 20_000, enemy: 10_000, prop: 4000, weapon: 4000 },
   textureSide: { player: 2048, enemy: 1024, prop: 1024, weapon: 1024 },
+  portrait: 30_000,
 };
 
 function asset(facts: Partial<AssetFacts> & Pick<AssetFacts, 'path' | 'kind'>): AssetFacts {
@@ -59,6 +60,15 @@ describe('overBudget', () => {
 
     expect(overBudget([player], LIMITS)).toEqual([]);
     expect(overBudget([{ ...player, kind: 'enemy' }], LIMITS)).toHaveLength(3);
+  });
+
+  it('holds a portrait to a portrait’s budget', () => {
+    const portrait = asset({ path: 'portraits/moltar.webp', kind: 'portrait', bytes: 30_000 });
+
+    expect(overBudget([portrait], LIMITS)).toEqual([]);
+    expect(overBudget([{ ...portrait, bytes: 31_000 }], LIMITS)).toEqual([
+      'portraits/moltar.webp: 31.0 KB, over the 30.0 KB for a portrait',
+    ]);
   });
 
   it('puts no limit on one clip or one sound', () => {

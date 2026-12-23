@@ -12,6 +12,7 @@ import {
   exportChanges,
   type Post,
   saveChanges,
+  savePortrait,
 } from '@/modules/studio/infra/contentSave';
 import { contentChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
 
@@ -148,5 +149,24 @@ describe('exporting and saving content', () => {
     await expect(saveChanges(CHANGES, post)).rejects.toThrow(
       'Nothing was saved: Not a valid definition',
     );
+  });
+
+  it('saves a portrait in one request, its bytes as the body, and says where it went', async () => {
+    const picture = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/webp' });
+    const path = `src/modules/game/assets/portraits/${HER.id}.webp`;
+    const post = vi.fn<Post>(async () => Response.json({ path }));
+
+    await expect(savePortrait(HER.id, picture, post)).resolves.toBe(path);
+    expect(post).toHaveBeenCalledExactlyOnceWith(`/__content/portrait?character=${HER.id}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'image/webp' },
+      body: picture,
+    });
+  });
+
+  it('says why the server refused a portrait', async () => {
+    const post = vi.fn<Post>(async () => Response.json({ error: 'not_webp' }, { status: 400 }));
+
+    await expect(savePortrait(HER.id, new Blob([]), post)).rejects.toThrow('not_webp');
   });
 });

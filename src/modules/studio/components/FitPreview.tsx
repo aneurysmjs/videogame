@@ -1,7 +1,8 @@
-import { CrosshairIcon } from 'lucide-react';
+import { CameraIcon, CrosshairIcon } from 'lucide-react';
 import { type FC, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { CharacterModel } from '@/modules/game/infra/characterModels';
@@ -20,6 +21,12 @@ interface FitPreviewProps {
   fit: PreviewFit;
   motion: FitMotion;
   stance: Stance;
+  /**
+   * Given, a Portrait button takes the character's portrait (`FitPreview.portrait`) holding this
+   * fit's weapon, the one he carries, and hands it to `onPortrait` (`null`: none could be made).
+   */
+  portraitFit?: PreviewFit;
+  onPortrait?: (picture: Blob | null) => void;
   className?: string;
 }
 
@@ -37,12 +44,24 @@ export const FitPreview: FC<FitPreviewProps> = ({
   fit,
   motion,
   stance,
+  portraitFit,
+  onPortrait,
   className,
 }) => {
   const { t } = useStudioTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<Preview | null>(null);
   const [status, setStatus] = useState<Status>('loading');
+  const [taking, setTaking] = useState(false);
+
+  const takePortrait = async (fitted: PreviewFit, taken: (picture: Blob | null) => void) => {
+    setTaking(true);
+    try {
+      taken((await previewRef.current?.portrait(fitted)) ?? null);
+    } finally {
+      setTaking(false);
+    }
+  };
 
   // What it starts showing, without starting again on every change: the effects below follow.
   const initial = useEffectEvent(() => ({ fit, motion, stance }));
@@ -118,12 +137,32 @@ export const FitPreview: FC<FitPreviewProps> = ({
           {t('workbench.fit.drag_camera')}
           {stance === 'aimed' && ` ${t('workbench.fit.drag_target')}`}
         </span>
-        {stance === 'aimed' && (
-          <Button variant="outline" size="xs" onClick={() => previewRef.current?.resetTarget()}>
-            <CrosshairIcon />
-            {t('workbench.fit.target_front')}
-          </Button>
-        )}
+        <span className="flex flex-wrap items-center gap-2">
+          {stance === 'aimed' && (
+            <Button variant="outline" size="xs" onClick={() => previewRef.current?.resetTarget()}>
+              <CrosshairIcon />
+              {t('workbench.fit.target_front')}
+            </Button>
+          )}
+          {portraitFit && onPortrait && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    disabled={status !== 'ready' || taking}
+                    onClick={() => takePortrait(portraitFit, onPortrait)}
+                  />
+                }
+              >
+                <CameraIcon />
+                {t('workbench.fit.portrait.take')}
+              </TooltipTrigger>
+              <TooltipContent>{t('workbench.fit.portrait.tip')}</TooltipContent>
+            </Tooltip>
+          )}
+        </span>
       </figcaption>
     </figure>
   );

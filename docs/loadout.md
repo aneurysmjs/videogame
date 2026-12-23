@@ -7,7 +7,8 @@ and "Change loadout" on the exit screen and in the pause menu brings it back (se
 `/`"). The rules it follows are the game's (`lib/loadout.ts`, `lib/slots.ts`: see
 [docs/game/weapons.md](game/weapons.md)'s "Her loadout's rules"). The characters' picker is
 phase 5 of the owner's character system (2026-12-22), on the screen since phase 6 (2026-12-22):
-from two characters, a Character section above the weapons (see "The characters' picker").
+from two characters, a Character section above the weapons (see "The characters' picker"), the
+one picked shown large, his whole body, since phase 7 (2026-12-23).
 
 ## What it holds
 
@@ -31,7 +32,8 @@ src/modules/loadout/
   components/SlotPicker.tsx    # the generic picker: slots, a status line, the catalog's cards
   components/StatTable.tsx     # an item's numbers by its kind's rows
   components/WeaponStep.tsx    # the Weapons section: her arsenal in the picker
-  components/CharacterPicker.tsx # the characters as radio cards, each with its numbers
+  components/CharacterPicker.tsx # the characters: the one picked shown large (his whole body,
+                               #   his name, his numbers) over radio cards with his portrait
   components/LoadoutScreen.tsx # the screen: its bar (title, who plays and what, Start) over the
                                #   Character section (from two characters) and the Weapons
                                #   section, on his kept pick
@@ -146,31 +148,55 @@ editor shows its new numbers: the screen is given the tuning.
 
 Phase 5 of the owner's character system (2026-12-22) built it in this module; phase 6
 (2026-12-22) put it on the screen at `/`, above the weapons, from two characters (see "The flow
-at `/`").
+at `/`"); phase 7 (2026-12-23) showed the one picked large, his whole body, and made the cards
+small.
 
 - **Their numbers** (`CHARACTER_STATS`, a `StatFields<CharacterStats>` built as `WEAPON_STATS`
   is): Health (no unit, 0 digits), Run speed and Walk speed (m/s, 1 digit), from
   `characterTuningOf({ tuning, character })`, never from a second reading of the file, so a
   character retuned (an admin's draft) shows his new numbers. As shipped: Alice 100, 6 and 3;
-  Vlad 125, 5.4 and 2.7 (5,4 in Spanish and Russian: `StatTable` writes the player's digits).
+  Moltar 125, 5.4 and 2.7 (5,4 in Spanish and Russian: `StatTable` writes the player's digits).
 - **The catalog** (`characterCatalog({ content, tuning })`): every character of
   `content.characters`, in order, each by its id, its label (content, not translated) and its
   numbers. Its items are a `CatalogItem` without a `category` (`CharacterItem`): a single group
   would only be noise, so there is no `Catalog`.
-- **`CharacterPicker`** (`content`, `tuning`, `value`, `onPick(id)`, `labelledBy`; controlled,
-  a choice applies as it is made, no react-hook-form, as with her weapons):
-  - native radios in a group named "Character" (`loadout.character.title`): a `fieldset` with
-    the radiogroup role, its legend the name; given `labelledBy` (the id of a heading over it,
-    as the settings' `ChoiceGroup` takes one), the heading names it and there is no legend, so
-    the screen says "Character" once;
-  - each card is a `<label>` round its radio, so a click or a tap anywhere on it picks it, the
-    numbers included; it shows the name, then the `StatTable`. The radio is named by the name
-    alone and described by the numbers;
+- **`CharacterPicker`** (`content`, `tuning`, `value`, `onPick(id)`, `labelledBy`, `portraits`;
+  controlled, a choice applies as it is made, no react-hook-form, as with her weapons):
+  - **The one picked, shown large** (`Showcase`, phase 7, at the owner's asking: a first take had a
+    64 px head and shoulders on each card, and they asked for the character's whole body, as a
+    game's character screen shows him): a `figure` named by his name (its `figcaption`, over him,
+    the figure `aria-labelledby` it), his whole body (`h-80`, 320 CSS px; `h-56` on a phone) with a
+    soft shadow under his feet on a faint radial light (tokens: `from-muted to-card`), and beside
+    him a box with his numbers (`StatTable`; under him on a phone). It fades in afresh on each pick
+    (`motion-safe`: none for a player who asks for less motion).
+  - **The cards** (the radio group): native radios in a group named "Character"
+    (`loadout.character.title`), a `fieldset` with the radiogroup role, its legend the name; given
+    `labelledBy` (the id of a heading over it, as the settings' `ChoiceGroup` takes one), the
+    heading names it and there is no legend, so the screen says "Character" once. Each card is a
+    `<label>` round its radio, so a click or a tap anywhere on it picks it: his whole body small (96
+    CSS px high), his name under it, a check in its corner. The radio is named by the name alone and
+    described by his numbers (a `StatTable` on the card, `sr-only`: the showcase shows the picked
+    one's), so a screen reader hears them as the arrows move.
   - Tab reaches the checked one, and the arrow keys move between them and pick, as radios do;
-  - the picked card has a check in a filled circle (an empty circle on the others), not only
-    its colour; every card has a focus ring and is at least 44 px tall;
-  - the cards sit in a row (the weapons' grid: two columns from `sm`, three from `lg`), one
-    under the other on a phone. No portrait and no letter tile: phase 7.
+    the showcase follows at once.
+  - The picked card has a check in a filled circle (an empty circle on the others), not only its
+    colour; every card has a focus ring and is over 44 px tall.
+  - **Where they sit**: on a wide screen (from `lg`) the cards are a column left of the showcase
+    (cards, him, his numbers: a character screen's three parts), scrolling past 448 px; on a
+    narrower one they are a row under him, scrolling sideways past what fits (his numbers beside him
+    from `sm`, under him on a phone).
+  - **His portrait** (`portraits`, an id → URL map, `{}` if not given): one file, 512 × 768, shown
+    large and on his card, `alt=""` (his name says who he is), with its `width` and `height` (two to
+    three) so nothing moves as it arrives, and not lazy (a few small files, on screen as it opens).
+    A character without one has a tile of the same shape with the first letter of his label
+    (content, not translated), `aria-hidden`, in both places. The screen passes them
+    (`LoadoutScreen`'s `portraits`), and `Home` hands it `PORTRAITS` (`game/infra/portraits.ts`:
+    every `src/modules/game/assets/portraits/<id>.webp`, by its id): the loadout imports nothing of
+    the engine nor of `game/infra`, and its tests hand made-up URLs, or none. A portrait is a file
+    named by his id, not content: his file does not name it, so the content's hash, the levels'
+    versions and the game server's bundle are the same with one or none. The workbench's Fit tab
+    makes them, as the game draws him, his weapon lowered (see [docs/workbench.md](workbench.md)).
+    Nothing else shows them: not online, not the HUD, not the editor.
   - It shows whatever it is given; the screen shows it only from two characters.
 - **Each character keeps his own weapons**: `useLoadoutPick` gains `pickCharacter(id)`. A switch
   opens on the new one's kept pick, or what of it still passes, else his own
@@ -236,7 +262,7 @@ src/modules/game/infra/loadEngine.ts # loadEngine, preloadEngine: the engine fet
   There is no step bar.
 - **The screen's bar** (`LoadoutScreen`, given `onStart`): at its top, kept in view over a long
   catalog and wrapping on a phone, its title ("Loadout"), who plays and what he carries ("You
-  play Vlad with Assault rifle and Grenade launcher.", `loadout.setup.playing`: the name is
+  play Moltar with Assault rifle and Grenade launcher.", `loadout.setup.playing`: the name is
   content, not translated, and the weapons are joined by `Intl.ListFormat`; with one character,
   "You carry Assault rifle and Rocket launcher.") or, in red, what is wrong with the pick, and
   **Start**.
@@ -260,7 +286,7 @@ src/modules/game/infra/loadEngine.ts # loadEngine, preloadEngine: the engine fet
 - **The game plays the pick** (`GameView`'s `loadout`), and takes the focus as it mounts, before
   the engine has loaded; Enter on it takes the mouse as a click does, so Enter on the screen, then
   Enter in the game, plays without the mouse. The game plays the pick's character: his model,
-  his numbers (the HUD's max is his health, "of 125" for Vlad) and his weapons (phase 4 of the
+  his numbers (the HUD's max is his health, "of 125" for Moltar) and his weapons (phase 4 of the
   character system). Restart and Play again keep the pick.
 - **Change loadout** (`GameView`'s `onChangeLoadout`, which Home gives; the game imports nothing
   of the loadout; "Change weapons" and `onChangeWeapons` until phase 6, its keys now
@@ -294,7 +320,11 @@ src/modules/game/infra/loadEngine.ts # loadEngine, preloadEngine: the engine fet
 - **Characters**: on the screen since phase 6 of the character system (radio cards, not a
   slot, see "The characters' picker"), above Weapons, from two characters. A new character is a
   new file ([docs/game/content.md](game/content.md)): his card, his numbers and his own weapons
-  come with it, with no change here. Portraits come in phase 7.
+  come with it, with no change here. His portrait too: a file named by his id in
+  `src/modules/game/assets/portraits/`, from the workbench's Portrait button; until it is there,
+  his card and the showcase have his letter (phase 7). Past four or so, the column of cards
+  scrolls (a wide screen) and the row scrolls sideways; past about a dozen, they would want
+  groups, as her weapons have.
 - **Drones**: a catalog per drone type, its bays as `{ min, max, distinct: false, ordered: false }`
   (the picker's tests already play on 40 made-up drones in bays: repeats, no toggle, no moves). A
   loadout gains `drones`, and `loadoutProblems` its checks, which the screen words as it does her
@@ -337,6 +367,30 @@ all of the build's JS from 2,333.5 KB to 2,334.2 KB. Three chunks grew, all on t
 
 No dependency was added.
 
+Phase 7 of the character system (portraits), `main` before and after, measured the same way: the JS
+a player's first page loads grew by 769 bytes gzipped, from 317.9 KB to 318.7 KB (22 files each),
+all of the build's JS from 2,334.2 KB to 2,337.6 KB (57 files to 58). On the first page:
+
+- the routes' chunk, by 757 bytes (9,967 to 10,724): `PORTRAITS` (the two pictures' URLs, by id),
+  the showcase and the cards' picture or letter;
+- `index` by 9 bytes and `badge` by 3: the names of the chunks they import, whose hashes changed,
+  and nothing else;
+- the stylesheet, by 661 bytes (the showcase's and the cards' classes: its radial light, its fade,
+  the column and the row).
+
+**The pictures** are files of their own, 16,190 bytes (Alice's) and 21,696 (Moltar's), 37.9 KB
+together (a WebP is not gzipped again), in `dist/client/assets/` with a hash in their names. The
+shell names neither: no preload. They are fetched when the screen shows, once a player is signed in,
+not on the landing page; each is fetched once, for his card and the showcase both, and the browser
+keeps them after that. The first take (head and shoulders, 256 px) was 13.4 KB together.
+
+**The workbench, apart** (an admin's chunks, never a player's): its chunk grew by 1,258 bytes
+(29,064 to 30,322: the Portrait button's result, `usePortraitShot`, `savePortrait`,
+`portraitWrite`), the Fit preview's by 426 (7,880 to 8,306: the capture), the studio's shared chunk
+by 902 (69,698 to 70,600: the twelve new keys in its three languages), the budgets' by 16 (the
+portrait's), and the framing is a chunk of its own, 153 bytes (`portraitView` and the picture's
+size, which the tab and the preview both read). No dependency was added.
+
 ## Tests
 
 - `lib/picker.test.ts`: the made-up catalog of 40 (groups, `itemOf`), the target slot, pressing
@@ -364,7 +418,13 @@ No dependency was added.
 - `components/CharacterPicker.test.tsx`: through the DOM with `user-event`: the group and which
   radio is checked, the group named by `labelledBy` (no legend then), the numbers describing it, the
   check, a click on a name, a tap on the numbers, Tab and the arrow keys, her alone, a character
-  retuned, Spanish and Russian digits.
+  retuned, Spanish and Russian digits. Since phase 7: the one picked shown large (a figure named
+  by his name, his numbers in it, none for the others) and following a pick; a portrait given
+  (its URL on his card and, once he is picked, large; `alt=""`, 512 by 768, not lazy, before his
+  name, the radio's name and description as before); the letter tile for one without, on his
+  card and large (hidden from the accessibility tree, no picture); a tap on his picture picking
+  him (it was a tap on his numbers, which are on the card no more but for its description); a
+  character retuned and the Russian digits read in the radio's description.
 - `components/SlotPicker.test.tsx` (the made-up kind with words of its own) and
   `components/LoadoutScreen.test.tsx` (`TEST_CONTENT`): through the DOM with `user-event`,
   mouse and keyboard (Tab, Enter, Space, the arrows), the kept pick, Spanish; Start focused,
@@ -374,14 +434,26 @@ No dependency was added.
   a switch bringing his own weapons, then hers back, each kept; the key chosen let go of on a
   switch; the arrow keys switching, the weapons following; the bar's "You play …"; Start playing
   the character picked; the character it is given opened on; and Start with nothing picked
-  focusing key 1's slot, not a character's radio.
-- `home/components/Home.test.tsx` (the shipped `CONTENT`: Alice and Vlad): the screen first
+  focusing key 1's slot, not a character's radio. Since phase 7: the portraits it is given
+  handed to the cards, his letter for one without.
+- `home/components/Home.test.tsx` (the shipped `CONTENT`: Alice and Moltar): the screen first
   (Start focused, the engine preloaded), Enter starting the game with the pick, Change loadout
   back to the screen and a new pick played, a reload on the last pick, another player's own
   screen, the admin's screen on their draft's numbers and the draft read once through Change
-  loadout. Since phase 6: Vlad picked, then Start, playing his own loadout; Change loadout
+  loadout. Since phase 6: Moltar picked, then Start, playing his own loadout; Change loadout
   opening on him; a reload opening on the last character picked; the admin's screen showing
-  their draft's numbers for Vlad (150 health). Its stand-in `GameView` shows who plays.
+  their draft's numbers for Moltar (150 health). Its stand-in `GameView` shows who plays. Since
+  phase 7: each shipped character's card shows his portrait (`PORTRAITS`), and Alice's is shown
+  large.
+- The portraits' own tests (phase 7), outside the module: `game/infra/portraits.test.ts` (each file
+  named by a shipped character's id and nothing else in the folder; `PORTRAITS` has Alice's and
+  Moltar's), `game/infra/assetFacts.test.ts` (`portrait` the kind of `portraits/<id>.webp`; each
+  under its budget, all inside the content's), `game/lib/budgets.test.ts`; and the workbench's:
+  `studio/lib/portrait.test.ts` (the framing, for 1.8 and 1.6 m),
+  `studio/infra/portraitWrite.test.ts` (a character's id only, WebP only, the budget, the path),
+  `contentRoute.test.ts` (the route under `/__content`), `contentSave.test.ts` (the request) and
+  `FitTab.test.tsx` (the button for a character and none for an enemy, taken and saved, its size, a
+  PNG refused, a download outside `pnpm dev`).
 - `game/components/GameView.test.tsx` (the focus as it mounts, Enter taking the mouse but not
   once taken; Change loadout from the menu ending the run as `exit`, and from the exit screen;
   none without `onChangeLoadout`), `PauseMenu.test.tsx`, the studio's `EditableGame.test.tsx`
@@ -416,34 +488,59 @@ The characters' picker (phase 5 of the character system): a scratch page mountin
 retuned tuning, in headless Chrome, muted; at 1280 × 900 light, at 390 × 844 with touch, and in
 Russian in the dark theme. With nothing kept it opened on Alice (100, 6 m/s, 3 m/s) with the
 assault rifle and the rocket launcher. Tab reached her radio, its card ringed; the arrows
-switched to Vlad and back, each picked as the focus moved, Vlad bringing his own (the assault
+switched to Moltar and back, each picked as the focus moved, Moltar bringing his own (the assault
 rifle and the grenade launcher). A click on the laser put it on his key 2; a click on Alice's
-card brought hers back, a click on Vlad's run speed brought his with the laser still on 2. A
-reload opened on Vlad (`startingCharacter`). The retuned draft showed his 150, 4.8 and 2.4
+card brought hers back, a click on Moltar's run speed brought his with the laser still on 2. A
+reload opened on Moltar (`startingCharacter`). The retuned draft showed his 150, 4.8 and 2.4
 m/s. On the phone the cards stacked, and a tap on Alice's health picked her. In Russian his
 speeds read 5,4 м/с and 2,7 м/с.
 
 Phase 6 of the character system: the same scratch page (the real `Home`, a stand-in Firebase
-user, for the admin a stand-in API with their account and a draft retuning Vlad to 150 health,
+user, for the admin a stand-in API with their account and a draft retuning Moltar to 150 health,
 4.8 and 2.4 m/s; the real game, its enemies frozen), headless Chrome, muted; at 1280 × 900
 light, at 390 × 844 with touch, and in Russian in the dark theme. As a player, with nothing
 kept: the screen opened with Start focused, "Character" then "Your weapons", the radio group
 named by the h2 and no legend, Alice picked, and "You play Alice with Assault rifle and Rocket
-launcher.". A click on Vlad's card brought his assault rifle and grenade launcher and "You play
-Vlad with Assault rifle and Grenade launcher."; from Alice's radio, the right arrow picked him
+launcher.". A click on Moltar's card brought his assault rifle and grenade launcher and "You play
+Moltar with Assault rifle and Grenade launcher."; from Alice's radio, the right arrow picked him
 the same way and the left arrow brought hers back. Start with him: his exosuit body, the HUD at
 "of 125", his two weapons on keys 1 and 2; he walked at 2.69 m/s and ran at 5.39 (measured from
 the camera's place each frame). Restart and Play again kept him. Change loadout from the exit
 screen and from the pause menu (Resume, Restart, Change loadout, Exit game) brought the screen
 back on him, Start focused. Alice picked, then Start: her body, "of 100", the assault rifle and
-the rocket launcher, walking at 3.0 m/s. After Vlad was picked, a reload opened on him. With
+the rocket launcher, walking at 3.0 m/s. After Moltar was picked, a reload opened on him. With
 his two keys emptied, Start was dimmed (`aria-disabled`, half opacity), the line said "Pick a
 weapon: you need at least one to play." in red, and pressing Start focused key 1's slot ("Key 1
-Empty"), not his radio. As the admin: Vlad's card showed the draft's 150, 4.8 m/s and 2.4 m/s
+Empty"), not his radio. As the admin: Moltar's card showed the draft's 150, 4.8 m/s and 2.4 m/s
 (and the assault rifle the draft's 31), and his game was made with them: "of 150", 4.8 m/s
 running, 2.4 walking after a Restart; the draft was read only as the screen first showed (twice,
 React's StrictMode in dev), never after Change loadout. On the phone the cards stacked, full
-width, Start under the line, and a tap on Vlad's run speed picked him. In Russian: «Персонаж»
-over «Каждый персонаж хранит оружие, которое вы для него выбрали.», "Вы играете за Vlad с
+width, Start under the line, and a tap on Moltar's run speed picked him. In Russian: «Персонаж»
+over «Каждый персонаж хранит оружие, которое вы для него выбрали.», "Вы играете за Moltar с
 оружием: Assault rifle и Grenade launcher.", his speeds 5,4 м/с and 2,7 м/с, and «Сменить
 снаряжение» in the pause menu and on the exit screen.
+
+Phase 7 of the character system (portraits): a scratch Vite config (its own cache, the repository
+its root, the project's save plugin) serving two scratch pages, the real `Workbench` and the real
+`Home` with a stand-in Firebase user; headless Chrome, muted. In the workbench's Fit tab: Portrait
+beside Target in front for Alice and for Moltar, none for the soldier. Each press showed the picture
+and its size (Alice 16.2 KB, Moltar 21.7 KB) and "Saved to
+src/modules/game/assets/portraits/player.webp." (and `moltar.webp`), written through the dev route;
+the page did not reload, and its own list of `PORTRAITS` gained the file. Taken again after walking
+with the weapon ready (Alice) and running (Moltar), each was the same bytes. These two are the
+shipped files. Before them, eight takes compared his weapon lowered or ready, the camera on his left
+or his right: lowered, from his right, showed the weapon clearest across the body of both.
+
+At `/`, at 1280 × 900 light, at 390 × 844 with touch and in Russian in the dark theme: Alice shown
+large with her name over her and her numbers beside her (under her on the phone), the two cards in a
+column on her left (a row under her on the phone), each with the whole body, the name and the check.
+Measured with the pictures held back (their requests failed) and then let through, nothing moved:
+not the showcase, its picture, its name or its numbers, nor a card, its picture, its name or its
+check. A click (a tap on the phone) on Moltar's card picked him and showed him large; the left and
+right arrows moved the pick between them, the showcase following.
+
+A throwaway third character (a copy of Alice's file as Zara, order 3; never committed): her card
+showed a "Z" on the muted tile, and so did the showcase once she was picked. Portrait in the
+workbench saved `zara.webp` (Alice's bytes: the same model and look), and her card and the showcase
+showed it, with no code changed. With her file deleted and her picture left,
+`game/infra/portraits.test.ts` failed on it; both were deleted.

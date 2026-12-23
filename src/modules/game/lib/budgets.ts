@@ -12,8 +12,11 @@
 /** Megabytes as Firebase counts them: 1,000,000 bytes. */
 export const MB = 1_000_000;
 
+/** Kilobytes, counted the same way: 1,000 bytes. */
+export const KB = 1_000;
+
 /** What a file under `assets/` is, from where it is (`assetKind` in `infra/assetFacts.ts`). */
-export type AssetKind = 'player' | 'enemy' | 'prop' | 'weapon' | 'clip' | 'sound';
+export type AssetKind = 'player' | 'enemy' | 'prop' | 'weapon' | 'clip' | 'sound' | 'portrait';
 
 /** What a file costs: its size, and for a model, its triangles and its largest texture's side. */
 export interface AssetFacts {
@@ -44,6 +47,8 @@ export interface Budgets {
   triangles: Record<Models, number>;
   /** A texture's longest side, in pixels. */
   textureSide: Record<Models, number>;
+  /** One character's portrait (`portraits/<id>.webp`, the loadout screen's cards), in bytes. */
+  portrait: number;
 }
 
 export const BUDGETS: Budgets = {
@@ -55,6 +60,8 @@ export const BUDGETS: Budgets = {
   // weapon's too, one in every enemy's hands.
   triangles: { player: 30_000, enemy: 15_000, prop: 5_000, weapon: 5_000 },
   textureSide: { player: 2048, enemy: 2048, prop: 1024, weapon: 1024 },
+  // A 256 px WebP from the workbench's Fit tab is about 20 KB.
+  portrait: 32 * KB,
 };
 
 /**
@@ -88,6 +95,10 @@ function megabytes(bytes: number): string {
   return `${(bytes / MB).toFixed(2)} MB`;
 }
 
+function kilobytes(bytes: number): string {
+  return `${(bytes / KB).toFixed(1)} KB`;
+}
+
 /** How a message names each kind of model. */
 const MODEL_NAMES: Record<Models, string> = {
   player: 'the player',
@@ -105,6 +116,11 @@ export function overBudget(assets: readonly AssetFacts[], budgets: Budgets = BUD
   const problems: string[] = [];
 
   for (const { path, kind, bytes, triangles, textureSide } of assets) {
+    if (kind === 'portrait' && bytes > budgets.portrait) {
+      problems.push(
+        `${path}: ${kilobytes(bytes)}, over the ${kilobytes(budgets.portrait)} for a portrait`,
+      );
+    }
     if (!isModel(kind)) {
       continue;
     }

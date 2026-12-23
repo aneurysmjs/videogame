@@ -10,25 +10,36 @@ import { carriedBy, carriedOf, weaponOf } from '@/modules/game/lib/weaponRegistr
 import { Workbench } from '@/modules/studio/components/Workbench';
 import type { PreviewFit } from '@/modules/studio/engine/modelPreview';
 import { type StudioMessageKey, studioT } from '@/modules/studio/hooks/useStudioTranslation';
+import type { SavePortrait } from '@/modules/studio/infra/contentSave';
 import { modelClips } from '@/modules/studio/lib/assets';
 
 /** The engine stands in: jsdom has no WebGL. Each test sees what the tab asked of it. */
 const engine = vi.hoisted(() => ({
-  started: [] as { model: { url: string }; fit: PreviewFit; motion?: string; stance?: string }[],
+  started: [] as {
+    model: { url: string };
+    fit: PreviewFit;
+    motion?: string;
+    stance?: string;
+    onLoad?: () => void;
+  }[],
   setFit: vi.fn<(fit: PreviewFit) => void>(),
   setMotion: vi.fn<(motion: string) => void>(),
   setStance: vi.fn<(stance: string) => void>(),
+  portrait: vi.fn<(fit: PreviewFit) => Promise<Blob | null>>(),
   dispose: vi.fn<() => void>(),
 }));
 
 vi.mock('@/modules/studio/engine/modelPreview', () => ({
   createFitPreview: (_container: HTMLElement, params: (typeof engine.started)[number]) => {
     engine.started.push(params);
+    // Its model is in at once.
+    params.onLoad?.();
     return {
       setFit: engine.setFit,
       setMotion: engine.setMotion,
       setStance: engine.setStance,
       resetTarget() {},
+      portrait: engine.portrait,
       dispose: engine.dispose,
     };
   },
@@ -86,10 +97,27 @@ async function findSlider(name: string, group: string): Promise<HTMLInputElement
   return slider;
 }
 
-async function renderFit() {
-  render(<Workbench initialTab="fit" />);
+async function renderFit(onSavePortrait?: SavePortrait) {
+  render(<Workbench initialTab="fit" onSavePortrait={onSavePortrait} />);
   await vi.waitFor(() => expect(engine.started).toHaveLength(1));
 }
+
+/** A picture `length` bytes long, of `type`: a WebP's header, or a PNG's. */
+function picture(length: number, type = 'image/webp'): Blob {
+  const bytes = new Uint8Array(length);
+  const header = type === 'image/webp' ? 'RIFF\0\0\0\0WEBPVP8L' : '\x89PNG\r\n\x1a\n';
+  bytes.set([...header].map((letter) => letter.charCodeAt(0)));
+  return new Blob([bytes], { type });
+}
+
+/** The preview's part of the tab, where the Portrait button and what it took are. */
+const preview = () => within(screen.getByRole('region', { name: 'Preview' }));
+
+// jsdom makes no object urls: a picture shown or downloaded gets this one.
+beforeAll(() => {
+  URL.createObjectURL = () => 'blob:portrait';
+  URL.revokeObjectURL = () => {};
+});
 
 describe('the Fit tab', () => {
   beforeEach(() => {
@@ -292,5 +320,90 @@ describe('the Fit tab', () => {
     // No launcher to switch to, nor a place to hold one.
     expect(screen.queryByRole('region', { name: 'Hold of its own' })).toBeNull();
     expect(screen.queryByText('In her hands')).toBeNull();
+  });
+
+  it('offers a Portrait for a character, none for an enemy', async () => {
+    const user = userEvent.setup();
+    await renderFit();
+    expect(preview().getByRole('button', { name: 'Portrait' })).toBeEnabled();
+
+    await user.click(screen.getByRole('combobox', { name: 'Character' }));
+    await user.click(await screen.findByRole('option', { name: CONTENT.enemies[0].label }));
+
+    await vi.waitFor(() =>
+      expect(preview().queryByRole('button', { name: 'Portrait' })).toBeNull(),
+    );
+  });
+
+  it('takes the portrait holding the weapon he carries, shows it and its size, and saves it', async () => {
+    const user = userEvent.setup();
+    let saved = (_path: string) => {};
+    const save = vi.fn<SavePortrait>(
+      () =>
+        new Promise((done) => {
+          saved = done;
+        }),
+    );
+    engine.portrait.mockResolvedValue(picture(19_400));
+    await renderFit(save);
+
+    // Even with her launcher in her hands, the portrait holds the weapon she carries.
+    await user.click(preview().getByRole('button', { name: LAUNCHER?.weapon.label }));
+    await user.click(preview().getByRole('button', { name: 'Portrait' }));
+
+    expect(engine.portrait).toHaveBeenCalledOnce();
+    expect(engine.portrait.mock.lastCall?.[0].design).toEqual(HERS.design);
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.lastCall?.[0]).toBe(HER.id);
+    // Shown at once, before it is saved.
+    const shown = preview().getByRole('img', { name: `${HER.label}’s portrait` });
+    expect(shown).toHaveAttribute('src', 'blob:portrait');
+    expect(preview().getByText('19.4 KB')).toBeInTheDocument();
+    const status = preview().getByRole('status');
+    expect(status).toHaveTextContent(`Saving to src/modules/game/assets/portraits/${HER.id}.webp…`);
+
+    saved(`src/modules/game/assets/portraits/${HER.id}.webp`);
+
+    await vi.waitFor(() =>
+      expect(status).toHaveTextContent(
+        `Saved to src/modules/game/assets/portraits/${HER.id}.webp.`,
+      ),
+    );
+    expect(preview().getByText('19.4 KB')).toBeInTheDocument();
+  });
+
+  it('says why a picture that is not a WebP goes nowhere: Safari’s PNG', async () => {
+    const user = userEvent.setup();
+    const save = vi.fn<SavePortrait>();
+    engine.portrait.mockResolvedValue(picture(19_400, 'image/png'));
+    await renderFit(save);
+
+    await user.click(preview().getByRole('button', { name: 'Portrait' }));
+
+    expect(await preview().findByRole('status')).toHaveTextContent(
+      'This browser made image/png, not a WebP: nothing was saved.',
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('offers no save outside pnpm dev: the portrait is downloaded, to commit by hand', async () => {
+    const user = userEvent.setup();
+    const downloads: string[] = [];
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        downloads.push(`${this.download} ${this.href}`);
+      });
+    engine.portrait.mockResolvedValue(picture(19_400));
+    await renderFit();
+
+    await user.click(preview().getByRole('button', { name: 'Portrait' }));
+
+    expect(await preview().findByRole('status')).toHaveTextContent(
+      `Downloaded as ${HER.id}.webp: put it in src/modules/game/assets/portraits and commit it.`,
+    );
+    expect(downloads).toEqual([`${HER.id}.webp blob:portrait`]);
+    expect(preview().getByText('19.4 KB')).toBeInTheDocument();
+    click.mockRestore();
   });
 });

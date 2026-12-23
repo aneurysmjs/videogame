@@ -15,17 +15,24 @@ const [HER] = TEST_CONTENT.characters;
 interface PickingProps {
   content?: Content;
   tuning?: Pick<Tuning, 'characters'>;
+  portraits?: Readonly<Record<string, string>>;
   onPick?: (id: string) => void;
 }
 
 /** The picker as a screen holds it: the character kept outside, changed by what it reports. */
-function Picking({ content = TEST_TWO_CHARACTERS, tuning = TEST_TUNING, onPick }: PickingProps) {
+function Picking({
+  content = TEST_TWO_CHARACTERS,
+  tuning = TEST_TUNING,
+  portraits,
+  onPick,
+}: PickingProps) {
   const [value, setValue] = useState(HER.id);
 
   return (
     <CharacterPicker
       content={content}
       tuning={tuning}
+      portraits={portraits}
       value={value}
       onPick={(id) => {
         onPick?.(id);
@@ -37,6 +44,8 @@ function Picking({ content = TEST_TWO_CHARACTERS, tuning = TEST_TUNING, onPick }
 
 const radio = (name: string) => screen.getByRole('radio', { name });
 const card = (name: string) => within(radio(name).closest('label')!);
+/** The character picked, shown large: a figure named by his name. */
+const showcase = (name: string) => within(screen.getByRole('figure', { name }));
 
 describe('the character picker', () => {
   it('is a radio group named Character, a radio per character, the one given checked', () => {
@@ -66,15 +75,56 @@ describe('the character picker', () => {
     expect(screen.queryByText('Character')).not.toBeInTheDocument();
   });
 
-  it('shows each character’s numbers on his card, which describe his radio', () => {
+  it('shows the one picked large, named by his name, with his numbers; each radio is described by his own', () => {
     render(<Picking />);
 
+    expect(showcase(HER.label).getByText('Health')).toBeVisible();
+    expect(showcase(HER.label).getByText(`${TEST_TUNING.characters[HER.id].health}`)).toBeVisible();
+    expect(screen.queryByRole('figure', { name: TEST_HIM.label })).not.toBeInTheDocument();
     expect(radio(TEST_HIM.label)).toHaveAccessibleDescription(
       // A no-break space between each number and its unit.
       'Health 125 Run speed 5.4\u00a0m/s Walk speed 2.7\u00a0m/s',
     );
-    expect(card(HER.label).getByText('Health')).toBeVisible();
-    expect(card(HER.label).getByText(`${TEST_TUNING.characters[HER.id].health}`)).toBeVisible();
+  });
+
+  it('shows the portrait it is given on his card, over his name, and large once he is picked', async () => {
+    const user = userEvent.setup();
+    render(<Picking portraits={{ [TEST_HIM.id]: '/portraits/him.webp' }} />);
+
+    const portrait = radio(TEST_HIM.label).closest('label')!.querySelector('img');
+    expect(portrait).toHaveAttribute('src', '/portraits/him.webp');
+    // Decorative, and its size given (his whole body, two to three), so nothing moves as it
+    // arrives.
+    expect(portrait).toHaveAttribute('alt', '');
+    expect(portrait).toHaveAttribute('width', '512');
+    expect(portrait).toHaveAttribute('height', '768');
+    expect(portrait).not.toHaveAttribute('loading', 'lazy');
+    expect(portrait?.compareDocumentPosition(card(TEST_HIM.label).getByText(TEST_HIM.label))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    // The radio is still named by his name alone, and described by his numbers.
+    expect(radio(TEST_HIM.label)).toHaveAccessibleName(TEST_HIM.label);
+    expect(radio(TEST_HIM.label)).toHaveAccessibleDescription(
+      'Health 125 Run speed 5.4\u00a0m/s Walk speed 2.7\u00a0m/s',
+    );
+
+    await user.click(radio(TEST_HIM.label));
+
+    const large = screen.getByRole('figure', { name: TEST_HIM.label }).querySelector('img');
+    expect(large).toHaveAttribute('src', '/portraits/him.webp');
+    expect(large).toHaveAttribute('alt', '');
+    expect(showcase(TEST_HIM.label).getByText('5.4 m/s')).toBeVisible();
+  });
+
+  it('shows his first letter in its place for a character with no portrait, hidden from assistive tech', () => {
+    render(<Picking portraits={{ [TEST_HIM.id]: '/portraits/him.webp' }} />);
+
+    const letter = HER.label[0].toUpperCase();
+    expect(radio(HER.label).closest('label')!.querySelector('img')).toBeNull();
+    expect(card(HER.label).getByText(letter)).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByRole('figure', { name: HER.label }).querySelector('img')).toBeNull();
+    expect(showcase(HER.label).getByText(letter)).toHaveAttribute('aria-hidden', 'true');
+    expect(radio(HER.label)).toHaveAccessibleName(HER.label);
   });
 
   it('marks the card picked with a check, not only a colour', () => {
@@ -95,14 +145,21 @@ describe('the character picker', () => {
     expect(radio(TEST_HIM.label)).toBeChecked();
     expect(radio(HER.label)).not.toBeChecked();
     expect(radio(TEST_HIM.label).closest('label')!.querySelector('.lucide-check')).not.toBeNull();
+    // Shown large in her place.
+    expect(showcase(TEST_HIM.label).getByText('Health')).toBeVisible();
+    expect(screen.queryByRole('figure', { name: HER.label })).not.toBeInTheDocument();
   });
 
-  it('picks a character on a tap on his numbers: the whole card is the target', async () => {
+  it('picks a character on a tap on his picture: the whole card is the target', async () => {
     const user = userEvent.setup();
     const onPick = vi.fn<(id: string) => void>();
     render(<Picking onPick={onPick} />);
 
-    await user.pointer({ keys: '[TouchA]', target: card(TEST_HIM.label).getByText('5.4 m/s') });
+    // No portraits: his letter is his picture.
+    await user.pointer({
+      keys: '[TouchA]',
+      target: card(TEST_HIM.label).getByText(TEST_HIM.label[0].toUpperCase()),
+    });
 
     expect(onPick).toHaveBeenCalledExactlyOnceWith(TEST_HIM.id);
     expect(radio(TEST_HIM.label)).toBeChecked();
@@ -142,8 +199,9 @@ describe('the character picker', () => {
 
     render(<Picking tuning={retuned} />);
 
-    expect(card(TEST_HIM.label).getByText('4.8 m/s')).toBeVisible();
-    expect(card(TEST_HIM.label).queryByText('5.4 m/s')).toBeNull();
+    expect(radio(TEST_HIM.label)).toHaveAccessibleDescription(
+      'Health 125 Run speed 4.8\u00a0m/s Walk speed 2.7\u00a0m/s',
+    );
   });
 
   it('speaks Spanish and Russian, with their digits; the characters keep their names', () => {
@@ -166,8 +224,9 @@ describe('the character picker', () => {
     );
 
     expect(screen.getByRole('radiogroup', { name: 'Персонаж' })).toBeInTheDocument();
-    expect(card(TEST_HIM.label).getByText('5,4 м/с')).toBeVisible();
-    expect(card(TEST_HIM.label).getByText('2,7 м/с')).toBeVisible();
-    expect(card(TEST_HIM.label).getByText('Здоровье')).toBeVisible();
+    expect(radio(TEST_HIM.label)).toHaveAccessibleDescription(
+      'Здоровье 125 Скорость бега 5,4\u00a0м/с Скорость ходьбы 2,7\u00a0м/с',
+    );
+    expect(showcase(HER.label).getByText('Здоровье')).toBeVisible();
   });
 });

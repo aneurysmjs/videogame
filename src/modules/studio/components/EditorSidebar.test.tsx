@@ -37,7 +37,7 @@ beforeAll(() => {
 /** The sounds folder, as the editor is given it: file name → url. */
 /** The shipped types of enemy, as the editor names and finds them. */
 const [FIRST, SECOND] = CONTENT.enemies;
-/** The characters, as shipped: Alice, first, whom the Character section opens on, and Vlad. */
+/** The characters, as shipped: Alice, first, whom the Character section opens on, and Moltar. */
 const [HER, HIM] = CONTENT.characters;
 const SOUNDS = { 'enemy-type-2_voice-1.mp3': '/voice.mp3', 'step.wav': '/step.wav' };
 

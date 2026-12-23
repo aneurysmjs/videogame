@@ -3,7 +3,7 @@
   "label": "Soldier",
   "order": 1,
   "notes": "Armoured, and the enemy the game started with. Its aim ahead is a little short on purpose: from far off, a player at full speed is just missed. Patrolling and strafing it walks; chasing, it runs. Its hold is what its broad chest lets its arms reach. It carries the rifle.",
-  "model": "vlad",
+  "model": "moltar",
   "clips": {
     "idle": "Idle",
     "walk": "Walking",

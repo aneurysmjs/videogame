@@ -9,6 +9,13 @@
  */
 export const CONTENT_ROUTE = '/__content';
 
+/**
+ * Where the dev server takes a character's portrait to save (the Fit tab's Portrait button): one
+ * `POST /__content/portrait?character=<id>`, its body the WebP's bytes. Under `CONTENT_ROUTE`, so
+ * the same check finds it in a build.
+ */
+export const PORTRAIT_ROUTE = `${CONTENT_ROUTE}/portrait`;
+
 /** Which file a definition goes in: a kind, and a name for a kind with many. */
 export interface ContentAddress {
   kind: string;
