@@ -338,8 +338,10 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   her shoulder; `laser`, hers on key 4 in `TEST_HER_FOUR`),
   `TEST_LEVEL` (a small level that passes every check, to break one at a time), `TEST_PROP`,
   `TEST_DRONE` (the one type of drone in `TEST_CONTENT`, the shipped drone as it was: an
-  `orbit`, the `nearest` enemy, the `lift`) and `TEST_SQUAD` (four of it, as `TEST_TUNING` tunes
-  them, as `DroneKind`s), `TEST_MISSILE` (a rod for the cuttables' tests), `TEST_LAUNCHER` (a launcher, hers in
+  `orbit`, the `nearest` enemy, the `lift`, carrying `TEST_DRONE_GUN`: 60 m/s, 25 damage,
+  `TEST_DRONE_GUN_FIRE` at 25 a minute, the old shot look, last in `TEST_CONTENT.weapons` so no
+  weapon taken by its place changed) and `TEST_SQUAD` (four of it, as `TEST_TUNING` tunes them and
+  their gun, as `DroneKind`s), `TEST_MISSILE` (a rod for the cuttables' tests), `TEST_LAUNCHER` (a launcher, hers in
   `TEST_CONTENT`) with `TEST_ROCKETS` (its rockets as tuned: a fuze armed at once, a backblast
   that hurts no one) and, for the tests of those, `TEST_ARMED_ROCKETS` (a fuze that arms 5 m
   out) and `TEST_BACKBLAST_ROCKETS` (a backblast of 30, throwing at 6 m/s); the rules see a

@@ -187,15 +187,15 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   player runs and never move in step. Add or change a drone's route by editing a route.
   - **Types of drone are content**: a type a file in `content/drones/`, named for its id
     (`sentinel.json`: the one there is), with its label, `order`, `role` (a label only, one of
-    `DRONE_ROLES`), `notes`, its capabilities (below), `tuning` (how fast and how far out it
-    laps, its `range`, its `fireInterval`), its shots' look (`shot`) and its own colours (`look`:
-    its body and its lights idle, locked, firing and off). What the whole squad shares is
+    `DRONE_ROLES`), `notes`, its capabilities (below), the weapon it carries (`weapons`, below),
+    `tuning` (how fast and how far out it laps, its `range`) and its own colours (`look`: its body
+    and its lights idle, locked, firing and off). What the whole squad shares is
     `content/squad.json`: how many fly (`count`) and the gap between turns (`volleyGap`). Each
     `Drone` has a `type`; the squad's lanes are a `SquadPlan` (a type a lane, `squadPlanOf` in
     `lib/game.ts`: for now `count` drones of the first type). A new type is a file alone: the
     editor shows it and Save writes it, with no code. Each type's shots fly as a `Flight` of
     their own (`GameState.droneShots`, by type, as the enemies' bolts are), as far as its own
-    `range` takes them.
+    `range` takes them, at its weapon's speed.
   - **What a type does is its capabilities**, each a `{ kind }` in its file: how it flies
     (`movement`), whom it shoots (`targeting`) and what else it can do (`abilities`, a list,
     empty or not). There is one kind of each so far, the Sentinel's: `orbit` (its lap on its
@@ -206,16 +206,45 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     fails to type-check. The schema refuses a kind it has no rule for, and a capability with more
     than its `kind` (strict objects, a discriminated union on `kind`).
     - **Their numbers stay in the type's `tuning`** (`tuning.drones.<id>`, the editor's rows):
-      `orbit` reads `orbitSpeed` and `orbitSize`, `nearest` reads `range`, and firing reads
-      `fireInterval` (until a drone's weapon is content). What stays fixed stays in `DRONE` and
-      `DRONE_ROUTES`.
-    - **The rules take a type as a `DroneKind`** (its id, its tuning and its capabilities, by id:
-      `DroneKinds`), never its file: `droneKindsOf` in `lib/game.ts` builds them from the content
-      and the tuning (a type the tuning has nothing for flies on its file's own, as the enemies'
-      roster does). `createDrones`, `stepDrones` and the step's drone shots (how far each type's
-      fly) read them through `droneKindOf`, which says so of a type there is none of.
+      `orbit` reads `orbitSpeed` and `orbitSize`, `nearest` reads `range`. How often it fires,
+      how fast its shots fly and what they take off are its weapon's (below). What stays fixed
+      stays in `DRONE` and `DRONE_ROUTES`.
+    - **The rules take a type as a `DroneKind`** (its id, its tuning, its capabilities and its
+      weapon, by id: `DroneKinds`), never its file: `droneKindsOf` in `lib/game.ts` builds them
+      from the content and the tuning (a type the tuning has nothing for flies on its file's own,
+      and carries its weapon as tuned, as the enemies' roster does). `createDrones`, `stepDrones`
+      and the step's drone shots (how far each type's fly, how fast, what they take off) read
+      them through `droneKindOf`, which says so of a type there is none of.
     - **What is the squad's, not a type's**: the lanes (`DRONE_ROUTES`, `routeOf`, `slotAngle`),
       the turns (`volleyGap`), who lifts (`liftersOf`), and that no two touch.
+  - **What a type fires is a weapon of `content/weapons/`** (phase 3 of the drone plan), which its
+    file names by id (`weapons`: one at most, or none). The Sentinel carries the drone gun
+    (`drone-gun.json`: 60 m/s, 25 damage, 25 shots a minute, which is a shot every 2.4 s to the
+    last bit, and its shots' look, moved there from the Sentinel's file). It is a weapon like any
+    other: the editor tunes it in its Weapons section (its speed, damage and fire rate) and Save
+    writes it to its own file; a weapon of a character or an enemy could be a drone's too.
+    - **`DroneKind.weapon`** is its weapon as tuned (`tunedWeapon`): its `WeaponTuning` and its
+      `FireTuning` (`DroneWeapon`), or `null`. The firing pass fires a drone when its time since
+      its last shot (`sinceShot`) has reached its weapon's interval (`intervalOf`, 60 over its
+      rate), and it is its turn. So a rate turned up in the editor applies at once. Its fire's mode
+      means nothing in a drone's hands, as in an enemy's: its rate and the squad's turns say when.
+    - **A type with none never fires**: it still picks a target as its `targeting` says and faces
+      it, and never holds up the turns (its `sinceShot` stays as it was). The step has nothing of
+      its to fly, and the engine draws no shots for it.
+    - **Its shots** are launched at its weapon's speed, live its range and `DRONE.shotOverreach`
+      over that speed (`droneShotLifetime(tuning, weapon)`: how far past its range one flies is the
+      drone's, how fast the weapon's), and each hit takes its weapon's damage, in the step's
+      order as before (types in content order, hits in flight order). Two types may share one
+      weapon: their shots stay apart, each type's flight as long as its own range says.
+    - **What it may carry** (`droneWeaponProblems`, in `weaponProblems`, worded as the enemies'
+      are): a weapon there is, one at most (a drone keeps one `sinceShot`, not one a weapon), that
+      fires shots that fly (`weaponCategory` is `shots`: no beam, rockets, grenades nor hitscan),
+      with no magazine (it never reloads), no handling (it aims its own) and no charge. The schema
+      takes one id at most, and `readContent` refuses an id that is no weapon, as it does for a
+      character's or an enemy's.
+    - **Play did not change**: the replay of whole games (the yard, the arena and the courtyard,
+      two seeds each, 3,000 steps, the count retuned 4→7→2→4) was byte for byte the same as
+      before; launching drone shots at 61 m/s, or a hit taking 30, made it differ.
   - **`stepDrones` runs the squad in a fixed order**, each part for every drone before the next:
     tasks (the abilities: who lifts this step), movement, targeting, firing. Firing walks the
     drones in lane order, each seeing those before it as they are this step and those after it as
@@ -233,9 +262,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     player at the spawn.
   - Each step, after the player's weapon: drone shots in flight move, `stepDrones` runs and its
     shots are launched, and their hits go to the damage resolver together with the player's,
-    `DRONE.shotDamage` (25) each, a constant (no file, no row in the editor). Each type's
-    shots are a `Flight` of their own, drawn by a `createShotView` of their own in its `shot`
-    look; `createDroneView(scene, { definitions })` draws each drone in its type's colours, and
+    each its type's weapon's damage. Each type's shots are a `Flight` of their own, drawn by a
+    `createShotView` of their own in its weapon's `shot` look (a type with no weapon has none);
+    `createDroneView(scene, { definitions })` draws each drone in its type's colours, and
     draws one again when its type changes.
   - Drones can't be hit and block nothing: enemies, bolts and the player's aim ignore them.
   - **Two of them lift her on a jump made in the air** (`DroneOwner.lifted`, from

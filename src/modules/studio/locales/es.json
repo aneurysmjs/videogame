@@ -173,8 +173,6 @@
   "tuning.charges.duration.label": "Tiempo de carga",
   "tuning.drones.count.hint": "Cuántos vuelan contigo. Pasados cuatro, comparten las cuatro rutas.",
   "tuning.drones.count.label": "Drones",
-  "tuning.drones.fireInterval.hint": "Cuánto espera cada dron antes de volver a disparar.",
-  "tuning.drones.fireInterval.label": "Tiempo entre disparos",
   "tuning.drones.orbitSize.hint": "Qué tan lejos de ti vuelan.",
   "tuning.drones.orbitSize.label": "Tamaño de órbita",
   "tuning.drones.orbitSpeed.hint": "Qué tan rápido giran a tu alrededor. Con 0 se quedan quietos.",

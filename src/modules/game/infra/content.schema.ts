@@ -310,8 +310,9 @@ export const droneDefinitionSchema = z.strictObject({
   movement: droneMovementSchema,
   targeting: droneTargetingSchema,
   abilities: z.array(droneAbilitySchema),
+  // One weapon at most: a drone keeps one time since its last shot, not one a weapon.
+  weapons: z.array(nameSchema).max(1, 'A drone carries one weapon at most.'),
   tuning: groupSchema(TUNING_FIELDS.drones),
-  shot: shotSchema,
   look: z.strictObject({
     body: colourSchema,
     idle: colourSchema,
@@ -561,7 +562,10 @@ interface CarriesKnownParams {
   weapons: readonly WeaponDefinition[];
 }
 
-/** Throws, naming the file, when the weapon a character names is not one of `weapons`. */
+/**
+ * Throws, naming the file, when the weapon a character, an enemy or a type of drone names is not
+ * one of `weapons`.
+ */
 function carriesKnown({ path, weapon, weapons }: CarriesKnownParams): void {
   if (!weapons.some(({ id }) => id === weapon)) {
     throw new Error(
@@ -598,8 +602,8 @@ function checkUnique(definitions: readonly Ordered[], { what }: CheckUniqueParam
  * The content in `files`, checked: every file parses, the types of enemy, the characters and the
  * types of drone have one id and one place each (`order`), sorted by it, and there is a character
  * and a type of drone at least; weapons, props, levels and types of drone are each in a file named
- * for its id; weapons, props and levels are sorted by it; every weapon a character or an enemy
- * carries is one of them. Throws on the first file that is wrong, saying which and why.
+ * for its id; weapons, props and levels are sorted by it; every weapon a character, an enemy or a
+ * type of drone carries is one of them. Throws on the first file that is wrong, saying which and why.
  */
 export function readContent({
   enemies,
@@ -641,6 +645,11 @@ export function readContent({
   const fleet = readNamed({ schema: droneDefinitionSchema, files: drones, what: 'drone' }).sort(
     (a, b) => a.order - b.order,
   );
+  for (const { id, weapons: carried } of fleet) {
+    for (const weapon of carried) {
+      carriesKnown({ path: `drones/${id}.json`, weapon, weapons: armoury });
+    }
+  }
   checkUnique(fleet, { what: 'types of drone' });
   if (fleet.length === 0) {
     throw new Error('There is no type of drone: content/drones/ needs at least one definition.');

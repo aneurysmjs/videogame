@@ -242,30 +242,44 @@ function readCharacters({ values, before }: ReadCharactersParams): CharacterTuni
 }
 
 /**
+ * What a drone's settings held that is no row of a type's or the squad's now: the seconds between
+ * its shots, its weapon's rate since drones carry weapons (`savedDroneRate`).
+ */
+const FORMER_DRONE_KEYS: readonly string[] = ['fireInterval'];
+
+/**
  * Whether the drones' group (as saved) is from before there were types of drone: one group of
  * every drone's settings, the squad's (`count`, `volleyGap`) among them, right in `drones`.
  */
 function savedBeforeDroneTypes(values: Values): boolean {
-  return (
-    values !== undefined &&
-    [...TUNING_FIELDS.drones, ...TUNING_FIELDS.squad].some((field) => field.key in values)
-  );
+  const keys = [...TUNING_FIELDS.drones, ...TUNING_FIELDS.squad].map(({ key }): string => key);
+
+  return values !== undefined && [...keys, ...FORMER_DRONE_KEYS].some((key) => key in values);
 }
 
 /**
- * Each type of drone's settings as saved, by its id, setting by setting. Saved before there were
- * types, they were one group (`drones`, with the squad's in it), and those are the first type's.
+ * Each type of drone's settings as saved, by its id. Saved before there were types, they were one
+ * group (`drones`, with the squad's in it), and those are the first type's.
  */
-function readDrones(values: Values): DroneTunings {
+function savedDroneTypes(values: Values): Record<string, Values> {
   const before = savedBeforeDroneTypes(values);
 
   return Object.fromEntries(
     DRONES.map((id, index) => [
       id,
-      readGroup(TUNING_FIELDS.drones, {
-        values: before ? (index === 0 ? values : undefined) : (values?.[id] as Values),
-        defaults: DEFAULT_TUNING.drones[id],
-      }),
+      before ? (index === 0 ? values : undefined) : (values?.[id] as Values),
+    ]),
+  );
+}
+
+/** Each type of drone's settings as saved, by its id, setting by setting (`savedDroneTypes`). */
+function readDrones(values: Values): DroneTunings {
+  const saved = savedDroneTypes(values);
+
+  return Object.fromEntries(
+    DRONES.map((id) => [
+      id,
+      readGroup(TUNING_FIELDS.drones, { values: saved[id], defaults: DEFAULT_TUNING.drones[id] }),
     ]),
   );
 }
@@ -410,28 +424,48 @@ interface ReadFiresParams {
   /** The launchers' and the grenades' groups as saved: where a weapon's wait was before. */
   launchers: Values;
   grenades: Values;
+  /** The drones' group as saved: where a drone's weapon's wait was, before drones carried one. */
+  drones: Values;
+}
+
+/** A fire rate from the seconds between two shots as saved (60 over them, to the nearest), or nothing. */
+function rateOf(seconds: unknown): Values {
+  return typeof seconds === 'number' && seconds > 0
+    ? { rate: Math.round(60 / seconds) }
+    : undefined;
+}
+
+/**
+ * A weapon's rate as saved before drones carried weapons: the `fireInterval` (seconds between one
+ * drone's shots) of the first type of drone in order that carries it and has one saved, as a rate
+ * (`rateOf`). Nothing for a weapon no type of drone carries.
+ */
+function savedDroneRate(drones: Values, weapon: string): Values {
+  const saved = savedDroneTypes(drones);
+
+  return CONTENT.drones
+    .filter((type) => type.weapons.includes(weapon))
+    .map(({ id }) => rateOf(saved[id]?.fireInterval))
+    .find((rate) => rate !== undefined);
 }
 
 /**
  * How fast each weapon fires, as saved, setting by setting: where it is saved now
  * (`fires.<id>.rate`), else where it was before every weapon had one (a launcher's or a grenade
  * launcher's `cooldown`, the seconds between two: 60 over it is the shots a minute, to the
- * nearest), else its default.
+ * nearest), or before drones carried weapons (the `fireInterval` of a type of drone that carries
+ * it, read the same: `savedDroneRate`), else its default.
  */
-function readFires({ values, launchers, grenades }: ReadFiresParams): FireSettingTunings {
-  const cooldownOf = (group: Values, weapon: string): Values => {
-    const cooldown = (group?.[weapon] as Values)?.cooldown;
-
-    return typeof cooldown === 'number' && cooldown > 0
-      ? { rate: Math.round(60 / cooldown) }
-      : undefined;
-  };
+function readFires({ values, launchers, grenades, drones }: ReadFiresParams): FireSettingTunings {
+  const cooldownOf = (group: Values, weapon: string): Values =>
+    rateOf((group?.[weapon] as Values)?.cooldown);
 
   return Object.fromEntries(
     FIRES.map((weapon) => [
       weapon,
       readGroup<FireSettings>(TUNING_FIELDS.fires, {
         values: {
+          ...savedDroneRate(drones, weapon),
           ...cooldownOf(launchers, weapon),
           ...cooldownOf(grenades, weapon),
           ...(values?.[weapon] as Values),
@@ -517,8 +551,9 @@ function readEnemySounds(values: Values): EnemySounds {
  * cooldown saved before every weapon had a `fire` is that weapon's rate (60 over it), an
  * enemy's health saved in hits (`maxHealth`) is read in points, her weapons' damage saved then
  * being their defaults, the one character's settings saved before there were characters
- * (`character`) are the first character's, and the drones' one group saved before there were
- * types of drone is the first type's, its count and gap between turns the squad's.
+ * (`character`) are the first character's, the drones' one group saved before there were
+ * types of drone is the first type's, its count and gap between turns the squad's, and a type of
+ * drone's `fireInterval` saved before drones carried weapons is its weapon's rate (60 over it).
  */
 export function parseSavedTuning(raw: string | undefined): Tuning {
   let saved: unknown;
@@ -556,6 +591,7 @@ export function readSavedTuning(saved: unknown): Tuning {
       values: groupOf('fires'),
       launchers: groupOf('launchers'),
       grenades: groupOf('grenades'),
+      drones: groupOf('drones'),
     }),
     hitscans: readByWeapon('hitscans', groupOf('hitscans')),
     launchers: readByWeapon('launchers', groupOf('launchers')),

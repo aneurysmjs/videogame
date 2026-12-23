@@ -174,8 +174,6 @@
   "tuning.charges.duration.label": "Время заряда",
   "tuning.drones.count.hint": "Сколько летает с вами. Если больше четырёх, они делят четыре маршрута.",
   "tuning.drones.count.label": "Дроны",
-  "tuning.drones.fireInterval.hint": "Сколько каждый дрон ждёт перед следующим выстрелом.",
-  "tuning.drones.fireInterval.label": "Время между выстрелами",
   "tuning.drones.orbitSize.hint": "Как далеко от вас они летают.",
   "tuning.drones.orbitSize.label": "Размер орбиты",
   "tuning.drones.orbitSpeed.hint": "Как быстро они кружат вокруг вас. При 0 висят на месте.",

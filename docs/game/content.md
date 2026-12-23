@@ -7,7 +7,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   enemy a file in `content/enemies/`, a weapon a file in `content/weapons/`, a level a file in
   `content/levels/`, a prop a file in `content/props/`, a type of drone a file in
   `content/drones/`, and `squad.json`, `camera.json`, `sounds.json`. A definition holds everything that makes the thing itself: its label, its `model` folder, its tuning defaults,
-  its hold and the weapon it carries (by id), the look of its shots, its cut face, its
+  its hold and the weapon it carries (by id: a character's arsenal, an enemy's `weapon`, a type of
+  drone's `weapons`), the look of its shots, its cut face, its
   stand-in's colours, its sounds, and `notes` (the reasoning a comment would carry). Five
   rules:
   - **A definition is data.** No functions, no three.js types; a colour is a `#rrggbb` string.
@@ -24,12 +25,14 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `case` in its `switch`.
   - **One check, three users.** The schemas (`readContent`: every file parses, one character at
     least, ids and orders unique (the characters' and the enemies'), sorted by `order`, a level,
-    a prop or a weapon named for its id, every character carrying a weapon there is, no specials
+    a prop or a weapon named for its id, every character, enemy and type of drone carrying a weapon
+    there is, a type of drone one at most, no specials
     yet, a type of drone's capabilities each of a kind there is a rule for) and `contentProblems` (every
     sound named is a recording, every enemy's chase speed under every character's run, every
     character's holds and every enemy's over a barricade and at the eye, grip before support, a
     grenade launcher a character's only and firing grenades, a salvo within its launcher's reach
     and magazine, a magazine, a hitscan, a handling and a beam only on a character's weapons, a
+    type of drone's weapon one that fires shots that fly with no magazine, handling or charge, a
     heat only on a beam, a character's specials none yet,
     a weapon on one of a character's keys only and one weapon to an id (the weapons' part is
     `weaponProblems`, `lib/weaponRegistry.ts`), the laser's hum under an enemy's shot, a level names only
@@ -188,7 +191,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   `tuning.characters.<id>`, all with the same rows (`TUNING_FIELDS.characters`; `stepPlayer`
   takes the played one's `speed`, `stepVitals` her `health`), the drones' `DroneTunings`
   (`lib/drones.ts`): one `DroneTuning` per type of drone, at `tuning.drones.<id>`, all with the
-  same rows (`TUNING_FIELDS.drones`), the squad's `SquadTuning` at `tuning.squad` (`count`,
+  same rows (`TUNING_FIELDS.drones`: how fast and how far out it laps, its range; how often it
+  fires is its weapon's rate, below), the squad's `SquadTuning` at `tuning.squad` (`count`,
   `volleyGap`: `TUNING_FIELDS.squad`, whose rows keep their `tuning.drones.…` text), and
   the enemies' `EnemyTunings` (`lib/enemies.ts`): one `EnemyTuning` per type, at
   `tuning.enemies.<type>`, all with the same rows (`TUNING_FIELDS.enemies`): how often it
@@ -221,6 +225,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   the first character's, and one saved since under her id wins. Saved before there were types
   of drone (one group, `drones`, with `count` and `volleyGap` in it), the drones' settings are
   read as the first type's and those two as the squad's, and a `squad` saved since wins. Saved
+  before drones carried weapons (a type's `fireInterval`, seconds between its shots, flat as the
+  first type's in a draft from before types), it is read as the rate of the weapon that type
+  carries, 60 over it to the nearest (2.4 reads 25, 2.7 reads 22; `savedDroneRate`): of two
+  types sharing one weapon the first in order that has one wins, and the weapon's own saved
+  `fires.<id>.rate` wins over both. Saved
   before there were types
   (one type's settings right in `enemies`), they are read as the first type's
   (`parseSavedTuning`); saved before weapons were content (a type's `boltSpeed` and
@@ -234,12 +243,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     unit). The sliders and the zod schema (`infra/tuning.schema.ts`) are both built from that
     table, and a test checks every setting has a row with its default in range.
   - Prefer state that stays right when the tuning changes under it: a drone keeps `sinceShot`
-    (not a cooldown), so a new fire rate applies at once; `retuneEnemies` shifts the health of
+    (not a cooldown), so its weapon's new fire rate applies at once; `retuneEnemies` shifts the health of
     enemies of that type already up when its Health changes (never under a point), and
     `retuneVitals` hers when her character's does (the same way; down, she comes back with the
     new one); bolt and
     drone shot lifetimes are
-    derived from their speed and range (`boltLifetime`, `droneShotLifetime`).
+    derived from their weapon's speed and their range (`boltLifetime`, `droneShotLifetime`).
   - **Drone count**: there are four routes; drone `id` flies `routeOf(id)`, and drones sharing a
     route are spread evenly round it (`resizeDrones`, which also adds new ones over the player's
     head, and gives a drone kept in its lane the type its lane now has). A test checks that up to 12 never touch.

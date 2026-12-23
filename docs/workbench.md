@@ -39,7 +39,10 @@ editor.
   another puts it first, adding it to her `arsenal` when it is not there), and that weapon's bulk and three points, which go into the
   weapon's own definition (`fitWeapon`, `withWeapon`); picking another brings its numbers in
   at once (`weaponChoiceOf`, one `setValue`), and a weapon others carry says so ("Carried by
-  Soldier and Runner: a change here changes it for each."). **The player's launcher has a hold
+  Soldier and Runner: a change here changes it for each.", a type of drone named by its label
+  too). The picker lists every weapon of `content/weapons/`, the Drone gun included, which no
+  hands hold: picked, it is drawn from its look and points as any weapon is (decided on
+  2026-12-23, phase 3 of the drone plan: left in the list). **The player's launcher has a hold
   of its own** (its "Hold of its own" group: `ownHold`, `HOLD_FIELDS`' rows, reset to the
   project's, for the first weapon of her `arsenal` with a place in her `holds`, `ownHeldOf`),
   and the preview's "In her hands" picks her weapon or that one. A change is seen on the weapon

@@ -818,6 +818,35 @@ describe('EditorSidebar', () => {
     expect(resetDrones).toBeDisabled();
   });
 
+  it('tunes the gun a type of drone carries with the weapons, naming the type, and saves it to its file', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn<SaveContent>(async () => {});
+    const { onTuningChange } = renderSidebar({ onSave });
+    const section = region('Weapons');
+    const gun = weaponOf(CONTENT.weapons, DRONE.weapons[0]);
+
+    // How often a drone fires is its gun's: the Drones section has no time between shots.
+    expect(within(region('Drones')).queryByText('Time between shots')).not.toBeInTheDocument();
+
+    await choose(user, { name: 'Weapon', option: gun.label, where: section });
+    expect(within(section).getByText(`Carried by ${DRONE.label}.`)).toBeInTheDocument();
+    (await findSlider('Fire rate', section)).focus();
+    await user.keyboard('{ArrowRight}');
+
+    await vi.waitFor(() =>
+      expect(latest(onTuningChange).fires[gun.id].rate).toBe(DEFAULT_TUNING.fires[gun.id].rate + 1),
+    );
+    await user.click(screen.getByRole('button', { name: 'Save to project' }));
+
+    expect(onSave).toHaveBeenCalledWith([
+      expect.objectContaining({
+        kind: 'weapons',
+        id: gun.id,
+        definition: expect.objectContaining({ fire: { ...gun.fire, rate: gun.fire.rate + 1 } }),
+      }),
+    ]);
+  });
+
   it('has nothing to reset in a section already at its defaults', () => {
     renderSidebar();
     const enemies = within(region('Enemies'));

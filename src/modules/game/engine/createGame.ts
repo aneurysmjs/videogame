@@ -132,6 +132,7 @@ import { isAlive, VITALS } from '@/modules/game/lib/vitals';
 import {
   type CarriedWeapon,
   carriedBy,
+  droneWeaponOf,
   laserOf,
   weaponOf,
 } from '@/modules/game/lib/weaponRegistry';
@@ -469,10 +470,17 @@ export function createGame(
   );
 
   const droneView = createDroneView(scene, { definitions: content.drones });
-  /** Each type of drone's shots, drawn as its file says. */
-  const droneTypes = content.drones.map(({ id }) => id);
+  /**
+   * Each type of drone's shots, drawn as its weapon's shots: only the types that carry one (one
+   * with none never fires).
+   */
+  const armedDrones = content.drones.flatMap((definition) => {
+    const weapon = droneWeaponOf(definition, content.weapons);
+    return weapon ? [{ type: definition.id, shot: weapon.shot }] : [];
+  });
+  const droneTypes = armedDrones.map(({ type }) => type);
   const droneShotViews: Record<string, ShotView> = Object.fromEntries(
-    content.drones.map((definition) => [definition.id, createShotView(scene, definition.shot)]),
+    armedDrones.map(({ type, shot }) => [type, createShotView(scene, shot)]),
   );
 
   // The player's laser, its beam as its weapon's shot says, and the pieces of what it has cut up.

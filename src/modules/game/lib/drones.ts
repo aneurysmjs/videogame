@@ -1,9 +1,11 @@
 import type { Target } from '@/modules/game/lib/enemies';
+import { type FireTuning, intervalOf } from '@/modules/game/lib/fire';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 import { wrapAngle } from '@/modules/game/lib/orbit';
 import { clearLine, rayEntersBox } from '@/modules/game/lib/ray';
 import type { Shot } from '@/modules/game/lib/shooting';
 import { add, lerp, ZERO } from '@/modules/game/lib/vec3';
+import type { WeaponTuning } from '@/modules/game/lib/weapon';
 
 /**
  * The player's drones as plain data plus pure functions. No three.js: the engine steps them at
@@ -30,8 +32,11 @@ import { add, lerp, ZERO } from '@/modules/game/lib/vec3';
  * is a pure function here, picked by a `switch` that covers every kind. The rules take a type as a
  * `DroneKind` (its capabilities and its settings, by its id: `DroneKinds`), never its file. Each
  * kind reads the settings it needs from the type's `tuning`: `orbit` its `orbitSpeed` and
- * `orbitSize`, `nearest` its `range`; firing reads its `fireInterval`. What is the squad's, not a
- * type's: the lanes (`DRONE_ROUTES`, `routeOf`), the turns (`volleyGap`), and who lifts.
+ * `orbitSize`, `nearest` its `range`. **What it fires is a weapon** of `content/weapons/`, which its
+ * file names (`DroneKind.weapon`, as tuned): how often it fires is that weapon's rate, how fast its
+ * shots fly and what they take off are that weapon's. A type with none never fires. What is the
+ * squad's, not a type's: the lanes (`DRONE_ROUTES`, `routeOf`), the turns (`volleyGap`), and who
+ * lifts.
  */
 
 /**
@@ -108,8 +113,6 @@ export interface DroneTuning {
    * the drones always help, and the player's own weapon still matters.
    */
   range: number;
-  /** Seconds between one drone's shots. */
-  fireInterval: number;
 }
 
 /** Each type of drone's settings, by its id. */
@@ -146,8 +149,21 @@ export interface LiftAbility {
 export type DroneAbility = LiftAbility;
 
 /**
- * What the rules need of a type of drone: its id, its settings, and its capabilities. Nothing of
- * its look (`lib/game.ts` builds it from its file and the tuning: `droneKindsOf`).
+ * The weapon a type of drone carries, as the rules take it: its weapon as tuned (`tunedWeapon`), as
+ * far as a drone fires it. Its mode means nothing in a drone's hands, as in an enemy's: when it
+ * fires is its rate and the squad's turns.
+ */
+export interface DroneWeapon {
+  /** What its shots do: how fast they fly, what they take off whom they hit. */
+  tuning: WeaponTuning;
+  /** How it fires: no more often than its `rate`. */
+  fire: FireTuning;
+}
+
+/**
+ * What the rules need of a type of drone: its id, its settings, its capabilities and its weapon.
+ * Nothing of its look (`lib/game.ts` builds it from its file, its weapon's and the tuning:
+ * `droneKindsOf`).
  */
 export interface DroneKind {
   id: string;
@@ -155,6 +171,8 @@ export interface DroneKind {
   movement: DroneMovement;
   targeting: DroneTargeting;
   abilities: readonly DroneAbility[];
+  /** What it fires, as tuned; `null`: it carries none, and never fires (it still aims). */
+  weapon: DroneWeapon | null;
 }
 
 /** Each type of drone as the rules take it, by its id. */
@@ -200,6 +218,17 @@ export function droneKindOf(kinds: DroneKinds, type: string): DroneKind {
 }
 
 /**
+ * The weapon of the type `kind`: one that fired has one. One with none is a mistake, and says so.
+ */
+export function weaponOfKind(kind: DroneKind): DroneWeapon {
+  if (!kind.weapon) {
+    throw new Error(`The type of drone "${kind.id}" carries no weapon: it fires nothing.`);
+  }
+
+  return kind.weapon;
+}
+
+/**
  * A capability of a kind no rule knows: where a `switch` over a capability's `kind` ends up when
  * it covers them all. Typed `never`, so a kind added to a union without its `case` fails to
  * type-check. The schema refuses one in a file, so only code can get here.
@@ -216,11 +245,10 @@ export const DRONE = {
    * `speed / follow` = 0.75 units behind: enough to feel like it is flying, never left behind.
    */
   follow: 8,
-  /** Quick: a strafing enemy has moved less than its own width before one lands. */
-  shotSpeed: 60,
-  /** Points of health one of its shots takes off the enemy it hits (`lib/damage.ts`). */
-  shotDamage: 25,
-  /** How far past its range a shot that misses flies before it is gone. */
+  /**
+   * How far past its range a shot that misses flies before it is gone: the drone's, whatever its
+   * weapon (how fast the shot flies is the weapon's).
+   */
   shotOverreach: 7,
   /** Room kept between its body and a block. */
   clearance: 0.08,
@@ -268,9 +296,12 @@ export function routeOf(id: number): DroneRoute {
   return DRONE_ROUTES[id % DRONE_ROUTES.length];
 }
 
-/** Seconds a shot of a drone tuned `tuning` flies: through its range and a little beyond, then it is gone. */
-export function droneShotLifetime(tuning: DroneTuning): number {
-  return (tuning.range + DRONE.shotOverreach) / DRONE.shotSpeed;
+/**
+ * Seconds a shot of a drone tuned `tuning` flies, fired from a weapon tuned `weapon`: through its
+ * range and a little beyond at its weapon's speed, then it is gone.
+ */
+export function droneShotLifetime(tuning: DroneTuning, weapon: WeaponTuning): number {
+  return (tuning.range + DRONE.shotOverreach) / weapon.speed;
 }
 
 function centerOf(box: Box): Vec3 {
@@ -695,9 +726,10 @@ export interface DronesStep {
  *    they rise. Its lap goes on meanwhile, so afterwards it flies back to where it would have been.
  * 3. **Targeting**: what each shoots at, from where it now is (`markOf`, its type's `targeting`).
  *    One lifting is busy: it holds fire, and looks the way the owner does.
- * 4. **Firing**: in lane order, each one whose type's `fireInterval` is up, when it is its turn.
- *    Each sees the drones before it as they are this step (one that fired has just fired) and
- *    those after it as they were, so two never fire at once.
+ * 4. **Firing**: in lane order, each one whose type carries a weapon (`DroneKind.weapon`) and
+ *    whose interval is up (its weapon's rate: `intervalOf`), when it is its turn. Each sees the
+ *    drones before it as they are this step (one that fired has just fired) and those after it as
+ *    they were, so two never fire at once. One with no weapon never fires, and aims all the same.
  *
  * Returns the shots fired this step (at most one with any volley gap: they take turns), for the
  * engine to launch.
@@ -747,12 +779,14 @@ export function stepDrones(
 
   for (const [index, drone] of moved.entries()) {
     const mark = marks[index];
+    const { weapon } = kindOfEach[index];
     const { position } = drone;
     let sinceShot = drone.sinceShot + dt;
 
     if (
       mark &&
-      sinceShot >= kindOfEach[index].tuning.fireInterval &&
+      weapon &&
+      sinceShot >= intervalOf(weapon.fire) &&
       !someoneElseFired(next, index, squad.volleyGap)
     ) {
       shots.push({ origin: position, target: mark.aim, type: drone.type });

@@ -28,6 +28,7 @@ import {
   TEST_CHARGED_RIFLE,
   TEST_CONTENT,
   TEST_DRONE,
+  TEST_DRONE_GUN,
   TEST_GRENADE_FIRE,
   TEST_GUN,
   TEST_GUN_FIRE,
@@ -87,6 +88,7 @@ import {
   projectilesOf,
   reloadingInHand,
   retuneGame,
+  retuneSetup,
   spreadOf,
   stepGame,
 } from '@/modules/game/lib/game';
@@ -142,6 +144,7 @@ import {
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { add, dot, rotate, sub, unit, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
 import { freshVitals, VITALS } from '@/modules/game/lib/vitals';
+import type { WeaponTuning } from '@/modules/game/lib/weapon';
 import { READY_WEAPON, weaponStateOf } from '@/modules/game/lib/weaponState';
 
 /** The fixtures' content as tuned by its own definitions (the brute included). */
@@ -924,21 +927,183 @@ describe('a jump made in the air', () => {
 });
 
 describe('droneKindsOf', () => {
-  it('takes each type of drone as its file says it flies, aims and lifts, tuned as the tuning says', () => {
+  it('takes each type of drone as its file says it flies, aims, lifts and fires, tuned as the tuning says', () => {
     const tuned = { ...TUNING.drones[TEST_DRONE.id], range: 20 };
     const { movement, targeting, abilities } = TEST_DRONE;
 
     expect(
-      droneKindsOf({ content: TEST_CONTENT, tuning: { drones: { [TEST_DRONE.id]: tuned } } }),
+      droneKindsOf({
+        content: TEST_CONTENT,
+        tuning: { ...TUNING, drones: { [TEST_DRONE.id]: tuned } },
+      }),
     ).toEqual({
-      [TEST_DRONE.id]: { id: TEST_DRONE.id, tuning: tuned, movement, targeting, abilities },
+      [TEST_DRONE.id]: {
+        id: TEST_DRONE.id,
+        tuning: tuned,
+        movement,
+        targeting,
+        abilities,
+        weapon: { tuning: TEST_DRONE_GUN.tuning, fire: TEST_DRONE_GUN.fire },
+      },
     });
   });
 
   it('gives a type the tuning has nothing for its own settings, as the roster does', () => {
-    const kinds = droneKindsOf({ content: TEST_CONTENT, tuning: { drones: {} } });
+    const kinds = droneKindsOf({ content: TEST_CONTENT, tuning: { ...TUNING, drones: {} } });
 
     expect(kinds[TEST_DRONE.id].tuning).toBe(TEST_DRONE.tuning);
+  });
+
+  it('arms each type with the weapon its file names, as the tuning has that weapon now', () => {
+    const tuning: Tuning = {
+      ...TUNING,
+      weapons: { ...TUNING.weapons, [TEST_DRONE_GUN.id]: { speed: 40, damage: 15 } },
+      fires: { ...TUNING.fires, [TEST_DRONE_GUN.id]: { rate: 60 } },
+    };
+
+    expect(droneKindsOf({ content: TEST_CONTENT, tuning })[TEST_DRONE.id].weapon).toEqual({
+      tuning: { speed: 40, damage: 15 },
+      fire: { mode: 'automatic', rate: 60 },
+    });
+  });
+
+  it('gives a type that carries no weapon none', () => {
+    const unarmed: Content = { ...TEST_CONTENT, drones: [{ ...TEST_DRONE, weapons: [] }] };
+
+    expect(droneKindsOf({ content: unarmed, tuning: TUNING })[TEST_DRONE.id].weapon).toBeNull();
+  });
+});
+
+describe('her drones’ weapon', () => {
+  /** A soldier 6 m in front of her spawn, standing still: in reach of a drone on any lap. */
+  const near: Vec3[] = [at(0, 0), at(0, -4)];
+  /** One far off to the side, out of every drone's reach. */
+  const away: Vec3[] = [at(20, -20), at(20, -24)];
+  const GUN = TEST_DRONE_GUN.id;
+
+  interface ArmedParams {
+    /** What the drone gun's shots do. */
+    gun: WeaponTuning;
+    /** Its shots a minute. */
+    rate: number;
+  }
+
+  /** The fixtures' tuning with one drone, which never waits for a turn, its gun tuned as given. */
+  function armed({ gun, rate }: ArmedParams): Tuning {
+    return {
+      ...TUNING,
+      squad: { count: 1, volleyGap: 0 },
+      weapons: { ...TUNING.weapons, [GUN]: gun },
+      fires: { ...TUNING.fires, [GUN]: { rate } },
+    };
+  }
+
+  interface StandingParams {
+    setup: GameSetup;
+    steps: number;
+    /** Where it starts: the game as it starts, unless given. */
+    from?: GameState;
+  }
+
+  /** `steps` steps of her standing still on `setup`: each step, as it left the game. */
+  function standing({ setup, steps, from = createGameState(setup) }: StandingParams): GameStep[] {
+    const played: GameStep[] = [];
+    let state = from;
+
+    for (let n = 0; n < steps; n++) {
+      const step = stepGame(state, { input: IDLE, dt: STEP, setup, ports: { laser: port() } });
+      played.push(step);
+      state = step.state;
+    }
+
+    return played;
+  }
+
+  /** The steps of `played` a drone fired in, by the sound each shot makes. */
+  function firedIn(played: readonly GameStep[]): number[] {
+    return played.flatMap(({ events }, n) =>
+      events.some((event) => event.kind === 'sound' && event.cue.name === 'droneShot') ? [n] : [],
+    );
+  }
+
+  it('fires its gun at its rate, its shots flying at its speed, each hit taking its damage', () => {
+    const gun: WeaponTuning = { speed: 40, damage: 15 };
+    const setup = openGame({ patrol: near, mode: 'frozen', tuning: armed({ gun, rate: 60 }) });
+    const [enemy] = createGameState(setup).enemies;
+    const played = standing({ setup, steps: 3 * 60 });
+    const fired = firedIn(played);
+
+    // 60 a minute is a shot a second: at once, then a second apart (to the step).
+    expect(fired).toHaveLength(3);
+    expect(fired[0]).toBe(0);
+    for (const [i, n] of fired.slice(1).entries()) {
+      expect(n - fired[i]).toBeGreaterThanOrEqual(60);
+      expect(n - fired[i]).toBeLessThanOrEqual(61);
+    }
+
+    const [shot] = played[0].state.droneShots[TEST_DRONE.id].projectiles;
+    const { x, y, z } = shot.velocity;
+    expect(Math.hypot(x, y, z)).toBeCloseTo(gun.speed, 9);
+
+    // Each of the three shots lands, and takes the gun's 15 off the soldier's 75, not 25.
+    const health = played.map(({ state }) => state.enemies[0].health);
+    const firstHit = health.findIndex((each) => each < enemy.health);
+    expect(health[firstHit]).toBe(enemy.health - gun.damage);
+    expect(health.at(-1)).toBe(enemy.health - 3 * gun.damage);
+  });
+
+  it('goes by a fire rate retuned in the game at once, from the drone’s time since its last shot', () => {
+    const gun = TUNING.weapons[GUN];
+    // 10 a minute: a shot every 6 s.
+    const slow = openGame({ patrol: near, mode: 'frozen', tuning: armed({ gun, rate: 10 }) });
+    const before = standing({ setup: slow, steps: 30 });
+
+    expect(firedIn(before)).toEqual([0]);
+
+    // Half a second after its shot, turned up to 120 a minute (a shot every half second): it
+    // fires again within a step, not 6 s after the last.
+    const fast = retuneSetup(slow, armed({ gun, rate: 120 }));
+    const after = standing({ setup: fast, steps: 30, from: before[29].state });
+
+    expect(firedIn(after)).toHaveLength(1);
+    expect(firedIn(after)[0]).toBeLessThanOrEqual(1);
+  });
+
+  it('flies each type’s shots as far as its own range, two types sharing one gun', () => {
+    const far = {
+      ...TEST_DRONE,
+      id: 'far-drone',
+      label: 'Far drone',
+      order: 2,
+      tuning: { ...TEST_DRONE.tuning, range: 20 },
+    };
+    // No drones fly (only the first type would, as many as the squad's count): the shots are put
+    // in flight by hand, one of each type, from one place, the way neither type's drones fire.
+    const content: Content = { ...TEST_CONTENT, drones: [TEST_DRONE, far] };
+    const setup = openGame({ patrol: away, mode: 'frozen', content });
+    const start = createGameState(setup);
+    const shot = { origin: { x: 0, y: 1.2, z: 6 }, target: { x: -10, y: 1.2, z: 6 } };
+    const speed = TUNING.weapons[GUN].speed;
+    const played = standing({
+      setup,
+      steps: 40,
+      from: {
+        ...start,
+        droneShots: {
+          [TEST_DRONE.id]: launch(EMPTY_FLIGHT, shot, speed).state,
+          [far.id]: launch(EMPTY_FLIGHT, shot, speed).state,
+        },
+      },
+    });
+    const flying = (n: number, type: string) => played[n].state.droneShots[type].projectiles;
+
+    // One gun: the two fly alike, at its speed.
+    expect(flying(10, far.id)).toEqual(flying(10, TEST_DRONE.id));
+    // 11 m and 7 more at 60 m/s is 0.3 s (18 steps); 20 m and 7 more, 0.45 s (27 steps).
+    expect(flying(15, TEST_DRONE.id)).toHaveLength(1);
+    expect(flying(20, TEST_DRONE.id)).toHaveLength(0);
+    expect(flying(20, far.id)).toHaveLength(1);
+    expect(flying(30, far.id)).toHaveLength(0);
   });
 });
 
