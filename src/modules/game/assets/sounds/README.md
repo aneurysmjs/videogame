@@ -111,7 +111,10 @@ pieces' clank (`piece-clank.wav`), until it has recordings of its own.
 | `ptr-41-shot.mp3` | the PTR41 fires, once its charge is full (`chargedShot`) |
 
 A recording added by the project's owner, as it came: stereo MP3 at 24 kHz, 2.62 s, peak 0 dB,
-its sound starting about 43 ms in. Where it came from and under what license: to be filled in.
+its sound starting about 43 ms in. It came from [Pixabay](https://pixabay.com/), royalty free,
+under the Pixabay Content License: free to use in the game, commercially too, with no credit
+required. That license is not CC0: it forbids passing the file on unchanged as a sound file of
+its own, apart from the game. Its page on Pixabay and its author were not recorded.
 Its charge makes no sound.
 
 ## A weapon's reload

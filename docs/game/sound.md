@@ -60,7 +60,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     tone, and its `loop` event in the step.
   - The player finds each named sound's recording by its file name in `SOUND_FILES`
     (`createSoundPlayer(target, { sounds, library })`); one that isn't there is silent and says
-    so, and the content test (`contentProblems`) fails on it first. Those taken from elsewhere are all CC0 (real firearm recordings, an explosion, foley);
+    so, and the content test (`contentProblems`) fails on it first. Those taken from elsewhere are CC0 (real firearm recordings, an explosion, foley), but the
+    PTR41's shot, which is from Pixabay under its own license;
     `assets/sounds/README.md` lists the source of each. Keep that list current, trim leading
     silence from any new recording and bring its peak to about -1 dB, so the volumes in
     `content/sounds.json` keep their meaning.
