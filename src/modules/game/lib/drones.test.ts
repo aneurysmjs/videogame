@@ -248,7 +248,7 @@ describe('createDrones', () => {
       const route = DRONE_ROUTES[drone.id];
 
       expect(Math.hypot(drone.position.x - 3, drone.position.z + 2)).toBeCloseTo(route.radius);
-      expect(drone).toMatchObject({ target: null, sinceShot: Infinity });
+      expect(drone).toMatchObject({ target: null, sinceShot: null });
     }
   });
 });
@@ -1227,7 +1227,7 @@ describe('resizeDrones', () => {
     }
     for (const drone of grown.slice(4)) {
       expect(drone.position).toEqual({ x: 3, y: DRONE.overhead, z: 1 });
-      expect(drone).toMatchObject({ target: null, sinceShot: Infinity });
+      expect(drone).toMatchObject({ target: null, sinceShot: null });
     }
   });
 
@@ -1455,7 +1455,7 @@ describe('its weapon', () => {
 
     expect(shots).toEqual([]);
     for (const drone of drones) {
-      expect(drone).toMatchObject({ target: 0, sinceShot: Infinity });
+      expect(drone).toMatchObject({ target: 0, sinceShot: null });
       expect(Math.abs(Math.abs(drone.facing) - Math.PI)).toBeLessThan(0.5);
     }
   });
@@ -1481,6 +1481,111 @@ describe('its weapon', () => {
   it('is given to the step by the type that fired, and refused for a type with none', () => {
     expect(weaponOfKind(kindOf(TYPE, DRONES))).toBe(GUN);
     expect(() => weaponOfKind(kindOf(UNARMED, DRONES, { weapon: null }))).toThrow(/unarmed/);
+  });
+});
+
+describe('a drone that has never fired (`sinceShot` null)', () => {
+  /** An enemy 6 m out along −z: in reach of every lap, with nothing in the way. */
+  const enemy = [enemyAt(0, 0, -6)];
+  /** Two Sentinels and a Medic, in lane order. */
+  const twoAndOne = mixed(2, 1);
+
+  it('is every drone made, and one flown in by a change of squad; one kept keeps its own', () => {
+    const made = createDrones(at(0, 0), 0, twoAndOne);
+    // A second in reach of an enemy: both Sentinels have fired (0.6 s apart), the Medic never.
+    const flown = run(made, { steps: SECOND, targets: enemy, kinds: twoAndOne.kinds }).drones;
+    const counts = flown.map((drone) => drone.sinceShot);
+    const grown = resizeDrones(flown, [TYPE, TYPE, MEDIC, TYPE], owner());
+
+    expect(made.map((drone) => drone.sinceShot)).toEqual([null, null, null]);
+    expect(counts).toEqual([expect.any(Number), expect.any(Number), null]);
+    expect(counts[0]).not.toBe(counts[1]);
+    expect(grown.map((drone) => drone.sinceShot)).toEqual([...counts, null]);
+  });
+
+  it('stays null with no mark, and a Medic stays null for ever', () => {
+    const idle = run(createDrones(at(0, 0), 0, squadOf(DRONES)), { steps: 5 * SECOND });
+    const { history, shots } = run(createDrones(at(0, 0), 0, mixed(2, 2)), {
+      steps: 10 * SECOND,
+      targets: enemy,
+      kinds: mixed(2, 2).kinds,
+    });
+
+    expect(idle.history.flat().every((drone) => drone.sinceShot === null)).toBe(true);
+    const medics = history.flat().filter((drone) => drone.type === MEDIC);
+
+    // The Sentinels fire all the while, and the Medics never.
+    expect(shots.length).toBeGreaterThan(4);
+    expect(medics.length).toBe(2 * history.length);
+    expect(medics.every((drone) => drone.sinceShot === null)).toBe(true);
+    expect(history[history.length - 1].map((drone) => drone.sinceShot === null)).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
+  });
+
+  it('fires as soon as it has a mark and it is its turn, with no interval of its own to wait', () => {
+    const waited = run(createDrones(at(0, 0), 0, squadOf(DRONES, typesOf(1))), { steps: SECOND });
+    const marked = run(waited.drones, { steps: 1, targets: enemy });
+    const { history, shots } = run(createDrones(at(0, 0), 0, squadOf(DRONES, typesOf(2))), {
+      steps: 3 * SECOND,
+      targets: enemy,
+    });
+    // The second's turn: the first step that sees the first's shot a volley gap old.
+    const turn = history.findIndex(([{ sinceShot }]) => (sinceShot ?? 0) >= DRONES.volleyGap);
+
+    // A second with nothing to aim at, then an enemy: it fires on the step it first has one.
+    expect(waited.drones[0].sinceShot).toBeNull();
+    expect(marked.shots).toHaveLength(1);
+    expect(marked.drones[0].sinceShot).toBe(0);
+    // The first fires on the first step; the second as soon as its turn comes, long before a
+    // gun's interval would have it.
+    expect(shots.slice(0, 2).map(({ step }) => step)).toEqual([0, turn]);
+    expect(history[0][0].sinceShot).toBe(0);
+    expect(history[turn][1].sinceShot).toBe(0);
+    expect(turn * DT).toBeLessThan(intervalOf(GUN.fire));
+  });
+
+  it('never holds up another drone’s turn', () => {
+    const medicFirst: SquadPlan = { types: [MEDIC, TYPE], kinds: twoAndOne.kinds };
+    // Two Sentinels that have never fired: the first goes, seeing the second as it was.
+    const two = run(createDrones(at(0, 0), 0, squadOf(DRONES, typesOf(2))), {
+      steps: 1,
+      targets: enemy,
+    });
+    // A Medic in the first lane, null for ever: the Sentinel behind it fires as it would alone.
+    const behind = run(createDrones(at(0, 0), 0, medicFirst), {
+      steps: 6 * SECOND,
+      targets: enemy,
+      kinds: medicFirst.kinds,
+    });
+    const alone = run(createDrones(at(0, 0), 0, squadOf(DRONES, typesOf(1))), {
+      steps: 6 * SECOND,
+      targets: enemy,
+    });
+    const stepsOf = ({ shots }: Pick<typeof alone, 'shots'>) => shots.map(({ step }) => step);
+
+    expect(two.shots).toHaveLength(1);
+    expect(two.drones.map((drone) => drone.sinceShot)).toEqual([0, null]);
+    // Every 2.4 s: at 0, 2.4 and 4.8 s.
+    expect(stepsOf(alone)).toHaveLength(3);
+    expect(stepsOf(behind)).toEqual(stepsOf(alone));
+  });
+
+  it('counts up from 0 once it has fired, as before, and never goes back to null', () => {
+    const fired = run(createDrones(at(0, 0), 0, squadOf(DRONES, typesOf(1))), {
+      steps: 1,
+      targets: enemy,
+    });
+    // The enemy gone: nothing more to fire at.
+    const { history } = run(fired.drones, { steps: 3 * SECOND });
+
+    expect(fired.drones[0].sinceShot).toBe(0);
+    for (const [step, [drone]] of history.entries()) {
+      expect(drone.sinceShot).toBeCloseTo((step + 1) * DT, 9);
+    }
   });
 });
 
@@ -1772,7 +1877,7 @@ describe('aiming at nothing (none)', () => {
 
     for (const drones of together.history) {
       for (const medic of drones.slice(1)) {
-        expect(medic).toMatchObject({ target: null, facing, sinceShot: Infinity });
+        expect(medic).toMatchObject({ target: null, facing, sinceShot: null });
       }
     }
     expect(together.shots.every(({ shot }) => shot.type === TYPE)).toBe(true);

@@ -221,7 +221,9 @@ Every file of `src/modules/game/` and `src/modules/studio/`, and what it holds:
   last two steps. Don't put `dt`-dependent game rules in the render path.
 - **The step is one pure function**: `stepGame(state, { input, dt, setup, ports })` →
   `{ state, events, cameraYaw }` (`lib/game.ts`). The whole game is one plain object
-  (`GameState`); what it is played on is not state (`GameSetup`); what it causes outside itself is
+  (`GameState`), which goes through JSON and back unchanged (a test holds it: no `Infinity`, no
+  key left `undefined`); what it is played on is not state (`GameSetup`); what it causes outside
+  itself is
   a list of events, which `createGame` plays and decides nothing. Its order is fixed and pinned by
   tests: move a part only with a test that says why. The laser's work on meshes and the physics
   engine are ports (`LaserPort`, `BodiesPort`), so a whole game replays without WebGL.

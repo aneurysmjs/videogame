@@ -541,7 +541,9 @@ export function bodiesAfterCut(
       spin: add(solid.spin, rotate(solid.orientation, turn)),
       shape: { ...piece.shape, cuts },
       ...(piece.crumb ? { burning: true } : {}),
-      triangles: piece.triangles,
+      // None given, none written: a key left `undefined` is one JSON drops, and the state goes
+      // through JSON and back unchanged.
+      ...(piece.triangles === undefined ? {} : { triangles: piece.triangles }),
     };
   });
 }

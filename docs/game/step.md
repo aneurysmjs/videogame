@@ -42,7 +42,14 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     backblasts behind the tubes (`backblasts`, drawn only), the drones
     and their shots, the pieces, the step's `noises`, the score (`enemiesDown`), and `before` (what the step began
     from, drawn between; set again on a respawn so nothing glides). `createGameState(setup)`
-    starts one.
+    starts one. **It goes through JSON and back unchanged**: no `Infinity` (a drone that has
+    never fired has `sinceShot` `null`), no key left `undefined` (a piece given no triangle count
+    has no `triangles`), no class, no `Map`. The test "a game's state through JSON"
+    (`lib/game.test.ts`) plays her four weapons, rockets and grenades on Rapier, the laser
+    cutting, enemies fighting, Sentinels firing and a Medic repairing her, and checks
+    `JSON.parse(JSON.stringify(state))` against the state with `toStrictEqual` (which tells a
+    missing key from an `undefined` one, and `-0` from `0`) every third step. No serializer: the
+    state itself is plain JSON, the groundwork for running `stepGame` on the game server.
   - **What it is played on is not state** (`GameSetup`: the level, the content, the weapons
     her loadout carries on her keys (`carried`; see Weapons, "Her loadout"), the enemies' world
     with its roster and seed, the tuning, the mode, untouchable),
