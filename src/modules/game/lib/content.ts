@@ -1,7 +1,14 @@
 import { cameraProblems, type CameraSettings } from '@/modules/game/lib/camera';
 import type { CharacterTuning, ClipMap } from '@/modules/game/lib/character';
 import { type ChargeTuning, chargeSettingsOf } from '@/modules/game/lib/charge';
-import type { DroneRole, DroneTuning, SquadTuning } from '@/modules/game/lib/drones';
+import type {
+  DroneAbility,
+  DroneMovement,
+  DroneRole,
+  DroneTargeting,
+  DroneTuning,
+  SquadTuning,
+} from '@/modules/game/lib/drones';
 import { ENEMY, type EnemyTuning, type EnemyType, type Roster } from '@/modules/game/lib/enemies';
 import { ANIMATION_PARTS, type EnemyTypeSounds } from '@/modules/game/lib/enemySounds';
 import { type FireTuning, fireSettingsOf } from '@/modules/game/lib/fire';
@@ -321,7 +328,13 @@ export interface DroneDefinition {
   notes: string;
   /** Its main part in a fight: names it for the people who pick drones; no rule reads it. */
   role: DroneRole;
-  /** The defaults of `Tuning.drones[id]`. */
+  /** How it flies (`lib/drones.ts`): `orbit`, a lap round her on its lane's route. */
+  movement: DroneMovement;
+  /** Whom it shoots: `nearest`, the nearest enemy within its `range` with a clear line. */
+  targeting: DroneTargeting;
+  /** What else it can do, none or more: `lift`, under her feet on a jump made in the air. */
+  abilities: readonly DroneAbility[];
+  /** The defaults of `Tuning.drones[id]`: the numbers its capabilities read. */
   tuning: DroneTuning;
   /** What its shots look like. */
   shot: ShotStyle;

@@ -1,14 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canLift,
+  type CourseParams,
+  courseOf,
   createDrones,
   DRONE,
   DRONE_ROUTES,
   droneShotLifetime,
   type Drone,
+  type DroneAbility,
+  type DroneKind,
+  droneKindOf,
+  type DroneKinds,
+  type DroneMovement,
   type DroneOwner,
   type DroneShot,
+  type DroneTargeting,
   type DroneTuning,
-  droneTuningOf,
+  markOf,
   resizeDrones,
   routeOf,
   type SquadPlan,
@@ -41,9 +50,23 @@ function typesOf(count: number): string[] {
   return Array.from({ length: count }, () => TYPE);
 }
 
+/** A type `id` with the test drone's capabilities (`changes` aside), tuned as `tuning` says. */
+function kindOf(id: string, tuning: DroneTuning, changes: Partial<DroneKind> = {}): DroneKind {
+  const { movement, targeting, abilities } = TEST_DRONE;
+
+  return { id, tuning, movement, targeting, abilities, ...changes };
+}
+
+/** Each type `tunings` names, by its id, with the test drone's capabilities. */
+function kindsOf(tunings: Readonly<Record<string, DroneTuning>>): DroneKinds {
+  return Object.fromEntries(
+    Object.entries(tunings).map(([id, tuning]) => [id, kindOf(id, tuning)]),
+  );
+}
+
 /** The squad `tuning` flies: `count` drones of the one type, each tuned as it says. */
 function squadOf(tuning: Tuned): SquadPlan {
-  return { types: typesOf(tuning.count), tunings: { [TYPE]: tuning } };
+  return { types: typesOf(tuning.count), kinds: kindsOf({ [TYPE]: tuning }) };
 }
 const SECOND = 60;
 const open: Colliders = { halfExtent: 30, blocks: [] };
@@ -89,8 +112,8 @@ interface RunParams {
   targets?: readonly Target[];
   level?: Colliders;
   tuning?: Tuned;
-  /** Each type's settings, when the squad is of more than the one type (`tuning` the squad's). */
-  types?: Readonly<Record<string, DroneTuning>>;
+  /** Each type, when the squad is of more than the one type (`tuning` the squad's). */
+  kinds?: DroneKinds;
 }
 
 /** A shot and the step it left on. */
@@ -102,7 +125,14 @@ interface ShotAt {
 /** Step the drones `steps` times, keeping every state along the way and when each shot left. */
 function run(
   drones: Drone[],
-  { steps, who = owner(), targets = [], level = open, tuning = DRONES, types }: RunParams,
+  {
+    steps,
+    who = owner(),
+    targets = [],
+    level = open,
+    tuning = DRONES,
+    kinds = kindsOf({ [TYPE]: tuning }),
+  }: RunParams,
 ) {
   let next = drones;
   const history: Drone[][] = [];
@@ -114,7 +144,7 @@ function run(
       targets,
       level,
       dt: DT,
-      types: types ?? { [TYPE]: tuning },
+      kinds,
       squad: tuning,
     });
     next = result.drones;
@@ -228,7 +258,7 @@ describe('flying round the owner', () => {
       targets: [enemyAt(0, 0, -5)],
       level: open,
       dt: DT,
-      types: { [TYPE]: DRONES },
+      kinds: kindsOf({ [TYPE]: DRONES }),
       squad: DRONES,
     });
 
@@ -486,20 +516,29 @@ describe('lifting the owner on a jump made in the air', () => {
 
   interface LiftParams extends JumpingParams {
     tuning?: Tuned;
+    /** Who flies with her: by default, `tuning`'s count of the one type, which can lift. */
+    squad?: SquadPlan;
     targets?: readonly Target[];
     /** Steps the drones fly round her standing before she jumps: where on their laps it finds them. */
     warmUp?: number;
   }
 
   /** A jump and another in the air, with her drones: her and them at every step of it. */
-  function lift({ tuning = DRONES, targets = [], warmUp = WARM_UP, ...jump }: LiftParams = {}) {
+  function lift({
+    tuning = DRONES,
+    squad = squadOf(tuning),
+    targets = [],
+    warmUp = WARM_UP,
+    ...jump
+  }: LiftParams = {}) {
     const { from = at(0, 0), facing = 0, level = open } = jump;
     const standing: DroneOwner = { ...owner(), position: from, facing };
-    const flying = run(createDrones(from, facing, squadOf(tuning)), {
+    const flying = run(createDrones(from, facing, squad), {
       steps: warmUp,
       who: standing,
       level,
       tuning,
+      kinds: squad.kinds,
     });
     const owners = jumping(jump);
     const { history, shots } = run(flying.drones, {
@@ -508,6 +547,7 @@ describe('lifting the owner on a jump made in the air', () => {
       targets,
       level,
       tuning,
+      kinds: squad.kinds,
     });
 
     return { owners, history, shots, before: flying.drones };
@@ -745,6 +785,51 @@ describe('lifting the owner on a jump made in the air', () => {
         }
       }
     }
+  });
+
+  describe('only drones of a type that can lift', () => {
+    const GROUND = 'ground';
+    /** The one type, which can lift, and another alike but for that: it has no ability. */
+    const KINDS: DroneKinds = {
+      [TYPE]: kindOf(TYPE, DRONES),
+      [GROUND]: kindOf(GROUND, DRONES, { abilities: [] }),
+    };
+
+    it('never sends one of a type without the lift under her feet: it flies as if she were not lifted', () => {
+      const grounded: SquadPlan = { types: [GROUND, GROUND, GROUND, GROUND], kinds: KINDS };
+      const { owners, history, before } = lift({ squad: grounded });
+      const unlifted = run(before, {
+        steps: owners.length,
+        who: (step) => ({ ...owners[step], lifted: false }),
+        kinds: KINDS,
+      });
+
+      expect(owners.some((who) => who.lifted)).toBe(true);
+      expect(history.flat().some((drone) => drone.lifting)).toBe(false);
+      expect(history).toEqual(unlifted.history);
+    });
+
+    it('takes the two from the types that can, whatever lanes they are on', () => {
+      const mixed: SquadPlan = { types: [GROUND, TYPE, GROUND, TYPE], kinds: KINDS };
+      const { owners, history } = lift({ squad: mixed });
+
+      for (const [step, drones] of history.entries()) {
+        const lifting = drones.filter((drone) => drone.lifting);
+
+        expect(lifting).toHaveLength(owners[step].lifted ? 2 : 0);
+        expect(lifting.every((drone) => drone.type === TYPE)).toBe(true);
+      }
+    });
+
+    it('sends the one drone that can under the middle of her feet, alone', () => {
+      const one: SquadPlan = { types: [GROUND, GROUND, TYPE, GROUND], kinds: KINDS };
+      const { owners, history } = lift({ squad: one });
+      const step = AGAIN + 12;
+      const lifting = history[step].filter((drone) => drone.lifting);
+
+      expect(lifting.map((drone) => drone.id)).toEqual([2]);
+      expect(distance(lifting[0].position, underFeet(owners[step]))).toBeLessThan(0.02);
+    });
   });
 });
 
@@ -1024,11 +1109,117 @@ describe('resizeDrones', () => {
   });
 });
 
+describe('each kind of capability, on its own', () => {
+  const ORBIT: DroneMovement = { kind: 'orbit' };
+  const NEAREST: DroneTargeting = { kind: 'nearest' };
+  const LIFT: DroneAbility = { kind: 'lift' };
+
+  it('is what the test drone has: an orbit, the nearest enemy, and the lift', () => {
+    expect(TEST_DRONE).toMatchObject({ movement: ORBIT, targeting: NEAREST, abilities: [LIFT] });
+  });
+
+  describe('orbit', () => {
+    // Drone 0, on the first route, at the +z side of an owner at the origin.
+    const [drone] = createDrones(at(0, 0), 0, squadOf(DRONES));
+    const route = routeOf(drone.id);
+
+    /** Where `drone` flies in a step round an owner standing at the origin, as `changes` say. */
+    function course(changes: Partial<CourseParams> = {}) {
+      return courseOf(drone, ORBIT, {
+        owner: owner(),
+        blocks: [],
+        tuning: DRONES,
+        dt: DT,
+        closing: 1,
+        ...changes,
+      });
+    }
+
+    it('goes round its lap at its route’s pace times its orbit speed, while its owner is up', () => {
+      expect(drone.angle).toBe(0);
+      expect(course().angle).toBeCloseTo(route.speed * DT, 12);
+      expect(course({ tuning: { ...DRONES, orbitSpeed: 2 } }).angle).toBeCloseTo(
+        route.speed * 2 * DT,
+        12,
+      );
+      expect(course({ owner: owner(0, 0, false) }).angle).toBe(drone.angle);
+    });
+
+    it('closes its share of the way to its place: its route’s radius times its orbit size out', () => {
+      const { angle, position } = course({ tuning: { ...DRONES, orbitSize: 1.5 } });
+
+      expect(Math.hypot(position.x, position.z)).toBeCloseTo(route.radius * 1.5, 9);
+      expect(position.y).toBeCloseTo(route.height + Math.sin(angle * route.waves) * route.rise, 9);
+      expect(course({ closing: 0 }).position).toEqual(drone.position);
+
+      const half = course({ closing: 0.5 }).position;
+      const whole = course().position;
+      expect(half.x).toBeCloseTo((drone.position.x + whole.x) / 2, 9);
+      expect(half.y).toBeCloseTo((drone.position.y + whole.y) / 2, 9);
+      expect(half.z).toBeCloseTo((drone.position.z + whole.z) / 2, 9);
+    });
+  });
+
+  describe('nearest', () => {
+    /** Where a drone is: over an owner at the origin, at the height of a lap. */
+    const FROM: Vec3 = { x: 0, y: 1.2, z: 0 };
+
+    /** What a drone at `FROM` shoots at among `targets`, past `blocks`, reaching `range`. */
+    function mark(targets: readonly Target[], blocks: readonly Box[] = [], range = DRONES.range) {
+      return markOf(NEAREST, { from: FROM, targets, blocks, tuning: { ...DRONES, range } });
+    }
+
+    it('picks the nearest enemy within its range, aiming at its middle', () => {
+      const near = enemyAt(1, 0, -5);
+
+      expect(mark([enemyAt(2, 0, -8), near, enemyAt(3, 0, -15)])).toEqual({
+        id: 1,
+        aim: centerOf(near),
+      });
+    });
+
+    it('leaves one out of its range alone, and reaches as far as its range says', () => {
+      const far = enemyAt(3, 0, -15);
+
+      expect(mark([far])).toBeNull();
+      expect(mark([far], [], 20)?.id).toBe(3);
+    });
+
+    it('passes over one with a block in the way, for the nearest it has a clear line to', () => {
+      const wall: Box = { min: { x: -1, y: 0, z: -3.5 }, max: { x: 1, y: 5, z: -2.5 } };
+
+      expect(mark([enemyAt(1, 0, -5), enemyAt(2, 5, -5)], [wall])?.id).toBe(2);
+      expect(mark([enemyAt(1, 0, -5)], [wall])).toBeNull();
+    });
+  });
+
+  describe('lift', () => {
+    it('lets a drone of its type lift, and one of a type without it cannot', () => {
+      expect(canLift(kindOf(TYPE, DRONES, { abilities: [LIFT] }))).toBe(true);
+      expect(canLift(kindOf(TYPE, DRONES, { abilities: [] }))).toBe(false);
+    });
+  });
+
+  it('refuses a kind it has no rule for, rather than do nothing', () => {
+    const [drone] = createDrones(at(0, 0), 0, squadOf(DRONES));
+    const hover = { kind: 'hover' } as unknown as DroneMovement;
+    const everyone = { kind: 'everyone' } as unknown as DroneTargeting;
+    const shield = { kind: 'shield' } as unknown as DroneAbility;
+    const params = { owner: owner(), blocks: [], tuning: DRONES, dt: DT, closing: 1 };
+
+    expect(() => courseOf(drone, hover, params)).toThrow(/hover/);
+    expect(() =>
+      markOf(everyone, { from: at(0, 0), targets: [], blocks: [], tuning: DRONES }),
+    ).toThrow(/everyone/);
+    expect(() => canLift(kindOf(TYPE, DRONES, { abilities: [shield] }))).toThrow(/shield/);
+  });
+});
+
 describe('types of drone', () => {
   const FAR = 'far';
   /** Two types alike but for how far they reach: the near one 11 m, the far one 20. */
   const TYPES = { [TYPE]: DRONES, [FAR]: { ...DRONES, range: 20 } };
-  const MIXED: SquadPlan = { types: [TYPE, FAR, TYPE, FAR], tunings: TYPES };
+  const MIXED: SquadPlan = { types: [TYPE, FAR, TYPE, FAR], kinds: kindsOf(TYPES) };
 
   it('makes each drone the type its lane is', () => {
     expect(createDrones(at(0, 0), 0, MIXED).map((drone) => drone.type)).toEqual(MIXED.types);
@@ -1039,7 +1230,7 @@ describe('types of drone', () => {
     const { shots } = run(createDrones(at(0, 0), 0, MIXED), {
       steps: 5 * SECOND,
       targets: [enemyAt(0, 0, -16)],
-      types: TYPES,
+      kinds: MIXED.kinds,
     });
 
     expect(shots.length).toBeGreaterThan(0);
@@ -1047,6 +1238,6 @@ describe('types of drone', () => {
   });
 
   it('refuses a type it has no settings for', () => {
-    expect(() => droneTuningOf({ [TYPE]: DRONES }, 'nobody')).toThrow(/nobody/);
+    expect(() => droneKindOf(kindsOf({ [TYPE]: DRONES }), 'nobody')).toThrow(/nobody/);
   });
 });

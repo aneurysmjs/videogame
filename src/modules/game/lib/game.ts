@@ -37,9 +37,10 @@ import {
   createDrones,
   DRONE,
   type Drone,
+  droneKindOf,
+  type DroneKinds,
   type DroneOwner,
   droneShotLifetime,
-  droneTuningOf,
   resizeDrones,
   type SquadPlan,
   stepDrones,
@@ -373,21 +374,40 @@ export interface Charging {
  */
 export type DroneShots = Readonly<Record<string, Flight>>;
 
+export interface DroneKindsParams {
+  content: Pick<Content, 'drones'>;
+  tuning: Pick<Tuning, 'drones'>;
+}
+
 /**
- * Who flies with her: as many drones as the squad's `count`, each of the first type of drone (the
- * content's, in order), and how each type flies, as tuned.
+ * The types of drone as the rules take them (`DroneKind`), by id: each definition's capabilities
+ * (`movement`, `targeting`, `abilities`), with its settings from `tuning` (what the editor has made
+ * of them), or its own where `tuning` has none, as the enemies' roster has (`rosterOf`).
  */
+export function droneKindsOf({ content, tuning }: DroneKindsParams): DroneKinds {
+  return Object.fromEntries(
+    content.drones.map(({ id, tuning: own, movement, targeting, abilities }) => [
+      id,
+      { id, tuning: tuning.drones[id] ?? own, movement, targeting, abilities },
+    ]),
+  );
+}
+
 export interface SquadPlanParams {
   content: Pick<Content, 'drones'>;
   tuning: Pick<Tuning, 'drones' | 'squad'>;
 }
 
+/**
+ * Who flies with her: as many drones as the squad's `count`, each of the first type of drone (the
+ * content's, in order), and every type as the rules take it, as tuned.
+ */
 export function squadPlanOf({ content, tuning }: SquadPlanParams): SquadPlan {
   const [first] = content.drones;
 
   return {
     types: Array.from({ length: tuning.squad.count }, () => first.id),
-    tunings: tuning.drones,
+    kinds: droneKindsOf({ content, tuning }),
   };
 }
 
@@ -1657,13 +1677,14 @@ export function stepGame<S, P extends CutPiece>(
   // in flight move first, like the player's.
   // Each type's fly as far as its range says.
   const droneHits: number[] = [];
+  const droneKinds = droneKindsOf({ content, tuning });
   droneShots = Object.fromEntries(
     Object.entries(droneShots).map(([type, flight]) => {
       const flown = stepFlight(flight, {
         level,
         dt,
         targets,
-        lifetime: droneShotLifetime(droneTuningOf(tuning.drones, type)),
+        lifetime: droneShotLifetime(droneKindOf(droneKinds, type).tuning),
       });
       droneHits.push(...flown.hits);
 
@@ -1675,7 +1696,7 @@ export function stepGame<S, P extends CutPiece>(
     targets,
     level,
     dt,
-    types: tuning.drones,
+    kinds: droneKinds,
     squad: tuning.squad,
   });
   drones = squad.drones;

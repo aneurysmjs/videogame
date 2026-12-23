@@ -187,15 +187,40 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   player runs and never move in step. Add or change a drone's route by editing a route.
   - **Types of drone are content**: a type a file in `content/drones/`, named for its id
     (`sentinel.json`: the one there is), with its label, `order`, `role` (a label only, one of
-    `DRONE_ROLES`), `notes`, `tuning` (how fast and how far out it laps, its `range`, its
-    `fireInterval`), its shots' look (`shot`) and its own colours (`look`: its body and its
-    lights idle, locked, firing and off). What the whole squad shares is `content/squad.json`:
-    how many fly (`count`) and the gap between turns (`volleyGap`). Each `Drone` has a `type`, and
-    flies, aims and fires by its own type's settings (`droneTuningOf`); the squad's lanes are a
-    `SquadPlan` (a type a lane, `squadPlanOf` in `lib/game.ts`: for now `count` drones of the
-    first type). A new type is a file alone: the editor shows it and Save writes it, with no
-    code. Each type's shots fly as a `Flight` of their own (`GameState.droneShots`, by type, as
-    the enemies' bolts are), as far as its own `range` takes them.
+    `DRONE_ROLES`), `notes`, its capabilities (below), `tuning` (how fast and how far out it
+    laps, its `range`, its `fireInterval`), its shots' look (`shot`) and its own colours (`look`:
+    its body and its lights idle, locked, firing and off). What the whole squad shares is
+    `content/squad.json`: how many fly (`count`) and the gap between turns (`volleyGap`). Each
+    `Drone` has a `type`; the squad's lanes are a `SquadPlan` (a type a lane, `squadPlanOf` in
+    `lib/game.ts`: for now `count` drones of the first type). A new type is a file alone: the
+    editor shows it and Save writes it, with no code. Each type's shots fly as a `Flight` of
+    their own (`GameState.droneShots`, by type, as the enemies' bolts are), as far as its own
+    `range` takes them.
+  - **What a type does is its capabilities**, each a `{ kind }` in its file: how it flies
+    (`movement`), whom it shoots (`targeting`) and what else it can do (`abilities`, a list,
+    empty or not). There is one kind of each so far, the Sentinel's: `orbit` (its lap on its
+    lane's route), `nearest` (the nearest enemy in reach with a clear line) and `lift` (under
+    her feet on a jump made in the air). Each kind is a pure function in `lib/drones.ts`
+    (`courseOf`, `markOf`, `canLift`), picked by a `switch` that covers every kind: its
+    `default` takes a `never` (`unknownKind`), so a kind added to a union without its `case`
+    fails to type-check. The schema refuses a kind it has no rule for, and a capability with more
+    than its `kind` (strict objects, a discriminated union on `kind`).
+    - **Their numbers stay in the type's `tuning`** (`tuning.drones.<id>`, the editor's rows):
+      `orbit` reads `orbitSpeed` and `orbitSize`, `nearest` reads `range`, and firing reads
+      `fireInterval` (until a drone's weapon is content). What stays fixed stays in `DRONE` and
+      `DRONE_ROUTES`.
+    - **The rules take a type as a `DroneKind`** (its id, its tuning and its capabilities, by id:
+      `DroneKinds`), never its file: `droneKindsOf` in `lib/game.ts` builds them from the content
+      and the tuning (a type the tuning has nothing for flies on its file's own, as the enemies'
+      roster does). `createDrones`, `stepDrones` and the step's drone shots (how far each type's
+      fly) read them through `droneKindOf`, which says so of a type there is none of.
+    - **What is the squad's, not a type's**: the lanes (`DRONE_ROUTES`, `routeOf`, `slotAngle`),
+      the turns (`volleyGap`), who lifts (`liftersOf`), and that no two touch.
+  - **`stepDrones` runs the squad in a fixed order**, each part for every drone before the next:
+    tasks (the abilities: who lifts this step), movement, targeting, firing. Firing walks the
+    drones in lane order, each seeing those before it as they are this step and those after it as
+    they were (`someoneElseFired`), exactly as when each drone was stepped whole in turn: a
+    replay of whole games was byte for byte the same.
   - **Route radii stay at least half a unit apart**, more than a drone is wide, so two drones can
     cross paths without touching. A test checks that they never do.
   - **They shoot the nearest enemy within `range`** that they have a clear line to (`clearLine`,
@@ -215,7 +240,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - Drones can't be hit and block nothing: enemies, bolts and the player's aim ignore them.
   - **Two of them lift her on a jump made in the air** (`DroneOwner.lifted`, from
     `risingOnAirJump`; `Drone.lifting`). It is a look: the jump is the physics', made on the
-    press, and never waits for them (see Movement). On that step the two lowest drones
+    press, and never waits for them (see Movement). It is an ability, `lift`: only drones of a
+    type that has it (`canLift`) are picked, whatever lanes they are on; with none that can, nobody
+    goes under her feet and she jumps the same. On that step the two lowest of them
     (`liftersOf`: the same two until it is over) leave their laps for under her feet, and are
     there within a tenth of a second: each is first carried along with her (`owner.velocity`),
     then closes at `DRONE.rush` (25 a second, against `follow`'s 8). When she stops rising they

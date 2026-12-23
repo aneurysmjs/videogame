@@ -4,6 +4,17 @@
   "order": 1,
   "notes": "The first drone: it flies a lap round the player and shoots the nearest enemy in reach. Its range is a little under the furthest enemies fight from (12, measured from the player), on purpose: against an enemy holding back only the drones passing on its side reach it, and all of them join in once the player closes in. Its shots are thin and cyan, so they are told from the player's own.",
   "role": "assault",
+  "movement": {
+    "kind": "orbit"
+  },
+  "targeting": {
+    "kind": "nearest"
+  },
+  "abilities": [
+    {
+      "kind": "lift"
+    }
+  ],
   "tuning": {
     "orbitSpeed": 1,
     "orbitSize": 1,
