@@ -439,6 +439,80 @@ describe('GameView', () => {
   });
 });
 
+describe('GameView, Help', () => {
+  /** What a key of the list says it does: walking, the first row. */
+  const WALK = 'walk forward / back';
+  /** The number keys the list gives for taking up a weapon. */
+  const switchKeys = (help: HTMLElement) =>
+    [
+      ...(within(help)
+        .getByText(/weapon on that key/)
+        .parentElement?.querySelectorAll('kbd') ?? []),
+    ].map((key) => key.textContent);
+
+  it('keeps the keys in Help: over the game, only Click to play while the mouse is free', async () => {
+    render(<GameView />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+
+    expect(screen.queryByText(WALK)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Click to play' })).toBeInTheDocument();
+  });
+
+  it('opens from the toolbar on the keys of her loadout, waiting, and Resume takes the mouse', async () => {
+    const user = userEvent.setup();
+    render(<GameView />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+
+    await user.click(
+      within(screen.getByRole('toolbar', { name: 'Game' })).getByRole('button', { name: 'Help' }),
+    );
+    const help = await screen.findByRole('dialog', { name: 'Help' });
+
+    expect(within(help).getByText(WALK)).toBeInTheDocument();
+    expect(switchKeys(help)).toEqual(
+      defaultLoadout(defaultCharacter(CONTENT)).weapons.map((_, n) => String(n + 1)),
+    );
+    expect(screen.queryByRole('button', { name: 'Click to play' })).not.toBeInTheDocument();
+    expect(game.setPaused).toHaveBeenLastCalledWith(true);
+
+    await user.click(within(help).getByRole('button', { name: 'Resume' }));
+    expect(game.play).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog', { name: 'Help' })).not.toBeInTheDocument();
+  });
+
+  it('opens from the pause menu in its place, the game still paused, and goes back to it', async () => {
+    const user = userEvent.setup();
+    render(<GameView />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+    act(() => game.events?.onPointerLock?.(true));
+    act(() => game.events?.onPointerLock?.(false));
+
+    const paused = await screen.findByRole('dialog', { name: 'Paused' });
+    await user.click(within(paused).getByRole('button', { name: 'Help' }));
+    expect(screen.getByRole('dialog', { name: 'Help' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Paused' })).not.toBeInTheDocument();
+    expect(game.setPaused).toHaveBeenLastCalledWith(true);
+
+    await user.click(screen.getByRole('button', { name: 'Back to menu' }));
+    expect(screen.getByRole('dialog', { name: 'Paused' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Help' })).not.toBeInTheDocument();
+    expect(game.setPaused).toHaveBeenLastCalledWith(true);
+    expect(game.play).not.toHaveBeenCalled();
+  });
+
+  it('closes as the game takes the mouse again (a click on it)', async () => {
+    const user = userEvent.setup();
+    render(<GameView />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Help' }));
+
+    act(() => game.events?.onPointerLock?.(true));
+
+    expect(screen.queryByRole('dialog', { name: 'Help' })).not.toBeInTheDocument();
+    expect(game.setPaused).toHaveBeenLastCalledWith(false);
+  });
+});
+
 describe('GameView, her health', () => {
   const her = defaultCharacter(CONTENT);
   /** The shipped tuning with the played character's health at `health`. */

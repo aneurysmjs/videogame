@@ -194,7 +194,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     and its reload's `reload`, `reloaded` and `dryFire` are made stand-ins (see Sound): the
     owner will give recordings later. **The HUD's slot 3** (`WeaponBar`) shows its rounds left
     of those it holds (`5/6`, and a pip each, those left lit), and while it reloads, how far
-    (a bar, in twentieths); `ControlsHint` says what R does, and how the salvo is fired.
+    (a bar, in twentieths); Help (`ControlsList`) says what R does, and how the salvo is fired.
   - **Many at once** (phase 6): each has its own id, is in the world exactly while it is in the
     state, bursts once, and never meets another. `game.test.ts` fires one every tenth of a
     second from a magazine of 30, set to burst on a 2.5 s fuse (some 25 in the world at once),

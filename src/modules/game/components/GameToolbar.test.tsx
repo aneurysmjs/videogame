@@ -4,28 +4,38 @@ import { describe, expect, it, vi } from 'vitest';
 import { GameToolbar } from '@/modules/game/components/GameToolbar';
 
 describe('GameToolbar', () => {
-  it('gives a player the menu alone', () => {
-    render(<GameToolbar onOpenMenu={vi.fn<() => void>()} />);
-    const toolbar = screen.getByRole('toolbar', { name: 'Game' });
+  it('gives a player Help and the menu alone', () => {
+    render(<GameToolbar onOpenMenu={vi.fn<() => void>()} onOpenHelp={vi.fn<() => void>()} />);
+    const buttons = within(screen.getByRole('toolbar', { name: 'Game' })).getAllByRole('button');
 
-    expect(within(toolbar).getAllByRole('button')).toHaveLength(1);
-    expect(within(toolbar).getByRole('button', { name: /Menu/ })).toBeInTheDocument();
+    expect(buttons.map((button) => button.textContent)).toEqual(['Help', 'MenuEsc']);
   });
 
   it('puts the tools it is given before the menu', () => {
-    render(<GameToolbar onOpenMenu={vi.fn<() => void>()} tools={<button>Tool</button>} />);
+    render(
+      <GameToolbar
+        onOpenMenu={vi.fn<() => void>()}
+        onOpenHelp={vi.fn<() => void>()}
+        tools={<button>Tool</button>}
+      />,
+    );
     const buttons = within(screen.getByRole('toolbar', { name: 'Game' })).getAllByRole('button');
 
-    expect(buttons.map((button) => button.textContent)).toEqual(['Tool', 'MenuEsc']);
+    expect(buttons.map((button) => button.textContent)).toEqual(['Tool', 'Help', 'MenuEsc']);
   });
 
-  it('opens the menu', async () => {
+  it('opens the menu, or Help', async () => {
     const user = userEvent.setup();
     const onOpenMenu = vi.fn<() => void>();
-    render(<GameToolbar onOpenMenu={onOpenMenu} />);
+    const onOpenHelp = vi.fn<() => void>();
+    render(<GameToolbar onOpenMenu={onOpenMenu} onOpenHelp={onOpenHelp} />);
 
     await user.click(screen.getByRole('button', { name: /Menu/ }));
+    expect(onOpenMenu).toHaveBeenCalledTimes(1);
+    expect(onOpenHelp).not.toHaveBeenCalled();
 
+    await user.click(screen.getByRole('button', { name: 'Help' }));
+    expect(onOpenHelp).toHaveBeenCalledTimes(1);
     expect(onOpenMenu).toHaveBeenCalledTimes(1);
   });
 });

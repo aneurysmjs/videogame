@@ -532,15 +532,19 @@ src/modules/game/
                 #   during a switch), AimAreaRing (a circle round it, as wide as the aim area
                 #   of the weapon in her hand, its border filled as its charge is, dim during a
                 #   switch), ChargeIndicator (a pie by it, filled as the charge is, for a
-                #   weapon with a charge and no aim area), MouseHint
-                #   and ControlsHint (the keys of the loadout played, Q, a salvo, a charge, the
-                #   laser) are HUD;
-                #   GameToolbar is the menu's button (after any tools); PauseMenu is the menu over
-                #   a paused game (Resume, Restart, Change loadout when given, Exit game); LoadingBar shows the models coming; LeaderboardPage is
+                #   weapon with a charge and no aim area) and MouseHint are HUD;
+                #   ControlsList is the keys of the loadout played and what each does (Q, a
+                #   salvo, a charge, the laser), shown by HelpMenu (the Help panel over a paused
+                #   game: Resume, Back to menu) and by ControlsHint (the Arena's, on the game,
+                #   with Click to play);
+                #   GameToolbar is Help and the menu's button (after any tools); PauseMenu is the
+                #   menu over a paused game (Resume, Help, Restart, Change loadout when given,
+                #   Exit game); LoadingBar shows the models coming; LeaderboardPage is
                 #   /leaderboard; online (see docs/online-matches.md): OnlinePage is /play,
                 #   Lobby makes or joins a room, OnlineMatch runs one (OnlineMenu, NetReadout);
-                #   GameMenu is PauseMenu's and OnlineMenu's card over the game (its title and
-                #   description, Resume first and focused, then their buttons)
+                #   GameMenu is PauseMenu's, HelpMenu's and OnlineMenu's card over the game (its
+                #   title and description, what it shows, Resume first and focused, then their
+                #   buttons)
 
 src/modules/studio/             # the admin's tools, never in a player's page (see "The studio")
   lib/          # pure: contentDiff.ts (tunedContent: the definitions with the editor's tuning in

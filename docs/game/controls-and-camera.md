@@ -32,10 +32,14 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   online match only (`readMarkKey`, once a press, key repeat ignored): the page's next report
   tells the game server's log, and "Marked" shows in the corner for a second (see
   [online-matches.md](../online-matches.md)); a game on its own reads nothing from it. E is not
-  the game's. **The controls hint** (`ControlsHint`, bottom left) lists the keys of the loadout
-  the game plays (its `slots`, `weaponSlots`): one number key a weapon, Q with two or more, and
-  the salvo's and the laser's rows on the keys of the weapons that have them, none for one she
-  does not carry.
+  the game's. **The keys are in Help** (`HelpMenu`, a panel over the paused game, opened by the
+  toolbar's Help and the pause menu's: see [step.md](step.md)'s "Pause menu"), not on the game:
+  over it, the corner keeps only Click to play while the mouse is free. Its list
+  (`ControlsList`, a term for each key and its meaning) gives the keys of the loadout the game
+  plays (its `slots`, `weaponSlots`): one number key a weapon, Q with two or more, and the
+  salvo's, the charge's and the laser's rows on the keys of the weapons that have them, none for
+  one she does not carry. The workbench's Arena still shows the list on the game, with Click to
+  play (`ControlsHint`).
   - **She faces what the crosshair is on, walking or standing**: turn the camera and she turns
     with it. Each step, the step takes the point under the crosshair (`aimPoint` along the aim
     ray through the middle of the view: an enemy where it stood, else a block or the floor) and

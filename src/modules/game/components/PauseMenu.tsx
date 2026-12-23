@@ -1,4 +1,4 @@
-import { CrosshairIcon, LogOutIcon, RotateCcwIcon } from 'lucide-react';
+import { CircleHelpIcon, CrosshairIcon, LogOutIcon, RotateCcwIcon } from 'lucide-react';
 import type { FC } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -7,6 +7,8 @@ import { GameMenu } from '@/modules/game/components/GameMenu';
 interface PauseMenuProps {
   open: boolean;
   onResume: () => void;
+  /** Open the Help panel (`HelpMenu`) in its place. */
+  onHelp: () => void;
   onRestart: () => void;
   /** Back to the screen her loadout is picked on: the game ends as Exit ends it. Not shown without. */
   onChangeLoadout?: () => void;
@@ -21,12 +23,14 @@ interface PauseMenuProps {
  * Resume carries on and takes the mouse again (from its click or its key: browsers lock the
  * pointer only then, never from Escape). So does a click on the game around it: the dimmed
  * backdrop lets the click through to the game, which locks the pointer, and the page closes the
- * menu when it is locked. Change loadout, where the page has a screen to pick it on, ends the
- * game as Exit does and opens that screen.
+ * menu when it is locked. Help shows the keys in its place (`HelpMenu`), the game still paused.
+ * Change loadout, where the page has a screen to pick it on, ends the game as Exit does and opens
+ * that screen.
  */
 export const PauseMenu: FC<PauseMenuProps> = ({
   open,
   onResume,
+  onHelp,
   onRestart,
   onChangeLoadout,
   onExit,
@@ -41,6 +45,10 @@ export const PauseMenu: FC<PauseMenuProps> = ({
       resumeLabel={t('game.pause.resume')}
       onResume={onResume}
     >
+      <Button variant="outline" onClick={onHelp}>
+        <CircleHelpIcon />
+        {t('game.help.open')}
+      </Button>
       <Button variant="outline" onClick={onRestart}>
         <RotateCcwIcon />
         {t('game.pause.restart')}

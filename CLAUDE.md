@@ -22,7 +22,7 @@ section listed below).
   picker, her weapons' catalog and numbers, the pick kept in the browser
 - [docs/game/layout.md](docs/game/layout.md): every file of the game and the studio, and what it
   holds
-- [docs/game/step.md](docs/game/step.md): the clock, slow motion, the step, Pause menu,
+- [docs/game/step.md](docs/game/step.md): the clock, slow motion, the step, Pause menu, Help,
   Engine → React
 - [docs/game/physics.md](docs/game/physics.md): Rapier, the level, the map, movement, jumps,
   collision
