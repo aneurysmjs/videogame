@@ -24,7 +24,8 @@ src/modules/game/
                 #   for the laser), how it fires (`fire`); a launcher's rockets (`launcher`), a
                 #   grenade launcher's grenades (`grenade`), a charged shot's charge (`charge`)
     drones/     #   a type of drone a file (sentinel.json), named for its id: label, order,
-                #   role, tuning defaults, shot look, its colours (look)
+                #   role, its capabilities (movement, targeting, abilities: each a { kind }),
+                #   tuning defaults, shot look, its colours (look)
     squad.json  #   what every drone flying with her shares: how many (count), volleyGap
     camera.json #   the camera behind the player: where it sits and looks, over her shoulder,
                 #   how fast the mouse turns it and how far it tilts, how it follows, when a
@@ -70,7 +71,9 @@ src/modules/game/
     game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
                 #   { state, events, cameraYaw }; GameState (the whole game as plain data),
                 #   GameSetup (what it is played on, the character played included),
-                #   retuneGame (her health and the enemies' under new tuning), GameInput,
+                #   retuneGame (her health and the enemies' under new tuning), squadPlanOf
+                #   and droneKindsOf (her drones' lanes, and each type of drone as the rules
+                #   take it: its capabilities, as tuned), GameInput,
                 #   GameEvent; HerShots and gunsOf
                 #   (the shots of each gun she carries, by its id); ENEMY_CUTTABLE,
                 #   ROCKET_CUTTABLE; switchesOf (her weapons' switches, as tuned now);
@@ -249,7 +252,10 @@ src/modules/game/
     navigation.ts # walkable grid + A* + path smoothing, for enemies finding their way
     drones.ts   # the player's drones: routes round the player, targeting, taking turns to fire,
                 #   and two under her feet while she rises on a jump made in the air; each of a
-                #   type (DroneTunings, droneTuningOf), the squad's lanes a SquadPlan, DRONE_ROLES
+                #   type, as the rules take it a DroneKind (DroneKinds, droneKindOf); the
+                #   capabilities, each kind a pure function picked by an exhaustive switch
+                #   (courseOf: orbit; markOf: nearest; canLift: lift); stepDrones in passes
+                #   (tasks, movement, targeting, firing); the squad's lanes a SquadPlan, DRONE_ROLES
     vitals.ts   # the player's health, out of her character's (maxHealth): freshVitals, damage,
                 #   regen and respawning (stepVitals), retuneVitals (her health under a new
                 #   max); VITALS: what is the same for everyone

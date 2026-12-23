@@ -8,13 +8,18 @@ import soldier from '@/modules/game/content/enemies/soldier.json';
 import sounds from '@/modules/game/content/sounds.json';
 import squad from '@/modules/game/content/squad.json';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
-import { type ContentFiles, readContent } from '@/modules/game/infra/content.schema';
+import {
+  type ContentFiles,
+  droneDefinitionSchema,
+  readContent,
+} from '@/modules/game/infra/content.schema';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import { tuningSchema } from '@/modules/game/infra/tuning.schema';
 import { CAMERA_FIELDS } from '@/modules/game/lib/camera';
 import { contentProblems, defaultTuning, type WeaponDefinition } from '@/modules/game/lib/content';
 import {
   TEST_ASSAULT_RIFLE,
+  TEST_DRONE,
   TEST_HOT_LASER,
   TEST_LAUNCHER,
   TEST_SWITCH,
@@ -281,6 +286,37 @@ describe('the types of drone', () => {
         }),
       ),
     ).toThrow(`Two types of drone have the order ${sentinel.order}: each needs its own place.`);
+  });
+
+  it('refuses a capability of a kind it has no rule for, or with more than its kind', () => {
+    const withSentinel = (changes: object) =>
+      readContent(files({ drones: { 'drones/sentinel.json': { ...sentinel, ...changes } } }));
+
+    expect(() => withSentinel({ movement: { kind: 'hover' } })).toThrow(
+      /drones\/sentinel\.json.*movement/s,
+    );
+    expect(() => withSentinel({ targeting: { kind: 'everyone' } })).toThrow(/targeting/);
+    expect(() => withSentinel({ abilities: [{ kind: 'lift' }, { kind: 'shield' }] })).toThrow(
+      /abilities/,
+    );
+    expect(() => withSentinel({ movement: { kind: 'orbit', speed: 2 } })).toThrow(/movement/);
+    expect(() => withSentinel({ abilities: { kind: 'lift' } })).toThrow(/abilities/);
+  });
+
+  it('refuses a type with a capability missing, and takes one with no ability', () => {
+    const { movement, targeting, abilities, ...bare } = sentinel;
+    const withSentinel = (data: object) =>
+      readContent(files({ drones: { 'drones/sentinel.json': data } }));
+
+    expect(() => withSentinel({ ...bare, targeting, abilities })).toThrow(/movement/);
+    expect(() => withSentinel({ ...bare, movement, abilities })).toThrow(/targeting/);
+    expect(() => withSentinel({ ...bare, movement, targeting })).toThrow(/abilities/);
+    expect(() => withSentinel({ ...sentinel, movement: {} })).toThrow(/movement/);
+    expect(withSentinel({ ...sentinel, abilities: [] }).drones[0].abilities).toEqual([]);
+  });
+
+  it('takes the test drone, capabilities and all', () => {
+    expect(droneDefinitionSchema.parse(TEST_DRONE)).toEqual(TEST_DRONE);
   });
 
   it('refuses a role it does not know, and a squad with a setting missing', () => {

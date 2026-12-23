@@ -772,6 +772,9 @@ export const TEST_DRONE: DroneDefinition = {
   order: 1,
   notes: '',
   role: 'assault',
+  movement: { kind: 'orbit' },
+  targeting: { kind: 'nearest' },
+  abilities: [{ kind: 'lift' }],
   tuning: TEST_DRONE_TUNING,
   shot: { color: '#7df9ff', impactColor: '#d6fdff', width: 0.05, length: 0.7, impactSize: 0.18 },
   look: { body: '#3b4a5a', idle: '#2fc4e0', locked: '#b5f4ff', firing: '#ffffff', off: '#22404a' },
@@ -780,7 +783,15 @@ export const TEST_DRONE: DroneDefinition = {
 /** The squad `TEST_TUNING` flies: four `TEST_DRONE`s, tuned as `TEST_TUNING` tunes them. */
 export const TEST_SQUAD: SquadPlan = {
   types: [TEST_DRONE.id, TEST_DRONE.id, TEST_DRONE.id, TEST_DRONE.id],
-  tunings: TEST_TUNING.drones,
+  kinds: {
+    [TEST_DRONE.id]: {
+      id: TEST_DRONE.id,
+      tuning: TEST_TUNING.drones[TEST_DRONE.id],
+      movement: TEST_DRONE.movement,
+      targeting: TEST_DRONE.targeting,
+      abilities: TEST_DRONE.abilities,
+    },
+  },
 };
 
 /** Content for tests of the views and the game: the two types as they were, and the brute. */

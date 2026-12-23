@@ -18,11 +18,14 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `createShotView(scene, weapon.shot)`, `createCharacterView(model, { hold, design, clips })`,
     `createSoundPlayer(target, { sounds, library })`).
   - **Kinds are code, instances are data.** The code knows what an enemy, a named sound, a
-    weapon is; the files say which there are. A new way of fighting is still code.
+    weapon is; the files say which there are. A new way of fighting is still code: a type of
+    drone's capabilities (`movement`, `targeting`, `abilities`) each name a kind the code has a
+    rule for (`orbit`, `nearest`, `lift`), and a new kind is a rule in `lib/drones.ts` and a
+    `case` in its `switch`.
   - **One check, three users.** The schemas (`readContent`: every file parses, one character at
     least, ids and orders unique (the characters' and the enemies'), sorted by `order`, a level,
     a prop or a weapon named for its id, every character carrying a weapon there is, no specials
-    yet) and `contentProblems` (every
+    yet, a type of drone's capabilities each of a kind there is a rule for) and `contentProblems` (every
     sound named is a recording, every enemy's chase speed under every character's run, every
     character's holds and every enemy's over a barricade and at the eye, grip before support, a
     grenade launcher a character's only and firing grenades, a salvo within its launcher's reach
@@ -213,7 +216,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   gathered into `DEFAULT_TUNING` by
   `infra/content.ts` (`defaultTuning`). Those values live **only** there, not in
   `DRONE`/`ENEMY`, which keep what stays fixed. The step functions read them from what they
-  are given (`stepDrones(drones, { …, types, squad })`, `EnemyWorld.roster`), so a change applies on
+  are given (`stepDrones(drones, { …, kinds, squad })`, `EnemyWorld.roster`), so a change applies on
   the next step. Saved while there was one character (one group, `character`), they are read as
   the first character's, and one saved since under her id wins. Saved before there were types
   of drone (one group, `drones`, with `count` and `volleyGap` in it), the drones' settings are

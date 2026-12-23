@@ -15,7 +15,12 @@ import type {
   SquadDefinition,
   WeaponDefinition,
 } from '@/modules/game/lib/content';
-import { DRONE_ROLES } from '@/modules/game/lib/drones';
+import {
+  type DroneAbility,
+  type DroneMovement,
+  DRONE_ROLES,
+  type DroneTargeting,
+} from '@/modules/game/lib/drones';
 import {
   ANIMATION_PARTS,
   type AnimationPart,
@@ -281,12 +286,30 @@ export const characterDefinitionSchema = z.strictObject({
   specials: z.array(nameSchema).max(0, 'There are no specials yet: the list stays empty.'),
 }) satisfies z.ZodType<CharacterDefinition>;
 
+/** How a type of drone flies: one of the kinds `lib/drones.ts` has a rule for. */
+const droneMovementSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('orbit') }),
+]) satisfies z.ZodType<DroneMovement>;
+
+/** Whom a type of drone shoots: one of the kinds `lib/drones.ts` has a rule for. */
+const droneTargetingSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('nearest') }),
+]) satisfies z.ZodType<DroneTargeting>;
+
+/** What else a type of drone can do: one of the kinds `lib/drones.ts` has a rule for. */
+const droneAbilitySchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('lift') }),
+]) satisfies z.ZodType<DroneAbility>;
+
 export const droneDefinitionSchema = z.strictObject({
   id: nameSchema,
   label: z.string().min(1).max(40),
   order: z.number().int(),
   notes: z.string(),
   role: z.enum(DRONE_ROLES),
+  movement: droneMovementSchema,
+  targeting: droneTargetingSchema,
+  abilities: z.array(droneAbilitySchema),
   tuning: groupSchema(TUNING_FIELDS.drones),
   shot: shotSchema,
   look: z.strictObject({

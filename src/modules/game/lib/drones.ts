@@ -24,6 +24,14 @@ import { add, lerp, ZERO } from '@/modules/game/lib/vec3';
  * and flies and shoots by its type's numbers (`DroneTuning`, by type: `DroneTunings`). What the
  * squad shares is the squad's (`SquadTuning`: how many, and the gap between turns). The editor
  * changes both while the game runs. Which type each drone is, in lane order, is a `SquadPlan`.
+ *
+ * **What a type does is its capabilities**, data in its file: how it flies (`movement`), whom it
+ * shoots (`targeting`) and what else it can do (`abilities`). Each is a `{ kind }`, and each kind
+ * is a pure function here, picked by a `switch` that covers every kind. The rules take a type as a
+ * `DroneKind` (its capabilities and its settings, by its id: `DroneKinds`), never its file. Each
+ * kind reads the settings it needs from the type's `tuning`: `orbit` its `orbitSpeed` and
+ * `orbitSize`, `nearest` its `range`; firing reads its `fireInterval`. What is the squad's, not a
+ * type's: the lanes (`DRONE_ROUTES`, `routeOf`), the turns (`volleyGap`), and who lifts.
  */
 
 /**
@@ -108,6 +116,51 @@ export interface DroneTuning {
 export type DroneTunings = Readonly<Record<string, DroneTuning>>;
 
 /**
+ * It flies a lap round its owner on its lane's route (`DRONE_ROUTES`), `orbitSpeed` times the
+ * route's pace and `orbitSize` times its radius, and eases toward its place on it (`follow`).
+ */
+export interface OrbitMovement {
+  kind: 'orbit';
+}
+
+/** How a type of drone flies. */
+export type DroneMovement = OrbitMovement;
+
+/** It shoots the nearest enemy within its `range` that it has a clear line to. */
+export interface NearestTargeting {
+  kind: 'nearest';
+}
+
+/** Whom a type of drone shoots. */
+export type DroneTargeting = NearestTargeting;
+
+/**
+ * On a jump made in the air (`DroneOwner.lifted`), it may be one of the two that go under its
+ * owner's feet (`liftersOf`). A squad with no drone that can lifts no one.
+ */
+export interface LiftAbility {
+  kind: 'lift';
+}
+
+/** What a type of drone can do besides fly and shoot. */
+export type DroneAbility = LiftAbility;
+
+/**
+ * What the rules need of a type of drone: its id, its settings, and its capabilities. Nothing of
+ * its look (`lib/game.ts` builds it from its file and the tuning: `droneKindsOf`).
+ */
+export interface DroneKind {
+  id: string;
+  tuning: DroneTuning;
+  movement: DroneMovement;
+  targeting: DroneTargeting;
+  abilities: readonly DroneAbility[];
+}
+
+/** Each type of drone as the rules take it, by its id. */
+export type DroneKinds = Readonly<Record<string, DroneKind>>;
+
+/**
  * What the editor can change about the squad as a whole, whatever its drones' types. Defaults:
  * `content/squad.json`.
  */
@@ -121,12 +174,12 @@ export interface SquadTuning {
   volleyGap: number;
 }
 
-/** Who flies with an owner: which type each drone is, and how each type flies. */
+/** Who flies with an owner: which type each drone is, and what each type is. */
 export interface SquadPlan {
   /** Each drone's type, by its id, in lane order: drone `i` is `types[i]`, on `routeOf(i)`. */
   types: readonly string[];
-  /** Each type's settings, by its id: one for every type in `types`. */
-  tunings: DroneTunings;
+  /** Each type as the rules take it, by its id: one for every type in `types`. */
+  kinds: DroneKinds;
 }
 
 /** A shot a drone fired, with the type of the drone that fired it: its shots fly as its type's. */
@@ -134,16 +187,25 @@ export interface DroneShot extends Shot {
   type: string;
 }
 
-/** The settings of the type `type`. One that is not there is a mistake, and says so. */
-export function droneTuningOf(tunings: DroneTunings, type: string): DroneTuning {
-  const tuning = tunings[type];
-  if (!tuning) {
+/** The type `type`, as the rules take it. One that is not there is a mistake, and says so. */
+export function droneKindOf(kinds: DroneKinds, type: string): DroneKind {
+  const kind = kinds[type];
+  if (!kind) {
     throw new Error(
-      `No settings for the type of drone "${type}" (there are ${Object.keys(tunings).join(', ') || 'none'}).`,
+      `No type of drone "${type}" (there are ${Object.keys(kinds).join(', ') || 'none'}).`,
     );
   }
 
-  return tuning;
+  return kind;
+}
+
+/**
+ * A capability of a kind no rule knows: where a `switch` over a capability's `kind` ends up when
+ * it covers them all. Typed `never`, so a kind added to a union without its `case` fails to
+ * type-check. The schema refuses one in a file, so only code can get here.
+ */
+function unknownKind(kind: never): never {
+  throw new Error(`No rule for the drone capability "${String(kind)}".`);
 }
 
 export const DRONE = {
@@ -327,8 +389,8 @@ function underFeet({ position }: DroneOwner, blocks: readonly Box[]): Vec3 {
 }
 
 /** Where over the floor a drone's place on its lap is from its owner, its orbit as its type's. */
-function lapOffset({ id, type, angle }: Drone, tunings: DroneTunings): Vec3 {
-  const radius = routeOf(id).radius * droneTuningOf(tunings, type).orbitSize;
+function lapOffset({ id, type, angle }: Drone, kinds: DroneKinds): Vec3 {
+  const radius = routeOf(id).radius * droneKindOf(kinds, type).tuning.orbitSize;
 
   return { x: Math.sin(angle) * radius, y: 0, z: Math.cos(angle) * radius };
 }
@@ -338,8 +400,8 @@ interface UnderFootParams {
   /** The other drone lifting the owner, if there are two. */
   partner: Drone | undefined;
   blocks: readonly Box[];
-  /** Each type's settings: where each of the two is on its lap is its own type's orbit. */
-  tunings: DroneTunings;
+  /** Each type: where each of the two is on its lap is its own type's orbit. */
+  kinds: DroneKinds;
 }
 
 /**
@@ -349,15 +411,15 @@ interface UnderFootParams {
  * and they never cross under the owner. A block beside the owner pulls it in; a drone lifting
  * alone is under the middle.
  */
-function underFoot(drone: Drone, { owner, partner, blocks, tunings }: UnderFootParams): Vec3 {
+function underFoot(drone: Drone, { owner, partner, blocks, kinds }: UnderFootParams): Vec3 {
   const middle = underFeet(owner, blocks);
 
   if (!partner) {
     return middle;
   }
 
-  const mine = lapOffset(drone, tunings);
-  const theirs = lapOffset(partner, tunings);
+  const mine = lapOffset(drone, kinds);
+  const theirs = lapOffset(partner, kinds);
   const apart = Math.hypot(mine.x - theirs.x, mine.z - theirs.z) || 1;
 
   return reachable(
@@ -371,21 +433,42 @@ function underFoot(drone: Drone, { owner, partner, blocks, tunings }: UnderFootP
   );
 }
 
+/** Whether `ability` has its drone lift its owner on a jump made in the air. */
+function lifts(ability: DroneAbility): boolean {
+  switch (ability.kind) {
+    case 'lift':
+      return true;
+    default:
+      return unknownKind(ability.kind);
+  }
+}
+
+/** Whether a drone of the kind `kind` can lift its owner: one of its abilities is `lift`. */
+export function canLift(kind: DroneKind): boolean {
+  return kind.abilities.some(lifts);
+}
+
+interface LiftersOfParams {
+  owner: DroneOwner;
+  kinds: DroneKinds;
+}
+
 /**
- * The drones that lift the owner this step: none unless the owner is `lifted`. The ones already
- * at it stay at it; a lift that starts takes the two lowest, which have nothing under them to
- * cross on the way down (one drone alone lifts alone).
+ * The drones that lift the owner this step: none unless the owner is `lifted`, and only of a type
+ * that can (`canLift`). The ones already at it stay at it; a lift that starts takes the two
+ * lowest, which have nothing under them to cross on the way down (one drone alone lifts alone).
  */
-function liftersOf(drones: readonly Drone[], owner: DroneOwner): readonly Drone[] {
+function liftersOf(drones: readonly Drone[], { owner, kinds }: LiftersOfParams): readonly Drone[] {
   if (!owner.alive || !owner.lifted) {
     return [];
   }
 
-  const lifting = drones.filter((drone) => drone.lifting);
+  const able = drones.filter((drone) => canLift(droneKindOf(kinds, drone.type)));
+  const lifting = able.filter((drone) => drone.lifting);
 
   return lifting.length > 0
     ? lifting
-    : [...drones].sort((a, b) => a.position.y - b.position.y || a.id - b.id).slice(0, 2);
+    : [...able].sort((a, b) => a.position.y - b.position.y || a.id - b.id).slice(0, 2);
 }
 
 /**
@@ -413,20 +496,15 @@ interface NearestTargetParams {
   range: number;
 }
 
-/** A target to shoot at: its id, and the point to aim at. */
-interface NearestTarget {
+/** A target a drone shoots at: its id, and the point to aim at. */
+export interface DroneMark {
   id: number;
   aim: Vec3;
 }
 
 /** The nearest target within `range` of `from` with nothing solid in the way. */
-function nearestTarget({
-  from,
-  targets,
-  blocks,
-  range,
-}: NearestTargetParams): NearestTarget | null {
-  let nearest: NearestTarget | null = null;
+function nearestTarget({ from, targets, blocks, range }: NearestTargetParams): DroneMark | null {
+  let nearest: DroneMark | null = null;
   let nearestDistance = Infinity;
 
   for (const target of targets) {
@@ -442,6 +520,68 @@ function nearestTarget({
   return nearest;
 }
 
+export interface MarkParams {
+  /** Where the drone is now. */
+  from: Vec3;
+  targets: readonly Target[];
+  blocks: readonly Box[];
+  /** Its type's settings: `nearest` reads its `range`. */
+  tuning: DroneTuning;
+}
+
+/** What a drone at `from` shoots at, picked as `targeting` says: `null` with nothing to. */
+export function markOf(
+  targeting: DroneTargeting,
+  { from, targets, blocks, tuning }: MarkParams,
+): DroneMark | null {
+  switch (targeting.kind) {
+    case 'nearest':
+      return nearestTarget({ from, targets, blocks, range: tuning.range });
+    default:
+      return unknownKind(targeting.kind);
+  }
+}
+
+/** Where a drone has flown in a step: how far round its lap it is, and its center. */
+export interface DroneCourse {
+  angle: number;
+  position: Vec3;
+}
+
+export interface CourseParams {
+  owner: DroneOwner;
+  blocks: readonly Box[];
+  /** Its type's settings: `orbit` reads its `orbitSpeed` and `orbitSize`. */
+  tuning: DroneTuning;
+  dt: number;
+  /** How much of the way to its place it closes this step (`DRONE.follow`). */
+  closing: number;
+}
+
+/**
+ * `orbit`: on round its lap, while its owner is up, at its route's pace times `orbitSpeed`, and a
+ * `closing` share of the way to its place there, out at its route's radius times `orbitSize`.
+ */
+function orbit(drone: Drone, { owner, blocks, tuning, dt, closing }: CourseParams): DroneCourse {
+  const route = routeOf(drone.id);
+  const angle = owner.alive
+    ? wrapAngle(drone.angle + route.speed * tuning.orbitSpeed * dt)
+    : drone.angle;
+  const place = placeOn(route, { angle, owner, blocks, size: tuning.orbitSize });
+
+  return { angle, position: lerp(drone.position, place, closing) };
+}
+
+/** Where a drone flies in a step, as `movement` says. */
+export function courseOf(drone: Drone, movement: DroneMovement, params: CourseParams): DroneCourse {
+  switch (movement.kind) {
+    case 'orbit':
+      return orbit(drone, params);
+    default:
+      return unknownKind(movement.kind);
+  }
+}
+
 /** Whether another drone fired a moment ago: then it is not this one's turn. */
 function someoneElseFired(drones: readonly Drone[], index: number, volleyGap: number): boolean {
   return drones.some((other, i) => i !== index && other.sinceShot < volleyGap);
@@ -451,13 +591,13 @@ function someoneElseFired(drones: readonly Drone[], index: number, volleyGap: nu
  * The squad `plan` says, each drone of its type, at its place round `owner` (their feet), ready to
  * fire.
  */
-export function createDrones(owner: Vec3, facing: number, { types, tunings }: SquadPlan): Drone[] {
+export function createDrones(owner: Vec3, facing: number, { types, kinds }: SquadPlan): Drone[] {
   const alive: DroneOwner = { position: owner, facing, alive: true, velocity: ZERO, lifted: false };
   const count = types.length;
 
   return types.map((type, id) => {
     const angle = slotAngle(id, count, startAngle(id));
-    const size = droneTuningOf(tunings, type).orbitSize;
+    const size = droneKindOf(kinds, type).tuning.orbitSize;
 
     return {
       id,
@@ -532,8 +672,8 @@ export interface StepDronesParams {
   targets: readonly Target[];
   level: Colliders;
   dt: number;
-  /** Each type's settings, by its id: every drone flies and shoots as its own type's say. */
-  types: DroneTunings;
+  /** Each type, by its id: every drone flies, aims and fires as its own type's capabilities say. */
+  kinds: DroneKinds;
   /** What the squad shares: the gap between turns. */
   squad: SquadTuning;
 }
@@ -545,59 +685,74 @@ export interface DronesStep {
 }
 
 /**
- * One fixed step for every drone: it flies on round its owner, closes on its place, and shoots
- * the nearest enemy in reach when it is its turn. Returns the shots fired this step (at most one
- * with any volley gap: they take turns), for the engine to launch.
+ * One fixed step for the squad, in a fixed order, each part for every drone before the next:
  *
- * While the owner is `lifted`, two drones have another place: under the owner's feet
- * (`underFoot`). Each is carried along with the owner and closes on it at `DRONE.rush`, so it is
- * there within a few steps and stays under their soles however fast they rise; it holds fire
- * and looks the way the owner does. Its lap goes on meanwhile, so afterwards it flies back to
- * where it would have been.
+ * 1. **Tasks**: what an ability has a drone do this step instead of fly its course: who lifts
+ *    the owner (`liftersOf`).
+ * 2. **Movement**: each flies its course (`courseOf`, its type's `movement`). One lifting goes
+ *    under the owner's feet instead (`underFoot`): carried along with the owner and closing on it
+ *    at `DRONE.rush`, so it is there within a few steps and stays under their soles however fast
+ *    they rise. Its lap goes on meanwhile, so afterwards it flies back to where it would have been.
+ * 3. **Targeting**: what each shoots at, from where it now is (`markOf`, its type's `targeting`).
+ *    One lifting is busy: it holds fire, and looks the way the owner does.
+ * 4. **Firing**: in lane order, each one whose type's `fireInterval` is up, when it is its turn.
+ *    Each sees the drones before it as they are this step (one that fired has just fired) and
+ *    those after it as they were, so two never fire at once.
+ *
+ * Returns the shots fired this step (at most one with any volley gap: they take turns), for the
+ * engine to launch.
  */
 export function stepDrones(
   drones: readonly Drone[],
-  { owner, targets, level, dt, types, squad }: StepDronesParams,
+  { owner, targets, level, dt, kinds, squad }: StepDronesParams,
 ): DronesStep {
-  const next: Drone[] = [...drones];
-  const shots: DroneShot[] = [];
   const closing = 1 - Math.exp(-DRONE.follow * dt);
   const rushing = 1 - Math.exp(-DRONE.rush * dt);
-  const lifters = liftersOf(drones, owner);
+  const kindOfEach = drones.map((drone) => droneKindOf(kinds, drone.type));
 
-  for (const [index, drone] of drones.entries()) {
-    const tuning = droneTuningOf(types, drone.type);
-    const route = routeOf(drone.id);
-    const angle = owner.alive
-      ? wrapAngle(drone.angle + route.speed * tuning.orbitSpeed * dt)
-      : drone.angle;
+  // 1. Tasks.
+  const lifters = liftersOf(drones, { owner, kinds });
+
+  // 2. Movement.
+  const moved = drones.map((drone, index): Drone => {
+    const { tuning, movement } = kindOfEach[index];
+    const course = courseOf(drone, movement, { owner, blocks: level.blocks, tuning, dt, closing });
     const lifting = lifters.includes(drone);
     const position = lifting
       ? rushUnder(drone, {
           owner,
           partner: lifters.find((other) => other !== drone),
           blocks: level.blocks,
-          tunings: types,
+          kinds,
           dt,
           share: rushing,
         })
-      : lerp(
-          drone.position,
-          placeOn(route, { angle, owner, blocks: level.blocks, size: tuning.orbitSize }),
-          closing,
-        );
+      : course.position;
 
-    // One under the owner's feet is busy: it holds fire.
-    const mark =
-      owner.alive && !lifting
-        ? nearestTarget({ from: position, targets, blocks: level.blocks, range: tuning.range })
-        : null;
+    return { ...drone, position, angle: course.angle, lifting };
+  });
+
+  // 3. Targeting.
+  const marks = moved.map(({ position, lifting }, index) => {
+    const { tuning, targeting } = kindOfEach[index];
+
+    return owner.alive && !lifting
+      ? markOf(targeting, { from: position, targets, blocks: level.blocks, tuning })
+      : null;
+  });
+
+  // 4. Firing.
+  const next: Drone[] = [...moved];
+  const shots: DroneShot[] = [];
+
+  for (const [index, drone] of moved.entries()) {
+    const mark = marks[index];
+    const { position } = drone;
     let sinceShot = drone.sinceShot + dt;
 
-    // Each drone sees the others as they already are this step, so two never fire at once.
     if (
       mark &&
-      sinceShot >= tuning.fireInterval &&
+      sinceShot >= kindOfEach[index].tuning.fireInterval &&
       !someoneElseFired(next, index, squad.volleyGap)
     ) {
       shots.push({ origin: position, target: mark.aim, type: drone.type });
@@ -606,14 +761,11 @@ export function stepDrones(
 
     next[index] = {
       ...drone,
-      position,
-      angle,
       facing: mark
         ? Math.atan2(mark.aim.x - position.x, mark.aim.z - position.z)
         : wrapAngle(owner.facing),
       target: mark ? mark.id : null,
       sinceShot,
-      lifting,
     };
   }
 

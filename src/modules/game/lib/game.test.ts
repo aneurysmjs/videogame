@@ -27,6 +27,7 @@ import {
   TEST_CHARGE,
   TEST_CHARGED_RIFLE,
   TEST_CONTENT,
+  TEST_DRONE,
   TEST_GRENADE_FIRE,
   TEST_GUN,
   TEST_GUN_FIRE,
@@ -74,6 +75,7 @@ import {
   aimTurnOf,
   chargeOf,
   createGameState,
+  droneKindsOf,
   type GameEvent,
   type GameInput,
   type GameSetup,
@@ -889,6 +891,23 @@ describe('a jump made in the air', () => {
     );
   });
 
+  it('is made the same with drones of a type that cannot lift, none of them under her feet', () => {
+    const grounded: Content = { ...TEST_CONTENT, drones: [{ ...TEST_DRONE, abilities: [] }] };
+    const lifted = doubleJump(openGame({ patrol: far, mode: 'frozen', tuning: TUNING }));
+    const unlifted = doubleJump(
+      openGame({ patrol: far, mode: 'frozen', tuning: TUNING, content: grounded }),
+    );
+
+    expect(lifted[AGAIN].state.drones.filter((drone) => drone.lifting)).toHaveLength(2);
+    for (const { state } of unlifted) {
+      expect(state.drones).toHaveLength(TUNING.squad.count);
+      expect(state.drones.some((drone) => drone.lifting)).toBe(false);
+    }
+    expect(unlifted.map(({ state }) => state.player)).toEqual(
+      lifted.map(({ state }) => state.player),
+    );
+  });
+
   it('lets go of her drones when she goes down on the way up', () => {
     const setup = openGame({ patrol: far, mode: 'frozen', tuning: TUNING });
     const rising = doubleJump(setup, AGAIN + 4).at(-1)?.state;
@@ -901,6 +920,25 @@ describe('a jump made in the air', () => {
 
     expect(rising?.drones.filter((drone) => drone.lifting)).toHaveLength(2);
     expect(down?.state.drones.every((drone) => !drone.lifting)).toBe(true);
+  });
+});
+
+describe('droneKindsOf', () => {
+  it('takes each type of drone as its file says it flies, aims and lifts, tuned as the tuning says', () => {
+    const tuned = { ...TUNING.drones[TEST_DRONE.id], range: 20 };
+    const { movement, targeting, abilities } = TEST_DRONE;
+
+    expect(
+      droneKindsOf({ content: TEST_CONTENT, tuning: { drones: { [TEST_DRONE.id]: tuned } } }),
+    ).toEqual({
+      [TEST_DRONE.id]: { id: TEST_DRONE.id, tuning: tuned, movement, targeting, abilities },
+    });
+  });
+
+  it('gives a type the tuning has nothing for its own settings, as the roster does', () => {
+    const kinds = droneKindsOf({ content: TEST_CONTENT, tuning: { drones: {} } });
+
+    expect(kinds[TEST_DRONE.id].tuning).toBe(TEST_DRONE.tuning);
   });
 });
 
