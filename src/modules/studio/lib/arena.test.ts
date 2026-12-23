@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { defaultTuning, levelOf } from '@/modules/game/lib/content';
+import { levelOf } from '@/modules/game/lib/content';
 import {
   TEST_CONTENT,
   TEST_HER_FOUR,
   TEST_LEVEL_DEFINITION,
   TEST_RIFLE,
 } from '@/modules/game/lib/fixtures';
-import { arenaContent, arenaCount, arenaLoadout, arenaTuning } from '@/modules/studio/lib/arena';
+import { arenaContent, arenaCount, arenaLoadout } from '@/modules/studio/lib/arena';
 
 /** The test content with the runner never spawning. */
 const NO_RUNNERS = {
@@ -74,7 +74,15 @@ describe('arenaLoadout', () => {
 
   it('is the character’s whole arsenal on her keys in its order, over her cap of two', () => {
     expect(player.loadout.weapons).toHaveLength(2);
-    expect(arenaLoadout(TEST_CONTENT, player.id)).toEqual(TEST_HER_FOUR);
+    expect(arenaLoadout(TEST_CONTENT, player.id, true)).toEqual(TEST_HER_FOUR);
+  });
+
+  it('flies her own drones while they are switched on, and none while they are off', () => {
+    expect(arenaLoadout(TEST_CONTENT, player.id, true).drones).toEqual(player.loadout.drones);
+    expect(arenaLoadout(TEST_CONTENT, player.id, false)).toEqual({
+      ...TEST_HER_FOUR,
+      drones: [],
+    });
   });
 
   it('is the picked character’s own, of two', () => {
@@ -82,31 +90,18 @@ describe('arenaLoadout', () => {
     const him = { ...player, id: 'him', label: 'Him', order: player.order + 1, arsenal };
     const two = { characters: [player, him] };
 
-    expect(arenaLoadout(two, 'him')).toEqual({ character: 'him', weapons: arsenal });
-    expect(arenaLoadout(two, player.id)).toEqual(TEST_HER_FOUR);
-    expect(() => arenaLoadout(two, 'ghost')).toThrow('No character "ghost"');
+    expect(arenaLoadout(two, 'him', false)).toEqual({
+      character: 'him',
+      weapons: arsenal,
+      drones: [],
+    });
+    expect(arenaLoadout(two, player.id, true)).toEqual(TEST_HER_FOUR);
+    expect(() => arenaLoadout(two, 'ghost', true)).toThrow('No character "ghost"');
   });
 
   it('is as many as she has keys, of an arsenal of more', () => {
     const five = { characters: [{ ...player, arsenal: [...player.arsenal, TEST_RIFLE.id] }] };
 
-    expect(arenaLoadout(five, player.id).weapons).toEqual(TEST_HER_FOUR.weapons);
-  });
-});
-
-describe('arenaTuning', () => {
-  const content = arenaContent(TEST_CONTENT, { type: 'enemyType1', level: LEVEL, count: 2 });
-
-  it('is the content’s own, with the drones flying or none', () => {
-    if (!content) {
-      throw new Error('No soldier');
-    }
-
-    expect(arenaTuning(content, true)).toEqual(defaultTuning(content));
-    expect(arenaTuning(content, false).squad).toEqual({
-      ...defaultTuning(content).squad,
-      count: 0,
-    });
-    expect(Object.keys(arenaTuning(content, false).enemies)).toEqual(['enemyType1']);
+    expect(arenaLoadout(five, player.id, true).weapons).toEqual(TEST_HER_FOUR.weapons);
   });
 });

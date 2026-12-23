@@ -38,7 +38,7 @@ export interface Tuning {
   characters: CharacterTunings;
   /** Each type of drone's settings, by its id: every drone flies and shoots as its type's say. */
   drones: DroneTunings;
-  /** What the squad of drones shares: how many fly, and the gap between their turns. */
+  /** What the squad of drones shares: the gap between their turns. */
   squad: SquadTuning;
   enemies: EnemyTunings;
   /** What each weapon's shots do, by its id: whoever carries it fires them so. */
@@ -981,15 +981,6 @@ export const TUNING_FIELDS: TuningFields = {
   ],
   // The squad's rows keep the text they had while they were the drones' (`tuning.drones.…`).
   squad: [
-    {
-      key: 'count',
-      label: 'tuning.drones.count.label',
-      hint: 'tuning.drones.count.hint',
-      min: 0,
-      max: 12,
-      step: 1,
-      unit: '',
-    },
     {
       key: 'volleyGap',
       label: 'tuning.drones.volleyGap.label',

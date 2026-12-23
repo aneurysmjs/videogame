@@ -20,6 +20,7 @@ import {
   type DroneMovement,
   DRONE_ROLES,
   type DroneTargeting,
+  MOST_DRONES,
 } from '@/modules/game/lib/drones';
 import {
   ANIMATION_PARTS,
@@ -280,8 +281,16 @@ export const characterDefinitionSchema = z.strictObject({
   hold: holdSchema,
   holds: z.record(nameSchema, holdSchema).optional(),
   arsenal: z.array(nameSchema).min(1),
-  carries: z.strictObject({ weapons: z.number().int().min(1).max(WEAPON_KEYS.length) }),
-  loadout: z.strictObject({ weapons: z.array(nameSchema).min(1).max(WEAPON_KEYS.length) }),
+  carries: z.strictObject({
+    weapons: z.number().int().min(1).max(WEAPON_KEYS.length),
+    // Her drones' slots: 0 is a character who flies none.
+    drones: z.number().int().min(0).max(MOST_DRONES),
+  }),
+  loadout: z.strictObject({
+    weapons: z.array(nameSchema).min(1).max(WEAPON_KEYS.length),
+    // Types of drone by id: one may come again, in no order that means anything.
+    drones: z.array(nameSchema).max(MOST_DRONES),
+  }),
   // A slot for what a character has for good. None exist yet: an entry is refused.
   specials: z.array(nameSchema).max(0, 'There are no specials yet: the list stays empty.'),
 }) satisfies z.ZodType<CharacterDefinition>;
@@ -574,6 +583,23 @@ function carriesKnown({ path, weapon, weapons }: CarriesKnownParams): void {
   }
 }
 
+interface FliesKnownParams {
+  /** The file the character is in, for the message. */
+  path: string;
+  /** The type of drone her loadout names. */
+  drone: string;
+  drones: readonly DroneDefinition[];
+}
+
+/** Throws, naming the file, when a type of drone a character's loadout names is not one of `drones`. */
+function fliesKnown({ path, drone, drones }: FliesKnownParams): void {
+  if (!drones.some(({ id }) => id === drone)) {
+    throw new Error(
+      `${path} flies the drone "${drone}", which is not in content/drones/ (there are ${drones.map(({ id }) => id).join(', ') || 'none'}).`,
+    );
+  }
+}
+
 /** A definition with a place among its kind: a type of enemy, a character. */
 interface Ordered {
   id: string;
@@ -603,7 +629,8 @@ function checkUnique(definitions: readonly Ordered[], { what }: CheckUniqueParam
  * types of drone have one id and one place each (`order`), sorted by it, and there is a character
  * and a type of drone at least; weapons, props, levels and types of drone are each in a file named
  * for its id; weapons, props and levels are sorted by it; every weapon a character, an enemy or a
- * type of drone carries is one of them. Throws on the first file that is wrong, saying which and why.
+ * type of drone carries is one of them, and every drone a character's own loadout flies a type of
+ * drone. Throws on the first file that is wrong, saying which and why.
  */
 export function readContent({
   enemies,
@@ -627,21 +654,6 @@ export function readContent({
   const types = read.map(({ definition }) => definition).sort((a, b) => a.order - b.order);
   checkUnique(types, { what: 'types of enemy' });
 
-  const cast = Object.entries(characters).map(([path, data]) => ({
-    path,
-    definition: parseFile({ schema: characterDefinitionSchema, path, data }),
-  }));
-  for (const { path, definition } of cast) {
-    for (const weapon of new Set([...definition.arsenal, ...definition.loadout.weapons])) {
-      carriesKnown({ path, weapon, weapons: armoury });
-    }
-  }
-  const playable = cast.map(({ definition }) => definition).sort((a, b) => a.order - b.order);
-  checkUnique(playable, { what: 'characters' });
-  if (playable.length === 0) {
-    throw new Error('There is no character: content/characters/ needs at least one definition.');
-  }
-
   const fleet = readNamed({ schema: droneDefinitionSchema, files: drones, what: 'drone' }).sort(
     (a, b) => a.order - b.order,
   );
@@ -653,6 +665,24 @@ export function readContent({
   checkUnique(fleet, { what: 'types of drone' });
   if (fleet.length === 0) {
     throw new Error('There is no type of drone: content/drones/ needs at least one definition.');
+  }
+
+  const cast = Object.entries(characters).map(([path, data]) => ({
+    path,
+    definition: parseFile({ schema: characterDefinitionSchema, path, data }),
+  }));
+  for (const { path, definition } of cast) {
+    for (const weapon of new Set([...definition.arsenal, ...definition.loadout.weapons])) {
+      carriesKnown({ path, weapon, weapons: armoury });
+    }
+    for (const drone of new Set(definition.loadout.drones)) {
+      fliesKnown({ path, drone, drones: fleet });
+    }
+  }
+  const playable = cast.map(({ definition }) => definition).sort((a, b) => a.order - b.order);
+  checkUnique(playable, { what: 'characters' });
+  if (playable.length === 0) {
+    throw new Error('There is no character: content/characters/ needs at least one definition.');
   }
 
   return {

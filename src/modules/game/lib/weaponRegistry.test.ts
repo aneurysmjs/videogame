@@ -46,6 +46,7 @@ import { createGameState, type GameInput, gameSetup, stepGame } from '@/modules/
 import { grenadeSettingsOf } from '@/modules/game/lib/grenades';
 import { onKey } from '@/modules/game/lib/inventory';
 import { at } from '@/modules/game/lib/level';
+import { defaultLoadout } from '@/modules/game/lib/loadout';
 import { createBoxLaserPort } from '@/modules/game/lib/testLaserPort';
 import { unit, sub } from '@/modules/game/lib/vec3';
 import {
@@ -330,7 +331,7 @@ describe("a character's weapon", () => {
   });
 
   it('is carried by her whatever it fires, in her loadout or only in her arsenal', () => {
-    const gunOnly = withHer({ loadout: { weapons: [TEST_GUN.id] } });
+    const gunOnly = withHer({ loadout: { ...HER.loadout, weapons: [TEST_GUN.id] } });
 
     expect(carriersOf(TEST_CONTENT, TEST_LAUNCHER.id)).toEqual([HER.id]);
     expect(carriersOf(TEST_CONTENT, TEST_GRENADE_LAUNCHER.id)).toEqual([HER.id]);
@@ -480,7 +481,9 @@ describe('weaponProblems', () => {
   });
 
   it('leaves what she carries to the loadout’s rules: a weapon on two of her keys is theirs', () => {
-    const twice = withHer({ loadout: { weapons: [TEST_LAUNCHER.id, TEST_LAUNCHER.id] } });
+    const twice = withHer({
+      loadout: { ...HER.loadout, weapons: [TEST_LAUNCHER.id, TEST_LAUNCHER.id] },
+    });
 
     expect(weaponProblems(twice)).toEqual([]);
     expect(contentProblems(twice, LIBRARY)).toEqual([
@@ -662,7 +665,7 @@ describe('a weapon made only of data (phase 11 of the weapon spec)', () => {
       {
         ...withHer({
           arsenal: [...HER.arsenal, 'carbine'],
-          loadout: { weapons: ['carbine', ...HER.loadout.weapons.slice(1)] },
+          loadout: { ...HER.loadout, weapons: ['carbine', ...HER.loadout.weapons.slice(1)] },
         }),
         levels: [OPEN],
       },
@@ -688,9 +691,10 @@ describe('a weapon made only of data (phase 11 of the weapon spec)', () => {
     const setup = gameSetup({
       content,
       level: 'open',
-      tuning: { ...defaultTuning(content), squad: { ...TEST_TUNING.squad, count: 0 } },
+      tuning: defaultTuning(content),
       seed: 1,
       mode: 'frozen',
+      loadout: { ...defaultLoadout(content.characters[0]), drones: [] },
     });
     const camera = { x: 0, y: 2, z: 9 };
     const chest = { x: 0, y: 1, z: 0 };

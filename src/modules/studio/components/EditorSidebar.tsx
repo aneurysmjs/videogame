@@ -417,8 +417,9 @@ interface DronesSectionProps {
 }
 
 /**
- * The drones: first what the whole squad shares (how many fly, the gap between turns), then each
- * type of drone, picked as a character is. With one type there is nothing to pick, and no picker.
+ * The drones: first what the whole squad shares (the gap between turns; how many fly, and of
+ * which types, is her loadout's), then each type of drone, picked as a character is. With one type
+ * there is nothing to pick, and no picker.
  * The header's reset puts back the squad and every type; the one beside the picker, the picked
  * type only.
  */

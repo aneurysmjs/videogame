@@ -405,7 +405,7 @@ describe('holds and weapons', () => {
   });
 
   it('refuses her loadout naming a weapon there is not, naming her file', () => {
-    const lost = { ...player, loadout: { weapons: ['no-such-weapon'] } };
+    const lost = { ...player, loadout: { ...player.loadout, weapons: ['no-such-weapon'] } };
 
     expect(() => readContent(withHer(lost))).toThrow(
       'characters/player.json carries the weapon "no-such-weapon"',
@@ -414,7 +414,8 @@ describe('holds and weapons', () => {
 
   it('wants her file to say who she is and how many weapons a pick of hers carries', () => {
     const { id: _id, ...nameless } = player;
-    const carrying = (weapons: number) => withHer({ ...player, carries: { weapons } });
+    const carrying = (weapons: number) =>
+      withHer({ ...player, carries: { ...player.carries, weapons } });
 
     expect(readContent(files()).characters[0].id).toBe(player.id);
     expect(readContent(files()).characters[0].carries).toEqual(player.carries);
@@ -428,6 +429,48 @@ describe('holds and weapons', () => {
     for (const wrong of [0, 5, 1.5]) {
       expect(() => readContent(carrying(wrong))).toThrow(/characters\/player\.json.*carries/s);
     }
+  });
+
+  it('wants her file to say how many drones fly with her: none to twelve', () => {
+    const flying = (drones: number) =>
+      withHer({ ...player, carries: { ...player.carries, drones }, loadout: player.loadout });
+    const { drones: _drones, ...weaponsOnly } = player.carries;
+
+    for (const right of [0, 2, 12]) {
+      expect(readContent(flying(right)).characters[0].carries.drones).toBe(right);
+    }
+    for (const wrong of [-1, 13, 1.5]) {
+      expect(() => readContent(flying(wrong))).toThrow(/characters\/player\.json.*carries/s);
+    }
+    expect(() => readContent(withHer({ ...player, carries: weaponsOnly }))).toThrow(
+      /characters\/player\.json.*drones/s,
+    );
+  });
+
+  it('reads her own drones as types by id, one more than once, twelve at most', () => {
+    const [type] = CONTENT.drones;
+    const flying = (drones: string[]) =>
+      withHer({ ...player, loadout: { ...player.loadout, drones } });
+    const twelve = Array.from({ length: 12 }, () => type.id);
+
+    expect(readContent(files()).characters[0].loadout.drones).toEqual(player.loadout.drones);
+    expect(readContent(flying([])).characters[0].loadout.drones).toEqual([]);
+    expect(readContent(flying(twelve)).characters[0].loadout.drones).toEqual(twelve);
+    expect(() => readContent(flying([...twelve, type.id]))).toThrow(
+      /characters\/player\.json.*drones/s,
+    );
+    const { drones: _drones, ...weaponsOnly } = player.loadout;
+    expect(() => readContent(withHer({ ...player, loadout: weaponsOnly }))).toThrow(
+      /characters\/player\.json.*drones/s,
+    );
+  });
+
+  it('refuses her own loadout flying a type of drone there is not, naming her file', () => {
+    const lost = { ...player, loadout: { ...player.loadout, drones: ['medic'] } };
+
+    expect(() => readContent(withHer(lost))).toThrow(
+      `characters/player.json flies the drone "medic", which is not in content/drones/ (there are ${CONTENT.drones.map(({ id }) => id).join(', ')}).`,
+    );
   });
 
   it('refuses her file with a weapon on a field of its own, as her keys once were', () => {

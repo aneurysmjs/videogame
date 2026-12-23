@@ -243,13 +243,14 @@ function readCharacters({ values, before }: ReadCharactersParams): CharacterTuni
 
 /**
  * What a drone's settings held that is no row of a type's or the squad's now: the seconds between
- * its shots, its weapon's rate since drones carry weapons (`savedDroneRate`).
+ * its shots, its weapon's rate since drones carry weapons (`savedDroneRate`), and how many flew,
+ * which her loadout says since drones came into it (read as nothing).
  */
-const FORMER_DRONE_KEYS: readonly string[] = ['fireInterval'];
+const FORMER_DRONE_KEYS: readonly string[] = ['fireInterval', 'count'];
 
 /**
  * Whether the drones' group (as saved) is from before there were types of drone: one group of
- * every drone's settings, the squad's (`count`, `volleyGap`) among them, right in `drones`.
+ * every drone's settings, the squad's (`volleyGap`, and `count` then) among them, right in `drones`.
  */
 function savedBeforeDroneTypes(values: Values): boolean {
   const keys = [...TUNING_FIELDS.drones, ...TUNING_FIELDS.squad].map(({ key }): string => key);
@@ -552,8 +553,10 @@ function readEnemySounds(values: Values): EnemySounds {
  * enemy's health saved in hits (`maxHealth`) is read in points, her weapons' damage saved then
  * being their defaults, the one character's settings saved before there were characters
  * (`character`) are the first character's, the drones' one group saved before there were
- * types of drone is the first type's, its count and gap between turns the squad's, and a type of
- * drone's `fireInterval` saved before drones carried weapons is its weapon's rate (60 over it).
+ * types of drone is the first type's, its gap between turns the squad's, a type of drone's
+ * `fireInterval` saved before drones carried weapons is its weapon's rate (60 over it), and how
+ * many drones flew (`count`, the squad's or the drones' one group's), saved before her loadout
+ * said it, is read as nothing.
  */
 export function parseSavedTuning(raw: string | undefined): Tuning {
   let saved: unknown;

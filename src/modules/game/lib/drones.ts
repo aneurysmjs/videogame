@@ -24,8 +24,9 @@ import type { WeaponTuning } from '@/modules/game/lib/weapon';
  *
  * **Every drone is of a type** (`Drone.type`: a file of `content/drones/`, `DroneDefinition`),
  * and flies and shoots by its type's numbers (`DroneTuning`, by type: `DroneTunings`). What the
- * squad shares is the squad's (`SquadTuning`: how many, and the gap between turns). The editor
- * changes both while the game runs. Which type each drone is, in lane order, is a `SquadPlan`.
+ * squad shares is the squad's (`SquadTuning`: the gap between turns). The editor changes both
+ * while the game runs. Which type each drone is, in lane order, is a `SquadPlan`: her loadout's
+ * drones (`Loadout.drones`), given lanes in their types' order.
  *
  * **What a type does is its capabilities**, data in its file: how it flies (`movement`), whom it
  * shoots (`targeting`) and what else it can do (`abilities`). Each is a `{ kind }`, and each kind
@@ -180,11 +181,10 @@ export type DroneKinds = Readonly<Record<string, DroneKind>>;
 
 /**
  * What the editor can change about the squad as a whole, whatever its drones' types. Defaults:
- * `content/squad.json`.
+ * `content/squad.json`. How many fly, and of which types, is her loadout's (`Loadout.drones`), not
+ * the tuning's.
  */
 export interface SquadTuning {
-  /** How many fly with the player, each of the first type of drone (`squadPlanOf`, `lib/game.ts`). */
-  count: number;
   /**
    * After any drone fires, seconds before another may: they take turns. It caps the whole
    * squad at one shot per gap, however many drones there are.
@@ -236,6 +236,12 @@ export function weaponOfKind(kind: DroneKind): DroneWeapon {
 function unknownKind(kind: never): never {
   throw new Error(`No rule for the drone capability "${String(kind)}".`);
 }
+
+/**
+ * How many drones may fly with a character at most: her slots' cap (`CarryCaps.drones`) and the
+ * most her file's own loadout names. Past four, laps are shared (`slotAngle`).
+ */
+export const MOST_DRONES = 12;
 
 export const DRONE = {
   /** Its body: for drawing, and for keeping it out of blocks. */

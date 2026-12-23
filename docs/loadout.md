@@ -8,7 +8,9 @@ and "Change loadout" on the exit screen and in the pause menu brings it back (se
 [docs/game/weapons.md](game/weapons.md)'s "Her loadout's rules"). The characters' picker is
 phase 5 of the owner's character system (2026-12-22), on the screen since phase 6 (2026-12-22):
 from two characters, a Character section above the weapons (see "The characters' picker"), the
-one picked shown large, his whole body, since phase 7 (2026-12-23).
+one picked shown large, his whole body, since phase 7 (2026-12-23). A loadout names her drones
+too since phase 4 of the drone plan (2026-12-23), and the screen shows nothing of them yet: it
+keeps them (see "The pick, kept").
 
 ## What it holds
 
@@ -60,7 +62,11 @@ src/modules/loadout/
   `characterTuningOf`; the content hash (`e1b2f82e49957f56`), the rules hash and the levels'
   content versions stayed as they were. Nor did phase 6 (the picker on the screen, Change
   loadout): those hashes, and a hash of every file of `game/lib`, stayed as they were; in `game/`
-  only `GameView`'s and `PauseMenu`'s names and words changed (`onChangeLoadout`).
+  only `GameView`'s and `PauseMenu`'s names and words changed (`onChangeLoadout`). Phase 4 of the
+  drone plan did change the game: a loadout names her drones (`Loadout.drones`, as many as her
+  `carries.drones`, a type more than once), `loadoutProblems` checks them, and each character's
+  own flies two Sentinels, so the content hash changed (see
+  [docs/game/enemies-and-drones.md](game/enemies-and-drones.md)'s "Who flies").
 
 ## The generic picker: slots filled from a catalog
 
@@ -110,7 +116,8 @@ radio cards (see "The characters' picker"), reusing its items' shape and its `St
   tuned. A weapon of her arsenal with no file is left out.
 - **`weaponPickProblems(weapons, { content, character })`**: `loadoutProblems` (the one rule)
   worded for a player (`WEAPON_PROBLEM_KEYS`): none picked, over her cap (counting it), not hers,
-  on two keys, two beams, a character that cannot be played. The keys are `none_picked` and
+  on two keys, two beams, a character that cannot be played. Her drones' problems are left out:
+  the screen picks none, and keeps whatever she flies (`startingLoadout`). The keys are `none_picked` and
   `over_cap`, not `too_few` and `too_many`: a key ending in a plural form's name is read as that
   form by the locale test.
 - **`WeaponStep`**: her keys as slots under `loadoutRulesOf(character).weapons`, her arsenal in
@@ -211,9 +218,17 @@ small.
 ## The pick, kept
 
 - **In this browser now, on the account later, in the same shape** (`infra/loadout.schema.ts`):
-  `{ version: 1, character?: <id>, picks: { <character id>: { weapons: [...] } } }` under
-  `loadout-picks`. A pick is her `DefaultLoadout` (the character is its key; the typecheck holds
-  the two together). Ids are 1 to 64 characters, 16 weapons at most.
+  `{ version: 1, character?: <id>, picks: { <character id>: { weapons: [...], drones?: [...] } } }`
+  under `loadout-picks`. A pick is her `DefaultLoadout` (the character is its key) and
+  `readPick` gives a `SavedPick` (the schema's type). Ids are 1 to 64 characters, 16 weapons and
+  16 drones at most.
+- **Her drones** (phase 4 of the drone plan) are a field a pick may leave out, in version 1, as
+  `character` is: a pick saved before them reads as none picked, and the screen opens with her
+  own. A list that does not parse (not an array, a bad id, past 16) is also none picked and
+  loses nothing else (`.catch(undefined)`): her weapons are kept. `savePick` writes them, and
+  `pickWeapons` keeps them as it changes her weapons. The code deployed before them reads a pick
+  with them (its pick is a `z.object`: a test holds that with a copy of its schemas), and its
+  `savePick` writes one without them, which only means flying her own.
 - **The character picked last** (`character`, phase 5 of the character system) is a field a
   value may leave out, in version 1: a new version would have thrown away every player's saved
   weapons. `readLastCharacter` parses it apart from the picks, so a bad one (not 1 to 64
@@ -232,6 +247,10 @@ small.
   her kept pick, each weapon in order kept while `loadoutProblems` finds nothing wrong but too
   few (`keptLoadout`: a weapon gone from her arsenal, one past a lower cap, one on a second key, a
   second beam are dropped); with nothing left, or nothing kept, her own loadout held the same way.
+  Each part is held on its own, so a bad part never loses the other: her drones the same way as
+  her weapons (a type gone from `content/drones/` dropped, past her slots trimmed), and, as her
+  drones are always all of her slots, too few kept is her own. So what it gives always passes
+  for her drones, and Start plays a kept pick whose drones went bad (a test says so).
   Her file's own is two since phase 5 (the assault rifle on 1, the rocket launcher on 2), within
   her cap, so a player with no pick opens with it whole; until then it was her four, and this
   repair kept her first two. A character there is not has no pick. With none of her own passing
@@ -328,10 +347,11 @@ src/modules/game/infra/loadEngine.ts # loadEngine, preloadEngine: the engine fet
   his card and the showcase have his letter (phase 7). Past four or so, the column of cards
   scrolls (a wide screen) and the row scrolls sideways; past about a dozen, they would want
   groups, as her weapons have.
-- **Drones**: a catalog per drone type, its bays as `{ min, max, distinct: false, ordered: false }`
-  (the picker's tests already play on 40 made-up drones in bays: repeats, no toggle, no moves). A
-  loadout gains `drones`, and `loadoutProblems` its checks, which the screen words as it does her
-  weapons'.
+- **Drones**: a loadout names them since phase 4 of the drone plan, and `loadoutProblems`
+  checks them under `loadoutRulesOf(character).drones` (a bag: no order, a type more than once,
+  her `carries.drones` both its least and its most). What is left is a section: a catalog of the
+  drone types, her slots in the picker (its tests already play on 40 made-up drones in bays:
+  repeats, no toggle, no moves), and their problems worded as her weapons' are.
 - **Bigger catalogs**: the cards are not virtualized; past about 50 items, they should be.
 - **More steps**: none so far. The characters went on the same screen as a section, not a step
   (the owner's choice, phase 6 of the character system), Start staying in the bar above them.
@@ -406,18 +426,23 @@ size, which the tab and the preview both read). No dependency was added.
 - `lib/weaponCatalog.test.ts`: her arsenal as a catalog, its groups, its numbers as tuned, a
   missing file; every problem worded.
 - `lib/startingLoadout.test.ts`: what is kept of a pick, and what the screen opens with (her own
-  whole; one over her cap held to it); the character it opens on (kept, gone, none).
+  whole; one over her cap held to it); her drones (an old pick's are her own, kept ones, trimmed,
+  too few or gone keeping her weapons, always passing); the character it opens on (kept, gone,
+  none).
 - `lib/characterCatalog.test.ts`: the characters' rows (each once, named in every language),
   their numbers on the fixtures, a character retuned, the catalog in order.
-- `lib/start.test.ts`: the pick Start plays, and none for each kind of problem.
+- `lib/start.test.ts`: the pick Start plays, and none for each kind of problem (her drones'
+  included); a kept pick whose drones went bad still starts, on her own.
 - `home/lib/visit.test.ts`: a visit's screens, and the loadout played.
 - `infra/loadout.storage.test.ts`: parsing, reading per character, saving beside the others,
   another version, no storage; the character picked last read and saved, the picks left alone,
   a value in the old shape, a bad value, another version, and a value with it read by a copy of
-  the schemas of the code deployed before it.
+  the schemas of the code deployed before it; her drones in a pick (an old pick, 16, a bad list
+  read as none with her weapons kept) and read by the code deployed before them.
 - `hooks/useLoadoutPick.test.ts` (`TEST_TWO_CHARACTERS`): the character given first whoever was
   picked last; switching back and forth brings each his own weapons, never the other's, and
-  keeps both; the one picked again changes and keeps nothing.
+  keeps both; the one picked again changes and keeps nothing; her drones kept as her weapons
+  change.
 - `components/CharacterPicker.test.tsx`: through the DOM with `user-event`: the group and which
   radio is checked, the group named by `labelledBy` (no legend then), the numbers describing it, the
   check, a click on a name, a tap on the numbers, Tab and the arrow keys, her alone, a character
@@ -438,7 +463,8 @@ size, which the tab and the preview both read). No dependency was added.
   switch; the arrow keys switching, the weapons following; the bar's "You play …"; Start playing
   the character picked; the character it is given opened on; and Start with nothing picked
   focusing key 1's slot, not a character's radio. Since phase 7: the portraits it is given
-  handed to the cards, his letter for one without.
+  handed to the cards, his letter for one without. Since phase 4 of the drone plan: a kept pick
+  flying a type there is not starts with her own drones.
 - `home/components/Home.test.tsx` (the shipped `CONTENT`: Alice and Moltar): the screen first
   (Start focused, the engine preloaded), Enter starting the game with the pick, Change loadout
   back to the screen and a new pick played, a reload on the last pick, another player's own

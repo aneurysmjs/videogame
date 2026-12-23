@@ -181,7 +181,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   drawn by two `createShotView`s with different styles. Her assault rifle's shots hit at once
   instead (its `hitscan`, see Weapons): their hits join the others in the same step, their
   tracers are drawn by `createTracerView`; an enemy's never do (`contentProblems`).
-- **Drones** (`lib/drones.ts`): four fly round the player the whole time, each on its own route
+- **Drones** (`lib/drones.ts`): her loadout's fly round the player the whole time (two
+  Sentinels in each character's own; see "Who flies" below), each on its own route
   from `DRONE_ROUTES` (how far out, how high, how fast and which way round, how much it rises and
   falls). A drone eases toward its place on its route (`follow`), so they trail a little when the
   player runs and never move in step. Add or change a drone's route by editing a route.
@@ -190,12 +191,31 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `DRONE_ROLES`), `notes`, its capabilities (below), the weapon it carries (`weapons`, below),
     `tuning` (how fast and how far out it laps, its `range`) and its own colours (`look`: its body
     and its lights idle, locked, firing and off). What the whole squad shares is
-    `content/squad.json`: how many fly (`count`) and the gap between turns (`volleyGap`). Each
-    `Drone` has a `type`; the squad's lanes are a `SquadPlan` (a type a lane, `squadPlanOf` in
-    `lib/game.ts`: for now `count` drones of the first type). A new type is a file alone: the
+    `content/squad.json`: the gap between turns (`volleyGap`). Each `Drone` has a `type`; the
+    squad's lanes are a `SquadPlan` (a type a lane, `squadPlanOf` in `lib/game.ts`: the setup's
+    drones). A new type is a file alone: the
     editor shows it and Save writes it, with no code. Each type's shots fly as a `Flight` of
     their own (`GameState.droneShots`, by type, as the enemies' bolts are), as far as its own
     `range` takes them, at its weapon's speed.
+  - **Who flies is her loadout's** (phase 4 of the drone plan): `Loadout.drones`, types of drone
+    by id, one more than once, in no order that means anything. Each character carries a number
+    of drones (`carries.drones`: her slots, 2 for Alice and Moltar) and a loadout of his own
+    (two Sentinels each), which a player's pick keeps to (`loadoutProblems`: as many as her
+    slots, no fewer, each a type there is; see [docs/loadout.md](../loadout.md)). The game plays
+    as many as it is given, none included, and gives out the lanes in the types' `order`, drones
+    of one type together as given (`squadOf`, a stable sort: `["b", "a", "b"]`, with `a` first
+    in order, flies `[a, b, b]`); `gameSetup` keeps them (`GameSetup.drones`), refusing a type
+    there is not, and a respawn brings them back. The tuning says nothing of how many fly: the
+    editor's count slider and `squad.json`'s `count` went, and `retuneGame` resizes nothing. The
+    workbench's Arena changes the squad of the game running (`Game.setDrones`: `resquadSetup`,
+    which a respawn then brings back, and `resquadGame`, through `resizeDrones`, as the count's
+    slider did). **Play changed in one way, on purpose**: a game flies two Sentinels, not four,
+    as no player has drones in a kept pick yet. Replays of whole games (the yard, the arena and
+    the courtyard, two seeds each, 3,000 steps) were byte for byte `main`'s, four Sentinels
+    from a loadout changed in the game to 7, 2 and 4 against the count retuned 4→7→2→4, and the
+    first character's own against the count at 2. Each caught a mistake planted to test it: her
+    own made three differed from the first step, and a change that made new drones in place of
+    resizing them differed from the first change.
   - **What a type does is its capabilities**, each a `{ kind }` in its file: how it flies
     (`movement`), whom it shoots (`targeting`) and what else it can do (`abilities`, a list,
     empty or not). There is one kind of each so far, the Sentinel's: `orbit` (its lap on its
@@ -255,8 +275,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **They shoot the nearest enemy within `range`** that they have a clear line to (`clearLine`,
     `lib/ray.ts`), patrolling or not, and **take turns** like the enemies do: one shot at a time,
     `volleyGap` apart. `range` is a little under `ENEMY.farRange` on purpose: an enemy holding
-    back is only reached by the drones passing on its side, and all four join in once the player
-    closes in. At `farRange` or more the drones do most of the fighting by themselves.
+    back is only reached by the drones passing on its side, and all of them join in once the
+    player closes in. At `farRange` or more the drones do most of the fighting by themselves.
   - Next to a block a drone tucks in over the player's head rather than fly through it. While
     the player is down the drones hold fire and sink to the floor; they come back with the
     player at the spawn.
@@ -285,8 +305,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     - **They hold fire while they lift** and face the way she does; the others go on as they
       were. One drone alone goes under the middle; with none she jumps the same.
     - Down, nobody is lifted (`liftersOf`).
-    - **The limit**: with four (the game's) no two ever touch, lifting or flying back, and a
-      test says so over many timings; nor do the pair with 2, 3, 8 or 12. With more than four
+    - **The limit**: with four (the fixtures' squad) no two ever touch, lifting or flying back,
+      and a test says so over many timings; nor do the pair with 2 (the game's), 3, 8 or 12. With more than four
       (laps shared), one flying back can brush one on its lap for a frame. Only a look: drones
       block nothing.
   - **Seen, not heard**: a lifting drone burns a jet under it (`engine/drones.ts`: a cone,

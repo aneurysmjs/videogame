@@ -11,12 +11,12 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn<(message: string) => void>(), error: vi.fn<(message: string) => void>() },
 }));
 
-/** The shipped content with the squad's count changed: one file differs, the squad's. */
+/** The shipped content with the squad's gap between turns changed: one file differs, the squad's. */
 const CHANGES = contentChanges(
   CONTENT,
   tunedContent(CONTENT, {
     ...DEFAULT_TUNING,
-    squad: { ...DEFAULT_TUNING.squad, count: DEFAULT_TUNING.squad.count + 1 },
+    squad: { ...DEFAULT_TUNING.squad, volleyGap: DEFAULT_TUNING.squad.volleyGap + 0.2 },
   }),
 );
 

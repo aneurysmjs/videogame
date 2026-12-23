@@ -10,12 +10,12 @@ import { findWeapon, firesBeam } from '@/modules/game/lib/weaponRegistry';
 /**
  * A loadout's rules: who may play, what she may carry and how many of each, and whether a loadout
  * keeps to them. Pure, so the screen that picks one and the game server that is sent one check it
- * with the same rule. A loadout is `{ character, weapons }` (`Loadout`); her drones will be one
- * more field, and nothing here that takes a loadout takes anything else of it.
+ * with the same rule. A loadout is `{ character, weapons, drones }` (`Loadout`), and nothing here
+ * that takes a loadout takes anything else of it.
  */
 
-/** What a loadout is checked against: who may play, and every weapon there is. */
-export type LoadoutContent = Pick<Content, 'characters' | 'weapons'>;
+/** What a loadout is checked against: who may play, every weapon there is and every type of drone. */
+export type LoadoutContent = Pick<Content, 'characters' | 'weapons' | 'drones'>;
 
 /** Who the characters of `content` are, as a sentence says it: `there is "player"`. */
 function whoThereIs({ characters }: Pick<Content, 'characters'>): string {
@@ -60,27 +60,31 @@ export function defaultLoadout(character: Pick<CharacterDefinition, 'id' | 'load
   return { ...character.loadout, character: character.id };
 }
 
-/**
- * How each kind of thing a loadout carries may be picked, for one character: her weapons now; her
- * drones' bays will be one more field.
- */
+/** How each kind of thing a loadout carries may be picked, for one character. */
 export interface LoadoutRules {
   weapons: SlotRules;
+  /** Her drones' slots. */
+  drones: SlotRules;
 }
 
 /**
- * How `character` may pick her weapons: one at least (she always has one in her hand), as many as
- * she `carries` at most, each on one key (what one has been through is kept by its id), and on her
- * keys in the order picked.
+ * How `character` may pick what she carries. Her weapons: one at least (she always has one in her
+ * hand), as many as she `carries` at most, each on one key (what one has been through is kept by
+ * its id), and on her keys in the order picked. Her drones: as many as her slots (`carries`), no
+ * fewer (she always flies a full squad), a type in as many as wanted, in no order (a bag). The one
+ * place her slots are read: what a rank will give more of.
  */
 export function loadoutRulesOf(character: Pick<CharacterDefinition, 'carries'>): LoadoutRules {
+  const { weapons, drones } = character.carries;
+
   return {
-    weapons: { min: 1, max: character.carries.weapons, distinct: true, ordered: true },
+    weapons: { min: 1, max: weapons, distinct: true, ordered: true },
+    drones: { min: drones, max: drones, distinct: false, ordered: false },
   };
 }
 
 /** Which part of a loadout a problem is in: who plays, or one kind of thing she carries. */
-export type LoadoutPart = 'character' | 'weapons';
+export type LoadoutPart = 'character' | 'weapons' | 'drones';
 
 /**
  * What may be wrong with a loadout: what a slot may have wrong (`SlotCheck`); for its character,
@@ -96,7 +100,10 @@ export type LoadoutCheck = SlotCheck | 'unknown' | 'beams';
 export interface LoadoutProblem {
   part: LoadoutPart;
   check: LoadoutCheck;
-  /** The ids it is about: the character there is not, a weapon, the weapons that fire a beam. */
+  /**
+   * The ids it is about: the character there is not, a weapon, the weapons that fire a beam, a
+   * type of drone there is not.
+   */
   items: string[];
   message: string;
 }
@@ -107,7 +114,7 @@ export interface LoadoutProblemsParams {
   named?: string;
 }
 
-interface WeaponProblemParams {
+interface PartProblemParams {
   problem: SlotProblem;
   rules: SlotRules;
   count: number;
@@ -122,7 +129,7 @@ function weaponProblem({
   count,
   named,
   character,
-}: WeaponProblemParams): LoadoutProblem {
+}: PartProblemParams): LoadoutProblem {
   const items = item === null ? [] : [item];
   const howMany = `${named} carries ${count} weapons: "${character}" carries ${rules.min} to ${rules.max}, one a key.`;
   const messages: Record<SlotCheck, string> = {
@@ -135,11 +142,33 @@ function weaponProblem({
   return { part: 'weapons', check, items, message: messages[check] };
 }
 
+/** A slot's problem with a loadout's drones, as a problem of the loadout's, worded. */
+function droneProblem({
+  problem: { check, item },
+  rules,
+  count,
+  named,
+  character,
+}: PartProblemParams): LoadoutProblem {
+  const items = item === null ? [] : [item];
+  const howMany = `${named} flies ${count} ${count === 1 ? 'drone' : 'drones'}: "${character}" flies ${rules.max || 'none'}.`;
+  const messages: Record<SlotCheck, string> = {
+    tooFew: howMany,
+    tooMany: howMany,
+    notOffered: `${named} flies "${item}", which is no type of drone in content/drones/.`,
+    // Her drones' rules let a type come again (`loadoutRulesOf`): worded all the same.
+    repeated: `${named} flies "${item}" in more than one slot.`,
+  };
+
+  return { part: 'drones', check, items, message: messages[check] };
+}
+
 /**
- * What is wrong with `loadout`: its character is one `content` has, and what she carries keeps to
- * her rules (`loadoutRulesOf`: her cap, one to a key) and to her arsenal, with one beam at most.
- * None for a loadout the game may be played with. Of a character there is not, that alone: there
- * is no arsenal to hold the rest to.
+ * What is wrong with `loadout`: its character is one `content` has, what she carries keeps to her
+ * rules (`loadoutRulesOf`: her cap, one to a key) and to her arsenal, with one beam at most, and
+ * her drones fill her slots, each a type of drone there is. Each part is checked on its own, and
+ * each problem names its part. None for a loadout the game may be played with. Of a character
+ * there is not, that alone: there are no rules to hold the rest to.
  */
 export function loadoutProblems(
   loadout: Loadout,
@@ -156,8 +185,9 @@ export function loadoutProblems(
       },
     ];
   }
-  const { weapons: slots } = loadoutRulesOf(character);
-  const { weapons } = loadout;
+  const rules = loadoutRulesOf(character);
+  const slots = rules.weapons;
+  const { weapons, drones } = loadout;
   const problems = slotProblems(weapons, { rules: slots, offered: character.arsenal }).map(
     (problem) =>
       weaponProblem({
@@ -182,6 +212,19 @@ export function loadoutProblems(
       message: `${named} carries ${beams.length} weapons that fire a beam (${beams.join(', ')}): she has one beam, so one of them at most.`,
     });
   }
+
+  const types = content.drones.map(({ id }) => id);
+  problems.push(
+    ...slotProblems(drones, { rules: rules.drones, offered: types }).map((problem) =>
+      droneProblem({
+        problem,
+        rules: rules.drones,
+        count: drones.length,
+        named,
+        character: character.id,
+      }),
+    ),
+  );
 
   return problems;
 }

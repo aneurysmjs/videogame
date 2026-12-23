@@ -35,10 +35,10 @@ vi.mock('@/lib/apiClient', async (importOriginal) => ({
   idTokenOf: async (uid: string) => `token-of-${uid}`,
 }));
 
-/** A draft, told apart by how many drones it has. */
-const drones = (count: number): Tuning => ({
+/** The default tuning, its drones taking turns `n` quarters of a second apart: a draft told by `n`. */
+const gapped = (n: number): Tuning => ({
   ...DEFAULT_TUNING,
-  squad: { ...DEFAULT_TUNING.squad, count },
+  squad: { ...DEFAULT_TUNING.squad, volleyGap: n / 4 },
 });
 
 const EARLIER = '2026-12-17T12:00:00+00:00';
@@ -132,10 +132,10 @@ describe('useTuningDraftSaver', () => {
   it('keeps each change here at once, and sends the latest once the changes stop', async () => {
     const { result } = await renderSaver();
 
-    act(() => result.current.keep(drones(4)));
-    act(() => result.current.keep(drones(5)));
+    act(() => result.current.keep(gapped(4)));
+    act(() => result.current.keep(gapped(5)));
 
-    expect(loadDraft()).toEqual(drones(5));
+    expect(loadDraft()).toEqual(gapped(5));
     expect(loadDraftMark()).toEqual(mark('unsent'));
     expect(result.current.status).toBe('saving');
 
@@ -144,7 +144,7 @@ describe('useTuningDraftSaver', () => {
 
     await act(() => vi.advanceTimersByTimeAsync(1));
 
-    expect(api.sendTuningDraft).toHaveBeenCalledExactlyOnceWith({ uid: 'u1', tuning: drones(5) });
+    expect(api.sendTuningDraft).toHaveBeenCalledExactlyOnceWith({ uid: 'u1', tuning: gapped(5) });
     expect(loadDraftMark()).toEqual(mark('synced', LATER));
     expect(result.current.status).toBe('saved');
   });
@@ -154,20 +154,20 @@ describe('useTuningDraftSaver', () => {
     const second = heldSend();
     const { result } = await renderSaver();
 
-    act(() => result.current.keep(drones(4)));
+    act(() => result.current.keep(gapped(4)));
     await changesStop();
-    act(() => result.current.keep(drones(5)));
+    act(() => result.current.keep(gapped(5)));
     await changesStop();
 
     // The second waits its turn.
     expect(api.sendTuningDraft).toHaveBeenCalledTimes(1);
 
-    await act(async () => first.answer({ tuning: drones(4), updatedAt: LATER }));
+    await act(async () => first.answer({ tuning: gapped(4), updatedAt: LATER }));
 
     expect(loadDraftMark()).toEqual(mark('unsent', LATER));
-    expect(api.sendTuningDraft).toHaveBeenLastCalledWith({ uid: 'u1', tuning: drones(5) });
+    expect(api.sendTuningDraft).toHaveBeenLastCalledWith({ uid: 'u1', tuning: gapped(5) });
 
-    await act(async () => second.answer({ tuning: drones(5), updatedAt: LATEST }));
+    await act(async () => second.answer({ tuning: gapped(5), updatedAt: LATEST }));
     // React Query tells its observers on a timer of its own.
     await act(() => vi.advanceTimersByTimeAsync(0));
 
@@ -181,13 +181,13 @@ describe('useTuningDraftSaver', () => {
     saveDraftMark(mark('unsent'));
     const { result } = await renderSaver();
 
-    act(() => result.current.keep(drones(4)));
+    act(() => result.current.keep(gapped(4)));
     act(() => result.current.discard());
-    act(() => result.current.keep(drones(6)));
+    act(() => result.current.keep(gapped(6)));
     await changesStop();
 
     expect(api.sendTuningDraft.mock.calls.length).toBeGreaterThanOrEqual(2);
-    expect(loadDraft()).toEqual(drones(6));
+    expect(loadDraft()).toEqual(gapped(6));
     expect(loadDraftMark()).toEqual(mark('unsent'));
     expect(result.current.status).toBe('failed');
     expect(warn).toHaveBeenCalled();
@@ -197,7 +197,7 @@ describe('useTuningDraftSaver', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { result } = await renderSaver();
 
-    act(() => result.current.keep(drones(4)));
+    act(() => result.current.keep(gapped(4)));
     // Another admin signed in here meanwhile, and their read took the draft over.
     saveDraftMark(mark('synced', LATER, 'u2'));
     await changesStop();
@@ -211,12 +211,12 @@ describe('useTuningDraftSaver', () => {
   it('sends a change still waiting as the page closes, with keepalive, and marks it closing', async () => {
     const { result } = await renderSaver();
 
-    act(() => result.current.keep(drones(4)));
+    act(() => result.current.keep(gapped(4)));
     act(() => window.dispatchEvent(new Event('pagehide')));
 
     expect(api.sendTuningDraftOnClose).toHaveBeenCalledExactlyOnceWith({
       token: 'token-of-u1',
-      tuning: drones(4),
+      tuning: gapped(4),
     });
     expect(loadDraftMark()).toEqual(mark('closing'));
 
@@ -231,7 +231,7 @@ describe('useTuningDraftSaver', () => {
     api.sendTuningDraftOnClose.mockRejectedValue(new TypeError('Failed to fetch'));
     const { result } = await renderSaver();
 
-    act(() => result.current.keep(drones(4)));
+    act(() => result.current.keep(gapped(4)));
     act(() => window.dispatchEvent(new Event('pagehide')));
     await act(() => vi.advanceTimersByTimeAsync(0));
 
@@ -255,28 +255,28 @@ describe('useTuningDraftSaver', () => {
     );
     const { result } = await renderSaver();
 
-    act(() => result.current.keep(drones(4)));
+    act(() => result.current.keep(gapped(4)));
     hide();
     expect(loadDraftMark()).toEqual(mark('closing'));
 
     await show();
-    act(() => result.current.keep(drones(5)));
+    act(() => result.current.keep(gapped(5)));
     // The answer to the draft sent as the page was hidden comes in late.
-    await act(async () => answer({ tuning: drones(4), updatedAt: LATER }));
+    await act(async () => answer({ tuning: gapped(4), updatedAt: LATER }));
 
     expect(loadDraftMark()).toEqual(mark('unsent', LATER));
 
     await changesStop();
 
-    expect(api.sendTuningDraft).toHaveBeenCalledExactlyOnceWith({ uid: 'u1', tuning: drones(5) });
+    expect(api.sendTuningDraft).toHaveBeenCalledExactlyOnceWith({ uid: 'u1', tuning: gapped(5) });
     expect(loadDraftMark()).toEqual(mark('synced', LATER));
   });
 
   it('marks a draft sent as the page was hidden synced when its answer comes', async () => {
-    api.sendTuningDraftOnClose.mockResolvedValue({ tuning: drones(4), updatedAt: LATER });
+    api.sendTuningDraftOnClose.mockResolvedValue({ tuning: gapped(4), updatedAt: LATER });
     const { result } = await renderSaver();
 
-    act(() => result.current.keep(drones(4)));
+    act(() => result.current.keep(gapped(4)));
     hide();
     await act(() => vi.advanceTimersByTimeAsync(0));
 
@@ -290,7 +290,7 @@ describe('useTuningDraftSaver', () => {
     api.sendTuningDraftOnClose.mockRejectedValue(new Error('offline'));
     const { result } = await renderSaver();
 
-    act(() => result.current.keep(drones(4)));
+    act(() => result.current.keep(gapped(4)));
     hide();
     await act(() => vi.advanceTimersByTimeAsync(0));
 
@@ -298,23 +298,23 @@ describe('useTuningDraftSaver', () => {
 
     await show();
 
-    expect(api.sendTuningDraft).toHaveBeenCalledExactlyOnceWith({ uid: 'u1', tuning: drones(4) });
+    expect(api.sendTuningDraft).toHaveBeenCalledExactlyOnceWith({ uid: 'u1', tuning: gapped(4) });
   });
 
   it('sends a change still waiting at once as the game is left', async () => {
     const { result, unmount } = await renderSaver();
 
-    act(() => result.current.keep(drones(4)));
+    act(() => result.current.keep(gapped(4)));
     unmount();
     await act(() => vi.advanceTimersByTimeAsync(0));
 
-    expect(api.sendTuningDraft).toHaveBeenCalledExactlyOnceWith({ uid: 'u1', tuning: drones(4) });
+    expect(api.sendTuningDraft).toHaveBeenCalledExactlyOnceWith({ uid: 'u1', tuning: gapped(4) });
   });
 
   it('throws the draft away here and on the account at once (Save to project)', async () => {
     const { result } = await renderSaver();
 
-    act(() => result.current.keep(drones(4)));
+    act(() => result.current.keep(gapped(4)));
     act(() => result.current.discard());
     await act(() => vi.advanceTimersByTimeAsync(0));
 
@@ -339,11 +339,11 @@ describe('useTuningDraftSaver', () => {
     owner.uid = null;
     const { result } = await renderSaver();
 
-    act(() => result.current.keep(drones(4)));
+    act(() => result.current.keep(gapped(4)));
     await changesStop();
     act(() => window.dispatchEvent(new Event('pagehide')));
 
-    expect(loadDraft()).toEqual(drones(4));
+    expect(loadDraft()).toEqual(gapped(4));
     // A mark left from an account: not sent, so that account's copy does not replace it.
     expect(loadDraftMark()).toEqual(mark('unsent'));
     expect(api.sendTuningDraft).not.toHaveBeenCalled();

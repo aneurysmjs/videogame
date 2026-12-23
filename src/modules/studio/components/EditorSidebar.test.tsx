@@ -317,14 +317,27 @@ describe('EditorSidebar', () => {
     const user = userEvent.setup();
     const { onTuningChange } = renderSidebar();
 
-    const count = await findSlider('Drones');
-    count.focus();
+    const gap = await findSlider('Gap between turns', 'Drones');
+    gap.focus();
     await user.keyboard('{ArrowRight}{ArrowRight}');
 
     await vi.waitFor(() =>
-      expect(latest(onTuningChange).squad.count).toBe(DEFAULT_TUNING.squad.count + 2),
+      expect(latest(onTuningChange).squad.volleyGap).toBeCloseTo(
+        DEFAULT_TUNING.squad.volleyGap + 0.1,
+        9,
+      ),
     );
     expect(latest(onTuningChange).enemies).toEqual(DEFAULT_TUNING.enemies);
+  });
+
+  it('has no slider for how many drones fly: the loadout says it', async () => {
+    renderSidebar();
+    const drones = region('Drones');
+
+    expect(await findSlider('Gap between turns', drones)).toBeInTheDocument();
+    expect(
+      within(drones).queryByText('Drones', { selector: '[data-slot=field-label]' }),
+    ).not.toBeInTheDocument();
   });
 
   it('starts from the tuning it is given, for each type of enemy', async () => {
@@ -798,7 +811,7 @@ describe('EditorSidebar', () => {
           ...DEFAULT_TUNING.drones,
           [DRONE.id]: { ...DEFAULT_TUNING.drones[DRONE.id], range: 20 },
         },
-        squad: { ...DEFAULT_TUNING.squad, count: 9 },
+        squad: { ...DEFAULT_TUNING.squad, volleyGap: 1.5 },
         enemies: {
           ...DEFAULT_TUNING.enemies,
           [FIRST.id]: { ...DEFAULT_TUNING.enemies[FIRST.id], sightRange: 40 },
@@ -865,7 +878,7 @@ describe('EditorSidebar', () => {
     expect(within(drones).queryByText('Changed')).not.toBeInTheDocument();
     expect(screen.getByText('Same as the project’s files.')).toBeInTheDocument();
 
-    (await findSlider('Drones', drones)).focus();
+    (await findSlider('Gap between turns', drones)).focus();
     await user.keyboard('{ArrowRight}');
 
     expect(await within(drones).findByText('Changed')).toBeInTheDocument();
@@ -895,15 +908,16 @@ describe('EditorSidebar', () => {
     cleanup();
 
     renderSidebar({ onSave });
-    (await findSlider('Drones')).focus();
+    (await findSlider('Gap between turns', 'Drones')).focus();
     await user.keyboard('{ArrowRight}');
     await user.click(screen.getByRole('button', { name: 'Save to project' }));
 
+    // The squad's file as written: its gap, and no count (how many fly is the loadout's).
     expect(onSave).toHaveBeenCalledWith([
       expect.objectContaining({
         kind: 'squad',
         definition: expect.objectContaining({
-          tuning: { ...DEFAULT_TUNING.squad, count: DEFAULT_TUNING.squad.count + 1 },
+          tuning: { volleyGap: expect.closeTo(DEFAULT_TUNING.squad.volleyGap + 0.05, 9) },
         }),
       }),
     ]);

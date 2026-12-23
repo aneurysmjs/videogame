@@ -146,7 +146,7 @@ describe('GameView runs', () => {
     const test = testRuns();
     const changed: Tuning = {
       ...DEFAULT_TUNING,
-      squad: { ...DEFAULT_TUNING.squad, count: DEFAULT_TUNING.squad.count + 1 },
+      squad: { ...DEFAULT_TUNING.squad, volleyGap: DEFAULT_TUNING.squad.volleyGap + 0.2 },
     };
 
     await playing(test.runs, changed);
@@ -290,7 +290,7 @@ describe('GameView', () => {
   it('plays a change of tuning on the game running, and starts the next game with it', async () => {
     const changed: Tuning = {
       ...DEFAULT_TUNING,
-      squad: { ...DEFAULT_TUNING.squad, count: DEFAULT_TUNING.squad.count + 1 },
+      squad: { ...DEFAULT_TUNING.squad, volleyGap: DEFAULT_TUNING.squad.volleyGap + 0.2 },
     };
     const view = render(<GameView />);
     await vi.waitFor(() => expect(game.events).not.toBeNull());
@@ -539,7 +539,7 @@ describe('GameView, given a loadout', () => {
   const HER = defaultCharacter(CONTENT);
   // Her first and last weapons, the other way round: a pick of two, as the screen will make.
   const [first, , , last] = HER.arsenal;
-  const TWO: Loadout = { character: HER.id, weapons: [last, first] };
+  const TWO: Loadout = { character: HER.id, weapons: [last, first], drones: HER.loadout.drones };
   const labelOf = (id: string) => weaponOf(CONTENT.weapons, id).label;
   /** What the weapon bar lists, a key and a name each. */
   const bar = () =>

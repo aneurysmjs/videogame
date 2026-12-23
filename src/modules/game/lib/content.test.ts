@@ -318,7 +318,7 @@ describe('contentProblems', () => {
   it('wants her loadout to be weapons of her arsenal, one to her cap, each on one key, as a pick', () => {
     const { arsenal, id } = HER;
     const carrying = (weapons: string[]) =>
-      her({ arsenal: [...arsenal, TEST_RIFLE.id], loadout: { weapons } });
+      her({ arsenal: [...arsenal, TEST_RIFLE.id], loadout: { ...HER.loadout, weapons } });
 
     expect(contentProblems(carrying([]), LIBRARY)).toEqual([
       `${HER.label}'s loadout carries 0 weapons: "${id}" carries 1 to 2, one a key.`,
@@ -328,7 +328,9 @@ describe('contentProblems', () => {
       `${HER.label}'s loadout carries 4 weapons: "${id}" carries 1 to 2, one a key.`,
     ]);
     expect(contentProblems(carrying([TEST_RIFLE.id, TEST_LASER.id]), LIBRARY)).toEqual([]);
-    expect(contentProblems(her({ loadout: { weapons: [TEST_RIFLE.id] } }), LIBRARY)).toEqual([
+    expect(
+      contentProblems(her({ loadout: { ...HER.loadout, weapons: [TEST_RIFLE.id] } }), LIBRARY),
+    ).toEqual([
       `${HER.label}'s loadout carries "${TEST_RIFLE.id}", which is not in the arsenal of "${id}".`,
     ]);
     expect(contentProblems(carrying([TEST_GUN.id, TEST_GUN.id]), LIBRARY)).toEqual([
@@ -339,6 +341,27 @@ describe('contentProblems', () => {
         `${HER.label} has a hold of its own for "${TEST_RIFLE.id}", which is not in the arsenal`,
       ),
     ]);
+  });
+
+  it('wants her own drones to fill her slots, each a type of drone there is', () => {
+    const { id, carries, loadout } = HER;
+    const flying = (drones: string[]) => her({ loadout: { ...loadout, drones } });
+    const one = TEST_DRONE.id;
+
+    expect(carries.drones).toBe(4);
+    expect(contentProblems(flying([one, one, one, one]), LIBRARY)).toEqual([]);
+    expect(contentProblems(flying([one]), LIBRARY)).toEqual([
+      `${HER.label}'s loadout flies 1 drone: "${id}" flies 4.`,
+    ]);
+    expect(contentProblems(flying([one, one, one, one, one]), LIBRARY)).toEqual([
+      `${HER.label}'s loadout flies 5 drones: "${id}" flies 4.`,
+    ]);
+    expect(contentProblems(flying([one, one, one, 'medic']), LIBRARY)).toEqual([
+      `${HER.label}'s loadout flies "medic", which is no type of drone in content/drones/.`,
+    ]);
+    // A character who flies none, and her own loadout none.
+    const none = her({ carries: { ...carries, drones: 0 }, loadout: { ...loadout, drones: [] } });
+    expect(contentProblems(none, LIBRARY)).toEqual([]);
   });
 
   it('wants a weapon to fire rockets or grenades, not both', () => {
@@ -576,8 +599,10 @@ describe('contentProblems', () => {
 
   it('lets her carry any weapon of her arsenal on any key, whatever it fires', () => {
     // Her laser on key 1 and her grenade launcher on 2, or her launcher alone: each is whole.
-    const laserFirst = her({ loadout: { weapons: [TEST_LASER.id, TEST_GRENADE_LAUNCHER.id] } });
-    const launcherAlone = her({ loadout: { weapons: [TEST_LAUNCHER.id] } });
+    const laserFirst = her({
+      loadout: { ...HER.loadout, weapons: [TEST_LASER.id, TEST_GRENADE_LAUNCHER.id] },
+    });
+    const launcherAlone = her({ loadout: { ...HER.loadout, weapons: [TEST_LAUNCHER.id] } });
 
     expect(contentProblems(laserFirst, LIBRARY)).toEqual([]);
     expect(contentProblems(launcherAlone, LIBRARY)).toEqual([]);
@@ -592,7 +617,7 @@ describe('contentProblems', () => {
         {
           ...HER,
           arsenal: [...HER.arsenal, second.id],
-          loadout: { weapons: [TEST_LASER.id, second.id] },
+          loadout: { ...HER.loadout, weapons: [TEST_LASER.id, second.id] },
         },
       ],
     };

@@ -18,6 +18,8 @@ import { TEST_HIM, TEST_TWO_CHARACTERS } from '@/modules/loadout/lib/testCharact
 import { LoadoutScreen } from './LoadoutScreen';
 
 const [player] = TEST_CONTENT.characters;
+/** Her own drones: the screen picks none yet, so every pick of hers flies these. */
+const HERS = player.loadout.drones;
 
 interface ShowScreenParams {
   /** Who may play: her alone by default. */
@@ -78,6 +80,29 @@ describe('the loadout screen', () => {
     expect(onStart).toHaveBeenCalledExactlyOnceWith({
       character: player.id,
       weapons: [TEST_GUN.id, TEST_LAUNCHER.id],
+      drones: HERS,
+    });
+  });
+
+  it('starts a game with a kept pick whose drones went bad: her weapons kept, her own drones', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(
+      PICKS_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        picks: { [player.id]: { weapons: [TEST_LASER.id], drones: ['medic', 'medic'] } },
+      }),
+    );
+    const onStart = showScreen();
+
+    expect(start()).toHaveAccessibleDescription(`You carry ${TEST_LASER.label}.`);
+    expect(start()).not.toHaveAttribute('aria-disabled');
+    await user.keyboard('{Enter}');
+
+    expect(onStart).toHaveBeenCalledExactlyOnceWith({
+      character: player.id,
+      weapons: [TEST_LASER.id],
+      drones: HERS,
     });
   });
 
@@ -94,6 +119,7 @@ describe('the loadout screen', () => {
     expect(onStart).toHaveBeenCalledExactlyOnceWith({
       character: player.id,
       weapons: [TEST_GUN.id, TEST_LASER.id],
+      drones: HERS,
     });
   });
 
@@ -186,7 +212,7 @@ describe('the loadout screen', () => {
 
     expect(key(2)).toHaveAccessibleName(`Key 2 ${TEST_LASER.label}`);
     expect(weapon(TEST_LASER.label)).toHaveAccessibleName(`${TEST_LASER.label} Key 2`);
-    expect(readPick(player.id)).toEqual({ weapons: [TEST_GUN.id, TEST_LASER.id] });
+    expect(readPick(player.id)).toEqual({ weapons: [TEST_GUN.id, TEST_LASER.id], drones: HERS });
   });
 
   it('puts her second weapon on key 1 with its button, and keeps that too', async () => {
@@ -196,7 +222,7 @@ describe('the loadout screen', () => {
     await user.click(screen.getByRole('button', { name: `Move ${TEST_LAUNCHER.label} to key 1` }));
 
     expect(key(1)).toHaveAccessibleName(`Key 1 ${TEST_LAUNCHER.label}`);
-    expect(readPick(player.id)).toEqual({ weapons: [TEST_LAUNCHER.id, TEST_GUN.id] });
+    expect(readPick(player.id)).toEqual({ weapons: [TEST_LAUNCHER.id, TEST_GUN.id], drones: HERS });
   });
 
   it('says a pick of none cannot be played, and keeps it as it is', async () => {
@@ -209,7 +235,7 @@ describe('the loadout screen', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       'Pick a weapon: you need at least one to play.',
     );
-    expect(readPick(player.id)).toEqual({ weapons: [] });
+    expect(readPick(player.id)).toEqual({ weapons: [], drones: HERS });
   });
 
   it('is played by keyboard alone: Tab to a weapon, Enter takes it', async () => {
@@ -315,7 +341,10 @@ describe('the loadout screen, with two characters', () => {
 
     await user.click(character(TEST_HIM.label));
     expect(key(2)).toHaveAccessibleName(`Key 2 ${TEST_LASER.label}`);
-    expect(readPick(TEST_HIM.id)).toEqual({ weapons: [TEST_GUN.id, TEST_LASER.id] });
+    expect(readPick(TEST_HIM.id)).toEqual({
+      weapons: [TEST_GUN.id, TEST_LASER.id],
+      drones: TEST_HIM.loadout.drones,
+    });
   });
 
   it('lets go of the key chosen on a switch: his weapons go where his own pick says', async () => {
@@ -373,6 +402,7 @@ describe('the loadout screen, with two characters', () => {
     expect(onStart).toHaveBeenCalledExactlyOnceWith({
       character: TEST_HIM.id,
       weapons: [TEST_GUN.id, TEST_GRENADE_LAUNCHER.id],
+      drones: TEST_HIM.loadout.drones,
     });
   });
 

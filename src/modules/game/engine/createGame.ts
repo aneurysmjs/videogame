@@ -89,6 +89,8 @@ import {
   launcherWait,
   reloadingInHand,
   respawnEnemies,
+  resquadGame,
+  resquadSetup,
   retuneGame,
   retuneSetup,
   ROCKET_CUTTABLE,
@@ -153,6 +155,13 @@ const FLAME_LIGHTS = 1;
 export interface Game {
   /** Change how the character, drones and enemies behave. Takes effect from the next step. */
   setTuning(tuning: Tuning): void;
+  /**
+   * Fly these drones with her from now on (types of drone by id, as `Loadout.drones`): those that
+   * stay keep where they are, new ones fly out from over her head, and a respawn brings these
+   * back. The workbench's arena turns its drones on and off with it; a player's change with a new
+   * game.
+   */
+  setDrones(drones: readonly string[]): void;
   /**
    * Freeze the game (a menu is open) or carry on. While paused nothing moves and no time passes:
    * timers, cooldowns and bolts in flight all wait.
@@ -279,8 +288,9 @@ export interface CreateGameParams {
    */
   content?: Content;
   /**
-   * Who plays and the weapons she carries, on her keys in its order (`gameSetup`): the first
-   * character's own (`defaultCharacter`, `defaultLoadout`) unless given. The game plays any loadout of her keys; her cap is the
+   * Who plays, the weapons she carries, on her keys in its order, and the drones that fly with her
+   * (`gameSetup`): the first character's own (`defaultCharacter`, `defaultLoadout`) unless given.
+   * The game plays any loadout of her keys, and as many drones as it names; her caps are the
    * picker's to keep (`loadoutProblems`). Only the models of the weapons it carries are fetched,
    * as the game starts, besides those of the enemies that can spawn.
    */
@@ -1034,18 +1044,18 @@ export function createGame(
     setTuning(next) {
       // In whole points, as the step reports it.
       const shown = Math.ceil(state.vitals.health);
-      state = retuneGame(state, {
-        from: setup.tuning,
-        to: next,
-        character: setup.character,
-        content: setup.content,
-      });
+      state = retuneGame(state, { from: setup.tuning, to: next, character: setup.character });
       if (Math.ceil(state.vitals.health) !== shown) {
         events.onHealthRetuned?.(Math.ceil(state.vitals.health));
       }
       setup = retuneSetup(setup, next);
       // A type given a share loads now, before the first of it spawns.
       enemyView.want(spawningTypes(setup.world.roster));
+    },
+
+    setDrones(drones) {
+      setup = resquadSetup(setup, drones);
+      state = resquadGame(state, setup);
     },
 
     setPaused(next) {

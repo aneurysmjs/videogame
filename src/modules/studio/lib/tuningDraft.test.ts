@@ -9,14 +9,14 @@ import {
   settleDraft,
 } from '@/modules/studio/lib/tuningDraft';
 
-/** A draft, told apart by how many drones it has. */
-const drones = (count: number): Tuning => ({
+/** The default tuning, its drones taking turns `n` quarters of a second apart: a draft told by `n`. */
+const gapped = (n: number): Tuning => ({
   ...DEFAULT_TUNING,
-  squad: { ...DEFAULT_TUNING.squad, count },
+  squad: { ...DEFAULT_TUNING.squad, volleyGap: n / 4 },
 });
 
-const MINE = drones(3);
-const THEIRS = drones(7);
+const MINE = gapped(3);
+const THEIRS = gapped(7);
 const EARLIER = '2026-12-17T12:00:00+00:00';
 const LATER = '2026-12-17T12:05:00+00:00';
 
@@ -157,12 +157,12 @@ describe('sameDraft', () => {
   });
 
   it('compares what they hold, not which object it is, nor a slider’s float noise', () => {
-    expect(sameDraft(MINE, drones(3))).toBe(true);
+    expect(sameDraft(MINE, gapped(3))).toBe(true);
     expect(sameDraft(MINE, THEIRS)).toBe(false);
     expect(
       sameDraft(MINE, {
         ...MINE,
-        squad: { ...MINE.squad, count: MINE.squad.count + 1e-12 },
+        squad: { ...MINE.squad, volleyGap: MINE.squad.volleyGap + 1e-14 },
       }),
     ).toBe(true);
   });
@@ -171,7 +171,7 @@ describe('sameDraft', () => {
 describe('markAnswered', () => {
   it('is synced when this browser still holds what was sent', () => {
     expect(
-      markAnswered({ mark: mark('unsent'), sent: MINE, held: drones(3), updatedAt: LATER }),
+      markAnswered({ mark: mark('unsent'), sent: MINE, held: gapped(3), updatedAt: LATER }),
     ).toEqual(mark('synced', LATER));
   });
 

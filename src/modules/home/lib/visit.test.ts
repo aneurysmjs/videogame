@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Loadout } from '@/modules/game/lib/content';
 import { TEST_CONTENT, TEST_GUN, TEST_LASER } from '@/modules/game/lib/fixtures';
 import {
   changeLoadout,
@@ -8,7 +9,12 @@ import {
   type Visit,
 } from '@/modules/home/lib/visit';
 
-const picked = { character: TEST_CONTENT.characters[0].id, weapons: [TEST_LASER.id, TEST_GUN.id] };
+const [HER] = TEST_CONTENT.characters;
+const picked: Loadout = {
+  character: HER.id,
+  weapons: [TEST_LASER.id, TEST_GUN.id],
+  drones: HER.loadout.drones,
+};
 
 describe('a visit to /', () => {
   it('opens on the setup screen, with no game', () => {

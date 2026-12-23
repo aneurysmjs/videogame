@@ -260,7 +260,7 @@ describe('contentChanges', () => {
   it('gives the characters, the squad, each type of drone, the enemies and the weapons, in the editor’s order', () => {
     const tuning: Tuning = {
       ...running(9),
-      squad: { ...TUNING.squad, count: 1 },
+      squad: { ...TUNING.squad, volleyGap: 1 },
       drones: { [TEST_DRONE.id]: { ...TEST_DRONE.tuning, range: 20 } },
       enemies: { ...TUNING.enemies, [FIRST.id]: { ...TUNING.enemies[FIRST.id], share: 0 } },
       weapons: { ...TUNING.weapons, [TEST_CANNON.id]: { ...TEST_CANNON.tuning, damage: 0 } },
@@ -277,7 +277,7 @@ describe('contentChanges', () => {
       settings: { ...TEST_CONTENT.camera.settings, distance: 5 },
     };
     const after = {
-      ...tunedContent(TEST_CONTENT, { ...TUNING, squad: { ...TUNING.squad, count: 1 } }),
+      ...tunedContent(TEST_CONTENT, { ...TUNING, squad: { ...TUNING.squad, volleyGap: 1 } }),
       camera,
     };
 
