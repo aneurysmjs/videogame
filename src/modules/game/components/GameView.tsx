@@ -438,7 +438,7 @@ export const GameView: FC<GameViewProps> = ({
 
         {playing && (
           <>
-            <AimAreaRing radius={aimArea} weapon={weapon} />
+            <AimAreaRing radius={aimArea} charge={charge} weapon={weapon} />
             <Crosshair spread={spread} weapon={weapon} />
             <ChargeIndicator charge={charge} aimArea={aimArea} />
             <PlayerHud hud={hud} maxHealth={maxHealth} enemiesDown={enemiesDown} />

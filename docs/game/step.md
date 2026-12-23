@@ -150,9 +150,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   and whether it is overheated) changes, `sameWeaponHud`; `onSpread(pixels)` the `Crosshair`:
   how far from the middle the next shot of the weapon in her hand may land, in half pixels,
   when it changes, read off the state after each step with `spreadOf`; `onCharge(share)` the
-  `ChargeIndicator`: how full the charge of the weapon in her hand is, to the hundredth, when it
+  `AimAreaRing`'s border (the `ChargeIndicator` for a weapon with no aim area): how full the charge of the weapon in her hand is, to the hundredth, when it
   changes, read off the state after each step with `chargeOf`; `onAimArea(pixels)` the
-  `AimAreaRing` and where the `ChargeIndicator` sits: how far round the crosshair the aim area of
+  `AimAreaRing` and whether the `ChargeIndicator` gives way to it: how far round the crosshair the aim area of
   the weapon in her hand reaches, in half pixels, 0 for none, when it changes and on a new
   game's first frame, read with `aimAreaOf`).
   When the

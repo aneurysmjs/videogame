@@ -67,27 +67,18 @@ describe('ChargeIndicator', () => {
     expect(slice.getAttribute('class')).not.toContain('transition');
   });
 
-  it('sits by the crosshair, and out past the circle of an aim area too wide for it', () => {
+  it('gives way to the circle of an aim area, whose border shows the charge instead', () => {
     const aimArea = createLatest(0);
     const { container } = render(<ChargeIndicator charge={createLatest(0.5)} aimArea={aimArea} />);
-    const { svg } = pieOf(container);
-    /** Pixels from the middle of the view to the pie's box, down and right. */
-    const offset = () => parseFloat(svg.style.marginLeft);
 
-    expect(offset()).toBe(16);
-    expect(svg.style.marginTop).toBe(svg.style.marginLeft);
-    // A small circle still clears it where it rests.
-    act(() => aimArea.set(20));
-    expect(offset()).toBe(16);
+    // Below and right of the crosshair, for a weapon without an area.
+    expect(container.querySelector('svg')).toHaveClass('mt-4', 'ml-4', 'opacity-100');
 
-    // A wider one, as the PTR41's: the nearest point of its disc (24 px wide) is outside it.
-    for (const radius of [36, 49, 120]) {
-      act(() => aimArea.set(radius));
-      const nearest = Math.SQRT2 * (offset() + 12) - 12;
+    act(() => aimArea.set(36));
+    expect(container.querySelector('svg')).toBeNull();
 
-      expect(nearest).toBeGreaterThan(radius);
-      expect(nearest).toBeLessThan(radius + 6);
-    }
+    act(() => aimArea.set(0));
+    expect(container.querySelector('svg')).not.toBeNull();
   });
 
   it('never draws past a whole pie nor under an empty one', () => {

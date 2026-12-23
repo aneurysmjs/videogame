@@ -492,7 +492,8 @@ src/modules/game/
                    #   shippedTestWeapon, laid and shrunk): small .glb files made by hand, for the
                    #   asset tests
   hooks/        # React Query: gameKeys; useGameRuns + useRunOwner (each game's run: see Runs);
-                #   useLeaderboard (the board, as the signed-in player sees it)
+                #   useLeaderboard (the board, as the signed-in player sees it); useEmptying
+                #   (whether a charge's mark went down: it eases only then)
   components/   # React: GameView mounts the engine (and has places for the studio's tools:
                 #   GameTools; plays the loadout it is given, her own by default, its HUD with
                 #   it; Change loadout on its exit screen and in its menu when the page gives
@@ -500,9 +501,9 @@ src/modules/game/
                 #   Scoreboard, DamageFlash), WeaponBar (her
                 #   weapons, the reload, a switch), Crosshair (its ticks open to the spread, dim
                 #   during a switch), AimAreaRing (a circle round it, as wide as the aim area
-                #   of the weapon in her hand, dim during a switch), ChargeIndicator (a pie by
-                #   it, out past that circle, filled as the charge of the weapon in her hand
-                #   is), MouseHint
+                #   of the weapon in her hand, its border filled as its charge is, dim during a
+                #   switch), ChargeIndicator (a pie by it, filled as the charge is, for a
+                #   weapon with a charge and no aim area), MouseHint
                 #   and ControlsHint (the keys of the loadout played, Q, a salvo, a charge, the
                 #   laser) are HUD;
                 #   GameToolbar is the menu's button (after any tools); PauseMenu is the menu over

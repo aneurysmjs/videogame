@@ -989,8 +989,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     the same at any distance (3° is about 1.6 m across at 30 m), and the HUD draws it: the
     `AimAreaRing`, a thin white circle round the crosshair while the weapon is in her hand
     (`aimAreaOf`, `GameEvents.onAimArea`: pixels of the view worked out as the crosshair's
-    spread is, `spreadPixels`; about 36 px at 800 px tall), dim during a switch; the charge's pie
-    sits out past it (the owner's ask of 2026-12-23, with the sound below). Higher locks from further off;
+    spread is, `spreadPixels`; about 36 px at 800 px tall), dim during a switch; its border is
+    the charge, filling as it does (see "Seen and heard"; the owner's asks of 2026-12-23, with
+    the sound below). Higher locks from further off;
     0, never. Only the laser and the shot go to it: the camera, her aim and how she turns stay
     hers. The lock is kept in `Charging.locked` (the enemy's id) from step to step, so it holds
     and the shot in the step it fires goes where the laser was locked. Tested in
@@ -1014,9 +1015,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     distance, and a spot where it lands, in its file's colour and width, brighter and pulsing
     quicker as it fills. Made once, hidden while nothing charges, its geometries and materials
     disposed with the game; nothing allocated a frame. `onCharge(share)` (`GameEvents`, to the
-    hundredth) feeds the `ChargeIndicator` by the crosshair, a pie filling clockwise from twelve,
-    drawn from the reported share alone: it follows the game filling, eases only when emptying (a
-    charge called off, or after the shot), then fades (`motion-reduce` honoured). Its charge is
+    hundredth) fills the border of the `AimAreaRing`, the circle of its aim area round the
+    crosshair, in red, clockwise from twelve, drawn from the reported share alone: it follows the
+    game filling and eases only when emptying (a charge called off, or after the shot;
+    `useEmptying`, `motion-reduce` honoured). A charged weapon with no aim area, so no circle,
+    shows the same as the `ChargeIndicator`, a pie below and right of the crosshair, which fades
+    once empty; the PTR41 has an area, so its pie is never seen. Its charge is
     silent; its shot is the named sound `chargedShot`, the owner's recording `ptr-41-shot.mp3`
     as it came (peak 0 dB, at 0.7, twice the rifle's volume). The muzzle flash, recoil and view
     kick are the `playerFired` event's, as every gun's.
@@ -1054,7 +1058,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     that step; a switch or going down drops it; it charges in silence, its shot its one sound;
     its aim area, as tuned, for the HUD; a soldier fighting gets out of its line),
     `lib/content.test.ts`, `lib/hud.test.ts`, `engine/chargeLaser.test.ts`,
-    `components/ChargeIndicator.test.tsx` (out past the circle), `components/AimAreaRing.test.tsx`,
+    `components/AimAreaRing.test.tsx` (its border filled to the charge),
+    `components/ChargeIndicator.test.tsx` (it gives way to the circle), `hooks/useEmptying.test.ts`,
     `components/ControlsHint.test.tsx`, `infra/tuning.schema.test.ts` and the loadout's
     `weaponStats.test.ts`, on the fixtures `TEST_CHARGE`, `TEST_CHARGE_FIRE`, `TEST_ONE_ROUND` and
     `TEST_CHARGED_RIFLE` (in no content until a test puts it in).
