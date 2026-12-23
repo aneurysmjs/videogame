@@ -19,13 +19,15 @@ src/modules/game/
                 #   in, a new type
     weapons/    #   a weapon a file (rifle.json, light-rifle.json, compact-gun.json,
                 #   iron-reaper.json, rocket-launcher.json, grenade-launcher.json,
-                #   laser.json, ptr41.json), named for its id: its look (and model, if it has
+                #   laser.json, ptr41.json, drone-gun.json: what the Sentinel fires, held
+                #   by no hands), named for its id: its look (and model, if it has
                 #   one), its three points, its shots' look and what they do (a beam's look,
                 #   for the laser), how it fires (`fire`); a launcher's rockets (`launcher`), a
                 #   grenade launcher's grenades (`grenade`), a charged shot's charge (`charge`)
     drones/     #   a type of drone a file (sentinel.json), named for its id: label, order,
                 #   role, its capabilities (movement, targeting, abilities: each a { kind }),
-                #   tuning defaults, shot look, its colours (look)
+                #   the weapon it carries (weapons: one id at most, of weapons/), tuning
+                #   defaults, its colours (look)
     squad.json  #   what every drone flying with her shares: how many (count), volleyGap
     camera.json #   the camera behind the player: where it sits and looks, over her shoulder,
                 #   how fast the mouse turns it and how far it tilts, how it follows, when a
@@ -51,8 +53,9 @@ src/modules/game/
                 #   (a weapon's file with the tuning written in: the editor's export), carriedBy (a
                 #   character's weapon as it carries it), heldAt (where she holds a weapon),
                 #   carriedOf (the weapons of a loadout, on her keys), laserOf and
-                #   launcherOf (the first that fires a beam, rockets), carriersOf (who carries
-                #   one: the characters, then the types of enemy), weaponProblems (every check of the
+                #   launcherOf (the first that fires a beam, rockets), droneWeaponOf (a type of
+                #   drone's), carriersOf (who carries one: the characters, then the types of
+                #   enemy, then the types of drone), weaponProblems (every check of the
                 #   weapons and who carries them) and weaponModelProblems (a model not in
                 #   assets/weapons/)
     level.ts    # what a level is to the rules (Level, Block and its BlockKind, EnemySpawn), and
@@ -73,7 +76,7 @@ src/modules/game/
                 #   GameSetup (what it is played on, the character played included),
                 #   retuneGame (her health and the enemies' under new tuning), squadPlanOf
                 #   and droneKindsOf (her drones' lanes, and each type of drone as the rules
-                #   take it: its capabilities, as tuned), GameInput,
+                #   take it: its capabilities and its weapon, as tuned), GameInput,
                 #   GameEvent; HerShots and gunsOf
                 #   (the shots of each gun she carries, by its id); ENEMY_CUTTABLE,
                 #   ROCKET_CUTTABLE; switchesOf (her weapons' switches, as tuned now);
@@ -254,8 +257,10 @@ src/modules/game/
                 #   and two under her feet while she rises on a jump made in the air; each of a
                 #   type, as the rules take it a DroneKind (DroneKinds, droneKindOf); the
                 #   capabilities, each kind a pure function picked by an exhaustive switch
-                #   (courseOf: orbit; markOf: nearest; canLift: lift); stepDrones in passes
-                #   (tasks, movement, targeting, firing); the squad's lanes a SquadPlan, DRONE_ROLES
+                #   (courseOf: orbit; markOf: nearest; canLift: lift); what it fires its
+                #   weapon (DroneWeapon, weaponOfKind; droneShotLifetime); stepDrones in passes
+                #   (tasks, movement, targeting, firing at its weapon's rate); the squad's lanes
+                #   a SquadPlan, DRONE_ROLES
     vitals.ts   # the player's health, out of her character's (maxHealth): freshVitals, damage,
                 #   regen and respawning (stepVitals), retuneVitals (her health under a new
                 #   max); VITALS: what is the same for everyone

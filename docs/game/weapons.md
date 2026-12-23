@@ -36,10 +36,13 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     carries a weapon there is, and every weapon's grip comes before its support, both short
     of its muzzle.
   - **What a weapon does and what its holder does stay apart**: how fast its shots fly and
-    what they take off whoever they hit are the weapon's (`Tuning.weapons`, `EnemyKind.weapon`);
+    what they take off whoever they hit are the weapon's (`Tuning.weapons`, `EnemyKind.weapon`,
+    `DroneKind.weapon`);
     how often its holder fires, winds up and waits its turn are the character's
     (`fireInterval`, `windup`, `volleyGap`), and so is how far a bolt reaches
-    (`ENEMY.boltReach`, `SHOOTING.reach`: a slower weapon's shots live longer, not shorter).
+    (`ENEMY.boltReach`, `SHOOTING.reach`, a drone's range and `DRONE.shotOverreach`: a slower
+    weapon's shots live longer, not shorter). A drone fires at its weapon's rate, when it is its
+    turn (see Drones).
     How fast a weapon can fire at most is the weapon's (`fire.rate`): her gun's rate, a
     launcher's wait between rockets, and the soonest an enemy fires again (`fireIntervalOf`
     takes the longer of its own pace and the wait its weapon's rate leaves).
@@ -446,7 +449,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     takes all and slices it, with no flash (`damageEnemies`, the laser's `cut`).
   - **Health is in points for everyone**: her 100, the soldier's and the rocketeer's 75, the
     runner's 50 (a type's `health`, the editor's Health: 5 to 250, in 5s). Her assault rifle
-    takes 25, a drone's shot 25 (`DRONE.shotDamage`, a constant), a grenade's square hit 25 and
+    takes 25, a drone's shot its weapon's `damage` (the drone gun's 25; until phase 3 of the drone
+    plan a constant, `DRONE.shotDamage`), a grenade's square hit 25 and
     a rocket's 10 (on her or an enemy alike), a blast its `blastDamage` at its centre (40 a
     rocket's, 100 a grenade's), and an enemy's bolt its weapon's `damage` off her, as before.
     `EXPLOSION.hitWorth`, `VITALS.boltDamage`, `hitEnemies`, `woundEnemies` and `sliceEnemies`
@@ -621,8 +625,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     the step reads), `tunedDefinition` (a weapon's file with the editor's tuning written in: what
     Export and Save to project write), `carriedBy`, `heldAt` (where she holds a weapon),
     `carriedOf` (the weapons a loadout carries, on her keys), `laserOf` and `launcherOf` (the
-    first of them that fires a beam, rockets), `carriersOf`, `weaponProblems` (every check of the
-    weapons and of who carries them, run by `contentProblems`) and `weaponModelProblems`. Until
+    first of them that fires a beam, rockets), `droneWeaponOf` (the weapon a type of drone carries,
+    or `null`), `carriersOf` (who carries a weapon: the characters whose arsenal has it, then the
+    types of enemy, then the types of drone, each by id), `weaponProblems` (every check of the
+    weapons and of who carries them, run by `contentProblems`: a type of drone's since phase 3 of
+    the drone plan, `droneWeaponProblems`, see Drones) and `weaponModelProblems`. Until
     phase 1 of the loadout it held `HER_SLOTS`, `slotsOf` and `herWeapons` (see "Her loadout").
     `WeaponDefinition` stays in `lib/content.ts` with the other definitions.
   - **What a weapon fires is worked out, never written** (`weaponCategory`): `beam` (it fires
@@ -666,7 +673,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     | `recoil.vertical`   | `handling.vertical`                                        |
     | `recoil.horizontal` | `handling.horizontal`                                      |
 
-  - **Left as they are**: the drones' shots (constants in `DRONE`: no file, nobody tunes them), the
+  - **Left as they are**: the drones' shots (constants in `DRONE`: no file, nobody tunes them;
+    since phase 3 of the drone plan, a weapon of their own, `drone-gun.json`, see Drones), the
     beam's reach (`LASER.range`, a constant of `lib/laser.ts`, though it is a characteristic of a
     weapon), `readContent`, the groups of `TUNING_FIELDS`, the fixtures, and anything online
     (`server/` and `lib/online/` as they were).

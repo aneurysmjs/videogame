@@ -119,6 +119,8 @@ const ENEMY_DEFINITIONS = new Map(CONTENT.enemies.map((definition) => [definitio
 const CHARACTER_DEFINITIONS = new Map(
   CONTENT.characters.map((definition) => [definition.id, definition]),
 );
+/** Every type of drone, in order, by its id: likewise. */
+const DRONE_DEFINITIONS = new Map(CONTENT.drones.map((definition) => [definition.id, definition]));
 
 /**
  * The shipped models, found once. Never in a default parameter: that would be a new object on
@@ -142,7 +144,7 @@ function enemyTypeLabel(type: EnemyType): string {
 
 /** How a type of drone is named in the editor: its definition's `label` (data: never translated). */
 function droneName(id: string): string {
-  return CONTENT.drones.find((definition) => definition.id === id)?.label ?? id;
+  return DRONE_DEFINITIONS.get(id)?.label ?? id;
 }
 
 /** How a character is named in the editor: her definition's `label` (data: never translated). */
@@ -644,7 +646,9 @@ const WeaponsSection = memo<WeaponsSectionProps>(function WeaponsSection({ contr
   const carriers = carriersOf(CONTENT, weapon).map((id) =>
     CHARACTER_DEFINITIONS.has(id)
       ? (characterLabel(CONTENT, id) ?? t('editor.weapons.you'))
-      : enemyTypeLabel(id),
+      : DRONE_DEFINITIONS.has(id)
+        ? droneName(id)
+        : enemyTypeLabel(id),
   );
 
   if (CONTENT.weapons.length === 0) {

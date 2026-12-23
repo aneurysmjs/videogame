@@ -315,8 +315,26 @@ describe('the types of drone', () => {
     expect(withSentinel({ ...sentinel, abilities: [] }).drones[0].abilities).toEqual([]);
   });
 
-  it('takes the test drone, capabilities and all', () => {
+  it('takes the test drone, capabilities, weapon and all', () => {
     expect(droneDefinitionSchema.parse(TEST_DRONE)).toEqual(TEST_DRONE);
+  });
+
+  it('carries a weapon of content/weapons/ by its id, one at most, or none', () => {
+    const withSentinel = (weapons: unknown) =>
+      readContent(files({ drones: { 'drones/sentinel.json': { ...sentinel, weapons } } }));
+
+    expect(sentinel.weapons).toEqual(['drone-gun']);
+    expect(withSentinel([]).drones[0].weapons).toEqual([]);
+    expect(() => withSentinel(['bow'])).toThrow(
+      /drones\/sentinel\.json carries the weapon "bow", which is not in content\/weapons\//,
+    );
+    expect(() => withSentinel(['drone-gun', 'rifle'])).toThrow(
+      /drones\/sentinel\.json.*A drone carries one weapon at most/s,
+    );
+    const { weapons: _weapons, ...unarmed } = sentinel;
+    expect(() => readContent(files({ drones: { 'drones/sentinel.json': unarmed } }))).toThrow(
+      /weapons/,
+    );
   });
 
   it('refuses a role it does not know, and a squad with a setting missing', () => {

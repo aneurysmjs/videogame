@@ -172,8 +172,6 @@
   "tuning.charges.duration.label": "Charge time",
   "tuning.drones.count.hint": "How many fly with you. Past four, they share the four routes.",
   "tuning.drones.count.label": "Drones",
-  "tuning.drones.fireInterval.hint": "How long each drone waits before it fires again.",
-  "tuning.drones.fireInterval.label": "Time between shots",
   "tuning.drones.orbitSize.hint": "How far out they fly.",
   "tuning.drones.orbitSize.label": "Orbit size",
   "tuning.drones.orbitSpeed.hint": "How fast they circle you. 0 holds them still.",

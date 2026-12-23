@@ -334,10 +334,13 @@ export interface DroneDefinition {
   targeting: DroneTargeting;
   /** What else it can do, none or more: `lift`, under her feet on a jump made in the air. */
   abilities: readonly DroneAbility[];
+  /**
+   * The weapons it carries, by id (`content/weapons/`): one at most, or none (then it never
+   * fires). Its shots fly, look and hit as that weapon's do, at its rate (`droneWeaponOf`).
+   */
+  weapons: readonly string[];
   /** The defaults of `Tuning.drones[id]`: the numbers its capabilities read. */
   tuning: DroneTuning;
-  /** What its shots look like. */
-  shot: ShotStyle;
   /** How it is drawn while it has no model. */
   look: DroneLook;
 }

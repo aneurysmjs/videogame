@@ -35,7 +35,6 @@ import {
 import { type Damage, damageEnemies, resolveDamage } from '@/modules/game/lib/damage';
 import {
   createDrones,
-  DRONE,
   type Drone,
   droneKindOf,
   type DroneKinds,
@@ -44,6 +43,7 @@ import {
   resizeDrones,
   type SquadPlan,
   stepDrones,
+  weaponOfKind,
 } from '@/modules/game/lib/drones';
 import {
   boltLifetime,
@@ -201,6 +201,7 @@ import type { Hold, WeaponTuning } from '@/modules/game/lib/weapon';
 import {
   type CarriedWeapon,
   carriedOf,
+  droneWeaponOf,
   firesShots,
   laserOf,
   launcherOf,
@@ -211,6 +212,7 @@ import {
   tunedWeapons,
   weaponCategory,
   weaponOf,
+  type WeaponTuningGroups,
 } from '@/modules/game/lib/weaponRegistry';
 import {
   ask,
@@ -338,7 +340,10 @@ export interface GameBefore {
  */
 export type HerShots = Readonly<Record<string, Shots>>;
 
-/** One of her guns' shots hit an enemy: which, and what it takes off (its gun's damage). */
+/**
+ * One of her guns' shots, or a drone's, hit an enemy: which, and what it takes off (the damage of
+ * the weapon that fired it).
+ */
 interface GunHit {
   target: number;
   damage: number;
@@ -370,32 +375,51 @@ export interface Charging {
 
 /**
  * The drones' shots in flight, by the type of drone that fired them: each type's fly as its own
- * settings say (how far: its range), as each type of enemy's bolts do.
+ * settings and its weapon's say (how far: its range, at its weapon's speed), as each type of
+ * enemy's bolts do.
  */
 export type DroneShots = Readonly<Record<string, Flight>>;
 
 export interface DroneKindsParams {
-  content: Pick<Content, 'drones'>;
-  tuning: Pick<Tuning, 'drones'>;
+  /** The types of drone, and the weapons they carry. */
+  content: Pick<Content, 'drones' | 'weapons'>;
+  /** Each type's settings, and what each weapon does. */
+  tuning: Pick<Tuning, 'drones'> & WeaponTuningGroups;
 }
 
 /**
  * The types of drone as the rules take them (`DroneKind`), by id: each definition's capabilities
  * (`movement`, `targeting`, `abilities`), with its settings from `tuning` (what the editor has made
- * of them), or its own where `tuning` has none, as the enemies' roster has (`rosterOf`).
+ * of them), or its own where `tuning` has none, and the weapon it carries as tuned (`tunedWeapon`:
+ * what its shots do, how often it fires), as the enemies' roster has (`rosterOf`).
  */
 export function droneKindsOf({ content, tuning }: DroneKindsParams): DroneKinds {
   return Object.fromEntries(
-    content.drones.map(({ id, tuning: own, movement, targeting, abilities }) => [
-      id,
-      { id, tuning: tuning.drones[id] ?? own, movement, targeting, abilities },
-    ]),
+    content.drones.map((definition) => {
+      const { id, tuning: own, movement, targeting, abilities } = definition;
+      const carried = droneWeaponOf(definition, content.weapons);
+      const tuned = carried && tunedWeapon(carried, tuning);
+
+      return [
+        id,
+        {
+          id,
+          tuning: tuning.drones[id] ?? own,
+          movement,
+          targeting,
+          abilities,
+          weapon: tuned && { tuning: tuned.tuning, fire: tuned.fire },
+        },
+      ];
+    }),
   );
 }
 
 export interface SquadPlanParams {
-  content: Pick<Content, 'drones'>;
-  tuning: Pick<Tuning, 'drones' | 'squad'>;
+  /** The types of drone, and the weapons they carry. */
+  content: Pick<Content, 'drones' | 'weapons'>;
+  /** The squad's settings, each type's, and what each weapon does. */
+  tuning: Pick<Tuning, 'drones' | 'squad'> & WeaponTuningGroups;
 }
 
 /**
@@ -560,7 +584,7 @@ export interface RetuneGameParams {
   /** Who is played (`GameSetup.character`): her health follows her own settings, nobody else's. */
   character: CharacterDefinition;
   /** What the game is made of (`GameSetup.content`): the types of drone her squad is of. */
-  content: Pick<Content, 'drones'>;
+  content: Pick<Content, 'drones' | 'weapons'>;
 }
 
 /**
@@ -1675,18 +1699,23 @@ export function stepGame<S, P extends CutPiece>(
 
   // 5. The drones keep up with the player and shoot whatever comes close. Their shots already
   // in flight move first, like the player's.
-  // Each type's fly as far as its range says.
-  const droneHits: number[] = [];
+  // Each type's fly as far as its range says, at its weapon's speed, and take its weapon's damage.
+  const droneHits: GunHit[] = [];
   const droneKinds = droneKindsOf({ content, tuning });
   droneShots = Object.fromEntries(
     Object.entries(droneShots).map(([type, flight]) => {
+      const { tuning: drone, weapon } = droneKindOf(droneKinds, type);
+      // A type with no weapon never fires: it has no shots to fly.
+      if (!weapon) {
+        return [type, flight];
+      }
       const flown = stepFlight(flight, {
         level,
         dt,
         targets,
-        lifetime: droneShotLifetime(droneKindOf(droneKinds, type).tuning),
+        lifetime: droneShotLifetime(drone, weapon.tuning),
       });
-      droneHits.push(...flown.hits);
+      droneHits.push(...flown.hits.map((target) => ({ target, damage: weapon.tuning.damage })));
 
       return [type, flown.state];
     }),
@@ -1701,9 +1730,10 @@ export function stepGame<S, P extends CutPiece>(
   });
   drones = squad.drones;
   for (const droneShot of squad.shots) {
+    const { speed } = weaponOfKind(droneKindOf(droneKinds, droneShot.type)).tuning;
     droneShots = {
       ...droneShots,
-      [droneShot.type]: launch(droneShots[droneShot.type], droneShot, DRONE.shotSpeed).state,
+      [droneShot.type]: launch(droneShots[droneShot.type], droneShot, speed).state,
     };
     heard(hear('droneShot', droneShot.origin, ears));
   }
@@ -1745,7 +1775,7 @@ export function stepGame<S, P extends CutPiece>(
   });
   hurt([
     ...gunHits.map(({ target, damage }) => shotOn(target, damage)),
-    ...droneHits.map((id) => shotOn(id, DRONE.shotDamage)),
+    ...droneHits.map(({ target, damage }) => shotOn(target, damage)),
   ]);
 
   // 7. What the launchers fired flies in the physics engine's world (`lib/projectiles.ts`),

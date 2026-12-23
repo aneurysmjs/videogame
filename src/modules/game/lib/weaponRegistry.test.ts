@@ -7,11 +7,16 @@ import {
   contentProblems,
   defaultTuning,
   type LevelDefinition,
+  type WeaponDefinition,
 } from '@/modules/game/lib/content';
 import {
   TEST_BRUTE,
   TEST_CANNON,
+  TEST_CHARGE,
+  TEST_CHARGE_FIRE,
   TEST_CONTENT,
+  TEST_DRONE,
+  TEST_DRONE_GUN,
   TEST_GRENADE_LAUNCHER,
   TEST_GRENADES,
   TEST_GUN,
@@ -47,6 +52,7 @@ import {
   carriedBy,
   carriedOf,
   carriersOf,
+  droneWeaponOf,
   findWeapon,
   firesShots,
   heldAt,
@@ -487,6 +493,90 @@ describe('weaponProblems', () => {
 
     expect(weaponProblems(twice)).toEqual([
       `Two weapons have the id "${TEST_CANNON.id}": each needs its own.`,
+    ]);
+  });
+});
+
+describe('what a type of drone carries', () => {
+  /** The fixtures' content, the test drone carrying `weapons` in place of its gun. */
+  function carrying(...weapons: string[]): Content {
+    return { ...TEST_CONTENT, drones: [{ ...TEST_DRONE, weapons }] };
+  }
+
+  /** The fixtures' content, the drone gun changed as `changes` say. */
+  function gunWith(changes: Partial<WeaponDefinition>): Content {
+    return {
+      ...TEST_CONTENT,
+      weapons: TEST_CONTENT.weapons.map((each) =>
+        each.id === TEST_DRONE_GUN.id ? { ...each, ...changes } : each,
+      ),
+    };
+  }
+
+  const DRONE = `The drone ${TEST_DRONE.id} carries`;
+  const GUN = TEST_DRONE_GUN.id;
+
+  it('is the weapon its file names, or none', () => {
+    expect(droneWeaponOf(TEST_DRONE, TEST_CONTENT.weapons)).toBe(TEST_DRONE_GUN);
+    expect(droneWeaponOf({ weapons: [] }, TEST_CONTENT.weapons)).toBeNull();
+    expect(() => droneWeaponOf({ weapons: ['bow'] }, TEST_CONTENT.weapons)).toThrow(/bow/);
+  });
+
+  it('is counted among who carries it, after the characters and the types of enemy', () => {
+    expect(carriersOf(TEST_CONTENT, GUN)).toEqual([TEST_DRONE.id]);
+    expect(carriersOf(carrying(TEST_RIFLE.id), TEST_RIFLE.id)).toEqual([
+      'enemyType1',
+      TEST_DRONE.id,
+    ]);
+    expect(carriersOf(carrying(), GUN)).toEqual([]);
+  });
+
+  it('may be any weapon that fires shots that fly, or none at all', () => {
+    expect(weaponProblems(TEST_CONTENT)).toEqual([]);
+    expect(weaponProblems(carrying())).toEqual([]);
+    expect(weaponProblems(carrying(TEST_RIFLE.id))).toEqual([]);
+  });
+
+  it('is a weapon there is', () => {
+    expect(weaponProblems(carrying('bow'))).toEqual([
+      `${DRONE} "bow", which is no weapon in content/weapons/.`,
+    ]);
+  });
+
+  it('fires no beam, rockets, grenades nor shots that hit at once', () => {
+    const only = 'a drone fires shots that fly, nothing else.';
+
+    expect(weaponProblems(carrying(TEST_LASER.id))).toEqual([
+      `${DRONE} "${TEST_LASER.id}", which fires a beam: ${only}`,
+    ]);
+    expect(weaponProblems(carrying(TEST_LAUNCHER.id))).toEqual([
+      `${DRONE} "${TEST_LAUNCHER.id}", a launcher: ${only}`,
+    ]);
+    expect(weaponProblems(carrying(TEST_GRENADE_LAUNCHER.id))).toEqual([
+      `${DRONE} "${TEST_GRENADE_LAUNCHER.id}", a grenade launcher: ${only}`,
+      // Its magazine is no drone's either.
+      expect.stringContaining(`"${TEST_GRENADE_LAUNCHER.id}", which has a magazine`),
+    ]);
+    expect(weaponProblems(gunWith({ hitscan: TEST_HITSCAN }))).toEqual([
+      `${DRONE} "${GUN}", which hits at once (a hitscan): ${only}`,
+    ]);
+  });
+
+  it('has no magazine, handling nor charge', () => {
+    expect(weaponProblems(gunWith({ magazine: TEST_MAGAZINE }))).toEqual([
+      `${DRONE} "${GUN}", which has a magazine: a drone never reloads, so it would fire on without one.`,
+    ]);
+    expect(weaponProblems(gunWith({ handling: TEST_HANDLING }))).toEqual([
+      `${DRONE} "${GUN}", which has a handling (recoil and spread): a drone aims its own shots, and only a character's spread and kick.`,
+    ]);
+    expect(weaponProblems(gunWith({ fire: TEST_CHARGE_FIRE, charge: TEST_CHARGE }))).toEqual([
+      `${DRONE} "${GUN}", which fires on a charge: a drone fires at its weapon's rate when it is its turn, and only a character charges a shot.`,
+    ]);
+  });
+
+  it('is one weapon at most: a drone keeps one time since its last shot', () => {
+    expect(weaponProblems(carrying(GUN, TEST_RIFLE.id))).toEqual([
+      `The drone ${TEST_DRONE.id} carries 2 weapons: a drone carries one at most, as it keeps one time since its last shot.`,
     ]);
   });
 });

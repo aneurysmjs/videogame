@@ -292,7 +292,7 @@ export const FitTab: FC<FitTabProps> = ({
     carriersOf(content, carriedWeaponOf(definition)).map((id) =>
       findCharacter(content, id)
         ? (characterLabel(content, id) ?? t('workbench.fit.weapon.player'))
-        : (content.enemies.find((each) => each.id === id)?.label ?? id),
+        : ([...content.enemies, ...content.drones].find((each) => each.id === id)?.label ?? id),
     ),
   );
   const shared = carriersOf(content, carriedWeaponOf(definition)).length > 1;

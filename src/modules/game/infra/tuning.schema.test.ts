@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import {
   parseSavedTuning,
@@ -6,6 +6,7 @@ import {
   tuningSchema,
   tuningSchemaFor,
 } from '@/modules/game/infra/tuning.schema';
+import { type Content, defaultTuning } from '@/modules/game/lib/content';
 import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import { defaultCharacter } from '@/modules/game/lib/loadout';
 import {
@@ -728,6 +729,86 @@ describe('parseSavedTuning', () => {
     );
 
     expect(tuning.enemySounds[SECOND.id].behaviours).toEqual([]);
+  });
+});
+
+describe('a drone’s time between shots, saved before drones carried weapons', () => {
+  /** The weapon the first type of drone carries (the Sentinel's gun). */
+  const [GUN] = CONTENT.drones[0].weapons;
+  const { fires: _fires, ...before } = DEFAULT_TUNING;
+  /** A draft as it is stored: its text. */
+  const saved = (value: unknown) => JSON.stringify(value);
+
+  /** The rate a draft saved with the first type's `fireInterval` reads for its gun. */
+  function rateFor(fireInterval: unknown) {
+    return parseSavedTuning(
+      saved({ ...before, drones: { [DRONE]: { ...DEFAULT_TUNING.drones[DRONE], fireInterval } } }),
+    ).fires[GUN];
+  }
+
+  it('is its weapon’s rate: 60 over it, to the nearest shot a minute', () => {
+    expect(rateFor(2.4)).toEqual({ rate: 25 });
+    expect(rateFor(2.7)).toEqual({ rate: 22 });
+  });
+
+  it('is the first type’s in a draft from before there were types, as its other settings are', () => {
+    expect(
+      parseSavedTuning(saved({ drones: { ...FLAT_DRONES, fireInterval: 2.7 } })).fires[GUN],
+    ).toEqual({ rate: 22 });
+    // Even with nothing else of the drones' saved.
+    expect(parseSavedTuning(saved({ drones: { fireInterval: 2.7 } })).fires[GUN]).toEqual({
+      rate: 22,
+    });
+  });
+
+  it('gives way to the weapon’s own rate, saved since', () => {
+    const draft = { drones: { [DRONE]: { fireInterval: 2.7 } }, fires: { [GUN]: { rate: 40 } } };
+
+    expect(parseSavedTuning(saved(draft)).fires[GUN]).toEqual({ rate: 40 });
+  });
+
+  it('is the default rate when it is no time between shots', () => {
+    for (const fireInterval of [0, -1, 'fast', null]) {
+      expect(rateFor(fireInterval), String(fireInterval)).toEqual(DEFAULT_TUNING.fires[GUN]);
+    }
+  });
+
+  it('leaves the type’s other settings as saved, and no setting of its own behind', () => {
+    const tuning = parseSavedTuning(
+      saved({
+        drones: { [DRONE]: { ...DEFAULT_TUNING.drones[DRONE], range: 15, fireInterval: 2.7 } },
+      }),
+    );
+
+    expect(tuning.drones[DRONE]).toEqual({ ...DEFAULT_TUNING.drones[DRONE], range: 15 });
+    expect(tuningSchema.parse(tuning)).toEqual(tuning);
+  });
+
+  it('is the first type’s in order when two types carry the gun, else the next one’s', async () => {
+    // The shipped content has one type: this test reads drafts as if it had a second, carrying the
+    // same gun, after the first.
+    const first = CONTENT.drones[0];
+    const second = { ...first, id: 'second', label: 'Second', order: first.order + 1 };
+    const two: Content = { ...CONTENT, drones: [first, second] };
+    vi.resetModules();
+    vi.doMock('@/modules/game/infra/content', async (original) => ({
+      ...(await original<object>()),
+      CONTENT: two,
+      DEFAULT_TUNING: defaultTuning(two),
+    }));
+    onTestFinished(() => {
+      vi.doUnmock('@/modules/game/infra/content');
+      vi.resetModules();
+    });
+    const { parseSavedTuning: parse } = await import('@/modules/game/infra/tuning.schema');
+    const rateOf = (drones: object) => parse(saved({ drones })).fires[GUN];
+
+    expect(rateOf({ [first.id]: { fireInterval: 3 }, [second.id]: { fireInterval: 1.2 } })).toEqual(
+      {
+        rate: 20,
+      },
+    );
+    expect(rateOf({ [second.id]: { fireInterval: 1.2 } })).toEqual({ rate: 50 });
   });
 });
 

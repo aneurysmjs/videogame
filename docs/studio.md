@@ -58,7 +58,9 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     `volleyGap`), then one type of drone's, picked as a character is: a "Type of drone" picker,
     with a reset for the one picked, shows only from two types (one ships, the Sentinel, so it
     does not). The header's reset puts back the squad and every type. A squad's change is saved
-    to `squad.json`, a type's to `drones/<id>.json`.
+    to `squad.json`, a type's to `drones/<id>.json`. A type's sliders are how it laps and its
+    range; it has no "Time between shots" since phase 3 of the drone plan: how often it fires
+    is its weapon's Fire rate, in the Weapons section (the Sentinel's is the Drone gun).
   - **Resizable like an editor's panel**: `ResizeHandle` is its left edge (a focusable window
     splitter, `role="separator"`): drag it, or ← / → in `EDITOR_WIDTH.step`s, double-click for
     the initial width. Widths are clamped by `clampEditorWidth` (`studio/lib/editorWidth.ts`:
@@ -156,7 +158,10 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     a share of the camera's mouse speed), Switch (her weapons: Equip speed and Unequip speed,
     1 to 20 /s, how fast she takes it up and puts it away), Rockets (a launcher), Salvo and
     Grenades (a grenade launcher), put back by the
-    same resets. "Carried by" counts her launcher, grenade launcher and laser as hers (`carriersOf`).
+    same resets. "Carried by" counts her launcher, grenade launcher and laser as hers (`carriersOf`),
+    and names a type of drone that carries the weapon by its file's label, as it does a type of
+    enemy: the Drone gun is "Carried by Sentinel." (its sliders Shot speed, Damage and, under
+    Firing, Fire rate; nothing of its own shows that no hands hold it).
     A weapon tuned is a `weapons/<id>.json` changed, in Export and Save to project: each weapon
     as the game plays it, every part the tuning has written into its file (`tunedDefinition`, the
     registry's), its fire rate included (until phase 2 of the weapon

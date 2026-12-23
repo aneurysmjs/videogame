@@ -92,6 +92,16 @@ const GUN_SHOTS: WeaponTuning = { speed: 60, damage: 25 };
 /** Her gun fires as long as the trigger is held, 500 shots a minute (0.12 s apart). */
 export const TEST_GUN_FIRE: FireTuning = Object.freeze({ mode: 'automatic', rate: 500 });
 
+/** The drone gun's shots: as fast as her gun's, taking 25 off whom they hit. */
+const DRONE_GUN_SHOTS: WeaponTuning = { speed: 60, damage: 25 };
+
+/**
+ * The drone gun fires 25 shots a minute: a shot every 2.4 s (`60 / 25` is the same number as 2.4),
+ * the drone's own wait between shots before it carried a weapon. Its mode means nothing in a
+ * drone's hands.
+ */
+export const TEST_DRONE_GUN_FIRE: FireTuning = Object.freeze({ mode: 'automatic', rate: 25 });
+
 /** The enemies' rifles: automatic, 600 a minute at most (they fire far less often). */
 const RIFLE_FIRE: FireTuning = Object.freeze({ mode: 'automatic', rate: 600 });
 
@@ -302,12 +312,14 @@ const NO_ANIMATION_SOUNDS: EnemyTypeSounds['animations'] = {
   death: SILENT,
 };
 
-/** The drone's numbers as they were when it was the only one: a lap in about 6 s, a shot every 2.4 s out to 11 m. */
+/**
+ * The drone's numbers as they were when it was the only one: a lap in about 6 s, shooting out to
+ * 11 m (a shot every 2.4 s is its gun's: `TEST_DRONE_GUN`).
+ */
 const TEST_DRONE_TUNING: DroneTuning = {
   orbitSpeed: 1,
   orbitSize: 1,
   range: 11,
-  fireInterval: 2.4,
 };
 
 /** Four drones, taking turns 0.6 s apart. */
@@ -338,6 +350,7 @@ export const TEST_TUNING: Tuning = {
     'compact-gun': GUN_SHOTS,
     'rocket-launcher': ROCKET_SHOTS,
     'grenade-launcher': GRENADE_SHOTS,
+    'drone-gun': DRONE_GUN_SHOTS,
   },
   fires: {
     rifle: fireSettingsOf(RIFLE_FIRE),
@@ -346,6 +359,7 @@ export const TEST_TUNING: Tuning = {
     'rocket-launcher': fireSettingsOf(TEST_ROCKET_FIRE),
     'grenade-launcher': fireSettingsOf(TEST_GRENADE_FIRE),
     laser: fireSettingsOf(TEST_LASER_FIRE),
+    'drone-gun': fireSettingsOf(TEST_DRONE_GUN_FIRE),
   },
   launchers: { 'rocket-launcher': launcherSettingsOf(TEST_ROCKETS) },
   magazines: { 'grenade-launcher': TEST_MAGAZINE },
@@ -765,7 +779,26 @@ export const TEST_HER_FOUR: Loadout = Object.freeze({
   weapons: HER_FOUR,
 });
 
-/** The one type of drone in `TEST_CONTENT`: the shipped drone as it was, made of fixture data. */
+/**
+ * What the test drone fires: the shipped drone's shots as they were before it carried a weapon,
+ * made of fixture data (60 m/s, 25 damage, a shot every 2.4 s, thin and cyan). No hands hold it.
+ */
+export const TEST_DRONE_GUN: WeaponDefinition = {
+  id: 'drone-gun',
+  label: 'Drone gun',
+  notes: '',
+  look: { body: '#3b4a5a', accent: '#7df9ff', bulk: 0.6 },
+  points: { grip: 0.08, support: 0.16, muzzle: 0.3 },
+  shot: { color: '#7df9ff', impactColor: '#d6fdff', width: 0.05, length: 0.7, impactSize: 0.18 },
+  cutFace: { color: '#2c3640', glow: '#b5f4ff' },
+  tuning: DRONE_GUN_SHOTS,
+  fire: TEST_DRONE_GUN_FIRE,
+};
+
+/**
+ * The one type of drone in `TEST_CONTENT`: the shipped drone as it was, made of fixture data,
+ * carrying `TEST_DRONE_GUN`.
+ */
 export const TEST_DRONE: DroneDefinition = {
   id: 'test-drone',
   label: 'Test drone',
@@ -775,12 +808,12 @@ export const TEST_DRONE: DroneDefinition = {
   movement: { kind: 'orbit' },
   targeting: { kind: 'nearest' },
   abilities: [{ kind: 'lift' }],
+  weapons: [TEST_DRONE_GUN.id],
   tuning: TEST_DRONE_TUNING,
-  shot: { color: '#7df9ff', impactColor: '#d6fdff', width: 0.05, length: 0.7, impactSize: 0.18 },
   look: { body: '#3b4a5a', idle: '#2fc4e0', locked: '#b5f4ff', firing: '#ffffff', off: '#22404a' },
 };
 
-/** The squad `TEST_TUNING` flies: four `TEST_DRONE`s, tuned as `TEST_TUNING` tunes them. */
+/** The squad `TEST_TUNING` flies: four `TEST_DRONE`s, tuned as `TEST_TUNING` tunes them and their gun. */
 export const TEST_SQUAD: SquadPlan = {
   types: [TEST_DRONE.id, TEST_DRONE.id, TEST_DRONE.id, TEST_DRONE.id],
   kinds: {
@@ -790,6 +823,10 @@ export const TEST_SQUAD: SquadPlan = {
       movement: TEST_DRONE.movement,
       targeting: TEST_DRONE.targeting,
       abilities: TEST_DRONE.abilities,
+      weapon: {
+        tuning: TEST_TUNING.weapons[TEST_DRONE_GUN.id],
+        fire: { ...TEST_DRONE_GUN.fire, ...TEST_TUNING.fires[TEST_DRONE_GUN.id] },
+      },
     },
   },
 };
@@ -837,7 +874,8 @@ export const TEST_CONTENT: Content = {
       specials: [],
     },
   ],
-  // By id, as `readContent` sorts them.
+  // By id, as `readContent` sorts them, but for the drone gun, last: a weapon taken by its place
+  // in this list is the one it was before drones carried weapons.
   weapons: [
     TEST_CANNON,
     TEST_GUN,
@@ -846,6 +884,7 @@ export const TEST_CONTENT: Content = {
     TEST_LIGHT_RIFLE,
     TEST_RIFLE,
     TEST_LAUNCHER,
+    TEST_DRONE_GUN,
   ],
   drones: [TEST_DRONE],
   squad: { notes: '', tuning: TEST_SQUAD_TUNING },

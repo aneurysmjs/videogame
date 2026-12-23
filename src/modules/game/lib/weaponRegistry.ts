@@ -3,6 +3,7 @@ import type { ChargeTuning } from '@/modules/game/lib/charge';
 import type {
   CharacterDefinition,
   Content,
+  DroneDefinition,
   Loadout,
   WeaponDefinition,
 } from '@/modules/game/lib/content';
@@ -41,7 +42,7 @@ import {
  *   `tunedWeapons` (every one, by id), `tunedParts` (one part of every one that has it) and
  *   `tunedDefinition` (its file as tuned: what the editor saves).
  * - **Who carries it**: `carriedBy` (as a character holds it), hers (`heldAt`, `carriedOf`, and
- *   among them `laserOf` and `launcherOf`) and `carriersOf`.
+ *   among them `laserOf` and `launcherOf`), a type of drone's (`droneWeaponOf`) and `carriersOf`.
  * - **What is wrong with them**: `weaponProblems`, `weaponModelProblems`.
  */
 
@@ -366,13 +367,30 @@ export function launcherOf<W extends CarriedParts>(carried: readonly W[]): W | n
 }
 
 /**
- * Who carries the weapon `id` in `content`, by their ids: the characters it is in the arsenal of,
- * then the types of enemy, each in order.
+ * The weapon a type of drone carries, of `weapons`: the one its file names (it carries one at most),
+ * or `null`: it carries none. One that is not there is a mistake, and says so (`weaponOf`).
  */
-export function carriersOf(content: Pick<Content, 'characters' | 'enemies'>, id: string): string[] {
+export function droneWeaponOf(
+  drone: Pick<DroneDefinition, 'weapons'>,
+  weapons: readonly WeaponDefinition[],
+): WeaponDefinition | null {
+  const [id] = drone.weapons;
+
+  return id === undefined ? null : weaponOf(weapons, id);
+}
+
+/**
+ * Who carries the weapon `id` in `content`, by their ids: the characters it is in the arsenal of,
+ * then the types of enemy, then the types of drone, each in order.
+ */
+export function carriersOf(
+  content: Pick<Content, 'characters' | 'enemies' | 'drones'>,
+  id: string,
+): string[] {
   return [
     ...content.characters.filter(({ arsenal }) => arsenal.includes(id)).map((each) => each.id),
     ...content.enemies.filter(({ weapon }) => weapon === id).map((each) => each.id),
+    ...content.drones.filter(({ weapons }) => weapons.includes(id)).map((each) => each.id),
   ];
 }
 
@@ -567,6 +585,64 @@ function enemyWeaponProblems({ enemies, weapons }: Pick<Content, 'enemies' | 'we
 }
 
 /**
+ * What a weapon fires that a drone does not, as a message says it: a drone fires shots that fly
+ * (`weaponCategory` is `shots`).
+ */
+const NOT_A_DRONES: Record<Exclude<WeaponCategory, 'shots'>, string> = {
+  beam: 'which fires a beam',
+  rockets: 'a launcher',
+  grenades: 'a grenade launcher',
+  hitscan: 'which hits at once (a hitscan)',
+};
+
+/**
+ * What is wrong with what a type of drone carries: one weapon at most (a drone keeps one time since
+ * its last shot, not one a weapon), one there is, that fires shots that fly: no beam, rockets,
+ * grenades nor shots that hit at once. And nothing a drone has no use for: no magazine (it never
+ * reloads, so it would fire on without one), no handling (it aims its own shots) and no charge (its
+ * rate and the squad's turns say when it fires).
+ */
+function droneWeaponProblems({ drones, weapons }: Pick<Content, 'drones' | 'weapons'>): string[] {
+  return drones.flatMap(({ id, weapons: carried }) => [
+    ...(carried.length > 1
+      ? [
+          `The drone ${id} carries ${carried.length} weapons: a drone carries one at most, as it keeps one time since its last shot.`,
+        ]
+      : []),
+    ...carried.flatMap((named) => {
+      const weapon = findWeapon(weapons, named);
+      if (!weapon) {
+        return [`The drone ${id} carries "${named}", which is no weapon in content/weapons/.`];
+      }
+      const category = weaponCategory(weapon);
+
+      return [
+        ...(category !== 'shots'
+          ? [
+              `The drone ${id} carries "${named}", ${NOT_A_DRONES[category]}: a drone fires shots that fly, nothing else.`,
+            ]
+          : []),
+        ...(weapon.magazine
+          ? [
+              `The drone ${id} carries "${named}", which has a magazine: a drone never reloads, so it would fire on without one.`,
+            ]
+          : []),
+        ...(weapon.handling
+          ? [
+              `The drone ${id} carries "${named}", which has a handling (recoil and spread): a drone aims its own shots, and only a character's spread and kick.`,
+            ]
+          : []),
+        ...(weapon.charge
+          ? [
+              `The drone ${id} carries "${named}", which fires on a charge: a drone fires at its weapon's rate when it is its turn, and only a character charges a shot.`,
+            ]
+          : []),
+      ];
+    }),
+  ]);
+}
+
+/**
  * What is wrong with the weapons of `content`, and with who carries which, each as a sentence that
  * says what to fix (`contentProblems` gives them with the rest): one weapon to an id; every
  * enemy carries one there is; each character's arsenal names weapons there are
@@ -574,11 +650,12 @@ function enemyWeaponProblems({ enemies, weapons }: Pick<Content, 'enemies' | 'we
  * `contentProblems`); a
  * weapon fires rockets or grenades, not both, how it fires holds together (`fireProblems`), and
  * so does its salvo (`salvoProblems`); an enemy carries nothing only a character may
- * (`enemyWeaponProblems`); and every weapon is gripped before it is steadied, both short of its
- * muzzle.
+ * (`enemyWeaponProblems`); a type of drone carries one weapon there is at most, firing shots that
+ * fly and nothing a drone has no use for (`droneWeaponProblems`); and every weapon is gripped
+ * before it is steadied, both short of its muzzle.
  */
 export function weaponProblems(
-  content: Pick<Content, 'characters' | 'enemies' | 'weapons'>,
+  content: Pick<Content, 'characters' | 'enemies' | 'drones' | 'weapons'>,
 ): string[] {
   const { enemies, weapons } = content;
   const problems: string[] = [];
@@ -609,6 +686,7 @@ export function weaponProblems(
   problems.push(...weapons.flatMap(fireProblems));
   problems.push(...weapons.flatMap(salvoProblems));
   problems.push(...enemyWeaponProblems(content));
+  problems.push(...droneWeaponProblems(content));
 
   for (const { id, points } of weapons) {
     if (!(points.grip < points.support && points.support < points.muzzle)) {

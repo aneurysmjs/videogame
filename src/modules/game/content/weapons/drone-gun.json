@@ -1,0 +1,34 @@
+{
+  "id": "drone-gun",
+  "label": "Drone gun",
+  "notes": "What a drone fires: the Sentinel carries it (its weapons, in content/drones/). Its shots are thin and cyan, so they are told from the player's own. In a drone's hands its fire's mode means nothing: a drone fires at its rate when it is its turn in the squad (the squad's gap between turns). It has no model and nobody holds it: its look, points and cut face are here because every weapon has them, and nothing reads them while a drone carries it.",
+  "look": {
+    "body": "#3b4a5a",
+    "accent": "#7df9ff",
+    "bulk": 0.6
+  },
+  "points": {
+    "grip": 0.08,
+    "support": 0.16,
+    "muzzle": 0.3
+  },
+  "shot": {
+    "color": "#7df9ff",
+    "impactColor": "#d6fdff",
+    "width": 0.05,
+    "length": 0.7,
+    "impactSize": 0.18
+  },
+  "cutFace": {
+    "color": "#2c3640",
+    "glow": "#b5f4ff"
+  },
+  "tuning": {
+    "speed": 60,
+    "damage": 25
+  },
+  "fire": {
+    "mode": "automatic",
+    "rate": 25
+  }
+}

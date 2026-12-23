@@ -17,15 +17,18 @@ import {
   type DroneShot,
   type DroneTargeting,
   type DroneTuning,
+  type DroneWeapon,
   markOf,
   resizeDrones,
   routeOf,
   type SquadPlan,
   type SquadTuning,
   stepDrones,
+  weaponOfKind,
 } from '@/modules/game/lib/drones';
 import { enemyBox, type Target } from '@/modules/game/lib/enemies';
-import { TEST_DRONE, TEST_TUNING } from '@/modules/game/lib/fixtures';
+import { intervalOf } from '@/modules/game/lib/fire';
+import { TEST_DRONE, TEST_DRONE_GUN, TEST_TUNING } from '@/modules/game/lib/fixtures';
 import type { Box, Colliders, Vec3 } from '@/modules/game/lib/level';
 import {
   createPlayerState,
@@ -37,30 +40,55 @@ import { EMPTY_FLIGHT, launch, stepFlight } from '@/modules/game/lib/shooting';
 
 const DT = 1 / 60;
 /**
- * One type of drone's settings and the squad's, as one: what the drones' tuning was before there
- * were types, so a test changes either with one spread (`{ ...DRONES, count: 1 }`).
+ * One type of drone's settings, its gun's fire rate and the squad's, as one: what the drones'
+ * tuning was before there were types (the rate was their `fireInterval` then, 60 over it), so a
+ * test changes any of them with one spread (`{ ...DRONES, count: 1 }`).
  */
-type Tuned = DroneTuning & SquadTuning;
+interface Tuned extends DroneTuning, SquadTuning {
+  /** Its gun's shots a minute: `TEST_DRONE_GUN`'s, as `TEST_TUNING` tunes it, unless changed. */
+  rate: number;
+}
 
 const TYPE = TEST_DRONE.id;
-const DRONES: Tuned = { ...TEST_TUNING.drones[TYPE], ...TEST_TUNING.squad };
+
+/** The test drone's gun as `TEST_TUNING` tunes it: 60 m/s, 25 damage, 25 shots a minute. */
+const GUN: DroneWeapon = {
+  tuning: TEST_TUNING.weapons[TEST_DRONE_GUN.id],
+  fire: { ...TEST_DRONE_GUN.fire, ...TEST_TUNING.fires[TEST_DRONE_GUN.id] },
+};
+
+const DRONES: Tuned = { ...TEST_TUNING.drones[TYPE], ...TEST_TUNING.squad, rate: GUN.fire.rate };
+
+/** The test drone's gun, firing `rate` shots a minute. */
+function gunAt(rate: number): DroneWeapon {
+  return { ...GUN, fire: { ...GUN.fire, rate } };
+}
 
 /** `count` drones, all of the one type, in lane order. */
 function typesOf(count: number): string[] {
   return Array.from({ length: count }, () => TYPE);
 }
 
-/** A type `id` with the test drone's capabilities (`changes` aside), tuned as `tuning` says. */
+/**
+ * A type `id` with the test drone's capabilities and its gun (`changes` aside), tuned as `tuning`
+ * says.
+ */
 function kindOf(id: string, tuning: DroneTuning, changes: Partial<DroneKind> = {}): DroneKind {
   const { movement, targeting, abilities } = TEST_DRONE;
 
-  return { id, tuning, movement, targeting, abilities, ...changes };
+  return { id, tuning, movement, targeting, abilities, weapon: GUN, ...changes };
 }
 
-/** Each type `tunings` names, by its id, with the test drone's capabilities. */
-function kindsOf(tunings: Readonly<Record<string, DroneTuning>>): DroneKinds {
+/**
+ * Each type `tunings` names, by its id, with the test drone's capabilities and its gun: at the rate
+ * a `Tuned` says, else its own.
+ */
+function kindsOf(tunings: Readonly<Record<string, DroneTuning | Tuned>>): DroneKinds {
   return Object.fromEntries(
-    Object.entries(tunings).map(([id, tuning]) => [id, kindOf(id, tuning)]),
+    Object.entries(tunings).map(([id, tuning]) => [
+      id,
+      kindOf(id, tuning, 'rate' in tuning ? { weapon: gunAt(tuning.rate) } : {}),
+    ]),
   );
 }
 
@@ -374,7 +402,7 @@ describe('shooting', () => {
     expect(Math.max(...gaps)).toBeLessThan(DRONES.volleyGap + 3 * DT);
   });
 
-  it('makes each drone wait out its own fire interval', () => {
+  it('makes each drone wait out its gun’s interval', () => {
     const { history, shots } = run(createDrones(at(0, 0), 0, squadOf(DRONES)), {
       steps: 6 * SECOND,
       who: owner(),
@@ -395,7 +423,7 @@ describe('shooting', () => {
 
     for (const steps of firedAt.values()) {
       for (const [i, step] of steps.slice(1).entries()) {
-        expect((step - steps[i]) * DT).toBeGreaterThanOrEqual(DRONES.fireInterval - DT / 2);
+        expect((step - steps[i]) * DT).toBeGreaterThanOrEqual(intervalOf(GUN.fire) - DT / 2);
       }
     }
   });
@@ -429,7 +457,7 @@ describe('shooting', () => {
 
     expect(shots.length).toBeGreaterThan(0);
 
-    let flight = launch(EMPTY_FLIGHT, shots[0].shot, DRONE.shotSpeed).state;
+    let flight = launch(EMPTY_FLIGHT, shots[0].shot, GUN.tuning.speed).state;
     const hits: number[] = [];
 
     for (let step = 0; step < SECOND; step++) {
@@ -437,7 +465,7 @@ describe('shooting', () => {
         level: open,
         dt: DT,
         targets: [enemy],
-        lifetime: droneShotLifetime(DRONES),
+        lifetime: droneShotLifetime(DRONES, GUN.tuning),
       });
       flight = flown.state;
       hits.push(...flown.hits);
@@ -698,8 +726,9 @@ describe('lifting the owner on a jump made in the air', () => {
   });
 
   it('holds the fire of the two under her feet, while the others go on shooting', () => {
-    // Every drone fires every step, at an enemy in reach of them all.
-    const eager = { ...DRONES, fireInterval: 0, volleyGap: 0 };
+    // Every drone fires every step, at an enemy in reach of them all: a gun with no wait between
+    // shots (60 over Infinity is 0) and no gap between turns.
+    const eager = { ...DRONES, rate: Infinity, volleyGap: 0 };
     const { owners, shots } = lift({ tuning: eager, targets: [enemyAt(0, 0, -5)] });
 
     for (const [step, who] of owners.entries()) {
@@ -982,14 +1011,14 @@ describe('tuning', () => {
 
     expect(shots.length).toBeGreaterThan(0);
 
-    let flight = launch(EMPTY_FLIGHT, shots[0].shot, DRONE.shotSpeed).state;
+    let flight = launch(EMPTY_FLIGHT, shots[0].shot, GUN.tuning.speed).state;
     const hits: number[] = [];
     for (let step = 0; step < SECOND; step++) {
       const flown = stepFlight(flight, {
         level: open,
         dt: DT,
         targets: [enemy],
-        lifetime: droneShotLifetime(far),
+        lifetime: droneShotLifetime(far, GUN.tuning),
       });
       flight = flown.state;
       hits.push(...flown.hits);
@@ -1011,9 +1040,10 @@ describe('tuning', () => {
     expect(shots).toHaveLength(4);
   });
 
-  it('goes by a new fire interval at once, not after the old one runs out', () => {
-    const slow = tuned({ fireInterval: 6, volleyGap: 0 });
-    const fast = tuned({ fireInterval: 0.5, volleyGap: 0 });
+  it('goes by its gun’s new fire rate at once, not after the old wait runs out', () => {
+    // 10 shots a minute is a shot every 6 s; 120, every half second.
+    const slow = tuned({ rate: 10, volleyGap: 0 });
+    const fast = tuned({ rate: 120, volleyGap: 0 });
     const enemy = [enemyAt(0, 0, -6)];
     const fired = run(createDrones(at(0, 0), 0, squadOf(slow)), {
       steps: 1,
@@ -1239,5 +1269,82 @@ describe('types of drone', () => {
 
   it('refuses a type it has no settings for', () => {
     expect(() => droneKindOf(kindsOf({ [TYPE]: DRONES }), 'nobody')).toThrow(/nobody/);
+  });
+});
+
+describe('its weapon', () => {
+  const UNARMED = 'unarmed';
+  /** An enemy 6 m out along −z: in reach of every lap, with nothing in the way. */
+  const enemy = [enemyAt(0, 0, -6)];
+
+  /** The shots one drone fires in `seconds` at that enemy, its gun firing `rate` a minute. */
+  function shotsOfOne(rate: number, seconds: number): number {
+    const tuning = { ...DRONES, count: 1, volleyGap: 0, rate };
+
+    return run(createDrones(at(0, 0), 0, squadOf(tuning)), {
+      steps: seconds * SECOND,
+      targets: enemy,
+      tuning,
+    }).shots.length;
+  }
+
+  it('fires as often as its gun’s rate says', () => {
+    // 30 a minute is a shot every 2 s: at 0, 2 and 4 s. 60 a minute, every second.
+    expect(shotsOfOne(30, 6)).toBe(3);
+    expect(shotsOfOne(60, 6)).toBe(6);
+    // The test gun's own 25 a minute is a shot every 2.4 s, as the drone's wait was before.
+    expect(intervalOf(GUN.fire)).toBe(2.4);
+    expect(shotsOfOne(GUN.fire.rate, 6)).toBe(3);
+  });
+
+  it('flies its shots through its range and a little beyond, at its gun’s speed', () => {
+    const lifetime = droneShotLifetime(DRONES, GUN.tuning);
+
+    expect(lifetime).toBe((DRONES.range + DRONE.shotOverreach) / GUN.tuning.speed);
+    expect(droneShotLifetime(DRONES, { ...GUN.tuning, speed: GUN.tuning.speed / 2 })).toBe(
+      lifetime * 2,
+    );
+    expect(droneShotLifetime({ ...DRONES, range: 20 }, GUN.tuning)).toBeGreaterThan(lifetime);
+  });
+
+  it('never fires with none, and still aims and faces what it would shoot at', () => {
+    const squad: SquadPlan = {
+      types: typesOf(4).map(() => UNARMED),
+      kinds: { [UNARMED]: kindOf(UNARMED, DRONES, { weapon: null }) },
+    };
+    const { drones, shots } = run(createDrones(at(0, 0), 0, squad), {
+      steps: 5 * SECOND,
+      targets: enemy,
+      kinds: squad.kinds,
+    });
+
+    expect(shots).toEqual([]);
+    for (const drone of drones) {
+      expect(drone).toMatchObject({ target: 0, sinceShot: Infinity });
+      expect(Math.abs(Math.abs(drone.facing) - Math.PI)).toBeLessThan(0.5);
+    }
+  });
+
+  it('leaves the turns to those that carry one: an unarmed drone never holds them up', () => {
+    const squad: SquadPlan = {
+      types: [TYPE, UNARMED, UNARMED, UNARMED],
+      kinds: {
+        ...kindsOf({ [TYPE]: DRONES }),
+        [UNARMED]: kindOf(UNARMED, DRONES, { weapon: null }),
+      },
+    };
+    const { shots } = run(createDrones(at(0, 0), 0, squad), {
+      steps: 6 * SECOND,
+      targets: enemy,
+      kinds: squad.kinds,
+    });
+
+    // The one armed drone fires as it would alone: every 2.4 s, at 0, 2.4 and 4.8 s.
+    expect(shots.map(({ shot }) => shot.type)).toEqual([TYPE, TYPE, TYPE]);
+  });
+
+  it('is given to the step by the type that fired, and refused for a type with none', () => {
+    expect(weaponOfKind(kindOf(TYPE, DRONES))).toBe(GUN);
+    expect(() => weaponOfKind(kindOf(UNARMED, DRONES, { weapon: null }))).toThrow(/unarmed/);
   });
 });

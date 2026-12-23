@@ -978,15 +978,6 @@ export const TUNING_FIELDS: TuningFields = {
       step: 1,
       unit: 'm',
     },
-    {
-      key: 'fireInterval',
-      label: 'tuning.drones.fireInterval.label',
-      hint: 'tuning.drones.fireInterval.hint',
-      min: 0.2,
-      max: 6,
-      step: 0.1,
-      unit: 's',
-    },
   ],
   // The squad's rows keep the text they had while they were the drones' (`tuning.drones.…`).
   squad: [
