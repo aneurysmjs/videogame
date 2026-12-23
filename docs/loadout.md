@@ -1,6 +1,6 @@
 # The loadout screen (`src/modules/loadout/`)
 
-The screen a player picks her loadout on before a game, her character then her weapons: phase 4
+The screen a player picks her loadout on before a game, her character, her weapons and her drones: phase 4
 of the owner's loadout spec (2026-12-21), shown at `/` since phase 5 (2026-12-21, the last): once
 signed in, the screen comes before the first game of a visit, Enter starts a game with the pick,
 and "Change loadout" on the exit screen and in the pause menu brings it back (see "The flow at
@@ -9,8 +9,8 @@ and "Change loadout" on the exit screen and in the pause menu brings it back (se
 phase 5 of the owner's character system (2026-12-22), on the screen since phase 6 (2026-12-22):
 from two characters, a Character section above the weapons (see "The characters' picker"), the
 one picked shown large, his whole body, since phase 7 (2026-12-23). A loadout names her drones
-too since phase 4 of the drone plan (2026-12-23), and the screen shows nothing of them yet: it
-keeps them (see "The pick, kept").
+too since phase 4 of the drone plan (2026-12-23), and since phase 6 (2026-12-23) the screen picks
+them: from two types of drone, a Drones section under the weapons (see "Her drones").
 
 ## What it holds
 
@@ -20,6 +20,9 @@ src/modules/loadout/
   lib/picker.ts                # targetSlot, chooseSlot, pressItem, slotsOf, PickProblem: picking, pure
   lib/weaponCatalog.ts         # her weapons as a catalog (weaponCatalog), its groups, problems worded
   lib/weaponStats.ts           # WeaponStats, WEAPON_STATS, weaponStats, sustainedDamage
+  lib/droneCatalog.ts          # her drones as a catalog (droneCatalog), what each does
+                               #   (DRONE_CAPABILITY_KEYS, droneLines), dronesCounted, problems worded
+  lib/droneStats.ts            # DroneStats, DRONE_STATS, droneStats
   lib/characterCatalog.ts      # CharacterStats, CHARACTER_STATS, characterStats, characterCatalog
   lib/startingLoadout.ts       # keptLoadout, startingLoadout, startingCharacter: what the screen
                                #   opens with, and on whom
@@ -30,15 +33,19 @@ src/modules/loadout/
   infra/loadout.storage.ts     # readPick, savePick, readLastCharacter, saveLastCharacter,
                                #   parsePicks (localStorage)
   hooks/useLoadoutPick.ts      # the pick on the screen: read once as it opens, kept on each change,
-                               #   pickWeapons and pickCharacter
+                               #   pickWeapons, pickDrones and pickCharacter
   components/SlotPicker.tsx    # the generic picker: slots, a status line, the catalog's cards
   components/StatTable.tsx     # an item's numbers by its kind's rows
+  components/LetterTile.tsx    # a label's first letter on a tile, two wide to three high: what
+                               #   stands in for a picture (a character's portrait, every drone's)
   components/WeaponStep.tsx    # the Weapons section: her arsenal in the picker
+  components/DroneStep.tsx     # the Drones section: every type of drone in the picker
   components/CharacterPicker.tsx # the characters: the one picked shown large (his whole body,
                                #   his name, his numbers) over radio cards with his portrait
-  components/LoadoutScreen.tsx # the screen: its bar (title, who plays and what, Start) over the
-                               #   Character section (from two characters) and the Weapons
-                               #   section, on his kept pick
+  components/LoadoutScreen.tsx # the screen: its bar (title, who plays and what, his drones, Start)
+                               #   over the Character section (from two characters), the Weapons
+                               #   section and the Drones section (from two types of drone), on
+                               #   his kept pick
 ```
 
 ## The lines it keeps
@@ -66,11 +73,17 @@ src/modules/loadout/
   drone plan did change the game: a loadout names her drones (`Loadout.drones`, as many as her
   `carries.drones`, a type more than once), `loadoutProblems` checks them, and each character's
   own flies two Sentinels, so the content hash changed (see
-  [docs/game/enemies-and-drones.md](game/enemies-and-drones.md)'s "Who flies").
+  [docs/game/enemies-and-drones.md](game/enemies-and-drones.md)'s "Who flies"). Phase 6 (the
+  Drones section) changed nothing of the game: no file of `src/modules/game/` nor of `server/`
+  changed (`git diff --stat main -- src/modules/game server` showed nothing), so the content
+  hash, the rules hash, the levels' content versions and the game server's bundle are as they
+  were. Its numbers come from `droneKindsOf` and `settingsReadBy`, its problems from
+  `loadoutProblems`.
 
 ## The generic picker: slots filled from a catalog
 
-It knows nothing of weapons, so a drone's bays will use it as it is. The characters do not: one
+It knows nothing of weapons: her drones use it too (phase 6 of the drone plan), with what the
+weapons' cards never set (see "What a card may add"). The characters do not: one
 of several is picked, which is a radio choice, and slots would only add clutter (a slot to
 target, its × and ← buttons, a line on where the next one goes) around one radio group. They are
 radio cards (see "The characters' picker"), reusing its items' shape and its `StatTable`.
@@ -90,23 +103,35 @@ radio cards (see "The characters' picker"), reusing its items' shape and its `St
     in the **target slot** (`targetSlot`): the slot chosen, else the first empty, else the last.
     Where each item is in one slot (`distinct`), a second press takes it out, unless a slot was
     chosen (it then moves there, the two changing places: `putInSlot`). Where an item may be in
-    many (a drone's bays), each press puts in one more (`pressItem`).
+    many (her drones' slots), each press puts in one more (`pressItem`).
   - **The slots are a radio group**: the checked one is the target; a click, a tap or the arrow
     keys choose one (`chooseSlot`: a filled one, or none). An empty slot past the first is
     disabled (slots fill with no gaps). Every edit lets go of the slot chosen.
-  - A slot's **×** button empties it (`removeFromSlot`); the focus goes back to the slot. Its **←** button moves its item to the slot before
-    (`swapSlots`), where places mean something (`ordered`): her second weapon onto key 1.
+  - A slot's **×** button empties it (`removeFromSlot`); the focus goes back to the slot. Its
+    **←** button moves its item to the slot before (`swapSlots`), where places mean something
+    (`ordered`): her second weapon onto key 1. Its words (`PickerText.move`) are needed only
+    there: a kind whose places mean nothing (her drones) gives none, and no ← is drawn.
   - **A status line** (`role="status"`, the slots' description) says where the next item goes, or
     what is wrong with the pick (`PickProblem`: a key, a count, the items' labels joined by
     `Intl.ListFormat`). A screen reader hears each change.
+- **What a card may add** (phase 6 of the drone plan, for her drones; her weapons' cards set none
+  of it, so they are as they were, a button then a stat table, which a test holds):
+  - **What it does**: an item's `lines` (keys of `src/locales/`, a line each), a list under its
+    numbers, past a rule.
+  - **Its letter**: the picker's `letterTiles` puts each item's first letter on a tile beside the
+    rest of its card (`LetterTile`, 64 by 96 CSS px, the shape and size of a character's card
+    without a portrait), `aria-hidden`.
 - **Not a react-hook-form form** (the owner's choice): the pick is one value changed by buttons,
   not fields typed in, and its rule is `loadoutProblems`, not a zod schema (a resolver would only
   wrap it). As the settings' `ChoiceGroup`, a choice applies as it is made. The pick is parsed by
   the zod schema where it is kept (`infra/`).
 - **Accessibility**: native radios and buttons; a card's button names its weapon and the keys it
   is on ("Laser Key 2"), pressed while carried (`aria-pressed`, only where an item is in one slot);
-  the icon buttons have labels; focus rings on the slot, the card and each button; 44 px targets
-  on the slots and their buttons, a whole card on the catalog.
+  a drone's names its type and the slots it fills ("Sentinel Slot 1 Slot 2"), never pressed (a
+  type is in as many slots as she likes); after the button a screen reader reads the card's
+  numbers (a description list) and then, for a drone, what it does (a list); the letter tile is
+  hidden from it. The icon buttons have labels; focus rings on the slot, the card and each button;
+  44 px targets on the slots and their buttons, a whole card on the catalog.
 
 ## Her weapons: the adapter
 
@@ -117,7 +142,7 @@ radio cards (see "The characters' picker"), reusing its items' shape and its `St
 - **`weaponPickProblems(weapons, { content, character })`**: `loadoutProblems` (the one rule)
   worded for a player (`WEAPON_PROBLEM_KEYS`): none picked, over her cap (counting it), not hers,
   on two keys, two beams, a character that cannot be played. Her drones' problems are left out:
-  the screen picks none, and keeps whatever she flies (`startingLoadout`). The keys are `none_picked` and
+  they are the Drones section's (`dronePickProblems`). The keys are `none_picked` and
   `over_cap`, not `too_few` and `too_many`: a key ending in a plural form's name is read as that
   form by the locale test.
 - **`WeaponStep`**: her keys as slots under `loadoutRulesOf(character).weapons`, her arsenal in
@@ -153,6 +178,74 @@ launcher 40 blast and 10 direct over 3.5 m, 20 a minute, 60 m; her grenade launc
 charge, 120 m, a magazine of 1 reloaded in 1.5 s (no fire rate nor damage a second: it fires
 once its charge is full, not at a rate). A weapon retuned in the editor shows its new numbers:
 the screen is given the tuning.
+
+## Her drones
+
+Phase 6 of the drone plan (2026-12-23, the owner's spec): a Drones section under the weapons,
+where a player fills her drone slots (2 for Alice and Moltar) with Sentinels and Medics. Each
+character's own loadout still flies two Sentinels, so a player who changes nothing flies what she
+flew before. The game has taken a loadout with drones since phase 4, and flown Medics since phase
+5: nothing of it changed.
+
+- **When it shows**: from two types of drone (two ship: the Sentinel and the Medic), as the
+  Character section shows from two characters, and only for a character with slots
+  (`carries.drones` above 0). Otherwise the screen is as it was, and she flies her own drones
+  (`startingLoadout`).
+- **`droneCatalog({ content, tuning })`**: every type of `content/drones/`, in its order, each by
+  its id and label, in the group of its `role`. The groups are `DRONE_ROLES` in their order
+  (Assault, Defense, Support, Recon, Heavy, Utility), an empty one left out (`groupsOf`): two show
+  now. Each role has a title and a line in `DroneStep`'s words (`PickerText<DroneRole>`, so every
+  role must have them), so a new type of any role needs no code. Every type there is may be picked
+  by every character who flies drones: there is no list of a character's own.
+- **Its numbers** (`DRONE_STATS`, a `StatFields<DroneStats>` built as `WEAPON_STATS` is, and
+  `droneStats(kind)`), read through `droneKindsOf({ content, tuning })` (`lib/droneKinds.ts`),
+  never a second reading of the file, so an admin's draft shows its numbers. Which rows a type has
+  comes from its weapon and `settingsReadBy`:
+
+  | Row              | From                         | Shown for                             |
+  | ---------------- | ---------------------------- | ------------------------------------- |
+  | Damage           | its weapon's `tuning.damage` | a type that carries a weapon          |
+  | Fire rate (/min) | its weapon's `fire.rate`     | a type that carries a weapon          |
+  | Shot speed (m/s) | its weapon's `tuning.speed`  | a type that carries a weapon          |
+  | Range (m)        | its `tuning.range`           | a targeting that reads it (`nearest`) |
+  | Repair rate (/s) | its `tuning.repairRate`      | an ability that reads it (`repair`)   |
+  | Repair range (m) | its `tuning.repairRange`     | an ability that reads it (`repair`)   |
+
+  As shipped: the Sentinel 25, 25 a minute, 60 m/s and 11 m; the Medic 4 a second within 6 m,
+  alone. A setting every file has but none of a type's capabilities reads (the Sentinel's repair,
+  the Medic's range) is not shown: it changes nothing the type does. The rows reuse the weapons'
+  words where a number is the same thing (`loadout.stat.damage`, `fire_rate`, `shot_speed`,
+  `range`, and the units); Repair rate, Repair range and the unit "/s" are new. Digits follow the
+  editor's steps: none for the range (1 m a step), one for a repair (halves).
+
+- **What it does**, on its card under its numbers: a line for each of its capabilities, by kind
+  (`droneLines`: its movement, its targeting, then each ability). The words are
+  `DRONE_CAPABILITY_KEYS`, typed by `DroneCapabilityKind`, so a new kind fails to type-check until
+  it has them. The Sentinel: "Circles you", "Shoots the nearest enemy in range", "Lifts you on a
+  jump made in the air"; the Medic: "Keeps to a spot above you", "Never shoots", "Repairs you
+  while you are hurt".
+- **Its letter**: a tile with the first letter of its label (content, not translated),
+  `aria-hidden`, the shape of a character's without a portrait (`LetterTile`, which the
+  characters' picker uses too). No drone has a picture, and no file was added.
+- **`dronePickProblems(drones, { content, character })`**: `loadoutProblems`' drones part (the
+  one rule), worded for a player (`DRONE_PROBLEM_KEYS`, by a slot's check): mostly a slot left
+  empty by a × ("Pick a drone for every slot: you need them all to play."); also more than her
+  slots and a type there is not, which only a pick kept from before could have, and
+  `startingLoadout` repairs. A type in many slots is no problem (a bag). A character there is not
+  is said by her weapons' problems. The keys are `unfilled` and `over_slots`, not `too_few` and
+  `too_many`: a key ending in a plural form's name is read as that form by the locale test.
+- **`DroneStep`**: a heading ("Your drones"), a line ("Pick 2 drones to fly with you. A type can
+  fill more than one slot.", with one and other plural forms), then `SlotPicker` as it is, under
+  `loadoutRulesOf(character).drones` (as many as her slots, no fewer, a type more than once,
+  places meaning nothing), with `letterTiles`. So a press fills the target slot (the chosen one,
+  else the first empty, else the last), a slot's × empties it, and there is no ← button. Its words
+  are `loadout.drones.*` ("Your drone slots", "Slot 1", "The next drone you pick goes in slot
+  2.") and `loadout.role.*`. It keeps no pick of its own, and is keyed by the character, as
+  `WeaponStep` is (`drones:<id>`, as the two are siblings), so the slot chosen is let go of on a
+  switch.
+- **`dronesCounted(drones, { content })`**: the types of a pick in the content's order (not the
+  pick's: places in it mean nothing), each with how many slots it fills: the bar's sentence (see
+  "The flow at `/`").
 
 ## The characters' picker
 
@@ -226,7 +319,10 @@ small.
   `character` is: a pick saved before them reads as none picked, and the screen opens with her
   own. A list that does not parse (not an array, a bad id, past 16) is also none picked and
   loses nothing else (`.catch(undefined)`): her weapons are kept. `savePick` writes them, and
-  `pickWeapons` keeps them as it changes her weapons. The code deployed before them reads a pick
+  `pickWeapons` keeps them as it changes her weapons. Since phase 6 a player picks them:
+  `useLoadoutPick`'s `pickDrones(drones)` shows them at once and keeps them (`savePick`), her
+  weapons left as they are. Each character keeps his own drones, as he keeps his weapons:
+  `pickCharacter` opens on his kept pick, or his own (`startingLoadout`). The code deployed before them reads a pick
   with them (its pick is a `z.object`: a test holds that with a copy of its schemas), and its
   `savePick` writes one without them, which only means flying her own.
 - **The character picked last** (`character`, phase 5 of the character system) is a field a
@@ -280,17 +376,25 @@ src/modules/game/infra/loadEngine.ts # loadEngine, preloadEngine: the engine fet
 - **One screen, no steps**: the bar at its top; under it, from two characters, the **Character**
   section (an h2 "Character", the line "Each character keeps the weapons you picked for them.",
   then `CharacterPicker`, which the h2 names: `labelledBy`, so the word shows once); then the
-  **Weapons** section (`WeaponStep`). With one character the screen is as it was before phase 6.
+  **Weapons** section (`WeaponStep`); then, from two types of drone and for a character with
+  slots, the **Drones** section (`DroneStep`, phase 6 of the drone plan: see "Her drones"), while
+  which the Character section's line is "Each character keeps the weapons and drones you picked
+  for them.". With one character the screen is as it was before phase 6 of the character system.
   There is no step bar.
 - **The screen's bar** (`LoadoutScreen`, given `onStart`): at its top, kept in view over a long
   catalog and wrapping on a phone, its title ("Loadout"), who plays and what he carries ("You
   play Moltar with Assault rifle and Grenade launcher.", `loadout.setup.playing`: the name is
   content, not translated, and the weapons are joined by `Intl.ListFormat`; with one character,
-  "You carry Assault rifle and Rocket launcher.") or, in red, what is wrong with the pick, and
-  **Start**.
+  "You carry Assault rifle and Rocket launcher."), and while the Drones section shows, a second
+  sentence on her drones ("Drones: Sentinel ×2." or "Drones: Sentinel and Medic.",
+  `loadout.setup.drones`: the types in the content's order, `dronesCounted`, each with ×n where it
+  fills more than one slot, a no-break space before the × so a name keeps its count as the line
+  wraps, joined by `Intl.ListFormat`); or, in red, what is wrong with the pick, in place of both
+  sentences (her weapons' problems first, then her drones'); and **Start**.
 - **A switch applies at once** (`useLoadoutPick`'s `pickCharacter`): the Weapons section shows
-  the new character's arsenal and cap, with his kept pick (or what of it still passes, else his
-  own). It is keyed by the character, so the slot chosen in it is let go of. The arrow keys
+  the new character's arsenal and cap, and the Drones section his slots, with his kept pick (or
+  what of it still passes, else his own). Each is keyed by the character, so the slot chosen in it
+  is let go of. The arrow keys
   switch inside the Character group, as radios do, and the Weapons section follows: there is no
   key handler over the screen (her keys' slots are radios too, and their arrows are theirs).
 - **The character played last**: each time the screen shows (the first time in a visit, after
@@ -302,9 +406,11 @@ src/modules/game/infra/loadEngine.ts # loadEngine, preloadEngine: the engine fet
   card or slot still does what it does there: there is no key handler over the screen. Start
   plays the pick while `loadoutProblems` finds nothing wrong with it (`startable`, `lib/start.ts`);
   otherwise it is `aria-disabled` (still in the tab order, still described by the line that says
-  why), and pressing it moves the focus to key 1's slot: the Weapons section's first radio,
-  reached through its `ref` (until phase 6 it was the screen's first radio, which from two
-  characters is a character's).
+  why), and pressing it moves the focus to the first slot of the first section with a problem:
+  key 1's slot for her weapons, the Weapons section's first radio, reached through its `ref`
+  (until phase 6 it was the screen's first radio, which from two characters is a character's);
+  for her drones (her weapons passing), her first drone slot, the Drones section's first radio
+  (phase 6 of the drone plan). Each is in its slots' group, which its status line describes.
 - **The game plays the pick** (`GameView`'s `loadout`), and takes the focus as it mounts, before
   the engine has loaded; Enter on it takes the mouse as a click does, so Enter on the screen, then
   Enter in the game, plays without the mouse. The game plays the pick's character: his model,
@@ -319,19 +425,21 @@ src/modules/game/infra/loadEngine.ts # loadEngine, preloadEngine: the engine fet
   run, whether the pick changed or not.
 - **The admin's game**: the same screen and the same cap. `AdminGame` stays mounted while the screen
   shows, so their draft is read once a visit, and `EditableGame` is handed the screen as a render
-  function (`setup`), which it calls with the editor's tuning: the screen's numbers, the characters'
-  and the weapons', are their draft's (`Home`'s screen takes the whole `Tuning`). After Start, the
+  function (`setup`), which it calls with the editor's tuning: the screen's numbers, the
+  characters', the weapons' and the drones', are their draft's (`Home`'s screen takes the whole
+  `Tuning`). After Start, the
   game with the studio's tools, as before. The studio imports nothing of the loadout: Home hands it
   the screen.
 - **Online and the leaderboard don't change**: `/play` never reads the loadout (online plays
-  Alice, the first character), and the leaderboard keeps one board per level, no character
-  recorded.
+  Alice, the first character; her drones online are phase 7 of the drone plan), and the
+  leaderboard keeps one board per level, no character nor drone recorded.
 - **The engine is fetched while she picks** (`preloadEngine`): once the screen shows and the
   browser is idle, `createGame`'s chunks (three.js, Rapier) are fetched, so the game starts sooner
   after Start. They are not in the first page load. `loadEngine` is the one way to them, for
   `GameView` and the workbench's Arena and Camera tabs.
 - **Accessibility**: Start is a button 44 px high, named "Start" and described by the bar's line
-  (who plays and what, or what is wrong); the Character section's h2 names its radio group;
+  (who plays and what, her drones, or what is wrong); the Character section's h2 names its radio
+  group;
   `aria-disabled` rather than `disabled`, so a keyboard reaches it and hears why; the focus goes to
   Start as the screen opens, and to the game as it mounts. The game's description
   (`game.view.label`) begins "Game. Click it or press Enter to take the mouse: …", and the pointer
@@ -347,11 +455,12 @@ src/modules/game/infra/loadEngine.ts # loadEngine, preloadEngine: the engine fet
   his card and the showcase have his letter (phase 7). Past four or so, the column of cards
   scrolls (a wide screen) and the row scrolls sideways; past about a dozen, they would want
   groups, as her weapons have.
-- **Drones**: a loadout names them since phase 4 of the drone plan, and `loadoutProblems`
-  checks them under `loadoutRulesOf(character).drones` (a bag: no order, a type more than once,
-  her `carries.drones` both its least and its most). What is left is a section: a catalog of the
-  drone types, her slots in the picker (its tests already play on 40 made-up drones in bays:
-  repeats, no toggle, no moves), and their problems worded as her weapons' are.
+- **Drones**: on the screen since phase 6 of the drone plan, a section (see "Her drones"). A new
+  type is a new file: its card, its group, its numbers and its lines come with it, with no change
+  here, unless it brings a new kind of capability (`DRONE_CAPABILITY_KEYS` then fails to
+  type-check until it has words) or a number no row shows (a row of `DRONE_STATS`). More slots (a
+  rank, later) need nothing here either: they are `loadoutRulesOf`'s. Pictures of drones would
+  take the letter tile's place, as a character's portrait does.
 - **Bigger catalogs**: the cards are not virtualized; past about 50 items, they should be.
 - **More steps**: none so far. The characters went on the same screen as a section, not a step
   (the owner's choice, phase 6 of the character system), Start staying in the bar above them.
@@ -414,6 +523,21 @@ by 902 (69,698 to 70,600: the twelve new keys in its three languages), the budge
 portrait's), and the framing is a chunk of its own, 153 bytes (`portraitView` and the picture's
 size, which the tab and the preview both read). No dependency was added.
 
+Phase 6 of the drone plan (the Drones section), `main` before and after (`pnpm build`; the
+scripts and module preloads the shell names, each gzipped, counted afresh: this count gives
+`main` 455.9 KB, so it is not to be set beside the figures above). The JS a player's first page
+loads grew by 2.8 KB gzipped, from 455.9 KB to 458.7 KB (23 files to 24); all of the build's JS
+by 3.4 KB (2,405.7 KB to 2,409.1 KB).
+
+- **`droneKindsOf` is in a module of its own, `lib/droneKinds.ts`** (a chunk of 235 bytes, shared
+  with the engine). The screen first imported it from `lib/game.ts`: the engine uses the whole of
+  that module, so the bundler put it whole (14.6 KB) in a chunk the two shared, in the first page,
+  and the first page grew by 17.3 KB. With the move, `lib/game.ts` is back in the engine's chunk
+  alone, which a player fetches while she picks (`preloadEngine`).
+- The i18n chunk, by 1.5 KB: the 34 new keys in the three languages it holds.
+- The routes' chunk, by 966 bytes: the section, the catalog, its numbers and the letter tile.
+- `badge`, by 22 bytes; the stylesheet by 13. No dependency was added.
+
 ## Tests
 
 - `lib/picker.test.ts`: the made-up catalog of 40 (groups, `itemOf`), the target slot, pressing
@@ -425,6 +549,16 @@ size, which the tab and the preview both read). No dependency was added.
   language).
 - `lib/weaponCatalog.test.ts`: her arsenal as a catalog, its groups, its numbers as tuned, a
   missing file; every problem worded.
+- `lib/droneStats.test.ts` (phase 6 of the drone plan, on `TEST_MEDIC_CONTENT`): the Sentinel's
+  four rows and the Medic's repair alone, as tuned; no weapon's rows for a type with none; a
+  range, a damage, a speed and a rate retuned; a setting no capability reads left out; a type
+  that both aims and repairs; the table's rows (each once, each some type's, named with their
+  units in every language).
+- `lib/droneCatalog.test.ts`: every type in its order, grouped by role in the roles' order, an
+  empty role left out (with a third, made-up type of another role); each type's numbers as tuned
+  (a range retuned shows); its lines by kind, and words for every kind in every language; the
+  types of a pick counted in the content's order; every problem worded (a slot empty counting her
+  slots, too many, a type there is not), none for a bag, none for a character there is not.
 - `lib/startingLoadout.test.ts`: what is kept of a pick, and what the screen opens with (her own
   whole; one over her cap held to it); her drones (an old pick's are her own, kept ones, trimmed,
   too few or gone keeping her weapons, always passing); the character it opens on (kept, gone,
@@ -442,7 +576,9 @@ size, which the tab and the preview both read). No dependency was added.
 - `hooks/useLoadoutPick.test.ts` (`TEST_TWO_CHARACTERS`): the character given first whoever was
   picked last; switching back and forth brings each his own weapons, never the other's, and
   keeps both; the one picked again changes and keeps nothing; her drones kept as her weapons
-  change.
+  change. Since phase 6 of the drone plan (both types of drone): her drones picked shown and kept
+  with her weapons as they were; each character's own drones, switching back and forth; her
+  drones read back as the screen opens again.
 - `components/CharacterPicker.test.tsx`: through the DOM with `user-event`: the group and which
   radio is checked, the group named by `labelledBy` (no legend then), the numbers describing it, the
   check, a click on a name, a tap on the numbers, Tab and the arrow keys, her alone, a character
@@ -464,8 +600,23 @@ size, which the tab and the preview both read). No dependency was added.
   the character picked; the character it is given opened on; and Start with nothing picked
   focusing key 1's slot, not a character's radio. Since phase 7: the portraits it is given
   handed to the cards, his letter for one without. Since phase 4 of the drone plan: a kept pick
-  flying a type there is not starts with her own drones.
-- `home/components/Home.test.tsx` (the shipped `CONTENT`: Alice and Moltar): the screen first
+  flying a type there is not starts with her own drones. Since phase 6 of the drone plan
+  (`TEST_TWO_CHARACTERS` with `TEST_MEDIC_CONTENT`'s two types, each query inside the Drones
+  section): no section with one type, nor for a character with no slots (who plays with none);
+  with two, the section under her weapons, her four slots filled with her own, two groups, the
+  Character section's new line; each type's letter, numbers as tuned and lines; a card's button
+  named by its type and its slots, never pressed, and a weapon's card as it was (a button, then a
+  stat table); a press filling the last slot, a chosen slot taking the next press; a × leaving
+  too few, its status line and the bar's red line saying so, Start dimmed and taking her to her
+  first drone slot, the next press filling the empty one; her weapons' problem said first and
+  focused first, then her drones'; the bar's ×4, then "×3 and"; the list in Spanish and Russian;
+  her drones kept and opened on again; each character's own drones on a switch; Start playing the
+  drones picked. `SlotPicker.test.tsx` (the made-up kind): no words for a move needed where none
+  is drawn; an item's lines under its numbers, and none for an item without; each card's letter,
+  hidden, its button named as before; no letter and no lines where the kind gives none.
+- `home/components/Home.test.tsx` (the shipped `CONTENT`: Alice and Moltar, the Sentinel and the
+  Medic; since phase 6 of the drone plan the bar it reads on a reload ends "Drones: Sentinel
+  ×2."): the screen first
   (Start focused, the engine preloaded), Enter starting the game with the pick, Change loadout
   back to the screen and a new pick played, a reload on the last pick, another player's own
   screen, the admin's screen on their draft's numbers and the draft read once through Change
@@ -573,3 +724,20 @@ showed a "Z" on the muted tile, and so did the showcase once she was picked. Por
 workbench saved `zara.webp` (Alice's bytes: the same model and look), and her card and the showcase
 showed it, with no code changed. With her file deleted and her picture left,
 `game/infra/portraits.test.ts` failed on it; both were deleted.
+
+Phase 6 of the drone plan (the Drones section): a scratch Vite config (its own cache, the
+repository's `src` as `@`, the engine swapped for a stand-in with frozen enemies and her
+untouchable, the pointer lock stubbed) serving a page with the real `LoadoutScreen` on `CONTENT`,
+`DEFAULT_TUNING` and `PORTRAITS`, then the real `GameView` with the pick Start gave; headless
+Chrome, muted; at 1280 × 900 and at 390 × 844 with touch, light and dark. With nothing kept, the
+bar read "You play Alice with Assault rifle and Rocket launcher. Drones: Sentinel ×2.", and the
+Drones section sat under the weapons: "Your drones", "Pick 2 drones to fly with you. A type can
+fill more than one slot.", two slots of Sentinels, then Assault (the Sentinel: its S tile, 25, 25
+/min, 60 m/s, 11 m, its three lines) and Support (the Medic: its M tile, 4 /s, 6 m, its three
+lines). A press on the Medic put it in slot 2, the Sentinel's card badged Slot 1 alone and the
+Medic's Slot 2, and the bar read "Drones: Sentinel and Medic."; on the phone the bar's two
+sentences wrapped over two lines, Start under them, and the cards kept the tile beside the rest.
+Slot 1's × left "Slot 2 Empty" and "Pick a drone for every slot: you need them all to play." in
+red, in the slots' status line and in the bar. Enter on Start with a Sentinel and a Medic handed
+the game `["sentinel", "medic"]`: the Sentinel lapped her with its cyan ring, and the Medic hung
+high over her left shoulder with its green ring.

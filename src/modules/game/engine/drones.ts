@@ -22,6 +22,16 @@ export interface DroneSyncParams {
   kinds: DroneKinds;
   /** Their owner, as the state has them: whom one repairs (`repairsOwner`). */
   patient: Patient;
+  /** Their owner as drawn this frame: where the beam of one repairing them ends. */
+  owner: DrawnOwner;
+}
+
+/** A drones' owner as drawn: her model's feet and height, this frame. */
+export interface DrawnOwner {
+  /** Her feet, where her model stands (between the last two steps, as she is drawn). */
+  feet: THREE.Vector3;
+  /** How tall her model is drawn, in metres (her character's `height`). */
+  height: number;
 }
 
 export interface DroneView {
@@ -31,7 +41,7 @@ export interface DroneView {
    * the player (by `fade`), and `powered` is whether their owner is up: without power their eyes
    * go dark. One that is lifting its owner (`Drone.lifting`) flares and burns a jet under it. One
    * repairing them (`repairsOwner`, from the state with `kinds` and `patient`, as the rules ask it)
-   * shows its type's repairing colour.
+   * shows its type's repairing colour, and a beam from it to their chest (`owner`, as drawn).
    */
   sync(frame: DroneSyncParams): void;
   dispose(): void;
@@ -116,6 +126,50 @@ function jetShape(): THREE.BufferGeometry {
   return geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
 }
 
+/**
+ * The beam from a drone repairing its owner (`repairsOwner`) to her chest: what shows that it heals
+ * her. A thin glow in its type's repairing colour, breathing, with motes of light running down it
+ * to her, unlit like the jet: no light, nothing for a rule to read. Not added on like the jet's
+ * light, though: added over a sunlit ground its pale green came out white, and read as a tether,
+ * so it is laid over what is behind it and keeps its colour. It comes on as the repair begins and
+ * dies away once it ends (she is whole, out of its reach, or down).
+ */
+const MEND = {
+  /** What its group is called, for whoever looks for it in the scene. */
+  name: 'drone-repair-beam',
+  /** How thick its glow is: its radius, in metres. */
+  radius: 0.022,
+  /** Where on her it ends: a share of her drawn height, about her chest. */
+  toward: 0.62,
+  /** The motes running down it: how many, how big at most, and runs a second each. */
+  motes: 3,
+  moteRadius: 0.06,
+  pace: 0.9,
+  /** How far the motes' colour goes from its type's repairing colour toward white. */
+  moteWhite: 0.3,
+  /** Its glow's opacity at full, give or take its breath, which goes this fast (radians a second). */
+  opacity: 0.6,
+  breath: 0.15,
+  breathRate: 5,
+  /** The motes' opacity at full. */
+  moteOpacity: 0.9,
+  /** Seconds it takes to come on, and to die away once the repair ends. */
+  rise: 0.12,
+  fall: 0.3,
+} as const;
+
+/** Which way a unit bar of the beam points before it is turned: up, as a cylinder is made. */
+const BAR_UP = new THREE.Vector3(0, 1, 0);
+
+/** A drone's repair beam, in the scene beside it: its glow and its motes, its own materials. */
+interface MendMesh {
+  group: THREE.Group;
+  glow: THREE.Mesh;
+  glowMaterial: THREE.MeshBasicMaterial;
+  motes: THREE.Mesh[];
+  moteMaterial: THREE.MeshBasicMaterial;
+}
+
 interface DroneMesh {
   /** Its type, and its colours. */
   type: string;
@@ -132,6 +186,16 @@ interface DroneMesh {
   flame: THREE.MeshBasicMaterial;
   /** How far on its jet is, 0 to 1, eased toward whether it is lifting. */
   thrust: number;
+  /** Its repair beam, hidden unless it repairs its owner. */
+  mend: MendMesh;
+  /** How far on its beam is, 0 to 1, eased toward whether it repairs. */
+  mending: number;
+}
+
+interface DrawMendParams {
+  owner: DrawnOwner;
+  /** How far on it is, 0 to 1. */
+  strength: number;
 }
 
 interface DrawParams {
@@ -144,6 +208,8 @@ interface DrawParams {
   powered: boolean;
   /** Whether it is repairing its owner now (`repairsOwner`). */
   repairing: boolean;
+  /** Their owner as drawn: where its beam ends. */
+  owner: DrawnOwner;
 }
 
 export interface DroneViewParams {
@@ -171,6 +237,15 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
   );
 
   const jetGeometry = jetShape();
+  // The beam's glow, a bar along +y one unit long (scaled to its length and turned along it, as
+  // the laser's is), and its motes.
+  const barGeometry = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true);
+  const moteGeometry = new THREE.SphereGeometry(1, 10, 6);
+  /** Seconds drawn so far: the beams' motes and breath run on it. */
+  let time = 0;
+  const start = new THREE.Vector3();
+  const end = new THREE.Vector3();
+  const along = new THREE.Vector3();
 
   const meshes = new Map<number, DroneMesh>();
 
@@ -205,14 +280,83 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
 
     root.add(shell, eye, band, jet);
     root.rotation.y = drone.facing;
-    scene.add(root);
+    const mend = createMend(look);
+    scene.add(root, mend.group);
 
-    return { type: drone.type, look, root, body, light, eye, band, jet, flame, thrust: 0 };
+    return {
+      type: drone.type,
+      look,
+      root,
+      body,
+      light,
+      eye,
+      band,
+      jet,
+      flame,
+      thrust: 0,
+      mend,
+      mending: 0,
+    };
+  }
+
+  /** A drone's repair beam, in its type's repairing colour: hidden until it repairs. */
+  function createMend(look: TypeLook): MendMesh {
+    const laid = { transparent: true, opacity: 0, depthWrite: false } as const;
+    const glowMaterial = new THREE.MeshBasicMaterial({
+      ...laid,
+      color: look.lights.repairing,
+      side: THREE.DoubleSide,
+    });
+    const moteMaterial = new THREE.MeshBasicMaterial({
+      ...laid,
+      color: look.lights.repairing.clone().lerp(new THREE.Color('#ffffff'), MEND.moteWhite),
+    });
+    const glow = new THREE.Mesh(barGeometry, glowMaterial);
+    const motes = Array.from(
+      { length: MEND.motes },
+      () => new THREE.Mesh(moteGeometry, moteMaterial),
+    );
+    const group = new THREE.Group();
+    group.name = MEND.name;
+    group.add(glow, ...motes);
+    group.visible = false;
+
+    return { group, glow, glowMaterial, motes, moteMaterial };
+  }
+
+  /**
+   * Its repair beam, from its middle to its owner's chest as drawn, at `strength` (0 to 1: how far
+   * on it is, times how faded the drone is).
+   */
+  function drawMend(mesh: DroneMesh, { owner, strength }: DrawMendParams) {
+    const { group, glow, glowMaterial, motes, moteMaterial } = mesh.mend;
+    group.visible = strength > 0.01;
+    if (!group.visible) {
+      return;
+    }
+
+    start.copy(mesh.root.position);
+    end.copy(owner.feet).setY(owner.feet.y + owner.height * MEND.toward);
+    along.subVectors(end, start);
+    const length = along.length();
+    glow.position.copy(start).addScaledVector(along, 0.5);
+    glow.quaternion.setFromUnitVectors(BAR_UP, along.divideScalar(length || 1));
+    glow.scale.set(MEND.radius, length, MEND.radius);
+    glowMaterial.opacity =
+      (MEND.opacity + MEND.breath * Math.sin(time * MEND.breathRate)) * strength;
+
+    // Each runs from the drone to her, one after another, growing then shrinking on the way.
+    for (const [at, mote] of motes.entries()) {
+      const run = (time * MEND.pace + at / motes.length) % 1;
+      mote.position.lerpVectors(start, end, run);
+      mote.scale.setScalar(MEND.moteRadius * Math.sin(Math.PI * run));
+    }
+    moteMaterial.opacity = MEND.moteOpacity * strength;
   }
 
   function draw(
     mesh: DroneMesh,
-    { from, drone, alpha, frameTime, camera, fade, powered, repairing }: DrawParams,
+    { from, drone, alpha, frameTime, camera, fade, powered, repairing, owner }: DrawParams,
   ) {
     const { root, body, light, eye, band } = mesh;
     const colors = mesh.look.lights;
@@ -259,18 +403,27 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
     mesh.jet.visible = mesh.thrust > 0.01;
     mesh.jet.scale.setScalar(mesh.thrust);
     mesh.flame.opacity = JET.opacity * mesh.thrust * opacity;
+
+    // Repairing its owner, its beam comes on, and dies away once it stops; it fades with the drone.
+    const mending = repairing && powered ? 1 : 0;
+    const mendSeconds = mending > mesh.mending ? MEND.rise : MEND.fall;
+    mesh.mending = mending + (mesh.mending - mending) * Math.exp(-frameTime / mendSeconds);
+    drawMend(mesh, { owner, strength: mesh.mending * opacity });
   }
 
-  /** Takes a drone's mesh out of the scene, and lets go of its own materials. */
-  function remove({ root, body, light, flame }: DroneMesh) {
-    scene.remove(root);
+  /** Takes a drone's mesh and its beam out of the scene, and lets go of their own materials. */
+  function remove({ root, body, light, flame, mend }: DroneMesh) {
+    scene.remove(root, mend.group);
     body.dispose();
     light.dispose();
     flame.dispose();
+    mend.glowMaterial.dispose();
+    mend.moteMaterial.dispose();
   }
 
   return {
-    sync({ previous, current, alpha, frameTime, camera, fade, powered, kinds, patient }) {
+    sync({ previous, current, alpha, frameTime, camera, fade, powered, kinds, patient, owner }) {
+      time += frameTime;
       // The squad can shrink (the editor), or a place in it change type: let go of drones that are
       // gone, and of those drawn as another type than theirs now.
       for (const [id, mesh] of meshes) {
@@ -292,7 +445,7 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
         const from = previous.find((p) => p.id === drone.id) ?? drone;
         const kind = kinds[drone.type];
         const repairing = kind !== undefined && repairsOwner(drone, { kind, patient });
-        draw(mesh, { from, drone, alpha, frameTime, camera, fade, powered, repairing });
+        draw(mesh, { from, drone, alpha, frameTime, camera, fade, powered, repairing, owner });
       }
     },
 
@@ -306,6 +459,8 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
       eyeGeometry.dispose();
       bandGeometry.dispose();
       jetGeometry.dispose();
+      barGeometry.dispose();
+      moteGeometry.dispose();
     },
   };
 }

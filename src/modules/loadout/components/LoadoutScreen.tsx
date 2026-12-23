@@ -7,41 +7,44 @@ import { characterOf, type LoadoutContent } from '@/modules/game/lib/loadout';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { findWeapon, type WeaponTuningGroups } from '@/modules/game/lib/weaponRegistry';
 import { useLoadoutPick } from '@/modules/loadout/hooks/useLoadoutPick';
+import { dronePickProblems, dronesCounted } from '@/modules/loadout/lib/droneCatalog';
 import { startable } from '@/modules/loadout/lib/start';
 import { weaponPickProblems } from '@/modules/loadout/lib/weaponCatalog';
 import { CharacterPicker } from './CharacterPicker';
+import { DroneStep } from './DroneStep';
 import { WeaponStep } from './WeaponStep';
 
 interface LoadoutScreenProps {
-  /** Every weapon there is, and who may play: the shipped content, or a test's. */
+  /** Every weapon and type of drone there is, and who may play: the shipped content, or a test's. */
   content: LoadoutContent;
   /** Who the screen opens on: read once, as it opens; the player may pick another on it. */
   character: CharacterDefinition;
   /** The characters' portraits' urls, by id, for their cards: the shipped ones, or a test's. */
   portraits?: Readonly<Record<string, string>>;
   /**
-   * What the characters' and the weapons' numbers are read through: the tuning the game will play
-   * with.
+   * What the characters', the weapons' and the drones' numbers are read through: the tuning the
+   * game will play with.
    */
-  tuning: WeaponTuningGroups & Pick<Tuning, 'characters'>;
+  tuning: WeaponTuningGroups & Pick<Tuning, 'characters' | 'drones'>;
   /** Start: a game with the pick, which keeps to her rules (`startable`). */
   onStart: (loadout: Loadout) => void;
 }
 
 /**
  * The screen a player picks her loadout on, before a game: a bar with what she carries and Start,
- * then her Character (from two characters: `CharacterPicker`), then her Weapons. One screen, no
- * steps. It opens on `character` with his last pick kept in this browser (or what of it still
+ * then her Character (from two characters: `CharacterPicker`), then her Weapons, then her Drones
+ * (from two types of drone, for a character with slots: `DroneStep`). One screen, no steps. It opens on `character` with his last pick kept in this browser (or what of it still
  * passes, else his own), keeps each change (`useLoadoutPick`), and hands the pick over as Start is
  * pressed: what holds the screen plays it.
  *
  * - **Start has the focus as the screen opens**, so Enter starts a game with the pick shown. Enter
  *   on a slot or a weapon card the player moved to does that control's work, as anywhere; the
  *   arrow keys are each radio group's own (the characters, her keys).
- * - **Another character picked** shows his arsenal, his cap and his own kept pick at once: the
- *   Weapons section is his, its chosen slot let go of.
- * - **A pick that may not be played** (none at all) leaves Start where it is, marked disabled but
- *   still in reach: pressed, it takes the player to key 1's slot, whose status line says what is
+ * - **Another character picked** shows his arsenal, his cap, his slots and his own kept pick at
+ *   once: the Weapons and Drones sections are his, their chosen slots let go of.
+ * - **A pick that may not be played** (no weapon, a drone slot empty) leaves Start where it is,
+ *   marked disabled but still in reach: pressed, it takes the player to the first slot of the
+ *   first section with a problem (key 1, or her first drone slot), whose status line says what is
  *   missing.
  */
 export const LoadoutScreen: FC<LoadoutScreenProps> = ({
@@ -52,25 +55,48 @@ export const LoadoutScreen: FC<LoadoutScreenProps> = ({
   onStart,
 }) => {
   const { t, i18n } = useTranslation();
-  const { loadout, pickWeapons, pickCharacter } = useLoadoutPick({ content, character });
+  const { loadout, pickWeapons, pickDrones, pickCharacter } = useLoadoutPick({
+    content,
+    character,
+  });
   const playing = characterOf(content, loadout.character);
   /** The characters' picker, and the bar naming who plays, show only where there is a choice. */
   const choosing = content.characters.length > 1;
+  /**
+   * The Drones section, and the bar's sentence on them, show only where there is a choice: two
+   * types of drone, and a character with slots to fill.
+   */
+  const flying = content.drones.length > 1 && playing.carries.drones > 0;
   const titleId = useId();
   const summaryId = useId();
   const characterTitleId = useId();
   const weaponsRef = useRef<HTMLElement>(null);
+  const dronesRef = useRef<HTMLElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
   const list = useMemo(
     () => new Intl.ListFormat(i18n.language, { type: 'conjunction' }),
     [i18n.language],
   );
   const ready = startable(loadout, { content });
-  const [problem] = ready
+  const weaponProblems = ready
     ? []
     : weaponPickProblems(loadout.weapons, { content, character: playing.id });
+  // Her weapons' first: the red line says one problem, and a weapon missing matters most.
+  const [problem] = ready
+    ? []
+    : [...weaponProblems, ...dronePickProblems(loadout.drones, { content, character: playing.id })];
   const items = list.format(
     loadout.weapons.map((id) => findWeapon(content.weapons, id)?.label ?? id),
+  );
+  const carrying = choosing
+    ? t('loadout.setup.playing', { character: playing.label, items })
+    : t('loadout.setup.carrying', { items });
+  // Each type once, in the content's order, with how many slots it fills past one: "Sentinel ×2".
+  // The label is content; the no-break space keeps it with its count as the line wraps.
+  const squad = list.format(
+    dronesCounted(loadout.drones, { content }).map(({ label, count }) =>
+      count > 1 ? `${label}\u00a0×${count.toLocaleString(i18n.language)}` : label,
+    ),
   );
 
   // As it opens (the first game of a visit, or back from one), Enter starts.
@@ -82,9 +108,10 @@ export const LoadoutScreen: FC<LoadoutScreenProps> = ({
     if (ready) {
       onStart(ready);
     } else {
-      // Key 1's slot, the Weapons section's first radio, in the keys' group, which the status line
-      // describes: what the pick lacks.
-      weaponsRef.current?.querySelector<HTMLInputElement>('input[type="radio"]')?.focus();
+      // The first slot of the first section with a problem (key 1, or her first drone slot), in its
+      // slots' group, which the status line describes: what the pick lacks.
+      const section = weaponProblems.length === 0 && flying ? dronesRef : weaponsRef;
+      section.current?.querySelector<HTMLInputElement>('input[type="radio"]')?.focus();
     }
   };
 
@@ -104,9 +131,9 @@ export const LoadoutScreen: FC<LoadoutScreenProps> = ({
           >
             {problem
               ? t(problem.message, { count: problem.count, items: list.format(problem.items) })
-              : choosing
-                ? t('loadout.setup.playing', { character: playing.label, items })
-                : t('loadout.setup.carrying', { items })}
+              : flying
+                ? `${carrying} ${t('loadout.setup.drones', { items: squad })}`
+                : carrying}
           </p>
         </div>
         <Button
@@ -128,7 +155,9 @@ export const LoadoutScreen: FC<LoadoutScreenProps> = ({
               {t('loadout.character.title')}
             </h2>
             <p className="text-sm text-pretty text-muted-foreground">
-              {t('loadout.character.description')}
+              {flying
+                ? t('loadout.character.description_drones')
+                : t('loadout.character.description')}
             </p>
           </div>
           <CharacterPicker
@@ -150,6 +179,18 @@ export const LoadoutScreen: FC<LoadoutScreenProps> = ({
         weapons={loadout.weapons}
         onPick={pickWeapons}
       />
+      {flying && (
+        <DroneStep
+          // His own, as the Weapons section is, under a key of its own beside it.
+          key={`drones:${playing.id}`}
+          ref={dronesRef}
+          content={content}
+          character={playing}
+          tuning={tuning}
+          drones={loadout.drones}
+          onPick={pickDrones}
+        />
+      )}
     </section>
   );
 };

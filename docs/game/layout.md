@@ -79,8 +79,8 @@ src/modules/game/
                 #   retuneGame (her health and the enemies' under new tuning), squadOf (her
                 #   loadout's drones in lane order, by their types' order), resquadSetup and
                 #   resquadGame (her squad changed in a game going on: the arena's switch),
-                #   squadPlanOf and droneKindsOf (her drones' lanes, and each type of drone as
-                #   the rules take it: its capabilities and its weapon, as tuned), GameInput,
+                #   squadPlanOf (her drones' lanes, and each type of drone as the rules take
+                #   it: droneKindsOf, in droneKinds.ts), GameInput,
                 #   GameEvent; HerShots and gunsOf
                 #   (the shots of each gun she carries, by its id); ENEMY_CUTTABLE,
                 #   ROCKET_CUTTABLE; switchesOf (her weapons' switches, as tuned now);
@@ -269,6 +269,10 @@ src/modules/game/
                 #   what it fires its weapon (DroneWeapon, weaponOfKind; droneShotLifetime);
                 #   stepDrones in passes (tasks, movement, targeting, firing at its weapon's
                 #   rate); the squad's lanes a SquadPlan, DRONE_ROLES
+    droneKinds.ts # droneKindsOf: each type of drone as the rules take it (its capabilities,
+                #   its settings as tuned, its weapon as tuned), for the step and for the
+                #   loadout screen's cards: a module of its own, so the screen does not bring
+                #   the whole of game.ts into a player's first page
     vitals.ts   # the player's health, out of her character's (maxHealth): freshVitals, damage,
                 #   regen and respawning (stepVitals), repair (what her drones give back, never
                 #   past it, sinceHit left alone), retuneVitals (her health under a new max);
@@ -437,8 +441,9 @@ src/modules/game/
     enemies.ts     # createEnemyView: enemies (their type's model, or robots), mood light,
                    #   wind-up flare, health bars
     drones.ts      # createDroneView: drones in their type's colours, with an eye and a band lit
-                   #   by what they are doing (repairing her: repairsOwner, the rules' own), and
-                   #   a jet under one that lifts her
+                   #   by what they are doing (repairing her: repairsOwner, the rules' own), a
+                   #   beam from one repairing her to her chest, and a jet under one that lifts
+                   #   her
     sound.ts       # createSoundPlayer: loads the recordings, plays cues (by name, or any file
                    #   of the folder with playFile) and keeps loops going with Web Audio
   assets/

@@ -14,6 +14,7 @@ import {
   slotsOf,
   targetSlot,
 } from '@/modules/loadout/lib/picker';
+import { LetterTile } from './LetterTile';
 import { StatTable } from './StatTable';
 
 /** A group's name, and a line on what its items are. */
@@ -32,8 +33,11 @@ export interface PickerText<C extends string> {
   next: MessageKey;
   /** A slot's button that empties it, for its `{{item}}` and `{{number}}`. */
   remove: MessageKey;
-  /** A slot's button that moves its `{{item}}` up to the slot before, `{{number}}`. */
-  move: MessageKey;
+  /**
+   * A slot's button that moves its `{{item}}` up to the slot before, `{{number}}`: only where
+   * places mean something (`ordered`), the one place it is drawn.
+   */
+  move?: MessageKey;
   groups: Readonly<Record<C, GroupText>>;
 }
 
@@ -50,17 +54,23 @@ export interface SlotPickerProps<C extends string> {
   text: PickerText<C>;
   /** What is wrong with the pick, worded for the player: none for one that may be played. */
   problems: readonly PickProblem[];
+  /**
+   * Each card shows its item's first letter on a tile beside its name, as a character without a
+   * portrait has: for a kind with no pictures yet (her drones). None by default (her weapons).
+   */
+  letterTiles?: boolean;
 }
 
 /**
- * Slots filled from a catalog, knowing nothing of what its items are: her weapons on her keys now,
- * a drone's bays later, each under its own rules (a character is one of several: `CharacterPicker`).
+ * Slots filled from a catalog, knowing nothing of what its items are: her weapons on her keys, her
+ * drones in their slots, each under its own rules (a character is one of several: `CharacterPicker`).
  *
  * - **The slots** are a radio group: the one checked is where the next item pressed goes
  *   (`targetSlot`: the one chosen, else the first empty, else the last). A click, a tap or the
  *   arrow keys choose one; its × button empties it, its ← button moves its item up a slot, where
  *   places mean something.
- * - **The catalog** is a card per item, in its groups, each with its numbers. A press anywhere on
+ * - **The catalog** is a card per item, in its groups, each with its numbers (and what it does, and
+ *   its letter, for a kind that gives them: `lines`, `letterTiles`). A press anywhere on
  *   one (a click, a tap, Enter or Space on its button) puts it in the target slot; where each item
  *   is in one slot, a second press takes it out, unless a slot was chosen (it then moves there).
  * - **A status line** says where the next item goes, or what is wrong with the pick; a screen
@@ -74,6 +84,7 @@ export function SlotPicker<C extends string>({
   stats,
   text,
   problems,
+  letterTiles = false,
 }: SlotPickerProps<C>): ReactElement {
   const { t, i18n } = useTranslation();
   const name = useId();
@@ -140,7 +151,7 @@ export function SlotPicker<C extends string>({
                     {label ?? t('loadout.picker.empty')}
                   </span>
                 </label>
-                {label && slot > 0 && rules.ordered && (
+                {label && slot > 0 && rules.ordered && text.move && (
                   <Button
                     variant="ghost"
                     size="icon-lg"
@@ -198,15 +209,11 @@ export function SlotPicker<C extends string>({
                 const inSlots = slotsOf(picked, item.id);
                 const carried = inSlots.length > 0;
 
-                return (
-                  <li
-                    key={item.id}
-                    data-carried={carried || undefined}
-                    className="relative flex flex-col gap-3 rounded-xl border bg-card p-4 transition-colors hover:border-foreground/30 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 data-carried:border-primary data-carried:bg-primary/5"
-                  >
+                const card = (
+                  <>
                     <button
                       type="button"
-                      // A toggle where an item is in one slot at most; a drone's bays take more.
+                      // A toggle where an item is in one slot at most; her drones' slots take more.
                       aria-pressed={rules.distinct ? carried : undefined}
                       onClick={() => edit(pressItem(picked, { item: item.id, rules, chosen }))}
                       className="flex min-h-6 items-start justify-between gap-2 text-left font-medium outline-none after:absolute after:inset-0 after:rounded-xl"
@@ -226,6 +233,34 @@ export function SlotPicker<C extends string>({
                       )}
                     </button>
                     <StatTable fields={stats} values={item.stats} />
+                    {item.lines && item.lines.length > 0 && (
+                      <ul className="flex flex-col gap-1 border-t pt-3 text-sm text-pretty text-muted-foreground">
+                        {item.lines.map((line, at) => (
+                          <li key={`${at}:${line}`}>{t(line)}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                );
+
+                return (
+                  <li
+                    key={item.id}
+                    data-carried={carried || undefined}
+                    className="relative flex flex-col gap-3 rounded-xl border bg-card p-4 transition-colors hover:border-foreground/30 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 data-carried:border-primary data-carried:bg-primary/5"
+                  >
+                    {letterTiles ? (
+                      // Its letter beside the rest, as tall as a character's card has it.
+                      <div className="flex gap-4">
+                        <LetterTile
+                          label={item.label}
+                          className="h-24 shrink-0 rounded-md text-2xl"
+                        />
+                        <div className="flex min-w-0 flex-1 flex-col gap-3">{card}</div>
+                      </div>
+                    ) : (
+                      card
+                    )}
                   </li>
                 );
               })}

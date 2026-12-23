@@ -2,9 +2,9 @@ import type { MessageKey } from '@/lib/i18n';
 
 /**
  * What a picker offers: things to pick, each in a group, each with its numbers. Nothing here knows
- * what the things are: her weapons are one catalog (`weaponCatalog`); a drone's bays will be
- * another, shown by the same picker under their own slot rules (`SlotRules`). The characters
- * share its items' shape (`characterCatalog`), as radio cards rather than slots.
+ * what the things are: her weapons are one catalog (`weaponCatalog`); her drones another
+ * (`droneCatalog`), shown by the same picker under their own slot rules (`SlotRules`). The
+ * characters share its items' shape (`characterCatalog`), as radio cards rather than slots.
  */
 
 /**
@@ -34,6 +34,11 @@ export interface CatalogItem<C extends string = string> {
   category: C;
   /** Its numbers, by the keys of its kind's stat table: a row it has no number for is not shown. */
   stats: Readonly<Partial<Record<string, number>>>;
+  /**
+   * What it does, a line each, under its numbers (keys of `src/locales/`: a player reads them): a
+   * drone's capabilities. None for a kind whose numbers say it all (her weapons).
+   */
+  lines?: readonly MessageKey[];
 }
 
 /** Everything a picker offers, and the groups it is shown in, in their order. */

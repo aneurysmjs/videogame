@@ -19,6 +19,11 @@ export interface LoadoutPick {
    */
   pickWeapons: (weapons: readonly string[]) => void;
   /**
+   * Her drones picked now, by their types' ids, a slot each: shown at once, and kept as hers, with
+   * her weapons as they are.
+   */
+  pickDrones: (drones: readonly string[]) => void;
+  /**
    * Another character, by id: the pick becomes his own, kept or not, and he is kept as the
    * character picked last. The one already picked changes nothing.
    */
@@ -31,8 +36,8 @@ export interface LoadoutPick {
  * one that does not pass yet (none at all), which the screen says is too few. Read once, as the
  * screen opens: what is kept after is this screen's own.
  *
- * Each character keeps his own weapons: a switch opens on the new one's kept pick, read again
- * then, held the same way, and never carries over the weapons of the one before.
+ * Each character keeps his own weapons and drones: a switch opens on the new one's kept pick, read
+ * again then, held the same way, and never carries over the weapons or drones of the one before.
  */
 export function useLoadoutPick({ content, character }: UseLoadoutPickParams): LoadoutPick {
   const [loadout, setLoadout] = useState(() =>
@@ -42,6 +47,14 @@ export function useLoadoutPick({ content, character }: UseLoadoutPickParams): Lo
   const pickWeapons = useCallback(
     (weapons: readonly string[]) => {
       const next: Loadout = { ...loadout, weapons };
+      setLoadout(next);
+      savePick(next);
+    },
+    [loadout],
+  );
+  const pickDrones = useCallback(
+    (drones: readonly string[]) => {
+      const next: Loadout = { ...loadout, drones };
       setLoadout(next);
       savePick(next);
     },
@@ -59,5 +72,5 @@ export function useLoadoutPick({ content, character }: UseLoadoutPickParams): Lo
     [content, picked],
   );
 
-  return { loadout, pickWeapons, pickCharacter };
+  return { loadout, pickWeapons, pickDrones, pickCharacter };
 }

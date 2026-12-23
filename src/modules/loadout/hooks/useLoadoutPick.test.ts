@@ -7,6 +7,8 @@ import {
   TEST_GUN,
   TEST_LASER,
   TEST_LAUNCHER,
+  TEST_MEDIC,
+  TEST_MEDIC_CONTENT,
 } from '@/modules/game/lib/fixtures';
 import {
   PICKS_STORAGE_KEY,
@@ -29,6 +31,8 @@ afterEach(() => {
 });
 
 const opened = () => renderHook(() => useLoadoutPick({ content, character: HER }));
+/** The two of them, and both types of drone. */
+const withMedics = { ...content, drones: TEST_MEDIC_CONTENT.drones };
 
 describe('the pick on the screen', () => {
   it('opens on the character it is given, whoever was picked last', () => {
@@ -128,6 +132,55 @@ describe('the pick on the screen', () => {
       drones: picked,
     });
     expect(readPick(HER.id)).toEqual({ weapons: [TEST_LASER.id], drones: picked });
+  });
+
+  it('shows her drones as they are picked, and keeps them with her weapons as they were', () => {
+    const { result } = renderHook(() => useLoadoutPick({ content: withMedics, character: HER }));
+    const picked = [TEST_MEDIC.id, TEST_DRONE.id, TEST_MEDIC.id, TEST_MEDIC.id];
+
+    act(() => result.current.pickWeapons([TEST_LASER.id]));
+    act(() => result.current.pickDrones(picked));
+
+    expect(result.current.loadout).toEqual({
+      character: HER.id,
+      weapons: [TEST_LASER.id],
+      drones: picked,
+    });
+    expect(readPick(HER.id)).toEqual({ weapons: [TEST_LASER.id], drones: picked });
+  });
+
+  it('keeps each character his own drones, switching back and forth', () => {
+    const { result } = renderHook(() => useLoadoutPick({ content: withMedics, character: HER }));
+    const hers = [TEST_MEDIC.id, TEST_MEDIC.id, TEST_MEDIC.id, TEST_DRONE.id];
+    const his = [TEST_MEDIC.id, TEST_DRONE.id];
+
+    act(() => result.current.pickDrones(hers));
+    act(() => result.current.pickCharacter(TEST_HIM.id));
+    // His own, never hers carried over.
+    expect(result.current.loadout.drones).toEqual(HIS);
+    act(() => result.current.pickDrones(his));
+    act(() => result.current.pickCharacter(HER.id));
+
+    expect(result.current.loadout).toEqual({
+      character: HER.id,
+      weapons: HER.loadout.weapons,
+      drones: hers,
+    });
+    act(() => result.current.pickCharacter(TEST_HIM.id));
+    expect(result.current.loadout.drones).toEqual(his);
+    expect(readPick(HER.id)?.drones).toEqual(hers);
+    expect(readPick(TEST_HIM.id)?.drones).toEqual(his);
+  });
+
+  it('opens on her drones kept, read back from this browser', () => {
+    const picked = [TEST_DRONE.id, TEST_MEDIC.id, TEST_MEDIC.id, TEST_DRONE.id];
+    const first = renderHook(() => useLoadoutPick({ content: withMedics, character: HER }));
+    act(() => first.result.current.pickDrones(picked));
+    first.unmount();
+
+    const { result } = renderHook(() => useLoadoutPick({ content: withMedics, character: HER }));
+
+    expect(result.current.loadout.drones).toEqual(picked);
   });
 
   it('changes nothing, and keeps nothing, as the one already picked is picked again', () => {
