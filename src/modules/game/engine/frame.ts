@@ -7,6 +7,12 @@ import type { Tuning } from '@/modules/game/lib/tuning';
 export interface GameFrame {
   /** The game as the last step left it; `state.before` as that step began. */
   state: GameState;
+  /**
+   * What it is played on now (the level, the content, her weapons, the tuning): as the handle's
+   * setters have left it, so a view reads it here and never keeps one of its own.
+   */
+  setup: GameSetup;
+  /** `setup.tuning`. */
   tuning: Tuning;
   /** How far the frame is from `state.before` (0) to `state` (1). */
   alpha: number;

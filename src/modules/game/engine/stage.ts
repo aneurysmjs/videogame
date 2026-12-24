@@ -27,6 +27,11 @@ export interface Stage {
    */
   fit(camera: THREE.PerspectiveCamera): void;
   /**
+   * How tall the view is, in CSS pixels: the container's height as it was last measured (as it
+   * was made, at `fit`, and at each resize since), so asking costs the frame no layout.
+   */
+  height(): number;
+  /**
    * Release it all: the props' models, every mesh's geometry and materials still in the scene,
    * the renderer and its GL context, and the canvas.
    */
@@ -58,14 +63,18 @@ export function createStage(
   scene.add(world.root);
 
   let resizeObserver: ResizeObserver | null = null;
+  /** The container's height as last measured: reading it each frame would force a layout. */
+  let viewHeight = container.clientHeight;
 
   return {
     renderer,
     scene,
+    height: () => viewHeight,
 
     fit(camera) {
       function resize() {
         const { clientWidth: width, clientHeight: height } = container;
+        viewHeight = height;
 
         if (width === 0 || height === 0) {
           return;

@@ -1,0 +1,151 @@
+import {
+  aimAreaOf,
+  chargeOf,
+  type GameSetup,
+  type GameState,
+  herHeats,
+  herMagazines,
+  launcherWait,
+  spreadOf,
+} from '@/modules/game/lib/game';
+import { spreadPixels } from '@/modules/game/lib/handling';
+import {
+  INITIAL_WEAPON_HUD,
+  sameWeaponHud,
+  type WeaponHud,
+  weaponHud,
+} from '@/modules/game/lib/hud';
+import { switchShare } from '@/modules/game/lib/inventory';
+
+/**
+ * What the page's HUD is told of her weapons and her aim (`GameEvents` has them, with the rest).
+ * Called from the game loop: keep them cheap.
+ */
+export interface HudEvents {
+  /**
+   * Which of her weapons is in her hand (1 or 2) and how far her launcher has reloaded, when
+   * either changes. A new game starts as `INITIAL_WEAPON_HUD`, and says nothing of it.
+   */
+  onWeapon?(weapon: WeaponHud): void;
+  /**
+   * How far from the middle of the view the next shot of the weapon in her hand may land, in
+   * pixels (its spread, `spreadOf`: what the crosshair opens to), when that changes by half a
+   * pixel. 0 for a weapon that does not spread; a new game starts at 0, and says nothing of it.
+   */
+  onSpread?(pixels: number): void;
+  /**
+   * How full the charge of the weapon in her hand is, 0 to 1 (`chargeOf`: what the charge
+   * indicator shows), when that changes by a hundredth: 1 in the step it fires, 0 once it has
+   * fired, been let go of or dropped. A new game starts at 0, and says nothing of it.
+   */
+  onCharge?(share: number): void;
+  /**
+   * How far from the middle of the view the aim area of the weapon in her hand reaches, in pixels
+   * of the view as tall as it is drawn (`aimAreaOf`: where a charge locks onto an enemy, the circle
+   * round the crosshair), when that changes by half a pixel. 0 for a weapon with none. Said on a
+   * new game's first frame.
+   */
+  onAimArea?(pixels: number): void;
+}
+
+/** The game as a frame finds it, and the view its angles are turned into pixels of. */
+export interface HudMoment {
+  setup: GameSetup;
+  state: GameState;
+  /** Degrees the camera sees, top to bottom. */
+  fieldOfView: number;
+  /** How tall the view is drawn, in CSS pixels. */
+  height: number;
+}
+
+export interface HudReports {
+  /**
+   * Her launcher fired, and is ready in `seconds` (the step's `reloading`): what its reload is
+   * shown against from now.
+   */
+  reloading(seconds: number): void;
+  /** Tell the page what has changed of what its HUD shows, with the game as it is now. */
+  report(moment: HudMoment): void;
+}
+
+/**
+ * What the HUD shows of her weapons, her spread, her charge and her aim area, read off the state
+ * once a frame and said only when it changes (`lib/hud.ts`: a report a step of a reload, not one a
+ * frame). It holds what was last said of each; what each is, is the rules' (`lib/game.ts`).
+ */
+export function createHudReports(events: HudEvents): HudReports {
+  /** Seconds her launcher waited from its last rocket, and her weapons as last reported. */
+  let cooldown = 0;
+  let weaponShown: WeaponHud = INITIAL_WEAPON_HUD;
+  /** Pixels the crosshair was last told to open to (`onSpread`). */
+  let spreadShown = 0;
+  /** How full her charge was last said to be (`onCharge`), to the hundredth. */
+  let chargeShown = 0;
+  /** Pixels the aim area was last said to reach (`onAimArea`); none yet, so said at once. */
+  let aimAreaShown = -1;
+
+  /** Report her weapons when what the HUD shows of them changes. */
+  function reportWeapon({ setup, state }: HudMoment) {
+    const now = weaponHud({
+      armed: state.armed,
+      reload: launcherWait(setup, state),
+      cooldown,
+      magazines: herMagazines(setup, state),
+      heats: herHeats(setup, state),
+      switching: switchShare(state),
+    });
+
+    if (!sameWeaponHud(now, weaponShown)) {
+      weaponShown = now;
+      events.onWeapon?.(now);
+    }
+  }
+
+  /**
+   * How far from the middle of the view a cone of `degrees` round the aim reaches, in pixels of the
+   * view as tall as it is drawn, to the nearest half pixel: as wide on the screen at any distance.
+   */
+  function pixelsOf(degrees: number, { fieldOfView, height }: HudMoment): number {
+    return Math.round(2 * spreadPixels({ cone: degrees, fieldOfView, height })) / 2;
+  }
+
+  /**
+   * Report how far the crosshair opens (her weapon's spread) and how far its aim area reaches,
+   * each in pixels when that changes.
+   */
+  function reportAim(moment: HudMoment) {
+    const pixels = pixelsOf(spreadOf(moment.setup, moment.state), moment);
+    const area = pixelsOf(aimAreaOf(moment.setup, moment.state), moment);
+
+    if (pixels !== spreadShown) {
+      spreadShown = pixels;
+      events.onSpread?.(pixels);
+    }
+    if (area !== aimAreaShown) {
+      aimAreaShown = area;
+      events.onAimArea?.(area);
+    }
+  }
+
+  /** Report how full her charge is, to the hundredth, when that changes. */
+  function reportCharge({ state }: HudMoment) {
+    const share = Math.round(chargeOf(state) * 100) / 100;
+
+    if (share !== chargeShown) {
+      chargeShown = share;
+      events.onCharge?.(share);
+    }
+  }
+
+  return {
+    reloading(seconds) {
+      cooldown = seconds;
+    },
+
+    report(moment) {
+      reportWeapon(moment);
+      reportAim(moment);
+      reportCharge(moment);
+    },
+  };
+}

@@ -7,6 +7,7 @@ import {
   type FittedModel,
   fitModel,
   loadModel,
+  showOpacity,
 } from '@/modules/game/engine/character';
 import type { Sliceable, SolidPart, SolidSource } from '@/modules/game/engine/fragments';
 import { type Armament, closeHands, createArmament } from '@/modules/game/engine/hold';
@@ -614,12 +615,10 @@ export function createEnemyView(
     const flash = enemy.hurt / ENEMY.hurtFlash;
     for (const material of materials) {
       material.emissive.setScalar(flash * 0.8);
-      material.opacity = opacity;
-      material.depthWrite = opacity === 1;
+      showOpacity(material, opacity);
     }
     for (const material of glowing) {
-      material.opacity = opacity;
-      material.depthWrite = opacity === 1;
+      showOpacity(material, opacity);
     }
     for (const caster of casters) {
       caster.castShadow = opacity === 1;

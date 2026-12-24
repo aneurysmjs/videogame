@@ -4,9 +4,12 @@ import {
   cloneBody,
   createAnimator,
   createCharacterView,
+  disposeObject,
   fitModel,
   loadModel,
   reverseClip,
+  setCharacterOpacity,
+  showOpacity,
 } from '@/modules/game/engine/character';
 import { type AssetStore, createAssetStore } from '@/modules/game/infra/assetStore';
 import { GAIT } from '@/modules/game/lib/character';
@@ -189,6 +192,18 @@ describe('fitModel', () => {
     expect(mesh.castShadow).toBe(true);
     expect((mesh.material as THREE.Material).transparent).toBe(true);
     expect(mesh.frustumCulled).toBe(false);
+  });
+
+  it("casts the skinned mesh's shadow with a depth material of its own, released with it", () => {
+    const fitted = fitModel({ scene: skinnedModel({ height: 2, lift: 0 }), animations: [] });
+    const mesh = fitted.scene.children[0] as THREE.SkinnedMesh;
+    const depth = mesh.customDepthMaterial;
+    const released = vi.fn<() => void>();
+    depth?.addEventListener('dispose', released);
+
+    expect(depth).toBeInstanceOf(THREE.MeshDepthMaterial);
+    disposeObject(fitted.scene);
+    expect(released).toHaveBeenCalledTimes(1);
   });
 
   it('picks the walk and the idle clips out by name', () => {
@@ -618,6 +633,118 @@ describe('cloneBody', () => {
     expect(mesh.skeleton.bones[0]).toBe(hipsOf(copy));
     expect(hipsOf(copy)).not.toBe(hipsOf(model.body));
   });
+
+  it("casts a copy's shadow with the model's depth material: one program for them all", () => {
+    const model = liftingModel();
+    const original = model.scene.children[0] as THREE.SkinnedMesh;
+    const first = cloneBody(model).getObjectByProperty('type', 'SkinnedMesh') as THREE.SkinnedMesh;
+    const second = cloneBody(model).getObjectByProperty('type', 'SkinnedMesh') as THREE.SkinnedMesh;
+
+    expect(original.customDepthMaterial).toBeInstanceOf(THREE.MeshDepthMaterial);
+    expect(first.customDepthMaterial).toBe(original.customDepthMaterial);
+    expect(second.customDepthMaterial).toBe(original.customDepthMaterial);
+  });
+});
+
+/** The renderer has drawn `mesh`: what it calls on every mesh once it has. */
+function drawn(mesh: THREE.Mesh) {
+  (mesh.onAfterRender as () => void)();
+}
+
+describe('showOpacity', () => {
+  /** A fitted model's mesh and its material, double-sided as the models' are. */
+  const doubleSided = () => {
+    const fitted = fitModel({ scene: skinnedModel({ height: 2, lift: 0 }), animations: [] });
+    const mesh = fitted.scene.children[0] as THREE.SkinnedMesh;
+    const material = mesh.material as THREE.Material;
+    material.side = THREE.DoubleSide;
+
+    return { fitted, mesh, material };
+  };
+
+  it('draws a solid body in two passes until it has been drawn once, in one from then on', () => {
+    const { mesh, material } = doubleSided();
+
+    showOpacity(material, 1);
+    expect(material.forceSinglePass).toBe(false);
+
+    drawn(mesh);
+    showOpacity(material, 1);
+
+    expect(material.forceSinglePass).toBe(true);
+    expect(material.opacity).toBe(1);
+    expect(material.depthWrite).toBe(true);
+    expect(material.transparent).toBe(true);
+  });
+
+  it('draws a faded body in two passes, and leaves what is behind it in the depth buffer', () => {
+    const { mesh, material } = doubleSided();
+    drawn(mesh);
+    showOpacity(material, 1);
+
+    showOpacity(material, 0.4);
+
+    expect(material.forceSinglePass).toBe(false);
+    expect(material.opacity).toBe(0.4);
+    expect(material.depthWrite).toBe(false);
+
+    showOpacity(material, 1);
+    expect(material.forceSinglePass).toBe(true);
+  });
+
+  it('asks for the program of both sides once, as it changes, and not every frame', () => {
+    const { mesh, material } = doubleSided();
+    drawn(mesh);
+    const before = material.version;
+
+    showOpacity(material, 1);
+    const solid = material.version;
+    showOpacity(material, 1);
+    showOpacity(material, 1);
+
+    expect(solid).toBe(before + 1);
+    expect(material.version).toBe(solid);
+
+    showOpacity(material, 0.5);
+    showOpacity(material, 0.4);
+    expect(material.version).toBe(solid + 1);
+  });
+
+  it('notes the first draw once, then leaves the mesh as three.js has it', () => {
+    const { mesh } = doubleSided();
+
+    drawn(mesh);
+
+    expect(mesh.onAfterRender).toBe(THREE.Object3D.prototype.onAfterRender);
+  });
+
+  it('notes the draw of each copy on its own: one not drawn yet is still drawn in two passes', () => {
+    const { fitted, mesh } = doubleSided();
+    const copy = cloneBody(fitted).getObjectByProperty('type', 'SkinnedMesh') as THREE.SkinnedMesh;
+    const material = copy.material as THREE.Material;
+    drawn(mesh);
+
+    showOpacity(material, 1);
+    expect(material.forceSinglePass).toBe(false);
+
+    drawn(copy);
+    showOpacity(material, 1);
+    expect(material.forceSinglePass).toBe(true);
+  });
+
+  it('fades every part of a character, and hides one that would not be seen', () => {
+    const { fitted, mesh, material } = doubleSided();
+    drawn(mesh);
+
+    setCharacterOpacity(fitted.body, 1);
+    expect(material.forceSinglePass).toBe(true);
+    expect(fitted.body.visible).toBe(true);
+
+    setCharacterOpacity(fitted.body, 0.005);
+    expect(material.forceSinglePass).toBe(false);
+    expect(material.opacity).toBe(0.005);
+    expect(fitted.body.visible).toBe(false);
+  });
 });
 
 describe('createAnimator', () => {
@@ -673,6 +800,40 @@ describe('createAnimator', () => {
     // The weapon comes up: she blends into the run made for it, and back out of it after.
     expect(run(true)).toBeCloseTo(-0.2, 2);
     expect(run(false)).toBeCloseTo(0.3, 2);
+    animator.dispose();
+  });
+
+  it('is wholly in the clip showing once a blend is over: one blended out is mixed no more', () => {
+    /** A clip that holds the hips at `x` to one side. */
+    const held = (name: string, x: number) =>
+      new THREE.AnimationClip(name, 1, [
+        new THREE.VectorKeyframeTrack('Hips.position', [0, 1], [x, 0, 0, x, 0, 0]),
+      ]);
+    const model = fitModel({
+      scene: skinnedModel({ height: 2, lift: 0 }),
+      animations: [held('Idle', 0.25), clip('Walking'), held('Running', 0.5)],
+    });
+    const animator = createAnimator(model, model.scene);
+    const hips = hipsOf(model.body);
+    const play = (z: number, frames: number) => {
+      for (let frame = 0; frame < frames; frame++) {
+        animator.sync({
+          motion: { velocity: { x: 0, y: 0, z }, facing: 0, grounded: true },
+          alive: true,
+          frameTime: 1 / 60,
+          tuning: CHARACTER,
+        });
+      }
+      return hips.position.x;
+    };
+
+    // Mid-blend it is between the two; three seconds on it is in the one showing, to the bit. A
+    // weight eased alone only nears 0, and its clip is worked out in full for as long as it has any.
+    expect(play(6, 180)).toBe(0.5);
+    const blending = play(0, 6);
+    expect(blending).toBeGreaterThan(0.25);
+    expect(blending).toBeLessThan(0.5);
+    expect(play(0, 180)).toBe(0.25);
     animator.dispose();
   });
 

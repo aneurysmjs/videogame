@@ -495,6 +495,24 @@ export function easeToward({ current, target, frameTime, seconds }: EaseTowardPa
   return target + (current - target) * Math.exp(-frameTime / seconds);
 }
 
+/**
+ * A blend's weight this near where it is easing to is there (`blendToward`): a clip showing a
+ * ten-thousandth moves a hand a twentieth of a millimetre, a hundredth of a pixel from 3 m.
+ */
+export const SETTLED = 1e-4;
+
+/**
+ * Ease a blend's weight toward `target` as `easeToward` does, and put it there once it is within
+ * `SETTLED` of it. Eased alone, a weight only ever nears where it is going, and a clip with any
+ * weight at all is worked out in full, every track of it: each clip a character had played went
+ * on costing a frame what the one showing does, for two minutes after it stopped showing.
+ */
+export function blendToward(params: EaseTowardParams): number {
+  const eased = easeToward(params);
+
+  return Math.abs(eased - params.target) < SETTLED ? params.target : eased;
+}
+
 /** A clip's name as people read it: "Fall_Dead_from_Abdominal_Injury" → "Fall Dead from Abdominal Injury". */
 export function clipLabel(name: string): string {
   return name.replaceAll('_', ' ').trim();

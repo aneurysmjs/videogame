@@ -130,8 +130,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     drones' routes, so one is always passing the lens, as large on screen as she is; those
     beside and ahead of her are far enough to stay solid.
   - **A grenade bursting near her shakes the view, never the aim** (`lib/shake.ts`; phase 4 of
-    the grenade launcher's spec). The step says `exploded`; `createGame` adds to how shaken the
-    view is (`jolt`: all of a blast felt within its radius, less to nothing at `SHAKE.reach`, 3,
+    the grenade launcher's spec). The step says `exploded`; `createGame` tells the camera the
+    frame is drawn from (`createDrawnCamera`, `engine/drawnCamera.ts`), which adds to how shaken
+    the view is (`jolt`: all of a blast felt within its radius, less to nothing at `SHAKE.reach`, 3,
     radii off), which dies away in `SHAKE.settles` (0.5 s) of real time, as the camera goes. The
     view turns by the camera's `shake` (1.5°) at most, times that squared, along a smooth noise
     (`shakeTurn`): pitch, yaw and a little roll, never a move, which could take it into a block
