@@ -12,7 +12,8 @@ import type { Trigger } from '@/modules/game/lib/shooting';
  * shot it waits the seconds its rate leaves between two (`intervalOf`).
  *
  * In an enemy's hands the mode means nothing (when it fires is its own: `EnemyTuning.fireInterval`,
- * `windup`, `volleyGap`), and its weapon's rate is the most it can fire.
+ * `windup`, `volleyGap`, and how many rounds at a time its `burst`), and its weapon's rate is how
+ * fast the rounds of a burst leave, and the most it can fire.
  */
 
 /**

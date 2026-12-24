@@ -667,9 +667,14 @@ const WeaponsSection = memo<WeaponsSectionProps>(function WeaponsSection({ contr
   /** Each of the weapons' groups as the form has it now. */
   const parts = WEAPON_GROUPS.map((group, index) => ({ group, values: groups[index] }));
   const label = weaponLabel(weapon);
-  /** What the picked weapon fires (the registry's): a hitscan weapon's shots have no speed. */
+  /**
+   * What the picked weapon fires (the registry's): a hitscan weapon's shots have no speed, unless
+   * a type of enemy carries it too, whose shots fly at it (`enemyWeaponProblems`).
+   */
   const picked = findWeapon(CONTENT.weapons, weapon);
   const category = picked && weaponCategory(picked);
+  const nothingFlies =
+    category === 'hitscan' && !CONTENT.enemies.some((each) => each.weapon === weapon);
   const carriers = carriersOf(CONTENT, weapon).map((id) =>
     CHARACTER_DEFINITIONS.has(id)
       ? (characterLabel(CONTENT, id) ?? t('editor.weapons.you'))
@@ -729,14 +734,14 @@ const WeaponsSection = memo<WeaponsSectionProps>(function WeaponsSection({ contr
       </Field>
       {/* Keyed by the weapon: its sliders are another weapon's settings, not these ones moving.
           None for a beam: it fires no shots, so there is nothing of its shots to tune. No speed
-          for a hitscan weapon: its shots hit at once, and nothing flies. */}
+          for a hitscan weapon no enemy carries: its shots hit at once, and nothing flies. */}
       {DEFAULT_TUNING.weapons[weapon] !== undefined && (
         <TuningPanel
           key={weapon}
           group="weapons"
           type={weapon}
           control={control}
-          omit={category === 'hitscan' ? HITSCAN_OMITS : undefined}
+          omit={nothingFlies ? HITSCAN_OMITS : undefined}
         />
       )}
       {PARTS.filter(({ group }) => DEFAULT_TUNING[group][weapon] !== undefined).map(
@@ -754,7 +759,7 @@ const WeaponsSection = memo<WeaponsSectionProps>(function WeaponsSection({ contr
   );
 });
 
-/** What a hitscan weapon's shots do of what every weapon's may: no speed, as none flies. */
+/** What a hitscan weapon's shots do of what every weapon's may: no speed, where none flies. */
 const HITSCAN_OMITS: readonly string[] = ['speed'];
 
 /** A part a weapon may have under its own sliders, and its heading. */

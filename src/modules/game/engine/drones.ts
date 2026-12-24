@@ -8,6 +8,7 @@ import {
   type Patient,
   repairsOwner,
 } from '@/modules/game/lib/drones';
+import { INTERCEPT, outOfAmmo, type ShownInterception } from '@/modules/game/lib/intercept';
 
 export interface DroneSyncParams {
   previous: readonly Drone[];
@@ -24,6 +25,8 @@ export interface DroneSyncParams {
   patient: Patient;
   /** Their owner as drawn this frame: where the beam of one repairing them ends. */
   owner: DrawnOwner;
+  /** What they stopped in the last moments (`GameState.interceptions`): each is drawn as a zap. */
+  interceptions: readonly ShownInterception[];
 }
 
 /** A drones' owner as drawn: her model's feet and height, this frame. */
@@ -42,6 +45,9 @@ export interface DroneView {
    * go dark. One that is lifting its owner (`Drone.lifting`) flares and burns a jet under it. One
    * repairing them (`repairsOwner`, from the state with `kinds` and `patient`, as the rules ask it)
    * shows its type's repairing colour, and a beam from it to their chest (`owner`, as drawn).
+   * Each of `interceptions` is a zap from the drone that made it to what it stopped, which flares
+   * that drone's lights as a shot does; one whose interceptors are all out of ammo (`outOfAmmo`)
+   * shows its type's off colour until one comes back.
    */
   sync(frame: DroneSyncParams): void;
   dispose(): void;
@@ -158,6 +164,33 @@ const MEND = {
   fall: 0.3,
 } as const;
 
+/**
+ * The zap of a stop (`lib/intercept.ts`): a thin bar of light from the drone to what it stopped,
+ * and a spark where that was. It is there for as long as the state keeps the stop
+ * (`INTERCEPT.shown`), thinning and fading as the stop ages while its spark swells: from its
+ * type's firing colour to its locked one. Unlit and laid over what is behind it, as the repair
+ * beam is: no light, nothing for a rule to read.
+ */
+const ZAP = {
+  /** What the group of them all is called, for whoever looks for it in the scene. */
+  name: 'drone-intercepts',
+  /** How thick the bar is as the stop is made: its radius, in metres. */
+  radius: 0.016,
+  /** The spark's radius as the stop is made, in metres, and how many times that as it goes out. */
+  spark: 0.09,
+  swell: 2.5,
+  /** Its opacity as the stop is made. */
+  opacity: 0.95,
+} as const;
+
+/** One zap: its bar and its spark, and the one material of both, its own (each fades on its own). */
+interface ZapMesh {
+  group: THREE.Group;
+  bar: THREE.Mesh;
+  spark: THREE.Mesh;
+  material: THREE.MeshBasicMaterial;
+}
+
 /** Which way a unit bar of the beam points before it is turned: up, as a cylinder is made. */
 const BAR_UP = new THREE.Vector3(0, 1, 0);
 
@@ -208,8 +241,25 @@ interface DrawParams {
   powered: boolean;
   /** Whether it is repairing its owner now (`repairsOwner`). */
   repairing: boolean;
+  /** Whether its interceptors are all out of ammo (`outOfAmmo`): its lights are off. */
+  empty: boolean;
+  /** Seconds since it last stopped something, of the stops still kept. `null`: none of them. */
+  sinceStop: number | null;
   /** Their owner as drawn: where its beam ends. */
   owner: DrawnOwner;
+}
+
+/** Seconds since the drone `id` last stopped something, of the stops kept. `null`: none is its. */
+function sinceStopOf(interceptions: readonly ShownInterception[], id: number): number | null {
+  let since: number | null = null;
+
+  for (const { drone, age } of interceptions) {
+    if (drone === id && (since === null || age < since)) {
+      since = age;
+    }
+  }
+
+  return since;
 }
 
 export interface DroneViewParams {
@@ -222,8 +272,9 @@ export interface DroneViewParams {
 
 /**
  * Draws drones as spheres with a glowing eye and band, built from primitives (no models yet), each
- * in its type's colours, and a jet under one that is lifting its owner. One mesh per drone, kept
- * for the whole game. The state (`lib/drones.ts`) is the only truth; this just reads it.
+ * in its type's colours, a jet under one that is lifting its owner, a beam from one repairing
+ * them, and a zap from one to what it stopped. One mesh per drone, kept for the whole game. The
+ * state (`lib/drones.ts`, `lib/intercept.ts`) is the only truth; this just reads it.
  */
 export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewParams): DroneView {
   const looks = new Map(definitions.map((definition) => [definition.id, typeLook(definition)]));
@@ -248,6 +299,11 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
   const along = new THREE.Vector3();
 
   const meshes = new Map<number, DroneMesh>();
+  /** The zaps, all in one group: as many as were ever shown at once, used again stop after stop. */
+  const zapGroup = new THREE.Group();
+  zapGroup.name = ZAP.name;
+  scene.add(zapGroup);
+  const zaps: ZapMesh[] = [];
 
   function create(drone: Drone): DroneMesh {
     const look = looks.get(drone.type) ?? firstLook;
@@ -354,10 +410,61 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
     moteMaterial.opacity = MEND.moteOpacity * strength;
   }
 
-  function draw(
-    mesh: DroneMesh,
-    { from, drone, alpha, frameTime, camera, fade, powered, repairing, owner }: DrawParams,
-  ) {
+  /** One more zap, hidden until a stop is drawn with it. */
+  function createZap(): ZapMesh {
+    const material = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const bar = new THREE.Mesh(barGeometry, material);
+    const spark = new THREE.Mesh(moteGeometry, material);
+    const group = new THREE.Group();
+    group.add(bar, spark);
+    group.visible = false;
+    zapGroup.add(group);
+
+    return { group, bar, spark, material };
+  }
+
+  /**
+   * The stops kept, each a zap from the drone that made it, where it is drawn now (where it was
+   * then, once that drone is gone from the squad), to what it stopped, in that drone's colours.
+   */
+  function drawZaps(interceptions: readonly ShownInterception[]) {
+    for (const [index, stop] of interceptions.entries()) {
+      const zap = (zaps[index] ??= createZap());
+      const drone = meshes.get(stop.drone);
+      const { firing, locked } = (drone?.look ?? firstLook).lights;
+      // 1 as the stop is made, 0 as the state lets go of it.
+      const left = Math.min(1, Math.max(0, 1 - stop.age / INTERCEPT.shown));
+
+      if (drone) {
+        start.copy(drone.root.position);
+      } else {
+        start.set(stop.from.x, stop.from.y, stop.from.z);
+      }
+      end.set(stop.at.x, stop.at.y, stop.at.z);
+      along.subVectors(end, start);
+      const length = along.length();
+      zap.bar.position.copy(start).addScaledVector(along, 0.5);
+      zap.bar.quaternion.setFromUnitVectors(BAR_UP, along.divideScalar(length || 1));
+      zap.bar.scale.set(ZAP.radius * left, length, ZAP.radius * left);
+      zap.spark.position.copy(end);
+      zap.spark.scale.setScalar(ZAP.spark * (1 + (ZAP.swell - 1) * (1 - left)));
+      zap.material.color.copy(locked).lerp(firing, left);
+      zap.material.opacity = ZAP.opacity * left;
+      zap.group.visible = true;
+    }
+
+    for (let spare = interceptions.length; spare < zaps.length; spare++) {
+      zaps[spare].group.visible = false;
+    }
+  }
+
+  function draw(mesh: DroneMesh, drawn: DrawParams) {
+    const { from, drone, alpha, frameTime, camera, fade, powered, repairing, owner } = drawn;
     const { root, body, light, eye, band } = mesh;
     const colors = mesh.look.lights;
     root.position.set(
@@ -377,16 +484,21 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
     const seconds = wanted > mesh.thrust ? JET.rise : JET.fall;
     mesh.thrust = wanted + (mesh.thrust - wanted) * Math.exp(-frameTime / seconds);
 
-    // A shot flares its lights for a moment, and so does lifting. One that never fired shows none.
-    const shot = drone.sinceShot === null ? 0 : Math.max(0, 1 - drone.sinceShot / FLASH);
+    // A shot flares its lights for a moment, and so do a stop and lifting. One that never fired
+    // and stopped nothing shows none.
+    const fired = drone.sinceShot === null ? 0 : Math.max(0, 1 - drone.sinceShot / FLASH);
+    const stop = drawn.sinceStop === null ? 0 : Math.max(0, 1 - drawn.sinceStop / FLASH);
+    const shot = Math.max(fired, stop);
     const flash = Math.max(mesh.thrust, shot);
-    const resting = !powered
-      ? colors.off
-      : repairing
-        ? colors.repairing
-        : drone.target === null
-          ? colors.idle
-          : colors.locked;
+    // Out of ammo, it is as dark as with its owner down, until one comes back.
+    const resting =
+      !powered || drawn.empty
+        ? colors.off
+        : repairing
+          ? colors.repairing
+          : drone.target === null
+            ? colors.idle
+            : colors.locked;
     light.color.copy(resting).lerp(colors.firing, flash);
     eye.scale.set(1 + flash * 0.5, 1 + flash * 1.2, 1);
     // The band swells for a shot only: two drones side by side under her feet have no room.
@@ -422,7 +534,9 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
   }
 
   return {
-    sync({ previous, current, alpha, frameTime, camera, fade, powered, kinds, patient, owner }) {
+    sync(frame) {
+      const { previous, current, alpha, frameTime, camera, fade, powered, kinds, patient } = frame;
+      const { owner, interceptions } = frame;
       time += frameTime;
       // The squad can shrink (the editor), or a place in it change type: let go of drones that are
       // gone, and of those drawn as another type than theirs now.
@@ -445,8 +559,23 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
         const from = previous.find((p) => p.id === drone.id) ?? drone;
         const kind = kinds[drone.type];
         const repairing = kind !== undefined && repairsOwner(drone, { kind, patient });
-        draw(mesh, { from, drone, alpha, frameTime, camera, fade, powered, repairing, owner });
+        draw(mesh, {
+          from,
+          drone,
+          alpha,
+          frameTime,
+          camera,
+          fade,
+          powered,
+          repairing,
+          empty: kind !== undefined && outOfAmmo(drone, kind),
+          sinceStop: sinceStopOf(interceptions, drone.id),
+          owner,
+        });
       }
+
+      // After the drones: a zap starts where its drone is drawn this frame.
+      drawZaps(interceptions);
     },
 
     dispose() {
@@ -454,6 +583,12 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
         remove(mesh);
       }
       meshes.clear();
+      for (const { material } of zaps) {
+        material.dispose();
+      }
+      zaps.length = 0;
+      zapGroup.clear();
+      scene.remove(zapGroup);
 
       bodyGeometry.dispose();
       eyeGeometry.dispose();

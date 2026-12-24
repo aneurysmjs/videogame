@@ -22,14 +22,14 @@ export interface DroneKindsParams {
 
 /**
  * The types of drone as the rules take them (`DroneKind`), by id: each definition's capabilities
- * (`movement`, `targeting`, `abilities`), with its settings from `tuning` (what the editor has made
+ * (`movement`, `targeting`, `interceptors`, `abilities`), with its settings from `tuning` (what the editor has made
  * of them), or its own where `tuning` has none, and the weapon it carries as tuned (`tunedWeapon`:
  * what its shots do, how often it fires), as the enemies' roster has (`rosterOf`).
  */
 export function droneKindsOf({ content, tuning }: DroneKindsParams): DroneKinds {
   return Object.fromEntries(
     content.drones.map((definition) => {
-      const { id, tuning: own, movement, targeting, abilities } = definition;
+      const { id, tuning: own, movement, targeting, interceptors, abilities } = definition;
       const carried = droneWeaponOf(definition, content.weapons);
       const tuned = carried && tunedWeapon(carried, tuning);
 
@@ -40,6 +40,7 @@ export function droneKindsOf({ content, tuning }: DroneKindsParams): DroneKinds 
           tuning: tuning.drones[id] ?? own,
           movement,
           targeting,
+          interceptors,
           abilities,
           weapon: tuned && { tuning: tuned.tuning, fire: tuned.fire },
         },

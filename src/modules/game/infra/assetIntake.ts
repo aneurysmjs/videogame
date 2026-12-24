@@ -140,7 +140,7 @@ export function intakeDefinitions({
       throw new Error(`There is no weapon in content/${WEAPONS_FOLDER}/ to start a new one from.`);
     }
     // Of the first, only what every weapon has: its parts of its own (a magazine, a hitscan, a
-    // handling, a launcher…) would make the new one a copy of it, one no enemy may carry.
+    // handling, a launcher…) would make the new one a copy of it.
     const { look, points, shot, cutFace, tuning, fire } = first;
     const definition = weaponDefinitionSchema.parse({
       id,

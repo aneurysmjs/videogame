@@ -198,6 +198,7 @@ export function createGameViews(
           // Her model as the player's view placed it this frame (it is drawn first): a repair
           // beam ends on her, not where the last step left her.
           owner: { feet: player.root.position, height: her.height },
+          interceptions: now.interceptions.shown,
         });
       },
       dispose: () => drones.dispose(),

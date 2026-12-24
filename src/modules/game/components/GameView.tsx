@@ -19,6 +19,7 @@ import { ChargeIndicator } from '@/modules/game/components/ChargeIndicator';
 import { Crosshair } from '@/modules/game/components/Crosshair';
 import { GameToolbar } from '@/modules/game/components/GameToolbar';
 import { HelpMenu } from '@/modules/game/components/HelpMenu';
+import { InterceptorAmmo } from '@/modules/game/components/InterceptorAmmo';
 import { LoadingBar } from '@/modules/game/components/LoadingBar';
 import { MouseHint } from '@/modules/game/components/MouseHint';
 import { PauseMenu } from '@/modules/game/components/PauseMenu';
@@ -41,8 +42,10 @@ import {
   type HudState,
   initialHud,
   INITIAL_WEAPON_HUD,
+  NO_SQUAD_AMMO,
   reportHealth,
   retuneHealth,
+  type SquadAmmo,
   type WeaponHud,
   weaponSlots,
 } from '@/modules/game/lib/hud';
@@ -192,6 +195,8 @@ export const GameView: FC<GameViewProps> = ({
   const [charge] = useState(() => createLatest(0));
   /** How far round the crosshair the aim area of the weapon in her hand reaches, in pixels. */
   const [aimArea] = useState(() => createLatest(0));
+  /** What her drones' interceptors have left: none until a game says what its squad holds. */
+  const [interceptors] = useState(() => createLatest<SquadAmmo>(NO_SQUAD_AMMO));
   const [loading] = useState(() => createLatest<AssetProgress>({ loaded: 0, total: 0 }));
   /**
    * The page's files: each fetched once. Never disposed: each user lets go of what it holds, so
@@ -251,6 +256,7 @@ export const GameView: FC<GameViewProps> = ({
           onSpread: spread.set,
           onCharge: charge.set,
           onAimArea: aimArea.set,
+          onInterceptors: interceptors.set,
           // Only the admin's tools show what frames cost; for everyone else nothing is measured.
           onStats,
           onLoading: loading.set,
@@ -446,7 +452,9 @@ export const GameView: FC<GameViewProps> = ({
             <AimAreaRing radius={aimArea} charge={charge} weapon={weapon} />
             <Crosshair spread={spread} weapon={weapon} />
             <ChargeIndicator charge={charge} aimArea={aimArea} />
-            <PlayerHud hud={hud} maxHealth={maxHealth} enemiesDown={enemiesDown} />
+            <PlayerHud hud={hud} maxHealth={maxHealth} enemiesDown={enemiesDown}>
+              <InterceptorAmmo ammo={interceptors} />
+            </PlayerHud>
             <WeaponBar slots={slots} weapon={weapon} className="absolute right-4 bottom-4" />
             <LoadingBar
               progress={loading}

@@ -2,7 +2,7 @@
   "id": "medic",
   "label": "Medic",
   "order": 2,
-  "notes": "A support drone: it carries no weapon and aims at nothing, so it never fires and never holds up the Sentinels' turns. It keeps to a spot of its own over her, on a ring 1.6 m out and 2.9 m up, above the Sentinels' laps and out of their way when they lift her, turned with where she faces (FOLLOW_SPOTS in lib/drones.ts: the first Medic ahead of her left shoulder, the second ahead of her right). It gives her back 4 points of health a second while she is up, hurt and within 6 m of it, from the step a hit lands: two Medics give 8. Her own regeneration still waits its 5 s after a hit, a Medic never takes her past her health, and never brings her back from down. It never lifts her: only a type with the lift does. Its orbitSpeed, orbitSize and range are there only because every type of drone has every setting: a type that follows and aims at nothing reads none of them. Its locked and firing colours are never shown, for the same reason.",
+  "notes": "A support drone: it carries no weapon and aims at nothing, so it never fires and never holds up the Sentinels' turns. It keeps to a spot of its own over her, on a ring 1.6 m out and 2.9 m up, above the Sentinels' laps and out of their way when they lift her, turned with where she faces (FOLLOW_SPOTS in lib/drones.ts: the first Medic ahead of her left shoulder, the second ahead of her right). It gives her back 4 points of health a second while she is up, hurt and within 6 m of it, from the step a hit lands: two Medics give 8. Her own regeneration still waits its 5 s after a hit, a Medic never takes her past her health, and never brings her back from down. It never lifts her: only a type with the lift does. Its orbitSpeed, orbitSize and range are there only because every type of drone has every setting: a type that follows and aims at nothing reads none of them. Its locked and firing colours are never shown, for the same reason. It stops nothing fired at her: it has no interceptor, and its interceptRange, its ammo (0) and its recharges are there as every type has every setting.",
   "role": "support",
   "movement": {
     "kind": "follow"
@@ -10,6 +10,7 @@
   "targeting": {
     "kind": "none"
   },
+  "interceptors": [],
   "abilities": [
     {
       "kind": "repair"
@@ -21,7 +22,12 @@
     "orbitSize": 1,
     "range": 11,
     "repairRate": 4,
-    "repairRange": 6
+    "repairRange": 6,
+    "interceptRange": 5,
+    "bulletAmmo": 0,
+    "bulletRecharge": 3,
+    "projectileAmmo": 0,
+    "projectileRecharge": 15
   },
   "look": {
     "body": "#3a4d42",

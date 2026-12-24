@@ -540,10 +540,12 @@ function characterWeaponProblems({
 }
 
 /**
- * What is wrong with what an enemy carries: an enemy fires what its weapon fires, shots or rockets.
- * Grenades are a character's alone, and so are a beam, shots that hit at once, a handling (its AI
- * aims its own), a charge (its AI says when it fires) and reloading: an enemy's weapon with a
- * magazine would fire on without one.
+ * What is wrong with what an enemy carries: an enemy fires what its weapon fires, shots or rockets,
+ * out of the weapon's magazine when it has one (it reloads: `lib/enemies.ts`). Its shots fly at
+ * the weapon's `speed`, those of a weapon that hits at once in her hands too, and its type aims
+ * and spreads them (`EnemyTuning`), whatever the weapon's handling says: so it may carry any
+ * weapon of hers that fires shots, her assault rifle for one. Grenades are a character's alone,
+ * and so are a beam and a charge (its AI says when it fires).
  */
 function enemyWeaponProblems({ enemies, weapons }: Pick<Content, 'enemies' | 'weapons'>): string[] {
   return enemies.flatMap(({ id, weapon: named }) => {
@@ -558,21 +560,6 @@ function enemyWeaponProblems({ enemies, weapons }: Pick<Content, 'enemies' | 'we
       ...(firesBeam(weapon)
         ? [
             `${id} carries "${named}", which fires a beam: an enemy fires bolts, and only a character fires a beam.`,
-          ]
-        : []),
-      ...(weapon.hitscan
-        ? [
-            `${id} carries "${named}", which hits at once (a hitscan): an enemy's shots are bolts that fly, and only a character's hit at once.`,
-          ]
-        : []),
-      ...(weapon.handling
-        ? [
-            `${id} carries "${named}", which has a handling (recoil and spread): an enemy's AI aims its own shots, and only a character's spread and kick.`,
-          ]
-        : []),
-      ...(weapon.magazine
-        ? [
-            `${id} carries "${named}", which has a magazine: only a character reloads, so it would fire on without one.`,
           ]
         : []),
       ...(weapon.charge

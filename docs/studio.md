@@ -56,8 +56,9 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     only from two.
   - **The Drones section** (`DronesSection`) shows the squad's setting first (`volleyGap`, its
     gap between turns), then one type of drone's, picked as a character is: a "Type of drone"
-    picker, with a reset for the one picked, shows only from two types (two ship since phase 5
-    of the drone plan, the Sentinel and the Medic, so it does). The header's reset puts back the
+    picker, with a reset for the one picked, shows only from two types (three ship: the
+    Sentinel, the Medic since phase 5 of the drone plan and the Interceptor since 2026-12-24, so
+    it does). The header's reset puts back the
     squad and every type. A squad's change is saved to `squad.json`, a type's to
     `drones/<id>.json` (every setting of it, those not shown included). It has no "Drones"
     slider since phase 4 of the drone plan: how many fly, and of which types, is her loadout's
@@ -65,7 +66,9 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     count still reads, and the count does nothing. **A type shows only the sliders its
     capabilities read** (`settingsReadBy`, from `DRONE_SETTINGS_READ` in `lib/drones.ts`; the
     sidebar's `DRONE_OMITS` passes the rest to `TuningPanel` as `omit`): the Sentinel how it
-    laps and its range, the Medic its Repair rate and Repair range. It has no "Time between
+    laps and its range, the Medic its Repair rate and Repair range, the Interceptor how it laps,
+    its Intercept range and each interceptor's ammo and recharge (Bullet ammo, Bullet recharge,
+    Projectile ammo, Projectile recharge: a type with one interceptor shows that one's alone). It has no "Time between
     shots" since phase 3 of the drone plan: how often it fires is its weapon's Fire rate, in the
     Weapons section (the Sentinel's is the Drone gun).
   - **Resizable like an editor's panel**: `ResizeHandle` is its left edge (a focusable window
@@ -157,7 +160,9 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     Charge (a weapon fired on a charge of its own, the PTR41: Charge time, 0.2 to 5 s, and Aim
     area, 0 to 15°, how far round the crosshair it locks onto an enemy; its warning laser's
     colour and width are its file's alone), Hitscan (a gun whose shots hit at once, her assault rifle: Range, 10 to 120 m; its Speed
-    slider is then hidden, as its shots do not fly: its file keeps it, read by nothing), Magazine
+    slider is then hidden, as its shots do not fly: its file keeps it, read by nothing; unless a
+    type of enemy carries the gun, as the soldiers and the runners do her assault rifle, whose
+    shots fly at it from their hands), Magazine
     (its rounds and reload; a `reserve` is its file's alone, and Export keeps it), Heat
     (a beam that heats: Beam time, Cooling time), Recoil, Handling (a gun of hers that climbs
     and spreads, her assault rifle: Spread, Spread per shot, Most firing spread, Moving spread,

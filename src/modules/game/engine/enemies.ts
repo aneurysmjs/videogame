@@ -596,8 +596,10 @@ export function createEnemyView(
     root.visible = !enemy.sliced && opacity > 0;
 
     // Its weapon, after the clips and once it stands where it is drawn: on the player while it
-    // winds up (it sees them), on where it believes they are while it fights, otherwise carried.
-    const known = enemy.windup !== null ? player : enemy.lastSeen;
+    // winds up and while it fires its burst (it sees them), on where it believes they are while
+    // it fights, otherwise carried.
+    const firing = enemy.windup !== null || enemy.burst !== null;
+    const known = firing ? player : enemy.lastSeen;
     const target = known && chestOf(known);
     const round = target
       ? root.worldToLocal(new THREE.Vector3(target.x, target.y, target.z))
@@ -624,8 +626,14 @@ export function createEnemyView(
       caster.castShadow = opacity === 1;
     }
 
-    // Winding up: the eye (or the light over its head) swells and flares white-hot.
-    const windup = enemy.windup === null ? 0 : Math.min(1, enemy.windup / tuning.windup);
+    // Winding up: the eye (or the light over its head) swells and flares white-hot, and stays so
+    // while its burst lasts.
+    const windup =
+      enemy.burst !== null
+        ? 1
+        : enemy.windup === null
+          ? 0
+          : Math.min(1, enemy.windup / tuning.windup);
     signal.material.color.copy(EYE_COLORS[enemy.mood]).lerp(WINDUP_COLOR, windup);
     if (figure) {
       // A fallen body shows no mood.

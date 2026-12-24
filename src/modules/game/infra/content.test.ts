@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import camera from '@/modules/game/content/camera.json';
 import moltar from '@/modules/game/content/characters/moltar.json';
 import player from '@/modules/game/content/characters/player.json';
+import interceptor from '@/modules/game/content/drones/interceptor.json';
 import medic from '@/modules/game/content/drones/medic.json';
 import sentinel from '@/modules/game/content/drones/sentinel.json';
 import runner from '@/modules/game/content/enemies/runner.json';
@@ -23,6 +24,7 @@ import {
   TEST_DRONE,
   TEST_HOT_LASER,
   TEST_LAUNCHER,
+  TEST_INTERCEPTOR,
   TEST_MEDIC,
   TEST_SWITCH,
 } from '@/modules/game/lib/fixtures';
@@ -49,7 +51,11 @@ function files(changes: Partial<ContentFiles> = {}): ContentFiles {
   return {
     enemies: { 'enemies/soldier.json': soldier, 'enemies/runner.json': runner },
     characters: { 'characters/player.json': player, 'characters/moltar.json': moltar },
-    drones: { 'drones/sentinel.json': sentinel, 'drones/medic.json': medic },
+    drones: {
+      'drones/sentinel.json': sentinel,
+      'drones/medic.json': medic,
+      'drones/interceptor.json': interceptor,
+    },
     squad,
     camera,
     sounds,
@@ -329,14 +335,74 @@ describe('the types of drone', () => {
     const read = readContent(files());
     const file = read.drones.find(({ id }) => id === medic.id);
 
-    expect(read.drones.map(({ id }) => id)).toEqual([sentinel.id, medic.id]);
+    expect(read.drones.map(({ id }) => id)).toEqual([sentinel.id, medic.id, interceptor.id]);
     expect(file).toMatchObject({
       movement: { kind: 'follow' },
       targeting: { kind: 'none' },
+      interceptors: [],
       abilities: [{ kind: 'repair' }],
       weapons: [],
     });
     expect(contentProblems(read, Object.keys(SOUND_FILES))).toEqual([]);
+  });
+
+  it('takes a type that stops what is fired at her, with both interceptors: the test Interceptor', () => {
+    expect(droneDefinitionSchema.parse(TEST_INTERCEPTOR)).toEqual(TEST_INTERCEPTOR);
+  });
+
+  it('reads the Interceptor’s own file: a lap, no target, no weapon, a slot for bullets and one for projectiles', () => {
+    const file = readContent(files()).drones.find(({ id }) => id === interceptor.id);
+
+    expect(file).toMatchObject({
+      role: 'defense',
+      movement: { kind: 'orbit' },
+      targeting: { kind: 'none' },
+      interceptors: [{ kind: 'bullets' }, { kind: 'projectiles' }],
+      abilities: [],
+      weapons: [],
+    });
+    // Twenty of thirty bolts, and a rocket or two: what was asked of it.
+    expect(file?.tuning).toMatchObject({ bulletAmmo: 20, projectileAmmo: 2 });
+  });
+
+  it('wants every type to say what it stops, none or more, one of a kind at most, each a kind it has a rule for', () => {
+    const withInterceptor = (changes: object) =>
+      readContent(
+        files({
+          drones: {
+            'drones/sentinel.json': sentinel,
+            'drones/interceptor.json': { ...interceptor, ...changes },
+          },
+        }),
+      );
+    const { interceptors: _interceptors, ...bare } = sentinel;
+
+    expect(sentinel.interceptors).toEqual([]);
+    expect(medic.interceptors).toEqual([]);
+    expect(() => readContent(files({ drones: { 'drones/sentinel.json': bare } }))).toThrow(
+      /drones\/sentinel\.json.*interceptors/s,
+    );
+    // The first slot alone: it stops bullets and nothing else.
+    expect(withInterceptor({ interceptors: [{ kind: 'bullets' }] }).drones[1].interceptors).toEqual(
+      [{ kind: 'bullets' }],
+    );
+    expect(() =>
+      withInterceptor({ interceptors: [{ kind: 'bullets' }, { kind: 'bullets' }] }),
+    ).toThrow(/drones\/interceptor\.json.*A drone has one interceptor of a kind at most/s);
+    expect(() => withInterceptor({ interceptors: [{ kind: 'lasers' }] })).toThrow(/interceptors/);
+    expect(() => withInterceptor({ interceptors: [{ kind: 'bullets', ammo: 20 }] })).toThrow(
+      /interceptors/,
+    );
+  });
+
+  it('wants every type’s file to give the interceptors’ settings, the Sentinel’s and the Medic’s ammo 0', () => {
+    const { bulletAmmo: _ammo, ...tuning } = sentinel.tuning;
+
+    expect(sentinel.tuning).toMatchObject({ bulletAmmo: 0, projectileAmmo: 0 });
+    expect(medic.tuning).toMatchObject({ bulletAmmo: 0, projectileAmmo: 0 });
+    expect(() =>
+      readContent(files({ drones: { 'drones/sentinel.json': { ...sentinel, tuning } } })),
+    ).toThrow(/drones\/sentinel\.json.*bulletAmmo/s);
   });
 
   it('refuses follow, none or repair with more than their kind, and a kind it has no rule for', () => {
@@ -385,7 +451,7 @@ describe('the types of drone', () => {
     expect(() => withSentinel(['bow'])).toThrow(
       /drones\/sentinel\.json carries the weapon "bow", which is not in content\/weapons\//,
     );
-    expect(() => withSentinel(['drone-gun', 'rifle'])).toThrow(
+    expect(() => withSentinel(['drone-gun', 'compact-gun'])).toThrow(
       /drones\/sentinel\.json.*A drone carries one weapon at most/s,
     );
     const { weapons: _weapons, ...unarmed } = sentinel;

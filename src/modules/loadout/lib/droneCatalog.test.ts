@@ -87,16 +87,19 @@ describe('her drones as a catalog', () => {
 });
 
 describe('what a type does', () => {
-  it('is its movement, its targeting, then each ability, a line each', () => {
+  it('is its movement, its targeting, what it stops, then each ability, a line each', () => {
     expect(
       droneLines({
         movement: { kind: 'follow' },
         targeting: { kind: 'nearest' },
+        interceptors: [{ kind: 'bullets' }, { kind: 'projectiles' }],
         abilities: [{ kind: 'repair' }, { kind: 'lift' }],
       }),
     ).toEqual([
       'loadout.capability.follow',
       'loadout.capability.nearest',
+      'loadout.capability.bullets',
+      'loadout.capability.projectiles',
       'loadout.capability.repair',
       'loadout.capability.lift',
     ]);

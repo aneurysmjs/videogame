@@ -396,8 +396,9 @@ describe('parseSavedTuning', () => {
     const weapons = Object.fromEntries(
       SHOOTING.map((id) => [id, { ...DEFAULT_TUNING.weapons[id], damage: 15 }]),
     );
-    const carried = (id: string) => CONTENT.enemies.some(({ weapon }) => weapon === id);
-    const hers = SHOOTING.filter((id) => !carried(id));
+    // The one weapon there still is that an enemy carried then: the rocketeer's launcher.
+    const theirs = CONTENT.weapons.filter(({ launcher }) => launcher).map(({ id }) => id);
+    const hers = SHOOTING.filter((id) => !theirs.includes(id));
     const read = parseSavedTuning(saved({ ...DEFAULT_TUNING, enemies: inHits, weapons }));
 
     // Four hits, at 25 a hit.
@@ -409,8 +410,11 @@ describe('parseSavedTuning', () => {
     for (const id of hers) {
       expect(read.weapons[id].damage).toBe(DEFAULT_TUNING.weapons[id].damage);
     }
-    // A weapon an enemy carries hurt her then as now: its damage is kept.
-    expect(read.weapons[FIRST.weapon].damage).toBe(15);
+    // The assault rifle the soldiers carry now was hers alone then.
+    expect(hers).toContain(FIRST.weapon);
+    // A weapon an enemy carried then hurt her then as now: its damage is kept.
+    expect(theirs).toHaveLength(1);
+    expect(read.weapons[theirs[0]].damage).toBe(15);
     expect(tuningSchema.safeParse(read).success).toBe(true);
 
     // Saved since, in points: a health saved wins over one left in hits, and every damage is kept.
@@ -690,7 +694,7 @@ describe('parseSavedTuning', () => {
     expect(tuning.enemies[SECOND.id]).toEqual(DEFAULT_TUNING.enemies[SECOND.id]);
   });
 
-  it("reads an enemy's bolt saved before weapons were content as its weapon's, one by one", () => {
+  it("reads no enemy's bolt saved before weapons were content: the rifle it tuned is gone", () => {
     // Saved as they were: what a bolt does was a setting of the type that fired it.
     const tuning = parseSavedTuning(
       saved({
@@ -701,23 +705,35 @@ describe('parseSavedTuning', () => {
       }),
     );
 
-    expect(tuning.weapons[FIRST.weapon]).toEqual({ speed: 30, damage: 35 });
-    // A bad one is its default alone.
-    expect(tuning.weapons[SECOND.weapon]).toEqual({
-      ...DEFAULT_TUNING.weapons[SECOND.weapon],
-      damage: 15,
-    });
+    // Not the weapon the type carries now, which is hers too: every weapon is its default.
+    expect(tuning.weapons).toEqual(DEFAULT_TUNING.weapons);
     // The enemies keep only what is still theirs.
     expect(tuning.enemies[FIRST.id]).toEqual(DEFAULT_TUNING.enemies[FIRST.id]);
+    expect(tuning.enemies[SECOND.id]).toEqual(DEFAULT_TUNING.enemies[SECOND.id]);
     expect(tuningSchema.safeParse(tuning).success).toBe(true);
-    // Saved since, the weapon's own setting wins.
-    const since = parseSavedTuning(
+  });
+
+  it('reads the settings of a weapon there is no more as nothing, and a type’s new ones as their defaults', () => {
+    // A draft saved while the soldiers carried a rifle of their own, before they fired bursts.
+    const {
+      burst: _burst,
+      spread: _spread,
+      damageShare: _share,
+      ...before
+    } = DEFAULT_TUNING.enemies[FIRST.id];
+    const tuning = parseSavedTuning(
       saved({
-        enemies: { [FIRST.id]: { ...DEFAULT_TUNING.enemies[FIRST.id], boltSpeed: 30 } },
-        weapons: { [FIRST.weapon]: { speed: 40 } },
+        ...DEFAULT_TUNING,
+        enemies: { ...DEFAULT_TUNING.enemies, [FIRST.id]: { ...before, health: 90 } },
+        weapons: { ...DEFAULT_TUNING.weapons, rifle: { speed: 18, damage: 10 } },
+        fires: { ...DEFAULT_TUNING.fires, rifle: { rate: 600 } },
       }),
     );
-    expect(since.weapons[FIRST.weapon].speed).toBe(40);
+
+    expect(tuning.weapons).toEqual(DEFAULT_TUNING.weapons);
+    expect(tuning.fires).toEqual(DEFAULT_TUNING.fires);
+    expect(tuning.enemies[FIRST.id]).toEqual({ ...DEFAULT_TUNING.enemies[FIRST.id], health: 90 });
+    expect(tuningSchema.safeParse(tuning).success).toBe(true);
   });
 
   it('keeps every valid sound, and only a bad one goes', () => {

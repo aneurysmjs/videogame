@@ -1,8 +1,15 @@
 import { backblastHurts, backblastOf, inBackblast } from '@/modules/game/lib/backblast';
 import { blastSafe } from '@/modules/game/lib/explosions';
 import { type FireTuning, intervalOf } from '@/modules/game/lib/fire';
+import { spreadShot } from '@/modules/game/lib/handling';
 import { chance } from '@/modules/game/lib/hash';
 import type { Box, EnemySpawn, Level, Vec3 } from '@/modules/game/lib/level';
+import {
+  loadMagazine,
+  type Magazine,
+  magazineOf,
+  type MagazineSettings,
+} from '@/modules/game/lib/magazine';
 import { createNavGrid, findPath, lineWalkable, type NavGrid } from '@/modules/game/lib/navigation';
 import { overlaps, PLAYER_SIZE, playerBox } from '@/modules/game/lib/physics';
 import { clearLine } from '@/modules/game/lib/ray';
@@ -35,10 +42,12 @@ import { aimWeapon, type Hold, muzzleOf, type WeaponTuning } from '@/modules/gam
  *   close by. It hears shots fired nearby and a friend going down, and comes to look.
  * - **chase**: it knows where the player is. It picks a place to shoot from (`pickSpot`: a clear
  *   line of fire, at fighting distance, apart from the others and out of their way), goes there,
- *   and moves on after each bolt, when it is hit, and when the place stops being any good. To a
+ *   and moves on after each burst, when it is hit, and when the place stops being any good. To a
  *   place far off it goes by the hidden places on its way (`pickBound`), out of sight where it
- *   can be. It fires after a visible wind-up, at where the player will be when the bolt gets
- *   there. Between bolts it gets out of the player's sight if there is a wall to step behind
+ *   can be. It fires after a visible wind-up: a burst of its weapon's rounds (`EnemyTuning.burst`,
+ *   one after another at the weapon's rate), each at where the player will be when it gets there,
+ *   give or take its spread, out of its weapon's magazine, which it reloads once it is empty.
+ *   Between bursts it gets out of the player's sight if there is a wall to step behind
  *   (`pickShelter`), and comes back out to shoot. For a moment after losing sight it still knows
  *   where the player went, so it comes round a corner the right way.
  * - **search**: it lost the player (or was shot, or heard something). It checks where the player
@@ -47,8 +56,8 @@ import { aimWeapon, type Hold, muzzleOf, type WeaponTuning } from '@/modules/gam
  *
  * They work together: whoever sees the player keeps those nearby informed, searchers split up
  * the places to check, nobody fires with a friend in the way, and they take turns to shoot (only
- * one winds up at a time, with a short gap after each bolt), so a crowd is a threat without being
- * a firing squad.
+ * one winds up or fires at a time, with a short gap after each burst), so a crowd is a threat
+ * without being a firing squad.
  */
 
 export type EnemyMood = 'patrol' | 'chase' | 'search';
@@ -71,8 +80,17 @@ export interface EnemyKind {
   tuning: EnemyTuning;
   hold: Hold;
   weapon: WeaponTuning;
-  /** How its weapon fires: no faster than its `rate` (its mode is a player's only). */
+  /**
+   * How its weapon fires: the rounds of a burst leave at its `rate`, and its bursts come no
+   * faster (its mode is a player's only).
+   */
   fire: FireTuning;
+  /**
+   * Its weapon's magazine: the rounds it fires before it reloads, and the seconds that takes (it
+   * reloads from nothing, as often as it must: a reserve is a player's). `null`: its weapon has
+   * none, and it fires without one.
+   */
+  magazine: MagazineSettings | null;
   /**
    * Its weapon's rockets, when it is a launcher: then it fires from no further than their `range`
    * and no nearer than where they arm, never where an ally would be in the blast, and leads by how
@@ -152,9 +170,16 @@ export interface Enemy {
   cooldown: number;
   /** Seconds into winding up a shot, or `null` when not winding up. */
   windup: number | null;
+  /** The burst it is firing (`Burst`), from its first round to its last. `null`: none. */
+  burst: Burst | null;
+  /**
+   * Its weapon's magazine as it is now: the rounds left in it, and its reload. `null` while it is
+   * full (as it (re)spawns, and once a reload ends), and for a weapon that has none.
+   */
+  magazine: Magazine | null;
   /** Seconds it has been able to shoot again and has not: whoever has waited longest is next. */
   waited: number;
-  /** Bolts it has fired since it last spotted the player: its first ones fall short (`zeroIn`). */
+  /** Bursts it has fired since it last spotted the player: its first ones fall short (`zeroIn`). */
   aimed: number;
   /** Seconds left of the flash that shows it was hit. */
   hurt: number;
@@ -167,6 +192,14 @@ export interface Enemy {
   sliced: boolean;
   /** Seconds since it (re)appeared, so the engine can pop it in. */
   age: number;
+}
+
+/** A burst an enemy is firing: what is left of it once its first round has gone. */
+export interface Burst {
+  /** Rounds still to fire. */
+  left: number;
+  /** Seconds until the next. */
+  wait: number;
 }
 
 /** An enemy that can be hit, as a box with its id, for the shooting to sweep against. */
@@ -201,8 +234,9 @@ export interface Noise {
 }
 
 /**
- * A bolt an enemy fires, the kind of enemy that fired it (its speed and damage are its weapon's)
- * and which one it was (its weapon is the one that flashes).
+ * A round an enemy fires, one of its burst: a bolt, or a launcher's rocket. With it, the kind of
+ * enemy that fired it (its speed and damage are its weapon's, the damage by its type's share) and
+ * which one it was (its weapon is the one that flashes).
  */
 export interface EnemyShot extends Shot {
   type: EnemyType;
@@ -252,9 +286,9 @@ export interface EnemyTuning {
   strafeSpeed: number;
   /** How far it can see. */
   sightRange: number;
-  /** Seconds between one enemy's shots, plus a little per enemy so they don't fire in step. */
+  /** Seconds between one enemy's bursts, plus a little per enemy so they don't fire in step. */
   fireInterval: number;
-  /** Seconds of wind-up (its eye flares) before the bolt leaves: the warning. */
+  /** Seconds of wind-up (its eye flares) before its burst begins: the warning. */
   windup: number;
   /** After one of this type fires, seconds before any other may start winding up: they take turns. */
   volleyGap: number;
@@ -263,6 +297,22 @@ export interface EnemyTuning {
    * will be, 0 where they are now (anyone moving is then missed).
    */
   aimLead: number;
+  /**
+   * Rounds it fires each time it shoots, one after another at its weapon's rate: a burst. 1: a
+   * single shot. Fewer when its magazine has fewer left. A launcher fires one rocket, whatever
+   * this says.
+   */
+  burst: number;
+  /**
+   * Degrees: each of its shots goes within this far of where it aims (half the angle of a cone
+   * round its aim, evenly over it). 0: dead on. A rocket never spreads.
+   */
+  spread: number;
+  /**
+   * The share of its weapon's damage each of its shots takes off the player: 1 is all of it. Its
+   * rockets take all of theirs, whatever this says.
+   */
+  damageShare: number;
   /**
    * How their model is drawn and walks (`engine/enemies.ts`), as the character's is (see
    * `CharacterTuning`): its height (only the look: what can be hit stays `ENEMY`'s box), the
@@ -540,6 +590,8 @@ function spawnEnemy(world: EnemyWorld, { id, lives }: SpawnEnemyParams): Enemy {
     gaze: 0,
     cooldown: 0,
     windup: null,
+    burst: null,
+    magazine: null,
     waited: 0,
     aimed: 0,
     hurt: 0,
@@ -801,16 +853,34 @@ function slide(enemy: Enemy, { dt, level, others }: SlideParams): Enemy {
 }
 
 /**
- * Seconds from one of its shots to the next: its type's, a little more for some (by its id), and
- * never under what its weapon's fire rate leaves between two.
+ * Seconds from the end of one of its bursts to its next wind-up: its type's, a little more for
+ * some (by its id), and never under what its weapon's fire rate leaves between two shots.
  */
 function fireIntervalOf(id: number, { tuning, fire }: EnemyKind): number {
   return Math.max(tuning.fireInterval + (id % 3) * 0.3, intervalOf(fire));
 }
 
+/** Whether an enemy is reloading: its magazine is empty, and filling. */
+function isReloading({ magazine }: Enemy): boolean {
+  return magazine !== null && magazine.loading !== null;
+}
+
 /**
- * Whether some other enemy is winding up, or fired a moment ago (by its own type's gap): then it
- * is not this one's turn.
+ * Seconds enemy `id` rests once a burst of its is over (what its cooldown is set to): its pace
+ * (`fireIntervalOf`), and no less than its weapon takes to reload when the burst emptied it.
+ */
+function restOf(id: number, kind: EnemyKind, reloading: boolean): number {
+  return Math.max(fireIntervalOf(id, kind), reloading && kind.magazine ? kind.magazine.reload : 0);
+}
+
+/** Rounds an enemy of `kind` fires in a burst: its type's, one at least; a launcher's one rocket. */
+function burstOf({ tuning, rocket }: EnemyKind): number {
+  return rocket ? 1 : Math.max(1, Math.round(tuning.burst));
+}
+
+/**
+ * Whether some other enemy is winding up or firing its burst, or fired a moment ago (by its own
+ * type's gap): then it is not this one's turn.
  */
 function someoneElseShooting(enemies: readonly Enemy[], index: number, roster: Roster): boolean {
   return enemies.some((other, i) => {
@@ -820,7 +890,8 @@ function someoneElseShooting(enemies: readonly Enemy[], index: number, roster: R
       i !== index &&
       isUp(other) &&
       (other.windup !== null ||
-        other.cooldown > fireIntervalOf(other.id, theirs) - theirs.tuning.volleyGap)
+        other.burst !== null ||
+        other.cooldown > restOf(other.id, theirs, isReloading(other)) - theirs.tuning.volleyGap)
     );
   });
 }
@@ -870,6 +941,7 @@ function calmDown(enemy: Enemy): Enemy {
     lost: 0,
     memory: 0,
     windup: null,
+    burst: null,
     path: [],
     pathGoal: null,
     spot: null,
@@ -1020,7 +1092,8 @@ interface FightParams {
  * again: it stays while the place still has a line of fire at fighting distance, and picks
  * another when it does not, when it has to move (`shift`: it just fired, or was hit) and when it
  * has stood there long enough. It runs to a far place and sidesteps to a near one, facing the
- * player (as it does backing off from a player who came too close); winding up, it stands still.
+ * player (as it does backing off from a player who came too close); winding up and firing its
+ * burst, it stands still.
  *
  * It does not stand in the open if it need not. While it cannot shoot yet, and while others are
  * ahead of it in line to (`aheadInLine`), it steps behind a wall near by (`shelter`); it comes
@@ -1044,13 +1117,15 @@ function fight(before: Enemy, { index, enemies, world, player, dt }: FightParams
     ? {
         ...before,
         windup: null,
+        burst: null,
         rethink: before.cooldown > ENEMY.peek ? before.rethink : 0,
         cooldown: Math.max(before.cooldown, ENEMY.flinch),
       }
     : before;
 
-  if (enemy.windup !== null) {
-    // Planted while winding up: steady aim, and a fair chance to hit it back.
+  if (enemy.windup !== null || enemy.burst !== null) {
+    // Planted while winding up and while its burst lasts: steady aim, and a fair chance to hit it
+    // back.
     return { enemy, desired: STILL, facing: atPlayer };
   }
 
@@ -1391,6 +1466,7 @@ function notice(enemy: Enemy, { player, sees, dt }: NoticeParams): Enemy {
       mood: 'search',
       lost,
       windup: null,
+      burst: null,
       spot: null,
       shelter: null,
       places: null,
@@ -1405,6 +1481,35 @@ function notice(enemy: Enemy, { player, sees, dt }: NoticeParams): Enemy {
     : { ...enemy, lost };
 }
 
+/**
+ * Seconds: what a burst's wait, a step's length taken off it a step at a time, may be over the
+ * whole number of steps it is.
+ */
+const ROUNDING = 1e-9;
+
+interface MagazineAfterParams {
+  /** Its weapon's magazine, or `null` for a weapon without one. */
+  tuning: MagazineSettings | null;
+  dt: number;
+}
+
+/**
+ * An enemy's magazine a step on: a reload that has run its time fills it. `null` once it is full
+ * again, as while it has spent nothing, and for a weapon with no magazine.
+ */
+function magazineAfter(
+  kept: Magazine | null,
+  { tuning, dt }: MagazineAfterParams,
+): Magazine | null {
+  if (!tuning || !kept) {
+    return null;
+  }
+
+  const { magazine } = loadMagazine(magazineOf(kept, tuning), { tuning, dt });
+
+  return magazine.loading === null && magazine.rounds >= tuning.rounds ? null : magazine;
+}
+
 interface ThinkParams {
   index: number;
   enemies: readonly Enemy[];
@@ -1413,7 +1518,7 @@ interface ThinkParams {
   dt: number;
 }
 
-/** An enemy after its step, the bolt it fired (if any), and whether it saw the player. */
+/** An enemy after its step, the round it fired (if any), and whether it saw the player. */
 interface Thought {
   enemy: Enemy;
   shot: EnemyShot | null;
@@ -1435,7 +1540,8 @@ function think(enemy: Enemy, { index, enemies, world, player, dt }: ThinkParams)
   const sees = seesPlayer(next, { player, level, sightRange: tuning.sightRange });
   next = notice(next, { player, sees, dt });
   // Able to shoot and not shooting: it waits its turn, and the longest wait goes first.
-  const waiting = next.mood === 'chase' && next.cooldown === 0 && next.windup === null;
+  const waiting =
+    next.mood === 'chase' && next.cooldown === 0 && next.windup === null && next.burst === null;
   next = { ...next, waited: waiting ? next.waited + dt : 0 };
 
   if (next.mood === 'search') {
@@ -1482,11 +1588,14 @@ function think(enemy: Enemy, { index, enemies, world, player, dt }: ThinkParams)
     next = { ...next, position: moved.position, facing: wrapAngle(move.facing) };
   }
 
-  // Fire: wind up while it can see the player in range, then let the bolt go. Off its feet, a
-  // wind-up is lost.
+  // Fire: wind up while it can see the player in range, then fire its burst, a round at a time at
+  // its weapon's rate. Off its feet, a wind-up is lost and a burst is over.
   let shot: EnemyShot | null = null;
   let cooldown = Math.max(0, next.cooldown - dt);
   let windup = thrown ? null : next.windup;
+  let { burst } = next;
+  // Its magazine a step on: a reload that has run its time fills it.
+  let magazine = magazineAfter(next.magazine, { tuning: kind.magazine, dt });
   const eye = eyeOf(next.position);
   const chest = chestOf(player.position);
   // A launcher's rockets go no further than its range, and burst on nothing nearer than where
@@ -1508,37 +1617,90 @@ function think(enemy: Enemy, { index, enemies, world, player, dt }: ThinkParams)
   );
   const lineOfFire = sees && clearLine(origin, chest, level.blocks);
 
-  if (windup !== null) {
+  /**
+   * One round from its muzzle as it is now, or `null` when it is a rocket with nowhere safe to
+   * go. Aimed where the player will be when it gets there, unless a block is on the way to that
+   * (a rocket gets there as fast as it goes on average that far: coasting, then pushed), and a
+   * gun's then sent somewhere within its type's spread of that.
+   */
+  const aimRound = (): EnemyShot | null => {
+    const { rocket } = kind;
+    const ahead = leadAim({
+      origin,
+      target: chest,
+      velocity: player.velocity ?? { x: 0, y: 0, z: 0 },
+      speed: rocket ? averageSpeed(rocket, length(sub(chest, origin))) : kind.weapon.speed,
+      lead: tuning.aimLead * (ENEMY.zeroIn[next.aimed] ?? 1),
+    });
+    const target = clearLine(origin, ahead, level.blocks) ? ahead : chest;
+    // A rocket that would burst among its own, or whose backblast would catch one behind it, is
+    // not sent: it waits for a better moment.
+    const safe =
+      clearOfBlast({ at: target, rocket, own: side }) &&
+      clearBehind({ shot: { origin, target }, rocket, hold, friends });
+    if (!safe) {
+      return null;
+    }
+    // What a launcher aims at: its sight allows for the drop as it fires (`stepGame`). Where a
+    // gun's round goes within its cone is rolled from who fires it and when: the same game, the
+    // same place.
+    const aimed = rocket
+      ? { origin, target }
+      : spreadShot(
+          { origin, target },
+          {
+            cone: tuning.spread,
+            roll: [world.seed, next.id, next.lives, Math.round(next.age * 1000)],
+          },
+        );
+
+    return { ...aimed, type: next.type, by: next.id };
+  };
+
+  /** A round has left: one fewer in its magazine, when its weapon has one. */
+  const spendRound = () => {
+    if (kind.magazine) {
+      const loaded = magazineOf(magazine, kind.magazine);
+      magazine = { ...loaded, rounds: loaded.rounds - 1 };
+    }
+  };
+  /** Whether its magazine has run dry: nothing more to fire until it has reloaded. */
+  const isEmpty = () => kind.magazine !== null && magazine !== null && magazine.rounds <= 0;
+
+  // Whether its burst ended in this step: its last round gone, its magazine empty, its line of
+  // fire lost, or thrown off its feet.
+  let over = false;
+
+  if (burst !== null) {
+    const wait = burst.wait - dt;
+
+    if (thrown || !lineOfFire) {
+      over = true;
+    } else if (wait > ROUNDING) {
+      burst = { ...burst, wait };
+    } else {
+      // The next round, at its weapon's rate: what it was late by comes off the wait for the one
+      // after, so the rate holds over the burst.
+      shot = aimRound();
+      spendRound();
+      burst = { left: burst.left - 1, wait: wait + intervalOf(kind.fire) };
+      over = burst.left <= 0 || isEmpty();
+    }
+  } else if (windup !== null) {
     windup += dt;
 
     if (!lineOfFire) {
       windup = null;
     } else if (windup >= tuning.windup) {
-      // Where the player will be when the bolt gets there, unless a block is on the way to it. A
-      // rocket gets there as fast as it goes on average that far: coasting, then pushed.
-      const { rocket } = kind;
-      const ahead = leadAim({
-        origin,
-        target: chest,
-        velocity: player.velocity ?? { x: 0, y: 0, z: 0 },
-        speed: rocket ? averageSpeed(rocket, length(sub(chest, origin))) : kind.weapon.speed,
-        lead: tuning.aimLead * (ENEMY.zeroIn[next.aimed] ?? 1),
-      });
-      const target = clearLine(origin, ahead, level.blocks) ? ahead : chest;
-      // A rocket that would burst among its own, or whose backblast would catch one behind it, is
-      // not sent: it waits for a better moment.
-      const safe =
-        clearOfBlast({ at: target, rocket, own: side }) &&
-        clearBehind({ shot: { origin, target }, rocket, hold, friends });
-      // What it aims at: its launcher's sight allows for the drop as it fires (`stepGame`).
-      shot = safe ? { origin, target, type: next.type, by: next.id } : null;
+      // Its burst begins: the first round leaves now, the rest at its weapon's rate.
       windup = null;
-      cooldown = safe ? fireIntervalOf(enemy.id, kind) : cooldown;
-    }
+      shot = aimRound();
 
-    if (shot) {
-      // Shoot and move: the next place to stand is somewhere else.
-      next = { ...next, aimed: next.aimed + 1, shift: true, rethink: 0 };
+      if (shot) {
+        spendRound();
+        burst = { left: burstOf(kind) - 1, wait: intervalOf(kind.fire) };
+        over = burst.left <= 0 || isEmpty();
+      }
     }
   } else if (
     !thrown &&
@@ -1546,6 +1708,8 @@ function think(enemy: Enemy, { index, enemies, world, player, dt }: ThinkParams)
     lineOfFire &&
     inRange &&
     cooldown === 0 &&
+    // Reloading, it has nothing to fire.
+    (magazine === null || magazine.loading === null) &&
     !someoneElseShooting(enemies, index, world.roster) &&
     // Never with a friend in the way, near where its rocket would burst, nor behind its tube.
     clearLine(eye, chest, friends) &&
@@ -1555,7 +1719,16 @@ function think(enemy: Enemy, { index, enemies, world, player, dt }: ThinkParams)
     windup = 0;
   }
 
-  return { enemy: { ...next, cooldown, windup }, shot, sees };
+  if (over) {
+    // An empty magazine is reloaded at once, and it rests for as long as that takes at least.
+    burst = null;
+    magazine = isEmpty() && magazine ? { ...magazine, loading: 0 } : magazine;
+    cooldown = restOf(enemy.id, kind, isEmpty());
+    // Shoot and move: the next place to stand is somewhere else.
+    next = { ...next, aimed: next.aimed + 1, shift: true, rethink: 0 };
+  }
+
+  return { enemy: { ...next, cooldown, windup, burst, magazine }, shot, sees };
 }
 
 /** An enemy that is searching, with its places to check. */
@@ -1626,7 +1799,13 @@ export interface StepEnemiesResult {
 
 /** An enemy up, standing still for a step (`frozen`): only its flash fades, and nothing winds up. */
 function standStill(enemy: Enemy, dt: number): Enemy {
-  return { ...enemy, hurt: Math.max(0, enemy.hurt - dt), age: enemy.age + dt, windup: null };
+  return {
+    ...enemy,
+    hurt: Math.max(0, enemy.hurt - dt),
+    age: enemy.age + dt,
+    windup: null,
+    burst: null,
+  };
 }
 
 /**
@@ -1723,7 +1902,8 @@ export interface WoundedParams {
 /**
  * Enemy `enemy`, up, after a wound that leaves it `health` (`lib/damage.ts` works out how much):
  * it flashes. Hit while fighting, it does not stand there to be hit again: it gets out of the way
- * (behind something, if it can), and its next shot waits for that; one winding up shoots first.
+ * (behind something, if it can), and its next shot waits for that; one winding up shoots first,
+ * and one firing its burst finishes it.
  * One not fighting comes looking where the wound came `from`.
  */
 export function wounded(enemy: Enemy, { health, from }: WoundedParams): Enemy {
@@ -1734,7 +1914,10 @@ export function wounded(enemy: Enemy, { health, from }: WoundedParams): Enemy {
       hurt: ENEMY.hurtFlash,
       shift: true,
       rethink: 0,
-      cooldown: enemy.windup === null ? Math.max(enemy.cooldown, ENEMY.flinch) : enemy.cooldown,
+      cooldown:
+        enemy.windup === null && enemy.burst === null
+          ? Math.max(enemy.cooldown, ENEMY.flinch)
+          : enemy.cooldown,
     };
   }
 
@@ -1742,13 +1925,13 @@ export function wounded(enemy: Enemy, { health, from }: WoundedParams): Enemy {
 }
 
 /**
- * Enemy `enemy`, up, brought down: no health left and its wind-up lost. A wound makes it flash; a
+ * Enemy `enemy`, up, brought down: no health left, its wind-up and its burst lost. A wound makes it flash; a
  * cut (the laser's) marks it `sliced`, so the engine draws its pieces rather than a body.
  */
 export function felled(enemy: Enemy, cut: boolean): Enemy {
   return cut
-    ? { ...enemy, health: 0, downFor: 0, windup: null, sliced: true }
-    : { ...enemy, health: 0, hurt: ENEMY.hurtFlash, downFor: 0, windup: null };
+    ? { ...enemy, health: 0, downFor: 0, windup: null, burst: null, sliced: true }
+    : { ...enemy, health: 0, hurt: ENEMY.hurtFlash, downFor: 0, windup: null, burst: null };
 }
 
 /** A blast's push on an enemy: its id, and metres a second (only those over the floor count). */

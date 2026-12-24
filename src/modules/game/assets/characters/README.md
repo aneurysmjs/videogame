@@ -173,7 +173,7 @@ taken out of it and fitted to this one (see "An animation from another file").
 ## Holding a weapon
 
 The models come with empty hands. The game draws each character the weapon its definition names
-(`"weapon": "rifle"`, a file in `content/weapons/`; drawn from boxes and a barrel, no model
+(`"weapon": "compact-gun"`, a file in `content/weapons/`; drawn from boxes and a barrel, no model
 file yet) and makes the model hold it, and every shot leaves its muzzle:
 
 - **Arms**: each frame, after the animation, the game bends both arms again so the right hand is

@@ -2,8 +2,9 @@
 
 Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules most tasks need.
 
-- **Sound** (`lib/sound.ts`, `engine/sound.ts`): nineteen sounds played once, one file each
-  (the player's shot, a drone's shot, an enemy's bolt, an enemy going down, the player going
+- **Sound** (`lib/sound.ts`, `engine/sound.ts`): twenty sounds played once, one file each
+  (the player's shot, a drone's shot, a drone stopping something fired at her (`droneIntercept`,
+  which plays `laser-cut.wav` again, quieter: no new file), an enemy's shot (each round of its burst, in her rifle's recording since they carry her rifle, 2026-12-24: `enemy-shot.wav`, the boom of the single bolt they fired, is no named sound's now), an enemy going down, the player going
   down, a jump, the laser coming on, going off, cutting and overheating, a rocket launched, a rocket or a
   grenade bursting, a piece knocking against something, a grenade launched and a grenade
   bouncing, a reload begun and done, a trigger pulled on an empty magazine, and the PTR41's

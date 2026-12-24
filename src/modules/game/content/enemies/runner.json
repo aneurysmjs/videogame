@@ -2,7 +2,7 @@
   "id": "enemyType2",
   "label": "Runner",
   "order": 2,
-  "notes": "Lean and unarmoured, so it has 50 health to the soldier's 75 (two of her shots), but it is quicker on its feet (still slower than the player) and to fire, with a shorter warning. It carries the light rifle, whose bolts are faster than the soldier's and hurt half as much. It is drawn a little taller; what can be hit is the same box as the soldier's. Its hold is the soldier's until its model is settled (this one has a cannon for a right forearm). It says something now and then: rarely, so a voice is an event, not chatter.",
+  "notes": "Lean and unarmoured, so it has 50 health to the soldier's 75 (two of her shots), but it is quicker on its feet (still slower than the player) and to fire, with a shorter warning. It carries the assault rifle too, and fires shorter, looser bursts that hurt less: 3 rounds within 4° of its aim, each 0.08 of the rifle's damage (2 of 25), a whole burst 6. It is drawn a little taller; what can be hit is the same box as the soldier's. Its hold is the soldier's until its model is settled (this one has a cannon for a right forearm). It says something now and then: rarely, so a voice is an event, not chatter.",
   "model": "enemy-type-2",
   "clips": {
     "idle": "Idle_7",
@@ -24,6 +24,9 @@
     "windup": 0.45,
     "volleyGap": 0.4,
     "aimLead": 0.9,
+    "burst": 3,
+    "spread": 4,
+    "damageShare": 0.08,
     "height": 1.75,
     "runFrom": 3.4,
     "stride": 1.4,
@@ -35,7 +38,7 @@
     "height": 1.2,
     "forward": 0.02
   },
-  "weapon": "light-rifle",
+  "weapon": "compact-gun",
   "standIn": {
     "body": "#5b616b",
     "head": "#9aa3ad"

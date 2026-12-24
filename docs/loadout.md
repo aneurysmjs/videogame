@@ -10,7 +10,9 @@ phase 5 of the owner's character system (2026-12-22), on the screen since phase 
 from two characters, a Character section above the weapons (see "The characters' picker"), the
 one picked shown large, his whole body, since phase 7 (2026-12-23). A loadout names her drones
 too since phase 4 of the drone plan (2026-12-23), and since phase 6 (2026-12-23) the screen picks
-them: from two types of drone, a Drones section under the weapons (see "Her drones").
+them: from two types of drone, a Drones section under the weapons (see "Her drones"). The
+Interceptor is a third type since 2026-12-24: a file alone to the screen, with the words of its
+two interceptors and five numbers.
 
 ## What it holds
 
@@ -182,19 +184,21 @@ the screen is given the tuning.
 ## Her drones
 
 Phase 6 of the drone plan (2026-12-23, the owner's spec): a Drones section under the weapons,
-where a player fills her drone slots (2 for Alice and Moltar) with Sentinels and Medics. Each
+where a player fills her drone slots (2 for Alice and Moltar) with Sentinels, Medics and, since
+2026-12-24, Interceptors. Each
 character's own loadout still flies two Sentinels, so a player who changes nothing flies what she
 flew before. The game has taken a loadout with drones since phase 4, and flown Medics since phase
 5: nothing of it changed.
 
-- **When it shows**: from two types of drone (two ship: the Sentinel and the Medic), as the
+- **When it shows**: from two types of drone (three ship: the Sentinel, the Medic and the
+  Interceptor), as the
   Character section shows from two characters, and only for a character with slots
   (`carries.drones` above 0). Otherwise the screen is as it was, and she flies her own drones
   (`startingLoadout`).
 - **`droneCatalog({ content, tuning })`**: every type of `content/drones/`, in its order, each by
   its id and label, in the group of its `role`. The groups are `DRONE_ROLES` in their order
-  (Assault, Defense, Support, Recon, Heavy, Utility), an empty one left out (`groupsOf`): two show
-  now. Each role has a title and a line in `DroneStep`'s words (`PickerText<DroneRole>`, so every
+  (Assault, Defense, Support, Recon, Heavy, Utility), an empty one left out (`groupsOf`): three
+  show now (the Sentinel under Assault, the Interceptor under Defense, the Medic under Support). Each role has a title and a line in `DroneStep`'s words (`PickerText<DroneRole>`, so every
   role must have them), so a new type of any role needs no code. Every type there is may be picked
   by every character who flies drones: there is no list of a character's own.
 - **Its numbers** (`DRONE_STATS`, a `StatFields<DroneStats>` built as `WEAPON_STATS` is, and
@@ -202,28 +206,37 @@ flew before. The game has taken a loadout with drones since phase 4, and flown M
   never a second reading of the file, so an admin's draft shows its numbers. Which rows a type has
   comes from its weapon and `settingsReadBy`:
 
-  | Row              | From                         | Shown for                             |
-  | ---------------- | ---------------------------- | ------------------------------------- |
-  | Damage           | its weapon's `tuning.damage` | a type that carries a weapon          |
-  | Fire rate (/min) | its weapon's `fire.rate`     | a type that carries a weapon          |
-  | Shot speed (m/s) | its weapon's `tuning.speed`  | a type that carries a weapon          |
-  | Range (m)        | its `tuning.range`           | a targeting that reads it (`nearest`) |
-  | Repair rate (/s) | its `tuning.repairRate`      | an ability that reads it (`repair`)   |
-  | Repair range (m) | its `tuning.repairRange`     | an ability that reads it (`repair`)   |
+  | Row                              | From                            | Shown for                                    |
+  | -------------------------------- | ------------------------------- | -------------------------------------------- |
+  | Damage                           | its weapon's `tuning.damage`    | a type that carries a weapon                 |
+  | Fire rate (/min)                 | its weapon's `fire.rate`        | a type that carries a weapon                 |
+  | Shot speed (m/s)                 | its weapon's `tuning.speed`     | a type that carries a weapon                 |
+  | Range (m)                        | its `tuning.range`              | a targeting that reads it (`nearest`)        |
+  | Repair rate (/s)                 | its `tuning.repairRate`         | an ability that reads it (`repair`)          |
+  | Repair range (m)                 | its `tuning.repairRange`        | an ability that reads it (`repair`)          |
+  | Intercept range (m)              | its `tuning.interceptRange`     | a type with an interceptor                   |
+  | Bullets it can stop              | its `tuning.bulletAmmo`         | an interceptor that reads it (`bullets`)     |
+  | Bullet recharge (s)              | its `tuning.bulletRecharge`     | an interceptor that reads it (`bullets`)     |
+  | Rockets and grenades it can stop | its `tuning.projectileAmmo`     | an interceptor that reads it (`projectiles`) |
+  | Rocket and grenade recharge (s)  | its `tuning.projectileRecharge` | an interceptor that reads it (`projectiles`) |
 
   As shipped: the Sentinel 25, 25 a minute, 60 m/s and 11 m; the Medic 4 a second within 6 m,
-  alone. A setting every file has but none of a type's capabilities reads (the Sentinel's repair,
+  alone; the Interceptor 5 m, 20 bullets at 6 s each and 2 rockets or grenades at 15 s each. A setting every file has but none of a type's capabilities reads (the Sentinel's repair,
   the Medic's range) is not shown: it changes nothing the type does. The rows reuse the weapons'
   words where a number is the same thing (`loadout.stat.damage`, `fire_rate`, `shot_speed`,
-  `range`, and the units); Repair rate, Repair range and the unit "/s" are new. Digits follow the
-  editor's steps: none for the range (1 m a step), one for a repair (halves).
+  `range`, and the units); Repair rate, Repair range and the unit "/s" are new, and so are the
+  Interceptor's five. Digits follow the editor's steps: none for the range (1 m a step) or an
+  ammo (a whole count, with no unit), one for a repair, the intercept range and a recharge
+  (halves).
 
 - **What it does**, on its card under its numbers: a line for each of its capabilities, by kind
-  (`droneLines`: its movement, its targeting, then each ability). The words are
+  (`droneLines`: its movement, its targeting, each interceptor, then each ability, as
+  `capabilityKinds` gives them). The words are
   `DRONE_CAPABILITY_KEYS`, typed by `DroneCapabilityKind`, so a new kind fails to type-check until
   it has them. The Sentinel: "Circles you", "Shoots the nearest enemy in range", "Lifts you on a
   jump made in the air"; the Medic: "Keeps to a spot above you", "Never shoots", "Repairs you
-  while you are hurt".
+  while you are hurt"; the Interceptor: "Circles you", "Never shoots", "Stops enemy bullets near
+  you", "Stops rockets and grenades near you".
 - **Its letter**: a tile with the first letter of its label (content, not translated),
   `aria-hidden`, the shape of a character's without a portrait (`LetterTile`, which the
   characters' picker uses too). No drone has a picture, and no file was added.

@@ -17,7 +17,7 @@ import {
   type WeaponDefinition,
 } from '@/modules/game/lib/content';
 import { droneKindsOf } from '@/modules/game/lib/droneKinds';
-import { squadRepair } from '@/modules/game/lib/drones';
+import { type Drone, FULL_AMMO, squadRepair } from '@/modules/game/lib/drones';
 import { type Enemy, ENEMY, enemyBox, offItsFeet } from '@/modules/game/lib/enemies';
 import { EXPLOSION } from '@/modules/game/lib/explosions';
 import { intervalOf } from '@/modules/game/lib/fire';
@@ -51,6 +51,8 @@ import {
   TEST_LAUNCHER,
   TEST_LEVEL_DEFINITION,
   TEST_MAGAZINE,
+  TEST_INTERCEPTOR,
+  TEST_INTERCEPTOR_CONTENT,
   TEST_MEDIC,
   TEST_MEDIC_CONTENT,
   TEST_ONE_ROUND,
@@ -128,7 +130,13 @@ import {
 } from '@/modules/game/lib/mouse';
 import { PLAYER_SIZE } from '@/modules/game/lib/physics';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
-import { fireRocket, launcherSettingsOf, NO_ROCKETS, ROCKET } from '@/modules/game/lib/rockets';
+import {
+  fireRocket,
+  launcherSettingsOf,
+  NO_ROCKETS,
+  ROCKET,
+  rocketBody,
+} from '@/modules/game/lib/rockets';
 import { NO_SALVO, type SalvoTuning } from '@/modules/game/lib/salvo';
 import {
   aimPoint,
@@ -5268,6 +5276,25 @@ describe('her health, her character’s (phase 3 of the characters)', () => {
     ).not.toBeNull();
   });
 
+  it('takes off her the share of its weapon’s damage its type takes: all at 1, half at a half', () => {
+    const sharing = (damageShare: number): GameSetup => {
+      const tuning = tuned({ health: 125 });
+      const soldier = { ...tuning.enemies.enemyType1, damageShare };
+
+      return openGame({
+        patrol: FAR,
+        mode: 'frozen',
+        tuning: { ...tuning, enemies: { ...tuning.enemies, enemyType1: soldier } },
+      });
+    };
+    const left = (setup: GameSetup) =>
+      run({ setup, from: struck(setup, 125), seconds: 0.5 }).state.vitals.health;
+
+    expect(left(sharing(1))).toBe(25);
+    expect(left(sharing(0.5))).toBe(75);
+    expect(left(sharing(0))).toBe(125);
+  });
+
   it('heals a character with 125 health to 125, and no further', () => {
     const setup = openGame({ patrol: FAR, mode: 'frozen', tuning: tuned({ health: 125 }) });
     const hit = run({ setup, from: struck(setup, 125), seconds: 0.5 }).state;
@@ -5530,19 +5557,354 @@ describe('her Medics, which repair her (phase 5 of the drones)', () => {
   });
 });
 
+describe('her Interceptors, which stop what is fired at her', () => {
+  const [her] = TEST_INTERCEPTOR_CONTENT.characters;
+  /** A soldier far off, standing still: it fires at nobody. */
+  const FAR = [at(8, -12), at(8, -16)];
+  /** The soldiers' rifle, as a bolt of it takes 30 points off her and flies 2 m a step. */
+  const THIRTY = { speed: 120, damage: 30 };
+  /** The fixtures with the Interceptor, its own numbers its file's, and the soldiers' bolts taking 30. */
+  const GUARD_TUNING: Tuning = {
+    ...defaultTuning(TEST_INTERCEPTOR_CONTENT),
+    weapons: { ...defaultTuning(TEST_INTERCEPTOR_CONTENT).weapons, [TEST_RIFLE.id]: THIRTY },
+  };
+  const FULL = GUARD_TUNING.characters[her.id].health;
+  const INTERCEPTOR = TEST_INTERCEPTOR.id;
+  const { interceptRange: RANGE, bulletAmmo: BULLETS } = TEST_INTERCEPTOR.tuning;
+  let rapier: RapierModule;
+
+  beforeAll(async () => {
+    rapier = await loadPhysics();
+  });
+
+  /** A game on the open floor, standing still, with `drones` flying with her, tuned as given. */
+  function withDrones(drones: readonly string[], tuning: Tuning = GUARD_TUNING): GameSetup {
+    return openGame({
+      patrol: FAR,
+      mode: 'frozen',
+      content: TEST_INTERCEPTOR_CONTENT,
+      tuning,
+      drones,
+    });
+  }
+
+  /** Her chest, standing at the spawn of `state`. */
+  function chestOf({ player }: GameState): Vec3 {
+    return { ...player.position, y: player.position.y + 1.1 };
+  }
+
+  /**
+   * Up, unshielded, at full health, with soldiers' bolts flying at her chest from in front (−z),
+   * one from each of `distances` metres off.
+   */
+  function struck(setup: GameSetup, distances: readonly number[] = [1.5]): GameState {
+    const start = createGameState(setup);
+    const chest = chestOf(start);
+    const bolts = distances.reduce(
+      (flight, distance) =>
+        launch(flight, { origin: { ...chest, z: chest.z - distance }, target: chest }, THIRTY.speed)
+          .state,
+      EMPTY_FLIGHT,
+    );
+
+    return {
+      ...start,
+      vitals: { ...freshVitals(FULL), shield: 0 },
+      bolts: { ...start.bolts, enemyType1: bolts },
+    };
+  }
+
+  /**
+   * What plays a game in the physics engine's world `bodies` (in none unless given): each of
+   * `steps` steps standing still, from `from`.
+   */
+  const playIn =
+    (bodies?: BodiesPort) =>
+    (setup: GameSetup, from: GameState, steps: number): GameStep[] => {
+      const played: GameStep[] = [];
+      let state = from;
+      for (let n = 0; n < steps; n++) {
+        const stepped = stepGame(state, {
+          input: IDLE,
+          dt: STEP,
+          setup,
+          ports: { laser: port(), bodies },
+        });
+        played.push(stepped);
+        state = stepped.state;
+      }
+
+      return played;
+    };
+  /** Each of `steps` steps standing still, from `from`, with no physics engine. */
+  const play = playIn();
+
+  /** The names of the sounds a step made. */
+  const soundsOf = ({ events }: GameStep) =>
+    events.flatMap((event) => (event.kind === 'sound' ? [event.cue.name] : []));
+
+  /** What every drone of `state` has spent, bullets then projectiles. */
+  const spentBy = ({ drones }: GameState) =>
+    drones.map(({ ammo }) => [ammo.bullets.spent, ammo.projectiles.spent]);
+
+  it('stops a bolt in the step it would have landed in: before the bolts fly (part 10)', () => {
+    const after = (drones: readonly string[]) => {
+      const setup = withDrones(drones);
+
+      return play(setup, struck(setup), 1)[0];
+    };
+    const bare = after([]);
+    const guarded = after([INTERCEPTOR]);
+
+    // A bolt a metre and a half from her lands this step: stopped after part 10, it had hit her.
+    expect(bare.state.vitals.health).toBe(FULL - THIRTY.damage);
+    expect(guarded.state.vitals.health).toBe(FULL);
+    expect(guarded.state.bolts.enemyType1.projectiles).toEqual([]);
+    // Gone, not landed: it left no impact.
+    expect(guarded.state.bolts.enemyType1.impacts).toEqual([]);
+    expect(spentBy(guarded.state)).toEqual([[1, 0]]);
+    expect(soundsOf(guarded)).toContain('droneIntercept');
+    expect(soundsOf(bare)).not.toContain('droneIntercept');
+    // A Sentinel stops nothing.
+    expect(after([TEST_DRONE.id]).state.vitals.health).toBe(FULL - THIRTY.damage);
+  });
+
+  it('keeps each stop a moment to be drawn: which drone, from where, and where the bolt was', () => {
+    const setup = withDrones([TEST_DRONE.id, INTERCEPTOR]);
+    const from = struck(setup);
+    const [bolt] = from.bolts.enemyType1.projectiles;
+    const played = play(setup, from, 20);
+    const [shown] = played[0].state.interceptions.shown;
+
+    expect(played[0].state.interceptions.shown).toHaveLength(1);
+    expect(shown).toMatchObject({ id: 1, drone: 1, kind: 'bullets', at: bolt.position, age: 0 });
+    expect(shown.from).toEqual(played[0].state.drones[1].position);
+    expect(played.at(-1)?.state.interceptions).toEqual({ shown: [], nextId: 2 });
+  });
+
+  it('runs out: of four bolts a step apart it stops three, and the fourth lands', () => {
+    // No bullet back meanwhile, so what it stops is its ammo and no more.
+    const never: Tuning = {
+      ...GUARD_TUNING,
+      drones: { [INTERCEPTOR]: { ...TEST_INTERCEPTOR.tuning, bulletRecharge: 0 } },
+    };
+    const setup = withDrones([INTERCEPTOR], never);
+    const played = play(setup, struck(setup, [1.5, 3.5, 5.5, 7.5]), 4);
+
+    expect(BULLETS).toBe(3);
+    expect(played.map(({ state }) => state.vitals.health)).toEqual([FULL, FULL, FULL, FULL - 30]);
+    expect(spentBy(played[3].state)).toEqual([[3, 0]]);
+    expect(played.map((step) => soundsOf(step).includes('droneIntercept'))).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  it('stops one a step for each Interceptor: two stop two of three that land together', () => {
+    const health = (drones: readonly string[]) => {
+      const setup = withDrones(drones);
+
+      return play(setup, struck(setup, [1.5, 1.6, 1.7]), 1)[0].state.vitals.health;
+    };
+
+    expect(health([INTERCEPTOR])).toBe(FULL - 2 * THIRTY.damage);
+    expect(health([INTERCEPTOR, INTERCEPTOR])).toBe(FULL - THIRTY.damage);
+  });
+
+  it('stops from where part 5 moved the drones this step, not from where it found them', () => {
+    const setup = withDrones([INTERCEPTOR]);
+    const start = struck(setup);
+    const [bolt] = start.bolts.enemyType1.projectiles;
+    const [drone] = start.drones;
+    const out = unit(sub(drone.position, bolt.position)) ?? { x: 0, y: 1, z: 0 };
+    // Just out of its range of the bolt, on the far side of its place: this step it closes in.
+    const away = add(bolt.position, out, RANGE + 0.05);
+    const [first] = play(setup, { ...start, drones: [{ ...drone, position: away }] }, 1);
+    const apart = (a: Vec3, b: Vec3) => Math.hypot(...Object.values(sub(a, b)));
+
+    expect(apart(away, bolt.position)).toBeGreaterThan(RANGE);
+    expect(apart(first.state.drones[0].position, bolt.position)).toBeLessThan(RANGE);
+    expect(first.state.vitals.health).toBe(FULL);
+    expect(spentBy(first.state)).toEqual([[1, 0]]);
+  });
+
+  it('stops nothing once she is down', () => {
+    const setup = withDrones([INTERCEPTOR]);
+    const down = {
+      ...struck(setup),
+      vitals: { ...freshVitals(FULL), health: 0, shield: 0, downFor: 0 },
+    };
+    const [first] = play(setup, down, 1);
+
+    expect(spentBy(first.state)).toEqual([[0, 0]]);
+    expect(first.state.interceptions.shown).toEqual([]);
+  });
+
+  it('has all its ammo again after a respawn', () => {
+    const never: Tuning = {
+      ...GUARD_TUNING,
+      drones: { [INTERCEPTOR]: { ...TEST_INTERCEPTOR.tuning, bulletRecharge: 0 } },
+    };
+    const setup = withDrones([INTERCEPTOR], never);
+    const start = struck(setup);
+    const empty: Drone[] = start.drones.map((drone) => ({
+      ...drone,
+      ammo: { ...FULL_AMMO, bullets: { spent: BULLETS, recharged: 0 } },
+    }));
+    // Out of bullets, it lets the bolt through, and it downs her.
+    const nearly = {
+      ...start,
+      drones: empty,
+      vitals: { ...freshVitals(FULL), health: 10, shield: 0 },
+    };
+    const played = play(setup, nearly, Math.round((VITALS.respawnDelay + 0.5) / STEP));
+
+    expect(played[0].state.vitals.health).toBe(0);
+    expect(spentBy(played[0].state)).toEqual([[BULLETS, 0]]);
+    expect(played.some(({ events }) => events.some(({ kind }) => kind === 'respawned'))).toBe(true);
+    expect(played.at(-1)?.state.drones[0].ammo).toEqual(FULL_AMMO);
+  });
+
+  describe('an enemy’s rocket', () => {
+    /** A world that tells which bodies the step took out of it. */
+    function watched(setup: GameSetup) {
+      const world = createPhysicsWorld(rapier, { level: setup.level });
+      onTestFinished(() => world.dispose());
+      const removed: number[] = [];
+      const bodies: BodiesPort = {
+        ...world,
+        remove(id) {
+          removed.push(id);
+          world.remove(id);
+        },
+      };
+
+      return { bodies, removed };
+    }
+
+    /** `state` with a rocket fired by the soldier (enemy 0) from `distance` in front of her, at her chest. */
+    function rocketed(setup: GameSetup, distance: number, by: number = 0): GameState {
+      const start = struck(setup, []);
+      const chest = chestOf(start);
+
+      return {
+        ...start,
+        rockets: fireRocket(NO_ROCKETS, {
+          shot: { origin: { ...chest, z: chest.z - distance }, target: chest },
+          rocket: projectilesOf(setup).rockets[TEST_LAUNCHER.id],
+          by,
+        }),
+      };
+    }
+
+    const burstsIn = (played: readonly GameStep[]) =>
+      played.flatMap(({ events }) => events.filter(({ kind }) => kind === 'exploded'));
+
+    it('is stopped on its way in, out of the world too, and nothing bursts', () => {
+      const flown = (drones: readonly string[]) => {
+        const setup = withDrones(drones);
+        const { bodies, removed } = watched(setup);
+        // From 12 m: out of reach at first, so it is in the world, flying, when it is stopped.
+        const played = playIn(bodies)(setup, rocketed(setup, 12), 60);
+
+        return { played, removed, last: played.at(-1)!.state };
+      };
+      const bare = flown([]);
+      const guarded = flown([INTERCEPTOR]);
+
+      expect(burstsIn(bare.played)).toHaveLength(1);
+      expect(bare.last.vitals.health).toBeLessThan(FULL);
+      expect(burstsIn(guarded.played)).toEqual([]);
+      expect(guarded.last.vitals.health).toBe(FULL);
+      expect(guarded.last.rockets.flying).toEqual([]);
+      expect(guarded.last.explosions.going).toEqual([]);
+      expect(spentBy(guarded.last)).toEqual([[0, 1]]);
+      // It flew some steps first, then its body was taken out of the world, once.
+      expect(guarded.played[0].state.rockets.flying).toHaveLength(1);
+      expect(guarded.removed).toEqual([rocketBody(1)]);
+    });
+
+    it('is stopped in the step it would have burst in: before the rockets fly (part 7)', () => {
+      const first = (drones: readonly string[]) => {
+        const setup = withDrones(drones);
+        const { bodies } = watched(setup);
+        // In the world a step already, its nose half a metre from her: it bursts on her next step.
+        const [flying] = playIn(bodies)(setup, rocketed(setup, 1.4), 1);
+
+        return playIn(bodies)(setup, flying.state, 2);
+      };
+
+      expect(burstsIn(first([]))).toHaveLength(1);
+      expect(burstsIn(first([INTERCEPTOR]))).toEqual([]);
+    });
+
+    it('is let through once its one projectile is spent, and bursts', () => {
+      const setup = withDrones([INTERCEPTOR]);
+      const { bodies } = watched(setup);
+      const start = rocketed(setup, 12);
+      const spent: Drone[] = start.drones.map((drone) => ({
+        ...drone,
+        ammo: { ...FULL_AMMO, projectiles: { spent: 1, recharged: 0 } },
+      }));
+      const played = playIn(bodies)(setup, { ...start, drones: spent }, 60);
+
+      expect(burstsIn(played)).toHaveLength(1);
+    });
+
+    it('is never stopped when it is hers', () => {
+      const setup = withDrones([INTERCEPTOR]);
+      // Hers, a metre and a half in front of her: with no world it stays where it is.
+      const [first] = play(setup, rocketed(setup, 1.5, ROCKET.player), 1);
+
+      expect(first.state.rockets.flying).toHaveLength(1);
+      expect(spentBy(first.state)).toEqual([[0, 0]]);
+    });
+  });
+});
+
 describe('a game’s state through JSON', () => {
-  /** Two Sentinels and a Medic fly with her. */
-  const SQUAD = [TEST_DRONE.id, TEST_MEDIC.id, TEST_DRONE.id];
-  const MEDIC_TUNING = defaultTuning(TEST_MEDIC_CONTENT);
+  /** Two Sentinels, a Medic and an Interceptor fly with her. */
+  const SQUAD = [TEST_DRONE.id, TEST_MEDIC.id, TEST_DRONE.id, TEST_INTERCEPTOR.id];
+  /**
+   * The fixtures with every type of drone the tests have, and the soldiers' rifle with a
+   * magazine, for them to empty and reload.
+   */
+  const EVERY_DRONE: Content = {
+    ...TEST_CONTENT,
+    drones: [TEST_DRONE, TEST_MEDIC, TEST_INTERCEPTOR],
+    weapons: TEST_CONTENT.weapons.map((each) =>
+      each.id === TEST_RIFLE.id ? { ...each, magazine: TEST_MAGAZINE } : each,
+    ),
+  };
+  /**
+   * The Interceptor with one bullet, back in 8 s: it stops a bolt now and then, and the rest still
+   * hurt her, for the Medic to repair. The enemies fire three rounds a burst: a soldier's magazine,
+   * whole.
+   */
+  const MEDIC_TUNING: Tuning = {
+    ...defaultTuning(EVERY_DRONE),
+    drones: {
+      ...defaultTuning(EVERY_DRONE).drones,
+      [TEST_INTERCEPTOR.id]: { ...TEST_INTERCEPTOR.tuning, bulletAmmo: 1, bulletRecharge: 8 },
+    },
+    enemies: Object.fromEntries(
+      Object.entries(defaultTuning(EVERY_DRONE).enemies).map(([id, each]) => [
+        id,
+        { ...each, burst: TEST_MAGAZINE.rounds },
+      ]),
+    ),
+  };
   /** Her four weapons on keys 1 to 4, and her squad, on the fixtures' level, enemies fighting. */
   const SETUP = gameSetup({
-    content: TEST_MEDIC_CONTENT,
+    content: EVERY_DRONE,
     level: 'test-level',
     tuning: MEDIC_TUNING,
     seed: 3,
     loadout: { ...TEST_HER_FOUR, drones: SQUAD },
   });
-  const KINDS = droneKindsOf({ content: TEST_MEDIC_CONTENT, tuning: MEDIC_TUNING });
+  const KINDS = droneKindsOf({ content: EVERY_DRONE, tuning: MEDIC_TUNING });
   /** How long the game is, and every how many steps its state is compared. */
   const STEPS = 1800;
   const EVERY = 3;
@@ -5648,6 +6010,19 @@ describe('a game’s state through JSON', () => {
       medicNeverFired: compared.every((each) =>
         medicsOf(each).every(({ sinceShot }) => sinceShot === null),
       ),
+      // An Interceptor's stop kept to be drawn, and its ammo part spent, part recharged.
+      stop: compared.some(({ interceptions }) => interceptions.shown.length > 0),
+      recharging: compared.some(({ drones }) =>
+        drones.some(({ ammo }) => ammo.bullets.spent > 0 && ammo.bullets.recharged > 0),
+      ),
+      // An enemy in the middle of its burst, one with rounds spent, and one reloading.
+      burst: compared.some(({ enemies }) => enemies.some(({ burst }) => burst !== null)),
+      spent: compared.some(({ enemies }) =>
+        enemies.some(({ magazine }) => magazine !== null && magazine.loading === null),
+      ),
+      reloading: compared.some(({ enemies }) =>
+        enemies.some(({ magazine }) => magazine !== null && magazine.loading !== null),
+      ),
     }).toEqual({
       droneShot: true,
       rocket: true,
@@ -5656,6 +6031,11 @@ describe('a game’s state through JSON', () => {
       repair: true,
       sentinelFired: true,
       medicNeverFired: true,
+      stop: true,
+      recharging: true,
+      burst: true,
+      spent: true,
+      reloading: true,
     });
     expect(medicsOf(state)).toHaveLength(2);
 

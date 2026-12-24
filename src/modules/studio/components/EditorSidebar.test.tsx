@@ -180,13 +180,14 @@ describe('EditorSidebar', () => {
   it('shows every setting of every section at once, each named by its label', async () => {
     renderSidebar();
     // The weapon picked first: its shots' settings, and those of every part it has. A hitscan
-    // weapon's shots have no speed: none of them flies.
+    // weapon's shots have no speed, none of them flying, unless an enemy carries it too.
     const [first] = CONTENT.weapons;
+    const flies = !first.hitscan || CONTENT.enemies.some(({ weapon }) => weapon === first.id);
     const itsSettings =
       WEAPON_GROUPS.filter((group) => DEFAULT_TUNING[group][first.id]).reduce(
         (count, group) => count + TUNING_FIELDS[group].length,
         0,
-      ) - (first.hitscan ? 1 : 0);
+      ) - (flies ? 0 : 1);
 
     for (const [name, count] of [
       ['Character', TUNING_FIELDS.characters.length],
@@ -415,11 +416,13 @@ describe('EditorSidebar', () => {
     const user = userEvent.setup();
     const { onTuningChange } = renderSidebar();
     const section = screen.getByRole('region', { name: 'Weapons' });
-    // The weapon the second type carries: the runner's light rifle, as shipped.
+    // The weapon the second type carries: her assault rifle, the runner's too, as shipped.
     const weapon = weaponOf(CONTENT.weapons, SECOND.weapon);
-    const carriers = carriersOf(CONTENT, SECOND.weapon).map((id) =>
-      id === 'player' ? 'you' : (CONTENT.enemies.find((each) => each.id === id)?.label ?? id),
+    const everyone = [...CONTENT.characters, ...CONTENT.enemies, ...CONTENT.drones];
+    const carriers = carriersOf(CONTENT, SECOND.weapon).map(
+      (id) => everyone.find((each) => each.id === id)?.label ?? id,
     );
+    expect(carriers.length).toBeGreaterThan(1);
 
     await choose(user, { name: 'Weapon', option: weapon.label, where: section });
     expect(
@@ -494,8 +497,9 @@ describe('EditorSidebar', () => {
     const user = userEvent.setup();
     const { onTuningChange } = renderSidebar();
     const section = screen.getByRole('region', { name: 'Weapons' });
-    // Her assault rifle as shipped: the weapon that hits at once.
-    const gun = CONTENT.weapons.find((weapon) => weapon.hitscan)!;
+    const carried = (id: string) => CONTENT.enemies.some((each) => each.weapon === id);
+    // A weapon of hers alone that hits at once: her PTR41, as shipped.
+    const gun = CONTENT.weapons.find((weapon) => weapon.hitscan && !carried(weapon.id))!;
     const [range] = TUNING_FIELDS.hitscans;
 
     await choose(user, { name: 'Weapon', option: gun.label, where: section });
@@ -506,11 +510,11 @@ describe('EditorSidebar', () => {
       TUNING_FIELDS.hitscans.length,
     );
     (await findSlider('Range', hitscan)).focus();
-    await user.keyboard('{ArrowRight}');
+    await user.keyboard('{ArrowLeft}');
 
     await vi.waitFor(() =>
       expect(latest(onTuningChange).hitscans[gun.id].range).toBe(
-        DEFAULT_TUNING.hitscans[gun.id].range + range.step,
+        DEFAULT_TUNING.hitscans[gun.id].range - range.step,
       ),
     );
     expect(latest(onTuningChange).weapons).toEqual(DEFAULT_TUNING.weapons);
@@ -522,6 +526,13 @@ describe('EditorSidebar', () => {
     const flying = CONTENT.weapons.find((weapon) => !weapon.hitscan && !firesBeam(weapon))!;
     await choose(user, { name: 'Weapon', option: flying.label, where: section });
     expect(within(section).queryByRole('region', { name: 'Hitscan' })).toBeNull();
+    expect(await findSlider('Shot speed', section)).toBeInTheDocument();
+
+    // One that hits at once in her hands and an enemy carries too keeps both: in an enemy's
+    // hands its shots fly. Her assault rifle, as shipped.
+    const shared = CONTENT.weapons.find((weapon) => weapon.hitscan && carried(weapon.id))!;
+    await choose(user, { name: 'Weapon', option: shared.label, where: section });
+    expect(within(section).getByRole('region', { name: 'Hitscan' })).toBeInTheDocument();
     expect(await findSlider('Shot speed', section)).toBeInTheDocument();
   });
 

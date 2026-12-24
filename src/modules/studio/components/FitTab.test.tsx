@@ -6,7 +6,7 @@ import { CONTENT } from '@/modules/game/infra/content';
 import { mapClips } from '@/modules/game/lib/character';
 import { TUNING_FIELDS, type TuningField } from '@/modules/game/lib/tuning';
 import { HOLD_FIELDS, POINT_FIELDS } from '@/modules/game/lib/weapon';
-import { carriedBy, carriedOf, weaponOf } from '@/modules/game/lib/weaponRegistry';
+import { carriedBy, carriedOf, carriersOf } from '@/modules/game/lib/weaponRegistry';
 import { Workbench } from '@/modules/studio/components/Workbench';
 import type { PreviewFit } from '@/modules/studio/engine/modelPreview';
 import { type StudioMessageKey, studioT } from '@/modules/studio/hooks/useStudioTranslation';
@@ -212,15 +212,19 @@ describe('the Fit tab', () => {
   it('carries another weapon with one line of the definition, and says who else carries it', async () => {
     const user = userEvent.setup();
     await renderFit();
-    // The first type's weapon: the soldier's rifle, as shipped.
-    const [first] = CONTENT.enemies;
-    const theirs = carriedBy(first, CONTENT.weapons);
+    // A weapon that is someone else's and not in her arsenal: the Sentinel's gun, as shipped.
+    const other = CONTENT.weapons.find(
+      ({ id }) => !HER.arsenal.includes(id) && carriersOf(CONTENT, id).length > 0,
+    )!;
+    const first = [...CONTENT.enemies, ...CONTENT.drones].find(
+      ({ id }) => id === carriersOf(CONTENT, other.id)[0],
+    )!;
+    const theirs = carriedBy({ hold: HER.hold, weapon: other.id }, CONTENT.weapons);
     const weapon = within(screen.getByRole('region', { name: 'Weapon' }));
 
+    expect(carriersOf(CONTENT, other.id)).toHaveLength(1);
     await user.click(weapon.getByRole('combobox', { name: 'Carries' }));
-    await user.click(
-      await screen.findByRole('option', { name: weaponOf(CONTENT.weapons, first.weapon).label }),
-    );
+    await user.click(await screen.findByRole('option', { name: other.label }));
 
     await vi.waitFor(() => expect(shown()?.design).toEqual(theirs.design));
     // Held where she holds a weapon, to that weapon's muzzle.

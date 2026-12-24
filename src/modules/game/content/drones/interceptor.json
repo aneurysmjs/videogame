@@ -1,0 +1,43 @@
+{
+  "id": "interceptor",
+  "label": "Interceptor",
+  "order": 3,
+  "notes": "A defense drone: it carries no weapon and aims at nothing, so it never fires and never holds up the Sentinels' turns, and it never lifts her. It flies a lap round her as a Sentinel does, and stops what is fired at her (lib/intercept.ts). Its interceptors are its slots, one of a kind at most. The first, bullets, stops the enemies' shots in flight: one within 5 m of it, with a clear line, still coming at her, is gone, and one of its 20 with it, so of 30 fired at her it stops 20 and 10 fly on. The second, projectiles, stops their rockets and grenades the same way, and nothing bursts: 2 of them. Each stop comes back by itself, a bullet's every 6 s and a projectile's every 15 s (a recharge of 0: none does), and a respawn brings all of them back. A type with the first slot alone stops bullets and nothing else: take the second out of this list. Out of ammo in every slot, its lights go dark until one comes back. Its range, its repairRate and its repairRange are there only because every type of drone has every setting: a type that aims at nothing and has no repair reads none of them. Its locked and repairing colours are never shown, for the same reason.",
+  "role": "defense",
+  "movement": {
+    "kind": "orbit"
+  },
+  "targeting": {
+    "kind": "none"
+  },
+  "interceptors": [
+    {
+      "kind": "bullets"
+    },
+    {
+      "kind": "projectiles"
+    }
+  ],
+  "abilities": [],
+  "weapons": [],
+  "tuning": {
+    "orbitSpeed": 1,
+    "orbitSize": 1,
+    "range": 11,
+    "repairRate": 0,
+    "repairRange": 6,
+    "interceptRange": 5,
+    "bulletAmmo": 20,
+    "bulletRecharge": 6,
+    "projectileAmmo": 2,
+    "projectileRecharge": 15
+  },
+  "look": {
+    "body": "#514636",
+    "idle": "#ffae1f",
+    "locked": "#ffd98a",
+    "firing": "#ffffff",
+    "repairing": "#7dffb0",
+    "off": "#4a3a1c"
+  }
+}

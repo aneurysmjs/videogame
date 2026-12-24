@@ -15,6 +15,7 @@ import {
   type Armoury,
   type CharacterDefinition,
   type Content,
+  type EnemyDefinition,
   type LevelDefinition,
   levelEnemies,
   levelOf,
@@ -98,6 +99,16 @@ import {
 import type { Heat } from '@/modules/game/lib/heat';
 import { castRay } from '@/modules/game/lib/hitscan';
 import { withoutProjectile } from '@/modules/game/lib/inFlight';
+import {
+  ageInterceptions,
+  bodiesStopped,
+  type Interceptions,
+  NO_INTERCEPTIONS,
+  showInterceptions,
+  stepInterceptors,
+  threatsOf,
+  withoutStopped,
+} from '@/modules/game/lib/intercept';
 import {
   type Carried,
   carries,
@@ -503,6 +514,11 @@ export interface GameState {
    * flying or not. A type with none (the Medic) never fires, and has no flight.
    */
   droneShots: DroneShots;
+  /**
+   * What her drones stopped of what was fired at her in the last moments (`lib/intercept.ts`), kept
+   * to be drawn: no rule reads it.
+   */
+  interceptions: Interceptions;
   /** The pieces of what the laser has cut up. */
   fragments: Fragments;
   /** How many of the pieces' knocks may be heard from now on (`paceClatter`). */
@@ -550,6 +566,7 @@ export function createGameState(setup: GameSetup): GameState {
         .filter((definition) => droneWeaponOf(definition, content.weapons) !== null)
         .map(({ id }) => [id, EMPTY_FLIGHT]),
     ),
+    interceptions: NO_INTERCEPTIONS,
     fragments: NO_FRAGMENTS,
     clatter: CLATTER.together,
     noises: [],
@@ -786,6 +803,17 @@ function weaponOfType({ content }: GameSetup, type: EnemyType): WeaponDefinition
 /** What the weapon a type of enemy carries does now. */
 function boltOf(setup: GameSetup, type: EnemyType): WeaponTuning {
   return tunedWeaponOf(setup, weaponOfType(setup, type).id).tuning;
+}
+
+/**
+ * What one of a type of enemy's shots takes off her: its weapon's damage, as much of it as its
+ * type takes (`EnemyTuning.damageShare`, as tuned now), so a weapon she carries too can hurt her
+ * less in its hands than it hurts them in hers.
+ */
+function boltDamage(setup: GameSetup, { id, tuning }: EnemyDefinition): number {
+  const { damageShare } = setup.tuning.enemies[id] ?? tuning;
+
+  return boltOf(setup, id).damage * damageShare;
 }
 
 /**
@@ -1194,7 +1222,10 @@ export interface StepGameParams<S, P extends CutPiece> {
  *    `GameState.charging`); her laser's beam is on while the trigger is held,
  *    from a step it may come on in;
  * 5. the drones: their shots in flight, then `stepDrones`, round her as part 3 left her (on a
- *    jump made in the air, two go under her feet in the step she makes it);
+ *    jump made in the air, two go under her feet in the step she makes it), then what their
+ *    interceptors stop of what the enemies fired (`stepInterceptors`, `lib/intercept.ts`): a bolt,
+ *    a rocket or a grenade stopped is gone here, before part 7 flies the rockets and part 10 the
+ *    bolts, so it hits and bursts on nothing;
  * 6. what the player's and the drones' shots hit: their damage, taken off the enemies at once by
  *    the one damage resolver (`resolveDamage`, `lib/damage.ts`), as every damage of the step is;
  * 7. what the launchers fired (`stepProjectiles`, `lib/projectiles.ts`): the rockets and the
@@ -1229,7 +1260,7 @@ export function stepGame<S, P extends CutPiece>(
     state;
   let { enemiesDown, armed, previousArmed, switching, weapons, rockets, grenades } = state;
   let { explosions, salvo } = state;
-  let { backblasts } = state;
+  let { backblasts, interceptions } = state;
   /** The backblasts of the rockets fired this step: what they do is part 7's. */
   const behindTubes: FiredBackblast[] = [];
   /** Every weapon as tuned now, by its id: the same for whoever holds it, made once a step. */
@@ -1739,6 +1770,27 @@ export function stepGame<S, P extends CutPiece>(
     };
     heard(hear('droneShot', droneShot.origin, ears));
   }
+  // What their interceptors stop of what the enemies fired, from where this step moved them: a
+  // bolt, a rocket or a grenade stopped is gone, out of the physics engine's world too, before the
+  // rockets fly (part 7) and the bolts land (part 10). Nothing of it hits or bursts.
+  const guarded = stepInterceptors(drones, {
+    owner: ownerOf(player, vitals),
+    threats: threatsOf({ bolts, rockets, grenades }),
+    blocks: level.blocks,
+    kinds: droneKinds,
+    dt,
+  });
+  drones = guarded.drones;
+  interceptions = showInterceptions(ageInterceptions(interceptions, dt), guarded.stopped);
+  if (guarded.stopped.length > 0) {
+    ({ bolts, rockets, grenades } = withoutStopped({ bolts, rockets, grenades }, guarded.stopped));
+    for (const body of bodiesStopped(guarded.stopped)) {
+      ports.bodies?.remove(body);
+    }
+    for (const { at } of guarded.stopped) {
+      heard(hear('droneIntercept', at, ears));
+    }
+  }
 
   /** How the blasts threw her this step, all together: she is thrown once, after part 7. */
   let thrown = ZERO;
@@ -1998,9 +2050,11 @@ export function stepGame<S, P extends CutPiece>(
     happened.push({ kind: 'cutDown' });
   }
 
-  // 10. Enemy bolts fly, and hurt the player when they land: each type's take its weapon's damage
-  // off her, all together (`lib/damage.ts`). Then what her drones repair, and her own healing.
-  for (const { id: type } of content.enemies) {
+  // 10. Enemy bolts fly, and hurt the player when they land: each type's take its share of its
+  // weapon's damage off her (`boltDamage`), all together (`lib/damage.ts`). Then what her drones
+  // repair, and her own healing.
+  for (const definition of content.enemies) {
+    const { id: type } = definition;
     const flown = stepFlight(bolts[type], {
       level,
       dt,
@@ -2008,7 +2062,7 @@ export function stepGame<S, P extends CutPiece>(
       lifetime: boltLifetime(boltOf(setup, type)),
     });
     bolts = { ...bolts, [type]: flown.state };
-    const { damage } = boltOf(setup, type);
+    const damage = boltDamage(setup, definition);
     // Untouchable, a bolt still lands on the player, and hurts nothing.
     vitals = resolveDamage(
       { enemies, vitals },
@@ -2114,6 +2168,7 @@ export function stepGame<S, P extends CutPiece>(
       enemySounds: sounded.tracks,
       drones,
       droneShots,
+      interceptions,
       fragments,
       clatter: clattered.room,
       noises,

@@ -1,3 +1,4 @@
+import { droneKindsOf } from '@/modules/game/lib/droneKinds';
 import {
   aimAreaOf,
   chargeOf,
@@ -11,15 +12,19 @@ import {
 import { spreadPixels } from '@/modules/game/lib/handling';
 import {
   INITIAL_WEAPON_HUD,
+  sameSquadAmmo,
   sameWeaponHud,
+  type SquadAmmo,
   type WeaponHud,
   weaponHud,
 } from '@/modules/game/lib/hud';
+import { squadAmmo } from '@/modules/game/lib/intercept';
 import { switchShare } from '@/modules/game/lib/inventory';
+import { keptFor } from '@/modules/game/lib/kept';
 
 /**
- * What the page's HUD is told of her weapons and her aim (`GameEvents` has them, with the rest).
- * Called from the game loop: keep them cheap.
+ * What the page's HUD is told of her weapons, her aim and her drones' interceptors (`GameEvents`
+ * has them, with the rest). Called from the game loop: keep them cheap.
  */
 export interface HudEvents {
   /**
@@ -46,6 +51,12 @@ export interface HudEvents {
    * new game's first frame.
    */
   onAimArea?(pixels: number): void;
+  /**
+   * What her drones' interceptors have left, by kind, of all they hold (`squadAmmo`: what the HUD
+   * shows of them), when a count changes: a stop, one coming back, a squad or a tuning that is
+   * another. `null` for a kind none of her drones has. Said on a new game's first frame.
+   */
+  onInterceptors?(ammo: SquadAmmo): void;
 }
 
 /** The game as a frame finds it, and the view its angles are turned into pixels of. */
@@ -69,9 +80,10 @@ export interface HudReports {
 }
 
 /**
- * What the HUD shows of her weapons, her spread, her charge and her aim area, read off the state
- * once a frame and said only when it changes (`lib/hud.ts`: a report a step of a reload, not one a
- * frame). It holds what was last said of each; what each is, is the rules' (`lib/game.ts`).
+ * What the HUD shows of her weapons, her spread, her charge, her aim area and her drones'
+ * interceptors, read off the state once a frame and said only when it changes (`lib/hud.ts`: a
+ * report a step of a reload, not one a frame). It holds what was last said of each; what each is,
+ * is the rules' (`lib/game.ts`, `lib/intercept.ts`).
  */
 export function createHudReports(events: HudEvents): HudReports {
   /** Seconds her launcher waited from its last rocket, and her weapons as last reported. */
@@ -83,6 +95,10 @@ export function createHudReports(events: HudEvents): HudReports {
   let chargeShown = 0;
   /** Pixels the aim area was last said to reach (`onAimArea`); none yet, so said at once. */
   let aimAreaShown = -1;
+  /** Her drones' interceptors' ammo as last said (`onInterceptors`); none yet, so said at once. */
+  let interceptorsShown: SquadAmmo | null = null;
+  /** The types of drone as the rules take them: made again only when the setup is another. */
+  const droneKindsAt = keptFor(droneKindsOf);
 
   /** Report her weapons when what the HUD shows of them changes. */
   function reportWeapon({ setup, state }: HudMoment) {
@@ -137,6 +153,16 @@ export function createHudReports(events: HudEvents): HudReports {
     }
   }
 
+  /** Report what her drones' interceptors have left, when a count changes. */
+  function reportInterceptors({ setup, state }: HudMoment) {
+    const now = squadAmmo(state.drones, droneKindsAt(setup));
+
+    if (interceptorsShown === null || !sameSquadAmmo(now, interceptorsShown)) {
+      interceptorsShown = now;
+      events.onInterceptors?.(now);
+    }
+  }
+
   return {
     reloading(seconds) {
       cooldown = seconds;
@@ -146,6 +172,7 @@ export function createHudReports(events: HudEvents): HudReports {
       reportWeapon(moment);
       reportAim(moment);
       reportCharge(moment);
+      reportInterceptors(moment);
     },
   };
 }

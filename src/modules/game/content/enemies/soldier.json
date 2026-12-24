@@ -2,7 +2,7 @@
   "id": "enemyType1",
   "label": "Soldier",
   "order": 1,
-  "notes": "Armoured, and the enemy the game started with. Its aim ahead is a little short on purpose: from far off, a player at full speed is just missed. Patrolling and strafing it walks; chasing, it runs. Its hold is what its broad chest lets its arms reach. It carries the rifle.",
+  "notes": "Armoured, and the enemy the game started with. Its aim ahead is a little short on purpose: from far off, a player at full speed is just missed. Patrolling and strafing it walks; chasing, it runs. Its hold is what its broad chest lets its arms reach. It carries her assault rifle (compact-gun): after its wind-up it fires a burst of 4 rounds, one every 0.12 s (the rifle's 500 a minute), each within 3.5° of where it aims. In its hands the rounds fly, at the rifle's speed (60 m/s), where hers hit at once; each takes 0.12 of the rifle's damage off her (3 of 25), a whole burst 12. They come out of the rifle's magazine of 30, which it reloads in 2.2 s once it is empty. It stands still while its burst lasts, and moves on after it.",
   "model": "moltar",
   "clips": {
     "idle": "Idle",
@@ -24,6 +24,9 @@
     "windup": 0.5,
     "volleyGap": 0.5,
     "aimLead": 0.9,
+    "burst": 4,
+    "spread": 3.5,
+    "damageShare": 0.12,
     "height": 1.6,
     "runFrom": 3,
     "stride": 1.4,
@@ -35,7 +38,7 @@
     "height": 1.2,
     "forward": 0.02
   },
-  "weapon": "rifle",
+  "weapon": "compact-gun",
   "standIn": {
     "body": "#d94c4c",
     "head": "#a8323a"
