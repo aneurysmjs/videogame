@@ -14,6 +14,7 @@ import type { Vec3 } from '@/modules/game/lib/level';
 export const SOUND_NAMES = [
   'playerShot',
   'droneShot',
+  'droneIntercept',
   'enemyShot',
   'enemyDown',
   'playerDown',

@@ -6,6 +6,7 @@ import type { DroneTuning } from '@/modules/game/lib/drones';
 import {
   TEST_DRONE,
   TEST_DRONE_GUN,
+  TEST_INTERCEPTOR,
   TEST_MEDIC,
   TEST_MEDIC_CONTENT,
   TEST_TUNING,
@@ -48,6 +49,29 @@ describe('a type of drone’s numbers', () => {
       repairRate: TEST_MEDIC.tuning.repairRate,
       repairRange: TEST_MEDIC.tuning.repairRange,
     });
+  });
+
+  it('are what it stops for the Interceptor: its reach, and the ammo and recharge of each slot', () => {
+    const { interceptRange, bulletAmmo, bulletRecharge, projectileAmmo, projectileRecharge } =
+      TEST_INTERCEPTOR.tuning;
+
+    expect(statsOf(TEST_INTERCEPTOR)).toEqual({
+      interceptRange,
+      bulletAmmo,
+      bulletRecharge,
+      projectileAmmo,
+      projectileRecharge,
+    });
+  });
+
+  it('are the first slot’s alone for an Interceptor that stops bullets and nothing else', () => {
+    const bullets = { ...TEST_INTERCEPTOR, interceptors: [{ kind: 'bullets' as const }] };
+
+    expect(Object.keys(statsOf(bullets)).sort()).toEqual([
+      'bulletAmmo',
+      'bulletRecharge',
+      'interceptRange',
+    ]);
   });
 
   it('have no weapon’s rows for a type that carries none', () => {
@@ -95,7 +119,9 @@ describe('a type of drone’s numbers', () => {
 describe('the drones’ stat table', () => {
   const keys = DRONE_STATS.map(({ key }) => key);
   const everyStat = new Set(
-    [TEST_DRONE, TEST_MEDIC].flatMap((drone) => Object.keys(statsOf(drone)) as DroneStat[]),
+    [TEST_DRONE, TEST_MEDIC, TEST_INTERCEPTOR].flatMap(
+      (drone) => Object.keys(statsOf(drone)) as DroneStat[],
+    ),
   );
 
   it('has a row for each number once, and each row is some type’s', () => {

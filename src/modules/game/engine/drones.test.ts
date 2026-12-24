@@ -7,26 +7,35 @@ import {
   createDrones,
   DRONE,
   type Drone,
+  type DroneKind,
   type DroneKinds,
   type Patient,
 } from '@/modules/game/lib/drones';
-import { TEST_DRONE, TEST_MEDIC, TEST_SQUAD } from '@/modules/game/lib/fixtures';
+import { TEST_DRONE, TEST_INTERCEPTOR, TEST_MEDIC, TEST_SQUAD } from '@/modules/game/lib/fixtures';
+import { INTERCEPT, type ShownInterception } from '@/modules/game/lib/intercept';
 
 const FRAME = 1 / 60;
 /** Far enough off that no drone fades, and one that would not fade one anyway. */
 const FADE = { droneFadeStart: 3, droneFadeEnd: 1.6 };
 
-/** The test Medic as the rules take it: no weapon, its own numbers. */
+/** A type that carries no weapon as the rules take it: its own numbers. */
+function unarmed(definition: DroneDefinition): DroneKind {
+  return {
+    id: definition.id,
+    tuning: definition.tuning,
+    movement: definition.movement,
+    targeting: definition.targeting,
+    interceptors: definition.interceptors,
+    abilities: definition.abilities,
+    weapon: null,
+  };
+}
+
+/** The test drone, the test Medic and the test Interceptor, as the rules take them. */
 const MEDIC_KINDS: DroneKinds = {
   ...TEST_SQUAD.kinds,
-  [TEST_MEDIC.id]: {
-    id: TEST_MEDIC.id,
-    tuning: TEST_MEDIC.tuning,
-    movement: TEST_MEDIC.movement,
-    targeting: TEST_MEDIC.targeting,
-    abilities: TEST_MEDIC.abilities,
-    weapon: null,
-  },
+  [TEST_MEDIC.id]: unarmed(TEST_MEDIC),
+  [TEST_INTERCEPTOR.id]: unarmed(TEST_INTERCEPTOR),
 };
 
 /** Their owner at the middle, unhurt: nobody repairs her. */
@@ -39,6 +48,10 @@ const UNHURT: Patient = {
 
 /** What each drone's repair beam is called in the scene. */
 const BEAM = 'drone-repair-beam';
+/** What the group of the zaps of their stops is called in the scene. */
+const ZAPS = 'drone-intercepts';
+/** Whether something in the scene is a drone itself: neither a repair beam nor the zaps. */
+const isDrone = (child: THREE.Object3D) => child.name !== BEAM && child.name !== ZAPS;
 /** How tall their owner's model is drawn here, in metres. */
 const HEIGHT = 1.8;
 
@@ -50,6 +63,15 @@ interface DrawWith {
   powered?: boolean;
   patient?: Patient;
   owner?: DrawnOwner;
+  /** What the drones stopped in the last moments. None unless given. */
+  interceptions?: readonly ShownInterception[];
+}
+
+/** A zap as drawn: whether it shows, its bar and its spark. */
+interface DrawnZap {
+  visible: boolean;
+  bar: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  spark: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 }
 
 /** A drone's repair beam as drawn: whether it shows, and its glow. */
@@ -72,6 +94,8 @@ interface Stage {
   bodies(): string[];
   /** Each drone's repair beam, in the order the drones were first drawn. */
   beams(): DrawnBeam[];
+  /** Every zap made so far, shown or not, in the order they were made. */
+  zaps(): DrawnZap[];
   dispose(): void;
 }
 
@@ -86,6 +110,7 @@ function stage(definitions: readonly DroneDefinition[] = [TEST_DRONE]): Stage {
       powered = true,
       patient = UNHURT,
       owner = { feet: new THREE.Vector3().copy(patient.position), height: HEIGHT },
+      interceptions = [],
     }: DrawWith,
   ) =>
     view.sync({
@@ -99,6 +124,7 @@ function stage(definitions: readonly DroneDefinition[] = [TEST_DRONE]): Stage {
       kinds: MEDIC_KINDS,
       patient,
       owner,
+      interceptions,
     });
 
   return {
@@ -113,7 +139,7 @@ function stage(definitions: readonly DroneDefinition[] = [TEST_DRONE]): Stage {
       const found: Record<number, string> = {};
       // Each drone's group in the scene, in the order they were made: their ids, here. Its
       // repair beam is beside it, and no drone's.
-      const roots = scene.children.filter((child) => child.name !== BEAM);
+      const roots = scene.children.filter(isDrone);
       for (const [id, root] of roots.entries()) {
         const eye = root.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
         found[id] = `#${eye.material.color.getHexString()}`;
@@ -148,6 +174,15 @@ function stage(definitions: readonly DroneDefinition[] = [TEST_DRONE]): Stage {
           visible: beam.visible,
           glow: beam.children[0] as DrawnBeam['glow'],
         }));
+    },
+    zaps() {
+      const group = scene.children.find((child) => child.name === ZAPS);
+
+      return (group?.children ?? []).map((zap) => ({
+        visible: zap.visible,
+        bar: zap.children[0] as DrawnZap['bar'],
+        spark: zap.children[1] as DrawnZap['spark'],
+      }));
     },
     dispose: () => view.dispose(),
   };
@@ -261,7 +296,7 @@ describe('createDroneView', () => {
 
     draw(lifting, 2);
     // A group for each drone, and its repair beam beside it.
-    expect(scene.children.filter((child) => child.name !== BEAM)).toHaveLength(drones.length);
+    expect(scene.children.filter(isDrone)).toHaveLength(drones.length);
     expect(scene.children.filter((child) => child.name === BEAM)).toHaveLength(drones.length);
     dispose();
     expect(scene.children).toHaveLength(0);
@@ -336,6 +371,160 @@ describe('the repair beam', () => {
 
     const { glow } = beams()[1];
     expect(glow.position.distanceTo(placeOf(medic).lerp(chestOf(feet), 0.5))).toBeLessThan(1e-9);
+    dispose();
+  });
+});
+
+describe('what a drone stopped', () => {
+  const [sentinel, interceptor] = createDrones({ x: 0, y: 0, z: 0 }, 0, {
+    types: [TEST_DRONE.id, TEST_INTERCEPTOR.id],
+    kinds: MEDIC_KINDS,
+  });
+  const squad = [sentinel, interceptor];
+  const AT = { x: 2, y: 1.2, z: -3 };
+  const placeOf = ({ x, y, z }: Drone['position']) => new THREE.Vector3(x, y, z);
+  /** A stop the test Interceptor made `age` seconds ago, of something at `AT`. */
+  const stop = (age = 0, id = 1): ShownInterception => ({
+    id,
+    drone: interceptor.id,
+    kind: 'bullets',
+    from: interceptor.position,
+    at: AT,
+    age,
+  });
+  const hex = (color: THREE.Color) => `#${color.getHexString()}`;
+
+  it('is a zap from the drone to where that was, with a spark there, in its firing colour', () => {
+    const { drawWith, zaps, dispose } = stage([TEST_DRONE, TEST_INTERCEPTOR]);
+
+    drawWith(squad, {});
+    expect(zaps()).toHaveLength(0);
+
+    drawWith(squad, { interceptions: [stop()] });
+    const [zap] = zaps();
+    const from = placeOf(interceptor.position);
+    const to = placeOf(AT);
+    expect(zaps()).toHaveLength(1);
+    expect(zap.visible).toBe(true);
+    expect(zap.bar.position.distanceTo(from.clone().lerp(to, 0.5))).toBeLessThan(1e-9);
+    expect(zap.bar.scale.y).toBeCloseTo(from.distanceTo(to), 9);
+    expect(zap.spark.position.distanceTo(to)).toBeLessThan(1e-9);
+    expect(hex(zap.bar.material.color)).toBe(TEST_INTERCEPTOR.look.firing);
+    dispose();
+  });
+
+  it('thins and fades as the stop ages while its spark swells, and goes with it', () => {
+    const { drawWith, zaps, dispose } = stage([TEST_DRONE, TEST_INTERCEPTOR]);
+
+    drawWith(squad, { interceptions: [stop()] });
+    const fresh = zaps()[0];
+    const made = {
+      opacity: fresh.bar.material.opacity,
+      thick: fresh.bar.scale.x,
+      spark: fresh.spark.scale.x,
+    };
+
+    drawWith(squad, { interceptions: [stop(INTERCEPT.shown / 2)] });
+    const [older] = zaps();
+    expect(older.bar.material.opacity).toBeLessThan(made.opacity);
+    expect(older.bar.material.opacity).toBeGreaterThan(0);
+    expect(older.bar.scale.x).toBeLessThan(made.thick);
+    expect(older.spark.scale.x).toBeGreaterThan(made.spark);
+    // On its way from the firing colour to the locked one.
+    expect(hex(older.bar.material.color)).not.toBe(TEST_INTERCEPTOR.look.firing);
+
+    drawWith(squad, {});
+    expect(zaps().map(({ visible }) => visible)).toEqual([false]);
+    dispose();
+  });
+
+  it('uses the same zap for the next stop, and makes another only for two at once', () => {
+    const { drawWith, zaps, dispose } = stage([TEST_DRONE, TEST_INTERCEPTOR]);
+
+    drawWith(squad, { interceptions: [stop(0, 1)] });
+    drawWith(squad, {});
+    drawWith(squad, { interceptions: [stop(0, 2)] });
+    expect(zaps().map(({ visible }) => visible)).toEqual([true]);
+
+    drawWith(squad, { interceptions: [stop(0.1, 2), stop(0, 3)] });
+    expect(zaps().map(({ visible }) => visible)).toEqual([true, true]);
+    drawWith(squad, { interceptions: [stop(0, 3)] });
+    expect(zaps().map(({ visible }) => visible)).toEqual([true, false]);
+    dispose();
+  });
+
+  it('starts where the drone was then, once that drone has left the squad', () => {
+    const { drawWith, zaps, dispose } = stage([TEST_DRONE, TEST_INTERCEPTOR]);
+    const from = { x: -4, y: 2, z: 1 };
+
+    drawWith([sentinel], { interceptions: [{ ...stop(), from }] });
+
+    const [zap] = zaps();
+    expect(zap.bar.position.distanceTo(placeOf(from).lerp(placeOf(AT), 0.5))).toBeLessThan(1e-9);
+    dispose();
+  });
+
+  it('flares the lights of the drone that made it, and of no other, for as long as a shot', () => {
+    const { drawWith, lights, dispose } = stage([TEST_DRONE, TEST_INTERCEPTOR]);
+    const lit = (age: number) => {
+      drawWith(squad, { interceptions: [stop(age)] });
+
+      return lights();
+    };
+
+    expect(lit(0)).toEqual({ 0: TEST_DRONE.look.idle, 1: TEST_INTERCEPTOR.look.firing });
+    expect(lit(FLASH / 2)[1]).not.toBe(TEST_INTERCEPTOR.look.firing);
+    expect(lit(FLASH / 2)[1]).not.toBe(TEST_INTERCEPTOR.look.idle);
+    expect(lit(FLASH)[1]).toBe(TEST_INTERCEPTOR.look.idle);
+    // Of two stops of its own, the newer one counts.
+    drawWith(squad, { interceptions: [stop(FLASH, 1), stop(0, 2)] });
+    expect(lights()[1]).toBe(TEST_INTERCEPTOR.look.firing);
+    dispose();
+  });
+
+  it('takes its zaps out of the scene when disposed', () => {
+    const { scene, drawWith, dispose } = stage([TEST_DRONE, TEST_INTERCEPTOR]);
+
+    drawWith(squad, { interceptions: [stop(0, 1), stop(0, 2)] });
+    dispose();
+    expect(scene.children).toHaveLength(0);
+  });
+});
+
+describe('a drone out of ammo', () => {
+  const [sentinel, interceptor] = createDrones({ x: 0, y: 0, z: 0 }, 0, {
+    types: [TEST_DRONE.id, TEST_INTERCEPTOR.id],
+    kinds: MEDIC_KINDS,
+  });
+  const { bulletAmmo, projectileAmmo } = TEST_INTERCEPTOR.tuning;
+  /** The test Interceptor having spent `bullets` and `projectiles` of its ammo. */
+  const spent = (bullets: number, projectiles: number): Drone => ({
+    ...interceptor,
+    ammo: {
+      bullets: { spent: bullets, recharged: 0 },
+      projectiles: { spent: projectiles, recharged: 0 },
+    },
+  });
+
+  it('goes dark with every interceptor empty, and lights again as one comes back', () => {
+    const { draw, lights, dispose } = stage([TEST_DRONE, TEST_INTERCEPTOR]);
+
+    draw([sentinel, spent(bulletAmmo, projectileAmmo)]);
+    expect(lights()).toEqual({ 0: TEST_DRONE.look.idle, 1: TEST_INTERCEPTOR.look.off });
+
+    // One kind empty and the other not: it still stops something.
+    draw([sentinel, spent(bulletAmmo, 0)]);
+    expect(lights()[1]).toBe(TEST_INTERCEPTOR.look.idle);
+    draw([sentinel, spent(bulletAmmo - 1, projectileAmmo)]);
+    expect(lights()[1]).toBe(TEST_INTERCEPTOR.look.idle);
+    dispose();
+  });
+
+  it('never darkens a drone with no interceptor, whatever its ammo says', () => {
+    const { draw, lights, dispose } = stage([TEST_DRONE, TEST_INTERCEPTOR]);
+
+    draw([{ ...sentinel, ammo: spent(99, 99).ammo }, interceptor]);
+    expect(lights()).toEqual({ 0: TEST_DRONE.look.idle, 1: TEST_INTERCEPTOR.look.idle });
     dispose();
   });
 });

@@ -25,9 +25,9 @@ src/modules/game/
                 #   one), its three points, its shots' look and what they do (a beam's look,
                 #   for the laser), how it fires (`fire`); a launcher's rockets (`launcher`), a
                 #   grenade launcher's grenades (`grenade`), a charged shot's charge (`charge`)
-    drones/     #   a type of drone a file (sentinel.json, medic.json), named for its id:
-                #   label, order, role, its capabilities (movement, targeting, abilities: each
-                #   a { kind }), the weapon it carries (weapons: one id at most, of weapons/),
+    drones/     #   a type of drone a file (sentinel.json, medic.json, interceptor.json), named
+                #   for its id: label, order, role, its capabilities (movement, targeting,
+                #   interceptors, abilities: each a { kind }), the weapon it carries (weapons: one id at most, of weapons/),
                 #   tuning defaults (every setting, read or not), its colours (look)
     squad.json  #   what every drone flying with her shares: volleyGap (how many fly, and of
                 #   which types, is each character's: carries.drones and her loadout's drones)
@@ -268,7 +268,15 @@ src/modules/game/
                 #   repair), and the settings each reads (DRONE_SETTINGS_READ, settingsReadBy);
                 #   what it fires its weapon (DroneWeapon, weaponOfKind; droneShotLifetime);
                 #   stepDrones in passes (tasks, movement, targeting, firing at its weapon's
-                #   rate); the squad's lanes a SquadPlan, DRONE_ROLES
+                #   rate); the squad's lanes a SquadPlan, DRONE_ROLES; a type's interceptors
+                #   (DroneInterceptor: bullets, projectiles) and a drone's ammo (AmmoUse,
+                #   DroneAmmo, FULL_AMMO), capabilityKinds
+    intercept.ts # what her drones stop of what is fired at her: threatsOf (the enemies' bolts,
+                #   rockets and grenades in flight), supplyOf, ammoLeft, rechargeAmmo,
+                #   stepInterceptors (one a step an interceptor, the nearest her first, never
+                #   twice), withoutStopped and bodiesStopped (what is stopped is gone),
+                #   Interceptions (each stop kept INTERCEPT.shown to be drawn), outOfAmmo,
+                #   squadAmmo (the HUD's count)
     droneKinds.ts # droneKindsOf: each type of drone as the rules take it (its capabilities,
                 #   its settings as tuned, its weapon as tuned), for the step and for the
                 #   loadout screen's cards: a module of its own, so the screen does not bring
@@ -281,7 +289,8 @@ src/modules/game/
                 #   the HUD shows (and counts hits for the flash), retuneHealth (no hit);
                 #   weaponHud (which weapon is in her hand, how far her launcher has reloaded,
                 #   her magazines: magazineHud, her laser's heat: heatHud, how far a switch
-                #   has gone), sameWeaponHud, and
+                #   has gone), sameWeaponHud, SquadAmmo (what her drones' interceptors have left,
+                #   by kind: NO_SQUAD_AMMO, sameSquadAmmo), and
                 #   weaponSlots (a loadout's weapons on their keys: what each fires, a salvo,
                 #   a charge of its own;
                 #   the weapon bar's and the controls hint's)
@@ -362,8 +371,9 @@ src/modules/game/
                    #   what is only seen: a blast's shake (jolt), her shot's kick (kick) and her
                    #   weapon's turn of her aim between two steps (aimed); turn
     hudReports.ts  # createHudReports: what the HUD is told of her weapons, her spread, her
-                   #   charge and her aim area, read off the state a frame and said when it
-                   #   changes (HudEvents: onWeapon, onSpread, onCharge, onAimArea)
+                   #   charge, her aim area and her drones' interceptors, read off the state a
+                   #   frame and said when it changes (HudEvents: onWeapon, onSpread, onCharge,
+                   #   onAimArea, onInterceptors)
     laserPort.ts   # createLaserPort: the laser's work on the meshes on screen (LaserPort): each
                    #   kind of thing it cuts a solid of the view that draws it, its rays met
                    #   with the meshes (createBeamMeet), a cut sliceSolid's, bursting the beam
@@ -472,8 +482,9 @@ src/modules/game/
                    #   wind-up flare, health bars
     drones.ts      # createDroneView: drones in their type's colours, with an eye and a band lit
                    #   by what they are doing (repairing her: repairsOwner, the rules' own), a
-                   #   beam from one repairing her to her chest, and a jet under one that lifts
-                   #   her
+                   #   beam from one repairing her to her chest, a jet under one that lifts
+                   #   her, a zap from one to what it stopped (GameState.interceptions), and
+                   #   dark lights on one out of ammo (outOfAmmo)
     sound.ts       # createSoundPlayer: loads the recordings, plays cues (by name, or any file
                    #   of the folder with playFile) and keeps loops going with Web Audio
   assets/
@@ -557,7 +568,8 @@ src/modules/game/
                 #   GameTools; plays the loadout it is given, her own by default, its HUD with
                 #   it; Change loadout on its exit screen and in its menu when the page gives
                 #   onChangeLoadout); PlayerHud (HealthBar: her health out of her character's,
-                #   Scoreboard, DamageFlash), WeaponBar (her
+                #   Scoreboard, DamageFlash, and under them what it is given: InterceptorAmmo,
+                #   what her drones' interceptors have left, a row a kind), WeaponBar (her
                 #   weapons, the reload, a switch), Crosshair (its ticks open to the spread, dim
                 #   during a switch), AimAreaRing (a circle round it, as wide as the aim area
                 #   of the weapon in her hand, its border filled as its charge is, dim during a

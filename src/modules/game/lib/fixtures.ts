@@ -313,6 +313,18 @@ const NO_ANIMATION_SOUNDS: EnemyTypeSounds['animations'] = {
 };
 
 /**
+ * What a type with no interceptor has of the interceptors' settings, as every type has every
+ * setting: no ammo of either kind, and nothing reads the rest.
+ */
+const NO_INTERCEPTORS = {
+  interceptRange: 5,
+  bulletAmmo: 0,
+  bulletRecharge: 3,
+  projectileAmmo: 0,
+  projectileRecharge: 15,
+} satisfies Partial<DroneTuning>;
+
+/**
  * The drone's numbers as they were when it was the only one: a lap in about 6 s, shooting out to
  * 11 m (a shot every 2.4 s is its gun's: `TEST_DRONE_GUN`).
  */
@@ -322,6 +334,7 @@ const TEST_DRONE_TUNING: DroneTuning = {
   range: 11,
   repairRate: 0,
   repairRange: 6,
+  ...NO_INTERCEPTORS,
 };
 
 /** Drones taking turns 0.6 s apart. */
@@ -649,6 +662,7 @@ export function everyKind(
 export const TEST_SOUNDS: NamedSounds = {
   playerShot: { file: 'player-shot.mp3', volume: 0.35, variation: 0.04 },
   droneShot: { file: 'drone-shot.mp3', volume: 0.3, variation: 0.05 },
+  droneIntercept: { file: 'drone-intercept.wav', volume: 0.3, variation: 0.15 },
   enemyShot: { file: 'enemy-shot.wav', volume: 0.55, variation: 0.05 },
   enemyDown: { file: 'enemy-down.wav', volume: 0.45, variation: 0.08 },
   playerDown: { file: 'player-down.wav', volume: 0.8, variation: 0 },
@@ -796,6 +810,7 @@ export const TEST_DRONE: DroneDefinition = {
   role: 'assault',
   movement: { kind: 'orbit' },
   targeting: { kind: 'nearest' },
+  interceptors: [],
   abilities: [{ kind: 'lift' }],
   weapons: [TEST_DRONE_GUN.id],
   tuning: TEST_DRONE_TUNING,
@@ -819,6 +834,7 @@ const TEST_MEDIC_TUNING: DroneTuning = {
   range: 11,
   repairRate: 4,
   repairRange: 6,
+  ...NO_INTERCEPTORS,
 };
 
 /**
@@ -834,6 +850,7 @@ export const TEST_MEDIC: DroneDefinition = {
   role: 'support',
   movement: { kind: 'follow' },
   targeting: { kind: 'none' },
+  interceptors: [],
   abilities: [{ kind: 'repair' }],
   weapons: [],
   tuning: TEST_MEDIC_TUNING,
@@ -844,6 +861,52 @@ export const TEST_MEDIC: DroneDefinition = {
     firing: '#ffffff',
     repairing: '#8cffbe',
     off: '#1d3d2c',
+  },
+};
+
+/**
+ * The test Interceptor's numbers: it stops what comes within 6 m of it, 3 bullets (one back every
+ * 2 s) and 1 rocket or grenade (back in 5 s): few, so a test runs it out in a few shots. Its range
+ * and its repair are there as every type has every setting, and nothing reads them.
+ */
+const TEST_INTERCEPTOR_TUNING: DroneTuning = {
+  orbitSpeed: 1,
+  orbitSize: 1,
+  range: 11,
+  repairRate: 0,
+  repairRange: 6,
+  interceptRange: 6,
+  bulletAmmo: 3,
+  bulletRecharge: 2,
+  projectileAmmo: 1,
+  projectileRecharge: 5,
+};
+
+/**
+ * A third type of drone, made only of fixture data: it flies a lap as `TEST_DRONE` does, aims at
+ * nothing, carries no weapon, lifts no one, and stops what is fired at her with both kinds of
+ * interceptor (`TEST_INTERCEPTOR_TUNING`). In no content until a test puts it in
+ * (`TEST_INTERCEPTOR_CONTENT`), as `TEST_MEDIC`.
+ */
+export const TEST_INTERCEPTOR: DroneDefinition = {
+  id: 'test-interceptor',
+  label: 'Test interceptor',
+  order: 3,
+  notes: '',
+  role: 'defense',
+  movement: { kind: 'orbit' },
+  targeting: { kind: 'none' },
+  interceptors: [{ kind: 'bullets' }, { kind: 'projectiles' }],
+  abilities: [],
+  weapons: [],
+  tuning: TEST_INTERCEPTOR_TUNING,
+  look: {
+    body: '#514636',
+    idle: '#ffae1f',
+    locked: '#ffd98a',
+    firing: '#ffffff',
+    repairing: '#7dffb0',
+    off: '#4a3a1c',
   },
 };
 
@@ -873,6 +936,7 @@ export const TEST_SQUAD: SquadPlan = {
       tuning: TEST_TUNING.drones[TEST_DRONE.id],
       movement: TEST_DRONE.movement,
       targeting: TEST_DRONE.targeting,
+      interceptors: TEST_DRONE.interceptors,
       abilities: TEST_DRONE.abilities,
       weapon: {
         tuning: TEST_TUNING.weapons[TEST_DRONE_GUN.id],
@@ -958,6 +1022,15 @@ export const TEST_CONTENT: Content = {
  * game on it can fly Medics. `TEST_CONTENT` keeps its one type.
  */
 export const TEST_MEDIC_CONTENT: Content = { ...TEST_CONTENT, drones: [TEST_DRONE, TEST_MEDIC] };
+
+/**
+ * `TEST_CONTENT` with `TEST_INTERCEPTOR` among its types of drone, after `TEST_DRONE` (its order is
+ * 3): a game on it can fly Interceptors. `TEST_CONTENT` keeps its one type.
+ */
+export const TEST_INTERCEPTOR_CONTENT: Content = {
+  ...TEST_CONTENT,
+  drones: [TEST_DRONE, TEST_INTERCEPTOR],
+};
 
 /**
  * `TEST_CONTENT` with switches that take time: her gun, grenade launcher and laser `TEST_SWITCH`

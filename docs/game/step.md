@@ -40,13 +40,15 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`targeting`), what her laser's beam is doing (`laser`) and the beam to draw (`beam`, a `ShownBeam`), the enemies, their bolts by type, their sounds, the rockets in flight
     (`rockets`), the grenades (`grenades`), the explosions going off (`explosions`), the
     backblasts behind the tubes (`backblasts`, drawn only), the drones
-    and their shots, the pieces, the step's `noises`, the score (`enemiesDown`), and `before` (what the step began
+    and their shots, what the drones stopped in the last moments (`interceptions`, drawn only: see
+    Drones, "The Interceptor"), the pieces, the step's `noises`, the score (`enemiesDown`), and `before` (what the step began
     from, drawn between; set again on a respawn so nothing glides). `createGameState(setup)`
     starts one. **It goes through JSON and back unchanged**: no `Infinity` (a drone that has
     never fired has `sinceShot` `null`), no key left `undefined` (a piece given no triangle count
     has no `triangles`), no class, no `Map`. The test "a game's state through JSON"
     (`lib/game.test.ts`) plays her four weapons, rockets and grenades on Rapier, the laser
-    cutting, enemies fighting, Sentinels firing and a Medic repairing her, and checks
+    cutting, enemies fighting, Sentinels firing, a Medic repairing her and an Interceptor stopping
+    a bolt and recharging, and checks
     `JSON.parse(JSON.stringify(state))` against the state with `toStrictEqual` (which tells a
     missing key from an `undefined` one, and `-0` from `0`) every third step. No serializer: the
     state itself is plain JSON, the groundwork for running `stepGame` on the game server.
@@ -83,7 +85,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     what its shot hits there, hit with the others in the hits; a weapon with a charge of its own
     fills it while its trigger is held, shows its warning laser along the line its shot would
     take (`scanLine`), and fires by itself the step it is full (`stepCharge`); a launcher with a
-    salvo charges and sends it here, a grenade a step at most); the drones; hits; the rockets and the grenades (sent into the physics engine's
+    salvo charges and sends it here, a grenade a step at most); the drones, then what their interceptors stop of the enemies' bolts, rockets and grenades in flight (`stepInterceptors`, `lib/intercept.ts`: each gone before it lands or flies on, its body out of the physics engine's world); hits; the rockets and the grenades (sent into the physics engine's
     world, stepped once, there, then read), in one call (`stepProjectiles`, see Weapons), every
     burst an explosion and a dud rocket's hit a blow; the backblasts of the rockets fired this
     step, whoever is behind a tube hurt and thrown; the pieces; the laser's beam, on while its trigger is held, a cut a step at most;
@@ -95,7 +97,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     noise is heard in the step after it was made, a cut's pieces are what the rest of the
     step's beam meets, a Medic repairs her on the step a hit lands in (at full health before
     it, a repair first would give nothing), and from where this step moved it (one just out of
-    range as the step begins, in range after its move, repairs). Each of them fails with its part moved. Move a part only with a test
+    range as the step begins, in range after its move, repairs), an Interceptor stops a bolt in
+    the step it would have landed in (before the bolts' part), and a rocket before it flies. Each of them fails with its part moved. Move a part only with a test
     that says why.
   - **Every hurt goes through the damage resolver** (`resolveDamage`, `lib/damage.ts`, see
     Weapons) in the part that caused it: the hits (her shots and the drones', one call), each

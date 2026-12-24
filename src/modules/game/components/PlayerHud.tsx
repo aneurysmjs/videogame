@@ -1,4 +1,4 @@
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLatest } from '@/hooks/useLatest';
 import type { Latest } from '@/lib/createLatest';
@@ -14,6 +14,8 @@ interface PlayerHudProps {
   maxHealth: number;
   /** How many enemies have gone down. */
   enemiesDown: Latest<number>;
+  /** What else the game shows under her health and the score (her interceptors' ammo). */
+  children?: ReactNode;
 }
 
 /**
@@ -22,7 +24,7 @@ interface PlayerHudProps {
  * back or a robot going down draws this again and nothing else: not the game view, not the
  * editor beside it.
  */
-export const PlayerHud: FC<PlayerHudProps> = ({ hud, maxHealth, enemiesDown }) => {
+export const PlayerHud: FC<PlayerHudProps> = ({ hud, maxHealth, enemiesDown, children }) => {
   const { t } = useTranslation();
   const { health, hits } = useLatest(hud);
 
@@ -32,6 +34,7 @@ export const PlayerHud: FC<PlayerHudProps> = ({ hud, maxHealth, enemiesDown }) =
       <div className="absolute top-4 left-4 flex flex-col items-start gap-2">
         <HealthBar health={health} max={maxHealth} />
         <EnemiesDown count={enemiesDown} />
+        {children}
       </div>
       {health === 0 && (
         <p className="pointer-events-none absolute inset-0 grid place-items-center">

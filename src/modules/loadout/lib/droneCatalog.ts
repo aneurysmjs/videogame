@@ -2,6 +2,7 @@ import type { MessageKey } from '@/lib/i18n';
 import type { Content } from '@/modules/game/lib/content';
 import { type DroneKindsParams, droneKindsOf } from '@/modules/game/lib/droneKinds';
 import {
+  capabilityKinds,
   type DroneCapabilities,
   type DroneCapabilityKind,
   DRONE_ROLES,
@@ -29,7 +30,7 @@ import type { PickProblem } from '@/modules/loadout/lib/picker';
 
 /**
  * What each kind of capability does, as a line on its type's card: one for its movement, one for
- * its targeting, one for each ability. Typed by every kind there is, so a new kind fails to
+ * its targeting, one for each interceptor, one for each ability. Typed by every kind there is, so a new kind fails to
  * type-check until it has its words.
  */
 export const DRONE_CAPABILITY_KEYS: Readonly<Record<DroneCapabilityKind, MessageKey>> = {
@@ -37,15 +38,18 @@ export const DRONE_CAPABILITY_KEYS: Readonly<Record<DroneCapabilityKind, Message
   follow: 'loadout.capability.follow',
   nearest: 'loadout.capability.nearest',
   none: 'loadout.capability.none',
+  bullets: 'loadout.capability.bullets',
+  projectiles: 'loadout.capability.projectiles',
   lift: 'loadout.capability.lift',
   repair: 'loadout.capability.repair',
 };
 
-/** What a type with these capabilities does, a line each: its movement, its targeting, its abilities. */
-export function droneLines({ movement, targeting, abilities }: DroneCapabilities): MessageKey[] {
-  return [movement.kind, targeting.kind, ...abilities.map(({ kind }) => kind)].map(
-    (kind) => DRONE_CAPABILITY_KEYS[kind],
-  );
+/**
+ * What a type with these capabilities does, a line each (`capabilityKinds`): its movement, its
+ * targeting, what it stops, then its abilities.
+ */
+export function droneLines(capabilities: DroneCapabilities): MessageKey[] {
+  return capabilityKinds(capabilities).map((kind) => DRONE_CAPABILITY_KEYS[kind]);
 }
 
 export interface DroneCatalogParams {

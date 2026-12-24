@@ -1,4 +1,4 @@
-import { type DroneKind, settingsReadBy } from '@/modules/game/lib/drones';
+import { type DroneKind, type DroneTuning, settingsReadBy } from '@/modules/game/lib/drones';
 import type { StatFields } from '@/modules/loadout/lib/catalog';
 
 /**
@@ -6,7 +6,8 @@ import type { StatFields } from '@/modules/loadout/lib/catalog';
  * it (`DroneKind`, from `droneKindsOf`: its file with the tuning over it, and its weapon as tuned),
  * never from a second reading of its file, so a type retuned (an admin's draft) shows its new
  * numbers. A type has the numbers its parts give: its weapon's, when it carries one, and the
- * settings its capabilities read (`settingsReadBy`), so the Medic shows its repair alone.
+ * settings its capabilities read (`settingsReadBy`), so the Medic shows its repair alone, and the
+ * Interceptor what it stops.
  */
 export interface DroneStats {
   /** What its weapon's shots take off whoever they hit. */
@@ -21,6 +22,16 @@ export interface DroneStats {
   repairRate: number;
   /** How near her it repairs, in metres. */
   repairRange: number;
+  /** How near it what is fired at her must come for it to stop it, in metres (an interceptor). */
+  interceptRange: number;
+  /** How many shots in flight it stops before it is out (a `bullets` interceptor). */
+  bulletAmmo: number;
+  /** Seconds it takes to get one of them back. */
+  bulletRecharge: number;
+  /** How many rockets and grenades it stops before it is out (a `projectiles` interceptor). */
+  projectileAmmo: number;
+  /** Seconds it takes to get one of them back. */
+  projectileRecharge: number;
 }
 
 export type DroneStat = keyof DroneStats;
@@ -43,6 +54,26 @@ export const DRONE_STATS: StatFields<DroneStats> = [
     digits: 1,
   },
   { key: 'repairRange', label: 'loadout.stat.repair_range', unit: 'loadout.unit.m', digits: 1 },
+  {
+    key: 'interceptRange',
+    label: 'loadout.stat.intercept_range',
+    unit: 'loadout.unit.m',
+    digits: 1,
+  },
+  { key: 'bulletAmmo', label: 'loadout.stat.bullet_ammo', unit: null, digits: 0 },
+  {
+    key: 'bulletRecharge',
+    label: 'loadout.stat.bullet_recharge',
+    unit: 'loadout.unit.s',
+    digits: 1,
+  },
+  { key: 'projectileAmmo', label: 'loadout.stat.projectile_ammo', unit: null, digits: 0 },
+  {
+    key: 'projectileRecharge',
+    label: 'loadout.stat.projectile_recharge',
+    unit: 'loadout.unit.s',
+    digits: 1,
+  },
 ];
 
 /** Every number of a type's, or `null` for one it has not. */
@@ -58,12 +89,13 @@ function present(stats: MaybeStats): Partial<DroneStats> {
 /**
  * `kind`'s numbers (`DroneStats`), each it has: its weapon's damage, rate and shot speed when it
  * carries one, and each setting its capabilities read (`settingsReadBy`): its range for `nearest`,
- * its repair for `repair`. A setting every type's file has but none of its capabilities reads (the
- * Sentinel's repair, the Medic's range) is not shown: it changes nothing it does.
+ * its repair for `repair`, its reach, ammo and recharge for an interceptor. A setting every type's
+ * file has but none of its capabilities reads (the Sentinel's repair, the Medic's range) is not
+ * shown: it changes nothing it does.
  */
 export function droneStats(kind: DroneKind): Partial<DroneStats> {
   const read = settingsReadBy(kind);
-  const setting = (key: 'range' | 'repairRate' | 'repairRange') =>
+  const setting = (key: Exclude<keyof DroneTuning, 'orbitSpeed' | 'orbitSize'>) =>
     read.has(key) ? kind.tuning[key] : null;
 
   return present({
@@ -73,5 +105,10 @@ export function droneStats(kind: DroneKind): Partial<DroneStats> {
     range: setting('range'),
     repairRate: setting('repairRate'),
     repairRange: setting('repairRange'),
+    interceptRange: setting('interceptRange'),
+    bulletAmmo: setting('bulletAmmo'),
+    bulletRecharge: setting('bulletRecharge'),
+    projectileAmmo: setting('projectileAmmo'),
+    projectileRecharge: setting('projectileRecharge'),
   });
 }

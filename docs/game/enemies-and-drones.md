@@ -194,9 +194,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   see The Medic below). A drone eases toward its place (`DRONE.follow`), so they trail a little
   when the player runs and never move in step. Add or change a drone's route by editing a route.
   - **Types of drone are content**: a type a file in `content/drones/`, named for its id
-    (`sentinel.json` and `medic.json`), with its label, `order`, `role` (a label only, one of
-    `DRONE_ROLES`), `notes`, its capabilities (below), the weapon it carries (`weapons`, below),
-    `tuning` (how fast and how far out it laps, its `range`, how much it repairs and from how far)
+    (`sentinel.json`, `medic.json` and `interceptor.json`), with its label, `order`, `role` (a
+    label only, one of `DRONE_ROLES`), `notes`, its capabilities (below), the weapon it carries
+    (`weapons`, below), `tuning` (how fast and how far out it laps, its `range`, how much it
+    repairs and from how far, how far it stops what is fired at her and with how much ammo)
     and its own colours (`look`: its body and its lights idle, locked, firing, repairing and off;
     every type has all of them, a colour its capabilities never show included). What the whole squad shares is
     `content/squad.json`: the gap between turns (`volleyGap`). Each `Drone` has a `type`; the
@@ -210,7 +211,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     of drones (`carries.drones`: her slots, 2 for Alice and Moltar) and a loadout of his own
     (two Sentinels each), which a player's pick keeps to (`loadoutProblems`: as many as her
     slots, no fewer, each a type there is). **A player picks them** on the loadout screen since
-    phase 6 of the drone plan: from two types of drone, a Drones section under her weapons fills
+    phase 6 of the drone plan: from two types of drone (three ship), a Drones section under her
+    weapons fills
     her slots with any types, a type in as many as she likes, each character keeping his own; a
     player who changes nothing flies his own two Sentinels (see [docs/loadout.md](../loadout.md)'s
     "Her drones"). Nothing of the game changed for it. The game plays
@@ -229,23 +231,30 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     own made three differed from the first step, and a change that made new drones in place of
     resizing them differed from the first change.
   - **What a type does is its capabilities**, each a `{ kind }` in its file: how it flies
-    (`movement`), whom it shoots (`targeting`) and what else it can do (`abilities`, a list,
-    empty or not). There are two kinds of each: the Sentinel's `orbit` (its lap on its lane's
-    route), `nearest` (the nearest enemy in reach with a clear line) and `lift` (under her feet on
-    a jump made in the air), and the Medic's `follow` (a spot over her, turned with her facing),
-    `none` (no target) and `repair` (her health back). Each kind is a pure function in
-    `lib/drones.ts` (`courseOf`, `markOf`, `canLift`, `canRepair`), picked by a `switch` that
-    covers every kind: its `default` takes a `never` (`unknownKind`, given the capability itself,
+    (`movement`), whom it shoots (`targeting`), what it stops of what is fired at her
+    (`interceptors`, a list, empty or not, one of a kind at most) and what else it can do
+    (`abilities`, a list, empty or not). There are two kinds of each: the Sentinel's `orbit` (its
+    lap on its lane's route), `nearest` (the nearest enemy in reach with a clear line) and `lift`
+    (under her feet on a jump made in the air), the Medic's `follow` (a spot over her, turned with
+    her facing), `none` (no target) and `repair` (her health back), and the Interceptor's
+    `bullets` (the enemies' shots in flight) and `projectiles` (their rockets and grenades). Each
+    kind is a pure function in `lib/drones.ts` (`courseOf`, `markOf`, `canLift`, `canRepair`) or,
+    an interceptor's, in `lib/intercept.ts` (`supplyOf`, and what it stops), picked by a `switch`
+    that covers every kind: its `default` takes a `never` (`unknownKind`, given the capability itself,
     as a union of two narrows to `never` whole), so a kind added to a union without its `case`
     fails to type-check. The schema refuses a kind it has no rule for, and a capability with more
     than its `kind` (strict objects, a discriminated union on `kind`).
     - **Their numbers stay in the type's `tuning`** (`tuning.drones.<id>`, the editor's rows), one
       shape for every type: `orbit` reads `orbitSpeed` and `orbitSize`, `nearest` reads `range`,
-      `repair` reads `repairRate` and `repairRange`; `follow`, `none` and `lift` read none. That is
+      `repair` reads `repairRate` and `repairRange`, `bullets` reads `interceptRange`,
+      `bulletAmmo` and `bulletRecharge`, `projectiles` reads `interceptRange`, `projectileAmmo`
+      and `projectileRecharge`; `follow`, `none` and `lift` read none. That is
       one table, `DRONE_SETTINGS_READ`, and `settingsReadBy(type)` the settings a type's
-      capabilities read: the editor shows a type those sliders alone. Every file has every
+      capabilities read (`capabilityKinds(type)`: its movement, its targeting, each interceptor,
+      each ability): the editor shows a type those sliders alone. Every file has every
       setting (the Sentinel's `repairRate` is 0, and its notes say it never repairs; the Medic
-      keeps an orbit and a range it never reads), so a draft saved before a setting was there
+      keeps an orbit and a range it never reads; both keep an ammo of 0 for interceptors they have
+      not), so a draft saved before a setting was there
       reads it from the file (`parseSavedTuning`). How often it fires, how fast its shots fly and
       what they take off are its weapon's (below). What stays fixed stays in `DRONE`,
       `DRONE_ROUTES`, `FOLLOW` and `FOLLOW_SPOTS`.
@@ -323,6 +332,61 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       a sunlit ground and read as a tether. Only a look: no rule reads it, and no sound.
     - **Shots**: `GameState.droneShots` has a flight for each type that carries a weapon, none for
       the Medic, so a game with no Medic is the same state as before it.
+  - **The Interceptor** (`interceptor.json`, the owner's request of 2026-12-24): a defense drone
+    that stops what is fired at her. It laps as a Sentinel does (`orbit`), aims at nothing
+    (`none`), carries no weapon and lifts no one; what it does is its `interceptors`, its slots.
+    No character's own loadout has one: a player flies it by picking it on the loadout screen
+    (under Defense), an admin also in the workbench's Arena. The rule is `lib/intercept.ts`.
+    - **Two kinds of interceptor, a slot each**: `bullets` stops shots that fly (the enemies'
+      bolts, each type's `Flight` in `GameState.bolts`), `projectiles` what a launcher fired (an
+      enemy's rocket or grenade, a body in the physics engine's world). A type has none, one or
+      both, one of a kind at most (the schema refuses two). The shipped Interceptor has both; a
+      type with `bullets` alone stops bullets and nothing else, which is one line less in its
+      file. There is no rank that unlocks a slot: nothing in the game has ranks yet.
+    - **Each has ammo of its own, a drone's own count**: its type's `bulletAmmo` (20) or
+      `projectileAmmo` (2). A stop spends one. A drone keeps what it has spent, not what it has
+      left (`Drone.ammo`, an `AmmoUse` a kind: `spent` and `recharged`; `FULL_AMMO` for one just
+      made), and what is left is its type's ammo as tuned now less that (`ammoLeft`), so a retune
+      applies at once and `createDrones` and `resizeDrones` need no kinds for it. So of 30 bolts
+      fired at her one Interceptor stops 20 and 10 fly on.
+    - **It comes back by itself**: one every `bulletRecharge` (6 s) or `projectileRecharge`
+      (15 s) while some is spent (`rechargeAmmo`), to the step; a recharge of 0 gives none back. A
+      respawn brings all of it back (her drones are made again), and so does a place in the squad
+      that takes another type. Why 6 s: in scripted games of 50 s on the three levels (two seeds
+      each, a Sentinel and an Interceptor) the enemies sent 19 to 28 bolts within its reach, about
+      one every two seconds. At 3 s a bullet its ammo never fell under 10 of 20, so the limit
+      never showed; at 6 s it fell to 3 to 10, and at 10 s it ran out once. Slower than the
+      enemies fire, so a long fight empties it; quick enough that a lull fills it.
+    - **What it stops** (`stepInterceptors`): an enemy's, within its type's `interceptRange` (5 m)
+      of the drone itself, with nothing solid between them (`clearLine`); a bolt only while it is
+      still coming at her (one that has gone by her is let go). Hers are never stopped (her
+      rockets and grenades are `by` her; her shots and her drones' are other flights), nor a
+      rocket gone dud. One a step for each interceptor of each drone, the one nearest her middle
+      first, the drones in lane order, and nothing twice: two Interceptors stop two bolts in one
+      step. Never while she is down, nor by a drone lifting her (no Interceptor lifts, but a type
+      could have both).
+    - **What is stopped is gone**: a bolt hits nothing; a rocket or a grenade bursts nowhere, as
+      when the laser cuts one (`withoutStopped` takes each out of the game, and the step takes
+      its body out of the physics engine's world: `bodiesStopped`). No damage, no blast, no
+      decal.
+    - **In the step** it is the end of part 5 (see [step.md](step.md)): after `stepDrones` and
+      its shots are launched, before the damage resolver. So a bolt fired in part 2 of that step
+      can be stopped in it, and one that would have hurt her in part 10 never does; a rocket or
+      grenade is stopped before part 7 flies it. `GameState.interceptions` keeps each stop for
+      `INTERCEPT.shown` (0.25 s) to be drawn (`ShownInterception`: the drone, where it was, where
+      what it stopped was, its age), and each makes the sound `droneIntercept` where that was.
+    - **Seen and heard**: each stop is a zap from the drone to where what it stopped was, with a
+      spark there (`engine/drones.ts`: unlit, laid over what is behind it as the repair beam is,
+      thinning and fading while the state keeps it, a pool of them used again), and the drone's
+      eye and band flare as for a shot. With every one of its interceptors out of ammo
+      (`outOfAmmo`) its lights show its look's `off` colour, as with her down, until one comes
+      back. The HUD shows what the squad has left of all it holds, a row a kind
+      (`squadAmmo`, `GameEvents.onInterceptors`, `InterceptorAmmo` under her health and the
+      score): nothing for a squad with no interceptor.
+    - **A game with no Interceptor plays as before**: a type with no interceptor is stepped to
+      the very same drone, nothing is stopped, `GameState.interceptions` stays empty, and every
+      drone carries a `FULL_AMMO` it never reads. The Sentinel's and the Medic's files gained
+      `interceptors: []` and the five settings (ammo 0), which changes the content's hash.
   - **What a type fires is a weapon of `content/weapons/`** (phase 3 of the drone plan), which its
     file names by id (`weapons`: one at most, or none). The Sentinel carries the drone gun
     (`drone-gun.json`: 60 m/s, 25 damage, 25 shots a minute, which is a shot every 2.4 s to the
@@ -410,7 +474,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     recompile every material) and its eye and band flare. She **stands on them** while they
     lift (`liftedAir`, see The character's model). The second jump sounds as the first does:
     the lift has no sound of its own.
-  - **Online**: no drones fly at `/play`, where the game server runs movement only (`applyControls`
+  - **Online**: no drones fly at `/play`, so nothing is intercepted there either: the game server
+    runs movement only (`applyControls`
     and `stepPlayer`, every seat Alice with her first weapon: see
     [online-matches.md](../online-matches.md)). What is ready for them: a game's state goes
     through JSON and back unchanged (`sinceShot` is `null`, never `Infinity`), which the test "a

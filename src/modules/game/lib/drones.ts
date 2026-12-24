@@ -30,12 +30,13 @@ import type { WeaponTuning } from '@/modules/game/lib/weapon';
  * drones (`Loadout.drones`), given lanes in their types' order.
  *
  * **What a type does is its capabilities**, data in its file: how it flies (`movement`), whom it
- * shoots (`targeting`) and what else it can do (`abilities`). Each is a `{ kind }`, and each kind
+ * shoots (`targeting`), what it stops of what is fired at its owner (`interceptors`, the rule in
+ * `lib/intercept.ts`) and what else it can do (`abilities`). Each is a `{ kind }`, and each kind
  * is a pure function here, picked by a `switch` that covers every kind. The rules take a type as a
  * `DroneKind` (its capabilities and its settings, by its id: `DroneKinds`), never its file. Each
  * kind reads the settings it needs from the type's `tuning` (`DRONE_SETTINGS_READ`): `orbit` its
  * `orbitSpeed` and `orbitSize`, `nearest` its `range`, `repair` its `repairRate` and
- * `repairRange`. **What it fires is a weapon** of `content/weapons/`, which its file names
+ * `repairRange`, an interceptor its `interceptRange`, its ammo and its recharge. **What it fires is a weapon** of `content/weapons/`, which its file names
  * (`DroneKind.weapon`, as tuned): how often it fires is that weapon's rate, how fast its shots fly
  * and what they take off are that weapon's. A type with none never fires. What is the squad's, not
  * a type's: the lanes (`DRONE_ROUTES`, `routeOf`), the followers' spots (`FOLLOW_SPOTS`), the
@@ -82,6 +83,20 @@ export interface Drone {
   sinceShot: number | null;
   /** Whether it is under its owner's feet, lifting them (`DroneOwner.lifted`), not on its lap. */
   lifting: boolean;
+  /**
+   * What each kind of interceptor has used up (`DroneAmmo`): every drone keeps both, and one of a
+   * type with no such interceptor keeps it at nothing spent. What is left is its type's ammo, as
+   * tuned now, less what is spent (`ammoLeft`): never a count copied here.
+   */
+  ammo: DroneAmmo;
+}
+
+/** What one of a drone's interceptors has used up of its ammo. */
+export interface AmmoUse {
+  /** How many it has stopped and not got back yet: 0 is full. */
+  spent: number;
+  /** Seconds it has recharged toward getting the next one back: 0 with none spent. */
+  recharged: number;
 }
 
 /** How one drone flies round its owner. */
@@ -139,6 +154,22 @@ export interface DroneTuning {
   repairRate: number;
   /** It repairs its owner this close to their middle, in metres. */
   repairRange: number;
+  /**
+   * It stops what is fired at its owner this close to it, in metres, with a clear line to it
+   * (`lib/intercept.ts`): what both kinds of interceptor reach.
+   */
+  interceptRange: number;
+  /**
+   * How many shots in flight its `bullets` interceptor stops before it is out: its ammo. 0: none (a
+   * type without that interceptor stops none, whatever this says).
+   */
+  bulletAmmo: number;
+  /** Seconds its `bullets` interceptor takes to get one back. 0: none comes back before a respawn. */
+  bulletRecharge: number;
+  /** How many rockets and grenades its `projectiles` interceptor stops before it is out. */
+  projectileAmmo: number;
+  /** Seconds its `projectiles` interceptor takes to get one back. 0: none before a respawn. */
+  projectileRecharge: number;
 }
 
 /** Each type of drone's settings, by its id. */
@@ -200,10 +231,54 @@ export interface RepairAbility {
 /** What a type of drone can do besides fly and shoot. */
 export type DroneAbility = LiftAbility | RepairAbility;
 
-/** A kind of capability: of a movement, a targeting or an ability. */
+/**
+ * It stops the shots that fly at its owner (the enemies' bolts: `Flight`s, `lib/shooting.ts`): one
+ * within its `interceptRange`, still coming at them, is gone, and one of its `bulletAmmo` with it,
+ * back `bulletRecharge` seconds later.
+ */
+export interface BulletInterceptor {
+  kind: 'bullets';
+}
+
+/**
+ * It stops what an enemy's launcher fired (a rocket or a grenade, `lib/projectiles.ts`): one within
+ * its `interceptRange` is gone and nothing bursts, and one of its `projectileAmmo` with it, back
+ * `projectileRecharge` seconds later.
+ */
+export interface ProjectileInterceptor {
+  kind: 'projectiles';
+}
+
+/**
+ * What a type of drone stops of what is fired at its owner: one of its interceptors, each a slot
+ * of its file's `interceptors`. A type has one of a kind at most (a drone keeps one count a kind:
+ * `Drone.ammo`), and none stops nothing.
+ */
+export type DroneInterceptor = BulletInterceptor | ProjectileInterceptor;
+
+/** A kind of interceptor: what it stops. */
+export type InterceptorKind = DroneInterceptor['kind'];
+
+/** Every kind of interceptor, in the order a drone uses them. */
+export const INTERCEPTOR_KINDS = [
+  'bullets',
+  'projectiles',
+] as const satisfies readonly InterceptorKind[];
+
+/** What each kind of interceptor a drone may have has used up, by kind. */
+export type DroneAmmo = Readonly<Record<InterceptorKind, AmmoUse>>;
+
+/** Nothing spent: a drone just made, and every drone of a type with no interceptor. */
+export const FULL_AMMO: DroneAmmo = {
+  bullets: { spent: 0, recharged: 0 },
+  projectiles: { spent: 0, recharged: 0 },
+};
+
+/** A kind of capability: of a movement, a targeting, an interceptor or an ability. */
 export type DroneCapabilityKind =
   | DroneMovement['kind']
   | DroneTargeting['kind']
+  | DroneInterceptor['kind']
   | DroneAbility['kind'];
 
 /**
@@ -218,6 +293,8 @@ export const DRONE_SETTINGS_READ: Readonly<
   follow: [],
   nearest: ['range'],
   none: [],
+  bullets: ['interceptRange', 'bulletAmmo', 'bulletRecharge'],
+  projectiles: ['interceptRange', 'projectileAmmo', 'projectileRecharge'],
   lift: [],
   repair: ['repairRate', 'repairRange'],
 };
@@ -226,20 +303,31 @@ export const DRONE_SETTINGS_READ: Readonly<
 export interface DroneCapabilities {
   movement: DroneMovement;
   targeting: DroneTargeting;
+  interceptors: readonly DroneInterceptor[];
   abilities: readonly DroneAbility[];
 }
 
-/** The settings a type with these capabilities reads (`DRONE_SETTINGS_READ`), each once. */
-export function settingsReadBy({
+/**
+ * The kinds of a type's capabilities, in the order they are said: how it flies, whom it shoots,
+ * what it stops, then what else it can do.
+ */
+export function capabilityKinds({
   movement,
   targeting,
+  interceptors,
   abilities,
-}: DroneCapabilities): ReadonlySet<keyof DroneTuning> {
-  return new Set(
-    [movement.kind, targeting.kind, ...abilities.map(({ kind }) => kind)].flatMap(
-      (kind) => DRONE_SETTINGS_READ[kind],
-    ),
-  );
+}: DroneCapabilities): DroneCapabilityKind[] {
+  return [
+    movement.kind,
+    targeting.kind,
+    ...interceptors.map(({ kind }) => kind),
+    ...abilities.map(({ kind }) => kind),
+  ];
+}
+
+/** The settings a type with these capabilities reads (`DRONE_SETTINGS_READ`), each once. */
+export function settingsReadBy(capabilities: DroneCapabilities): ReadonlySet<keyof DroneTuning> {
+  return new Set(capabilityKinds(capabilities).flatMap((kind) => DRONE_SETTINGS_READ[kind]));
 }
 
 /**
@@ -264,6 +352,8 @@ export interface DroneKind {
   tuning: DroneTuning;
   movement: DroneMovement;
   targeting: DroneTargeting;
+  /** What it stops of what is fired at its owner: none, or a slot a kind (`lib/intercept.ts`). */
+  interceptors: readonly DroneInterceptor[];
   abilities: readonly DroneAbility[];
   /** What it fires, as tuned; `null`: it carries none, and never fires (it still aims). */
   weapon: DroneWeapon | null;
@@ -321,15 +411,15 @@ export function weaponOfKind(kind: DroneKind): DroneWeapon {
   return kind.weapon;
 }
 
-/** A capability of a type of drone: its movement, its targeting or one of its abilities. */
-type DroneCapability = DroneMovement | DroneTargeting | DroneAbility;
+/** A capability of a type of drone: its movement, its targeting, an interceptor or an ability. */
+type DroneCapability = DroneMovement | DroneTargeting | DroneInterceptor | DroneAbility;
 
 /**
  * A capability of a kind no rule knows: where a `switch` over a capability's `kind` ends up when
  * it covers them all. Typed `never`, so a kind added to a union without its `case` fails to
  * type-check. The schema refuses one in a file, so only code can get here.
  */
-function unknownKind(capability: never): never {
+export function unknownKind(capability: never): never {
   throw new Error(`No rule for the drone capability "${(capability as DroneCapability).kind}".`);
 }
 
@@ -670,8 +760,11 @@ export interface RepairsOwnerParams {
   patient: Patient;
 }
 
-/** The middle of the owner's body, standing on `feet`: what a repair's range is measured to. */
-function middleOf(feet: Vec3): Vec3 {
+/**
+ * The middle of the owner's body, standing on `feet`: what a repair's range is measured to, and
+ * what a shot coming at them is coming at (`lib/intercept.ts`).
+ */
+export function middleOf(feet: Vec3): Vec3 {
   return { x: feet.x, y: feet.y + PLAYER_SIZE.height / 2, z: feet.z };
 }
 
@@ -1000,6 +1093,7 @@ export function createDrones(owner: Vec3, facing: number, { types, kinds }: Squa
       target: null,
       sinceShot: null,
       lifting: false,
+      ammo: FULL_AMMO,
     };
   });
 }
@@ -1050,7 +1144,8 @@ function startOf(kind: DroneKind, { id, count, owner, follower }: StartOfParams)
 
 /**
  * Make the squad the drones of `types` (each drone's type, in lane order). The drones that stay
- * keep where they are and how they are doing, taking the type their place now has; those that
+ * keep where they are and how they are doing, taking the type their place now has (and, with
+ * another type, its ammo whole); those that
  * share a route spread out evenly again, flying to their new places. A new drone appears over the
  * owner's head and flies out. Returns the same array when the squad is already that.
  */
@@ -1070,7 +1165,8 @@ export function resizeDrones(
     const kept = drones[id];
 
     return kept
-      ? { ...kept, type, angle }
+      ? // One that takes another type starts with that type's ammo whole.
+        { ...kept, type, angle, ammo: kept.type === type ? kept.ammo : FULL_AMMO }
       : {
           id,
           type,
@@ -1080,6 +1176,7 @@ export function resizeDrones(
           target: null,
           sinceShot: null,
           lifting: false,
+          ammo: FULL_AMMO,
         };
   });
 }

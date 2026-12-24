@@ -17,6 +17,7 @@ import type {
 } from '@/modules/game/lib/content';
 import {
   type DroneAbility,
+  type DroneInterceptor,
   type DroneMovement,
   DRONE_ROLES,
   type DroneTargeting,
@@ -307,6 +308,12 @@ const droneTargetingSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('none') }),
 ]) satisfies z.ZodType<DroneTargeting>;
 
+/** What a type of drone stops: one of the kinds `lib/intercept.ts` has a rule for. */
+const droneInterceptorSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('bullets') }),
+  z.strictObject({ kind: z.literal('projectiles') }),
+]) satisfies z.ZodType<DroneInterceptor>;
+
 /** What else a type of drone can do: one of the kinds `lib/drones.ts` has a rule for. */
 const droneAbilitySchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('lift') }),
@@ -321,6 +328,13 @@ export const droneDefinitionSchema = z.strictObject({
   role: z.enum(DRONE_ROLES),
   movement: droneMovementSchema,
   targeting: droneTargetingSchema,
+  // One of a kind at most: a drone keeps one count of ammo a kind, not one a slot.
+  interceptors: z
+    .array(droneInterceptorSchema)
+    .refine(
+      (slots) => new Set(slots.map(({ kind }) => kind)).size === slots.length,
+      'A drone has one interceptor of a kind at most.',
+    ),
   abilities: z.array(droneAbilitySchema),
   // One weapon at most: a drone keeps one time since its last shot, not one a weapon.
   weapons: z.array(nameSchema).max(1, 'A drone carries one weapon at most.'),

@@ -1,4 +1,5 @@
 import type { Content, Loadout } from '@/modules/game/lib/content';
+import type { InterceptorKind } from '@/modules/game/lib/drones';
 import type { HerHeats, HerMagazines } from '@/modules/game/lib/game';
 import type { Heat } from '@/modules/game/lib/heat';
 import type { WeaponKey } from '@/modules/game/lib/inventory';
@@ -226,4 +227,27 @@ export function weaponSlots(
       charges: weapon.charge !== undefined,
     };
   });
+}
+
+/** The ammo of one kind of interceptor across her squad: what is left, of how much. */
+export interface AmmoCount {
+  left: number;
+  of: number;
+}
+
+/**
+ * What the HUD shows of her drones' interceptors (`squadAmmo`, `lib/intercept.ts`): by kind, what
+ * every drone with that interceptor has left, added up, of all they hold. `null` for a kind no
+ * drone of the squad has.
+ */
+export type SquadAmmo = Readonly<Record<InterceptorKind, AmmoCount | null>>;
+
+/** No drone of the squad stops anything: what the HUD shows until a game says what its squad has. */
+export const NO_SQUAD_AMMO: SquadAmmo = { bullets: null, projectiles: null };
+
+/** Whether two counts of the squad's ammo are the same, kind by kind: nothing new to report. */
+export function sameSquadAmmo(a: SquadAmmo, b: SquadAmmo): boolean {
+  return (Object.keys(a) as InterceptorKind[]).every(
+    (kind) => a[kind]?.left === b[kind]?.left && a[kind]?.of === b[kind]?.of,
+  );
 }

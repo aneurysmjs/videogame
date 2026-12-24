@@ -23,6 +23,7 @@ import {
   FOLLOW,
   FOLLOW_SPOTS,
   type FollowSpot,
+  FULL_AMMO,
   markOf,
   type Patient,
   repairsOwner,
@@ -40,6 +41,7 @@ import { intervalOf } from '@/modules/game/lib/fire';
 import {
   TEST_DRONE,
   TEST_DRONE_GUN,
+  TEST_INTERCEPTOR,
   TEST_MEDIC,
   TEST_SQUAD,
   TEST_TUNING,
@@ -91,9 +93,9 @@ function typesOf(count: number): string[] {
  * says.
  */
 function kindOf(id: string, tuning: DroneTuning, changes: Partial<DroneKind> = {}): DroneKind {
-  const { movement, targeting, abilities } = TEST_DRONE;
+  const { movement, targeting, interceptors, abilities } = TEST_DRONE;
 
-  return { id, tuning, movement, targeting, abilities, weapon: GUN, ...changes };
+  return { id, tuning, movement, targeting, interceptors, abilities, weapon: GUN, ...changes };
 }
 
 /**
@@ -126,6 +128,7 @@ const MEDIC_KIND: DroneKind = {
   tuning: TEST_MEDIC.tuning,
   movement: TEST_MEDIC.movement,
   targeting: TEST_MEDIC.targeting,
+  interceptors: TEST_MEDIC.interceptors,
   abilities: TEST_MEDIC.abilities,
   weapon: null,
 };
@@ -250,6 +253,12 @@ describe('createDrones', () => {
       expect(Math.hypot(drone.position.x - 3, drone.position.z + 2)).toBeCloseTo(route.radius);
       expect(drone).toMatchObject({ target: null, sinceShot: null });
     }
+  });
+
+  it('gives every drone all of its ammo: nothing spent, whatever its type', () => {
+    const drones = createDrones(at(0, 0), 0, mixed(1, 1));
+
+    expect(drones.map((drone) => drone.ammo)).toEqual([FULL_AMMO, FULL_AMMO]);
   });
 });
 
@@ -1287,6 +1296,17 @@ describe('resizeDrones', () => {
       sinceShot: drones[1].sinceShot,
     });
   });
+
+  it('keeps what a drone has spent of its ammo, unless it takes another type', () => {
+    const used = { bullets: { spent: 2, recharged: 0.5 }, projectiles: { spent: 1, recharged: 3 } };
+    const drones = flying().map((drone) => ({ ...drone, ammo: used }));
+    const changed = resizeDrones(drones, [TYPE, 'other', TYPE, TYPE, TYPE], owner());
+
+    // Kept as it was, in a squad that grew; whole again as another type; whole when new.
+    expect(changed[0].ammo).toBe(used);
+    expect(changed[1].ammo).toEqual(FULL_AMMO);
+    expect(changed[4].ammo).toEqual(FULL_AMMO);
+  });
 });
 
 describe('each kind of capability, on its own', () => {
@@ -1862,6 +1882,74 @@ describe('a follower (follow)', () => {
   });
 });
 
+describe('a drone that stops what is fired at her', () => {
+  /** The test Interceptor as the rules take it: its own capabilities and numbers, no weapon. */
+  const INTERCEPTOR_KIND: DroneKind = {
+    id: TEST_INTERCEPTOR.id,
+    tuning: TEST_INTERCEPTOR.tuning,
+    movement: TEST_INTERCEPTOR.movement,
+    targeting: TEST_INTERCEPTOR.targeting,
+    interceptors: TEST_INTERCEPTOR.interceptors,
+    abilities: TEST_INTERCEPTOR.abilities,
+    weapon: null,
+  };
+  const kinds: DroneKinds = {
+    ...kindsOf({ [TYPE]: DRONES }),
+    [INTERCEPTOR_KIND.id]: INTERCEPTOR_KIND,
+  };
+  const types = [TYPE, INTERCEPTOR_KIND.id, TYPE, INTERCEPTOR_KIND.id];
+  const running = (step: number): DroneOwner => ({
+    ...owner(0, 4 * step * DT),
+    velocity: { x: 0, y: 0, z: 4 },
+  });
+
+  it('flies its lane as the test drone does, tuned alike: where one of those would be', () => {
+    const alike: DroneKinds = {
+      ...kinds,
+      [INTERCEPTOR_KIND.id]: { ...INTERCEPTOR_KIND, tuning: DRONES },
+    };
+    const mixedSquad = run(createDrones(at(0, 0), 0, { types, kinds: alike }), {
+      steps: 6 * SECOND,
+      who: running,
+      kinds: alike,
+    });
+    const sentinels = run(createDrones(at(0, 0), 0, squadOf(DRONES)), {
+      steps: 6 * SECOND,
+      who: running,
+    });
+
+    expect(mixedSquad.drones.map((drone) => drone.position)).toEqual(
+      sentinels.drones.map((drone) => drone.position),
+    );
+  });
+
+  it('fires nothing, aims at nothing, and the step of the drones leaves its ammo alone', () => {
+    const used = { bullets: { spent: 2, recharged: 0.5 }, projectiles: { spent: 1, recharged: 3 } };
+    const squad = createDrones(at(0, 0), 0, { types, kinds }).map((drone) => ({
+      ...drone,
+      ammo: used,
+    }));
+    const { drones, shots } = run(squad, {
+      steps: 4 * SECOND,
+      targets: [enemyAt(0, 0, -6)],
+      kinds,
+    });
+
+    expect(shots.length).toBeGreaterThan(0);
+    expect(shots.every(({ shot }) => shot.type === TYPE)).toBe(true);
+    expect(drones.filter((drone) => drone.type !== TYPE).map((drone) => drone.target)).toEqual([
+      null,
+      null,
+    ]);
+    expect(drones.every((drone) => drone.ammo === used)).toBe(true);
+  });
+
+  it('lifts no one: an ability its type has not', () => {
+    expect(canLift(INTERCEPTOR_KIND)).toBe(false);
+    expect(canRepair(INTERCEPTOR_KIND)).toBe(false);
+  });
+});
+
 describe('aiming at nothing (none)', () => {
   const NONE: DroneTargeting = { kind: 'none' };
 
@@ -1976,6 +2064,22 @@ describe('what each kind reads of its type’s settings', () => {
   it('is its own: an orbit its lap, the nearest its range, a repair its rate and range', () => {
     expect([...settingsReadBy(TEST_DRONE)].sort()).toEqual(['orbitSize', 'orbitSpeed', 'range']);
     expect([...settingsReadBy(TEST_MEDIC)].sort()).toEqual(['repairRange', 'repairRate']);
+  });
+
+  it('is its interceptors’ too: how far each stops, how many, and how fast one comes back', () => {
+    const bullets = ['bulletAmmo', 'bulletRecharge', 'interceptRange'];
+    const projectiles = ['interceptRange', 'projectileAmmo', 'projectileRecharge'];
+    const lap = ['orbitSize', 'orbitSpeed'];
+    const reads = (interceptors: typeof TEST_INTERCEPTOR.interceptors) =>
+      [...settingsReadBy({ ...TEST_INTERCEPTOR, interceptors })].sort();
+
+    expect([...settingsReadBy(TEST_INTERCEPTOR)].sort()).toEqual(
+      [...new Set([...bullets, ...projectiles, ...lap])].sort(),
+    );
+    // One slot alone reads nothing of the other's.
+    expect(reads([{ kind: 'bullets' }])).toEqual([...bullets, ...lap].sort());
+    expect(reads([{ kind: 'projectiles' }])).toEqual([...projectiles, ...lap].sort());
+    expect(reads([])).toEqual(lap);
   });
 
   it('reads every setting a type has, by some kind', () => {

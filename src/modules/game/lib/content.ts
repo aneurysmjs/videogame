@@ -3,6 +3,7 @@ import type { CharacterTuning, ClipMap } from '@/modules/game/lib/character';
 import { type ChargeTuning, chargeSettingsOf } from '@/modules/game/lib/charge';
 import type {
   DroneAbility,
+  DroneInterceptor,
   DroneMovement,
   DroneRole,
   DroneTargeting,
@@ -357,6 +358,12 @@ export interface DroneDefinition {
    * nobody (then it carries no weapon: `contentProblems`).
    */
   targeting: DroneTargeting;
+  /**
+   * What it stops of what is fired at her, a slot each, none or more (`lib/intercept.ts`):
+   * `bullets`, the enemies' shots in flight, as many as its `bulletAmmo`; `projectiles`, their
+   * rockets and grenades, as many as its `projectileAmmo`. One of a kind at most.
+   */
+  interceptors: readonly DroneInterceptor[];
   /**
    * What else it can do, none or more: `lift`, under her feet on a jump made in the air; `repair`,
    * her health back at its `repairRate` while she is hurt and near it.

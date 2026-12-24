@@ -344,11 +344,15 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   `TEST_DRONE` (the one type of drone in `TEST_CONTENT`, the shipped drone as it was: an
   `orbit`, the `nearest` enemy, the `lift`, carrying `TEST_DRONE_GUN`: 60 m/s, 25 damage,
   `TEST_DRONE_GUN_FIRE` at 25 a minute, the old shot look, last in `TEST_CONTENT.weapons` so no
-  weapon taken by its place changed; its `repairRate` 0) and `TEST_SQUAD` (four of it, as
+  weapon taken by its place changed; its `repairRate` 0, no interceptor and an ammo of 0) and `TEST_SQUAD` (four of it, as
   `TEST_TUNING` tunes them and their gun, as `DroneKind`s), `TEST_MEDIC` (a second type of
   drone, in no content: `follow`, `none`, `repair`, no weapon, 4 a second within 6 m, as the
   shipped Medic) and `TEST_MEDIC_CONTENT` (`TEST_CONTENT` with both types of drone, for the tests
-  that fly a Medic; `TEST_CONTENT` keeps one), `TEST_MISSILE` (a rod for the cuttables' tests), `TEST_LAUNCHER` (a launcher, hers in
+  that fly a Medic; `TEST_CONTENT` keeps one), `TEST_INTERCEPTOR` (a third type of drone, in
+  no content: `orbit`, `none`, the two interceptors `bullets` and `projectiles`, no ability, no
+  weapon; it stops within 6 m, 3 bullets, one back every 2 s, and 1 rocket or grenade, back in
+  5 s) and `TEST_INTERCEPTOR_CONTENT` (`TEST_CONTENT` with `TEST_DRONE` and it, for the tests
+  that fly an Interceptor), `TEST_MISSILE` (a rod for the cuttables' tests), `TEST_LAUNCHER` (a launcher, hers in
   `TEST_CONTENT`) with `TEST_ROCKETS` (its rockets as tuned: a fuze armed at once, a backblast
   that hurts no one) and, for the tests of those, `TEST_ARMED_ROCKETS` (a fuze that arms 5 m
   out) and `TEST_BACKBLAST_ROCKETS` (a backblast of 30, throwing at 6 m/s); the rules see a

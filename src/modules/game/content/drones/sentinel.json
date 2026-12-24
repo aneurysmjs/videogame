@@ -2,7 +2,7 @@
   "id": "sentinel",
   "label": "Sentinel",
   "order": 1,
-  "notes": "The first drone: it flies a lap round the player and shoots the nearest enemy in reach. Its range is a little under the furthest enemies fight from (12, measured from the player), on purpose: against an enemy holding back only the drones passing on its side reach it, and all of them join in once the player closes in. It never repairs her: it has no repair ability, and its repairRate is 0 and its repairRange there only because every type of drone has every setting. Its repairing colour is never shown, for the same reason.",
+  "notes": "The first drone: it flies a lap round the player and shoots the nearest enemy in reach. Its range is a little under the furthest enemies fight from (12, measured from the player), on purpose: against an enemy holding back only the drones passing on its side reach it, and all of them join in once the player closes in. It never repairs her: it has no repair ability, and its repairRate is 0 and its repairRange there only because every type of drone has every setting. Its repairing colour is never shown, for the same reason. It stops nothing fired at her: it has no interceptor, and its interceptRange, its ammo (0) and its recharges are there for the same reason.",
   "role": "assault",
   "movement": {
     "kind": "orbit"
@@ -10,6 +10,7 @@
   "targeting": {
     "kind": "nearest"
   },
+  "interceptors": [],
   "abilities": [
     {
       "kind": "lift"
@@ -21,7 +22,12 @@
     "orbitSize": 1,
     "range": 11,
     "repairRate": 0,
-    "repairRange": 6
+    "repairRange": 6,
+    "interceptRange": 5,
+    "bulletAmmo": 0,
+    "bulletRecharge": 3,
+    "projectileAmmo": 0,
+    "projectileRecharge": 15
   },
   "look": {
     "body": "#3b4a5a",

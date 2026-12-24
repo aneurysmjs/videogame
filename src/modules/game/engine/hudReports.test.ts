@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createHudReports, type HudMoment } from '@/modules/game/engine/hudReports';
-import type { Content, WeaponDefinition } from '@/modules/game/lib/content';
+import {
+  type Content,
+  defaultTuning,
+  type Loadout,
+  type WeaponDefinition,
+} from '@/modules/game/lib/content';
+import { FULL_AMMO } from '@/modules/game/lib/drones';
 import {
   TEST_CHARGE,
   TEST_CHARGED_RIFLE,
@@ -8,12 +14,19 @@ import {
   TEST_GUN,
   TEST_HANDLING,
   TEST_HANDLING_GUN,
+  TEST_INTERCEPTOR,
+  TEST_INTERCEPTOR_CONTENT,
   TEST_LAUNCHER,
   TEST_TUNING,
 } from '@/modules/game/lib/fixtures';
-import { createGameState, gameSetup, type GameState } from '@/modules/game/lib/game';
+import { createGameState, gameSetup, type GameState, retuneSetup } from '@/modules/game/lib/game';
 import { spreadPixels } from '@/modules/game/lib/handling';
-import { INITIAL_WEAPON_HUD, type WeaponHud } from '@/modules/game/lib/hud';
+import {
+  INITIAL_WEAPON_HUD,
+  NO_SQUAD_AMMO,
+  type SquadAmmo,
+  type WeaponHud,
+} from '@/modules/game/lib/hud';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { READY_WEAPON } from '@/modules/game/lib/weaponState';
 
@@ -42,15 +55,24 @@ function herWith(weapon: WeaponDefinition): Content {
   };
 }
 
+/** What a game is started on, besides the fixtures' level: all the fixtures' own unless given. */
+interface StartedOn {
+  content?: Content;
+  tuning?: Tuning;
+  /** Who plays, with what: the first character's own loadout unless given. */
+  loadout?: Loadout;
+}
+
 /** A game on the fixtures' level as it starts, and what its HUD is told. */
-function started(content: Content = TEST_CONTENT, tuning: Tuning = TEST_TUNING) {
-  const setup = gameSetup({ content, level: 'test-level', tuning, seed: 1 });
+function started({ content = TEST_CONTENT, tuning = TEST_TUNING, loadout }: StartedOn = {}) {
+  const setup = gameSetup({ content, level: 'test-level', tuning, seed: 1, loadout });
   const state = createGameState(setup);
   const events = {
     onWeapon: vi.fn<(weapon: WeaponHud) => void>(),
     onSpread: vi.fn<(pixels: number) => void>(),
     onCharge: vi.fn<(share: number) => void>(),
     onAimArea: vi.fn<(pixels: number) => void>(),
+    onInterceptors: vi.fn<(ammo: SquadAmmo) => void>(),
   };
   const hud = createHudReports(events);
   /** The game as `now` has it, in the view. */
@@ -64,7 +86,7 @@ function started(content: Content = TEST_CONTENT, tuning: Tuning = TEST_TUNING) 
 }
 
 describe('createHudReports', () => {
-  it('says nothing of a game as it starts but how far its aim area reaches, once', () => {
+  it('says nothing of a game as it starts but its aim area and its interceptors, once each', () => {
     const { events, hud, moment } = started();
 
     hud.report(moment());
@@ -74,6 +96,8 @@ describe('createHudReports', () => {
     expect(events.onSpread).not.toHaveBeenCalled();
     expect(events.onCharge).not.toHaveBeenCalled();
     expect(events.onAimArea.mock.calls).toEqual([[0]]);
+    // Her own drones stop nothing: said so, so the page shows none left over from another game.
+    expect(events.onInterceptors.mock.calls).toEqual([[NO_SQUAD_AMMO]]);
   });
 
   it('says which weapon is in her hand when it changes, and not again while it stays', () => {
@@ -130,7 +154,7 @@ describe('createHudReports', () => {
   });
 
   it('says how far her spread opens the crosshair, in pixels of the view', () => {
-    const { state, events, hud, moment } = started(herWith(TEST_HANDLING_GUN));
+    const { state, events, hud, moment } = started({ content: herWith(TEST_HANDLING_GUN) });
 
     hud.report(moment());
     hud.report(moment());
@@ -148,7 +172,10 @@ describe('createHudReports', () => {
       ...TEST_TUNING,
       charges: { [id]: { duration: TEST_CHARGE.duration, aimArea: 4.5 } },
     };
-    const { state, events, hud, moment } = started(herWith(TEST_CHARGED_RIFLE), tuning);
+    const { state, events, hud, moment } = started({
+      content: herWith(TEST_CHARGED_RIFLE),
+      tuning,
+    });
     const taller: View = { fieldOfView: 60, height: 1080 };
 
     hud.report(moment());
@@ -164,6 +191,80 @@ describe('createHudReports', () => {
     hud.report(moment({ ...state, armed: 2 }, taller));
     expect(events.onAimArea).toHaveBeenLastCalledWith(0);
     expect(events.onAimArea).toHaveBeenCalledTimes(3);
+  });
+
+  describe('her drones’ interceptors', () => {
+    const [her] = TEST_INTERCEPTOR_CONTENT.characters;
+    const { bulletAmmo, projectileAmmo } = TEST_INTERCEPTOR.tuning;
+    /** A game with the test Interceptor on her squad's lanes `0` and up, as many as `count`. */
+    const guarded = (count: number) =>
+      started({
+        content: TEST_INTERCEPTOR_CONTENT,
+        tuning: defaultTuning(TEST_INTERCEPTOR_CONTENT),
+        loadout: {
+          character: her.id,
+          weapons: her.loadout.weapons,
+          drones: Array.from({ length: count }, () => TEST_INTERCEPTOR.id),
+        },
+      });
+
+    it('says what they have left of all they hold as a game starts, every drone’s added up', () => {
+      const { events, hud, moment } = guarded(2);
+
+      hud.report(moment());
+      hud.report(moment());
+
+      expect(events.onInterceptors.mock.calls).toEqual([
+        [
+          {
+            bullets: { left: 2 * bulletAmmo, of: 2 * bulletAmmo },
+            projectiles: { left: 2 * projectileAmmo, of: 2 * projectileAmmo },
+          },
+        ],
+      ]);
+    });
+
+    it('says so again as one is spent or comes back, and not while a recharge only runs', () => {
+      const { state, events, hud, moment } = guarded(1);
+      /** The game with her Interceptor having spent `spent` of its bullets, `recharged` seconds on. */
+      const having = (spent: number, recharged = 0): GameState => ({
+        ...state,
+        drones: state.drones.map((drone) => ({
+          ...drone,
+          ammo: { ...FULL_AMMO, bullets: { spent, recharged } },
+        })),
+      });
+      const bullets = () => events.onInterceptors.mock.calls.map(([ammo]) => ammo.bullets?.left);
+
+      hud.report(moment());
+      hud.report(moment(having(1)));
+      hud.report(moment(having(1, 0.5)));
+      hud.report(moment(having(1, 1)));
+      hud.report(moment(having(2)));
+      hud.report(moment(having(1)));
+
+      expect(bullets()).toEqual([bulletAmmo, bulletAmmo - 1, bulletAmmo - 2, bulletAmmo - 1]);
+    });
+
+    it('says so again when their type is tuned to hold another amount', () => {
+      const { setup, state, events, hud, moment } = guarded(1);
+      const tuned = retuneSetup(setup, {
+        ...setup.tuning,
+        drones: {
+          ...setup.tuning.drones,
+          [TEST_INTERCEPTOR.id]: { ...TEST_INTERCEPTOR.tuning, bulletAmmo: bulletAmmo + 5 },
+        },
+      });
+
+      hud.report(moment());
+      hud.report({ ...moment(state), setup: tuned });
+
+      expect(events.onInterceptors).toHaveBeenLastCalledWith({
+        bullets: { left: bulletAmmo + 5, of: bulletAmmo + 5 },
+        projectiles: { left: projectileAmmo, of: projectileAmmo },
+      });
+      expect(events.onInterceptors).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('does without a page that listens to none of it', () => {
