@@ -250,7 +250,8 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
   triangles, geometries and textures (`renderer.info`), pieces alive and the triangles they hold,
   the laser's last cut, the rays of its costliest step since the last report, and model bytes
   fetched. `GameEvents.onStats` reports it every `STATS.every` seconds (`lib/stats.ts`);
-  `GameView` passes on its `onStats`, which only `EditableGame` gives, and without it the loop measures nothing: the laser's
+  `GameView` passes on its `onStats`, which only `EditableGame` gives, and without it the loop measures nothing
+  (`createFrameStats`, `engine/frameStats.ts`, is made only then): the laser's
   port is timed (`meterLaser`) only then. It goes through a
   `createLatest` store (`src/lib/createLatest.ts`, read with `useSyncExternalStore`), not
   `GameView`'s state, so the page, editor included, is not drawn again twice a second.

@@ -306,6 +306,8 @@ src/modules/game/
     quantization.ts # how a quantized skinned mesh is put back (Quantization, in its extras)
     stats.ts    # frame times for the admin's readout: recordFrame, frameTimes, GameStats;
                 #   meterLaser (the laser's port, its rays and cuts timed), RayCost
+    kept.ts     # keptFor(make): make's last answer, given back while it is asked for the very
+                #   same thing; for what a view works out from the setup, asked every frame
     tuning.ts   # what the editor can change (Tuning, DEFAULT_TUNING) and its slider table
     run.ts      # a game as the API keeps it (see Runs): tallyAfter (enemies down, deaths as she
                 #   falls), PlayedGame, runResult, startsTooLate, clockTime
@@ -314,7 +316,9 @@ src/modules/game/
                 #   of slow motion), characterTuningOf (the played one's, as tuned now: the step
                 #   and the HUD read it); gaitOf(): walk, run, back up, stand or jump, and how
                 #   fast to play it; the jump's timing;
-                #   liftedAir(): how far through the jump she is shown while drones lift her
+                #   liftedAir(): how far through the jump she is shown while drones lift her;
+                #   easeToward, and blendToward: a blend's weight, there once it is within
+                #   SETTLED of it
     online/     # a match online, the rules the site and the game server share (`server/`):
                 #   protocol.ts (every message, read with zod: readClientMessage,
                 #   readServerMessage, encodeMessage, CLOSE_CODES), room.ts (a room's seats
@@ -343,10 +347,32 @@ src/modules/game/
                 #   oneWay, releaseTime, stallEnd, seededRandom; the tests' and
                 #   scripts/play-lag.mts's)
   engine/       # three.js + DOM, no React
-    createGame.ts  # single-player: the loop (input → stepGame → events played → views
-                   #   synced), the laser's port over the views, the shake and the kick of the
-                   #   view, the view turned by her weapon's handling (aimTurnOf), the
-                   #   crosshair's spread (onSpread) and the mouse's aim speed; the Game handle
+    createGame.ts  # single-player: what a game is made of, put together; the loop (input →
+                   #   stepGame → events played → the HUD told → views synced → drawn) and the
+                   #   Game handle. What each part does is in a file of its own, below
+    gameViews.ts   # createGameViews: every view of a game, made in the scene, synced in the
+                   #   order it is drawn and released together; the player's, the enemies', the
+                   #   rockets', the pieces' and the beam's by name (what the loop and the laser
+                   #   ask more of than a frame); BLAST_LIGHTS, FLAME_LIGHTS
+    playerView.ts  # createPlayerView: her character placed between the last two steps, the
+                   #   weapon she switches to taken up as the switch is drawn (drawnSwitch), the
+                   #   camera placed behind her, a hit's flash and her collapse; root, muzzle,
+                   #   fire, wielding
+    drawnCamera.ts # createDrawnCamera: the camera a frame is drawn from, the game's turned by
+                   #   what is only seen: a blast's shake (jolt), her shot's kick (kick) and her
+                   #   weapon's turn of her aim between two steps (aimed); turn
+    hudReports.ts  # createHudReports: what the HUD is told of her weapons, her spread, her
+                   #   charge and her aim area, read off the state a frame and said when it
+                   #   changes (HudEvents: onWeapon, onSpread, onCharge, onAimArea)
+    laserPort.ts   # createLaserPort: the laser's work on the meshes on screen (LaserPort): each
+                   #   kind of thing it cuts a solid of the view that draws it, its rays met
+                   #   with the meshes (createBeamMeet), a cut sliceSolid's, bursting the beam
+    frameStats.ts  # createFrameStats: what frames cost, for the admin's readout: the last
+                   #   second of frames, the laser's rays and cuts timed (metered), what the
+                   #   renderer counts, reported every STATS.every; made only when asked for
+    shadowDepth.ts # shadowDepthFor: a depth material of their own for shadow casters of one
+                   #   kind (a model's skinned meshes, a prop's copies, the grenades' shells),
+                   #   so the shadow pass looks no program up again between kinds
     createOnlineGame.ts # a match online: her own character predicted (prediction.ts), the
                    #   others drawn from the server's states through the interpolation buffer;
                    #   the keys and angles sent 60 times a second; name tags over the others'
@@ -355,11 +381,13 @@ src/modules/game/
                    #   setActive, play, bufferDepth, predictionStats, dispose)
     stage.ts       # createStage: the renderer (no shadows on a low tier) and its canvas, the
                    #   scene with its sky, fog and the level (createWorld); fit (the canvas and a
-                   #   camera's aspect to the container, as it resizes); dispose
+                   #   camera's aspect to the container, as it resizes); height (the view's, as
+                   #   last measured: a frame reads no layout); dispose
     followCamera.ts # createFollowCamera: the camera behind a character, over her shoulder and
                    #   in front of blocks, turned by the mouse (place, aimRay, distance, lens,
                    #   setLens); what both engines look through
-    frame.ts       # GameFrame (what a frame draws from) and FrameView (sync, dispose);
+    frame.ts       # GameFrame (what a frame draws from: the state, and the setup it is played
+                   #   on now) and FrameView (sync, dispose);
                    #   MakeOverlay and OverlayParams: what a game lends something drawn over it
                    #   from outside (the studio's physics debug view, Game.setOverlay)
     world.ts       # createWorld: draws a level's floor and blocks, a block with a prop as its
@@ -370,7 +398,9 @@ src/modules/game/
                    #   capsule stand-in, weapon in hand (wield: another one; every carried
                    #   weapon's model fetched as she is made); fitModel sizes and
                    #   places a loaded model; createAnimator plays its clips (on the player, or
-                   #   on each enemy's cloneBody)
+                   #   on each enemy's cloneBody), a clip blended out mixed no more
+                   #   (blendToward); showOpacity: a character faded, and drawn in one pass
+                   #   while solid
     weapon.ts      # createWeapon: a weapon drawn from boxes and a barrel (a WeaponDesign) as
                    #   one mesh, its parts hidden for the laser, or from its model (a
                    #   PropShape); createWeaponShapes: the weapons' models a

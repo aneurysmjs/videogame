@@ -499,7 +499,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     disc it makes where it was aimed), rolled from the game's seed and the shot's id (`chance`,
     `lib/hash.ts`), never `Math.random()`: a game replays the same, and another seed sends its shots
     elsewhere. Shots that hit at once and shots that fly spread alike.
-  - **What is drawn follows the rules, and nothing drawn is read** (`engine/createGame.ts`): the
+  - **What is drawn follows the rules, and nothing drawn is read** (`engine/drawnCamera.ts`
+    turns the view, `engine/hudReports.ts` tells the crosshair): the
     view is turned by the offset of the weapon in her hand (`aimTurnOf`, between the last two steps
     as the rest is drawn, `aimTurnAt`), so the crosshair, in the middle, is where its next shot goes
     before its spread; its ticks open to the cone's edge (`spreadOf` → `spreadPixels`, in half

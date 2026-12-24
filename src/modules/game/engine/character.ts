@@ -9,10 +9,12 @@ import {
   createArmament,
   findArms,
 } from '@/modules/game/engine/hold';
+import { shadowDepthFor } from '@/modules/game/engine/shadowDepth';
 import { createWeaponShapes } from '@/modules/game/engine/weapon';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { CharacterModel } from '@/modules/game/infra/characterModels';
 import {
+  blendToward,
   castClips,
   type CharacterTuning,
   clipFileUse,
@@ -221,12 +223,15 @@ export function createAnimator(model: FittedModel, target: THREE.Object3D): Anim
       sinceLanding = gait.air === null ? sinceLanding + frameTime : 0;
       const ease = (current: number, target: number) =>
         easeToward({ current, target, frameTime, seconds: BLEND });
+      // A clip's weight, there once it is as good as there: one blended out costs nothing more.
+      const blend = (current: number, target: number) =>
+        blendToward({ current, target, frameTime, seconds: BLEND });
 
       if (death) {
         if (wasAlive && !alive) {
           death.reset().play();
         }
-        deathWeight = ease(deathWeight, alive ? 0 : 1);
+        deathWeight = blend(deathWeight, alive ? 0 : 1);
         death.setEffectiveWeight(deathWeight);
       }
       wasAlive = alive;
@@ -245,7 +250,7 @@ export function createAnimator(model: FittedModel, target: THREE.Object3D): Anim
       if (jump && model.jump) {
         const air = gait.air === null ? null : gait.air - Math.max(0, behind);
         const shown = { phases: model.jump.phases, air, sinceLanding };
-        jumpWeight = ease(jumpWeight, jumpShows({ ...shown, moving: gait.moving !== null }));
+        jumpWeight = blend(jumpWeight, jumpShows({ ...shown, moving: gait.moving !== null }));
         jump.time = jumpTime(shown);
         jump.setEffectiveWeight(jumpWeight * (1 - deathWeight));
       }
@@ -260,8 +265,8 @@ export function createAnimator(model: FittedModel, target: THREE.Object3D): Anim
       }
       const onGround = (1 - jumpWeight) * (1 - deathWeight);
       for (const part of GROUND_PARTS) {
-        weights[part] = ease(weights[part], part === showing && !up ? 1 : 0);
-        aimedWeights[part] = ease(aimedWeights[part], part === showing && up ? 1 : 0);
+        weights[part] = blend(weights[part], part === showing && !up ? 1 : 0);
+        aimedWeights[part] = blend(aimedWeights[part], part === showing && up ? 1 : 0);
         ground[part]?.setEffectiveWeight(weights[part] * onGround);
         aimed[part]?.setEffectiveWeight(aimedWeights[part] * onGround);
       }
@@ -593,22 +598,27 @@ export function fitModel({ scene, animations, files = {}, clips }: ModelFiles): 
   scene.position.z -= center.z;
 
   let hips: THREE.Bone | null = null;
+  const skinned: THREE.SkinnedMesh[] = [];
   scene.traverse((object) => {
     if (object instanceof THREE.Mesh) {
       object.castShadow = true;
       for (const material of [object.material].flat()) {
         material.transparent = true;
       }
+      noteFirstDraw(object);
     }
     // A skinned mesh's bounds are those of its rest pose: a stride can reach past them.
     if (object instanceof THREE.SkinnedMesh) {
       object.frustumCulled = false;
+      skinned.push(object);
     }
     // The root of the skeleton: the bone a clip moves the whole body by.
     if (object instanceof THREE.Bone && !(object.parent instanceof THREE.Bone)) {
       hips ??= object;
     }
   });
+  // Their shadows are drawn with a material of their own (`shadowDepthFor` says why).
+  shadowDepthFor(skinned);
 
   const body = new THREE.Group();
   body.add(scene);
@@ -748,12 +758,24 @@ export function reverseClip(clip: THREE.AnimationClip): THREE.AnimationClip {
  */
 export function cloneBody(model: FittedModel): THREE.Object3D {
   const body = cloneSkinned(model.body);
+  // The originals, matched to the copies by walking both the same way.
+  const originals: THREE.Mesh[] = [];
+  model.body.traverse((object) => {
+    if (object instanceof THREE.Mesh) {
+      originals.push(object);
+    }
+  });
+  let index = 0;
 
   body.traverse((object) => {
     if (object instanceof THREE.Mesh) {
       object.material = Array.isArray(object.material)
         ? object.material.map((material) => material.clone())
         : object.material.clone();
+      // The model's own, shared by every copy: released with the model (`disposeObject`).
+      object.customDepthMaterial = originals[index]?.customDepthMaterial;
+      index += 1;
+      noteFirstDraw(object);
     }
   });
 
@@ -804,11 +826,55 @@ export function disposeObject(object: THREE.Object3D) {
         }
         material.dispose();
       }
+      child.customDepthMaterial?.dispose();
     }
     if (child instanceof THREE.SkinnedMesh) {
       child.skeleton.dispose();
     }
   });
+}
+
+/** The materials whose mesh has been drawn once already, in two passes (`noteFirstDraw`). */
+const fadeReady = new WeakSet<THREE.Material>();
+
+/**
+ * Note when `mesh` has first been drawn, so that from then on it is drawn once a frame while it
+ * is solid (`showOpacity`).
+ *
+ * three.js draws a material that is both transparent and double-sided twice, its back faces then
+ * its front, with a program each: what a faded body needs to look right, and a solid one does not
+ * (nearer always hides farther there). The models' materials are all transparent, so that fading
+ * needs no new program, and most are double-sided: every character was drawn twice, every frame.
+ * A mesh's first frame is still drawn that way, so the programs a fade needs are made while the
+ * model is coming in, not at its first fade in the middle of a fight.
+ */
+function noteFirstDraw(mesh: THREE.Mesh) {
+  mesh.onAfterRender = () => {
+    for (const material of [mesh.material].flat()) {
+      fadeReady.add(material);
+    }
+    mesh.onAfterRender = THREE.Object3D.prototype.onAfterRender;
+  };
+}
+
+/**
+ * Draw `material` as solid as `opacity` says (0 invisible, 1 solid): of a character, which is made
+ * `transparent` so that this needs no new program. Solid, it is drawn in one pass, once its mesh
+ * has been drawn in two (`noteFirstDraw`); faded, in two as three.js does.
+ */
+export function showOpacity(material: THREE.Material, opacity: number) {
+  material.opacity = opacity;
+  // A faded body shouldn't hide what is behind it from the depth buffer.
+  material.depthWrite = opacity >= 1;
+  const single = opacity >= 1 && fadeReady.has(material);
+  if (material.forceSinglePass !== single) {
+    material.forceSinglePass = single;
+    // three.js never checks a material's side to tell whether its program is still the right
+    // one, and the last it drew this with was its front faces' alone: left with that one, the
+    // back faces of a solid body were lit as if seen from the other side. Asked for once, at
+    // the change, it draws both sides with the program made for both.
+    material.needsUpdate = true;
+  }
 }
 
 /**
@@ -822,9 +888,7 @@ export function setCharacterOpacity(character: THREE.Object3D, opacity: number) 
   character.traverse((object) => {
     if (object instanceof THREE.Mesh) {
       for (const material of [object.material].flat()) {
-        material.opacity = opacity;
-        // A faded body shouldn't hide what is behind it from the depth buffer.
-        material.depthWrite = opacity >= 1;
+        showOpacity(material, opacity);
       }
     }
   });

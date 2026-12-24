@@ -1,0 +1,218 @@
+import * as THREE from 'three';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createFollowCamera, type FollowCamera } from '@/modules/game/engine/followCamera';
+import type { GameFrame } from '@/modules/game/engine/frame';
+import { createGameViews, type GameViews } from '@/modules/game/engine/gameViews';
+import { createLaserPort } from '@/modules/game/engine/laserPort';
+import { createMouseLook } from '@/modules/game/engine/mouseLook';
+import { createAssetStore } from '@/modules/game/infra/assetStore';
+import { STEP } from '@/modules/game/lib/clock';
+import type { Loadout } from '@/modules/game/lib/content';
+import { TEST_CONTENT, TEST_HER_FOUR, TEST_TUNING } from '@/modules/game/lib/fixtures';
+import {
+  createGameState,
+  type GameInput,
+  gameSetup,
+  type GameSetup,
+  type GameState,
+  stepGame,
+} from '@/modules/game/lib/game';
+import type { WeaponKey } from '@/modules/game/lib/inventory';
+
+interface Playing {
+  setup: GameSetup;
+  scene: THREE.Scene;
+  follow: FollowCamera;
+  views: GameViews;
+  /** The game as the last step left it. */
+  state(): GameState;
+  /** Play `steps` steps with `keys` held, drawing a frame after each. */
+  play(steps: number, keys?: Partial<GameInput>): void;
+}
+
+const made: (() => void)[] = [];
+
+/** A game on the fixtures, drawn by every view with no model, no file and no WebGL. */
+function playing(loadout: Loadout = TEST_HER_FOUR): Playing {
+  const setup = gameSetup({
+    content: TEST_CONTENT,
+    level: 'test-level',
+    tuning: TEST_TUNING,
+    seed: 3,
+    loadout,
+  });
+  let state = createGameState(setup);
+  const scene = new THREE.Scene();
+  const target = document.createElement('div');
+  const mouse = createMouseLook(target, { camera: TEST_CONTENT.camera.settings });
+  const follow = createFollowCamera({
+    lens: TEST_CONTENT.camera.settings,
+    mouse,
+    blocks: setup.level.blocks,
+  });
+  const views = createGameViews(scene, {
+    setup,
+    state,
+    playerModel: null,
+    enemyModels: {},
+    weaponModels: {},
+    store: createAssetStore({ fetchBytes: () => Promise.reject(new Error('No files here')) }),
+    follow,
+    lowTier: false,
+  });
+  const laser = createLaserPort(views);
+  made.push(() => {
+    views.dispose();
+    mouse.dispose();
+  });
+
+  return {
+    setup,
+    scene,
+    follow,
+    views,
+    state: () => state,
+    play(steps, keys = {}) {
+      for (let n = 0; n < steps; n++) {
+        const stepped = stepGame(state, {
+          input: {
+            intent: { forward: 0, strafe: 0, turn: 0, jump: false },
+            cameraYaw: mouse.orbit().yaw,
+            trigger: { held: false, pressed: false },
+            aim: follow.aimRay(),
+            ...keys,
+          },
+          dt: STEP,
+          setup,
+          ports: { laser },
+        });
+        state = stepped.state;
+        const frame: GameFrame = {
+          state,
+          setup,
+          tuning: setup.tuning,
+          alpha: 1,
+          elapsed: STEP,
+          real: STEP,
+          owed: 0,
+          respawned: false,
+          camera: follow.camera,
+        };
+        views.sync(frame);
+      }
+    },
+  };
+}
+
+/** How many objects hang under `scene`, however deep. */
+function countIn(scene: THREE.Scene): number {
+  let count = 0;
+  scene.traverse(() => {
+    count += 1;
+  });
+
+  return count;
+}
+
+describe('createGameViews', () => {
+  afterEach(() => {
+    for (const release of made.splice(0)) {
+      release();
+    }
+  });
+
+  it('draws her where the game starts her, facing as it has her, the camera cut behind her', () => {
+    const { views, follow, state, scene } = playing();
+    const { position, facing } = state().player;
+
+    expect(views.player.root.parent).toBe(scene);
+    expect(views.player.root.position.x).toBe(position.x);
+    expect(views.player.root.position.y).toBe(position.y);
+    expect(views.player.root.position.z).toBe(position.z);
+    expect(views.player.root.rotation.y).toBe(facing);
+    // The camera is somewhere behind and above her, not where it was made.
+    expect(follow.camera.position.distanceTo(views.player.root.position)).toBeGreaterThan(1);
+    expect(follow.camera.position.y).toBeGreaterThan(position.y);
+    expect(views.player.wielding()).toBe(1);
+  });
+
+  it('draws her between the last two steps as she walks, and the camera with her', () => {
+    const { views, follow, state, play } = playing();
+    const from = follow.camera.position.clone();
+
+    play(60, { intent: { forward: 1, strafe: 0, turn: 0, jump: false } });
+    const { position } = state().player;
+
+    expect(position.x !== from.x || position.z !== from.z).toBe(true);
+    expect(views.player.root.position.x).toBeCloseTo(position.x);
+    expect(views.player.root.position.z).toBeCloseTo(position.z);
+    expect(follow.camera.position.distanceTo(from)).toBeGreaterThan(0.5);
+  });
+
+  it('draws the weapon she takes up, once the switch has it in her hands', () => {
+    const { views, state, play } = playing();
+
+    play(30, { pick: 2 });
+    expect(state().armed).toBe(2);
+    expect(views.player.wielding()).toBe(2);
+
+    for (const key of [3, 4, 1] satisfies WeaponKey[]) {
+      play(30, { pick: key });
+      expect(views.player.wielding()).toBe(key);
+    }
+  });
+
+  it('draws a fight with each of her weapons, frame after frame, and the pieces the rules hold', () => {
+    const { views, scene, state, play } = playing();
+    const empty = countIn(scene);
+    const firing = { trigger: { held: true, pressed: true } };
+
+    // Her gun, her launcher, her grenade launcher, then her laser held on whatever is ahead.
+    for (const key of [1, 2, 3, 4] satisfies WeaponKey[]) {
+      play(10, { pick: key });
+      play(50, firing);
+    }
+
+    expect(state().enemies.length).toBeGreaterThan(0);
+    expect(countIn(scene)).toBeGreaterThan(empty);
+    // Pieces are drawn when the rules hold some, and only then.
+    expect(views.fragments.triangles() > 0).toBe(state().fragments.bodies.length > 0);
+    expect(Number.isFinite(views.player.muzzle().x)).toBe(true);
+  });
+
+  it('draws a game with other weapons and no drones: her own two', () => {
+    const [her] = TEST_CONTENT.characters;
+    const { views, play } = playing({ character: her.id, ...her.loadout, drones: [] });
+
+    expect(() => play(30, { trigger: { held: true, pressed: true } })).not.toThrow();
+    expect(views.player.wielding()).toBe(1);
+  });
+
+  it('syncs its views in the order they are drawn: her first, what leaves her muzzle after', () => {
+    const { views, state, setup, follow } = playing();
+    const frame: GameFrame = {
+      state: state(),
+      setup,
+      tuning: setup.tuning,
+      alpha: 1,
+      elapsed: STEP,
+      real: STEP,
+      owed: 0,
+      respawned: true,
+      camera: follow.camera,
+    };
+    const before = views.player.muzzle();
+
+    // Moved a long way in one step, and cut to: her muzzle is where she is by the end of the sync.
+    const moved: GameState = {
+      ...frame.state,
+      player: { ...frame.state.player, position: { x: 20, y: 0, z: 20 } },
+    };
+    views.sync({
+      ...frame,
+      state: { ...moved, before: { ...moved.before, player: moved.player.position } },
+    });
+
+    expect(views.player.muzzle().x).toBeGreaterThan(before.x + 10);
+  });
+});

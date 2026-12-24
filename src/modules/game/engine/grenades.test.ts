@@ -372,6 +372,32 @@ describe('createGrenadeView', () => {
     grenades.dispose();
   });
 
+  it('casts its shells’ shadows with one depth material of their own, released with the view', () => {
+    const { scene, grenades } = view();
+    const many = (count: number) =>
+      flying(...Array.from({ length: count }, (_, n) => grenade(n + 1, n)));
+    const show = (shown: Grenades) =>
+      grenades.sync({ grenades: shown, before: flying(), alpha: 1, elapsed: 0, camera: CAMERA });
+
+    show(many(1));
+    const depth = partsIn(scene)[0].customDepthMaterial;
+    const released = vi.fn<() => void>();
+    depth?.addEventListener('dispose', released);
+    // Made again with more room: the new shells cast theirs with the same one.
+    show(many(40));
+
+    expect(depth).toBeInstanceOf(THREE.MeshDepthMaterial);
+    expect(partsIn(scene).map((part) => part.customDepthMaterial)).toEqual([
+      depth,
+      undefined,
+      undefined,
+    ]);
+    expect(released).not.toHaveBeenCalled();
+
+    grenades.dispose();
+    expect(released).toHaveBeenCalledOnce();
+  });
+
   it('leaves nothing in the scene once disposed', () => {
     const { scene, grenades } = view();
     grenades.sync({

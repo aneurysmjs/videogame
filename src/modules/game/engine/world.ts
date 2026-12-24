@@ -5,6 +5,7 @@ import {
   loadPropShape,
   type PropShape,
 } from '@/modules/game/engine/props';
+import { shadowDepthFor } from '@/modules/game/engine/shadowDepth';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { PropModels } from '@/modules/game/infra/propModels';
 import type { Decor, PropDefinition } from '@/modules/game/lib/content';
@@ -122,6 +123,8 @@ export function createWorld(
   let disposed = false;
   const shapes: PropShape[] = [];
   const held: string[] = [];
+  /** What the props' copies cast their shadows with: one for each prop (`shadowDepthFor`). */
+  const depths: THREE.Material[] = [];
 
   /** Draw `prop` as its model, in place of its blocks' boxes, once the model is in. */
   const dress = async (prop: string, use: PropUse): Promise<void> => {
@@ -138,7 +141,9 @@ export function createWorld(
         return;
       }
       shapes.push(shape);
-      for (const mesh of createPropMeshes({ shape, boxes: use.boxes, fit: definition.fit })) {
+      const meshes = createPropMeshes({ shape, boxes: use.boxes, fit: definition.fit });
+      depths.push(shadowDepthFor(meshes));
+      for (const mesh of meshes) {
         world.add(mesh);
       }
       for (const standIn of use.standIns) {
@@ -160,6 +165,9 @@ export function createWorld(
       disposed = true;
       for (const shape of shapes.splice(0)) {
         disposeShape(shape);
+      }
+      for (const depth of depths.splice(0)) {
+        depth.dispose();
       }
       for (const url of held.splice(0)) {
         store?.release(url);

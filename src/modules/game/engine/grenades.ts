@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createParticles } from '@/modules/game/engine/particles';
+import { shadowDepthFor } from '@/modules/game/engine/shadowDepth';
 import type { WeaponDefinition } from '@/modules/game/lib/content';
 import type { Pose } from '@/modules/game/lib/cuttables';
 import type { Grenade, Grenades } from '@/modules/game/lib/grenades';
@@ -242,6 +243,9 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
     return kits.get(weapon) ?? null;
   }
 
+  /** What every launcher's shells cast their shadows with (`shadowDepthFor` says why). */
+  const shellDepth = shadowDepthFor([]);
+
   function dropBatch(batch: Batch) {
     for (const part of [batch.shell, batch.band, batch.light]) {
       scene.remove(part);
@@ -269,6 +273,7 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
       count: 0,
     };
     next.shell.castShadow = true;
+    next.shell.customDepthMaterial = shellDepth;
     next.shell.name = 'grenade shells';
     next.band.name = 'grenade bands';
     next.light.name = 'grenade lights';
@@ -425,6 +430,7 @@ export function createGrenadeView(scene: THREE.Scene, { weapons }: GrenadeViewPa
         dropBatch(batch);
       }
       batches.clear();
+      shellDepth.dispose();
       trail.dispose();
       for (const own of kits.values()) {
         if (own) {

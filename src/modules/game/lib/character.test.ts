@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  blendToward,
   clipLabel,
   easeToward,
   GAIT,
@@ -14,6 +15,7 @@ import {
   mapClips,
   namedClips,
   pickClip,
+  SETTLED,
   slotClips,
   sortClips,
   stayInPlace,
@@ -415,6 +417,38 @@ describe('easeToward', () => {
     expect(stepped).toBeCloseTo(
       easeToward({ current: 0, target: 1, frameTime: 0.1, seconds: 0.2 }),
     );
+  });
+});
+
+describe('blendToward', () => {
+  it('eases as easeToward does while it is far from where it is going', () => {
+    const blend = { current: 1, target: 0, frameTime: 0.016, seconds: 0.15 };
+
+    expect(blendToward(blend)).toBe(easeToward(blend));
+  });
+
+  it('is there once it is as good as there, going down or coming up', () => {
+    const near = SETTLED / 2;
+
+    expect(blendToward({ current: near, target: 0, frameTime: 0.016, seconds: 0.15 })).toBe(0);
+    expect(blendToward({ current: 1 - near, target: 1, frameTime: 0.016, seconds: 0.15 })).toBe(1);
+  });
+
+  it('reaches its target in a few seconds of frames, where easing alone never does', () => {
+    let blended = 1;
+    let eased = 1;
+    for (let frame = 0; frame < 180; frame += 1) {
+      blended = blendToward({ current: blended, target: 0, frameTime: 1 / 60, seconds: 0.15 });
+      eased = easeToward({ current: eased, target: 0, frameTime: 1 / 60, seconds: 0.15 });
+    }
+
+    expect(blended).toBe(0);
+    expect(eased).toBeGreaterThan(0);
+  });
+
+  it('stays where it is once there', () => {
+    expect(blendToward({ current: 1, target: 1, frameTime: 0.016, seconds: 0.15 })).toBe(1);
+    expect(blendToward({ current: 0, target: 0, frameTime: 0.016, seconds: 0.15 })).toBe(0);
   });
 });
 

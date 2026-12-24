@@ -124,12 +124,40 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **The physics engine's world is a port too** (`GamePorts.bodies`, a `BodiesPort`, see The
     physics engine), and optional: none until Rapier has loaded, none in a test that needs none.
   - **The engine around it** (`createGame.ts`): each step, read the input, call `stepGame`,
-    give the mouse its yaw, play the events. Each frame, one `GameFrame` (the state, the
-    tuning, `alpha`, `elapsed`, `real`, `owed`, whether she respawned, the camera;
-    `engine/frame.ts`) to every view in `views`, each a `FrameView` (`sync(frame)`,
-    `dispose()`) adapting a `createXView` whose own `sync` keeps its parameters. The player
-    comes first (she places the camera), the laser last (it is drawn from her muzzle as drawn).
-    A new thing to draw is a view in that list.
+    give the mouse its yaw, play the events. Each frame, one `GameFrame` (the state, the setup
+    it is played on now, its tuning, `alpha`, `elapsed`, `real`, `owed`, whether she respawned,
+    the camera; `engine/frame.ts`) to every view (`createGameViews`, `engine/gameViews.ts`),
+    each a `FrameView` (`sync(frame)`, `dispose()`) adapting a `createXView` whose own `sync`
+    keeps its parameters. The player comes first (`createPlayerView`: she places the camera),
+    the laser last (it is drawn from her muzzle as drawn). A new thing to draw is a view in
+    that list.
+    - **`createGame` puts a game together and holds none of its parts.** It makes the stage,
+      the input, the camera, the views, the sound and the physics, runs the loop and gives the
+      handle. Each part is a `createX()` beside it: the views (`gameViews.ts`), her own
+      (`playerView.ts`), the laser's port over them (`laserPort.ts`), the camera a frame is
+      drawn from (`drawnCamera.ts`: the shake, the kick, her aim's turn), what the HUD is told
+      (`hudReports.ts`) and what frames cost (`frameStats.ts`, made only when the page asks
+      for stats). The loop tells each what happened; none of them reads another.
+    - **A view keeps no setup of its own.** The handle's setters replace the setup
+      (`setTuning`, `setDrones`, `setEnemyMode`), so a view reads `frame.setup`, and what it
+      works out from it (her weapons' switches, the types of drone) it keeps with `keptFor`
+      (`lib/kept.ts`): made once a change, never behind it.
+    - **A frame reads no layout.** The view's height, which the HUD's pixels are worked out
+      from, is the stage's (`stage.height()`), measured when the container resizes.
+    - **The split changed nothing drawn**: a scripted game replayed in headless Chrome before
+      and after (seeded, 6,600 frames over two levels and both characters) gave the same scene
+      every frame (every object's matrix, material and buffer) and the same 1,432 reports to
+      the page.
+    - **What a frame costs** (measured on 2026-12-24: an M1 Pro on battery, headless Chrome
+      159, 1280×720 at twice the pixels, 2,700 frames of a fight in the yard, twice each, turn
+      about): 4.04 ms of the page's work a frame before and 3.31 ms after, the median 4.05 and
+      2.75, with every frame 16.7 ms after the last in both (60 a second, none late). With the
+      CPU slowed four times (Chrome's throttle), 7.7 ms and 6.6 ms, the worst frame in a hundred
+      14.7 and 13.7: still none late. The loop's own code is 0.03 ms of it. What came off is
+      three.js's work, in three places: a solid character drawn once and not twice, shadow
+      casters that keep their program, and clips blended out no longer mixed (see
+      [models.md](models.md)). Program lookups went from 25.6 a frame to 0.9, and what a frame
+      leaves for the garbage collector from 783 KB to 638 KB.
 
 - **Pause menu** (`components/PauseMenu.tsx`): Escape opens it (it lets go of the mouse, and
   letting go opens it; on a game whose mouse is already free, Escape itself does), and so does
@@ -166,7 +194,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   Drones switch; a player's change with a new game), and `CreateGameParams.enemyMode` and
   `untouchable`; for its Camera tab,
   `setCamera()` and `lookFrom()`; for the physics debug view, `setOverlay()`) plus the
-  `GameEvents` callbacks passed to `createGame` (`onEnemiesDown(total)` feeds the Scoreboard,
+  `GameEvents` callbacks passed to `createGame` (her weapons' and her aim's are `HudEvents`,
+  `engine/hudReports.ts`, which `GameEvents` extends; `onEnemiesDown(total)` feeds the Scoreboard,
   `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`, `onHealthRetuned(health)`
   the HealthBar alone (her health moved by new tuning, `setTuning`: no hit), `onLoading(progress)`
   the LoadingBar, `onPointerLock(locked)` Click to play and the pause on letting go,

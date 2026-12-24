@@ -29,8 +29,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `ROCKET_CUTTABLE` (`lib/game.ts`), and the pieces are always a kind (`PIECE_KIND`). The
     step gathers the solids (`solidsOf`) and sweeps the beam across them (`sweepLaser`), and
     names no kind. **To make something else cuttable**: a `Cuttable` for it (pure, tested), a
-    view with `solid(id, at)` (a `SolidSource`) in `createGame`'s `cuttableViews`, and the
-    kind in the table. `cuttables.test.ts` cuts a missile so, with no line of the step changed.
+    view with `solid(id, at)` (a `SolidSource`) in `createLaserPort`'s `sources`
+    (`engine/laserPort.ts`), and the kind in the table. `cuttables.test.ts` cuts a missile so, with no line of the step changed.
   - **The beam is swept in each thing's frame** (F7). The passes are spread over the step
     (the k-th of n is k/n through it), as many as the beam's swing or the furthest a thing
     moved (`travelOf`) asks. Each meets a moving thing where it was at that moment
@@ -135,8 +135,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       (a little down the beam from `cut.point`, else the nearest). The beam is taken to go
       through whatever lies behind its stroke: an arm cut from the side takes the chest behind
       it. A face not cut is taken out of both sides, and the lumps either side are one again.
-      The port hands the rule to `sliceSolid` as `cut.through` (`createGame`); the step never
-      sees a face. Without `through` every face is cut.
+      The port hands the rule to `sliceSolid` as `cut.through` (`engine/laserPort.ts`); the
+      step never sees a face. Without `through` every face is cut.
     - **Lumps that touch are one piece** (`piecesOf`): lumps of different shells whose boxes,
       grown by `TOUCH` (0.1% of the solid's size), meet, on the same side of the plane, the
       most overlapping first, never two lumps of one shell. So a head stays on its body and a

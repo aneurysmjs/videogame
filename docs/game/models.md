@@ -99,6 +99,33 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     centred over the collider, whatever units it came in; materials made `transparent` at once
     so fading never recompiles; skinned meshes never frustum-culled. The model only looks the
     part: the collider is still `PLAYER_SIZE`.
+  - **A solid character is drawn once a frame** (`showOpacity`, which `setCharacterOpacity` and
+    the enemies' fade call). three.js draws a material that is both transparent and
+    double-sided in two passes, its back faces then its front, and looks its program up again
+    for each: what a faded body needs, and a solid one does not. The models' materials are
+    transparent for the fade and double-sided as exported, so every character was drawn twice,
+    every frame. Solid (`opacity` 1), a material is now drawn in one pass
+    (`forceSinglePass`); faded, in two as before.
+    - **Its first frame is still drawn in two** (`noteFirstDraw`, a mesh's `onAfterRender`,
+      once): the programs a fade needs are made while the model comes in, not at its first
+      fade in the middle of a fight.
+    - **The program is asked for again at each change** (`needsUpdate`, once, not a frame):
+      three.js never checks a material's side to tell whether its program is still the right
+      one, and the last it drew with was the front faces' alone. Without it the back faces of
+      a solid body were lit as if seen from the other side.
+    - **What it changed**: in a fight in the yard (her, four enemies, two drones), a frame
+      drew 187,900 triangles before and 135,500 after, in 5 fewer draw calls. Of 921,600
+      pixels, 0 to 3 a frame differ from before, by 15 of 255 at most: slivers of back faces
+      at a silhouette, which the one pass lights with the tangent frame three.js gives a
+      double-sided material (`DOUBLE_SIDED`) where the back pass gave them its own.
+  - **Shadow casters of a kind share a depth material of their own** (`shadowDepthFor`,
+    `engine/shadowDepth.ts`): a model's skinned meshes one (its copies share it, `cloneBody`,
+    and it is released with the model, `disposeObject`), a prop's copies one (`world.ts`),
+    the grenades' shells one. three.js draws every caster with one depth material of its own,
+    and looks its program up again each time the pass goes from a plain mesh to a skinned or
+    an instanced one: a dozen times a frame with characters and their weapons among a
+    level's blocks. With these it is never. The shadows are the same to the pixel (five frames
+    of a replayed fight compared).
   - **Which clip plays what** (`lib/character.ts`, pure): the parts are walk, run, back (walk
     backward), idle, jump and death. Every clip is put in a slot (`ClipSlots`: a part, with the
     weapon down or up): the model's own clips by their names (`sortClips`: plainest name
@@ -126,8 +153,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     death. With no idle clip, standing is the walk held still; with no jump clip, the air holds
     the stride.
   - **Going down plays the death clip** once (`LoopOnce`, held at its end) until the respawn.
-    `CharacterView.hasDeath()` tells `createGame` not to squash and fade the body as it does
-    for a model without one (and the capsule).
+    `CharacterView.hasDeath()` tells the player's view (`engine/playerView.ts`) not to squash
+    and fade the body as it does for a model without one (and the capsule).
   - **The jump clip follows the physics, not its own clock**: `jumpPhases` finds its takeoff
     and landing from the hips' height (after the crouch, back down to standing), `jumpTime`
     holds it between them as far through as `air` says (its crouch before takeoff is never
@@ -157,6 +184,14 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     its place.
   - **Playing the clips is `createAnimator(model, body)`**, apart from the view, so the enemies
     play theirs the same way (below).
+  - **A clip blended out is mixed no more** (`blendToward`, `lib/character.ts`). three.js
+    works out every track of a clip that has any weight at all, and a weight eased alone only
+    ever nears 0: each clip a character had played went on costing what the one showing does,
+    for two minutes after it stopped showing (14 of the 36 clips updated a frame in a fight
+    had a weight under a thousandth). A weight within `SETTLED` (a ten-thousandth) of where it
+    is easing to is put there, so a clip is at 0, and skipped, about 1.4 s after it stops
+    showing. Its time still runs, so it comes back in step. A ten-thousandth of a clip moves a
+    hand a twentieth of a millimetre: on a faded body, a few hundred pixels change by 1 of 255.
 - **The enemies' models** (`engine/enemies.ts`, `moltar/` for the soldier and the rocketeer,
   `enemy-type-2/` for the runner): `moltar/` draws Moltar too, the second character
   (`characters/moltar.json`), as the character's model above, with the soldier's clips and look.
