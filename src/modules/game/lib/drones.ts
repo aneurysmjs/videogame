@@ -378,19 +378,23 @@ export const DRONE = {
 } as const;
 
 /**
- * The four routes. The radii are at least half a unit apart, more than a drone is wide, so two
- * drones on different routes can cross paths without ever touching, whatever their heights. Two
- * on the same route go round at the same pace, evenly apart, so they never meet either.
+ * The four routes, in the order drones take them: the first two lanes fly the two that rise and
+ * fall the most, either way round, so a squad of two (each character's own) moves round her in
+ * two ways, not two flat circles. In this order no two of four ever touch flying back from a
+ * lift; with the tilted lap first, two did now and then. The radii are at least half a unit
+ * apart, more than a drone is wide, so two drones on different routes can cross paths without
+ * ever touching, whatever their heights. Two on the same route go round at the same pace,
+ * evenly apart, so they never meet either.
  */
 export const DRONE_ROUTES: readonly DroneRoute[] = [
+  // Weaving up and down as it goes.
+  { radius: 1.5, height: 2, speed: -1.1, rise: 0.4, waves: 3 },
+  // A tilted lap, low on one side and high on the other, the other way round.
+  { radius: 2, height: 1.7, speed: 1.3, rise: 0.7, waves: 1 },
   // Wide and slow, round the chest.
   { radius: 2.5, height: 1.2, speed: 0.8, rise: 0.15, waves: 2 },
   // Tight and quick, over the head, the other way round.
   { radius: 1, height: 2.6, speed: -1.9, rise: 0.1, waves: 1 },
-  // A tilted lap: low on one side, high on the other.
-  { radius: 2, height: 1.7, speed: 1.3, rise: 0.7, waves: 1 },
-  // Weaving up and down as it goes, the other way round.
-  { radius: 1.5, height: 2, speed: -1.1, rise: 0.4, waves: 3 },
 ];
 
 /** The route drone `id` flies. */

@@ -280,8 +280,19 @@ describe('flying round the owner', () => {
       return Math.atan2(Math.sin(after - before), Math.cos(after - before));
     });
 
-    expect(turned.map(Math.sign)).toEqual([1, -1, 1, -1]);
+    // In lane order: the weaving one and the tilted one, then the wide one and the tight one.
+    expect(turned.map(Math.sign)).toEqual([-1, 1, 1, -1]);
     expect(new Set(turned.map((angle) => Math.abs(angle).toFixed(2))).size).toBe(4);
+  });
+
+  it('gives a squad of two the two routes that rise and fall the most, opposite ways round', () => {
+    const [first, second, ...others] = DRONE_ROUTES;
+
+    // Each character's own squad is two: they weave and tilt round her, not two flat circles.
+    expect(Math.min(first.rise, second.rise)).toBeGreaterThan(
+      Math.max(...others.map(({ rise }) => rise)),
+    );
+    expect(Math.sign(first.speed)).toBe(-Math.sign(second.speed));
   });
 
   // A minute of four squads, every pair of drones every step: about 1.4 s here, but 3.4 s to
@@ -865,12 +876,14 @@ describe('lifting the owner on a jump made in the air', () => {
     }
   });
 
-  it('never lets two of the four touch, wherever on their laps the jump finds them', () => {
-    for (let warmUp = 0; warmUp < 20 * SECOND; warmUp += 37) {
-      for (const again of [4, AGAIN, 26, 38]) {
-        const { history } = lift({ warmUp, again, steps: 90, facing: warmUp % 3 });
+  it('never lets two of the four, or of her two, touch, wherever on their laps the jump finds them', () => {
+    for (const squad of [squadOf(DRONES), squadOf(DRONES, typesOf(2))]) {
+      for (let warmUp = 0; warmUp < 20 * SECOND; warmUp += 37) {
+        for (const again of [4, AGAIN, 26, 38]) {
+          const { history } = lift({ squad, warmUp, again, steps: 90, facing: warmUp % 3 });
 
-        expect(closestIn(history)).toBeGreaterThan(DRONE.radius * 2);
+          expect(closestIn(history)).toBeGreaterThan(DRONE.radius * 2);
+        }
       }
     }
   });
