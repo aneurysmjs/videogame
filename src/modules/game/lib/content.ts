@@ -238,16 +238,17 @@ export interface WeaponDefinition {
   /**
    * What makes its shots hit at once (the defaults of `Tuning.hitscans[id]`): in her hands, a shot
    * hits the first thing on its line within `range` in the step it is fired (`lib/hitscan.ts`),
-   * drawn as a tracer from the muzzle to the hit, and its `tuning.speed` is read by nothing. Only
-   * on a weapon that fires shots, and only hers: an enemy's shots are bolts that fly. None: its
-   * shots fly at its speed.
+   * drawn as a tracer from the muzzle to the hit. Only on a weapon that fires shots, and only in
+   * her hands: an enemy that carries it fires bolts that fly, at its `tuning.speed`, which nothing
+   * else reads. None: its shots fly at its speed.
    */
   hitscan?: HitscanTuning;
   /**
    * Its magazine (the defaults of `Tuning.magazines[id]`): it fires `rounds` and then reloads, for
    * `reload` seconds, the whole magazine at once (`lib/magazine.ts`), from its `reserve` of spare
-   * rounds if it has one (its file's alone). In her hands only: an enemy never reloads. None: it
-   * fires without one.
+   * rounds if it has one (its file's alone). An enemy that carries it fires out of it too, a burst
+   * at a time, and reloads it from nothing once it is empty (`lib/enemies.ts`). None: it fires
+   * without one.
    */
   magazine?: MagazineTuning;
   /**
@@ -514,6 +515,7 @@ export function rosterOf({ enemies, weapons }: Armoury, tuning: RosterTuning): R
       hold,
       weapon: tuned.tuning,
       fire: tuned.fire,
+      magazine: tuned.magazine && magazineSettingsOf(tuned.magazine),
       rocket: tuned.launcher && {
         speed: tuned.tuning.speed,
         radius: weapon.shot.width / 2,

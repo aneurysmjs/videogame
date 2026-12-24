@@ -82,17 +82,18 @@ export interface WeaponFit extends WeaponPoints {
 
 /**
  * What a weapon's shots do, whoever fires them: how fast they fly, and the health one takes off
- * the player. The player's own shots each take one hit off an enemy, whatever the weapon (an
- * enemy's health is counted in hits), so a weapon's damage counts in an enemy's hands. The
- * editor changes these (`Tuning.weapons`); their defaults are each definition's `tuning`.
+ * whoever it hits (health is in points for everyone: `lib/damage.ts`). An enemy's shot takes its
+ * type's share of the damage off her (`EnemyTuning.damageShare`), so a weapon she carries too can
+ * hurt her less than it hurts them. The editor changes these (`Tuning.weapons`); their defaults
+ * are each definition's `tuning`.
  */
 export interface WeaponTuning {
   /**
-   * Metres a second. An enemy's slow enough to sidestep; a gun of hers whose shots fly far faster.
-   * Read by nothing for a hitscan gun (`WeaponDefinition.hitscan`): its shots do not fly.
+   * Metres a second. For a hitscan gun (`WeaponDefinition.hitscan`) her shots do not fly: it is
+   * how fast an enemy's do when one carries it, and read by nothing otherwise.
    */
   speed: number;
-  /** Health one shot takes off the player (out of her character's `health`). */
+  /** Health one shot takes off whoever it hits. */
   damage: number;
 }
 

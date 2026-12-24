@@ -209,7 +209,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   loadout's, not a setting, since phase 4 of the drone plan), and
   the enemies' `EnemyTunings` (`lib/enemies.ts`): one `EnemyTuning` per type, at
   `tuning.enemies.<type>`, all with the same rows (`TUNING_FIELDS.enemies`): how often it
-  spawns, `share`, its aim ahead of a moving player, `aimLead`, and its model's look:
+  spawns, `share`, its aim ahead of a moving player, `aimLead`, how it fires its weapon (the
+  rounds of a burst, `burst`, how far off its aim each goes, `spread`, and the share of the
+  weapon's damage each takes off her, `damageShare`), and its model's look:
   `height`, `runFrom`, strides, `turn`. The schema builds each type's from those rows, so a new
   type needs nothing here. The weapons' `WeaponTunings` likewise: one `WeaponTuning` per
   weapon, at `tuning.weapons.<id>` (`TUNING_FIELDS.weapons`: its shots' `speed` and
@@ -247,10 +249,13 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   `fires.<id>.rate` wins over both. Saved
   before there were types
   (one type's settings right in `enemies`), they are read as the first type's
-  (`parseSavedTuning`); saved before weapons were content (a type's `boltSpeed` and
-  `boltDamage`), they are read as the weapon that type carries, setting by setting, and a
-  weapon's own saved setting wins; saved while an enemy's health was in hits (a type's
-  `maxHealth`), it is read in points, 25 to a hit, and a weapon no enemy carries keeps its
+  (`parseSavedTuning`); what an enemy's bolt did, saved before weapons were content (a type's
+  `boltSpeed` and `boltDamage`), is read by nothing since 2026-12-24: it tuned the single-shot
+  rifle that type carried, which is gone, and the assault rifle it carries now is hers too. So
+  are a draft's settings for those two rifles (the weapons there are, are read). A draft saved
+  before the enemies fired bursts takes their files' `burst`, `spread` and `damageShare`. Saved
+  while an enemy's health was in hits (a type's
+  `maxHealth`), it is read in points, 25 to a hit, and a weapon no enemy carried then keeps its
   file's `damage` (see Weapons' damage resolver).
   - **To make a value tunable**: move it into the tuning interface and every definition's
     `tuning` (the schema refuses one without it), read it from

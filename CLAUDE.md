@@ -327,7 +327,9 @@ There is no shadcn `form` component in this style. Use the **`field`** primitive
   their tuning as an argument with no default, so a test cannot fall back on the shipped one
   unseen. Change a fixture only to change what a test exercises, never to follow the game.
 - **Nor the shipped content.** Rule and view tests take `TEST_ROSTER` (the two types as the rules
-  see them), `everyKind(tuning)` (every type tuned alike, and armed alike: the first kind's
+  see them, each firing a single shot as the enemies did before they fired bursts: a `burst` of
+  1, a `spread` of 0, a `damageShare` of 1 and no magazine, `EnemyKind.magazine` `null`),
+  `everyKind(tuning)` (every type tuned alike, and armed alike: the first kind's
   weapon unless given one), `TEST_CONTENT` (definitions, with
   `TEST_BRUTE`, a third type made only of fixture data, to show a new type needs no table, and
   carrying `TEST_CANNON`, a weapon made only of fixture data; its `characters` are one, the

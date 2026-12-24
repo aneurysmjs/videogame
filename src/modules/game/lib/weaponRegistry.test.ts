@@ -473,8 +473,9 @@ describe('weaponProblems', () => {
   it('is what the content checks say of its weapons, in their order', () => {
     const broken = {
       ...withHer({ arsenal: [...HER.arsenal, TEST_GUN.id] }),
+      // A burst of 3 on a weapon that does not fire in bursts.
       weapons: TEST_CONTENT.weapons.map((each) =>
-        each.id === TEST_RIFLE.id ? { ...each, magazine: TEST_MAGAZINE } : each,
+        each.id === TEST_RIFLE.id ? { ...each, fire: { ...each.fire, burst: 3 } } : each,
       ),
     };
 

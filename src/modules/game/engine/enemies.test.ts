@@ -207,6 +207,35 @@ describe('createEnemyView', () => {
     view.dispose();
   });
 
+  it('keeps its weapon on the player while its burst lasts, as while it winds up', () => {
+    const scene = new THREE.Scene();
+    const view = createEnemyView(scene, {
+      definitions: DEFINITIONS,
+      weapons: WEAPONS,
+      store: createAssetStore(),
+    });
+    const player = { x: 11, y: 0, z: 4 };
+    const { hold } = TEST_WIELDERS.enemyType1;
+    // In the middle of its burst, the player no longer where it last made a note of them.
+    const enemy: Enemy = {
+      ...oneEnemy(),
+      mood: 'chase',
+      burst: { left: 2, wait: 0.05 },
+      lastSeen: { x: 11, y: 0, z: 1 },
+    };
+    draw(view, [enemy], { player, frames: 90 });
+    const rules = muzzleOf(
+      aimWeapon({ feet: enemy.position, facing: enemy.facing, target: chestOf(player), hold }),
+      hold,
+    );
+    const drawn = view.muzzle(enemy.id);
+
+    expect(drawn?.x).toBeCloseTo(rules.x, 3);
+    expect(drawn?.y).toBeCloseTo(rules.y, 3);
+    expect(drawn?.z).toBeCloseTo(rules.z, 3);
+    view.dispose();
+  });
+
   it('cuts the weapon with its holder: a cut across it leaves some of it on each side', () => {
     const scene = new THREE.Scene();
     const view = createEnemyView(scene, {

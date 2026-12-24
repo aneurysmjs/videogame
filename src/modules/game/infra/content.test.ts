@@ -451,7 +451,7 @@ describe('the types of drone', () => {
     expect(() => withSentinel(['bow'])).toThrow(
       /drones\/sentinel\.json carries the weapon "bow", which is not in content\/weapons\//,
     );
-    expect(() => withSentinel(['drone-gun', 'rifle'])).toThrow(
+    expect(() => withSentinel(['drone-gun', 'compact-gun'])).toThrow(
       /drones\/sentinel\.json.*A drone carries one weapon at most/s,
     );
     const { weapons: _weapons, ...unarmed } = sentinel;

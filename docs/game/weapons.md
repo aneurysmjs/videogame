@@ -10,13 +10,14 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `bulk`), its three `points` along it from the held end (`grip`, `support`, `muzzle`),
     its `shot` (the look of what it fires), its `cutFace` (what a cut through it shows), its
     `tuning` (`speed`, `damage`: what its shots do, the editor's Weapons section), its `fire`
-    (`mode`, `rate`: how it fires, see below), and, if it has them, its `magazine` (`rounds`, `reload`, and a `reserve` of spare rounds if it keeps one: her weapons only), its `hitscan` (`range`: shots that hit at once, hers only), its `heat` (`beam`, `cool`: a beam only), its `recoil` (`kick`,
+    (`mode`, `rate`: how it fires, see below), and, if it has them, its `magazine` (`rounds`, `reload`, and a `reserve` of spare rounds if it keeps one: the reserve hers only), its `hitscan` (`range`: shots that hit at once in her hands, where an enemy's fly), its `heat` (`beam`, `cool`: a beam only), its `recoil` (`kick`,
     `climb`, `view`, `settle`: only seen), its `handling` (its recoil in the rules and its
     spread: a gun of hers only, see "How her weapons handle"), its `aim` (`speed`: how fast the
     mouse aims with it) and its `switch` (`equip`, `unequip`: how fast she takes it up and puts it
     away, see "Switching her weapons"). A character's definition says
-    `"weapon": "rifle"`, so **changing a character's weapon is one line** (`weapons.test.ts`
-    shows it with the runner carrying the soldier's rifle). `carriedBy(character, weapons)` (the
+    `"weapon": "compact-gun"`, so **changing a character's weapon is one line**
+    (`weapons.test.ts` shows it with the runner carrying a weapon that is not its own).
+    `carriedBy(character, weapons)` (the
     registry's, `lib/weaponRegistry.ts`) gives what
     the rules and the views take: the weapon, its `Hold` and its `WeaponDesign`. Two
     characters may carry one weapon: a change to it changes it for both.
@@ -39,7 +40,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     what they take off whoever they hit are the weapon's (`Tuning.weapons`, `EnemyKind.weapon`,
     `DroneKind.weapon`);
     how often its holder fires, winds up and waits its turn are the character's
-    (`fireInterval`, `windup`, `volleyGap`), and so is how far a bolt reaches
+    (`fireInterval`, `windup`, `volleyGap`), with how many rounds it fires at a time, how far
+    off its aim they go and how much of the weapon's damage each takes off her (an enemy's
+    `burst`, `spread` and `damageShare`: see Enemies), and so is how far a bolt reaches
     (`ENEMY.boltReach`, `SHOOTING.reach`, a drone's range and `DRONE.shotOverreach`: a slower
     weapon's shots live longer, not shorter). A drone fires at its weapon's rate, when it is its
     turn (see Drones).
@@ -56,12 +59,13 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **How it fires** (`lib/fire.ts`, `WeaponDefinition.fire`, a `FireTuning`; phases 1 and 4
     of the owner's weapon spec): every weapon says what its trigger does, its `mode`, and how
     many shots (a tracer, a rocket, a grenade, or its beam coming on) a minute it fires at most,
-    its `rate`: higher is faster (the rifles 600, her assault rifle 500, the grenade launcher 75,
+    its `rate`: higher is faster (her assault rifle 500, the grenade launcher 75,
     the rocket launcher 20, her laser 1200). The rules wait `intervalOf` it between two shots
-    (60 over the rate: 0.1 s, 0.12 s, 0.8 s, 3 s, 0.05 s; the first four to the last bit what
+    (60 over the rate: 0.12 s, 0.8 s, 3 s, 0.05 s; the first three to the last bit what
     the files said as seconds before). `single`: one shot a press, held or not (the rocket
     launcher). `automatic`: shots at its rate while held, a click in between kept for when it
-    is ready (her assault rifle, the enemies' rifles). `burst`: a press asks for `fire.burst`
+    is ready (her assault rifle; in an enemy's hands a mode means nothing, and the rounds of
+    its type's burst leave at the rate). `burst`: a press asks for `fire.burst`
     shots (2 to 10), fired at its rate whether the trigger stays held or not, and a press on its
     way asks nothing more (no shipped weapon yet: `TEST_BURST_RIFLE` in the tests). `charge`:
     held, it charges: a grenade launcher's salvo fires as it is let go of, and a weapon's own
@@ -111,7 +115,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     weapon cold, and leaves the cooldowns running. Which weapon
     is in her hand is the game's (`armed`), not a flag on each. Time is the step's: seconds
     counted down, never a clock. An enemy's weapon has no record: its holder keeps when it
-    fires (`Enemy.cooldown`, its own pace held to its weapon's rate) and never reloads. Her
+    fires (`Enemy.cooldown`, its own pace held to its weapon's rate; `Enemy.burst`) and what is
+    left in its magazine (`Enemy.magazine`: it reloads once it is empty, see Enemies). Her
     laser has a record like the others since phase 4; what its beam is doing (`GameState.laser`:
     the beam, the stroke it draws, the cuts queued) is the laser's, not its record's.
     Spare rounds and heat came in phase 5 (below), and what its firing has thrown her aim off
@@ -311,12 +316,23 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`holdSchema`, `weaponLookSchema`, `weaponPointsSchema`) are built from the same rows, so
     a slider and a file cannot disagree. What its shots do (`speed`, `damage`) is the
     editor's Weapons section (`TUNING_FIELDS.weapons`).
-  - **Done when it held**: the runner's `"weapon": "light-rifle"` changed to `"rifle"` in
-    its file, and nothing else, gave it the soldier's rifle in its hands, its points and muzzle,
-    and its fat red bolts at the rifle's speed and damage (a test, and a page in a browser).
-    Moving the weapons out of the characters' files changed no fight: `weapons.test.ts` holds
-    every character's weapon to what its definition had (`AS_THEY_WERE`), and replays a fight
-    on the yard with the arms as they were and as they are, step for step.
+  - **Done when it held**: the runner's `"weapon"` changed in its file from its light rifle
+    to the soldier's rifle, and nothing else, gave it the soldier's rifle in its hands, its
+    points and muzzle, and its fat red bolts at the rifle's speed and damage (a test, and a page
+    in a browser). Moving the weapons out of the characters' files changed no fight:
+    `weapons.test.ts` held every character's weapon to what its definition had, and replayed a
+    fight on the yard with the arms as they were and as they are, step for step.
+  - **The enemies' two rifles are gone** (2026-12-24, at the owner's ask): the soldiers and the
+    runners fired one bolt at a time from a rifle and a light rifle of their own
+    (`content/weapons/rifle.json`, `light-rifle.json`), and carry her assault rifle now, firing
+    it in bursts out of its magazine (see Enemies). `weapons.test.ts` holds her weapon to what
+    her definition had (`AS_SHE_WAS`) and replays her side of that fight against the enemies as
+    they are. `enemyWeaponProblems` lets an enemy carry a weapon with a magazine (it reloads),
+    a hitscan (in its hands the shots fly, at the weapon's `speed`) and a handling (not read:
+    its type aims and spreads its own); it still refuses grenades, a beam and a charge. A
+    draft's settings for the two rifles are read by nothing (`parseSavedTuning` keeps the
+    weapons there are), and neither is what an enemy's bolt did, saved before weapons were
+    content: it tuned those rifles.
 - **Her assault rifle** (`content/weapons/compact-gun.json`, on key 1; phase 1 of the owner's
   weapon spec): the compact gun made into it. Its id stays `compact-gun` (an id never changes
   once shipped: saved settings are kept by it); its label is "Assault rifle". Automatic, 500
@@ -327,7 +343,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   three; phase 8, below). It climbs and spreads as it fires (its `handling`, phase 9, below:
   0.15° up a shot and up to 0.1° aside, a 0.3° cone at rest opening 0.15° a shot to 1.5° more,
   1° more at a run and 2.5° in the air, back at 8° a second), and it keeps no spare rounds (a
-  `reserve` would give it some, phase 5).
+  `reserve` would give it some, phase 5). The soldiers and the runners carry it too, since
+  2026-12-24: in their hands its shots fly (at its `speed`, 60 m/s, which nothing of hers
+  reads), in bursts out of its magazine, each taking their type's share of its damage off her
+  (see Enemies).
 - **What the launchers fire: one projectile engine** (`lib/projectiles.ts`, `lib/inFlight.ts`;
   phase 6 of the owner's weapon spec): rockets and grenades, from the shot to the burst,
   whoever fires them.
@@ -410,10 +429,12 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `length`); its impact is drawn with the others (`createShotView`).
   - **Content and the editor**: a weapon's file says `"hitscan": { "range": 90 }` (her assault
     rifle's alone; `HitscanTuning`). The editor tunes it (its Hitscan part, `Tuning.hitscans`:
-    Range, 10 to 120 m) and hides its Speed, which stays in its file, read by nothing; Export
-    and Save to project write it, and a draft saved before it takes the file's range.
-    `contentProblems` wants a hitscan only on a weapon that fires shots (no launcher, grenade,
-    salvo nor beam), and no enemy to carry one: their shots stay bolts that fly.
+    Range, 10 to 120 m) and hides its Speed, which stays in its file, read by nothing, unless
+    a type of enemy carries the weapon (her assault rifle: its Speed is how fast their shots
+    fly); Export and Save to project write it, and a draft saved before it takes the file's
+    range. `contentProblems` wants a hitscan only on a weapon that fires shots (no launcher,
+    grenade, salvo nor beam). An enemy may carry one since 2026-12-24: in its hands the shots
+    stay bolts that fly.
   - **The laser stays a beam**: no damage a second and no energy (its damage is the cut), its
     `castBeam` through `castRay`. Where the beam meets the meshes (`createBeamMeet`,
     `contactOf`) moved from `engine/laserBeam.ts` to `engine/beamMeet.ts`; `laserBeam.ts`
@@ -452,7 +473,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     takes 25, a drone's shot its weapon's `damage` (the drone gun's 25; until phase 3 of the drone
     plan a constant, `DRONE.shotDamage`), a grenade's square hit 25 and
     a rocket's 10 (on her or an enemy alike), a blast its `blastDamage` at its centre (40 a
-    rocket's, 100 a grenade's), and an enemy's bolt its weapon's `damage` off her, as before.
+    rocket's, 100 a grenade's), and an enemy's bolt its weapon's `damage` off her, as before
+    (since 2026-12-24 its type's `damageShare` of it: see Enemies).
     `EXPLOSION.hitWorth`, `VITALS.boltDamage`, `hitEnemies`, `woundEnemies` and `sliceEnemies`
     are gone; `GameState` kept its shape (`Enemy.health` is in points).
   - **The step's parts keep their places**: 6 (her shots and the drones', one call), 7 (one
@@ -463,9 +485,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     as it was: a blast hurts everyone in it, whoever fired it; shots hit the other side only.
     Kill credit too: the score counts every enemy down, whoever downed it.
   - **A draft saved in hits** (an enemy type's `maxHealth`) is read in points, 25 to a hit
-    (`parseSavedTuning`), and keeps no `damage` of a weapon no enemy carries (her assault
-    rifle and her grenade launcher take their files' 25). The API is untouched: it keeps a draft
-    as it is given.
+    (`parseSavedTuning`), and keeps no `damage` of a weapon no enemy carried then (her assault
+    rifle and her grenade launcher take their files' 25; of the weapons there still are, an
+    enemy carried the rocket launcher alone: `CARRIED_IN_HITS`). The API is untouched: it keeps
+    a draft as it is given.
   - **It changed how the game plays in what was agreed alone**: a rocket's square hit takes 10
     off an enemy (25 before), and a grenade's hits the one it touched. A scripted fight
     replayed 2,500 steps each (the fixtures, hitscan, a salvo, `timed`, a hot laser, the yard
@@ -521,8 +544,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     10°, recoil 0 to 2° a shot, recovery 1 to 40°/s; and Aim, `Tuning.aims`: 0.25 to 2 ×); Export
     and Save to project write them, and a draft saved before them takes the files'.
     `contentProblems` wants a handling only on a weapon that fires shots (no launcher, grenade,
-    salvo nor beam), and no enemy to carry one: an enemy's AI aims its own shots. There is no
-    Accuracy setting: the spread is it.
+    salvo nor beam). In an enemy's hands it is not read: an enemy's AI aims its own shots, and
+    spreads them by its type's `spread`. There is no Accuracy setting: the spread is it.
   - **Feedback by weapon**: her assault rifle's crosshair opens and its view climbs; her rocket
     launcher has a drawn recoil (above); no new shakes; her laser as it was.
   - **Left out**: the enemies (their AI aims their shots, as before), a spread or kick for rockets,

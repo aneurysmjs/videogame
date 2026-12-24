@@ -18,8 +18,8 @@ src/modules/game/
                 #   two Sentinels each, held to her caps as any pick) and specials (none yet)
     enemies/    #   a type of enemy a file (soldier.json, runner.json, rocketeer.json): drop one
                 #   in, a new type
-    weapons/    #   a weapon a file (rifle.json, light-rifle.json, compact-gun.json,
-                #   iron-reaper.json, rocket-launcher.json, grenade-launcher.json,
+    weapons/    #   a weapon a file (compact-gun.json: her assault rifle, the soldiers' and
+                #   the runners' too; iron-reaper.json, rocket-launcher.json, grenade-launcher.json,
                 #   laser.json, ptr41.json, drone-gun.json: what the Sentinel fires, held
                 #   by no hands), named for its id: its look (and model, if it has
                 #   one), its three points, its shots' look and what they do (a beam's look,

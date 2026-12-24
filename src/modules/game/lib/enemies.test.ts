@@ -10,6 +10,7 @@ import {
   type Roster,
   ENEMY,
   type Enemy,
+  type EnemyKind,
   type EnemyShot,
   type EnemyTuning,
   type EnemyTunings,
@@ -1733,6 +1734,348 @@ describe('aiming', () => {
   });
 });
 
+describe('firing a burst', () => {
+  const player = standing(9, 0);
+  /** Steps between two rounds of a burst: the soldiers' rifle fires 600 a minute. */
+  const BETWEEN = Math.round(intervalOf(TEST_ROSTER[0].fire) / DT);
+
+  /** Every type the soldier with `tuning` changed, and its kind with `kind` changed. */
+  const bursting = (tuning: Partial<EnemyTuning>, kind: Partial<EnemyKind> = {}): EnemyWorld => ({
+    ...open,
+    roster: everyKind({ ...SOLDIER, ...tuning }).map((each) => ({ ...each, ...kind })),
+  });
+
+  /** A round that left: the step it left on, and where it went. */
+  interface Round {
+    step: number;
+    shot: EnemyShot;
+  }
+
+  /** A fight against a player standing still: every round, and the enemies after each step. */
+  interface Fought {
+    rounds: Round[];
+    seen: Enemy[][];
+  }
+
+  interface FightParams {
+    where: EnemyWorld;
+    steps: number;
+    /** What is done to the enemies before step `step`, if anything. */
+    meddle?: (enemies: Enemy[], step: number) => Enemy[];
+    /** Where the player is at step `step`: standing 9 m in front of it, unless said. */
+    playerAt?: (step: number) => PlayerView;
+  }
+
+  function fightOf({
+    where,
+    steps,
+    meddle = (enemies) => enemies,
+    playerAt = () => player,
+  }: FightParams): Fought {
+    let enemies = createEnemies(where);
+    const rounds: Round[] = [];
+    const seen: Enemy[][] = [];
+
+    for (let step = 0; step < steps; step++) {
+      const result = stepEnemies(meddle(enemies, step), {
+        world: where,
+        player: playerAt(step),
+        dt: DT,
+      });
+      enemies = result.enemies;
+      rounds.push(...result.shots.map((shot) => ({ step, shot })));
+      seen.push(enemies);
+    }
+
+    return { rounds, seen };
+  }
+
+  /** The rounds of a fight as bursts: a new one wherever the wait was longer than a burst's. */
+  function burstsOf(rounds: readonly Round[]): Round[][] {
+    const bursts: Round[][] = [];
+    for (const round of rounds) {
+      const last = bursts.at(-1);
+      if (last && round.step - (last.at(-1) as Round).step <= BETWEEN + 1) {
+        last.push(round);
+      } else {
+        bursts.push([round]);
+      }
+    }
+    return bursts;
+  }
+
+  /** Degrees between where two shots from one place go. */
+  function degreesApart(a: Shot, b: Shot): number {
+    const one = sub(a.target, a.origin);
+    const two = sub(b.target, b.origin);
+    const cos = (one.x * two.x + one.y * two.y + one.z * two.z) / (length(one) * length(two));
+
+    return (Math.acos(Math.min(1, cos)) * 180) / Math.PI;
+  }
+
+  it('fires its rounds one after another at its weapon’s rate, after one wind-up', () => {
+    const { rounds } = fightOf({ where: bursting({ burst: 4 }), steps: 60 * 8 });
+    const bursts = burstsOf(rounds);
+
+    expect(bursts.length).toBeGreaterThanOrEqual(3);
+    for (const burst of bursts.slice(0, -1)) {
+      expect(burst).toHaveLength(4);
+      expect(burst.slice(1).map(({ step }, i) => step - burst[i].step)).toEqual([
+        BETWEEN,
+        BETWEEN,
+        BETWEEN,
+      ]);
+    }
+    // From one burst's last round to the next's first: its pace, and a wind-up.
+    for (let i = 1; i < bursts.length; i++) {
+      const waited = (bursts[i][0].step - (bursts[i - 1].at(-1) as Round).step) * DT;
+      expect(waited).toBeGreaterThanOrEqual(SOLDIER.fireInterval + SOLDIER.windup - DT);
+    }
+  });
+
+  it('fires a single shot with a burst of 1, as it did before it had one', () => {
+    const { rounds } = fightOf({ where: bursting({ burst: 1 }), steps: 60 * 8 });
+
+    expect(rounds.length).toBeGreaterThanOrEqual(3);
+    expect(burstsOf(rounds).every((burst) => burst.length === 1)).toBe(true);
+  });
+
+  it('stands where it is, facing the player, from its first round to its last, then moves on', () => {
+    const { rounds, seen } = fightOf({ where: bursting({ burst: 4 }), steps: 60 * 4 });
+    const [first] = burstsOf(rounds);
+    const from = first[0].step;
+    const to = (first.at(-1) as Round).step;
+
+    for (let step = from; step < to; step++) {
+      expect(seen[step][0].burst, `step ${step}`).not.toBeNull();
+      expect(seen[step][0].position).toEqual(seen[from][0].position);
+      expect(seen[step][0].shift).toBe(false);
+    }
+    // Its last round gone: the burst is over, it rests, and the next place is somewhere else.
+    expect(seen[to][0].burst).toBeNull();
+    expect(seen[to][0].shift).toBe(true);
+    expect(seen[to][0].cooldown).toBeGreaterThanOrEqual(SOLDIER.fireInterval);
+    // A burst is one shot to its aim: it zeroes in burst by burst.
+    expect(seen[to - 1][0].aimed).toBe(0);
+    expect(seen[to][0].aimed).toBe(1);
+    expect(flat(seen[to + 90][0].position, seen[to][0].position)).toBeGreaterThan(2);
+  });
+
+  it('fires out of its weapon’s magazine, and reloads it once it is empty', () => {
+    // Six rounds, four a burst: a burst of four, the two left, then a reload longer than its pace.
+    const magazine = { rounds: 6, reload: 4 };
+    const { rounds, seen } = fightOf({
+      where: bursting({ burst: 4 }, { magazine }),
+      steps: 60 * 14,
+    });
+    const bursts = burstsOf(rounds);
+
+    expect(bursts.slice(0, 4).map((burst) => burst.length)).toEqual([4, 2, 4, 2]);
+    // Nothing spent, no magazine is kept: it is full.
+    expect(seen[0][0].magazine).toBeNull();
+    const firstOver = (bursts[0].at(-1) as Round).step;
+    expect(seen[firstOver][0].magazine).toEqual({ rounds: 2, loading: null });
+    // Empty, it reloads at once, and winds up again only once that is done.
+    const emptied = (bursts[1].at(-1) as Round).step;
+    expect(seen[emptied][0].magazine).toEqual({ rounds: 0, loading: 0 });
+    expect(seen[emptied][0].cooldown).toBeGreaterThanOrEqual(magazine.reload);
+    const reloaded = emptied + Math.round(magazine.reload / DT);
+    for (let step = emptied; step < reloaded; step++) {
+      expect(seen[step][0].windup, `step ${step}`).toBeNull();
+    }
+    expect(seen[reloaded][0].magazine).toBeNull();
+    expect((bursts[2][0].step - emptied) * DT).toBeGreaterThanOrEqual(
+      magazine.reload + SOLDIER.windup - DT,
+    );
+  });
+
+  it('fires on without a magazine: a weapon that has none never runs out', () => {
+    const { rounds, seen } = fightOf({ where: bursting({ burst: 4 }), steps: 60 * 10 });
+
+    expect(
+      burstsOf(rounds)
+        .slice(0, -1)
+        .every((burst) => burst.length === 4),
+    ).toBe(true);
+    expect(seen.every(([enemy]) => enemy.magazine === null)).toBe(true);
+  });
+
+  it('sends each round within its spread of where it aims, the same game the same way', () => {
+    const steps = 60 * 6;
+    const exact = fightOf({ where: bursting({ burst: 4 }), steps }).rounds;
+    const loose = fightOf({ where: bursting({ burst: 4, spread: 3 }), steps }).rounds;
+
+    expect(exact.length).toBeGreaterThanOrEqual(8);
+    // The same rounds, from the same places, on the same steps: only where they go differs.
+    expect(loose.map(({ step, shot }) => [step, shot.origin])).toEqual(
+      exact.map(({ step, shot }) => [step, shot.origin]),
+    );
+    const off = loose.map(({ shot }, i) => degreesApart(shot, exact[i].shot));
+    for (const degrees of off) {
+      expect(degrees).toBeLessThanOrEqual(3 + 1e-6);
+    }
+    // Not one of them dead on, no two the same way off, and some out in the cone's far half.
+    expect(Math.min(...off)).toBeGreaterThan(0);
+    expect(new Set(off.map((degrees) => degrees.toFixed(6))).size).toBe(off.length);
+    expect(Math.max(...off)).toBeGreaterThan(1.5);
+    // As far as it aimed: a round sent aside flies as far as one sent straight.
+    for (const [i, { shot }] of loose.entries()) {
+      expect(length(sub(shot.target, shot.origin))).toBeCloseTo(
+        length(sub(exact[i].shot.target, exact[i].shot.origin)),
+      );
+    }
+    expect(fightOf({ where: bursting({ burst: 4, spread: 3 }), steps }).rounds).toEqual(loose);
+  });
+
+  it('loses the rest of its burst when it loses sight of the player', () => {
+    const where = bursting({ burst: 6 });
+    const whole = fightOf({ where, steps: 60 * 3 });
+    const second = burstsOf(whole.rounds)[0][1].step;
+    // Gone, where it cannot see, once its second round has left.
+    const { rounds, seen } = fightOf({
+      where,
+      steps: second + 60,
+      playerAt: (step) => (step > second ? farAway : player),
+    });
+
+    expect(burstsOf(whole.rounds)[0]).toHaveLength(6);
+    expect(rounds).toHaveLength(2);
+    expect(seen[second + 1][0].burst).toBeNull();
+    expect(seen[second + 1][0].cooldown).toBeGreaterThanOrEqual(SOLDIER.fireInterval - DT);
+  });
+
+  it('loses the rest of its burst when a blast throws it off its feet', () => {
+    const where = bursting({ burst: 6 });
+    const second = burstsOf(fightOf({ where, steps: 60 * 3 }).rounds)[0][1].step;
+    const { rounds, seen } = fightOf({
+      where,
+      steps: second + 30,
+      meddle: (enemies, step) =>
+        step === second + 1
+          ? throwEnemies(enemies, [{ id: 0, knock: { x: -4, y: 2, z: 0 } }])
+          : enemies,
+    });
+
+    expect(rounds).toHaveLength(2);
+    expect(seen[second + 1][0].burst).toBeNull();
+  });
+
+  it('finishes its burst when it is hit: it flinches between bursts, not in one', () => {
+    const where = bursting({ burst: 6 });
+    const whole = fightOf({ where, steps: 60 * 3 });
+    const [first] = burstsOf(whole.rounds);
+    const hit = fightOf({
+      where,
+      steps: (first.at(-1) as Round).step + 1,
+      meddle: (enemies, step) =>
+        step === first[1].step + 1 ? shoot(enemies, [0], player.position).enemies : enemies,
+    });
+
+    expect(hit.rounds.map(({ step }) => step)).toEqual(first.map(({ step }) => step));
+    expect((hit.seen.at(-1) as Enemy[])[0].health).toBe(SOLDIER.health - SHOT);
+  });
+
+  it('fires no more of its burst once it is brought down', () => {
+    const where = bursting({ burst: 6 });
+    const second = burstsOf(fightOf({ where, steps: 60 * 3 }).rounds)[0][1].step;
+    const { rounds, seen } = fightOf({
+      where,
+      steps: second + 60,
+      meddle: (enemies, step) => (step === second + 1 ? down(enemies) : enemies),
+    });
+
+    expect(rounds).toHaveLength(2);
+    expect(seen[second + 1][0].burst).toBeNull();
+    expect(seen[second + 1][0].downFor).not.toBeNull();
+  });
+
+  it('comes back with a full magazine and no burst', () => {
+    const magazine = { rounds: 6, reload: 4 };
+    const where = bursting({ burst: 4 }, { magazine });
+    const { seen } = fightOf({ where, steps: 60 * 3 });
+    const spent = seen.findIndex(([enemy]) => enemy.magazine !== null);
+    const back = run(down(seen[spent]), {
+      steps: Math.ceil(SOLDIER.respawnDelay / DT) + 2,
+      where,
+    }).enemies[0];
+
+    expect(spent).toBeGreaterThan(0);
+    expect(back.downFor).toBeNull();
+    expect(back.magazine).toBeNull();
+    expect(back.burst).toBeNull();
+  });
+
+  it('takes turns with others: nobody winds up while one fires its burst', () => {
+    const crowd: EnemyWorld = {
+      ...world(
+        [],
+        [
+          [at(0, 0), at(10, 0)],
+          [at(0, 3), at(10, 3)],
+          [at(0, -3), at(10, -3)],
+        ],
+      ),
+      roster: bursting({ burst: 4 }).roster,
+    };
+    let enemies = createEnemies(crowd);
+    const rounds: Round[] = [];
+
+    for (let step = 0; step < 60 * 12; step++) {
+      const result = stepEnemies(enemies, { world: crowd, player, dt: DT });
+      enemies = result.enemies;
+      rounds.push(...result.shots.map((shot) => ({ step, shot })));
+      expect(
+        enemies.filter((enemy) => enemy.windup !== null || enemy.burst !== null).length,
+      ).toBeLessThanOrEqual(1);
+    }
+
+    const bursts = burstsOf(rounds);
+    expect(bursts.length).toBeGreaterThanOrEqual(6);
+    // Each burst is one enemy's, whole, and more than one of them gets its turn.
+    for (const burst of bursts.slice(0, -1)) {
+      expect(new Set(burst.map(({ shot }) => shot.by)).size).toBe(1);
+      expect(burst).toHaveLength(4);
+    }
+    expect(new Set(bursts.map(([{ shot }]) => shot.by)).size).toBeGreaterThanOrEqual(2);
+    // A gap after each burst before another's wind-up ends.
+    for (let i = 1; i < bursts.length; i++) {
+      expect(
+        (bursts[i][0].step - (bursts[i - 1].at(-1) as Round).step) * DT,
+      ).toBeGreaterThanOrEqual(SOLDIER.volleyGap + SOLDIER.windup - DT);
+    }
+  });
+
+  it('lets the others shoot while one reloads: its reload is its own wait', () => {
+    const magazine = { rounds: 4, reload: 6 };
+    const crowd: EnemyWorld = {
+      ...world(
+        [],
+        [
+          [at(0, 0), at(10, 0)],
+          [at(0, 3), at(10, 3)],
+        ],
+      ),
+      roster: bursting({ burst: 4 }, { magazine }).roster,
+    };
+    let enemies = createEnemies(crowd);
+    const rounds: Round[] = [];
+
+    for (let step = 0; step < 60 * 5; step++) {
+      const result = stepEnemies(enemies, { world: crowd, player, dt: DT });
+      enemies = result.enemies;
+      rounds.push(...result.shots.map((shot) => ({ step, shot })));
+    }
+
+    // Each emptied its magazine in its first burst, and neither waited for the other's reload.
+    const bursts = burstsOf(rounds);
+    expect(bursts.map((burst) => burst.length)).toEqual([4, 4]);
+    expect(new Set(bursts.map(([{ shot }]) => shot.by)).size).toBe(2);
+    expect((bursts[1][0].step - (bursts[0].at(-1) as Round).step) * DT).toBeLessThan(
+      magazine.reload / 2,
+    );
+  });
+});
+
 describe('going down and coming back', () => {
   it('comes back whole after being cut, at its full health, after the respawn delay', () => {
     const sliced = cut(start(), 0);
@@ -2215,6 +2558,7 @@ describe('types of enemy', () => {
       hold: carriedBy(TEST_BRUTE, TEST_CONTENT.weapons).hold,
       weapon: TEST_CANNON.tuning,
       fire: TEST_CANNON.fire,
+      magazine: null,
       rocket: null,
     };
     const roster = [...shared(0, 0), brute];
@@ -2388,6 +2732,23 @@ describe('a type with a launcher', () => {
     }
     // With its rifle, it fires at its own pace.
     expect(firing(open, 60 * 12).length).toBeGreaterThan(times.length);
+  });
+
+  it('fires one rocket at a time, dead on, whatever its type’s burst and spread say', () => {
+    const eager: EnemyWorld = {
+      ...open,
+      roster: rocketeers().map((kind) => ({
+        ...kind,
+        tuning: { ...kind.tuning, burst: 5, spread: 4 },
+      })),
+    };
+    const steps = 60 * 12;
+    const { shots } = run(start(), { steps, player: standing(9, 0), where: eager });
+
+    expect(shots.length).toBeGreaterThanOrEqual(2);
+    expect(shots).toEqual(
+      run(start(), { steps, player: standing(9, 0), where: armed(open) }).shots,
+    );
   });
 
   it('fires at no one further than its rockets go', () => {

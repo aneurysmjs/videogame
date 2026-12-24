@@ -12,6 +12,7 @@ import {
   type RosterTuning,
 } from '@/modules/game/lib/content';
 import {
+  TEST_ASSAULT_RIFLE,
   TEST_BRUTE,
   TEST_BURST_FIRE,
   TEST_CANNON,
@@ -162,6 +163,7 @@ describe('rosterOf', () => {
       hold: { ...TEST_BRUTE.hold, length: TEST_CANNON.points.muzzle },
       weapon: quicker,
       fire: TEST_CANNON.fire,
+      magazine: null,
       rocket: null,
     });
     // A type or a weapon the tuning has nothing for keeps its own numbers.
@@ -377,12 +379,10 @@ describe('contentProblems', () => {
 
     expect(contentProblems(lobbing, LIBRARY)).toEqual([
       expect.stringContaining('a grenade launcher: only a character fires grenades'),
-      // Its magazine is hers alone too.
-      expect.stringContaining('which has a magazine: only a character reloads'),
     ]);
   });
 
-  it('gives a magazine to her weapons only: an enemy never reloads', () => {
+  it('lets an enemy’s weapon have a magazine: it fires out of it, and reloads', () => {
     const weapon = TEST_CONTENT.enemies[0].weapon;
     const loaded = {
       ...TEST_CONTENT,
@@ -391,11 +391,32 @@ describe('contentProblems', () => {
       ),
     };
 
-    expect(contentProblems(loaded, LIBRARY)).toEqual([
-      expect.stringContaining(
-        `carries "${weapon}", which has a magazine: only a character reloads`,
-      ),
-    ]);
+    expect(contentProblems(loaded, LIBRARY)).toEqual([]);
+    // The roster gives its kind the magazine, as tuned: what it fires before it reloads.
+    expect(rosterOf(loaded, defaultTuning(loaded))[0].magazine).toEqual({ rounds: 30, reload: 2 });
+    expect(
+      rosterOf(loaded, {
+        ...defaultTuning(loaded),
+        magazines: { [weapon]: { rounds: 12, reload: 1 } },
+      })[0].magazine,
+    ).toEqual({ rounds: 12, reload: 1 });
+    // A weapon without one: none.
+    expect(rosterOf(TEST_CONTENT, TEST_TUNING)[0].magazine).toBeNull();
+  });
+
+  it('lets an enemy carry her assault rifle, whole: its shots fly from it, its type aims them', () => {
+    const hers = { ...TEST_CONTENT, weapons: [...TEST_CONTENT.weapons, TEST_ASSAULT_RIFLE] };
+    const armed = {
+      ...hers,
+      enemies: hers.enemies.map((each) => ({ ...each, weapon: TEST_ASSAULT_RIFLE.id })),
+    };
+
+    expect(contentProblems(armed, LIBRARY)).toEqual([]);
+    const [kind] = rosterOf(armed, defaultTuning(armed));
+    // What its shots do, how fast it fires and what it holds are the weapon's.
+    expect(kind.weapon).toEqual(TEST_ASSAULT_RIFLE.tuning);
+    expect(kind.fire).toEqual(TEST_ASSAULT_RIFLE.fire);
+    expect(kind.magazine).toEqual(TEST_MAGAZINE);
   });
 
   it('wants a salvo its launcher can send: grenades, as far as they reach, as many as it holds', () => {
@@ -531,7 +552,7 @@ describe('contentProblems', () => {
     expect(scanning(TEST_LASER.id)).toEqual([expect.stringContaining('fires a beam')]);
   });
 
-  it('lets her gun hit at once, and no enemy: their shots are bolts that fly', () => {
+  it('lets her gun hit at once, and an enemy carry it: in its hands its shots fly', () => {
     const hers = {
       ...TEST_CONTENT,
       weapons: [...TEST_CONTENT.weapons, TEST_HITSCAN_GUN],
@@ -548,7 +569,7 @@ describe('contentProblems', () => {
         },
         LIBRARY,
       ),
-    ).toEqual([expect.stringContaining(`carries "${TEST_HITSCAN_GUN.id}", which hits at once`)]);
+    ).toEqual([]);
   });
 
   it('wants only shots to handle: not rockets, grenades nor a beam', () => {
@@ -563,7 +584,7 @@ describe('contentProblems', () => {
     expect(handling(TEST_LASER.id)).toEqual([expect.stringContaining('fires a beam')]);
   });
 
-  it('lets her gun handle, and no enemy’s: their AI aims its own shots', () => {
+  it('lets her gun handle, and an enemy carry it: its type aims and spreads its own shots', () => {
     const hers = {
       ...TEST_CONTENT,
       weapons: [...TEST_CONTENT.weapons, TEST_HANDLING_GUN],
@@ -580,7 +601,7 @@ describe('contentProblems', () => {
         },
         LIBRARY,
       ),
-    ).toEqual([expect.stringContaining(`carries "${TEST_HANDLING_GUN.id}", which has a handling`)]);
+    ).toEqual([]);
   });
 
   it('wants a beam to fire nothing else: no rockets, no grenades, no salvo, no rounds', () => {

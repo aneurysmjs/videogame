@@ -15,6 +15,7 @@ import {
   type Armoury,
   type CharacterDefinition,
   type Content,
+  type EnemyDefinition,
   type LevelDefinition,
   levelEnemies,
   levelOf,
@@ -802,6 +803,17 @@ function weaponOfType({ content }: GameSetup, type: EnemyType): WeaponDefinition
 /** What the weapon a type of enemy carries does now. */
 function boltOf(setup: GameSetup, type: EnemyType): WeaponTuning {
   return tunedWeaponOf(setup, weaponOfType(setup, type).id).tuning;
+}
+
+/**
+ * What one of a type of enemy's shots takes off her: its weapon's damage, as much of it as its
+ * type takes (`EnemyTuning.damageShare`, as tuned now), so a weapon she carries too can hurt her
+ * less in its hands than it hurts them in hers.
+ */
+function boltDamage(setup: GameSetup, { id, tuning }: EnemyDefinition): number {
+  const { damageShare } = setup.tuning.enemies[id] ?? tuning;
+
+  return boltOf(setup, id).damage * damageShare;
 }
 
 /**
@@ -2038,9 +2050,11 @@ export function stepGame<S, P extends CutPiece>(
     happened.push({ kind: 'cutDown' });
   }
 
-  // 10. Enemy bolts fly, and hurt the player when they land: each type's take its weapon's damage
-  // off her, all together (`lib/damage.ts`). Then what her drones repair, and her own healing.
-  for (const { id: type } of content.enemies) {
+  // 10. Enemy bolts fly, and hurt the player when they land: each type's take its share of its
+  // weapon's damage off her (`boltDamage`), all together (`lib/damage.ts`). Then what her drones
+  // repair, and her own healing.
+  for (const definition of content.enemies) {
+    const { id: type } = definition;
     const flown = stepFlight(bolts[type], {
       level,
       dt,
@@ -2048,7 +2062,7 @@ export function stepGame<S, P extends CutPiece>(
       lifetime: boltLifetime(boltOf(setup, type)),
     });
     bolts = { ...bolts, [type]: flown.state };
-    const { damage } = boltOf(setup, type);
+    const damage = boltDamage(setup, definition);
     // Untouchable, a bolt still lands on the player, and hurts nothing.
     vitals = resolveDamage(
       { enemies, vitals },

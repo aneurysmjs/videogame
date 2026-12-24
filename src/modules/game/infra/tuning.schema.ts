@@ -356,23 +356,10 @@ function readEnemies(values: Values): EnemyTunings {
   ) as EnemyTunings;
 }
 
-/**
- * Where a weapon's settings were saved before weapons were content: in the first type of enemy
- * (in order) that carries it, as its `boltSpeed` and `boltDamage`. Nothing for a weapon no type
- * carries (the player's: her shots had no settings).
- */
-function savedBolt(enemies: Values, weapon: string): Values {
-  const saved = savedTypes(enemies);
-  const carrier = CONTENT.enemies.find((type) => type.weapon === weapon);
-  const old = carrier ? saved[carrier.id] : undefined;
-
-  return old === undefined ? undefined : { speed: old.boltSpeed, damage: old.boltDamage };
-}
-
 interface ReadWeaponsParams {
   /** The weapons' group as saved. */
   values: Values;
-  /** The enemies' group as saved: where a weapon's settings were before it had a group. */
+  /** The enemies' group as saved: it says whether their health was counted in hits then. */
   enemies: Values;
 }
 
@@ -383,13 +370,20 @@ interface IdleDamageParams {
 }
 
 /**
- * A weapon's settings as saved, without the damage of one no enemy carries when it was saved while
- * the enemies' health was counted in hits: her shots took a hit off an enemy then, and a
- * grenade's square hit another, whatever their damage was set to, so it did nothing.
+ * The weapons there still are that an enemy carried while the enemies' health was counted in hits
+ * (until phase 8 of the weapon spec): their damage hurt her then as it does now. The soldiers'
+ * and the runners' single-shot rifles did too, and are gone; the assault rifle they carry now was
+ * hers alone then.
+ */
+const CARRIED_IN_HITS: readonly string[] = ['rocket-launcher'];
+
+/**
+ * A weapon's settings as saved, without the damage of one no enemy carried when it was saved while
+ * the enemies' health was counted in hits (`CARRIED_IN_HITS`): her shots took a hit off an enemy
+ * then, and a grenade's square hit another, whatever their damage was set to, so it did nothing.
  */
 function withoutIdleDamage(saved: Values, { weapon, enemies }: IdleDamageParams): Values {
-  const carried = CONTENT.enemies.some((type) => type.weapon === weapon);
-  if (saved === undefined || carried || !savedInHits(enemies)) {
+  if (saved === undefined || CARRIED_IN_HITS.includes(weapon) || !savedInHits(enemies)) {
     return saved;
   }
 
@@ -400,22 +394,20 @@ function withoutIdleDamage(saved: Values, { weapon, enemies }: IdleDamageParams)
 
 /**
  * The weapons' settings as saved, setting by setting: each where it is saved now
- * (`weapons.<id>.<key>`), else where it was saved before weapons were content (an enemy's bolt),
- * else its default. The damage of a weapon of hers saved before the enemies' health was in points
- * is its default (`withoutIdleDamage`).
+ * (`weapons.<id>.<key>`), else its default. The damage of a weapon of hers saved before the
+ * enemies' health was in points is its default (`withoutIdleDamage`). What an enemy's bolt did,
+ * saved before weapons were content (a type's `boltSpeed` and `boltDamage`), is read by nothing:
+ * it tuned the single-shot rifle that type carried then, and those are gone.
  */
 function readWeapons({ values, enemies }: ReadWeaponsParams): WeaponTunings {
   return Object.fromEntries(
-    WEAPONS.map((weapon) => {
-      const now = withoutIdleDamage(values?.[weapon] as Values, { weapon, enemies });
-      const before = savedBolt(enemies, weapon);
-      const read = readGroup<WeaponTuning>(TUNING_FIELDS.weapons, {
-        values: { ...before, ...now },
+    WEAPONS.map((weapon) => [
+      weapon,
+      readGroup<WeaponTuning>(TUNING_FIELDS.weapons, {
+        values: withoutIdleDamage(values?.[weapon] as Values, { weapon, enemies }),
         defaults: DEFAULT_TUNING.weapons[weapon],
-      });
-
-      return [weapon, read];
-    }),
+      }),
+    ]),
   );
 }
 

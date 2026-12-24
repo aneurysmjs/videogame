@@ -10,8 +10,9 @@
  * nothing fires meanwhile. A reload begins on the reload key when it is not full, and by itself
  * whenever it is empty in her hand (the last round gone, or taken up empty). Each of her weapons
  * keeps its own (`WeaponState.magazine`): putting it away calls a reload off (`unequip`), and so
- * does going down (`unequipAll`); a respawn fills them all (`refill`). Only her weapons have one:
- * an enemy never reloads.
+ * does going down (`unequipAll`); a respawn fills them all (`refill`). An enemy that carries a
+ * weapon with one keeps its own (`Enemy.magazine`, `lib/enemies.ts`): it fires its bursts out of
+ * it, reloads it from nothing once it is empty, and comes back with it full.
  *
  * **Spare rounds** (phase 5 of the owner's weapon spec): a magazine with a `reserve` reloads from
  * it, as many as it lacks or as the reserve has left, taken as the reload ends; with none left it

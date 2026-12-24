@@ -5276,6 +5276,25 @@ describe('her health, her character’s (phase 3 of the characters)', () => {
     ).not.toBeNull();
   });
 
+  it('takes off her the share of its weapon’s damage its type takes: all at 1, half at a half', () => {
+    const sharing = (damageShare: number): GameSetup => {
+      const tuning = tuned({ health: 125 });
+      const soldier = { ...tuning.enemies.enemyType1, damageShare };
+
+      return openGame({
+        patrol: FAR,
+        mode: 'frozen',
+        tuning: { ...tuning, enemies: { ...tuning.enemies, enemyType1: soldier } },
+      });
+    };
+    const left = (setup: GameSetup) =>
+      run({ setup, from: struck(setup, 125), seconds: 0.5 }).state.vitals.health;
+
+    expect(left(sharing(1))).toBe(25);
+    expect(left(sharing(0.5))).toBe(75);
+    expect(left(sharing(0))).toBe(125);
+  });
+
   it('heals a character with 125 health to 125, and no further', () => {
     const setup = openGame({ patrol: FAR, mode: 'frozen', tuning: tuned({ health: 125 }) });
     const hit = run({ setup, from: struck(setup, 125), seconds: 0.5 }).state;
@@ -5848,14 +5867,21 @@ describe('her Interceptors, which stop what is fired at her', () => {
 describe('a game’s state through JSON', () => {
   /** Two Sentinels, a Medic and an Interceptor fly with her. */
   const SQUAD = [TEST_DRONE.id, TEST_MEDIC.id, TEST_DRONE.id, TEST_INTERCEPTOR.id];
-  /** The fixtures with every type of drone the tests have. */
+  /**
+   * The fixtures with every type of drone the tests have, and the soldiers' rifle with a
+   * magazine, for them to empty and reload.
+   */
   const EVERY_DRONE: Content = {
     ...TEST_CONTENT,
     drones: [TEST_DRONE, TEST_MEDIC, TEST_INTERCEPTOR],
+    weapons: TEST_CONTENT.weapons.map((each) =>
+      each.id === TEST_RIFLE.id ? { ...each, magazine: TEST_MAGAZINE } : each,
+    ),
   };
   /**
    * The Interceptor with one bullet, back in 8 s: it stops a bolt now and then, and the rest still
-   * hurt her, for the Medic to repair.
+   * hurt her, for the Medic to repair. The enemies fire three rounds a burst: a soldier's magazine,
+   * whole.
    */
   const MEDIC_TUNING: Tuning = {
     ...defaultTuning(EVERY_DRONE),
@@ -5863,6 +5889,12 @@ describe('a game’s state through JSON', () => {
       ...defaultTuning(EVERY_DRONE).drones,
       [TEST_INTERCEPTOR.id]: { ...TEST_INTERCEPTOR.tuning, bulletAmmo: 1, bulletRecharge: 8 },
     },
+    enemies: Object.fromEntries(
+      Object.entries(defaultTuning(EVERY_DRONE).enemies).map(([id, each]) => [
+        id,
+        { ...each, burst: TEST_MAGAZINE.rounds },
+      ]),
+    ),
   };
   /** Her four weapons on keys 1 to 4, and her squad, on the fixtures' level, enemies fighting. */
   const SETUP = gameSetup({
@@ -5983,6 +6015,14 @@ describe('a game’s state through JSON', () => {
       recharging: compared.some(({ drones }) =>
         drones.some(({ ammo }) => ammo.bullets.spent > 0 && ammo.bullets.recharged > 0),
       ),
+      // An enemy in the middle of its burst, one with rounds spent, and one reloading.
+      burst: compared.some(({ enemies }) => enemies.some(({ burst }) => burst !== null)),
+      spent: compared.some(({ enemies }) =>
+        enemies.some(({ magazine }) => magazine !== null && magazine.loading === null),
+      ),
+      reloading: compared.some(({ enemies }) =>
+        enemies.some(({ magazine }) => magazine !== null && magazine.loading !== null),
+      ),
     }).toEqual({
       droneShot: true,
       rocket: true,
@@ -5993,6 +6033,9 @@ describe('a game’s state through JSON', () => {
       medicNeverFired: true,
       stop: true,
       recharging: true,
+      burst: true,
+      spent: true,
+      reloading: true,
     });
     expect(medicsOf(state)).toHaveLength(2);
 

@@ -55,51 +55,35 @@ import {
 } from '@/modules/game/lib/weaponState';
 
 /**
- * The shipped weapons (`content/weapons/`): every character carries the weapon it had when its
- * weapon was part of its own definition, so the game is drawn and fought as it was; and which
- * weapon a character carries is one line of its definition.
+ * The shipped weapons (`content/weapons/`): she carries the weapon she had when her weapon was
+ * part of her own definition, so she is drawn and fights as she did; the enemies that fire shots
+ * carry a weapon of hers, as the checks let them (the soldiers and the runners had single-shot
+ * rifles of their own, until they were given her assault rifle); and which weapon a character
+ * carries is one line of its definition.
  */
 
-/** What a character carried when its weapon was part of its definition. */
+/** What she carried when her weapon was part of her definition. */
 interface CarriedAsItWas {
   /** Its `hold`, with the muzzle's distance (`length`) in it. */
   hold: Hold;
   /** Its `weapon`. */
   design: WeaponDesign;
-  /** Its `bolt` (an enemy's) or `shot` (the player's). */
+  /** Its `shot`. */
   shot: ShotStyle;
-  /** Its `boltSpeed` (the player's: `SHOOTING.projectileSpeed`). */
+  /** `SHOOTING.projectileSpeed`. */
   speed: number;
-  /** Its `boltDamage`; none for the player, whose shots took one hit off an enemy (`A_HIT`). */
-  damage?: number;
 }
 
 /**
- * Each character's weapon as its definition had it before weapons were definitions of their own,
- * frozen here: what the weapons it now carries are held to. Change a weapon in its file, then
- * here with it, only on purpose.
+ * Her weapon as her definition had it before weapons were definitions of their own, frozen here:
+ * what the weapon she now carries is held to. Change a weapon in its file, then here with it,
+ * only on purpose.
  */
-const AS_THEY_WERE: Record<string, CarriedAsItWas> = {
-  player: {
-    hold: { side: 0.17, height: 1.3, forward: 0.06, length: 0.5 },
-    design: { body: '#596070', accent: '#ffe066', bulk: 1.15, grip: 0.13, support: 0.28 },
-    shot: { color: '#ffe066', impactColor: '#fff2b0', width: 0.07, length: 0.9, impactSize: 0.25 },
-    speed: 60,
-  },
-  enemyType1: {
-    hold: { side: 0.14, height: 1.2, forward: 0.02, length: 0.56 },
-    design: { body: '#4a4d57', accent: '#ff5a3c', bulk: 1.3, grip: 0.16, support: 0.36 },
-    shot: { color: '#ff5a3c', impactColor: '#ffb199', width: 0.2, length: 0.55, impactSize: 0.35 },
-    speed: 18,
-    damage: 10,
-  },
-  enemyType2: {
-    hold: { side: 0.14, height: 1.2, forward: 0.02, length: 0.56 },
-    design: { body: '#5a5560', accent: '#ff4fd8', bulk: 0.9, grip: 0.16, support: 0.36 },
-    shot: { color: '#ff4fd8', impactColor: '#ffb3ef', width: 0.14, length: 0.75, impactSize: 0.26 },
-    speed: 22,
-    damage: 5,
-  },
+const AS_SHE_WAS: CarriedAsItWas = {
+  hold: { side: 0.17, height: 1.3, forward: 0.06, length: 0.5 },
+  design: { body: '#596070', accent: '#ffe066', bulk: 1.15, grip: 0.13, support: 0.28 },
+  shot: { color: '#ffe066', impactColor: '#fff2b0', width: 0.07, length: 0.9, impactSize: 0.25 },
+  speed: 60,
 };
 
 /**
@@ -125,7 +109,7 @@ function wielderOf(who: string): Wielder {
 /** What a fight is fought with: who carries what, and how their shots fly and hurt. */
 interface Arms {
   roster: Roster;
-  /** Each type's bolts: how fast they fly and what they take off the player. */
+  /** Each type's bolts: how fast they fly and what they take off the player (`damageShare` of its weapon's). */
   bolts: Record<string, WeaponTuning>;
   /** Where the player holds her weapon (its muzzle is where her shots leave from). */
   hold: Hold;
@@ -137,28 +121,32 @@ interface Arms {
   health: number;
 }
 
-/** Arms as they were: the roster and numbers of `AS_THEY_WERE`. */
-function armsAsTheyWere(enemies: readonly EnemyDefinition[]): Arms {
-  const was = ({ speed, damage: hurt = 0 }: CarriedAsItWas): WeaponTuning => ({
-    speed,
-    damage: hurt,
-  });
+/** The enemies' side of a fight: who they are, and what their bolts do. */
+type Theirs = Pick<Arms, 'roster' | 'bolts'>;
 
+/** The enemies' arms as the game takes them from the content now (`createGame`'s way). */
+function theirArms(enemies: readonly EnemyDefinition[]): Theirs {
   return {
-    roster: enemies.map(({ id }) => ({
-      id,
-      tuning: DEFAULT_TUNING.enemies[id],
-      hold: AS_THEY_WERE[id].hold,
-      weapon: was(AS_THEY_WERE[id]),
-      // Nothing held a gun back then but its holder's own rhythm: no wait of its own.
-      fire: { mode: 'automatic', rate: Number.POSITIVE_INFINITY },
-      rocket: null,
-    })),
-    bolts: Object.fromEntries(enemies.map(({ id }) => [id, was(AS_THEY_WERE[id])])),
-    hold: AS_THEY_WERE.player.hold,
+    roster: rosterOf({ enemies, weapons: CONTENT.weapons }, DEFAULT_TUNING),
+    bolts: Object.fromEntries(
+      enemies.map((each) => {
+        const { speed, damage } =
+          DEFAULT_TUNING.weapons[carriedBy(each, CONTENT.weapons).weapon.id];
+
+        return [each.id, { speed, damage: damage * DEFAULT_TUNING.enemies[each.id].damageShare }];
+      }),
+    ),
+  };
+}
+
+/** Arms with hers as they were: the numbers of `AS_SHE_WAS`, against the enemies as they are. */
+function armsAsSheWas(enemies: readonly EnemyDefinition[]): Arms {
+  return {
+    ...theirArms(enemies),
+    hold: AS_SHE_WAS.hold,
     // `SHOOTING.fireInterval`, hers whatever she carried, before every weapon had a `fire`.
     interval: 0.12,
-    gun: { ...was(AS_THEY_WERE.player), damage: A_HIT },
+    gun: { speed: AS_SHE_WAS.speed, damage: A_HIT },
     // `VITALS.maxHealth`, the same for every character before her tuning held it.
     health: 100,
   };
@@ -166,17 +154,13 @@ function armsAsTheyWere(enemies: readonly EnemyDefinition[]): Arms {
 
 /** Arms as the game takes them from the content now (`createGame`'s way). */
 function armsNow(enemies: readonly EnemyDefinition[]): Arms {
-  const weaponOf = (who: Wielder) =>
-    DEFAULT_TUNING.weapons[carriedBy(who, CONTENT.weapons).weapon.id];
+  const hers = carriedBy(wielderOf('player'), CONTENT.weapons);
 
   return {
-    roster: rosterOf({ enemies, weapons: CONTENT.weapons }, DEFAULT_TUNING),
-    bolts: Object.fromEntries(enemies.map((each) => [each.id, weaponOf(each)])),
-    hold: carriedBy(wielderOf('player'), CONTENT.weapons).hold,
-    interval: intervalOf(
-      DEFAULT_TUNING.fires[carriedBy(wielderOf('player'), CONTENT.weapons).weapon.id],
-    ),
-    gun: weaponOf(wielderOf('player')),
+    ...theirArms(enemies),
+    hold: hers.hold,
+    interval: intervalOf(DEFAULT_TUNING.fires[hers.weapon.id]),
+    gun: DEFAULT_TUNING.weapons[hers.weapon.id],
     health: characterTuningOf({ tuning: DEFAULT_TUNING, character: defaultCharacter(CONTENT) })
       .health,
   };
@@ -342,31 +326,36 @@ function files(changes: Partial<ContentFiles> = {}): ContentFiles {
 }
 
 describe('the weapon files', () => {
-  it.each(Object.keys(AS_THEY_WERE))(
-    '%s carries the weapon it had: held, drawn and shooting as before',
-    (who) => {
-      const was = AS_THEY_WERE[who];
-      const { weapon, hold, design } = carriedBy(wielderOf(who), CONTENT.weapons);
+  it('she carries the weapon she had: held, drawn and shooting as before', () => {
+    const { weapon, hold, design } = carriedBy(wielderOf('player'), CONTENT.weapons);
 
-      expect(hold).toEqual(was.hold);
-      expect(design).toEqual(was.design);
-      expect(weapon.shot).toEqual(was.shot);
-      expect(DEFAULT_TUNING.weapons[weapon.id].speed).toBe(was.speed);
+    expect(hold).toEqual(AS_SHE_WAS.hold);
+    expect(design).toEqual(AS_SHE_WAS.design);
+    expect(weapon.shot).toEqual(AS_SHE_WAS.shot);
+    expect(DEFAULT_TUNING.weapons[weapon.id].speed).toBe(AS_SHE_WAS.speed);
+  });
+
+  /** The types of enemy that fire shots: the fight below flies no rockets. */
+  const SHOOTERS = CONTENT.enemies.filter(
+    (each) => !carriedBy(each, CONTENT.weapons).weapon.launcher,
+  );
+
+  it.each(SHOOTERS.map(({ id }) => id))(
+    '%s carries a weapon whole: its shots fly at its speed, out of its magazine, at its rate',
+    (type) => {
+      const { weapon } = carriedBy(wielderOf(type), CONTENT.weapons);
+      const kind = rosterOf(CONTENT, DEFAULT_TUNING).find(({ id }) => id === type);
+
+      expect(kind?.weapon).toEqual(DEFAULT_TUNING.weapons[weapon.id]);
+      expect(kind?.fire).toEqual({ ...weapon.fire, ...DEFAULT_TUNING.fires[weapon.id] });
+      expect(kind?.magazine).toEqual(weapon.magazine ? DEFAULT_TUNING.magazines[weapon.id] : null);
+      expect(kind?.rocket).toBeNull();
     },
   );
 
-  /** The types of enemy there were then: a type added since had no weapon of its own. */
-  const THEN = CONTENT.enemies.filter(({ id }) => id in AS_THEY_WERE);
-
-  it.each(THEN.map(({ id }) => id))("%s's bolts take off the player what they did", (type) => {
-    const { weapon } = carriedBy(wielderOf(type), CONTENT.weapons);
-
-    expect(DEFAULT_TUNING.weapons[weapon.id].damage).toBe(AS_THEY_WERE[type].damage);
-  });
-
-  it('are fought with as they were: on the yard, every step is the same', () => {
-    const enemies = levelEnemies(THEN, levelOf(CONTENT, GAME_LEVEL));
-    const before = fight(armsAsTheyWere(enemies));
+  it('she fights as she did: on the yard, every step is the same', () => {
+    const enemies = levelEnemies(SHOOTERS, levelOf(CONTENT, GAME_LEVEL));
+    const before = fight(armsAsSheWas(enemies));
     const after = fight(armsNow(enemies));
 
     // A fight that happened: bolts were fired and hurt, enemies went down.
@@ -378,8 +367,9 @@ describe('the weapon files', () => {
 });
 
 describe("a character's weapon", () => {
-  // The second type carrying the first's weapon: the runner with the soldier's rifle, as shipped.
-  const [first, second] = CONTENT.enemies;
+  // A type carrying another's weapon: the runner with a weapon that is not its own, as shipped.
+  const second = CONTENT.enemies[1];
+  const first = CONTENT.enemies.find(({ weapon }) => weapon !== second.weapon) as EnemyDefinition;
   const armed: EnemyDefinition = { ...second, weapon: first.weapon };
   const path = `enemies/${ENEMY_FILES[second.id]}.json`;
 

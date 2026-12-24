@@ -17,7 +17,7 @@
       "variation": 0.2
     },
     "enemyShot": {
-      "file": "enemy-shot.wav",
+      "file": "player-shot.mp3",
       "volume": 0.55,
       "variation": 0.05
     },

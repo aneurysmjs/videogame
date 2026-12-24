@@ -160,7 +160,9 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     Charge (a weapon fired on a charge of its own, the PTR41: Charge time, 0.2 to 5 s, and Aim
     area, 0 to 15°, how far round the crosshair it locks onto an enemy; its warning laser's
     colour and width are its file's alone), Hitscan (a gun whose shots hit at once, her assault rifle: Range, 10 to 120 m; its Speed
-    slider is then hidden, as its shots do not fly: its file keeps it, read by nothing), Magazine
+    slider is then hidden, as its shots do not fly: its file keeps it, read by nothing; unless a
+    type of enemy carries the gun, as the soldiers and the runners do her assault rifle, whose
+    shots fly at it from their hands), Magazine
     (its rounds and reload; a `reserve` is its file's alone, and Export keeps it), Heat
     (a beam that heats: Beam time, Cooling time), Recoil, Handling (a gun of hers that climbs
     and spreads, her assault rifle: Spread, Spread per shot, Most firing spread, Moving spread,

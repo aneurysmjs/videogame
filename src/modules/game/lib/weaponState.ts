@@ -29,7 +29,8 @@ import {
  * fire with is its record's too (phase 5): its magazine's rounds and spare rounds, and its heat; and
  * so is how far its firing has thrown her aim off (phase 9): its recoil and spread. Which of them is in
  * her hand is the game's (`GameState.armed`), not a weapon's. An enemy's weapon has none: its
- * holder keeps when it fires (`Enemy.cooldown`), and it never reloads.
+ * holder keeps when it fires (`Enemy.cooldown`, `Enemy.burst`) and what is left in its magazine
+ * (`Enemy.magazine`).
  *
  * **The lifecycle** (`WeaponPhase`) is read off a record, never kept beside it, so the two cannot
  * disagree. Its operations each take a record and what it is read with (`WeaponContext`) and give

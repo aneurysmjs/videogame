@@ -11,12 +11,17 @@ use, no credit required. Where each came from:
 
 | File              | Plays when            | Taken from                                                        | Source                                                                                                          |
 | ----------------- | --------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `player-shot.mp3` | the player fires      | `AR-15/D_32P.wav`, first shot (AR-15 rifle, near)                 | [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library)                |
+| `player-shot.mp3` | she or an enemy fires | `AR-15/D_32P.wav`, first shot (AR-15 rifle, near)                 | [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library)                |
 | `drone-shot.mp3`  | a drone fires         | `silencer.wav`                                                    | [Hollywood-style pistol silencer](https://opengameart.org/content/hollywood-style-pistol-silencer-sound-effect) |
-| `enemy-shot.wav`  | an enemy fires a bolt | `Nova/O_17P.wav`, first shot (Benelli Nova shotgun, mid distance) | The Free Firearm Sound Library                                                                                  |
+| `enemy-shot.wav`  | no longer played      | `Nova/O_17P.wav`, first shot (Benelli Nova shotgun, mid distance) | The Free Firearm Sound Library                                                                                  |
 | `enemy-down.wav`  | an enemy goes down    | `artil/artil.die.wav`                                             | [Sci-Fi RTS War Unit Sounds](https://opengameart.org/content/sci-fi-rts-war-unit-sounds) by qubodup             |
 | `player-down.wav` | the player goes down  | `impactPunch_heavy_000.ogg`                                       | [Impact Sounds](https://kenney.nl/assets/impact-sounds) by Kenney                                               |
 | `jump.wav`        | the player jumps      | `swish-9.wav`                                                     | [Swishes Sound Pack](https://opengameart.org/content/swishes-sound-pack) by artisticdude                        |
+
+`enemy-shot.wav` was the single bolt the enemies fired. Since they carry her assault rifle and
+fire it in bursts (2026-12-24), each of their rounds plays her rifle's recording
+(`content/sounds.json`'s `enemyShot`), and the file is kept for the editor's lists: an admin can
+still give it to a type of enemy.
 
 Each was converted to mono 16-bit WAV (every browser decodes it, with no encoder delay), cut to
 one sound, trimmed of the silence in front so it starts the instant it is played, faded out at the
