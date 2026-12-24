@@ -186,7 +186,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 - **Drones** (`lib/drones.ts`): her loadout's fly round the player the whole time (two
   Sentinels in each character's own; see "Who flies" below). An orbiter (the Sentinel) laps on
   its own route from `DRONE_ROUTES` (how far out, how high, how fast and which way round, how much
-  it rises and falls); a follower (the Medic) keeps to a spot of its own over her (`FOLLOW_SPOTS`,
+  it rises and falls), taken in lane order: weaving up and down, a tilted lap the other way round,
+  then wide and slow round her chest, and tight and quick over her head. So each character's own
+  two weave and tilt round her, one each way, rather than fly two flat circles (the first two
+  lanes were the flat ones until 2026-12-24); four fly all four. A follower (the Medic) keeps to a
+  spot of its own over her (`FOLLOW_SPOTS`,
   see The Medic below). A drone eases toward its place (`DRONE.follow`), so they trail a little
   when the player runs and never move in step. Add or change a drone's route by editing a route.
   - **Types of drone are content**: a type a file in `content/drones/`, named for its id
@@ -280,9 +284,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       one step (the mouse): moved in a straight line, followers would cut across her middle. So
       the spots are above every lap and outside every dive, and a follower comes round its ring
       rather than across it. Measured at the default tuning, standing, running every way,
-      turning steadily or a half turn in one to ten steps, lifting at every point of the laps:
-      the closest two drones come is 0.49 m (4 + 4), 0.50 m (2 + 2 and 6 + 6, a Medic in the
-      pair), 0.74 m (twelve Medics), against the 0.4 m at which two touch. The trade: Medics
+      turning steadily or a half turn in one to ten steps, lifting at every point of the laps
+      (a jump and another in the air, the second 4 to 38 steps in, facing eight ways): the
+      closest two drones come is 0.44 m (4 + 4), 0.45 m (6 + 6), 0.46 m (2 + 2), 0.53 m
+      (1 + 1), 0.74 m (twelve Medics), against the 0.4 m at which two touch. The trade: Medics
       hover high over her, not at her side.
     - **`none`: it aims at nothing.** `markOf` gives no mark, so it looks the way she does, never
       fires and never holds up the turns of the drones that do. A type that aims at nothing and
@@ -392,11 +397,14 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     - **They hold fire while they lift** and face the way she does; the others go on as they
       were. One drone alone goes under the middle; with none she jumps the same.
     - Down, nobody is lifted (`liftersOf`).
-    - **The limit**: with four (the fixtures' squad) no two ever touch, lifting or flying back,
-      and a test says so over many timings; nor do the pair with 2 (the game's), 3, 8 or 12, nor
-      any two of a mixed squad (2 + 2, 1 + 1) or a Medic and anyone in 6 + 6. With more than four
-      Sentinels (laps shared), one flying back can brush one on its lap for a frame. Only a look:
-      drones block nothing.
+    - **The limit**: with four (the fixtures' squad) or her two no two ever touch, lifting or
+      flying back, and a test says so over many timings; nor do the pair with 2 (the game's), 3,
+      8 or 12, nor any two of a mixed squad (2 + 2, 1 + 1) or a Medic and anyone in 6 + 6. The
+      routes' order counts here: with the tilted lap first, two of four flying back from a lift
+      could meet (in 24 of 8,256 jumps measured), and with the old order (the flat routes first),
+      two of 6 + 6 (in 152); in today's order neither ever did. With more than four Sentinels
+      (laps shared), one flying back can brush one on its lap for a frame. Only a look: drones
+      block nothing.
   - **Seen, not heard**: a lifting drone burns a jet under it (`engine/drones.ts`: a cone,
     unlit and additive, fading to its point by vertex colours; never a light, which would
     recompile every material) and its eye and band flare. She **stands on them** while they
