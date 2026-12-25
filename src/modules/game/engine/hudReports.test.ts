@@ -27,14 +27,15 @@ import {
   type SquadAmmo,
   type WeaponHud,
 } from '@/modules/game/lib/hud';
+import { zoomedFieldOfView } from '@/modules/game/lib/scope';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { READY_WEAPON } from '@/modules/game/lib/weaponState';
 
-/** The view angles are turned into pixels of. */
-type View = Pick<HudMoment, 'fieldOfView' | 'height'>;
+/** The view angles are turned into pixels of, and whether she looks through a scope. */
+type View = Pick<HudMoment, 'fieldOfView' | 'height' | 'scoped'>;
 
-/** 60° top to bottom, 720 px tall. */
-const VIEW: View = { fieldOfView: 60, height: 720 };
+/** 60° top to bottom, 720 px tall, over her shoulder. */
+const VIEW: View = { fieldOfView: 60, height: 720, scoped: false };
 
 /** Pixels from the middle of `view` to the edge of a cone of `degrees`, to the half pixel. */
 const pixels = (degrees: number, view: View = VIEW) =>
@@ -73,6 +74,7 @@ function started({ content = TEST_CONTENT, tuning = TEST_TUNING, loadout }: Star
     onCharge: vi.fn<(share: number) => void>(),
     onAimArea: vi.fn<(pixels: number) => void>(),
     onInterceptors: vi.fn<(ammo: SquadAmmo) => void>(),
+    onScoped: vi.fn<(scoped: boolean) => void>(),
   };
   const hud = createHudReports(events);
   /** The game as `now` has it, in the view. */
@@ -95,6 +97,7 @@ describe('createHudReports', () => {
     expect(events.onWeapon).not.toHaveBeenCalled();
     expect(events.onSpread).not.toHaveBeenCalled();
     expect(events.onCharge).not.toHaveBeenCalled();
+    expect(events.onScoped).not.toHaveBeenCalled();
     expect(events.onAimArea.mock.calls).toEqual([[0]]);
     // Her own drones stop nothing: said so, so the page shows none left over from another game.
     expect(events.onInterceptors.mock.calls).toEqual([[NO_SQUAD_AMMO]]);
@@ -176,7 +179,7 @@ describe('createHudReports', () => {
       content: herWith(TEST_CHARGED_RIFLE),
       tuning,
     });
-    const taller: View = { fieldOfView: 60, height: 1080 };
+    const taller: View = { ...VIEW, height: 1080 };
 
     hud.report(moment());
     hud.report(moment());
@@ -191,6 +194,35 @@ describe('createHudReports', () => {
     hud.report(moment({ ...state, armed: 2 }, taller));
     expect(events.onAimArea).toHaveBeenLastCalledWith(0);
     expect(events.onAimArea).toHaveBeenCalledTimes(3);
+  });
+
+  it('says when she looks through a scope and when she stops, once each', () => {
+    const { events, hud, moment } = started();
+    const scoped: View = { ...VIEW, scoped: true };
+
+    hud.report(moment(undefined, scoped));
+    hud.report(moment(undefined, scoped));
+    hud.report(moment());
+    hud.report(moment());
+
+    expect(events.onScoped.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('draws her aim area as wide in a scope’s lens as what it marks: zoomed times as many pixels', () => {
+    const { id } = TEST_CHARGED_RIFLE;
+    const tuning: Tuning = {
+      ...TEST_TUNING,
+      charges: { [id]: { duration: TEST_CHARGE.duration, aimArea: 3 } },
+    };
+    const { events, hud, moment } = started({ content: herWith(TEST_CHARGED_RIFLE), tuning });
+    const zoom = 3.5;
+    const lens: View = { ...VIEW, fieldOfView: zoomedFieldOfView(VIEW.fieldOfView, zoom) };
+
+    hud.report(moment());
+    hud.report(moment(undefined, lens));
+
+    const [[over], [through]] = events.onAimArea.mock.calls;
+    expect(through / over).toBeCloseTo(zoom, 1);
   });
 
   describe('her drones’ interceptors', () => {

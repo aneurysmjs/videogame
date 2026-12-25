@@ -201,6 +201,8 @@ export interface WeaponSlot {
    * name its key.
    */
   charges: boolean;
+  /** She looks through it with the right button held (`scope`): the controls name its key. */
+  scoped: boolean;
 }
 
 /**
@@ -225,6 +227,7 @@ export function weaponSlots(
       fires,
       salvo: weapon.salvo !== undefined,
       charges: weapon.charge !== undefined,
+      scoped: weapon.scope !== undefined,
     };
   });
 }

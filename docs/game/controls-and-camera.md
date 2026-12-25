@@ -22,9 +22,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   (`otherKey`); before her first switch, key 2; with one, nothing. It goes through the same switch
   (see Weapons, "The game plays her loadout"). A number key and Q pressed before one step: the
   later is the one read; each is once a press (a held key's repeat picks nothing again). The wheel
-  switches nothing. The right button and F do
-  nothing (the laser's, before it was on 4; the right button still opens no menu over the
-  game). R reloads the
+  switches nothing. F does nothing (the laser's, before it was on 4). The right button, held,
+  looks through the scope of the weapon in her hand, if it has one (the PTR41 and her assault
+  rifle; see Camera, "Through a scope"), and opens no menu over the game. R reloads the
   weapon in her hand, if it has a magazine that is not full and rounds to fill it from (a
   magazine with a `reserve` reloads only while spare rounds are left: see Weapons;
   `readReloadKey`, once a press, key
@@ -37,8 +37,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   over it, the corner keeps only Click to play while the mouse is free. Its list
   (`ControlsList`, a term for each key and its meaning) gives the keys of the loadout the game
   plays (its `slots`, `weaponSlots`): one number key a weapon, Q with two or more, and the
-  salvo's, the charge's and the laser's rows on the keys of the weapons that have them, none for
-  one she does not carry. The workbench's Arena still shows the list on the game, with Click to
+  salvo's, the charge's, the scope's (Right click) and the laser's rows on the keys of the
+  weapons that have them, none for one she does not carry. The workbench's Arena still shows the list on the game, with Click to
   play (`ControlsHint`).
   - **She faces what the crosshair is on, walking or standing**: turn the camera and she turns
     with it. Each step, the step takes the point under the crosshair (`aimPoint` along the aim
@@ -89,13 +89,14 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     crosshair is clear of her. Beside a block on her right that point comes in toward her head
     (`clearShoulder`: down to 0, unlike the camera's own distance), easing back out as
     `approachDistance` does.
-  - **There is no zoom: the wheel does nothing.** The camera stays at `distance`, and only a
-    block in its way brings it nearer (below). Its row starts where a camera would fade her
+  - **There is no zoom on the wheel: it does nothing.** The camera stays at `distance`, and only
+    a block in its way, or a scope coming up (below), brings it nearer. Its row starts where a camera would fade her
     (`CAMERA_COLLISION.fadeStart`), so no setting hides her. The game's element still takes
     the wheel (`preventDefault` in `createMouseLook`), so it does not scroll the page under the
     game instead, nor zoom it with Ctrl or a pinch; `mouseLook.test.ts` holds the orbit still
     through wheel events, and fails with a zoom put back. Never add a wheel zoom back without
-    being asked: it was taken out on purpose.
+    being asked: it was taken out on purpose. A weapon's scope zooms on the right button held,
+    and only while it is.
   - **It follows her closely along the floor and slowly up and down** (`trail` 0.06 s,
     `trailUp` 0.2 s; `catchUp`): she is `speed × trail` ahead of the point it looks at, about a
     third of a metre at a run (with a long trail she ran off toward the edge of the view), and
@@ -119,7 +120,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - Nothing moves while the pointer is not locked: movement and buttons are fed in only while
     it is, and both are let go of when the lock is lost or the game loses focus.
   - **Mouse buttons never move the camera**, and neither does the wheel. The left button
-    shoots, the right one fires the laser (so the game's element shows no context menu).
+    shoots, the right one looks through a scope (so the game's element shows no context menu);
+    a scope's move turns the camera, only to keep the crosshair on what it was on (below).
   - **The camera never passes through blocks nor the floor** (`lib/cameraCollision.ts`): a ray
     from the point it turns about toward the camera stops it in front of the first block, and
     looking up no lower than `floorClearance` over the floor, pulling in at once and easing back
@@ -154,6 +156,53 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     two steps, so the crosshair stays on where its next shot goes; it comes back as she stops
     firing. The aim camera is not moved. The crosshair's ticks open to the spread
     (`GameEvents.onSpread`, in pixels, read by `Crosshair` through a `createLatest` store).
+  - **Through a scope** (`lib/scope.ts`, `engine/scope.ts`; the owner's request of 2026-12-24,
+    from a picture: a round scope, its thick dark eyepiece, the view inside it magnified, the
+    world round it as it was, a red dot, the rear of the gun under it). The right button held
+    (`MouseState.scope`, `MouseLook.scoping`; let go of as the trigger is, on the lock lost and
+    blur) with a weapon that has a `scope` (`ScopeTuning`: `zoom`, `time`; the PTR41 3.5× in
+    0.25 s, her assault rifle 2× in 0.18 s; see Weapons, "Looking through a scope") brings it up
+    over its `time`, and letting go puts it down as fast:
+    - **First person**: the camera comes in from behind her to her eye (`sightPlace`: its
+      distance to none, the point it turns about from over her shoulder to over the weapon in her
+      hand, `SCOPE.eyeBelow`, 0.12 m, under `lookHeight`, and no trail), so her model fades out as
+      it does with the camera up close (`characterOpacity`). A black eyepiece and the rear of the
+      weapon, in its `look`'s colours, rise from under the view (`createScopeView`, drawn over the
+      frame in a scene of their own); then the lens shows (`lensAt`, from `SCOPE.lensFrom`, 0.55,
+      of the way up), a disc `SCOPE.lens` (0.24) of the view's height in radius round the
+      crosshair, zooming in to the weapon's `zoom` (`zoomAt`). Round it, the world as it was.
+    - **The lens is the scene drawn again** (`lensFieldOfView`), into a square render target
+      (sRGB, 4 samples, the lens's pixels at most 2,048 a side), by a camera where the drawn one
+      is, its field of view narrowed by the zoom (`zoomedFieldOfView`), the shadows of the frame
+      reused (`shadowMap.autoUpdate` off for it). Its disc is a shader: the picture, its edge a
+      little coloured, a cool tint, and a shadow that slides opposite the way she turns and
+      settles back, the eyepiece swaying with it. All of it is made once, with the game, and
+      nothing is allocated a frame; while the scope is down only the frame is drawn, and the
+      lens's pass waits for the lens to show. `renderer.info` is reset once a frame
+      (`autoReset` off), so the admin's readout counts both passes.
+    - **What the crosshair is on stays under it**, going in and coming out: the eye is to the
+      side of and under the point the camera turned about over her shoulder, so a move straight
+      there would put a point some 0.4 m to the side of it under the middle. As the scope starts
+      to move, the point under the crosshair (`crosshairPoint`: an enemy, a block or the floor)
+      and the turn from where the camera is going (`sightPivot`, `turnToward`) are taken, and the
+      camera turns by it as it moves (`moveProgress`, `MouseLook.setOrbit`, held between its
+      tilts by `tiltWithin`).
+    - **The mouse is slowed by the zoom** (`scopedAimSpeed`: over the weapon's own `aim.speed`),
+      so it moves what is in the lens as far over the screen as it moved the view before.
+    - **The crosshair is a red dot** in the lens's middle (`GameEvents.onScoped`, once the lens is
+      half shown: `Crosshair`'s `ScopeDot`). The PTR41's circle round it and its charge on its
+      border are drawn at the zoom (the HUD's field of view is the zoomed one, so its 36 px are
+      127), and the spread with it.
+    - **Only seen** (the owner's call): her shots, their spread, how she moves and the aim ray
+      (through the middle of the view, the lens's middle) are as without it; the rules give only
+      which scope she may look through (`scopeOf`: the weapon in her hand's, none in a switch or
+      while she is down, kept through a reload), and nothing of it is in the state, so a game
+      replays the same and online matches are untouched (no scope there).
+    - **Seen in a browser** (the arena, enemies frozen, 1280 × 800): the PTR41's circle went from
+      36.5 to 127 px and filled red inside the lens as it charged, and its shot downed the enemy
+      under the dot; the enemy under the crosshair over her shoulder was under the dot in the
+      lens. 63 to 67 draw calls a frame over her shoulder, 75 to 82 through the scope; 2 to 3 ms
+      of work a frame either way.
 - **Shooting** (`lib/shooting.ts`): the left button is a trigger (`held` + a `pressed` edge,
   `lib/mouse.ts`), read once per physics step. Shots aim at the crosshair: a camera ray through
   the middle of the view finds the first block or the floor beyond the character (`aimPoint`), and the

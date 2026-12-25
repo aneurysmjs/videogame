@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createDrawnCamera } from '@/modules/game/engine/drawnCamera';
-import { createFollowCamera } from '@/modules/game/engine/followCamera';
+import { createFollowCamera, type Sight } from '@/modules/game/engine/followCamera';
 import type { Sliceable, SolidPiece } from '@/modules/game/engine/fragments';
 import type { FrameView, GameFrame, MakeOverlay } from '@/modules/game/engine/frame';
 import { createFrameStats } from '@/modules/game/engine/frameStats';
@@ -14,6 +14,7 @@ import {
   loadPhysics,
   type PhysicsWorld,
 } from '@/modules/game/engine/physicsWorld';
+import { createScopeView, type ScopeColours } from '@/modules/game/engine/scope';
 import { createSoundPlayer } from '@/modules/game/engine/sound';
 import { createStage } from '@/modules/game/engine/stage';
 import {
@@ -61,10 +62,28 @@ import {
   resquadGame,
   resquadSetup,
   retuneGame,
+  crosshairPoint,
   retuneSetup,
+  scopeOf,
   stepGame,
 } from '@/modules/game/lib/game';
+import { inHand } from '@/modules/game/lib/inventory';
+import { tiltWithin } from '@/modules/game/lib/mouse';
+import { wrapAngle } from '@/modules/game/lib/orbit';
 import { NO_TALLY, type PlayedGame, tallyAfter } from '@/modules/game/lib/run';
+import {
+  lensAt,
+  moveProgress,
+  type OrbitTurn,
+  raisedAt,
+  type ScopeTuning,
+  scopedAimSpeed,
+  scopeShare,
+  sightPivot,
+  turnToward,
+  zoomAt,
+  zoomedFieldOfView,
+} from '@/modules/game/lib/scope';
 import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
 
@@ -212,6 +231,30 @@ export interface CreateGameParams {
   lowTier?: boolean;
 }
 
+/** The scope she looks through, or last looked through while it goes back down. */
+interface Sighted {
+  /** Its tuning: each weapon's is an object of its own, so a new one means a new weapon or retune. */
+  scope: ScopeTuning;
+  /** Metres to her right that weapon is held: her eye at the scope is over it. */
+  side: number;
+  /** Its colours: its rear, under the eyepiece, is drawn in them. */
+  colours: ScopeColours;
+}
+
+/**
+ * The turn that keeps what the crosshair was on under it while the scope moves: all of it, where
+ * the scope was raised as it began to move and where it is going, and how much of it is done.
+ */
+interface ScopeTurn {
+  turn: OrbitTurn;
+  from: number;
+  to: number;
+  done: number;
+}
+
+/** What the scope is drawn in before she has looked through one: nothing is, then. */
+const NO_COLOURS: ScopeColours = { body: '#000000', accent: '#000000' };
+
 /**
  * Start the game inside `container`: the canvas is appended to it, and keyboard and mouse input
  * are read from it. `level` is the id of what is played, one of `content.levels`; `content`
@@ -294,6 +337,21 @@ export function createGame(
    * weapon's recoil. The aim and the views read `camera`, never this: all three are only seen.
    */
   const drawn = createDrawnCamera();
+  /** The scope, drawn over the frame while one is up (`engine/scope.ts`): nothing while down. */
+  const scopeView = createScopeView();
+  // With a scope up a frame is drawn in passes: what it costs is counted for the whole frame
+  // (reset as each frame begins), not for its last pass alone.
+  renderer.info.autoReset = false;
+  /**
+   * How far up her scope is (`lib/scope.ts`: on real time, as the camera answers), the one she
+   * looks through (kept while it goes back down), and where the camera is told it is.
+   */
+  let scopeUp = 0;
+  let sighted: Sighted | null = null;
+  const sight: Sight = { share: 0, side: 0 };
+  /** Whether she looked through it at the last frame, and the turn of the move since. */
+  let scopeWanted = false;
+  let scopeTurn: ScopeTurn | null = null;
   // The library: any recording the editor gives an enemy can be played by its file name.
   const sound = createSoundPlayer(container, { sounds: content.sounds, library: SOUND_FILES });
   /** Everything drawn from the state: the player first, who places the camera. */
@@ -407,6 +465,76 @@ export function createGame(
     }
   }
 
+  /**
+   * Bring her scope up a frame, or put it down: up while the right button is held with a weapon
+   * she can look through in her hands (`scopeOf`), down otherwise. Only seen: the camera comes to
+   * her eye, the mouse slows with the zoom, and nothing of the rules hears of it.
+   */
+  function raiseScope(real: number) {
+    const scope = scopeOf(setup, state);
+    const wanted = scope !== null && mouse.scoping();
+
+    if (wanted && sighted?.scope !== scope) {
+      const { hold, weapon } = inHand(setup.carried, state.armed);
+      sighted = {
+        scope,
+        side: hold.side,
+        colours: { body: weapon.look.body, accent: weapon.look.accent },
+      };
+    }
+    if (wanted !== scopeWanted) {
+      scopeWanted = wanted;
+      scopeTurn = sighted ? turnOfMove(sighted, wanted) : null;
+    }
+    scopeUp = sighted ? scopeShare(scopeUp, { wanted, real, time: sighted.scope.time }) : 0;
+    if (scopeTurn) {
+      scopeTurn = turnOn(scopeTurn);
+    }
+    sight.share = scopeUp;
+    sight.side = sighted?.side ?? 0;
+    follow.setSight(sight);
+  }
+
+  /**
+   * The turn of the scope's move that has just begun (up to her eye with `up`, else down): what
+   * the crosshair is on now, under it again from where the move ends.
+   */
+  function turnOfMove({ side }: Sighted, up: boolean): ScopeTurn {
+    const orbit = mouse.orbit();
+    const point = crosshairPoint(setup, state, follow.aimRay());
+    const pivot = sightPivot({
+      feet: state.player.position,
+      yaw: orbit.yaw,
+      lens: follow.lens(),
+      side,
+      share: up ? 1 : 0,
+    });
+
+    return {
+      turn: turnToward({ point, pivot, orbit }),
+      from: raisedAt(scopeUp),
+      to: up ? 1 : 0,
+      done: 0,
+    };
+  }
+
+  /** Turn the camera as far as the scope has moved this frame: `null` once the move is over. */
+  function turnOn(move: ScopeTurn): ScopeTurn | null {
+    const progress = moveProgress(move.from, move.to, raisedAt(scopeUp));
+    const part = progress - move.done;
+
+    if (part > 0) {
+      const orbit = mouse.orbit();
+      mouse.setOrbit({
+        ...orbit,
+        yaw: wrapAngle(orbit.yaw + move.turn.yaw * part),
+        pitch: tiltWithin(orbit.pitch + move.turn.pitch * part, follow.lens()),
+      });
+    }
+
+    return progress >= 1 ? null : { ...move, done: progress };
+  }
+
   /** One step of the rules: the input read, `stepGame` called, and what it caused played. */
   function step() {
     const orbit = mouse.orbit();
@@ -439,6 +567,7 @@ export function createGame(
 
   renderer.setAnimationLoop((timestamp) => {
     const started = performance.now();
+    renderer.info.reset();
     timer.update(timestamp);
     // Paused, no time passes: nothing steps but what was asked for one at a time, and nothing is
     // saved up to step on resuming. Slowed, the steps come less often, and so does the animation:
@@ -455,9 +584,18 @@ export function createGame(
     for (let count = 0; count < ticked.steps; count++) {
       step();
     }
-    // The mouse aims at the speed of the weapon in her hand.
-    mouse.setAimSpeed(aimSpeedOf(setup, state.armed));
-    hud.report({ setup, state, fieldOfView: camera.fov, height: stage.height() });
+    raiseScope(real);
+    // The mouse aims at the speed of the weapon in her hand, slower as a scope zooms in.
+    const slowed = sighted ? scopedAimSpeed(sighted.scope.zoom, scopeUp) : 1;
+    mouse.setAimSpeed(aimSpeedOf(setup, state.armed) * slowed);
+    hud.report({
+      setup,
+      state,
+      // Through a scope, the lens's angles: the circle round the crosshair marks the same enemies.
+      fieldOfView: zoomedFieldOfView(camera.fov, sighted ? zoomAt(sighted.scope.zoom, scopeUp) : 1),
+      height: stage.height(),
+      scoped: lensAt(scopeUp) >= 0.5,
+    });
 
     // What answers the player (the camera) goes by real time; what the game does (the bodies,
     // the beam, the pieces) by game time, so it slows and stops with the game.
@@ -475,8 +613,19 @@ export function createGame(
     views.sync(frame);
     overlay?.sync(frame);
     respawned = false;
-    // The camera itself stays still, so nothing that turns what is drawn moves the aim ray.
-    renderer.render(scene, drawn.turn({ camera, real, alpha, strength: follow.lens().shake }));
+    // The camera itself stays still, so nothing that turns what is drawn moves the aim ray; the
+    // scope's lens is drawn from the camera as turned, so it shows what the crosshair is on.
+    scopeView.draw({
+      renderer,
+      scene,
+      camera: drawn.turn({ camera, real, alpha, strength: follow.lens().shake }),
+      share: scopeUp,
+      zoom: sighted?.scope.zoom ?? 1,
+      colours: sighted?.colours ?? NO_COLOURS,
+      width: stage.width(),
+      height: stage.height(),
+      real,
+    });
     stats?.drawn({ timestamp, started, steps: ticked.steps });
   });
 
@@ -554,6 +703,7 @@ export function createGame(
       renderer.setAnimationLoop(null);
       stopLoading();
       views.dispose();
+      scopeView.dispose();
       overlay?.dispose();
       overlay = null;
       input.dispose();

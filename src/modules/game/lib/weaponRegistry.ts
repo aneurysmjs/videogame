@@ -18,6 +18,7 @@ import type { AimTuning } from '@/modules/game/lib/mouse';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import type { LauncherTuning } from '@/modules/game/lib/rockets';
 import type { SalvoTuning } from '@/modules/game/lib/salvo';
+import type { ScopeTuning } from '@/modules/game/lib/scope';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import {
   designOf,
@@ -140,6 +141,7 @@ export type WeaponTuningGroups = Pick<
   | 'grenades'
   | 'salvos'
   | 'charges'
+  | 'scopes'
 >;
 
 /**
@@ -182,6 +184,8 @@ export interface TunedWeapon {
    * it fires as the trigger says.
    */
   charge: ChargeTuning | null;
+  /** What she sees through it (`Tuning.scopes`); `null`: she never looks through it. */
+  scope: ScopeTuning | null;
 }
 
 /**
@@ -213,6 +217,7 @@ export function tunedWeapon(definition: WeaponDefinition, tuning: WeaponTuningGr
     salvo: definition.salvo ? (tuning.salvos[id] ?? definition.salvo) : null,
     // The editor changes how long a charge takes: its laser stays as the file has it.
     charge: definition.charge ? { ...definition.charge, ...tuning.charges[id] } : null,
+    scope: definition.scope ? (tuning.scopes[id] ?? definition.scope) : null,
   };
 }
 

@@ -26,6 +26,7 @@ import type { PropFit } from '@/modules/game/lib/propFit';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import { type LauncherTuning, launcherSettingsOf } from '@/modules/game/lib/rockets';
 import type { SalvoTuning } from '@/modules/game/lib/salvo';
+import type { ScopeTuning } from '@/modules/game/lib/scope';
 import type { ShotStyle } from '@/modules/game/lib/shooting';
 import { HUM, hum, type LoopSounds, type NamedSounds } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
@@ -309,6 +310,13 @@ export interface WeaponDefinition {
    * an enemy's AI says when it fires. None: it fires as its mode says.
    */
   charge?: ChargeTuning;
+  /**
+   * What makes it a weapon she looks through (the defaults of `Tuning.scopes[id]`): the right
+   * button held brings it up to her eye, the camera behind its lens, and the lens shows what she
+   * aims at `zoom` times nearer (`lib/scope.ts`). Seen only: her shots go as they would. Only hers:
+   * an enemy that carries it never looks through it. None: the right button does nothing with it.
+   */
+  scope?: ScopeTuning;
 }
 
 /**
@@ -565,6 +573,7 @@ export function defaultTuning({ enemies, characters, drones, squad, weapons }: C
     charges: Object.fromEntries(
       weapons.flatMap(({ id, charge }) => (charge ? [[id, chargeSettingsOf(charge)]] : [])),
     ),
+    scopes: Object.fromEntries(weapons.flatMap(({ id, scope }) => (scope ? [[id, scope]] : []))),
   };
 }
 

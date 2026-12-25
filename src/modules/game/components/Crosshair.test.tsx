@@ -51,4 +51,20 @@ describe('Crosshair', () => {
     act(() => weapon.set({ ...INITIAL_WEAPON_HUD, armed: 2, switching: null }));
     expect(svg()).not.toHaveClass('opacity-40');
   });
+
+  it('gives way to the scope’s red dot while she looks through one, and comes back after', () => {
+    const spread = createLatest(6);
+    const weapon = createLatest<WeaponHud>(INITIAL_WEAPON_HUD);
+    const scoped = createLatest(false);
+    const { container } = render(<Crosshair spread={spread} weapon={weapon} scoped={scoped} />);
+    expect(tickGaps(container)).toEqual([6, 6, 6, 6]);
+    expect(container.querySelector('[data-scoped]')).toBeNull();
+
+    act(() => scoped.set(true));
+    expect(container.querySelectorAll('line')).toHaveLength(0);
+    expect(container.querySelector('[data-scoped]')).toHaveAttribute('aria-hidden');
+
+    act(() => scoped.set(false));
+    expect(tickGaps(container)).toEqual([6, 6, 6, 6]);
+  });
 });

@@ -234,51 +234,95 @@ describe('the trigger (left button)', () => {
   });
 });
 
-describe('the right button', () => {
+describe('the right button: the scope', () => {
   const LEFT = 0;
   const RIGHT = 2;
   /** `MouseEvent.buttons`: a bit for each button that is down. */
   const LEFT_DOWN = 1;
   const RIGHT_DOWN = 2;
 
-  it('does nothing: the laser is a weapon on a key, fired by the trigger', () => {
-    const shooting = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, LOCKED)).state;
+  it('holds the scope up while it is down, and lets it go when it comes up', () => {
+    const scoped = buttonDown(INITIAL_MOUSE, RIGHT, LOCKED);
 
-    expect(buttonDown(INITIAL_MOUSE, RIGHT, LOCKED)).toBe(INITIAL_MOUSE);
-    expect(buttonUp(INITIAL_MOUSE, RIGHT)).toBe(INITIAL_MOUSE);
-    expect(buttonUp(shooting, RIGHT)).toBe(shooting);
+    expect(INITIAL_MOUSE.scope).toBe(false);
+    expect(scoped.scope).toBe(true);
+    expect(buttonUp(scoped, RIGHT).scope).toBe(false);
   });
 
-  it('follows the trigger pressed or let go while the right button is down', () => {
+  it('never pulls the trigger, nor moves the camera', () => {
+    const scoped = buttonDown(INITIAL_MOUSE, RIGHT, LOCKED);
+
+    expect(readTrigger(scoped).trigger).toEqual({ held: false, pressed: false });
+    expect(scoped.orbit).toBe(INITIAL_MOUSE.orbit);
+  });
+
+  it('does nothing before the pointer is locked, and nothing up that was not down', () => {
+    expect(buttonDown(INITIAL_MOUSE, RIGHT, UNLOCKED)).toBe(INITIAL_MOUSE);
+    expect(buttonUp(INITIAL_MOUSE, RIGHT)).toBe(INITIAL_MOUSE);
+  });
+
+  it('leaves the trigger alone: she fires through the scope, and lets go of either alone', () => {
+    const shooting = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, LOCKED)).state;
+    const both = buttonDown(shooting, RIGHT, LOCKED);
+
+    expect(both.trigger).toBe(shooting.trigger);
+    expect(buttonUp(both, RIGHT).trigger).toBe(shooting.trigger);
+    expect(buttonUp(both, LEFT).scope).toBe(true);
+  });
+
+  it('follows the right button pressed or let go while the trigger is down', () => {
     const shooting = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, LOCKED)).state;
     const both = buttonChanged(shooting, {
       button: RIGHT,
       buttons: LEFT_DOWN | RIGHT_DOWN,
       locked: LOCKED,
     });
+
+    expect(both.scope).toBe(true);
+    expect(both.trigger).toBe(shooting.trigger);
+    expect(buttonChanged(both, { button: RIGHT, buttons: LEFT_DOWN, locked: LOCKED }).scope).toBe(
+      false,
+    );
+  });
+
+  it('follows the trigger pressed or let go while the right button is down', () => {
+    const scoped = buttonDown(INITIAL_MOUSE, RIGHT, LOCKED);
+    const both = buttonChanged(scoped, {
+      button: LEFT,
+      buttons: LEFT_DOWN | RIGHT_DOWN,
+      locked: LOCKED,
+    });
     const rightOnly = buttonChanged(both, { button: LEFT, buttons: RIGHT_DOWN, locked: LOCKED });
 
-    expect(both).toBe(shooting);
+    expect(both.trigger).toEqual({ held: true, pressed: true });
+    expect(both.scope).toBe(true);
     expect(rightOnly.trigger.held).toBe(false);
-    expect(
-      buttonChanged(rightOnly, { button: LEFT, buttons: LEFT_DOWN | RIGHT_DOWN, locked: LOCKED })
-        .trigger,
-    ).toEqual({
-      held: true,
-      pressed: true,
-    });
+    expect(rightOnly.scope).toBe(true);
   });
 
   it('changes nothing for a button that is already as reported, or one it does not use', () => {
     const shooting = readTrigger(buttonDown(INITIAL_MOUSE, LEFT, LOCKED)).state;
+    const scoped = buttonDown(shooting, RIGHT, LOCKED);
 
     // Still held: must not count as a second click.
     expect(buttonChanged(shooting, { button: LEFT, buttons: LEFT_DOWN, locked: LOCKED })).toBe(
       shooting,
     );
+    expect(
+      buttonChanged(scoped, { button: RIGHT, buttons: LEFT_DOWN | RIGHT_DOWN, locked: LOCKED }),
+    ).toBe(scoped);
     expect(buttonChanged(shooting, { button: 1, buttons: LEFT_DOWN | 4, locked: LOCKED })).toBe(
       shooting,
     );
+  });
+
+  it('lets go on a cancelled pointer, and when the lock or the focus is lost', () => {
+    const scoped = buttonDown(INITIAL_MOUSE, RIGHT, LOCKED);
+
+    expect(releaseTrigger(scoped).scope).toBe(false);
+    expect(blurMouse(scoped).scope).toBe(false);
+    expect(blurMouse(INITIAL_MOUSE)).toBe(INITIAL_MOUSE);
+    expect(releaseTrigger(INITIAL_MOUSE)).toBe(INITIAL_MOUSE);
   });
 });
 

@@ -168,6 +168,7 @@ import {
   stepSalvo,
   type Targeting,
 } from '@/modules/game/lib/salvo';
+import type { ScopeTuning } from '@/modules/game/lib/scope';
 import {
   aimPoint,
   EMPTY_FLIGHT,
@@ -944,6 +945,42 @@ export function spreadOf(setup: GameSetup, { armed, weapons, player }: GameState
  */
 export function aimSpeedOf(setup: GameSetup, armed: WeaponKey): number {
   return tunedWeaponOf(setup, inHand(setup.carried, armed).weapon.id).aim?.speed ?? 1;
+}
+
+/**
+ * The scope she can look through now, as tuned (`lib/scope.ts`): the one of the weapon on `armed`,
+ * once it is up in her hands and while she is up. `null` for a weapon without one, in a switch
+ * (the one going away, then the one coming up, is at her side) and while she is down. A reload
+ * keeps it: she reloads at her eye. The engine's, as the scope is only seen: the rules never ask.
+ */
+export function scopeOf(
+  setup: GameSetup,
+  { armed, switching, vitals }: Pick<GameState, 'armed' | 'switching' | 'vitals'>,
+): ScopeTuning | null {
+  if (switching !== null || !isAlive(vitals)) {
+    return null;
+  }
+
+  return tunedWeaponOf(setup, inHand(setup.carried, armed).weapon.id).scope;
+}
+
+/**
+ * What the crosshair is on along `aim`, as the step finds it to turn her to it: an enemy where it
+ * stands, else a block or the floor, else as far as aiming reaches (`aimPoint`). For the engine,
+ * which keeps it under the crosshair as a scope comes up or goes down (`lib/scope.ts`).
+ */
+export function crosshairPoint(
+  { level }: Pick<GameSetup, 'level'>,
+  { enemies }: Pick<GameState, 'enemies'>,
+  aim: AimRay,
+): Vec3 {
+  return aimPoint({
+    origin: aim.origin,
+    direction: aim.direction,
+    level,
+    minDistance: aim.near,
+    targets: enemyTargets(enemies),
+  });
 }
 
 /**

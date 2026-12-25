@@ -62,6 +62,8 @@ import {
   TEST_ROCKETS,
   TEST_SALVO,
   TEST_SALVO_LAUNCHER,
+  TEST_SCOPE,
+  TEST_SCOPED_GUN,
   TEST_SWITCH,
   TEST_HER_FOUR,
   TEST_SWITCHING_CONTENT,
@@ -94,6 +96,8 @@ import {
   reloadingInHand,
   resquadGame,
   resquadSetup,
+  scopeOf,
+  crosshairPoint,
   retuneGame,
   retuneSetup,
   spreadOf,
@@ -4309,6 +4313,74 @@ describe('her gun as it handles (phase 9 of the weapon spec)', () => {
 
     expect(aimSpeedOf(setup, 1)).toBe(0.6);
     expect(aimSpeedOf(setup, 2)).toBe(1);
+  });
+});
+
+describe('scopeOf: the scope she can look through (seen only)', () => {
+  /** Her gun swapped for the scoped one on key 1, her launcher still on 2. */
+  const scoped = (tuning: Tuning = TUNING) =>
+    openGame({
+      patrol: [at(25, -25), at(25, -30)],
+      mode: 'frozen',
+      tuning,
+      content: {
+        ...TEST_CONTENT,
+        characters: [armedWith(TEST_CONTENT.characters[0], TEST_SCOPED_GUN.id)],
+        weapons: [...TEST_CONTENT.weapons, TEST_SCOPED_GUN],
+      },
+    });
+
+  it('is the scope of the weapon in her hand, as its file has it', () => {
+    const setup = scoped();
+
+    expect(scopeOf(setup, createGameState(setup))).toEqual(TEST_SCOPE);
+  });
+
+  it('is the tuning’s, once the editor changes it', () => {
+    const zoomed = { zoom: 6, time: 0.3 };
+    const setup = scoped({ ...TUNING, scopes: { [TEST_SCOPED_GUN.id]: zoomed } });
+
+    expect(scopeOf(setup, createGameState(setup))).toEqual(zoomed);
+  });
+
+  it('is none for a weapon without one', () => {
+    const setup = scoped();
+
+    expect(scopeOf(setup, { ...createGameState(setup), armed: 2 })).toBeNull();
+  });
+
+  it('is none in a switch: the weapon is at her side, going away or coming up', () => {
+    const setup = scoped();
+    const state = createGameState(setup);
+
+    expect(scopeOf(setup, { ...state, switching: { drawn: 1, up: 0.5 } })).toBeNull();
+    expect(scopeOf(setup, { ...state, switching: { drawn: 2, up: 0.5 }, armed: 1 })).toBeNull();
+  });
+
+  it('is none while she is down', () => {
+    const setup = scoped();
+    const state = createGameState(setup);
+
+    expect(scopeOf(setup, { ...state, vitals: { ...state.vitals, downFor: 0 } })).toBeNull();
+  });
+
+  it('finds what the crosshair is on, to keep it there: the floor, or an enemy in front of it', () => {
+    const setup = scoped();
+    const state = createGameState(setup);
+    const down: AimRay = {
+      origin: { x: 0, y: 2, z: 0 },
+      direction: { x: 0, y: -Math.SQRT1_2, z: -Math.SQRT1_2 },
+      near: 0,
+    };
+
+    const floor = crosshairPoint(setup, state, down);
+    expect(floor.y).toBeCloseTo(0);
+    expect(floor.z).toBeCloseTo(-2);
+
+    // An enemy in the way, standing where the ray meets her chest height.
+    const [enemy] = state.enemies;
+    const inTheWay = { ...enemy, position: { x: 0, y: 0, z: -1.2 } };
+    expect(crosshairPoint(setup, { enemies: [inTheWay] }, down).z).toBeGreaterThan(-2);
   });
 });
 

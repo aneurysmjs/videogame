@@ -6,8 +6,8 @@ import type { WeaponSlot } from '@/modules/game/lib/hud';
 interface ControlsListProps {
   /**
    * Her weapons on their keys, as the game plays them (`weaponSlots`): the keys listed are hers,
-   * Q only with two or more, and the salvo, the charged shot and the beam only on the key of a
-   * weapon she carries.
+   * Q only with two or more, and the salvo, the charged shot, the scope and the beam only on the
+   * keys of weapons she carries.
    */
   slots: readonly WeaponSlot[];
   className?: string;
@@ -46,6 +46,7 @@ export const ControlsList: FC<ControlsListProps> = ({ slots, className }) => {
   const salvo = slots.find((slot) => slot.salvo);
   const beam = slots.find((slot) => slot.fires === 'beam');
   const charged = slots.find((slot) => slot.charges);
+  const scoped = slots.filter((slot) => slot.scoped);
 
   return (
     <div className={cn('flex flex-col gap-3 text-sm', className)}>
@@ -104,6 +105,20 @@ export const ControlsList: FC<ControlsListProps> = ({ slots, className }) => {
             }
           >
             {t('game.controls.charge')}
+          </Row>
+        )}
+        {scoped.length > 0 && (
+          <Row
+            keys={
+              <>
+                {scoped.map(({ key }) => (
+                  <Key key={key}>{String(key)}</Key>
+                ))}
+                <Key>{t('game.controls.key_right_click')}</Key>
+              </>
+            }
+          >
+            {t('game.controls.scope')}
           </Row>
         )}
         <Row keys={<Key>R</Key>}>{t('game.controls.reload')}</Row>

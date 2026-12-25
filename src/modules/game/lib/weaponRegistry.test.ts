@@ -40,6 +40,8 @@ import {
   TEST_SALVO,
   TEST_SALVO_FIRE,
   TEST_SALVO_LAUNCHER,
+  TEST_SCOPE,
+  TEST_SCOPED_GUN,
   TEST_SWITCH,
   TEST_SWITCHING_CONTENT,
   TEST_TUNING,
@@ -77,6 +79,7 @@ import { weaponStateOf } from '@/modules/game/lib/weaponState';
 /** Tuning that changes nothing: every weapon as its file has it. */
 const UNTUNED: WeaponTuningGroups = {
   charges: {},
+  scopes: {},
   weapons: {},
   fires: {},
   hitscans: {},
@@ -151,6 +154,7 @@ describe('tunedWeapon', () => {
       grenade: TEST_GRENADES,
       salvo: TEST_SALVO,
       charge: null,
+      scope: null,
     });
     // Its own numbers, not copies of them.
     expect(tuned.tuning).toBe(TEST_SALVO_LAUNCHER.tuning);
@@ -177,6 +181,18 @@ describe('tunedWeapon', () => {
     });
     expect(
       tunedWeapon(TEST_GUN, { ...UNTUNED, aims: { [TEST_GUN.id]: { speed: 2 } } }).aim,
+    ).toBeNull();
+  });
+
+  it('gives a weapon its scope as tuned, or as its file has it, and none to one without', () => {
+    const id = TEST_SCOPED_GUN.id;
+
+    expect(tunedWeapon(TEST_SCOPED_GUN, UNTUNED).scope).toBe(TEST_SCOPE);
+    expect(
+      tunedWeapon(TEST_SCOPED_GUN, { ...UNTUNED, scopes: { [id]: { zoom: 6, time: 0.1 } } }).scope,
+    ).toEqual({ zoom: 6, time: 0.1 });
+    expect(
+      tunedWeapon(TEST_GUN, { ...UNTUNED, scopes: { [TEST_GUN.id]: TEST_SCOPE } }).scope,
     ).toBeNull();
   });
 

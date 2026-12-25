@@ -57,16 +57,28 @@ export interface HudEvents {
    * another. `null` for a kind none of her drones has. Said on a new game's first frame.
    */
   onInterceptors?(ammo: SquadAmmo): void;
+  /**
+   * Whether she looks through a scope now: its lens is half shown or more (`lib/scope.ts`), and
+   * the crosshair gives way to the scope's red dot. Said when that changes; a new game starts not
+   * looking through one, and says nothing of it.
+   */
+  onScoped?(scoped: boolean): void;
 }
 
 /** The game as a frame finds it, and the view its angles are turned into pixels of. */
 export interface HudMoment {
   setup: GameSetup;
   state: GameState;
-  /** Degrees the camera sees, top to bottom. */
+  /**
+   * Degrees the camera sees, top to bottom; through a scope, what the view would see zoomed as its
+   * lens is (`zoomedFieldOfView`), so the circle round the crosshair and the spread are as wide in
+   * the lens as what they mark.
+   */
   fieldOfView: number;
   /** How tall the view is drawn, in CSS pixels. */
   height: number;
+  /** She looks through a scope (`onScoped`). */
+  scoped: boolean;
 }
 
 export interface HudReports {
@@ -80,8 +92,8 @@ export interface HudReports {
 }
 
 /**
- * What the HUD shows of her weapons, her spread, her charge, her aim area and her drones'
- * interceptors, read off the state once a frame and said only when it changes (`lib/hud.ts`: a
+ * What the HUD shows of her weapons, her spread, her charge, her aim area, her drones'
+ * interceptors and whether she looks through a scope, read off the state once a frame and said only when it changes (`lib/hud.ts`: a
  * report a step of a reload, not one a frame). It holds what was last said of each; what each is,
  * is the rules' (`lib/game.ts`, `lib/intercept.ts`).
  */
@@ -97,6 +109,8 @@ export function createHudReports(events: HudEvents): HudReports {
   let aimAreaShown = -1;
   /** Her drones' interceptors' ammo as last said (`onInterceptors`); none yet, so said at once. */
   let interceptorsShown: SquadAmmo | null = null;
+  /** Whether she was last said to look through a scope (`onScoped`). */
+  let scopedShown = false;
   /** The types of drone as the rules take them: made again only when the setup is another. */
   const droneKindsAt = keptFor(droneKindsOf);
 
@@ -173,6 +187,10 @@ export function createHudReports(events: HudEvents): HudReports {
       reportAim(moment);
       reportCharge(moment);
       reportInterceptors(moment);
+      if (moment.scoped !== scopedShown) {
+        scopedShown = moment.scoped;
+        events.onScoped?.(scopedShown);
+      }
     },
   };
 }

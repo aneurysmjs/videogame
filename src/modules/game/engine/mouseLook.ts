@@ -36,6 +36,11 @@ export interface MouseLook {
   lock(): void;
   /** The trigger for one physics step. Consumes a click, so it is reported once. */
   readTrigger(): Trigger;
+  /**
+   * Whether the right button is held: she looks through the scope of the weapon in her hand, if it
+   * has one (`lib/scope.ts`). Let go of with the lock, the focus or a cancelled pointer.
+   */
+  scoping(): boolean;
   dispose(): void;
 }
 
@@ -59,7 +64,8 @@ export interface MouseLookParams {
  * while it is, and both are let go of when the lock is lost.
  *
  * No pointer capture: a locked pointer already sends every event here, and capturing it throws.
- * The right button does nothing in the game, and the game's element shows no context menu.
+ * The right button, held, looks through the scope of the weapon in her hand (`scoping`), and the
+ * game's element shows no context menu.
  */
 export function createMouseLook(
   target: HTMLElement,
@@ -134,7 +140,7 @@ export function createMouseLook(
     state = blurMouse(state);
   };
 
-  // The right button does nothing in the game, and opens no menu over it either.
+  // The right button looks through the scope (`scoping`), and opens no menu over the game.
   const onContextMenu = (event: Event) => {
     event.preventDefault();
   };
@@ -183,6 +189,8 @@ export function createMouseLook(
 
       return result.trigger;
     },
+
+    scoping: () => state.scope,
 
     dispose() {
       target.removeEventListener('pointermove', onPointerMove);

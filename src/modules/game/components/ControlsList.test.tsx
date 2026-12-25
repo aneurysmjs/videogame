@@ -7,6 +7,7 @@ import {
   TEST_LASER,
   TEST_LAUNCHER,
   TEST_SALVO_LAUNCHER,
+  TEST_SCOPED_GUN,
 } from '@/modules/game/lib/fixtures';
 import { weaponSlots } from '@/modules/game/lib/hud';
 
@@ -26,6 +27,7 @@ const SWAP = /your other weapon/;
 const SALVO = /grenade launcher:/;
 const LASER = /laser:/;
 const CHARGE = /charged shot:/;
+const SCOPE = /look through the scope/;
 
 describe('ControlsList', () => {
   it('lists her four keys, Q, and the salvo and the beam on the keys of the weapons that have them', () => {
@@ -56,6 +58,25 @@ describe('ControlsList', () => {
 
     expect(keysOf(CHARGE)).toEqual(['2', 'Click']);
     expect(keysOf(SALVO)).toBeNull();
+  });
+
+  it('names the keys of the weapons she looks through, with the right button', () => {
+    render(
+      <ControlsList
+        slots={weaponSlots(
+          { weapons: [TEST_SCOPED_GUN, TEST_LAUNCHER] },
+          { weapons: [TEST_SCOPED_GUN.id, TEST_LAUNCHER.id] },
+        )}
+      />,
+    );
+
+    expect(keysOf(SCOPE)).toEqual(['1', 'Right click']);
+  });
+
+  it('has no scope row without a weapon she looks through', () => {
+    render(<ControlsList slots={slotsOf(TEST_GUN.id, TEST_LASER.id)} />);
+
+    expect(keysOf(SCOPE)).toBeNull();
   });
 
   it('follows a loadout of two: its keys, Q, her laser on 2, and no salvo she does not carry', () => {

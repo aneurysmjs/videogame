@@ -9,6 +9,7 @@ import {
   TEST_LAUNCHER,
   TEST_MAGAZINE,
   TEST_SALVO_LAUNCHER,
+  TEST_SCOPED_GUN,
   TEST_TUNING,
 } from '@/modules/game/lib/fixtures';
 import {
@@ -241,6 +242,7 @@ describe('weaponSlots', () => {
         fires: 'shots',
         salvo: false,
         charges: false,
+        scoped: false,
       },
       {
         key: 2,
@@ -249,6 +251,7 @@ describe('weaponSlots', () => {
         fires: 'rockets',
         salvo: false,
         charges: false,
+        scoped: false,
       },
     ]);
     expect(weaponSlots(TEST_CONTENT, TEST_HER_FOUR)).toEqual([
@@ -259,6 +262,7 @@ describe('weaponSlots', () => {
         fires: 'shots',
         salvo: false,
         charges: false,
+        scoped: false,
       },
       {
         key: 2,
@@ -267,6 +271,7 @@ describe('weaponSlots', () => {
         fires: 'rockets',
         salvo: false,
         charges: false,
+        scoped: false,
       },
       {
         key: 3,
@@ -275,6 +280,7 @@ describe('weaponSlots', () => {
         fires: 'grenades',
         salvo: false,
         charges: false,
+        scoped: false,
       },
       {
         key: 4,
@@ -283,6 +289,7 @@ describe('weaponSlots', () => {
         fires: 'beam',
         salvo: false,
         charges: false,
+        scoped: false,
       },
     ]);
   });
@@ -306,6 +313,15 @@ describe('weaponSlots', () => {
     ]);
   });
 
+  it('says which she looks through, for the controls to name its key', () => {
+    const content = { weapons: [TEST_GUN, TEST_SCOPED_GUN] };
+
+    expect(weaponSlots(content, { weapons: [TEST_GUN.id, TEST_SCOPED_GUN.id] })).toEqual([
+      expect.objectContaining({ key: 1, scoped: false }),
+      expect.objectContaining({ key: 2, scoped: true }),
+    ]);
+  });
+
   it('puts any weapon on any key: two carried are on 1 and 2, a launcher first reloading on 1', () => {
     expect(weaponSlots(TEST_CONTENT, { weapons: [TEST_LAUNCHER.id, TEST_LASER.id] })).toEqual([
       {
@@ -315,6 +331,7 @@ describe('weaponSlots', () => {
         fires: 'rockets',
         salvo: false,
         charges: false,
+        scoped: false,
       },
       {
         key: 2,
@@ -323,6 +340,7 @@ describe('weaponSlots', () => {
         fires: 'beam',
         salvo: false,
         charges: false,
+        scoped: false,
       },
     ]);
   });

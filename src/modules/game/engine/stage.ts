@@ -31,6 +31,8 @@ export interface Stage {
    * was made, at `fit`, and at each resize since), so asking costs the frame no layout.
    */
   height(): number;
+  /** How wide the view is, in CSS pixels: measured as `height` is, so asking costs no layout. */
+  width(): number;
   /**
    * Release it all: the props' models, every mesh's geometry and materials still in the scene,
    * the renderer and its GL context, and the canvas.
@@ -63,18 +65,21 @@ export function createStage(
   scene.add(world.root);
 
   let resizeObserver: ResizeObserver | null = null;
-  /** The container's height as last measured: reading it each frame would force a layout. */
+  /** The container's size as last measured: reading it each frame would force a layout. */
   let viewHeight = container.clientHeight;
+  let viewWidth = container.clientWidth;
 
   return {
     renderer,
     scene,
     height: () => viewHeight,
+    width: () => viewWidth,
 
     fit(camera) {
       function resize() {
         const { clientWidth: width, clientHeight: height } = container;
         viewHeight = height;
+        viewWidth = width;
 
         if (width === 0 || height === 0) {
           return;

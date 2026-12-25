@@ -23,6 +23,7 @@ import type { MagazineTuning } from '@/modules/game/lib/magazine';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
 import { type LauncherTuning, launcherSettingsOf } from '@/modules/game/lib/rockets';
 import type { SalvoTuning } from '@/modules/game/lib/salvo';
+import type { ScopeTuning } from '@/modules/game/lib/scope';
 import type { NamedSounds } from '@/modules/game/lib/sound';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import type { Hold, HoldPlace, WeaponTuning } from '@/modules/game/lib/weapon';
@@ -216,6 +217,12 @@ export const TEST_CHARGE_FIRE: FireTuning = Object.freeze({ mode: 'charge', rate
 export const TEST_ONE_ROUND: MagazineTuning = Object.freeze({ rounds: 1, reload: 1 });
 
 /**
+ * A scope: what is in its lens 4 times as large, up to her eye in a fifth of a second. What makes
+ * `TEST_SCOPED_GUN` a weapon she looks through.
+ */
+export const TEST_SCOPE: ScopeTuning = Object.freeze({ zoom: 4, time: 0.2 });
+
+/**
  * What the grenade launcher's grenades do: bursting on the first thing they
  * touch or after 3 s, a blast 6 m across its radius taking 100 at its centre and nothing at its
  * edge, throwing her 12 m/s and pushing what moves freely with 400 N·s; a ball 12 cm across its
@@ -402,6 +409,9 @@ export const TEST_TUNING: Tuning = {
   // No weapon of the fixtures' content charges: the tests of charging give her
   // `TEST_CHARGED_RIFLE`, and read its charge from its file.
   charges: {},
+  // No weapon of the fixtures' content has a scope: the tests of scopes give her
+  // `TEST_SCOPED_GUN`, and read its scope from its file.
+  scopes: {},
   enemySounds: {
     enemyType1: { animations: NO_ANIMATION_SOUNDS, behaviours: [] },
     enemyType2: {
@@ -604,6 +614,17 @@ export const TEST_CHARGED_RIFLE: WeaponDefinition = {
   hitscan: TEST_HITSCAN,
   magazine: TEST_ONE_ROUND,
   charge: TEST_CHARGE,
+};
+
+/**
+ * Her gun with a scope (`TEST_SCOPE`), made only of fixture data: she looks through it with the
+ * right button held. Not in `TEST_CONTENT`: the tests of scopes give it to her on key 1.
+ */
+export const TEST_SCOPED_GUN: WeaponDefinition = {
+  ...TEST_GUN,
+  id: 'scoped-gun',
+  label: 'Scoped gun',
+  scope: TEST_SCOPE,
 };
 
 /**

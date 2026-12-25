@@ -132,6 +132,7 @@ describe('defaultTuning', () => {
 const UNTUNED: RosterTuning = {
   enemies: {},
   charges: {},
+  scopes: {},
   weapons: {},
   fires: {},
   hitscans: {},

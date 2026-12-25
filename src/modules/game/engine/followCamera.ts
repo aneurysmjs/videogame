@@ -11,6 +11,7 @@ import {
 import type { AimRay } from '@/modules/game/lib/game';
 import type { Box } from '@/modules/game/lib/level';
 import { orbitOffset } from '@/modules/game/lib/orbit';
+import { sightPlace } from '@/modules/game/lib/scope';
 
 export interface CreateFollowCameraParams {
   /** How the camera is set up at the start: the content's (`content.camera.settings`). */
@@ -29,6 +30,17 @@ export interface PlaceCameraParams {
   /** Cut to her at once (a respawn, the first frame) rather than glide there. */
   snap?: boolean;
 }
+
+/** How far she has brought a scope up to her eye, and over which side her weapon is held. */
+export interface Sight {
+  /** How far up the scope is (`lib/scope.ts`): 0 over her shoulder, 1 her eye at the scope. */
+  share: number;
+  /** Metres to her right the weapon in her hand is held: her eye at the scope is over it. */
+  side: number;
+}
+
+/** No scope up: the camera over her shoulder. */
+const NO_SIGHT: Sight = { share: 0, side: 0 };
 
 /** The camera behind a character, over her right shoulder, turned by the mouse. */
 export interface FollowCamera {
@@ -49,8 +61,16 @@ export interface FollowCamera {
    * point it turns about (so never at her).
    */
   aimRay(): AimRay;
-  /** How far it is from the point it turns about now: the orbit's, or less with a block between. */
+  /**
+   * How far it is from the point it turns about now: the orbit's, or less with a block between,
+   * and less again as a scope comes up to her eye (none at all there).
+   */
   distance(): number;
+  /**
+   * Bring it toward her eye at a scope from the next `place` (`sightPlace`): in from behind her,
+   * over the weapon in her hand, at her eye. `NO_SIGHT` until told.
+   */
+  setSight(sight: Sight): void;
 }
 
 /**
@@ -76,6 +96,10 @@ export function createFollowCamera({
   let cameraDistance = mouse.orbit().distance;
   /** How far over her shoulder `pivot` actually is: the setting's, or less beside a block. */
   let shoulderDistance = lens.shoulder;
+  /** How far a scope has come up to her eye, and over which side. */
+  let sight = NO_SIGHT;
+  /** How far it is drawn from `pivot`: `cameraDistance`, less as a scope comes up. */
+  let drawnDistance = cameraDistance;
   const ahead = new THREE.Vector3();
 
   function aimRay(): AimRay {
@@ -85,18 +109,20 @@ export function createFollowCamera({
     return {
       origin: { x, y, z },
       direction: { x: direction.x, y: direction.y, z: direction.z },
-      near: cameraDistance,
+      near: drawnDistance,
     };
   }
 
   function placeCamera({ character, frameTime, snap = false }: PlaceCameraParams) {
     const { x, y, z } = character.position;
+    // Over her shoulder, or as far toward her eye at a scope as it has come.
+    const at = sightPlace(sight.share, { lens, side: sight.side });
     // Only *following* is smoothed; turning with the mouse is immediate, or aiming feels like mud.
-    const along = snap ? 1 : catchUp(lens.trail, frameTime);
-    const up = snap ? 1 : catchUp(lens.trailUp, frameTime);
+    const along = snap ? 1 : catchUp(at.trail, frameTime);
+    const up = snap ? 1 : catchUp(at.trailUp, frameTime);
     focus.set(
       focus.x + (x - focus.x) * along,
-      focus.y + (y + lens.lookHeight - focus.y) * up,
+      focus.y + (y + at.lookHeight - focus.y) * up,
       focus.z + (z - focus.z) * along,
     );
 
@@ -107,7 +133,7 @@ export function createFollowCamera({
     const side = clearShoulder({
       focus,
       direction: right,
-      wanted: lens.shoulder,
+      wanted: at.shoulder,
       boxes: blocks,
     });
     shoulderDistance = snap ? side : approachDistance(shoulderDistance, side, frameTime);
@@ -122,14 +148,22 @@ export function createFollowCamera({
       boxes: blocks,
     });
     cameraDistance = snap ? clear : approachDistance(cameraDistance, clear, frameTime);
+    // As a scope comes up it keeps less of that, to none at her eye: nearer is never in a block.
+    drawnDistance = cameraDistance * at.keep;
 
     camera.position.set(
-      pivot.x + direction.x * cameraDistance,
-      pivot.y + direction.y * cameraDistance,
-      pivot.z + direction.z * cameraDistance,
+      pivot.x + direction.x * drawnDistance,
+      pivot.y + direction.y * drawnDistance,
+      pivot.z + direction.z * drawnDistance,
     );
-    camera.lookAt(pivot);
-    setCharacterOpacity(character, characterOpacity(cameraDistance));
+    // Facing away from `direction`, as looking at the pivot does, and still at the pivot itself.
+    camera.lookAt(
+      camera.position.x - direction.x,
+      camera.position.y - direction.y,
+      camera.position.z - direction.z,
+    );
+    // She fades as it comes up close, and is gone at her eye.
+    setCharacterOpacity(character, characterOpacity(drawnDistance));
   }
 
   return {
@@ -145,6 +179,10 @@ export function createFollowCamera({
 
     place: placeCamera,
     aimRay,
-    distance: () => cameraDistance,
+    distance: () => drawnDistance,
+
+    setSight(next) {
+      sight = next;
+    },
   };
 }
