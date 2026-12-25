@@ -1,4 +1,4 @@
-import type { GameEvent } from '@/modules/game/lib/game';
+import type { GameEvent } from '@/modules/game/lib/step/events';
 
 /**
  * A game as the videogame API keeps it: a run (`/v1/runs`). It starts when the player first takes

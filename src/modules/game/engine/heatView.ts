@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { createParticles } from '@/modules/game/engine/particles';
-import type { HerHeats } from '@/modules/game/lib/game';
 import { chance } from '@/modules/game/lib/hash';
 import { HEAT_LOOK, heatGlow, heatPuff, smokeDue } from '@/modules/game/lib/heatLook';
 import type { WeaponKey } from '@/modules/game/lib/inventory';
 import type { Vec3 } from '@/modules/game/lib/level';
+import type { HerHeats } from '@/modules/game/lib/step/readouts';
 
 /** How her weapon's heat is drawn: its smoke's pool and colours, and its muzzle's glow. */
 const HEAT_COLOURS = {

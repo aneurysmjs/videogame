@@ -46,11 +46,14 @@ import {
   TEST_SWITCHING_CONTENT,
   TEST_TUNING,
 } from '@/modules/game/lib/fixtures';
-import { createGameState, type GameInput, gameSetup, stepGame } from '@/modules/game/lib/game';
+import { stepGame } from '@/modules/game/lib/game';
 import { grenadeSettingsOf } from '@/modules/game/lib/grenades';
 import { onKey } from '@/modules/game/lib/inventory';
 import { at } from '@/modules/game/lib/level';
 import { defaultLoadout } from '@/modules/game/lib/loadout';
+import type { GameInput } from '@/modules/game/lib/step/input';
+import { gameSetup } from '@/modules/game/lib/step/setup';
+import { createGameState } from '@/modules/game/lib/step/state';
 import { createBoxLaserPort } from '@/modules/game/lib/testLaserPort';
 import { unit, sub } from '@/modules/game/lib/vec3';
 import {

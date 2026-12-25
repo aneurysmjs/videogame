@@ -8,10 +8,10 @@ import {
   clearDistance,
   clearShoulder,
 } from '@/modules/game/lib/cameraCollision';
-import type { AimRay } from '@/modules/game/lib/game';
 import type { Box } from '@/modules/game/lib/level';
 import { orbitOffset } from '@/modules/game/lib/orbit';
 import { sightPlace } from '@/modules/game/lib/scope';
+import type { AimRay } from '@/modules/game/lib/step/input';
 
 export interface CreateFollowCameraParams {
   /** How the camera is set up at the start: the content's (`content.camera.settings`). */

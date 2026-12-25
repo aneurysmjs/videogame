@@ -1,14 +1,4 @@
 import { droneKindsOf } from '@/modules/game/lib/droneKinds';
-import {
-  aimAreaOf,
-  chargeOf,
-  type GameSetup,
-  type GameState,
-  herHeats,
-  herMagazines,
-  launcherWait,
-  spreadOf,
-} from '@/modules/game/lib/game';
 import { spreadPixels } from '@/modules/game/lib/handling';
 import {
   INITIAL_WEAPON_HUD,
@@ -21,6 +11,16 @@ import {
 import { squadAmmo } from '@/modules/game/lib/intercept';
 import { switchShare } from '@/modules/game/lib/inventory';
 import { keptFor } from '@/modules/game/lib/kept';
+import {
+  aimAreaOf,
+  chargeOf,
+  herHeats,
+  herMagazines,
+  launcherWait,
+  spreadOf,
+} from '@/modules/game/lib/step/readouts';
+import type { GameSetup } from '@/modules/game/lib/step/setup';
+import type { GameState } from '@/modules/game/lib/step/state';
 
 /**
  * What the page's HUD is told of her weapons, her aim and her drones' interceptors (`GameEvents`
@@ -95,7 +95,7 @@ export interface HudReports {
  * What the HUD shows of her weapons, her spread, her charge, her aim area, her drones'
  * interceptors and whether she looks through a scope, read off the state once a frame and said only when it changes (`lib/hud.ts`: a
  * report a step of a reload, not one a frame). It holds what was last said of each; what each is,
- * is the rules' (`lib/game.ts`, `lib/intercept.ts`).
+ * is the rules' (`lib/step/readouts.ts`, `lib/intercept.ts`).
  */
 export function createHudReports(events: HudEvents): HudReports {
   /** Seconds her launcher waited from its last rocket, and her weapons as last reported. */

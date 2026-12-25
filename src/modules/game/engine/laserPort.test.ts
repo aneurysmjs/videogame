@@ -9,9 +9,9 @@ import {
 import type { CutBurst } from '@/modules/game/engine/laserBeam';
 import { createLaserPort } from '@/modules/game/engine/laserPort';
 import { PIECE_KIND, type Pose } from '@/modules/game/lib/cuttables';
-import { ENEMY_CUTTABLE, ROCKET_CUTTABLE } from '@/modules/game/lib/game';
 import type { Cut } from '@/modules/game/lib/laser';
 import type { Vec3 } from '@/modules/game/lib/level';
+import { ENEMY_CUTTABLE, ROCKET_CUTTABLE } from '@/modules/game/lib/step/cuttables';
 
 const vec = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const HERE: Pose = { position: vec(0, 0, 0), orientation: { x: 0, y: 0, z: 0, w: 1 } };

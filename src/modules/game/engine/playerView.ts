@@ -13,16 +13,14 @@ import type { CharacterModel } from '@/modules/game/infra/characterModels';
 import type { WeaponModels } from '@/modules/game/infra/propModels';
 import { characterOpacity } from '@/modules/game/lib/cameraCollision';
 import { characterTuningOf } from '@/modules/game/lib/character';
-import {
-  type GameSetup,
-  type GameState,
-  reloadingInHand,
-  switchesOf,
-} from '@/modules/game/lib/game';
 import { type Drawn, drawnSwitch, inHand, type WeaponKey } from '@/modules/game/lib/inventory';
 import { keptFor } from '@/modules/game/lib/kept';
 import type { Vec3 } from '@/modules/game/lib/level';
 import type { RecoilTuning } from '@/modules/game/lib/recoil';
+import { reloadingInHand } from '@/modules/game/lib/step/readouts';
+import type { GameSetup } from '@/modules/game/lib/step/setup';
+import type { GameState } from '@/modules/game/lib/step/state';
+import { switchesOf } from '@/modules/game/lib/step/tables';
 import { isAlive, VITALS } from '@/modules/game/lib/vitals';
 import type { CarriedWeapon } from '@/modules/game/lib/weaponRegistry';
 

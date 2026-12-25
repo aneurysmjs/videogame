@@ -3,7 +3,7 @@ import type { MakeOverlay } from '@/modules/game/engine/frame';
 import type { PhysicsWorld } from '@/modules/game/engine/physicsWorld';
 import type { Touch } from '@/modules/game/lib/bodies';
 import { PHYSICS } from '@/modules/game/lib/bodies';
-import { blastOf, tunedWeaponOf } from '@/modules/game/lib/game';
+import { blastOf, tunedWeaponOf } from '@/modules/game/lib/step/tables';
 import {
   DEBUG_INKS,
   type DebugInk,

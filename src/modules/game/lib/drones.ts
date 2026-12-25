@@ -344,8 +344,8 @@ export interface DroneWeapon {
 
 /**
  * What the rules need of a type of drone: its id, its settings, its capabilities and its weapon.
- * Nothing of its look (`lib/game.ts` builds it from its file, its weapon's and the tuning:
- * `droneKindsOf`).
+ * Nothing of its look (`droneKindsOf`, `lib/droneKinds.ts`, builds it from its file, its weapon's
+ * and the tuning).
  */
 export interface DroneKind {
   id: string;
@@ -561,11 +561,19 @@ function centerOf(box: Box): Vec3 {
   };
 }
 
-function grow(box: Box, by: number): Box {
-  return {
-    min: { x: box.min.x - by, y: box.min.y - by, z: box.min.z - by },
-    max: { x: box.max.x + by, y: box.max.y + by, z: box.max.z + by },
-  };
+/**
+ * `box` grown by `by` on every side, written into `grown`: one box its caller made and tries a
+ * line against, a block after another, rather than a new one a block.
+ */
+function growInto(grown: Box, box: Box, by: number): Box {
+  grown.min.x = box.min.x - by;
+  grown.min.y = box.min.y - by;
+  grown.min.z = box.min.z - by;
+  grown.max.x = box.max.x + by;
+  grown.max.y = box.max.y + by;
+  grown.max.z = box.max.z + by;
+
+  return grown;
 }
 
 /**
@@ -583,10 +591,17 @@ function reachable(from: Vec3, place: Vec3, blocks: readonly Box[]): Vec3 {
   }
 
   const direction = { x: dx / length, y: dy / length, z: dz / length };
+  // Each block as the line meets it, grown: this is asked for every drone, every step, against
+  // every block of the level, and a box made for each was a fifth of what a step left behind.
+  const grown: Box = { min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } };
   let reach = length;
 
   for (const block of blocks) {
-    const hit = rayEntersBox(from, direction, grow(block, DRONE.radius + DRONE.clearance));
+    const hit = rayEntersBox(
+      from,
+      direction,
+      growInto(grown, block, DRONE.radius + DRONE.clearance),
+    );
 
     if (hit !== null && hit < reach) {
       reach = hit;

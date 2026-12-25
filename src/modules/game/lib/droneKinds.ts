@@ -8,7 +8,8 @@ import {
 } from '@/modules/game/lib/weaponRegistry';
 
 /*
- * A module of its own, not `lib/game.ts`, though the step is what reads it most: the loadout
+ * A module of its own, not the step's (`lib/game.ts`, whose tables keep what it makes:
+ * `fighterTablesOf`, `lib/step/tables.ts`), though the step is what reads it most: the loadout
  * screen reads it too (each type's numbers on its card), and importing it from `lib/game.ts` put
  * the whole step in the first page a player loads.
  */

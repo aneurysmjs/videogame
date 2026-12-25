@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { PhysicsWorld } from '@/modules/game/engine/physicsWorld';
-import type { GameSetup, GameState } from '@/modules/game/lib/game';
+import type { GameSetup } from '@/modules/game/lib/step/setup';
+import type { GameState } from '@/modules/game/lib/step/state';
 import type { Tuning } from '@/modules/game/lib/tuning';
 
 /** What every view draws from, once a frame, after the steps. */

@@ -50,23 +50,7 @@ import {
 } from '@/modules/game/lib/clock';
 import { type Content, defaultTuning, type Loadout } from '@/modules/game/lib/content';
 import { type EnemyMode, spawningTypes } from '@/modules/game/lib/enemies';
-import {
-  aimSpeedOf,
-  aimTurnOf,
-  createGameState,
-  type GameEvent,
-  type GamePorts,
-  gameSetup,
-  type GameState,
-  respawnEnemies,
-  resquadGame,
-  resquadSetup,
-  retuneGame,
-  crosshairPoint,
-  retuneSetup,
-  scopeOf,
-  stepGame,
-} from '@/modules/game/lib/game';
+import { type GamePorts, stepGame } from '@/modules/game/lib/game';
 import { inHand } from '@/modules/game/lib/inventory';
 import { tiltWithin } from '@/modules/game/lib/mouse';
 import { wrapAngle } from '@/modules/game/lib/orbit';
@@ -85,6 +69,16 @@ import {
   zoomedFieldOfView,
 } from '@/modules/game/lib/scope';
 import type { GameStats } from '@/modules/game/lib/stats';
+import type { GameEvent } from '@/modules/game/lib/step/events';
+import { aimSpeedOf, aimTurnOf, crosshairPoint, scopeOf } from '@/modules/game/lib/step/readouts';
+import { gameSetup, resquadSetup, retuneSetup } from '@/modules/game/lib/step/setup';
+import {
+  createGameState,
+  type GameState,
+  respawnEnemies,
+  resquadGame,
+  retuneGame,
+} from '@/modules/game/lib/step/state';
 import type { Tuning } from '@/modules/game/lib/tuning';
 
 export interface Game {

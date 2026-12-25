@@ -27,9 +27,11 @@ import { characterTuningOf } from '@/modules/game/lib/character';
 import { STEP } from '@/modules/game/lib/clock';
 import { droneKindsOf } from '@/modules/game/lib/droneKinds';
 import { spawningTypes } from '@/modules/game/lib/enemies';
-import { type GameSetup, type GameState, gunsOf, herHeats } from '@/modules/game/lib/game';
 import { keptFor } from '@/modules/game/lib/kept';
 import { EMPTY_SHOTS } from '@/modules/game/lib/shooting';
+import { herHeats } from '@/modules/game/lib/step/readouts';
+import { type GameSetup, gunsOf } from '@/modules/game/lib/step/setup';
+import type { GameState } from '@/modules/game/lib/step/state';
 import { isAlive } from '@/modules/game/lib/vitals';
 import { carriedBy, droneWeaponOf, laserOf, weaponOf } from '@/modules/game/lib/weaponRegistry';
 

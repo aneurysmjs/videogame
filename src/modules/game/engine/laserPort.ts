@@ -8,8 +8,8 @@ import {
 } from '@/modules/game/engine/fragments';
 import type { LaserBeamView } from '@/modules/game/engine/laserBeam';
 import { type LaserPort, PIECE_KIND } from '@/modules/game/lib/cuttables';
-import { ENEMY_CUTTABLE, ROCKET_CUTTABLE } from '@/modules/game/lib/game';
 import { facesCut } from '@/modules/game/lib/laser';
+import { ENEMY_CUTTABLE, ROCKET_CUTTABLE } from '@/modules/game/lib/step/cuttables';
 
 /** The views the laser works on: what draws each kind of thing it cuts, and its own beam. */
 export interface LaserPortParams {

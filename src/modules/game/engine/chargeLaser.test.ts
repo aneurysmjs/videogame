@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createChargeLaserView } from '@/modules/game/engine/chargeLaser';
 import { TEST_CHARGE, TEST_CHARGED_RIFLE, TEST_GUN } from '@/modules/game/lib/fixtures';
-import type { Charging } from '@/modules/game/lib/game';
 import type { Vec3 } from '@/modules/game/lib/level';
+import type { Charging } from '@/modules/game/lib/step/state';
 
 const vec = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const MUZZLE = vec(0, 1.3, 5);

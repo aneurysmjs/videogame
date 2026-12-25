@@ -77,33 +77,7 @@ import {
   lasting,
   NO_FRAGMENTS,
 } from '@/modules/game/lib/fragments';
-import {
-  type AimRay,
-  aimAreaOf,
-  aimSpeedOf,
-  aimTurnOf,
-  chargeOf,
-  createGameState,
-  type GameEvent,
-  type GameInput,
-  type GameSetup,
-  gameSetup,
-  type GameState,
-  type GameStep,
-  herHeats,
-  herMagazines,
-  projectilesOf,
-  reloadingInHand,
-  resquadGame,
-  resquadSetup,
-  scopeOf,
-  crosshairPoint,
-  retuneGame,
-  retuneSetup,
-  spreadOf,
-  squadOf,
-  stepGame,
-} from '@/modules/game/lib/game';
+import { type GameStep, stepGame } from '@/modules/game/lib/game';
 import {
   arcAhead,
   grenadeSettingsOf,
@@ -153,6 +127,34 @@ import {
   type Trigger,
 } from '@/modules/game/lib/shooting';
 import { CLATTER, LOOP_NAMES, SIZZLE } from '@/modules/game/lib/sound';
+import type { GameEvent } from '@/modules/game/lib/step/events';
+import type { AimRay, GameInput } from '@/modules/game/lib/step/input';
+import {
+  aimAreaOf,
+  aimSpeedOf,
+  aimTurnOf,
+  chargeOf,
+  herHeats,
+  herMagazines,
+  reloadingInHand,
+  scopeOf,
+  crosshairPoint,
+  spreadOf,
+} from '@/modules/game/lib/step/readouts';
+import {
+  type GameSetup,
+  gameSetup,
+  resquadSetup,
+  retuneSetup,
+  squadOf,
+} from '@/modules/game/lib/step/setup';
+import {
+  createGameState,
+  type GameState,
+  resquadGame,
+  retuneGame,
+} from '@/modules/game/lib/step/state';
+import { projectilesOf } from '@/modules/game/lib/step/tables';
 import { distanceToLine } from '@/modules/game/lib/tactics';
 import {
   type BoxLaserPort,
