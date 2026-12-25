@@ -180,6 +180,9 @@ export const salvoTuningSchema = groupSchema(TUNING_FIELDS.salvos);
 /** How long a weapon's charge takes, as the editor changes it: its rows (`TUNING_FIELDS.charges`). */
 export const chargeTuningSchema = groupSchema(TUNING_FIELDS.charges);
 
+/** What a weapon's scope shows, and how quickly: the editor's rows (`TUNING_FIELDS.scopes`). */
+export const scopeTuningSchema = groupSchema(TUNING_FIELDS.scopes);
+
 /**
  * A weapon's charge in its file: the editor's rows, and the look of the laser it shows while it
  * charges, if it shows one (its file's alone, as a magazine's reserve is): a colour, and a core
@@ -416,6 +419,7 @@ export const weaponDefinitionSchema = z.strictObject({
   grenade: grenadeSchema.optional(),
   salvo: strictGroupSchema(TUNING_FIELDS.salvos).optional(),
   charge: chargeSchema.optional(),
+  scope: strictGroupSchema(TUNING_FIELDS.scopes).optional(),
 }) satisfies z.ZodType<WeaponDefinition>;
 
 /** The keys `T` may lack. */

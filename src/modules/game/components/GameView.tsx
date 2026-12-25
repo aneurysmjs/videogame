@@ -195,6 +195,8 @@ export const GameView: FC<GameViewProps> = ({
   const [charge] = useState(() => createLatest(0));
   /** How far round the crosshair the aim area of the weapon in her hand reaches, in pixels. */
   const [aimArea] = useState(() => createLatest(0));
+  /** Whether she looks through a scope: its red dot takes the crosshair's place. */
+  const [scoped] = useState(() => createLatest(false));
   /** What her drones' interceptors have left: none until a game says what its squad holds. */
   const [interceptors] = useState(() => createLatest<SquadAmmo>(NO_SQUAD_AMMO));
   const [loading] = useState(() => createLatest<AssetProgress>({ loaded: 0, total: 0 }));
@@ -256,6 +258,7 @@ export const GameView: FC<GameViewProps> = ({
           onSpread: spread.set,
           onCharge: charge.set,
           onAimArea: aimArea.set,
+          onScoped: scoped.set,
           onInterceptors: interceptors.set,
           // Only the admin's tools show what frames cost; for everyone else nothing is measured.
           onStats,
@@ -450,7 +453,7 @@ export const GameView: FC<GameViewProps> = ({
         {playing && (
           <>
             <AimAreaRing radius={aimArea} charge={charge} weapon={weapon} />
-            <Crosshair spread={spread} weapon={weapon} />
+            <Crosshair spread={spread} weapon={weapon} scoped={scoped} />
             <ChargeIndicator charge={charge} aimArea={aimArea} />
             <PlayerHud hud={hud} maxHealth={maxHealth} enemiesDown={enemiesDown}>
               <InterceptorAmmo ammo={interceptors} />

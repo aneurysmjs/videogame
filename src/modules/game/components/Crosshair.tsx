@@ -15,6 +15,11 @@ interface CrosshairProps {
    * way, until the weapon picked is up and can fire. Without them, it never dims.
    */
   weapon?: Latest<WeaponHud>;
+  /**
+   * Whether she looks through a scope (`GameEvents.onScoped`): its red dot takes the crosshair's
+   * place. Without it, she never does.
+   */
+  scoped?: Latest<boolean>;
   className?: string;
 }
 
@@ -28,13 +33,49 @@ const TICK = 6;
  * to and what she faces (the camera's ray through the middle, `aimRay` in
  * `engine/createGame.ts`). With a weapon that spreads, its four ticks open to the edge of where
  * the next shot may land, as she fires, moves and jumps; while she switches weapons it is dimmed,
- * as nothing fires. Put it over the game's element, in the box it fills. Only a mark: it takes no
- * pointer and says nothing to a screen reader.
+ * as nothing fires. Through a scope, a red dot in the middle of its lens takes its place, as a
+ * scope's reticle (the spread is still there, unmarked). Put it over the game's element, in the box
+ * it fills. Only a mark: it takes no pointer and says nothing to a screen reader.
  */
-export const Crosshair: FC<CrosshairProps> = ({ weapon, ...props }) =>
+export const Crosshair: FC<CrosshairProps> = ({ scoped, ...props }) =>
+  scoped ? <ScopedCrosshair scoped={scoped} {...props} /> : <Aim {...props} />;
+
+interface ScopedCrosshairProps extends Omit<CrosshairProps, 'scoped'> {
+  scoped: Latest<boolean>;
+}
+
+/** The scope's red dot while she looks through one, else the crosshair: only this reads it. */
+const ScopedCrosshair: FC<ScopedCrosshairProps> = ({ scoped, ...props }) =>
+  useLatest(scoped) ? <ScopeDot className={props.className} /> : <Aim {...props} />;
+
+interface ScopeDotProps {
+  className?: string;
+}
+
+/** A small red dot, glowing, in the middle of the box it fills: a scope's reticle. */
+const ScopeDot: FC<ScopeDotProps> = ({ className }) => (
+  <svg
+    aria-hidden
+    data-scoped
+    viewBox="-6 -6 12 12"
+    width={12}
+    height={12}
+    className={cn(
+      'pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 fill-destructive drop-shadow-[0_0_4px_var(--color-destructive)]',
+      className,
+    )}
+  >
+    <circle r="3" />
+  </svg>
+);
+
+type AimProps = Omit<CrosshairProps, 'scoped'>;
+
+/** The crosshair, dimmed in a switch when it is told of her weapons. */
+const Aim: FC<AimProps> = ({ weapon, ...props }) =>
   weapon ? <SwitchingCrosshair weapon={weapon} {...props} /> : <Ticks {...props} />;
 
-interface SwitchingCrosshairProps extends Omit<CrosshairProps, 'weapon'> {
+interface SwitchingCrosshairProps extends Omit<AimProps, 'weapon'> {
   weapon: Latest<WeaponHud>;
 }
 
@@ -46,7 +87,7 @@ const SwitchingCrosshair: FC<SwitchingCrosshairProps> = ({ weapon, className, ..
   />
 );
 
-type TicksProps = Omit<CrosshairProps, 'weapon'>;
+type TicksProps = Omit<AimProps, 'weapon'>;
 
 /** The ticks, opened to the spread when there is one. */
 const Ticks: FC<TicksProps> = ({ spread, className }) =>

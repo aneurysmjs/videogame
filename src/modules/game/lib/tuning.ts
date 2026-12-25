@@ -14,6 +14,7 @@ import type { AimTuning, AimTunings } from '@/modules/game/lib/mouse';
 import type { RecoilTuning, RecoilTunings } from '@/modules/game/lib/recoil';
 import type { LauncherSettings, LauncherSettingTunings } from '@/modules/game/lib/rockets';
 import type { SalvoTuning, SalvoTunings } from '@/modules/game/lib/salvo';
+import type { ScopeTuning, ScopeTunings } from '@/modules/game/lib/scope';
 import type { WeaponTuning, WeaponTunings } from '@/modules/game/lib/weapon';
 
 /**
@@ -106,6 +107,12 @@ export interface Tuning {
    */
   charges: ChargeSettingTunings;
   /**
+   * What each weapon she looks through shows, and how quickly it comes up to her eye, by its
+   * weapon's id: only the weapons with one (`WeaponDefinition.scope`: her PTR41 and her assault
+   * rifle). Seen only.
+   */
+  scopes: ScopeTunings;
+  /**
    * What each type of enemy sounds like (`lib/enemySounds.ts`): picked in the editor, not
    * sliders, so it has no rows in `TUNING_FIELDS`.
    */
@@ -130,7 +137,8 @@ export type TuningGroup =
   | 'switches'
   | 'grenades'
   | 'salvos'
-  | 'charges';
+  | 'charges'
+  | 'scopes';
 
 /** The groups that hold a weapon's settings, by its id: the Weapons section's parts. */
 export const WEAPON_GROUPS = [
@@ -147,6 +155,7 @@ export const WEAPON_GROUPS = [
   'grenades',
   'salvos',
   'charges',
+  'scopes',
 ] as const;
 
 export type WeaponGroup = (typeof WEAPON_GROUPS)[number];
@@ -845,6 +854,31 @@ const CHARGE_FIELDS: Fields<ChargeSettings> = [
   },
 ];
 
+/**
+ * A scope: how many times nearer its lens shows what she aims at, and how long it takes to come up
+ * to her eye (and to go back down). Seen only: nothing of it changes where her shots go.
+ */
+const SCOPE_FIELDS: Fields<ScopeTuning> = [
+  {
+    key: 'zoom',
+    label: 'tuning.scopes.zoom.label',
+    hint: 'tuning.scopes.zoom.hint',
+    min: 1.5,
+    max: 8,
+    step: 0.25,
+    unit: '×',
+  },
+  {
+    key: 'time',
+    label: 'tuning.scopes.time.label',
+    hint: 'tuning.scopes.time.hint',
+    min: 0.05,
+    max: 0.6,
+    step: 0.01,
+    unit: 's',
+  },
+];
+
 /** The rows of every group. */
 export interface TuningFields {
   characters: Fields<CharacterTuning>;
@@ -864,6 +898,7 @@ export interface TuningFields {
   grenades: Fields<GrenadeSettings>;
   salvos: Fields<SalvoTuning>;
   charges: Fields<ChargeSettings>;
+  scopes: Fields<ScopeTuning>;
 }
 
 /**
@@ -872,7 +907,7 @@ export interface TuningFields {
  * `characters.<character>.<key>`; the drones' at `drones.<type of drone>.<key>`; the weapons' at
  * `weapons.<weapon>.<key>`, and
  * the other weapons' groups (`WEAPON_GROUPS`: fires, hitscans, launchers, magazines, heats,
- * recoils, handlings, aims, switches, grenades, salvos, charges) at `<group>.<weapon>.<key>`, for the
+ * recoils, handlings, aims, switches, grenades, salvos, charges, scopes) at `<group>.<weapon>.<key>`, for the
  * weapons that have one.
  */
 export const TUNING_FIELDS: TuningFields = {
@@ -1095,6 +1130,7 @@ export const TUNING_FIELDS: TuningFields = {
   grenades: GRENADE_FIELDS,
   salvos: SALVO_FIELDS,
   charges: CHARGE_FIELDS,
+  scopes: SCOPE_FIELDS,
 };
 
 /**

@@ -211,7 +211,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   changes, read off the state after each step with `chargeOf`; `onAimArea(pixels)` the
   `AimAreaRing` and whether the `ChargeIndicator` gives way to it: how far round the crosshair the aim area of
   the weapon in her hand reaches, in half pixels, 0 for none, when it changes and on a new
-  game's first frame, read with `aimAreaOf`).
+  game's first frame, read with `aimAreaOf`, through a scope at its zoom; `onScoped(scoped)` the
+  `Crosshair`'s red dot: whether she looks through a scope, once its lens is half shown, when it
+  changes).
   When the
   HUD needs more
   game state, add a callback there; React never touches three.js objects. The score and health

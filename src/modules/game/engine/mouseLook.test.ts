@@ -123,6 +123,34 @@ describe('createMouseLook', () => {
     expect(mouse.readTrigger()).toEqual({ held: false, pressed: false });
   });
 
+  it('holds the scope while the right button is down, and only while the pointer is locked', () => {
+    press({ button: 2, buttons: 2 });
+    // That click only took the mouse.
+    expect(mouse.scoping()).toBe(false);
+
+    press({ button: 2, buttons: 2 });
+    expect(mouse.scoping()).toBe(true);
+
+    pointer('pointerup', { button: 2, buttons: 0 });
+    expect(mouse.scoping()).toBe(false);
+  });
+
+  it('lets go of the scope when the lock is lost, the focus goes or the pointer is cancelled', () => {
+    mouse.lock();
+    press({ button: 2, buttons: 2 });
+    setLock(null);
+    expect(mouse.scoping()).toBe(false);
+
+    mouse.lock();
+    press({ button: 2, buttons: 2 });
+    target.dispatchEvent(new FocusEvent('blur'));
+    expect(mouse.scoping()).toBe(false);
+
+    press({ button: 2, buttons: 2 });
+    pointer('pointercancel', {});
+    expect(mouse.scoping()).toBe(false);
+  });
+
   it('is not told of a lock on another element', () => {
     setLock(document.body);
 

@@ -104,7 +104,7 @@ describe('tuningSchema', () => {
         DEFAULT_TUNING.fires[weapon],
       ]),
       // And every weapon with a part (rockets, a magazine, a recoil, a handling, an aim, a switch,
-      // grenades, a salvo) has all of it.
+      // grenades, a salvo, a scope) has all of it.
       ...(
         [
           'launchers',
@@ -115,6 +115,7 @@ describe('tuningSchema', () => {
           'switches',
           'grenades',
           'salvos',
+          'scopes',
         ] as const
       ).flatMap((group) =>
         Object.entries(DEFAULT_TUNING[group]).map(
@@ -291,18 +292,22 @@ describe('parseSavedTuning', () => {
           { ...charge, duration: 2 },
         ]),
       ),
+      scopes: Object.fromEntries(
+        Object.entries(DEFAULT_TUNING.scopes).map(([id, scope]) => [id, { ...scope, zoom: 5 }]),
+      ),
     };
 
     expect(parseSavedTuning(saved(tuning))).toEqual(tuning);
   });
 
-  it('reads a draft saved before weapons had magazines, recoils, grenade rows, salvos and charges: theirs are the defaults', () => {
+  it('reads a draft saved before weapons had magazines, recoils, grenade rows, salvos, charges and scopes: theirs are the defaults', () => {
     const {
       magazines: _m,
       recoils: _r,
       grenades: _g,
       salvos: _s,
       charges: _c,
+      scopes: _o,
       ...before
     } = DEFAULT_TUNING;
     const read = parseSavedTuning(
@@ -313,6 +318,8 @@ describe('parseSavedTuning', () => {
     expect(read.recoils).toEqual(DEFAULT_TUNING.recoils);
     expect(read.salvos).toEqual(DEFAULT_TUNING.salvos);
     expect(read.charges).toEqual(DEFAULT_TUNING.charges);
+    expect(Object.keys(DEFAULT_TUNING.scopes)).not.toEqual([]);
+    expect(read.scopes).toEqual(DEFAULT_TUNING.scopes);
     expect(read.grenades).toEqual(DEFAULT_TUNING.grenades);
     expect(read.characters[HER].speed).toBe(4);
   });

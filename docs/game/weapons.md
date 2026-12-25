@@ -13,8 +13,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`mode`, `rate`: how it fires, see below), and, if it has them, its `magazine` (`rounds`, `reload`, and a `reserve` of spare rounds if it keeps one: the reserve hers only), its `hitscan` (`range`: shots that hit at once in her hands, where an enemy's fly), its `heat` (`beam`, `cool`: a beam only), its `recoil` (`kick`,
     `climb`, `view`, `settle`: only seen), its `handling` (its recoil in the rules and its
     spread: a gun of hers only, see "How her weapons handle"), its `aim` (`speed`: how fast the
-    mouse aims with it) and its `switch` (`equip`, `unequip`: how fast she takes it up and puts it
-    away, see "Switching her weapons"). A character's definition says
+    mouse aims with it), its `switch` (`equip`, `unequip`: how fast she takes it up and puts it
+    away, see "Switching her weapons") and its `scope` (`zoom`, `time`: what she sees through it,
+    only seen, see "Looking through a scope"). A character's definition says
     `"weapon": "compact-gun"`, so **changing a character's weapon is one line**
     (`weapons.test.ts` shows it with the runner carrying a weapon that is not its own).
     `carriedBy(character, weapons)` (the
@@ -1095,6 +1096,39 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `components/ControlsList.test.tsx`, `infra/tuning.schema.test.ts` and the loadout's
     `weaponStats.test.ts`, on the fixtures `TEST_CHARGE`, `TEST_CHARGE_FIRE`, `TEST_ONE_ROUND` and
     `TEST_CHARGED_RIFLE` (in no content until a test puts it in).
+  - **Its scope** (3.5×, up in 0.25 s; see "Looking through a scope"): its circle and its charge
+    on the border are drawn in the lens at the zoom, so the circle is 127 px there.
+- **Looking through a scope** (`lib/scope.ts`, `engine/scope.ts`; the owner's request of
+  2026-12-24): the right button held with a weapon that has a `scope` takes the camera to her
+  eye, behind a round lens that shows what she aims at `zoom` times nearer. What the player sees
+  is in [controls-and-camera.md](controls-and-camera.md), "Through a scope".
+  - **One more part of a weapon, only seen**: its file says `"scope": { "zoom": 3.5, "time": 0.25 }`
+    (`ScopeTuning`: how many times nearer, and the seconds it takes to come up, as many to go
+    down): the PTR41 3.5× in 0.25 s, her assault rifle 2× in 0.18 s (an enemy carrying it never
+    looks through it). The rules never read it but to say which scope she may look through
+    (`scopeOf`, `lib/game.ts`: the weapon in her hand's, none in a switch or while she is down,
+    kept through a reload). Her shots, their spread, her moves and the aim ray are as without it,
+    and nothing of it is in `GameState`: a game replays the same. Online, nothing of it (the
+    rules hash, `b0560499eb5143e6`, did not change).
+  - **The editor**: its Scope part (`Tuning.scopes`, `SCOPE_FIELDS`: Zoom, 1.5 to 8×, and Time,
+    0.05 to 0.6 s), under Aim; Export and Save to project write it, and a draft saved before it
+    takes the files'. The registry gives it with the weapon (`TunedWeapon.scope`, `null` for none).
+  - **The controls**: Help names it on the keys of the weapons that have one
+    (`WeaponSlot.scoped`, `game.controls.scope`, Right click).
+  - **What it changed**: the content (two weapons' files), so the content hash went from
+    `1325fde19c101069` to `60b5549e94841334` and the levels' content versions with it:
+    leaderboard bests start again, and the game server's bundle, which holds the content,
+    changed, so a merge redeploys it.
+  - **Tested**: `lib/scope.test.ts` (how far up, the camera's move and the lens's, the zooms and
+    fields of view, the mouse's speed, the eye's place, the turn that keeps the crosshair's point
+    under it), `lib/game.test.ts` (`scopeOf`, `crosshairPoint`), `lib/mouse.test.ts` and
+    `engine/mouseLook.test.ts` (the right button), `engine/scope.test.ts` (the passes: none but
+    the frame while down, the lens before the eyepiece, the target's size, the shadows reused,
+    the rear's colours, the rig rising), `engine/hudReports.test.ts` (`onScoped`, the circle at
+    the zoom), `components/Crosshair.test.tsx` (the dot), `components/ControlsList.test.tsx`,
+    `lib/hud.test.ts`, `lib/weaponRegistry.test.ts`, `infra/tuning.schema.test.ts` and the
+    editor's `EditorSidebar.test.tsx`, on the fixtures `TEST_SCOPE` (4×, 0.2 s) and
+    `TEST_SCOPED_GUN` (her gun with it, in no content until a test puts it in).
 - **Rocket launcher** (`lib/rockets.ts`, `engine/rockets.ts`,
   `content/weapons/rocket-launcher.json`): a weapon with a `launcher` (a `LauncherTuning`) fires
   rockets, not shots.

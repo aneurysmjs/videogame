@@ -167,7 +167,8 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     (a beam that heats: Beam time, Cooling time), Recoil, Handling (a gun of hers that climbs
     and spreads, her assault rifle: Spread, Spread per shot, Most firing spread, Moving spread,
     Jumping spread, Vertical recoil, Horizontal recoil, Recovery), Aim (her weapons: Aim speed,
-    a share of the camera's mouse speed), Switch (her weapons: Equip speed and Unequip speed,
+    a share of the camera's mouse speed), Scope (a weapon she looks through, the PTR41 and her
+    assault rifle: Zoom, 1.5 to 8×, and Time, 0.05 to 0.6 s, to bring it up), Switch (her weapons: Equip speed and Unequip speed,
     1 to 20 /s, how fast she takes it up and puts it away), Rockets (a launcher), Salvo and
     Grenades (a grenade launcher), put back by the
     same resets. "Carried by" counts her launcher, grenade launcher and laser as hers (`carriersOf`),

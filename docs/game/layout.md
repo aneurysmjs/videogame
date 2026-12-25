@@ -87,7 +87,9 @@ src/modules/game/
                 #   projectilesOf
                 #   (what each launcher fires, as tuned now), blastOf; aimTurnOf, spreadOf
                 #   and aimSpeedOf (what the weapon in her hand's handling and aim mean for
-                #   the view, the crosshair and the mouse)
+                #   the view, the crosshair and the mouse); scopeOf (the scope she may look
+                #   through: none in a switch or while down) and crosshairPoint (what the
+                #   crosshair is on, for the view to keep under it)
     inventory.ts # her weapons on their keys and the switch between them (phase 10): Carried
                 #   (her loadout's weapons in key order: GameSetup.carried), WeaponKey,
                 #   WEAPON_KEYS, onKey, inHand,
@@ -124,8 +126,9 @@ src/modules/game/
     mouse.ts    # mouse aiming with a locked pointer: movement → turn and tilt (pointerMove, at
                 #   the camera's mouseSpeed, between its tilts), the buttons; retuneMouse (new
                 #   settings under a game), lookFrom (put it at a view); the left button is
-                #   the trigger, the right does nothing; AimTuning (a weapon's aim speed) and
-                #   aimingAt (the settings at that share of the mouse speed)
+                #   the trigger, the right the scope (held); tiltWithin (a tilt held between
+                #   the camera's tilts); AimTuning (a weapon's aim speed) and aimingAt (the
+                #   settings at that share of the mouse speed)
     cameraCollision.ts # keeps the camera in front of blocks and over the floor, and over her
                 #   shoulder short of a block (clearShoulder); fades the character up close
     ray.ts      # ray vs box (slab test) and clear lines of sight, shared by camera collision,
@@ -216,6 +219,12 @@ src/modules/game/
                 #   TrailStyle): dropsAlong (a puff every so far), trails (a grenade only flying
                 #   fast), trailPuff (a puff as it ages, and as its grenade goes)
     shake.ts    # the camera shaken by a blast, on real time: feltAt, jolt, settle, shakeTurn
+    scope.ts    # looking through a weapon's scope, only seen (ScopeTuning: zoom, time; SCOPE):
+                #   scopeShare (how far up, on real time), raisedAt and lensAt (the camera's
+                #   move and the lens shown, as it comes up), zoomAt, zoomedFieldOfView,
+                #   lensFieldOfView, scopedAimSpeed (the mouse slowed by the zoom), sightPlace
+                #   (the camera from her shoulder to her eye), sightPivot, turnToward and
+                #   moveProgress (what the crosshair is on kept under it through the move)
     handling.ts # how her weapons handle (HandlingTuning; Handling: up, right, bloom, kept in a
                 #   weapon's record): climb (a shot's kick, rolled), recover (back once it stops
                 #   firing), coneOf and movingShare (the spread now), turnAim (the aim ray turned
@@ -371,9 +380,13 @@ src/modules/game/
                    #   what is only seen: a blast's shake (jolt), her shot's kick (kick) and her
                    #   weapon's turn of her aim between two steps (aimed); turn
     hudReports.ts  # createHudReports: what the HUD is told of her weapons, her spread, her
-                   #   charge, her aim area and her drones' interceptors, read off the state a
-                   #   frame and said when it changes (HudEvents: onWeapon, onSpread, onCharge,
-                   #   onAimArea, onInterceptors)
+                   #   charge, her aim area, her drones' interceptors and whether she looks
+                   #   through a scope, read off the state a frame and said when it changes
+                   #   (HudEvents: onWeapon, onSpread, onCharge, onAimArea, onInterceptors,
+                   #   onScoped)
+    scope.ts       # createScopeView: a scope drawn while she looks through it (draw): the
+                   #   scene again into a round lens at its zoom (a render target, the shadows
+                   #   reused), then the eyepiece and the weapon's rear over the frame; dispose
     laserPort.ts   # createLaserPort: the laser's work on the meshes on screen (LaserPort): each
                    #   kind of thing it cuts a solid of the view that draws it, its rays met
                    #   with the meshes (createBeamMeet), a cut sliceSolid's, bursting the beam
@@ -391,11 +404,12 @@ src/modules/game/
                    #   setActive, play, bufferDepth, predictionStats, dispose)
     stage.ts       # createStage: the renderer (no shadows on a low tier) and its canvas, the
                    #   scene with its sky, fog and the level (createWorld); fit (the canvas and a
-                   #   camera's aspect to the container, as it resizes); height (the view's, as
-                   #   last measured: a frame reads no layout); dispose
+                   #   camera's aspect to the container, as it resizes); width and height (the
+                   #   view's, as last measured: a frame reads no layout); dispose
     followCamera.ts # createFollowCamera: the camera behind a character, over her shoulder and
                    #   in front of blocks, turned by the mouse (place, aimRay, distance, lens,
-                   #   setLens); what both engines look through
+                   #   setLens; setSight: moved to her eye as a scope comes up); what both
+                   #   engines look through
     frame.ts       # GameFrame (what a frame draws from: the state, and the setup it is played
                    #   on now) and FrameView (sync, dispose);
                    #   MakeOverlay and OverlayParams: what a game lends something drawn over it
@@ -424,7 +438,8 @@ src/modules/game/
     input.ts       # createKeyboardInput: DOM key events → lib/keyboard
     mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger); a click
                    #   locks the pointer to the game (Pointer Lock), Escape lets go; setAimSpeed
-                   #   (the weapon in her hand's share of the mouse speed)
+                   #   (the weapon in her hand's share of the mouse speed); scoping (the right
+                   #   button held)
     shots.ts       # createShotView: draws projectiles (tracers) and impacts
     tracers.ts     # createTracerView: her hitscan shots' tracers, a streak each from the muzzle
                    #   to the hit (lib/tracerLook.ts)
@@ -571,12 +586,12 @@ src/modules/game/
                 #   Scoreboard, DamageFlash, and under them what it is given: InterceptorAmmo,
                 #   what her drones' interceptors have left, a row a kind), WeaponBar (her
                 #   weapons, the reload, a switch), Crosshair (its ticks open to the spread, dim
-                #   during a switch), AimAreaRing (a circle round it, as wide as the aim area
+                #   during a switch, a red dot through a scope), AimAreaRing (a circle round it, as wide as the aim area
                 #   of the weapon in her hand, its border filled as its charge is, dim during a
                 #   switch), ChargeIndicator (a pie by it, filled as the charge is, for a
                 #   weapon with a charge and no aim area) and MouseHint are HUD;
                 #   ControlsList is the keys of the loadout played and what each does (Q, a
-                #   salvo, a charge, the laser), shown by HelpMenu (the Help panel over a paused
+                #   salvo, a charge, a scope, the laser), shown by HelpMenu (the Help panel over a paused
                 #   game: Resume, Back to menu) and by ControlsHint (the Arena's, on the game,
                 #   with Click to play);
                 #   GameToolbar is Help and the menu's button (after any tools); PauseMenu is the

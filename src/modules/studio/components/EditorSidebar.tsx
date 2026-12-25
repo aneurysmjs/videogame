@@ -778,6 +778,7 @@ const PARTS: readonly WeaponPartRow[] = [
   { group: 'recoils', title: 'editor.weapons.recoil' },
   { group: 'handlings', title: 'editor.weapons.handling' },
   { group: 'aims', title: 'editor.weapons.aim' },
+  { group: 'scopes', title: 'editor.weapons.scope' },
   { group: 'switches', title: 'editor.weapons.switch' },
   { group: 'launchers', title: 'editor.weapons.rockets' },
   { group: 'salvos', title: 'editor.weapons.salvo' },

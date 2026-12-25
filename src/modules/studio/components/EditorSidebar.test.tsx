@@ -573,6 +573,34 @@ describe('EditorSidebar', () => {
     expect(within(section).queryByRole('region', { name: 'Handling' })).toBeNull();
   });
 
+  it('tunes what a weapon’s scope shows and how quickly, under its weapon', async () => {
+    const user = userEvent.setup();
+    const { onTuningChange } = renderSidebar();
+    const section = screen.getByRole('region', { name: 'Weapons' });
+    // A weapon she looks through, as shipped.
+    const scoped = CONTENT.weapons.find((weapon) => weapon.scope)!;
+    const [zoom] = TUNING_FIELDS.scopes;
+
+    await choose(user, { name: 'Weapon', option: scoped.label, where: section });
+    const scope = region('Scope', section);
+    expect(within(scope).getAllByRole('slider', { hidden: true })).toHaveLength(
+      TUNING_FIELDS.scopes.length,
+    );
+    (await findSlider('Zoom', scope)).focus();
+    await user.keyboard('{ArrowRight}');
+
+    await vi.waitFor(() => {
+      expect(latest(onTuningChange).scopes[scoped.id].zoom).toBeCloseTo(
+        DEFAULT_TUNING.scopes[scoped.id].zoom + zoom.step,
+      );
+    });
+
+    // A weapon she cannot look through has no such part.
+    const bare = CONTENT.weapons.find((weapon) => !weapon.scope)!;
+    await choose(user, { name: 'Weapon', option: bare.label, where: section });
+    expect(within(section).queryByRole('region', { name: 'Scope' })).toBeNull();
+  });
+
   it('tunes how fast she switches to a weapon and from it, under its weapon', async () => {
     const user = userEvent.setup();
     const { onTuningChange } = renderSidebar();
