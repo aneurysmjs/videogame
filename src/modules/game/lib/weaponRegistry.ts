@@ -226,7 +226,8 @@ export type TunedWeapons = ReadonlyMap<string, TunedWeapon>;
 
 /**
  * Every weapon of `weapons` as `tuning` has it now (`tunedWeapon`), by its id: made when it is
- * asked for, never kept, so it is never behind the tuning.
+ * asked for and never kept here, so it is never behind the tuning. A game keeps the one made for
+ * its setup, for as long as that setup is the one played (`weaponTablesOf`, `lib/step/tables.ts`).
  */
 export function tunedWeapons(
   weapons: readonly WeaponDefinition[],

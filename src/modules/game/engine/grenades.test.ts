@@ -13,15 +13,12 @@ import {
   TEST_LEVEL_DEFINITION,
   TEST_RIFLE,
 } from '@/modules/game/lib/fixtures';
-import {
-  createGameState,
-  type GameInput,
-  type GameSetup,
-  gameSetup,
-  stepGame,
-} from '@/modules/game/lib/game';
+import { stepGame } from '@/modules/game/lib/game';
 import type { Grenade, Grenades } from '@/modules/game/lib/grenades';
 import { ROCKET } from '@/modules/game/lib/rockets';
+import type { GameInput } from '@/modules/game/lib/step/input';
+import { type GameSetup, gameSetup } from '@/modules/game/lib/step/setup';
+import { createGameState } from '@/modules/game/lib/step/state';
 import { createBoxLaserPort } from '@/modules/game/lib/testLaserPort';
 import { facingAlong, sub, unit, UNTURNED, ZERO } from '@/modules/game/lib/vec3';
 

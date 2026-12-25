@@ -1,9 +1,9 @@
 import type { Content, Loadout } from '@/modules/game/lib/content';
 import type { InterceptorKind } from '@/modules/game/lib/drones';
-import type { HerHeats, HerMagazines } from '@/modules/game/lib/game';
 import type { Heat } from '@/modules/game/lib/heat';
 import type { WeaponKey } from '@/modules/game/lib/inventory';
 import { type MagazineReport, reloadShare } from '@/modules/game/lib/magazine';
+import type { HerHeats, HerMagazines } from '@/modules/game/lib/step/readouts';
 import { type WeaponCategory, weaponCategory, weaponOf } from '@/modules/game/lib/weaponRegistry';
 
 /** What the HUD shows of the player, folded from the game's `onPlayerHealth` reports. */

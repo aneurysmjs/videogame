@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import type { ChargeLaser } from '@/modules/game/lib/charge';
 import type { WeaponDefinition } from '@/modules/game/lib/content';
-import type { Charging } from '@/modules/game/lib/game';
 import type { Vec3 } from '@/modules/game/lib/level';
+import type { Charging } from '@/modules/game/lib/step/state';
 
 /**
  * Drawing the warning laser of a weapon she charges, and nothing else: the line the step gives
  * (`GameState.charging`'s `laser`, to the first thing on her aim, as the shot will go), from her
- * muzzle where the weapon is drawn. Where it ends is decided in the rules (`lib/game.ts`, with the
- * hitscan's `scanLine`); nothing drawn here is read by a rule, and it hits nothing.
+ * muzzle where the weapon is drawn. Where it ends is decided in the rules
+ * (`lib/step/parts/weapon.ts`, with the hitscan's `scanLine`); nothing drawn here is read by a
+ * rule, and it hits nothing.
  */
 
 export interface ChargeLaserViewParams {

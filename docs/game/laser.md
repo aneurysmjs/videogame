@@ -26,7 +26,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`things`: each one's id, its pose now and as the step began, its motion, its reach), what
     being cut does to one (`cut`), what a graze does (`burns`), and what its pieces are given
     (`pieces`: a rocket's motor burns on). The game's table is `ENEMY_CUTTABLE` and
-    `ROCKET_CUTTABLE` (`lib/game.ts`), and the pieces are always a kind (`PIECE_KIND`). The
+    `ROCKET_CUTTABLE` (`lib/step/cuttables.ts`), and the pieces are always a kind
+    (`PIECE_KIND`). The
     step gathers the solids (`solidsOf`) and sweeps the beam across them (`sweepLaser`), and
     names no kind. **To make something else cuttable**: a `Cuttable` for it (pure, tested), a
     view with `solid(id, at)` (a `SolidSource`) in `createLaserPort`'s `sources`
@@ -211,7 +212,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     **Their knocks are heard** (R6): a contact closing faster than `FRAGMENTS.knockSpeed`
     (2 m/s) is a `Knock` (where, how fast, the lighter piece's mass), the hardest for each piece
     or pair a step, and `stepFragments` returns them with the pieces.
-  - **In the step** (`stepGame`, `lib/game.ts`), after the shots: the pieces move
+  - **In the step** (`stepGame`'s part 9, `stepLaser` in `lib/step/parts/laser.ts`), after the
+    shots: the pieces move
     (`stepFragments`); the laser is switched; what there is to cut is gathered (`solidsOf`),
     and the beam is cast and followed across it (`sweepLaser`: `sweepBeams` → `meetBeam` →
     `traceStroke`); each cut is made at once (`makeCut`: the port's `slice` → `bodiesAfterCut`,

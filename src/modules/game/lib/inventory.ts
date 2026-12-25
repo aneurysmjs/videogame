@@ -3,8 +3,8 @@
  * of them she has picked, and the switch from one to another, as plain data and pure functions.
  * What a weapon is and does is its own (`TunedWeapon`), and what it has been through its record's
  * (`lib/weaponState.ts`): the inventory knows only which is on which key, and how far a switch has
- * gone. The step puts the two together (`lib/game.ts`): a pick here, then the weapon put away let go
- * of there (`unequip`).
+ * gone. The step puts the two together (`stepArming`, `lib/step/parts/weapon.ts`): a pick here,
+ * then the weapon put away let go of there (`unequip`).
  *
  * **A switch takes time, in the rules**: the weapon in her hands goes away at its own speed
  * (`SwitchTuning.unequip`), then the one picked comes up at its own (`equip`), each counted in the

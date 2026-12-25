@@ -12,7 +12,7 @@ import { type Orbit, wrapAngle } from '@/modules/game/lib/orbit';
  * they are, and the rules never hear of it. The aim stays the ray through the middle of the view,
  * which is the middle of the lens. So nothing of it is in the game's state: the engine holds how far
  * up the scope is (`share`), on real time as the camera goes, and asks the rules only which weapon
- * is in her hand and whether it may be looked through (`scopeOf`, `lib/game.ts`).
+ * is in her hand and whether it may be looked through (`scopeOf`, `lib/step/readouts.ts`).
  *
  * `share` goes from 0 (over her shoulder) to 1 (her eye at the scope) in the scope's `time`, and
  * back as fast. The camera and the weapon come up over all of it (`raisedAt`); the lens shows and

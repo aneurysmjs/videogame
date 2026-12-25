@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { GameEvent } from '@/modules/game/lib/game';
 import {
   clockTime,
   LATE_START_SECONDS,
@@ -8,6 +7,7 @@ import {
   startsTooLate,
   tallyAfter,
 } from '@/modules/game/lib/run';
+import type { GameEvent } from '@/modules/game/lib/step/events';
 
 describe('tallyAfter', () => {
   const health = (value: number): GameEvent => ({ kind: 'health', health: value });

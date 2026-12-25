@@ -220,7 +220,10 @@ Every file of `src/modules/game/` and `src/modules/studio/`, and what it holds:
 - **Physics runs at a fixed 60 Hz** (`tick`, `lib/clock.ts`); rendering interpolates between the
   last two steps. Don't put `dt`-dependent game rules in the render path.
 - **The step is one pure function**: `stepGame(state, { input, dt, setup, ports })` →
-  `{ state, events, cameraYaw }` (`lib/game.ts`). The whole game is one plain object
+  `{ state, events, cameraYaw }` (`lib/game.ts`: the order of its parts alone; what it steps,
+  reads and causes is in `lib/step/`, each part's rules in `lib/step/parts/`, and what a setup
+  gives is kept once a setup in `lib/step/tables.ts`, never made again each step). The whole
+  game is one plain object
   (`GameState`), which goes through JSON and back unchanged (a test holds it: no `Infinity`, no
   key left `undefined`); what it is played on is not state (`GameSetup`); what it causes outside
   itself is

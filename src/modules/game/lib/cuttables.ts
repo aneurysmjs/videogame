@@ -51,7 +51,7 @@ import {
  *   now and the contact comes out in its own frame. A thing quicker than it is thick never
  *   crosses a still beam unmet, and a missile flown through one is traced along its length.
  * - **The world it cuts in** (`CutWorld`) is the step's: whatever the kinds read, and the pieces.
- *   The game's is its enemies and pieces (`lib/game.ts`); a test's can be anything else.
+ *   The game's is its enemies and pieces (`lib/step/cuttables.ts`); a test's can be anything else.
  */
 
 /** Where a thing's frame is in the world: its origin, and how it is turned. */

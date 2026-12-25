@@ -63,7 +63,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       fixtures' types are so (`TEST_TUNING`, `TEST_ROSTER`), so the tests older than bursts
       did not change.
   - **A shot takes a share of its weapon's damage off her** (`EnemyTuning.damageShare`,
-    "Damage share"; `boltDamage` in `lib/game.ts`, the step's part 10), so a weapon she carries
+    "Damage share"; `EnemyFire.damage` in `lib/step/tables.ts`, read by the step's part 10),
+    so a weapon she carries
     too can hurt her less than it hurts them. Her assault rifle takes 25 off an enemy; a
     soldier's round takes 0.12 of that off her (3) and a runner's 0.08 (2), so a whole burst
     (12 and 6) is about what one bolt of the rifles they had took (10 and 5). A rocket takes
@@ -243,8 +244,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     and its own colours (`look`: its body and its lights idle, locked, firing, repairing and off;
     every type has all of them, a colour its capabilities never show included). What the whole squad shares is
     `content/squad.json`: the gap between turns (`volleyGap`). Each `Drone` has a `type`; the
-    squad's lanes are a `SquadPlan` (a type a lane, `squadPlanOf` in `lib/game.ts`: the setup's
-    drones). A new type is a file alone: the
+    squad's lanes are a `SquadPlan` (a type a lane, `squadPlanOf` in `lib/step/setup.ts`: the
+    setup's drones). A new type is a file alone: the
     editor shows it and Save writes it, with no code. Each type's shots fly as a `Flight` of
     their own (`GameState.droneShots`, by type, as the enemies' bolts are), as far as its own
     `range` takes them, at its weapon's speed.

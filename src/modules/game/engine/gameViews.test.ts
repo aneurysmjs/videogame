@@ -9,15 +9,11 @@ import { createAssetStore } from '@/modules/game/infra/assetStore';
 import { STEP } from '@/modules/game/lib/clock';
 import type { Loadout } from '@/modules/game/lib/content';
 import { TEST_CONTENT, TEST_HER_FOUR, TEST_TUNING } from '@/modules/game/lib/fixtures';
-import {
-  createGameState,
-  type GameInput,
-  gameSetup,
-  type GameSetup,
-  type GameState,
-  stepGame,
-} from '@/modules/game/lib/game';
+import { stepGame } from '@/modules/game/lib/game';
 import type { WeaponKey } from '@/modules/game/lib/inventory';
+import type { GameInput } from '@/modules/game/lib/step/input';
+import { gameSetup, type GameSetup } from '@/modules/game/lib/step/setup';
+import { createGameState, type GameState } from '@/modules/game/lib/step/state';
 
 interface Playing {
   setup: GameSetup;

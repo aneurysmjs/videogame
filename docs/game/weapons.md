@@ -97,7 +97,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `null` that it lacks; the magazine is its file's with the editor's rounds and reload over
     it, so a `reserve` stays).
     It is the one place a file and the tuning are put together: the step reads it
-    (`tunedWeaponOf`), and so do the roster (`rosterOf`) and the editor's Export and Save to
+    (`tunedWeaponOf`, `lib/step/tables.ts`: made once a setup and kept while it is the one
+    played, see The step), and so do the roster (`rosterOf`) and the editor's Export and Save to
     project (`tunedContent`), so what is played is what is saved. Before, they each put the two
     together, and the export had left out the fire rate. **Her weapons' runtime state** is a
     record each, by weapon id (`GameState.weapons`, a `WeaponState`, `lib/weaponState.ts`): its
@@ -746,7 +747,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     | Movement while firing          | `lib/handling.test.ts` (wider on the move); new: her shot leaves from where the step moved her, and firing changes nothing of how she moves                                            |
 
   - **Frame rates**: no bug. See the step's "Any frame rate plays the same game".
-  - **The bug, fixed by agreement: a rocket at point-blank** (`rocketShot`, `lib/game.ts`). Her
+  - **The bug, fixed by agreement: a rocket at point-blank** (`rocketShot`,
+    `lib/step/parts/aim.ts`). Her
     launcher's muzzle is 1.05 m from her shoulder. Up against a wall, the crosshair's point is
     nearer her shoulder than that, so the muzzle is in the wall or past it. Fired at 15 points on a
     wall 0.6 m thick, a rocket burst inside it 9 times (where its blast reached no one, her
@@ -1106,7 +1108,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     (`ScopeTuning`: how many times nearer, and the seconds it takes to come up, as many to go
     down): the PTR41 3.5× in 0.25 s, her assault rifle 2× in 0.18 s (an enemy carrying it never
     looks through it). The rules never read it but to say which scope she may look through
-    (`scopeOf`, `lib/game.ts`: the weapon in her hand's, none in a switch or while she is down,
+    (`scopeOf`, `lib/step/readouts.ts`: the weapon in her hand's, none in a switch or while she
+    is down,
     kept through a reload). Her shots, their spread, her moves and the aim ray are as without it,
     and nothing of it is in `GameState`: a game replays the same. Online, nothing of it (the
     rules hash, `b0560499eb5143e6`, did not change).
@@ -1176,7 +1179,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     within a millimetre over a second; `sightedTarget` raises the aim until the predicted
     flight passes through the point aimed at (6 tries at most, to a centimetre), so her rocket
     comes down through the crosshair's point, 30 m off as at 5. The tube tilts up with it
-    (`sightedShot` in `lib/game.ts`: the muzzle pointed at the raised point). A target past its
+    (`sightedShot` in `lib/step/parts/aim.ts`: the muzzle pointed at the raised point). A target
+    past its
     range is aimed at as far as it flies.
   - **Its backblast** (`lib/backblast.ts`): as the rocket leaves, the motor's gas comes out of
     the back of the tube, a cone `backblastLength` long (4 m) and `backblastAngle` wide (60°)

@@ -74,22 +74,56 @@ src/modules/game/
                 #   single steps (stepOnce); STEP, MAX_FRAME_TIME, TIME_SCALE; beatScale: the
                 #   beat of slow motion after a kill, on real time
     game.ts     # the step (see "The step"): stepGame(state, { input, dt, setup, ports }) →
-                #   { state, events, cameraYaw }; GameState (the whole game as plain data),
-                #   GameSetup (what it is played on, the character played included),
-                #   retuneGame (her health and the enemies' under new tuning), squadOf (her
-                #   loadout's drones in lane order, by their types' order), resquadSetup and
-                #   resquadGame (her squad changed in a game going on: the arena's switch),
-                #   squadPlanOf (her drones' lanes, and each type of drone as the rules take
-                #   it: droneKindsOf, in droneKinds.ts), GameInput,
-                #   GameEvent; HerShots and gunsOf
-                #   (the shots of each gun she carries, by its id); ENEMY_CUTTABLE,
-                #   ROCKET_CUTTABLE; switchesOf (her weapons' switches, as tuned now);
-                #   projectilesOf
-                #   (what each launcher fires, as tuned now), blastOf; aimTurnOf, spreadOf
-                #   and aimSpeedOf (what the weapon in her hand's handling and aim mean for
-                #   the view, the crosshair and the mouse); scopeOf (the scope she may look
-                #   through: none in a switch or while down) and crosshairPoint (what the
-                #   crosshair is on, for the view to keep under it)
+                #   { state, events, cameraYaw }, GamePorts and GameStep. The order of its
+                #   eleven parts and nothing else: what it steps, reads and causes, and each
+                #   part's rules, are in step/
+    step/       # what the step is made of, a file each, and its parts (parts/):
+                #   state.ts (GameState, the whole game as plain data, and createGameState;
+                #   HerShots, the shots of each gun she carries, by its id; Charging,
+                #   DroneShots, GameBefore; ownerOf and droneOwnerOf, her as her drones see
+                #   her; retuneGame, her health and the enemies' under new tuning;
+                #   respawnEnemies; resquadGame, her squad changed in a game going on: the
+                #   arena's switch),
+                #   setup.ts (GameSetup, what a game is played on, the character played
+                #   included, and gameSetup; retuneSetup; squadOf, her loadout's drones in
+                #   lane order, by their types' order; resquadSetup; gunsOf, the guns she
+                #   carries, by id; squadPlanOf, her drones' lanes, and each type of drone as
+                #   the rules take it: droneKindsOf, in droneKinds.ts),
+                #   input.ts (GameInput, what she asks of a step, and AimRay),
+                #   events.ts (GameEvent: what a step causes outside itself, an interface a
+                #   kind),
+                #   cuttables.ts (what the laser cuts in a game: ENEMY_CUTTABLE,
+                #   ROCKET_CUTTABLE, GAME_CUTTABLES, and the world they are cut in,
+                #   GameCutWorld),
+                #   tables.ts (what a game reads of its setup again and again, made once a
+                #   setup and kept while that setup lives: keptForEach, kept.ts; see "The
+                #   step". weaponTablesOf: every weapon as tuned, what each launcher fires,
+                #   and the switches, magazines, heats and handlings of those that have one;
+                #   tunedWeaponOf, tunedWeaponsOf, projectilesOf, what each launcher fires as
+                #   tuned now; blastOf; switchesOf, her weapons' switches as tuned now;
+                #   fighterTablesOf: each type of drone as the rules take it, and what each
+                #   type of enemy fires, an EnemyFire, its bolts' speed, lifetime and
+                #   damage; enemyFireOf),
+                #   readouts.ts (what the engine and the HUD read off a game between steps,
+                #   and no step asks: chargeOf, aimAreaOf; aimTurnOf, spreadOf and
+                #   aimSpeedOf, what the weapon in her hand's handling and aim mean for the
+                #   view, the crosshair and the mouse; scopeOf, the scope she may look
+                #   through, none in a switch or while down; crosshairPoint, what the
+                #   crosshair is on, for the view to keep under it; herMagazines,
+                #   reloadingInHand, herHeats, launcherWait),
+                #   parts/ (the parts of the step, each a pure function stepGame calls in
+                #   its order: scene.ts, what they share: StepScene, read by all and changed
+                #   by none, and StepLog, the step's events and noises in the order they
+                #   happened: heard, sounded; GunHit, FiredBackblast, rocketTargets,
+                #   moversOf; weapon.ts, stepArming, part 1: the weapon picked and the
+                #   switch to it, and stepHerWeapon, part 4: her weapons' lifecycle and the
+                #   one in her hand fired; aim.ts, where her shot goes: aimShot,
+                #   sightedShot, rocketShot, coneNow; enemies.ts, stepFoes, part 2;
+                #   drones.ts, stepSquad, part 5: her drones and what their interceptors
+                #   stop; blasts.ts, stepBlasts, parts 6 and 7: the hits, the rockets and
+                #   grenades, their bursts, the backblasts; laser.ts, stepLaser, part 9,
+                #   and aimLaser; vitals.ts, stepSurvival, part 10: the bolts, her drones'
+                #   repair, her health and respawn)
     inventory.ts # her weapons on their keys and the switch between them (phase 10): Carried
                 #   (her loadout's weapons in key order: GameSetup.carried), WeaponKey,
                 #   WEAPON_KEYS, onKey, inHand,
@@ -132,7 +166,8 @@ src/modules/game/
     cameraCollision.ts # keeps the camera in front of blocks and over the floor, and over her
                 #   shoulder short of a block (clearShoulder); fades the character up close
     ray.ts      # ray vs box (slab test) and clear lines of sight, shared by camera collision,
-                #   shooting, enemies and drones
+                #   shooting, enemies and drones: the most called code of a step, its three
+                #   axes spelled out (see "The step", "What a step costs")
     hitscan.ts  # the hitscan engine: castRay, the rules' one ray (the nearest of the blocks,
                 #   the targets and the floor between near and far, and which target);
                 #   HitscanTuning (range)
@@ -287,9 +322,10 @@ src/modules/game/
                 #   Interceptions (each stop kept INTERCEPT.shown to be drawn), outOfAmmo,
                 #   squadAmmo (the HUD's count)
     droneKinds.ts # droneKindsOf: each type of drone as the rules take it (its capabilities,
-                #   its settings as tuned, its weapon as tuned), for the step and for the
-                #   loadout screen's cards: a module of its own, so the screen does not bring
-                #   the whole of game.ts into a player's first page
+                #   its settings as tuned, its weapon as tuned), for the step (which keeps
+                #   what it makes: fighterTablesOf, step/tables.ts) and for the loadout
+                #   screen's cards: a module of its own, so the screen does not bring the
+                #   step into a player's first page
     vitals.ts   # the player's health, out of her character's (maxHealth): freshVitals, damage,
                 #   regen and respawning (stepVitals), repair (what her drones give back, never
                 #   past it, sinceHit left alone), retuneVitals (her health under a new max);
@@ -325,7 +361,9 @@ src/modules/game/
     stats.ts    # frame times for the admin's readout: recordFrame, frameTimes, GameStats;
                 #   meterLaser (the laser's port, its rays and cuts timed), RayCost
     kept.ts     # keptFor(make): make's last answer, given back while it is asked for the very
-                #   same thing; for what a view works out from the setup, asked every frame
+                #   same thing; for what a view works out from the setup, asked every frame.
+                #   keptForEach(make): an answer for every key asked for, kept while the key
+                #   lives (a WeakMap); for what the step works out from each game's setup
     tuning.ts   # what the editor can change (Tuning, DEFAULT_TUNING) and its slider table
     run.ts      # a game as the API keeps it (see Runs): tallyAfter (enemies down, deaths as she
                 #   falls), PlayedGame, runResult, startsTooLate, clockTime

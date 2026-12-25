@@ -21,3 +21,25 @@ interface Kept<K, V> {
   key: K;
   value: V;
 }
+
+/**
+ * `make` remembering its answer for every `key` it was asked for, for as long as that key lives
+ * (a `WeakMap`: a key let go of takes its answer with it). For what is worked out from something
+ * that is replaced rather than changed, when several are in use at once (each game's setup, a
+ * test's many): made once a key, never behind it, and no key pushes another's answer out.
+ */
+export function keptForEach<K extends object, V>(make: (key: K) => V): (key: K) => V {
+  const kept = new WeakMap<K, V>();
+
+  return (key) => {
+    const had = kept.get(key);
+    if (had !== undefined || kept.has(key)) {
+      return had as V;
+    }
+
+    const made = make(key);
+    kept.set(key, made);
+
+    return made;
+  };
+}

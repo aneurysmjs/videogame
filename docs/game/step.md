@@ -26,7 +26,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `characters/<id>.json`); `beatLength` 0 turns it off. A kill by a shot or a rocket is no beat.
 - **The step** (`lib/game.ts`): one step of the whole game is one pure function,
   `stepGame(state, { input, dt, setup, ports })` → `{ state, events, cameraYaw }`. Every rule
-  of the step is in it; `createGame` holds none.
+  of the step is in it and in the parts it calls (`lib/step/parts/`, see "One file holds the
+  order"); `createGame` holds none.
   - **The game is one plain object** (`GameState`): the player, her heading, vitals and aim,
     which of her weapons she picked (`armed`, 1 to 4), the one she had before it (`previousArmed`,
     `null` until her first switch: what Q takes up) and the switch to it while it is not up
@@ -126,6 +127,74 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     included.
   - **The physics engine's world is a port too** (`GamePorts.bodies`, a `BodiesPort`, see The
     physics engine), and optional: none until Rapier has loaded, none in a test that needs none.
+  - **One file holds the order, a file a part its rules** (2026-12-25: `lib/game.ts` was 2,313
+    lines, and is 380). `stepGame` calls the parts in their order and puts the state together;
+    it is the one place the order is written, and the tests that pin it did not change. Each
+    part is a pure function in `lib/step/parts/`, given what it changes of the game as the parts
+    before it left it, and giving back a named result: `stepArming` (part 1's pick and switch)
+    and `stepHerWeapon` (part 4) in `weapon.ts`, with where her shot goes in `aim.ts`;
+    `stepFoes` (part 2) in `enemies.ts`; `stepSquad` (part 5) in `drones.ts`; `stepBlasts`
+    (parts 6 and 7) in `blasts.ts`; `stepLaser` (part 9) in `laser.ts`; `stepSurvival`
+    (part 10) in `vitals.ts`. The rest of part 1 (the camera's yaw, her heading, her move) and
+    parts 3, 8 and 11 are a call or two each, and stay in `stepGame`.
+    - **What the parts share** (`lib/step/parts/scene.ts`): a `StepScene`, made once a step,
+      read by every part and changed by none (the setup, the input, `dt`, whether she was up
+      as the step began, the kept tables, the physics engine's port), and in it a `StepLog`,
+      the one thing every part writes to: the step's events and the noises the next step's
+      enemies hear, each added as it happens (`heard`, `sounded`), so they come out in the
+      order the parts ran. No part returns a list of events to be joined.
+    - **What the step works on has a file each**, in `lib/step/`: the game
+      (`lib/step/state.ts`: `GameState`, `createGameState`, `retuneGame`, `resquadGame`,
+      `respawnEnemies`), what it is played on (`lib/step/setup.ts`: `GameSetup`, `gameSetup`,
+      `retuneSetup`, `resquadSetup`, `squadPlanOf`), what she asks (`lib/step/input.ts`), what
+      it causes (`lib/step/events.ts`), what the laser cuts in it (`lib/step/cuttables.ts`),
+      and what the engine and the HUD read off it between steps (`lib/step/readouts.ts`:
+      `chargeOf`, `spreadOf`, `scopeOf`, `herMagazines` and the rest). `lib/game.ts` exports
+      `stepGame`, its `StepGameParams`, `GamePorts` and `GameStep`, and nothing else: each
+      name is imported from the file that owns it.
+    - **What a setup gives is worked out once a setup** (`lib/step/tables.ts`). Every weapon
+      as tuned, what each launcher fires, the switches, magazines, heats and handlings of those
+      that have one (`weaponTablesOf`), each type of drone as the rules take it and what each
+      type of enemy fires (`fighterTablesOf`: an `EnemyFire`, its bolts' speed, lifetime and
+      the share of its weapon's damage they take off her) are made the first time a setup is
+      asked for them and kept for as long as it lives (`keptForEach`, `lib/kept.ts`: a
+      `WeakMap` by the setup itself). A setup is replaced, never changed (`retuneSetup`,
+      `resquadSetup`, a new mode), so new tuning is a new setup with tables of its own, and
+      none is ever behind its tuning. Before, the step made every one of them again sixty
+      times a second, and each read between steps (`scopeOf`, `spreadOf`, the HUD's) made
+      the weapon it asked about again. The weapons' tables never throw, so the readouts may
+      ask them of any content; the fighters' are the step's alone, and say so for a type of
+      enemy whose weapon is not there, as the step did.
+    - **The split changed nothing played**: eight scripted games (the fixtures twice, and the
+      yard, the courtyard and the arena with each character, her four weapons, rockets and
+      grenades on Rapier, the laser cutting, drones of every type; 28,200 steps) were
+      stepped before and after, every step's state, events, yaw and readouts hashed in a
+      form that tells `-0` from `0`, a missing key from an `undefined` one and one order of
+      keys from another: the same hash at every step. The content hash did not change. The
+      rules hash did, from `b0560499eb5143e6` to `9f038ea763f44781`, for `lib/ray.ts` alone
+      (below): the game server is built again by the merge, and a page loaded before it says
+      a new version is out.
+    - **What a step costs** (measured on 2026-12-25: an M1 Pro on battery, Node 26.13, the
+      game's rules bundled as the game server's are, the same eight games, the step timed
+      alone, three runs each turn about; the mean of the eight): 110 µs a step before and
+      82 µs after, the median 82 and 60, the slowest step in a hundred 607 and 438, and what
+      a step leaves for the garbage collector 227 KB and 181 KB. The yard is the heaviest
+      level: with her, 135 µs and 99 µs, 1,048 and 726 at the slowest in a hundred. A frame
+      has 16.7 ms. What came off, in three places. The kept tables: 14% of the mean and 11%
+      of the garbage. The drones' way round the blocks (`reachable`, `lib/drones.ts`), which
+      made a box for every block of the level for every drone every step and now writes
+      into one: it left 43 KB a step, and leaves 8. And `lib/ray.ts`, the most called code
+      of a step (every enemy's line of sight and every drone's way, asked of every block):
+      `rayEntersBox` walked a list of its three axes for each box and `clearLine` made a
+      function for each line; with the axes spelled out and a loop, a step is a sixth
+      shorter again, and the slowest in a hundred a third. **What is left**, by a sampled
+      profile of that fight in the yard: the physics engine's world, stepped once a step
+      with or without anything in it, is a third of the time (see
+      [physics.md](physics.md)); the enemies another third, and 72 of the 166 KB a step
+      (`think`, `lib/enemies.ts`); her drones a seventh, and 29 KB; her own move 12 KB
+      (`stepPlayer`, `lib/physics.ts`). `rayEntersBox` is a sixth of the time by itself,
+      across the enemies and the drones: every line is asked of every block, and a level's
+      blocks are in no grid. The step's own parts leave 8 KB, the new game they return.
   - **The engine around it** (`createGame.ts`): each step, read the input, call `stepGame`,
     give the mouse its yaw, play the events. Each frame, one `GameFrame` (the state, the setup
     it is played on now, its tuning, `alpha`, `elapsed`, `real`, `owed`, whether she respawned,

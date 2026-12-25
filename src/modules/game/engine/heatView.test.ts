@@ -6,9 +6,9 @@ import {
   type HeatViewSyncParams,
 } from '@/modules/game/engine/heatView';
 import { STEP } from '@/modules/game/lib/clock';
-import type { HerHeats } from '@/modules/game/lib/game';
 import { HEAT_LOOK } from '@/modules/game/lib/heatLook';
 import type { Vec3 } from '@/modules/game/lib/level';
+import type { HerHeats } from '@/modules/game/lib/step/readouts';
 
 const MUZZLE: Vec3 = { x: 2, y: 1.4, z: -3 };
 

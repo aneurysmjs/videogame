@@ -19,7 +19,6 @@ import {
   TEST_LAUNCHER,
   TEST_TUNING,
 } from '@/modules/game/lib/fixtures';
-import { createGameState, gameSetup, type GameState, retuneSetup } from '@/modules/game/lib/game';
 import { spreadPixels } from '@/modules/game/lib/handling';
 import {
   INITIAL_WEAPON_HUD,
@@ -28,6 +27,8 @@ import {
   type WeaponHud,
 } from '@/modules/game/lib/hud';
 import { zoomedFieldOfView } from '@/modules/game/lib/scope';
+import { gameSetup, retuneSetup } from '@/modules/game/lib/step/setup';
+import { createGameState, type GameState } from '@/modules/game/lib/step/state';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { READY_WEAPON } from '@/modules/game/lib/weaponState';
 
