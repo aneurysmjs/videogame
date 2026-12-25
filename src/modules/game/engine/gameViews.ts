@@ -65,6 +65,8 @@ export interface GameViewsParams {
   follow: FollowCamera;
   /** Draw as a phone can: no lights from blasts or flames. */
   lowTier: boolean;
+  /** What is drawn at random is rolled from it (the laser's sparks): `Math.random` unless given. */
+  random?: () => number;
 }
 
 /**
@@ -91,7 +93,17 @@ export interface GameViews extends FrameView {
  */
 export function createGameViews(
   scene: THREE.Scene,
-  { setup, state, playerModel, enemyModels, weaponModels, store, follow, lowTier }: GameViewsParams,
+  {
+    setup,
+    state,
+    playerModel,
+    enemyModels,
+    weaponModels,
+    store,
+    follow,
+    lowTier,
+    random,
+  }: GameViewsParams,
 ): GameViews {
   const { content, level, carried } = setup;
   const player = createPlayerView(scene, {
@@ -138,7 +150,11 @@ export function createGameViews(
 
   // The player's laser, its beam as its weapon's shot says, and the pieces of what it has cut up.
   const herLaser = laserOf(carried);
-  const beam = createLaserBeam(scene, herLaser ? beamStyleOf(herLaser.weapon.shot) : CUTTER);
+  const beam = createLaserBeam(
+    scene,
+    herLaser ? beamStyleOf(herLaser.weapon.shot) : CUTTER,
+    random,
+  );
   const fragments = createFragmentView(scene);
   // Rockets in flight, drawn as the launcher that fired each says.
   const rockets = createRocketView(scene, {

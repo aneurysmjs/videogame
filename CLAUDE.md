@@ -13,7 +13,7 @@ section listed below).
 - [docs/theming-and-languages.md](docs/theming-and-languages.md): Theming, Languages
 - [docs/studio.md](docs/studio.md): the physics debug view, Editor, Saved tuning, the readout
 - [docs/workbench.md](docs/workbench.md): the workbench's tabs (Assets, Fit, Camera, Level, Arena,
-  Cuts)
+  Cuts, Benchmark)
 - [docs/game-server.md](docs/game-server.md): the game server, Deploying (the workflow, nginx's
   `/play`), Runs against the droplet
 - [docs/online-matches.md](docs/online-matches.md): online matches at `/play`: the entry, the

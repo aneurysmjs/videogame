@@ -93,6 +93,7 @@ function playing(loadout: Loadout = TEST_HER_FOUR): Playing {
           owed: 0,
           respawned: false,
           camera: follow.camera,
+          step: 1,
         };
         views.sync(frame);
       }
@@ -196,6 +197,7 @@ describe('createGameViews', () => {
       owed: 0,
       respawned: true,
       camera: follow.camera,
+      step: 1,
     };
     const before = views.player.muzzle();
 

@@ -10,6 +10,8 @@ const STATS: GameStats = {
     interval: { average: 1 / 60, worst: 0.0312 },
     work: { average: 0.0041, worst: 0.009 },
     stepsPerFrame: 1,
+    parts: { rules: 0.0002, views: 0.0021, submit: 0.0016 },
+    gpu: { average: 0.0052, worst: 0.0081 },
   },
   drawCalls: 84,
   triangles: 123_456,
@@ -42,6 +44,8 @@ describe('StatsReadout', () => {
     expect(shown('Frame')).toBe('16.7 ms (60 fps)');
     expect(shown('Worst frame')).toBe('31.2 ms');
     expect(shown('Work')).toBe('4.1 ms, worst 9.0 ms');
+    expect(shown('Rules · views · draw')).toBe('0.2 · 2.1 · 1.6 ms');
+    expect(shown('GPU')).toBe('5.2 ms, worst 8.1 ms');
     expect(shown('Draw calls')).toBe('84');
     expect(shown('Triangles')).toBe('123k');
     expect(shown('Pieces')).toBe('3');
@@ -49,6 +53,13 @@ describe('StatsReadout', () => {
     expect(shown('Last cut')).toBe('10.7 ms');
     expect(shown('Rays, worst step')).toBe('12 in 9.6 ms');
     expect(shown('Models')).toBe('10.7 MB');
+  });
+
+  it('says the GPU is not timed where the browser has no timer for it', () => {
+    const untimed = { ...STATS, frames: { ...STATS.frames, gpu: null } };
+    render(<StatsReadout stats={createLatest<GameStats | null>(untimed)} />);
+
+    expect(shown('GPU')).toBe('Not timed here');
   });
 
   it('says there is no last cut before the first', () => {

@@ -17,6 +17,17 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     release or a key is read once, by the first step after it (`readTrigger`, `readReloadKey`,
     `readWeaponKey`), so one fight played at 4, 60 and 1,000 frames a second is the same game,
     step for step (`lib/game.test.ts`).
+  - **A benchmark draws a frame a step** (`CreateGameParams.frameTime`: the workbench's
+    Benchmark tab, see [workbench.md](../workbench.md)): given `STEP`, the clock is told every
+    frame took a sixtieth of a second, whatever the display took, so each frame runs one step,
+    and what goes by real time (the camera, a scope coming up, a kill's beat) goes by it too: a
+    run draws the same frames at any frame rate. With it go `CreateGameParams.random` (what is
+    drawn at random, the laser's sparks, is rolled from it: `Math.random` unless given; no
+    rule reads it) and `CreateGameParams.controls` (what she is played from: `createControls`,
+    the keyboard and the mouse on the game's element, unless given; `engine/controls.ts`). A
+    script's controls answer what a person's do, each step and each frame, and are given the
+    game's setup and its state (a new object after every step) to answer from, so the loop and
+    the rules never know who plays. None of the three is set for a game someone plays.
   - **A kill by the laser is a beat of slow motion** (R7 of the slicer's plan): the step says
     `cutDown`, and `createGame` runs the clock at `beatSpeed` of the speed it is set to (the
     arena's quarter included) for 40% of `beatLength`, then eases back to full by its end
@@ -198,7 +209,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **The engine around it** (`createGame.ts`): each step, read the input, call `stepGame`,
     give the mouse its yaw, play the events. Each frame, one `GameFrame` (the state, the setup
     it is played on now, its tuning, `alpha`, `elapsed`, `real`, `owed`, whether she respawned,
-    the camera; `engine/frame.ts`) to every view (`createGameViews`, `engine/gameViews.ts`),
+    the camera, `step`: the steps run since the game began; `engine/frame.ts`) to every view
+    (`createGameViews`, `engine/gameViews.ts`),
     each a `FrameView` (`sync(frame)`, `dispose()`) adapting a `createXView` whose own `sync`
     keeps its parameters. The player comes first (`createPlayerView`: she places the camera),
     the laser last (it is drawn from her muzzle as drawn). A new thing to draw is a view in
@@ -265,7 +277,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   `respawnEnemies()`, `setDrones(drones)` (the drones that fly from now on, types by id: its
   Drones switch; a player's change with a new game), and `CreateGameParams.enemyMode` and
   `untouchable`; for its Camera tab,
-  `setCamera()` and `lookFrom()`; for the physics debug view, `setOverlay()`) plus the
+  `setCamera()` and `lookFrom()`; for the physics debug view and the benchmark's other
+  players, `setOverlay()`) plus the
   `GameEvents` callbacks passed to `createGame` (her weapons' and her aim's are `HudEvents`,
   `engine/hudReports.ts`, which `GameEvents` extends; `onEnemiesDown(total)` feeds the Scoreboard,
   `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`, `onHealthRetuned(health)`
