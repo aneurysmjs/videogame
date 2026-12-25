@@ -3,8 +3,9 @@
 Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most tasks need.
 
 The admin's page for bringing content in, beside the game: a model from Meshy is checked,
-fitted and watched in a fight, the camera set up, a level drawn and played, and the laser's
-cuts timed on the device, without a line of code. **For the admin only**, as the editor is
+fitted and watched in a fight, the camera set up, a level drawn and played, the laser's
+cuts timed on the device, and a scripted fight timed frame by frame, without a line of code.
+**For the admin only**, as the editor is
 (`WorkbenchPage`: `useAdminStatus`, a spinner while it is pending; anyone else gets a line saying
 so, and a sign-in button when signed out); the header links to it for the admin. The route is
 `src/routes/workbench.tsx` (`ssr: false`). **Save to project only under `pnpm dev`**, as in the
@@ -169,6 +170,158 @@ editor.
   the page between cuts, and shows the report: the script's lines, in English like the checks'.
   Open on a phone, it times the phone. The heap is not measured in a browser. Its engine is
   loaded on the first run. On a narrow screen the tabs scroll sideways.
+- **Benchmark** (`BenchTab`, `lib/bench.ts`, `lib/benchBot.ts`, `lib/benchSeats.ts`,
+  `engine/benchRun.ts`, `engine/benchControls.ts`, `engine/benchGuests.ts`,
+  `infra/bench.schema.ts`; phase 0 of the rendering plan, 2026-12-25): the combat benchmark. One
+  seeded fight on a level, played by a script on **the real `createGame`**, every frame measured:
+  the time from one frame to the next, the loop's work in its three parts (the rules, the views,
+  the draw) and the GPU's own time, apart. What a change to the rendering is held against.
+  - **Its form** (react-hook-form over `benchSchema`): Players (one with four drones, or eight
+    with thirty-two), Level (the game's as it opens, `GAME_LEVEL`), Canvas (`BENCH_CANVASES`:
+    960 × 540 to 3840 × 2160, 1920 × 1080 as it opens), Length (full, a minute of the game, or
+    short, a quarter of it, to try a change with) and Seed (the arena's, 1 to 999; 7 as it
+    opens). Run the benchmark starts a run, and Stop calls it off. Its engine is loaded on the
+    first run.
+  - **A run is a timedemo.** Its game is made with `frameTime: STEP` (see
+    [docs/game/step.md](game/step.md)): every frame is one step of the rules, whatever the
+    display took (none while the game is slowed after a laser's kill), and what is drawn at
+    random is rolled from the seed (`CreateGameParams.random`). So the same seed plays the same
+    game and draws the same frames, on every run and on every machine: only the times differ. On
+    a display of 60 a second a full run lasts its minute; with the display's cap off the same
+    frames go by in 7 s (one player at 1920 × 1080 on the M1 Pro) to 23 s (eight at
+    3840 × 2160).
+  - **Its fingerprint says so** (`drawnFingerprint`): FNV-1a over every frame after the warm-up,
+    its step and what it counted of what was drawn (draw calls, triangles, particles, shots,
+    pieces and their triangles, lights), as eight hex digits. Two runs of one build with the same
+    one drew the same frames. What the GPU holds (geometries, textures, programs) is left out: a
+    browser may put it there a frame sooner or later. A change to the rules, the content or what
+    the views draw changes it, as it should.
+  - **Who plays** (`botStep`, `lib/benchBot.ts`): a script in place of the keyboard and the
+    mouse, a pure function of the game as the last step left it. It reads no clock, rolls
+    nothing and names no content (a weapon is told by what it fires, `weaponCategory`, an enemy
+    by where it stands), so it plays any character, level and loadout. She carries her whole
+    arsenal on her keys, as the Arena gives it, and four drones (`benchLoadout`, `benchSquad`:
+    every type once, then the first armed type again: a Sentinel, a Medic, an Interceptor and a
+    second Sentinel), and is untouchable, so the fight always reaches its end. She walks a way
+    round the level (`routePlaces`: eight places round its middle, each where someone can stand;
+    `routeRound`: each leg the way the enemies would walk it). The game reads her through
+    `CreateGameParams.controls` (`createBenchControls`: a keyboard and a mouse that answer as the
+    bot asks, one answer a state), so the real camera, the real aim and the real trigger are what
+    is measured.
+  - **Five stages** (`benchPlan`, `BENCH_SECONDS`: 3,600 steps at full length, each stage a
+    second at the least):
+    1. **Warm-up**, 5 s: she stands and looks all the way round, so everything is drawn once. It
+       is summed up apart, and is not in the run's summary, its budget or its fingerprint.
+    2. **Patrol**, 10 s: she walks, then runs, jumping now and then; the enemies only patrol.
+    3. **Firefight**, 20 s: the enemies fight (`Game.setEnemyMode`). She holds her fire for the
+       first quarter, then fires her gun in bursts at the nearest enemy, the second half through
+       its scope.
+    4. **Heavy**, 15 s: two rockets, a salvo of grenades charged until its circle reaches the
+       enemy, then her laser swept across the nearest enemy for four seconds, and round again.
+    5. **Aftermath**, 10 s: the enemies patrol again and she runs on, while the smoke clears and
+       the pieces lie.
+  - **How a run goes** (`startBenchRun`): the game is made paused. Nothing steps until every file
+    is in and nothing new has been drawn for 90 frames and 2 s (`SETTLE`: the draw calls,
+    triangles, geometries, textures and programs all unchanged), so the run's first step is the
+    plan's first. It then plays the plan a frame a step, tells the enemies what to do as each
+    stage begins, saves the canvas at the middle of each stage (`toBlob`, a PNG) and says where
+    it is once a second. Played, it draws on for twelve frames and a quarter of a second (`LATE`)
+    for the GPU's last answers, then sums it all up. Its game, its files and its canvas are
+    released however it ends.
+  - **What is measured** (`GameEvents.onFrame`, `MeasuredFrame`; see
+    [docs/studio.md](studio.md)): for every frame, the wait for it since the one before (the
+    animation frames' timestamps), the loop's work and its three parts, the GPU's answer for it
+    (`engine/gpuTimer.ts`: Chrome and Edge; Firefox and Safari have no timer, and the report
+    says so) and what it drew and held (draw calls, triangles, geometries, textures, programs,
+    particles, shots in flight, pieces and their triangles, lights lit). Each stage is summed up
+    (`benchSummary`): the median, the 95th and 99th of a hundred, the worst and the mean of each
+    time (`spreadOf`, by nearest rank: no value is made up), the frames over 25 and over 50 ms
+    late, and **the longest frame**: its own work or the wait for it, whichever is more (a frame
+    that took 60 ms to make is that long, though the next one's wait says 50 on a display of 60
+    a second). The frame after a saved image waited for it to be read back, and is left out of
+    the waits, the late frames and the longest.
+  - **The budget** (`BENCH_BUDGET`, `budgetCheck`, over every stage but the warm-up): 95 frames
+    of 100 within 16.7 ms of the one before, the loop's three parts within 8 ms and the GPU
+    within 10 ms, and no frame longer than 50 ms. Each line says Met or Over, with 0.2 ms of
+    slack (two ticks of a page's clock: a display's refreshes fall on the limits themselves).
+  - **The report**: the fingerprint, who played, the frames and steps, the canvas, the frames a
+    second on average, the GPU and what timed it, the page's clock, how long the start took and
+    what was fetched, the budget, a table stage by stage, the five frames saved, and the whole
+    run as a JSON file (`BenchResult`: with every frame's numbers as columns, `benchSamples`, to
+    work them out again). `commit` is `null` in a file from the tab: the build does not name
+    its commit.
+  - **Eight players** (`benchSeats`, `guestSetup`, `createBenchGuests`): the game as above, and
+    seven more players drawn into its scene (`Game.setOverlay`, see
+    [docs/game/step.md](game/step.md)). Each is a whole game of her own: `stepGame` on a copy of
+    the level, her spawn 5 m from the first player's, one enemy of her own on one of the level's
+    patrols, a physics world of her own, her script 40 steps behind the one before, so they fire
+    in turn. Each is drawn by the game's own views (`createGameViews`, `lowTier`) from the first
+    player's camera, from the same files. Two things they are not given, so the scene is lit as a
+    game of one is: lights of their own (a blast's, a flame's, a beam's: 24 more, each worked
+    out for every lit pixel) and sounds. Their rules' time is counted as rules, their shots and
+    pieces with the game's. On the yard that is 8 players, 32 drones and 12 enemies. **Nothing
+    of the network**: what eight players cost to step and to draw.
+  - **The canvas is the pixels picked**, whatever the window is: its box is `canvasBox` (the
+    pixels over the display's `devicePixelRatio`, two at the most, as the game draws), shown
+    640 px wide by a CSS transform, and shut while no run is on.
+  - **Reading the numbers**:
+    - **The display holds a browser to its refresh rate.** In a window the wait from frame to
+      frame says 16.7 ms (8.3 on a display of 120) whatever a frame cost, until one overflows:
+      what a frame costs is the CPU's three parts and the GPU's time. To see how fast it could
+      go, start Chrome with `--disable-gpu-vsync --disable-frame-rate-limit`.
+    - **Compare a capped run with a capped one.** On the M1 Pro the same frames cost the CPU and
+      the GPU about twice as much at 60 a second as flat out: with most of each frame idle, the
+      chips slow down.
+    - **With the cap off the GPU's answers come late**: a hundred frames and more (up to 200 ms),
+      against one frame at 60 a second. The timer waits on 256 frames at once (`MOST_WAITING`).
+    - **With the cap off and the GPU the limit** (3840 × 2160 on the M1 Pro), the draw's time
+      holds the wait for the GPU, and the GPU's timer counts frames that overlap (8.6 ms a frame
+      for eight players, with 5.9 from one frame to the next): there the frames a second are the
+      measure. A frame that compiles something then waits for every frame queued before it (250
+      ms for one that takes 75 at 60 a second).
+    - **The clock**: a page that is not cross-origin isolated has one that ticks every 0.1 ms in
+      Chrome (5 µs when it is). The site's pages are not, and the report says which it was.
+    - **Headless Chrome** draws with the real GPU on a Mac (the report names it: "ANGLE Metal
+      Renderer: Apple M1 Pro"). Where it names a software renderer, the numbers mean nothing.
+  - **The baseline** (2026-12-25; commit `e3f7c3e` with this tab's code): an Apple M1 Pro (10
+    cores, 32 GB, macOS 27.2, on power, other programs running), Chrome 159 headless on its real
+    GPU, a cross-origin isolated page, the yard, seed 7, full length. Times are in milliseconds,
+    each the middle one of three runs. Every table is in the rendering plan's doc, under its
+    phase 0.
+    - **The fingerprints**: `32561599` for one player and `98593899` for eight (`2d95dcf8` and
+      `2abb9692` at the short length), the same in all 56 full runs: five canvas sizes, at 60 a
+      second and with the cap off, a new Chrome profile. Seed 8 gave `d4790b14`.
+    - **What is drawn.** One player: 99 draw calls a frame on average and 192 at the most,
+      137,000 triangles and 221,000, 428 particles, 21 pieces of 24,906 triangles, 3 lights, 111
+      geometries, 24 textures, 41 programs. Eight players: 244 draw calls and 379, 555,000
+      triangles and 828,000, 991 particles, 414 geometries, 80 textures.
+    - **With the cap off, what a frame costs.** At 1920 × 1080 one player runs at 496 frames a
+      second: a frame every 1.76 and 95 of 100 within 3.31, the CPU's three parts 1.46 and 2.98,
+      the GPU 1.65 and 2.80. Eight players run at 242: 3.78 and 5.95, the CPU 3.50 and 5.59, the
+      GPU 2.46 and 4.59. At 2560 × 1440 they run at 360 and 225 frames a second, and at
+      3840 × 2160 at 193 and 160. One player's frame grows with the pixels (about 0.55 ms a
+      million past 1920 × 1080); eight players' is the CPU's until 3840 × 2160.
+    - **At 60 a second, what the budget is held against.** Every frame came on time but the long
+      ones below, in both scenes, at 1920 × 1080 and at 3840 × 2160. The CPU's three parts, 95 of
+      100: 5.29 for one player and 5.66 for eight, of 8. The GPU, 95 of 100, of 10: 4.84 for one
+      player at 1920 × 1080, at the line for eight there (8.5 to 11.4 over the three runs) and
+      for one at 3840 × 2160 (8.3 to 10.4), over for eight at 3840 × 2160 (13.2 to 16.1). The
+      same frames leave the GPU idle most of the time with the cap off: its time at 60 a second
+      is that of a chip slowed down, and the frames a second above are how much room there is.
+    - **The longest frame is over its 50 in every run**: 74 to 91. Two frames make it. The first
+      through a scope (step 1505) takes 60 to 71 to draw: the lens draws the scene a second
+      time, into a target, and what that needs is compiled on that frame. The laser's first
+      killing cut (step 2506) takes 44 to 59 in the rules (the slicer) and 28 to 34 to draw (the
+      pieces' programs). **On a new Chrome profile**, with no shader cache, as in a player's
+      first game, they take 1,247 and 727, and her first rocket and her first salvo 60 to 68
+      each.
+    - **How far runs agree.** Three runs of a cell with the cap off were 0.8 to 9.0% apart at 95
+      of 100, not the 5% the plan asked for: the machine was in use, and its times fall on
+      levels a few percent apart that last minutes (three runs back to back were 1.3% apart,
+      five were 7.1%). At 60 a second they are not steady at all: the same frames cost the CPU a
+      median of 1.96 or of 2.87, as the chips slow down between frames. So a change is held
+      against the baseline run again beside it, in turns, with the cap off; a run at 60 a second
+      says whether the budget held.
 - **Done when it held**: in a browser, the player's hold was moved with a slider and the header said
   `player.json` (now `characters/player.json`) differed; the runner was watched at a quarter speed
   walking up, winding up and firing, cut in two by the laser, and shot down, its fall stepped
@@ -186,4 +339,10 @@ editor.
   faced the floor under the crosshair, real clicks in the Arena fired at what it was on, and letting
   go brought Click to play back with nothing paused. Moltar picked in the Arena's Character field
   started a new game with his four weapons on keys 1 to 4 (the rocket launcher on his right
-  shoulder, as on hers) and the HUD at "125 of 125"; Alice picked again played her as before.
+  shoulder, as on hers) and the HUD at "125 of 125"; Alice picked again played her as before. The
+  Benchmark, in headless Chrome: Run the benchmark played the short fight through the tab's own
+  form, and its report gave the fingerprint a page that mounts the engine alone gave (`2d95dcf8`),
+  the budget's lines, the table and the five frames saved; the eight-player fight gave the
+  engine's too (`2abb9692`), with 8 players, 32 drones and 12 enemies; Stop called a run off two
+  seconds in, its canvas gone and the form as it was, and the next run gave the same fingerprint
+  again.

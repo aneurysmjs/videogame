@@ -102,8 +102,14 @@ interface Chord {
 /**
  * Finds what a beam meets and draws it: a white-hot core in a glow, a flare at each end, sparks
  * and a light where it lands. Everything is made once and kept; with the beam off it is hidden.
+ * Which way each spark flies, how fast and for how long is rolled from `random` (in [0, 1)):
+ * `Math.random` unless given one that repeats (a benchmark's, so two runs draw the same sparks).
  */
-export function createLaserBeam(scene: THREE.Scene, style: BeamStyle = CUTTER): LaserBeamView {
+export function createLaserBeam(
+  scene: THREE.Scene,
+  style: BeamStyle = CUTTER,
+  random: () => number = Math.random,
+): LaserBeamView {
   // A bar along +y, one unit long: scaled to the beam's length and turned along it.
   const barGeometry = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
   const flareGeometry = new THREE.SphereGeometry(1, 12, 8);
@@ -194,12 +200,12 @@ export function createLaserBeam(scene: THREE.Scene, style: BeamStyle = CUTTER): 
     spark.position.copy(at);
     // Back toward where the beam comes from, and out to every side.
     spark.velocity
-      .set(Math.random() - 0.5, Math.random() - 0.2, Math.random() - 0.5)
+      .set(random() - 0.5, random() - 0.2, random() - 0.5)
       .multiplyScalar(2)
       .addScaledVector(back, 0.8)
       .normalize()
-      .multiplyScalar(SPARKS.speed * speed * (0.4 + Math.random() * 0.6));
-    spark.left = SPARKS.life * (0.5 + Math.random() * 0.5);
+      .multiplyScalar(SPARKS.speed * speed * (0.4 + random() * 0.6));
+    spark.left = SPARKS.life * (0.5 + random() * 0.5);
   }
 
   function moveSparks(frameTime: number) {

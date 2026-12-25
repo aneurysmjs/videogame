@@ -358,8 +358,11 @@ src/modules/game/
                 #   notes), over what was read from its file (ModelInspection); CUTTING: how
                 #   the laser takes each kind, so what an open mesh is (an error, a warning)
     quantization.ts # how a quantized skinned mesh is put back (Quantization, in its extras)
-    stats.ts    # frame times for the admin's readout: recordFrame, frameTimes, GameStats;
-                #   meterLaser (the laser's port, its rays and cuts timed), RayCost
+    stats.ts    # frame times for the admin's readout: recordFrame, frameTimes, GameStats (the
+                #   loop's three parts, FrameParts, and the GPU's own time);
+                #   meterLaser (the laser's port, its rays and cuts timed), RayCost; a frame as
+                #   a benchmark is told of it (MeasuredFrame: which frame and step, what it
+                #   drew, FrameCounts, the GPU's answers, GpuTime); shotsInFlight
     kept.ts     # keptFor(make): make's last answer, given back while it is asked for the very
                 #   same thing; for what a view works out from the setup, asked every frame.
                 #   keptForEach(make): an answer for every key asked for, kept while the key
@@ -428,9 +431,17 @@ src/modules/game/
     laserPort.ts   # createLaserPort: the laser's work on the meshes on screen (LaserPort): each
                    #   kind of thing it cuts a solid of the view that draws it, its rays met
                    #   with the meshes (createBeamMeet), a cut sliceSolid's, bursting the beam
-    frameStats.ts  # createFrameStats: what frames cost, for the admin's readout: the last
-                   #   second of frames, the laser's rays and cuts timed (metered), what the
-                   #   renderer counts, reported every STATS.every; made only when asked for
+    frameStats.ts  # createFrameStats: what frames cost, for the admin's readout and for a
+                   #   benchmark: the last second of frames, the loop's three parts in each
+                   #   (the rules, the views, the renderer) and the GPU's own time, the laser's
+                   #   rays and cuts timed (metered), what the renderer counts and the scene's
+                   #   particles and lights (sceneCounts), reported every STATS.every, and
+                   #   every frame as it was measured (GameEvents.onFrame); made only when
+                   #   asked for
+    gpuTimer.ts    # createGpuTimer: the GPU's own time for a frame, where the browser has a
+                   #   timer for it (EXT_disjoint_timer_query_webgl2): begin, end, take (the
+                   #   answers come late, each naming its frame: a frame late at 60 a second,
+                   #   a hundred and more with the display's cap off); null with none
     shadowDepth.ts # shadowDepthFor: a depth material of their own for shadow casters of one
                    #   kind (a model's skinned meshes, a prop's copies, the grenades' shells),
                    #   so the shadow pass looks no program up again between kinds
@@ -448,10 +459,11 @@ src/modules/game/
                    #   in front of blocks, turned by the mouse (place, aimRay, distance, lens,
                    #   setLens; setSight: moved to her eye as a scope comes up); what both
                    #   engines look through
-    frame.ts       # GameFrame (what a frame draws from: the state, and the setup it is played
-                   #   on now) and FrameView (sync, dispose);
+    frame.ts       # GameFrame (what a frame draws from: the state, the setup it is played
+                   #   on now, and the steps run so far) and FrameView (sync, dispose);
                    #   MakeOverlay and OverlayParams: what a game lends something drawn over it
-                   #   from outside (the studio's physics debug view, Game.setOverlay)
+                   #   from outside (the studio's physics debug view and its benchmark's
+                   #   other players, Game.setOverlay)
     world.ts       # createWorld: draws a level's floor and blocks, a block with a prop as its
                    #   model once loaded (its box until then), decor; ready, dispose
     props.ts       # propShape (a prop's model, its meshes merged), createPropMeshes
@@ -473,6 +485,9 @@ src/modules/game/
                    #   fingers, closed at load
     pose.ts        # createPosedMesh: a skinned mesh as a plain one, in the pose it is drawn in
     dequantize.ts  # dequantize: a loaded model's mesh back in 32-bit metres, as before shrinking
+    controls.ts    # what a game reads its player from (Controls: her keys and her mouse):
+                   #   createControls, a person's, on the game's element; MakeControls, what
+                   #   CreateGameParams.controls takes (a script's: the workbench's benchmark)
     input.ts       # createKeyboardInput: DOM key events → lib/keyboard
     mouseLook.ts   # createMouseLook: DOM pointer events → lib/mouse (look + trigger); a click
                    #   locks the pointer to the game (Pointer Lock), Escape lets go; setAimSpeed
@@ -662,7 +677,14 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   addBlock, addPatrol…, snapped to SNAP; floorPointOf), camera.ts (the Camera
                 #   tab: CAMERA_GROUPS, withCamera, shownView: where a change is seen from);
                 #   portrait.ts (a portrait's framing, from his height: portraitView,
-                #   PORTRAIT_SIDE);
+                #   PORTRAIT_SIDE); bench.ts (the combat benchmark: benchPlan, its five
+                #   stages in steps; the scenes, benchLoadout; the canvases and lengths its
+                #   tab offers; a run summed up: spreadOf, benchSummary, BENCH_BUDGET,
+                #   drawnFingerprint; BenchResult, the file a run is saved as), benchBot.ts
+                #   (who plays it: botStep, a pure function of the game's state; routeRound,
+                #   her way round a level; botInput and botAim, a step's input with no
+                #   camera, for the other players), benchSeats.ts (the eight players' places,
+                #   benchSeats; guestSetup, a game of her own for each of the others);
                 #   physicsDebug.ts (the physics debug view as segments: trackPaths,
                 #   markContacts, grenadesAt, blastSegments, debugSegments;
                 #   DEBUG_INKS, COLLIDER_INKS)
@@ -683,13 +705,20 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   which file each character and type of enemy is in); editorWidth.storage.ts (loadEditorWidth / saveEditorWidth:
                 #   how wide the admin left it); the workbench's: fit.schema.ts (fitSchemaFor),
                 #   arena.schema.ts (arenaSchema, the seed, the squad: a type a slot),
+                #   bench.schema.ts (benchSchema: the Benchmark tab's form),
                 #   level.schema.ts (the Level tab's
                 #   forms: LEVEL_FIELDS, blockFormSchema, newLevelSchemaFor)
   engine/       # modelPreview.ts: createModelPreview (the model on its own, turning, for the
                 #   editor), createFitPreview (the character as the game draws it, weapon in hand,
                 #   moving and aiming at a target to drag, for the workbench's Fit tab, and
                 #   his portrait, drawn by it);
-                #   physicsDebug.ts: createPhysicsDebug (a MakeOverlay: the debug view's lines)
+                #   physicsDebug.ts: createPhysicsDebug (a MakeOverlay: the debug view's lines);
+                #   the benchmark's: benchControls.ts (createBenchControls: the bot at a game's
+                #   controls, one answer a step), benchGuests.ts (createBenchGuests, a
+                #   MakeOverlay: the seven other players of its eight-player scene, each a
+                #   game of her own, drawn by the game's views), benchRun.ts (startBenchRun: a
+                #   run on the real game: waits until all is drawn, plays the plan a frame a
+                #   step, records every frame, saves the canvas at the marks)
   hooks/        # React Query: studioKeys; useTuningDraftOwner (the admin whose account keeps the
                 #   draft); useStartingTuning (read and settled as their game opens);
                 #   useSaveTuningDraft (one send at a time); useTuningDraftSaver (debounced, and
@@ -710,7 +739,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   and PhysicsDebugLegend (its colours); SettingSlider is one number from its row
                 #   (the editor's and the workbench's); the workbench: WorkbenchPage (who may
                 #   open it), Workbench (tabs, its own definitions, one store), AssetsTab,
-                #   FitTab + FitPreview, CameraTab, LevelTab + LevelMap, ArenaTab, CutsTab
+                #   FitTab + FitPreview, CameraTab, LevelTab + LevelMap, ArenaTab, CutsTab,
+                #   BenchTab (the combat benchmark: its settings, its game, its result)
 ```
 
 The editor's Save to project has one piece outside `src/`: `config/vite/contentSave.ts`, a Vite

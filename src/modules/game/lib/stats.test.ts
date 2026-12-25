@@ -11,11 +11,22 @@ import {
   meterLaser,
   NO_RAYS,
   recordFrame,
+  shotsInFlight,
 } from '@/modules/game/lib/stats';
 import { UP } from '@/modules/game/lib/vec3';
 
 function frame(at: number, changes: Partial<FrameSample> = {}): FrameSample {
-  return { at, interval: 1 / 60, work: 0.004, steps: 1, ...changes };
+  return {
+    at,
+    interval: 1 / 60,
+    work: 0.004,
+    steps: 1,
+    rules: 0.001,
+    views: 0.002,
+    submit: 0.001,
+    gpu: null,
+    ...changes,
+  };
 }
 
 describe('recordFrame', () => {
@@ -59,7 +70,48 @@ describe('frameTimes', () => {
       interval: { average: 0, worst: 0 },
       work: { average: 0, worst: 0 },
       stepsPerFrame: 0,
+      parts: { rules: 0, views: 0, submit: 0 },
+      gpu: null,
     });
+  });
+
+  it("averages the three parts of the loop's work", () => {
+    const { parts } = frameTimes([
+      frame(0, { rules: 0.001, views: 0.004, submit: 0.002 }),
+      frame(0.01, { rules: 0.003, views: 0.002, submit: 0.002 }),
+    ]);
+
+    expect(parts.rules).toBeCloseTo(0.002);
+    expect(parts.views).toBeCloseTo(0.003);
+    expect(parts.submit).toBeCloseTo(0.002);
+  });
+
+  it("sums up the GPU's time over the frames it answered in, and has none without an answer", () => {
+    const times = frameTimes([frame(0, { gpu: 0.004 }), frame(0.01), frame(0.02, { gpu: 0.008 })]);
+
+    expect(times.gpu?.average).toBeCloseTo(0.006);
+    expect(times.gpu?.worst).toBeCloseTo(0.008);
+    expect(frameTimes([frame(0), frame(0.01)]).gpu).toBeNull();
+  });
+});
+
+describe('shotsInFlight', () => {
+  it("counts everyone's: her guns', the enemies' bolts, the drones', rockets and grenades", () => {
+    const flight = (count: number) => ({
+      projectiles: Array.from({ length: count }, () => ({}) as never),
+      impacts: [],
+      nextId: 1,
+    });
+
+    expect(
+      shotsInFlight({
+        shots: { gun: { ...flight(2), tracers: [] }, rifle: { ...flight(1), tracers: [] } },
+        bolts: { soldier: flight(3), runner: flight(0) },
+        droneShots: { sentinel: flight(4) },
+        rockets: { flying: [{} as never], nextId: 2 },
+        grenades: { flying: [{} as never, {} as never], nextId: 3 },
+      }),
+    ).toBe(13);
   });
 });
 

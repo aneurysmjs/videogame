@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createControls, type MakeControls } from '@/modules/game/engine/controls';
 import { createDrawnCamera } from '@/modules/game/engine/drawnCamera';
 import { createFollowCamera, type Sight } from '@/modules/game/engine/followCamera';
 import type { Sliceable, SolidPiece } from '@/modules/game/engine/fragments';
@@ -6,9 +7,7 @@ import type { FrameView, GameFrame, MakeOverlay } from '@/modules/game/engine/fr
 import { createFrameStats } from '@/modules/game/engine/frameStats';
 import { createGameViews } from '@/modules/game/engine/gameViews';
 import { createHudReports, type HudEvents } from '@/modules/game/engine/hudReports';
-import { createKeyboardInput } from '@/modules/game/engine/input';
 import { createLaserPort } from '@/modules/game/engine/laserPort';
-import { createMouseLook } from '@/modules/game/engine/mouseLook';
 import {
   createPhysicsWorld,
   loadPhysics,
@@ -68,7 +67,7 @@ import {
   zoomAt,
   zoomedFieldOfView,
 } from '@/modules/game/lib/scope';
-import type { GameStats } from '@/modules/game/lib/stats';
+import { type GameStats, type MeasuredFrame, shotsInFlight } from '@/modules/game/lib/stats';
 import type { GameEvent } from '@/modules/game/lib/step/events';
 import { aimSpeedOf, aimTurnOf, crosshairPoint, scopeOf } from '@/modules/game/lib/step/readouts';
 import { gameSetup, resquadSetup, retuneSetup } from '@/modules/game/lib/step/setup';
@@ -159,10 +158,16 @@ export interface GameEvents extends HudEvents {
    */
   onHealthRetuned?(health: number): void;
   /**
-   * What frames cost, every `STATS.every` seconds (the admin's readout). Without it, nothing is
-   * measured.
+   * What frames cost, every `STATS.every` seconds (the admin's readout). Without it or `onFrame`,
+   * nothing is measured.
    */
   onStats?(stats: GameStats): void;
+  /**
+   * Every frame as the loop measured it, with what it drew (a benchmark's: the workbench's
+   * Benchmark tab). Called as the frame's last thing, in the same task as its draw: the canvas
+   * still holds it.
+   */
+  onFrame?(frame: MeasuredFrame): void;
   /**
    * How far along the models' files are: bytes fetched against their sizes, as that changes.
    * Done when `loaded` reaches `total`.
@@ -223,6 +228,22 @@ export interface CreateGameParams {
    * (`(pointer: coarse)`).
    */
   lowTier?: boolean;
+  /**
+   * What she is played from: the keyboard and the mouse on the game's element unless given
+   * (`createControls`, `engine/controls.ts`). A benchmark gives a script's.
+   */
+  controls?: MakeControls;
+  /**
+   * Seconds every frame covers, whatever the display took: the real time since the last unless
+   * given. A benchmark gives the step's (`STEP`), so a frame is a step and every run draws the
+   * same frames. Never set for a game someone plays.
+   */
+  frameTime?: number;
+  /**
+   * What is drawn at random is rolled from it (the laser's sparks), in [0, 1): `Math.random`
+   * unless given. No rule reads it. A benchmark gives one that repeats.
+   */
+  random?: () => number;
 }
 
 /** The scope she looks through, or last looked through while it goes back down. */
@@ -281,6 +302,9 @@ export function createGame(
     enemyMode = 'fighting',
     untouchable = false,
     lowTier = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+    controls = createControls,
+    frameTime: fixedFrameTime,
+    random = Math.random,
   }: CreateGameParams,
 ): Game {
   /** What the game is played on and with: changed only by the handle (tuning, mode…). */
@@ -314,10 +338,12 @@ export function createGame(
   });
   const { renderer, scene } = stage;
 
-  const input = createKeyboardInput(container);
-  const mouse = createMouseLook(container, {
+  /** Her keys and her mouse: a person's, unless the page gave a script's. */
+  const { keyboard: input, mouse } = controls(container, {
     camera: content.camera.settings,
     onLockChange: (locked) => events.onPointerLock?.(locked),
+    setup: () => setup,
+    state: () => state,
   });
   /** The camera behind her: the content's lens, until the handle gives another (`setCamera`). */
   const follow = createFollowCamera({
@@ -359,20 +385,28 @@ export function createGame(
     store,
     follow,
     lowTier,
+    random,
   });
   /** What the HUD is told of her weapons and her aim, when it changes. */
   const hud = createHudReports(events);
-  /** What frames cost, when the page wants stats: without them, nothing is measured. */
-  const stats = events.onStats
-    ? createFrameStats({
-        renderer,
-        pieces: () => ({
-          pieces: state.fragments.bodies.length,
-          pieceTriangles: views.fragments.triangles(),
-        }),
-        report: (measured) => events.onStats?.(measured),
-      })
-    : null;
+  /**
+   * What frames cost, when the page wants stats (the readout's, or a benchmark's every frame):
+   * without either, nothing is measured.
+   */
+  const stats =
+    events.onStats || events.onFrame
+      ? createFrameStats({
+          renderer,
+          scene,
+          pieces: () => ({
+            pieces: state.fragments.bodies.length,
+            pieceTriangles: views.fragments.triangles(),
+          }),
+          shots: () => shotsInFlight(state),
+          report: events.onStats && ((measured) => events.onStats?.(measured)),
+          frame: events.onFrame && ((measured) => events.onFrame?.(measured)),
+        })
+      : null;
 
   /** The laser's work on the meshes on screen, over the views that draw what it cuts. */
   const laser = createLaserPort(views);
@@ -567,7 +601,7 @@ export function createGame(
     // saved up to step on resuming. Slowed, the steps come less often, and so does the animation:
     // by the speed it is set to, and the beat of slow motion after a kill, on real time.
     const ticked = tick(clock, {
-      frameTime: timer.getDelta(),
+      frameTime: fixedFrameTime ?? timer.getDelta(),
       scale: timeScale * beatScale(beat, characterTuningOf(setup)),
       paused,
     });
@@ -603,12 +637,16 @@ export function createGame(
       owed: clock.owed,
       respawned,
       camera,
+      step: stepsRun,
     };
+    stats?.syncBegins();
     views.sync(frame);
     overlay?.sync(frame);
+    stats?.syncEnded();
     respawned = false;
     // The camera itself stays still, so nothing that turns what is drawn moves the aim ray; the
     // scope's lens is drawn from the camera as turned, so it shows what the crosshair is on.
+    stats?.drawBegins();
     scopeView.draw({
       renderer,
       scene,
@@ -620,7 +658,8 @@ export function createGame(
       height: stage.height(),
       real,
     });
-    stats?.drawn({ timestamp, started, steps: ticked.steps });
+    stats?.drawEnded();
+    stats?.drawn({ timestamp, started, steps: ticked.steps, step: stepsRun });
   });
 
   return {
@@ -707,6 +746,8 @@ export function createGame(
       ports.bodies = undefined;
       physics?.dispose();
       physics = null;
+      // What the GPU's timer still waits on, while its context is there.
+      stats?.dispose();
       // The props' models, the scene's meshes, the renderer, its GL context and the canvas.
       stage.dispose();
       if (!assets) {

@@ -19,7 +19,8 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     over `Explosion.among`). Two draw calls (`LineSegments`, colours by vertex).
   - **How it reaches the game without the game knowing it**: `Game.setOverlay(make)` takes a
     `MakeOverlay` (`engine/frame.ts`), given the scene, the setup and the world as they are when
-    asked, and syncs what it makes after the game's views each frame; `null` takes it away, and
+    asked, and syncs what it makes after the game's views each frame (it is given the frame the
+    views were, `GameFrame`, its `step` the steps the rules have run); `null` takes it away, and
     `dispose()` releases it before the world. `GameView` passes `GameTools.debug` on (a game
     never given one is never asked); `EditableGame` and `ArenaTab` get it from
     `usePhysicsDebug(on)`, which loads `studio/engine/physicsDebug.ts` with `import()` the first
@@ -252,7 +253,11 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     is opened again, and its next change sends that whole copy, over one made since on another.
 
 - **The admin's performance readout** (`studio/components/StatsReadout.tsx`, top right, put over the game by `EditableGame`): frame time over
-  the last second (average and worst), the loop's own work in it, steps per frame, draw calls,
+  the last second (average and worst), the loop's own work in it, that work's three parts on
+  average (the rules, the views, the draw: handing the frame to the renderer; `FrameParts`), the
+  GPU's own time (average and worst, where the browser has a timer for it:
+  `engine/gpuTimer.ts`, `EXT_disjoint_timer_query_webgl2`, Chrome; "Not timed here" without
+  one), steps per frame, draw calls,
   triangles, geometries and textures (`renderer.info`), pieces alive and the triangles they hold,
   the laser's last cut, the rays of its costliest step since the last report, and model bytes
   fetched. `GameEvents.onStats` reports it every `STATS.every` seconds (`lib/stats.ts`);
@@ -261,3 +266,7 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
   port is timed (`meterLaser`) only then. It goes through a
   `createLatest` store (`src/lib/createLatest.ts`, read with `useSyncExternalStore`), not
   `GameView`'s state, so the page, editor included, is not drawn again twice a second.
+  `GameEvents.onFrame` is the same measuring told frame by frame (`MeasuredFrame`: the frame's
+  own times, which frame and step it is, what it drew, and the GPU's answers that came with
+  it), for the workbench's Benchmark tab (see [workbench.md](workbench.md)): with it or
+  `onStats`, the loop measures; with neither, nothing.

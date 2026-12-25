@@ -96,6 +96,8 @@ const STATS: GameStats = {
     interval: { average: 1 / 60, worst: 0.0312 },
     work: { average: 0.0041, worst: 0.009 },
     stepsPerFrame: 1,
+    parts: { rules: 0.0002, views: 0.0021, submit: 0.0016 },
+    gpu: { average: 0.0052, worst: 0.0081 },
   },
   drawCalls: 84,
   triangles: 123_456,

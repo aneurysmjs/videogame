@@ -27,6 +27,8 @@ export interface GameFrame {
   respawned: boolean;
   /** Placed by the first view (the player's), and read by those after it. */
   camera: THREE.Camera;
+  /** Steps the rules have run since the game began: the game's own clock, in whole steps. */
+  step: number;
 }
 
 /** Something the game draws: brought up to date each frame, released with the game. */

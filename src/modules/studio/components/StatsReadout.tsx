@@ -24,8 +24,9 @@ function thousands(count: number): string {
 
 /**
  * What the game costs as it runs, for the admin: frame time over the last second (average and
- * worst), the loop's own work in it, steps per frame, what the renderer holds, and the laser's
- * work (the triangles its pieces hold, its last cut, the rays of its costliest step). A new
+ * worst), the loop's own work in it and its three parts (the rules, the views, the renderer), the
+ * GPU's own time where the browser times it, steps per frame, what the renderer holds, and the
+ * laser's work (the triangles its pieces hold, its last cut, the rays of its costliest step). A new
  * model's cost shows the moment it is on screen. It reads the stats itself, so the page around it is not
  * drawn again twice a second; and it is no live region, which would read numbers out non-stop.
  */
@@ -38,22 +39,38 @@ export const StatsReadout: FC<StatsReadoutProps> = ({ stats, className }) => {
   }
 
   const { frames } = latest;
-  const ms = (seconds: number) => t('game.stats.milliseconds', { value: milliseconds(seconds) });
+  /** A time already in milliseconds, with its unit. */
+  const ms = (value: string) => t('game.stats.milliseconds', { value });
   const rows: [StudioMessageKey, string][] = [
     [
       'game.stats.frame',
       t('game.stats.frame_value', {
-        time: ms(frames.interval.average),
+        time: ms(milliseconds(frames.interval.average)),
         fps: Math.round(frames.rate),
       }),
     ],
-    ['game.stats.worst_frame', ms(frames.interval.worst)],
+    ['game.stats.worst_frame', ms(milliseconds(frames.interval.worst))],
     [
       'game.stats.work',
       t('game.stats.work_value', {
-        average: ms(frames.work.average),
-        worst: ms(frames.work.worst),
+        average: ms(milliseconds(frames.work.average)),
+        worst: ms(milliseconds(frames.work.worst)),
       }),
+    ],
+    [
+      'game.stats.parts',
+      ms(
+        [frames.parts.rules, frames.parts.views, frames.parts.submit].map(milliseconds).join(' · '),
+      ),
+    ],
+    [
+      'game.stats.gpu',
+      frames.gpu
+        ? t('game.stats.work_value', {
+            average: ms(milliseconds(frames.gpu.average)),
+            worst: ms(milliseconds(frames.gpu.worst)),
+          })
+        : t('game.stats.gpu_none'),
     ],
     ['game.stats.steps', frames.stepsPerFrame.toFixed(2)],
     ['game.stats.draw_calls', String(latest.drawCalls)],
@@ -62,10 +79,16 @@ export const StatsReadout: FC<StatsReadoutProps> = ({ stats, className }) => {
     ['game.stats.textures', String(latest.textures)],
     ['game.stats.pieces', String(latest.pieces)],
     ['game.stats.piece_triangles', thousands(latest.pieceTriangles)],
-    ['game.stats.last_cut', latest.lastCut === null ? t('common.none') : ms(latest.lastCut)],
+    [
+      'game.stats.last_cut',
+      latest.lastCut === null ? t('common.none') : ms(milliseconds(latest.lastCut)),
+    ],
     [
       'game.stats.rays',
-      t('game.stats.rays_value', { count: latest.rays.count, time: ms(latest.rays.time) }),
+      t('game.stats.rays_value', {
+        count: latest.rays.count,
+        time: ms(milliseconds(latest.rays.time)),
+      }),
     ],
     [
       'game.stats.models',

@@ -1,5 +1,6 @@
 import {
   BoxesIcon,
+  GaugeIcon,
   MapIcon,
   PersonStandingIcon,
   ScissorsIcon,
@@ -14,6 +15,7 @@ import { modelFileSize } from '@/modules/game/infra/propModels';
 import type { Content } from '@/modules/game/lib/content';
 import { ArenaTab } from '@/modules/studio/components/ArenaTab';
 import { AssetsTab } from '@/modules/studio/components/AssetsTab';
+import { BenchTab } from '@/modules/studio/components/BenchTab';
 import { CameraTab } from '@/modules/studio/components/CameraTab';
 import { ContentActions, type SaveContent } from '@/modules/studio/components/ContentActions';
 import { CutsTab } from '@/modules/studio/components/CutsTab';
@@ -23,7 +25,7 @@ import { useStudioTranslation } from '@/modules/studio/hooks/useStudioTranslatio
 import type { SavePortrait } from '@/modules/studio/infra/contentSave';
 import { contentChanges } from '@/modules/studio/lib/contentDiff';
 
-type Tab = 'assets' | 'fit' | 'camera' | 'level' | 'arena' | 'cuts';
+type Tab = 'assets' | 'fit' | 'camera' | 'level' | 'arena' | 'cuts' | 'bench';
 
 interface WorkbenchProps {
   /** Writes what differs from the project's files into them: given only under `pnpm dev`. */
@@ -41,11 +43,12 @@ interface WorkbenchProps {
  * behind the player, beside a game to try it in; Level draws a level from above, checked as it is
  * drawn; Arena runs the real game on a level with one type of enemy, slowed down or a step at a
  * time ("Play here" opens it on the level being drawn); Cuts times the laser's cuts on this
- * device, as `pnpm bench:cuts` does on a computer.
+ * device, as `pnpm bench:cuts` does on a computer; Benchmark plays a scripted fight on the real
+ * game, the same every run, and times its frames: the loop's work and the GPU's own.
  *
  * It works on its own copy of the definitions, starting from the project's files (not the
- * editor's draft): what Fit, Camera and Level change, Arena plays, and Export or Save to project
- * takes to the files, as the editor's do. Only one tab is drawn at a time (the others are unmounted), so only
+ * editor's draft): what Fit, Camera and Level change, Arena and Benchmark play, and Export or
+ * Save to project takes to the files, as the editor's do. Only one tab is drawn at a time (the others are unmounted), so only
  * one WebGL context is alive; the files they load come from one store, each fetched once.
  */
 export const Workbench: FC<WorkbenchProps> = ({
@@ -98,6 +101,10 @@ export const Workbench: FC<WorkbenchProps> = ({
               <ScissorsIcon />
               {t('workbench.tab.cuts')}
             </TabsTrigger>
+            <TabsTrigger value="bench">
+              <GaugeIcon />
+              {t('workbench.tab.bench')}
+            </TabsTrigger>
           </TabsList>
         </div>
         <ContentActions changes={changes} onSave={onSave} />
@@ -137,6 +144,9 @@ export const Workbench: FC<WorkbenchProps> = ({
       </TabsContent>
       <TabsContent value="cuts" className="min-h-0">
         <CutsTab store={store} />
+      </TabsContent>
+      <TabsContent value="bench" className="min-h-0">
+        <BenchTab content={content} />
       </TabsContent>
     </Tabs>
   );

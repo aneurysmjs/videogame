@@ -1,12 +1,16 @@
 import type * as THREE from 'three';
+import { createGpuTimer, type GpuTimer } from '@/modules/game/engine/gpuTimer';
 import type { LaserPort } from '@/modules/game/lib/cuttables';
 import type { CutPiece } from '@/modules/game/lib/fragments';
 import {
   addRay,
   costlier,
+  type FrameCounts,
   type FrameSample,
   frameTimes,
   type GameStats,
+  type GpuTime,
+  type MeasuredFrame,
   meterLaser,
   NO_RAYS,
   type RayCost,
@@ -21,12 +25,18 @@ export interface PiecesHeld {
 }
 
 export interface FrameStatsParams {
-  /** What counts the draw calls, the triangles and what is on the GPU. */
-  renderer: THREE.WebGLRenderer;
+  /** What counts the draw calls, the triangles and what is on the GPU, and whose GPU is timed. */
+  renderer: Pick<THREE.WebGLRenderer, 'info' | 'getContext'>;
+  /** What is drawn: its particles and its lights are counted, for a benchmark. */
+  scene: THREE.Scene;
   /** The pieces held now: asked only as a report is made. */
   pieces(): PiecesHeld;
-  /** Where the reports go, every `STATS.every` seconds (`GameEvents.onStats`). */
-  report(stats: GameStats): void;
+  /** The shots in flight now (`shotsInFlight`): asked only for a benchmark. */
+  shots(): number;
+  /** Where the reports go, every `STATS.every` seconds (`GameEvents.onStats`), if anywhere. */
+  report?(stats: GameStats): void;
+  /** Told of every frame as it was measured (`GameEvents.onFrame`): a benchmark's. */
+  frame?(frame: MeasuredFrame): void;
 }
 
 /** A frame as the loop drew it. */
@@ -37,19 +47,70 @@ export interface DrawnFrame {
   started: number;
   /** Physics steps run before it was drawn. */
   steps: number;
+  /** Steps the rules have run since the game began, this frame's included. */
+  step: number;
 }
 
-/** What frames cost, for the admin's readout: made only when the page wants stats. */
+/**
+ * What frames cost, for the admin's readout and for a benchmark: made only when the page wants
+ * either. The loop marks where each part of its work begins and ends, and it takes the time.
+ */
 export interface FrameStats {
   /** `port` with its rays and cuts timed: what it does and gives back are the same. */
   metered<S, P extends CutPiece>(port: LaserPort<S, P>): LaserPort<S, P>;
-  /** A step begins: its rays are counted from none. */
+  /** A step begins: timed from here, and its rays are counted from none. */
   stepBegins(): void;
   /** A step ended: its rays are kept if they cost more than any step's since the last report. */
   stepEnded(): void;
-  /** A frame was drawn: recorded, and reported every so often. */
+  /** The frame's views are about to be brought up to date, and have been. */
+  syncBegins(): void;
+  syncEnded(): void;
+  /** The frame is about to be handed to the renderer, and has been: the GPU is timed over it. */
+  drawBegins(): void;
+  drawEnded(): void;
+  /** A frame was drawn: recorded, and reported (every so often, and to a benchmark every time). */
   drawn(frame: DrawnFrame): void;
+  /** Let go of what the GPU's timer still waits on. */
+  dispose(): void;
 }
+
+/** What `sceneCounts` counts. */
+export type SceneCounts = Pick<FrameCounts, 'particles' | 'lights'>;
+
+/**
+ * The particles drawn and the lights lit in `scene`, of what its views put straight in it: every
+ * copy of a mesh drawn in copies (a layer of particles, the laser's sparks), and every light that
+ * is on (a blast's, a flame's, the beam's; the level's own are deeper, and always on). Only the
+ * scene's own children are looked at, so it costs a frame next to nothing.
+ */
+export function sceneCounts(scene: THREE.Scene): SceneCounts {
+  let particles = 0;
+  let lights = 0;
+
+  for (const child of scene.children) {
+    if (!child.visible) {
+      continue;
+    }
+
+    const light = child as Partial<THREE.Light>;
+    const mesh = child as Partial<THREE.InstancedMesh>;
+    const copies = (mesh.geometry as Partial<THREE.InstancedBufferGeometry> | undefined)
+      ?.instanceCount;
+
+    if (light.isLight) {
+      lights += light.intensity! > 0 ? 1 : 0;
+    } else if (mesh.isInstancedMesh) {
+      particles += mesh.count!;
+    } else if (mesh.isMesh && typeof copies === 'number' && Number.isFinite(copies)) {
+      particles += copies;
+    }
+  }
+
+  return { particles, lights };
+}
+
+/** No answer from the GPU this frame. */
+const NO_ANSWERS: readonly GpuTime[] = [];
 
 /** Bytes of models (.glb) the page has fetched, from the browser's own record of what it loaded. */
 function modelBytesLoaded(): number {
@@ -60,20 +121,54 @@ function modelBytesLoaded(): number {
 }
 
 /**
- * Measures the game as it runs (`lib/stats.ts`): the last second of frames, the laser's rays in
- * the costliest step and its last cut, and what the renderer counts, reported every
- * `STATS.every` seconds. The loop tells it of each step and each frame; it decides nothing.
+ * Measures the game as it runs (`lib/stats.ts`): each frame's time and the three parts of the
+ * loop's work in it, the GPU's own time where the browser has a timer (`engine/gpuTimer.ts`), the
+ * laser's rays in the costliest step and its last cut, and what the renderer counts. Reported
+ * every `STATS.every` seconds as the last second summed up (`report`), and every frame as it is
+ * (`frame`). The loop tells it of each step and each frame; it decides nothing.
  */
-export function createFrameStats({ renderer, pieces, report }: FrameStatsParams): FrameStats {
+export function createFrameStats({
+  renderer,
+  scene,
+  pieces,
+  shots,
+  report,
+  frame: eachFrame,
+}: FrameStatsParams): FrameStats {
+  const gpu: GpuTimer | null = createGpuTimer(renderer);
   /** The last second of frames. */
   let frames: FrameSample[] = [];
   let lastFrameAt: number | null = null;
   let nextReport = 0;
+  /** Which frame is being measured, counted from the first. */
+  let frameNumber = 0;
+  /** When the part of the loop's work being timed began, in ms. */
+  let began = 0;
+  /** What each part has taken so far this frame, in ms. */
+  let rules = 0;
+  let views = 0;
+  let submit = 0;
   /** The laser's rays in the step running, and in the costliest step since the last report. */
   let stepRays: RayCost = NO_RAYS;
   let worstRays: RayCost = NO_RAYS;
   /** Seconds the last cut took, `null` before the first. */
   let lastCut: number | null = null;
+
+  /** What this frame drew, and what there was to draw. */
+  function counted(): FrameCounts {
+    const { render, memory, programs } = renderer.info;
+
+    return {
+      drawCalls: render.calls,
+      triangles: render.triangles,
+      geometries: memory.geometries,
+      textures: memory.textures,
+      programs: programs?.length ?? 0,
+      ...pieces(),
+      ...sceneCounts(scene),
+      shots: shots(),
+    };
+  }
 
   return {
     metered: (port) =>
@@ -89,21 +184,57 @@ export function createFrameStats({ renderer, pieces, report }: FrameStatsParams)
 
     stepBegins() {
       stepRays = NO_RAYS;
+      began = performance.now();
     },
 
     stepEnded() {
+      rules += performance.now() - began;
       worstRays = costlier(worstRays, stepRays);
     },
 
-    drawn({ timestamp, started, steps }) {
+    syncBegins() {
+      began = performance.now();
+    },
+
+    syncEnded() {
+      views += performance.now() - began;
+    },
+
+    drawBegins() {
+      gpu?.begin(frameNumber);
+      began = performance.now();
+    },
+
+    drawEnded() {
+      submit += performance.now() - began;
+      gpu?.end();
+    },
+
+    drawn({ timestamp, started, steps, step }) {
       const at = timestamp / 1000;
-      if (lastFrameAt !== null) {
-        const work = (performance.now() - started) / 1000;
-        frames = recordFrame(frames, { at, interval: at - lastFrameAt, work, steps });
+      const gpuTimes = gpu?.take() ?? NO_ANSWERS;
+      const sample: FrameSample = {
+        at,
+        // The first frame has none before it.
+        interval: lastFrameAt === null ? 0 : at - lastFrameAt,
+        work: (performance.now() - started) / 1000,
+        steps,
+        rules: rules / 1000,
+        views: views / 1000,
+        submit: submit / 1000,
+        gpu: gpuTimes.at(-1)?.seconds ?? null,
+      };
+      if (lastFrameAt !== null && report) {
+        frames = recordFrame(frames, sample);
       }
       lastFrameAt = at;
+      eachFrame?.({ ...sample, frame: frameNumber, step, counts: counted(), gpuTimes });
+      frameNumber += 1;
+      rules = 0;
+      views = 0;
+      submit = 0;
 
-      if (at >= nextReport) {
+      if (report && at >= nextReport) {
         nextReport = at + STATS.every;
         const { render, memory } = renderer.info;
         report({
@@ -119,6 +250,10 @@ export function createFrameStats({ renderer, pieces, report }: FrameStatsParams)
         });
         worstRays = NO_RAYS;
       }
+    },
+
+    dispose() {
+      gpu?.dispose();
     },
   };
 }
