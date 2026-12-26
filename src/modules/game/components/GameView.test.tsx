@@ -6,11 +6,13 @@ import { GameView } from '@/modules/game/components/GameView';
 import type { CreateGameParams, GameEvents } from '@/modules/game/engine/createGame';
 import type { BeginRunParams, GameRun, GameRuns } from '@/modules/game/hooks/useGameRuns';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
+import { DEFAULT_LOOK } from '@/modules/game/infra/look';
 import type { PersonalBest } from '@/modules/game/infra/runs.types';
 import type { FinishedRun } from '@/modules/game/infra/runsRepository';
 import type { Loadout } from '@/modules/game/lib/content';
 import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import { defaultCharacter, defaultLoadout } from '@/modules/game/lib/loadout';
+import { type Look, LOOK_BEFORE } from '@/modules/game/lib/look';
 import type { PlayedGame, RunEnding } from '@/modules/game/lib/run';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { weaponOf } from '@/modules/game/lib/weaponRegistry';
@@ -21,6 +23,9 @@ const game = vi.hoisted(() => ({
   play: vi.fn<() => void>(),
   setPaused: vi.fn<(paused: boolean) => void>(),
   setTuning: vi.fn<(tuning: Tuning) => void>(),
+  setLook: vi.fn<(look: Look) => void>(),
+  /** The look each game was made with, in the order they were made. */
+  looks: [] as (Look | undefined)[],
   /** How many games were made: a Restart makes another. */
   made: 0,
   /** The tuning each game was made with, in the order they were made. */
@@ -36,8 +41,10 @@ vi.mock('@/modules/game/engine/createGame', () => ({
     game.made += 1;
     game.startedWith.push(options.tuning);
     game.loadouts.push(options.loadout);
+    game.looks.push(options.look);
     return {
       setTuning: game.setTuning,
+      setLook: game.setLook,
       setPaused: game.setPaused,
       play: game.play,
       played: () => game.played,
@@ -60,10 +67,12 @@ beforeEach(() => {
   game.made = 0;
   game.startedWith = [];
   game.loadouts = [];
+  game.looks = [];
   game.played = { enemiesDown: 0, deaths: 0, gameSeconds: 0 };
   game.play.mockClear();
   game.setPaused.mockClear();
   game.setTuning.mockClear();
+  game.setLook.mockClear();
 });
 
 /**
@@ -302,6 +311,28 @@ describe('GameView', () => {
     await fromTheMenu('Restart');
     await vi.waitFor(() => expect(game.made).toBe(2));
     expect(game.startedWith).toEqual([DEFAULT_TUNING, changed]);
+  });
+
+  it('draws the game with the project’s look unless it is given one', async () => {
+    render(<GameView />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+
+    expect(game.looks).toEqual([DEFAULT_LOOK]);
+  });
+
+  it('plays a change of look on the game running, and starts the next game with it', async () => {
+    const view = render(<GameView />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+    game.setLook.mockClear();
+
+    view.rerender(<GameView look={LOOK_BEFORE} />);
+    expect(game.setLook).toHaveBeenCalledExactlyOnceWith(LOOK_BEFORE);
+    // The game running keeps running: a look is no reason to start another.
+    expect(game.made).toBe(1);
+
+    await fromTheMenu('Restart');
+    await vi.waitFor(() => expect(game.made).toBe(2));
+    expect(game.looks).toEqual([DEFAULT_LOOK, LOOK_BEFORE]);
   });
 
   it('puts the tools in their places: the toolbar, over the game, and beside it while a game is on', async () => {

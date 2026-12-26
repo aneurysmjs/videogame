@@ -177,6 +177,32 @@ describe('createGameViews', () => {
     expect(Number.isFinite(views.player.muzzle().x)).toBe(true);
   });
 
+  it('makes ready for the pieces of its enemies as they come in, before any cut', () => {
+    const { scene, state, play } = playing();
+    /** What the pieces' view draws to make their programs: of no size, so never culled. */
+    const specks = () =>
+      scene.children.filter(
+        (child): child is THREE.Mesh =>
+          child instanceof THREE.Mesh && !child.frustumCulled && Array.isArray(child.material),
+      );
+
+    play(1);
+
+    expect(state().enemies.length).toBeGreaterThan(0);
+    expect(state().fragments.bodies).toHaveLength(0);
+    const first = specks();
+    expect(first.length).toBeGreaterThan(0);
+    // Each ends in the one material every cut face is drawn with.
+    expect(new Set(first.map((speck) => [speck.material].flat().at(-1))).size).toBe(1);
+
+    // Drawn once, they are gone by the next frame, and the same enemies ask for no more.
+    for (const speck of first) {
+      speck.onAfterRender(null!, scene, null!, speck.geometry, null!, null!);
+    }
+    play(2);
+    expect(specks()).toHaveLength(0);
+  });
+
   it('draws a game with other weapons and no drones: her own two', () => {
     const [her] = TEST_CONTENT.characters;
     const { views, play } = playing({ character: her.id, ...her.loadout, drones: [] });

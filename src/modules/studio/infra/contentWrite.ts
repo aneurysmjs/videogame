@@ -9,6 +9,7 @@ import {
   squadDefinitionSchema,
   weaponDefinitionSchema,
 } from '@/modules/game/infra/content.schema';
+import { lookDefinitionSchema } from '@/modules/game/infra/look.schema';
 import { stableJson } from '@/modules/game/lib/stableJson';
 import type { ContentAddress } from '@/modules/studio/infra/contentRoute';
 
@@ -42,6 +43,7 @@ const KINDS: Record<string, ContentKind> = {
   squad: { schema: squadDefinitionSchema, many: false },
   camera: { schema: cameraDefinitionSchema, many: false },
   sounds: { schema: soundsDefinitionSchema, many: false },
+  look: { schema: lookDefinitionSchema, many: false },
 };
 
 /** A definition's `id`, if it has one. */

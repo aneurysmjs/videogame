@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createLights, type Lights } from '@/modules/game/engine/look';
 import {
   createPropMeshes,
   disposeShape,
@@ -27,6 +28,8 @@ export interface CreateWorldParams {
 
 export interface World {
   root: THREE.Group;
+  /** The sky's light and the sun, in `root`: a look says how strong each is (`engine/look.ts`). */
+  lights: Lights;
   /**
    * Settles once every prop the level names is drawn, or is found to have no model or a file
    * that does not load (its blocks are then drawn as boxes, and it is reported in the console).
@@ -103,10 +106,10 @@ export function createWorld(
     useOf(piece.prop).boxes.push(piece);
   }
 
-  world.add(new THREE.HemisphereLight('#cfe8ff', '#5d7a4a', 1.2));
+  const lights = createLights();
+  world.add(lights.sky);
 
-  const sun = new THREE.DirectionalLight('#fff4e0', 2);
-  sun.position.set(15, 25, 10);
+  const { sun } = lights;
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   // The shadow camera covers the whole map, so shadows never pop in as the player moves.
@@ -160,6 +163,7 @@ export function createWorld(
 
   return {
     root: world,
+    lights,
     ready,
     dispose() {
       disposed = true;

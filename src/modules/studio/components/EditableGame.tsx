@@ -4,8 +4,10 @@ import { GameView } from '@/modules/game/components/GameView';
 import type { GameRuns } from '@/modules/game/hooks/useGameRuns';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
+import { DEFAULT_LOOK } from '@/modules/game/infra/look';
 import { modelFileSize } from '@/modules/game/infra/propModels';
 import type { Loadout } from '@/modules/game/lib/content';
+import { type Look, LOOK_BEFORE } from '@/modules/game/lib/look';
 import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { EditorButton } from '@/modules/studio/components/EditorButton';
@@ -17,6 +19,7 @@ import { usePhysicsDebug } from '@/modules/studio/hooks/usePhysicsDebug';
 import type { TuningDraftSaver } from '@/modules/studio/hooks/useTuningDraftSaver';
 import { saveChanges } from '@/modules/studio/infra/contentSave';
 import { loadEditorWidth, saveEditorWidth } from '@/modules/studio/infra/editorWidth.storage';
+import { clearLook, loadLook, saveLook } from '@/modules/studio/infra/look.storage';
 import { clearTuning, saveTuning } from '@/modules/studio/infra/tuning.storage';
 import type { ContentChange } from '@/modules/studio/lib/contentDiff';
 
@@ -64,7 +67,8 @@ interface EditableGameProps {
  * The admin's game: `GameView` with the studio's tools in their places round it. The editor's
  * button and the physics debug view's in its toolbar, what frames cost over it (and, while the
  * debug view is drawn, what its colours are), and the editor's sidebar beside it. The editor's
- * settings go to the game as its `tuning`, and into the draft.
+ * settings go to the game as its `tuning`, and into the draft; its look goes to the game as its
+ * `look`, and into this browser (`look.storage.ts`: the account keeps the tuning's draft alone).
  *
  * Play never draws the editor again: the game's reports never reach this component (only
  * `StatsReadout` reads what frames cost), and what `GameView` changes in itself leaves the sidebar
@@ -82,6 +86,10 @@ export const EditableGame: FC<EditableGameProps> = ({
 }) => {
   /** The editor's latest tuning: the game plays with it, and a new game starts with it. */
   const [tuning, setTuning] = useState<Tuning>(savedTuning);
+  /** The editor's latest look: this browser's draft, or without one the project's. */
+  const [look, setLook] = useState<Look>(() => loadLook() ?? DEFAULT_LOOK);
+  /** The game is drawn as it was before it had a look, to compare: only while the editor is open. */
+  const [asItWas, setAsItWas] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   /** The physics debug view is asked for (`PhysicsDebugButton`); off as a game opens. */
   const [debugOn, setDebugOn] = useState(false);
@@ -104,12 +112,19 @@ export const EditableGame: FC<EditableGameProps> = ({
     [keepDraft],
   );
 
+  const applyLook = useCallback((next: Look) => {
+    setLook(next);
+    saveLook(next);
+  }, []);
+
   const saveDraftToProject = useMemo(
     () =>
       saveToProject &&
       (async (changes: readonly ContentChange[]) => {
         await saveToProject(changes);
         discardDraft();
+        // The look's file says the same now, as the content's do.
+        clearLook();
       }),
     [discardDraft],
   );
@@ -119,8 +134,15 @@ export const EditableGame: FC<EditableGameProps> = ({
     saveEditorWidth(width);
   }, []);
 
-  const closeEditor = useCallback(() => setEditorOpen(false), []);
-  const toggleEditor = useCallback(() => setEditorOpen((open) => !open), []);
+  // Closed, the editor's switch is out of sight: the game is drawn with its look again.
+  const closeEditor = useCallback(() => {
+    setEditorOpen(false);
+    setAsItWas(false);
+  }, []);
+  const toggleEditor = useCallback(() => {
+    setEditorOpen((open) => !open);
+    setAsItWas(false);
+  }, []);
   const toggleDebug = useCallback(() => setDebugOn((on) => !on), []);
 
   if (setup) {
@@ -132,6 +154,7 @@ export const EditableGame: FC<EditableGameProps> = ({
       level={level}
       loadout={loadout}
       tuning={tuning}
+      look={asItWas ? LOOK_BEFORE : look}
       runs={runs}
       onChangeLoadout={onChangeLoadout}
       assets={assets}
@@ -156,6 +179,10 @@ export const EditableGame: FC<EditableGameProps> = ({
             id={editorId}
             initialTuning={tuning}
             onTuningChange={applyTuning}
+            initialLook={look}
+            onLookChange={applyLook}
+            asItWas={asItWas}
+            onAsItWas={setAsItWas}
             onSave={saveDraftToProject}
             draftStatus={draft.status}
             assets={assets}

@@ -120,12 +120,15 @@ export function createGameViews(
   const shotViews = guns.map((id) => createShotView(scene, weaponOf(content.weapons, id).shot));
   // A hitscan gun's shots, drawn running from her muzzle to what they hit.
   const tracerViews = guns.map((id) => createTracerView(scene, weaponOf(content.weapons, id).shot));
+  // The pieces of what her laser has cut up, made ready for each enemy as it comes in.
+  const fragments = createFragmentView(scene);
   const enemies = createEnemyView(scene, {
     definitions: content.enemies,
     weapons: content.weapons,
     models: enemyModels,
     weaponModels,
     store,
+    onSolid: fragments.expect,
   });
   // Only the types that can spawn are fetched.
   enemies.want(spawningTypes(setup.world.roster));
@@ -148,14 +151,13 @@ export function createGameViews(
   });
   const droneShotViews = armedDrones.map(({ shot }) => createShotView(scene, shot));
 
-  // The player's laser, its beam as its weapon's shot says, and the pieces of what it has cut up.
+  // The player's laser, its beam as its weapon's shot says.
   const herLaser = laserOf(carried);
   const beam = createLaserBeam(
     scene,
     herLaser ? beamStyleOf(herLaser.weapon.shot) : CUTTER,
     random,
   );
-  const fragments = createFragmentView(scene);
   // Rockets in flight, drawn as the launcher that fired each says.
   const rockets = createRocketView(scene, {
     weapons: content.weapons,

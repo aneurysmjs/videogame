@@ -9,7 +9,6 @@ import {
   loadModel,
   reverseClip,
   setCharacterOpacity,
-  showOpacity,
 } from '@/modules/game/engine/character';
 import { type AssetStore, createAssetStore } from '@/modules/game/infra/assetStore';
 import { GAIT } from '@/modules/game/lib/character';
@@ -190,7 +189,9 @@ describe('fitModel', () => {
     const mesh = fitted.scene.children[0] as THREE.SkinnedMesh;
 
     expect(mesh.castShadow).toBe(true);
+    // See-through for its first frame, which makes the programs a fade needs (`letFade`).
     expect((mesh.material as THREE.Material).transparent).toBe(true);
+    expect(mesh.onAfterRender).not.toBe(THREE.Object3D.prototype.onAfterRender);
     expect(mesh.frustumCulled).toBe(false);
   });
 
@@ -651,97 +652,19 @@ function drawn(mesh: THREE.Mesh) {
   (mesh.onAfterRender as () => void)();
 }
 
-describe('showOpacity', () => {
-  /** A fitted model's mesh and its material, double-sided as the models' are. */
-  const doubleSided = () => {
+describe('setCharacterOpacity', () => {
+  it('fades every part of a character, and hides one that would not be seen', () => {
     const fitted = fitModel({ scene: skinnedModel({ height: 2, lift: 0 }), animations: [] });
     const mesh = fitted.scene.children[0] as THREE.SkinnedMesh;
     const material = mesh.material as THREE.Material;
-    material.side = THREE.DoubleSide;
-
-    return { fitted, mesh, material };
-  };
-
-  it('draws a solid body in two passes until it has been drawn once, in one from then on', () => {
-    const { mesh, material } = doubleSided();
-
-    showOpacity(material, 1);
-    expect(material.forceSinglePass).toBe(false);
-
-    drawn(mesh);
-    showOpacity(material, 1);
-
-    expect(material.forceSinglePass).toBe(true);
-    expect(material.opacity).toBe(1);
-    expect(material.depthWrite).toBe(true);
-    expect(material.transparent).toBe(true);
-  });
-
-  it('draws a faded body in two passes, and leaves what is behind it in the depth buffer', () => {
-    const { mesh, material } = doubleSided();
-    drawn(mesh);
-    showOpacity(material, 1);
-
-    showOpacity(material, 0.4);
-
-    expect(material.forceSinglePass).toBe(false);
-    expect(material.opacity).toBe(0.4);
-    expect(material.depthWrite).toBe(false);
-
-    showOpacity(material, 1);
-    expect(material.forceSinglePass).toBe(true);
-  });
-
-  it('asks for the program of both sides once, as it changes, and not every frame', () => {
-    const { mesh, material } = doubleSided();
-    drawn(mesh);
-    const before = material.version;
-
-    showOpacity(material, 1);
-    const solid = material.version;
-    showOpacity(material, 1);
-    showOpacity(material, 1);
-
-    expect(solid).toBe(before + 1);
-    expect(material.version).toBe(solid);
-
-    showOpacity(material, 0.5);
-    showOpacity(material, 0.4);
-    expect(material.version).toBe(solid + 1);
-  });
-
-  it('notes the first draw once, then leaves the mesh as three.js has it', () => {
-    const { mesh } = doubleSided();
-
-    drawn(mesh);
-
-    expect(mesh.onAfterRender).toBe(THREE.Object3D.prototype.onAfterRender);
-  });
-
-  it('notes the draw of each copy on its own: one not drawn yet is still drawn in two passes', () => {
-    const { fitted, mesh } = doubleSided();
-    const copy = cloneBody(fitted).getObjectByProperty('type', 'SkinnedMesh') as THREE.SkinnedMesh;
-    const material = copy.material as THREE.Material;
-    drawn(mesh);
-
-    showOpacity(material, 1);
-    expect(material.forceSinglePass).toBe(false);
-
-    drawn(copy);
-    showOpacity(material, 1);
-    expect(material.forceSinglePass).toBe(true);
-  });
-
-  it('fades every part of a character, and hides one that would not be seen', () => {
-    const { fitted, mesh, material } = doubleSided();
     drawn(mesh);
 
     setCharacterOpacity(fitted.body, 1);
-    expect(material.forceSinglePass).toBe(true);
+    expect(material.transparent).toBe(false);
     expect(fitted.body.visible).toBe(true);
 
     setCharacterOpacity(fitted.body, 0.005);
-    expect(material.forceSinglePass).toBe(false);
+    expect(material.transparent).toBe(true);
     expect(material.opacity).toBe(0.005);
     expect(fitted.body.visible).toBe(false);
   });

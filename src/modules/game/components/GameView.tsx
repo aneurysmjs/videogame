@@ -35,6 +35,7 @@ import {
 } from '@/modules/game/infra/assetStore';
 import { CONTENT, DEFAULT_TUNING, GAME_LEVEL } from '@/modules/game/infra/content';
 import { loadEngine } from '@/modules/game/infra/loadEngine';
+import { DEFAULT_LOOK } from '@/modules/game/infra/look';
 import { modelFileSize } from '@/modules/game/infra/propModels';
 import { characterTuningOf } from '@/modules/game/lib/character';
 import type { Loadout } from '@/modules/game/lib/content';
@@ -50,6 +51,7 @@ import {
   weaponSlots,
 } from '@/modules/game/lib/hud';
 import { characterOf, defaultCharacter, defaultLoadout } from '@/modules/game/lib/loadout';
+import type { Look } from '@/modules/game/lib/look';
 import { clockTime, type RunEnding } from '@/modules/game/lib/run';
 import { sameData } from '@/modules/game/lib/stableJson';
 import type { GameStats } from '@/modules/game/lib/stats';
@@ -104,6 +106,12 @@ interface GameViewProps {
    */
   tuning?: Tuning;
   /**
+   * The look the picture is drawn with (`lib/look.ts`): a change goes to the game running, and a
+   * new game starts with the latest. What ships (`content/look.json`) by default; the studio's
+   * editor gives its own.
+   */
+  look?: Look;
+  /**
    * Where each game's run is kept (`useGameRuns`: the player's account, with an API). A game begins
    * its run as the mouse is first taken, and ends it as the game ends: Exit, Restart, or leaving.
    * None by default.
@@ -137,6 +145,7 @@ export const GameView: FC<GameViewProps> = ({
   level = GAME_LEVEL,
   loadout = HER_LOADOUT,
   tuning = DEFAULT_TUNING,
+  look = DEFAULT_LOOK,
   runs = NO_RUNS,
   assets,
   onStats,
@@ -267,6 +276,7 @@ export const GameView: FC<GameViewProps> = ({
         },
         assets: assetStore,
         tuning,
+        look,
       });
       if (tools?.debug) {
         game.setOverlay(tools.debug);
@@ -340,6 +350,11 @@ export const GameView: FC<GameViewProps> = ({
   useEffect(() => {
     gameRef.current?.setTuning(tuning);
   }, [tuning]);
+
+  // So does a change of look, which only the studio's editor makes.
+  useEffect(() => {
+    gameRef.current?.setLook(look);
+  }, [look]);
 
   // So does the debug view switched on or off; a game that was never given one is never asked.
   const debug = tools?.debug;

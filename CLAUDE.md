@@ -38,7 +38,8 @@ section listed below).
   engine, the damage resolver, switching her weapons, the registry of weapons, Rocket launcher
 - [docs/game/grenades-and-explosions.md](docs/game/grenades-and-explosions.md): Explosions,
   Grenade launcher, its salvo
-- [docs/game/content.md](docs/game/content.md): Content, Levels, Props, Tuning
+- [docs/game/content.md](docs/game/content.md): Content, the look of the picture, Levels, Props,
+  Tuning
 
 A change to something one of them describes updates that file, as it updated this one.
 
@@ -241,6 +242,12 @@ Every file of `src/modules/game/` and `src/modules/studio/`, and what it holds:
 - **To make a value tunable**: move it into the tuning interface and every definition's `tuning`,
   read it from the tuning where it is used, and add a row to `TUNING_FIELDS`. The sliders and the
   zod schema are both built from that table.
+- **The look of the picture is neither content nor tuning** (`content/look.json`, `lib/look.ts`,
+  `infra/look.ts`; the editor's Look section): the tone curve, the exposure, the surroundings
+  and the two lights' strengths. No rule reads it, so it stays out of `Content` and `Tuning`:
+  retuning it moves no level's content version and redeploys no game server. A number that is
+  only seen goes there (a row of `LOOK_FIELDS`), not into `TUNING_FIELDS`. See
+  [docs/game/content.md](docs/game/content.md).
 - **Engine → React**: the `Game` handle and the `GameEvents` callbacks. What the game reports goes
   into a `createLatest` store, read with `useLatest` by the component that shows it, never into
   `GameView`'s state. React never touches three.js objects.

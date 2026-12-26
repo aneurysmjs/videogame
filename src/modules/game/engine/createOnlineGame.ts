@@ -16,12 +16,14 @@ import {
 } from '@/modules/game/infra/assetStore';
 import { characterModel } from '@/modules/game/infra/characterModels';
 import { CONTENT } from '@/modules/game/infra/content';
+import { DEFAULT_LOOK } from '@/modules/game/infra/look';
 import { modelFileSize, propModelsOf, weaponModelsOf } from '@/modules/game/infra/propModels';
 import { type Clock, START_CLOCK, STEP, tick } from '@/modules/game/lib/clock';
 import { type Content, defaultTuning, levelOf } from '@/modules/game/lib/content';
 import { applyControls, headingToward } from '@/modules/game/lib/controls';
 import type { Vec3 } from '@/modules/game/lib/level';
 import { defaultCharacter } from '@/modules/game/lib/loadout';
+import type { Look } from '@/modules/game/lib/look';
 import {
   advanceClock,
   type DrawnSeat,
@@ -142,6 +144,8 @@ export interface CreateOnlineGameParams {
   assets?: AssetStore;
   /** Draw as a phone can: no shadows. Unless told, a device whose main pointer is a finger. */
   lowTier?: boolean;
+  /** The look the picture is drawn with: single-player's (`DEFAULT_LOOK`) unless given. */
+  look?: Look;
 }
 
 /**
@@ -168,6 +172,7 @@ export function createOnlineGame(
     content = CONTENT,
     assets,
     lowTier = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+    look: picture = DEFAULT_LOOK,
   }: CreateOnlineGameParams,
 ): OnlineGame {
   const level = levelOf(content, levelId);
@@ -183,6 +188,7 @@ export function createOnlineGame(
     models: propModelsOf(content.props),
     store,
     lowTier,
+    look: picture,
   });
   const { renderer, scene } = stage;
 

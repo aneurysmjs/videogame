@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { createParticles, type Particle } from '@/modules/game/engine/particles';
+import { createParticles, type Particle, SCREENED_GLOW } from '@/modules/game/engine/particles';
 import type { Vec3 } from '@/modules/game/lib/level';
 
 const vec = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
@@ -97,5 +97,87 @@ describe('createParticles', () => {
 
     expect(scene.children).toEqual([]);
     expect(released).toBe(2);
+  });
+
+  /** The layer's material as it is set for a pass drawn by `renderer`. */
+  const blendingFor = (layer: ReturnType<typeof createParticles>, renderer: object) => {
+    (layer.mesh.onBeforeRender as (renderer: object) => void)(renderer);
+
+    return (layer.mesh.material as THREE.ShaderMaterial).blending;
+  };
+
+  /** A renderer as a layer reads it: its curve, and what it is drawing into. */
+  const drawing = (toneMapping: THREE.ToneMapping, target: object | null = null) => ({
+    toneMapping,
+    getRenderTarget: () => target,
+  });
+
+  it('adds what glows up while the picture has no curve, as it always did', () => {
+    const scene = new THREE.Scene();
+    const layer = createParticles(scene, { capacity: 4, blend: 'add' });
+
+    expect((layer.mesh.material as THREE.ShaderMaterial).blending).toBe(THREE.AdditiveBlending);
+    expect(blendingFor(layer, drawing(THREE.NoToneMapping))).toBe(THREE.AdditiveBlending);
+    layer.dispose();
+  });
+
+  it('screens what glows under a curve: never past white, on the canvas and in the scope’s lens', () => {
+    const scene = new THREE.Scene();
+    const layer = createParticles(scene, { capacity: 4, blend: 'add' });
+    const material = layer.mesh.material as THREE.ShaderMaterial;
+
+    expect(blendingFor(layer, drawing(THREE.NeutralToneMapping))).toBe(THREE.CustomBlending);
+    expect(material.blendSrc).toBe(THREE.OneFactor);
+    expect(material.blendDst).toBe(THREE.OneMinusSrcColorFactor);
+    // The lens is marked as a display: three.js applies the curve there too.
+    expect(blendingFor(layer, drawing(THREE.NeutralToneMapping, { isXRRenderTarget: true }))).toBe(
+      THREE.CustomBlending,
+    );
+    // Any other render target is drawn without the curve: added up, as the shader expects.
+    expect(blendingFor(layer, drawing(THREE.NeutralToneMapping, {}))).toBe(THREE.AdditiveBlending);
+    // And back, once the picture has no curve again.
+    expect(blendingFor(layer, drawing(THREE.NoToneMapping))).toBe(THREE.AdditiveBlending);
+    layer.dispose();
+  });
+
+  it('leaves what is mixed in mixed in, with or without a curve', () => {
+    const scene = new THREE.Scene();
+    const layer = createParticles(scene, { capacity: 4, blend: 'mix' });
+
+    expect(layer.mesh.onBeforeRender).toBe(THREE.Object3D.prototype.onBeforeRender);
+    expect((layer.mesh.material as THREE.ShaderMaterial).blending).toBe(THREE.NormalBlending);
+    layer.dispose();
+  });
+
+  it('sends every particle through the curve before the colour space, and multiplies a screened one by its share', () => {
+    const scene = new THREE.Scene();
+    const layer = createParticles(scene, { capacity: 4, blend: 'add' });
+    const { fragmentShader } = layer.mesh.material as THREE.ShaderMaterial;
+
+    expect(fragmentShader.indexOf('#include <tonemapping_fragment>')).toBeGreaterThan(-1);
+    expect(fragmentShader.indexOf('#include <tonemapping_fragment>')).toBeLessThan(
+      fragmentShader.indexOf('#include <colorspace_fragment>'),
+    );
+    expect(fragmentShader).toContain('#if defined(ADDED) && defined(TONE_MAPPING)');
+    layer.dispose();
+  });
+
+  it('lays on more of what glows where it is screened, to make up for what screening takes off', () => {
+    const scene = new THREE.Scene();
+    const glow = createParticles(scene, { capacity: 4, blend: 'add' });
+    const smoke = createParticles(scene, { capacity: 4, blend: 'mix' });
+    const { fragmentShader, defines } = glow.mesh.material as THREE.ShaderMaterial;
+
+    expect(defines.SCREENED_GLOW).toBe(SCREENED_GLOW.toFixed(2));
+    expect(SCREENED_GLOW).toBeGreaterThan(1);
+    // Only under a curve, only what glows, after the curve (the colour stays its own), and never
+    // more than all of it.
+    const raised = fragmentShader.indexOf(
+      'gl_FragColor.rgb *= min(1.0, gl_FragColor.a * SCREENED_GLOW);',
+    );
+    expect(raised).toBeGreaterThan(fragmentShader.indexOf('#include <tonemapping_fragment>'));
+    expect((smoke.mesh.material as THREE.ShaderMaterial).defines.SCREENED_GLOW).toBeUndefined();
+    glow.dispose();
+    smoke.dispose();
   });
 });

@@ -35,6 +35,10 @@ src/modules/game/
                 #   how fast the mouse turns it and how far it tilts, how it follows, when a
                 #   drone in its way fades
     sounds.json #   each named sound's recording, volume and pitch variation; the loops' files
+    look.json   #   the look of the picture: its tone curve, its exposure, how much the
+                #   surroundings light and are reflected, the two lights' strengths. Only seen:
+                #   no part of Content (infra/look.ts reads it), so of no content version, and
+                #   not in the game server
     levels/     #   a level a file (yard.json: the game's; courtyard.json; arena.json: the
                 #   workbench's), named for its id: floor, spawn, blocks, patrols, decor
     props/      #   a prop a file: its model in assets/props/ and how it fits a box (wall.json)
@@ -260,6 +264,12 @@ src/modules/game/
                 #   lensFieldOfView, scopedAimSpeed (the mouse slowed by the zoom), sightPlace
                 #   (the camera from her shoulder to her eye), sightPivot, turnToward and
                 #   moveProgress (what the crosshair is on kept under it through the move)
+    look.ts     # the look of the picture, only seen (Look: curve, exposure, environment, sky,
+                #   sun; TONE_CURVES; LOOK_FIELDS, the editor's sliders; LOOK_BEFORE, the
+                #   picture as it was before it had a curve; sameLook; LookDefinition, its file)
+    sky.ts      # the surroundings as light (SkyColours: horizon, zenith, ground): skyLight
+                #   (the light from one height), skyPixels (a picture of it all round, which
+                #   the engine makes its environment from)
     handling.ts # how her weapons handle (HandlingTuning; Handling: up, right, bloom, kept in a
                 #   weapon's record): climb (a shot's kick, rolled), recover (back once it stops
                 #   firing), coneOf and movingShare (the spread now), turnAim (the aim ray turned
@@ -427,7 +437,9 @@ src/modules/game/
                    #   onScoped)
     scope.ts       # createScopeView: a scope drawn while she looks through it (draw): the
                    #   scene again into a round lens at its zoom (a render target, the shadows
-                   #   reused), then the eyepiece and the weapon's rear over the frame; dispose
+                   #   reused), then the eyepiece and the weapon's rear over the frame; under a
+                   #   tone curve the lens is drawn as the canvas is (lensTarget: a target
+                   #   marked as a display) and its picture decoded where it is shown; dispose
     laserPort.ts   # createLaserPort: the laser's work on the meshes on screen (LaserPort): each
                    #   kind of thing it cuts a solid of the view that draws it, its rays met
                    #   with the meshes (createBeamMeet), a cut sliceSolid's, bursting the beam
@@ -452,9 +464,23 @@ src/modules/game/
                    #   onCorrection); the OnlineGame handle (welcome, state, setLabels,
                    #   setActive, play, bufferDepth, predictionStats, dispose)
     stage.ts       # createStage: the renderer (no shadows on a low tier) and its canvas, the
-                   #   scene with its sky, fog and the level (createWorld); fit (the canvas and a
+                   #   scene with its sky, fog and the level (createWorld), drawn with the look
+                   #   it is given (createPicture; setLook: another); fit (the canvas and a
                    #   camera's aspect to the container, as it resizes); width and height (the
                    #   view's, as last measured: a frame reads no layout); dispose
+    look.ts        # the picture's look in three.js: SKY (the colours of the sky and the ground,
+                   #   the background's and the fog's among them), createLights (the light from
+                   #   the whole sky and the sun, which the game's world and the studio's
+                   #   previews share), createPicture (set: a Look on a renderer, a scene and
+                   #   those lights: the tone curve and exposure, the environment, made in code
+                   #   from SKY once it is first asked for, and the lights' strengths; dispose);
+                   #   the soft curve's shader, written into three.js's custom curve
+    fade.ts        # a body that fades, drawn as a solid until it does: letFade (a mesh's
+                   #   materials: see-through for its first frame, so a fade's programs are made
+                   #   as it comes in, then solid), showOpacity (a material at an opacity: solid
+                   #   and in the opaque pass at 1, see-through below)
+    textures.ts    # sharpenTextures: anisotropic filtering (ANISOTROPY) on every texture of a
+                   #   loaded model
     followCamera.ts # createFollowCamera: the camera behind a character, over her shoulder and
                    #   in front of blocks, turned by the mouse (place, aimRay, distance, lens,
                    #   setLens; setSight: moved to her eye as a scope comes up); what both
@@ -465,7 +491,8 @@ src/modules/game/
                    #   from outside (the studio's physics debug view and its benchmark's
                    #   other players, Game.setOverlay)
     world.ts       # createWorld: draws a level's floor and blocks, a block with a prop as its
-                   #   model once loaded (its box until then), decor; ready, dispose
+                   #   model once loaded (its box until then), decor, and the scene's two
+                   #   lights (lights: createLights, look.ts); ready, dispose
     props.ts       # propShape (a prop's model, its meshes merged), createPropMeshes
                    #   (one InstancedMesh a part for every box sharing it), loadPropShape
     character.ts   # createCharacterView: the player's model (a .glb) and its walk/idle, or the
@@ -473,8 +500,8 @@ src/modules/game/
                    #   weapon's model fetched as she is made); fitModel sizes and
                    #   places a loaded model; createAnimator plays its clips (on the player, or
                    #   on each enemy's cloneBody), a clip blended out mixed no more
-                   #   (blendToward); showOpacity: a character faded, and drawn in one pass
-                   #   while solid
+                   #   (blendToward); setCharacterOpacity: a character faded (fade.ts), a
+                   #   solid one drawn with what is solid
     weapon.ts      # createWeapon: a weapon drawn from boxes and a barrel (a WeaponDesign) as
                    #   one mesh, its parts hidden for the laser, or from its model (a
                    #   PropShape); createWeaponShapes: the weapons' models a
@@ -510,7 +537,9 @@ src/modules/game/
     targeting.ts   # createTargetingView: the salvo's circle, flat on the floor and on the tops of
                    #   the blocks it reaches, and the arc to it, as dots
     particles.ts   # createParticles: a layer of particles in one draw call (an instanced quad,
-                   #   shaped in its shader), facing the camera or lying flat, added or mixed
+                   #   shaped in its shader), facing the camera or lying flat, added or mixed;
+                   #   through the picture's tone curve when it has one, where what is added
+                   #   is screened instead (SCREENED_GLOW: how much more of it is laid on)
     beamMeet.ts    # createBeamMeet: where a ray meets the actual meshes (firstHit); contactOf,
                    #   the contact in the solid's frame
     laserBeam.ts   # createLaserBeam: the beam drawn (beamStyleOf: as its weapon's shot says),
@@ -533,7 +562,8 @@ src/modules/game/
                    #   can hit as kinematic boxes: place); its
                    #   colliders as Rapier draws them (debugLines) and its steps heard (watch)
     fragments.ts   # sliceSolid: cut what is on screen into its pieces, one mesh each (and the
-                   #   outline of the faces cut, for the burst); createFragmentView draws them
+                   #   outline of the faces cut, for the burst); createFragmentView draws them,
+                   #   and makes their programs before the first cut (expect)
     scars.ts       # where a cut marked a piece: SCAR, a vertex's distance to a cut, the cut's
                    #   time and its face (addScar; markSplit spreads it over the surface)
     cutLook.ts     # createCutLook: one material for every cut face, one variant of each
@@ -600,6 +630,10 @@ src/modules/game/
                    #   fine), which Home hands to the loadout screen's cards
     tuning.schema.ts # zod schema for a Tuning, for the content's characters and types of enemy;
                    #   parseSavedTuning
+    look.schema.ts # zod schema for a Look and for its file (lookSchema, built from
+                   #   LOOK_FIELDS as the tuning's is from its table; lookDefinitionSchema;
+                   #   readLook); look.ts: LOOK_DEFINITION, content/look.json parsed, and
+                   #   DEFAULT_LOOK, the look that ships
     runs.generated.ts # the API's runs module's types (pnpm api:types; never edited); runs.api.ts
                    #   (its client), runs.types.ts (Run, PersonalBest, FinishedRunAnswer,
                    #   BoardPlace, Leaderboard, LeaderboardEntry)
@@ -634,7 +668,7 @@ src/modules/game/
                 #   (whether a charge's mark went down: it eases only then)
   components/   # React: GameView mounts the engine (and has places for the studio's tools:
                 #   GameTools; plays the loadout it is given, her own by default, its HUD with
-                #   it; Change loadout on its exit screen and in its menu when the page gives
+                #   it; draws with the look it is given, the project's by default; Change loadout on its exit screen and in its menu when the page gives
                 #   onChangeLoadout); PlayerHud (HealthBar: her health out of her character's,
                 #   Scoreboard, DamageFlash, and under them what it is given: InterceptorAmmo,
                 #   what her drones' interceptors have left, a row a kind), WeaponBar (her
@@ -659,7 +693,8 @@ src/modules/game/
 src/modules/studio/             # the admin's tools, never in a player's page (see "The studio")
   lib/          # pure: contentDiff.ts (tunedContent: the definitions with the editor's tuning in
                 #   them, each weapon as tunedDefinition writes it; contentChanges: those that differ
-                #   from the project's), tuningDraft.ts
+                #   from the project's; lookChanges: the look's file, when the editor's look
+                #   is not the project's), tuningDraft.ts
                 #   (who wins between the editor's draft here and the admin's account's:
                 #   settleDraft, DraftMark: synced, unsent, closing; markAnswered), editorWidth.ts
                 #   (the editor sidebar's width limits: EDITOR_WIDTH, clampEditorWidth);
@@ -703,7 +738,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   Export, exportChanges, and Save to project, saveChanges; the Portrait
                 #   button's savePortrait; CHARACTER_FILES and ENEMY_FILES, in the game's content.ts, say
                 #   which file each character and type of enemy is in); editorWidth.storage.ts (loadEditorWidth / saveEditorWidth:
-                #   how wide the admin left it); the workbench's: fit.schema.ts (fitSchemaFor),
+                #   how wide the admin left it); look.storage.ts (loadLook / saveLook /
+                #   clearLook: the editor's look in this browser, see Saved tuning); the workbench's: fit.schema.ts (fitSchemaFor),
                 #   arena.schema.ts (arenaSchema, the seed, the squad: a type a slot),
                 #   bench.schema.ts (benchSchema: the Benchmark tab's form),
                 #   level.schema.ts (the Level tab's
@@ -711,7 +747,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
   engine/       # modelPreview.ts: createModelPreview (the model on its own, turning, for the
                 #   editor), createFitPreview (the character as the game draws it, weapon in hand,
                 #   moving and aiming at a target to drag, for the workbench's Fit tab, and
-                #   his portrait, drawn by it);
+                #   his portrait, drawn by it), both lit and drawn as the game is (the
+                #   game's lights and its look: this browser's draft of it, or the project's);
                 #   physicsDebug.ts: createPhysicsDebug (a MakeOverlay: the debug view's lines);
                 #   the benchmark's: benchControls.ts (createBenchControls: the bot at a game's
                 #   controls, one answer a step), benchGuests.ts (createBenchGuests, a
@@ -732,7 +769,9 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   EditableGame), EditableGame (GameView with the tools in their places, or
                 #   the page's setup, the loadout screen, given the editor's tuning),
                 #   EditorButton (in the game's toolbar); EditorSidebar + TuningPanel
-                #   (+ ResizeHandle, its draggable edge, EnemySoundsPanel) are the editor,
+                #   (+ ResizeHandle, its draggable edge, EnemySoundsPanel, EditorSection: a
+                #   section's header and its reset, LookSection: the picture's look, with the
+                #   switch that draws the game as it was) are the editor,
                 #   ModelPreview shows the model in it; ContentActions are its Export and Save to
                 #   project, DraftStatus says how saving the draft on the admin's account goes;
                 #   StatsReadout is what frames cost; PhysicsDebugButton (in the game's toolbar)

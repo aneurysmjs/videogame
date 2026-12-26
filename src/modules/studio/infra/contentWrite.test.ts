@@ -20,6 +20,7 @@ const FILES = [
   { kind: 'squad', name: null },
   { kind: 'camera', name: null },
   { kind: 'sounds', name: null },
+  { kind: 'look', name: null },
 ].map((address) => {
   const path = contentPath(address);
   if (path === null) {
@@ -32,6 +33,7 @@ const [SOLDIER] = FILES;
 const [PLAYER] = FILES.filter(({ address }) => address.kind === 'characters');
 const [LEVEL] = FILES.filter(({ address }) => address.kind === 'levels');
 const [CAMERA] = FILES.filter(({ address }) => address.kind === 'camera');
+const [LOOK] = FILES.filter(({ address }) => address.kind === 'look');
 
 describe('contentWrite', () => {
   it('writes each shipped file, saved as it is, back byte for byte', () => {
@@ -76,6 +78,35 @@ describe('contentWrite', () => {
     expect(
       contentWrite({ address: CAMERA.address, body: far, current: CAMERA.text }),
     ).toMatchObject({ ok: false, error: expect.stringContaining('distance') });
+  });
+
+  it('writes the look to look.json, one line for a slider moved, and refuses what is no look', () => {
+    const body = JSON.parse(LOOK.text);
+    body.look.exposure += 0.25;
+    const written = contentWrite({ address: LOOK.address, body, current: LOOK.text });
+
+    if (!written.ok) {
+      throw new Error(written.error);
+    }
+    const before = LOOK.text.split('\n');
+
+    expect(written.path).toBe(`${CONTENT_DIR}/look.json`);
+    expect(written.text.split('\n').filter((line, at) => line !== before[at])).toEqual([
+      `    "exposure": ${body.look.exposure},`,
+    ]);
+
+    const curved = JSON.parse(LOOK.text);
+    curved.look.curve = 'filmic';
+    expect(contentWrite({ address: LOOK.address, body: curved, current: LOOK.text })).toMatchObject(
+      { ok: false, error: expect.stringContaining('curve') },
+    );
+    const blinding = JSON.parse(LOOK.text);
+    blinding.look.exposure = 40;
+    expect(
+      contentWrite({ address: LOOK.address, body: blinding, current: LOOK.text }),
+    ).toMatchObject({ ok: false, error: expect.stringContaining('exposure') });
+    // One file, never one by name.
+    expect(contentPath({ kind: 'look', name: 'other' })).toBeNull();
   });
 
   it('writes the grenade launcher’s magazine, recoil and grenades as the editor tuned them: a line each', () => {

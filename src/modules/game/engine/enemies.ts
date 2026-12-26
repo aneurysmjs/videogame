@@ -7,8 +7,8 @@ import {
   type FittedModel,
   fitModel,
   loadModel,
-  showOpacity,
 } from '@/modules/game/engine/character';
+import { letFade, showOpacity } from '@/modules/game/engine/fade';
 import type { Sliceable, SolidPart, SolidSource } from '@/modules/game/engine/fragments';
 import { type Armament, closeHands, createArmament } from '@/modules/game/engine/hold';
 import { createPosedMesh, type PosedMesh } from '@/modules/game/engine/pose';
@@ -175,6 +175,11 @@ export interface CreateEnemyViewParams {
   weaponModels?: WeaponModels;
   /** Where the models' files come from (held until `dispose()`). */
   store: AssetStore;
+  /**
+   * Told of each body as it is made, by the solids a cut would leave pieces of (its own, its
+   * weapon's): whoever draws the pieces makes ready for them (`FragmentView.expect`).
+   */
+  onSolid?: (parts: readonly SolidPart[]) => void;
 }
 
 /**
@@ -188,7 +193,7 @@ export interface CreateEnemyViewParams {
  */
 export function createEnemyView(
   scene: THREE.Scene,
-  { definitions, weapons, models = {}, weaponModels = {}, store }: CreateEnemyViewParams,
+  { definitions, weapons, models = {}, weaponModels = {}, store, onSolid }: CreateEnemyViewParams,
 ): EnemyView {
   const byId = new Map(definitions.map((definition) => [definition.id, definition]));
   /** Each type's weapon, as it carries it. */
@@ -375,12 +380,10 @@ export function createEnemyView(
     const bodyMaterial = new THREE.MeshStandardMaterial({
       color: defOf(type).standIn.body,
       roughness: 0.55,
-      transparent: true,
     });
     const headMaterial = new THREE.MeshStandardMaterial({
       color: defOf(type).standIn.head,
       roughness: 0.4,
-      transparent: true,
     });
 
     const root = new THREE.Group();
@@ -398,6 +401,7 @@ export function createEnemyView(
     for (const mesh of [body, head]) {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      letFade(mesh);
     }
     root.add(body, head, eye);
     const armed = arm(type, { root });
@@ -495,6 +499,7 @@ export function createEnemyView(
     const mesh = model ? createFigure(enemy.type, model) : createRobot(enemy.type);
     mesh.root.rotation.y = enemy.facing;
     scene.add(mesh.root, mesh.bar);
+    onSolid?.(mesh.parts);
 
     return mesh;
   }

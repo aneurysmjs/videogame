@@ -6,6 +6,9 @@ import {
   ENEMY_FILES,
 } from '@/modules/game/infra/content';
 import { readContent } from '@/modules/game/infra/content.schema';
+import { LOOK_DEFINITION } from '@/modules/game/infra/look';
+import { readLook } from '@/modules/game/infra/look.schema';
+import { LOOK_BEFORE } from '@/modules/game/lib/look';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import {
   changeFile,
@@ -14,7 +17,7 @@ import {
   saveChanges,
   savePortrait,
 } from '@/modules/studio/infra/contentSave';
-import { contentChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
+import { contentChanges, lookChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
 
 const [FIRST, SECOND] = CONTENT.enemies;
 const [HER] = CONTENT.characters;
@@ -51,6 +54,17 @@ describe('exporting and saving content', () => {
       CONTENT.characters.map(({ id }) => id).sort(),
     );
     expect(changeFile({ kind: 'characters', id: HER.id, definition: HER })).toBe(HER_FILE);
+  });
+
+  it('puts the look in look.json, and exports it as that file reads it', () => {
+    const [change] = lookChanges(LOOK_DEFINITION, LOOK_BEFORE);
+
+    expect(changeFile(change)).toBe('look.json');
+    const exported = JSON.parse(exportChanges([change]));
+    expect(readLook(exported['look.json'])).toEqual({
+      notes: LOOK_DEFINITION.notes,
+      look: LOOK_BEFORE,
+    });
   });
 
   it('knows the file each type of enemy is in', () => {

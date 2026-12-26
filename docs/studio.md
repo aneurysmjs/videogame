@@ -49,6 +49,18 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
   - **Reset buttons**: every setting has one at the right of its row (`TuningPanel`), and every
     section one in its header (all its settings). Each says what it resets in its tooltip and is
     disabled, and greyed, while there is nothing to reset.
+  - **The Look section** (`LookSection`, first in the sidebar; phase 1 of the rendering plan)
+    edits the look of the picture (`content/look.json`, see Content): a "Tone curve" picker,
+    with what the picked curve does under it, and a slider for each row of `LOOK_FIELDS`
+    (exposure, surroundings, sky light, sun). A form of its own (react-hook-form over
+    `lookSchema`), since a look is no part of the tuning: every valid change goes to the game
+    at once (`GameView`'s `look`, then `Game.setLook`), and no game is started again for it.
+    - **"As it was"**, a switch over them, draws the game as it was before it had a look
+      (`LOOK_BEFORE`) and back, to compare the two in the same build. The form keeps what it
+      holds; the switch is never saved, and goes off as the editor closes.
+    - **It counts among what differs from the project** ("Differs from the project’s
+      look.json"): Export copies it and Save to project writes it (`lookChanges`, and the
+      `look` kind of `contentWrite`), as any definition.
   - **The Character section edits one character's tuning** (`CharactersSection`), as the Enemies
     section does one type's: a "Character" picker, with a reset for the one picked, shows only
     from two characters. Two ship (Alice and Moltar), so it shows, and the studio names each by
@@ -201,6 +213,11 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
   out-of-range or unknown value falls back to its default alone, so old saved settings still
   work after a setting is added or its range changes, and garbage gives the defaults. What the
   API answers is read the same way (`readSavedTuning`).
+  - **The look is kept in this browser alone** (`game-look`, `studio/infra/look.storage.ts`:
+    `loadLook`, parsed by `lookSchema`, the project's look when it is missing or invalid;
+    `saveLook` at each change; `clearLook` after Save to project). The account's draft is the
+    tuning's: what the API keeps is read back by `parseSavedTuning`, and a look is not sent
+    with it. The model previews read it as they open.
   - **With an API, the draft follows the admin**: the API's `workbench` module keeps one per
     admin account (`GET`, `PUT` and `DELETE /v1/workbench/tuning-draft`, admins only: a player
     gets a 403, and their page never calls it), as an opaque JSON object the API never reads.

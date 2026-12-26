@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { dequantize } from '@/modules/game/engine/dequantize';
+import { letFade, showOpacity } from '@/modules/game/engine/fade';
 import {
   type Armament,
   type Arms,
@@ -10,6 +11,7 @@ import {
   findArms,
 } from '@/modules/game/engine/hold';
 import { shadowDepthFor } from '@/modules/game/engine/shadowDepth';
+import { sharpenTextures } from '@/modules/game/engine/textures';
 import { createWeaponShapes } from '@/modules/game/engine/weapon';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { CharacterModel } from '@/modules/game/infra/characterModels';
@@ -529,6 +531,7 @@ export async function loadModel(
     // Back in 32-bit metres, if shrinking quantized it: the hands are closed in its geometry,
     // its pose is worked out on the CPU and the laser cuts it.
     dequantize(model.scene);
+    sharpenTextures(model.scene);
 
     return {
       scene: model.scene,
@@ -578,8 +581,8 @@ async function loadClip(
 
 /**
  * Make a loaded model ready to be the player: feet at the origin, centred over it, every part
- * casting shadows and able to fade (materials made `transparent` now, so fading later needs no
- * shader recompile), and each part given its clip (`castClips`): the one in a file of its own
+ * casting shadows and able to fade (`letFade`: solid until it does, and its first fade makes no
+ * program), and each part given its clip (`castClips`): the one in a file of its own
  * (`files`, which says what it is for in its name), else one of the model's own, picked out by
  * name (`sortClips`). With no walk, the run walks too, or failing that the first of the model's
  * clips that has no other part; with no walk backward, the walk plays backward. The clips that
@@ -602,10 +605,7 @@ export function fitModel({ scene, animations, files = {}, clips }: ModelFiles): 
   scene.traverse((object) => {
     if (object instanceof THREE.Mesh) {
       object.castShadow = true;
-      for (const material of [object.material].flat()) {
-        material.transparent = true;
-      }
-      noteFirstDraw(object);
+      letFade(object);
     }
     // A skinned mesh's bounds are those of its rest pose: a stride can reach past them.
     if (object instanceof THREE.SkinnedMesh) {
@@ -775,7 +775,7 @@ export function cloneBody(model: FittedModel): THREE.Object3D {
       // The model's own, shared by every copy: released with the model (`disposeObject`).
       object.customDepthMaterial = originals[index]?.customDepthMaterial;
       index += 1;
-      noteFirstDraw(object);
+      letFade(object);
     }
   });
 
@@ -790,10 +790,11 @@ function createStandIn(): THREE.Group {
 
   const body = new THREE.Mesh(
     new THREE.CapsuleGeometry(radius, bodyLength, 8, 16),
-    new THREE.MeshStandardMaterial({ color: '#f2f2f2', roughness: 0.5, transparent: true }),
+    new THREE.MeshStandardMaterial({ color: '#f2f2f2', roughness: 0.5 }),
   );
   body.position.y = PLAYER_SIZE.height / 2;
   body.castShadow = true;
+  letFade(body);
   character.add(body);
 
   // A visor on the front, so you can see which way the character is facing.
@@ -803,11 +804,11 @@ function createStandIn(): THREE.Group {
       color: '#22303c',
       roughness: 0.2,
       metalness: 0.4,
-      transparent: true,
     }),
   );
   visor.position.set(0, PLAYER_SIZE.height - radius - 0.05, radius * 0.9);
   visor.castShadow = true;
+  letFade(visor);
   character.add(visor);
 
   return character;
@@ -834,53 +835,10 @@ export function disposeObject(object: THREE.Object3D) {
   });
 }
 
-/** The materials whose mesh has been drawn once already, in two passes (`noteFirstDraw`). */
-const fadeReady = new WeakSet<THREE.Material>();
-
-/**
- * Note when `mesh` has first been drawn, so that from then on it is drawn once a frame while it
- * is solid (`showOpacity`).
- *
- * three.js draws a material that is both transparent and double-sided twice, its back faces then
- * its front, with a program each: what a faded body needs to look right, and a solid one does not
- * (nearer always hides farther there). The models' materials are all transparent, so that fading
- * needs no new program, and most are double-sided: every character was drawn twice, every frame.
- * A mesh's first frame is still drawn that way, so the programs a fade needs are made while the
- * model is coming in, not at its first fade in the middle of a fight.
- */
-function noteFirstDraw(mesh: THREE.Mesh) {
-  mesh.onAfterRender = () => {
-    for (const material of [mesh.material].flat()) {
-      fadeReady.add(material);
-    }
-    mesh.onAfterRender = THREE.Object3D.prototype.onAfterRender;
-  };
-}
-
-/**
- * Draw `material` as solid as `opacity` says (0 invisible, 1 solid): of a character, which is made
- * `transparent` so that this needs no new program. Solid, it is drawn in one pass, once its mesh
- * has been drawn in two (`noteFirstDraw`); faded, in two as three.js does.
- */
-export function showOpacity(material: THREE.Material, opacity: number) {
-  material.opacity = opacity;
-  // A faded body shouldn't hide what is behind it from the depth buffer.
-  material.depthWrite = opacity >= 1;
-  const single = opacity >= 1 && fadeReady.has(material);
-  if (material.forceSinglePass !== single) {
-    material.forceSinglePass = single;
-    // three.js never checks a material's side to tell whether its program is still the right
-    // one, and the last it drew this with was its front faces' alone: left with that one, the
-    // back faces of a solid body were lit as if seen from the other side. Asked for once, at
-    // the change, it draws both sides with the program made for both.
-    material.needsUpdate = true;
-  }
-}
-
 /**
  * Fade the character (0 invisible, 1 solid). Used when a wall pushes the camera right up behind
- * it, where a solid body would fill the screen. Materials are created `transparent`, so changing
- * opacity needs no shader recompile.
+ * it, where a solid body would fill the screen. Its meshes are made to fade (`letFade`,
+ * `engine/fade.ts`), so a fade makes no program in the middle of a game.
  */
 export function setCharacterOpacity(character: THREE.Object3D, opacity: number) {
   character.visible = opacity > 0.01;

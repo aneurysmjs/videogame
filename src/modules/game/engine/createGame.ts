@@ -28,6 +28,7 @@ import {
   type EnemyModels,
 } from '@/modules/game/infra/characterModels';
 import { CONTENT } from '@/modules/game/infra/content';
+import { DEFAULT_LOOK } from '@/modules/game/infra/look';
 import {
   modelFileSize,
   type PropModels,
@@ -51,6 +52,7 @@ import { type Content, defaultTuning, type Loadout } from '@/modules/game/lib/co
 import { type EnemyMode, spawningTypes } from '@/modules/game/lib/enemies';
 import { type GamePorts, stepGame } from '@/modules/game/lib/game';
 import { inHand } from '@/modules/game/lib/inventory';
+import type { Look } from '@/modules/game/lib/look';
 import { tiltWithin } from '@/modules/game/lib/mouse';
 import { wrapAngle } from '@/modules/game/lib/orbit';
 import { NO_TALLY, type PlayedGame, tallyAfter } from '@/modules/game/lib/run';
@@ -83,6 +85,12 @@ import type { Tuning } from '@/modules/game/lib/tuning';
 export interface Game {
   /** Change how the character, drones and enemies behave. Takes effect from the next step. */
   setTuning(tuning: Tuning): void;
+  /**
+   * Draw with another look from the next frame on (`lib/look.ts`): only seen, no rule reads it.
+   * The first frame after a change of curve, or of whether the surroundings light anything, makes
+   * the materials' programs again: the editor's to do, never a game's in play.
+   */
+  setLook(look: Look): void;
   /**
    * Fly these drones with her from now on (types of drone by id, as `Loadout.drones`): those that
    * stay keep where they are, new ones fly out from over her head, and a respawn brings these
@@ -189,6 +197,12 @@ export interface CreateGameParams {
   events?: GameEvents;
   tuning?: Tuning;
   /**
+   * The look the picture is drawn with: its tone curve and exposure, how much the surroundings
+   * light and are reflected, the two lights' strengths. What ships (`DEFAULT_LOOK`,
+   * `content/look.json`) unless given.
+   */
+  look?: Look;
+  /**
    * What the game is made of: the types of enemy, the player, the drones, the named sounds.
    * Defaults to what ships (`CONTENT`); a test page can pass its own.
    */
@@ -293,6 +307,7 @@ export function createGame(
     loadout,
     events = {},
     tuning: initialTuning = defaultTuning(content),
+    look = DEFAULT_LOOK,
     playerModel,
     enemyModels = enemyModelsOf(content.enemies),
     propModels = propModelsOf(content.props),
@@ -335,6 +350,7 @@ export function createGame(
     models: propModels,
     store,
     lowTier,
+    look,
   });
   const { renderer, scene } = stage;
 
@@ -674,6 +690,8 @@ export function createGame(
       // A type given a share loads now, before the first of it spawns.
       views.enemies.want(spawningTypes(setup.world.roster));
     },
+
+    setLook: stage.setLook,
 
     setDrones(drones) {
       setup = resquadSetup(setup, drones);

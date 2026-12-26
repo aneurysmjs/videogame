@@ -27,6 +27,8 @@ function recordingRenderer() {
   const clearDepth = vi.fn<() => void>();
   const renderer = {
     autoClear: true,
+    /** No curve, unless a test gives the picture one. */
+    toneMapping: THREE.NoToneMapping as THREE.ToneMapping,
     shadowMap: { autoUpdate: true },
     getPixelRatio: () => PIXEL_RATIO,
     getDrawingBufferSize: (size: THREE.Vector2) =>
@@ -90,6 +92,21 @@ function coloursIn(scene: THREE.Scene): string[] {
       found.push(`#${object.material.color.getHexString()}`);
     }
   });
+
+  return found;
+}
+
+/** The lens's material, in the scene the scope is drawn from. */
+function lensOf(sight: THREE.Scene): THREE.ShaderMaterial {
+  let found: THREE.ShaderMaterial | null = null;
+  sight.traverse((object) => {
+    if (object instanceof THREE.Mesh && object.material instanceof THREE.ShaderMaterial) {
+      found = object.material;
+    }
+  });
+  if (!found) {
+    throw new Error('The scope has no lens.');
+  }
 
   return found;
 }
@@ -169,6 +186,67 @@ describe('createScopeView', () => {
     expect(lowY).toBeLessThan(-HEIGHT / 4);
     expect(rig().position.y).toBeCloseTo(0);
     expect(rig().scale.x).toBeCloseTo(SCOPE.lens * HEIGHT);
+    scope.dispose();
+  });
+
+  it('draws the lens as it always was while the picture has no curve', () => {
+    const scope = createScopeView();
+    const { params, passes } = frame(1);
+
+    scope.draw(params);
+
+    const target = passes[1].target as THREE.WebGLRenderTarget & { isXRRenderTarget?: boolean };
+    expect(target.isXRRenderTarget).toBeUndefined();
+    expect(target.texture.internalFormat).toBeNull();
+    expect(target.texture.colorSpace).toBe(THREE.SRGBColorSpace);
+    expect(lensOf(passes[2].scene).uniforms.encoded.value).toBe(0);
+    scope.dispose();
+  });
+
+  it('draws the lens through the curve when the picture has one, as the canvas is drawn', () => {
+    const scope = createScopeView();
+    const { params, passes, renderer } = frame(1);
+    renderer.toneMapping = THREE.NeutralToneMapping;
+
+    scope.draw(params);
+
+    // Marked as a display, so three.js draws into it with the curve and the screen's colours;
+    // plain 8 bits, so the card does not encode them again; the lens turns them back into light.
+    const target = passes[1].target as THREE.WebGLRenderTarget & { isXRRenderTarget?: boolean };
+    expect(target.isXRRenderTarget).toBe(true);
+    expect(target.texture.internalFormat).toBe('RGBA8');
+    expect(target.texture.colorSpace).toBe(THREE.SRGBColorSpace);
+    expect(target.samples).toBe(4);
+    const lens = lensOf(passes[2].scene);
+    expect(lens.uniforms.encoded.value).toBe(1);
+    expect(lens.uniforms.view.value).toBe(target.texture);
+    scope.dispose();
+  });
+
+  it('makes the lens again when the picture gains a curve or loses it, and lets the old one go', () => {
+    const scope = createScopeView();
+    const { params, passes, renderer } = frame(1);
+    scope.draw(params);
+    const plain = passes[1].target!;
+    const released = vi.spyOn(plain, 'dispose');
+
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    scope.draw(params);
+    const curved = passes[4].target!;
+
+    expect(curved).not.toBe(plain);
+    expect(released).toHaveBeenCalledOnce();
+    expect(curved.width).toBe(plain.width);
+
+    // Another curve is still a curve: the same lens.
+    renderer.toneMapping = THREE.AgXToneMapping;
+    scope.draw(params);
+    expect(passes[7].target).toBe(curved);
+
+    renderer.toneMapping = THREE.NoToneMapping;
+    scope.draw(params);
+    expect(passes[10].target).not.toBe(curved);
+    expect(lensOf(passes[11].scene).uniforms.encoded.value).toBe(0);
     scope.dispose();
   });
 

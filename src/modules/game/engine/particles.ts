@@ -117,6 +117,9 @@ void main() {
   float a = vAlpha * shape * shape;
   if (a < 0.003) discard;
   gl_FragColor = vec4(vTint, a);
+  // Through the picture's tone curve when it has one, as every lit surface goes: a glow is light
+  // like any other, and the exposure dims or brightens it with the rest.
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
 
   // After the colour space, as three's own materials fog.
@@ -133,8 +136,43 @@ void main() {
     gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
   #endif
 #endif
+
+#if defined(ADDED) && defined(TONE_MAPPING)
+  // Under a curve what glows is screened, not added (screened, below): the colour comes already
+  // multiplied by how much of it there is. That much is raised first (SCREENED_GLOW), since
+  // screened it fills only what is left to white of what is behind it.
+  gl_FragColor.rgb *= min(1.0, gl_FragColor.a * SCREENED_GLOW);
+#endif
 }
 `;
+
+/**
+ * How much more of what glows there is under a tone curve, where it is screened and not added.
+ * Screened, a glow fills only what is left to white of what is behind it: over sunlit ground that
+ * is about half of what adding it gave, and a blast read as dust, its ring hardly seen. Half as
+ * much again, a blast's flash, its ring and the laser's hit are about as they were tuned on the
+ * canvas that clipped, and still never pass white: the colour of each is its own, only more of it
+ * is laid on. No part of the look: without a curve nothing is screened, and nothing is raised.
+ */
+export const SCREENED_GLOW = 1.5;
+
+/** A render target as three.js reads it to tell whether the tone curve applies there. */
+type DrawnInto = THREE.WebGLRenderTarget & { isXRRenderTarget?: boolean };
+
+/**
+ * Whether what `renderer` is drawing now goes through a tone curve, by three.js's own rule
+ * (`WebGLPrograms`): the renderer has one, and it is drawing to the canvas or to a target marked
+ * as a display (the scope's lens, `engine/scope.ts`). The shader is told the same by
+ * `TONE_MAPPING`.
+ */
+function curved(renderer: THREE.WebGLRenderer): boolean {
+  const target: DrawnInto | null = renderer.getRenderTarget();
+
+  return (
+    renderer.toneMapping !== THREE.NoToneMapping &&
+    (target === null || target.isXRRenderTarget === true)
+  );
+}
 
 /** A quad one unit across, in its own x and y. */
 function quad(): THREE.InstancedBufferGeometry {
@@ -194,7 +232,7 @@ export function createParticles(
     fragmentShader: FRAGMENT,
     uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
     defines: {
-      ...(added ? { ADDED: '' } : {}),
+      ...(added ? { ADDED: '', SCREENED_GLOW: SCREENED_GLOW.toFixed(2) } : {}),
       ...(facing === 'up' ? { FACING_UP: '' } : {}),
     },
     fog: true,
@@ -205,6 +243,18 @@ export function createParticles(
   });
 
   const mesh = new THREE.Mesh(geometry, material);
+  if (added) {
+    // Added up on a screen that clips, glows that overlap go white at once: a blast lost its
+    // colour where its flash, its sparks and the ground it lit met. A curve cannot roll that off
+    // here, for it is applied to each particle before they are added. So under a curve they are
+    // screened instead (each covers what is left to white of what is behind it), which never
+    // passes white and keeps a colour as it brightens. Without a curve, added as they always were.
+    material.blendSrc = THREE.OneFactor;
+    material.blendDst = THREE.OneMinusSrcColorFactor;
+    mesh.onBeforeRender = (renderer) => {
+      material.blending = curved(renderer) ? THREE.CustomBlending : THREE.AdditiveBlending;
+    };
+  }
   // They are anywhere: the quad's own bounds say nothing of where its copies are.
   mesh.frustumCulled = false;
   mesh.renderOrder = order;

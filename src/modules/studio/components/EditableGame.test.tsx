@@ -6,11 +6,15 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import type { CreateGameParams, GameEvents } from '@/modules/game/engine/createGame';
 import type { MakeOverlay } from '@/modules/game/engine/frame';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
+import { DEFAULT_LOOK } from '@/modules/game/infra/look';
 import { TEST_TUNING } from '@/modules/game/lib/fixtures';
+import { type Look, LOOK_BEFORE, LOOK_FIELDS } from '@/modules/game/lib/look';
 import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { EditableGame } from '@/modules/studio/components/EditableGame';
+import { type StudioMessageKey, studioT } from '@/modules/studio/hooks/useStudioTranslation';
 import type { TuningDraftSaver } from '@/modules/studio/hooks/useTuningDraftSaver';
+import { loadLook, saveLook } from '@/modules/studio/infra/look.storage';
 
 /** The game stands in (jsdom has no WebGL): the test reports to the page as the game would. */
 const game = vi.hoisted(() => ({
@@ -18,6 +22,7 @@ const game = vi.hoisted(() => ({
   /** What each game was made with, in the order they were made. */
   made: [] as CreateGameParams[],
   setTuning: vi.fn<(tuning: Tuning) => void>(),
+  setLook: vi.fn<(look: Look) => void>(),
   setOverlay: vi.fn<(make: MakeOverlay | null) => void>(),
 }));
 vi.mock('@/modules/game/engine/createGame', () => ({
@@ -26,6 +31,7 @@ vi.mock('@/modules/game/engine/createGame', () => ({
     game.made.push(options);
     return {
       setTuning: game.setTuning,
+      setLook: game.setLook,
       setOverlay: game.setOverlay,
       setPaused() {},
       play() {},
@@ -114,7 +120,9 @@ beforeEach(() => {
   game.events = null;
   game.made = [];
   game.setTuning.mockClear();
+  game.setLook.mockClear();
   game.setOverlay.mockClear();
+  localStorage.clear();
   previews.created.mockClear();
   draws.top.mockClear();
   draws.held.mockClear();
@@ -166,6 +174,10 @@ async function findSlider(name: string, section?: string): Promise<HTMLInputElem
 
 /** The squad's slider in the Drones section (the enemies have one of that name too). */
 const GAP = 'Gap between turns';
+
+/** The look's first slider, as the editor names it. */
+const [EXPOSURE] = LOOK_FIELDS;
+const EXPOSURE_LABEL = studioT('en')(EXPOSURE.label as StudioMessageKey);
 
 /** A health to report: hers in the fixtures, full. */
 const FULL = TEST_TUNING.characters['test-player'].health;
@@ -221,6 +233,73 @@ describe('EditableGame', () => {
       expect(game.setTuning.mock.lastCall?.[0].squad.volleyGap).toBeCloseTo(changed, 9),
     );
     expect(vi.mocked(draft.keep).mock.lastCall?.[0].squad.volleyGap).toBeCloseTo(changed, 9);
+  });
+
+  it('draws the game with the project’s look, or with the one this browser kept', async () => {
+    const view = render(
+      <TooltipProvider>
+        <EditableGame />
+      </TooltipProvider>,
+    );
+    await vi.waitFor(() => expect(game.made).toHaveLength(1));
+    expect(game.made[0].look).toEqual(DEFAULT_LOOK);
+    view.unmount();
+
+    const kept: Look = { ...DEFAULT_LOOK, exposure: DEFAULT_LOOK.exposure + 0.5 };
+    saveLook(kept);
+    render(
+      <TooltipProvider>
+        <EditableGame />
+      </TooltipProvider>,
+    );
+    await vi.waitFor(() => expect(game.made).toHaveLength(2));
+    expect(game.made[1].look).toEqual(kept);
+  });
+
+  it('plays the editor’s change of look on the game, and keeps it in this browser alone', async () => {
+    const draft: TuningDraftSaver = {
+      keep: vi.fn<(tuning: Tuning) => void>(),
+      discard: vi.fn<() => void>(),
+      status: undefined,
+    };
+    await openEditor(draft);
+    const user = userEvent.setup();
+    const kept = vi.mocked(draft.keep).mock.calls.length;
+    const tuned = game.setTuning.mock.calls.length;
+
+    (await findSlider(EXPOSURE_LABEL, 'Look')).focus();
+    await user.keyboard('{ArrowRight}');
+
+    const brighter = DEFAULT_LOOK.exposure + EXPOSURE.step;
+    await vi.waitFor(() =>
+      expect(game.setLook.mock.lastCall?.[0].exposure).toBeCloseTo(brighter, 9),
+    );
+    expect(loadLook()?.exposure).toBeCloseTo(brighter, 9);
+    // No setting of the game changed: nothing more for the game's tuning or the account's draft.
+    expect(game.setTuning.mock.calls).toHaveLength(tuned);
+    expect(vi.mocked(draft.keep).mock.calls).toHaveLength(kept);
+  });
+
+  it('draws the game as it was while the editor’s switch is on, and with its look again after', async () => {
+    await openEditor();
+    const user = userEvent.setup();
+    const asItWas = within(screen.getByRole('region', { name: 'Look' })).getByRole('switch', {
+      name: 'As it was',
+    });
+
+    await user.click(asItWas);
+    await vi.waitFor(() => expect(game.setLook).toHaveBeenLastCalledWith(LOOK_BEFORE));
+    // Never a part of the look: nothing is kept by it.
+    expect(loadLook()).toBeNull();
+
+    await user.click(asItWas);
+    await vi.waitFor(() => expect(game.setLook).toHaveBeenLastCalledWith(DEFAULT_LOOK));
+
+    // Closed with the switch on, the editor leaves the game its look: the switch is out of sight.
+    await user.click(asItWas);
+    await vi.waitFor(() => expect(game.setLook).toHaveBeenLastCalledWith(LOOK_BEFORE));
+    await user.click(screen.getByRole('button', { name: 'Editor' }));
+    await vi.waitFor(() => expect(game.setLook).toHaveBeenLastCalledWith(DEFAULT_LOOK));
   });
 
   it('draws only the moved slider’s section as a slider moves, and no panel again', async () => {

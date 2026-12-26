@@ -12,12 +12,15 @@ import {
   loadModel,
 } from '@/modules/game/engine/character';
 import { type Armament, closeHands, createArmament } from '@/modules/game/engine/hold';
+import { createLights, createPicture } from '@/modules/game/engine/look';
 import { createWeaponShapes } from '@/modules/game/engine/weapon';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { CharacterModel } from '@/modules/game/infra/characterModels';
+import { DEFAULT_LOOK } from '@/modules/game/infra/look';
 import type { ClipMap } from '@/modules/game/lib/character';
 import { type Clock, START_CLOCK, STEP, tick } from '@/modules/game/lib/clock';
 import type { Colliders, Vec3 } from '@/modules/game/lib/level';
+import type { Look } from '@/modules/game/lib/look';
 import {
   createPlayerState,
   type MoveInput,
@@ -32,6 +35,7 @@ import {
   type WeaponDesign,
   type WeaponPoints,
 } from '@/modules/game/lib/weapon';
+import { loadLook } from '@/modules/studio/infra/look.storage';
 import { PORTRAIT_HEIGHT, PORTRAIT_WIDTH, portraitView } from '@/modules/studio/lib/portrait';
 
 /** Seconds one animation takes to blend into the next. */
@@ -69,14 +73,27 @@ interface StageParams {
   /** Where the camera starts, and the point it turns about. */
   eye: Vec3;
   target: Vec3;
+  /** The look it is drawn with: the game's. */
+  look: Look;
 }
 
 /**
- * A canvas of its own in `container`, lit, with a camera to turn by dragging (no zoom or pan: the
- * wheel would take over the page's scrolling). It draws only while it is on screen, and
- * `dispose()` releases all of it, the GL context included.
+ * The look a preview is drawn with unless it is given one: the one the admin is trying in the
+ * editor (this browser's draft), or without one the project's. So a model here is lit as the
+ * admin's game lights it.
  */
-function createStage(container: HTMLElement, { eye, target }: StageParams): Stage {
+function gameLook(): Look {
+  return loadLook() ?? DEFAULT_LOOK;
+}
+
+/**
+ * A canvas of its own in `container`, lit as the game is (its two lights, where they stand, and
+ * `look`: the curve, the exposure, the surroundings, the lights' strengths, `engine/look.ts`),
+ * with a camera to turn by dragging (no zoom or pan: the wheel would take over the page's
+ * scrolling). It draws only while it is on screen, and `dispose()` releases all of it, the GL
+ * context included.
+ */
+function createStage(container: HTMLElement, { eye, target, look }: StageParams): Stage {
   // Transparent, so the page's own background shows behind the model.
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -84,10 +101,10 @@ function createStage(container: HTMLElement, { eye, target }: StageParams): Stag
   container.append(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight('#ffffff', '#5d6b73', 2.2));
-  const sun = new THREE.DirectionalLight('#ffffff', 2.4);
-  sun.position.set(2, 4, 3);
-  scene.add(sun);
+  const lights = createLights();
+  scene.add(lights.sky, lights.sun);
+  const picture = createPicture({ renderer, scene, lights });
+  picture.set(look);
 
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 50);
   camera.position.set(eye.x, eye.y, eye.z);
@@ -168,6 +185,7 @@ function createStage(container: HTMLElement, { eye, target }: StageParams): Stag
       resizeObserver.disconnect();
       controls.dispose();
       timer.dispose();
+      picture.dispose();
       disposeObject(scene);
       renderer.dispose();
       // Release the GL context now: a browser allows only a few, and the game holds one too.
@@ -208,6 +226,8 @@ export interface CreateModelPreviewParams {
   /** Where its files come from: the page's store, so what the game has is not fetched again. */
   store: AssetStore;
   turn?: number;
+  /** The look it is drawn with: the admin's game's (`gameLook`) unless given. */
+  look?: Look;
   onLoad?: (loaded: ModelPreviewLoaded) => void;
   onError?: (error: unknown) => void;
 }
@@ -222,13 +242,14 @@ export interface CreateModelPreviewParams {
  */
 export function createModelPreview(
   container: HTMLElement,
-  { model, store, turn = 0, onLoad, onError }: CreateModelPreviewParams,
+  { model, store, turn = 0, look = gameLook(), onLoad, onError }: CreateModelPreviewParams,
 ): ModelPreview {
   const middle = PLAYER_SIZE.height / 2;
   // In front of her (+z is where she faces), a little above her middle.
   const stage = createStage(container, {
     eye: { x: 0, y: middle + 0.4, z: 4.6 },
     target: { x: 0, y: middle, z: 0 },
+    look,
   });
   const { scene, controls, timer } = stage;
   scene.add(createGroundPatch());
@@ -376,6 +397,8 @@ export interface CreateFitPreviewParams {
   fit: PreviewFit;
   motion?: FitMotion;
   stance?: Stance;
+  /** The look it is drawn with: the admin's game's (`gameLook`) unless given. */
+  look?: Look;
   /** Told once the model is in, and again after each reload (new clips). */
   onLoad?: () => void;
   onError?: (error: unknown) => void;
@@ -420,6 +443,7 @@ export function createFitPreview(
     fit: initialFit,
     motion: initialMotion = 'stand',
     stance: initialStance = 'aimed',
+    look = gameLook(),
     onLoad,
     onError,
   }: CreateFitPreviewParams,
@@ -428,6 +452,7 @@ export function createFitPreview(
   const stage = createStage(container, {
     eye: { x: -5.2, y: 1.8, z: 2.4 },
     target: { x: 0, y: 1, z: 0.9 },
+    look,
   });
   const { scene, camera, controls, renderer, timer } = stage;
   const ground = createGroundPatch();

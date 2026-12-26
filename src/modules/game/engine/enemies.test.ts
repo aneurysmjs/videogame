@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { createEnemyView } from '@/modules/game/engine/enemies';
-import { type SolidPiece, sliceSolid } from '@/modules/game/engine/fragments';
+import { type SolidPart, type SolidPiece, sliceSolid } from '@/modules/game/engine/fragments';
 import { createWeapon } from '@/modules/game/engine/weapon';
 import { type AssetStore, createAssetStore } from '@/modules/game/infra/assetStore';
 import { shippedTestWeapon } from '@/modules/game/infra/testModel';
@@ -171,6 +171,31 @@ describe('createEnemyView', () => {
     expect(faces.filter((face) => face === FIRST.cutFace)).toHaveLength(3);
     expect(faces.filter((face) => face === weapon.cutFace)).toHaveLength(WEAPON_PARTS);
     expect(modelMeshes(scene)).toHaveLength(0);
+    view.dispose();
+  });
+
+  it('tells of each body it makes by the solids a cut would leave pieces of, once a body', () => {
+    const told: (readonly SolidPart[])[] = [];
+    const view = createEnemyView(new THREE.Scene(), {
+      definitions: DEFINITIONS,
+      weapons: WEAPONS,
+      store: createAssetStore(),
+      onSolid: (parts) => told.push(parts),
+    });
+    const enemy = oneEnemy();
+
+    draw(view, [enemy], { frames: 3 });
+
+    // The one body, however many frames it is drawn for: what the laser would cut.
+    expect(told).toHaveLength(1);
+    expect(told[0]).toEqual(view.solid(enemy.id, standing(enemy))!.parts);
+
+    // Another enemy is another body, with the surfaces of its type (the same ones).
+    draw(view, [enemy, { ...enemy, id: enemy.id + 1 }]);
+    expect(told).toHaveLength(2);
+    expect(told[1].map(({ surfaces }) => surfaces)).toEqual(
+      told[0].map(({ surfaces }) => surfaces),
+    );
     view.dispose();
   });
 
