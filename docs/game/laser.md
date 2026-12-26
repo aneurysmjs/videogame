@@ -168,6 +168,24 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       plane the cut did not go through marks nothing, so an arm cut off beside the trunk leaves
       no line round the trunk (R2's `tee`). The slicer carries the scar into every piece as it
       carries any attribute. At the arena's camera distance the rim is a pixel or two wide.
+    - **Both are node materials** (phase 2 of the rendering plan; `engine/nodes.ts`, see
+      [docs/game/content.md](content.md)'s "What is drawn as nodes"). The cut face is
+      three.js's standard material with its colour and the light it gives off given as nodes.
+      A surface's variant is three.js's node material of the surface's kind, given every map
+      and number of the surface by that kind's own `copy`, with the rim as its colour and its
+      light: away from a cut it is the surface. The kinds are those a model and a drawn body
+      have: standard, physical (a model's file asking for more) and unlit (what glows). A
+      surface of another kind is refused as its body comes in (`expect`), long before a cut.
+      Nothing is written into three.js's shader text any more (it was `onBeforeCompile`), so
+      the renderer phase 3 brings draws the same look from the same nodes.
+    - **One rim a kind of surface.** three.js tells two node materials' programs apart by
+      their nodes, where it told two classic ones apart by their settings. So the rim's nodes
+      are made once for each kind there is (lit or not, coloured by its vertices or not) and
+      every variant of the kind is given the same ones: surfaces alike share a program as they
+      did. Made a variant, they were 13 programs more as a fight's enemies came in. The nodes
+      hold the look's clock and its palette, so they are a look's own: two games drawn into one
+      scene (the benchmark's eight players, each with a pieces' view of her own) no longer
+      share the four programs, as their classic materials did.
     - **The pieces' programs are made before the first cut** (`FragmentView.expect`). three.js
       compiles a material's program the first time something is drawn with it, and a piece is
       first drawn on the frame of its cut, which the slicer has made long already. So the
@@ -180,6 +198,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       a frame drew it. On the benchmark's first killing cut that is four programs: the cut's
       face, and the rim on the model's surface, on a drawn weapon's and on an unlit one
       ([docs/workbench.md](../workbench.md)'s "Phase 1 held against it" has what it saved).
+      As nodes each material's shader is also written first, in JavaScript, by three.js (5 to
+      6 ms a lit material and under 2 an unlit one, once for each surface's variant though
+      they share a program: 17 of them, about 90 ms in all, as one player's game and its
+      enemies come in): the speck takes that off the cut's frame with the compile.
       Not covered: a rocket cut in flight (its kit is made as the first rocket flies), and the
       look's curve changed in the editor while a game runs, or its surroundings taken to 0 or
       back (three.js makes every program again then, the pieces' at the next cut).

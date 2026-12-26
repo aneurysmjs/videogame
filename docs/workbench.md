@@ -382,6 +382,77 @@ editor.
     - **The low tier** (`lowTier`, no shadows, 1280 × 720, on this machine and no phone): one
       player 2% fewer frames a second, eight players 8% more. Its fingerprints went from
       `b865f37c` to `fd43d79c` and from `363c120f` to `350c2c83`, for the same reason.
+  - **Phase 2 held against it** (2026-12-26; the cut's look, the particles and the scope's lens
+    as node materials, see [docs/game/content.md](game/content.md)'s "What is drawn as nodes"):
+    the baseline's commit (`25cabd3`) and the change, each on a server of its own, run in turns
+    in one Chrome, both scenes at 1920 × 1080 and at 3840 × 2160: nine pairs a cell with the cap
+    off and six at 60 a second. Three of each were run after the scope's programs were made at
+    the start (below), and gave what the others had.
+    - **What is drawn is the same**: the fingerprints stay `5931ab03` and `999a4de1`, with the
+      same draw calls, triangles and geometries. One texture more (26 and 82): the node
+      materials' own table of how a rough surface reflects, 16 px a side. One player's game
+      holds 29 programs, as before. Eight players' holds 57, from 29: each of the eight games
+      drawn into that scene has a cut look of its own, whose nodes hold its clock and its
+      palette, so each has its four programs where their classic materials shared four. A game
+      a player plays has one look.
+    - **With the cap off, what the nodes cost.** One player: 479 frames a second against 487 at
+      1920 × 1080 (1.2% fewer, 0.5 to 3.5 in the nine pairs) and 187 against 186 at
+      3840 × 2160. Eight players: 237 against 253 at 1920 × 1080 (6% fewer in the middle, from
+      17 fewer to 8 more: the draw's 95 of 100 is 2.68 against 2.32) and 160 against 160 at
+      3840 × 2160, where the GPU's 95 of 100 is 21.75 against 21.55 (1.2% more in the middle,
+      from 1.9 less to 5.2 more). three.js's handler works a node material's uniforms out
+      again at every draw, comparing each block of them and sending what changed: in a
+      profile, 0.15 to 0.2 ms of a frame of eight players' particles and pieces.
+    - **At 60 a second every line of the budget is as it was**, in all 24 pairs. Every frame
+      on time. The CPU's three parts, 95 of 100: for one player 0.07 and 0.05 more in the
+      middle (the draw's 0.2 more); for eight players 0.37 and 0.41 more, 5.8 to 6.3 against
+      5.5 to 5.8 of a budget of 8, all of it the draw (2.5 against 2.1). The GPU, 95 of 100:
+      4.45 against 4.45 and 7.72 against 7.46 for one player, 7.98 against 8.04 for eight at
+      1920 × 1080, and over for eight at 3840 × 2160 as before: 11.09 against 11.10, from 0.27
+      less to 0.02 more in the six pairs.
+    - **A game is ready later**: in 2.78 s against 2.68 for one player, 4.40 against 3.88 for
+      eight. three.js writes each node material's shader in JavaScript the first time the
+      material is drawn, 5 to 6 ms for a lit one: the pieces' warm-up draws 17 as one player's
+      game comes in (about 90 ms) and 66 as eight players' does (about 270 ms, with 28
+      programs more to link).
+    - **The laser's first killing cut is as long**: 46.8 to 53.0 against 46.8 to 54.2 in 24
+      runs of each at 60 a second, 43 to 52 of it the rules' slicing, in both. Its draw is 1.7
+      to 2.2 against 1.3 to 2.0 for one player and 3.1 to 3.7 against 2.4 to 3.5 for eight: a
+      piece first drawn as a node material is given blocks of uniforms of its own. It is the
+      longest frame of every run at 60 a second, in both, but the one run below.
+    - **The first frames through a scope are shorter than they were.** With the lens as nodes
+      and nothing more, the frame the lens first shows on drew in 7.5 to 10.9 against 4.9 to
+      7.8 (three.js writing the lens's shader), and one run of 12 took 131 there. So the
+      scope's programs are made with the game's first frame
+      ([docs/game/controls-and-camera.md](game/controls-and-camera.md)). In the 12 runs of
+      each after that, the frame the eyepiece comes up on draws in 1.7 to 3.3 against 8.5 to
+      12.3, the lens's first in 3.5 to 6.2 against 5.3 to 8.0, and the one after it in 2.3 to
+      7.4 against 7.9 to 20.2.
+    - **No program is linked on a frame where none was** (every link traced, in both): 32 in
+      one player's run in both, the scope's three at the start now; 60 against 32 in eight
+      players', the 28 more all with the first frames.
+    - **A particle layer's shader is written the first time the layer is drawn**, 0.6 to 1.3 ms
+      on the frame of its first particle, where a classic material only looked its program
+      up: 10 layers on 9 frames of one player's run, 80 in eight players' (three on a frame at
+      the most, 1.5 ms).
+    - **The pictures**, on a fixed clock, which makes a frame repeat to the pixel: both scenes
+      under the shipped look and under "As it was", and one player's on the low tier, 82 frames
+      of each tree at 1920 × 1080. Four of the five marked frames are the same to the pixel
+      in every set, and the fifth (step 2550, the cut's pieces in view) differs on 21 to 139 of its
+      2,073,600 pixels, by 1 or 2 of 255 (one by 4). The three frames through a scope differ
+      on 1 to 8 pixels, by 1. The six particle effects' close-ups, and another player's blast,
+      differ on none. The cut's close-ups differ where the pieces are: a fresh cut on 0.91% of
+      the frame's pixels (0.93% under "As it was"), four in five of them by 1 and one in eight
+      by 2, 66 by more than 8 (72), the most 58 (90) where a spark crosses the glowing face; a
+      cooled one on 1.25% (1.29%), 54 by more than 8 (58), the most 37 (38), a glint on a
+      seam; on the low tier 0.27% and 0.22%. three.js's node materials light a surface with
+      the same sums in another order than its GLSL: a stock material of each, side by side
+      in the game's scene, differed on 0.43% of the pixels at the most, nearly all by 1.
+    - **What a player downloads**: the JavaScript is 2,470 KB gzipped in all, from 2,383. The
+      node system is a chunk of its own, 83.6 KB gzipped (292 KB), fetched with the engine,
+      and three.js's core is 1.3 KB more (parts the classic renderer alone did not use). One
+      copy of the core, as before. The first page is 37 bytes more: the new chunk's name,
+      among what the engine's import preloads. The studio's previews do not fetch it.
 - **Done when it held**: in a browser, the player's hold was moved with a slider and the header said
   `player.json` (now `characters/player.json`) differed; the runner was watched at a quarter speed
   walking up, winding up and firing, cut in two by the laser, and shot down, its fall stepped

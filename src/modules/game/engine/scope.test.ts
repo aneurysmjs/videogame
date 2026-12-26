@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { NodeMaterial } from 'three/webgpu';
 import { describe, expect, it, vi } from 'vitest';
 import { createScopeView, type DrawScopeParams } from '@/modules/game/engine/scope';
+import { held, nodesOf } from '@/modules/game/engine/testNodes';
 import { TEST_SCOPE } from '@/modules/game/lib/fixtures';
-import { lensFieldOfView, SCOPE, zoomedFieldOfView } from '@/modules/game/lib/scope';
+import { lensAt, lensFieldOfView, SCOPE, zoomedFieldOfView } from '@/modules/game/lib/scope';
 
 /** What the renderer was asked to draw, and how it was set as it drew it. */
 interface Pass {
@@ -15,6 +17,16 @@ interface Pass {
   autoClear: boolean;
 }
 
+/** Programs the renderer was asked to make ahead of a draw, as it was set then. */
+interface Made {
+  scene: THREE.Scene;
+  target: THREE.WebGLRenderTarget | null;
+  /** How many passes it had drawn by then. */
+  after: number;
+  /** What of the scene would be drawn: programs are made for nothing hidden. */
+  meshes: THREE.Mesh[];
+}
+
 /** The view: 1280 × 800 CSS pixels, at twice that on the screen. */
 const WIDTH = 1280;
 const HEIGHT = 800;
@@ -23,6 +35,7 @@ const PIXEL_RATIO = 2;
 /** A renderer that draws nothing: it keeps each pass it is asked for, as it was set then. */
 function recordingRenderer() {
   const passes: Pass[] = [];
+  const made: Made[] = [];
   let target: THREE.WebGLRenderTarget | null = null;
   const clearDepth = vi.fn<() => void>();
   const renderer = {
@@ -37,6 +50,15 @@ function recordingRenderer() {
       target = next;
     },
     clearDepth,
+    compile: (scene: THREE.Scene) => {
+      const meshes: THREE.Mesh[] = [];
+      scene.traverseVisible((object) => {
+        if (object instanceof THREE.Mesh) {
+          meshes.push(object);
+        }
+      });
+      made.push({ scene, target, after: passes.length, meshes });
+    },
     render: (scene: THREE.Scene, camera: THREE.Camera) => {
       passes.push({
         scene,
@@ -49,7 +71,7 @@ function recordingRenderer() {
     },
   };
 
-  return { renderer, passes, clearDepth };
+  return { renderer, passes, clearDepth, made };
 }
 
 /** The game's camera, behind her and looking ahead. */
@@ -96,11 +118,27 @@ function coloursIn(scene: THREE.Scene): string[] {
   return found;
 }
 
-/** The lens's material, in the scene the scope is drawn from. */
-function lensOf(sight: THREE.Scene): THREE.ShaderMaterial {
-  let found: THREE.ShaderMaterial | null = null;
+/** What a frame gives the lens's shader, in the scene the scope is drawn from. */
+interface Lens {
+  material: THREE.Material;
+  /** Whether the zoomed view it is given holds colours as the screen shows them, not light. */
+  encoded: number;
+  /** The zoomed view it shows. */
+  view: THREE.Texture;
+  /** The middle of the screen and the lens's radius, in device pixels. */
+  center: THREE.Vector2;
+  radius: number;
+  /** How much of it shows, 0 to 1. */
+  shown: number;
+  /** How far the scope's shadow has slid, in lens radii. */
+  shadow: THREE.Vector2;
+}
+
+/** The lens: the one thing the scope draws as nodes. */
+function lensOf(sight: THREE.Scene): Lens {
+  let found: THREE.Material | null = null;
   sight.traverse((object) => {
-    if (object instanceof THREE.Mesh && object.material instanceof THREE.ShaderMaterial) {
+    if (object instanceof THREE.Mesh && object.material instanceof NodeMaterial) {
       found = object.material;
     }
   });
@@ -108,7 +146,17 @@ function lensOf(sight: THREE.Scene): THREE.ShaderMaterial {
     throw new Error('The scope has no lens.');
   }
 
-  return found;
+  const nodes = nodesOf(found);
+
+  return {
+    material: found,
+    encoded: held(nodes, 'lensEncoded'),
+    view: held(nodes, 'lensView'),
+    center: held(nodes, 'lensCenter'),
+    radius: held(nodes, 'lensRadius'),
+    shown: held(nodes, 'lensShown'),
+    shadow: held(nodes, 'lensShadow'),
+  };
 }
 
 describe('createScopeView', () => {
@@ -120,6 +168,26 @@ describe('createScopeView', () => {
 
     expect(passes).toHaveLength(1);
     expect(passes[0]).toMatchObject({ scene, camera, target: null, shadows: true });
+    scope.dispose();
+  });
+
+  it('has its programs made with the game’s first frame, once, long before it comes up', () => {
+    const scope = createScopeView();
+    const { params, passes, scene, made } = frame(0);
+
+    scope.draw(params);
+    scope.draw(params);
+
+    // After the frame, for the canvas, and never again. three.js writes the lens's shader from
+    // its nodes the first time its program is asked for: on the scope's first frame it was felt.
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ target: null, after: 1 });
+    expect(made[0].scene).not.toBe(scene);
+    // The lens among them, and the eyepiece and the weapon's rear it is drawn with.
+    expect(made[0].meshes.map((mesh) => mesh.material)).toContain(lensOf(made[0].scene).material);
+    expect(coloursIn(made[0].scene).length).toBeGreaterThan(1);
+    expect(made[0].meshes).toHaveLength(coloursIn(made[0].scene).length + 1);
+    expect(passes).toHaveLength(2);
     scope.dispose();
   });
 
@@ -199,7 +267,9 @@ describe('createScopeView', () => {
     expect(target.isXRRenderTarget).toBeUndefined();
     expect(target.texture.internalFormat).toBeNull();
     expect(target.texture.colorSpace).toBe(THREE.SRGBColorSpace);
-    expect(lensOf(passes[2].scene).uniforms.encoded.value).toBe(0);
+    const lens = lensOf(passes[2].scene);
+    expect(lens.encoded).toBe(0);
+    expect(lens.view).toBe(target.texture);
     scope.dispose();
   });
 
@@ -218,8 +288,8 @@ describe('createScopeView', () => {
     expect(target.texture.colorSpace).toBe(THREE.SRGBColorSpace);
     expect(target.samples).toBe(4);
     const lens = lensOf(passes[2].scene);
-    expect(lens.uniforms.encoded.value).toBe(1);
-    expect(lens.uniforms.view.value).toBe(target.texture);
+    expect(lens.encoded).toBe(1);
+    expect(lens.view).toBe(target.texture);
     scope.dispose();
   });
 
@@ -246,7 +316,63 @@ describe('createScopeView', () => {
     renderer.toneMapping = THREE.NoToneMapping;
     scope.draw(params);
     expect(passes[10].target).not.toBe(curved);
-    expect(lensOf(passes[11].scene).uniforms.encoded.value).toBe(0);
+    expect(lensOf(passes[11].scene)).toMatchObject({
+      encoded: 0,
+      view: passes[10].target!.texture,
+    });
+    scope.dispose();
+  });
+
+  it('lays the lens out on the screen each frame: its middle, its radius and how much of it shows', () => {
+    const scope = createScopeView();
+    const share = (SCOPE.lensFrom + 1) / 2;
+    const { params, passes } = frame(share);
+
+    scope.draw(params);
+
+    // In the screen's own pixels, where the zoomed view was drawn: each pixel of the lens takes
+    // what landed on it there.
+    const lens = lensOf(passes[2].scene);
+    expect(lens.center.toArray()).toEqual([(WIDTH * PIXEL_RATIO) / 2, (HEIGHT * PIXEL_RATIO) / 2]);
+    expect(lens.radius).toBeCloseTo(SCOPE.lens * HEIGHT * PIXEL_RATIO);
+    expect(lens.radius * 2).toBeCloseTo(passes[1].target!.width, 0);
+    expect(lens.shown).toBeCloseTo(lensAt(share));
+    expect(lens.shown).toBeGreaterThan(0);
+    expect(lens.shown).toBeLessThan(1);
+    // Still, its shadow sits in its middle.
+    expect(lens.shadow.toArray()).toEqual([0, 0]);
+    scope.dispose();
+  });
+
+  it('slides the lens’s shadow the other way as she turns, and no further than it may', () => {
+    const scope = createScopeView();
+    const { params, passes, camera } = frame(1);
+    scope.draw(params);
+
+    camera.rotateY(-0.2);
+    camera.updateMatrixWorld();
+    scope.draw(params);
+
+    // She turned right: the dark edge comes in from the left.
+    const { shadow } = lensOf(passes[5].scene);
+    expect(shadow.x).toBeLessThan(0);
+    expect(shadow.x).toBeGreaterThanOrEqual(-0.3);
+    expect(shadow.y).toBeCloseTo(0);
+    scope.dispose();
+  });
+
+  it('puts the lens out as it is: the view in it has been through the curve, and nothing fogs it', () => {
+    const scope = createScopeView();
+    const { params, passes } = frame(1);
+
+    scope.draw(params);
+
+    expect(lensOf(passes[2].scene).material).toMatchObject({
+      toneMapped: false,
+      fog: false,
+      transparent: true,
+      depthWrite: false,
+    });
     scope.dispose();
   });
 
@@ -256,9 +382,11 @@ describe('createScopeView', () => {
     scope.draw(params);
     const target = passes[1].target!;
     const released = vi.spyOn(target, 'dispose');
+    const lens = vi.spyOn(lensOf(passes[2].scene).material, 'dispose');
 
     scope.dispose();
 
     expect(released).toHaveBeenCalled();
+    expect(lens).toHaveBeenCalled();
   });
 });

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createPicture, SKY } from '@/modules/game/engine/look';
+import { drawNodes } from '@/modules/game/engine/nodes';
 import { createWorld, type DrawnLevel, type World } from '@/modules/game/engine/world';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { PropModels } from '@/modules/game/infra/propModels';
@@ -60,6 +61,8 @@ export function createStage(
   { level, props, models, store, lowTier, look }: CreateStageParams,
 ): Stage {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
+  // The cut's look, the particles and the scope's lens are node materials (`engine/nodes.ts`).
+  drawNodes(renderer);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = !lowTier;
   renderer.shadowMap.type = THREE.PCFShadowMap;

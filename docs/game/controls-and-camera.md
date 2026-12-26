@@ -174,12 +174,22 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     - **The lens is the scene drawn again** (`lensFieldOfView`), into a square render target
       (sRGB, 4 samples, the lens's pixels at most 2,048 a side), by a camera where the drawn one
       is, its field of view narrowed by the zoom (`zoomedFieldOfView`), the shadows of the frame
-      reused (`shadowMap.autoUpdate` off for it). Its disc is a shader: the picture, its edge a
-      little coloured, a cool tint, and a shadow that slides opposite the way she turns and
-      settles back, the eyepiece swaying with it. All of it is made once, with the game, and
-      nothing is allocated a frame; while the scope is down only the frame is drawn, and the
-      lens's pass waits for the lens to show. `renderer.info` is reset once a frame
-      (`autoReset` off), so the admin's readout counts both passes.
+      reused (`shadowMap.autoUpdate` off for it). Its disc is a shader, written as nodes
+      (`lensColour`; phase 2 of the rendering plan, `engine/nodes.ts`): the picture, taken where
+      each pixel falls on the screen, its edge a little coloured, a cool tint, and a shadow that
+      slides opposite the way she turns and settles back, the eyepiece swaying with it. A frame
+      gives it the picture, the middle of the screen and the lens's radius in the screen's own
+      pixels, the shadow's slide and how much of the lens shows. All of it is made once, with
+      the game, and nothing is allocated a frame; while the scope is down only the frame is
+      drawn, and the lens's pass waits for the lens to show. `renderer.info` is reset once a
+      frame (`autoReset` off), so the admin's readout counts both passes.
+    - **The scope's programs are made with the game's first frame** (`renderer.compile`, once,
+      after that frame is drawn): the lens's, the eyepiece's and the weapon's rear's. three.js
+      writes the lens's shader from its nodes, in JavaScript, the first time its program is
+      asked for, and on the first frame through a scope that was felt: its draw took 7.5 to
+      10.9 ms where the lens with a shader of its own took 4.9 to 7.8. Made at the start, the
+      three frames a scope's parts were first drawn on are shorter than they were
+      ([docs/workbench.md](../workbench.md)'s "Phase 2 held against it").
     - **Under the picture's tone curve the lens is drawn as the canvas is** (`lensTarget`; phase 1
       of the rendering plan, see [docs/game/content.md](content.md)'s "The look of the
       picture"). three.js lays the curve on what is drawn to the canvas alone, so a view drawn

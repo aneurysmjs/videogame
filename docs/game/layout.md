@@ -439,7 +439,9 @@ src/modules/game/
                    #   scene again into a round lens at its zoom (a render target, the shadows
                    #   reused), then the eyepiece and the weapon's rear over the frame; under a
                    #   tone curve the lens is drawn as the canvas is (lensTarget: a target
-                   #   marked as a display) and its picture decoded where it is shown; dispose
+                   #   marked as a display) and its picture decoded where it is shown; the
+                   #   lens's shader is nodes (lensColour), and the scope's programs are made
+                   #   with the game's first frame; dispose
     laserPort.ts   # createLaserPort: the laser's work on the meshes on screen (LaserPort): each
                    #   kind of thing it cuts a solid of the view that draws it, its rays met
                    #   with the meshes (createBeamMeet), a cut sliceSolid's, bursting the beam
@@ -463,7 +465,8 @@ src/modules/game/
                    #   heads; each frame and correction handed on for the report (onFrame,
                    #   onCorrection); the OnlineGame handle (welcome, state, setLabels,
                    #   setActive, play, bufferDepth, predictionStats, dispose)
-    stage.ts       # createStage: the renderer (no shadows on a low tier) and its canvas, the
+    stage.ts       # createStage: the renderer (no shadows on a low tier; given three.js's
+                   #   handler for node materials, drawNodes) and its canvas, the
                    #   scene with its sky, fog and the level (createWorld), drawn with the look
                    #   it is given (createPicture; setLook: another); fit (the canvas and a
                    #   camera's aspect to the container, as it resizes); width and height (the
@@ -474,7 +477,17 @@ src/modules/game/
                    #   previews share), createPicture (set: a Look on a renderer, a scene and
                    #   those lights: the tone curve and exposure, the environment, made in code
                    #   from SKY once it is first asked for, and the lights' strengths; dispose);
-                   #   the soft curve's shader, written into three.js's custom curve
+                   #   the soft curve's shader, written into three.js's custom curve, and its
+                   #   two numbers (SOFT), which the curve written as nodes reads too
+    nodes.ts       # what is drawn as nodes (TSL) by today's renderer: drawNodes (three.js's
+                   #   handler on a renderer, with the soft curve among its curves, a mesh
+                   #   placed as a classic material places it, and a material of a mesh drawn
+                   #   with several built as its only one), drawn (a colour put out as a classic
+                   #   material's is: the curve, the colour space, then the fog, mixed or only
+                   #   thinned), displayOf (the curve and the colour space of what a renderer
+                   #   is drawing into), softToneMapping (the soft curve as nodes)
+    testNodes.ts   # for tests: what a node material reads, found by walking its nodes (walk,
+                   #   nodesOf, held: a value by its name, reads, attributesRead, refersTo)
     fade.ts        # a body that fades, drawn as a solid until it does: letFade (a mesh's
                    #   materials: see-through for its first frame, so a fade's programs are made
                    #   as it comes in, then solid), showOpacity (a material at an opacity: solid
@@ -539,7 +552,8 @@ src/modules/game/
     particles.ts   # createParticles: a layer of particles in one draw call (an instanced quad,
                    #   shaped in its shader), facing the camera or lying flat, added or mixed;
                    #   through the picture's tone curve when it has one, where what is added
-                   #   is screened instead (SCREENED_GLOW: how much more of it is laid on)
+                   #   is screened instead (SCREENED_GLOW: how much more of it is laid on); its
+                   #   shader is nodes, one a kind of layer (shaderOf)
     beamMeet.ts    # createBeamMeet: where a ray meets the actual meshes (firstHit); contactOf,
                    #   the contact in the solid's frame
     laserBeam.ts   # createLaserBeam: the beam drawn (beamStyleOf: as its weapon's shot says),
@@ -567,7 +581,9 @@ src/modules/game/
     scars.ts       # where a cut marked a piece: SCAR, a vertex's distance to a cut, the cut's
                    #   time and its face (addScar; markSplit spreads it over the surface)
     cutLook.ts     # createCutLook: one material for every cut face, one variant of each
-                   #   surface with the rim; CUT_LOOK, PLAIN_CUT, CutMarks
+                   #   surface with the rim, as node materials (a surface's kind as nodes with
+                   #   its every map and number, the rim's nodes shared by surfaces of a kind);
+                   #   CUT_LOOK, PLAIN_CUT, CutMarks
     meshChecks.ts  # what a mesh is, measured: openingOf, areaOf, lumpsOf, openEdgesOf,
                    #   zeroAreaTriangles, triangleCount (for the bench and the slicer's tests)
     testShapes.ts  # the slicer's test shapes: TEST_SOLIDS, legs (an arch), stemWithCap (F2),
