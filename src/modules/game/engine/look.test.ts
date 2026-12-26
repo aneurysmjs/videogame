@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createLights, createPicture, SKY } from '@/modules/game/engine/look';
+import { createLights, createPicture, SKY, SOFT } from '@/modules/game/engine/look';
 import { type Look, LOOK_BEFORE } from '@/modules/game/lib/look';
 import { lightOf } from '@/modules/game/lib/sky';
 
@@ -152,6 +152,14 @@ describe('the soft curve', () => {
     expect(chunk).not.toContain('vec3 CustomToneMapping( vec3 color ) { return color; }');
     expect(chunk.match(/vec3 CustomToneMapping\(/g)).toHaveLength(1);
     expect(chunk).toContain('toneMappingExposure');
+  });
+
+  it('bends where the curve written as nodes does: both read the same two numbers', () => {
+    const chunk = THREE.ShaderChunk.tonemapping_pars_fragment;
+
+    expect(SOFT).toEqual({ start: 0.8, paling: 0.15 });
+    expect(chunk).toContain(`const float start = ${SOFT.start.toFixed(2)};`);
+    expect(chunk).toContain(`const float paling = ${SOFT.paling.toFixed(2)};`);
   });
 });
 

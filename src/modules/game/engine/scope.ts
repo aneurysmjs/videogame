@@ -1,5 +1,18 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {
+  positionGeometry,
+  screenCoordinate,
+  select,
+  smoothstep,
+  sRGBTransferEOTF,
+  texture,
+  uniform,
+  varying,
+  vec3,
+  vec4,
+} from 'three/tsl';
+import { type Node, NodeMaterial, type TextureNode } from 'three/webgpu';
 import { catchUp } from '@/modules/game/lib/camera';
 import {
   lensAt,
@@ -41,6 +54,7 @@ export interface ScopeView {
   /**
    * Draw a frame: the scene from `camera`; then, with the scope up at all, the scope over it (its
    * eyepiece and the weapon's rear coming up from below, then the lens showing the zoomed view).
+   * The first frame it draws also has the scope's programs made, long before a scope comes up.
    */
   draw(params: DrawScopeParams): void;
   dispose(): void;
@@ -67,52 +81,50 @@ const SIGHT = {
   sway: 0.12,
 } as const;
 
-/** The lens: the zoomed view, sampled where each pixel falls on the screen, darker to its edge. */
-const LENS_VERTEX = /* glsl */ `
-varying vec2 vLocal;
-
-void main() {
-  vLocal = position.xy;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+/** What the lens's shader is given: the zoomed view, and how a frame lays the lens out. */
+interface LensInputs {
+  /** The zoomed view (`lensTarget`). */
+  view: TextureNode;
+  /** The middle of the screen and the lens's radius, in device pixels. */
+  center: Node<'vec2'>;
+  radius: Node<'float'>;
+  /** How far the scope's shadow has slid, in lens radii. */
+  shadow: Node<'vec2'>;
+  /** How much of the lens shows, 0 to 1. */
+  shown: Node<'float'>;
+  /** Past a half when the view holds colours as the screen shows them, not light. */
+  encoded: Node<'float'>;
 }
-`;
 
-const LENS_FRAGMENT = /* glsl */ `
-uniform sampler2D view;
-uniform vec2 center;
-uniform float radius;
-uniform vec2 shadow;
-uniform float shown;
-uniform float encoded;
-varying vec2 vLocal;
-
-void main() {
+/**
+ * The lens, as nodes (`engine/nodes.ts`): the zoomed view, sampled where each pixel falls on the
+ * screen, darker to its edge.
+ */
+function lensColour({ view, center, radius, shadow, shown, encoded }: LensInputs): Node<'vec4'> {
+  const local = varying(positionGeometry.xy);
   // The zoomed view is drawn square round the middle of the screen, as large as the lens: each
   // pixel takes what lands on it there, wherever the eyepiece has swayed to.
-  vec2 uv = 0.5 + (gl_FragCoord.xy - center) / (2.0 * radius);
+  const uv = screenCoordinate.sub(center).div(radius.mul(2)).add(0.5);
   // Its colours part a little toward the edge, as a lens's do.
-  float out2 = dot(vLocal, vLocal);
-  vec2 apart = (uv - 0.5) * out2 * 0.012;
-  vec3 colour = vec3(
-    texture2D(view, uv + apart).r,
-    texture2D(view, uv).g,
-    texture2D(view, uv - apart).b
-  );
+  const apart = uv.sub(0.5).mul(local.dot(local)).mul(0.012);
+  const seen = vec3(view.sample(uv.add(apart)).r, view.sample(uv).g, view.sample(uv.sub(apart)).b);
   // Under a tone curve the view holds colours as the screen shows them (lensTarget): back to
   // light, for what follows and the colour space after it.
-  if (encoded > 0.5) {
-    colour = sRGBTransferEOTF(vec4(colour, 1.0)).rgb;
-  }
+  const light = select(
+    encoded.greaterThan(0.5),
+    sRGBTransferEOTF(seen) as Node<'vec3'>,
+    seen,
+  ) as Node<'vec3'>;
   // A touch cooler and dimmer than the eye sees, and dark toward the edge, the dark sliding the
   // other way as she turns (the scope's shadow), with a thin black rim where the glass ends.
-  colour *= vec3(0.93, 0.97, 1.03);
-  float edge = smoothstep(0.72, 1.02, length(vLocal - shadow));
-  float rim = smoothstep(0.94, 1.0, length(vLocal));
-  colour *= (1.0 - 0.92 * edge) * (1.0 - rim);
-  gl_FragColor = vec4(colour, shown);
-  #include <colorspace_fragment>
+  const edge = smoothstep(0.72, 1.02, local.sub(shadow).length());
+  const rim = smoothstep(0.94, 1.0, local.length());
+  const dimmed = light
+    .mul(vec3(0.93, 0.97, 1.03))
+    .mul(edge.mul(0.92).oneMinus().mul(rim.oneMinus()));
+
+  return vec4(dimmed, shown);
 }
-`;
 
 /**
  * The eyepiece's outline, in lens radii, from inside the tube round its lip and back along its
@@ -203,20 +215,20 @@ export function createScopeView(): ScopeView {
   const rig = new THREE.Group();
   sight.add(rig);
 
-  const lensMaterial = new THREE.ShaderMaterial({
-    vertexShader: LENS_VERTEX,
-    fragmentShader: LENS_FRAGMENT,
-    uniforms: {
-      view: { value: target.texture },
-      center: { value: new THREE.Vector2() },
-      radius: { value: 1 },
-      shadow: { value: new THREE.Vector2() },
-      shown: { value: 0 },
-      encoded: { value: 0 },
-    },
-    transparent: true,
-    depthWrite: false,
-  });
+  /** What a frame gives the lens's shader, each by its name. */
+  const view = texture(target.texture).setName('lensView');
+  const center = uniform(new THREE.Vector2()).setName('lensCenter');
+  const radius = uniform(1).setName('lensRadius');
+  const shadow = uniform(new THREE.Vector2()).setName('lensShadow');
+  const shown = uniform(0).setName('lensShown');
+  const encoded = uniform(0).setName('lensEncoded');
+  const lensMaterial = new NodeMaterial();
+  lensMaterial.colorNode = lensColour({ view, center, radius, shadow, shown, encoded });
+  // Put out as it is: the view has been through the curve, and nothing fogs the scope.
+  lensMaterial.toneMapped = false;
+  lensMaterial.fog = false;
+  lensMaterial.transparent = true;
+  lensMaterial.depthWrite = false;
   const lens = new THREE.Mesh(new THREE.CircleGeometry(1, 96), lensMaterial);
   rig.add(lens);
 
@@ -306,8 +318,8 @@ export function createScopeView(): ScopeView {
       curved = !curved;
       target.dispose();
       target = lensTarget(curved);
-      lensMaterial.uniforms.view.value = target.texture;
-      lensMaterial.uniforms.encoded.value = curved ? 1 : 0;
+      view.value = target.texture;
+      encoded.value = curved ? 1 : 0;
     }
     const side = Math.min(
       SIGHT.maxLens,
@@ -333,10 +345,22 @@ export function createScopeView(): ScopeView {
     return lensCamera.fov / 2;
   }
 
+  /** Whether the programs of what the scope draws have been made: see `draw`. */
+  let made = false;
+
   return {
     draw(params) {
       const { renderer, scene, camera, share, width, height, real } = params;
       renderer.render(scene, camera);
+
+      if (!made) {
+        // With the game's first frame, not the scope's first. three.js writes the lens's shader
+        // from its nodes, in JavaScript, the first time its program is asked for, which made the
+        // first frame through a scope 2 to 3 ms longer than it was with a shader of its own.
+        // Made here, with the eyepiece's and the weapon's rear's, nothing is left to that frame.
+        made = true;
+        renderer.compile(sight, flat);
+      }
 
       if (share <= 0) {
         // Down, it starts from still the next time it comes up.
@@ -346,12 +370,12 @@ export function createScopeView(): ScopeView {
         return;
       }
 
-      const shown = lensAt(share);
-      const halfAngle = shown > 0 ? THREE.MathUtils.degToRad(drawLens(params)) : 0;
+      const showing = lensAt(share);
+      const halfAngle = showing > 0 ? THREE.MathUtils.degToRad(drawLens(params)) : 0;
       slide(camera, real, halfAngle);
       colour(params.colours);
 
-      const radius = SCOPE.lens * height;
+      const across = SCOPE.lens * height;
       flat.left = -width / 2;
       flat.right = width / 2;
       flat.top = height / 2;
@@ -359,18 +383,18 @@ export function createScopeView(): ScopeView {
       flat.updateProjectionMatrix();
 
       // It comes up from below as the weapon comes up to her eye, and lags a little as she turns.
-      rig.scale.setScalar(radius);
+      rig.scale.setScalar(across);
       rig.position.set(
-        slid.x * SIGHT.sway * radius,
-        slid.y * SIGHT.sway * radius - (1 - raisedAt(share)) * SIGHT.rise * height,
+        slid.x * SIGHT.sway * across,
+        slid.y * SIGHT.sway * across - (1 - raisedAt(share)) * SIGHT.rise * height,
         0,
       );
-      lens.visible = shown > 0;
+      lens.visible = showing > 0;
       renderer.getDrawingBufferSize(buffer);
-      lensMaterial.uniforms.center.value.set(buffer.x / 2, buffer.y / 2);
-      lensMaterial.uniforms.radius.value = radius * renderer.getPixelRatio();
-      lensMaterial.uniforms.shadow.value.copy(slid);
-      lensMaterial.uniforms.shown.value = shown;
+      center.value.set(buffer.x / 2, buffer.y / 2);
+      radius.value = across * renderer.getPixelRatio();
+      shadow.value.copy(slid);
+      shown.value = showing;
 
       const clearedWas = renderer.autoClear;
       renderer.autoClear = false;

@@ -1,4 +1,21 @@
 import * as THREE from 'three';
+import {
+  attribute,
+  cameraProjectionMatrix,
+  Discard,
+  Fn,
+  highpModelViewMatrix,
+  max,
+  min,
+  positionGeometry,
+  select,
+  varying,
+  vec2,
+  vec3,
+  vec4,
+} from 'three/tsl';
+import { type Node, type NodeBuilder, NodeMaterial } from 'three/webgpu';
+import { displayOf, drawn } from '@/modules/game/engine/nodes';
 import type { Vec3 } from '@/modules/game/lib/level';
 
 /**
@@ -11,6 +28,9 @@ import type { Vec3 } from '@/modules/game/lib/level';
  * flat, facing up (a shockwave, a glow on the ground). It is added up (`add`: it glows, and order
  * does not matter) or mixed in (`mix`: smoke, drawn back to front). Fog thins it as it does
  * everything else. Unlit: no light is added (a light would recompile every material).
+ *
+ * The shader is nodes (`engine/nodes.ts`), one of each kind of layer (`shaderOf`): layers of a
+ * kind share it, and so one program.
  */
 
 export type ParticleBlend = 'add' | 'mix';
@@ -53,99 +73,6 @@ export interface Particles {
   dispose(): void;
 }
 
-const VERTEX = /* glsl */ `
-#include <common>
-#include <fog_pars_vertex>
-
-attribute vec3 center;
-attribute float size;
-attribute vec3 tint;
-attribute float alpha;
-attribute vec3 streak;
-attribute float hollow;
-
-varying vec2 vCorner;
-varying vec3 vTint;
-varying float vAlpha;
-varying float vHollow;
-
-void main() {
-  vCorner = position.xy * 2.0;
-  vTint = tint;
-  vAlpha = alpha;
-  vHollow = hollow;
-
-#ifdef FACING_UP
-  vec4 mvPosition = modelViewMatrix * vec4(center + vec3(position.x, 0.0, position.y) * size, 1.0);
-#else
-  vec4 mvPosition = modelViewMatrix * vec4(center, 1.0);
-  // Stretched along its streak as the camera sees it, from the particle back to its tail.
-  vec2 along = (modelViewMatrix * vec4(streak, 0.0)).xy;
-  float stretch = length(along);
-  vec2 axis = stretch > 1e-5 ? along / stretch : vec2(0.0, 1.0);
-  vec2 side = vec2(axis.y, -axis.x);
-  mvPosition.xy += along * 0.5 + side * position.x * size + axis * position.y * (size + stretch);
-#endif
-
-  gl_Position = projectionMatrix * mvPosition;
-  #include <fog_vertex>
-}
-`;
-
-const FRAGMENT = /* glsl */ `
-#include <common>
-#include <fog_pars_fragment>
-
-varying vec2 vCorner;
-varying vec3 vTint;
-varying float vAlpha;
-varying float vHollow;
-
-void main() {
-  float d = length(vCorner);
-  float shape;
-
-  if (vHollow > 0.0) {
-    // A band from the hole to the edge, brightest in its middle.
-    float middle = (vHollow + 1.0) * 0.5;
-    float half_ = (1.0 - vHollow) * 0.5;
-    shape = max(0.0, 1.0 - abs(d - middle) / half_);
-  } else {
-    shape = max(0.0, 1.0 - d * d);
-  }
-
-  float a = vAlpha * shape * shape;
-  if (a < 0.003) discard;
-  gl_FragColor = vec4(vTint, a);
-  // Through the picture's tone curve when it has one, as every lit surface goes: a glow is light
-  // like any other, and the exposure dims or brightens it with the rest.
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-
-  // After the colour space, as three's own materials fog.
-#ifdef USE_FOG
-  #ifdef FOG_EXP2
-    float fogFactor = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
-  #else
-    float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
-  #endif
-  #ifdef ADDED
-    // What is added up only thins into the fog: added fog would glow.
-    gl_FragColor.a *= 1.0 - fogFactor;
-  #else
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
-  #endif
-#endif
-
-#if defined(ADDED) && defined(TONE_MAPPING)
-  // Under a curve what glows is screened, not added (screened, below): the colour comes already
-  // multiplied by how much of it there is. That much is raised first (SCREENED_GLOW), since
-  // screened it fills only what is left to white of what is behind it.
-  gl_FragColor.rgb *= min(1.0, gl_FragColor.a * SCREENED_GLOW);
-#endif
-}
-`;
-
 /**
  * How much more of what glows there is under a tone curve, where it is screened and not added.
  * Screened, a glow fills only what is left to white of what is behind it: over sunlit ground that
@@ -156,22 +83,95 @@ void main() {
  */
 export const SCREENED_GLOW = 1.5;
 
-/** A render target as three.js reads it to tell whether the tone curve applies there. */
-type DrawnInto = THREE.WebGLRenderTarget & { isXRRenderTarget?: boolean };
+/** One kind of layer's shader, as nodes: where a corner of a copy goes, and its colour there. */
+interface Shader {
+  /** On the screen (clip space). */
+  vertex: Node<'vec4'>;
+  fragment: Node<'vec4'>;
+}
 
 /**
- * Whether what `renderer` is drawing now goes through a tone curve, by three.js's own rule
- * (`WebGLPrograms`): the renderer has one, and it is drawing to the canvas or to a target marked
- * as a display (the scope's lens, `engine/scope.ts`). The shader is told the same by
- * `TONE_MAPPING`.
+ * The kinds' shaders, each made once, the first time a layer of its kind is: three.js tells two
+ * node materials' programs apart by their nodes, so layers of one kind share these.
  */
-function curved(renderer: THREE.WebGLRenderer): boolean {
-  const target: DrawnInto | null = renderer.getRenderTarget();
+const SHADERS = new Map<string, Shader>();
 
-  return (
-    renderer.toneMapping !== THREE.NoToneMapping &&
-    (target === null || target.isXRRenderTarget === true)
-  );
+/**
+ * The shader of a layer added up or mixed in, facing the camera or up.
+ *
+ * It ends as a classic material does (`drawn`): through the picture's tone curve when it has
+ * one, as every lit surface goes (a glow is light like any other, and the exposure dims or
+ * brightens it with the rest), into the screen's colours, then fogged. What is added up only
+ * thins into the fog: added fog would glow.
+ */
+function shaderOf(blend: ParticleBlend, facing: ParticleFacing): Shader {
+  const key = `${blend}/${facing}`;
+  const known = SHADERS.get(key);
+
+  if (known) {
+    return known;
+  }
+
+  const added = blend === 'add';
+  const corner = positionGeometry;
+  const center = attribute<'vec3'>('center', 'vec3');
+  const size = attribute<'float'>('size', 'float');
+  /** A corner as the camera sees it. */
+  let place: Node<'vec4'>;
+
+  if (facing === 'up') {
+    place = highpModelViewMatrix.mul(vec4(center.add(vec3(corner.x, 0, corner.y).mul(size)), 1));
+  } else {
+    const middle = highpModelViewMatrix.mul(vec4(center, 1));
+    // Stretched along its streak as the camera sees it, from the particle back to its tail.
+    const along = highpModelViewMatrix.mul(vec4(attribute<'vec3'>('streak', 'vec3'), 0)).xy;
+    const stretch = along.length();
+    const axis = select(stretch.greaterThan(1e-5), along.div(stretch), vec2(0, 1));
+    const side = vec2(axis.y, axis.x.negate());
+    const moved = along
+      .mul(0.5)
+      .add(side.mul(corner.x).mul(size))
+      .add(axis.mul(corner.y).mul(size.add(stretch)));
+    place = vec4(middle.xy.add(moved), middle.zw);
+  }
+
+  const reach = varying(corner.xy.mul(2));
+  const tint = varying(attribute<'vec3'>('tint', 'vec3'));
+  const alpha = varying(attribute<'float'>('alpha', 'float'));
+  const hollow = varying(attribute<'float'>('hollow', 'float'));
+  /** How far along the view it is, metres: what the fog goes by. */
+  const away = varying(place.z.negate());
+
+  const fragment = Fn((builder: NodeBuilder) => {
+    const d = reach.length();
+    // A ring is a band from the hole to the edge, brightest in its middle.
+    const middle = hollow.add(1).mul(0.5);
+    const half = hollow.oneMinus().mul(0.5);
+    const ring = max(0, d.sub(middle).abs().div(half).oneMinus());
+    const disc = max(0, d.mul(d).oneMinus());
+    const shape = select(hollow.greaterThan(0), ring, disc);
+    const a = alpha.mul(shape).mul(shape).toVar();
+
+    Discard(a.lessThan(0.003));
+
+    const out = drawn(vec4(tint, a), builder, { fog: added ? 'thin' : 'mix', depth: away });
+    const curved =
+      displayOf(builder.renderer as unknown as THREE.WebGLRenderer).curve !== THREE.NoToneMapping;
+
+    if (!added || !curved) {
+      return out;
+    }
+
+    // Under a curve what glows is screened, not added (screened, below): the colour comes
+    // already multiplied by how much of it there is. That much is raised first
+    // (SCREENED_GLOW), since screened it fills only what is left to white of what is behind it.
+    return vec4(out.rgb.mul(min(1, out.a.mul(SCREENED_GLOW))), out.a);
+  })();
+
+  const shader: Shader = { vertex: cameraProjectionMatrix.mul(place), fragment };
+  SHADERS.set(key, shader);
+
+  return shader;
 }
 
 /** A quad one unit across, in its own x and y. */
@@ -227,20 +227,19 @@ export function createParticles(
   geometry.instanceCount = 0;
 
   const added = blend === 'add';
-  const material = new THREE.ShaderMaterial({
-    vertexShader: VERTEX,
-    fragmentShader: FRAGMENT,
-    uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
-    defines: {
-      ...(added ? { ADDED: '', SCREENED_GLOW: SCREENED_GLOW.toFixed(2) } : {}),
-      ...(facing === 'up' ? { FACING_UP: '' } : {}),
-    },
-    fog: true,
-    transparent: true,
-    depthWrite: false,
-    blending: added ? THREE.AdditiveBlending : THREE.NormalBlending,
-    side: THREE.DoubleSide,
-  });
+  const shader = shaderOf(blend, facing);
+  const material = new NodeMaterial();
+  material.vertexNode = shader.vertex;
+  material.fragmentNode = shader.fragment;
+  // Fogged by the shader, after the curve: three.js's own node fog comes before it.
+  material.fog = false;
+  material.transparent = true;
+  material.depthWrite = false;
+  material.blending = added ? THREE.AdditiveBlending : THREE.NormalBlending;
+  material.side = THREE.DoubleSide;
+  // One draw, both sides, as the layers always were: three.js would draw the back of a
+  // see-through two-sided node material, then its front.
+  material.forceSinglePass = true;
 
   const mesh = new THREE.Mesh(geometry, material);
   if (added) {
@@ -252,7 +251,10 @@ export function createParticles(
     material.blendSrc = THREE.OneFactor;
     material.blendDst = THREE.OneMinusSrcColorFactor;
     mesh.onBeforeRender = (renderer) => {
-      material.blending = curved(renderer) ? THREE.CustomBlending : THREE.AdditiveBlending;
+      material.blending =
+        displayOf(renderer).curve === THREE.NoToneMapping
+          ? THREE.AdditiveBlending
+          : THREE.CustomBlending;
     };
   }
   // They are anywhere: the quad's own bounds say nothing of where its copies are.

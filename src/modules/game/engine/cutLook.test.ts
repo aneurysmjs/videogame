@@ -1,23 +1,30 @@
 import * as THREE from 'three';
+import {
+  MeshBasicNodeMaterial,
+  MeshPhysicalNodeMaterial,
+  MeshStandardNodeMaterial,
+  type Node,
+} from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { CUT_LOOK, createCutLook, PLAIN_CUT } from '@/modules/game/engine/cutLook';
 import { SCAR } from '@/modules/game/engine/scars';
+import { attributesRead, held, nodesOf, reads, walk } from '@/modules/game/engine/testNodes';
 
-/** What a material's shader is before three compiles it, as `onBeforeCompile` is given it. */
-interface Shader {
-  vertexShader: string;
-  fragmentShader: string;
-  uniforms: Record<string, THREE.IUniform>;
+/** A material as the cut look makes one: its colour and the light it gives off are nodes. */
+interface Drawn {
+  colorNode: Node | null;
+  emissiveNode?: Node | null;
 }
 
-/** `material`'s shaders as it changes them, from three's own for `kind`. */
-function compiled(material: THREE.Material, kind: keyof typeof THREE.ShaderLib): Shader {
-  const { vertexShader, fragmentShader } = THREE.ShaderLib[kind];
-  const shader: Shader = { vertexShader, fragmentShader, uniforms: {} };
-  material.onBeforeCompile(shader as never, undefined as never);
+/** A small picture, for a surface's maps. */
+const picture = () => new THREE.DataTexture(new Uint8Array(4), 1, 1);
 
-  return shader;
-}
+/** What a variant does not take from its surface: who it is, and what the rim does for it. */
+const ITS_OWN = new Set(['uuid', 'type', 'version', 'fog', 'vertexColors']);
+
+/** Everything a variant takes from `surface`: its every map and number, by name. */
+const takenFrom = (surface: THREE.Material) =>
+  Object.fromEntries(Object.entries(surface).filter(([key]) => !ITS_OWN.has(key)));
 
 describe('createCutLook', () => {
   it('keeps the cut faces in one palette: the plain one first, each other once', () => {
@@ -42,69 +49,162 @@ describe('createCutLook', () => {
   it('gives the palette and the time to every material it makes, and the cuts cool with it', () => {
     const look = createCutLook();
     const { faceOf } = look.marks();
-    const face = compiled(look.material, 'standard');
-    const rim = compiled(look.scarred(new THREE.MeshStandardMaterial()), 'standard');
+    const face = nodesOf(look.material);
+    const rim = nodesOf(look.scarred(new THREE.MeshStandardMaterial()));
     faceOf({ color: '#00ff00', glow: '#0000ff' });
     look.advance(1.5);
     look.advance(0.25);
 
-    for (const { uniforms } of [face, rim]) {
-      expect(uniforms.cutNow.value).toBe(1.75);
-      expect((uniforms.cutColors.value as THREE.Color[])[1].getHexString()).toBe('00ff00');
-      expect((uniforms.cutGlows.value as THREE.Color[])[1].getHexString()).toBe('0000ff');
+    expect(held<THREE.Color[]>(face, 'cutColors')).toHaveLength(CUT_LOOK.faces);
+    expect(held<THREE.Color[]>(face, 'cutColors')[1].getHexString()).toBe('00ff00');
+    // The rim glows as the face beside it does, and keeps the surface's own colour.
+    for (const nodes of [face, rim]) {
+      expect(held<number>(nodes, 'cutNow')).toBe(1.75);
+      expect(held<THREE.Color[]>(nodes, 'cutGlows')[1].getHexString()).toBe('0000ff');
     }
+    expect(reads(rim, 'cutColors')).toBe(false);
     expect(look.marks().now).toBe(1.75);
   });
 
-  it("draws a cut face in its own colour, glowing as it cools, from the scar's face", () => {
-    const { vertexShader, fragmentShader } = compiled(createCutLook().material, 'standard');
+  it('draws a cut face lit, in the colour and the glow its vertices’ scar names', () => {
+    const { material } = createCutLook();
 
-    expect(vertexShader).toContain(`attribute vec3 ${SCAR.attribute};`);
-    expect(vertexShader).toMatch(/#include <begin_vertex>\s+vCutDistance/);
-    expect(fragmentShader).toMatch(/#include <color_fragment>\s+diffuseColor\.rgb = vCutColor;/);
-    expect(fragmentShader).toMatch(
-      /#include <emissivemap_fragment>\s+totalEmissiveRadiance \+= vCutGlow \* cutHeat\(\);/,
-    );
+    expect(material).toBeInstanceOf(MeshStandardNodeMaterial);
+    expect(material).toMatchObject({ roughness: 0.6, metalness: 0.2 });
+    // Its colour is the face's and its light the face's glow, cooling: both by the scar.
+    const { colorNode, emissiveNode } = material as unknown as Drawn;
+    expect(attributesRead(walk(colorNode!))).toEqual([SCAR.attribute]);
+    expect(reads(walk(colorNode!), 'cutColors')).toBe(true);
+    expect(attributesRead(walk(emissiveNode!))).toEqual([SCAR.attribute]);
+    expect(reads(walk(emissiveNode!), 'cutGlows')).toBe(true);
+    expect(reads(walk(emissiveNode!), 'cutNow')).toBe(true);
   });
 
-  it('puts the rim on any surface, lit or not, one variant a surface', () => {
+  it('puts the rim on a surface lit or not, one variant a surface', () => {
     const look = createCutLook();
-    const lit = [new THREE.MeshStandardMaterial(), new THREE.MeshLambertMaterial()];
-    const glowing = new THREE.MeshBasicMaterial();
-    const variants = [...lit, glowing].map((surface) => look.scarred(surface));
+    const surfaces = [
+      new THREE.MeshStandardMaterial(),
+      new THREE.MeshPhysicalMaterial(),
+      new THREE.MeshBasicMaterial(),
+    ];
+    const [standard, physical, unlit] = surfaces.map((surface) => look.scarred(surface));
 
-    expect(look.scarred(lit[0])).toBe(variants[0]);
-    expect(new Set(variants).size).toBe(3);
-    for (const [variant, kind] of [
-      [variants[0], 'standard'],
-      [variants[1], 'lambert'],
-    ] as const) {
-      const { fragmentShader } = compiled(variant, kind);
-      expect(fragmentShader).toMatch(/#include <color_fragment>\s+float cutChar/);
-      expect(fragmentShader).toMatch(/#include <emissivemap_fragment>\s+totalEmissiveRadiance \+=/);
+    expect(look.scarred(surfaces[0])).toBe(standard);
+    expect(new Set([standard, physical, unlit, look.material]).size).toBe(4);
+    // Each is three.js's own material of its surface's kind, drawn as nodes.
+    expect(standard).toBeInstanceOf(MeshStandardNodeMaterial);
+    expect(standard).not.toBeInstanceOf(MeshPhysicalNodeMaterial);
+    expect(physical).toBeInstanceOf(MeshPhysicalNodeMaterial);
+    expect(unlit).toBeInstanceOf(MeshBasicNodeMaterial);
+
+    for (const variant of [standard, physical]) {
+      // Lit: the char on its colour, the molten line added to the light it gives off.
+      const { colorNode, emissiveNode } = variant as unknown as Drawn;
+      expect(attributesRead(walk(colorNode!))).toEqual([SCAR.attribute]);
+      expect(reads(walk(colorNode!), 'cutGlows')).toBe(false);
+      expect(reads(walk(emissiveNode!), 'cutGlows')).toBe(true);
+      expect(reads(walk(emissiveNode!), 'cutNow')).toBe(true);
     }
-    // Unlit, the molten line is added to its colour.
-    const { fragmentShader } = compiled(variants[2], 'basic');
-    expect(fragmentShader).toMatch(/cutChar \* [\d.]+\);\s+diffuseColor\.rgb \+= vCutGlow/);
-    // Each compiles apart from the surface it came from, and from the cut faces (three keeps
-    // apart those of different kinds).
-    variants.forEach((variant, at) => {
-      const key = variant.customProgramCacheKey();
-      expect(key).not.toBe([...lit, glowing][at].customProgramCacheKey());
-      expect(key).not.toBe(look.material.customProgramCacheKey());
+    // Unlit, it has no light of its own: the molten line is added to its colour.
+    const { colorNode, emissiveNode } = unlit as unknown as Drawn;
+    expect(emissiveNode ?? null).toBeNull();
+    expect(reads(walk(colorNode!), 'cutGlows')).toBe(true);
+    expect(reads(walk(colorNode!), 'cutNow')).toBe(true);
+  });
+
+  it('gives a variant every map and number of its surface: away from a cut it is the surface', () => {
+    const look = createCutLook();
+    const surface = new THREE.MeshPhysicalMaterial({
+      name: 'armour',
+      color: '#8090a0',
+      map: picture(),
+      roughness: 0.35,
+      roughnessMap: picture(),
+      metalness: 0.8,
+      metalnessMap: picture(),
+      normalMap: picture(),
+      normalScale: new THREE.Vector2(0.5, -0.5),
+      aoMap: picture(),
+      aoMapIntensity: 0.7,
+      emissive: '#221100',
+      emissiveMap: picture(),
+      emissiveIntensity: 3,
+      envMapIntensity: 0.4,
+      alphaMap: picture(),
+      alphaTest: 0.3,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      clearcoat: 0.6,
+      clearcoatRoughness: 0.2,
+      sheen: 0.5,
+      sheenColor: new THREE.Color('#102030'),
+      ior: 1.4,
+      flatShading: true,
+      depthWrite: false,
     });
+    const plain = new THREE.MeshBasicMaterial({ color: '#ffe066', map: picture(), opacity: 0.5 });
+
+    for (const from of [surface, plain]) {
+      const variant = look.scarred(from);
+
+      expect(variant).toMatchObject(takenFrom(from));
+      // The very pictures, not copies of them: nothing more for the card to hold.
+      expect((variant as THREE.MeshBasicMaterial).map).toBe(from.map);
+    }
+    expect((look.scarred(surface) as THREE.MeshPhysicalMaterial).normalMap).toBe(surface.normalMap);
+    // Fogged as a classic material is, by what draws the nodes, not by three.js's own node fog.
+    expect(look.scarred(surface)).toMatchObject({ fog: false });
+    expect(look.material).toMatchObject({ fog: false });
+  });
+
+  it('tints a surface coloured by its vertices under the char, not over it', () => {
+    const look = createCutLook();
+    const tinted = look.scarred(new THREE.MeshStandardMaterial({ vertexColors: true }));
+    const whole = look.scarred(new THREE.MeshStandardMaterial());
+
+    // The rim's colour holds the vertices' own: three.js is not left to tint the char after.
+    expect(tinted.vertexColors).toBe(false);
+    expect(attributesRead(nodesOf(tinted))).toEqual(
+      expect.arrayContaining([SCAR.attribute, 'color']),
+    );
+    expect(attributesRead(nodesOf(whole))).not.toContain('color');
+  });
+
+  it('draws surfaces of a kind with one rim: three.js makes a program for each set of nodes', () => {
+    const look = createCutLook();
+    const [first, second, unlit, tinted] = [
+      new THREE.MeshStandardMaterial({ color: '#ff0000' }),
+      new THREE.MeshPhysicalMaterial({ color: '#00ff00', roughness: 0.1 }),
+      new THREE.MeshBasicMaterial(),
+      new THREE.MeshStandardMaterial({ vertexColors: true }),
+    ].map((surface) => look.scarred(surface) as unknown as Drawn);
+
+    expect(second.colorNode).toBe(first.colorNode);
+    expect(second.emissiveNode).toBe(first.emissiveNode);
+    expect(unlit.colorNode).not.toBe(first.colorNode);
+    expect(tinted.colorNode).not.toBe(first.colorNode);
+    // And another game's look has its own: its palette and its time are not this one's.
+    const other = createCutLook().scarred(new THREE.MeshStandardMaterial()) as unknown as Drawn;
+    expect(other.colorNode).not.toBe(first.colorNode);
+  });
+
+  it('refuses a surface of a kind it has no nodes for, as its body comes in', () => {
+    const look = createCutLook();
+
+    expect(() => look.scarred(new THREE.MeshLambertMaterial())).toThrow(/MeshLambertMaterial/);
   });
 
   it('lets go of the materials it made, and not of the surfaces it was given', () => {
     const look = createCutLook();
     const surface = new THREE.MeshStandardMaterial();
+    const variant = look.scarred(surface);
     const disposed: THREE.Material[] = [];
-    for (const material of [look.material, look.scarred(surface), surface]) {
+    for (const material of [look.material, variant, surface]) {
       material.addEventListener('dispose', () => disposed.push(material));
     }
     look.dispose();
 
-    expect(disposed).toEqual([look.material, expect.any(THREE.MeshStandardMaterial)]);
-    expect(disposed).not.toContain(surface);
+    expect(disposed).toEqual([look.material, variant]);
   });
 });

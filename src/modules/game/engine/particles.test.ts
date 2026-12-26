@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import type { NodeMaterial } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
-import { createParticles, type Particle, SCREENED_GLOW } from '@/modules/game/engine/particles';
+import { createParticles, type Particle, type Particles } from '@/modules/game/engine/particles';
+import { attributesRead, walk } from '@/modules/game/engine/testNodes';
 import type { Vec3 } from '@/modules/game/lib/level';
 
 const vec = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
@@ -25,6 +27,9 @@ function centres(mesh: THREE.Mesh): number[] {
 
   return Array.from({ length: geometry.instanceCount }, (_, n) => centre.getZ(n));
 }
+
+/** The material a layer is drawn with: its shader is nodes. */
+const materialOf = (layer: Particles) => layer.mesh.material as NodeMaterial;
 
 describe('createParticles', () => {
   it('draws what is added in one mesh, and nothing when nothing is', () => {
@@ -100,15 +105,19 @@ describe('createParticles', () => {
   });
 
   /** The layer's material as it is set for a pass drawn by `renderer`. */
-  const blendingFor = (layer: ReturnType<typeof createParticles>, renderer: object) => {
+  const blendingFor = (layer: Particles, renderer: object) => {
     (layer.mesh.onBeforeRender as (renderer: object) => void)(renderer);
 
-    return (layer.mesh.material as THREE.ShaderMaterial).blending;
+    return materialOf(layer).blending;
   };
 
   /** A renderer as a layer reads it: its curve, and what it is drawing into. */
-  const drawing = (toneMapping: THREE.ToneMapping, target: object | null = null) => ({
+  const drawing = (
+    toneMapping: THREE.ToneMapping,
+    target: THREE.WebGLRenderTarget | null = null,
+  ) => ({
     toneMapping,
+    outputColorSpace: THREE.SRGBColorSpace,
     getRenderTarget: () => target,
   });
 
@@ -116,7 +125,7 @@ describe('createParticles', () => {
     const scene = new THREE.Scene();
     const layer = createParticles(scene, { capacity: 4, blend: 'add' });
 
-    expect((layer.mesh.material as THREE.ShaderMaterial).blending).toBe(THREE.AdditiveBlending);
+    expect(materialOf(layer).blending).toBe(THREE.AdditiveBlending);
     expect(blendingFor(layer, drawing(THREE.NoToneMapping))).toBe(THREE.AdditiveBlending);
     layer.dispose();
   });
@@ -124,17 +133,18 @@ describe('createParticles', () => {
   it('screens what glows under a curve: never past white, on the canvas and in the scope’s lens', () => {
     const scene = new THREE.Scene();
     const layer = createParticles(scene, { capacity: 4, blend: 'add' });
-    const material = layer.mesh.material as THREE.ShaderMaterial;
+    const material = materialOf(layer);
+    // The lens is marked as a display: three.js applies the curve there too.
+    const lens = Object.assign(new THREE.WebGLRenderTarget(1, 1), { isXRRenderTarget: true });
 
     expect(blendingFor(layer, drawing(THREE.NeutralToneMapping))).toBe(THREE.CustomBlending);
     expect(material.blendSrc).toBe(THREE.OneFactor);
     expect(material.blendDst).toBe(THREE.OneMinusSrcColorFactor);
-    // The lens is marked as a display: three.js applies the curve there too.
-    expect(blendingFor(layer, drawing(THREE.NeutralToneMapping, { isXRRenderTarget: true }))).toBe(
-      THREE.CustomBlending,
-    );
-    // Any other render target is drawn without the curve: added up, as the shader expects.
-    expect(blendingFor(layer, drawing(THREE.NeutralToneMapping, {}))).toBe(THREE.AdditiveBlending);
+    expect(blendingFor(layer, drawing(THREE.NeutralToneMapping, lens))).toBe(THREE.CustomBlending);
+    // Any other render target is drawn without the curve: added up, as its shader is built there.
+    expect(
+      blendingFor(layer, drawing(THREE.NeutralToneMapping, new THREE.WebGLRenderTarget(1, 1))),
+    ).toBe(THREE.AdditiveBlending);
     // And back, once the picture has no curve again.
     expect(blendingFor(layer, drawing(THREE.NoToneMapping))).toBe(THREE.AdditiveBlending);
     layer.dispose();
@@ -145,39 +155,66 @@ describe('createParticles', () => {
     const layer = createParticles(scene, { capacity: 4, blend: 'mix' });
 
     expect(layer.mesh.onBeforeRender).toBe(THREE.Object3D.prototype.onBeforeRender);
-    expect((layer.mesh.material as THREE.ShaderMaterial).blending).toBe(THREE.NormalBlending);
+    expect(materialOf(layer).blending).toBe(THREE.NormalBlending);
     layer.dispose();
   });
 
-  it('sends every particle through the curve before the colour space, and multiplies a screened one by its share', () => {
+  it('draws a layer once, both its sides, over what is behind it and fogged by its own shader', () => {
     const scene = new THREE.Scene();
-    const layer = createParticles(scene, { capacity: 4, blend: 'add' });
-    const { fragmentShader } = layer.mesh.material as THREE.ShaderMaterial;
 
-    expect(fragmentShader.indexOf('#include <tonemapping_fragment>')).toBeGreaterThan(-1);
-    expect(fragmentShader.indexOf('#include <tonemapping_fragment>')).toBeLessThan(
-      fragmentShader.indexOf('#include <colorspace_fragment>'),
-    );
-    expect(fragmentShader).toContain('#if defined(ADDED) && defined(TONE_MAPPING)');
-    layer.dispose();
+    for (const blend of ['add', 'mix'] as const) {
+      const layer = createParticles(scene, { capacity: 4, blend, order: 3 });
+
+      expect(materialOf(layer)).toMatchObject({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        // One draw for both sides: three.js would draw a see-through material's back, then its
+        // front, two draws and two programs a layer.
+        forceSinglePass: true,
+        // Not by three.js's node fog, which comes before the curve: by the shader, after it.
+        fog: false,
+      });
+      expect(layer.mesh.renderOrder).toBe(3);
+      expect(layer.mesh.frustumCulled).toBe(false);
+      layer.dispose();
+    }
   });
 
-  it('lays on more of what glows where it is screened, to make up for what screening takes off', () => {
+  it('draws layers of a kind with one shader, so with one program: three.js makes one for each set of nodes', () => {
     const scene = new THREE.Scene();
-    const glow = createParticles(scene, { capacity: 4, blend: 'add' });
-    const smoke = createParticles(scene, { capacity: 4, blend: 'mix' });
-    const { fragmentShader, defines } = glow.mesh.material as THREE.ShaderMaterial;
+    const layers = [
+      createParticles(scene, { capacity: 4, blend: 'add' }),
+      createParticles(scene, { capacity: 9, blend: 'add', order: 2 }),
+      createParticles(scene, { capacity: 4, blend: 'mix' }),
+      createParticles(scene, { capacity: 4, blend: 'add', facing: 'up' }),
+    ];
+    const [glow, sparks, smoke, ground] = layers.map(materialOf);
 
-    expect(defines.SCREENED_GLOW).toBe(SCREENED_GLOW.toFixed(2));
-    expect(SCREENED_GLOW).toBeGreaterThan(1);
-    // Only under a curve, only what glows, after the curve (the colour stays its own), and never
-    // more than all of it.
-    const raised = fragmentShader.indexOf(
-      'gl_FragColor.rgb *= min(1.0, gl_FragColor.a * SCREENED_GLOW);',
-    );
-    expect(raised).toBeGreaterThan(fragmentShader.indexOf('#include <tonemapping_fragment>'));
-    expect((smoke.mesh.material as THREE.ShaderMaterial).defines.SCREENED_GLOW).toBeUndefined();
-    glow.dispose();
-    smoke.dispose();
+    expect(sparks).not.toBe(glow);
+    expect(sparks.vertexNode).toBe(glow.vertexNode);
+    expect(sparks.fragmentNode).toBe(glow.fragmentNode);
+    // Mixed in, it is fogged another way; lying flat, it is placed another way.
+    expect(smoke.fragmentNode).not.toBe(glow.fragmentNode);
+    expect(ground.vertexNode).not.toBe(glow.vertexNode);
+    layers.forEach((layer) => layer.dispose());
+  });
+
+  it('places a copy by its own attributes: stretched along its streak only when it faces the camera', () => {
+    const scene = new THREE.Scene();
+    const facing = createParticles(scene, { capacity: 4, blend: 'add' });
+    const flat = createParticles(scene, { capacity: 4, blend: 'add', facing: 'up' });
+    const placedBy = (layer: Particles) => attributesRead(walk(materialOf(layer).vertexNode!));
+
+    expect(placedBy(facing).sort()).toEqual(['center', 'position', 'size', 'streak']);
+    expect(placedBy(flat).sort()).toEqual(['center', 'position', 'size']);
+    // Each is an attribute the layer fills, a copy at a time.
+    for (const name of ['center', 'size', 'streak', 'tint', 'alpha', 'hollow']) {
+      expect(facing.mesh.geometry.getAttribute(name)).toBeInstanceOf(
+        THREE.InstancedBufferAttribute,
+      );
+    }
+    facing.dispose();
+    flat.dispose();
   });
 });

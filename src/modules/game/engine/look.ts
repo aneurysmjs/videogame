@@ -26,16 +26,27 @@ export const SKY: SkyColours = {
 const ENVIRONMENT_SIZE = { width: 256, height: 128 } as const;
 
 /**
+ * The `soft` curve's two numbers: where it starts to bend, of white, and how far a colour pales
+ * as it does. The curve is written twice, for three.js's classic materials (below) and for what
+ * is drawn as nodes (`softToneMapping`, `engine/nodes.ts`): both read these.
+ */
+export const SOFT = { start: 0.8, paling: 0.15 } as const;
+
+/**
  * The `soft` curve: Khronos PBR Neutral's roll-off (from four fifths of white the brightest
  * channel is brought under white, the others with it, paling a little as it goes) without the
  * twenty-fifth of white Neutral first takes off every colour. Neutral takes it for the sheen a
  * surface has under a studio's white surroundings; here it only blackened what was dark (her
  * suit lost its folds). Below four fifths of white a colour comes out as it went in.
+ *
+ * This is the curve three.js's classic materials read. What is drawn as nodes reads the same
+ * curve written as nodes (`softToneMapping`, `engine/nodes.ts`), from the same two numbers
+ * (`SOFT`): both stay until no classic material is left.
  */
 const SOFT_CURVE = /* glsl */ `
 vec3 CustomToneMapping( vec3 color ) {
-  const float start = 0.8;
-  const float paling = 0.15;
+  const float start = ${SOFT.start.toFixed(2)};
+  const float paling = ${SOFT.paling.toFixed(2)};
   color *= toneMappingExposure;
   float peak = max( color.r, max( color.g, color.b ) );
   if ( peak < start ) return color;

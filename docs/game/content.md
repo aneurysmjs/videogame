@@ -70,7 +70,8 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     exposure of 1, no environment, the lights at 1.2 and 2: the picture as it was, which the
     editor's "As it was" switch draws; at another exposure `none` is three.js's linear curve,
     which only multiplies). `soft`, the one that ships, is the game's own
-    (`engine/look.ts` writes it into three.js's custom curve): a colour is left as it was made
+    (`engine/look.ts` writes it into three.js's custom curve, and `engine/nodes.ts` has it
+    again as nodes: see "What is drawn as nodes"): a colour is left as it was made
     up to 0.8 of white, and what is brighter is rolled off toward white, paling as it goes, as
     Khronos PBR Neutral rolls it. `neutral` is Khronos's own, which first takes up to 0.04 off
     every colour, and blackened the folds of her suit; `agx` and `aces` are three.js's, the
@@ -94,6 +95,63 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **The same look everywhere a stage is made** (`createStage`): the game, an online match's
     view, a phone's low tier, and the studio's previews (`modelPreview.ts`, which shares the
     lights and the picture, so the Fit tab shows a material as the game does).
+  - **What is drawn as nodes** (`engine/nodes.ts`; phase 2 of the rendering plan): the cut's
+    look (see Laser), the particles (see Explosions) and the scope's lens (see Camera) are node
+    materials, written in three.js's shading language (TSL). Today's `WebGLRenderer` draws
+    them beside its classic materials through three.js's handler (`WebGLNodesHandler`, an
+    addon; `drawNodes` gives it to the renderer as `createStage` makes one), and the renderer
+    phase 3 brings draws them from the same nodes. No `ShaderMaterial` and no
+    `onBeforeCompile` is left in `src/`. **A node material comes out as a classic one does**,
+    so a piece of a cut body matches the body beside it:
+    - **The handler is given the classic rule** (`drawn`, `displayOf`). As it ships it sends
+      every node material through the renderer's curve and into its colour space whatever is
+      drawn into, where three.js's own materials go through them on the canvas and in a
+      target marked as a display alone (the scope's lens under a curve), and are drawn as
+      light into any other target. And three.js's node fog mixes light before the curve,
+      where a classic material is fogged after it, on the screen's colours. `drawn` puts a
+      colour out through the curve, into the colour space, then fogs it, with the fog's
+      colour as that colour space has it. A node material that leaves three.js's own fog on
+      (`fog`) is not fogged again: the game's turn it off.
+    - **`soft` is written twice**: in GLSL for the classic materials (`engine/look.ts`) and as
+      nodes (`softToneMapping`), since the handler's library knows three.js's own curves
+      alone; `drawNodes` adds it as the custom curve. Both read the same two numbers (`SOFT`,
+      `engine/look.ts`) and do the same sums in the same order. Held on a ramp of colours
+      (2026-12-26: every hue at four saturations, from black to eight times white, 524,288
+      pixels, at exposures of 0.5, 1, 1.2, 2 and 4, drawn by an unlit classic material and by
+      its node twin and read back): not one byte apart, nor under `none` and `neutral`.
+      three.js's own `agx` as nodes is 1 of 255 from its GLSL on 327 to 458 of those pixels,
+      and its `aces` on 2 at one exposure. Both curves stay until no classic material is left.
+    - **A mesh is placed as a classic material places it**: its place as the camera sees it is
+      worked out before the card (three.js's `highpModelViewMatrix`), not on it, so a piece's
+      outline is the same to the pixel.
+    - **A material of a mesh drawn with several is built as its only one.** The handler's
+      build reads the mesh's `material` for the colour and the maps of the one it builds, and
+      on a cut piece (its surfaces, then its cut faces) finds the list: the pieces of a
+      textured body came out black. `drawNodes` shows each build the one material.
+    - **What the handler leaves to whoever uses it** (three.js 0.187). It makes a program for
+      each set of nodes, so nodes are shared where a program is to be (the rim of a kind of
+      surface, the shader of a kind of particle layer). It writes each material's shader in
+      JavaScript the first time the material is drawn: 5 to 6 ms for a lit one, about 1 ms
+      for a particle layer's or the lens's, where a classic material only looked its program
+      up. So what can be is drawn early: the pieces' materials as a body comes in (see
+      Laser), the scope's with the game's first frame (see Camera). A build
+      disposes its mesh's geometry in a microtask, which is uploaded again at its next draw.
+      A node material is drawn by meshes of one kind only: one shared by a skinned mesh and a
+      plain one throws as it is drawn.
+    - **A look changed while a game runs is followed** (`Game.setLook`, the editor's
+      doing): three.js makes the node materials' programs again for the new curve as it does
+      the classic ones'. Held in a browser: a game switched to "As it was" at one step and
+      back 300 steps later, another the other way round, and a third from `soft` to `agx` at
+      another exposure, each drew every later frame (a fresh cut, a cooled one, four particle
+      effects, the whole view) as a game that had that look from its start, to the pixel.
+    - **Where no node material is drawn the handler costs next to nothing**: an online
+      match's view draws none (about 12 µs a frame, four calls), and the studio's previews
+      make a renderer of their own with no handler, since they draw none.
+    - **Tests ask the nodes** (`engine/testNodes.ts`): three.js writes a node material's
+      shader only as it is drawn, which takes WebGL, so a test walks a material's nodes for
+      what a frame gives them (a value by its name) and which attributes they read. What the
+      nodes then work out is pixels, which the frames of the benchmark hold
+      ([docs/workbench.md](../workbench.md)'s "Phase 2 held against it").
 
 - **A new character is a new file** (`content/characters/<id>.json`, `CharacterDefinition` in
   `lib/content.ts`, `characterDefinitionSchema`): her `id` (what a loadout and the editor's
