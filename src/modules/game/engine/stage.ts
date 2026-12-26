@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { createPicture, SKY } from '@/modules/game/engine/look';
 import { createWorld, type DrawnLevel, type World } from '@/modules/game/engine/world';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { PropModels } from '@/modules/game/infra/propModels';
 import type { PropDefinition } from '@/modules/game/lib/content';
+import type { Look } from '@/modules/game/lib/look';
 
 export interface CreateStageParams {
   /** The level drawn: its floor, its blocks and its decor. */
@@ -15,6 +17,8 @@ export interface CreateStageParams {
   store: AssetStore;
   /** Draw as a phone can: no shadows at all. */
   lowTier: boolean;
+  /** The look it is drawn with at first (`setLook` gives it another). */
+  look: Look;
 }
 
 /** What a game is drawn on: the renderer and its canvas, and the scene with the level in it. */
@@ -34,6 +38,11 @@ export interface Stage {
   /** How wide the view is, in CSS pixels: measured as `height` is, so asking costs no layout. */
   width(): number;
   /**
+   * Draw with `look` from the next frame on: its curve and exposure, how much the surroundings
+   * light and are reflected, and the two lights' strengths.
+   */
+  setLook(look: Look): void;
+  /**
    * Release it all: the props' models, every mesh's geometry and materials still in the scene,
    * the renderer and its GL context, and the canvas.
    */
@@ -42,13 +51,13 @@ export interface Stage {
 
 /**
  * Set the stage inside `container`: a renderer whose canvas is appended to it, and a scene with
- * its sky, its fog and the level (`createWorld`, the lights with it). What both engines draw on:
- * single-player's (`createGame`) and the online match's. Browser-only (WebGL): throws if WebGL is
- * unavailable.
+ * its sky, its fog and the level (`createWorld`, the lights with it), drawn with `look`. What
+ * both engines draw on: single-player's (`createGame`) and the online match's. Browser-only
+ * (WebGL): throws if WebGL is unavailable.
  */
 export function createStage(
   container: HTMLElement,
-  { level, props, models, store, lowTier }: CreateStageParams,
+  { level, props, models, store, lowTier, look }: CreateStageParams,
 ): Stage {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -58,11 +67,14 @@ export function createStage(
   container.append(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#9ccbea');
-  scene.fog = new THREE.Fog('#9ccbea', 30, 70);
+  // The sky is its horizon's colour all over, and the fog fades the far end of the level into it.
+  scene.background = new THREE.Color(SKY.horizon);
+  scene.fog = new THREE.Fog(SKY.horizon, 30, 70);
   // Its props are fetched through the store, and counted by the loading bar.
   const world: World = createWorld(level, { props, models, store });
   scene.add(world.root);
+  const picture = createPicture({ renderer, scene, lights: world.lights });
+  picture.set(look);
 
   let resizeObserver: ResizeObserver | null = null;
   /** The container's size as last measured: reading it each frame would force a layout. */
@@ -74,6 +86,7 @@ export function createStage(
     scene,
     height: () => viewHeight,
     width: () => viewWidth,
+    setLook: picture.set,
 
     fit(camera) {
       function resize() {
@@ -101,6 +114,7 @@ export function createStage(
     dispose() {
       resizeObserver?.disconnect();
       world.dispose();
+      picture.dispose();
 
       scene.traverse((object) => {
         if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {

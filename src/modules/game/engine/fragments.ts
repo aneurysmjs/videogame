@@ -879,6 +879,13 @@ export interface FragmentView extends SolidSource {
    */
   solid(id: number, at: Pose): Sliceable | null;
   /**
+   * Make ready for the pieces of `parts`, something a cut may one day go through: the programs
+   * its pieces are drawn with (its surfaces with their rims, the cut's faces) are made now, by a
+   * speck drawn for one frame, and not on the frame of the first cut through one. A surface is
+   * made ready once, however many times it is told of.
+   */
+  expect(parts: readonly SolidPart[]): void;
+  /**
    * Start drawing piece `id` with its mesh, at `at` until the next `sync`. The view owns the
    * geometry from here on, and disposes of it when the piece is gone.
    */
@@ -909,6 +916,25 @@ interface PlaceParams {
 }
 
 /**
+ * A triangle of no size with every attribute `like` has, in `slots` slots, one a material: what
+ * a piece cut from `like` is drawn as, with nothing of it to see. three.js picks a material's
+ * program by what its mesh's geometry holds as well (tangents, more texture coordinates), so a
+ * speck made like the solid gets the programs its pieces will.
+ */
+function speckLike(like: THREE.BufferGeometry, slots: number): THREE.BufferGeometry {
+  const speck = new THREE.BufferGeometry();
+  for (const [name, { itemSize }] of Object.entries(like.attributes)) {
+    speck.setAttribute(name, new THREE.BufferAttribute(new Float32Array(3 * itemSize), itemSize));
+  }
+  addScar(speck, 0);
+  for (let slot = 0; slot < slots; slot++) {
+    speck.addGroup(0, 3, slot);
+  }
+
+  return speck;
+}
+
+/**
  * Draws the pieces of cut-up solids. One group per piece, keyed by id, holding its one mesh; the
  * bodies (`lib/fragments.ts`) are the only truth for where they are.
  */
@@ -917,6 +943,21 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
   const turn = new THREE.Quaternion();
   // Every piece's cuts, in one material, and its surfaces with their rims, one of each.
   const look = createCutLook();
+  /** The surfaces whose pieces are expected (`expect`): their programs made, or being made. */
+  const expected = new Set<THREE.Material>();
+  /** The specks that make those programs, in the scene until each has been drawn once. */
+  const specks = new Set<THREE.Mesh>();
+  const shown = new Set<THREE.Mesh>();
+
+  /** Take `gone` out of the scene: specks that have been drawn, or all of them at the end. */
+  function clearSpecks(gone: Iterable<THREE.Mesh>) {
+    for (const speck of [...gone]) {
+      scene.remove(speck);
+      speck.geometry.dispose();
+      specks.delete(speck);
+      shown.delete(speck);
+    }
+  }
 
   /** Put a piece's meshes where its body is: `alpha` of the way from `from` to `body`. */
   function place(root: THREE.Object3D, { from, body, alpha }: PlaceParams) {
@@ -965,6 +1006,33 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
       return { root: entry.root, parts: [entry.part] };
     },
 
+    expect(parts) {
+      for (const { mesh, surfaces } of parts) {
+        const fresh = surfaces.filter((surface) => !expected.has(surface));
+        if (fresh.length === 0) {
+          continue;
+        }
+
+        for (const surface of fresh) {
+          expected.add(surface);
+        }
+        // As `add` draws a piece: its surfaces with their rims, then the faces cuts give it.
+        const speck = new THREE.Mesh(speckLike(mesh.geometry, fresh.length + 1), [
+          ...fresh.map((surface) => look.scarred(surface)),
+          look.material,
+        ]);
+        speck.castShadow = true;
+        speck.receiveShadow = true;
+        // Of no size, so in no view's way: drawn wherever the camera looks.
+        speck.frustumCulled = false;
+        speck.onAfterRender = () => {
+          shown.add(speck);
+        };
+        scene.add(speck);
+        specks.add(speck);
+      }
+    },
+
     add(id, { geometry, surfaces }, at) {
       remove(id);
 
@@ -990,6 +1058,8 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
     },
 
     sync(previous, current, alpha) {
+      // A speck drawn in the last frame has made its programs.
+      clearSpecks(shown);
       const before = new Map(previous.bodies.map((body) => [body.id, body]));
       const live = new Set<number>();
 
@@ -1031,6 +1101,7 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
       for (const id of entries.keys()) {
         remove(id);
       }
+      clearSpecks(specks);
       look.dispose();
     },
   };

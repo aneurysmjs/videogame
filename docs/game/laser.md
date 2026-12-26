@@ -168,6 +168,21 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       plane the cut did not go through marks nothing, so an arm cut off beside the trunk leaves
       no line round the trunk (R2's `tee`). The slicer carries the scar into every piece as it
       carries any attribute. At the arena's camera distance the rim is a pixel or two wide.
+    - **The pieces' programs are made before the first cut** (`FragmentView.expect`). three.js
+      compiles a material's program the first time something is drawn with it, and a piece is
+      first drawn on the frame of its cut, which the slicer has made long already. So the
+      enemies' view tells the pieces' view of each body as it makes one (`onSolid`, wired in
+      `engine/gameViews.ts`): its parts and its weapon's, as a cut would be given them. For
+      each surface it has not seen, the pieces' view draws a speck: a triangle of no size with
+      every attribute the part's geometry holds (three.js picks a program by tangents and
+      texture coordinates too) and the scar, drawn with the surface's rim and the cut's face,
+      casting and taking shadows as a piece does. The speck is gone at the first `sync` after
+      a frame drew it. On the benchmark's first killing cut that is four programs: the cut's
+      face, and the rim on the model's surface, on a drawn weapon's and on an unlit one
+      ([docs/workbench.md](../workbench.md)'s "Phase 1 held against it" has what it saved).
+      Not covered: a rocket cut in flight (its kit is made as the first rocket flies), and the
+      look's curve changed in the editor while a game runs, or its surroundings taken to 0 or
+      back (three.js makes every program again then, the pieces' at the next cut).
     - **The burst** (R5): as a cut is made, the port hands `SlicedSolid.outline` (the rings of
       the faces it went through, in the solid's frame) to `LaserBeamView.burst`: a spark off
       each point of the outline, or every few past 96 (at 0.7 of the beam's sparks' speed), and

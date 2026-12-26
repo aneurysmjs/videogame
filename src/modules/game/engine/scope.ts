@@ -83,6 +83,7 @@ uniform vec2 center;
 uniform float radius;
 uniform vec2 shadow;
 uniform float shown;
+uniform float encoded;
 varying vec2 vLocal;
 
 void main() {
@@ -97,6 +98,11 @@ void main() {
     texture2D(view, uv).g,
     texture2D(view, uv - apart).b
   );
+  // Under a tone curve the view holds colours as the screen shows them (lensTarget): back to
+  // light, for what follows and the colour space after it.
+  if (encoded > 0.5) {
+    colour = sRGBTransferEOTF(vec4(colour, 1.0)).rgb;
+  }
   // A touch cooler and dimmer than the eye sees, and dark toward the edge, the dark sliding the
   // other way as she turns (the scope's shadow), with a thin black rim where the glass ends.
   colour *= vec3(0.93, 0.97, 1.03);
@@ -141,6 +147,38 @@ const REAR: readonly Block[] = [
 ];
 
 /**
+ * The square the zoomed view is drawn into, for a renderer with a tone curve (`curved`) or
+ * without one.
+ *
+ * Without one it is as it always was: sRGB, so 8 bits a colour band no darker than the screen,
+ * the scene drawn into it in linear light and the graphics card encoding it.
+ *
+ * With one, the view must go through the curve as the frame round it does, and three.js (0.187)
+ * leaves the curve out of whatever is drawn into a render target, with one exception: a target
+ * marked as a headset's display (`isXRRenderTarget`) is drawn as the canvas is, the curve applied
+ * and the colours encoded by each material. So the square is marked as one, and holds plain 8-bit
+ * colours as the screen shows them (`RGBA8`: the card must not encode them a second time), which
+ * the lens's shader turns back into light. Every material is then drawn into it by the very
+ * program that draws it on the canvas: a blast seen through the scope is the blast seen beside
+ * it, and looking through a scope for the first time makes no second set of programs (the long
+ * frame it cost without a curve).
+ */
+function lensTarget(curved: boolean): THREE.WebGLRenderTarget {
+  const target = new THREE.WebGLRenderTarget(1, 1, {
+    samples: 4,
+    colorSpace: THREE.SRGBColorSpace,
+    generateMipmaps: false,
+    minFilter: THREE.LinearFilter,
+  });
+  if (curved) {
+    Object.assign(target, { isXRRenderTarget: true });
+    target.texture.internalFormat = 'RGBA8';
+  }
+
+  return target;
+}
+
+/**
  * What draws the scope over a frame: the lens (the scene drawn a second time, zoomed, into a
  * square the lens's size), and the eyepiece and the weapon's rear in a scene of their own, lit on
  * their own and drawn last, over everything, so nothing in the world ever passes in front of them.
@@ -149,13 +187,9 @@ const REAR: readonly Block[] = [
  * the frame nothing: the frame is drawn as it always was.
  */
 export function createScopeView(): ScopeView {
-  /** The zoomed view, drawn square: sRGB, so 8 bits a colour band no darker than the screen. */
-  const target = new THREE.WebGLRenderTarget(1, 1, {
-    samples: 4,
-    colorSpace: THREE.SRGBColorSpace,
-    generateMipmaps: false,
-    minFilter: THREE.LinearFilter,
-  });
+  /** The zoomed view, and whether it was made for a renderer with a tone curve (`lensTarget`). */
+  let target = lensTarget(false);
+  let curved = false;
   const lensCamera = new THREE.PerspectiveCamera();
 
   const sight = new THREE.Scene();
@@ -178,6 +212,7 @@ export function createScopeView(): ScopeView {
       radius: { value: 1 },
       shadow: { value: new THREE.Vector2() },
       shown: { value: 0 },
+      encoded: { value: 0 },
     },
     transparent: true,
     depthWrite: false,
@@ -265,6 +300,15 @@ export function createScopeView(): ScopeView {
 
   /** Draw the zoomed view into the lens's square, the shadows as the frame drew them. */
   function drawLens({ renderer, scene, camera, share, zoom, height }: DrawScopeParams) {
+    // A look with a curve, or one without, since the last frame (the editor's doing): the view
+    // is made again for it.
+    if (curved !== (renderer.toneMapping !== THREE.NoToneMapping)) {
+      curved = !curved;
+      target.dispose();
+      target = lensTarget(curved);
+      lensMaterial.uniforms.view.value = target.texture;
+      lensMaterial.uniforms.encoded.value = curved ? 1 : 0;
+    }
     const side = Math.min(
       SIGHT.maxLens,
       Math.max(1, Math.round(2 * SCOPE.lens * height * renderer.getPixelRatio())),

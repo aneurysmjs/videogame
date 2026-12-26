@@ -9,6 +9,7 @@ import {
   type WeaponDefinition,
 } from '@/modules/game/lib/content';
 import type { EnemyType } from '@/modules/game/lib/enemies';
+import { type Look, type LookDefinition, sameLook } from '@/modules/game/lib/look';
 import { sameData } from '@/modules/game/lib/stableJson';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { findWeapon, tunedDefinition } from '@/modules/game/lib/weaponRegistry';
@@ -96,6 +97,12 @@ export interface LevelChange {
   definition: LevelDefinition;
 }
 
+/** The look of the picture, changed: a file of its own (`look.json`), in no `Content`. */
+export interface LookChange {
+  kind: 'look';
+  definition: LookDefinition;
+}
+
 /** A definition that differs from the project's, as it is now. */
 export type ContentChange =
   | EnemyChange
@@ -104,7 +111,8 @@ export type ContentChange =
   | DroneChange
   | CameraChange
   | WeaponChange
-  | LevelChange;
+  | LevelChange
+  | LookChange;
 
 /**
  * The definitions in `after` that differ from the same ones in `before` (the project's), in the
@@ -155,4 +163,12 @@ export function contentChanges(before: Content, after: Content): ContentChange[]
   }
 
   return changes;
+}
+
+/**
+ * The look's file as the editor would save it, if `look` differs from the project's (`before`):
+ * its notes kept, its look the editor's. None when they draw the same picture.
+ */
+export function lookChanges(before: LookDefinition, look: Look): ContentChange[] {
+  return sameLook(before.look, look) ? [] : [{ kind: 'look', definition: { ...before, look } }];
 }

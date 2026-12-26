@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { sharpenTextures } from '@/modules/game/engine/textures';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { Box } from '@/modules/game/lib/level';
 import { type PropFit, propPlacements } from '@/modules/game/lib/propFit';
@@ -191,6 +192,8 @@ export interface LoadPropShapeParams {
  */
 export async function loadPropShape({ url, store }: LoadPropShapeParams): Promise<PropShape> {
   const gltf = await new GLTFLoader().parseAsync(await store.hold(url), '');
+  // Its materials go into the shape as they are: their textures with them.
+  sharpenTextures(gltf.scene);
   const shape = propShape(gltf.scene);
   // The scene's own geometries were copied; their numbers can go.
   gltf.scene.traverse((object) => {

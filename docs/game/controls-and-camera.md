@@ -180,6 +180,18 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       nothing is allocated a frame; while the scope is down only the frame is drawn, and the
       lens's pass waits for the lens to show. `renderer.info` is reset once a frame
       (`autoReset` off), so the admin's readout counts both passes.
+    - **Under the picture's tone curve the lens is drawn as the canvas is** (`lensTarget`; phase 1
+      of the rendering plan, see [docs/game/content.md](content.md)'s "The look of the
+      picture"). three.js lays the curve on what is drawn to the canvas alone, so a view drawn
+      into a target would be the one part of the picture left without it, and through the scope
+      a blast would clip as before. Under a curve the lens's target is marked as a display
+      (`isXRRenderTarget`, the one kind of target three.js draws as it draws the canvas) and
+      keeps its bytes as they are (`internalFormat` `RGBA8`): the scene goes into it through the
+      curve and into the screen's colour space, by the very programs the frame is drawn with, so
+      the lens costs no second set of them (29 programs at the most in the benchmark, from 41).
+      The lens's shader turns the picture back to light (`encoded`), since its own output is
+      encoded once more as it is drawn. With no curve the target is as it always was. It is
+      made again when a look brings a curve or takes it away, and the old one released.
     - **What the crosshair is on stays under it**, going in and coming out: the eye is to the
       side of and under the point the camera turned about over her shoulder, so a move straight
       there would put a point some 0.4 m to the side of it under the middle. As the scope starts

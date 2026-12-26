@@ -51,6 +51,50 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   own. **Done when it held**: copying `soldier.json` to `brute.json` with a new `id` and
   `order` put a third type in the editor and the game, with no other file changed.
 
+- **The look of the picture** (`content/look.json`, `lib/look.ts`, `infra/look.schema.ts`,
+  `infra/look.ts`, `engine/look.ts`; phase 1 of the rendering plan): how the scene's light
+  becomes the colours on the screen, and how strong its lights are. A `Look` is a tone curve
+  (`TONE_CURVES`: `none`, `soft`, `neutral`, `agx`, `aces`) and four numbers, each a row of
+  `LOOK_FIELDS` (the editor's sliders and the zod schema are both built from that table, as the
+  tuning's are): `exposure`, `environment` (how strongly the surroundings light the scene and
+  are reflected in metal; 0 for none), `sky` (the light from the whole sky) and `sun`.
+  - **A file of its own, and no part of `Content`.** In `content/` beside the rest, written by
+    the editor's Save to project as the rest is, and read by `infra/look.ts` alone
+    (`DEFAULT_LOOK`): `infra/content.ts` never globs it. **No rule reads it**, so it is in no
+    level's content version (the leaderboard's bests stay comparable through a retune), not in
+    the content hash a `hello` carries, and not in the game server's bundle: retuning it
+    redeploys nothing and ends no match. `Tuning` has no row for it either (the server bundles
+    the tuning's defaults). Built before and after phase 1, `dist/play/server.mjs` was the same
+    byte for byte.
+  - **The curves.** `none` clips, as the picture did before (`LOOK_BEFORE`: no curve, an
+    exposure of 1, no environment, the lights at 1.2 and 2: the picture as it was, which the
+    editor's "As it was" switch draws; at another exposure `none` is three.js's linear curve,
+    which only multiplies). `soft`, the one that ships, is the game's own
+    (`engine/look.ts` writes it into three.js's custom curve): a colour is left as it was made
+    up to 0.8 of white, and what is brighter is rolled off toward white, paling as it goes, as
+    Khronos PBR Neutral rolls it. `neutral` is Khronos's own, which first takes up to 0.04 off
+    every colour, and blackened the folds of her suit; `agx` and `aces` are three.js's, the
+    one paler and the other harder.
+  - **The surroundings are made in code** (`lib/sky.ts`, `engine/look.ts`'s `SKY`): the
+    level's sky at the horizon (`#9ccbea`, the background's and the fog's colour), a deeper
+    blue overhead and the ground's green below, as a 256 × 128 picture that three.js filters
+    once into an environment (`PMREMGenerator`; nothing downloaded, one texture more). Made
+    when a look first asks for it: at a strength of 0 the scene has none. The ground is the
+    colour the sky light has always given from below (`#5d7a4a`), not the floor's in the sun:
+    with that one nearly twice the green came up from below, and a face out of the sun turned
+    green in the Fit tab's preview.
+  - **What ships** (`look.json`, waiting to be accepted): the `soft` curve, an exposure of 1,
+    the surroundings at 0.3, the sky light at 0.5 and the sun at 2.1. The surroundings add
+    light, so the sky light came down by as much: the lit floor, a wall in shade and a pillar's
+    two faces are within 4 of 255 of the colours they had, a little bluer in shade. What it
+    costs a frame is in [docs/workbench.md](../workbench.md)'s Benchmark.
+  - **What goes through the curve**: every lit surface, the particles (`engine/particles.ts`,
+    see Explosions) and the scope's lens (see Camera). Not the sky's flat colour nor the fog,
+    which three.js never tone maps: they are as they were under every look.
+  - **The same look everywhere a stage is made** (`createStage`): the game, an online match's
+    view, a phone's low tier, and the studio's previews (`modelPreview.ts`, which shares the
+    lights and the picture, so the Fit tab shows a material as the game does).
+
 - **A new character is a new file** (`content/characters/<id>.json`, `CharacterDefinition` in
   `lib/content.ts`, `characterDefinitionSchema`): her `id` (what a loadout and the editor's
   draft name her by), `label`, `order`, model folder and clips, `tuning`, `hold` and `holds`,

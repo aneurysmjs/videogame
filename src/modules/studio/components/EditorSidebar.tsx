@@ -44,11 +44,13 @@ import {
   enemyModelsOf,
 } from '@/modules/game/infra/characterModels';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
+import { DEFAULT_LOOK, LOOK_DEFINITION } from '@/modules/game/infra/look';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import { tuningSchema } from '@/modules/game/infra/tuning.schema';
 import { rosterOf } from '@/modules/game/lib/content';
 import { settingsReadBy } from '@/modules/game/lib/drones';
 import { type EnemyType, spawnPercents } from '@/modules/game/lib/enemies';
+import type { Look } from '@/modules/game/lib/look';
 import {
   type Tuning,
   TUNING_FIELDS,
@@ -58,7 +60,9 @@ import {
 import { carriersOf, findWeapon, weaponCategory } from '@/modules/game/lib/weaponRegistry';
 import { ContentActions, type SaveContent } from '@/modules/studio/components/ContentActions';
 import { DraftStatus } from '@/modules/studio/components/DraftStatus';
+import { ResetButton, Section } from '@/modules/studio/components/EditorSection';
 import { EnemySoundsPanel } from '@/modules/studio/components/EnemySoundsPanel';
+import { LookSection } from '@/modules/studio/components/LookSection';
 import { ModelPreview } from '@/modules/studio/components/ModelPreview';
 import { ResizeHandle } from '@/modules/studio/components/ResizeHandle';
 import { TuningPanel } from '@/modules/studio/components/TuningPanel';
@@ -69,7 +73,7 @@ import {
 } from '@/modules/studio/hooks/useStudioTranslation';
 import type { DraftSaveStatus } from '@/modules/studio/hooks/useTuningDraftSaver';
 import { characterLabel } from '@/modules/studio/lib/characterLabel';
-import { contentChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
+import { contentChanges, lookChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
 import { EDITOR_WIDTH } from '@/modules/studio/lib/editorWidth';
 
 interface EditorSidebarProps {
@@ -95,6 +99,19 @@ interface EditorSidebarProps {
   initialTuning?: Tuning;
   /** Called with every valid change, as the sliders move. */
   onTuningChange: (tuning: Tuning) => void;
+  /**
+   * Where the look's sliders start (`LookSection`): read once, as the sidebar mounts. The
+   * project's (`content/look.json`) by default.
+   */
+  initialLook?: Look;
+  /** Called with every valid change of the look. Keep it the same from render to render. */
+  onLookChange?: (look: Look) => void;
+  /**
+   * Whether the game is drawn as it was before it had a look, to compare (`LookSection`), and
+   * what its switch calls. Off, and nothing called, by default.
+   */
+  asItWas?: boolean;
+  onAsItWas?: (asItWas: boolean) => void;
   /** Writes what differs from the project's files into them: given only under `pnpm dev`. */
   onSave?: SaveContent;
   /** How saving the draft on the admin's account is going: nothing said without one. */
@@ -137,6 +154,9 @@ const CHARACTER_MODELS = Object.fromEntries(
   CONTENT.characters.map(({ id, model }) => [id, characterModel(model)]),
 );
 const ENEMY_MODELS = enemyModelsOf(CONTENT.enemies);
+/** What a callback the sidebar was not given does. Made once: a memoized section's prop. */
+const NOTHING = () => {};
+
 /** A store of its own, for an editor shown with no game (the game view gives its). */
 const OWN_ASSETS = createAssetStore({ sizeOf: characterFileSize });
 
@@ -216,6 +236,10 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
   soundFiles = SOUND_FILES,
   initialTuning = DEFAULT_TUNING,
   onTuningChange,
+  initialLook = DEFAULT_LOOK,
+  onLookChange = NOTHING,
+  asItWas = false,
+  onAsItWas = NOTHING,
   onSave,
   draftStatus,
   width = EDITOR_WIDTH.initial,
@@ -248,6 +272,16 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
   useEffect(
     () => subscribe({ formState: { values: true }, callback: ({ values }) => report(values) }),
     [subscribe],
+  );
+
+  /** The latest valid look, as `valid` is the latest tuning: what Export and Save take. */
+  const [validLook] = useState(() => createLatest(initialLook));
+  const reportLook = useCallback(
+    (look: Look) => {
+      validLook.set(look);
+      onLookChange(look);
+    },
+    [validLook, onLookChange],
   );
 
   // The enemies' resets put back their sounds too: every type's, or the picked type's. The
@@ -311,11 +345,17 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
         </Button>
       </header>
       <div className="border-b px-4 py-3">
-        <TuningChanges valid={valid} onSave={onSave} />
+        <TuningChanges valid={valid} look={validLook} onSave={onSave} />
         <DraftStatus status={draftStatus} className="mt-2" />
       </div>
       {/* One section after another, in one scroll: each header stays in view over its settings. */}
       <div className="min-h-0 flex-1 overflow-y-auto">
+        <LookSection
+          initialLook={initialLook}
+          onLookChange={reportLook}
+          asItWas={asItWas}
+          onAsItWas={onAsItWas}
+        />
         <CharactersSection
           control={control}
           models={characterModels}
@@ -337,14 +377,16 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
 }, samePropsButWhereItStarts);
 
 /**
- * `memo`'s own comparison, but for `initialTuning`: it is read only as the sidebar mounts, so a
- * new one (after every change, from the game's view) is no reason to draw it again.
+ * `memo`'s own comparison, but for `initialTuning` and `initialLook`: each is read only as the
+ * sidebar mounts, so a new one (after every change, from the game's view) is no reason to draw it
+ * again.
  */
 function samePropsButWhereItStarts(prev: EditorSidebarProps, next: EditorSidebarProps): boolean {
   const keys = new Set([...Object.keys(prev), ...Object.keys(next)]) as Set<
     keyof EditorSidebarProps
   >;
   keys.delete('initialTuning');
+  keys.delete('initialLook');
 
   return [...keys].every((key) => Object.is(prev[key], next[key]));
 }
@@ -355,82 +397,28 @@ const DRONES_ICON = <DroneIcon />;
 const ENEMIES_ICON = <BotIcon />;
 const WEAPONS_ICON = <CrosshairIcon />;
 
-/** What differs from the project's files, and Export and Save: the one part that reads `valid`. */
-const TuningChanges: FC<{ valid: Latest<Tuning>; onSave?: SaveContent }> = ({ valid, onSave }) => {
+interface TuningChangesProps {
+  valid: Latest<Tuning>;
+  look: Latest<Look>;
+  onSave?: SaveContent;
+}
+
+/**
+ * What differs from the project's files, and Export and Save: the one part that reads `valid` and
+ * the latest look. The look's file comes last, after the content's.
+ */
+const TuningChanges: FC<TuningChangesProps> = ({ valid, look: validLook, onSave }) => {
   const tuning = useSyncExternalStore(valid.subscribe, valid.get);
-  const changes = useMemo(() => contentChanges(CONTENT, tunedContent(CONTENT, tuning)), [tuning]);
+  const look = useSyncExternalStore(validLook.subscribe, validLook.get);
+  const changes = useMemo(
+    () => [
+      ...contentChanges(CONTENT, tunedContent(CONTENT, tuning)),
+      ...lookChanges(LOOK_DEFINITION, look),
+    ],
+    [tuning, look],
+  );
 
   return <ContentActions changes={changes} onSave={onSave} />;
-};
-
-/** A reset button with a tooltip that says what it resets; greyed while there is nothing to. */
-const ResetButton: FC<{ label: string; disabled: boolean; onClick: () => void }> = ({
-  label,
-  disabled,
-  onClick,
-}) => (
-  <Tooltip>
-    <TooltipTrigger
-      render={
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          // Plainly out of play when there is nothing to reset, not just a little fainter.
-          className="disabled:text-muted-foreground"
-          aria-label={label}
-          disabled={disabled}
-          onClick={onClick}
-        />
-      }
-    >
-      <RotateCcwIcon />
-    </TooltipTrigger>
-    <TooltipContent>{label}</TooltipContent>
-  </Tooltip>
-);
-
-/** A section: a header that stays in view, with a reset for all of it, then what is in it. */
-const Section: FC<{
-  title: string;
-  description: string;
-  icon: ReactNode;
-  /** As the project's files have it: nothing to reset, and not marked Changed. */
-  pristine: boolean;
-  onReset: () => void;
-  children: ReactNode;
-}> = ({ title, description, icon, pristine, onReset, children }) => {
-  const { t } = useStudioTranslation();
-  const headingId = useId();
-
-  return (
-    <section aria-labelledby={headingId} className="border-b last:border-b-0">
-      <header className="sticky top-0 z-10 flex items-center gap-2 border-b bg-muted px-4 py-2.5 [&_svg:not([class*='size-'])]:size-4">
-        <span aria-hidden className="text-muted-foreground">
-          {icon}
-        </span>
-        <h3 id={headingId} className="flex-1 text-sm font-semibold">
-          {title}
-        </h3>
-        {!pristine && (
-          <span
-            title={t('editor.changed_hint')}
-            className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary"
-          >
-            {t('editor.changed')}
-          </span>
-        )}
-        <ResetButton
-          label={t('editor.reset_section', { section: title })}
-          disabled={pristine}
-          onClick={onReset}
-        />
-      </header>
-      <div className="flex flex-col gap-4 p-4">
-        <p className="text-xs text-muted-foreground">{description}</p>
-        {children}
-      </div>
-    </section>
-  );
 };
 
 interface DronesSectionProps {

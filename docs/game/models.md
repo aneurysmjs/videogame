@@ -96,28 +96,42 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     earlier player model's `Dead`, made that way (that model is at
     `07f95f2:src/modules/game/assets/characters/player.glb`).
   - **Fitted on load** (`fitModel`): scaled to `CharacterTuning.height`, feet on the floor,
-    centred over the collider, whatever units it came in; materials made `transparent` at once
-    so fading never recompiles; skinned meshes never frustum-culled. The model only looks the
-    part: the collider is still `PLAYER_SIZE`.
-  - **A solid character is drawn once a frame** (`showOpacity`, which `setCharacterOpacity` and
-    the enemies' fade call). three.js draws a material that is both transparent and
-    double-sided in two passes, its back faces then its front, and looks its program up again
-    for each: what a faded body needs, and a solid one does not. The models' materials are
-    transparent for the fade and double-sided as exported, so every character was drawn twice,
-    every frame. Solid (`opacity` 1), a material is now drawn in one pass
-    (`forceSinglePass`); faded, in two as before.
-    - **Its first frame is still drawn in two** (`noteFirstDraw`, a mesh's `onAfterRender`,
-      once): the programs a fade needs are made while the model comes in, not at its first
-      fade in the middle of a fight.
+    centred over the collider, whatever units it came in; its meshes made ready to fade
+    (`letFade`, below); skinned meshes never frustum-culled. The model only looks the part: the
+    collider is still `PLAYER_SIZE`.
+  - **Its textures are filtered at a slant** (`sharpenTextures`, `engine/textures.ts`, as a
+    model or a prop is loaded: `ANISOTROPY`, 8, which three.js holds to what the card can do):
+    a wall seen along its face keeps its grain where it blurred. Phase 1 of the rendering plan;
+    of a frame's pixels 4 to 17% changed by it, by 8 of 255 at most on all but 0.2% of them, all
+    on the textured props and bodies.
+  - **A solid body is drawn as a solid** (`engine/fade.ts`: `letFade` as a body is made,
+    `showOpacity` at each change of its opacity; the characters, the stand-in capsule, the
+    robots, the weapons and the drones all go through it). Until phase 1 of the rendering plan
+    every body's materials were `transparent` from the start, so that a fade never changed a
+    program: a body stood in the see-through pass all its life, sorted with the particles and
+    drawn after everything solid, and three.js drew a material both see-through and
+    double-sided (the models', as exported) in two passes, its back faces then its front. Now a
+    material is see-through only while it is faded (`opacity` under 1) or is glass as it came;
+    at 1 it is opaque, writes depth and is drawn once, with what is solid.
+    - **Its first frame is still drawn see-through** (`letFade` sets the mesh's
+      `onAfterRender`, once): the programs a fade needs are made while the body comes in, not
+      at its first fade in the middle of a fight. From its second frame it is solid. A copy (an
+      enemy's `cloneBody`, a robot, a weapon) waits for its own first frame.
     - **The program is asked for again at each change** (`needsUpdate`, once, not a frame):
-      three.js never checks a material's side to tell whether its program is still the right
-      one, and the last it drew with was the front faces' alone. Without it the back faces of
-      a solid body were lit as if seen from the other side.
-    - **What it changed**: in a fight in the yard (her, four enemies, two drones), a frame
-      drew 187,900 triangles before and 135,500 after, in 5 fewer draw calls. Of 921,600
-      pixels, 0 to 3 a frame differ from before, by 15 of 255 at most: slivers of back faces
-      at a silhouette, which the one pass lights with the tangent frame three.js gives a
-      double-sided material (`DOUBLE_SIDED`) where the back pass gave them its own.
+      whether a material is opaque is a part of its program.
+    - **What it changed** (the benchmark of `docs/workbench.md`, seed 7): with eight players a
+      frame draws 7 fewer draw calls and 70,000 fewer triangles, twice that through a scope
+      (236 calls and 473,000 triangles a frame on average, from 245 and 555,000). Each of the
+      seven others' bodies was never faded, so nothing ever told it it was solid
+      (`setCharacterOpacity` was the one way), and it was drawn in two passes all its life.
+      Alone, four frames of 3,628 lose a draw call: an enemy coming in while she looks through
+      a scope is drawn see-through once, in the lens, not once more in the frame. So the
+      benchmark's fingerprints moved: `32561599` to `5931ab03` alone, `98593899` to `999a4de1`
+      with eight.
+    - **What is seen of it**: a beam or a glow passing just in front of a body is drawn over
+      it, by depth, where the sort put it under: 50 pixels of 2 million where her laser leaves
+      its muzzle, in the benchmark's frame of it. Nothing else: with the textures filtered as
+      before, the five frames match the ones from before to the pixel but for those.
   - **Shadow casters of a kind share a depth material of their own** (`shadowDepthFor`,
     `engine/shadowDepth.ts`): a model's skinned meshes one (its copies share it, `cloneBody`,
     and it is released with the model, `disposeObject`), a prop's copies one (`world.ts`),

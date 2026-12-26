@@ -56,6 +56,17 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     on what it burst over (`groundBelow`: the floor or a block's top, 3 cm above it, or they
     fight it for pixels). Nothing is made per blast; the layers are made with the view. A frame
     with a blast going off took about 6 more draw calls in a browser (100 to 106 or so).
+  - **Under the picture's tone curve a glow is screened, not added** (phase 1 of the rendering
+    plan; `engine/particles.ts`). A layer's shader ends in three.js's tone mapping before its
+    colour space, so a particle goes through the curve as a lit surface does: it was a
+    `ShaderMaterial` the curve passed by, and a blast was what clipped. Added up, glows would
+    still pass white once summed, on a canvas of 8 bits. So under a curve a layer that adds is
+    screened (`CustomBlending`: one, and one minus the colour drawn, so each covers what is left
+    to white of what is behind it), switched as it is drawn (`onBeforeRender`: the canvas and
+    the scope's lens have the curve, any other target has not). Screened over sunlit ground a
+    glow showed about half as much as added, and a blast read as dust: so half as much again of
+    it is laid on (`SCREENED_GLOW`, 1.5), its colour its own. With no curve (the look's `none`
+    at an exposure of 1) it is added as it always was, to the pixel.
   - **Room for the most the editor asks, the youngest first** (`BLAST`'s `bright` 256, `clouds`
     512, `ground` 32; phase 6). A blast is 21 bright, 28 clouds and 2 on the ground; at the
     editor's fastest (rounds 30, cooldown 0.1 s, reload 0.2 s) up to 27 go off together, and on

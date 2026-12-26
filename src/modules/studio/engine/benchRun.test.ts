@@ -158,6 +158,7 @@ function fakeEngine(): FakeEngine {
       container.append(canvas);
       const handle: GameMock = {
         setTuning: vi.fn<Game['setTuning']>(),
+        setLook: vi.fn<Game['setLook']>(),
         setDrones: vi.fn<Game['setDrones']>(),
         setPaused: vi.fn<Game['setPaused']>(),
         setTimeScale: vi.fn<Game['setTimeScale']>(),

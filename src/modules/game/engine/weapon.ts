@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { letFade } from '@/modules/game/engine/fade';
 import { disposeShape, loadPropShape, type PropShape } from '@/modules/game/engine/props';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { Vec3 } from '@/modules/game/lib/level';
@@ -28,7 +29,7 @@ export interface WeaponView {
    * material (two draw calls, where a mesh a part was eight a rifle); a model's meshes.
    */
   drawn: THREE.Mesh[];
-  /** What it is drawn with, made to fade (`transparent`) like the body that carries it. */
+  /** What it is drawn with, made to fade (`letFade`) like the body that carries it. */
   materials: THREE.Material[];
   /**
    * What the pieces of each of `meshes` cut off keep as their surface, where the weapon has one
@@ -69,11 +70,17 @@ export function createWeapon(
   length: number,
   shape: PropShape | null = null,
 ): WeaponView {
-  if (shape) {
-    return modelWeapon(design, length, shape);
+  const view = shape
+    ? modelWeapon(design, length, shape)
+    : design.form === 'tube'
+      ? tubeWeapon(design, length)
+      : rifleWeapon(design, length);
+  // It fades with the body that carries it: solid until then (`engine/fade.ts`).
+  for (const mesh of view.drawn) {
+    letFade(mesh);
   }
 
-  return design.form === 'tube' ? tubeWeapon(design, length) : rifleWeapon(design, length);
+  return view;
 }
 
 /** The drawn weapon's two materials: its body, lit, and its accent, which glows. */
@@ -88,10 +95,9 @@ function drawnMaterials(design: WeaponDesign): DrawnMaterials {
       color: design.body,
       roughness: 0.45,
       metalness: 0.55,
-      transparent: true,
     }),
     // Unlit, so it reads as glowing; and it does not flash red or white with the body.
-    accent: new THREE.MeshBasicMaterial({ color: design.accent, transparent: true }),
+    accent: new THREE.MeshBasicMaterial({ color: design.accent }),
   };
 }
 
@@ -283,7 +289,6 @@ function modelWeapon(design: WeaponDesign, length: number, shape: PropShape): We
   const meshes = shape.parts.map(({ geometry, material }) => {
     const own = [material].flat().map((each) => {
       const copy = each.clone();
-      copy.transparent = true;
       materials.push(copy);
       return copy;
     });

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { letFade, showOpacity } from '@/modules/game/engine/fade';
 import { type DroneFade, droneOpacity } from '@/modules/game/lib/camera';
 import type { DroneDefinition } from '@/modules/game/lib/content';
 import {
@@ -311,9 +312,8 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
       color: look.body,
       roughness: 0.4,
       metalness: 0.3,
-      transparent: true,
     });
-    const light = new THREE.MeshBasicMaterial({ color: look.lights.idle, transparent: true });
+    const light = new THREE.MeshBasicMaterial({ color: look.lights.idle });
     const root = new THREE.Group();
     const shell = new THREE.Mesh(bodyGeometry, body);
     shell.castShadow = true;
@@ -321,6 +321,10 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
     const eye = new THREE.Mesh(eyeGeometry, light);
     eye.position.z = DRONE.radius * 0.9;
     const band = new THREE.Mesh(bandGeometry, light);
+    // Solid until it flies between the camera and her (`engine/fade.ts`).
+    for (const mesh of [shell, eye, band]) {
+      letFade(mesh);
+    }
     const flame = new THREE.MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
@@ -508,8 +512,7 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
     const opacity = droneOpacity(camera.position.distanceTo(root.position), fade);
     root.visible = opacity > 0.01;
     for (const material of [body, light]) {
-      material.opacity = opacity;
-      material.depthWrite = opacity >= 1;
+      showOpacity(material, opacity);
     }
 
     mesh.jet.visible = mesh.thrust > 0.01;

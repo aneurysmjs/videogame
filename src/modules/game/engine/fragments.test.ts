@@ -608,6 +608,93 @@ describe('createFragmentView', () => {
     view.dispose();
     expect(scene.children).toHaveLength(0);
   });
+
+  /** The meshes straight under the scene: the specks a view made ready with. */
+  function specksIn(scene: THREE.Scene): THREE.Mesh[] {
+    return scene.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh);
+  }
+
+  it('is made ready for a solid by a speck drawn as its pieces will be', () => {
+    const scene = new THREE.Scene();
+    const view = createFragmentView(scene);
+    const solid = robot();
+    const [body] = solid.parts;
+    const materials = (mesh: THREE.Mesh) => [mesh.material].flat();
+    // As a model with a normal map has them: three.js draws its pieces with another program.
+    body.mesh.geometry.computeTangents();
+
+    view.expect(solid.parts);
+
+    // One speck for both parts: they share their surface.
+    const [speck, ...others] = specksIn(scene);
+    expect(others).toHaveLength(0);
+    // Everything the solid's geometry holds, and the scar a piece carries.
+    expect(new Set(Object.keys(speck.geometry.attributes))).toEqual(
+      new Set([...Object.keys(body.mesh.geometry.attributes), SCAR.attribute]),
+    );
+    expect(speck.geometry.getAttribute('tangent').itemSize).toBe(4);
+    // Of no size: nothing of it is seen, and it is drawn wherever the camera looks.
+    expect(new THREE.Box3().setFromObject(speck).getSize(new THREE.Vector3()).length()).toBe(0);
+    expect(speck.frustumCulled).toBe(false);
+    expect([speck.castShadow, speck.receiveShadow]).toEqual([true, true]);
+
+    // The materials a piece of it is drawn with, slot for slot: its surface's rim, then the cut's.
+    const sliced = sliceSolid(solid, { point: vec(0, 0.4, 0), normal: vec(0, 1, 0) })!;
+    view.add(1, sliced.pieces[0], sliced);
+    const piece = scene.children.at(-1)!.children[0] as THREE.Mesh;
+    expect(materials(speck)).toHaveLength(2);
+    materials(speck).forEach((material, slot) => expect(material).toBe(materials(piece)[slot]));
+    expect(materials(speck)[0]).not.toBe(body.surfaces[0]);
+    expect(speck.geometry.groups.map(({ materialIndex }) => materialIndex)).toEqual([0, 1]);
+    view.dispose();
+  });
+
+  it('keeps a speck until it has been drawn once, and makes one a surface', () => {
+    const scene = new THREE.Scene();
+    const view = createFragmentView(scene);
+    const { parts } = robot();
+    const draw = (speck: THREE.Mesh) =>
+      speck.onAfterRender(null!, scene, null!, speck.geometry, null!, null!);
+
+    view.expect(parts);
+    const [speck] = specksIn(scene);
+
+    // Not drawn yet (the picture may not have been since): it stays.
+    view.sync(NO_FRAGMENTS, NO_FRAGMENTS, 1);
+    expect(specksIn(scene)).toEqual([speck]);
+
+    // Drawn: its programs are made, and the next frame has no use for it.
+    draw(speck);
+    view.sync(NO_FRAGMENTS, NO_FRAGMENTS, 1);
+    expect(specksIn(scene)).toHaveLength(0);
+
+    // Its surface is ready: the next enemy of its type asks for nothing.
+    view.expect(robot().parts.map((part) => ({ ...part, surfaces: parts[0].surfaces })));
+    expect(specksIn(scene)).toHaveLength(0);
+
+    // Another surface is another speck, with only what is new.
+    const glow = new THREE.MeshBasicMaterial();
+    view.expect([{ mesh: parts[0].mesh, surfaces: [parts[0].surfaces[0], glow] }]);
+    const [second] = specksIn(scene);
+    expect([second.material].flat()).toHaveLength(2);
+    view.dispose();
+  });
+
+  it('takes its specks away on dispose, drawn or not', () => {
+    const scene = new THREE.Scene();
+    const view = createFragmentView(scene);
+    view.expect(robot().parts);
+    const [speck] = specksIn(scene);
+    let disposed = false;
+    speck.geometry.addEventListener('dispose', () => {
+      disposed = true;
+    });
+
+    view.dispose();
+
+    expect(scene.children).toHaveLength(0);
+    expect(disposed).toBe(true);
+  });
 });
 
 /**

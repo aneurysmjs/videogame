@@ -6,12 +6,14 @@ import { getI18n } from '@/lib/i18n';
 import type { Locale } from '@/lib/locale';
 import type { CharacterModel, EnemyModels } from '@/modules/game/infra/characterModels';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
+import { DEFAULT_LOOK, LOOK_DEFINITION } from '@/modules/game/infra/look';
 import { settingsReadBy } from '@/modules/game/lib/drones';
+import { type Look, LOOK_FIELDS } from '@/modules/game/lib/look';
 import { type Tuning, TUNING_FIELDS, WEAPON_GROUPS } from '@/modules/game/lib/tuning';
 import { carriersOf, firesBeam, weaponOf } from '@/modules/game/lib/weaponRegistry';
 import type { SaveContent } from '@/modules/studio/components/ContentActions';
 import { EditorSidebar } from '@/modules/studio/components/EditorSidebar';
-import { studioT } from '@/modules/studio/hooks/useStudioTranslation';
+import { type StudioMessageKey, studioT } from '@/modules/studio/hooks/useStudioTranslation';
 import { EDITOR_WIDTH } from '@/modules/studio/lib/editorWidth';
 
 // The preview's engine needs WebGL, which jsdom hasn't: it stays loading here, counting the
@@ -46,6 +48,8 @@ const SOUNDS = { 'enemy-type-2_voice-1.mp3': '/voice.mp3', 'step.wav': '/step.wa
 
 interface RenderSidebarParams {
   initialTuning?: Tuning;
+  /** The look the editor opens on: the project's unless given. */
+  initialLook?: Look;
   /** Each character's model, by its id: none unless given. */
   characterModels?: Record<string, CharacterModel | null>;
   enemyModels?: Partial<EnemyModels>;
@@ -58,6 +62,7 @@ interface RenderSidebarParams {
 
 function renderSidebar({
   initialTuning = DEFAULT_TUNING,
+  initialLook,
   characterModels = {},
   enemyModels = {},
   width = EDITOR_WIDTH.initial,
@@ -66,6 +71,8 @@ function renderSidebar({
   locale = 'en',
 }: RenderSidebarParams = {}) {
   const onTuningChange = vi.fn<(tuning: Tuning) => void>();
+  const onLookChange = vi.fn<(look: Look) => void>();
+  const onAsItWas = vi.fn<(asItWas: boolean) => void>();
   const onWidthChange = vi.fn<(width: number) => void>();
   const onClose = vi.fn<() => void>();
   render(
@@ -75,6 +82,9 @@ function renderSidebar({
         enemyModels={enemyModels}
         initialTuning={initialTuning}
         onTuningChange={onTuningChange}
+        initialLook={initialLook}
+        onLookChange={onLookChange}
+        onAsItWas={onAsItWas}
         width={width}
         onWidthChange={onWidthChange}
         onClose={onClose}
@@ -83,7 +93,7 @@ function renderSidebar({
       />
     </I18nextProvider>,
   );
-  return { onTuningChange, onWidthChange, onClose };
+  return { onTuningChange, onLookChange, onAsItWas, onWidthChange, onClose };
 }
 
 // The sidebar is large, and grows with every weapon, so the tests here look inside the section they
@@ -160,7 +170,7 @@ function latest(onTuningChange: ReturnType<typeof renderSidebar>['onTuningChange
 }
 
 describe('EditorSidebar', () => {
-  it('has a section for the character, the drones, the enemies and the weapons, in that order', () => {
+  it('has a section for the look, the character, the drones, the enemies and the weapons, in that order', () => {
     renderSidebar();
     const editor = screen.getByRole('complementary', { name: 'Editor' });
     const sections = within(editor)
@@ -168,13 +178,82 @@ describe('EditorSidebar', () => {
       .filter((region) => region.parentElement?.closest('section') === null);
 
     // One section for every type of enemy, however many there are, and one for every weapon.
-    expect(sections).toHaveLength(4);
-    expect(within(editor).getByRole('region', { name: 'Character' })).toBe(sections[0]);
-    expect(within(editor).getByRole('region', { name: 'Drones' })).toBe(sections[1]);
-    expect(within(editor).getByRole('region', { name: 'Enemies' })).toBe(sections[2]);
-    expect(within(editor).getByRole('region', { name: 'Weapons' })).toBe(sections[3]);
+    expect(sections).toHaveLength(5);
+    expect(within(editor).getByRole('region', { name: 'Look' })).toBe(sections[0]);
+    expect(within(editor).getByRole('region', { name: 'Character' })).toBe(sections[1]);
+    expect(within(editor).getByRole('region', { name: 'Drones' })).toBe(sections[2]);
+    expect(within(editor).getByRole('region', { name: 'Enemies' })).toBe(sections[3]);
+    expect(within(editor).getByRole('region', { name: 'Weapons' })).toBe(sections[4]);
     // Their sounds are a part of it.
-    expect(within(sections[2]).getByRole('region', { name: 'Sounds' })).toBeInTheDocument();
+    expect(within(sections[3]).getByRole('region', { name: 'Sounds' })).toBeInTheDocument();
+  });
+
+  it('opens the look on the one it is given, and reports a change of it: no setting of the game', async () => {
+    const user = userEvent.setup();
+    const [exposure] = LOOK_FIELDS;
+    const brighter: Look = { ...DEFAULT_LOOK, exposure: DEFAULT_LOOK.exposure + 4 * exposure.step };
+    const { onLookChange, onTuningChange } = renderSidebar({ initialLook: brighter });
+    const look = region('Look');
+    const slider = await findSlider(studioT('en')(exposure.label as StudioMessageKey), look);
+
+    expect(slider).toHaveValue(String(brighter.exposure));
+    slider.focus();
+    await user.keyboard('{ArrowRight}');
+
+    await vi.waitFor(() =>
+      expect(onLookChange.mock.lastCall?.[0].exposure).toBeCloseTo(
+        brighter.exposure + exposure.step,
+        9,
+      ),
+    );
+    expect(onTuningChange).not.toHaveBeenCalled();
+  });
+
+  it('counts the look among what differs from the project, and saves it to look.json', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn<SaveContent>(async () => {});
+    const [exposure] = LOOK_FIELDS;
+    renderSidebar({ onSave });
+    const look = region('Look');
+
+    expect(screen.getByText('Same as the project’s files.')).toBeInTheDocument();
+    expect(within(look).queryByText('Changed')).not.toBeInTheDocument();
+
+    (await findSlider(studioT('en')(exposure.label as StudioMessageKey), look)).focus();
+    await user.keyboard('{ArrowRight}');
+
+    expect(await screen.findByText('Differs from the project’s look.json.')).toBeInTheDocument();
+    expect(within(look).getByText('Changed')).toBeInTheDocument();
+
+    // The file as written: its notes as they are, the look as the sliders have it.
+    await user.click(screen.getByRole('button', { name: 'Save to project' }));
+    expect(onSave).toHaveBeenCalledWith([
+      {
+        kind: 'look',
+        definition: {
+          notes: LOOK_DEFINITION.notes,
+          look: {
+            ...DEFAULT_LOOK,
+            exposure: expect.closeTo(DEFAULT_LOOK.exposure + exposure.step, 9),
+          },
+        },
+      },
+    ]);
+
+    await user.click(within(look).getByRole('button', { name: 'Reset all Look settings' }));
+    expect(await screen.findByText('Same as the project’s files.')).toBeInTheDocument();
+  });
+
+  it('hands on the switch that draws the game as it was', async () => {
+    const user = userEvent.setup();
+    const { onAsItWas, onLookChange } = renderSidebar();
+
+    await user.click(within(region('Look')).getByRole('switch', { name: 'As it was' }));
+
+    expect(onAsItWas).toHaveBeenLastCalledWith(true, expect.anything());
+    expect(onLookChange).not.toHaveBeenCalled();
+    // Not a part of the look: nothing differs from the project by it.
+    expect(screen.getByText('Same as the project’s files.')).toBeInTheDocument();
   });
 
   it('shows every setting of every section at once, each named by its label', async () => {

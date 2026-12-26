@@ -19,8 +19,9 @@ import {
   TEST_SWITCH,
   TEST_SWITCHING_CONTENT,
 } from '@/modules/game/lib/fixtures';
+import { type Look, type LookDefinition, LOOK_BEFORE } from '@/modules/game/lib/look';
 import type { Tuning } from '@/modules/game/lib/tuning';
-import { contentChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
+import { contentChanges, lookChanges, tunedContent } from '@/modules/studio/lib/contentDiff';
 
 const TUNING = defaultTuning(TEST_CONTENT);
 const [FIRST, SECOND, THIRD] = TEST_CONTENT.enemies;
@@ -49,6 +50,32 @@ describe('tunedContent', () => {
     expect(tuned.characters[0].tuning.speed).toBe(9);
     expect(tuned.enemies[1].sounds.behaviours).toEqual([]);
     expect(tuned.enemies[0]).toEqual(FIRST);
+  });
+});
+
+describe('lookChanges', () => {
+  const LOOK: Look = { curve: 'soft', exposure: 1, environment: 0.5, sky: 0.5, sun: 2 };
+  const FILE: LookDefinition = { notes: 'Why the look is as it is.', look: LOOK };
+
+  it('finds nothing to change while the look is the file’s, in whatever object', () => {
+    expect(lookChanges(FILE, LOOK)).toEqual([]);
+    expect(lookChanges(FILE, { ...LOOK })).toEqual([]);
+  });
+
+  it('gives the file with the look as it now is, its notes kept', () => {
+    const brighter = { ...LOOK, exposure: 1.25 };
+
+    expect(lookChanges(FILE, brighter)).toEqual([
+      { kind: 'look', definition: { notes: FILE.notes, look: brighter } },
+    ]);
+    expect(lookChanges(FILE, { ...LOOK, curve: 'aces' })).toHaveLength(1);
+    expect(lookChanges(FILE, LOOK_BEFORE)).toEqual([
+      { kind: 'look', definition: { notes: FILE.notes, look: LOOK_BEFORE } },
+    ]);
+  });
+
+  it('takes a slider’s arithmetic noise for no change', () => {
+    expect(lookChanges(FILE, { ...LOOK, environment: LOOK.environment + 1e-15 })).toEqual([]);
   });
 });
 

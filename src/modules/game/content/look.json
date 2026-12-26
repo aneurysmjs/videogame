@@ -1,0 +1,10 @@
+{
+  "notes": "The starting look, waiting to be accepted. The curve is the soft one: colours stay as they were made up to four fifths of white, and only what is brighter is rolled off toward white, so a blast and what it lights keep their colour instead of clipping. The surroundings (the sky above, the ground below, made in code from the level's own colours) light the scene and are reflected in metal. The light from the whole sky comes down by as much as they add, so a wall in shade is as bright as it was, and a little bluer; the sun is a twentieth stronger, so the ground it lights is as bright as it was.",
+  "look": {
+    "curve": "soft",
+    "exposure": 1,
+    "environment": 0.3,
+    "sky": 0.5,
+    "sun": 2.1
+  }
+}

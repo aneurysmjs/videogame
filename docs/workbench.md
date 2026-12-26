@@ -28,7 +28,9 @@ editor.
   under the old `player` subject is left to read), as the
   game draws it (`createFitPreview`: `loadModel`, `fitModel` with the definition's clips,
   `closeHands`, `createAnimator`, `createArmament`, moved by `stepPlayer` on an open floor drawn
-  under it), standing, walking, running, backing up, jumping or going down; the weapon lowered,
+  under it; lit by the game's own two lights and drawn with its look, `createLights` and
+  `createPicture` of `engine/look.ts`, so a material looks here as it does in the game: the
+  editor's draft of the look in this browser, or the project's), standing, walking, running, backing up, jumping or going down; the weapon lowered,
   ready or aimed at a target to drag (`DragControls`), **the weapon's three points marked** on
   it (`Armament.points()`, in `POINT_MARKS`' colours, seen through the hands, with a legend:
   grip, support, muzzle). Its form is react-hook-form over
@@ -322,6 +324,64 @@ editor.
       median of 1.96 or of 2.87, as the chips slow down between frames. So a change is held
       against the baseline run again beside it, in turns, with the cap off; a run at 60 a second
       says whether the budget held.
+  - **Phase 1 held against it** (2026-12-25; the picture's basics, see
+    [docs/game/content.md](game/content.md)'s "The look of the picture"): the baseline's commit
+    and the change, each on a server of its own, run in turns in one Chrome: six pairs a cell
+    with the cap off, three at 60 a second, both scenes at 1920 × 1080 and at 3840 × 2160.
+    - **The fingerprints are new**: `5931ab03` for one player and `999a4de1` for eight, the same
+      in every run and under every look. Bodies are drawn as solids until they fade (see
+      [docs/game/models.md](game/models.md)), so a see-through body's second pass is gone: 4
+      frames of one player's 3,628 have one draw call fewer, and eight players draw 236 calls a
+      frame on average and 372 at the most (244 and 379), 473,000 triangles and 688,000 (555,000
+      and 828,000). 29 programs at the most, from 41: the scope's lens is drawn with the frame's
+      own. One texture more, the surroundings.
+    - **With the cap off, what the look costs.** One player: 480 frames a second against 486 at
+      1920 × 1080 (the GPU's median 1.80 against 1.73, 4.5% more) and 180 against 188 at
+      3840 × 2160 (8.29 against 7.67, 8% more). Eight players: 251 against 245 at 1920 × 1080
+      (the draw's 95 of 100 2.27 against 2.55, the GPU's 4.01 against 4.33), and 152 against
+      153 at 3840 × 2160.
+    - **Its parts**, one player, four rounds of four in turns: filtering the textures and
+      drawing bodies as solids cost nothing (3% more frames a second than the baseline at both
+      sizes); the curve is within a run's noise of that; the surroundings are the cost, 4% of
+      the frames a second at 1920 × 1080 and 6% at 3840 × 2160. At a strength of 0 the scene
+      has none, and that cost is gone.
+    - **At 60 a second every line of the budget is as it was.** Every frame on time; the CPU's
+      three parts, 95 of 100, 5.5 to 5.8 in every cell, in both; the GPU, 95 of 100: 4.24
+      against 4.29 for one player at 1920 × 1080, 7.80 against 7.92 at 3840 × 2160, 7.40
+      against 7.76 for eight at 1920 × 1080, and over for eight at 3840 × 2160 as before:
+      10.94 against 10.98 in those three pairs, and 11.12 against 10.91 in five more the day
+      after. In the eight pairs it is from 0.10 less to 0.28 more, 0.12 more in the middle (1%);
+      the GPU's mean is 0.05 more and its median no more.
+    - **The first frame through a scope is no longer a long one**: 6 to 9 to draw, from 63 to
+      79, since the lens compiles nothing of its own.
+    - **The laser's first killing cut is 45 to 52, from 73 to 82** (2026-12-26, at 60 a second,
+      17 runs of the change in turns with 15 of the baseline): its draw is 1.3 to 3.1, from 29
+      to 35, since the pieces' four programs are made as the enemies come in
+      ([docs/game/laser.md](game/laser.md)'s "The pieces' programs are made before the first
+      cut"). What is left is the rules' own: 43 to 48 slicing, in both. The game is ready as
+      soon (3.7 s in the middle against 3.6). Before that was built the look alone had made
+      the frame longer, 78 to 85 against 75 to 81, by 0.8 to 8 in each of 12 pairs (2.4 in the
+      middle): the programs compiled on it carried the surroundings' code and the curve's.
+    - **So the longest frame of a run is on the budget's line of 50**, where it was 23 to 32
+      over in every run: of the change's 17 runs, 10 met the line (45 to 50), 5 were over by
+      0.4 to 2.2, and 2 had a stall elsewhere (117 and 200: a draw of 42 at step 2063 and of
+      189 at step 1961, the rules and the views slow with it and no program made on those
+      frames; their two cells, run twice more each, had none). No frame but the cut's is over
+      25, the frames a saved image holds up aside. The fingerprints are the same with the
+      specks: they are drawn in the warm-up.
+    - **On a shader cache that had never seen the new programs** the cut took 1,020 before its
+      programs were made early (727 for the baseline's on a new profile, in phase 0), and 51
+      after, its draw 1.4, on each of two profiles new to them: that compile is now part of
+      the load (ready in 5.4 and 6.3 s). The programs still made at first use, as in the
+      baseline (steps 1501 to 1506, 2153 to 2177, 2393 to 2399), took 46 to 133 each on those
+      runs, and under 25 on a warm cache.
+    - **A 4096 px shadow map was not kept**: four pairs against 2,048, the cap off. One player
+      at 1920 × 1080 lost 7% of the frames a second (6 to 11), the GPU's 95 of 100 a fifth
+      longer; the other cells, less steady that hour, lost 3 to 6% in the middle. It changes
+      1.1 to 1.5% of a frame's pixels, at the shadows' edges.
+    - **The low tier** (`lowTier`, no shadows, 1280 × 720, on this machine and no phone): one
+      player 2% fewer frames a second, eight players 8% more. Its fingerprints went from
+      `b865f37c` to `fd43d79c` and from `363c120f` to `350c2c83`, for the same reason.
 - **Done when it held**: in a browser, the player's hold was moved with a slider and the header said
   `player.json` (now `characters/player.json`) differed; the runner was watched at a quarter speed
   walking up, winding up and firing, cut in two by the laser, and shot down, its fall stepped
