@@ -9,6 +9,7 @@
 
 import type { LaserPort } from '@/modules/game/lib/cuttables';
 import type { CutPiece } from '@/modules/game/lib/fragments';
+import type { Lighting } from '@/modules/game/lib/quality';
 import type { DrawnBy } from '@/modules/game/lib/renderer';
 import type { GameState } from '@/modules/game/lib/step/state';
 
@@ -83,6 +84,11 @@ export interface GpuTime {
 export interface FrameCounts {
   /** Draw calls and triangles, every pass of the frame counted (shadows, a scope's lens). */
   drawCalls: number;
+  /**
+   * Of the draw calls, those drawn into the sun's shadow map: every caster is drawn there once
+   * more. 0 where no shadows are drawn, and on `WebGPURenderer`, which does not count them apart.
+   */
+  shadowDraws: number;
   triangles: number;
   /**
    * Geometries, textures and shader programs on the GPU (`WebGPURenderer` counts its shader
@@ -127,8 +133,14 @@ export interface GameStats {
    * `null` with no pipeline: a tier that asks for none, or a renderer that has none.
    */
   passes: readonly string[] | null;
-  /** Draw calls and triangles in the last frame. */
+  /**
+   * The light and shadow the game is drawn with (`lightingOf`): the sun's shadow map and the
+   * lights it throws at once. Those a game always had on `WebGPURenderer`, whatever the tier.
+   */
+  lighting: Lighting;
+  /** Draw calls and triangles in the last frame, and the draw calls into the shadow map. */
   drawCalls: number;
+  shadowDraws: number;
   triangles: number;
   /** Geometries and textures on the GPU. */
   geometries: number;

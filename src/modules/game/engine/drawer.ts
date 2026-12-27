@@ -65,6 +65,11 @@ export interface GameRenderer {
 /** What a frame drew, and what the renderer holds on the GPU. */
 export interface DrawnCounts {
   drawCalls: number;
+  /**
+   * Of `drawCalls`, those drawn into the sun's shadow map: every caster once more. 0 where no
+   * shadows are drawn, and on three.js's new renderer, which does not count them apart.
+   */
+  shadowDraws: number;
   triangles: number;
   geometries: number;
   textures: number;
@@ -203,6 +208,51 @@ function classicLensTarget(curved: boolean): THREE.WebGLRenderTarget {
 /** `WebGLRenderer` as the engine draws with it. */
 const DRAWN_BY: DrawnBy = { renderer: 'WebGLRenderer', backend: 'WebGL 2' };
 
+/** three.js's shadow pass as its renderer calls it: every light that casts, into its map. */
+type DrawShadows = (lights: THREE.Light[], scene: THREE.Scene, camera: THREE.Camera) => void;
+
+/** The draws into the shadow maps, counted a frame at a time. */
+interface ShadowDrawCount {
+  /** A frame begins: its count starts from nothing. */
+  begin(): void;
+  /** What the frame has drawn into the shadow maps so far. */
+  drawn(): number;
+}
+
+/**
+ * Counts what `renderer` draws into its shadow maps, a frame: every caster once for each map.
+ *
+ * three.js counts a frame's draws in one sum (`info.render.calls`). With `info.autoReset` off,
+ * as a game has it, the shadow maps' draws are in that sum with the frame's own (with it on,
+ * three.js starts the sum over after the shadow pass, and they are in none). It tells nobody
+ * when its shadow pass begins or ends, so the pass is called through a function of ours on this
+ * renderer's own `shadowMap`, which reads the sum before and after and changes nothing drawn.
+ *
+ * Every draw of a frame goes through that pass (a pipeline's passes too, with no light that
+ * casts: nothing drawn, nothing counted). A draw told to keep the shadows as they are (the
+ * scope's lens, `drawAgain`) draws none and counts none.
+ */
+function countShadowDraws(renderer: THREE.WebGLRenderer): ShadowDrawCount {
+  const pass = renderer.shadowMap as unknown as { render?: DrawShadows; autoUpdate: boolean };
+  const draw = pass.render;
+  let drawn = 0;
+
+  if (draw) {
+    pass.render = function (lights, scene, camera) {
+      const before = renderer.info.render.calls;
+      draw.call(this, lights, scene, camera);
+      drawn += renderer.info.render.calls - before;
+    };
+  }
+
+  return {
+    begin() {
+      drawn = 0;
+    },
+    drawn: () => drawn,
+  };
+}
+
 /**
  * `renderer`, today's, as the engine draws with it: without a pipeline, every answer is what the
  * engine did with a `WebGLRenderer` before it had a choice. With one, a frame and the scope's
@@ -213,6 +263,8 @@ export function classicDrawerOf(
   renderer: THREE.WebGLRenderer,
   pipeline: Pipeline | null = null,
 ): Drawer {
+  const shadowDraws = countShadowDraws(renderer);
+
   return {
     renderer,
     nodes: false,
@@ -226,6 +278,7 @@ export function classicDrawerOf(
     surroundings: classicSurroundings(renderer),
 
     draw(scene, camera) {
+      shadowDraws.begin();
       if (pipeline) {
         pipeline.draw(scene, camera);
       } else {
@@ -269,6 +322,7 @@ export function classicDrawerOf(
 
       return {
         drawCalls: render.calls,
+        shadowDraws: shadowDraws.drawn(),
         triangles: render.triangles,
         geometries: memory.geometries,
         textures: memory.textures,

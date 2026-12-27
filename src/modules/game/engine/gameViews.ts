@@ -15,6 +15,7 @@ import {
   CUTTER,
   type LaserBeamView,
 } from '@/modules/game/engine/laserBeam';
+import type { LightPool } from '@/modules/game/engine/lightPool';
 import { createPlayerView, type PlayerView } from '@/modules/game/engine/playerView';
 import { createRocketView, type RocketView } from '@/modules/game/engine/rockets';
 import { createShotView } from '@/modules/game/engine/shots';
@@ -35,16 +36,6 @@ import type { GameState } from '@/modules/game/lib/step/state';
 import { isAlive } from '@/modules/game/lib/vitals';
 import { carriedBy, droneWeaponOf, laserOf, weaponOf } from '@/modules/game/lib/weaponRegistry';
 
-/**
- * How many lights the blasts throw at once, made with the game and dark when unused (adding a
- * light recompiles every material). None on a low tier, where each would be worked out for every
- * pixel of every lit surface: a glow on the ground stands in for it there.
- */
-const BLAST_LIGHTS = 2;
-
-/** How many lights the rockets' flames throw at once, made with the game as the blasts' are. */
-const FLAME_LIGHTS = 1;
-
 export interface GameViewsParams {
   /**
    * What the game is played on as it starts: its content (a view each for what it can draw), its
@@ -64,10 +55,11 @@ export interface GameViewsParams {
   /** The camera behind her: the player's view places it, the others are seen from it. */
   follow: FollowCamera;
   /**
-   * Whether a blast and a rocket's flame throw light on what is round them (the tier's,
-   * `Quality.lights`): without, a glow on the ground stands in, as on a phone.
+   * The game's lights (`engine/lightPool.ts`, as many as the tier has: `Quality.lights`): her
+   * beam where it lands, a rocket's flame and a blast each offer it one. `null` for views that
+   * throw no light at all (the benchmark's other players, unless told to).
    */
-  lights: boolean;
+  lights: LightPool | null;
   /** What is drawn at random is rolled from it (the laser's sparks): `Math.random` unless given. */
   random?: () => number;
   /**
@@ -172,12 +164,10 @@ export function createGameViews(
     style: herLaser ? beamStyleOf(herLaser.weapon.shot) : CUTTER,
     random,
     glows,
+    lights,
   });
   // Rockets in flight, drawn as the launcher that fired each says.
-  const rockets = createRocketView(scene, {
-    weapons: content.weapons,
-    lights: lights ? FLAME_LIGHTS : 0,
-  });
+  const rockets = createRocketView(scene, { weapons: content.weapons, lights });
   // Grenades, where the physics engine's world has them.
   const grenades = createGrenadeView(scene, { weapons: content.weapons });
   // Her weapon's heat at its muzzle: a glow as it heats, smoke once it overheats.
@@ -190,7 +180,7 @@ export function createGameViews(
   const explosions = createExplosionView(scene, {
     weapons: content.weapons,
     blocks: level.blocks,
-    lights: lights ? BLAST_LIGHTS : 0,
+    lights,
   });
   // The backblasts behind the tubes that fire rockets: a flash, then fire, smoke and dust.
   const backblasts = createBackblastView(scene, { blocks: level.blocks });

@@ -10,6 +10,7 @@ import {
 } from '@/modules/game/engine/frameStats';
 import type { LaserPort } from '@/modules/game/lib/cuttables';
 import type { CutPiece } from '@/modules/game/lib/fragments';
+import { lightingOf, QUALITIES } from '@/modules/game/lib/quality';
 import { type GameStats, type MeasuredFrame, NO_RAYS, STATS } from '@/modules/game/lib/stats';
 
 /** What the renderer counted in its last frame, and holds on the GPU. */
@@ -18,6 +19,9 @@ const COUNTED = {
   memory: { geometries: 5, textures: 7 },
   programs: [{}, {}, {}],
 };
+
+/** The light and shadow the game says it is drawn with: told as it is, in every report. */
+const LIGHTING = lightingOf(QUALITIES.medium, false);
 
 /** A query of the GPU's timer, as the fake context keeps it. */
 interface FakeQuery {
@@ -56,6 +60,7 @@ function fakeRenderer(hasTimer: boolean): FakeRenderer {
   return {
     drawer: classicDrawerOf({
       info: COUNTED,
+      shadowMap: { autoUpdate: true },
       getContext: () => gl,
     } as unknown as THREE.WebGLRenderer),
     queries,
@@ -115,6 +120,7 @@ function measured({ timer = false, everyFrame = false }: MeasuredParams = {}): M
   const { drawer, queries } = fakeRenderer(timer);
   const stats = createFrameStats({
     drawer,
+    lighting: LIGHTING,
     scene,
     pieces,
     shots: () => 9,
@@ -137,7 +143,9 @@ describe('createFrameStats', () => {
     stats.drawn({ timestamp: 0, started: 0, steps: 1, step: 1 });
     expect(reports).toHaveLength(1);
     expect(reports[0]).toMatchObject({
+      lighting: LIGHTING,
       drawCalls: 12,
+      shadowDraws: 0,
       triangles: 3400,
       geometries: 5,
       textures: 7,
@@ -174,6 +182,7 @@ describe('createFrameStats', () => {
     const reports: GameStats[] = [];
     const stats = createFrameStats({
       drawer: { ...drawer, passes: () => passes },
+      lighting: LIGHTING,
       scene: new THREE.Scene(),
       pieces: () => ({ pieces: 0, pieceTriangles: 0 }),
       shots: () => 0,
@@ -315,6 +324,7 @@ describe('createFrameStats', () => {
     expect(frames[1].rules).toBeCloseTo(0.001);
     expect(frames[1].counts).toEqual({
       drawCalls: 12,
+      shadowDraws: 0,
       triangles: 3400,
       geometries: 5,
       textures: 7,

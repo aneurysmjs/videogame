@@ -11,6 +11,8 @@ import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { PropModels } from '@/modules/game/infra/propModels';
 import type { Decor, PropDefinition } from '@/modules/game/lib/content';
 import type { Block, Box, Level } from '@/modules/game/lib/level';
+import { SHADOWS_AS_EVER, type SunShadows } from '@/modules/game/lib/quality';
+import { fitSun } from '@/modules/game/lib/sunFit';
 
 /** What `createWorld` draws: a level, and its decor if it has any. */
 export interface DrawnLevel extends Level {
@@ -24,6 +26,8 @@ export interface CreateWorldParams {
   models?: PropModels;
   /** Where the models' bytes come from; without one, nothing is fetched and boxes are drawn. */
   store?: AssetStore;
+  /** How the sun's shadows are drawn (a tier's, `Quality.sun`): as they always were unless given. */
+  sun?: SunShadows;
 }
 
 export interface World {
@@ -35,8 +39,65 @@ export interface World {
    * that does not load (its blocks are then drawn as boxes, and it is reported in the console).
    */
   ready: Promise<void>;
-  /** Let go of the props' models and their files in the store. */
+  /** Let go of the props' models, their files in the store, and the sun's shadow map. */
   dispose(): void;
+}
+
+/**
+ * How far the sun's shadow reaches into its map's depth before a surface is lit, of the map's
+ * whole depth: what keeps a lit surface from shadowing itself. The box a game always had is 79 m
+ * deep, so this is some 4 cm; a fitted box (`fitSun`) is given the same 4 cm of its own depth.
+ */
+const SHADOW_BIAS = { share: -0.0005, depth: 79 } as const;
+
+/**
+ * Metres above the tallest block that something still casts a shadow, on a map fitted to the
+ * level: a drone over a player who stands on a block, a jump, a grenade's arc.
+ */
+const SHADOW_HEADROOM = 6;
+
+/** How high above the floor a level's shadows are cast from, on a map fitted to it. */
+function castersHeight(level: Level): number {
+  return (
+    level.blocks.reduce((tallest, block) => Math.max(tallest, block.max.y), 0) + SHADOW_HEADROOM
+  );
+}
+
+/**
+ * Set the sun's shadow up: one map of the whole level, so shadows never pop in as the player
+ * moves and no edge swims. As a game always drew it, the map shows the level's half extent each
+ * way from where the sun looks, upright: on the largest level two corners are outside it. Fitted
+ * (`fitSun`), it is turned and sized to hold the whole level.
+ */
+function castShadows(sun: THREE.DirectionalLight, level: Level, { mapSize, fitted }: SunShadows) {
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(mapSize, mapSize);
+  const camera = sun.shadow.camera;
+
+  if (!fitted) {
+    camera.left = -level.halfExtent;
+    camera.right = level.halfExtent;
+    camera.top = level.halfExtent;
+    camera.bottom = -level.halfExtent;
+    camera.near = 1;
+    camera.far = 80;
+    sun.shadow.bias = SHADOW_BIAS.share;
+    return;
+  }
+
+  const box = fitSun({
+    sun: sun.position,
+    halfExtent: level.halfExtent,
+    height: castersHeight(level),
+  });
+  camera.up.set(box.up.x, box.up.y, box.up.z);
+  camera.left = box.left;
+  camera.right = box.right;
+  camera.top = box.top;
+  camera.bottom = box.bottom;
+  camera.near = box.near;
+  camera.far = box.far;
+  sun.shadow.bias = (SHADOW_BIAS.share * SHADOW_BIAS.depth) / (box.far - box.near);
 }
 
 /** A block drawn as its box, in its colour. */
@@ -69,7 +130,7 @@ interface PropUse {
  */
 export function createWorld(
   level: DrawnLevel,
-  { props = [], models = {}, store }: CreateWorldParams = {},
+  { props = [], models = {}, store, sun: shadows = SHADOWS_AS_EVER }: CreateWorldParams = {},
 ): World {
   const world = new THREE.Group();
   const size = level.halfExtent * 2;
@@ -110,17 +171,7 @@ export function createWorld(
   world.add(lights.sky);
 
   const { sun } = lights;
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  // The shadow camera covers the whole map, so shadows never pop in as the player moves.
-  const shadowCamera = sun.shadow.camera;
-  shadowCamera.left = -level.halfExtent;
-  shadowCamera.right = level.halfExtent;
-  shadowCamera.top = level.halfExtent;
-  shadowCamera.bottom = -level.halfExtent;
-  shadowCamera.near = 1;
-  shadowCamera.far = 80;
-  sun.shadow.bias = -0.0005;
+  castShadows(sun, level, shadows);
   world.add(sun);
 
   let disposed = false;
@@ -176,6 +227,9 @@ export function createWorld(
       for (const url of held.splice(0)) {
         store?.release(url);
       }
+      // The sun's shadow map: a colour and a depth of 4 bytes a pixel each, 75 MB of the
+      // GPU's memory at 3072 pixels a side.
+      sun.dispose();
     },
   };
 }

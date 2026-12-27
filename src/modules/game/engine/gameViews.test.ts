@@ -4,6 +4,7 @@ import { createFollowCamera, type FollowCamera } from '@/modules/game/engine/fol
 import type { GameFrame } from '@/modules/game/engine/frame';
 import { createGameViews, type GameViews } from '@/modules/game/engine/gameViews';
 import { createLaserPort } from '@/modules/game/engine/laserPort';
+import { createLightPool } from '@/modules/game/engine/lightPool';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
 import { STEP } from '@/modules/game/lib/clock';
@@ -11,6 +12,7 @@ import type { Loadout } from '@/modules/game/lib/content';
 import { TEST_CONTENT, TEST_HER_FOUR, TEST_TUNING } from '@/modules/game/lib/fixtures';
 import { stepGame } from '@/modules/game/lib/game';
 import type { WeaponKey } from '@/modules/game/lib/inventory';
+import { LIGHTS_AS_EVER } from '@/modules/game/lib/quality';
 import type { GameInput } from '@/modules/game/lib/step/input';
 import { gameSetup, type GameSetup } from '@/modules/game/lib/step/setup';
 import { createGameState, type GameState } from '@/modules/game/lib/step/state';
@@ -54,7 +56,7 @@ function playing(loadout: Loadout = TEST_HER_FOUR): Playing {
     weaponModels: {},
     store: createAssetStore({ fetchBytes: () => Promise.reject(new Error('No files here')) }),
     follow,
-    lights: true,
+    lights: createLightPool(scene, LIGHTS_AS_EVER),
   });
   const laser = createLaserPort(views);
   made.push(() => {

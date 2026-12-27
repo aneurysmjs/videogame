@@ -376,6 +376,8 @@ export function nodeDrawer(backend: NodeBackend): MakeDrawer {
 
         return {
           drawCalls: render.drawCalls,
+          // Not counted apart from the frame's by this renderer.
+          shadowDraws: 0,
           triangles: render.triangles,
           geometries: memory.geometries,
           textures: memory.textures,

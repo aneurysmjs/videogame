@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Sliceable, SolidPart, SolidSource } from '@/modules/game/engine/fragments';
+import type { LightPool } from '@/modules/game/engine/lightPool';
 import { createParticles } from '@/modules/game/engine/particles';
 import type { CutFace, WeaponDefinition } from '@/modules/game/lib/content';
 import type { Pose } from '@/modules/game/lib/cuttables';
@@ -49,8 +50,6 @@ export interface RocketView extends SolidSource {
   sync(params: RocketSyncParams): void;
   /** How many puffs of their smoke are drawn. */
   puffs(): number;
-  /** The lights their flames throw: a pool made with the view, dark when unused. */
-  lights(): readonly THREE.PointLight[];
   dispose(): void;
 }
 
@@ -58,11 +57,10 @@ export interface RocketViewParams {
   /** The weapons there are: a rocket is drawn as the launcher that fired it says (`shot`). */
   weapons: readonly WeaponDefinition[];
   /**
-   * How many lights their flames throw at once (the youngest burning have them). Made with the
-   * view and kept, dark when unused: adding or removing a light recompiles every material. None
-   * on a low tier.
+   * The game's lights (`engine/lightPool.ts`): each burning flame offers one, and the rule
+   * gives them to the youngest (`pickLights`). Without a pool no flame throws light.
    */
-  lights?: number;
+  lights?: LightPool | null;
 }
 
 /** What every rocket of one launcher is drawn with: made once, shared by its rockets. */
@@ -230,7 +228,7 @@ function nozzleAt({ position, orientation }: Pose, tail: number): Vec3 {
  */
 export function createRocketView(
   scene: THREE.Scene,
-  { weapons, lights = 0 }: RocketViewParams,
+  { weapons, lights = null }: RocketViewParams,
 ): RocketView {
   const kits = new Map<string, Kit>();
   const rockets = new Map<number, Drawn>();
@@ -238,12 +236,6 @@ export function createRocketView(
   const smokeColour = new THREE.Color(EXHAUST.color);
   /** The puffs left, the pool's: `null` where one has faded out. */
   const puffs: (LeftPuff | null)[] = Array.from({ length: EXHAUST.puffs }, () => null);
-  const pool = Array.from({ length: lights }, () => {
-    const light = new THREE.PointLight('#ffffff', 0, EXHAUST.light.reach, 2);
-    scene.add(light);
-
-    return light;
-  });
   let time = 0;
   let nextSeed = 0;
 
@@ -297,22 +289,24 @@ export function createRocketView(
     smoke.show(camera);
   }
 
-  /** The youngest burning throw the pool's lights, flickering; the rest stand dark. */
+  /** Each burning flame offers the pool a light, flickering: the rule gives them out. */
   function light(burning: Burning[]) {
-    burning.sort((a, b) => a.rocket.age - b.rocket.age);
-    pool.forEach((one, n) => {
-      const lit = burning[n];
-      if (!lit) {
-        one.intensity = 0;
-        return;
-      }
+    if (!lights) {
+      return;
+    }
 
-      const { peak, flickerBy } = EXHAUST.light;
+    const { peak, flickerBy, reach } = EXHAUST.light;
+    for (const lit of burning) {
       const flicker = Math.abs(Math.sin(time * EXHAUST.flicker + lit.rocket.id));
-      one.position.set(lit.at.x, lit.at.y, lit.at.z);
-      one.color.copy(lit.glow);
-      one.intensity = peak * (1 - flickerBy + flickerBy * flicker);
-    });
+      lights.offer({
+        kind: 'flame',
+        at: lit.at,
+        color: lit.glow,
+        intensity: peak * (1 - flickerBy + flickerBy * flicker),
+        reach,
+        age: lit.rocket.age,
+      });
+    }
   }
 
   function kit(weapon: string): Kit | null {
@@ -436,8 +430,6 @@ export function createRocketView(
 
     puffs: () => smoke.count(),
 
-    lights: () => pool,
-
     dispose() {
       for (const id of rockets.keys()) {
         removeRocket(id);
@@ -452,10 +444,6 @@ export function createRocketView(
       }
       kits.clear();
       smoke.dispose();
-      for (const one of pool) {
-        scene.remove(one);
-        one.dispose();
-      }
     },
   };
 }

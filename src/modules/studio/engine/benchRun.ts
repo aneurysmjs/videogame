@@ -117,6 +117,11 @@ export interface BenchRunParams {
    * whatever the device (a run is the same run on any).
    */
   quality?: Quality;
+  /**
+   * Whether what the other players fire throws light (the eight-player scene's): not unless
+   * told, so the scene stays lit as a game of one, and comparable with every run before.
+   */
+  guestLights?: boolean;
   /** What it is played with: what ships, as it is tuned, unless given. */
   content?: Content;
   tuning?: Tuning;
@@ -228,6 +233,7 @@ export function startBenchRun({
   plan,
   renderer: asked = DEFAULT_RENDERER,
   quality = QUALITIES.medium,
+  guestLights = false,
   content = CONTENT,
   tuning = defaultTuning(content),
   commit = null,
@@ -276,7 +282,15 @@ export function startBenchRun({
     const random = () => chance([seed, rolls++]);
     const guests =
       seats.length > 1
-        ? engine.createGuests({ plan, seats: seats.slice(1), seed, rapier, store, random })
+        ? engine.createGuests({
+            plan,
+            seats: seats.slice(1),
+            seed,
+            rapier,
+            store,
+            random,
+            lights: guestLights,
+          })
         : null;
 
     const frames: MeasuredFrame[] = [];
@@ -420,13 +434,15 @@ export function startBenchRun({
       const canvas = canvasOf();
       const players = BENCH_PLAYERS[scene];
       const result: Omit<BenchResult, 'renderer'> = {
-        version: 3,
+        version: 4,
         at: new Date().toISOString(),
         commit,
         scene,
         players,
         drones: players * BENCH_DRONES,
         enemies: planned.level.enemies.length + (guests?.enemies() ?? 0),
+        // Only where there are others to throw it.
+        guestLights: guests !== null && guestLights,
         level,
         character: loadout.character,
         seed,
@@ -435,6 +451,7 @@ export function startBenchRun({
           quality,
           pixelRatio: game.pixelRatio(),
           passes: game.passes(),
+          lighting: game.lighting(),
         }),
         page: {
           userAgent: navigator.userAgent,

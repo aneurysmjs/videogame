@@ -424,9 +424,10 @@ describe('nodeDrawer, letting go', () => {
 });
 
 describe('nodeDrawer, what it counts and times', () => {
-  it('reads a frame’s counts from the new renderer’s own', () => {
+  it('reads a frame’s counts from the new renderer’s own, the shadow maps’ draws not apart', () => {
     expect(made().drawer.counts()).toEqual({
       drawCalls: 101,
+      shadowDraws: 0,
       triangles: 250_000,
       geometries: 40,
       textures: 12,

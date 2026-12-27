@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { LightPool } from '@/modules/game/engine/lightPool';
 import { createParticles } from '@/modules/game/engine/particles';
 import type { WeaponDefinition } from '@/modules/game/lib/content';
 import { blastLook, facingAt, groundBelow } from '@/modules/game/lib/explosionLook';
@@ -39,8 +40,6 @@ export interface ExplosionSyncParams {
 export interface ExplosionView {
   /** Draw the explosions going off. */
   sync(params: ExplosionSyncParams): void;
-  /** The lights its blasts throw: a pool made with the view, dark when unused. */
-  lights(): readonly THREE.PointLight[];
   dispose(): void;
 }
 
@@ -50,11 +49,10 @@ export interface ExplosionViewParams {
   /** What a blast's shockwave and glow lie on, where it went off over one. */
   blocks?: readonly Box[];
   /**
-   * How many lights its blasts throw at once (the youngest have them). Made with the view and
-   * kept, dark when unused: adding or removing a light recompiles every material. None on a
-   * low tier: each light is worked out for every pixel of every lit surface.
+   * The game's lights (`engine/lightPool.ts`): each blast throwing light offers one, and the
+   * rule gives them to the youngest (`pickLights`). Without a pool no blast throws light.
    */
-  lights?: number;
+  lights?: LightPool | null;
 }
 
 /** The colours a blast is drawn in: its weapon's. */
@@ -114,12 +112,12 @@ interface Lit {
  * of the weapon whose they are, as `blastLook` says: its flash and sparks in one layer of
  * particles added up, its flames and smoke in one mixed in, its shockwave and the glow under it
  * in one lying on the ground. Three draw calls, however many go off, and nothing made per blast.
- * The youngest throw the pool's lights (`lights`), which stand dark otherwise. The state is the
+ * Each offers the pool a light (`lights`), which the youngest are given. The state is the
  * only truth: what is drawn is worked out from each explosion's id and age, every frame.
  */
 export function createExplosionView(
   scene: THREE.Scene,
-  { weapons, blocks = [], lights = 0 }: ExplosionViewParams,
+  { weapons, blocks = [], lights = null }: ExplosionViewParams,
 ): ExplosionView {
   // Its flash and sparks glow, added up; its flames and smoke are mixed in, as solid as they are
   // (added up, a dozen flames came out white in daylight), and drawn back to front together.
@@ -130,12 +128,6 @@ export function createExplosionView(
     blend: 'add',
     facing: 'up',
     order: 0,
-  });
-  const pool = Array.from({ length: lights }, () => {
-    const light = new THREE.PointLight('#ffffff', 0, 0, 2);
-    scene.add(light);
-
-    return light;
   });
   /** Each weapon's colours, by its id. */
   const palettes = new Map<string, Palette>();
@@ -233,33 +225,26 @@ export function createExplosionView(
         }
       }
 
-      // The youngest throw the lights; the rest of the pool stands dark.
-      lit.sort((a, b) => a.explosion.age - b.explosion.age);
-      pool.forEach((light, n) => {
-        const blast = lit[n];
-        if (!blast) {
-          light.intensity = 0;
-          return;
+      // Each offers a light, the youngest first: the pool's rule gives them out.
+      if (lights) {
+        for (const blast of lit) {
+          const { at, radius, age } = blast.explosion;
+          lights.offer({
+            kind: 'blast',
+            at: { x: at.x, y: at.y + BLAST.light.above, z: at.z },
+            color: blast.palette.fire,
+            intensity: BLAST.light.peak * blast.light,
+            reach: radius * BLAST.light.reach,
+            age,
+          });
         }
-
-        const { at, radius } = blast.explosion;
-        light.position.set(at.x, at.y + BLAST.light.above, at.z);
-        light.color.copy(blast.palette.fire);
-        light.distance = radius * BLAST.light.reach;
-        light.intensity = BLAST.light.peak * blast.light;
-      });
+      }
     },
-
-    lights: () => pool,
 
     dispose() {
       bright.dispose();
       clouds.dispose();
       ground.dispose();
-      for (const light of pool) {
-        scene.remove(light);
-        light.dispose();
-      }
       places.clear();
     },
   };

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { glowOf } from '@/modules/game/engine/glow';
+import type { LightPool } from '@/modules/game/engine/lightPool';
 import type { ShownBeam } from '@/modules/game/lib/laser';
 import type { Vec3 } from '@/modules/game/lib/level';
 import type { ShotStyle } from '@/modules/game/lib/shooting';
@@ -82,6 +83,9 @@ const SPARKS = {
 } as const;
 /** How fast the glow flickers, in radians per second. */
 const FLICKER = 47;
+
+/** The light where a beam lands: candela before its flicker, and how far it reaches, metres. */
+const BEAM_LIGHT = { peak: 9, reach: 6 } as const;
 const UP = new THREE.Vector3(0, 1, 0);
 const UNIT = new THREE.Vector3(1, 1, 1);
 
@@ -110,17 +114,23 @@ export interface LaserBeamParams {
    * brighter than the screen's white (`engine/glow.ts`). Not unless told.
    */
   glows?: boolean;
+  /**
+   * The game's lights (`engine/lightPool.ts`): where the beam lands it offers one. Without a
+   * pool it throws no light (the benchmark's other players, unless they are told to).
+   */
+  lights?: LightPool | null;
 }
 
 /**
  * Finds what a beam meets and draws it: a white-hot core in a glow, a flare at each end, sparks
- * and a light where it lands. Everything is made once and kept; with the beam off it is hidden.
+ * and a light where it lands (one of the pool's). Everything is made once and kept; with the beam
+ * off it is hidden.
  * Which way each spark flies, how fast and for how long is rolled from `random` (in [0, 1)):
  * `Math.random` unless given one that repeats (a benchmark's, so two runs draw the same sparks).
  */
 export function createLaserBeam(
   scene: THREE.Scene,
-  { style = CUTTER, random = Math.random, glows = false }: LaserBeamParams = {},
+  { style = CUTTER, random = Math.random, glows = false, lights = null }: LaserBeamParams = {},
 ): LaserBeamView {
   // A bar along +y, one unit long: scaled to the beam's length and turned along it.
   const barGeometry = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
@@ -166,9 +176,10 @@ export function createLaserBeam(
   lineMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   lineMesh.frustumCulled = false;
   lineMesh.count = 0;
-  // Always in the scene, dark when the beam is off: adding or removing a light makes every
-  // material compile again, which is a hitch at the moment the beam comes on.
-  const light = new THREE.PointLight(style.color, 0, 6, 2);
+  // Its light is one of the pool's, which stand dark in the scene when unused: adding or
+  // removing a light makes every material compile again, a hitch at the moment the beam comes on.
+  const lightColor = new THREE.Color(style.color);
+  const lightAt = new THREE.Vector3();
 
   // Where a bloom spreads light, the beam is drawn brighter than white: there is light to spread.
   const brighter = glowOf('beam', glows);
@@ -187,7 +198,7 @@ export function createLaserBeam(
   const drawn = new THREE.Group();
   drawn.add(core, glow, muzzle, impact, hotSpot);
   drawn.visible = false;
-  scene.add(drawn, sparkMesh, lineMesh, light);
+  scene.add(drawn, sparkMesh, lineMesh);
 
   const sparks: Spark[] = Array.from({ length: SPARKS.limit }, () => ({
     position: new THREE.Vector3(),
@@ -305,7 +316,6 @@ export function createLaserBeam(
     sync(beam, frameTime) {
       time += frameTime;
       drawn.visible = beam !== null;
-      light.intensity = 0;
 
       if (beam) {
         from.set(beam.origin.x, beam.origin.y, beam.origin.z);
@@ -340,8 +350,15 @@ export function createLaserBeam(
             hotSpot.position.copy(to);
             hotSpot.scale.setScalar(style.width * 2.2);
             // A little short of the surface, so the light falls on it rather than inside it.
-            light.position.copy(to).addScaledVector(along, -0.25);
-            light.intensity = 9 * flicker;
+            lightAt.copy(to).addScaledVector(along, -0.25);
+            lights?.offer({
+              kind: 'beam',
+              at: lightAt,
+              color: lightColor,
+              intensity: BEAM_LIGHT.peak * flicker,
+              reach: BEAM_LIGHT.reach,
+              age: 0,
+            });
 
             owed += SPARKS.rate * frameTime;
             back.copy(along).negate();
@@ -389,7 +406,7 @@ export function createLaserBeam(
     },
 
     dispose() {
-      scene.remove(drawn, sparkMesh, lineMesh, light);
+      scene.remove(drawn, sparkMesh, lineMesh);
       sparkMesh.dispose();
       lineMesh.dispose();
       for (const geometry of [barGeometry, flareGeometry, sparkGeometry, lineGeometry]) {

@@ -270,12 +270,22 @@ src/modules/game/
                 #   LOOK_BEFORE, the picture as it was before it had a curve; sameLook;
                 #   LookDefinition, its file)
     quality.ts  # how much of the picture is drawn, a tier (QUALITY_TIERS: low, medium, high;
-                #   Quality: its render scale, shadows, thrown lights, classicOnly and passes,
-                #   QualityPasses; QUALITIES, each tier as shipped): defaultQualityTier (low on
+                #   Quality: its render scale, shadows and how they are drawn (SunShadows),
+                #   the lights thrown at once (a LightBudget), classicOnly and passes,
+                #   QualityPasses; QUALITIES, each tier as shipped; SHADOWS_AS_EVER and
+                #   LIGHTS_AS_EVER, what a game always had; lightingOf, what a renderer draws
+                #   of them, and isLightingAsAsked): defaultQualityTier (low on
                 #   a finger's device, medium elsewhere), parseQualityTier, pixelRatioOf (the
                 #   device's ratio by the scale, capped at MAX_PIXEL_RATIO), RENDER_SCALE and
                 #   parseRenderScale (an admin's), qualityOf (a tier at another scale),
                 #   isShippedQuality
+    lightPool.ts # which sources of light get one of the pool's lights each frame (LightKind:
+                #   beam, flame, blast; LightBudget; LightSource): pickLights (of each kind the
+                #   newest up to its share, then those that show least from the eye left out),
+                #   shownFrom
+    sunFit.ts   # the box the sun's shadows are drawn from, fitted to a level (SunBox, fitSun:
+                #   turned so a side of the floor runs along the map, the smallest that holds
+                #   the level's slab; sunTexel: what a pixel of the map covers)
     sky.ts      # the surroundings as light (SkyColours: horizon, zenith, ground): skyLight
                 #   (the light from one height), skyPixels (a picture of it all round, which
                 #   the engine makes its environment from)
@@ -432,6 +442,10 @@ src/modules/game/
     createGame.ts  # single-player: what a game is made of, put together; the loop (input →
                    #   stepGame → events played → the HUD told → views synced → drawn) and the
                    #   Game handle. What each part does is in a file of its own, below
+    lightPool.ts   # createLightPool: the lights a game throws (a beam's, a flame's, a
+                   #   blast's), as many PointLights as the tier has, made with the game and
+                   #   dark until used; the views offer sources, light gives them out by
+                   #   pickLights (lib/lightPool.ts) once a frame; lights, dispose
     gameViews.ts   # createGameViews: every view of a game, made in the scene, synced in the
                    #   order it is drawn and released together; the player's, the enemies', the
                    #   rockets', the pieces' and the beam's by name (what the loop and the laser
@@ -461,8 +475,9 @@ src/modules/game/
     frameStats.ts  # createFrameStats: what frames cost, for the admin's readout and for a
                    #   benchmark: the last second of frames, the loop's three parts in each
                    #   (the rules, the views, the renderer) and the GPU's own time, the laser's
-                   #   rays and cuts timed (metered), what the renderer counts and the scene's
-                   #   particles and lights (sceneCounts), reported every STATS.every, and
+                   #   rays and cuts timed (metered), what the renderer counts (the draws into
+                   #   the shadow map apart), the light and shadow it is drawn with, and the
+                   #   scene's particles and lights (sceneCounts), reported every STATS.every, and
                    #   every frame as it was measured (GameEvents.onFrame); made only when
                    #   asked for
     gpuTimer.ts    # createGpuTimer: the GPU's own time for a frame, where the browser has a
@@ -480,8 +495,8 @@ src/modules/game/
                    #   setActive, play, bufferDepth, predictionStats, dispose)
     stage.ts       # createStage: what draws (a Drawer, made by the MakeDrawer it is given:
                    #   today's unless given, and whatever is given on a tier that is
-                   #   classicOnly; the shadows, the pixel ratio and the passes its Quality
-                   #   says) and its canvas, the
+                   #   classicOnly; the shadows and their map (lightingOf), the pixel ratio
+                   #   and the passes its Quality says) and its canvas, the
                    #   scene with its sky, fog and the level (createWorld), drawn with the look
                    #   it is given (createPicture; setLook: another); loop (a frame at a time,
                    #   once the renderer can draw), drawnBy, onFailure (it did not start, or
@@ -491,7 +506,8 @@ src/modules/game/
     drawer.ts      # what draws a game, and what one of three.js's renderers does another way
                    #   than the other: Drawer (loop, drawnBy, surroundings, draw: a frame,
                    #   lensTarget, drawAgain, setLook, passes: the pipeline's by name or null,
-                   #   compile, ahead, counts, gpuTimer, dispose), GameRenderer
+                   #   compile, ahead, counts: with the draws into the shadow map apart,
+                   #   countShadowDraws; gpuTimer, dispose), GameRenderer
                    #   (what both renderers have by the same names), MakeDrawer, and
                    #   classicDrawer: today's WebGLRenderer with its handler for node
                    #   materials (drawNodes), and with the pipeline where its tier has passes
@@ -557,7 +573,9 @@ src/modules/game/
                    #   other players, Game.setOverlay)
     world.ts       # createWorld: draws a level's floor and blocks, a block with a prop as its
                    #   model once loaded (its box until then), decor, and the scene's two
-                   #   lights (lights: createLights, look.ts); ready, dispose
+                   #   lights (lights: createLights, look.ts), the sun's shadow map as the tier
+                   #   asks (castShadows: the box a game always had, or fitSun's); ready,
+                   #   dispose (the shadow map too)
     props.ts       # propShape (a prop's model, its meshes merged), createPropMeshes
                    #   (one InstancedMesh a part for every box sharing it), loadPropShape
     character.ts   # createCharacterView: the player's model (a .glb) and its walk/idle, or the
@@ -589,12 +607,12 @@ src/modules/game/
     tracers.ts     # createTracerView: her hitscan shots' tracers, a streak each from the muzzle
                    #   to the hit (lib/tracerLook.ts)
     rockets.ts     # createRocketView: rockets (closed solids, the laser cuts them: solid) turned
-                   #   as the world turns them; while the motor burns, a flame, a light (a pool)
-                   #   and its smoke (ROCKET_TRAIL), which lingers
+                   #   as the world turns them; while the motor burns, a flame, a light (one
+                   #   of the game's pool) and its smoke (ROCKET_TRAIL), which lingers
     backblasts.ts  # createBackblastView: the backblasts behind the tubes, as backblastLook
                    #   says, in two layers of particles
     explosions.ts  # createExplosionView: a grenade's blast as blastLook says, in three layers
-                   #   of particles and a pool of lights, a rocket's as a grenade's
+                   #   of particles and lights of the game's pool, a rocket's as a grenade's
     grenades.ts    # createGrenadeView: grenades where the physics engine's world has them,
                    #   between its last two steps, a light blinking quicker as the fuse runs out,
                    #   and their smoke trails; a launcher's grenades are copies of three
@@ -609,7 +627,8 @@ src/modules/game/
     beamMeet.ts    # createBeamMeet: where a ray meets the actual meshes (firstHit); contactOf,
                    #   the contact in the solid's frame
     laserBeam.ts   # createLaserBeam: the beam drawn (beamStyleOf: as its weapon's shot says),
-                   #   and a cut's burst (burst: sparks and a bright line along its edge)
+                   #   its light where it lands one of the game's pool, and a cut's burst
+                   #   (burst: sparks and a bright line along its edge)
     heatView.ts    # createHeatView: her weapon's heat at its muzzle (lib/heatLook.ts), the glow
                    #   and the smoke, two draw calls; only the weapon in her hand, not while down
     chargeLaser.ts # createChargeLaserView: a charging weapon's warning laser (GameState.charging),
@@ -840,7 +859,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   the benchmark's: benchControls.ts (createBenchControls: the bot at a game's
                 #   controls, one answer a step), benchGuests.ts (createBenchGuests, a
                 #   MakeOverlay: the seven other players of its eight-player scene, each a
-                #   game of her own, drawn by the game's views), benchRun.ts (startBenchRun: a
+                #   game of her own, drawn by the game's views, throwing light from the
+                #   game's pool only when told), benchRun.ts (startBenchRun: a
                 #   run on the real game: waits until all is drawn, plays the plan a frame a
                 #   step, records every frame, saves the canvas at the marks), benchTrace.ts
                 #   (createMadeTrace: the programs and shaders, or pipelines and shader

@@ -5,6 +5,7 @@ import type { CreateGameParams, Game } from '@/modules/game/engine/createGame';
 import { CONTENT, GAME_LEVEL } from '@/modules/game/infra/content';
 import { CAMERA_FIELDS, cameraProblems, type CameraSettings } from '@/modules/game/lib/camera';
 import { defaultTuning } from '@/modules/game/lib/content';
+import { lightingOf, QUALITIES } from '@/modules/game/lib/quality';
 import type { TuningField } from '@/modules/game/lib/tuning';
 import { Workbench } from '@/modules/studio/components/Workbench';
 import { type StudioMessageKey, studioT } from '@/modules/studio/hooks/useStudioTranslation';
@@ -39,6 +40,7 @@ vi.mock('@/modules/game/engine/createGame', () => ({
       drawnBy: vi.fn<Game['drawnBy']>(() => ({ renderer: 'WebGLRenderer', backend: 'WebGL 2' })),
       passes: vi.fn<Game['passes']>(() => null),
       pixelRatio: vi.fn<Game['pixelRatio']>(() => 1),
+      lighting: vi.fn<Game['lighting']>(() => lightingOf(QUALITIES.medium, false)),
       play: vi.fn<Game['play']>(),
       played: vi.fn<Game['played']>(() => ({ enemiesDown: 0, deaths: 0, gameSeconds: 0 })),
       dispose: vi.fn<Game['dispose']>(),

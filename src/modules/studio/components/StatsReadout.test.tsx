@@ -1,7 +1,7 @@
 import { act, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { createLatest } from '@/lib/createLatest';
-import { QUALITIES, qualityOf } from '@/modules/game/lib/quality';
+import { lightingOf, QUALITIES, qualityOf } from '@/modules/game/lib/quality';
 import type { GameStats } from '@/modules/game/lib/stats';
 import { StatsReadout } from '@/modules/studio/components/StatsReadout';
 
@@ -14,7 +14,9 @@ const STATS: GameStats = {
     parts: { rules: 0.0002, views: 0.0021, submit: 0.0016 },
     gpu: { average: 0.0052, worst: 0.0081 },
   },
+  lighting: lightingOf(QUALITIES.medium, false),
   drawCalls: 84,
+  shadowDraws: 41,
   triangles: 123_456,
   geometries: 40,
   textures: 12,
@@ -50,6 +52,7 @@ describe('StatsReadout', () => {
     expect(shown('Rules · views · draw')).toBe('0.2 · 2.1 · 1.6 ms');
     expect(shown('GPU')).toBe('5.2 ms, worst 8.1 ms');
     expect(shown('Draw calls')).toBe('84');
+    expect(shown('Shadow draws')).toBe('41');
     expect(shown('Triangles')).toBe('123k');
     expect(shown('Pieces')).toBe('3');
     expect(shown('Piece triangles')).toBe('25k');
@@ -161,6 +164,53 @@ describe('StatsReadout', () => {
 
     expect(shown('Quality')).toBe('High · × 1');
     expect(shown('Passes')).toBe('None: no pipeline on this renderer');
+  });
+
+  it('names the sun’s shadow map and the lights thrown at once, as the game reports them', () => {
+    render(<StatsReadout stats={createLatest<GameStats | null>(STATS)} />);
+
+    expect(shown('Shadows')).toBe('2048 px, the level’s square');
+    expect(shown('Lights')).toBe('4 (beams 1 · flames 1 · blasts 2)');
+  });
+
+  it('names a map fitted to the level, and a larger pool', () => {
+    const more = {
+      ...QUALITIES.high,
+      sun: { mapSize: 4096, fitted: true },
+      lights: { size: 8, beams: 1, flames: 3, blasts: 4 },
+    };
+    const stats = { ...STATS, lighting: lightingOf(more, false) };
+    render(<StatsReadout stats={createLatest<GameStats | null>(stats)} quality={more} />);
+
+    expect(shown('Shadows')).toBe('4096 px, fitted');
+    expect(shown('Lights')).toBe('8 (beams 1 · flames 3 · blasts 4)');
+  });
+
+  it('says no shadows are drawn where the tier has none', () => {
+    const stats = { ...STATS, lighting: lightingOf(QUALITIES.low, false) };
+    render(<StatsReadout stats={createLatest<GameStats | null>(stats)} quality={QUALITIES.low} />);
+
+    expect(shown('Shadows')).toBe('None');
+    expect(shown('Lights')).toBe('1 (beams 1 · flames 0 · blasts 0)');
+  });
+
+  it('says so where the new renderer keeps the shadows and lights a game always had', () => {
+    const more = {
+      ...QUALITIES.high,
+      sun: { mapSize: 4096, fitted: true },
+      lights: { size: 8, beams: 1, flames: 3, blasts: 4 },
+    };
+    const stats = { ...STATS, lighting: lightingOf(more, true) };
+    render(
+      <StatsReadout
+        stats={createLatest<GameStats | null>(stats)}
+        renderer="webgpu"
+        quality={more}
+      />,
+    );
+
+    expect(shown('Shadows')).toBe('2048 px, the level’s square (as ever on this renderer)');
+    expect(shown('Lights')).toBe('4 (beams 1 · flames 1 · blasts 2) (as ever on this renderer)');
   });
 
   it('follows each new report', () => {

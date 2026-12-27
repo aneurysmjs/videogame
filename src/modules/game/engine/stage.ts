@@ -12,7 +12,7 @@ import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { PropModels } from '@/modules/game/infra/propModels';
 import type { PropDefinition } from '@/modules/game/lib/content';
 import type { Look } from '@/modules/game/lib/look';
-import { pixelRatioOf, type Quality } from '@/modules/game/lib/quality';
+import { lightingOf, pixelRatioOf, type Quality } from '@/modules/game/lib/quality';
 import type { DrawnBy } from '@/modules/game/lib/renderer';
 
 export interface CreateStageParams {
@@ -26,8 +26,8 @@ export interface CreateStageParams {
   store: AssetStore;
   /**
    * How much of the picture it is drawn with (`lib/quality.ts`): its render scale, whether the
-   * sun casts shadows, whether today's renderer is kept whatever is given, and the passes a
-   * frame goes through.
+   * sun casts shadows and from what map, whether today's renderer is kept whatever is given, and
+   * the passes a frame goes through.
    */
   quality: Quality;
   /** The look it is drawn with at first (`setLook` gives it another). */
@@ -127,7 +127,10 @@ export function createStage(
   scene.background = new THREE.Color(SKY.horizon);
   scene.fog = new THREE.Fog(SKY.horizon, 30, 70);
   // Its props are fetched through the store, and counted by the loading bar.
-  const world: World = createWorld(level, { props, models, store });
+  // three.js's new renderer keeps the shadows a game always had, whatever the tier asks. A tier
+  // with none still has the sun set up as ever: nothing is drawn from it.
+  const { sun } = lightingOf(quality, drawer.nodes);
+  const world: World = createWorld(level, { props, models, store, sun: sun ?? undefined });
   scene.add(world.root);
   const picture = createPicture({
     renderer,

@@ -106,16 +106,22 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   - **How much of the picture is drawn is a tier** (`lib/quality.ts`,
     `infra/quality.storage.ts`, `hooks/useQualityTier.ts`; phase 4 of the rendering plan), in
     place of the one `lowTier` flag. `QUALITY_TIERS` are `low`, `medium` and `high`, each a
-    `Quality`, data only: its render scale, whether shadows are drawn (`shadows`), whether
-    blasts and flames light what is round them (`lights`), whether it keeps today's renderer
-    whatever is picked (`classicOnly`), and the passes it runs (`passes`, `null` for none).
-    - **`low`** is the low tier as it was, to the pixel: no shadows, no light from a blast,
-      today's renderer whatever is picked. The default where the main pointer is a finger
+    `Quality`, data only: its render scale, whether shadows are drawn (`shadows`) and how
+    (`sun`: the map's side, and whether it is fitted to the level), the lights it throws at
+    once (`lights`, a `LightBudget`: how many, and how many of each kind), whether it keeps
+    today's renderer whatever is picked (`classicOnly`), and the passes it runs (`passes`,
+    `null` for none).
+    - **`low`** is the low tier as it was, to the pixel: no shadows, no light from a blast or
+      a flame (one light, her laser's where its beam lands, as a phone always had), today's
+      renderer whatever is picked. The default where the main pointer is a finger
       (`(pointer: coarse)`, `defaultQualityTier`), as it was.
     - **`medium`** is the picture as it was, to the pixel, with no pipeline: the default
-      everywhere else. Phase 4 changed no player's default.
+      everywhere else. Neither phase 4 nor phase 5 changed a player's default. Its shadows
+      and its four lights are those a game always had (`SHADOWS_AS_EVER`, `LIGHTS_AS_EVER`).
     - **`high`** is the pipeline (below): bloom, anti-aliasing in light and grading. It
-      leaves the ambient occlusion out (`passes.occlusion` is false): see the pipeline.
+      leaves the ambient occlusion out (`passes.occlusion` is false): see the pipeline. Since
+      phase 5 its shadows come from a map of 3072 pixels a side fitted to the level; its
+      lights are medium's four (see "Light and shadow", below).
     - **The render scale** multiplies the pixels a CSS pixel is drawn with (`pixelRatioOf`:
       the device's own, 2 at most, times the scale, 2 at most). Every tier ships at 1. A player
       picks a tier alone; an admin sets the scale, from 0.5 to 2 (`RENDER_SCALE`, `qualityOf`),
@@ -129,6 +135,78 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       the renderer switch does. Single-player, an online match's view (`/play`) and the
       workbench's guests follow the same tiers; the studio's model previews keep today's
       drawing.
+  - **Light and shadow are a tier's** (phase 5 of the rendering plan; `Quality.sun`,
+    `Quality.lights`, `lightingOf`): on today's `WebGLRenderer` alone. three.js's new renderer
+    keeps the shadows and the four lights a game always had whatever the tier asks
+    (`lightingOf(quality, nodes)`), and the readout and the benchmark's record say so
+    (`isLightingAsAsked`).
+    - **The sun's shadows are one map of the whole level** (`castShadows`, `engine/world.ts`),
+      so nothing pops in or out of shadow as she moves and no edge swims. As a game always
+      drew it (`SHADOWS_AS_EVER`: low's and medium's), the map is 2048 pixels a side over the
+      level's half extent each way from where the sun looks, upright: 2.9 cm a pixel on the
+      yard, 1.4 on the arena. On the yard that box leaves two corners out, and the blocks
+      there (at 25, -22 and -25, 25) cast no shadow.
+    - **Fitted** (`fitSun`, `lib/sunFit.ts`, pure and tested), the box is turned about the
+      sun's line of sight until a side of the floor runs along the map, and is the smallest
+      such box holding the floor and everything up to 6 m above the tallest block
+      (`SHADOW_HEADROOM`): the whole level casts and takes shadows. It begins behind where the
+      sun stands where the level reaches that far (a `near` under 0: the box has no eye). Its
+      bias is the same 4 cm of depth. On the high tier's 3072 pixels a side that is 2.3 by 1.9
+      cm a pixel on the yard (70.6 by 57.6 m), 1.6 by 1.3 on the courtyard, 1.1 by 1.0 on the
+      arena.
+    - **Why 3072 pixels a side.** Measured on an M1 Pro at 1920 × 1080, on the high tier.
+      With the cap off the map takes about 4 frames in 100 from a game of one (272 a second
+      where the map a game always had gave 283) and 2 from the eight-player scene. Waited
+      for behind a fence each frame, the GPU takes 6.7 ms at the median with it and 6.4 with
+      the map a game always had, and 7.5 and 7.4 with eight players. At 4096 pixels a side
+      (1.7 by 1.4 cm on the yard) the fence shows no more, but a game of one loses 9 frames
+      in 100 with the cap off, and the map takes 134 MB of the GPU's memory where 3072 takes
+      75 and 2048 took 34 (a colour and a depth of 4 bytes a pixel each). A tier may ask for
+      any size (`SunShadows.mapSize`): the numbers are in the workbench's "Phase 5 held
+      against it".
+    - **Why one larger map and no cascades.** three.js's `CSM` patches shaders through
+      `onBeforeCompile`, and `CSMShadowNode` is the new renderer's alone. three.js 0.187 does
+      have cascades for today's renderer (the `SunLight` addon, two in one atlas), and a near
+      map following her beside the whole-level one was tried on it. Both draw every caster
+      once more a frame, cost more than the larger map (the workbench's "Phase 5 held against
+      it"), and on the yard the stock cascades are no finer near her than the map a game
+      always had. A box that follows her alone loses the far shadows.
+    - **Every draw into the shadow map is a caster drawn once more**: about half of a
+      frame's draw calls on medium (52 of 99 for one player on average, 124 of 236 for eight).
+      The drawer counts them apart (`DrawnCounts.shadowDraws`, `countShadowDraws` in
+      `engine/drawer.ts`): three.js keeps one sum of a frame's draws with `info.autoReset`
+      off and tells nobody when its shadow pass runs, so the pass is called through a function
+      of ours on the renderer's own `shadowMap`, which reads the sum before and after. Not
+      counted apart on three.js's new renderer (0).
+    - **The lights a game throws are one pool** (`engine/lightPool.ts`): her beam's where it
+      lands, a rocket's flame, a blast. The pool is made with the game (`createGame`), as
+      many `PointLight`s as the tier has, all dark until used: adding or removing a light makes
+      every lit material's program again. The views offer what would throw light as they draw
+      (`LightPool.offer`: where, its colour, how strong, how far, its kind and age); once all
+      have, the game lights them (`LightPool.light`, seen from the camera).
+    - **Which sources are lit is a rule of the view** (`pickLights`, `lib/lightPool.ts`, pure
+      and tested): of each kind the newest, up to the tier's share for the kind
+      (`LightBudget.beams`, `flames`, `blasts`); if that is still more than the pool, those
+      that show least from the eye are left out (`shownFrom`: its strength, falling with the
+      square of its distance in reaches). They are lit in a fixed order, beams, flames,
+      blasts, the newest first: with medium's four (one beam, one flame, two blasts) that is
+      the lights a game always had, summed in the order it always summed them, to the pixel.
+    - **A dark light costs what a lit one does.** three.js's programs work every point light
+      out for every pixel of every lit surface, with no way round one of no strength. Measured
+      with the cap off at 1920 × 1080: a pool of 8 takes 10 frames in 100 from a game of one
+      on medium and a pool of 16 takes 35, the same dark as with every light lit; 16 put the
+      eight-player scene over the GPU's line. On the high tier a pool of 8 adds 0.7 to 0.9 ms
+      to the GPU's wait behind a fence and puts a game of one on its line. So the high tier's
+      pool stays at four, and a larger one waits for a renderer that gives a light only to
+      the pixels it reaches.
+    - **Nothing in the shipped models gives off light.** No material of the six `.glb` files
+      has an emissive colour, an emissive map or an emissive strength, so no part of a model
+      was given a glow. What feeds the high tier's bloom is what did before: blasts, flames
+      and a hot barrel (additive particles), her beam and a powered drone's eye (`GLOW`).
+    - **Through the scope** the lens draws the same scene with the frame's own shadow map
+      (`drawAgain` draws no shadows again) and the pool's lights as the frame lit them, so the
+      finer shadows show magnified there. The scope's own two lights (`engine/scope.ts`) are
+      in its own scene and light the scope's body alone: nothing of this reaches them.
   - **The pipeline** (`engine/pipeline.ts`, `engine/layers.ts`, `engine/glow.ts`): what a
     frame goes through on the high tier, on today's `WebGLRenderer` alone, in three.js's
     `EffectComposer` (`three/addons/postprocessing/`). No second stack in TSL: three.js's new

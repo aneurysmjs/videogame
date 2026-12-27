@@ -86,11 +86,14 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     first and the newest dropped (100,514 clouds in 20 s, a new blast drawn without its fire);
     now the youngest are drawn first, so what a full layer drops is old smoke, and at the
     editor's fastest nothing was dropped (432 clouds at most, 195 bright).
-  - **Its light is a pool made at the start, dark when unused** (`BLAST_LIGHTS`, 2: adding a
-    light recompiles every material, so none is added per blast). The youngest blasts throw them,
-    in their fire's colour, fading in 0.45 s. **None on the low tier** (`Quality.lights`, `lib/quality.ts`): each point light
-    is worked out for every pixel of every lit surface, even at intensity 0, and the glow on the
-    ground stands in for it there.
+  - **Its light is the game's pool's, made at the start, dark when unused**
+    (`engine/lightPool.ts`: adding a light recompiles every material, so none is added per
+    blast). Each lit blast offers the pool a light, in its fire's colour, fading in 0.45 s;
+    the youngest are lit, as many as the tier gives blasts (`Quality.lights.blasts`, 2 on
+    medium and high; `pickLights`, `lib/lightPool.ts`). A rocket's flame and the laser's beam
+    are lit from the same pool. **None on the low tier**: each point light is worked out for
+    every pixel of every lit surface, even at intensity 0, and the glow on the ground stands
+    in for it there. See [content.md](content.md)'s "Light and shadow are a tier's".
   - **A rocket's looks the same** (since 2026-12-20, the owner's "make the explosion real"): its
     flash, fire, sparks, smoke, shockwave, glow and light, at its own radius (3.5 m) and in its
     own weapon's colours, and it shakes the view as a grenade's does. Before, it was a fireball

@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { LightPool } from '@/modules/game/engine/lightPool';
 import type { PhysicsWorld } from '@/modules/game/engine/physicsWorld';
 import type { GameSetup } from '@/modules/game/lib/step/setup';
 import type { GameState } from '@/modules/game/lib/step/state';
@@ -57,6 +58,11 @@ export interface OverlayParams {
    * spread (`Drawer.glows`, `engine/glow.ts`): a view that draws a beam or a drone is told.
    */
   glows: boolean;
+  /**
+   * The game's lights (`engine/lightPool.ts`): what is drawn over a game may offer it sources
+   * of its own, lit by the same rule as the game's (the benchmark's other players, when told).
+   */
+  lights: LightPool;
 }
 
 /** Makes a view drawn over a game: synced after the game's own views, released with the game. */

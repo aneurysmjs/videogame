@@ -3,6 +3,7 @@ import type { Drawer } from '@/modules/game/engine/drawer';
 import type { GpuTimer } from '@/modules/game/engine/gpuTimer';
 import type { LaserPort } from '@/modules/game/lib/cuttables';
 import type { CutPiece } from '@/modules/game/lib/fragments';
+import type { Lighting } from '@/modules/game/lib/quality';
 import {
   addRay,
   costlier,
@@ -31,6 +32,8 @@ export interface FrameStatsParams {
    * GPU, times the GPU, and says what it is and which passes a frame goes through.
    */
   drawer: Pick<Drawer, 'counts' | 'gpuTimer' | 'drawnBy' | 'passes'>;
+  /** The light and shadow the game is drawn with (`lightingOf`): the readout says which. */
+  lighting: Lighting;
   /** What is drawn: its particles and its lights are counted, for a benchmark. */
   scene: THREE.Scene;
   /** The pieces held now: asked only as a report is made. */
@@ -133,6 +136,7 @@ function modelBytesLoaded(): number {
  */
 export function createFrameStats({
   drawer,
+  lighting,
   scene,
   pieces,
   shots,
@@ -241,12 +245,14 @@ export function createFrameStats({
 
       if (report && at >= nextReport) {
         nextReport = at + STATS.every;
-        const { drawCalls, triangles, geometries, textures } = drawer.counts();
+        const { drawCalls, shadowDraws, triangles, geometries, textures } = drawer.counts();
         report({
           frames: frameTimes(frames),
           drawnBy: drawer.drawnBy(),
           passes: drawer.passes(),
+          lighting,
           drawCalls,
+          shadowDraws,
           triangles,
           geometries,
           textures,

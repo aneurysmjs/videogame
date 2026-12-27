@@ -10,6 +10,7 @@ import { createGameViews } from '@/modules/game/engine/gameViews';
 import { createHudReports, type HudEvents } from '@/modules/game/engine/hudReports';
 import { createLaserPort } from '@/modules/game/engine/laserPort';
 import { seesInterface } from '@/modules/game/engine/layers';
+import { createLightPool } from '@/modules/game/engine/lightPool';
 import {
   createPhysicsWorld,
   loadPhysics,
@@ -58,7 +59,7 @@ import { inHand } from '@/modules/game/lib/inventory';
 import type { Look } from '@/modules/game/lib/look';
 import { tiltWithin } from '@/modules/game/lib/mouse';
 import { wrapAngle } from '@/modules/game/lib/orbit';
-import type { Quality } from '@/modules/game/lib/quality';
+import { type Lighting, lightingOf, type Quality } from '@/modules/game/lib/quality';
 import type { DrawnBy } from '@/modules/game/lib/renderer';
 import { NO_TALLY, type PlayedGame, tallyAfter } from '@/modules/game/lib/run';
 import {
@@ -162,6 +163,11 @@ export interface Game {
   passes(): string[] | null;
   /** The device pixels a CSS pixel is drawn with, a side: the device's and the render scale's. */
   pixelRatio(): number;
+  /**
+   * The light and shadow it is drawn with (`lightingOf`): the sun's shadow map and the lights
+   * thrown at once, as the tier asks, or those a game always had on three.js's new renderer.
+   */
+  lighting(): Lighting;
   dispose(): void;
 }
 
@@ -432,6 +438,14 @@ export function createGame(
   let scopeTurn: ScopeTurn | null = null;
   // The library: any recording the editor gives an enemy can be played by its file name.
   const sound = createSoundPlayer(container, { sounds: content.sounds, library: SOUND_FILES });
+  /**
+   * The lights the game throws (her beam's, a flame's, a blast's): as many as the tier has, all
+   * made now and dark until used. three.js's new renderer keeps those a game always had.
+   */
+  const lighting = lightingOf(quality, stage.drawer.nodes);
+  const lightPool = createLightPool(scene, lighting.lights);
+  /** Where the frame is seen from: the lights are given out by what shows from there. */
+  const eye = new THREE.Vector3();
   /** Everything drawn from the state: the player first, who places the camera. */
   const views = createGameViews(scene, {
     setup,
@@ -442,7 +456,7 @@ export function createGame(
     weaponModels,
     store,
     follow,
-    lights: quality.lights,
+    lights: lightPool,
     random,
     fogInLight: stage.drawer.nodes,
     glows: stage.drawer.glows,
@@ -457,6 +471,7 @@ export function createGame(
     events.onStats || events.onFrame
       ? createFrameStats({
           drawer: stage.drawer,
+          lighting,
           scene,
           pieces: () => ({
             pieces: state.fragments.bodies.length,
@@ -702,6 +717,8 @@ export function createGame(
     stats?.syncBegins();
     views.sync(frame);
     overlay?.sync(frame);
+    // Every view has said what would throw light: the pool lights what its rule picks.
+    lightPool.light(camera.getWorldPosition(eye));
     stats?.syncEnded();
     respawned = false;
     // The camera itself stays still, so nothing that turns what is drawn moves the aim ray; the
@@ -789,6 +806,7 @@ export function createGame(
             physics: () => physics,
             fogInLight: stage.drawer.nodes,
             glows: stage.drawer.glows,
+            lights: lightPool,
           })
         : null;
     },
@@ -804,6 +822,7 @@ export function createGame(
     drawnBy: stage.drawnBy,
     passes: stage.drawer.passes,
     pixelRatio: () => renderer.getPixelRatio(),
+    lighting: () => lighting,
 
     dispose() {
       disposed = true;
@@ -813,6 +832,7 @@ export function createGame(
       scopeView.dispose();
       overlay?.dispose();
       overlay = null;
+      lightPool.dispose();
       input.dispose();
       mouse.dispose();
       sound.dispose();

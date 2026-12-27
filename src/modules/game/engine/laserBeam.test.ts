@@ -3,10 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { sliceSolid } from '@/modules/game/engine/fragments';
 import { GLOW } from '@/modules/game/engine/glow';
 import { beamStyleOf, createLaserBeam } from '@/modules/game/engine/laserBeam';
+import { createLightPool } from '@/modules/game/engine/lightPool';
 import { TEST_LASER } from '@/modules/game/lib/fixtures';
 import type { Vec3 } from '@/modules/game/lib/level';
 
 const vec = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
+
+/** The game's pool with one light, a beam's, in `scene`. */
+const poolIn = (scene: THREE.Scene) =>
+  createLightPool(scene, { size: 1, beams: 1, flames: 0, blasts: 0 });
+const EYE = vec(0, 2, 8);
 
 describe('beamStyleOf', () => {
   it("is drawn as its laser's shot says: its colour, its sparks, its width", () => {
@@ -17,30 +23,43 @@ describe('beamStyleOf', () => {
 });
 
 describe('createLaserBeam', () => {
-  it('shows the beam only while there is one, with a light where it lands', () => {
+  it('shows the beam only while there is one, with a light of the game’s where it lands', () => {
     const scene = new THREE.Scene();
-    const beam = createLaserBeam(scene);
+    const lights = poolIn(scene);
+    const [light] = lights.lights();
+    const beam = createLaserBeam(scene, { lights });
     const drawn = scene.children.find((child) => child instanceof THREE.Group) as THREE.Group;
-    const light = scene.children.find(
-      (child) => child instanceof THREE.PointLight,
-    ) as THREE.PointLight;
 
     beam.sync(null, 1 / 60);
+    lights.light(EYE);
     expect(drawn.visible).toBe(false);
     expect(light.intensity).toBe(0);
 
     beam.sync({ origin: vec(0, 1, 0), end: vec(0, 1, -6), striking: true }, 1 / 60);
+    lights.light(EYE);
     expect(drawn.visible).toBe(true);
     expect(light.intensity).toBeGreaterThan(0);
     expect(light.position.z).toBeGreaterThan(-6);
 
     // Into thin air: a beam, but nothing lit.
     beam.sync({ origin: vec(0, 1, 0), end: vec(0, 1, -18), striking: false }, 1 / 60);
+    lights.light(EYE);
     expect(drawn.visible).toBe(true);
     expect(light.intensity).toBe(0);
 
     beam.sync(null, 1 / 60);
+    lights.light(EYE);
     expect(drawn.visible).toBe(false);
+    expect(light.intensity).toBe(0);
+  });
+
+  it('throws no light with no pool: it has none of its own', () => {
+    const scene = new THREE.Scene();
+    const beam = createLaserBeam(scene);
+
+    beam.sync({ origin: vec(0, 1, 0), end: vec(0, 1, -6), striking: true }, 1 / 60);
+    expect(scene.getObjectsByProperty('isPointLight', true)).toEqual([]);
+    beam.dispose();
   });
 
   it('lays the beam from its origin to its end', () => {
@@ -73,10 +92,12 @@ describe('createLaserBeam', () => {
     const plain = new THREE.Scene();
     const asEver = new THREE.Scene();
     const glowing = new THREE.Scene();
+    const plainLights = poolIn(plain);
+    const glowingLights = poolIn(glowing);
     const beams = [
-      createLaserBeam(plain),
+      createLaserBeam(plain, { lights: plainLights }),
       createLaserBeam(asEver, { glows: false }),
-      createLaserBeam(glowing, { glows: true }),
+      createLaserBeam(glowing, { glows: true, lights: glowingLights }),
     ];
 
     expect(colours(plain).length).toBeGreaterThan(3);
@@ -89,9 +110,18 @@ describe('createLaserBeam', () => {
       expect(colour.b).toBeCloseTo(b * GLOW.beam);
     }
     // The light it throws on what it strikes is the world's: no brighter for the bloom.
-    const lightOf = (scene: THREE.Scene) =>
-      scene.children.find((child) => child instanceof THREE.PointLight) as THREE.PointLight;
-    expect(lightOf(glowing).color).toEqual(lightOf(plain).color);
+    const struck = { origin: vec(0, 1, 0), end: vec(0, 1, -6), striking: true };
+    for (const [beam, lights] of [
+      [beams[0], plainLights],
+      [beams[2], glowingLights],
+    ] as const) {
+      beam.sync(struck, 0);
+      lights.light(EYE);
+    }
+    const [lit] = glowingLights.lights();
+    expect(lit.intensity).toBeGreaterThan(0);
+    expect(lit.color).toEqual(plainLights.lights()[0].color);
+    expect(lit.intensity).toBe(plainLights.lights()[0].intensity);
     for (const beam of beams) {
       beam.dispose();
     }
