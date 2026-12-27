@@ -1,12 +1,14 @@
 import { type FC, useSyncExternalStore } from 'react';
 import type { Latest } from '@/lib/createLatest';
 import { cn } from '@/lib/utils';
+import { QUALITIES, type Quality } from '@/modules/game/lib/quality';
 import { DEFAULT_RENDERER, fellBack, type RendererChoice } from '@/modules/game/lib/renderer';
 import type { GameStats } from '@/modules/game/lib/stats';
 import {
   type StudioMessageKey,
   useStudioTranslation,
 } from '@/modules/studio/hooks/useStudioTranslation';
+import { QUALITY_KEYS } from '@/modules/studio/lib/qualityText';
 
 interface StatsReadoutProps {
   /** The game's latest report (`GameEvents.onStats`), `null` before the first. */
@@ -16,6 +18,11 @@ interface StatsReadoutProps {
    * be it where it is not (WebGPU asked for in a browser without one, any choice on a phone).
    */
   renderer?: RendererChoice;
+  /**
+   * What the game was asked to be drawn with (`lib/quality.ts`): the medium tier unless given.
+   * A tier's pipeline is said not to run where it does not (three.js's new renderer has none).
+   */
+  quality?: Quality;
   className?: string;
 }
 
@@ -30,7 +37,8 @@ function thousands(count: number): string {
 
 /**
  * What the game costs as it runs, for the admin: what draws it (three.js's renderer and the
- * browser's API it draws through), frame time over the last second (average and
+ * browser's API it draws through), its tier with its render scale and the pipeline's passes a
+ * frame goes through, frame time over the last second (average and
  * worst), the loop's own work in it and its three parts (the rules, the views, the renderer), the
  * GPU's own time where the browser times it, steps per frame, what the renderer holds, and the
  * laser's work (the triangles its pieces hold, its last cut, the rays of its costliest step). A new
@@ -40,6 +48,7 @@ function thousands(count: number): string {
 export const StatsReadout: FC<StatsReadoutProps> = ({
   stats,
   renderer = DEFAULT_RENDERER,
+  quality = QUALITIES.medium,
   className,
 }) => {
   const { t } = useStudioTranslation();
@@ -49,7 +58,7 @@ export const StatsReadout: FC<StatsReadoutProps> = ({
     return null;
   }
 
-  const { frames, drawnBy } = latest;
+  const { frames, drawnBy, passes } = latest;
   /** A time already in milliseconds, with its unit. */
   const ms = (value: string) => t('game.stats.milliseconds', { value });
   const rows: [StudioMessageKey, string][] = [
@@ -61,6 +70,20 @@ export const StatsReadout: FC<StatsReadoutProps> = ({
             ...drawnBy,
           })
         : t('game.stats.renderer_starting'),
+    ],
+    [
+      'game.stats.quality',
+      t('game.stats.quality_value', {
+        tier: t(QUALITY_KEYS[quality.tier].label),
+        scale: quality.renderScale,
+      }),
+    ],
+    [
+      'game.stats.passes',
+      passes
+        ? passes.join(' · ')
+        : // Asked for and not run: the renderer that draws has no pipeline.
+          t(quality.passes ? 'game.stats.passes_unsupported' : 'common.none'),
     ],
     [
       'game.stats.frame',

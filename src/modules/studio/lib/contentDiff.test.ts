@@ -54,7 +54,14 @@ describe('tunedContent', () => {
 });
 
 describe('lookChanges', () => {
-  const LOOK: Look = { curve: 'soft', exposure: 1, environment: 0.5, sky: 0.5, sun: 2 };
+  const LOOK: Look = {
+    ...LOOK_BEFORE,
+    curve: 'soft',
+    exposure: 1,
+    environment: 0.5,
+    sky: 0.5,
+    sun: 2,
+  };
   const FILE: LookDefinition = { notes: 'Why the look is as it is.', look: LOOK };
 
   it('finds nothing to change while the look is the file’s, in whatever object', () => {

@@ -8,12 +8,14 @@ import type { MakeDrawer } from '@/modules/game/engine/drawer';
 import type { BeginRunParams, GameRun, GameRuns } from '@/modules/game/hooks/useGameRuns';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { DEFAULT_LOOK } from '@/modules/game/infra/look';
+import { QUALITY_STORAGE_KEY } from '@/modules/game/infra/quality.storage';
 import type { PersonalBest } from '@/modules/game/infra/runs.types';
 import type { FinishedRun } from '@/modules/game/infra/runsRepository';
 import type { Loadout } from '@/modules/game/lib/content';
 import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import { defaultCharacter, defaultLoadout } from '@/modules/game/lib/loadout';
 import { type Look, LOOK_BEFORE } from '@/modules/game/lib/look';
+import { QUALITIES, type Quality, qualityOf } from '@/modules/game/lib/quality';
 import type { PlayedGame, RunEnding } from '@/modules/game/lib/run';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { weaponOf } from '@/modules/game/lib/weaponRegistry';
@@ -37,6 +39,8 @@ const game = vi.hoisted(() => ({
   played: { enemiesDown: 0, deaths: 0, gameSeconds: 0 } as PlayedGame,
   /** What each game was given to make its renderer with, in the order they were made. */
   drawers: [] as (MakeDrawer | undefined)[],
+  /** What each game was told to be drawn with, in the order they were made. */
+  qualities: [] as (Quality | undefined)[],
   dispose: vi.fn<() => void>(),
 }));
 vi.mock('@/modules/game/engine/createGame', () => ({
@@ -47,6 +51,7 @@ vi.mock('@/modules/game/engine/createGame', () => ({
     game.loadouts.push(options.loadout);
     game.looks.push(options.look);
     game.drawers.push(options.drawer);
+    game.qualities.push(options.quality);
     return {
       setTuning: game.setTuning,
       setLook: game.setLook,
@@ -74,6 +79,8 @@ beforeEach(() => {
   game.loadouts = [];
   game.looks = [];
   game.drawers = [];
+  game.qualities = [];
+  localStorage.clear();
   game.played = { enemiesDown: 0, deaths: 0, gameSeconds: 0 };
   game.dispose.mockClear();
   game.play.mockClear();
@@ -484,6 +491,38 @@ const CANNOT_START = 'The game couldn’t start. Your browser may not support We
 const makeDrawer: MakeDrawer = () => {
   throw new Error('no renderer is made here');
 };
+
+describe('GameView, the tier it is drawn with', () => {
+  it('hands the engine none of its own: the engine reads the player’s as it makes the game', async () => {
+    // Whatever this browser keeps: the page that shows the game carries nothing of the tiers
+    // (`storedQuality`, in the engine's chunk).
+    localStorage.setItem(QUALITY_STORAGE_KEY, 'high');
+
+    render(<GameView />);
+    await vi.waitFor(() => expect(game.made).toBe(1));
+
+    expect(game.qualities).toEqual([undefined]);
+  });
+
+  it('draws it with what it is given (the editor’s), whatever this browser keeps', async () => {
+    localStorage.setItem(QUALITY_STORAGE_KEY, 'low');
+    const scaled = qualityOf('high', 0.75);
+
+    const view = render(<GameView quality={scaled} />);
+    await vi.waitFor(() => expect(game.made).toBe(1));
+    expect(game.qualities).toEqual([scaled]);
+
+    // The same one handed over again starts nothing; another does.
+    view.rerender(<GameView quality={scaled} />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(game.made).toBe(1);
+
+    view.rerender(<GameView quality={QUALITIES.high} />);
+    await vi.waitFor(() => expect(game.made).toBe(2));
+    expect(game.qualities).toEqual([scaled, QUALITIES.high]);
+    expect(game.dispose).toHaveBeenCalledOnce();
+  });
+});
 
 describe('GameView, the renderer it is given', () => {
   /** A failure is logged as well as shown: kept out of the tests' own output. */

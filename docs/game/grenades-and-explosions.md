@@ -88,7 +88,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     editor's fastest nothing was dropped (432 clouds at most, 195 bright).
   - **Its light is a pool made at the start, dark when unused** (`BLAST_LIGHTS`, 2: adding a
     light recompiles every material, so none is added per blast). The youngest blasts throw them,
-    in their fire's colour, fading in 0.45 s. **None on a low tier** (`lowTier`): each point light
+    in their fire's colour, fading in 0.45 s. **None on the low tier** (`Quality.lights`, `lib/quality.ts`): each point light
     is worked out for every pixel of every lit surface, even at intensity 0, and the glow on the
     ground stands in for it there.
   - **A rocket's looks the same** (since 2026-12-20, the owner's "make the explosion real"): its

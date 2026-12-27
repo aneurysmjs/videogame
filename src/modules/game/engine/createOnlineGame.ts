@@ -8,6 +8,7 @@ import {
 import type { MakeDrawer } from '@/modules/game/engine/drawer';
 import { createFollowCamera } from '@/modules/game/engine/followCamera';
 import { createKeyboardInput } from '@/modules/game/engine/input';
+import { seesInterface } from '@/modules/game/engine/layers';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
 import { createStage } from '@/modules/game/engine/stage';
 import {
@@ -19,6 +20,7 @@ import { characterModel } from '@/modules/game/infra/characterModels';
 import { CONTENT } from '@/modules/game/infra/content';
 import { DEFAULT_LOOK } from '@/modules/game/infra/look';
 import { modelFileSize, propModelsOf, weaponModelsOf } from '@/modules/game/infra/propModels';
+import { storedQuality } from '@/modules/game/infra/quality.storage';
 import { type Clock, START_CLOCK, STEP, tick } from '@/modules/game/lib/clock';
 import { type Content, defaultTuning, levelOf } from '@/modules/game/lib/content';
 import { applyControls, headingToward } from '@/modules/game/lib/controls';
@@ -54,6 +56,7 @@ import {
 } from '@/modules/game/lib/onlineClient/prediction';
 import type { FrameNote } from '@/modules/game/lib/onlineClient/report';
 import type { PlayerState } from '@/modules/game/lib/physics';
+import type { Quality } from '@/modules/game/lib/quality';
 import { aimPoint } from '@/modules/game/lib/shooting';
 import { carriedOf } from '@/modules/game/lib/weaponRegistry';
 
@@ -148,13 +151,17 @@ export interface CreateOnlineGameParams {
   content?: Content;
   /** The page's store of files, shared; without one, the game makes its own. */
   assets?: AssetStore;
-  /** Draw as a phone can: no shadows. Unless told, a device whose main pointer is a finger. */
-  lowTier?: boolean;
+  /**
+   * How much of the picture it is drawn with (`lib/quality.ts`), as single-player's is. Unless
+   * told, the tier the player picked, as this browser keeps it now (`storedQuality`), and with
+   * none kept the device's own (`low` where the main pointer is a finger).
+   */
+  quality?: Quality;
   /** The look the picture is drawn with: single-player's (`DEFAULT_LOOK`) unless given. */
   look?: Look;
   /**
    * What makes the renderer it is drawn by (`engine/drawer.ts`): today's `WebGLRenderer` unless
-   * given, and on the low tier whatever is given.
+   * given, and whatever is given where the quality keeps today's (the low tier).
    */
   drawer?: MakeDrawer;
 }
@@ -184,7 +191,7 @@ export function createOnlineGame(
     events = {},
     content = CONTENT,
     assets,
-    lowTier = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+    quality = storedQuality(),
     look: picture = DEFAULT_LOOK,
     drawer,
   }: CreateOnlineGameParams,
@@ -201,7 +208,7 @@ export function createOnlineGame(
     props: content.props,
     models: propModelsOf(content.props),
     store,
-    lowTier,
+    quality,
     look: picture,
     drawer,
     onFailure: (error) => events.onFailure?.(error),
@@ -219,6 +226,8 @@ export function createOnlineGame(
     blocks: level.blocks,
   });
   const { camera } = follow;
+  // As single-player's sees: the interface with the world (`engine/layers.ts`).
+  seesInterface(camera);
   stage.fit(camera);
 
   // Every seat is drawn as she is: her model, the first weapon of her own loadout.
@@ -437,7 +446,7 @@ export function createOnlineGame(
       }
     }
     stage.drawer.ahead(scene);
-    renderer.render(scene, camera);
+    stage.drawer.draw(scene, camera);
   });
 
   return {

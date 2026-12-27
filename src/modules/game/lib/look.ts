@@ -4,7 +4,11 @@ import type { Fields } from '@/modules/game/lib/tuning';
 /**
  * The look of the picture: how the light the scene gives off becomes the colours on the screen
  * (a tone curve and an exposure), how much the surroundings light and are reflected (the
- * environment), and how strong the two lights are.
+ * environment), how strong the two lights are, and what the pipeline's passes do to a frame on
+ * the high tier (`lib/quality.ts`, `engine/pipeline.ts`): how far what glows spreads (bloom), how
+ * dark corners and creases get (ambient occlusion), and the grading (contrast and saturation).
+ * Without the pipeline (the other tiers, three.js's new renderer) the passes' numbers are read
+ * by nothing.
  *
  * **Only seen.** No rule reads it, and it is no part of what a run is scored on: it has a file of
  * its own (`content/look.json`, read by `infra/look.ts`) outside `Content` and `Tuning`, so
@@ -36,6 +40,18 @@ export interface LookSettings {
   sky: number;
   /** The strength of the sun, which casts the shadows. */
   sun: number;
+  /** Bloom: how much of the light past the threshold is spread round it. 0 for none. */
+  bloom: number;
+  /** Bloom: how far it spreads, from tight round its source (0) to wide (1). */
+  bloomRadius: number;
+  /** Bloom: how bright light has to be to spread, in whites: 1 is the screen's white. */
+  bloomThreshold: number;
+  /** Ambient occlusion: how dark corners and creases get. 0 for none. */
+  occlusion: number;
+  /** Grading: how far light is pushed from middle grey. 1 leaves it. */
+  contrast: number;
+  /** Grading: how much colour there is. 1 leaves it, 0 is grey. */
+  saturation: number;
 }
 
 export interface Look extends LookSettings {
@@ -45,7 +61,8 @@ export interface Look extends LookSettings {
 /**
  * The picture as it was before it had a curve or an environment: light past white clips, nothing
  * is reflected, and the two lights are as strong as they were. Kept one setting away until the
- * new look is accepted, so the two can be compared in the same build.
+ * new look is accepted, so the two can be compared in the same build. The pipeline's passes do
+ * nothing in it: no bloom, no ambient occlusion, a grading that leaves light as it is.
  */
 export const LOOK_BEFORE: Look = {
   curve: 'none',
@@ -53,6 +70,12 @@ export const LOOK_BEFORE: Look = {
   environment: 0,
   sky: 1.2,
   sun: 2,
+  bloom: 0,
+  bloomRadius: 0.5,
+  bloomThreshold: 1,
+  occlusion: 0,
+  contrast: 1,
+  saturation: 1,
 };
 
 /** A row for each of the look's numbers: the editor's sliders and the schema are built from it. */
@@ -92,6 +115,60 @@ export const LOOK_FIELDS: Fields<LookSettings> = [
     max: 8,
     step: 0.05,
     unit: '',
+  },
+  {
+    key: 'bloom',
+    label: 'look.bloom.label',
+    hint: 'look.bloom.hint',
+    min: 0,
+    max: 2,
+    step: 0.05,
+    unit: '×',
+  },
+  {
+    key: 'bloomRadius',
+    label: 'look.bloomRadius.label',
+    hint: 'look.bloomRadius.hint',
+    min: 0,
+    max: 1,
+    step: 0.05,
+    unit: '',
+  },
+  {
+    key: 'bloomThreshold',
+    label: 'look.bloomThreshold.label',
+    hint: 'look.bloomThreshold.hint',
+    min: 0,
+    max: 4,
+    step: 0.05,
+    unit: '×',
+  },
+  {
+    key: 'occlusion',
+    label: 'look.occlusion.label',
+    hint: 'look.occlusion.hint',
+    min: 0,
+    max: 1,
+    step: 0.05,
+    unit: '',
+  },
+  {
+    key: 'contrast',
+    label: 'look.contrast.label',
+    hint: 'look.contrast.hint',
+    min: 0.5,
+    max: 1.5,
+    step: 0.01,
+    unit: '×',
+  },
+  {
+    key: 'saturation',
+    label: 'look.saturation.label',
+    hint: 'look.saturation.hint',
+    min: 0,
+    max: 2,
+    step: 0.01,
+    unit: '×',
   },
 ];
 

@@ -122,6 +122,11 @@ export interface GameStats {
   frames: FrameTimes;
   /** What is drawing (`lib/renderer.ts`), or `null` while its renderer has not started. */
   drawnBy: DrawnBy | null;
+  /**
+   * The pipeline's passes a frame goes through, by name and in order (`engine/pipeline.ts`), or
+   * `null` with no pipeline: a tier that asks for none, or a renderer that has none.
+   */
+  passes: readonly string[] | null;
   /** Draw calls and triangles in the last frame. */
   drawCalls: number;
   triangles: number;

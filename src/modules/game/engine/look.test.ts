@@ -10,7 +10,14 @@ import {
 import { type Look, LOOK_BEFORE } from '@/modules/game/lib/look';
 import { lightOf } from '@/modules/game/lib/sky';
 
-const LOOK: Look = { curve: 'soft', exposure: 1.2, environment: 0.4, sky: 0.5, sun: 2.5 };
+const LOOK: Look = {
+  ...LOOK_BEFORE,
+  curve: 'soft',
+  exposure: 1.2,
+  environment: 0.4,
+  sky: 0.5,
+  sun: 2.5,
+};
 
 /** The surroundings three.js would make from a picture of them: it has no WebGL here. */
 function fakeEnvironments() {

@@ -4,8 +4,10 @@ import { I18nextProvider } from 'react-i18next';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { getI18n } from '@/lib/i18n';
 import { CONTENT, GAME_LEVEL } from '@/modules/game/infra/content';
+import { QUALITY_STORAGE_KEY } from '@/modules/game/infra/quality.storage';
 import type { Content } from '@/modules/game/lib/content';
 import { TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
+import { QUALITIES, qualityOf, RENDER_SCALE } from '@/modules/game/lib/quality';
 import type { FrameCounts, MeasuredFrame } from '@/modules/game/lib/stats';
 import { BenchTab, type StartBench } from '@/modules/studio/components/BenchTab';
 import { Workbench } from '@/modules/studio/components/Workbench';
@@ -76,7 +78,7 @@ const FRAMES: MeasuredFrame[] = Array.from({ length: PLAN.steps }, (_, index) =>
 });
 
 const RESULT: BenchResult = {
-  version: 2,
+  version: 3,
   at: '2026-12-25T12:00:00.000Z',
   commit: null,
   scene: 'solo',
@@ -95,6 +97,7 @@ const RESULT: BenchResult = {
     gpu: 'Test GPU',
     gpuTimer: 'EXT_disjoint_timer_query_webgl2',
   },
+  quality: { tier: 'medium', renderScale: 1, pixelRatio: 1, pipeline: 'off', passes: null },
   page: { userAgent: 'test', width: 1920, height: 1080, isolated: false },
   start: {
     created: 0.1,
@@ -324,6 +327,143 @@ describe('the Benchmark tab', () => {
       expect(held.params().renderer).toBe(renderer);
     },
   );
+
+  it('draws a run with the medium tier at its own scale, whatever tier this browser keeps', async () => {
+    localStorage.setItem(QUALITY_STORAGE_KEY, 'low');
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+
+    expect(form().getByRole('combobox', { name: 'Quality tier' })).toHaveTextContent('Medium');
+    expect(form().getByLabelText('Render scale')).toHaveValue('');
+    await runWith(user, held);
+
+    // A run is the same run for anyone: the tier as it ships, the very object.
+    expect(held.params().quality).toBe(QUALITIES.medium);
+    localStorage.clear();
+  });
+
+  it.each([
+    ['Low', 'low', /what a phone is given/],
+    ['High', 'high', /the new renderer has no pipeline/],
+  ] as const)(
+    'runs on the %s tier when it is picked, and says what it draws',
+    async (label, tier, hint) => {
+      const user = userEvent.setup();
+      const held = heldRun();
+      render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+
+      await pick(user, 'Quality tier', label);
+
+      expect(form().getByText(hint)).toBeInTheDocument();
+      await runWith(user, held);
+      expect(held.params().quality).toBe(QUALITIES[tier]);
+    },
+  );
+
+  it('runs at the render scale typed, on the tier picked', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+
+    await pick(user, 'Quality tier', 'High');
+    await user.type(form().getByLabelText('Render scale'), '0.75');
+    await runWith(user, held);
+
+    expect(held.params().quality).toEqual(qualityOf('high', 0.75));
+  });
+
+  it('runs nothing at a render scale no admin may set, and says what one is', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+    const scale = form().getByLabelText('Render scale');
+
+    for (const typed of ['0.2', 'half', '3']) {
+      await user.clear(scale);
+      await user.type(scale, typed);
+      await user.click(form().getByRole('button', { name: 'Run the benchmark' }));
+
+      expect(
+        await form().findByText(
+          `A number from ${RENDER_SCALE.min} to ${RENDER_SCALE.max}, or nothing.`,
+        ),
+      ).toBeInTheDocument();
+      expect(scale).toBeInvalid();
+    }
+    expect(held.start).not.toHaveBeenCalled();
+  });
+
+  it('keeps the tier and the render scale as they are while a run goes on', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+
+    await runWith(user, held);
+
+    expect(form().getByRole('combobox', { name: 'Quality tier' })).toBeDisabled();
+    expect(form().getByLabelText('Render scale')).toBeDisabled();
+  });
+
+  it('names the tier a run was drawn with, its scale, the pixels it gave and its passes', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+
+    await runWith(user, held);
+    held.finish(OUTCOME);
+    const report = await findReport();
+
+    expect(fact(report, 'Quality')).toBe('Medium · × 1 (1 device pixels a CSS pixel)');
+    expect(fact(report, 'Passes')).toBe('None');
+  });
+
+  it('names the passes of a run on the high tier, in the order a frame went through them', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+    const high: BenchResult = {
+      ...RESULT,
+      quality: {
+        tier: 'high',
+        renderScale: 0.75,
+        pixelRatio: 1.5,
+        pipeline: 'on',
+        passes: ['world', 'copy', 'bloom', 'output'],
+      },
+    };
+
+    await runWith(user, held);
+    held.finish({ ...OUTCOME, result: high });
+    const report = await findReport();
+
+    expect(fact(report, 'Quality')).toBe('High · × 0.75 (1.5 device pixels a CSS pixel)');
+    expect(fact(report, 'Passes')).toBe('world · copy · bloom · output');
+  });
+
+  it('says so where the high tier was asked for and what drew the run has no pipeline', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+    const unsupported: BenchResult = {
+      ...RESULT,
+      renderer: { ...RESULT.renderer, asked: 'webgl2', name: 'WebGPURenderer' },
+      quality: {
+        tier: 'high',
+        renderScale: 1,
+        pixelRatio: 1,
+        pipeline: 'unsupported',
+        passes: null,
+      },
+    };
+
+    await runWith(user, held);
+    held.finish({ ...OUTCOME, result: unsupported });
+    const report = await findReport();
+
+    expect(fact(report, 'Quality')).toBe('High · × 1 (1 device pixels a CSS pixel)');
+    expect(fact(report, 'Passes')).toBe('None: no pipeline on this renderer');
+  });
 
   it('keeps the renderer picked as it is while a run goes on', async () => {
     const user = userEvent.setup();

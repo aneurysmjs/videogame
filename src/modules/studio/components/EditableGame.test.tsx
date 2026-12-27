@@ -8,8 +8,10 @@ import type { MakeDrawer } from '@/modules/game/engine/drawer';
 import type { MakeOverlay } from '@/modules/game/engine/frame';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { DEFAULT_LOOK } from '@/modules/game/infra/look';
+import { QUALITY_STORAGE_KEY, saveQualityTier } from '@/modules/game/infra/quality.storage';
 import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import { type Look, LOOK_BEFORE, LOOK_FIELDS } from '@/modules/game/lib/look';
+import { QUALITIES, type Quality, qualityOf, RENDER_SCALE } from '@/modules/game/lib/quality';
 import type { RendererChoice } from '@/modules/game/lib/renderer';
 import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
@@ -18,6 +20,7 @@ import { type StudioMessageKey, studioT } from '@/modules/studio/hooks/useStudio
 import type { TuningDraftSaver } from '@/modules/studio/hooks/useTuningDraftSaver';
 import { loadLook, saveLook } from '@/modules/studio/infra/look.storage';
 import { loadRenderer, saveRenderer } from '@/modules/studio/infra/renderer.storage';
+import { loadRenderScale, saveRenderScale } from '@/modules/studio/infra/renderScale.storage';
 
 /** The game stands in (jsdom has no WebGL): the test reports to the page as the game would. */
 const game = vi.hoisted(() => ({
@@ -47,11 +50,14 @@ vi.mock('@/modules/game/engine/createGame', () => ({
 // The renderers' code stands in: today's needs none, and each other is a thing of its own here.
 const drawers = vi.hoisted(() => ({
   asked: [] as string[],
+  /** What each was asked to draw with, in the order they were asked. */
+  qualities: [] as Quality[],
   made: {} as Record<string, MakeDrawer>,
 }));
 vi.mock('@/modules/game/infra/loadDrawer', () => ({
-  loadDrawer: async (choice: RendererChoice): Promise<MakeDrawer | undefined> => {
+  loadDrawer: async (choice: RendererChoice, quality: Quality): Promise<MakeDrawer | undefined> => {
     drawers.asked.push(choice);
+    drawers.qualities.push(quality);
     if (choice === 'classic') {
       return undefined;
     }
@@ -137,12 +143,14 @@ const STATS: GameStats = {
   rays: { count: 12, time: 0.0096 },
   modelBytes: 10_700_000,
   drawnBy: { renderer: 'WebGLRenderer', backend: 'WebGL 2' },
+  passes: null,
 };
 
 beforeEach(() => {
   game.events = null;
   game.made = [];
   drawers.asked = [];
+  drawers.qualities = [];
   game.setTuning.mockClear();
   game.setLook.mockClear();
   game.setOverlay.mockClear();
@@ -476,6 +484,115 @@ describe('EditableGame', () => {
     await vi.waitFor(() => expect(game.made).toHaveLength(3));
     expect(game.made[2].drawer).toBeUndefined();
     expect(loadRenderer()).toBe('classic');
+  });
+
+  it('draws the game with this browser’s tier, at the render scale the editor kept', async () => {
+    const view = render(
+      <TooltipProvider>
+        <EditableGame />
+      </TooltipProvider>,
+    );
+    await vi.waitFor(() => expect(game.made).toHaveLength(1));
+    // Nothing kept: the device's own tier, as it ships.
+    expect(game.made[0].quality).toBe(QUALITIES.medium);
+    view.unmount();
+
+    saveQualityTier('high');
+    saveRenderScale(0.75);
+    render(
+      <TooltipProvider>
+        <EditableGame />
+      </TooltipProvider>,
+    );
+    await vi.waitFor(() => expect(game.made).toHaveLength(2));
+    expect(game.made[1].quality).toEqual(qualityOf('high', 0.75));
+    // What fetches the renderer is told the same: the low tier fetches no other.
+    expect(drawers.qualities).toEqual([QUALITIES.medium, qualityOf('high', 0.75)]);
+  });
+
+  it('makes the game again on the tier picked in the editor: the player’s own preference', async () => {
+    const user = userEvent.setup();
+    await openEditor();
+    const section = screen.getByRole('region', { name: 'Renderer' });
+    expect(game.made).toHaveLength(1);
+
+    await user.click(within(section).getByRole('combobox', { name: 'Quality tier' }));
+    await user.click(await screen.findByRole('option', { name: 'High' }));
+
+    await vi.waitFor(() => expect(game.made).toHaveLength(2));
+    expect(game.made[1].quality).toBe(QUALITIES.high);
+    // Kept where the Preferences page keeps it, not with the studio's own.
+    expect(localStorage.getItem(QUALITY_STORAGE_KEY)).toBe('high');
+    // Only what it is drawn with changed.
+    expect(game.made[1].tuning).toBe(game.made[0].tuning);
+    expect(game.made[1].drawer).toBe(game.made[0].drawer);
+  });
+
+  it('makes the game again at the render scale set in the editor, and keeps it in this browser', async () => {
+    const user = userEvent.setup();
+    await openEditor();
+    const section = screen.getByRole('region', { name: 'Renderer' });
+
+    (await findSlider('Render scale', 'Renderer')).focus();
+    await user.keyboard('{ArrowLeft}');
+
+    await vi.waitFor(() => expect(game.made).toHaveLength(2));
+    expect(game.made[1].quality?.tier).toBe('medium');
+    expect(game.made[1].quality?.renderScale).toBeCloseTo(1 - RENDER_SCALE.step, 9);
+    expect(loadRenderScale()).toBeCloseTo(1 - RENDER_SCALE.step, 9);
+    // The player's tier is as it was: the scale is the studio's alone.
+    expect(localStorage.getItem(QUALITY_STORAGE_KEY)).toBeNull();
+
+    // Its reset goes back to the tier's own, and that is a new game too.
+    await user.click(within(section).getByRole('button', { name: 'Reset all Renderer settings' }));
+    await vi.waitFor(() => expect(game.made).toHaveLength(3));
+    expect(game.made[2].quality).toBe(QUALITIES.medium);
+    expect(loadRenderScale()).toBeNull();
+  });
+
+  it('says over the game which tier draws it, at what scale, through which passes', async () => {
+    saveQualityTier('high');
+    saveRenderScale(0.75);
+    render(
+      <TooltipProvider>
+        <EditableGame />
+      </TooltipProvider>,
+    );
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+
+    act(() => game.events?.onStats?.({ ...STATS, passes: ['world', 'copy', 'bloom', 'output'] }));
+
+    const readout = await screen.findByRole('region', { name: 'Performance' });
+    expect(within(readout).getByText('Quality').nextElementSibling).toHaveTextContent(
+      'High · × 0.75',
+    );
+    expect(within(readout).getByText('Passes').nextElementSibling).toHaveTextContent(
+      'world · copy · bloom · output',
+    );
+  });
+
+  it('says so over a game on the new renderer, which has no pipeline for the high tier', async () => {
+    saveQualityTier('high');
+    saveRenderer('webgl2');
+    render(
+      <TooltipProvider>
+        <EditableGame />
+      </TooltipProvider>,
+    );
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+
+    act(() =>
+      game.events?.onStats?.({
+        ...STATS,
+        drawnBy: { renderer: 'WebGPURenderer', backend: 'WebGL 2' },
+        passes: null,
+      }),
+    );
+
+    const readout = await screen.findByRole('region', { name: 'Performance' });
+    expect(within(readout).getByText('Passes').nextElementSibling).toHaveTextContent(
+      'None: no pipeline on this renderer',
+    );
   });
 
   it('makes no game again for anything else the editor changes', async () => {

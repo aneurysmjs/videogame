@@ -9,6 +9,7 @@ import { modelFileSize } from '@/modules/game/infra/propModels';
 import { STEP } from '@/modules/game/lib/clock';
 import { type Content, defaultTuning } from '@/modules/game/lib/content';
 import { chance } from '@/modules/game/lib/hash';
+import { type Quality, QUALITIES } from '@/modules/game/lib/quality';
 import { DEFAULT_RENDERER, type DrawnBy, type RendererChoice } from '@/modules/game/lib/renderer';
 import type { FrameCounts, GpuTime, MeasuredFrame } from '@/modules/game/lib/stats';
 import { gameSetup } from '@/modules/game/lib/step/setup';
@@ -25,6 +26,7 @@ import {
   BENCH_PLAYERS,
   benchLoadout,
   type BenchPlan,
+  benchQuality,
   type BenchRenderer,
   type BenchResult,
   benchSamples,
@@ -57,7 +59,7 @@ export interface BenchEngine {
   /** The physics engine, started. */
   loadPhysics(): Promise<RapierModule>;
   /** What makes the renderer chosen, its code fetched: nothing for today's (`loadDrawer`). */
-  loadDrawer(choice: RendererChoice): Promise<MakeDrawer | undefined>;
+  loadDrawer(choice: RendererChoice, quality: Quality): Promise<MakeDrawer | undefined>;
 }
 
 const ENGINE: BenchEngine = {
@@ -110,6 +112,11 @@ export interface BenchRunParams {
   plan: BenchPlan;
   /** What draws it: today's renderer unless given. */
   renderer?: RendererChoice;
+  /**
+   * How much of the picture it is drawn with (`lib/quality.ts`): the medium tier unless given,
+   * whatever the device (a run is the same run on any).
+   */
+  quality?: Quality;
   /** What it is played with: what ships, as it is tuned, unless given. */
   content?: Content;
   tuning?: Tuning;
@@ -220,6 +227,7 @@ export function startBenchRun({
   seed,
   plan,
   renderer: asked = DEFAULT_RENDERER,
+  quality = QUALITIES.medium,
   content = CONTENT,
   tuning = defaultTuning(content),
   commit = null,
@@ -247,7 +255,10 @@ export function startBenchRun({
 
   async function begin() {
     const began = performance.now();
-    const [rapier, drawer] = await Promise.all([engine.loadPhysics(), engine.loadDrawer(asked)]);
+    const [rapier, drawer] = await Promise.all([
+      engine.loadPhysics(),
+      engine.loadDrawer(asked, quality),
+    ]);
     if (over) {
       return;
     }
@@ -409,7 +420,7 @@ export function startBenchRun({
       const canvas = canvasOf();
       const players = BENCH_PLAYERS[scene];
       const result: Omit<BenchResult, 'renderer'> = {
-        version: 2,
+        version: 3,
         at: new Date().toISOString(),
         commit,
         scene,
@@ -420,6 +431,11 @@ export function startBenchRun({
         character: loadout.character,
         seed,
         plan,
+        quality: benchQuality({
+          quality,
+          pixelRatio: game.pixelRatio(),
+          passes: game.passes(),
+        }),
         page: {
           userAgent: navigator.userAgent,
           width: canvas?.width ?? 0,
@@ -491,7 +507,7 @@ export function startBenchRun({
       enemyMode: mode,
       // Nobody goes down: a run is the same fight to its end.
       untouchable: true,
-      lowTier: false,
+      quality,
       controls: createBenchControls({ plan, seat: seats[0] }),
       frameTime: STEP,
       random,

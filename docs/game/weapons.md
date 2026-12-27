@@ -1231,7 +1231,7 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `createRocketView` draws a rocket as closed solids (body, nose, nozzle,
     fins) in its launcher's look, turned as the world turns it. While its motor burns, an unlit
     flame shows behind it, a light flickers at its nozzle in its `shot` colour (one at a time,
-    the youngest rocket's, from a pool made with the game: none on a low tier), and it leaves
+    the youngest rocket's, from a pool made with the game: none on the low tier), and it leaves
     smoke (`ROCKET_TRAIL` in `lib/trail.ts`: a puff every 35 cm, lasting 1.8 s, from a pool of
     400 in one draw call), which lingers where it was left after the motor is out or the rocket
     gone. Its blast is drawn by the explosions' view, as a grenade's is (see Explosions), and

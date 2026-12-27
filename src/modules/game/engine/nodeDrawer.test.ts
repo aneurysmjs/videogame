@@ -5,6 +5,8 @@ import { letFade } from '@/modules/game/engine/fade';
 import { type NodeBackend, nodeDrawer } from '@/modules/game/engine/nodeDrawer';
 import { softToneMapping } from '@/modules/game/engine/nodes';
 import { isStandIn } from '@/modules/game/engine/standIn';
+import { LOOK_BEFORE } from '@/modules/game/lib/look';
+import { QUALITIES, type QualityPasses } from '@/modules/game/lib/quality';
 
 /** What three.js's new renderer was made with. */
 interface MadeWith {
@@ -123,6 +125,8 @@ interface MadeOptions {
   timed?: boolean;
   /** Whether the browser has WebGPU: without it three.js draws through its WebGL 2. */
   webgpu?: boolean;
+  /** The pipeline's passes its tier asks for (`lib/quality.ts`): none unless given. */
+  passes?: QualityPasses | null;
 }
 
 interface Made {
@@ -135,10 +139,19 @@ interface Made {
 }
 
 /** A drawer made as the stage makes one, and its renderer. */
-function made({ backend = 'webgpu', timed = false, webgpu = true }: MadeOptions = {}): Made {
+function made({
+  backend = 'webgpu',
+  timed = false,
+  webgpu = true,
+  passes = null,
+}: MadeOptions = {}): Made {
   three.webgpu = webgpu && backend === 'webgpu';
   const failures: unknown[] = [];
-  const drawer = nodeDrawer(backend)({ timed, onFailure: (error) => failures.push(error) });
+  const drawer = nodeDrawer(backend)({
+    timed,
+    passes,
+    onFailure: (error) => failures.push(error),
+  });
   const start = three.start!;
   const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -474,6 +487,25 @@ describe('nodeDrawer, what it counts and times', () => {
     // This context has no timer: none, and never three.js's pass times.
     expect(drawer.gpuTimer()).toBeNull();
     expect(asked).toEqual(['EXT_disjoint_timer_query_webgl2']);
+  });
+});
+
+describe('nodeDrawer, a tier with a pipeline', () => {
+  it('has no pipeline, whatever passes its tier asks for: a frame is one draw, and nothing glows', () => {
+    const { drawer, renderer } = made({ passes: QUALITIES.high.passes });
+
+    drawer.draw(new THREE.Scene(), new THREE.PerspectiveCamera());
+
+    expect(drawer.passes()).toBeNull();
+    expect(drawer.glows).toBe(false);
+    expect(renderer.drawn).toHaveLength(1);
+  });
+
+  it('takes a look’s passes’ numbers without a word: it has nothing to set them on', () => {
+    const { drawer } = made({ passes: QUALITIES.high.passes });
+
+    expect(() => drawer.setLook({ ...LOOK_BEFORE, bloom: 1, occlusion: 1 })).not.toThrow();
+    expect(drawer.passes()).toBeNull();
   });
 });
 

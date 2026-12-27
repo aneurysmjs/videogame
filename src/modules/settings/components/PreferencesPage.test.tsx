@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiConfig } from '@/lib/apiConfig';
@@ -10,6 +10,7 @@ import { AuthProvider } from '@/modules/auth/components/AuthProvider';
 import type { SyncAccountParams } from '@/modules/auth/infra/account';
 import type { Account } from '@/modules/auth/infra/users.types';
 import type { AuthUser } from '@/modules/auth/lib/user';
+import { QUALITY_STORAGE_KEY, readQualityTier } from '@/modules/game/infra/quality.storage';
 import { PreferencesPage } from '@/modules/settings/components/PreferencesPage';
 import { PreferencesSync } from '@/modules/settings/components/PreferencesSync';
 import { settingsKeys } from '@/modules/settings/hooks/settingsKeys';
@@ -169,7 +170,7 @@ afterEach(() => {
 
 /** The page, under the root's syncs, with `user` signed in (or nobody). */
 async function renderPage(user: AuthUser | null) {
-  render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <AccountSync />
@@ -180,6 +181,8 @@ async function renderPage(user: AuthUser | null) {
   );
   await vi.waitFor(() => expect(firebase.report).toBeDefined());
   act(() => firebase.report?.(user));
+
+  return view;
 }
 
 /** Waits for the player's settings to have been read: saves go to the account from then on. */
@@ -305,6 +308,103 @@ describe('PreferencesPage', () => {
       }),
     );
     expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('es');
+  });
+});
+
+describe('PreferencesPage, the graphics quality', () => {
+  /** The device's main pointer is a finger, or a mouse. */
+  function pointer(coarse: boolean) {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: coarse && query === '(pointer: coarse)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('offers the three tiers beside the theme, on the device’s own until one is picked', async () => {
+    await renderPage(null);
+
+    const quality = screen.getByRole('radiogroup', { name: 'Graphics quality' });
+
+    expect(
+      [...quality.querySelectorAll('input')].map((radio) => radio.labels?.[0]?.textContent),
+    ).toEqual(['Low', 'Medium', 'High']);
+    expect(within(quality).getByRole('radio', { name: 'Medium' })).toBeChecked();
+    expect(quality).toHaveAccessibleDescription(
+      'How much of the picture the game draws. Kept in this browser, for this device only.',
+    );
+    // In the same group of settings as the theme.
+    expect(quality.closest('section')).toBe(
+      screen.getByRole('radiogroup', { name: 'Theme' }).closest('section'),
+    );
+    expect(screen.getByText('Shadows, and light from blasts and flames.')).toBeInTheDocument();
+  });
+
+  it('is on low where the device’s main pointer is a finger', async () => {
+    pointer(true);
+
+    await renderPage(null);
+
+    expect(screen.getByRole('radio', { name: 'Low' })).toBeChecked();
+  });
+
+  it('applies a pick at once and keeps it in this browser: it is there after a reload', async () => {
+    const user = userEvent.setup();
+    const { unmount } = await renderPage(null);
+
+    await user.click(screen.getByRole('radio', { name: 'High' }));
+
+    expect(screen.getByRole('radio', { name: 'High' })).toBeChecked();
+    expect(localStorage.getItem(QUALITY_STORAGE_KEY)).toBe('high');
+    expect(screen.getByText(/Adds a glow round what gives off light/)).toBeInTheDocument();
+
+    // The page opened again reads what the browser kept, and a game would too.
+    unmount();
+    await renderPage(null);
+    expect(screen.getByRole('radio', { name: 'High' })).toBeChecked();
+    expect(readQualityTier()).toBe('high');
+  });
+
+  it('shows the device’s own for a stored value that is no tier, and a pick replaces it', async () => {
+    localStorage.setItem(QUALITY_STORAGE_KEY, 'ultra');
+    const user = userEvent.setup();
+
+    await renderPage(null);
+    expect(screen.getByRole('radio', { name: 'Medium' })).toBeChecked();
+
+    await user.click(screen.getByRole('radio', { name: 'Low' }));
+    expect(localStorage.getItem(QUALITY_STORAGE_KEY)).toBe('low');
+    expect(
+      screen.getByText('No shadows, and blasts light nothing round them: the fastest.'),
+    ).toBeInTheDocument();
+  });
+
+  it('never goes to the player’s account: it is this device’s, and nothing says it is saved', async () => {
+    const user = userEvent.setup();
+    await renderPage(ada);
+    await settingsRead();
+
+    await user.click(screen.getByRole('radio', { name: 'High' }));
+
+    expect(localStorage.getItem(QUALITY_STORAGE_KEY)).toBe('high');
+    expect(api.updatePreferences).not.toHaveBeenCalled();
+    expect(screen.queryByText('Saving…')).not.toBeInTheDocument();
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+  });
+
+  it('leaves the theme and the language as they are', async () => {
+    const user = userEvent.setup();
+    await renderPage(null);
+
+    await user.click(screen.getByRole('radio', { name: 'Low' }));
+
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Device' })).toBeChecked();
   });
 });
 

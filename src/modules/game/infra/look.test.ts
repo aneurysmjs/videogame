@@ -47,7 +47,22 @@ describe('lookSchema', () => {
     const { sun: _sun, ...withoutSun } = DEFAULT_LOOK;
 
     expect(lookSchema.safeParse(withoutSun).success).toBe(false);
-    expect(lookSchema.safeParse({ ...DEFAULT_LOOK, bloom: 1 }).success).toBe(false);
+    expect(lookSchema.safeParse({ ...DEFAULT_LOOK, vignette: 1 }).success).toBe(false);
+  });
+
+  it('holds the pipeline’s numbers as the look’s own: each is needed, like any other', () => {
+    for (const key of [
+      'bloom',
+      'bloomRadius',
+      'bloomThreshold',
+      'occlusion',
+      'contrast',
+      'saturation',
+    ] as const) {
+      const { [key]: _taken, ...without } = DEFAULT_LOOK;
+
+      expect({ key, ok: lookSchema.safeParse(without).success }).toEqual({ key, ok: false });
+    }
   });
 });
 

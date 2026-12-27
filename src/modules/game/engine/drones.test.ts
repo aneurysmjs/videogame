@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createDroneView, FLASH } from '@/modules/game/engine/drones';
 import type { DrawnOwner } from '@/modules/game/engine/drones';
+import { GLOW } from '@/modules/game/engine/glow';
 import type { DroneDefinition } from '@/modules/game/lib/content';
 import {
   createDrones,
@@ -99,11 +100,11 @@ interface Stage {
   dispose(): void;
 }
 
-function stage(definitions: readonly DroneDefinition[] = [TEST_DRONE]): Stage {
+function stage(definitions: readonly DroneDefinition[] = [TEST_DRONE], glows = false): Stage {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera();
   camera.position.set(0, 2, 20);
-  const view = createDroneView(scene, { definitions });
+  const view = createDroneView(scene, { definitions, glows });
   const sync = (
     current: readonly Drone[],
     {
@@ -289,6 +290,38 @@ describe('createDroneView', () => {
     expect(eyeAt(FLASH)).toBe(TEST_DRONE.look.idle);
     expect(eyeAt(5)).toBe(TEST_DRONE.look.idle);
     dispose();
+  });
+
+  it('draws a powered drone’s lights past the screen’s white where a bloom spreads them, and only there', () => {
+    /** Each drone's eye colour as light, by its place. */
+    const eyes = ({ scene }: Stage) =>
+      scene.children
+        .filter(isDrone)
+        .map(
+          (root) =>
+            (root.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material
+              .color,
+        );
+    const plain = stage();
+    const glowing = stage([TEST_DRONE], true);
+    const [drone] = drones;
+
+    plain.draw([drone]);
+    glowing.draw([drone]);
+
+    const [was] = eyes(plain);
+    const [now] = eyes(glowing);
+    expect(Math.max(was.r, was.g, was.b)).toBeLessThanOrEqual(1);
+    expect(now.r).toBeCloseTo(was.r * GLOW.eye);
+    expect(now.g).toBeCloseTo(was.g * GLOW.eye);
+    expect(now.b).toBeCloseTo(was.b * GLOW.eye);
+
+    // Without power its lights are off: nothing of them to spread.
+    plain.draw([drone], 1, false);
+    glowing.draw([drone], 1, false);
+    expect(eyes(glowing)[0]).toEqual(eyes(plain)[0]);
+    plain.dispose();
+    glowing.dispose();
   });
 
   it('takes its meshes out of the scene when disposed', () => {

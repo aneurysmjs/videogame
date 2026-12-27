@@ -12,6 +12,7 @@ import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { PropModels } from '@/modules/game/infra/propModels';
 import type { PropDefinition } from '@/modules/game/lib/content';
 import type { Look } from '@/modules/game/lib/look';
+import { pixelRatioOf, type Quality } from '@/modules/game/lib/quality';
 import type { DrawnBy } from '@/modules/game/lib/renderer';
 
 export interface CreateStageParams {
@@ -23,13 +24,17 @@ export interface CreateStageParams {
   models: PropModels;
   /** Where the props' files come from, counted by the loading bar. */
   store: AssetStore;
-  /** Draw as a phone can: no shadows at all. */
-  lowTier: boolean;
+  /**
+   * How much of the picture it is drawn with (`lib/quality.ts`): its render scale, whether the
+   * sun casts shadows, whether today's renderer is kept whatever is given, and the passes a
+   * frame goes through.
+   */
+  quality: Quality;
   /** The look it is drawn with at first (`setLook` gives it another). */
   look: Look;
   /**
-   * What makes the renderer (`engine/drawer.ts`): today's `WebGLRenderer` unless given. The low
-   * tier keeps today's whatever is given.
+   * What makes the renderer (`engine/drawer.ts`): today's `WebGLRenderer` unless given. A
+   * quality that says so (the low tier's) keeps today's whatever is given.
    */
   drawer?: MakeDrawer;
   /** Whether the GPU's time is wanted (the admin's readout, a benchmark): not unless told. */
@@ -68,7 +73,7 @@ export interface Stage {
   width(): number;
   /**
    * Draw with `look` from the next frame on: its curve and exposure, how much the surroundings
-   * light and are reflected, and the two lights' strengths.
+   * light and are reflected, the two lights' strengths, and what the pipeline's passes do.
    */
   setLook(look: Look): void;
   /**
@@ -92,7 +97,7 @@ export function createStage(
     props,
     models,
     store,
-    lowTier,
+    quality,
     look,
     drawer: makeDrawer = classicDrawer,
     timed = false,
@@ -100,9 +105,10 @@ export function createStage(
   }: CreateStageParams,
 ): Stage {
   let disposed = false;
-  // A phone keeps today's renderer: the new one is the admin's to try, on a desk.
-  const drawer = (lowTier ? classicDrawer : makeDrawer)({
+  // The low tier (a phone's) keeps today's renderer: the new one is the admin's to try, on a desk.
+  const drawer = (quality.classicOnly ? classicDrawer : makeDrawer)({
     timed,
+    passes: quality.passes,
     onFailure(error) {
       if (!disposed) {
         onFailure?.(error);
@@ -110,8 +116,8 @@ export function createStage(
     },
   });
   const { renderer } = drawer;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.shadowMap.enabled = !lowTier;
+  renderer.setPixelRatio(pixelRatioOf(window.devicePixelRatio, quality.renderScale));
+  renderer.shadowMap.enabled = quality.shadows;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.domElement.style.display = 'block';
   container.append(renderer.domElement);
@@ -130,6 +136,7 @@ export function createStage(
     surroundings: drawer.surroundings,
   });
   picture.set(look);
+  drawer.setLook(look);
 
   let resizeObserver: ResizeObserver | null = null;
   /** The container's size as last measured: reading it each frame would force a layout. */
@@ -144,7 +151,10 @@ export function createStage(
     drawnBy: drawer.drawnBy,
     height: () => viewHeight,
     width: () => viewWidth,
-    setLook: picture.set,
+    setLook(next) {
+      picture.set(next);
+      drawer.setLook(next);
+    },
 
     fit(camera) {
       function resize() {

@@ -53,6 +53,7 @@ import {
 } from '@/modules/game/lib/hud';
 import { characterOf, defaultCharacter, defaultLoadout } from '@/modules/game/lib/loadout';
 import type { Look } from '@/modules/game/lib/look';
+import type { Quality } from '@/modules/game/lib/quality';
 import { clockTime, type RunEnding } from '@/modules/game/lib/run';
 import { sameData } from '@/modules/game/lib/stableJson';
 import type { GameStats } from '@/modules/game/lib/stats';
@@ -135,6 +136,15 @@ interface GameViewProps {
    */
   loadDrawer?: () => Promise<MakeDrawer | undefined>;
   /**
+   * How much of the picture the game is drawn with (`lib/quality.ts`). Not given, the engine
+   * reads the tier the player picked on the Preferences page as it makes each game
+   * (`storedQuality`): that page is another, so a pick is in force by the time a game is made,
+   * and this one carries nothing of the tiers. The studio's editor gives its own (the tier, at
+   * the render scale the admin set). A change starts a new game: keep it the same from render
+   * to render.
+   */
+  quality?: Quality;
+  /**
    * Where each game's run is kept (`useGameRuns`: the player's account, with an API). A game begins
    * its run as the mouse is first taken, and ends it as the game ends: Exit, Restart, or leaving.
    * None by default.
@@ -170,6 +180,7 @@ export const GameView: FC<GameViewProps> = ({
   tuning = DEFAULT_TUNING,
   look = DEFAULT_LOOK,
   loadDrawer,
+  quality,
   runs = NO_RUNS,
   assets,
   onStats,
@@ -281,6 +292,7 @@ export const GameView: FC<GameViewProps> = ({
         level,
         loadout,
         drawer,
+        quality,
         events: {
           onFailure,
           onEnemiesDown: enemiesDown.set,
@@ -366,7 +378,7 @@ export const GameView: FC<GameViewProps> = ({
       // A game disposed says nothing: the next one starts with the mouse free.
       setLocked(false);
     };
-  }, [session, exited, level, loadoutKey, loadDrawer]);
+  }, [session, exited, level, loadoutKey, loadDrawer, quality]);
 
   // The game stands still while a menu is open (pause or Help), and until the mouse is first
   // taken. Said again once a game is running, which starts it waiting.

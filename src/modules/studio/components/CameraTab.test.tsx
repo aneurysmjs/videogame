@@ -37,6 +37,8 @@ vi.mock('@/modules/game/engine/createGame', () => ({
       lookFrom: vi.fn<Game['lookFrom']>(),
       setOverlay: vi.fn<Game['setOverlay']>(),
       drawnBy: vi.fn<Game['drawnBy']>(() => ({ renderer: 'WebGLRenderer', backend: 'WebGL 2' })),
+      passes: vi.fn<Game['passes']>(() => null),
+      pixelRatio: vi.fn<Game['pixelRatio']>(() => 1),
       play: vi.fn<Game['play']>(),
       played: vi.fn<Game['played']>(() => ({ enemiesDown: 0, deaths: 0, gameSeconds: 0 })),
       dispose: vi.fn<Game['dispose']>(),

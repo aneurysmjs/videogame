@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { MakeOverlay } from '@/modules/game/engine/frame';
+import { asInterface } from '@/modules/game/engine/layers';
 import type { PhysicsWorld } from '@/modules/game/engine/physicsWorld';
 import type { Touch } from '@/modules/game/lib/bodies';
 import { PHYSICS } from '@/modules/game/lib/bodies';
@@ -119,6 +120,9 @@ export const createPhysicsDebug: MakeOverlay = ({ scene, setup, physics }) => {
   const colliders = createLines({ name: 'physics debug: colliders', depthTest: true });
   const marks = createLines({ name: 'physics debug: marks', depthTest: false });
   scene.add(colliders.object, marks.object);
+  // Interface, not world: on the high tier the lines are drawn after the pipeline's passes, as
+  // they are drawn without one (`engine/layers.ts`).
+  asInterface(scene, colliders.object, marks.object);
 
   let debug: PhysicsDebugState = NO_PHYSICS_DEBUG;
   /** The world it hears, and what stops it hearing. */

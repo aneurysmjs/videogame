@@ -182,11 +182,16 @@ editor.
     with thirty-two), Level (the game's as it opens, `GAME_LEVEL`), Canvas (`BENCH_CANVASES`:
     960 × 540 to 3840 × 2160, 1920 × 1080 as it opens), Length (full, a minute of the game, or
     short, a quarter of it, to try a change with), Seed (the arena's, 1 to 999; 7 as it
-    opens) and Renderer (`RENDERERS`: WebGLRenderer, what players get, as it opens;
+    opens), Renderer (`RENDERERS`: WebGLRenderer, what players get, as it opens;
     WebGPURenderer on WebGPU; WebGPURenderer on WebGL 2; phase 3 of the rendering plan, see
-    [docs/game/content.md](game/content.md)'s "Which renderer draws is a choice"). Run the
-    benchmark starts a run, and Stop calls it off. Its engine is loaded on the first run, and
-    three.js's new renderer on the first run that picks it.
+    [docs/game/content.md](game/content.md)'s "Which renderer draws is a choice"), Quality tier
+    (`QUALITY_TIERS`: Low, Medium as it opens, whatever this browser's own tier is, High; phase
+    4, see "How much of the picture is drawn is a tier" there) and Render scale
+    (`renderScaleSchema`: empty for the tier's own, or a number from 0.5 to 2 which multiplies
+    the pixel ratio the game draws at; the canvas keeps the pixels picked, so a scale of 0.5
+    draws a quarter of them and the browser stretches them). Run the benchmark starts a run,
+    and Stop calls it off. Its engine is loaded on the first run, and three.js's new renderer
+    on the first run that picks it.
   - **A run is a timedemo.** Its game is made with `frameTime: STEP` (see
     [docs/game/step.md](game/step.md)): every frame is one step of the rules, whatever the
     display took (none while the game is slowed after a laser's kill), and what is drawn at
@@ -263,8 +268,13 @@ editor.
     (`madeLate`: a frame of the fight that makes a program or a pipeline waits for it), the
     budget, a table stage by stage, the five frames saved, and the whole run as a JSON file
     (`BenchResult`, `version` 2 since it names the renderer asked for and what each frame
-    made: `renderer`, `start.made`, `summary.madeLate`, and with every frame's numbers as
-    columns, `benchSamples`, to work them out again). `commit` is `null` in a file from the
+    made: `renderer`, `start.made`, `summary.madeLate`, and 3 since it names the tier:
+    `quality`, `benchQuality`: the tier, the render scale asked for, the device pixels a CSS
+    pixel was drawn with, whether its frames went through the pipeline, `on`, `off` or
+    `unsupported` where the tier asks for one and what drew has none, and the passes by name;
+    and with every frame's numbers as
+    columns, `benchSamples`, to work them out again). The report says the same on its lines
+    "Quality" and "Passes". `commit` is `null` in a file from the
     tab: the build does not name its commit. A renderer that cannot start, or loses its device,
     ends the run, which says why.
   - **Eight players** (`benchSeats`, `guestSetup`, `createBenchGuests`): the game as above, and
@@ -272,10 +282,12 @@ editor.
     [docs/game/step.md](game/step.md)). Each is a whole game of her own: `stepGame` on a copy of
     the level, her spawn 5 m from the first player's, one enemy of her own on one of the level's
     patrols, a physics world of her own, her script 40 steps behind the one before, so they fire
-    in turn. Each is drawn by the game's own views (`createGameViews`, `lowTier`) from the first
-    player's camera, from the same files. Two things they are not given, so the scene is lit as a
-    game of one is: lights of their own (a blast's, a flame's, a beam's: 24 more, each worked
-    out for every lit pixel) and sounds. Their rules' time is counted as rules, their shots and
+    in turn. Each is drawn by the game's own views (`createGameViews`) from the first
+    player's camera, from the same files, on the run's tier: what glows of theirs is drawn as
+    the first player's is (`glows`). Two things they are not given on any tier, so the scene is
+    lit as a game of one is: lights of their own (a blast's, a flame's, a beam's: 24 more, each
+    worked out for every lit pixel; `lights: false`, the glow on the ground a low tier gives in
+    its place) and sounds. Their rules' time is counted as rules, their shots and
     pieces with the game's. On the yard that is 8 players, 32 drones and 12 enemies. **Nothing
     of the network**: what eight players cost to step and to draw.
   - **The canvas is the pixels picked**, whatever the window is: its box is `canvasBox` (the
@@ -394,7 +406,7 @@ editor.
       at 1920 × 1080 lost 7% of the frames a second (6 to 11), the GPU's 95 of 100 a fifth
       longer; the other cells, less steady that hour, lost 3 to 6% in the middle. It changes
       1.1 to 1.5% of a frame's pixels, at the shadows' edges.
-    - **The low tier** (`lowTier`, no shadows, 1280 × 720, on this machine and no phone): one
+    - **The low tier** (`lowTier` then, no shadows, 1280 × 720, on this machine and no phone): one
       player 2% fewer frames a second, eight players 8% more. Its fingerprints went from
       `b865f37c` to `fd43d79c` and from `363c120f` to `350c2c83`, for the same reason.
   - **Phase 2 held against it** (2026-12-26; the cut's look, the particles and the scope's lens
@@ -597,6 +609,93 @@ editor.
       system prompt and `safaridriver` exits. By hand: `pnpm dev`, sign in as an admin, open
       `/workbench`, the Benchmark tab, pick the renderer and run each scene; the report's
       "Drawn by" names what drew.
+  - **Phase 4 held against it** (2026-12-27; the tiers and the high tier's pipeline, see
+    [docs/game/content.md](game/content.md)'s "The pipeline"): the baseline's commit
+    (`62bfa04`) and this tree, each built as its site is built, each on a static server of
+    its own, played in turns in one headless Chrome: both scenes at 1920 × 1080 and at
+    3840 × 2160, full length, seed 7; `main` and Medium in seven pairs at 60 a second and
+    three with the cap off, High three times each, most other cells once. **Medium and Low
+    are `main`, and High is not inside the budget as the plan defines it**, so Medium stays
+    the default.
+    - **Medium and Low draw as `main`.** The fingerprints stay `5931ab03` and `999a4de1`
+      (`fd43d79c` on Low), with the same draw calls, 29 and 57 programs, and programs linked
+      on the same six frames. On a fixed clock 64 frames of 64 are the same to the pixel
+      (both scenes, the shipped look and "As it was"; 16 marked steps a set, this phase's
+      own: phase 3's 32 were not kept), 16 of 16 on Low, and the online match's view on both
+      with no pixel different. The game server's bundle is the same byte for byte but for
+      its region comments.
+    - **And play as fast.** At 60 a second at 1920 × 1080, Medium less `main`, pair by pair:
+      the CPU's 95 of 100, 0.28 ± 0.57 ms more for one player (5.58 against 5.46 in the
+      middle) and 0.02 ± 0.10 for eight (6.29 and 6.29); the GPU's, 0.14 ± 0.71 less (4.74
+      against 4.61) and 0.09 ± 1.10 less (7.97 against 8.29). With the cap off, frames a
+      second, Medium and `main`: 471 and 473 for one player (0.0% ± 0.5 apart), 240 and 240
+      for eight (3.3% ± 6.7); at 3840 × 2160, 189 and 187, and 159 and 157. Low against
+      `main`'s low tier, two pairs: 582 and 580 with the cap off; at 60 the CPU's 4.51 and
+      4.29, the GPU's 3.52 and 4.04. Every line is met in every run on both but the longest
+      frame's for eight players on Medium, once (51.7 ms, the cut, which sits at the line on
+      `main` too).
+    - **High at 1920 × 1080**: `9549bdf6` and `044fabc6`, 18 draw calls more a frame (117
+      and 254), 43 and 72 programs, 40 and 69 of them made before the first step. Every
+      frame comes on time and the CPU's line is met (4.20 and 7.16 at 95 of 100). **The
+      GPU's line is missed**: by the tab's timer 17.08 (15.71 to 17.21) for one player and
+      20.84 (16.86 to 21.23) for eight, of 10. The longest frame is over for eight players
+      in 2 runs of 3 (51.0, the cut: its draw is 4.2 to 4.7 ms against 3.2 to 3.6). With the
+      cap off, 275 frames a second for one player and 184 for eight.
+    - **The tab's timer reads a span on a frame of several passes**: from the first pass's
+      start on the GPU to the last one's end, with the page's own work between them. With
+      the cap off it reads 8.05 ms in the middle on frames that come every 3.64. So the GPU
+      was also timed as in phase 3, waited for behind a fence at 60 a second, the middle and
+      95 of 100: one player 4.75 and 7.17 on Medium, 7.41 and 11.20 on High; eight players
+      7.24 and 9.45, and 7.94 and 10.86. Over the line by that measure too, by less.
+    - **What each pass costs**, one player at 1920 × 1080 with the cap off, a run each, in
+      ms a frame: Medium 2.22; the pipeline with no pass (light into half floats, one
+      sample, the output) 0.30 more; anti-aliasing, four samples, 0.62; the bloom 0.66; the
+      grading nothing measurable; High 3.88 in all. Ambient occlusion would be 0.84 more
+      (212 frames a second from 258), which with the grain it leaves on the tiled floor is
+      why no shipped tier runs it. By the timer at 60 the bloom reads dearest (18.49 with it
+      and no anti-aliasing, 7.72 with anti-aliasing and no bloom): it is thirteen small
+      draws, and the timer reads their span.
+    - **At 3840 × 2160 High holds at a render scale of 0.5**, not at 1. At full scale: 79
+      frames a second for one player and 66 for eight with the cap off (Medium 189 and 159),
+      and 59 at 60 a second for eight, the CPU's 95 of 100 at 9.20. At 0.5 (the frame drawn
+      at 1920 × 1080 and stretched): 257 and 172 with the cap off; waited for, 6.43 and
+      10.92 for one player against Medium's 8.80 and 11.84, and 7.97 and 11.33 for eight
+      against 8.85 and 11.51. At 0.6: 8.30 and 11.69, and 8.74 and 12.63 (worse for eight;
+      154 frames a second with the cap off). By the tab's timer no scale of 0.5 or more
+      reads as low as Medium (17.12 against 9.33, 17.62 against 13.10).
+    - **The frames with a name**, their work at 60 a second for one player on `main`, Medium
+      and High: the first through a scope (step 1505) 4.6 to 5.5, 4.7 to 6.3 and 5.0 to 5.9;
+      the first blast (2153) 7.4 to 17.5, 7.6 to 16.7 and 10.1 to 12.4; the cut (2506) 45.4
+      to 49.7, 45.2 to 47.6 and 45.4 to 46.6. High links programs after the warm-up on five
+      of today's six frames (not on step 2393, which takes 6.0 to 7.5 against 9.8 to 19.1)
+      and on no other.
+    - **Ready to play**: one player in 2.70 s on `main` and on Medium and 2.74 on High;
+      eight in 4.40, 4.08 and 4.29.
+    - **Memory**, the GPU process's footprint at its most over a run, less what it held
+      before: one player at 1920 × 1080, 536 MB on `main`, 537 on Medium, 710 on High; eight
+      at 3840 × 2160, 2,062 on Medium, 2,714 on High, 1,721 on High at 0.5.
+    - **The pictures on High are not Medium's**, and none of the differences is accepted
+      yet. Under the shipped look 89 to 100% of a frame's pixels differ, by 3.5 to 11.3 of
+      255 on average for one player; under "As it was" 3 to 94%, by 0.05 to 6.3. Each cause
+      alone: the grading, every pixel by 3.4 to 5.0; blending and glows in light (the
+      pipeline with no pass), 4 to 90% by 0.25 to 5.6; anti-aliasing in light, 2 to 4%, at
+      edges; the bloom at 0.1, 11 to 64% by 0.7 to 3.6; the fog, under 1% of pixels, about
+      one and a half times as strong in light. Health bars, markers, the salvo's aids and
+      the debug view's lines have Medium's pixels inside them. The scope's lens under "As it
+      was" is Medium's within one level on all but 4 of 196,313 pixels.
+    - **Disposal and resize on the real GPU**: two games in a row on High, each disposed
+      twice: no error, both contexts lost, and what is left undeleted is what Medium leaves.
+      Resized in mid-game from 1920 × 1080 to 1280 × 720, the target of light followed.
+    - **What a player downloads**: the first page is 1,075 bytes more, gzipped (342,247 from
+      341,172): 643 the tier's words in three languages, 255 the look's six numbers, 177 in
+      three shared chunks. The composer and the passes are 12.9 KB in a chunk of the
+      engine's that the first page does not name; all the JavaScript is 19.9 KB more.
+    - **Chrome's energy saver** caps every page at 30 frames a second on battery at 20% or
+      less, headless too: two runs caught it and were thrown out. It is off in the profiles
+      that timed the rest (`performance_tuning.battery_saver_mode.state` at 0 in the
+      profile's `Local State`).
+    - **Not driven**: Firefox, Safari and a phone; and the Preferences page in a real
+      browser (it is for a signed-in player; tests hold it).
 - **Done when it held**: in a browser, the player's hold was moved with a slider and the header said
   `player.json` (now `characters/player.json`) differed; the runner was watched at a quarter speed
   walking up, winding up and firing, cut in two by the laser, and shot down, its fall stepped

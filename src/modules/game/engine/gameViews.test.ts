@@ -54,7 +54,7 @@ function playing(loadout: Loadout = TEST_HER_FOUR): Playing {
     weaponModels: {},
     store: createAssetStore({ fetchBytes: () => Promise.reject(new Error('No files here')) }),
     follow,
-    lowTier: false,
+    lights: true,
   });
   const laser = createLaserPort(views);
   made.push(() => {

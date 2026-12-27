@@ -100,13 +100,27 @@ interface LensInputs {
   shown: Node<'float'>;
   /** Past a half when the view holds colours as the screen shows them, not light. */
   encoded: Node<'float'>;
+  /**
+   * Where the view holds light nothing has put through the look's curve (a pipeline's square,
+   * `LensTarget.develop`): what the lens puts it through itself. Left out, the view is shown as
+   * it is.
+   */
+  develop?: LensTarget['develop'];
 }
 
 /**
  * The lens, as nodes (`engine/nodes.ts`): the zoomed view, sampled where each pixel falls on the
  * screen, darker to its edge.
  */
-function lensColour({ view, center, radius, shadow, shown, encoded }: LensInputs): Node<'vec4'> {
+function lensColour({
+  view,
+  center,
+  radius,
+  shadow,
+  shown,
+  encoded,
+  develop,
+}: LensInputs): Node<'vec4'> {
   const local = varying(positionGeometry.xy);
   // The zoomed view is drawn square round the middle of the screen, as large as the lens: each
   // pixel takes what lands on it there, wherever the eyepiece has swayed to.
@@ -116,11 +130,15 @@ function lensColour({ view, center, radius, shadow, shown, encoded }: LensInputs
   const seen = vec3(view.sample(uv.add(apart)).r, view.sample(uv).g, view.sample(uv.sub(apart)).b);
   // Under a tone curve the view holds colours as the screen shows them (lensTarget): back to
   // light, for what follows and the colour space after it.
-  const light = select(
-    encoded.greaterThan(0.5),
-    sRGBTransferEOTF(seen) as Node<'vec3'>,
-    seen,
-  ) as Node<'vec3'>;
+  // A pipeline's square holds light the frame's passes were not laid on: the grading and the
+  // curve are laid on here, as the frame's last pass lays them on what is round the scope.
+  const light = develop
+    ? develop(seen)
+    : (select(
+        encoded.greaterThan(0.5),
+        sRGBTransferEOTF(seen) as Node<'vec3'>,
+        seen,
+      ) as Node<'vec3'>);
   // A touch cooler and dimmer than the eye sees, and dark toward the edge, the dark sliding the
   // other way as she turns (the scope's shadow), with a thin black rim where the glass ends.
   const edge = smoothstep(0.72, 1.02, local.sub(shadow).length());
@@ -179,6 +197,8 @@ export function createScopeView(): ScopeView {
    */
   let lens: LensTarget | null = null;
   let curved = false;
+  /** Whether the lens's shader develops its square itself (a pipeline's): set with the first. */
+  let developing = false;
   /** What the lens shows until its square is made: nothing. */
   const blank = new THREE.Texture();
   const lensCamera = new THREE.PerspectiveCamera();
@@ -202,8 +222,10 @@ export function createScopeView(): ScopeView {
   const shown = uniform(0).setName('lensShown');
   const encoded = uniform(0).setName('lensEncoded');
   const lensMaterial = new NodeMaterial();
-  lensMaterial.colorNode = lensColour({ view, center, radius, shadow, shown, encoded });
-  // Put out as it is: the view has been through the curve, and nothing fogs the scope.
+  const inputs: LensInputs = { view, center, radius, shadow, shown, encoded };
+  lensMaterial.colorNode = lensColour(inputs);
+  // Put out as it is, and nothing fogs the scope: the view has been through the curve as it was
+  // drawn, or, where a pipeline draws the frame, as the lens develops it (`LensTarget.develop`).
   lensMaterial.toneMapped = false;
   lensMaterial.fog = false;
   lensMaterial.transparent = true;
@@ -301,6 +323,12 @@ export function createScopeView(): ScopeView {
       lens = lensTarget(curved);
       view.value = lens.target.texture;
       encoded.value = lens.encoded ? 1 : 0;
+      if (lens.develop && !developing) {
+        // Before anything is made for the lens: its shader is written with what develops it.
+        developing = true;
+        lensMaterial.colorNode = lensColour({ ...inputs, develop: lens.develop });
+        lensMaterial.needsUpdate = true;
+      }
     }
 
     return lens.target;
@@ -375,7 +403,7 @@ export function createScopeView(): ScopeView {
       // The lens's square is there before anything is made for the lens.
       squareFor(drawer);
       drawer.ahead(scene);
-      renderer.render(scene, camera);
+      drawer.draw(scene, camera);
 
       if (!made) {
         // With the game's first frame, not the scope's first. three.js writes the lens's shader

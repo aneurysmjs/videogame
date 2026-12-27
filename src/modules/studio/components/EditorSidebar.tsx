@@ -121,6 +121,12 @@ interface EditorSidebarProps {
    */
   renderer?: RendererChoice;
   onRendererChange?: (renderer: RendererChoice) => void;
+  /**
+   * The render scale the admin set, `null` for the tier's own, and what another calls once its
+   * slider is let go of (`RendererSection`). Without `onRenderScaleChange` it has no slider.
+   */
+  renderScale?: number | null;
+  onRenderScaleChange?: (renderScale: number | null) => void;
   /** Writes what differs from the project's files into them: given only under `pnpm dev`. */
   onSave?: SaveContent;
   /** How saving the draft on the admin's account is going: nothing said without one. */
@@ -251,6 +257,8 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
   onAsItWas = NOTHING,
   renderer = DEFAULT_RENDERER,
   onRendererChange,
+  renderScale = null,
+  onRenderScaleChange,
   onSave,
   draftStatus,
   width = EDITOR_WIDTH.initial,
@@ -368,7 +376,12 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
           onAsItWas={onAsItWas}
         />
         {onRendererChange && (
-          <RendererSection renderer={renderer} onRendererChange={onRendererChange} />
+          <RendererSection
+            renderer={renderer}
+            onRendererChange={onRendererChange}
+            renderScale={renderScale}
+            onRenderScaleChange={onRenderScaleChange}
+          />
         )}
         <CharactersSection
           control={control}

@@ -329,9 +329,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     faces): a soldier's top with the rifle in its hands is four, its legs two. 40 pieces may
     take `PIECE_BUDGET.drawCalls` (120: soldiers each cut once at the chest);
     `engine/fragments.test.ts` counts them, as `props.test.ts` counts walls (83 for its 40, and
-    314 on main: a mesh a part, each drawn again for its shadow). On a low tier
-    (`CreateGameParams.lowTier`: unless told, a device whose main pointer is a finger,
-    `(pointer: coarse)`) nothing casts a shadow: the renderer draws none
+    314 on main: a mesh a part, each drawn again for its shadow). On the low tier
+    (`CreateGameParams.quality`, `lib/quality.ts`: unless a player picked another, the tier of
+    a device whose main pointer is a finger, `(pointer: coarse)`) nothing casts a shadow: the renderer draws none
     (`renderer.shadowMap.enabled`). Elsewhere pieces do, twice the calls. Pieces
     hold at most `PIECE_BUDGET.triangles` (150,000, those not yet fading), and a step makes one
     cut (`cutsAStep`). Joining a piece's parts costs about 0.3 ms a cut of a soldier with its

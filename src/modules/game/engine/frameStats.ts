@@ -28,9 +28,9 @@ export interface PiecesHeld {
 export interface FrameStatsParams {
   /**
    * What draws (`engine/drawer.ts`): it counts the draw calls, the triangles and what is on the
-   * GPU, times the GPU, and says what it is.
+   * GPU, times the GPU, and says what it is and which passes a frame goes through.
    */
-  drawer: Pick<Drawer, 'counts' | 'gpuTimer' | 'drawnBy'>;
+  drawer: Pick<Drawer, 'counts' | 'gpuTimer' | 'drawnBy' | 'passes'>;
   /** What is drawn: its particles and its lights are counted, for a benchmark. */
   scene: THREE.Scene;
   /** The pieces held now: asked only as a report is made. */
@@ -245,6 +245,7 @@ export function createFrameStats({
         report({
           frames: frameTimes(frames),
           drawnBy: drawer.drawnBy(),
+          passes: drawer.passes(),
           drawCalls,
           triangles,
           geometries,

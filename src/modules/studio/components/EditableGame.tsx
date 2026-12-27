@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { createLatest } from '@/lib/createLatest';
 import { GameView } from '@/modules/game/components/GameView';
 import type { GameRuns } from '@/modules/game/hooks/useGameRuns';
+import { useQualityTier } from '@/modules/game/hooks/useQualityTier';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { loadDrawer } from '@/modules/game/infra/loadDrawer';
@@ -10,6 +11,7 @@ import { DEFAULT_LOOK } from '@/modules/game/infra/look';
 import { modelFileSize } from '@/modules/game/infra/propModels';
 import type { Loadout } from '@/modules/game/lib/content';
 import { type Look, LOOK_BEFORE } from '@/modules/game/lib/look';
+import { qualityOf } from '@/modules/game/lib/quality';
 import { DEFAULT_RENDERER, type RendererChoice } from '@/modules/game/lib/renderer';
 import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
@@ -25,6 +27,7 @@ import { saveChanges } from '@/modules/studio/infra/contentSave';
 import { loadEditorWidth, saveEditorWidth } from '@/modules/studio/infra/editorWidth.storage';
 import { clearLook, loadLook, saveLook } from '@/modules/studio/infra/look.storage';
 import { loadRenderer, saveRenderer } from '@/modules/studio/infra/renderer.storage';
+import { loadRenderScale, saveRenderScale } from '@/modules/studio/infra/renderScale.storage';
 import { clearTuning, saveTuning } from '@/modules/studio/infra/tuning.storage';
 import type { ContentChange } from '@/modules/studio/lib/contentDiff';
 
@@ -76,7 +79,9 @@ interface EditableGameProps {
  * `look`, and into this browser (`look.storage.ts`: the account keeps the tuning's draft alone).
  * The renderer picked there (`RendererSection`) goes to the game as its `loadDrawer`, and into this
  * browser (`renderer.storage.ts`): a game is made again when it changes, the readout names what
- * really draws, and under a game that could not be drawn there is a way back to today's.
+ * really draws, and under a game that could not be drawn there is a way back to today's. The
+ * game's `quality` is this browser's tier (`useQualityTier`, a player's own preference), at the
+ * render scale set there where one is (`renderScale.storage.ts`, the studio's alone).
  *
  * Play never draws the editor again: the game's reports never reach this component (only
  * `StatsReadout` reads what frames cost), and what `GameView` changes in itself leaves the sidebar
@@ -98,6 +103,11 @@ export const EditableGame: FC<EditableGameProps> = ({
   const [look, setLook] = useState<Look>(() => loadLook() ?? DEFAULT_LOOK);
   /** Which renderer of three.js draws the game: this browser's choice, today's without one. */
   const [renderer, setRenderer] = useState<RendererChoice>(loadRenderer);
+  /** The render scale set in the editor: this browser's, `null` (the tier's own) without one. */
+  const [renderScale, setRenderScale] = useState<number | null>(loadRenderScale);
+  const tier = useQualityTier();
+  /** What the game is drawn with: the same object until the tier or the scale changes. */
+  const quality = useMemo(() => qualityOf(tier.value, renderScale), [tier.value, renderScale]);
   /** The game is drawn as it was before it had a look, to compare: only while the editor is open. */
   const [asItWas, setAsItWas] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -132,8 +142,12 @@ export const EditableGame: FC<EditableGameProps> = ({
     setRenderer(next);
     saveRenderer(next);
   }, []);
+  const applyRenderScale = useCallback((next: number | null) => {
+    setRenderScale(next);
+    saveRenderScale(next);
+  }, []);
   /** What fetches the renderer picked: another one for another pick, which starts a new game. */
-  const drawer = useMemo(() => () => loadDrawer(renderer), [renderer]);
+  const drawer = useMemo(() => () => loadDrawer(renderer, quality), [renderer, quality]);
 
   const saveDraftToProject = useMemo(
     () =>
@@ -174,6 +188,7 @@ export const EditableGame: FC<EditableGameProps> = ({
       tuning={tuning}
       look={asItWas ? LOOK_BEFORE : look}
       loadDrawer={drawer}
+      quality={quality}
       runs={runs}
       onChangeLoadout={onChangeLoadout}
       assets={assets}
@@ -188,7 +203,7 @@ export const EditableGame: FC<EditableGameProps> = ({
         ),
         overlay: (
           <div className="pointer-events-none absolute top-4 right-4 flex flex-col items-end gap-2">
-            <StatsReadout stats={stats} renderer={renderer} />
+            <StatsReadout stats={stats} renderer={renderer} quality={quality} />
             {debug && <PhysicsDebugLegend />}
           </div>
         ),
@@ -210,6 +225,8 @@ export const EditableGame: FC<EditableGameProps> = ({
             onAsItWas={setAsItWas}
             renderer={renderer}
             onRendererChange={applyRenderer}
+            renderScale={renderScale}
+            onRenderScaleChange={applyRenderScale}
             onSave={saveDraftToProject}
             draftStatus={draft.status}
             assets={assets}

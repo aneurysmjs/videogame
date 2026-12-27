@@ -3,6 +3,7 @@ import type { Content, Loadout } from '@/modules/game/lib/content';
 import type { EnemyMode } from '@/modules/game/lib/enemies';
 import { WEAPON_KEYS } from '@/modules/game/lib/inventory';
 import { defaultCharacter } from '@/modules/game/lib/loadout';
+import type { Quality, QualityTier } from '@/modules/game/lib/quality';
 import type { DrawnBy, RendererChoice } from '@/modules/game/lib/renderer';
 import type { FrameCounts, MeasuredFrame } from '@/modules/game/lib/stats';
 import { droneWeaponOf } from '@/modules/game/lib/weaponRegistry';
@@ -538,6 +539,44 @@ export interface BenchRenderer {
   gpuTimer: string | null;
 }
 
+/**
+ * Whether a run's frames went through the pipeline (`engine/pipeline.ts`): `on`; `off`, its tier
+ * asks for none; or `unsupported`, its tier asks for one and what drew it has none (three.js's
+ * new renderer, whatever the tier, or a GPU whose targets hold no light).
+ */
+export type BenchPipeline = 'on' | 'off' | 'unsupported';
+
+/** How much of the picture a run was drawn with (`lib/quality.ts`). */
+export interface BenchQuality {
+  tier: QualityTier;
+  /** The render scale asked for, and the device pixels a CSS pixel was drawn with, a side. */
+  renderScale: number;
+  pixelRatio: number;
+  pipeline: BenchPipeline;
+  /** The passes each frame went through, in order, or `null` where a frame was one draw. */
+  passes: string[] | null;
+}
+
+export interface BenchQualityParams {
+  /** What the run was asked to be drawn with. */
+  quality: Quality;
+  /** The device pixels a CSS pixel was drawn with (`Game.pixelRatio`). */
+  pixelRatio: number;
+  /** The passes its frames went through (`Game.passes`), `null` for none. */
+  passes: readonly string[] | null;
+}
+
+/** What a run's record says of its tier: what was asked for, and what a frame really was. */
+export function benchQuality({ quality, pixelRatio, passes }: BenchQualityParams): BenchQuality {
+  return {
+    tier: quality.tier,
+    renderScale: quality.renderScale,
+    pixelRatio,
+    pipeline: passes ? 'on' : quality.passes ? 'unsupported' : 'off',
+    passes: passes ? [...passes] : null,
+  };
+}
+
 /** The page a run was drawn in. */
 export interface BenchPage {
   userAgent: string;
@@ -626,9 +665,10 @@ export function benchSamples({
 export interface BenchResult {
   /**
    * The shape of this file: 2 since a run names the renderer asked for and what each frame made
-   * (`renderer.asked`, `start.made`, `summary.madeLate`, the samples' `pipelines` and `shaders`).
+   * (`renderer.asked`, `start.made`, `summary.madeLate`, the samples' `pipelines` and `shaders`),
+   * 3 since it names the tier and the render scale it was drawn at (`quality`).
    */
-  version: 2;
+  version: 3;
   /** When it ended, as an ISO date. */
   at: string;
   /** The build's commit, where the build names it. */
@@ -644,6 +684,7 @@ export interface BenchResult {
   /** Each stage's steps, and the run's. */
   plan: BenchPlan;
   renderer: BenchRenderer;
+  quality: BenchQuality;
   page: BenchPage;
   start: BenchStart;
   summary: BenchSummary;

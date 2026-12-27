@@ -1,3 +1,4 @@
+import { DEFAULT_LOOK } from '@/modules/game/infra/look';
 import { lookSchema } from '@/modules/game/infra/look.schema';
 import type { Look } from '@/modules/game/lib/look';
 
@@ -11,14 +12,21 @@ export const LOOK_STORAGE_KEY = 'game-look';
 /**
  * The draft this browser holds, or `null` while it holds none. Parsed with the look's own schema,
  * never cast: what is stored is input like any other, and one no longer valid (a curve taken
- * away, a number outside its slider) is none.
+ * away, a number outside its slider, something the look never had) is none.
+ *
+ * A draft kept before the look gained a number (phase 4's bloom and grading) has none for it:
+ * it takes the project's there, and keeps everything the admin set.
  */
 export function loadLook(): Look | null {
   try {
     const raw = globalThis.localStorage?.getItem(LOOK_STORAGE_KEY);
-    const parsed = raw == null ? null : lookSchema.safeParse(JSON.parse(raw));
+    const stored: unknown = raw == null ? null : JSON.parse(raw);
+    if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) {
+      return null;
+    }
+    const parsed = lookSchema.safeParse({ ...DEFAULT_LOOK, ...stored });
 
-    return parsed?.success ? parsed.data : null;
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }

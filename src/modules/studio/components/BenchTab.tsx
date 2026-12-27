@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/table';
 import { GAME_LEVEL } from '@/modules/game/infra/content';
 import type { Content } from '@/modules/game/lib/content';
+import { QUALITIES, QUALITY_TIERS, qualityOf, RENDER_SCALE } from '@/modules/game/lib/quality';
 import { DEFAULT_RENDERER, fellBack, RENDERERS } from '@/modules/game/lib/renderer';
 import type {
   BenchOutcome,
@@ -57,6 +58,7 @@ import {
   type Spread,
   type StageSummary,
 } from '@/modules/studio/lib/bench';
+import { QUALITY_KEYS } from '@/modules/studio/lib/qualityText';
 import { RENDERER_KEYS } from '@/modules/studio/lib/rendererText';
 
 /** Starts a run: the runner's own (`engine/benchRun.ts`), unless a test gives its own. */
@@ -221,11 +223,15 @@ export const BenchTab: FC<BenchTabProps> = ({ content, start = startInPage }) =>
       canvas: BENCH_CANVAS,
       length: 'full',
       renderer: DEFAULT_RENDERER,
+      // The medium tier whatever this browser's own is: a run is the same run for anyone.
+      tier: QUALITIES.medium.tier,
+      renderScale: '',
       seed: '7',
     },
   });
   const canvas = benchCanvas(useWatch({ control, name: 'canvas' }));
   const renderer = useWatch({ control, name: 'renderer' });
+  const tier = useWatch({ control, name: 'tier' });
   const box = canvasBox(canvas, typeof window === 'undefined' ? 1 : window.devicePixelRatio);
   const scale = Math.min(1, SHOWN_WIDTH / box.width);
   const busy = state.kind === 'running';
@@ -257,6 +263,7 @@ export const BenchTab: FC<BenchTabProps> = ({ content, start = startInPage }) =>
         seed: settings.seed,
         plan,
         renderer: settings.renderer,
+        quality: qualityOf(settings.tier, settings.renderScale),
         content,
         onProgress(progress) {
           if (session.current === mine) {
@@ -350,6 +357,42 @@ export const BenchTab: FC<BenchTabProps> = ({ content, start = startInPage }) =>
             label: t(RENDERER_KEYS[each].label),
           }))}
         />
+        <Choice
+          name="tier"
+          label={t('workbench.bench.tier')}
+          description={t(QUALITY_KEYS[tier].hint)}
+          control={control}
+          disabled={busy}
+          options={QUALITY_TIERS.map((each) => ({
+            value: each,
+            label: t(QUALITY_KEYS[each].label),
+          }))}
+        />
+        <Field data-invalid={errors.renderScale ? true : undefined} className="gap-1.5">
+          <FieldLabel htmlFor="bench-render-scale">{t('workbench.bench.render_scale')}</FieldLabel>
+          <Input
+            id="bench-render-scale"
+            inputMode="decimal"
+            autoComplete="off"
+            disabled={busy}
+            aria-invalid={errors.renderScale ? true : undefined}
+            {...register('renderScale')}
+          />
+          <FieldDescription className="text-xs">
+            {t('workbench.bench.render_scale_line')}
+          </FieldDescription>
+          <FieldError
+            errors={[
+              errors.renderScale && {
+                // The schema's message is a key; the range goes into it here.
+                message: t(errors.renderScale.message as StudioMessageKey, {
+                  min: RENDER_SCALE.min,
+                  max: RENDER_SCALE.max,
+                }),
+              },
+            ]}
+          />
+        </Field>
         <Field data-invalid={errors.seed ? true : undefined} className="gap-1.5">
           <FieldLabel htmlFor="bench-seed">{t('workbench.bench.seed')}</FieldLabel>
           <Input
@@ -427,7 +470,7 @@ interface Option {
 }
 
 interface ChoiceProps {
-  name: 'scene' | 'level' | 'canvas' | 'length' | 'renderer';
+  name: 'scene' | 'level' | 'canvas' | 'length' | 'renderer' | 'tier';
   label: string;
   description?: string;
   control: Control<BenchForm, unknown, BenchSettings>;
@@ -480,7 +523,8 @@ interface ReportProps {
 /** A run's result: what was run, the budget, each stage, the file and the frames saved. */
 const Report: FC<ReportProps> = ({ shown: { result, file, name, images } }) => {
   const { t } = useStudioTranslation();
-  const { summary, renderer, page, start, players, drones, enemies, plan, samples } = result;
+  const { summary, renderer, quality, page, start, players, drones, enemies, plan, samples } =
+    result;
   const { overall } = summary;
   const spread = (times: Spread) => together([ms(times.median), ms(times.p95)]);
 
@@ -510,6 +554,22 @@ const Report: FC<ReportProps> = ({ shown: { result, file, name, images } }) => {
               : 'renderer.drawn_by',
             { renderer: renderer.name, backend: renderer.backend },
           )}
+        </Fact>
+        <Fact label={t('workbench.bench.quality')}>
+          {t('workbench.bench.quality_value', {
+            tier: t(QUALITY_KEYS[quality.tier].label),
+            scale: quality.renderScale,
+            ratio: quality.pixelRatio,
+          })}
+        </Fact>
+        <Fact label={t('workbench.bench.passes')}>
+          {quality.passes
+            ? together(quality.passes)
+            : t(
+                quality.pipeline === 'unsupported'
+                  ? 'workbench.bench.passes_unsupported'
+                  : 'common.none',
+              )}
         </Fact>
         <Fact label={t('workbench.bench.gpu')}>
           {renderer.gpu ?? t('workbench.bench.gpu_unknown')}

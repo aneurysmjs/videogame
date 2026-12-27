@@ -18,6 +18,12 @@ const OTHER: Look = {
   environment: DEFAULT_LOOK.environment + 0.5,
   sky: DEFAULT_LOOK.sky + 0.5,
   sun: DEFAULT_LOOK.sun + 0.5,
+  bloom: DEFAULT_LOOK.bloom + 0.5,
+  bloomRadius: DEFAULT_LOOK.bloomRadius + 0.25,
+  bloomThreshold: DEFAULT_LOOK.bloomThreshold + 0.5,
+  occlusion: DEFAULT_LOOK.occlusion - 0.25,
+  contrast: DEFAULT_LOOK.contrast + 0.2,
+  saturation: DEFAULT_LOOK.saturation + 0.2,
 };
 
 interface RenderSectionParams {
