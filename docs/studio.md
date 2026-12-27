@@ -32,6 +32,11 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     there). Its lines are made empty and filled later, so the new renderer's stand-ins leave a
     drawable alone until it has points (`engine/nodeDrawer.ts`): three.js warned of a missing
     `position` otherwise.
+  - **On the high tier its lines are interface** (`asInterface`, `engine/layers.ts`): the
+    pipeline leaves them out of the world it blooms and grades, and draws them after, onto the
+    canvas, the colliders behind what hides them. A line that lies on a surface's own edge
+    (a level box's collider on its box) flickers against it another way than on `medium`:
+    the depth it is tested against is the pipeline's, a pixel's and not a sample's.
   - **Tested**: the pure part (`physicsDebug.test.ts`: paths, contacts on game time, the arc
     and where it stops, the falloff rings against `blastShare`, the sight lines over a
     barricade, the arrows), the world's two answers (`physicsWorld.test.ts`), and the switches
@@ -57,11 +62,14 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
   - **The Look section** (`LookSection`, first in the sidebar; phase 1 of the rendering plan)
     edits the look of the picture (`content/look.json`, see Content): a "Tone curve" picker,
     with what the picked curve does under it, and a slider for each row of `LOOK_FIELDS`
-    (exposure, surroundings, sky light, sun). A form of its own (react-hook-form over
+    (exposure, surroundings, sky light, sun; and, read by the high tier's pipeline alone,
+    the bloom, its radius and its threshold, the ambient occlusion and the grading's contrast
+    and saturation: on another tier those six move nothing). A form of its own (react-hook-form over
     `lookSchema`), since a look is no part of the tuning: every valid change goes to the game
     at once (`GameView`'s `look`, then `Game.setLook`), and no game is started again for it.
     - **"As it was"**, a switch over them, draws the game as it was before it had a look
-      (`LOOK_BEFORE`) and back, to compare the two in the same build. The form keeps what it
+      (`LOOK_BEFORE`: no bloom, no occlusion and no grading either, so on `medium` it is the
+      picture from before phase 1) and back, to compare the two in the same build. The form keeps what it
       holds; the switch is never saved, and goes off as the editor closes.
     - **It counts among what differs from the project** ("Differs from the project’s
       look.json"): Export copies it and Save to project writes it (`lookChanges`, and the
@@ -77,7 +85,20 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     `infra/loadDrawer.ts`): **a pick of another starts a new game**. Its reset goes back to
     WebGLRenderer. **Under a game that could not be drawn** (the renderer did not start, or
     lost its device), where the editor does not show, a "Back to WebGLRenderer" button does
-    the same (`GameTools.failed`). On a phone the game keeps WebGLRenderer whatever is picked.
+    the same (`GameTools.failed`). On the low tier the game keeps WebGLRenderer whatever is
+    picked (by tier since phase 4, where it was by device: an admin's phone on `medium` gets
+    the renderer picked).
+    - **"Quality tier"** (phase 4 of the rendering plan) picks the tier the game is drawn
+      with (`QUALITY_TIERS`, see Content), with what the picked one draws under it. It is the
+      player's own preference (`useQualityTier`, the key `preferred-quality`): the same one
+      the Preferences page writes, so it is no part of the section's "changed" mark or reset.
+    - **"Render scale"**, a slider from 0.5 to 2, multiplies the pixels a CSS pixel is drawn
+      with (`pixelRatioOf`), with the device pixels a CSS pixel that gives here under it. The
+      admin's alone, on any tier: kept in this browser (`infra/renderScale.storage.ts`, the
+      key `game-render-scale`, parsed by `parseRenderScale`; no key at all for the tier's
+      own), told as the thumb is let go, with a reset of its own. `EditableGame` makes the
+      `Quality` of the two (`qualityOf`) and gives it to `GameView`: **a pick of another tier
+      or scale starts a new game**.
   - **The Character section edits one character's tuning** (`CharactersSection`), as the Enemies
     section does one type's: a "Character" picker, with a reset for the one picked, shows only
     from two characters. Two ship (Alice and Moltar), so it shows, and the studio names each by
@@ -232,7 +253,10 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
   API answers is read the same way (`readSavedTuning`).
   - **The look is kept in this browser alone** (`game-look`, `studio/infra/look.storage.ts`:
     `loadLook`, parsed by `lookSchema`, the project's look when it is missing or invalid;
-    `saveLook` at each change; `clearLook` after Save to project). The account's draft is the
+    `saveLook` at each change; `clearLook` after Save to project). A draft kept before the
+    look had a number keeps the admin's values and takes the project's for the new ones
+    (`loadLook` lays the stored look over `DEFAULT_LOOK` before it parses: phase 4 added six;
+    an unknown key, a curve there is not or a number out of range still gives the project's). The account's draft is the
     tuning's: what the API keeps is read back by `parseSavedTuning`, and a look is not sent
     with it. The model previews read it as they open.
   - **With an API, the draft follows the admin**: the API's `workbench` module keeps one per
@@ -286,7 +310,12 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
   - Known limit: a second browser left open on the game keeps the copy it read until its game
     is opened again, and its next change sends that whole copy, over one made since on another.
 
-- **The admin's performance readout** (`studio/components/StatsReadout.tsx`, top right, put over the game by `EditableGame`): what
+- **The admin's performance readout** (`studio/components/StatsReadout.tsx`, top right, put over the game by `EditableGame`): the
+  tier and the render scale the game is drawn with ("Quality": `high · × 0.75`), the passes a
+  frame goes through now ("Passes", from `GameStats.passes`, `Drawer.passes`: `world`, `copy`
+  or `occlusion`, `bloom`, `output`; "None" on a tier with no pipeline, and "None: no pipeline
+  on this renderer" where the tier asks for passes and three.js's new renderer, or a GPU that
+  cannot hold light, runs none), what
   draws the game (`GameStats.drawnBy`, from `Drawer.drawnBy`: three.js's renderer and the
   browser's API it draws through, as "WebGPURenderer on WebGPU"; "Starting…" until the new
   renderer has started; "not what was picked" after it where the two differ, `fellBack`: WebGPU

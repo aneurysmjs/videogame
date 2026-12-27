@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { asInterface } from '@/modules/game/engine/layers';
 import { createParticles } from '@/modules/game/engine/particles';
 import type { WeaponDefinition } from '@/modules/game/lib/content';
 import { arcAhead } from '@/modules/game/lib/grenades';
@@ -205,6 +206,9 @@ export function createTargetingView(
     scene.add(mesh);
   }
   const arc = createParticles(scene, { capacity: ARC.most, blend: 'mix', order: 3 });
+  // The aim's aids are interface, not world: no pass of the pipeline touches them
+  // (`engine/layers.ts`).
+  asInterface(scene, circle, hidden, arc.mesh);
 
   const colour = new THREE.Color();
   const charged = new THREE.Color();

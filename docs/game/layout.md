@@ -265,8 +265,17 @@ src/modules/game/
                 #   (the camera from her shoulder to her eye), sightPivot, turnToward and
                 #   moveProgress (what the crosshair is on kept under it through the move)
     look.ts     # the look of the picture, only seen (Look: curve, exposure, environment, sky,
-                #   sun; TONE_CURVES; LOOK_FIELDS, the editor's sliders; LOOK_BEFORE, the
-                #   picture as it was before it had a curve; sameLook; LookDefinition, its file)
+                #   sun, and the high tier's six: bloom, bloomRadius, bloomThreshold, occlusion,
+                #   contrast, saturation; TONE_CURVES; LOOK_FIELDS, the editor's sliders;
+                #   LOOK_BEFORE, the picture as it was before it had a curve; sameLook;
+                #   LookDefinition, its file)
+    quality.ts  # how much of the picture is drawn, a tier (QUALITY_TIERS: low, medium, high;
+                #   Quality: its render scale, shadows, thrown lights, classicOnly and passes,
+                #   QualityPasses; QUALITIES, each tier as shipped): defaultQualityTier (low on
+                #   a finger's device, medium elsewhere), parseQualityTier, pixelRatioOf (the
+                #   device's ratio by the scale, capped at MAX_PIXEL_RATIO), RENDER_SCALE and
+                #   parseRenderScale (an admin's), qualityOf (a tier at another scale),
+                #   isShippedQuality
     sky.ts      # the surroundings as light (SkyColours: horizon, zenith, ground): skyLight
                 #   (the light from one height), skyPixels (a picture of it all round, which
                 #   the engine makes its environment from)
@@ -470,8 +479,9 @@ src/modules/game/
                    #   onCorrection); the OnlineGame handle (welcome, state, setLabels,
                    #   setActive, play, bufferDepth, predictionStats, dispose)
     stage.ts       # createStage: what draws (a Drawer, made by the MakeDrawer it is given:
-                   #   today's unless given, and on a low tier whatever is given; no shadows
-                   #   there) and its canvas, the
+                   #   today's unless given, and whatever is given on a tier that is
+                   #   classicOnly; the shadows, the pixel ratio and the passes its Quality
+                   #   says) and its canvas, the
                    #   scene with its sky, fog and the level (createWorld), drawn with the look
                    #   it is given (createPicture; setLook: another); loop (a frame at a time,
                    #   once the renderer can draw), drawnBy, onFailure (it did not start, or
@@ -479,11 +489,27 @@ src/modules/game/
                    #   camera's aspect to the container, as it resizes); width and height (the
                    #   view's, as last measured: a frame reads no layout); dispose
     drawer.ts      # what draws a game, and what one of three.js's renderers does another way
-                   #   than the other: Drawer (loop, drawnBy, surroundings, lensTarget,
-                   #   drawAgain, compile, ahead, counts, gpuTimer, dispose), GameRenderer
+                   #   than the other: Drawer (loop, drawnBy, surroundings, draw: a frame,
+                   #   lensTarget, drawAgain, setLook, passes: the pipeline's by name or null,
+                   #   compile, ahead, counts, gpuTimer, dispose), GameRenderer
                    #   (what both renderers have by the same names), MakeDrawer, and
                    #   classicDrawer: today's WebGLRenderer with its handler for node
-                   #   materials (drawNodes)
+                   #   materials (drawNodes), and with the pipeline where its tier has passes
+                   #   and the browser can hold light (classicDrawerOf)
+    pipeline.ts    # createPipeline: the high tier's frame on today's renderer, three.js's
+                   #   EffectComposer: the world as light into a multisampled half-float
+                   #   target, ambient occlusion where a tier has it (GTAOPass), the bloom
+                   #   (UnrealBloomPass), then one pass of the game's own, nodes, which grades
+                   #   and puts the light through the look's curve onto the canvas with the
+                   #   world's depth, and the interface drawn over it (draw); the scope's
+                   #   square as light (lensSquare, drawLens, develop); setLook, running (its
+                   #   passes by name), dispose; its programs made at load; holdsLight
+                   #   (whether a browser can draw into half floats)
+    layers.ts      # what is interface, not world: INTERFACE_LAYER, seesInterface (a camera
+                   #   that draws it), asInterface (objects put on it, their children too),
+                   #   expectInterface (what joined a scene since last asked: FreshInterface)
+    glow.ts        # how much brighter what glows is drawn where its light is spread: GLOW (a
+                   #   beam, a drone's eye), glowOf (1 with no bloom)
     nodeDrawer.ts  # nodeDrawer(backend): three.js's WebGPURenderer, on WebGPU or on its own
                    #   WebGL 2, as a Drawer; the only file that imports it, in a chunk of its
                    #   own (infra/loadDrawer.ts). It starts after it is made (init), tells of a
@@ -657,7 +683,12 @@ src/modules/game/
                    #   opens a game shows something else first: the loadout screen)
     loadDrawer.ts  # loadDrawer(choice): what makes the renderer picked, or nothing for
                    #   today's; the one import() of three.js's new renderer, never run on a
-                   #   phone
+                   #   tier that is classicOnly
+    quality.storage.ts # the player's tier in this browser (QUALITY_STORAGE_KEY):
+                   #   deviceQualityTier (the default here), readQualityTier (parsed, the
+                   #   default when missing or invalid), storedQuality (the tier as shipped,
+                   #   which a game made with none is drawn on), saveQualityTier,
+                   #   subscribeQualityTier
     builtChunks.ts # the built site's chunks, read to see who is sent the new renderer:
                    #   newRendererProblems (the page asks for it, it comes with the engine),
                    #   newRendererChunks; no imports, scripts/check-build.mts runs it
@@ -713,7 +744,8 @@ src/modules/game/
                    #   asset tests
   hooks/        # React Query: gameKeys; useGameRuns + useRunOwner (each game's run: see Runs);
                 #   useLeaderboard (the board, as the signed-in player sees it); useEmptying
-                #   (whether a charge's mark went down: it eases only then)
+                #   (whether a charge's mark went down: it eases only then); useQualityTier
+                #   (the stored tier and its setter, for the Preferences page and the editor)
   components/   # React: GameView mounts the engine (and has places for the studio's tools:
                 #   GameTools; plays the loadout it is given, her own by default, its HUD with
                 #   it; draws with the look it is given, the project's by default; Change loadout on its exit screen and in its menu when the page gives
@@ -771,7 +803,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   physicsDebug.ts (the physics debug view as segments: trackPaths,
                 #   markContacts, grenadesAt, blastSegments, debugSegments;
                 #   DEBUG_INKS, COLLIDER_INKS); rendererText.ts (RENDERER_KEYS: each
-                #   renderer's name and what it is, the pickers' options)
+                #   renderer's name and what it is, the pickers' options); qualityText.ts
+                #   (QUALITY_KEYS: each tier's name and what it is, the same)
   infra/        # tuning.storage.ts (loadTuning / saveTuning / clearTuning: the editor's draft in
                 #   localStorage, and its mark: loadDraftMark, keepSettled, see Saved tuning);
                 #   workbench.generated.ts (the API's workbench module's types: pnpm api:types,
@@ -790,9 +823,12 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   how wide the admin left it); look.storage.ts (loadLook / saveLook /
                 #   clearLook: the editor's look in this browser, see Saved tuning);
                 #   renderer.storage.ts (loadRenderer / saveRenderer: the renderer the admin is
-                #   trying, in this browser); the workbench's: fit.schema.ts (fitSchemaFor),
+                #   trying, in this browser); renderScale.storage.ts (loadRenderScale /
+                #   saveRenderScale: the render scale the admin set over the tier's, in this
+                #   browser, or none); the workbench's: fit.schema.ts (fitSchemaFor),
                 #   arena.schema.ts (arenaSchema, the seed, the squad: a type a slot),
-                #   bench.schema.ts (benchSchema: the Benchmark tab's form),
+                #   bench.schema.ts (benchSchema: the Benchmark tab's form, its tier and
+                #   render scale with it),
                 #   level.schema.ts (the Level tab's
                 #   forms: LEVEL_FIELDS, blockFormSchema, newLevelSchemaFor)
   engine/       # modelPreview.ts: createModelPreview (the model on its own, turning, for the
@@ -825,7 +861,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   (+ ResizeHandle, its draggable edge, EnemySoundsPanel, EditorSection: a
                 #   section's header and its reset, LookSection: the picture's look, with the
                 #   switch that draws the game as it was, RendererSection: which of
-                #   three.js's renderers draws the game) are the editor,
+                #   three.js's renderers draws the game, on which tier and at what render
+                #   scale) are the editor,
                 #   ModelPreview shows the model in it; ContentActions are its Export and Save to
                 #   project, DraftStatus says how saving the draft on the admin's account goes;
                 #   StatsReadout is what frames cost; PhysicsDebugButton (in the game's toolbar)

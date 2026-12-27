@@ -31,18 +31,28 @@ describe('the look kept in this browser', () => {
     expect(loadLook()).toEqual(LOOK_BEFORE);
   });
 
-  it('reads what is not a valid look as none: not JSON, a curve it does not know, a number out of range', () => {
+  it('reads what is not a valid look as none: not JSON, no object, a curve it does not know, a number out of range, something a look never had', () => {
     for (const stored of [
       'not json',
+      JSON.stringify('soft'),
+      JSON.stringify([DEFAULT_LOOK]),
+      JSON.stringify(null),
       JSON.stringify({ ...DEFAULT_LOOK, curve: 'sepia' }),
       JSON.stringify({ ...DEFAULT_LOOK, exposure: 99 }),
-      JSON.stringify({ curve: 'soft' }),
-      JSON.stringify({ ...DEFAULT_LOOK, bloom: 1 }),
+      JSON.stringify({ ...DEFAULT_LOOK, vignette: 1 }),
     ]) {
       localStorage.setItem(LOOK_STORAGE_KEY, stored);
 
-      expect(loadLook()).toBeNull();
+      expect({ stored, look: loadLook() }).toEqual({ stored, look: null });
     }
+  });
+
+  it('gives a draft kept before the look had a number the project’s for it, and keeps the rest', () => {
+    // As the editor kept one before the pipeline's numbers were the look's.
+    const before = { curve: 'aces', exposure: 1.25, environment: 0.4, sky: 0.6, sun: 2 };
+    localStorage.setItem(LOOK_STORAGE_KEY, JSON.stringify(before));
+
+    expect(loadLook()).toEqual({ ...DEFAULT_LOOK, ...before });
   });
 
   it('holds none again once it is thrown away', () => {

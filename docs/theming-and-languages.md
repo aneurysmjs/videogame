@@ -26,6 +26,20 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
 - Any new stored preference follows the same pattern: read and **parse** on load (default when
   missing or invalid, or with no storage), save on change. One that only a module uses lives in
   its `infra/` (e.g. `modules/studio/infra/tuning.storage.ts`).
+- **The graphics quality** is one (`modules/game/infra/quality.storage.ts`, `lib/quality.ts`;
+  phase 4 of the rendering plan): a tier, `low`, `medium` or `high`, stored under
+  `preferred-quality` and parsed (`parseQualityTier`). With nothing kept, or something that is
+  no tier, it is the device's own: `low` where the main pointer is a finger, `medium`
+  everywhere else (`deviceQualityTier`). **Kept in this browser alone, never on the account**:
+  what a device can draw is the device's, not the player's, so the API's settings have no field
+  for it and the row shows no save status. The player picks it on the Preferences page
+  (`QualitySetting`, beside the theme, read with `useQualityTier`); the editor's Renderer
+  section writes the same key. **A game reads it as it is made** (`storedQuality`, in the
+  engine's chunk), so a pick is in force for the next game and never tears down one being
+  played, in this tab or another. What a tier draws: [docs/game/content.md](game/content.md)'s
+  "How much of the picture is drawn is a tier". An admin's render scale is the studio's
+  (`game-render-scale`, `modules/studio/infra/renderScale.storage.ts`): a number from 0.5 to 2,
+  parsed, and no key at all for the tier's own.
 
 **Languages**: English, Spanish and Russian, with **react-i18next**. The `i18n-text` skill has the
 rules for adding text; in short:

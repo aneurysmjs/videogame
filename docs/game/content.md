@@ -54,10 +54,14 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
 - **The look of the picture** (`content/look.json`, `lib/look.ts`, `infra/look.schema.ts`,
   `infra/look.ts`, `engine/look.ts`; phase 1 of the rendering plan): how the scene's light
   becomes the colours on the screen, and how strong its lights are. A `Look` is a tone curve
-  (`TONE_CURVES`: `none`, `soft`, `neutral`, `agx`, `aces`) and four numbers, each a row of
+  (`TONE_CURVES`: `none`, `soft`, `neutral`, `agx`, `aces`) and ten numbers, each a row of
   `LOOK_FIELDS` (the editor's sliders and the zod schema are both built from that table, as the
   tuning's are): `exposure`, `environment` (how strongly the surroundings light the scene and
-  are reflected in metal; 0 for none), `sky` (the light from the whole sky) and `sun`.
+  are reflected in metal; 0 for none), `sky` (the light from the whole sky) and `sun`; and six
+  that the high tier's pipeline alone reads (below): `bloom`, `bloomRadius` and
+  `bloomThreshold` (how strongly light past the threshold spreads, and how far), `occlusion`
+  (the ambient occlusion's strength) and the grading's `contrast` and `saturation` (1 leaves
+  the picture as it is; no LUT file).
   - **A file of its own, and no part of `Content`.** In `content/` beside the rest, written by
     the editor's Save to project as the rest is, and read by `infra/look.ts` alone
     (`DEFAULT_LOOK`): `infra/content.ts` never globs it. **No rule reads it**, so it is in no
@@ -67,9 +71,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     the tuning's defaults). Built before and after phase 1, `dist/play/server.mjs` was the same
     byte for byte.
   - **The curves.** `none` clips, as the picture did before (`LOOK_BEFORE`: no curve, an
-    exposure of 1, no environment, the lights at 1.2 and 2: the picture as it was, which the
-    editor's "As it was" switch draws; at another exposure `none` is three.js's linear curve,
-    which only multiplies). `soft`, the one that ships, is the game's own
+    exposure of 1, no environment, the lights at 1.2 and 2, no bloom, no occlusion and a
+    grading of 1 and 1: the picture as it was, which the editor's "As it was" switch draws on
+    the medium tier; at another exposure `none` is three.js's linear curve, which only
+    multiplies). `soft`, the one that ships, is the game's own
     (`engine/look.ts` writes it into three.js's custom curve, and `engine/nodes.ts` has it
     again as nodes: see "What is drawn as nodes"): a colour is left as it was made
     up to 0.8 of white, and what is brighter is rolled off toward white, paling as it goes, as
@@ -85,7 +90,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     with that one nearly twice the green came up from below, and a face out of the sun turned
     green in the Fit tab's preview.
   - **What ships** (`look.json`, waiting to be accepted): the `soft` curve, an exposure of 1,
-    the surroundings at 0.3, the sky light at 0.5 and the sun at 2.1. The surroundings add
+    the surroundings at 0.3, the sky light at 0.5 and the sun at 2.1; for the high tier, a
+    bloom of 0.1 over a radius of 0.4 past a threshold of 1 (the screen's white), an
+    occlusion of 0.8 (which no shipped tier runs), and a contrast and a saturation of 1.05:
+    first numbers, to be tuned in the editor. The surroundings add
     light, so the sky light came down by as much: the lit floor, a wall in shade and a pillar's
     two faces are within 4 of 255 of the colours they had, a little bluer in shade. What it
     costs a frame is in [docs/workbench.md](../workbench.md)'s Benchmark.
@@ -93,8 +101,95 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     see Explosions) and the scope's lens (see Camera). Not the sky's flat colour nor the fog,
     which three.js never tone maps: they are as they were under every look.
   - **The same look everywhere a stage is made** (`createStage`): the game, an online match's
-    view, a phone's low tier, and the studio's previews (`modelPreview.ts`, which shares the
+    view, every tier, and the studio's previews (`modelPreview.ts`, which shares the
     lights and the picture, so the Fit tab shows a material as the game does).
+  - **How much of the picture is drawn is a tier** (`lib/quality.ts`,
+    `infra/quality.storage.ts`, `hooks/useQualityTier.ts`; phase 4 of the rendering plan), in
+    place of the one `lowTier` flag. `QUALITY_TIERS` are `low`, `medium` and `high`, each a
+    `Quality`, data only: its render scale, whether shadows are drawn (`shadows`), whether
+    blasts and flames light what is round them (`lights`), whether it keeps today's renderer
+    whatever is picked (`classicOnly`), and the passes it runs (`passes`, `null` for none).
+    - **`low`** is the low tier as it was, to the pixel: no shadows, no light from a blast,
+      today's renderer whatever is picked. The default where the main pointer is a finger
+      (`(pointer: coarse)`, `defaultQualityTier`), as it was.
+    - **`medium`** is the picture as it was, to the pixel, with no pipeline: the default
+      everywhere else. Phase 4 changed no player's default.
+    - **`high`** is the pipeline (below): bloom, anti-aliasing in light and grading. It
+      leaves the ambient occlusion out (`passes.occlusion` is false): see the pipeline.
+    - **The render scale** multiplies the pixels a CSS pixel is drawn with (`pixelRatioOf`:
+      the device's own, 2 at most, times the scale, 2 at most). Every tier ships at 1. A player
+      picks a tier alone; an admin sets the scale, from 0.5 to 2 (`RENDER_SCALE`, `qualityOf`),
+      in the editor's Renderer section and the Benchmark tab.
+    - **A player picks the tier on the Preferences page** (`/settings`, `QualitySetting`),
+      kept in this browser alone, never on the account: see
+      [docs/theming-and-languages.md](../theming-and-languages.md). **A game takes its tier as
+      it is made**: `createGame` and `createOnlineGame` read `storedQuality()` unless given a
+      `quality`, so the page that shows a game carries nothing of the tiers (they come with the
+      engine's chunk). The editor gives its own, and a change there makes the game again, as
+      the renderer switch does. Single-player, an online match's view (`/play`) and the
+      workbench's guests follow the same tiers; the studio's model previews keep today's
+      drawing.
+  - **The pipeline** (`engine/pipeline.ts`, `engine/layers.ts`, `engine/glow.ts`): what a
+    frame goes through on the high tier, on today's `WebGLRenderer` alone, in three.js's
+    `EffectComposer` (`three/addons/postprocessing/`). No second stack in TSL: three.js's new
+    renderer draws as phase 3 left it, with no pipeline (`Drawer.passes()` is `null` there,
+    and the readout and the benchmark's record say so). Without `EXT_color_buffer_float` or
+    `EXT_color_buffer_half_float` (`holdsLight`) a game is drawn as on `medium`.
+    - **The world is drawn as light** into a target of half floats with four samples a pixel
+      and a depth texture: the anti-aliasing is multisampling, on light, and nothing is kept
+      from one frame to the next (no temporal pass, so nothing trails). Every material puts
+      out light there with no curve: three.js's rule for a target that is no display, which
+      the game's node materials follow (`displayOf`).
+    - **The passes**, in order: the world; the ambient occlusion (three.js's `GTAOPass`,
+      given the world's own depth, so nothing is drawn a second time; half the canvas's size
+      a side, 8 samples); the bloom (three.js's `UnrealBloomPass`); and the output, the
+      game's own pass, a node material: the grading (saturation, then contrast about middle
+      grey), then the look's curve and the screen's colours by the rule every material of
+      the game ends with on the canvas (`drawn`: `soft` from `SOFT`, written once). A pass
+      that would change nothing is not run (`bloom` at 0, `contrast` and `saturation` at 1
+      still go through the output, which is the curve).
+    - **The ambient occlusion is in no shipped tier.** From depth alone it speckles the
+      tiled floor, and it is the costliest pass (the workbench's "Phase 4 held against it").
+      The pass is kept: a tier whose `passes.occlusion` is true runs it.
+    - **What changes in the picture, pass or no pass.** Fog is mixed into the light, before
+      the curve, where without a pipeline it is mixed after, on the screen's colours.
+      See-through layers (a fading body, a shield, smoke) are blended in light: dark ones
+      come out lighter and bright ones stronger. Particles' glows add light where they were
+      screened under the curve (`SCREENED_GLOW`), and feed the bloom. Edges are smoothed in
+      light. None of it is retuned: the look and the fog are as they ship for `medium`.
+    - **What blooms**: light past the threshold, 1 being the screen's white. Blasts and
+      flames are past it of themselves. A beam and a powered drone's eye are unlit, in the
+      screen's own range, so where a bloom runs they are drawn brighter (`GLOW`: the beam 4
+      times, an eye 2.5; `Drawer.glows`), and as they always were where none does.
+    - **The interface stays out of it** (`INTERFACE_LAYER`, `asInterface`): an enemy's health
+      bar and marker, the salvo's circle and arc, the studio's physics debug lines. They are
+      on a layer of their own, left out of the world's draw, and drawn after the output onto
+      the canvas as they are drawn without a pipeline, behind what hides them (the output
+      writes the world's depth). Two things follow. They are drawn over smoke and a blast's
+      glow, which tint them without a pipeline. And a health bar in front of a farther wall
+      always shows: without a pipeline three.js draws opaque things by material before
+      distance, a bar writes no depth, and a wall drawn after it paints over it.
+    - **The scope's lens** is given a square of light (`lensSquare`), develops it itself
+      (the grading, then the curve: `LensTarget.develop`), and the bloom runs inside the
+      scope too (a second bloom pass over the square). Without a pipeline the square is
+      marked as a display and holds the screen's colours, as before.
+    - **Programs are made at load.** The specks that make the pieces' programs are drawn in
+      the frame itself, so on this tier they are made for the target of light. The
+      interface's are asked for ahead, for the canvas and for the scope's square
+      (`renderer.compile`); a node material's (the arc) is made by drawing it once where
+      nothing lands (a scissor of no size).
+    - **What three.js 0.187 leaves to whoever uses these**, none of it patched: `GTAOPass`
+      lets go of neither its `gtaoMaterial` nor its `blendMaterial`, and `UnrealBloomPass` not
+      of its `materialHighPassFilter` (all let go of here); the
+      renderer clears what it draws into for a scene whose background is a colour whatever
+      `autoClear` says (the interface is drawn with no background); a node material reads a
+      target's picture from the top down; the handler of node materials takes a program's
+      uniforms to be the material's last build's the first time the program is drawn with,
+      so two programs of one node material are never made ahead of a draw; and it leaves a
+      node material's depth out on the canvas unless the renderer has a `depth` property,
+      which today's lacks and the pipeline gives it while it lives.
+    - **`dispose()` lets go of the composer, its passes and every target**, twice in a row
+      without a word; a resize is followed the next frame (`fit`).
   - **What is drawn as nodes** (`engine/nodes.ts`; phase 2 of the rendering plan): the cut's
     look (see Laser), the particles (see Explosions) and the scope's lens (see Camera) are node
     materials, written in three.js's shading language (TSL). Today's `WebGLRenderer` draws
@@ -165,8 +260,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       what one renderer does another way than the other: when its loop may start (`loop`), what
       is drawing (`drawnBy`), the surroundings, the scope's square (`lensTarget`), a second
       draw of the frame (`drawAgain`), making ahead (`compile`, `ahead`), the counts, the GPU's
-      timer, disposal. A phone's low tier keeps today's whatever is given, and so do the
-      studio's previews (`modelPreview.ts`).
+      timer, disposal, and the tier's pipeline (`draw`, `setLook`, `glows`, `passes`). The low
+      tier keeps today's whatever is given, and so do the studio's previews
+      (`modelPreview.ts`).
     - **A player's page never fetches the new renderer.** `engine/nodeDrawer.ts` is the only
       file that imports `WebGPURenderer`, and `infra/loadDrawer.ts` the only one that imports
       it, with `import()`, for a choice other than `classic`. `GameView` takes `loadDrawer` as

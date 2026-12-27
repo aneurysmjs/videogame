@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { createEnemyView } from '@/modules/game/engine/enemies';
 import { type SolidPart, type SolidPiece, sliceSolid } from '@/modules/game/engine/fragments';
+import { INTERFACE_LAYER } from '@/modules/game/engine/layers';
 import { createWeapon } from '@/modules/game/engine/weapon';
 import { type AssetStore, createAssetStore } from '@/modules/game/infra/assetStore';
 import { shippedTestWeapon } from '@/modules/game/infra/testModel';
@@ -151,6 +152,64 @@ function modelMeshes(scene: THREE.Scene): THREE.SkinnedMesh[] {
 }
 
 describe('createEnemyView', () => {
+  /** The meshes of `scene`, the interface's and the world's apart. */
+  const byLayer = (scene: THREE.Scene) => {
+    const world: THREE.Mesh[] = [];
+    const overlay: THREE.Mesh[] = [];
+    scene.traverse((object) => {
+      if (object instanceof THREE.Mesh) {
+        (object.layers.mask === 1 << INTERFACE_LAYER ? overlay : world).push(object);
+      }
+    });
+
+    return { world, overlay };
+  };
+
+  it('keeps a robot’s health bar as interface, and all of the robot as world', () => {
+    const scene = new THREE.Scene();
+    const view = createEnemyView(scene, {
+      definitions: DEFINITIONS,
+      weapons: WEAPONS,
+      store: createAssetStore(),
+    });
+    draw(view, [oneEnemy()]);
+
+    const { world, overlay } = byLayer(scene);
+
+    // The bar's back and its fill: two flat meshes, lit by nothing.
+    expect(overlay).toHaveLength(2);
+    for (const mesh of overlay) {
+      expect(mesh.material).toBeInstanceOf(THREE.MeshBasicMaterial);
+    }
+    // Its body, its head, its eye (which glows: the world's), its weapon and what it fires with.
+    expect(world.length).toBeGreaterThanOrEqual(3 + WEAPON_PARTS);
+    for (const mesh of world) {
+      expect(mesh.layers.mask).toBe(1);
+    }
+    view.dispose();
+  });
+
+  it('keeps the marker over a model’s head as interface too, as its health bar is', async () => {
+    const scene = new THREE.Scene();
+    const view = createEnemyView(scene, {
+      definitions: DEFINITIONS,
+      weapons: WEAPONS,
+      models: { enemyType1: MODEL },
+      store: createAssetStore(),
+    });
+    const enemy = oneEnemy();
+    await vi.waitFor(() => {
+      draw(view, [enemy]);
+      expect(modelMeshes(scene)).toHaveLength(1);
+    });
+
+    const { world, overlay } = byLayer(scene);
+
+    expect(overlay).toHaveLength(3);
+    expect(world).toContain(modelMeshes(scene)[0]);
+    view.dispose();
+  });
+
   it('draws robots without a model, cut as they are', () => {
     const scene = new THREE.Scene();
     const view = createEnemyView(scene, {

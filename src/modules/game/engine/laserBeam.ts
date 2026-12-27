@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { glowOf } from '@/modules/game/engine/glow';
 import type { ShownBeam } from '@/modules/game/lib/laser';
 import type { Vec3 } from '@/modules/game/lib/level';
 import type { ShotStyle } from '@/modules/game/lib/shooting';
@@ -99,6 +100,18 @@ interface Chord {
   left: number;
 }
 
+export interface LaserBeamParams {
+  /** How the beam looks: the cutter's unless given. */
+  style?: BeamStyle;
+  /** What its sparks are rolled from, in [0, 1): `Math.random` unless given. */
+  random?: () => number;
+  /**
+   * Whether a bloom spreads what gives off light (`Drawer.glows`): the beam is then drawn
+   * brighter than the screen's white (`engine/glow.ts`). Not unless told.
+   */
+  glows?: boolean;
+}
+
 /**
  * Finds what a beam meets and draws it: a white-hot core in a glow, a flare at each end, sparks
  * and a light where it lands. Everything is made once and kept; with the beam off it is hidden.
@@ -107,8 +120,7 @@ interface Chord {
  */
 export function createLaserBeam(
   scene: THREE.Scene,
-  style: BeamStyle = CUTTER,
-  random: () => number = Math.random,
+  { style = CUTTER, random = Math.random, glows = false }: LaserBeamParams = {},
 ): LaserBeamView {
   // A bar along +y, one unit long: scaled to the beam's length and turned along it.
   const barGeometry = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
@@ -157,6 +169,20 @@ export function createLaserBeam(
   // Always in the scene, dark when the beam is off: adding or removing a light makes every
   // material compile again, which is a hitch at the moment the beam comes on.
   const light = new THREE.PointLight(style.color, 0, 6, 2);
+
+  // Where a bloom spreads light, the beam is drawn brighter than white: there is light to spread.
+  const brighter = glowOf('beam', glows);
+  if (brighter !== 1) {
+    for (const material of [
+      coreMaterial,
+      glowMaterial,
+      flareMaterial,
+      sparkMaterial,
+      lineMaterial,
+    ]) {
+      material.color.multiplyScalar(brighter);
+    }
+  }
 
   const drawn = new THREE.Group();
   drawn.add(core, glow, muzzle, impact, hotSpot);

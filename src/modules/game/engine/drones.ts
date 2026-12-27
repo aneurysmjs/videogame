@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { letFade, showOpacity } from '@/modules/game/engine/fade';
+import { glowOf } from '@/modules/game/engine/glow';
 import { type DroneFade, droneOpacity } from '@/modules/game/lib/camera';
 import type { DroneDefinition } from '@/modules/game/lib/content';
 import {
@@ -269,6 +270,11 @@ export interface DroneViewParams {
    * type not among them in the first's.
    */
   definitions: readonly DroneDefinition[];
+  /**
+   * Whether a bloom spreads what gives off light (`Drawer.glows`): a powered drone's eye and
+   * band are then drawn brighter than the screen's white (`engine/glow.ts`). Not unless told.
+   */
+  glows?: boolean;
 }
 
 /**
@@ -277,7 +283,12 @@ export interface DroneViewParams {
  * them, and a zap from one to what it stopped. One mesh per drone, kept for the whole game. The
  * state (`lib/drones.ts`, `lib/intercept.ts`) is the only truth; this just reads it.
  */
-export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewParams): DroneView {
+export function createDroneView(
+  scene: THREE.Scene,
+  { definitions, glows = false }: DroneViewParams,
+): DroneView {
+  /** How much brighter than its colour a powered drone's lights are drawn (`engine/glow.ts`). */
+  const brighter = glowOf('eye', glows);
   const looks = new Map(definitions.map((definition) => [definition.id, typeLook(definition)]));
   const firstLook = typeLook(definitions[0]);
 
@@ -504,6 +515,10 @@ export function createDroneView(scene: THREE.Scene, { definitions }: DroneViewPa
             ? colors.idle
             : colors.locked;
     light.color.copy(resting).lerp(colors.firing, flash);
+    if (brighter !== 1 && powered && !drawn.empty) {
+      // Where a bloom spreads light, its lights are past white: there is light to spread.
+      light.color.multiplyScalar(brighter);
+    }
     eye.scale.set(1 + flash * 0.5, 1 + flash * 1.2, 1);
     // The band swells for a shot only: two drones side by side under her feet have no room.
     band.scale.setScalar(1 + shot * 0.3);

@@ -11,6 +11,7 @@ import {
 import { letFade, showOpacity } from '@/modules/game/engine/fade';
 import type { Sliceable, SolidPart, SolidSource } from '@/modules/game/engine/fragments';
 import { type Armament, closeHands, createArmament } from '@/modules/game/engine/hold';
+import { asInterface } from '@/modules/game/engine/layers';
 import { createPosedMesh, type PosedMesh } from '@/modules/game/engine/pose';
 import { createWeaponShapes } from '@/modules/game/engine/weapon';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
@@ -372,6 +373,8 @@ export function createEnemyView(
     const fill = new THREE.Mesh(fillGeometry, fillMaterial);
     fill.position.set(-BAR.width / 2, 0, 0.001);
     bar.add(background, fill);
+    // Interface, not world: no pass of the pipeline touches it (`engine/layers.ts`).
+    asInterface(scene, background, fill);
 
     return { bar, fill };
   }
@@ -469,6 +472,8 @@ export function createEnemyView(
       markerGeometry,
       new THREE.MeshBasicMaterial({ color: EYE_COLORS.patrol }),
     );
+    // The marker over its head is interface, as its health bar is (`engine/layers.ts`).
+    asInterface(scene, signal);
     root.add(body, signal);
     const armed = arm(type, { root, body, model: fitted });
 

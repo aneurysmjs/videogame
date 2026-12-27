@@ -5,6 +5,7 @@ import {
   TEST_INTERCEPTOR,
   TEST_MEDIC,
 } from '@/modules/game/lib/fixtures';
+import { QUALITIES, qualityOf } from '@/modules/game/lib/quality';
 import type { FrameCounts, GpuTime, MeasuredFrame } from '@/modules/game/lib/stats';
 import {
   BENCH_BUDGET,
@@ -12,6 +13,7 @@ import {
   benchLoadout,
   benchPlan,
   type BenchPlan,
+  benchQuality,
   benchSamples,
   benchSquad,
   benchSummary,
@@ -173,6 +175,44 @@ describe('benchLoadout', () => {
       drones: benchSquad(TEST_CONTENT),
     });
     expect(her.arsenal.length).toBeGreaterThan(her.carries.weapons);
+  });
+});
+
+describe('benchQuality', () => {
+  it('records a tier with no pipeline as it is: none asked for, a frame one draw', () => {
+    for (const tier of ['low', 'medium'] as const) {
+      expect(benchQuality({ quality: QUALITIES[tier], pixelRatio: 2, passes: null })).toEqual({
+        tier,
+        renderScale: 1,
+        pixelRatio: 2,
+        pipeline: 'off',
+        passes: null,
+      });
+    }
+  });
+
+  it('records the high tier’s passes as a frame went through them, at the scale it was drawn', () => {
+    const passes = ['world', 'copy', 'bloom', 'output'];
+
+    const recorded = benchQuality({ quality: qualityOf('high', 0.75), pixelRatio: 1.5, passes });
+
+    expect(recorded).toEqual({
+      tier: 'high',
+      renderScale: 0.75,
+      pixelRatio: 1.5,
+      pipeline: 'on',
+      passes,
+    });
+    // Its own list: the run's record does not change with the game's.
+    expect(recorded.passes).not.toBe(passes);
+  });
+
+  it('says so where a pipeline was asked for and none ran: three.js’s new renderer has none', () => {
+    expect(benchQuality({ quality: QUALITIES.high, pixelRatio: 1, passes: null })).toMatchObject({
+      tier: 'high',
+      pipeline: 'unsupported',
+      passes: null,
+    });
   });
 });
 

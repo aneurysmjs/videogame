@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { parseRenderScale, QUALITY_TIERS, type QualityTier } from '@/modules/game/lib/quality';
 import { type RendererChoice, RENDERERS } from '@/modules/game/lib/renderer';
+import type { StudioMessageKey } from '@/modules/studio/hooks/useStudioTranslation';
 import { seedSchema } from '@/modules/studio/infra/arena.schema';
 import {
   BENCH_CANVASES,
@@ -22,8 +24,28 @@ export interface BenchForm {
   length: BenchLength;
   /** Which renderer of three.js draws the run (`lib/renderer.ts`). */
   renderer: RendererChoice;
+  /** How much of the picture the run is drawn with (`lib/quality.ts`). */
+  tier: QualityTier;
+  /** The render scale as typed: nothing for the tier's own. */
+  renderScale: string;
   seed: string;
 }
+
+/**
+ * What the form says of a render scale it refuses: a key of the studio's text, shown with
+ * `RENDER_SCALE`'s `min` and `max` filled in (`{{min}}`, `{{max}}`).
+ */
+export const RENDER_SCALE_MESSAGE: StudioMessageKey = 'workbench.bench.render_scale_invalid';
+
+/**
+ * The render scale as typed: nothing for the tier's own (`null`), or a number an admin may set
+ * one to (`parseRenderScale`).
+ */
+export const renderScaleSchema = z
+  .string()
+  .trim()
+  .refine((typed) => typed === '' || parseRenderScale(typed) !== null, RENDER_SCALE_MESSAGE)
+  .transform((typed) => (typed === '' ? null : parseRenderScale(typed)));
 
 const CANVAS_IDS = BENCH_CANVASES.map(({ id }) => id) as [BenchCanvasId, ...BenchCanvasId[]];
 const LENGTHS = Object.keys(BENCH_LENGTHS) as [BenchLength, ...BenchLength[]];
@@ -35,6 +57,8 @@ export const benchSchema = z.strictObject({
   canvas: z.enum(CANVAS_IDS),
   length: z.enum(LENGTHS),
   renderer: z.enum(RENDERERS),
+  tier: z.enum(QUALITY_TIERS),
+  renderScale: renderScaleSchema,
   seed: seedSchema,
   // It takes what the form holds.
 }) satisfies z.ZodType<unknown, BenchForm>;

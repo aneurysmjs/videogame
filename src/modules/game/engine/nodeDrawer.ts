@@ -305,6 +305,9 @@ export function nodeDrawer(backend: NodeBackend): MakeDrawer {
     return {
       renderer: renderer as unknown as GameRenderer,
       nodes: true,
+      // No pipeline here: the passes are today's renderer's (phase 4 of the plan), and this one
+      // draws a frame as phase 3 left it, whatever the tier asks for.
+      glows: false,
 
       loop(frame) {
         wanted = frame === null ? null : guarded(frame);
@@ -340,6 +343,13 @@ export function nodeDrawer(backend: NodeBackend): MakeDrawer {
         }),
         encoded: false,
       }),
+
+      draw(scene, camera) {
+        renderer.render(scene, camera);
+      },
+
+      setLook: () => undefined,
+      passes: () => null,
 
       drawAgain(scene, camera) {
         let lights = shadowLights.get(scene);

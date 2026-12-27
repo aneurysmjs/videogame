@@ -52,6 +52,11 @@ export interface OverlayParams {
    * `Drawer.nodes`): a view that makes a cut's look is told (`createFragmentView`).
    */
   fogInLight: boolean;
+  /**
+   * Whether what gives off light is drawn brighter than the screen's white, for a bloom to
+   * spread (`Drawer.glows`, `engine/glow.ts`): a view that draws a beam or a drone is told.
+   */
+  glows: boolean;
 }
 
 /** Makes a view drawn over a game: synced after the game's own views, released with the game. */

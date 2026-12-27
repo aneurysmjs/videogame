@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { sliceSolid } from '@/modules/game/engine/fragments';
+import { GLOW } from '@/modules/game/engine/glow';
 import { beamStyleOf, createLaserBeam } from '@/modules/game/engine/laserBeam';
 import { TEST_LASER } from '@/modules/game/lib/fixtures';
 import type { Vec3 } from '@/modules/game/lib/level';
@@ -55,6 +56,45 @@ describe('createLaserBeam', () => {
     // The bar's own +y lies along the beam.
     const along = new THREE.Vector3(0, 1, 0).applyQuaternion(core.quaternion);
     expect(along.z).toBeCloseTo(-1);
+  });
+
+  it('is drawn past the screen’s white where a bloom spreads its light, and as it always was without', () => {
+    /** The colours of everything the beam is drawn with, in the order it was made. */
+    const colours = (scene: THREE.Scene) => {
+      const found: THREE.Color[] = [];
+      scene.traverse((object) => {
+        if (object instanceof THREE.Mesh && object.material instanceof THREE.MeshBasicMaterial) {
+          found.push(object.material.color);
+        }
+      });
+
+      return found;
+    };
+    const plain = new THREE.Scene();
+    const asEver = new THREE.Scene();
+    const glowing = new THREE.Scene();
+    const beams = [
+      createLaserBeam(plain),
+      createLaserBeam(asEver, { glows: false }),
+      createLaserBeam(glowing, { glows: true }),
+    ];
+
+    expect(colours(plain).length).toBeGreaterThan(3);
+    expect(colours(asEver)).toEqual(colours(plain));
+    for (const [index, colour] of colours(glowing).entries()) {
+      const { r, g, b } = colours(plain)[index];
+
+      expect(colour.r).toBeCloseTo(r * GLOW.beam);
+      expect(colour.g).toBeCloseTo(g * GLOW.beam);
+      expect(colour.b).toBeCloseTo(b * GLOW.beam);
+    }
+    // The light it throws on what it strikes is the world's: no brighter for the bloom.
+    const lightOf = (scene: THREE.Scene) =>
+      scene.children.find((child) => child instanceof THREE.PointLight) as THREE.PointLight;
+    expect(lightOf(glowing).color).toEqual(lightOf(plain).color);
+    for (const beam of beams) {
+      beam.dispose();
+    }
   });
 
   it('leaves nothing in the scene after dispose', () => {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { INTERFACE_LAYER } from '@/modules/game/engine/layers';
 import { createTargetingView, type TargetingSyncParams } from '@/modules/game/engine/targeting';
 import { TEST_SALVO_LAUNCHER } from '@/modules/game/lib/fixtures';
 import type { Box } from '@/modules/game/lib/level';
@@ -66,6 +67,24 @@ const colourOf = ({ geometry }: THREE.Mesh) => {
 const opacityOf = (mesh: THREE.Mesh) => (mesh.material as THREE.Material).opacity;
 
 describe('createTargetingView', () => {
+  it('is interface, not world: everything it draws is on the interface’s layer', () => {
+    const { scene, targeting, sync } = view();
+    sync(CHARGING);
+
+    const meshes: THREE.Object3D[] = [];
+    scene.traverse((object) => {
+      if (object instanceof THREE.Mesh || object instanceof THREE.Line) {
+        meshes.push(object);
+      }
+    });
+
+    expect(meshes.length).toBeGreaterThanOrEqual(3);
+    for (const mesh of meshes) {
+      expect(mesh.layers.mask).toBe(1 << INTERFACE_LAYER);
+    }
+    targeting.dispose();
+  });
+
   it('draws nothing with no salvo', () => {
     const { scene, targeting, sync } = view();
     sync(null);

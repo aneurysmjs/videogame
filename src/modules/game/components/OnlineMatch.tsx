@@ -30,6 +30,7 @@ import {
 } from '@/modules/game/infra/playConnection';
 import type { PlayDestination } from '@/modules/game/infra/playTickets';
 import { modelFileSize } from '@/modules/game/infra/propModels';
+import { readQualityTier } from '@/modules/game/infra/quality.storage';
 import type { RosterSeat, WelcomeMessage } from '@/modules/game/lib/online/protocol';
 import { roomLink } from '@/modules/game/lib/onlineClient/roomLink';
 import {
@@ -44,6 +45,7 @@ import {
   offersOf,
   RECONNECT,
 } from '@/modules/game/lib/onlineClient/session';
+import { QUALITIES } from '@/modules/game/lib/quality';
 import { DEFAULT_RENDERER, type RendererChoice } from '@/modules/game/lib/renderer';
 
 type EngineStatus = 'waiting' | 'loading' | 'running' | 'error';
@@ -128,6 +130,11 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
   renderer = DEFAULT_RENDERER,
 }) => {
   const { t } = useTranslation();
+  /**
+   * The player's tier, as this browser keeps it (`lib/quality.ts`), read once as the match
+   * opens: a change made in another tab meanwhile does not leave the room to draw it again.
+   */
+  const [quality] = useState(() => QUALITIES[readQualityTier()]);
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<OnlineGame | null>(null);
   const connectionRef = useRef<PlayConnection | null>(null);
@@ -226,7 +233,7 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
         engineRef.current = null;
         setEngineStatus('error');
       };
-      Promise.all([import('@/modules/game/engine/createOnlineGame'), loadDrawer(renderer)])
+      Promise.all([import('@/modules/game/engine/createOnlineGame'), loadDrawer(renderer, quality)])
         .then(([{ createOnlineGame }, drawer]) => {
           if (cancelled || !container) {
             return;
@@ -235,6 +242,7 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
             level,
             assets,
             drawer,
+            quality,
             events: {
               onFailure: fail,
               onInput: (controls) => connection.send(controls),
@@ -266,7 +274,7 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
       engine?.dispose();
       engineRef.current = null;
     };
-  }, [uid, destination, assets, loading, renderer]);
+  }, [uid, destination, assets, loading, renderer, quality]);
 
   // The tags over the other players' heads: their handles, or "Player 2".
   useEffect(() => {

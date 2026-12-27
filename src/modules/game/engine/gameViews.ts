@@ -63,8 +63,11 @@ export interface GameViewsParams {
   store: AssetStore;
   /** The camera behind her: the player's view places it, the others are seen from it. */
   follow: FollowCamera;
-  /** Draw as a phone can: no lights from blasts or flames. */
-  lowTier: boolean;
+  /**
+   * Whether a blast and a rocket's flame throw light on what is round them (the tier's,
+   * `Quality.lights`): without, a glow on the ground stands in, as on a phone.
+   */
+  lights: boolean;
   /** What is drawn at random is rolled from it (the laser's sparks): `Math.random` unless given. */
   random?: () => number;
   /**
@@ -72,6 +75,11 @@ export interface GameViewsParams {
    * `Drawer.nodes`): the cut's look is then fogged by three.js's own fog. Not unless told.
    */
   fogInLight?: boolean;
+  /**
+   * Whether what gives off light is drawn brighter than the screen's white, for a bloom to
+   * spread (`Drawer.glows`): her beam and the drones' eyes. Not unless told.
+   */
+  glows?: boolean;
 }
 
 /**
@@ -106,9 +114,10 @@ export function createGameViews(
     weaponModels,
     store,
     follow,
-    lowTier,
+    lights,
     random,
     fogInLight = false,
+    glows = false,
   }: GameViewsParams,
 ): GameViews {
   const { content, level, carried } = setup;
@@ -144,7 +153,7 @@ export function createGameViews(
     createShotView(scene, carriedBy(definition, content.weapons).weapon.shot),
   );
 
-  const drones = createDroneView(scene, { definitions: content.drones });
+  const drones = createDroneView(scene, { definitions: content.drones, glows });
   /** The types of drone as the drones' view asks them: made again only when the setup is another. */
   const droneKindsAt = keptFor(droneKindsOf);
   /**
@@ -159,15 +168,15 @@ export function createGameViews(
 
   // The player's laser, its beam as its weapon's shot says.
   const herLaser = laserOf(carried);
-  const beam = createLaserBeam(
-    scene,
-    herLaser ? beamStyleOf(herLaser.weapon.shot) : CUTTER,
+  const beam = createLaserBeam(scene, {
+    style: herLaser ? beamStyleOf(herLaser.weapon.shot) : CUTTER,
     random,
-  );
+    glows,
+  });
   // Rockets in flight, drawn as the launcher that fired each says.
   const rockets = createRocketView(scene, {
     weapons: content.weapons,
-    lights: lowTier ? 0 : FLAME_LIGHTS,
+    lights: lights ? FLAME_LIGHTS : 0,
   });
   // Grenades, where the physics engine's world has them.
   const grenades = createGrenadeView(scene, { weapons: content.weapons });
@@ -181,7 +190,7 @@ export function createGameViews(
   const explosions = createExplosionView(scene, {
     weapons: content.weapons,
     blocks: level.blocks,
-    lights: lowTier ? 0 : BLAST_LIGHTS,
+    lights: lights ? BLAST_LIGHTS : 0,
   });
   // The backblasts behind the tubes that fire rockets: a flash, then fire, smoke and dust.
   const backblasts = createBackblastView(scene, { blocks: level.blocks });

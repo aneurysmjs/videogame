@@ -243,11 +243,28 @@ Every file of `src/modules/game/` and `src/modules/studio/`, and what it holds:
   read it from the tuning where it is used, and add a row to `TUNING_FIELDS`. The sliders and the
   zod schema are both built from that table.
 - **The look of the picture is neither content nor tuning** (`content/look.json`, `lib/look.ts`,
-  `infra/look.ts`; the editor's Look section): the tone curve, the exposure, the surroundings
-  and the two lights' strengths. No rule reads it, so it stays out of `Content` and `Tuning`:
+  `infra/look.ts`; the editor's Look section): the tone curve, the exposure, the surroundings,
+  the two lights' strengths, and the high tier's bloom, ambient occlusion and grading. No rule
+  reads it, so it stays out of `Content` and `Tuning`:
   retuning it moves no level's content version and redeploys no game server. A number that is
   only seen goes there (a row of `LOOK_FIELDS`), not into `TUNING_FIELDS`. See
   [docs/game/content.md](docs/game/content.md).
+- **How much of the picture is drawn is a tier, and a player's own choice** (`lib/quality.ts`:
+  `low`, `medium`, `high`, each a `Quality`: its render scale, shadows, thrown lights and
+  passes; data, no three.js). It is kept in this browser alone (`infra/quality.storage.ts`, read
+  and parsed as the theme is; the Preferences page at `/settings`), never on the account. Low is
+  the default on a device whose main pointer is a finger, medium everywhere else: a new tier
+  or pass changes no default. A game takes its tier as it is made (`CreateGameParams.quality`),
+  and another tier makes the game again. The engines ask the `Quality` (no shadows, no lights,
+  `classicOnly`), never the device.
+- **Only the high tier has a pipeline** (`engine/pipeline.ts`, three.js's `EffectComposer` on
+  today's renderer: the world as light, anti-aliased, bloomed, then graded and put through the
+  look's own curve by one pass written as nodes). A game's frame is drawn by `Drawer.draw`, never
+  `renderer.render`. **What is interface, not world, says so** (`asInterface`,
+  `engine/layers.ts`: health bars, markers, the aim's aids, the debug view's lines): it is
+  drawn after the passes, as it always was. What glows is drawn brighter only where its light
+  is spread (`glowOf`, `engine/glow.ts`). Every program a pass needs is made at load. See
+  [docs/game/content.md](docs/game/content.md)'s "The pipeline".
 - **The engine draws through a `Drawer`, and a player's is today's `WebGLRenderer`**
   (`engine/drawer.ts`, `lib/renderer.ts`): the engine asks the drawer, never a renderer by its
   class. three.js's `WebGPURenderer` is the admin's to try (the editor's Renderer section, the

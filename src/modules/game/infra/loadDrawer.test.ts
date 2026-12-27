@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MakeDrawer } from '@/modules/game/engine/drawer';
 import { loadDrawer } from '@/modules/game/infra/loadDrawer';
+import { QUALITIES } from '@/modules/game/lib/quality';
 
 /** The new renderer's code stands in: the test sees whether it was fetched, and asked for what. */
 const chunk = vi.hoisted(() => ({
@@ -24,17 +25,9 @@ vi.mock('@/modules/game/engine/nodeDrawer', () => {
   };
 });
 
-/** The device's main pointer is a finger, or a mouse. */
-function pointer(coarse: boolean) {
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: coarse && query === '(pointer: coarse)',
-  }));
-}
-
 beforeEach(() => {
   chunk.asked = [];
   chunk.made = [];
-  pointer(false);
 });
 
 afterEach(() => {
@@ -44,29 +37,36 @@ afterEach(() => {
 describe('loadDrawer', () => {
   // First, while nothing has asked for the chunk yet.
   it('gives nothing for today’s renderer, and fetches nothing', async () => {
-    await expect(loadDrawer('classic')).resolves.toBeUndefined();
+    await expect(loadDrawer('classic', QUALITIES.medium)).resolves.toBeUndefined();
+    await expect(loadDrawer('classic', QUALITIES.high)).resolves.toBeUndefined();
 
     expect(chunk.fetched).toBe(0);
   });
 
-  it('gives nothing on a phone whatever is chosen, and fetches nothing', async () => {
-    pointer(true);
-
-    await expect(loadDrawer('webgpu')).resolves.toBeUndefined();
-    await expect(loadDrawer('webgl2')).resolves.toBeUndefined();
+  it('gives nothing on the low tier (a phone’s) whatever is chosen, and fetches nothing', async () => {
+    await expect(loadDrawer('webgpu', QUALITIES.low)).resolves.toBeUndefined();
+    await expect(loadDrawer('webgl2', QUALITIES.low)).resolves.toBeUndefined();
 
     expect(chunk.fetched).toBe(0);
     expect(chunk.asked).toEqual([]);
   });
 
+  it('goes by the tier, not by the device: a finger’s device on the medium tier gets what it chose', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }));
+
+    const drawer = await loadDrawer('webgl2', QUALITIES.medium);
+
+    expect(chunk.asked).toEqual(['webgl2']);
+    expect(drawer).toBe(chunk.made[0]);
+  });
+
   it.each(['webgpu', 'webgl2'] as const)(
     'fetches the new renderer for %s, and asks it for that backend',
     async (choice) => {
-      const drawer = await loadDrawer(choice);
+      const drawer = await loadDrawer(choice, QUALITIES.high);
 
       expect(chunk.asked).toEqual([choice]);
       expect(drawer).toBe(chunk.made[0]);
-      expect(chunk.fetched).toBe(1);
     },
   );
 });

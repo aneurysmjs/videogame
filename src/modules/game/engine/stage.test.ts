@@ -11,6 +11,7 @@ import { type CreateStageParams, createStage } from '@/modules/game/engine/stage
 import { createAssetStore } from '@/modules/game/infra/assetStore';
 import { TEST_LEVEL } from '@/modules/game/lib/fixtures';
 import { type Look, LOOK_BEFORE } from '@/modules/game/lib/look';
+import { QUALITIES, qualityOf } from '@/modules/game/lib/quality';
 import type { DrawnBy } from '@/modules/game/lib/renderer';
 
 /** A renderer and its drawer, standing in (jsdom has no GPU): what the stage did with them. */
@@ -22,6 +23,8 @@ interface FakeDrawn {
   renderer: GameRenderer & { sizes: [number, number][]; pixelRatio: number };
   loops: (FrameLoop | null)[];
   pictures: THREE.Texture[];
+  /** Every look it was told to take, in order (`Drawer.setLook`). */
+  looks: Look[];
   disposals: number;
 }
 
@@ -57,10 +60,16 @@ function fakeDrawers(name: string, drawnBy: DrawnBy | null = null) {
       renderer,
       loops: [],
       pictures: [],
+      looks: [],
       disposals: 0,
       drawer: {
         renderer,
         nodes: name !== 'classic',
+        // As today's does: it glows where it was given passes with a bloom among them.
+        glows: params.passes?.bloom ?? false,
+        draw: () => undefined,
+        setLook: (look) => drawn.looks.push(look),
+        passes: () => (params.passes ? ['world', 'output'] : null),
         loop: (frame) => drawn.loops.push(frame),
         drawnBy: () => drawnBy,
         surroundings(picture) {
@@ -94,7 +103,15 @@ vi.mock('@/modules/game/engine/drawer', async (importOriginal) => ({
   classicDrawer: (params: MakeDrawerParams) => classic.make!(params),
 }));
 
-const LOOK: Look = { curve: 'soft', exposure: 1.2, environment: 0.4, sky: 0.5, sun: 2.5 };
+const LOOK: Look = {
+  ...LOOK_BEFORE,
+  curve: 'soft',
+  exposure: 1.2,
+  environment: 0.4,
+  sky: 0.5,
+  sun: 2.5,
+  bloom: 0.5,
+};
 
 /** The containers' size, which jsdom never lays out. */
 function sized(width: number, height: number): HTMLElement {
@@ -112,7 +129,7 @@ function stageIn(container: HTMLElement, params: Partial<CreateStageParams> = {}
     props: [],
     models: {},
     store: createAssetStore(),
-    lowTier: false,
+    quality: QUALITIES.medium,
     look: LOOK_BEFORE,
     ...params,
   });
@@ -165,10 +182,10 @@ describe('createStage, the renderer it is drawn by', () => {
     stage.dispose();
   });
 
-  it('stays today’s on a phone, whatever it is given', () => {
+  it('stays today’s on the low tier (a phone’s), whatever it is given', () => {
     const others = fakeDrawers('new');
 
-    const stage = stageIn(sized(400, 800), { drawer: others.make, lowTier: true });
+    const stage = stageIn(sized(400, 800), { drawer: others.make, quality: QUALITIES.low });
 
     expect(others.made).toEqual([]);
     expect(todays.made).toHaveLength(1);
@@ -185,12 +202,12 @@ describe('createStage, the renderer it is drawn by', () => {
     expect(others.made.map(({ params }) => params.timed)).toEqual([false, true]);
   });
 
-  it('draws shadows with the same filter on either, and none on a phone', () => {
+  it('draws shadows with the same filter on either, and none on the low tier', () => {
     const others = fakeDrawers('new');
 
     stageIn(sized(800, 600), { drawer: others.make }).dispose();
     stageIn(sized(800, 600)).dispose();
-    stageIn(sized(400, 800), { lowTier: true }).dispose();
+    stageIn(sized(400, 800), { quality: QUALITIES.low }).dispose();
 
     expect(others.made[0].renderer.shadowMap).toEqual({ enabled: true, type: THREE.PCFShadowMap });
     expect(todays.made[0].renderer.shadowMap).toEqual({ enabled: true, type: THREE.PCFShadowMap });
@@ -220,6 +237,56 @@ describe('createStage, the renderer it is drawn by', () => {
     expect(camera.aspect).toBeCloseTo(800 / 600);
     expect(stage.width()).toBe(800);
     expect(stage.height()).toBe(600);
+    stage.dispose();
+  });
+});
+
+describe('createStage, the tier it is drawn with', () => {
+  it('asks its drawer for no pipeline on the low and the medium tiers', () => {
+    stageIn(sized(800, 600), { quality: QUALITIES.low }).dispose();
+    stageIn(sized(800, 600), { quality: QUALITIES.medium }).dispose();
+
+    expect(todays.made.map(({ params }) => params.passes)).toEqual([null, null]);
+    expect(todays.made.map(({ drawer }) => drawer.passes())).toEqual([null, null]);
+  });
+
+  it('asks its drawer for the high tier’s passes, the very ones the tier names', () => {
+    const stage = stageIn(sized(800, 600), { quality: QUALITIES.high });
+
+    expect(todays.made[0].params.passes).toBe(QUALITIES.high.passes);
+    expect(stage.drawer.passes()).toEqual(['world', 'output']);
+    stage.dispose();
+  });
+
+  it('asks the renderer it was given for them too: what it does with them is its own', () => {
+    const others = fakeDrawers('new');
+
+    stageIn(sized(800, 600), { drawer: others.make, quality: QUALITIES.high }).dispose();
+
+    expect(others.made[0].params.passes).toBe(QUALITIES.high.passes);
+  });
+
+  it('draws at the device’s pixel ratio up to 2, times the tier’s render scale', () => {
+    vi.stubGlobal('devicePixelRatio', 2);
+    stageIn(sized(800, 600)).dispose();
+    stageIn(sized(800, 600), { quality: qualityOf('medium', 0.75) }).dispose();
+    stageIn(sized(800, 600), { quality: qualityOf('high', 0.5) }).dispose();
+    // Never past 2, the scale and the screen together.
+    stageIn(sized(800, 600), { quality: qualityOf('high', 1.5) }).dispose();
+    vi.stubGlobal('devicePixelRatio', 3);
+    stageIn(sized(800, 600)).dispose();
+    vi.stubGlobal('devicePixelRatio', 1);
+    stageIn(sized(800, 600), { quality: qualityOf('medium', 1.5) }).dispose();
+
+    expect(todays.made.map(({ renderer }) => renderer.pixelRatio)).toEqual([2, 1.5, 1, 2, 2, 1.5]);
+  });
+
+  it('gives its drawer the look as it is made, and every look after', () => {
+    const stage = stageIn(sized(800, 600), { quality: QUALITIES.high, look: LOOK });
+
+    stage.setLook(LOOK_BEFORE);
+
+    expect(todays.made[0].looks).toEqual([LOOK, LOOK_BEFORE]);
     stage.dispose();
   });
 });

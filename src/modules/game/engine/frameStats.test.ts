@@ -159,6 +159,40 @@ describe('createFrameStats', () => {
     expect(pieces).toHaveBeenCalledTimes(2);
   });
 
+  it('says what draws, and that a frame goes through no passes with no pipeline', () => {
+    const { reports, stats } = measured();
+
+    stats.drawn({ timestamp: 0, started: 0, steps: 1, step: 1 });
+
+    expect(reports[0].drawnBy).toEqual({ renderer: 'WebGLRenderer', backend: 'WebGL 2' });
+    expect(reports[0].passes).toBeNull();
+  });
+
+  it('names the passes a frame goes through as its drawer does, as they are at each report', () => {
+    const { drawer } = fakeRenderer(false);
+    let passes: string[] | null = ['world', 'copy', 'bloom', 'output'];
+    const reports: GameStats[] = [];
+    const stats = createFrameStats({
+      drawer: { ...drawer, passes: () => passes },
+      scene: new THREE.Scene(),
+      pieces: () => ({ pieces: 0, pieceTriangles: 0 }),
+      shots: () => 0,
+      report: (each) => reports.push(each),
+    });
+    const every = STATS.every * 1000;
+
+    stats.drawn({ timestamp: 0, started: 0, steps: 1, step: 1 });
+    // The look's bloom turned down to nothing since: its pass no longer runs.
+    passes = ['world', 'output'];
+    stats.drawn({ timestamp: every, started: every, steps: 1, step: 2 });
+
+    expect(reports.map((report) => report.passes)).toEqual([
+      ['world', 'copy', 'bloom', 'output'],
+      ['world', 'output'],
+    ]);
+    stats.dispose();
+  });
+
   it('sums up the frames of the last second: how far apart, how much work, how many steps', () => {
     const { clock, reports, stats } = measured();
 

@@ -7,6 +7,7 @@ import { STEP } from '@/modules/game/lib/clock';
 import { defaultTuning } from '@/modules/game/lib/content';
 import { TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
 import { chance } from '@/modules/game/lib/hash';
+import { QUALITIES, qualityOf } from '@/modules/game/lib/quality';
 import type { FrameCounts, GpuTime, MeasuredFrame } from '@/modules/game/lib/stats';
 import type { BenchGuestsParams, GuestsCost } from '@/modules/studio/engine/benchGuests';
 import {
@@ -173,6 +174,11 @@ function fakeEngine(): FakeEngine {
         lookFrom: vi.fn<Game['lookFrom']>(),
         setOverlay: vi.fn<Game['setOverlay']>(),
         drawnBy: vi.fn<Game['drawnBy']>(() => ({ renderer: 'WebGLRenderer', backend: 'WebGL 2' })),
+        // As today's renderer answers: the passes of a tier that has them, at the tier's scale.
+        passes: vi.fn<Game['passes']>(() =>
+          params.quality?.passes ? ['world', 'copy', 'bloom', 'output'] : null,
+        ),
+        pixelRatio: vi.fn<Game['pixelRatio']>(() => params.quality?.renderScale ?? 1),
         play: vi.fn<Game['play']>(),
         played: vi.fn<Game['played']>(() => ({ enemiesDown: 0, deaths: 0, gameSeconds: 0 })),
         dispose: vi.fn<Game['dispose']>(() => canvas.remove()),
@@ -330,7 +336,8 @@ describe('startBenchRun', () => {
     expect(params.seed).toBe(SEED);
     expect(params.enemyMode).toBe('patrolling');
     expect(params.untouchable).toBe(true);
-    expect(params.lowTier).toBe(false);
+    // The medium tier unless told: the picture a run was always drawn with.
+    expect(params.quality).toBe(QUALITIES.medium);
     // Every frame is a step of the rules, whatever time it really took.
     expect(params.frameTime).toBe(STEP);
     expect(params.controls).toBeTypeOf('function');
@@ -452,7 +459,7 @@ describe('startBenchRun', () => {
       saved: PLAN.marks.map((mark) => settled + mark + (mark > 180 ? 1 : 0)),
     };
     expect(outcome?.result).toEqual({
-      version: 2,
+      version: 3,
       at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       commit: 'abc1234',
       scene: 'solo',
@@ -471,6 +478,7 @@ describe('startBenchRun', () => {
         gpu: 'Test GPU',
         gpuTimer: 'EXT_disjoint_timer_query_webgl2',
       },
+      quality: { tier: 'medium', renderScale: 1, pixelRatio: 1, pipeline: 'off', passes: null },
       page: { userAgent: navigator.userAgent, width: 1920, height: 1080, isolated: false },
       // Asked for at 1000 ms: the physics engine a tenth of a second, the first frame 30 ms on.
       start: {
@@ -576,7 +584,7 @@ describe('startBenchRun', () => {
     const asked = vi.spyOn(todays, 'loadDrawer');
     const plain = startOn({}, todays);
     expect((await plain.game()).params.drawer).toBeUndefined();
-    expect(asked).toHaveBeenCalledExactlyOnceWith('classic');
+    expect(asked).toHaveBeenCalledExactlyOnceWith('classic', QUALITIES.medium);
     plain.run.cancel();
 
     const others = fakeEngine();
@@ -586,8 +594,60 @@ describe('startBenchRun', () => {
     others.loadDrawer = vi.fn<BenchEngine['loadDrawer']>(async () => make);
     const picked = startOn({ renderer: 'webgl2' }, others);
     expect((await picked.game()).params.drawer).toBe(make);
-    expect(others.loadDrawer).toHaveBeenCalledExactlyOnceWith('webgl2');
+    expect(others.loadDrawer).toHaveBeenCalledExactlyOnceWith('webgl2', QUALITIES.medium);
     picked.run.cancel();
+  });
+
+  it('draws the run with the tier it is given, at its render scale, and records both with its passes', async () => {
+    const quality = qualityOf('high', 0.75);
+    const engine = fakeEngine();
+    const asked = vi.spyOn(engine, 'loadDrawer');
+    const bench = startOn({ quality }, engine);
+    const game = await bench.game();
+
+    expect(game.params.quality).toBe(quality);
+    expect(asked).toHaveBeenCalledExactlyOnceWith('classic', quality);
+
+    const outcome = await played(bench, game);
+
+    expect(outcome?.result.quality).toEqual({
+      tier: 'high',
+      renderScale: 0.75,
+      pixelRatio: 0.75,
+      pipeline: 'on',
+      passes: ['world', 'copy', 'bloom', 'output'],
+    });
+  });
+
+  it('records the low tier as it is: no pipeline, none asked for', async () => {
+    const bench = startOn({ quality: QUALITIES.low });
+    const game = await bench.game();
+
+    const outcome = await played(bench, game);
+
+    expect(outcome?.result.quality).toEqual({
+      tier: 'low',
+      renderScale: 1,
+      pixelRatio: 1,
+      pipeline: 'off',
+      passes: null,
+    });
+  });
+
+  it('says a run on the new renderer went through no pipeline, the high tier asked for or not', async () => {
+    const bench = startOn({ renderer: 'webgpu', quality: QUALITIES.high });
+    const game = await bench.game();
+    game.handle.drawnBy.mockReturnValue({ renderer: 'WebGPURenderer', backend: 'WebGL 2' });
+    // As the new renderer's drawer answers, whatever its tier.
+    game.handle.passes.mockReturnValue(null);
+
+    const outcome = await played(bench, game);
+
+    expect(outcome?.result.quality).toMatchObject({
+      tier: 'high',
+      pipeline: 'unsupported',
+      passes: null,
+    });
   });
 
   it('names what drew the run against what was asked for: WebGPU asked, WebGL 2 drawing', async () => {

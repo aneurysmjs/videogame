@@ -212,7 +212,9 @@ describe('EditorSidebar', () => {
     expect(sections[0]).toBe(within(editor).getByRole('region', { name: 'Look' }));
     const renderer = sections[1];
     expect(renderer).toBe(within(editor).getByRole('region', { name: 'Renderer' }));
-    expect(within(renderer).getByRole('combobox')).toHaveTextContent('WebGPURenderer on WebGPU');
+    expect(within(renderer).getByRole('combobox', { name: 'Drawn by' })).toHaveTextContent(
+      'WebGPURenderer on WebGPU',
+    );
 
     const told = onTuningChange.mock.calls.length;
     await user.click(within(renderer).getByRole('button', { name: 'Reset all Renderer settings' }));

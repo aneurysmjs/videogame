@@ -1,6 +1,7 @@
 import { act, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { createLatest } from '@/lib/createLatest';
+import { QUALITIES, qualityOf } from '@/modules/game/lib/quality';
 import type { GameStats } from '@/modules/game/lib/stats';
 import { StatsReadout } from '@/modules/studio/components/StatsReadout';
 
@@ -23,6 +24,7 @@ const STATS: GameStats = {
   rays: { count: 12, time: 0.0096 },
   modelBytes: 10_700_000,
   drawnBy: { renderer: 'WebGLRenderer', backend: 'WebGL 2' },
+  passes: null,
 };
 
 /** The value shown beside `label`. */
@@ -113,6 +115,52 @@ describe('StatsReadout', () => {
 
     act(() => stats.set({ ...STATS, drawnBy: { renderer: 'WebGPURenderer', backend: 'WebGPU' } }));
     expect(shown('Renderer')).toBe('WebGPURenderer on WebGPU');
+  });
+
+  it('names the tier and its render scale: the medium one unless told, with no passes', () => {
+    render(<StatsReadout stats={createLatest<GameStats | null>(STATS)} />);
+
+    expect(shown('Quality')).toBe('Medium · × 1');
+    expect(shown('Passes')).toBe('None');
+  });
+
+  it('names the tier it is given, at the render scale an admin set', () => {
+    render(
+      <StatsReadout
+        stats={createLatest<GameStats | null>(STATS)}
+        quality={qualityOf('low', 0.75)}
+      />,
+    );
+
+    expect(shown('Quality')).toBe('Low · × 0.75');
+    expect(shown('Passes')).toBe('None');
+  });
+
+  it('names the passes a frame goes through, in order, as the game reports them', () => {
+    const passes = ['world', 'copy', 'bloom', 'output'];
+    render(
+      <StatsReadout
+        stats={createLatest<GameStats | null>({ ...STATS, passes })}
+        quality={QUALITIES.high}
+      />,
+    );
+
+    expect(shown('Quality')).toBe('High · × 1');
+    expect(shown('Passes')).toBe('world · copy · bloom · output');
+  });
+
+  it('says so where the tier has a pipeline and what draws has none (the new renderer)', () => {
+    const drawnBy = { renderer: 'WebGPURenderer', backend: 'WebGPU' } as const;
+    render(
+      <StatsReadout
+        stats={createLatest<GameStats | null>({ ...STATS, drawnBy })}
+        renderer="webgpu"
+        quality={QUALITIES.high}
+      />,
+    );
+
+    expect(shown('Quality')).toBe('High · × 1');
+    expect(shown('Passes')).toBe('None: no pipeline on this renderer');
   });
 
   it('follows each new report', () => {

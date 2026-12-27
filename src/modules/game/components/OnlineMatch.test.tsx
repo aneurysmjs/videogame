@@ -9,8 +9,10 @@ import type {
   PlayConnectionParams,
 } from '@/modules/game/infra/playConnection';
 import type { PlayDestination } from '@/modules/game/infra/playTickets';
+import { QUALITY_STORAGE_KEY, saveQualityTier } from '@/modules/game/infra/quality.storage';
 import type { RosterSeat, StateMessage, WelcomeMessage } from '@/modules/game/lib/online/protocol';
 import type { StepControls } from '@/modules/game/lib/onlineClient/inputs';
+import { QUALITIES } from '@/modules/game/lib/quality';
 
 const NO_STATS: NetStats = {
   roundTrip: 42,
@@ -319,6 +321,36 @@ describe('OnlineMatch', () => {
     await seat();
 
     expect(game.params?.drawer).toBeUndefined();
+  });
+
+  it('draws the match with the device’s own tier while this browser keeps none', async () => {
+    match();
+    await seat();
+
+    expect(game.params?.quality).toBe(QUALITIES.medium);
+  });
+
+  it('draws the match with the tier this browser keeps, as single-player is', async () => {
+    localStorage.setItem(QUALITY_STORAGE_KEY, 'high');
+
+    match();
+    await seat();
+
+    expect(game.params?.quality).toBe(QUALITIES.high);
+    localStorage.clear();
+  });
+
+  it('keeps the tier it opened with: a pick made in the middle makes no match again', async () => {
+    match();
+    await seat();
+    const made = game.params;
+
+    act(() => saveQualityTier('low'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(game.params).toBe(made);
+    expect(game.dispose).not.toHaveBeenCalled();
+    localStorage.clear();
   });
 
   it('says the match cannot be drawn when its renderer cannot start, and lets go of its view', async () => {

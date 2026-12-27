@@ -1,7 +1,11 @@
 import * as THREE from 'three';
+import type { Node } from 'three/webgpu';
 import { createGpuTimer, type GpuTimer } from '@/modules/game/engine/gpuTimer';
 import { classicSurroundings, type Surroundings } from '@/modules/game/engine/look';
 import { drawNodes } from '@/modules/game/engine/nodes';
+import { createPipeline, holdsLight, type Pipeline } from '@/modules/game/engine/pipeline';
+import type { Look } from '@/modules/game/lib/look';
+import type { QualityPasses } from '@/modules/game/lib/quality';
 import type { DrawnBy } from '@/modules/game/lib/renderer';
 
 /**
@@ -14,6 +18,10 @@ import type { DrawnBy } from '@/modules/game/lib/renderer';
  * - `nodeDrawer` (`engine/nodeDrawer.ts`): three.js's `WebGPURenderer`, on WebGPU or on its own
  *   WebGL 2. Its code is in a chunk of its own, fetched only when it is chosen
  *   (`infra/loadDrawer.ts`): nothing here imports it.
+ *
+ * A frame is `Drawer.draw`: one draw of the scene, or, where the tier asks for passes
+ * (`lib/quality.ts`) and the drawer has a pipeline, the scene through it (`engine/pipeline.ts`:
+ * today's renderer alone, phase 4 of the plan).
  */
 
 /** What a renderer counts, and what it is told to count a frame at a time. */
@@ -69,6 +77,12 @@ export interface LensTarget {
   target: THREE.RenderTarget;
   /** Whether it holds colours as the screen shows them, not light: the lens turns them back. */
   encoded: boolean;
+  /**
+   * Where it holds light no curve has been laid on, and nothing lays one on after the lens (a
+   * pipeline's square): what the lens puts that light through itself, as the frame round it is
+   * (the grading, then the look's curve). Left out, the lens shows the square as it is.
+   */
+  develop?(light: Node<'vec3'>): Node<'vec3'>;
 }
 
 /** A frame of the loop: given the time it was asked for, in ms. */
@@ -84,6 +98,11 @@ export interface Drawer {
    */
   readonly nodes: boolean;
   /**
+   * Whether what gives off light is spread by a bloom: a beam and a drone's eye are then drawn
+   * brighter than the screen's white (`engine/glow.ts`), for there to be light to spread.
+   */
+  readonly glows: boolean;
+  /**
    * Have `frame` called for every frame, from the moment it can draw: at once, or once it has
    * started. `null` stops it.
    */
@@ -92,13 +111,25 @@ export interface Drawer {
   drawnBy(): DrawnBy | null;
   /** The surroundings as it lights and reflects with them, from their picture: its to keep. */
   surroundings(picture: THREE.DataTexture): Surroundings;
+  /**
+   * Draw a frame of `scene` from `camera` onto the canvas: at once, or through the pipeline's
+   * passes where it has them.
+   */
+  draw(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void;
   /** The scope's square, for a look with a tone curve (`curved`) or without one. */
   lensTarget(curved: boolean): LensTarget;
   /**
-   * Draw `scene` once more this frame (the scope's lens), with the shadows as the frame drew
-   * them: they are not drawn again for it.
+   * Draw `scene` once more this frame into the target set (the scope's lens), with the shadows
+   * as the frame drew them: they are not drawn again for it.
    */
   drawAgain(scene: THREE.Scene, camera: THREE.Camera): void;
+  /** Take from `look` what the pipeline's passes do: nothing where there is none. */
+  setLook(look: Look): void;
+  /**
+   * The passes a frame goes through now, by name and in order (`engine/pipeline.ts`), or `null`
+   * with no pipeline: a tier that asks for none, or three.js's new renderer, which has none.
+   */
+  passes(): string[] | null;
   /**
    * Have made what `scene` is drawn with from `camera`, without drawing it. `false` where it
    * cannot at once: whoever asked draws it once, out of sight.
@@ -122,6 +153,11 @@ export interface Drawer {
 export interface MakeDrawerParams {
   /** Whether the GPU's time is wanted (the admin's readout, a benchmark): timed only then. */
   timed: boolean;
+  /**
+   * The passes a frame is to go through (`lib/quality.ts`), or `null` for none: each material
+   * then puts out the screen's colours itself. Only today's renderer has a pipeline for them.
+   */
+  passes: QualityPasses | null;
   /**
    * Told, once, that it cannot draw: it did not start, or it lost its device. It has stopped
    * its loop by then. Never told once disposed.
@@ -168,14 +204,19 @@ function classicLensTarget(curved: boolean): THREE.WebGLRenderTarget {
 const DRAWN_BY: DrawnBy = { renderer: 'WebGLRenderer', backend: 'WebGL 2' };
 
 /**
- * `renderer`, today's, as the engine draws with it: every answer is what the engine did with a
- * `WebGLRenderer` before it had a choice. It can draw from the start, and tells of no failure
- * (three.js takes a lost context back by itself).
+ * `renderer`, today's, as the engine draws with it: without a pipeline, every answer is what the
+ * engine did with a `WebGLRenderer` before it had a choice. With one, a frame and the scope's
+ * square go through it. It can draw from the start, and tells of no failure (three.js takes a
+ * lost context back by itself).
  */
-export function classicDrawerOf(renderer: THREE.WebGLRenderer): Drawer {
+export function classicDrawerOf(
+  renderer: THREE.WebGLRenderer,
+  pipeline: Pipeline | null = null,
+): Drawer {
   return {
     renderer,
     nodes: false,
+    glows: pipeline?.blooms ?? false,
 
     loop(frame) {
       renderer.setAnimationLoop(frame);
@@ -183,14 +224,37 @@ export function classicDrawerOf(renderer: THREE.WebGLRenderer): Drawer {
 
     drawnBy: () => DRAWN_BY,
     surroundings: classicSurroundings(renderer),
-    lensTarget: (curved) => ({ target: classicLensTarget(curved), encoded: curved }),
+
+    draw(scene, camera) {
+      if (pipeline) {
+        pipeline.draw(scene, camera);
+      } else {
+        renderer.render(scene, camera);
+      }
+    },
+
+    lensTarget: (curved) =>
+      pipeline
+        ? { ...pipeline.lensSquare(), encoded: false }
+        : { target: classicLensTarget(curved), encoded: curved },
 
     drawAgain(scene, camera) {
+      if (pipeline) {
+        pipeline.drawLens(scene, camera);
+
+        return;
+      }
       const shadowsWere = renderer.shadowMap.autoUpdate;
       renderer.shadowMap.autoUpdate = false;
       renderer.render(scene, camera);
       renderer.shadowMap.autoUpdate = shadowsWere;
     },
+
+    setLook(look) {
+      pipeline?.setLook(look);
+    },
+
+    passes: () => pipeline?.running() ?? null,
 
     compile(scene, camera) {
       renderer.compile(scene, camera);
@@ -215,6 +279,7 @@ export function classicDrawerOf(renderer: THREE.WebGLRenderer): Drawer {
     gpuTimer: () => createGpuTimer(renderer),
 
     dispose() {
+      pipeline?.dispose();
       renderer.dispose();
       // Release the GL context now: StrictMode mounts twice in dev, and browsers cap live contexts.
       renderer.forceContextLoss();
@@ -224,11 +289,16 @@ export function classicDrawerOf(renderer: THREE.WebGLRenderer): Drawer {
 
 /**
  * Today's renderer: `WebGLRenderer`, with its handler for what is drawn as nodes (the cut's
- * look, the particles and the scope's lens, `engine/nodes.ts`). Throws if WebGL is unavailable.
+ * look, the particles and the scope's lens, `engine/nodes.ts`), and the pipeline where passes
+ * are asked for and the device can hold light in a target (`holdsLight`: without, a frame is
+ * drawn as it is with no passes). Throws if WebGL is unavailable.
  */
-export const classicDrawer: MakeDrawer = () => {
+export const classicDrawer: MakeDrawer = ({ passes }) => {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   drawNodes(renderer);
 
-  return classicDrawerOf(renderer);
+  return classicDrawerOf(
+    renderer,
+    passes && holdsLight(renderer) ? createPipeline({ renderer, passes }) : null,
+  );
 };

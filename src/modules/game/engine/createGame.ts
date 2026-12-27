@@ -9,6 +9,7 @@ import { createFrameStats } from '@/modules/game/engine/frameStats';
 import { createGameViews } from '@/modules/game/engine/gameViews';
 import { createHudReports, type HudEvents } from '@/modules/game/engine/hudReports';
 import { createLaserPort } from '@/modules/game/engine/laserPort';
+import { seesInterface } from '@/modules/game/engine/layers';
 import {
   createPhysicsWorld,
   loadPhysics,
@@ -37,6 +38,7 @@ import {
   type WeaponModels,
   weaponModelsOf,
 } from '@/modules/game/infra/propModels';
+import { storedQuality } from '@/modules/game/infra/quality.storage';
 import { SOUND_FILES } from '@/modules/game/infra/soundFiles';
 import type { CameraSettings, CameraView } from '@/modules/game/lib/camera';
 import { characterTuningOf } from '@/modules/game/lib/character';
@@ -56,6 +58,7 @@ import { inHand } from '@/modules/game/lib/inventory';
 import type { Look } from '@/modules/game/lib/look';
 import { tiltWithin } from '@/modules/game/lib/mouse';
 import { wrapAngle } from '@/modules/game/lib/orbit';
+import type { Quality } from '@/modules/game/lib/quality';
 import type { DrawnBy } from '@/modules/game/lib/renderer';
 import { NO_TALLY, type PlayedGame, tallyAfter } from '@/modules/game/lib/run';
 import {
@@ -152,6 +155,13 @@ export interface Game {
    * after the game is made).
    */
   drawnBy(): DrawnBy | null;
+  /**
+   * The pipeline's passes a frame goes through now, by name and in order (`engine/pipeline.ts`),
+   * or `null` where a frame is one draw: a tier with no passes, or a renderer with no pipeline.
+   */
+  passes(): string[] | null;
+  /** The device pixels a CSS pixel is drawn with, a side: the device's and the render scale's. */
+  pixelRatio(): number;
   dispose(): void;
 }
 
@@ -252,11 +262,14 @@ export interface CreateGameParams {
   /** Whether the player starts untouchable (`Game.setUntouchable`). */
   untouchable?: boolean;
   /**
-   * Draw as a phone can (phase 6 of the slicer's plan): no shadows at all, which every mesh that
-   * casts one is drawn again for. Unless told, a device whose main pointer is a finger
-   * (`(pointer: coarse)`). It is drawn by today's renderer whatever `drawer` is.
+   * How much of the picture it is drawn with (`lib/quality.ts`): a tier, or a tier an admin
+   * changed something of. Unless told, the tier the player picked on the Preferences page, as
+   * this browser keeps it now (`storedQuality`), and with none kept the device's own: `low`
+   * where the main pointer is a finger (`(pointer: coarse)`: no shadows, which every mesh that
+   * casts one is drawn again for, no light from a blast, and today's renderer whatever `drawer`
+   * is), `medium` everywhere else.
    */
-  lowTier?: boolean;
+  quality?: Quality;
   /**
    * What makes the renderer the game is drawn by (`engine/drawer.ts`): today's `WebGLRenderer`
    * unless given. The page gives three.js's new one when an admin chose it, its code fetched
@@ -338,7 +351,7 @@ export function createGame(
     assets,
     enemyMode = 'fighting',
     untouchable = false,
-    lowTier = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+    quality = storedQuality(),
     drawer,
     controls = createControls,
     frameTime: fixedFrameTime,
@@ -372,7 +385,7 @@ export function createGame(
     props: content.props,
     models: propModels,
     store,
-    lowTier,
+    quality,
     look,
     drawer,
     // Only the admin's readout and a benchmark time the GPU.
@@ -395,6 +408,8 @@ export function createGame(
     blocks: level.blocks,
   });
   const { camera } = follow;
+  // The interface is drawn with the world, or after it where a pipeline draws the frame.
+  seesInterface(camera);
   /**
    * What the frame is drawn from: the camera, turned by a blast's shake, her shot's kick and her
    * weapon's recoil. The aim and the views read `camera`, never this: all three are only seen.
@@ -427,9 +442,10 @@ export function createGame(
     weaponModels,
     store,
     follow,
-    lowTier,
+    lights: quality.lights,
     random,
     fogInLight: stage.drawer.nodes,
+    glows: stage.drawer.glows,
   });
   /** What the HUD is told of her weapons and her aim, when it changes. */
   const hud = createHudReports(events);
@@ -772,6 +788,7 @@ export function createGame(
             setup: () => setup,
             physics: () => physics,
             fogInLight: stage.drawer.nodes,
+            glows: stage.drawer.glows,
           })
         : null;
     },
@@ -785,6 +802,8 @@ export function createGame(
     },
 
     drawnBy: stage.drawnBy,
+    passes: stage.drawer.passes,
+    pixelRatio: () => renderer.getPixelRatio(),
 
     dispose() {
       disposed = true;

@@ -868,7 +868,7 @@ describe('createFragmentView, on a phone (phase 6)', () => {
     });
 
     expect(meshes).toHaveLength(40);
-    // A phone draws no shadows (`lowTier`, `engine/createGame.ts`).
+    // The low tier draws no shadows (`Quality.shadows`, `lib/quality.ts`).
     expect(drawCallsOf(pieces, false)).toBeLessThanOrEqual(PIECE_BUDGET.drawCalls);
     // Elsewhere each is drawn again for its shadow.
     expect(drawCallsOf(pieces, true)).toBe(2 * drawCallsOf(pieces, false));
