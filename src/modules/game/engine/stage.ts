@@ -1,11 +1,18 @@
 import * as THREE from 'three';
+import {
+  classicDrawer,
+  type Drawer,
+  type FrameLoop,
+  type GameRenderer,
+  type MakeDrawer,
+} from '@/modules/game/engine/drawer';
 import { createPicture, SKY } from '@/modules/game/engine/look';
-import { drawNodes } from '@/modules/game/engine/nodes';
 import { createWorld, type DrawnLevel, type World } from '@/modules/game/engine/world';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { PropModels } from '@/modules/game/infra/propModels';
 import type { PropDefinition } from '@/modules/game/lib/content';
 import type { Look } from '@/modules/game/lib/look';
+import type { DrawnBy } from '@/modules/game/lib/renderer';
 
 export interface CreateStageParams {
   /** The level drawn: its floor, its blocks and its decor. */
@@ -20,12 +27,33 @@ export interface CreateStageParams {
   lowTier: boolean;
   /** The look it is drawn with at first (`setLook` gives it another). */
   look: Look;
+  /**
+   * What makes the renderer (`engine/drawer.ts`): today's `WebGLRenderer` unless given. The low
+   * tier keeps today's whatever is given.
+   */
+  drawer?: MakeDrawer;
+  /** Whether the GPU's time is wanted (the admin's readout, a benchmark): not unless told. */
+  timed?: boolean;
+  /**
+   * Told, once, that the stage cannot be drawn: its renderer did not start, or lost its device.
+   * Its loop has stopped by then. Never told once the stage is disposed.
+   */
+  onFailure?(error: unknown): void;
 }
 
 /** What a game is drawn on: the renderer and its canvas, and the scene with the level in it. */
 export interface Stage {
-  renderer: THREE.WebGLRenderer;
+  /** What draws it: the renderer, and what one renderer does another way than the other. */
+  drawer: Drawer;
+  renderer: GameRenderer;
   scene: THREE.Scene;
+  /**
+   * Have `frame` called for every frame, from the moment the renderer can draw (three.js's new
+   * one starts first): `null` stops it.
+   */
+  loop(frame: FrameLoop | null): void;
+  /** What is drawing, or `null` while the renderer has not started. */
+  drawnBy(): DrawnBy | null;
   /**
    * Size the canvas to the container, and `camera`'s aspect with it: now, and whenever the
    * container is resized.
@@ -45,7 +73,7 @@ export interface Stage {
   setLook(look: Look): void;
   /**
    * Release it all: the props' models, every mesh's geometry and materials still in the scene,
-   * the renderer and its GL context, and the canvas.
+   * the renderer with its GL context or its device, and the canvas.
    */
   dispose(): void;
 }
@@ -53,16 +81,35 @@ export interface Stage {
 /**
  * Set the stage inside `container`: a renderer whose canvas is appended to it, and a scene with
  * its sky, its fog and the level (`createWorld`, the lights with it), drawn with `look`. What
- * both engines draw on: single-player's (`createGame`) and the online match's. Browser-only
- * (WebGL): throws if WebGL is unavailable.
+ * both engines draw on: single-player's (`createGame`) and the online match's. Browser-only:
+ * throws if today's renderer is asked for and WebGL is unavailable; three.js's new renderer
+ * starts after this returns, and tells `onFailure` if it cannot.
  */
 export function createStage(
   container: HTMLElement,
-  { level, props, models, store, lowTier, look }: CreateStageParams,
+  {
+    level,
+    props,
+    models,
+    store,
+    lowTier,
+    look,
+    drawer: makeDrawer = classicDrawer,
+    timed = false,
+    onFailure,
+  }: CreateStageParams,
 ): Stage {
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  // The cut's look, the particles and the scope's lens are node materials (`engine/nodes.ts`).
-  drawNodes(renderer);
+  let disposed = false;
+  // A phone keeps today's renderer: the new one is the admin's to try, on a desk.
+  const drawer = (lowTier ? classicDrawer : makeDrawer)({
+    timed,
+    onFailure(error) {
+      if (!disposed) {
+        onFailure?.(error);
+      }
+    },
+  });
+  const { renderer } = drawer;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = !lowTier;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -76,7 +123,12 @@ export function createStage(
   // Its props are fetched through the store, and counted by the loading bar.
   const world: World = createWorld(level, { props, models, store });
   scene.add(world.root);
-  const picture = createPicture({ renderer, scene, lights: world.lights });
+  const picture = createPicture({
+    renderer,
+    scene,
+    lights: world.lights,
+    surroundings: drawer.surroundings,
+  });
   picture.set(look);
 
   let resizeObserver: ResizeObserver | null = null;
@@ -85,8 +137,11 @@ export function createStage(
   let viewWidth = container.clientWidth;
 
   return {
+    drawer,
     renderer,
     scene,
+    loop: drawer.loop,
+    drawnBy: drawer.drawnBy,
     height: () => viewHeight,
     width: () => viewWidth,
     setLook: picture.set,
@@ -115,6 +170,7 @@ export function createStage(
     },
 
     dispose() {
+      disposed = true;
       resizeObserver?.disconnect();
       world.dispose();
       picture.dispose();
@@ -128,9 +184,8 @@ export function createStage(
         }
       });
 
-      renderer.dispose();
-      // Release the GL context now: StrictMode mounts twice in dev, and browsers cap live contexts.
-      renderer.forceContextLoss();
+      // The renderer, and its context or its device with it.
+      drawer.dispose();
       renderer.domElement.remove();
     },
   };

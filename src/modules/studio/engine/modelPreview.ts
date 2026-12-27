@@ -12,7 +12,7 @@ import {
   loadModel,
 } from '@/modules/game/engine/character';
 import { type Armament, closeHands, createArmament } from '@/modules/game/engine/hold';
-import { createLights, createPicture } from '@/modules/game/engine/look';
+import { classicSurroundings, createLights, createPicture } from '@/modules/game/engine/look';
 import { createWeaponShapes } from '@/modules/game/engine/weapon';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { CharacterModel } from '@/modules/game/infra/characterModels';
@@ -103,7 +103,12 @@ function createStage(container: HTMLElement, { eye, target, look }: StageParams)
   const scene = new THREE.Scene();
   const lights = createLights();
   scene.add(lights.sky, lights.sun);
-  const picture = createPicture({ renderer, scene, lights });
+  const picture = createPicture({
+    renderer,
+    scene,
+    lights,
+    surroundings: classicSurroundings(renderer),
+  });
   picture.set(look);
 
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 50);

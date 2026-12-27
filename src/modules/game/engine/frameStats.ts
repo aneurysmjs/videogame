@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
-import { createGpuTimer, type GpuTimer } from '@/modules/game/engine/gpuTimer';
+import type { Drawer } from '@/modules/game/engine/drawer';
+import type { GpuTimer } from '@/modules/game/engine/gpuTimer';
 import type { LaserPort } from '@/modules/game/lib/cuttables';
 import type { CutPiece } from '@/modules/game/lib/fragments';
 import {
@@ -25,8 +26,11 @@ export interface PiecesHeld {
 }
 
 export interface FrameStatsParams {
-  /** What counts the draw calls, the triangles and what is on the GPU, and whose GPU is timed. */
-  renderer: Pick<THREE.WebGLRenderer, 'info' | 'getContext'>;
+  /**
+   * What draws (`engine/drawer.ts`): it counts the draw calls, the triangles and what is on the
+   * GPU, times the GPU, and says what it is.
+   */
+  drawer: Pick<Drawer, 'counts' | 'gpuTimer' | 'drawnBy'>;
   /** What is drawn: its particles and its lights are counted, for a benchmark. */
   scene: THREE.Scene;
   /** The pieces held now: asked only as a report is made. */
@@ -128,14 +132,18 @@ function modelBytesLoaded(): number {
  * (`frame`). The loop tells it of each step and each frame; it decides nothing.
  */
 export function createFrameStats({
-  renderer,
+  drawer,
   scene,
   pieces,
   shots,
   report,
   frame: eachFrame,
 }: FrameStatsParams): FrameStats {
-  const gpu: GpuTimer | null = createGpuTimer(renderer);
+  /**
+   * The GPU's timer, asked for with the first frame handed over: a renderer that starts after
+   * the game is made has none before.
+   */
+  let gpu: GpuTimer | null | undefined;
   /** The last second of frames. */
   let frames: FrameSample[] = [];
   let lastFrameAt: number | null = null;
@@ -156,14 +164,8 @@ export function createFrameStats({
 
   /** What this frame drew, and what there was to draw. */
   function counted(): FrameCounts {
-    const { render, memory, programs } = renderer.info;
-
     return {
-      drawCalls: render.calls,
-      triangles: render.triangles,
-      geometries: memory.geometries,
-      textures: memory.textures,
-      programs: programs?.length ?? 0,
+      ...drawer.counts(),
       ...pieces(),
       ...sceneCounts(scene),
       shots: shots(),
@@ -201,6 +203,9 @@ export function createFrameStats({
     },
 
     drawBegins() {
+      if (gpu === undefined) {
+        gpu = drawer.gpuTimer();
+      }
       gpu?.begin(frameNumber);
       began = performance.now();
     },
@@ -236,13 +241,14 @@ export function createFrameStats({
 
       if (report && at >= nextReport) {
         nextReport = at + STATS.every;
-        const { render, memory } = renderer.info;
+        const { drawCalls, triangles, geometries, textures } = drawer.counts();
         report({
           frames: frameTimes(frames),
-          drawCalls: render.calls,
-          triangles: render.triangles,
-          geometries: memory.geometries,
-          textures: memory.textures,
+          drawnBy: drawer.drawnBy(),
+          drawCalls,
+          triangles,
+          geometries,
+          textures,
           ...pieces(),
           lastCut,
           rays: worstRays,

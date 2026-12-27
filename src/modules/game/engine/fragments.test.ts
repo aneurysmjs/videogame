@@ -680,6 +680,96 @@ describe('createFragmentView', () => {
     view.dispose();
   });
 
+  it('leaves the bones’ weights out of a speck: a piece is cut from the body as posed', () => {
+    const scene = new THREE.Scene();
+    const view = createFragmentView(scene);
+    const { parts } = robot();
+    const corners = parts[0].mesh.geometry.getAttribute('position').count;
+    for (const name of ['skinIndex', 'skinWeight']) {
+      parts[0].mesh.geometry.setAttribute(
+        name,
+        new THREE.BufferAttribute(new Float32Array(corners * 4), 4),
+      );
+    }
+
+    view.expect(parts);
+
+    expect(Object.keys(specksIn(scene)[0].geometry.attributes).sort()).toEqual(
+      ['normal', 'position', SCAR.attribute, 'uv'].sort(),
+    );
+    view.dispose();
+  });
+
+  /** What each speck in `scene` holds, but the scar: the names in order, a speck a line. */
+  function heldBy(scene: THREE.Scene): string[] {
+    return specksIn(scene).map((speck) =>
+      Object.keys(speck.geometry.attributes)
+        .filter((name) => name !== SCAR.attribute)
+        .sort()
+        .join(' '),
+    );
+  }
+
+  it('on three.js’s new renderer, makes a surface ready on what each part holds and on what a piece of them all holds', () => {
+    const scene = new THREE.Scene();
+    const view = createFragmentView(scene, { fogInLight: true });
+    const solid = robot();
+    const [body] = solid.parts;
+    // The body has tangents and the head none: a piece of both holds them (`joinParts`).
+    body.mesh.geometry.computeTangents();
+
+    view.expect(solid.parts);
+
+    // Their one surface twice: as the head alone is drawn, and as the body or both are.
+    expect(heldBy(scene).sort()).toEqual(['normal position tangent uv', 'normal position uv']);
+    const [first, second] = specksIn(scene).map((speck) => [speck.material].flat());
+    expect(first).toEqual(second);
+    // The same solid again asks for nothing.
+    view.expect(robot().parts.map((part, index) => ({ ...solid.parts[index], mesh: part.mesh })));
+    expect(specksIn(scene)).toHaveLength(2);
+    view.dispose();
+  });
+
+  it('on three.js’s new renderer, makes a surface ready again when it comes with parts that hold more', () => {
+    const scene = new THREE.Scene();
+    const view = createFragmentView(scene, { fogInLight: true });
+    // A weapon's surface, first carried by a body drawn from boxes, then by a model with tangents.
+    const [weapon, plain] = robot().parts;
+    const [model] = robot().parts;
+    model.mesh.geometry.computeTangents();
+    const skin = new THREE.MeshStandardMaterial();
+
+    view.expect([weapon, plain]);
+    expect(heldBy(scene)).toEqual(['normal position uv']);
+
+    view.expect([weapon, { mesh: model.mesh, surfaces: [skin] }]);
+
+    // The weapon's surface on what a piece of it and the model holds, and the model's own.
+    expect(heldBy(scene).slice(1)).toEqual([
+      'normal position tangent uv',
+      'normal position tangent uv',
+    ]);
+    const [, again, own] = specksIn(scene).map((speck) => [speck.material].flat());
+    expect(again).toHaveLength(2);
+    expect(own).toHaveLength(2);
+    expect(again[0]).not.toBe(own[0]);
+    view.dispose();
+  });
+
+  it('on today’s renderer, makes a surface ready once, whatever its parts hold', () => {
+    const scene = new THREE.Scene();
+    const view = createFragmentView(scene);
+    const [weapon, plain] = robot().parts;
+    const [model] = robot().parts;
+    model.mesh.geometry.computeTangents();
+
+    view.expect([weapon, plain]);
+    view.expect([weapon, { mesh: model.mesh, surfaces: weapon.surfaces }]);
+
+    expect(heldBy(scene)).toEqual(['normal position uv']);
+    view.dispose();
+  });
+
   it('takes its specks away on dispose, drawn or not', () => {
     const scene = new THREE.Scene();
     const view = createFragmentView(scene);

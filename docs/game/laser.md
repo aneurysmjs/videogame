@@ -202,6 +202,14 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       6 ms a lit material and under 2 an unlit one, once for each surface's variant though
       they share a program: 17 of them, about 90 ms in all, as one player's game and its
       enemies come in): the speck takes that off the cut's frame with the compile.
+      **On three.js's new renderer** (the admin's to try, see
+      [docs/game/content.md](content.md)'s "Which renderer draws is a choice") a speck stays:
+      what a draw made is kept only while something is drawn with it. And a shader is written
+      again for each set of attributes a material is drawn with, so there a surface is made
+      ready twice, on its own part's attributes and on every attribute any part of the body
+      holds (a piece of several parts holds them all, `joinParts`), a body's skin left out (a
+      piece has none). Without the second, the first killing cut's draw took 11 to 13 ms for
+      4 to 7.
       Not covered: a rocket cut in flight (its kit is made as the first rocket flies), and the
       look's curve changed in the editor while a game runs, or its surroundings taken to 0 or
       back (three.js makes every program again then, the pieces' at the next cut).

@@ -74,6 +74,9 @@ vi.mock('@/modules/game/engine/createOnlineGame', () => ({
   },
 }));
 
+/** What the page says when a match cannot be drawn. */
+const CANNOT_START = 'The game couldn’t start. Your browser may not support WebGL.';
+
 const ANA: RosterSeat = { name: 'ana', connected: true };
 const BEN: RosterSeat = { name: 'ben', connected: true };
 
@@ -309,6 +312,46 @@ describe('OnlineMatch', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('draws with today’s renderer: the game is given nothing to make another with', async () => {
+    match();
+    await seat();
+
+    expect(game.params?.drawer).toBeUndefined();
+  });
+
+  it('says the match cannot be drawn when its renderer cannot start, and lets go of its view', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    match();
+    await seat();
+    expect(screen.queryByText(CANNOT_START)).not.toBeInTheDocument();
+
+    act(() => game.params?.events?.onFailure?.(new Error('No adapter, and no WebGL 2 either')));
+
+    expect(await screen.findByText(CANNOT_START)).toBeInTheDocument();
+    expect(game.dispose).toHaveBeenCalledOnce();
+    // The room is still the player's: only its view is gone.
+    expect(net.dispose).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it('says so when the device is lost in the middle of a match, and takes no more states', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { view } = match();
+    await seat();
+
+    act(() => game.params?.events?.onFailure?.(new Error('The WebGPU device was lost')));
+    await screen.findByText(CANNOT_START);
+    game.state.mockClear();
+    act(() => events().onState?.({ t: 'state' } as StateMessage));
+
+    expect(game.state).not.toHaveBeenCalled();
+
+    // Leaving after lets go of nothing twice.
+    view.unmount();
+    expect(game.dispose).toHaveBeenCalledOnce();
+    vi.restoreAllMocks();
   });
 
   it('leaves, and lets go of the game, when it goes', async () => {

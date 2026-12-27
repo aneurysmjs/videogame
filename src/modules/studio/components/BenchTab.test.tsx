@@ -76,7 +76,7 @@ const FRAMES: MeasuredFrame[] = Array.from({ length: PLAN.steps }, (_, index) =>
 });
 
 const RESULT: BenchResult = {
-  version: 1,
+  version: 2,
   at: '2026-12-25T12:00:00.000Z',
   commit: null,
   scene: 'solo',
@@ -88,6 +88,7 @@ const RESULT: BenchResult = {
   seed: 7,
   plan: PLAN,
   renderer: {
+    asked: 'classic',
     name: 'WebGLRenderer',
     three: '187',
     backend: 'WebGL 2',
@@ -95,7 +96,13 @@ const RESULT: BenchResult = {
     gpuTimer: 'EXT_disjoint_timer_query_webgl2',
   },
   page: { userAgent: 'test', width: 1920, height: 1080, isolated: false },
-  start: { created: 0.1, firstFrame: 0.25, ready: 2.6, fetched: 7_700_000 },
+  start: {
+    created: 0.1,
+    firstFrame: 0.25,
+    ready: 2.6,
+    fetched: 7_700_000,
+    made: { pipelines: 29, shaders: 58 },
+  },
   summary: benchSummary({ frames: FRAMES, saved: [] }, PLAN),
   samples: benchSamples({ frames: FRAMES }),
 };
@@ -287,6 +294,47 @@ describe('the Benchmark tab', () => {
     expect(held.params().container).toHaveStyle({ width: '2560px', height: '1440px' });
   });
 
+  it('draws with today’s renderer unless another is picked', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+
+    expect(form().getByRole('combobox', { name: 'Renderer' })).toHaveTextContent(
+      'WebGLRenderer (what players get)',
+    );
+    await runWith(user, held);
+
+    expect(held.params().renderer).toBe('classic');
+  });
+
+  it.each([
+    ['WebGPURenderer on WebGPU', 'webgpu', /the readout names what is drawing/],
+    ['WebGPURenderer on WebGL 2', 'webgl2', /drawing through its WebGL 2 backend/],
+  ] as const)(
+    'runs on %s when it is picked, and says what it is',
+    async (label, renderer, hint) => {
+      const user = userEvent.setup();
+      const held = heldRun();
+      render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+
+      await pick(user, 'Renderer', label);
+
+      expect(form().getByText(hint)).toBeInTheDocument();
+      await runWith(user, held);
+      expect(held.params().renderer).toBe(renderer);
+    },
+  );
+
+  it('keeps the renderer picked as it is while a run goes on', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+
+    await runWith(user, held);
+
+    expect(form().getByRole('combobox', { name: 'Renderer' })).toBeDisabled();
+  });
+
   it('runs nothing on a seed that is not a whole number in the arena’s range', async () => {
     const user = userEvent.setup();
     const held = heldRun();
@@ -417,6 +465,50 @@ describe('the Benchmark tab', () => {
     expect(image).toHaveAttribute('src', 'blob:bench-2');
     expect(made[1]).toBe(OUTCOME.images[0].blob);
     expect(image.closest('a')).toHaveAttribute('download', 'bench-firefight-50.png');
+  });
+
+  it('names what drew the run, and what it made to draw with before the plan began', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+
+    await runWith(user, held);
+    held.finish(OUTCOME);
+    const report = await findReport();
+
+    expect(fact(report, 'Drawn by')).toBe('WebGLRenderer on WebGL 2');
+    expect(fact(report, 'Programs or pipelines made')).toBe(
+      '29 before the first step, 0 after the warm-up',
+    );
+  });
+
+  it('says so where the run was drawn by another than was picked, and which steps made anything', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+    // WebGPU asked for in a browser without it; the frames of steps 5 (the warm-up), 50 and 70
+    // each made something to draw with.
+    const made = FRAMES.map(({ step }) => ({
+      pipelines: step === 5 ? 4 : step === 50 ? 2 : step === 70 ? 1 : 0,
+      shaders: step === 50 ? 3 : 0,
+    }));
+    const fellBack: BenchResult = {
+      ...RESULT,
+      renderer: { ...RESULT.renderer, asked: 'webgpu', name: 'WebGPURenderer', backend: 'WebGL 2' },
+      start: { ...RESULT.start, made: { pipelines: 48, shaders: 72 } },
+      summary: benchSummary({ frames: FRAMES, saved: [], made }, PLAN),
+      samples: benchSamples({ frames: FRAMES, made }),
+    };
+
+    await runWith(user, held);
+    held.finish({ result: fellBack, images: [] });
+    const report = await findReport();
+
+    expect(fact(report, 'Drawn by')).toBe('WebGPURenderer on WebGL 2: not what was picked');
+    // The warm-up's are not counted: it is there to make them.
+    expect(fact(report, 'Programs or pipelines made')).toBe(
+      '48 before the first step, 3 after the warm-upOn steps 50, 70',
+    );
   });
 
   it('says so where the browser neither names its GPU nor times it', async () => {

@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createLights, createPicture, SKY, SOFT } from '@/modules/game/engine/look';
+import {
+  classicSurroundings,
+  createLights,
+  createPicture,
+  SKY,
+  SOFT,
+} from '@/modules/game/engine/look';
 import { type Look, LOOK_BEFORE } from '@/modules/game/lib/look';
 import { lightOf } from '@/modules/game/lib/sky';
 
@@ -28,9 +34,10 @@ function stage() {
   const scene = new THREE.Scene();
   const lights = createLights();
   const picture = createPicture({
-    renderer: renderer as unknown as THREE.WebGLRenderer,
+    renderer,
     scene,
     lights,
+    surroundings: classicSurroundings(renderer as unknown as THREE.WebGLRenderer),
   });
 
   return { renderer, scene, lights, picture };

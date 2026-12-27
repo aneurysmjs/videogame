@@ -36,6 +36,11 @@ import type { CutFace } from '@/modules/game/lib/content';
  * They are node materials (`engine/nodes.ts`): the face and the rim are nodes on three.js's own
  * standard and unlit ones, not text put into its shaders. Each is drawn by plain meshes only
  * (the pieces, and the specks that make their programs), as a node material must be.
+ *
+ * **Who fogs them is the renderer's rule** (`fogInLight`): today's renderer's handler fogs each
+ * as a classic material is fogged, after the tone curve, so three.js's own node fog is left
+ * off; three.js's new renderer fogs every material's light, before the curve it lays on after,
+ * and there three.js's own fog is left on, as on every surface beside a piece.
  */
 
 /** How a cut looks: its glow, how it cools, and the rim. */
@@ -90,13 +95,13 @@ interface Rim {
 /**
  * A surface as a node material: three.js's node material of its kind, given every parameter and
  * map of `surface` by that kind's own `copy`, so what is not near a cut is drawn as it was.
- * three.js's own fog is left off: the handler fogs it as a classic material (`engine/nodes.ts`).
+ * three.js's own fog is on only where the renderer fogs light (`fogInLight`).
  *
  * The kinds are those the game's surfaces are: a model's or a drawn body's (standard, or
  * physical when a model's file asks for more) and what glows (unlit). Another kind throws, as
  * the enemy that wears it comes in (`FragmentView.expect`), long before a cut.
  */
-function asNodes(surface: THREE.Material): Scarred {
+function asNodes(surface: THREE.Material, fogInLight: boolean): Scarred {
   const made =
     surface instanceof THREE.MeshBasicMaterial
       ? new MeshBasicNodeMaterial()
@@ -111,13 +116,21 @@ function asNodes(surface: THREE.Material): Scarred {
   }
 
   (Object.getPrototypeOf(surface) as THREE.Material).copy.call(made, surface);
-  made.fog = false;
+  made.fog = fogInLight;
 
   return made;
 }
 
+export interface CutLookParams {
+  /**
+   * Whether what draws it fogs every material's light (three.js's new renderer): three.js's own
+   * fog is then left on. Not unless told: today's renderer's handler fogs it (`engine/nodes.ts`).
+   */
+  fogInLight?: boolean;
+}
+
 /** The look of cuts for one game: one cut material, a scarred variant of each surface. */
-export function createCutLook(): CutLook {
+export function createCutLook({ fogInLight = false }: CutLookParams = {}): CutLook {
   const cutNow = uniform(0).setName('cutNow');
   const colors = Array.from({ length: CUT_LOOK.faces }, () => new THREE.Color());
   const glows = Array.from({ length: CUT_LOOK.faces }, () => new THREE.Color());
@@ -168,7 +181,7 @@ export function createCutLook(): CutLook {
   faceOf(PLAIN_CUT);
 
   const material = new MeshStandardNodeMaterial({ roughness: 0.6, metalness: 0.2 });
-  material.fog = false;
+  material.fog = fogInLight;
   material.colorNode = faceColor;
   material.emissiveNode = faceGlow.mul(heat);
 
@@ -210,7 +223,7 @@ export function createCutLook(): CutLook {
         return known;
       }
 
-      const variant = asNodes(surface);
+      const variant = asNodes(surface, fogInLight);
       const rim = rimOf(variant instanceof MeshStandardNodeMaterial, surface.vertexColors);
       variant.vertexColors = false;
       variant.colorNode = rim.color;

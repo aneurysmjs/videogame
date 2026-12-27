@@ -51,6 +51,7 @@ import { rosterOf } from '@/modules/game/lib/content';
 import { settingsReadBy } from '@/modules/game/lib/drones';
 import { type EnemyType, spawnPercents } from '@/modules/game/lib/enemies';
 import type { Look } from '@/modules/game/lib/look';
+import { DEFAULT_RENDERER, type RendererChoice } from '@/modules/game/lib/renderer';
 import {
   type Tuning,
   TUNING_FIELDS,
@@ -64,6 +65,7 @@ import { ResetButton, Section } from '@/modules/studio/components/EditorSection'
 import { EnemySoundsPanel } from '@/modules/studio/components/EnemySoundsPanel';
 import { LookSection } from '@/modules/studio/components/LookSection';
 import { ModelPreview } from '@/modules/studio/components/ModelPreview';
+import { RendererSection } from '@/modules/studio/components/RendererSection';
 import { ResizeHandle } from '@/modules/studio/components/ResizeHandle';
 import { TuningPanel } from '@/modules/studio/components/TuningPanel';
 import {
@@ -112,6 +114,13 @@ interface EditorSidebarProps {
    */
   asItWas?: boolean;
   onAsItWas?: (asItWas: boolean) => void;
+  /**
+   * Which renderer of three.js draws the game, and what a pick of another calls
+   * (`RendererSection`). Without `onRendererChange` the section is not shown. Keep it the same
+   * from render to render.
+   */
+  renderer?: RendererChoice;
+  onRendererChange?: (renderer: RendererChoice) => void;
   /** Writes what differs from the project's files into them: given only under `pnpm dev`. */
   onSave?: SaveContent;
   /** How saving the draft on the admin's account is going: nothing said without one. */
@@ -240,6 +249,8 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
   onLookChange = NOTHING,
   asItWas = false,
   onAsItWas = NOTHING,
+  renderer = DEFAULT_RENDERER,
+  onRendererChange,
   onSave,
   draftStatus,
   width = EDITOR_WIDTH.initial,
@@ -356,6 +367,9 @@ export const EditorSidebar = memo<EditorSidebarProps>(function EditorSidebar({
           asItWas={asItWas}
           onAsItWas={onAsItWas}
         />
+        {onRendererChange && (
+          <RendererSection renderer={renderer} onRendererChange={onRendererChange} />
+        )}
         <CharactersSection
           control={control}
           models={characterModels}

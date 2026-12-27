@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createControls, type MakeControls } from '@/modules/game/engine/controls';
+import type { MakeDrawer } from '@/modules/game/engine/drawer';
 import { createDrawnCamera } from '@/modules/game/engine/drawnCamera';
 import { createFollowCamera, type Sight } from '@/modules/game/engine/followCamera';
 import type { Sliceable, SolidPiece } from '@/modules/game/engine/fragments';
@@ -55,6 +56,7 @@ import { inHand } from '@/modules/game/lib/inventory';
 import type { Look } from '@/modules/game/lib/look';
 import { tiltWithin } from '@/modules/game/lib/mouse';
 import { wrapAngle } from '@/modules/game/lib/orbit';
+import type { DrawnBy } from '@/modules/game/lib/renderer';
 import { NO_TALLY, type PlayedGame, tallyAfter } from '@/modules/game/lib/run';
 import {
   lensAt,
@@ -144,6 +146,12 @@ export interface Game {
    * sends as the game ends; still there once the game is disposed.
    */
   played(): PlayedGame;
+  /**
+   * What is drawing the game (`lib/renderer.ts`): which renderer of three.js, through which of
+   * the browser's APIs. `null` while the renderer has not started (three.js's new one starts
+   * after the game is made).
+   */
+  drawnBy(): DrawnBy | null;
   dispose(): void;
 }
 
@@ -186,6 +194,13 @@ export interface GameEvents extends HudEvents {
    * (Escape, another window). Not called by `dispose()`.
    */
   onPointerLock?(locked: boolean): void;
+  /**
+   * The game can no longer be drawn: its renderer did not start, or lost its device (three.js's
+   * new renderer; today's throws as the game is made, and takes a lost context back by itself).
+   * Told once, after `createGame` has returned, with the loop stopped: the page shows it, and
+   * disposes of the game.
+   */
+  onFailure?(error: unknown): void;
 }
 
 export interface CreateGameParams {
@@ -239,9 +254,15 @@ export interface CreateGameParams {
   /**
    * Draw as a phone can (phase 6 of the slicer's plan): no shadows at all, which every mesh that
    * casts one is drawn again for. Unless told, a device whose main pointer is a finger
-   * (`(pointer: coarse)`).
+   * (`(pointer: coarse)`). It is drawn by today's renderer whatever `drawer` is.
    */
   lowTier?: boolean;
+  /**
+   * What makes the renderer the game is drawn by (`engine/drawer.ts`): today's `WebGLRenderer`
+   * unless given. The page gives three.js's new one when an admin chose it, its code fetched
+   * first (`loadDrawer`, `infra/loadEngine.ts`).
+   */
+  drawer?: MakeDrawer;
   /**
    * What she is played from: the keyboard and the mouse on the game's element unless given
    * (`createControls`, `engine/controls.ts`). A benchmark gives a script's.
@@ -292,9 +313,10 @@ const NO_COLOURS: ScopeColours = { body: '#000000', accent: '#000000' };
  * default), `playerModel` what the player is drawn as (the capsule with `null`) and
  * `enemyModels` each type of enemy (a robot without one), `propModels` each prop (its blocks'
  * boxes without one), `weaponModels` each weapon (drawn from its look without one). `seed` is what the enemies' types are rolled from: random unless given, so each
- * game has another line-up. Browser-only (WebGL). Throws if WebGL is
- * unavailable. Everything it creates is released by `dispose()`, which the React side must call
- * on unmount.
+ * game has another line-up. Browser-only. Drawn by today's renderer (WebGL) unless `drawer` gives
+ * another: throws if WebGL is unavailable; three.js's new renderer starts after this returns, and
+ * tells `events.onFailure` if it cannot. Everything it creates is released by `dispose()`, which
+ * the React side must call on unmount.
  *
  * The rules are `stepGame` (`lib/game.ts`): this reads the input, calls it once a fixed step,
  * plays what it caused (`GameEvent`s) and draws the state it leaves.
@@ -317,6 +339,7 @@ export function createGame(
     enemyMode = 'fighting',
     untouchable = false,
     lowTier = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+    drawer,
     controls = createControls,
     frameTime: fixedFrameTime,
     random = Math.random,
@@ -351,6 +374,10 @@ export function createGame(
     store,
     lowTier,
     look,
+    drawer,
+    // Only the admin's readout and a benchmark time the GPU.
+    timed: Boolean(events.onStats || events.onFrame),
+    onFailure: (error) => events.onFailure?.(error),
   });
   const { renderer, scene } = stage;
 
@@ -402,6 +429,7 @@ export function createGame(
     follow,
     lowTier,
     random,
+    fogInLight: stage.drawer.nodes,
   });
   /** What the HUD is told of her weapons and her aim, when it changes. */
   const hud = createHudReports(events);
@@ -412,7 +440,7 @@ export function createGame(
   const stats =
     events.onStats || events.onFrame
       ? createFrameStats({
-          renderer,
+          drawer: stage.drawer,
           scene,
           pieces: () => ({
             pieces: state.fragments.bodies.length,
@@ -609,7 +637,7 @@ export function createGame(
     stepsRun += 1;
   }
 
-  renderer.setAnimationLoop((timestamp) => {
+  stage.loop((timestamp) => {
     const started = performance.now();
     renderer.info.reset();
     timer.update(timestamp);
@@ -664,7 +692,7 @@ export function createGame(
     // scope's lens is drawn from the camera as turned, so it shows what the crosshair is on.
     stats?.drawBegins();
     scopeView.draw({
-      renderer,
+      drawer: stage.drawer,
       scene,
       camera: drawn.turn({ camera, real, alpha, strength: follow.lens().shake }),
       share: scopeUp,
@@ -738,7 +766,14 @@ export function createGame(
 
     setOverlay(make) {
       overlay?.dispose();
-      overlay = make ? make({ scene, setup: () => setup, physics: () => physics }) : null;
+      overlay = make
+        ? make({
+            scene,
+            setup: () => setup,
+            physics: () => physics,
+            fogInLight: stage.drawer.nodes,
+          })
+        : null;
     },
 
     play() {
@@ -749,9 +784,11 @@ export function createGame(
       return { ...tally, gameSeconds: stepsRun * STEP };
     },
 
+    drawnBy: stage.drawnBy,
+
     dispose() {
       disposed = true;
-      renderer.setAnimationLoop(null);
+      stage.loop(null);
       stopLoading();
       views.dispose();
       scopeView.dispose();

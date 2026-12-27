@@ -221,6 +221,30 @@ describe('benchSummary', () => {
     ]);
   });
 
+  it('says what was made on a frame of the fight, and on which steps: not in the warm-up', () => {
+    const none = { pipelines: 0, shaders: 0 };
+    // Steps 1 and 2 are the warm-up's; the frames of steps 5 and 9 made something too.
+    const made = frames.map(({ step }) =>
+      step === 1
+        ? { pipelines: 30, shaders: 60 }
+        : step === 5 || step === 9
+          ? { pipelines: 1, shaders: step === 9 ? 2 : 0 }
+          : none,
+    );
+
+    expect(benchSummary({ frames, made, saved: [] }, SHORT).madeLate).toEqual({
+      pipelines: 2,
+      shaders: 2,
+      steps: [5, 9],
+    });
+    // A run that counted nothing made nothing, as far as it knows.
+    expect(benchSummary({ frames, saved: [] }, SHORT).madeLate).toEqual({
+      pipelines: 0,
+      shaders: 0,
+      steps: [],
+    });
+  });
+
   it('sums up every stage but the warm-up as the whole run', () => {
     const slowStart = frames.map((frame) =>
       frame.step <= 2 ? { ...frame, interval: 0.2, rules: 0.05 } : frame,
@@ -507,6 +531,21 @@ describe('benchSamples', () => {
       shots: [2, 0],
       pieces: [1, 0],
       lights: [1, 0],
+      pipelines: [0, 0],
+      shaders: [0, 0],
     });
+  });
+
+  it('says what each frame made for the GPU to draw with, where the run counted it', () => {
+    const samples = benchSamples({
+      frames: [measured({ frame: 4, step: 1 }), measured({ frame: 5, step: 2 })],
+      made: [
+        { pipelines: 2, shaders: 4 },
+        { pipelines: 0, shaders: 0 },
+      ],
+    });
+
+    expect(samples.pipelines).toEqual([2, 0]);
+    expect(samples.shaders).toEqual([4, 0]);
   });
 });

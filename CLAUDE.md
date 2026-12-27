@@ -213,8 +213,8 @@ Every file of `src/modules/game/` and `src/modules/studio/`, and what it holds:
   effect, so three.js stays out of the prerender and out of the initial bundle. Never import `engine/*` at the
   top of a route or component.
 - **`dispose()` must release everything** (animation loop, listeners, observers, geometries,
-  materials, the GL context). React StrictMode mounts twice in dev, and browsers cap live WebGL
-  contexts.
+  materials, the GL context or the GPU's device). React StrictMode mounts twice in dev, and
+  browsers cap live WebGL contexts.
 - **Logic is pure, rendering is not.** Rules of the game (movement, collisions, jumping) go in
   `lib/` as functions of `(state, input, dt)`, with tests. The engine only calls them and draws the
   result.
@@ -248,6 +248,15 @@ Every file of `src/modules/game/` and `src/modules/studio/`, and what it holds:
   retuning it moves no level's content version and redeploys no game server. A number that is
   only seen goes there (a row of `LOOK_FIELDS`), not into `TUNING_FIELDS`. See
   [docs/game/content.md](docs/game/content.md).
+- **The engine draws through a `Drawer`, and a player's is today's `WebGLRenderer`**
+  (`engine/drawer.ts`, `lib/renderer.ts`): the engine asks the drawer, never a renderer by its
+  class. three.js's `WebGPURenderer` is the admin's to try (the editor's Renderer section, the
+  Benchmark tab), and a player's page never fetches it: only `engine/nodeDrawer.ts` imports it,
+  only `infra/loadDrawer.ts` imports that file, with `import()`, and `pnpm build` fails if its
+  chunk is asked for by the page or comes with the engine. A material written for the game is a
+  node material that serves both renderers (`drawn`, `displayOf` in `engine/nodes.ts`): no
+  `ShaderMaterial`, no `onBeforeCompile`. See [docs/game/content.md](docs/game/content.md)'s
+  "Which renderer draws is a choice".
 - **Engine → React**: the `Game` handle and the `GameEvents` callbacks. What the game reports goes
   into a `createLatest` store, read with `useLatest` by the component that shows it, never into
   `GameView`'s state. React never touches three.js objects.

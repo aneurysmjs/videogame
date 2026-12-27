@@ -373,6 +373,10 @@ src/modules/game/
                 #   meterLaser (the laser's port, its rays and cuts timed), RayCost; a frame as
                 #   a benchmark is told of it (MeasuredFrame: which frame and step, what it
                 #   drew, FrameCounts, the GPU's answers, GpuTime); shotsInFlight
+    renderer.ts # which of three.js's renderers draws a game: RENDERERS (classic, webgpu,
+                #   webgl2), DEFAULT_RENDERER, parseRenderer (the default for anything that is
+                #   no choice), DrawnBy (the renderer and the API it draws through), ASKED_FOR,
+                #   fellBack (what draws is not what was picked)
     kept.ts     # keptFor(make): make's last answer, given back while it is asked for the very
                 #   same thing; for what a view works out from the setup, asked every frame.
                 #   keptForEach(make): an answer for every key asked for, kept while the key
@@ -465,12 +469,31 @@ src/modules/game/
                    #   heads; each frame and correction handed on for the report (onFrame,
                    #   onCorrection); the OnlineGame handle (welcome, state, setLabels,
                    #   setActive, play, bufferDepth, predictionStats, dispose)
-    stage.ts       # createStage: the renderer (no shadows on a low tier; given three.js's
-                   #   handler for node materials, drawNodes) and its canvas, the
+    stage.ts       # createStage: what draws (a Drawer, made by the MakeDrawer it is given:
+                   #   today's unless given, and on a low tier whatever is given; no shadows
+                   #   there) and its canvas, the
                    #   scene with its sky, fog and the level (createWorld), drawn with the look
-                   #   it is given (createPicture; setLook: another); fit (the canvas and a
+                   #   it is given (createPicture; setLook: another); loop (a frame at a time,
+                   #   once the renderer can draw), drawnBy, onFailure (it did not start, or
+                   #   lost its device); fit (the canvas and a
                    #   camera's aspect to the container, as it resizes); width and height (the
                    #   view's, as last measured: a frame reads no layout); dispose
+    drawer.ts      # what draws a game, and what one of three.js's renderers does another way
+                   #   than the other: Drawer (loop, drawnBy, surroundings, lensTarget,
+                   #   drawAgain, compile, ahead, counts, gpuTimer, dispose), GameRenderer
+                   #   (what both renderers have by the same names), MakeDrawer, and
+                   #   classicDrawer: today's WebGLRenderer with its handler for node
+                   #   materials (drawNodes)
+    nodeDrawer.ts  # nodeDrawer(backend): three.js's WebGPURenderer, on WebGPU or on its own
+                   #   WebGL 2, as a Drawer; the only file that imports it, in a chunk of its
+                   #   own (infra/loadDrawer.ts). It starts after it is made (init), tells of a
+                   #   start that failed and of a device lost, times the GPU by three.js's
+                   #   passes on WebGPU (createPassTimer), and gives what comes into a scene
+                   #   hidden a stand-in (ahead)
+    standIn.ts     # stand-ins, for the new renderer: holdLooks (a copy of a mesh drawn once,
+                   #   out of sight, which holds what its materials are drawn with), isStandIn
+    rendererKind.ts # drawsLight: which of the two renderers is drawing, as a hook or a build of
+                   #   nodes is handed it (it imports nothing)
     look.ts        # the picture's look in three.js: SKY (the colours of the sky and the ground,
                    #   the background's and the fog's among them), createLights (the light from
                    #   the whole sky and the sun, which the game's world and the studio's
@@ -479,19 +502,22 @@ src/modules/game/
                    #   from SKY once it is first asked for, and the lights' strengths; dispose);
                    #   the soft curve's shader, written into three.js's custom curve, and its
                    #   two numbers (SOFT), which the curve written as nodes reads too
-    nodes.ts       # what is drawn as nodes (TSL) by today's renderer: drawNodes (three.js's
-                   #   handler on a renderer, with the soft curve among its curves, a mesh
+    nodes.ts       # what is drawn as nodes (TSL) by either renderer: drawNodes (three.js's
+                   #   handler on today's renderer, with the soft curve among its curves, a mesh
                    #   placed as a classic material places it, and a material of a mesh drawn
-                   #   with several built as its only one), drawn (a colour put out as a classic
-                   #   material's is: the curve, the colour space, then the fog, mixed or only
-                   #   thinned), displayOf (the curve and the colour space of what a renderer
+                   #   with several built as its only one), drawn (a colour put out as the
+                   #   renderer being built for puts one out: on today's the curve, the colour
+                   #   space, then the fog, mixed or only thinned; on the new one light,
+                   #   fogged), displayOf (the curve and the colour space of what a renderer
                    #   is drawing into), softToneMapping (the soft curve as nodes)
     testNodes.ts   # for tests: what a node material reads, found by walking its nodes (walk,
                    #   nodesOf, held: a value by its name, reads, attributesRead, refersTo)
     fade.ts        # a body that fades, drawn as a solid until it does: letFade (a mesh's
                    #   materials: see-through for its first frame, so a fade's programs are made
                    #   as it comes in, then solid), showOpacity (a material at an opacity: solid
-                   #   and in the opaque pass at 1, see-through below)
+                   #   and in the opaque pass at 1, see-through below), holdFades (on the new
+                   #   renderer: two stand-ins a mesh, one solid and one see-through, and its
+                   #   shadow drawn as solid)
     textures.ts    # sharpenTextures: anisotropic filtering (ANISOTROPY) on every texture of a
                    #   loaded model
     followCamera.ts # createFollowCamera: the camera behind a character, over her shoulder and
@@ -629,6 +655,12 @@ src/modules/game/
                    #   workbench's Arena and Camera tabs) and
                    #   preloadEngine (the same once the browser is idle, while a page that
                    #   opens a game shows something else first: the loadout screen)
+    loadDrawer.ts  # loadDrawer(choice): what makes the renderer picked, or nothing for
+                   #   today's; the one import() of three.js's new renderer, never run on a
+                   #   phone
+    builtChunks.ts # the built site's chunks, read to see who is sent the new renderer:
+                   #   newRendererProblems (the page asks for it, it comes with the engine),
+                   #   newRendererChunks; no imports, scripts/check-build.mts runs it
     content.schema.ts # zod schemas for each definition, built from the slider table; readContent
     characterModels.ts # characterModel(name), enemyModelsOf(definitions): find each character's
                    #   model.glb and its animations/ by its folder (a glob, so none is fine)
@@ -738,7 +770,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   benchSeats; guestSetup, a game of her own for each of the others);
                 #   physicsDebug.ts (the physics debug view as segments: trackPaths,
                 #   markContacts, grenadesAt, blastSegments, debugSegments;
-                #   DEBUG_INKS, COLLIDER_INKS)
+                #   DEBUG_INKS, COLLIDER_INKS); rendererText.ts (RENDERER_KEYS: each
+                #   renderer's name and what it is, the pickers' options)
   infra/        # tuning.storage.ts (loadTuning / saveTuning / clearTuning: the editor's draft in
                 #   localStorage, and its mark: loadDraftMark, keepSettled, see Saved tuning);
                 #   workbench.generated.ts (the API's workbench module's types: pnpm api:types,
@@ -755,7 +788,9 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   button's savePortrait; CHARACTER_FILES and ENEMY_FILES, in the game's content.ts, say
                 #   which file each character and type of enemy is in); editorWidth.storage.ts (loadEditorWidth / saveEditorWidth:
                 #   how wide the admin left it); look.storage.ts (loadLook / saveLook /
-                #   clearLook: the editor's look in this browser, see Saved tuning); the workbench's: fit.schema.ts (fitSchemaFor),
+                #   clearLook: the editor's look in this browser, see Saved tuning);
+                #   renderer.storage.ts (loadRenderer / saveRenderer: the renderer the admin is
+                #   trying, in this browser); the workbench's: fit.schema.ts (fitSchemaFor),
                 #   arena.schema.ts (arenaSchema, the seed, the squad: a type a slot),
                 #   bench.schema.ts (benchSchema: the Benchmark tab's form),
                 #   level.schema.ts (the Level tab's
@@ -771,7 +806,9 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   MakeOverlay: the seven other players of its eight-player scene, each a
                 #   game of her own, drawn by the game's views), benchRun.ts (startBenchRun: a
                 #   run on the real game: waits until all is drawn, plays the plan a frame a
-                #   step, records every frame, saves the canvas at the marks)
+                #   step, records every frame, saves the canvas at the marks), benchTrace.ts
+                #   (createMadeTrace: the programs and shaders, or pipelines and shader
+                #   modules, the page made, counted where the browser is asked for them)
   hooks/        # React Query: studioKeys; useTuningDraftOwner (the admin whose account keeps the
                 #   draft); useStartingTuning (read and settled as their game opens);
                 #   useSaveTuningDraft (one send at a time); useTuningDraftSaver (debounced, and
@@ -787,7 +824,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   EditorButton (in the game's toolbar); EditorSidebar + TuningPanel
                 #   (+ ResizeHandle, its draggable edge, EnemySoundsPanel, EditorSection: a
                 #   section's header and its reset, LookSection: the picture's look, with the
-                #   switch that draws the game as it was) are the editor,
+                #   switch that draws the game as it was, RendererSection: which of
+                #   three.js's renderers draws the game) are the editor,
                 #   ModelPreview shows the model in it; ContentActions are its Export and Save to
                 #   project, DraftStatus says how saving the draft on the admin's account goes;
                 #   StatsReadout is what frames cost; PhysicsDebugButton (in the game's toolbar)
@@ -800,3 +838,8 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
 
 The editor's Save to project has one piece outside `src/`: `config/vite/contentSave.ts`, a Vite
 plugin for the dev server only (see Editor). The workbench's Portrait button saves through it too.
+
+The new renderer's chunk has one too: `config/vite/threeNodeSources.ts`, a Vite plugin for the
+site's client build only, which reads `three/webgpu` and `three/tsl` from three.js's source so
+that `WebGPURenderer` can be split from the node materials every player's game is drawn with
+(see [content.md](content.md)'s "Which renderer draws is a choice").

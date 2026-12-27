@@ -13,6 +13,7 @@ import {
   vec4,
 } from 'three/tsl';
 import { type Node, NodeMaterial, type TextureNode } from 'three/webgpu';
+import type { Drawer, LensTarget } from '@/modules/game/engine/drawer';
 import { catchUp } from '@/modules/game/lib/camera';
 import {
   lensAt,
@@ -30,7 +31,8 @@ export interface ScopeColours {
 }
 
 export interface DrawScopeParams {
-  renderer: THREE.WebGLRenderer;
+  /** What draws the frame (`engine/drawer.ts`): the same one every frame. */
+  drawer: Drawer;
   scene: THREE.Scene;
   /** The camera the frame is drawn from: the game's, turned by what only shows (`drawnCamera`). */
   camera: THREE.PerspectiveCamera;
@@ -54,7 +56,8 @@ export interface ScopeView {
   /**
    * Draw a frame: the scene from `camera`; then, with the scope up at all, the scope over it (its
    * eyepiece and the weapon's rear coming up from below, then the lens showing the zoomed view).
-   * The first frame it draws also has the scope's programs made, long before a scope comes up.
+   * The first frame it draws also has made what the scope is drawn with, long before a scope
+   * comes up.
    */
   draw(params: DrawScopeParams): void;
   dispose(): void;
@@ -80,6 +83,9 @@ const SIGHT = {
   /** How far the eyepiece and the weapon's rear lag behind as she turns, of the shadow's slide. */
   sway: 0.12,
 } as const;
+
+/** How large the scope is drawn to have made what draws it, unseen: a pixel holds a million. */
+const UNSEEN = 1e-6;
 
 /** What the lens's shader is given: the zoomed view, and how a frame lays the lens out. */
 interface LensInputs {
@@ -159,38 +165,6 @@ const REAR: readonly Block[] = [
 ];
 
 /**
- * The square the zoomed view is drawn into, for a renderer with a tone curve (`curved`) or
- * without one.
- *
- * Without one it is as it always was: sRGB, so 8 bits a colour band no darker than the screen,
- * the scene drawn into it in linear light and the graphics card encoding it.
- *
- * With one, the view must go through the curve as the frame round it does, and three.js (0.187)
- * leaves the curve out of whatever is drawn into a render target, with one exception: a target
- * marked as a headset's display (`isXRRenderTarget`) is drawn as the canvas is, the curve applied
- * and the colours encoded by each material. So the square is marked as one, and holds plain 8-bit
- * colours as the screen shows them (`RGBA8`: the card must not encode them a second time), which
- * the lens's shader turns back into light. Every material is then drawn into it by the very
- * program that draws it on the canvas: a blast seen through the scope is the blast seen beside
- * it, and looking through a scope for the first time makes no second set of programs (the long
- * frame it cost without a curve).
- */
-function lensTarget(curved: boolean): THREE.WebGLRenderTarget {
-  const target = new THREE.WebGLRenderTarget(1, 1, {
-    samples: 4,
-    colorSpace: THREE.SRGBColorSpace,
-    generateMipmaps: false,
-    minFilter: THREE.LinearFilter,
-  });
-  if (curved) {
-    Object.assign(target, { isXRRenderTarget: true });
-    target.texture.internalFormat = 'RGBA8';
-  }
-
-  return target;
-}
-
-/**
  * What draws the scope over a frame: the lens (the scene drawn a second time, zoomed, into a
  * square the lens's size), and the eyepiece and the weapon's rear in a scene of their own, lit on
  * their own and drawn last, over everything, so nothing in the world ever passes in front of them.
@@ -199,9 +173,14 @@ function lensTarget(curved: boolean): THREE.WebGLRenderTarget {
  * the frame nothing: the frame is drawn as it always was.
  */
 export function createScopeView(): ScopeView {
-  /** The zoomed view, and whether it was made for a renderer with a tone curve (`lensTarget`). */
-  let target = lensTarget(false);
+  /**
+   * The square the zoomed view is drawn into (`Drawer.lensTarget`), made with the first frame,
+   * and whether it was made for a look with a tone curve.
+   */
+  let lens: LensTarget | null = null;
   let curved = false;
+  /** What the lens shows until its square is made: nothing. */
+  const blank = new THREE.Texture();
   const lensCamera = new THREE.PerspectiveCamera();
 
   const sight = new THREE.Scene();
@@ -216,7 +195,7 @@ export function createScopeView(): ScopeView {
   sight.add(rig);
 
   /** What a frame gives the lens's shader, each by its name. */
-  const view = texture(target.texture).setName('lensView');
+  const view = texture(blank).setName('lensView');
   const center = uniform(new THREE.Vector2()).setName('lensCenter');
   const radius = uniform(1).setName('lensRadius');
   const shadow = uniform(new THREE.Vector2()).setName('lensShadow');
@@ -229,8 +208,8 @@ export function createScopeView(): ScopeView {
   lensMaterial.fog = false;
   lensMaterial.transparent = true;
   lensMaterial.depthWrite = false;
-  const lens = new THREE.Mesh(new THREE.CircleGeometry(1, 96), lensMaterial);
-  rig.add(lens);
+  const glass = new THREE.Mesh(new THREE.CircleGeometry(1, 96), lensMaterial);
+  rig.add(glass);
 
   const materials = {
     eyepiece: new THREE.MeshStandardMaterial({
@@ -310,17 +289,27 @@ export function createScopeView(): ScopeView {
     slid.set(slid.x + (x - slid.x) * along, slid.y + (y - slid.y) * along);
   }
 
-  /** Draw the zoomed view into the lens's square, the shadows as the frame drew them. */
-  function drawLens({ renderer, scene, camera, share, zoom, height }: DrawScopeParams) {
-    // A look with a curve, or one without, since the last frame (the editor's doing): the view
-    // is made again for it.
-    if (curved !== (renderer.toneMapping !== THREE.NoToneMapping)) {
-      curved = !curved;
-      target.dispose();
-      target = lensTarget(curved);
-      view.value = target.texture;
-      encoded.value = curved ? 1 : 0;
+  /**
+   * The lens's square for the look `drawer` draws with now: made with the first frame, and again
+   * when the look gains a tone curve or loses its own (the editor's doing).
+   */
+  function squareFor({ renderer, lensTarget }: Drawer): THREE.RenderTarget {
+    const wanted = renderer.toneMapping !== THREE.NoToneMapping;
+    if (lens === null || curved !== wanted) {
+      curved = wanted;
+      lens?.target.dispose();
+      lens = lensTarget(curved);
+      view.value = lens.target.texture;
+      encoded.value = lens.encoded ? 1 : 0;
     }
+
+    return lens.target;
+  }
+
+  /** Draw the zoomed view into the lens's square, the shadows as the frame drew them. */
+  function drawLens({ drawer, scene, camera, share, zoom, height }: DrawScopeParams) {
+    const { renderer } = drawer;
+    const target = squareFor(drawer);
     const side = Math.min(
       SIGHT.maxLens,
       Math.max(1, Math.round(2 * SCOPE.lens * height * renderer.getPixelRatio())),
@@ -335,14 +324,45 @@ export function createScopeView(): ScopeView {
     lensCamera.updateProjectionMatrix();
     lensCamera.updateMatrixWorld();
 
-    const shadowsWere = renderer.shadowMap.autoUpdate;
-    renderer.shadowMap.autoUpdate = false;
     renderer.setRenderTarget(target);
-    renderer.render(scene, lensCamera);
+    drawer.drawAgain(scene, lensCamera);
     renderer.setRenderTarget(null);
-    renderer.shadowMap.autoUpdate = shadowsWere;
 
     return lensCamera.fov / 2;
+  }
+
+  /** Lay the scope out over a view `width` by `height` CSS pixels, its lens `across` in radius. */
+  function layOut(width: number, height: number) {
+    flat.left = -width / 2;
+    flat.right = width / 2;
+    flat.top = height / 2;
+    flat.bottom = -height / 2;
+    flat.updateProjectionMatrix();
+  }
+
+  /** Draw the scope's own scene over the frame: nothing in the world passes in front of it. */
+  function drawSight({ renderer }: Drawer) {
+    const clearedWas = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(sight, flat);
+    renderer.autoClear = clearedWas;
+  }
+
+  /**
+   * Have made what the scope is drawn with, for a renderer that makes nothing without drawing
+   * it (`Drawer.compile`): the zoomed view drawn once into its square, and the scope's own scene
+   * once over the frame, too small to cover a pixel. What three.js makes for a draw it keeps
+   * only while something is drawn with it, so the scope's scene is what holds it.
+   */
+  function drawUnseen(params: DrawScopeParams) {
+    drawLens({ ...params, share: 1 });
+    layOut(params.width, params.height);
+    rig.scale.setScalar(UNSEEN);
+    rig.position.set(0, 0, 0);
+    glass.visible = true;
+    shown.value = 0;
+    drawSight(params.drawer);
   }
 
   /** Whether the programs of what the scope draws have been made: see `draw`. */
@@ -350,7 +370,11 @@ export function createScopeView(): ScopeView {
 
   return {
     draw(params) {
-      const { renderer, scene, camera, share, width, height, real } = params;
+      const { drawer, scene, camera, share, width, height, real } = params;
+      const { renderer } = drawer;
+      // The lens's square is there before anything is made for the lens.
+      squareFor(drawer);
+      drawer.ahead(scene);
       renderer.render(scene, camera);
 
       if (!made) {
@@ -359,7 +383,9 @@ export function createScopeView(): ScopeView {
         // first frame through a scope 2 to 3 ms longer than it was with a shader of its own.
         // Made here, with the eyepiece's and the weapon's rear's, nothing is left to that frame.
         made = true;
-        renderer.compile(sight, flat);
+        if (!drawer.compile(sight, flat)) {
+          drawUnseen(params);
+        }
       }
 
       if (share <= 0) {
@@ -376,11 +402,7 @@ export function createScopeView(): ScopeView {
       colour(params.colours);
 
       const across = SCOPE.lens * height;
-      flat.left = -width / 2;
-      flat.right = width / 2;
-      flat.top = height / 2;
-      flat.bottom = -height / 2;
-      flat.updateProjectionMatrix();
+      layOut(width, height);
 
       // It comes up from below as the weapon comes up to her eye, and lags a little as she turns.
       rig.scale.setScalar(across);
@@ -389,22 +411,19 @@ export function createScopeView(): ScopeView {
         slid.y * SIGHT.sway * across - (1 - raisedAt(share)) * SIGHT.rise * height,
         0,
       );
-      lens.visible = showing > 0;
+      glass.visible = showing > 0;
       renderer.getDrawingBufferSize(buffer);
       center.value.set(buffer.x / 2, buffer.y / 2);
       radius.value = across * renderer.getPixelRatio();
       shadow.value.copy(slid);
       shown.value = showing;
 
-      const clearedWas = renderer.autoClear;
-      renderer.autoClear = false;
-      renderer.clearDepth();
-      renderer.render(sight, flat);
-      renderer.autoClear = clearedWas;
+      drawSight(drawer);
     },
 
     dispose() {
-      target.dispose();
+      lens?.target.dispose();
+      blank.dispose();
       sight.traverse((object) => {
         if (object instanceof THREE.Mesh) {
           object.geometry.dispose();

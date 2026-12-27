@@ -22,6 +22,7 @@ import { OnlineMenu } from '@/modules/game/components/OnlineMenu';
 import type { OnlineGame } from '@/modules/game/engine/createOnlineGame';
 import { type AssetProgress, createAssetStore } from '@/modules/game/infra/assetStore';
 import { GAME_LEVEL } from '@/modules/game/infra/content';
+import { loadDrawer } from '@/modules/game/infra/loadDrawer';
 import {
   type ConnectionStatus,
   createPlayConnection,
@@ -43,6 +44,7 @@ import {
   offersOf,
   RECONNECT,
 } from '@/modules/game/lib/onlineClient/session';
+import { DEFAULT_RENDERER, type RendererChoice } from '@/modules/game/lib/renderer';
 
 type EngineStatus = 'waiting' | 'loading' | 'running' | 'error';
 
@@ -102,6 +104,11 @@ interface OnlineMatchProps {
   onStart: (destination: PlayDestination) => void;
   /** Back to the lobby: after leaving, or from the end of a match. */
   onLobby: () => void;
+  /**
+   * Which renderer of three.js draws the match (`lib/renderer.ts`): today's by default. The page
+   * offers no choice, so nothing but a test gives another.
+   */
+  renderer?: RendererChoice;
 }
 
 /**
@@ -118,6 +125,7 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
   onRoom,
   onStart,
   onLobby,
+  renderer = DEFAULT_RENDERER,
 }) => {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -204,15 +212,31 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
     function start(level: string) {
       starting = true;
       setEngineStatus('loading');
-      import('@/modules/game/engine/createOnlineGame')
-        .then(({ createOnlineGame }) => {
+      /**
+       * The match cannot be drawn: the engine's code never came, or what draws it could not
+       * start, or lost its device since. Its view goes, and the page says so.
+       */
+      const fail = (error: unknown) => {
+        console.error(error);
+        if (cancelled) {
+          return;
+        }
+        engine?.dispose();
+        engine = null;
+        engineRef.current = null;
+        setEngineStatus('error');
+      };
+      Promise.all([import('@/modules/game/engine/createOnlineGame'), loadDrawer(renderer)])
+        .then(([{ createOnlineGame }, drawer]) => {
           if (cancelled || !container) {
             return;
           }
           engine = createOnlineGame(container, {
             level,
             assets,
+            drawer,
             events: {
+              onFailure: fail,
               onInput: (controls) => connection.send(controls),
               onPointerLock,
               onLoading: loading.set,
@@ -231,12 +255,7 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
           setEngineStatus('running');
           container.focus();
         })
-        .catch((error: unknown) => {
-          console.error(error);
-          if (!cancelled) {
-            setEngineStatus('error');
-          }
-        });
+        .catch(fail);
     }
 
     return () => {
@@ -247,7 +266,7 @@ export const OnlineMatch: FC<OnlineMatchProps> = ({
       engine?.dispose();
       engineRef.current = null;
     };
-  }, [uid, destination, assets, loading]);
+  }, [uid, destination, assets, loading, renderer]);
 
   // The tags over the other players' heads: their handles, or "Player 2".
   useEffect(() => {

@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { GameView } from '@/modules/game/components/GameView';
 import type { CreateGameParams, GameEvents } from '@/modules/game/engine/createGame';
+import type { MakeDrawer } from '@/modules/game/engine/drawer';
 import type { BeginRunParams, GameRun, GameRuns } from '@/modules/game/hooks/useGameRuns';
 import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { DEFAULT_LOOK } from '@/modules/game/infra/look';
@@ -34,6 +35,9 @@ const game = vi.hoisted(() => ({
   loadouts: [] as (Loadout | undefined)[],
   /** What the game says it has come to (`Game.played`). */
   played: { enemiesDown: 0, deaths: 0, gameSeconds: 0 } as PlayedGame,
+  /** What each game was given to make its renderer with, in the order they were made. */
+  drawers: [] as (MakeDrawer | undefined)[],
+  dispose: vi.fn<() => void>(),
 }));
 vi.mock('@/modules/game/engine/createGame', () => ({
   createGame: (_container: HTMLElement, options: CreateGameParams) => {
@@ -42,13 +46,14 @@ vi.mock('@/modules/game/engine/createGame', () => ({
     game.startedWith.push(options.tuning);
     game.loadouts.push(options.loadout);
     game.looks.push(options.look);
+    game.drawers.push(options.drawer);
     return {
       setTuning: game.setTuning,
       setLook: game.setLook,
       setPaused: game.setPaused,
       play: game.play,
       played: () => game.played,
-      dispose() {},
+      dispose: game.dispose,
     };
   },
 }));
@@ -68,7 +73,9 @@ beforeEach(() => {
   game.startedWith = [];
   game.loadouts = [];
   game.looks = [];
+  game.drawers = [];
   game.played = { enemiesDown: 0, deaths: 0, gameSeconds: 0 };
+  game.dispose.mockClear();
   game.play.mockClear();
   game.setPaused.mockClear();
   game.setTuning.mockClear();
@@ -467,6 +474,110 @@ describe('GameView', () => {
 
     act(() => game.events?.onPlayerHealth?.(FULL));
     expect(screen.queryByText('You’re down. Back in a moment…')).not.toBeInTheDocument();
+  });
+});
+
+/** What the page says when a game cannot be drawn. */
+const CANNOT_START = 'The game couldn’t start. Your browser may not support WebGL.';
+
+/** What makes a renderer, as the studio hands one over: never called here. */
+const makeDrawer: MakeDrawer = () => {
+  throw new Error('no renderer is made here');
+};
+
+describe('GameView, the renderer it is given', () => {
+  /** A failure is logged as well as shown: kept out of the tests' own output. */
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    return () => vi.restoreAllMocks();
+  });
+
+  it('gives the game nothing to make a renderer with unless it is handed something: today’s', async () => {
+    render(<GameView />);
+    await vi.waitFor(() => expect(game.made).toBe(1));
+
+    expect(game.drawers).toEqual([undefined]);
+  });
+
+  it('waits for what it is handed, and gives the game that', async () => {
+    const asked: ((drawer: MakeDrawer) => void)[] = [];
+    const loadDrawer = () => new Promise<MakeDrawer>((resolve) => asked.push(resolve));
+    render(<GameView loadDrawer={loadDrawer} />);
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    // The renderer's code has not come yet: no game is made without it.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(game.made).toBe(0);
+
+    await act(async () => asked[0](makeDrawer));
+
+    await vi.waitFor(() => expect(game.made).toBe(1));
+    expect(game.drawers).toEqual([makeDrawer]);
+  });
+
+  it('makes the game again when it is handed another renderer', async () => {
+    const view = render(<GameView loadDrawer={async () => undefined} />);
+    await vi.waitFor(() => expect(game.made).toBe(1));
+
+    view.rerender(<GameView loadDrawer={async () => makeDrawer} />);
+
+    await vi.waitFor(() => expect(game.made).toBe(2));
+    expect(game.drawers).toEqual([undefined, makeDrawer]);
+    expect(game.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('says the game could not start when the renderer’s code never comes', async () => {
+    render(<GameView loadDrawer={() => Promise.reject(new Error('chunk not found'))} />);
+
+    expect(await screen.findByText(CANNOT_START)).toBeInTheDocument();
+    expect(game.made).toBe(0);
+    expect(screen.queryByText('Click to play')).not.toBeInTheDocument();
+  });
+
+  it('says so when the renderer cannot start once the game is made, and lets go of the game', async () => {
+    render(<GameView loadDrawer={async () => makeDrawer} />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+    expect(screen.queryByText(CANNOT_START)).not.toBeInTheDocument();
+
+    act(() => game.events?.onFailure?.(new Error('No adapter, and no WebGL 2 either')));
+
+    expect(await screen.findByText(CANNOT_START)).toBeInTheDocument();
+    expect(game.dispose).toHaveBeenCalledOnce();
+    expect(screen.queryByText('Click to play')).not.toBeInTheDocument();
+  });
+
+  it('says so when the device is lost in the middle of a game, the mouse let go of', async () => {
+    await playing(testRuns().runs);
+
+    act(() => game.events?.onFailure?.(new Error('The WebGPU device was lost')));
+
+    expect(await screen.findByText(CANNOT_START)).toBeInTheDocument();
+    expect(game.dispose).toHaveBeenCalledOnce();
+    // No pause menu over the words: there is no game to go back to.
+    expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
+  });
+
+  it('lets go of a failed game once: leaving the page disposes of nothing more', async () => {
+    const view = render(<GameView />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+    act(() => game.events?.onFailure?.(new Error('lost')));
+    await screen.findByText(CANNOT_START);
+
+    view.unmount();
+
+    expect(game.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('shows the tools’ way out under the words, only when it has failed', async () => {
+    render(<GameView tools={{ failed: <button>Back to WebGLRenderer</button> }} />);
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+    expect(screen.queryByRole('button', { name: 'Back to WebGLRenderer' })).not.toBeInTheDocument();
+
+    act(() => game.events?.onFailure?.(new Error('lost')));
+
+    expect(
+      await screen.findByRole('button', { name: 'Back to WebGLRenderer' }),
+    ).toBeInTheDocument();
   });
 });
 

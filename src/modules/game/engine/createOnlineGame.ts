@@ -5,6 +5,7 @@ import {
   type PlayerLook,
   turnCharacter,
 } from '@/modules/game/engine/character';
+import type { MakeDrawer } from '@/modules/game/engine/drawer';
 import { createFollowCamera } from '@/modules/game/engine/followCamera';
 import { createKeyboardInput } from '@/modules/game/engine/input';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
@@ -132,6 +133,11 @@ export interface OnlineGameEvents {
   onCorrection?(correction: Correction): void;
   /** The player marked a glitch (key G), once a press: for the page's report. */
   onMark?(): void;
+  /**
+   * The match can no longer be drawn: its renderer did not start, or lost its device (three.js's
+   * new renderer alone). Told once, with the loop stopped: the page shows it.
+   */
+  onFailure?(error: unknown): void;
 }
 
 export interface CreateOnlineGameParams {
@@ -146,6 +152,11 @@ export interface CreateOnlineGameParams {
   lowTier?: boolean;
   /** The look the picture is drawn with: single-player's (`DEFAULT_LOOK`) unless given. */
   look?: Look;
+  /**
+   * What makes the renderer it is drawn by (`engine/drawer.ts`): today's `WebGLRenderer` unless
+   * given, and on the low tier whatever is given.
+   */
+  drawer?: MakeDrawer;
 }
 
 /**
@@ -159,7 +170,9 @@ export interface CreateOnlineGameParams {
  * - **The others are drawn a little in the past**, sliding between the two states either side of
  *   the moment drawn (`lib/online/interpolation.ts`).
  *
- * Browser-only (WebGL). Everything it creates is released by `dispose()`. Built from what
+ * Browser-only (WebGL, unless `drawer` gives three.js's new renderer, which starts after this
+ * returns and tells `events.onFailure` if it cannot). Everything it creates is released by
+ * `dispose()`. Built from what
  * single-player is built from (the stage, the following camera, the keyboard and the mouse), with
  * a frame of its own: only her steps run here, so there are no enemies, drones, shots or sounds to
  * draw.
@@ -173,6 +186,7 @@ export function createOnlineGame(
     assets,
     lowTier = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
     look: picture = DEFAULT_LOOK,
+    drawer,
   }: CreateOnlineGameParams,
 ): OnlineGame {
   const level = levelOf(content, levelId);
@@ -189,6 +203,8 @@ export function createOnlineGame(
     store,
     lowTier,
     look: picture,
+    drawer,
+    onFailure: (error) => events.onFailure?.(error),
   });
   const { renderer, scene } = stage;
 
@@ -383,7 +399,7 @@ export function createOnlineGame(
   // Page Visibility: a hidden tab comes back with a zero delta instead of one huge frame.
   timer.connect(document);
 
-  renderer.setAnimationLoop((timestamp) => {
+  stage.loop((timestamp) => {
     events.onFrame?.({ at: timestamp, ahead: ahead() });
     timer.update(timestamp);
     const ticked = tick(steps, { frameTime: timer.getDelta(), scale: 1, paused: false });
@@ -420,6 +436,7 @@ export function createOnlineGame(
         placeTag(seat, { root: view.root, connected: drawnSeats[seat]?.connected ?? true });
       }
     }
+    stage.drawer.ahead(scene);
     renderer.render(scene, camera);
   });
 
@@ -480,7 +497,7 @@ export function createOnlineGame(
     },
 
     dispose() {
-      renderer.setAnimationLoop(null);
+      stage.loop(null);
       document.removeEventListener('visibilitychange', onVisibility);
       stopLoading();
       for (const view of views) {

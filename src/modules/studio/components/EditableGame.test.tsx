@@ -4,17 +4,20 @@ import { type ComponentProps, memo } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type { CreateGameParams, GameEvents } from '@/modules/game/engine/createGame';
+import type { MakeDrawer } from '@/modules/game/engine/drawer';
 import type { MakeOverlay } from '@/modules/game/engine/frame';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { DEFAULT_LOOK } from '@/modules/game/infra/look';
 import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import { type Look, LOOK_BEFORE, LOOK_FIELDS } from '@/modules/game/lib/look';
+import type { RendererChoice } from '@/modules/game/lib/renderer';
 import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { EditableGame } from '@/modules/studio/components/EditableGame';
 import { type StudioMessageKey, studioT } from '@/modules/studio/hooks/useStudioTranslation';
 import type { TuningDraftSaver } from '@/modules/studio/hooks/useTuningDraftSaver';
 import { loadLook, saveLook } from '@/modules/studio/infra/look.storage';
+import { loadRenderer, saveRenderer } from '@/modules/studio/infra/renderer.storage';
 
 /** The game stands in (jsdom has no WebGL): the test reports to the page as the game would. */
 const game = vi.hoisted(() => ({
@@ -38,6 +41,25 @@ vi.mock('@/modules/game/engine/createGame', () => ({
       played: () => ({ enemiesDown: 0, deaths: 0, gameSeconds: 0 }),
       dispose() {},
     };
+  },
+}));
+
+// The renderers' code stands in: today's needs none, and each other is a thing of its own here.
+const drawers = vi.hoisted(() => ({
+  asked: [] as string[],
+  made: {} as Record<string, MakeDrawer>,
+}));
+vi.mock('@/modules/game/infra/loadDrawer', () => ({
+  loadDrawer: async (choice: RendererChoice): Promise<MakeDrawer | undefined> => {
+    drawers.asked.push(choice);
+    if (choice === 'classic') {
+      return undefined;
+    }
+    drawers.made[choice] ??= () => {
+      throw new Error('no renderer is made here');
+    };
+
+    return drawers.made[choice];
   },
 }));
 
@@ -114,11 +136,13 @@ const STATS: GameStats = {
   lastCut: 0.0107,
   rays: { count: 12, time: 0.0096 },
   modelBytes: 10_700_000,
+  drawnBy: { renderer: 'WebGLRenderer', backend: 'WebGL 2' },
 };
 
 beforeEach(() => {
   game.events = null;
   game.made = [];
+  drawers.asked = [];
   game.setTuning.mockClear();
   game.setLook.mockClear();
   game.setOverlay.mockClear();
@@ -404,6 +428,129 @@ describe('EditableGame', () => {
     await vi.waitFor(() => expect(game.made).toHaveLength(2));
     expect(game.made[1].loadout).toBe(picked);
     expect(game.made[1].tuning?.squad.volleyGap).toBeCloseTo(changed, 9);
+  });
+
+  it('draws the game with today’s renderer, or with the one this browser kept', async () => {
+    const view = render(
+      <TooltipProvider>
+        <EditableGame />
+      </TooltipProvider>,
+    );
+    await vi.waitFor(() => expect(game.made).toHaveLength(1));
+    expect(game.made[0].drawer).toBeUndefined();
+    view.unmount();
+
+    saveRenderer('webgl2');
+    render(
+      <TooltipProvider>
+        <EditableGame />
+      </TooltipProvider>,
+    );
+    await vi.waitFor(() => expect(game.made).toHaveLength(2));
+    expect(game.made[1].drawer).toBe(drawers.made.webgl2);
+    expect(drawers.asked).toEqual(['classic', 'webgl2']);
+  });
+
+  it('makes the game again with the renderer picked in the editor, and keeps the pick in this browser', async () => {
+    const user = userEvent.setup();
+    await openEditor();
+    const section = screen.getByRole('region', { name: 'Renderer' });
+    expect(game.made).toHaveLength(1);
+
+    await user.click(within(section).getByRole('combobox', { name: 'Drawn by' }));
+    await user.click(await screen.findByRole('option', { name: 'WebGPURenderer on WebGPU' }));
+
+    await vi.waitFor(() => expect(game.made).toHaveLength(2));
+    expect(game.made[1].drawer).toBe(drawers.made.webgpu);
+    expect(loadRenderer()).toBe('webgpu');
+    // The new game plays what the last one did: only what draws it changed.
+    expect(game.made[1].tuning).toBe(game.made[0].tuning);
+    expect(game.made[1].look).toEqual(game.made[0].look);
+    // The editor stays open beside it, on the renderer picked.
+    expect(within(section).getByRole('combobox', { name: 'Drawn by' })).toHaveTextContent(
+      'WebGPURenderer on WebGPU',
+    );
+
+    // Its reset goes back to today's, and that is a new game too.
+    await user.click(within(section).getByRole('button', { name: 'Reset all Renderer settings' }));
+    await vi.waitFor(() => expect(game.made).toHaveLength(3));
+    expect(game.made[2].drawer).toBeUndefined();
+    expect(loadRenderer()).toBe('classic');
+  });
+
+  it('makes no game again for anything else the editor changes', async () => {
+    await openEditor();
+    const asked = drawers.asked.length;
+
+    (await findSlider(EXPOSURE_LABEL, 'Look')).focus();
+    await userEvent.setup().keyboard('{ArrowRight}');
+    await vi.waitFor(() => expect(game.setLook).toHaveBeenCalled());
+
+    expect(game.made).toHaveLength(1);
+    expect(drawers.asked).toHaveLength(asked);
+  });
+
+  it('says over the game what draws it, against what was picked', async () => {
+    saveRenderer('webgpu');
+    render(
+      <TooltipProvider>
+        <EditableGame />
+      </TooltipProvider>,
+    );
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+
+    // A browser with no WebGPU: three.js draws through its own WebGL 2, and says nothing.
+    act(() =>
+      game.events?.onStats?.({
+        ...STATS,
+        drawnBy: { renderer: 'WebGPURenderer', backend: 'WebGL 2' },
+      }),
+    );
+
+    const readout = await screen.findByRole('region', { name: 'Performance' });
+    expect(within(readout).getByText('Renderer').nextElementSibling).toHaveTextContent(
+      'WebGPURenderer on WebGL 2: not what was picked',
+    );
+  });
+
+  it('under a game the picked renderer could not draw, offers the way back to today’s', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    saveRenderer('webgpu');
+    render(
+      <TooltipProvider>
+        <EditableGame />
+      </TooltipProvider>,
+    );
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+    expect(screen.queryByRole('button', { name: 'Back to WebGLRenderer' })).not.toBeInTheDocument();
+
+    act(() => game.events?.onFailure?.(new Error('The WebGPU device was lost')));
+    await user.click(await screen.findByRole('button', { name: 'Back to WebGLRenderer' }));
+
+    await vi.waitFor(() => expect(game.made).toHaveLength(2));
+    expect(game.made[1].drawer).toBeUndefined();
+    expect(loadRenderer()).toBe('classic');
+    expect(screen.queryByRole('button', { name: 'Back to WebGLRenderer' })).not.toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+
+  it('offers no way back where today’s renderer itself could not draw', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    render(
+      <TooltipProvider>
+        <EditableGame />
+      </TooltipProvider>,
+    );
+    await vi.waitFor(() => expect(game.events).not.toBeNull());
+
+    act(() => game.events?.onFailure?.(new Error('The context was lost')));
+
+    expect(
+      await screen.findByText('The game couldn’t start. Your browser may not support WebGL.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Back to WebGLRenderer' })).not.toBeInTheDocument();
+    vi.restoreAllMocks();
   });
 
   it('measures what frames cost, and shows it over the game', async () => {

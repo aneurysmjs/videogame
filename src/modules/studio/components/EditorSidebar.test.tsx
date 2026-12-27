@@ -9,6 +9,7 @@ import { CONTENT, DEFAULT_TUNING } from '@/modules/game/infra/content';
 import { DEFAULT_LOOK, LOOK_DEFINITION } from '@/modules/game/infra/look';
 import { settingsReadBy } from '@/modules/game/lib/drones';
 import { type Look, LOOK_FIELDS } from '@/modules/game/lib/look';
+import type { RendererChoice } from '@/modules/game/lib/renderer';
 import { type Tuning, TUNING_FIELDS, WEAPON_GROUPS } from '@/modules/game/lib/tuning';
 import { carriersOf, firesBeam, weaponOf } from '@/modules/game/lib/weaponRegistry';
 import type { SaveContent } from '@/modules/studio/components/ContentActions';
@@ -58,6 +59,9 @@ interface RenderSidebarParams {
   onSave?: SaveContent;
   /** The player's language; English without one, as every other test. */
   locale?: Locale;
+  /** What draws the game, and what a pick of another calls: no Renderer section without. */
+  renderer?: RendererChoice;
+  onRendererChange?: (renderer: RendererChoice) => void;
 }
 
 function renderSidebar({
@@ -69,6 +73,8 @@ function renderSidebar({
   soundFiles = SOUNDS,
   onSave,
   locale = 'en',
+  renderer,
+  onRendererChange,
 }: RenderSidebarParams = {}) {
   const onTuningChange = vi.fn<(tuning: Tuning) => void>();
   const onLookChange = vi.fn<(look: Look) => void>();
@@ -90,6 +96,8 @@ function renderSidebar({
         onClose={onClose}
         soundFiles={soundFiles}
         onSave={onSave}
+        renderer={renderer}
+        onRendererChange={onRendererChange}
       />
     </I18nextProvider>,
   );
@@ -186,6 +194,33 @@ describe('EditorSidebar', () => {
     expect(within(editor).getByRole('region', { name: 'Weapons' })).toBe(sections[4]);
     // Their sounds are a part of it.
     expect(within(sections[3]).getByRole('region', { name: 'Sounds' })).toBeInTheDocument();
+  });
+
+  it('has a section for the renderer after the look, only when it is given a way to change it', async () => {
+    const user = userEvent.setup();
+    const onRendererChange = vi.fn<(renderer: RendererChoice) => void>();
+    const { onTuningChange, onLookChange } = renderSidebar({
+      renderer: 'webgpu',
+      onRendererChange,
+    });
+    const editor = screen.getByRole('complementary', { name: 'Editor' });
+    const sections = within(editor)
+      .getAllByRole('region')
+      .filter((region) => region.parentElement?.closest('section') === null);
+
+    expect(sections).toHaveLength(6);
+    expect(sections[0]).toBe(within(editor).getByRole('region', { name: 'Look' }));
+    const renderer = sections[1];
+    expect(renderer).toBe(within(editor).getByRole('region', { name: 'Renderer' }));
+    expect(within(renderer).getByRole('combobox')).toHaveTextContent('WebGPURenderer on WebGPU');
+
+    const told = onTuningChange.mock.calls.length;
+    await user.click(within(renderer).getByRole('button', { name: 'Reset all Renderer settings' }));
+
+    expect(onRendererChange).toHaveBeenCalledExactlyOnceWith('classic');
+    // No setting of the game, and no part of its look: neither hears of it.
+    expect(onTuningChange).toHaveBeenCalledTimes(told);
+    expect(onLookChange).not.toHaveBeenCalled();
   });
 
   it('opens the look on the one it is given, and reports a change of it: no setting of the game', async () => {

@@ -1,12 +1,15 @@
 import { REVISION } from 'three';
 import { createGame, type CreateGameParams, type Game } from '@/modules/game/engine/createGame';
+import type { MakeDrawer } from '@/modules/game/engine/drawer';
 import { loadPhysics, type RapierModule } from '@/modules/game/engine/physicsWorld';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
 import { CONTENT } from '@/modules/game/infra/content';
+import { loadDrawer } from '@/modules/game/infra/loadDrawer';
 import { modelFileSize } from '@/modules/game/infra/propModels';
 import { STEP } from '@/modules/game/lib/clock';
 import { type Content, defaultTuning } from '@/modules/game/lib/content';
 import { chance } from '@/modules/game/lib/hash';
+import { DEFAULT_RENDERER, type DrawnBy, type RendererChoice } from '@/modules/game/lib/renderer';
 import type { FrameCounts, GpuTime, MeasuredFrame } from '@/modules/game/lib/stats';
 import { gameSetup } from '@/modules/game/lib/step/setup';
 import type { Tuning } from '@/modules/game/lib/tuning';
@@ -16,6 +19,7 @@ import {
   type BenchGuestsParams,
   createBenchGuests,
 } from '@/modules/studio/engine/benchGuests';
+import { createMadeTrace } from '@/modules/studio/engine/benchTrace';
 import {
   BENCH_DRONES,
   BENCH_PLAYERS,
@@ -27,6 +31,7 @@ import {
   type BenchScene,
   type BenchStage,
   benchSummary,
+  type Made,
   stageAt,
 } from '@/modules/studio/lib/bench';
 import { benchSeats } from '@/modules/studio/lib/benchSeats';
@@ -35,9 +40,11 @@ import { benchSeats } from '@/modules/studio/lib/benchSeats';
  * A run of the combat benchmark (`lib/bench.ts`), on the real game: made in `container`, played
  * by the bot through its controls (`engine/benchControls.ts`), every frame a step of the rules
  * (`CreateGameParams.frameTime`), with the other players drawn over it in the eight-player scene
- * (`engine/benchGuests.ts`). It waits, paused, until every file is in and drawn, plays the plan
- * step by step, recording every frame as the loop measured it (`GameEvents.onFrame`), saves the
- * canvas at the plan's marks, and sums it all up (`BenchResult`).
+ * (`engine/benchGuests.ts`), drawn by the renderer asked for (`lib/renderer.ts`). It waits,
+ * paused, until every file is in and drawn, plays the plan step by step, recording every frame as
+ * the loop measured it (`GameEvents.onFrame`) and what it made for the GPU to draw with
+ * (`engine/benchTrace.ts`), saves the canvas at the plan's marks, and sums it all up
+ * (`BenchResult`).
  *
  * The same seed draws the same frames: the rules roll from it, what is drawn at random too
  * (`CreateGameParams.random`), and nothing reads the time a frame really took.
@@ -49,9 +56,16 @@ export interface BenchEngine {
   createGuests(params: BenchGuestsParams): BenchGuests;
   /** The physics engine, started. */
   loadPhysics(): Promise<RapierModule>;
+  /** What makes the renderer chosen, its code fetched: nothing for today's (`loadDrawer`). */
+  loadDrawer(choice: RendererChoice): Promise<MakeDrawer | undefined>;
 }
 
-const ENGINE: BenchEngine = { createGame, createGuests: createBenchGuests, loadPhysics };
+const ENGINE: BenchEngine = {
+  createGame,
+  createGuests: createBenchGuests,
+  loadPhysics,
+  loadDrawer,
+};
 
 /** Where a run is. */
 export interface BenchProgress {
@@ -94,6 +108,8 @@ export interface BenchRunParams {
   level: string;
   seed: number;
   plan: BenchPlan;
+  /** What draws it: today's renderer unless given. */
+  renderer?: RendererChoice;
   /** What it is played with: what ships, as it is tuned, unless given. */
   content?: Content;
   tuning?: Tuning;
@@ -129,8 +145,22 @@ const LATE = { frames: 12, ms: 250 } as const;
 /** Steps between two reports of a run's progress: a second. */
 const PROGRESS_EVERY = 60;
 
-/** What drew a run, as the canvas's context says. */
-function rendererOf(canvas: HTMLCanvasElement | null): BenchRenderer {
+/** The GPU, and what times it. */
+type GpuFacts = Pick<BenchRenderer, 'gpu' | 'gpuTimer'>;
+
+/** What of a WebGPU adapter a run reads. */
+interface Adapter {
+  info?: Partial<Record<'vendor' | 'architecture' | 'device' | 'description', string>>;
+  features: { has(name: string): boolean };
+}
+
+/** The browser's WebGPU, where it has one. */
+interface WebGpu {
+  requestAdapter(): Promise<Adapter | null>;
+}
+
+/** The GPU a canvas drawn through WebGL is on, as its context says. */
+function webglFacts(canvas: HTMLCanvasElement | null): GpuFacts {
   // The context the renderer made: asking again for its kind gives the same one.
   const gl = canvas?.getContext('webgl2') ?? null;
   const names = gl?.getExtension('WEBGL_debug_renderer_info');
@@ -138,11 +168,43 @@ function rendererOf(canvas: HTMLCanvasElement | null): BenchRenderer {
   const timer = 'EXT_disjoint_timer_query_webgl2';
 
   return {
-    name: 'WebGLRenderer',
-    three: REVISION,
-    backend: gl ? 'WebGL 2' : 'WebGL',
     gpu: typeof gpu === 'string' ? gpu : null,
     gpuTimer: gl?.getExtension(timer) ? timer : null,
+  };
+}
+
+/**
+ * The GPU a page is given through WebGPU: the adapter the browser gives when asked as three.js
+ * asks (for no power preference), so the one it draws on. three.js times the GPU wherever the
+ * adapter can (`timestamp-query`).
+ */
+async function webgpuFacts(): Promise<GpuFacts> {
+  const gpu: WebGpu | undefined = Reflect.get(navigator, 'gpu');
+  const adapter = await gpu?.requestAdapter().catch(() => null);
+  const { vendor, architecture, device, description } = adapter?.info ?? {};
+  const named = [vendor, architecture, device, description].filter(Boolean).join(' ');
+  const timer = 'timestamp-query';
+
+  return { gpu: named || null, gpuTimer: adapter?.features.has(timer) ? timer : null };
+}
+
+interface RendererOfParams {
+  asked: RendererChoice;
+  /** What the game says draws it: `null` from a game that never drew. */
+  drawnBy: DrawnBy | null;
+  canvas: HTMLCanvasElement | null;
+}
+
+/** What drew a run: the renderer as the game names it, the GPU as its API does. */
+async function rendererOf({ asked, drawnBy, canvas }: RendererOfParams): Promise<BenchRenderer> {
+  const facts = drawnBy?.backend === 'WebGPU' ? await webgpuFacts() : webglFacts(canvas);
+
+  return {
+    asked,
+    name: drawnBy?.renderer ?? 'WebGLRenderer',
+    three: REVISION,
+    backend: drawnBy?.backend ?? 'WebGL 2',
+    ...facts,
   };
 }
 
@@ -157,6 +219,7 @@ export function startBenchRun({
   level,
   seed,
   plan,
+  renderer: asked = DEFAULT_RENDERER,
   content = CONTENT,
   tuning = defaultTuning(content),
   commit = null,
@@ -183,8 +246,8 @@ export function startBenchRun({
   }
 
   async function begin() {
-    const asked = performance.now();
-    const rapier = await engine.loadPhysics();
+    const began = performance.now();
+    const [rapier, drawer] = await Promise.all([engine.loadPhysics(), engine.loadDrawer(asked)]);
     if (over) {
       return;
     }
@@ -206,6 +269,9 @@ export function startBenchRun({
         : null;
 
     const frames: MeasuredFrame[] = [];
+    /** What each of them made for the GPU to draw with, and what was made before the first. */
+    const made: Made[] = [];
+    let madeFirst: Made = { pipelines: 0, shaders: 0 };
     /** The frames an image was saved after, and the images as they come. */
     const saved: number[] = [];
     const images: BenchImage[] = [];
@@ -292,16 +358,18 @@ export function startBenchRun({
       if (still >= SETTLE.frames && now - since >= SETTLE.ms) {
         phase = 'running';
         ready = now;
+        madeFirst = madeSoFar;
         report(0);
         game.setPaused(false);
       }
     }
 
     /** A frame of the plan: recorded, and what its step count asks for done. */
-    function running(measured: MeasuredFrame, now: number) {
+    function running(measured: MeasuredFrame, now: number, madeIn: Made) {
       const frame = withGuests(measured);
       const { step } = frame;
       frames.push(frame);
+      made.push(madeIn);
       // What the enemies do from the next step on.
       const next = stageAt(plan, step).mode;
       if (next !== mode) {
@@ -335,12 +403,13 @@ export function startBenchRun({
       const final = frames[frames.length - 1];
       const record = {
         frames: [...frames.slice(0, -1), { ...final, gpuTimes: [...final.gpuTimes, ...late] }],
+        made,
         saved,
       };
       const canvas = canvasOf();
       const players = BENCH_PLAYERS[scene];
-      const result: BenchResult = {
-        version: 1,
+      const result: Omit<BenchResult, 'renderer'> = {
+        version: 2,
         at: new Date().toISOString(),
         commit,
         scene,
@@ -351,7 +420,6 @@ export function startBenchRun({
         character: loadout.character,
         seed,
         plan,
-        renderer: rendererOf(canvas),
         page: {
           userAgent: navigator.userAgent,
           width: canvas?.width ?? 0,
@@ -359,18 +427,28 @@ export function startBenchRun({
           isolated: globalThis.crossOriginIsolated === true,
         },
         start: {
-          created: (created - asked) / 1000,
-          firstFrame: ((firstFrame ?? created) - asked) / 1000,
-          ready: (ready - asked) / 1000,
+          created: (created - began) / 1000,
+          firstFrame: ((firstFrame ?? created) - began) / 1000,
+          ready: (ready - began) / 1000,
           fetched: store.fetched(),
+          made: madeFirst,
         },
         summary: benchSummary(record, plan),
         samples: benchSamples(record),
       };
-      // The images are read back already: only their PNGs are still being written.
-      Promise.all(pending).then(() => {
-        end(() => settle({ result, images: images.sort((a, b) => a.step - b.step) }));
-      });
+      // The images are read back already: only their PNGs are still being written. What drew
+      // is asked now, while the game still has its canvas.
+      Promise.all([rendererOf({ asked, drawnBy: game.drawnBy(), canvas }), ...pending]).then(
+        ([drew]) => {
+          end(() =>
+            settle({
+              result: { ...result, renderer: drew },
+              images: images.sort((a, b) => a.step - b.step),
+            }),
+          );
+        },
+        (error: unknown) => end(() => fail(error)),
+      );
     }
 
     function onFrame(measured: MeasuredFrame) {
@@ -380,17 +458,28 @@ export function startBenchRun({
       try {
         const now = performance.now();
         firstFrame ??= now;
+        // What was made since the frame before this one was told of: by this frame, or between.
+        const madeIn = trace.take();
         if (phase === 'running') {
-          running(measured, now);
+          running(measured, now, madeIn);
         } else if (phase === 'ending') {
           ending(measured, now);
         } else {
+          madeSoFar = {
+            pipelines: madeSoFar.pipelines + madeIn.pipelines,
+            shaders: madeSoFar.shaders + madeIn.shaders,
+          };
           settling(measured, now);
         }
       } catch (error) {
         end(() => fail(error));
       }
     }
+
+    /** Everything the page makes for the GPU from here on, whatever draws. */
+    const trace = createMadeTrace();
+    let madeSoFar: Made = { pipelines: 0, shaders: 0 };
+    release = () => trace.dispose();
 
     const game = engine.createGame(container, {
       level,
@@ -406,10 +495,16 @@ export function startBenchRun({
       controls: createBenchControls({ plan, seat: seats[0] }),
       frameTime: STEP,
       random,
-      events: { onFrame },
+      drawer,
+      events: {
+        onFrame,
+        // A renderer that could not start, or lost its device: the run is over, and says why.
+        onFailure: (error) => end(() => fail(error)),
+      },
     });
     const created = performance.now();
     release = () => {
+      trace.dispose();
       game.dispose();
       store.dispose();
     };

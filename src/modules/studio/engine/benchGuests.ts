@@ -81,6 +81,8 @@ interface Guest {
 interface GuestParams extends Pick<BenchGuestsParams, 'plan' | 'rapier' | 'store' | 'random'> {
   setup: GameSetup;
   seat: Seat;
+  /** Whether what draws the first player's game fogs every material's light (`OverlayParams`). */
+  fogInLight: boolean;
 }
 
 /**
@@ -118,7 +120,7 @@ function darken(scene: THREE.Scene, from: number) {
 
 function createGuest(
   scene: THREE.Scene,
-  { setup: first, seat, plan, rapier, store, random }: GuestParams,
+  { setup: first, seat, plan, rapier, store, random, fogInLight }: GuestParams,
 ): Guest {
   let setup = first;
   let state = createGameState(setup);
@@ -140,6 +142,7 @@ function createGuest(
     // No lights of a blast's or a flame's: a glow on the ground stands in, as on a phone.
     lowTier: true,
     random,
+    fogInLight,
   });
   // Her beam's own, which every view set has: out of the lighting too.
   darken(scene, before);
@@ -210,13 +213,13 @@ export function createBenchGuests({ seats, seed, ...shared }: BenchGuestsParams)
   let cost = NO_COST;
 
   return {
-    make({ scene, setup: host }) {
+    make({ scene, setup: host, fogInLight }) {
       const setups = seats.map((seat) =>
         guestSetup({ host: host(), seat, seed: seed + seat.seat }),
       );
       enemies = setups.reduce((sum, { level }) => sum + level.enemies.length, 0);
       guests = setups.map((setup, index) =>
-        createGuest(scene, { ...shared, setup, seat: seats[index] }),
+        createGuest(scene, { ...shared, setup, seat: seats[index], fogInLight }),
       );
 
       return {

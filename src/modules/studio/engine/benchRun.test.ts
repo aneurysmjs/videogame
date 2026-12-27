@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import type { CreateGameParams, Game } from '@/modules/game/engine/createGame';
+import type { MakeDrawer } from '@/modules/game/engine/drawer';
 import type { MakeOverlay } from '@/modules/game/engine/frame';
 import type { RapierModule } from '@/modules/game/engine/physicsWorld';
 import { STEP } from '@/modules/game/lib/clock';
@@ -149,6 +150,8 @@ function fakeEngine(): FakeEngine {
 
       return RAPIER;
     },
+    // Today's renderer is in the engine: nothing more to fetch.
+    loadDrawer: async () => undefined,
     createGame(container, params) {
       const canvas = document.createElement('canvas');
       canvas.width = 1920;
@@ -169,6 +172,7 @@ function fakeEngine(): FakeEngine {
         setCamera: vi.fn<Game['setCamera']>(),
         lookFrom: vi.fn<Game['lookFrom']>(),
         setOverlay: vi.fn<Game['setOverlay']>(),
+        drawnBy: vi.fn<Game['drawnBy']>(() => ({ renderer: 'WebGLRenderer', backend: 'WebGL 2' })),
         play: vi.fn<Game['play']>(),
         played: vi.fn<Game['played']>(() => ({ enemiesDown: 0, deaths: 0, gameSeconds: 0 })),
         dispose: vi.fn<Game['dispose']>(() => canvas.remove()),
@@ -287,6 +291,21 @@ function playPlan(game: MadeGame, from: number): Ran {
 const LATE_FRAMES = 12;
 const LATE_MS = 250;
 
+/** The browser has WebGPU, as far as a run asks it: `gpu` is its `navigator.gpu`. */
+function browserGpu(gpu: object) {
+  Object.defineProperty(navigator, 'gpu', { configurable: true, value: gpu });
+}
+
+/** Play a run from its game's first frame to its result. */
+async function played(bench: Bench, game: MadeGame): Promise<BenchOutcome | null> {
+  const { last } = playPlan(game, settle(game));
+  for (let late = 1; late <= LATE_FRAMES + 1; late++) {
+    draw(game, { frame: last + late, step: PLAN.steps, steps: 0 }, 60);
+  }
+
+  return bench.run.done;
+}
+
 describe('startBenchRun', () => {
   beforeEach(() => {
     now = 1000;
@@ -295,6 +314,8 @@ describe('startBenchRun', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(navigator, 'gpu');
   });
 
   it('makes the real game for a run: paused, the bot at its controls, a frame a step, nobody hurt', async () => {
@@ -425,11 +446,13 @@ describe('startBenchRun', () => {
     const final = frames[frames.length - 1];
     const record = {
       frames: [...frames.slice(0, -1), { ...final, gpuTimes: [answer] }],
+      // jsdom has neither WebGL nor WebGPU to make anything through.
+      made: frames.map(() => ({ pipelines: 0, shaders: 0 })),
       // The frame each mark's step ran in: not the one that waited on the slowed game.
       saved: PLAN.marks.map((mark) => settled + mark + (mark > 180 ? 1 : 0)),
     };
     expect(outcome?.result).toEqual({
-      version: 1,
+      version: 2,
       at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       commit: 'abc1234',
       scene: 'solo',
@@ -441,6 +464,7 @@ describe('startBenchRun', () => {
       seed: SEED,
       plan: PLAN,
       renderer: {
+        asked: 'classic',
         name: 'WebGLRenderer',
         three: expect.stringMatching(/^\d+/),
         backend: 'WebGL 2',
@@ -454,6 +478,7 @@ describe('startBenchRun', () => {
         firstFrame: expect.closeTo(0.13, 6),
         ready: expect.closeTo((ready - 1000) / 1000, 6),
         fetched: 0,
+        made: { pipelines: 0, shaders: 0 },
       },
       summary: benchSummary(record, PLAN),
       samples: benchSamples(record),
@@ -544,6 +569,143 @@ describe('startBenchRun', () => {
     expect(await bench.run.done).toBeNull();
     await Promise.resolve();
     expect(bench.engine.games).toHaveLength(0);
+  });
+
+  it('fetches the renderer asked for, and gives the game what makes it: today’s unless told', async () => {
+    const todays = fakeEngine();
+    const asked = vi.spyOn(todays, 'loadDrawer');
+    const plain = startOn({}, todays);
+    expect((await plain.game()).params.drawer).toBeUndefined();
+    expect(asked).toHaveBeenCalledExactlyOnceWith('classic');
+    plain.run.cancel();
+
+    const others = fakeEngine();
+    const make: MakeDrawer = () => {
+      throw new Error('no renderer is made here');
+    };
+    others.loadDrawer = vi.fn<BenchEngine['loadDrawer']>(async () => make);
+    const picked = startOn({ renderer: 'webgl2' }, others);
+    expect((await picked.game()).params.drawer).toBe(make);
+    expect(others.loadDrawer).toHaveBeenCalledExactlyOnceWith('webgl2');
+    picked.run.cancel();
+  });
+
+  it('names what drew the run against what was asked for: WebGPU asked, WebGL 2 drawing', async () => {
+    const bench = startOn({ renderer: 'webgpu' });
+    const game = await bench.game();
+    game.handle.drawnBy.mockReturnValue({ renderer: 'WebGPURenderer', backend: 'WebGL 2' });
+
+    const outcome = await played(bench, game);
+
+    // The GPU is named, and timed, as its WebGL 2 context says.
+    expect(outcome?.result.renderer).toEqual({
+      asked: 'webgpu',
+      name: 'WebGPURenderer',
+      three: expect.stringMatching(/^\d+/),
+      backend: 'WebGL 2',
+      gpu: 'Test GPU',
+      gpuTimer: 'EXT_disjoint_timer_query_webgl2',
+    });
+  });
+
+  it('names the GPU a run on WebGPU drew on as its adapter does, and what times it there', async () => {
+    const requestAdapter = vi.fn<() => Promise<unknown>>(async () => ({
+      info: { vendor: 'test', architecture: 'gpu-3', device: '', description: 'Test GPU 9000' },
+      features: new Set(['timestamp-query']),
+    }));
+    browserGpu({ requestAdapter });
+    const bench = startOn({ renderer: 'webgpu' });
+    const game = await bench.game();
+    game.handle.drawnBy.mockReturnValue({ renderer: 'WebGPURenderer', backend: 'WebGPU' });
+
+    const outcome = await played(bench, game);
+
+    expect(outcome?.result.renderer).toMatchObject({
+      asked: 'webgpu',
+      name: 'WebGPURenderer',
+      backend: 'WebGPU',
+      gpu: 'test gpu-3 Test GPU 9000',
+      gpuTimer: 'timestamp-query',
+    });
+  });
+
+  it('says a GPU on WebGPU is neither named nor timed where the browser gives no adapter', async () => {
+    browserGpu({ requestAdapter: () => Promise.reject(new Error('no adapter')) });
+    const bench = startOn({ renderer: 'webgpu' });
+    const game = await bench.game();
+    game.handle.drawnBy.mockReturnValue({ renderer: 'WebGPURenderer', backend: 'WebGPU' });
+
+    const outcome = await played(bench, game);
+
+    expect(outcome?.result.renderer).toMatchObject({ gpu: null, gpuTimer: null });
+  });
+
+  it('records what each frame made to draw with: before the plan, and by step after it began', async () => {
+    // The browser's own, standing in: the run counts what is asked of it, whatever draws.
+    const browsers = { linkProgram: () => undefined, compileShader: () => undefined };
+    const own = { ...browsers };
+    vi.stubGlobal('WebGL2RenderingContext', { prototype: browsers });
+    const link = (times: number) => {
+      for (let made = 0; made < times; made++) {
+        browsers.compileShader();
+        browsers.compileShader();
+        browsers.linkProgram();
+      }
+    };
+    const bench = startOn();
+    const game = await bench.game();
+
+    // As the level comes in, before the first step: 24 programs.
+    link(24);
+    const settled = settle(game);
+    const frames: MeasuredFrame[] = [];
+    let frame = settled;
+    for (let step = 1; step <= PLAN.steps; step++) {
+      // One in the warm-up, which is there for it; two by the frame of step 200, in the fight.
+      link(step === 10 ? 1 : step === 200 ? 2 : 0);
+      frames.push(draw(game, { frame: ++frame, step }));
+    }
+    for (let late = 1; late <= LATE_FRAMES + 1; late++) {
+      draw(game, { frame: frame + late, step: PLAN.steps, steps: 0 }, 60);
+    }
+    const outcome = await bench.run.done;
+
+    expect(outcome?.result.start.made).toEqual({ pipelines: 24, shaders: 48 });
+    const { pipelines, shaders, step } = outcome!.result.samples;
+    expect(pipelines.filter((made) => made > 0)).toEqual([1, 2]);
+    expect(step.filter((_, index) => pipelines[index] > 0)).toEqual([10, 200]);
+    expect(shaders[step.indexOf(200)]).toBe(4);
+    expect(outcome?.result.summary.madeLate).toEqual({ pipelines: 2, shaders: 4, steps: [200] });
+    // The run over, the browser's own functions are back.
+    expect(browsers).toEqual(own);
+  });
+
+  it('fails with what the renderer said when it could not start, and releases its game', async () => {
+    const bench = startOn({ renderer: 'webgpu' });
+    const game = await bench.game();
+
+    game.params.events?.onFailure?.(new Error('No adapter, and no WebGL 2 either'));
+
+    await expect(bench.run.done).rejects.toThrow('No adapter, and no WebGL 2 either');
+    expect(game.handle.dispose).toHaveBeenCalledTimes(1);
+    expect(bench.container.querySelector('canvas')).toBeNull();
+  });
+
+  it('fails with a device lost in the middle of the plan, and records nothing of it', async () => {
+    const bench = startOn({ renderer: 'webgpu' });
+    const game = await bench.game();
+    const from = settle(game);
+    for (let step = 1; step <= 100; step++) {
+      draw(game, { frame: from + step, step });
+    }
+
+    game.params.events?.onFailure?.(new Error('The WebGPU device was lost'));
+
+    await expect(bench.run.done).rejects.toThrow('The WebGPU device was lost');
+    expect(bench.outcome()).toBeUndefined();
+    expect(game.handle.dispose).toHaveBeenCalledTimes(1);
+    // A frame still on its way says nothing more.
+    expect(() => draw(game, { frame: from + 101, step: 101 })).not.toThrow();
   });
 
   it('fails with what kept its game from being made', async () => {

@@ -27,6 +27,11 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     time it is switched on. A player's page has no button, no switch and none of its code.
   - **Off, it costs the frame nothing**: no overlay is one `null` check a frame, and nothing of
     it is loaded. On, it is the admin's: Rapier's debug lines are worked out each frame.
+  - **On three.js's new renderer too** (the editor's Renderer section, 2026-12-27): its lines
+    draw on WebGPU and on the WebGL 2 backend, finer than today's (edges are smoothed in light
+    there). Its lines are made empty and filled later, so the new renderer's stand-ins leave a
+    drawable alone until it has points (`engine/nodeDrawer.ts`): three.js warned of a missing
+    `position` otherwise.
   - **Tested**: the pure part (`physicsDebug.test.ts`: paths, contacts on game time, the arc
     and where it stops, the falloff rings against `blastShare`, the sight lines over a
     barricade, the arrows), the world's two answers (`physicsWorld.test.ts`), and the switches
@@ -61,6 +66,18 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
     - **It counts among what differs from the project** ("Differs from the project’s
       look.json"): Export copies it and Save to project writes it (`lookChanges`, and the
       `look` kind of `contentWrite`), as any definition.
+  - **The Renderer section** (`RendererSection`, under Look; phase 3 of the rendering plan)
+    picks which of three.js's renderers draws the game (`RENDERERS`, see Content): "Drawn by"
+    offers WebGLRenderer (what players get), WebGPURenderer on WebGPU and WebGPURenderer on
+    WebGL 2, with what the picked one is under it. Not a setting of the game, so it is no part
+    of the draft, of Export or of Save to project: it is kept in this browser alone
+    (`infra/renderer.storage.ts`, the key `game-renderer`, read and parsed on load as the
+    theme is: `parseRenderer` gives today's for anything else). `EditableGame` holds the choice
+    and gives the game what fetches the renderer picked (`GameView`'s `loadDrawer`,
+    `infra/loadDrawer.ts`): **a pick of another starts a new game**. Its reset goes back to
+    WebGLRenderer. **Under a game that could not be drawn** (the renderer did not start, or
+    lost its device), where the editor does not show, a "Back to WebGLRenderer" button does
+    the same (`GameTools.failed`). On a phone the game keeps WebGLRenderer whatever is picked.
   - **The Character section edits one character's tuning** (`CharactersSection`), as the Enemies
     section does one type's: a "Character" picker, with a reset for the one picked, shows only
     from two characters. Two ship (Alice and Moltar), so it shows, and the studio names each by
@@ -269,13 +286,20 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
   - Known limit: a second browser left open on the game keeps the copy it read until its game
     is opened again, and its next change sends that whole copy, over one made since on another.
 
-- **The admin's performance readout** (`studio/components/StatsReadout.tsx`, top right, put over the game by `EditableGame`): frame time over
+- **The admin's performance readout** (`studio/components/StatsReadout.tsx`, top right, put over the game by `EditableGame`): what
+  draws the game (`GameStats.drawnBy`, from `Drawer.drawnBy`: three.js's renderer and the
+  browser's API it draws through, as "WebGPURenderer on WebGPU"; "Starting…" until the new
+  renderer has started; "not what was picked" after it where the two differ, `fellBack`: WebGPU
+  picked in a browser without it, or any pick on a phone), frame time over
   the last second (average and worst), the loop's own work in it, that work's three parts on
   average (the rules, the views, the draw: handing the frame to the renderer; `FrameParts`), the
   GPU's own time (average and worst, where the browser has a timer for it:
   `engine/gpuTimer.ts`, `EXT_disjoint_timer_query_webgl2`, Chrome; "Not timed here" without
-  one), steps per frame, draw calls,
-  triangles, geometries and textures (`renderer.info`), pieces alive and the triangles they hold,
+  one; on WebGPU three.js's own marks of the GPU's clock, a pass at a time and added up,
+  `timestamp-query`, which is not the same measure: passes overlap on the card, and their sum
+  is more than the frame took, see [workbench.md](workbench.md)'s "Phase 3 held against it"),
+  steps per frame, draw calls,
+  triangles, geometries and textures (`Drawer.counts`: the renderer's own `info`), pieces alive and the triangles they hold,
   the laser's last cut, the rays of its costliest step since the last report, and model bytes
   fetched. `GameEvents.onStats` reports it every `STATS.every` seconds (`lib/stats.ts`);
   `GameView` passes on its `onStats`, which only `EditableGame` gives, and without it the loop measures nothing

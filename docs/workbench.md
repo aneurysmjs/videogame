@@ -181,9 +181,12 @@ editor.
   - **Its form** (react-hook-form over `benchSchema`): Players (one with four drones, or eight
     with thirty-two), Level (the game's as it opens, `GAME_LEVEL`), Canvas (`BENCH_CANVASES`:
     960 × 540 to 3840 × 2160, 1920 × 1080 as it opens), Length (full, a minute of the game, or
-    short, a quarter of it, to try a change with) and Seed (the arena's, 1 to 999; 7 as it
-    opens). Run the benchmark starts a run, and Stop calls it off. Its engine is loaded on the
-    first run.
+    short, a quarter of it, to try a change with), Seed (the arena's, 1 to 999; 7 as it
+    opens) and Renderer (`RENDERERS`: WebGLRenderer, what players get, as it opens;
+    WebGPURenderer on WebGPU; WebGPURenderer on WebGL 2; phase 3 of the rendering plan, see
+    [docs/game/content.md](game/content.md)'s "Which renderer draws is a choice"). Run the
+    benchmark starts a run, and Stop calls it off. Its engine is loaded on the first run, and
+    three.js's new renderer on the first run that picks it.
   - **A run is a timedemo.** Its game is made with `frameTime: STEP` (see
     [docs/game/step.md](game/step.md)): every frame is one step of the rules, whatever the
     display took (none while the game is slowed after a laser's kill), and what is drawn at
@@ -234,8 +237,14 @@ editor.
     [docs/studio.md](studio.md)): for every frame, the wait for it since the one before (the
     animation frames' timestamps), the loop's work and its three parts, the GPU's answer for it
     (`engine/gpuTimer.ts`: Chrome and Edge; Firefox and Safari have no timer, and the report
-    says so) and what it drew and held (draw calls, triangles, geometries, textures, programs,
-    particles, shots in flight, pieces and their triangles, lights lit). Each stage is summed up
+    says so; on WebGPU three.js's own `timestamp-query`, a pass at a time and added up, which
+    is another measure: see "Phase 3 held against it") and what it drew and held (draw calls,
+    triangles, geometries, textures, programs, or shader modules on the new renderer,
+    particles, shots in flight, pieces and their triangles, lights lit). **What each frame made
+    for the GPU to draw with** is counted beside it (`createMadeTrace`,
+    `engine/benchTrace.ts`): programs linked and shaders compiled on WebGL, pipelines and
+    shader modules made on WebGPU, counted where the browser is asked for them, whatever
+    draws. Each stage is summed up
     (`benchSummary`): the median, the 95th and 99th of a hundred, the worst and the mean of each
     time (`spreadOf`, by nearest rank: no value is made up), the frames over 25 and over 50 ms
     late, and **the longest frame**: its own work or the wait for it, whichever is more (a frame
@@ -247,11 +256,17 @@ editor.
     within 10 ms, and no frame longer than 50 ms. Each line says Met or Over, with 0.2 ms of
     slack (two ticks of a page's clock: a display's refreshes fall on the limits themselves).
   - **The report**: the fingerprint, who played, the frames and steps, the canvas, the frames a
-    second on average, the GPU and what timed it, the page's clock, how long the start took and
-    what was fetched, the budget, a table stage by stage, the five frames saved, and the whole
-    run as a JSON file (`BenchResult`: with every frame's numbers as columns, `benchSamples`, to
-    work them out again). `commit` is `null` in a file from the tab: the build does not name
-    its commit.
+    second on average, what drew it ("Drawn by": the renderer and the API it drew through, and
+    that it is not what was picked where three.js fell back to WebGL 2), the GPU and what
+    timed it, the page's clock, how long the start took and what was fetched, what was made
+    for the GPU before the first step and after the warm-up, with the steps that made any
+    (`madeLate`: a frame of the fight that makes a program or a pipeline waits for it), the
+    budget, a table stage by stage, the five frames saved, and the whole run as a JSON file
+    (`BenchResult`, `version` 2 since it names the renderer asked for and what each frame
+    made: `renderer`, `start.made`, `summary.madeLate`, and with every frame's numbers as
+    columns, `benchSamples`, to work them out again). `commit` is `null` in a file from the
+    tab: the build does not name its commit. A renderer that cannot start, or loses its device,
+    ends the run, which says why.
   - **Eight players** (`benchSeats`, `guestSetup`, `createBenchGuests`): the game as above, and
     seven more players drawn into its scene (`Game.setOverlay`, see
     [docs/game/step.md](game/step.md)). Each is a whole game of her own: `stepGame` on a copy of
@@ -453,6 +468,135 @@ editor.
       and three.js's core is 1.3 KB more (parts the classic renderer alone did not use). One
       copy of the core, as before. The first page is 37 bytes more: the new chunk's name,
       among what the engine's import preloads. The studio's previews do not fetch it.
+  - **Phase 3 held against it** (2026-12-27; three.js's new renderer behind a switch, see
+    [docs/game/content.md](game/content.md)'s "Which renderer draws is a choice"): the
+    baseline's commit (`584adb6`), today's renderer on this tree, `WebGPURenderer` on WebGPU
+    and on its WebGL 2 backend, each on a server of its own, run in turns in one Chrome 159:
+    both scenes at 1920 × 1080 and at 3840 × 2160, full length, seed 7, twice with the cap off
+    and twice at 60 a second, today's renderer run again beside each backend. **Neither
+    backend is inside the budget as the plan defines it**, so a player's game stays on
+    `WebGLRenderer`.
+    - **Today's renderer is as it was.** The fingerprints stay `5931ab03` and `999a4de1` in
+      every run, with the same draw calls, triangles and geometries, 29 programs for one player
+      and 57 for eight, and programs linked on the same six frames after the warm-up (steps
+      1559 or 1299, 2153, 2154, 2177, 2393, 2399). On a fixed clock 64 frames of 64 are the
+      same to the pixel as the baseline's (both scenes, the shipped look and "As it was"), and
+      16 of 16 on the low tier, which keeps today's renderer whatever is picked. The game
+      server's bundle is the same byte for byte.
+    - **What the new renderer draws.** `f3e8b84d` and `7deeb6fe`, the same on both backends:
+      the frames of today's, with one draw call and one triangle more a frame (the frame
+      drawn onto the canvas) and three more through the scope. It makes 48 pipelines and 72
+      shader modules before the first step on WebGPU (40 and 72 on WebGL 2), the same for
+      eight players as for one: eight cut looks share them, where today's renderer links 28
+      programs more.
+    - **GPU times are not comparable by each renderer's own timer.** Today's and the WebGL 2
+      backend time a frame from its first command to its last
+      (`EXT_disjoint_timer_query_webgl2`). On WebGPU three.js adds up its passes
+      (`timestamp-query`), which overlap on the M1's tile-based GPU: 17.4 ms at 95 of 100
+      where the whole frame, waited for, took 10.4. And with the cap off the page runs ahead
+      of the GPU on WebGPU (its calls do not wait, where WebGL's do): one player at
+      3840 × 2160 "runs" at 354 to 364 frames a second with the GPU up to 2 s behind. **So
+      the GPU was timed the same way on all three**: each frame begun only once the GPU had
+      finished the last (`queue.onSubmittedWorkDone()` on WebGPU, a fence on WebGL), at 60 a
+      second, the wait for it measured ("waited for", below).
+    - **With the cap off**, frames a second: one player at 1920 × 1080, 462 to 469 for
+      today's, 472 to 511 on WebGPU, 324 to 325 on WebGL 2; eight players there, 226 to 256,
+      158 to 166 and 149 to 168; eight at 3840 × 2160, 153 to 155, 158 to 160 and 91 to 92.
+    - **At 60 a second, the CPU**, 95 of 100, of 8 ms: one player 3.9 to 5.8 for today's, 3.5
+      to 5.8 on WebGPU, 4.6 to 5.6 on WebGL 2. Eight players: 5.9 to 6.1 for today's, 7.4 to
+      7.8 on WebGPU and 7.5 to 9.3 on WebGL 2 (over at 3840 × 2160). In a profile of eight
+      players' fight a step costs 6.0 ms on WebGPU against 3.9: three.js's new renderer's own
+      code 1.0 more, its matrices 0.3, the browser's calls 0.6, and 0.25 looking through the
+      scene for what came in hidden (`Drawer.ahead`).
+    - **At 60 a second, the GPU, waited for**, the middle and 95 of 100. One player at
+      1920 × 1080: 4.1 and 5.5 for today's, 3.0 and 4.3 on WebGPU, 5.7 and 8.9 on WebGL 2; at
+      3840 × 2160, 7.5 and 9.4, 7.3 and 9.8, 10.0 and 18.0 (58 frames a second). Eight players
+      at 1920 × 1080: 5.1 and 7.3, 3.8 and 5.9, 6.5 and 9.5; at 3840 × 2160, 8.1 and 9.5 to
+      9.6 for today's, 7.6 to 7.7 and 10.3 to 10.4 on WebGPU (8% more at 95 of 100, in three
+      pairs), 10.9 and 18.3 on WebGL 2 (54 frames a second). By their own timers: today's 4.1
+      to 4.7, 7.2 to 8.0, 7.1 to 8.7 and 10.9 to 11.2 (over, as before); WebGPU 7.5 to 9.2,
+      17.1 to 17.7, 9.1 to 11.1 and 17.4; WebGL 2 7.6 to 8.1, 16.9 to 30.2, 7.8 to 7.9 and
+      30.1 to 32.4, with 9 to 48 frames over 25 ms for eight players at 3840 × 2160.
+    - **The laser's first killing cut is 3 ms longer**, all of it the draw (three pairs to
+      that frame at 60 a second, the slicing the same 42 to 47): one player 46.5 to 47.3 for
+      today's (the draw 1.8 to 1.9), 49.0 to 50.0 on WebGPU (4.7 to 5.0), 49.0 to 49.7 on
+      WebGL 2 (4.3 to 4.6); eight players 48.5 to 53.4 (3.3 to 3.8), 52.5 to 56.6 (6.4 to
+      7.4) and 50.4 to 53.3 (6.2 to 6.8). Before the pieces' surfaces were made ready on every
+      set of attributes a piece may hold (`createFragmentView`), three.js wrote five shaders
+      on that frame and its draw took 11 to 13.
+    - **Nothing is made on a frame of the fight where today's makes nothing**: on both
+      backends pipelines are made after the warm-up on one frame, step 2399 (2 pipelines and 4
+      shader modules, the first grenade's shell), where today's links programs too. That
+      frame's work: 15 to 21 for today's, 10 to 14 on WebGPU, 19 to 28 on WebGL 2 (207 to 651
+      with the cap off, at 3840 × 2160 the most). The first frames through a scope (steps
+      1501, 1505, 1506) take 2.5 to 9.5 on both backends, against 3.0 to 15.4 for today's.
+    - **Ready to play**: one player in 2.7 to 3.0 s for today's, 2.5 to 2.7 on WebGPU, 2.8 to
+      3.1 on WebGL 2; eight in 4.2 to 4.9, 3.3 to 3.8 and 4.1 to 4.7. A browser profile made
+      new for each run gave the same. The system keeps compiled shaders outside the profile,
+      so a machine's first ever start was not measured.
+    - **Memory**, the GPU process's footprint at its most over a run, less what it held
+      before: one player at 1920 × 1080, 533 to 545 MB for today's, 613 on WebGPU, 583 on
+      WebGL 2; eight at 3840 × 2160, 1,942 to 1,989, 2,186 and 2,237. The frame's target of
+      half floats, four samples a pixel, is 265 MB at 3840 × 2160, twice today's 8-bit one
+      (133 MB). The page's own heap is within a tenth.
+    - **The pictures are not the same**: no frame of 64 on either backend, each of which
+      repeats itself to the pixel. Fog is mixed in light, before the curve: every fogged pixel
+      differs, the close-ups in fog by 12 to 17 of 255 on average. See-through layers are
+      blended in light: a fading body and a shield are lighter, the laser's beam has no white
+      core. Edges are smoothed in light, and a shadow's edge is speckled another way. Out of
+      fog the marked frames differ on 4 to 14% of their pixels, 0.3 to 3% by more than 8 (the
+      frame lit by the laser on 40 and 89%). The two backends differ from each other on 1 to
+      3%, at edges. Accepted as they are on 2026-12-27, for the renderer only an admin
+      picks.
+    - **What a player downloads**: the first page is about 270 bytes more, gzipped (267 and
+      274 in two builds, 333.2 KB from 332.9): about 140 in the game's page (`GameView` given
+      what fetches a renderer, and its way for a failure to reach the page), 94 in the list
+      of the engine's files, which are four more, 25 to 30 in the entry. The engine is 1.3 KB
+      more (456.9 KB from 455.6). The new
+      renderer's chunk is 84.6 KB, fetched only when picked, with one copy of three.js's core
+      in the build and in the dev server.
+    - **Today's renderer as the site builds it is no slower than the base commit's**
+      (2026-12-27, the condition the pictures were accepted on). The grid's runs were on dev
+      servers, where both trees read three.js's built files; the site's build now reads the
+      node materials from three.js's source (`threeNodeSources`), which those runs never
+      timed. So the scratch page was built from each tree as its site is built, and the two
+      played in turns, the base first on odd turns. With the cap off, frames a second, the
+      base and this tree: one player 470.1 and 470.2 at 1920 × 1080 (six pairs, the
+      difference 0.0% ± 0.7) and 185.2 and 186.7 at 3840 × 2160 (four pairs); eight players
+      243.4 and 250.1 (six pairs, 2.8% ± 3.4) and 152.2 and 152.4 (four). At 60 a second at
+      1920 × 1080, seven pairs: the CPU's 95 of 100, 5.54 and 5.56 for one player, 6.97 and
+      6.78 for eight; the GPU's, 4.35 and 4.37, and 7.65 and 7.80 (0.15 ± 0.15 more); the
+      cut's frame 47.8 and 46.2, and 49.7 and 49.7. Every budget line is met or missed alike
+      but the longest frame's, which the cut holds at its 50 ms on both: over in 2 of 18 runs
+      at 60 a second for the base, in 3 of 18 for this tree. What is asked of the GPU is the
+      same: draw calls, triangles, particles, pieces and lights on each of the 3,600 steps
+      of every run, 29 and 57 programs, and the shaders' texts, 57 of one player's 64 byte
+      for byte, the other seven but for the number in the name three.js gives the curve's
+      function (`fn40`, `fn38`). On the built pages 64 of 64 frames are the same to the
+      pixel. Ready to play: 2.81 s and 2.81 for one player, 4.41 and 4.33 for eight. Memory,
+      as above: 532 to 543 MB and 524 to 531 for one player, 1,951 to 1,994 and 1,993 to
+      1,994 for eight at 3840 × 2160; the page's heap at most 68 to 70 MB and 70 to 73, and
+      124 on both for eight.
+    - **A start that fails, a device lost and two games in a row, on the real GPU** (headless
+      Chrome, a page that mounts the engine alone, both backends). The GPU's process crashed
+      under a game being drawn (`Browser.crashGpuProcess`), and the WebGL 2 context lost by its
+      own switch: `onFailure` was told once, no frame was drawn after it, and disposing threw
+      nothing. No adapter behind WebGPU: it drew through WebGL 2, and `drawnBy` said so. No
+      adapter and no WebGL 2 context: told once, no frame. Made and disposed at once, made
+      again, played, disposed twice, then a third played at 60 a second: every device ended
+      `destroyed`, every context lost, no canvas left, no error. **A draw that throws** was
+      found there: a canvas that gave no context though the device was given threw on every
+      frame, 600 times in ten seconds, and the page was told nothing (three.js's new loop asks
+      for the next frame before it calls the game's, where today's asks after and so stops).
+      `nodeDrawer` now stops a frame at its first throw and tells it as a failure: one frame,
+      told once. That guard came after the grid; one run of each scene with it in, on WebGPU
+      at 1920 × 1080, sat among the three before it (the work's 95 of 100 at 5.96 ms against
+      6.00 to 6.24 for one player, 7.00 against 6.78 to 7.29 for eight; the cut's frame 50.1
+      and 54.5).
+    - **Firefox and Safari** were not driven: started from a shell, Firefox 162 stops at a
+      system prompt and `safaridriver` exits. By hand: `pnpm dev`, sign in as an admin, open
+      `/workbench`, the Benchmark tab, pick the renderer and run each scene; the report's
+      "Drawn by" names what drew.
 - **Done when it held**: in a browser, the player's hold was moved with a slider and the header said
   `player.json` (now `characters/player.json`) differed; the runner was watched at a quarter speed
   walking up, winding up and firing, cut in two by the laser, and shot down, its fall stepped

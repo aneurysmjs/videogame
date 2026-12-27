@@ -22,12 +22,19 @@ import {
 } from 'three/tsl';
 import type { Node, NodeBuilder } from 'three/webgpu';
 import { SOFT } from '@/modules/game/engine/look';
+import { drawsLight, type KindOfRenderer } from '@/modules/game/engine/rendererKind';
 
 /**
  * Materials written as nodes (TSL), drawn by today's `WebGLRenderer` beside its classic ones:
  * the cut's look, the particles and the scope's lens. three.js's handler builds each one's GLSL
  * (`WebGLNodesHandler`, an addon: "to prepare for migration to WebGPURenderer"), and the same
- * nodes will build for the new renderer.
+ * nodes build for the new renderer (`engine/nodeDrawer.ts`), which draws every material as one.
+ *
+ * **The two renderers put colours out the other way round**, and `displayOf` is where the nodes
+ * here are told which: today's has each material apply the tone curve, write the screen's
+ * colours and then fog them; the new one has each material fog its light, and lays the curve
+ * and the screen's colours on after, over the whole frame. So `drawn` gives the first on
+ * today's renderer and light, fogged, on the new one.
  *
  * **A node material here comes out as a classic one does**, so a piece of a cut body matches
  * the body beside it. The handler as it ships does not: it sends every node material through
@@ -71,7 +78,14 @@ export const softToneMapping = Fn(
 );
 
 /** A render target as three.js reads it to tell whether it is drawn as a display is. */
-type DrawnInto = THREE.WebGLRenderTarget & { isXRRenderTarget?: boolean };
+type DrawnInto = THREE.RenderTarget & { isXRRenderTarget?: boolean };
+
+/** What of a renderer says how it puts colours out: either of three.js's. */
+export interface PutsOut extends KindOfRenderer {
+  toneMapping: THREE.ToneMapping;
+  outputColorSpace?: string;
+  getRenderTarget(): THREE.RenderTarget | null;
+}
 
 /** How colours are put out into what a renderer is drawing now. */
 export interface Display {
@@ -82,16 +96,29 @@ export interface Display {
 }
 
 /**
- * How `renderer` puts colours out into what it is drawing now, by three.js's own rule for its
- * classic materials (`WebGLPrograms`, `WebGLRenderer.setProgram`): through its curve and into
- * its colour space on the canvas, and in a target marked as a display (the scope's lens under a
- * curve, `engine/scope.ts`); as light, untouched, into any other target.
+ * How a material of `renderer` puts colours out into what it is drawing now.
+ *
+ * Today's renderer, by three.js's own rule for its classic materials (`WebGLPrograms`,
+ * `WebGLRenderer.setProgram`): through its curve and into its colour space on the canvas, and
+ * in a target marked as a display (the scope's lens under a curve, `engine/scope.ts`); as light,
+ * untouched, into any other target.
+ *
+ * The new renderer: as light, whatever it draws into. Its curve and the screen's colours are
+ * laid on after, over the whole frame (three.js draws the frame into a target that holds light,
+ * then that target onto the canvas).
  */
-export function displayOf(renderer: THREE.WebGLRenderer): Display {
+export function displayOf(renderer: PutsOut): Display {
+  if (drawsLight(renderer)) {
+    return { curve: THREE.NoToneMapping, space: THREE.ColorManagement.workingColorSpace };
+  }
+
   const target: DrawnInto | null = renderer.getRenderTarget();
 
   if (target === null) {
-    return { curve: renderer.toneMapping, space: renderer.outputColorSpace };
+    return {
+      curve: renderer.toneMapping,
+      space: renderer.outputColorSpace ?? THREE.SRGBColorSpace,
+    };
   }
   if (target.isXRRenderTarget === true) {
     return { curve: renderer.toneMapping, space: target.texture.colorSpace };
@@ -116,17 +143,19 @@ export interface DrawnParams {
 type Built = NodeBuilder & { scene?: THREE.Scene | null };
 
 /**
- * `colour` (light, with its opacity) as a classic material puts one out, for the build of
- * `builder`: through the curve, into the colour space, then fogged, in that order
- * (`tonemapping_fragment`, `colorspace_fragment`, `fog_fragment`). The fog's colour is given in
- * the colour space written, as three.js gives a classic material its own.
+ * `colour` (light, with its opacity) as a material of the renderer `builder` builds for puts one
+ * out (`displayOf`). On today's, as a classic material does: through the curve, into the colour
+ * space, then fogged, in that order (`tonemapping_fragment`, `colorspace_fragment`,
+ * `fog_fragment`). On the new one: as light, fogged, as three.js's own node fog leaves it. The
+ * fog's colour is given in the colour space written, as three.js gives a classic material its
+ * own.
  */
 export function drawn(
   colour: Node<'vec4'>,
   builder: NodeBuilder,
   { toneMapped = true, fog = 'mix', depth }: DrawnParams = {},
 ): Node<'vec4'> {
-  const { curve, space } = displayOf(builder.renderer as unknown as THREE.WebGLRenderer);
+  const { curve, space } = displayOf(builder.renderer as unknown as PutsOut);
   const lit =
     toneMapped && curve !== THREE.NoToneMapping
       ? toneMapping(curve, toneMappingExposure, colour)
