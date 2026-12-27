@@ -31,7 +31,11 @@ character predicted from them, the others a little in the past. Running it on on
   are drawn a little in the past from the interpolation buffer. Each `welcome` starts a new
   buffer and a new view clock, so a return never slides from where she was. Nothing pauses:
   while the menu is open (Escape, or letting go of the mouse) a still input goes each step,
-  a hidden tab sends one and then none, and the match goes on.
+  a hidden tab sends one and then none, and the match goes on. It is drawn by today's
+  `WebGLRenderer`: `OnlineMatch` takes a `renderer` (`lib/renderer.ts`) which the page never
+  gives, so three.js's new one is never fetched here. A view that cannot be drawn (what draws
+  it did not start, or lost its device: `onFailure`) is disposed and the page says so, as when
+  the engine's code never came.
 - **Her own character is predicted** (`lib/onlineClient/prediction.ts`): each input she sends
   steps her at once, with the server's own step (`applyControls`, `stepPlayer`, `isSound`,
   called as `stepSeat` in `lib/online/room.ts` calls them), so she answers her keys in the

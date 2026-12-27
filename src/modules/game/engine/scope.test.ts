@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { NodeMaterial } from 'three/webgpu';
 import { describe, expect, it, vi } from 'vitest';
+import { classicDrawerOf } from '@/modules/game/engine/drawer';
 import { createScopeView, type DrawScopeParams } from '@/modules/game/engine/scope';
 import { held, nodesOf } from '@/modules/game/engine/testNodes';
 import { TEST_SCOPE } from '@/modules/game/lib/fixtures';
@@ -92,7 +93,7 @@ function frame(share: number) {
   const scene = new THREE.Scene();
   const camera = gameCamera();
   const params: DrawScopeParams = {
-    renderer: recording.renderer as unknown as THREE.WebGLRenderer,
+    drawer: classicDrawerOf(recording.renderer as unknown as THREE.WebGLRenderer),
     scene,
     camera,
     share,

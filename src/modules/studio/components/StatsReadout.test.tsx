@@ -22,6 +22,7 @@ const STATS: GameStats = {
   lastCut: 0.0107,
   rays: { count: 12, time: 0.0096 },
   modelBytes: 10_700_000,
+  drawnBy: { renderer: 'WebGLRenderer', backend: 'WebGL 2' },
 };
 
 /** The value shown beside `label`. */
@@ -66,6 +67,52 @@ describe('StatsReadout', () => {
     render(<StatsReadout stats={createLatest<GameStats | null>({ ...STATS, lastCut: null })} />);
 
     expect(shown('Last cut')).toBe('None');
+  });
+
+  it('names what draws: three.js’s renderer and what it draws through', () => {
+    render(<StatsReadout stats={createLatest<GameStats | null>(STATS)} />);
+
+    expect(shown('Renderer')).toBe('WebGLRenderer on WebGL 2');
+  });
+
+  it('names the new renderer on the backend that was picked', () => {
+    const drawnBy = { renderer: 'WebGPURenderer', backend: 'WebGPU' } as const;
+    render(
+      <StatsReadout
+        stats={createLatest<GameStats | null>({ ...STATS, drawnBy })}
+        renderer="webgpu"
+      />,
+    );
+
+    expect(shown('Renderer')).toBe('WebGPURenderer on WebGPU');
+  });
+
+  it('says so where WebGPU was picked and three.js draws through its WebGL 2', () => {
+    const drawnBy = { renderer: 'WebGPURenderer', backend: 'WebGL 2' } as const;
+    const stats = createLatest<GameStats | null>({ ...STATS, drawnBy });
+    const view = render(<StatsReadout stats={stats} renderer="webgpu" />);
+
+    expect(shown('Renderer')).toBe('WebGPURenderer on WebGL 2: not what was picked');
+
+    // The same drawing is what was asked for when WebGL 2 was picked by name.
+    view.rerender(<StatsReadout stats={stats} renderer="webgl2" />);
+    expect(shown('Renderer')).toBe('WebGPURenderer on WebGL 2');
+  });
+
+  it('says so where the new renderer was picked and today’s draws (a phone)', () => {
+    render(<StatsReadout stats={createLatest<GameStats | null>(STATS)} renderer="webgl2" />);
+
+    expect(shown('Renderer')).toBe('WebGLRenderer on WebGL 2: not what was picked');
+  });
+
+  it('says the renderer is starting until it can say what it draws through', () => {
+    const stats = createLatest<GameStats | null>({ ...STATS, drawnBy: null });
+    render(<StatsReadout stats={stats} renderer="webgpu" />);
+
+    expect(shown('Renderer')).toBe('Starting…');
+
+    act(() => stats.set({ ...STATS, drawnBy: { renderer: 'WebGPURenderer', backend: 'WebGPU' } }));
+    expect(shown('Renderer')).toBe('WebGPURenderer on WebGPU');
   });
 
   it('follows each new report', () => {

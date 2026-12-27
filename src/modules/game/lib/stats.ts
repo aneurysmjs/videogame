@@ -9,6 +9,7 @@
 
 import type { LaserPort } from '@/modules/game/lib/cuttables';
 import type { CutPiece } from '@/modules/game/lib/fragments';
+import type { DrawnBy } from '@/modules/game/lib/renderer';
 import type { GameState } from '@/modules/game/lib/step/state';
 
 export const STATS = {
@@ -83,7 +84,10 @@ export interface FrameCounts {
   /** Draw calls and triangles, every pass of the frame counted (shadows, a scope's lens). */
   drawCalls: number;
   triangles: number;
-  /** Geometries, textures and shader programs on the GPU. */
+  /**
+   * Geometries, textures and shader programs on the GPU (`WebGPURenderer` counts its shader
+   * modules: a vertex shader and a fragment shader are two).
+   */
   geometries: number;
   textures: number;
   programs: number;
@@ -116,6 +120,8 @@ export interface MeasuredFrame extends FrameSample {
 /** What the admin's readout shows. */
 export interface GameStats {
   frames: FrameTimes;
+  /** What is drawing (`lib/renderer.ts`), or `null` while its renderer has not started. */
+  drawnBy: DrawnBy | null;
   /** Draw calls and triangles in the last frame. */
   drawCalls: number;
   triangles: number;

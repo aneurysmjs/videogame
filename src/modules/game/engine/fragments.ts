@@ -14,6 +14,7 @@ import {
   piecesOf,
   type SplitPart,
 } from '@/modules/game/engine/lumps';
+import { drawsLight } from '@/modules/game/engine/rendererKind';
 import { addScar, markSplit } from '@/modules/game/engine/scars';
 import type { CutFace } from '@/modules/game/lib/content';
 import type { Pose } from '@/modules/game/lib/cuttables';
@@ -915,15 +916,47 @@ interface PlaceParams {
   alpha: number;
 }
 
+/** What a skinned mesh's geometry holds for its bones, and a piece of it does not. */
+const SKIN_ATTRIBUTES = ['skinIndex', 'skinWeight'];
+
+/** The attributes a piece holds, each with how many numbers a vertex it has. */
+type AttributeSizes = ReadonlyMap<string, number>;
+
 /**
- * A triangle of no size with every attribute `like` has, in `slots` slots, one a material: what
- * a piece cut from `like` is drawn as, with nothing of it to see. three.js picks a material's
- * program by what its mesh's geometry holds as well (tangents, more texture coordinates), so a
- * speck made like the solid gets the programs its pieces will.
+ * What a piece cut from `geometries` holds: every attribute any of them has, each as wide as
+ * the widest (`joinParts`), but no bones' weights (a piece is cut from the body as posed,
+ * `createPosedMesh`).
  */
-function speckLike(like: THREE.BufferGeometry, slots: number): THREE.BufferGeometry {
+function attributesOf(geometries: readonly THREE.BufferGeometry[]): AttributeSizes {
+  const sizes = new Map<string, number>();
+  for (const { attributes } of geometries) {
+    for (const [name, { itemSize }] of Object.entries(attributes)) {
+      if (!SKIN_ATTRIBUTES.includes(name)) {
+        sizes.set(name, Math.max(sizes.get(name) ?? 0, itemSize));
+      }
+    }
+  }
+
+  return sizes;
+}
+
+/** A name for a set of attributes: the same for two sets that hold the same. */
+function keyOf(attributes: AttributeSizes): string {
+  return [...attributes]
+    .map(([name, size]) => `${name}:${size}`)
+    .sort()
+    .join(',');
+}
+
+/**
+ * A triangle of no size holding `attributes`, in `slots` slots, one a material: what a piece is
+ * drawn as, with nothing of it to see. three.js picks a material's program by what its mesh's
+ * geometry holds as well (tangents, more texture coordinates), so a speck that holds what a
+ * solid's pieces will gets the programs they will.
+ */
+function speckWith(attributes: AttributeSizes, slots: number): THREE.BufferGeometry {
   const speck = new THREE.BufferGeometry();
-  for (const [name, { itemSize }] of Object.entries(like.attributes)) {
+  for (const [name, itemSize] of attributes) {
     speck.setAttribute(name, new THREE.BufferAttribute(new Float32Array(3 * itemSize), itemSize));
   }
   addScar(speck, 0);
@@ -934,26 +967,51 @@ function speckLike(like: THREE.BufferGeometry, slots: number): THREE.BufferGeome
   return speck;
 }
 
+export interface FragmentViewParams {
+  /**
+   * Whether what draws the pieces fogs every material's light (three.js's new renderer,
+   * `Drawer.nodes`): the cut's look then leaves three.js's own fog on (`engine/cutLook.ts`),
+   * and a solid's surfaces are made ready on every attribute a piece of it may hold (`expect`).
+   * Not unless told.
+   */
+  fogInLight?: boolean;
+}
+
 /**
  * Draws the pieces of cut-up solids. One group per piece, keyed by id, holding its one mesh; the
  * bodies (`lib/fragments.ts`) are the only truth for where they are.
  */
-export function createFragmentView(scene: THREE.Scene): FragmentView {
+export function createFragmentView(
+  scene: THREE.Scene,
+  { fogInLight = false }: FragmentViewParams = {},
+): FragmentView {
   const entries = new Map<number, Entry>();
   const turn = new THREE.Quaternion();
   // Every piece's cuts, in one material, and its surfaces with their rims, one of each.
-  const look = createCutLook();
-  /** The surfaces whose pieces are expected (`expect`): their programs made, or being made. */
-  const expected = new Set<THREE.Material>();
+  const look = createCutLook({ fogInLight });
+  /**
+   * The surfaces whose pieces are expected (`expect`): their programs made, or being made. Each
+   * with the sets of attributes it is made ready on (`keyOf`): one for today's renderer.
+   */
+  const expected = new Map<THREE.Material, Set<string>>();
   /** The specks that make those programs, in the scene until each has been drawn once. */
   const specks = new Set<THREE.Mesh>();
   const shown = new Set<THREE.Mesh>();
+  /**
+   * The specks three.js's new renderer drew, kept though out of the scene: it lets go of what
+   * it made for a draw (the shader written from a material, its modules, its pipeline) with the
+   * last thing drawn with it, and a speck's geometry gone would be that. Held to the end, a
+   * piece's first frame finds it all made.
+   */
+  const held = new Set<THREE.Mesh>();
 
   /** Take `gone` out of the scene: specks that have been drawn, or all of them at the end. */
   function clearSpecks(gone: Iterable<THREE.Mesh>) {
     for (const speck of [...gone]) {
       scene.remove(speck);
-      speck.geometry.dispose();
+      if (!held.has(speck)) {
+        speck.geometry.dispose();
+      }
       specks.delete(speck);
       shown.delete(speck);
     }
@@ -1007,29 +1065,42 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
     },
 
     expect(parts) {
+      // three.js's new renderer writes a material's shader for each set of attributes it is
+      // drawn on, though it makes one pipeline for them all, and a piece of several parts
+      // holds what any of them does (`joinParts`): a part's surfaces are made ready on that
+      // too, or the first cut through two parts had them written on its own frame. Today's
+      // renderer picks its programs otherwise: a surface is made ready once, as it was.
+      const everyPart = fogInLight ? attributesOf(parts.map(({ mesh }) => mesh.geometry)) : null;
       for (const { mesh, surfaces } of parts) {
-        const fresh = surfaces.filter((surface) => !expected.has(surface));
-        if (fresh.length === 0) {
-          continue;
-        }
+        const own = attributesOf([mesh.geometry]);
+        for (const attributes of everyPart ? [own, everyPart] : [own]) {
+          const set = everyPart ? keyOf(attributes) : '';
+          const fresh = surfaces.filter((surface) => !expected.get(surface)?.has(set));
+          if (fresh.length === 0) {
+            continue;
+          }
 
-        for (const surface of fresh) {
-          expected.add(surface);
+          for (const surface of fresh) {
+            expected.set(surface, (expected.get(surface) ?? new Set<string>()).add(set));
+          }
+          // As `add` draws a piece: its surfaces with their rims, then the faces cuts give it.
+          const speck = new THREE.Mesh(speckWith(attributes, fresh.length + 1), [
+            ...fresh.map((surface) => look.scarred(surface)),
+            look.material,
+          ]);
+          speck.castShadow = true;
+          speck.receiveShadow = true;
+          // Of no size, so in no view's way: drawn wherever the camera looks.
+          speck.frustumCulled = false;
+          speck.onAfterRender = (renderer) => {
+            shown.add(speck);
+            if (drawsLight(renderer)) {
+              held.add(speck);
+            }
+          };
+          scene.add(speck);
+          specks.add(speck);
         }
-        // As `add` draws a piece: its surfaces with their rims, then the faces cuts give it.
-        const speck = new THREE.Mesh(speckLike(mesh.geometry, fresh.length + 1), [
-          ...fresh.map((surface) => look.scarred(surface)),
-          look.material,
-        ]);
-        speck.castShadow = true;
-        speck.receiveShadow = true;
-        // Of no size, so in no view's way: drawn wherever the camera looks.
-        speck.frustumCulled = false;
-        speck.onAfterRender = () => {
-          shown.add(speck);
-        };
-        scene.add(speck);
-        specks.add(speck);
       }
     },
 
@@ -1102,6 +1173,10 @@ export function createFragmentView(scene: THREE.Scene): FragmentView {
         remove(id);
       }
       clearSpecks(specks);
+      for (const speck of held) {
+        speck.geometry.dispose();
+      }
+      held.clear();
       look.dispose();
     },
   };

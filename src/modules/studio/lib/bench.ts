@@ -3,6 +3,7 @@ import type { Content, Loadout } from '@/modules/game/lib/content';
 import type { EnemyMode } from '@/modules/game/lib/enemies';
 import { WEAPON_KEYS } from '@/modules/game/lib/inventory';
 import { defaultCharacter } from '@/modules/game/lib/loadout';
+import type { DrawnBy, RendererChoice } from '@/modules/game/lib/renderer';
 import type { FrameCounts, MeasuredFrame } from '@/modules/game/lib/stats';
 import { droneWeaponOf } from '@/modules/game/lib/weaponRegistry';
 
@@ -278,10 +279,21 @@ export interface StageSummary {
   counts: Readonly<Record<keyof FrameCounts, CountSpread>>;
 }
 
+/**
+ * What was made for the GPU to draw with, counted as the browser was asked for it: programs
+ * linked and shaders compiled on WebGL, pipelines and shader modules made on WebGPU.
+ */
+export interface Made {
+  pipelines: number;
+  shaders: number;
+}
+
 /** What a run recorded. */
 export interface BenchRecord {
   /** Every frame from the run's first step to its last, in order. */
   frames: readonly MeasuredFrame[];
+  /** What each of `frames` made, in the same order; nothing made where it is left out. */
+  made?: readonly Made[];
   /**
    * The frames (`MeasuredFrame.frame`) an image of the canvas was saved after: reading it back
    * holds the next frame up, which is then left out of the intervals, the hitches and the
@@ -406,6 +418,34 @@ export interface BenchSummary {
    * same frames have the same one (`drawnFingerprint`).
    */
   fingerprint: string;
+  /** What was made on a frame of the fight: after the warm-up, where nothing should be. */
+  madeLate: MadeLate;
+}
+
+/** What frames after the warm-up made for the GPU to draw with (`Made`), and which did. */
+export interface MadeLate extends Made {
+  /** The steps of the frames that made any, in order. */
+  steps: readonly number[];
+}
+
+/** What the frames of `record` after `plan`'s warm-up made. */
+export function madeLate({ frames, made = [] }: BenchRecord, plan: BenchPlan): MadeLate {
+  const late: { pipelines: number; shaders: number; steps: number[] } = {
+    pipelines: 0,
+    shaders: 0,
+    steps: [],
+  };
+  frames.forEach((frame, index) => {
+    const { pipelines = 0, shaders = 0 } = made[index] ?? {};
+    if (pipelines + shaders === 0 || stageOf(plan, frame) === 'warmup') {
+      return;
+    }
+    late.pipelines += pipelines;
+    late.shaders += shaders;
+    late.steps.push(frame.step);
+  });
+
+  return late;
 }
 
 /** FNV-1a over whole numbers, 32 bits. */
@@ -470,18 +510,31 @@ export function benchSummary(record: BenchRecord, plan: BenchPlan): BenchSummary
     overall,
     budget: budgetCheck(overall),
     fingerprint: drawnFingerprint(counted),
+    madeLate: madeLate(record, plan),
   };
 }
 
 /** What drew a run. */
 export interface BenchRenderer {
-  /** The renderer's name (`WebGLRenderer`), three.js's revision and the API it draws through. */
-  name: string;
+  /**
+   * The renderer asked for (`lib/renderer.ts`). What drew is in `name` and `backend`: another
+   * where WebGPU was asked for and the browser has none (three.js then draws through WebGL 2).
+   */
+  asked: RendererChoice;
+  /**
+   * The renderer's name (`WebGLRenderer`, `WebGPURenderer`), three.js's revision and the API it
+   * draws through (`WebGL 2`, `WebGPU`).
+   */
+  name: DrawnBy['renderer'];
   three: string;
-  backend: string;
+  backend: DrawnBy['backend'];
   /** The GPU as the browser names it, or `null` where it does not say. */
   gpu: string | null;
-  /** What timed the GPU, or `null`: not timed on this browser. */
+  /**
+   * What timed the GPU, or `null`: not timed on this browser. Two measures, not to be held one
+   * against the other: `EXT_disjoint_timer_query_webgl2` is the time from a frame's first
+   * command to its last, and `timestamp-query` (WebGPU) the time of its passes added up.
+   */
   gpuTimer: string | null;
 }
 
@@ -505,6 +558,8 @@ export interface BenchStart {
   ready: number;
   /** Bytes of files fetched for it: 0 when the page had them all. */
   fetched: number;
+  /** What was made for the GPU to draw with before the plan's first step. */
+  made: Made;
 }
 
 /** A run's frames, a column a number, to work them out again: times in ms, to the microsecond. */
@@ -523,6 +578,9 @@ export interface BenchSamples {
   shots: number[];
   pieces: number[];
   lights: number[];
+  /** What each frame made for the GPU to draw with (`Made`): all zeros once everything is. */
+  pipelines: number[];
+  shaders: number[];
 }
 
 /** Seconds as ms, to the microsecond. */
@@ -531,7 +589,10 @@ function ms(seconds: number): number {
 }
 
 /** `record`'s frames as columns. */
-export function benchSamples({ frames }: Pick<BenchRecord, 'frames'>): BenchSamples {
+export function benchSamples({
+  frames,
+  made = [],
+}: Pick<BenchRecord, 'frames' | 'made'>): BenchSamples {
   const answers = new Map<number, number>();
   for (const frame of frames) {
     for (const answer of frame.gpuTimes) {
@@ -556,13 +617,18 @@ export function benchSamples({ frames }: Pick<BenchRecord, 'frames'>): BenchSamp
     shots: frames.map((frame) => frame.counts.shots),
     pieces: frames.map((frame) => frame.counts.pieces),
     lights: frames.map((frame) => frame.counts.lights),
+    pipelines: frames.map((_, index) => made[index]?.pipelines ?? 0),
+    shaders: frames.map((_, index) => made[index]?.shaders ?? 0),
   };
 }
 
 /** A run, as it is shown and saved (a JSON file). */
 export interface BenchResult {
-  /** The shape of this file. */
-  version: 1;
+  /**
+   * The shape of this file: 2 since a run names the renderer asked for and what each frame made
+   * (`renderer.asked`, `start.made`, `summary.madeLate`, the samples' `pipelines` and `shaders`).
+   */
+  version: 2;
   /** When it ended, as an ISO date. */
   at: string;
   /** The build's commit, where the build names it. */

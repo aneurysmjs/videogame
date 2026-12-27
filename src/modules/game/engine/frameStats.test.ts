@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { classicDrawerOf } from '@/modules/game/engine/drawer';
 import {
   createFrameStats,
   type FrameStats,
@@ -23,9 +24,12 @@ interface FakeQuery {
   nanoseconds: number | null;
 }
 
-/** A renderer that counts `COUNTED`, on a context whose timer answers as the test tells it to. */
+/**
+ * Today's renderer as the engine draws with it (`classicDrawerOf`), over one that counts
+ * `COUNTED`, on a context whose timer answers as the test tells it to.
+ */
 interface FakeRenderer {
-  renderer: FrameStatsParams['renderer'];
+  drawer: FrameStatsParams['drawer'];
   /** The timer's queries, in the order they were begun. */
   queries: FakeQuery[];
 }
@@ -50,7 +54,10 @@ function fakeRenderer(hasTimer: boolean): FakeRenderer {
   };
 
   return {
-    renderer: { info: COUNTED, getContext: () => gl } as unknown as FrameStatsParams['renderer'],
+    drawer: classicDrawerOf({
+      info: COUNTED,
+      getContext: () => gl,
+    } as unknown as THREE.WebGLRenderer),
     queries,
   };
 }
@@ -105,9 +112,9 @@ function measured({ timer = false, everyFrame = false }: MeasuredParams = {}): M
   const frames: MeasuredFrame[] = [];
   const pieces = vi.fn<() => PiecesHeld>(() => ({ pieces: 2, pieceTriangles: 60 }));
   const scene = new THREE.Scene();
-  const { renderer, queries } = fakeRenderer(timer);
+  const { drawer, queries } = fakeRenderer(timer);
   const stats = createFrameStats({
-    renderer,
+    drawer,
     scene,
     pieces,
     shots: () => 9,

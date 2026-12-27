@@ -1,13 +1,16 @@
 import { type FC, type ReactNode, useCallback, useId, useMemo, useState } from 'react';
+import { Button } from '@/components/ui/button';
 import { createLatest } from '@/lib/createLatest';
 import { GameView } from '@/modules/game/components/GameView';
 import type { GameRuns } from '@/modules/game/hooks/useGameRuns';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
 import { DEFAULT_TUNING } from '@/modules/game/infra/content';
+import { loadDrawer } from '@/modules/game/infra/loadDrawer';
 import { DEFAULT_LOOK } from '@/modules/game/infra/look';
 import { modelFileSize } from '@/modules/game/infra/propModels';
 import type { Loadout } from '@/modules/game/lib/content';
 import { type Look, LOOK_BEFORE } from '@/modules/game/lib/look';
+import { DEFAULT_RENDERER, type RendererChoice } from '@/modules/game/lib/renderer';
 import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
 import { EditorButton } from '@/modules/studio/components/EditorButton';
@@ -16,10 +19,12 @@ import { PhysicsDebugButton } from '@/modules/studio/components/PhysicsDebugButt
 import { PhysicsDebugLegend } from '@/modules/studio/components/PhysicsDebugLegend';
 import { StatsReadout } from '@/modules/studio/components/StatsReadout';
 import { usePhysicsDebug } from '@/modules/studio/hooks/usePhysicsDebug';
+import { useStudioTranslation } from '@/modules/studio/hooks/useStudioTranslation';
 import type { TuningDraftSaver } from '@/modules/studio/hooks/useTuningDraftSaver';
 import { saveChanges } from '@/modules/studio/infra/contentSave';
 import { loadEditorWidth, saveEditorWidth } from '@/modules/studio/infra/editorWidth.storage';
 import { clearLook, loadLook, saveLook } from '@/modules/studio/infra/look.storage';
+import { loadRenderer, saveRenderer } from '@/modules/studio/infra/renderer.storage';
 import { clearTuning, saveTuning } from '@/modules/studio/infra/tuning.storage';
 import type { ContentChange } from '@/modules/studio/lib/contentDiff';
 
@@ -69,6 +74,9 @@ interface EditableGameProps {
  * debug view is drawn, what its colours are), and the editor's sidebar beside it. The editor's
  * settings go to the game as its `tuning`, and into the draft; its look goes to the game as its
  * `look`, and into this browser (`look.storage.ts`: the account keeps the tuning's draft alone).
+ * The renderer picked there (`RendererSection`) goes to the game as its `loadDrawer`, and into this
+ * browser (`renderer.storage.ts`): a game is made again when it changes, the readout names what
+ * really draws, and under a game that could not be drawn there is a way back to today's.
  *
  * Play never draws the editor again: the game's reports never reach this component (only
  * `StatsReadout` reads what frames cost), and what `GameView` changes in itself leaves the sidebar
@@ -88,6 +96,8 @@ export const EditableGame: FC<EditableGameProps> = ({
   const [tuning, setTuning] = useState<Tuning>(savedTuning);
   /** The editor's latest look: this browser's draft, or without one the project's. */
   const [look, setLook] = useState<Look>(() => loadLook() ?? DEFAULT_LOOK);
+  /** Which renderer of three.js draws the game: this browser's choice, today's without one. */
+  const [renderer, setRenderer] = useState<RendererChoice>(loadRenderer);
   /** The game is drawn as it was before it had a look, to compare: only while the editor is open. */
   const [asItWas, setAsItWas] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -103,6 +113,7 @@ export const EditableGame: FC<EditableGameProps> = ({
   /** The page's files, shared by the game and the editor's previews: each fetched once. */
   const [assets] = useState(() => createAssetStore({ sizeOf: modelFileSize }));
   const { keep: keepDraft, discard: discardDraft } = draft;
+  const { t } = useStudioTranslation();
 
   const applyTuning = useCallback(
     (next: Tuning) => {
@@ -116,6 +127,13 @@ export const EditableGame: FC<EditableGameProps> = ({
     setLook(next);
     saveLook(next);
   }, []);
+
+  const applyRenderer = useCallback((next: RendererChoice) => {
+    setRenderer(next);
+    saveRenderer(next);
+  }, []);
+  /** What fetches the renderer picked: another one for another pick, which starts a new game. */
+  const drawer = useMemo(() => () => loadDrawer(renderer), [renderer]);
 
   const saveDraftToProject = useMemo(
     () =>
@@ -155,6 +173,7 @@ export const EditableGame: FC<EditableGameProps> = ({
       loadout={loadout}
       tuning={tuning}
       look={asItWas ? LOOK_BEFORE : look}
+      loadDrawer={drawer}
       runs={runs}
       onChangeLoadout={onChangeLoadout}
       assets={assets}
@@ -169,11 +188,17 @@ export const EditableGame: FC<EditableGameProps> = ({
         ),
         overlay: (
           <div className="pointer-events-none absolute top-4 right-4 flex flex-col items-end gap-2">
-            <StatsReadout stats={stats} />
+            <StatsReadout stats={stats} renderer={renderer} />
             {debug && <PhysicsDebugLegend />}
           </div>
         ),
         debug,
+        // The editor does not show beside a game that could not be drawn: the way back is here.
+        failed: renderer !== DEFAULT_RENDERER && (
+          <Button variant="outline" size="sm" onClick={() => applyRenderer(DEFAULT_RENDERER)}>
+            {t('editor.renderer.back')}
+          </Button>
+        ),
         aside: editorOpen && (
           <EditorSidebar
             id={editorId}
@@ -183,6 +208,8 @@ export const EditableGame: FC<EditableGameProps> = ({
             onLookChange={applyLook}
             asItWas={asItWas}
             onAsItWas={setAsItWas}
+            renderer={renderer}
+            onRendererChange={applyRenderer}
             onSave={saveDraftToProject}
             draftStatus={draft.status}
             assets={assets}

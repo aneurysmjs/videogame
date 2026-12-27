@@ -108,11 +108,21 @@ function toneMapping({ curve, exposure }: Look): THREE.ToneMapping {
   return CURVES[curve];
 }
 
+/** The surroundings as a renderer lights and reflects with them. */
+export interface Surroundings {
+  /** What a scene is given as its environment. */
+  texture: THREE.Texture;
+  dispose(): void;
+}
+
+/** What makes a renderer's surroundings from their picture, which it keeps or lets go of. */
+export type MakeSurroundings = (picture: THREE.DataTexture) => Surroundings;
+
 /**
- * The surroundings as three.js lights and reflects with them: the sky's picture (`skyPixels`),
- * blurred once for every roughness a surface may have.
+ * The surroundings' picture (`skyPixels`): the whole sky and the ground under it, in linear
+ * light, laid out as a map of the world is.
  */
-function createEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+function skyPicture(): THREE.DataTexture {
   const { width, height } = ENVIRONMENT_SIZE;
   const picture = new THREE.DataTexture(
     Uint16Array.from(skyPixels(SKY, ENVIRONMENT_SIZE), THREE.DataUtils.toHalfFloat),
@@ -127,18 +137,37 @@ function createEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarg
   picture.minFilter = THREE.LinearFilter;
   picture.needsUpdate = true;
 
-  const generator = new THREE.PMREMGenerator(renderer);
-  const environment = generator.fromEquirectangular(picture);
-  generator.dispose();
-  picture.dispose();
+  return picture;
+}
 
-  return environment;
+/**
+ * The surroundings as today's renderer lights and reflects with them: their picture, blurred
+ * once for every roughness a surface may have. three.js's new renderer blurs the picture itself,
+ * the first time a scene is drawn with it (`engine/nodeDrawer.ts`).
+ */
+export function classicSurroundings(renderer: THREE.WebGLRenderer): MakeSurroundings {
+  return (picture) => {
+    const generator = new THREE.PMREMGenerator(renderer);
+    const environment = generator.fromEquirectangular(picture);
+    generator.dispose();
+    picture.dispose();
+
+    return { texture: environment.texture, dispose: () => environment.dispose() };
+  };
+}
+
+/** What of a renderer a look is put on: both of three.js's have them. */
+export interface Toned {
+  toneMapping: THREE.ToneMapping;
+  toneMappingExposure: number;
 }
 
 export interface PictureParams {
-  renderer: THREE.WebGLRenderer;
+  renderer: Toned;
   scene: THREE.Scene;
   lights: Lights;
+  /** The surroundings as `renderer` lights with them (`classicSurroundings` for today's). */
+  surroundings: MakeSurroundings;
 }
 
 /** A renderer and a scene drawn with a look. */
@@ -154,8 +183,8 @@ export interface Picture {
  * surroundings' picture is made the first time a look has them light anything: at once, as a
  * game is set up, for a look that does, so no frame of the game waits for it.
  */
-export function createPicture({ renderer, scene, lights }: PictureParams): Picture {
-  let environment: THREE.WebGLRenderTarget | null = null;
+export function createPicture({ renderer, scene, lights, surroundings }: PictureParams): Picture {
+  let environment: Surroundings | null = null;
 
   return {
     set(look) {
@@ -163,7 +192,7 @@ export function createPicture({ renderer, scene, lights }: PictureParams): Pictu
       renderer.toneMappingExposure = look.exposure;
 
       if (look.environment > 0) {
-        environment ??= createEnvironment(renderer);
+        environment ??= surroundings(skyPicture());
         scene.environment = environment.texture;
         scene.environmentIntensity = look.environment;
       } else {

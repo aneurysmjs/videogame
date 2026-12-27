@@ -6,6 +6,7 @@ import viteReact from '@vitejs/plugin-react';
 import { defineConfig, type UserConfig } from 'vite';
 import { contentSave } from './config/vite/contentSave.ts';
 import { playVersions } from './config/vite/playVersions.ts';
+import { threeNodeSources } from './config/vite/threeNodeSources.ts';
 
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 
@@ -30,6 +31,10 @@ export default defineConfig(async (): Promise<UserConfig> => {
     },
     plugins: [
       // tsConfigPaths(),
+      // three.js's new renderer in a chunk of its own, which only an admin's page asks for: the
+      // build reads `three/webgpu` from three.js's source, so it can be split from the node
+      // materials every player's game is drawn with.
+      threeNodeSources(),
       tailwindcss(),
       // A static single-page app on AWS Amplify Hosting: the build prerenders one shell, written
       // as dist/client/index.html (Start's default is _shell.html), which is what `/` is, and

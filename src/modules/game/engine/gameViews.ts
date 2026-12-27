@@ -67,6 +67,11 @@ export interface GameViewsParams {
   lowTier: boolean;
   /** What is drawn at random is rolled from it (the laser's sparks): `Math.random` unless given. */
   random?: () => number;
+  /**
+   * Whether what draws the game fogs every material's light (three.js's new renderer,
+   * `Drawer.nodes`): the cut's look is then fogged by three.js's own fog. Not unless told.
+   */
+  fogInLight?: boolean;
 }
 
 /**
@@ -103,6 +108,7 @@ export function createGameViews(
     follow,
     lowTier,
     random,
+    fogInLight = false,
   }: GameViewsParams,
 ): GameViews {
   const { content, level, carried } = setup;
@@ -121,7 +127,7 @@ export function createGameViews(
   // A hitscan gun's shots, drawn running from her muzzle to what they hit.
   const tracerViews = guns.map((id) => createTracerView(scene, weaponOf(content.weapons, id).shot));
   // The pieces of what her laser has cut up, made ready for each enemy as it comes in.
-  const fragments = createFragmentView(scene);
+  const fragments = createFragmentView(scene, { fogInLight });
   const enemies = createEnemyView(scene, {
     definitions: content.enemies,
     weapons: content.weapons,

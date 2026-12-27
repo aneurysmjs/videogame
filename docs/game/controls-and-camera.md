@@ -189,7 +189,15 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       asked for, and on the first frame through a scope that was felt: its draw took 7.5 to
       10.9 ms where the lens with a shader of its own took 4.9 to 7.8. Made at the start, the
       three frames a scope's parts were first drawn on are shorter than they were
-      ([docs/workbench.md](../workbench.md)'s "Phase 2 held against it").
+      ([docs/workbench.md](../workbench.md)'s "Phase 2 held against it"). three.js's new
+      renderer (the admin's to try, [docs/game/content.md](content.md)'s "Which renderer draws
+      is a choice") has no `compile` that returns with the work done, and keeps what a draw
+      made only while something is drawn with it: there the zoomed view is drawn once into
+      its square and the scope's own scene once over the frame, smaller than a pixel
+      (`Drawer.compile` says it cannot, so `createScopeView` draws), and the scope's scene is
+      what holds it. The lens's square is the drawer's to make (`Drawer.lensTarget`), and the
+      lens's second draw of the world leaves the shadows as the frame drew them
+      (`Drawer.drawAgain`).
     - **Under the picture's tone curve the lens is drawn as the canvas is** (`lensTarget`; phase 1
       of the rendering plan, see [docs/game/content.md](content.md)'s "The look of the
       picture"). three.js lays the curve on what is drawn to the canvas alone, so a view drawn

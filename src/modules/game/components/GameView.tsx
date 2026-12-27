@@ -26,6 +26,7 @@ import { PauseMenu } from '@/modules/game/components/PauseMenu';
 import { FinalScore, PlayerHud } from '@/modules/game/components/PlayerHud';
 import { WeaponBar } from '@/modules/game/components/WeaponBar';
 import type { Game } from '@/modules/game/engine/createGame';
+import type { MakeDrawer } from '@/modules/game/engine/drawer';
 import type { MakeOverlay } from '@/modules/game/engine/frame';
 import { type GameRun, type GameRuns, NO_RUNS } from '@/modules/game/hooks/useGameRuns';
 import {
@@ -83,11 +84,26 @@ export interface GameTools {
   /** The tools are in use (the editor open): letting go of the mouse to use them pauses nothing. */
   inUse?: boolean;
   /**
+   * Under the words a game that could not be drawn is told with, where the other tools do not
+   * show (the way back from a renderer that cannot start).
+   */
+  failed?: ReactNode;
+  /**
    * Drawn in the game's own scene, over what it draws (`Game.setOverlay`: the physics debug
    * view), or `null` for nothing. A change goes to the game running; a new game starts with it.
    * Left out, the game is never asked.
    */
   debug?: MakeOverlay | null;
+}
+
+/** What a game is started with, besides what the view holds. */
+interface StartGameParams {
+  createGame: typeof import('@/modules/game/engine/createGame').createGame;
+  container: HTMLElement;
+  /** What makes the renderer picked, its code fetched: the engine's own without. */
+  drawer: MakeDrawer | undefined;
+  /** Called when what draws the game cannot go on (`GameEvents.onFailure`). */
+  onFailure: (error: unknown) => void;
 }
 
 interface GameViewProps {
@@ -111,6 +127,13 @@ interface GameViewProps {
    * editor gives its own.
    */
   look?: Look;
+  /**
+   * Fetches what makes the renderer that draws the game, or nothing for today's
+   * (`infra/loadDrawer.ts`): given by the studio's editor to try three.js's new one, and never by
+   * a player's page, which so holds none of it. A change starts a new game: keep it the same
+   * from render to render.
+   */
+  loadDrawer?: () => Promise<MakeDrawer | undefined>;
   /**
    * Where each game's run is kept (`useGameRuns`: the player's account, with an API). A game begins
    * its run as the mouse is first taken, and ends it as the game ends: Exit, Restart, or leaving.
@@ -146,6 +169,7 @@ export const GameView: FC<GameViewProps> = ({
   loadout = HER_LOADOUT,
   tuning = DEFAULT_TUNING,
   look = DEFAULT_LOOK,
+  loadDrawer,
   runs = NO_RUNS,
   assets,
   onStats,
@@ -252,14 +276,13 @@ export const GameView: FC<GameViewProps> = ({
 
   // Reads the tuning as it is when the game starts, without restarting it on every change.
   const startGame = useEffectEvent(
-    (
-      createGame: typeof import('@/modules/game/engine/createGame').createGame,
-      container: HTMLElement,
-    ) => {
+    ({ createGame, container, drawer, onFailure }: StartGameParams) => {
       const game = createGame(container, {
         level,
         loadout,
+        drawer,
         events: {
+          onFailure,
           onEnemiesDown: enemiesDown.set,
           onPlayerHealth,
           onHealthRetuned,
@@ -301,25 +324,37 @@ export const GameView: FC<GameViewProps> = ({
     let game: Game | undefined;
     let cancelled = false;
 
+    /**
+     * The game cannot be played: its code never came, or what draws it could not start, or lost
+     * its device since. What there is of it goes, and the page says so.
+     */
+    const fail = (error: unknown) => {
+      console.error(error);
+
+      if (cancelled) {
+        return;
+      }
+      game?.dispose();
+      game = undefined;
+      gameRef.current = null;
+      setLocked(false);
+      setStatus('error');
+    };
+
     // Loaded here, not imported at the top: three.js is client-only work, so it stays out of the
     // SSR render and out of the initial bundle. Fetched once: the page may have asked already.
-    loadEngine()
-      .then(({ createGame }) => {
+    // The renderer's code is in the engine's, unless the studio picked three.js's new one.
+    Promise.all([loadEngine(), loadDrawer?.()])
+      .then(([{ createGame }, drawer]) => {
         if (cancelled) {
           return;
         }
 
-        game = startGame(createGame, container);
+        game = startGame({ createGame, container, drawer, onFailure: fail });
         gameRef.current = game;
         setStatus('running');
       })
-      .catch((error: unknown) => {
-        console.error(error);
-
-        if (!cancelled) {
-          setStatus('error');
-        }
-      });
+      .catch(fail);
 
     return () => {
       cancelled = true;
@@ -331,7 +366,7 @@ export const GameView: FC<GameViewProps> = ({
       // A game disposed says nothing: the next one starts with the mouse free.
       setLocked(false);
     };
-  }, [session, exited, level, loadoutKey]);
+  }, [session, exited, level, loadoutKey, loadDrawer]);
 
   // The game stands still while a menu is open (pause or Help), and until the mouse is first
   // taken. Said again once a game is running, which starts it waiting.
@@ -448,9 +483,10 @@ export const GameView: FC<GameViewProps> = ({
         )}
 
         {status === 'error' && (
-          <p className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-slate-700">
-            {t('game.view.error')}
-          </p>
+          <div className="absolute inset-0 grid place-content-center justify-items-center gap-3 p-6 text-center text-sm text-slate-700">
+            <p>{t('game.view.error')}</p>
+            {tools?.failed}
+          </div>
         )}
 
         {/* Stays mounted while a new game loads, so its buttons don't blink. With the mouse

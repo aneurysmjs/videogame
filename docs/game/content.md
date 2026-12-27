@@ -99,10 +99,10 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     look (see Laser), the particles (see Explosions) and the scope's lens (see Camera) are node
     materials, written in three.js's shading language (TSL). Today's `WebGLRenderer` draws
     them beside its classic materials through three.js's handler (`WebGLNodesHandler`, an
-    addon; `drawNodes` gives it to the renderer as `createStage` makes one), and the renderer
-    phase 3 brings draws them from the same nodes. No `ShaderMaterial` and no
-    `onBeforeCompile` is left in `src/`. **A node material comes out as a classic one does**,
-    so a piece of a cut body matches the body beside it:
+    addon; `drawNodes` gives it to the renderer as `classicDrawer` makes one), and three.js's
+    new renderer, the admin's to try (below), draws them from the same nodes. No
+    `ShaderMaterial` and no `onBeforeCompile` is left in `src/`. **A node material comes out as
+    a classic one does**, so a piece of a cut body matches the body beside it:
     - **The handler is given the classic rule** (`drawn`, `displayOf`). As it ships it sends
       every node material through the renderer's curve and into its colour space whatever is
       drawn into, where three.js's own materials go through them on the canvas and in a
@@ -152,6 +152,88 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       what a frame gives them (a value by its name) and which attributes they read. What the
       nodes then work out is pixels, which the frames of the benchmark hold
       ([docs/workbench.md](../workbench.md)'s "Phase 2 held against it").
+  - **Which renderer draws is a choice, the admin's alone** (`lib/renderer.ts`,
+    `engine/drawer.ts`, `engine/nodeDrawer.ts`, `infra/loadDrawer.ts`; phase 3 of the rendering
+    plan). `RENDERERS`: `classic` is today's `WebGLRenderer` with its handler, which draws every
+    player's game; `webgpu` and `webgl2` are three.js's `WebGPURenderer` on WebGPU and on its
+    own WebGL 2 backend, for an admin to try from the editor's Renderer section and the
+    Benchmark tab ([docs/studio.md](../studio.md), [docs/workbench.md](../workbench.md)).
+    Measured on 2026-12-27, neither backend was inside the budget (the workbench's "Phase 3
+    held against it"), so a player gets today's. three.js stays at 0.187.0.
+    - **The engine asks a drawer, never a renderer by its class** (`Drawer`). `createStage` is
+      given what makes one (`MakeDrawer`; `classicDrawer` unless given), and the drawer holds
+      what one renderer does another way than the other: when its loop may start (`loop`), what
+      is drawing (`drawnBy`), the surroundings, the scope's square (`lensTarget`), a second
+      draw of the frame (`drawAgain`), making ahead (`compile`, `ahead`), the counts, the GPU's
+      timer, disposal. A phone's low tier keeps today's whatever is given, and so do the
+      studio's previews (`modelPreview.ts`).
+    - **A player's page never fetches the new renderer.** `engine/nodeDrawer.ts` is the only
+      file that imports `WebGPURenderer`, and `infra/loadDrawer.ts` the only one that imports
+      it, with `import()`, for a choice other than `classic`. `GameView` takes `loadDrawer` as
+      a prop, which the studio alone gives; `OnlineMatch` takes a `renderer` its page never
+      gives. three.js ships the node materials and the new renderer in one file, so with it
+      the renderer came down with the engine, to every player. The site's build reads
+      `three/webgpu` and `three/tsl` from three.js's source instead
+      (`config/vite/threeNodeSources.ts`), a module a class, which the bundler puts where each
+      is used, and sends what that source shares with `three` to the one built core. The
+      renderer is then a chunk of its own, 84.6 KB gzipped. `scripts/check-build.mts` fails a
+      build whose page names that chunk or whose engine comes with it
+      (`infra/builtChunks.ts`). The dev server and the tests keep three.js's built files, which
+      share the core as shipped: one copy of it in both.
+    - **It starts after it is made** (`init()`), and until then cannot draw nor say what it
+      draws through: the stage's loop begins when it can, and `Game.drawnBy()` is `null` until
+      then. Asked for WebGPU where the browser has none, it starts on its WebGL 2 backend
+      without a word; `drawnBy` names what draws, and `fellBack` says it is not what was
+      picked. **A start that fails, and a device lost later, reach the page**
+      (`GameEvents.onFailure`): the loop stops, `GameView` and `OnlineMatch` dispose the game
+      and show the words they show when the engine's code never came (`game.view.error`),
+      with the editor's way back to today's renderer under them (`GameTools.failed`). So does
+      **a frame that throws**: three.js's new loop asks for the next frame before it calls the
+      game's (today's asks after, and so stops), and a draw that threw would throw again on
+      every frame with nobody told, so `nodeDrawer` stops a frame at its first throw.
+      **Disposal waits for its start** and takes the device or the context with it (there is
+      no `forceContextLoss`); disposed twice in a row, as React's StrictMode does, it releases
+      everything once.
+    - **Every material is a node material there, and puts out light.** Fog is mixed into the
+      light inside each material, and the tone curve and the screen's colours are laid on
+      after, over the whole frame: three.js draws the frame into a target of half floats, four
+      samples a pixel, then that target onto the canvas (one draw call and one triangle more
+      a frame, three more through the scope). Today's renderer does it the other way round in
+      each material: the curve, the screen's colours, then fog. The game's three node
+      materials serve both from one source: `displayOf` says which way the renderer being
+      built for puts colours out, and `drawn` gives the first on today's and fogged light on
+      the new one. `soft` is added to the new renderer's library as its custom curve
+      (`softToneMapping`, the nodes phase 2 wrote). Held on the ramp of colours on both
+      backends: every curve within 1 of 255 of today's.
+    - **What it makes for a draw it keeps only while something is drawn with it** (a
+      material's shader as written from its nodes, the shader modules, the pipeline: one for
+      each blending, depth setting, side and layout of vertices). So what today's renderer
+      warms up by drawing once is held there by **stand-ins** (`engine/standIn.ts`): copies
+      drawn once, 10 km under the level, and kept. A body that fades is given two, one solid
+      and one see-through (`holdFades`); a solid's surfaces are made ready as cut pieces on
+      every set of attributes a piece of it may hold (`createFragmentView`'s specks); the
+      scope's scene, drawn once smaller than a pixel, holds the scope's (`engine/scope.ts`);
+      and whatever comes into the scene hidden (a muzzle's flash, a health bar) is given one
+      as it comes in (`Drawer.ahead`). With those, the run of the benchmark makes pipelines on
+      one frame after its warm-up (step 2399, the first grenade's shell, where today's
+      renderer links programs too), against six for today's.
+    - **What three.js 0.187 does there that nothing here can change.** It writes a shader
+      again, in JavaScript, for each set of attributes a material is drawn with (0.3 to 4 ms;
+      no shader module or pipeline is made, so the trace shows nothing). It makes a shadow
+      material anew for each textured material that comes in, and each time one changes (a
+      fade's start and end): 0.6 to 0.8 ms on that frame, about 33 times in one player's run.
+      `customDepthMaterial` is read by nothing: a body is drawn into the shadows as solid
+      however it fades (`shadowAsSolid`), as today's draws it. It draws the shadows again for
+      every camera unless the lights are told not to (`drawAgain` tells them, for the scope's
+      lens). Both renderers call `onBeforeRender`, `onAfterRender`, `onBeforeShadow` and
+      `onAfterShadow`, and filter a shadow's edge the same way (PCF).
+    - **The picture is not the same**, on either backend, and was accepted as it is on
+      2026-12-27: nothing a player sees. Fog mixed in light, before the curve, leaves what is far
+      paler; see-through layers blended in light are lighter (a fading body, a shield) and the
+      laser's beam loses its white core; edges are smoothed in light; a shadow's edge is
+      speckled another way. The scope's lens shows what the frame outside shows, within half
+      of 1 of 255. A look changed while a game runs is followed on both, to the pixel of a
+      game started with it.
 
 - **A new character is a new file** (`content/characters/<id>.json`, `CharacterDefinition` in
   `lib/content.ts`, `characterDefinitionSchema`): her `id` (what a loadout and the editor's

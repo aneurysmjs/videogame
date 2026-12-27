@@ -1,0 +1,352 @@
+import * as THREE from 'three';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  Drawer,
+  FrameLoop,
+  GameRenderer,
+  MakeDrawer,
+  MakeDrawerParams,
+} from '@/modules/game/engine/drawer';
+import { type CreateStageParams, createStage } from '@/modules/game/engine/stage';
+import { createAssetStore } from '@/modules/game/infra/assetStore';
+import { TEST_LEVEL } from '@/modules/game/lib/fixtures';
+import { type Look, LOOK_BEFORE } from '@/modules/game/lib/look';
+import type { DrawnBy } from '@/modules/game/lib/renderer';
+
+/** A renderer and its drawer, standing in (jsdom has no GPU): what the stage did with them. */
+interface FakeDrawn {
+  /** Which renderer it stands in for. */
+  name: string;
+  params: MakeDrawerParams;
+  drawer: Drawer;
+  renderer: GameRenderer & { sizes: [number, number][]; pixelRatio: number };
+  loops: (FrameLoop | null)[];
+  pictures: THREE.Texture[];
+  disposals: number;
+}
+
+/** What makes fake drawers called `name`, and every one it made. */
+function fakeDrawers(name: string, drawnBy: DrawnBy | null = null) {
+  const made: FakeDrawn[] = [];
+  const make: MakeDrawer = (params) => {
+    const renderer: FakeDrawn['renderer'] = {
+      domElement: document.createElement('canvas'),
+      info: { autoReset: true, reset: () => undefined },
+      shadowMap: { enabled: false, type: null },
+      autoClear: true,
+      toneMapping: THREE.NoToneMapping,
+      toneMappingExposure: 1,
+      sizes: [],
+      pixelRatio: 0,
+      setPixelRatio(value) {
+        renderer.pixelRatio = value;
+      },
+      getPixelRatio: () => renderer.pixelRatio,
+      setSize(width, height) {
+        renderer.sizes.push([width, height]);
+      },
+      getDrawingBufferSize: (target) => target,
+      setRenderTarget: () => undefined,
+      getRenderTarget: () => null,
+      clearDepth: () => undefined,
+      render: () => undefined,
+    };
+    const drawn: FakeDrawn = {
+      name,
+      params,
+      renderer,
+      loops: [],
+      pictures: [],
+      disposals: 0,
+      drawer: {
+        renderer,
+        nodes: name !== 'classic',
+        loop: (frame) => drawn.loops.push(frame),
+        drawnBy: () => drawnBy,
+        surroundings(picture) {
+          drawn.pictures.push(picture);
+
+          return { texture: picture, dispose: () => picture.dispose() };
+        },
+        lensTarget: () => ({ target: new THREE.RenderTarget(1, 1), encoded: false }),
+        drawAgain: () => undefined,
+        compile: () => false,
+        ahead: () => undefined,
+        counts: () => ({ drawCalls: 0, triangles: 0, geometries: 0, textures: 0, programs: 0 }),
+        gpuTimer: () => null,
+        dispose() {
+          drawn.disposals += 1;
+        },
+      },
+    };
+    made.push(drawn);
+
+    return drawn.drawer;
+  };
+
+  return { make, made };
+}
+
+/** Today's renderer stands in too: the real one needs WebGL. */
+const classic = vi.hoisted(() => ({ make: null as MakeDrawer | null }));
+vi.mock('@/modules/game/engine/drawer', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  classicDrawer: (params: MakeDrawerParams) => classic.make!(params),
+}));
+
+const LOOK: Look = { curve: 'soft', exposure: 1.2, environment: 0.4, sky: 0.5, sun: 2.5 };
+
+/** The containers' size, which jsdom never lays out. */
+function sized(width: number, height: number): HTMLElement {
+  const container = document.createElement('div');
+  Object.defineProperty(container, 'clientWidth', { value: width });
+  Object.defineProperty(container, 'clientHeight', { value: height });
+  document.body.append(container);
+
+  return container;
+}
+
+function stageIn(container: HTMLElement, params: Partial<CreateStageParams> = {}) {
+  return createStage(container, {
+    level: TEST_LEVEL,
+    props: [],
+    models: {},
+    store: createAssetStore(),
+    lowTier: false,
+    look: LOOK_BEFORE,
+    ...params,
+  });
+}
+
+let todays: ReturnType<typeof fakeDrawers>;
+
+beforeEach(() => {
+  todays = fakeDrawers('classic', { renderer: 'WebGLRenderer', backend: 'WebGL 2' });
+  classic.make = todays.make;
+  vi.stubGlobal(
+    'ResizeObserver',
+    vi.fn(function ResizeObserver() {
+      return { observe: () => undefined, disconnect: () => undefined };
+    }),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.body.replaceChildren();
+});
+
+describe('createStage, the renderer it is drawn by', () => {
+  it('is today’s unless it is given another', () => {
+    const container = sized(800, 600);
+
+    const stage = stageIn(container);
+
+    expect(todays.made).toHaveLength(1);
+    expect(stage.drawer).toBe(todays.made[0].drawer);
+    expect(stage.renderer).toBe(todays.made[0].renderer);
+    expect(container.firstElementChild).toBe(todays.made[0].renderer.domElement);
+    expect(stage.drawnBy()).toEqual({ renderer: 'WebGLRenderer', backend: 'WebGL 2' });
+    stage.dispose();
+  });
+
+  it('is the one it is given: its canvas in the page, today’s never made', () => {
+    const others = fakeDrawers('new');
+    const container = sized(800, 600);
+
+    const stage = stageIn(container, { drawer: others.make });
+
+    expect(others.made).toHaveLength(1);
+    expect(todays.made).toEqual([]);
+    expect(stage.drawer).toBe(others.made[0].drawer);
+    expect(container.firstElementChild).toBe(others.made[0].renderer.domElement);
+    // Still starting: the stage says so as its drawer does.
+    expect(stage.drawnBy()).toBeNull();
+    stage.dispose();
+  });
+
+  it('stays today’s on a phone, whatever it is given', () => {
+    const others = fakeDrawers('new');
+
+    const stage = stageIn(sized(400, 800), { drawer: others.make, lowTier: true });
+
+    expect(others.made).toEqual([]);
+    expect(todays.made).toHaveLength(1);
+    expect(stage.drawer.nodes).toBe(false);
+    stage.dispose();
+  });
+
+  it('is timed on the GPU only when told', () => {
+    const others = fakeDrawers('new');
+
+    stageIn(sized(800, 600), { drawer: others.make }).dispose();
+    stageIn(sized(800, 600), { drawer: others.make, timed: true }).dispose();
+
+    expect(others.made.map(({ params }) => params.timed)).toEqual([false, true]);
+  });
+
+  it('draws shadows with the same filter on either, and none on a phone', () => {
+    const others = fakeDrawers('new');
+
+    stageIn(sized(800, 600), { drawer: others.make }).dispose();
+    stageIn(sized(800, 600)).dispose();
+    stageIn(sized(400, 800), { lowTier: true }).dispose();
+
+    expect(others.made[0].renderer.shadowMap).toEqual({ enabled: true, type: THREE.PCFShadowMap });
+    expect(todays.made[0].renderer.shadowMap).toEqual({ enabled: true, type: THREE.PCFShadowMap });
+    expect(todays.made[1].renderer.shadowMap.enabled).toBe(false);
+  });
+
+  it('hands the loop to its drawer, which begins it when it can draw', () => {
+    const others = fakeDrawers('new');
+    const stage = stageIn(sized(800, 600), { drawer: others.make });
+    const frame: FrameLoop = () => undefined;
+
+    stage.loop(frame);
+    stage.loop(null);
+
+    expect(others.made[0].loops).toEqual([frame, null]);
+    stage.dispose();
+  });
+
+  it('sizes the renderer it was given to the container, and the camera with it', () => {
+    const others = fakeDrawers('new');
+    const stage = stageIn(sized(800, 600), { drawer: others.make });
+    const camera = new THREE.PerspectiveCamera();
+
+    stage.fit(camera);
+
+    expect(others.made[0].renderer.sizes).toEqual([[800, 600]]);
+    expect(camera.aspect).toBeCloseTo(800 / 600);
+    expect(stage.width()).toBe(800);
+    expect(stage.height()).toBe(600);
+    stage.dispose();
+  });
+});
+
+describe('createStage, the look on the renderer it is given', () => {
+  it('puts the look’s curve and exposure on it, and has it make the surroundings', () => {
+    const others = fakeDrawers('new');
+
+    const stage = stageIn(sized(800, 600), { drawer: others.make, look: LOOK });
+
+    const [{ renderer, pictures }] = others.made;
+    expect(renderer.toneMapping).toBe(THREE.CustomToneMapping);
+    expect(renderer.toneMappingExposure).toBe(1.2);
+    expect(pictures).toHaveLength(1);
+    expect(stage.scene.environment).toBe(pictures[0]);
+    expect(stage.scene.environmentIntensity).toBe(0.4);
+    stage.dispose();
+  });
+
+  it('follows a look given in the middle of a game: the curve, the exposure, the surroundings', () => {
+    const others = fakeDrawers('new');
+    const stage = stageIn(sized(800, 600), { drawer: others.make, look: LOOK_BEFORE });
+    const [{ renderer, pictures }] = others.made;
+    expect(renderer.toneMapping).toBe(THREE.NoToneMapping);
+    expect(stage.scene.environment).toBeNull();
+    expect(pictures).toEqual([]);
+
+    stage.setLook(LOOK);
+
+    expect(renderer.toneMapping).toBe(THREE.CustomToneMapping);
+    expect(renderer.toneMappingExposure).toBe(1.2);
+    expect(stage.scene.environment).toBe(pictures[0]);
+
+    // And back, then on again: the surroundings are made once.
+    stage.setLook(LOOK_BEFORE);
+    expect(renderer.toneMapping).toBe(THREE.NoToneMapping);
+    expect(stage.scene.environment).toBeNull();
+    stage.setLook({ ...LOOK, environment: 0.8 });
+    expect(pictures).toHaveLength(1);
+    expect(stage.scene.environmentIntensity).toBe(0.8);
+    stage.dispose();
+  });
+});
+
+describe('createStage, a renderer that cannot draw', () => {
+  it('tells whoever made the stage, with what the drawer said', () => {
+    const others = fakeDrawers('new');
+    const onFailure = vi.fn<(error: unknown) => void>();
+    const stage = stageIn(sized(800, 600), { drawer: others.make, onFailure });
+    const error = new Error('The WebGPU device was lost');
+
+    others.made[0].params.onFailure(error);
+
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith(error);
+    stage.dispose();
+  });
+
+  it('tells no one once it is disposed of', () => {
+    const others = fakeDrawers('new');
+    const onFailure = vi.fn<(error: unknown) => void>();
+    const stage = stageIn(sized(800, 600), { drawer: others.make, onFailure });
+
+    stage.dispose();
+    others.made[0].params.onFailure(new Error('its device went with it'));
+
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
+  it('needs no one to tell: a stage made with nothing to call', () => {
+    const others = fakeDrawers('new');
+    const stage = stageIn(sized(800, 600), { drawer: others.make });
+
+    expect(() => others.made[0].params.onFailure(new Error('lost'))).not.toThrow();
+    stage.dispose();
+  });
+});
+
+describe('createStage, letting go', () => {
+  it('lets go of its drawer, its surroundings and its canvas', () => {
+    const others = fakeDrawers('new');
+    const container = sized(800, 600);
+    const stage = stageIn(container, { drawer: others.make, look: LOOK });
+    const [{ pictures }] = others.made;
+    const released = vi.fn<() => void>();
+    pictures[0].addEventListener('dispose', released);
+
+    stage.dispose();
+
+    expect(others.made[0].disposals).toBe(1);
+    expect(released).toHaveBeenCalledOnce();
+    expect(stage.scene.environment).toBeNull();
+    expect(container.childElementCount).toBe(0);
+  });
+
+  it('lets go of every mesh’s geometry and materials still in its scene', () => {
+    const others = fakeDrawers('new');
+    const stage = stageIn(sized(800, 600), { drawer: others.make });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), [
+      new THREE.MeshBasicMaterial(),
+      new THREE.MeshBasicMaterial(),
+    ]);
+    stage.scene.add(mesh);
+    const released: string[] = [];
+    mesh.geometry.addEventListener('dispose', () => released.push('geometry'));
+    for (const material of mesh.material) {
+      material.addEventListener('dispose', () => released.push('material'));
+    }
+
+    stage.dispose();
+
+    expect(released).toEqual(['geometry', 'material', 'material']);
+  });
+
+  it('made twice in a row in the same place, each lets go of its own: a page mounted twice', () => {
+    const others = fakeDrawers('new');
+    const container = sized(800, 600);
+
+    const first = stageIn(container, { drawer: others.make });
+    first.dispose();
+    const second = stageIn(container, { drawer: others.make });
+
+    expect(container.childElementCount).toBe(1);
+    expect(container.firstElementChild).toBe(others.made[1].renderer.domElement);
+
+    second.dispose();
+
+    expect(others.made.map(({ disposals }) => disposals)).toEqual([1, 1]);
+    expect(container.childElementCount).toBe(0);
+  });
+});

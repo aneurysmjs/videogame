@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/table';
 import { GAME_LEVEL } from '@/modules/game/infra/content';
 import type { Content } from '@/modules/game/lib/content';
+import { DEFAULT_RENDERER, fellBack, RENDERERS } from '@/modules/game/lib/renderer';
 import type {
   BenchOutcome,
   BenchProgress,
@@ -56,6 +57,7 @@ import {
   type Spread,
   type StageSummary,
 } from '@/modules/studio/lib/bench';
+import { RENDERER_KEYS } from '@/modules/studio/lib/rendererText';
 
 /** Starts a run: the runner's own (`engine/benchRun.ts`), unless a test gives its own. */
 export type StartBench = (params: BenchRunParams) => Promise<BenchRun>;
@@ -218,10 +220,12 @@ export const BenchTab: FC<BenchTabProps> = ({ content, start = startInPage }) =>
       level: startingLevel(content),
       canvas: BENCH_CANVAS,
       length: 'full',
+      renderer: DEFAULT_RENDERER,
       seed: '7',
     },
   });
   const canvas = benchCanvas(useWatch({ control, name: 'canvas' }));
+  const renderer = useWatch({ control, name: 'renderer' });
   const box = canvasBox(canvas, typeof window === 'undefined' ? 1 : window.devicePixelRatio);
   const scale = Math.min(1, SHOWN_WIDTH / box.width);
   const busy = state.kind === 'running';
@@ -252,6 +256,7 @@ export const BenchTab: FC<BenchTabProps> = ({ content, start = startInPage }) =>
         level: settings.level,
         seed: settings.seed,
         plan,
+        renderer: settings.renderer,
         content,
         onProgress(progress) {
           if (session.current === mine) {
@@ -334,6 +339,17 @@ export const BenchTab: FC<BenchTabProps> = ({ content, start = startInPage }) =>
             label: t(LENGTH_KEYS[length]),
           }))}
         />
+        <Choice
+          name="renderer"
+          label={t('workbench.bench.renderer')}
+          description={t(RENDERER_KEYS[renderer].hint)}
+          control={control}
+          disabled={busy}
+          options={RENDERERS.map((each) => ({
+            value: each,
+            label: t(RENDERER_KEYS[each].label),
+          }))}
+        />
         <Field data-invalid={errors.seed ? true : undefined} className="gap-1.5">
           <FieldLabel htmlFor="bench-seed">{t('workbench.bench.seed')}</FieldLabel>
           <Input
@@ -411,7 +427,7 @@ interface Option {
 }
 
 interface ChoiceProps {
-  name: 'scene' | 'level' | 'canvas' | 'length';
+  name: 'scene' | 'level' | 'canvas' | 'length' | 'renderer';
   label: string;
   description?: string;
   control: Control<BenchForm, unknown, BenchSettings>;
@@ -487,6 +503,14 @@ const Report: FC<ReportProps> = ({ shown: { result, file, name, images } }) => {
         <Fact label={t('workbench.bench.rate')}>
           {overall.interval.mean > 0 ? (1 / overall.interval.mean).toFixed(1) : '0'}
         </Fact>
+        <Fact label={t('workbench.bench.drawn_by')}>
+          {t(
+            fellBack(renderer.asked, { renderer: renderer.name, backend: renderer.backend })
+              ? 'renderer.fell_back'
+              : 'renderer.drawn_by',
+            { renderer: renderer.name, backend: renderer.backend },
+          )}
+        </Fact>
         <Fact label={t('workbench.bench.gpu')}>
           {renderer.gpu ?? t('workbench.bench.gpu_unknown')}
         </Fact>
@@ -503,6 +527,17 @@ const Report: FC<ReportProps> = ({ shown: { result, file, name, images } }) => {
             ready: start.ready.toFixed(2),
             fetched: (start.fetched / 1e6).toFixed(1),
           })}
+        </Fact>
+        <Fact label={t('workbench.bench.made')}>
+          {t('workbench.bench.made_value', {
+            before: start.made.pipelines,
+            late: summary.madeLate.pipelines,
+          })}
+          {summary.madeLate.steps.length > 0 && (
+            <span className="ml-2 text-xs text-muted-foreground">
+              {t('workbench.bench.made_steps', { steps: summary.madeLate.steps.join(', ') })}
+            </span>
+          )}
         </Fact>
       </dl>
 

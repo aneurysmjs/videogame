@@ -1,6 +1,7 @@
 import { type FC, useSyncExternalStore } from 'react';
 import type { Latest } from '@/lib/createLatest';
 import { cn } from '@/lib/utils';
+import { DEFAULT_RENDERER, fellBack, type RendererChoice } from '@/modules/game/lib/renderer';
 import type { GameStats } from '@/modules/game/lib/stats';
 import {
   type StudioMessageKey,
@@ -10,6 +11,11 @@ import {
 interface StatsReadoutProps {
   /** The game's latest report (`GameEvents.onStats`), `null` before the first. */
   stats: Latest<GameStats | null>;
+  /**
+   * The renderer asked for (`lib/renderer.ts`): today's unless given. What draws is said not to
+   * be it where it is not (WebGPU asked for in a browser without one, any choice on a phone).
+   */
+  renderer?: RendererChoice;
   className?: string;
 }
 
@@ -23,14 +29,19 @@ function thousands(count: number): string {
 }
 
 /**
- * What the game costs as it runs, for the admin: frame time over the last second (average and
+ * What the game costs as it runs, for the admin: what draws it (three.js's renderer and the
+ * browser's API it draws through), frame time over the last second (average and
  * worst), the loop's own work in it and its three parts (the rules, the views, the renderer), the
  * GPU's own time where the browser times it, steps per frame, what the renderer holds, and the
  * laser's work (the triangles its pieces hold, its last cut, the rays of its costliest step). A new
  * model's cost shows the moment it is on screen. It reads the stats itself, so the page around it is not
  * drawn again twice a second; and it is no live region, which would read numbers out non-stop.
  */
-export const StatsReadout: FC<StatsReadoutProps> = ({ stats, className }) => {
+export const StatsReadout: FC<StatsReadoutProps> = ({
+  stats,
+  renderer = DEFAULT_RENDERER,
+  className,
+}) => {
   const { t } = useStudioTranslation();
   const latest = useSyncExternalStore(stats.subscribe, stats.get, () => null);
 
@@ -38,10 +49,19 @@ export const StatsReadout: FC<StatsReadoutProps> = ({ stats, className }) => {
     return null;
   }
 
-  const { frames } = latest;
+  const { frames, drawnBy } = latest;
   /** A time already in milliseconds, with its unit. */
   const ms = (value: string) => t('game.stats.milliseconds', { value });
   const rows: [StudioMessageKey, string][] = [
+    [
+      'game.stats.renderer',
+      // Until three.js's new renderer has started, nothing says what it draws through.
+      drawnBy
+        ? t(fellBack(renderer, drawnBy) ? 'renderer.fell_back' : 'renderer.drawn_by', {
+            ...drawnBy,
+          })
+        : t('game.stats.renderer_starting'),
+    ],
     [
       'game.stats.frame',
       t('game.stats.frame_value', {

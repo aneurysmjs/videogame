@@ -15,7 +15,7 @@ import {
   vec4,
 } from 'three/tsl';
 import { type Node, type NodeBuilder, NodeMaterial } from 'three/webgpu';
-import { displayOf, drawn } from '@/modules/game/engine/nodes';
+import { displayOf, drawn, type PutsOut } from '@/modules/game/engine/nodes';
 import type { Vec3 } from '@/modules/game/lib/level';
 
 /**
@@ -155,8 +155,7 @@ function shaderOf(blend: ParticleBlend, facing: ParticleFacing): Shader {
     Discard(a.lessThan(0.003));
 
     const out = drawn(vec4(tint, a), builder, { fog: added ? 'thin' : 'mix', depth: away });
-    const curved =
-      displayOf(builder.renderer as unknown as THREE.WebGLRenderer).curve !== THREE.NoToneMapping;
+    const curved = displayOf(builder.renderer as unknown as PutsOut).curve !== THREE.NoToneMapping;
 
     if (!added || !curved) {
       return out;
@@ -250,9 +249,11 @@ export function createParticles(
     // passes white and keeps a colour as it brightens. Without a curve, added as they always were.
     material.blendSrc = THREE.OneFactor;
     material.blendDst = THREE.OneMinusSrcColorFactor;
+    // three.js's new renderer has each particle put out light and lays the curve on after, over
+    // them all: there they are added up, as light is, and the curve rolls the sum off.
     mesh.onBeforeRender = (renderer) => {
       material.blending =
-        displayOf(renderer).curve === THREE.NoToneMapping
+        displayOf(renderer as unknown as PutsOut).curve === THREE.NoToneMapping
           ? THREE.AdditiveBlending
           : THREE.CustomBlending;
     };

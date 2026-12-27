@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { type RendererChoice, RENDERERS } from '@/modules/game/lib/renderer';
 import { seedSchema } from '@/modules/studio/infra/arena.schema';
 import {
   BENCH_CANVASES,
@@ -19,6 +20,8 @@ export interface BenchForm {
   level: string;
   canvas: BenchCanvasId;
   length: BenchLength;
+  /** Which renderer of three.js draws the run (`lib/renderer.ts`). */
+  renderer: RendererChoice;
   seed: string;
 }
 
@@ -31,6 +34,7 @@ export const benchSchema = z.strictObject({
   level: z.string().min(1),
   canvas: z.enum(CANVAS_IDS),
   length: z.enum(LENGTHS),
+  renderer: z.enum(RENDERERS),
   seed: seedSchema,
   // It takes what the form holds.
 }) satisfies z.ZodType<unknown, BenchForm>;

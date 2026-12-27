@@ -8,6 +8,7 @@ const FORM: BenchForm = {
   level: 'yard',
   canvas: '1920x1080',
   length: 'full',
+  renderer: 'classic',
   seed: '7',
 };
 

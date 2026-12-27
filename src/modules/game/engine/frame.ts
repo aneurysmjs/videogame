@@ -47,6 +47,11 @@ export interface OverlayParams {
   setup(): GameSetup;
   /** The physics engine's world, once it is in; `null` until then, or without it. */
   physics(): PhysicsWorld | null;
+  /**
+   * Whether what draws the game fogs every material's light (three.js's new renderer,
+   * `Drawer.nodes`): a view that makes a cut's look is told (`createFragmentView`).
+   */
+  fogInLight: boolean;
 }
 
 /** Makes a view drawn over a game: synced after the game's own views, released with the game. */

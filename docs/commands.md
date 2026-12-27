@@ -18,7 +18,10 @@ Node first (below).
 - `pnpm build` — production build into `dist/client` (a **client** pass, a **server** pass used only
   at build time, then a prerender of the SPA shell; config/CSS issues often surface only in the
   server pass), then `scripts/check-build.mts`, which fails the build if the dev server's
-  `/__content` route (the editor's Save to project) is anywhere in `dist/client`
+  `/__content` route (the editor's Save to project) is anywhere in `dist/client`, or if
+  three.js's new renderer is in a chunk the page asks for by itself or that comes with the
+  engine (it says which chunk holds it, and its size gzipped: see
+  [docs/game/content.md](game/content.md)'s "Which renderer draws is a choice")
 - **Deploying is a push to `main`**: it runs the game server's workflow
   (`.github/workflows/play.yml`), which deploys the server to the droplet only when the server's
   bundle, `Dockerfile` or `compose.yml` changed (see "The game server"), then has the `videogame`

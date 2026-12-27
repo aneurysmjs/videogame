@@ -284,6 +284,9 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
   `onPlayerHealth(health)` the HealthBar and DamageFlash via `lib/hud.ts`, `onHealthRetuned(health)`
   the HealthBar alone (her health moved by new tuning, `setTuning`: no hit), `onLoading(progress)`
   the LoadingBar, `onPointerLock(locked)` Click to play and the pause on letting go,
+  `onFailure(error)` the page's words for a game that cannot be drawn (what draws it did not
+  start, or lost its device: `GameView` disposes the game and says so, as when the engine's
+  code never came; see [content.md](content.md)'s "Which renderer draws is a choice"),
   `onWeapon(weapon)` the WeaponBar: a `WeaponHud`, when the weapon in her hand, the reload,
   a magazine (rounds, of how many, and its reload, in twentieths) or a heat (in twentieths,
   and whether it is overheated) changes, `sameWeaponHud`; `onSpread(pixels)` the `Crosshair`:
