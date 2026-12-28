@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createControls, type MakeControls } from '@/modules/game/engine/controls';
+import { createCrowd } from '@/modules/game/engine/crowd';
 import type { MakeDrawer } from '@/modules/game/engine/drawer';
 import { createDrawnCamera } from '@/modules/game/engine/drawnCamera';
 import { createFollowCamera, type Sight } from '@/modules/game/engine/followCamera';
@@ -19,6 +20,7 @@ import {
 import { createScopeView, type ScopeColours } from '@/modules/game/engine/scope';
 import { createSoundPlayer } from '@/modules/game/engine/sound';
 import { createStage } from '@/modules/game/engine/stage';
+import { createViewMeter } from '@/modules/game/engine/viewMeter';
 import {
   type AssetProgress,
   type AssetStore,
@@ -298,6 +300,12 @@ export interface CreateGameParams {
    * unless given. No rule reads it. A benchmark gives one that repeats.
    */
   random?: () => number;
+  /**
+   * Whether each view is timed on its own (`engine/viewMeter.ts`), and told with every frame
+   * (`MeasuredFrame.viewTimes`): a benchmark's, asked to. Only with `events.onFrame`, and never
+   * in a game someone plays: reading the clock round every view is work of its own.
+   */
+  timeViews?: boolean;
 }
 
 /** The scope she looks through, or last looked through while it goes back down. */
@@ -362,6 +370,7 @@ export function createGame(
     controls = createControls,
     frameTime: fixedFrameTime,
     random = Math.random,
+    timeViews = false,
   }: CreateGameParams,
 ): Game {
   /** What the game is played on and with: changed only by the handle (tuning, mode…). */
@@ -444,6 +453,13 @@ export function createGame(
    */
   const lighting = lightingOf(quality, stage.drawer.nodes);
   const lightPool = createLightPool(scene, lighting.lights);
+  /**
+   * What the game draws in copies (`engine/crowd.ts`): its drones, its shots and their impacts,
+   * the shapes made now and shared by every view of the game, its overlay's too.
+   */
+  const crowd = createCrowd(scene);
+  /** What times each view apart, for a benchmark told to: none in any other game. */
+  const meter = timeViews && events.onFrame ? createViewMeter() : null;
   /** Where the frame is seen from: the lights are given out by what shows from there. */
   const eye = new THREE.Vector3();
   /** Everything drawn from the state: the player first, who places the camera. */
@@ -457,6 +473,8 @@ export function createGame(
     store,
     follow,
     lights: lightPool,
+    crowd,
+    meter,
     random,
     fogInLight: stage.drawer.nodes,
     glows: stage.drawer.glows,
@@ -478,6 +496,8 @@ export function createGame(
             pieceTriangles: views.fragments.triangles(),
           }),
           shots: () => shotsInFlight(state),
+          copies: crowd.count,
+          viewTimes: meter?.take,
           report: events.onStats && ((measured) => events.onStats?.(measured)),
           frame: events.onFrame && ((measured) => events.onFrame?.(measured)),
         })
@@ -718,7 +738,13 @@ export function createGame(
     views.sync(frame);
     overlay?.sync(frame);
     // Every view has said what would throw light: the pool lights what its rule picks.
+    meter?.begin();
     lightPool.light(camera.getWorldPosition(eye));
+    meter?.end('lights');
+    // And has added what it draws in copies: they are handed over, all at once.
+    meter?.begin();
+    crowd.show(camera);
+    meter?.end('copies');
     stats?.syncEnded();
     respawned = false;
     // The camera itself stays still, so nothing that turns what is drawn moves the aim ray; the
@@ -807,6 +833,8 @@ export function createGame(
             fogInLight: stage.drawer.nodes,
             glows: stage.drawer.glows,
             lights: lightPool,
+            crowd,
+            meter,
           })
         : null;
     },
@@ -833,6 +861,7 @@ export function createGame(
       overlay?.dispose();
       overlay = null;
       lightPool.dispose();
+      crowd.dispose();
       input.dispose();
       mouse.dispose();
       sound.dispose();

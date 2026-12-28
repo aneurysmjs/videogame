@@ -18,6 +18,7 @@ import {
   type RayCost,
   recordFrame,
   STATS,
+  type ViewTimes,
 } from '@/modules/game/lib/stats';
 
 /** The pieces of what the laser cut, still in the world, and the triangles they hold. */
@@ -40,6 +41,13 @@ export interface FrameStatsParams {
   pieces(): PiecesHeld;
   /** The shots in flight now (`shotsInFlight`): asked only for a benchmark. */
   shots(): number;
+  /** The copies the last frame drew of the shapes the views share (`Crowd.count`). */
+  copies(): number;
+  /**
+   * What each view took of the frame, by name, where the game times them (`engine/viewMeter.ts`):
+   * asked once a frame, and told to a benchmark with it.
+   */
+  viewTimes?(): ViewTimes;
   /** Where the reports go, every `STATS.every` seconds (`GameEvents.onStats`), if anywhere. */
   report?(stats: GameStats): void;
   /** Told of every frame as it was measured (`GameEvents.onFrame`): a benchmark's. */
@@ -140,6 +148,8 @@ export function createFrameStats({
   scene,
   pieces,
   shots,
+  copies,
+  viewTimes,
   report,
   frame: eachFrame,
 }: FrameStatsParams): FrameStats {
@@ -173,6 +183,7 @@ export function createFrameStats({
       ...pieces(),
       ...sceneCounts(scene),
       shots: shots(),
+      copies: copies(),
     };
   }
 
@@ -237,7 +248,16 @@ export function createFrameStats({
         frames = recordFrame(frames, sample);
       }
       lastFrameAt = at;
-      eachFrame?.({ ...sample, frame: frameNumber, step, counts: counted(), gpuTimes });
+      // Taken every frame, told or not: a frame's times are its own.
+      const taken = viewTimes?.();
+      eachFrame?.({
+        ...sample,
+        frame: frameNumber,
+        step,
+        counts: counted(),
+        gpuTimes,
+        ...(taken && { viewTimes: taken }),
+      });
       frameNumber += 1;
       rules = 0;
       views = 0;
@@ -254,6 +274,7 @@ export function createFrameStats({
           drawCalls,
           shadowDraws,
           triangles,
+          copies: copies(),
           geometries,
           textures,
           ...pieces(),

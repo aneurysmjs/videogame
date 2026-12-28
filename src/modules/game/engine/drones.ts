@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { CopiesParams } from '@/modules/game/engine/copies';
+import type { Crowd } from '@/modules/game/engine/crowd';
 import { letFade, showOpacity } from '@/modules/game/engine/fade';
 import { glowOf } from '@/modules/game/engine/glow';
 import { type DroneFade, droneOpacity } from '@/modules/game/lib/camera';
@@ -209,13 +211,23 @@ interface DroneMesh {
   /** Its type, and its colours. */
   type: string;
   look: TypeLook;
+  /** Where it is and which way it is turned; its jet hangs from it, and its own meshes. */
   root: THREE.Group;
-  /** Its own materials, because each drone fades and flares on its own. */
-  body: THREE.MeshStandardMaterial;
-  /** Shared by the eye and the band. */
-  light: THREE.MeshBasicMaterial;
+  /**
+   * Its own meshes, for the frames it is not one of the game's copies (`alone`): its first, and
+   * while it fades.
+   */
+  shell: THREE.Mesh;
   eye: THREE.Mesh;
   band: THREE.Mesh;
+  /** Their materials, its own, because each drone fades on its own. */
+  body: THREE.MeshStandardMaterial;
+  /** Shared by the eye and the band: its lights' colour this frame, however it is drawn. */
+  light: THREE.MeshBasicMaterial;
+  /** Whether its own meshes are in the scene, drawing it. */
+  alone: boolean;
+  /** Whether a frame of it has been drawn. */
+  begun: boolean;
   /** The jet under it, and its own material: each drone's comes and goes on its own. */
   jet: THREE.Mesh;
   flame: THREE.MeshBasicMaterial;
@@ -270,6 +282,8 @@ export interface DroneViewParams {
    * type not among them in the first's.
    */
   definitions: readonly DroneDefinition[];
+  /** The game's copies (`engine/crowd.ts`): every drone all there is one of three of them. */
+  crowd: Crowd;
   /**
    * Whether a bloom spreads what gives off light (`Drawer.glows`): a powered drone's eye and
    * band are then drawn brighter than the screen's white (`engine/glow.ts`). Not unless told.
@@ -278,26 +292,76 @@ export interface DroneViewParams {
 }
 
 /**
+ * The most drones drawn as copies at once, by every view of a game together: the benchmark's
+ * eight players fly 32. One past it is drawn by meshes of its own, as every drone was before.
+ */
+export const DRONE_COPIES = 32;
+
+/** A drone's shell: lit, in its type's body colour, and casting a shadow. */
+function shells(): CopiesParams {
+  return {
+    geometry: new THREE.SphereGeometry(DRONE.radius, 20, 14),
+    material: new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.3 }),
+    capacity: DRONE_COPIES,
+    castShadow: true,
+  };
+}
+
+/** Its eye, on its front: unlit, in the colour of what it is doing. */
+function eyes(): CopiesParams {
+  return {
+    geometry: new THREE.BoxGeometry(DRONE.radius * 1.1, DRONE.radius * 0.5, 0.1),
+    material: new THREE.MeshBasicMaterial(),
+    capacity: DRONE_COPIES,
+  };
+}
+
+/** A flat ring round its middle, in its eye's colour. */
+function bands(): CopiesParams {
+  return {
+    geometry: new THREE.TorusGeometry(DRONE.radius * 1.08, 0.025, 8, 28).rotateX(Math.PI / 2),
+    material: new THREE.MeshBasicMaterial(),
+    capacity: DRONE_COPIES,
+  };
+}
+
+/** Where a drone's eye is from its middle: on the front (+z), so you can see where it looks. */
+const EYE_AT = new THREE.Vector3(0, 0, DRONE.radius * 0.9);
+const NO_TURN = new THREE.Quaternion();
+
+/** How a drone's lights are drawn this frame: how far its eye is flared, and its band swollen. */
+interface Lit {
+  flash: number;
+  shot: number;
+}
+
+/**
  * Draws drones as spheres with a glowing eye and band, built from primitives (no models yet), each
  * in its type's colours, a jet under one that is lifting its owner, a beam from one repairing
- * them, and a zap from one to what it stopped. One mesh per drone, kept for the whole game. The
- * state (`lib/drones.ts`, `lib/intercept.ts`) is the only truth; this just reads it.
+ * them, and a zap from one to what it stopped. The state (`lib/drones.ts`, `lib/intercept.ts`) is
+ * the only truth; this just reads it.
+ *
+ * **A drone all there is three copies** (`engine/copies.ts`) of shapes the whole game shares
+ * (`crowd`): its shell, its eye and its band, each one draw call for every drone of every
+ * player. **A drone that fades is drawn by three meshes of its own**, as every drone was before:
+ * see-through, in among the frame's other see-through things in the order of its own middle,
+ * with the programs its first frame made (`letFade`: that frame too is drawn by its own
+ * meshes). So is one the copies have no room for.
  */
 export function createDroneView(
   scene: THREE.Scene,
-  { definitions, glows = false }: DroneViewParams,
+  { definitions, crowd, glows = false }: DroneViewParams,
 ): DroneView {
   /** How much brighter than its colour a powered drone's lights are drawn (`engine/glow.ts`). */
   const brighter = glowOf('eye', glows);
   const looks = new Map(definitions.map((definition) => [definition.id, typeLook(definition)]));
   const firstLook = typeLook(definitions[0]);
 
-  const bodyGeometry = new THREE.SphereGeometry(DRONE.radius, 20, 14);
-  const eyeGeometry = new THREE.BoxGeometry(DRONE.radius * 1.1, DRONE.radius * 0.5, 0.1);
-  // A flat ring round its middle.
-  const bandGeometry = new THREE.TorusGeometry(DRONE.radius * 1.08, 0.025, 8, 28).rotateX(
-    Math.PI / 2,
-  );
+  const shellCopies = crowd.copies('drone-shells', shells);
+  const eyeCopies = crowd.copies('drone-eyes', eyes);
+  const bandCopies = crowd.copies('drone-bands', bands);
+  const eyeSize = new THREE.Vector3();
+  const place = new THREE.Matrix4();
 
   const jetGeometry = jetShape();
   // The beam's glow, a bar along +y one unit long (scaled to its length and turned along it, as
@@ -326,13 +390,13 @@ export function createDroneView(
     });
     const light = new THREE.MeshBasicMaterial({ color: look.lights.idle });
     const root = new THREE.Group();
-    const shell = new THREE.Mesh(bodyGeometry, body);
+    // The shapes the copies are drawn with: a drone drawn on its own is the same drone.
+    const shell = new THREE.Mesh(shellCopies.geometry, body);
     shell.castShadow = true;
-    // On the front (+z), so you can see where it is looking.
-    const eye = new THREE.Mesh(eyeGeometry, light);
-    eye.position.z = DRONE.radius * 0.9;
-    const band = new THREE.Mesh(bandGeometry, light);
-    // Solid until it flies between the camera and her (`engine/fade.ts`).
+    const eye = new THREE.Mesh(eyeCopies.geometry, light);
+    eye.position.copy(EYE_AT);
+    const band = new THREE.Mesh(bandCopies.geometry, light);
+    // See-through for its first frame, which makes what a fade is drawn with (`engine/fade.ts`).
     for (const mesh of [shell, eye, band]) {
       letFade(mesh);
     }
@@ -358,10 +422,13 @@ export function createDroneView(
       type: drone.type,
       look,
       root,
-      body,
-      light,
+      shell,
       eye,
       band,
+      body,
+      light,
+      alone: true,
+      begun: false,
       jet,
       flame,
       thrust: 0,
@@ -478,6 +545,39 @@ export function createDroneView(
     }
   }
 
+  /**
+   * `mesh` as three of the game's copies, where its own meshes would be: `false`, and nothing
+   * drawn, when they have no room.
+   */
+  function copied(mesh: DroneMesh, { flash, shot }: Lit): boolean {
+    const { root, look, light } = mesh;
+    root.updateMatrix();
+    if (!shellCopies.add({ place: root.matrix, color: look.body })) {
+      return false;
+    }
+    eyeSize.set(1 + flash * 0.5, 1 + flash * 1.2, 1);
+    place.compose(EYE_AT, NO_TURN, eyeSize).premultiply(root.matrix);
+    eyeCopies.add({ place, color: light.color });
+    const swell = 1 + shot * 0.3;
+    place.makeScale(swell, swell, swell).premultiply(root.matrix);
+    bandCopies.add({ place, color: light.color });
+
+    return true;
+  }
+
+  /** Have `mesh` drawn by its own meshes (`alone`), or leave it to the copies. */
+  function drawAlone(mesh: DroneMesh, alone: boolean) {
+    if (mesh.alone === alone) {
+      return;
+    }
+    mesh.alone = alone;
+    if (alone) {
+      mesh.root.add(mesh.shell, mesh.eye, mesh.band);
+    } else {
+      mesh.root.remove(mesh.shell, mesh.eye, mesh.band);
+    }
+  }
+
   function draw(mesh: DroneMesh, drawn: DrawParams) {
     const { from, drone, alpha, frameTime, camera, fade, powered, repairing, owner } = drawn;
     const { root, body, light, eye, band } = mesh;
@@ -519,15 +619,21 @@ export function createDroneView(
       // Where a bloom spreads light, its lights are past white: there is light to spread.
       light.color.multiplyScalar(brighter);
     }
-    eye.scale.set(1 + flash * 0.5, 1 + flash * 1.2, 1);
-    // The band swells for a shot only: two drones side by side under her feet have no room.
-    band.scale.setScalar(1 + shot * 0.3);
-
     // One that flies between the camera and the player fades out instead of filling the screen.
     const opacity = droneOpacity(camera.position.distanceTo(root.position), fade);
     root.visible = opacity > 0.01;
     for (const material of [body, light]) {
       showOpacity(material, opacity);
+    }
+
+    // All there, it is three of the game's copies. Its first frame, and while it fades, it is
+    // drawn by its own meshes.
+    drawAlone(mesh, !(mesh.begun && opacity >= 1 && copied(mesh, { flash, shot })));
+    mesh.begun = true;
+    if (mesh.alone) {
+      eye.scale.set(1 + flash * 0.5, 1 + flash * 1.2, 1);
+      // The band swells for a shot only: two drones side by side under her feet have no room.
+      band.scale.setScalar(1 + shot * 0.3);
     }
 
     mesh.jet.visible = mesh.thrust > 0.01;
@@ -608,9 +714,7 @@ export function createDroneView(
       zapGroup.clear();
       scene.remove(zapGroup);
 
-      bodyGeometry.dispose();
-      eyeGeometry.dispose();
-      bandGeometry.dispose();
+      // The shell, the eye and the band are the game's shapes, let go of with its copies.
       jetGeometry.dispose();
       barGeometry.dispose();
       moteGeometry.dispose();

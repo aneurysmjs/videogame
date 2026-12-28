@@ -34,6 +34,11 @@ export interface BenchForm {
    * run before had it.
    */
   guestLights: boolean;
+  /**
+   * Whether each view is timed on its own, for the table of the views' time by what was drawn.
+   * Off unless ticked: timing them is work of its own, in every frame.
+   */
+  viewTimes: boolean;
   seed: string;
 }
 
@@ -66,6 +71,7 @@ export const benchSchema = z.strictObject({
   tier: z.enum(QUALITY_TIERS),
   renderScale: renderScaleSchema,
   guestLights: z.boolean(),
+  viewTimes: z.boolean(),
   seed: seedSchema,
   // It takes what the form holds.
 }) satisfies z.ZodType<unknown, BenchForm>;

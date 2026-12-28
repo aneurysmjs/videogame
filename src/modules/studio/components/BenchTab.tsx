@@ -125,6 +125,15 @@ const STATUS_KEYS: Record<BenchProgress['phase'], StudioMessageKey> = {
   ending: 'workbench.bench.status.ending',
 };
 
+/** The columns of the frame's work: a stage, then each part of its loop, and its copies. */
+const WORK_KEYS: readonly StudioMessageKey[] = [
+  'workbench.bench.col.stage',
+  'workbench.bench.col.rules',
+  'workbench.bench.col.views',
+  'workbench.bench.col.submit',
+  'workbench.bench.col.copies',
+];
+
 /** The table's columns, in order: a stage, its frames, then what they cost. */
 const COLUMN_KEYS: readonly StudioMessageKey[] = [
   'workbench.bench.col.stage',
@@ -149,6 +158,11 @@ const BUDGET_KEYS: Record<keyof typeof BENCH_BUDGET, StudioMessageKey> = {
 /** Seconds as milliseconds, to a hundredth. */
 function ms(seconds: number): string {
   return (seconds * 1000).toFixed(2);
+}
+
+/** Seconds as whole microseconds: what one kind of view costs is too little for milliseconds. */
+function micros(seconds: number): string {
+  return String(Math.round(seconds * 1e6));
 }
 
 /** Several numbers in one cell. */
@@ -230,6 +244,8 @@ export const BenchTab: FC<BenchTabProps> = ({ content, start = startInPage }) =>
       renderScale: '',
       // Off: the eight-player scene as every run before had it.
       guestLights: false,
+      // Off: timing each view is work of its own, in every frame.
+      viewTimes: false,
       seed: '7',
     },
   });
@@ -237,6 +253,7 @@ export const BenchTab: FC<BenchTabProps> = ({ content, start = startInPage }) =>
   const renderer = useWatch({ control, name: 'renderer' });
   const tier = useWatch({ control, name: 'tier' });
   const guestLightsId = useId();
+  const viewTimesId = useId();
   const box = canvasBox(canvas, typeof window === 'undefined' ? 1 : window.devicePixelRatio);
   const scale = Math.min(1, SHOWN_WIDTH / box.width);
   const busy = state.kind === 'running';
@@ -270,6 +287,7 @@ export const BenchTab: FC<BenchTabProps> = ({ content, start = startInPage }) =>
         renderer: settings.renderer,
         quality: qualityOf(settings.tier, settings.renderScale),
         guestLights: settings.guestLights,
+        viewTimes: settings.viewTimes,
         content,
         onProgress(progress) {
           if (session.current === mine) {
@@ -442,6 +460,26 @@ export const BenchTab: FC<BenchTabProps> = ({ content, start = startInPage }) =>
             ]}
           />
         </Field>
+        <Controller
+          name="viewTimes"
+          control={control}
+          render={({ field }) => (
+            <Field orientation="horizontal" className="items-start justify-between gap-3">
+              <div className="flex flex-col gap-0.5">
+                <FieldLabel htmlFor={viewTimesId}>{t('workbench.bench.view_times')}</FieldLabel>
+                <FieldDescription className="text-xs">
+                  {t('workbench.bench.view_times_line')}
+                </FieldDescription>
+              </div>
+              <Switch
+                id={viewTimesId}
+                checked={field.value}
+                disabled={busy}
+                onCheckedChange={field.onChange}
+              />
+            </Field>
+          )}
+        />
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={busy}>
             <PlayIcon />
@@ -554,6 +592,11 @@ const Report: FC<ReportProps> = ({ shown: { result, file, name, images } }) => {
   const { shadows, lights } = quality;
   const { overall } = summary;
   const spread = (times: Spread) => together([ms(times.median), ms(times.p95)]);
+  const every = [...summary.stages, overall];
+  /** The views timed, the costliest over the run first: none where the run timed none. */
+  const timed = Object.entries(overall.viewsBy ?? {})
+    .sort(([, a], [, b]) => b.mean - a.mean)
+    .map(([name]) => name);
 
   return (
     <section aria-label={t('workbench.bench.result')} className="flex flex-col gap-6">
@@ -676,7 +719,7 @@ const Report: FC<ReportProps> = ({ shown: { result, file, name, images } }) => {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {[...summary.stages, overall].map((stage) => (
+            {every.map((stage) => (
               <TableRow key={stage.stage} className="font-mono text-xs tabular-nums">
                 <TableHead scope="row" className="font-sans text-sm">
                   {t(STAGE_KEYS[stage.stage])}
@@ -715,6 +758,74 @@ const Report: FC<ReportProps> = ({ shown: { result, file, name, images } }) => {
           {t('workbench.bench.capped_line')}
         </p>
       </section>
+
+      <section aria-label={t('workbench.bench.work')} className="flex flex-col gap-2">
+        <h2 className="text-sm font-semibold">{t('workbench.bench.work')}</h2>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              {WORK_KEYS.map((column) => (
+                <TableHead key={column} className="h-auto py-2 align-bottom whitespace-normal">
+                  {t(column)}
+                </TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {every.map((stage) => (
+              <TableRow key={stage.stage} className="font-mono text-xs tabular-nums">
+                <TableHead scope="row" className="font-sans text-sm">
+                  {t(STAGE_KEYS[stage.stage])}
+                </TableHead>
+                <TableCell>{spread(stage.rules)}</TableCell>
+                <TableCell>{spread(stage.views)}</TableCell>
+                <TableCell>{spread(stage.submit)}</TableCell>
+                <TableCell>
+                  {together([Math.round(stage.counts.copies.mean), stage.counts.copies.most])}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </section>
+
+      {timed.length > 0 && (
+        <section aria-label={t('workbench.bench.views_by')} className="flex flex-col gap-2">
+          <h2 className="text-sm font-semibold">{t('workbench.bench.views_by')}</h2>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="h-auto py-2 align-bottom whitespace-normal">
+                  {t('workbench.bench.col.view')}
+                </TableHead>
+                {every.map(({ stage }) => (
+                  <TableHead key={stage} className="h-auto py-2 align-bottom whitespace-normal">
+                    {t(STAGE_KEYS[stage])}
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {timed.map((name) => (
+                <TableRow key={name} className="font-mono text-xs tabular-nums">
+                  {/* A view's name is the code's own, as a checks' report is: not translated. */}
+                  <TableHead scope="row">{name}</TableHead>
+                  {every.map(({ stage, viewsBy }) => (
+                    <TableCell key={stage}>
+                      {viewsBy?.[name]
+                        ? together([micros(viewsBy[name].median), micros(viewsBy[name].p95)])
+                        : micros(0)}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <p className="max-w-prose text-xs text-muted-foreground">
+            {t('workbench.bench.views_by_line')}
+          </p>
+        </section>
+      )}
 
       <div>
         <a href={file} download={name} className={buttonVariants({ variant: 'outline' })}>

@@ -1,6 +1,8 @@
 import type * as THREE from 'three';
+import type { Crowd } from '@/modules/game/engine/crowd';
 import type { LightPool } from '@/modules/game/engine/lightPool';
 import type { PhysicsWorld } from '@/modules/game/engine/physicsWorld';
+import type { ViewMeter } from '@/modules/game/engine/viewMeter';
 import type { GameSetup } from '@/modules/game/lib/step/setup';
 import type { GameState } from '@/modules/game/lib/step/state';
 import type { Tuning } from '@/modules/game/lib/tuning';
@@ -63,6 +65,17 @@ export interface OverlayParams {
    * of its own, lit by the same rule as the game's (the benchmark's other players, when told).
    */
   lights: LightPool;
+  /**
+   * The game's copies (`engine/crowd.ts`): what is drawn over a game adds its drones and its
+   * shots to the shapes the game's own are drawn with, and the game shows them all once a
+   * frame, after it and its overlay have drawn.
+   */
+  crowd: Crowd;
+  /**
+   * What times each view where the game is told to (`engine/viewMeter.ts`): views drawn over
+   * the game are timed with its own, name by name. `null` in every game but a benchmark's.
+   */
+  meter: ViewMeter | null;
 }
 
 /** Makes a view drawn over a game: synced after the game's own views, released with the game. */

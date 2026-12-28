@@ -333,7 +333,9 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
   is more than the frame took, see [workbench.md](workbench.md)'s "Phase 3 held against it"),
   steps per frame, draw calls and, of them, those into the sun's shadow map ("Shadow draws",
   `DrawnCounts.shadowDraws`: every caster once more; 0 on three.js's new renderer, which does
-  not count them apart),
+  not count them apart), what the last frame drew as copies of one shape ("Copies drawn",
+  `Crowd.count`: drones, shots, tracers and impacts, the same on either renderer; see
+  [docs/game/content.md](game/content.md)'s "What there are many of is drawn in copies"),
   triangles, geometries and textures (`Drawer.counts`: the renderer's own `info`), pieces alive and the triangles they hold,
   the laser's last cut, the rays of its costliest step since the last report, and model bytes
   fetched. `GameEvents.onStats` reports it every `STATS.every` seconds (`lib/stats.ts`);

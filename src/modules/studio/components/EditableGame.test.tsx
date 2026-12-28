@@ -142,6 +142,7 @@ const STATS: GameStats = {
   lighting: lightingOf(QUALITIES.medium, false),
   drawCalls: 84,
   shadowDraws: 41,
+  copies: 36,
   triangles: 123_456,
   geometries: 40,
   textures: 12,

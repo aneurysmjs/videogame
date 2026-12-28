@@ -488,8 +488,13 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     shots are launched, and their hits go to the damage resolver together with the player's,
     each its type's weapon's damage. Each type's shots are a `Flight` of their own, drawn by a
     `createShotView` of their own in its weapon's `shot` look (a type with no weapon has none);
-    `createDroneView(scene, { definitions })` draws each drone in its type's colours, and
-    draws one again when its type changes.
+    `createDroneView(scene, { definitions, crowd, glows })` draws each drone in its type's
+    colours, and draws one again when its type changes. A drone that is all there is three
+    copies of the game's shapes (`engine/crowd.ts`: its shell, its eye, its band, each one
+    draw call for every drone of the game, and the shells one more into the sun's shadow
+    map); one fading between the camera and her is drawn by three meshes of its own as it
+    always was, and so is one past `DRONE_COPIES` (32). See
+    [content.md](content.md)'s "What there are many of is drawn in copies".
   - Drones can't be hit and block nothing: enemies, bolts and the player's aim ignore them.
   - **Two of them lift her on a jump made in the air** (`DroneOwner.lifted`, from
     `risingOnAirJump`; `Drone.lifting`). It is a look: the jump is the physics', made on the

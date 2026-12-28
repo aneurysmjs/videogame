@@ -189,7 +189,10 @@ editor.
     4, see "How much of the picture is drawn is a tier" there) and Render scale
     (`renderScaleSchema`: empty for the tier's own, or a number from 0.5 to 2 which multiplies
     the pixel ratio the game draws at; the canvas keeps the pixels picked, so a scale of 0.5
-    draws a quarter of them and the browser stretches them). Run the benchmark starts a run,
+    draws a quarter of them and the browser stretches them) and Time each view (off as it
+    opens: the game then reads the clock round every view, `CreateGameParams.timeViews`, for
+    the report's table of the views' time by what is drawn; that is work of its own in every
+    frame, so a run that judges the frame's time leaves it off). Run the benchmark starts a run,
     and Stop calls it off. Its engine is loaded on the first run, and three.js's new renderer
     on the first run that picks it.
   - **A run is a timedemo.** Its game is made with `frameTime: STEP` (see
@@ -278,10 +281,21 @@ editor.
     it was fitted, `null` for none; `quality.lights`, the pool; `quality.lighting`, `tier`, or
     `renderer` where three.js's new renderer drew those a game always had in their place;
     `guestLights`; and `shadowDraws` in each stage's counts and in the samples;
+    and 5 since it names what was drawn as copies of a shape, `copies` in each stage's counts
+    and in the samples, and whether each view was timed, `viewTimes`, with each stage's
+    `viewsBy` where they were;
     and with every frame's numbers as
     columns, `benchSamples`, to work them out again). The report says the same on its lines
     "Quality", "Passes", "Sun's shadows" and "Lights thrown at once", and its table has a
-    column of the shadow draws beside the draw calls. `commit` is `null` in a file from the
+    column of the shadow draws beside the draw calls. A second table, "The frame's work part
+    by part", gives the rules, the views and the draw each at its median and its 95th
+    percentile stage by stage, with the copies drawn (phase 6 of the rendering plan: the
+    numbers that phase is held to). A third, "The views' time by what is drawn", is there
+    only for a run that timed each view: a row a kind of view (`player`, `enemies`, `drones`,
+    `shots`, `tracers`, `rockets`, `grenades`, `targeting`, `explosions`, `backblasts`,
+    `pieces`, `beam`, `heat`, `chargeLaser`, every player's views of a kind together, and the
+    game's own `lights` and `copies`), a column a stage, the median and the 95th percentile
+    in microseconds, the costliest first. `commit` is `null` in a file from the
     tab: the build does not name its commit. A renderer that cannot start, or loses its device,
     ends the run, which says why.
   - **Eight players** (`benchSeats`, `guestSetup`, `createBenchGuests`): the game as above, and
@@ -835,6 +849,394 @@ editor.
       35,115; all the JavaScript is 2,925 more.
     - **Not driven**: Firefox, Safari and a phone. The sixteen lights were never all lit at
       once (13 at most), and one run stands behind each 3840 × 2160 cell.
+  - **Phase 6 held against it** (2026-12-28; effects and crowds at scale, see
+    [docs/game/content.md](game/content.md)'s "What there are many of is drawn in copies"):
+    the baseline's commit (`b8cbe7f`) and this tree, each built as its site is built, each
+    on a static server of its own, played in headless Chrome, full length, seed 7. **Eight
+    players are 146 draws a frame where they were 236 and one player 58 where there were 99;
+    with the cap off the page's submit is 0.27 ms a frame less at the median for eight
+    players and 0.15 for one; at 60 a second each tier meets, at the middle of its runs,
+    every line of the budget `main`'s meets, at 1920 × 1080 and for High at a render scale
+    of 0.5 at 3840 × 2160; the frames differ from `main`'s in a few hundred pixels, accepted
+    as they are on 2026-12-28; no particle effect was moved.** Counts and pixels are from a
+    fixed clock and repeat to the digit. Numbers in pairs are `main`'s, then this tree's. The
+    timed runs are on mains power, from a queue that stops itself off the mains: the laptop
+    was on battery until 12:03, from 12:21 to 12:24 and from 13:27 to 15:07, and on the
+    mains from then to the last run at 19:17. What was run on battery is a preview kept
+    apart, and none of it is quoted below. A pair is `main` and this tree one after the
+    other, the first of the two changing from pair to pair.
+    - **Where the draws came from**, on `main`, counted draw by draw with eight players on
+      Medium (236 a frame, 124 of them into the shadow map): the drones 65 (31 into the
+      map), the enemies 59 (34), the level 43 (27; 38 of them plain blocks), the eight
+      players 39 (23), the pieces of cuts 10 (7), the interface 7, the particles 5.5 (blasts
+      2.8, the rockets' smoke 1.2, backblasts 0.7, a hot barrel 0.6, the grenades' smoke
+      0.2), rockets 2.3, impacts 1.1, the scope's lens 0.9, grenades 0.8, tracers 0.3, shots
+      in flight 0.2. The lasers' sparks and the bright lines of their cuts, two instanced
+      meshes a player shown with nothing in them, are about 18 more calls a frame that set a
+      program and draw nothing (no draw call counted). For one player, 99 (52): the level
+      43, the enemies 24, the drones 13, the pieces 8, her 5. Low is Medium less the shadow
+      map's (112 and 47). High is Medium and 19 more: 2 blocks more into its fitted map and
+      the pipeline's own 17 (256 and 119).
+    - **What it draws now**, a frame after the warm-up, on average and at most:
+
+      | Tier, players | Draws, `main` | Draws, this tree | Into the shadow map | Triangles         | Copies     |
+      | ------------- | ------------- | ---------------- | ------------------- | ----------------- | ---------- |
+      | Low, one      | 47.1 · 98     | 32.3 · 81        | none                | 75,370 → 75,657   | 6.8 · 16   |
+      | Low, eight    | 112.2 · 214   | 75.0 · 149       | none                | 256,837 → 280,756 | 89.8 · 113 |
+      | Medium, one   | 99.3 · 192    | 58.2 · 149       | 52.2 → 26.0         | 136,957 → 137,269 | 6.8 · 16   |
+      | Medium, eight | 236.2 · 372   | 146.2 · 259      | 124.0 → 71.2        | 472,665 → 496,609 | 89.8 · 113 |
+      | High, one     | 118.6 · 209   | 75.6 · 164       | 54.2 → 26.0         | 136,999 → 137,286 | 6.8 · 16   |
+      | High, eight   | 255.6 · 389   | 163.5 · 274      | 126.0 → 71.3        | 472,707 → 496,627 | 89.8 · 113 |
+
+      By stage with eight players on Medium: the patrol 183 and 112, the firefight 228 and
+      136, the heavy stage 295 and 185, the aftermath 216 and 140. The drones are 11.8 draws
+      a frame where they were 65.3 (3.6 into the map where there were 31.3): three for every
+      drone that is all there and one into the map, then three and one more for each drone
+      fading by the camera, one or two of the thirty-two at a time. The level is 6.7 where
+      it was 42.8. Shots in flight, tracers and impacts were 1.6 together and are 1.4.
+
+    - **How fast, the cap off**, on mains power, `main` and this tree in turns: twelve pairs
+      on Medium (seven, then the five rounds of the parts' queue), seven on High, two on
+      Low. The middle of each site's runs, `main` → this tree, times in ms:
+
+      | Tier, players | Frames a second | The page's work, median | Its 95th percentile | Rules, median | Views, median | Submit, median | Submit, 95th percentile |
+      | ------------- | --------------- | ----------------------- | ------------------- | ------------- | ------------- | -------------- | ----------------------- |
+      | Low, one      | 605 → 630       | 1.09 → 0.98             | 2.72 → 2.68         | 0.18 → 0.17   | 0.24 → 0.23   | 0.52 → 0.43    | 2.17 → 2.15             |
+      | Low, eight    | 283 → 317       | 2.95 → 2.59             | 5.40 → 4.99         | 0.54 → 0.51   | 1.06 → 0.99   | 1.26 → 1.02    | 2.13 → 1.83             |
+      | Medium, one   | 478 → 494       | 1.58 → 1.43             | 3.20 → 3.15         | 0.23 → 0.22   | 0.28 → 0.28   | 0.85 → 0.70    | 2.55 → 2.54             |
+      | Medium, eight | 248 → 262       | 3.41 → 3.18             | 5.90 → 5.64         | 0.59 → 0.57   | 1.20 → 1.21   | 1.56 → 1.31    | 2.59 → 2.31             |
+      | High, one     | 266 → 274       | 3.27 → 3.21             | 5.19 → 5.23         | 0.31 → 0.30   | 0.39 → 0.39   | 2.46 → 2.40    | 4.38 → 4.43             |
+      | High, eight   | 184 → 211       | 4.82 → 4.10             | 7.41 → 6.66         | 0.74 → 0.65   | 1.37 → 1.33   | 2.65 → 2.02    | 3.97 → 3.37             |
+
+      **The fall is in submit, and the rules and the views are level.** For eight players on
+      Medium submit is 0.27 ms less at the median and 0.29 at the 95th percentile, lower in
+      twelve pairs of twelve, and 17 frames a second more (ten of twelve); for one player
+      0.15 ms less at the median, in twelve of twelve. By stage with eight players, submit
+      at the median: the patrol 1.18 → 1.03, the firefight 1.61 → 1.32, the heavy stage
+      2.08 → 1.80, the aftermath 1.39 → 1.23; the views 1.16, 1.16, 1.38 and 1.24 on both.
+      On High with the cap off the card is the slower of the two, and the page waits for it
+      inside submit: its fall there is not the draws' alone. There the GPU's timer reads
+      frames that overlap, and more of them as they come faster (11.08 → 17.61 ms at the
+      95th percentile for eight on High): it is no measure with the cap off.
+
+    - **Each part's time on its own**, Medium, the cap off, five rounds on mains power with
+      every site in turn (`main`, every part off, the blocks, the drones, the shots with the
+      tracers and the impacts, all of them). Eight players, the middle of five runs, and the
+      middle of the five differences from `main` in its own round:
+
+      | On                      | Draws a frame, average · most | Frames a second | Submit, median   | Submit, 95th percentile | The page's work, 95th percentile |
+      | ----------------------- | ----------------------------- | --------------- | ---------------- | ----------------------- | -------------------------------- |
+      | `main`                  | 236.2 · 372                   | 249             | 1.54             | 2.58                    | 5.85                             |
+      | Nothing                 | 236.2 · 372                   | 245             | 1.58 (0.05 more) | 2.57 (level)            | 5.89 (0.05 more)                 |
+      | The blocks              | 200.2 · 333                   | 251             | 1.47 (0.06 less) | 2.45 (0.10 less)        | 5.80 (0.05 less)                 |
+      | The drones              | 182.4 · 298                   | 250             | 1.44 (0.10 less) | 2.48 (0.10 less)        | 5.77 (0.10 less)                 |
+      | Shots, tracers, impacts | 236.0 · 372                   | 245             | 1.57 (0.03 more) | 2.58 (level)            | 5.98 (0.08 more)                 |
+      | All                     | 146.2 · 259                   | 262             | 1.31 (0.27 less) | 2.31 (0.29 less)        | 5.64 (0.27 less)                 |
+
+      With every part off the tree draws what `main` draws, and its page works 0.09 ms more
+      at the median for eight players in four rounds of five (0.05 of it in submit, 0.03 in
+      the views) and nothing more for one player; why was not looked for. Against that
+      build, the blocks take 0.11 ms off submit at the median and the drones 0.15, in five
+      rounds of five each. **The shots, tracers and impacts take off nothing told from
+      noise**: 0.2 draws a frame on average, and the frame with the most draws has none of
+      them. What they change is the most of them at once (27 draws on `main`, 2 here) and
+      that nothing is made as an impact lands. The three were switched together: a bar
+      serves a shot and a tracer alike. For one player the blocks are the whole fall: submit
+      0.85 → 0.73 at the median with them alone and 0.70 with all, the drones 0.83, the
+      shots 0.86 (99.3 draws a frame on `main`, 63.3 with the blocks, 94.3 with the drones,
+      99.2 with the shots). The blocks are 274 triangles and one program more, the drones
+      23,091 triangles and three programs more with eight players, the shots two programs
+      more.
+
+    - **The views by what is drawn**, timed one by one on this tree (the Benchmark tab's
+      Time each view; three runs a scene on mains power, Medium, the cap off; the clock's
+      step in an isolated page is 5 microseconds). A frame's median · 95th percentile in
+      microseconds, every player's views of a kind together:
+
+      | View                        | Eight players, a whole run | Eight, the heavy stage | One player, a whole run | One, the heavy stage |
+      | --------------------------- | -------------------------- | ---------------------- | ----------------------- | -------------------- |
+      | Enemies                     | 420 · 545                  | 430 · 555              | 150 · 255               | 175 · 300            |
+      | The players                 | 370 · 470                  | 340 · 495              | 60 · 115                | 70 · 125             |
+      | Drones                      | 65 · 90                    | 65 · 95                | 10 · 25                 | 10 · 25              |
+      | Hot barrels' smoke          | 65 · 90                    | 70 · 100               | 10 · 20                 | 10 · 25              |
+      | Blasts                      | 35 · 195                   | 135 · 235              | 5 · 65                  | 20 · 105             |
+      | Rockets and their smoke     | 45 · 95                    | 70 · 115               | 5 · 25                  | 15 · 40              |
+      | The salvo's aim             | 20 · 295                   | 30 · 415               | 0 · 5                   | 0 · 175              |
+      | Grenades and their smoke    | 25 · 70                    | 40 · 95                | 5 · 10                  | 5 · 30               |
+      | The laser's beam and sparks | 20 · 75                    | 45 · 95                | 5 · 25                  | 5 · 60               |
+      | Backblasts                  | 20 · 55                    | 40 · 70                | 5 · 20                  | 5 · 30               |
+      | The charge's laser          | 25 · 40                    | 25 · 40                | 5 · 10                  | 5 · 10               |
+      | Shots in flight             | 15 · 30                    | 15 · 25                | 5 · 10                  | 5 · 10               |
+      | Pieces of cuts              | 10 · 25                    | 15 · 30                | 0 · 10                  | 5 · 15               |
+      | The copies' buffers         | 5 · 10                     | 5 · 10                 | 5 · 10                  | 5 · 10               |
+      | Tracers                     | 5 · 15                     | 5 · 10                 | 0 · 5                   | 0 · 5                |
+      | The pool of lights          | 5 · 10                     | 5 · 10                 | 0 · 5                   | 5 · 10               |
+      | All views                   | 1,270 · 1,805              | 1,455 · 2,090          | 285 · 570               | 375 · 750            |
+
+      **So no particle effect was moved to the vertex shader.** The six that place particles
+      (blasts, rockets, grenades, backblasts, hot barrels, the beam) are 0.4 ms of a frame
+      together for eight players at the heavy stage's medians, where the page works 4.6 ms
+      and 6.5 at the 95th percentile against a line of 8, and 0.06 ms for one player. Moving
+      them all would move no line of the budget and no count (a kind of layer is one draw
+      already). Two thirds of the views' time is the characters: posing 5 enemies and 8
+      players, which no part of this phase touches.
+
+    - **At 60 a second, against the budget**, on mains power, `main` and this tree in turns:
+      seven pairs on Medium and on High, four on Low with eight players and two with one.
+      The middle of each site's runs, `main` → this tree, in ms, each beside its line:
+
+      | Tier, players | The page's work, 95th percentile (8) | The GPU's timer, 95th percentile (10) | The longest frame (50) | Runs with every line `main` meets met |
+      | ------------- | ------------------------------------ | ------------------------------------- | ---------------------- | ------------------------------------- |
+      | Low, one      | 5.65 → 5.57                          | 2.75 → 2.74                           | 49.2 → 49.9            | 2 of 2 → 2 of 2                       |
+      | Low, eight    | 5.72 → 5.56                          | 5.04 → 5.34                           | 47.8 → 46.4            | 4 of 4 → 4 of 4                       |
+      | Medium, one   | 5.87 → 5.80                          | 4.26 → 4.42                           | 48.5 → 48.2            | 7 of 7 → 6 of 7                       |
+      | Medium, eight | 5.99 → 5.76                          | 8.17 → 7.14                           | 47.9 → 47.1            | 7 of 7 → 6 of 7                       |
+      | High, one     | 5.61 → 5.65                          | 16.44 → 16.72                         | 46.2 → 47.8            | 7 of 7 → 6 of 7                       |
+      | High, eight   | 6.46 → 6.03                          | 17.41 → 17.00                         | 48.9 → 48.4            | 7 of 7 → 6 of 7                       |
+
+      Every frame comes on time on both (16.67 ms from one to the next at the 95th
+      percentile in every run). **At the middle of its runs each tier meets every line
+      `main`'s meets**, and High misses the GPU's line by this timer on both, as it did. The
+      page's work is lower in seven pairs of seven for eight players on Medium (0.19 ms) and
+      on High (0.44) and for one on Medium (0.08), and level for one on High (0.03 more,
+      lower in two of seven). The GPU's timer is 1.00 ms lower for eight on Medium, in seven
+      pairs of seven, and 0.37 lower on High (five of seven). **For one player it is a
+      little higher**: 0.14 ms on Medium, in seven pairs of seven, and 0.40 on High (six of
+      seven), where the line is missed by 6 ms on both; for eight on Low 0.40 higher, in
+      three pairs of four. Why was not found; behind the fence, where a frame's wait is its
+      own, the card's wait is not told apart (below).
+
+    - **The longest frame is the cut's on both** (step 2506: 41 to 47 ms of rules, which are
+      `main`'s byte for byte), three refreshes of the screen long. Over `main`'s 28 runs on
+      Medium and High it is 45.6 to 50.1 ms, on its line. Over this tree's it is 46.2 to
+      50.1 in 24, and **52.2 to 53.5 in one run of seven in each of the four cells**: in
+      those four the cut's own rules ran about 5 ms longer than in the cell's other runs
+      (46.7 and 47.4 ms with eight players where the others ran 41.3 to 42.8, 51.0 and 49.9
+      with one where they ran 43.2 to 47.4), after thirty steps that ran as they always do.
+      Rules that run 3 ms or more past their usual come on some step about as often on both
+      sites (0.46 steps a run over `main`'s 106 runs of every measure, 0.60 over this tree's
+      104), and one fell on the cut on `main` with the cap off (52.1 ms). Over every run at
+      60 a second on mains power, both sizes and every tier, the longest frame is over its
+      line in 3 of `main`'s 48 runs (50.2, 50.2 and 53.4 ms) and in 5 of this tree's 48;
+      phase 3 found its base over in 2 runs of 18 and its tree in 3. Whether four of 28
+      against none of 28 in these four cells is more than that was not settled. The other
+      frames with a name are level: the first blast (2153) 12.4 and 11.9 ms of work for
+      eight on Medium, 13.9 and 14.3 for one; step 2399 17.7 and 18.1, 20.5 and 19.8; on
+      High 11.1 and 11.5, 13.4 and 13.8, then 17.1 and 15.4, 18.8 and 17.7, with one program
+      fewer made there.
+    - **At 60 a second the rules and the views read longer on this tree at the 95th
+      percentile though neither changed** (the views 2.01 → 2.32 ms for eight on Medium, in
+      seven pairs of seven; level with the cap off and behind the fence). Frame by frame it
+      is a share of frames in which every part runs slower together, the unchanged rules
+      too: in the firefight 9.0% of this tree's frames against 1.1% of `main`'s have views
+      over 1.4 times `main`'s middle on that step, and in them the rules take 1.45 times as
+      long, the views 1.74 and submit 1.10 (it is 0.84 otherwise). With the cap off 0.8% and
+      0.7% of frames are such, behind the fence 0.1% and 0.0%. So at 60 a second the split
+      of a frame's work is read with the cap off, as above, and the budget's line is the
+      whole page's work, which fell.
+    - **Behind the fence** (the card waited for after every frame, so a wait is one frame's
+      own), on mains power, the same pairs. The card's wait at the median and at the 95th
+      percentile, and the page's own part of the frame at its 95th percentile, `main` → this
+      tree, in ms:
+
+      | Tier, players | The card's wait, median | Its 95th percentile (10) | Pairs with this tree's lower | The page's part, 95th percentile |
+      | ------------- | ----------------------- | ------------------------ | ---------------------------- | -------------------------------- |
+      | Low, one      | 3.19 → 3.38             | 4.29 → 4.43              | 1 of 4                       | 3.06 → 2.64                      |
+      | Low, eight    | 4.13 → 4.08             | 5.90 → 5.81              | 2 of 4                       | 5.20 → 5.02                      |
+      | Medium, one   | 4.28 → 4.21             | 5.90 → 5.78              | 4 of 7                       | 2.72 → 2.55                      |
+      | Medium, eight | 5.40 → 5.52             | 7.77 → 7.94              | 3 of 7                       | 5.72 → 5.54                      |
+      | High, one     | 6.59 → 6.67             | 9.48 → 9.63              | 3 of 7                       | 3.01 → 2.79                      |
+      | High, eight   | 7.35 → 7.48             | 10.39 → 10.80            | 3 of 7                       | 6.48 → 6.15                      |
+
+      The page hands its frame over sooner in every pair on Medium and High. **The card's
+      wait is not told apart**: the pairs' differences go both ways and two runs of one site
+      differ by more (for eight on High 9.83 to 10.93 ms on `main` and 9.74 to 11.18 here,
+      on the line of 10 on both as phase 5 found it). On Medium and High the frame from its
+      start to the card's end, the page's part and the wait together, is 0.15 to 0.32 ms
+      shorter on average, in 25 pairs of 28. **On Low** (four pairs a scene) the first two
+      pairs read the wait 0.2 to 0.4 ms longer here in both scenes. Two pairs more with
+      eight players read it 0.5 shorter. For one player it is longer in three pairs of four,
+      by 0.2 ms, where `main`'s own runs move by as much (3.13 to 3.38 ms at the median),
+      and no part is behind it: with one part on at a time, two rounds in opposite orders,
+      the wait at the median is 3.14 and 3.18 with every part off, 3.11 and 3.38 with the
+      blocks, 3.25 and 3.39 with the drones, 3.08 and 3.27 with the shots, 3.11 and 3.37
+      with all.
+
+    - **3840 × 2160**, on mains power. **High at a render scale of 0.5**, the cell the phase
+      is held to: four pairs behind the fence and at 60 a second, three with the cap off.
+      With the cap off 186 → 198 frames a second for eight players and 276 → 282 for one.
+      Behind the fence the card waits 7.24 → 7.32 ms at the median and 9.86 → 9.87 at the
+      95th percentile for eight (9.83 to 10.01 over `main`'s runs, 9.84 to 10.34 over this
+      tree's) and 6.42 → 6.40 and 8.45 → 8.73 for one: under the line of 10 on both. At 60 a
+      second the page's work is 6.51 → 6.07 ms and 5.59 → 5.58 at the 95th percentile, the
+      GPU's timer 17.27 → 16.79 and 16.52 → 16.67 (missed on both, as at 1920 × 1080), and
+      the longest frame 49.3 → 49.4 and 47.4 → 48.1 (the cut; over its line in one of this
+      tree's four runs with eight players, 51.5). **Medium**: with the cap off, where the
+      card is the limit and frames a second are the measure, five pairs: 192.8 → 196.8 for
+      one player, 4 more here in five pairs of five, and 161.8 → 163.1 for eight (more in
+      four of five). Behind the fence 9.76 → 9.82 and 13.20 → 13.03 ms for eight (two
+      pairs). **For one player the wait behind the fence reads at levels** (eight pairs):
+      `main`'s runs at 8.1 ms at the median (three) or 8.7 to 8.9 (five), this tree's at 8.1
+      (two), 8.6 (one) or 9.3 to 9.6 (five). So 8.72 → 9.26 at the middle of the runs and
+      11.50 → 12.77 at the 95th percentile, longer here in five pairs of eight and shorter
+      in three. The higher level is not something this tree draws: the build with every part
+      off makes `main`'s own WebGL calls, counted by name over a run (2.59 million), and
+      read 9.40 and 9.64, where the build with the drones alone read 8.12 and 8.64. What
+      sets the level was not found. At 60 a second the GPU's timer is 13.97 → 14.47 ms for
+      eight (two pairs, over the line on both) and 9.68 → 9.98 for one, on the line: 9.53
+      and 9.84 on `main`, 10.29 and 9.68 here, where phase 5 read `main` at 10.06. **Low**,
+      two pairs behind the fence and one otherwise: 229 → 245 and 318 → 329 frames a second
+      with the cap off; behind the fence 7.48 → 7.46 and 10.71 → 10.84 ms for eight,
+      6.08 → 5.93 and 8.83 → 9.11 for one; at 60 a second the GPU's timer 11.53 → 13.10 for
+      eight (over the line on both) and 7.23 → 7.34 for one. **High at 1**, one pair, `main`
+      first: 73 → 74 and 80 → 82 frames a second; behind the fence 13.99 → 14.04 and
+      16.75 → 17.04 for eight, 13.15 → 13.11 and 15.81 → 15.86 for one. On neither site is the
+      GPU's line in reach there (its timer reads 34 to 50 ms), as before.
+    - **Ready to play**, from the page's start to the first step, the middle of every run on
+      mains power: Medium 4.25 → 4.24 s for eight players and 2.70 → 2.73 for one (26 runs a
+      site), High 4.32 → 4.27 and 2.73 → 2.75, Low 4.08 → 4.10 and 2.63 → 2.65. Not told
+      apart: two runs of one site differ by 0.2 to 0.6 s.
+    - **With the cap off the longest frames are the ones that make a program late, and they
+      are longer here**: for one player 89.5 → 126.9 ms on Medium (steps 2153 and 2393),
+      143.8 → 206.6 on High and 110.0 → 139.5 on Low; for eight on High 49.7 → 111.8 (steps
+      1299 and 2153), and on Medium the cut on both (48.2 → 47.9). The build with the blocks
+      alone has them (119 and 122 ms where `main`'s are 80 and 89). The same frames are
+      level where the page does not outrun the card: behind the fence 8.6 and 7.5 ms on step
+      2153 and 11.1 and 11.7 on 2393 for one player on Medium, and at 60 a second 13.9 and
+      14.3, 16.8 and 19.6 with their ranges overlapping. With the cap off a frame that links
+      a program waits for every frame the page has queued before it, as phase 0 recorded,
+      and a page that works less queues more. No player runs with the cap off.
+    - **The copies are the game's** (`createCrowd`): the benchmark's seven guests are given
+      the host's crowd as they are given its pool of lights, so all eight players' drones
+      are in the same three meshes. A game of one makes the same crowd and fills it with
+      four.
+    - **One mesh serves every look** of a shot, a tracer and an impact: a look is a size and
+      a colour, which a copy has. A mesh a look would be as many draws as looks in flight
+      for the same triangles, and as many programs' worth of state to set.
+    - **An impact's material.** On `main` each impact makes a `MeshBasicMaterial` and a mesh
+      and lets go of both 0.15 s later: 9 ms of a run of eight players in the material's
+      making (2.7 microseconds a frame, from a sampling profile on the dev server), and
+      three.js asks its program cache 1,185 times in a run where this tree asks 875. No
+      program is compiled either way. Here a flash is a copy: nothing is made as it lands.
+    - **A drone that fades** is drawn by its own three meshes, as every drone was: its
+      see-through materials, its place among the frame's see-through things and its programs
+      are `main`'s, and its first see-through frame makes none in a fight (the late programs
+      below are `main`'s). So is a drone on its first frame, and one past the capacity.
+    - **The order of see-through things.** The flashes are one mesh, and one mesh has one
+      place: before every other see-through thing (`IMPACTS_FIRST`), the flashes among
+      themselves farthest first. With their middle as the place instead (three.js's own way)
+      the frame of step 1500 differed from `main`'s in 1,174 pixels; first, in 352.
+    - **Culling.** A set of copies is never culled (`frustumCulled` off): with eight players
+      the card is handed 24,000 triangles a frame more (5%), 23,000 of them drones out of
+      view, and clips them. The merged blocks are drawn whenever any of the level is in
+      view: 274 triangles more. Neither shows in the card's time: where the card is the
+      limit (3840 × 2160 with the cap off) the frames a second are level or a little up.
+    - **Capacity**: 32 drones, 64 bars, 64 flashes, made with the game. The eight-player
+      scene has 32, 8 and 19 at their most. A drone past it is drawn by its own meshes; a
+      bar or a flash past it is not drawn (`add` answers `false`), and tests hold both.
+    - **What read a mesh a block, a drone or a shot**: nothing outside their own views. The
+      beam meets enemies' posed meshes and the level's boxes as rules (
+      `engine/beamMeet.ts`), the camera and the physics debug view read the level's boxes
+      and Rapier's colliders, the scope's lens draws the scene again (the copies are in it),
+      the Level tab draws a map of its own (`LevelMap`), and the Arena and Camera tabs are
+      the game. A block that names a prop keeps its own box until its model is in.
+    - **Paused and at a quarter speed.** The views are brought up to date every frame, so a
+      copy is added again every frame whatever the clock does. Held on 11 more frames a tier
+      and scene (paused 12 frames at steps 1506, 1560, 2161 and 2520; frames 6 and 26 at a
+      quarter speed from steps 1300, 2177 and 2396, and frame 90 from 2177): with every part
+      off they are `main`'s to the pixel, and with them on they differ as the running frames
+      do.
+    - **Programs.** Before the first step Medium links five more (the merged blocks', the
+      shells', their shadow's, one for the eyes, the bands and the bars together, the
+      flashes'), Low and High four. After the warm-up Medium and Low make what `main` makes
+      on the same steps (8 and 7 programs: steps 1299 or 1559, 2153, 2154, 2177, 2393 and
+      2399), and High five where `main` makes six: the shadow program of the grenades'
+      shells, made as the first grenade flies, is now the drones' shells', made at load.
+      Over a run of eight players three.js looks a program up 11,754 times where `main` does
+      12,397, sets one 613,744 times where `main` does 958,595, and asks for a shadow's
+      material 269,185 times against 467,508.
+    - **On the GPU**, two games in a row, each let go of twice, with a resize at step 700
+      for one player (Medium and High) and without one for eight: what is left is what
+      `main` leaves (both contexts lost, nothing thrown, the second game's fingerprint the
+      first's). A game of eight holds 2,003 buffers on the card where `main`'s holds 2,337,
+      and one player's 373 against 495.
+    - **Fingerprints**, `main`'s then this tree's (they count draw calls and triangles, so
+      every one moves): Low `fd43d79c` and `26c18753` for one player, `350c2c83` and
+      `e126c662` for eight; Medium `5931ab03` and `e1190a6a`, `999a4de1` and `5e16d03c`;
+      High `c6a903eb` and `377225f6`, `d64b1459` and `cdfacfed`. With every part off they
+      are `main`'s.
+    - **The picture, against `main`'s same tier**, on a fixed clock at 1920 × 1080: 16
+      marked frames and the 11 paused and slowed ones, one player and eight, the shipped
+      look and "As it was" for the marked ones: 86 frames a tier. With every part off, every
+      frame held is `main`'s to the pixel (Medium and High). With them on, 2 of 86 are on
+      each tier, and the rest differ in three ways, **accepted as they are on 2026-12-28**
+      (decided, below):
+      - **A block's foot on a grid line.** The floor's grid lines lie in the planes of the
+        faces of blocks that stand on them: a line and a face at the same depth, on `main`
+        too. Which of the two shows along the foot now falls differently, since the merged
+        mesh's corners are worked out in other arithmetic. Up to 580 pixels of a frame, most
+        by more than 8 levels of 255, and most of what differs: with the grid hidden on both
+        sites the frame of step 1560 differs in 1 pixel where it differed in 554.
+      - **An edge or a level of shading.** A block's or a drone's outline crosses one of a
+        pixel's four samples differently, and a drone's shell is a level off at a pixel here
+        and there: over the 16 frames of eight players the drones differ in 424 pixels, 394
+        of them by one level.
+      - **A flash's place among see-through things**, above: where a flash and a muzzle's
+        flash, a beam or a fading drone overlap. 280 pixels at step 1500, none in most
+        frames. The bars are `main`'s to the pixel.
+      - **On High the bloom spreads any of the three that lies under light past white**: the
+        same pixels, and one level more or less round them. Eight frames of 86: step 1500
+        (138,045 pixels, 177 by more than 8 levels) and step 1506 through the scope
+        (131,123, none by more than 8), paused there (211,789), a flash's place each; step
+        2520, one player and eight, and paused there (4,499 to 9,644), a foot under her
+        beam; a quarter speed from step 2396 (2,738), a glowing drone's edge. Each was
+        traced to its part by the builds with one part on.
+      - Low and Medium differ in 586 pixels of a frame at most (579 by more than 8 levels),
+        High in 587 outside those eight frames.
+    - **The interface** draws 356,024 pixels in the eight-player frames on Medium and 54,288
+      in the one-player ones. None differs for one player. For eight 36 differ: 27 over a
+      world that differs under them, and 9 along one block's edge that hides part of a
+      grenade's aim (step 2730). On High 31 of 360,202, 3 of them over the same world. The
+      admin's physics debug view draws its lines along the blocks' edges, in the planes of
+      their faces, and they fall differently as the grid's do: 5,989 of its 659,805 pixels.
+    - **three.js's new renderer** draws the copies and the merged blocks on both backends
+      with the same classic materials (nothing thrown, 148 draws a frame where `main`'s 238,
+      the same 89.8 copies in the record), and its frames differ from `main`'s on it as
+      today's renderer's do (369 to 900 pixels a frame on WebGPU).
+    - **Memory**, the GPU process's footprint at its most over a run at 1920 × 1080, less
+      what it held before, two runs a site in turns on mains power: Medium, eight players,
+      1,513 and 1,544 MB on `main`, 1,514 and 1,531 here; High, eight players, 1,733 and
+      1,748 against 1,741 and 1,756; High, one player, 814 and 829 against 824 and 822. Not
+      told apart.
+    - **No rule changed.** The rules' hash is `9f038ea763f44781` and the content's
+      `60b5549e94841334`; the game server's bundle is `main`'s byte for byte apart from
+      region comments, so a merge redeploys no server; every part of `pnpm check` passes
+      (4,303 tests) and `pnpm build` passes. **The first page** names the same 23 files,
+      each as long as on `main` to the byte: 342,244 bytes gzipped against 342,232, 12 more,
+      from the new names of the chunks they name. The engine's chunk is 45,120 bytes gzipped
+      against 43,941 (1,179 more), the studio's own (its words and the readout) 87,130
+      against 86,311, the workbench's 35,928 against 35,505, and all the site's JavaScript
+      2,938 more.
+    - **Not driven**: Firefox, Safari and a phone; only this M1 Pro was measured. The resize
+      in the games made twice was made for one player, not for eight. The shots, the tracers
+      and the impacts were switched on together, never one alone. Why the tree with every
+      part off works 0.09 ms more than `main` for eight players was not looked for. One pair
+      stands behind Low and High at 1 at 3840 × 2160 at 60 a second and with the cap off,
+      and two behind Medium at 60 a second there. What sets the level of the card's wait
+      behind the fence for one player on Medium at 3840 × 2160, why one player's GPU timer
+      reads 0.1 to 0.4 ms more at 60 a second, and whether the cut's frame is over its line
+      more often here than on `main`, were not settled.
+    - **Decided on 2026-12-28**, by the owner's "go with your recommendations". Recommended
+      and so decided: a block's foot on a grid line and the edges and levels of shading are
+      accepted as they are, and the impacts stay as built, one mesh drawn before every other
+      see-through thing, with the shots and the tracers instanced as the phase asked.
+      Recorded the same day as following from those: a flash's place among see-through
+      things, with what High's bloom spreads of it (it comes of the impacts as built); the
+      debug view's lines (the grid lines' cause); the pixels of the interface along a
+      block's edge (an edge's). No particle effect is moved. No recommendation had been made
+      on two things, which that answer does not decide: the longest frame's line stays open
+      (above), and the first page's 12 bytes stand. The lasers' empty meshes are left for
+      another phase.
 - **Done when it held**: in a browser, the player's hold was moved with a slider and the header said
   `player.json` (now `characters/player.json`) differed; the runner was watched at a quarter speed
   walking up, winding up and firing, cut in two by the laser, and shot down, its fall stepped

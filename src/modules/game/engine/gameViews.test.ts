@@ -1,11 +1,13 @@
 import * as THREE from 'three';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createCrowd, type Crowd } from '@/modules/game/engine/crowd';
 import { createFollowCamera, type FollowCamera } from '@/modules/game/engine/followCamera';
 import type { GameFrame } from '@/modules/game/engine/frame';
 import { createGameViews, type GameViews } from '@/modules/game/engine/gameViews';
 import { createLaserPort } from '@/modules/game/engine/laserPort';
 import { createLightPool } from '@/modules/game/engine/lightPool';
 import { createMouseLook } from '@/modules/game/engine/mouseLook';
+import { createViewMeter, type ViewMeter } from '@/modules/game/engine/viewMeter';
 import { createAssetStore } from '@/modules/game/infra/assetStore';
 import { STEP } from '@/modules/game/lib/clock';
 import type { Loadout } from '@/modules/game/lib/content';
@@ -22,6 +24,8 @@ interface Playing {
   scene: THREE.Scene;
   follow: FollowCamera;
   views: GameViews;
+  /** The game's copies, shown after each frame's views as the game shows them. */
+  crowd: Crowd;
   /** The game as the last step left it. */
   state(): GameState;
   /** Play `steps` steps with `keys` held, drawing a frame after each. */
@@ -31,7 +35,7 @@ interface Playing {
 const made: (() => void)[] = [];
 
 /** A game on the fixtures, drawn by every view with no model, no file and no WebGL. */
-function playing(loadout: Loadout = TEST_HER_FOUR): Playing {
+function playing(loadout: Loadout = TEST_HER_FOUR, meter: ViewMeter | null = null): Playing {
   const setup = gameSetup({
     content: TEST_CONTENT,
     level: 'test-level',
@@ -48,6 +52,7 @@ function playing(loadout: Loadout = TEST_HER_FOUR): Playing {
     mouse,
     blocks: setup.level.blocks,
   });
+  const crowd = createCrowd(scene);
   const views = createGameViews(scene, {
     setup,
     state,
@@ -57,10 +62,13 @@ function playing(loadout: Loadout = TEST_HER_FOUR): Playing {
     store: createAssetStore({ fetchBytes: () => Promise.reject(new Error('No files here')) }),
     follow,
     lights: createLightPool(scene, LIGHTS_AS_EVER),
+    crowd,
+    meter,
   });
   const laser = createLaserPort(views);
   made.push(() => {
     views.dispose();
+    crowd.dispose();
     mouse.dispose();
   });
 
@@ -69,6 +77,7 @@ function playing(loadout: Loadout = TEST_HER_FOUR): Playing {
     scene,
     follow,
     views,
+    crowd,
     state: () => state,
     play(steps, keys = {}) {
       for (let n = 0; n < steps; n++) {
@@ -98,6 +107,8 @@ function playing(loadout: Loadout = TEST_HER_FOUR): Playing {
           step: 1,
         };
         views.sync(frame);
+        // As the game does once every view has drawn.
+        crowd.show(follow.camera);
       }
     },
   };
@@ -179,6 +190,47 @@ describe('createGameViews', () => {
     expect(Number.isFinite(views.player.muzzle().x)).toBe(true);
   });
 
+  it('draws her drones, her shots and their impacts as copies of the game’s shapes', () => {
+    const { crowd, state, play } = playing();
+    const count = (name: string) => crowd.all().get(name)?.count();
+
+    // Made with the views, before a frame is drawn: there for the first, which makes their
+    // programs.
+    expect([...crowd.all().keys()].sort()).toEqual(
+      ['bars', 'drone-bands', 'drone-eyes', 'drone-shells', 'impacts'].sort(),
+    );
+
+    // A drone's first frame is drawn by its own meshes; from the second it is three copies,
+    // unless it flies between the camera and her, and fades.
+    play(2);
+    const drones = state().drones.length;
+    const [shells, eyes, bands] = ['drone-shells', 'drone-eyes', 'drone-bands'].map(count);
+    expect(shells).toBeGreaterThan(0);
+    expect(shells).toBeLessThanOrEqual(drones);
+    expect([eyes, bands]).toEqual([shells, shells]);
+
+    // Her gun, held: what the rules have in flight is what the bars draw, no more.
+    let most = 0;
+    for (let frame = 0; frame < 40; frame++) {
+      play(1, { trigger: { held: true, pressed: frame === 0 } });
+      const flying = Object.values(state().shots).reduce(
+        (sum, shots) => sum + shots.projectiles.length,
+        0,
+      );
+      const bolts = Object.values(state().bolts).reduce(
+        (sum, flight) => sum + flight.projectiles.length,
+        0,
+      );
+      const theirs = Object.values(state().droneShots).reduce(
+        (sum, flight) => sum + flight.projectiles.length,
+        0,
+      );
+      expect(count('bars')).toBe(flying + bolts + theirs);
+      most = Math.max(most, flying);
+    }
+    expect(most).toBeGreaterThan(0);
+  });
+
   it('makes ready for the pieces of its enemies as they come in, before any cut', () => {
     const { scene, state, play } = playing();
     /** What the pieces' view draws to make their programs: of no size, so never culled. */
@@ -211,6 +263,44 @@ describe('createGameViews', () => {
 
     expect(() => play(30, { trigger: { held: true, pressed: true } })).not.toThrow();
     expect(views.player.wielding()).toBe(1);
+  });
+
+  it('times each kind of view by its name where a benchmark asks, and reads no clock where none does', () => {
+    let clock = 0;
+    // Each reading of the clock is a millisecond after the last: a view takes one, to the meter.
+    const now = vi.fn<() => number>(() => clock++);
+    const meter = createViewMeter(now);
+    const timed = playing(TEST_HER_FOUR, meter);
+
+    timed.play(1);
+    const times = meter.take();
+
+    expect(Object.keys(times)).toEqual([
+      'player',
+      'enemies',
+      'drones',
+      'shots',
+      'tracers',
+      'rockets',
+      'grenades',
+      'targeting',
+      'explosions',
+      'backblasts',
+      'pieces',
+      'beam',
+      'heat',
+      'chargeLaser',
+    ]);
+    expect(times.player).toBeCloseTo(0.001, 9);
+    // One kind, several views: each of her guns' shots, the enemies' and the drones' add up.
+    expect(times.shots).toBeGreaterThan(0.0029);
+    expect(times.shots * 1000).toBeCloseTo(Math.round(times.shots * 1000), 6);
+    // Taken: the next frame's times are its own.
+    expect(meter.take()).toEqual({});
+
+    const read = now.mock.calls.length;
+    playing().play(1);
+    expect(now).toHaveBeenCalledTimes(read);
   });
 
   it('syncs its views in the order they are drawn: her first, what leaves her muzzle after', () => {

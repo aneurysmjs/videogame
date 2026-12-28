@@ -1,8 +1,10 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
-import { createDroneView, FLASH } from '@/modules/game/engine/drones';
+import { describe, expect, it, vi } from 'vitest';
+import { createCrowd, CROWD_NAME } from '@/modules/game/engine/crowd';
+import { createDroneView, DRONE_COPIES, FLASH } from '@/modules/game/engine/drones';
 import type { DrawnOwner } from '@/modules/game/engine/drones';
 import { GLOW } from '@/modules/game/engine/glow';
+import { type DrawnCopy, drawnCopies } from '@/modules/game/engine/testCopies';
 import type { DroneDefinition } from '@/modules/game/lib/content';
 import {
   createDrones,
@@ -51,8 +53,14 @@ const UNHURT: Patient = {
 const BEAM = 'drone-repair-beam';
 /** What the group of the zaps of their stops is called in the scene. */
 const ZAPS = 'drone-intercepts';
-/** Whether something in the scene is a drone itself: neither a repair beam nor the zaps. */
-const isDrone = (child: THREE.Object3D) => child.name !== BEAM && child.name !== ZAPS;
+/**
+ * Whether something in the scene is a drone itself: neither a repair beam, nor the zaps, nor the
+ * game's copies.
+ */
+const isDrone = (child: THREE.Object3D) =>
+  child.name !== BEAM && child.name !== ZAPS && child.name !== CROWD_NAME;
+/** The names of a drone's three shapes among the game's copies. */
+const PARTS = ['drone-shells', 'drone-eyes', 'drone-bands'] as const;
 /** How tall their owner's model is drawn here, in metres. */
 const HEIGHT = 1.8;
 
@@ -81,12 +89,33 @@ interface DrawnBeam {
   glow: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 }
 
+/** A drone as a frame draws it: by three of the game's copies, or by three meshes of its own. */
+interface DrawnDrone {
+  /** Whether its own meshes draw it. */
+  alone: boolean;
+  /** Its shell's colour and its lights', as light. */
+  body: THREE.Color;
+  light: THREE.Color;
+  /** Where its shell, its eye and its band are, as the card is given them. */
+  places: THREE.Matrix4[];
+  /** How see-through it is drawn: 1, all there. */
+  opacity: number;
+  /** Whether it is drawn as see-through (in among the frame's see-through things). */
+  seeThrough: boolean;
+}
+
 interface Stage {
   scene: THREE.Scene;
+  /** What the drones are seen from: 20 m off unless moved. */
+  camera: THREE.PerspectiveCamera;
   /** Draw `frames` frames of the drones as they are in `current`. */
   draw(current: readonly Drone[], frames?: number, powered?: boolean): void;
   /** Draw one frame of `current`, round an owner as `drawn` says. */
   drawWith(current: readonly Drone[], drawn: DrawWith): void;
+  /** Each drone as the last frame drew it, in the order the drones were first drawn. */
+  drawn(): DrawnDrone[];
+  /** How many of each of a drone's three shapes the game's copies draw. */
+  copies(): number[];
   /** Each drone's eye colour (`#rrggbb`), by its id. */
   lights(): Record<number, string>;
   /** Each drone's jet, in the order the drones were first drawn. */
@@ -104,7 +133,9 @@ function stage(definitions: readonly DroneDefinition[] = [TEST_DRONE], glows = f
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera();
   camera.position.set(0, 2, 20);
-  const view = createDroneView(scene, { definitions, glows });
+  const crowd = createCrowd(scene);
+  const view = createDroneView(scene, { definitions, crowd, glows });
+  const [shells, eyes, bands] = PARTS.map((name) => crowd.all().get(name)!);
   const sync = (
     current: readonly Drone[],
     {
@@ -113,7 +144,7 @@ function stage(definitions: readonly DroneDefinition[] = [TEST_DRONE], glows = f
       owner = { feet: new THREE.Vector3().copy(patient.position), height: HEIGHT },
       interceptions = [],
     }: DrawWith,
-  ) =>
+  ) => {
     view.sync({
       previous: current,
       current,
@@ -127,23 +158,66 @@ function stage(definitions: readonly DroneDefinition[] = [TEST_DRONE], glows = f
       owner,
       interceptions,
     });
+    // As the game does once every view has drawn: what they added is handed over.
+    crowd.show(camera);
+    scene.updateMatrixWorld();
+  };
+  /** A drone's own mesh of the shape `copies` draws, where it has one in the scene. */
+  const own = (root: THREE.Object3D, { geometry }: { geometry: THREE.BufferGeometry }) =>
+    root.children.find(
+      (child): child is THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> =>
+        child instanceof THREE.Mesh && child.geometry === geometry,
+    );
+  const drawn = (): DrawnDrone[] => {
+    // The copies in the order they were added: the drones not drawn alone, in theirs.
+    const copied: DrawnCopy[][] = [shells, eyes, bands].map(drawnCopies);
+    let next = 0;
+
+    // Each drone's group in the scene, in the order they were made. Its repair beam is beside
+    // it, and no drone's.
+    return scene.children.filter(isDrone).map((root) => {
+      const meshes = [shells, eyes, bands].map((part) => own(root, part));
+      const [shell, eye] = meshes;
+      if (shell && eye) {
+        return {
+          alone: true,
+          body: shell.material.color,
+          light: eye.material.color,
+          places: meshes.map((mesh) => mesh!.matrixWorld),
+          opacity: root.visible ? shell.material.opacity : 0,
+          seeThrough: shell.material.transparent,
+        };
+      }
+      const [shellCopy, eyeCopy, bandCopy] = copied.map((part) => part[next]);
+      next += 1;
+
+      return {
+        alone: false,
+        body: shellCopy.color,
+        light: eyeCopy.color,
+        places: [shellCopy.place, eyeCopy.place, bandCopy.place],
+        opacity: 1,
+        seeThrough: false,
+      };
+    });
+  };
 
   return {
     scene,
+    camera,
     draw(current, frames = 1, powered = true) {
       for (let frame = 0; frame < frames; frame++) {
         sync(current, { powered });
       }
     },
     drawWith: sync,
+    drawn,
+    copies: () => [shells, eyes, bands].map((part) => part.count()),
     lights() {
       const found: Record<number, string> = {};
-      // Each drone's group in the scene, in the order they were made: their ids, here. Its
-      // repair beam is beside it, and no drone's.
-      const roots = scene.children.filter(isDrone);
-      for (const [id, root] of roots.entries()) {
-        const eye = root.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-        found[id] = `#${eye.material.color.getHexString()}`;
+      // In the order they were made: their ids, here.
+      for (const [id, { light }] of drawn().entries()) {
+        found[id] = `#${light.getHexString()}`;
       }
 
       return found;
@@ -158,16 +232,7 @@ function stage(definitions: readonly DroneDefinition[] = [TEST_DRONE], glows = f
 
       return found;
     },
-    bodies() {
-      const found: string[] = [];
-      scene.traverse((object) => {
-        if (object instanceof THREE.Mesh && object.material instanceof THREE.MeshStandardMaterial) {
-          found.push(`#${object.material.color.getHexString()}`);
-        }
-      });
-
-      return found;
-    },
+    bodies: () => drawn().map(({ body }) => `#${body.getHexString()}`),
     beams() {
       return scene.children
         .filter((child) => child.name === BEAM)
@@ -185,7 +250,10 @@ function stage(definitions: readonly DroneDefinition[] = [TEST_DRONE], glows = f
         spark: zap.children[1] as DrawnZap['spark'],
       }));
     },
-    dispose: () => view.dispose(),
+    dispose() {
+      view.dispose();
+      crowd.dispose();
+    },
   };
 }
 
@@ -294,14 +362,7 @@ describe('createDroneView', () => {
 
   it('draws a powered drone’s lights past the screen’s white where a bloom spreads them, and only there', () => {
     /** Each drone's eye colour as light, by its place. */
-    const eyes = ({ scene }: Stage) =>
-      scene.children
-        .filter(isDrone)
-        .map(
-          (root) =>
-            (root.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material
-              .color,
-        );
+    const eyes = ({ drawn }: Stage) => drawn().map(({ light }) => light.clone());
     const plain = stage();
     const glowing = stage([TEST_DRONE], true);
     const [drone] = drones;
@@ -559,5 +620,186 @@ describe('a drone out of ammo', () => {
     draw([{ ...sentinel, ammo: spent(99, 99).ammo }, interceptor]);
     expect(lights()).toEqual({ 0: TEST_DRONE.look.idle, 1: TEST_INTERCEPTOR.look.idle });
     dispose();
+  });
+});
+
+describe('a drone among the game’s copies', () => {
+  const drones = createDrones({ x: 0, y: 0, z: 0 }, 0, TEST_SQUAD);
+  /** A fade that begins well past the stage's camera, 20 m off: every drone is fading. */
+  const NEAR = { droneFadeStart: 60, droneFadeEnd: 30 };
+
+  it('is three copies once its first frame is drawn: its shell, its eye and its band', () => {
+    const { draw, drawn, copies, dispose } = stage();
+
+    // Its first frame is drawn by its own meshes, see-through: what a fade is drawn with is
+    // made then, and not at its first fade in the middle of a fight.
+    draw(drones);
+    expect(drawn().map(({ alone }) => alone)).toEqual([true, true, true, true]);
+    expect(drawn().every(({ seeThrough }) => seeThrough)).toBe(true);
+    expect(copies()).toEqual([0, 0, 0]);
+
+    draw(drones);
+    expect(drawn().map(({ alone }) => alone)).toEqual([false, false, false, false]);
+    expect(copies()).toEqual([4, 4, 4]);
+    dispose();
+  });
+
+  it('is drawn where its own meshes were, to the last number, flared and swollen the same', () => {
+    const { draw, drawn, dispose } = stage();
+    // Turned, and firing: its eye flared and its band swollen.
+    const firing = drones.map((drone) => ({ ...drone, facing: 0.7, sinceShot: FLASH / 3 }));
+
+    // The first frame is drawn by its own meshes, the second by the copies: the same drones.
+    draw(firing);
+    const alone = drawn().map(({ places }) => places.map((place) => place.clone()));
+    draw(firing);
+    const copied = drawn();
+
+    for (const [index, { places }] of copied.entries()) {
+      for (const [part, place] of places.entries()) {
+        // As the card is given both: 32-bit numbers.
+        expect([...place.elements]).toEqual([...new Float32Array(alone[index][part].elements)]);
+      }
+    }
+    dispose();
+  });
+
+  it('casts its shadow as a copy, as its own shell does', () => {
+    const { scene, draw, dispose } = stage();
+
+    draw(drones, 2);
+    const crowd = scene.children.find((child) => child.name === CROWD_NAME)!;
+    const [shells, eyes, bands] = crowd.children as THREE.InstancedMesh[];
+
+    expect(shells.castShadow).toBe(true);
+    expect(eyes.castShadow).toBe(false);
+    expect(bands.castShadow).toBe(false);
+    expect(shells.material).toMatchObject({ roughness: 0.4, metalness: 0.3 });
+    dispose();
+  });
+
+  it('is drawn by its own meshes while it fades, see-through, and by the copies again after', () => {
+    const scene = new THREE.Scene();
+    const crowd = createCrowd(scene);
+    const camera = new THREE.PerspectiveCamera();
+    const view = createDroneView(scene, { definitions: [TEST_DRONE], crowd });
+    const [shells] = PARTS.map((name) => crowd.all().get(name)!);
+    const [drone] = drones;
+    const frame = (fade: typeof FADE) => {
+      view.sync({
+        previous: [drone],
+        current: [drone],
+        alpha: 1,
+        frameTime: FRAME,
+        camera,
+        fade,
+        powered: true,
+        kinds: MEDIC_KINDS,
+        patient: UNHURT,
+        owner: { feet: new THREE.Vector3(), height: HEIGHT },
+        interceptions: [],
+      });
+      crowd.show(camera);
+    };
+    const shell = () =>
+      scene.children
+        .filter(isDrone)[0]
+        .children.find(
+          (child): child is THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> =>
+            child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial,
+        );
+    camera.position.set(0, 2, 20);
+
+    frame(FADE);
+    frame(FADE);
+    expect(shells.count()).toBe(1);
+    expect(shell()).toBeUndefined();
+
+    // The camera's fade reaches it: its own meshes are back, see-through, and it is no copy.
+    frame(NEAR);
+    expect(shells.count()).toBe(0);
+    expect(shell()?.material).toMatchObject({ transparent: true, depthWrite: false });
+    expect(shell()?.material.opacity).toBeLessThan(1);
+    expect(shell()?.castShadow).toBe(true);
+
+    frame(FADE);
+    expect(shells.count()).toBe(1);
+    expect(shell()).toBeUndefined();
+
+    view.dispose();
+    crowd.dispose();
+  });
+
+  it('shares the game’s copies with every other player’s drones', () => {
+    const scene = new THREE.Scene();
+    const crowd = createCrowd(scene);
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 2, 20);
+    const views = [0, 1, 2].map(() => createDroneView(scene, { definitions: [TEST_DRONE], crowd }));
+    const frame = () => {
+      for (const view of views) {
+        view.sync({
+          previous: drones,
+          current: drones,
+          alpha: 1,
+          frameTime: FRAME,
+          camera,
+          fade: FADE,
+          powered: true,
+          kinds: MEDIC_KINDS,
+          patient: UNHURT,
+          owner: { feet: new THREE.Vector3(), height: HEIGHT },
+          interceptions: [],
+        });
+      }
+      crowd.show(camera);
+    };
+
+    frame();
+    frame();
+
+    // Three players' twelve drones: three meshes, as for one player's four.
+    expect(PARTS.map((name) => crowd.all().get(name)!.count())).toEqual([12, 12, 12]);
+    expect(scene.children.find((child) => child.name === CROWD_NAME)?.children).toHaveLength(3);
+    for (const view of views) {
+      view.dispose();
+    }
+    crowd.dispose();
+    expect(scene.children).toEqual([]);
+  });
+
+  it('draws a drone the copies have no room for by its own meshes, as every drone was', () => {
+    const { draw, drawn, copies, dispose } = stage();
+    const many: Drone[] = Array.from({ length: DRONE_COPIES + 3 }, (_, id) => ({
+      ...drones[0],
+      id,
+      position: { x: id * 0.8, y: 2, z: 0 },
+    }));
+
+    draw(many, 3);
+
+    expect(copies()).toEqual([DRONE_COPIES, DRONE_COPIES, DRONE_COPIES]);
+    const alone = drawn().filter((drone) => drone.alone);
+    expect(alone).toHaveLength(3);
+    // All there, as the 32 drawn as copies are.
+    expect(alone.every(({ opacity }) => opacity === 1)).toBe(true);
+    dispose();
+  });
+
+  it('lets go of what is its own twice, and leaves the game’s shapes to the game', () => {
+    const scene = new THREE.Scene();
+    const crowd = createCrowd(scene);
+    const view = createDroneView(scene, { definitions: [TEST_DRONE], crowd });
+    const [shells] = PARTS.map((name) => crowd.all().get(name)!);
+    const gone = vi.fn<() => void>();
+    shells.geometry.addEventListener('dispose', gone);
+
+    view.dispose();
+    view.dispose();
+    expect(gone).not.toHaveBeenCalled();
+    expect(scene.children.map((child) => child.name)).toEqual([CROWD_NAME]);
+
+    crowd.dispose();
+    expect(gone).toHaveBeenCalledTimes(1);
   });
 });

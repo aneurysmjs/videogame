@@ -66,6 +66,14 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     the scene at intensity 0 while the beam is off, as adding or removing a light recompiles
     every material. A beam drawn with no pool (the benchmark's other players, unless told)
     throws none.
+    **Its sparks are placed in JavaScript, and stay there** (phase 6 of the rendering plan,
+    2026-12-28): the beam's view, sparks and all, takes 45 microseconds of a frame at the
+    median for eight players in the benchmark's heavy stage and 95 at the 95th percentile (5
+    and 60 for one player), so moving them to the vertex shader would move no line of the
+    budget. Its two instanced meshes (the sparks, and the bright lines along a cut) stay in
+    the scene with no copy in them while nothing sparks: three.js sets their programs and
+    draws nothing, about 18 calls a frame for eight players, which no draw call counts. That
+    is `main`'s too, and was left.
   - **The slicer** (`engine/geometrySlicer.ts`): `sliceGeometry(geometry, plane)` splits every
     triangle the plane crosses, keeps every attribute (normals and UVs interpolated along the
     cut), the winding and the material slots, and closes both pieces with a face in a slot of

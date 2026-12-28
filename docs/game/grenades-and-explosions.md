@@ -66,6 +66,20 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     front). three.js writes a layer's shader, in JavaScript, the first time the layer is
     drawn: 0.6 to 1.3 ms on the frame of its first particle, where it only looked a program up
     before. The views that draw through `createParticles` know none of it.
+  - **Its particles are still placed in JavaScript** (phase 6 of the rendering plan,
+    2026-12-28). The plan was to move an effect's particles to the vertex shader wherever the
+    benchmark showed what they cost the page. Each view was timed on its own (the Benchmark
+    tab's Time each view; Medium, the cap off, mains power, three runs each). A frame of the
+    heavy stage, median then 95th percentile in microseconds, for eight players and then for
+    one: the blasts 135 and 235, then 20 and 105; the rockets with their smoke 70 and 115,
+    then 15 and 40; the grenades with theirs 40 and 95, then 5 and 30; the backblasts 40 and
+    70, then 5 and 30; the hot barrels' smoke 70 and 100, then 10 and 25; the laser's beam
+    with its sparks 45 and 95, then 5 and 60. Together that is 0.4 ms of the 4.6 ms a frame
+    of eight players takes there at the median and 0.06 of one player's 1.6, where the
+    budget's line is 8 at the 95th percentile (6.5 and 3.1 there). So no effect was moved: it
+    would move no line of the budget and no count, a kind of layer being one draw already.
+    The views' time by what is drawn is in the benchmark's report now, to ask again when a
+    scene has more of them.
   - **Under the picture's tone curve a glow is screened, not added** (phase 1 of the rendering
     plan; `engine/particles.ts`). A layer's shader ends as a classic material's does (`drawn`):
     through three.js's tone mapping, into the screen's colours, then fogged, so a particle goes

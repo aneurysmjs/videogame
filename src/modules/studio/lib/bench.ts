@@ -271,6 +271,11 @@ export interface StageSummary {
   rules: Spread;
   views: Spread;
   submit: Spread;
+  /**
+   * The views' time by what was drawn (`ViewTimes`: a kind of view, every player's together, and
+   * the game's own `lights` and `copies`), where the run timed each: `null` where it did not.
+   */
+  viewsBy: Readonly<Record<string, Spread>> | null;
   /** All of the loop's work: `cpu`, and the little the loop does besides. */
   work: Spread;
   /** The GPU's own time, over the frames it answered for: `null` with none. */
@@ -322,7 +327,25 @@ const COUNT_KEYS: readonly (keyof FrameCounts)[] = [
   'particles',
   'shots',
   'lights',
+  'copies',
 ];
+
+/**
+ * The frames' time in each view, by its name: `null` where no frame timed them. A frame a view
+ * took no time in counts as none of it.
+ */
+function viewsBy(frames: readonly MeasuredFrame[]): Readonly<Record<string, Spread>> | null {
+  const names = new Set(frames.flatMap((frame) => Object.keys(frame.viewTimes ?? {})));
+  if (names.size === 0) {
+    return null;
+  }
+
+  return Object.fromEntries(
+    [...names]
+      .sort()
+      .map((name) => [name, spreadOf(frames.map((frame) => frame.viewTimes?.[name] ?? 0))]),
+  );
+}
 
 /** The stage a recorded frame belongs to: that of the last step it ran. */
 function stageOf(plan: BenchPlan, { step }: Pick<MeasuredFrame, 'step'>): BenchStage {
@@ -366,6 +389,7 @@ function summed({ stage, frames, answers, heldUp }: SummedParams): StageSummary 
     rules: spreadOf(frames.map((frame) => frame.rules)),
     views: spreadOf(frames.map((frame) => frame.views)),
     submit: spreadOf(frames.map((frame) => frame.submit)),
+    viewsBy: viewsBy(frames),
     work: spreadOf(frames.map((frame) => frame.work)),
     gpu: gpu.length > 0 ? spreadOf(gpu) : null,
     gpuFrames: gpu.length,
@@ -654,6 +678,8 @@ export interface BenchSamples {
   shots: number[];
   pieces: number[];
   lights: number[];
+  /** What each frame drew as copies of a shape (`FrameCounts.copies`). */
+  copies: number[];
   /** What each frame made for the GPU to draw with (`Made`): all zeros once everything is. */
   pipelines: number[];
   shaders: number[];
@@ -694,6 +720,7 @@ export function benchSamples({
     shots: frames.map((frame) => frame.counts.shots),
     pieces: frames.map((frame) => frame.counts.pieces),
     lights: frames.map((frame) => frame.counts.lights),
+    copies: frames.map((frame) => frame.counts.copies),
     pipelines: frames.map((_, index) => made[index]?.pipelines ?? 0),
     shaders: frames.map((_, index) => made[index]?.shaders ?? 0),
   };
@@ -708,9 +735,11 @@ export interface BenchResult {
    * names the sun's shadows and the pool of lights (`quality.shadows`, `quality.lights`,
    * `quality.lighting`),
    * whether the other players threw light (`guestLights`), and the draws into the shadow map
-   * (`shadowDraws`, in each stage's counts and in the samples).
+   * (`shadowDraws`, in each stage's counts and in the samples), 5 since it names what was drawn
+   * as copies of a shape (`copies`, in each stage's counts and in the samples) and whether each
+   * view was timed (`viewTimes`, and each stage's `viewsBy`).
    */
-  version: 4;
+  version: 5;
   /** When it ended, as an ISO date. */
   at: string;
   /** The build's commit, where the build names it. */
@@ -725,6 +754,11 @@ export interface BenchResult {
    * every run before version 4 had it, the scene lit as a game of one.
    */
   guestLights: boolean;
+  /**
+   * Whether each view was timed on its own (each stage's `viewsBy`): two readings of the clock a
+   * view a player a frame, so a run that judges the frame's time leaves it off.
+   */
+  viewTimes: boolean;
   level: string;
   character: string;
   seed: number;

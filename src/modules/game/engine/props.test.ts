@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { createPropMeshes, type PropShape, propShape } from '@/modules/game/engine/props';
-import { createWorld, type DrawnLevel } from '@/modules/game/engine/world';
+import { BLOCKS_NAME, createWorld, type DrawnLevel } from '@/modules/game/engine/world';
 import { shrinkModel } from '@/modules/game/infra/assetShrink';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import { testProp } from '@/modules/game/infra/testModel';
@@ -155,7 +155,14 @@ const LEVEL: LevelWithDecor = {
   decor: [{ ...boxAt(0, -6, [1, 0.5, 1]), prop: TEST_PROP.id }],
 };
 
-/** The world's meshes that are blocks' boxes (not the floor). */
+/** How many blocks the world's one mesh of its plain blocks draws: 24 corners a box. */
+function plainBlocks(root: THREE.Object3D): number {
+  const mesh = root.children.find((child) => child.name === BLOCKS_NAME) as THREE.Mesh | undefined;
+
+  return (mesh?.geometry.getAttribute('position').count ?? 0) / 24;
+}
+
+/** The world's boxes of their own: those of the blocks that name a prop, until its model is in. */
 function boxes(root: THREE.Object3D): THREE.Mesh[] {
   return root.children.filter(
     (child): child is THREE.Mesh =>
@@ -182,7 +189,9 @@ describe('createWorld', () => {
       store,
     });
 
-    expect(boxes(world.root)).toHaveLength(4);
+    // The three crates' boxes, and the one plain block in the mesh of them all.
+    expect(boxes(world.root)).toHaveLength(3);
+    expect(plainBlocks(world.root)).toBe(1);
     await world.ready;
 
     const [mesh, ...more] = instanced(world.root);
@@ -190,7 +199,8 @@ describe('createWorld', () => {
     expect(mesh.count).toBe(4);
     LEVEL.blocks.slice(0, 3).forEach((each, index) => expectBox(drawnBox(mesh, index), each));
     expectBox(drawnBox(mesh, 3), LEVEL.decor[0]);
-    expect(boxes(world.root)).toHaveLength(1);
+    expect(boxes(world.root)).toHaveLength(0);
+    expect(plainBlocks(world.root)).toBe(1);
     expect(store.hold).toHaveBeenCalledTimes(1);
 
     world.dispose();
@@ -214,7 +224,8 @@ describe('createWorld', () => {
 
     for (const world of [missing, broken]) {
       expect(instanced(world.root)).toEqual([]);
-      expect(boxes(world.root)).toHaveLength(4);
+      expect(boxes(world.root)).toHaveLength(3);
+      expect(plainBlocks(world.root)).toBe(1);
     }
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();

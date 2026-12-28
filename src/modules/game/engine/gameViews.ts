@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import { createBackblastView } from '@/modules/game/engine/backblasts';
 import { createChargeLaserView } from '@/modules/game/engine/chargeLaser';
+import type { Crowd } from '@/modules/game/engine/crowd';
 import { createDroneView } from '@/modules/game/engine/drones';
 import { createEnemyView, type EnemyView } from '@/modules/game/engine/enemies';
 import { createExplosionView } from '@/modules/game/engine/explosions';
@@ -21,6 +22,7 @@ import { createRocketView, type RocketView } from '@/modules/game/engine/rockets
 import { createShotView } from '@/modules/game/engine/shots';
 import { createTargetingView } from '@/modules/game/engine/targeting';
 import { createTracerView } from '@/modules/game/engine/tracers';
+import type { ViewMeter } from '@/modules/game/engine/viewMeter';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import type { CharacterModel, EnemyModels } from '@/modules/game/infra/characterModels';
 import type { WeaponModels } from '@/modules/game/infra/propModels';
@@ -60,6 +62,17 @@ export interface GameViewsParams {
    * throw no light at all (the benchmark's other players, unless told to).
    */
   lights: LightPool | null;
+  /**
+   * The game's copies (`engine/crowd.ts`): its drones, its shots in flight, their tracers and
+   * their impacts are drawn as copies of shapes every view of the game shares. The views add
+   * theirs each frame; whoever syncs them shows the lot after (`Crowd.show`).
+   */
+  crowd: Crowd;
+  /**
+   * What times each view on its own, by its name (`engine/viewMeter.ts`): a benchmark's, told
+   * to. Not timed unless given.
+   */
+  meter?: ViewMeter | null;
   /** What is drawn at random is rolled from it (the laser's sparks): `Math.random` unless given. */
   random?: () => number;
   /**
@@ -89,6 +102,11 @@ export interface GameViews extends FrameView {
   beam: LaserBeamView;
 }
 
+/** `view` with the name it is timed under. */
+function named(name: string, view: FrameView): [name: string, view: FrameView] {
+  return [name, view];
+}
+
 /**
  * Make every view of a game in `scene`: one `createXView` for each thing the state holds, each
  * adapted to a `FrameView` that hands it what it needs of the frame. A new thing to draw is a view
@@ -107,6 +125,8 @@ export function createGameViews(
     store,
     follow,
     lights,
+    crowd,
+    meter = null,
     random,
     fogInLight = false,
     glows = false,
@@ -124,9 +144,9 @@ export function createGameViews(
 
   /** Her guns, each drawing its shots as its own look: those in flight, and its tracers. */
   const guns = gunsOf(setup);
-  const shotViews = guns.map((id) => createShotView(scene, weaponOf(content.weapons, id).shot));
+  const shotViews = guns.map((id) => createShotView(crowd, weaponOf(content.weapons, id).shot));
   // A hitscan gun's shots, drawn running from her muzzle to what they hit.
-  const tracerViews = guns.map((id) => createTracerView(scene, weaponOf(content.weapons, id).shot));
+  const tracerViews = guns.map((id) => createTracerView(crowd, weaponOf(content.weapons, id).shot));
   // The pieces of what her laser has cut up, made ready for each enemy as it comes in.
   const fragments = createFragmentView(scene, { fogInLight });
   const enemies = createEnemyView(scene, {
@@ -142,10 +162,10 @@ export function createGameViews(
   /** Each type's bolts, drawn as its weapon's shots. */
   const types = content.enemies.map(({ id }) => id);
   const boltViews = content.enemies.map((definition) =>
-    createShotView(scene, carriedBy(definition, content.weapons).weapon.shot),
+    createShotView(crowd, carriedBy(definition, content.weapons).weapon.shot),
   );
 
-  const drones = createDroneView(scene, { definitions: content.drones, glows });
+  const drones = createDroneView(scene, { definitions: content.drones, crowd, glows });
   /** The types of drone as the drones' view asks them: made again only when the setup is another. */
   const droneKindsAt = keptFor(droneKindsOf);
   /**
@@ -156,7 +176,7 @@ export function createGameViews(
     const weapon = droneWeaponOf(definition, content.weapons);
     return weapon ? [{ type: definition.id, shot: weapon.shot }] : [];
   });
-  const droneShotViews = armedDrones.map(({ shot }) => createShotView(scene, shot));
+  const droneShotViews = armedDrones.map(({ shot }) => createShotView(crowd, shot));
 
   // The player's laser, its beam as its weapon's shot says.
   const herLaser = laserOf(carried);
@@ -185,10 +205,13 @@ export function createGameViews(
   // The backblasts behind the tubes that fire rockets: a flash, then fire, smoke and dust.
   const backblasts = createBackblastView(scene, { blocks: level.blocks });
 
-  /** Everything drawn from the state, in the order it is drawn: the player's first. */
-  const views: FrameView[] = [
-    player,
-    {
+  /**
+   * Everything drawn from the state, in the order it is drawn: the player's first. Each by the
+   * name it is timed under where the views are timed apart (`ViewMeter`).
+   */
+  const views: [name: string, view: FrameView][] = [
+    ['player', player],
+    named('enemies', {
       sync: ({ state: now, alpha, elapsed, tuning, camera }) =>
         enemies.sync({
           previous: now.before.enemies,
@@ -201,8 +224,8 @@ export function createGameViews(
           player: isAlive(now.vitals) ? player.root.position : null,
         }),
       dispose: () => enemies.dispose(),
-    },
-    {
+    }),
+    named('drones', {
       sync: ({ state: now, setup: on, alpha, elapsed, camera }) => {
         const her = characterTuningOf(on);
         drones.sync({
@@ -227,30 +250,39 @@ export function createGameViews(
         });
       },
       dispose: () => drones.dispose(),
-    },
-    ...guns.map((id, index): FrameView => ({
-      sync: ({ state: now, owed }) => shotViews[index].sync(now.shots[id] ?? EMPTY_SHOTS, owed),
-      dispose: () => shotViews[index].dispose(),
-    })),
-    ...guns.map((id, index): FrameView => ({
-      sync: ({ state: now, owed }) =>
-        tracerViews[index].sync((now.shots[id] ?? EMPTY_SHOTS).tracers, owed),
-      dispose: () => tracerViews[index].dispose(),
-    })),
-    ...types.map((type, index): FrameView => ({
-      sync: ({ state: now, owed }) => boltViews[index].sync(now.bolts[type], owed),
-      dispose: () => boltViews[index].dispose(),
-    })),
-    ...armedDrones.map(({ type }, index): FrameView => ({
-      sync: ({ state: now, owed }) => droneShotViews[index].sync(now.droneShots[type], owed),
-      dispose: () => droneShotViews[index].dispose(),
-    })),
-    {
+    }),
+    ...guns.map((id, index) =>
+      named('shots', {
+        sync: ({ state: now, owed }) => shotViews[index].sync(now.shots[id] ?? EMPTY_SHOTS, owed),
+        dispose: () => shotViews[index].dispose(),
+      }),
+    ),
+    ...guns.map((id, index) =>
+      named('tracers', {
+        sync: ({ state: now, owed }) =>
+          tracerViews[index].sync((now.shots[id] ?? EMPTY_SHOTS).tracers, owed),
+        dispose: () => tracerViews[index].dispose(),
+      }),
+    ),
+    // The enemies' bolts and the drones' shots are shots as hers are: timed with them.
+    ...types.map((type, index) =>
+      named('shots', {
+        sync: ({ state: now, owed }) => boltViews[index].sync(now.bolts[type], owed),
+        dispose: () => boltViews[index].dispose(),
+      }),
+    ),
+    ...armedDrones.map(({ type }, index) =>
+      named('shots', {
+        sync: ({ state: now, owed }) => droneShotViews[index].sync(now.droneShots[type], owed),
+        dispose: () => droneShotViews[index].dispose(),
+      }),
+    ),
+    named('rockets', {
       sync: ({ state: now, owed, elapsed, camera }) =>
         rockets.sync({ rockets: now.rockets, ahead: owed, elapsed, camera }),
       dispose: () => rockets.dispose(),
-    },
-    {
+    }),
+    named('grenades', {
       sync: ({ state: now, alpha, elapsed, camera }) =>
         grenades.sync({
           grenades: now.grenades,
@@ -260,8 +292,8 @@ export function createGameViews(
           camera,
         }),
       dispose: () => grenades.dispose(),
-    },
-    {
+    }),
+    named('targeting', {
       sync: ({ state: now, alpha, elapsed, camera }) =>
         targeting.sync({
           targeting: now.targeting,
@@ -271,33 +303,33 @@ export function createGameViews(
           camera,
         }),
       dispose: () => targeting.dispose(),
-    },
-    {
+    }),
+    named('explosions', {
       sync: ({ state: now, owed, camera }) =>
         explosions.sync({ explosions: now.explosions, ahead: owed, camera }),
       dispose: () => explosions.dispose(),
-    },
-    {
+    }),
+    named('backblasts', {
       sync: ({ state: now, owed, camera }) =>
         backblasts.sync({ backblasts: now.backblasts, ahead: owed, camera }),
       dispose: () => backblasts.dispose(),
-    },
-    {
+    }),
+    named('pieces', {
       sync: ({ state: now, alpha, elapsed }) => {
         // The cuts cool on the game's time: slowed with it, still while it is paused.
         fragments.advance(elapsed);
         fragments.sync(now.before.fragments, now.fragments, alpha);
       },
       dispose: () => fragments.dispose(),
-    },
-    {
+    }),
+    named('beam', {
       // The beam leaves the muzzle where the weapon is drawn: a little behind where the step has
       // it, and still coming up in the first moments. So it is drawn after her.
       sync: ({ state: now, elapsed }) =>
         beam.sync(now.beam && { ...now.beam, origin: player.muzzle() }, elapsed),
       dispose: () => beam.dispose(),
-    },
-    {
+    }),
+    named('heat', {
       // Her weapon's heat, at its muzzle where it is drawn: after her too.
       sync: ({ state: now, setup: on, elapsed, camera }) =>
         heat.sync({
@@ -310,14 +342,14 @@ export function createGameViews(
           camera,
         }),
       dispose: () => heat.dispose(),
-    },
-    {
+    }),
+    named('chargeLaser', {
       // The warning laser leaves the muzzle where the weapon is drawn, as her laser's beam does:
       // after her.
       sync: ({ state: now, elapsed }) =>
         chargeLaser.sync({ charging: now.charging, muzzle: player.muzzle(), elapsed }),
       dispose: () => chargeLaser.dispose(),
-    },
+    }),
   ];
 
   return {
@@ -328,13 +360,22 @@ export function createGameViews(
     beam,
 
     sync(frame) {
-      for (const view of views) {
+      if (!meter) {
+        for (const [, view] of views) {
+          view.sync(frame);
+        }
+
+        return;
+      }
+      for (const [name, view] of views) {
+        meter.begin();
         view.sync(frame);
+        meter.end(name);
       }
     },
 
     dispose() {
-      for (const view of views) {
+      for (const [, view] of views) {
         view.dispose();
       }
     },

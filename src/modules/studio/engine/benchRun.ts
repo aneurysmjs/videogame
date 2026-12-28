@@ -122,6 +122,11 @@ export interface BenchRunParams {
    * told, so the scene stays lit as a game of one, and comparable with every run before.
    */
   guestLights?: boolean;
+  /**
+   * Whether each view is timed on its own (each stage's `viewsBy`): not unless told. It reads
+   * the clock twice a view a player a frame, so a run that judges the frame's time leaves it off.
+   */
+  viewTimes?: boolean;
   /** What it is played with: what ships, as it is tuned, unless given. */
   content?: Content;
   tuning?: Tuning;
@@ -234,6 +239,7 @@ export function startBenchRun({
   renderer: asked = DEFAULT_RENDERER,
   quality = QUALITIES.medium,
   guestLights = false,
+  viewTimes = false,
   content = CONTENT,
   tuning = defaultTuning(content),
   commit = null,
@@ -434,7 +440,7 @@ export function startBenchRun({
       const canvas = canvasOf();
       const players = BENCH_PLAYERS[scene];
       const result: Omit<BenchResult, 'renderer'> = {
-        version: 4,
+        version: 5,
         at: new Date().toISOString(),
         commit,
         scene,
@@ -443,6 +449,7 @@ export function startBenchRun({
         enemies: planned.level.enemies.length + (guests?.enemies() ?? 0),
         // Only where there are others to throw it.
         guestLights: guests !== null && guestLights,
+        viewTimes,
         level,
         character: loadout.character,
         seed,
@@ -528,6 +535,7 @@ export function startBenchRun({
       controls: createBenchControls({ plan, seat: seats[0] }),
       frameTime: STEP,
       random,
+      timeViews: viewTimes,
       drawer,
       events: {
         onFrame,

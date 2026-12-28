@@ -56,6 +56,7 @@ const COUNTS: FrameCounts = {
   particles: 12,
   shots: 2,
   lights: 1,
+  copies: 9,
 };
 
 /** The frame that came late: in the firefight, 60 ms after the one before. */
@@ -85,7 +86,7 @@ const FRAMES: MeasuredFrame[] = Array.from({ length: PLAN.steps }, (_, index) =>
 });
 
 const RESULT: BenchResult = {
-  version: 4,
+  version: 5,
   at: '2026-12-25T12:00:00.000Z',
   commit: null,
   scene: 'solo',
@@ -93,6 +94,7 @@ const RESULT: BenchResult = {
   drones: 4,
   enemies: 5,
   guestLights: false,
+  viewTimes: false,
   level: TEST_LEVEL_DEFINITION.id,
   character: 'test-player',
   seed: 7,
@@ -220,12 +222,21 @@ function fact(report: HTMLElement, label: string): string | null {
   return within(report).getByText(label).nextElementSibling?.textContent ?? null;
 }
 
-/** The numbers of `stage`'s row of the table, cell by cell. */
-function row(report: HTMLElement, stage: string): (string | null)[] {
-  const head = within(within(report).getByRole('table')).getByRole('rowheader', { name: stage });
-  const cells = head.closest('tr')?.querySelectorAll('td') ?? [];
+/** The report's table of every stage. */
+const STAGES = 'Stage by stage, times in milliseconds';
+
+/** The numbers of the row headed `head` in the report's table called `table`, cell by cell. */
+function rowOf(report: HTMLElement, table: string, head: string): (string | null)[] {
+  const section = within(report).getByRole('region', { name: table });
+  const header = within(section).getByRole('rowheader', { name: head });
+  const cells = header.closest('tr')?.querySelectorAll('td') ?? [];
 
   return [...cells].map((cell) => cell.textContent);
+}
+
+/** The numbers of `stage`'s row of the table of stages, cell by cell. */
+function row(report: HTMLElement, stage: string): (string | null)[] {
+  return rowOf(report, STAGES, stage);
 }
 
 /** The addresses jsdom's stand-in for object urls gave, in order, and those let go of. */
@@ -455,6 +466,108 @@ describe('the Benchmark tab', () => {
     expect(held.start.mock.calls[1][0].guestLights).toBe(true);
   });
 
+  it('times no view on its own unless told, and passes it on when it is', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+    const timed = form().getByRole('switch', { name: 'Time each view' });
+
+    expect(timed).not.toBeChecked();
+    await runWith(user, held);
+    expect(held.start.mock.calls[0][0].viewTimes).toBe(false);
+    expect(timed).toHaveAttribute('aria-disabled', 'true');
+    held.finish(null);
+    await vi.waitFor(() => expect(timed).not.toHaveAttribute('aria-disabled', 'true'));
+
+    await user.click(timed);
+    await runWith(user, held);
+    expect(held.start.mock.calls[1][0].viewTimes).toBe(true);
+  });
+
+  it('shows the frame’s work part by part, each at its median and p95, and what was drawn as copies', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+
+    await runWith(user, held);
+    held.finish(OUTCOME);
+    const report = await findReport();
+    const work = 'The frame’s work part by part, times in milliseconds';
+
+    expect(
+      within(within(report).getByRole('region', { name: work }))
+        .getAllByRole('columnheader')
+        .map((head) => head.textContent),
+    ).toEqual([
+      'Stage',
+      'Rules (median · p95)',
+      'Views (median · p95)',
+      'Draw (median · p95)',
+      'Copies drawn (average · most)',
+    ]);
+    expect(rowOf(report, work, 'Firefight')).toEqual([
+      '0.20 · 0.20',
+      '2.10 · 2.10',
+      '1.60 · 1.60',
+      '9 · 9',
+    ]);
+    expect(rowOf(report, work, 'All but the warm-up')).toHaveLength(4);
+    // A run that timed no view on its own has no table of them.
+    expect(
+      within(report).queryByRole('region', {
+        name: 'The views’ time by what is drawn, in microseconds',
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows the views’ time by what is drawn where the run timed each, the costliest first', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+    // The enemies cost the most; the shots are drawn in the firefight alone (steps 41 to 60).
+    const frames = FRAMES.map((frame) => ({
+      ...frame,
+      viewTimes: {
+        drones: 0.000047,
+        enemies: 0.0005,
+        ...(frame.step > 40 && frame.step <= 60 ? { shots: 0.000015 } : {}),
+      },
+    }));
+    const timed: BenchResult = {
+      ...RESULT,
+      viewTimes: true,
+      summary: benchSummary({ frames, saved: [] }, PLAN),
+    };
+
+    await runWith(user, held);
+    held.finish({ ...OUTCOME, result: timed });
+    const report = await findReport();
+    const table = 'The views’ time by what is drawn, in microseconds';
+    const section = within(report).getByRole('region', { name: table });
+
+    expect(
+      within(section)
+        .getAllByRole('columnheader')
+        .map((head) => head.textContent),
+    ).toEqual([
+      'View',
+      'Warm-up',
+      'Patrol',
+      'Firefight',
+      'Heavy weapons',
+      'Aftermath',
+      'All but the warm-up',
+    ]);
+    expect(
+      within(section)
+        .getAllByRole('rowheader')
+        .map((head) => head.textContent),
+    ).toEqual(['enemies', 'drones', 'shots']);
+    expect(rowOf(report, table, 'drones')).toEqual(Array.from({ length: 6 }, () => '47 · 47'));
+    // No shot outside the firefight: nothing, and over the run under one frame in twenty.
+    expect(rowOf(report, table, 'shots')).toEqual(['0', '0', '15 · 15', '0', '0', '0 · 15']);
+  });
+
   it('names the shadows and the lights a run was drawn with, and whose shots threw light', async () => {
     const user = userEvent.setup();
     const held = heldRun();
@@ -673,8 +786,8 @@ describe('the Benchmark tab', () => {
     // Each stage: its frames, frame to frame, the CPU, its three parts, the GPU, the late frames,
     // the draw calls and the triangles.
     expect(
-      within(report).getByRole('region', { name: 'Stage by stage, times in milliseconds' }),
-    ).toContainElement(within(report).getByRole('table'));
+      within(within(report).getByRole('region', { name: STAGES })).getByRole('table'),
+    ).toBeInTheDocument();
     expect(row(report, 'Patrol')).toEqual([
       '20',
       '16.67 · 16.67 · 16.67',
@@ -913,7 +1026,8 @@ describe('the Benchmark tab', () => {
     held.finish(OUTCOME);
     const report = await screen.findByRole('region', { name: 'Результат' });
 
-    expect(within(report).getByRole('rowheader', { name: 'Тяжёлое оружие' })).toBeInTheDocument();
+    // The stage is named by both tables: the one of stages, and the one of the frame's work.
+    expect(within(report).getAllByRole('rowheader', { name: 'Тяжёлое оружие' })).toHaveLength(2);
     expect(within(report).getByText('72.00 мс из 50.00 мс')).toBeInTheDocument();
     expect(within(report).getByText('Превышено')).toBeInTheDocument();
   });

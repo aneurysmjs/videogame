@@ -391,7 +391,8 @@ src/modules/game/
                 #   loop's three parts, FrameParts, and the GPU's own time);
                 #   meterLaser (the laser's port, its rays and cuts timed), RayCost; a frame as
                 #   a benchmark is told of it (MeasuredFrame: which frame and step, what it
-                #   drew, FrameCounts, the GPU's answers, GpuTime); shotsInFlight
+                #   drew, FrameCounts, its copies among them, the GPU's answers, GpuTime, and
+                #   each view's time where they are timed, ViewTimes); shotsInFlight
     renderer.ts # which of three.js's renderers draws a game: RENDERERS (classic, webgpu,
                 #   webgl2), DEFAULT_RENDERER, parseRenderer (the default for anything that is
                 #   no choice), DrawnBy (the renderer and the API it draws through), ASKED_FOR,
@@ -446,8 +447,25 @@ src/modules/game/
                    #   blast's), as many PointLights as the tier has, made with the game and
                    #   dark until used; the views offer sources, light gives them out by
                    #   pickLights (lib/lightPool.ts) once a frame; lights, dispose
+    copies.ts      # createCopies: one shape drawn many times in one draw (an InstancedMesh
+                   #   of a fixed capacity, a place and a colour a copy, an opacity too where
+                   #   they fade): add (what a view draws this frame; false once full), show
+                   #   (once a frame: the fading ones sorted farthest first), count, dispose.
+                   #   Nothing is held from one frame to the next, and it is never culled as a
+                   #   whole
+    crowd.ts       # createCrowd: the game's copies, one set a shape whoever draws with it,
+                   #   made with the game beside the pool of lights and shared by every
+                   #   player's views (copies: by name, made by the first to ask); show,
+                   #   count (the copies the last frame drew), all, dispose; CROWD_NAME
+    testCopies.ts  # drawnCopies: what a set of copies drew, read back from its buffers (a
+                   #   copy's place, size, colour and opacity), for the views' tests
+    viewMeter.ts   # createViewMeter: each view's time in a frame told apart by its name,
+                   #   every player's views of a kind together (begin, end, take), for a
+                   #   benchmark told to time them (CreateGameParams.timeViews): no other game
+                   #   has one
     gameViews.ts   # createGameViews: every view of a game, made in the scene, synced in the
-                   #   order it is drawn and released together; the player's, the enemies', the
+                   #   order it is drawn and released together, each under the name of its
+                   #   kind (what a meter times it by); the player's, the enemies', the
                    #   rockets', the pieces' and the beam's by name (what the loop and the laser
                    #   ask more of than a frame); BLAST_LIGHTS, FLAME_LIGHTS
     playerView.ts  # createPlayerView: her character placed between the last two steps, the
@@ -476,10 +494,11 @@ src/modules/game/
                    #   benchmark: the last second of frames, the loop's three parts in each
                    #   (the rules, the views, the renderer) and the GPU's own time, the laser's
                    #   rays and cuts timed (metered), what the renderer counts (the draws into
-                   #   the shadow map apart), the light and shadow it is drawn with, and the
-                   #   scene's particles and lights (sceneCounts), reported every STATS.every, and
-                   #   every frame as it was measured (GameEvents.onFrame); made only when
-                   #   asked for
+                   #   the shadow map apart), the light and shadow it is drawn with, the
+                   #   scene's particles and lights (sceneCounts) and the copies the game's
+                   #   shared shapes drew, reported every STATS.every, and every frame as it
+                   #   was measured (GameEvents.onFrame), its views one by one where a meter
+                   #   times them; made only when asked for
     gpuTimer.ts    # createGpuTimer: the GPU's own time for a frame, where the browser has a
                    #   timer for it (EXT_disjoint_timer_query_webgl2): begin, end, take (the
                    #   answers come late, each naming its frame: a frame late at 60 a second,
@@ -571,7 +590,9 @@ src/modules/game/
                    #   MakeOverlay and OverlayParams: what a game lends something drawn over it
                    #   from outside (the studio's physics debug view and its benchmark's
                    #   other players, Game.setOverlay)
-    world.ts       # createWorld: draws a level's floor and blocks, a block with a prop as its
+    world.ts       # createWorld: draws a level's floor and blocks, the plain blocks as one
+                   #   mesh (blocksMesh: every box at its place, a colour a corner), a block
+                   #   with a prop as its
                    #   model once loaded (its box until then), decor, and the scene's two
                    #   lights (lights: createLights, look.ts), the sun's shadow map as the tier
                    #   asks (castShadows: the box a game always had, or fitSun's); ready,
@@ -603,9 +624,12 @@ src/modules/game/
                    #   locks the pointer to the game (Pointer Lock), Escape lets go; setAimSpeed
                    #   (the weapon in her hand's share of the mouse speed); scoping (the right
                    #   button held)
-    shots.ts       # createShotView: draws projectiles (tracers) and impacts
+    shots.ts       # createShotView: draws projectiles (a bar each) and impacts (a ball that
+                   #   grows and fades), each a copy of the game's shapes: barsOf (every shot
+                   #   and tracer of the game, one draw), flashesOf (every impact, one draw);
+                   #   BAR_COPIES, IMPACT_COPIES
     tracers.ts     # createTracerView: her hitscan shots' tracers, a streak each from the muzzle
-                   #   to the hit (lib/tracerLook.ts)
+                   #   to the hit (lib/tracerLook.ts), a copy each of the game's bars
     rockets.ts     # createRocketView: rockets (closed solids, the laser cuts them: solid) turned
                    #   as the world turns them; while the motor burns, a flame, a light (one
                    #   of the game's pool) and its smoke (ROCKET_TRAIL), which lingers
@@ -666,7 +690,10 @@ src/modules/game/
     enemies.ts     # createEnemyView: enemies (their type's model, or robots), mood light,
                    #   wind-up flare, health bars
     drones.ts      # createDroneView: drones in their type's colours, with an eye and a band lit
-                   #   by what they are doing (repairing her: repairsOwner, the rules' own), a
+                   #   by what they are doing (repairing her: repairsOwner, the rules' own),
+                   #   each of the three a copy of the game's shapes while the drone is all
+                   #   there (three draws for every drone of the game; DRONE_COPIES), its own
+                   #   three meshes while it fades between the camera and her, a
                    #   beam from one repairing her to her chest, a jet under one that lifts
                    #   her, a zap from one to what it stopped (GameState.interceptions), and
                    #   dark lights on one out of ammo (outOfAmmo)
@@ -859,8 +886,9 @@ src/modules/studio/             # the admin's tools, never in a player's page (s
                 #   the benchmark's: benchControls.ts (createBenchControls: the bot at a game's
                 #   controls, one answer a step), benchGuests.ts (createBenchGuests, a
                 #   MakeOverlay: the seven other players of its eight-player scene, each a
-                #   game of her own, drawn by the game's views, throwing light from the
-                #   game's pool only when told), benchRun.ts (startBenchRun: a
+                #   game of her own, drawn by the game's views with the game's own copies,
+                #   throwing light from the game's pool only when told), benchRun.ts
+                #   (startBenchRun: a
                 #   run on the real game: waits until all is drawn, plays the plan a frame a
                 #   step, records every frame, saves the canvas at the marks), benchTrace.ts
                 #   (createMadeTrace: the programs and shaders, or pipelines and shader
