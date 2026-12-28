@@ -11,7 +11,13 @@ import { DEFAULT_LOOK } from '@/modules/game/infra/look';
 import { QUALITY_STORAGE_KEY, saveQualityTier } from '@/modules/game/infra/quality.storage';
 import { TEST_TUNING } from '@/modules/game/lib/fixtures';
 import { type Look, LOOK_BEFORE, LOOK_FIELDS } from '@/modules/game/lib/look';
-import { QUALITIES, type Quality, qualityOf, RENDER_SCALE } from '@/modules/game/lib/quality';
+import {
+  lightingOf,
+  QUALITIES,
+  type Quality,
+  qualityOf,
+  RENDER_SCALE,
+} from '@/modules/game/lib/quality';
 import type { RendererChoice } from '@/modules/game/lib/renderer';
 import type { GameStats } from '@/modules/game/lib/stats';
 import type { Tuning } from '@/modules/game/lib/tuning';
@@ -133,7 +139,9 @@ const STATS: GameStats = {
     parts: { rules: 0.0002, views: 0.0021, submit: 0.0016 },
     gpu: { average: 0.0052, worst: 0.0081 },
   },
+  lighting: lightingOf(QUALITIES.medium, false),
   drawCalls: 84,
+  shadowDraws: 41,
   triangles: 123_456,
   geometries: 40,
   textures: 12,

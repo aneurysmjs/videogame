@@ -5,7 +5,13 @@ import {
   TEST_INTERCEPTOR,
   TEST_MEDIC,
 } from '@/modules/game/lib/fixtures';
-import { QUALITIES, qualityOf } from '@/modules/game/lib/quality';
+import {
+  LIGHTS_AS_EVER,
+  lightingOf,
+  QUALITIES,
+  qualityOf,
+  SHADOWS_AS_EVER,
+} from '@/modules/game/lib/quality';
 import type { FrameCounts, GpuTime, MeasuredFrame } from '@/modules/game/lib/stats';
 import {
   BENCH_BUDGET,
@@ -26,6 +32,7 @@ import {
 
 const NO_COUNTS: FrameCounts = {
   drawCalls: 0,
+  shadowDraws: 0,
   triangles: 0,
   geometries: 0,
   textures: 0,
@@ -181,34 +188,100 @@ describe('benchLoadout', () => {
 describe('benchQuality', () => {
   it('records a tier with no pipeline as it is: none asked for, a frame one draw', () => {
     for (const tier of ['low', 'medium'] as const) {
-      expect(benchQuality({ quality: QUALITIES[tier], pixelRatio: 2, passes: null })).toEqual({
+      const quality = QUALITIES[tier];
+      const lighting = lightingOf(quality, false);
+
+      expect(benchQuality({ quality, pixelRatio: 2, passes: null, lighting })).toEqual({
         tier,
         renderScale: 1,
         pixelRatio: 2,
         pipeline: 'off',
         passes: null,
+        shadows: lighting.sun,
+        lights: lighting.lights,
+        lighting: 'tier',
       });
     }
+  });
+
+  it('records the shadows and the lights a run was drawn with: none of the first on low', () => {
+    const medium = lightingOf(QUALITIES.medium, false);
+    const low = lightingOf(QUALITIES.low, false);
+
+    const recorded = benchQuality({
+      quality: QUALITIES.medium,
+      pixelRatio: 1,
+      passes: null,
+      lighting: medium,
+    });
+
+    expect(recorded).toMatchObject({ shadows: SHADOWS_AS_EVER, lights: LIGHTS_AS_EVER });
+    // Its own copies: the run's record does not change with the game's.
+    expect(recorded.shadows).not.toBe(medium.sun);
+    expect(recorded.lights).not.toBe(medium.lights);
+    expect(
+      benchQuality({ quality: QUALITIES.low, pixelRatio: 1, passes: null, lighting: low }),
+    ).toMatchObject({ shadows: null, lights: QUALITIES.low.lights, lighting: 'tier' });
+  });
+
+  it('says so where the renderer drew the shadows and lights a game always had, not the tier’s', () => {
+    // A tier that asks for more than a game always had, as three.js's new renderer draws it.
+    const asked = {
+      ...QUALITIES.medium,
+      sun: { mapSize: 4096, fitted: true },
+      lights: { size: 8, beams: 2, flames: 2, blasts: 4 },
+    };
+
+    expect(
+      benchQuality({
+        quality: asked,
+        pixelRatio: 1,
+        passes: null,
+        lighting: lightingOf(asked, true),
+      }),
+    ).toMatchObject({ shadows: SHADOWS_AS_EVER, lights: LIGHTS_AS_EVER, lighting: 'renderer' });
+    expect(
+      benchQuality({
+        quality: asked,
+        pixelRatio: 1,
+        passes: null,
+        lighting: lightingOf(asked, false),
+      }),
+    ).toMatchObject({ shadows: asked.sun, lights: asked.lights, lighting: 'tier' });
   });
 
   it('records the high tier’s passes as a frame went through them, at the scale it was drawn', () => {
     const passes = ['world', 'copy', 'bloom', 'output'];
 
-    const recorded = benchQuality({ quality: qualityOf('high', 0.75), pixelRatio: 1.5, passes });
+    const quality = qualityOf('high', 0.75);
+    const recorded = benchQuality({
+      quality,
+      pixelRatio: 1.5,
+      passes,
+      lighting: lightingOf(quality, false),
+    });
 
-    expect(recorded).toEqual({
+    expect(recorded).toMatchObject({
       tier: 'high',
       renderScale: 0.75,
       pixelRatio: 1.5,
       pipeline: 'on',
       passes,
+      lighting: 'tier',
     });
     // Its own list: the run's record does not change with the game's.
     expect(recorded.passes).not.toBe(passes);
   });
 
   it('says so where a pipeline was asked for and none ran: three.js’s new renderer has none', () => {
-    expect(benchQuality({ quality: QUALITIES.high, pixelRatio: 1, passes: null })).toMatchObject({
+    expect(
+      benchQuality({
+        quality: QUALITIES.high,
+        pixelRatio: 1,
+        passes: null,
+        lighting: lightingOf(QUALITIES.high, true),
+      }),
+    ).toMatchObject({
       tier: 'high',
       pipeline: 'unsupported',
       passes: null,
@@ -416,6 +489,21 @@ describe('benchSummary', () => {
     expect(overall.counts.lights).toEqual({ mean: 0, most: 0 });
   });
 
+  it('counts the draws into the shadow map apart, stage by stage', () => {
+    const drawn = frames.map((frame) => ({
+      ...frame,
+      counts: { ...frame.counts, drawCalls: 90, shadowDraws: frame.step <= 4 ? 40 : 44 },
+    }));
+    const { stages, overall } = benchSummary({ frames: drawn, saved: [] }, SHORT);
+
+    expect(stages[1].counts.shadowDraws).toEqual({ mean: 40, most: 40 });
+    expect(stages[3].counts.shadowDraws).toEqual({ mean: 44, most: 44 });
+    expect(overall.counts.shadowDraws.most).toBe(44);
+    expect(benchSamples({ frames: drawn }).shadowDraws).toEqual(
+      drawn.map(({ counts }) => counts.shadowDraws),
+    );
+  });
+
   it('is all zeros for a stage no frame was drawn in', () => {
     const { stages } = benchSummary({ frames: frames.slice(0, 4), saved: [] }, SHORT);
 
@@ -507,6 +595,16 @@ describe('drawnFingerprint', () => {
     expect(drawnFingerprint(drawn.slice(0, 1))).not.toBe(drawnFingerprint(drawn));
   });
 
+  it('does not read the shadow map’s draws apart: they are among the draw calls', () => {
+    const counted = drawn.map((frame) => ({
+      ...frame,
+      counts: { ...frame.counts, shadowDraws: 48 },
+    }));
+
+    // A run from before they were counted has the fingerprint it always had.
+    expect(drawnFingerprint(counted)).toBe(drawnFingerprint(drawn));
+  });
+
   it('does not read what the GPU holds, which a browser may put there a frame late', () => {
     const held = drawn.map((frame) => ({
       ...frame,
@@ -546,6 +644,7 @@ describe('benchSamples', () => {
           work: 0.004,
           counts: {
             drawCalls: 140,
+            shadowDraws: 60,
             triangles: 80000,
             particles: 3,
             shots: 2,
@@ -566,6 +665,7 @@ describe('benchSamples', () => {
       submit: [1.6, 0],
       gpu: [5.235, null],
       drawCalls: [140, 0],
+      shadowDraws: [60, 0],
       triangles: [80000, 0],
       particles: [3, 0],
       shots: [2, 0],

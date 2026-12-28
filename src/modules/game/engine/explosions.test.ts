@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createExplosionView, type ExplosionViewParams } from '@/modules/game/engine/explosions';
+import { createLightPool } from '@/modules/game/engine/lightPool';
 import { BLAST_LOOK } from '@/modules/game/lib/explosionLook';
 import { EXPLOSION, type Explosion, type Explosions } from '@/modules/game/lib/explosions';
 import { TEST_GRENADE_LAUNCHER, TEST_LAUNCHER } from '@/modules/game/lib/fixtures';
@@ -46,16 +47,30 @@ const GRENADE_BLAST: Explosion = {
 
 const CAMERA = new THREE.PerspectiveCamera();
 
-const view = (params: Partial<ExplosionViewParams> = {}) => {
+interface ViewParams extends Partial<Omit<ExplosionViewParams, 'lights'>> {
+  /** How many lights the game's pool has for blasts: none unless given, as a low tier. */
+  lights?: number;
+}
+
+/** The view in a scene of its own, with the game's pool of lights where it has one. */
+const view = ({ lights = 0, ...params }: ViewParams = {}) => {
   const scene = new THREE.Scene();
+  const pool =
+    lights > 0
+      ? createLightPool(scene, { size: lights, beams: 0, flames: 0, blasts: lights })
+      : null;
   const explosions = createExplosionView(scene, {
     weapons: [TEST_LAUNCHER, TEST_GRENADE_LAUNCHER],
+    lights: pool,
     ...params,
   });
-  const sync = (...shown: Explosion[]) =>
+  /** A frame: the view draws, then the game lights what it offered. */
+  const sync = (...shown: Explosion[]) => {
     explosions.sync({ explosions: going(...shown), ahead: 0, camera: CAMERA });
+    pool?.light(vec(0, 2, 8));
+  };
 
-  return { scene, explosions, sync };
+  return { scene, explosions, sync, pool };
 };
 
 describe('createExplosionView', () => {
@@ -65,7 +80,7 @@ describe('createExplosionView', () => {
 
     sync({ ...ROCKET_BLAST, age: 0.1 });
     const [bright, clouds, ground] = layersIn(scene);
-    const [light] = explosions.lights();
+    const [light] = lightsIn(scene);
 
     expect(scene.children).toHaveLength(before);
     expect(bright).toBeGreaterThan(10);
@@ -150,7 +165,7 @@ describe('createExplosionView', () => {
     explosions.dispose();
   });
 
-  it('lights its pool’s lights, the youngest blasts first, in their fire’s colour', () => {
+  it('lights the pool’s lights, the youngest blasts first, in their fire’s colour', () => {
     const { scene, explosions, sync } = view({ lights: 2 });
     const lights = lightsIn(scene);
 
@@ -169,8 +184,9 @@ describe('createExplosionView', () => {
 
     sync({ ...GRENADE_BLAST, age: 0.6 });
     expect(lights.map(({ intensity }) => intensity)).toEqual([0, 0]);
-    expect(explosions.lights()).toEqual(lights);
     explosions.dispose();
+    // The lights are the game's: they outlive the view.
+    expect(lightsIn(scene)).toEqual(lights);
   });
 
   it('throws no light without a pool (a low tier)', () => {
@@ -197,13 +213,14 @@ describe('createExplosionView', () => {
   });
 
   it('draws nothing of a weapon there is not, and lets everything go on dispose', () => {
-    const { scene, explosions, sync } = view({ lights: 2 });
+    const { scene, explosions, sync, pool } = view({ lights: 2 });
     sync({ ...ROCKET_BLAST, weapon: 'nothing' });
     expect(layersIn(scene)).toEqual([0, 0, 0]);
 
     sync(ROCKET_BLAST, GRENADE_BLAST);
     expect(layersIn(scene)[0]).toBeGreaterThan(0);
     explosions.dispose();
+    pool?.dispose();
     expect(scene.children).toEqual([]);
   });
 });

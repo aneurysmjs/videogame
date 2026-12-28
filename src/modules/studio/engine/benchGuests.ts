@@ -4,6 +4,7 @@ import type { Sliceable, SolidPiece } from '@/modules/game/engine/fragments';
 import type { GameFrame, MakeOverlay } from '@/modules/game/engine/frame';
 import { createGameViews, type GameViews } from '@/modules/game/engine/gameViews';
 import { createLaserPort } from '@/modules/game/engine/laserPort';
+import type { LightPool } from '@/modules/game/engine/lightPool';
 import {
   createPhysicsWorld,
   type PhysicsWorld,
@@ -31,8 +32,9 @@ import { guestSetup, type Seat } from '@/modules/studio/lib/benchSeats';
  * thirty-two drones and what they fire cost to step and to draw, with nothing of the network.
  *
  * Two things they are not given, so that the scene is lit as a game of one is: lights of their
- * own (a blast's, a flame's, a beam's: each more light is worked out for every pixel of every lit
- * surface, and eight players' would be 24), and sounds.
+ * own (a blast's, a flame's, a beam's), and sounds. Told to (`lights`), they throw light as the
+ * first player does, from the game's own pool (`engine/lightPool.ts`): the pool has as many
+ * lights as the tier gives it, and its rule says which of eight players' sources are lit.
  */
 
 export interface BenchGuestsParams {
@@ -47,6 +49,11 @@ export interface BenchGuestsParams {
   store: AssetStore;
   /** What their views draw at random is rolled from. */
   random: () => number;
+  /**
+   * Whether what they fire throws light, from the first player's pool: not unless told, so the
+   * scene stays lit as a game of one is, and as every run before had it.
+   */
+  lights?: boolean;
 }
 
 /** What the others added to a frame, for the run that counts it. */
@@ -81,6 +88,8 @@ interface Guest {
 interface GuestParams extends Pick<BenchGuestsParams, 'plan' | 'rapier' | 'store' | 'random'> {
   setup: GameSetup;
   seat: Seat;
+  /** The first player's pool of lights, when the guests throw light: `null`, none. */
+  lights: LightPool | null;
   /** Whether what draws the first player's game fogs every material's light (`OverlayParams`). */
   fogInLight: boolean;
   /** Whether what gives off light is drawn brighter, for a bloom to spread (`OverlayParams`). */
@@ -109,20 +118,9 @@ function nobodysCamera(setup: GameSetup): FollowCamera {
   };
 }
 
-/** Every light under the objects `scene` was given after its first `from`: hidden, for good. */
-function darken(scene: THREE.Scene, from: number) {
-  for (const added of scene.children.slice(from)) {
-    added.traverse((object) => {
-      if (object instanceof THREE.Light) {
-        object.visible = false;
-      }
-    });
-  }
-}
-
 function createGuest(
   scene: THREE.Scene,
-  { setup: first, seat, plan, rapier, store, random, fogInLight, glows }: GuestParams,
+  { setup: first, seat, plan, rapier, store, random, fogInLight, glows, lights }: GuestParams,
 ): Guest {
   let setup = first;
   let state = createGameState(setup);
@@ -132,7 +130,6 @@ function createGuest(
   let memory: BotMemory = startBot(lens, state.player.facing);
   let steps = 0;
 
-  const before = scene.children.length;
   const views: GameViews = createGameViews(scene, {
     setup,
     state,
@@ -141,15 +138,13 @@ function createGuest(
     weaponModels: weaponModelsOf(content.weapons),
     store,
     follow: nobodysCamera(setup),
-    // No lights of a blast's or a flame's, whatever the tier: a glow on the ground stands in,
-    // as on a phone.
-    lights: false,
+    // No light of a blast's, a flame's or a beam's unless the run asks for it: a glow on the
+    // ground stands in for a blast's, as on a phone.
+    lights,
     random,
     fogInLight,
     glows,
   });
-  // Her beam's own, which every view set has: out of the lighting too.
-  darken(scene, before);
 
   const world: PhysicsWorld = createPhysicsWorld(rapier, { level: setup.level });
   const ports: GamePorts<Sliceable, SolidPiece> = { laser: createLaserPort(views), bodies: world };
@@ -211,19 +206,31 @@ const NO_COST: GuestsCost = { rules: 0, shots: 0, pieces: 0, pieceTriangles: 0 }
  * The others of a run, to be drawn over its game: `make` is given to `Game.setOverlay` once the
  * game is made, and `cost` read after each frame.
  */
-export function createBenchGuests({ seats, seed, ...shared }: BenchGuestsParams): BenchGuests {
+export function createBenchGuests({
+  seats,
+  seed,
+  lights: throwLight = false,
+  ...shared
+}: BenchGuestsParams): BenchGuests {
   let guests: Guest[] = [];
   let enemies = 0;
   let cost = NO_COST;
 
   return {
-    make({ scene, setup: host, fogInLight, glows }) {
+    make({ scene, setup: host, fogInLight, glows, lights }) {
       const setups = seats.map((seat) =>
         guestSetup({ host: host(), seat, seed: seed + seat.seat }),
       );
       enemies = setups.reduce((sum, { level }) => sum + level.enemies.length, 0);
       guests = setups.map((setup, index) =>
-        createGuest(scene, { ...shared, setup, seat: seats[index], fogInLight, glows }),
+        createGuest(scene, {
+          ...shared,
+          setup,
+          seat: seats[index],
+          fogInLight,
+          glows,
+          lights: throwLight ? lights : null,
+        }),
       );
 
       return {

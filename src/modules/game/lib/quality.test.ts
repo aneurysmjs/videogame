@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   defaultQualityTier,
+  isLightingAsAsked,
   isShippedQuality,
+  LIGHTS_AS_EVER,
+  lightingOf,
   MAX_PIXEL_RATIO,
   parseQualityTier,
   parseRenderScale,
@@ -10,6 +13,7 @@ import {
   QUALITY_TIERS,
   qualityOf,
   RENDER_SCALE,
+  SHADOWS_AS_EVER,
 } from '@/modules/game/lib/quality';
 
 describe('the tiers', () => {
@@ -24,34 +28,50 @@ describe('the tiers', () => {
     }
   });
 
-  it('low is what a phone was given: no shadows, no thrown light, today’s renderer, no pipeline', () => {
+  it('low is what a phone was given: no shadows, her beam’s light alone, today’s renderer, no pipeline', () => {
     expect(QUALITIES.low).toEqual({
       tier: 'low',
       renderScale: 1,
       shadows: false,
-      lights: false,
+      sun: SHADOWS_AS_EVER,
+      lights: { size: 1, beams: 1, flames: 0, blasts: 0 },
       classicOnly: true,
       passes: null,
     });
   });
 
-  it('medium is the picture a game always had: shadows and lights, and no pipeline', () => {
+  it('medium is the picture a game always had: its shadows, its four lights, and no pipeline', () => {
     expect(QUALITIES.medium).toEqual({
       tier: 'medium',
       renderScale: 1,
       shadows: true,
-      lights: true,
+      sun: { mapSize: 2048, fitted: false },
+      lights: { size: 4, beams: 1, flames: 1, blasts: 2 },
       classicOnly: false,
       passes: null,
     });
+    expect(QUALITIES.medium.sun).toBe(SHADOWS_AS_EVER);
+    expect(QUALITIES.medium.lights).toBe(LIGHTS_AS_EVER);
   });
 
   it('high alone has the pipeline, with everything medium draws', () => {
-    const { passes, ...rest } = QUALITIES.high;
+    const { passes, sun, lights, ...rest } = QUALITIES.high;
+    const { sun: _sun, lights: _lights, ...medium } = QUALITIES.medium;
 
-    expect(rest).toEqual({ ...QUALITIES.medium, tier: 'high', passes: undefined });
+    expect(rest).toEqual({ ...medium, tier: 'high', passes: undefined });
     expect(passes).not.toBeNull();
     expect(QUALITY_TIERS.filter((tier) => QUALITIES[tier].passes !== null)).toEqual(['high']);
+    // Its shadows from a map half as fine again a side, fitted to the level; medium's four lights.
+    expect(sun).toEqual({ mapSize: 3072, fitted: true });
+    expect(lights).toBe(LIGHTS_AS_EVER);
+  });
+
+  it('never asks for more lights of a kind than its pool has', () => {
+    for (const tier of QUALITY_TIERS) {
+      const { size, beams, flames, blasts } = QUALITIES[tier].lights;
+
+      expect(Math.max(beams, flames, blasts), tier).toBeLessThanOrEqual(size);
+    }
   });
 
   it('high blooms, smooths its edges and grades; its ambient occlusion is left out', () => {
@@ -178,7 +198,68 @@ describe('isShippedQuality', () => {
     ).toBe(false);
     expect(isShippedQuality({ ...QUALITIES.high, passes: null })).toBe(false);
     expect(isShippedQuality({ ...QUALITIES.medium, shadows: false })).toBe(false);
-    expect(isShippedQuality({ ...QUALITIES.low, lights: true })).toBe(false);
+    expect(isShippedQuality({ ...QUALITIES.low, lights: LIGHTS_AS_EVER })).toBe(false);
+    expect(
+      isShippedQuality({ ...QUALITIES.medium, sun: { ...SHADOWS_AS_EVER, mapSize: 4096 } }),
+    ).toBe(false);
+    // The same asked for in other objects is still the tier.
+    expect(
+      isShippedQuality({
+        ...QUALITIES.medium,
+        sun: { ...SHADOWS_AS_EVER },
+        lights: { ...LIGHTS_AS_EVER },
+      }),
+    ).toBe(true);
     expect(isShippedQuality({ ...QUALITIES.low, classicOnly: false })).toBe(false);
+  });
+});
+
+describe('lightingOf', () => {
+  /** A tier that asks for more of both than a game always had. */
+  const more = {
+    ...QUALITIES.medium,
+    sun: { mapSize: 4096, fitted: true },
+    lights: { size: 16, beams: 2, flames: 6, blasts: 8 },
+  };
+
+  it('is what the tier asks for on today’s renderer', () => {
+    expect(lightingOf(QUALITIES.medium, false)).toEqual({
+      sun: SHADOWS_AS_EVER,
+      lights: LIGHTS_AS_EVER,
+    });
+    expect(lightingOf(more, false)).toEqual({ sun: more.sun, lights: more.lights });
+  });
+
+  it('has no shadows where the tier draws none, and still its lights', () => {
+    expect(lightingOf(QUALITIES.low, false)).toEqual({
+      sun: null,
+      lights: QUALITIES.low.lights,
+    });
+  });
+
+  it('keeps the shadows and the lights a game always had on three.js’s new renderer', () => {
+    expect(lightingOf(more, true)).toEqual({ sun: SHADOWS_AS_EVER, lights: LIGHTS_AS_EVER });
+    expect(lightingOf(QUALITIES.medium, true)).toEqual(lightingOf(QUALITIES.medium, false));
+    // Never more of a kind than the tier asks for.
+    expect(lightingOf({ ...more, lights: QUALITIES.low.lights }, true).lights).toEqual(
+      QUALITIES.low.lights,
+    );
+  });
+});
+
+describe('isLightingAsAsked', () => {
+  const more = { ...QUALITIES.medium, sun: { mapSize: 4096, fitted: true } };
+
+  it('holds wherever the tier’s own is drawn', () => {
+    for (const tier of QUALITY_TIERS) {
+      expect(isLightingAsAsked(QUALITIES[tier], lightingOf(QUALITIES[tier], false)), tier).toBe(
+        true,
+      );
+    }
+    expect(isLightingAsAsked(QUALITIES.medium, lightingOf(QUALITIES.medium, true))).toBe(true);
+  });
+
+  it('fails where the renderer kept what a game always had in place of the tier’s', () => {
+    expect(isLightingAsAsked(more, lightingOf(more, true))).toBe(false);
   });
 });

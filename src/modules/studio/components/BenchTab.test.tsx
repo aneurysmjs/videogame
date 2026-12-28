@@ -7,7 +7,13 @@ import { CONTENT, GAME_LEVEL } from '@/modules/game/infra/content';
 import { QUALITY_STORAGE_KEY } from '@/modules/game/infra/quality.storage';
 import type { Content } from '@/modules/game/lib/content';
 import { TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
-import { QUALITIES, qualityOf, RENDER_SCALE } from '@/modules/game/lib/quality';
+import {
+  LIGHTS_AS_EVER,
+  QUALITIES,
+  qualityOf,
+  RENDER_SCALE,
+  SHADOWS_AS_EVER,
+} from '@/modules/game/lib/quality';
 import type { FrameCounts, MeasuredFrame } from '@/modules/game/lib/stats';
 import { BenchTab, type StartBench } from '@/modules/studio/components/BenchTab';
 import { Workbench } from '@/modules/studio/components/Workbench';
@@ -40,6 +46,7 @@ const PLAN: BenchPlan = {
 
 const COUNTS: FrameCounts = {
   drawCalls: 84,
+  shadowDraws: 41,
   triangles: 123_000,
   geometries: 40,
   textures: 24,
@@ -78,13 +85,14 @@ const FRAMES: MeasuredFrame[] = Array.from({ length: PLAN.steps }, (_, index) =>
 });
 
 const RESULT: BenchResult = {
-  version: 3,
+  version: 4,
   at: '2026-12-25T12:00:00.000Z',
   commit: null,
   scene: 'solo',
   players: 1,
   drones: 4,
   enemies: 5,
+  guestLights: false,
   level: TEST_LEVEL_DEFINITION.id,
   character: 'test-player',
   seed: 7,
@@ -97,7 +105,16 @@ const RESULT: BenchResult = {
     gpu: 'Test GPU',
     gpuTimer: 'EXT_disjoint_timer_query_webgl2',
   },
-  quality: { tier: 'medium', renderScale: 1, pixelRatio: 1, pipeline: 'off', passes: null },
+  quality: {
+    tier: 'medium',
+    renderScale: 1,
+    pixelRatio: 1,
+    pipeline: 'off',
+    passes: null,
+    shadows: SHADOWS_AS_EVER,
+    lights: LIGHTS_AS_EVER,
+    lighting: 'tier',
+  },
   page: { userAgent: 'test', width: 1920, height: 1080, isolated: false },
   start: {
     created: 0.1,
@@ -418,6 +435,83 @@ describe('the Benchmark tab', () => {
     expect(fact(report, 'Passes')).toBe('None');
   });
 
+  it('has the other players throw no light unless told, so a run stays what it was', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+    const lights = form().getByRole('switch', { name: 'The other players’ lights' });
+
+    expect(lights).not.toBeChecked();
+    await runWith(user, held);
+    expect(held.start.mock.calls[0][0].guestLights).toBe(false);
+    // Kept as it is while the run goes on.
+    expect(lights).toHaveAttribute('aria-disabled', 'true');
+    held.finish(null);
+    await vi.waitFor(() => expect(lights).not.toHaveAttribute('aria-disabled', 'true'));
+
+    await user.click(lights);
+    expect(lights).toBeChecked();
+    await runWith(user, held);
+    expect(held.start.mock.calls[1][0].guestLights).toBe(true);
+  });
+
+  it('names the shadows and the lights a run was drawn with, and whose shots threw light', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+
+    await runWith(user, held);
+    held.finish(OUTCOME);
+    const report = await findReport();
+
+    expect(fact(report, 'Sun’s shadows')).toBe('One map, 2048 px a side, over the level’s square');
+    expect(fact(report, 'Lights thrown at once')).toBe(
+      '4: up to 1 for beams, 1 for rockets’ flames, 2 for blastsHers alone throw light',
+    );
+  });
+
+  it('names a map fitted to the level, a larger pool, and the other players’ lights', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+    const lit: BenchResult = {
+      ...RESULT,
+      scene: 'eight',
+      players: 8,
+      guestLights: true,
+      quality: {
+        ...RESULT.quality,
+        shadows: { mapSize: 4096, fitted: true },
+        lights: { size: 16, beams: 2, flames: 6, blasts: 8 },
+      },
+    };
+
+    await runWith(user, held);
+    held.finish({ ...OUTCOME, result: lit });
+    const report = await findReport();
+
+    expect(fact(report, 'Sun’s shadows')).toBe('One map, 4096 px a side, fitted to the level');
+    expect(fact(report, 'Lights thrown at once')).toBe(
+      '16: up to 2 for beams, 6 for rockets’ flames, 8 for blastsEvery player’s shots throw light',
+    );
+  });
+
+  it('says no shadows were drawn on a tier that has none', async () => {
+    const user = userEvent.setup();
+    const held = heldRun();
+    render(<BenchTab content={TEST_CONTENT} start={held.start} />);
+    const low: BenchResult = {
+      ...RESULT,
+      quality: { ...RESULT.quality, tier: 'low', shadows: null, lights: QUALITIES.low.lights },
+    };
+
+    await runWith(user, held);
+    held.finish({ ...OUTCOME, result: low });
+    const report = await findReport();
+
+    expect(fact(report, 'Sun’s shadows')).toBe('None');
+  });
+
   it('names the passes of a run on the high tier, in the order a frame went through them', async () => {
     const user = userEvent.setup();
     const held = heldRun();
@@ -425,6 +519,7 @@ describe('the Benchmark tab', () => {
     const high: BenchResult = {
       ...RESULT,
       quality: {
+        ...RESULT.quality,
         tier: 'high',
         renderScale: 0.75,
         pixelRatio: 1.5,
@@ -449,11 +544,13 @@ describe('the Benchmark tab', () => {
       ...RESULT,
       renderer: { ...RESULT.renderer, asked: 'webgl2', name: 'WebGPURenderer' },
       quality: {
+        ...RESULT.quality,
         tier: 'high',
         renderScale: 1,
         pixelRatio: 1,
         pipeline: 'unsupported',
         passes: null,
+        lighting: 'renderer',
       },
     };
 
@@ -463,6 +560,10 @@ describe('the Benchmark tab', () => {
 
     expect(fact(report, 'Quality')).toBe('High · × 1 (1 device pixels a CSS pixel)');
     expect(fact(report, 'Passes')).toBe('None: no pipeline on this renderer');
+    // Nor the tier's shadows and lights.
+    expect(fact(report, 'Sun’s shadows')).toBe(
+      'One map, 2048 px a side, over the level’s squareThose a game always had: this renderer draws no other',
+    );
   });
 
   it('keeps the renderer picked as it is while a run goes on', async () => {
@@ -582,6 +683,8 @@ describe('the Benchmark tab', () => {
       '5.20 · 5.20',
       '0 · 0',
       '84 · 84',
+      // Of those draws, the ones into the sun's shadow map.
+      '41 · 41',
       '123k · 123k',
     ]);
     // The third time is the stage's longest frame: the wait for it, or its own work.

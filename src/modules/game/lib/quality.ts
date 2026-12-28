@@ -1,14 +1,21 @@
+import type { LightBudget } from '@/modules/game/lib/lightPool';
+
 /**
  * How much of the picture a game is drawn with: three tiers, a player's to pick on the
  * Preferences page and kept in their browser (`infra/quality.storage.ts`). Phase 4 of the
  * rendering plan: in place of the one `lowTier` flag the engines had.
  *
- * - `low`: what a phone was given: no shadows, no light thrown by a blast or a flame, and
- *   today's renderer whatever an admin asked for. The default where the main pointer is a finger.
+ * - `low`: what a phone was given: no shadows, no light thrown by a blast or a flame (her
+ *   laser's alone, where its beam lands), and today's renderer whatever an admin asked for. The
+ *   default where the main pointer is a finger.
  * - `medium`: the picture a game always had: each material puts out the screen's colours itself,
  *   and nothing is done to the frame after. The default everywhere else.
  * - `high`: the pipeline (`engine/pipeline.ts`): the world drawn as light, with four samples
- *   a pixel, then bloom, the grading and the look's tone curve laid on the whole frame.
+ *   a pixel, then bloom, the grading and the look's tone curve laid on the whole frame. And,
+ *   since phase 5 of the plan, the sun's shadows from a larger map fitted to the whole level.
+ *
+ * How the shadows are drawn (`sun`) and how many lights are thrown at once (`lights`) are fields
+ * of a tier since phase 5: low and medium ask for what a game always had.
  *
  * Data only: what a tier asks for. The engine reads it as a game is made (`createStage`), so a
  * change of tier makes the game again.
@@ -29,6 +36,25 @@ export interface QualityPasses {
   grading: boolean;
 }
 
+/** How the sun's shadows are drawn: from one map of the whole level (`engine/world.ts`). */
+export interface SunShadows {
+  /** The map's side, pixels. */
+  mapSize: number;
+  /**
+   * Whether the map is fitted to the level as the sun sees it (`fitSun`, `lib/sunFit.ts`): the
+   * whole level then casts and takes shadows. Without, the box a game always had: the level's
+   * half extent each way, upright, which leaves two corners of the largest level out.
+   */
+  fitted: boolean;
+}
+
+/**
+ * The sun's shadows and the lights a game always had: the medium tier's, and what three.js's
+ * new renderer is drawn with on any tier (the admin's switch keeps what it was tried with).
+ */
+export const SHADOWS_AS_EVER: SunShadows = { mapSize: 2048, fitted: false };
+export const LIGHTS_AS_EVER: LightBudget = { size: 4, beams: 1, flames: 1, blasts: 2 };
+
 /** What a game is drawn with: a tier, or a tier an admin changed something of. */
 export interface Quality {
   tier: QualityTier;
@@ -39,8 +65,14 @@ export interface Quality {
   renderScale: number;
   /** Whether the sun's shadows are drawn. */
   shadows: boolean;
-  /** Whether a blast and a rocket's flame throw light on what is round them. */
-  lights: boolean;
+  /** How they are drawn, where they are. */
+  sun: SunShadows;
+  /**
+   * The lights a game throws on what is round them, each made with the game and dark until
+   * used: how many at once, and of which kind (`lib/lightPool.ts`). A kind with none throws no
+   * light: on its ground a glow stands in.
+   */
+  lights: LightBudget;
   /** Drawn by today's renderer whatever is asked for: three.js's new one is never fetched. */
   classicOnly: boolean;
   /**
@@ -50,13 +82,29 @@ export interface Quality {
   passes: QualityPasses | null;
 }
 
+/**
+ * The high tier's shadows (phase 5 of the rendering plan): the one map half as fine again a side
+ * and fitted to the level, 2.3 by 1.9 cm a pixel on the largest level where a game always had
+ * 2.9. Still one map of the whole level, so nothing pops in or out of shadow and no edge swims
+ * as she moves: three.js's cascades (`SunLight`) and a second, near map were tried, cost more,
+ * and are no finer there. Measured on an M1 Pro at 1920 × 1080: with the cap off it takes
+ * about 4 frames in 100 from a game of one on this tier (272 a second where there were 283),
+ * and behind a fence each frame the GPU waits 0.3 ms longer at the median (6.7 ms where it
+ * waited 6.4). At 4096 pixels a side (1.7 by 1.4 cm) the fence shows no more, but a game of
+ * one loses 9 frames in 100 with the cap off and the map takes 134 MB of the GPU's memory
+ * where this one takes 75, so the tier stops at 3072.
+ */
+const HIGH_SHADOWS: SunShadows = { mapSize: 3072, fitted: true };
+
 /** Each tier as it ships. */
 export const QUALITIES: Readonly<Record<QualityTier, Quality>> = {
   low: {
     tier: 'low',
     renderScale: 1,
     shadows: false,
-    lights: false,
+    sun: SHADOWS_AS_EVER,
+    // Her laser's beam alone, where it lands, as a phone always had it.
+    lights: { size: 1, beams: 1, flames: 0, blasts: 0 },
     classicOnly: true,
     passes: null,
   },
@@ -64,7 +112,8 @@ export const QUALITIES: Readonly<Record<QualityTier, Quality>> = {
     tier: 'medium',
     renderScale: 1,
     shadows: true,
-    lights: true,
+    sun: SHADOWS_AS_EVER,
+    lights: LIGHTS_AS_EVER,
     classicOnly: false,
     passes: null,
   },
@@ -72,7 +121,11 @@ export const QUALITIES: Readonly<Record<QualityTier, Quality>> = {
     tier: 'high',
     renderScale: 1,
     shadows: true,
-    lights: true,
+    sun: HIGH_SHADOWS,
+    // The pool stays at four. A light costs every lit pixel dark as it does lit: measured on
+    // the medium tier, eight of them take 10 frames in 100 from a game of one, and sixteen
+    // take 35 and put the eight-player scene over the GPU's line. A tier may ask for more.
+    lights: LIGHTS_AS_EVER,
     classicOnly: false,
     // No ambient occlusion: three.js's pass (worked out from depth alone) speckles a floor made
     // of tiles, and measured it makes a frame about a fifth longer than the tier's without it
@@ -142,8 +195,50 @@ export function isShippedQuality(quality: Quality): boolean {
   return (
     quality.renderScale === shipped.renderScale &&
     quality.shadows === shipped.shadows &&
-    quality.lights === shipped.lights &&
+    JSON.stringify(quality.sun) === JSON.stringify(shipped.sun) &&
+    JSON.stringify(quality.lights) === JSON.stringify(shipped.lights) &&
     quality.classicOnly === shipped.classicOnly &&
     JSON.stringify(quality.passes) === JSON.stringify(shipped.passes)
   );
+}
+
+/** The light and shadow a game is drawn with. */
+export interface Lighting {
+  /** How the sun's shadows are drawn, or `null` where none are. */
+  sun: SunShadows | null;
+  /** The lights it throws at once. */
+  lights: LightBudget;
+}
+
+/**
+ * The light and shadow `quality` is drawn with once it is known what draws it: three.js's new
+ * renderer (`nodes`) keeps the shadows and the lights a game always had, whatever the tier
+ * asks. Phase 5 of the rendering plan was built for today's renderer alone.
+ */
+export function lightingOf(quality: Quality, nodes: boolean): Lighting {
+  const sun = nodes ? SHADOWS_AS_EVER : quality.sun;
+
+  return {
+    sun: quality.shadows ? sun : null,
+    lights: nodes ? capped(quality.lights) : quality.lights,
+  };
+}
+
+/**
+ * Whether `lighting`, what a game is drawn with, is what `quality` asks for. It is not where
+ * three.js's new renderer draws a tier that asks for other shadows or more lights than a game
+ * always had.
+ */
+export function isLightingAsAsked(quality: Quality, lighting: Lighting): boolean {
+  return JSON.stringify(lightingOf(quality, false)) === JSON.stringify(lighting);
+}
+
+/** `budget` with no more of anything than a game always had. */
+function capped(budget: LightBudget): LightBudget {
+  return {
+    size: Math.min(budget.size, LIGHTS_AS_EVER.size),
+    beams: Math.min(budget.beams, LIGHTS_AS_EVER.beams),
+    flames: Math.min(budget.flames, LIGHTS_AS_EVER.flames),
+    blasts: Math.min(budget.blasts, LIGHTS_AS_EVER.blasts),
+  };
 }

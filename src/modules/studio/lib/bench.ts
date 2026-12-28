@@ -2,8 +2,15 @@ import { STEP } from '@/modules/game/lib/clock';
 import type { Content, Loadout } from '@/modules/game/lib/content';
 import type { EnemyMode } from '@/modules/game/lib/enemies';
 import { WEAPON_KEYS } from '@/modules/game/lib/inventory';
+import type { LightBudget } from '@/modules/game/lib/lightPool';
 import { defaultCharacter } from '@/modules/game/lib/loadout';
-import type { Quality, QualityTier } from '@/modules/game/lib/quality';
+import {
+  isLightingAsAsked,
+  type Lighting,
+  type Quality,
+  type QualityTier,
+  type SunShadows,
+} from '@/modules/game/lib/quality';
 import type { DrawnBy, RendererChoice } from '@/modules/game/lib/renderer';
 import type { FrameCounts, MeasuredFrame } from '@/modules/game/lib/stats';
 import { droneWeaponOf } from '@/modules/game/lib/weaponRegistry';
@@ -305,6 +312,7 @@ export interface BenchRecord {
 
 const COUNT_KEYS: readonly (keyof FrameCounts)[] = [
   'drawCalls',
+  'shadowDraws',
   'triangles',
   'geometries',
   'textures',
@@ -463,7 +471,9 @@ function mixed(hash: number, value: number): number {
  * A fingerprint of what `frames` drew: each frame's step and what it counted of what is drawn
  * (draw calls, triangles, particles, shots, pieces and their triangles, lights). The same for two
  * runs that drew the same frames; what the GPU holds (geometries, textures, programs) is left
- * out, as a browser may put it there a frame sooner or later.
+ * out, as a browser may put it there a frame sooner or later. The draws into the shadow map
+ * are among the draw calls, and are not read apart (`shadowDraws`): a run from before they were
+ * counted has the fingerprint it always had.
  */
 export function drawnFingerprint(
   frames: readonly Pick<MeasuredFrame, 'step' | 'counts'>[],
@@ -555,7 +565,22 @@ export interface BenchQuality {
   pipeline: BenchPipeline;
   /** The passes each frame went through, in order, or `null` where a frame was one draw. */
   passes: string[] | null;
+  /**
+   * The sun's shadows as they were drawn: one map of the whole level, its side in pixels, and
+   * whether it was fitted to the level (`lib/sunFit.ts`). `null` where none were drawn. Those a
+   * game always had on three.js's new renderer, whatever the tier asks.
+   */
+  shadows: SunShadows | null;
+  /** The pool of lights the run threw from: its size, and each kind's share (`lib/lightPool.ts`). */
+  lights: LightBudget;
+  /**
+   * Whether those shadows and lights are the tier's own (`tier`), or the renderer's that drew
+   * them in their place (`renderer`): three.js's new renderer keeps those a game always had.
+   */
+  lighting: BenchLighting;
 }
+
+export type BenchLighting = 'tier' | 'renderer';
 
 export interface BenchQualityParams {
   /** What the run was asked to be drawn with. */
@@ -564,16 +589,26 @@ export interface BenchQualityParams {
   pixelRatio: number;
   /** The passes its frames went through (`Game.passes`), `null` for none. */
   passes: readonly string[] | null;
+  /** The light and shadow it was drawn with (`Game.lighting`). */
+  lighting: Lighting;
 }
 
 /** What a run's record says of its tier: what was asked for, and what a frame really was. */
-export function benchQuality({ quality, pixelRatio, passes }: BenchQualityParams): BenchQuality {
+export function benchQuality({
+  quality,
+  pixelRatio,
+  passes,
+  lighting,
+}: BenchQualityParams): BenchQuality {
   return {
     tier: quality.tier,
     renderScale: quality.renderScale,
     pixelRatio,
     pipeline: passes ? 'on' : quality.passes ? 'unsupported' : 'off',
     passes: passes ? [...passes] : null,
+    shadows: lighting.sun ? { ...lighting.sun } : null,
+    lights: { ...lighting.lights },
+    lighting: isLightingAsAsked(quality, lighting) ? 'tier' : 'renderer',
   };
 }
 
@@ -612,6 +647,8 @@ export interface BenchSamples {
   /** `null` where the GPU gave no answer. */
   gpu: (number | null)[];
   drawCalls: number[];
+  /** Of each frame's draw calls, those into the sun's shadow map. */
+  shadowDraws: number[];
   triangles: number[];
   particles: number[];
   shots: number[];
@@ -651,6 +688,7 @@ export function benchSamples({
       return seconds === undefined ? null : ms(seconds);
     }),
     drawCalls: frames.map((frame) => frame.counts.drawCalls),
+    shadowDraws: frames.map((frame) => frame.counts.shadowDraws),
     triangles: frames.map((frame) => frame.counts.triangles),
     particles: frames.map((frame) => frame.counts.particles),
     shots: frames.map((frame) => frame.counts.shots),
@@ -666,9 +704,13 @@ export interface BenchResult {
   /**
    * The shape of this file: 2 since a run names the renderer asked for and what each frame made
    * (`renderer.asked`, `start.made`, `summary.madeLate`, the samples' `pipelines` and `shaders`),
-   * 3 since it names the tier and the render scale it was drawn at (`quality`).
+   * 3 since it names the tier and the render scale it was drawn at (`quality`), 4 since it
+   * names the sun's shadows and the pool of lights (`quality.shadows`, `quality.lights`,
+   * `quality.lighting`),
+   * whether the other players threw light (`guestLights`), and the draws into the shadow map
+   * (`shadowDraws`, in each stage's counts and in the samples).
    */
-  version: 3;
+  version: 4;
   /** When it ended, as an ISO date. */
   at: string;
   /** The build's commit, where the build names it. */
@@ -678,6 +720,11 @@ export interface BenchResult {
   /** Drones flying, everyone's, and the enemies they fight: the level's, and the others' own. */
   drones: number;
   enemies: number;
+  /**
+   * Whether what the other players fired threw light (the eight-player scene's): `false` as
+   * every run before version 4 had it, the scene lit as a game of one.
+   */
+  guestLights: boolean;
   level: string;
   character: string;
   seed: number;

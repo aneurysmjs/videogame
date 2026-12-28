@@ -97,6 +97,129 @@ describe('today’s drawer, with no pipeline', () => {
   });
 });
 
+/** How many draws each part of a frame makes on the renderer standing in. */
+interface Draws {
+  /** Into the shadow map: every caster once. */
+  shadows: number;
+  /** The frame's own. */
+  frame: number;
+}
+
+/**
+ * Today's renderer standing in, counting its draws as three.js does with `info.autoReset` off:
+ * the shadow maps' in one sum with the frame's own, the pass called from every draw.
+ */
+function countingRenderer(draws: Draws) {
+  const info = { render: { calls: 0, triangles: 0 }, memory: { geometries: 0, textures: 0 } };
+  const fake = {
+    info,
+    shadowMap: {
+      autoUpdate: true,
+      render(lights: THREE.Light[]) {
+        // As three.js's pass: nothing with no light that casts, or told to leave the maps be.
+        if (fake.shadowMap.autoUpdate && lights.length > 0) {
+          info.render.calls += draws.shadows;
+        }
+      },
+    },
+    render(scene: THREE.Scene) {
+      const casting: THREE.Light[] = [];
+      scene.traverse((object) => {
+        if (object instanceof THREE.Light && object.castShadow) {
+          casting.push(object);
+        }
+      });
+      fake.shadowMap.render(casting);
+      info.render.calls += draws.frame;
+    },
+  };
+
+  return { renderer: fake as unknown as THREE.WebGLRenderer, info };
+}
+
+/** A scene with a sun that casts shadows. */
+function sunlit(): THREE.Scene {
+  const scene = new THREE.Scene();
+  const sun = new THREE.DirectionalLight();
+  sun.castShadow = true;
+  scene.add(sun);
+
+  return scene;
+}
+
+describe('today’s drawer, what it counts', () => {
+  const camera = new THREE.PerspectiveCamera();
+
+  it('counts the draws into the shadow map apart, of a frame’s draws', () => {
+    const { renderer, info } = countingRenderer({ shadows: 40, frame: 50 });
+    const drawer = classicDrawerOf(renderer);
+
+    expect(drawer.counts()).toMatchObject({ drawCalls: 0, shadowDraws: 0 });
+    drawer.draw(sunlit(), camera);
+
+    expect(drawer.counts()).toMatchObject({ drawCalls: 90, shadowDraws: 40 });
+    // The game starts three.js's sum over itself, each frame.
+    info.render.calls = 0;
+    drawer.draw(sunlit(), camera);
+    expect(drawer.counts()).toMatchObject({ drawCalls: 90, shadowDraws: 40 });
+  });
+
+  it('counts none where nothing casts a shadow (the low tier)', () => {
+    const { renderer } = countingRenderer({ shadows: 40, frame: 50 });
+    const drawer = classicDrawerOf(renderer);
+
+    drawer.draw(new THREE.Scene(), camera);
+
+    expect(drawer.counts()).toMatchObject({ drawCalls: 50, shadowDraws: 0 });
+  });
+
+  it('keeps the frame’s count through the scope’s lens, which draws no shadows again', () => {
+    const { renderer } = countingRenderer({ shadows: 40, frame: 50 });
+    const drawer = classicDrawerOf(renderer);
+    const scene = sunlit();
+
+    drawer.draw(scene, camera);
+    drawer.drawAgain(scene, camera);
+
+    expect(drawer.counts()).toMatchObject({ drawCalls: 140, shadowDraws: 40 });
+  });
+
+  it('keeps the count through a pipeline’s later draws, which cast no shadow', () => {
+    const { renderer } = countingRenderer({ shadows: 40, frame: 50 });
+    const { pipeline } = fakePipeline();
+    const scene = sunlit();
+    // As a pipeline: the world, then a pass of its own over the frame.
+    pipeline.draw.mockImplementation((world, eye) => {
+      renderer.render(world, eye);
+      renderer.render(new THREE.Scene(), eye);
+    });
+    const drawer = classicDrawerOf(renderer, pipeline);
+
+    drawer.draw(scene, camera);
+
+    expect(drawer.counts()).toMatchObject({ drawCalls: 140, shadowDraws: 40 });
+  });
+
+  it('changes nothing three.js’s pass is given or does', () => {
+    const { renderer } = countingRenderer({ shadows: 40, frame: 50 });
+    const pass = renderer.shadowMap as unknown as { render: (...given: unknown[]) => void };
+    const given: unknown[][] = [];
+    const callers: unknown[] = [];
+    pass.render = function (...each: unknown[]) {
+      given.push(each);
+      callers.push(this);
+    };
+    classicDrawerOf(renderer);
+    const lights = [new THREE.DirectionalLight()];
+    const scene = new THREE.Scene();
+
+    pass.render(lights, scene, camera);
+
+    expect(given).toEqual([[lights, scene, camera]]);
+    expect(callers).toEqual([renderer.shadowMap]);
+  });
+});
+
 describe('today’s drawer, with a pipeline', () => {
   it('draws a frame through the pipeline, and never by itself', () => {
     const { renderer, drawn } = fakeRenderer();

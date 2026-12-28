@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import {
   Table,
   TableBody,
@@ -134,6 +135,7 @@ const COLUMN_KEYS: readonly StudioMessageKey[] = [
   'workbench.bench.col.gpu',
   'workbench.bench.col.late',
   'workbench.bench.col.calls',
+  'workbench.bench.col.shadow_calls',
   'workbench.bench.col.triangles',
 ];
 
@@ -226,12 +228,15 @@ export const BenchTab: FC<BenchTabProps> = ({ content, start = startInPage }) =>
       // The medium tier whatever this browser's own is: a run is the same run for anyone.
       tier: QUALITIES.medium.tier,
       renderScale: '',
+      // Off: the eight-player scene as every run before had it.
+      guestLights: false,
       seed: '7',
     },
   });
   const canvas = benchCanvas(useWatch({ control, name: 'canvas' }));
   const renderer = useWatch({ control, name: 'renderer' });
   const tier = useWatch({ control, name: 'tier' });
+  const guestLightsId = useId();
   const box = canvasBox(canvas, typeof window === 'undefined' ? 1 : window.devicePixelRatio);
   const scale = Math.min(1, SHOWN_WIDTH / box.width);
   const busy = state.kind === 'running';
@@ -264,6 +269,7 @@ export const BenchTab: FC<BenchTabProps> = ({ content, start = startInPage }) =>
         plan,
         renderer: settings.renderer,
         quality: qualityOf(settings.tier, settings.renderScale),
+        guestLights: settings.guestLights,
         content,
         onProgress(progress) {
           if (session.current === mine) {
@@ -317,6 +323,26 @@ export const BenchTab: FC<BenchTabProps> = ({ content, start = startInPage }) =>
           control={control}
           disabled={busy}
           options={BENCH_SCENES.map((scene) => ({ value: scene, label: t(SCENE_KEYS[scene]) }))}
+        />
+        <Controller
+          name="guestLights"
+          control={control}
+          render={({ field }) => (
+            <Field orientation="horizontal" className="items-start justify-between gap-3">
+              <div className="flex flex-col gap-0.5">
+                <FieldLabel htmlFor={guestLightsId}>{t('workbench.bench.guest_lights')}</FieldLabel>
+                <FieldDescription className="text-xs">
+                  {t('workbench.bench.guest_lights_line')}
+                </FieldDescription>
+              </div>
+              <Switch
+                id={guestLightsId}
+                checked={field.value}
+                disabled={busy}
+                onCheckedChange={field.onChange}
+              />
+            </Field>
+          )}
         />
         <Choice
           name="level"
@@ -525,6 +551,7 @@ const Report: FC<ReportProps> = ({ shown: { result, file, name, images } }) => {
   const { t } = useStudioTranslation();
   const { summary, renderer, quality, page, start, players, drones, enemies, plan, samples } =
     result;
+  const { shadows, lights } = quality;
   const { overall } = summary;
   const spread = (times: Spread) => together([ms(times.median), ms(times.p95)]);
 
@@ -570,6 +597,31 @@ const Report: FC<ReportProps> = ({ shown: { result, file, name, images } }) => {
                   ? 'workbench.bench.passes_unsupported'
                   : 'common.none',
               )}
+        </Fact>
+        <Fact label={t('workbench.bench.shadows')}>
+          {shadows
+            ? t(
+                shadows.fitted
+                  ? 'workbench.bench.shadows_fitted'
+                  : 'workbench.bench.shadows_as_ever',
+                { size: shadows.mapSize },
+              )
+            : t('common.none')}
+          {quality.lighting === 'renderer' && (
+            <span className="ml-2 text-xs text-muted-foreground">
+              {t('workbench.bench.lighting_kept')}
+            </span>
+          )}
+        </Fact>
+        <Fact label={t('workbench.bench.lights')}>
+          {t('workbench.bench.lights_value', { ...lights })}
+          <span className="ml-2 text-xs text-muted-foreground">
+            {t(
+              result.guestLights
+                ? 'workbench.bench.lights_everyone'
+                : 'workbench.bench.lights_hers',
+            )}
+          </span>
         </Fact>
         <Fact label={t('workbench.bench.gpu')}>
           {renderer.gpu ?? t('workbench.bench.gpu_unknown')}
@@ -642,6 +694,12 @@ const Report: FC<ReportProps> = ({ shown: { result, file, name, images } }) => {
                 <TableCell>{together([stage.hitches.over25, stage.hitches.over50])}</TableCell>
                 <TableCell>
                   {together([Math.round(stage.counts.drawCalls.mean), stage.counts.drawCalls.most])}
+                </TableCell>
+                <TableCell>
+                  {together([
+                    Math.round(stage.counts.shadowDraws.mean),
+                    stage.counts.shadowDraws.most,
+                  ])}
                 </TableCell>
                 <TableCell>
                   {together([

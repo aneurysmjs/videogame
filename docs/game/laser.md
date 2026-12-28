@@ -61,9 +61,11 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     `laserBeam.ts` only draws: its `sync` draws the beam, a white
     core in a glow, a flare at each end, sparks and a light where it lands. It is drawn from
     the muzzle as it is drawn this frame (`CharacterView.muzzle()`), so it never leaves the
-    weapon while the weapon comes up. The light stays in
-    the scene at intensity 0 while the beam is off: adding or removing a light recompiles every
-    material.
+    weapon while the weapon comes up. The light is one of the game's pool
+    (`engine/lightPool.ts`, which the beam offers a source to where it lands): it stays in
+    the scene at intensity 0 while the beam is off, as adding or removing a light recompiles
+    every material. A beam drawn with no pool (the benchmark's other players, unless told)
+    throws none.
   - **The slicer** (`engine/geometrySlicer.ts`): `sliceGeometry(geometry, plane)` splits every
     triangle the plane crosses, keeps every attribute (normals and UVs interpolated along the
     cut), the winding and the material slots, and closes both pieces with a face in a slot of

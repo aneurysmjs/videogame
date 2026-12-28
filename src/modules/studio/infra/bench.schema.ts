@@ -28,6 +28,12 @@ export interface BenchForm {
   tier: QualityTier;
   /** The render scale as typed: nothing for the tier's own. */
   renderScale: string;
+  /**
+   * Whether what the other players fire throws light, from the game's pool of lights (the
+   * eight-player scene's; nothing in a scene of one). Off unless ticked: the scene as every
+   * run before had it.
+   */
+  guestLights: boolean;
   seed: string;
 }
 
@@ -59,6 +65,7 @@ export const benchSchema = z.strictObject({
   renderer: z.enum(RENDERERS),
   tier: z.enum(QUALITY_TIERS),
   renderScale: renderScaleSchema,
+  guestLights: z.boolean(),
   seed: seedSchema,
   // It takes what the form holds.
 }) satisfies z.ZodType<unknown, BenchForm>;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { sliceSolid } from '@/modules/game/engine/fragments';
+import { createLightPool } from '@/modules/game/engine/lightPool';
 import { openEdgesOf } from '@/modules/game/engine/meshChecks';
 import { createRocketView } from '@/modules/game/engine/rockets';
 import { STEP } from '@/modules/game/lib/clock';
@@ -55,10 +56,19 @@ const meshesIn = (scene: THREE.Scene) => {
   return meshes;
 };
 
+/** The view in a scene of its own, with the game's pool of `lights` for flames where given. */
 const view = (lights = 0) => {
   const scene = new THREE.Scene();
+  const pool =
+    lights > 0
+      ? createLightPool(scene, { size: lights, beams: 0, flames: lights, blasts: 0 })
+      : null;
 
-  return { scene, rockets: createRocketView(scene, { weapons: [TEST_LAUNCHER], lights }) };
+  return {
+    scene,
+    pool,
+    rockets: createRocketView(scene, { weapons: [TEST_LAUNCHER], lights: pool }),
+  };
 };
 
 /** `rocket`, `by` metres further along +x. */
@@ -190,12 +200,14 @@ describe('createRocketView', () => {
   });
 
   it("lights its nozzle in its flame's colour while its motor burns: the youngest's", () => {
-    const { scene, rockets } = view(1);
-    const [light] = rockets.lights();
+    const { scene, rockets, pool } = view(1);
+    const eye = vec(0, 2, 8);
+    const [light] = pool!.lights();
     const older = { ...on(ROCKET_1, 10), id: 2, age: 0.9 };
     rockets.sync({ rockets: flying(older, ROCKET_1), ahead: 0, elapsed: STEP, camera });
+    pool!.light(eye);
 
-    expect(rockets.lights()).toHaveLength(1);
+    expect(pool!.lights()).toHaveLength(1);
     expect(light.intensity).toBeGreaterThan(0);
     expect(light.position.x).toBeCloseTo(ROCKET_1.position.x - TEST_LAUNCHER.shot.length / 2, 6);
     expect(light.color.getHexString()).toBe(
@@ -207,11 +219,12 @@ describe('createRocketView', () => {
       elapsed: STEP,
       camera,
     });
+    pool!.light(eye);
     expect(light.intensity).toBe(0);
 
     rockets.dispose();
+    pool!.dispose();
     expect(scene.children).toEqual([]);
-    expect(view().rockets.lights()).toEqual([]);
   });
 
   it('draws nothing of a weapon there is not', () => {

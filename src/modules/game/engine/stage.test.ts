@@ -81,7 +81,14 @@ function fakeDrawers(name: string, drawnBy: DrawnBy | null = null) {
         drawAgain: () => undefined,
         compile: () => false,
         ahead: () => undefined,
-        counts: () => ({ drawCalls: 0, triangles: 0, geometries: 0, textures: 0, programs: 0 }),
+        counts: () => ({
+          drawCalls: 0,
+          shadowDraws: 0,
+          triangles: 0,
+          geometries: 0,
+          textures: 0,
+          programs: 0,
+        }),
         gpuTimer: () => null,
         dispose() {
           drawn.disposals += 1;

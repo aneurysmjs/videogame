@@ -179,7 +179,7 @@ editor.
   the time from one frame to the next, the loop's work in its three parts (the rules, the views,
   the draw) and the GPU's own time, apart. What a change to the rendering is held against.
   - **Its form** (react-hook-form over `benchSchema`): Players (one with four drones, or eight
-    with thirty-two), Level (the game's as it opens, `GAME_LEVEL`), Canvas (`BENCH_CANVASES`:
+    with thirty-two), The other players' lights (off as it opens: see "Eight players"), Level (the game's as it opens, `GAME_LEVEL`), Canvas (`BENCH_CANVASES`:
     960 × 540 to 3840 × 2160, 1920 × 1080 as it opens), Length (full, a minute of the game, or
     short, a quarter of it, to try a change with), Seed (the arena's, 1 to 999; 7 as it
     opens), Renderer (`RENDERERS`: WebGLRenderer, what players get, as it opens;
@@ -203,7 +203,8 @@ editor.
   - **Its fingerprint says so** (`drawnFingerprint`): FNV-1a over every frame after the warm-up,
     its step and what it counted of what was drawn (draw calls, triangles, particles, shots,
     pieces and their triangles, lights), as eight hex digits. Two runs of one build with the same
-    one drew the same frames. What the GPU holds (geometries, textures, programs) is left out: a
+    one drew the same frames. The draws into the shadow map are among the draw calls and are
+    not read apart, so a run from before they were counted keeps its fingerprint. What the GPU holds (geometries, textures, programs) is left out: a
     browser may put it there a frame sooner or later. A change to the rules, the content or what
     the views draw changes it, as it should.
   - **Who plays** (`botStep`, `lib/benchBot.ts`): a script in place of the keyboard and the
@@ -244,6 +245,7 @@ editor.
     (`engine/gpuTimer.ts`: Chrome and Edge; Firefox and Safari have no timer, and the report
     says so; on WebGPU three.js's own `timestamp-query`, a pass at a time and added up, which
     is another measure: see "Phase 3 held against it") and what it drew and held (draw calls,
+    and of them those into the sun's shadow map, `shadowDraws`: one map, so one count;
     triangles, geometries, textures, programs, or shader modules on the new renderer,
     particles, shots in flight, pieces and their triangles, lights lit). **What each frame made
     for the GPU to draw with** is counted beside it (`createMadeTrace`,
@@ -272,9 +274,14 @@ editor.
     `quality`, `benchQuality`: the tier, the render scale asked for, the device pixels a CSS
     pixel was drawn with, whether its frames went through the pipeline, `on`, `off` or
     `unsupported` where the tier asks for one and what drew has none, and the passes by name;
+    and 4 since it names the light and shadow: `quality.shadows`, the map's side and whether
+    it was fitted, `null` for none; `quality.lights`, the pool; `quality.lighting`, `tier`, or
+    `renderer` where three.js's new renderer drew those a game always had in their place;
+    `guestLights`; and `shadowDraws` in each stage's counts and in the samples;
     and with every frame's numbers as
     columns, `benchSamples`, to work them out again). The report says the same on its lines
-    "Quality" and "Passes". `commit` is `null` in a file from the
+    "Quality", "Passes", "Sun's shadows" and "Lights thrown at once", and its table has a
+    column of the shadow draws beside the draw calls. `commit` is `null` in a file from the
     tab: the build does not name its commit. A renderer that cannot start, or loses its device,
     ends the run, which says why.
   - **Eight players** (`benchSeats`, `guestSetup`, `createBenchGuests`): the game as above, and
@@ -284,10 +291,13 @@ editor.
     patrols, a physics world of her own, her script 40 steps behind the one before, so they fire
     in turn. Each is drawn by the game's own views (`createGameViews`) from the first
     player's camera, from the same files, on the run's tier: what glows of theirs is drawn as
-    the first player's is (`glows`). Two things they are not given on any tier, so the scene is
-    lit as a game of one is: lights of their own (a blast's, a flame's, a beam's: 24 more, each
-    worked out for every lit pixel; `lights: false`, the glow on the ground a low tier gives in
-    its place) and sounds. Their rules' time is counted as rules, their shots and
+    the first player's is (`glows`). Two things they are not given, so the scene is
+    lit as a game of one is: lights (a blast's, a flame's, a beam's: the glow on the ground a
+    low tier gives stands in their place) and sounds. **The other players' lights** turns the
+    first on (`guestLights`, off as the form opens, so the scene as every earlier run played
+    it stays comparable): what they fire then offers light to the game's one pool
+    (`engine/lightPool.ts`), which lights as many as the run's tier has, by the game's own
+    rule (`pickLights`). No light is added: the pool is the tier's. Their rules' time is counted as rules, their shots and
     pieces with the game's. On the yard that is 8 players, 32 drones and 12 enemies. **Nothing
     of the network**: what eight players cost to step and to draw.
   - **The canvas is the pixels picked**, whatever the window is: its box is `canvasBox` (the
@@ -696,6 +706,132 @@ editor.
       profile's `Local State`).
     - **Not driven**: Firefox, Safari and a phone; and the Preferences page in a real
       browser (it is for a signed-in player; tests hold it).
+  - **Phase 5 held against it** (2026-12-27; light and shadow as a tier's, see
+    [docs/game/content.md](game/content.md)'s "Light and shadow are a tier's"): the baseline's
+    commit (`f2b2297`) and this tree, each built as its site is built, each on a static server
+    of its own, played in turns in headless Chrome, full length, seed 7. **Medium and Low are
+    `main`; the high tier's map is finer for 0.3 ms of one player's GPU wait; the pool stays
+    at four.** The first session ran on battery (88% down to 9%) and the second on mains
+    power, but for 22:39 to 23:34, on battery from 77% to 53% with nothing capped: a bullet
+    says which where it matters. Numbers in pairs are `main`'s, then this tree's, at the
+    middle of their runs; a wait behind the fence is its median and its 95th percentile.
+    - **Medium and Low draw as `main`.** On a fixed clock 64 frames of 64 are the same to the
+      pixel (both scenes, the shipped look and "As it was"), 16 of 16 on Low. The
+      fingerprints stay `5931ab03`, `999a4de1` and `fd43d79c`, and the same programs are made
+      on the same frames: 24 before the first step and 8 after for one player, 52 and 8 for
+      eight.
+    - **Medium plays as fast**, at 1920 × 1080. With the cap off, seven pairs on battery:
+      one player 479.9 and 480.3 frames a second, eight players 241.3 and 252.0; two more on
+      mains, 471 and 473, 240 and 252. At 60 a second, seven pairs on mains, every frame
+      presented: the page's work at the 95th percentile 5.67 and 5.60 ms for one player, 6.39
+      and 6.41 for eight; the GPU's timer 4.80 and 4.85, 8.04 and 8.04. Behind the fence, six
+      pairs (two on battery): the GPU waits 4.20 and 5.75 ms against 4.31 and 5.87 for one
+      player, 5.31 and 7.40 against 5.35 and 7.55 for eight. That is 0.04 to 0.17 ms more
+      on average by pair, the pairs changing sign, where two runs of one site differ by 0.3
+      to 0.5: not told from noise. Ready to play in 2.71 s on both for one player, 4.20 and
+      4.18 for eight.
+    - **The longest frame sits on its line on both.** At 60 a second it is the cut on step
+      2506 (43 to 48 ms of rules), three refreshes of the screen long: 45.5 to 49.2 ms over
+      `main`'s seven Medium runs for one player and 45.4 to 51.0 over this tree's, 48.2 to
+      50.0 and 48.0 to 49.7 for eight. The other frames with a name are level too: the first
+      blast (2153) 14.3 and 15.2 ms of work on Medium, 12.3 and 13.8 on High; step 2399 20.7
+      and 19.5, 19.3 and 19.6. One High run of this tree waited 100 ms for a frame on step
+      364 with 3 ms of the page's work in it: the browser's, not the game's. With the cap
+      off the longest frames are steps 2153 and 2393 on both, where a draw waits for the
+      GPU's queue: 133 and 138 ms on High.
+    - **Shadow draws.** With `info.autoReset` off three.js sums a frame's shadow draws with
+      the rest. Counted apart on Medium and High: 52 of 99 draw calls a frame on average for
+      one player (94 of 192 at most), 124 of 236 for eight (171 of 372). The fitted box adds
+      2, the yard's two corner blocks that `main`'s box leaves out. None on Low.
+    - **The routes for the sun's shadows**, on Medium, one player, the cap off: frames a
+      second, then cm a pixel of the map near her on the yard. The map as ever: 480, 2.9.
+      A map of 4096 pixels on the same box: about 430, 1.5. three.js's `SunLight` (two
+      cascades to 90 m): 405, 3.0, with 98 shadow draws where there were 49. A near map
+      beside the whole-level one: 406, 0.9 to 1.2, and it reads the renderer's private
+      fields. A box that follows her alone loses the far shadows. Built: one map, fitted.
+    - **Its size on High**, at 1920 × 1080, `main`'s High then this tree's. With the cap off,
+      seven pairs on mains: 283 and 272 frames a second for one player (10 fewer, in every
+      pair), 185 and 182 for eight (inside the spread). At 60 a second, seven pairs (most on
+      battery): the GPU's timer at the 95th percentile 16.10 and 17.05 ms for one player
+      (more in every pair), 17.50 and 17.30 for eight; the page's work 5.56 and 5.54, 7.02
+      and 6.93. Behind the fence, five pairs (three on battery): the GPU waits 6.37 and 8.95
+      ms against 6.74 and 9.24 for one player (0.3 more at the median, in every pair), 7.36
+      and 10.33 against 7.46 and 10.35 for eight. So the map costs one player 4 frames in
+      100 with the cap off and 0.3 ms of the GPU's wait, and eight players nothing told from
+      noise; High meets the GPU's line behind the fence for one player and misses it by 0.3
+      ms for eight, as `main`'s High does.
+    - **At 4096 pixels a side**, on mains: with the cap off 253 frames a second where 3072
+      gave 266 for one player (three pairs, 13 fewer in each) and 176 where it gave 178 for
+      eight; at 60 a second the GPU's timer 17.77 and 16.39 ms (one run each); behind the
+      fence 6.79 and 9.50 ms for one player (four runs), 7.40 and 9.84 for eight (three), not
+      told from 3072 there. In the first session's fence runs 4096 waited 10.00 and 13.19 ms
+      for one player; that did not come back on mains and its cause was not found. High
+      ships 3072 for what the cap off shows for one player and for its memory (below).
+    - **3840 × 2160**, one pair a cell, on mains. With the cap off: Medium 192 and 192 frames
+      a second for one player, 159 and 161 for eight; High 81 and 78, 74 and 73; High at a
+      render scale of 0.5, 278 and 266 (two pairs), 194 and 184. Behind the fence: Medium
+      8.16 and 11.25 ms against 8.22 and 12.14, then 8.72 and 12.02 against 9.13 and 12.59;
+      High 13.58 and 17.11 against 13.33 and 16.58, then 14.41 and 17.95 against 14.67 and
+      17.71; High at 0.5, 6.70 and 9.49 against 7.30 and 9.78, then 8.14 and 10.60 against
+      7.29 and 9.90. At 60 a second the GPU's timer at the 95th percentile: Medium 10.06 and
+      10.51 ms, then 19.87 and 14.31; High 33.72 and 33.71, then 72.71 and 77.45; High at
+      0.5, 15.70 and 14.29, then 18.75 and 16.57. Medium misses the GPU's line at this size
+      on both sites, High at 1 holds on neither, and High at 0.5 is under the line behind the
+      fence with the new map.
+    - **What the fitted map would cost Medium** (3072 pixels, at 1920 × 1080; Medium, then
+      Medium with it; on battery): with the cap off 469 and 449 frames a second for one
+      player (three pairs), 239 and 235 for eight; at 60 a second the GPU's timer 4.85 and
+      4.74 ms, then 8.04 and 7.58; behind the fence 4.31 and 5.87 against 4.56 and 5.99,
+      then 5.35 and 7.55 against 5.60 and 7.85. Whether Medium takes it is not decided.
+    - **The pool**, on Medium with the cap off (the first session, on battery), frames a
+      second for one player and for eight: 4 lights 479 and 241; 8 dark 434 and 245, lit 433
+      and 241; 16 dark 310 and 223, lit the same. A dark light costs what a lit one does.
+      Behind the fence with eight players the GPU waits 5.25 and 7.33 ms with 4, 6.05 and
+      8.81 with 8, 9.14 and 12.88 with 16, over its line. On High, on mains, a pool of 8
+      runs at 250 frames a second where 4 gave 266 for one player, and waits 7.43 and 10.04
+      ms behind the fence against 6.74 and 9.24; with eight players 8.39 and 11.55 against
+      7.46 and 10.35. Its GPU timer at 60 a second is 21.42 and 19.47 ms where 4 gave 17.05
+      and 17.30. The pool stays at four on every tier.
+    - **The guests' lights** (the form's new switch, off by default): with a pool of 16, the
+      most lit at once in the eight-player scene is 13 (step 2669), 3.7 on average through
+      the heavy stage, at 223 frames a second on Medium. With medium's four the scene plays
+      at 243 with them and 241 without. On High with a pool of 16 and the guests' lights on,
+      on mains, against High as it ships: at 1920 × 1080, 162 frames a second with the cap
+      off against 182, the GPU's timer 23.21 ms at 60 against 17.30, the wait behind the
+      fence 10.06 and 14.30 against 7.46 and 10.35; at 3840 × 2160 at a render scale of 0.5,
+      168 against 184, 21.69 against 16.57, 9.75 and 13.63 against 7.29 and 9.90. Over the
+      GPU's line at both sizes, where Medium is under it at the first.
+    - **Memory**, the GPU process's footprint at its most over a run at 1920 × 1080, less
+      what it held before, on mains: High, one player, 740 MB on `main` and 798 on this
+      tree; High, eight players, 1,710 and 1,739; Medium, eight players, 1,511 and 1,485.
+      By its size the 3072 map is 75 MB (a colour and a depth of 4 bytes a pixel each),
+      where 2048 is 34 and 4096 would be 134.
+    - **High against `main`'s High**, on a fixed clock, the shipped look and "As it was": 64
+      frames of 64 differ, in 0.1% to 3.2% of their pixels (0.9% at most by more than 8
+      levels of 255), every one an outline along a shadow's edge. The map is the cause and
+      nothing else: with High's shadows set back to `main`'s by an override, 32 frames of 32
+      are `main`'s High to the pixel. For one player the finer pixels alone (3072 on the
+      upright box) change 0.1% to 2.2% of a frame and the fitted box alone (2048 pixels) 0.2%
+      to 2.5%.
+    - **The interface keeps its pixels.** Of the 55,113 pixels it draws in the one-player
+      frames and the 360,202 in the eight-player ones, none differs where the world under it
+      is the same; 636 and 5,298 differ, see-through parts over a shadow's edge. The debug
+      view's lines: 51,221 pixels, 736 differ, none over the same world.
+    - **On the GPU**, two games in a row on High, each let go of twice, with a resize at
+      step 700, leave what `main`'s High leaves: both contexts lost, nothing thrown, the
+      second game's fingerprint the same. High makes its six late programs on the steps
+      `main`'s High does (1559, 2153, 2154, 2177 and two at 2399 for one player); before the
+      first step `main` links one depth program for skinned casters twice and this tree once.
+    - **No rule changed.** The rules' hash is `9f038ea763f44781` and the content's
+      `60b5549e94841334`, as on `main`, and the game server's bundle is `main`'s byte for
+      byte, its region comments aside: a merge redeploys no server.
+    - **The first page** names the same 23 files, each as long as on `main` to the byte.
+      Gzipped they are 341,743 bytes against 341,725: 18 more, from the new names of the
+      chunks they name. The engine's chunk is 43,928 bytes gzipped against 43,477, the tiers'
+      605 against 415, the editor's 13,818 against 13,690, the workbench's 35,422 against
+      35,115; all the JavaScript is 2,925 more.
+    - **Not driven**: Firefox, Safari and a phone. The sixteen lights were never all lit at
+      once (13 at most), and one run stands behind each 3840 × 2160 cell.
 - **Done when it held**: in a browser, the player's hold was moved with a slider and the header said
   `player.json` (now `characters/player.json`) differed; the runner was watched at a quarter speed
   walking up, winding up and firing, cut in two by the laser, and shot down, its fall stepped

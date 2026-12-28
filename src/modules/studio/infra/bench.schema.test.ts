@@ -16,6 +16,7 @@ const FORM: BenchForm = {
   renderer: 'classic',
   tier: 'medium',
   renderScale: '',
+  guestLights: false,
   seed: '7',
 };
 

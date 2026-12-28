@@ -1,7 +1,7 @@
 import { type FC, useSyncExternalStore } from 'react';
 import type { Latest } from '@/lib/createLatest';
 import { cn } from '@/lib/utils';
-import { QUALITIES, type Quality } from '@/modules/game/lib/quality';
+import { isLightingAsAsked, QUALITIES, type Quality } from '@/modules/game/lib/quality';
 import { DEFAULT_RENDERER, fellBack, type RendererChoice } from '@/modules/game/lib/renderer';
 import type { GameStats } from '@/modules/game/lib/stats';
 import {
@@ -38,9 +38,11 @@ function thousands(count: number): string {
 /**
  * What the game costs as it runs, for the admin: what draws it (three.js's renderer and the
  * browser's API it draws through), its tier with its render scale and the pipeline's passes a
- * frame goes through, frame time over the last second (average and
+ * frame goes through, the sun's shadow map and the lights thrown at once (said to be those a
+ * game always had where the renderer keeps them), frame time over the last second (average and
  * worst), the loop's own work in it and its three parts (the rules, the views, the renderer), the
- * GPU's own time where the browser times it, steps per frame, what the renderer holds, and the
+ * GPU's own time where the browser times it, steps per frame, what the renderer holds (the
+ * draw calls, and those of them into the shadow map), and the
  * laser's work (the triangles its pieces hold, its last cut, the rays of its costliest step). A new
  * model's cost shows the moment it is on screen. It reads the stats itself, so the page around it is not
  * drawn again twice a second; and it is no live region, which would read numbers out non-stop.
@@ -58,7 +60,9 @@ export const StatsReadout: FC<StatsReadoutProps> = ({
     return null;
   }
 
-  const { frames, drawnBy, passes } = latest;
+  const { frames, drawnBy, passes, lighting } = latest;
+  /** Said where the renderer that draws keeps the shadows and lights a game always had. */
+  const kept = isLightingAsAsked(quality, lighting) ? '' : ` ${t('game.stats.lighting_kept')}`;
   /** A time already in milliseconds, with its unit. */
   const ms = (value: string) => t('game.stats.milliseconds', { value });
   const rows: [StudioMessageKey, string][] = [
@@ -85,6 +89,15 @@ export const StatsReadout: FC<StatsReadoutProps> = ({
         : // Asked for and not run: the renderer that draws has no pipeline.
           t(quality.passes ? 'game.stats.passes_unsupported' : 'common.none'),
     ],
+    [
+      'game.stats.shadows',
+      lighting.sun
+        ? t(lighting.sun.fitted ? 'game.stats.shadows_fitted' : 'game.stats.shadows_as_ever', {
+            size: lighting.sun.mapSize,
+          }) + kept
+        : t('common.none'),
+    ],
+    ['game.stats.lights', t('game.stats.lights_value', { ...lighting.lights }) + kept],
     [
       'game.stats.frame',
       t('game.stats.frame_value', {
@@ -117,6 +130,7 @@ export const StatsReadout: FC<StatsReadoutProps> = ({
     ],
     ['game.stats.steps', frames.stepsPerFrame.toFixed(2)],
     ['game.stats.draw_calls', String(latest.drawCalls)],
+    ['game.stats.shadow_draws', String(latest.shadowDraws)],
     ['game.stats.triangles', thousands(latest.triangles)],
     ['game.stats.geometries', String(latest.geometries)],
     ['game.stats.textures', String(latest.textures)],

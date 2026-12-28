@@ -7,7 +7,14 @@ import { STEP } from '@/modules/game/lib/clock';
 import { defaultTuning } from '@/modules/game/lib/content';
 import { TEST_CONTENT, TEST_LEVEL_DEFINITION } from '@/modules/game/lib/fixtures';
 import { chance } from '@/modules/game/lib/hash';
-import { QUALITIES, qualityOf } from '@/modules/game/lib/quality';
+import {
+  isLightingAsAsked,
+  LIGHTS_AS_EVER,
+  lightingOf,
+  QUALITIES,
+  qualityOf,
+  SHADOWS_AS_EVER,
+} from '@/modules/game/lib/quality';
 import type { FrameCounts, GpuTime, MeasuredFrame } from '@/modules/game/lib/stats';
 import type { BenchGuestsParams, GuestsCost } from '@/modules/studio/engine/benchGuests';
 import {
@@ -66,6 +73,7 @@ const GL = {
 
 const COUNTS: FrameCounts = {
   drawCalls: 80,
+  shadowDraws: 40,
   triangles: 100_000,
   geometries: 30,
   textures: 20,
@@ -179,6 +187,10 @@ function fakeEngine(): FakeEngine {
           params.quality?.passes ? ['world', 'copy', 'bloom', 'output'] : null,
         ),
         pixelRatio: vi.fn<Game['pixelRatio']>(() => params.quality?.renderScale ?? 1),
+        // As a game on today's renderer answers: the tier's own.
+        lighting: vi.fn<Game['lighting']>(() =>
+          lightingOf(params.quality ?? QUALITIES.medium, false),
+        ),
         play: vi.fn<Game['play']>(),
         played: vi.fn<Game['played']>(() => ({ enemiesDown: 0, deaths: 0, gameSeconds: 0 })),
         dispose: vi.fn<Game['dispose']>(() => canvas.remove()),
@@ -459,13 +471,14 @@ describe('startBenchRun', () => {
       saved: PLAN.marks.map((mark) => settled + mark + (mark > 180 ? 1 : 0)),
     };
     expect(outcome?.result).toEqual({
-      version: 3,
+      version: 4,
       at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       commit: 'abc1234',
       scene: 'solo',
       players: 1,
       drones: 4,
       enemies: TEST_LEVEL_DEFINITION.enemies.length,
+      guestLights: false,
       level: TEST_LEVEL_DEFINITION.id,
       character: 'test-player',
       seed: SEED,
@@ -478,7 +491,16 @@ describe('startBenchRun', () => {
         gpu: 'Test GPU',
         gpuTimer: 'EXT_disjoint_timer_query_webgl2',
       },
-      quality: { tier: 'medium', renderScale: 1, pixelRatio: 1, pipeline: 'off', passes: null },
+      quality: {
+        tier: 'medium',
+        renderScale: 1,
+        pixelRatio: 1,
+        pipeline: 'off',
+        passes: null,
+        shadows: SHADOWS_AS_EVER,
+        lights: LIGHTS_AS_EVER,
+        lighting: 'tier',
+      },
       page: { userAgent: navigator.userAgent, width: 1920, height: 1080, isolated: false },
       // Asked for at 1000 ms: the physics engine a tenth of a second, the first frame 30 ms on.
       start: {
@@ -548,6 +570,29 @@ describe('startBenchRun', () => {
     expect(samples.views[0]).toBeCloseTo(1.5, 6);
     expect(samples.shots[0]).toBe(3);
     expect(samples.pieces[0]).toBe(2);
+    // Lit as a game of one is, as every run before: the others throw no light unless told.
+    expect(bench.engine.guests[0].params.lights).toBe(false);
+    expect(outcome!.result.guestLights).toBe(false);
+  });
+
+  it('has the other players throw light when told, and says so in its record', async () => {
+    const bench = startOn({ scene: 'eight', guestLights: true });
+    const game = await bench.game();
+
+    const outcome = await played(bench, game);
+
+    expect(bench.engine.guests[0].params.lights).toBe(true);
+    expect(outcome?.result.guestLights).toBe(true);
+  });
+
+  it('records no light of the others in a scene of one, whatever was asked', async () => {
+    const bench = startOn({ guestLights: true });
+    const game = await bench.game();
+
+    const outcome = await played(bench, game);
+
+    expect(bench.engine.guests).toHaveLength(0);
+    expect(outcome?.result.guestLights).toBe(false);
   });
 
   it('gives nothing once called off, and releases its game', async () => {
@@ -616,6 +661,10 @@ describe('startBenchRun', () => {
       pixelRatio: 0.75,
       pipeline: 'on',
       passes: ['world', 'copy', 'bloom', 'output'],
+      // The tier's own shadows and lights, as today's renderer draws them.
+      shadows: QUALITIES.high.sun,
+      lights: QUALITIES.high.lights,
+      lighting: 'tier',
     });
   });
 
@@ -631,6 +680,10 @@ describe('startBenchRun', () => {
       pixelRatio: 1,
       pipeline: 'off',
       passes: null,
+      // No shadows, and her beam's light alone.
+      shadows: null,
+      lights: QUALITIES.low.lights,
+      lighting: 'tier',
     });
   });
 
@@ -640,6 +693,7 @@ describe('startBenchRun', () => {
     game.handle.drawnBy.mockReturnValue({ renderer: 'WebGPURenderer', backend: 'WebGL 2' });
     // As the new renderer's drawer answers, whatever its tier.
     game.handle.passes.mockReturnValue(null);
+    game.handle.lighting.mockReturnValue(lightingOf(QUALITIES.high, true));
 
     const outcome = await played(bench, game);
 
@@ -647,6 +701,12 @@ describe('startBenchRun', () => {
       tier: 'high',
       pipeline: 'unsupported',
       passes: null,
+      // Nor the tier's shadows and lights: those a game always had.
+      shadows: SHADOWS_AS_EVER,
+      lights: LIGHTS_AS_EVER,
+      lighting: isLightingAsAsked(QUALITIES.high, lightingOf(QUALITIES.high, true))
+        ? 'tier'
+        : 'renderer',
     });
   });
 

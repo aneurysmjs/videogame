@@ -315,7 +315,11 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
   frame goes through now ("Passes", from `GameStats.passes`, `Drawer.passes`: `world`, `copy`
   or `occlusion`, `bloom`, `output`; "None" on a tier with no pipeline, and "None: no pipeline
   on this renderer" where the tier asks for passes and three.js's new renderer, or a GPU that
-  cannot hold light, runs none), what
+  cannot hold light, runs none), the sun's shadow map ("Shadows": its side and whether it is
+  fitted to the level, "None" on a tier without) and the lights thrown at once ("Lights": the
+  pool's size and each kind's share; both from `GameStats.lighting`, `Game.lighting`, and
+  followed by "(as ever on this renderer)" where three.js's new renderer keeps what a game
+  always had in place of the tier's, `isLightingAsAsked`), what
   draws the game (`GameStats.drawnBy`, from `Drawer.drawnBy`: three.js's renderer and the
   browser's API it draws through, as "WebGPURenderer on WebGPU"; "Starting…" until the new
   renderer has started; "not what was picked" after it where the two differ, `fellBack`: WebGPU
@@ -327,7 +331,9 @@ Moved word for word from [CLAUDE.md](../CLAUDE.md), which keeps the rules most t
   one; on WebGPU three.js's own marks of the GPU's clock, a pass at a time and added up,
   `timestamp-query`, which is not the same measure: passes overlap on the card, and their sum
   is more than the frame took, see [workbench.md](workbench.md)'s "Phase 3 held against it"),
-  steps per frame, draw calls,
+  steps per frame, draw calls and, of them, those into the sun's shadow map ("Shadow draws",
+  `DrawnCounts.shadowDraws`: every caster once more; 0 on three.js's new renderer, which does
+  not count them apart),
   triangles, geometries and textures (`Drawer.counts`: the renderer's own `info`), pieces alive and the triangles they hold,
   the laser's last cut, the rays of its costliest step since the last report, and model bytes
   fetched. `GameEvents.onStats` reports it every `STATS.every` seconds (`lib/stats.ts`);

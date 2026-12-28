@@ -250,13 +250,20 @@ Every file of `src/modules/game/` and `src/modules/studio/`, and what it holds:
   only seen goes there (a row of `LOOK_FIELDS`), not into `TUNING_FIELDS`. See
   [docs/game/content.md](docs/game/content.md).
 - **How much of the picture is drawn is a tier, and a player's own choice** (`lib/quality.ts`:
-  `low`, `medium`, `high`, each a `Quality`: its render scale, shadows, thrown lights and
-  passes; data, no three.js). It is kept in this browser alone (`infra/quality.storage.ts`, read
+  `low`, `medium`, `high`, each a `Quality`: its render scale, shadows and their map, the
+  lights thrown at once and passes; data, no three.js). It is kept in this browser alone (`infra/quality.storage.ts`, read
   and parsed as the theme is; the Preferences page at `/settings`), never on the account. Low is
   the default on a device whose main pointer is a finger, medium everywhere else: a new tier
   or pass changes no default. A game takes its tier as it is made (`CreateGameParams.quality`),
   and another tier makes the game again. The engines ask the `Quality` (no shadows, no lights,
   `classicOnly`), never the device.
+- **A view never makes a light of its own.** What throws light (a beam, a flame, a blast)
+  offers it to the game's one pool (`engine/lightPool.ts`: as many `PointLight`s as the tier
+  has, made with the game and dark until used, since adding one makes every lit program
+  again, and each costs every lit pixel dark or lit). Which sources are lit is a rule
+  (`pickLights`, `lib/lightPool.ts`). The sun's shadows are one map of the whole level
+  (`engine/world.ts`, fitted by `fitSun`, `lib/sunFit.ts`, on the high tier). See
+  [docs/game/content.md](docs/game/content.md)'s "Light and shadow are a tier's".
 - **Only the high tier has a pipeline** (`engine/pipeline.ts`, three.js's `EffectComposer` on
   today's renderer: the world as light, anti-aliased, bloomed, then graded and put through the
   look's own curve by one pass written as nodes). A game's frame is drawn by `Drawer.draw`, never
