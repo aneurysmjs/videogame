@@ -782,7 +782,9 @@ editor.
       Medium with it; on battery): with the cap off 469 and 449 frames a second for one
       player (three pairs), 239 and 235 for eight; at 60 a second the GPU's timer 4.85 and
       4.74 ms, then 8.04 and 7.58; behind the fence 4.31 and 5.87 against 4.56 and 5.99,
-      then 5.35 and 7.55 against 5.60 and 7.85. Whether Medium takes it is not decided.
+      then 5.35 and 7.55 against 5.60 and 7.85. Medium keeps the map a game always had
+      (decided 2026-12-28): it is the default wherever the main pointer is no finger, and
+      only this machine was measured.
     - **The pool**, on Medium with the cap off (the first session, on battery), frames a
       second for one player and for eight: 4 lights 479 and 241; 8 dark 434 and 245, lit 433
       and 241; 16 dark 310 and 223, lit the same. A dark light costs what a lit one does.
@@ -800,7 +802,8 @@ editor.
       off against 182, the GPU's timer 23.21 ms at 60 against 17.30, the wait behind the
       fence 10.06 and 14.30 against 7.46 and 10.35; at 3840 × 2160 at a render scale of 0.5,
       168 against 184, 21.69 against 16.57, 9.75 and 13.63 against 7.29 and 9.90. Over the
-      GPU's line at both sizes, where Medium is under it at the first.
+      GPU's line at both sizes, where Medium is under it at the first. The phase was closed
+      without its line on sixteen lights (2026-12-28).
     - **Memory**, the GPU process's footprint at its most over a run at 1920 × 1080, less
       what it held before, on mains: High, one player, 740 MB on `main` and 798 on this
       tree; High, eight players, 1,710 and 1,739; Medium, eight players, 1,511 and 1,485.
@@ -812,7 +815,7 @@ editor.
       nothing else: with High's shadows set back to `main`'s by an override, 32 frames of 32
       are `main`'s High to the pixel. For one player the finer pixels alone (3072 on the
       upright box) change 0.1% to 2.2% of a frame and the fitted box alone (2048 pixels) 0.2%
-      to 2.5%.
+      to 2.5%. Accepted as it is on 2026-12-28.
     - **The interface keeps its pixels.** Of the 55,113 pixels it draws in the one-player
       frames and the 360,202 in the eight-player ones, none differs where the world under it
       is the same; 636 and 5,298 differ, see-through parts over a shadow's edge. The debug
