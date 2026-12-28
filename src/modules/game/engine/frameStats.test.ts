@@ -11,7 +11,13 @@ import {
 import type { LaserPort } from '@/modules/game/lib/cuttables';
 import type { CutPiece } from '@/modules/game/lib/fragments';
 import { lightingOf, QUALITIES } from '@/modules/game/lib/quality';
-import { type GameStats, type MeasuredFrame, NO_RAYS, STATS } from '@/modules/game/lib/stats';
+import {
+  type GameStats,
+  type MeasuredFrame,
+  NO_RAYS,
+  STATS,
+  type ViewTimes,
+} from '@/modules/game/lib/stats';
 
 /** What the renderer counted in its last frame, and holds on the GPU. */
 const COUNTED = {
@@ -107,10 +113,12 @@ interface MeasuredParams {
   timer?: boolean;
   /** Whether every frame is told too, as a benchmark asks. */
   everyFrame?: boolean;
+  /** What each view took since it was last asked, where a benchmark times them: none unless given. */
+  viewTimes?: () => ViewTimes;
 }
 
 /** Frame stats on a clock the test moves, reporting into a list. */
-function measured({ timer = false, everyFrame = false }: MeasuredParams = {}): Measured {
+function measured({ timer = false, everyFrame = false, viewTimes }: MeasuredParams = {}): Measured {
   const clock: Clock = { now: 0 };
   vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
   const reports: GameStats[] = [];
@@ -124,8 +132,10 @@ function measured({ timer = false, everyFrame = false }: MeasuredParams = {}): M
     scene,
     pieces,
     shots: () => 9,
+    copies: () => 7,
     report: (each) => reports.push(each),
     frame: everyFrame ? (each) => frames.push(each) : undefined,
+    viewTimes,
   });
 
   return { clock, reports, frames, stats, pieces, scene, queries };
@@ -149,6 +159,8 @@ describe('createFrameStats', () => {
       triangles: 3400,
       geometries: 5,
       textures: 7,
+      // What the game's shared shapes drew as copies, as the game counts them.
+      copies: 7,
       pieces: 2,
       pieceTriangles: 60,
       lastCut: null,
@@ -186,6 +198,7 @@ describe('createFrameStats', () => {
       scene: new THREE.Scene(),
       pieces: () => ({ pieces: 0, pieceTriangles: 0 }),
       shots: () => 0,
+      copies: () => 0,
       report: (each) => reports.push(each),
     });
     const every = STATS.every * 1000;
@@ -334,7 +347,27 @@ describe('createFrameStats', () => {
       particles: 0,
       shots: 9,
       lights: 1,
+      copies: 7,
     });
+    // No view was timed on its own: a frame says nothing of them.
+    expect(frames[1]).not.toHaveProperty('viewTimes');
+  });
+
+  it('gives a benchmark each frame’s views one by one where they are timed, taken once a frame', () => {
+    const taken = vi
+      .fn<() => ViewTimes>()
+      .mockReturnValueOnce({ drones: 0.00004 })
+      .mockReturnValueOnce({ drones: 0.00005, shots: 0.00001 });
+    const { frames, stats } = measured({ everyFrame: true, viewTimes: taken });
+
+    stats.drawn({ timestamp: 0, started: 0, steps: 0, step: 0 });
+    stats.drawn({ timestamp: 16, started: 16, steps: 1, step: 1 });
+
+    expect(taken).toHaveBeenCalledTimes(2);
+    expect(frames.map((frame) => frame.viewTimes)).toEqual([
+      { drones: 0.00004 },
+      { drones: 0.00005, shots: 0.00001 },
+    ]);
   });
 
   it("gives each of the GPU's answers to the frame it is for, a few frames late", () => {

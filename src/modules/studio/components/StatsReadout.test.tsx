@@ -17,6 +17,7 @@ const STATS: GameStats = {
   lighting: lightingOf(QUALITIES.medium, false),
   drawCalls: 84,
   shadowDraws: 41,
+  copies: 36,
   triangles: 123_456,
   geometries: 40,
   textures: 12,
@@ -53,6 +54,8 @@ describe('StatsReadout', () => {
     expect(shown('GPU')).toBe('5.2 ms, worst 8.1 ms');
     expect(shown('Draw calls')).toBe('84');
     expect(shown('Shadow draws')).toBe('41');
+    // What was drawn as copies of one shape: drones, shots, impacts.
+    expect(shown('Copies drawn')).toBe('36');
     expect(shown('Triangles')).toBe('123k');
     expect(shown('Pieces')).toBe('3');
     expect(shown('Piece triangles')).toBe('25k');

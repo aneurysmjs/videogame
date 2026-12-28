@@ -207,6 +207,84 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
       (`drawAgain` draws no shadows again) and the pool's lights as the frame lit them, so the
       finer shadows show magnified there. The scope's own two lights (`engine/scope.ts`) are
       in its own scene and light the scope's body alone: nothing of this reaches them.
+  - **What there are many of is drawn in copies** (phase 6 of the rendering plan;
+    `engine/copies.ts`, `engine/crowd.ts`): three.js draws a mesh a draw call, and once more
+    into the sun's shadow map, so eight players' drones alone were 65 of a frame's 236 draws
+    on medium, and the yard's plain blocks 38 of one player's 99.
+    - **A set of copies is one shape drawn many times in one draw** (`createCopies`): an
+      `InstancedMesh` of a fixed capacity, each copy placed, turned and sized by a matrix of
+      its own and tinted by a colour of its own, with an opacity of its own where they fade.
+      Classic materials, so three.js's own programs on either renderer. It is filled again
+      every frame, as a layer of particles is: a view adds what it draws (`add`), and nothing
+      is held from one frame to the next, so nothing is freed and nothing leaks. That holds
+      paused and in slow motion too: the views are brought up to date every frame.
+    - **The copies are the game's, as the lights are** (`createCrowd`, made by `createGame`
+      beside the pool of lights): a view asks for a shape by name (`Crowd.copies`), the first
+      to ask makes it, and every other view of that game draws with the same one. So the
+      benchmark's eight players, each with views of her own, are three draws for their
+      thirty-two drones; a game of one goes the same way with four. Once every view has drawn
+      the game shows them (`Crowd.show`, after the lights are given out).
+    - **What is a copy**: a drone's shell, eye and band (`drone-shells`, `drone-eyes`,
+      `drone-bands`, 32 each: `DRONE_COPIES`), every shot in flight and every tracer's streak
+      whatever its weapon (`bars`, 64: one box a metre a side, sized and coloured a copy), and
+      every impact's flash (`impacts`, 64: one ball, sized, coloured and faded a copy). One
+      mesh serves every look, since a look is a size and a colour. A mesh a look would be as
+      many draws as there are looks in flight, for nothing in return.
+    - **What is not**: a drone fading between the camera and her, which is drawn by three
+      meshes of its own exactly as before (so its place among the frame's see-through things
+      and its see-through programs are what they were), a drone's jet, repair beam and zap,
+      and anything past a capacity. A drone past `DRONE_COPIES` is drawn by its own meshes; a
+      shot or an impact past its 64 is not drawn (eight players have 8 bars and 19 flashes at
+      their most).
+    - **Never culled as a whole.** three.js would cull a set of copies by a sphere worked out
+      once, and copies that move would vanish at the screen's edge, so every copy is handed to
+      the card, which clips those out of view (`frustumCulled` off). With eight players that
+      is 24,000 triangles a frame more on medium (497,000 where three.js, culling each drone,
+      handed over 473,000), 23,000 of them the drones'.
+    - **Their programs are made at load.** A set of copies shows with no copies until the
+      first frame is drawn: three.js then makes its program, and its shadow's, and draws
+      nothing. From then on it shows only while it has copies, so nothing to draw is no draw
+      call. Five programs more than a game made before, on medium (four on low), none of them
+      in a fight.
+    - **Shells cast their shadows with a depth material of their own** (`shadowDepthFor`, as
+      the level's copies of a prop do): with three.js's own, shared with every plain mesh,
+      the shadow pass looked its program up again going into the copies and coming out of
+      them, twice a frame (counted over a run of eight players: 19,325 calls of `getProgram`
+      without it and 11,754 with it, where `main` makes 12,397).
+    - **The flashes are drawn before a frame's other see-through things** (`IMPACTS_FIRST`,
+      the copies' `order`). Each was a mesh of its own, which three.js placed among them by
+      how far it was; one mesh has one place. So a flash is under a muzzle's flash, a beam,
+      a flame and a drone fading out whichever is nearer, where it was over the one behind
+      it. The flashes themselves are still drawn farthest first (`show` sorts the copies
+      that fade).
+    - **A level's plain blocks are one mesh** (`blocksMesh`, `engine/world.ts`): the same
+      boxes corner for corner, moved to their places as the mesh is made, a block's colour on
+      its corners. One draw and one into the shadow map for all of them: 36 draws a frame
+      fewer on the yard, on medium. A block that names a prop keeps a box of its own until its
+      model is in. The mesh is drawn whenever any of the level is in view (12 triangles a
+      block the card clips, where three.js culled a box out of view).
+    - **What it comes to**, on medium at 1920 × 1080, seed 7, after the warm-up: 58 draws a
+      frame for one player where there were 99 (26 into the shadow map where there were 52),
+      and 146 for eight where there were 236 (71 where there were 124). On low 32 and 75,
+      where there were 47 and 112.
+    - **What the picture keeps and what it does not.** With every part switched off the
+      frames are `main`'s to the pixel, paused and at a quarter speed too. The bars are too.
+      The rest differs, on low and medium in 600 pixels at most of a frame of two million,
+      and in three ways: where a block stands on one of the floor's grid lines, which lies
+      in the plane of its face, the line and the face were at the same depth and still are,
+      and the other of the two now shows along the foot (most of the pixels); an edge of a
+      block or a drone crosses one of a pixel's four samples differently (a copy's corners
+      and the merged mesh's are worked out in other arithmetic than a mesh's own matrix
+      was); and a flash's place among see-through things, above. On high the bloom spreads
+      any of the three that falls under light past white (a flash over a muzzle's, a foot
+      under her beam, a glowing drone's edge): the same few hundred pixels, and a level of
+      255 more or less over as much as a tenth of the frame round them. They were accepted
+      as they are on 2026-12-28. The sheets and the counts are in the workbench's "Phase 6
+      held against it".
+    - **No particle effect was moved to the vertex shader.** Each effect's look is worked out
+      on the CPU once a frame (`lib/` look functions, `engine/particles.ts`) and costs tens of
+      microseconds with eight players; the numbers, and why none was worth a twin on the GPU,
+      are in the workbench's "Phase 6 held against it".
   - **The pipeline** (`engine/pipeline.ts`, `engine/layers.ts`, `engine/glow.ts`): what a
     frame goes through on the high tier, on today's `WebGLRenderer` alone, in three.js's
     `EffectComposer` (`three/addons/postprocessing/`). No second stack in TSL: three.js's new

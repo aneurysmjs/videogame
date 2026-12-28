@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Crowd } from '@/modules/game/engine/crowd';
 import type { FollowCamera } from '@/modules/game/engine/followCamera';
 import type { Sliceable, SolidPiece } from '@/modules/game/engine/fragments';
 import type { GameFrame, MakeOverlay } from '@/modules/game/engine/frame';
@@ -10,6 +11,7 @@ import {
   type PhysicsWorld,
   type RapierModule,
 } from '@/modules/game/engine/physicsWorld';
+import type { ViewMeter } from '@/modules/game/engine/viewMeter';
 import type { AssetStore } from '@/modules/game/infra/assetStore';
 import { characterModel, enemyModelsOf } from '@/modules/game/infra/characterModels';
 import { weaponModelsOf } from '@/modules/game/infra/propModels';
@@ -90,6 +92,10 @@ interface GuestParams extends Pick<BenchGuestsParams, 'plan' | 'rapier' | 'store
   seat: Seat;
   /** The first player's pool of lights, when the guests throw light: `null`, none. */
   lights: LightPool | null;
+  /** The first player's game's copies: the guests' drones and shots are drawn with its shapes. */
+  crowd: Crowd;
+  /** What times the first player's views apart, where the run asks: theirs are timed with hers. */
+  meter: ViewMeter | null;
   /** Whether what draws the first player's game fogs every material's light (`OverlayParams`). */
   fogInLight: boolean;
   /** Whether what gives off light is drawn brighter, for a bloom to spread (`OverlayParams`). */
@@ -120,7 +126,19 @@ function nobodysCamera(setup: GameSetup): FollowCamera {
 
 function createGuest(
   scene: THREE.Scene,
-  { setup: first, seat, plan, rapier, store, random, fogInLight, glows, lights }: GuestParams,
+  {
+    setup: first,
+    seat,
+    plan,
+    rapier,
+    store,
+    random,
+    fogInLight,
+    glows,
+    lights,
+    crowd,
+    meter,
+  }: GuestParams,
 ): Guest {
   let setup = first;
   let state = createGameState(setup);
@@ -141,6 +159,8 @@ function createGuest(
     // No light of a blast's, a flame's or a beam's unless the run asks for it: a glow on the
     // ground stands in for a blast's, as on a phone.
     lights,
+    crowd,
+    meter,
     random,
     fogInLight,
     glows,
@@ -217,7 +237,7 @@ export function createBenchGuests({
   let cost = NO_COST;
 
   return {
-    make({ scene, setup: host, fogInLight, glows, lights }) {
+    make({ scene, setup: host, fogInLight, glows, lights, crowd, meter }) {
       const setups = seats.map((seat) =>
         guestSetup({ host: host(), seat, seed: seed + seat.seat }),
       );
@@ -230,6 +250,8 @@ export function createBenchGuests({
           fogInLight,
           glows,
           lights: throwLight ? lights : null,
+          crowd,
+          meter,
         }),
       );
 

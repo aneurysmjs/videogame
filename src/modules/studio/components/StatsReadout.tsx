@@ -42,7 +42,8 @@ function thousands(count: number): string {
  * game always had where the renderer keeps them), frame time over the last second (average and
  * worst), the loop's own work in it and its three parts (the rules, the views, the renderer), the
  * GPU's own time where the browser times it, steps per frame, what the renderer holds (the
- * draw calls, and those of them into the shadow map), and the
+ * draw calls, those of them into the shadow map, and what was drawn as copies of one shape:
+ * drones, shots, impacts, the same on either renderer), and the
  * laser's work (the triangles its pieces hold, its last cut, the rays of its costliest step). A new
  * model's cost shows the moment it is on screen. It reads the stats itself, so the page around it is not
  * drawn again twice a second; and it is no live region, which would read numbers out non-stop.
@@ -131,6 +132,7 @@ export const StatsReadout: FC<StatsReadoutProps> = ({
     ['game.stats.steps', frames.stepsPerFrame.toFixed(2)],
     ['game.stats.draw_calls', String(latest.drawCalls)],
     ['game.stats.shadow_draws', String(latest.shadowDraws)],
+    ['game.stats.copies', String(latest.copies)],
     ['game.stats.triangles', thousands(latest.triangles)],
     ['game.stats.geometries', String(latest.geometries)],
     ['game.stats.textures', String(latest.textures)],

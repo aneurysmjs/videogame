@@ -117,6 +117,70 @@ function boxMesh(block: Block): THREE.Mesh {
   return mesh;
 }
 
+/** What the mesh of a level's plain blocks is called, for whoever looks for it in the scene. */
+export const BLOCKS_NAME = 'blocks';
+
+/**
+ * Every one of `blocks` in one mesh, each a box in its colour where it stands: one draw call
+ * for them all, and one more into the sun's shadow map, where each was a draw of its own in both
+ * (phase 6 of the rendering plan: 26 blocks were 38 draws of one player's 99 a frame). For the
+ * blocks that name no prop: they never change, and nothing asks for one by itself. `null` with
+ * no blocks.
+ *
+ * The same boxes as `boxMesh` draws, corner for corner, moved to their places as the mesh is
+ * made, and lit the same: a block's colour is its corners' (`vertexColors`) where it was its
+ * material's. Drawn whenever any of the level is in view, whichever way the camera faces: 12
+ * triangles a block the card clips where three.js culled a box out of view.
+ */
+export function blocksMesh(blocks: readonly Block[]): THREE.Mesh | null {
+  if (blocks.length === 0) {
+    return null;
+  }
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+  const color = new THREE.Color();
+
+  for (const block of blocks) {
+    const width = block.max.x - block.min.x;
+    const height = block.max.y - block.min.y;
+    const depth = block.max.z - block.min.z;
+    const box = new THREE.BoxGeometry(width, height, depth).translate(
+      block.min.x + width / 2,
+      block.min.y + height / 2,
+      block.min.z + depth / 2,
+    );
+    const first = positions.length / 3;
+    positions.push(...box.getAttribute('position').array);
+    normals.push(...box.getAttribute('normal').array);
+    color.set(block.color);
+    for (let corner = 0; corner < box.getAttribute('position').count; corner++) {
+      colors.push(color.r, color.g, color.b);
+    }
+    for (const corner of box.getIndex()!.array) {
+      indices.push(first + corner);
+    }
+    box.dispose();
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({ roughness: 0.8, vertexColors: true }),
+  );
+  mesh.name = BLOCKS_NAME;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+
+  return mesh;
+}
+
 /** One prop's place in the level: the boxes it fills, and the boxes drawn until it is in. */
 interface PropUse {
   boxes: Box[];
@@ -124,9 +188,10 @@ interface PropUse {
 }
 
 /**
- * Draws a level: floor, blocks, lights and sky. Colliders come from the same `Level` data. A
- * block that names a prop is drawn as the prop's model fitted to its box (`engine/props.ts`), as
- * its box until the model is in, and for good without one; decor is drawn once its model is in.
+ * Draws a level: floor, blocks, lights and sky. Colliders come from the same `Level` data. The
+ * blocks that name no prop are one mesh (`blocksMesh`). A block that names a prop is drawn as
+ * the prop's model fitted to its box (`engine/props.ts`), as its box until the model is in, and
+ * for good without one; decor is drawn once its model is in.
  */
 export function createWorld(
   level: DrawnLevel,
@@ -154,10 +219,15 @@ export function createWorld(
     uses.set(prop, use);
     return use;
   };
+  const plain = blocksMesh(level.blocks.filter((block) => block.prop === undefined));
+  if (plain) {
+    world.add(plain);
+  }
   for (const block of level.blocks) {
-    const mesh = boxMesh(block);
-    world.add(mesh);
     if (block.prop !== undefined) {
+      // A box of its own: it goes once the prop's model is in.
+      const mesh = boxMesh(block);
+      world.add(mesh);
       const use = useOf(block.prop);
       use.boxes.push(block);
       use.standIns.push(mesh);

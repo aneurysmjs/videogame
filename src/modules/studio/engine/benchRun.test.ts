@@ -83,6 +83,7 @@ const COUNTS: FrameCounts = {
   particles: 0,
   shots: 0,
   lights: 1,
+  copies: 0,
 };
 
 interface FrameParams {
@@ -471,7 +472,7 @@ describe('startBenchRun', () => {
       saved: PLAN.marks.map((mark) => settled + mark + (mark > 180 ? 1 : 0)),
     };
     expect(outcome?.result).toEqual({
-      version: 4,
+      version: 5,
       at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       commit: 'abc1234',
       scene: 'solo',
@@ -479,6 +480,7 @@ describe('startBenchRun', () => {
       drones: 4,
       enemies: TEST_LEVEL_DEFINITION.enemies.length,
       guestLights: false,
+      viewTimes: false,
       level: TEST_LEVEL_DEFINITION.id,
       character: 'test-player',
       seed: SEED,
@@ -583,6 +585,27 @@ describe('startBenchRun', () => {
 
     expect(bench.engine.guests[0].params.lights).toBe(true);
     expect(outcome?.result.guestLights).toBe(true);
+  });
+
+  it('times no view on its own unless told: reading the clock round each is work of its own', async () => {
+    const bench = startOn();
+    const game = await bench.game();
+
+    const outcome = await played(bench, game);
+
+    expect(game.params.timeViews).toBe(false);
+    expect(outcome?.result.viewTimes).toBe(false);
+    expect(outcome?.result.summary.overall.viewsBy).toBeNull();
+  });
+
+  it('has the game time each view when told, and says so in its record', async () => {
+    const bench = startOn({ viewTimes: true });
+    const game = await bench.game();
+
+    const outcome = await played(bench, game);
+
+    expect(game.params.timeViews).toBe(true);
+    expect(outcome?.result.viewTimes).toBe(true);
   });
 
   it('records no light of the others in a scene of one, whatever was asked', async () => {

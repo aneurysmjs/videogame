@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { createWorld } from '@/modules/game/engine/world';
-import { TEST_LEVEL } from '@/modules/game/lib/fixtures';
+import { BLOCKS_NAME, blocksMesh, createWorld } from '@/modules/game/engine/world';
+import { TEST_LEVEL, TEST_PROP } from '@/modules/game/lib/fixtures';
+import type { Block } from '@/modules/game/lib/level';
 import { SHADOWS_AS_EVER } from '@/modules/game/lib/quality';
 import { fitSun } from '@/modules/game/lib/sunFit';
 
@@ -139,5 +140,122 @@ describe('createWorld, the sun’s shadows', () => {
     world.dispose();
 
     expect(released.map).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('createWorld, the blocks', () => {
+  /** Two blocks apart, of two colours and two sizes. */
+  const BLOCKS: Block[] = [
+    { kind: 'block', min: { x: -4, y: 0, z: -3 }, max: { x: -2, y: 1.5, z: -2 }, color: '#aa2020' },
+    { kind: 'wall', min: { x: 3, y: 0, z: 5 }, max: { x: 3.6, y: 2.5, z: 9 }, color: '#2040c0' },
+  ];
+
+  /** The corners of block `n` of the mesh, as the card is given them. */
+  function cornersOf(mesh: THREE.Mesh, n: number): THREE.Vector3[] {
+    const position = mesh.geometry.getAttribute('position');
+
+    return Array.from({ length: 24 }, (_, corner) =>
+      new THREE.Vector3().fromBufferAttribute(position, n * 24 + corner),
+    );
+  }
+
+  it('draws every block that names no prop in one mesh, whatever their number', () => {
+    const world = createWorld(TEST_LEVEL);
+    const plain = TEST_LEVEL.blocks.filter((block) => block.prop === undefined);
+    const meshes = world.root.children.filter(
+      (child): child is THREE.Mesh => child instanceof THREE.Mesh,
+    );
+    const blocks = meshes.filter((mesh) => mesh.name === BLOCKS_NAME);
+
+    expect(plain.length).toBeGreaterThan(1);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].geometry.getAttribute('position').count).toBe(plain.length * 24);
+    expect(blocks[0].geometry.getIndex()?.count).toBe(plain.length * 36);
+    // The floor, the mesh of the blocks, and a box for each block that names a prop.
+    expect(meshes).toHaveLength(2 + TEST_LEVEL.blocks.length - plain.length);
+    world.dispose();
+  });
+
+  it('puts each block where its own box was drawn, corner for corner', () => {
+    const mesh = blocksMesh(BLOCKS)!;
+
+    for (const [n, block] of BLOCKS.entries()) {
+      const width = block.max.x - block.min.x;
+      const height = block.max.y - block.min.y;
+      const depth = block.max.z - block.min.z;
+      // The block as it was drawn before: a box of its size, moved to its middle.
+      const box = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth));
+      box.position.set(block.min.x + width / 2, block.min.y + height / 2, block.min.z + depth / 2);
+      box.updateMatrixWorld();
+      const position = box.geometry.getAttribute('position');
+      const normal = box.geometry.getAttribute('normal');
+      const merged = mesh.geometry.getAttribute('normal');
+
+      for (const [corner, at] of cornersOf(mesh, n).entries()) {
+        const was = new THREE.Vector3()
+          .fromBufferAttribute(position, corner)
+          .applyMatrix4(box.matrixWorld);
+        expect(at.distanceTo(was)).toBeLessThan(1e-5);
+        expect(new THREE.Vector3().fromBufferAttribute(merged, n * 24 + corner)).toEqual(
+          new THREE.Vector3().fromBufferAttribute(normal, corner),
+        );
+      }
+      // Its faces are the box's own, in its order: the same triangles.
+      const index = mesh.geometry.getIndex()!;
+      const boxIndex = box.geometry.getIndex()!;
+      for (let corner = 0; corner < 36; corner++) {
+        expect(index.getX(n * 36 + corner)).toBe(n * 24 + boxIndex.getX(corner));
+      }
+    }
+    // Where the mesh is said to be holds every block: it is culled only with them all.
+    mesh.geometry.computeBoundingBox();
+    expect(mesh.geometry.boundingBox?.min.toArray()).toEqual([-4, 0, -3]);
+    expect(mesh.geometry.boundingBox?.max.x).toBeCloseTo(3.6);
+    expect(mesh.geometry.boundingBox?.max.z).toBe(9);
+  });
+
+  it('gives each block its colour at its corners, as light, and lights them all as one was', () => {
+    const mesh = blocksMesh(BLOCKS)!;
+    const color = mesh.geometry.getAttribute('color');
+    const material = mesh.material as THREE.MeshStandardMaterial;
+
+    for (const [n, block] of BLOCKS.entries()) {
+      const wanted = new THREE.Color(block.color);
+      for (let corner = 0; corner < 24; corner++) {
+        const at = new THREE.Color().fromBufferAttribute(color, n * 24 + corner);
+        expect(at.r).toBeCloseTo(wanted.r, 6);
+        expect(at.g).toBeCloseTo(wanted.g, 6);
+        expect(at.b).toBeCloseTo(wanted.b, 6);
+      }
+    }
+    expect(material.vertexColors).toBe(true);
+    expect(material.roughness).toBe(0.8);
+    // White itself: a corner's colour is multiplied in, and shows as it is.
+    expect(material.color.getHexString()).toBe('ffffff');
+    expect(mesh.castShadow).toBe(true);
+    expect(mesh.receiveShadow).toBe(true);
+  });
+
+  it('leaves the blocks that name a prop out of the mesh: each keeps a box of its own', () => {
+    const named: Block = { ...BLOCKS[1], prop: TEST_PROP.id };
+    const world = createWorld({ ...TEST_LEVEL, blocks: [BLOCKS[0], named] });
+    const meshes = world.root.children.filter(
+      (child): child is THREE.Mesh => child instanceof THREE.Mesh,
+    );
+    const blocks = meshes.find((mesh) => mesh.name === BLOCKS_NAME);
+    const boxes = meshes.filter((mesh) => mesh.geometry instanceof THREE.BoxGeometry);
+
+    expect(blocks?.geometry.getAttribute('position').count).toBe(24);
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0].position.toArray()).toEqual([3.3, 1.25, 7].map((n) => expect.closeTo(n)));
+    world.dispose();
+  });
+
+  it('draws no mesh of blocks for a level with none', () => {
+    expect(blocksMesh([])).toBeNull();
+    const world = createWorld({ ...TEST_LEVEL, blocks: [] });
+
+    expect(world.root.children.some((child) => child.name === BLOCKS_NAME)).toBe(false);
+    world.dispose();
   });
 });

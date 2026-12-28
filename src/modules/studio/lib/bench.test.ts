@@ -42,6 +42,7 @@ const NO_COUNTS: FrameCounts = {
   particles: 0,
   shots: 0,
   lights: 0,
+  copies: 0,
 };
 
 interface FrameParams {
@@ -56,6 +57,8 @@ interface FrameParams {
   work?: number;
   counts?: Partial<FrameCounts>;
   gpuTimes?: GpuTime[];
+  /** Its views timed one by one: left out unless given, as a run that times none has it. */
+  viewTimes?: Record<string, number>;
 }
 
 /** A frame as a run records it: 60 a second, costing nothing, unless told. */
@@ -69,8 +72,10 @@ function measured({
   work = rules + views + submit,
   counts = {},
   gpuTimes = [],
+  viewTimes,
 }: FrameParams): MeasuredFrame {
   return {
+    ...(viewTimes ? { viewTimes } : {}),
     at: frame / 60,
     interval,
     work,
@@ -504,6 +509,65 @@ describe('benchSummary', () => {
     );
   });
 
+  it('counts what was drawn as copies of a shape, stage by stage', () => {
+    const drawn = frames.map((frame) => ({
+      ...frame,
+      counts: { ...frame.counts, copies: frame.step <= 4 ? 96 : 96 + frame.step },
+    }));
+    const { stages, overall } = benchSummary({ frames: drawn, saved: [] }, SHORT);
+
+    expect(stages[1].counts.copies).toEqual({ mean: 96, most: 96 });
+    expect(stages[2].counts.copies).toEqual({ mean: 101.5, most: 102 });
+    expect(overall.counts.copies.most).toBe(106);
+    expect(benchSamples({ frames: drawn }).copies).toEqual(
+      drawn.map(({ counts }) => counts.copies),
+    );
+  });
+
+  it('does not put the copies in the fingerprint: they are among the draw calls and triangles', () => {
+    const drawn = frames.map((frame) => ({
+      ...frame,
+      counts: { ...frame.counts, copies: 96 },
+    }));
+
+    expect(benchSummary({ frames: drawn, saved: [] }, SHORT).fingerprint).toBe(
+      benchSummary({ frames, saved: [] }, SHORT).fingerprint,
+    );
+  });
+
+  it('has no time by view where the run timed none', () => {
+    const { stages, overall } = benchSummary({ frames, saved: [] }, SHORT);
+
+    expect(overall.viewsBy).toBeNull();
+    expect(stages.map((stage) => stage.viewsBy)).toEqual([null, null, null, null, null]);
+  });
+
+  it('spreads each view’s time over a stage’s frames, a frame it took none in counted as none', () => {
+    const timed = frames.map((frame) =>
+      measured({
+        frame: frame.frame,
+        step: frame.step,
+        // The drones in every frame, the shots only in the firefight's second (step 6).
+        viewTimes: {
+          drones: frame.step * 0.00001,
+          ...(frame.step === 6 ? { shots: 0.00004 } : {}),
+        },
+      }),
+    );
+    const { stages, overall } = benchSummary({ frames: timed, saved: [] }, SHORT);
+
+    expect(Object.keys(overall.viewsBy ?? {})).toEqual(['drones', 'shots']);
+    expect(stages[2].viewsBy?.drones.median).toBeCloseTo(0.00005, 12);
+    expect(stages[2].viewsBy?.drones.p95).toBeCloseTo(0.00006, 12);
+    expect(stages[2].viewsBy?.shots.mean).toBeCloseTo(0.00002, 12);
+    expect(stages[2].viewsBy?.shots.worst).toBeCloseTo(0.00004, 12);
+    // The patrol timed its drones and never drew a shot: it names only what it timed.
+    expect(Object.keys(stages[1].viewsBy ?? {})).toEqual(['drones']);
+    // Eight frames after the warm-up, one of them with shots.
+    expect(overall.viewsBy?.shots.mean).toBeCloseTo(0.000005, 12);
+    expect(overall.viewsBy?.shots.median).toBe(0);
+  });
+
   it('is all zeros for a stage no frame was drawn in', () => {
     const { stages } = benchSummary({ frames: frames.slice(0, 4), saved: [] }, SHORT);
 
@@ -650,6 +714,7 @@ describe('benchSamples', () => {
             shots: 2,
             pieces: 1,
             lights: 1,
+            copies: 36,
           },
         }),
         measured({ frame: 5, step: 2, gpuTimes: [{ frame: 4, seconds: 0.0052349 }] }),
@@ -671,6 +736,7 @@ describe('benchSamples', () => {
       shots: [2, 0],
       pieces: [1, 0],
       lights: [1, 0],
+      copies: [36, 0],
       pipelines: [0, 0],
       shaders: [0, 0],
     });

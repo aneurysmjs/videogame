@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { Copies, CopiesParams } from '@/modules/game/engine/copies';
+import type { Crowd } from '@/modules/game/engine/crowd';
 import { type Flight, SHOOTING, type ShotStyle } from '@/modules/game/lib/shooting';
 
 export interface ShotView {
@@ -11,111 +13,105 @@ export interface ShotView {
 }
 
 /**
+ * The most bars drawn at once, by every view of a game together: the shots in flight and the
+ * tracers' streaks. The benchmark's eight players have 8 at their most (seed 7); a bar past it is
+ * not drawn.
+ */
+export const BAR_COPIES = 64;
+
+/** The most flashes of an impact drawn at once: eight players have 19 at their most. */
+export const IMPACT_COPIES = 64;
+
+/**
+ * Where the flashes come among a frame's see-through things: before all the others (a muzzle's
+ * flash, a beam, a flame, a drone fading out, every layer of particles). Each flash was a mesh
+ * of its own, which three.js placed among them by how far it was; all of them are now one, and
+ * one mesh has one place. First, a flash is under whatever else is see-through, which is where
+ * it was whenever it was the farther of two: on what a shot hit, behind the flash of the muzzle
+ * that fired and the smoke in between.
+ */
+const IMPACTS_FIRST = -1;
+
+/**
+ * A bar along +z, one metre each way: each copy sized to its weapon's shot and pointed along its
+ * flight. Unlit, so they read as glowing whatever the lighting.
+ */
+function bars(): CopiesParams {
+  return {
+    geometry: new THREE.BoxGeometry(1, 1, 1),
+    material: new THREE.MeshBasicMaterial(),
+    capacity: BAR_COPIES,
+  };
+}
+
+/** A ball one metre in radius: each copy sized to its weapon's impact, and fading on its own. */
+function flashes(): CopiesParams {
+  return {
+    geometry: new THREE.SphereGeometry(1, 12, 8),
+    material: new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }),
+    capacity: IMPACT_COPIES,
+    fades: true,
+    order: IMPACTS_FIRST,
+  };
+}
+
+/**
+ * The game's bars, every look of every weapon in one draw: a shot in flight, and a tracer's
+ * streak (`engine/tracers.ts`).
+ */
+export function barsOf(crowd: Crowd): Copies {
+  return crowd.copies('bars', bars);
+}
+
+/** The game's flashes where shots land, every look in one draw. */
+export function flashesOf(crowd: Crowd): Copies {
+  return crowd.copies('impacts', flashes);
+}
+
+/**
  * Draws projectiles as bright bars along their flight and impacts as a quick expanding flash: the
  * enemies' bolts, the drones' shots, and her gun's (a hitscan gun's impacts too; its tracers are
  * `engine/tracers.ts`'s).
- * Holds one mesh per live projectile or impact, keyed by id, adding and removing meshes as the
- * state changes; the state itself (`lib/shooting.ts`) is the only truth.
+ *
+ * Each is a copy of a shape the whole game shares (`crowd`, `engine/crowd.ts`), in this
+ * weapon's colours and sizes: every shot in flight is drawn in one draw call, whichever weapon
+ * fired it and whoever fired, and every impact in another. Nothing is kept from frame to frame:
+ * the state (`lib/shooting.ts`) is the only truth, and what it no longer holds is not drawn.
  */
-export function createShotView(scene: THREE.Scene, style: ShotStyle): ShotView {
-  // A bar along +z: `lookAt` points +z along the flight path.
-  const tracerGeometry = new THREE.BoxGeometry(style.width, style.width, style.length);
-  // Unlit, so they read as glowing whatever the lighting.
-  const tracerMaterial = new THREE.MeshBasicMaterial({ color: style.color });
-  const impactGeometry = new THREE.SphereGeometry(style.impactSize, 12, 8);
-
-  const tracers = new Map<number, THREE.Mesh>();
-  // Each impact fades on its own, so each has its own material.
-  const impacts = new Map<number, THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>>();
+export function createShotView(crowd: Crowd, style: ShotStyle): ShotView {
+  const shots = barsOf(crowd);
+  const impacts = flashesOf(crowd);
+  const color = new THREE.Color(style.color);
+  const impactColor = new THREE.Color(style.impactColor);
+  /** A shot as a mesh of its own was placed: where it is, pointed (`lookAt`) along its flight. */
+  const bar = new THREE.Object3D();
+  bar.scale.set(style.width, style.width, style.length);
   const lookTarget = new THREE.Vector3();
-
-  function removeTracer(id: number) {
-    const mesh = tracers.get(id);
-
-    if (mesh) {
-      scene.remove(mesh);
-      tracers.delete(id);
-    }
-  }
-
-  function removeImpact(id: number) {
-    const mesh = impacts.get(id);
-
-    if (mesh) {
-      scene.remove(mesh);
-      mesh.material.dispose();
-      impacts.delete(id);
-    }
-  }
+  const flash = new THREE.Matrix4();
 
   return {
     sync(state, ahead) {
-      const liveTracers = new Set<number>();
-
-      for (const projectile of state.projectiles) {
-        liveTracers.add(projectile.id);
-        let mesh = tracers.get(projectile.id);
-
-        if (!mesh) {
-          mesh = new THREE.Mesh(tracerGeometry, tracerMaterial);
-          tracers.set(projectile.id, mesh);
-          scene.add(mesh);
-        }
-
-        const { position: p, velocity: v } = projectile;
-        mesh.position.set(p.x + v.x * ahead, p.y + v.y * ahead, p.z + v.z * ahead);
-        mesh.lookAt(lookTarget.copy(mesh.position).add(v));
+      for (const { position: p, velocity: v } of state.projectiles) {
+        bar.position.set(p.x + v.x * ahead, p.y + v.y * ahead, p.z + v.z * ahead);
+        bar.lookAt(lookTarget.copy(bar.position).add(v));
+        bar.updateMatrix();
+        shots.add({ place: bar.matrix, color });
       }
-
-      for (const id of tracers.keys()) {
-        if (!liveTracers.has(id)) {
-          removeTracer(id);
-        }
-      }
-
-      const liveImpacts = new Set<number>();
 
       for (const impact of state.impacts) {
-        liveImpacts.add(impact.id);
-        let mesh = impacts.get(impact.id);
-
-        if (!mesh) {
-          mesh = new THREE.Mesh(
-            impactGeometry,
-            new THREE.MeshBasicMaterial({
-              color: style.impactColor,
-              transparent: true,
-              depthWrite: false,
-            }),
-          );
-          mesh.position.set(impact.position.x, impact.position.y, impact.position.z);
-          impacts.set(impact.id, mesh);
-          scene.add(mesh);
-        }
-
         // Grow and fade over the impact's short life.
         const life = Math.min(1, (impact.age + ahead) / SHOOTING.impactLifetime);
-        mesh.scale.setScalar(0.4 + life * 1.2);
-        mesh.material.opacity = 1 - life;
-      }
-
-      for (const id of impacts.keys()) {
-        if (!liveImpacts.has(id)) {
-          removeImpact(id);
+        const radius = style.impactSize * (0.4 + life * 1.2);
+        const { x, y, z } = impact.position;
+        // At the end of its life it has faded to nothing: nothing of it to draw.
+        if (life < 1) {
+          flash.makeScale(radius, radius, radius).setPosition(x, y, z);
+          impacts.add({ place: flash, color: impactColor, opacity: 1 - life });
         }
       }
     },
 
-    dispose() {
-      for (const id of tracers.keys()) {
-        removeTracer(id);
-      }
-      for (const id of impacts.keys()) {
-        removeImpact(id);
-      }
-      tracerGeometry.dispose();
-      tracerMaterial.dispose();
-      impactGeometry.dispose();
-    },
+    // Nothing of its own: the shapes are the game's.
+    dispose: () => undefined,
   };
 }

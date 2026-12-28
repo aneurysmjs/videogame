@@ -102,6 +102,12 @@ export interface FrameCounts {
   pieceTriangles: number;
   /** Particles drawn: every copy of what is drawn in copies (smoke, flames, sparks). */
   particles: number;
+  /**
+   * Copies drawn of the shapes a game's views share (`engine/crowd.ts`): three for a drone all
+   * there, one for a shot in flight, a tracer's streak or an impact. Each kind is one draw call
+   * however many: 0 where everything is drawn a mesh at a time.
+   */
+  copies: number;
   /** Shots in flight, everyone's: bullets, bolts, rockets and grenades (`shotsInFlight`). */
   shots: number;
   /** Lights lit besides the level's own: a blast's, a rocket's flame, the laser's. */
@@ -121,7 +127,19 @@ export interface MeasuredFrame extends FrameSample {
   counts: FrameCounts;
   /** The GPU's answers that came as it was drawn, each for an earlier frame. None with no timer. */
   gpuTimes: readonly GpuTime[];
+  /**
+   * What each of the views took of `views`, by name (`ViewTimes`): only from a game told to time
+   * them (`CreateGameParams.timeViews`).
+   */
+  viewTimes?: ViewTimes;
 }
+
+/**
+ * Seconds each of a game's views took in a frame, by the view's name as the engine lists them
+ * (`createGameViews`: `player`, `enemies`, `drones`, `shots`, `explosions`…), every player's
+ * views of a name together, with what is done once for them all (`lights`, `copies`).
+ */
+export type ViewTimes = Readonly<Record<string, number>>;
 
 /** What the admin's readout shows. */
 export interface GameStats {
@@ -142,6 +160,8 @@ export interface GameStats {
   drawCalls: number;
   shadowDraws: number;
   triangles: number;
+  /** Copies drawn in the last frame of the shapes the views share (`FrameCounts.copies`). */
+  copies: number;
   /** Geometries and textures on the GPU. */
   geometries: number;
   textures: number;

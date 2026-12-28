@@ -264,6 +264,15 @@ Every file of `src/modules/game/` and `src/modules/studio/`, and what it holds:
   (`pickLights`, `lib/lightPool.ts`). The sun's shadows are one map of the whole level
   (`engine/world.ts`, fitted by `fitSun`, `lib/sunFit.ts`, on the high tier). See
   [docs/game/content.md](docs/game/content.md)'s "Light and shadow are a tier's".
+- **What there are many of is drawn in copies, and the copies are the game's.** A drone, a
+  shot in flight, a tracer and an impact are each a copy of one shape (`engine/copies.ts`: an
+  `InstancedMesh` of a fixed capacity, a place and a colour a copy), one draw call a shape for
+  every player's. The shapes are made with the game beside the pool of lights
+  (`engine/crowd.ts`) and given to every `createGameViews` of that game. A view adds what it
+  draws each frame and keeps nothing; the game shows them once every view has (`Crowd.show`).
+  A view makes no instanced mesh of its own for these, and a level's plain blocks are one mesh
+  (`blocksMesh`, `engine/world.ts`). See [docs/game/content.md](docs/game/content.md)'s "What
+  there are many of is drawn in copies".
 - **Only the high tier has a pipeline** (`engine/pipeline.ts`, three.js's `EffectComposer` on
   today's renderer: the world as light, anti-aliased, bloomed, then graded and put through the
   look's own curve by one pass written as nodes). A game's frame is drawn by `Drawer.draw`, never

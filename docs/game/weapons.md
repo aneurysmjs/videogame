@@ -429,6 +429,18 @@ Moved word for word from [CLAUDE.md](../../CLAUDE.md), which keeps the rules mos
     weapon's `shot` look, running from the muzzle to the hit in 0.05 s (`tracerStreak`,
     `TRACER_LOOK`, `lib/tracerLook.ts`), a third of the line long (at least the shot's
     `length`); its impact is drawn with the others (`createShotView`).
+  - **Shots, tracers and impacts are copies of two shapes** (`engine/shots.ts`,
+    `engine/tracers.ts`; phase 6 of the rendering plan): every shot in flight and every
+    tracer's streak, whoever's and of whatever weapon, is a copy of one bar (`barsOf`: a box a
+    metre a side, sized and coloured a copy as its weapon's `shot` says), and every impact a
+    copy of one ball (`flashesOf`: sized, coloured and faded a copy). Two draw calls for all
+    of them, where each was a mesh of its own and each impact made a material as it landed.
+    The shapes are the game's, shared by every view that draws with them
+    (`engine/crowd.ts`); a view adds what the state holds each frame and keeps nothing, so a
+    shot that is gone is simply not added again. Past `BAR_COPIES` or `IMPACT_COPIES` (64
+    each) one more is not drawn. The flashes are drawn before a frame's other see-through
+    things (`IMPACTS_FIRST`). See [content.md](content.md)'s "What there are many of is drawn
+    in copies".
   - **Content and the editor**: a weapon's file says `"hitscan": { "range": 90 }` (her assault
     rifle's alone; `HitscanTuning`). The editor tunes it (its Hitscan part, `Tuning.hitscans`:
     Range, 10 to 120 m) and hides its Speed, which stays in its file, read by nothing, unless
